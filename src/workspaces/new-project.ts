@@ -1,6 +1,7 @@
 import { existsSync, mkdirSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { ignoreEachOther, isPlasticWorkspace } from './plastic.js';
 import { WorkspaceError } from './manager.js';
 import { git, tryGit } from './git.js';
 import { cloneableOrigin, repoName } from '../shared/repo-key.js';
@@ -65,6 +66,8 @@ export async function initProject(dir: string): Promise<string> {
   try {
     await git(abs, ['init', '--initial-branch=main']);
     for (const w of wrote) writeFileSync(path.join(abs, w.file), w.text);
+    // A Plastic workspace (B2-2): git keeps out of .plastic, Plastic keeps out of .git.
+    if (isPlasticWorkspace(abs)) ignoreEachOther(abs);
     await git(abs, ['add', '-A']);
     await git(abs, [...(await author(abs)), 'commit', '-m', `Start ${name}`], 120_000);
   } catch (e) {

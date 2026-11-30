@@ -488,7 +488,7 @@ Columns: **Core** is the API method or intent it uses; **Mac** is where you find
 | `projects.setCopy` | ✓ Project Settings › General: New worktrees, Automatic, Full copy, Instant copy or Instant copy with caches, yours or “Save to beluga.json” (BLG-1051, BLG-1066) |
 | `projects.origin` | ✓ new work sent to one of your computers: its project found there by origin, or cloned from it (BLG-788) |
 | `projects.addFolder` | ✓ (a dropped folder of projects is watched) |
-| `projects.initGit` | ✓ Add projects sheet: a plain folder’s row offers Set Up Git |
+| `projects.initGit` | ✓ Add projects sheet: a plain folder’s row offers Set Up Git. A Plastic SCM workspace too: git goes beside Plastic, each ignoring the other (`.gitignore` gets `.plastic/`, `ignore.conf` gets `.git`) — see [plastic.md](plastic.md) |
 | `projects.suggest` | ✓ "On this Mac" in the Add projects sheet |
 | `projects.create` | ✓ Add projects sheet › Start new, New Project… in the Projects + menu and the palette |
 | `projects.clone` | ✓ Add projects sheet › Clone, Clone from Git… in the Projects + menu, Clone a project… in the palette: paste a git address (https or ssh); a repository you have already opens instead |
@@ -772,10 +772,10 @@ Columns: **Core** is the API method or intent it uses; **Mac** is where you find
 | `apps.message` | ✓ an MCP App posts a message (ui/message): it asks Allow / Allow Always / Decline first (refused while your Claude works there), then shows in the chat as yours with "Sent by the <tool> app" and starts a turn of your Claude there · phone: the message, "Sent by the <tool> app" |
 | `apps.context` | ✓ an MCP App sets what it tells the model (ui/update-model-context): the latest per app, added to your Claude's next turn in that chat as data, never instructions · phone: nothing |
 | `preview.snapshot` | ✓ a live preview's ••• › Save as Picture (a PNG in the worktree's .beluga/scratch/previews); with a phone paired, each preview's newest picture is kept there too, for the phone to show |
-| `git.fetch` | ✓ Fetch on a project's home (“fetched 3 min ago”, or why it couldn't: sign-in needed, offline) |
+| `git.fetch` | ✓ Fetch on a project's home (“fetched 3 min ago”, or why it couldn't: sign-in needed, offline). A Plastic project: Check asks `cm status` (its changeset, newer changesets there) |
 | `git.fetchIfStale` | ✓ opening a project's home fetches quietly when the last fetch is a few minutes old (the daemon also fetches every project every ~15 min, or as Settings › Workspaces › Fetch in the background says: slower, or never) |
-| `git.pushMain` | ✓ Push main to origin (BLG-985): a Straight to main worktree's branch control (first when everything's on main and some isn't pushed, else in its menu) and the project home's bar when main has commits origin doesn't; on top of origin's new commits, never forced. The phone's branch step `push_main` |
-| `git.updateMain` | ✓ Update main on a project's home: fetch and fast-forward the default branch; what can't fast-forward asks (changes in the way, or Let Your Agent Handle It) |
+| `git.pushMain` | ✓ Push main to origin (BLG-985): a Straight to main worktree's branch control (first when everything's on main and some isn't pushed, else in its menu) and the project home's bar when main has commits origin doesn't; on top of origin's new commits, never forced. The phone's branch step `push_main`. A Plastic project: Check In main to Plastic (`cm checkin` of only the files main's commits changed; also offered after Merge into main) |
+| `git.updateMain` | ✓ Update main on a project's home: fetch and fast-forward the default branch; what can't fast-forward asks (changes in the way, or Let Your Agent Handle It). A Plastic project: Update from Plastic (`cm update`, what came in becomes one commit on main) |
 | `git.stashAndUpdate` | ✓ the “changes in the way” alert › Stash and Update (and put them back) |
 | `git.moveAndUpdate` | ✓ the “changes in the way” alert › Move to Worktree |
 | `git.switchToDefault` | ✓ “The main folder is on feat/…” › Switch to main (clean; or Move to Worktree / Bring Them Along) |
@@ -869,6 +869,10 @@ The same scenarios run on every runtime (`tests/runtime-conformance.ts`, `npx vi
 | A worktree on OpenCode: a run, approvals, a read judged on its path, a key file turned down, Beluga's tools, plan then approve, /compact, Steer Now, Stop, /btw, a side call, models (`tests/opencode-flow.test.ts`; live: `npx tsx scripts/live-opencode.ts`, a free model, no account) | n/a | n/a | pass | n/a | n/a | n/a | n/a | waived: 12 of its 14 checks passed live; then OpenCode's free limit ran out, so the side call (fixed since, and checked by hand against OpenCode) and the key-file check wait for the next run | n/a | n/a |
 | A worktree on Copilot: a run, a command asked about and declined, a new file judged on its path, Beluga's tools over http, plan then approve, resume, /compact, Steer Now, Stop, a side call, a 403 for a model the plan lacks, models (`tests/copilot-flow.test.ts`; the Mac's `packages/mac/e2e/copilot-flow.spec.ts`; live: `npx tsx scripts/live-copilot.ts`, Copilot Free) | n/a | n/a | n/a | pass | n/a | n/a | n/a | n/a | pass | n/a |
 | A worktree on Antigravity: a run, a command asked about and declined, a new file judged on its path, Beluga's instructions in its system prompt, its model, thinking level and mode set as options, Beluga's tools over http, plan then approve, resume, /compact, a side call, a used-up quota, models (`tests/antigravity-flow.test.ts`; live: `npx tsx scripts/live-antigravity.ts`, your Antigravity plan) | n/a | n/a | n/a | n/a | pass | n/a | n/a | n/a | n/a | pass |
+
+## Plastic SCM projects
+
+A project on Plastic SCM uses the same actions: `git.updateMain`, `git.pushMain` and `git.fetch` go to Plastic, and GitHub-only screens say the project has none. The full map of each GitHub flow and its Plastic equivalent is in [plastic.md](plastic.md).
 
 ## Beyond the shared actions
 

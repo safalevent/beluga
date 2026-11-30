@@ -3,6 +3,7 @@ import type { Effort } from '../shared/settings-schema.js';
 import type { ThreadRecord } from '../shared/threads.js';
 import type { Status } from './git.js';
 import type { ForkOf } from './github.js';
+import type { PlasticLine } from './plastic.js';
 import type { DefaultBranch, FetchProblem } from './sync.js';
 import type { ProjectScripts, ResolvedScripts } from './scripts.js';
 
@@ -208,6 +209,8 @@ export interface Project {
   readonly sync?: ProjectSync;
   /** Origin is a GitHub fork: the original repository, and how far behind it the fork is (learned with gh after a fetch). */
   readonly fork?: ForkOf;
+  /** The main folder is a Plastic SCM workspace too: Plastic is where main is shared (see plastic.ts). */
+  readonly plastic?: PlasticLine;
 }
 
 /** How a project's default branch stands, plus Beluga's fetching of it. */

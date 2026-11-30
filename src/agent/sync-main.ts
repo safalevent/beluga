@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { HARMLESS_REDIRECT, isReadOnlyCommand, segments, words } from './read-only.js';
 
@@ -18,6 +18,8 @@ export interface SyncScope {
   readonly midOperation?: () => boolean;
   /** This file (absolute path) has unresolved conflicts: Claude may edit it. */
   readonly conflicted?: (absPath: string) => boolean;
+  /** The main folder is a Plastic workspace (B2-2): Plastic's sync commands too, and committing what came in. */
+  readonly plastic?: boolean;
 }
 
 /** Environment settings that only keep git from opening an editor or prompting. */
@@ -132,7 +134,8 @@ function syncGit(args: readonly string[], scope: SyncScope): boolean {
     }
     case 'commit': {
       // Only to conclude a merge or rebase (never to commit your own changes for you).
-      if (!scope.midOperation?.()) return false;
+      // In a Plastic workspace, also to commit what Plastic brought in.
+      if (!scope.midOperation?.() && !scope.plastic) return false;
       const f = flagsOk(rest, COMMIT_FLAGS, { message: true });
       return f.ok && f.positional.length === 0;
     }
@@ -147,7 +150,29 @@ function syncSegment(segment: string, scope: SyncScope): boolean {
   if (start < 0) return false;
   if (!all.slice(0, start).every((w) => ENV_OK.test(w))) return false;
   const [program, ...args] = all.slice(start);
+  if (program === 'cm') return scope.plastic === true && PLASTIC_SYNC.has(args[0] ?? '');
   return program === 'git' && syncGit(args, scope);
+}
+
+/** Plastic's commands a sync run in a Plastic workspace may use: looking, updating, merging and checking in (never undo, remove or delete). */
+const PLASTIC_SYNC = new Set(['status', 'update', 'checkin', 'ci', 'merge', 'diff', 'log', 'find', 'wi', 'workspaceinfo', 'history', 'getstatus', 'cat']);
+
+/**
+ * The task your agent gets when Plastic and main both moved on (B2-2): in the main folder, which is
+ * the Plastic workspace, it brings Plastic's new changesets in and checks main's own commits in.
+ */
+export function plasticSyncPrompt(ctx: { branch: string; plastic: string; situation: string; dirty?: readonly string[] }): string {
+  const dirty = ctx.dirty?.length ? `\nUncommitted changes in the main folder (keep them): ${ctx.dirty.slice(0, 30).join(', ')}${ctx.dirty.length > 30 ? ` and ${ctx.dirty.length - 30} more` : ''}.` : '';
+  return [
+    `Bring ${ctx.branch} and ${ctx.plastic} together. The main folder is a Plastic SCM workspace and a local git repository at once: Beluga keeps worktrees in git, and Plastic is where the work is shared. ${ctx.branch}'s commits since Plastic last matched are \`git log refs/beluga/plastic..${ctx.branch}\`.`,
+    `What Beluga found: ${ctx.situation}${dirty}`,
+    '',
+    '1. Look first: git status, git log --oneline -10, cm status.',
+    `2. Bring Plastic's new changesets into the workspace (cm update; resolve conflicts keeping both sides' intent, and ask me with a question if one needs a decision only I can make), then commit the result on ${ctx.branch} with git add and git commit.`,
+    `3. Check in to Plastic the files ${ctx.branch}'s own commits changed (cm checkin <paths> --all --private -c "<their subjects>"), and nothing else I'm editing.`,
+    '4. Never discard anything (no cm undo, git reset --hard, clean, checkout -- <file>, stash drop), and never delete branches or changesets.',
+    `5. Finish with a short explanation: what you did, what conflicted and how you resolved it, and where ${ctx.branch} and Plastic stand now (git status, cm status).`,
+  ].join('\n');
 }
 
 /** Commit messages may say anything: their text is set aside before the syntax check. */
@@ -171,13 +196,16 @@ export function isSyncMainCommand(command: string, scope: SyncScope = {}): boole
 }
 
 /** Where Claude may write in a sync run: files that have conflict markers right now (for ctx.syncMain). */
-export function syncProbes(cwd: string, target: { branch: string; upstream: string }): SyncScope {
+export function syncProbes(cwd: string, target: { branch: string; upstream: string; plastic?: boolean }): SyncScope {
   const gitDir = path.join(cwd, '.git');
   return {
     branch: target.branch,
     upstream: target.upstream,
+    ...(target.plastic ? { plastic: true } : {}),
     midOperation: () => ['MERGE_HEAD', 'rebase-merge', 'rebase-apply', 'CHERRY_PICK_HEAD', 'REVERT_HEAD'].some((f) => existsSync(path.join(gitDir, f))),
     conflicted: (absPath) => {
+      // Plastic's conflicts aren't git's: a file of the main folder with conflict markers in it.
+      if (target.plastic && path.resolve(absPath).startsWith(path.resolve(cwd) + path.sep) && hasMarkers(absPath)) return true;
       try {
         // -z: a name git would quote (non-ASCII, core.quotepath) comes as it is.
         const out = execFileSync('git', ['diff', '--name-only', '-z', '--diff-filter=U'], { cwd, encoding: 'utf8', timeout: 10_000, stdio: ['ignore', 'pipe', 'ignore'] });
@@ -191,6 +219,14 @@ export function syncProbes(cwd: string, target: { branch: string; upstream: stri
     },
   };
 }
+
+const hasMarkers = (file: string): boolean => {
+  try {
+    return /^<{7} /m.test(readFileSync(file, 'utf8')) && /^>{7} /m.test(readFileSync(file, 'utf8'));
+  } catch {
+    return false;
+  }
+};
 
 /** Why a sync run can't do it, and what to do instead. */
 export const SYNC_MAIN_REASON =
