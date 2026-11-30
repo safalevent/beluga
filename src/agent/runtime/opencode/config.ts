@@ -100,7 +100,8 @@ export function resolveConfig(bin: string, cwd: string, env: Readonly<Record<str
   const how = codexCommand(bin, ['debug', 'config']);
   const config = new Promise<ResolvedConfig | undefined>((resolve) => {
     execFile(how.command, [...how.args], { cwd, env: { ...env }, timeout: RESOLVE_TIMEOUT_MS, maxBuffer: 8 * 1024 * 1024, shell: how.shell, windowsHide: true }, (err, stdout) => {
-      if (err) return resolve(undefined);
+      // OpenCode 2 lists its config's sources here, not the merged config.
+      if (err || stdout.trimStart().startsWith('[')) return resolve(undefined);
       try {
         const start = stdout.indexOf('{');
         resolve(start === -1 ? undefined : (JSON.parse(stdout.slice(start)) as ResolvedConfig));

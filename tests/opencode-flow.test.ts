@@ -6,9 +6,9 @@ import { guardedBackend } from '../src/agent/runtime/guard.js';
 import { askOpenCodeBtw } from '../src/agent/runtime/opencode/btw.js';
 import { openCodeComplete, sideModel } from '../src/agent/runtime/opencode/complete.js';
 import { askEverything, runConfig } from '../src/agent/runtime/opencode/config.js';
-import { findOpenCode } from '../src/agent/runtime/opencode/connection.js';
+import { acpArgs, findOpenCode, generationOf } from '../src/agent/runtime/opencode/connection.js';
 import { OPENCODE_CAPABILITIES, createOpenCodeRuntime } from '../src/agent/runtime/opencode/index.js';
-import { parseModels } from '../src/agent/runtime/opencode/models.js';
+import { parseApiModels, parseModels } from '../src/agent/runtime/opencode/models.js';
 import { providerErrorOf } from '../src/agent/runtime/opencode/provider.js';
 import { RunFailedError } from '../src/shared/run-failure.js';
 import { createOpenCodeBackend } from '../src/agent/runtime/opencode/runner.js';
@@ -318,10 +318,31 @@ describe('OpenCode on this Mac', () => {
       'anthropic/claude-sonnet-4-5',
       JSON.stringify({ id: 'claude-sonnet-4-5', providerID: 'anthropic', name: 'Claude Sonnet 4.5', status: 'active', variants: { low: {}, high: {}, max: {}, none: {} }, limit: { context: 1048576 } }, null, 2),
     ].join('\n');
+    expect(parseModels(out.replace(/\n/g, '\r\n'))).toHaveLength(2);
+    const spaced = ['custom/My Model', JSON.stringify({ id: 'My Model', providerID: 'custom', name: 'My Model', status: 'active' })].join('\n');
+    expect(parseModels(spaced)).toEqual([{ value: 'custom/My Model', label: 'My Model', description: 'custom' }]);
     expect(parseModels(out)).toEqual([
       { value: 'opencode/big-pickle', label: 'Big Pickle', description: 'opencode · 200K context' },
       { value: 'anthropic/claude-sonnet-4-5', label: 'Claude Sonnet 4.5', description: 'anthropic · 1M context', efforts: ['low', 'high', 'max'] },
     ]);
+  });
+
+  it('reads OpenCode 2’s models from its API', () => {
+    const out = JSON.stringify({ location: { directory: '/x' }, data: [
+      { id: 'claude-sonnet-4-5', providerID: 'anthropic', name: 'Claude Sonnet 4.5', status: 'active', enabled: true, variants: [{ id: 'low' }, { id: 'high' }, { id: 'none' }], limit: { context: 1048576 } },
+      { id: 'old', providerID: 'anthropic', name: 'Old', status: 'deprecated', enabled: true, variants: [], limit: {} },
+      { id: 'off', providerID: 'anthropic', name: 'Off', status: 'active', enabled: false, variants: [], limit: {} },
+    ] });
+    expect(parseApiModels(out)).toEqual([{ value: 'anthropic/claude-sonnet-4-5', label: 'Claude Sonnet 4.5', description: 'anthropic · 1M context', efforts: ['low', 'high'] }]);
+    expect(parseApiModels('USAGE\n  opencode api')).toBeUndefined();
+  });
+
+  it('starts OpenCode 1 and 2 each with the arguments it takes', () => {
+    expect(generationOf('      --pure         run without external plugins')).toBe(1);
+    expect(generationOf('')).toBe(1);
+    expect(generationOf('FLAGS\n  --login    Run auth login instead of starting the server')).toBe(2);
+    expect(acpArgs(1, true)).toEqual(['acp', '--print-logs', '--log-level', 'WARN', '--pure']);
+    expect(acpArgs(2, true)).toEqual(['acp', '--print-logs', '--log-level', 'warn']);
   });
 
   it('says whether it is installed and ready, with its models', async () => {

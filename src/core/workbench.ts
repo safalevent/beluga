@@ -2045,9 +2045,15 @@ export class Workbench {
       this.deps.toast('Signing in from here isn’t available. Run its sign-in in Terminal.', 'warn');
       return false;
     }
-    const file = path.join(os.tmpdir(), `beluga-sign-in-${id.replace(/[^\w-]/g, '')}.command`);
+    // Windows runs a .cmd where the Mac runs a .command.
+    const win = process.platform === 'win32';
+    const file = path.join(os.tmpdir(), `beluga-sign-in-${id.replace(/[^\w-]/g, '')}.${win ? 'cmd' : 'command'}`);
     const quote = (arg: string): string => (/^[\w./-]+$/.test(arg) ? arg : `'${arg.replace(/'/g, `'\\''`)}'`);
-    await writeFile(file, `#!/bin/sh\nclear\n${command.map(quote).join(' ')}\necho\necho 'Done? Go back to Beluga and press Check Again.'\n`, { mode: 0o700 });
+    const winQuote = (arg: string): string => (/^[\w.:\\/-]+$/.test(arg) ? arg : `"${arg.replace(/"/g, '')}"`);
+    const script = win
+      ? `@echo off\r\ncls\r\n${command.map(winQuote).join(' ')}\r\necho.\r\necho Done? Go back to Beluga and press Check Again.\r\npause\r\n`
+      : `#!/bin/sh\nclear\n${command.map(quote).join(' ')}\necho\necho 'Done? Go back to Beluga and press Check Again.'\n`;
+    await writeFile(file, script, { mode: 0o700 });
     await chmod(file, 0o700);
     this.deps.open(file);
     return true;

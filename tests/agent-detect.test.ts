@@ -135,7 +135,7 @@ describe('the runtimes as the pickers have them', () => {
       signInCommand: async (id) => (id === 'claude' ? ['/Users/me/.beluga/claude-code/2.1/claude', 'auth', 'login'] : undefined),
     });
     expect(await wb.agentSignIn('claude')).toBe(true);
-    expect(opened[0]).toMatch(/beluga-sign-in-claude\.command$/);
+    expect(opened[0]).toMatch(process.platform === 'win32' ? /beluga-sign-in-claude\.cmd$/ : /beluga-sign-in-claude\.command$/);
     expect(readFileSync(opened[0]!, 'utf8')).toContain('/Users/me/.beluga/claude-code/2.1/claude auth login');
     expect(await wb.agentSignIn('local')).toBe(false);
     wb.stop();

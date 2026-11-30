@@ -39,6 +39,16 @@ daemon or the Mac app, check the phone too, in the same change:
   neon. Headers and toolbars are solid with a hairline once scrolled, never a gradient fade. One main action on the surface; advanced options go behind the ••• / long-press sheet or
   Settings › Advanced, never as extra buttons.
 
+## Nothing from your own company goes into the repo
+
+This fork is public and also goes upstream. Never commit anything that names or shows a private
+setup: company or studio names, internal host names, URLs, AI proxy providers, model names
+from a private catalog, API keys, user names, or paths from one developer's computer. This rule
+applies to code, tests, fixtures, docs, comments and commit messages. Tests and examples use public
+or made-up values (`anthropic/claude-sonnet`, `example.com`). When a fix comes from a private
+build (a company's own OpenCode or Claude Code), describe and test the general behavior. Do not
+describe the build.
+
 ## Also kept in step
 
 - `docs/parity.md` lists every command, UI action, menu and API method with where the Mac shows it

@@ -1,5 +1,6 @@
 import { execFile } from 'node:child_process';
 import { codexCommand } from '../codex/app-server.js';
+import { openCodeGeneration } from './connection.js';
 
 /** A model as the picker shows it (value `provider/model`, the efforts it takes). */
 export interface OpenCodeModelChoice {
@@ -30,7 +31,8 @@ const tokens = (n: number | undefined): string => (!n ? '' : n >= 1_000_000 ? `$
  */
 export function parseModels(out: string): OpenCodeModelChoice[] {
   const rows: OpenCodeModelChoice[] = [];
-  for (const part of out.split(/^(?=[\w.@-]+\/\S+\s*\n\{)/m)) {
+  // A model's id may hold spaces (a custom provider's), and Windows ends lines with \r\n.
+  for (const part of out.split(/^(?=[\w.@-]+\/[^\r\n]+\r?\n\{)/m)) {
     const nl = part.indexOf('\n');
     if (nl === -1) continue;
     let m: VerboseModel;
@@ -40,11 +42,39 @@ export function parseModels(out: string): OpenCodeModelChoice[] {
       continue;
     }
     if (!m.id || !m.providerID || m.status === 'deprecated') continue;
-    const efforts = EFFORTS.filter((e) => m.variants && e in m.variants);
-    const held = tokens(m.limit?.context);
-    rows.push({ value: `${m.providerID}/${m.id}`, label: m.name || m.id, description: [m.providerID, held ? `${held} context` : ''].filter(Boolean).join(' · '), ...(efforts.length ? { efforts } : {}) });
+    rows.push(choice(m.id, m.providerID, m.name, Object.keys(m.variants ?? {}), m.limit?.context));
   }
   return rows;
+}
+
+const choice = (id: string, providerID: string, name: string | undefined, variants: readonly string[], context: number | undefined): OpenCodeModelChoice => {
+  const efforts = EFFORTS.filter((e) => variants.includes(e));
+  const held = tokens(context);
+  return { value: `${providerID}/${id}`, label: name || id, description: [providerID, held ? `${held} context` : ''].filter(Boolean).join(' · '), ...(efforts.length ? { efforts } : {}) };
+};
+
+interface ApiModel {
+  readonly id?: string;
+  readonly providerID?: string;
+  readonly name?: string;
+  readonly status?: string;
+  readonly enabled?: boolean;
+  readonly variants?: ReadonlyArray<{ readonly id?: string }>;
+  readonly limit?: { readonly context?: number };
+}
+
+/** OpenCode 2's `opencode api get /api/model` as picker rows; undefined when it isn't that answer. */
+export function parseApiModels(out: string): OpenCodeModelChoice[] | undefined {
+  let data: unknown;
+  try {
+    data = (JSON.parse(out) as { data?: unknown }).data;
+  } catch {
+    return undefined;
+  }
+  if (!Array.isArray(data)) return undefined;
+  return (data as ApiModel[])
+    .filter((m) => m.id && m.providerID && m.status !== 'deprecated' && m.enabled !== false)
+    .map((m) => choice(m.id!, m.providerID!, m.name, (m.variants ?? []).flatMap((v) => (v.id ? [v.id] : [])), m.limit?.context));
 }
 
 const MODELS_TIMEOUT_MS = 20_000;
@@ -62,7 +92,11 @@ export function openCode(bin: string, args: readonly string[], timeout = MODELS_
 /** The models your OpenCode offers (every provider you've set up, its free ones too); kept a minute. */
 export function listOpenCodeModels(bin: string, now = Date.now()): Promise<OpenCodeModelChoice[] | undefined> {
   if (cached && cached.bin === bin && now - cached.at < CACHE_MS) return cached.models;
-  const models = openCode(bin, ['models', '--verbose']).then((out) => (out === undefined ? undefined : parseModels(out)));
+  const models = openCodeGeneration(bin).then((g) =>
+    g === 1
+      ? openCode(bin, ['models', '--verbose']).then((out) => (out === undefined ? undefined : parseModels(out)))
+      : openCode(bin, ['api', 'get', '/api/model']).then((out) => (out === undefined ? undefined : parseApiModels(out))),
+  );
   cached = { bin, at: now, models };
   return models;
 }
