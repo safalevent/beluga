@@ -1,4 +1,5 @@
 import { setProjectNaming } from '../core/naming-rules.js';
+import { saveProjectPlanDone } from '../workspaces/scripts.js';
 import { git, tryGit } from '../workspaces/git.js';
 import { byYourHand } from '../core/by-hand.js';
 import { type WorktreeMover, worktreeMover } from '../core/worktree-move.js';
@@ -512,6 +513,14 @@ export const HANDLERS = {
     // beluga.json changed: the project reads it again, so its rule shows (and counts) at once.
     if (where !== 'yours') await ctl(s)?.refresh();
     return where;
+  },
+  'projects.setPlanDone': async (s, projectId, planDone) => {
+    const project = s.store.getState().projects.find((p) => p.id === projectId && p.root);
+    if (!project) throw new Error('No such project');
+    const name = saveProjectPlanDone(project.root, planDone ?? undefined);
+    // beluga.json changed: the project reads it again, so its plans follow it at once.
+    await ctl(s)?.refresh();
+    return name;
   },
   'projects.iconAt': (_s, dir) => readProjectIcon(expandHome(dir)),
   // Every repo found (the sheet shows the newest, and its Filter searches them all).

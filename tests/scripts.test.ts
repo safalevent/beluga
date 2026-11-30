@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 
 import os from 'node:os';
 import path from 'node:path';
 import { beforeEach, describe, expect, it } from 'vitest';
-import { checkSetup, detectRun, detectSetup, nestedPackages, readProjectFile, resolveScripts, saveProjectFile, scriptEnv } from '../src/workspaces/scripts.js';
+import { checkSetup, detectRun, detectSetup, nestedPackages, readProjectFile, resolveScripts, saveProjectFile, saveProjectPlanDone, scriptEnv } from '../src/workspaces/scripts.js';
 
 let dir: string;
 const touch = (name: string, content = '') => writeFileSync(path.join(dir, name), content);
@@ -256,6 +256,19 @@ describe('saveProjectFile', () => {
   it('round-trips through resolveScripts', () => {
     saveProjectFile(dir, { setup: 's', run: 'r' });
     expect(resolveScripts(dir)).toEqual({ setup: { command: 's', source: 'beluga.json' }, run: { command: 'r', source: 'beluga.json' } });
+  });
+});
+
+describe('planDone in beluga.json (B2-7)', () => {
+  it('is saved beside the other fields, read back, cleared, and a bad one is dropped (the rest still counts)', () => {
+    writeFileSync(path.join(dir, 'beluga.json'), JSON.stringify({ scripts: { setup: 'npm ci' } }));
+    saveProjectPlanDone(dir, { do: 'status', status: 'done' });
+    expect(resolveScripts(dir)).toMatchObject({ setup: { command: 'npm ci' }, planDone: { do: 'status', status: 'done' } });
+    saveProjectPlanDone(dir, undefined);
+    expect(JSON.parse(readFileSync(path.join(dir, 'beluga.json'), 'utf8'))).toEqual({ scripts: { setup: 'npm ci' } });
+    writeFileSync(path.join(dir, 'beluga.json'), JSON.stringify({ scripts: { setup: 'npm ci' }, planDone: { do: 'agent', prompt: '' } }));
+    expect(resolveScripts(dir)).toMatchObject({ setup: { command: 'npm ci' } });
+    expect(resolveScripts(dir).planDone).toBeUndefined();
   });
 });
 

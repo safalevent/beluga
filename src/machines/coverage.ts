@@ -513,6 +513,8 @@ export const MACHINE: Record<Method, MachineSide> = {
   'plans.openPr': 'drive',
   'plans.mergePr': 'drive',
   'plans.mergeLocal': 'drive',
+  'plans.finish': 'drive',
+  'projects.setPlanDone': 'drive',
   'plans.bringInMain': 'drive',
   'plans.retryConflicts': 'drive',
   'plans.showConflict': 'drive',

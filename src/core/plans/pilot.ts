@@ -1647,6 +1647,29 @@ export class PlanPilot {
     return this.deps.plans.need(planId);
   }
 
+  /**
+   * The project's own last step (beluga.json "planDone", B2-7): its tasks move to a status (a tracker
+   * like Jira follows through the board's sync), or the plan's agent is asked to do the project's steps
+   * with the branch and tasks named. A pull request or a merge here have their own actions.
+   */
+  finish(planId: string): Plan {
+    const plan = this.deps.plans.need(planId);
+    if (!plan.branch) throw new Error('This plan has no branch of its own');
+    const step = this.deps.store.getState().projects.find((p) => p.id === plan.projectId)?.scripts?.planDone;
+    const tasks = this.deps.store.getState().board.issues.filter((i) => i.plan?.id === plan.id && i.status === 'in_plan');
+    if (step?.do === 'status') {
+      const words = step.status === 'done' ? 'Done' : 'In Review';
+      for (const i of tasks) this.deps.work.board.planMoved(i.id, step.status, `every milestone passed: moved to ${words}, as the project’s plans do`);
+      this.deps.system(plan.home, `Every milestone passed: the plan’s tasks are ${words}. ${plan.branch} is not merged into main.`);
+    } else if (step?.do === 'agent') {
+      const keys = tasks.map((i) => i.key).join(', ');
+      this.deps.askClaude(`Every milestone of this plan passed: its work is on the branch ${plan.branch}${keys ? ` (tasks ${keys})` : ''}. Do what this project does next, as its beluga.json says:\n\n${step.prompt}`, plan.home, true);
+    } else {
+      throw new Error('This project’s plans open a pull request or merge into main here: use that step');
+    }
+    return this.deps.plans.need(planId);
+  }
+
   private shippable(planId: string): { readonly git: PlanGit; readonly plan: Plan; readonly branch: string } {
     const plan = this.deps.plans.need(planId);
     if (!this.deps.git || !plan.branch) throw new Error('This plan has no branch of its own');

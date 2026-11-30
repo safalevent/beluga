@@ -100,7 +100,7 @@ export interface BranchOptions {
 const short = (ref: string): string => ref.replace(/^(refs\/heads\/|refs\/remotes\/)?origin\//, '');
 
 /** Its project pushes somewhere and the GitHub CLI isn't known to be missing: PRs are the way to merge. */
-export function onGitHub(state: Pick<DomainState, 'projects' | 'gh'>, ws: Workspace): boolean {
+export function onGitHub(state: Pick<DomainState, 'projects' | 'gh'>, ws: Pick<Workspace, 'projectId'>): boolean {
   const project = state.projects.find((p) => p.id === ws.projectId);
   const sync = project?.sync;
   // A Plastic project with no git remote merges into main here, then checks in to Plastic (B2-2).

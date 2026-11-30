@@ -6,7 +6,7 @@ import { Button, Tip } from '../components/ui.js';
 import { useApp } from '../lib/beluga.js';
 import { PlanPrChip, Said } from './marks.js';
 import { headline, taskHeadline } from './plans-model.js';
-import { usePlanActions, usePlanView } from './use-plans.js';
+import { usePlanActions, usePlanDone, usePlanView } from './use-plans.js';
 import { useStartWith } from '../components/agent-options.js';
 import { SplitButton } from '../components/SplitButton.js';
 import type { AgentRef } from '@beluga/protocol.js';
@@ -26,6 +26,7 @@ export function PlanStrip({ workspaceId }: { workspaceId: string }) {
   const view = usePlanView(home ?? part?.plan);
   const { api, act, open } = usePlanActions();
   const startWith = useStartWith();
+  const done = usePlanDone(home?.projectId);
   // An empty draft has nothing to show yet (the box below says what this mode does).
   if (home && view && (home.body || view.milestones.length)) {
     const canApprove = (view.next.kind === 'approve' && view.milestones.length > 0) || view.next.kind === 'review_changes';
@@ -48,7 +49,7 @@ export function PlanStrip({ workspaceId }: { workspaceId: string }) {
           <button type="button" className={p.stripMain} onClick={() => open(home.id)}>
             <Icon name="flag" size={12} />
             <span className={p.stripTitle}>{planTitle(home)}</span>
-            <Said line={headline(view)} className={p.stripNext} />
+            <Said line={headline(view, done)} className={p.stripNext} />
           </button>
         </Tip>
         {/* Its pull request, as on the plan's page: the conversation opened whole still says where the work stands. */}

@@ -299,6 +299,8 @@ export const MORE_STATE_TOOLS = [
   'plan_open_pr',
   'plan_merge_pr',
   'plan_merge_local',
+  'plan_finish',
+  'plan_set_done_step',
   'plan_bring_in_main',
   'plan_retry_conflicts',
   'plan_resume_task',
@@ -794,6 +796,9 @@ export const TOOL_ACCESS: ToolAccess<ExternalTool> = {
   plan_open_pr: 'destructive',
   plan_merge_pr: 'destructive',
   plan_merge_local: 'destructive',
+  plan_finish: 'destructive',
+  // Writes beluga.json in the project's main folder, as set_project_setup writes its setup.
+  plan_set_done_step: 'writes_code',
   plan_bring_in_main: 'state_write',
   plan_retry_conflicts: 'launch_or_send',
   plan_resume_task: 'launch_or_send',

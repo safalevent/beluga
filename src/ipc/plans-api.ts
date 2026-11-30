@@ -82,6 +82,8 @@ export const PLANS_API = {
   // auto: GitHub merges it once its checks and reviews pass.
   'plans.mergePr': { args: z.tuple([id, z.object({ auto: z.boolean().optional() }).strict().optional()]) },
   'plans.mergeLocal': { args: z.tuple([id]) },
+  // The project's own last step (beluga.json "planDone", B2-7): move the plan's tasks to a status, or ask its agent → the plan.
+  'plans.finish': { args: z.tuple([id]) },
   // Its pull request conflicts with main: main merged into the plan's branch, a conflict fixed by the plan's Claude.
   'plans.bringInMain': { args: z.tuple([id]) },
   // A conflict Claude couldn't fix: ask it again; or show the folder it waits in (Finder).
