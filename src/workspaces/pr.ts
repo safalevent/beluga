@@ -137,7 +137,7 @@ export function findTool(name: string, pathEnv = process.env.PATH ?? '', exists:
   const win = platform === 'win32';
   const join = win ? path.win32.join : path.posix.join;
   const dirs = [...pathDirs(pathEnv, platform), ...(win ? [] : HOMEBREW_BINS)];
-  const endings = win && !/\.\w+$/.test(name) ? (pathExt || '.COM;.EXE;.BAT;.CMD').split(';').filter(Boolean).map((e) => e.toLowerCase()) : [''];
+  const endings = win && !/\.\w+$/.test(name) ? (pathExt || '.COM;.EXE;.BAT;.CMD').split(';').filter(Boolean).map((e: string) => e.toLowerCase()) : [''];
   for (const dir of [...new Set(dirs)]) {
     for (const ending of endings) {
       const file = join(dir, `${name}${ending}`);
