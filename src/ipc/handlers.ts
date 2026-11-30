@@ -21,6 +21,7 @@ import { findProjects, isMainCheckout } from '../workspaces/discovery.js';
 import { cloneProject, createProject, defaultProjectsHome, initProject } from '../workspaces/new-project.js';
 import { sameRepo } from '../shared/repo-key.js';
 import { listMyReposHere } from '../workspaces/github-repos.js';
+import { isPlasticWorkspace } from '../workspaces/plastic.js';
 import { projectId } from '../workspaces/manager.js';
 import { SUGGEST_ALL, chooseProjectIcon, readProjectIcon, suggestProjects } from '../core/project-icons.js';
 import type { Args, Method } from './api.js';
@@ -451,7 +452,8 @@ export const HANDLERS = {
     if (isMainCheckout(abs)) return (await ctl(s)?.addProject(abs)) ?? {};
     if (findProjects([abs]).length) return (await ctl(s)?.addFolder(abs)) ?? {};
     const plain = existsSync(abs);
-    const error = plain ? `${path.basename(abs)} isn't a git project yet` : `${abs} isn't there`;
+    // A Plastic workspace (B2-2): Beluga keeps git beside Plastic, on this computer only.
+    const error = !plain ? `${abs} isn't there` : isPlasticWorkspace(abs) ? `${path.basename(abs)} is on Plastic SCM: Beluga sets up git beside it on this computer for its worktrees, and Plastic stays where you share work` : `${path.basename(abs)} isn't a git project yet`;
     s.toast(error, 'warn');
     // A plain folder: the Add projects sheet offers to set up git there (projects.initGit).
     return plain ? { error, canInit: true } : { error };

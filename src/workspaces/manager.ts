@@ -27,6 +27,7 @@ import { addDay, dayKey } from './usage-days.js';
 import type { AgentRef } from '../protocol.js';
 import type { DeletePlan, MergeWait, Project, ProjectGroup, PullHead, ProjectSync, ProjectsConfig, RenameResult, Workspace, WorkspaceRecord, WorkspaceUsage } from './types.js';
 import type { ForkOf } from './github.js';
+import { type PlasticLine, isPlasticWorkspace, toCheckIn } from './plastic.js';
 import type { Effort } from '../shared/settings-schema.js';
 import { ArrangeError, type Item, type Layout, MAX_GROUP_NAME, arrangedOrder, groupKey, groupOfKey, isGroupKey, keyOf, move, settle } from './arrange.js';
 
@@ -162,6 +163,7 @@ export class WorkspaceManager {
   private readonly folderRefreshes = new Map<string, Promise<boolean>>();
   /** Fetching state per project root (in flight, the last failure), shown with the default branch. */
   private fetchState = new Map<string, Pick<ProjectSync, 'fetching' | 'fetchError'>>();
+  private plasticState = new Map<string, Omit<PlasticLine, 'toCheckIn'>>();
   /** What each project's origin was forked from (by root), as gh last said. */
   private forks = new Map<string, ForkOf>();
   /** A remote's default branch learned while fetching, for repos without origin/HEAD (by root). */
@@ -627,7 +629,9 @@ export class WorkspaceManager {
         return { ...now, ...(branch ? { branch } : {}), base: now.base ?? base, projectId: id, external: false, ...(w.askOnly ? { askOnly: true } : {}), ...(w.turnAt !== undefined ? { turnAt: w.turnAt } : {}), ...(w.status ? { status: w.status } : {}) };
       };
       const fork = this.forks.get(root);
-      return { id, name, root, base, workspaces: withStatus.map(current).sort(order), scripts: resolveScripts(root, this.config.scripts?.[root]), ...(syncInfo ? { sync: syncInfo } : {}), ...(fork ? { fork } : {}) };
+      // A Plastic workspace (B2-2): how main stands with Plastic, as cm last said, and what's to check in now.
+      const plastic: PlasticLine | undefined = isPlasticWorkspace(root) && line ? { ...this.plasticState.get(root), toCheckIn: await toCheckIn(root, line.branch).catch(() => 0) } : undefined;
+      return { id, name, root, base, workspaces: withStatus.map(current).sort(order), scripts: resolveScripts(root, this.config.scripts?.[root]), ...(syncInfo ? { sync: syncInfo } : {}), ...(fork ? { fork } : {}), ...(plastic ? { plastic } : {}) };
     } catch (err) {
       return { id, name, root, base: 'HEAD', workspaces: [], error: err instanceof Error ? err.message : String(err) };
     }
@@ -753,6 +757,14 @@ export class WorkspaceManager {
       const { fork: _f, ...rest } = p;
       return fork ? { ...rest, fork } : rest;
     });
+  }
+
+  /** How a Plastic project's main folder stands with Plastic (from `cm status`), shown right away. */
+  setPlastic(projectId: string, state: Omit<PlasticLine, 'toCheckIn'>): void {
+    const project = this.projects.find((p) => p.id === projectId && p.root);
+    if (!project?.plastic) return;
+    this.plasticState.set(project.root, state);
+    this.projects = this.projects.map((p) => (p === project ? { ...p, plastic: { ...state, toCheckIn: p.plastic!.toCheckIn } } : p));
   }
 
   /** Mark a project as fetching (or record how its last fetch went), shown right away. */

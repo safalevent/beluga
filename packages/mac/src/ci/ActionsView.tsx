@@ -122,7 +122,7 @@ export function ActionsView() {
           ) : !list ? (
             <Empty icon="pulse" title="Asking GitHub…" detail={`For ${here.name}’s workflow runs`} />
           ) : list.kind === 'none' ? (
-            <Empty icon="pulse" title="This project isn’t on GitHub" detail="Actions come from the GitHub repository a project’s origin remote points to. Push it to GitHub, or pick another project." />
+            <Empty icon="pulse" title="This project isn’t on GitHub" detail="Actions come from a GitHub repository, and this project has none." />
           ) : list.kind === 'no_gh' ? (
             <Empty
               icon="pulse"

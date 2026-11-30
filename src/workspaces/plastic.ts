@@ -1,0 +1,202 @@
+import { execFile } from 'node:child_process';
+import { appendFileSync, existsSync, readFileSync } from 'node:fs';
+import path from 'node:path';
+import { git, tryGit } from './git.js';
+import { findTool } from './pr.js';
+import type { PushMainOutcome } from './push-main.js';
+import { type UpdateOutcome, defaultBranch, dirtyFiles } from './sync.js';
+
+/**
+ * Plastic SCM (Unity Version Control) as a project's host, in GitHub's place (B2-2). The project's
+ * main folder is a Plastic workspace and a local git repository at once: Beluga's worktrees, merges
+ * and history stay git (on this computer only), and Plastic is where work is shared. So:
+ * - "Push main" checks in the commits main has that Plastic doesn't (only the files they changed);
+ * - "Update main" runs `cm update` and commits what came in on main;
+ * - the commit Plastic last matched is the ref PLASTIC_MARK.
+ * Nothing here asks for a sign-in: cm uses the login the Plastic client already has.
+ */
+
+/** The last main commit that is in Plastic (checked in, or brought in by an update). */
+export const PLASTIC_MARK = 'refs/beluga/plastic';
+
+/** How the main folder stands with Plastic (from `cm status --header`), as last asked. */
+export interface PlasticLine {
+  /** The Plastic branch the workspace is on ("/main"). */
+  readonly branch?: string;
+  /** The changeset the workspace has. */
+  readonly changeset?: number;
+  /** false: the branch has newer changesets than the workspace (Update main brings them). */
+  readonly atHead?: boolean;
+  /** Commits on main that aren't checked in to Plastic yet. */
+  readonly toCheckIn: number;
+  readonly checkedAt?: number;
+  /** Why the last `cm status` failed (cm missing, signed out, the server unreachable). */
+  readonly error?: string;
+}
+
+/** A folder is a Plastic workspace when it has Plastic's `.plastic` folder. */
+export const isPlasticWorkspace = (dir: string): boolean => existsSync(path.join(dir, '.plastic'));
+
+export type CmRunner = (cwd: string, args: readonly string[], input?: string) => Promise<string>;
+
+/** Where cm is: on PATH, or the Windows installer's folder. */
+function cmPath(): string {
+  const found = findTool('cm');
+  if (found) return found;
+  const win = path.join(process.env.ProgramFiles ?? 'C:\\Program Files', 'PlasticSCM5', 'client', 'cm.exe');
+  return process.platform === 'win32' && existsSync(win) ? win : 'cm';
+}
+
+export const runCm: CmRunner = (cwd, args, input) =>
+  new Promise((resolve, reject) => {
+    const child = execFile(cmPath(), [...args], { cwd, timeout: 10 * 60_000, maxBuffer: 32 * 1024 * 1024, windowsHide: true }, (err, stdout, stderr) => {
+      if (!err) return resolve(stdout);
+      const code = (err as NodeJS.ErrnoException).code;
+      reject(new Error(code === 'ENOENT' ? CM_MISSING : (stderr || stdout || err.message).trim()));
+    });
+    child.stdin?.on('error', () => undefined);
+    child.stdin?.end(input ?? '');
+  });
+
+export const CM_MISSING = 'Plastic’s cm command isn’t on this computer: install the Plastic SCM (Unity Version Control) client, then try again';
+
+/**
+ * The status line of `cm status --header`: "/main@repo@server (cs:57 - head)", or for a workspace
+ * on a changeset "cs:50@repo@server (head:51)". Its exact layout varies between Plastic versions,
+ * so only the branch, the changeset and "at head" are read.
+ */
+export function parseStatusHeader(out: string): Pick<PlasticLine, 'branch' | 'changeset' | 'atHead'> {
+  const line = out.split('\n').map((l) => l.trim()).find((l) => /cs:\d+/.test(l)) ?? '';
+  const branch = /^(\/[^@\s]*)@/.exec(line)?.[1];
+  const changeset = Number(/cs:(\d+)/.exec(line)?.[1]);
+  const head = /head:(\d+)/.exec(line)?.[1];
+  const atHead = /-\s*head\b/.test(line) ? true : head !== undefined ? Number(head) === changeset : /\(cs:\d+\)/.test(line) ? false : undefined;
+  return { ...(branch ? { branch } : {}), ...(Number.isFinite(changeset) ? { changeset } : {}), ...(atHead !== undefined ? { atHead } : {}) };
+}
+
+/** The new changeset in `cm checkin`'s output ("Created changeset cs:58@…"). */
+export const checkedInAs = (out: string): number | undefined => {
+  const n = /cs:(\d+)/.exec(out)?.[1];
+  return n ? Number(n) : undefined;
+};
+
+/** Commits on `branch` since Plastic last matched it. No mark yet: main is taken as matching Plastic now. */
+export async function toCheckIn(root: string, branch: string): Promise<number> {
+  if (!(await tryGit(root, ['rev-parse', '--verify', '--quiet', PLASTIC_MARK]))) {
+    // shortcut: the first time, main is assumed to be what Plastic has; a project whose git history ran ahead of Plastic before Beluga saw it checks those commits in by hand once.
+    await tryGit(root, ['update-ref', PLASTIC_MARK, `refs/heads/${branch}`]);
+    return 0;
+  }
+  return Number((await tryGit(root, ['rev-list', '--count', `${PLASTIC_MARK}..refs/heads/${branch}`]))?.trim() ?? 0) || 0;
+}
+
+/** How many changed items `cm status` lists under its status line (0: the workspace matches its changeset). Section names ("Changed") and the column header aren't items. */
+export const pendingInPlastic = (out: string): number => out.split('\n').map((l) => l.trim()).filter((l) => !/cs:\d+/.test(l) && !/^status\s/i.test(l) && l.split(/\s+/).length >= 2).length;
+
+/**
+ * Ask Plastic where the main folder stands (a "fetch": no files change). When Plastic and git both
+ * have nothing pending and the workspace is at head, main is exactly what Plastic has: the mark
+ * moves there (so main and Plastic brought together by hand, or by your agent, count as matching).
+ */
+export async function plasticStatus(root: string, branch: string, cm: CmRunner = runCm): Promise<PlasticLine> {
+  let out: string;
+  try {
+    out = await cm(root, ['status']);
+  } catch (err) {
+    return { toCheckIn: await toCheckIn(root, branch), checkedAt: Date.now(), error: errText(err) };
+  }
+  const head = parseStatusHeader(out);
+  const line = await defaultBranch(root, branch);
+  if (head.atHead !== false && line.onDefault && !line.dirty && !line.operation && !pendingInPlastic(out)) await tryGit(root, ['update-ref', PLASTIC_MARK, `refs/heads/${branch}`]);
+  return { ...head, toCheckIn: await toCheckIn(root, branch), checkedAt: Date.now() };
+}
+
+const errText = (err: unknown): string => (err instanceof Error ? err.message : String(err));
+const lastLine = (s: string): string => s.trim().split('\n').filter(Boolean).at(-1) ?? s;
+const label = (plastic: string | undefined): string => `Plastic ${plastic ?? ''}`.trim();
+/** cm's words when others checked in to the same files since this workspace's changeset. */
+const NEEDS_UPDATE = /not.{0,20}head|update.{0,40}(first|before)|merge (is )?(needed|required)|out of date|newer (version|revision)/i;
+
+/**
+ * Update main from Plastic: `cm update` in the main folder, then what came in becomes one commit on
+ * main. Only from a clean main folder on main with nothing waiting to check in: anything else comes
+ * back to decide about (the same outcomes as a git update).
+ */
+export async function plasticUpdate(root: string, base: string, plasticBranch?: string, cm: CmRunner = runCm): Promise<UpdateOutcome> {
+  const line = await defaultBranch(root, base);
+  const upstream = label(plasticBranch);
+  if (line.operation) return { kind: 'busy', operation: line.operation };
+  if (!line.onDefault) return { kind: 'failed', message: `The main folder is on ${line.current ?? 'a detached HEAD'}: switch it to ${line.branch}, then update from Plastic` };
+  const pending = await toCheckIn(root, line.branch);
+  if (pending) return { kind: 'failed', message: `${line.branch} has ${pending} commit${pending === 1 ? '' : 's'} not checked in to ${upstream}: check ${pending === 1 ? 'it' : 'them'} in first, then update` };
+  const dirty = await dirtyFiles(root);
+  if (dirty.length) return { kind: 'failed', message: `The main folder has ${dirty.length} uncommitted change${dirty.length === 1 ? '' : 's'} (${dirty.slice(0, 3).join(', ')}${dirty.length > 3 ? '…' : ''}). Commit or move them, then update from Plastic` };
+  let out: string;
+  try {
+    out = await cm(root, ['update']);
+  } catch (err) {
+    return { kind: 'failed', message: `Couldn’t update from Plastic: ${lastLine(errText(err))}` };
+  }
+  const came = await dirtyFiles(root);
+  if (!came.length) {
+    await git(root, ['update-ref', PLASTIC_MARK, 'HEAD']);
+    return { kind: 'up_to_date', branch: line.branch, upstream, ahead: 0 };
+  }
+  const at = checkedInAs(out);
+  await git(root, ['add', '-A']);
+  await git(root, ['commit', '--no-verify', '-m', `Update from ${upstream}${at ? ` (cs:${at})` : ''}`], 120_000);
+  await git(root, ['update-ref', PLASTIC_MARK, 'HEAD']);
+  return { kind: 'updated', branch: line.branch, upstream, commits: 1 };
+}
+
+/**
+ * Push main to Plastic: check in the files the commits since PLASTIC_MARK changed (never anything
+ * else you're editing in the main folder), with their subjects as the comment.
+ */
+export async function plasticCheckin(root: string, base: string, plasticBranch?: string, cm: CmRunner = runCm): Promise<PushMainOutcome> {
+  const line = await defaultBranch(root, base);
+  const upstream = label(plasticBranch);
+  const branch = line.branch;
+  if (line.operation) return { kind: 'busy', operation: line.operation };
+  if (!line.onDefault) return { kind: 'elsewhere', branch, current: line.current ?? 'a detached HEAD' };
+  const commits = await toCheckIn(root, branch);
+  if (!commits) return { kind: 'nothing', branch, upstream };
+  const range = `${PLASTIC_MARK}..refs/heads/${branch}`;
+  const files = (await git(root, ['diff', '--name-only', '--no-renames', '-z', range])).split('\0').filter(Boolean);
+  const editing = new Set(await dirtyFiles(root));
+  const overlap = files.filter((f) => editing.has(f));
+  if (overlap.length) return { kind: 'dirty', branch, upstream, files: overlap };
+  if (!files.length) {
+    await git(root, ['update-ref', PLASTIC_MARK, `refs/heads/${branch}`]);
+    return { kind: 'nothing', branch, upstream };
+  }
+  const subjects = (await git(root, ['log', '--reverse', '--format=%s', range])).trim();
+  const comment = subjects.length > 2000 ? `${subjects.slice(0, 1997)}…` : subjects;
+  let out: string;
+  try {
+    // Paths on stdin ("-"): a long list never hits the command line's length limit.
+    out = await cm(root, ['checkin', '-', '--all', '--private', `-c=${comment}`], files.map((f) => path.join(root, f)).join('\n'));
+  } catch (err) {
+    const raw = errText(err);
+    if (raw === CM_MISSING) return { kind: 'failed', message: raw };
+    if (NEEDS_UPDATE.test(raw)) return { kind: 'conflict', branch, upstream, files };
+    return { kind: 'rejected', branch, upstream, message: lastLine(raw) };
+  }
+  await git(root, ['update-ref', PLASTIC_MARK, `refs/heads/${branch}`]);
+  const at = checkedInAs(out);
+  return { kind: 'pushed', branch, upstream: at ? `${upstream} as cs:${at}` : upstream, commits, rebased: 0 };
+}
+
+/** Lines a file should have, added when missing (git's .gitignore, Plastic's ignore.conf). */
+function ensureLines(file: string, lines: readonly string[]): void {
+  const had = existsSync(file) ? readFileSync(file, 'utf8') : '';
+  const have = new Set(had.split(/\r?\n/).map((l) => l.trim()));
+  const missing = lines.filter((l) => !have.has(l));
+  if (missing.length) appendFileSync(file, `${had && !had.endsWith('\n') ? '\n' : ''}${missing.join('\n')}\n`);
+}
+
+/** git leaves Plastic's folder alone, and Plastic leaves git's (before git's first commit in a Plastic workspace). */
+export function ignoreEachOther(root: string): void {
+  ensureLines(path.join(root, '.gitignore'), ['.plastic/']);
+  ensureLines(path.join(root, 'ignore.conf'), ['.git', '.beluga']);
+}

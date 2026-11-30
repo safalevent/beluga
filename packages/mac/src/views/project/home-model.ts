@@ -2,6 +2,7 @@ import type { AppState } from '../../../../../src/core/store.js';
 import { type BoardState, type Issue, isArchived, isOpen, showsOn } from '../../../../../src/core/board/model.js';
 import { activityOf } from '../../../../../src/ui/workspace-models.js';
 import { worktreeOrigin } from '../../../../../src/workspaces/origin.js';
+import type { PlasticLine } from '../../../../../src/workspaces/plastic.js';
 import type { Project, ProjectSync, Workspace } from '../../../../../src/workspaces/types.js';
 
 /**
@@ -57,11 +58,17 @@ function aheadBehind(ahead: number, behind: number, up: string): string {
  * How the project's default branch (main or master) compares with its remote, as of the last
  * fetch, and where the main folder is when it's on another branch.
  */
-export function defaultLineOf(sync: ProjectSync): MainLine {
+export function defaultLineOf(sync: ProjectSync, plastic?: PlasticLine): MainLine {
   const where = sync.onDefault ? 'main' : 'the main folder';
   const dirty = sync.dirty ? `${plural(sync.dirty, 'uncommitted change')} in ${where}` : undefined;
   const extra = { branch: sync.branch, ...(dirty ? { dirty } : {}), ...(sync.onDefault ? {} : { elsewhere: `The main folder is on ${sync.current ?? 'a detached HEAD'}` }) };
   const up = sync.upstream;
+  // A Plastic project (B2-2): main against Plastic instead of a git remote.
+  if (!up && plastic) {
+    const name = `Plastic ${plastic.branch ?? ''}`.trim();
+    if (plastic.toCheckIn) return { label: `${plural(plastic.toCheckIn, 'commit')} not checked in to ${name}`, tone: 'info', ...extra };
+    return plastic.atHead === false ? { label: `${name} has newer changesets`, tone: 'info', ...extra } : { label: `Up to date with ${name}`, tone: 'ok', ...extra };
+  }
   if (!up) return { label: 'Not tracking a remote branch', tone: 'muted', ...extra };
   if (!sync.local) return { label: `Only on ${up} so far`, tone: 'info', canUpdate: true, ...extra };
   if (!sync.ahead && !sync.behind) return { label: `Up to date with ${up}`, tone: 'ok', ...extra };
@@ -69,8 +76,8 @@ export function defaultLineOf(sync: ProjectSync): MainLine {
 }
 
 /** How the main checkout compares with the branch it tracks (as of the last fetch). */
-export function mainLineOf(main: Workspace | undefined, sync?: ProjectSync): MainLine {
-  if (sync) return defaultLineOf(sync);
+export function mainLineOf(main: Workspace | undefined, sync?: ProjectSync, plastic?: PlasticLine): MainLine {
+  if (sync) return defaultLineOf(sync, plastic);
   const st = main?.status;
   const dirty = st?.changed ? `${plural(st.changed, 'uncommitted change')} in main` : undefined;
   const extra = dirty ? { dirty } : {};
@@ -105,7 +112,7 @@ export function homeModel(state: Pick<AppState, 'log' | 'conflicts' | 'prs'>, pr
   return {
     project,
     ...(main ? { main } : {}),
-    mainLine: mainLineOf(main, project.sync),
+    mainLine: mainLineOf(main, project.sync, project.plastic),
     worktrees,
     asks,
     archived,

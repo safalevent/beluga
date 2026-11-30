@@ -533,7 +533,7 @@ export interface AgentPlace {
   /** `stays`: a read-only thread (core/threads) stays read-only: it cannot move itself into a worktree. */
   readonly askOnly?: { readonly project: string; readonly stays?: boolean };
   /** With askOnly, for one run: Claude brings the default branch up to date (git syncing only; see sync-main.ts). */
-  readonly syncMain?: { readonly branch: string; readonly upstream: string };
+  readonly syncMain?: { readonly branch: string; readonly upstream: string; readonly plastic?: boolean };
   /** With askOnly: a hidden worktree Claude may edit to fix a conflict there (see policy.ts). */
   readonly fixup?: string;
   /**

@@ -1,8 +1,9 @@
-import { syncForkPrompt, syncMainPrompt, syncWorktreePrompt } from '../agent/sync-main.js';
+import { plasticSyncPrompt, syncForkPrompt, syncMainPrompt, syncWorktreePrompt } from '../agent/sync-main.js';
 import { conflictedFiles } from '../workspaces/git.js';
 import { type ForkOf, type GhRunner, type GitHubInfo, type GitHubRepo, fetchFork, fetchGitHubInfo, ghHosts, mergeUpstream, parseGitHubRemote, runGh } from '../workspaces/github.js';
 import type { WorkspaceManager } from '../workspaces/manager.js';
 import { type PushMainOutcome, pushDefault, pushWords } from '../workspaces/push-main.js';
+import { type CmRunner, plasticCheckin, plasticStatus, plasticUpdate, runCm } from '../workspaces/plastic.js';
 import * as sync from '../workspaces/sync.js';
 import type { Project, Workspace } from '../workspaces/types.js';
 import { FETCH_EVERY_DEFAULT } from '../shared/background-fetch.js';
@@ -29,11 +30,13 @@ export interface MainSyncDeps {
   /** A new worktree (from `base`, else the latest origin), opened (undefined: it couldn't be made). */
   readonly newWorktree: (projectId: string, name: string, opts: { base?: string }) => Promise<Workspace | undefined>;
   /** Let the next run in this conversation sync git (see controller.place). */
-  readonly armSync: (wsId: string, target: { branch: string; upstream: string }) => void;
+  readonly armSync: (wsId: string, target: { branch: string; upstream: string; plastic?: boolean }) => void;
   readonly askClaude: (prompt: string, channel: string) => void;
   /** Open a workspace's conversation. */
   readonly open: (wsId: string) => void;
   readonly gh?: GhRunner;
+  /** Plastic's cm (tests: a fake). */
+  readonly cm?: CmRunner;
   /** Low Power mode is saving now (BLG-621): the background fetches come less often. */
   readonly saving?: () => boolean;
   /** Minutes between background fetches, as chosen now (0: never on its own); default: every 15. */
@@ -73,6 +76,9 @@ export type ForkSyncOutcome =
   | { readonly kind: 'failed'; readonly message: string };
 
 const plural = (n: number, word: string): string => `${n} ${word}${n === 1 ? '' : 's'}`;
+
+/** Plastic is where this project's main is shared (a Plastic workspace with no git remote of its own). */
+export const onPlastic = (p: Pick<Project, 'plastic' | 'sync'>): boolean => Boolean(p.plastic) && !p.sync?.upstream;
 
 export class MainSync {
   private timer?: NodeJS.Timeout;
@@ -149,6 +155,7 @@ export class MainSync {
 
   private async doFetch(projectId: string, opts: { quiet?: boolean }): Promise<FetchOutcome> {
     const project = this.project(projectId);
+    if (onPlastic(project)) return this.askPlastic(project, opts);
     const remote = project.sync?.remote ?? 'origin';
     this.tried.set(projectId, this.now);
     this.deps.manager.setFetchState(projectId, { fetching: true });
@@ -170,13 +177,28 @@ export class MainSync {
     return { ok: false, reason: result.reason, message: result.message };
   }
 
+  /** Plastic's "fetch": ask cm where the main folder stands (nothing changes on disk). */
+  private async askPlastic(project: Project, opts: { quiet?: boolean }): Promise<FetchOutcome> {
+    this.tried.set(project.id, this.now);
+    const { toCheckIn: _n, ...line } = await plasticStatus(project.root, project.sync?.branch ?? 'main', this.cm);
+    this.deps.manager.setPlastic(project.id, { ...line, checkedAt: this.now });
+    await this.deps.refresh();
+    if (!line.error) return { ok: true };
+    if (!opts.quiet) this.deps.toast(line.error, 'error');
+    return { ok: false, reason: 'other', message: line.error };
+  }
+
+  private get cm(): CmRunner {
+    return this.deps.cm ?? runCm;
+  }
+
   /** Opening a project home: fetch if the last try is a while ago (quietly), unless you turned Beluga's own fetches off. */
   async fetchIfStale(projectId: string): Promise<FetchOutcome | undefined> {
     const every = this.every;
     if (!every) return undefined;
     const project = this.deps.manager.list.find((p) => p.id === projectId && p.root);
-    if (!project?.sync?.upstream) return undefined;
-    const last = Math.max(this.tried.get(projectId) ?? 0, project.sync.fetchedAt ?? 0);
+    if (!project?.sync?.upstream && !(project && onPlastic(project))) return undefined;
+    const last = Math.max(this.tried.get(projectId) ?? 0, project.sync?.fetchedAt ?? 0);
     if (this.now - last < staleAfterMs(every)) return undefined;
     if (this.now - (this.authFailed.get(projectId) ?? 0) < AUTH_BACKOFF_MS) return undefined;
     return this.fetch(projectId, { quiet: true });
@@ -193,7 +215,7 @@ export class MainSync {
     const due = pace(every * 60_000, this.deps.saving?.() ?? false) - FETCH_TICK_MS / 2;
     this.passing = true;
     try {
-      for (const p of this.deps.manager.list.filter((x) => x.root && x.sync?.upstream)) {
+      for (const p of this.deps.manager.list.filter((x) => x.root && (x.sync?.upstream || onPlastic(x)))) {
         if (this.now - (this.authFailed.get(p.id) ?? 0) < AUTH_BACKOFF_MS) continue;
         if (this.now - Math.max(this.tried.get(p.id) ?? 0, p.sync?.fetchedAt ?? 0) < due) continue;
         await this.fetch(p.id, { quiet: true }).catch(() => undefined);
@@ -212,10 +234,12 @@ export class MainSync {
     const project = this.project(projectId);
     this.deps.manager.setFetchState(projectId, { fetching: true });
     this.deps.publish();
-    const outcome = await sync.updateDefault(project.root, project.base).catch((err: unknown): sync.UpdateOutcome => ({ kind: 'failed', message: err instanceof Error ? err.message : String(err) }));
+    const outcome = await (onPlastic(project) ? plasticUpdate(project.root, project.base, project.plastic?.branch, this.cm) : sync.updateDefault(project.root, project.base)).catch((err: unknown): sync.UpdateOutcome => ({ kind: 'failed', message: err instanceof Error ? err.message : String(err) }));
     this.tried.set(projectId, this.now);
     this.deps.manager.setFetchState(projectId, outcome.kind === 'fetch_failed' ? { fetchError: { reason: outcome.reason, message: outcome.message, at: this.now } } : {});
-    await this.deps.refresh();
+    // Plastic: where main stands now (at head after an update, unless someone checked in meanwhile).
+    if (onPlastic(project)) await this.askPlastic(project, { quiet: true });
+    else await this.deps.refresh();
     this.report(outcome, extra);
     return outcome;
   }
@@ -237,10 +261,11 @@ export class MainSync {
       const project = this.project(projectId);
       this.deps.manager.setFetchState(projectId, { fetching: true });
       this.deps.publish();
-      const outcome = await pushDefault(project.root, project.base).catch((err: unknown): PushMainOutcome => ({ kind: 'failed', message: err instanceof Error ? err.message : String(err) }));
+      const outcome = await (onPlastic(project) ? plasticCheckin(project.root, project.base, project.plastic?.branch, this.cm) : pushDefault(project.root, project.base)).catch((err: unknown): PushMainOutcome => ({ kind: 'failed', message: err instanceof Error ? err.message : String(err) }));
       this.tried.set(projectId, this.now);
       this.deps.manager.setFetchState(projectId, {});
-      await this.deps.refresh();
+      if (onPlastic(project)) await this.askPlastic(project, { quiet: true });
+      else await this.deps.refresh();
       const words = pushWords(outcome);
       this.deps.toast(words.text, words.level);
       return outcome;
@@ -301,6 +326,7 @@ export class MainSync {
   async askClaude(projectId: string, situation?: string): Promise<string | undefined> {
     const project = this.project(projectId);
     const line = await sync.defaultBranch(project.root, project.base);
+    if (onPlastic(project)) return this.askClaudePlastic(project, line, situation);
     if (!line.upstream) {
       this.deps.toast(`${line.branch} doesn’t track a remote branch, so there’s nothing to update from`, 'info');
       return undefined;
@@ -323,6 +349,20 @@ export class MainSync {
     this.deps.manager.markPurpose(ws.id, 'sync_main');
     this.deps.armSync(ws.id, { branch: line.branch, upstream: line.upstream });
     this.deps.askClaude(syncMainPrompt({ branch: line.branch, upstream: line.upstream, situation: said, dirty: files }), `ws:${ws.id}`);
+    await this.deps.refresh();
+    return ws.id;
+  }
+
+  /** Plastic and main both moved on (or Plastic said no): a run in the main folder, the Plastic workspace, that may sync both. */
+  private async askClaudePlastic(project: Project, line: sync.DefaultBranch, situation?: string): Promise<string | undefined> {
+    const plastic = `Plastic ${project.plastic?.branch ?? ''}`.trim();
+    const files = line.dirty ? await sync.dirtyFiles(project.root) : [];
+    const found = `${plural(project.plastic?.toCheckIn ?? 0, 'commit')} on ${line.branch} not checked in${project.plastic?.atHead === false ? `, and ${plastic} has newer changesets` : ''}.`;
+    const ws = await this.deps.newChat(project.id, `Update ${line.branch}`);
+    if (!ws) return undefined;
+    this.deps.manager.markPurpose(ws.id, 'sync_main');
+    this.deps.armSync(ws.id, { branch: line.branch, upstream: plastic, plastic: true });
+    this.deps.askClaude(plasticSyncPrompt({ branch: line.branch, plastic, situation: situation?.trim() ? `${situation.trim()} (${found})` : found, dirty: files }), `ws:${ws.id}`);
     await this.deps.refresh();
     return ws.id;
   }

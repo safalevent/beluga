@@ -1,6 +1,7 @@
 import { type KeyboardEvent, useEffect, useMemo, useRef, useState } from 'react';
 import type { Review } from '@beluga/workspaces/git.js';
 import { parseDiff } from '@beluga/shared/diff-lines.js';
+import { onGitHub } from '@beluga/core/branch-state.js';
 import { findWorkspace } from '@beluga/ui/workspace-models.js';
 import { Icon } from '../../components/Icon.js';
 import { ActionsContext, ActionsDropdown } from '../../components/SpecMenu.js';
@@ -115,6 +116,8 @@ function Actions({ wsId }: { wsId: string }) {
   const opening = useWsBusy(wsId);
   const ws = useApp((st) => findWorkspace(st.projects, wsId));
   const pr = useApp((st) => st.prs[wsId]);
+  // No GitHub (no remote, a Plastic project, no gh): no Create PR here; the branch control merges into main instead.
+  const github = useApp((st) => (ws ? onGitHub(st, ws) : false));
   if (!ws) return null;
   const changed = ws.status?.changed ?? 0;
   const ahead = ws.status?.ahead ?? 0;
@@ -136,7 +139,7 @@ function Actions({ wsId }: { wsId: string }) {
             {`PR #${pr.number}`}
           </Button>
         </Tip>
-      ) : worktree && (ahead || changed) ? (
+      ) : worktree && github && (ahead || changed) ? (
         <>
           <Tip label="Pushes and opens a pull request, titled from its commits">
             <Button size="small" icon="pr" disabled={opening} onClick={() => quick()}>

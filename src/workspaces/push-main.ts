@@ -35,7 +35,7 @@ const some = (files: readonly string[]): string => files.slice(0, 3).join(', ') 
 export function pushWords(out: PushMainOutcome): { readonly text: string; readonly level: 'success' | 'info' | 'warn' | 'error'; readonly ok: boolean } {
   switch (out.kind) {
     case 'pushed':
-      return { text: `Pushed ${plural(out.commits, 'commit')} to ${out.upstream}${out.rebased ? `, on top of ${plural(out.rebased, 'new commit')} there` : ''}`, level: 'success', ok: true };
+      return { text: `${out.upstream.startsWith('Plastic') ? 'Checked in' : 'Pushed'} ${plural(out.commits, 'commit')} to ${out.upstream}${out.rebased ? `, on top of ${plural(out.rebased, 'new commit')} there` : ''}`, level: 'success', ok: true };
     case 'nothing':
       return { text: `${out.branch} has nothing ${out.upstream} doesn’t: nothing to push`, level: 'info', ok: true };
     case 'no_upstream':
