@@ -91,6 +91,8 @@ export async function branchStep(s: Session, topic: string, step: PhoneBranchSte
       const words = pushWords(await ws.mainSync.push(projectId));
       return { ok: words.ok, message: words.text };
     }
+    case 'plastic_review':
+      return ws.mainSync.requestReview(id);
     case 'continue_after_merge':
       await needBench().continueAfterMerge(id);
       return { ok: true, message: 'This branch starts again from the latest base: the next change gets a new PR' };

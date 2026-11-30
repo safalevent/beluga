@@ -574,6 +574,8 @@ export const PHONE: Record<Method, Side> = {
   'git.updateMain': 'mac',
   // The phone pushes main through a Straight to main worktree's branch step (companion.branchStep: push_main); on a Plastic project that step checks in to Plastic (B2-2).
   'git.pushMain': 'mac',
+  // The phone asks for a Plastic review through the worktree's branch step (companion.branchStep: plastic_review, B2-5).
+  'git.plasticReview': 'mac',
   'git.stashAndUpdate': 'mac',
   'git.moveAndUpdate': 'mac',
   'git.switchToDefault': 'mac',

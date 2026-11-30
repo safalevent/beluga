@@ -1,7 +1,7 @@
 import { execFile } from 'node:child_process';
-import { appendFileSync, existsSync, readFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
 import path from 'node:path';
-import { git, tryGit } from './git.js';
+import { git, gitInput, tryGit } from './git.js';
 import { findTool } from './pr.js';
 import type { PushMainOutcome } from './push-main.js';
 import { type UpdateOutcome, defaultBranch, dirtyFiles } from './sync.js';
@@ -185,6 +185,124 @@ export async function plasticCheckin(root: string, base: string, plasticBranch?:
   await git(root, ['update-ref', PLASTIC_MARK, `refs/heads/${branch}`]);
   const at = checkedInAs(out);
   return { kind: 'pushed', branch, upstream: at ? `${upstream} as cs:${at}` : upstream, commits, rebased: 0 };
+}
+
+/**
+ * A worktree's Plastic code review (B2-5), in GitHub's pull request's place. The main folder's one
+ * workspace stays on main, so the review's child branch lives in a second Plastic workspace that
+ * Beluga keeps for the project (`dir`): the files the worktree's commits changed go there, are
+ * checked in to the child branch, and `cm codereview` opens the review on that branch.
+ */
+export interface PlasticReview {
+  /** The review's number in Plastic. */
+  readonly id: number;
+  /** Its Plastic branch ("/main/beluga-task"). */
+  readonly branch: string;
+  /** The worktree commit last checked in to it: commits after it aren't in the review yet. */
+  readonly head: string;
+  readonly changeset?: number;
+  /** As Plastic says it: "Under review", "Reviewed", "Rework required". */
+  readonly status?: string;
+  readonly checkedAt?: number;
+  /** Why the last status check failed. */
+  readonly error?: string;
+}
+
+export type PlasticReviewOutcome =
+  | { readonly kind: 'opened' | 'updated'; readonly review: PlasticReview }
+  | { readonly kind: 'nothing'; readonly message: string }
+  | { readonly kind: 'failed'; readonly message: string };
+
+/**
+ * "beluga/b2-5 task" under "/main" → "/main/beluga-b2-5-task": Plastic branch names keep to one level
+ * each. Whatever the worktree's name is (any language, any naming rule), the result is one valid level.
+ */
+export const reviewBranchName = (parent: string, gitBranch: string): string =>
+  `${parent.replace(/\/+$/, '')}/${gitBranch.replace(/[^\p{L}\p{N}_.-]+/gu, '-').replace(/^[-.]+|[-.]+$/g, '') || 'beluga-review'}`;
+
+/** The repository spec ("game@cloud") from `cm status`'s line: "/main@game@cloud (cs:57 - head)" or "cs:50@game@cloud (…)". */
+export const repSpecOf = (out: string): string | undefined => {
+  const line = out.split('\n').map((l) => l.trim()).find((l) => /cs:\d+/.test(l)) ?? '';
+  return /^(?:\/[^@\s]*|cs:\d+)@(\S+)/.exec(line)?.[1];
+};
+
+/** The review number in `cm codereview`'s answer (it prints the new review's id). */
+export const reviewIdOf = (out: string): number | undefined => {
+  const n = /(\d+)/.exec(out)?.[1];
+  return n ? Number(n) : undefined;
+};
+
+/**
+ * Check in what a worktree's commits changed to its Plastic child branch, and open its review the
+ * first time (`review`: the one it has). `ws`: the worktree; `into`: what it merges into (main);
+ * `dir`: the project's review workspace, made on first use.
+ */
+export async function requestPlasticReview(opts: { root: string; ws: string; gitBranch: string; into: string; title: string; dir: string; review?: PlasticReview }, cm: CmRunner = runCm): Promise<PlasticReviewOutcome> {
+  const { root, ws, dir, review } = opts;
+  const head = (await git(ws, ['rev-parse', 'HEAD'])).trim();
+  if (review?.head === head) return { kind: 'nothing', message: `Plastic review #${review.id} already has every commit here` };
+  const base = (await tryGit(ws, ['merge-base', 'HEAD', opts.into]))?.trim();
+  if (!base) return { kind: 'failed', message: `${opts.gitBranch} shares no history with ${opts.into}` };
+  // What changed since main, plus what changed since the last check-in (a change undone since goes back too).
+  const diff = async (from: string): Promise<string[]> => (await git(ws, ['diff', '--name-only', '--no-renames', '-z', `${from}..${head}`])).split('\0').filter(Boolean);
+  const files = [...new Set([...(await diff(base)), ...(review && (await tryGit(ws, ['cat-file', '-e', `${review.head}^{commit}`])) !== undefined ? await diff(review.head) : [])])];
+  if (!files.length) return { kind: 'nothing', message: `${opts.gitBranch} changes nothing ${opts.into} doesn’t have` };
+  try {
+    const status = await cm(root, ['status']);
+    const rep = repSpecOf(status);
+    if (!rep) return { kind: 'failed', message: 'Couldn’t read the Plastic repository from cm status' };
+    let branch = review?.branch ?? reviewBranchName(parseStatusHeader(status).branch ?? '/main', opts.gitBranch);
+    if (!isPlasticWorkspace(dir)) {
+      mkdirSync(path.dirname(dir), { recursive: true });
+      await cm(path.dirname(dir), ['workspace', 'create', path.basename(dir), dir, `rep:${rep}`]);
+    }
+    // Beluga's own workspace: anything a failed try left there goes, then it moves to the review's branch.
+    await cm(dir, ['undo', '.', '-r']).catch(() => undefined);
+    // A new review gets a branch of its own: a worktree named like an existing Plastic branch (someone's,
+    // or a task's) never checks in onto it; the name gets "-2", "-3"… instead.
+    for (let n = 1; !review; n++) {
+      const name = n === 1 ? branch : `${branch}-${n}`;
+      const made = await cm(dir, ['branch', 'create', `br:${name}`, `-c=${opts.title}`]).then(
+        () => true,
+        (err: unknown) => {
+          if (n < 20 && /exist/i.test(errText(err))) return false;
+          throw err;
+        },
+      );
+      if (made) {
+        branch = name;
+        break;
+      }
+    }
+    await cm(dir, ['switch', `br:${branch}`]);
+    const inHead = new Set((await git(ws, ['ls-tree', '-r', '-z', '--name-only', head])).split('\0'));
+    const write = files.filter((f) => inHead.has(f));
+    for (const f of files.filter((x) => !inHead.has(x))) rmSync(path.join(dir, f), { force: true });
+    if (write.length) {
+      // The commit's files written into the review workspace; the worktree and its index stay as they are.
+      const gitDir = path.resolve(ws, (await git(ws, ['rev-parse', '--git-dir'])).trim());
+      await gitInput(dir, [`--git-dir=${gitDir}`, `--work-tree=${dir}`, 'restore', `--source=${head}`, '--worktree', '--pathspec-from-file=-', '--pathspec-file-nul'], write.join('\0'));
+    }
+    const out = await cm(dir, ['checkin', '-', '--all', '--private', `-c=${opts.title}`], files.map((f) => path.join(dir, f)).join('\n'));
+    const changeset = checkedInAs(out) ?? review?.changeset;
+    if (review) return { kind: 'updated', review: { ...review, head, ...(changeset ? { changeset } : {}) } };
+    const id = reviewIdOf(await cm(dir, ['codereview', `br:${branch}`, opts.title]));
+    if (!id) return { kind: 'failed', message: `Checked in to ${branch}, but Plastic didn’t say the review’s number` };
+    return { kind: 'opened', review: { id, branch, head, ...(changeset ? { changeset } : {}), status: 'Under review', checkedAt: Date.now() } };
+  } catch (err) {
+    return { kind: 'failed', message: lastLine(errText(err)) };
+  }
+}
+
+/** A review's state now (`cm find review`): "Under review", "Reviewed" or "Rework required". */
+export async function plasticReviewStatus(dir: string, review: PlasticReview, cm: CmRunner = runCm): Promise<PlasticReview> {
+  try {
+    const out = (await cm(dir, ['find', 'review', `where id=${review.id}`, '--format={status}', '--nototal'])).trim();
+    const { error: _e, ...rest } = review;
+    return out ? { ...rest, status: lastLine(out).trim(), checkedAt: Date.now() } : { ...review, error: `Plastic has no review #${review.id}`, checkedAt: Date.now() };
+  } catch (err) {
+    return { ...review, error: lastLine(errText(err)), checkedAt: Date.now() };
+  }
 }
 
 /** Lines a file should have, added when missing (git's .gitignore, Plastic's ignore.conf). */

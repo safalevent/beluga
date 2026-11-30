@@ -31,11 +31,13 @@ A project counts as "on Plastic" when its main folder has a `.plastic` folder an
 | Update main | `git.updateMain` | **Update from Plastic**: `cm update`, then what came in becomes one commit on main. Only from a clean main folder with nothing waiting to check in. |
 | Push main | `git.pushMain`, branch step `push_main` (Mac, phone, MCP `git_push_main`) | **Check In main to Plastic**: `cm checkin` of only the files that main's commits changed, with their subjects as the comment. Your other edits in the main folder stay out. |
 | Let your agent handle it (diverged, conflicts) | `git.askClaude` | A run in the main folder that may use `cm status/update/checkin/merge/diff/log/find`, commit on main and edit files with conflict markers. It never runs `cm undo` or deletes. |
-| Create PR, Create Draft PR, Create PR with your agent | `workbench.quickPr`, `workbench.createPr` | **Merge into main…** (`workspaces.merge`) or **Straight to main** (`workspaces.land`), then Check In. Create PR is not offered. |
+| Create PR, Create Draft PR, Create PR with your agent | `workbench.quickPr`, `workbench.createPr` | **Request Plastic Review** (`git.plasticReview`, branch step `plastic_review`): see [Code reviews](#code-reviews). Or **Merge into main…** (`workspaces.merge`) or **Straight to main** (`workspaces.land`), then Check In. |
 | Merge PR, Merge When Ready, Squash and Merge | `workbench.mergePr` | Merge into main on this computer, then Check In. |
 | Task goes Done when its PR merges | `sweepShipped` | The task goes Done when its worktree merges into main (as for any project without GitHub). |
 | Draft PR when a task moves to In Review | `reviewPrFor` | Skipped: no PR to ask for. |
-| PR checks, conversation, review comments, re-run checks | `workbench.prConversation`, `workbench.rerunChecks` | No equivalent yet. Plastic code reviews are a separate task. |
+| Push to an open PR | `workbench.pushPr` | **Update Plastic Review**: the same step checks in the new commits to the review's branch. |
+| PR review state (approved, changes requested) | `workbench.prConversation` | The review's status from `cm find review`, read on the Check timer: In review, Reviewed, Rework required. Comments stay in the Plastic client. |
+| PR checks, re-run checks | `workbench.rerunChecks` | No equivalent (Plastic has no checks). |
 | Issues page | `issues.*` | No equivalent. The page says the project has no GitHub repository; tasks live on the board. |
 | Pull Requests page | `issues.pulls`, `issues.openPull` | No equivalent. The page says the project has no GitHub repository. |
 | Actions (CI) page | `ci.*` | No equivalent. The page says the project has no GitHub repository. |
@@ -49,11 +51,29 @@ A project counts as "on Plastic" when its main folder has a `.plastic` folder an
 ## What the screens show
 
 - **Project home**: Check In main to Plastic (when main has commits Plastic lacks), Update from Plastic, Check, and a status line such as `Plastic /main cs:57 · checked 2 min ago`.
-- **A worktree's branch control**: Merge into main…, then Check In main to Plastic after it merges or lands.
-- **Phone**: the same `push_main` branch step checks in to Plastic. The phone has no project home buttons, as for git.
+- **A worktree's branch control**: Merge into main… and Request Plastic Review. With a review: its state (In review, Reviewed, Rework required, or `N commits not in review` with Update Plastic Review first). Then Check In main to Plastic after it merges or lands.
+- **Phone**: the same branch control. The `push_main` step checks in to Plastic, and the `plastic_review` step requests or updates the review. The phone has no project home buttons, as for git.
+
+## Code reviews
+
+A worktree on a Plastic project can ask for a Plastic code review, the way a GitHub project opens a pull request (`requestPlasticReview`, `src/workspaces/plastic.ts`).
+
+The main folder's workspace stays on main. So Beluga keeps a second Plastic workspace per project, only for reviews, in `~/.beluga/plastic-reviews/<project>-<id>`. Request Plastic Review does this:
+
+1. Make the review workspace with `cm workspace create`, the first time.
+2. Make the child branch `/main/<worktree branch>` with `cm branch create`, then `cm switch` to it.
+3. Write the files that the worktree's commits changed (since main) into the review workspace. The worktree and its git index do not change.
+4. Check them in with `cm checkin`, then open the review with `cm codereview br:<branch> <title>`.
+
+The worktree keeps the review's number, branch and the last commit checked in (`plasticReview` on the worktree's record). Commits after that commit show as `N commits not in review`, and Update Plastic Review checks them in. The review's status comes from `cm find review` each time Beluga checks Plastic.
+
+> [!NOTE]
+> The review is where people look at the work. Merging still happens on this computer: Merge into main…, then Check In main to Plastic. Beluga does not merge the review's branch in Plastic.
 
 ## Limits
 
 - The first time Beluga sees a Plastic project, it takes main as matching Plastic. Commits made in git before that are checked in by hand once.
 - A renamed file is checked in as a delete and an add, so Plastic does not keep the move.
 - `cm status` output differs between Plastic versions. Beluga reads only the branch, the changeset and "head" from it.
+- Only committed work goes to a review. Uncommitted changes stay in the worktree.
+- After Continue After Merge, the worktree keeps its old review. A new one is not opened by itself.

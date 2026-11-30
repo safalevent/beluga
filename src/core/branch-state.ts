@@ -62,6 +62,7 @@ export type BranchStepId =
   | 'land_on'
   | 'land_off'
   | 'push_main'
+  | 'plastic_review'
   | 'continue_after_merge'
   | 'archive'
   | 'delete';
@@ -383,6 +384,24 @@ export function branchState(state: Pick<DomainState, 'projects' | 'gh' | 'prs' |
       : [];
   // The small-change path (core/land-on-base.ts), last in the menu: on from now, and what's here lands at once.
   const landOn: BranchStep | false = !planned && { id: 'land_on', label: `Straight to ${into}`, hint: `Commits its work to ${into} in your main folder now and each time your agent finishes. No PR; you push when you’re ready` };
+  // A Plastic project (B2-5): a Plastic code review on its own child branch is its pull request.
+  if (project?.plastic && !github && !planned && ahead > 0) {
+    const review = ws.plasticReview;
+    const reviewStep: BranchStep = review
+      ? { id: 'plastic_review', label: 'Update Plastic Review', hint: `Checks in the commits here that review #${review.id} doesn’t have yet to ${review.branch}${changed ? ` (the ${plural(changed, 'uncommitted change')} stay here)` : ''}` }
+      : { id: 'plastic_review', label: 'Request Plastic Review', hint: `Checks in what ${ws.branch}’s commits changed to a Plastic child branch of its own and opens a code review on it${changed ? ` (the ${plural(changed, 'uncommitted change')} stay here)` : ''}` };
+    if (!review) {
+      if (changed) return at('uncommitted', plural(changed, 'change'), 'muted', `${plural(changed, 'uncommitted change')} and ${plural(ahead, 'commit')} not in ${into} yet`, [commit, ship, reviewStep, landOn]);
+      return at('unshipped', 'Ready to merge', 'ok', `${plural(ahead, 'commit')} on ${ws.branch} not in ${into} yet`, [ship, reviewStep, landOn]);
+    }
+    const n = `Plastic review #${review.id}`;
+    if (unpushed > 0) return at('not_pushed', `${plural(unpushed, 'commit')} not in review`, 'info', `${plural(unpushed, 'commit')} here ${unpushed === 1 ? 'isn’t' : 'aren’t'} in ${n} on ${review.branch} yet`, [reviewStep, ship, commit]);
+    const said = review.status ?? 'Under review';
+    const why = `${n} on ${review.branch}: ${said}${review.error ? ` (couldn’t check it just now: ${review.error})` : ''}`;
+    if (/rework/i.test(said)) return at('changes_requested', 'Rework required', 'warn', why, [commit, { id: 'review_claude', label: 'Ask Your Agent to Review…', hint: 'Your agent reviews the branch and suggests what to change', claude: true }, ship]);
+    if (/^reviewed$/i.test(said.trim())) return at('ready', 'Reviewed', 'ok', `${why}: merge it into ${into}, then check ${into} in`, [ship, commit]);
+    return at('review', 'In review', 'wait', why, [ship, commit]);
+  }
   if (pr?.state === 'CLOSED' && !changed && !ahead) return at('closed', 'PR closed', 'muted', `PR #${pr.number} was closed without merging`, planned ? [] : [archive, remove]);
   // Work in progress, not a problem: a quiet grey pill, never a warning (Kayra: a small thing stays small).
   if (changed) return at('uncommitted', plural(changed, 'change'), 'muted', `${plural(changed, 'uncommitted change')}${ahead ? ` and ${plural(ahead, 'commit')}` : ''} not in ${into} yet`, github ? [ship, ...prWays, commit, landOn] : [commit, ship, landOn]);

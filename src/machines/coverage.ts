@@ -589,6 +589,7 @@ export const MACHINE: Record<Method, MachineSide> = {
   'git.fetchIfStale': 'drive',
   'git.updateMain': 'drive',
   'git.pushMain': 'drive',
+  'git.plasticReview': 'drive',
   'git.stashAndUpdate': 'drive',
   'git.moveAndUpdate': 'drive',
   'git.switchToDefault': 'drive',

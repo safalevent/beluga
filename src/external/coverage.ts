@@ -502,6 +502,7 @@ export const EXTERNAL_ACCESS: Record<Method, ExternalAccess> = {
   'git.fetchIfStale': 'covered',
   'git.updateMain': 'covered',
   'git.pushMain': 'covered',
+  'git.plasticReview': { refused: NO_TOOL },
   'git.stashAndUpdate': 'covered',
   'git.moveAndUpdate': 'covered',
   'git.switchToDefault': 'covered',

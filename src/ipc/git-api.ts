@@ -28,6 +28,8 @@ export const GIT_API = {
   'git.updateMain': { args: z.tuple([id]) },
   // Push main: the default branch's own commits (Straight to main's) go to its remote, on top of anything new there, never forced → PushMainOutcome. A project id or one of its worktrees'.
   'git.pushMain': { args: z.tuple([id]) },
+  // Request (or Update) Plastic Review: a Plastic project's worktree checked in to its own Plastic child branch, with a code review on it (B2-5) → { ok, message }.
+  'git.plasticReview': { args: z.tuple([id]) },
   // Uncommitted changes in the way: stash, update, put them back → the outcome, plus restored / conflicts.
   'git.stashAndUpdate': { args: z.tuple([id]) },
   // Or move them to a new worktree first, then update → { wsId, outcome }.
