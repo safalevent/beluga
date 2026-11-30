@@ -68,7 +68,7 @@ export async function pickFolders(title: string, opts: { machine?: string | unde
     return picked ? [picked] : undefined;
   }
   // On Windows the system folder window fails silently and never shows (BLG-68): Beluga's own picker.
-  // shortcut: it walks one drive (the home folder's), upgrade if other drives are needed; the path box still takes any.
+  // Its path bar lists every drive there (B2-1).
   const windows = inApp() && keyPlatform() === 'windows';
   if (!inApp() || windows) {
     if (!webServed() && !windows) return undefined;
