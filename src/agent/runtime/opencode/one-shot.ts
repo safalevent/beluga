@@ -1,4 +1,5 @@
 import { type AcpMcpServer, type ConfigOption, type ContentBlock, type PermissionRequest, type PromptResponse, type SessionResponse, type SessionUpdate, permissionAnswer } from './acp.js';
+import { configContent } from './config.js';
 import { type OpenCodeConnect, spawnOpenCode } from './connection.js';
 import { dropOpenCodeSession } from './sessions.js';
 
@@ -35,7 +36,7 @@ export interface OneShotDeps {
  */
 export async function oneShot(req: OneShot, deps: OneShotDeps = {}): Promise<{ readonly text: string; readonly res: PromptResponse }> {
   if (req.signal?.aborted) throw new Error('aborted');
-  const conn = await (deps.connect ?? spawnOpenCode)({ cwd: req.cwd, env: { ...process.env, OPENCODE_CONFIG_CONTENT: JSON.stringify(req.config) }, pure: true, ...(deps.bin ? { bin: deps.bin } : {}) });
+  const conn = await (deps.connect ?? spawnOpenCode)({ cwd: req.cwd, env: { ...process.env, OPENCODE_CONFIG_CONTENT: configContent(req.config, process.env.OPENCODE_CONFIG_CONTENT) }, pure: true, ...(deps.bin ? { bin: deps.bin } : {}) });
   const stop = (): void => void conn.proc.kill();
   req.signal?.addEventListener('abort', stop, { once: true });
   let sid = '';

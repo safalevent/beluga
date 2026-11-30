@@ -5,7 +5,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { guardedBackend } from '../src/agent/runtime/guard.js';
 import { askOpenCodeBtw } from '../src/agent/runtime/opencode/btw.js';
 import { openCodeComplete, sideModel } from '../src/agent/runtime/opencode/complete.js';
-import { askEverything, runConfig } from '../src/agent/runtime/opencode/config.js';
+import { askEverything, configContent, fromSources, runConfig } from '../src/agent/runtime/opencode/config.js';
 import { acpArgs, findOpenCode, generationOf } from '../src/agent/runtime/opencode/connection.js';
 import { OPENCODE_CAPABILITIES, createOpenCodeRuntime } from '../src/agent/runtime/opencode/index.js';
 import { parseApiModels, parseModels } from '../src/agent/runtime/opencode/models.js';
@@ -61,6 +61,34 @@ describe('Beluga’s config for an OpenCode run', () => {
     expect(agents.plan!.permission.edit).toBe('deny');
     expect(config.experimental).toEqual({ continue_loop_on_deny: true });
     expect(config.instructions).toEqual(['/tmp/beluga.md']);
+  });
+
+  it('reads OpenCode 2’s config sources, so a tool you turned off stays off', () => {
+    const resolved = fromSources([
+      { origin: 'global', info: { permissions: [{ action: 'glob', resource: '*', effect: 'deny' }, { action: 'bash', resource: 'rm *', effect: 'deny' }], agents: { reviewer: { permissions: { action: 'web*', resource: '*', effect: 'deny' } }, quiet: null } } },
+      { origin: 'project', info: { permissions: { action: 'read', resource: '*', effect: 'allow' } } },
+    ]);
+    const config = runConfig(resolved);
+    const top = config.permission as Record<string, unknown>;
+    expect(Object.keys(top)[0]).toBe('*');
+    expect(top.glob).toBe('deny');
+    expect(top.bash).toEqual({ 'rm *': 'deny' });
+    expect(top.read).toBe('ask');
+    const agents = config.agent as Record<string, { permission: Record<string, unknown> }>;
+    expect(agents.reviewer!.permission['web*']).toBe('deny');
+    expect(agents.quiet!.permission['*']).toBe('ask');
+    expect(agents.build!.permission.glob).toBe('deny');
+    expect(agents.reviewer!.permission.glob).toBe('deny');
+    expect(fromSources({})).toBeUndefined();
+  });
+
+  it('keeps your own OPENCODE_CONFIG_CONTENT under Beluga’s', () => {
+    const out = JSON.parse(configContent({ agent: { build: { permission: { '*': 'ask' } } }, instructions: ['/tmp/b.md'] }, JSON.stringify({ agent: { compaction: { model: 'anthropic/claude-sonnet' }, build: { color: '#fff' } }, instructions: ['/tmp/mine.md'] })));
+    expect(out.agent.compaction).toEqual({ model: 'anthropic/claude-sonnet' });
+    expect(out.agent.build).toEqual({ color: '#fff', permission: { '*': 'ask' } });
+    expect(out.instructions).toEqual(['/tmp/mine.md', '/tmp/b.md']);
+    expect(JSON.parse(configContent({ a: 1 }, 'not json'))).toEqual({ a: 1 });
+    expect(JSON.parse(configContent({ a: 1 }, undefined))).toEqual({ a: 1 });
   });
 });
 
