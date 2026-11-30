@@ -511,6 +511,11 @@ export class PlansWork {
     return this.pilot.mergeLocal(id);
   }
 
+  /** The project's own last step (beluga.json "planDone"): tasks to a status, or the plan's agent asked. */
+  finish(id: string): Plan {
+    return this.pilot.finish(id);
+  }
+
   /** A conflict Claude couldn't fix: asked again now. */
   retryConflicts(id: string): Plan {
     return this.pilot.retryConflicts(id);

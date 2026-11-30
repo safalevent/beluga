@@ -30,7 +30,7 @@ import { PlanOutline } from './PlanOutline.js';
 import { ReviewLine } from './ReviewLine.js';
 import { CHAT_DEFAULT, DEFAULT_PLAN_LAYOUT, type Display, PLAN_LAYOUT_KEY, type PlanLayout, chatOpen, clampChatWidth, readPlanLayout, setChatOpen } from './plan-layout.js';
 import { barColumns, changeWords, headline, nextWords, shipAction, titleOf } from './plans-model.js';
-import { useCheckerChat, useConversationLoaded, usePlanActions, usePlanOnGitHub, usePlanStep, usePlanView, usePlans } from './use-plans.js';
+import { useCheckerChat, useConversationLoaded, usePlanActions, usePlanDone, usePlanStep, usePlanView, usePlans } from './use-plans.js';
 import p from './plans.module.css';
 import { TeamReviews, usePlanTeamItems } from '../team/SharedPlans.js';
 import { shortcutKeys } from '../lib/shortcuts.js';
@@ -191,8 +191,8 @@ function Page({ view, prefs, setPrefs, picked, setPicked }: { view: PlanView; pr
   const next = view.next;
   const words = nextWords(next);
   const checker = useCheckerChat(next.kind === 'checking' ? next.milestone : undefined);
-  const github = usePlanOnGitHub(plan.projectId);
-  const line = headline(view, github);
+  const done = usePlanDone(plan.projectId);
+  const line = headline(view, done);
   // Claude is writing the first plan: one placeholder and one line say so, nothing else.
   const drafting = !plan.body && !body?.milestones.length;
 
@@ -277,10 +277,16 @@ function Page({ view, prefs, setPrefs, picked, setPicked }: { view: PlanView; pr
         return { label: 'Not Yet…', run: () => openSheet({ kind: 'plan_send_back', planId: plan.id, milestone: next.milestone.milestone.id }) };
       case 'ship': {
         // One pull request for the whole plan (plan/<slug> → main): opened, brought up to date with main when it conflicts, merged.
-        const a = shipAction(plan, next.pr, github);
+        const a = shipAction(plan, next.pr, done);
         switch (a.kind) {
           case 'local':
             return { label: 'Merge into Main', icon: 'merge', run: () => mergeHere(next.branch) };
+          case 'status': {
+            const to = a.status === 'done' ? 'Done' : 'In Review';
+            return { label: `Move Tasks to ${to}`, icon: 'check', run: () => void step.run(`move the plan’s tasks to ${to}`, 'Moving…', async () => api.finish(plan.id), `The plan’s tasks are ${to}`) };
+          }
+          case 'agent':
+            return { label: `Ask ${who}`, icon: agentMark(mine), run: () => void step.run(`ask ${who} to do the next steps`, `Asking ${who}…`, async () => api.finish(plan.id), `${who} is on the next steps`) };
           case 'open':
             return { label: a.again ? 'Open PR Again' : 'Open PR', icon: 'pr', run: openPr };
           case 'catching_up':
@@ -335,9 +341,9 @@ function Page({ view, prefs, setPrefs, picked, setPicked }: { view: PlanView; pr
     ...(pr ? [{ label: `View PR #${pr.number} on GitHub`, onSelect: () => void openExternal(pr.url) }] : []),
     ...(next.kind === 'ship'
       ? [
-          ...(shipAction(plan, next.pr, github).kind === 'wait' ? [{ label: 'Merge Now', onSelect: () => mergeNow(false) }] : []),
+          ...(shipAction(plan, next.pr, done).kind === 'wait' ? [{ label: 'Merge Now', onSelect: () => mergeNow(false) }] : []),
           ...(next.pr?.state === 'OPEN' && !next.pr.conflicts && !plan.mainMerge ? [{ label: 'Bring Main In', hint: `Merge main into ${next.branch} now`, onSelect: () => void step.run(`bring main into ${next.branch}`, 'Bringing Main In…', () => api.bringInMain(plan.id), `Main is in ${next.branch}`) }] : []),
-          ...(shipAction(plan, next.pr, github).kind === 'local' ? [] : [{ label: 'Merge into Main Locally', onSelect: () => mergeHere(next.branch) }]),
+          ...(shipAction(plan, next.pr, done).kind === 'local' ? [] : [{ label: 'Merge into Main Locally', onSelect: () => mergeHere(next.branch) }]),
         ]
       : []),
     ...(conflictWaits && primary?.run !== askAgain ? [{ label: `Ask ${who} Again`, onSelect: askAgain }] : []),

@@ -481,6 +481,7 @@ Columns: **Core** is the API method or intent it uses; **Mac** is where you find
 | `local.openFolder` | ✓ |
 | `local.statFiles` | ✓ ⌘V of file paths attaches the files (⌘⇧V keeps the words) |
 | `projects.add` | ✓ Add projects sheet, Choose Folders…, drop folders on the sidebar |
+| `projects.setPlanDone` | ✓ Project Settings › General: When a Plan Is Ready, saved to beluga.json (B2-7) |
 | `projects.setNaming` | ✓ Project Settings › General: Branch prefix and PR titles, yours or “Save to beluga.json” (BLG-1033) |
 | `projects.copyChoice` | ✓ Project Settings › General: New worktrees, the sentence under it (what Automatic does here and why) and the new-worktree box's Instant copy chip (BLG-1051) |
 | `projects.devDriveChat` | ✓ What’s a Dev Drive? › Set It Up for Me: a new Your PC chat that makes the Dev Drive and moves the project with you (BLG-1069) |
@@ -730,6 +731,7 @@ Columns: **Core** is the API method or intent it uses; **Mac** is where you find
 | `plans.openPr` | ✓ Open PR on a plan whose every milestone passed (plan/<slug> → main) |
 | `plans.mergePr` | ✓ Merge on GitHub (or Merge When Checks Pass, ⋯ › Merge Now) once the plan's pull request is open |
 | `plans.mergeLocal` | ✓ ⋯ › Merge into Main Locally on a plan ready to ship |
+| `plans.finish` | ✓ Move Tasks to In Review / Done, or Ask Your Agent, on a plan ready to ship whose project's beluga.json says so (B2-7) |
 | `plans.bringInMain` | ✓ Resolve Conflicts on a plan whose pull request conflicts with main |
 | `plans.retryConflicts` | ✓ Ask Claude Again on a plan's conflict that waits for you |
 | `plans.showConflict` | ✓ Show in Finder on a plan's conflict that waits for you |

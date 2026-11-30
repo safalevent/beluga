@@ -454,6 +454,8 @@ export const EXTERNAL_ACCESS: Record<Method, ExternalAccess> = {
   'plans.openPr': 'covered',
   'plans.mergePr': 'covered',
   'plans.mergeLocal': 'covered',
+  'plans.finish': 'covered',
+  'projects.setPlanDone': 'covered',
   'plans.bringInMain': 'covered',
   'plans.retryConflicts': 'covered',
   'plans.showConflict': 'ui_only',

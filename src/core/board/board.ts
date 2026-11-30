@@ -989,7 +989,7 @@ export class Board {
    * Where a plan's work is now: merged into the plan's branch (Merged into Plan), or into main with the
    * plan (Done). `text` says how ("merged into plan/x", "merged into main via #12").
    */
-  planMoved(ref: string, status: 'in_plan' | 'done', text: string): Issue {
+  planMoved(ref: string, status: 'in_plan' | 'in_review' | 'done', text: string): Issue {
     const issue = this.need(ref);
     if (issue.status === status || issue.status === 'canceled') return issue;
     const beluga: Actor = { kind: 'beluga' };
