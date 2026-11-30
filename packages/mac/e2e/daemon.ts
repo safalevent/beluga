@@ -99,7 +99,8 @@ export async function startDemo({ home, claude, port, linkMs = 0 }: { home: stri
   // Its temp folder is its own, but tsx's compile cache is shared (or each daemon compiles Beluga again).
   const cache = `tsx-${process.getuid?.() ?? 0}`;
   mkdirSync(path.join(os.tmpdir(), cache), { recursive: true });
-  symlinkSync(path.join(os.tmpdir(), cache), path.join(tmp, cache));
+  // A junction on Windows, where a folder symlink needs admin rights (other systems ignore the type).
+  symlinkSync(path.join(os.tmpdir(), cache), path.join(tmp, cache), 'junction');
   // node itself, not npx tsx (two processes fewer per daemon).
   const child = spawn(process.execPath, ['--import', 'tsx', 'src/cli.ts', 'daemon', '--keep-alive', 'demo'], {
     cwd: repo,
@@ -109,6 +110,8 @@ export async function startDemo({ home, claude, port, linkMs = 0 }: { home: stri
     env: {
       ...process.env,
       TMPDIR: `${tmp}/`,
+      // Run from inside the Windows app, this is inherited: with no input, the daemon would stop at once.
+      BELUGA_STOP_ON_INPUT_END: '',
       ...both({ HOME: home, CLAUDE_HOME: claude, GH: path.join(import.meta.dirname, 'fake-gh.mjs'), TAILSCALE: path.join(import.meta.dirname, 'fake-tailscale.mjs'), WEB_PORT: '0', FAKE_GH: path.join(home, 'fake-gh.json'), DEMO_PACE: process.env.E2E_DEMO_PACE ?? '0.3', ALLOW_ORIGINS: `http://localhost:${port}`, NETWORK: '', DEMO_LINK_MS: String(linkMs), EXTERNAL_PORT: '0' }),
     },
     stdio: ['ignore', out, out],
