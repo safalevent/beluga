@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore
 import type { Plan, PlansState } from '@beluga/core/plans/model.js';
 import { type MilestoneView, type PlanView, liveFrom, planView } from '@beluga/core/plans/progress.js';
 import { findWorkspace } from '@beluga/ui/workspace-models.js';
+import { onGitHub } from '@beluga/core/branch-state.js';
 import { toast, useApi, useApp, useBeluga } from '../lib/beluga.js';
 import { useActions } from '../lib/actions.js';
 import { onWindowActive, windowActive } from '../lib/window-active.js';
@@ -11,6 +12,9 @@ import { beat, onPowerSaving, powerSaving } from '../lib/power.js';
 /** What the Plans screens share: the plans, a plan where it stands (live), and acting on plans. */
 
 export const usePlans = (): PlansState => useApp((s) => s.plans);
+
+/** Whether a plan's project merges through GitHub pull requests; without (no remote, Plastic) it merges into main here. */
+export const usePlanOnGitHub = (projectId: string | undefined): boolean => useApp((s) => !projectId || onGitHub(s, { projectId }));
 
 /** A plan where it stands now: from the board and what Claude is doing in each worktree. */
 export function usePlanView(plan: Plan | undefined): PlanView | undefined {

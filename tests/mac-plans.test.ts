@@ -233,6 +233,16 @@ describe('shipping the plan: its pull request, conflicts with main, and where th
     expect(shipAction(active(), pr({ state: 'MERGED' })).kind).toBe('merged');
   });
 
+  it('a project without GitHub (no remote, or Plastic) merges the plan into main here: no pull request step (B2-7)', () => {
+    expect(shipAction(active(), undefined, false)).toEqual({ kind: 'local' });
+    expect(shipAction(active(), pr({ state: 'CLOSED' }), false)).toEqual({ kind: 'local' });
+    // A PR it has already (the remote went later) is still followed.
+    expect(shipAction(active(), pr(), false).kind).toBe('merge');
+    const v = planView(active(), NO_BOARD);
+    expect(branchFlow(v, false).map((s) => s.kind)).not.toContain('pr');
+    expect(branchFlow(v).map((s) => s.kind)).toContain('pr');
+  });
+
   it('the PR in a few words: what stands in its way', () => {
     expect(prWords(pr({ checks: 'pending', review: 'REVIEW_REQUIRED' }))).toBe('checks running · needs a review');
     expect(prWords(pr({ conflicts: true, checks: 'failing' }))).toBe('conflicts with main · checks failing');
