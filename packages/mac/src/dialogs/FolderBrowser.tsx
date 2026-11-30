@@ -55,8 +55,10 @@ function FolderBrowser({ ask, onDone }: { ask: Ask; onDone: (path: string | unde
   const api = useApi();
   const [at, setAt] = useState<Browsed>();
   const [error, setError] = useState<string>();
+  const [placesOpen, setPlacesOpen] = useState(false);
   const go = (dir?: string): void => {
     setError(undefined);
+    setPlacesOpen(false);
     (ask.on ? ask.on.browse(dir) : api.local.browse(dir)).then(setAt, (err: unknown) => setError(err instanceof Error ? err.message : String(err)));
   };
   useEffect(() => go(ask.start), [ask]);
@@ -76,24 +78,42 @@ function FolderBrowser({ ask, onDone }: { ask: Ask; onDone: (path: string | unde
             <button type="button" className={f.up} aria-label="Up one folder" disabled={!at?.parent} onClick={() => go(at?.parent)}>
               <Icon name="chevronUp" size={13} />
             </button>
-            <span className={f.path} title={at?.path}>
-              {at ? short(at.path) : '…'}
-            </span>
+            {at?.places ? (
+              <button type="button" className={cx(f.path, f.pathButton)} title={at.path} aria-expanded={placesOpen} onClick={() => setPlacesOpen((o) => !o)}>
+                {short(at.path)}
+              </button>
+            ) : (
+              <span className={f.path} title={at?.path}>
+                {at ? short(at.path) : '…'}
+              </span>
+            )}
             <button type="button" className={f.up} aria-label="Home" disabled={!at || at.path === at.home} onClick={() => go(at?.home)}>
               <Icon name="person" size={13} />
             </button>
           </div>
-          <div className={f.list} role="list" aria-label="Folders">
-            {error ? <div className={f.note}>{error}</div> : !at ? <div className={f.note}>Looking…</div> : at.dirs.length === 0 ? <div className={f.note}>No folders in here.</div> : null}
-            {at?.dirs.map((d) => (
-              <button key={d.name} type="button" role="listitem" className={f.row} onClick={() => go(`${at.path.replace(/[\\/]+$/, '')}/${d.name}`)}>
-                <Icon name={d.git ? 'branch' : 'folder'} size={14} />
-                <span className={f.name}>{d.name}</span>
-                {d.git ? <span className={f.badge}>git</span> : null}
-                <Icon name="chevronRight" size={12} />
-              </button>
-            ))}
-          </div>
+          {placesOpen && at?.places ? (
+            <div className={f.list} role="list" aria-label="Places">
+              {at.places.map((p) => (
+                <button key={p.path} type="button" role="listitem" className={f.row} onClick={() => go(p.path)}>
+                  <Icon name={p.path === at.home ? 'person' : 'folder'} size={14} />
+                  <span className={f.name}>{p.name}</span>
+                  <Icon name="chevronRight" size={12} />
+                </button>
+              ))}
+            </div>
+          ) : (
+            <div className={f.list} role="list" aria-label="Folders">
+              {error ? <div className={f.note}>{error}</div> : !at ? <div className={f.note}>Looking…</div> : at.dirs.length === 0 ? <div className={f.note}>No folders in here.</div> : null}
+              {at?.dirs.map((d) => (
+                <button key={d.name} type="button" role="listitem" className={f.row} onClick={() => go(`${at.path.replace(/[\\/]+$/, '')}/${d.name}`)}>
+                  <Icon name={d.git ? 'branch' : 'folder'} size={14} />
+                  <span className={f.name}>{d.name}</span>
+                  {d.git ? <span className={f.badge}>git</span> : null}
+                  <Icon name="chevronRight" size={12} />
+                </button>
+              ))}
+            </div>
+          )}
           <div className={f.footer}>
             <span className={f.hint}>{ask.on ? `On ${ask.on.name}` : 'On the computer Beluga runs on'}</span>
             <Button variant="quiet" onClick={() => onDone(undefined)}>

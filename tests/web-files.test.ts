@@ -4,7 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { parseConfig } from '../src/config.js';
-import { browseDir } from '../src/core/local.js';
+import { browseDir, windowsPlaces } from '../src/core/local.js';
 import { clearDaemonInfo, releaseLock } from '../src/daemon/files.js';
 import { type RunningDaemon, startDaemon } from '../src/daemon/main.js';
 import { webConfigPath } from '../src/daemon/web-access.js';
@@ -129,5 +129,17 @@ describe('the folder picker in a browser', () => {
     expect(browseDir(path.join(root, 'nope')).path).toBe(os.homedir());
     expect(browseDir().path).toBe(os.homedir());
     expect(browseDir('/').parent).toBeUndefined();
+    expect('places' in browseDir()).toBe(process.platform === 'win32');
+  });
+
+  it('on Windows, lists home, Documents and every disk root there is', () => {
+    const there = new Set(['C:\\', 'E:\\', path.join('H', 'Documents')]);
+    expect(windowsPlaces('H', (p) => there.has(p))).toEqual([
+      { name: 'Home', path: 'H' },
+      { name: 'Documents', path: path.join('H', 'Documents') },
+      { name: 'C:\\', path: 'C:\\' },
+      { name: 'E:\\', path: 'E:\\' },
+    ]);
+    expect(windowsPlaces('H', () => false)).toEqual([{ name: 'Home', path: 'H' }]);
   });
 });

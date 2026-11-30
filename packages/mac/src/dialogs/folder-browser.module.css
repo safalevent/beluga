@@ -36,6 +36,15 @@
   direction: rtl;
   text-align: left;
 }
+.pathButton {
+  padding: 2px 4px;
+  border-radius: 6px;
+  color: inherit;
+}
+.pathButton:hover,
+.pathButton[aria-expanded='true'] {
+  background: var(--bg-raised);
+}
 .list {
   overflow-y: auto;
   flex: 1;
