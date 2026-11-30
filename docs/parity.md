@@ -482,7 +482,7 @@ Columns: **Core** is the API method or intent it uses; **Mac** is where you find
 | `local.statFiles` | ✓ ⌘V of file paths attaches the files (⌘⇧V keeps the words) |
 | `projects.add` | ✓ Add projects sheet, Choose Folders…, drop folders on the sidebar |
 | `projects.setPlanDone` | ✓ Project Settings › General: When a Plan Is Ready, saved to beluga.json (B2-7) |
-| `projects.setNaming` | ✓ Project Settings › General: Branch prefix and PR titles, yours or “Save to beluga.json” (BLG-1033) |
+| `projects.setNaming` | ✓ Project Settings › General: Branch prefix, PR titles and Task worktree names, yours or “Save to beluga.json” (BLG-1033, B2-3) |
 | `projects.copyChoice` | ✓ Project Settings › General: New worktrees, the sentence under it (what Automatic does here and why) and the new-worktree box's Instant copy chip (BLG-1051) |
 | `projects.devDriveChat` | ✓ What’s a Dev Drive? › Set It Up for Me: a new Your PC chat that makes the Dev Drive and moves the project with you (BLG-1069) |
 | `projects.openDevDrive` | ✓ Project Settings › New worktrees, on Windows 11 when a Dev Drive would make instant copies: Set Up a Dev Drive… opens Windows Settings › Disks & volumes (BLG-1062) |

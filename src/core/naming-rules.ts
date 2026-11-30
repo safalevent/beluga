@@ -6,6 +6,7 @@ import { saveProjectNaming } from '../workspaces/scripts.js';
 export interface NamingPatch {
   readonly branchPrefix?: string | null;
   readonly prTitle?: string | null;
+  readonly taskName?: string | null;
 }
 
 export interface NamingDeps {

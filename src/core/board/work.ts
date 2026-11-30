@@ -4,6 +4,7 @@ import { type DraftContext, type TaskDraft, firstLineTitle } from '../../agent/t
 import { personMentions } from '../person-mentions.js';
 import { teammatesOf } from '../team/model.js';
 import { slugify } from '../../agent/namer.js';
+import { namingFor, taskNameText } from '../../shared/naming.js';
 import { isSecretPath } from '../shares.js';
 import { type Action, type LogItem, type Store, busyChannels } from '../store.js';
 import type { Workspace } from '../../workspaces/types.js';
@@ -368,7 +369,9 @@ export class BoardWork {
     const doing = worktreeDoing(issue, (id) => this.workspaces().some((w) => w.id === id && !w.archived));
     const live = doing ? this.workspaces().find((w) => w.id === doing) : undefined;
     if (live) throw new Error(`${issue.key} is already being worked on in ${live.name}: open it there`);
-    const name = slugify(`${issue.key} ${issue.title}`).slice(0, 48) || issue.key.toLowerCase();
+    // The project's task name rule (B2-3), else `{key} {title}`.
+    const rule = namingFor(this.deps.store.getState().prefs, controller.manager?.list?.find((p) => p.id === issue.projectId)).taskName?.value;
+    const name = slugify(taskNameText(rule, issue)).slice(0, 48) || issue.key.toLowerCase();
     const ticket = { projectId: issue.projectId, name, issueId: issue.id };
     this.expecting.push(ticket);
     let ws: Workspace | undefined;
