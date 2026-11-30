@@ -213,8 +213,12 @@ export type PlasticReviewOutcome =
   | { readonly kind: 'nothing'; readonly message: string }
   | { readonly kind: 'failed'; readonly message: string };
 
-/** "beluga/b2-5 task" under "/main" → "/main/beluga-b2-5-task": Plastic branch names keep to one level each. */
-export const reviewBranchName = (parent: string, gitBranch: string): string => `${parent.replace(/\/+$/, '')}/${gitBranch.replace(/[^\w.-]+/g, '-').replace(/^-+|-+$/g, '')}`;
+/**
+ * "beluga/b2-5 task" under "/main" → "/main/beluga-b2-5-task": Plastic branch names keep to one level
+ * each. Whatever the worktree's name is (any language, any naming rule), the result is one valid level.
+ */
+export const reviewBranchName = (parent: string, gitBranch: string): string =>
+  `${parent.replace(/\/+$/, '')}/${gitBranch.replace(/[^\p{L}\p{N}_.-]+/gu, '-').replace(/^[-.]+|[-.]+$/g, '') || 'beluga-review'}`;
 
 /** The repository spec ("game@cloud") from `cm status`'s line: "/main@game@cloud (cs:57 - head)" or "cs:50@game@cloud (…)". */
 export const repSpecOf = (out: string): string | undefined => {
@@ -247,16 +251,29 @@ export async function requestPlasticReview(opts: { root: string; ws: string; git
     const status = await cm(root, ['status']);
     const rep = repSpecOf(status);
     if (!rep) return { kind: 'failed', message: 'Couldn’t read the Plastic repository from cm status' };
-    const branch = review?.branch ?? reviewBranchName(parseStatusHeader(status).branch ?? '/main', opts.gitBranch);
+    let branch = review?.branch ?? reviewBranchName(parseStatusHeader(status).branch ?? '/main', opts.gitBranch);
     if (!isPlasticWorkspace(dir)) {
       mkdirSync(path.dirname(dir), { recursive: true });
       await cm(path.dirname(dir), ['workspace', 'create', path.basename(dir), dir, `rep:${rep}`]);
     }
     // Beluga's own workspace: anything a failed try left there goes, then it moves to the review's branch.
     await cm(dir, ['undo', '.', '-r']).catch(() => undefined);
-    if (!review) await cm(dir, ['branch', 'create', `br:${branch}`, `-c=${opts.title}`]).catch((err: unknown) => {
-      if (!/exist/i.test(errText(err))) throw err;
-    });
+    // A new review gets a branch of its own: a worktree named like an existing Plastic branch (someone's,
+    // or a task's) never checks in onto it; the name gets "-2", "-3"… instead.
+    for (let n = 1; !review; n++) {
+      const name = n === 1 ? branch : `${branch}-${n}`;
+      const made = await cm(dir, ['branch', 'create', `br:${name}`, `-c=${opts.title}`]).then(
+        () => true,
+        (err: unknown) => {
+          if (n < 20 && /exist/i.test(errText(err))) return false;
+          throw err;
+        },
+      );
+      if (made) {
+        branch = name;
+        break;
+      }
+    }
     await cm(dir, ['switch', `br:${branch}`]);
     const inHead = new Set((await git(ws, ['ls-tree', '-r', '-z', '--name-only', head])).split('\0'));
     const write = files.filter((f) => inHead.has(f));

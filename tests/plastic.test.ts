@@ -189,6 +189,10 @@ describe('Plastic code reviews (B2-5)', () => {
 
   it('names the review branch and reads the repository from cm status', () => {
     expect(reviewBranchName('/main', 'beluga/b2-5 plastic')).toBe('/main/beluga-b2-5-plastic');
+    // Names B2-3 or a person may choose: any language, Plastic-style, or nothing usable.
+    expect(reviewBranchName('/main', 'görev/düzeltme')).toBe('/main/görev-düzeltme');
+    expect(reviewBranchName('/main/', 'SCM-123')).toBe('/main/SCM-123');
+    expect(reviewBranchName('/main', '//')).toBe('/main/beluga-review');
     expect(repSpecOf(STATUS)).toBe('game@cloud');
     expect(repSpecOf('cs:50@game@localhost:8084 (head:51)')).toBe('game@localhost:8084');
     expect(repSpecOf('nothing')).toBeUndefined();
@@ -235,6 +239,24 @@ describe('Plastic code reviews (B2-5)', () => {
     expect(again).toMatchObject({ kind: 'updated', review: { id: 12, head: git(wt, 'rev-parse', 'HEAD') } });
     expect(calls.map((c) => c.args[0])).toEqual(['status', 'undo', 'switch', 'checkin']);
     expect(readFileSync(path.join(dir, 'a.txt'), 'utf8')).toBe('three\n');
+  });
+
+  it('never checks in onto a Plastic branch that already exists: a new review gets a name of its own', async () => {
+    const wt = path.join(repo, '..', `${path.basename(repo)}-wt2`);
+    git(repo, 'worktree', 'add', '-q', '-b', 'SCM-123', wt);
+    writeFileSync(path.join(wt, 'a.txt'), 'two\n');
+    git(wt, 'commit', '-qam', 'Fix');
+    const dir = path.join(repo, '..', `${path.basename(repo)}-review2`);
+    mkdirSync(path.join(dir, '.plastic'), { recursive: true });
+    const taken = new Set(['br:/main/SCM-123', 'br:/main/SCM-123-2']);
+    const { cm, calls } = fakeCm({ status: STATUS, checkin: 'Created changeset cs:71@game@cloud\n', codereview: '13\n' });
+    const picky: CmRunner = async (cwd, args, input) => {
+      if (args[0] === 'branch' && taken.has(args[2] ?? '')) throw new Error(`The branch ${args[2]} already exists`);
+      return cm(cwd, args, input);
+    };
+    const out = await requestPlasticReview({ root: repo, ws: wt, gitBranch: 'SCM-123', into: 'main', title: 'Fix', dir }, picky);
+    expect(out).toMatchObject({ kind: 'opened', review: { branch: '/main/SCM-123-3' } });
+    expect(calls.filter((c) => c.args[0] === 'switch').map((c) => c.args[1])).toEqual(['br:/main/SCM-123-3']);
   });
 
   it('reads a review’s state, and keeps the last one when Plastic can’t be asked', async () => {
