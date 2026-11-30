@@ -7,6 +7,8 @@ import { prefsFrom } from '../src/core/store.js';
 import { PrefsPatch } from '../src/ipc/api.js';
 import { BRANCH_PREFIX_RE, Settings } from '../src/shared/settings-schema.js';
 import { isOwnBranch, WorkspaceManager } from '../src/workspaces/manager.js';
+import { plasticPrefix } from '../src/shared/naming.js';
+import { reviewBranchName } from '../src/workspaces/plastic.js';
 import { WorkspaceStore } from '../src/workspaces/store.js';
 
 /** What new worktrees' branches start with is yours to pick (Settings › Workspaces), beluga/ until you do. */
@@ -51,6 +53,18 @@ describe('branch prefix', () => {
     mgr.branchPrefix = () => '';
     sh(root, 'branch', 'fix-login');
     expect(await mgr.freeBranchName(root, 'Fix login')).toBe('fix-login-2');
+  });
+
+  it('a Plastic child branch has no beluga prefix, and a prefix you chose is one level; git keeps beluga/', async () => {
+    const { mgr, root } = await manager();
+    expect(await mgr.freeBranchName(root, 'B2-3 Name worktrees')).toBe('beluga/b2-3-name-worktrees');
+    mkdirSync(path.join(root, '.plastic'));
+    const branch = await mgr.freeBranchName(root, 'B2-3 Name worktrees');
+    expect(branch).toBe('b2-3-name-worktrees');
+    expect(reviewBranchName('/main', branch)).toBe(`/main/${branch}`);
+    mgr.branchPrefix = () => 'team/kayra/';
+    expect(await mgr.freeBranchName(root, 'Fix login')).toBe('team-kayra-fix-login');
+    expect(plasticPrefix('kayra-')).toBe('kayra-');
   });
 
   it("renaming a worktree only renames Beluga's own branch", () => {

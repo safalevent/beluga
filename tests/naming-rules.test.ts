@@ -8,7 +8,8 @@ import type { AgentRunInput } from '../src/agent/types.js';
 import { setProjectNaming } from '../src/core/naming-rules.js';
 import { prefsFrom } from '../src/core/store.js';
 import { PrefsPatch } from '../src/ipc/api.js';
-import { type NamingRules, namingFor, patchRules } from '../src/shared/naming.js';
+import { slugify } from '../src/agent/namer.js';
+import { NamingRules, namingFor, patchRules, TaskNameRule, taskNameText } from '../src/shared/naming.js';
 import { Settings } from '../src/shared/settings-schema.js';
 import { WorkspaceManager } from '../src/workspaces/manager.js';
 import { buildPrPrompt } from '../src/workspaces/pr.js';
@@ -34,6 +35,34 @@ describe('namingFor', () => {
   it('keeps an empty prefix as "no prefix", but an empty title rule is no rule', () => {
     expect(namingFor({ branchPrefix: 'kayra/', projectNaming: { app: { branchPrefix: '' } } }, project()).branchPrefix.value).toBe('');
     expect(namingFor({ prTitleRule: '   ' }, project()).prTitle).toBeUndefined();
+  });
+});
+
+describe('task worktree names (B2-3)', () => {
+  const task = { key: 'B2-3', title: 'Name worktrees to fit Plastic' };
+
+  it('without a rule are the key and the first title words, as before', () => {
+    expect(slugify(taskNameText(undefined, task))).toBe('b2-3-name-worktrees-fit');
+  });
+
+  it('on a Plastic project are the key alone, unless the project has a rule', () => {
+    expect(slugify(taskNameText(undefined, task, true))).toBe('b2-3');
+    expect(slugify(taskNameText('{key} {title}', task, true))).toBe('b2-3-name-worktrees-fit');
+  });
+
+  it("follow the project's rule, yours over the team's, and Settings have none", () => {
+    expect(slugify(taskNameText('task {key}', task))).toBe('task-b2-3');
+    const prefs = { projectNaming: { app: { taskName: '{key}' } } };
+    expect(namingFor(prefs, { name: 'app', scripts: { naming: { taskName: '{title}' } } }).taskName).toEqual({ value: '{key}', source: 'yours' });
+    expect(namingFor({}, { name: 'app', scripts: { naming: { taskName: '{title}' } } }).taskName).toEqual({ value: '{title}', source: 'team' });
+    expect(namingFor({}, { name: 'app' }).taskName).toBeUndefined();
+  });
+
+  it('needs {key} or {title}; a bad one in beluga.json drops alone', () => {
+    expect(TaskNameRule.safeParse('fix').success).toBe(false);
+    expect(TaskNameRule.safeParse('scm {key}').success).toBe(true);
+    expect(NamingRules.parse({ branchPrefix: 'me/', taskName: 'fix' })).toEqual({ branchPrefix: 'me/' });
+    expect(patchRules({ taskName: '{key}' }, { taskName: null })).toBeUndefined();
   });
 });
 

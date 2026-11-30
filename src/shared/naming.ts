@@ -10,10 +10,31 @@ import { BRANCH_PREFIX_DEFAULT, BRANCH_PREFIX_RE } from './branch-prefix.js';
 
 export const PR_TITLE_RULE_MAX = 300;
 
+/** How a task's worktree is named (B2-3): `{key}` and `{title}` filled in, then made a branch-safe slug. */
+export const TASK_NAME_DEFAULT = '{key} {title}';
+export const TASK_NAME_MAX = 80;
+export const TASK_NAME_RE = /\{(?:key|title)\}/;
+export const TaskNameRule = z.string().trim().max(TASK_NAME_MAX).regex(TASK_NAME_RE, 'Put {key} or {title} in it');
+
+/** On a Plastic project the task's child branch is the task alone ("/main/b2-3"): the parent already says where it is. */
+export const PLASTIC_TASK_NAME = '{key}';
+
+/** A task's worktree name from a project's rule (none: `{key} {title}`, on Plastic `{key}`), before it's made a slug. */
+export const taskNameText = (rule: string | undefined, task: { readonly key: string; readonly title: string }, plastic = false): string =>
+  (rule?.trim() || (plastic ? PLASTIC_TASK_NAME : TASK_NAME_DEFAULT)).replace(/\{key\}/g, task.key).replace(/\{title\}/g, task.title);
+
+/**
+ * A Plastic project's branch prefix (B2-3): none for Beluga's own `beluga/` (a child branch of /main needs no
+ * tool name), and a prefix you chose becomes one Plastic level ("team/kayra/" → "team-kayra-"), never a folder.
+ */
+export const plasticPrefix = (prefix: string): string => (prefix === BRANCH_PREFIX_DEFAULT ? '' : prefix.replace(/[^\p{L}\p{N}_.-]+/gu, '-'));
+
 /** A project's rules: unset is "no rule here, use the next one"; an empty branch prefix is "no prefix". */
 export const NamingRules = z.object({
   branchPrefix: z.string().regex(BRANCH_PREFIX_RE).optional(),
   prTitle: z.string().trim().min(1).max(PR_TITLE_RULE_MAX).optional(),
+  // A bad one (hand-written beluga.json) drops alone, not the project's other rules.
+  taskName: TaskNameRule.optional().catch(undefined),
 });
 export type NamingRules = z.infer<typeof NamingRules>;
 
@@ -29,6 +50,8 @@ export interface ResolvedNaming {
   readonly branchPrefix: ResolvedRule;
   /** Unset: Beluga's built-in title advice only. */
   readonly prTitle?: ResolvedRule;
+  /** Unset: `{key} {title}`. Per project only (yours, else the team's). */
+  readonly taskName?: ResolvedRule;
 }
 
 /** The prefs naming reads (Settings › Workspaces and Pull requests; per project by project name). */
@@ -57,17 +80,19 @@ export function namingFor(prefs: NamingPrefs, project?: NamingProject): Resolved
           ? { value: prefs.branchPrefix, source: prefs.branchPrefix === BRANCH_PREFIX_DEFAULT ? 'default' : 'settings' }
           : { value: BRANCH_PREFIX_DEFAULT, source: 'default' };
   const title = yours?.prTitle?.trim() ? { value: yours.prTitle.trim(), source: 'yours' as const } : team?.prTitle?.trim() ? { value: team.prTitle.trim(), source: 'team' as const } : prefs.prTitleRule?.trim() ? { value: prefs.prTitleRule.trim(), source: 'settings' as const } : undefined;
-  return { branchPrefix, ...(title ? { prTitle: title } : {}) };
+  const taskName = yours?.taskName ? { value: yours.taskName, source: 'yours' as const } : team?.taskName ? { value: team.taskName, source: 'team' as const } : undefined;
+  return { branchPrefix, ...(title ? { prTitle: title } : {}), ...(taskName ? { taskName } : {}) };
 }
 
 /** The words that carry a pull request title rule, for the PR prompt and a worktree's run. */
 export const prTitleRuleText = (rule: string): string => `Pull request title rule (follow it; it wins over any other title advice): ${rule.trim()}`;
 
 /** A project's rules with one change: null clears a rule, undefined leaves it. → undefined when none are left. */
-export function patchRules(current: NamingRules | undefined, patch: { readonly branchPrefix?: string | null; readonly prTitle?: string | null }): NamingRules | undefined {
+export function patchRules(current: NamingRules | undefined, patch: { readonly branchPrefix?: string | null; readonly prTitle?: string | null; readonly taskName?: string | null }): NamingRules | undefined {
   const pick = <K extends keyof NamingRules>(key: K): NamingRules[K] | undefined => (patch[key] === null ? undefined : patch[key] !== undefined ? (patch[key] as NamingRules[K]) : current?.[key]);
   const branchPrefix = pick('branchPrefix');
   const prTitle = pick('prTitle')?.trim() || undefined;
-  const next = { ...(branchPrefix !== undefined ? { branchPrefix } : {}), ...(prTitle ? { prTitle } : {}) };
+  const taskName = pick('taskName')?.trim() || undefined;
+  const next = { ...(branchPrefix !== undefined ? { branchPrefix } : {}), ...(prTitle ? { prTitle } : {}), ...(taskName ? { taskName } : {}) };
   return Object.keys(next).length ? next : undefined;
 }

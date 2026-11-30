@@ -28,6 +28,7 @@ import type { AgentRef } from '../protocol.js';
 import type { DeletePlan, MergeWait, Project, ProjectGroup, PullHead, ProjectSync, ProjectsConfig, RenameResult, Workspace, WorkspaceRecord, WorkspaceUsage } from './types.js';
 import type { ForkOf } from './github.js';
 import { type PlasticLine, type PlasticReview, isPlasticWorkspace, toCheckIn } from './plastic.js';
+import { plasticPrefix } from '../shared/naming.js';
 import type { Effort } from '../shared/settings-schema.js';
 import { ArrangeError, type Item, type Layout, MAX_GROUP_NAME, arrangedOrder, groupKey, groupOfKey, isGroupKey, keyOf, move, settle } from './arrange.js';
 
@@ -179,6 +180,12 @@ export class WorkspaceManager {
 
   /** What new branches in the project at `root` start with (its naming rule, else Settings › Workspaces; the session points this at your choice). */
   branchPrefix: (root: string) => string = () => BRANCH_PREFIX;
+
+  /** The prefix a new branch here really gets: on a Plastic project, one Plastic level (B2-3). */
+  private prefixFor(root: string): string {
+    const prefix = this.branchPrefix(root);
+    return isPlasticWorkspace(root) ? plasticPrefix(prefix) : prefix;
+  }
 
   constructor(
     readonly store: WorkspaceStore = new WorkspaceStore(),
@@ -671,7 +678,7 @@ export class WorkspaceManager {
     if (needed.length < 2) return { ok: true, branch: needed[0] ?? main };
     const dir = path.join(this.basesDir, `${slug(project.name)}-${project.id.slice(0, 4)}`, name);
     mkdirSync(path.dirname(dir), { recursive: true });
-    return g.combineBranches(project.root, dir, `${this.branchPrefix(project.root)}${name}`, needed);
+    return g.combineBranches(project.root, dir, `${this.prefixFor(project.root)}${name}`, needed);
   }
 
   // ------------------------------------------------------------- a plan's branch
@@ -806,7 +813,7 @@ export class WorkspaceManager {
     if (!(await g.isCommit(project.root, startPoint))) throw new WorkspaceError(`There’s no commit ${startPoint.slice(0, 12)} here`);
     const s = slug(name);
     const dir = this.freeDir(project, s);
-    const branch = await this.freeBranch(project.root, `${this.branchPrefix(project.root)}${s}`);
+    const branch = await this.freeBranch(project.root, `${this.prefixFor(project.root)}${s}`);
     const copiedAt = Date.now();
     const made = await this.makeWorktree(project, { dir, add: ['-b', branch, dir, startPoint], newBranch: branch, from: startPoint, source: project.root, fetch: false });
     const copy = made.kind;
@@ -911,7 +918,7 @@ export class WorkspaceManager {
     const from = base ?? project.base;
     const s = slug(name);
     const dir = this.freeDir(project, s);
-    const branch = await this.freeBranch(project.root, `${this.branchPrefix(project.root)}${s}`);
+    const branch = await this.freeBranch(project.root, `${this.prefixFor(project.root)}${s}`);
     const copiedAt = Date.now();
     const made = await this.makeWorktree(project, { dir, add: ['-b', branch, dir, from], newBranch: branch, from, source: project.root, ...(opts.copy ? { want: opts.copy } : {}) });
     const copy = made.kind;
@@ -1126,7 +1133,7 @@ export class WorkspaceManager {
     const newId = opts.id && !this.records.some((r) => r.id === opts.id) ? opts.id : freshId();
     const worktree = source.kind === 'worktree' && existsSync(source.path);
     const base = opts.base ?? source.base ?? project.base;
-    const branch = await this.freeBranch(project.root, `${this.branchPrefix(project.root)}${s}`);
+    const branch = await this.freeBranch(project.root, `${this.prefixFor(project.root)}${s}`);
     // An instant copy of the worktree itself (BLG-1051): as it is now, uncommitted, untracked and ignored files too.
     // An instant kind: a fork copies the worktree whole, so it's always one with its caches.
     // A code-only source (BLG-1063) has folders it never checked out: its fork is made whole, the full way.
@@ -1225,7 +1232,7 @@ export class WorkspaceManager {
     const s = slug(name);
     const dir = this.freeDir(project, s);
     const from = opts.base ?? project.base;
-    const branch = await this.freeBranch(project.root, `${this.branchPrefix(project.root)}${s}`);
+    const branch = await this.freeBranch(project.root, `${this.prefixFor(project.root)}${s}`);
     const copiedAt = Date.now();
     const made = await this.makeWorktree(project, { dir, add: ['-b', branch, dir, from], newBranch: branch, from, source: project.root });
     const copy = made.kind;
@@ -1684,7 +1691,7 @@ export class WorkspaceManager {
     const from = base ?? project.base;
     await g.fetchForBase(project.root, from);
     const s = slug(name);
-    const branch = await this.freeBranch(project.root, `${this.branchPrefix(project.root)}${s}`);
+    const branch = await this.freeBranch(project.root, `${this.prefixFor(project.root)}${s}`);
     await g.git(project.root, ['branch', '--no-track', branch, from]);
     const id = opts.id && !this.records.some((r) => r.id === opts.id) ? opts.id : `chat-${randomUUID().slice(0, 8)}`;
     const record: WorkspaceRecord = { id, projectRoot: project.root, name: s, path: project.root, kind: 'chat', createdAt: Date.now(), turn: { branch, base: from }, ...agentFields(opts.agent) };
@@ -1793,7 +1800,7 @@ export class WorkspaceManager {
 
   /** A free local branch name like beluga/<name>, beluga/<name>-2… */
   freeBranchName(projectRoot: string, name: string): Promise<string> {
-    return this.freeBranch(projectRoot, `${this.branchPrefix(projectRoot)}${slug(name)}`);
+    return this.freeBranch(projectRoot, `${this.prefixFor(projectRoot)}${slug(name)}`);
   }
 
   forgetSession(id: string): void {
@@ -1817,7 +1824,7 @@ export class WorkspaceManager {
     const s = slug(name);
     // You named it meanwhile: yours stays.
     if (ws.kind !== 'worktree' || ws.nameSetByUser || !s || s === ws.name) return;
-    const prefix = this.branchPrefix(ws.projectRoot);
+    const prefix = this.prefixFor(ws.projectRoot);
     const branch = ws.branch && isOwnBranch(ws.branch, ws.name, prefix) && !(await this.onRemote(ws.path, ws.branch)) ? await this.freeBranch(ws.path, `${prefix}${s}`) : undefined;
     if (branch) await g.git(ws.path, ['branch', '-m', ws.branch!, branch]);
     this.patchRecord(id, { name: s, ...(branch ? { branch } : {}) });
@@ -1845,7 +1852,7 @@ export class WorkspaceManager {
     const kept = !old ? undefined : (await this.onRemote(ws.path, old)) ? ('pushed' as const) : undefined;
     let branch = old;
     if (old && !kept) {
-      const prefix = this.branchPrefix(ws.projectRoot);
+      const prefix = this.prefixFor(ws.projectRoot);
       const wanted = exact ?? (isOwnBranch(old, ws.name, prefix) ? `${prefix}${s}` : `${old.slice(0, old.lastIndexOf('/') + 1)}${s}`);
       branch = exact ? await this.takenOrFree(ws.path, exact, old) : await this.freeBranch(ws.path, wanted, old);
       if (branch !== old) await g.git(ws.path, ['branch', '-m', old, branch]);
@@ -1865,7 +1872,7 @@ export class WorkspaceManager {
     const ws = this.require(id);
     if (ws.kind !== 'worktree' || !ws.branch) throw new WorkspaceError('Only a worktree’s branch can have a pull request of its own');
     if (!(await g.followsPull(ws.path, ws.branch))) return ws.branch;
-    const wanted = `${this.branchPrefix(ws.projectRoot)}${slug(ws.name) || 'pull-request'}`;
+    const wanted = `${this.prefixFor(ws.projectRoot)}${slug(ws.name) || 'pull-request'}`;
     let branch = wanted;
     for (let i = 2; (await g.isCommit(ws.path, `refs/heads/${branch}`)) || (await this.onRemote(ws.path, branch)); i++) branch = `${wanted}-${i}`;
     await g.git(ws.path, ['branch', '-m', ws.branch, branch]);
