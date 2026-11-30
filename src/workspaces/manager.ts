@@ -27,7 +27,8 @@ import { addDay, dayKey } from './usage-days.js';
 import type { AgentRef } from '../protocol.js';
 import type { DeletePlan, MergeWait, Project, ProjectGroup, PullHead, ProjectSync, ProjectsConfig, RenameResult, Workspace, WorkspaceRecord, WorkspaceUsage } from './types.js';
 import type { ForkOf } from './github.js';
-import { type PlasticLine, type PlasticReview, isPlasticWorkspace, plasticPrefix, toCheckIn } from './plastic.js';
+import { type PlasticLine, type PlasticReview, isPlasticWorkspace, toCheckIn } from './plastic.js';
+import { plasticPrefix } from '../shared/naming.js';
 import type { Effort } from '../shared/settings-schema.js';
 import { ArrangeError, type Item, type Layout, MAX_GROUP_NAME, arrangedOrder, groupKey, groupOfKey, isGroupKey, keyOf, move, settle } from './arrange.js';
 

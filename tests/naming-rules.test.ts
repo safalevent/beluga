@@ -45,6 +45,11 @@ describe('task worktree names (B2-3)', () => {
     expect(slugify(taskNameText(undefined, task))).toBe('b2-3-name-worktrees-fit');
   });
 
+  it('on a Plastic project are the key alone, unless the project has a rule', () => {
+    expect(slugify(taskNameText(undefined, task, true))).toBe('b2-3');
+    expect(slugify(taskNameText('{key} {title}', task, true))).toBe('b2-3-name-worktrees-fit');
+  });
+
   it("follow the project's rule, yours over the team's, and Settings have none", () => {
     expect(slugify(taskNameText('task {key}', task))).toBe('task-b2-3');
     const prefs = { projectNaming: { app: { taskName: '{key}' } } };

@@ -220,12 +220,6 @@ export type PlasticReviewOutcome =
 export const reviewBranchName = (parent: string, gitBranch: string): string =>
   `${parent.replace(/\/+$/, '')}/${gitBranch.replace(/[^\p{L}\p{N}_.-]+/gu, '-').replace(/^[-.]+|[-.]+$/g, '') || 'beluga-review'}`;
 
-/**
- * A Plastic project's worktree branches (B2-3) start with one Plastic level, not a folder: "beluga/" →
- * "beluga-", so "beluga-b2-3-task" is the same name in git and as its review branch "/main/beluga-b2-3-task".
- */
-export const plasticPrefix = (prefix: string): string => prefix.replace(/[^\p{L}\p{N}_.-]+/gu, '-');
-
 /** The repository spec ("game@cloud") from `cm status`'s line: "/main@game@cloud (cs:57 - head)" or "cs:50@game@cloud (…)". */
 export const repSpecOf = (out: string): string | undefined => {
   const line = out.split('\n').map((l) => l.trim()).find((l) => /cs:\d+/.test(l)) ?? '';
