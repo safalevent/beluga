@@ -16,6 +16,7 @@ import { git, status } from '../../workspaces/git.js';
 import { findPr, mergePr } from '../../workspaces/pr.js';
 import type { PullRequest } from '../work-store.js';
 import { runGhCli } from '../issues/gh.js';
+import { runCm } from '../../workspaces/plastic.js';
 import { loadStripeFile } from '../stripe-earnings.js';
 import { openTunnel, waitUntilReachable } from '../../net/tunnel.js';
 import { demoGitHub, demoServices, demoTriggers, seedDemoSentinel } from './demo.js';
@@ -107,6 +108,11 @@ function triggers(session: Session, store: Store): Omit<TriggerDeps, 'store' | '
   return {
     gh: runGhCli,
     repoOf: async (id) => session.workspaces?.mainSync.githubRepo(id),
+    cm: runCm,
+    plasticOf: (id) => {
+      const p = store.getState().projects.find((x) => x.id === id);
+      return p?.root && p.plastic ? { root: p.root, ...(p.plastic.branch ? { branch: p.plastic.branch } : {}) } : undefined;
+    },
     fetch: globalThis.fetch as unknown as FetchLike,
     stripeKey: (id) => {
       const root = rootOf(id);

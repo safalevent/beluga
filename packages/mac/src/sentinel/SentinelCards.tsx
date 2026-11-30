@@ -91,7 +91,8 @@ const nameOf =
 export function WhenCard({ item, save }: { item: Sentinel; save: Save }) {
   const items = useApp((st) => st.sentinel.items);
   const t = item.trigger;
-  const choices = triggerChoices();
+  const plastic = useApp((st) => Boolean(st.projects.find((p) => p.id === item.projectId)?.plastic));
+  const choices = triggerChoices({ plastic, current: t.kind });
   return (
     <section className={s.card} aria-label="When">
       <header className={s.cardHead}>

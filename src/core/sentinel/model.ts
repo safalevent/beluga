@@ -16,7 +16,7 @@ import { knownOr } from '../../shared/known-or.js';
 
 // ---------------------------------------------------------------- triggers
 
-export const TRIGGER_KINDS = ['schedule', 'once', 'manual', 'after', 'beluga', 'github', 'stripe', 'uptime', 'sentry', 'webhook'] as const;
+export const TRIGGER_KINDS = ['schedule', 'once', 'manual', 'after', 'beluga', 'github', 'stripe', 'uptime', 'sentry', 'webhook', 'plastic'] as const;
 export type TriggerKind = (typeof TRIGGER_KINDS)[number];
 
 export const SCHEDULE_EVERY = ['minutes', 'hours', 'day', 'other-day', 'week', 'month'] as const;
@@ -113,7 +113,14 @@ export interface WebhookTrigger {
   readonly signature?: 'github' | 'stripe';
 }
 
-export type Trigger = ScheduleTrigger | OnceTrigger | ManualTrigger | AfterTrigger | BelugaTrigger | GitHubTrigger | StripeTrigger | UptimeTrigger | SentryTrigger | WebhookTrigger;
+/** B2-6: a new changeset on a Plastic branch (the project's own when none), polled with cm every `minutes` (2 by default). */
+export interface PlasticTrigger {
+  readonly kind: 'plastic';
+  readonly branch?: string;
+  readonly minutes?: number;
+}
+
+export type Trigger = ScheduleTrigger | OnceTrigger | ManualTrigger | AfterTrigger | BelugaTrigger | GitHubTrigger | StripeTrigger | UptimeTrigger | SentryTrigger | WebhookTrigger | PlasticTrigger;
 
 // ---------------------------------------------------------------- steps
 
@@ -971,6 +978,7 @@ export const TRIGGER_INFO: Readonly<Record<TriggerKind, { readonly label: string
   uptime: { label: 'When a site stops answering', phase: 3 },
   sentry: { label: 'When Sentry sees something', phase: 3 },
   webhook: { label: 'When something posts to its URL', phase: 3 },
+  plastic: { label: 'When someone checks in on Plastic', phase: 3 },
 }, (v) => ({ label: v, phase: 3 }));
 
 export const STEP_INFO: Readonly<Record<StepKind, { readonly label: string; readonly hint: string; readonly needs: Access; readonly phase: 1 | 2 | 3 | 5 }>> = knownOr({
@@ -1068,6 +1076,8 @@ const triggerTarget = (t: Trigger): string => {
       return stable({ k: t.kind, org: t.org, project: t.project, what: t.what });
     case 'webhook':
       return stable({ k: t.kind, signature: t.signature });
+    case 'plastic':
+      return stable({ k: t.kind, branch: t.branch?.trim() || undefined });
   }
 };
 
@@ -1260,6 +1270,8 @@ export function scheduleSentence(trigger: Trigger, nameOf: (id: string) => strin
       return `When ${WORDS[trigger.what] ?? trigger.what}${trigger.org && trigger.project ? ` in ${trigger.org}/${trigger.project}` : ''}`;
     case 'webhook':
       return trigger.signature === 'github' ? 'When GitHub posts to its URL' : trigger.signature === 'stripe' ? 'When Stripe posts to its URL' : 'When something posts to its URL';
+    case 'plastic':
+      return `When someone checks in to ${trigger.branch?.trim() ? `Plastic ${trigger.branch.trim()}` : 'the project’s Plastic branch'}`;
   }
 }
 
