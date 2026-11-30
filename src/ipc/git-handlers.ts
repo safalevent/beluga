@@ -21,6 +21,7 @@ export const GIT_HANDLERS = {
     const c = ctl(s);
     return c.mainSync.push(c.manager.find(id)?.projectId ?? id);
   },
+  'git.plasticReview': (s, id) => ctl(s).mainSync.requestReview(id),
   'git.stashAndUpdate': (s, projectId) => ctl(s).mainSync.stashAndUpdate(projectId),
   'git.moveAndUpdate': async (s, projectId, name) => {
     const out = await ctl(s).mainSync.moveAndUpdate(projectId, name || undefined);

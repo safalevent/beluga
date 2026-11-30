@@ -27,7 +27,7 @@ import { addDay, dayKey } from './usage-days.js';
 import type { AgentRef } from '../protocol.js';
 import type { DeletePlan, MergeWait, Project, ProjectGroup, PullHead, ProjectSync, ProjectsConfig, RenameResult, Workspace, WorkspaceRecord, WorkspaceUsage } from './types.js';
 import type { ForkOf } from './github.js';
-import { type PlasticLine, isPlasticWorkspace, toCheckIn } from './plastic.js';
+import { type PlasticLine, type PlasticReview, isPlasticWorkspace, toCheckIn } from './plastic.js';
 import type { Effort } from '../shared/settings-schema.js';
 import { ArrangeError, type Item, type Layout, MAX_GROUP_NAME, arrangedOrder, groupKey, groupOfKey, isGroupKey, keyOf, move, settle } from './arrange.js';
 
@@ -105,7 +105,8 @@ const forkSessionOf = (source: Workspace, session: string | null | undefined): P
 const ownBase = <T extends string | undefined>(base: T, landOnBase?: boolean): T => (landOnBase && base?.startsWith('origin/') ? base.slice('origin/'.length) : base) as T;
 const statusBase = (ws: Pick<WorkspaceRecord, 'kind' | 'base' | 'landOnBase'>): string | undefined => (ws.kind === 'main' ? undefined : ownBase(ws.base, ws.landOnBase));
 
-const shippedOf = (ws: Pick<WorkspaceRecord, 'mergedHead' | 'prShipped'>): string[] => [...new Set([ws.mergedHead, ws.prShipped?.head].filter((h): h is string => Boolean(h)))];
+// A Plastic review's last check-in (B2-5) is in Plastic too: only commits after it are pushed nowhere (and not in the review).
+const shippedOf = (ws: Pick<WorkspaceRecord, 'mergedHead' | 'prShipped' | 'plasticReview'>): string[] => [...new Set([ws.mergedHead, ws.prShipped?.head, ws.plasticReview?.head].filter((h): h is string => Boolean(h)))];
 
 const agentFields = (agent: AgentRef | undefined): Pick<WorkspaceRecord, 'agent' | 'model'> => {
   if (!agent) return {};
@@ -1450,6 +1451,12 @@ export class WorkspaceManager {
   setMergeWait(id: string, wait: MergeWait | undefined): void {
     this.require(id);
     this.patchRecord(id, { mergeWhenReady: wait });
+  }
+
+  /** This worktree's Plastic code review, as last opened, updated or checked (B2-5). */
+  setPlasticReview(id: string, review: PlasticReview | undefined): void {
+    this.require(id);
+    this.patchRecord(id, { plasticReview: review });
   }
 
   /** An old Remind Me Later (before BLG-770): undefined clears it, once it's carried into triage.json. */

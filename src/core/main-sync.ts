@@ -1,12 +1,15 @@
 import { plasticSyncPrompt, syncForkPrompt, syncMainPrompt, syncWorktreePrompt } from '../agent/sync-main.js';
-import { conflictedFiles } from '../workspaces/git.js';
+import { createHash } from 'node:crypto';
+import path from 'node:path';
+import { conflictedFiles, tryGit } from '../workspaces/git.js';
 import { type ForkOf, type GhRunner, type GitHubInfo, type GitHubRepo, fetchFork, fetchGitHubInfo, ghHosts, mergeUpstream, parseGitHubRemote, runGh } from '../workspaces/github.js';
 import type { WorkspaceManager } from '../workspaces/manager.js';
 import { type PushMainOutcome, pushDefault, pushWords } from '../workspaces/push-main.js';
-import { type CmRunner, plasticCheckin, plasticStatus, plasticUpdate, runCm } from '../workspaces/plastic.js';
+import { type CmRunner, plasticCheckin, plasticReviewStatus, plasticStatus, plasticUpdate, requestPlasticReview, runCm } from '../workspaces/plastic.js';
 import * as sync from '../workspaces/sync.js';
 import type { Project, Workspace } from '../workspaces/types.js';
 import { FETCH_EVERY_DEFAULT } from '../shared/background-fetch.js';
+import { belugaHome } from './home.js';
 import { pace } from './power-saver.js';
 
 /**
@@ -37,6 +40,8 @@ export interface MainSyncDeps {
   readonly gh?: GhRunner;
   /** Plastic's cm (tests: a fake). */
   readonly cm?: CmRunner;
+  /** Where the projects' Plastic review workspaces go (B2-5); default: ~/.beluga/plastic-reviews. */
+  readonly plasticReviews?: string;
   /** Low Power mode is saving now (BLG-621): the background fetches come less often. */
   readonly saving?: () => boolean;
   /** Minutes between background fetches, as chosen now (0: never on its own); default: every 15. */
@@ -182,6 +187,10 @@ export class MainSync {
     this.tried.set(project.id, this.now);
     const { toCheckIn: _n, ...line } = await plasticStatus(project.root, project.sync?.branch ?? 'main', this.cm);
     this.deps.manager.setPlastic(project.id, { ...line, checkedAt: this.now });
+    // Its worktrees' open reviews: what Plastic says of them now (reviewed, rework required).
+    for (const ws of project.workspaces.filter((w) => w.plasticReview && !w.archived && !w.status?.landed)) {
+      this.deps.manager.setPlasticReview(ws.id, await plasticReviewStatus(this.reviewDir(project), ws.plasticReview!, this.cm));
+    }
     await this.deps.refresh();
     if (!line.error) return { ok: true };
     if (!opts.quiet) this.deps.toast(line.error, 'error');
@@ -190,6 +199,34 @@ export class MainSync {
 
   private get cm(): CmRunner {
     return this.deps.cm ?? runCm;
+  }
+
+  /** The project's own Plastic workspace for reviews, beside no one's work: never the main folder. */
+  private reviewDir(project: Project): string {
+    const tag = createHash('sha1').update(project.root).digest('hex').slice(0, 8);
+    return path.join(this.deps.plasticReviews ?? path.join(belugaHome(), 'plastic-reviews'), `${path.basename(project.root)}-${tag}`);
+  }
+
+  /**
+   * Request Plastic Review (B2-5): a worktree's commits checked in to its own Plastic child branch,
+   * and a code review opened on it (or the review it has brought up to date).
+   */
+  async requestReview(wsId: string): Promise<{ readonly ok: boolean; readonly message: string }> {
+    const ws = this.deps.manager.find(wsId);
+    if (!ws?.branch || ws.kind !== 'worktree') return { ok: false, message: 'Only a worktree’s branch can go to a Plastic review' };
+    const project = this.project(ws.projectId);
+    if (!onPlastic(project)) return { ok: false, message: `${project.name} isn’t shared on Plastic` };
+    const into = (ws.base ?? project.base).replace(/^origin\//, '');
+    const subjects = ((await tryGit(ws.path, ['log', '--reverse', '--format=%s', `${into}..HEAD`])) ?? '').split('\n').filter(Boolean);
+    const title = subjects.length === 1 ? subjects[0]! : `${ws.name}: ${subjects.length} commits`;
+    const out = await this.alone(project.id, () => requestPlasticReview({ root: project.root, ws: ws.path, gitBranch: ws.branch!, into, title, dir: this.reviewDir(project), ...(ws.plasticReview ? { review: ws.plasticReview } : {}) }, this.cm));
+    if (out.kind === 'opened' || out.kind === 'updated') this.deps.manager.setPlasticReview(ws.id, out.review);
+    await this.deps.refresh();
+    const message =
+      out.kind === 'opened' ? `Plastic review #${out.review.id} is open on ${out.review.branch}` : out.kind === 'updated' ? `Plastic review #${out.review.id} has your latest commits now (${out.review.branch})` : 'message' in out ? out.message : '';
+    const ok = out.kind !== 'failed';
+    this.deps.toast(message, ok ? 'success' : 'error');
+    return { ok, message };
   }
 
   /** Opening a project home: fetch if the last try is a while ago (quietly), unless you turned Beluga's own fetches off. */

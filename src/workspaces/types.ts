@@ -3,7 +3,7 @@ import type { Effort } from '../shared/settings-schema.js';
 import type { ThreadRecord } from '../shared/threads.js';
 import type { Status } from './git.js';
 import type { ForkOf } from './github.js';
-import type { PlasticLine } from './plastic.js';
+import type { PlasticLine, PlasticReview } from './plastic.js';
 import type { DefaultBranch, FetchProblem } from './sync.js';
 import type { ProjectScripts, ResolvedScripts } from './scripts.js';
 
@@ -125,6 +125,8 @@ export interface WorkspaceRecord {
    * if they fail or it conflicts). Not GitHub's auto-merge: that merges at once when no check is required.
    */
   readonly mergeWhenReady?: MergeWait;
+  /** Its Plastic code review (B2-5), a Plastic project's pull request: see plastic.ts. */
+  readonly plasticReview?: PlasticReview;
   /**
    * Straight to main: each time its agent's turn ends, its work lands on its base in the main folder
    * (rebased onto it, then fast-forwarded; no pull request, nothing pushed). See workspaces/land.ts.

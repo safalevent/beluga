@@ -3,13 +3,13 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync,
 import os from 'node:os';
 import path from 'node:path';
 import { beforeEach, describe, expect, it } from 'vitest';
-import { pushMainStep } from '../src/core/branch-state.js';
+import { branchState, pushMainStep } from '../src/core/branch-state.js';
 import { defaultLineOf } from '../packages/mac/src/views/project/home-model.js';
 import { isSyncMainCommand } from '../src/agent/sync-main.js';
-import { type CmRunner, PLASTIC_MARK, parseStatusHeader, pendingInPlastic, plasticCheckin, plasticStatus, plasticUpdate, toCheckIn } from '../src/workspaces/plastic.js';
+import { type CmRunner, PLASTIC_MARK, type PlasticReview, parseStatusHeader, pendingInPlastic, plasticCheckin, plasticReviewStatus, plasticStatus, plasticUpdate, repSpecOf, requestPlasticReview, reviewBranchName, toCheckIn } from '../src/workspaces/plastic.js';
 import { initProject } from '../src/workspaces/new-project.js';
 import { pushWords } from '../src/workspaces/push-main.js';
-import type { ProjectSync } from '../src/workspaces/types.js';
+import type { Project, ProjectSync, Workspace } from '../src/workspaces/types.js';
 
 /**
  * Plastic SCM in GitHub's place (B2-2): a main folder that is a Plastic workspace and a local git
@@ -181,5 +181,89 @@ describe('the rest of Beluga on a Plastic project', () => {
     expect(readFileSync(path.join(dir, 'ignore.conf'), 'utf8')).toMatch(/^\.git$/m);
     expect(git(dir, 'ls-files')).not.toContain('.plastic');
     expect(existsSync(path.join(dir, '.git'))).toBe(true);
+  });
+});
+
+describe('Plastic code reviews (B2-5)', () => {
+  const STATUS = '/main@game@cloud (cs:61 - head)\n';
+
+  it('names the review branch and reads the repository from cm status', () => {
+    expect(reviewBranchName('/main', 'beluga/b2-5 plastic')).toBe('/main/beluga-b2-5-plastic');
+    expect(repSpecOf(STATUS)).toBe('game@cloud');
+    expect(repSpecOf('cs:50@game@localhost:8084 (head:51)')).toBe('game@localhost:8084');
+    expect(repSpecOf('nothing')).toBeUndefined();
+  });
+
+  it('checks a worktree’s changes in to its own branch in a second workspace and opens a review, leaving the worktree alone', async () => {
+    const wt = path.join(repo, '..', `${path.basename(repo)}-wt`);
+    git(repo, 'worktree', 'add', '-q', '-b', 'beluga/task', wt);
+    writeFileSync(path.join(wt, 'a.txt'), 'two\n');
+    rmSync(path.join(wt, 'c.txt'));
+    mkdirSync(path.join(wt, 'sub'));
+    writeFileSync(path.join(wt, 'sub', 'n.txt'), 'new\n');
+    git(wt, 'add', '-A');
+    git(wt, 'commit', '-qm', 'Task work');
+    const dir = path.join(repo, '..', `${path.basename(repo)}-review`);
+    const { cm, calls } = fakeCm({
+      status: STATUS,
+      workspace: () => {
+        // The new workspace has what /main has.
+        mkdirSync(path.join(dir, '.plastic'), { recursive: true });
+        writeFileSync(path.join(dir, 'a.txt'), 'one\n');
+        writeFileSync(path.join(dir, 'c.txt'), 'gone soon\n');
+        return '';
+      },
+      checkin: 'Created changeset cs:70@game@cloud\n',
+      codereview: '12\n',
+    });
+    const opts = { root: repo, ws: wt, gitBranch: 'beluga/task', into: 'main', title: 'Task work', dir };
+    const out = await requestPlasticReview(opts, cm);
+    expect(out).toMatchObject({ kind: 'opened', review: { id: 12, branch: '/main/beluga-task', changeset: 70, status: 'Under review' } });
+    expect(calls.map((c) => c.args[0])).toEqual(['status', 'workspace', 'undo', 'branch', 'switch', 'checkin', 'codereview']);
+    expect(readFileSync(path.join(dir, 'a.txt'), 'utf8')).toBe('two\n');
+    expect(readFileSync(path.join(dir, 'sub', 'n.txt'), 'utf8')).toBe('new\n');
+    expect(existsSync(path.join(dir, 'c.txt'))).toBe(false);
+    expect(calls.find((c) => c.args[0] === 'checkin')?.input?.split('\n').sort()).toEqual(['a.txt', 'c.txt', path.join('sub', 'n.txt')].map((f) => path.join(dir, f)).sort());
+    expect(git(wt, 'status', '--porcelain')).toBe('');
+
+    if (out.kind !== 'opened') throw new Error('not opened');
+    expect(await requestPlasticReview({ ...opts, review: out.review }, cm)).toMatchObject({ kind: 'nothing' });
+    writeFileSync(path.join(wt, 'a.txt'), 'three\n');
+    git(wt, 'commit', '-qam', 'More');
+    calls.length = 0;
+    const again = await requestPlasticReview({ ...opts, review: out.review }, cm);
+    expect(again).toMatchObject({ kind: 'updated', review: { id: 12, head: git(wt, 'rev-parse', 'HEAD') } });
+    expect(calls.map((c) => c.args[0])).toEqual(['status', 'undo', 'switch', 'checkin']);
+    expect(readFileSync(path.join(dir, 'a.txt'), 'utf8')).toBe('three\n');
+  });
+
+  it('reads a review’s state, and keeps the last one when Plastic can’t be asked', async () => {
+    const review: PlasticReview = { id: 12, branch: '/main/beluga-task', head: 'abc', status: 'Under review' };
+    expect(await plasticReviewStatus(repo, review, fakeCm({ find: 'Rework required\n' }).cm)).toMatchObject({ status: 'Rework required' });
+    expect(await plasticReviewStatus(repo, review, fakeCm({ find: new Error('no server') }).cm)).toMatchObject({ status: 'Under review', error: 'no server' });
+  });
+
+  describe('on the branch control', () => {
+    const ws = (over: Partial<Workspace> = {}): Workspace => ({ id: 'w1', projectRoot: '/r', projectId: 'p1', name: 'w', path: '/r/w', kind: 'worktree', createdAt: 0, branch: 'beluga/task', base: 'main', external: false, status: { changed: 0, ahead: 2, behind: 0 }, ...over });
+    const at = (w: Workspace) => {
+      const project: Project = { id: 'p1', name: 'game', root: '/r', base: 'main', workspaces: [w], sync: { branch: 'main', local: true, ahead: 0, behind: 0, onDefault: true, dirty: 0 }, plastic: { toCheckIn: 0, branch: '/main' } };
+      return branchState({ projects: [project], gh: true, prs: {}, conflicts: {} }, w)!;
+    };
+    const review = (over: Partial<PlasticReview> = {}): PlasticReview => ({ id: 12, branch: '/main/beluga-task', head: 'abc', status: 'Under review', ...over });
+
+    it('offers Request Plastic Review once there are commits', () => {
+      expect(at(ws()).steps.map((s) => s.id)).toEqual(['merge', 'plastic_review', 'land_on']);
+      expect(at(ws()).steps[1]?.label).toBe('Request Plastic Review');
+      expect(at(ws({ status: { changed: 1, ahead: 0, behind: 0 } })).steps.map((s) => s.id)).not.toContain('plastic_review');
+    });
+
+    it('shows the review’s state, and Update first when commits aren’t in it', () => {
+      expect(at(ws({ plasticReview: review() }))).toMatchObject({ kind: 'review', label: 'In review' });
+      expect(at(ws({ plasticReview: review({ status: 'Reviewed' }) }))).toMatchObject({ kind: 'ready', tone: 'ok' });
+      expect(at(ws({ plasticReview: review({ status: 'Rework required' }) }))).toMatchObject({ kind: 'changes_requested' });
+      const behind = at(ws({ plasticReview: review(), status: { changed: 0, ahead: 3, behind: 0, unpushed: 1 } }));
+      expect([behind.kind, behind.steps[0]?.label]).toEqual(['not_pushed', 'Update Plastic Review']);
+      expect(at(ws({ plasticReview: review(), status: { changed: 0, ahead: 2, behind: 0, landed: true } })).kind).toBe('merged');
+    });
   });
 });
