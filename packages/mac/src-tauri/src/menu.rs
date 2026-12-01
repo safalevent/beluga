@@ -439,6 +439,17 @@ pub fn drop_menu_bar<R: Runtime>(window: &tauri::WebviewWindow<R>) {
     let _ = window;
 }
 
+/// Windows shows no menu bar across the main window: a button in the window opens its menus
+/// (lib.rs popup_app_menu). Hidden, not removed, so the menu's keys still work.
+pub fn hide_main_bar<R: Runtime>(app: &AppHandle<R>) {
+    #[cfg(windows)]
+    if let Some(w) = app.get_webview_window("main") {
+        let _ = w.hide_menu();
+    }
+    #[cfg(not(windows))]
+    let _ = app;
+}
+
 pub fn on_event<R: Runtime>(app: &AppHandle<R>, id: &str) {
     match id {
         "quit" => crate::quit::quit(app),

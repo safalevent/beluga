@@ -232,6 +232,11 @@ const invokeTray = (cmd: string, args: Record<string, unknown>): void => {
   void import('@tauri-apps/api/core').then(({ invoke }) => invoke(cmd, args)).catch(() => undefined);
 };
 
+/** Windows: the menu bar's menus, opened at a place in the window (layout/AppMenu.tsx). */
+export function popupAppMenu(x: number, y: number): void {
+  invokeTray('popup_app_menu', { x, y });
+}
+
 /** Spout once in the real menu bar now (Settings' "Try It"). */
 export function playTraySpout(): void {
   if (inApp()) invokeTray('play_tray_spout', {});

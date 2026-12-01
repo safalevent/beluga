@@ -141,7 +141,7 @@ pub fn set_ui_language(app: AppHandle, locale: String) -> Result<(), String> {
             crate::menu::clear_keys(items);
         }
         match menu_bar(&app).and_then(|menu| app.set_menu(menu).map(|_| ())) {
-            Ok(()) => {}
+            Ok(()) => crate::menu::hide_main_bar(&app),
             Err(e) => problems.push(format!("can't redraw the menu bar: {e}")),
         }
         crate::requests::rebuild(&app);

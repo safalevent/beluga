@@ -132,6 +132,15 @@ fn set_menu_keys(app: tauri::AppHandle, keys: HashMap<String, Option<String>>) {
     }
 }
 
+/// Windows: the menu bar's menus as one menu, opened at a place in the window (the beluga button,
+/// layout/AppMenu.tsx). Its items run as the menu bar's do.
+#[tauri::command]
+fn popup_app_menu(window: tauri::Window, x: f64, y: f64) {
+    if let Some(m) = window.app_handle().menu() {
+        let _ = window.popup_menu_at(&m, tauri::LogicalPosition::new(x, y));
+    }
+}
+
 /// What the menu-bar icon and the Dock icon say: how many things are new for you (unread
 /// notifications and what waits on you), and how many Claudes are working. `title` is what the
 /// menu bar shows beside the whale (Settings › Menu Bar picks it; "" shows nothing); without
@@ -306,6 +315,7 @@ pub fn run() {
             set_menu_state,
             set_vibrancy,
             set_menu_keys,
+            popup_app_menu,
             set_tray_status,
             set_tray_presence,
             requests::set_tray_requests,
@@ -369,6 +379,7 @@ pub fn run() {
             if let Some(window) = app.get_webview_window("main") {
                 drop_paths::install(&window);
             }
+            menu::hide_main_bar(&handle);
             menu::tray(&handle)?;
             spout::start(&handle);
             // The desktop widgets redraw when the boards' tiles change (BLG-309).

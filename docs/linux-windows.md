@@ -49,6 +49,10 @@ Archive has no key (it's in the menu and ⌘K).
   on Linux they start with an empty menu, because taking the app's menu off a GTK window makes GTK
   warn once per shortcut ("no accelerator … installed in accel group"). A language switch clears
   the old menu's shortcuts (`menu::clear_keys`) before swapping it out, for the same reason.
+- Windows shows no menu bar across the main window (`menu::hide_main_bar`: hidden, not removed, so
+  its shortcuts still work). The beluga with three dots at the window's top left
+  (`layout/AppMenu.tsx`) opens the same menus as one menu (`popup_app_menu`). Linux keeps its menu
+  bar.
 
 ## Checks and releases
 

@@ -1,0 +1,25 @@
+/* Windows: the beluga and its three dots, one button. The dots nearly touch the beluga. */
+.button {
+  display: inline-flex;
+  align-items: center;
+  gap: 1px;
+  flex: none;
+  height: var(--control-h-large);
+  padding: 0 5px;
+  border-radius: var(--control-radius-large);
+  color: var(--accent);
+  transition: background var(--dur-fast);
+}
+.button > svg:last-child {
+  color: var(--text-2);
+}
+.button:hover {
+  background: var(--bg-hover);
+}
+.button:active {
+  background: var(--bg-press);
+}
+.button:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
