@@ -1,0 +1,45 @@
+import { useEffect, useState } from 'react';
+import { inApp } from '../lib/boot.js';
+import { keyPlatform } from '../lib/shortcuts-model.js';
+import s from './WindowControls.module.css';
+
+const win = () => import('@tauri-apps/api/window').then((m) => m.getCurrentWindow());
+
+/**
+ * Windows: minimize, maximize and close at the window's top right, drawn by the app, because the
+ * window has no title bar of its own there (tauri.windows.conf.json). What sits under them keeps
+ * clear with --window-controls-w (styles/tokens.css). A Mac has its traffic lights, Linux its own
+ * title bar, and a browser its tab: there this shows nothing.
+ */
+export function WindowControls() {
+  const shown = inApp() && keyPlatform() === 'windows';
+  const [max, setMax] = useState(false);
+  useEffect(() => {
+    if (!shown) return;
+    const read = (): void => void win().then((w) => w.isMaximized()).then(setMax).catch(() => undefined);
+    read();
+    window.addEventListener('resize', read);
+    return () => window.removeEventListener('resize', read);
+  }, [shown]);
+  if (!shown) return null;
+  const run = (act: 'minimize' | 'toggleMaximize' | 'close') => (): void => void win().then((w) => w[act]()).catch(() => undefined);
+  return (
+    <div className={s.controls}>
+      <button type="button" className={s.button} aria-label="Minimize" onClick={run('minimize')}>
+        <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true">
+          <path d="M0 5h10" />
+        </svg>
+      </button>
+      <button type="button" className={s.button} aria-label={max ? 'Restore' : 'Maximize'} onClick={run('toggleMaximize')}>
+        <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true">
+          {max ? <path d="M2.5 2.5v-2h7v7h-2M0.5 2.5h7v7h-7z" /> : <path d="M0.5 0.5h9v9h-9z" />}
+        </svg>
+      </button>
+      <button type="button" className={`${s.button} ${s.close}`} aria-label="Close" onClick={run('close')}>
+        <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true">
+          <path d="M0 0l10 10M10 0L0 10" />
+        </svg>
+      </button>
+    </div>
+  );
+}

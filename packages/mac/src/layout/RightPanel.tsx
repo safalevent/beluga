@@ -540,6 +540,8 @@ function TabDock({ place, settled = true, onMinWidth, main }: { place: DockPlace
       const lead = group.element.getBoundingClientRect().top - box.top < 2;
       group.element.dataset.lead = String(lead);
       group.element.dataset.strip = lead ? 'lead' : 'dock';
+      // The top row's last group ends under the window's own buttons (Windows): its strip keeps clear (styles/dock.css).
+      group.element.dataset.windowEnd = String(lead && box.right - group.element.getBoundingClientRect().right < 2);
       group.model.tabsListElement.setAttribute('aria-label', lead ? 'Panel' : 'Panel bottom');
       // The top row's empty strip moves the window, as the toolbar beside it does.
       const strip = group.element.querySelector('.dv-void-container');

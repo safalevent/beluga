@@ -274,6 +274,10 @@ pub fn run() {
     // never from the last run: quitting hides it first (quit.rs), so that would always say hidden.
     let window_state = tauri_plugin_window_state::StateFlags::all()
         - tauri_plugin_window_state::StateFlags::VISIBLE;
+    // Windows draws no title bar of its own (tauri.windows.conf.json): one kept from an older
+    // version's last run must not bring it back.
+    #[cfg(windows)]
+    let window_state = window_state - tauri_plugin_window_state::StateFlags::DECORATIONS;
     let builder = tauri::Builder::default();
     #[cfg(target_os = "macos")]
     let builder = builder.activate_ignoring_other_apps(!background);

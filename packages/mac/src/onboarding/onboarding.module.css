@@ -41,7 +41,7 @@
 .skip {
   position: absolute;
   top: 16px;
-  right: 18px;
+  right: calc(18px + var(--window-controls-w));
   z-index: 3;
   height: 24px;
   padding: 0 10px;

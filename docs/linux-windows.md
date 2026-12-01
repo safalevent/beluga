@@ -53,6 +53,11 @@ Archive has no key (it's in the menu and ⌘K).
   its shortcuts still work). The beluga with three dots at the window's top left
   (`layout/AppMenu.tsx`) opens the same menus as one menu (`popup_app_menu`). Linux keeps its menu
   bar.
+- Windows has no title bar either (`decorations: false` in `tauri.windows.conf.json`). The app
+  draws minimize, maximize and close at the top right (`layout/WindowControls.tsx`). What sits
+  under them keeps clear with `--window-controls-w`: the toolbar while the panel is closed, the
+  panel's top right strip while it is open. The window state plugin does not restore decorations
+  there.
 
 ## Checks and releases
 

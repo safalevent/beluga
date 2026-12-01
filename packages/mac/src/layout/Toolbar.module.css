@@ -8,6 +8,10 @@
   border-bottom: 0.5px solid var(--hairline);
   background: var(--bg);
 }
+/* The panel closed, the toolbar reaches the window's right end: clear of the window's buttons there (Windows). */
+:global([data-panel='closed']) .toolbar {
+  padding-right: calc(10px + var(--window-controls-w));
+}
 .noSidebar {
   padding-left: 82px;
 }

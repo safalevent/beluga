@@ -174,7 +174,7 @@ function DesktopFrame() {
 
   return (
     <FrameContext.Provider value={shared}>
-      <div ref={root} className={cx(s.frame, DOCK_THEME.className)}>
+      <div ref={root} className={cx(s.frame, DOCK_THEME.className)} data-panel={panelOpen ? 'open' : 'closed'}>
         <GridviewReact
           className={s.grid}
           orientation={Orientation.HORIZONTAL}

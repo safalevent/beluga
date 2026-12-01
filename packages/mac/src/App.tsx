@@ -15,6 +15,7 @@ import type { SettingsPane } from './lib/beluga.js';
 import { useRemoteWork } from './machines/use-remote.js';
 import { useRemoteAttentionWatch } from './machines/remote-attention.js';
 import { Workbench } from './layout/Workbench.js';
+import { WindowControls } from './layout/WindowControls.js';
 import { useActions } from './lib/actions.js';
 import { SHORTCUTS, TALK_ID, keyPlatform, shortcutFor } from './lib/shortcuts-model.js';
 import { fromKey, getBindings, isRecording, isShortcut, useMenuKeys } from './lib/shortcuts.js';
@@ -240,6 +241,8 @@ export function App() {
       <div className={s.app} inert={welcome.open} data-app-root>
         <Workbench />
       </div>
+      {/* Windows: the window's own minimize, maximize and close (it has no title bar there). */}
+      <WindowControls />
       <MenuSheet />
       <AddProjectSheet />
       <NativeSheets />

@@ -11,6 +11,8 @@
   --accent: AccentColor;
   --inspector-w: 296px;
   --titlebar-h: 52px;
+  /* The room the window's own buttons take at its top right (layout/WindowControls.tsx): Windows only. */
+  --window-controls-w: 0px;
   --chat-max: 100%;
 
   --radius-s: 5px;
@@ -251,4 +253,9 @@
   --glass-rim: rgba(0, 0, 0, 0.5);
   --glass-drop: 0 12px 34px rgba(0, 0, 0, 0.45), 0 1px 3px rgba(0, 0, 0, 0.35);
   --glass-chip: color-mix(in srgb, var(--text) 9%, transparent);
+}
+
+/* Windows, in the app: three buttons of 46px. */
+:root[data-os='windows'][data-app] {
+  --window-controls-w: 138px;
 }
