@@ -6,7 +6,11 @@
   z-index: 2000;
   display: flex;
   width: var(--window-controls-w);
-  /* As tall as the strip they sit in, so they line up with its buttons. */
+  /* As tall as the strip under them: the panel's tabs (--tab-h in styles/dock.css)… */
+  height: 36px;
+}
+/* …or the toolbar, while the panel is closed. */
+:global(:root:has([data-panel='closed'])) .controls {
   height: var(--titlebar-h);
 }
 .button {

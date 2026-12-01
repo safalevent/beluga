@@ -255,7 +255,7 @@
   --glass-chip: color-mix(in srgb, var(--text) 9%, transparent);
 }
 
-/* Windows, in the app: three buttons of 46px. */
+/* Windows, in the app: three buttons of 40px. */
 :root[data-os='windows'][data-app] {
-  --window-controls-w: 138px;
+  --window-controls-w: 120px;
 }
