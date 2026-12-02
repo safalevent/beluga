@@ -11,6 +11,8 @@ import { type DraftContext, type TaskDraft, draftPrompt, firstLineTitle, matchPe
 import { createMockBackend, mockDraft } from '../src/agent/mock.js';
 import type { RoomBridge } from '../src/agent/types.js';
 import { BOARD_API } from '../src/ipc/board-api.js';
+import { BOARD_HANDLERS } from '../src/ipc/board-handlers.js';
+import { attachBoard } from '../src/core/board/registry.js';
 
 /** New Task from a description: Sonnet writes the title, goal and criteria; the first line stands in. */
 
@@ -20,13 +22,18 @@ function setup(draftTask?: (text: string, ctx: DraftContext) => Promise<TaskDraf
   const store = new Store(initialState('room'));
   store.dispatch({ type: 'projects', projects: [project('api', 'bob-api')] });
   const named: string[] = [];
+  // The conversations Claude was started in (its worktree's channel).
+  const asked: string[] = [];
   const controller = {
     onWorktree: () => () => undefined,
-    newWorktree: async (projectId: string, name: string) => (named.push(name), { id: 'w1', projectId, name, path: '/tmp/w1', kind: 'worktree', branch: `klaud/${name}` }) as unknown as Workspace,
+    newWorktree: async (projectId: string, name: string) => {
+      const id = `w${named.push(name)}`;
+      return { id, projectId, name, path: `/tmp/${id}`, kind: 'worktree', branch: `klaud/${name}` } as unknown as Workspace;
+    },
   } as unknown as WorkspaceController;
   const board = new Board({ store, dir: null, projectName: (id) => store.getState().projects.find((p) => p.id === id)?.name });
-  const work = new BoardWork({ store, board, controller, selfId: () => 'p-me', selfName: () => 'Kay', askClaude: () => undefined, ...(draftTask ? { draftTask } : {}) });
-  return { store, board, work, named };
+  const work = new BoardWork({ store, board, controller, selfId: () => 'p-me', selfName: () => 'Kay', askClaude: (_p, channel) => void asked.push(channel), ...(draftTask ? { draftTask } : {}) });
+  return { store, board, work, named, asked };
 }
 
 const settle = (): Promise<void> => new Promise((r) => setTimeout(r, 0));
@@ -251,6 +258,30 @@ describe('one New Task message, several tasks and who each is for (BLG-319)', ()
     work.createDescribed({ projectId: 'api' }, 'fix the login', { several: true });
     await settle();
     expect(asked[1]!.named).toBeUndefined();
+  });
+
+  it('Start with your agent (B2-14): every task one message made gets its own worktree and agent; off, none starts', async () => {
+    const several = async (): Promise<TaskDraft> => ({ title: 'A', goal: 'a', acceptance: [], labels: [], more: [{ title: 'B', goal: 'b', acceptance: [], labels: [] }, { title: 'C', goal: 'c', acceptance: [], labels: [] }] });
+    const { store, board, work, asked } = setup(several);
+    const session = { store };
+    attachBoard(session, work);
+    const create = (start: boolean) => BOARD_HANDLERS['board.create'](session as never, { projectId: 'api', describe: 'a, b and c', start });
+    await create(false);
+    await settle();
+    expect(board.list().map((i) => [i.title, i.worktrees.length])).toEqual([['A', 0], ['B', 0], ['C', 0]]);
+    expect(asked).toEqual([]);
+    await create(true);
+    const started = board.list().slice(3);
+    expect(started.map((i) => [i.title, i.status, i.worktrees.length])).toEqual([['A', 'in_progress', 1], ['B', 'in_progress', 1], ['C', 'in_progress', 1]]);
+    expect(new Set(started.flatMap((i) => i.worktrees)).size).toBe(3);
+    expect(asked).toEqual(['ws:w1', 'ws:w2', 'ws:w3']);
+  });
+
+  it('Start with your agent on an epic: its parts start, the epic follows them', async () => {
+    const { board, work } = setup(async () => ({ title: 'Checkout', goal: 'g', acceptance: [], labels: [], epic: true, more: [{ title: 'Card form', goal: 'a', acceptance: [], labels: [] }, { title: 'Receipts', goal: 'b', acceptance: [], labels: [] }] }));
+    const epic = work.createDescribed({ projectId: 'api' }, 'an epic for checkout', { several: true });
+    await work.startMade(epic);
+    expect(board.list().map((i) => [i.title, i.worktrees.length])).toEqual([['Checkout', 0], ['Card form', 1], ['Receipts', 1]]);
   });
 
   it('not from New Task (a GitHub issue, the phone): always one task', async () => {
