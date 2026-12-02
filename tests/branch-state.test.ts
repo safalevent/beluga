@@ -3,7 +3,8 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { branchState } from '../src/core/branch-state.js';
+import { branchState, worktreeTasks } from '../src/core/branch-state.js';
+import type { PlanDone } from '../src/shared/plan-done.js';
 import type { PullRequest } from '../src/core/work-store.js';
 import { status } from '../src/workspaces/git.js';
 import type { Project, Workspace } from '../src/workspaces/types.js';
@@ -64,6 +65,27 @@ describe('branchState', () => {
     expect(at(ws({ status: { changed: 2, ahead: 0, behind: 0 } }))?.steps.map((s) => s.id)).toEqual(['pr', 'pr_claude', 'pr_custom', 'pr_draft', 'merge_base', 'commit', 'land_on']);
     const local = at(ws(), undefined, { gh: false })!;
     expect([local.label, local.steps[0]?.id]).toEqual(['Ready to merge', 'merge']);
+  });
+
+  it('no PR: the lead button follows the project’s “When a plan is ready” (B2-11), the other ways stay in its menu', () => {
+    const lead = (planDone: PlanDone, task = false, gh = true) => {
+      const w = ws();
+      const b = branchState({ projects: [{ ...project(w), scripts: { planDone } }], gh, prs: {}, conflicts: {} }, w, { task })!;
+      return [b.steps[0]?.id, b.steps[0]?.label, b.steps.slice(1).map((s) => s.id).includes('pr')];
+    };
+    expect(lead({ do: 'pr' })).toEqual(['pr', 'Create PR', false]);
+    expect(lead({ do: 'merge' })).toEqual(['merge', 'Merge into main Here…', true]);
+    expect(lead({ do: 'status', status: 'done' }, true)).toEqual(['finish', 'Move Task to Done', true]);
+    // No task on the board to move: Create PR still leads.
+    expect(lead({ do: 'status', status: 'in_review' })[0]).toBe('pr');
+    expect(lead({ do: 'agent', prompt: 'Check in to Plastic' })).toEqual(['finish', 'Ask Your Agent to Finish…', true]);
+    expect(lead({ do: 'agent', prompt: 'x' }, false, false)[0]).toBe('finish');
+  });
+
+  it('a worktree’s tasks to move are the unfinished ones it does or carries', () => {
+    const t = (key: string, status: string, over: { worktrees?: string[]; carriedBy?: string } = {}) => ({ key, status, worktrees: over.worktrees ?? [], ...(over.carriedBy ? { carriedBy: over.carriedBy } : {}) });
+    const issues = [t('A', 'in_progress', { worktrees: ['w1'] }), t('B', 'done', { worktrees: ['w1'] }), t('C', 'todo', { carriedBy: 'w1' }), t('D', 'todo', { worktrees: ['w2'] })];
+    expect(worktreeTasks(issues, 'w1').map((i) => i.key)).toEqual(['A', 'C']);
   });
 
   it('nothing for the main folder or an archived worktree', () => {

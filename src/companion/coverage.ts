@@ -166,6 +166,8 @@ export const PHONE: Record<Method, Side> = {
   'workspaces.ports': 'mac',
   'workspaces.askClaudeToReview': 'mac',
   'workspaces.askClaudeToMerge': 'mac',
+  // The phone does it through its branch step `finish` (companion.branchStep).
+  'workspaces.finish': 'mac',
   'workspaces.compact': 'mac',
   'workspaces.openInFinder': 'mac',
   'workspaces.setGroup': 'mac',
