@@ -27,27 +27,27 @@ const scripted = new ScriptedCopilot();
 runtimeConformance('acp (generic)', () => generic(scripted));
 
 describe('the built-in ACP agents', () => {
-  it('has the agents T3 Code runs as its own (not Antigravity: it isn’t offered), each a valid, unique runtime id', () => {
+  it('has Antigravity and the agents T3 Code runs as its own, each a valid, unique runtime id', () => {
     const ids = BUILTIN_ACP_AGENTS.map((a) => a.id);
-    expect(ids).not.toContain('antigravity');
-    for (const id of ['cursor', 'grok', 'kiro', 'muse', 'pi', 'fx', 'gemini', 'qwen']) expect(ids).toContain(id);
+    for (const id of ['antigravity', 'cursor', 'grok', 'kiro', 'muse', 'pi', 'fx', 'gemini', 'qwen']) expect(ids).toContain(id);
     expect(new Set(ids).size).toBe(ids.length);
     for (const a of BUILTIN_ACP_AGENTS) {
       expect(a.id).toMatch(RUNTIME_ID);
       expect(entryProblem(a)).toBeUndefined();
       // The fixed agents keep their own ids.
-      expect(['claude', 'codex', 'opencode', 'copilot', 'antigravity', 'local']).not.toContain(a.id);
+      expect(['claude', 'codex', 'opencode', 'copilot', 'local']).not.toContain(a.id);
     }
   });
 
   it('starts each in its ACP mode', () => {
+    expect(builtinAcpAgent('antigravity')).toMatchObject({ command: 'agy', args: ['acp'], pathVar: 'BELUGA_AGY_PATH' });
     expect(builtinAcpAgent('cursor')).toMatchObject({ command: 'cursor-agent', args: ['acp'] });
     expect(builtinAcpAgent('muse')).toMatchObject({ command: 'muse', args: ['acp'], env: { MUSE_EXPERIMENTAL_ACP: 'on' } });
   });
 
   it('gives the command to copy that installs one', () => {
     expect(installCommandOf(builtinAcpAgent('gemini')!)).toBe('npm i -g @google/gemini-cli');
-    expect(installCommandOf(builtinAcpAgent('kiro')!)).toBe('curl -fsSL https://cli.kiro.dev/install | bash');
+    expect(installCommandOf(builtinAcpAgent('antigravity')!)).toBe('curl -fsSL https://antigravity.google/cli/install.sh | bash');
     expect(installCommandOf({ install: 'Install the fx CLI, then try again' })).toBeUndefined();
   });
 
@@ -75,10 +75,8 @@ describe('your ACP agents', () => {
     const agents = fresh();
     expect(agents.list()).toEqual([]);
     expect(agents.add('gemini')).toEqual({ ok: true, id: 'gemini' });
-    expect(agents.add('cursor')).toEqual({ ok: true, id: 'cursor' });
-    expect(agents.list().map((a) => a.id)).toEqual(['gemini', 'cursor']);
-    // Antigravity isn't offered: not one to add.
-    expect(agents.add('antigravity').ok).toBe(false);
+    expect(agents.add('antigravity')).toEqual({ ok: true, id: 'antigravity' });
+    expect(agents.list().map((a) => a.id)).toEqual(['gemini', 'antigravity']);
     expect(agents.available().map((a) => a.id)).not.toContain('gemini');
     // Adding one twice keeps one.
     agents.add('gemini');
@@ -105,6 +103,23 @@ describe('your ACP agents', () => {
     expect(agents.remove('cursor')).toBe(true);
     expect(agents.remove('cursor')).toBe(false);
     expect(agents.list()).toEqual([]);
+  });
+
+  it('adds Antigravity once for a Mac that ran it before, and never again after you remove it', () => {
+    const agents = fresh();
+    expect(agents.migrate(() => true)).toBe(true);
+    expect(agents.has('antigravity')).toBe(true);
+    agents.remove('antigravity');
+    expect(agents.migrate(() => true)).toBe(false);
+    expect(agents.has('antigravity')).toBe(false);
+  });
+
+  it('adds nothing for a Mac that never ran Antigravity, and keeps that', () => {
+    const file = path.join(dir, 'never.json');
+    const agents = new AcpAgents({ file });
+    expect(agents.migrate(() => false)).toBe(false);
+    expect(JSON.parse(readFileSync(file, 'utf8'))).toEqual({ added: [], migrated: true });
+    expect(agents.migrate(() => true)).toBe(false);
   });
 });
 
@@ -186,7 +201,7 @@ describe('your ACP agents in the pickers', () => {
     const runs = (ids: string[]) => (id: string) => (ids.includes(id) ? {} : undefined);
     expect(runtimeChoices(runs(['claude'])).map((c) => c.id)).toEqual(['claude', 'codex', 'opencode', 'copilot', 'local']);
     const added = runtimeChoices(runs(['claude', 'antigravity', 'cursor']), [{ id: 'cursor', label: 'Cursor' }, { id: 'claude', label: 'Dup' }]);
-    expect(added.map((c) => c.id)).toEqual(['claude', 'codex', 'opencode', 'copilot', 'local', 'cursor']);
+    expect(added.map((c) => c.id)).toEqual(['claude', 'codex', 'opencode', 'copilot', 'local', 'antigravity', 'cursor']);
     expect(added.find((c) => c.id === 'cursor')).toMatchObject({ available: true, label: 'Cursor' });
   });
 

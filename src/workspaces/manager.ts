@@ -11,7 +11,7 @@ import * as g from './git.js';
 import * as sync from './sync.js';
 import { type EnvChange, applyEnvChanges, copyEnvFiles, envChanges, envChangesAsync, envHashes, envSnapshot, followMainEnv, followMainEnvAsync } from './env.js';
 import { WorkspaceStore } from './store.js';
-import { migrateMainConversations } from './main-migration.js';
+import { migrateMainConversations, repairChatTitles } from './main-migration.js';
 import { stopTestProcesses } from './test-procs.js';
 import { applySnapshot, dropSnapshots, forkRef, snapshot, snapshotBase } from './snapshots.js';
 import { type ArchiveManifest, type ArchivePhase, type ArchivePreview, archiveWorktree, dropArchive, freeSpace, planArchive, previewOf, readManifest, restoreWorktree, sweepPartialArchives } from './archive.js';
@@ -194,6 +194,8 @@ export class WorkspaceManager {
   ) {
     // No standing main conversation (BLG-70): one from before becomes a chat in its project, once.
     this.records = migrateMainConversations(store, store.loadRecords()).records;
+    // Chat titles saved with an image's link in them (#687) get readable ones, once.
+    this.records = repairChatTitles(store, this.records);
     this.config = store.loadConfig();
     this.weights = new RepoWeights(path.join(store.home, 'repo-weights.json'), (root) => this.worktreesBase(root));
     this.turns = new Turns(path.join(store.home, 'turns.json'));
@@ -1482,6 +1484,11 @@ export class WorkspaceManager {
    * the workspace's model. The stored session stays filed under its runtime: a different runtime
    * starts its own conversation (see session-carry.ts resumeFor).
    */
+  /** Whether a workspace or chat runs on this runtime (its own agent; one that follows your default doesn't count). */
+  usesRuntime(runtime: string): boolean {
+    return this.records.some((r) => r.agent?.runtime === runtime);
+  }
+
   setAgent(id: string, agent: AgentRef | undefined): void {
     this.require(id);
     // Another agent's model may not take the effort picked for the last one: Settings' again.

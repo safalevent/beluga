@@ -2046,6 +2046,11 @@
 .findInput {
   font-family: inherit;
 }
+/* The line under the field (asking, or an error) keeps clear of its 3px focus ring, like the results do. */
+.findStatus {
+  display: flex;
+  margin-top: 10px;
+}
 .foundList {
   display: flex;
   flex-direction: column;

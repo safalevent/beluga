@@ -1,3 +1,4 @@
+import { chatTitleFrom, repairedChatTitle } from '../shared/attachment-links.js';
 import { randomUUID } from 'node:crypto';
 import { existsSync, rmSync } from 'node:fs';
 import type { WorkspaceStore } from './store.js';
@@ -30,7 +31,7 @@ interface HistoryItem {
 export function chatTitleOf(items: readonly HistoryItem[]): string {
   const first = items.find((i) => i.type === 'chat' && !i.byAgent && i.text?.trim()) ?? items.find((i) => i.type === 'agent' && i.prompt?.trim());
   const text = (first?.type === 'chat' ? first.text : first?.prompt) ?? '';
-  return text.replace(/\s+/g, ' ').trim().slice(0, 40) || 'Chat';
+  return chatTitleFrom(text, 'Chat');
 }
 
 export interface MainMigration {
@@ -96,4 +97,21 @@ export function migrateMainConversations(store: WorkspaceStore, records: readonl
   if (changed) store.saveRecords(out);
   for (const file of removeAfter) rmSync(file, { force: true });
   return { records: out, moved, changed };
+}
+
+/**
+ * Chats named before #687 was fixed showed an image's link as their title ("[📎 image 1 (png,
+ * 50K)](klaud-attachment"): they get their words back, or "Image". Saves the records when one changed.
+ */
+export function repairChatTitles(store: WorkspaceStore, records: readonly WorkspaceRecord[]): WorkspaceRecord[] {
+  let changed = false;
+  const out = records.map((r) => {
+    if (r.kind !== 'chat') return r;
+    const name = repairedChatTitle(r.name);
+    if (name === r.name) return r;
+    changed = true;
+    return { ...r, name };
+  });
+  if (changed) store.saveRecords(out);
+  return changed ? out : [...records];
 }

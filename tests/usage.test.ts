@@ -1,7 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { describeWindow, fromPercent, fromRateLimitEvent, fromUsageResponse, toMs, toPct } from '../src/agent/runtime/claude/usage.js';
 import { initialAppState as initialState, reduceApp as reduce } from '../src/client/screen.js';
-import type { PeerInfo } from '../src/protocol.js';
+import { CLAUDE_AGENT, NamedUsageWindow, type PeerInfo, ProviderUsage } from '../src/protocol.js';
+import { usageFor, withUsage } from '../src/agent/usage.js';
+import { usageViews } from '../src/companion/views.js';
+import { windowsOf } from '../src/ui/usage-cards.js';
 import { personMenu } from '../src/ui/menus.js';
 
 describe('usage', () => {
@@ -45,6 +48,43 @@ describe('usage', () => {
     expect(describeWindow(undefined)).toBe('–');
     expect(describeWindow({ pct: 3 })).toBe('3%');
     expect(describeWindow({ pct: 3, resetsAt: Date.parse('2026-10-17T15:10:00Z') })).toMatch(/^3% · resets /);
+  });
+
+  it('maps a weekly window per model from the /usage response', () => {
+    const base = { subscription_type: 'max', rate_limits_available: true };
+    const week = { utilization: 40, resets_at: '2026-12-06T08:00:00Z' };
+    const fable = { display_name: 'Fable', utilization: 62, resets_at: '2026-12-06T08:00:00Z' };
+    const withModels = fromUsageResponse({ ...base, rate_limits: { seven_day: week, model_scoped: [fable] } }, 5);
+    expect(withModels?.week).toEqual({ pct: 40, resetsAt: Date.parse('2026-12-06T08:00:00Z') });
+    expect(withModels?.windows).toEqual([{ label: 'Fable weekly', pct: 62, resetsAt: Date.parse('2026-12-06T08:00:00Z') }]);
+    // No list (an answer from cached data): nothing said, so what's known is kept.
+    expect(fromUsageResponse({ ...base, rate_limits: { seven_day: week } }, 5)).not.toHaveProperty('windows');
+    expect(fromUsageResponse({ ...base, rate_limits: { seven_day: week, seven_day_sonnet: { utilization: 9, resets_at: null } } }, 5)).not.toHaveProperty('windows');
+    // An empty list: the plan has no window per model, so none is left on the card.
+    expect(fromUsageResponse({ ...base, rate_limits: { seven_day: week, model_scoped: [] } }, 5)?.windows).toEqual([]);
+    // A row without a number is left out; 1 is 1%, never a fraction.
+    const rows = [{ display_name: 'Fable', utilization: null, resets_at: null }, { display_name: 'Opus', utilization: 1, resets_at: null }];
+    expect(fromUsageResponse({ ...base, rate_limits: { model_scoped: rows } }, 5)?.windows).toEqual([{ label: 'Opus weekly', pct: 1 }]);
+    // The older fixed pair fills in a model the list doesn't have, and never doubles one it has.
+    const legacy = { model_scoped: [{ display_name: 'Sonnet', utilization: 20, resets_at: null }], seven_day_sonnet: { utilization: 99, resets_at: null }, seven_day_opus: { utilization: 7, resets_at: null } };
+    expect(fromUsageResponse({ ...base, rate_limits: legacy }, 5)?.windows).toEqual([{ label: 'Sonnet weekly', pct: 20 }, { label: 'Opus weekly', pct: 7 }]);
+    // Bounded for the wire: six windows, labels of 32 characters.
+    const many = Array.from({ length: 9 }, (_, i) => ({ display_name: `Model ${i} ${'x'.repeat(40)}`, utilization: i, resets_at: null }));
+    const bounded = fromUsageResponse({ ...base, rate_limits: { model_scoped: many } }, 5)!.windows!;
+    expect(bounded).toHaveLength(6);
+    expect(ProviderUsage.safeParse({ ...fromUsageResponse({ ...base, rate_limits: { model_scoped: many } }, 5), agent: CLAUDE_AGENT }).success).toBe(true);
+    expect(bounded.every((w) => NamedUsageWindow.safeParse(w).success)).toBe(true);
+  });
+
+  it('keeps the windows per model when a run reports one window, and shows them on the card', () => {
+    let p = withUsage({}, CLAUDE_AGENT, { plan: 'max', week: { pct: 40 }, windows: [{ label: 'Fable weekly', pct: 62 }] }, 1);
+    p = withUsage(p, CLAUDE_AGENT, fromRateLimitEvent({ rateLimitType: 'seven_day', utilization: 41 })!, 2);
+    expect(usageFor(p, 'claude')).toMatchObject({ week: { pct: 41 }, windows: [{ label: 'Fable weekly', pct: 62 }] });
+    expect(windowsOf(usageFor(p, 'claude')).map((w) => [w.label, w.pct])).toEqual([['Weekly', 41], ['Fable weekly', 62]]);
+    expect(usageViews(p, undefined)[0]?.windows.map((w) => w.label)).toEqual(['Week', 'Fable weekly']);
+    // The plan stopped having them: gone from the card.
+    p = withUsage(p, CLAUDE_AGENT, { windows: [] }, 3);
+    expect(windowsOf(usageFor(p, 'claude')).map((w) => w.label)).toEqual(['Weekly']);
   });
 
   it('shows usage in the person menu', () => {

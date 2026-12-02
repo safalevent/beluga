@@ -12,7 +12,7 @@ import { Icon } from '../components/Icon.js';
 import { type ChatImage, openLightbox } from './images.js';
 import { Thumb } from './ChatImages.js';
 import { ImageChip } from './ImageChip.js';
-import { imageSource, localImage, messageImages } from './md-images.js';
+import { imageSource, keepWindowsPaths, localImage, messageImages } from './md-images.js';
 import { useActions } from '../lib/actions.js';
 import { ActionsContext, type ActionItem } from '../components/SpecMenu.js';
 import { copyText } from '../lib/copy.js';
@@ -292,7 +292,9 @@ export const Markdown = memo(function Markdown({ text, paths = false, localImage
   // A chat named by its ref ("<owner>/<channel>", or a mention a line's code kept from being a pill) is its chip.
   const source = useMemo(() => {
     // Math first (prices stay words), then set aside so the links below leave it alone.
-    const keyed = keyNames ? linkKeyRefs(text, new Set(keyNames.split(' '))) : text;
+    // A Windows path an image or a link points at keeps its "\" (Markdown would take them as escapes).
+    const kept = keepWindowsPaths(text);
+    const keyed = keyNames ? linkKeyRefs(kept, new Set(keyNames.split(' '))) : kept;
     const math = guardMath(prepareMath(typed ? keepBlankLines(keyed) : keyed));
     // A pasted worktree link in ticks first (its chip), then mentions, chats, paths and task keys: each leaves the code and links before it alone.
     const known = new Set(worktrees.split(' '));

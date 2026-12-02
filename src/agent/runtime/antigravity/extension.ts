@@ -18,7 +18,7 @@ export interface AgyExtensionOptions {
 /**
  * What Antigravity does past ACP, for the core: its instructions in its system prompt (`_meta`), its
  * thinking levels, its tools' names, its own notes, its ask_question, /compact, its failures in its
- * own words, its quota (from its own language server), and what its looks leave behind.
+ * own words, its quota (its own /usage, headless), and what its looks leave behind.
  */
 export function antigravityExtension(opts: AgyExtensionOptions = {}): AcpExtension {
   const data = opts.dataDir ?? agyDataDir();

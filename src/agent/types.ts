@@ -3,8 +3,8 @@ import type { LeanPlace, TurnPlace } from './lean-prompt.js';
 import type { ChatAnswerRequest } from '../core/chat/claude-prompt.js';
 import type { ScriptFix, SetupFix, WorkedOutScripts } from './setup-fixer.js';
 import type { DraftContext, TaskDraft } from './task-drafter.js';
-import type { AgentRef, ClaudeAnswer, ClaudeQuestion, FsEntry, PeerInfo, Usage } from '../protocol.js';
-import type { UsageUpdate } from './usage.js';
+import type { AgentRef, ClaudeAnswer, ClaudeQuestion, FsEntry, PeerInfo } from '../protocol.js';
+import type { PlanUsage, UsageUpdate } from './usage.js';
 import type { Effort } from '../shared/settings-schema.js';
 import type { StepRecord } from '../shared/steps.js';
 import type { ArgsRuntime } from '../shared/agent-args.js';
@@ -620,7 +620,7 @@ export interface AgentBackend {
   /** The agent's own terminal app on `input.place`'s conversation, with Beluga's tools and rules (BLG-534). */
   terminal?(input: AgentRunInput, sink: TerminalSink): Promise<TerminalLaunch>;
   /** Fetch current plan usage without running a turn, when supported. */
-  refreshUsage?(): Promise<Usage | undefined>;
+  refreshUsage?(): Promise<PlanUsage | undefined>;
   /** A short worktree name for a task (a small model names it). */
   nameTask?(prompt: string): Promise<string>;
   /** A short name for a new plan from its goal (a small model names it; undefined when it couldn't). */

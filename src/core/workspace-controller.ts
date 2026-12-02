@@ -1,3 +1,4 @@
+import { chatTitleFrom, imageLinksAsWords } from '../shared/attachment-links.js';
 import { namingFor } from '../shared/naming.js';
 import type { CopyKind } from '../shared/worktree-copy.js';
 import { existsSync } from 'node:fs';
@@ -1115,15 +1116,21 @@ export class WorkspaceController {
     }
   }
 
-  /** Turn a draft into a real chat with your first message, then send it to Claude. */
-  async startChat(projectId: string, firstMessage: string, inDir?: string, opts: { terminal?: boolean; plan?: boolean } & OwnPick = {}): Promise<void> {
-    const title = firstMessage.replace(/\s+/g, ' ').trim().slice(0, 40);
+  /**
+   * Turn a draft into a real chat with your first message, then send it to its agent: `agent`, the
+   * one picked on its page (#686), else yours. Picking there never changes Settings.
+   */
+  async startChat(projectId: string, firstMessage: string, inDir?: string, opts: { terminal?: boolean; plan?: boolean; agent?: AgentRef } & OwnPick = {}): Promise<void> {
+    const title = chatTitleFrom(firstMessage);
     const ws = await this.newChat(projectId, title, inDir);
     // Its page's mode was this chat's alone: the next new one starts as Settings says.
     resetDraftMode(this.deps.store);
     if (!ws) return;
     const channel = `${WS_PREFIX}${ws.id}`;
+    // Its agent first: picking one clears the model and effort, so the page's effort goes on after.
+    if (opts.agent) this.deps.manager.setAgent(ws.id, opts.agent);
     this.keepPick(ws.id, opts);
+    if (opts.agent && !opts.model && !opts.effort) this.show();
     if (opts.plan) this.deps.store.dispatch({ type: 'plan_mode', channel, on: true });
     this.deps.askClaude(firstMessage, channel, opts.terminal && !opts.plan ? { terminal: true } : undefined);
   }
@@ -2195,7 +2202,7 @@ function recentChatContent(log: readonly LogItem[], channel: string): string {
     const item = log[i]!;
     if (item.channel !== channel || (item.type !== 'chat' && item.type !== 'agent') || !item.text.trim()) continue;
     const role = item.type === 'agent' || item.byAgent ? 'Assistant' : 'User';
-    const part = `${role}: ${item.text.trim()}`.slice(-remaining);
+    const part = `${role}: ${imageLinksAsWords(item.text).trim()}`.slice(-remaining);
     parts.unshift(part);
     remaining -= part.length + 2;
   }

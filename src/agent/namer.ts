@@ -1,3 +1,4 @@
+import { imageLinksAsWords, withoutImageLinks } from '../shared/attachment-links.js';
 import type { Complete } from './runtime/types.js';
 
 const NAME_TIMEOUT_MS = 12_000;
@@ -7,7 +8,8 @@ const NAME = /^[a-z0-9][a-z0-9-]{1,38}[a-z0-9]$/;
 
 /** A readable worktree name from the task text, without any model: the first few meaningful words. */
 export function slugify(text: string): string {
-  const words = text
+  // An image's link is not words of the task (#687).
+  const words = withoutImageLinks(text)
     .toLowerCase()
     .replace(/[^a-z0-9\s-]/g, ' ')
     .split(/\s+/)
@@ -33,7 +35,7 @@ export async function nameTask(prompt: string, opts: { cwd: string; complete: Co
   timer.unref();
   try {
     const said = await opts.complete({
-      prompt: `Task:\n"""\n${prompt.slice(0, 2000)}\n"""\nName a git worktree for this task.`,
+      prompt: `Task:\n"""\n${imageLinksAsWords(prompt).slice(0, 2000)}\n"""\nName a git worktree for this task.`,
       cwd: opts.cwd,
       model: opts.model ?? 'haiku',
       signal: abortController.signal,

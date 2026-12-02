@@ -160,7 +160,7 @@ export function AgentsStep() {
         </div>
       </Glass>
       <Rise delay={0.5} className={s.agentsBar}>
-        <span>{!asked ? 'Looking for your agents…' : `${anyReady ? 'Change it any time in Settings › Agent.' : 'None of your agents is ready yet. Sign in to one now, or go on and set one up later in Settings › Agent.'} More agents, Cursor, Gemini CLI and others, are added there under ACP agents.`}</span>
+        <span>{!asked ? 'Looking for your agents…' : `${anyReady ? 'Change it any time in Settings › Agent.' : 'None of your agents is ready yet. Sign in to one now, or go on and set one up later in Settings › Agent.'} More agents, Antigravity, Cursor, Gemini CLI and others, are added there under ACP agents.`}</span>
         <button type="button" className={s.agentsCheck} disabled={checking} onClick={() => void check()}>
           <Icon name="refresh" size={12} />
           {checking ? 'Checking…' : 'Check Again'}

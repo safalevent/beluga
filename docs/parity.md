@@ -556,7 +556,7 @@ Columns: **Core** is the API method or intent it uses; **Mac** is where you find
 | `diagnostics.windowProblem` | ✓ by itself: a part of the window that stalled or failed to load (a view, the file reader) is noted in the black box, so Report a Problem shows which and when |
 | `diagnostics.windowCrash` | ✓ by itself: a part of the window that threw while drawing (the notification centre, the whole window) shows what went wrong in place of a grey window, and its error and stack are noted in the black box (BLG-905) |
 | `support.answer` | ✓ the Star sheet after your third merge (Star Beluga on GitHub / Maybe Later) |
-| `acp.agents` | ✓ Settings › Agent › ACP agents › Added: your ACP agents (built-in ones, Registry ones, commands of yours; Antigravity isn't offered: `docs/antigravity.md`), each with where it came from, whether it's ready and its one fix (Sign In, Copy Install Command); Check Again and Remove behind ••• |
+| `acp.agents` | ✓ Settings › Agent › ACP agents › Added: your ACP agents (Antigravity, other built-in ones, Registry ones, commands of yours), each with where it came from, whether it's ready and its one fix (Sign In, Copy Install Command); Check Again and Remove behind ••• |
 | `acp.catalog` | ✓ Settings › Agent › ACP agents › Add an agent: the built-in ones you haven't added, Add for one whose CLI is here, Copy Install Command for the others; the first four, then Show All |
 | `acp.add` | ✓ Settings › Agent › ACP agents › Add an agent › Add (only one whose CLI is on this computer) |
 | `acp.addCommand` | ✓ Settings › Agent › ACP agents › Add Command…: a name, a command, its ACP arguments and variables |

@@ -3,6 +3,9 @@ import { CLAUDE_AGENT, type AgentRef, type Profile, type ProviderUsage, type Usa
 /** What a run or a refresh learned about one provider's usage (any part of it). */
 export type UsageUpdate = Partial<Omit<ProviderUsage, 'agent' | 'updatedAt'>>;
 
+/** Fresh plan usage read without a run: the 5-hour/week pair, and the plan's other windows (Claude's weekly window per model). */
+export type PlanUsage = Usage & Pick<ProviderUsage, 'windows'>;
+
 /** Older Macs only knew Claude; at most this many providers are shared. */
 const MAX_PROVIDERS = 8;
 

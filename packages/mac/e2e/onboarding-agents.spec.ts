@@ -15,7 +15,7 @@ test('the welcome finds your agents, picks the first ready one, and lets you pic
   await page.goto('/');
   const welcome = page.getByRole('dialog', { name: 'Welcome to Beluga' });
   await expect(welcome).toBeVisible();
-  await expect(welcome.getByText('Claude Code, Codex, OpenCode, GitHub Copilot or a local model')).toBeVisible();
+  await expect(welcome.getByText('Claude Code, Codex, OpenCode, GitHub Copilot, Antigravity or a local model')).toBeVisible();
   await expect(welcome.getByText('starting with Claude')).toHaveCount(0);
   if (shots) {
     // Once the welcome has drawn itself in (about three seconds).
@@ -30,7 +30,7 @@ test('the welcome finds your agents, picks the first ready one, and lets you pic
   await expect(welcome.getByTestId('agent-state-codex')).toHaveText('Ready', { timeout: 15_000 });
   await expect(welcome.getByTestId('agent-state-opencode')).toHaveText('Ready', { timeout: 15_000 });
   await expect(welcome.getByTestId('agent-state-copilot')).toHaveText('Ready', { timeout: 15_000 });
-  // Antigravity isn't offered: no row here (docs/antigravity.md).
+  // Antigravity is one of your ACP agents: added in Settings › Agent › ACP agents, not a row here.
   await expect(welcome.getByTestId('agent-state-antigravity')).toHaveCount(0);
   await expect(welcome.getByTestId('agent-state-local')).toHaveText('No endpoint');
   await expect(welcome.getByText('Change it any time in Settings › Agent.')).toBeVisible();

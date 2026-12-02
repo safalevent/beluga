@@ -73,12 +73,12 @@ export function FindFriends() {
         onChange={(e) => setQ(e.target.value)}
       />
       {busy ? (
-        <span className={s.busy}>
+        <span className={cx(s.busy, s.findStatus)}>
           <span className={s.spinner} />
           Asking your friends…
         </span>
       ) : error ? (
-        <div className={s.acceptError} role="alert">
+        <div className={cx(s.acceptError, s.findStatus)} role="alert">
           <Icon name="alert" size={12} />
           {error}
         </div>

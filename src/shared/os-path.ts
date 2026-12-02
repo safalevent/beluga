@@ -89,5 +89,15 @@ export function fileUrlToPath(url: string): string | undefined {
   return path;
 }
 
+/**
+ * The Windows path a Git Bash (MSYS) path names: "/c/Users/me/a.png" is "C:\Users\me\a.png", "/d" is
+ * "D:\". Undefined for anything else. Only for a computer that runs Windows: elsewhere "/c/…" is a real path.
+ */
+export function gitBashToWindows(p: string): string | undefined {
+  const m = /^\/([A-Za-z])(?:\/(.*))?$/.exec(p);
+  if (!m) return undefined;
+  return `${m[1]!.toUpperCase()}:\\${(m[2] ?? '').replace(/\//g, '\\')}`;
+}
+
 /** Whether a separator ends the path ("a/" or "C:\a\"): a folder, as written. */
 export const endsWithSep = (p: string): boolean => SEP.test(p.at(-1) ?? '');

@@ -1,3 +1,4 @@
+import { chatTitleFrom } from '../shared/attachment-links.js';
 /// <reference path="../net/mesh/modules.d.ts" />
 import { createHash, hkdfSync } from 'node:crypto';
 import { agentName } from '../shared/agent-label.js';
@@ -756,7 +757,7 @@ export class CompanionHost {
     if ('project' in a.target && a.target.worktree) return this.startWorktree(caller, a.target.project, a.text, a.files, a.target.plan, a.target.agent);
     let channel: string;
     if ('project' in a.target) {
-      const title = a.text.replace(/\s+/g, ' ').trim().slice(0, 40) || 'From my phone';
+      const title = chatTitleFrom(a.text, 'From my phone');
       const id = await this.must(caller, 'workspaces.newChat', [a.target.project, title]);
       if (typeof id !== 'string') throw new Error('Couldn’t start a chat in that project');
       channel = `ws:${id}`;

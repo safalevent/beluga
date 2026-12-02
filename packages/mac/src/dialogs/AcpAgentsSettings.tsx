@@ -66,7 +66,7 @@ const KIND: Readonly<Record<NonNullable<Hit['kind']>, string>> = { binary: 'down
 const FIRST = 4;
 
 /**
- * Settings › Agent › ACP agents: Agent Client Protocol agents (Cursor, Gemini CLI…), each added by
+ * Settings › Agent › ACP agents: Antigravity and other Agent Client Protocol agents, each added by
  * you before it's in the agent pickers. What you added, with where it stands and its one fix; the
  * built-in ones you could add (Add when its CLI is here, its install command to copy when it isn't);
  * the ACP Registry, searched and installed from on your say; and a command of yours.
@@ -139,7 +139,7 @@ export function AcpAgentsSettings() {
       <Row
         label="Agents that speak ACP"
         /* agent-wording: claude (friends’ tasks and guests go to the Claude runtime, by name) */
-        detail="Cursor, Gemini CLI and any other Agent Client Protocol agent, each with its own sign-in and models. One you add here is in the agent box you type in. They can run some steps without asking, so friends’ tasks and guests stay with Claude."
+        detail="Antigravity, Cursor, Gemini CLI and any other Agent Client Protocol agent, each with its own sign-in and models. One you add here is in the agent box you type in. They can run some steps without asking, so friends’ tasks and guests stay with Claude."
       />
       {added === undefined ? <div className={s.note}>Looking…</div> : null}
       {added?.length === 0 ? <div className={s.note}>None added yet: add one below.</div> : null}

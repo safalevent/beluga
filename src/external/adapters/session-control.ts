@@ -1,3 +1,4 @@
+import { chatTitleFrom } from '../../shared/attachment-links.js';
 import { randomUUID } from 'node:crypto';
 import { slugify } from '../../agent/namer.js';
 import type { ExternalSendMode } from '../../core/agent-host.js';
@@ -89,7 +90,7 @@ export function sessionControl(session: Session, opts: { readonly runCap?: (agen
       const made = strategy === 'existing_worktree'
         ? undefined
         : strategy === 'root'
-          ? await ctl.newChat(projectId, message.replace(/\s+/g, ' ').trim().slice(0, 40), undefined, { quiet: true })
+          ? await ctl.newChat(projectId, chatTitleFrom(message), undefined, { quiet: true })
           : await ctl.startWorktree(projectId, '', async () => 'worktree', { name: slugify(name ?? message), quiet: true, ...(baseRef ? { base: baseRef } : {}), ...(agent ? { agent } : {}) });
       const id = made?.id ?? (strategy === 'existing_worktree' ? chatId : undefined);
       if (!id) throw new Error('Beluga could not start this chat.');

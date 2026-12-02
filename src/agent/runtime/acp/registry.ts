@@ -178,8 +178,7 @@ export class AcpRegistry {
   async install(agentId: string): Promise<{ readonly ok: true; readonly runtime: string; readonly version: string } | { readonly ok: false; readonly error: string }> {
     const agent = (await this.load(true)).find((a) => a.id === agentId);
     if (!agent) return { ok: false, error: 'That agent isn’t in the ACP Registry any more.' };
-    // Antigravity isn't offered (docs/antigravity.md), from the Registry either.
-    if (OWN_RUNTIME_AGENTS[agent.id] === 'antigravity') return { ok: false, error: 'Antigravity isn’t offered in Beluga.' };
+    if (OWN_RUNTIME_AGENTS[agent.id] === 'antigravity') return { ok: false, error: 'Beluga runs Antigravity with its own runtime: add it from Beluga’s own list, in Settings › Agent › ACP agents.' };
     if (OWN_RUNTIME_AGENTS[agent.id]) return { ok: false, error: `Beluga runs ${agent.name} with its own runtime: pick it in Settings › Agent.` };
     const platform = this.deps.platform ?? registryPlatform();
     const kind = installKind(agent, platform);

@@ -14,7 +14,7 @@ import { type AcpAgentEntry, RUNTIME_ID, acpRuntimeId, entryProblem } from './en
  */
 
 /** Ids the fixed runtimes own: no ACP agent may take one. */
-const RESERVED = new Set(['claude', 'codex', 'opencode', 'copilot', 'antigravity', 'local', 'fake']);
+const RESERVED = new Set(['claude', 'codex', 'opencode', 'copilot', 'local', 'fake']);
 
 const Whole = z.object({
   id: z.string().regex(RUNTIME_ID),
@@ -114,6 +114,19 @@ export class AcpAgents {
     if (!file.added.some((a) => a.id === id)) return false;
     this.write({ ...file, added: file.added.filter((a) => a.id !== id) });
     return true;
+  }
+
+  /**
+   * Once, when your list is first made: a Mac that ran Antigravity before (`usedAntigravity`: it's
+   * your agent, a project's, or a conversation's) keeps it, added for you. Never again after that,
+   * so one you removed stays removed. True when it added Antigravity.
+   */
+  migrate(usedAntigravity: () => boolean): boolean {
+    const file = this.read();
+    if (file.migrated) return false;
+    const add = usedAntigravity() && !file.added.some((a) => a.id === 'antigravity');
+    this.write({ added: add ? [...file.added, { id: 'antigravity', source: 'builtin' }] : file.added, migrated: true });
+    return add;
   }
 }
 

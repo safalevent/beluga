@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { MachineView } from '../src/machines/machines.js';
-import { BEST, HERE, REMEMBERED_PICKS, holdReason, rememberPick, runsOnName, runsOnRows, startingPick, statusLine, whyNot } from '../packages/mac/src/machines/runs-on-model.js';
+import { BEST, HERE, REMEMBERED_PICKS, chatStartArgs, holdReason, rememberPick, runsOnName, runsOnRows, startingPick, statusLine, whyNot } from '../packages/mac/src/machines/runs-on-model.js';
 
 /**
  * Runs on (BLG-786): the rows of its menu, why a computer can't take the work, the one plain line
@@ -127,5 +127,18 @@ describe('nothing starts here when the chip names another computer (BLG-841)', (
     ['a folder of this Mac sent to a computer: refused', { where: 'computer' as const, machine: box }, box.id, '/Users/k/notes', 'That folder is on This Mac, so build-box can’t use it. Open build-box’s page to start a chat in one of its folders, or pick This Mac in Runs on.'],
   ])('%s', (_case, route, picked, folder, why) => {
     expect(holdReason(route, picked, [box, off], 'claude', 'This Mac', folder, NOW)).toBe(why);
+  });
+});
+
+describe('a new chat started on another computer (#686)', () => {
+  it('carries the agent, model and effort picked on its page, and its Plan mode', () => {
+    const agent = { runtime: 'codex', label: 'Codex', model: 'gpt-5-codex' };
+    expect(chatStartArgs('app', 'Explain this repo', { agent, effort: 'high', plan: true })).toEqual(['app', 'Explain this repo', null, { agent, effort: 'high', plan: true }]);
+    expect(chatStartArgs('chats', 'Hi', { model: 'opus' })).toEqual(['chats', 'Hi', null, { model: 'opus' }]);
+  });
+
+  it('asks as before when nothing was picked (a computer on an older Beluga takes it too)', () => {
+    expect(chatStartArgs('chats', 'Hi', {})).toEqual(['chats', 'Hi']);
+    expect(chatStartArgs('chats', 'Hi')).toEqual(['chats', 'Hi']);
   });
 });

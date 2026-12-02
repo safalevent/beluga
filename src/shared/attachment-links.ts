@@ -82,3 +82,43 @@ export const imageLinksAsWords = (text: string): string => {
   }
   return out + text.slice(at);
 };
+
+/** A message without its image links, on one line: the words a title or a name is made from. */
+export const withoutImageLinks = (text: string): string => {
+  let out = '';
+  let at = 0;
+  for (const link of imageLinksIn(text)) {
+    out += `${text.slice(at, link.start)} `;
+    at = link.end;
+  }
+  return (out + text.slice(at)).replace(/\s+/g, ' ').trim();
+};
+
+/** How long a chat's title made from its first message is. */
+export const CHAT_TITLE_MAX = 40;
+/** A chat's title when its first message is only images. */
+export const IMAGE_CHAT_TITLE = 'Image';
+
+/**
+ * A chat's title from its first message (#687): its words, without the image links in it, cut
+ * to 40 characters; "Image" when it is only images; else the fallback.
+ */
+export function chatTitleFrom(message: string, fallback = ''): string {
+  const words = withoutImageLinks(message).slice(0, CHAT_TITLE_MAX).trim();
+  if (words) return words;
+  return imageLinksIn(message).length ? IMAGE_CHAT_TITLE : fallback;
+}
+
+/** An image link cut off at the end of a title ("[📎 image 1 (png, 50K)](klaud-attachment"). */
+const CUT_LINK = /\[📎[^\]]*(?:\](?:\([^)]*)?)?$/u;
+
+/**
+ * A title saved before #687 was fixed, made right: the image links in it (whole, or cut off at
+ * its end) go, and "Image" stays when no words do. Any other title comes back as it was.
+ */
+export function repairedChatTitle(title: string): string {
+  if (!title.includes('[📎')) return title;
+  const words = withoutImageLinks(title).replace(CUT_LINK, '').trim();
+  const fixed = words || IMAGE_CHAT_TITLE;
+  return fixed === title.trim() ? title : fixed;
+}

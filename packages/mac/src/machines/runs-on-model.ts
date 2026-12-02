@@ -2,6 +2,7 @@
 import type { MachineView } from '../../../../src/machines/machines.js';
 import { placeNewWork } from '../../../../src/machines/placement.js';
 import { statusLine, whyNot } from '../../../../src/machines/words.js';
+import type { NewPick } from '../../../../src/ui/submit.js';
 
 // The words themselves are the engine's (the phone's Runs on sheet says the same, BLG-810).
 export { runtimeWords, statusLine, whyNot } from '../../../../src/machines/words.js';
@@ -84,4 +85,17 @@ export function holdReason(route: { readonly where: 'here' } | { readonly where:
   if (route.where === 'here' && named) return `${named.name} can’t take it now (${whyNot(named, runtime, now) ?? 'not ready'}). Nothing was started: pick another computer in Runs on, or wait for it.`;
   if (route.where === 'computer' && folder) return `That folder is on ${hereName}, so ${route.machine.name} can’t use it. Open ${route.machine.name}’s page to start a chat in one of its folders, or pick ${hereName} in Runs on.`;
   return undefined;
+}
+
+/** What a new chat's page picked for it, carried to the computer it starts on: its agent, model, effort and Plan mode. */
+export type ChatStart = NewPick & { readonly plan?: boolean };
+
+/**
+ * The `workspaces.startChat` call for a new chat on another computer (#686): the agent, model,
+ * effort and Plan mode picked on its page go along, so it starts there as it would here. Nothing
+ * picked: the same call as before, which a computer on an older Beluga takes too.
+ */
+export function chatStartArgs(space: string, text: string, pick: ChatStart = {}): [string, string] | [string, string, null, ChatStart] {
+  const opts: ChatStart = { ...(pick.agent ? { agent: pick.agent } : {}), ...(pick.model ? { model: pick.model } : {}), ...(pick.effort ? { effort: pick.effort } : {}), ...(pick.plan ? { plan: true } : {}) };
+  return Object.keys(opts).length ? [space, text, null, opts] : [space, text];
 }

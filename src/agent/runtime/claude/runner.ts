@@ -37,7 +37,8 @@ import type { AgentBackend, AgentRunInput, FollowUp, HarnessFacts, LiveStatus, R
 import { keepLines, trackedSpawn } from './claude-process.js';
 import { keptBashInput } from '../../../workspaces/test-procs.js';
 import { SCRATCH_DIR } from '../../../shared/scratch-dir.js';
-import { type AgentRef, CLAUDE_AGENT, type ClaudeAnswer, ClaudeQuestion, type Usage } from '../../../protocol.js';
+import { type AgentRef, CLAUDE_AGENT, type ClaudeAnswer, ClaudeQuestion } from '../../../protocol.js';
+import type { PlanUsage } from '../../usage.js';
 import { claudeCodeReady, claudeExecutable } from '../../claude-code.js';
 import { claudeHome } from '../../../core/claude-code/launch.js';
 import { belugaHome } from '../../../core/home.js';
@@ -823,7 +824,7 @@ export function createClaudeBackend(opts: ClaudeBackendOptions): AgentBackend {
      * yields, ask for /usage data, then close it. Uses an experimental SDK call,
      * so it is feature-detected and failures are ignored.
      */
-    async refreshUsage(): Promise<Usage | undefined> {
+    async refreshUsage(): Promise<PlanUsage | undefined> {
       const idle = (async function* () {
         await new Promise(() => undefined);
       })() as AsyncIterable<never>;

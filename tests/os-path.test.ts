@@ -1,8 +1,19 @@
 import { describe, expect, it } from 'vitest';
-import { baseName, dirName, endsWithSep, fileUrlToPath, isAbsolutePath, isWindowsPath, joinPath, pathParts, sepIn, sepOf } from '../src/shared/os-path.js';
+import { baseName, dirName, endsWithSep, fileUrlToPath, gitBashToWindows, isAbsolutePath, isWindowsPath, joinPath, pathParts, sepIn, sepOf } from '../src/shared/os-path.js';
 
 /** Paths on the user's machine as the screens handle them, Mac, Linux and Windows alike (BLG-629). */
 describe('a path on any system', () => {
+  it('reads a Git Bash path as the Windows path it names', () => {
+    expect(gitBashToWindows('/c/Users/me/.beluga/scratch/01.png')).toBe('C:\\Users\\me\\.beluga\\scratch\\01.png');
+    expect(gitBashToWindows('/d')).toBe('D:\\');
+    expect(gitBashToWindows('/D/')).toBe('D:\\');
+    // Not a drive: left to the caller as it is.
+    expect(gitBashToWindows('/Users/me/a.png')).toBeUndefined();
+    expect(gitBashToWindows('/tmp/a.png')).toBeUndefined();
+    expect(gitBashToWindows('C:\\Users\\me')).toBeUndefined();
+    expect(gitBashToWindows('c/Users')).toBeUndefined();
+  });
+
   it('is absolute from "/", a drive letter or a network share', () => {
     expect(isAbsolutePath('/Users/me/app')).toBe(true);
     expect(isAbsolutePath('C:\\Users\\me\\app')).toBe(true);

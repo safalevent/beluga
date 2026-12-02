@@ -33,6 +33,7 @@ import type { SharedWorkspace } from './collab-store.js';
 import { sharedAskTarget } from './shared-guest.js';
 import { type ShareService, parseShareSpec } from './shares.js';
 import { existsSync } from 'node:fs';
+import { gitBashToWindows } from '../shared/os-path.js';
 import { type Attention, type Location, type MyShare, type Prefs, type Store, peerName } from './store.js';
 import { resetDraftMode } from './draft-mode.js';
 import { WorkspaceController } from './workspace-controller.js';
@@ -915,7 +916,9 @@ export class Session {
    * A file or folder on this computer as something the viewer and Files browser can open: inside
    * one of your shares if it is, else in a private, unannounced share of its folder (only you can open it).
    */
-  localLocation(absPath: string, dir: boolean): Location {
+  localLocation(given: string, dir: boolean): Location {
+    // On Windows an agent in Git Bash names files its way ("/c/Users/me/shot.png"): the same file as "C:\Users\me\shot.png".
+    const absPath = (process.platform === 'win32' && !existsSync(given) ? gitBashToWindows(given) : undefined) ?? given;
     const found = this.opts.shares.locate(absPath);
     if (found) return { owner: this.selfId, ...found };
     const root = dir ? absPath : path.dirname(absPath);

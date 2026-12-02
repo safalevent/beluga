@@ -2,143 +2,74 @@ import { existsSync, mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync }
 import os from 'node:os';
 import path from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
-import type { AgyConnection } from '../src/agent/runtime/antigravity/connection.js';
-import { type AgyQuotaSummary, type AgyUserStatus, fromQuotaSummary, fromUserStatus, portFromLog, readAgyQuota } from '../src/agent/runtime/antigravity/quota.js';
+import { type AgyUsageReply, fromUsageReply, readAgyQuota } from '../src/agent/runtime/antigravity/quota.js';
 import { createAgyBackend } from '../src/agent/runtime/antigravity/runner.js';
 import { dropAgyLog } from '../src/agent/runtime/antigravity/connection.js';
 import { AGY_LOG_DAYS, tidyAgyData } from '../src/agent/runtime/antigravity/sessions.js';
 import type { RoomBridge } from '../src/agent/types.js';
 import { room } from './runtime-conformance.js';
 
-const RESET = '2026-11-19T22:26:56Z';
-const LATER = '2026-11-19T22:44:42Z';
+const RESET = '2026-12-01T11:04:06Z';
+const WEEK = '2026-12-08T06:04:06Z';
+const LATER = '2026-12-03T16:53:13Z';
 
-/** The shapes GetUserStatus answered with (Antigravity 2.33, CLI 1.5.12), trimmed. */
-const status: AgyUserStatus = {
-  userTier: { name: 'Google AI Ultra' },
-  planStatus: { planInfo: { planName: 'Pro' } },
-  cascadeModelConfigData: {
-    clientModelConfigs: [
-      { label: 'Gemini 4 Neon (High)', modelId: 'gemini-4-neon-high', quotaInfo: { remainingFraction: 0.9786179, resetTime: RESET } },
-      { label: 'Orchestrator (Carbon)', modelId: 'gemini-pro-orchestrator', quotaInfo: { remainingFraction: 0.9786179, resetTime: RESET } },
-      { label: 'Gemini 3.8 Flash (Low)', modelId: 'gemini-3.8-flash-low', quotaInfo: { remainingFraction: 0.5, resetTime: RESET } },
-      { label: 'Claude Opus 5.5 (High)', modelId: 'claude-opus-5-5-high', quotaInfo: { remainingFraction: 1, resetTime: LATER } },
-      // Used up: protobuf's JSON leaves a 0 out.
-      { label: 'GPT-OSS 120B (Medium)', modelId: 'gpt-oss-120b-medium', quotaInfo: { resetTime: LATER } },
-      { label: 'Some Model', modelId: 'other-thing' },
-    ],
+/** What `agy -p /usage --output-format json` printed (Antigravity CLI 1.5.12), trimmed. */
+const reply: AgyUsageReply = {
+  status: 'SUCCESS',
+  command: {
+    name: 'usage',
+    data: {
+      groups: [
+        {
+          name: 'Gemini Models',
+          buckets: [
+            { id: 'gemini-weekly', window: 'weekly', remaining_fraction: 0.9181180000305176, reset_time: WEEK },
+            { id: 'gemini-5h', window: '5h', remaining_fraction: 0.7516210079193115, reset_time: RESET },
+          ],
+        },
+        {
+          name: 'Claude and GPT models',
+          buckets: [
+            { id: '3p-weekly', window: 'weekly', remaining_fraction: 0, reset_time: LATER },
+            // Never used: it refills at the epoch.
+            { id: '3p-5h', window: '5h', remaining_fraction: 1, reset_time: '1970-01-01T00:00:00Z' },
+          ],
+        },
+      ],
+    },
   },
 };
 
-const WEEK = '2026-11-26T17:26:56Z';
-
-/** What RetrieveUserQuotaSummary answered (Antigravity CLI 1.5.12), trimmed: each group of models with its 5-hour and weekly limits. */
-const summary: AgyQuotaSummary = {
-  groups: [
-    {
-      displayName: 'Gemini Models',
-      buckets: [
-        { bucketId: 'gemini-weekly', window: 'weekly', remainingFraction: 0.92214495, resetTime: WEEK },
-        { bucketId: 'gemini-5h', window: '5h', remainingFraction: 0.73432255, resetTime: RESET },
-      ],
-    },
-    {
-      displayName: 'Claude and GPT models',
-      // Used up this week: protobuf's JSON leaves the 0 out.
-      buckets: [
-        { bucketId: '3p-weekly', window: 'weekly', resetTime: WEEK },
-        { bucketId: '3p-5h', window: '5h', remainingFraction: 1, resetTime: LATER },
-      ],
-    },
-  ],
-};
-
 describe('Antigravity quota', () => {
-  it('reads each group’s 5-hour and weekly limits, as its own quota panel shows them', () => {
-    expect(fromQuotaSummary(summary, status)).toEqual({
-      plan: 'AI Ultra',
+  it('reads each group’s 5-hour and weekly limits, as its own /usage says them', () => {
+    expect(fromUsageReply(reply)).toEqual({
       windows: [
-        { group: 'Gemini Models', label: '5-hour', pct: 27, resetsAt: Date.parse(RESET) },
+        { group: 'Gemini Models', label: '5-hour', pct: 25, resetsAt: Date.parse(RESET) },
         { group: 'Gemini Models', label: 'Weekly', pct: 8, resetsAt: Date.parse(WEEK) },
-        { group: 'Claude and GPT models', label: '5-hour', pct: 0, resetsAt: Date.parse(LATER) },
-        { group: 'Claude and GPT models', label: 'Weekly', pct: 100, resetsAt: Date.parse(WEEK) },
+        { group: 'Claude and GPT models', label: '5-hour', pct: 0 },
+        { group: 'Claude and GPT models', label: 'Weekly', pct: 100, resetsAt: Date.parse(LATER) },
       ],
     });
-    // Nothing it names: an older CLI, read per model family instead.
-    expect(fromQuotaSummary({ groups: [] }, status)).toBeUndefined();
-    expect(fromQuotaSummary(undefined)).toBeUndefined();
+    // Nothing it names, or not its /usage: nothing to say.
+    expect(fromUsageReply({ status: 'SUCCESS', command: { name: 'usage', data: { groups: [] } } })).toBeUndefined();
+    expect(fromUsageReply({ status: 'ERROR' })).toBeUndefined();
+    expect(fromUsageReply(undefined)).toBeUndefined();
   });
 
-  it('asks for the summary, and falls back to one window per family when the CLI has none', async () => {
-    const dir = mkdtempSync(path.join(os.tmpdir(), 'agy-log-'));
-    try {
-      const pid = 4343;
-      writeFileSync(path.join(dir, `acp-server-20261120_004854-${pid}.log`), 'Language server listening on random port at 52378 for HTTP\n');
-      const conn = () => ({ rpc: { request: async () => ({ sessionId: 'abc' }) }, proc: { pid, alive: () => true, kill: async () => undefined, exited: Promise.resolve() } }) as unknown as AgyConnection;
-      const answer = (withSummary: boolean) => async (url: string) =>
-        url.endsWith('/RetrieveUserQuotaSummary') ? (withSummary ? new Response(JSON.stringify({ response: summary })) : new Response('{}', { status: 404 })) : new Response(JSON.stringify({ userStatus: status }));
-      const both = await readAgyQuota({ connect: async () => conn(), logDir: dir, fetch: answer(true) as unknown as typeof globalThis.fetch, drop: async () => true });
-      expect(both?.windows?.map((w) => `${w.group} ${w.label}`)).toEqual(['Gemini Models 5-hour', 'Gemini Models Weekly', 'Claude and GPT models 5-hour', 'Claude and GPT models Weekly']);
-      expect(both?.plan).toBe('AI Ultra');
-      const older = await readAgyQuota({ connect: async () => conn(), logDir: dir, fetch: answer(false) as unknown as typeof globalThis.fetch, drop: async () => true });
-      expect(older?.windows?.map((w) => w.label)).toEqual(['Gemini', 'Claude', 'GPT-OSS']);
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
-  });
-
-  it('one window per model family, its tightest model’s, and the tier as the plan', () => {
-    expect(fromUserStatus(status)).toEqual({
-      plan: 'AI Ultra',
-      windows: [
-        { label: 'Gemini', pct: 50, resetsAt: Date.parse(RESET) },
-        { label: 'Claude', pct: 0, resetsAt: Date.parse(LATER) },
-        { label: 'GPT-OSS', pct: 100, resetsAt: Date.parse(LATER) },
-      ],
-    });
-  });
-
-  it('says nothing without a model that has a quota', () => {
-    expect(fromUserStatus(undefined)).toBeUndefined();
-    expect(fromUserStatus({ cascadeModelConfigData: { clientModelConfigs: [{ label: 'X', modelId: 'x' }] } })).toBeUndefined();
-  });
-
-  it('keeps at most six families', () => {
-    const many = Array.from({ length: 9 }, (_, i) => ({ label: `Fam${i} (Low)`, modelId: `fam${i}-low`, quotaInfo: { remainingFraction: 1 } }));
-    expect(fromUserStatus({ cascadeModelConfigData: { clientModelConfigs: many } })?.windows).toHaveLength(6);
-  });
-
-  it('reads the HTTP port from its log, never the HTTPS one', () => {
-    const log = ['I1120 server.go:1274] Language server listening on random port at 50007 for HTTPS (gRPC)', 'I1120 server.go:1282] Language server listening on random port at 50008 for HTTP', ''].join('\n');
-    expect(portFromLog(log)).toBe(50008);
-    expect(portFromLog('Language server listening on random port at 50007 for HTTPS (gRPC)\n')).toBeUndefined();
-  });
-
-  it('opens a conversation, asks its language server, then stops it and drops the conversation', async () => {
-    const dir = mkdtempSync(path.join(os.tmpdir(), 'agy-log-'));
-    try {
-      const pid = 4242;
-      writeFileSync(path.join(dir, `acp-server-20261120_004854-${pid}.log`), 'Language server listening on random port at 52377 for HTTP\n');
-      const kill = vi.fn(async () => undefined);
-      const conn = { rpc: { request: async () => ({ sessionId: 'abc' }) }, proc: { pid, alive: () => true, kill, exited: Promise.resolve() } } as unknown as AgyConnection;
-      const fetch = vi.fn(async (_url: string) => new Response(JSON.stringify({ userStatus: status })));
-      const drop = vi.fn(async () => true);
-      const update = await readAgyQuota({ connect: async () => conn, logDir: dir, fetch: fetch as unknown as typeof globalThis.fetch, drop });
-      expect(update?.windows?.map((w) => w.label)).toEqual(['Gemini', 'Claude', 'GPT-OSS']);
-      expect(fetch.mock.calls[0]?.[0]).toBe('http://127.0.0.1:52377/exa.language_server_pb.LanguageServerService/GetUserStatus');
-      expect(kill).toHaveBeenCalled();
-      expect(drop).toHaveBeenCalledWith('abc');
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
+  it('asks the CLI headless, and says nothing when it can’t', async () => {
+    const run = vi.fn(async () => JSON.stringify(reply));
+    expect((await readAgyQuota({ bin: 'agy', run }))?.windows).toHaveLength(4);
+    expect(run).toHaveBeenCalledWith('agy', ['-p', '/usage', '--output-format', 'json']);
+    expect(await readAgyQuota({ bin: 'agy', run: async () => 'Please sign in' })).toBeUndefined();
+    expect(await readAgyQuota({ bin: 'agy', run: async () => Promise.reject(new Error('not found')) })).toBeUndefined();
   });
 
   it('a refresh files it under Antigravity, never Claude', async () => {
     const reportUsage = vi.fn();
     const bridge = Object.assign(Object.create(room) as RoomBridge, { reportUsage });
-    const backend = createAgyBackend({ cwd: os.tmpdir(), autoEdit: false, additionalDirectories: [], bridge, readQuota: async () => fromUserStatus(status) });
+    const backend = createAgyBackend({ cwd: os.tmpdir(), autoEdit: false, additionalDirectories: [], bridge, readQuota: async () => fromUsageReply(reply) });
     expect(await backend.refreshUsage?.()).toBeUndefined();
-    expect(reportUsage).toHaveBeenCalledWith(expect.objectContaining({ plan: 'AI Ultra', signedIn: true }), { runtime: 'antigravity', label: 'Antigravity' });
+    expect(reportUsage).toHaveBeenCalledWith(expect.objectContaining({ windows: expect.any(Array), signedIn: true }), { runtime: 'antigravity', label: 'Antigravity' });
   });
 
   it('removes a look’s own log once it has stopped, and only that one', async () => {

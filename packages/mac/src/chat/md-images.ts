@@ -43,6 +43,44 @@ export const localImage = (path: string, alt: string): LocalImage => ({ href: `l
 /** `![alt](<src> "title")` or `![alt](src "title")`. */
 const MD_IMAGE = /!\[([^\]]*)\]\(\s*(?:<([^>\n]+)>|([^\s)]+))(?:\s+"[^"]*")?\s*\)/g;
 
+/** An image's or a link's target, up to its closing: `](<target>` or `](target`. */
+const MD_TARGET = /(\]\(\s*)(<[^>\n]+>|[^\s)]+)/g;
+/** A target that is a Windows path: from a drive ("C:\") or a network share ("\\server"). */
+const WINDOWS_TARGET = /^<?(?:[A-Za-z]:[\\/]|\\\\)/;
+const INLINE_CODE = /(`+)(?:[^`\n]*?[^`\n]|[^`\n])\1(?!`)/g;
+
+const keepInLine = (part: string): string =>
+  part.replace(MD_TARGET, (whole, open: string, target: string) => (WINDOWS_TARGET.test(target) && target.includes('\\') ? `${open}${target.replace(/\\/g, '\\\\')}` : whole));
+
+/**
+ * Markdown whose image and link targets that are Windows paths read as written. Markdown takes "\"
+ * before punctuation as an escape, so `![shot](C:\app\.beluga\scratch\a.png)` would name
+ * "C:\app.beluga\scratch\a.png", a file that isn't there: each "\" of such a target is doubled, which
+ * Markdown reads back as one. Code (fenced or inline) and every other target stay as they are.
+ */
+export function keepWindowsPaths(text: string): string {
+  if (!text.includes('](') || !text.includes('\\')) return text;
+  let fence: string | undefined;
+  return text
+    .split('\n')
+    .map((line) => {
+      const open = /^\s*(`{3,}|~{3,})/.exec(line)?.[1];
+      if (open && (!fence || open.startsWith(fence))) {
+        fence = fence ? undefined : open;
+        return line;
+      }
+      if (fence || !line.includes('\\')) return line;
+      let out = '';
+      let last = 0;
+      for (const m of line.matchAll(INLINE_CODE)) {
+        out += keepInLine(line.slice(last, m.index)) + m[0];
+        last = m.index + m[0].length;
+      }
+      return out + keepInLine(line.slice(last));
+    })
+    .join('\n');
+}
+
 /** Code (fenced or inline) says how to write an image; it doesn't show one. */
 const withoutCode = (text: string): string => text.replace(/```[\s\S]*?(```|$)/g, '').replace(/`[^`\n]*`/g, '');
 

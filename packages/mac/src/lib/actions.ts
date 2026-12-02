@@ -165,7 +165,7 @@ export function makeActions(client: SocketClient, ui: UiStore): Actions {
       if (id && routeOption(route, menu, id)) return;
       runSharedMenu(menuCtx, menu, index);
     },
-    submit: (text, urgent, pick) => submitTyped({ client, ui: () => ui.get(), patchUi, runUiAction: (a) => actions.run(a), toTerminal: (channel) => sendsToTerminal(client.store.getState(), getPrefs(), channel) }, text, urgent, pick),
+    submit: (text, urgent, pick) => submitTyped({ client, ui: () => ui.get(), patchUi, runUiAction: (a) => actions.run(a), toTerminal: (channel, runtime) => sendsToTerminal(client.store.getState(), getPrefs(), channel, runtime) }, text, urgent, pick),
     typeInto,
     openLink,
   };

@@ -31,6 +31,22 @@ describe('the first chat message', () => {
     submitTyped({ client: { store: screen, api } as BelugaClient, ui: () => ({}), patchUi: () => undefined, runUiAction: () => undefined, toTerminal: () => terminal }, 'Explain this repo');
     expect(calls).toEqual([{ method: 'workspaces.startChat', args: ['chats', 'Explain this repo', '/tmp/repo', { plan: true, ...(terminal ? { terminal: true } : {}) }] }]);
   });
+
+  it('starts a new chat on the agent picked on its page (#686)', () => {
+    const domain = new Store(initialState('room'));
+    const { screen } = screenOver(domain);
+    screen.dispatch({ type: 'view', view: { kind: 'draft', projectId: 'chats', dir: '/tmp/repo', back: { kind: 'overview' } } });
+    const calls: Array<{ method: string; args: readonly unknown[] }> = [];
+    const api = apiProxy(async (method, args) => {
+      calls.push({ method, args });
+    });
+    const asked: Array<string | undefined> = [];
+    const agent = { runtime: 'codex', label: 'Codex', model: 'gpt-5-codex' };
+    submitTyped({ client: { store: screen, api } as BelugaClient, ui: () => ({}), patchUi: () => undefined, runUiAction: () => undefined, toTerminal: (_channel, runtime) => (asked.push(runtime), false) }, 'Explain this repo', false, { agent, effort: 'low' });
+    expect(calls).toEqual([{ method: 'workspaces.startChat', args: ['chats', 'Explain this repo', '/tmp/repo', { agent, effort: 'low' }] }]);
+    // Whether it opens a terminal is the picked agent's to say.
+    expect(asked).toEqual(['codex']);
+  });
 });
 
 describe('slash command routing', () => {

@@ -84,7 +84,7 @@ export const samePicker = (a: AgentPicker, b: AgentPicker): boolean => JSON.stri
 
 /**
  * What a new chat's or worktree's page picked for it before it's made (each unset: Settings').
- * `agent`: another runtime than yours (a new worktree's only); `model`: your agent's model;
+ * `agent`: another runtime than yours, with its model; `model`: your agent's model;
  * `effort`: how hard it thinks ('auto': it decides). Picking there never changes Settings.
  */
 export interface DraftPick {
@@ -132,7 +132,7 @@ interface Move {
  * providers, drawn a page at a time: ModelList, BLG-945); effort below, Auto then Low to Max
  * on one track, what the level means above it. `draft`: a new chat's or worktree's pick (it has no
  * conversation yet), kept by its box: there, picking changes that one alone, never Settings (`agents`:
- * another runtime can be picked too, a new worktree's).
+ * another runtime can be picked too).
  */
 export function ModelPicker({ channel, draft, onDraft, agents = false }: { channel: string; draft?: DraftPick; onDraft?: (pick: DraftPick) => void; agents?: boolean }) {
   const api = useApi();
@@ -157,7 +157,7 @@ export function ModelPicker({ channel, draft, onDraft, agents = false }: { chann
   const chip = `${label}${effort ? ` · ${EFFORT_INFO[effort].label}` : ''}`;
   const pick = (g: PickerGroup, value: string): void => {
     if (onDraft && !conversation) {
-      // A new chat or worktree: its own model (Settings' again when you pick that one), or another runtime (a worktree's).
+      // A new chat or worktree: its own model (Settings' again when you pick that one), or another runtime.
       const { agent: _agent, model: _model, ...rest } = draft ?? {};
       if (g.isDefault) onDraft({ ...rest, ...(value && value !== defaultModel ? { model: value } : {}) });
       else if (agents) onDraft({ ...rest, agent: { runtime: g.runtime, label: g.label, ...(value ? { model: value } : {}) } });

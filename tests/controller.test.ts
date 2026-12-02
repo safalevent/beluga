@@ -478,6 +478,17 @@ describe('WorkspaceController', () => {
     expect(store.getState().prefs.effort).toBeUndefined();
   });
 
+  it('a new chat starts on the agent picked on its page, with that agent’s model and the effort picked (#686)', async () => {
+    const args = API['workspaces.startChat'].args.parse(['chats', 'Explain this repo', repo, { agent: { runtime: 'codex', label: 'Codex', model: 'gpt-5-codex' }, effort: 'high' }]);
+    await HANDLERS['workspaces.startChat']({ workspaces: ctl } as Session, ...args);
+    const chat = store.getState().projects.find((p) => p.id === 'chats')!.workspaces[0]!;
+    expect(chat.agent).toMatchObject({ runtime: 'codex' });
+    expect({ model: chat.model, effort: chat.effort }).toEqual({ model: 'gpt-5-codex', effort: 'high' });
+    expect(asked).toEqual([{ prompt: 'Explain this repo', channel: `ws:${chat.id}` }]);
+    // Settings keep their agent: the next new chat starts on yours.
+    expect(store.getState().prefs.defaultAgent).toBeUndefined();
+  });
+
   it('a new worktree’s page goes back to Plan First when Settings starts new work there', async () => {
     store.dispatch({ type: 'prefs', prefs: { startMode: 'plan' } });
     const args = API['workspaces.startWorktree'].args.parse([projectId(), 'Fix the login', { name: 'login' }]);

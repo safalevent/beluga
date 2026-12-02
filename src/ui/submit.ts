@@ -7,9 +7,14 @@ import { answerTyped } from './collab-actions.js';
 import type { UiState } from './keymap.js';
 import type { UiAction } from './workspace-models.js';
 import type { Effort } from '../shared/settings-schema.js';
+import type { AgentRef } from '../protocol.js';
 
-/** A new chat's own model and effort, picked on its page (unset: Settings'; 'auto': its agent decides). */
+/**
+ * A new chat's own agent, model and effort, picked on its page (unset: Settings'; 'auto': its agent
+ * decides). `agent`: another runtime than yours, with its model; `model`: your agent's.
+ */
 export interface NewPick {
+  readonly agent?: AgentRef;
   readonly model?: string;
   readonly effort?: Effort | 'auto';
 }
@@ -22,8 +27,8 @@ export interface SubmitContext {
   readonly runUiAction: (action: UiAction) => void;
   /** Turn attachment chips into links before sending (each screen attaches its own way). */
   readonly expand?: (text: string) => string;
-  /** Whether a message sent in `channel` ('draft': a new one) opens its agent's terminal on it, as the screen shows it (BLG-553). */
-  readonly toTerminal?: (channel: string) => boolean;
+  /** Whether a message sent in `channel` ('draft': a new one, on `runtime` when one was picked) opens its agent's terminal on it, as the screen shows it (BLG-553). */
+  readonly toTerminal?: (channel: string, runtime?: string) => boolean;
 }
 
 /**
@@ -61,12 +66,12 @@ export function submitTyped(c: SubmitContext, typed: string, urgent = false, pic
     patchUi({ chatScroll: 0 });
     return;
   }
-  const terminal = c.toTerminal?.(channelOf(latest.view)) ?? false;
+  const terminal = c.toTerminal?.(channelOf(latest.view), latest.view.kind === 'draft' ? pick.agent?.runtime : undefined) ?? false;
   if (latest.view.kind === 'draft') {
     const view = latest.view;
     const plan = latest.planMode.draft === true;
     const start = (prompt: string): void => {
-      const opts = { ...(terminal ? { terminal } : {}), ...(plan ? { plan } : {}), ...(pick.model ? { model: pick.model } : {}), ...(pick.effort ? { effort: pick.effort } : {}) };
+      const opts = { ...(terminal ? { terminal } : {}), ...(plan ? { plan } : {}), ...(pick.agent ? { agent: pick.agent } : {}), ...(pick.model ? { model: pick.model } : {}), ...(pick.effort ? { effort: pick.effort } : {}) };
       void (Object.keys(opts).length ? api.workspaces.startChat(view.projectId, prompt, view.dir ?? null, opts) : api.workspaces.startChat(view.projectId, prompt, view.dir));
     };
     const command = text.startsWith('/') ? parseInput(text, latest.selfId, latest.peers) : undefined;
