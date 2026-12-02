@@ -197,6 +197,8 @@ describe('the tools', () => {
     startedBy: vi.fn((id: string) => (id === 'mine' ? grantId : undefined)),
     questions: vi.fn((): ReturnType<ChatControl['questions']> => [{ id: 'q1', chatId: 'mine', runId: 'r1', questions: [{ question: 'Which?', header: 'Pick', options: ['a'], multiSelect: false }] }]),
     answerQuestion: vi.fn(() => true),
+    checkPick: vi.fn(async () => undefined),
+    applyPick: vi.fn(),
   } satisfies ChatControl;
 
   beforeEach(async () => {
@@ -260,6 +262,19 @@ describe('the tools', () => {
     expect((await call(c, 'beluga_chat_launch', { project: 'api', message: 'go', workspaceStrategy: 'existing_worktree', chat: 'c3' })).error).toBe('not_found');
     expect(await call(c, 'beluga_chat_launch', { project: 'api', message: 'go' })).toEqual({ chatId: 'new', runId: 'r1', delivery: 'started' });
     expect(control.launch.mock.calls.at(-1)).toMatchObject([{ strategy: 'worktree', by: { name: 'GrokBot' } }]);
+  });
+
+  it('launch takes a model and an effort, and a left-out one stays the default', async () => {
+    const c = await connect();
+    await call(c, 'beluga_chat_launch', { project: 'api', message: 'go', model: 'opus', effort: 'high' });
+    expect(control.launch.mock.calls.at(-1)).toMatchObject([{ model: 'opus', effort: 'high' }]);
+    await call(c, 'beluga_chat_launch', { project: 'api', message: 'go' });
+    expect((control.launch.mock.calls.at(-1) as unknown[])[0]).not.toHaveProperty('model');
+    expect((control.launch.mock.calls.at(-1) as unknown[])[0]).not.toHaveProperty('effort');
+    const bad = (await c.callTool({ name: 'beluga_chat_launch', arguments: { project: 'api', message: 'go', effort: 'huge' } })) as { isError?: boolean; content: Array<{ text: string }> };
+    expect(bad.isError).toBe(true);
+    expect(bad.content[0]!.text).toMatch(/effort/);
+    expect(control.launch).toHaveBeenCalledTimes(2);
   });
 
   it('a wait timeout leaves the run going', async () => {
@@ -520,6 +535,38 @@ describe('approvals stay a person\'s', () => {
     port.questions('g');
     port.answerQuestion('g', 'q', { a: 'b' });
     expect(trap).not.toHaveBeenCalled();
+  });
+
+  it('a model the runtime does not list is refused before anything is made; a listed one goes on the chat', async () => {
+    const store = new Store(initialState('room', 'ask'));
+    const startWorktree = vi.fn(async () => ({ id: 'n' }));
+    const setModel = vi.fn();
+    const setEffort = vi.fn();
+    const session = {
+      store,
+      toast: () => undefined,
+      host: { runExternal: () => 'started', runningIn: () => false, externalLevel: () => 'full' },
+      workspaces: { ensureLoaded: () => undefined, agentIn: () => undefined, refresh: async () => undefined, startWorktree, manager: { setStartedBy: () => undefined, setModel, setEffort } },
+      sendChat: () => undefined,
+      runsAgent: () => true, agentRef: { runtime: 'claude', label: 'Claude' },
+    } as unknown as Session;
+    const modelsOf = async (runtime: string) => (runtime === 'claude' ? [{ value: 'opus' }, { value: 'sonnet' }] : runtime === 'codex' ? [{ value: 'gpt-5' }] : undefined);
+    const port = sessionControl(session, { modelsOf });
+    const by = { id: 'g', name: 'GrokBot' };
+    await expect(port.launch({ by, projectId: 'p', message: 'm', strategy: 'worktree', model: 'gpt-5' })).rejects.toMatchObject({ denial: 'invalid_request', message: expect.stringContaining('opus, sonnet') });
+    expect(startWorktree).not.toHaveBeenCalled();
+    await port.launch({ by, projectId: 'p', message: 'm', strategy: 'worktree', model: 'opus', effort: 'max' });
+    expect(setModel).toHaveBeenCalledWith('n', 'opus');
+    expect(setEffort).toHaveBeenCalledWith('n', 'max');
+    // Another runtime's own list; Claude Code also takes a full id; auto is the agent's own choice.
+    await expect(port.checkPick({ model: 'gpt-5' }, 'codex')).resolves.toBeUndefined();
+    await expect(port.checkPick({ model: 'claude-opus-5-5' })).resolves.toBeUndefined();
+    await expect(port.checkPick({ model: 'anything' }, 'local')).resolves.toBeUndefined();
+    port.applyPick('n', { effort: 'auto' });
+    expect(setEffort).toHaveBeenLastCalledWith('n', null);
+    setModel.mockClear();
+    await port.launch({ by, projectId: 'p', message: 'm', strategy: 'worktree' });
+    expect(setModel).not.toHaveBeenCalled();
   });
 
   it('a snapshot points at the approval and gives the run', () => {
