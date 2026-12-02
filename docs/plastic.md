@@ -41,12 +41,19 @@ A project counts as "on Plastic" when its main folder has a `.plastic` folder an
 | Issues page | `issues.*` | No equivalent. The page says the project has no GitHub repository; tasks live on the board. |
 | Pull Requests page | `issues.pulls`, `issues.openPull` | No equivalent. The page says the project has no GitHub repository. |
 | Actions (CI) page | `ci.*` | No equivalent. The page says the project has no GitHub repository. |
-| Sentinel GitHub trigger | `sentinel` trigger `github` | No equivalent yet. A "new changeset on Plastic" trigger is a separate task. Schedule and webhook triggers work. |
+| Sentinel GitHub trigger | `sentinel` trigger `github` | The `plastic` trigger: a new changeset on the project's Plastic branch starts the sentinel (B2-6, see [sentinel.md](sentinel.md)). |
 | Sync fork, Create PR on the original | `git.syncFork` | No equivalent (Plastic has no forks). Hidden. |
 | GitHub row on the project home, Open on GitHub | `git.github`, `git.githubRepo` | Hidden. |
 | Clone tab: your GitHub repositories | `projects.myRepos` | No equivalent. Make the Plastic workspace with the Plastic client, then add its folder. |
 | Usage tab: PR counts | `stats.get` | Counts stay empty without GitHub (as today). |
-| Plan PR | plans (`src/core/plans/plan-git.ts`) | Not checked yet: a separate task looks at plans without GitHub. |
+| Plan PR | plans (`src/core/plans/plan-git.ts`) | A plan offers Merge into Main in place of Open PR; gh is never asked about it (B2-7). |
+
+## Worktrees and Dev Drive
+
+- A task's worktree is a git worktree, as for any project. Its branch is one Plastic level (`beluga-<name>`, or the task key alone), so a Plastic review branch can take the same name (B2-3).
+- On a Windows Dev Drive, instant copies of a Plastic project leave the `.plastic` folder behind. The copy never acts as a second Plastic workspace, and its work lands in main through git (B2-4).
+- A task goes Done when its worktree merges into main. Check In then shares main on Plastic.
+- `tests/plastic-only-project.test.ts` walks a Plastic-only project from Set Up Git to a merged task on the phone, and checks that `gh` never runs (B2-10).
 
 ## What the screens show
 
