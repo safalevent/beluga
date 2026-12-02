@@ -1,4 +1,5 @@
-import { mkdtempSync, rmSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
@@ -11,7 +12,9 @@ import { BoardWork } from '../src/core/board/work.js';
 import { Plans } from '../src/core/plans/plans.js';
 import { PlansWork } from '../src/core/plans/work.js';
 import { Store, initialState } from '../src/core/store.js';
+import type { Session } from '../src/core/session.js';
 import type { WorkspaceController } from '../src/core/workspace-controller.js';
+import { sessionWorkspace } from '../src/external/adapters/session-workspace.js';
 import { workspaceTools } from '../src/external/adapters/tools/workspace.js';
 import { ToolRefusal, type Level } from '../src/external/domain/decide.js';
 import { WORKSPACE_TOOLS } from '../src/external/domain/tools.js';
@@ -19,6 +22,8 @@ import type { ChatControl } from '../src/external/ports/chat-control.js';
 import type { ChatRead, ChatRef } from '../src/external/ports/chat-read.js';
 import type { WorkspacePort, WorktreeRef } from '../src/external/ports/workspace.js';
 import { ExternalService } from '../src/external/service.js';
+import { WorkspaceManager } from '../src/workspaces/manager.js';
+import { WorkspaceStore } from '../src/workspaces/store.js';
 import type { Project, Workspace } from '../src/workspaces/types.js';
 
 const chat = (id: string, projectId: string, status: ChatRef['status'] = 'idle'): ChatRef => ({ id, kind: 'project', title: id, projectId, projectName: projectId, status, createdBy: 'you', creationSource: 'beluga' });
@@ -64,9 +69,10 @@ describe('worktree, merge and phone look tools', () => {
     phoneOff = false;
     phoneUse = 'use';
     worktrees = {
-      w1: { id: 'w1', projectId: 'p1', name: 'one', archived: false },
-      w2: { id: 'w2', projectId: 'p1', name: 'two', archived: true },
-      t1: { id: 't1', projectId: 'p2', name: 'theirs', archived: false },
+      w1: { id: 'w1', projectId: 'p1', name: 'one', archived: false, kind: 'worktree' },
+      w2: { id: 'w2', projectId: 'p1', name: 'two', archived: true, kind: 'worktree' },
+      t1: { id: 't1', projectId: 'p2', name: 'theirs', archived: false, kind: 'worktree' },
+      c1: { id: 'c1', projectId: 'p1', name: 'a chat', archived: false, kind: 'chat' },
     };
     service = new ExternalService({
       configFile: path.join(dir, 'c.json'),
@@ -193,6 +199,14 @@ describe('worktree, merge and phone look tools', () => {
     expect(await call(c, 'archive_worktree', { worktree: 'w2' })).toMatchObject({ error: 'invalid_request' });
   });
 
+  it('a chat archives as a worktree does, but has no branch to merge', async () => {
+    const c = await connect();
+    expect(await call(c, 'archive_worktree', { worktree: 'c1' })).toEqual({ archived: true });
+    expect(port.archive).toHaveBeenCalledWith('c1');
+    expect(await call(c, 'merge_worktree', { worktree: 'c1' })).toMatchObject({ error: 'invalid_request' });
+    expect(port.merge).not.toHaveBeenCalled();
+  });
+
   it('a worktree in another project is refused before any card', async () => {
     const c = await connect('trusted');
     for (const tool of ['merge_worktree', 'archive_worktree']) expect(await call(c, tool, { worktree: 't1' })).toMatchObject({ error: 'project_denied' });
@@ -269,6 +283,53 @@ describe('worktree, merge and phone look tools', () => {
     const trusted = await connect('trusted');
     await call(trusted, 'phone_screenshot');
     expect(cards).toHaveLength(1);
+  });
+});
+
+describe('the session adapter archives a chat, never a main folder', () => {
+  it('archive_worktree on a chat goes through manager.archive; the main folder is not found', async () => {
+    const base = mkdtempSync(path.join(os.tmpdir(), 'external-chat-archive-'));
+    const root = path.join(base, 'code', 'app');
+    mkdirSync(root, { recursive: true });
+    const sh = (...args: string[]) => execFileSync('git', args, { cwd: root, stdio: 'pipe' });
+    sh('init', '-q', '-b', 'main');
+    sh('-c', 'user.email=t@example.com', '-c', 'user.name=T', 'commit', '-q', '--allow-empty', '-m', 'init');
+    const wsStore = new WorkspaceStore(path.join(base, 'home'));
+    wsStore.saveConfig({ roots: [path.join(base, 'code')], projects: [], hidden: [] });
+    const mgr = new WorkspaceManager(wsStore);
+    await mgr.refresh();
+    const projectId = mgr.list.find((p) => p.root)!.id;
+    const chatWs = await mgr.createChat(projectId, 'Notes');
+    const main = mgr.list.flatMap((p) => p.workspaces).find((w) => w.kind === 'main')!;
+    const session = {
+      store: { getState: () => ({ projects: mgr.list }) },
+      workspaces: { archive: async (id: string) => (await mgr.archive(id), true) },
+    } as unknown as Session;
+    const reads = { projects: () => [{ id: projectId, name: 'app' }], chats: () => [], runtimes: async () => [] } as unknown as ChatRead;
+    const service = new ExternalService({
+      configFile: path.join(base, 'c.json'),
+      grantFile: path.join(base, 'g.json'),
+      auditFile: path.join(base, 'a.jsonl'),
+      port: 0,
+      tools: workspaceTools(reads, sessionWorkspace(session), {} as ChatControl),
+      ask: async () => 'yes',
+    });
+    await service.setEnabled(true);
+    const { token } = service.grants.create({ name: 'GrokBot', clientId: 'c', redirectHost: '127.0.0.1', route: 'local', level: 'full', projects: [projectId], expiresAt: Date.now() + 60_000 });
+    const client = new Client({ name: 'chat-archive-test', version: '1' });
+    try {
+      await client.connect(new StreamableHTTPClientTransport(new URL(service.status().url!), { requestInit: { headers: { authorization: `Bearer ${token}` } } }));
+      const call = async (worktree: string) => JSON.parse(((await client.callTool({ name: 'archive_worktree', arguments: { worktree } })) as { content: Array<{ text: string }> }).content[0]!.text);
+      expect(await call(chatWs.id)).toEqual({ archived: true });
+      expect(mgr.find(chatWs.id)?.archived).toBe(true);
+      expect(await call(main.id)).toMatchObject({ error: 'not_found' });
+      await expect(mgr.archive(main.id)).rejects.toThrow("main folder can't be archived");
+      expect(mgr.find(main.id)?.archived).toBeFalsy();
+    } finally {
+      await client.close();
+      await service.stop();
+      rmSync(base, { recursive: true, force: true });
+    }
   });
 });
 

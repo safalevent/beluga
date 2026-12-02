@@ -16,7 +16,7 @@ export function sessionWorkspace(session: Session): WorkspacePort {
   return {
     worktree: (ref) => {
       const found = find(ref);
-      return found?.kind === 'worktree' && !found.pending ? { id: found.id, projectId: found.projectId, name: found.name, archived: Boolean(found.archived) } : undefined;
+      return (found?.kind === 'worktree' || found?.kind === 'chat') && !found.pending ? { id: found.id, projectId: found.projectId, name: found.name, archived: Boolean(found.archived), kind: found.kind } : undefined;
     },
     task: (key) => {
       const issue = board().board.get(key);
