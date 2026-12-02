@@ -62,12 +62,24 @@ function fitTabs(group: DockviewGroupPanel): void {
   if (!header || header.hidden || !header.clientWidth) return;
   const tabs = [...header.querySelectorAll<HTMLElement>('.dv-tab')];
   const actions = header.querySelector<HTMLElement>('.dv-right-actions-container')?.offsetWidth ?? 0;
-  const room = header.clientWidth - actions - TAB_SLACK;
+  // clientWidth counts the padding kept free for the window's buttons (styles/dock.css): not room for tabs.
+  const room = header.clientWidth - (parseFloat(getComputedStyle(header).paddingRight) || 0) - actions - TAB_SLACK;
   const need = (): number => tabs.reduce((sum, tab) => sum + tab.offsetWidth, 0);
   for (const level of ['none', 'others', 'all'] as const) {
     el.dataset.compact = level;
-    if (level === 'all' || need() <= room) return;
+    if (level === 'all' || need() <= room) break;
   }
+  revealActiveTab(header);
+}
+
+/** The tab you're on in full view in its strip (Dockview scrolls to it before fitTabs changes the tabs' widths). */
+function revealActiveTab(header: HTMLElement): void {
+  const tab = header.querySelector<HTMLElement>('.dv-tab.dv-active-tab');
+  const list = tab?.parentElement;
+  if (!tab || !list) return;
+  const { offsetLeft: x, offsetWidth: w } = tab;
+  if (x < list.scrollLeft) list.scrollLeft = x;
+  else if (x + w > list.scrollLeft + list.clientWidth) list.scrollLeft = x + w - list.clientWidth;
 }
 
 /** Beluga's look for Dockview (styles/dock.css gives its colours from Beluga's own). */
@@ -516,6 +528,8 @@ function TabDock({ place, settled = true, onMinWidth, main }: { place: DockPlace
   const mark = (dock: DockviewApi): void => {
     const box = root.current?.getBoundingClientRect();
     if (!box?.height) return;
+    // The groups' own right edges, not the dock's: while the panel slides in, the dock's box runs ahead of the groups' layout.
+    const rightmost = Math.max(...dock.groups.map((g) => g.element.getBoundingClientRect().right));
     // Beside the chat: the groups that share its width (not the terminal under it).
     const beside = place === 'center' ? dock.groups.filter((g) => !hasMain(g) && !(g.panels.length === 1 && g.panels[0]!.id === 'terminal')).length : 0;
     const chatMin = Math.max(CHAT_FLOOR_W, Math.min(CHAT_MIN_W, room.current - beside * GROUP_MIN_W));
@@ -541,7 +555,7 @@ function TabDock({ place, settled = true, onMinWidth, main }: { place: DockPlace
       group.element.dataset.lead = String(lead);
       group.element.dataset.strip = lead ? 'lead' : 'dock';
       // The top row's last group ends under the window's own buttons (Windows): its strip keeps clear (styles/dock.css).
-      group.element.dataset.windowEnd = String(lead && box.right - group.element.getBoundingClientRect().right < 2);
+      group.element.dataset.windowEnd = String(lead && rightmost - group.element.getBoundingClientRect().right < 2);
       group.model.tabsListElement.setAttribute('aria-label', lead ? 'Panel' : 'Panel bottom');
       // The top row's empty strip moves the window, as the toolbar beside it does.
       const strip = group.element.querySelector('.dv-void-container');
