@@ -107,6 +107,10 @@ kbd {
 [data-tauri-drag-region] {
   -webkit-app-region: drag;
 }
+/* Windows (WebView2) hands a click in a drag region to the title bar: what you click in one stays clickable. */
+[data-tauri-drag-region] :is(button, a, input, select, textarea, [role='button'], [role='tab']) {
+  -webkit-app-region: no-drag;
+}
 
 /* In the app the window behind is translucent (vibrancy): only the sidebar lets it through. */
 html[data-app='tauri'],
