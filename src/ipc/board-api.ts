@@ -50,6 +50,8 @@ export const BOARD_API = {
         agent: AgentRef.optional(),
         // Only you see it (BLG-501). Left out: private when the description asks for it ("just for me").
         private: z.boolean().optional(),
+        // Start with your agent (B2-14): every task it makes gets a worktree with your agent on it; answers once all have started.
+        start: z.boolean().optional(),
       }).refine((t) => Boolean(t.title?.trim() || t.describe?.trim()), 'A task needs a title or a description'),
     ]),
   },

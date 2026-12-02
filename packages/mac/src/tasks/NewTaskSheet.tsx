@@ -122,7 +122,7 @@ function NewTaskForm({ boardId, projectId, status, stage, parent, close }: NewTa
       footer={<Checkbox checked={start} onChange={setStart} label="Start with your agent" detail="A new worktree, with your agent working on it" />}
       onSubmit={async () => {
         const who = choices.find((c) => c.key === assignee)?.assignee;
-        const created = await api.create({
+        const fields = {
           projectId: project,
           board: onBoard,
           ...(mine ? { title: title.trim(), ...(goal.trim() ? { goal: goal.trim() } : {}) } : { describe: describe.trim() }),
@@ -132,12 +132,16 @@ function NewTaskForm({ boardId, projectId, status, stage, parent, close }: NewTa
           ...(parentIssue ? { parent: parentIssue.id } : {}),
           ...(agent !== YOUR_AGENT ? { agent: agentForChoice(agent, runtimes) } : {}),
           private: isPrivate,
-        });
-        if (inStage) await act(() => api.move(created.id, inStage));
-        close();
-        // (The sheet is gone: a problem starting shows as a toast, and the task is there to start again.)
-        if (start) await act(() => api.start(created.id, { claude: true }));
-        else {
+        };
+        if (start) {
+          // Every task the words make starts (B2-14). The sheet is gone first: a problem starting
+          // shows as a toast, and the tasks are there to start again.
+          close();
+          await act(() => api.create({ ...fields, start: true }));
+        } else {
+          const created = await api.create(fields);
+          if (inStage) await act(() => api.move(created.id, inStage));
+          close();
           toast(client, `Created ${created.key}${created.private ? ', private' : ''}`, 'success');
           if (parentIssue) open(parentIssue);
         }

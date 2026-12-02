@@ -20,7 +20,7 @@ export function sessionWorkspace(session: Session): WorkspacePort {
     },
     task: (key) => {
       const issue = board().board.get(key);
-      return issue && !issue.private ? { key: issue.key, projectId: issue.projectId } : undefined;
+      return issue && !issue.private ? { key: issue.key, projectId: issue.projectId, ...(issue.agent ? { runtime: issue.agent.runtime } : {}) } : undefined;
     },
     startTask: async (key, by) => {
       const work = board();

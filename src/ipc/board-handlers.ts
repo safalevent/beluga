@@ -21,12 +21,12 @@ export const BOARD_HANDLERS = {
   'board.create': (s, input) => {
     const work = needBoard(s);
     onTeam(s, input.projectId, input.assignee);
-    const { goal, describe, title, private: only, ...given } = input;
+    const { goal, describe, title, private: only, start, ...given } = input;
     // Words asking for it to stay yours make it private, unless the sheet said otherwise (BLG-501).
     const rest = { ...given, private: only ?? Boolean(describe && asksPrivate(describe)) };
     // New Task's words may ask for several tasks and say who each is for (BLG-319).
-    if (!title?.trim() && describe) return work.createDescribed(rest, describe, { several: true });
-    return work.board.create({ ...rest, title: title ?? '', ...(goal?.trim() ? { brief: { goal } } : {}) }, work.me());
+    const issue = !title?.trim() && describe ? work.createDescribed(rest, describe, { several: true }) : work.board.create({ ...rest, title: title ?? '', ...(goal?.trim() ? { brief: { goal } } : {}) }, work.me());
+    return start ? work.startMade(issue).then(() => issue) : issue;
   },
   'board.update': (s, ref, patch) => {
     const work = needBoard(s);
