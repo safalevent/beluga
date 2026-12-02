@@ -80,7 +80,7 @@ export default function Task() {
         lead={t ? <ProjectMark name={t.project} icon={t.icon} size={30} /> : undefined}
         right={
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-            {st ? <Pill label={st.label} tone={st.tone} Icon={st.Icon} /> : null}
+            {st ? <Pill label={t?.stage ?? st.label} tone={st.tone} Icon={st.Icon} /> : null}
             <More onPress={() => setMenu(true)} label="Task options" />
           </View>
         }
@@ -224,7 +224,7 @@ export default function Task() {
         options={[
           { Icon: Play, label: startLabel, sub: `A new worktree, ${t?.agent ? agentName(t.agent) : 'your agent'} working on it`, tone: 'peach', hidden: !canStart, onPress: () => void start() },
           { Icon: markIcon(runtimeMark(agentRuntime)), label: 'Start with…', sub: 'Another agent or model, for this start only', tone: 'mint', hidden: !canStartWith, onPress: () => setStartWith(true) },
-          { Icon: ArrowRightLeft, label: 'Move to…', sub: st ? `Now ${st.label}` : undefined, tone: 'sky', hidden: !t?.moves.length, onPress: () => setMoving(true) },
+          { Icon: ArrowRightLeft, label: 'Move to…', sub: st ? `Now ${t?.stage ?? st.label}` : undefined, tone: 'sky', hidden: !t?.moves.length, onPress: () => setMoving(true) },
           { Icon: Monitor, label: 'Open on your Mac', sub: 'Its brief, proof and history', tone: 'plain', onPress: () => void openOnMac({ topic }) },
         ]}
       />

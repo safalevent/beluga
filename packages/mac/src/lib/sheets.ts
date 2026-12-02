@@ -42,7 +42,7 @@ export type NativeSheet =
   | { readonly kind: 'delete_project'; readonly projectId: string }
   /** A new task (in a project, a status, under a parent). */
   /** boardId: the board it goes on; projectId: the repo it runs in (both: the sheet's first pick). */
-  | { readonly kind: 'new_task'; readonly boardId?: string; readonly projectId?: string; readonly status?: import('../../../../src/core/board/model.js').IssueStatus; readonly parent?: string }
+  | { readonly kind: 'new_task'; readonly boardId?: string; readonly projectId?: string; readonly status?: import('../../../../src/core/board/model.js').IssueStatus; readonly stage?: string; readonly parent?: string }
   /** New Board (no boardId; repos ticked to start with), or a board's settings. */
   | { readonly kind: 'task_board'; readonly boardId?: string; readonly repos?: readonly string[] }
   /** A new label in a project's set (a name, an icon, a color), put on a task too when it's opened from one; and its own labels, to remove. */
@@ -51,6 +51,7 @@ export type NativeSheet =
   | { readonly kind: 'task_sync'; readonly projectId: string }
   /** About This Project: what Claude reads when it writes a task there, shared with teammates (BLG-298). */
   | { readonly kind: 'project_context'; readonly projectId: string }
+  | { readonly kind: 'task_pipeline'; readonly boardId: string }
   /** Environment…: a project's settings on its Environment tab, its variables beside its main folder's .env (BLG-369, BLG-926); `tab` another of its tabs. */
   | { readonly kind: 'project_env'; readonly projectId: string; readonly tab?: 'general' | 'environment' | 'worktrees' }
   /** A worktree's own variables, over its project's (BLG-924). */

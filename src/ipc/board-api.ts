@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { AgentRef } from '../protocol.js';
 import { LABEL_COLORS, LABEL_ICONS } from '../core/board/labels.js';
-import { BRIEF_SECTIONS, ISSUE_STATUSES, MAX_PROJECT_CONTEXT, PRIORITIES, SYNC_PROVIDERS, personOf } from '../core/board/model.js';
+import { BRIEF_SECTIONS, ISSUE_STATUSES, MAX_PROJECT_CONTEXT, MAX_STAGES, MAX_STAGE_NAME, PRIORITIES, SYNC_PROVIDERS, personOf } from '../core/board/model.js';
 
 /**
  * Tasks (the board) in the API (see api.ts): the Mac app's Tasks view and task pages. You act
@@ -73,7 +73,8 @@ export const BOARD_API = {
   // Only you see it (true), or the team does again (false): its sub-tasks go with it (BLG-501).
   'board.setPrivate': { args: z.tuple([ref, z.boolean()]) },
   // Drop a task in a status, between two others (their keys or ids).
-  'board.move': { args: z.tuple([ref, status, z.object({ before: ref.optional(), after: ref.optional() }).optional()]) },
+  // To a stage of its board's pipeline (its id) or a status (that status's first stage), between two others.
+  'board.move': { args: z.tuple([ref, z.string().min(1).max(40), z.object({ before: ref.optional(), after: ref.optional() }).optional()]) },
   // Write one section of a task's brief (the old text is kept as a revision).
   'board.editBrief': { args: z.tuple([ref, z.enum(BRIEF_SECTIONS), z.string().max(20_000), z.string().max(200).optional()]) },
   'board.restoreRevision': { args: z.tuple([ref, z.string().min(1).max(40)]) },
@@ -111,6 +112,8 @@ export const BOARD_API = {
   'board.removeLabel': { args: z.tuple([projectId, z.string().min(1).max(32)]) },
   // What the project is about, for Claude writing its tasks (empty: none); shared with its teammates (BLG-298).
   'board.setContext': { args: z.tuple([projectId, z.string().max(MAX_PROJECT_CONTEXT)]) },
+  // A board's own pipeline (B2-12): its stages in order, each a name on a status (empty: the built-in one) → the stages. Not on a synced board.
+  'board.setPipeline': { args: z.tuple([boardId, z.array(z.object({ id: z.string().min(1).max(40).optional(), name: z.string().min(1).max(MAX_STAGE_NAME), status })).max(MAX_STAGES)]) },
   // Sync with another tracker (Linear, Jira), per project. Check a key → { ok: true, workspace?, teams } or { ok: false, error }.
   'board.syncTeams': { args: z.tuple([provider, trackerKey]) },
   // Link a project to a team (the key stays on this computer) and sync now → { ok: true, team } or { ok: false, error }.

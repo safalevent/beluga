@@ -1,5 +1,5 @@
 import { type KeyboardEvent, useMemo, useRef, useState } from 'react';
-import { type IssueStatus, PRIORITY_INFO, type Priority, STATUS_INFO, asksPrivate, boardOf, issueById, reposOf } from '@beluga/core/board/model.js';
+import { type IssueStatus, PRIORITY_INFO, type Priority, asksPrivate, boardOf, issueById, reposOf, stageOf, stagesOf } from '@beluga/core/board/model.js';
 import { agentForChoice } from '@beluga/ui/agent-choice.js';
 import { YOUR_AGENT, useAgentEntries } from '../components/agent-options.js';
 import { Checkbox, Field, FormSheet, Popup, TextArea, TextInput } from '../components/FormSheet.js';
@@ -38,6 +38,8 @@ interface NewTaskProps {
   boardId?: string;
   projectId?: string;
   status?: IssueStatus;
+  /** The stage of the board's own pipeline it was opened from (the column's +), when not its status's first. */
+  stage?: string;
   parent?: string;
   close: () => void;
 }
@@ -48,7 +50,7 @@ export function NewTaskSheet(props: NewTaskProps) {
   return <NewTaskForm {...props} />;
 }
 
-function NewTaskForm({ boardId, projectId, status, parent, close }: NewTaskProps) {
+function NewTaskForm({ boardId, projectId, status, stage, parent, close }: NewTaskProps) {
   const board = useBoard();
   const prefs = useTasksPrefs();
   const allProjects = useApp((s) => s.projects);
@@ -105,7 +107,9 @@ function NewTaskForm({ boardId, projectId, status, parent, close }: NewTaskProps
   // Where it goes, quietly: the board (unless you pick it below) and the column; the repo when the board has several.
   const pickBoard = !known(boardId) && !parentIssue && boards.length > 1;
   const pickRepo = repos.length > 1;
-  const where = [pickBoard ? '' : boards.find((b) => b.id === onBoard)?.name, STATUS_INFO[start ? 'todo' : column].label].filter(Boolean).join(' · ');
+  const inStage = !start && stage && onBoard === firstBoard ? stage : undefined;
+  const stageLabel = stageOf({ status: start ? 'todo' : column, stage: inStage }, stagesOf(board, onBoard)).name;
+  const where = [pickBoard ? '' : boards.find((b) => b.id === onBoard)?.name, stageLabel].filter(Boolean).join(' · ');
   return (
     <FormSheet
       title={parentIssue ? `New Sub-task of ${parentIssue.key}` : 'New Task'}
@@ -129,6 +133,7 @@ function NewTaskForm({ boardId, projectId, status, parent, close }: NewTaskProps
           ...(agent !== YOUR_AGENT ? { agent: agentForChoice(agent, runtimes) } : {}),
           private: isPrivate,
         });
+        if (inStage) await act(() => api.move(created.id, inStage));
         close();
         // (The sheet is gone: a problem starting shows as a toast, and the task is there to start again.)
         if (start) await act(() => api.start(created.id, { claude: true }));

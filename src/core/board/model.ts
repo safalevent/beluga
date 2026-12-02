@@ -29,6 +29,74 @@ export const STATUS_INFO: Readonly<Record<IssueStatus, { readonly label: string;
 
 export const isOpen = (status: IssueStatus): boolean => STATUS_INFO[status].open;
 
+/**
+ * A stage of a board's pipeline (B2-12): a column with its own name, standing on one status. A
+ * board not synced with a tracker can have its own pipeline (add, rename, reorder, remove stages);
+ * Beluga's moves still go by status, so a task it moves lands in the first stage of that status.
+ * The built-in pipeline is one stage per status, each stage's id its status.
+ */
+export interface Stage {
+  /** A status (a built-in stage) or `st_…` (one added). */
+  readonly id: string;
+  readonly name: string;
+  readonly status: IssueStatus;
+}
+
+export const MAX_STAGES = 16;
+export const MAX_STAGE_NAME = 32;
+
+/** Statuses Beluga moves tasks into by itself (starting, review, merging, canceling): a pipeline keeps a stage for each. */
+export const NEEDED_STATUSES: readonly IssueStatus[] = ['todo', 'in_progress', 'in_review', 'done', 'canceled'];
+
+/** Where a task shows when its board's pipeline has no stage for its status. */
+const STAGE_FALLBACK: Partial<Record<IssueStatus, IssueStatus>> = { backlog: 'todo', in_plan: 'in_review' };
+
+export const DEFAULT_STAGES: readonly Stage[] = ISSUE_STATUSES.map((status) => ({ id: status, name: STATUS_INFO[status].label, status }));
+
+export const isStatus = (v: string): v is IssueStatus => (ISSUE_STATUSES as readonly string[]).includes(v);
+
+/** A board's pipeline: its own, unless it's synced with a tracker (that tracker's states map onto the built-in one). */
+export function stagesOf(board: Pick<BoardState, 'projects' | 'sync'>, boardId: string | undefined): readonly Stage[] {
+  if (!boardId || board.sync?.[boardId]) return DEFAULT_STAGES;
+  const own = board.projects[boardId]?.pipeline;
+  return own?.length ? own : DEFAULT_STAGES;
+}
+
+/** Whether a board uses a pipeline of its own. */
+export const hasOwnPipeline = (board: Pick<BoardState, 'projects' | 'sync'>, boardId: string): boolean => stagesOf(board, boardId) !== DEFAULT_STAGES;
+
+/** The stage a task is in: the one it was put in (while its status still matches), else its status's first. */
+export function stageOf(issue: Pick<Issue, 'status' | 'stage'>, stages: readonly Stage[]): Stage {
+  return (
+    (issue.stage ? stages.find((s) => s.id === issue.stage && s.status === issue.status) : undefined) ??
+    stages.find((s) => s.status === issue.status) ??
+    stages.find((s) => s.status === STAGE_FALLBACK[issue.status]) ??
+    DEFAULT_STAGES.find((s) => s.status === issue.status)!
+  );
+}
+
+/** What to store as a task's `stage` when it's put in `stage`: nothing for its status's first stage (where Beluga's moves land too). */
+export const stageField = (stage: Stage, stages: readonly Stage[]): string | undefined => (stages.find((s) => s.status === stage.status)?.id === stage.id ? undefined : stage.id);
+
+/** A task's stage name on its board ("QA"), its status's label on the built-in pipeline. */
+export const stageName = (board: Pick<BoardState, 'projects' | 'sync'>, issue: Pick<Issue, 'status' | 'stage' | 'board' | 'projectId'>): string => stageOf(issue, stagesOf(board, boardOf(issue))).name;
+
+/** What's wrong with a pipeline (empty: none, the built-in one), in words; undefined when it's fine. The editor and the core say the same. */
+export function pipelineProblem(stages: ReadonlyArray<Pick<Stage, 'name' | 'status'>>): string | undefined {
+  if (!stages.length) return undefined;
+  if (stages.length > MAX_STAGES) return `A pipeline has ${MAX_STAGES} stages at most`;
+  const names = stages.map((s) => s.name.replace(/\s+/g, ' ').trim().toLowerCase());
+  if (names.some((n) => !n)) return 'Every stage needs a name';
+  const twice = names.find((n, i) => names.indexOf(n) !== i);
+  if (twice) return `There are two stages called ${stages[names.indexOf(twice)]!.name.trim()}`;
+  const missing = NEEDED_STATUSES.filter((st) => !stages.some((s) => s.status === st));
+  if (missing.length) return `Keep a stage for ${missing.map((st) => STATUS_INFO[st].label).join(', ')}: Beluga moves tasks there by itself`;
+  return undefined;
+}
+
+/** The stages a set of statuses shows (a scope's columns), in pipeline order. */
+export const stagesFor = (stages: readonly Stage[], statuses: readonly IssueStatus[]): readonly Stage[] => stages.filter((s) => statuses.includes(s.status));
+
 /** In the Archive: off the board and out of Claude's lists, until it's restored or deleted. */
 export const isArchived = (issue: Pick<Issue, 'archivedAt'>): boolean => issue.archivedAt !== undefined;
 
@@ -207,6 +275,8 @@ export interface Issue {
   /** Made from a description: Claude is writing its title and goal (the first line stands in meanwhile). */
   readonly drafting?: boolean;
   readonly status: IssueStatus;
+  /** Its stage on a pipeline of the board's own (B2-12), when not its status's first stage. */
+  readonly stage?: string;
   readonly priority: Priority;
   readonly labels: readonly string[];
   readonly estimate?: number;
@@ -374,6 +444,8 @@ export interface BoardProject {
   readonly name?: string;
   /** The repos it covers (project ids): a repo's own board covers its repo first, then these. */
   readonly repos?: readonly string[];
+  /** Its own pipeline (B2-12); left out: the built-in one. Ignored while the board syncs with a tracker. */
+  readonly pipeline?: readonly Stage[];
 }
 
 /** A board of its own (made in Tasks, covering the repos it names), not one repo's. */

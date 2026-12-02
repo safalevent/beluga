@@ -879,6 +879,8 @@ export const TaskSummary = z.object({
   repo: z.string().max(200).optional(),
   /** The board it's on (its name), when listed on its repo's own board from another (1.37). */
   onBoard: z.string().max(200).optional(),
+  /** Its stage, when its board has a pipeline of its own and the stage isn't called as its status is (B2-12): "QA". */
+  stage: z.string().max(40).optional(),
   /** Only you see it (BLG-501): it never reaches teammates, Linear or Jira. */
   private: z.literal(true).optional(),
   /**

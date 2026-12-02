@@ -41,6 +41,14 @@ import {
   type Proof,
   SECTION_INFO,
   STATUS_INFO,
+  DEFAULT_STAGES,
+  MAX_STAGE_NAME,
+  pipelineProblem,
+  type Stage,
+  isStatus,
+  stageField,
+  stageOf,
+  stagesOf,
   boardOf,
   byRank,
   findIssue,
@@ -115,6 +123,8 @@ export interface IssueDraft {
 export interface IssuePatch {
   readonly title?: string;
   readonly status?: IssueStatus;
+  /** A stage of its board's pipeline (null: its status's first); see `move`, which works it out. */
+  readonly stage?: string | null;
   readonly priority?: Priority;
   /** null: no one. */
   readonly assignee?: Assignee | null;
@@ -396,8 +406,22 @@ export class Board {
         notes.push({ kind: 'title', text: `renamed this to “${title}”`, was: issue.title, now: title });
       }
     }
+    // A new status leaves the stage it was in (Beluga's moves land in that status's first stage) unless one is given.
+    const toStage = patch.stage !== undefined ? (patch.stage ?? undefined) : patch.status && patch.status !== issue.status ? undefined : issue.stage;
+    if (toStage !== issue.stage && !(patch.status && patch.status !== issue.status)) {
+      const stages = this.stages(boardOf(issue));
+      const was = stageOf(issue, stages).name;
+      const now = stageOf({ status: issue.status, stage: toStage }, stages).name;
+      next.stage = toStage;
+      next.rank = this.lastRank(issue.status);
+      if (was !== now) notes.push({ kind: 'status', text: statusText(was, now), was, now });
+    }
     if (patch.status && patch.status !== issue.status) {
-      notes.push({ kind: 'status', text: statusText(STATUS_INFO[issue.status].label, STATUS_INFO[patch.status].label), was: STATUS_INFO[issue.status].label, now: STATUS_INFO[patch.status].label });
+      const stages = this.stages(boardOf(issue));
+      const was = stageOf(issue, stages).name;
+      const now = stageOf({ status: patch.status, stage: toStage }, stages).name;
+      notes.push({ kind: 'status', text: statusText(was, now), was, now });
+      next.stage = toStage;
       next.status = patch.status;
       next.rank = this.lastRank(patch.status);
       // It moved on (a person's choice, or every criterion settled): no longer held for its checks.
@@ -569,10 +593,15 @@ export class Board {
     return this.change(issue, { agent: agent ? { runtime: agent.runtime, label: agent.label, ...(agent.model ? { model: agent.model } : {}) } : undefined }, [this.entry(by, 'note', text)]);
   }
 
-  /** Drop a card in a column, between two others (the board): its status and its place. */
-  move(ref: string, status: IssueStatus, between: { readonly before?: string; readonly after?: string }, by: Actor): Issue {
+  /** Drop a card in a column, between two others (the board): its stage (a stage id of its board's pipeline, or a status) and its place. */
+  move(ref: string, column: string, between: { readonly before?: string; readonly after?: string }, by: Actor): Issue {
     let issue = this.need(ref);
-    if (status !== issue.status) issue = this.update(issue.id, { status }, by);
+    const stages = this.stages(boardOf(issue));
+    const to = stages.find((s) => s.id === column) ?? (isStatus(column) ? stages.find((s) => s.status === column) ?? { id: column, name: STATUS_INFO[column].label, status: column } : undefined);
+    if (!to) throw new Error('That stage isn’t on this board’s pipeline');
+    const status = to.status;
+    const stage = stageField(to, stages) ?? null;
+    if (status !== issue.status || (stage ?? undefined) !== issue.stage) issue = this.update(issue.id, { status, stage }, by);
     let before = between.before ? this.get(between.before) : undefined;
     let after = between.after ? this.get(between.after) : undefined;
     if (!before && !after) return issue;
@@ -1188,6 +1217,39 @@ export class Board {
     return true;
   }
 
+  /**
+   * A board's own pipeline (B2-12): its stages in order, each a name on a status. Empty: back to the
+   * built-in one. A board synced with a tracker follows the tracker's states, so it can't have one.
+   * Stages that keep their id keep their tasks; a task whose stage went lands in its status's first.
+   */
+  setPipeline(boardId: string, input: ReadonlyArray<{ readonly id?: string; readonly name: string; readonly status: IssueStatus }>): readonly Stage[] {
+    if (this.deps.store.getState().board.sync?.[boardId]) throw new Error('This board follows its tracker’s workflow: change the stages there');
+    const project = this.projectFor(boardId);
+    const problem = pipelineProblem(input);
+    if (problem) throw new Error(problem);
+    const ids = new Set<string>();
+    const stages: Stage[] = input.map((s) => {
+      const name = oneLine(s.name, MAX_STAGE_NAME);
+      if (!ISSUE_STATUSES.includes(s.status)) throw new Error(`There’s no status "${s.status}"`);
+      // A built-in stage's id is its status's; any other is `st_…`.
+      const id = s.id && (s.id === s.status || /^st_[A-Za-z0-9_-]{1,30}$/.test(s.id)) && !ids.has(s.id) ? s.id : short('st');
+      ids.add(id);
+      return { id, name, status: s.status };
+    });
+    // The built-in pipeline, as it is: nothing of its own to keep.
+    const same = stages.length === DEFAULT_STAGES.length && stages.every((s, n) => s.id === DEFAULT_STAGES[n]!.id && s.name === DEFAULT_STAGES[n]!.name);
+    const { pipeline: _old, ...rest } = project;
+    this.meta({ ...this.projects, [boardId]: stages.length && !same ? { ...rest, pipeline: stages } : rest });
+    // Tasks in a stage that went (or that now stands on another status) go to their status's first stage.
+    const kept = this.stages(boardId);
+    for (const issue of this.issues) {
+      if (!issue.stage || boardOf(issue) !== boardId) continue;
+      const stage = kept.find((s) => s.id === issue.stage && s.status === issue.status);
+      if (!stage || !stageField(stage, kept)) this.change(issue, { stage: undefined }, [], false);
+    }
+    return kept;
+  }
+
   // ------------------------------------------------------------------ boards (many to many with repos)
 
   /** A board of its own covering a few repos → its id. */
@@ -1309,6 +1371,11 @@ export class Board {
   }
 
   /** Boards changed: every screen hears, and it's saved. */
+  /** A board's pipeline as screens see it (a synced board's is the built-in one). */
+  private stages(boardId: string): readonly Stage[] {
+    return stagesOf({ projects: this.projects, sync: this.deps.store.getState().board.sync }, boardId);
+  }
+
   private meta(projects: Record<string, BoardProject>): void {
     this.projects = projects;
     this.deps.store.dispatch({ type: 'board_meta', projects: this.projects, autoTasks: this.autoTasks });
@@ -1339,6 +1406,8 @@ export class Board {
     for (const [k, v] of Object.entries(patch)) if (v === undefined) delete merged[k];
     const status = (patch.status ?? issue.status) as IssueStatus;
     if (patch.status) {
+      // Beluga moved it on: it lands in its new status's first stage.
+      if (status !== issue.status && !('stage' in patch)) delete merged.stage;
       if (isOpen(status)) delete merged.closedAt;
       else merged.closedAt = at;
     }

@@ -1,13 +1,13 @@
 import type { ReactNode } from 'react';
 import { labelTitle, labelsFor } from '@beluga/core/board/labels.js';
-import { type Assignee, type Issue, type IssueStatus, ISSUE_STATUSES, PRIORITIES, PRIORITY_INFO, type Priority, STATUS_INFO, boardOf } from '@beluga/core/board/model.js';
+import { type Assignee, type Issue, PRIORITIES, PRIORITY_INFO, type Priority, boardOf, stageOf } from '@beluga/core/board/model.js';
 import { Avatar } from '../components/ui.js';
 import { Icon } from '../components/Icon.js';
 import { openSheet } from '../lib/sheets.js';
 import { PickMenu } from './PickMenu.js';
 import { LabelMark, PriorityIcon, StatusIcon } from './marks.js';
 import { assigneeChoices, assigneeKey } from './tasks-model.js';
-import { useBoard, usePeople, useSelf, useTaskActions } from './use-tasks.js';
+import { useBoard, usePeople, usePipeline, useSelf, useTaskActions } from './use-tasks.js';
 
 /**
  * Pickers for a task's properties: the same menus from a row, a card and a task's page. The
@@ -16,13 +16,15 @@ import { useBoard, usePeople, useSelf, useTaskActions } from './use-tasks.js';
 
 export function StatusPicker({ issue, children, align }: { issue: Issue; children: ReactNode; align?: 'start' | 'end' }) {
   const { api, act } = useTaskActions();
+  // The stages of its board's pipeline (on the built-in one, a status each).
+  const stages = usePipeline(boardOf(issue));
   return (
-    <PickMenu<IssueStatus>
+    <PickMenu<string>
       label="Status"
       align={align}
-      choices={ISSUE_STATUSES.map((s) => ({ value: s, label: STATUS_INFO[s].label, mark: <StatusIcon status={s} /> }))}
-      chosen={[issue.status]}
-      onPick={(status) => void act(() => api.update(issue.id, { status }))}
+      choices={stages.map((s) => ({ value: s.id, label: s.name, mark: <StatusIcon status={s.status} /> }))}
+      chosen={[stageOf(issue, stages).id]}
+      onPick={(stage) => void act(() => api.move(issue.id, stage))}
     >
       {children}
     </PickMenu>

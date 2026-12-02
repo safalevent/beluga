@@ -1,7 +1,7 @@
 import { type CSSProperties, type PointerEvent as ReactPointerEvent, type ReactNode, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { AnimatePresence, animate, frame as nextFrame, motion, useMotionValue, useReducedMotion } from 'motion/react';
-import { ISSUE_STATUSES, type Issue, type IssueStatus, PRIORITY_INFO, STATUS_INFO, byRank, isEpic } from '@beluga/core/board/model.js';
+import { type Issue, PRIORITY_INFO, STATUS_INFO, type Stage, byRank, isEpic, stageOf } from '@beluga/core/board/model.js';
 import { type ActionItem, ActionsContext } from '../components/SpecMenu.js';
 import { Lifted, useLean } from '../components/Lifted.js';
 import { Icon } from '../components/Icon.js';
@@ -22,7 +22,7 @@ import { revealing, tuckOrder, useBoard, useSelf, useSelfId, useTaskActions, use
 import t from './tasks.module.css';
 
 /**
- * Tasks as a board: a column per status. Pick a card up and it lifts, leaning with the way you
+ * Tasks as a board: a column per stage of the board's pipeline (a status each, on the built-in one). Pick a card up and it lifts, leaning with the way you
  * move it; the cards where it would land slide apart to make room, and on release it settles
  * into its place. Esc puts it back. ⌥← ⌥→ move a focused card across columns, ⌥↑ ⌥↓ within one.
  * While a card is up, the columns this scope hides (Backlog, Done…) open where they belong, to drop
@@ -31,7 +31,8 @@ import t from './tasks.module.css';
 
 interface Lift {
   readonly id: string;
-  readonly from: IssueStatus;
+  /** The stage (column) it came from: its id. */
+  readonly from: string;
   readonly fromIndex: number;
   readonly width: number;
   readonly height: number;
@@ -43,14 +44,15 @@ interface Lift {
 }
 
 interface Spot {
-  readonly status: IssueStatus;
+  /** A stage's id. */
+  readonly status: string;
   readonly index: number;
 }
 
 /** A move made here, shown at once while the board catches up. */
 interface Pending {
   readonly id: string;
-  readonly status: IssueStatus;
+  readonly status: string;
   readonly index: number;
   /** Which move it is (a later move's answer doesn't clear an earlier one's, nor the other way round). */
   readonly seq: number;
@@ -59,6 +61,8 @@ interface Pending {
 /** A card dropped in a column this scope hides: shown resting there while that column folds away. */
 interface Landed {
   readonly issue: Issue;
+  /** The stage it was dropped in. */
+  readonly column: string;
   readonly seq: number;
 }
 
@@ -85,8 +89,11 @@ function sideScroller(el: HTMLElement): HTMLElement {
 
 const order = (a: Issue, b: Issue): number => byRank(a, b) || PRIORITY_INFO[a.priority].rank - PRIORITY_INFO[b.priority].rank;
 
-/** `projectId`: the board shown; `repo`: the one repo you're looking at on a board of several (new tasks run there). */
-export function TaskBoard({ issues, statuses, projectId, repo }: { issues: readonly Issue[]; statuses: readonly IssueStatus[]; projectId?: string; repo?: string }) {
+/** `stages`: the columns this scope shows, of the board's `pipeline`; `projectId`: the board shown; `repo`: the one repo you're looking at on a board of several (new tasks run there). */
+export function TaskBoard({ issues, stages, pipeline, projectId, repo }: { issues: readonly Issue[]; stages: readonly Stage[]; pipeline: readonly Stage[]; projectId?: string; repo?: string }) {
+  const statuses = useMemo(() => stages.map((s) => s.id), [stages]);
+  const byId = useMemo(() => new Map(pipeline.map((s) => [s.id, s])), [pipeline]);
+  const columnOf = useCallback((i: Issue): string => stageOf(i, pipeline).id, [pipeline]);
   const { api, act } = useTaskActions();
   const reduce = useReducedMotion() ?? false;
   const [lift, setLift] = useState<Lift>();
@@ -95,12 +102,12 @@ export function TaskBoard({ issues, statuses, projectId, repo }: { issues: reado
   const [settling, setSettling] = useState(false);
   const [landed, setLanded] = useState<Landed>();
   const boardRef = useRef<HTMLDivElement>(null);
-  const sections = useRef(new Map<IssueStatus, HTMLElement>());
-  const stacks = useRef(new Map<IssueStatus, HTMLElement>());
+  const sections = useRef(new Map<string, HTMLElement>());
+  const stacks = useRef(new Map<string, HTMLElement>());
   /** The board measured when the drag started (re-read on scroll, and while hidden columns open). */
-  const geometry = useRef<Array<ColumnGeometry<IssueStatus> & { readonly view: Span }>>([]);
+  const geometry = useRef<Array<ColumnGeometry<string> & { readonly view: Span }>>([]);
   /** Each column's cards as laid out when the drag started, the lifted one taken out. */
-  const layouts = useRef(new Map<IssueStatus, readonly Span[]>());
+  const layouts = useRef(new Map<string, readonly Span[]>());
   /** When a hidden column last changed width (the board is re-read until it rests). */
   const foldMoved = useRef(0);
   const justDragged = useRef(false);
@@ -110,9 +117,9 @@ export function TaskBoard({ issues, statuses, projectId, repo }: { issues: reado
 
   // Columns as the board says, with a move made here shown where it was dropped until the board catches up.
   // A column whose cards didn't change keeps its list, so it doesn't render again.
-  const previous = useRef(new Map<IssueStatus, Issue[]>());
+  const previous = useRef(new Map<string, Issue[]>());
   const columns = useMemo(() => {
-    const cols = statuses.map((status) => ({ status, items: issues.filter((i) => i.status === status && i.id !== pending?.id && i.id !== landed?.issue.id).sort(order) }));
+    const cols = statuses.map((status) => ({ status, items: issues.filter((i) => columnOf(i) === status && i.id !== pending?.id && i.id !== landed?.issue.id).sort(order) }));
     const moved = pending && issues.find((i) => i.id === pending.id);
     const into = moved && cols.find((c) => c.status === pending.status);
     if (moved && into) into.items.splice(Math.min(pending.index, into.items.length), 0, moved);
@@ -122,20 +129,20 @@ export function TaskBoard({ issues, statuses, projectId, repo }: { issues: reado
     });
     previous.current = new Map(kept.map((c) => [c.status, c.items]));
     return kept;
-  }, [issues, statuses, pending, landed]);
-  const folded = useMemo(() => foldedAround(ISSUE_STATUSES, statuses), [statuses]);
+  }, [issues, statuses, pending, landed, columnOf]);
+  const folded = useMemo(() => foldedAround(pipeline.map((s) => s.id), statuses), [pipeline, statuses]);
   // What every card needs from the store, read here once: a card itself subscribes to nothing, so a change elsewhere doesn't render them all.
   const board = useBoard();
   const selfId = useSelfId();
   const teams = useApp((s) => s.team.teams);
   const soloIn = useMemo(() => [...new Set(issues.map((i) => i.projectId))].filter((p) => isSolo(board, p, selfId, teams[p]?.mates.length ?? 0)).sort().join('\n'), [board, issues, selfId, teams]);
   const issueMenu = useIssueMenu();
-  const latest = useRef({ columns, statuses, issues, api, act, issueMenu });
-  latest.current = { columns, statuses, issues, api, act, issueMenu };
+  const latest = useRef({ columns, statuses, issues, api, act, issueMenu, columnOf });
+  latest.current = { columns, statuses, issues, api, act, issueMenu, columnOf };
   const menu = useCallback((issue: Issue) => latest.current.issueMenu(issue), []);
 
   /** Reads where each column and its stack sit on screen; the cards' layout (`cards`) is kept from the drag's start. */
-  const frame = (status: IssueStatus, cards: readonly Span[]): (ColumnGeometry<IssueStatus> & { readonly view: Span }) | undefined => {
+  const frame = (status: string, cards: readonly Span[]): (ColumnGeometry<string> & { readonly view: Span }) | undefined => {
     const section = sections.current.get(status);
     const stack = stacks.current.get(status);
     if (!section || !stack) return undefined;
@@ -232,7 +239,7 @@ export function TaskBoard({ issues, statuses, projectId, repo }: { issues: reado
       const { columns: cols, statuses: shown, issues: all, api: board, act: run } = latest.current;
       // Into a column this scope hides: the card rests there a moment, then folds away with it.
       const moved = all.find((i) => i.id === lift.id);
-      const away = commit && moved && !shown.includes(target.status) ? { issue: { ...moved, status: target.status }, seq } : undefined;
+      const away = commit && moved && !shown.includes(target.status) ? { issue: moved, column: target.status, seq } : undefined;
       if (away) setLanded(away);
       else if (commit) setPending({ id: lift.id, ...target, seq });
       setLift(undefined);
@@ -298,8 +305,8 @@ export function TaskBoard({ issues, statuses, projectId, repo }: { issues: reado
       x.set(r.left + (m.clientX - start.x));
       y.set(r.top + (m.clientY - start.y));
       lean.jump(0);
-      const lifted: Lift = { id: issue.id, from: issue.status, fromIndex: index, width: r.width, height: r.height, grabX: start.x - r.left, grabY: start.y - r.top, originX: r.left, originY: r.top };
-      setOver({ status: issue.status, index });
+      const lifted: Lift = { id: issue.id, from: latest.current.columnOf(issue), fromIndex: index, width: r.width, height: r.height, grabX: start.x - r.left, grabY: start.y - r.top, originX: r.left, originY: r.top };
+      setOver({ status: latest.current.columnOf(issue), index });
       setLift(lifted);
     };
     const cleanup = (): void => {
@@ -314,15 +321,16 @@ export function TaskBoard({ issues, statuses, projectId, repo }: { issues: reado
 
   /** ⌥ and the arrows: the focused card to the next column, or up and down in its own. */
   const nudge = useCallback((issue: Issue, key: string): void => {
-    const { columns: cols, statuses: all, api: board, act: run } = latest.current;
-    const at = all.indexOf(issue.status);
-    const col = cols.find((c) => c.status === issue.status)?.items ?? [];
+    const { columns: cols, statuses: all, api: board, act: run, columnOf: stageId } = latest.current;
+    const from = stageId(issue);
+    const at = all.indexOf(from);
+    const col = cols.find((c) => c.status === from)?.items ?? [];
     const here = col.findIndex((i) => i.id === issue.id);
     let target: Spot | undefined;
     if (key === 'ArrowLeft' && at > 0) target = { status: all[at - 1]!, index: 0 };
     if (key === 'ArrowRight' && at < all.length - 1) target = { status: all[at + 1]!, index: 0 };
-    if (key === 'ArrowUp' && here > 0) target = { status: issue.status, index: here - 1 };
-    if (key === 'ArrowDown' && here < col.length - 1) target = { status: issue.status, index: here + 1 };
+    if (key === 'ArrowUp' && here > 0) target = { status: from, index: here - 1 };
+    if (key === 'ArrowDown' && here < col.length - 1) target = { status: from, index: here + 1 };
     if (!target) return;
     const to = target;
     const items = cols.find((c) => c.status === to.status)?.items ?? [];
@@ -334,7 +342,7 @@ export function TaskBoard({ issues, statuses, projectId, repo }: { issues: reado
     });
   }, []);
 
-  const register = useCallback((map: 'sections' | 'stacks', status: IssueStatus, el: HTMLElement | null): void => {
+  const register = useCallback((map: 'sections' | 'stacks', status: string, el: HTMLElement | null): void => {
     const into = map === 'sections' ? sections.current : stacks.current;
     if (el) into.set(status, el);
     else into.delete(status);
@@ -360,11 +368,11 @@ export function TaskBoard({ issues, statuses, projectId, repo }: { issues: reado
   const scroller = useCallback(() => boardRef.current && sideScroller(boardRef.current), []);
   const foldMove = useCallback(() => void (foldMoved.current = performance.now()), []);
   /** A column this scope hides, open while a card is up: a place to drop it, nothing more. */
-  const hidden = (status: IssueStatus): ReactNode => (
+  const hidden = (status: string): ReactNode => (
     <Column
       key={status}
-      status={status}
-      items={landed?.issue.status === status ? [landed.issue] : NONE}
+      stage={byId.get(status)!}
+      items={landed?.column === status ? [landed.issue] : NONE}
       folded
       {...(lift && over?.status === status ? { gapAt: over.index, gapHeight: lift.height } : {})}
       reduce={reduce}
@@ -378,7 +386,7 @@ export function TaskBoard({ issues, statuses, projectId, repo }: { issues: reado
       soloIn={soloIn}
     />
   );
-  const fold = (side: 'before' | 'after', keys: readonly IssueStatus[]): ReactNode => (
+  const fold = (side: 'before' | 'after', keys: readonly string[]): ReactNode => (
     <AnimatePresence>
       {unfolded && keys.length ? (
         <Fold key={side} side={side} count={keys.length} reduce={reduce} board={boardEl} scroller={scroller} onMove={foldMove}>
@@ -397,7 +405,7 @@ export function TaskBoard({ issues, statuses, projectId, repo }: { issues: reado
         return (
           <Column
             key={status}
-            status={status}
+            stage={byId.get(status)!}
             items={items}
             {...(lift && lift.from === status ? { liftedId: lift.id } : {})}
             {...(target ? { gapAt: over.index, gapHeight: lift.height } : {})}
@@ -475,11 +483,11 @@ function Fold({ side, count, reduce, board, scroller, onMove, children }: { side
 }
 
 /**
- * One status's column. Memoized: while a card is dragged only the columns it leaves and enters
+ * One stage's column. Memoized: while a card is dragged only the columns it leaves and enters
  * render again, and motion only measures (and slides) the cards of the columns that rendered.
  */
 const Column = memo(function Column({
-  status,
+  stage,
   items,
   folded,
   liftedId,
@@ -498,9 +506,9 @@ const Column = memo(function Column({
   selfId,
   soloIn,
 }: {
-  status: IssueStatus;
+  stage: Stage;
   items: readonly Issue[];
-  /** A status this scope hides, open while a card is up: only somewhere to drop it. */
+  /** A stage this scope hides, open while a card is up: only somewhere to drop it. */
   folded?: boolean;
   /** The card lifted out of this column, if it came from here. */
   liftedId?: string;
@@ -517,7 +525,7 @@ const Column = memo(function Column({
   onPress: (e: ReactPointerEvent<HTMLElement>, issue: Issue, index: number) => void;
   onNudge: (issue: Issue, key: string) => void;
   suppressClick: { current: boolean };
-  register: (map: 'sections' | 'stacks', status: IssueStatus, el: HTMLElement | null) => void;
+  register: (map: 'sections' | 'stacks', status: string, el: HTMLElement | null) => void;
   menu: (issue: Issue) => ActionItem[];
   selfId: string;
   /** The projects you're alone on (who a task is for isn't shown there), one a line. */
@@ -525,11 +533,11 @@ const Column = memo(function Column({
 }) {
   const solo = soloIn.split('\n');
   const shown = withGap(items, liftedId, gapAt);
-  const label = STATUS_INFO[status].label;
+  const { id, status, name: label } = stage;
   let index = 0;
   let pop = popFrom;
   return (
-    <section ref={(el) => register('sections', status, el)} className={cx(t.column, folded && t.columnFolded, gapAt !== undefined && t.columnOver)} role="listitem" aria-label={folded ? label : `${label}, ${items.length}`}>
+    <section ref={(el) => register('sections', id, el)} className={cx(t.column, folded && t.columnFolded, gapAt !== undefined && t.columnOver)} role="listitem" aria-label={folded ? label : `${label}, ${items.length}`}>
       <header className={t.columnHead}>
         <StatusIcon status={status} />
         <span className={t.groupName}>{label}</span>
@@ -539,11 +547,11 @@ const Column = memo(function Column({
             <span className={t.grow} />
             {status === 'in_plan' ? <PlanPrs issues={items} /> : null}
             {status === 'done' ? <ArchiveDoneButton projectId={projectId} /> : null}
-            <IconButton size="small" icon="plus" label={`New Task in ${label}`} onClick={() => openSheet({ kind: 'new_task', status, ...(projectId ? { boardId: projectId } : {}), ...(repo ? { projectId: repo } : {}) })} />
+            <IconButton size="small" icon="plus" label={`New Task in ${label}`} onClick={() => openSheet({ kind: 'new_task', status, ...(id !== status ? { stage: id } : {}), ...(projectId ? { boardId: projectId } : {}), ...(repo ? { projectId: repo } : {}) })} />
           </>
         )}
       </header>
-      <div ref={(el) => register('stacks', status, el)} className={t.cards}>
+      <div ref={(el) => register('stacks', id, el)} className={t.cards}>
         {shown.map((item) =>
           item === 'gap' ? (
             // No exit: on drop the gap is swapped for the card in one commit, so the cards below don't move.

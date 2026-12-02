@@ -2,7 +2,7 @@ import { RemoteList } from '../machines/RemoteList.js';
 import { remoteTasks } from '../machines/remote-work.js';
 import { useRemoteSources } from '../machines/use-remote.js';
 import { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
-import { PROVIDER_INFO, type ProjectSync, isOpen, showsOn, worksOn, worktreeOf } from '@beluga/core/board/model.js';
+import { PROVIDER_INFO, type ProjectSync, isOpen, stagesFor, showsOn, worksOn, worktreeOf } from '@beluga/core/board/model.js';
 import { Icon } from '../components/Icon.js';
 import { Select } from '../components/Select.js';
 import { ActionsDropdown } from '../components/SpecMenu.js';
@@ -16,7 +16,7 @@ import { PickMenu } from './PickMenu.js';
 import { type Display, SCOPES, ago, type Scope, assigneesIn, boardChoices, boardRepos, boardToShow, connected, doneCount, pickedRepos, reposLabel, scopeCounts, scoped, statusesFor, taskGraph, untucked, workGoingOn } from './tasks-model.js';
 import { BoardMark, RepoStack, ShowingBoardProvider, useDeleteBoard } from './boards.js';
 import { useTaskFileDrop } from './use-task-drop.js';
-import { revealSubTasks, setTasksPrefs, useBoard, useSelfId, useSolo, useTaskActions, useTasksPrefs } from './use-tasks.js';
+import { revealSubTasks, setTasksPrefs, useBoard, usePipeline, useSelfId, useSolo, useTaskActions, useTasksPrefs } from './use-tasks.js';
 import t from './tasks.module.css';
 import { TrackerLogo } from './TrackerLogo.js';
 import g from '../components/graph/graph.module.css';
@@ -84,7 +84,8 @@ export function TasksView() {
   const tuck = useMemo(() => (prefs.display === 'graph' ? { shown: found, hidden: 0, tucked: [] } : untucked(found, prefs.opened, query)), [found, prefs.display, prefs.opened, query]);
   const issues = tuck.shown;
   const counts = useMemo(() => (project ? scopeCounts(board, project, who, selfId, Date.now(), picked) : { active: 0, backlog: 0, all: 0, archived: 0 }), [board, project, who, selfId, picked]);
-  const statuses = statusesFor(prefs.scope);
+  const pipeline = usePipeline(project);
+  const stages = useMemo(() => stagesFor(pipeline, statusesFor(prefs.scope)), [pipeline, prefs.scope]);
   const archive = prefs.scope === 'archived';
   // The Archive is a list: nothing in it moves or waits on anything.
   const display = archive ? 'list' : prefs.display;
@@ -241,6 +242,8 @@ export function TasksView() {
           items={[
             { label: several ? 'Repos on This Board…' : 'Board Settings…', icon: 'gear', onSelect: () => openSheet({ kind: 'task_board', boardId: here.id }) },
             { label: here.own ? 'About This Board…' : 'About This Project…', icon: 'book', onSelect: () => openSheet({ kind: 'project_context', projectId: here.id }) },
+            // A synced board follows its tracker's workflow: no pipeline of its own.
+            ...(sync ? [] : [{ label: 'Pipeline…', icon: 'columns' as const, onSelect: () => openSheet({ kind: 'task_pipeline', boardId: here.id }) }]),
             ...(here.own ? [] : [{ label: sync ? `${PROVIDER_INFO[sync.provider].label} Sync…` : 'Sync with Linear or Jira…', icon: 'refresh' as const, onSelect: () => openSheet({ kind: 'task_sync', projectId: here.id }) }]),
             ...(sync ? [{ label: 'Sync Now', disabled: Boolean(sync.again), onSelect: () => void act(() => api.syncNow(project)) }] : []),
             { label: 'Agent Opens a Task for Worktree Work', separate: true, checked: board.autoTasks, onSelect: () => void act(() => api.setAutoTasks(!board.autoTasks)) },
@@ -279,7 +282,7 @@ export function TasksView() {
             <Empty icon="task" title={query ? 'Nothing matches' : worktree ? 'Nothing from this worktree here' : who ? 'Nothing for them here' : 'Nothing here'} detail={query ? 'Try fewer words.' : SCOPES.find((s) => s.value === prefs.scope)?.hint} />
           )
         ) : display === 'board' ? (
-          <TaskBoard issues={issues} statuses={statuses} projectId={project} {...(newTask.projectId ? { repo: newTask.projectId } : {})} />
+          <TaskBoard issues={issues} stages={stages} pipeline={pipeline} projectId={project} {...(newTask.projectId ? { repo: newTask.projectId } : {})} />
         ) : display === 'graph' && !graph ? (
           <Empty icon="graph" title="Nothing waits on anything here" detail="Mark what blocks what, or add sub-tasks, on a task’s page: they show up here as a graph." />
         ) : display === 'graph' && graph ? (
@@ -289,7 +292,7 @@ export function TasksView() {
             </Suspense>
           </div>
         ) : (
-          <TaskList issues={issues} statuses={statuses} emptyGroups={prefs.scope === 'active' || prefs.scope === 'backlog'} projectId={project} {...(newTask.projectId ? { repo: newTask.projectId } : {})} archived={archive} />
+          <TaskList issues={issues} stages={stages} pipeline={pipeline} emptyGroups={prefs.scope === 'active' || prefs.scope === 'backlog'} projectId={project} {...(newTask.projectId ? { repo: newTask.projectId } : {})} archived={archive} />
         )}
       </div>
       </ShowingBoardProvider>

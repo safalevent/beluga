@@ -465,6 +465,7 @@ export const PHONE: Record<Method, Side> = {
   'board.setPrefix': 'mac',
   'board.createLabel': 'mac',
   'board.setContext': 'mac',
+  'board.setPipeline': 'mac',
   'board.removeLabel': 'mac',
   // Connecting a tracker is a key and settings: the Mac's.
   'board.syncTeams': 'mac',

@@ -98,6 +98,7 @@ export const BOARD_HANDLERS = {
   'board.setPrefix': (s, projectId, prefix) => needBoard(s).board.setPrefix(projectId, prefix),
   'board.createLabel': (s, projectId, label) => needBoard(s).board.createLabel(projectId, label),
   'board.removeLabel': (s, projectId, name) => needBoard(s).board.removeLabel(projectId, name),
+  'board.setPipeline': (s, boardId, stages) => needBoard(s).board.setPipeline(boardId, stages),
   'board.setContext': (s, projectId, text) => {
     const work = needBoard(s);
     work.board.setContext(projectId, text, work.me().name);

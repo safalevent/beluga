@@ -10,7 +10,7 @@ import { agentLabel, agentName } from '../shared/agent-label.js';
 import { waitingNote } from '../core/friend-share-people.js';
 import { criteria, tally } from '../core/board/criteria.js';
 import { OFFER_DETAIL, offerWords, waitingOn, waitingWords, workingOn, workingWords } from '../core/team/model.js';
-import { type Issue, STATUS_INFO, actorName, activityText, assigneeName, boardName, boardOf, byStatus, isArchived, isEpic, isOwnBoard, isStartable, isVisiting, issueById, progressOf as boardProgress, reposOf, showsOn } from '../core/board/model.js';
+import { type Issue, STATUS_INFO, stageName, stageOf, stagesOf, actorName, activityText, assigneeName, boardName, boardOf, byStatus, isArchived, isEpic, isOwnBoard, isStartable, isVisiting, issueById, progressOf as boardProgress, reposOf, showsOn } from '../core/board/model.js';
 import type { CcAgent } from '../core/claude-code/model.js';
 import type { PendingQuestion } from '../core/collab-store.js';
 import { chatsWithThreadsWorking } from '../core/threads/model.js';
@@ -1095,6 +1095,7 @@ function taskSummary(state: DomainState, i: Issue, listedOn?: string): TaskSumma
   // On a board of several repos: which one it runs in.
   const repo = reposOf(state.board, boardOf(i)).length > 1 ? state.projects.find((p) => p.id === i.projectId)?.name : undefined;
   const onBoard = listedOn && isVisiting(i, listedOn) ? boardName(state.board, boardOf(i), (id) => state.projects.find((p) => p.id === id)?.name) : undefined;
+  const stage = stageName(state.board, i);
   return {
     id: clip(i.id, 200),
     topic,
@@ -1112,6 +1113,7 @@ function taskSummary(state: DomainState, i: Issue, listedOn?: string): TaskSumma
     ...(epicKey ? { epicKey: clip(epicKey, 40) } : {}),
     ...(repo && !onBoard ? { repo: clip(repo, 200) } : {}),
     ...(onBoard ? { onBoard: clip(onBoard, 200) } : {}),
+    ...(stage !== STATUS_INFO[i.status].label ? { stage: clip(stage, 40) } : {}),
     ...(i.private ? { private: true as const } : {}),
     ...(held ? { needsChecks: held } : {}),
     updatedAt: Math.round(i.updatedAt),
@@ -1194,7 +1196,8 @@ export function taskPageView(state: DomainState, id: string, ctx?: ViewContext):
     })),
     ...(worktree ? { worktree: clip(worktree, 200) } : {}),
     ...(i.pr ? { pr: { number: i.pr.number, state: i.pr.state, title: clip(plainLine(i.pr.title, 300), 300), checks: i.pr.checks } } : {}),
-    moves: MOVES.filter((s) => s !== i.status).map((s) => ({ status: s, label: STATUS_INFO[s].label })),
+    // On a board's own pipeline: each status's first stage, by its name (the phone moves by status).
+    moves: MOVES.filter((s) => s !== i.status).map((s) => ({ status: s, label: clip(stageOf({ status: s }, stagesOf(state.board, boardOf(i))).name, 40) })),
     // Who works it (BLG-498), shown only (BLG-569): with a worktree on it, the agent and model running
     // there (changed in its conversation); else its own (none: your default). The list is for Start with….
     ...(live ? { agent: agentRefView(live) } : i.agent ? { agent: agentRefView(i.agent) } : {}),

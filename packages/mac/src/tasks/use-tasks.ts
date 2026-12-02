@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useSyncExternalStore } from 'react';
-import type { BoardState, Issue } from '@beluga/core/board/model.js';
+import { type BoardState, type Issue, type Stage, stagesOf } from '@beluga/core/board/model.js';
 import type { AppState, View } from '@beluga/core/store.js';
 import { findWorkspace } from '@beluga/ui/workspace-models.js';
 import { toast, useApi, useApp, useBeluga } from '../lib/beluga.js';
@@ -9,6 +9,8 @@ import { type Person, type TasksPrefs, fromV1TasksPrefs, isSolo, readTasksPrefs 
 /** What the Tasks screens share: the board, you, the people a task can be for, the view's prefs, and acting on tasks. */
 
 export const useBoard = (): BoardState => useApp((s) => s.board);
+/** A board's pipeline: its own stages, else the built-in one (a status each). */
+export const usePipeline = (boardId: string | undefined): readonly Stage[] => useApp((s) => stagesOf(s.board, boardId));
 export const useSelfId = (): string => useApp((s) => s.selfId);
 
 export function useSelf(): Person {

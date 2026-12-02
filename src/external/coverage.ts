@@ -389,6 +389,7 @@ export const EXTERNAL_ACCESS: Record<Method, ExternalAccess> = {
   'board.createLabel': 'covered',
   'board.removeLabel': 'covered',
   'board.setContext': 'covered',
+  'board.setPipeline': 'ui_only',
   'board.syncTeams': { refused: SECRET_VALUES },
   'board.syncConnect': { refused: SECRET_VALUES },
   'board.syncDisconnect': 'covered',

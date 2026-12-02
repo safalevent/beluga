@@ -1,5 +1,6 @@
 import { NewLabelSheet } from '../../tasks/NewLabelSheet.js';
 import { ProjectContextSheet } from '../../tasks/ProjectContextSheet.js';
+import { PipelineSheet } from '../../tasks/PipelineSheet.js';
 import { EnvironmentSheet, WorktreeEnvSheet } from '../EnvironmentSheet.js';
 import { NewTaskSheet } from '../../tasks/NewTaskSheet.js';
 import { BoardSheet } from '../../tasks/boards.js';
@@ -202,7 +203,7 @@ export function NativeSheets() {
     case 'share_project':
       return <ShareProjectSheet key={sheet.projectId} projectId={sheet.projectId} close={close} />;
     case 'new_task':
-      return <NewTaskSheet {...(sheet.boardId ? { boardId: sheet.boardId } : {})} {...(sheet.projectId ? { projectId: sheet.projectId } : {})} {...(sheet.status ? { status: sheet.status } : {})} {...(sheet.parent ? { parent: sheet.parent } : {})} close={close} />;
+      return <NewTaskSheet {...(sheet.boardId ? { boardId: sheet.boardId } : {})} {...(sheet.projectId ? { projectId: sheet.projectId } : {})} {...(sheet.status ? { status: sheet.status } : {})} {...(sheet.stage ? { stage: sheet.stage } : {})} {...(sheet.parent ? { parent: sheet.parent } : {})} close={close} />;
     case 'task_board':
       return <BoardSheet key={sheet.boardId ?? 'new'} {...(sheet.boardId ? { boardId: sheet.boardId } : {})} {...(sheet.repos ? { repos: sheet.repos } : {})} close={close} />;
     case 'new_label':
@@ -211,6 +212,8 @@ export function NativeSheets() {
       return <SyncSheet key={sheet.projectId} projectId={sheet.projectId} close={close} />;
     case 'project_context':
       return <ProjectContextSheet key={sheet.projectId} projectId={sheet.projectId} close={close} />;
+    case 'task_pipeline':
+      return <PipelineSheet key={sheet.boardId} boardId={sheet.boardId} close={close} />;
     case 'project_env':
       return <EnvironmentSheet key={sheet.projectId} projectId={sheet.projectId} {...(sheet.tab ? { tab: sheet.tab } : {})} close={close} />;
     case 'worktree_env':
