@@ -192,6 +192,8 @@ On Codex, a level below Full holds in the sandbox: your home is denied, your Cod
 
 Below Full, a run needs Claude or Codex. OpenCode, Copilot, Antigravity and other ACP agents read files without asking Beluga and have no sandbox of Beluga's, so they could reach your home and `.env` files. A launch or a message on one of them is refused (`level_denied`), and `beluga_capabilities` lists them as unavailable with the reason. At Full they run as your own chats do.
 
+`beluga_chat_launch`, `start_worktree` and `start_task` take an optional `model` and `effort` (low, medium, high, xhigh, max, or auto) for the agent they start. The model must be one that the chat's agent lists in `beluga_capabilities` (Claude also takes a full id, like `claude-opus-5-5`). Any other model is refused (`invalid_request`, with the models it has), and nothing is made. Left out, the chat gets your defaults, as a chat you start does. The pick stays on the chat, as the chat's model and effort menus would set it.
+
 The agent stays a separate name. Its grant goes with each run, so you see the label "Sent by", the strip with Stop, the activity list and the first-use notice. A friend sees the label on each request, also on `ask_agent` and `run_on_peer`, as "kay (via GrokBot)", and the friend's own rules apply. **Stop** and **Revoke** end its runs and its queued messages, and your own runs and other agents' runs go on. Each step reads the level again, so a lower level counts at the next step. No friend limit applies: no turn limit, no time limit and no limit on cards.
 
 The phone follows its own setting, as your own runs do: Off refuses, Ask shows a card, Use and Full run. Below level Full each action also shows a card.

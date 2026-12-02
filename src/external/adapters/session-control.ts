@@ -7,19 +7,33 @@ import { externalRequester } from '../../core/trust.js';
 import { ToolRefusal } from '../domain/decide.js';
 import { STANDALONE_CHATS } from '../domain/grant.js';
 import { needAllowedRuntime } from './runs.js';
-import type { AgentId, ChatControl, QuestionRef, RunReceipt, RunSnapshot } from '../ports/chat-control.js';
+import { runtimeStatuses } from '../../agent/runtime/registry.js';
+import type { AgentId, AgentPick, ChatControl, QuestionRef, RunReceipt, RunSnapshot } from '../ports/chat-control.js';
 
 const WS_PREFIX = 'ws:';
 const RUNS_KEPT = 1000;
 const NOT_YOURS = 'The run in this chat is not one this agent asked for, so it cannot stop it.';
 
 /** The control port over a daemon's session. Each run goes as `ext:<grant id>`: its own grant and name. */
-export function sessionControl(session: Session, opts: { readonly runCap?: (agentId: string) => number } = {}): ChatControl {
+export function sessionControl(session: Session, opts: { readonly runCap?: (agentId: string) => number; readonly modelsOf?: (runtime: string) => Promise<readonly ModelValue[] | undefined> } = {}): ChatControl {
   /** Which agent started each run, for the questions it may answer. */
   const runsBy = new Map<string, string>();
   /** Where each agent has worked since Beluga started: its first time in a project is worth telling you. */
   const usedProjects = new Set<string>();
   const channelOf = (chatId: string): string => `${WS_PREFIX}${chatId}`;
+  // Claude's models come from Claude Code (the state's); another runtime lists its own.
+  const modelsOf = opts.modelsOf ?? (async (runtime: string) => (runtime === CLAUDE ? session.store.getState().models : (await runtimeStatuses()).find((r) => r.id === runtime)?.models));
+  const checkPick = async (pick: AgentPick, runtime: string = session.agentRef.runtime): Promise<void> => {
+    if (!pick.model) return;
+    const known = (await modelsOf(runtime)) ?? [];
+    if (modelFits(pick.model, runtime, known)) return;
+    throw new ToolRefusal('invalid_request', `${runtime} has no model "${pick.model}". Use one of: ${known.slice(0, MODELS_SHOWN).map((m) => m.value).join(', ')} (beluga_capabilities lists them).`);
+  };
+  const applyPick = (chatId: string, pick: AgentPick): void => {
+    const manager = session.workspaces?.manager;
+    if (pick.model) manager?.setModel(chatId, pick.model);
+    if (pick.effort) manager?.setEffort(chatId, pick.effort === 'auto' ? null : pick.effort);
+  };
 
   /** Nothing is made or posted for a grant that has ended, card or no card. */
   const needLive = (by: AgentId): void => {
@@ -56,10 +70,13 @@ export function sessionControl(session: Session, opts: { readonly runCap?: (agen
     }] : []));
 
   return {
-    launch: async ({ by, projectId = STANDALONE_CHATS, message, strategy, baseRef, name, chatId, model, runtime }) => {
+    launch: async ({ by, projectId = STANDALONE_CHATS, message, strategy, baseRef, name, chatId, model, effort, runtime }) => {
       const ctl = session.workspaces;
       if (!ctl) throw new Error('This Beluga has no projects.');
       needLive(by);
+      const pick = { ...(model ? { model } : {}), ...(effort ? { effort } : {}) };
+      // Before anything is made: a wrong model leaves no worktree behind.
+      await checkPick(pick, strategy === 'existing_worktree' && chatId ? ctl.agentIn(channelOf(chatId))?.runtime : runtime);
       // A chat that exists is checked in deliver, on the runtime it has.
       if (strategy !== 'existing_worktree') needAllowedRuntime(session.host.externalLevel(externalRequester(by.id)), runtime ?? session.agentRef.runtime);
       if (!usedProjects.has(`${by.id} ${projectId}`)) {
@@ -79,9 +96,9 @@ export function sessionControl(session: Session, opts: { readonly runCap?: (agen
       if (made) {
         ctl.manager.setStartedBy(id, { id: by.id, name: by.name });
         if (agent && strategy === 'root') ctl.manager.setAgent(id, agent);
-        if (model) ctl.manager.setModel(id, model);
-        await ctl.refresh();
       }
+      applyPick(id, pick);
+      if (made) await ctl.refresh();
       return { chatId: id, ...deliver(by, id, message, 'auto') };
     },
     send: async ({ by, chatId, message, mode }) => deliver(by, chatId, message, mode),
@@ -90,6 +107,8 @@ export function sessionControl(session: Session, opts: { readonly runCap?: (agen
     rename: (chatId, name) => session.workspaces?.renameChat(chatId, name) ?? Promise.resolve(),
     startedBy: (chatId) => session.workspaces?.manager.find(chatId)?.startedByAgent?.id,
     questions: (agentId) => open().filter((q) => runsBy.get(q.runId) === agentId),
+    checkPick,
+    applyPick,
     answerQuestion: (agentId, questionId, answers) => {
       const question = open().find((q) => q.id === questionId && runsBy.get(q.runId) === agentId);
       if (!question) return false;
@@ -132,4 +151,20 @@ function statusOf(run: Extract<LogItem, { type: 'agent' }>): RunSnapshot['status
     default:
       return 'running';
   }
+}
+
+interface ModelValue {
+  readonly value: string;
+}
+
+const CLAUDE = 'claude';
+const MODELS_SHOWN = 12;
+
+/**
+ * A model the runtime lists. Claude Code also takes a full model id (claude-opus-5-5). A runtime that
+ * lists none (Claude Code not asked yet) can't be checked: its own run says if the model is wrong.
+ */
+export function modelFits(model: string, runtime: string, known: readonly ModelValue[]): boolean {
+  if (!known.length || known.some((m) => m.value === model)) return true;
+  return runtime === CLAUDE && /^claude-[a-z0-9.-]+(\[1m\])?$/.test(model);
 }

@@ -10,6 +10,7 @@ import type { ChatRead } from '../../ports/chat-read.js';
 import type { WorkspacePort } from '../../ports/workspace.js';
 import type { ExternalToolDef, Resolved } from '../mcp-tools.js';
 import { type Run, adapt, call } from './adapt.js';
+import { PICK_SHAPE, pickOf } from './control.js';
 import { DATA_NOTICE, chatInScope, untrusted } from './read.js';
 import { THIS_COMPUTER } from '../../../shared/assistant.js';
 
@@ -82,10 +83,12 @@ export function workspaceTools(reads: ChatRead, port: WorkspacePort, control: Ch
         message: z.string().min(1).max(MESSAGE_MAX).describe('The first message: the task, complete and self-contained.'),
         name: z.string().min(1).max(60).optional().describe('A short branch-style name. Left out, the message names it.'),
         baseRef: z.string().max(200).optional(),
+        ...PICK_SHAPE,
       },
       resolve: (args, grant) => projectTarget(args.project, grant),
       run: (args, grant) =>
         control.launch({
+          ...pickOf(args),
           by: agent(grant),
           projectId: projectOf(args.project)!.id,
           message: args.message as string,
@@ -97,14 +100,19 @@ export function workspaceTools(reads: ChatRead, port: WorkspacePort, control: Ch
     {
       name: 'start_task',
       description: 'Start a task from the board: a worktree of its own, with an agent carrying it through as this agent. The result acknowledges the start: use beluga_chat_wait for how it ends.',
-      inputSchema: { key: z.string().min(2).max(40).describe('The task\'s key, like BOB-12.') },
+      inputSchema: { key: z.string().min(2).max(40).describe('The task\'s key, like BOB-12.'), ...PICK_SHAPE },
       resolve: (args, grant) => {
         const task = port.task(String(args.key));
         return task ? { target: `task:${task.key}`, inScope: has(grant, task.projectId) } : { denial: 'not_found', message: 'No such task.' };
       },
       run: async (args, grant) => {
         const by = agent(grant);
+        const pick = pickOf(args);
+        const picked = Object.keys(pick).length > 0;
+        // Before the worktree is made, on the agent the task names: a wrong model leaves nothing behind.
+        if (picked) await control.checkPick(pick, port.task(String(args.key))?.runtime);
         const { chatId, message } = await port.startTask(String(args.key), by);
+        if (picked) control.applyPick(chatId, pick);
         return { chatId, ...(await control.send({ by, chatId, message, mode: 'auto' })) };
       },
     },

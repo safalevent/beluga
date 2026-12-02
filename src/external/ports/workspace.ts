@@ -19,7 +19,8 @@ export interface WorkspacePort {
   /** A worktree, archived or not. Not a chat, and not a main folder. */
   worktree(ref: string): WorktreeRef | undefined;
   /** A task an agent can see, by its key. */
-  task(key: string): { readonly key: string; readonly projectId: string } | undefined;
+  /** runtime: the agent the task names to work it, when it names one. */
+  task(key: string): { readonly key: string; readonly projectId: string; readonly runtime?: string } | undefined;
   /** Makes the task's worktree, marked as this agent's. → its chat and what its first message says. */
   startTask(key: string, by: AgentId): Promise<{ readonly chatId: string; readonly message: string }>;
   /** A plan with no run: the agent writes its draft. */

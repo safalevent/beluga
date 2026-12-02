@@ -1,7 +1,8 @@
 import { z } from 'zod';
 import { ToolRefusal } from '../../domain/decide.js';
 import { reachesProject, type Grant } from '../../domain/grant.js';
-import type { ChatControl, RunSnapshot, WorkspaceStrategy } from '../../ports/chat-control.js';
+import { EFFORTS, type Effort } from '../../../shared/settings-schema.js';
+import type { AgentPick, ChatControl, RunSnapshot, WorkspaceStrategy } from '../../ports/chat-control.js';
 import type { ChatRead } from '../../ports/chat-read.js';
 import type { ExternalToolDef, Resolved } from '../mcp-tools.js';
 import { DATA_NOTICE, chatInScope, untrusted } from './read.js';
@@ -18,6 +19,14 @@ const WAIT_DEFAULT_MS = 30_000;
 const WAIT_MAX_MS = 120_000;
 const WAIT_POLL_MS = 200;
 const RETRIES_KEPT = 500;
+
+/** The model and effort a tool that starts an agent takes. Left out: as a person's start would be. */
+export const PICK_SHAPE = {
+  model: z.string().min(1).max(100).optional().describe('The model the agent runs, a value from beluga_capabilities. Left out: the default.'),
+  effort: z.enum([...EFFORTS, 'auto']).optional().describe('How hard the agent thinks. auto: the agent decides. Left out: the default.'),
+};
+/** The pick in a tool's arguments, with what was left out left out. */
+export const pickOf = (args: Record<string, unknown>): AgentPick => ({ ...(args.model ? { model: args.model as string } : {}), ...(args.effort ? { effort: args.effort as Effort | 'auto' } : {}) });
 
 const clientRequestId = z.string().min(1).max(128).optional().describe('The same id on a retry returns the first result and starts no new work.');
 /** A launch with no project, until the chat exists: not a `chat:` target, as there is no chat to show on its card. */
@@ -58,7 +67,7 @@ export function controlTools(reads: ChatRead, control: ChatControl, opts: { read
         workspaceStrategy: z.enum(['root', 'worktree', 'existing_worktree']).optional(),
         baseRef: z.string().max(200).optional(),
         chat: z.string().max(300).optional(),
-        model: z.string().max(100).optional(),
+        ...PICK_SHAPE,
         agent: z.string().max(40).optional().describe('A runtime from beluga_capabilities.'),
         clientRequestId,
       },
@@ -85,7 +94,7 @@ export function controlTools(reads: ChatRead, control: ChatControl, opts: { read
             strategy: (args.workspaceStrategy as WorkspaceStrategy | undefined) ?? (project ? 'worktree' : 'root'),
             ...(args.baseRef ? { baseRef: args.baseRef as string } : {}),
             ...(args.chat ? { chatId: args.chat as string } : {}),
-            ...(args.model ? { model: args.model as string } : {}),
+            ...pickOf(args),
             ...(args.agent ? { runtime: args.agent as string } : {}),
           });
         }),

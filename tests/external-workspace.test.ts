@@ -13,7 +13,7 @@ import { PlansWork } from '../src/core/plans/work.js';
 import { Store, initialState } from '../src/core/store.js';
 import type { WorkspaceController } from '../src/core/workspace-controller.js';
 import { workspaceTools } from '../src/external/adapters/tools/workspace.js';
-import type { Level } from '../src/external/domain/decide.js';
+import { ToolRefusal, type Level } from '../src/external/domain/decide.js';
 import { WORKSPACE_TOOLS } from '../src/external/domain/tools.js';
 import type { ChatControl } from '../src/external/ports/chat-control.js';
 import type { ChatRead, ChatRef } from '../src/external/ports/chat-read.js';
@@ -227,6 +227,23 @@ describe('worktree, merge and phone look tools', () => {
     expect(await call(c, 'start_task', { key: 'BOB-1' })).toMatchObject({ chatId: 'w9', delivery: 'started' });
     expect(control.send).toHaveBeenCalledWith(expect.objectContaining({ by: expect.objectContaining({ name: 'GrokBot' }), chatId: 'w9', message: 'Work on BOB-1.' }));
     expect(await call(c, 'start_task', { key: 'THEIR-1' })).toMatchObject({ error: 'project_denied' });
+  });
+
+  it('start_task checks a model before the worktree is made and puts it on the task\'s chat', async () => {
+    const c = await connect();
+    const order: string[] = [];
+    control.checkPick = vi.fn(async () => void order.push('check'));
+    control.applyPick = vi.fn(() => void order.push('apply'));
+    vi.mocked(port.startTask).mockImplementationOnce(async () => (order.push('start'), { chatId: 'w9', message: 'Work on BOB-1.' }));
+    await call(c, 'start_task', { key: 'BOB-1', model: 'opus', effort: 'low' });
+    expect(order).toEqual(['check', 'start', 'apply']);
+    expect(control.applyPick).toHaveBeenCalledWith('w9', { model: 'opus', effort: 'low' });
+    control.checkPick = vi.fn(async () => {
+      throw new ToolRefusal('invalid_request', 'claude has no model "nope".');
+    });
+    vi.mocked(port.startTask).mockClear();
+    expect(await call(c, 'start_task', { key: 'BOB-1', model: 'nope' })).toMatchObject({ error: 'invalid_request' });
+    expect(port.startTask).not.toHaveBeenCalled();
   });
 
   it('start_plan is a state write and returns its id', async () => {
