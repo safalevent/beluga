@@ -11,12 +11,14 @@ export interface WorktreeRef {
   readonly projectId: string;
   readonly name: string;
   readonly archived: boolean;
+  /** A chat archives and restores as a worktree does, but has no branch to merge. */
+  readonly kind: 'worktree' | 'chat';
 }
 
 export type MergeOutcome = { readonly merged: true } | { readonly merged: false; readonly reason: string; readonly files: readonly string[] };
 
 export interface WorkspacePort {
-  /** A worktree, archived or not. Not a chat, and not a main folder. */
+  /** A worktree or a chat, archived or not. Never a main folder. */
   worktree(ref: string): WorktreeRef | undefined;
   /** A task an agent can see, by its key. */
   task(key: string): { readonly key: string; readonly projectId: string } | undefined;
