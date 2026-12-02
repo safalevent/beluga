@@ -78,7 +78,7 @@ On Codex an agent's run at Full trust has the row "Your own run". Below Full tru
 - **A hosted agent's service holds the access.** Whoever runs that service, or steals from it, can do what you gave it. The sign-in page says so. Limits, suspension and the audit log bound the damage. They do not prevent it.
 - **Cloudflare carries the traffic of a public address** and can see it. Tailscale Serve stays on your tailnet.
 
-**What each level allows.** A person answers `ask`. `ask-once` is the same, with no Always. Everything also needs the project or chat to be in the grant. The table is the same on every route.
+**What each level allows.** A person answers `ask`. `ask-once` is the same, with no Always. `ask-project` is the same, and its Always holds for that one project until Beluga quits. Everything also needs the project or chat to be in the grant. The table is the same on every route, but `ask-project` is `ask-once` on a remote grant.
 
 <!-- external-decision-table -->
 | Operation | Blocked | Ask each time | Trusted | Full trust |
@@ -91,7 +91,8 @@ On Codex an agent's run at Full trust has the row "Your own run". Below Full tru
 | Change a file that runs code later | deny | ask-once | ask-once | allow |
 | Board, sentinel, dashboard or plan changes | deny | ask | ask | allow |
 | Reach people | deny | ask | ask | allow |
-| Delete, archive or merge | deny | ask-once | ask-once | ask-once |
+| Delete a sentinel, dashboard or runs | deny | ask-once | ask-once | ask-once |
+| Archive or merge a worktree | deny | ask-once | ask-once | ask-project |
 | What was only a person's: trust, invites, settings, approving a plan, turning a sentinel on | deny | ask-once | ask-once | ask-once |
 | Secret files (`.env`, keys) | deny | deny | deny | deny |
 | Human-only operations | deny | deny | deny | deny |

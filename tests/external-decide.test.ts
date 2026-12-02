@@ -15,6 +15,7 @@ const EXPECTED: Readonly<Record<OperationClass, readonly [blocked: Outcome, ask:
   state_write: ['deny', 'ask', 'ask', 'allow'],
   reach_people: ['deny', 'ask', 'ask', 'allow'],
   destructive: ['deny', 'ask-once', 'ask-once', 'ask-once'],
+  worktree_end: ['deny', 'ask-once', 'ask-once', 'ask-project'],
   gated: ['deny', 'ask-once', 'ask-once', 'ask-once'],
   secret_file: ['deny', 'deny', 'deny', 'deny'],
   human_only: ['deny', 'deny', 'deny', 'deny'],
@@ -25,11 +26,20 @@ const LEVEL_COLUMN: Readonly<Record<Level, 0 | 1 | 2 | 3>> = { blocked: 0, ask: 
 const cases = OPERATION_CLASSES.flatMap((operation) => LEVELS.map((level) => ({ operation, level, want: EXPECTED[operation][LEVEL_COLUMN[level]] })));
 
 describe('decide', () => {
-  it.each(cases)('$operation at $level is $want, on any route', ({ operation, level, want }) => {
+  it.each(cases)('$operation at $level is $want, on a local route', ({ operation, level, want }) => {
     expect(decide({ operation, level, inScope: true }).outcome).toBe(want);
   });
 
-  it('at full, delete and merge still ask once, and secret files and human-only work stay refused', () => {
+  it('on a remote route, the same table but merge and archive at full ask once', () => {
+    for (const { operation, level, want } of cases) expect(decide({ operation, level, inScope: true, route: 'remote' }).outcome).toBe(want === 'ask-project' ? 'ask-once' : want);
+  });
+
+  it('merge and archive at local full: Always for this project, and only inside the grant', () => {
+    expect(decide({ operation: 'worktree_end', level: 'full', inScope: true, route: 'local' })).toEqual({ outcome: 'ask-project' });
+    expect(decide({ operation: 'worktree_end', level: 'full', inScope: false, route: 'local' })).toEqual({ outcome: 'deny', denial: 'project_denied' });
+  });
+
+  it('at full, delete still asks once, and secret files and human-only work stay refused', () => {
     expect(decide({ operation: 'destructive', level: 'full', inScope: true })).toEqual({ outcome: 'ask-once' });
     expect(decide({ operation: 'secret_file', level: 'full', inScope: true })).toEqual({ outcome: 'deny', denial: 'capability_denied' });
     expect(decide({ operation: 'human_only', level: 'full', inScope: true })).toEqual({ outcome: 'deny', denial: 'needs_person' });
@@ -98,8 +108,8 @@ describe('the domain', () => {
 describe('docs/security.md', () => {
   it('shows the decision table as the code decides it', () => {
     const doc = readFileSync(new URL('../docs/security.md', import.meta.url), 'utf8');
-    const table = /<!-- external-decision-table -->\n([\s\S]*?)<!-- \/external-decision-table -->/.exec(doc)![1]!;
-    const rows = table.trim().split('\n').slice(2).map((line) => line.split('|').slice(2, 6).map((c) => c.trim()));
+    const table = /<!-- external-decision-table -->\r?\n([\s\S]*?)<!-- \/external-decision-table -->/.exec(doc)![1]!;
+    const rows = table.trim().split(/\r?\n/).slice(2).map((line) => line.split('|').slice(2, 6).map((c) => c.trim()));
     const want = OPERATION_CLASSES.map((operation) => (['blocked', 'ask', 'trusted', 'full'] as const).map((level) => decide({ operation, level, inScope: true }).outcome));
     expect(rows).toEqual(want);
   });

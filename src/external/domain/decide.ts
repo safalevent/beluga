@@ -26,8 +26,10 @@ export const OPERATION_CLASSES = [
   'state_write',
   /** A request to a person or their agent, or a message that other people read. */
   'reach_people',
-  /** Delete or archive (sentinel, dashboard, runs, worktree), merge. */
+  /** Delete (sentinel, dashboard, runs). */
   'destructive',
+  /** Merge or archive a worktree: at local full, Always holds for its project (B2-13). */
+  'worktree_end',
   /** What was only a person's: one card at every level (BLG-244). */
   'gated',
   /** .env, keys. */
@@ -37,8 +39,8 @@ export const OPERATION_CLASSES = [
 ] as const;
 export type OperationClass = (typeof OPERATION_CLASSES)[number];
 
-/** ask: the owner sees a card. ask-once: the same card, with no Always. */
-export const OUTCOMES = ['allow', 'ask', 'ask-once', 'deny'] as const;
+/** ask: the owner sees a card. ask-once: the same card, with no Always. ask-project: the card's Always holds for this one project. */
+export const OUTCOMES = ['allow', 'ask', 'ask-once', 'deny', 'ask-project'] as const;
 export type Outcome = (typeof OUTCOMES)[number];
 
 export const DENIALS = ['capability_denied', 'level_denied', 'project_denied', 'needs_person', 'declined', 'not_found', 'not_sendable', 'not_interruptible', 'invalid_request', 'grant_gone', 'rate_limited', 'grant_suspended', 'waiting_for_owner'] as const;
@@ -58,6 +60,8 @@ export interface DecideInput {
   readonly level: Level;
   /** The project or chat it touches is one the grant covers. */
   readonly inScope: boolean;
+  /** Default local. Only a local grant gets ask-project: on a remote one it is ask-once. */
+  readonly route?: Route;
 }
 
 const TABLE: Readonly<Record<OperationClass, Readonly<Record<Level, Outcome>>>> = {
@@ -70,6 +74,7 @@ const TABLE: Readonly<Record<OperationClass, Readonly<Record<Level, Outcome>>>> 
   state_write: { blocked: 'deny', ask: 'ask', trusted: 'ask', full: 'allow' },
   reach_people: { blocked: 'deny', ask: 'ask', trusted: 'ask', full: 'allow' },
   destructive: { blocked: 'deny', ask: 'ask-once', trusted: 'ask-once', full: 'ask-once' },
+  worktree_end: { blocked: 'deny', ask: 'ask-once', trusted: 'ask-once', full: 'ask-project' },
   // What was only a person's until the owner chose a card for each (BLG-244): one card, at every level.
   gated: { blocked: 'deny', ask: 'ask-once', trusted: 'ask-once', full: 'ask-once' },
   secret_file: { blocked: 'deny', ask: 'deny', trusted: 'deny', full: 'deny' },
@@ -79,11 +84,12 @@ const TABLE: Readonly<Record<OperationClass, Readonly<Record<Level, Outcome>>>> 
 /** Why a class is denied whatever the level; anything else is denied by its level. */
 const CLASS_DENIAL: Partial<Readonly<Record<OperationClass, Denial>>> = { secret_file: 'capability_denied', human_only: 'needs_person' };
 
-/** The same table on every route: what a route may hold is settled when a grant is made (canHold). */
-export function decide({ operation, level, inScope }: DecideInput): Decision {
+/** The same table on every route, but for ask-project: what a route may hold is settled when a grant is made (canHold). */
+export function decide({ operation, level, inScope, route = 'local' }: DecideInput): Decision {
   const outcome = TABLE[operation][level];
   if (outcome === 'deny') return deny(CLASS_DENIAL[operation] ?? 'level_denied');
-  return inScope ? { outcome } : deny('project_denied');
+  if (!inScope) return deny('project_denied');
+  return { outcome: outcome === 'ask-project' && route !== 'local' ? 'ask-once' : outcome };
 }
 
 /** A remote grant holds full only by the explicit choice its code carried. A file edited by hand has no such choice. */

@@ -3,7 +3,7 @@ import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import { asActingAgent } from '../../core/acting-agent.js';
-import { decide, type Denial, type OperationClass, ToolRefusal } from '../domain/decide.js';
+import { decide, type Denial, type OperationClass, type Outcome, ToolRefusal } from '../domain/decide.js';
 import type { Grant } from '../domain/grant.js';
 import { boundedText, CARD_ANSWER_KEEP_MS, CARD_WAIT_MS, LIMITS, WAITING_INSTRUCTIONS } from '../domain/limits.js';
 import { type ExternalTool, TOOL_ACCESS } from '../domain/tools.js';
@@ -20,7 +20,7 @@ import { scrubbed } from './tools/read.js';
 /** What a call acts on, once its arguments are checked against what exists. */
 export type Resolved =
   /** `target`: the resolved id ("chat:abc"), empty when it touches no one thing. */
-  | { readonly target: string; readonly inScope: boolean; /** A chat this agent didn't start: at level ask, each call has a card with no Always. */ readonly foreign?: boolean; /** A setting of yours wants a card here, at every level. */ readonly mustAsk?: boolean; /** What its card shows, when the target alone doesn't say. */ readonly detail?: string; /** What the card says the agent wants, in plain words. */ readonly wants?: string }
+  | { readonly target: string; readonly inScope: boolean; /** A chat this agent didn't start: at level ask, each call has a card with no Always. */ readonly foreign?: boolean; /** A setting of yours wants a card here, at every level. */ readonly mustAsk?: boolean; /** What its card shows, when the target alone doesn't say. */ readonly detail?: string; /** What the card says the agent wants, in plain words. */ readonly wants?: string; /** The project it acts in: what an ask-project Always holds for. */ readonly project?: { readonly id: string; readonly name: string } }
   | { readonly denial: Denial; readonly message: string };
 
 /** A result with more than data in it, like a picture. */
@@ -147,9 +147,9 @@ function handOver(def: ExternalToolDef, args: Record<string, unknown>, grant: Gr
 async function gatedCall(def: ExternalToolDef, args: Record<string, unknown>, grant: Grant, deps: ToolDeps): Promise<CallToolResult> {
   const started = deps.now();
   const operation: OperationClass = TOOL_ACCESS[def.name];
-  const record = (target: string, decision: 'allow' | 'ask' | 'ask-once' | 'deny', decidedBy: 'rule' | 'person', result: 'ok' | 'error' | Denial): void =>
+  const record = (target: string, decision: Outcome, decidedBy: 'rule' | 'person', result: 'ok' | 'error' | Denial): void =>
     deps.audit.append({ agent: grant.name, agentId: grant.id, tool: def.name, class: operation, target, decision, decidedBy, result, durationMs: deps.now() - started, args: def.auditArgs?.(args) ?? args, summary: `${def.name} (${operation})${def.auditNote ? `: ${def.auditNote(args)}` : ''}` });
-  const refuse = (target: string, denial: Denial, message: string, decidedBy: 'rule' | 'person' = 'rule', decision: 'ask' | 'ask-once' | 'deny' = 'deny'): CallToolResult => {
+  const refuse = (target: string, denial: Denial, message: string, decidedBy: 'rule' | 'person' = 'rule', decision: Exclude<Outcome, 'allow'> = 'deny'): CallToolResult => {
     record(target, decision, decidedBy, denial);
     deps.denied?.(grant, denial);
     return errorResult(denial, message);
@@ -162,15 +162,17 @@ async function gatedCall(def: ExternalToolDef, args: Record<string, unknown>, gr
   const resolved = safeResolve(def, args, grant);
   if ('denial' in resolved) return refuse('', resolved.denial, resolved.message);
   const { target } = resolved;
-  const decided = decide({ operation, level: grant.level, inScope: resolved.inScope });
+  const decided = decide({ operation, level: grant.level, inScope: resolved.inScope, route: grant.route });
   if (decided.outcome === 'deny') return refuse(target, decided.denial, 'That is outside the projects this agent was given.');
-  const decision = (resolved.foreign && grant.level === 'ask') || resolved.mustAsk ? { outcome: 'ask-once' as const } : decided;
+  const decision = (resolved.foreign && grant.level === 'ask') || resolved.mustAsk || (decided.outcome === 'ask-project' && !resolved.project) ? { outcome: 'ask-once' as const } : decided;
 
   let decidedBy: 'rule' | 'person' = 'rule';
-  const key = `${grant.id} ${def.name}`;
-  if (decision.outcome !== 'allow' && !(decision.outcome === 'ask' && deps.always.has(key))) {
+  const perProject = decision.outcome === 'ask-project' ? resolved.project : undefined;
+  const key = perProject ? `${grant.id} ${def.name} project:${perProject.id}` : `${grant.id} ${def.name}`;
+  if (decision.outcome !== 'allow' && !((decision.outcome === 'ask' || perProject) && deps.always.has(key))) {
     const once = decision.outcome === 'ask-once';
-    const ask = (signal: AbortSignal): Promise<AskAnswer> => deps.ask(`${grant.name} wants to ${resolved.wants ?? `use ${def.name}`}`, resolved.detail ?? cardDetail(target, args), once, { agentId: grant.id, agent: grant.name, ...(target.startsWith(CHAT_TARGET) ? { chatId: target.slice(CHAT_TARGET.length) } : {}) }, signal).catch(() => 'no' as const);
+    const always = perProject ? ` (Always: for ${perProject.name}, until Beluga quits)` : '';
+    const ask = (signal: AbortSignal): Promise<AskAnswer> => deps.ask(`${grant.name} wants to ${resolved.wants ?? `use ${def.name}`}${always}`, resolved.detail ?? cardDetail(target, args), once, { agentId: grant.id, agent: grant.name, ...(target.startsWith(CHAT_TARGET) ? { chatId: target.slice(CHAT_TARGET.length) } : {}) }, signal).catch(() => 'no' as const);
     const answer = await cardAnswer(`${grant.id} ${def.name} ${argumentsKey(args)}`, target ? `${grant.id} ${def.name} ${target}` : '', ask, deps);
     if (answer === 'waiting') return refuse(target, 'waiting_for_owner', WAITING, 'rule', decision.outcome);
     // No person's no: it doesn't count toward a suspension.

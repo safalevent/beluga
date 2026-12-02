@@ -185,7 +185,8 @@ describe('beluga_find and beluga_call', () => {
       } else {
         expect(out.error).toBe('declined');
         expect(f.ran).not.toHaveBeenCalled();
-        expect(f.cards).toEqual([{ title: `GrokBot wants to use ${name}`, once: rule.outcome === 'ask-once' }]);
+        // A stub names no project, so ask-project has no Always to offer: it asks once.
+        expect(f.cards).toEqual([{ title: `GrokBot wants to use ${name}`, once: rule.outcome === 'ask-once' || rule.outcome === 'ask-project' }]);
       }
     });
   });

@@ -88,8 +88,8 @@ describe('worktree, merge and phone look tools', () => {
     rmSync(dir, { recursive: true, force: true });
   });
 
-  const connect = async (level: Level = 'full'): Promise<Client> => {
-    const { token } = service.grants.create({ name: 'GrokBot', clientId: 'c', redirectHost: '127.0.0.1', route: 'local', level, projects: ['p1'], expiresAt: Date.now() + 60_000 });
+  const connect = async (level: Level = 'full', projects = ['p1'], route: 'local' | 'remote' = 'local'): Promise<Client> => {
+    const { token } = service.grants.create({ name: 'GrokBot', clientId: 'c', redirectHost: '127.0.0.1', route, level, projects, expiresAt: Date.now() + 60_000, ...(route === 'remote' ? { allowRemoteFull: true } : {}) });
     await client?.close();
     client = new Client({ name: 'workspace-test', version: '1' });
     await client.connect(new StreamableHTTPClientTransport(new URL(service.status().url!), { requestInit: { headers: { authorization: `Bearer ${token}` } } }));
@@ -134,7 +134,7 @@ describe('worktree, merge and phone look tools', () => {
     expect(cards).toHaveLength(before);
   });
 
-  it.each(['ask', 'trusted', 'full'] as const)('at %s, merge asks once, with no Always', async (level) => {
+  it.each(['ask', 'trusted'] as const)('at %s, merge asks once, with no Always', async (level) => {
     const c = await connect(level);
     answer = 'no';
     expect(await call(c, 'merge_worktree', { worktree: 'w1' })).toMatchObject({ error: 'declined' });
@@ -153,13 +153,36 @@ describe('worktree, merge and phone look tools', () => {
     expect(await call(await connect(), 'merge_worktree', { worktree: 'w1' })).toEqual({ merged: false, reason: 'conflict', files: ['a.ts'] });
   });
 
-  it.each(['ask', 'trusted', 'full'] as const)('at %s, archive asks once', async (level) => {
+  it.each(['ask', 'trusted'] as const)('at %s, archive asks once', async (level) => {
     const c = await connect(level);
     answer = 'always';
     await call(c, 'archive_worktree', { worktree: 'w1' });
     await call(c, 'archive_worktree', { worktree: 'w1' });
     expect(cards.map((x) => x.once)).toEqual([true, true]);
     expect(port.archive).toHaveBeenCalledTimes(2);
+  });
+
+  it.each(['merge_worktree', 'archive_worktree'] as const)('at local full, %s offers Always for this project, and it holds only there', async (tool) => {
+    const c = await connect('full', ['p1', 'p2']);
+    answer = 'yes';
+    await call(c, tool, { worktree: 'w1' });
+    await call(c, tool, { worktree: 'w1' });
+    expect(cards).toHaveLength(2);
+    expect(cards[0]).toMatchObject({ once: false, title: expect.stringContaining('Always: for api') });
+    answer = 'always';
+    await call(c, tool, { worktree: 'w1' });
+    await call(c, tool, { worktree: 'w1' });
+    expect(cards).toHaveLength(3);
+    await call(c, tool, { worktree: 't1' });
+    expect(cards).toHaveLength(4);
+    expect(cards[3]!.title).toContain('Always: for other');
+  });
+
+  it('at remote full, merge and archive ask once, with no Always', async () => {
+    const c = await connect('full', ['p1'], 'remote');
+    answer = 'always';
+    for (const tool of ['merge_worktree', 'archive_worktree', 'merge_worktree']) await call(c, tool, { worktree: 'w1' });
+    expect(cards.map((x) => x.once)).toEqual([true, true, true]);
   });
 
   it('restore brings back an archived worktree, and only one', async () => {
