@@ -1906,6 +1906,13 @@ export class WorkspaceController {
     this.deps.askClaude(REVIEW_PROMPT, `${WS_PREFIX}${id}`);
   }
 
+  /** The project's own last steps (beluga.json planDone "agent", B2-11), done by this worktree's agent. */
+  askClaudeToFinish(id: string, steps: string): void {
+    const ws = this.deps.manager.find(id);
+    this.open(id);
+    this.deps.askClaude(`This worktree's work is ready on the branch ${ws?.branch ?? 'here'}. Do what this project does next, as its beluga.json says:\n\n${steps}`, `${WS_PREFIX}${id}`);
+  }
+
   /** A workspace's scratch folder and what's in it, newest first (nothing when it's gone). */
   async scratch(id: string): Promise<{ root: string; dir: string; files: ScratchFile[]; total?: ScratchTotal } | undefined> {
     const ws = this.deps.manager.find(id);

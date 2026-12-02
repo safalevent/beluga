@@ -377,6 +377,7 @@ Columns: **Core** is the API method or intent it uses; **Mac** is where you find
 | `workspaces.ports` | – the ports a worktree's servers listen on, for forwarding a computer's to this Mac (the Ports tab is BLG-802) |
 | `workspaces.askClaudeToReview` | ✓ |
 | `workspaces.askClaudeToMerge` | ✓ |
+| `workspaces.finish` | ✓ the branch control's lead step when Project Settings › When a plan is ready is Move its tasks (Move Task to In Review/Done) or Ask the agent (Ask Your Agent to Finish…); Merge into main here makes Merge into main Here… lead instead of Create PR (B2-11); the phone's branch step `finish` |
 | `workspaces.compact` | ✓ |
 | `workspaces.openInFinder` | ✓ |
 | `workspaces.setGroup` | ✓ |
