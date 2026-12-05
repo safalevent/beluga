@@ -685,6 +685,7 @@ export const EXTERNAL_ACCESS: Record<Method, ExternalAccess> = {
   'projects.copyChoice': { refused: NO_TOOL },
   'projects.setCopy': { refused: NO_TOOL },
   'projects.setGitPlace': { refused: NO_TOOL },
+  'projects.plasticToAdd': 'ui_only',
   'projects.openDevDrive': { refused: NO_TOOL },
   'projects.devDriveChat': { refused: NO_TOOL },
   'projects.myRepos': { refused: NO_TOOL },
