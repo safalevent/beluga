@@ -111,9 +111,18 @@ export function onGitHub(state: Pick<DomainState, 'projects' | 'gh'>, ws: Pick<W
   const project = state.projects.find((p) => p.id === ws.projectId);
   const sync = project?.sync;
   // A Plastic project with no git remote merges into main here, then checks in to Plastic (B2-2).
-  if (project?.plastic && !sync?.upstream) return false;
+  if (project && onPlastic(project)) return false;
   return state.gh !== false && (!sync || Boolean(sync.upstream));
 }
+
+/** Shared on Plastic, not on a git remote (B2-2): its main folder is a Plastic workspace and git has no upstream. A project with both keeps git's flows. */
+export const onPlastic = (p: { readonly plastic?: unknown; readonly sync?: Pick<ProjectSync, 'upstream'> }): boolean => Boolean(p.plastic) && !p.sync?.upstream;
+
+/** The worktree's project is shared on Plastic only: no PR to ask for, it merges into main here. */
+export const plasticOnly = (state: Pick<DomainState, 'projects'>, ws: Pick<Workspace, 'projectId'>): boolean => {
+  const project = state.projects.find((p) => p.id === ws.projectId);
+  return Boolean(project && onPlastic(project));
+};
 
 const plural = (n: number, word: string): string => `${n} ${word}${n === 1 ? '' : 's'}`;
 

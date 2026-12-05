@@ -1,6 +1,7 @@
 import { type LandResult, landOnto } from './land.js';
 import { type MergePreview, mergePreview } from './merge-preview.js';
 import { createHash, randomUUID } from 'node:crypto';
+import { onPlastic } from '../core/branch-state.js';
 import { systemOpen } from '../core/os-open.js';
 import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync } from 'node:fs';
 import os from 'node:os';
@@ -184,7 +185,9 @@ export class WorkspaceManager {
   /** The prefix a new branch here really gets: on a Plastic project, one Plastic level (B2-3). */
   private prefixFor(root: string): string {
     const prefix = this.branchPrefix(root);
-    return isPlasticWorkspace(root) ? plasticPrefix(prefix) : prefix;
+    const project = this.projects.find((p) => p.root === root);
+    // Shared on Plastic (not a GitHub project that also has a Plastic workspace); before the first refresh, its .plastic folder says.
+    return (project ? onPlastic(project) : isPlasticWorkspace(root)) ? plasticPrefix(prefix) : prefix;
   }
 
   constructor(

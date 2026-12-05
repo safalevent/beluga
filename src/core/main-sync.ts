@@ -1,5 +1,6 @@
 import { plasticSyncPrompt, syncForkPrompt, syncMainPrompt, syncWorktreePrompt } from '../agent/sync-main.js';
 import { createHash } from 'node:crypto';
+import { onPlastic } from './branch-state.js';
 import path from 'node:path';
 import { conflictedFiles, tryGit } from '../workspaces/git.js';
 import { type ForkOf, type GhRunner, type GitHubInfo, type GitHubRepo, fetchFork, fetchGitHubInfo, ghHosts, mergeUpstream, parseGitHubRemote, runGh } from '../workspaces/github.js';
@@ -83,7 +84,7 @@ export type ForkSyncOutcome =
 const plural = (n: number, word: string): string => `${n} ${word}${n === 1 ? '' : 's'}`;
 
 /** Plastic is where this project's main is shared (a Plastic workspace with no git remote of its own). */
-export const onPlastic = (p: Pick<Project, 'plastic' | 'sync'>): boolean => Boolean(p.plastic) && !p.sync?.upstream;
+export { onPlastic };
 
 export class MainSync {
   private timer?: NodeJS.Timeout;

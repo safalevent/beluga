@@ -43,6 +43,7 @@ const { onPlastic } = await import('../src/core/main-sync.js');
 const { branchState, onGitHub, pushMainStep } = await import('../src/core/branch-state.js');
 const { findPr, forgetGh, listPrs } = await import('../src/workspaces/pr.js');
 const { reviewPrFor } = await import('../src/core/board/review-pr.js');
+const { plasticCheckin } = await import('../src/workspaces/plastic.js');
 const { Board } = await import('../src/core/board/board.js');
 const { BoardWork } = await import('../src/core/board/work.js');
 const { Store, initialState } = await import('../src/core/store.js');
@@ -66,6 +67,7 @@ describe('a project shared only on Plastic (B2-10)', () => {
     mkdirSync(path.join(root, '.plastic'), { recursive: true });
     writeFileSync(path.join(root, '.plastic', 'plastic.workspace'), 'game\n');
     writeFileSync(path.join(root, 'Main.cs'), 'class Main {}\n');
+
 
     // Added: Set Up Git (projects.initGit), then the project list sees it as on Plastic.
     await initProject(root);
@@ -96,6 +98,14 @@ describe('a project shared only on Plastic (B2-10)', () => {
     // Main now has a commit Plastic lacks: Push main is Check In.
     expect(project().plastic?.toCheckIn).toBeGreaterThan(0);
     expect(pushMainStep(project().sync!, 'main', project().plastic)).toMatchObject({ step: { id: 'push_main', label: 'Check In main to Plastic' } });
+    // Check In: the task's work reaches Plastic's /main, and nothing else.
+    const sent: string[] = [];
+    const cm = async (_cwd: string, args: readonly string[], input?: string): Promise<string> => {
+      if (args[0] === 'checkin') sent.push(...(input ?? '').split('\n'));
+      return args[0] === 'status' ? '/main@game@cloud (cs:5 - head)\n' : 'Created changeset cs:6@game@cloud';
+    };
+    expect(await plasticCheckin(root, 'main', '/main', cm)).toMatchObject({ kind: 'pushed' });
+    expect(sent.map((f) => path.basename(f))).toEqual(['Jump.cs']);
 
     // The board: no draft PR asked for on In Review, Done when the worktree merges, on the phone too.
     const store = new Store(initialState('room'));

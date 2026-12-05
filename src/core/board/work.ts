@@ -5,7 +5,7 @@ import { personMentions } from '../person-mentions.js';
 import { teammatesOf } from '../team/model.js';
 import { slugify } from '../../agent/namer.js';
 import { namingFor, taskNameText } from '../../shared/naming.js';
-import { isPlasticWorkspace } from '../../workspaces/plastic.js';
+import { onPlastic } from '../branch-state.js';
 import { isSecretPath } from '../shares.js';
 import { type Action, type LogItem, type Store, busyChannels } from '../store.js';
 import type { Workspace } from '../../workspaces/types.js';
@@ -390,7 +390,7 @@ export class BoardWork {
     // The project's task name rule (B2-3), else `{key} {title}` (on Plastic, `{key}`).
     const project = controller.manager?.list?.find((p) => p.id === issue.projectId);
     const rule = namingFor(this.deps.store.getState().prefs, project).taskName?.value;
-    const name = slugify(taskNameText(rule, issue, Boolean(project?.root && isPlasticWorkspace(project.root)))).slice(0, 48) || issue.key.toLowerCase();
+    const name = slugify(taskNameText(rule, issue, Boolean(project && onPlastic(project)))).slice(0, 48) || issue.key.toLowerCase();
     const ticket = { projectId: issue.projectId, name, issueId: issue.id };
     this.expecting.push(ticket);
     let ws: Workspace | undefined;
