@@ -48,6 +48,8 @@ export interface AddResult {
   /** The folder is there but isn't a git project: it can be made one (projects.initGit). */
   readonly canInit?: boolean;
   readonly error?: string;
+  /** A Plastic workspace added with its git outside it: how its tasks will work (the Add projects row says it). */
+  readonly tasks?: { readonly use: CopyKind; readonly gitOutside: true };
 }
 
 export interface ControllerDeps {

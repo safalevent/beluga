@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { git } from './git.js';
@@ -35,6 +35,42 @@ async function author(gitDir: string): Promise<string[]> {
   if ((await git(gitDir, ['config', 'user.email']).catch(() => '')).trim()) return [];
   const me = os.userInfo().username;
   return ['-c', `user.name=${me}`, '-c', `user.email=${me}@localhost`];
+}
+
+/** A merge, rebase or cherry-pick stopped halfway in this git folder: it isn't moved then. */
+const midOperation = (gitDir: string): boolean => ['MERGE_HEAD', 'rebase-merge', 'rebase-apply', 'CHERRY_PICK_HEAD', 'REVERT_HEAD'].some((f) => existsSync(path.join(gitDir, f)));
+
+/** Move a git folder: a rename on the same drive, else a copy and then the old one goes. */
+function moveFolder(from: string, to: string): void {
+  mkdirSync(path.dirname(to), { recursive: true });
+  try {
+    renameSync(from, to);
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code !== 'EXDEV') throw err;
+    cpSync(from, to, { recursive: true });
+    rmSync(from, { recursive: true, force: true });
+  }
+}
+
+/**
+ * Move a project's `.git` folder out to `gitDir` (its git outside it from now on), and point its
+ * worktrees (`worktrees`: their folders) at the new place. The caller registers `gitDir` (git.ts).
+ */
+export async function moveGitOut(root: string, gitDir: string, worktrees: readonly string[]): Promise<void> {
+  const from = path.join(root, '.git');
+  if (existsSync(gitDir)) throw new Error(`${gitDir} is already there`);
+  if (midOperation(from)) throw new Error('A merge or rebase is stopped halfway in the project folder: finish or abort it first');
+  moveFolder(from, gitDir);
+  if (worktrees.length) await git(root, ['worktree', 'repair', ...worktrees], 60_000, { GIT_DIR: gitDir, GIT_WORK_TREE: root });
+}
+
+/** Move a project's side git back into its folder as `.git`, and point its worktrees there. The caller unregisters it first. */
+export async function moveGitIn(root: string, gitDir: string, worktrees: readonly string[]): Promise<void> {
+  const to = path.join(root, '.git');
+  if (existsSync(to)) throw new Error(`${to} is already there`);
+  if (midOperation(gitDir)) throw new Error('A merge or rebase is stopped halfway in the project folder: finish or abort it first');
+  moveFolder(gitDir, to);
+  if (worktrees.length) await git(root, ['worktree', 'repair', ...worktrees]);
 }
 
 /**

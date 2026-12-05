@@ -455,7 +455,11 @@ export const HANDLERS = {
     if (isMainCheckout(abs)) return (await ctl(s)?.addProject(abs)) ?? {};
     // A Plastic workspace with no git: added at once, its git kept in Beluga's folder (side-git.ts).
     const c = ctl(s);
-    if (c && isPlasticWorkspace(abs) && !existsSync(path.join(abs, '.git'))) return c.addProject(await c.manager.setUpSideGit(abs));
+    if (c && isPlasticWorkspace(abs) && !existsSync(path.join(abs, '.git'))) {
+      const added = await c.addProject(await c.manager.setUpSideGit(abs));
+      const choice = added.project ? await c.manager.copyChoice(added.project.id).catch(() => undefined) : undefined;
+      return choice ? { ...added, tasks: { use: choice.use, gitOutside: true } } : added;
+    }
     if (findProjects([abs]).length) return (await ctl(s)?.addFolder(abs)) ?? {};
     const plain = existsSync(abs);
     const error = plain ? `${path.basename(abs)} isn't a git project yet` : `${abs} isn't there`;
@@ -482,6 +486,13 @@ export const HANDLERS = {
     c.manager.setCopy(projectId, mode, { inRepo: Boolean(team) });
     await c.refresh();
     return c.manager.copyChoice(projectId);
+  },
+  // Git kept outside the project's folder (in Beluga's) or in it as .git; its worktrees follow.
+  'projects.setGitPlace': async (s, projectId, place) => {
+    const c = ctl(s);
+    if (!c) throw new Error('No such project');
+    await c.manager.setGitPlace(projectId, place);
+    await c.refresh();
   },
   'projects.devDriveChat': async (s, projectId) => {
     const c = ctl(s);

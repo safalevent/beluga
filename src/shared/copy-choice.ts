@@ -1,5 +1,5 @@
 import { formatBytes } from './format.js';
-import { type CopyChoice, type CopyMode, type CopySource, type RepoWeight, TURNS_WHY } from './worktree-copy.js';
+import { type CopyChoice, type CopyKind, type CopyMode, type CopySource, type RepoWeight, TURNS_WHY } from './worktree-copy.js';
 
 /**
  * Which way a project's new worktrees are made (BLG-1051, BLG-1066), and the sentence that says
@@ -103,6 +103,13 @@ export function worthAsking(choice: Pick<CopyChoice, 'fullSeconds' | 'weight'>):
   return choice.fullSeconds >= LEAN_SECONDS || costs(choice.weight).some((c) => c.startsWith('it would use'));
 }
 
+/** How tasks will work in a project just added, said on its row: which way (`way`, for tests) and in words. */
+export function addedLine(use: CopyKind, gitOutside: boolean): { readonly way: 'instant' | 'full' | 'lean'; readonly text: string } {
+  const way = use === 'cached' ? 'instant' : use;
+  const text = { instant: 'Each task works in an instant copy. It takes seconds and almost no space.', full: 'Each task works in its own copy on a new branch.', lean: 'Each task works in a copy of the code. The big asset folders are left out.' }[way];
+  return { way, text: gitOutside ? `${text} Nothing is added to your Plastic workspace.` : text };
+}
+
 /** Why Turns isn't used for a project with its git outside its folder: a task's turn commits in the main folder. */
 export const TURNS_NEED_GIT = 'Turns in the main folder needs git in the project folder, so tasks get worktrees.';
 
@@ -112,7 +119,7 @@ export const TURNS_NEED_GIT = 'Turns in the main folder needs git in the project
  */
 export function pickCopy(mode: CopyMode, source: CopySource, weight: RepoWeight | undefined, opts: { readonly gitOutside?: boolean } = {}): CopyChoice {
   if (mode === 'turns' && opts.gitOutside) {
-    const auto = pickCopy('auto', source, weight);
+    const auto = pickCopy('auto', source, weight, opts);
     return { ...auto, mode, why: `${TURNS_NEED_GIT} ${auto.why}` };
   }
   const instantPossible = weight?.canClone ?? false;
@@ -120,7 +127,7 @@ export function pickCopy(mode: CopyMode, source: CopySource, weight: RepoWeight 
   const bytes = weight?.trackedBytes ?? 0;
   const fullFits = !weight || weight.trackedBytes + SPACE_MARGIN <= weight.freeBytes;
   const lean = leanOf(weight);
-  const base = { mode, source, instantPossible, leanPossible: Boolean(lean), leanFolders: lean?.folders ?? [], fullSeconds: secs, fullBytes: bytes, fullFits, ...(weight ? { weight } : {}) };
+  const base = { mode, source, instantPossible, leanPossible: Boolean(lean), leanFolders: lean?.folders ?? [], fullSeconds: secs, fullBytes: bytes, fullFits, ...(weight ? { weight } : {}), ...(opts.gitOutside ? { gitOutside: true } : {}) };
   const size = weight ? `${formatBytes(weight.trackedBytes)} in ${count(weight.trackedFiles)} files` : '';
   const cant = weight?.cantClone ?? 'this disk can’t make instant copies';
 

@@ -1,3 +1,4 @@
+import { addedLine } from '@beluga/shared/copy-choice.js';
 import { baseName, sepOf } from '@beluga/shared/os-path.js';
 import { cloneableOrigin, repoName } from '@beluga/shared/repo-key.js';
 import * as Dialog from '@radix-ui/react-dialog';
@@ -30,7 +31,7 @@ const ago = (ts: number): string => {
 type Mode = 'add' | 'new' | 'clone';
 
 /** A folder you added here: on its way (adding takes a moment), in, or why it couldn't be. */
-type Row = { readonly kind: 'adding'; readonly init?: boolean } | { readonly kind: 'added' } | { readonly kind: 'failed'; readonly error: string; readonly canInit?: boolean };
+type Row = { readonly kind: 'adding'; readonly init?: boolean } | { readonly kind: 'added'; readonly line?: string } | { readonly kind: 'failed'; readonly error: string; readonly canInit?: boolean };
 
 /** Suggestions shown before you filter (Filter searches every one found). */
 const NEWEST = 24;
@@ -77,7 +78,9 @@ export function AddProjectSheet() {
       paths.map(async (p) => {
         mark(p, { kind: 'adding' });
         const res = await api.projects.add(p).catch((err: unknown) => ({ error: errorText(err) }));
-        mark(p, res.error ? { kind: 'failed', error: res.error, canInit: 'canInit' in res && res.canInit } : { kind: 'added' });
+        // A Plastic workspace added with its git outside it: its row says how tasks will work, in place of its path.
+        const tasks = 'tasks' in res ? res.tasks : undefined;
+        mark(p, res.error ? { kind: 'failed', error: res.error, canInit: 'canInit' in res && res.canInit } : { kind: 'added', ...(tasks ? { line: addedLine(tasks.use, tasks.gitOutside).text } : {}) });
       }),
     );
   };
@@ -209,6 +212,8 @@ export function AddProjectSheet() {
                             <span className={s.itemError} role="alert">
                               {row.error}
                             </span>
+                          ) : row?.kind === 'added' && row.line ? (
+                            <span className={s.itemPath}>{row.line}</span>
                           ) : (
                             <span className={s.itemPath}>
                               {short(f.path)}

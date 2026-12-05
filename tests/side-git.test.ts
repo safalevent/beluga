@@ -4,10 +4,10 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { isSyncMainCommand } from '../src/agent/sync-main.js';
-import { pickCopy } from '../src/shared/copy-choice.js';
+import { addedLine, pickCopy } from '../src/shared/copy-choice.js';
 import { isMainCheckout } from '../src/workspaces/discovery.js';
 import { git, gitEnv, mainCheckout, setSideGits } from '../src/workspaces/git.js';
-import { gitIgnoresOf, setUpSideGit } from '../src/workspaces/side-git.js';
+import { gitIgnoresOf, moveGitIn, moveGitOut, setUpSideGit } from '../src/workspaces/side-git.js';
 
 /** Git kept outside a Plastic workspace: nothing is written into it, and git still works there. */
 
@@ -62,6 +62,34 @@ describe('side git', () => {
     const choice = pickCopy('turns', 'yours', undefined, { gitOutside: true });
     expect(choice.turns).toBeUndefined();
     expect(pickCopy('turns', 'yours', undefined).turns).toBe(true);
+  });
+
+  it('says on an added row which way tasks work, and that the Plastic workspace stays as it is', () => {
+    expect((['instant', 'cached', 'lean', 'full'] as const).map((u) => addedLine(u, false).way)).toEqual(['instant', 'instant', 'lean', 'full']);
+    expect(addedLine('full', true).text).not.toBe(addedLine('full', false).text);
+    expect(pickCopy('auto', 'default', undefined, { gitOutside: true }).gitOutside).toBe(true);
+  });
+
+  it('moves git out of a project folder and back, and its worktree keeps working', async () => {
+    const proj = path.join(base, 'old');
+    mkdirSync(proj);
+    writeFileSync(path.join(proj, 'a.txt'), 'a\n');
+    const run = (cwd: string, ...args: string[]) => execFileSync('git', args, { cwd, env: { ...process.env, ...gitEnv(cwd) } }).toString();
+    run(proj, 'init', '-q', '-b', 'main');
+    run(proj, 'add', '-A');
+    run(proj, 'commit', '-qm', 'start');
+    const wt = path.join(base, 'old-wt');
+    run(proj, 'worktree', 'add', '-q', '-b', 'task', wt);
+    const out = path.join(base, 'beluga', 'git', 'old');
+    await moveGitOut(proj, out, [wt]);
+    setSideGits({ [root]: gitDir, [proj]: out });
+    expect(existsSync(path.join(proj, '.git'))).toBe(false);
+    expect(run(wt, 'status', '--porcelain')).toBe('');
+    expect(run(proj, 'status', '--porcelain')).toBe('');
+    setSideGits({ [root]: gitDir });
+    await moveGitIn(proj, out, [wt]);
+    expect(run(wt, 'rev-parse', '--abbrev-ref', 'HEAD').trim()).toBe('task');
+    expect(await mainCheckout(wt)).toBe(proj);
   });
 
   it('lets a Plastic sync run name its own side git, and no other repository', () => {

@@ -9,7 +9,7 @@ import path from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { findProjects, isMainCheckout } from './discovery.js';
 import * as g from './git.js';
-import { setUpSideGit } from './side-git.js';
+import { moveGitIn, moveGitOut, setUpSideGit } from './side-git.js';
 import * as sync from './sync.js';
 import { type EnvChange, applyEnvChanges, copyEnvFiles, envChanges, envChangesAsync, envHashes, envSnapshot, followMainEnv, followMainEnvAsync } from './env.js';
 import { WorkspaceStore } from './store.js';
@@ -29,7 +29,7 @@ import { addDay, dayKey } from './usage-days.js';
 import type { AgentRef } from '../protocol.js';
 import type { DeletePlan, MergeWait, Project, ProjectGroup, PullHead, ProjectSync, ProjectsConfig, RenameResult, Workspace, WorkspaceRecord, WorkspaceUsage } from './types.js';
 import type { ForkOf } from './github.js';
-import { type PlasticLine, type PlasticReview, isPlasticWorkspace, toCheckIn } from './plastic.js';
+import { type PlasticLine, type PlasticReview, ignoreEachOther, isPlasticWorkspace, toCheckIn } from './plastic.js';
 import { plasticPrefix } from '../shared/naming.js';
 import type { Effort } from '../shared/settings-schema.js';
 import { ArrangeError, type Item, type Layout, MAX_GROUP_NAME, arrangedOrder, groupKey, groupOfKey, isGroupKey, keyOf, move, settle } from './arrange.js';
@@ -269,12 +269,52 @@ export class WorkspaceManager {
    */
   async setUpSideGit(dir: string): Promise<string> {
     const root = path.resolve(dir);
-    const gitDir = path.join(path.dirname(this.worktreesBase(root)), 'git', projectId(root));
+    const gitDir = this.sideGitDir(root);
     if (!existsSync(gitDir)) await setUpSideGit(root, gitDir);
-    this.config = { ...this.config, gitDirs: { ...(this.config.gitDirs ?? {}), [root]: gitDir } };
-    this.store.saveConfig(this.config);
-    g.setSideGits(this.config.gitDirs ?? {});
+    this.keepGitDirs({ ...(this.config.gitDirs ?? {}), [root]: gitDir });
     return root;
+  }
+
+  /** Where a project's git goes when it's kept outside it: beside its worktrees, on the same drive. */
+  private sideGitDir(root: string): string {
+    return path.join(path.dirname(this.worktreesBase(root)), 'git', projectId(root));
+  }
+
+  private keepGitDirs(gitDirs: Readonly<Record<string, string>>): void {
+    this.config = { ...this.config, gitDirs };
+    this.store.saveConfig(this.config);
+    g.setSideGits(gitDirs);
+  }
+
+  /**
+   * Move a project's git folder out of it (`outside`: Beluga's folder) or back in (`folder`: `.git`),
+   * its worktrees pointed at the new place. Refused while a merge or rebase is stopped halfway, and
+   * out of the folder while its tasks take turns there.
+   */
+  async setGitPlace(projectId: string, place: 'outside' | 'folder'): Promise<void> {
+    const project = this.projects.find((p) => p.id === projectId);
+    if (!project?.root) throw new WorkspaceError('Project not found');
+    const root = project.root;
+    const side = g.isSideGitRoot(root) ? g.sideGitOf(root) : undefined;
+    if ((place === 'outside') === Boolean(side)) return;
+    const worktrees = project.workspaces.filter((w) => w.kind === 'worktree' && !w.archived && existsSync(w.path)).map((w) => w.path);
+    if (place === 'outside') {
+      if (this.takesTurns(projectId)) throw new WorkspaceError('Its tasks take turns in the main folder, which needs git there: pick another way for tasks first');
+      const gitDir = this.sideGitDir(root);
+      await moveGitOut(root, gitDir, worktrees);
+      this.keepGitDirs({ ...(this.config.gitDirs ?? {}), [root]: gitDir });
+      return;
+    }
+    const all = this.config.gitDirs ?? {};
+    const others = Object.fromEntries(Object.entries(all).filter(([r]) => real(r) !== real(root)));
+    this.keepGitDirs(others);
+    try {
+      await moveGitIn(root, side!.gitDir, worktrees);
+    } catch (err) {
+      this.keepGitDirs(all);
+      throw err;
+    }
+    if (isPlasticWorkspace(root)) ignoreEachOther(root);
   }
 
   /** Watch a folder of projects: new ones in it show up, and ones you removed from it come back. */
