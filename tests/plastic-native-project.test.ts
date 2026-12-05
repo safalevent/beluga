@@ -128,7 +128,7 @@ describe('a Plastic-mode project (no git)', () => {
     const work = new BoardWork({ store: boardStore, board, selfId: () => 'p-me', selfName: () => 'Kay', askClaude: () => undefined });
     const issue = board.create({ projectId: project().id, title: 'Jump higher', status: 'in_progress' }, work.me());
     board.linkWorktree(issue.key, task.id, { branch: task.branch, name: task.name }, work.me());
-    work.onWorktree({ kind: 'in_review', id: task.id });
+    board.worktreeInReview(task.id);
     expect(board.need(issue.key).status).toBe('in_review');
 
     expect(await mgr.merge(task.id)).toMatchObject({ ok: true });
@@ -137,7 +137,7 @@ describe('a Plastic-mode project (no git)', () => {
     expect(calls.some((c) => c.cwd === root && c.args[0] === 'update')).toBe(true);
     expect(live().status?.landed).toBe(true);
     expect(branchState({ ...state, projects: mgr.list }, live())).toMatchObject({ kind: 'merged' });
-    work.onWorktree({ kind: 'merged', id: task.id });
+    board.worktreeMerged(task.id);
     expect(board.need(issue.key).status).toBe('done');
     work.stop();
 
