@@ -70,6 +70,10 @@ The task records the branch it started from and its changeset. `.beluga` is adde
 - **Moved branch:** when the main folder is on another branch now, the merge sheet names both and the merge still goes to the branch the task began from.
 - **Conflicts:** Solve Conflicts brings `P` into the task's workspace (`cm merge … --keepdestination`, so Plastic records the merge), writes `<<<<<<<` markers in each file both sides changed on the same lines, and asks the agent to resolve them and check in. Merge then goes cleanly. A binary file both sides changed is refused: solve it in the Plastic client. cm 11 has no `--conflict-markers`, hence Beluga's own markers.
 
+### Updating the main folder
+
+Update from Plastic on the project's home runs `cm update` in the main folder with your changes left in place. cm 11 waits for good on a file you changed that also changed on the server (spike 2), so Beluga first lists what the update brings (`cm diff cs:<yours> br:<P> --format={path}`). When one of your changed files is in that list, it refuses and names the files: check in or undo them in Plastic, or Let Your Agent Handle It (the agent sets your version aside, undoes only that file, updates, and puts your change back on top, still pending). If cm stops on such a file anyway, Beluga stops cm and says which file.
+
 ### Archive and delete
 
 Archive deletes the task's workspace and keeps its branch; it is refused while files are pending. Restore makes the workspace again on the same branch. Delete removes the workspace, and the branch too when it has no changesets.

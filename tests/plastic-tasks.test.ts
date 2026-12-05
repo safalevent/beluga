@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { bringIntoTask, createTask, ignoreScratch, mergeTask, pendingFiles, putAwayTask, removeTask, taskMergePreview, taskReview, taskStatus } from '../src/workspaces/plastic-tasks.js';
+import { bringIntoTask, createTask, ignoreScratch, mergeTask, pendingFiles, putAwayTask, removeTask, taskMergePreview, taskReview, taskStatus, updateMainFolder } from '../src/workspaces/plastic-tasks.js';
 import { fakeCm, verb } from './fake-cm.js';
 
 /** Plastic-mode tasks against a fake cm that answers with real cm 11 output. */
@@ -191,5 +191,32 @@ describe('putting a task away', () => {
     ignoreScratch(file);
     ignoreScratch(file);
     expect(readFileSync(file, 'utf8')).toBe('Library\n.beluga\n');
+  });
+});
+
+describe('updating the main folder', () => {
+  const root = path.join(os.tmpdir(), 'Beluga Main', 'game');
+  const BEHIND = `/main@${REP} (cs:7 - head:9)\n`;
+  const run = (mine: string, incoming: string, update = '') =>
+    fakeCm((args) => {
+      if (args[0] === 'status' && args[1] === '--header') return BEHIND;
+      if (args[0] === 'status') return mine;
+      if (args[0] === 'diff') return incoming;
+      return args[0] === 'update' ? update : '';
+    });
+
+  it('keeps your changes in place when the update doesn’t touch them', async () => {
+    const { cm, calls } = run(`CH ${path.join(root, 'b.txt')} False NO_MERGES`, '"/a.txt"\n');
+    expect(await updateMainFolder(cm, root)).toMatchObject({ kind: 'updated', branch: '/main' });
+    expect(calls.find((c) => c.args[0] === 'diff')!.args).toEqual(['diff', 'cs:7', 'br:/main', '--format={path}']);
+    expect(calls.at(-1)!.args).toEqual(['update']);
+  });
+
+  it('is refused before cm runs when a file you changed is newer on the server, and says when cm stopped on one', async () => {
+    const both = run(`CH ${path.join(root, 'm.txt')} False NO_MERGES`, '"/m.txt"\n');
+    expect(await updateMainFolder(both.cm, root)).toMatchObject({ kind: 'failed', message: expect.stringMatching(/newer versions of a file you changed here \(m\.txt\)/) });
+    expect(both.calls.some((c) => c.args[0] === 'update')).toBe(false);
+    const stuck = run('', '', `Not merged file 1 of 1: ${path.join(root, 'm.txt')}\n`);
+    expect(await updateMainFolder(stuck.cm, root)).toMatchObject({ kind: 'failed', message: expect.stringMatching(/stopped at m\.txt/) });
   });
 });

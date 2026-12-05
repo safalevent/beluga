@@ -89,7 +89,8 @@ export function parseStatusHeader(out: string): Pick<PlasticLine, 'branch' | 'ch
   const branch = /^(\/[^@\s]*)@/.exec(line)?.[1];
   const changeset = Number(/cs:(\d+)/.exec(line)?.[1]);
   const head = /head:(\d+)/.exec(line)?.[1];
-  const atHead = /-\s*head\b/.test(line) ? true : head !== undefined ? Number(head) === changeset : /\(cs:\d+\)/.test(line) ? false : undefined;
+  // "(cs:7 - head)" is at head; "(cs:3 - head:4)" is behind it (cm 11).
+  const atHead = /-\s*head(?![:\w])/.test(line) ? true : head !== undefined ? Number(head) === changeset : /\(cs:\d+\)/.test(line) ? false : undefined;
   return { ...(branch ? { branch } : {}), ...(Number.isFinite(changeset) ? { changeset } : {}), ...(atHead !== undefined ? { atHead } : {}) };
 }
 

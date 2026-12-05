@@ -231,9 +231,11 @@ export function plasticMainPrompt(ctx: { branch: string; situation: string }): s
     `What Beluga found: ${ctx.situation}`,
     '',
     '1. Look first: cm status, cm status --header.',
-    `2. Update it (cm update), keeping my changes; resolve conflicts keeping both sides' intent, and ask me with a question if one needs a decision only I can make.`,
-    '3. Never check in, never undo (cm undo), never switch branches, and never delete anything: what is checked in is mine to decide.',
-    '4. Finish with a short explanation: what you did, what conflicted and how you resolved it, and where the workspace stands now (cm status --header).',
+    `2. cm update waits for good on a file I changed that also changed on the server, so first list what's new: cm diff cs:<the changeset in the header> br:${ctx.branch} --format={path}.`,
+    '   For each file both in that list and changed by me: copy my version into .beluga/scratch, then cm undo only that file.',
+    `3. Run cm update. Then put my changes back into each file you set aside, on top of the new version, keeping both sides' intent; ask me with a question if one needs a decision only I can make. My changes stay pending (not checked in).`,
+    '4. Never check in, never undo any other file, never switch branches, and never delete anything: what is checked in is mine to decide.',
+    '5. Finish with a short explanation: what you did, what conflicted and how you resolved it, and where the workspace stands now (cm status --header).',
   ].join('\n');
 }
 

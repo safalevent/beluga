@@ -388,20 +388,34 @@ export async function bringIntoTask(cm: CmRunner, t: Pick<TaskRef, 'dir' | 'bran
   return { conflicts, ...(Number.isFinite(baseCs) ? { baseCs } : {}) };
 }
 
+/** cm 11's `cm update` reaching a file you changed that also changed on the server: it waits there for good (spike 2). */
+const NOT_MERGED = /^Not merged file/m;
+
 /**
- * Update main for a Plastic project: `cm update` in the main folder. Refused while it's on a
- * changeset or has changes of its own (files Plastic never had don't count): those are yours to
- * check in or undo in Plastic first.
+ * Update main for a Plastic project: `cm update` in the main folder, your changes left in place.
+ * Refused while it's on a changeset, or when a file you changed also changed on the server (cm
+ * would stop and wait on it): those go through the Plastic client or your agent.
  */
 export async function updateMainFolder(cm: CmRunner, root: string): Promise<UpdateOutcome> {
   const upstream = 'Plastic';
   try {
     const head = await headOf(cm, root);
     if (!head.branch) return { kind: 'failed', message: ON_CHANGESET };
-    const mine = (await pendingFiles(cm, root)).filter((f) => f.state !== 'untracked');
-    if (mine.length) return { kind: 'failed', message: `The main folder has ${mine.length} change${mine.length === 1 ? '' : 's'} not checked in (${mine.slice(0, 3).map((f) => f.path).join(', ')}${mine.length > 3 ? '…' : ''}). Check in or undo ${mine.length === 1 ? 'it' : 'them'} in Plastic, then update` };
     if (head.atHead) return { kind: 'up_to_date', branch: head.branch, upstream: `${upstream} ${head.branch}`, ahead: 0 };
-    await cm(root, ['update']);
+    // Files Plastic never had can't overlap; the rest only matter when the update brings them too.
+    const mine = (await pendingFiles(cm, root)).filter((f) => f.state !== 'untracked');
+    if (mine.length) {
+      const incoming = new Set(
+        (await cm(root, ['diff', `cs:${head.changeset ?? 0}`, `br:${head.branch}`, '--format={path}'])).split(/\r?\n/).map((l) => l.trim().replace(/^"|"$/g, '').replace(/\\/g, '/').replace(/^\//, '')).filter(Boolean),
+      );
+      const both = mine.filter((f) => incoming.has(f.path));
+      if (both.length) return { kind: 'failed', message: `Plastic has newer versions of ${both.length === 1 ? 'a file' : `${both.length} files`} you changed here (${both.slice(0, 3).map((f) => f.path).join(', ')}${both.length > 3 ? '…' : ''}). Check in or undo ${both.length === 1 ? 'it' : 'them'} in Plastic, or let your agent handle it` };
+    }
+    const out = await cm(root, ['update'], undefined, { stopOn: NOT_MERGED, timeoutMs: MERGE_MS });
+    if (NOT_MERGED.test(out)) {
+      const file = /^Not merged file[^:]*:\s*(.+)$/m.exec(out)?.[1]?.trim();
+      return { kind: 'failed', message: `Plastic stopped at ${file ? path.basename(file) : 'a file'}, changed here and on the server: finish the update in the Plastic client` };
+    }
     return { kind: 'updated', branch: head.branch, upstream: `${upstream} ${head.branch}`, commits: 0 };
   } catch (err) {
     return { kind: 'failed', message: `Couldn’t update from Plastic: ${lastLine(errText(err))}` };
