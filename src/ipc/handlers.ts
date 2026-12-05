@@ -467,6 +467,10 @@ export const HANDLERS = {
     // A plain folder: the Add projects sheet offers to set up git there (projects.initGit).
     return plain ? { error, canInit: true } : { error };
   },
+  'projects.plasticToAdd': (_s, dir) => {
+    const abs = expandHome(dir);
+    return !isMainCheckout(abs) && isPlasticWorkspace(abs) && !existsSync(path.join(abs, '.git'));
+  },
   // Make a plain folder a git project (git, a .gitignore, a first commit), then add it.
   'projects.initGit': async (s, dir): Promise<AddResult> => (await ctl(s)?.addProject(await initProject(expandHome(dir)))) ?? {},
   'projects.addFolder': (s, dir) => ctl(s)?.addFolder(expandHome(dir)),

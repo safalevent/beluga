@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, realpathSync, utimesSync, writeFileSync, readFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, utimesSync, writeFileSync, readFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -638,6 +638,12 @@ describe('WorkspaceController', () => {
     const plain = mkdtempSync(path.join(os.tmpdir(), 'klaud-plain-'));
     const session = { workspaces: ctl, toast: (t: string) => void toasts.push(t), store } as unknown as Session;
     expect(await HANDLERS['projects.add'](session, plain)).toEqual({ error: expect.stringMatching(/isn't a git project/), canInit: true });
+    // Only a Plastic workspace with no git yet gets read once when it's added (its row says Getting ready…).
+    expect(HANDLERS['projects.plasticToAdd'](session, plain)).toBe(false);
+    mkdirSync(path.join(plain, '.plastic'));
+    expect(HANDLERS['projects.plasticToAdd'](session, plain)).toBe(true);
+    expect(HANDLERS['projects.plasticToAdd'](session, repo)).toBe(false);
+    rmSync(path.join(plain, '.plastic'), { recursive: true });
     expect(await HANDLERS['projects.initGit'](session, plain)).toEqual({ project: { id: expect.any(String), name: path.basename(plain) } });
     expect(isMainCheckout(plain)).toBe(true);
     expect(await HANDLERS['projects.add'](session, repo)).toEqual({ project: { id, name: 'app' } });

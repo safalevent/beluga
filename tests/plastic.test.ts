@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
@@ -36,12 +36,31 @@ function fakeCm(answers: Record<string, string | ((cwd: string, args: readonly s
   const all: typeof answers = { status: STATUS, ...answers };
   const cm: CmRunner = async (cwd, args, input) => {
     calls.push({ args, ...(input !== undefined ? { input } : {}) });
-    const a = all[args[0] ?? ''];
+    const a = all[sub(args)];
     if (a instanceof Error) throw a;
     return typeof a === 'function' ? a(cwd, args) : (a ?? '');
   };
   return { cm, calls };
 }
+
+/** "partial switch" → "switch": the subcommand a fake answer is kept under. */
+const sub = (args: readonly string[]): string => (args[0] === 'partial' ? args[1] : args[0]) ?? '';
+
+/** A fake Gluon `cm partial switch|configure`: "-/" unloads every file, "+/path" loads it when `branch` has it. */
+const gluon = (dir: string, branch: Record<string, string>) => (_cwd: string, args: readonly string[]): string => {
+  if (args.includes('-/')) for (const f of filesIn(dir)) rmSync(path.join(dir, f));
+  for (const a of args.filter((x) => x.startsWith('+/'))) {
+    const f = a.slice(2);
+    if (branch[f] === undefined) continue;
+    mkdirSync(path.dirname(path.join(dir, f)), { recursive: true });
+    writeFileSync(path.join(dir, f), branch[f]);
+  }
+  return '';
+};
+
+/** Every file in the review workspace outside Plastic's own folder. */
+const filesIn = (dir: string): string[] =>
+  readdirSync(dir, { recursive: true, encoding: 'utf8' }).map((f) => f.replaceAll('\\', '/')).filter((f) => !f.startsWith('.plastic') && statSync(path.join(dir, f)).isFile()).sort();
 
 /** Made once and copied for each test: git on Windows takes a tenth of a second a call. */
 let template: string;
@@ -252,6 +271,7 @@ describe('Plastic code reviews', () => {
     expect(reviewBranchName('/main', '//')).toBe('/main/beluga-review');
     expect(repSpecOf(STATUS)).toBe('game@cloud');
     expect(repSpecOf('cs:50@game@localhost:8084 (head:51)')).toBe('game@localhost:8084');
+    expect(repSpecOf('/main@Cloud Repositories/game@team@unity (cs:1 - head)')).toBe('Cloud Repositories/game@team@unity');
     expect(repSpecOf('nothing')).toBeUndefined();
   });
 
@@ -265,36 +285,47 @@ describe('Plastic code reviews', () => {
     git(wt, 'add', '-A');
     git(wt, 'commit', '-qm', 'Task work');
     const dir = path.join(repo, '..', `${path.basename(repo)}-review`);
+    // The branch on Plastic: far more than the review changes (a Unity project's assets).
+    const onPlastic = { 'a.txt': 'one\n', 'c.txt': 'gone soon\n', 'm.txt': M, 'Assets/big.png': 'x'.repeat(1000) };
+    // Files Plastic never had, as `cm status --private --machinereadable` lists them: one a failed try left, one outside the workspace.
+    const leftover = path.join(dir, 'left', 'over.txt');
+    const outside = path.join(repo, 'a.txt');
     const { cm, calls } = fakeCm({
-      status: STATUS,
-      workspace: () => {
-        // The new workspace has what /main has.
-        mkdirSync(path.join(dir, '.plastic'), { recursive: true });
-        writeFileSync(path.join(dir, 'a.txt'), 'one\n');
-        writeFileSync(path.join(dir, 'c.txt'), 'gone soon\n');
-        return '';
-      },
+      status: (_cwd, args) => (args.includes('--private') ? `STATUS -1 game cloud\nPR ${path.dirname(leftover)} True NO_MERGES\nPR ${leftover} False NO_MERGES\nPR ${outside} False NO_MERGES\n` : STATUS),
+      // A new workspace downloads nothing until it's switched.
+      workspace: () => (mkdirSync(path.join(dir, '.plastic'), { recursive: true }), ''),
+      switch: gluon(dir, onPlastic),
       checkin: 'Created changeset cs:70@game@cloud\n',
       codereview: '12\n',
     });
     const opts = { root: repo, ws: wt, gitBranch: 'beluga/task', into: 'main', title: 'Task work', dir };
     const out = await requestPlasticReview(opts, cm);
     expect(out).toMatchObject({ kind: 'opened', review: { id: 12, branch: '/main/beluga-task', changeset: 70, status: 'Under review' } });
-    expect(calls.map((c) => c.args[0])).toEqual(['status', 'workspace', 'undo', 'branch', 'switch', 'checkin', 'codereview']);
+    expect(calls.map((c) => sub(c.args))).toEqual(['status', 'workspace', 'undo', 'status', 'branch', 'switch', 'checkout', 'checkin', 'codereview']);
+    // Files are checked out before the patch (a same-size edit can look unchanged to Plastic); a new one can't be.
+    expect(calls.find((c) => sub(c.args) === 'checkout')?.args).toEqual(['partial', 'checkout', path.join(dir, 'a.txt'), path.join(dir, 'c.txt'), '--ignorefailed']);
+    // Only the files the review changes are in its workspace.
+    expect(filesIn(dir)).toEqual(['a.txt', 'sub/n.txt']);
     expect(readFileSync(path.join(dir, 'a.txt'), 'utf8')).toBe('two\n');
     expect(readFileSync(path.join(dir, 'sub', 'n.txt'), 'utf8')).toBe('new\n');
-    expect(existsSync(path.join(dir, 'c.txt'))).toBe(false);
-    expect(calls.find((c) => c.args[0] === 'checkin')?.input?.split('\n').sort()).toEqual(['a.txt', 'c.txt', path.join('sub', 'n.txt')].map((f) => path.join(dir, f)).sort());
+    expect(calls.find((c) => sub(c.args) === 'checkin')?.input?.split('\n').sort()).toEqual(['a.txt', 'c.txt', path.join('sub', 'n.txt')].map((f) => path.join(dir, f)).sort());
     expect(git(wt, 'status', '--porcelain')).toBe('');
 
     if (out.kind !== 'opened') throw new Error('not opened');
     expect(await requestPlasticReview({ ...opts, review: out.review }, cm)).toMatchObject({ kind: 'nothing' });
     writeFileSync(path.join(wt, 'a.txt'), 'three\n');
     git(wt, 'commit', '-qam', 'More');
+    onPlastic['a.txt'] = 'two\n'; // the review's branch, as checked in
+    mkdirSync(path.dirname(leftover), { recursive: true });
+    writeFileSync(leftover, 'a failed try\n');
     calls.length = 0;
     const again = await requestPlasticReview({ ...opts, review: out.review }, cm);
     expect(again).toMatchObject({ kind: 'updated', review: { id: 12, head: git(wt, 'rev-parse', 'HEAD') } });
-    expect(calls.map((c) => c.args[0])).toEqual(['status', 'undo', 'switch', 'checkin']);
+    expect(calls.map((c) => sub(c.args))).toEqual(['status', 'undo', 'status', 'switch', 'checkout', 'checkin']);
+    expect(existsSync(path.dirname(leftover))).toBe(false);
+    expect(existsSync(outside)).toBe(true);
+    // The update loads only what changed since the last check-in.
+    expect(filesIn(dir)).toEqual(['a.txt']);
     expect(readFileSync(path.join(dir, 'a.txt'), 'utf8')).toBe('three\n');
   });
 
@@ -316,7 +347,7 @@ describe('Plastic code reviews', () => {
     // They changed line 2 too: nothing is checked in.
     const clash = review(M.replace('2\n', 'deux\n'));
     expect(await clash.out).toMatchObject({ kind: 'failed', message: expect.stringMatching(/same lines/) });
-    expect(clash.made.calls.map((c) => c.args[0])).not.toContain('checkin');
+    expect(clash.made.calls.map((c) => sub(c.args))).not.toContain('checkin');
   });
 
   it('never checks in onto a Plastic branch that already exists: a new review gets a name of its own', async () => {
@@ -335,12 +366,14 @@ describe('Plastic code reviews', () => {
     };
     const out = await requestPlasticReview({ root: repo, ws: wt, gitBranch: 'SCM-123', into: 'main', title: 'Fix', dir }, picky);
     expect(out).toMatchObject({ kind: 'opened', review: { branch: '/main/SCM-123-3' } });
-    expect(calls.filter((c) => c.args[0] === 'switch').map((c) => c.args[1])).toEqual(['br:/main/SCM-123-3']);
+    expect(calls.filter((c) => sub(c.args) === 'switch').map((c) => c.args[2])).toEqual(['br:/main/SCM-123-3']);
   });
 
   it('reads a review’s state, and keeps the last one when Plastic can’t be asked', async () => {
     const review: PlasticReview = { id: 12, branch: '/main/beluga-task', head: 'abc', status: 'Under review' };
     expect(await plasticReviewStatus(repo, review, fakeCm({ find: 'Rework required\n' }).cm)).toMatchObject({ status: 'Rework required' });
+    // cm 11 puts "Status " before the value.
+    expect(await plasticReviewStatus(repo, review, fakeCm({ find: 'Status Reviewed\r\n' }).cm)).toMatchObject({ status: 'Reviewed' });
     expect(await plasticReviewStatus(repo, review, fakeCm({ find: new Error('no server') }).cm)).toMatchObject({ status: 'Under review', error: 'no server' });
   });
 

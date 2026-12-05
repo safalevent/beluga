@@ -488,6 +488,7 @@ Columns: **Core** is the API method or intent it uses; **Mac** is where you find
 | `projects.devDriveChat` | ✓ What’s a Dev Drive? › Set It Up for Me: a new Your PC chat that makes the Dev Drive and moves the project with you (BLG-1069) |
 | `projects.openDevDrive` | ✓ Project Settings › New worktrees, on Windows 11 when a Dev Drive would make instant copies: Set Up a Dev Drive… opens Windows Settings › Disks & volumes (BLG-1062) |
 | `projects.setCopy` | ✓ Project Settings › General: New worktrees, Automatic, Full copy, Instant copy or Instant copy with caches, yours or “Save to beluga.json” (BLG-1051, BLG-1066) |
+| `projects.plasticToAdd` | ✓ Add projects: a Plastic folder's row says Getting ready… while it's added — see [plastic.md](plastic.md) |
 | `projects.setGitPlace` | ✓ Project Settings › General: Git, Outside the project or In the project folder (Plastic projects only) — see [plastic.md](plastic.md) |
 | `projects.origin` | ✓ new work sent to one of your computers: its project found there by origin, or cloned from it (BLG-788) |
 | `projects.addFolder` | ✓ (a dropped folder of projects is watched) |

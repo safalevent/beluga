@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process';
-import { appendFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
 import path from 'node:path';
 import { git, gitInput, tryGit } from './git.js';
 import { findTool } from './pr.js';
@@ -217,8 +217,8 @@ export async function plasticCheckin(root: string, base: string, plasticBranch?:
 
 /**
  * A worktree's Plastic code review, in GitHub's pull request's place. The main folder's one
- * workspace stays on main, so the review's child branch lives in a second Plastic workspace that
- * Beluga keeps for the project (`dir`): the files the worktree's commits changed go there, are
+ * workspace stays on main, so the review's child branch lives in a second, partial (Gluon) Plastic
+ * workspace that Beluga keeps for the project (`dir`): only the files the worktree's commits changed load there, are
  * checked in to the child branch, and `cm codereview` opens the review on that branch.
  */
 export interface PlasticReview {
@@ -251,7 +251,8 @@ export const reviewBranchName = (parent: string, gitBranch: string): string =>
 /** The repository spec ("game@cloud") from `cm status`'s line: "/main@game@cloud (cs:57 - head)" or "cs:50@game@cloud (…)". */
 export const repSpecOf = (out: string): string | undefined => {
   const line = out.split('\n').map((l) => l.trim()).find((l) => /cs:\d+/.test(l)) ?? '';
-  return /^(?:\/[^@\s]*|cs:\d+)@(\S+)/.exec(line)?.[1];
+  // Unity Cloud names have spaces ("Cloud Repositories/game@org@unity"): up to the " (cs:…" part.
+  return /^(?:\/[^@\s]*|cs:\d+)@(.+?)\s+\(/.exec(line)?.[1] ?? /^(?:\/[^@\s]*|cs:\d+)@(\S+)/.exec(line)?.[1];
 };
 
 /** The review number in `cm codereview`'s answer (it prints the new review's id). */
@@ -259,6 +260,9 @@ export const reviewIdOf = (out: string): number | undefined => {
   const n = /(\d+)/.exec(out)?.[1];
   return n ? Number(n) : undefined;
 };
+
+/** Paths per `cm partial configure` call: a long list stays under Windows' command line limit. */
+const LOAD_CHUNK = 200;
 
 /**
  * Check in what a worktree's commits changed to its Plastic child branch, and open its review the
@@ -285,7 +289,12 @@ export async function requestPlasticReview(opts: { root: string; ws: string; git
       await cm(path.dirname(dir), ['workspace', 'create', path.basename(dir), dir, `rep:${rep}`]);
     }
     // Beluga's own workspace: anything a failed try left there goes, then it moves to the review's branch.
-    await cm(dir, ['undo', '.', '-r']).catch(() => undefined);
+    await cm(dir, ['partial', 'undo', '.', '-r']).catch(() => undefined);
+    // Undo keeps files Plastic never had (a failed try's new files), and the patch would stop on them.
+    for (const m of (await cm(dir, ['status', '--private', '--machinereadable'])).matchAll(/^PR (.+) (?:True|False) \S+\r?$/gm)) {
+      const p = path.resolve(dir, m[1]!);
+      if (path.relative(dir, p) && !path.relative(dir, p).startsWith('..') && !path.isAbsolute(path.relative(dir, p))) rmSync(p, { recursive: true, force: true });
+    }
     // A new review gets a branch of its own: a worktree named like an existing Plastic branch (someone's,
     // or a task's) never checks in onto it; the name gets "-2", "-3"… instead.
     for (let n = 1; !review; n++) {
@@ -303,7 +312,14 @@ export async function requestPlasticReview(opts: { root: string; ws: string; git
       }
     }
     // A new branch starts at Plastic's newest changeset on its parent, which may be newer than this worktree's base.
-    await cm(dir, ['switch', `br:${branch}`]);
+    // A partial (Gluon) workspace: "-/" unloads what earlier reviews loaded, then only the files this one
+    // changes load, so the workspace never downloads the whole branch. New files aren't on Plastic yet (--ignorefailed).
+    const load = files.map((f) => `+/${f}`);
+    await cm(dir, ['partial', 'switch', `br:${branch}`, '--configure', '-/', ...load.slice(0, LOAD_CHUNK), '--ignorefailed']);
+    for (let i = LOAD_CHUNK; i < load.length; i += LOAD_CHUNK) await cm(dir, ['partial', 'configure', ...load.slice(i, i + LOAD_CHUNK), '--ignorefailed']);
+    // Checked out first: Plastic spots a change by size and time, so a same-size edit written a moment after the download looks unchanged.
+    const loaded = files.filter((f) => existsSync(path.join(dir, f))).map((f) => path.join(dir, f));
+    for (let i = 0; i < loaded.length; i += LOAD_CHUNK) await cm(dir, ['partial', 'checkout', ...loaded.slice(i, i + LOAD_CHUNK), '--ignorefailed']);
     // So the worktree's changes go in as a patch, never as whole files: what teammates changed since stays.
     // Lines they changed too don't apply, and nothing is checked in. The worktree and its index stay as they are.
     const patch = await git(ws, ['diff', '--binary', '--no-renames', '--full-index', `${from}..${head}`]);
@@ -311,10 +327,11 @@ export async function requestPlasticReview(opts: { root: string; ws: string; git
     try {
       await gitInput(dir, [`--git-dir=${gitDir}`, `--work-tree=${dir}`, 'apply', '--whitespace=nowarn', '-'], patch);
     } catch (err) {
-      await cm(dir, ['undo', '.', '-r']).catch(() => undefined);
+      await cm(dir, ['partial', 'undo', '.', '-r']).catch(() => undefined);
       return { kind: 'failed', message: `Plastic ${branch} changed the same lines since ${opts.gitBranch} began (${lastLine(errText(err)).replace(/^error:\s*/, '')}): update ${opts.into} from Plastic, bring it into this worktree, then try again` };
     }
-    const out = await cm(dir, ['checkin', '-', '--all', '--private', `-c=${opts.title}`], files.map((f) => path.join(dir, f)).join('\n'));
+    // --dependencies: a new file in a new folder needs the folder checked in with it.
+    const out = await cm(dir, ['partial', 'checkin', '-', '--all', '--private', '--dependencies', `-c=${opts.title}`], files.map((f) => path.join(dir, f)).join('\n'));
     const changeset = checkedInAs(out) ?? review?.changeset;
     if (review) return { kind: 'updated', review: { ...review, head, ...(changeset ? { changeset } : {}) } };
     const id = reviewIdOf(await cm(dir, ['codereview', `br:${branch}`, opts.title]));
@@ -330,7 +347,8 @@ export async function plasticReviewStatus(dir: string, review: PlasticReview, cm
   try {
     const out = (await cm(dir, ['find', 'review', `where id=${review.id}`, '--format={status}', '--nototal'])).trim();
     const { error: _e, ...rest } = review;
-    return out ? { ...rest, status: lastLine(out).trim(), checkedAt: Date.now() } : { ...review, error: `Plastic has no review #${review.id}`, checkedAt: Date.now() };
+    // cm 11 answers "Status Under review"; older ones the bare value.
+    return out ? { ...rest, status: lastLine(out).trim().replace(/^Status\s+/i, ''), checkedAt: Date.now() } : { ...review, error: `Plastic has no review #${review.id}`, checkedAt: Date.now() };
   } catch (err) {
     return { ...review, error: lastLine(errText(err)), checkedAt: Date.now() };
   }
