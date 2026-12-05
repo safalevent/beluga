@@ -32,12 +32,18 @@ export interface PlasticLine {
   readonly checkedAt?: number;
   /** Why the last `cm status` failed (cm missing, signed out, the server unreachable). */
   readonly error?: string;
+  /** Tasks use Plastic (no git anywhere): each one a Plastic workspace on its own branch (plastic-tasks.ts). */
+  readonly native?: true;
 }
 
 /** A folder is a Plastic workspace when it has Plastic's `.plastic` folder. */
 export const isPlasticWorkspace = (dir: string): boolean => existsSync(path.join(dir, '.plastic'));
 
-export type CmRunner = (cwd: string, args: readonly string[], input?: string) => Promise<string>;
+/**
+ * Runs cm. `stopOn`: output that means cm now waits for an answer it will never get (merge-to with
+ * a conflict prints a line and never exits): it is stopped there, and what it printed comes back.
+ */
+export type CmRunner = (cwd: string, args: readonly string[], input?: string, opts?: { readonly stopOn?: RegExp; readonly timeoutMs?: number }) => Promise<string>;
 
 /** Where cm is: on PATH, or the Windows installer's folder. */
 function cmPath(): string {
@@ -47,13 +53,26 @@ function cmPath(): string {
   return process.platform === 'win32' && existsSync(win) ? win : 'cm';
 }
 
-export const runCm: CmRunner = (cwd, args, input) =>
+export const runCm: CmRunner = (cwd, args, input, opts = {}) =>
   new Promise((resolve, reject) => {
-    const child = execFile(cmPath(), [...args], { cwd, timeout: 10 * 60_000, maxBuffer: 32 * 1024 * 1024, windowsHide: true }, (err, stdout, stderr) => {
+    let said = '';
+    let stopped = false;
+    const child = execFile(cmPath(), [...args], { cwd, timeout: opts.timeoutMs ?? 10 * 60_000, maxBuffer: 32 * 1024 * 1024, windowsHide: true }, (err, stdout, stderr) => {
+      if (stopped) return;
       if (!err) return resolve(stdout);
       const code = (err as NodeJS.ErrnoException).code;
       reject(new Error(code === 'ENOENT' ? CM_MISSING : (stderr || stdout || err.message).trim()));
     });
+    if (opts.stopOn) {
+      const stopOn = opts.stopOn;
+      child.stdout?.on('data', (chunk: Buffer | string) => {
+        said += String(chunk);
+        if (stopped || !stopOn.test(said)) return;
+        stopped = true;
+        child.kill();
+        resolve(said);
+      });
+    }
     child.stdin?.on('error', () => undefined);
     child.stdin?.end(input ?? '');
   });
