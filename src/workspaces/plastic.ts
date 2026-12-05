@@ -217,8 +217,8 @@ export async function plasticCheckin(root: string, base: string, plasticBranch?:
 
 /**
  * A worktree's Plastic code review, in GitHub's pull request's place. The main folder's one
- * workspace stays on main, so the review's child branch lives in a second Plastic workspace that
- * Beluga keeps for the project (`dir`): the files the worktree's commits changed go there, are
+ * workspace stays on main, so the review's child branch lives in a second, partial (Gluon) Plastic
+ * workspace that Beluga keeps for the project (`dir`): only the files the worktree's commits changed load there, are
  * checked in to the child branch, and `cm codereview` opens the review on that branch.
  */
 export interface PlasticReview {
@@ -260,6 +260,9 @@ export const reviewIdOf = (out: string): number | undefined => {
   return n ? Number(n) : undefined;
 };
 
+/** Paths per `cm partial configure` call: a long list stays under Windows' command line limit. */
+const LOAD_CHUNK = 200;
+
 /**
  * Check in what a worktree's commits changed to its Plastic child branch, and open its review the
  * first time (`review`: the one it has). `ws`: the worktree; `into`: what it merges into (main);
@@ -285,7 +288,7 @@ export async function requestPlasticReview(opts: { root: string; ws: string; git
       await cm(path.dirname(dir), ['workspace', 'create', path.basename(dir), dir, `rep:${rep}`]);
     }
     // Beluga's own workspace: anything a failed try left there goes, then it moves to the review's branch.
-    await cm(dir, ['undo', '.', '-r']).catch(() => undefined);
+    await cm(dir, ['partial', 'undo', '.', '-r']).catch(() => undefined);
     // A new review gets a branch of its own: a worktree named like an existing Plastic branch (someone's,
     // or a task's) never checks in onto it; the name gets "-2", "-3"… instead.
     for (let n = 1; !review; n++) {
@@ -303,7 +306,11 @@ export async function requestPlasticReview(opts: { root: string; ws: string; git
       }
     }
     // A new branch starts at Plastic's newest changeset on its parent, which may be newer than this worktree's base.
-    await cm(dir, ['switch', `br:${branch}`]);
+    // A partial (Gluon) workspace: "-/" unloads what earlier reviews loaded, then only the files this one
+    // changes load, so the workspace never downloads the whole branch. New files aren't on Plastic yet (--ignorefailed).
+    const load = files.map((f) => `+/${f}`);
+    await cm(dir, ['partial', 'switch', `br:${branch}`, '--configure', '-/', ...load.slice(0, LOAD_CHUNK), '--ignorefailed']);
+    for (let i = LOAD_CHUNK; i < load.length; i += LOAD_CHUNK) await cm(dir, ['partial', 'configure', ...load.slice(i, i + LOAD_CHUNK), '--ignorefailed']);
     // So the worktree's changes go in as a patch, never as whole files: what teammates changed since stays.
     // Lines they changed too don't apply, and nothing is checked in. The worktree and its index stay as they are.
     const patch = await git(ws, ['diff', '--binary', '--no-renames', '--full-index', `${from}..${head}`]);
@@ -311,10 +318,10 @@ export async function requestPlasticReview(opts: { root: string; ws: string; git
     try {
       await gitInput(dir, [`--git-dir=${gitDir}`, `--work-tree=${dir}`, 'apply', '--whitespace=nowarn', '-'], patch);
     } catch (err) {
-      await cm(dir, ['undo', '.', '-r']).catch(() => undefined);
+      await cm(dir, ['partial', 'undo', '.', '-r']).catch(() => undefined);
       return { kind: 'failed', message: `Plastic ${branch} changed the same lines since ${opts.gitBranch} began (${lastLine(errText(err)).replace(/^error:\s*/, '')}): update ${opts.into} from Plastic, bring it into this worktree, then try again` };
     }
-    const out = await cm(dir, ['checkin', '-', '--all', '--private', `-c=${opts.title}`], files.map((f) => path.join(dir, f)).join('\n'));
+    const out = await cm(dir, ['partial', 'checkin', '-', '--all', '--private', `-c=${opts.title}`], files.map((f) => path.join(dir, f)).join('\n'));
     const changeset = checkedInAs(out) ?? review?.changeset;
     if (review) return { kind: 'updated', review: { ...review, head, ...(changeset ? { changeset } : {}) } };
     const id = reviewIdOf(await cm(dir, ['codereview', `br:${branch}`, opts.title]));
