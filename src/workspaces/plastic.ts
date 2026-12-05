@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process';
-import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { git, gitInput, tryGit } from './git.js';
 import { findTool } from './pr.js';
@@ -7,7 +7,7 @@ import type { PushMainOutcome } from './push-main.js';
 import { type UpdateOutcome, defaultBranch, dirtyFiles } from './sync.js';
 
 /**
- * Plastic SCM (Unity Version Control) as a project's host, in GitHub's place (B2-2). The project's
+ * Plastic SCM (Unity Version Control) as a project's host, in GitHub's place. The project's
  * main folder is a Plastic workspace and a local git repository at once: Beluga's worktrees, merges
  * and history stay git (on this computer only), and Plastic is where work is shared. So:
  * - "Push main" checks in the commits main has that Plastic doesn't (only the files they changed);
@@ -90,25 +90,48 @@ export async function toCheckIn(root: string, branch: string): Promise<number> {
   return Number((await tryGit(root, ['rev-list', '--count', `${PLASTIC_MARK}..refs/heads/${branch}`]))?.trim() ?? 0) || 0;
 }
 
-/** How many changed items `cm status` lists under its status line (0: the workspace matches its changeset). Section names ("Changed") and the column header aren't items. */
-export const pendingInPlastic = (out: string): number => out.split('\n').map((l) => l.trim()).filter((l) => !/cs:\d+/.test(l) && !/^status\s/i.test(l) && l.split(/\s+/).length >= 2).length;
+/** Where the Plastic branch the project shares main on is kept: the first one Beluga saw the main folder on. */
+const BRANCH_KEY = 'beluga.plasticBranch';
+
+/** The project's Plastic branch; `seen` becomes it when none is kept yet. */
+export async function plasticBranchOf(root: string, seen?: string): Promise<string | undefined> {
+  const kept = (await tryGit(root, ['config', '--get', BRANCH_KEY]))?.trim();
+  if (kept || !seen) return kept || undefined;
+  await tryGit(root, ['config', BRANCH_KEY, seen]);
+  return seen;
+}
+
+/** Why main can't be exchanged with Plastic from this `cm status`: the main folder's workspace isn't on the project's branch. */
+async function offBranch(root: string, status: string, then: string): Promise<string | undefined> {
+  const on = parseStatusHeader(status).branch;
+  const expected = await plasticBranchOf(root, on);
+  if (!on) return `The main folder’s Plastic workspace isn’t on a branch (it’s on a changeset): switch it to ${expected ?? 'its branch'} in Plastic, then ${then}`;
+  if (on !== expected) return `The main folder’s Plastic workspace is on ${on}, not ${expected}: switch it back in Plastic, then ${then}`;
+  return undefined;
+}
 
 /**
- * Ask Plastic where the main folder stands (a "fetch": no files change). When Plastic and git both
- * have nothing pending and the workspace is at head, main is exactly what Plastic has: the mark
- * moves there (so main and Plastic brought together by hand, or by your agent, count as matching).
+ * Ask Plastic where the main folder stands (a "fetch": no files change). When the workspace is at
+ * head on the project's branch, git has nothing pending and `cm status --short` lists nothing, main
+ * is exactly what Plastic has: the mark moves there (main and Plastic brought together by hand, or
+ * by your agent, count as matching). Anything not read for sure leaves the mark where it was.
  */
 export async function plasticStatus(root: string, branch: string, cm: CmRunner = runCm): Promise<PlasticLine> {
   let out: string;
   try {
-    out = await cm(root, ['status']);
+    out = await cm(root, ['status', '--header']);
   } catch (err) {
     return { toCheckIn: await toCheckIn(root, branch), checkedAt: Date.now(), error: errText(err) };
   }
   const head = parseStatusHeader(out);
-  const line = await defaultBranch(root, branch);
-  if (head.atHead !== false && line.onDefault && !line.dirty && !line.operation && !pendingInPlastic(out)) await tryGit(root, ['update-ref', PLASTIC_MARK, `refs/heads/${branch}`]);
-  return { ...head, toCheckIn: await toCheckIn(root, branch), checkedAt: Date.now() };
+  const off = await offBranch(root, out, 'check');
+  if (head.atHead === true && !off && (await toCheckIn(root, branch))) {
+    const line = await defaultBranch(root, branch);
+    // Only paths, one a line: an empty answer is the one sure "nothing changed here".
+    const changed = line.onDefault && !line.dirty && !line.operation ? await cm(root, ['status', '--short']).catch(() => undefined) : undefined;
+    if (changed !== undefined && !changed.split('\n').some((l) => l.trim() && !/cs:\d+/.test(l))) await tryGit(root, ['update-ref', PLASTIC_MARK, `refs/heads/${branch}`]);
+  }
+  return { ...head, toCheckIn: await toCheckIn(root, branch), checkedAt: Date.now(), ...(off ? { error: off } : {}) };
 }
 
 const errText = (err: unknown): string => (err instanceof Error ? err.message : String(err));
@@ -133,6 +156,8 @@ export async function plasticUpdate(root: string, base: string, plasticBranch?: 
   if (dirty.length) return { kind: 'failed', message: `The main folder has ${dirty.length} uncommitted change${dirty.length === 1 ? '' : 's'} (${dirty.slice(0, 3).join(', ')}${dirty.length > 3 ? '…' : ''}). Commit or move them, then update from Plastic` };
   let out: string;
   try {
+    const off = await offBranch(root, await cm(root, ['status', '--header']), 'update');
+    if (off) return { kind: 'failed', message: off };
     out = await cm(root, ['update']);
   } catch (err) {
     return { kind: 'failed', message: `Couldn’t update from Plastic: ${lastLine(errText(err))}` };
@@ -174,6 +199,9 @@ export async function plasticCheckin(root: string, base: string, plasticBranch?:
   const comment = subjects.length > 2000 ? `${subjects.slice(0, 1997)}…` : subjects;
   let out: string;
   try {
+    // Never onto another branch: someone may have switched the main folder's workspace in the Plastic client.
+    const off = await offBranch(root, await cm(root, ['status', '--header']), 'check in');
+    if (off) return { kind: 'rejected', branch, upstream, message: off };
     // Paths on stdin ("-"): a long list never hits the command line's length limit.
     out = await cm(root, ['checkin', '-', '--all', '--private', `-c=${comment}`], files.map((f) => path.join(root, f)).join('\n'));
   } catch (err) {
@@ -188,7 +216,7 @@ export async function plasticCheckin(root: string, base: string, plasticBranch?:
 }
 
 /**
- * A worktree's Plastic code review (B2-5), in GitHub's pull request's place. The main folder's one
+ * A worktree's Plastic code review, in GitHub's pull request's place. The main folder's one
  * workspace stays on main, so the review's child branch lives in a second Plastic workspace that
  * Beluga keeps for the project (`dir`): the files the worktree's commits changed go there, are
  * checked in to the child branch, and `cm codereview` opens the review on that branch.
@@ -241,11 +269,11 @@ export async function requestPlasticReview(opts: { root: string; ws: string; git
   const { root, ws, dir, review } = opts;
   const head = (await git(ws, ['rev-parse', 'HEAD'])).trim();
   if (review?.head === head) return { kind: 'nothing', message: `Plastic review #${review.id} already has every commit here` };
-  const base = (await tryGit(ws, ['merge-base', 'HEAD', opts.into]))?.trim();
-  if (!base) return { kind: 'failed', message: `${opts.gitBranch} shares no history with ${opts.into}` };
-  // What changed since main, plus what changed since the last check-in (a change undone since goes back too).
-  const diff = async (from: string): Promise<string[]> => (await git(ws, ['diff', '--name-only', '--no-renames', '-z', `${from}..${head}`])).split('\0').filter(Boolean);
-  const files = [...new Set([...(await diff(base)), ...(review && (await tryGit(ws, ['cat-file', '-e', `${review.head}^{commit}`])) !== undefined ? await diff(review.head) : [])])];
+  // A new review: what changed since main. An update: what changed since the last check-in, on top of what the review's branch has.
+  const from = review ? review.head : (await tryGit(ws, ['merge-base', 'HEAD', opts.into]))?.trim();
+  if (!from) return { kind: 'failed', message: `${opts.gitBranch} shares no history with ${opts.into}` };
+  if (review && (await tryGit(ws, ['cat-file', '-e', `${review.head}^{commit}`])) === undefined) return { kind: 'failed', message: `${opts.gitBranch}’s history changed since Plastic review #${review.id}: ask for a new review` };
+  const files = (await git(ws, ['diff', '--name-only', '--no-renames', '-z', `${from}..${head}`])).split('\0').filter(Boolean);
   if (!files.length) return { kind: 'nothing', message: `${opts.gitBranch} changes nothing ${opts.into} doesn’t have` };
   try {
     const status = await cm(root, ['status']);
@@ -274,14 +302,17 @@ export async function requestPlasticReview(opts: { root: string; ws: string; git
         break;
       }
     }
+    // A new branch starts at Plastic's newest changeset on its parent, which may be newer than this worktree's base.
     await cm(dir, ['switch', `br:${branch}`]);
-    const inHead = new Set((await git(ws, ['ls-tree', '-r', '-z', '--name-only', head])).split('\0'));
-    const write = files.filter((f) => inHead.has(f));
-    for (const f of files.filter((x) => !inHead.has(x))) rmSync(path.join(dir, f), { force: true });
-    if (write.length) {
-      // The commit's files written into the review workspace; the worktree and its index stay as they are.
-      const gitDir = path.resolve(ws, (await git(ws, ['rev-parse', '--git-dir'])).trim());
-      await gitInput(dir, [`--git-dir=${gitDir}`, `--work-tree=${dir}`, 'restore', `--source=${head}`, '--worktree', '--pathspec-from-file=-', '--pathspec-file-nul'], write.join('\0'));
+    // So the worktree's changes go in as a patch, never as whole files: what teammates changed since stays.
+    // Lines they changed too don't apply, and nothing is checked in. The worktree and its index stay as they are.
+    const patch = await git(ws, ['diff', '--binary', '--no-renames', '--full-index', `${from}..${head}`]);
+    const gitDir = path.resolve(ws, (await git(ws, ['rev-parse', '--git-dir'])).trim());
+    try {
+      await gitInput(dir, [`--git-dir=${gitDir}`, `--work-tree=${dir}`, 'apply', '--whitespace=nowarn', '-'], patch);
+    } catch (err) {
+      await cm(dir, ['undo', '.', '-r']).catch(() => undefined);
+      return { kind: 'failed', message: `Plastic ${branch} changed the same lines since ${opts.gitBranch} began (${lastLine(errText(err)).replace(/^error:\s*/, '')}): update ${opts.into} from Plastic, bring it into this worktree, then try again` };
     }
     const out = await cm(dir, ['checkin', '-', '--all', '--private', `-c=${opts.title}`], files.map((f) => path.join(dir, f)).join('\n'));
     const changeset = checkedInAs(out) ?? review?.changeset;

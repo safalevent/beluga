@@ -3,7 +3,7 @@ import type { PlasticTrigger } from '../model.js';
 import { MINUTE, type TriggerContext, type TriggerDeps, type TriggerEvent, clip, startPolling } from './types.js';
 
 /**
- * Plastic (B2-6): a new changeset on a Plastic branch, the project's own by default. `cm find` in
+ * Plastic: a new changeset on a Plastic branch, the project's own by default. `cm find` in
  * the project's main folder (its Plastic workspace) every `minutes` (2 by default) lists the
  * branch's newest changesets; each one newer than the cursor fires, oldest first. The first look
  * only notes the head (nothing old fires). cm uses the sign-in the Plastic client already has.

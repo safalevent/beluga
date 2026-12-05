@@ -1,3 +1,4 @@
+import { addedLine } from '@beluga/shared/copy-choice.js';
 import { baseName, sepOf } from '@beluga/shared/os-path.js';
 import { cloneableOrigin, repoName } from '@beluga/shared/repo-key.js';
 import * as Dialog from '@radix-ui/react-dialog';
@@ -5,7 +6,12 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { DotMatrix } from '../components/DotMatrix.js';
 import { Icon } from '../components/Icon.js';
 import { ProjectIcon } from '../components/ProjectIcon.js';
-import { Button, Segmented, cx } from '../components/ui.js';
+import { Button, IconButton, Segmented, cx } from '../components/ui.js';
+import { ActionsDropdown, type ActionItem } from '../components/SpecMenu.js';
+import { FormSheet } from '../components/FormSheet.js';
+import { useCopyChoice } from '../chat/CopyField.js';
+import { DevDriveSheet } from './native/DevDriveSheet.js';
+import { useCopyField } from './native/ProjectCopyField.js';
 import { useActions } from '../lib/actions.js';
 import { canPickFolders, inApp, webServed } from '../lib/boot.js';
 import { useApi, useApp, useBeluga, useUi } from '../lib/beluga.js';
@@ -29,8 +35,18 @@ const ago = (ts: number): string => {
 
 type Mode = 'add' | 'new' | 'clone';
 
-/** A folder you added here: on its way (adding takes a moment), in, or why it couldn't be. */
-type Row = { readonly kind: 'adding'; readonly init?: boolean } | { readonly kind: 'added' } | { readonly kind: 'failed'; readonly error: string; readonly canInit?: boolean };
+/**
+ * A folder you added here: on its way (adding takes a moment; `plastic`: a Plastic workspace read
+ * once, which takes longer), in, or why it couldn't be. `line` and `project`: a Plastic workspace
+ * added with its git outside it, its ••• menu changing how its tasks work.
+ */
+type Row =
+  | { readonly kind: 'adding'; readonly init?: boolean; readonly plastic?: boolean }
+  | { readonly kind: 'added'; readonly line?: string; readonly project?: { readonly id: string; readonly name: string } }
+  | { readonly kind: 'failed'; readonly error: string; readonly canInit?: boolean };
+
+/** A sheet over this one, for an added project: how its tasks work, or a Dev Drive. */
+type Over = { readonly kind: 'tasks' | 'dev_drive'; readonly projectId: string };
 
 /** Suggestions shown before you filter (Filter searches every one found). */
 const NEWEST = 24;
@@ -56,6 +72,7 @@ export function AddProjectSheet() {
   const [filter, setFilter] = useState('');
   const [typed, setTyped] = useState('');
   const [over, setOver] = useState(false);
+  const [sheet, setSheet] = useState<Over | undefined>();
   const filterBox = useRef<HTMLInputElement>(null);
   const close = (): void => ui.patch({ addProject: false });
   const short = (p: string): string => (home && p.startsWith(home) ? `~${p.slice(home.length)}` : p);
@@ -64,6 +81,7 @@ export function AddProjectSheet() {
     if (!open) return;
     setMode(asked === 'new' || asked === 'clone' ? asked : 'add');
     setRows(new Map());
+    setSheet(undefined);
     setRevealed(new Set());
     setFilter('');
     setFound(undefined);
@@ -76,8 +94,13 @@ export function AddProjectSheet() {
     await Promise.all(
       paths.map(async (p) => {
         mark(p, { kind: 'adding' });
+        // A Plastic workspace takes a first read: its row says so while it's added.
+        void api.projects.plasticToAdd(p).then((plastic) => plastic && setRows((m) => (m.get(p)?.kind === 'adding' ? new Map(m).set(p, { kind: 'adding', plastic: true }) : m)), () => undefined);
         const res = await api.projects.add(p).catch((err: unknown) => ({ error: errorText(err) }));
-        mark(p, res.error ? { kind: 'failed', error: res.error, canInit: 'canInit' in res && res.canInit } : { kind: 'added' });
+        // A Plastic workspace added with its git outside it: its row says how tasks will work, in place of its path.
+        const tasks = 'tasks' in res ? res.tasks : undefined;
+        const project = 'project' in res ? res.project : undefined;
+        mark(p, res.error ? { kind: 'failed', error: res.error, canInit: 'canInit' in res && res.canInit } : { kind: 'added', ...(tasks ? { line: addedLine(tasks.use, tasks.gitOutside).text, ...(project ? { project } : {}) } : {}) });
       }),
     );
   };
@@ -209,6 +232,10 @@ export function AddProjectSheet() {
                             <span className={s.itemError} role="alert">
                               {row.error}
                             </span>
+                          ) : row?.kind === 'added' && row.line ? (
+                            <span className={s.itemPath}>{row.line}</span>
+                          ) : row?.kind === 'adding' && row.plastic ? (
+                            <span className={s.itemPath}>{PLASTIC_READ}</span>
                           ) : (
                             <span className={s.itemPath}>
                               {short(f.path)}
@@ -218,12 +245,15 @@ export function AddProjectSheet() {
                         </span>
                         {row?.kind === 'adding' ? (
                           <span className={s.adding}>
-                            <DotMatrix size={12} /> {row.init ? 'Setting up git…' : 'Adding…'}
+                            <DotMatrix size={12} /> {row.init ? 'Setting up git…' : row.plastic ? 'Getting ready…' : 'Adding…'}
                           </span>
                         ) : done ? (
-                          <span className={s.added}>
-                            <Icon name="check" size={12} /> {wasHidden ? 'Showing' : 'Added'}
-                          </span>
+                          <>
+                            <span className={s.added}>
+                              <Icon name="check" size={12} /> {wasHidden ? 'Showing' : 'Added'}
+                            </span>
+                            {row?.kind === 'added' && row.project ? <AddedMenu project={row.project} open={setSheet} /> : null}
+                          </>
                         ) : wasHidden ? (
                           <Button size="small" onClick={() => void show(f.path)} aria-label={`Show ${f.name}`}>
                             Show
@@ -264,9 +294,41 @@ export function AddProjectSheet() {
               </form>
             </>
           )}
+          {sheet?.kind === 'tasks' ? <TasksSheet key={sheet.projectId} projectId={sheet.projectId} close={() => setSheet(undefined)} /> : null}
+          {/* Set It Up for Me goes to a chat, so it closes this sheet too; Not Now comes back here. */}
+          {sheet?.kind === 'dev_drive' ? <DevDriveSheet key={sheet.projectId} projectId={sheet.projectId} close={close} back={() => setSheet(undefined)} /> : null}
         </Dialog.Content>
       </Dialog.Portal>
     </Dialog.Root>
+  );
+}
+
+/** Beluga reads a Plastic workspace once when it's added (its git, kept in Beluga's folder). */
+const PLASTIC_READ = 'Beluga reads the project once. About 1 minute for each 5 GB.';
+
+/** An added project's •••: how its tasks work, and a Dev Drive where one would make them instant. */
+function AddedMenu({ project, open }: { project: { readonly id: string; readonly name: string }; open: (o: Over) => void }) {
+  const choice = useCopyChoice(project.id);
+  const items: ActionItem[] = [
+    { label: 'Change How Tasks Work…', icon: 'branch', onSelect: () => open({ kind: 'tasks', projectId: project.id }) },
+    ...(choice?.devDriveHelps ? [{ label: 'Set Up a Dev Drive…', icon: 'bolt' as const, onSelect: () => open({ kind: 'dev_drive', projectId: project.id }) }] : []),
+  ];
+  return (
+    <ActionsDropdown items={items}>
+      <IconButton size="small" icon="more" label={`More for ${project.name}`} />
+    </ActionsDropdown>
+  );
+}
+
+/** How tasks work in a project just added: the same fields as Project Settings › General, saved as yours. */
+function TasksSheet({ projectId, close }: { projectId: string; close: () => void }) {
+  const project = useApp((st) => st.projects.find((p) => p.id === projectId));
+  const copy = useCopyField(project, false);
+  if (!project) return null;
+  return (
+    <FormSheet title={`How tasks work in ${project.name}`} intro="Each task works apart from your folder until you merge it." submitLabel="Done" onSubmit={() => (copy.save(false), close())} onCancel={close}>
+      {copy.fields}
+    </FormSheet>
   );
 }
 

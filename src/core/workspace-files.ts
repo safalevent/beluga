@@ -6,6 +6,7 @@ import { createRequire } from 'node:module';
 import path from 'node:path';
 import { isUtf8 } from 'node:buffer';
 import { MAX_FILE_BYTES } from '../protocol.js';
+import { gitEnv } from '../workspaces/git.js';
 
 /**
  * Your own workspace's files, from the Mac app's Files tab: searching their contents (ripgrep
@@ -270,7 +271,7 @@ export function matchLines(text: string, re: RegExp, max = MAX_PER_FILE): LineMa
 /** The workspace's files the way git sees them (tracked and new, not ignored), or undefined outside a repository. */
 function gitFiles(root: string): Promise<string[] | undefined> {
   return new Promise((resolve) => {
-    const child = spawn('git', ['ls-files', '-z', '--cached', '--others', '--exclude-standard'], { cwd: root, stdio: ['ignore', 'pipe', 'ignore'] });
+    const child = spawn('git', ['ls-files', '-z', '--cached', '--others', '--exclude-standard'], { cwd: root, env: { ...process.env, ...gitEnv(root) }, stdio: ['ignore', 'pipe', 'ignore'] });
     const chunks: Buffer[] = [];
     child.stdout.on('data', (c: Buffer) => chunks.push(c));
     child.on('error', () => resolve(undefined));

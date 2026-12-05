@@ -2,7 +2,7 @@ import { execFile } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import type { PrCheck, PrFork, PullRequest } from '../core/work-store.js';
-import { GIT_IN_ENGLISH, pullHeadRef } from './git.js';
+import { GIT_IN_ENGLISH, gitEnv, pullHeadRef } from './git.js';
 import { belugaHome } from './store.js';
 import { belugaEnv } from '../core/beluga-env.js';
 import { type GitSetup, type GitTroubleKind, classifyGitError, httpsRemoteOf } from '../shared/git-trouble.js';
@@ -506,7 +506,7 @@ async function mergeToBaseOnce(dir: string, head: string, base: string, opts: { 
 /** Run git and keep its exit code and both outputs (merge-tree says "conflicts" with exit 1 on stdout). */
 const gitOut = (args: readonly string[], cwd: string): Promise<{ code: number; stdout: string; stderr: string }> =>
   new Promise((resolve) => {
-    execFile('git', [...args], { cwd, timeout: 60_000, maxBuffer: 4 * 1024 * 1024, env: { ...process.env, ...QUIET_ENV } }, (err, stdout, stderr) => resolve({ code: err ? (typeof err.code === 'number' ? err.code : -1) : 0, stdout, stderr }));
+    execFile('git', [...args], { cwd, timeout: 60_000, maxBuffer: 4 * 1024 * 1024, env: { ...process.env, ...QUIET_ENV, ...gitEnv(cwd) } }, (err, stdout, stderr) => resolve({ code: err ? (typeof err.code === 'number' ? err.code : -1) : 0, stdout, stderr }));
   });
 
 /** A failed push: git's reason in a line, and all it said (to tell SSH or login trouble from the rest). */
@@ -569,7 +569,7 @@ export async function setPrTarget(dir: string, branch: string, to: Pick<GitHubRe
 
 /** The pull request for a branch, if there is one. Throws when gh couldn't tell (offline, rate limit…). */
 export async function findPr(dir: string, branch: string): Promise<PullRequest | undefined> {
-  // No GitHub origin (none at all, or a Plastic project's git beside it): gh isn't asked (B2-7).
+  // No GitHub origin (none at all, or a Plastic project's git beside it): gh isn't asked.
   if (!originRepo(dir) || !(await hasGh())) return undefined;
   try {
     // A fork's pull request checked out here: whose fork, and whether it lets maintainers push (BLG-948).

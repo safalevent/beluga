@@ -78,7 +78,7 @@ async function adminDir(dir: string): Promise<string | undefined> {
  */
 export async function touchedAt(dir: string): Promise<number | undefined> {
   const admin = await adminDir(dir);
-  const files = admin ? [path.join(admin, 'logs', 'HEAD'), path.join(admin, 'index'), path.join(admin, 'HEAD')] : [path.join(dir, '.git')];
+  const files = admin ? [path.join(admin, 'logs', 'HEAD'), path.join(admin, 'index'), path.join(admin, 'HEAD')] : [g.gitEnv(dir).GIT_DIR ?? path.join(dir, '.git')];
   const times = await Promise.all(files.map((f) => stat(f).then((st) => st.mtimeMs, () => 0)));
   const latest = Math.max(0, ...times);
   return latest > 0 ? Math.round(latest) : undefined;

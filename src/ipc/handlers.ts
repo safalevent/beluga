@@ -453,13 +453,23 @@ export const HANDLERS = {
   'projects.add': async (s, dir): Promise<AddResult> => {
     const abs = expandHome(dir);
     if (isMainCheckout(abs)) return (await ctl(s)?.addProject(abs)) ?? {};
+    // A Plastic workspace with no git: added at once, its git kept in Beluga's folder (side-git.ts).
+    const c = ctl(s);
+    if (c && isPlasticWorkspace(abs) && !existsSync(path.join(abs, '.git'))) {
+      const added = await c.addProject(await c.manager.setUpSideGit(abs));
+      const choice = added.project ? await c.manager.copyChoice(added.project.id).catch(() => undefined) : undefined;
+      return choice ? { ...added, tasks: { use: choice.use, gitOutside: true } } : added;
+    }
     if (findProjects([abs]).length) return (await ctl(s)?.addFolder(abs)) ?? {};
     const plain = existsSync(abs);
-    // A Plastic workspace (B2-2): Beluga keeps git beside Plastic, on this computer only.
-    const error = !plain ? `${abs} isn't there` : isPlasticWorkspace(abs) ? `${path.basename(abs)} is on Plastic SCM: Beluga sets up git beside it on this computer for its worktrees, and Plastic stays where you share work` : `${path.basename(abs)} isn't a git project yet`;
+    const error = plain ? `${path.basename(abs)} isn't a git project yet` : `${abs} isn't there`;
     s.toast(error, 'warn');
     // A plain folder: the Add projects sheet offers to set up git there (projects.initGit).
     return plain ? { error, canInit: true } : { error };
+  },
+  'projects.plasticToAdd': (_s, dir) => {
+    const abs = expandHome(dir);
+    return !isMainCheckout(abs) && isPlasticWorkspace(abs) && !existsSync(path.join(abs, '.git'));
   },
   // Make a plain folder a git project (git, a .gitignore, a first commit), then add it.
   'projects.initGit': async (s, dir): Promise<AddResult> => (await ctl(s)?.addProject(await initProject(expandHome(dir)))) ?? {},
@@ -480,6 +490,13 @@ export const HANDLERS = {
     c.manager.setCopy(projectId, mode, { inRepo: Boolean(team) });
     await c.refresh();
     return c.manager.copyChoice(projectId);
+  },
+  // Git kept outside the project's folder (in Beluga's) or in it as .git; its worktrees follow.
+  'projects.setGitPlace': async (s, projectId, place) => {
+    const c = ctl(s);
+    if (!c) throw new Error('No such project');
+    await c.manager.setGitPlace(projectId, place);
+    await c.refresh();
   },
   'projects.devDriveChat': async (s, projectId) => {
     const c = ctl(s);

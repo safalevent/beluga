@@ -46,7 +46,7 @@ export type InstantResult = { readonly made: true; readonly files: number; reado
 const abs = (cwd: string, p: string): string => path.resolve(cwd, fromGit(p.trim()));
 
 /**
- * What of the source is copied: everything but git's own folder, Beluga's, and Plastic's (B2-4): a
+ * What of the source is copied: everything but git's own folder, Beluga's, and Plastic's: a
  * copy of `.plastic` would be the main folder's Plastic workspace again, and `cm` run in the copy
  * would change that workspace. A worktree's changes reach Plastic through main (`cm checkin`).
  */

@@ -207,6 +207,7 @@ export const PHONE: Record<Method, Side> = {
   'projects.setNaming': 'mac',
   'projects.copyChoice': 'mac',
   'projects.setCopy': 'mac',
+  'projects.setGitPlace': 'mac',
   'projects.openDevDrive': 'mac',
   'projects.devDriveChat': 'mac',
   'workbench.setModel': 'phone',
@@ -281,6 +282,7 @@ export const PHONE: Record<Method, Side> = {
   'projects.icon': 'mac',
   'projects.setIcon': 'mac',
   'projects.add': 'mac',
+  'projects.plasticToAdd': 'mac',
   'projects.origin': 'mac',
   'projects.addFolder': 'mac',
   'projects.initGit': 'mac',
@@ -577,7 +579,7 @@ export const PHONE: Record<Method, Side> = {
   'git.fetch': 'mac',
   'git.fetchIfStale': 'mac',
   'git.updateMain': 'mac',
-  // The phone pushes main through a Straight to main worktree's branch step (companion.branchStep: push_main); on a Plastic project that step checks in to Plastic (B2-2).
+  // The phone pushes main through a Straight to main worktree's branch step (companion.branchStep: push_main); on a Plastic project that step checks in to Plastic.
   'git.pushMain': 'mac',
   // The phone asks for a Plastic review through the worktree's branch step (companion.branchStep: plastic_review, B2-5).
   'git.plasticReview': 'mac',
@@ -746,7 +748,7 @@ export const PHONE: Record<Method, Side> = {
   'sentinel.runGet': 'phone',
   'sentinel.decide': 'phone',
   'sentinel.create': 'mac',
-  // A Plastic trigger (B2-6) adds no method: the phone shows its sentence (scheduleSentence) and its runs like any event's.
+  // A Plastic trigger adds no method: the phone shows its sentence (scheduleSentence) and its runs like any event's.
   'sentinel.update': 'mac',
   'sentinel.remove': 'mac',
   'sentinel.runDelete': 'mac',

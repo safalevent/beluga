@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process';
-import { git } from './git.js';
+import { git, gitEnv } from './git.js';
 
 /**
  * What merging a worktree's branch would do, before you say yes: where it goes, the commits and
@@ -46,7 +46,7 @@ const SEP = '\x1f';
 /** `git merge-tree` exits 1 when there are conflicts, with the files still on stdout. */
 function mergeTree(dir: string, into: string, from: string): Promise<readonly string[] | undefined> {
   return new Promise((resolve) => {
-    execFile('git', ['merge-tree', '--write-tree', '--name-only', '--no-messages', into, from], { cwd: dir, timeout: 30_000, maxBuffer: 8 * 1024 * 1024 }, (err, stdout) => {
+    execFile('git', ['merge-tree', '--write-tree', '--name-only', '--no-messages', into, from], { cwd: dir, env: { ...process.env, ...gitEnv(dir) }, timeout: 30_000, maxBuffer: 8 * 1024 * 1024 }, (err, stdout) => {
       const code = (err as { code?: unknown } | null)?.code;
       if (err && code !== 1) return resolve(undefined);
       // The first line is the merged tree; the conflicted files follow.

@@ -55,7 +55,7 @@ export function planGitOf(controller: WorkspaceController): PlanGit {
     },
     findPr: (projectId, branch) => findPr(root(projectId), branch),
     openPr: async (projectId, branch, title, body) => {
-      // No GitHub origin (none, or Plastic): the plan merges into main here (B2-7).
+      // No GitHub origin (none, or Plastic): the plan merges into main here.
       if (!originRepo(root(projectId))) throw new Error('This project isn’t on GitHub: merge the plan into main here instead');
       return createPr(root(projectId), { base: await m.defaultBranchName(projectId), head: branch, title, body });
     },

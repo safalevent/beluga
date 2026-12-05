@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process';
-import { existsSync } from 'node:fs';
+import { existsSync, realpathSync } from 'node:fs';
 import { readFile, readdir, stat } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -28,13 +28,76 @@ const GIT_ENV: NodeJS.ProcessEnv = { ...process.env, ...GIT_IN_ENGLISH, GIT_TERM
 dropGitLocalEnv(GIT_ENV);
 
 /**
+ * Projects whose git folder is kept outside their folder ("side git", side-git.ts): a Plastic
+ * workspace gets no `.git` of its own. Keyed by root, and by its real path too (a project moved to
+ * a Dev Drive keeps a junction at its old place). Every git run in such a root, or below it, gets
+ * GIT_DIR and GIT_WORK_TREE (gitEnv); its worktrees need nothing, their `.git` file points there.
+ */
+const sideGits = new Map<string, { readonly root: string; readonly gitDir: string }>();
+const caseless = process.platform === 'win32' || process.platform === 'darwin';
+const keyOf = (p: string): string => (caseless ? path.resolve(p).toLowerCase() : path.resolve(p));
+const realOf = (p: string): string | undefined => {
+  try {
+    return realpathSync.native(p);
+  } catch {
+    return undefined;
+  }
+};
+
+/** The projects with git outside their folder, root → git folder (the store's config.gitDirs). */
+export function setSideGits(dirs: Readonly<Record<string, string>>): void {
+  sideGits.clear();
+  for (const [root, gitDir] of Object.entries(dirs)) {
+    const entry = { root: path.resolve(root), gitDir: path.resolve(gitDir) };
+    sideGits.set(keyOf(root), entry);
+    const real = realOf(root);
+    if (real) sideGits.set(keyOf(real), entry);
+  }
+}
+
+/** The side git `cwd` is in: its root or a folder below it (not one inside a repository of its own there). */
+export function sideGitOf(cwd: string): { readonly root: string; readonly gitDir: string } | undefined {
+  if (!sideGits.size) return undefined;
+  for (const start of [cwd, realOf(cwd)]) {
+    if (!start) continue;
+    for (let dir = path.resolve(start); ; ) {
+      const hit = sideGits.get(keyOf(dir));
+      if (hit) return hit;
+      if (existsSync(path.join(dir, '.git'))) break;
+      const up = path.dirname(dir);
+      if (up === dir) break;
+      dir = up;
+    }
+  }
+  return undefined;
+}
+
+/** `dir` is the root of a project with its git outside it. */
+export const isSideGitRoot = (dir: string): boolean => {
+  const side = sideGitOf(dir);
+  return Boolean(side && (keyOf(dir) === keyOf(side.root) || keyOf(realOf(dir) ?? dir) === keyOf(realOf(side.root) ?? side.root)));
+};
+
+/** The project whose side git is `gitDir` (its common folder), if any. */
+export const sideGitRoot = (gitDir: string): string | undefined => [...sideGits.values()].find((e) => keyOf(e.gitDir) === keyOf(gitDir))?.root;
+
+/** What a git run in `cwd` needs besides git's usual environment: GIT_DIR and GIT_WORK_TREE in a side-git project. Every spawn of git passes it (a test checks). */
+export function gitEnv(cwd: string): Record<string, string> {
+  const side = sideGitOf(cwd);
+  return side ? { GIT_DIR: side.gitDir, GIT_WORK_TREE: side.root } : {};
+}
+
+/** git's environment for a run in `cwd`, with `env` over it. */
+const envFor = (cwd: string, env?: Readonly<Record<string, string>>): NodeJS.ProcessEnv => (sideGits.size || env ? { ...GIT_ENV, ...gitEnv(cwd), ...env } : GIT_ENV);
+
+/**
  * Run git in a directory; resolves stdout, rejects with git's own message. `env`: more of git's
  * environment (GIT_INDEX_FILE…). Commands that reach a remote go over SSH where https was found not
  * to work (ssh-routes.ts).
  */
 export function git(cwd: string, args: readonly string[], timeoutMs = 60_000, env?: Readonly<Record<string, string>>): Promise<string> {
   return new Promise((resolve, reject) => {
-    execFile('git', [...withSshRoutes(args)], { cwd, timeout: timeoutMs, maxBuffer: 32 * 1024 * 1024, env: env ? { ...GIT_ENV, ...env } : GIT_ENV }, (err, stdout, stderr) => {
+    execFile('git', [...withSshRoutes(args)], { cwd, timeout: timeoutMs, maxBuffer: 32 * 1024 * 1024, env: envFor(cwd, env) }, (err, stdout, stderr) => {
       if (err) reject(new GitError((stderr || err.message).trim()));
       else resolve(stdout);
     });
@@ -46,7 +109,7 @@ export const tryGit = (cwd: string, args: readonly string[]): Promise<string | u
 /** git with `input` on its stdin (a long list of paths, for --stdin); otherwise as git(). */
 export function gitInput(cwd: string, args: readonly string[], input: string, timeoutMs = 60_000, env?: Readonly<Record<string, string>>): Promise<string> {
   return new Promise((resolve, reject) => {
-    const child = execFile('git', [...args], { cwd, timeout: timeoutMs, maxBuffer: 32 * 1024 * 1024, env: env ? { ...GIT_ENV, ...env } : GIT_ENV }, (err, stdout, stderr) => {
+    const child = execFile('git', [...args], { cwd, timeout: timeoutMs, maxBuffer: 32 * 1024 * 1024, env: envFor(cwd, env) }, (err, stdout, stderr) => {
       if (err) reject(new GitError((stderr || err.message).trim()));
       else resolve(stdout);
     });
@@ -94,7 +157,8 @@ export async function isGitRepo(dir: string): Promise<boolean> {
 export async function mainCheckout(dir: string): Promise<string | undefined> {
   const common = (await tryGit(dir, ['rev-parse', '--path-format=absolute', '--git-common-dir']))?.trim();
   const gitDir = common ? fromGit(common) : undefined;
-  return gitDir && path.basename(gitDir) === '.git' ? path.dirname(gitDir) : undefined;
+  if (!gitDir) return undefined;
+  return path.basename(gitDir) === '.git' ? path.dirname(gitDir) : sideGitRoot(gitDir);
 }
 
 /** origin's default branch, e.g. "origin/main"; falls back to a local main/master. */
@@ -362,7 +426,10 @@ const MAX_MARKED = 5_000;
 async function gitDirsOf(dir: string): Promise<{ own: string; common: string } | undefined> {
   const dotGit = path.join(dir, '.git');
   const st = await stat(dotGit).catch(() => undefined);
-  if (!st) return undefined;
+  if (!st) {
+    const side = sideGitOf(dir);
+    return side && isSideGitRoot(dir) ? { own: side.gitDir, common: side.gitDir } : undefined;
+  }
   if (st.isDirectory()) return { own: dotGit, common: dotGit };
   const line = /^gitdir: (.+)$/m.exec(await readFile(dotGit, 'utf8').catch(() => ''))?.[1]?.trim();
   if (!line) return undefined;

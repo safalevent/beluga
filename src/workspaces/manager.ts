@@ -1,6 +1,7 @@
 import { type LandResult, landOnto } from './land.js';
 import { type MergePreview, mergePreview } from './merge-preview.js';
 import { createHash, randomUUID } from 'node:crypto';
+import { onPlastic } from '../core/branch-state.js';
 import { systemOpen } from '../core/os-open.js';
 import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync } from 'node:fs';
 import os from 'node:os';
@@ -8,6 +9,7 @@ import path from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { findProjects, isMainCheckout } from './discovery.js';
 import * as g from './git.js';
+import { moveGitIn, moveGitOut, setUpSideGit } from './side-git.js';
 import * as sync from './sync.js';
 import { type EnvChange, applyEnvChanges, copyEnvFiles, envChanges, envChangesAsync, envHashes, envSnapshot, followMainEnv, followMainEnvAsync } from './env.js';
 import { WorkspaceStore } from './store.js';
@@ -27,7 +29,7 @@ import { addDay, dayKey } from './usage-days.js';
 import type { AgentRef } from '../protocol.js';
 import type { DeletePlan, MergeWait, Project, ProjectGroup, PullHead, ProjectSync, ProjectsConfig, RenameResult, Workspace, WorkspaceRecord, WorkspaceUsage } from './types.js';
 import type { ForkOf } from './github.js';
-import { type PlasticLine, type PlasticReview, isPlasticWorkspace, toCheckIn } from './plastic.js';
+import { type PlasticLine, type PlasticReview, ignoreEachOther, isPlasticWorkspace, toCheckIn } from './plastic.js';
 import { plasticPrefix } from '../shared/naming.js';
 import type { Effort } from '../shared/settings-schema.js';
 import { ArrangeError, type Item, type Layout, MAX_GROUP_NAME, arrangedOrder, groupKey, groupOfKey, isGroupKey, keyOf, move, settle } from './arrange.js';
@@ -106,7 +108,7 @@ const forkSessionOf = (source: Workspace, session: string | null | undefined): P
 const ownBase = <T extends string | undefined>(base: T, landOnBase?: boolean): T => (landOnBase && base?.startsWith('origin/') ? base.slice('origin/'.length) : base) as T;
 const statusBase = (ws: Pick<WorkspaceRecord, 'kind' | 'base' | 'landOnBase'>): string | undefined => (ws.kind === 'main' ? undefined : ownBase(ws.base, ws.landOnBase));
 
-// A Plastic review's last check-in (B2-5) is in Plastic too: only commits after it are pushed nowhere (and not in the review).
+// A Plastic review's last check-in is in Plastic too: only commits after it are pushed nowhere (and not in the review).
 const shippedOf = (ws: Pick<WorkspaceRecord, 'mergedHead' | 'prShipped' | 'plasticReview'>): string[] => [...new Set([ws.mergedHead, ws.prShipped?.head, ws.plasticReview?.head].filter((h): h is string => Boolean(h)))];
 
 const agentFields = (agent: AgentRef | undefined): Pick<WorkspaceRecord, 'agent' | 'model'> => {
@@ -181,10 +183,12 @@ export class WorkspaceManager {
   /** What new branches in the project at `root` start with (its naming rule, else Settings › Workspaces; the session points this at your choice). */
   branchPrefix: (root: string) => string = () => BRANCH_PREFIX;
 
-  /** The prefix a new branch here really gets: on a Plastic project, one Plastic level (B2-3). */
+  /** The prefix a new branch here really gets: on a Plastic project, one Plastic level. */
   private prefixFor(root: string): string {
     const prefix = this.branchPrefix(root);
-    return isPlasticWorkspace(root) ? plasticPrefix(prefix) : prefix;
+    const project = this.projects.find((p) => p.root === root);
+    // Shared on Plastic (not a GitHub project that also has a Plastic workspace); before the first refresh, its .plastic folder says.
+    return (project ? onPlastic(project) : isPlasticWorkspace(root)) ? plasticPrefix(prefix) : prefix;
   }
 
   constructor(
@@ -197,6 +201,7 @@ export class WorkspaceManager {
     // Chat titles saved with an image's link in them (#687) get readable ones, once.
     this.records = repairChatTitles(store, this.records);
     this.config = store.loadConfig();
+    g.setSideGits(this.config.gitDirs ?? {});
     this.weights = new RepoWeights(path.join(store.home, 'repo-weights.json'), (root) => this.worktreesBase(root));
     this.turns = new Turns(path.join(store.home, 'turns.json'));
   }
@@ -255,6 +260,61 @@ export class WorkspaceManager {
     this.config = { ...this.config, projects: [...new Set([...this.config.projects, root])], hidden, ...(removed ? { removed } : {}) };
     this.store.saveConfig(this.config);
     return projectId(root);
+  }
+
+  /**
+   * A Plastic workspace with no git, made a project with nothing written into it: git is kept in
+   * Beluga's folder beside its worktrees (side-git.ts). One added before keeps its git (and its
+   * task branches). Returns the root, to add.
+   */
+  async setUpSideGit(dir: string): Promise<string> {
+    const root = path.resolve(dir);
+    const gitDir = this.sideGitDir(root);
+    if (!existsSync(gitDir)) await setUpSideGit(root, gitDir);
+    this.keepGitDirs({ ...(this.config.gitDirs ?? {}), [root]: gitDir });
+    return root;
+  }
+
+  /** Where a project's git goes when it's kept outside it: beside its worktrees, on the same drive. */
+  private sideGitDir(root: string): string {
+    return path.join(path.dirname(this.worktreesBase(root)), 'git', projectId(root));
+  }
+
+  private keepGitDirs(gitDirs: Readonly<Record<string, string>>): void {
+    this.config = { ...this.config, gitDirs };
+    this.store.saveConfig(this.config);
+    g.setSideGits(gitDirs);
+  }
+
+  /**
+   * Move a project's git folder out of it (`outside`: Beluga's folder) or back in (`folder`: `.git`),
+   * its worktrees pointed at the new place. Refused while a merge or rebase is stopped halfway, and
+   * out of the folder while its tasks take turns there.
+   */
+  async setGitPlace(projectId: string, place: 'outside' | 'folder'): Promise<void> {
+    const project = this.projects.find((p) => p.id === projectId);
+    if (!project?.root) throw new WorkspaceError('Project not found');
+    const root = project.root;
+    const side = g.isSideGitRoot(root) ? g.sideGitOf(root) : undefined;
+    if ((place === 'outside') === Boolean(side)) return;
+    const worktrees = project.workspaces.filter((w) => w.kind === 'worktree' && !w.archived && existsSync(w.path)).map((w) => w.path);
+    if (place === 'outside') {
+      if (this.takesTurns(projectId)) throw new WorkspaceError('Its tasks take turns in the main folder, which needs git there: pick another way for tasks first');
+      const gitDir = this.sideGitDir(root);
+      await moveGitOut(root, gitDir, worktrees);
+      this.keepGitDirs({ ...(this.config.gitDirs ?? {}), [root]: gitDir });
+      return;
+    }
+    const all = this.config.gitDirs ?? {};
+    const others = Object.fromEntries(Object.entries(all).filter(([r]) => real(r) !== real(root)));
+    this.keepGitDirs(others);
+    try {
+      await moveGitIn(root, side!.gitDir, worktrees);
+    } catch (err) {
+      this.keepGitDirs(all);
+      throw err;
+    }
+    if (isPlasticWorkspace(root)) ignoreEachOther(root);
   }
 
   /** Watch a folder of projects: new ones in it show up, and ones you removed from it come back. */
@@ -639,9 +699,9 @@ export class WorkspaceManager {
         return { ...now, ...(branch ? { branch } : {}), base: now.base ?? base, projectId: id, external: false, ...(w.askOnly ? { askOnly: true } : {}), ...(w.turnAt !== undefined ? { turnAt: w.turnAt } : {}), ...(w.status ? { status: w.status } : {}) };
       };
       const fork = this.forks.get(root);
-      // A Plastic workspace (B2-2): how main stands with Plastic, as cm last said, and what's to check in now.
+      // A Plastic workspace: how main stands with Plastic, as cm last said, and what's to check in now.
       const plastic: PlasticLine | undefined = isPlasticWorkspace(root) && line ? { ...this.plasticState.get(root), toCheckIn: await toCheckIn(root, line.branch).catch(() => 0) } : undefined;
-      return { id, name, root, base, workspaces: withStatus.map(current).sort(order), scripts: resolveScripts(root, this.config.scripts?.[root]), ...(syncInfo ? { sync: syncInfo } : {}), ...(fork ? { fork } : {}), ...(plastic ? { plastic } : {}) };
+      return { id, name, root, base, workspaces: withStatus.map(current).sort(order), scripts: resolveScripts(root, this.config.scripts?.[root]), ...(syncInfo ? { sync: syncInfo } : {}), ...(fork ? { fork } : {}), ...(plastic ? { plastic } : {}), ...(g.isSideGitRoot(root) ? { gitOutside: true as const } : {}) };
     } catch (err) {
       return { id, name, root, base: 'HEAD', workspaces: [], error: err instanceof Error ? err.message : String(err) };
     }
@@ -1462,7 +1522,7 @@ export class WorkspaceManager {
     this.patchRecord(id, { mergeWhenReady: wait });
   }
 
-  /** This worktree's Plastic code review, as last opened, updated or checked (B2-5). */
+  /** This worktree's Plastic code review, as last opened, updated or checked. */
   setPlasticReview(id: string, review: PlasticReview | undefined): void {
     this.require(id);
     this.patchRecord(id, { plasticReview: review });
@@ -1603,7 +1663,7 @@ export class WorkspaceManager {
     // A submodule's git folder is the main folder's: a copy would share it, so those get full copies.
     const submodules = existsSync(path.join(project.root, '.gitmodules'));
     const known = weight && submodules ? { ...weight, canClone: false, cantClone: 'the project has git submodules' } : weight;
-    const choice = pickCopy(set?.mode ?? 'auto', set?.source ?? 'default', known);
+    const choice = pickCopy(set?.mode ?? 'auto', set?.source ?? 'default', known, { gitOutside: g.isSideGitRoot(project.root) });
     return devDriveHelps(this.platform, os.release(), known, submodules) ? { ...choice, devDriveHelps: true } : choice;
   }
 
@@ -1678,7 +1738,8 @@ export class WorkspaceManager {
   /** Whether new tasks in the project take turns in its main folder (its New worktrees setting). */
   takesTurns(projectId: string): boolean {
     const project = this.projects.find((p) => p.id === projectId || (p.root !== '' && p.root === projectId));
-    return Boolean(project?.root && resolveScripts(project.root, this.config.scripts?.[project.root]).copy?.mode === 'turns');
+    // A project with its git outside its folder can't: a turn commits in the main folder.
+    return Boolean(project?.root && resolveScripts(project.root, this.config.scripts?.[project.root]).copy?.mode === 'turns' && !g.isSideGitRoot(project.root));
   }
 
   /** Who holds the project's main folder (a task's id; undefined: you), and who waits. */

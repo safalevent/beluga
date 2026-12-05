@@ -2,6 +2,7 @@ import { execFile } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { gitEnv } from './git.js';
 
 /**
  * A project's GitHub repository: where it is on the web (from the origin remote, ssh or https,
@@ -74,7 +75,7 @@ const readText = (file: string): string | undefined => {
 /** The git folder of the checkout in `dir`: `.git`, or for a linked worktree (whose `.git` is a file) the folder it points at. */
 export function gitDirOf(dir: string): string {
   const link = readText(path.join(dir, '.git'))?.match(/^gitdir:\s*(.+)$/m)?.[1]?.trim();
-  return link ? path.resolve(dir, link) : path.join(dir, '.git');
+  return link ? path.resolve(dir, link) : (gitEnv(dir).GIT_DIR ?? path.join(dir, '.git'));
 }
 
 /** The git folder a checkout shares its config and refs from: its own, or a linked worktree's `commondir`. */

@@ -59,6 +59,8 @@ describe('branch prefix', () => {
     const { mgr, root } = await manager();
     expect(await mgr.freeBranchName(root, 'B2-3 Name worktrees')).toBe('beluga/b2-3-name-worktrees');
     mkdirSync(path.join(root, '.plastic'));
+    // On Plastic once the project list sees it so (and git has no remote).
+    await mgr.refresh();
     const branch = await mgr.freeBranchName(root, 'B2-3 Name worktrees');
     expect(branch).toBe('b2-3-name-worktrees');
     expect(reviewBranchName('/main', branch)).toBe(`/main/${branch}`);

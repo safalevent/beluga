@@ -125,7 +125,7 @@ export interface WorkspaceRecord {
    * if they fail or it conflicts). Not GitHub's auto-merge: that merges at once when no check is required.
    */
   readonly mergeWhenReady?: MergeWait;
-  /** Its Plastic code review (B2-5), a Plastic project's pull request: see plastic.ts. */
+  /** Its Plastic code review, a Plastic project's pull request: see plastic.ts. */
   readonly plasticReview?: PlasticReview;
   /**
    * Straight to main: each time its agent's turn ends, its work lands on its base in the main folder
@@ -213,6 +213,8 @@ export interface Project {
   readonly fork?: ForkOf;
   /** The main folder is a Plastic SCM workspace too: Plastic is where main is shared (see plastic.ts). */
   readonly plastic?: PlasticLine;
+  /** Its git is kept outside its folder, in Beluga's (side-git.ts): nothing of git's is in the project folder. */
+  readonly gitOutside?: true;
 }
 
 /** How a project's default branch stands, plus Beluga's fetching of it. */
@@ -252,4 +254,6 @@ export interface ProjectsConfig {
   readonly scripts?: Readonly<Record<string, ProjectScripts>>;
   /** Setup commands from a project's own beluga.json/conductor.json you allowed to run (by root → command hashes). */
   readonly approvedScripts?: Readonly<Record<string, readonly string[]>>;
+  /** Projects whose git folder Beluga keeps outside them (side-git.ts): root → git folder. */
+  readonly gitDirs?: Readonly<Record<string, string>>;
 }

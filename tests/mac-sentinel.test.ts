@@ -225,7 +225,7 @@ describe('Sentinel on the Mac', () => {
     // Every kind runs now (phase 3): nothing is left for a later update.
     expect(triggers.filter((c) => !c.disabled).map((c) => c.value)).toEqual(['schedule', 'once', 'manual', 'after', 'beluga', 'github', 'stripe', 'uptime', 'sentry', 'webhook']);
     expect(triggers.find((c) => c.value === 'once')!.label).toBe('Once');
-    // Plastic only for a Plastic project (B2-6), or a sentinel already on it.
+    // Plastic only for a Plastic project, or a sentinel already on it.
     expect(triggerChoices({ plastic: true }).map((c) => c.value)).toContain('plastic');
     expect(triggerChoices({ current: 'plastic' }).map((c) => c.value)).toContain('plastic');
     // A one-time trigger starts at the next whole hour on the Mac's clock.

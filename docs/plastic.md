@@ -4,7 +4,7 @@ A project can be shared on Plastic SCM instead of GitHub. Beluga does not need a
 
 ## How it works
 
-The project's main folder is a Plastic workspace and a local git repository at the same time.
+Beluga keeps a local git repository for the project. Plastic is where the work is shared.
 
 - Git stays on this computer. Beluga uses it for worktrees, merges, diffs and history, as for any project.
 - Plastic is where the work is shared. It takes the place of the GitHub remote.
@@ -12,16 +12,48 @@ The project's main folder is a Plastic workspace and a local git repository at t
 
 Beluga finds a Plastic workspace by its `.plastic` folder (`isPlasticWorkspace`, `src/workspaces/plastic.ts`). It uses the `cm` command from the Plastic client, with the login the client already has. Beluga never asks for a password.
 
-A project counts as "on Plastic" when its main folder has a `.plastic` folder and git has no remote for main (`onPlastic`, `src/core/main-sync.ts`). A project with both a GitHub remote and Plastic keeps the GitHub flows.
+A project counts as "on Plastic" when its main folder has a `.plastic` folder and git has no remote for main (`onPlastic`, `src/core/branch-state.ts`). A project with both a GitHub remote and Plastic keeps the GitHub flows.
 
 ## Adding a Plastic project
 
-1. Add the folder in the Add projects sheet.
-2. Beluga says the folder is on Plastic and offers Set Up Git (`projects.initGit`).
-3. Beluga runs `git init`, adds `.plastic/` to `.gitignore` and `.git` and `.beluga` to Plastic's `ignore.conf`, and makes a first commit.
+1. Add the folder in the Add projects sheet (`projects.add`). No other step is needed.
+2. Beluga makes the project's git repository in its own folder, beside the project's worktrees (`setUpSideGit`, `src/workspaces/side-git.ts`). It commits the workspace once.
+3. The row says `Added` and how tasks will work, for example `Each task works in an instant copy. It takes seconds and almost no space. Nothing is added to your Plastic workspace.`
 
-> [!NOTE]
-> Plastic gets no new files from this step. The first commit is what Plastic already has, so nothing waits to be checked in.
+Beluga writes nothing into the workspace: no `.git`, no `.gitignore`, no line in `ignore.conf`. So Plastic sees no new files, and nothing waits to be checked in.
+
+### Git outside the project folder
+
+**Decision:** git for a Plastic workspace is kept outside it, in Beluga's folder. Every flow stays on git; only the git folder moves.
+
+- **Where:** `<Beluga's worktrees folder>/../git/<project id>`, on the same drive as the project's worktrees, so instant copies still work. The list of such projects is `gitDirs` in `projects.json`.
+- **How git finds it:** every git run in the project folder, or below it, gets `GIT_DIR` and `GIT_WORK_TREE` (`gitEnv`, `src/workspaces/git.ts`). A test fails when code starts `git` without it (`tests/git-spawn-env.test.ts`).
+- **Worktrees:** ordinary git worktrees. Their `.git` file points to the git folder, so an agent runs plain `git` there.
+- **What git leaves out:** `.plastic/`, `.beluga/` and the rules in Plastic's `ignore.conf` (such as `Library` and `Temp`), in the git folder's `info/exclude`. A rule that starts with `^` is a Plastic regular expression, and git skips it.
+- **Main folder:** there is no git there. A chat in the main folder uses `cm`. The "Let your agent handle it" run gets the git folder's path in its task, and may name only that one (`--git-dir`, `--work-tree`).
+- **Turns in the main folder** is not available: a turn commits in the main folder. Project Settings says so, and tasks get worktrees.
+
+**Why not less git:** stock git cannot skip the files of a first commit. A commit whose files are only hashed fails at the next commit. Leaving the art out of git would lose an agent's change to an asset at merge. A Plastic workspace per task would download the project for each task, and make branches the team sees.
+
+**Cost:** git keeps one copy of the workspace in Beluga's folder. A 4 GB workspace takes about 50 s once. Each task then costs what its worktree mode costs:
+
+| Disk | Default for each task |
+|---|---|
+| Can clone (Windows Dev Drive, APFS, btrfs, XFS) | An instant copy: seconds, and almost no space |
+| Cannot clone (NTFS, another drive) | Code only when the project is heavy, else a full copy. Project Settings offers a Dev Drive on Windows 11. |
+
+### Changing it later
+
+Project Settings › General › Git (`projects.setGitPlace`):
+
+- **Outside the project:** Beluga moves `<project>/.git` to its own folder and points the worktrees there (`git worktree repair`).
+- **In the project folder:** the reverse. Beluga also adds `.plastic/` to `.gitignore` and `.git` and `.beluga` to `ignore.conf`, as the old Set Up Git did.
+
+Beluga refuses the move while a merge or rebase is stopped halfway, and moves git out only when tasks do not take turns in the main folder.
+
+### Projects set up with git in the folder
+
+A Plastic project set up earlier (Set Up Git made `<project>/.git`) keeps working as it is. Nothing moves by itself. To take git out of the workspace, pick Git › Outside the project. The lines that Set Up Git added to `.gitignore` and `ignore.conf` stay.
 
 ## Every GitHub flow and its Plastic equivalent
 
@@ -41,19 +73,19 @@ A project counts as "on Plastic" when its main folder has a `.plastic` folder an
 | Issues page | `issues.*` | No equivalent. The page says the project has no GitHub repository; tasks live on the board. |
 | Pull Requests page | `issues.pulls`, `issues.openPull` | No equivalent. The page says the project has no GitHub repository. |
 | Actions (CI) page | `ci.*` | No equivalent. The page says the project has no GitHub repository. |
-| Sentinel GitHub trigger | `sentinel` trigger `github` | The `plastic` trigger: a new changeset on the project's Plastic branch starts the sentinel (B2-6, see [sentinel.md](sentinel.md)). |
+| Sentinel GitHub trigger | `sentinel` trigger `github` | The `plastic` trigger: a new changeset on the project's Plastic branch starts the sentinel (see [sentinel.md](sentinel.md)). |
 | Sync fork, Create PR on the original | `git.syncFork` | No equivalent (Plastic has no forks). Hidden. |
 | GitHub row on the project home, Open on GitHub | `git.github`, `git.githubRepo` | Hidden. |
 | Clone tab: your GitHub repositories | `projects.myRepos` | No equivalent. Make the Plastic workspace with the Plastic client, then add its folder. |
 | Usage tab: PR counts | `stats.get` | Counts stay empty without GitHub (as today). |
-| Plan PR | plans (`src/core/plans/plan-git.ts`) | A plan offers Merge into Main in place of Open PR; gh is never asked about it (B2-7). |
+| Plan PR | plans (`src/core/plans/plan-git.ts`) | A plan offers Merge into Main in place of Open PR; gh is never asked about it. |
 
 ## Worktrees and Dev Drive
 
-- A task's worktree is a git worktree, as for any project. Its branch is one Plastic level (`beluga-<name>`, or the task key alone), so a Plastic review branch can take the same name (B2-3).
-- On a Windows Dev Drive, instant copies of a Plastic project leave the `.plastic` folder behind. The copy never acts as a second Plastic workspace, and its work lands in main through git (B2-4).
+- A task's worktree is a git worktree, as for any project. Its branch is one Plastic level (`beluga-<name>`, or the task key alone), so a Plastic review branch can take the same name.
+- On a Windows Dev Drive, instant copies of a Plastic project leave the `.plastic` folder behind. The copy never acts as a second Plastic workspace, and its work lands in main through git.
 - A task goes Done when its worktree merges into main. Check In then shares main on Plastic.
-- `tests/plastic-only-project.test.ts` walks a Plastic-only project from Set Up Git to a merged task on the phone, and checks that `gh` never runs (B2-10).
+- `tests/plastic-only-project.test.ts` walks a Plastic-only project from Add, with git outside its folder, to a merged task on the phone, and checks that `gh` never runs.
 
 ## What the screens show
 
@@ -69,8 +101,10 @@ The main folder's workspace stays on main. So Beluga keeps a second Plastic work
 
 1. Make the review workspace with `cm workspace create`, the first time.
 2. Make the child branch `/main/<worktree branch>` with `cm branch create`, then `cm switch` to it.
-3. Write the files that the worktree's commits changed (since main) into the review workspace. The worktree and its git index do not change.
+3. Apply the worktree's commits (since main) to the review workspace as a patch (`git apply`). The worktree and its git index do not change.
 4. Check them in with `cm checkin`, then open the review with `cm codereview br:<branch> <title>`.
+
+The new branch starts at Plastic's newest changeset on /main, which may be newer than the worktree's base. The patch changes only the lines that the worktree changed, so a teammate's newer edits stay in the review. When a teammate changed the same lines, the patch does not apply, nothing is checked in, and Beluga says to update main from Plastic and bring it into the worktree first. Update Plastic Review applies only the commits since the last check-in.
 
 The worktree keeps the review's number, branch and the last commit checked in (`plasticReview` on the worktree's record). Commits after that commit show as `N commits not in review`, and Update Plastic Review checks them in. The review's status comes from `cm find review` each time Beluga checks Plastic.
 
@@ -81,6 +115,8 @@ The worktree keeps the review's number, branch and the last commit checked in (`
 
 - The first time Beluga sees a Plastic project, it takes main as matching Plastic. Commits made in git before that are checked in by hand once.
 - A renamed file is checked in as a delete and an add, so Plastic does not keep the move.
-- `cm status` output differs between Plastic versions. Beluga reads only the branch, the changeset and "head" from it.
+- `cm status` output differs between Plastic versions. Beluga reads only the branch, the changeset and "head" from it. It counts main as matching Plastic by itself only when the workspace is at head and `cm status --short` lists nothing.
+- Check In and Update from Plastic work only while the main folder's workspace is on the project's Plastic branch: the first branch Beluga saw it on, kept in git config `beluga.plasticBranch`. To move the project to another branch, switch the workspace in Plastic and change that value.
+- The review workspace is a second full Plastic workspace, so `cm switch` there downloads the whole branch once.
 - Only committed work goes to a review. Uncommitted changes stay in the worktree.
 - After Continue After Merge, the worktree keeps its old review. A new one is not opened by itself.

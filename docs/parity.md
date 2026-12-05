@@ -481,16 +481,18 @@ Columns: **Core** is the API method or intent it uses; **Mac** is where you find
 | `local.browse` | ✓ in a browser the web port served: the folder picker (Add Project › Choose Folders…, New Project › Change…, Share a Folder, Settings › People & access › Add Folder…; `dialogs/FolderBrowser.tsx`) |
 | `local.openFolder` | ✓ |
 | `local.statFiles` | ✓ ⌘V of file paths attaches the files (⌘⇧V keeps the words) |
-| `projects.add` | ✓ Add projects sheet, Choose Folders…, drop folders on the sidebar |
+| `projects.add` | ✓ Add projects sheet, Choose Folders…, drop folders on the sidebar. A Plastic SCM workspace with no git is added in one step, its git kept in Beluga's folder; its row then says how tasks will work — see [plastic.md](plastic.md) |
 | `projects.setPlanDone` | ✓ Project Settings › General: When a Plan Is Ready, saved to beluga.json (B2-7) |
 | `projects.setNaming` | ✓ Project Settings › General: Branch prefix, PR titles and Task worktree names, yours or “Save to beluga.json” (BLG-1033, B2-3) |
 | `projects.copyChoice` | ✓ Project Settings › General: New worktrees, the sentence under it (what Automatic does here and why) and the new-worktree box's Instant copy chip (BLG-1051) |
 | `projects.devDriveChat` | ✓ What’s a Dev Drive? › Set It Up for Me: a new Your PC chat that makes the Dev Drive and moves the project with you (BLG-1069) |
 | `projects.openDevDrive` | ✓ Project Settings › New worktrees, on Windows 11 when a Dev Drive would make instant copies: Set Up a Dev Drive… opens Windows Settings › Disks & volumes (BLG-1062) |
 | `projects.setCopy` | ✓ Project Settings › General: New worktrees, Automatic, Full copy, Instant copy or Instant copy with caches, yours or “Save to beluga.json” (BLG-1051, BLG-1066) |
+| `projects.plasticToAdd` | ✓ Add projects: a Plastic folder's row says Getting ready… while it's added — see [plastic.md](plastic.md) |
+| `projects.setGitPlace` | ✓ Project Settings › General: Git, Outside the project or In the project folder (Plastic projects only) — see [plastic.md](plastic.md) |
 | `projects.origin` | ✓ new work sent to one of your computers: its project found there by origin, or cloned from it (BLG-788) |
 | `projects.addFolder` | ✓ (a dropped folder of projects is watched) |
-| `projects.initGit` | ✓ Add projects sheet: a plain folder’s row offers Set Up Git. A Plastic SCM workspace too: git goes beside Plastic, each ignoring the other (`.gitignore` gets `.plastic/`, `ignore.conf` gets `.git`) — see [plastic.md](plastic.md) |
+| `projects.initGit` | ✓ Add projects sheet: a plain folder’s row offers Set Up Git |
 | `projects.suggest` | ✓ "On this Mac" in the Add projects sheet |
 | `projects.create` | ✓ Add projects sheet › Start new, New Project… in the Projects + menu and the palette |
 | `projects.clone` | ✓ Add projects sheet › Clone, Clone from Git… in the Projects + menu, Clone a project… in the palette: paste a git address (https or ssh); a repository you have already opens instead |
@@ -779,7 +781,7 @@ Columns: **Core** is the API method or intent it uses; **Mac** is where you find
 | `git.fetch` | ✓ Fetch on a project's home (“fetched 3 min ago”, or why it couldn't: sign-in needed, offline). A Plastic project: Check asks `cm status` (its changeset, newer changesets there) |
 | `git.fetchIfStale` | ✓ opening a project's home fetches quietly when the last fetch is a few minutes old (the daemon also fetches every project every ~15 min, or as Settings › Workspaces › Fetch in the background says: slower, or never) |
 | `git.pushMain` | ✓ Push main to origin (BLG-985): a Straight to main worktree's branch control (first when everything's on main and some isn't pushed, else in its menu) and the project home's bar when main has commits origin doesn't; on top of origin's new commits, never forced. The phone's branch step `push_main`. A Plastic project: Check In main to Plastic (`cm checkin` of only the files main's commits changed; also offered after Merge into main) |
-| `git.plasticReview` | ✓ Request Plastic Review (B2-5): a Plastic project's worktree branch control (in its menu when it has commits; first as Update Plastic Review when commits aren't in the review). Checks the worktree's changes in to its own Plastic child branch and opens `cm codereview` on it; the review's state shows on the branch control. The phone's branch step `plastic_review`. See [plastic.md](plastic.md#code-reviews) |
+| `git.plasticReview` | ✓ Request Plastic Review: a Plastic project's worktree branch control (in its menu when it has commits; first as Update Plastic Review when commits aren't in the review). Checks the worktree's changes in to its own Plastic child branch and opens `cm codereview` on it; the review's state shows on the branch control. The phone's branch step `plastic_review`. See [plastic.md](plastic.md#code-reviews) |
 | `git.updateMain` | ✓ Update main on a project's home: fetch and fast-forward the default branch; what can't fast-forward asks (changes in the way, or Let Your Agent Handle It). A Plastic project: Update from Plastic (`cm update`, what came in becomes one commit on main) |
 | `git.stashAndUpdate` | ✓ the “changes in the way” alert › Stash and Update (and put them back) |
 | `git.moveAndUpdate` | ✓ the “changes in the way” alert › Move to Worktree |

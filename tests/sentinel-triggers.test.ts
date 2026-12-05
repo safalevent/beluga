@@ -354,7 +354,7 @@ describe('Sentry', () => {
   });
 });
 
-describe('Plastic (B2-6)', () => {
+describe('Plastic', () => {
   const out = (...cs: Array<[number, string, string]>): string => cs.map(([id, owner, comment]) => `${id}|#|${owner}|#|2026-11-30 10:00|#|${comment}#~#`).join('\n');
 
   it('reads cm find’s changesets, a comment of several lines included', () => {

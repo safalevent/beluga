@@ -110,10 +110,19 @@ const short = (ref: string): string => ref.replace(/^(refs\/heads\/|refs\/remote
 export function onGitHub(state: Pick<DomainState, 'projects' | 'gh'>, ws: Pick<Workspace, 'projectId'>): boolean {
   const project = state.projects.find((p) => p.id === ws.projectId);
   const sync = project?.sync;
-  // A Plastic project with no git remote merges into main here, then checks in to Plastic (B2-2).
-  if (project?.plastic && !sync?.upstream) return false;
+  // A Plastic project with no git remote merges into main here, then checks in to Plastic.
+  if (project && onPlastic(project)) return false;
   return state.gh !== false && (!sync || Boolean(sync.upstream));
 }
+
+/** Shared on Plastic, not on a git remote: its main folder is a Plastic workspace and git has no upstream. A project with both keeps git's flows. */
+export const onPlastic = (p: { readonly plastic?: unknown; readonly sync?: Pick<ProjectSync, 'upstream'> }): boolean => Boolean(p.plastic) && !p.sync?.upstream;
+
+/** The worktree's project is shared on Plastic only: no PR to ask for, it merges into main here. */
+export const plasticOnly = (state: Pick<DomainState, 'projects'>, ws: Pick<Workspace, 'projectId'>): boolean => {
+  const project = state.projects.find((p) => p.id === ws.projectId);
+  return Boolean(project && onPlastic(project));
+};
 
 const plural = (n: number, word: string): string => `${n} ${word}${n === 1 ? '' : 's'}`;
 
@@ -187,7 +196,7 @@ export function prOnOriginal(fork: ForkOf | undefined, pr: Pick<PullRequest, 'ur
  * Undefined: nothing to push, no remote, or `into` isn't the branch the project tracks.
  */
 export function pushMainStep(sync: ProjectSync | undefined, into: string, plastic?: PlasticLine): { readonly step: BranchStep; readonly count: number; readonly upstream: string } | undefined {
-  // A Plastic project (B2-2): Push main checks main's commits in to Plastic.
+  // A Plastic project: Push main checks main's commits in to Plastic.
   if (plastic && !sync?.upstream) {
     if (!sync || sync.branch !== into || plastic.toCheckIn <= 0) return undefined;
     const count = plastic.toCheckIn;
@@ -402,7 +411,7 @@ export function branchState(state: Pick<DomainState, 'projects' | 'gh' | 'prs' |
           : false);
   // The small-change path (core/land-on-base.ts), last in the menu: on from now, and what's here lands at once.
   const landOn: BranchStep | false = !planned && { id: 'land_on', label: `Straight to ${into}`, hint: `Commits its work to ${into} in your main folder now and each time your agent finishes. No PR; you push when you’re ready` };
-  // A Plastic project (B2-5): a Plastic code review on its own child branch is its pull request.
+  // A Plastic project: a Plastic code review on its own child branch is its pull request.
   if (project?.plastic && !github && !planned && ahead > 0) {
     const review = ws.plasticReview;
     const reviewStep: BranchStep = review
