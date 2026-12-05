@@ -67,7 +67,7 @@ export async function initProject(dir: string): Promise<string> {
   try {
     await git(abs, ['init', '--initial-branch=main']);
     for (const w of wrote) writeFileSync(path.join(abs, w.file), w.text);
-    // A Plastic workspace (B2-2): git keeps out of .plastic, Plastic keeps out of .git.
+    // A Plastic workspace: git keeps out of .plastic, Plastic keeps out of .git.
     if (isPlasticWorkspace(abs)) ignoreEachOther(abs);
     // A big folder takes git minutes to read once (the 60 s default cut Set Up Git off above about 2 GB).
     await git(abs, ['add', '-A'], FIRST_COMMIT_MS);

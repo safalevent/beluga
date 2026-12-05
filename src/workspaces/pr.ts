@@ -569,7 +569,7 @@ export async function setPrTarget(dir: string, branch: string, to: Pick<GitHubRe
 
 /** The pull request for a branch, if there is one. Throws when gh couldn't tell (offline, rate limit…). */
 export async function findPr(dir: string, branch: string): Promise<PullRequest | undefined> {
-  // No GitHub origin (none at all, or a Plastic project's git beside it): gh isn't asked (B2-7).
+  // No GitHub origin (none at all, or a Plastic project's git beside it): gh isn't asked.
   if (!originRepo(dir) || !(await hasGh())) return undefined;
   try {
     // A fork's pull request checked out here: whose fork, and whether it lets maintainers push (BLG-948).

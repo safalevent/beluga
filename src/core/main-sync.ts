@@ -41,7 +41,7 @@ export interface MainSyncDeps {
   readonly gh?: GhRunner;
   /** Plastic's cm (tests: a fake). */
   readonly cm?: CmRunner;
-  /** Where the projects' Plastic review workspaces go (B2-5); default: ~/.beluga/plastic-reviews. */
+  /** Where the projects' Plastic review workspaces go; default: ~/.beluga/plastic-reviews. */
   readonly plasticReviews?: string;
   /** Low Power mode is saving now (BLG-621): the background fetches come less often. */
   readonly saving?: () => boolean;
@@ -209,7 +209,7 @@ export class MainSync {
   }
 
   /**
-   * Request Plastic Review (B2-5): a worktree's commits checked in to its own Plastic child branch,
+   * Request Plastic Review: a worktree's commits checked in to its own Plastic child branch,
    * and a code review opened on it (or the review it has brought up to date).
    */
   async requestReview(wsId: string): Promise<{ readonly ok: boolean; readonly message: string }> {

@@ -24,7 +24,7 @@ export const taskNameText = (rule: string | undefined, task: { readonly key: str
   (rule?.trim() || (plastic ? PLASTIC_TASK_NAME : TASK_NAME_DEFAULT)).replace(/\{key\}/g, task.key).replace(/\{title\}/g, task.title);
 
 /**
- * A Plastic project's branch prefix (B2-3): none for Beluga's own `beluga/` (a child branch of /main needs no
+ * A Plastic project's branch prefix: none for Beluga's own `beluga/` (a child branch of /main needs no
  * tool name), and a prefix you chose becomes one Plastic level ("team/kayra/" → "team-kayra-"), never a folder.
  */
 export const plasticPrefix = (prefix: string): string => (prefix === BRANCH_PREFIX_DEFAULT ? '' : prefix.replace(/[^\p{L}\p{N}_.-]+/gu, '-'));

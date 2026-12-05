@@ -19,7 +19,7 @@ export interface SyncScope {
   readonly midOperation?: () => boolean;
   /** This file (absolute path) has unresolved conflicts: Claude may edit it. */
   readonly conflicted?: (absPath: string) => boolean;
-  /** The main folder is a Plastic workspace (B2-2): Plastic's sync commands too, and committing what came in. */
+  /** The main folder is a Plastic workspace: Plastic's sync commands too, and committing what came in. */
   readonly plastic?: boolean;
   /** The project's git is kept outside its folder: git commands name it with exactly these two options. */
   readonly sideGit?: { readonly gitDir: string; readonly workTree: string };
@@ -174,7 +174,7 @@ function withoutSideGit(args: readonly string[], scope: SyncScope): readonly str
 const PLASTIC_SYNC = new Set(['status', 'update', 'checkin', 'ci', 'merge', 'diff', 'log', 'find', 'wi', 'workspaceinfo', 'history', 'getstatus', 'cat']);
 
 /**
- * The task your agent gets when Plastic and main both moved on (B2-2): in the main folder, which is
+ * The task your agent gets when Plastic and main both moved on: in the main folder, which is
  * the Plastic workspace, it brings Plastic's new changesets in and checks main's own commits in.
  */
 export function plasticSyncPrompt(ctx: { branch: string; plastic: string; situation: string; dirty?: readonly string[]; sideGit?: { readonly gitDir: string; readonly workTree: string } }): string {

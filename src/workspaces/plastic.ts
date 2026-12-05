@@ -7,7 +7,7 @@ import type { PushMainOutcome } from './push-main.js';
 import { type UpdateOutcome, defaultBranch, dirtyFiles } from './sync.js';
 
 /**
- * Plastic SCM (Unity Version Control) as a project's host, in GitHub's place (B2-2). The project's
+ * Plastic SCM (Unity Version Control) as a project's host, in GitHub's place. The project's
  * main folder is a Plastic workspace and a local git repository at once: Beluga's worktrees, merges
  * and history stay git (on this computer only), and Plastic is where work is shared. So:
  * - "Push main" checks in the commits main has that Plastic doesn't (only the files they changed);
@@ -216,7 +216,7 @@ export async function plasticCheckin(root: string, base: string, plasticBranch?:
 }
 
 /**
- * A worktree's Plastic code review (B2-5), in GitHub's pull request's place. The main folder's one
+ * A worktree's Plastic code review, in GitHub's pull request's place. The main folder's one
  * workspace stays on main, so the review's child branch lives in a second Plastic workspace that
  * Beluga keeps for the project (`dir`): the files the worktree's commits changed go there, are
  * checked in to the child branch, and `cm codereview` opens the review on that branch.

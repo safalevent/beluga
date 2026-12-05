@@ -12,7 +12,7 @@ import { pushWords } from '../src/workspaces/push-main.js';
 import type { Project, ProjectSync, Workspace } from '../src/workspaces/types.js';
 
 /**
- * Plastic SCM in GitHub's place (B2-2): a main folder that is a Plastic workspace and a local git
+ * Plastic SCM in GitHub's place: a main folder that is a Plastic workspace and a local git
  * repository. Real git; cm is a fake that records what it was asked.
  */
 
@@ -243,7 +243,7 @@ describe('the rest of Beluga on a Plastic project', () => {
   });
 });
 
-describe('Plastic code reviews (B2-5)', () => {
+describe('Plastic code reviews', () => {
   it('names the review branch and reads the repository from cm status', () => {
     expect(reviewBranchName('/main', 'beluga/b2-5 plastic')).toBe('/main/beluga-b2-5-plastic');
     // Names B2-3 or a person may choose: any language, Plastic-style, or nothing usable.

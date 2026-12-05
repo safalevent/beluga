@@ -125,7 +125,7 @@ export interface WorkspaceRecord {
    * if they fail or it conflicts). Not GitHub's auto-merge: that merges at once when no check is required.
    */
   readonly mergeWhenReady?: MergeWait;
-  /** Its Plastic code review (B2-5), a Plastic project's pull request: see plastic.ts. */
+  /** Its Plastic code review, a Plastic project's pull request: see plastic.ts. */
   readonly plasticReview?: PlasticReview;
   /**
    * Straight to main: each time its agent's turn ends, its work lands on its base in the main folder

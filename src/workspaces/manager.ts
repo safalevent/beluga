@@ -108,7 +108,7 @@ const forkSessionOf = (source: Workspace, session: string | null | undefined): P
 const ownBase = <T extends string | undefined>(base: T, landOnBase?: boolean): T => (landOnBase && base?.startsWith('origin/') ? base.slice('origin/'.length) : base) as T;
 const statusBase = (ws: Pick<WorkspaceRecord, 'kind' | 'base' | 'landOnBase'>): string | undefined => (ws.kind === 'main' ? undefined : ownBase(ws.base, ws.landOnBase));
 
-// A Plastic review's last check-in (B2-5) is in Plastic too: only commits after it are pushed nowhere (and not in the review).
+// A Plastic review's last check-in is in Plastic too: only commits after it are pushed nowhere (and not in the review).
 const shippedOf = (ws: Pick<WorkspaceRecord, 'mergedHead' | 'prShipped' | 'plasticReview'>): string[] => [...new Set([ws.mergedHead, ws.prShipped?.head, ws.plasticReview?.head].filter((h): h is string => Boolean(h)))];
 
 const agentFields = (agent: AgentRef | undefined): Pick<WorkspaceRecord, 'agent' | 'model'> => {
@@ -183,7 +183,7 @@ export class WorkspaceManager {
   /** What new branches in the project at `root` start with (its naming rule, else Settings › Workspaces; the session points this at your choice). */
   branchPrefix: (root: string) => string = () => BRANCH_PREFIX;
 
-  /** The prefix a new branch here really gets: on a Plastic project, one Plastic level (B2-3). */
+  /** The prefix a new branch here really gets: on a Plastic project, one Plastic level. */
   private prefixFor(root: string): string {
     const prefix = this.branchPrefix(root);
     const project = this.projects.find((p) => p.root === root);
@@ -699,7 +699,7 @@ export class WorkspaceManager {
         return { ...now, ...(branch ? { branch } : {}), base: now.base ?? base, projectId: id, external: false, ...(w.askOnly ? { askOnly: true } : {}), ...(w.turnAt !== undefined ? { turnAt: w.turnAt } : {}), ...(w.status ? { status: w.status } : {}) };
       };
       const fork = this.forks.get(root);
-      // A Plastic workspace (B2-2): how main stands with Plastic, as cm last said, and what's to check in now.
+      // A Plastic workspace: how main stands with Plastic, as cm last said, and what's to check in now.
       const plastic: PlasticLine | undefined = isPlasticWorkspace(root) && line ? { ...this.plasticState.get(root), toCheckIn: await toCheckIn(root, line.branch).catch(() => 0) } : undefined;
       return { id, name, root, base, workspaces: withStatus.map(current).sort(order), scripts: resolveScripts(root, this.config.scripts?.[root]), ...(syncInfo ? { sync: syncInfo } : {}), ...(fork ? { fork } : {}), ...(plastic ? { plastic } : {}), ...(g.isSideGitRoot(root) ? { gitOutside: true as const } : {}) };
     } catch (err) {
@@ -1522,7 +1522,7 @@ export class WorkspaceManager {
     this.patchRecord(id, { mergeWhenReady: wait });
   }
 
-  /** This worktree's Plastic code review, as last opened, updated or checked (B2-5). */
+  /** This worktree's Plastic code review, as last opened, updated or checked. */
   setPlasticReview(id: string, review: PlasticReview | undefined): void {
     this.require(id);
     this.patchRecord(id, { plasticReview: review });

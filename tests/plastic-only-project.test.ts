@@ -4,7 +4,7 @@ import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 /**
- * A project shared only on Plastic, from start to merge (B2-10): added, a task's worktree made,
+ * A project shared only on Plastic, from start to merge: added, a task's worktree made,
  * merged into main, Check In offered, the task Done and on the phone, with gh never run.
  */
 
