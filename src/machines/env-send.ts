@@ -8,6 +8,7 @@ import { type EnvSendAlways, type EnvSendAsk, type EnvSendChoice, MAX_ENV_SEND_B
 
 export type { EnvSendAlways, EnvSendAsk, EnvSendChoice } from '../shared/env-send.js';
 import { isEnvFileName, scanEnvFiles } from '../workspaces/env.js';
+import { gitEnv } from '../workspaces/git.js';
 import { THIS_COMPUTER } from '../shared/assistant.js';
 
 /**
@@ -148,7 +149,7 @@ export function sameRepoKey(url: string): string {
 /** A project's origin URL (none: no git, or no origin). */
 export function originOf(root: string): Promise<string | undefined> {
   return new Promise((resolve) => {
-    const child = execFile('git', ['config', '--get', 'remote.origin.url'], { cwd: root, timeout: 5_000, encoding: 'utf8' }, (err, out) => resolve(err ? undefined : out.trim() || undefined));
+    const child = execFile('git', ['config', '--get', 'remote.origin.url'], { cwd: root, env: { ...process.env, ...gitEnv(root) }, timeout: 5_000, encoding: 'utf8' }, (err, out) => resolve(err ? undefined : out.trim() || undefined));
     child.stdin?.end();
   });
 }

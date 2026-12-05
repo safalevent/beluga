@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto';
 import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import { cp, mkdir, readFile, readdir, stat } from 'node:fs/promises';
 import path from 'node:path';
+import { gitEnv } from './git.js';
 
 /**
  * Files and folders that hold local secrets/config and aren't in git, copied into new worktrees:
@@ -25,7 +26,7 @@ const listedFiles = (out: string): string[] => out.split('\0').filter((f) => f &
 /** Untracked files git lists in a checkout (none when it isn't one, or git can't say). */
 function untracked(root: string, args: readonly string[]): string[] {
   try {
-    return listedFiles(execFileSync('git', lsArgs(args), { ...LS_OPTS, cwd: root, stdio: ['ignore', 'pipe', 'ignore'] }));
+    return listedFiles(execFileSync('git', lsArgs(args), { ...LS_OPTS, cwd: root, env: { ...process.env, ...gitEnv(root) }, stdio: ['ignore', 'pipe', 'ignore'] }));
   } catch {
     return [];
   }
@@ -34,7 +35,7 @@ function untracked(root: string, args: readonly string[]): string[] {
 /** The same, without holding up the daemon while git looks. */
 function untrackedAsync(root: string, args: readonly string[]): Promise<string[]> {
   return new Promise((resolve) => {
-    const child = execFile('git', lsArgs(args), { ...LS_OPTS, cwd: root }, (err, out) => resolve(err ? [] : listedFiles(out)));
+    const child = execFile('git', lsArgs(args), { ...LS_OPTS, cwd: root, env: { ...process.env, ...gitEnv(root) } }, (err, out) => resolve(err ? [] : listedFiles(out)));
     child.stdin?.end();
   });
 }

@@ -9,6 +9,7 @@ import path from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { findProjects, isMainCheckout } from './discovery.js';
 import * as g from './git.js';
+import { setUpSideGit } from './side-git.js';
 import * as sync from './sync.js';
 import { type EnvChange, applyEnvChanges, copyEnvFiles, envChanges, envChangesAsync, envHashes, envSnapshot, followMainEnv, followMainEnvAsync } from './env.js';
 import { WorkspaceStore } from './store.js';
@@ -200,6 +201,7 @@ export class WorkspaceManager {
     // Chat titles saved with an image's link in them (#687) get readable ones, once.
     this.records = repairChatTitles(store, this.records);
     this.config = store.loadConfig();
+    g.setSideGits(this.config.gitDirs ?? {});
     this.weights = new RepoWeights(path.join(store.home, 'repo-weights.json'), (root) => this.worktreesBase(root));
     this.turns = new Turns(path.join(store.home, 'turns.json'));
   }
@@ -258,6 +260,21 @@ export class WorkspaceManager {
     this.config = { ...this.config, projects: [...new Set([...this.config.projects, root])], hidden, ...(removed ? { removed } : {}) };
     this.store.saveConfig(this.config);
     return projectId(root);
+  }
+
+  /**
+   * A Plastic workspace with no git, made a project with nothing written into it: git is kept in
+   * Beluga's folder beside its worktrees (side-git.ts). One added before keeps its git (and its
+   * task branches). Returns the root, to add.
+   */
+  async setUpSideGit(dir: string): Promise<string> {
+    const root = path.resolve(dir);
+    const gitDir = path.join(path.dirname(this.worktreesBase(root)), 'git', projectId(root));
+    if (!existsSync(gitDir)) await setUpSideGit(root, gitDir);
+    this.config = { ...this.config, gitDirs: { ...(this.config.gitDirs ?? {}), [root]: gitDir } };
+    this.store.saveConfig(this.config);
+    g.setSideGits(this.config.gitDirs ?? {});
+    return root;
   }
 
   /** Watch a folder of projects: new ones in it show up, and ones you removed from it come back. */
@@ -644,7 +661,7 @@ export class WorkspaceManager {
       const fork = this.forks.get(root);
       // A Plastic workspace (B2-2): how main stands with Plastic, as cm last said, and what's to check in now.
       const plastic: PlasticLine | undefined = isPlasticWorkspace(root) && line ? { ...this.plasticState.get(root), toCheckIn: await toCheckIn(root, line.branch).catch(() => 0) } : undefined;
-      return { id, name, root, base, workspaces: withStatus.map(current).sort(order), scripts: resolveScripts(root, this.config.scripts?.[root]), ...(syncInfo ? { sync: syncInfo } : {}), ...(fork ? { fork } : {}), ...(plastic ? { plastic } : {}) };
+      return { id, name, root, base, workspaces: withStatus.map(current).sort(order), scripts: resolveScripts(root, this.config.scripts?.[root]), ...(syncInfo ? { sync: syncInfo } : {}), ...(fork ? { fork } : {}), ...(plastic ? { plastic } : {}), ...(g.isSideGitRoot(root) ? { gitOutside: true as const } : {}) };
     } catch (err) {
       return { id, name, root, base: 'HEAD', workspaces: [], error: err instanceof Error ? err.message : String(err) };
     }
@@ -1606,7 +1623,7 @@ export class WorkspaceManager {
     // A submodule's git folder is the main folder's: a copy would share it, so those get full copies.
     const submodules = existsSync(path.join(project.root, '.gitmodules'));
     const known = weight && submodules ? { ...weight, canClone: false, cantClone: 'the project has git submodules' } : weight;
-    const choice = pickCopy(set?.mode ?? 'auto', set?.source ?? 'default', known);
+    const choice = pickCopy(set?.mode ?? 'auto', set?.source ?? 'default', known, { gitOutside: g.isSideGitRoot(project.root) });
     return devDriveHelps(this.platform, os.release(), known, submodules) ? { ...choice, devDriveHelps: true } : choice;
   }
 
@@ -1681,7 +1698,8 @@ export class WorkspaceManager {
   /** Whether new tasks in the project take turns in its main folder (its New worktrees setting). */
   takesTurns(projectId: string): boolean {
     const project = this.projects.find((p) => p.id === projectId || (p.root !== '' && p.root === projectId));
-    return Boolean(project?.root && resolveScripts(project.root, this.config.scripts?.[project.root]).copy?.mode === 'turns');
+    // A project with its git outside its folder can't: a turn commits in the main folder.
+    return Boolean(project?.root && resolveScripts(project.root, this.config.scripts?.[project.root]).copy?.mode === 'turns' && !g.isSideGitRoot(project.root));
   }
 
   /** Who holds the project's main folder (a task's id; undefined: you), and who waits. */

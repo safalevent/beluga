@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import { existsSync, lstatSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { GIT_IN_ENGLISH } from './git.js';
+import { GIT_IN_ENGLISH, gitEnv } from './git.js';
 
 /**
  * The git side of a smart archive (archive.ts): running git and tar, the checks that keep it
@@ -49,7 +49,7 @@ export async function ignoredIn(dir: string): Promise<string[]> {
 /** `git check-ignore -v` over these paths (exit 1 is "none of them": not a failure). */
 function checkIgnore(dir: string, rels: readonly string[]): Promise<string> {
   return new Promise((resolve, reject) => {
-    const child = execFile('git', ['check-ignore', '-v', '-z', '--stdin'], { cwd: dir, timeout: LONG_MS, maxBuffer: 64 * 1024 * 1024 }, (err, stdout, stderr) => {
+    const child = execFile('git', ['check-ignore', '-v', '-z', '--stdin'], { cwd: dir, env: { ...process.env, ...gitEnv(dir) }, timeout: LONG_MS, maxBuffer: 64 * 1024 * 1024 }, (err, stdout, stderr) => {
       if (err && (err as { code?: unknown }).code !== 1) reject(new Error((stderr || err.message).trim()));
       else resolve(stdout);
     });

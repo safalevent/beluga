@@ -4,6 +4,7 @@ import path from 'node:path';
 import { ignoreEachOther, isPlasticWorkspace } from './plastic.js';
 import { WorkspaceError } from './manager.js';
 import { git, tryGit } from './git.js';
+import { FIRST_COMMIT_MS } from './side-git.js';
 import { cloneableOrigin, repoName } from '../shared/repo-key.js';
 import { THIS_COMPUTER, upFirst } from '../shared/assistant.js';
 
@@ -68,8 +69,9 @@ export async function initProject(dir: string): Promise<string> {
     for (const w of wrote) writeFileSync(path.join(abs, w.file), w.text);
     // A Plastic workspace (B2-2): git keeps out of .plastic, Plastic keeps out of .git.
     if (isPlasticWorkspace(abs)) ignoreEachOther(abs);
-    await git(abs, ['add', '-A']);
-    await git(abs, [...(await author(abs)), 'commit', '-m', `Start ${name}`], 120_000);
+    // A big folder takes git minutes to read once (the 60 s default cut Set Up Git off above about 2 GB).
+    await git(abs, ['add', '-A'], FIRST_COMMIT_MS);
+    await git(abs, [...(await author(abs)), 'commit', '-m', `Start ${name}`], FIRST_COMMIT_MS);
   } catch (e) {
     rmSync(path.join(abs, '.git'), { recursive: true, force: true });
     for (const w of wrote) rmSync(path.join(abs, w.file), { force: true });

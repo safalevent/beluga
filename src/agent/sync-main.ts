@@ -1,6 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
+import { gitEnv } from '../workspaces/git.js';
 import { HARMLESS_REDIRECT, isReadOnlyCommand, segments, words } from './read-only.js';
 
 /**
@@ -20,6 +21,8 @@ export interface SyncScope {
   readonly conflicted?: (absPath: string) => boolean;
   /** The main folder is a Plastic workspace (B2-2): Plastic's sync commands too, and committing what came in. */
   readonly plastic?: boolean;
+  /** The project's git is kept outside its folder: git commands name it with exactly these two options. */
+  readonly sideGit?: { readonly gitDir: string; readonly workTree: string };
 }
 
 /** Environment settings that only keep git from opening an editor or prompting. */
@@ -151,7 +154,20 @@ function syncSegment(segment: string, scope: SyncScope): boolean {
   if (!all.slice(0, start).every((w) => ENV_OK.test(w))) return false;
   const [program, ...args] = all.slice(start);
   if (program === 'cm') return scope.plastic === true && PLASTIC_SYNC.has(args[0] ?? '');
-  return program === 'git' && syncGit(args, scope);
+  return program === 'git' && syncGit(withoutSideGit(args, scope), scope);
+}
+
+/** A path with forward slashes: git takes them on Windows too, and a sync command may have no backslash. */
+const slashed = (p: string): string => p.replace(/\\/g, '/');
+
+/** git's arguments without the leading --git-dir/--work-tree that name this project's own side git (any other stays, and is refused). */
+function withoutSideGit(args: readonly string[], scope: SyncScope): readonly string[] {
+  const side = scope.sideGit;
+  if (!side) return args;
+  const own = new Set([`--git-dir=${path.resolve(side.gitDir)}`, `--work-tree=${path.resolve(side.workTree)}`]);
+  let i = 0;
+  while (i < args.length && /^--(git-dir|work-tree)=/.test(args[i]!) && own.has(args[i]!.replace(/=(.*)$/, (_m, p: string) => `=${path.resolve(p)}`))) i++;
+  return args.slice(i);
 }
 
 /** Plastic's commands a sync run in a Plastic workspace may use: looking, updating, merging and checking in (never undo, remove or delete). */
@@ -161,11 +177,12 @@ const PLASTIC_SYNC = new Set(['status', 'update', 'checkin', 'ci', 'merge', 'dif
  * The task your agent gets when Plastic and main both moved on (B2-2): in the main folder, which is
  * the Plastic workspace, it brings Plastic's new changesets in and checks main's own commits in.
  */
-export function plasticSyncPrompt(ctx: { branch: string; plastic: string; situation: string; dirty?: readonly string[] }): string {
+export function plasticSyncPrompt(ctx: { branch: string; plastic: string; situation: string; dirty?: readonly string[]; sideGit?: { readonly gitDir: string; readonly workTree: string } }): string {
   const dirty = ctx.dirty?.length ? `\nUncommitted changes in the main folder (keep them): ${ctx.dirty.slice(0, 30).join(', ')}${ctx.dirty.length > 30 ? ` and ${ctx.dirty.length - 30} more` : ''}.` : '';
   return [
     `Bring ${ctx.branch} and ${ctx.plastic} together. The main folder is a Plastic SCM workspace and a local git repository at once: Beluga keeps worktrees in git, and Plastic is where the work is shared. ${ctx.branch}'s commits since Plastic last matched are \`git log refs/beluga/plastic..${ctx.branch}\`.`,
     `What Beluga found: ${ctx.situation}${dirty}`,
+    ...(ctx.sideGit ? [`Beluga keeps this project's git outside its folder, so plain git here finds no repository. Write every git command as git --git-dir=${slashed(ctx.sideGit.gitDir)} --work-tree=${slashed(ctx.sideGit.workTree)} <command>.`] : []),
     '',
     '1. Look first: git status, git log --oneline -10, cm status.',
     `2. Bring Plastic's new changesets into the workspace (cm update; resolve conflicts keeping both sides' intent, and ask me with a question if one needs a decision only I can make), then commit the result on ${ctx.branch} with git add and git commit.`,
@@ -197,18 +214,20 @@ export function isSyncMainCommand(command: string, scope: SyncScope = {}): boole
 
 /** Where Claude may write in a sync run: files that have conflict markers right now (for ctx.syncMain). */
 export function syncProbes(cwd: string, target: { branch: string; upstream: string; plastic?: boolean }): SyncScope {
-  const gitDir = path.join(cwd, '.git');
+  const side = gitEnv(cwd);
+  const gitDir = side.GIT_DIR ?? path.join(cwd, '.git');
   return {
     branch: target.branch,
     upstream: target.upstream,
     ...(target.plastic ? { plastic: true } : {}),
+    ...(side.GIT_DIR && side.GIT_WORK_TREE ? { sideGit: { gitDir: side.GIT_DIR, workTree: side.GIT_WORK_TREE } } : {}),
     midOperation: () => ['MERGE_HEAD', 'rebase-merge', 'rebase-apply', 'CHERRY_PICK_HEAD', 'REVERT_HEAD'].some((f) => existsSync(path.join(gitDir, f))),
     conflicted: (absPath) => {
       // Plastic's conflicts aren't git's: a file of the main folder with conflict markers in it.
       if (target.plastic && path.resolve(absPath).startsWith(path.resolve(cwd) + path.sep) && hasMarkers(absPath)) return true;
       try {
         // -z: a name git would quote (non-ASCII, core.quotepath) comes as it is.
-        const out = execFileSync('git', ['diff', '--name-only', '-z', '--diff-filter=U'], { cwd, encoding: 'utf8', timeout: 10_000, stdio: ['ignore', 'pipe', 'ignore'] });
+        const out = execFileSync('git', ['diff', '--name-only', '-z', '--diff-filter=U'], { cwd, env: { ...process.env, ...gitEnv(cwd) }, encoding: 'utf8', timeout: 10_000, stdio: ['ignore', 'pipe', 'ignore'] });
         return out
           .split('\0')
           .filter(Boolean)

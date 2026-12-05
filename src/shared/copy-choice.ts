@@ -103,8 +103,18 @@ export function worthAsking(choice: Pick<CopyChoice, 'fullSeconds' | 'weight'>):
   return choice.fullSeconds >= LEAN_SECONDS || costs(choice.weight).some((c) => c.startsWith('it would use'));
 }
 
-/** What a project's new worktrees are, from what you chose and what's known of it (`weight`: unknown yet). */
-export function pickCopy(mode: CopyMode, source: CopySource, weight: RepoWeight | undefined): CopyChoice {
+/** Why Turns isn't used for a project with its git outside its folder: a task's turn commits in the main folder. */
+export const TURNS_NEED_GIT = 'Turns in the main folder needs git in the project folder, so tasks get worktrees.';
+
+/**
+ * What a project's new worktrees are, from what you chose and what's known of it (`weight`: unknown
+ * yet). `gitOutside`: its git is kept outside its folder (side-git.ts), so Turns isn't possible.
+ */
+export function pickCopy(mode: CopyMode, source: CopySource, weight: RepoWeight | undefined, opts: { readonly gitOutside?: boolean } = {}): CopyChoice {
+  if (mode === 'turns' && opts.gitOutside) {
+    const auto = pickCopy('auto', source, weight);
+    return { ...auto, mode, why: `${TURNS_NEED_GIT} ${auto.why}` };
+  }
   const instantPossible = weight?.canClone ?? false;
   const secs = weight ? fullSeconds(weight) : 0;
   const bytes = weight?.trackedBytes ?? 0;

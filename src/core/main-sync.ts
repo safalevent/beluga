@@ -2,7 +2,7 @@ import { plasticSyncPrompt, syncForkPrompt, syncMainPrompt, syncWorktreePrompt }
 import { createHash } from 'node:crypto';
 import { onPlastic } from './branch-state.js';
 import path from 'node:path';
-import { conflictedFiles, tryGit } from '../workspaces/git.js';
+import { conflictedFiles, gitEnv, tryGit } from '../workspaces/git.js';
 import { type ForkOf, type GhRunner, type GitHubInfo, type GitHubRepo, fetchFork, fetchGitHubInfo, ghHosts, mergeUpstream, parseGitHubRemote, runGh } from '../workspaces/github.js';
 import type { WorkspaceManager } from '../workspaces/manager.js';
 import { type PushMainOutcome, pushDefault, pushWords } from '../workspaces/push-main.js';
@@ -400,7 +400,8 @@ export class MainSync {
     if (!ws) return undefined;
     this.deps.manager.markPurpose(ws.id, 'sync_main');
     this.deps.armSync(ws.id, { branch: line.branch, upstream: plastic, plastic: true });
-    this.deps.askClaude(plasticSyncPrompt({ branch: line.branch, plastic, situation: situation?.trim() ? `${situation.trim()} (${found})` : found, dirty: files }), `ws:${ws.id}`);
+    const side = gitEnv(project.root);
+    this.deps.askClaude(plasticSyncPrompt({ branch: line.branch, plastic, situation: situation?.trim() ? `${situation.trim()} (${found})` : found, dirty: files, ...(side.GIT_DIR && side.GIT_WORK_TREE ? { sideGit: { gitDir: side.GIT_DIR, workTree: side.GIT_WORK_TREE } } : {}) }), `ws:${ws.id}`);
     await this.deps.refresh();
     return ws.id;
   }

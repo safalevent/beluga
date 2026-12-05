@@ -453,10 +453,12 @@ export const HANDLERS = {
   'projects.add': async (s, dir): Promise<AddResult> => {
     const abs = expandHome(dir);
     if (isMainCheckout(abs)) return (await ctl(s)?.addProject(abs)) ?? {};
+    // A Plastic workspace with no git: added at once, its git kept in Beluga's folder (side-git.ts).
+    const c = ctl(s);
+    if (c && isPlasticWorkspace(abs) && !existsSync(path.join(abs, '.git'))) return c.addProject(await c.manager.setUpSideGit(abs));
     if (findProjects([abs]).length) return (await ctl(s)?.addFolder(abs)) ?? {};
     const plain = existsSync(abs);
-    // A Plastic workspace (B2-2): Beluga keeps git beside Plastic, on this computer only.
-    const error = !plain ? `${abs} isn't there` : isPlasticWorkspace(abs) ? `${path.basename(abs)} is on Plastic SCM: Beluga sets up git beside it on this computer for its worktrees, and Plastic stays where you share work` : `${path.basename(abs)} isn't a git project yet`;
+    const error = plain ? `${path.basename(abs)} isn't a git project yet` : `${abs} isn't there`;
     s.toast(error, 'warn');
     // A plain folder: the Add projects sheet offers to set up git there (projects.initGit).
     return plain ? { error, canInit: true } : { error };
