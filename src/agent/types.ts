@@ -1,5 +1,6 @@
 import type { ChatRef } from '../shared/chat-ref.js';
 import type { LeanPlace, TurnPlace } from './lean-prompt.js';
+import type { PlasticTaskPlace } from './prompt.js';
 import type { ChatAnswerRequest } from '../core/chat/claude-prompt.js';
 import type { ScriptFix, SetupFix, WorkedOutScripts } from './setup-fixer.js';
 import type { DraftContext, TaskDraft } from './task-drafter.js';
@@ -549,6 +550,8 @@ export interface AgentPlace {
   readonly landsOn?: string;
   /** Its project is shared on Plastic, not on a git remote: no pull requests, main is checked in to Plastic from Beluga. */
   readonly plastic?: true;
+  /** A Plastic project's task (no git): it checks in to its own branch (prompt.ts buildPlasticTaskAppend). */
+  readonly plasticTask?: PlasticTaskPlace;
   /** How its pull request titles are written (the project's naming rule, else Settings'; BLG-1033). */
   readonly prTitleRule?: string;
   /** A fork of a friend's worktree (BLG-1017): what came with it, and what stayed on their computer (its `.beluga/fork.json`). */

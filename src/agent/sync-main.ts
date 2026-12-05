@@ -205,6 +205,38 @@ export function mergeIntoMainPrompt(ctx: { branch: string; mainFolder: string; c
   ].join('\n');
 }
 
+/**
+ * "Solve merge conflict" for a Plastic task: Beluga already brought `into` into the task's folder
+ * (Plastic recorded the merge) and wrote conflict markers in `conflicts`. The agent resolves them
+ * and checks in on the task's branch; Merge then has nothing left to conflict on.
+ */
+export function plasticSolvePrompt(ctx: { branch: string; into: string; conflicts: readonly string[] }): string {
+  return [
+    `Beluga brought ${ctx.into} into this task's Plastic workspace (on ${ctx.branch}), so it can merge back cleanly.`,
+    ctx.conflicts.length
+      ? `Both branches changed the same lines in: ${ctx.conflicts.join(', ')}. Each place is marked with <<<<<<< ${ctx.branch}, =======, >>>>>>> ${ctx.into}. Resolve each one keeping both sides' intent, remove every marker, and ask me with a question if one needs a decision only I can make.`
+      : 'Nothing conflicted: check that it still builds and its tests pass.',
+    `Then run the tests, and check in everything (the merge included): cm checkin --all --private -c="Merge ${ctx.into} into ${ctx.branch}". Never run cm undo, cm switch or cm update, and never git.`,
+    `Finish by saying it's ready to merge into ${ctx.into}.`,
+  ].join('\n');
+}
+
+/**
+ * A Plastic project's main folder, when Update can't go by itself (your own changes there): a run
+ * there that may look and update with cm, and never checks in or undoes anything.
+ */
+export function plasticMainPrompt(ctx: { branch: string; situation: string }): string {
+  return [
+    `Bring the main folder up to date with Plastic ${ctx.branch}. The main folder is my Plastic SCM workspace; there is no git.`,
+    `What Beluga found: ${ctx.situation}`,
+    '',
+    '1. Look first: cm status, cm status --header.',
+    `2. Update it (cm update), keeping my changes; resolve conflicts keeping both sides' intent, and ask me with a question if one needs a decision only I can make.`,
+    '3. Never check in, never undo (cm undo), never switch branches, and never delete anything: what is checked in is mine to decide.',
+    '4. Finish with a short explanation: what you did, what conflicted and how you resolved it, and where the workspace stands now (cm status --header).',
+  ].join('\n');
+}
+
 /** Commit messages may say anything: their text is set aside before the syntax check. */
 const withoutMessages = (command: string): string => command.replace(/(\s(?:-m|--message)(?:=|\s+))("[^"\\$`]*"|'[^']*')/g, '$1MSG');
 

@@ -959,6 +959,14 @@ export class Board {
     return this.shipping(() => this.change(issue, done.patch, done.notes));
   }
 
+  /** Its worktree's work went to a review (a Plastic code review): its tasks still being worked on move to In Review. */
+  worktreeInReview(workspaceId: string): void {
+    for (const issue of this.issues) {
+      if (!shipsWith(issue, workspaceId) || (issue.status !== 'in_progress' && issue.status !== 'todo')) continue;
+      this.change(issue, { status: 'in_review', rank: this.lastRank('in_review') }, [this.entry({ kind: 'beluga' }, 'status', `its work went to a code review: ${statusText(STATUS_INFO[issue.status].label, STATUS_INFO.in_review.label)}`)]);
+    }
+  }
+
   /** The worktree was merged into the project's main folder here. */
   worktreeMerged(workspaceId: string): void {
     for (const issue of this.issues) {
@@ -1248,6 +1256,12 @@ export class Board {
       if (!stage || !stageField(stage, kept)) this.change(issue, { stage: undefined }, [], false);
     }
     return kept;
+  }
+
+  /** What a Plastic project's finished tasks do: merge into the branch they began from, or go to a Plastic code review. */
+  setFinish(projectId: string, finish: 'merge' | 'review'): void {
+    const { plasticFinish: _old, ...rest } = this.projectFor(projectId);
+    this.meta({ ...this.projects, [projectId]: finish === 'review' ? { ...rest, plasticFinish: 'review' } : rest });
   }
 
   // ------------------------------------------------------------------ boards (many to many with repos)

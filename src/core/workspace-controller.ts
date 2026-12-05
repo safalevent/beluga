@@ -26,7 +26,7 @@ import { type ThreadNode, stopOrder } from './threads/model.js';
 import { type EnvChange, scanEnvFiles } from '../workspaces/env.js';
 import type { DeletePlan, Project, PullHead, RenameResult, Workspace } from '../workspaces/types.js';
 import { type MergeResult, git, gitEnv } from '../workspaces/git.js';
-import { mergeIntoMainPrompt } from '../agent/sync-main.js';
+import { mergeIntoMainPrompt, plasticSolvePrompt } from '../agent/sync-main.js';
 import { onPlastic } from './branch-state.js';
 import type { FoundConversation } from '../agent/runtime/claude/claude-sessions.js';
 import type { ShareService } from './shares.js';
@@ -50,8 +50,8 @@ export interface AddResult {
   /** The folder is there but isn't a git project: it can be made one (projects.initGit). */
   readonly canInit?: boolean;
   readonly error?: string;
-  /** A Plastic workspace added with its git outside it: how its tasks will work (the Add projects row says it). */
-  readonly tasks?: { readonly use: CopyKind; readonly gitOutside: true };
+  /** A Plastic workspace added: how its tasks will work (the Add projects row says it), and on what: Plastic, git kept in Beluga's folder, or the folder's own git. */
+  readonly tasks?: { readonly use: CopyKind; readonly via: 'plastic' | 'side_git' | 'folder_git' };
 }
 
 export interface ControllerDeps {
@@ -171,7 +171,9 @@ const errorText = (err: unknown): string => (err instanceof Error ? err.message 
  */
 export type WorktreeEvent =
   | { readonly kind: 'created'; readonly ws: Workspace; readonly from?: string; readonly about?: string }
-  | { readonly kind: 'merged' | 'archived' | 'removed' | 'restored'; readonly id: string };
+  | { readonly kind: 'merged' | 'archived' | 'removed' | 'restored'; readonly id: string }
+  /** Its work went to a Plastic code review: its tasks move to In Review. */
+  | { readonly kind: 'in_review'; readonly id: string };
 
 /**
  * Connects projects and workspaces to the room: views, conversations (one Claude
@@ -339,6 +341,8 @@ export class WorkspaceController {
       saving: () => deps.store.getState().powerSaving,
       fetchEvery: () => deps.store.getState().prefs.fetchEvery,
       open: (wsId) => this.open(wsId),
+      merged: (wsId) => this.emit({ kind: 'merged', id: wsId }),
+      inReview: (wsId) => this.emit({ kind: 'in_review', id: wsId }),
     });
     this.lander = new Lander({
       store: deps.store,
@@ -799,6 +803,7 @@ export class WorkspaceController {
       ...this.openPrOf(ws),
       ...this.landsOnOf(ws),
       ...(ws.kind === 'worktree' && this.plasticOf(ws.projectId) ? { plastic: true as const } : {}),
+      ...(ws.kind === 'worktree' && ws.plasticTask && ws.branch ? { plasticTask: { branch: ws.branch, into: ws.base ?? 'main', ...(ws.copy === 'lean' && ws.leftOut ? { leftOut: ws.leftOut } : {}) } } : {}),
       ...this.prTitleRuleOf(ws),
       ...(syncMain ? { syncMain } : {}),
       ...(ws.askOnly && this.fixups.has(ws.id) ? { fixup: this.fixups.get(ws.id)! } : {}),
@@ -1743,10 +1748,12 @@ export class WorkspaceController {
     if (!result) return undefined;
     this.deps.store.dispatch({ type: 'conflicts', id, files: !result.ok && result.reason === 'conflict' ? result.files : [] });
     if (result.ok) {
-      this.deps.toast(`Merged ${ws.branch} into the main folder`, 'success');
+      // A Plastic task merges on the server: its branch's changes are on the branch it began from.
+      const into = ws.plasticTask ? `${ws.base} on Plastic` : 'the main folder';
+      this.deps.toast(`Merged ${ws.branch} into ${into}`, 'success');
       // A line across its chat: what's above it is in the main folder now.
       this.ensureLoaded(id);
-      const mark = { into: 'the main folder' };
+      const mark = { into };
       this.deps.store.dispatch({ type: 'system', channel: `${WS_PREFIX}${id}`, text: mergedText(mark), merged: mark });
       this.emit({ kind: 'merged', id });
       return result;
@@ -1895,6 +1902,7 @@ export class WorkspaceController {
   askClaudeToMerge(id: string, conflicts: readonly string[] = this.deps.store.getState().conflicts[id] ?? []): void {
     const ws = this.deps.manager.find(id);
     if (!ws?.branch) return;
+    if (ws.plasticTask) return void this.solvePlastic(id);
     const project = this.deps.manager.list.find((p) => p.id === ws.projectId);
     const mainFolder = project?.root ?? ws.projectRoot;
     const side = gitEnv(mainFolder);
@@ -1909,6 +1917,20 @@ export class WorkspaceController {
       }),
       `${WS_PREFIX}${id}`,
     );
+  }
+
+  /**
+   * Solve merge conflict for a Plastic task: Beluga brings the branch it merges into into its folder
+   * and writes the conflict markers (manager.bringParentIn); its agent resolves them and checks in.
+   */
+  private async solvePlastic(id: string): Promise<void> {
+    const ws = this.deps.manager.find(id);
+    if (!ws?.branch) return;
+    const conflicts = await this.act('Couldn’t bring the changes in', () => this.deps.manager.bringParentIn(id));
+    if (!conflicts) return;
+    this.deps.store.dispatch({ type: 'conflicts', id, files: [] });
+    this.open(id);
+    this.deps.askClaude(plasticSolvePrompt({ branch: ws.branch, into: ws.base ?? 'main', conflicts }), `${WS_PREFIX}${id}`);
   }
 
   /** Shared on Plastic, not on a git remote (branch-state.ts onPlastic). */

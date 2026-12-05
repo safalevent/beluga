@@ -183,13 +183,43 @@ export function buildShellAppend(setup: ShellSetup): string {
   return ['', ...lead, ...ZSH_STILL].join('\n');
 }
 
+/** A Plastic project's task (plastic-tasks.ts): its folder is a Plastic workspace on its own branch, and nothing of git's is there. */
+export interface PlasticTaskPlace {
+  /** Its branch ("/main/beluga-jump"). */
+  readonly branch: string;
+  /** What it merges into ("/main"). */
+  readonly into: string;
+  /** Code only: art files of these types aren't in the folder. */
+  readonly leftOut?: readonly string[];
+}
+
+/**
+ * A Plastic task's run: it checks in to its own branch at the end of every turn that changed files,
+ * so teammates (and Merge) always have its work. Only the cm commands a task needs; never git.
+ */
+export function buildPlasticTaskAppend(task: PlasticTaskPlace, landsOn?: string): string {
+  return [
+    '',
+    `You work in a Plastic SCM workspace on a branch of your own, ${task.branch}. There is no git here: never run git.`,
+    'When your turn changed files, check them in before you end it, in one changeset with a short comment:',
+    '`cm checkin --all --private -c="<what you did>"` (run `cm status` first; leave out scratch files, build output and anything secret).',
+    'You may also run cm status, cm diff, cm add, cm mv, cm rm and cm find. Never run cm switch, cm update, cm merge, cm undo,',
+    'cm branch or anything that deletes: Beluga does those. If a check-in fails because someone locked a file, stop and say which file.',
+    ...(task.leftOut?.length ? [`Art files (${task.leftOut.slice(0, 6).join(', ')}…) aren’t in this folder: never add, move or delete them here.`] : []),
+    landsOn
+      ? `When your turn ends, Beluga merges ${task.branch} into ${landsOn} on the Plastic server. Your last answer says the work is checked in and lands on ${landsOn}.`
+      : `Beluga merges ${task.branch} into ${task.into} when the owner asks. Your last answer says the work is checked in on ${task.branch}, not merged into ${task.into} yet.`,
+  ].join('\n');
+}
+
 /**
  * A worktree's run (not a plan's task: its brief says when to commit): Claude commits what it
  * changed before the turn ends, so the branch is always ready for Create PR (see workspaces/pr.ts).
  * With an open PR (BLG-840) it pushes there too, unless the owner turned that off, so Merge never
  * merges an older version; and its last answer always says where the work is.
  */
-export function buildCommitAppend(pr?: OpenPr, landsOn?: string, plastic?: boolean): string {
+export function buildCommitAppend(pr?: OpenPr, landsOn?: string, plastic?: boolean, task?: PlasticTaskPlace): string {
+  if (task) return buildPlasticTaskAppend(task, landsOn);
   const lines = [
     '',
     'You are on a branch of your own (a git worktree). When your turn changed files, commit them before you',

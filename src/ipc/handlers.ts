@@ -18,7 +18,7 @@ import path from 'node:path';
 import { assistantOf } from '../core/assistant/registry.js';
 import { devDriveBrief, devDriveLine } from '../core/assistant/dev-drive-brief.js';
 import { assistantChannel } from '../shared/assistant.js';
-import { findProjects, isMainCheckout } from '../workspaces/discovery.js';
+import { findProjects, isMainCheckout, isPlasticProject } from '../workspaces/discovery.js';
 import { cloneProject, createProject, defaultProjectsHome, initProject } from '../workspaces/new-project.js';
 import { sameRepo } from '../shared/repo-key.js';
 import { listMyReposHere } from '../workspaces/github-repos.js';
@@ -44,6 +44,7 @@ import { GATEWAY_HANDLERS } from './gateway-handlers.js';
 import { BOARD_HANDLERS } from './board-handlers.js';
 import { DASHBOARD_HANDLERS } from './dashboard-handlers.js';
 import { SENTINEL_HANDLERS } from './sentinel-handlers.js';
+import { needsGit } from './needs-git.js';
 import { PLANS_HANDLERS } from './plans-handlers.js';
 import { plansOf } from '../core/plans/registry.js';
 import { stopChat, stopThreadsUnder } from '../core/threads/launch.js';
@@ -177,7 +178,10 @@ export const HANDLERS = {
   },
   'sharing.remove': (s, wsId, peerId) => s.sharing.remove(wsId, peerId),
   'sharing.leave': (s, owner, id) => s.sharing.leave(owner, id),
-  'sharing.shareWithFriend': (s, share) => s.sharing.shareWithFriend(share),
+  'sharing.shareWithFriend': (s, share) => {
+    needsGit(s, share);
+    return s.sharing.shareWithFriend(share);
+  },
   'sharing.unshareFriend': (s, share) => s.sharing.unshareFriend(share),
   'sharing.leaveProject': (s, owner, projectId) => needFriendShares(s).leave(owner, projectId),
   'sharing.copyProject': (s, owner, projectId) => needFriendShares(s).makeCopy(owner, projectId),
@@ -203,7 +207,10 @@ export const HANDLERS = {
   'invites.remove': (s, peerId) => s.invites.remove(peerId),
 
   'remote.requestWorktree': (s, peerId, project, task, plan) => s.remote.requestWorktree(peerId, project, task, plan),
-  'remote.handoff': (s, wsId, peerId) => s.remote.handoff(wsId, peerId),
+  'remote.handoff': (s, wsId, peerId) => {
+    needsGit(s, { workspaceId: wsId });
+    return s.remote.handoff(wsId, peerId);
+  },
   'remote.canHandOff': (s, wsId, peerId) => s.remote.canHandOff(wsId, peerId),
   'remote.handoffNote': (s, wsId, peerId) => s.remote.handoffNote(wsId, peerId ?? undefined),
 
@@ -256,8 +263,12 @@ export const HANDLERS = {
     }
   },
   'workspaces.branches': (s, projectId) => ctl(s)?.branches(projectId),
-  'workspaces.fork': async (s, id, name, opts) => (await ctl(s)?.fork(id, name, opts?.copy ? { copy: opts.copy } : {}))?.id,
-  'workspaces.editPrompt': (s, id, line, text, mode) => ctl(s)?.editPrompt(id, line, text, mode),
+  'workspaces.fork': async (s, id, name, opts) => (needsGit(s, { workspaceId: id }), await ctl(s)?.fork(id, name, opts?.copy ? { copy: opts.copy } : {}))?.id,
+  'workspaces.editPrompt': (s, id, line, text, mode) => {
+    // Rewinding files here needs git's snapshots; going on in a new chat doesn't.
+    if (mode === 'here') needsGit(s, { workspaceId: id });
+    return ctl(s)?.editPrompt(id, line, text, mode);
+  },
   'workspaces.continueInWorktree': async (s, id, opts) =>
     // Claude starts there once whatever runs in the conversation now has finished (its session is complete then).
     (await ctl(s)?.continueInWorktree(id, (prompt) => s.nameTask(prompt), { ...(opts?.task ? { task: opts.task } : {}), ...(opts?.base ? { base: opts.base } : {}), ...(opts?.name ? { name: opts.name } : {}), ...(opts?.agent ? { agent: opts.agent } : {}), after: s.host.idle(`ws:${id}`) }))?.id,
@@ -452,13 +463,22 @@ export const HANDLERS = {
   // → what it did, or why it couldn't (the Add projects sheet shows it on the folder's row).
   'projects.add': async (s, dir): Promise<AddResult> => {
     const abs = expandHome(dir);
-    if (isMainCheckout(abs)) return (await ctl(s)?.addProject(abs)) ?? {};
-    // A Plastic workspace with no git: added at once, its git kept in Beluga's folder (side-git.ts).
     const c = ctl(s);
-    if (c && isPlasticWorkspace(abs) && !existsSync(path.join(abs, '.git'))) {
-      const added = await c.addProject(await c.manager.setUpSideGit(abs));
+    // A Plastic workspace with no git: its tasks use Plastic (plastic-tasks.ts), once cm answers there.
+    if (c && isPlasticProject(abs)) {
+      const cant = await c.manager.plasticCantAdd(abs);
+      if (cant) {
+        s.toast(cant.error, 'warn');
+        return cant;
+      }
+      const added = await c.addProject(abs);
       const choice = added.project ? await c.manager.copyChoice(added.project.id).catch(() => undefined) : undefined;
-      return choice ? { ...added, tasks: { use: choice.use, gitOutside: true } } : added;
+      return choice ? { ...added, tasks: { use: choice.use, via: 'plastic' } } : added;
+    }
+    if (isMainCheckout(abs)) {
+      const added = (await c?.addProject(abs)) ?? {};
+      // A Plastic workspace whose folder has git of its own: its tasks use that git.
+      return added.project && isPlasticWorkspace(abs) && existsSync(path.join(abs, '.git')) ? { ...added, tasks: { use: 'full', via: 'folder_git' } } : added;
     }
     if (findProjects([abs]).length) return (await ctl(s)?.addFolder(abs)) ?? {};
     const plain = existsSync(abs);
@@ -469,10 +489,19 @@ export const HANDLERS = {
   },
   'projects.plasticToAdd': (_s, dir) => {
     const abs = expandHome(dir);
-    return !isMainCheckout(abs) && isPlasticWorkspace(abs) && !existsSync(path.join(abs, '.git'));
+    return isPlasticProject(abs);
   },
   // Make a plain folder a git project (git, a .gitignore, a first commit), then add it.
-  'projects.initGit': async (s, dir): Promise<AddResult> => (await ctl(s)?.addProject(await initProject(expandHome(dir)))) ?? {},
+  // A Plastic workspace (no cm here, or by choice): git kept in Beluga's folder for its tasks (side-git.ts), nothing written into it.
+  'projects.initGit': async (s, dir): Promise<AddResult> => {
+    const abs = expandHome(dir);
+    const c = ctl(s);
+    if (!c) return {};
+    if (!isPlasticProject(abs)) return c.addProject(await initProject(abs));
+    const added = await c.addProject(await c.manager.setUpSideGit(abs));
+    const choice = added.project ? await c.manager.copyChoice(added.project.id).catch(() => undefined) : undefined;
+    return choice ? { ...added, tasks: { use: choice.use, via: 'side_git' } } : added;
+  },
   'projects.addFolder': (s, dir) => ctl(s)?.addFolder(expandHome(dir)),
   'projects.origin': async (s, projectId) => {
     const root = rootOf(s, projectId);
@@ -491,11 +520,11 @@ export const HANDLERS = {
     await c.refresh();
     return c.manager.copyChoice(projectId);
   },
-  // Git kept outside the project's folder (in Beluga's) or in it as .git; its worktrees follow.
-  'projects.setGitPlace': async (s, projectId, place) => {
+  // A Plastic project's tasks: Plastic workspaces (no git), or git worktrees with git kept in Beluga's folder.
+  'projects.setTasksUse': async (s, projectId, use) => {
     const c = ctl(s);
     if (!c) throw new Error('No such project');
-    await c.manager.setGitPlace(projectId, place);
+    await c.manager.setTasksUse(projectId, use);
     await c.refresh();
   },
   'projects.devDriveChat': async (s, projectId) => {
