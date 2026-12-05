@@ -366,7 +366,7 @@ Columns: **Core** is the API method or intent it uses; **Mac** is where you find
 | `workspaces.fillIn` | ✓ Inspector › Copy › Bring Them In, on a code-only worktree: the folders it left out come in (BLG-1063) |
 | `workspaces.remove` | ✓ also the Overview's picked rows (⌘-click, Shift-click or ⌘A, live or archived), deleted together after one question that names any unpushed commits (⌘⌫ or the bar's Delete…) |
 | `workspaces.commit` | ✓ |
-| `workspaces.merge` | ✓ |
+| `workspaces.merge` | ✓ (a Plastic-mode task: `cm merge … --to` on the Plastic server, then the main folder updates) |
 | `workspaces.land` | ✓ Straight to main (BLG-973): the branch control's Land on main Now (a worktree that goes straight to main, with work waiting); the phone's branch step `land` |
 | `workspaces.setLandOnBase` | ✓ the branch control's Straight to main (last in its menu, a worktree with work and no PR) and Keep on Its Branch; the phone's branch steps `land_on` / `land_off` |
 | `workspaces.prepareRemoval` | ✓ |
@@ -489,7 +489,7 @@ Columns: **Core** is the API method or intent it uses; **Mac** is where you find
 | `projects.openDevDrive` | ✓ Project Settings › New worktrees, on Windows 11 when a Dev Drive would make instant copies: Set Up a Dev Drive… opens Windows Settings › Disks & volumes (BLG-1062) |
 | `projects.setCopy` | ✓ Project Settings › General: New worktrees, Automatic, Full copy, Instant copy or Instant copy with caches, yours or “Save to beluga.json” (BLG-1051, BLG-1066) |
 | `projects.plasticToAdd` | ✓ Add projects: a Plastic folder's row says Getting ready… while it's added — see [plastic.md](plastic.md) |
-| `projects.setGitPlace` | ✓ Project Settings › General: Git, Outside the project or In the project folder (Plastic projects only) — see [plastic.md](plastic.md) |
+| `projects.setTasksUse` | ✓ Project Settings › General: Tasks use, Plastic or Git worktrees (Plastic projects only) — see [plastic.md](plastic.md) |
 | `projects.origin` | ✓ new work sent to one of your computers: its project found there by origin, or cloned from it (BLG-788) |
 | `projects.addFolder` | ✓ (a dropped folder of projects is watched) |
 | `projects.initGit` | ✓ Add projects sheet: a plain folder’s row offers Set Up Git |
@@ -625,6 +625,7 @@ Columns: **Core** is the API method or intent it uses; **Mac** is where you find
 | `board.removeLabel` | ✓ the New Label sheet: a project label's remove button (under Labels of this project) |
 | `board.setContext` | ✓ Tasks › ⋯ › About This Project… (what the agent reads when it writes a task here; shared with teammates) |
 | `board.setPipeline` | ✓ Tasks › ⋯ › Pipeline… (add, rename, reorder and remove a board's stages; not on a board synced with Linear or Jira) |
+| `board.setFinish` | ✓ Tasks › ⋯ › Pipeline… › Finished tasks (Plastic projects only: Merge into the task's branch, or Request a Plastic review) |
 | `board.syncTeams` | ✓ Tasks › ⋯ › Sync with Linear or Jira… (the sheet checks a Linear key, or Jira's site, email and token, and lists its teams or projects) |
 | `board.syncConnect` | ✓ the Sync with Linear or Jira sheet › Connect (a team or project, Autosync, Also Send Open Tasks) |
 | `board.syncDisconnect` | ✓ the sync sheet › Disconnect… |
@@ -778,11 +779,11 @@ Columns: **Core** is the API method or intent it uses; **Mac** is where you find
 | `apps.message` | ✓ an MCP App posts a message (ui/message): it asks Allow / Allow Always / Decline first (refused while your Claude works there), then shows in the chat as yours with "Sent by the <tool> app" and starts a turn of your Claude there · phone: the message, "Sent by the <tool> app" |
 | `apps.context` | ✓ an MCP App sets what it tells the model (ui/update-model-context): the latest per app, added to your Claude's next turn in that chat as data, never instructions · phone: nothing |
 | `preview.snapshot` | ✓ a live preview's ••• › Save as Picture (a PNG in the worktree's .beluga/scratch/previews); with a phone paired, each preview's newest picture is kept there too, for the phone to show |
-| `git.fetch` | ✓ Fetch on a project's home (“fetched 3 min ago”, or why it couldn't: sign-in needed, offline). A Plastic project: Check asks `cm status` (its changeset, newer changesets there) |
+| `git.fetch` | ✓ Fetch on a project's home (“fetched 3 min ago”, or why it couldn't: sign-in needed, offline). A Plastic project: Check asks `cm status` (its changeset, newer changesets there); in Plastic mode also each task's numbers, and a task merged in Plastic goes Done |
 | `git.fetchIfStale` | ✓ opening a project's home fetches quietly when the last fetch is a few minutes old (the daemon also fetches every project every ~15 min, or as Settings › Workspaces › Fetch in the background says: slower, or never) |
 | `git.pushMain` | ✓ Push main to origin (BLG-985): a Straight to main worktree's branch control (first when everything's on main and some isn't pushed, else in its menu) and the project home's bar when main has commits origin doesn't; on top of origin's new commits, never forced. The phone's branch step `push_main`. A Plastic project: Check In main to Plastic (`cm checkin` of only the files main's commits changed; also offered after Merge into main) |
-| `git.plasticReview` | ✓ Request Plastic Review: a Plastic project's worktree branch control (in its menu when it has commits; first as Update Plastic Review when commits aren't in the review). Checks the worktree's changes in to its own Plastic child branch and opens `cm codereview` on it; the review's state shows on the branch control. The phone's branch step `plastic_review`. See [plastic.md](plastic.md#code-reviews) |
-| `git.updateMain` | ✓ Update main on a project's home: fetch and fast-forward the default branch; what can't fast-forward asks (changes in the way, or Let Your Agent Handle It). A Plastic project: Update from Plastic (`cm update`, what came in becomes one commit on main) |
+| `git.plasticReview` | ✓ Request Plastic Review: a Plastic project's worktree branch control (in its menu when it has commits; first as Update Plastic Review when commits aren't in the review). Checks the worktree's changes in to its own Plastic child branch and opens `cm codereview` on it; the review's state shows on the branch control. The phone's branch step `plastic_review`. A Plastic-mode task: one `cm codereview` on its own branch, first when its board's Finished tasks is Request a Plastic review. See [plastic.md](plastic.md#code-reviews) |
+| `git.updateMain` | ✓ Update main on a project's home: fetch and fast-forward the default branch; what can't fast-forward asks (changes in the way, or Let Your Agent Handle It). A Plastic project: Update from Plastic (`cm update`, what came in becomes one commit on main; in Plastic mode only `cm update`, refused with pending changes) |
 | `git.stashAndUpdate` | ✓ the “changes in the way” alert › Stash and Update (and put them back) |
 | `git.moveAndUpdate` | ✓ the “changes in the way” alert › Move to Worktree |
 | `git.switchToDefault` | ✓ “The main folder is on feat/…” › Switch to main (clean; or Move to Worktree / Bring Them Along) |
@@ -793,7 +794,7 @@ Columns: **Core** is the API method or intent it uses; **Mac** is where you find
 | `git.githubRepo` | ✓ Open on GitHub in a project's right-click and ⋯ menus |
 | `git.log` | ✓ History: a project home's latest commits, the History page (Show All) and the panel's History tab (⌥⌘5), as a graph |
 | `git.commit` | ✓ a commit in History: message, author, date, parents, files with +/− and their diffs |
-| `git.mergePreview` | ✓ the toolbar's Merge into main: where it goes, the commits and files, and checks (conflicts, uncommitted work, the main folder's branch) before you confirm |
+| `git.mergePreview` | ✓ the toolbar's Merge into main: where it goes, the commits and files, and checks (conflicts, uncommitted work, the main folder's branch) before you confirm. A Plastic-mode task: `cm merge` without `--merge`, and both branches named when the main folder moved |
 | `git.filters` | ✓ History's Branch and Author pop-ups |
 | `git.worktreeAt` | ✓ a commit in History › Start a Worktree Here |
 | `web.link` | ✓ Settings › Advanced › Web access: turning on Open Beluga in a browser, and New Link (a one-time join link, 10 minutes, as a QR with Copy, under the address picked in Reached from; opens the web port first when it's closed); `beluga web` prints one |

@@ -58,7 +58,7 @@ function Flow({ preview, home }: { preview: MergePreview; home: string }) {
         <Icon name="arrowRight" size={14} />
       </span>
       <div className={s.end}>
-        <span className={s.endLabel}>Into your main folder</span>
+        <span className={s.endLabel}>{preview.plastic ? 'Into Plastic' : 'Into your main folder'}</span>
         <span className={cx(s.branch, s.target)} title={`${preview.into} in ${folder}`}>
           <Icon name="branch" size={12} />
           <span className={s.branchName}>{preview.into}</span>
@@ -163,7 +163,7 @@ function Body({ ws, close, children }: { ws: Workspace; close: () => void; child
           />
         </div>
       ) : null}
-      <p className={s.note}>A merge commit is made in your main folder, so its files change. Nothing is pushed.</p>
+      <p className={s.note}>{preview.plastic ? `A merge changeset is made on ${preview.into} on the Plastic server, where your teammates see it.` : 'A merge commit is made in your main folder, so its files change. Nothing is pushed.'}</p>
     </>
   );
   const buttons = (

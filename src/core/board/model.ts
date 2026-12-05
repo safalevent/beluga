@@ -446,6 +446,8 @@ export interface BoardProject {
   readonly repos?: readonly string[];
   /** Its own pipeline (B2-12); left out: the built-in one. Ignored while the board syncs with a tracker. */
   readonly pipeline?: readonly Stage[];
+  /** A Plastic project's finished tasks go to a Plastic code review instead of merging (left out: they merge). */
+  readonly plasticFinish?: 'review';
 }
 
 /** A board of its own (made in Tasks, covering the repos it names), not one repo's. */

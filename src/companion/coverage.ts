@@ -207,7 +207,7 @@ export const PHONE: Record<Method, Side> = {
   'projects.setNaming': 'mac',
   'projects.copyChoice': 'mac',
   'projects.setCopy': 'mac',
-  'projects.setGitPlace': 'mac',
+  'projects.setTasksUse': 'mac',
   'projects.openDevDrive': 'mac',
   'projects.devDriveChat': 'mac',
   'workbench.setModel': 'phone',
@@ -468,6 +468,7 @@ export const PHONE: Record<Method, Side> = {
   'board.createLabel': 'mac',
   'board.setContext': 'mac',
   'board.setPipeline': 'mac',
+  'board.setFinish': 'mac',
   'board.removeLabel': 'mac',
   // Connecting a tracker is a key and settings: the Mac's.
   'board.syncTeams': 'mac',
