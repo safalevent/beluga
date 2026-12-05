@@ -53,7 +53,7 @@ export function runInstructions(input: AgentRunInput, ownerName: string, agent?:
     // On zsh, how to write commands for it: the Claude runner says whether zsh-compat.sh is in (runtime/claude/zsh-compat.ts).
     buildShellAppend(shell) +
     (worktree ? buildKeepAppend(agent) : '') +
-    (worktree && !input.planBrief && !askOnly ? buildCommitAppend(place?.openPr, place?.landsOn) : '') +
+    (worktree && !input.planBrief && !askOnly ? buildCommitAppend(place?.openPr, place?.landsOn, place?.plastic) : '') +
     (worktree && !askOnly && place?.prTitleRule ? `\n${prTitleRuleText(place.prTitleRule)}` : '') +
     (place?.shipped && !askOnly ? buildShippedAppend(place.shipped) : '') +
     (place?.forked && !askOnly ? buildForkedAppend(place.forked) : '') +

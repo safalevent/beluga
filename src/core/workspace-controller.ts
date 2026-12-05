@@ -25,7 +25,9 @@ import type { ThreadChildren, ThreadRecord } from '../shared/threads.js';
 import { type ThreadNode, stopOrder } from './threads/model.js';
 import { type EnvChange, scanEnvFiles } from '../workspaces/env.js';
 import type { DeletePlan, Project, PullHead, RenameResult, Workspace } from '../workspaces/types.js';
-import { type MergeResult, git } from '../workspaces/git.js';
+import { type MergeResult, git, gitEnv } from '../workspaces/git.js';
+import { mergeIntoMainPrompt } from '../agent/sync-main.js';
+import { onPlastic } from './branch-state.js';
 import type { FoundConversation } from '../agent/runtime/claude/claude-sessions.js';
 import type { ShareService } from './shares.js';
 import { type LogItem, type Store, type WorkspaceTab, isRunning, mergedText, settleRun } from './store.js';
@@ -796,6 +798,7 @@ export class WorkspaceController {
       ...(ws.kind === 'worktree' && ws.copy === 'lean' && ws.leftOut?.length ? { lean: { folders: ws.leftOut, main: ws.projectRoot } } : {}),
       ...this.openPrOf(ws),
       ...this.landsOnOf(ws),
+      ...(ws.kind === 'worktree' && this.plasticOf(ws.projectId) ? { plastic: true as const } : {}),
       ...this.prTitleRuleOf(ws),
       ...(syncMain ? { syncMain } : {}),
       ...(ws.askOnly && this.fixups.has(ws.id) ? { fixup: this.fixups.get(ws.id)! } : {}),
@@ -1893,13 +1896,25 @@ export class WorkspaceController {
     const ws = this.deps.manager.find(id);
     if (!ws?.branch) return;
     const project = this.deps.manager.list.find((p) => p.id === ws.projectId);
-    const list = conflicts.length ? ` Conflicting files: ${conflicts.join(', ')}.` : '';
+    const mainFolder = project?.root ?? ws.projectRoot;
+    const side = gitEnv(mainFolder);
     this.open(id);
     this.deps.askClaude(
-      `Merge branch ${ws.branch} into the main checkout at ${project?.root ?? ws.projectRoot}. ` +
-        `Resolve any conflicts carefully, keeping both sides' intent, then run the tests and commit the merge.${list}`,
+      mergeIntoMainPrompt({
+        branch: ws.branch,
+        mainFolder,
+        conflicts,
+        ...(this.plasticOf(ws.projectId) ? { plastic: true } : {}),
+        ...(side.GIT_DIR && side.GIT_WORK_TREE ? { sideGit: { gitDir: side.GIT_DIR, workTree: side.GIT_WORK_TREE } } : {}),
+      }),
       `${WS_PREFIX}${id}`,
     );
+  }
+
+  /** Shared on Plastic, not on a git remote (branch-state.ts onPlastic). */
+  private plasticOf(projectId: string): boolean {
+    const project = this.deps.manager.list.find((p) => p.id === projectId);
+    return Boolean(project && onPlastic(project));
   }
 
   /** Shrink the conversation's context: Claude summarizes what matters and continues from there. */

@@ -192,6 +192,19 @@ export function plasticSyncPrompt(ctx: { branch: string; plastic: string; situat
   ].join('\n');
 }
 
+/**
+ * "Solve merge conflict": the worktree's agent merges its branch into the main folder. Where git is
+ * outside that folder plain git finds nothing there, and a Plastic workspace is checked in by the owner.
+ */
+export function mergeIntoMainPrompt(ctx: { branch: string; mainFolder: string; conflicts: readonly string[]; plastic?: boolean; sideGit?: { readonly gitDir: string; readonly workTree: string } }): string {
+  const list = ctx.conflicts.length ? ` Conflicting files: ${ctx.conflicts.join(', ')}.` : '';
+  return [
+    `Merge branch ${ctx.branch} into the main checkout at ${ctx.mainFolder}. Resolve any conflicts carefully, keeping both sides' intent, then run the tests and commit the merge.${list}`,
+    ...(ctx.sideGit ? [`Beluga keeps this project's git outside that folder, so plain git there finds no repository. Write every git command for it as git --git-dir=${slashed(ctx.sideGit.gitDir)} --work-tree=${slashed(ctx.sideGit.workTree)} <command>.`] : []),
+    ...(ctx.plastic ? ['The main checkout is also a Plastic SCM workspace: never run cm there and never check in; the owner checks main in to Plastic from Beluga.'] : []),
+  ].join('\n');
+}
+
 /** Commit messages may say anything: their text is set aside before the syntax check. */
 const withoutMessages = (command: string): string => command.replace(/(\s(?:-m|--message)(?:=|\s+))("[^"\\$`]*"|'[^']*')/g, '$1MSG');
 

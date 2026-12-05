@@ -189,19 +189,31 @@ export function buildShellAppend(setup: ShellSetup): string {
  * With an open PR (BLG-840) it pushes there too, unless the owner turned that off, so Merge never
  * merges an older version; and its last answer always says where the work is.
  */
-export function buildCommitAppend(pr?: OpenPr, landsOn?: string): string {
+export function buildCommitAppend(pr?: OpenPr, landsOn?: string, plastic?: boolean): string {
   const lines = [
     '',
     'You are on a branch of your own (a git worktree). When your turn changed files, commit them before you',
     'end it: one commit with a short message in the style of `git log` here (no attribution lines unless the',
     'repo uses them). Leave out scratch files, build output and anything secret. If the request says not to run git, don\'t.',
   ];
+  // Shared on Plastic SCM: no pull requests; main reaches Plastic when the owner checks it in from Beluga.
+  const checkIn = 'Never run cm or check in to Plastic yourself unless asked: the owner checks main in to Plastic from Beluga.';
   if (!pr && landsOn) {
     return [
       ...lines,
       `This worktree goes straight to ${landsOn}: when your turn ends, Beluga lands your commits on ${landsOn} in the`,
       `owner's main folder (rebased onto it, no pull request; nothing is pushed). Never push, merge, rebase or open`,
       `a pull request yourself unless asked. Your last answer says the work lands on ${landsOn} in the main folder.`,
+      ...(plastic ? [checkIn, `Your last answer also says it is not checked in to Plastic yet.`] : []),
+    ].join('\n');
+  }
+  if (!pr && plastic) {
+    return [
+      ...lines,
+      'This project is shared on Plastic SCM, with no pull requests: the owner merges this branch into main from Beluga.',
+      `Never push, merge or rebase unless asked. ${checkIn}`,
+      'When you committed, your last answer says so in plain words: the work is committed here, on this branch,',
+      'and not merged into main or checked in to Plastic yet.',
     ].join('\n');
   }
   if (!pr) {
