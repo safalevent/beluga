@@ -1382,7 +1382,7 @@ export class WorkspaceController {
     // Its page is open already (you may have gone elsewhere since: you stay there).
     if (shown && ws.id === newId) this.ensureLoaded(ws.id);
     else this.open(ws.id);
-    const carried = source?.kind !== 'worktree' ? 'its conversation' : ws.copy === 'cached' ? 'its commits, uncommitted changes, caches, Scratch and conversation (an instant copy, sharing its space)' : 'its commits, uncommitted changes, Scratch and conversation';
+    const carried = source?.kind !== 'worktree' ? 'its conversation' : ws.plasticTask ? 'its changesets, pending changes, Scratch and conversation' : ws.copy === 'cached' ? 'its commits, uncommitted changes, caches, Scratch and conversation (an instant copy, sharing its space)' : 'its commits, uncommitted changes, Scratch and conversation';
     this.sayMade(`${WS_PREFIX}${ws.id}`, `Forked from “${source?.name ?? 'its parent'}” with ${carried}. “${source?.name ?? 'Its parent'}” stays as it was.`, began);
     this.deps.toast(`Forked into ${ws.name}, with the conversation so far`, 'success');
     this.created(ws, { from: id });
@@ -1398,6 +1398,8 @@ export class WorkspaceController {
     const id = workspaceIdOf(channel);
     const ws = id ? this.deps.manager.find(id) : undefined;
     if (!ws || ws.kind !== 'worktree' || ws.archived || !existsSync(ws.path)) return Promise.resolve();
+    // A Plastic task: the changeset it's on (its agent checks in every turn).
+    if (ws.plasticTask) return this.deps.manager.markPoint(ws.id, requestId).catch(() => undefined);
     return snapshot(ws.path, promptRef(ws.id, requestId)).then(
       () => undefined,
       () => undefined,
@@ -1430,14 +1432,25 @@ export class WorkspaceController {
     // Only Claude Code's conversations can be cut at a message; another runtime's starts afresh, saying why (BLG-461).
     const noRewind = fallbackFor(ws.sessionRuntime, 'rewind');
     const cut = noRewind ? undefined : session ? await sessionBefore(session, ws.path, { id: line.request, text: line.text }) : { sessionId: undefined };
-    const snap = ws.kind === 'worktree' && line.request ? await snapshotAt(ws.path, promptRef(id, line.request)) : undefined;
+    // A Plastic task goes back to a changeset; any other worktree to its git snapshot.
+    const point = ws.plasticTask && line.request ? this.deps.manager.plasticPoint(id, line.request) : undefined;
+    const snap = ws.kind === 'worktree' && !ws.plasticTask && line.request ? await snapshotAt(ws.path, promptRef(id, line.request)) : undefined;
     const fresh = noRewind ? ` ${noRewind}` : cut ? '' : ' Your agent couldn’t go back to exactly that point, so it starts afresh from here.';
     if (mode === 'here') {
       if (snap && !(await this.act("Couldn't put the files back", () => restoreSnapshot(ws.path, id, snap)))) return undefined;
+      const rewound = point !== undefined ? await this.act("Couldn't put the files back", async () => ({ undone: await this.deps.manager.rewindPlasticTask(id, point) })) : undefined;
+      if (point !== undefined && !rewound) return undefined;
       this.deps.manager.rewindSession(id, cut?.sessionId ?? null);
       this.deps.forgetContext?.(channel);
       this.deps.store.dispatch({ type: 'history', channel, items: kept });
-      const files = ws.kind !== 'worktree' ? '' : snap ? ' The files are as they were then (how they were just now is kept in git).' : ' The files stay as they are: Beluga has no copy of them from then.';
+      const files =
+        ws.kind !== 'worktree'
+          ? ''
+          : snap
+            ? ' The files are as they were then (how they were just now is kept in git).'
+            : rewound
+              ? ` The files are as they were then${rewound.undone ? ` (what came after is kept in Plastic, on ${rewound.undone})` : ''}.`
+              : ' The files stay as they are: Beluga has no copy of them from then.';
       this.deps.store.dispatch({ type: 'system', channel, text: `Went back to before your edited message.${files}${fresh}` });
       this.saver.changed();
       this.deps.askClaude(prompt, channel);
@@ -1448,7 +1461,7 @@ export class WorkspaceController {
     const made = await this.act("Couldn't fork", () =>
       ws.kind === 'chat'
         ? this.deps.manager.forkChat(id, name, { session: cut?.sessionId ?? null, history })
-        : this.deps.manager.fork(id, name, { ...(snap ? { at: snap } : {}), session: cut?.sessionId ?? null, history }),
+        : this.deps.manager.fork(id, name, { ...(snap ? { at: snap } : {}), ...(point !== undefined ? { atCs: point } : {}), session: cut?.sessionId ?? null, history }),
     );
     if (!made) return undefined;
     // Claude Code looks for a conversation under the folder it runs in: bring the cut one along.
@@ -1456,7 +1469,7 @@ export class WorkspaceController {
     const to = `${WS_PREFIX}${made.id}`;
     this.loaded.delete(to);
     this.open(made.id);
-    const files = made.kind !== 'worktree' ? '' : snap ? ', with the files as they were then' : ', with its committed files as they are now (Beluga has no copy of them from then)';
+    const files = made.kind !== 'worktree' ? '' : snap || point !== undefined ? ', with the files as they were then' : ', with its committed files as they are now (Beluga has no copy of them from then)';
     this.deps.store.dispatch({ type: 'system', channel: to, text: `Forked from “${ws.name}” at your edited message${files}. “${ws.name}” stays as it was.${fresh}` });
     this.deps.toast(`Forked into ${made.name}`, 'success');
     if (made.kind === 'worktree') this.created(made, { from: id, about: prompt });

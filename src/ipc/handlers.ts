@@ -263,12 +263,8 @@ export const HANDLERS = {
     }
   },
   'workspaces.branches': (s, projectId) => ctl(s)?.branches(projectId),
-  'workspaces.fork': async (s, id, name, opts) => (needsGit(s, { workspaceId: id }), await ctl(s)?.fork(id, name, opts?.copy ? { copy: opts.copy } : {}))?.id,
-  'workspaces.editPrompt': (s, id, line, text, mode) => {
-    // Rewinding files here needs git's snapshots; going on in a new chat doesn't.
-    if (mode === 'here') needsGit(s, { workspaceId: id });
-    return ctl(s)?.editPrompt(id, line, text, mode);
-  },
+  'workspaces.fork': async (s, id, name, opts) => (await ctl(s)?.fork(id, name, opts?.copy ? { copy: opts.copy } : {}))?.id,
+  'workspaces.editPrompt': (s, id, line, text, mode) => ctl(s)?.editPrompt(id, line, text, mode),
   'workspaces.continueInWorktree': async (s, id, opts) =>
     // Claude starts there once whatever runs in the conversation now has finished (its session is complete then).
     (await ctl(s)?.continueInWorktree(id, (prompt) => s.nameTask(prompt), { ...(opts?.task ? { task: opts.task } : {}), ...(opts?.base ? { base: opts.base } : {}), ...(opts?.name ? { name: opts.name } : {}), ...(opts?.agent ? { agent: opts.agent } : {}), after: s.host.idle(`ws:${id}`) }))?.id,

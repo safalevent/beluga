@@ -74,6 +74,12 @@ The task records the branch it started from and its changeset. `.beluga` is adde
 
 Update from Plastic on the project's home runs `cm update` in the main folder with your changes left in place. cm 11 waits for good on a file you changed that also changed on the server (spike 2), so Beluga first lists what the update brings (`cm diff cs:<yours> br:<P> --format={path}`). When one of your changed files is in that list, it refuses and names the files: check in or undo them in Plastic, or Let Your Agent Handle It (the agent sets your version aside, undoes only that file, updates, and puts your change back on top, still pending). If cm stops on such a file anyway, Beluga stops cm and says which file.
 
+### Rewind and fork
+
+- **Restore points:** as you send a message in a task, Beluga keeps the changeset its folder is on (`taskPoint`). The agent checks in every turn, so that is the last turn's; what you changed by hand is checked in first as "Before a message".
+- **Rewind here** (edit a message › Rewind Here): what came after that changeset moves to a branch of its own, `<task branch>-undone-1` (`cm changeset move`, checked on Unity Cloud in spike 2), and the folder updates to it. The task keeps its branch and its review. The undone branch stays on the server. It is refused when work after that point was merged: fork from there instead.
+- **Fork** (and New Fork from a message): a new task on `<P>/beluga-<name>` made at the task's changeset (`cm branch create --changeset`, spike 2), with its pending files copied over, Scratch and conversation. The source task is not touched.
+
 ### Archive and delete
 
 Archive deletes the task's workspace and keeps its branch; it is refused while files are pending. Restore makes the workspace again on the same branch. Delete removes the workspace, and the branch too when it has no changesets.
@@ -105,7 +111,8 @@ Git for a Plastic workspace is kept outside it, in Beluga's folder (`src/workspa
 
 ## Limits
 
-- Hidden in Plastic mode, each with "Needs git worktrees (Project Settings)": Turns in the main folder, rewind and edit an earlier prompt in place, fork a task, plans, friend share, and continue on another computer. History shows nothing yet.
+- Hidden in Plastic mode, each with "Needs git worktrees (Project Settings)": Turns in the main folder, plans, friend share, and continue on another computer. History shows nothing yet.
+- A fork shows "No changes" until its agent checks in: the changesets it started from are its source's.
 - Instant copies (Dev Drive, APFS) aren't made for Plastic tasks: each task is a Plastic workspace, full or code only.
 - A code-only task folder has no art, so Unity can't open it. Full copies: Project Settings.
 - Merge and the main folder's update need the server; a timeout or a lost connection shows cm's error and changes nothing here.

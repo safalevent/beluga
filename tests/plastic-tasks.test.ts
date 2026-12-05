@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { bringIntoTask, createTask, ignoreScratch, mergeTask, pendingFiles, putAwayTask, removeTask, taskMergePreview, taskReview, taskStatus, updateMainFolder } from '../src/workspaces/plastic-tasks.js';
+import { bringIntoTask, createTask, ignoreScratch, layPending, mergeTask, pendingFiles, putAwayTask, removeTask, rewindTask, taskMergePreview, taskReview, taskStatus, updateMainFolder } from '../src/workspaces/plastic-tasks.js';
 import { fakeCm, verb } from './fake-cm.js';
 
 /** Plastic-mode tasks against a fake cm that answers with real cm 11 output. */
@@ -218,5 +218,58 @@ describe('updating the main folder', () => {
     expect(both.calls.some((c) => c.args[0] === 'update')).toBe(false);
     const stuck = run('', '', `Not merged file 1 of 1: ${path.join(root, 'm.txt')}\n`);
     expect(await updateMainFolder(stuck.cm, root)).toMatchObject({ kind: 'failed', message: expect.stringMatching(/stopped at m\.txt/) });
+  });
+});
+
+describe('forking and rewinding a task', () => {
+  it('a fork starts under the task’s base at one of its changesets, and its pending files come along', async () => {
+    const base = tmp();
+    const from = path.join(base, 'jump');
+    const dir = path.join(base, 'jump-2');
+    mkdirSync(path.join(from, 'src'), { recursive: true });
+    writeFileSync(path.join(from, 'src', 'a.cs'), 'mine');
+    const { cm, calls } = fakeCm((args) => {
+      if (args[0] === 'workspace') mkdirSync(path.join(dir, '.plastic'), { recursive: true });
+      return '';
+    });
+    const made = await createTask(cm, { root: base, dir, name: 'beluga-try', title: 'Try', workspace: 'w', codeOnly: false, from: { base: '/main', baseCs: 4, rep: REP, cs: 6 } });
+    expect(made).toEqual({ branch: '/main/beluga-try', base: '/main', baseCs: 4, rep: REP });
+    expect(calls.map((c) => verb(c))).toEqual(['branch create', 'workspace create', 'switch br:/main/beluga-try']);
+    expect(calls[0]!.args).toContain('--changeset=cs:6');
+    writeFileSync(path.join(dir, 'gone.txt'), 'x');
+    layPending(
+      [
+        { path: 'src/a.cs', added: 0, removed: 0, state: 'modified' },
+        { path: 'gone.txt', added: 0, removed: 0, state: 'deleted' },
+        { path: '../out.txt', added: 0, removed: 0, state: 'added' },
+        { path: '.beluga/scratch/n.md', added: 0, removed: 0, state: 'untracked' },
+      ],
+      from,
+      dir,
+    );
+    expect(readFileSync(path.join(dir, 'src', 'a.cs'), 'utf8')).toBe('mine');
+    expect(existsSync(path.join(dir, 'gone.txt'))).toBe(false);
+    expect(existsSync(path.join(base, 'out.txt'))).toBe(false);
+  });
+
+  it('a rewind moves what came after to an -undone branch (the next free one) and updates; pending work goes with it', async () => {
+    const dir = '/p/tasks/jump';
+    const { cm, calls } = fakeCm((args) => {
+      if (args[0] === 'status' && args[1] !== '--header') return `CH ${path.join(dir, 'a.txt')} False NO_MERGES`;
+      if (args[0] === 'find') return '9\n11\n';
+      if (args[0] === 'changeset' && args[3] === 'br:/main/beluga-jump-undone-1') throw new Error('The destination branch is not empty.');
+      return '';
+    });
+    expect(await rewindTask(cm, { dir, branch: '/main/beluga-jump', to: 8 })).toBe('/main/beluga-jump-undone-2');
+    expect(calls.map((c) => c.args[0])).toEqual(['status', 'checkin', 'find', 'changeset', 'changeset', 'update']);
+    expect(calls[4]!.args).toEqual(['changeset', 'move', 'cs:9', 'br:/main/beluga-jump-undone-2']);
+  });
+
+  it('a rewind past a merge is refused, and with nothing after it nothing moves', async () => {
+    const quiet = fakeCm(() => '');
+    await expect(rewindTask(quiet.cm, { dir: '/p/t', branch: '/main/x', to: 8, merged: 9 })).rejects.toThrow(/merged already/);
+    expect(quiet.calls).toHaveLength(0);
+    expect(await rewindTask(quiet.cm, { dir: '/p/t', branch: '/main/x', to: 8, merged: 8 })).toBeUndefined();
+    expect(quiet.calls.some((c) => c.args[0] === 'changeset')).toBe(false);
   });
 });

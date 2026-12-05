@@ -1,4 +1,4 @@
-import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { appendFileSync, copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { mergeThree, unifiedDiff } from '../shared/text-merge.js';
@@ -102,12 +102,22 @@ export interface MadeTask {
   readonly rep: string;
 }
 
+/** Where a fork starts: a changeset of a task (on its branch), and the branch that task began from. */
+export interface ForkPoint {
+  readonly base: string;
+  readonly baseCs: number;
+  readonly rep: string;
+  /** The changeset the new branch starts at (cm 11 lets a child of `base` start on another child's changeset). */
+  readonly cs: number;
+}
+
 /**
  * A new task: a branch under the main folder's (`name`: its last level; "-2", "-3" when taken), and
- * a workspace for it at `dir`. A step that fails takes back the ones before it.
+ * a workspace for it at `dir`. `from`: a fork, under that task's base at one of its changesets. A
+ * step that fails takes back the ones before it.
  */
-export async function createTask(cm: CmRunner, o: { readonly root: string; readonly dir: string; readonly name: string; readonly title: string; readonly workspace: string; readonly codeOnly: boolean }): Promise<MadeTask> {
-  const head = await headOf(cm, o.root);
+export async function createTask(cm: CmRunner, o: { readonly root: string; readonly dir: string; readonly name: string; readonly title: string; readonly workspace: string; readonly codeOnly: boolean; readonly from?: ForkPoint }): Promise<MadeTask> {
+  const head: PlasticHead = o.from ? { branch: o.from.base, changeset: o.from.baseCs, rep: o.from.rep } : await headOf(cm, o.root);
   if (!head.branch) throw new Error(ON_CHANGESET);
   if (!head.rep) throw new Error('Couldn’t read the Plastic repository from cm status');
   const want = reviewBranchName(head.branch, o.name);
@@ -115,7 +125,7 @@ export async function createTask(cm: CmRunner, o: { readonly root: string; reado
   try {
     for (let n = 1; !branch; n++) {
       const name = n === 1 ? want : `${want}-${n}`;
-      const made = await cm(o.root, ['branch', 'create', `br:${name}`, `-c=${o.title}`]).then(
+      const made = await cm(o.root, ['branch', 'create', `br:${name}`, ...(o.from ? [`--changeset=cs:${o.from.cs}`] : []), `-c=${o.title}`]).then(
         () => true,
         (err: unknown) => {
           if (n < 20 && /exist/i.test(errText(err))) return false;
@@ -125,7 +135,7 @@ export async function createTask(cm: CmRunner, o: { readonly root: string; reado
       if (made) branch = name;
     }
     await openWorkspace(cm, { dir: o.dir, name: o.workspace, rep: head.rep, branch, codeOnly: o.codeOnly });
-    const at = parseStatusHeader(await cm(o.dir, ['status', '--header'])).changeset;
+    const at = o.from ? undefined : parseStatusHeader(await cm(o.dir, ['status', '--header'])).changeset;
     return { branch, base: head.branch, baseCs: at ?? head.changeset ?? 0, rep: head.rep };
   } catch (err) {
     await closeWorkspace(cm, o.dir);
@@ -281,6 +291,65 @@ export async function checkinTask(cm: CmRunner, dir: string, message: string): P
   if (!(await pendingFiles(cm, dir)).length) return false;
   await cm(dir, ['checkin', '--all', '--private', `-c=${message}`]);
   return true;
+}
+
+/**
+ * A message's restore point in a task: the changeset its folder is on as the message goes. Its agent
+ * checks in every turn, so this is the last turn's; what you changed by hand since is checked in
+ * first ("Before a message").
+ */
+export async function taskPoint(cm: CmRunner, dir: string): Promise<number | undefined> {
+  await checkinTask(cm, dir, 'Before a message');
+  return parseStatusHeader(await cm(dir, ['status', '--header'])).changeset;
+}
+
+/**
+ * Rewind a task to changeset `to` on its branch: what came after (and anything pending, checked in
+ * first) moves to a branch of its own, `<branch>-undone-N` (cm changeset move; it stays on the
+ * server), and the folder updates to `to`. Refused when work after `to` was merged (`merged`: the
+ * branch's changeset Beluga last merged): a rewind can't take a merge back. → the undone branch,
+ * or undefined when nothing came after.
+ */
+export async function rewindTask(cm: CmRunner, t: { readonly dir: string; readonly branch: string; readonly to: number; readonly merged?: number }): Promise<string | undefined> {
+  if (t.merged !== undefined && t.merged > t.to) throw new Error('Work after that message is merged already, and a rewind can’t take a merge back: fork from that message instead');
+  await checkinTask(cm, t.dir, 'Work after a message, undone');
+  const after = await changesetsOn(cm, t.dir, t.branch, t.to);
+  if (!after.length) return undefined;
+  const first = Math.min(...after);
+  for (let n = 1; ; n++) {
+    const undone = `${t.branch}-undone-${n}`;
+    // A taken name answers "The destination branch is not empty".
+    const moved = await cm(t.dir, ['changeset', 'move', `cs:${first}`, `br:${undone}`]).then(
+      () => true,
+      (err: unknown) => {
+        if (n < 20 && /not empty|exist/i.test(errText(err))) return false;
+        throw err;
+      },
+    );
+    if (moved) {
+      await cm(t.dir, ['update'], undefined, { timeoutMs: MERGE_MS });
+      return undone;
+    }
+  }
+}
+
+/**
+ * Copy what's pending in a task's folder into another folder made at the same changeset (a fork):
+ * changed and new files copied, deleted ones deleted. `.beluga` stays out.
+ * shortcut: a pending move copies its new path only (the old one stays), fine while the agent checks in every turn; list both paths if moves show up pending.
+ */
+export function layPending(files: readonly ChangedFile[], from: string, to: string): void {
+  for (const f of files) {
+    if (f.path.split('/')[0] === '.beluga') continue;
+    const target = path.resolve(to, f.path);
+    // Never outside the folder.
+    if (!target.startsWith(path.resolve(to) + path.sep)) continue;
+    if (f.state === 'deleted') rmSync(target, { force: true });
+    else if (existsSync(path.join(from, f.path))) {
+      mkdirSync(path.dirname(target), { recursive: true });
+      copyFileSync(path.join(from, f.path), target);
+    }
+  }
 }
 
 /** cm's line when merge-to stops on a conflict: it never exits after it. */

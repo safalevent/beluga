@@ -132,7 +132,15 @@ export interface WorkspaceRecord {
    * name there) on its own branch (`branch`) under the one it merges into (`base`), in repository
    * `rep`. `baseCs`: the changeset of `base` it has (where it began, or what was last brought in).
    */
-  readonly plasticTask?: { readonly rep: string; readonly baseCs: number; readonly workspace: string };
+  readonly plasticTask?: {
+    readonly rep: string;
+    readonly baseCs: number;
+    readonly workspace: string;
+    /** Each message's restore point (its request id → the changeset the folder was on as it went). */
+    readonly points?: Readonly<Record<string, number>>;
+    /** Its branch's changeset Beluga last merged: a rewind can't go back past it. */
+    readonly merged?: number;
+  };
   /**
    * Straight to main: each time its agent's turn ends, its work lands on its base in the main folder
    * (rebased onto it, then fast-forwarded; no pull request, nothing pushed). See workspaces/land.ts.

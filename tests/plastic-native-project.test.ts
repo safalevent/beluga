@@ -141,6 +141,16 @@ describe('a Plastic-mode project (no git)', () => {
     expect(board.need(issue.key).status).toBe('done');
     work.stop();
 
+    // A fork starts under /main at the task's changeset; a message's restore point is that changeset,
+    // and going back to it moves what came after to an -undone branch.
+    const forked = await mgr.fork(task.id, 'Try another way');
+    expect(forked).toMatchObject({ branch: '/main/beluga-try-another-way', base: '/main', forkedFrom: task.id, plasticTask: { rep: REP, baseCs: 7 } });
+    expect(calls.find((c) => c.args[0] === 'branch' && c.args[2] === 'br:/main/beluga-try-another-way')!.args).toContain('--changeset=cs:7');
+    await mgr.markPoint(task.id, 'req-1');
+    expect(mgr.plasticPoint(task.id, 'req-1')).toBe(7);
+    expect(await mgr.rewindPlasticTask(task.id, 7)).toBe('/main/beluga-jump-higher-undone-1');
+    expect(calls.some((c) => c.cwd === task.path && c.args[0] === 'update')).toBe(true);
+
     expect(ran).toEqual([]);
     expect(readdirSync(root).sort()).toEqual(['.plastic', 'Main.cs']);
   });

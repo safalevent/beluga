@@ -30,7 +30,7 @@ import type { AgentRef } from '../protocol.js';
 import type { DeletePlan, MergeWait, Project, ProjectGroup, PullHead, ProjectSync, ProjectsConfig, RenameResult, Workspace, WorkspaceRecord, WorkspaceUsage } from './types.js';
 import type { ForkOf } from './github.js';
 import { CM_MISSING, type CmRunner, type PlasticLine, type PlasticReview, isPlasticWorkspace, runCm, toCheckIn } from './plastic.js';
-import { ART_TYPES, ON_CHANGESET, type TaskRef, bringIntoTask, checkinTask, createTask, headOf, ignoreScratch, mergeTask, pendingFiles, putAwayTask, removeTask, reopenTask, reviewTask, taskFileDiff, taskMergePreview, taskReview, taskStatus, userIgnoreConf, weighArt } from './plastic-tasks.js';
+import { ART_TYPES, ON_CHANGESET, type TaskRef, bringIntoTask, checkinTask, createTask, headOf, ignoreScratch, layPending, mergeTask, pendingFiles, putAwayTask, removeTask, reopenTask, reviewTask, rewindTask, taskFileDiff, taskMergePreview, taskPoint, taskReview, taskStatus, userIgnoreConf, weighArt } from './plastic-tasks.js';
 import { plasticPrefix } from '../shared/naming.js';
 import type { Effort } from '../shared/settings-schema.js';
 import { ArrangeError, type Item, type Layout, MAX_GROUP_NAME, arrangedOrder, groupKey, groupOfKey, isGroupKey, keyOf, move, settle } from './arrange.js';
@@ -1211,8 +1211,9 @@ export class WorkspaceManager {
    * there; null: none) and `history` (the conversation up to there) in place of the whole of them.
    * `id`: the id it gets (from newWorktreeId: its row shows under it while it's made), else a fresh one.
    */
-  async fork(id: string, name: string, opts: { base?: string; at?: string; session?: string | null; history?: readonly unknown[]; id?: string; copy?: CopyKind } = {}): Promise<Workspace> {
+  async fork(id: string, name: string, opts: { base?: string; at?: string; atCs?: number; session?: string | null; history?: readonly unknown[]; id?: string; copy?: CopyKind } = {}): Promise<Workspace> {
     const source = this.require(id);
+    if (source.plasticTask) return this.forkPlasticTask(source, name, opts);
     const project = this.projectOf(source);
     const s = slug(name);
     const dir = this.freeDir(project, s);
@@ -1258,7 +1259,7 @@ export class WorkspaceManager {
   }
 
   /** fork's record of the new worktree, its conversation (a copy of the source's, or `opts.history`) and the refreshed list. */
-  private async recordFork(source: Workspace, made: { id: string; name: string; dir: string; branch: string; base: string; root: string } & Pick<WorkspaceRecord, 'copy' | 'copiedAt' | 'leftOut'>, opts: { session?: string | null; history?: readonly unknown[] }): Promise<Workspace> {
+  private async recordFork(source: Workspace, made: { id: string; name: string; dir: string; branch: string; base: string; root: string } & Pick<WorkspaceRecord, 'copy' | 'copiedAt' | 'leftOut' | 'plasticTask'>, opts: { session?: string | null; history?: readonly unknown[] }): Promise<Workspace> {
     const { dir, branch } = made;
     const record: WorkspaceRecord = {
       id: made.id,
@@ -1270,9 +1271,11 @@ export class WorkspaceManager {
       base: made.base,
       createdAt: Date.now(),
       forkedFrom: source.id,
+      ...(made.plasticTask ? { plasticTask: made.plasticTask } : {}),
       ...(made.copy ? { copy: made.copy, ...(made.copiedAt ? { copiedAt: made.copiedAt } : {}), ...(made.leftOut ? { leftOut: made.leftOut } : {}) } : {}),
       ...forkSessionOf(source, opts.session),
-      envSnapshot: await envSnapshot(dir),
+      // A Plastic task has no env files copied in (and git can't list them there).
+      ...(made.plasticTask ? {} : { envSnapshot: await envSnapshot(dir) }),
     };
     this.saveRecord(record);
     if (opts.history) this.store.saveHistory(record.id, opts.history);
@@ -2205,7 +2208,13 @@ export class WorkspaceManager {
       if (clean) await this.cm(ws.projectRoot, ['update']).catch(() => undefined);
     }
     await this.readTaskStatus(ws);
-    if (result.ok) this.setPlastic(this.projectOf(ws).id, await this.askPlasticHead(ws.projectRoot));
+    if (result.ok) {
+      this.setPlastic(this.projectOf(ws).id, await this.askPlasticHead(ws.projectRoot));
+      // What's merged now: a rewind never goes back past it.
+      const at = await headOf(this.cm, ws.path).catch(() => undefined);
+      const task = this.find(ws.id)?.plasticTask;
+      if (task && at?.changeset !== undefined) this.patchRecord(ws.id, { plasticTask: { ...task, merged: at.changeset } });
+    }
     await this.refresh();
     return result;
   }
@@ -2220,6 +2229,62 @@ export class WorkspaceManager {
     }
     const merged = await this.mergePlasticTask(ws);
     return merged.ok ? { ok: true, landed: status.ahead } : { ok: false, reason: 'conflict', files: merged.files };
+  }
+
+  /**
+   * Fork a Plastic task: a new task on a branch under the one it began from, starting at its
+   * changeset now (with what's pending copied over, leaving the source untouched) or at `atCs` (a
+   * message's restore point), with its Scratch and conversation.
+   */
+  private async forkPlasticTask(source: Workspace, name: string, opts: { atCs?: number; session?: string | null; history?: readonly unknown[]; id?: string; copy?: CopyKind }): Promise<Workspace> {
+    const project = this.projectOf(source);
+    const task = source.plasticTask!;
+    const s = slug(name);
+    const dir = this.freeDir(project, s);
+    const newId = opts.id && !this.records.some((r) => r.id === opts.id) ? opts.id : freshId();
+    const live = existsSync(source.path);
+    const cs = opts.atCs ?? (live ? (await headOf(this.cm, source.path)).changeset : undefined);
+    if (cs === undefined || !source.base) throw new WorkspaceError('Couldn’t read which changeset this task is on');
+    const pending = opts.atCs === undefined && live ? await pendingFiles(this.cm, source.path) : [];
+    const codeOnly = (opts.copy ?? source.copy) === 'lean';
+    const workspace = `beluga-${s}-${newId.replace(/^wt-/, '').slice(0, 6)}`;
+    const made = await createTask(this.cm, { root: project.root, dir, name: `${plasticPrefix(this.branchPrefix(project.root)) || 'beluga-'}${s}`, title: name, workspace, codeOnly, from: { base: source.base, baseCs: task.baseCs, rep: task.rep, cs } }).catch((err: unknown) => {
+      throw new WorkspaceError(err instanceof Error ? err.message : String(err));
+    });
+    layPending(pending, source.path, dir);
+    if (live) await copyScratch(source.path, dir);
+    const plasticTask = { rep: made.rep, baseCs: made.baseCs, workspace };
+    return this.recordFork(source, { id: newId, name: s, dir, branch: made.branch, base: made.base, root: project.root, plasticTask, ...(codeOnly ? { copy: 'lean' as const, leftOut: [...ART_TYPES] } : {}) }, opts);
+  }
+
+  /** A message's restore point in a Plastic task (see taskPoint), kept on its record; quiet when cm can't say. */
+  async markPoint(id: string, requestId: string): Promise<void> {
+    const ws = this.find(id);
+    if (!ws?.plasticTask || ws.archived || !existsSync(ws.path)) return;
+    const cs = await taskPoint(this.cm, ws.path).catch(() => undefined);
+    const task = this.find(id)?.plasticTask;
+    if (cs === undefined || !task) return;
+    // The latest hundred messages can go back.
+    const points = Object.fromEntries(Object.entries({ ...task.points, [requestId]: cs }).slice(-100));
+    this.patchRecord(id, { plasticTask: { ...task, points } });
+  }
+
+  /** The changeset a message in a Plastic task can go back to. */
+  plasticPoint(id: string, requestId: string): number | undefined {
+    return this.find(id)?.plasticTask?.points?.[requestId];
+  }
+
+  /** Rewind a Plastic task to a message's changeset (rewindTask). → the branch what came after went to, if anything did. */
+  async rewindPlasticTask(id: string, cs: number): Promise<string | undefined> {
+    const ws = this.require(id);
+    if (!ws.plasticTask || !ws.branch) throw new WorkspaceError('Only a Plastic task goes back by changeset');
+    const merged = ws.plasticTask.merged;
+    const undone = await rewindTask(this.cm, { dir: ws.path, branch: ws.branch, to: cs, ...(merged !== undefined ? { merged } : {}) }).catch((err: unknown) => {
+      throw new WorkspaceError(err instanceof Error ? err.message : String(err));
+    });
+    await this.readTaskStatus(ws);
+    await this.refresh();
+    return undone;
   }
 
   /**
