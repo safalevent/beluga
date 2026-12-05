@@ -100,10 +100,12 @@ A worktree on a Plastic project can ask for a Plastic code review, the way a Git
 The main folder's workspace stays on main. So Beluga keeps a second Plastic workspace per project, only for reviews, in `~/.beluga/plastic-reviews/<project>-<id>`. It is a partial (Gluon) workspace: it holds only the files the current review changes, so its size does not grow with the project. Request Plastic Review does this:
 
 1. Make the review workspace with `cm workspace create`, the first time. It downloads nothing.
-2. Make the child branch `/main/<worktree branch>` with `cm branch create`.
-3. Switch to it and load only the changed files: `cm partial switch br:<branch> --configure -/ +/<file> … --ignorefailed`. `-/` unloads the files an earlier review loaded. New files are not on Plastic yet, so `--ignorefailed` skips them. Long lists go on in more `cm partial configure` calls, 200 paths each.
-4. Apply the worktree's commits (since main) to the review workspace as a patch (`git apply`). The worktree and its git index do not change.
-5. Check them in with `cm partial checkin - --all --private`, then open the review with `cm codereview br:<branch> <title>`.
+2. Undo what a failed try left: `cm partial undo`, then delete the files Plastic never had (the `PR` lines of `cm status --private --machinereadable`). Undo keeps those, and the patch would stop on them.
+3. Make the child branch `/main/<worktree branch>` with `cm branch create`.
+4. Switch to it and load only the changed files: `cm partial switch br:<branch> --configure -/ +/<file> … --ignorefailed`. `-/` unloads the files an earlier review loaded. New files are not on Plastic yet, so `--ignorefailed` skips them. Long lists go on in more `cm partial configure` calls, 200 paths each.
+5. Check out the loaded files (`cm partial checkout … --ignorefailed`). Plastic finds a change by size and time, so a same-size edit made just after the download looks unchanged without it.
+6. Apply the worktree's commits (since main) to the review workspace as a patch (`git apply`). The worktree and its git index do not change.
+7. Check them in with `cm partial checkin - --all --private --dependencies`, then open the review with `cm codereview br:<branch> <title>`. `--dependencies` brings a new file's new folder along.
 
 The new branch starts at Plastic's newest changeset on /main, which may be newer than the worktree's base. The patch changes only the lines that the worktree changed, so a teammate's newer edits stay in the review. When a teammate changed the same lines, the patch does not apply, nothing is checked in, and Beluga says to update main from Plastic and bring it into the worktree first. Update Plastic Review applies only the commits since the last check-in.
 
@@ -118,6 +120,7 @@ The worktree keeps the review's number, branch and the last commit checked in (`
 - A renamed file is checked in as a delete and an add, so Plastic does not keep the move.
 - `cm status` output differs between Plastic versions. Beluga reads only the branch, the changeset and "head" from it. It counts main as matching Plastic by itself only when the workspace is at head and `cm status --short` lists nothing.
 - Check In and Update from Plastic work only while the main folder's workspace is on the project's Plastic branch: the first branch Beluga saw it on, kept in git config `beluga.plasticBranch`. To move the project to another branch, switch the workspace in Plastic and change that value.
-- The partial review workspace is tested only on a fake `cm`, not yet on a real Plastic server. Not checked: how `-/` treats a review workspace that an older Beluga made as a full workspace. If it keeps the old files, delete that folder in `~/.beluga/plastic-reviews/` and Beluga makes a new one.
+- The partial review workspace was checked once on Unity Cloud with `cm` 11.0.16.10371. Not checked: how `-/` treats a review workspace that an older Beluga made as a full workspace. If it keeps the old files, delete that folder in `~/.beluga/plastic-reviews/` and Beluga makes a new one.
+- `cm` 11 answers `cm find review --format={status}` with `Status Under review`. Beluga drops the `Status ` part.
 - Only committed work goes to a review. Uncommitted changes stay in the worktree.
 - After Continue After Merge, the worktree keeps its old review. A new one is not opened by itself.

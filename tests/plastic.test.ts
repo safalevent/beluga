@@ -271,6 +271,7 @@ describe('Plastic code reviews', () => {
     expect(reviewBranchName('/main', '//')).toBe('/main/beluga-review');
     expect(repSpecOf(STATUS)).toBe('game@cloud');
     expect(repSpecOf('cs:50@game@localhost:8084 (head:51)')).toBe('game@localhost:8084');
+    expect(repSpecOf('/main@Cloud Repositories/game@team@unity (cs:1 - head)')).toBe('Cloud Repositories/game@team@unity');
     expect(repSpecOf('nothing')).toBeUndefined();
   });
 
@@ -286,8 +287,11 @@ describe('Plastic code reviews', () => {
     const dir = path.join(repo, '..', `${path.basename(repo)}-review`);
     // The branch on Plastic: far more than the review changes (a Unity project's assets).
     const onPlastic = { 'a.txt': 'one\n', 'c.txt': 'gone soon\n', 'm.txt': M, 'Assets/big.png': 'x'.repeat(1000) };
+    // Files Plastic never had, as `cm status --private --machinereadable` lists them: one a failed try left, one outside the workspace.
+    const leftover = path.join(dir, 'left', 'over.txt');
+    const outside = path.join(repo, 'a.txt');
     const { cm, calls } = fakeCm({
-      status: STATUS,
+      status: (_cwd, args) => (args.includes('--private') ? `STATUS -1 game cloud\nPR ${path.dirname(leftover)} True NO_MERGES\nPR ${leftover} False NO_MERGES\nPR ${outside} False NO_MERGES\n` : STATUS),
       // A new workspace downloads nothing until it's switched.
       workspace: () => (mkdirSync(path.join(dir, '.plastic'), { recursive: true }), ''),
       switch: gluon(dir, onPlastic),
@@ -297,7 +301,9 @@ describe('Plastic code reviews', () => {
     const opts = { root: repo, ws: wt, gitBranch: 'beluga/task', into: 'main', title: 'Task work', dir };
     const out = await requestPlasticReview(opts, cm);
     expect(out).toMatchObject({ kind: 'opened', review: { id: 12, branch: '/main/beluga-task', changeset: 70, status: 'Under review' } });
-    expect(calls.map((c) => sub(c.args))).toEqual(['status', 'workspace', 'undo', 'branch', 'switch', 'checkin', 'codereview']);
+    expect(calls.map((c) => sub(c.args))).toEqual(['status', 'workspace', 'undo', 'status', 'branch', 'switch', 'checkout', 'checkin', 'codereview']);
+    // Files are checked out before the patch (a same-size edit can look unchanged to Plastic); a new one can't be.
+    expect(calls.find((c) => sub(c.args) === 'checkout')?.args).toEqual(['partial', 'checkout', path.join(dir, 'a.txt'), path.join(dir, 'c.txt'), '--ignorefailed']);
     // Only the files the review changes are in its workspace.
     expect(filesIn(dir)).toEqual(['a.txt', 'sub/n.txt']);
     expect(readFileSync(path.join(dir, 'a.txt'), 'utf8')).toBe('two\n');
@@ -310,10 +316,14 @@ describe('Plastic code reviews', () => {
     writeFileSync(path.join(wt, 'a.txt'), 'three\n');
     git(wt, 'commit', '-qam', 'More');
     onPlastic['a.txt'] = 'two\n'; // the review's branch, as checked in
+    mkdirSync(path.dirname(leftover), { recursive: true });
+    writeFileSync(leftover, 'a failed try\n');
     calls.length = 0;
     const again = await requestPlasticReview({ ...opts, review: out.review }, cm);
     expect(again).toMatchObject({ kind: 'updated', review: { id: 12, head: git(wt, 'rev-parse', 'HEAD') } });
-    expect(calls.map((c) => sub(c.args))).toEqual(['status', 'undo', 'switch', 'checkin']);
+    expect(calls.map((c) => sub(c.args))).toEqual(['status', 'undo', 'status', 'switch', 'checkout', 'checkin']);
+    expect(existsSync(path.dirname(leftover))).toBe(false);
+    expect(existsSync(outside)).toBe(true);
     // The update loads only what changed since the last check-in.
     expect(filesIn(dir)).toEqual(['a.txt']);
     expect(readFileSync(path.join(dir, 'a.txt'), 'utf8')).toBe('three\n');
@@ -362,6 +372,8 @@ describe('Plastic code reviews', () => {
   it('reads a review’s state, and keeps the last one when Plastic can’t be asked', async () => {
     const review: PlasticReview = { id: 12, branch: '/main/beluga-task', head: 'abc', status: 'Under review' };
     expect(await plasticReviewStatus(repo, review, fakeCm({ find: 'Rework required\n' }).cm)).toMatchObject({ status: 'Rework required' });
+    // cm 11 puts "Status " before the value.
+    expect(await plasticReviewStatus(repo, review, fakeCm({ find: 'Status Reviewed\r\n' }).cm)).toMatchObject({ status: 'Reviewed' });
     expect(await plasticReviewStatus(repo, review, fakeCm({ find: new Error('no server') }).cm)).toMatchObject({ status: 'Under review', error: 'no server' });
   });
 
