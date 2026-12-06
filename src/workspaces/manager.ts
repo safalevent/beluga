@@ -1647,6 +1647,12 @@ export class WorkspaceManager {
     this.patchRecord(id, { startedByAgent: agent });
   }
 
+  /** The chat that started this worktree's task (task_start): its channel, kept across restarts. */
+  setStartedFrom(id: string, channel: string): void {
+    this.require(id);
+    this.patchRecord(id, { startedFrom: channel });
+  }
+
   /** After a quiet switch, the agent it came from (BLG-592); undefined once its recent conversation went along. */
   setCarry(id: string, from: string | undefined): void {
     this.require(id);
