@@ -103,11 +103,12 @@ export function worthAsking(choice: Pick<CopyChoice, 'fullSeconds' | 'weight'>):
   return choice.fullSeconds >= LEAN_SECONDS || costs(choice.weight).some((c) => c.startsWith('it would use'));
 }
 
-/** How tasks will work in a project just added, said on its row: which way (`way`, for tests) and in words. `via`: a Plastic project's tasks, on Plastic or on git kept outside its folder. */
-export function addedLine(use: CopyKind, via?: 'plastic' | 'side_git' | 'folder_git'): { readonly way: 'instant' | 'full' | 'lean'; readonly text: string } {
+/** How tasks will work in a project just added, said on its row: which way (`way`, for tests) and in words. `via`: a Plastic project's tasks, on Plastic or on git kept outside its folder; `branch`: the Plastic branch they start from. */
+export function addedLine(use: CopyKind, via?: 'plastic' | 'side_git' | 'folder_git', branch?: string): { readonly way: 'instant' | 'full' | 'lean'; readonly text: string } {
   const way = use === 'cached' ? 'instant' : use;
   if (via === 'folder_git') return { way, text: 'Tasks use this folder’s git. To use Plastic instead, open Project Settings.' };
-  if (via === 'plastic') return { way, text: way === 'lean' ? `${PLASTIC_TASKS}, code only: art files are left out, so Unity can’t open a task folder. Full copies: Project Settings.` : `${PLASTIC_TASKS}.` };
+  const tasks = branch ? `${PLASTIC_TASKS}, from ${branch}` : PLASTIC_TASKS;
+  if (via === 'plastic') return { way, text: way === 'lean' ? `${tasks}, code only: art files are left out, so Unity can’t open a task folder. Full copies: Project Settings.` : `${tasks}.` };
   const text = { instant: 'Each task works in an instant copy. It takes seconds and almost no space.', full: 'Each task works in its own copy on a new branch.', lean: 'Each task works in a copy of the code. The big asset folders are left out.' }[way];
   return { way, text: via === 'side_git' ? `${text} The first add takes a while.` : text };
 }

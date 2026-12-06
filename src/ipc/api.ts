@@ -563,6 +563,10 @@ export const API = {
   'projects.add': args(path),
   // A Plastic workspace with no git yet: adding it reads it once, so the Add projects row says "Getting ready…".
   'projects.plasticToAdd': args(path),
+  // A Plastic workspace's branch now and the server's branches, newest first (the Add projects row's picker, before it's added).
+  'projects.plasticBranches': args(path),
+  /** A Plastic project's worked-on branch: new tasks start from it and merge into it (null: the main folder's branch). */
+  'projects.setWorkedOn': args(id, z.string().min(1).max(250).nullish()),
   // A project's git origin (none: it has none), for matching it on, or cloning it to, one of your computers (BLG-788).
   'projects.origin': args(id),
   /** How the project's new worktrees are made, and why in words (BLG-1051). */

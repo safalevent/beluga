@@ -30,7 +30,7 @@ import type { AgentRef } from '../protocol.js';
 import type { DeletePlan, MergeWait, Project, ProjectGroup, PullHead, ProjectSync, ProjectsConfig, RenameResult, Workspace, WorkspaceRecord, WorkspaceUsage } from './types.js';
 import type { ForkOf } from './github.js';
 import { CM_MISSING, type CmRunner, type PlasticLine, type PlasticReview, isPlasticWorkspace, reviewBranchName, runCm, toCheckIn } from './plastic.js';
-import { ART_TYPES, type ArtWeight, ON_CHANGESET, type TaskRef, branchHead, mapLimit, branchWithSpace, bringIntoTask, checkinTask, combineOnPlastic, createTask, headOf, ignoreScratch, layPending, mergeTask, openOnBranch, parentBranch, pendingFiles, plasticIdentity, putAwayTask, removeTask, reopenTask, repOfIdentity, reviewTask, rewindTask, shareableBranch, taskFileDiff, taskMergePreview, taskPoint, taskReview, taskStatus, userIgnoreConf, weighArt } from './plastic-tasks.js';
+import { ART_TYPES, type ArtWeight, ON_CHANGESET, type TaskRef, branchHead, branchOnServer, mapLimit, branchWithSpace, serverBranches, bringIntoTask, checkinTask, combineOnPlastic, createTask, headOf, ignoreScratch, layPending, mergeTask, openOnBranch, parentBranch, pendingFiles, plasticIdentity, putAwayTask, removeTask, reopenTask, repOfIdentity, reviewTask, rewindTask, shareableBranch, taskFileDiff, taskMergePreview, taskPoint, taskReview, taskStatus, userIgnoreConf, weighArt } from './plastic-tasks.js';
 import { plasticPrefix } from '../shared/naming.js';
 import type { Effort } from '../shared/settings-schema.js';
 import { ArrangeError, type Item, type Layout, MAX_GROUP_NAME, arrangedOrder, groupKey, groupOfKey, isGroupKey, keyOf, move, settle } from './arrange.js';
@@ -336,6 +336,45 @@ export class WorkspaceManager {
       }
     } else await moveGitOut(root, aside, []);
     this.plasticState.delete(root);
+  }
+
+  /** The branch a Plastic project's new tasks are set to start from and merge into; unset: the main folder's (see workedOn). */
+  private fixedBranch(root: string): string | undefined {
+    return this.config.scripts?.[root]?.workedOn;
+  }
+
+  /**
+   * The branch a Plastic project's new tasks and plans start from and merge into: the one set in
+   * Project Settings (asked fresh: it may be gone from the server), else the main folder's.
+   */
+  async workedOn(project: Project): Promise<string> {
+    const fixed = this.fixedBranch(project.root);
+    if (fixed) {
+      if (!(await branchOnServer(this.cm, project.root, fixed))) throw new WorkspaceError(`Plastic has no branch ${fixed} now. Pick another in Project Settings.`);
+      return fixed;
+    }
+    const head = await headOf(this.cm, project.root);
+    if (!head.branch) throw new WorkspaceError(ON_CHANGESET);
+    return head.branch;
+  }
+
+  /** Set the branch a Plastic project's new tasks start from and merge into (null: the main folder's). Open tasks keep theirs. */
+  async setWorkedOn(projectId: string, branch: string | null): Promise<void> {
+    const project = this.repoProject(projectId);
+    if (!project.plastic?.native) throw new WorkspaceError(`${project.name}’s tasks aren’t Plastic workspaces`);
+    if (branch !== null) {
+      if (!shareableBranch(branch)) throw new WorkspaceError(`Beluga can’t use Plastic branch ${branch}: its name has a space or a sign Beluga can’t read back`);
+      if (!(await branchOnServer(this.cm, project.root, branch))) throw new WorkspaceError(`Plastic has no branch ${branch}`);
+    }
+    const { workedOn: _old, ...rest } = this.config.scripts?.[project.root] ?? {};
+    this.config = { ...this.config, scripts: { ...(this.config.scripts ?? {}), [project.root]: branch ? { ...rest, workedOn: branch } : rest } };
+    this.store.saveConfig(this.config);
+  }
+
+  /** A Plastic workspace's branch now and the server's branches (newest first), before or after it's added. */
+  async plasticBranchesAt(dir: string): Promise<{ current?: string; branches: string[] }> {
+    const [head, branches] = await Promise.all([headOf(this.cm, dir), serverBranches(this.cm, dir)]);
+    return { ...(head.branch ? { current: head.branch } : {}), branches };
   }
 
   /** Why a Plastic workspace can't be added with Plastic tasks: cm missing, or not answering (signed out, server unreachable). Undefined: it can. */
@@ -801,12 +840,11 @@ export class WorkspaceManager {
 
   // ------------------------------------------------------------- a plan's branch
 
-  /** A plan's branch on Plastic: `<the main folder's branch>/beluga-plan-<name>`, made at its head unless it's there → its name, whether it was made. */
+  /** A plan's branch on Plastic: `<the worked-on branch>/beluga-plan-<name>`, made at its head unless it's there → its name, whether it was made. */
   async planBranchOnPlastic(projectId: string, name: string): Promise<{ made: boolean; branch: string }> {
-    const { root } = this.repoProject(projectId);
-    const head = await headOf(this.cm, root);
-    if (!head.branch) throw new WorkspaceError(ON_CHANGESET);
-    const branch = reviewBranchName(head.branch, `beluga-${name.replace(/^plan\//, 'plan-')}`);
+    const project = this.repoProject(projectId);
+    const { root } = project;
+    const branch = reviewBranchName(await this.workedOn(project), `beluga-${name.replace(/^plan\//, 'plan-')}`);
     const made = await this.cm(root, ['branch', 'create', `br:${branch}`, `-c=Plan ${name}`]).then(
       () => true,
       (err: unknown) => {
@@ -911,7 +949,7 @@ export class WorkspaceManager {
     const project = this.projects.find((p) => p.id === projectId && p.root);
     if (!project?.plastic) return;
     this.plasticState.set(project.root, state);
-    this.projects = this.projects.map((p) => (p === project ? { ...p, plastic: { ...state, toCheckIn: p.plastic!.toCheckIn, ...(p.plastic!.native ? { native: true as const } : {}) } } : p));
+    this.projects = this.projects.map((p) => (p === project ? { ...p, plastic: { ...state, toCheckIn: p.plastic!.toCheckIn, ...(p.plastic!.native ? { native: true as const } : {}), ...(p.plastic!.workedOn ? { workedOn: p.plastic!.workedOn } : {}) } } : p));
   }
 
   /** Mark a project as fetching (or record how its last fetch went), shown right away. */
@@ -1167,7 +1205,7 @@ export class WorkspaceManager {
   async branches(projectId: string): Promise<{ base: string; branches: string[] }> {
     const project = this.projects.find((p) => p.id === projectId);
     if (!project?.root) throw new WorkspaceError('Project not found');
-    const all = await g.listBranches(project.root);
+    const all = project.plastic?.native ? await serverBranches(this.cm, project.root) : await g.listBranches(project.root);
     return { base: project.base, branches: [project.base, ...all.filter((b) => b !== project.base)] };
   }
 
@@ -2156,7 +2194,8 @@ export class WorkspaceManager {
     if (ws.plasticTask) {
       const [head, pending] = await Promise.all([headOf(this.cm, ws.projectRoot), pendingFiles(this.cm, ws.path)]);
       const into = ws.base ?? this.projectOf(ws).base;
-      return taskMergePreview(this.cm, { ...this.taskRef(ws), into, root: ws.projectRoot, uncommitted: pending.length, ...(head.branch !== into ? { mainOn: head.branch ?? '' } : {}) });
+      const workedOn = this.fixedBranch(ws.projectRoot);
+      return taskMergePreview(this.cm, { ...this.taskRef(ws), into, root: ws.projectRoot, uncommitted: pending.length, ...(head.branch !== into ? { mainOn: head.branch ?? '' } : {}), ...(workedOn ? { workedOn } : {}) });
     }
     const into = this.mergeTarget(ws);
     // A base that's gone (a branch it built on, merged and deleted) is said, never "0 commits, no conflicts".
@@ -2210,10 +2249,12 @@ export class WorkspaceManager {
     const name = path.basename(root);
     const line = this.plasticState.get(root) ?? (await this.askPlasticHead(root));
     const records = this.records.filter((r) => r.projectRoot === root);
-    const base = line.branch ?? records.find((r) => r.kind === 'main')?.branch ?? '/main';
+    const on = line.branch ?? records.find((r) => r.kind === 'main')?.branch ?? '/main';
+    const workedOn = this.fixedBranch(root);
+    const base = workedOn ?? on;
     await mapLimit(records.filter((r) => r.kind === 'worktree' && !r.archived && !this.taskStatuses.has(r.id)), TASKS_AT_ONCE, (r) => this.readTaskStatus(r));
     const main: WorkspaceRecord = records.find((r) => r.kind === 'main') ?? { id: mainId(root), projectRoot: root, name: 'main', path: root, kind: 'main', createdAt: 0 };
-    const workspaces: Workspace[] = [{ ...main, branch: base, base, projectId: id, external: false, askOnly: true }];
+    const workspaces: Workspace[] = [{ ...main, branch: on, base, projectId: id, external: false, askOnly: true }];
     for (const rec of records) {
       // Chats in the main folder are questions only, as in any project: work happens in tasks.
       if (rec.kind === 'chat') workspaces.push({ ...rec, projectId: id, external: false, ...(real(rec.path) === real(root) || rec.thread?.readOnly ? { askOnly: true } : {}) });
@@ -2222,8 +2263,8 @@ export class WorkspaceManager {
         workspaces.push({ ...rec, projectId: id, external: false, ...(status ? { status } : {}) });
       }
     }
-    const sync: ProjectSync = { branch: base, local: true, ahead: 0, behind: 0, onDefault: true, dirty: 0, ...this.fetchState.get(root) };
-    return { id, name, root, base, workspaces: workspaces.sort(order), scripts: resolveScripts(root, this.config.scripts?.[root]), sync, plastic: { ...line, toCheckIn: 0, native: true } };
+    const sync: ProjectSync = { branch: on, local: true, ahead: 0, behind: 0, onDefault: true, dirty: 0, ...this.fetchState.get(root) };
+    return { id, name, root, base, workspaces: workspaces.sort(order), scripts: resolveScripts(root, this.config.scripts?.[root]), sync, plastic: { ...line, toCheckIn: 0, native: true, ...(workedOn ? { workedOn } : {}) } };
   }
 
   /**
@@ -2242,7 +2283,7 @@ export class WorkspaceManager {
     return { landed, ...(state.error ? { error: state.error } : {}) };
   }
 
-  /** A Plastic project's new task: its own workspace on a child branch of the one the main folder is on, or of `base` (a plan's branch), code only when the project is heavy. */
+  /** A Plastic project's new task: its own workspace on a child branch of the worked-on branch, or of `base` (a plan's branch, or one picked), code only when the project is heavy. */
   private async createPlasticTask(project: Project, name: string, opts: { readonly id?: string; readonly agent?: AgentRef; readonly thread?: ThreadRecord; readonly landOnBase?: boolean; readonly copy?: CopyKind; readonly base?: string }): Promise<Workspace> {
     const s = slug(name);
     const dir = this.freeDir(project, s);
@@ -2254,7 +2295,8 @@ export class WorkspaceManager {
       // Unwritable: the scratch folder shows as a new file in Plastic, nothing worse.
     }
     const workspace = `beluga-${s}-${id.replace(/^wt-/, '').slice(0, 6)}`;
-    const made = await createTask(this.cm, { root: project.root, dir, name: `${plasticPrefix(this.branchPrefix(project.root)) || 'beluga-'}${s}`, title: name, workspace, codeOnly, ...(opts.base ? { on: opts.base } : {}) }).catch((err: unknown) => {
+    const on = opts.base ?? (await this.workedOn(project));
+    const made = await createTask(this.cm, { root: project.root, dir, name: `${plasticPrefix(this.branchPrefix(project.root)) || 'beluga-'}${s}`, title: name, workspace, codeOnly, on }).catch((err: unknown) => {
       throw new WorkspaceError(err instanceof Error ? err.message : String(err));
     });
     return this.recordPlasticTask(project, { id, name: s, dir, workspace, codeOnly, made }, { ...agentFields(opts.agent), ...(opts.thread ? { thread: opts.thread } : {}), ...(opts.landOnBase ? { landOnBase: true } : {}) });
@@ -2348,12 +2390,12 @@ export class WorkspaceManager {
 
   /**
    * Merge a Plastic branch into `into` on the server (refused while the main folder is on a
-   * changeset); `dir`: a workspace cm runs in (else the main folder). The main folder follows when
-   * it's on `into` with nothing of its own changed.
+   * changeset, unless a worked-on branch is set); `dir`: a workspace cm runs in (else the main
+   * folder). The main folder follows when it's on `into` with nothing of its own changed.
    */
   private async mergeOnPlastic(root: string, branch: string, into: string, dir = root): Promise<g.MergeResult> {
     const head = await headOf(this.cm, root).catch(() => undefined);
-    if (head && !head.branch) throw new WorkspaceError(ON_CHANGESET);
+    if (head && !head.branch && !this.fixedBranch(root)) throw new WorkspaceError(ON_CHANGESET);
     const result = await mergeTask(this.cm, { dir, branch, into, comment: `Merge ${branch} into ${into}` }).catch((err: unknown) => {
       throw new WorkspaceError(err instanceof Error ? err.message : String(err));
     });

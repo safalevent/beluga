@@ -8,6 +8,7 @@ import { onPlastic } from '@beluga/core/branch-state.js';
 import type { ProjectSync } from '@beluga/workspaces/types.js';
 import r from './room.module.css';
 import { openSheet } from '../../lib/sheets.js';
+import { CURRENT, WorkedOnSelect } from './WorkedOnSelect.js';
 
 const SOURCE: Record<CopySource, { label: string; tone: 'team' | 'mine' | 'guess'; detail: string }> = {
   yours: { label: 'Your settings', tone: 'mine', detail: 'Only you have it, for this project' },
@@ -44,7 +45,7 @@ export interface CopyFields {
  * full copy or an instant copy, with one sentence under it saying what that does for this project
  * and why (its size, how long a full copy takes, the space that's free), worked out as you pick.
  */
-export function useCopyField(project: { readonly id: string; readonly plastic?: { readonly native?: true }; readonly gitOutside?: true; readonly sync?: Pick<ProjectSync, 'upstream'> } | undefined, team: boolean): CopyFields {
+export function useCopyField(project: { readonly id: string; readonly plastic?: { readonly native?: true; readonly workedOn?: string }; readonly gitOutside?: true; readonly sync?: Pick<ProjectSync, 'upstream' | 'branch'> } | undefined, team: boolean): CopyFields {
   const api = useApi();
   const { client } = useBeluga();
   // A Plastic workspace: its tasks on Plastic, or on git worktrees (git kept in Beluga's folder).
@@ -52,7 +53,12 @@ export function useCopyField(project: { readonly id: string; readonly plastic?: 
   const [tasksUse, setTasksUse] = useState<TasksUse>(useNow);
   const [choice, setChoice] = useState<CopyChoice | undefined>();
   const [mode, setMode] = useState<CopyMode | undefined>();
+  // A Plastic project's worked-on branch: Current branch (""), or one from the server's list.
+  const workedOnNow = project?.plastic?.workedOn ?? CURRENT;
+  const [workedOn, setWorkedOn] = useState(workedOnNow);
+  const [serverBranches, setServerBranches] = useState<readonly string[]>([]);
   const id = project?.id;
+  const native = Boolean(project?.plastic?.native);
   useEffect(() => {
     if (!id) return;
     let alive = true;
@@ -60,10 +66,15 @@ export function useCopyField(project: { readonly id: string; readonly plastic?: 
       (c) => alive && c && (setChoice(c), setMode((m) => m ?? c.mode)),
       () => undefined,
     );
+    if (native)
+      api.workspaces.branches(id).then(
+        (b) => alive && b && setServerBranches(b.branches),
+        () => undefined,
+      );
     return () => {
       alive = false;
     };
-  }, [id]);
+  }, [id, native]);
 
   const picked = mode ?? choice?.mode ?? 'auto';
   const edited = Boolean(choice && picked !== choice.mode);
@@ -116,13 +127,20 @@ export function useCopyField(project: { readonly id: string; readonly plastic?: 
           <Popup<TasksUse> id="tasks-use" value={tasksUse} onChange={setTasksUse} options={TASKS_USE} />
         </Field>
       ) : null}
+      {native ? (
+        <Field label="Worked on branch" htmlFor="worked-on" hint="New tasks start from this branch and merge into it. Open tasks keep the branch they began from.">
+          <WorkedOnSelect id="worked-on" current={project?.sync?.branch} branches={serverBranches} value={workedOn} onChange={setWorkedOn} />
+        </Field>
+      ) : null}
     </>
   );
+  const failed = (err: unknown): void => toast(client, err instanceof Error ? err.message : String(err), 'error');
   return {
     fields,
-    changed: edited || tasksUse !== useNow,
+    changed: edited || tasksUse !== useNow || workedOn !== workedOnNow,
     save: (toTeam) => {
-      if (id && tasksUse !== useNow) api.projects.setTasksUse(id, tasksUse).catch((err: unknown) => toast(client, err instanceof Error ? err.message : String(err), 'error'));
+      if (id && tasksUse !== useNow) api.projects.setTasksUse(id, tasksUse).catch(failed);
+      if (id && workedOn !== workedOnNow) api.projects.setWorkedOn(id, workedOn || null).catch(failed);
       if (!id || !choice) return;
       // Saving for the team moves a choice of yours into beluga.json too.
       if (edited || (toTeam && choice.source === 'yours')) void api.projects.setCopy(id, picked, toTeam);

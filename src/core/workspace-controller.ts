@@ -51,7 +51,7 @@ export interface AddResult {
   readonly canInit?: boolean;
   readonly error?: string;
   /** A Plastic workspace added: how its tasks will work (the Add projects row says it), and on what: Plastic, git kept in Beluga's folder, or the folder's own git. */
-  readonly tasks?: { readonly use: CopyKind; readonly via: 'plastic' | 'side_git' | 'folder_git' };
+  readonly tasks?: { readonly use: CopyKind; readonly via: 'plastic' | 'side_git' | 'folder_git'; readonly branch?: string };
 }
 
 export interface ControllerDeps {

@@ -12,6 +12,7 @@ import { FormSheet } from '../components/FormSheet.js';
 import { useCopyChoice } from '../chat/CopyField.js';
 import { DevDriveSheet } from './native/DevDriveSheet.js';
 import { useCopyField } from './native/ProjectCopyField.js';
+import { CURRENT, WorkedOnSelect, workedOnOptions } from './native/WorkedOnSelect.js';
 import { useActions } from '../lib/actions.js';
 import { canPickFolders, inApp, webServed } from '../lib/boot.js';
 import { useApi, useApp, useBeluga, useUi } from '../lib/beluga.js';
@@ -42,8 +43,12 @@ type Mode = 'add' | 'new' | 'clone';
  */
 type Row =
   | { readonly kind: 'adding'; readonly init?: boolean; readonly plastic?: boolean }
-  | { readonly kind: 'added'; readonly line?: string; readonly project?: { readonly id: string; readonly name: string } }
+  /** A Plastic workspace, asked before it's added: which branch its tasks work on (CURRENT: the main folder's). */
+  | { readonly kind: 'choose'; readonly current?: string; readonly branches: readonly string[]; readonly pick: string }
+  | { readonly kind: 'added'; readonly tasks?: Tasks; readonly project?: { readonly id: string; readonly name: string } }
   | { readonly kind: 'failed'; readonly error: string; readonly canInit?: boolean };
+
+type Tasks = { readonly use: Parameters<typeof addedLine>[0]; readonly via: Parameters<typeof addedLine>[1]; readonly branch?: string };
 
 /** A sheet over this one, for an added project: how its tasks work, or a Dev Drive. */
 type Over = { readonly kind: 'tasks' | 'dev_drive'; readonly projectId: string };
@@ -94,15 +99,26 @@ export function AddProjectSheet() {
     await Promise.all(
       paths.map(async (p) => {
         mark(p, { kind: 'adding' });
-        // A Plastic workspace takes a first read: its row says so while it's added.
-        void api.projects.plasticToAdd(p).then((plastic) => plastic && setRows((m) => (m.get(p)?.kind === 'adding' ? new Map(m).set(p, { kind: 'adding', plastic: true }) : m)), () => undefined);
-        const res = await api.projects.add(p).catch((err: unknown) => ({ error: errorText(err) }));
-        // A Plastic workspace added: its row says how tasks will work, in place of its path.
-        const tasks = 'tasks' in res ? res.tasks : undefined;
-        const project = 'project' in res ? res.project : undefined;
-        mark(p, res.error ? { kind: 'failed', error: res.error, canInit: 'canInit' in res && res.canInit } : { kind: 'added', ...(tasks ? { line: addedLine(tasks.use, tasks.via).text, ...(project ? { project } : {}) } : {}) });
+        // A Plastic workspace asks first which branch its tasks work on: its row says so while the branches are read.
+        if (await api.projects.plasticToAdd(p).catch(() => false)) {
+          mark(p, { kind: 'adding', plastic: true });
+          const got = await api.projects.plasticBranches(p).catch(() => undefined);
+          // cm can't answer: adding says why.
+          if (got) return mark(p, { kind: 'choose', ...(got.current ? { current: got.current } : {}), branches: got.branches, pick: CURRENT });
+        }
+        await addNow(p);
       }),
     );
+  };
+  const addNow = async (p: string, workedOn?: string): Promise<void> => {
+    mark(p, { kind: 'adding', plastic: workedOn !== undefined });
+    const res = await api.projects.add(p).catch((err: unknown) => ({ error: errorText(err) }));
+    // A Plastic workspace added: its row says how tasks will work, in place of its path.
+    const tasks = 'tasks' in res ? res.tasks : undefined;
+    const project = 'project' in res ? res.project : undefined;
+    // A fixed branch picked before it was added: set now (the row's line follows); a refusal shows, the project stays.
+    if (workedOn && project) await api.projects.setWorkedOn(project.id, workedOn).catch((err: unknown) => client.store.dispatch({ type: 'toast', text: errorText(err), level: 'error' }));
+    mark(p, res.error ? { kind: 'failed', error: res.error, canInit: 'canInit' in res && res.canInit } : { kind: 'added', ...(tasks ? { tasks, ...(project ? { project } : {}) } : {}) });
   };
   // A plain folder: git there, what's in it in a first commit, and it's added.
   const initGit = async (p: string): Promise<void> => {
@@ -232,8 +248,10 @@ export function AddProjectSheet() {
                             <span className={s.itemError} role="alert">
                               {row.error}
                             </span>
-                          ) : row?.kind === 'added' && row.line ? (
-                            <span className={s.itemPath}>{row.line}</span>
+                          ) : row?.kind === 'added' && row.tasks ? (
+                            <AddedLine tasks={row.tasks} projectId={row.project?.id} />
+                          ) : row?.kind === 'choose' ? (
+                            <span className={s.itemPath}>Tasks start from this branch and merge into it:</span>
                           ) : row?.kind === 'adding' && row.plastic ? (
                             <span className={s.itemPath}>{PLASTIC_READ}</span>
                           ) : (
@@ -243,7 +261,14 @@ export function AddProjectSheet() {
                             </span>
                           )}
                         </span>
-                        {row?.kind === 'adding' ? (
+                        {row?.kind === 'choose' ? (
+                          <>
+                            <WorkedOnSelect size="small" current={row.current} branches={row.branches} value={row.pick} onChange={(pick) => mark(f.path, { ...row, pick })} />
+                            <Button size="small" variant="primary" onClick={() => void addNow(f.path, row.pick)} aria-label={`Add ${f.name}`}>
+                              Add
+                            </Button>
+                          </>
+                        ) : row?.kind === 'adding' ? (
                           <span className={s.adding}>
                             <DotMatrix size={12} /> {row.init ? 'Setting up git…' : row.plastic ? 'Getting ready…' : 'Adding…'}
                           </span>
@@ -306,11 +331,37 @@ export function AddProjectSheet() {
 /** Beluga asks Plastic about a workspace when it's added. */
 const PLASTIC_READ = 'Asking Unity Version Control about the workspace.';
 
-/** An added project's •••: how its tasks work, and a Dev Drive where one would make them instant. */
+/** How an added project's tasks work, on its row; a Plastic project's names the branch they start from, as it is now. */
+function AddedLine({ tasks, projectId }: { tasks: Tasks; projectId: string | undefined }) {
+  const base = useApp((st) => st.projects.find((p) => p.id === projectId)?.base);
+  return <span className={s.itemPath}>{addedLine(tasks.use, tasks.via, tasks.via === 'plastic' ? (base ?? tasks.branch) : undefined).text}</span>;
+}
+
+/** An added project's •••: how its tasks work, a Plastic project's worked-on branch, and a Dev Drive where one would make them instant. */
 function AddedMenu({ project, open }: { project: { readonly id: string; readonly name: string }; open: (o: Over) => void }) {
+  const api = useApi();
+  const { client } = useBeluga();
   const choice = useCopyChoice(project.id);
+  const live = useApp((st) => st.projects.find((p) => p.id === project.id));
+  const native = Boolean(live?.plastic?.native);
+  const [branches, setBranches] = useState<readonly string[]>([]);
+  useEffect(() => {
+    if (!native) return;
+    let alive = true;
+    api.workspaces.branches(project.id).then(
+      (b) => alive && b && setBranches(b.branches),
+      () => undefined,
+    );
+    return () => {
+      alive = false;
+    };
+  }, [project.id, native]);
+  const workedOn = live?.plastic?.workedOn ?? CURRENT;
+  const setWorkedOn = (b: string): void => void api.projects.setWorkedOn(project.id, b || null).catch((err: unknown) => client.store.dispatch({ type: 'toast', text: errorText(err), level: 'error' }));
+  const pickable = workedOnOptions(live?.sync?.branch, branches, workedOn).flatMap((e) => ('section' in e ? e.options : [e]));
   const items: ActionItem[] = [
     { label: 'Change How Tasks Work…', icon: 'branch', onSelect: () => open({ kind: 'tasks', projectId: project.id }) },
+    ...(native ? [{ label: 'Worked on Branch', icon: 'branch' as const, onSelect: () => undefined, submenu: pickable.map((o) => ({ label: o.label, checked: o.value === workedOn, onSelect: () => setWorkedOn(o.value) })) }] : []),
     ...(choice?.devDriveHelps ? [{ label: 'Set Up a Dev Drive…', icon: 'bolt' as const, onSelect: () => open({ kind: 'dev_drive', projectId: project.id }) }] : []),
   ];
   return (
