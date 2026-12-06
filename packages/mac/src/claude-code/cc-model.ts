@@ -1,8 +1,8 @@
-import { baseName } from '@beluga/shared/os-path.js';
-import type { AppState } from '@beluga/core/store.js';
-import type { CcAgent, CcAgentStatus, CcSession } from '@beluga/core/claude-code/model.js';
-import { sessionLive } from '@beluga/core/claude-code/model.js';
-import type { SocketClient } from '@beluga/ipc/socket-client.js';
+import { baseName } from '../../../../src/shared/os-path.js';
+import type { AppState } from '../../../../src/core/store.js';
+import type { CcAgent, CcAgentStatus, CcSession } from '../../../../src/core/claude-code/model.js';
+import { sessionLive } from '../../../../src/core/claude-code/model.js';
+import type { SocketClient } from '../../../../src/ipc/socket-client.js';
 import { tildePath } from '../lib/brand.js';
 
 /**
