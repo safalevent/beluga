@@ -1,8 +1,9 @@
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { bringIntoTask, combineOnPlastic, createTask, ignoreScratch, layPending, mergeTask, pendingFiles, putAwayTask, removeTask, rewindTask, serverBranches, taskMergePreview, taskReview, taskStatus, updateMainFolder } from '../src/workspaces/plastic-tasks.js';
+import { type FolderCloner, bringIntoTask, combineOnPlastic, createTask, ignoreScratch, layPending, mergeTask, pendingFiles, putAwayTask, removeTask, rewindTask, serverBranches, taskMergePreview, taskReview, taskStatus, updateMainFolder } from '../src/workspaces/plastic-tasks.js';
+import { plasticCopy } from '../src/shared/copy-choice.js';
 import { fakeCm, verb } from './fake-cm.js';
 
 /** Plastic-mode tasks against a fake cm that answers with real cm 11 output. */
@@ -74,6 +75,80 @@ describe('creating a task', () => {
     await expect(createTask(cm, { root: tmp(), dir, name: 'beluga-x', title: 'x', workspace: 'w', codeOnly: false })).rejects.toThrow(/unreachable/);
     expect(calls.slice(-2).map((c) => verb(c))).toEqual(['workspace delete', 'branch delete']);
     expect(existsSync(dir)).toBe(false);
+  });
+});
+
+describe('a task made as an instant copy of the main folder', () => {
+  // A plain copy that keeps modification times, as a clone does (no Dev Drive needed).
+  const copy: FolderCloner = async (from, to, entries) => {
+    for (const e of entries) cpSync(path.join(from, e), path.join(to, e), { recursive: true, preserveTimestamps: true });
+    return { ok: true };
+  };
+  /** A main folder with a tracked file, the owner's new file, an ignored cache, and Plastic's and Beluga's own folders. */
+  const mainFolder = (): string => {
+    const root = path.join(tmp(), 'game');
+    for (const d of ['.plastic', '.beluga', 'Library']) mkdirSync(path.join(root, d), { recursive: true });
+    for (const f of ['Main.cs', 'mine.txt', '.plastic/plastic.workspace', '.beluga/note', 'Library/cache']) writeFileSync(path.join(root, f), f);
+    utimesSync(path.join(root, 'Main.cs'), 1_700_000_000, 1_700_000_000);
+    return root;
+  };
+  /** cm as it answered on a real copy: the switch renames a file that differs, and status lists it and the owner's new file once. */
+  const cmOn = (dir: string, stillListed = '') => {
+    let asked = 0;
+    const seen: string[] = [];
+    const fake = fakeCm((args) => {
+      if (args[0] === 'workspace' && args[1] === 'create') {
+        seen.push(existsSync(path.join(dir, '.plastic')) ? 'copied .plastic' : 'own .plastic');
+        mkdirSync(path.join(dir, '.plastic'), { recursive: true });
+      }
+      if (args[0] === 'switch' && existsSync(path.join(dir, 'Main.cs'))) writeFileSync(path.join(dir, 'Main.cs.private.0'), 'what the main folder had');
+      if (args[0] === 'status' && args[1] === '--machinereadable') return asked++ ? `STATUS 7 game\n${stillListed}` : `STATUS 7 game\nPR ${path.join(dir, 'mine.txt')} False NO_MERGES\nPR ${path.join(dir, 'Main.cs.private.0')} False NO_MERGES\n`;
+      return args[0] === 'status' ? HEAD : '';
+    });
+    return { ...fake, seen };
+  };
+
+  it('copies all but Plastic’s and Beluga’s folders, becomes its own workspace, and keeps only what the branch and Plastic’s ignore list have', async () => {
+    const root = mainFolder();
+    const dir = path.join(tmp(), 'task');
+    const { cm, calls, seen } = cmOn(dir);
+    const made = await createTask(cm, { root, dir, name: 'beluga-jump', title: 'Jump', workspace: 'beluga-task-1', codeOnly: false, instant: copy });
+    expect(made).toMatchObject({ branch: '/main/dev/beluga-jump', baseCs: 7, instant: true });
+    expect(calls.map((c) => verb(c))).toEqual(['status --header', 'branch create', 'workspace create', 'switch br:/main/dev/beluga-jump', 'status --machinereadable', 'status --machinereadable', 'status --header']);
+    expect(seen).toEqual(['own .plastic']);
+    expect(existsSync(path.join(dir, '.beluga'))).toBe(false);
+    expect(statSync(path.join(dir, 'Main.cs')).mtimeMs).toBe(statSync(path.join(root, 'Main.cs')).mtimeMs);
+    // The owner's new file and what the switch set aside go; what Plastic ignores stays.
+    expect(['mine.txt', 'Main.cs.private.0', 'Library/cache'].map((f) => existsSync(path.join(dir, f)))).toEqual([false, false, true]);
+    expect(existsSync(path.join(root, 'mine.txt'))).toBe(true);
+  });
+
+  it('is never half made: a copy Plastic still sees changes in, or one that fails, is taken away and the task is a normal workspace', async () => {
+    const root = mainFolder();
+    const dir = path.join(tmp(), 'task');
+    const { cm, calls } = cmOn(dir, `CH ${path.join(dir, 'Main.cs')} False NO_MERGES\n`);
+    const made = await createTask(cm, { root, dir, name: 'beluga-jump', title: 'Jump', workspace: 'w', codeOnly: true, instant: copy });
+    expect(made.instant).toBeUndefined();
+    expect(made.notInstant).toMatch(/Main\.cs/);
+    expect(calls.map((c) => verb(c)).slice(-5)).toEqual(['status --machinereadable', 'workspace delete', 'workspace create', 'switch br:/main/dev/beluga-jump', 'status --header']);
+    expect(calls.filter((c) => verb(c) === 'branch create')).toHaveLength(1);
+    // The normal workspace has none of the copy's files, and is code only as asked.
+    expect(['Main.cs', 'Library', 'cloaked.conf'].map((f) => existsSync(path.join(dir, f)))).toEqual([false, false, true]);
+
+    const other = path.join(tmp(), 'task');
+    const failing = fakeCm((args) => (args[0] === 'status' ? HEAD : ''));
+    const plain = await createTask(failing.cm, { root, dir: other, name: 'beluga-x', title: 'x', workspace: 'w', codeOnly: false, instant: async () => ({ ok: false, error: 'the disk is full' }) });
+    expect(plain.notInstant).toBe('the disk is full');
+    expect(failing.calls.map((c) => verb(c))).toEqual(['status --header', 'branch create', 'workspace create', 'switch br:/main/dev/beluga-x', 'status --header']);
+  });
+
+  it('is what Automatic picks where the disk clones, and never where it can’t', () => {
+    const light = { bytes: 5e6, art: 1e6, files: 40 };
+    const heavy = { bytes: 8e9, art: 7e9, files: 9000 };
+    const uses = (clones: boolean) => ([['auto', light], ['auto', heavy], ['instant', heavy], ['full', heavy], ['lean', light]] as const).map(([mode, w]) => plasticCopy(mode, 'default', w, clones).use);
+    expect(uses(true)).toEqual(['instant', 'instant', 'instant', 'full', 'lean']);
+    expect(uses(false)).toEqual(['full', 'lean', 'lean', 'full', 'lean']);
+    expect(plasticCopy('auto', 'default', heavy, false).instantPossible).toBe(false);
   });
 });
 

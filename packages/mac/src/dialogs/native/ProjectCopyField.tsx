@@ -1,5 +1,5 @@
 import { type ReactNode, useEffect, useState } from 'react';
-import { pickCopy } from '@beluga/shared/copy-choice.js';
+import { PLASTIC_INSTANT, pickCopy } from '@beluga/shared/copy-choice.js';
 import { formatBytes } from '@beluga/shared/format.js';
 import { COPY_MODES, COPY_MODE_LABEL, type CopyChoice, type CopyMode, type CopySource } from '@beluga/shared/worktree-copy.js';
 import { Field, Popup, SourceTag } from '../../components/FormSheet.js';
@@ -30,8 +30,8 @@ const TASKS_USE: ReadonlyArray<{ value: TasksUse; label: string; description: st
   { value: 'plastic', label: 'Plastic', description: 'Each task gets its own Plastic workspace and branch.', icon: 'branch' },
   { value: 'git', label: 'Git worktrees', description: 'Tasks use git kept outside the project folder. The first switch takes a while. Turns and sending a task to a friend still aren’t available.', icon: 'archive' },
 ];
-/** What a Plastic project's tasks can be made as: the rest need git. */
-const PLASTIC_MODES: readonly CopyMode[] = ['auto', 'full', 'lean'];
+/** What a Plastic project's tasks can be made as (an instant copy where the disk makes them): the rest need git. */
+const PLASTIC_MODES: readonly CopyMode[] = ['auto', 'instant', 'full', 'lean'];
 const ICON = { auto: 'sparkles', full: 'branch', instant: 'bolt', cached: 'archive', lean: 'outline', turns: 'rows' } as const;
 
 export interface CopyFields {
@@ -120,7 +120,7 @@ export function useCopyField(project: { readonly id: string; readonly plastic?: 
   const fields = (
     <>
       <Field label="New worktrees" htmlFor="worktree-copy" hint={hint} aside={tag()}>
-        <Popup<CopyMode> id="worktree-copy" value={picked} onChange={setMode} options={(choice?.plastic ? PLASTIC_MODES : COPY_MODES).map((m) => ({ value: m, label: COPY_MODE_LABEL[m], description: m === 'turns' && choice?.gitOutside ? `${DETAIL[m]}. Needs git in the project folder.` : DETAIL[m], icon: ICON[m] }))} />
+        <Popup<CopyMode> id="worktree-copy" value={picked} onChange={setMode} options={(choice?.plastic ? PLASTIC_MODES.filter((m) => m !== 'instant' || choice.instantPossible) : COPY_MODES).map((m) => ({ value: m, label: COPY_MODE_LABEL[m], description: m === 'turns' && choice?.gitOutside ? `${DETAIL[m]}. Needs git in the project folder.` : m === 'instant' && choice?.plastic ? PLASTIC_INSTANT : DETAIL[m], icon: ICON[m] }))} />
       </Field>
       {project && onPlastic(project) ? (
         <Field label="Tasks use" htmlFor="tasks-use">
