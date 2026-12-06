@@ -4,7 +4,7 @@ import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, statSync, wri
 import { cp, mkdir, readFile, readdir, stat } from 'node:fs/promises';
 import path from 'node:path';
 import { gitEnv } from './git.js';
-import type { CmRunner } from './plastic.js';
+import { type CmRunner, within } from './plastic.js';
 
 /**
  * Files and folders that hold local secrets/config and aren't in git, copied into new worktrees:
@@ -190,9 +190,10 @@ export async function plasticEnvFiles(root: string, cm: CmRunner): Promise<Plast
   if (!found.size && !rules.tests.length) return { files: [], notIgnored: [] };
   const out = await cm(root, ['status', '--ignored', '--cutignored', '--machinereadable'], undefined, { timeoutMs: IGNORED_MS });
   const ignored: string[] = [];
+  const inside = within(root);
   for (const m of out.matchAll(/^IG (.+?) (?:True|False)(?: \S+)?\r?$/gm)) {
-    const rel = path.relative(root, m[1]!);
-    if (rel && !rel.startsWith('..') && !path.isAbsolute(rel)) ignored.push(rel.split(path.sep).join('/'));
+    const rel = inside(m[1]!);
+    if (rel) ignored.push(rel.split(path.sep).join('/'));
   }
   const isIgnored = (rel: string): boolean => ignored.some((i) => rel === i || rel.startsWith(`${i}/`));
   // What .worktreeinclude names: an ignored file or folder that matches, or a path inside an ignored folder said in full.

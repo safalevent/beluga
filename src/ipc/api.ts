@@ -577,8 +577,14 @@ export const API = {
   'projects.setTasksUse': args(id, z.enum(['plastic', 'git'])),
   /** Windows Settings › Disks & volumes, where a Dev Drive is made (BLG-1062). → whether it opened (Windows only). */
   'projects.openDevDrive': args(id),
-  /** Set It Up for Me (BLG-1069): a new Your PC chat that makes a Dev Drive and moves the project onto it, with you. → its chat id. */
+  /** What’s a Dev Drive? › Do It with Your PC (BLG-1069): a new Your PC chat that makes a Dev Drive and moves the project onto it, with you. → its chat id. */
   'projects.devDriveChat': args(id),
+  /** What Beluga would do to give this project a Dev Drive (B2-34): use the one there is, make one (where, which letter, how big), or why it can't. */
+  'projects.devDrivePlan': args(id),
+  /** Make the Dev Drive: Windows asks for an administrator once. → the drive, or why not (declined: nothing was changed). */
+  'projects.makeDevDrive': args(id),
+  /** Move the project onto the Dev Drive, keeping its path. → where its files are now. */
+  'projects.moveToDevDrive': args(id),
   // A project's naming rules (BLG-1033): its branch prefix, pull request title rule and task worktree name (B2-3; null clears one), yours or, team: in its beluga.json → 'yours' or the file's name.
   'projects.setNaming': args(id, z.object({ branchPrefix: z.string().regex(BRANCH_PREFIX_RE, 'Use letters, digits and . _ - / only').nullable().optional(), prTitle: z.string().trim().max(PR_TITLE_RULE_MAX).nullable().optional(), taskName: TaskNameRule.nullable().optional() }).strict(), opt(bool)),
   // What the project's plans do once every milestone passed (B2-7), in its beluga.json; null: back to the default (a PR on GitHub, else merge here) → the file's name.

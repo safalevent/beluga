@@ -553,6 +553,23 @@ export const HANDLERS = {
     s.askOwnClaude(brief, assistantChannel(chat), false, devDriveLine(project.name));
     return chat;
   },
+  'projects.devDrivePlan': async (s, projectId) => {
+    const c = ctl(s);
+    if (!c) throw new Error('No such project');
+    return c.manager.devDrivePlan(projectId);
+  },
+  'projects.makeDevDrive': async (s, projectId) => {
+    const c = ctl(s);
+    if (!c) throw new Error('No such project');
+    return c.manager.makeDevDrive(projectId);
+  },
+  'projects.moveToDevDrive': async (s, projectId) => {
+    const c = ctl(s);
+    if (!c) throw new Error('No such project');
+    const moved = await c.manager.moveToDevDrive(projectId);
+    await c.refresh();
+    return moved;
+  },
   'projects.openDevDrive': (s, projectId) => {
     const c = ctl(s);
     if (!c?.manager.list.some((p) => p.id === projectId && p.root)) throw new Error('No such project');

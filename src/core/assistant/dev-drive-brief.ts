@@ -1,7 +1,7 @@
 import { formatBytes } from '../../shared/format.js';
 
 /**
- * What Your PC is asked when you press Set It Up for Me in What's a Dev Drive? (BLG-1069): make a
+ * What the assistant is asked when you pick Do It with it in What's a Dev Drive? (BLG-1069): make a
  * Dev Drive and move a project onto it, with you, step by step. Everything Beluga learned about
  * doing it safely is in here: the way that works on every Windows 11 edition, the order that never
  * risks the project, and what to check and say. Pure: the words only.
