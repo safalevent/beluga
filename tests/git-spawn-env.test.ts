@@ -16,7 +16,7 @@ const SPAWN = /\b(?:execFile|execFileSync|spawn|spawnSync)\(\s*['"]git['"]/;
 const files = (dir: string): string[] => readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? files(path.join(dir, e.name)) : e.name.endsWith('.ts') ? [path.join(dir, e.name)] : []));
 
 describe('git spawned outside git.ts', () => {
-  it('always passes gitEnv, so a project with its git outside its folder is found', () => {
+  it('every literal execFile(\'git\', …) passes gitEnv (wrappers like run(cmd, …) aren\'t checked)', () => {
     const missing: string[] = [];
     for (const file of files(SRC)) {
       const rel = path.relative(SRC, file).split(path.sep).join('/');

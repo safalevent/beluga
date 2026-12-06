@@ -43,7 +43,7 @@ describe('creating a task', () => {
     expect(calls).toHaveLength(1);
   });
 
-  it('code only: art is cloaked during the first switch, and the cloak file is gone after', async () => {
+  it('code only: art is cloaked from the first switch, and the cloak file stays for later updates', async () => {
     const dir = path.join(tmp(), 'task');
     let cloaked = '';
     const { cm } = fakeCm((args) => {
@@ -53,7 +53,7 @@ describe('creating a task', () => {
     });
     await createTask(cm, { root: tmp(), dir, name: 'beluga-x', title: 'x', workspace: 'w', codeOnly: true });
     expect(cloaked.split('\n')).toContain('*.png');
-    expect(existsSync(path.join(dir, 'cloaked.conf'))).toBe(false);
+    expect(existsSync(path.join(dir, 'cloaked.conf'))).toBe(true);
   });
 
   it('a failed switch takes the workspace, its folder and the new branch back', async () => {
@@ -129,7 +129,7 @@ describe('merging a task', () => {
   it('lands on the server, or reads cm’s conflict line as a conflict with its files', async () => {
     const ok = fakeCm(() => "The file /m.txt#cs:4 was modified on source and will replace the destination version\nCreated changeset cs:5@/main@Cloud Repositories/game@team@unity (mount:'/')\n");
     expect(await mergeTask(ok.cm, t)).toEqual({ ok: true, changeset: 5 });
-    expect(ok.calls[0]!.args).toEqual(['merge', 'br:/main/beluga-jump', '--to=br:/main', '--merge', '--nointeractiveresolution', '-c=Jump higher']);
+    expect(ok.calls.find((c) => c.args[0] === 'merge')!.args).toEqual(['merge', 'br:/main/beluga-jump', '--to=br:/main', '--merge', '--nointeractiveresolution', '-c=Jump higher']);
     const stuck = fakeCm(() => 'The file /m.txt needs to be merged from cs:2 to cs:3 base cs:1. Changed by both contributors.\nThere are pending file conflicts that must be resolved before processing the merge-to.\n');
     expect(await mergeTask(stuck.cm, t)).toEqual({ ok: false, reason: 'conflict', files: ['m.txt'] });
   });
@@ -224,7 +224,7 @@ describe('merging branches into a plan’s branch', () => {
     // The owner merged it in the Plastic client: the next try finds nothing to merge, and the workspace goes.
     const after = fakeCm((args) => (args[0] === 'merge' ? 'No merges detected\n' : args[0] === 'status' ? 'STATUS 9 game\n' : ''));
     expect(await combineOnPlastic(after.cm, o)).toEqual({ ok: true, branch: '/main/beluga-plan-x' });
-    expect(after.calls.map((c) => c.args.slice(0, 2).join(' '))).toEqual(['status --machinereadable', 'merge br:/main/beluga-plan-x/beluga-a', 'workspace delete']);
+    expect(after.calls.map((c) => c.args.slice(0, 2).join(' '))).toEqual(['status --machinereadable', 'diff br:/main/beluga-plan-x/beluga-a', 'merge br:/main/beluga-plan-x/beluga-a', 'workspace delete']);
     expect(existsSync(dir)).toBe(false);
   });
 });
@@ -243,12 +243,12 @@ describe('putting a task away', () => {
     expect(existsSync(dir)).toBe(false);
   });
 
-  it('the scratch folder is ignored once in the user’s ignore.conf', () => {
+  it('the scratch folder and a task’s own cloak file are ignored once in the user’s ignore.conf', () => {
     const file = path.join(tmp(), 'plastic4', 'ignore.conf');
     writeFileSync((mkdirSync(path.dirname(file), { recursive: true }), file), 'Library');
     ignoreScratch(file);
     ignoreScratch(file);
-    expect(readFileSync(file, 'utf8')).toBe('Library\n.beluga\n');
+    expect(readFileSync(file, 'utf8')).toBe('Library\n.beluga\n/cloaked.conf\n');
   });
 });
 
@@ -315,12 +315,14 @@ describe('forking and rewinding a task', () => {
     const { cm, calls } = fakeCm((args) => {
       if (args[0] === 'status' && args[1] !== '--header') return `CH ${path.join(dir, 'a.txt')} False NO_MERGES`;
       if (args[0] === 'find') return '9\n11\n';
+      // Not merged up: something is left to merge.
+      if (args[0] === 'diff') return 'C|"a.txt"\n';
       if (args[0] === 'changeset' && args[3] === 'br:/main/beluga-jump-undone-1') throw new Error('The destination branch is not empty.');
       return '';
     });
     expect(await rewindTask(cm, { dir, branch: '/main/beluga-jump', to: 8 })).toBe('/main/beluga-jump-undone-2');
-    expect(calls.map((c) => c.args[0])).toEqual(['status', 'checkin', 'find', 'changeset', 'changeset', 'update']);
-    expect(calls[4]!.args).toEqual(['changeset', 'move', 'cs:9', 'br:/main/beluga-jump-undone-2']);
+    expect(calls.map((c) => c.args[0])).toEqual(['find', 'diff', 'find', 'status', 'checkin', 'find', 'changeset', 'changeset', 'update']);
+    expect(calls.find((c) => c.args[3] === 'br:/main/beluga-jump-undone-2')!.args).toEqual(['changeset', 'move', 'cs:9', 'br:/main/beluga-jump-undone-2']);
   });
 
   it('a rewind past a merge is refused, and with nothing after it nothing moves', async () => {

@@ -482,7 +482,7 @@ export class RemoteWork {
       .map((l) => (l.type === 'chat' ? { from: l.name, text: l.text.slice(0, 8000), ts: l.ts, byAgent: l.byAgent } : { from: l.type === 'agent' ? agentLabel(l.agent, l.ownerName, false) : '', text: l.type === 'agent' ? l.text.slice(0, 8000) : '', ts: l.ts, byAgent: true }));
     this.handoffs.set(hid, { wsId, to: peerId, project: project?.name ?? '', remote, share: bundle?.share });
     const sent = this.deps.send(
-      { kind: 'ws_handoff', hid, ws: { name: wsWireName(ws.name), project: project?.name ?? '', branch: ws.branch, base: ws.base ?? project?.base ?? 'origin/main' }, remote, note: note.slice(0, MAX_NOTE_CHARS), history, ...(bundle ? { bundle } : {}) },
+      { kind: 'ws_handoff', hid, ws: { name: wsWireName(ws.name), project: project?.name ?? '', branch: ws.branch, base: ws.base ?? project?.base ?? 'origin/main', ...(ws.plasticTask ? { baseCs: ws.plasticTask.baseCs } : {}) }, remote, note: note.slice(0, MAX_NOTE_CHARS), history, ...(bundle ? { bundle } : {}) },
       { to: peerId },
     );
     if (!sent) {
@@ -652,7 +652,7 @@ export class RemoteWork {
       }
       // Their branch is their code: your .env files and the setup script only come in if you fully trust them.
       const full = trustOf(this.state, from) === 'full';
-      const ws = await ctl.manager.createWorktreeOn(project.id, body.ws.name, branch, { handedFrom: who }, { copyEnv: full });
+      const ws = await ctl.manager.createWorktreeOn(project.id, body.ws.name, branch, { handedFrom: who }, { copyEnv: full, ...(body.ws.baseCs !== undefined ? { baseCs: body.ws.baseCs } : {}) });
       const channel = `ws:${ws.id}`;
       const now = Date.now();
       const items: LogItem[] = [

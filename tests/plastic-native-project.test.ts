@@ -149,14 +149,14 @@ describe('a Plastic-mode project (no git)', () => {
     work.stop();
 
     // A fork starts under /main at the task's changeset; a message's restore point is that changeset,
-    // and going back to it moves what came after to an -undone branch.
+    // and going back to it is refused now that the task landed (a rewind can't take a merge back).
     const forked = await mgr.fork(task.id, 'Try another way');
     expect(forked).toMatchObject({ branch: '/main/beluga-try-another-way', base: '/main', forkedFrom: task.id, plasticTask: { rep: REP, baseCs: 7 } });
     expect(calls.find((c) => c.args[0] === 'branch' && c.args[2] === 'br:/main/beluga-try-another-way')!.args).toContain('--changeset=cs:7');
     await mgr.markPoint(task.id, 'req-1');
     expect(mgr.plasticPoint(task.id, 'req-1')).toBe(7);
-    expect(await mgr.rewindPlasticTask(task.id, 7)).toBe('/main/beluga-jump-higher-undone-1');
-    expect(calls.some((c) => c.cwd === task.path && c.args[0] === 'update')).toBe(true);
+    await expect(mgr.rewindPlasticTask(task.id, 7)).rejects.toThrow(/merged already/);
+    expect(calls.some((c) => c.cwd === task.path && c.args[0] === 'changeset')).toBe(false);
 
     // The same project on a laptop, found by its repository, never by git.
     const laptopRoot = path.join(base, 'laptop', 'game');
@@ -191,7 +191,8 @@ describe('a Plastic-mode project (no git)', () => {
       return { call: async (method: string, ...args: unknown[]) => fns[method]!.apply(w, API[method as keyof typeof API].args.parse(args) as unknown[]) };
     };
     const moved = await continueOn({ from: mover(mgr), to: mover(laptop), workspaceId: forked.id, fromPlace: { name: 'desk' }, toPlace: { name: 'laptop' }, projectThere: async () => there1().id, sleep: async () => undefined });
-    expect(laptop.find(moved)).toMatchObject({ branch: '/main/beluga-try-another-way', continuedFrom: 'desk', plasticTask: { rep: REP } });
+    // It began at cs:7 on the desk, though the laptop's folder opens at cs:9: "behind" counts from 7.
+    expect(laptop.find(moved)).toMatchObject({ branch: '/main/beluga-try-another-way', continuedFrom: 'desk', plasticTask: { rep: REP, baseCs: 7 } });
     expect(there.calls.some((c) => c.args[0] === 'branch')).toBe(false);
     expect(mgr.find(forked.id)?.archived).toBe(true);
 
