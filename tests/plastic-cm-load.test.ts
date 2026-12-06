@@ -1,0 +1,199 @@
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { afterEach, describe, expect, it } from 'vitest';
+import { FORK_UNREADABLE, unpackFork } from '../src/core/friend-share/fork.js';
+import { type CmRunner, cmRunner, dropReviewWorkspace, reviewIdOf } from '../src/workspaces/plastic.js';
+import { PENDING_CONFLICTS, PREVIEW_FILES, branchHead, checkinTask, createTask, mapLimit, mergeTask, pendingFiles, rewindTask, taskFileDiff, taskMergePreview, weighArt } from '../src/workspaces/plastic-tasks.js';
+import { TASKS_AT_ONCE } from '../src/workspaces/manager.js';
+import { fakeCm } from './fake-cm.js';
+import { waitFor } from './helpers.js';
+
+/** Plastic tasks go easy on cm, read its output strictly, and keep a code-only task's art cloaked. */
+
+const dirs: string[] = [];
+afterEach(() => {
+  for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true });
+});
+const tmp = (): string => {
+  const d = mkdtempSync(path.join(os.tmpdir(), 'beluga-cm-load-'));
+  dirs.push(d);
+  return d;
+};
+const REP = 'Cloud Repositories/game@team@example.com';
+const alive = (pid: number): boolean => {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+};
+
+describe('the cm runner', () => {
+  it('returns on the stopOn line of a cm that never exits, and leaves no process behind', async () => {
+    const dir = tmp();
+    const script = path.join(dir, 'cm.cjs');
+    const pidFile = path.join(dir, 'pid');
+    // A merge-to that hit a conflict: it says so, then waits for good.
+    writeFileSync(script, `require('fs').writeFileSync(${JSON.stringify(pidFile)}, String(process.pid));\nprocess.stdout.write('The file /m.txt needs to be merged from cs:2 to cs:3 base cs:1.\\nThere are pending file conflicts that must be resolved\\n');\nsetInterval(() => {}, 1000);\n`);
+    const out = await cmRunner(process.execPath, [script])(dir, ['merge', 'br:/main/x', '--to=br:/main', '--merge'], undefined, { stopOn: PENDING_CONFLICTS, timeoutMs: 60_000 });
+    expect(out).toMatch(PENDING_CONFLICTS);
+    const pid = Number(readFileSync(pidFile, 'utf8'));
+    await waitFor(() => !alive(pid));
+  });
+});
+
+describe('load on cm', () => {
+  it('a branch’s head is one query', async () => {
+    const { cm, calls } = fakeCm(() => '12\n');
+    expect(await branchHead(cm, '/p', '/main')).toBe(12);
+    expect(calls).toHaveLength(1);
+    expect(calls[0]!.args[2]).toBe("where branch='/main' order by changesetid desc limit 1");
+  });
+
+  it('a merge preview reads at most 50 files, 3 cm at a time', async () => {
+    let now = 0;
+    let most = 0;
+    const cats: string[] = [];
+    const both = Array.from({ length: 70 }, (_, n) => `The file /f${n}.txt needs to be merged from cs:2 to cs:3 base cs:1. Changed by both contributors.`).join('\n');
+    const cm: CmRunner = async (_cwd, args) => {
+      if (args[0] !== 'cat') return args[0] === 'merge' ? both : '';
+      most = Math.max(most, ++now);
+      cats.push(args[1]!);
+      await new Promise((r) => setImmediate(r));
+      now--;
+      return 'same\n';
+    };
+    await taskMergePreview(cm, { dir: '/p/t', branch: '/main/x', base: '/main', baseCs: 1, rep: REP, into: '/main', root: '/p/game', uncommitted: 0 });
+    expect(new Set(cats.map((c) => /\/(f\d+)\.txt/.exec(c)![1])).size).toBe(PREVIEW_FILES);
+    expect(most).toBe(3);
+  });
+
+  it('Check asks two tasks at a time', async () => {
+    let now = 0;
+    let most = 0;
+    await mapLimit([1, 2, 3, 4, 5], TASKS_AT_ONCE, async () => {
+      most = Math.max(most, ++now);
+      await new Promise((r) => setImmediate(r));
+      now--;
+    });
+    expect(TASKS_AT_ONCE).toBe(2);
+    expect(most).toBe(2);
+  });
+
+  it('weighing a project’s art is async', async () => {
+    const root = tmp();
+    mkdirSync(path.join(root, 'Assets'));
+    writeFileSync(path.join(root, 'Assets', 'a.png'), 'x'.repeat(30));
+    writeFileSync(path.join(root, 'Main.cs'), 'x'.repeat(10));
+    mkdirSync(path.join(root, 'Library'));
+    writeFileSync(path.join(root, 'Library', 'cache.bin'), 'x'.repeat(99));
+    const weighing = weighArt(root);
+    expect(weighing).toBeInstanceOf(Promise);
+    expect(await weighing).toEqual({ bytes: 40, art: 30, files: 2 });
+  });
+});
+
+describe('strict cm parsing', () => {
+  it('a review’s id is a line of its own', () => {
+    expect(reviewIdOf('12\n')).toBe(12);
+    expect(reviewIdOf('Opened on 2026-12-06\n15\n')).toBe(15);
+    expect(reviewIdOf('Review 3 failed')).toBeUndefined();
+  });
+
+  it('only "already exists" tries the next branch name', async () => {
+    const dir = path.join(tmp(), 't');
+    const { cm, calls } = fakeCm((args) => {
+      if (args[0] === 'branch' && args[1] === 'create') throw new Error('The parent branch /main/dev does not exist');
+      return args[0] === 'status' ? `/main/dev@${REP} (cs:7 - head)\n` : '';
+    });
+    await expect(createTask(cm, { root: tmp(), dir, name: 'beluga-x', title: 'x', workspace: 'w', codeOnly: false })).rejects.toThrow(/does not exist/);
+    expect(calls.filter((c) => c.args[1] === 'create' && c.args[0] === 'branch')).toHaveLength(1);
+  });
+
+  it('a file diff never leaves the task’s folder', async () => {
+    const { cm } = fakeCm(() => '');
+    const t = { dir: tmp(), baseCs: 1, rep: REP };
+    await expect(taskFileDiff(cm, t, 'D:/x')).rejects.toThrow(/isn’t in this task/);
+    await expect(taskFileDiff(cm, t, '../x')).rejects.toThrow(/isn’t in this task/);
+  });
+});
+
+describe('a code-only task keeps its art cloaked', () => {
+  const cloakIn = (dir: string): string => `PR ${path.join(dir, 'cloaked.conf')} False NO_MERGES`;
+
+  it('its cloak file is never pending and never checked in, and comes back after', async () => {
+    const dir = tmp();
+    writeFileSync(path.join(dir, 'cloaked.conf'), '*.png\n');
+    let atCheckin: boolean | undefined;
+    const { cm, calls } = fakeCm((args) => {
+      if (args[0] === 'checkin') atCheckin = existsSync(path.join(dir, 'cloaked.conf'));
+      return args[0] === 'status' ? `${cloakIn(dir)}\nCH ${path.join(dir, 'a.cs')} False NO_MERGES\n` : '';
+    });
+    expect((await pendingFiles(cm, dir)).map((f) => f.path)).toEqual(['a.cs']);
+    expect(await checkinTask(cm, dir, 'Jump')).toBe(true);
+    expect(atCheckin).toBe(false);
+    expect(readFileSync(path.join(dir, 'cloaked.conf'), 'utf8')).toBe('*.png\n');
+    // Only the cloak file: nothing to check in.
+    const only = fakeCm((args) => (args[0] === 'status' ? cloakIn(dir) : ''));
+    expect(await checkinTask(only.cm, dir, 'x')).toBe(false);
+    expect(only.calls.some((c) => c.args[0] === 'checkin')).toBe(false);
+    expect(calls.filter((c) => c.args[0] === 'checkin')).toHaveLength(1);
+  });
+
+  it('a check-in that would carry a shared cloak file, or a merge of a branch that has one, is refused', async () => {
+    const dir = tmp();
+    const changed = fakeCm(() => `CH ${path.join(dir, 'cloaked.conf')} False NO_MERGES\n`);
+    await expect(checkinTask(changed.cm, dir, 'x')).rejects.toThrow(/cloaked\.conf/);
+    expect(changed.calls.some((c) => c.args[0] === 'checkin')).toBe(false);
+    const carried = fakeCm((args) => (args[0] === 'diff' ? '"/Main.cs"\n"/cloaked.conf"\n' : ''));
+    await expect(mergeTask(carried.cm, { dir, branch: '/main/x', into: '/main', comment: 'x' })).rejects.toThrow(/cloaked\.conf/);
+    expect(carried.calls.some((c) => c.args[0] === 'merge')).toBe(false);
+  });
+
+  it('a rewind updates with the cloak file in place, so no art comes', async () => {
+    const dir = tmp();
+    let cloaked = false;
+    const { cm } = fakeCm((args) => {
+      if (args[0] === 'update') cloaked = readFileSync(path.join(dir, 'cloaked.conf'), 'utf8').includes('*.png');
+      if (args[0] === 'find' && args[1] === 'changeset') return '9\n';
+      return args[0] === 'diff' ? 'C|"a.cs"\n' : '';
+    });
+    expect(await rewindTask(cm, { dir, branch: '/main/x', to: 8, codeOnly: true })).toBe('/main/x-undone-1');
+    expect(cloaked).toBe(true);
+  });
+
+  it('a rewind is refused once the task landed, or when anyone merged a later changeset of it', async () => {
+    const landed = fakeCm((args) => (args[0] === 'find' ? '9\n' : ''));
+    await expect(rewindTask(landed.cm, { dir: '/p/t', branch: '/main/x', to: 8 })).rejects.toThrow(/merged already/);
+    const theirs = fakeCm((args) => (args[1] === 'merge' ? '10#br:/main/x\n' : args[0] === 'find' ? '9\n10\n' : args[0] === 'diff' ? 'C|"a.cs"\n' : ''));
+    await expect(rewindTask(theirs.cm, { dir: '/p/t', branch: '/main/x', to: 8 })).rejects.toThrow(/merged already/);
+    expect(theirs.calls.some((c) => c.args[0] === 'checkin' || c.args[0] === 'changeset')).toBe(false);
+    // A merge into it from its parent isn't its work going out.
+    const parent = fakeCm((args) => (args[1] === 'merge' ? '10#br:/main\n' : args[0] === 'find' ? '9\n' : args[0] === 'diff' ? 'C|"a.cs"\n' : ''));
+    expect(await rewindTask(parent.cm, { dir: '/p/t', branch: '/main/x', to: 8 })).toBe('/main/x-undone-1');
+  });
+});
+
+describe('leftovers and older Beluga', () => {
+  it('a removed project’s review workspace is unregistered and its folder deleted', async () => {
+    const dir = path.join(tmp(), 'game-1a2b3c4d');
+    mkdirSync(path.join(dir, '.plastic'), { recursive: true });
+    const { cm, calls } = fakeCm(() => '');
+    await dropReviewWorkspace(dir, cm);
+    expect(calls.map((c) => c.args.slice(0, 2).join(' '))).toEqual(['workspace delete']);
+    expect(existsSync(dir)).toBe(false);
+  });
+
+  it('a fork pack this Beluga can’t read says to update Beluga', async () => {
+    const base = tmp();
+    const src = path.join(base, 'src');
+    mkdirSync(src);
+    // A newer Beluga's pack: no commit, and a start this one doesn't know.
+    writeFileSync(path.join(src, 'meta.json'), JSON.stringify({ v: 1, id: 'f1', name: 'x', branch: '/main/x', changed: 0, scratch: 0, perforce: { cl: 3 } }));
+    const { execFileSync } = await import('node:child_process');
+    execFileSync('tar', ['-czf', path.join(base, 'fork.tgz'), '-C', src, 'meta.json']);
+    await expect(unpackFork(readFileSync(path.join(base, 'fork.tgz')), path.join(base, 'out'))).rejects.toThrow(FORK_UNREADABLE);
+  });
+});

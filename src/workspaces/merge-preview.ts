@@ -38,6 +38,8 @@ export interface MergePreview {
   readonly newOnTarget: number;
   /** Files that would conflict; undefined when git can't tell (older than 2.38). */
   readonly conflicts?: readonly string[];
+  /** A Plastic project's task: Plastic merges on its server, no folder changes. `mainOn`: the main folder's branch now, when it moved off `into` since the task began (undefined: it's on a changeset). */
+  readonly plastic?: { readonly mainOn?: string };
 }
 
 const MAX_COMMITS = 20;

@@ -8,7 +8,10 @@ import { runtimeStatuses } from '../agent/runtime/registry.js';
 import { DeviceSetSync } from '../companion/protocol.js';
 import { type DomainState, isRunning } from '../core/store.js';
 import { Usage } from '../protocol.js';
+import { isPlasticProject } from '../workspaces/discovery.js';
 import { git } from '../workspaces/git.js';
+import { runCm } from '../workspaces/plastic.js';
+import { headOf, plasticIdentity } from '../workspaces/plastic-tasks.js';
 import { type KindFound, LINUX_DISTROS, MACHINE_KINDS, detectKind, realKindReaders } from './kind.js';
 import { UPDATE_MODES, UpdateAnswer } from './versions.js';
 import { MACHINE_ICONS, type MachineIcon } from '../shared/settings-schema.js';
@@ -182,7 +185,8 @@ export function realInfoDeps(state: () => DomainState, self?: { version: string;
   const now = Date.now;
   const runtimes = kept(() => runtimeStatuses().then((all) => all.map((r) => ({ id: r.id, state: r.state }))), SLOW_TTL_MS, now);
   const gh = kept(ghStatus, SLOW_TTL_MS, now);
-  const origin = kept((root) => git(root, ['remote', 'get-url', 'origin'], 5_000).then((s) => s.trim() || undefined), SLOW_TTL_MS, now);
+  // A Plastic project's identity ("plastic:<rep>") stands where the origin does.
+  const origin = kept((root) => (isPlasticProject(root) ? headOf(runCm, root).then((h) => (h.rep ? plasticIdentity(h.rep) : undefined)) : git(root, ['remote', 'get-url', 'origin'], 5_000).then((s) => s.trim() || undefined)), SLOW_TTL_MS, now);
   // Once, in the background: it never holds up an answer (the metadata waits 300 ms at most).
   let kind: KindFound | undefined;
   void detectKind(realKindReaders).then((k) => (kind = k), () => undefined);

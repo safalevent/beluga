@@ -97,10 +97,10 @@ export function AddProjectSheet() {
         // A Plastic workspace takes a first read: its row says so while it's added.
         void api.projects.plasticToAdd(p).then((plastic) => plastic && setRows((m) => (m.get(p)?.kind === 'adding' ? new Map(m).set(p, { kind: 'adding', plastic: true }) : m)), () => undefined);
         const res = await api.projects.add(p).catch((err: unknown) => ({ error: errorText(err) }));
-        // A Plastic workspace added with its git outside it: its row says how tasks will work, in place of its path.
+        // A Plastic workspace added: its row says how tasks will work, in place of its path.
         const tasks = 'tasks' in res ? res.tasks : undefined;
         const project = 'project' in res ? res.project : undefined;
-        mark(p, res.error ? { kind: 'failed', error: res.error, canInit: 'canInit' in res && res.canInit } : { kind: 'added', ...(tasks ? { line: addedLine(tasks.use, tasks.gitOutside).text, ...(project ? { project } : {}) } : {}) });
+        mark(p, res.error ? { kind: 'failed', error: res.error, canInit: 'canInit' in res && res.canInit } : { kind: 'added', ...(tasks ? { line: addedLine(tasks.use, tasks.via).text, ...(project ? { project } : {}) } : {}) });
       }),
     );
   };
@@ -303,8 +303,8 @@ export function AddProjectSheet() {
   );
 }
 
-/** Beluga reads a Plastic workspace once when it's added (its git, kept in Beluga's folder). */
-const PLASTIC_READ = 'Beluga reads the project once. About 1 minute for each 5 GB.';
+/** Beluga asks Plastic about a workspace when it's added. */
+const PLASTIC_READ = 'Asking Unity Version Control about the workspace.';
 
 /** An added project's •••: how its tasks work, and a Dev Drive where one would make them instant. */
 function AddedMenu({ project, open }: { project: { readonly id: string; readonly name: string }; open: (o: Over) => void }) {

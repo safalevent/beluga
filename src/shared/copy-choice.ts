@@ -103,11 +103,42 @@ export function worthAsking(choice: Pick<CopyChoice, 'fullSeconds' | 'weight'>):
   return choice.fullSeconds >= LEAN_SECONDS || costs(choice.weight).some((c) => c.startsWith('it would use'));
 }
 
-/** How tasks will work in a project just added, said on its row: which way (`way`, for tests) and in words. */
-export function addedLine(use: CopyKind, gitOutside: boolean): { readonly way: 'instant' | 'full' | 'lean'; readonly text: string } {
+/** How tasks will work in a project just added, said on its row: which way (`way`, for tests) and in words. `via`: a Plastic project's tasks, on Plastic or on git kept outside its folder. */
+export function addedLine(use: CopyKind, via?: 'plastic' | 'side_git' | 'folder_git'): { readonly way: 'instant' | 'full' | 'lean'; readonly text: string } {
   const way = use === 'cached' ? 'instant' : use;
+  if (via === 'folder_git') return { way, text: 'Tasks use this folder’s git. To use Plastic instead, open Project Settings.' };
+  if (via === 'plastic') return { way, text: way === 'lean' ? `${PLASTIC_TASKS}, code only: art files are left out, so Unity can’t open a task folder. Full copies: Project Settings.` : `${PLASTIC_TASKS}.` };
   const text = { instant: 'Each task works in an instant copy. It takes seconds and almost no space.', full: 'Each task works in its own copy on a new branch.', lean: 'Each task works in a copy of the code. The big asset folders are left out.' }[way];
-  return { way, text: gitOutside ? `${text} Nothing is added to your Plastic workspace.` : text };
+  return { way, text: via === 'side_git' ? `${text} The first add takes a while.` : text };
+}
+
+const PLASTIC_TASKS = 'Each task gets its own Plastic workspace and branch';
+
+/** What a Plastic-mode project can't do, said where each would be (Turns, rewind, fork, plans, sharing). */
+export const NEEDS_GIT_WORKTREES = 'Needs git worktrees (Project Settings)';
+
+/**
+ * A Plastic-mode project's task folders (plastic-tasks.ts): a full workspace, or code only (art
+ * types left out) when the project is heavy, a gigabyte or more and most of it art. `full` and
+ * `lean` pick one; the other ways need git.
+ */
+export function plasticCopy(mode: CopyMode, source: CopySource, w: { readonly bytes: number; readonly art: number; readonly files: number }): CopyChoice {
+  const heavy = w.bytes >= GB && w.art >= w.bytes / 2;
+  const lean = mode === 'lean' || (mode !== 'full' && heavy);
+  const size = `${formatBytes(w.bytes)} in ${count(w.files)} files, ${formatBytes(w.art)} of it art`;
+  return {
+    mode,
+    source,
+    use: lean ? 'lean' : 'full',
+    plastic: true,
+    instantPossible: false,
+    leanPossible: true,
+    leanFolders: [],
+    fullSeconds: 0,
+    fullBytes: w.bytes,
+    fullFits: true,
+    why: lean ? `${PLASTIC_TASKS}, code only: art files are left out (${size}), so Unity can’t open a task folder.` : `${PLASTIC_TASKS}, with every file (${size}).`,
+  };
 }
 
 /** Why Turns isn't used for a project with its git outside its folder: a task's turn commits in the main folder. */

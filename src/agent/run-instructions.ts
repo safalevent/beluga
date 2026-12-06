@@ -53,13 +53,13 @@ export function runInstructions(input: AgentRunInput, ownerName: string, agent?:
     // On zsh, how to write commands for it: the Claude runner says whether zsh-compat.sh is in (runtime/claude/zsh-compat.ts).
     buildShellAppend(shell) +
     (worktree ? buildKeepAppend(agent) : '') +
-    (worktree && !input.planBrief && !askOnly ? buildCommitAppend(place?.openPr, place?.landsOn) : '') +
+    (worktree && !input.planBrief && !askOnly ? buildCommitAppend(place?.openPr, place?.landsOn, place?.plastic, place?.plasticTask) : '') +
     (worktree && !askOnly && place?.prTitleRule ? `\n${prTitleRuleText(place.prTitleRule)}` : '') +
     (place?.shipped && !askOnly ? buildShippedAppend(place.shipped) : '') +
     (place?.forked && !askOnly ? buildForkedAppend(place.forked) : '') +
-    (place?.lean && !askOnly ? buildLeanAppend(place.lean) : '') +
+    (place?.lean && !place.plasticTask && !askOnly ? buildLeanAppend(place.lean) : '') +
     (place?.turn && !askOnly ? buildTurnAppend(place.turn) : '') +
-    (askOnly ? (syncMain ? buildSyncMainAppend(askOnly.project, syncMain.branch, syncMain.upstream) : buildAskOnlyAppend(askOnly.project, Boolean(input.continueInWorktree), Boolean(input.board))) : '') +
+    (askOnly ? (syncMain ? buildSyncMainAppend(askOnly.project, syncMain.branch, syncMain.upstream, syncMain.native) : buildAskOnlyAppend(askOnly.project, Boolean(input.continueInWorktree), Boolean(input.board))) : '') +
     (input.terminal ? buildTerminalAppend() : '') +
     (input.env?.BELUGA_REMOTE_CLIENT ? buildRemoteClientAppend() : '')
   );

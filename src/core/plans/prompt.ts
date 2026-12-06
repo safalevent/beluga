@@ -443,10 +443,14 @@ export function checkNudgePrompt(title: string): string {
   ].join('\n');
 }
 
+/** How a conflict fix-up ends: Beluga commits the merge (git), or checks it in (Plastic, where cm is off limits too). */
+const fixEnds = (c: { readonly plastic?: boolean }): string =>
+  c.plastic ? "Change nothing else, and don't run git or cm: when no markers are left, Beluga checks the merge in," : "Change nothing else, and don't run git: when no markers are left, Beluga commits the merge,";
+
 /** A task's start couldn't be combined from the branches it builds on: the head Claude fixes the conflict. */
-export function fixupPrompt(key: string, title: string, from: readonly string[], c: { readonly dir: string; readonly merging: string; readonly files: readonly string[] }): string {
+export function fixupPrompt(key: string, title: string, from: readonly string[], c: { readonly dir: string; readonly merging: string; readonly files: readonly string[]; readonly plastic?: boolean }): string {
   return [
-    `${key} “${title}” builds on ${from.join(' and ')}, which aren't merged yet, so Beluga is combining their branches into its start. Merging ${c.merging} conflicted, in a hidden worktree only for this:`,
+    `${key} “${title}” builds on ${from.join(' and ')}, which aren't merged yet, so Beluga is combining their branches into its start. Merging ${c.merging} conflicted, in a hidden ${c.plastic ? 'Plastic workspace' : 'worktree'} only for this:`,
     '',
     c.dir,
     '',
@@ -454,14 +458,14 @@ export function fixupPrompt(key: string, title: string, from: readonly string[],
     ...c.files.map((f) => `- ${f}`),
     '',
     'Fix each conflict there with Read and Edit, by its full path: keep what both tasks meant (read their briefs with task_get if you need to), and remove every conflict marker.',
-    "Change nothing else, and don't run git: when no markers are left, Beluga commits the merge, finishes combining and starts the task by itself. End your turn with one short line.",
+    `${fixEnds(c)} finishes combining and starts the task by itself. End your turn with one short line.`,
   ].join('\n');
 }
 
 /** A passed milestone's merge into the plan's branch conflicted: the head Claude fixes it there. */
-export function mergeFixupPrompt(milestone: string, branch: string, key: string, c: { readonly dir: string; readonly merging: string; readonly files: readonly string[] }): string {
+export function mergeFixupPrompt(milestone: string, branch: string, key: string, c: { readonly dir: string; readonly merging: string; readonly files: readonly string[]; readonly plastic?: boolean }): string {
   return [
-    `Milestone “${milestone}” passed, so Beluga is merging its tasks' branches into the plan's branch ${branch}. Merging ${key} (${c.merging}) conflicted, in a worktree only for this:`,
+    `Milestone “${milestone}” passed, so Beluga is merging its tasks' branches into the plan's branch ${branch}. Merging ${key} (${c.merging}) conflicted, in a ${c.plastic ? 'Plastic workspace' : 'worktree'} only for this:`,
     '',
     c.dir,
     '',
@@ -469,7 +473,7 @@ export function mergeFixupPrompt(milestone: string, branch: string, key: string,
     ...c.files.map((f) => `- ${f}`),
     '',
     'Fix each conflict there with Read and Edit, by its full path: keep what both sides meant (read the tasks\' briefs with task_get if you need to), and remove every conflict marker.',
-    "Change nothing else, and don't run git: when no markers are left, Beluga commits the merge, merges the rest and passes the milestone by itself. End your turn with one short line.",
+    `${fixEnds(c)} merges the rest and passes the milestone by itself. End your turn with one short line.`,
   ].join('\n');
 }
 

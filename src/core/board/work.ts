@@ -683,6 +683,8 @@ export class BoardWork {
         return this.opened(event.ws, event.from);
       case 'merged':
         return this.board.worktreeMerged(event.id);
+      case 'in_review':
+        return this.board.worktreeInReview(event.id);
       case 'archived':
         this.board.keepProofs();
         return this.board.worktreeGone(event.id, true, 'archived');

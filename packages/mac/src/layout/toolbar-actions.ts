@@ -1,4 +1,4 @@
-import { type BranchState, branchState, notOnPr, notOnPrLabel, onGitHub, prBlocker, worktreeTasks } from '@beluga/core/branch-state.js';
+import { type BranchState, boardOptions, branchState, notOnPr, notOnPrLabel, onGitHub, prBlocker, worktreeTasks } from '@beluga/core/branch-state.js';
 import type { AppState } from '@beluga/core/store.js';
 import { type PlanOwner, planOwnerOf } from '@beluga/core/plans/owner.js';
 import { planTitle } from '@beluga/core/plans/model.js';
@@ -226,7 +226,7 @@ export function toolbarActions(state: AppState, ws: Workspace): ToolbarActions {
   }), ...(withDelete ? [ws.kind === 'worktree' ? DELETE : { ...DELETE, hint: 'Remove it from Beluga and delete the conversation' }] : [])];
   const owner = ws.archived ? undefined : planOwnerOf(state.plans, state.board, ws.id);
   const all = owner ? asPlanTask(own, owner, pr) : own;
-  const branch = branchState(state, ws, { planned: Boolean(owner), task: worktreeTasks(state.board.issues, ws.id).length > 0 });
+  const branch = branchState(state, ws, { planned: Boolean(owner), task: worktreeTasks(state.board.issues, ws.id).length > 0, ...boardOptions(state.board, ws) });
   // The branch's own steps lead (Squash and Merge, Resolve with Claude, Continue After Merge…); a plan's task keeps Open Plan.
   const primary = branch?.steps.length ? undefined : pickPrimary(state, ws, all);
   const shown = (a: ToolAction): boolean => a.action !== primary?.action || isPrStep(primary.action);

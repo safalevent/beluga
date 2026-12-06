@@ -64,15 +64,6 @@ export async function moveGitOut(root: string, gitDir: string, worktrees: readon
   if (worktrees.length) await git(root, ['worktree', 'repair', ...worktrees], 60_000, { GIT_DIR: gitDir, GIT_WORK_TREE: root });
 }
 
-/** Move a project's side git back into its folder as `.git`, and point its worktrees there. The caller unregisters it first. */
-export async function moveGitIn(root: string, gitDir: string, worktrees: readonly string[]): Promise<void> {
-  const to = path.join(root, '.git');
-  if (existsSync(to)) throw new Error(`${to} is already there`);
-  if (midOperation(gitDir)) throw new Error('A merge or rebase is stopped halfway in the project folder: finish or abort it first');
-  moveFolder(gitDir, to);
-  if (worktrees.length) await git(root, ['worktree', 'repair', ...worktrees]);
-}
-
 /**
  * Make the side git for `root` in `gitDir` and commit what the folder has, on `main`. Nothing in
  * `root` changes. When it fails, `gitDir` is taken away again.
