@@ -47,8 +47,8 @@ check and add a fix task for it with plan_update (name the criterion in its goal
 Everything you start ends with your turn, and nothing wakes you afterwards (no ScheduleWakeup, no waiting for a notification): run each command to the end inside this turn. In the foreground (Bash timeout up to 600000 ms); a longer one in the background with a log, waited on in foreground steps of under 10 minutes until it is done.
 This is the final step: run every test now, once, on the plan's combined work: typecheck, the full unit suite and the e2e.
 Combine the tasks' branches in one temporary worktree (git worktree add --detach, then merge each branch), run there, and remove it after.
-Run the Mac e2e with \`npm run e2e\` in packages/mac: one e2e runs at a time on this Mac (it waits, saying whose run it waits for), with its own port and demo home, and stops everything it started when it ends.
-A failure that looks like load (a timeout, "did not start", a flaky wait while the Mac is busy: see \`uptime\`) counts only if it fails again when re-run once, alone.
+Use the project's own commands for these: find them in its CLAUDE.md (or AGENTS.md), README, package scripts (or Makefile, CI config), and follow what they say about running them. A suite the project doesn't have is skipped, not a failure: if it has no e2e, say so in the notes.
+A failure that looks like load (a timeout, "did not start", a flaky wait while the machine is busy) counts only if it fails again when re-run once, alone.
 Then call plan_gate with pass or fail and notes that say,
 per criterion, what you checked and found. On pass, the plan moves on by itself.
 If it fails, add the fix tasks with plan_update.

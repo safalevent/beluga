@@ -6,7 +6,7 @@ import { AgentChoiceSheet, agentOfRow } from '../../components/AgentPicker';
 import { agentName } from '../../../../src/shared/agent-label';
 import { openOnMac } from '../../lib/mac';
 import { useEffect, useRef, useState } from 'react';
-import { ScrollView, View } from 'react-native';
+import { Linking, ScrollView, View } from 'react-native';
 import Animated, { LinearTransition, FadeIn, useAnimatedStyle, useReducedMotion, useSharedValue, withRepeat, withTiming } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { convHref } from '../../components/Conv';
@@ -194,6 +194,30 @@ export default function Plan() {
                 <MilestoneMap milestones={p.milestones} onPick={pick} />
               </View>
             ) : null}
+            {/* 1.62: a plan across projects: its pull request in each project, or that it's in main there. */}
+            {p.prs?.length ? (
+              <View style={{ marginTop: 24, gap: 10 }}>
+                <T v="eyebrow" style={{ paddingHorizontal: 20 }}>
+                  Pull requests
+                </T>
+                <View style={{ paddingHorizontal: 16 }}>
+                  <Card r={16}>
+                    {p.prs.map((pr, i) => (
+                      <Press key={pr.project} onPress={pr.url ? () => void Linking.openURL(pr.url!) : undefined} accessibilityRole={pr.url ? 'link' : undefined}>
+                        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 11, paddingHorizontal: 12, borderTopWidth: i ? 0.5 : 0, borderTopColor: color.hairline }}>
+                          <T v="callout" style={{ flex: 1 }} numberOfLines={1}>
+                            {pr.project}
+                          </T>
+                          <T v="caption" c={pr.state === 'MERGED' ? toneInk('mint') : color.text2}>
+                            {pr.state === 'MERGED' ? 'In main' : pr.number ? `#${pr.number} ${pr.state === 'CLOSED' ? 'closed' : 'open'}` : 'Not opened yet'}
+                          </T>
+                        </View>
+                      </Press>
+                    ))}
+                  </Card>
+                </View>
+              </View>
+            ) : null}
             {needs.length ? (
               <View style={{ marginTop: 20, gap: 10 }}>
                 <T v="eyebrow" style={{ paddingHorizontal: 20 }}>
@@ -371,9 +395,9 @@ function Milestone({ m, last, i, draft, titles, after, picked }: { m: PlanView['
                       <T v="callout" c={t.state === 'done' ? color.text2 : color.text} numberOfLines={shown ? undefined : 2}>
                         {t.title}
                       </T>
-                      {t.agent ? (
+                      {t.agent || t.project ? (
                         <T v="caption" c={t.agentAtWork ? color.text2 : color.text3} numberOfLines={1}>
-                          {agentName(t.agent, { model: true })}
+                          {[t.project ? `In ${t.project}` : '', t.agent ? agentName(t.agent, { model: true }) : ''].filter(Boolean).join(' · ')}
                         </T>
                       ) : null}
                       {waits.length ? (

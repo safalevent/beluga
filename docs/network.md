@@ -843,6 +843,40 @@ asking side, one conversation's agent sends the same person's agent at most 3 re
 minutes (commands and files aren't counted); past that, `ask_agent` tells it to stop and tell you,
 and a result that comes in later tells it not to send the same ask again.
 
+### Chat agents orchestrate (BLG-1172)
+
+An agent that answers in a chat has a short run: a friend's request stops after 20 minutes, and
+nobody watches the folder of a run in the room, a DM or a group. So the chat agent does not do
+code work itself. It understands the ask, answers questions, and starts each change in a worktree
+of its own. That worktree has no time limit, and it reports back into the chat that asked.
+
+1. **The instructions** (`agent/orchestrate.ts`). Runs in `room`, `dm:` and `group:` chats
+   (`agent-host.ts`), and a friend's request that works in one of your projects
+   (`gateway/serve.ts`), are told: stay quick, then `task_create` and `task_start` for code work,
+   one task per change. A run without the board (a friend on Ask me each time) says what to do,
+   and that you start it. A worktree's own run and Your Mac are as before.
+2. **No worktree by hand.** These runs may not run `git worktree add` or `git clone`: the call
+   is refused, and the refusal points at `task_start`. So no worktree lands outside
+   `~/.beluga/workspaces` (the worktree on ~/Desktop of 2026-12-03 can't happen again). A friend's
+   request in its own scratch folder may still clone a repo to look at it.
+3. **A friend may start the task.** A friend's run on its repo's board (BLG-701) may call
+   `task_start` there: at Full trust at once, at Trusted after you approve it, like any change
+   to the board. Settings' "Friends may start work here" set to No refuses it.
+4. **The worktree remembers the chat** (`core/chat-work/`). `task_start`, and Your Mac's
+   `start_task` and `start_worktree`, save where the work was asked on the worktree's record
+   (`askedFrom`: the chat, who asked, the task's key). For a friend's request, the chat is the
+   one its card is in: your DM with them, or the channel it came from.
+5. **It reports back.** Each time the worktree's agent finishes or stops on an error, and each
+   time it waits for an approval or an answer, Beluga posts one short line into that chat as
+   your agent: "`task:FLY-23` finished in `worktree:…`. Fixed both mobile layouts." In a DM or a
+   group it goes as your Claude's message, so the friend sees it on their Mac.
+6. **Who asked follows it.** When someone else asked (a friend's request, a mention in the room),
+   they become a viewer of the worktree (the `view` role, "can follow along"), if you trust them
+   (Trusted or Full trust). Someone in the room is invited to the worktree; a friend on the
+   network gets it shared. A friend who already has the whole project keeps what they had, and
+   one who has some of its worktrees gets this one at the same level. People on Ask me each time
+   are not added: you can still share it by hand.
+
 ### Big files
 
 Files a result can't carry inline (over 512 KB in all) are offered under a random id, to the

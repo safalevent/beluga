@@ -615,6 +615,8 @@ function decideToolPlain(toolName: string, input: Record<string, unknown>, ctx: 
     if (ctx.roots.some((r) => within(r, target))) return 'allow';
     return ctx.scope === 'full' ? 'allow' : 'ask';
   }
+  // A direct message to a friend goes out in your name: your own run sends it, anyone else's asks you.
+  if (toolName === 'mcp__beluga__message_person') return ctx.yourRun ? 'allow' : 'ask';
   // Commands on a friend's computer: their Beluga decides; secrets are refused on both ends.
   if (toolName === 'mcp__beluga__run_on_peer' || toolName === 'mcp__beluga__run_on') return typeof input.command === 'string' && mentionsSecret(input.command) ? 'deny' : 'ask';
   if (toolName === 'Bash') return typeof input.command === 'string' && mentionsSecret(input.command) && !dotenv ? 'deny' : 'ask';

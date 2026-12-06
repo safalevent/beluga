@@ -74,9 +74,12 @@ export function chatPeople(input: ChatPeopleInput): ChatPerson[] {
     const presence = online(p);
     const version = versionOf(p);
     const task = here.find((t) => t.direction === 'sent' && t.peerId === p.peerId && t.state === 'working');
-    const answering = live.some((l) => l.peerId === p.peerId);
+    const theirs = live.filter((l) => l.peerId === p.peerId);
+    const answering = theirs.length > 0;
     const claude: ClaudeState = p.update ? 'update' : presence === 'offline' ? 'offline' : task || answering ? 'working' : 'idle';
-    const doing = claude === 'working' ? (task ? requestGist(task, 60) : 'answering') : undefined;
+    // BLG-1191: the step its Mac says it's on ("Running a command"), when it says one.
+    const step = [...theirs].reverse().find((l) => l.step)?.step;
+    const doing = claude === 'working' ? (task ? requestGist(task, 60) : (step ?? 'answering')) : undefined;
     out.push({
       peerId: p.peerId,
       name: p.name,

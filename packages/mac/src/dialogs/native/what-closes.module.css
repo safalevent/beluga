@@ -1,0 +1,146 @@
+/* What deleting or archiving a worktree stops (BLG-1173): a calm card of rows, ports as small links. */
+
+.closes {
+  margin-bottom: 12px;
+  border-radius: 8px;
+  background: var(--bg-sunken);
+  box-shadow: 0 0 0 0.5px var(--hairline);
+  overflow: hidden;
+}
+.head {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 7px 10px;
+  background: var(--bg-hover);
+  color: var(--text-2);
+  font-size: 0.88rem;
+}
+.head strong {
+  color: var(--text);
+  font-weight: 600;
+}
+.headText {
+  flex: 1;
+  min-width: 0;
+}
+.foot {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 28px;
+  padding: 0 10px;
+  border-top: 0.5px solid var(--hairline);
+}
+.hint {
+  margin-left: auto;
+  color: var(--text-3);
+  font-size: 0.8rem;
+}
+.headIcon {
+  flex: none;
+  color: var(--text-3);
+}
+.list {
+  margin: 0;
+  padding: 2px 0;
+  max-height: 220px;
+  overflow-y: auto;
+  list-style: none;
+}
+.row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 30px;
+  padding: 3px 10px;
+}
+.row + .row {
+  border-top: 0.5px solid var(--hairline);
+}
+.icon {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 6px;
+  background: var(--bg);
+  color: var(--accent);
+}
+.text {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+  line-height: 1.25;
+}
+.name {
+  color: var(--text);
+  font-size: 0.9rem;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.detail {
+  color: var(--text-3);
+  font-family: var(--font-mono);
+  font-size: 0.78rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.port {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 3px;
+  height: 20px;
+  padding: 0 7px;
+  border: none;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--accent) 12%, var(--bg));
+  color: var(--accent);
+  font: inherit;
+  font-size: 0.8rem;
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+  cursor: pointer;
+}
+.port:hover {
+  background: color-mix(in srgb, var(--accent) 20%, var(--bg));
+}
+.port:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--accent) 50%, transparent);
+  outline-offset: 1px;
+}
+.more {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 6px 0;
+  border: none;
+  background: none;
+  color: var(--text-2);
+  font: inherit;
+  font-size: 0.84rem;
+  cursor: pointer;
+}
+.more:hover {
+  color: var(--text);
+}
+.note {
+  margin: 0;
+  padding: 6px 10px 8px;
+  border-top: 0.5px solid var(--hairline);
+  color: var(--text-3);
+  font-size: 0.82rem;
+}
+.looking,
+.none {
+  margin: 0 0 12px;
+  color: var(--text-3);
+  font-size: 0.86rem;
+}

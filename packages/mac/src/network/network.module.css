@@ -1285,6 +1285,14 @@
   display: inline-flex;
   gap: 3px;
 }
+/* BLG-1191: what the agent is doing now, after the dots. */
+.liveStep {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text-3);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .dots i {
   width: 4px;
   height: 4px;

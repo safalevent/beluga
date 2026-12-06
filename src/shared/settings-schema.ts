@@ -181,6 +181,8 @@ export const Settings = z.object({
   pushToPr: z.boolean().catch(true),
   /** Minutes between Beluga's own fetches of each project's remote (#479); 0: only when you click Fetch or Update main. */
   fetchEvery: z.number().transform(fetchEveryMinutes).catch(FETCH_EVERY_DEFAULT),
+  /** After a fetch finds new commits, main fast-forwards on its own (only a clean fast-forward); off: only Update main does. */
+  autoUpdateMain: z.boolean().catch(false),
   /** A worktree's task moving to In Review has its agent open a draft pull request there (BLG-927). */
   prOnReview: z.boolean().catch(false),
   /** Minutes work on Autopilot waits for your answer before your agent carries on without it; 0: until you answer (BLG-998). */

@@ -26,6 +26,8 @@ export interface FriendShareInput {
 export interface FriendSharing {
   shareWithFriend(share: FriendShareInput): void;
   unshareFriend(share: Omit<FriendShareInput, 'role'>): void;
+  /** The friends a project is shared with, and how (`only`: just those worktrees). */
+  grantsOf?(projectId: string): Readonly<Record<string, { readonly role: WsRole; readonly only?: readonly string[] }>>;
 }
 
 export interface SharingDeps {

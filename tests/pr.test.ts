@@ -230,7 +230,7 @@ describe('hasGh / findPr (gh mocked)', () => {
     vi.resetModules();
     return import('../src/workspaces/pr.js');
   };
-  // A checkout whose origin is on GitHub: gh is only asked about those (B2-7).
+  // A checkout whose origin is on GitHub: gh is only asked about those.
   let repo: string;
 
   beforeEach(() => {
@@ -246,7 +246,22 @@ describe('hasGh / findPr (gh mocked)', () => {
     const m = await load();
     expect(await m.hasGh()).toBe(false);
     expect(await m.hasGh()).toBe(false);
-    expect(exec.calls).toEqual([{ cmd: 'gh', args: ['auth', 'status'], cwd: process.cwd() }]);
+    expect(exec.calls).toEqual([{ cmd: 'gh', args: ['auth', 'token'], cwd: process.cwd() }]);
+  });
+
+  it('asks gh for its saved login, never github.com: offline still reads as signed in (BLG-1199)', async () => {
+    // `gh auth status` calls github.com and fails offline; `gh auth token` only reads this Mac's login.
+    exec.impl = (_cmd, args) => (args.join(' ') === 'auth token' ? { stdout: 'gho_x\n' } : { err: new Error('dial tcp: lookup api.github.com: no such host') });
+    const m = await load();
+    expect(await m.ghState()).toBe('ok');
+    expect(await m.hasGh()).toBe(true);
+  });
+
+  it('tells a missing gh from a logged-out one', async () => {
+    exec.impl = () => ({ err: new Error('spawn gh ENOENT') });
+    expect(await (await load()).ghState()).toBe('missing');
+    exec.impl = () => ({ err: new Error('exit 1'), stderr: 'no oauth token found for github.com' });
+    expect(await (await load()).ghState()).toBe('logged_out');
   });
 
   it('findPr returns undefined without gh', async () => {

@@ -234,7 +234,7 @@ describe('shipping the plan: its pull request, conflicts with main, and where th
     expect(shipAction(active(), pr({ state: 'MERGED' })).kind).toBe('merged');
   });
 
-  it('the last step is the project’s own (beluga.json planDone): a PR on GitHub, else merge here, or tasks to a status, or the agent (B2-7)', () => {
+  it('the last step is the project’s own (beluga.json planDone): a PR on GitHub, else merge here, or tasks to a status, or the agent', () => {
     expect(planDoneOr(undefined, true)).toEqual({ do: 'pr' });
     expect(planDoneOr(undefined, false)).toEqual({ do: 'merge' });
     expect(planDoneOr({ do: 'pr' }, false)).toEqual({ do: 'pr' });
@@ -243,10 +243,15 @@ describe('shipping the plan: its pull request, conflicts with main, and where th
     expect(shipAction(active(), pr({ state: 'CLOSED' }), merge)).toEqual({ kind: 'local' });
     expect(shipAction(active(), undefined, { do: 'status', status: 'in_review' })).toEqual({ kind: 'status', status: 'in_review' });
     expect(shipAction(active(), undefined, { do: 'agent', prompt: 'Move the Jira epic to QA' })).toEqual({ kind: 'agent' });
+    // Once it ran, it isn't offered again until something else happens on the plan.
+    const ran = (kind: 'ran' | 'note'): Plan => ({ ...active(), activity: [...active().activity, { id: 'r', at: 1, by: { kind: 'beluga' }, kind, text: 'the project’s last step ran: its tasks moved to In Review' }] });
+    const step = { do: 'status', status: 'in_review' } as const;
+    expect(shipAction(ran('ran'), undefined, step)).toEqual({ kind: 'ran' });
+    expect(shipAction(ran('note'), undefined, step).kind).toBe('status');
     // A PR it has already is still followed.
     expect(shipAction(active(), pr(), merge).kind).toBe('merge');
     const v = planView(active(), NO_BOARD);
-    expect(branchFlow(v, merge).map((s) => s.kind)).not.toContain('pr');
+    expect(branchFlow(v, undefined, merge).map((s) => s.kind)).not.toContain('pr');
     expect(branchFlow(v).map((s) => s.kind)).toContain('pr');
   });
 

@@ -298,7 +298,6 @@ export function useIssueMenu(): (issue: Issue) => ActionItem[] {
   const startWith = useStartWith();
   const mine = useMyAgent();
   const plans = useApp((s) => s.plans.plans);
-  const board = useApp((s) => s.board);
   /** Its own agent, else its plan's (BLG-497); none: yours. */
   const ownAgent = (issue: Issue): AgentRef | undefined => issue.agent ?? (issue.plan ? plans.find((p) => p.id === issue.plan!.id)?.agent : undefined);
   const startIt = (issue: Issue, agent: AgentRef | undefined): void => void act(() => api.start(issue.id, { claude: true, ...(agent ? { agent } : {}) }));
@@ -361,7 +360,8 @@ export function useIssueMenu(): (issue: Issue) => ActionItem[] {
       {
         label: 'Status',
         separate: true,
-        submenu: stagesOf(board, boardOf(issue)).map((s, _n, stages) => ({ label: s.name, checked: stageOf(issue, stages).id === s.id, onSelect: () => void act(() => api.move(issue.id, s.id)) })),
+        // Read when the menu opens: a hook on the whole board would draw every row again on any change.
+        submenu: stagesOf(client.store.getState().board, boardOf(issue)).map((s, _n, stages) => ({ label: s.name, checked: stageOf(issue, stages).id === s.id, onSelect: () => void act(() => api.move(issue.id, s.id)) })),
         onSelect: () => undefined,
       },
       {

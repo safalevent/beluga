@@ -227,6 +227,15 @@ describe('where it stands', () => {
       expect(pushing(ws({ status: { changed: 0, ahead: 1, behind: 0 } }), sync()).steps.map((s) => s.id)).not.toContain('push_main');
     });
 
+    it('merged into the main folder (Merge into main): Push main to origin leads, archive stays next to it', () => {
+      const b = pushing(ws({ status: { changed: 0, ahead: 2, behind: 0, landed: true } }), sync({ ahead: 2 }));
+      expect([b.kind, b.label]).toEqual(['merged', 'Merged, not pushed']);
+      expect(b.steps.map((s) => s.id)).toEqual(['push_main', 'archive', 'continue_after_merge', 'delete']);
+      expect(b.detail).toContain('2 commits on main aren’t on origin/main yet');
+      // Once pushed (or with nothing ahead), it's plain Merged again.
+      expect(pushing(ws({ status: { changed: 0, ahead: 2, behind: 0, landed: true } }), sync({ ahead: 0 })).label).toBe('Merged');
+    });
+
     it('names the remote it goes to', () => {
       expect(pushMainStep(sync({ remote: 'upstream', upstream: 'upstream/main' }), 'main')?.step.label).toBe('Push main to upstream');
     });

@@ -2,6 +2,7 @@ import type { ChatFile, LiveClaude, MessageView, NetworkState } from '../../../.
 import { type SuggestContext, type Suggestion, chatMentions, friendMention, typedMention } from '../../../../src/ui/suggest.js';
 import { MENTION, type MentionWorld } from '../chat/mentions.js';
 import { agentName } from '../../../../src/shared/agent-label.js';
+import { liveStepLine } from '../../../../src/shared/live-step.js';
 import { continues } from './net-model.js';
 import { type TaskMention, matchTasks } from '../../../../src/shared/task-refs.js';
 import type { Issue } from '../../../../src/core/board/model.js';
@@ -204,6 +205,12 @@ export function liveLine(live: readonly LiveClaude[], me: string | undefined): s
   if (!names.length) return '';
   const list = names.length <= 2 ? names.join(' and ') : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`;
   return `${list} ${names.length === 1 ? 'is' : 'are'} answering…`;
+}
+
+/** BLG-1191: what the newest of them is doing now: "Taking a screenshot · step 4" (nothing when its Mac doesn't say). */
+export function liveDetail(live: readonly LiveClaude[]): string {
+  const latest = [...live].reverse().find((l) => l.step || l.steps);
+  return latest ? liveStepLine(latest.step, latest.steps) : '';
 }
 
 // ---- runs of messages (BLG-210)

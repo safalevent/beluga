@@ -25,7 +25,7 @@ import { NotesBox } from '../call/NotesBox.js';
 import { MissedCall } from '../call/MissedCall.js';
 import type { CallNotesView, MissedCallView } from '@beluga/shared/calls.js';
 import { addBlobs, addPaths } from './attachments.js';
-import { type RunPlace, askedLine, authorLabel, liveIn, liveLine, runPlaces } from './chat-model.js';
+import { type RunPlace, askedLine, authorLabel, liveDetail, liveIn, liveLine, runPlaces } from './chat-model.js';
 import { conversationOf, dayLabel, keepsFollowing, membersLine, mergeMessages, presenceLine, sameDay, shownState, unreadLine, unreadSince } from './net-model.js';
 import { showWaiting, useChatPeople } from './use-chat-people.js';
 import { openNet } from './net-sheets.js';
@@ -496,6 +496,7 @@ function LiveRow({ id, me }: { id: string; me?: string }) {
     return () => clearInterval(t);
   }, [live.length]);
   if (!live.length) return null;
+  const detail = liveDetail(live);
   return (
     <div className={s.live} role="status" aria-live="polite">
       <span className={s.liveAvatars}>
@@ -509,6 +510,7 @@ function LiveRow({ id, me }: { id: string; me?: string }) {
         <i />
         <i />
       </span>
+      {detail && <span className={s.liveStep}>{detail}</span>}
     </div>
   );
 }

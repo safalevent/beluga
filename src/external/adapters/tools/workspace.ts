@@ -4,7 +4,7 @@ import { createPhoneToolDefs } from '../../../agent/phone-tools.js';
 import type { MacTools, PhoneTools } from '../../../agent/types.js';
 import { isSecretPath } from '../../../core/shares.js';
 import { ToolRefusal } from '../../domain/decide.js';
-import { reachesProject, type Grant } from '../../domain/grant.js';
+import { STANDALONE_CHATS, reachesProject, type Grant } from '../../domain/grant.js';
 import type { AgentId, ChatControl } from '../../ports/chat-control.js';
 import type { ChatRead } from '../../ports/chat-read.js';
 import type { WorkspacePort } from '../../ports/workspace.js';
@@ -40,7 +40,10 @@ export function workspaceTools(reads: ChatRead, port: WorkspacePort, control: Ch
     if (found.archived !== (wants === 'archived')) return { denial: 'invalid_request', message: wants === 'archived' ? 'This worktree is not archived.' : 'This worktree is archived.' };
     const busy = reads.chats().find((c) => c.id === found.id)?.status === 'running';
     const projectName = reads.projects().find((p) => p.id === found.projectId)?.name ?? 'this project';
-    return { target: `chat:${found.id}`, inScope: has(grant, found.projectId), project: { id: found.projectId, name: untrusted(projectName, NAME_MAX).text }, detail: `${found.kind === 'chat' ? 'Chat' : 'Worktree'} ${untrusted(found.name, NAME_MAX).text}${busy ? ': an agent works there now, and this stops it.' : '.'}` };
+    // Standalone chats share one project id: an Always there would cover every one of them, so they ask once.
+    const project = found.projectId === STANDALONE_CHATS ? {} : { project: { id: found.projectId, name: untrusted(projectName, NAME_MAX).text } };
+    // An agent of yours at work there: each stop gets its own card.
+    return { target: `chat:${found.id}`, inScope: has(grant, found.projectId), ...project, ...(busy ? { mustAsk: true } : {}), detail: `${found.kind === 'chat' ? 'Chat' : 'Worktree'} ${untrusted(found.name, NAME_MAX).text}${busy ? ': an agent works there now, and this stops it.' : '.'}` };
   };
 
   const macDefs = createMacToolDefs({} as MacTools); // Only names and schemas: each call makes its own.
@@ -109,12 +112,10 @@ export function workspaceTools(reads: ChatRead, port: WorkspacePort, control: Ch
       run: async (args, grant) => {
         const by = agent(grant);
         const pick = pickOf(args);
-        const picked = Object.keys(pick).length > 0;
         // Before the worktree is made, on the agent the task names: a wrong model leaves nothing behind.
-        if (picked) await control.checkPick(pick, port.task(String(args.key))?.runtime);
+        if (Object.keys(pick).length) await control.checkPick(pick, port.task(String(args.key))?.runtime);
         const { chatId, message } = await port.startTask(String(args.key), by);
-        if (picked) control.applyPick(chatId, pick);
-        return { chatId, ...(await control.send({ by, chatId, message, mode: 'auto' })) };
+        return { chatId, ...(await control.send({ ...pick, by, chatId, message, mode: 'auto' })) };
       },
     },
     {
@@ -136,7 +137,7 @@ export function workspaceTools(reads: ChatRead, port: WorkspacePort, control: Ch
     },
     {
       name: 'restore_worktree',
-      description: 'Bring back an archived worktree, with its branch and conversation.',
+      description: 'Bring back an archived worktree or chat, with its branch and conversation.',
       inputSchema: { worktree: z.string().max(300).describe('Its id, from list_work.') },
       resolve: (args, grant) => worktreeTarget(args.worktree, grant, 'archived'),
       run: async (args) => {

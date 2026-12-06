@@ -9,6 +9,7 @@ import type { SocketClient } from '@beluga/ipc/socket-client.js';
 import type { Actions } from './actions.js';
 import type { UiStore } from './beluga.js';
 import { convoModeOf, terminalCapable, toggledMode, withConvoMode } from './convo-mode.js';
+import { fileFocused } from './panel.js';
 import { getPrefs, setPrefs } from './prefs.js';
 import { SETTINGS_FIND_EVENT } from './settings-search.js';
 
@@ -122,6 +123,8 @@ export function commandState(state: AppState, id: CommandId): CommandState {
     case 'conv-find':
     case 'conv-find-next':
     case 'conv-find-prev':
+      // A file open full size is found in wherever it was opened from (a project's page has no chat).
+      if (fileFocused()) return ON;
       return chatShowing(state) && state.view.kind !== 'draft' && state.view.kind !== 'draft_worktree' ? ON : OFF('Open a conversation to find in it');
     case 'conv-terminal': {
       const w = currentWorkspace(state);

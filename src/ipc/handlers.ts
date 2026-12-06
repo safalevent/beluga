@@ -17,6 +17,9 @@ import os from 'node:os';
 import path from 'node:path';
 import { assistantOf } from '../core/assistant/registry.js';
 import { devDriveBrief, devDriveLine } from '../core/assistant/dev-drive-brief.js';
+import { runningIn } from '../workspaces/dev-drive.js';
+import { busyChannels } from '../core/store.js';
+import { closePreviews } from '../preview/off.js';
 import { assistantChannel } from '../shared/assistant.js';
 import { findProjects, isMainCheckout, isPlasticProject } from '../workspaces/discovery.js';
 import { cloneProject, createProject, defaultProjectsHome, initProject } from '../workspaces/new-project.js';
@@ -32,6 +35,7 @@ import { STRIPE_HANDLERS } from './stripe-handlers.js';
 import { REVENUECAT_HANDLERS } from './revenuecat-handlers.js';
 import { SUPPORT_HANDLERS } from './support-handlers.js';
 import { TELEMETRY_HANDLERS } from './telemetry-handlers.js';
+import { CHROME_ACCESS_HANDLERS } from './chrome-access-handlers.js';
 import { ACP_HANDLERS } from './acp-handlers.js';
 import { TRACES_HANDLERS } from './traces-handlers.js';
 import { STATS_HANDLERS } from './stats-handlers.js';
@@ -273,6 +277,7 @@ export const HANDLERS = {
   'workspaces.restore': (s, id) => ctl(s)?.restore(id),
   'workspaces.archivePlan': (s, id) => ctl(s)?.archivePlan(id),
   'workspaces.deletePlan': (s, id) => ctl(s)?.deletePlan(id),
+  'workspaces.leavePreview': (s, id) => ctl(s)?.leavePreview(id),
   'workspaces.freeSpace': (s, id) => ctl(s)?.freeSpace(id),
   'workspaces.fillIn': (s, id) => ctl(s)?.fillIn(id),
   'workspaces.takeTurn': (s, id) => ctl(s)?.takeTurn(id),
@@ -565,7 +570,14 @@ export const HANDLERS = {
   },
   'projects.moveToDevDrive': async (s, projectId) => {
     const c = ctl(s);
-    if (!c) throw new Error('No such project');
+    const project = c?.manager.list.find((p) => p.id === projectId && p.root);
+    if (!c || !project) throw new Error('No such project');
+    // A run in the main folder is waited for; Beluga's own terminals and file watchers there let go, so the folder can be renamed.
+    const running = runningIn(project, busyChannels(s.store.getState().log));
+    if (running) throw new Error(`An agent is working in ${running}. Try again when it’s done. Nothing was changed.`);
+    for (const w of project.workspaces) if (w.path === project.root) bench(s)?.closeTerminals(w.id);
+    s.shareService.unwatchUnder(project.root);
+    await closePreviews();
     const moved = await c.manager.moveToDevDrive(projectId);
     await c.refresh();
     return moved;
@@ -628,6 +640,7 @@ export const HANDLERS = {
   ...REVENUECAT_HANDLERS,
   ...SUPPORT_HANDLERS,
   ...TELEMETRY_HANDLERS,
+  ...CHROME_ACCESS_HANDLERS,
   ...ACP_HANDLERS,
   ...TRACES_HANDLERS,
   ...STATS_HANDLERS,

@@ -112,6 +112,7 @@ export function setup(deps: Partial<SentinelsDeps> & { readonly reply?: (a: Aske
     notify: (e) => void notices.push(e),
     home: '/home/me',
     tickMs: 0,
+    wakeSettleMs: 0,
     ...deps,
   });
   return { store, sentinels, notices, ...c, ...p, ran: sh.ran };

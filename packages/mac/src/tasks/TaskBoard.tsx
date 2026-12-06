@@ -1,7 +1,7 @@
 import { type CSSProperties, type PointerEvent as ReactPointerEvent, type ReactNode, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { AnimatePresence, animate, frame as nextFrame, motion, useMotionValue, useReducedMotion } from 'motion/react';
-import { type Issue, PRIORITY_INFO, STATUS_INFO, type Stage, byRank, isEpic, stageOf } from '@beluga/core/board/model.js';
+import { type Issue, STATUS_INFO, type Stage, isEpic, stageOf } from '@beluga/core/board/model.js';
 import { type ActionItem, ActionsContext } from '../components/SpecMenu.js';
 import { Lifted, useLean } from '../components/Lifted.js';
 import { Icon } from '../components/Icon.js';
@@ -15,7 +15,7 @@ import { AssigneeMark, PriorityIcon, StatusIcon, assigneeWords } from './marks.j
 import { AssigneePicker } from './pickers.js';
 import { ArchiveDoneButton, EpicBar, IssueMeta, OnItLine, PrivateMark, useIssueMenu } from './parts.js';
 import { WaitingMark } from '../team/Team.js';
-import { isSolo } from './tasks-model.js';
+import { type TaskSort, isSolo, taskOrder } from './tasks-model.js';
 import { useVisitingFrom } from './boards.js';
 import { taskDropProps } from './use-task-drop.js';
 import { revealing, tuckOrder, useBoard, useSelf, useSelfId, useTaskActions, useTucking } from './use-tasks.js';
@@ -87,10 +87,11 @@ function sideScroller(el: HTMLElement): HTMLElement {
   return el;
 }
 
-const order = (a: Issue, b: Issue): number => byRank(a, b) || PRIORITY_INFO[a.priority].rank - PRIORITY_INFO[b.priority].rank;
-
-/** `stages`: the columns this scope shows, of the board's `pipeline`; `projectId`: the board shown; `repo`: the one repo you're looking at on a board of several (new tasks run there). */
-export function TaskBoard({ issues, stages, pipeline, projectId, repo }: { issues: readonly Issue[]; stages: readonly Stage[]; pipeline: readonly Stage[]; projectId?: string; repo?: string }) {
+/**
+ * `stages`: the columns this scope shows, of the board's `pipeline`; `projectId`: the board shown; `repo`: the one repo you're looking at on a board of several (new tasks run there);
+ * `sort`: the order inside a column ('default' is the drag order).
+ */
+export function TaskBoard({ issues, stages, pipeline, projectId, repo, sort = 'default' }: { issues: readonly Issue[]; stages: readonly Stage[]; pipeline: readonly Stage[]; projectId?: string; repo?: string; sort?: TaskSort }) {
   const statuses = useMemo(() => stages.map((s) => s.id), [stages]);
   const byId = useMemo(() => new Map(pipeline.map((s) => [s.id, s])), [pipeline]);
   const columnOf = useCallback((i: Issue): string => stageOf(i, pipeline).id, [pipeline]);
@@ -119,6 +120,7 @@ export function TaskBoard({ issues, stages, pipeline, projectId, repo }: { issue
   // A column whose cards didn't change keeps its list, so it doesn't render again.
   const previous = useRef(new Map<string, Issue[]>());
   const columns = useMemo(() => {
+    const order = taskOrder(sort, 'board');
     const cols = statuses.map((status) => ({ status, items: issues.filter((i) => columnOf(i) === status && i.id !== pending?.id && i.id !== landed?.issue.id).sort(order) }));
     const moved = pending && issues.find((i) => i.id === pending.id);
     const into = moved && cols.find((c) => c.status === pending.status);
@@ -129,7 +131,7 @@ export function TaskBoard({ issues, stages, pipeline, projectId, repo }: { issue
     });
     previous.current = new Map(kept.map((c) => [c.status, c.items]));
     return kept;
-  }, [issues, statuses, pending, landed, columnOf]);
+  }, [issues, statuses, pending, landed, columnOf, sort]);
   const folded = useMemo(() => foldedAround(pipeline.map((s) => s.id), statuses), [pipeline, statuses]);
   // What every card needs from the store, read here once: a card itself subscribes to nothing, so a change elsewhere doesn't render them all.
   const board = useBoard();

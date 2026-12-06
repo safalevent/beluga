@@ -233,3 +233,12 @@ a.chip:hover {
   padding: 0 3px 0 2px;
   gap: 2px;
 }
+
+/* A command or skill picked from the / list, at the start of the box (BLG-1187): its "/name" in a
+   chip over the room of "/name " (no icon, so even a short name fits whole), leaving a hair of
+   the space after it so the next word doesn't touch it. */
+.chipFace.commandChip {
+  right: 2px;
+  padding: 0 3px 0 2px;
+  color: var(--accent);
+}

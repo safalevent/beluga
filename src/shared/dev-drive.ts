@@ -2,7 +2,7 @@ import { hasDevDrives } from './copy-choice.js';
 import { formatBytes } from './format.js';
 
 /**
- * A Dev Drive Beluga makes itself (B2-34): what it would do on this computer, decided from the
+ * A Dev Drive Beluga makes itself: what it would do on this computer, decided from the
  * drives it has. Types, words and the decision only: browser-safe, the Mac shows them.
  */
 

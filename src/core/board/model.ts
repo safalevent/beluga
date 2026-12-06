@@ -30,7 +30,7 @@ export const STATUS_INFO: Readonly<Record<IssueStatus, { readonly label: string;
 export const isOpen = (status: IssueStatus): boolean => STATUS_INFO[status].open;
 
 /**
- * A stage of a board's pipeline (B2-12): a column with its own name, standing on one status. A
+ * A stage of a board's pipeline: a column with its own name, standing on one status. A
  * board not synced with a tracker can have its own pipeline (add, rename, reorder, remove stages);
  * Beluga's moves still go by status, so a task it moves lands in the first stage of that status.
  * The built-in pipeline is one stage per status, each stage's id its status.
@@ -44,6 +44,8 @@ export interface Stage {
 
 export const MAX_STAGES = 16;
 export const MAX_STAGE_NAME = 32;
+/** An added stage's id (a built-in stage's is its status). */
+export const STAGE_ID = /^st_[A-Za-z0-9_-]{1,30}$/;
 
 /** Statuses Beluga moves tasks into by itself (starting, review, merging, canceling): a pipeline keeps a stage for each. */
 export const NEEDED_STATUSES: readonly IssueStatus[] = ['todo', 'in_progress', 'in_review', 'done', 'canceled'];
@@ -61,9 +63,6 @@ export function stagesOf(board: Pick<BoardState, 'projects' | 'sync'>, boardId: 
   const own = board.projects[boardId]?.pipeline;
   return own?.length ? own : DEFAULT_STAGES;
 }
-
-/** Whether a board uses a pipeline of its own. */
-export const hasOwnPipeline = (board: Pick<BoardState, 'projects' | 'sync'>, boardId: string): boolean => stagesOf(board, boardId) !== DEFAULT_STAGES;
 
 /** The stage a task is in: the one it was put in (while its status still matches), else its status's first. */
 export function stageOf(issue: Pick<Issue, 'status' | 'stage'>, stages: readonly Stage[]): Stage {
@@ -275,7 +274,7 @@ export interface Issue {
   /** Made from a description: Claude is writing its title and goal (the first line stands in meanwhile). */
   readonly drafting?: boolean;
   readonly status: IssueStatus;
-  /** Its stage on a pipeline of the board's own (B2-12), when not its status's first stage. */
+  /** Its stage on a pipeline of the board's own, when not its status's first stage. */
   readonly stage?: string;
   readonly priority: Priority;
   readonly labels: readonly string[];
@@ -444,7 +443,7 @@ export interface BoardProject {
   readonly name?: string;
   /** The repos it covers (project ids): a repo's own board covers its repo first, then these. */
   readonly repos?: readonly string[];
-  /** Its own pipeline (B2-12); left out: the built-in one. Ignored while the board syncs with a tracker. */
+  /** Its own pipeline; left out: the built-in one. Ignored while the board syncs with a tracker. */
   readonly pipeline?: readonly Stage[];
   /** A Plastic project's finished tasks go to a Plastic code review instead of merging (left out: they merge). */
   readonly plasticFinish?: 'review';

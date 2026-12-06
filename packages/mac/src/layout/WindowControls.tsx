@@ -1,6 +1,5 @@
 import { useEffect, useState } from 'react';
-import { inApp } from '../lib/boot.js';
-import { keyPlatform } from '../lib/shortcuts-model.js';
+import { windowsApp } from '../lib/boot.js';
 import s from './WindowControls.module.css';
 
 const win = () => import('@tauri-apps/api/window').then((m) => m.getCurrentWindow());
@@ -12,14 +11,23 @@ const win = () => import('@tauri-apps/api/window').then((m) => m.getCurrentWindo
  * title bar, and a browser its tab: there this shows nothing.
  */
 export function WindowControls() {
-  const shown = inApp() && keyPlatform() === 'windows';
+  const shown = windowsApp();
   const [max, setMax] = useState(false);
   useEffect(() => {
     if (!shown) return;
     const read = (): void => void win().then((w) => w.isMaximized()).then(setMax).catch(() => undefined);
     read();
-    window.addEventListener('resize', read);
-    return () => window.removeEventListener('resize', read);
+    // Once the size settles, not on every frame of a drag.
+    let wait: ReturnType<typeof setTimeout> | undefined;
+    const settle = (): void => {
+      clearTimeout(wait);
+      wait = setTimeout(read, 150);
+    };
+    window.addEventListener('resize', settle);
+    return () => {
+      clearTimeout(wait);
+      window.removeEventListener('resize', settle);
+    };
   }, [shown]);
   if (!shown) return null;
   const run = (act: 'minimize' | 'toggleMaximize' | 'close') => (): void => void win().then((w) => w[act]()).catch(() => undefined);

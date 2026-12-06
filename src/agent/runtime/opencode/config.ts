@@ -62,8 +62,15 @@ export interface RunConfigOptions {
 export function runConfig(resolved: ResolvedConfig | undefined, opts: RunConfigOptions = {}): Record<string, unknown> {
   const names = new Set<string>([...BUILT_IN_AGENTS, ...Object.keys(resolved?.agent ?? {}), ...Object.keys(resolved?.mode ?? {})]);
   const top = resolved?.permission;
-  // An agent's own rules win over the top-level ones, so a top-level deny is carried into each.
-  const denied = top && typeof top === 'object' ? Object.fromEntries(Object.entries(top).filter(([, v]) => v === 'deny')) : {};
+  // An agent's own rules win over the top-level ones, so a top-level deny (a whole tool or a pattern) is carried into each.
+  const denied: Record<string, PermissionValue> = {};
+  if (top && typeof top === 'object') {
+    for (const [k, v] of Object.entries(top)) {
+      const patterns = v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).filter(([, a]) => a === 'deny')) : {};
+      if (v === 'deny') denied[k] = v;
+      else if (Object.keys(patterns).length) denied[k] = patterns;
+    }
+  }
   const own = (name: string): Permission | undefined => {
     const p = resolved?.agent?.[name]?.permission ?? resolved?.mode?.[name]?.permission;
     return p === 'deny' ? p : { ...denied, ...(p && typeof p === 'object' ? p : {}) };
@@ -98,6 +105,7 @@ export function configContent(beluga: Record<string, unknown>, yours: string | u
   try {
     own = yours ? JSON.parse(yours) : undefined;
   } catch {
+    console.warn('OPENCODE_CONFIG_CONTENT isn’t JSON, so Beluga’s run leaves it out.');
     own = undefined;
   }
   return JSON.stringify(isObject(own) ? merged(own, beluga) : beluga);
@@ -109,7 +117,8 @@ function merged(base: Record<string, unknown>, over: Record<string, unknown>): R
   const out = { ...base };
   for (const [k, v] of Object.entries(over)) {
     const b = out[k];
-    out[k] = isObject(b) && isObject(v) ? merged(b, v) : Array.isArray(b) && Array.isArray(v) ? [...new Set([...b, ...v])] : v;
+    // Beluga's permissions replace yours whole: a rule of yours it doesn't list would go unasked.
+    out[k] = k === 'permission' ? v : isObject(b) && isObject(v) ? merged(b, v) : k === 'instructions' && Array.isArray(b) && Array.isArray(v) ? [...new Set([...b, ...v])] : v;
   }
   return out;
 }

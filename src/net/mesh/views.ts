@@ -232,6 +232,10 @@ export interface LiveClaude {
   readonly since: number;
   /** Which agent (BLG-498: its mark); an older Mac's leaves it out: Claude. */
   readonly agent?: AgentRef;
+  /** BLG-1191: what it's doing now, in a few words ("Running a command"; shared/live-step.ts). An older Mac's leaves it out. */
+  readonly step?: string;
+  /** BLG-1191: how many steps it has taken so far. */
+  readonly steps?: number;
 }
 
 export interface NetworkState extends NetworkSummary {

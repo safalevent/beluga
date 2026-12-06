@@ -14,6 +14,12 @@ import type { AgentId, AgentPick, ChatControl, QuestionRef, RunReceipt, RunSnaps
 const WS_PREFIX = 'ws:';
 const RUNS_KEPT = 1000;
 const NOT_YOURS = 'The run in this chat is not one this agent asked for, so it cannot stop it.';
+export const CLAUDE = 'claude';
+const MODELS_SHOWN = 12;
+
+interface ModelValue {
+  readonly value: string;
+}
 
 /** The control port over a daemon's session. Each run goes as `ext:<grant id>`: its own grant and name. */
 export function sessionControl(session: Session, opts: { readonly runCap?: (agentId: string) => number; readonly modelsOf?: (runtime: string) => Promise<readonly ModelValue[] | undefined> } = {}): ChatControl {
@@ -41,7 +47,7 @@ export function sessionControl(session: Session, opts: { readonly runCap?: (agen
     if (session.host.externalLevel(externalRequester(by.id)) === 'blocked') throw new ToolRefusal('grant_gone', "This agent's grant has ended.");
   };
 
-  const deliver = (by: AgentId, chatId: string, message: string, mode: ExternalSendMode): RunReceipt => {
+  const deliver = (by: AgentId, chatId: string, message: string, mode: ExternalSendMode, pick: AgentPick = {}): RunReceipt => {
     needLive(by);
     const channel = channelOf(chatId);
     needAllowedRuntime(session.host.externalLevel(externalRequester(by.id)), session.workspaces?.agentIn(channel)?.runtime ?? session.agentRef.runtime);
@@ -52,6 +58,7 @@ export function sessionControl(session: Session, opts: { readonly runCap?: (agen
     // Before anything is posted: a refused restart leaves no message behind.
     if (mode === 'restart' && !session.host.mayRestartExternal(externalRequester(by.id), channel)) throw new ToolRefusal('not_interruptible', NOT_YOURS);
     const runId = randomUUID();
+    applyPick(chatId, pick);
     session.workspaces?.ensureLoaded(chatId);
     session.sendChat(message, false, channel, runId, mode === 'steer' && session.host.runningIn(channel), false, { id: by.id, name: by.name, creationSource: 'mcp' });
     const delivery = session.host.runExternal(externalRequester(by.id), channel, message, { requestId: runId, mode });
@@ -75,6 +82,7 @@ export function sessionControl(session: Session, opts: { readonly runCap?: (agen
       const ctl = session.workspaces;
       if (!ctl) throw new Error('This Beluga has no projects.');
       needLive(by);
+      if (strategy === 'existing_worktree' && !(chatId && ctl.manager.find(chatId))) throw new ToolRefusal('not_found', 'No such chat.');
       const pick = { ...(model ? { model } : {}), ...(effort ? { effort } : {}) };
       // Before anything is made: a wrong model leaves no worktree behind.
       await checkPick(pick, strategy === 'existing_worktree' && chatId ? ctl.agentIn(channelOf(chatId))?.runtime : runtime);
@@ -98,18 +106,16 @@ export function sessionControl(session: Session, opts: { readonly runCap?: (agen
         ctl.manager.setStartedBy(id, { id: by.id, name: by.name });
         if (agent && strategy === 'root') ctl.manager.setAgent(id, agent);
       }
-      applyPick(id, pick);
       if (made) await ctl.refresh();
-      return { chatId: id, ...deliver(by, id, message, 'auto') };
+      return { chatId: id, ...deliver(by, id, message, 'auto', pick) };
     },
-    send: async ({ by, chatId, message, mode }) => deliver(by, chatId, message, mode),
+    send: async ({ by, chatId, message, mode, model, effort }) => deliver(by, chatId, message, mode, { ...(model ? { model } : {}), ...(effort ? { effort } : {}) }),
     run: (chatId, runId) => snapshot(session, channelOf(chatId), runId),
     interrupt: (by, chatId) => session.host.interruptExternal(externalRequester(by.id), channelOf(chatId)),
     rename: (chatId, name) => session.workspaces?.renameChat(chatId, name) ?? Promise.resolve(),
     startedBy: (chatId) => session.workspaces?.manager.find(chatId)?.startedByAgent?.id,
     questions: (agentId) => open().filter((q) => runsBy.get(q.runId) === agentId),
     checkPick,
-    applyPick,
     answerQuestion: (agentId, questionId, answers) => {
       const question = open().find((q) => q.id === questionId && runsBy.get(q.runId) === agentId);
       if (!question) return false;
@@ -154,18 +160,13 @@ function statusOf(run: Extract<LogItem, { type: 'agent' }>): RunSnapshot['status
   }
 }
 
-interface ModelValue {
-  readonly value: string;
-}
-
-const CLAUDE = 'claude';
-const MODELS_SHOWN = 12;
-
 /**
  * A model the runtime lists. Claude Code also takes a full model id (claude-opus-5-5). A runtime that
- * lists none (Claude Code not asked yet) can't be checked: its own run says if the model is wrong.
+ * lists none (Claude Code not asked yet) can't be checked: its own run says if the model is wrong, but
+ * it still has to look like a model id, as it goes to the runtime.
  */
 export function modelFits(model: string, runtime: string, known: readonly ModelValue[]): boolean {
-  if (!known.length || known.some((m) => m.value === model)) return true;
+  if (known.some((m) => m.value === model)) return true;
+  if (!known.length) return /^[A-Za-z0-9._:[\]/-]+$/.test(model);
   return runtime === CLAUDE && /^claude-[a-z0-9.-]+(\[1m\])?$/.test(model);
 }

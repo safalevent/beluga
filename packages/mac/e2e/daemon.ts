@@ -110,7 +110,7 @@ export async function startDemo({ home, claude, port, linkMs = 0 }: { home: stri
     env: {
       ...process.env,
       TMPDIR: `${tmp}/`,
-      // Run from inside the Windows app, this is inherited: with no input, the daemon would stop at once.
+      // The daemon stops when its input ends; a parent that passes this setting on would stop it at once, so it is cleared.
       BELUGA_STOP_ON_INPUT_END: '',
       ...both({ HOME: home, CLAUDE_HOME: claude, GH: path.join(import.meta.dirname, 'fake-gh.mjs'), TAILSCALE: path.join(import.meta.dirname, 'fake-tailscale.mjs'), WEB_PORT: '0', FAKE_GH: path.join(home, 'fake-gh.json'), DEMO_PACE: process.env.E2E_DEMO_PACE ?? '0.3', ALLOW_ORIGINS: `http://localhost:${port}`, NETWORK: '', DEMO_LINK_MS: String(linkMs), EXTERNAL_PORT: '0' }),
     },

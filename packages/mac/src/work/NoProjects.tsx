@@ -24,7 +24,7 @@ export function ProjectsLoading({ icon, pending }: { icon: IconName; pending?: b
  * A Work page before any project is added: what it needs, and the button that adds one (the
  * sidebar's own "Add a project…"). While the projects are still loading, it says that instead.
  */
-export function NoProjects({ icon, detail }: { icon: IconName; detail: string }) {
+export function NoProjects({ icon, detail, also }: { icon: IconName; detail: string; /** A second way on that needs no project (a plan of its own, BLG-37). */ also?: { readonly label: string; readonly onClick: () => void } }) {
   const actions = useActions();
   const projects = useProjectsState();
   if (projects === 'loading' || projects === 'pending') return <ProjectsLoading icon={icon} pending={projects === 'pending'} />;
@@ -38,6 +38,11 @@ export function NoProjects({ icon, detail }: { icon: IconName; detail: string })
           <Button size="large" variant="primary" icon="plus" onClick={() => actions.run({ type: 'add_project' })}>
             Add a Project…
           </Button>
+          {also ? (
+            <Button size="large" onClick={also.onClick}>
+              {also.label}
+            </Button>
+          ) : null}
         </EmptyActions>
       }
     />

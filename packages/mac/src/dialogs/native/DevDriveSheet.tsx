@@ -18,7 +18,7 @@ const SHOWN = 3;
  * What's a Dev Drive? (BLG-1062): for someone who's never heard of one. A picture first (today
  * each worktree is a whole copy; on a Dev Drive they share the main folder's space), in this
  * project's own sizes, then what happens in three steps and what it needs. Beluga does it itself
- * (B2-34): Make a Dev Drive (Windows asks for an administrator once), then Move the project to it;
+ *: Make a Dev Drive (Windows asks for an administrator's approval once), then Move the project to it;
  * with a Dev Drive already there, only the move. Optional: Keep Separate Copies changes nothing.
  */
 export function DevDriveSheet({ projectId, close, back }: { projectId: string; close: () => void; back: () => void }) {
@@ -33,7 +33,7 @@ export function DevDriveSheet({ projectId, close, back }: { projectId: string; c
     let alive = true;
     api.projects.devDrivePlan(projectId).then(
       (p) => alive && p && setPlan(p),
-      () => undefined,
+      (err: unknown) => alive && setPlan({ kind: 'cant', why: err instanceof Error ? err.message : String(err) }),
     );
     return () => {
       alive = false;
@@ -49,8 +49,8 @@ export function DevDriveSheet({ projectId, close, back }: { projectId: string; c
   const steps: ReadonlyArray<readonly [string, string]> = [
     drive
       ? [`You have a Dev Drive: ${drive}`, `It has ${formatBytes(plan?.kind === 'use' ? plan.freeBytes : 0)} free. Nothing new is made.`]
-      : ['Beluga makes the Dev Drive.', `Windows asks for an administrator once. It’s a file on ${plan?.kind === 'make' ? `${plan.host.slice(0, 2)}, shown as drive ${plan.letter}: and up to ${formatBytes(plan.sizeBytes)}` : 'a disk you have now'}: no new hardware, and nothing on your disks is erased.`],
-    [`Beluga moves ${project.name} onto it.`, 'It copies the project, checks every file, and leaves a link at its old place, so your editor, your engine and Beluga still find it there. The old copy goes to the Recycle Bin. Close the project’s editor and engine first.'],
+      : ['Beluga makes the Dev Drive.', `Windows asks for an administrator’s approval once. It’s a file on ${plan?.kind === 'make' ? `${plan.host.slice(0, 2)}, shown as drive ${plan.letter}: and up to ${formatBytes(plan.sizeBytes)}` : 'a disk you have now'}: no new hardware, and nothing on your disks is erased.`],
+    [`Beluga moves ${project.name} onto it.`, 'It copies the project, checks every file, and leaves a link at its old place, so your editor, your engine and Beluga still find it there. The old copy goes to the Recycle Bin. If it’s too big for the bin, it stays next to the project for you to delete. Close the project’s editor and engine first.'],
     ['New worktrees are instant.', 'Nothing else changes in how you work.'],
   ];
 
@@ -72,7 +72,7 @@ export function DevDriveSheet({ projectId, close, back }: { projectId: string; c
         const moved = await api.projects.moveToDevDrive(projectId);
         if (!moved) return;
         close();
-        toast(client, `${project.name} is on your Dev Drive now, and still where you knew it. New worktrees are instant${moved.leftover ? `. Its old copy is at ${moved.leftover}: delete it when you like` : ''}`, 'success');
+        toast(client, `${project.name} is on your Dev Drive now. It opens from the same place as before. New worktrees are instant${moved.leftover ? `. Its old copy is at ${moved.leftover}. Delete it once you’ve checked nothing is missing` : ''}`, 'success');
       }}
       footer={
         <span className={s.others}>
@@ -182,7 +182,7 @@ export function DevDriveSheet({ projectId, close, back }: { projectId: string; c
       </div>
       <p className={s.needs}>
         <Icon name="info" size={12} />
-        <span>{plan?.kind === 'cant' ? plan.why : 'It needs Windows 11, an administrator once, and 60 GB or more free on a drive (the Dev Drive only fills up as files go on it).'}</span>
+        <span>{plan?.kind === 'cant' ? plan.why : 'It needs Windows 11, an administrator’s approval once, and 60 GB or more free on a drive (the Dev Drive only fills up as files go on it).'}</span>
       </p>
       </div>
     </FormSheet>

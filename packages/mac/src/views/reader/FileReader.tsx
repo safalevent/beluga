@@ -223,7 +223,7 @@ export function FileContent({ viewer, variant, mode, onMode, wrap, onOpenInEdito
       ) : markdown && mode === 'rendered' ? (
         <MarkdownDoc text={content} at={viewer} variant={variant} {...(nav ? { nav } : {})} />
       ) : (
-        <div className={r.codeFile}>
+        <div className={cx(r.codeFile, 'selectable')}>
           <CodeLines text={json ?? content} lang={markdown ? 'markdown' : langOf(viewer.path)} numbers wrap={wrap || variant === 'panel'} />
         </div>
       )}

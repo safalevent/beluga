@@ -89,13 +89,13 @@ export function openCode(bin: string, args: readonly string[], timeout = MODELS_
   });
 }
 
-/** OpenCode 2's models. Its background service, just started, answers with none for a few seconds, so an empty answer is asked again. */
-async function apiModels(bin: string, tries = 4): Promise<OpenCodeModelChoice[] | undefined> {
-  const out = await openCode(bin, ['api', 'get', '/api/model']);
+/** OpenCode 2's models. Its background service, just started, answers with none (or fails) for a few seconds, so it is asked again. */
+export async function apiModels(bin: string, ask = openCode, wait = (ms: number) => new Promise((r) => setTimeout(r, ms)), tries = 4): Promise<OpenCodeModelChoice[] | undefined> {
+  const out = await ask(bin, ['api', 'get', '/api/model']);
   const models = out === undefined ? undefined : parseApiModels(out);
-  if (models?.length !== 0 || tries <= 1) return models;
-  await new Promise((r) => setTimeout(r, 2_000));
-  return apiModels(bin, tries - 1);
+  if (models?.length || tries <= 1) return models;
+  await wait(2_000);
+  return apiModels(bin, ask, wait, tries - 1);
 }
 
 /** The models your OpenCode offers (every provider you've set up, its free ones too); kept a minute. */

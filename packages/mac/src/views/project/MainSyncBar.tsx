@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { FETCH_EVERY_DEFAULT, fetchNowTip } from '@beluga/shared/background-fetch.js';
 import { activityOf } from '@beluga/ui/workspace-models.js';
 import type { PushMainOutcome } from '@beluga/workspaces/push-main.js';
 import type { StashUpdateOutcome, UpdateOutcome } from '@beluga/workspaces/sync.js';
@@ -63,6 +64,7 @@ export function MainSyncBar({ project, line }: { project: Project; line: MainLin
   const now = useNow(30_000);
   const claude = useClaudeUpdating(project);
   const branch = line.branch ?? 'main';
+  const fetchEvery = useApp((st) => st.prefs.fetchEvery ?? FETCH_EVERY_DEFAULT);
 
   // Opening the home fetches when the last fetch is a few minutes old (quietly).
   useEffect(() => {
@@ -248,7 +250,7 @@ export function MainSyncBar({ project, line }: { project: Project; line: MainLin
           </Tip>
         ) : null}
         {sync.upstream ? (
-          <Tip label={`Fetch ${sync.remote ?? 'origin'} now (Beluga also fetches quietly every 15 minutes)`}>
+          <Tip label={fetchNowTip(sync.remote ?? 'origin', fetchEvery)}>
             <Button size="small" variant="quiet" icon="refresh" className={cx(sync.fetching && s.spinning)} disabled={sync.fetching} onClick={fetchNow}>
               Fetch
             </Button>

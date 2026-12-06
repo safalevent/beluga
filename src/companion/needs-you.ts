@@ -69,6 +69,8 @@ function approvalItem(state: DomainState, a: Approval): NeedsYou {
       { label: a.kind === 'chain' ? 'Stop' : 'Decline', tone: 'danger', method: 'host.answerApproval', args: ['no', a.id] },
       // A friend's request for a secret is asked each time: no Always.
       ...(a.once ? [] : [{ label: 'Always', tone: 'plain' as const, method: 'host.answerApproval', args: ['always', a.id] }]),
+      // Your agent's Chrome in a project: Always for that project (a .env card keeps its Always on the Mac).
+      ...(a.once && a.project && a.kind === 'tool' ? [{ label: `Always for ${clip(a.project, 60)}`, tone: 'plain' as const, method: 'host.answerApproval', args: ['project', a.id] }] : []),
     ],
   };
 }

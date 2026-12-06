@@ -38,20 +38,20 @@ describe('namingFor', () => {
   });
 });
 
-describe('task worktree names (B2-3)', () => {
-  const task = { key: 'B2-3', title: 'Name worktrees to fit Plastic' };
+describe('task worktree names', () => {
+  const task = { key: 'BLG-3', title: 'Name worktrees to fit Plastic' };
 
   it('without a rule are the key and the first title words, as before', () => {
-    expect(slugify(taskNameText(undefined, task))).toBe('b2-3-name-worktrees-fit');
+    expect(slugify(taskNameText(undefined, task))).toBe('blg-3-name-worktrees-fit');
   });
 
   it('on a Plastic project are the key alone, unless the project has a rule', () => {
-    expect(slugify(taskNameText(undefined, task, true))).toBe('b2-3');
-    expect(slugify(taskNameText('{key} {title}', task, true))).toBe('b2-3-name-worktrees-fit');
+    expect(slugify(taskNameText(undefined, task, true))).toBe('blg-3');
+    expect(slugify(taskNameText('{key} {title}', task, true))).toBe('blg-3-name-worktrees-fit');
   });
 
   it("follow the project's rule, yours over the team's, and Settings have none", () => {
-    expect(slugify(taskNameText('task {key}', task))).toBe('task-b2-3');
+    expect(slugify(taskNameText('task {key}', task))).toBe('task-blg-3');
     const prefs = { projectNaming: { app: { taskName: '{key}' } } };
     expect(namingFor(prefs, { name: 'app', scripts: { naming: { taskName: '{title}' } } }).taskName).toEqual({ value: '{key}', source: 'yours' });
     expect(namingFor({}, { name: 'app', scripts: { naming: { taskName: '{title}' } } }).taskName).toEqual({ value: '{title}', source: 'team' });

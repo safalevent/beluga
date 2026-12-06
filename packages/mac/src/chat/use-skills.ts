@@ -8,15 +8,20 @@ const cache = new Map<string, { at: number; skills: readonly ClaudeSkill[] }>();
 
 /**
  * Load skills and custom commands for the / list when `want` is true.
- * A new chat reads skills from its folder before a conversation exists.
+ * A new chat or a new worktree reads skills from its folder before a conversation exists;
+ * a box outside any conversation (the project home) passes its folder as `dir`.
  */
-export function useSkills(channel: string, want: boolean): readonly ClaudeSkill[] {
+export function useSkills(conversation: string, want: boolean, dir?: string): readonly ClaudeSkill[] {
   const api = useApi();
-  const draftDir = useApp((state) => {
-    if (state.view.kind !== 'draft') return undefined;
+  const channel = dir ? 'draft' : conversation;
+  const viewDir = useApp((state) => {
     const view = state.view;
-    return (view.projectId === 'chats' ? view.dir : state.projects.find((p) => p.id === view.projectId)?.root) || null;
+    if (view.kind === 'draft') return (view.projectId === 'chats' ? view.dir : state.projects.find((p) => p.id === view.projectId)?.root) || null;
+    // A new worktree starts as a copy of the main folder: its skills are the project's.
+    if (view.kind === 'draft_worktree') return state.projects.find((p) => p.id === view.projectId)?.root || null;
+    return undefined;
   });
+  const draftDir = dir ?? viewDir;
   // Each computer's own list (BLG-784).
   const key = useScopedKey(channel === 'draft' ? JSON.stringify([channel, draftDir]) : channel);
   const [skills, setSkills] = useState<readonly ClaudeSkill[]>(() => cache.get(key)?.skills ?? []);

@@ -9,7 +9,7 @@ import { z } from 'zod';
  * ignores what it doesn't know. A breaking change bumps the major, and the Mac keeps answering the
  * previous major for a release.
  */
-export const COMPANION_PROTO = { major: 1, minor: 61 } as const;
+export const COMPANION_PROTO = { major: 1, minor: 63 } as const;
 
 /**
  * What came in which minor, for a phone talking to an older Mac: it subscribes to a topic (and
@@ -163,6 +163,11 @@ export const COMPANION_PROTO = { major: 1, minor: 61 } as const;
  * 1.61: a plan's task says who works it (`PlanTaskView.agent`, `agentAtWork`), as the Mac's task
  * cards do: its worktree's agent once it's at work, else who will. An older Mac sends neither; an
  * older phone shows neither.
+ * 1.62 (BLG-1185): a plan across projects: the project a task runs in when it isn't the plan's own
+ * (`PlanTaskView.project`, its name only), and each project's pull request (`PlanView.prs`). An older
+ * Mac sends neither; an older phone shows neither.
+ * 1.63 (BLG-1191): whose agent is answering in a chat and what it's doing now, in a few words made
+ * from its tool's name only (`ChatView.answering`). An older Mac leaves it out; an older phone drops it.
  */
 export const SINCE = { tasks: 4, openOnMac: 4, icon: 4, merge: 4, draftTask: 4, viewFetch: 4, assistant: 5, askModes: 5, files: 7, terminal: 7, branchSteps: 8, subAgent: 10, gone: 11, worktreePhotos: 12, keepAwake: 13, awayBeat: 13, macChats: 14, voice: 16, control: 17, video: 18, proof: 19, sentinel: 21, dashboard: 22, sentinelChat: 23, severalTasks: 24, documents: 25, widgets: 26, forget: 27, dismiss: 27, editPrompt: 28, docRefs: 29, keptData: 29, chatEdits: 30, agentPicker: 32, providers: 33, dialogues: 34, workAgents: 35, terminalView: 36, reactions: 41, cancelSteer: 43, triage: 44, draftReview: 45, threads: 47, threadAgents: 47, seen: 48, computers: 49, externalAgents: 50, chatLinks: 51, chatOrigin: 52, queuedOrigin: 53, telemetry: 54, sharedMark: 55, chatSchedules: 57, autopilot: 58, planRoles: 58 } as const;
 
@@ -787,6 +792,8 @@ export const PlanTaskView = z.object({
   agent: AgentRefView.optional(),
   /** 1.61: `agent` is at work on it now (its worktree's), not only the one it will start on. */
   agentAtWork: z.boolean().optional(),
+  /** 1.62: the project it runs in, by name, when it isn't the plan's own (a plan across projects). */
+  project: z.string().max(80).optional(),
 });
 export type PlanTaskView = z.infer<typeof PlanTaskView>;
 /** How a plan runs (1.5): Step by Step (you start each task), Check-ins (waits at each milestone), Autopilot. */
@@ -828,6 +835,8 @@ export const PlanView = z.object({
   planner: AgentRefView.optional(),
   checker: AgentRefView.optional(),
   fullAuto: z.boolean().optional(),
+  /** 1.62: a plan across projects: each project's pull request (by project name), or that it's in main there. */
+  prs: z.array(z.object({ project: z.string().max(80), number: z.number().int().optional(), state: z.string().max(20), url: z.string().max(400).optional() })).max(20).optional(),
   /** 1.45 (BLG-772): what the plan has decided, in order (a replaced one marked), and its draft's review before approval. */
   decisions: z.array(z.object({ text: z.string().max(1000), replaced: z.boolean().optional() })).max(60).optional(),
   review: z
@@ -879,7 +888,7 @@ export const TaskSummary = z.object({
   repo: z.string().max(200).optional(),
   /** The board it's on (its name), when listed on its repo's own board from another (1.37). */
   onBoard: z.string().max(200).optional(),
-  /** Its stage, when its board has a pipeline of its own and the stage isn't called as its status is (B2-12): "QA". */
+  /** Its stage, when its board has a pipeline of its own and the stage isn't called as its status is: "QA". */
   stage: z.string().max(40).optional(),
   /** Only you see it (BLG-501): it never reaches teammates, Linear or Jira. */
   private: z.literal(true).optional(),
@@ -1221,6 +1230,8 @@ export const ChatView = z.object({
   messages: z.array(ChatMessageView).max(200),
   more: z.boolean(),
   live: z.array(z.string().max(100)).max(20),
+  /** 1.63 (BLG-1191): agents answering here now: "Mege's agent", and what it's on ("Taking a screenshot · step 4"). */
+  answering: z.array(z.object({ who: z.string().max(100), step: z.string().max(100).optional() })).max(20).optional(),
   /** Who's in it, you first (1.2; older Macs leave it out). */
   members: z.array(ChatMemberView).max(200).optional(),
   /** 1.20 (BLG-210): what waits here: on you ("Waiting on you: …"), or on someone else; `task`: its card. */

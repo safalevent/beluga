@@ -27,3 +27,9 @@ export function fetchEveryWords(minutes: number): string {
   if (minutes % 60 === 0) return minutes === 60 ? 'Every hour' : `Every ${minutes / 60} hours`;
   return `Every ${minutes} minutes`;
 }
+
+/** The Fetch button's tooltip: what a click does, and how often Beluga fetches by itself (nothing about that when it never does). */
+export function fetchNowTip(remote: string, minutes: number): string {
+  if (minutes === 0) return `Fetch ${remote} now`;
+  return `Fetch ${remote} now (Beluga also fetches quietly ${fetchEveryWords(minutes).toLowerCase()})`;
+}

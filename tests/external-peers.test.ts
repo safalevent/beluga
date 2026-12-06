@@ -77,6 +77,7 @@ describe('the peer tools through the listener', () => {
     askPerson: vi.fn(() => `Task ${TASK} sent`),
     runOn: vi.fn(() => `Task ${TASK} sent`),
     getFile: vi.fn(() => `Task ${TASK} sent`),
+    messagePerson: vi.fn(() => 'Sent'),
     answerQuestion: vi.fn(() => 'Answered'),
     waitFor: vi.fn(async () => 'It is done'),
     check: vi.fn(() => 'It is done'),

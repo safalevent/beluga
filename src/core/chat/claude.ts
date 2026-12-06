@@ -4,7 +4,8 @@ import path from 'node:path';
 import { type AgentRef, CLAUDE_AGENT } from '../../protocol.js';
 import { agentLabel } from '../../shared/agent-label.js';
 import { readJson, writeJson } from '../../net/mesh/files.js';
-import type { Mesh } from '../../net/mesh/mesh.js';
+import type { LiveProgress, Mesh } from '../../net/mesh/mesh.js';
+import { liveStep } from '../../shared/live-step.js';
 import { asks } from '../../net/mesh/extras.js';
 import type { ChatFile, MessageView } from '../../net/mesh/views.js';
 import type { TrustLevel } from '../trust.js';
@@ -39,6 +40,8 @@ const FILES_WAIT_MS = 45_000;
 const KEEP_HANDLED = 1_000;
 /** "Still thinking" is said again this often (screens forget a Claude that went quiet). */
 const HEARTBEAT_MS = 60_000;
+/** A new step is told at most this often (BLG-1191); the latest one goes out when the wait ends. */
+export const STEP_EVERY_MS = 1_000;
 
 export interface ChatClaudeOptions {
   readonly mesh: Mesh;
@@ -53,7 +56,7 @@ export interface ChatClaudeOptions {
    * (agent-host runChat), its final answer back for the chat. Missing: they're answered like
    * anyone's, without tools.
    */
-  readonly act?: (conversation: string, prompt: string) => Promise<string>;
+  readonly act?: (conversation: string, prompt: string, onStep?: (stepLine: string) => void) => Promise<string>;
   /** Whether `act` can run now (default: yes). */
   readonly canAct?: () => boolean;
   readonly policy: () => ChatClaudePolicy;
@@ -64,7 +67,7 @@ export interface ChatClaudeOptions {
   /** Which agent answers (named on each answer; default: Claude). */
   readonly agent?: () => AgentRef;
   /** Your Claude started or stopped answering (the others hear it over the network). */
-  readonly onLive?: (conversation: string, id: string, state: 'thinking' | 'idle', agent: AgentRef) => void;
+  readonly onLive?: (conversation: string, id: string, state: 'thinking' | 'idle', agent: AgentRef, progress: LiveProgress) => void;
   /** Something you should know (your Claude couldn't answer). */
   readonly onProblem?: (conversation: string, text: string) => void;
   /**
@@ -181,10 +184,46 @@ export class ChatClaude {
     }
   }
 
-  private live(conversation: string, id: string, state: 'thinking' | 'idle'): void {
+  private live(conversation: string, id: string, state: 'thinking' | 'idle', progress: LiveProgress = {}): void {
     const agent = this.agentRef();
-    this.opts.mesh.sendLive(conversation, id, state, agent);
-    this.opts.onLive?.(conversation, id, state, agent);
+    const now = state === 'thinking' ? progress : {};
+    this.opts.mesh.sendLive(conversation, id, state, agent, now);
+    this.opts.onLive?.(conversation, id, state, agent, now);
+  }
+
+  /**
+   * A turn's steps as the chat hears them (BLG-1191): each one in a few words from its tool's name
+   * (shared/live-step.ts) with the count so far, told at most every STEP_EVERY_MS.
+   */
+  private stepsOf(conversation: string, id: string): { readonly onStep: (stepLine: string) => void; readonly now: () => LiveProgress; readonly stop: () => void } {
+    let progress: LiveProgress = {};
+    let told = 0;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let done = false;
+    const tell = (): void => {
+      timer = undefined;
+      if (done || this.stopped) return;
+      told = Date.now();
+      this.live(conversation, id, 'thinking', progress);
+    };
+    return {
+      onStep: (stepLine) => {
+        if (done) return;
+        progress = { step: liveStep(stepLine), steps: (progress.steps ?? 0) + 1 };
+        if (timer) return;
+        const wait = STEP_EVERY_MS - (Date.now() - told);
+        if (wait <= 0) tell();
+        else {
+          timer = setTimeout(tell, wait);
+          timer.unref?.();
+        }
+      },
+      now: () => progress,
+      stop: () => {
+        done = true;
+        if (timer) clearTimeout(timer);
+      },
+    };
   }
 
   private async run(job: Job): Promise<void> {
@@ -192,13 +231,14 @@ export class ChatClaude {
     const m = job.ask;
     const conversation = m.conversation;
     this.live(conversation, m.id, 'thinking');
-    const beat = setInterval(() => this.live(conversation, m.id, 'thinking'), HEARTBEAT_MS);
+    const steps = this.stepsOf(conversation, m.id);
+    const beat = setInterval(() => this.live(conversation, m.id, 'thinking', steps.now()), HEARTBEAT_MS);
     beat.unref?.();
     try {
       // You asked your own Claude: a real turn, with its tools (BLG-207). Anyone else: one answer, no tools.
       const acting = m.from === mesh.peerId && this.acts();
       const request = await this.request(m, job.abort.signal, acting);
-      const said = acting ? await this.opts.act!(conversation, `${request.system}\n\n${request.prompt}`) : await this.opts.answer!(request);
+      const said = acting ? await this.opts.act!(conversation, `${request.system}\n\n${request.prompt}`, steps.onStep) : await this.opts.answer!(request);
       const answer = typeof said === 'string' ? said : said.text;
       const by = (typeof said === 'string' ? undefined : said.agent) ?? this.agentRef();
       if (this.stopped || job.abort.signal.aborted) return;
@@ -212,6 +252,7 @@ export class ChatClaude {
       if (!this.stopped) this.opts.onProblem?.(conversation, `${agentLabel(this.agentRef(), undefined, true, { capital: true })} couldn’t answer ${m.mine ? 'you' : m.name}: ${err instanceof Error ? err.message : String(err)}`);
     } finally {
       clearInterval(beat);
+      steps.stop();
       if (!this.stopped) this.live(conversation, m.id, 'idle');
     }
   }
@@ -227,8 +268,9 @@ export class ChatClaude {
     const all = mesh.conversation(conversation);
     const about = [...all].reverse().find((m) => m.mine && !m.claude)?.id ?? all.at(-1)?.id ?? 'beluga';
     this.live(conversation, about, 'thinking');
+    const steps = this.stepsOf(conversation, about);
     void this.opts
-      .act(conversation, prompt)
+      .act(conversation, prompt, steps.onStep)
       .then((answer) => {
         if (this.stopped || !mesh.conversations().includes(conversation)) return;
         for (const part of splitAnswer(answer)) mesh.post(conversation, part, { claude: { for: about, agent: this.agentRef() } });
@@ -237,8 +279,23 @@ export class ChatClaude {
         if (!this.stopped) this.opts.onProblem?.(conversation, `${agentLabel(this.agentRef(), undefined, true, { capital: true })} couldn’t carry on: ${err instanceof Error ? err.message : String(err)}`);
       })
       .finally(() => {
+        steps.stop();
         if (!this.stopped) this.live(conversation, about, 'idle');
       });
+  }
+
+  /**
+   * A short message from your Claude that Beluga writes itself (BLG-1172: a worktree started from
+   * this chat finished, stopped, or waits for an answer). It goes in as your Claude's, under your
+   * latest message there; nothing runs for it.
+   */
+  report(conversation: string, text: string): boolean {
+    const { mesh } = this.opts;
+    if (this.stopped || !mesh.conversations().includes(conversation)) return false;
+    const all = mesh.conversation(conversation);
+    const about = [...all].reverse().find((m) => m.mine && !m.claude)?.id ?? all.at(-1)?.id ?? 'beluga';
+    for (const part of splitAnswer(text)) mesh.post(conversation, part, { claude: { for: about, agent: this.agentRef() } });
+    return true;
   }
 
   /** The history, the files and the question, as your Claude will read them. */

@@ -70,7 +70,9 @@ function applyInto(plan: Plan, board: Board, actors: ApplyActors, linked: Map<st
     if (!existing) {
       const made = board.create(
         {
-          projectId: plan.projectId,
+          // A task in another project sits on the plan's board and runs there (BLG-1183).
+          projectId: task.project ?? plan.projectId,
+          ...(task.project && task.project !== plan.projectId ? { board: plan.projectId } : {}),
           title: task.title,
           status: fresh,
           ...(assignee ? { assignee } : {}),
@@ -102,6 +104,8 @@ function applyInto(plan: Plan, board: Board, actors: ApplyActors, linked: Map<st
         ...(task.estimate && differs('estimate') ? { estimate: task.estimate } : {}),
         // Claude wrote the plan: its labels come from the project's set (and any the task already had).
         ...(task.labels && old && differs('labels') ? { labels: inPlanSet(board, existing, task.labels) } : {}),
+        // Moved to another project before it started: it runs there from now on (it stays on its board).
+        ...(notStarted && (task.project ?? plan.projectId) !== existing.projectId ? { projectId: task.project ?? plan.projectId } : {}),
         ...((notStarted && moved && existing.status !== fresh) || revived ? { status: fresh } : {}),
       },
       actors.by,

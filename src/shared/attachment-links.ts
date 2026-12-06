@@ -44,6 +44,8 @@ function imageOf(text: string, href: string): LinkedImage | undefined {
  */
 export function splitImages(text: string): { text: string; images: LinkedImage[] } {
   const found = [...text.matchAll(LINK)].flatMap((m) => {
+    // "![alt](klaud-attachment:…)" is a picture in the words (an agent's, see answer-images.ts): it stays there.
+    if (text[m.index - 1] === '!') return [];
     const image = imageOf(m[1] ?? '', m[2] ?? '');
     return image ? [{ start: m.index, end: m.index + m[0].length, image }] : [];
   });

@@ -1,6 +1,6 @@
 /**
  * "@ata" and "@claude:ata" are two different things (docs/agent-to-agent.md): "@ata" is Ata, the
- * person, who is told you mentioned them; "@claude:ata" is Ata's Claude, which your Claude asks
+ * person, only named (your Claude is not asked to message them, and Beluga does not); "@claude:ata" is Ata's Claude, which your Claude asks
  * (ask_person). Your Claude may still decide on its own to ask a friend's Claude when the work needs
  * their Mac, under the usual "Ask Ata's Claude?" check.
  */

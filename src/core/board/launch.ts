@@ -1,5 +1,6 @@
 import { namingFor } from '../../shared/naming.js';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { reportBackOf } from '../chat-work/launch.js';
+import { existsSync, mkdtempSync, rmSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { belugaHome } from '../home.js';
@@ -26,6 +27,8 @@ import { BoardWork, busyChannels } from './work.js';
 import { ReviewPr } from './review-pr.js';
 import { Plans } from '../plans/plans.js';
 import { PlansWork } from '../plans/work.js';
+import { freeName } from '../plans/own-folder.js';
+import { createProject, defaultProjectsHome } from '../../workspaces/new-project.js';
 import { attachPlans, detachPlans } from '../plans/registry.js';
 import { seedDemoPlan } from '../plans/demo.js';
 import { PlanDecisions } from '../plans/decisions.js';
@@ -74,6 +77,8 @@ export function launchBoard(host: BoardHost): () => void {
     ...(session.draftsTasks ? { draftTask: (text: string, ctx: DraftContext) => session.draftTask(text, ctx) } : {}),
     ...(session.describesProjects ? { describeProject: (dir: string, project: string) => session.describeProject(dir, project) } : {}),
     toast: (text: string) => session.toast(text, 'info'),
+    // A task started from a chat reports back there (BLG-1172).
+    startedFrom: (worktree, from) => reportBackOf(session)?.started(worktree, from),
     // Tasks whose worktree went before their pull request merged still go Done (the demo has no GitHub).
     ...(host.demo
       ? {}
@@ -144,6 +149,18 @@ export function launchBoard(host: BoardHost): () => void {
     // A milestone check you passed past: its run stops, so nothing the plan asks next waits behind it.
     cancel: (requestId) => void session.host.cancelRun(requestId, 'Stopped by Beluga: the milestone was passed without this check'),
     titlePlan: (goal) => session.titlePlan(goal),
+    // A plan with no project (BLG-37): a new project for it in your code folder (the demo's: its own temporary one).
+    ...(session.workspaces
+      ? {
+          newProject: async (name: string) => {
+            const parent = host.demo ? path.join(dir, 'plan-projects') : defaultProjectsHome();
+            const folder = await createProject(freeName(name, (n) => existsSync(path.join(parent, n))), parent);
+            const added = await session.workspaces!.addProject(folder);
+            if (!added.project) throw new Error(added.error ?? 'Couldn’t add the plan’s new folder as a project');
+            return added.project.id;
+          },
+        }
+      : {}),
     // Tasks only you can do came up: their decision cards (below) go up now.
     forYou: () => decisions?.sync(true),
     // The plan's conversation runs on the agent picked for its work, switched as its own picker switches it.

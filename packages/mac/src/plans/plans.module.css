@@ -2360,3 +2360,25 @@ textarea.goalBox {
     max-width: 100%;
   }
 }
+
+/* The project a task runs in, on a plan across projects (BLG-1185). */
+.projectChip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 120px;
+  height: 17px;
+  padding: 0 6px 0 3px;
+  border-radius: 9px;
+  font-size: 10.5px;
+  font-weight: 500;
+  color: var(--text-2);
+  background: var(--bg-hover);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.projectChip > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}

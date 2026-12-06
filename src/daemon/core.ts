@@ -27,6 +27,7 @@ import { chosenAgent, loadSettings, publishedAgents, saveSettings } from '../cor
 import { ShareService } from '../core/shares.js';
 import { leaveNetwork, networkSwitch } from '../core/network.js';
 import { launchBoard } from '../core/board/launch.js';
+import { launchReportBack } from '../core/chat-work/launch.js';
 import { launchDialogues } from '../core/dialogues/launch.js';
 import { launchSentinel } from '../core/sentinel/launch.js';
 import { launchTriage, sendAutomatic } from '../core/triage/launch.js';
@@ -419,6 +420,7 @@ export async function buildCore(input: Config, hooks: CoreHooks, opts: { readonl
   let stopClaudeCode = (): void => undefined;
   let stopGateway = (): void => undefined;
   let stopChat = (): void => undefined;
+  let stopReportBack = (): void => undefined;
   let stopFriendAsks = (): void => undefined;
   let stopCalls = (): void => undefined;
   let stopFriendShares = (): void => undefined;
@@ -454,6 +456,8 @@ export async function buildCore(input: Config, hooks: CoreHooks, opts: { readonl
     if (opts.network) stopGateway = launchGateway({ session, store, demo: Boolean(demo) });
     // Chats: files shared Mac to Mac, Claudes called into a conversation.
     if (opts.network) stopChat = launchChat({ session, store, demo: Boolean(demo) });
+    // Worktrees started from a chat report back to it, and who asked follows them (core/chat-work, BLG-1172).
+    if (opts.network) stopReportBack = launchReportBack({ session, store });
     // Friend requests over the network: from people you share a channel with, and friends of friends (BLG-1041/1042).
     if (opts.network) stopFriendAsks = launchFriendAsks({ session, store, notify: (e) => session.notifier.notify(e) });
     // Calls in a conversation with friends: ringing, who's in, and WebRTC setup between windows (core/calls).
@@ -554,6 +558,7 @@ export async function buildCore(input: Config, hooks: CoreHooks, opts: { readonl
     stopGateway();
     stopCalls();
     stopChat();
+    stopReportBack();
     stopFriendAsks();
     stopFriendShares();
     stopAssistant();

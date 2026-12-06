@@ -11,6 +11,18 @@
   min-height: 0;
   overflow-y: auto;
 }
+/* An ordinary sheet: the title and the buttons stay put, only the fields between them scroll (a long form on a short window). */
+.pinned .form {
+  overflow: hidden;
+}
+.pinned .form > * {
+  flex: none;
+}
+.pinned .form > .fields {
+  flex: 0 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+}
 /* A preview: most of the window, the content filling it and scrolling itself (two classes: the base sheet's rule may load later). */
 .sheet.tall {
   top: 32px;

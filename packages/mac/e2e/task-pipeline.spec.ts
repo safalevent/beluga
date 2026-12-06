@@ -1,7 +1,7 @@
 import { expect, test } from './fixtures.js';
 import { openWork } from './helpers.js';
 
-/** A board's own pipeline (B2-12): add, rename, reorder and remove stages; a task moves into the new one; a synced board has no editor. */
+/** A board's own pipeline: add, rename, reorder and remove stages; a task moves into the new one; a synced board has no editor. */
 
 const SHOTS = process.env.TASK_PIPELINE_SHOTS;
 const KEY = `lin_api_${'d'.repeat(40)}`;

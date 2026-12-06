@@ -5,6 +5,7 @@ import { useTokens } from '../../components/markdown/CodeLines.js';
 import type { Token } from '../../components/markdown/highlight.js';
 import { type EditSession, setDraft } from './edit-store.js';
 import { alignTokens, indentOf } from './editor-model.js';
+import { FIND_IN } from '../../components/markdown/md-dom.js';
 import c from '../../components/markdown/code.module.css';
 import r from './reader.module.css';
 
@@ -89,7 +90,7 @@ export function FileEditor({ session, lang, variant }: { session: EditSession; l
 
   return (
     <div className={cx(r.editor, r[`e_${variant}`])} style={gutter}>
-      <pre className={cx(c.pre, c.numbered, tokens && c.colored, r.editorLines)} data-lang={lang || undefined} aria-hidden="true">
+      <pre className={cx(c.pre, c.numbered, tokens && c.colored, r.editorLines)} data-lang={lang || undefined} aria-hidden="true" {...{ [FIND_IN]: '' }}>
         <code className={c.code}>
           {lines.map((text, i) => (
             <Line key={i} n={i + 1} tokens={colored[i]} text={text} />

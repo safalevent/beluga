@@ -38,6 +38,8 @@ export const BOARD_API = {
         title: z.string().min(1).max(200).optional(),
         describe: z.string().min(1).max(8000).optional(),
         status: status.optional(),
+        // A stage of the board's pipeline on that status (a column's +); left out: the status's first.
+        stage: z.string().min(1).max(40).optional(),
         priority: priority.optional(),
         assignee: assignee.optional(),
         labels: labels.optional(),
@@ -50,7 +52,7 @@ export const BOARD_API = {
         agent: AgentRef.optional(),
         // Only you see it (BLG-501). Left out: private when the description asks for it ("just for me").
         private: z.boolean().optional(),
-        // Start with your agent (B2-14): every task it makes gets a worktree with your agent on it; answers once all have started.
+        // Start with your agent: every task it makes gets a worktree with your agent on it; answers at once, a start that fails is a toast.
         start: z.boolean().optional(),
       }).refine((t) => Boolean(t.title?.trim() || t.describe?.trim()), 'A task needs a title or a description'),
     ]),
@@ -114,7 +116,7 @@ export const BOARD_API = {
   'board.removeLabel': { args: z.tuple([projectId, z.string().min(1).max(32)]) },
   // What the project is about, for Claude writing its tasks (empty: none); shared with its teammates (BLG-298).
   'board.setContext': { args: z.tuple([projectId, z.string().max(MAX_PROJECT_CONTEXT)]) },
-  // A board's own pipeline (B2-12): its stages in order, each a name on a status (empty: the built-in one) → the stages. Not on a synced board.
+  // A board's own pipeline: its stages in order, each a name on a status (empty: the built-in one) → the stages. Not on a synced board.
   'board.setPipeline': { args: z.tuple([boardId, z.array(z.object({ id: z.string().min(1).max(40).optional(), name: z.string().min(1).max(MAX_STAGE_NAME), status })).max(MAX_STAGES)]) },
   // A Plastic project's finished tasks: merge into their branch, or a Plastic code review.
   'board.setFinish': { args: z.tuple([projectId, z.enum(['merge', 'review'])]) },

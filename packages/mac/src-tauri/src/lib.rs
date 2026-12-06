@@ -13,6 +13,7 @@ mod drop_paths;
 mod export;
 mod focus;
 mod i18n;
+mod media_access;
 mod menu;
 mod native_menu;
 mod call_float;
@@ -137,7 +138,9 @@ fn set_menu_keys(app: tauri::AppHandle, keys: HashMap<String, Option<String>>) {
 #[tauri::command]
 fn popup_app_menu(window: tauri::Window, x: f64, y: f64) {
     if let Some(m) = window.app_handle().menu() {
-        let _ = window.popup_menu_at(&m, tauri::LogicalPosition::new(x, y));
+        if let Err(e) = window.popup_menu_at(&m, tauri::LogicalPosition::new(x, y)) {
+            eprintln!("beluga: the app menu didn't open: {e}");
+        }
     }
 }
 
@@ -382,6 +385,13 @@ pub fn run() {
             #[cfg(windows)]
             if let Some(window) = app.get_webview_window("main") {
                 drop_paths::install(&window);
+                // The microphone and camera for calls and dictation (src/media_access.rs).
+                media_access::install(&window);
+            }
+            #[cfg(target_os = "linux")]
+            if let Some(window) = app.get_webview_window("main") {
+                // The microphone, the camera and WebRTC for calls (src/media_access.rs).
+                media_access::install(&window);
             }
             menu::hide_main_bar(&handle);
             menu::tray(&handle)?;

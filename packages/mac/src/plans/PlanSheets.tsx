@@ -18,7 +18,6 @@ import { modeChange } from './plans-model.js';
 import { usePlanActions, usePlanView, usePlans } from './use-plans.js';
 import p from './plans.module.css';
 import { chordLabel } from '../lib/shortcuts-model.js';
-import { useActions } from '../lib/actions.js';
 
 const AUTONOMY_ICON: Record<Autonomy, IconName> = { step: 'hand', gated: 'flag', autopilot: 'wand' };
 
@@ -26,7 +25,7 @@ const AUTONOMY_ICON: Record<Autonomy, IconName> = { step: 'hand', gated: 'flag',
  * A new plan: what it's for (Claude plans from it, reading the code), how far it runs on its own
  * (Autopilot can go all the way: Full Autopilot, BLG-981), and who plans, builds and checks it, as
  * one sentence (BLG-982; your default agent for all three unless you pick others). Opened from a
- * project it's that project's (no picker).
+ * project it's that project's (no picker). No project (BLG-37): Beluga makes the plan a folder of its own.
  */
 export function NewPlanSheet(props: { projectId?: string; close: () => void }) {
   // Opened while Beluga is still finding your projects: wait for them, so the form starts from the ones you have.
@@ -41,24 +40,16 @@ function NewPlanForm({ projectId, close }: { projectId?: string; close: () => vo
   const all = useApp((s) => s.projects);
   const projects = useMemo(() => all.filter((p) => p.root && !p.error), [all]);
   const { api, act } = usePlanActions();
-  const actions = useActions();
   const [goal, setGoal] = useState('');
   const known = projectId !== undefined && projects.some((p) => p.id === projectId);
-  const [project, setProject] = useState((known ? projectId : projects.some((p) => p.id === prefs.project) ? prefs.project : projects[0]?.id) ?? '');
+  // '' is no project (BLG-37): the plan gets a new folder of its own. With no projects yet, that's where it starts.
+  const [project, setProject] = useState((known ? projectId : projects.some((p) => p.id === prefs.project) ? prefs.project : projects[0]?.id) ?? NO_PROJECT);
   const [autonomy, setAutonomy] = useState<Autonomy>(DEFAULT_AUTONOMY);
   const [full, setFull] = useState(false);
   const [testsAt, setTestsAt] = useState<TestsAt>('milestone');
   const runtimes = useApp((s) => s.runtimes);
   const mine = useMyAgent();
   const [roles, setRoles] = useState<RoleChoice>(ONE_AGENT);
-  if (!projects.length) {
-    // The sidebar's own "Add a Project…", one click away (every OS has it; not every one has a File menu).
-    const addProject = (): void => {
-      close();
-      actions.run({ type: 'add_project' });
-    };
-    return <FormSheet title="New Plan" intro="Plans belong to a project: a folder with your code. Add one first." submitLabel="Add a Project…" onSubmit={addProject} onCancel={close} />;
-  }
   const name = projects.find((p) => p.id === project)?.name;
   return (
     <FormSheet
@@ -67,17 +58,17 @@ function NewPlanForm({ projectId, close }: { projectId?: string; close: () => vo
       intro="Say what you want built. Your agent reads the code and cuts it into milestones and tasks; you talk it through, and nothing reaches the board until you approve."
       submitLabel="Plan with Your Agent"
       width={600}
-      canSubmit={Boolean(goal.trim() && project)}
+      canSubmit={Boolean(goal.trim())}
       onCancel={close}
       onSubmit={async () => {
         const agents = rolesInput(roles, runtimes, mine);
         const input = { goal: goal.trim(), autonomy, testsAt, ...agents, ...(autonomy === 'autopilot' && full ? { fullAuto: true } : {}) };
         // Runs on one of your computers (BLG-788): the plan is made there and opens at once; held, the sheet stays.
-        const sent = sendToComputer(startDeps, project, (agents.planner ?? agents.agent)?.runtime ?? myRuntime(prefsNow()), { kind: 'plan', input });
+        const sent = sendToComputer(startDeps, project || undefined, (agents.planner ?? agents.agent)?.runtime ?? myRuntime(prefsNow()), { kind: 'plan', input });
         if (sent === 'held') return;
         close();
         if (sent === 'sent') return;
-        await act(() => api.create({ projectId: project, ...input }));
+        await act(() => api.create({ ...(project ? { projectId: project } : {}), ...input }));
       }}
     >
       <div className={p.newPlan}>
@@ -89,11 +80,12 @@ function NewPlanForm({ projectId, close }: { projectId?: string; close: () => vo
         {known ? null : (
           <div className={p.newPlanRow}>
             <span className={p.newPlanLabel}>Project</span>
-            <Popup label="Project" value={project} options={projects.map((p) => ({ value: p.id, label: p.name }))} onChange={setProject} />
+            <Popup label="Project" value={project} options={projectChoices(projects)} onChange={setProject} />
           </div>
         )}
+        {project === NO_PROJECT ? <div className={p.newPlanHint}>{NO_PROJECT_HINT}</div> : null}
         {/* Where it runs (BLG-786): the plan and its worktrees. Only with a computer paired. */}
-        <RunsOnRow project={project} className={p.newPlanRow} labelClassName={p.newPlanLabel} />
+        <RunsOnRow {...(project ? { project } : {})} className={p.newPlanRow} labelClassName={p.newPlanLabel} />
         <div className={p.newPlanLabel} id="plan-runs">
           How it runs
         </div>
@@ -109,6 +101,16 @@ function NewPlanForm({ projectId, close }: { projectId?: string; close: () => vo
       </div>
     </FormSheet>
   );
+}
+
+/** The project picker's value for no project (BLG-37). */
+const NO_PROJECT = '';
+export const NO_PROJECT_LABEL = 'No project';
+export const NO_PROJECT_HINT = 'Beluga makes a new folder for it in your code folder, named from the goal, and adds it to your projects.';
+
+/** The plan's project, or none (it gets a folder of its own): your projects first. */
+export function projectChoices(projects: readonly { readonly id: string; readonly name: string }[]): { value: string; label: string }[] {
+  return [...projects.map((x) => ({ value: x.id, label: x.name })), { value: NO_PROJECT, label: NO_PROJECT_LABEL }];
 }
 
 /** Autopilot, all the way: nothing waits for you (BLG-981). Under the cards, only with Autopilot picked. */

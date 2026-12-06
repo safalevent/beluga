@@ -3,16 +3,16 @@ import { BELUGA } from '../components/beluga-path.js';
 import { IconButton, Tip } from '../components/ui.js';
 import { useActions } from '../lib/actions.js';
 import { APP_MENU, type AppMenuRow, appearanceOf } from '../lib/app-menu-model.js';
-import { inApp } from '../lib/boot.js';
+import { useEffect, useRef } from 'react';
+import { inApp, windowsApp } from '../lib/boot.js';
 import { useBeluga } from '../lib/beluga.js';
 import { popupAppMenu, runMenuItem } from '../lib/native.js';
 import { usePrefs } from '../lib/prefs.js';
 import { useShortcutKeys } from '../lib/shortcuts.js';
-import { keyPlatform } from '../lib/shortcuts-model.js';
 import s from './AppMenu.module.css';
 
 /** Whether the window shows the menu button: a browser has no menu bar, and Windows keeps its own hidden. */
-export const hasAppMenuButton = (): boolean => !inApp() || keyPlatform() === 'windows';
+export const hasAppMenuButton = (): boolean => !inApp() || windowsApp();
 
 /**
  * The menu bar in a browser (lib/app-menu-model.ts): one button where the Mac's traffic lights
@@ -25,10 +25,23 @@ export function AppMenu() {
   const actions = useActions();
   const keysOf = useShortcutKeys();
   const { appearance } = usePrefs();
-  if (inApp() && keyPlatform() === 'windows') {
+  const button = useRef<HTMLButtonElement>(null);
+  // F10 opens the menus, as it opens a menu bar elsewhere on Windows.
+  useEffect(() => {
+    if (!windowsApp()) return;
+    const onKey = (e: KeyboardEvent): void => {
+      if (e.key !== 'F10' || e.shiftKey || e.ctrlKey || e.altKey || e.metaKey) return;
+      e.preventDefault();
+      button.current?.click();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
+  if (windowsApp()) {
     return (
       <Tip label="Menu">
         <button
+          ref={button}
           type="button"
           className={s.button}
           aria-label="Menu"

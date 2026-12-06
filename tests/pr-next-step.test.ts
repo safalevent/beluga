@@ -106,6 +106,18 @@ describe('branchState: the PR’s next step in plain words', () => {
     expect(at(pushed, unknown).steps.map((s) => s.id)).not.toContain('resolve_pr');
   });
 
+  it('a PR GitHub is still checking is never a green Squash and Merge that turns into Resolve Conflicts', () => {
+    const unknown = parsePr(JSON.stringify({ number: 366, url: 'u', state: 'OPEN', mergeable: 'UNKNOWN', mergeStateStatus: 'UNKNOWN' }))!;
+    expect(unknown.mergeState).toBe('checking');
+    const b = at(pushed, unknown);
+    expect([b.kind, b.label, b.tone]).toEqual(['checking', 'Checking', 'wait']);
+    expect(b.steps.map((s) => s.id)).not.toContain('merge_pr');
+    // Once GitHub knows, it says which: clean is Ready, conflicting is Conflicts.
+    expect(parsePr(JSON.stringify({ number: 366, url: 'u', state: 'OPEN', mergeable: 'MERGEABLE', mergeStateStatus: 'CLEAN' }))).not.toHaveProperty('mergeState');
+    expect(parsePr(JSON.stringify({ number: 366, url: 'u', state: 'OPEN', mergeable: 'CONFLICTING', mergeStateStatus: 'DIRTY' }))).toMatchObject({ conflicts: true });
+    expect(parsePr(JSON.stringify({ number: 366, url: 'u', state: 'OPEN', mergeable: 'UNKNOWN', mergeStateStatus: 'BLOCKED' }))?.mergeState).toBe('blocked');
+  });
+
   it('checks still running, one failed already: calm Checks running, Fix Checks only under the chevron', () => {
     const b = at(pushed, pr({ checks: 'failing', checkRuns: [run('test', 'completed', 'failure'), run('e2e', 'in_progress'), run('lint', 'queued')] }));
     expect([b.kind, b.label, b.tone]).toEqual(['checks_running', 'Checks running', 'wait']);

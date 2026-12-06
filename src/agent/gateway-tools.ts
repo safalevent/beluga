@@ -20,6 +20,8 @@ export interface GatewayBridge {
   runOn(input: { person: string; command: string; cwd?: string; project?: string; timeoutSec?: number; why?: string }): string;
   /** Ask their Beluga for one file (from the folders they share with friends); big files come in pieces. */
   getFile(input: { person: string; path: string; why?: string }): string;
+  /** Send a friend a direct message from your user, written by their Claude (no Claude on their side). */
+  messagePerson(input: { person: string; text: string }): string;
   /** Answer the question their Claude asked about one of your tasks (one answer per question), or skip. */
   answerQuestion(task: string, answers: readonly string[] | 'skip'): string;
   /** Wait for a result (at most `timeoutSec`), then describe where it is. */
@@ -38,7 +40,7 @@ async function guarded(fn: () => Promise<string> | string): Promise<ToolResult> 
   }
 }
 
-export const GATEWAY_TOOL_NAMES = ['who_can', 'ask_person', 'run_on', 'get_file', 'answer_question', 'wait_for', 'check', 'cancel'].map((n) => `mcp__beluga__${n}`);
+export const GATEWAY_TOOL_NAMES = ['who_can', 'ask_person', 'message_person', 'run_on', 'get_file', 'answer_question', 'wait_for', 'check', 'cancel'].map((n) => `mcp__beluga__${n}`);
 
 /** The tools that only read, wait or answer (no approval needed for them). */
 export const GATEWAY_READ_TOOLS = ['who_can', 'wait_for', 'check', 'cancel', 'answer_question'].map((n) => `mcp__beluga__${n}`);
@@ -82,6 +84,15 @@ export function createGatewayToolDefs(bridge: RoomBridge) {
             ...(a.deadline_sec ? { deadlineSec: a.deadline_sec } : {}),
           }),
         ),
+    ),
+    tool(
+      'message_person',
+      "Send a friend a direct message: it lands in your user's chat with them in Beluga, marked as written by you, their Claude. Use it when the user asks you to tell, message or update someone (\"message @bran about…\"); the room chat (send_chat) and your answer reach only the people in this room. Only a friend on the Beluga network can get one. Nothing runs on their side: to have their Claude do something, use ask_person.",
+      {
+        person: z.string().min(1).max(80).describe('Their name (from who_can)'),
+        text: z.string().min(1).max(7000).describe('The message, complete and self-contained: they see only this'),
+      },
+      (a) => guarded(() => gw().messagePerson({ person: a.person, text: a.text })),
     ),
     tool(
       'run_on',

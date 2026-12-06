@@ -1,5 +1,5 @@
 import { type CSSProperties, type KeyboardEvent, memo, useEffect, useRef, useState } from 'react';
-import { type Issue, PRIORITY_INFO, STATUS_INFO, type Stage, byRank, isEpic, stageName, stageOf } from '@beluga/core/board/model.js';
+import { type Issue, PRIORITY_INFO, STATUS_INFO, type Stage, isEpic, stageName, stageOf } from '@beluga/core/board/model.js';
 import { Icon } from '../components/Icon.js';
 import { ActionsContext } from '../components/SpecMenu.js';
 import { IconButton, Tip, cx } from '../components/ui.js';
@@ -8,7 +8,7 @@ import { openSheet } from '../lib/sheets.js';
 import { AssigneeMark, PriorityIcon, StatusIcon, assigneeWords } from './marks.js';
 import { ArchiveDoneButton, IssueMeta, PrivateMark, TuckButton, useIssueMenu } from './parts.js';
 import { AssigneePicker, PriorityPicker, StatusPicker } from './pickers.js';
-import { ago } from './tasks-model.js';
+import { ago, taskOrder } from './tasks-model.js';
 import { taskDropProps } from './use-task-drop.js';
 import { revealing, setTasksPrefs, tuckOrder, useSelfId, useSolo, useTaskActions, useTasksPrefs, useTucking } from './use-tasks.js';
 import t from './tasks.module.css';
@@ -24,8 +24,9 @@ export function TaskList({ issues, stages, pipeline, projectId, repo, emptyGroup
   const prefs = useTasksPrefs();
   const { open } = useTaskActions();
   const [cursor, setCursor] = useState<string>();
+  const order = taskOrder(prefs.sort, 'list');
   const groups = stages
-    .map((stage) => ({ stage, status: stage.id, items: issues.filter((i) => stageOf(i, pipeline).id === stage.id).sort((a, b) => PRIORITY_INFO[a.priority].rank - PRIORITY_INFO[b.priority].rank || byRank(a, b)) }))
+    .map((stage) => ({ stage, status: stage.id, items: issues.filter((i) => stageOf(i, pipeline).id === stage.id).sort(order) }))
     .filter((g) => g.items.length || emptyGroups);
   const visible = groups.flatMap((g) => (prefs.folded.includes(g.status) ? [] : g.items));
   const list = useRef<HTMLDivElement>(null);

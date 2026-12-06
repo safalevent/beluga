@@ -171,6 +171,8 @@ export interface AgentRunInput {
   /** "Your Mac" (core/assistant): its tools (the screen, device info, starting work) and what Claude is told it is. */
   readonly macTools?: MacTools;
   readonly macBrief?: string;
+  /** A chat run (the room, a DM, a group) or a friend's request: it orchestrates, and starts code work in a worktree (agent/orchestrate.ts, BLG-1172). */
+  readonly orchestrateBrief?: string;
   /** Asked in a friend's worktree (your "@claude" there): whose it is and how to read it from here. */
   readonly sharedBrief?: string;
   /** Your phone (core/phone): tools to act on your own paired phone, and what Claude is told about it. */

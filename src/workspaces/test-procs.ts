@@ -45,7 +45,7 @@ const SERVER = /(^|[\s/])vite(\.[cm]?js)?(\s|$)/;
 /** A shell Claude Code's Bash tool runs a command in (still there: the command runs in the background). */
 const BASH_SHELL = /\/shell-snapshots\/snapshot-/;
 /** Claude Code itself (its binary, or its npm cli.js): never stopped from here. Judged on the command (first), not its environment. */
-const CLAUDE = /^(\S*\/)?claude(\s|$)|^\S*node\s+\S*@anthropic-ai\/claude-code\/cli\.js(\s|$)/;
+export const CLAUDE = /^(\S*\/)?claude(\s|$)|^\S*node\s+\S*@anthropic-ai\/claude-code\/cli\.js(\s|$)/;
 
 export function isTestRunner(line: string, dir: string): boolean {
   return RUNNER.test(line.split(dir).join('<worktree>'));
@@ -55,9 +55,11 @@ const inside = (child: string, dir: string): boolean => child === dir || child.s
 
 /**
  * The processes to stop for a worktree (and everything under them). `leaving`: the worktree is going
- * away, so test runners installed in it go too, whoever started them.
+ * away, so test runners installed in it go too, whoever started them, and every process that carries
+ * its tag (BLG-1173: nothing it started outlives it). `also`: more to stop, with what runs under them
+ * (its servers, found by their folder: see leftovers.ts).
  */
-export function testProcessesIn(rows: readonly ProcRow[], dir: string, leaving = false): number[] {
+export function testProcessesIn(rows: readonly ProcRow[], dir: string, leaving = false, also: readonly number[] = []): number[] {
   // Kept on purpose (BELUGA_KEEP=1, or KLAUD_KEEP=1 from before the rename; see keepsRunning) while the worktree
   // stays: they, and the shells waiting on them. Never a test run or an e2e's processes (nor what runs under one), marked or not.
   const keep = new Set<number>();
@@ -82,12 +84,14 @@ export function testProcessesIn(rows: readonly ProcRow[], dir: string, leaving =
     const e2e = tagged && / (BELUGA|KLAUD)_E2E_RUN=/.test(r.line);
     // Left by a Bash command: its shell still running (run_in_background), or orphaned once the shell exited (`&`, nohup).
     const leftByBash = tagged && !CLAUDE.test(r.line) && (BASH_SHELL.test(r.line) || r.ppid === 1);
-    return e2e || leftByBash || ((tagged || installed) && isTestRunner(r.line, dir)) || (installed && SERVER.test(r.line.split(dir).join('<worktree>')));
+    // Going away: whatever it started goes, but never a Claude Code process (its run is ended on its own).
+    const leftBehind = leaving && tagged && !CLAUDE.test(r.line);
+    return e2e || leftByBash || leftBehind || ((tagged || installed) && isTestRunner(r.line, dir)) || (installed && SERVER.test(r.line.split(dir).join('<worktree>')));
   });
   const kids = new Map<number, number[]>();
   for (const r of rows) kids.set(r.ppid, [...(kids.get(r.ppid) ?? []), r.pid]);
   const out = new Set<number>();
-  const queue = hits.map((h) => h.pid);
+  const queue = [...hits.map((h) => h.pid), ...also];
   while (queue.length) {
     const pid = queue.shift()!;
     if (out.has(pid) || pid === process.pid || pid <= 1 || keep.has(pid)) continue;
@@ -208,7 +212,7 @@ function ps(args: readonly string[]): Promise<string> {
 }
 
 /** Every process with its command and environment (yours only: the OS shows no one else's). */
-async function processRows(): Promise<ProcRow[]> {
+export async function processRows(): Promise<ProcRow[]> {
   if (process.platform === 'win32') return [];
   // We can only stop our own processes. Asking macOS for other users' environments can
   // block on a protected system process, even though their environment isn't returned.
@@ -280,10 +284,10 @@ export function lockTargets(run: LockedRun, rows: readonly ProcRow[]): { pids: n
  * Stop a worktree's test processes: SIGTERM, then SIGKILL what's left after `graceMs`.
  * → how many processes (and e2e process groups) were stopped.
  */
-export async function stopTestProcesses(dir: string, opts: { leaving?: boolean; graceMs?: number } = {}): Promise<number> {
+export async function stopTestProcesses(dir: string, opts: { leaving?: boolean; graceMs?: number; also?: readonly number[]; rows?: readonly ProcRow[] } = {}): Promise<number> {
   const root = path.resolve(dir);
-  const rows = await processRows();
-  const pids = testProcessesIn(rows, root, opts.leaving);
+  const rows = opts.rows ?? (await processRows());
+  const pids = testProcessesIn(rows, root, opts.leaving, opts.also);
   // The e2e run holding the lock: when its Claude started it (it's among them), or the worktree goes; only what it can verify (see lockTargets).
   const locked = lockedRun(root);
   const run = locked && (opts.leaving || pids.includes(locked.pid)) ? locked : undefined;

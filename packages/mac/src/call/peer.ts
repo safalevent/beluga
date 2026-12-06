@@ -20,6 +20,8 @@ export const ICE_SERVERS: RTCIceServer[] = [{ urls: ['stun:stun.cloudflare.com:3
 
 /** Voice: Opus with in-band error correction, at a rate that sounds like being in the room. */
 const VOICE_BITRATE = 64_000;
+/** A line that lost its path for this long (Wi-Fi to Ethernet, a VPN) looks for a new one, before WebRTC gives up on it. */
+const STALL_MS = 3_000;
 /** How a screen is sent, by the sharer's choice: text keeps its pixels, motion keeps its frames. */
 const SCREEN: Record<ShareMode, { readonly maxBitrate: number; readonly maxFramerate: number; readonly degradation: RTCDegradationPreference }> = {
   sharp: { maxBitrate: 3_500_000, maxFramerate: 24, degradation: 'maintain-resolution' },
@@ -71,6 +73,7 @@ export class Peer {
   };
   private readonly voice: RTCRtpSender;
   private closed = false;
+  private stall: ReturnType<typeof setTimeout> | undefined;
   /** Setup is handled one message at a time, in the order it came. */
   private queue: Promise<void> = Promise.resolve();
   /** Candidates that came before their offer or answer: added once it's set. */
@@ -88,8 +91,8 @@ export class Peer {
     this.pointers.onmessage = (e) => typeof e.data === 'string' && e.data.length <= 512 && host.onStage(e.data);
     // Voice both ways from the start, even before your microphone opens (it's put in when it does).
     const stream = new MediaStream(mic ? [mic] : []);
-    this.voice = this.pc.addTransceiver(mic ?? 'audio', { direction: 'sendrecv', streams: [stream] }).sender;
-    void this.voice.setParameters({ ...this.voice.getParameters(), encodings: [{ maxBitrate: VOICE_BITRATE, priority: 'high', networkPriority: 'high' }] }).catch(() => undefined);
+    // The voice's rate and priority, set with the line itself: they hold from its first packet.
+    this.voice = this.pc.addTransceiver(mic ?? 'audio', { direction: 'sendrecv', streams: [stream], sendEncodings: [{ maxBitrate: VOICE_BITRATE, priority: 'high', networkPriority: 'high' }] }).sender;
     this.pc.onnegotiationneeded = () => void this.offer();
     this.pc.onicecandidate = (e) => this.send({ cand: e.candidate ? e.candidate.toJSON() : null });
     this.pc.ontrack = (e) => {
@@ -106,8 +109,11 @@ export class Peer {
     this.pc.onconnectionstatechange = () => {
       const s = this.pc.connectionState;
       host.onState(s === 'connected' ? 'connected' : s === 'failed' ? 'failed' : 'connecting');
-      // A network change (Wi-Fi to Ethernet, a VPN): try new paths without ending the call.
+      // A network change (Wi-Fi to Ethernet, a VPN): try new paths without ending the call, and
+      // without waiting the long while WebRTC takes to call a lost path failed.
+      clearTimeout(this.stall);
       if (s === 'failed') this.pc.restartIce();
+      else if (s === 'disconnected') this.stall = setTimeout(() => !this.closed && this.pc.connectionState === 'disconnected' && this.pc.restartIce(), STALL_MS);
     };
   }
 
@@ -235,6 +241,7 @@ export class Peer {
 
   close(): void {
     this.closed = true;
+    clearTimeout(this.stall);
     this.pc.close();
   }
 }

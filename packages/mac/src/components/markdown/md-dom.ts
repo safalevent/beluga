@@ -36,7 +36,14 @@ export function findAnchor(article: HTMLElement, hash: string): HTMLElement | un
 }
 
 /** Text Find shouldn't look in: drawn diagrams, KaTeX's hidden MathML, decorations, the outline. */
-const SKIP = 'svg, .katex-mathml, [aria-hidden="true"], button, nav';
+const SKIP = 'svg, .katex-mathml, [aria-hidden="true"], button, nav, textarea';
+
+/**
+ * Marks drawn text Find does look in although it's hidden from a screen reader: the editor's
+ * colored lines. Its text box holds the same words, but what a text box holds is never drawn as
+ * text of the page, so a match in it has no place to mark or scroll to.
+ */
+export const FIND_IN = 'data-find-in';
 
 /**
  * Every place `query` appears in the text under `root` (case-insensitive), also across the
@@ -49,7 +56,10 @@ export function rangesIn(root: HTMLElement, query: string): Range[] {
   const starts: number[] = [];
   let all = '';
   const walk = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
-    acceptNode: (n) => (n.parentElement?.closest(SKIP) ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT),
+    acceptNode: (n) => {
+      const skipped = n.parentElement?.closest(SKIP);
+      return skipped && !skipped.hasAttribute(FIND_IN) ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT;
+    },
   });
   for (let n = walk.nextNode(); n; n = walk.nextNode()) {
     nodes.push(n as Text);
@@ -75,4 +85,28 @@ export function rangesIn(root: HTMLElement, query: string): Range[] {
     out.push(r);
   }
   return out;
+}
+
+/** The first of `ranges` (in the order of the page) that `passes`, when every one after it does too. */
+function firstThat(ranges: readonly Range[], passes: (r: Range) => boolean): number {
+  let lo = 0;
+  let hi = ranges.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (passes(ranges[mid]!)) hi = mid;
+    else lo = mid + 1;
+  }
+  return lo < ranges.length ? lo : 0;
+}
+
+/**
+ * Where a new search starts: at the match you were on (typing more of the word stays there), else
+ * at the first one from the top of what's in view, and around to the file's first after the last.
+ */
+export function startAt(ranges: readonly Range[], was: Range | undefined, within: HTMLElement): number {
+  if (was?.startContainer.isConnected) return firstThat(ranges, (r) => r.compareBoundaryPoints(Range.START_TO_START, was) >= 0);
+  const root = scrollParent(within);
+  if (!root) return 0;
+  const top = root.getBoundingClientRect().top;
+  return firstThat(ranges, (r) => r.getBoundingClientRect().bottom > top);
 }

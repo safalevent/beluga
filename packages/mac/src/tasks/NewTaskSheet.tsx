@@ -127,6 +127,7 @@ function NewTaskForm({ boardId, projectId, status, stage, parent, close }: NewTa
           board: onBoard,
           ...(mine ? { title: title.trim(), ...(goal.trim() ? { goal: goal.trim() } : {}) } : { describe: describe.trim() }),
           status: start ? 'todo' : column,
+          ...(inStage ? { stage: inStage } : {}),
           priority,
           ...(who ? { assignee: who } : {}),
           ...(parentIssue ? { parent: parentIssue.id } : {}),
@@ -134,13 +135,12 @@ function NewTaskForm({ boardId, projectId, status, stage, parent, close }: NewTa
           private: isPrivate,
         };
         if (start) {
-          // Every task the words make starts (B2-14). The sheet is gone first: a problem starting
+          // Every task the words make starts. The sheet is gone first: a problem starting
           // shows as a toast, and the tasks are there to start again.
           close();
           await act(() => api.create({ ...fields, start: true }));
         } else {
           const created = await api.create(fields);
-          if (inStage) await act(() => api.move(created.id, inStage));
           close();
           toast(client, `Created ${created.key}${created.private ? ', private' : ''}`, 'success');
           if (parentIssue) open(parentIssue);

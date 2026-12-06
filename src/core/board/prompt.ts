@@ -201,7 +201,8 @@ export function boardNote(): string {
 export function friendNote(name: string): string {
   return [
     '',
-    `${name} asked this, and may use this repo's task board through you: list, read, open and change its tasks.`,
+    `${name} asked this, and may use this repo's task board through you: list, read, open, change and start its tasks.`,
+    'Code changes they ask for go in a task of their own: task_create, then task_start. Its worktree reports back to them in your chat.',
     'Only this board: never another repo’s or board’s, never a private task, never a new board. What you change shows as yours, for them.',
   ].join('\n');
 }

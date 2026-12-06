@@ -101,11 +101,16 @@ function Approvals({ channel }: { channel?: string }) {
           </Button>
         </div>
       ) : first.once ? (
-        // A friend's request for a secret: asked each time, so there's no Always.
+        // Asked each time (a friend's request for a secret): no Always. Your agent's Chrome in a project offers Always for it.
         <div className={s.actions}>
           <Button size="small" variant="primary" onClick={() => void api.host.answerApproval('yes', first.id)}>
             Allow once
           </Button>
+          {first.project ? (
+            <Tip label="Your agent uses Chrome in this project without asking. Change it in Settings › People & access.">
+              <Button size="small" onClick={() => void api.host.answerApproval('project', first.id)}>Always for {first.project}</Button>
+            </Tip>
+          ) : null}
           <Button size="small" variant="quiet" onClick={() => void api.host.answerApproval('no', first.id)}>
             Decline
           </Button>

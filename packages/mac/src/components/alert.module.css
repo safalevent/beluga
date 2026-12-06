@@ -29,6 +29,11 @@
   animation: pop var(--dur) var(--ease-out);
   outline: none;
 }
+.alert.wide {
+  top: 16vh;
+  width: min(660px, calc(100vw - 48px));
+  max-height: 78vh;
+}
 @keyframes pop {
   from {
     opacity: 0;

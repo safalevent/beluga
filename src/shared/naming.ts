@@ -10,7 +10,7 @@ import { BRANCH_PREFIX_DEFAULT, BRANCH_PREFIX_RE } from './branch-prefix.js';
 
 export const PR_TITLE_RULE_MAX = 300;
 
-/** How a task's worktree is named (B2-3): `{key}` and `{title}` filled in, then made a branch-safe slug. */
+/** How a task's worktree is named: `{key}` and `{title}` filled in, then made a branch-safe slug. */
 export const TASK_NAME_DEFAULT = '{key} {title}';
 export const TASK_NAME_MAX = 80;
 export const TASK_NAME_RE = /\{(?:key|title)\}/;

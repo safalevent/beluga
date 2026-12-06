@@ -39,8 +39,17 @@ describe('when to run tests', () => {
 
   it("runs the suites once at each milestone's check, on the combined work", () => {
     const note = checkTestsNote({ testsAt: 'milestone' }, false);
-    expect(note).toMatch(/full unit suite and the e2e once for this milestone, on its combined work/);
-    expect(note).toMatch(/npm run e2e/);
+    expect(note).toMatch(/once for this milestone, on its combined work/);
+    expect(note).toMatch(/the project's own/);
+  });
+
+  // #695: the check named Beluga's own Mac e2e (`npm run e2e` in packages/mac) for every project.
+  it('never names a project-specific suite: the checker finds the project’s own commands', () => {
+    for (const note of [checkTestsNote({ testsAt: 'milestone' }, false), checkTestsNote({ testsAt: 'end' }, true)]) {
+      expect(note).not.toMatch(/packages\/mac|npm run e2e|Mac e2e/);
+      expect(note).toMatch(/CLAUDE\.md/);
+      expect(note).toMatch(/has no e2e/);
+    }
   });
 
   it("'only at the end' skips them at milestone checks and runs everything in the final step", () => {

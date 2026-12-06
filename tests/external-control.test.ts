@@ -198,7 +198,6 @@ describe('the tools', () => {
     questions: vi.fn((): ReturnType<ChatControl['questions']> => [{ id: 'q1', chatId: 'mine', runId: 'r1', questions: [{ question: 'Which?', header: 'Pick', options: ['a'], multiSelect: false }] }]),
     answerQuestion: vi.fn(() => true),
     checkPick: vi.fn(async () => undefined),
-    applyPick: vi.fn(),
   } satisfies ChatControl;
 
   beforeEach(async () => {
@@ -562,11 +561,38 @@ describe('approvals stay a person\'s', () => {
     await expect(port.checkPick({ model: 'gpt-5' }, 'codex')).resolves.toBeUndefined();
     await expect(port.checkPick({ model: 'claude-opus-5-5' })).resolves.toBeUndefined();
     await expect(port.checkPick({ model: 'anything' }, 'local')).resolves.toBeUndefined();
-    port.applyPick('n', { effort: 'auto' });
+    // A runtime that lists none still gets only what a model id can be.
+    await expect(port.checkPick({ model: 'x; rm -rf' }, 'local')).rejects.toMatchObject({ denial: 'invalid_request' });
+    await port.launch({ by, projectId: 'p', message: 'm', strategy: 'worktree', effort: 'auto' });
     expect(setEffort).toHaveBeenLastCalledWith('n', null);
     setModel.mockClear();
     await port.launch({ by, projectId: 'p', message: 'm', strategy: 'worktree' });
     expect(setModel).not.toHaveBeenCalled();
+  });
+
+  it('a pick for a chat that exists goes on it only once the run is taken', async () => {
+    const setModel = vi.fn();
+    const setEffort = vi.fn();
+    let cap = 0;
+    const session = {
+      store: new Store(initialState('room', 'ask')),
+      toast: () => undefined,
+      host: { runExternal: () => 'started', runningIn: () => false, externalLevel: () => 'full', externalRunChannels: () => [] },
+      workspaces: { ensureLoaded: () => undefined, agentIn: () => undefined, manager: { find: (id: string) => (id === 'c' ? { id } : undefined), setModel, setEffort } },
+      sendChat: () => undefined,
+      runsAgent: () => true, agentRef: { runtime: 'claude', label: 'Claude' },
+    } as unknown as Session;
+    const port = sessionControl(session, { runCap: () => cap, modelsOf: async () => [{ value: 'opus' }] });
+    const by = { id: 'g', name: 'GrokBot' };
+    const launch = (chatId: string) => port.launch({ by, message: 'm', strategy: 'existing_worktree', chatId, model: 'opus', effort: 'low' });
+    await expect(launch('c')).rejects.toMatchObject({ denial: 'rate_limited' });
+    await expect(launch('gone')).rejects.toMatchObject({ denial: 'not_found' });
+    expect(setModel).not.toHaveBeenCalled();
+    expect(setEffort).not.toHaveBeenCalled();
+    cap = 1;
+    await launch('c');
+    expect(setModel).toHaveBeenCalledWith('c', 'opus');
+    expect(setEffort).toHaveBeenCalledWith('c', 'low');
   });
 
   it('a snapshot points at the approval and gives the run', () => {
@@ -847,7 +873,7 @@ describe('a late yes', () => {
     const session = {
       store, host, toast: () => undefined, sendChat: made.sendChat, runsAgent: () => true, agentRef: { runtime: 'claude', label: 'Claude' },
       questions: { answer: made.answer },
-      workspaces: { ensureLoaded: () => undefined, agentIn: () => undefined, renameChat: made.renameChat, refresh: async () => undefined, newChat: made.newChat, startWorktree: made.startWorktree, manager: { find: (id: string) => (id === 'mine' ? { startedByAgent: { id: grantId() } } : undefined), setStartedBy: () => undefined, setModel: () => undefined, setAgent: () => undefined } },
+      workspaces: { ensureLoaded: () => undefined, agentIn: () => undefined, renameChat: made.renameChat, refresh: async () => undefined, newChat: made.newChat, startWorktree: made.startWorktree, manager: { find: (id: string) => (id === 'mine' ? { startedByAgent: { id: grantId() } } : id === 'c1' ? {} : undefined), setStartedBy: () => undefined, setModel: () => undefined, setAgent: () => undefined } },
     } as unknown as Session;
     const clock = { now: Date.now() };
     let held: ((a: 'yes') => void) | undefined;

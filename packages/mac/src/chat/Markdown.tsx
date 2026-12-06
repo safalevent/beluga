@@ -12,7 +12,7 @@ import { Icon } from '../components/Icon.js';
 import { type ChatImage, openLightbox } from './images.js';
 import { Thumb } from './ChatImages.js';
 import { ImageChip } from './ImageChip.js';
-import { imageSource, keepWindowsPaths, localImage, messageImages } from './md-images.js';
+import { imageSource, keepWindowsPaths, localImage, messageImages, sharedImage } from './md-images.js';
 import { useActions } from '../lib/actions.js';
 import { ActionsContext, type ActionItem } from '../components/SpecMenu.js';
 import { copyText } from '../lib/copy.js';
@@ -126,6 +126,12 @@ function MdImage({ src, alt, all, local }: { src: string; alt: string; all: read
   if (source.kind === 'local') {
     const index = all.findIndex((i) => i.local === source.path);
     const image = all[index] ?? localImage(source.path, alt);
+    return <Thumb image={image} all={index < 0 ? [image] : all} index={Math.max(0, index)} tiled={false} />;
+  }
+  // A copy its computer serves to the people reading it (an agent's picture): fetched like a sent image.
+  if (source.kind === 'attachment') {
+    const index = all.findIndex((i) => i.href === source.href);
+    const image = all[index] ?? sharedImage(source, alt);
     return <Thumb image={image} all={index < 0 ? [image] : all} index={Math.max(0, index)} tiled={false} />;
   }
   // The window only loads what Beluga reads for it, so a web image opens in the browser instead.
@@ -306,7 +312,7 @@ export const Markdown = memo(function Markdown({ text, paths = false, localImage
     return math.restore(keys ? linkTaskKeys(withPaths, (k) => board.has(k)) : withPaths);
   }, [text, keys, worktrees, mentions, paths, inWorktree, typed, keyNames]);
   // Every local image in the message, so the lightbox steps from one to the next.
-  const images = useMemo(() => (localImages ? messageImages(text) : []), [text, localImages]);
+  const images = useMemo(() => messageImages(text, localImages), [text, localImages]);
   // The same renderers from one render to the next: a new one would remount what it drew (a graph
   // would lay itself out again on every streamed word).
   const components = useMemo<Components>(() => ({

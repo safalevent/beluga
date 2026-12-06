@@ -35,6 +35,9 @@ import { claudeHome } from './claude-code/launch.js';
 import { callNotesToolsOf } from './calls/launch.js';
 import { guestPlace, sharedWorktreeBrief } from './shared-guest.js';
 import { belugaHome } from './home.js';
+import { answerImages } from './answer-images.js';
+import { ATTACHMENT_SHARE, roomAttachmentsDir } from './attachments.js';
+import path from 'node:path';
 import { peerName } from './store.js';
 import { autopilotWaitMs } from './autopilot/wait.js';
 
@@ -258,6 +261,13 @@ export function createSessionParts(session: Session, opts: SessionOptions): Sess
       phoneUse: () => companionOf(session)?.control.useLevel() ?? 'off',
       setup: (channel) => workbench?.setupForRun(channel.slice(3)),
       terminalDriving: (channel) => agentTerms?.driving(channel) ?? false,
+      // An answer's pictures from this Mac reach the friends who read it (they saw only names before).
+      shareImages: answerImages({
+        selfId: () => session.selfId,
+        readers: (channel) => (channel === 'room' ? opts.store.getState().peers.map((p) => p.peerId).filter((p) => p !== session.selfId) : sharing.recipients(channel)),
+        roots: () => [...opts.store.getState().projects.map((p) => p.root), path.join(belugaHome(), 'workspaces'), ...opts.shares.configs.map((c) => c.root)],
+        serve: (readers) => session.serveFolder(ATTACHMENT_SHARE, roomAttachmentsDir(), readers),
+      }),
     });
     const terminals = opts.terminals;
     const agentTerms =

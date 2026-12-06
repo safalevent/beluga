@@ -114,8 +114,12 @@ export interface PullRequest {
   readonly conflicts?: boolean;
   /** Auto-merge is on: GitHub merges it once its checks and reviews pass. */
   readonly autoMerge?: boolean;
-  /** GitHub's merge state, when it stands in the way (open PRs only): behind its base (the base needs merging in first), or blocked by the base's rules. */
-  readonly mergeState?: 'behind' | 'blocked';
+  /**
+   * GitHub's merge state, when it stands in the way (open PRs only): behind its base (the base needs
+   * merging in first), blocked by the base's rules, or `checking` (GitHub is still working out whether
+   * it conflicts: neither Ready nor Conflicts yet).
+   */
+  readonly mergeState?: 'behind' | 'blocked' | 'checking';
   /** Its head commit (headRefOid). */
   readonly head?: string;
   /** When it merged (ms), merged PRs only. */

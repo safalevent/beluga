@@ -33,6 +33,13 @@ import { blackbox } from '../../core/blackbox/recorder.js';
 import { type BudgetOptions, InboundBudget } from './inbound-budget.js';
 import type { AgentRef } from '../../protocol.js';
 import { THIS_COMPUTER } from '../../shared/assistant.js';
+import { LIVE_STEP_MAX } from '../../shared/live-step.js';
+
+/** BLG-1191: how far an answering agent has got (shared/live-step.ts). */
+export interface LiveProgress {
+  readonly step?: string;
+  readonly steps?: number;
+}
 
 /**
  * Your Mac on the Beluga network: no server and no host. It listens at an address derived from
@@ -92,7 +99,7 @@ interface MeshEvents {
   /** A link to someone came up (what waited for them can go now). */
   link: [string];
   /** Someone's Claude started or stopped answering message `for` in a conversation. */
-  live: [{ readonly conversation: string; readonly from: string; readonly for: string; readonly state: 'thinking' | 'idle'; readonly agent?: AgentRef }];
+  live: [{ readonly conversation: string; readonly from: string; readonly for: string; readonly state: 'thinking' | 'idle'; readonly agent?: AgentRef; readonly step?: string; readonly steps?: number }];
   /** A chat file frame (f_get / f_data / f_err) from someone you're linked to (core/chat-files checks it). */
   file: [string, FileFrame];
   /** A friend request over the network (friend-asks.ts): from someone you share a channel with, or passed on by a friend. */
@@ -510,10 +517,12 @@ export class Mesh extends EventEmitter<MeshEvents> {
     return this.conversations().flatMap((c) => this.conversation(c).flatMap((m) => (m.files ?? []).map((file) => ({ conversation: c, from: m.from, file }))));
   }
 
-  /** Tell the others in a conversation that your Claude is answering message `id` (or stopped). */
-  sendLive(conversation: string, id: string, state: 'thinking' | 'idle', agent?: AgentRef): void {
+  /** Tell the others in a conversation that your Claude is answering message `id` (or stopped); `progress`: what it's on now (BLG-1191). */
+  sendLive(conversation: string, id: string, state: 'thinking' | 'idle', agent?: AgentRef, progress: LiveProgress = {}): void {
     const g = conversation.startsWith('group:') ? conversation.slice(6) : undefined;
-    for (const peerId of this.peopleIn(conversation)) this.links.get(peerId)?.send({ t: 'live', ...(g ? { g } : {}), for: id, state, ...(agent ? { agent } : {}) });
+    const step = state === 'thinking' ? progress.step?.slice(0, LIVE_STEP_MAX) : undefined;
+    const n = state === 'thinking' ? progress.steps : undefined;
+    for (const peerId of this.peopleIn(conversation)) this.links.get(peerId)?.send({ t: 'live', ...(g ? { g } : {}), for: id, state, ...(agent ? { agent } : {}), ...(step ? { step } : {}), ...(n ? { n } : {}) });
   }
 
   /** Say who you're pulling chat files from (their pieces get the file allowance on the link). */
@@ -1049,7 +1058,7 @@ export class Mesh extends EventEmitter<MeshEvents> {
         return;
       case 'live': {
         const conversation = msg.g ? groupConversation(msg.g) : dmConversation(from);
-        if (this.shares(conversation, from)) this.emit('live', { conversation, from, for: msg.for, state: msg.state, ...(msg.agent ? { agent: msg.agent } : {}) });
+        if (this.shares(conversation, from)) this.emit('live', { conversation, from, for: msg.for, state: msg.state, ...(msg.agent ? { agent: msg.agent } : {}), ...(msg.step ? { step: msg.step } : {}), ...(msg.n ? { steps: msg.n } : {}) });
         return;
       }
       case 'f_get':

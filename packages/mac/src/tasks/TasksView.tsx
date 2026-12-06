@@ -13,7 +13,7 @@ import { TaskBoard } from './TaskBoard.js';
 import { TaskList } from './TaskList.js';
 import { ProjectIcon } from '../components/ProjectIcon.js';
 import { PickMenu } from './PickMenu.js';
-import { type Display, SCOPES, ago, type Scope, assigneesIn, boardChoices, boardRepos, boardToShow, connected, doneCount, pickedRepos, reposLabel, scopeCounts, scoped, statusesFor, taskGraph, untucked, workGoingOn } from './tasks-model.js';
+import { type Display, SCOPES, TASK_SORTS, ago, type Scope, assigneesIn, boardChoices, boardRepos, boardToShow, connected, doneCount, pickedRepos, reposLabel, scopeCounts, scoped, statusesFor, taskGraph, untucked, workGoingOn } from './tasks-model.js';
 import { BoardMark, RepoStack, ShowingBoardProvider, useDeleteBoard } from './boards.js';
 import { useTaskFileDrop } from './use-task-drop.js';
 import { revealSubTasks, setTasksPrefs, useBoard, usePipeline, useSelfId, useSolo, useTaskActions, useTasksPrefs } from './use-tasks.js';
@@ -248,6 +248,7 @@ export function TasksView() {
             ...(sync ? [{ label: 'Sync Now', disabled: Boolean(sync.again), onSelect: () => void act(() => api.syncNow(project)) }] : []),
             { label: 'Agent Opens a Task for Worktree Work', separate: true, checked: board.autoTasks, onSelect: () => void act(() => api.setAutoTasks(!board.autoTasks)) },
             { label: 'Archive Done Tasks', icon: 'archive', separate: true, disabled: !doneCount(board, project), onSelect: () => void act(() => api.archiveDone(project), 'Done tasks are in the Archive') },
+            ...(display === 'graph' ? [] : [{ label: 'Sort', icon: 'sort' as const, separate: true, submenu: TASK_SORTS.map((o) => ({ label: o.label, checked: prefs.sort === o.value, onSelect: () => setTasksPrefs({ sort: o.value }) })), onSelect: () => undefined }]),
             { label: 'Show Canceled Tasks', separate: true, checked: !prefs.folded.includes('canceled'), onSelect: () => setTasksPrefs({ folded: prefs.folded.includes('canceled') ? prefs.folded.filter((s) => s !== 'canceled') : [...prefs.folded, 'canceled'] }) },
             ...(here.own ? [{ label: 'Delete Board…', icon: 'trash' as const, separate: true, danger: true, onSelect: () => deleteBoard(here.id) }] : []),
           ]}
@@ -282,7 +283,7 @@ export function TasksView() {
             <Empty icon="task" title={query ? 'Nothing matches' : worktree ? 'Nothing from this worktree here' : who ? 'Nothing for them here' : 'Nothing here'} detail={query ? 'Try fewer words.' : SCOPES.find((s) => s.value === prefs.scope)?.hint} />
           )
         ) : display === 'board' ? (
-          <TaskBoard issues={issues} stages={stages} pipeline={pipeline} projectId={project} {...(newTask.projectId ? { repo: newTask.projectId } : {})} />
+          <TaskBoard issues={issues} stages={stages} pipeline={pipeline} projectId={project} sort={prefs.sort} {...(newTask.projectId ? { repo: newTask.projectId } : {})} />
         ) : display === 'graph' && !graph ? (
           <Empty icon="graph" title="Nothing waits on anything here" detail="Mark what blocks what, or add sub-tasks, on a task’s page: they show up here as a graph." />
         ) : display === 'graph' && graph ? (

@@ -166,9 +166,14 @@ export const runGh = (args: readonly string[], dir: string, timeoutMs = 30_000):
 
 export type GhState = 'ok' | 'logged_out' | 'missing';
 let ghReady: Promise<GhState> | undefined;
-/** The GitHub CLI: installed and logged in, installed but logged out, or missing (checked once; forgetGh asks again). */
+/**
+ * The GitHub CLI: installed and logged in, installed but logged out, or missing (checked once; forgetGh asks again).
+ * `gh auth token` reads the saved login on this Mac (what it prints is dropped). Not `gh auth status`: that asks
+ * github.com, so a daemon started offline (after wake, a bad network) read as logged out until a restart, and every
+ * project looked "not on GitHub" (BLG-1199).
+ */
 export function ghState(): Promise<GhState> {
-  ghReady ??= run(gh(), ['auth', 'status'], process.cwd(), 8000).then(
+  ghReady ??= run(gh(), ['auth', 'token'], process.cwd(), 8000).then(
     (): GhState => 'ok',
     (err: unknown): GhState => (/ENOENT/.test(err instanceof Error ? err.message : String(err)) ? 'missing' : 'logged_out'),
   );
@@ -320,8 +325,21 @@ function toPr(raw: GhPr): PullRequest | undefined {
     ...(typeof raw.headRefOid === 'string' && raw.headRefOid ? { head: raw.headRefOid } : {}),
     ...(Number.isFinite(mergedAt) ? { mergedAt } : {}),
     ...(fork ? { fork } : {}),
-    ...(open && raw.mergeStateStatus === 'BEHIND' ? { mergeState: 'behind' as const } : open && raw.mergeStateStatus === 'BLOCKED' ? { mergeState: 'blocked' as const } : {}),
+    ...(open ? mergeStateOf(raw) : {}),
   };
+}
+
+/**
+ * GitHub's merge state, when it stands in the way. `checking`: GitHub hasn't worked out yet whether
+ * it merges cleanly (mergeable UNKNOWN, as on a PR that was just opened or pushed to), so it is
+ * neither Ready nor Conflicts until the next look says which.
+ */
+function mergeStateOf(raw: GhPr): { mergeState?: 'behind' | 'blocked' | 'checking' } {
+  if (raw.mergeable === 'CONFLICTING') return {};
+  if (raw.mergeStateStatus === 'BEHIND') return { mergeState: 'behind' };
+  if (raw.mergeStateStatus === 'BLOCKED') return { mergeState: 'blocked' };
+  if (raw.mergeable === 'UNKNOWN') return { mergeState: 'checking' };
+  return {};
 }
 
 /** Parse `gh pr view --json …` output. */

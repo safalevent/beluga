@@ -24,6 +24,7 @@ import { themeFor } from '../lib/themes.js';
 import { useDocTheme } from '../components/markdown/use-doc-theme.js';
 import { ThemeGroups } from './ThemePicker.js';
 import { foldsForCategories } from '../layout/attention-model.js';
+import { ChromeAccessSettings } from '../gateway/ChromeAccessSettings.js';
 import { EnvironmentSettings } from './EnvironmentSettings.js';
 import { ReportProblemRow } from './ReportProblemRow.js';
 import { ContextSettings } from './ContextSettings.js';
@@ -605,6 +606,9 @@ function Workspaces() {
         <BranchPrefixRow />
         <PrTitleRow />
         <FetchEveryRow />
+        <Row label="Update main on its own" detail="When a fetch finds new commits, Beluga fast-forwards each project’s main by itself. Only a clean fast-forward: if your commits or changes are in the way, Update main waits for you.">
+          <Switch label="Update main on its own" on={p.autoUpdateMain} onChange={(v) => void api.session.setPrefs({ autoUpdateMain: v })} />
+        </Row>
         <Row label="Keep open pull requests current" detail="When your agent commits in a worktree whose pull request is open, it pushes there as its turn ends. Off: it commits here, and you push from the toolbar.">
           <Switch label="Keep open pull requests current" on={p.pushToPr} onChange={(v) => void api.session.setPrefs({ pushToPr: v })} />
         </Row>
@@ -637,6 +641,7 @@ function People() {
     <>
       <NetworkSettings />
       <AccessSettings />
+      <ChromeAccessSettings />
       {/* Trust is shown here and set on each friend's card (BLG-202). */}
       <Group title="In the room">
         {others.length ? (

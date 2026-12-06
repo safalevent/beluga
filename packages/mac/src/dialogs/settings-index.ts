@@ -187,6 +187,7 @@ export const SETTINGS: readonly Entry[] = [
     ['Branch prefix', 'What new worktrees’ branches start with.', 'git branch name prefix naming rule worktree'],
     ['Pull request titles', 'A rule your agent follows when it titles a pull request.', 'pr title naming rule conventional commits format'],
     ['Fetch in the background', 'How often Beluga fetches each project’s remote on its own, or never.', 'git fetch remote origin interval minutes ssh key vault password prompt popup off'],
+    ['Update main on its own', 'After a fetch finds new commits, main fast-forwards by itself.', 'auto automatic update pull fast-forward main default branch behind origin sync'],
     ['Keep open pull requests current', 'Your agent pushes its commits to an open pull request when its turn ends.', 'push pr pull request git agent commits'],
     ['Open a pull request when work is ready', 'When a worktree’s task moves to In Review, your agent opens a draft pull request.', 'auto pr pull request draft create review task automatic'],
     ['Friends may start work here', 'They ask to start a worktree or hand work to you.', 'friend worktrees'],
@@ -274,6 +275,7 @@ export const SETTINGS: readonly Entry[] = [
   ]),
   group('people', 'What your friends’ agents can do here', 'What each trust level allows.', 'trust capabilities permissions access folders ask me for'),
   group('people', 'Rules for people’s requests', 'Answers you gave once and for all.', 'rules allow always decline'),
+  group('people', 'Your Chrome', 'Projects your agent uses Chrome in without asking, and your answers.', 'chrome browser claude in chrome always allow decline answers privacy'),
   group('people', 'In the room', 'Who’s here and how much you trust them.', 'peers trust room people'),
   group('people', 'Remembered from before', 'People you set a trust level for.', 'forget trust remembered'),
   ...rows('people', 'Remote access', [

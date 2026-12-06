@@ -133,7 +133,8 @@ export function FileFocus({ viewer, wsId }: { viewer: ViewerState; wsId: string 
     if (!browsingList(document.activeElement)) page.current?.focus({ preventScroll: true });
   }, [viewer.path]);
 
-  const editing = Boolean(useEditSession(viewer));
+  const session = useEditSession(viewer);
+  const editing = Boolean(session);
   useScratchArrows(viewer, wsId, editing);
   // A component file, with Live previews on: drawn live beside its source.
   const component = useComponentPreview(viewer, wsId);
@@ -216,7 +217,7 @@ export function FileFocus({ viewer, wsId }: { viewer: ViewerState; wsId: string 
             />}
           </div>
         </div>
-        {isText ? <DocFind root={content} version={`${viewer.path}\0${mode}\0${viewer.content.length}`} /> : null}
+        {isText ? <DocFind root={content} version={`${viewer.path}\0${mode}\0${session ? `editing\0${session.draft}` : viewer.content.length}`} /> : null}
       </div>
     </section>
   );

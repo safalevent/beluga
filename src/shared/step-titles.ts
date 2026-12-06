@@ -77,6 +77,8 @@ function belugaTool(name: string, input: Readonly<Record<string, unknown>>): Hum
       const ask = firstLine(str(input.ask) || str(input.prompt), 64);
       return both(`Asked ${possessive(who)} agent${ask ? `: ${ask}` : ''}`, `Asking ${possessive(who)} agent${ask ? `: ${ask}` : ''}`, person ? { person } : {});
     }
+    case 'message_person':
+      return both(`Messaged ${who}`, `Messaging ${who}`, person ? { person } : {});
     case 'wait_for':
       return both('Heard back', 'Waiting for an answer', { wait: true, ...(str(input.task) ? { task: str(input.task) } : {}) });
     case 'check':
@@ -227,6 +229,7 @@ const LINE_ARG: Readonly<Record<string, string>> = {
   WebSearch: 'query',
   ask_person: 'person',
   ask_agent: 'peer',
+  message_person: 'person',
   run_on: 'command',
   run_on_peer: 'command',
   get_file: 'path',

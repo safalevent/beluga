@@ -7,9 +7,13 @@ import { REQUEST_NOTIFICATION, notificationActions } from '../gateway/request-ac
 import { version } from '../../src-tauri/tauri.conf.json';
 import { machineSocketUrl } from '../machines/pane-model.js';
 import { t } from '../i18n/index.js';
+import { keyPlatform } from './shortcuts-model.js';
 
 /** Running inside the Tauri shell (otherwise: a browser, while developing). */
 export const inApp = (): boolean => '__TAURI_INTERNALS__' in globalThis;
+
+/** The app on Windows: no menu bar or title bar of its own, the app draws them. */
+export const windowsApp = (): boolean => inApp() && keyPlatform() === 'windows';
 
 export interface Endpoint {
   readonly url: string;

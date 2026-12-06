@@ -81,6 +81,10 @@
   gap: 6px;
   padding-left: 15%;
 }
+/* Editing your message: the box takes the chat's whole width, room to rewrite in. */
+.own.editing .body {
+  padding-left: 0;
+}
 /* The bubble, with Edit beside it on hover (BLG-385). */
 .sentBy {
   margin-bottom: 3px;

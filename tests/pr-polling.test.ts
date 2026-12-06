@@ -7,7 +7,7 @@ import { Store, initialState } from '../src/core/store.js';
 import type { PullRequest } from '../src/core/work-store.js';
 import type { NoticeEvent } from '../src/core/notify.js';
 import type { WorkspaceController } from '../src/core/workspace-controller.js';
-import { PR_FAST_MS, PR_SLOW_MS, Workbench, mergedLineDue, prCadence, prNews } from '../src/core/workbench.js';
+import { PR_CHECKING_MS, PR_FAST_MS, PR_SLOW_MS, Workbench, mergedLineDue, prCadence, prNews } from '../src/core/workbench.js';
 import { parseChecks, parsePr, parsePrList, remoteRef } from '../src/workspaces/pr.js';
 
 /** Shaped like real `gh pr list --state all --json number,url,state,title,isDraft,statusCheckRollup,reviewDecision,headRefName` output. */
@@ -84,6 +84,11 @@ describe('prCadence', () => {
     expect(prCadence({ ...open, state: 'MERGED' }, undefined, 0)).toBeUndefined();
     expect(prCadence({ ...open, state: 'CLOSED' }, undefined, 0)).toBeUndefined();
     expect([PR_FAST_MS, PR_SLOW_MS]).toEqual([15_000, 60_000]);
+  });
+  it('looks again within seconds while GitHub checks whether it conflicts, even just after a push', () => {
+    expect(prCadence({ ...open, mergeState: 'checking' }, undefined, 0)).toBe(PR_CHECKING_MS);
+    expect(prCadence({ ...open, mergeState: 'checking' }, 0, 1)).toBe(PR_CHECKING_MS);
+    expect(PR_CHECKING_MS).toBeLessThan(PR_FAST_MS);
   });
 
   it('looks every 15s for a few minutes after a push', () => {
@@ -415,5 +420,34 @@ describe('the merged line in the chat', () => {
     expect(b.merged('busy')).toEqual([]);
     // Nothing on top: it was already news a while ago.
     expect(b.notices).toEqual([]);
+  });
+});
+
+describe('gh that read as not ready is asked about again on its own (BLG-1199)', () => {
+  it('a tick asks again once a minute, coming back to the window at once, and PRs show once it is ready', async () => {
+    let ready = false;
+    let asked = 0;
+    const b = bench([{ id: 'a', branch: 'klaud/a' }], { hasGh: async () => (asked++, ready) });
+    b.store.dispatch({ type: 'gh', ok: false });
+    b.gh.set('klaud/a', pr(4));
+
+    await b.wb.pollPrs('tick');
+    expect(asked).toBe(1);
+    // A few seconds later: not asked again yet.
+    b.clock.now += 5_000;
+    await b.wb.pollPrs('tick');
+    expect(asked).toBe(1);
+    expect(b.store.getState().gh).toBe(false);
+    // Coming back to the window asks at once.
+    await b.wb.pollPrs('focus');
+    expect(asked).toBe(2);
+
+    // The network is back (or gh signed in): the next minute's tick sees it, and the PR shows.
+    ready = true;
+    b.clock.now += 60_000;
+    await b.wb.pollPrs('tick');
+    expect(asked).toBe(3);
+    expect(b.store.getState().gh).toBe(true);
+    expect(b.prs().a?.number).toBe(4);
   });
 });

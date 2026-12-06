@@ -44,6 +44,8 @@ export function tasksForWorkspace(sessions: readonly CcSession[], ws: { readonly
 export const tasksForAgent = (s: CcSession, agentId: string): TaskItem[] => itemsOf(s).filter((it) => it.task.agentId === agentId).sort(byLiveThenLatest);
 
 function since(ms: number): string {
+  // Past a day, an exact count ("309h 50m") says nothing a person can use.
+  if (ms >= 24 * 60 * 60_000) return 'a while';
   const s = Math.max(0, Math.round(ms / 1000));
   if (s < 60) return `${s}s`;
   const m = Math.floor(s / 60);

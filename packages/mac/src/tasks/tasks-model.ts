@@ -1,5 +1,5 @@
 import type { Assignee, BoardState, Issue, IssueStatus } from '../../../../src/core/board/model.js';
-import { ISSUE_STATUSES, STATUS_INFO, boardName, isStatus, boardOf, childrenOf, filterIssues, isOpen, isOwnBoard, openBlockers, reposOf, showsOn } from '../../../../src/core/board/model.js';
+import { ISSUE_STATUSES, PRIORITY_INFO, STAGE_ID, STATUS_INFO, boardName, byRank, isStatus, boardOf, childrenOf, filterIssues, isOpen, isOwnBoard, openBlockers, reposOf, showsOn } from '../../../../src/core/board/model.js';
 import { type Tally, parseCriterion, tally } from '../../../../src/core/board/criteria.js';
 import type { Graph, GraphNode, GraphEdge } from '../../../../src/shared/graph-spec.js';
 
@@ -10,6 +10,37 @@ import type { Graph, GraphNode, GraphEdge } from '../../../../src/shared/graph-s
 
 export type Scope = 'active' | 'backlog' | 'all' | 'archived';
 export type Display = 'list' | 'board' | 'graph';
+/** How tasks are ordered inside each status group: 'default' is the list's priority, the board's drag order. */
+export type TaskSort = 'default' | 'priority' | 'updated' | 'created' | 'due' | 'title';
+
+export const TASK_SORTS: ReadonlyArray<{ readonly value: TaskSort; readonly label: string }> = [
+  { value: 'default', label: 'Default' },
+  { value: 'priority', label: 'Priority' },
+  { value: 'updated', label: 'Recently Updated' },
+  { value: 'created', label: 'Newest First' },
+  { value: 'due', label: 'Due Date' },
+  { value: 'title', label: 'Title' },
+];
+
+const byPriority = (a: Issue, b: Issue): number => PRIORITY_INFO[a.priority].rank - PRIORITY_INFO[b.priority].rank;
+const byDue = (a: Issue, b: Issue): number => (a.due ? (b.due ? a.due.localeCompare(b.due) : -1) : b.due ? 1 : 0);
+
+/**
+ * The order for a status group. `display` picks what Default means: the list puts priority first,
+ * the board its drag order. Ties fall back to that same default, so the order is always stable.
+ */
+export function taskOrder(sort: TaskSort, display: 'list' | 'board'): (a: Issue, b: Issue) => number {
+  const fallback = display === 'board' ? (a: Issue, b: Issue) => byRank(a, b) || byPriority(a, b) : (a: Issue, b: Issue) => byPriority(a, b) || byRank(a, b);
+  const first: Record<TaskSort, (a: Issue, b: Issue) => number> = {
+    default: () => 0,
+    priority: byPriority,
+    updated: (a, b) => b.updatedAt - a.updatedAt,
+    created: (a, b) => b.createdAt - a.createdAt,
+    due: byDue,
+    title: (a, b) => a.title.localeCompare(b.title, undefined, { sensitivity: 'base', numeric: true }),
+  };
+  return (a, b) => first[sort](a, b) || fallback(a, b);
+}
 
 export interface TasksPrefs {
   readonly scope: Scope;
@@ -29,9 +60,11 @@ export interface TasksPrefs {
    * epic's card standing for them. Yours alone: kept in this window, never on the shared board.
    */
   readonly opened: readonly string[];
+  /** How tasks are ordered inside each status group, in the list and on the board. */
+  readonly sort: TaskSort;
 }
 
-export const DEFAULT_TASKS_PREFS: TasksPrefs = { scope: 'active', display: 'board', project: '', board: '', repos: [], who: '', folded: ['canceled'], opened: [] };
+export const DEFAULT_TASKS_PREFS: TasksPrefs = { scope: 'active', display: 'board', project: '', board: '', repos: [], who: '', folded: ['canceled'], opened: [], sort: 'default' };
 
 export const SCOPES: ReadonlyArray<{ readonly value: Scope; readonly label: string; readonly hint: string }> = [
   { value: 'active', label: 'Active', hint: 'Ready, In Progress and In Review' },
@@ -51,8 +84,9 @@ export function readTasksPrefs(raw: string | null): TasksPrefs {
       board: typeof p.board === 'string' ? p.board : '',
       repos: Array.isArray(p.repos) ? p.repos.filter((r): r is string => typeof r === 'string') : [],
       who: typeof p.who === 'string' ? p.who : '',
-      folded: Array.isArray(p.folded) ? p.folded.filter((s): s is string => typeof s === 'string' && (isStatus(s) || /^st_[A-Za-z0-9_-]{1,30}$/.test(s))) : DEFAULT_TASKS_PREFS.folded,
+      folded: Array.isArray(p.folded) ? p.folded.filter((s): s is string => typeof s === 'string' && (isStatus(s) || STAGE_ID.test(s))) : DEFAULT_TASKS_PREFS.folded,
       opened: Array.isArray(p.opened) ? p.opened.filter((id): id is string => typeof id === 'string') : DEFAULT_TASKS_PREFS.opened,
+      sort: TASK_SORTS.some((s) => s.value === p.sort) ? p.sort! : DEFAULT_TASKS_PREFS.sort,
     };
   } catch {
     return DEFAULT_TASKS_PREFS;

@@ -4,7 +4,7 @@ import { createDemoWorkspaces } from '../../src/demo.js';
 import { type Crowd, SLOW, befriend, crowd, settle } from '../mesh/helpers.js';
 import { type Mac, mac } from './helpers.js';
 
-/** "@ata" in what you say to your Claude tells Ata; "@claude:ata" stays for your Claude to ask Ata's Claude. */
+/** "@ata" in what you say to your Claude only names Ata (no direct message); "@claude:ata" stays for your Claude to ask Ata's Claude. */
 
 let net: Crowd | undefined;
 const macs: Mac[] = [];
@@ -16,7 +16,7 @@ afterEach(async () => {
 });
 
 describe('mentioning a friend in a conversation with your Claude', () => {
-  it('tells the person, and keeps "@claude:ata" in the words your Claude gets', async () => {
+  it('never messages the person, and keeps "@claude:ata" in the words your Claude gets', async () => {
     net = await crowd();
     const kay = await mac(net, 'kay', { workspaces: await createDemoWorkspaces() });
     const ata = await mac(net, 'ata');
@@ -33,12 +33,11 @@ describe('mentioning a friend in a conversation with your Claude', () => {
     await settle(() => kay.runs.some((r) => r.prompt.includes('@claude:ata check the server logs')));
     expect(ata.person.mesh.dmHistory(kay.id)).toHaveLength(0);
 
-    // Ata, the person: Ata gets a direct message saying where.
+    // Ata, the person: only named. Your Claude gets the words, and Ata gets no direct message.
     expect(kay.session.submit('@ata can you look at the retry change?', { channel })).toBe(true);
-    await settle(() => ata.person.mesh.dmHistory(kay.id).some((m) => m.text.includes('kay mentioned you in')));
-    const note = ata.person.mesh.dmHistory(kay.id).find((m) => m.text.includes('kay mentioned you in'))!;
-    expect(note.text).toContain(`${ws.name} (bob-api)`);
-    expect(note.text).toContain('@ata can you look at the retry change?');
-    expect(kay.store.getState().log.some((l) => l.type === 'system' && l.channel === channel && l.text.startsWith('Told ata you mentioned them'))).toBe(true);
+    await settle(() => kay.runs.some((r) => r.prompt.includes('@ata can you look at the retry change?')));
+    await new Promise((r) => setTimeout(r, 500));
+    expect(ata.person.mesh.dmHistory(kay.id)).toHaveLength(0);
+    expect(kay.store.getState().log.some((l) => l.type === 'system' && l.text.includes('you mentioned them'))).toBe(false);
   }, 60_000 * SLOW);
 });

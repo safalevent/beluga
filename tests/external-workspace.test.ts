@@ -17,6 +17,7 @@ import type { WorkspaceController } from '../src/core/workspace-controller.js';
 import { sessionWorkspace } from '../src/external/adapters/session-workspace.js';
 import { workspaceTools } from '../src/external/adapters/tools/workspace.js';
 import { ToolRefusal, type Level } from '../src/external/domain/decide.js';
+import { STANDALONE_CHATS } from '../src/external/domain/grant.js';
 import { WORKSPACE_TOOLS } from '../src/external/domain/tools.js';
 import type { ChatControl } from '../src/external/ports/chat-control.js';
 import type { ChatRead, ChatRef } from '../src/external/ports/chat-read.js';
@@ -71,6 +72,9 @@ describe('worktree, merge and phone look tools', () => {
     worktrees = {
       w1: { id: 'w1', projectId: 'p1', name: 'one', archived: false, kind: 'worktree' },
       w2: { id: 'w2', projectId: 'p1', name: 'two', archived: true, kind: 'worktree' },
+      w3: { id: 'w3', projectId: 'p1', name: 'three', archived: false, kind: 'worktree' },
+      s1: { id: 's1', projectId: STANDALONE_CHATS, name: 'loose', archived: false, kind: 'chat' },
+      s2: { id: 's2', projectId: STANDALONE_CHATS, name: 'loose too', archived: false, kind: 'chat' },
       t1: { id: 't1', projectId: 'p2', name: 'theirs', archived: false, kind: 'worktree' },
       c1: { id: 'c1', projectId: 'p1', name: 'a chat', archived: false, kind: 'chat' },
     };
@@ -171,17 +175,29 @@ describe('worktree, merge and phone look tools', () => {
   it.each(['merge_worktree', 'archive_worktree'] as const)('at local full, %s offers Always for this project, and it holds only there', async (tool) => {
     const c = await connect('full', ['p1', 'p2']);
     answer = 'yes';
-    await call(c, tool, { worktree: 'w1' });
-    await call(c, tool, { worktree: 'w1' });
+    await call(c, tool, { worktree: 'w3' });
+    await call(c, tool, { worktree: 'w3' });
     expect(cards).toHaveLength(2);
     expect(cards[0]).toMatchObject({ once: false, title: expect.stringContaining('Always: for api') });
     answer = 'always';
-    await call(c, tool, { worktree: 'w1' });
-    await call(c, tool, { worktree: 'w1' });
+    await call(c, tool, { worktree: 'w3' });
+    await call(c, tool, { worktree: 'w3' });
     expect(cards).toHaveLength(3);
     await call(c, tool, { worktree: 't1' });
     expect(cards).toHaveLength(4);
     expect(cards[3]!.title).toContain('Always: for other');
+    // Where an agent works now, each call still gets its own card.
+    await call(c, tool, { worktree: 'w1' });
+    expect(cards[4]).toMatchObject({ once: true });
+  });
+
+  it('at local full, an Always does not cover every standalone chat', async () => {
+    const c = await connect('full', [STANDALONE_CHATS]);
+    answer = 'always';
+    await call(c, 'archive_worktree', { worktree: 's1' });
+    await call(c, 'archive_worktree', { worktree: 's2' });
+    expect(cards.map((x) => x.once)).toEqual([true, true]);
+    expect(cards[0]!.title).not.toContain('Always');
   });
 
   it('at remote full, merge and archive ask once, with no Always', async () => {
@@ -243,15 +259,14 @@ describe('worktree, merge and phone look tools', () => {
     expect(await call(c, 'start_task', { key: 'THEIR-1' })).toMatchObject({ error: 'project_denied' });
   });
 
-  it('start_task checks a model before the worktree is made and puts it on the task\'s chat', async () => {
+  it('start_task checks a model before the worktree is made and sends it with the task\'s run', async () => {
     const c = await connect();
     const order: string[] = [];
     control.checkPick = vi.fn(async () => void order.push('check'));
-    control.applyPick = vi.fn(() => void order.push('apply'));
     vi.mocked(port.startTask).mockImplementationOnce(async () => (order.push('start'), { chatId: 'w9', message: 'Work on BOB-1.' }));
     await call(c, 'start_task', { key: 'BOB-1', model: 'opus', effort: 'low' });
-    expect(order).toEqual(['check', 'start', 'apply']);
-    expect(control.applyPick).toHaveBeenCalledWith('w9', { model: 'opus', effort: 'low' });
+    expect(order).toEqual(['check', 'start']);
+    expect(control.send).toHaveBeenCalledWith(expect.objectContaining({ chatId: 'w9', model: 'opus', effort: 'low' }));
     control.checkPick = vi.fn(async () => {
       throw new ToolRefusal('invalid_request', 'claude has no model "nope".');
     });

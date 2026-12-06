@@ -36,6 +36,8 @@ export interface AlertProps {
   readonly onCancel: () => void;
   /** Below the message: a checkbox like "Also start a fresh conversation". */
   readonly children?: ReactNode;
+  /** Wider, for an alert that lists things (what a worktree's Delete closes, BLG-1173). */
+  readonly wide?: boolean;
 }
 
 /**
@@ -43,7 +45,7 @@ export interface AlertProps {
  * the right. Return presses the default button (blue, or red when it destroys something),
  * Esc and Cancel close it without doing anything.
  */
-export function Alert({ title, message, icon = 'alert', tone = 'caution', table, confirm, alternative, cancel = 'Cancel', onCancel, children }: AlertProps) {
+export function Alert({ title, message, icon = 'alert', tone = 'caution', table, confirm, alternative, cancel = 'Cancel', onCancel, children, wide = false }: AlertProps) {
   const ok = useRef<HTMLButtonElement>(null);
   return (
     <Dialog.Root open onOpenChange={(v) => (v ? undefined : onCancel())}>
@@ -51,7 +53,7 @@ export function Alert({ title, message, icon = 'alert', tone = 'caution', table,
         <Dialog.Overlay className={s.overlay} />
         <Dialog.Content
           role="alertdialog"
-          className={s.alert}
+          className={cx(s.alert, wide && s.wide)}
           onOpenAutoFocus={(e) => (e.preventDefault(), ok.current?.focus())}
           onKeyDown={(e) => {
             // Return is the default button, wherever the focus is (except another button or a field).

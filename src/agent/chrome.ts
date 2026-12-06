@@ -3,7 +3,8 @@
  * everything you are. Every Claude run gets it; who asked decides how it may use it:
  *  - a run you typed yourself: as Claude Code always does (Beluga's usual rules, nothing extra);
  *  - any other run (a Sentinel firing, a friend, an external agent, a thread or a plan's step):
- *    you're asked before its first Chrome step, once per request, with no Always.
+ *    you're asked before its first Chrome step, once per request. Your own agent's runs in a
+ *    project may be allowed for that project for good (core/chrome-access.ts); a friend's never.
  * A guest's run never gets it.
  */
 
@@ -59,9 +60,10 @@ export function chromeStep(toolName: string, input: Record<string, unknown>): st
   return name.replace(/_/g, ' ');
 }
 
-/** The card a run that asks shows you: who it works for, and what it wants first. */
-export function chromeCard(who: string, toolName: string, input: Record<string, unknown>): { title: string; detail: string } {
+/** The card a run that asks shows you: who it works for, and what it wants first. `always`: it offers Always for the project. */
+export function chromeCard(who: string, toolName: string, input: Record<string, unknown>, always = false): { title: string; detail: string } {
   const title = `${who} wants to use your Chrome: ${chromeStep(toolName, input)}`;
-  const detail = `Allow lets it use Chrome, where you're signed in, for the rest of this request. You'll be asked again next time.\n\n${short(JSON.stringify(input), 1500)}`;
+  const next = always ? 'Always for the project lets your agent use it there without asking (Settings › People & access takes it back).' : "You'll be asked again next time.";
+  const detail = `Allow once lets it use Chrome, where you're signed in, for the rest of this request. ${next}\n\n${short(JSON.stringify(input), 1500)}`;
   return { title, detail };
 }

@@ -6,13 +6,14 @@ import path from 'node:path';
 import { DECLINED, DEV_DRIVE_MARGIN, type DevDriveMade, type DevDriveMoved, type DevDrivePlan, type Volume } from '../shared/dev-drive.js';
 import { formatBytes } from '../shared/format.js';
 import { moveToTrash } from './trash.js';
+import type { Project } from './types.js';
 
 /**
- * Beluga makes a Dev Drive itself (B2-34), as it was first done by hand: a growable virtual disk
+ * Beluga makes a Dev Drive itself, as it was first done by hand: a growable virtual disk
  * (diskpart, so it works without Hyper-V), formatted as a ReFS Dev Drive, attached again at every
- * start by a scheduled task. One script, run as administrator: Windows asks once. Then a project
+ * start by a scheduled task. One script, run as administrator: Windows asks for approval once. Then a project
  * moves onto it and keeps its old path (a junction there), so everything that knows it still finds
- * it: Beluga, its Plastic workspace, the editor.
+ * it: Beluga, its worktrees, the editor.
  */
 
 /** Runs PowerShell (not elevated) and gives what it printed. Tests give their own: no disk work there. */
@@ -59,7 +60,7 @@ export function makeScript(plan: Extract<DevDrivePlan, { kind: 'make' }>, result
     '  if ($LASTEXITCODE -ne 0) { throw "diskpart failed ($LASTEXITCODE)" }',
     '  $disk = Get-DiskImage -ImagePath $vhd | Get-Disk',
     '  Initialize-Disk -Number $disk.Number -PartitionStyle GPT',
-    // Formatted before it gets a letter: a raw partition with a letter makes Windows offer to format it, as NTFS (seen on B2-27).
+    // Formatted before it gets a letter: a raw partition with a letter makes Windows offer to format it, as NTFS.
     '  $part = New-Partition -DiskNumber $disk.Number -UseMaximumSize',
     "  $part | Format-Volume -DevDrive -FileSystem ReFS -NewFileSystemLabel 'Beluga Dev Drive' -Confirm:$false -Force | Out-Null",
     '  $part | Set-Partition -NewDriveLetter $letter',
@@ -88,26 +89,35 @@ export function makeScript(plan: Extract<DevDrivePlan, { kind: 'make' }>, result
   ].join('\r\n');
 }
 
+/** How long the administrator prompt and the format may take before Beluga stops waiting (the script itself goes on). */
+export const MAKE_WAIT_MS = 15 * 60_000;
+
 /**
- * Make the Dev Drive: Windows asks for an administrator once. Declined (the script never ran, so
- * it left no result): nothing was changed, and that is said.
+ * Make the Dev Drive: Windows asks for an administrator's approval once. Declined (Windows never
+ * started the script): nothing was changed, and that is said. Not done in time: it may still be
+ * working, so it's never called a decline, and its folder stays for the result it still writes.
  */
 export async function makeDevDrive(plan: Extract<DevDrivePlan, { kind: 'make' }>, ps: Ps = powershell): Promise<DevDriveMade> {
   const dir = mkdtempSync(path.join(os.tmpdir(), 'beluga-devdrive-'));
   const script = path.join(dir, 'make.ps1');
   const result = path.join(dir, 'result.txt');
+  let done = false;
   try {
     // With a byte order mark: Windows PowerShell reads a script without one in the system's code page.
     writeFileSync(script, `\ufeff${makeScript(plan, result)}`, 'utf8');
     const args = ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', `"${script}"`].map(quoted).join(', ');
-    // The wait is yours: as long as the administrator prompt is open, then the format.
-    await ps(`try { Start-Process powershell.exe -Verb RunAs -WindowStyle Hidden -Wait -ArgumentList ${args} } catch { }`, 15 * 60_000).catch(() => undefined);
-    if (!existsSync(result)) return { ok: false, declined: true, why: DECLINED };
-    const said = readFileSync(result, 'utf8').replace(/^\ufeff/, '').trim();
+    // Start-Process throws only when the script never started (the prompt declined); -Wait lasts while the prompt is open, then the format.
+    const ended = (await ps(`try { Start-Process powershell.exe -Verb RunAs -WindowStyle Hidden -Wait -ArgumentList ${args}; 'ENDED' } catch { 'DECLINED' }`, MAKE_WAIT_MS).catch(() => '')).trim();
+    const said = existsSync(result) ? readFileSync(result, 'utf8').replace(/^\ufeff/, '').trim() : undefined;
+    done = ended !== '' || said !== undefined;
     if (said === 'OK') return { ok: true, drive: `${plan.letter}:\\` };
-    return { ok: false, why: `The Dev Drive wasn’t made, and what was started was taken back: ${said.replace(/^FAILED:\s*/, '') || 'Windows didn’t say why'}` };
+    if (said) return { ok: false, why: `The Dev Drive wasn’t made, and what was started was taken back: ${said.replace(/^FAILED:\s*/, '') || 'Windows didn’t say why'}` };
+    if (ended === 'DECLINED') return { ok: false, declined: true, why: DECLINED };
+    if (ended === 'ENDED') return { ok: false, why: `Windows stopped before the Dev Drive was ready. Look for drive ${plan.letter}: in Disk Management before you try again.` };
+    return { ok: false, why: `Windows may still be making the Dev Drive. Wait a few minutes, then look for drive ${plan.letter}: in Disk Management before you try again.` };
   } finally {
-    rmSync(dir, { recursive: true, force: true });
+    // Only once the script is known to be done: until then it may still write its result here.
+    if (done) rmSync(dir, { recursive: true, force: true });
   }
 }
 
@@ -141,7 +151,22 @@ export interface MoveDeps {
   readonly trash?: (dir: string) => Promise<void>;
   /** Free space on the drive (tests give their own). */
   readonly free?: (drive: string) => number;
+  /** Whether the Recycle Bin on `dir`'s drive takes `bytes` (Windows deletes a bigger folder for good). */
+  readonly binTakes?: (dir: string, bytes: number) => boolean;
 }
+
+// shortcut: Windows' default Recycle Bin size (5% of the drive) is assumed; a bin set bigger by hand isn't read, so a big old copy is kept rather than deleted.
+const binTakes = (dir: string, bytes: number): boolean => {
+  const st = statfsSync(path.parse(dir).root);
+  return bytes <= st.blocks * st.bsize * 0.05;
+};
+
+/** The same files, each the same size. */
+const same = (a: ReadonlyMap<string, number>, b: ReadonlyMap<string, number>): boolean => a.size === b.size && [...a].every(([rel, size]) => b.get(rel) === size);
+
+/** What has a run going in the project's main folder (by its channel, "ws:<id>"): a move waits for it. → its name. */
+export const runningIn = (project: Pick<Project, 'root' | 'workspaces'>, busy: ReadonlySet<string>): string | undefined =>
+  project.workspaces.find((w) => w.path === project.root && busy.has(`ws:${w.id}`))?.name;
 
 /** Where a project's old folder waits until the move has worked. */
 export const movedAside = (root: string): string => `${root}.beluga-moved`;
@@ -149,8 +174,9 @@ export const movedAside = (root: string): string => `${root}.beluga-moved`;
 /**
  * Move a project's folder onto `drive` ("E:\\"), keeping its path: copied, checked file by file,
  * then swapped for a junction to the copy. Nothing in the project is touched before the copy is
- * checked, and the original is only renamed, then sent to the Recycle Bin. Any failure puts it
- * back as it was and removes the copy.
+ * checked, and the original is only renamed, then sent to the Recycle Bin. It stays, named as
+ * `leftover`, when the bin can't take it or it changed after the copy. Any failure puts it back as
+ * it was and removes the copy.
  */
 export async function moveOnto(root: string, drive: string, deps: MoveDeps = {}): Promise<DevDriveMoved> {
   const to = path.join(drive, 'Projects', path.basename(root));
@@ -167,7 +193,7 @@ export async function moveOnto(root: string, drive: string, deps: MoveDeps = {})
     await (deps.copy ?? robocopy)(root, to);
     // Every file, each the same size.
     const copied = await filesOf(to);
-    if (copied.size !== files.size || ![...files].every(([rel, size]) => copied.get(rel) === size)) throw new Error('The copy isn’t the same as the project');
+    if (!same(files, copied)) throw new Error('The copy isn’t the same as the project');
   } catch (err) {
     undoCopy();
     throw new Error(`${err instanceof Error ? err.message : String(err)}. Nothing was changed.`);
@@ -188,8 +214,8 @@ export async function moveOnto(root: string, drive: string, deps: MoveDeps = {})
     undoCopy();
     throw new Error(`The project couldn’t be linked from its old place (${err instanceof Error ? err.message : String(err)}). Nothing was changed.`);
   }
-  return (deps.trash ?? moveToTrash)(aside).then(
-    () => ({ to }),
-    () => ({ to, leftover: aside }),
-  );
+  // Too big for the bin, or written to after the copy (an editor saving): kept, so nothing is lost.
+  const kept = { to, leftover: aside };
+  if (!(deps.binTakes ?? binTakes)(aside, bytes) || !same(files, await filesOf(aside).catch(() => new Map<string, number>()))) return kept;
+  return (deps.trash ?? moveToTrash)(aside).then(() => ({ to }), () => kept);
 }

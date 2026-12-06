@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { needsYou } from '../src/companion/views.js';
 import { Store, initialState } from '../src/core/store.js';
 
-/** B2-13: an external agent's merge or archive card reaches the phone with Always when the rule offers it. */
+/** An external agent's merge or archive card reaches the phone with Always when the rule offers it. */
 describe('the phone’s card for an external merge or archive', () => {
   const actionsOf = (once: boolean) => {
     const store = new Store(initialState('room'));

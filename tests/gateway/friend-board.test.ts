@@ -25,11 +25,11 @@ let n = 0;
 async function ask(level: TrustLevel, project?: string) {
   n++;
   const root = mkdtempSync(path.join(os.tmpdir(), 'beluga-gw-board-'));
-  const boards: Array<{ project: string; friend: { id: string; name: string } }> = [];
+  const boards: Array<{ project: string; friend: { id: string; name: string }; chat?: string }> = [];
   const kay = await node(net, `kay${n}`, {
     projectRoot: (name) => (name === 'beluga' ? root : undefined),
     projects: () => ['beluga'],
-    board: (p, friend) => (boards.push({ project: p, friend }), { tools: { current: undefined } as unknown as BoardTools, brief: 'the board' }),
+    board: (p, friend, chat) => (boards.push({ project: p, friend, ...(chat ? { chat } : {}) }), { tools: { current: undefined } as unknown as BoardTools, brief: 'the board' }),
   });
   const bran = await node(net, `bran${n}`);
   await befriend(kay.person, bran.person);
@@ -51,7 +51,21 @@ describe('a friend’s DM request in your project and your board (BLG-701)', () 
     expect(run.board).toBeDefined();
     expect(run.taskBrief).toBe('the board');
     expect(run.boardAsks).toBeUndefined();
-    expect(boards).toEqual([{ project: 'beluga', friend: { id: bran.id, name: expect.any(String) } }]);
+    // The chat its card is in (your DM with them): a worktree it starts reports back there (BLG-1172).
+    expect(boards).toEqual([{ project: 'beluga', friend: { id: bran.id, name: expect.any(String) }, chat: `dm:${bran.id}` }]);
+  }, 30_000);
+
+  it('in your project it orchestrates: code work goes to a worktree, never one made by hand (BLG-1172)', async () => {
+    const { run } = await ask('full', 'beluga');
+    expect(run.orchestrateBrief).toContain('then task_start it');
+    expect(run.orchestrateBrief).toMatch(/asked for this/);
+    expect(run.vetTool?.('Bash', { command: 'git worktree add ~/Desktop/fp-mobile-fix -b fix' })).toMatch(/task_start/);
+    expect(run.vetTool?.('Bash', { command: 'git clone https://github.com/a/b' })).toMatch(/never makes a git worktree or a clone/);
+  }, 30_000);
+
+  it('Ask me each time, in your project: no board, so it says the owner starts the worktree', async () => {
+    const { run } = await ask('ask', 'beluga');
+    expect(run.orchestrateBrief).toContain('You cannot start a worktree from this run');
   }, 30_000);
 
   it('Trusted: the board, and its changes ask you', async () => {
@@ -64,5 +78,9 @@ describe('a friend’s DM request in your project and your board (BLG-701)', () 
     const { run, boards } = await ask('full');
     expect(run.board).toBeUndefined();
     expect(boards).toHaveLength(0);
+    // A scratch folder may clone a repo to look at it; never a worktree, and no orchestrator brief.
+    expect(run.orchestrateBrief).toBeUndefined();
+    expect(run.vetTool?.('Bash', { command: 'git clone https://github.com/a/b' })).toBeUndefined();
+    expect(run.vetTool?.('Bash', { command: 'git worktree add ../x' })).toBeDefined();
   }, 30_000);
 });

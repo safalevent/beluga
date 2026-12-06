@@ -32,6 +32,7 @@ const TASK = z.object({
   labels: z.array(z.string().max(32)).max(6).optional().describe(`From the board's set only: ${DEFAULT_LABELS.map((l) => l.name).join(', ')}, and any the project added`),
   touches: z.array(z.string().max(200)).max(20).optional().describe('Files or folders it changes (parallel tasks shouldn’t share them)'),
   assignee: z.enum(['claude', 'me']).optional().describe('claude (default), or me: only the user can do it'),
+  project: z.string().min(1).max(80).optional().describe('The project it runs in, by name, when not the plan’s own: a plan can span several of the user’s projects. Leave out for the plan’s project'),
   decision: z
     .object({
       question: z.string().min(1).max(1000).describe('What the user decides, as a question'),
@@ -147,6 +148,7 @@ export function taskInput(t: Partial<Task>): Partial<TaskInput> & { readonly iss
     ...(t.labels ? { labels: t.labels } : {}),
     ...(t.touches ? { touches: t.touches } : {}),
     ...(t.assignee ? { assignee: t.assignee } : {}),
+    ...(t.project ? { project: t.project } : {}),
     ...(t.decision ? { decision: { question: t.decision.question, options: t.decision.options, ...(t.decision.multi ? { multi: true } : {}) } } : {}),
     ...(t.issue ? { issue: t.issue } : {}),
   };

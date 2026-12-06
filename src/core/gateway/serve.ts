@@ -1,4 +1,5 @@
 import { talkReadOnly } from '../../agent/dialogue-tools.js';
+import { buildOrchestrateAppend, vetChatRun } from '../../agent/orchestrate.js';
 import { type AgentRef, CLAUDE_AGENT } from '../../protocol.js';
 import { fallbackFor } from '../../shared/runtime-fallbacks.js';
 import { randomBytes } from 'node:crypto';
@@ -90,7 +91,8 @@ export interface ServeContext {
   readonly serveShell?: ServeShell;
   readonly projectRoot: (name: string) => string | undefined;
   /** A project's task board for a friend's request there (BLG-701): its tools, and what Claude is told. */
-  readonly board?: (project: string, friend: { readonly id: string; readonly name: string }) => { readonly tools?: BoardTools; readonly brief?: string } | undefined;
+  /** `chat`: the chat its card is in here, where a worktree it starts reports back (BLG-1172). */
+  readonly board?: (project: string, friend: { readonly id: string; readonly name: string }, chat?: string) => { readonly tools?: BoardTools; readonly brief?: string } | undefined;
   readonly model: () => { model?: string; effort?: 'low' | 'medium' | 'high' | 'xhigh' | 'max' };
   /** The agent that answers friends' asks here: your default, with your default model (you choose it, never the asker). */
   readonly agentRef?: () => AgentRef;
@@ -535,7 +537,12 @@ export class TaskServer {
     const tools = this.toolsFor(task, req);
     // Working in one of your projects, a friend you trust gets its board too (BLG-701): Full trust
     // freely, Trusted with each change asking you (a talk dialogue only looks: none).
-    const board = req.project && found.where !== 'in a scratch folder' && (full || trust === 'trusted') && !(task.dialogue && task.dialogue.mode !== 'work') ? ctx.board?.(req.project, { id: task.peerId, name: task.peerName }) : undefined;
+    const talking = Boolean(task.dialogue && task.dialogue.mode !== 'work');
+    const inProject = Boolean(req.project) && found.where !== 'in a scratch folder';
+    const board = req.project && inProject && (full || trust === 'trusted') && !talking ? ctx.board?.(req.project, { id: task.peerId, name: task.peerName }, task.chat) : undefined;
+    // In one of your projects it orchestrates (BLG-1172): code changes start a worktree of their own,
+    // which reports back to them; never a worktree or a clone made by hand (a scratch folder may clone).
+    const orchestrate = inProject && !talking ? buildOrchestrateAppend({ canStart: Boolean(board?.tools), askedBy: task.peerName }) : undefined;
     const toolNames = [...(tools.screenshot ? ['screenshot'] : []), ...(tools.deviceInfo ? ['device_info'] : [])];
     const controller = new AbortController();
     this.controllers.set(task.id, controller);
@@ -583,10 +590,11 @@ export class TaskServer {
         },
         onFileTouched: () => undefined,
         // A talk (or cross-reference) dialogue's turn only looks, here too; then their limits as for any task.
-        vetTool: (tool, input) => (task.dialogue && task.dialogue.mode !== 'work' ? talkReadOnly(tool, input) : undefined) ?? this.vetTool(this.current(task), tool, input),
+        vetTool: (tool, input) => (talking ? talkReadOnly(tool, input) : undefined) ?? vetChatRun(tool, input, Boolean(board?.tools), { clones: !inProject }) ?? this.vetTool(this.current(task), tool, input),
         canUseTool: (tool, input) => this.authorizeTool(task, tool, input, full, place.cwd),
         askUser: (question) => this.askRequester(task, question, controller.signal),
         ...(toolNames.length ? { taskTools: tools } : {}),
+        ...(orchestrate ? { orchestrateBrief: orchestrate } : {}),
         ...(board?.tools ? { board: board.tools, ...(board.brief ? { taskBrief: board.brief } : {}), ...(full ? {} : { boardAsks: 'writes' as const }) } : {}),
         ...runModel,
         maxTurns: MAX_TURNS,

@@ -1,7 +1,7 @@
 import { mkdtempSync, rmSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { Board } from '../src/core/board/board.js';
 import { BoardWork } from '../src/core/board/work.js';
 import { Store, initialState } from '../src/core/store.js';
@@ -18,7 +18,7 @@ import { attachBoard } from '../src/core/board/registry.js';
 
 const project = (id: string, name: string): Project => ({ id, name, root: `/tmp/${name}`, base: 'main', workspaces: [] });
 
-function setup(draftTask?: (text: string, ctx: DraftContext) => Promise<TaskDraft | undefined>) {
+function setup(draftTask?: (text: string, ctx: DraftContext) => Promise<TaskDraft | undefined>, extra: Record<string, unknown> = {}) {
   const store = new Store(initialState('room'));
   store.dispatch({ type: 'projects', projects: [project('api', 'bob-api')] });
   const named: string[] = [];
@@ -32,7 +32,7 @@ function setup(draftTask?: (text: string, ctx: DraftContext) => Promise<TaskDraf
     },
   } as unknown as WorkspaceController;
   const board = new Board({ store, dir: null, projectName: (id) => store.getState().projects.find((p) => p.id === id)?.name });
-  const work = new BoardWork({ store, board, controller, selfId: () => 'p-me', selfName: () => 'Kay', askClaude: (_p, channel) => void asked.push(channel), ...(draftTask ? { draftTask } : {}) });
+  const work = new BoardWork({ store, board, controller, selfId: () => 'p-me', selfName: () => 'Kay', askClaude: (_p, channel) => void asked.push(channel), ...(draftTask ? { draftTask } : {}), ...extra });
   return { store, board, work, named, asked };
 }
 
@@ -260,7 +260,7 @@ describe('one New Task message, several tasks and who each is for (BLG-319)', ()
     expect(asked[1]!.named).toBeUndefined();
   });
 
-  it('Start with your agent (B2-14): every task one message made gets its own worktree and agent; off, none starts', async () => {
+  it('Start with your agent: every task one message made gets its own worktree and agent; off, none starts', async () => {
     const several = async (): Promise<TaskDraft> => ({ title: 'A', goal: 'a', acceptance: [], labels: [], more: [{ title: 'B', goal: 'b', acceptance: [], labels: [] }, { title: 'C', goal: 'c', acceptance: [], labels: [] }] });
     const { store, board, work, asked } = setup(several);
     const session = { store };
@@ -270,11 +270,30 @@ describe('one New Task message, several tasks and who each is for (BLG-319)', ()
     await settle();
     expect(board.list().map((i) => [i.title, i.worktrees.length])).toEqual([['A', 0], ['B', 0], ['C', 0]]);
     expect(asked).toEqual([]);
-    await create(true);
+    // It answers at once (worktrees take longer than a call may wait); the tasks start after.
+    const first = (await create(true)) as { id: string };
+    expect(board.need(first.id).worktrees).toEqual([]);
+    await vi.waitFor(() => expect(asked).toHaveLength(3));
     const started = board.list().slice(3);
     expect(started.map((i) => [i.title, i.status, i.worktrees.length])).toEqual([['A', 'in_progress', 1], ['B', 'in_progress', 1], ['C', 'in_progress', 1]]);
     expect(new Set(started.flatMap((i) => i.worktrees)).size).toBe(3);
     expect(asked).toEqual(['ws:w1', 'ws:w2', 'ws:w3']);
+  });
+
+  it('Start with your agent: one task failing to start is a notice naming it; the others still start', async () => {
+    const toasts: string[] = [];
+    let calls = 0;
+    const controller = { onWorktree: () => () => undefined, newWorktree: async (_p: string, name: string) => { if (++calls === 2) throw new Error('no room'); return { id: name, projectId: 'api', name, path: `/tmp/${name}`, kind: 'worktree', branch: `klaud/${name}` }; } };
+    const three = async (): Promise<TaskDraft> => ({ title: 'Alpha', goal: 'a', acceptance: [], labels: [], more: [{ title: 'Bravo', goal: 'b', acceptance: [], labels: [] }, { title: 'Charlie', goal: 'c', acceptance: [], labels: [] }] });
+    const { board, work } = setup(three, { controller, toast: (m: string) => void toasts.push(m) });
+    const first = work.createDescribed({ projectId: 'api' }, 'a, b and c', { several: true });
+    await work.startMade(first);
+    const [a, b, c] = board.list();
+    expect([a!.worktrees.length, b!.worktrees.length, c!.worktrees.length]).toEqual([1, 0, 1]);
+    const failed = toasts.filter((t) => t.includes('no room'));
+    expect(failed).toHaveLength(1);
+    expect(failed[0]).toContain(b!.key);
+    expect(failed[0]).not.toContain(a!.key);
   });
 
   it('Start with your agent on an epic: its parts start, the epic follows them', async () => {

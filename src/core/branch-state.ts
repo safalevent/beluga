@@ -26,6 +26,7 @@ export type BranchKind =
   | 'checks_running'
   | 'review'
   | 'blocked'
+  | 'checking'
   | 'ready'
   | 'closed'
   | 'uncommitted'
@@ -112,13 +113,14 @@ export const worktreeTasks = <T extends { readonly status: string; readonly work
 /** "origin/main" → "main". */
 const short = (ref: string): string => ref.replace(/^(refs\/heads\/|refs\/remotes\/)?origin\//, '');
 
-/** Its project pushes somewhere and the GitHub CLI isn't known to be missing: PRs are the way to merge. */
+/** Its project pushes to GitHub and the GitHub CLI isn't known to be missing: PRs are the way to merge. */
 export function onGitHub(state: Pick<DomainState, 'projects' | 'gh'>, ws: Pick<Workspace, 'projectId'>): boolean {
   const project = state.projects.find((p) => p.id === ws.projectId);
   const sync = project?.sync;
   // A Plastic project with no git remote merges into main here, then checks in to Plastic.
   if (project && onPlastic(project)) return false;
-  return state.gh !== false && (!sync || Boolean(sync.upstream));
+  // github false: origin is elsewhere (GitLab, Bitbucket…), where gh can't open one.
+  return state.gh !== false && project?.github !== false && (!sync || Boolean(sync.upstream));
 }
 
 /** A long text cut to one hint's length (the phone shows hints too). */
@@ -292,10 +294,12 @@ export function branchState(state: Pick<DomainState, 'projects' | 'gh' | 'prs' |
   }
   // Merged outside Beluga (on GitHub with no PR it knows of, squashed, or by hand).
   if (st?.landed && pr?.state !== 'OPEN' && !changed) {
-    // Merged into main on a Plastic project: checking main in to Plastic is what's left to share it.
-    const checkIn = project?.plastic && !planned ? pushMainStep(project.sync, into, project.plastic) : undefined;
     if (ws.plasticTask) return at('merged', 'Merged', 'merged', `Its changesets are in ${into} on Plastic, so this task is done: archive it`, planned ? [] : finish);
-    return at('merged', 'Merged', 'merged', `Its commits are already in ${into}, so this worktree is done: archive it, or continue here${checkIn ? `. ${plural(checkIn.count, 'commit')} on ${into} ${checkIn.count === 1 ? 'isn’t' : 'aren’t'} on ${checkIn.upstream} yet` : ''}`, planned ? [] : checkIn ? [checkIn.step, ...finish] : finish);
+    // Merged into the main folder and not pushed yet (on a Plastic project: not checked in): that leads, whenever you're ready (archiving is next to it).
+    const push = planned ? undefined : pushMainStep(project?.sync, into, project?.plastic);
+    const checkIn = Boolean(project && onPlastic(project));
+    if (push) return at('merged', `Merged, not ${checkIn ? 'checked in' : 'pushed'}`, 'merged', `Its commits are in ${into} in the main folder, and ${plural(push.count, 'commit')} on ${into} ${push.count === 1 ? 'isn’t' : 'aren’t'} on ${push.upstream} yet: ${checkIn ? 'check in' : 'push'} when you’re ready`, [push.step, ...finish]);
+    return at('merged', 'Merged', 'merged', `Its commits are already in ${into}, so this worktree is done: archive it, or continue here`, planned ? [] : finish);
   }
 
   if (pr?.state === 'OPEN') {
@@ -385,6 +389,9 @@ export function branchState(state: Pick<DomainState, 'projects' | 'gh' | 'prs' |
     }
     if (pr.checks === 'pending') return at('checks_running', 'Checks running', 'wait', `${n}’s checks are running`, [auto, admin, openPr, commit]);
     if (pr.review === 'REVIEW_REQUIRED') return at('review', 'Waiting for review', 'wait', `${n} needs an approving review`, [auto, admin, openPr, commit]);
+    // Just opened or pushed: GitHub hasn't said yet whether it conflicts. A calm Checking, never a
+    // green Squash and Merge that turns into Resolve Conflicts a moment later.
+    if (pr.mergeState === 'checking') return at('checking', 'Checking', 'wait', `GitHub is checking whether ${n} merges cleanly into ${into}`, [auto, openPr, commit]);
     if (pr.mergeState === 'blocked') return at('blocked', 'Blocked', 'warn', `${into}’s rules don’t let ${n} merge yet`, [auto, admin, openPr, commit]);
     return at('ready', 'Ready to merge', 'ok', `${n} can merge into ${into}${changed ? ` · ${plural(changed, 'uncommitted change')} aren’t in it` : ''}`, [
       { id: 'merge_pr', label: 'Squash and Merge', hint: `One commit on ${into}, on GitHub` },

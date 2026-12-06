@@ -64,7 +64,7 @@ export function startChat(opts: { mesh: Mesh; store: Store; session?: Session; d
     answer: session?.answersChats ? (req) => session.answerChat(req) : undefined,
     // You asking your own Claude: a real turn with its tools, in this chat (BLG-207).
     // It works in Your Mac's folder: only where that is (the Mac app's daemon).
-    ...(session?.backend ? { act: (conversation: string, prompt: string) => session.host.runChat(conversation, prompt), canAct: () => Boolean(assistantOf(session)) } : {}),
+    ...(session?.backend ? { act: (conversation: string, prompt: string, onStep?: (stepLine: string) => void) => session.host.runChat(conversation, prompt, onStep), canAct: () => Boolean(assistantOf(session)) } : {}),
     policy: () => store.getState().prefs.chatClaude,
     trustOf: (peerId) => trustOf(store.getState(), peerId),
     model: () => store.getState().prefs.model,
@@ -72,7 +72,7 @@ export function startChat(opts: { mesh: Mesh; store: Store; session?: Session; d
     localize: (text) => localMentions(text, store.getState().board.issues),
     ...(session ? { notes: (conversation: string) => chatNotesOf(session, conversation) } : {}),
     handledFile: path.join(opts.dir, 'chat-claude.json'),
-    onLive: (conversation, id, state, agent) => store.dispatch({ type: 'net_live', conversation, state, live: { peerId: mesh.peerId, name: nameOf(mesh.peerId), for: id, since: Date.now(), agent } }),
+    onLive: (conversation, id, state, agent, progress) => store.dispatch({ type: 'net_live', conversation, state, live: { peerId: mesh.peerId, name: nameOf(mesh.peerId), for: id, since: Date.now(), agent, ...progress } }),
     onProblem: (conversation, text) => session?.notifier.notify({ kind: 'problems', title: `${agentLabel(session.agentRef, undefined, true, { capital: true })} couldn’t answer`, body: text, channel: conversation }),
   });
   // A friend's Claude answering your ask with something for their Mac: it goes there as your request (BLG-353).
@@ -87,9 +87,9 @@ export function startChat(opts: { mesh: Mesh; store: Store; session?: Session; d
     handledFile: path.join(opts.dir, 'chat-requests.json'),
   });
   // Someone's Claude is answering: only for an ask you have that called their Claude in.
-  const onLive = (e: { conversation: string; from: string; for: string; state: 'thinking' | 'idle'; agent?: AgentRef }): void => {
+  const onLive = (e: { conversation: string; from: string; for: string; state: 'thinking' | 'idle'; agent?: AgentRef; step?: string; steps?: number }): void => {
     const known = store.getState().network.messages[e.conversation]?.some((m) => m.id === e.for && asks(m, e.from));
-    if (known || e.state === 'idle') store.dispatch({ type: 'net_live', conversation: e.conversation, state: e.state, live: { peerId: e.from, name: nameOf(e.from), for: e.for, since: Date.now(), ...(e.agent ? { agent: e.agent } : {}) } });
+    if (known || e.state === 'idle') store.dispatch({ type: 'net_live', conversation: e.conversation, state: e.state, live: { peerId: e.from, name: nameOf(e.from), for: e.for, since: Date.now(), ...(e.agent ? { agent: e.agent } : {}), ...(e.step ? { step: e.step } : {}), ...(e.steps ? { steps: e.steps } : {}) } });
   };
   mesh.on('live', onLive);
   const old = opts.loadMain?.();

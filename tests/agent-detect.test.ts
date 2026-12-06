@@ -120,10 +120,57 @@ describe('the runtimes as the pickers have them', () => {
     wb.stop();
   });
 
+  const signInBench = (platform: NodeJS.Platform, extra: Partial<ConstructorParameters<typeof Workbench>[0]> = {}) => {
+    const opened: string[] = [];
+    const toasts: string[] = [];
+    const wb = new Workbench({
+      store: new Store(initialState('t', 'ask')),
+      controller: { manager: { list: [], find: () => undefined }, refresh: async () => undefined, open: () => undefined } as unknown as WorkspaceController,
+      notify: () => undefined,
+      toast: (t) => void toasts.push(t),
+      intend: () => undefined,
+      askClaude: () => undefined,
+      setPrefs: () => undefined,
+      open: (f) => void opened.push(f),
+      platform,
+      signInCommand: async (id) => (id === 'codex' ? ['C:\\Users\\me\\AppData\\Roaming\\npm\\codex.cmd', 'login'] : id === 'kimi' ? ['kimi', '--profile', 'my work'] : undefined),
+      ...extra,
+    });
+    return { wb, opened, toasts };
+  };
+
+  it('Sign In on Windows opens a .cmd the console runs, not a macOS .command (#692)', async () => {
+    const { wb, opened } = signInBench('win32');
+    expect(await wb.agentSignIn('codex')).toBe(true);
+    expect(opened[0]).toMatch(/beluga-sign-in-codex\.cmd$/);
+    const script = readFileSync(opened[0]!, 'utf8');
+    expect(script).toContain('call C:\\Users\\me\\AppData\\Roaming\\npm\\codex.cmd login\r\n');
+    expect(script).toContain('pause');
+    expect(script).not.toContain('#!/bin/sh');
+    wb.stop();
+  });
+
+  it('Sign In on Linux runs a .sh in a terminal it finds, or says what to run', async () => {
+    const started: Array<{ cmd: string; args: readonly string[] }> = [];
+    const { wb, opened } = signInBench('linux', { hasProgram: (n) => n === 'konsole', startProgram: (c) => void started.push(c) });
+    expect(await wb.agentSignIn('kimi')).toBe(true);
+    expect(opened).toEqual([]);
+    expect(started[0]!.cmd).toBe('konsole');
+    expect(started[0]!.args[0]).toBe('-e');
+    expect(started[0]!.args[1]).toMatch(/beluga-sign-in-kimi\.sh$/);
+    expect(readFileSync(started[0]!.args[1]!, 'utf8')).toContain("kimi --profile 'my work'");
+    wb.stop();
+    const none = signInBench('linux', { hasProgram: () => false, startProgram: (c) => void started.push(c) });
+    expect(await none.wb.agentSignIn('kimi')).toBe(false);
+    expect(none.toasts[0]).toContain("kimi --profile 'my work'");
+    none.wb.stop();
+  });
+
   it('Sign In opens a command Terminal runs: the runtime’s own sign-in', async () => {
     const store = new Store(initialState('t', 'ask'));
     const opened: string[] = [];
     const wb = new Workbench({
+      platform: 'darwin',
       store,
       controller: { manager: { list: [], find: () => undefined }, refresh: async () => undefined, open: () => undefined } as unknown as WorkspaceController,
       notify: () => undefined,
@@ -135,7 +182,7 @@ describe('the runtimes as the pickers have them', () => {
       signInCommand: async (id) => (id === 'claude' ? ['/Users/me/.beluga/claude-code/2.1/claude', 'auth', 'login'] : undefined),
     });
     expect(await wb.agentSignIn('claude')).toBe(true);
-    expect(opened[0]).toMatch(process.platform === 'win32' ? /beluga-sign-in-claude\.cmd$/ : /beluga-sign-in-claude\.command$/);
+    expect(opened[0]).toMatch(/beluga-sign-in-claude\.command$/);
     expect(readFileSync(opened[0]!, 'utf8')).toContain('/Users/me/.beluga/claude-code/2.1/claude auth login');
     expect(await wb.agentSignIn('local')).toBe(false);
     wb.stop();

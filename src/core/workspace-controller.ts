@@ -3,6 +3,8 @@ import { namingFor } from '../shared/naming.js';
 import type { CopyKind } from '../shared/worktree-copy.js';
 import { existsSync } from 'node:fs';
 import type { ArchiveManifest, ArchivePhase, ArchivePreview } from '../workspaces/archive.js';
+import { type LeavePreview, NOTHING_OPEN } from '../workspaces/leftovers.js';
+import { agentTermId, githubId, runId, setupId, shellId } from '../shared/terminal-keys.js';
 import { formatBytes } from '../workspaces/disk.js';
 import { worktreeOrigin } from '../workspaces/origin.js';
 import { pullOfBranch } from '../workspaces/github.js';
@@ -342,6 +344,7 @@ export class WorkspaceController {
       askClaude: (prompt, channel) => deps.askClaude(prompt, channel),
       saving: () => deps.store.getState().powerSaving,
       fetchEvery: () => deps.store.getState().prefs.fetchEvery,
+      autoUpdate: () => deps.store.getState().prefs.autoUpdateMain,
       open: (wsId) => this.open(wsId),
       merged: (wsId) => this.emit({ kind: 'merged', id: wsId }),
       inReview: (wsId) => this.emit({ kind: 'in_review', id: wsId }),
@@ -1655,6 +1658,19 @@ export class WorkspaceController {
     return this.deps.manager.archivePlan(id).catch(() => undefined);
   }
 
+  /**
+   * What deleting or archiving it would close (BLG-1173): its servers, processes and Docker containers,
+   * and its terminals still running. Nothing (not a worktree, or the look failed) reads as nothing open.
+   */
+  async leavePreview(id: string): Promise<LeavePreview> {
+    const open = await this.deps.manager.leavePreview(id).catch(() => undefined);
+    if (!open) return NOTHING_OPEN;
+    const { terminals, termExits, termNames } = this.deps.store.getState();
+    const mine = (key: string): boolean => [shellId(id), setupId(id), runId(id), githubId(id), agentTermId(id)].includes(key) || key.startsWith(`${id}:pane:`);
+    const live = Object.entries(terminals).filter(([key]) => mine(key) && !(key in termExits));
+    return { ...open, terminals: live.map(([key, title]) => ({ id: key, title: termNames[key] ?? title })) };
+  }
+
   /** What Delete would lose that Archive keeps: commits pushed nowhere (the Delete dialog warns and leads with Archive). */
   deletePlan(id: string): Promise<DeletePlan | undefined> {
     // Its pull request merged on GitHub: what it merged at shipped, whatever main did to those files since (BLG-831).
@@ -1773,9 +1789,10 @@ export class WorkspaceController {
     if (!result) return undefined;
     this.deps.store.dispatch({ type: 'conflicts', id, files: !result.ok && result.reason === 'conflict' ? result.files : [] });
     if (result.ok) {
+      const into = this.deps.manager.mergeTarget(ws) ?? 'main';
+      const remote = this.deps.manager.list.find((p) => p.id === ws.projectId)?.sync?.upstream ? ` Nothing is pushed: Push ${into} is on the branch button when you’re ready.` : '';
       // A Plastic task merges on the server: its branch's changes are on the branch it began from.
-      const into = ws.plasticTask ? `${ws.base} on Plastic` : 'the main folder';
-      this.deps.toast(`Merged ${ws.branch} into ${into}`, 'success');
+      this.deps.toast(ws.plasticTask ? `Merged ${ws.branch} into ${ws.base} on Plastic` : `Merged ${ws.branch} into ${into} in the main folder.${remote}`, 'success');
       // A line across its chat: what's above it is in the main folder now.
       this.ensureLoaded(id);
       const mark = { into };

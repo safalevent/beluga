@@ -125,6 +125,7 @@ export default function Chat() {
               <SendStatus s={p} />
             </Animated.View>
           ))}
+          {c?.answering?.length ? <Answering items={c.answering} /> : null}
         </ScrollView>
         {ask ? (
           <Animated.View entering={FadeIn.duration(180)} style={{ flexDirection: 'row', paddingHorizontal: 16, paddingBottom: 2 }}>
@@ -477,5 +478,21 @@ function Offer({ offer, name }: { offer: NonNullable<ChatMessageView['offer']>; 
         </Press>
       )}
     </View>
+  );
+}
+
+/** BLG-1191: agents answering here now, and the step each is on ("Mege's agent · Taking a screenshot · step 4"). */
+function Answering({ items }: { items: NonNullable<ChatView['answering']> }) {
+  return (
+    <Animated.View entering={FadeIn.duration(180)} accessibilityRole="text" style={{ gap: 2, marginTop: 8, paddingHorizontal: 4 }}>
+      {items.map((a, i) => (
+        <View key={`${a.who}-${i}`} style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+          <SquareTerminal color={color.text3} size={12} />
+          <T v="caption" c={color.text2} numberOfLines={1} style={{ flexShrink: 1 }}>
+            {a.who} is answering…{a.step ? <T v="caption" c={color.text3}>{` ${a.step}`}</T> : null}
+          </T>
+        </View>
+      ))}
+    </Animated.View>
   );
 }

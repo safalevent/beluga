@@ -1,4 +1,5 @@
 import { mkdtempSync } from 'node:fs';
+import { reportBackOf } from '../chat-work/launch.js';
 import os from 'node:os';
 import path from 'node:path';
 import { pretendSystem } from '../gateway/demo-system.js';
@@ -22,11 +23,18 @@ export function launchAssistant(host: { readonly session: Session; readonly stor
     dir,
     selfId: () => session.selfId,
     ...(host.demo ? { system: pretendSystem() } : {}),
-    startWorktree: async (projectId, message, opts) => session.workspaces?.startWorktree(projectId, message, (p) => session.nameTask(p), { ...opts, quiet: true }),
-    startTask: async (key) => {
+    // Started from a chat: the worktree reports back there (BLG-1172).
+    startWorktree: async (projectId, message, { chat, ...opts }) => {
+      const ws = await session.workspaces?.startWorktree(projectId, message, (p) => session.nameTask(p), { ...opts, quiet: true });
+      if (ws && chat) reportBackOf(session)?.started(ws.id, { chat });
+      return ws;
+    },
+    startTask: async (key, chat) => {
       const board = boardOf(session);
       if (!board) throw new Error('Tasks need the Beluga app');
-      return board.start(key, { claude: true, quiet: true });
+      const wsId = await board.start(key, { claude: true, quiet: true });
+      if (chat) reportBackOf(session)?.started(wsId, { chat, key: board.board.need(key).key });
+      return wsId;
     },
     startPlan: async (projectId, goal) => {
       const plans = plansOf(session);

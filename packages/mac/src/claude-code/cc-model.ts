@@ -18,8 +18,13 @@ const TONE: Readonly<Record<CcAgentStatus, Tone>> = { running: 'claude', finishe
 export const agentLabel = (a: Pick<CcAgent, 'status'>): string => LABEL[a.status];
 export const agentTone = (a: Pick<CcAgent, 'status'>): Tone => TONE[a.status];
 
-/** "45s", "12m", "1h 05m". */
+/** Past a day, an exact count ("309h 50m") says nothing a person can use. */
+const DAY_MS = 24 * 60 * 60_000;
+export const A_WHILE = 'a while';
+
+/** "45s", "12m", "1h 05m"; "a while" past a day. */
 export function since(ms: number): string {
+  if (ms >= DAY_MS) return A_WHILE;
   const s = Math.max(0, Math.round(ms / 1000));
   if (s < 60) return `${s}s`;
   const m = Math.floor(s / 60);
@@ -27,8 +32,11 @@ export function since(ms: number): string {
   return `${Math.floor(m / 60)}h ${String(m % 60).padStart(2, '0')}m`;
 }
 
-/** How long it has worked (running) or worked (ended). */
-export const agentElapsed = (a: CcAgent, now: number): string => since((a.status === 'running' ? now : (a.endedAt ?? a.lastAt)) - a.startedAt);
+/** How long it has worked (running) or worked (ended); "a while ago" past a day. */
+export function agentElapsed(a: CcAgent, now: number): string {
+  const took = since((a.status === 'running' ? now : (a.endedAt ?? a.lastAt)) - a.startedAt);
+  return took === A_WHILE ? `${A_WHILE} ago` : took;
+}
 
 /** "Working · 12m", "Waiting for you", "Idle · 8m ago". */
 export function sessionLabel(s: CcSession, now: number): { label: string; tone: Tone } {

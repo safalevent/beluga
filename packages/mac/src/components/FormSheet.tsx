@@ -68,7 +68,7 @@ export function FormSheet({ title, intro, icon, mark, submitLabel, onSubmit, onC
       <Dialog.Portal>
         <Dialog.Overlay className={s.overlay} />
         <Dialog.Content
-          className={cx(s.sheet, tall && s.tall, scrolls && s.scrolls)}
+          className={cx(s.sheet, tall && s.tall, scrolls && s.scrolls, !tall && !scrolls && s.pinned)}
           style={{ width: `min(${width}px, calc(100vw - 48px))` }}
           aria-describedby={undefined}
           // Escape in a field with its suggestions open (New Task's "@") closes them, not the sheet.
@@ -157,7 +157,7 @@ export function Field({ label, hint, error, children, htmlFor, aside }: { label:
   );
 }
 
-type TextProps = Omit<InputHTMLAttributes<HTMLInputElement>, 'onChange' | 'value'> & { readonly value: string; readonly onChange: (v: string) => void; readonly mono?: boolean; readonly invalid?: boolean };
+type TextProps = Omit<InputHTMLAttributes<HTMLInputElement>, 'onChange' | 'value'> & { readonly value: string; readonly onChange: (v: string) => void; readonly mono?: boolean; readonly invalid?: boolean; readonly ref?: Ref<HTMLInputElement> };
 
 export function TextInput({ value, onChange, mono, invalid, className, ...rest }: TextProps) {
   return <input {...rest} className={cx(s.input, mono && s.mono, invalid && s.invalid, className)} value={value} spellCheck={mono ? false : rest.spellCheck} autoComplete="off" onChange={(e) => onChange(e.target.value)} />;

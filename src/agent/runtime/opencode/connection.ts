@@ -72,12 +72,21 @@ export const generationOf = (help: string): OpenCodeGeneration => (help.trim() &
 
 const generations = new Map<string, Promise<OpenCodeGeneration>>();
 
-/** Which OpenCode `bin` is, asked once per executable. */
-export function openCodeGeneration(bin: string): Promise<OpenCodeGeneration> {
+/** `bin acp --help`'s output; undefined when it failed or timed out. */
+const acpHelp = (bin: string): Promise<string | undefined> =>
+  new Promise((resolve) => {
+    const how = codexCommand(bin, ['acp', '--help']);
+    execFile(how.command, [...how.args], { timeout: INIT_TIMEOUT_MS, shell: how.shell, windowsHide: true }, (err, stdout, stderr) => resolve(err ? undefined : `${stdout}${stderr}`));
+  });
+
+/** Which OpenCode `bin` is, asked once per executable; a failed ask counts as 1 and is asked again next time. */
+export function openCodeGeneration(bin: string, help: (bin: string) => Promise<string | undefined> = acpHelp): Promise<OpenCodeGeneration> {
   let known = generations.get(bin);
   if (!known) {
-    const how = codexCommand(bin, ['acp', '--help']);
-    known = new Promise((resolve) => execFile(how.command, [...how.args], { timeout: INIT_TIMEOUT_MS, shell: how.shell, windowsHide: true }, (_err, stdout, stderr) => resolve(generationOf(`${stdout}${stderr}`))));
+    known = help(bin).then((out) => {
+      if (!out?.trim()) generations.delete(bin);
+      return generationOf(out ?? '');
+    });
     generations.set(bin, known);
   }
   return known;

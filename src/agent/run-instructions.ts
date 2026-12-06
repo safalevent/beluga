@@ -42,6 +42,7 @@ export function runInstructions(input: AgentRunInput, ownerName: string, agent?:
     (input.taskBrief ?? '') +
     (input.planBrief ?? '') +
     (input.macBrief ?? '') +
+    (input.orchestrateBrief ?? '') +
     (input.sharedBrief ?? '') +
     (input.phoneBrief ?? '') +
     (input.terminal ? '' : (input.previewBrief ?? '')) +

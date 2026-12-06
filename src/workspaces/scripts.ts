@@ -33,7 +33,7 @@ export interface ResolvedScripts {
   readonly run?: { readonly command: string; readonly source: ScriptSource };
   /** Extra pull request instructions for this project (beluga.json "prPrompt"). */
   readonly prPrompt?: string;
-  /** The team's naming rules (beluga.json "naming": branchPrefix, prTitle, taskName; BLG-1033, B2-3). */
+  /** The team's naming rules (beluga.json "naming": branchPrefix, prTitle, taskName; BLG-1033). */
   readonly naming?: NamingRules;
   /** How new worktrees are made, when it's set (yours, else beluga.json "worktreeCopy"). */
   readonly copy?: { readonly mode: CopyMode; readonly source: 'yours' | ProjectFileName };

@@ -10,6 +10,9 @@
 //   node scripts/release-desktop.mjs publish --tag v1.9.0-mac --dir artifacts
 //       once every build is done: upload the files, and add each platform to the release's
 //       latest.json (the Mac's entry stays)
+//   node scripts/release-desktop.mjs sign-config
+//       on the Windows runner: print Tauri's --config that signs the build (windowsSignConfig),
+//       or nothing when no signing account is set
 //
 // Needs gh (GH_TOKEN in CI). The updater's key comes from $TAURI_SIGNING_PRIVATE_KEY at build time.
 import { execFileSync } from 'node:child_process';
@@ -49,6 +52,27 @@ export function updateTargets(key, file) {
   if (file.endsWith('.deb')) return [`${key}-deb`];
   if (file.endsWith('.rpm')) return [`${key}-rpm`];
   return [];
+}
+
+/** The Azure Artifact Signing account the Windows builds are signed with (repository variables). */
+export const WINDOWS_SIGN_VARS = ['WINDOWS_SIGN_ENDPOINT', 'WINDOWS_SIGN_ACCOUNT', 'WINDOWS_SIGN_PROFILE'];
+/** The signing tool, pinned: the workflow installs this version. */
+export const ARTIFACT_SIGNING_CLI = { name: 'artifact-signing-cli', version: '0.12.0' };
+
+/**
+ * Tauri's config for signing the Windows app, its Node and its installer with Authenticode (#711):
+ * unsigned, a new build has no reputation, and Defender's machine-learning scan can take it for a
+ * trojan (Trojan:Script/Wacatac.H!ml on 3.10.1's beluga-mac.exe). `%1` is the file Tauri signs.
+ * The tool reads its Azure sign-in from AZURE_CLIENT_ID, AZURE_CLIENT_SECRET and AZURE_TENANT_ID.
+ * → undefined when no account is set (the build stays unsigned); throws when only part of one is.
+ */
+export function windowsSignConfig(env) {
+  const set = WINDOWS_SIGN_VARS.filter((v) => env[v]);
+  if (!set.length) return undefined;
+  const missing = WINDOWS_SIGN_VARS.filter((v) => !env[v]);
+  if (missing.length) throw new Error(`Windows signing is half set up: ${missing.join(', ')} missing`);
+  const args = ['-e', env.WINDOWS_SIGN_ENDPOINT, '-a', env.WINDOWS_SIGN_ACCOUNT, '-c', env.WINDOWS_SIGN_PROFILE, '-d', APP, '%1'];
+  return { bundle: { windows: { signCommand: { cmd: ARTIFACT_SIGNING_CLI.name, args } } } };
 }
 
 /** Every file under a folder (relative paths). */
@@ -107,6 +131,13 @@ function publish({ tag, dir }) {
 if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
   const a = args();
   try {
+    // `sign-config`: Tauri's --config for a signed Windows build, or nothing when signing isn't set up.
+    if (a.cmd === 'sign-config') {
+      const config = windowsSignConfig(process.env);
+      if (config) process.stdout.write(JSON.stringify(config));
+      else console.warn('release-desktop: no Windows signing account set; the Windows build is unsigned');
+      process.exit(0);
+    }
     if (!a.tag) throw new Error('--tag is needed');
     if (a.cmd === 'collect') collect(a);
     else if (a.cmd === 'publish') publish(a);

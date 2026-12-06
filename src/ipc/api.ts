@@ -19,6 +19,7 @@ import { REVENUECAT_API } from './revenuecat-api.js';
 import { TRIAGE_API } from './triage-api.js';
 import { SUPPORT_API } from './support-api.js';
 import { TELEMETRY_API } from './telemetry-api.js';
+import { CHROME_ACCESS_API } from './chrome-access-api.js';
 import { ACP_API } from './acp-api.js';
 import { TRACES_API } from './traces-api.js';
 import { STATS_API } from './stats-api.js';
@@ -138,6 +139,8 @@ export const PrefsPatch = z
     // Minutes between background fetches; 0: never on its own (#479).
     fetchEvery: z.union([z.literal(0), z.number().int().min(FETCH_EVERY_MIN).max(FETCH_EVERY_MAX)]),
     prOnReview: bool,
+    // Main fast-forwards on its own after a fetch finds new commits.
+    autoUpdateMain: bool,
     // Minutes Autopilot waits for your answer; 0: until you answer (BLG-998).
     autopilotWait: z.number().int().min(0).max(AUTOPILOT_WAIT_MAX),
     scratchFolder: bool,
@@ -169,7 +172,7 @@ const EnvRows = z.array(z.object({ key: z.union([z.literal(''), z.string().regex
 
 const WorkspaceTab = z.enum(['chat', 'files', 'review', 'terminal']);
 const Policy = z.enum(['ask', 'auto', 'deny']);
-/** 'project': always, for this project (only a .env approval offers it). */
+/** 'project': always, for this project (a .env approval, and your agent's Chrome in a project). */
 const Answer = z.enum(['yes', 'no', 'always', 'project']);
 const LinkOptions = z.object({ scope: id, can: GuestCan, knock: bool, singleUse: bool, expiresInMs: z.number().int().min(0) });
 const GuestPatch = z.object({ addProject: opt(id), room: opt(bool), can: opt(GuestCan) });
@@ -368,6 +371,8 @@ export const API = {
   'workspaces.archivePlan': args(id),
   // What deleting would lose that archiving keeps → DeletePlan (none: nothing pushed nowhere, or not a worktree of ours).
   'workspaces.deletePlan': args(id),
+  // What deleting or archiving would close → LeavePreview: its servers and ports, processes, Docker containers and terminals (BLG-1173).
+  'workspaces.leavePreview': args(id),
   // Throw away a worktree's dependencies, builds and caches → bytes freed.
   'workspaces.freeSpace': args(id),
   /** A code-only worktree gets the folders it left out (BLG-1063). */
@@ -579,15 +584,15 @@ export const API = {
   'projects.openDevDrive': args(id),
   /** What’s a Dev Drive? › Do It with Your PC (BLG-1069): a new Your PC chat that makes a Dev Drive and moves the project onto it, with you. → its chat id. */
   'projects.devDriveChat': args(id),
-  /** What Beluga would do to give this project a Dev Drive (B2-34): use the one there is, make one (where, which letter, how big), or why it can't. */
+  /** What Beluga would do to give this project a Dev Drive: use the one there is, make one (where, which letter, how big), or why it can't. */
   'projects.devDrivePlan': args(id),
-  /** Make the Dev Drive: Windows asks for an administrator once. → the drive, or why not (declined: nothing was changed). */
+  /** Make the Dev Drive: Windows asks for an administrator’s approval once. → the drive, or why not (declined: nothing was changed). */
   'projects.makeDevDrive': args(id),
   /** Move the project onto the Dev Drive, keeping its path. → where its files are now. */
   'projects.moveToDevDrive': args(id),
-  // A project's naming rules (BLG-1033): its branch prefix, pull request title rule and task worktree name (B2-3; null clears one), yours or, team: in its beluga.json → 'yours' or the file's name.
+  // A project's naming rules (BLG-1033): its branch prefix, pull request title rule and task worktree name (null clears one), yours or, team: in its beluga.json → 'yours' or the file's name.
   'projects.setNaming': args(id, z.object({ branchPrefix: z.string().regex(BRANCH_PREFIX_RE, 'Use letters, digits and . _ - / only').nullable().optional(), prTitle: z.string().trim().max(PR_TITLE_RULE_MAX).nullable().optional(), taskName: TaskNameRule.nullable().optional() }).strict(), opt(bool)),
-  // What the project's plans do once every milestone passed (B2-7), in its beluga.json; null: back to the default (a PR on GitHub, else merge here) → the file's name.
+  // What the project's plans do once every milestone passed, in its beluga.json; null: back to the default (a PR on GitHub, else merge here) → the file's name.
   'projects.setPlanDone': args(id, PlanDone.nullish()),
   'projects.addFolder': args(path),
   // Make a folder that isn't a git project one (git, a .gitignore, a first commit), then add it.
@@ -624,6 +629,8 @@ export const API = {
   ...SUPPORT_API,
   // ---- usage statistics: your level (Off, Essential, On), the ask after an update, what's sent (telemetry-api.ts)
   ...TELEMETRY_API,
+  // ---- Claude in Chrome: the projects your agent uses it in without asking, your last answers (chrome-access-api.ts)
+  ...CHROME_ACCESS_API,
   ...ACP_API,
   // ---- your own traces: the observability tools you connect, apart from usage statistics (traces-api.ts)
   ...TRACES_API,

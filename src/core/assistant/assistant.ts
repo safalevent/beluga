@@ -1,4 +1,5 @@
 import { randomBytes } from 'node:crypto';
+import { isReportChat } from '../../shared/chat-work.js';
 import { existsSync, mkdirSync, promises as fs, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { dropAgentSession } from '../../agent/runtime/drop-session.js';
@@ -47,9 +48,10 @@ export interface AssistantDeps {
   /** The screen and the device (a pretend Mac in the demo and the tests). */
   readonly system?: SystemPort;
   /** Starting work: a worktree with its Claude on a message (workspace-controller's startWorktree). */
-  readonly startWorktree?: (projectId: string, message: string, opts: { readonly name?: string; readonly plan?: boolean }) => Promise<Workspace | undefined>;
+  /** `chat`: the chat it was asked in, where the worktree reports back (BLG-1172). */
+  readonly startWorktree?: (projectId: string, message: string, opts: { readonly name?: string; readonly plan?: boolean; readonly chat?: string }) => Promise<Workspace | undefined>;
   /** A board task started in its own worktree with Claude (board's start) → the worktree's id. */
-  readonly startTask?: (key: string) => Promise<string>;
+  readonly startTask?: (key: string, chat?: string) => Promise<string>;
   /** A plan drafted in its own conversation (plans' create) → its id. */
   readonly startPlan?: (projectId: string, goal: string) => Promise<{ readonly id: string }>;
   /** Archive a worktree (workspace-controller's archive) → whether it was. */
@@ -375,7 +377,7 @@ export class MacAssistant {
       this.fresh(id);
       this.save({ ...this.list, chats: [{ id, createdAt: this.now }, ...this.list.chats] });
     }
-    return { place: this.place(channel), tools: this.tools(), brief: assistantBrief() };
+    return { place: this.place(channel), tools: this.tools(channel), brief: assistantBrief() };
   }
 
   /**
@@ -385,7 +387,7 @@ export class MacAssistant {
    */
   forChat(channel: string, from: string): { readonly place: AgentPlace; readonly tools: MacTools; readonly brief: string } | undefined {
     if (from !== this.deps.selfId() || !/^(dm|group):/.test(channel)) return undefined;
-    return { place: { cwd: this.workDir, additionalDirectories: [], autoEdit: true, agent: this.agent(), onSession: () => undefined }, tools: this.tools(), brief: chatBrief() };
+    return { place: { cwd: this.workDir, additionalDirectories: [], autoEdit: true, agent: this.agent(), onSession: () => undefined }, tools: this.tools(channel), brief: chatBrief() };
   }
 
   private tidySoon(when: AssistantDeps['tidy'], next: 'first' | 'again'): void {
@@ -431,8 +433,10 @@ export class MacAssistant {
     return p;
   }
 
-  tools(): MacTools {
+  /** Its tools, for a run in `chat` (what it starts there reports back to it). */
+  tools(chat?: string): MacTools {
     const sys = this.deps.system ?? realSystem;
+    const back = isReportChat(chat) ? ' It reports back into this chat when it finishes, fails or needs input.' : '';
     return {
       screenshot: async (app) => {
         const shot = await captureScreen(sys, path.join(this.workDir, SCRATCH_DIR, 'screens'), app ? { app } : {});
@@ -453,15 +457,15 @@ export class MacAssistant {
       startWorktree: async ({ project, message, name, plan }) => {
         if (!this.deps.startWorktree) throw new Error('Worktrees need the Beluga app');
         const p = this.project(project);
-        const ws = await this.deps.startWorktree(p.id, message, { ...(name ? { name } : {}), ...(plan ? { plan: true } : {}) });
+        const ws = await this.deps.startWorktree(p.id, message, { ...(name ? { name } : {}), ...(plan ? { plan: true } : {}), ...(chat ? { chat } : {}) });
         if (!ws) throw new Error(`Couldn't create the worktree in ${p.name} (Beluga showed the owner why)`);
-        return `Started the worktree "${ws.name}" in ${p.name} (branch ${ws.branch ?? ws.name}, from ${ws.base ?? 'the latest origin'}); its agent is ${plan ? 'planning it first' : 'working on it now'}. Name it in your answer as \`worktree:${ws.id}\` (a link on both screens).`;
+        return `Started the worktree "${ws.name}" in ${p.name} (branch ${ws.branch ?? ws.name}, from ${ws.base ?? 'the latest origin'}); its agent is ${plan ? 'planning it first' : 'working on it now'}.${back} Name it in your answer as \`worktree:${ws.id}\` (a link on both screens).`;
       },
       startTask: async (key) => {
         if (!this.deps.startTask) throw new Error('Tasks need the Beluga app');
-        const wsId = await this.deps.startTask(key);
+        const wsId = await this.deps.startTask(key, chat);
         const ws = this.deps.store.getState().projects.flatMap((p) => p.workspaces).find((w) => w.id === wsId);
-        return `Started ${key.toUpperCase()} in the worktree "${ws?.name ?? wsId}", with an agent carrying it through. Name both in your answer: \`task:${key.toUpperCase()}\` and \`worktree:${wsId}\`.`;
+        return `Started ${key.toUpperCase()} in the worktree "${ws?.name ?? wsId}", with an agent carrying it through.${back} Name both in your answer: \`task:${key.toUpperCase()}\` and \`worktree:${wsId}\`.`;
       },
       startPlan: async ({ project, goal }) => {
         if (!this.deps.startPlan) throw new Error('Plans need the Beluga app');
@@ -543,7 +547,8 @@ export function chatBrief(): string {
     '',
     'Here you have your tools: commands on this Mac (with the owner’s usual approvals), the screenshot and',
     'device_info tools (mcp__beluga_mac__*), and the gateway: who_can, ask_person (their agent on their Mac),',
-    'run_on (one command on their Mac), get_file (one file from their Mac), wait_for, check. "Ask bob to…",',
+    'run_on (one command on their Mac), get_file (one file from their Mac), message_person (a direct message',
+    'to a friend, marked as written by you), wait_for, check. "Ask bob to…",',
     '"get the log from ata’s Mac" mean those. A request to a friend shows as a card in your chat with them, on',
     'both sides; their answer comes back to you here.',
     '',

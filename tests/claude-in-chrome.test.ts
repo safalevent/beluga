@@ -6,6 +6,7 @@ import { CHROME_DECLINED, CHROME_OFF, chromeCard, chromeGate, chromeOffByFlags, 
 import { claudeLaunch } from '../src/agent/runtime/claude/launch-args.js';
 import type { AgentBackend, AgentRunInput } from '../src/agent/types.js';
 import { AgentHost } from '../src/core/agent-host.js';
+import { CHROME_LOG_KEEP, ChromeAccessBook } from '../src/core/chrome-access.js';
 import { HAND_MS, byYourHand, outsideYourHand, takeYourHand } from '../src/core/by-hand.js';
 import { Store, initialState } from '../src/core/store.js';
 import { waitFor } from './helpers.js';
@@ -128,7 +129,7 @@ const ME = 'me';
 const CHANNEL = 'ws:tree';
 const SENTINEL = 'ws:sentinel-run';
 
-function setup(opts: { claudeArgs?: string[] } = {}) {
+function setup(opts: { claudeArgs?: string[]; project?: boolean } = {}) {
   const store = new Store(initialState('room', 'auto'));
   if (opts.claudeArgs) store.dispatch({ type: 'prefs', prefs: { claudeArgs: opts.claudeArgs } });
   const dir = mkdtempSync(path.join(os.tmpdir(), 'beluga-chrome-'));
@@ -140,6 +141,8 @@ function setup(opts: { claudeArgs?: string[] } = {}) {
     },
   };
   const place = () => ({ cwd: dir, additionalDirectories: [], autoEdit: true, onSession: () => undefined });
+  const list = opts.project ? [{ id: 'p1', name: 'shop', root: dir, base: 'main', workspaces: [{ id: 'tree', path: dir }] }] : [];
+  const chromeAccess = new ChromeAccessBook(path.join(mkdtempSync(path.join(os.tmpdir(), 'beluga-chrome-access-')), 'chrome-access.json'));
   const host = new AgentHost({
     store,
     selfId: () => ME,
@@ -153,7 +156,8 @@ function setup(opts: { claudeArgs?: string[] } = {}) {
     system: () => undefined,
     approvalTimeoutMs: () => 60_000,
     refreshUsage: async () => undefined,
-    workspaces: { place, refreshWorkspace: async () => undefined, manager: { list: [] } } as never,
+    workspaces: { place, refreshWorkspace: async () => undefined, manager: { list } } as never,
+    chromeAccess,
     sentinel: (channel) => ({ tools: {} as never, brief: 'watch', inRun: channel === SENTINEL }),
   });
   let n = 0;
@@ -165,7 +169,7 @@ function setup(opts: { claudeArgs?: string[] } = {}) {
     await waitFor(() => runs.length > before);
     return runs.at(-1)!;
   };
-  return { ask, store, host };
+  return { ask, store, host, chromeAccess, dir };
 }
 
 describe('Chrome on your agent’s runs', () => {
@@ -214,5 +218,81 @@ describe('Chrome on your agent’s runs', () => {
     };
     await host.runDialogueTurn(CHANNEL, backend, { prompt: 'talk', signal: new AbortController().signal });
     expect(got?.chrome?.ask).toBeTypeOf('function');
+  });
+});
+
+describe('Always for a project (your agent’s Chrome)', () => {
+  const card = async (store: Store) => {
+    await waitFor(() => store.getState().approvals.length > 0);
+    return store.getState().approvals.at(-1)!;
+  };
+
+  it('offers Always for the project the run works in, and keeps it for the next runs there', async () => {
+    const { ask, store, host, chromeAccess, dir } = setup({ project: true });
+    const first = (await ask()).chrome!.ask!(NAVIGATE, { url: 'https://github.com' });
+    const shown = await card(store);
+    expect(shown.project).toBe('shop');
+    expect(shown.detail).toContain('Always for the project');
+    host.answerApproval('project', shown.id);
+    expect(await first).toBe(true);
+    expect(chromeAccess.allowed(dir)).toBe(true);
+    // The next request in that project: no card at all.
+    expect(await (await ask()).chrome!.ask!(CLICK, {})).toBe(true);
+    expect(store.getState().approvals).toHaveLength(0);
+    expect(chromeAccess.view().log.map((a) => a.answer)).toEqual(['auto', 'always']);
+    expect(chromeAccess.view().log[1]).toMatchObject({ who: 'Your agent', step: 'open github.com', project: 'shop' });
+  });
+
+  it('asks again once you take it back', async () => {
+    const { ask, store, host, chromeAccess, dir } = setup({ project: true });
+    chromeAccess.allow(dir, 'shop');
+    expect(chromeAccess.revoke(dir)).toBe(true);
+    const answer = (await ask()).chrome!.ask!(NAVIGATE, {});
+    host.answerApproval('no', (await card(store)).id);
+    expect(await answer).toBe(false);
+    expect(chromeAccess.view().log[0]?.answer).toBe('declined');
+  });
+
+  it('offers no Always outside a project', async () => {
+    const { ask, store, host, chromeAccess } = setup();
+    const answer = (await ask()).chrome!.ask!(NAVIGATE, {});
+    const shown = await card(store);
+    expect(shown.project).toBeUndefined();
+    expect(shown.detail).toContain('asked again next time');
+    host.answerApproval('yes', shown.id);
+    expect(await answer).toBe(true);
+    expect(chromeAccess.view().log[0]).toMatchObject({ answer: 'allowed' });
+    expect(chromeAccess.view().projects).toEqual([]);
+  });
+});
+
+describe('the Chrome answers kept on this Mac', () => {
+  const file = () => path.join(mkdtempSync(path.join(os.tmpdir(), 'beluga-chrome-book-')), 'chrome-access.json');
+
+  it('keeps projects and answers across a restart, newest answer first', () => {
+    const where = file();
+    const book = new ChromeAccessBook(where);
+    book.allow('/p/shop', 'shop');
+    book.record({ who: 'Your agent', step: 'read a page', answer: 'allowed' });
+    book.record({ who: 'Your agent', step: 'fill in a form', project: 'shop', answer: 'declined' });
+    const again = new ChromeAccessBook(where).view();
+    expect(again.projects.map((p) => p.name)).toEqual(['shop']);
+    expect(again.log.map((a) => a.step)).toEqual(['fill in a form', 'read a page']);
+  });
+
+  it('keeps the last answers only, and clears them without touching the projects', () => {
+    const book = new ChromeAccessBook(file());
+    book.allow('/p/shop', 'shop');
+    for (let i = 0; i < CHROME_LOG_KEEP + 5; i++) book.record({ who: 'Your agent', step: `step ${i}`, answer: 'allowed' });
+    expect(book.view().log).toHaveLength(CHROME_LOG_KEEP);
+    expect(book.view().log[0]?.step).toBe(`step ${CHROME_LOG_KEEP + 4}`);
+    book.clearLog();
+    expect(book.view().log).toEqual([]);
+    expect(book.allowed('/p/shop')).toBe(true);
+    expect(book.revoke('/p/other')).toBe(false);
+  });
+
+  it('starts empty from a file it can’t read', () => {
+    expect(new ChromeAccessBook(path.join(os.tmpdir(), 'no-such-dir-beluga', 'x.json')).view()).toEqual({ projects: [], log: [] });
   });
 });

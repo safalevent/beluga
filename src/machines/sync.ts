@@ -83,6 +83,7 @@ export const LOCAL_SETTINGS = [
   'lowPower',
   // Whether a background fetch is welcome depends on this computer's git keys (#479: a vault that asks each time).
   'fetchEvery',
+  'autoUpdateMain',
   'shell',
   'shellLogin',
   'shellArgs',

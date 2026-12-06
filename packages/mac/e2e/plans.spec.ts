@@ -642,3 +642,66 @@ test('the header says who the plan waits for; the run mode says what changes; th
   await expect(head.getByRole('button', { name: 'Runs on Step by Step' })).toBeVisible();
   await main(page).getByRole('tablist', { name: 'Show' }).getByRole('tab', { name: 'Canvas' }).click();
 });
+
+test('a plan with no project (BLG-37): Beluga makes it a folder of its own, and it drafts like any plan', async ({ page }) => {
+  await page.goto('/');
+  await expect(sidebar(page)).toBeVisible();
+  await page.keyboard.press('Meta+K');
+  await page.getByPlaceholder('Go to, do, or start anything…').fill('New Plan');
+  await page.getByRole('option', { name: /^New Plan/ }).first().click();
+  const sheet = page.getByRole('dialog', { name: /^Plan in / });
+  await sheet.getByRole('combobox', { name: 'Project' }).click();
+  await page.getByRole('option', { name: 'No project' }).click();
+  await expect(page.getByRole('dialog', { name: 'New Plan' })).toBeVisible();
+  const sheetNow = page.getByRole('dialog', { name: 'New Plan' });
+  await expect(sheetNow.getByText('Beluga makes a new folder for it in your code folder')).toBeVisible();
+  await sheetNow.getByLabel('Goal').fill('Plan a team offsite in Lisbon');
+  await page.screenshot({ path: '../../.beluga/scratch/blg-37-new-plan-no-project.png' });
+  await sheetNow.getByRole('button', { name: 'Plan with Your Agent' }).click();
+  await expect(page.getByRole('button', { name: 'Approve Plan' }).first()).toBeVisible({ timeout: 30_000 });
+  // Its own folder, added as a project, named from the goal.
+  await expect(sidebar(page).getByText('plan-team-offsite-lisbon', { exact: true }).first()).toBeVisible({ timeout: 15_000 });
+  await page.screenshot({ path: '../../.beluga/scratch/blg-37-plan-no-project-drafted.png' });
+});
+
+test('New Plan on a short window: the title and the buttons stay put, only the form scrolls', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 640 });
+  await page.goto('/');
+  await expect(sidebar(page)).toBeVisible();
+  await page.keyboard.press('Meta+K');
+  await page.getByPlaceholder('Go to, do, or start anything…').fill('New Plan');
+  await page.getByRole('option', { name: /^New Plan/ }).first().click();
+  const sheet = page.getByRole('dialog', { name: /^Plan in / });
+  const submit = sheet.getByRole('button', { name: 'Plan with Your Agent' });
+  const title = sheet.getByRole('heading', { name: /^Plan in / });
+  await expect(submit).toBeInViewport({ ratio: 1 });
+  await expect(title).toBeInViewport({ ratio: 1 });
+  // The fields scroll inside; the buttons and the title don't move (measured once the sheet has dropped in).
+  await sheet.evaluate((el) => Promise.all(el.getAnimations({ subtree: true }).map((a) => a.finished)));
+  const before = (await submit.boundingBox())!.y;
+  const fields = sheet.locator('form > div').nth(1);
+  expect(await fields.evaluate((el) => el.scrollHeight > el.clientHeight)).toBe(true);
+  await fields.evaluate((el) => el.scrollTo(0, el.scrollHeight));
+  await expect(sheet.getByRole('combobox', { name: 'When to run tests' })).toBeInViewport();
+  expect((await submit.boundingBox())!.y).toBe(before);
+  await expect(title).toBeInViewport({ ratio: 1 });
+  await page.screenshot({ path: '../../.beluga/scratch/blg-37-sheet-buttons-pinned.png' });
+});
+
+test('a plan’s task moves to another project from its menu, and says where it runs (BLG-1185)', async ({ page }) => {
+  await page.goto('/');
+  await sidebar(page).getByRole('button', { name: 'Card checkout for launch', exact: true }).click();
+  await main(page).getByRole('tablist', { name: 'Show' }).getByRole('tab', { name: 'List' }).click();
+  // A task not started yet (the last milestone's).
+  const row = main(page).locator('li').filter({ has: page.getByRole('button', { name: /^Refund button in the admin,/ }) }).last();
+  await row.click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'Runs In' }).click();
+  await page.getByRole('menuitem', { name: 'landing' }).click();
+  await expect(row.getByTitle('Runs in landing')).toBeVisible({ timeout: 10_000 });
+  await main(page).screenshot({ path: '../../.beluga/scratch/blg-1185-task-project-chip.png' });
+  // And back to the plan's own project.
+  await row.click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'Runs In' }).click();
+  await page.getByRole('menuitem', { name: 'bob-api' }).click();
+  await expect(row.getByTitle('Runs in landing')).toHaveCount(0);
+});

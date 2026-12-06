@@ -36,6 +36,10 @@ windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_System_
 webview2-com = "0.39"
 windows-core = "0.62"
 
+[target.'cfg(target_os = "linux")'.dependencies]
+# The microphone, the camera and WebRTC on for calls (src/media_access.rs): the version Tauri itself uses.
+webkit2gtk = { version = "2.0", features = ["v2_40"] }
+
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
 

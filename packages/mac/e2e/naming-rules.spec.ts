@@ -59,3 +59,29 @@ test('a PR title rule in Settings, and a project rule of its own over it', async
   await expect(sheet.getByText('Use letters, digits and . _ - / only.')).toBeVisible();
   await expect(sheet.getByRole('button', { name: 'Save' })).toBeDisabled();
 });
+
+test('task worktree names: chips put the key and title in, and the name it makes shows (BLG-1200)', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 860 });
+  await page.goto('/');
+  const sidebar = page.getByRole('navigation', { name: 'Sidebar' });
+  await sidebar.getByRole('button', { name: 'bob-api', exact: true }).first().click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'Project Settings…' }).click();
+  const sheet = page.getByRole('dialog', { name: 'bob-api Settings' });
+  const field = sheet.getByRole('textbox', { name: 'Task worktree names' });
+  await expect(sheet.getByText('blg-12-fix-login-redirect')).toBeVisible();
+  await field.scrollIntoViewIfNeeded();
+  await both(page, sheet, 'task-name-chips-empty');
+
+  await field.fill('wip');
+  await expect(sheet.getByText('Add the task key or title, so each task gets its own name.')).toBeVisible();
+  await expect(sheet.getByRole('button', { name: 'Save' })).toBeDisabled();
+
+  await sheet.getByRole('button', { name: 'Task title' }).click();
+  await expect(field).toHaveValue('wip {title}');
+  await field.press('Home');
+  await sheet.getByRole('button', { name: 'Task key' }).click();
+  await expect(field).toHaveValue('{key} wip {title}');
+  await expect(sheet.getByText('blg-12-wip-fix-login')).toBeVisible();
+  await expect(sheet.getByRole('button', { name: 'Save' })).toBeEnabled();
+  await both(page, sheet, 'task-name-chips-filled');
+});

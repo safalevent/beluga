@@ -20,6 +20,8 @@ const PATHS = {
   more: 'M4 8h.01 M8 8h.01 M12 8h.01',
   chevronRight: 'M6 4l4 4-4 4',
   arrowRight: 'M2.5 8h11 M9.5 4l4 4-4 4',
+  /** Sort order: an arrow up and an arrow down, side by side. */
+  sort: 'M5 12.5v-9 M2.5 6l2.5-2.5L7.5 6 M11 3.5v9 M8.5 10l2.5 2.5 2.5-2.5',
   chevronDown: 'M4 6l4 4 4-4',
   chevronUp: 'M4 10l4-4 4 4',
   sidebar: 'M2.5 3.5h11v9h-11z M6 3.5v9',
@@ -167,6 +169,8 @@ const PATHS = {
   speaker: 'M2.75 6.25h2.5L8.5 3.5v9L5.25 9.75h-2.5z M10.75 5.75a3 3 0 0 1 0 4.5 M12.5 4a5.5 5.5 0 0 1 0 8',
   // Your computers (BLG-813): a Mac mini, a server in a rack, a cloud machine, one that's always on.
   power: 'M8 2.5v5 M5 4.25a5 5 0 1 0 6 0',
+  /** A Docker container: a box seen from a corner. */
+  container: 'M8 2.5l5 2.75v5.5L8 13.5l-5-2.75v-5.5z M3 5.25L8 8l5-2.75 M8 8v5.5',
 } as const;
 
 /** Agents and model makers (BLG-497) are their makers' own logos, filled (shared/agent-marks.ts; the phone draws the same). */

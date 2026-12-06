@@ -54,7 +54,8 @@ export function PlansView() {
   }, [project]);
 
   if (!state.enabled) return <Empty icon="flag" title="Plans need the Beluga app" detail="Open the Beluga app to plan big work with your agent." />;
-  if (!here) return <NoProjects icon="flag" detail="Plans belong to a project. Add one to plan its work here." />;
+  // No project yet: add one, or plan without one (BLG-37: Beluga makes the plan a folder of its own).
+  if (!here) return <NoProjects icon="flag" detail="Add a project to plan its work here, or start a plan with no project: Beluga makes it a new folder of its own." also={{ label: 'New Plan', onClick: () => openSheet({ kind: 'new_plan' }) }} />;
   return (
     <div className={p.list}>
       <div className={p.listBar}>

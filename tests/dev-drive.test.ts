@@ -4,9 +4,9 @@ import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { hasDevDrives } from '../src/shared/copy-choice.js';
 import { type DevDriveFacts, type DevDrivePlan, type Volume, planDevDrive } from '../src/shared/dev-drive.js';
-import { type Ps, makeDevDrive, makeScript, moveOnto, movedAside, readVolumes } from '../src/workspaces/dev-drive.js';
+import { type Ps, makeDevDrive, makeScript, moveOnto, movedAside, readVolumes, runningIn } from '../src/workspaces/dev-drive.js';
 
-/** B2-34: Beluga makes a Dev Drive itself and moves a project onto it. No disk work here: PowerShell, the copy and the Recycle Bin are stood in for. */
+/** Beluga makes a Dev Drive itself and moves a project onto it. No disk work here: PowerShell, the copy and the Recycle Bin are stood in for. */
 
 const GB = 1024 ** 3;
 const vol = (letter: string, fileSystem: string, freeGb: number, fixed = true): Volume => ({ letter, fileSystem, fixed, freeBytes: freeGb * GB });
@@ -83,6 +83,8 @@ describe('the script Windows runs as administrator', () => {
 });
 
 describe('making the Dev Drive', () => {
+  /** The elevated script's result file, from the launcher Beluga runs. */
+  const resultOf = (launcher: string): string => /\$result = '([^']+)'/.exec(readFileSync(/"([^"]+make\.ps1)"/.exec(launcher)![1]!, 'utf8'))![1]!;
   /** PowerShell stood in for: what the elevated script would leave in its result file (nothing: the prompt was declined). */
   const answering = (result?: string): { ps: Ps; asked: string[] } => {
     const asked: string[] = [];
@@ -90,10 +92,8 @@ describe('making the Dev Drive', () => {
       asked,
       ps: async (launcher) => {
         asked.push(launcher);
-        const script = /"([^"]+make\.ps1)"/.exec(launcher)![1]!;
-        const file = /\$result = '([^']+)'/.exec(readFileSync(script, 'utf8'))![1]!;
-        if (result !== undefined) writeFileSync(file, result);
-        return '';
+        if (result !== undefined) writeFileSync(resultOf(launcher), result);
+        return result === undefined ? 'DECLINED\r\n' : 'ENDED\r\n';
       },
     };
   };
@@ -117,6 +117,33 @@ describe('making the Dev Drive', () => {
     expect(made.ok ? '' : made.declined).toBeUndefined();
     expect(made.ok ? '' : made.why).toContain('diskpart failed (5)');
   });
+
+  it('a script still running when Beluga stops waiting isn’t a decline, and its folder stays for its result', async () => {
+    let result = '';
+    const made = await makeDevDrive(PLAN, async (launcher) => {
+      result = resultOf(launcher);
+      throw new Error('timed out');
+    });
+    expect(made).toMatchObject({ ok: false });
+    expect(made.ok ? '' : made.declined).toBeUndefined();
+    expect(made.ok ? '' : made.why).toMatch(/Disk Management/);
+    expect(existsSync(path.dirname(result))).toBe(true);
+    rmSync(path.dirname(result), { recursive: true, force: true });
+  });
+
+  it('a script that finished just as Beluga stopped waiting still counts', async () => {
+    const made = await makeDevDrive(PLAN, async (launcher) => {
+      writeFileSync(resultOf(launcher), 'OK\r\n');
+      throw new Error('timed out');
+    });
+    expect(made).toEqual({ ok: true, drive: 'E:\\' });
+  });
+
+  it('a script that ended without a result isn’t a decline', async () => {
+    const made = await makeDevDrive(PLAN, async () => 'ENDED\r\n');
+    expect(made.ok ? '' : made.declined).toBeUndefined();
+    expect(made.ok ? '' : made.why).toMatch(/Disk Management/);
+  });
 });
 
 describe('moving a project onto the Dev Drive', () => {
@@ -129,16 +156,16 @@ describe('moving a project onto the Dev Drive', () => {
     dirs.push(base);
     const root = path.join(base, 'code', 'game');
     const drive = path.join(base, 'drive');
-    mkdirSync(path.join(root, '.plastic'), { recursive: true });
+    mkdirSync(path.join(root, '.config'), { recursive: true });
     mkdirSync(path.join(root, 'Assets', 'Art'), { recursive: true });
     mkdirSync(drive);
-    writeFileSync(path.join(root, '.plastic', 'plastic.workspace'), 'game\nguid\n');
+    writeFileSync(path.join(root, '.config', 'project.json'), 'game\nguid\n');
     writeFileSync(path.join(root, 'Assets', 'Art', 'hero.png'), 'pixels');
     writeFileSync(path.join(root, 'README.md'), 'hello');
     return { root, drive, to: path.join(drive, 'Projects', 'game') };
   };
   const copy = async (from: string, to: string): Promise<void> => cpSync(from, to, { recursive: true });
-  const deps = { copy, trash: async (dir: string) => rmSync(dir, { recursive: true }), free: () => 500 * GB };
+  const deps = { copy, trash: async (dir: string) => rmSync(dir, { recursive: true }), free: () => 500 * GB, binTakes: () => true };
   /** The project as it was: a real folder with its files, no copy and nothing put aside. */
   const untouched = (s: { root: string; to: string }): void => {
     expect(lstatSync(s.root).isSymbolicLink()).toBe(false);
@@ -147,15 +174,15 @@ describe('moving a project onto the Dev Drive', () => {
     expect(existsSync(movedAside(s.root))).toBe(false);
   };
 
-  it('keeps its path: the old place opens the files on the drive, Plastic’s folder with them, and the old copy is gone', async () => {
+  it('keeps its path: the old place opens the files on the drive, its hidden folders with them, and the old copy is gone', async () => {
     const s = setup();
     expect(await moveOnto(s.root, s.drive, deps)).toEqual({ to: s.to });
     expect(lstatSync(s.root).isSymbolicLink()).toBe(true);
     expect(realpathSync(s.root)).toBe(s.to);
-    expect(readFileSync(path.join(s.root, '.plastic', 'plastic.workspace'), 'utf8')).toBe('game\nguid\n');
+    expect(readFileSync(path.join(s.root, '.config', 'project.json'), 'utf8')).toBe('game\nguid\n');
     // Written through the old path, it lands on the drive.
     writeFileSync(path.join(s.root, 'new.txt'), 'x');
-    expect(readdirSync(s.to).sort()).toEqual(['.plastic', 'Assets', 'README.md', 'new.txt']);
+    expect(readdirSync(s.to).sort()).toEqual(['.config', 'Assets', 'README.md', 'new.txt']);
     expect(existsSync(movedAside(s.root))).toBe(false);
   });
 
@@ -206,6 +233,35 @@ describe('moving a project onto the Dev Drive', () => {
     expect(moved).toEqual({ to: s.to, leftover: movedAside(s.root) });
     expect(readFileSync(path.join(movedAside(s.root), 'README.md'), 'utf8')).toBe('hello');
   });
+
+  it('an old copy too big for the Recycle Bin is kept, never sent there', async () => {
+    const s = setup();
+    let trashed = false;
+    const moved = await moveOnto(s.root, s.drive, { ...deps, binTakes: () => false, trash: async () => void (trashed = true) });
+    expect(moved).toEqual({ to: s.to, leftover: movedAside(s.root) });
+    expect(trashed).toBe(false);
+  });
+
+  it('a file written to the project after the copy keeps the old copy', async () => {
+    const s = setup();
+    let trashed = false;
+    const late = async (from: string, to: string): Promise<void> => {
+      await copy(from, to);
+      writeFileSync(path.join(from, 'saved-late.txt'), 'mine');
+    };
+    const moved = await moveOnto(s.root, s.drive, { ...deps, copy: late, trash: async () => void (trashed = true) });
+    expect(moved).toEqual({ to: s.to, leftover: movedAside(s.root) });
+    expect(trashed).toBe(false);
+    expect(readFileSync(path.join(movedAside(s.root), 'saved-late.txt'), 'utf8')).toBe('mine');
+  });
+});
+
+describe('before a project moves', () => {
+  it('a run in its main folder holds the move; one in a worktree elsewhere doesn’t', () => {
+    const project = { root: 'C:\\code\\game', workspaces: [{ id: 'm', name: 'game', path: 'C:\\code\\game' }, { id: 'w', name: 'fix-ui', path: 'C:\\code\\.beluga\\fix-ui' }] } as never;
+    expect(runningIn(project, new Set(['ws:w']))).toBeUndefined();
+    expect(runningIn(project, new Set(['ws:w', 'ws:m']))).toBe('game');
+  });
 });
 
 describe('a moved Plastic project', () => {
@@ -218,7 +274,7 @@ describe('a moved Plastic project', () => {
       mkdirSync(path.join(root, 'Assets'), { recursive: true });
       mkdirSync(drive);
       writeFileSync(path.join(root, 'Assets', 'hero.png'), 'pixels');
-      const { to } = await moveOnto(root, drive, { copy: async (a, b) => cpSync(a, b, { recursive: true }), trash: async (d) => rmSync(d, { recursive: true }), free: () => 500 * GB });
+      const { to } = await moveOnto(root, drive, { copy: async (a, b) => cpSync(a, b, { recursive: true }), trash: async (d) => rmSync(d, { recursive: true }), free: () => 500 * GB, binTakes: () => true });
       const inside = within(root);
       expect(inside(path.join(to, 'Assets', 'hero.png'))).toBe(path.join('Assets', 'hero.png'));
       expect(inside(path.join(root, 'Assets', 'hero.png'))).toBe(path.join('Assets', 'hero.png'));

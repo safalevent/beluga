@@ -17,6 +17,14 @@
   border-top-left-radius: 0;
   border-bottom-left-radius: 0;
 }
+/* A flat pill with no edge of its own (the home composer's Create Worktree): one pill, with a soft
+   divider in the button's own text colour, so no dark seam shows through between the two parts. */
+.split .flat {
+  width: auto;
+  padding: 0 9px 0 8px;
+  margin-left: 0;
+  box-shadow: inset 1px 0 0 color-mix(in srgb, currentColor 22%, transparent);
+}
 .split .caret[data-state='open'] {
   filter: brightness(0.94);
 }

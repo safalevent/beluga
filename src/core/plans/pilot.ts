@@ -6,7 +6,7 @@ import type { BoardWork } from '../board/work.js';
 import type { Action, Store } from '../store.js';
 import { openMilestone } from './apply.js';
 import { openMilestoneEpic } from './epics.js';
-import { type Plan, type PlanMerge, type PlanMilestone, allTasks, openMilestones, planAutonomy, planBranchName, startsByItself } from './model.js';
+import { type MilestoneAlong, type Plan, type PlanMerge, planProjects, type PlanMilestone, allTasks, openMilestones, planAutonomy, planBranchName, startsByItself } from './model.js';
 import type { PlanGit } from './plan-git.js';
 import type { Plans } from './plans.js';
 import { FINISHED, type MilestoneView, type PlanView, type TaskState, type TaskView, agentTasks, agentsAtWork, liveFrom, planView, startable, tidyOffer, waitingOnYou } from './progress.js';
@@ -14,6 +14,7 @@ import { checkFailedPrompt, checkNudgePrompt, checkPrompt, criteriaNeedCheck, fi
 import { TaskWatchdog } from './watchdog.js';
 import { PLAN_PR_FAST_MS, PLAN_PR_FOCUS_FRESH_MS, planPrCadence } from './pr-cadence.js';
 import { pace } from '../power-saver.js';
+import { lastStepRan } from '../../shared/plan-done.js';
 
 /**
  * The scheduler: runs approved plans as far as their autonomy allows. It starts what's ready
@@ -846,7 +847,7 @@ export class PlanPilot {
       }
       // Step by step (or waiting for your Start): you hand it each task.
       if (!startsByItself(plan, m.autonomy)) continue;
-      const fresh = unbegun.filter((t) => !t.issue!.worktrees.includes(agent.worktree));
+      const fresh = unbegun.filter((t) => !t.issue!.worktrees.some((w) => w === agent.worktree || agent.along?.some((a) => a.worktree === w)));
       if (fresh.length) this.hand(plan, m, fresh);
       const channel = `ws:${agent.worktree}`;
       // At work, or a task of it started and stopped (the watchdog wakes that one).
@@ -883,12 +884,60 @@ export class PlanPilot {
     const agent = m.agent;
     if (!agent) return;
     const ws = this.deps.store.getState().projects.flatMap((p) => p.workspaces).find((w) => w.id === agent.worktree);
-    for (const t of tasks) if (t.issue) this.deps.work.linkShared(t.issue.id, { id: agent.worktree, ...(agent.branch ? { branch: agent.branch } : {}), name: ws?.name ?? agent.worktree });
+    // Across projects (BLG-1184): a task in another project goes to the worktree there (made when there's none yet).
+    const home = ws?.projectId;
+    const elsewhere = tasks.filter((t) => t.issue && home && t.issue.projectId !== home);
+    for (const t of tasks) if (t.issue && !elsewhere.includes(t)) this.deps.work.linkShared(t.issue.id, { id: agent.worktree, ...(agent.branch ? { branch: agent.branch } : {}), name: ws?.name ?? agent.worktree });
+    if (elsewhere.length) {
+      void this.alongFor(plan, elsewhere, ws?.name ?? agent.worktree, plan.agent, agent.along ?? [])
+        .then((made) => {
+          const now = this.deps.plans.need(plan.id).runs[m.milestone.id]?.agent;
+          if (made.length && now) this.deps.plans.setAgent(plan.id, m.milestone.id, { ...now, along: [...(now.along ?? []), ...made] });
+        })
+        .catch((err: unknown) => this.deps.plans.note(plan.id, 'problem', `couldn’t start “${m.milestone.title}” in another project: ${err instanceof Error ? err.message : String(err)}`, { kind: 'beluga' }));
+    }
     const ids = [...new Set([...agent.tasks, ...tasks.map((t) => t.task.id)])];
     if (ids.length !== agent.tasks.length) {
       this.deps.plans.setAgent(plan.id, m.milestone.id, { ...agent, tasks: ids });
       this.handed.add(`${plan.id}:${m.milestone.id}`);
     }
+  }
+
+  /**
+   * A milestone's worktrees in the plan's other projects (BLG-1184): one per project its tasks run in,
+   * named like its own, from the plan's branch there; linked to those tasks. Nobody is asked anything
+   * there: the milestone's one agent works in them too (BoardWork's alsoIn).
+   */
+  private async alongFor(plan: Plan, tasks: readonly TaskView[], name: string, agent: AgentRef | undefined, have: readonly MilestoneAlong[] = []): Promise<MilestoneAlong[]> {
+    const made: MilestoneAlong[] = [];
+    for (const project of [...new Set(tasks.map((t) => t.issue!.projectId))]) {
+      const ids = tasks.filter((t) => t.issue!.projectId === project).map((t) => t.issue!.id);
+      const there = have.find((a) => a.project === project);
+      if (there) {
+        for (const id of ids) this.deps.work.linkShared(id, { id: there.worktree, ...(there.branch ? { branch: there.branch } : {}), name });
+        continue;
+      }
+      const branch = await this.branchIn(plan, project);
+      const ws = await this.deps.work.startShared(ids, name, { quiet: true, ...(branch ? { base: branch } : {}), ...(agent ? { agent } : {}) });
+      made.push({ project, worktree: ws.id, ...(ws.branch ? { branch: ws.branch } : {}) });
+    }
+    return made;
+  }
+
+  /** The plan's branch in another of its projects (BLG-1184), made from main there when it isn't yet. */
+  private async branchIn(plan: Plan, project: string): Promise<string | undefined> {
+    if (!this.deps.git || !plan.branch) return undefined;
+    try {
+      await this.deps.git.ensureBranch(project, plan.branch);
+      return plan.branch;
+    } catch (err) {
+      this.deps.plans.note(plan.id, 'problem', `couldn’t make ${plan.branch} in ${this.projectName(project)}: ${err instanceof Error ? err.message : String(err)}; its tasks there start from main`, { kind: 'beluga' });
+      return undefined;
+    }
+  }
+
+  private projectName(id: string): string {
+    return this.deps.store.getState().projects.find((p) => p.id === id)?.name ?? 'another project';
   }
 
   /** Milestones of this plan whose Claude is being started right now. */
@@ -916,13 +965,18 @@ export class PlanPilot {
       // The first ready task first (it goes In Progress); the rest in their order.
       const ordered = [first, ...tasks.filter((t) => t !== first)];
       ids = ordered.map((t) => t.issue!.id);
+      // A plan across projects (BLG-1184): its worktree is in the first task's project; the others get one each.
+      const home = first.issue.projectId;
+      const homeIds = ordered.filter((t) => t.issue!.projectId === home).map((t) => t.issue!.id);
       // Moved here mid-milestone (BLG-806): from the branch its agent left on the other computer, its work so far.
       const resume = plan.runs[milestoneId]?.resumeFrom;
       const base = resume ?? (first.bases?.length ? plan.branch : first.base);
       // The agent you started it with (BLG-506), else the plan's (BLG-497); none: your default.
       const agent = pick ?? plan.agent;
-      const ws = await this.deps.work.startShared(ids, `${first.issue.key} ${m.milestone.title}`, { quiet: true, ...(base ? { base } : {}), ...(agent ? { agent } : {}) });
-      this.deps.plans.setAgent(plan.id, milestoneId, { worktree: ws.id, ...(ws.branch ? { branch: ws.branch } : {}), at: Date.now(), tasks: ordered.map((t) => t.task.id) });
+      const name = `${first.issue.key} ${m.milestone.title}`;
+      const ws = await this.deps.work.startShared(homeIds, name, { quiet: true, ...(base ? { base } : {}), ...(agent ? { agent } : {}) });
+      const along = await this.alongFor(plan, ordered.filter((t) => t.issue!.projectId !== home), name, agent);
+      this.deps.plans.setAgent(plan.id, milestoneId, { worktree: ws.id, ...(ws.branch ? { branch: ws.branch } : {}), at: Date.now(), tasks: ordered.map((t) => t.task.id), ...(along.length ? { along } : {}) });
       const fresh = this.deps.plans.resumed(plan.id, milestoneId);
       const keys = ordered.map((t) => t.issue!.key);
       const said = `started one agent for “${m.milestone.title}” (${keys.join(', ')}) in a new worktree${base ? ` from ${base}` : ''}`;
@@ -1417,7 +1471,7 @@ export class PlanPilot {
     if (merge.catchUp) {
       const left: TaskView[] = [];
       for (const t of tasks) {
-        if (await git.inMain(plan.projectId, t.issue!.branch!).catch(() => false)) this.deps.work.board.planMoved(t.issue!.id, 'done', 'its branch was already in main');
+        if (await git.inMain(t.issue!.projectId, t.issue!.branch!).catch(() => false)) this.deps.work.board.planMoved(t.issue!.id, 'done', 'its branch was already in main');
         else left.push(t);
       }
       tasks = left;
@@ -1425,8 +1479,16 @@ export class PlanPilot {
     let res: CombineResult | undefined;
     if (tasks.length) {
       try {
-        // A milestone's one Claude: its tasks share one branch, merged once.
-        res = await git.mergeInto(plan.projectId, branch, [...new Set(tasks.map((t) => t.issue!.branch!))]);
+        // A milestone's one Claude: its tasks share one branch, merged once. Across projects (BLG-1184):
+        // into the plan's branch in each, its own project first; one stopped at a conflict stops the rest
+        // (a branch already in is skipped when it's tried again).
+        for (const project of [...new Set([plan.projectId, ...tasks.map((t) => t.issue!.projectId)])]) {
+          const here = tasks.filter((t) => t.issue!.projectId === project);
+          if (!here.length) continue;
+          if (project !== plan.projectId) await git.ensureBranch(project, branch);
+          res = await git.mergeInto(project, branch, [...new Set(here.map((t) => t.issue!.branch!))]);
+          if (!res.ok) break;
+        }
       } catch (err) {
         // Not a conflict (a dirty checkout, no git identity): kept on the milestone (its gate says why), and you pass it again.
         const why = err instanceof Error ? err.message : String(err);
@@ -1487,7 +1549,7 @@ export class PlanPilot {
       if (done.has(id)) continue;
       done.add(id);
       try {
-        await this.deps.git!.retire(plan.projectId, ws, t.issue!.branch, into);
+        await this.deps.git!.retire(t.issue!.projectId, ws, t.issue!.branch, into);
       } catch (err) {
         this.deps.plans.note(plan.id, 'problem', `couldn’t clear away ${t.issue!.key}’s worktree: ${err instanceof Error ? err.message : String(err)}`, { kind: 'beluga' });
       }
@@ -1514,11 +1576,14 @@ export class PlanPilot {
         const now = this.deps.now?.() ?? Date.now();
         if (reason !== 'now' && !this.prDue(plan, reason, now)) continue;
         this.prChecked.set(plan.id, now);
-        try {
-          const pr = await git.findPr(plan.projectId, plan.branch);
-          if (pr) this.prSeen(plan.id, pr);
-        } catch {
-          // GitHub couldn't tell (offline): next time.
+        // Across projects (BLG-1184): each one not in main yet has its own pull request.
+        for (const project of this.unshipped(plan)) {
+          try {
+            const pr = await git.findPr(project, plan.branch);
+            if (pr) this.prSeen(plan.id, pr, project);
+          } catch {
+            // GitHub couldn't tell (offline): next time.
+          }
         }
       }
     } finally {
@@ -1538,19 +1603,51 @@ export class PlanPilot {
     this.prPushed.set(planId, this.deps.now?.() ?? Date.now());
   }
 
-  private prSeen(planId: string, pr: NonNullable<Plan['pr']>): void {
+  private prSeen(planId: string, pr: NonNullable<Plan['pr']>, project?: string): void {
+    const was = this.deps.plans.need(planId);
+    const where = project ?? was.projectId;
+    if (where !== was.projectId) {
+      // Another project of the plan (BLG-1184): its pull request there.
+      const along = was.along?.[where];
+      if (along?.shipped || along?.shippedBefore?.includes(pr.number)) return;
+      const { number, url, state, title, draft, checks, review, conflicts, autoMerge, mergeState } = pr;
+      const seen = { number, url, state, title, draft, checks, ...(review ? { review } : {}), ...(conflicts ? { conflicts } : {}), ...(autoMerge ? { autoMerge } : {}), ...(mergeState ? { mergeState } : {}) };
+      const plan = this.deps.plans.setAlong(planId, where, { pr: seen }, along?.pr?.number === pr.number ? undefined : `opened pull request #${pr.number} in ${this.projectName(where)}: ${was.branch ?? 'the plan’s branch'} → main`);
+      if (pr.state === 'MERGED') this.ship(plan, 'pr', pr.number, where);
+      return;
+    }
     // An earlier round's pull request (GitHub finds the branch's last one when no new one is open): already shipped.
-    if (this.deps.plans.need(planId).shippedBefore?.includes(pr.number)) return;
+    if (was.shippedBefore?.includes(pr.number) || was.along?.[where]?.shipped) return;
     const plan = this.deps.plans.setPr(planId, pr);
-    if (pr.state === 'MERGED') this.ship(plan, 'pr', pr.number);
+    if (pr.state === 'MERGED') this.ship(plan, 'pr', pr.number, where);
   }
 
-  /** The plan's work reached main: every Merged into Plan task of it is Done at once. */
-  private ship(plan: Plan, how: 'pr' | 'local', number?: number): void {
+  /** The projects where the plan's work isn't in main yet (BLG-1184): its own first. */
+  private unshipped(plan: Plan): string[] {
+    return planProjects(plan).filter((p) => !plan.along?.[p]?.shipped);
+  }
+
+  /**
+   * The plan's work reached main: every Merged into Plan task of it is Done at once. Across projects
+   * (BLG-1184): that project's tasks; the plan is shipped once every project is.
+   */
+  private ship(plan: Plan, how: 'pr' | 'local', number?: number, project: string = plan.projectId): void {
+    const projects = planProjects(plan);
     const text = how === 'pr' ? `merged into main via #${number}` : 'merged into main here, with the plan';
-    for (const i of this.deps.store.getState().board.issues) if (i.plan?.id === plan.id && i.status === 'in_plan') this.deps.work.board.planMoved(i.id, 'done', text);
-    this.deps.plans.setShipped(plan.id, { at: Date.now(), how, ...(number !== undefined ? { number } : {}) });
-    this.deps.system(plan.home, how === 'pr' ? `The plan’s pull request #${number} was merged: its tasks are Done.` : `${plan.branch} was merged into main here: the plan’s tasks are Done.`);
+    const multi = projects.length > 1;
+    if (multi && plan.along?.[project]?.shipped) return;
+    for (const i of this.deps.store.getState().board.issues) if (i.plan?.id === plan.id && i.status === 'in_plan' && (!multi || i.projectId === project)) this.deps.work.board.planMoved(i.id, 'done', text);
+    const shipped = { at: Date.now(), how, ...(number !== undefined ? { number } : {}) };
+    if (!multi) {
+      this.deps.plans.setShipped(plan.id, shipped);
+      this.deps.system(plan.home, how === 'pr' ? `The plan’s pull request #${number} was merged: its tasks are Done.` : `${plan.branch} was merged into main here: the plan’s tasks are Done.`);
+      return;
+    }
+    const name = this.projectName(project);
+    const now = this.deps.plans.setAlong(plan.id, project, { shipped }, `${name}: ${text}`);
+    const left = projects.filter((p) => !now.along?.[p]?.shipped);
+    this.deps.system(plan.home, `${how === 'pr' ? `Pull request #${number} in ${name} was merged` : `${plan.branch} was merged into main in ${name}`}: its tasks there are Done.${left.length ? ` Still to merge: ${left.map((p) => this.projectName(p)).join(', ')}.` : ' The plan is in main in every project.'}`);
+    if (!left.length) this.deps.plans.setShipped(plan.id, now.along?.[plan.projectId]?.shipped ?? shipped);
   }
 
   /** Open the plan's pull request (its branch → main). */
@@ -1563,9 +1660,18 @@ export class PlanPilot {
       ...view.milestones.flatMap((m) => [`## ${m.milestone.title}`, ...m.tasks.filter((t) => t.issue && t.state !== 'canceled').map((t) => `- ${t.issue!.key} ${t.task.title}`), '']),
       `One pull request for the plan: each milestone was merged into \`${branch}\` when it passed.`,
     ].join('\n');
-    const pr = await git.openPr(plan.projectId, branch, view.body?.title ?? branch, body.trim());
-    this.pushedPlan(planId);
-    this.prSeen(planId, pr);
+    // Across projects (BLG-1184): one in each project where it isn't in main yet.
+    const projects = this.unshipped(plan);
+    for (const project of projects) {
+      try {
+        const pr = await git.openPr(project, branch, view.body?.title ?? branch, body.trim());
+        this.pushedPlan(planId);
+        this.prSeen(planId, pr, project);
+      } catch (err) {
+        if (projects.length === 1) throw err;
+        throw new Error(`In ${this.projectName(project)}: ${err instanceof Error ? err.message : String(err)}`);
+      }
+    }
     return this.deps.plans.need(planId);
   }
 
@@ -1575,35 +1681,51 @@ export class PlanPilot {
    * once its checks and reviews pass. GitHub's no comes back in plain words.
    */
   async mergePr(planId: string, opts: { readonly auto?: boolean } = {}): Promise<Plan> {
-    const { git, plan, branch } = this.shippable(planId);
+    const { plan } = this.shippable(planId);
     if (this.prMerging.has(planId)) throw new Error('The plan’s pull request is already being merged');
     this.prMerging.add(planId);
     try {
-      const pr = (await git.findPr(plan.projectId, branch).catch(() => undefined)) ?? plan.pr;
-      if (!pr) throw new Error('The plan has no pull request yet: open one first');
-      if (pr !== plan.pr) this.prSeen(planId, pr);
-      if (pr.state === 'MERGED') return this.deps.plans.need(planId);
-      if (pr.state === 'CLOSED') throw new Error(`Pull request #${pr.number} was closed on GitHub: open it again first`);
-      try {
-        await git.push(plan.projectId, branch);
-        this.pushedPlan(planId);
-      } catch (err) {
-        throw new Error(`Couldn’t push ${branch} to GitHub, so #${pr.number} isn’t merged (it would leave work out): ${(err instanceof Error ? err.message : String(err)).split('\n')[0]}`);
+      // Across projects (BLG-1184): each one's pull request, its own first.
+      const projects = this.unshipped(plan);
+      for (const project of projects) {
+        try {
+          await this.mergeOnePr(planId, project, opts);
+        } catch (err) {
+          if (projects.length === 1) throw err;
+          throw new Error(`In ${this.projectName(project)}: ${err instanceof Error ? err.message : String(err)}`);
+        }
       }
-      try {
-        await git.mergePr(plan.projectId, pr.number, opts.auto ? { auto: true } : {});
-      } catch (err) {
-        // GitHub may know more now (a conflict, a review): shown on the page.
-        const now = await git.findPr(plan.projectId, branch).catch(() => undefined);
-        if (now) this.prSeen(planId, now);
-        throw err;
-      }
-      const after = await git.findPr(plan.projectId, branch).catch(() => undefined);
-      this.prSeen(planId, after ?? (opts.auto ? { ...pr, autoMerge: true } : { ...pr, state: 'MERGED' }));
       return this.deps.plans.need(planId);
     } finally {
       this.prMerging.delete(planId);
     }
+  }
+
+  /** One project's pull request of the plan, merged (see mergePr). */
+  private async mergeOnePr(planId: string, project: string, opts: { readonly auto?: boolean }): Promise<void> {
+    const { git, plan, branch } = this.shippable(planId);
+    const known = project === plan.projectId ? plan.pr : plan.along?.[project]?.pr;
+    const pr = (await git.findPr(project, branch).catch(() => undefined)) ?? known;
+    if (!pr) throw new Error('The plan has no pull request yet: open one first');
+    if (pr !== known) this.prSeen(planId, pr, project);
+    if (pr.state === 'MERGED') return;
+    if (pr.state === 'CLOSED') throw new Error(`Pull request #${pr.number} was closed on GitHub: open it again first`);
+    try {
+      await git.push(project, branch);
+      this.pushedPlan(planId);
+    } catch (err) {
+      throw new Error(`Couldn’t push ${branch} to GitHub, so #${pr.number} isn’t merged (it would leave work out): ${(err instanceof Error ? err.message : String(err)).split('\n')[0]}`);
+    }
+    try {
+      await git.mergePr(project, pr.number, opts.auto ? { auto: true } : {});
+    } catch (err) {
+      // GitHub may know more now (a conflict, a review): shown on the page.
+      const now = await git.findPr(project, branch).catch(() => undefined);
+      if (now) this.prSeen(planId, now, project);
+      throw err;
+    }
+    const after = await git.findPr(project, branch).catch(() => undefined);
+    this.prSeen(planId, after ?? (opts.auto ? { ...pr, autoMerge: true } : { ...pr, state: 'MERGED' }), project);
   }
 
   /** A conflict Claude couldn't fix (it waits for you): Claude is asked again now, from a clean count. */
@@ -1645,33 +1767,43 @@ export class PlanPilot {
         return this.deps.plans.need(planId);
       }
     }
-    const res = await git.mergeLocal(plan.projectId, branch);
-    if (!res.ok) {
-      if (res.reason === 'wrong_branch') throw new Error(`The main folder is on ${res.current}, not ${res.expected}: switch it to ${res.expected} first`);
-      if (res.reason === 'dirty') throw new Error(`The main folder has uncommitted changes (${res.files.slice(0, 3).join(', ')}): commit or stash them first`);
-      throw new Error(`Merging ${branch} into main conflicts in ${res.files.slice(0, 3).join(', ')}: nothing was changed`);
+    // Across projects (BLG-1184): into main in each project where it isn't yet; one that can't stops
+    // there (the ones merged stay merged, and trying again goes on from it).
+    const projects = this.unshipped(plan);
+    for (const project of projects) {
+      const where = projects.length > 1 ? ` in ${this.projectName(project)}` : '';
+      const res = await git.mergeLocal(project, branch);
+      if (!res.ok) {
+        if (res.reason === 'wrong_branch') throw new Error(`The main folder${where} is on ${res.current}, not ${res.expected}: switch it to ${res.expected} first`);
+        if (res.reason === 'dirty') throw new Error(`The main folder${where} has uncommitted changes (${res.files.slice(0, 3).join(', ')}): commit or stash them first`);
+        throw new Error(`Merging ${branch} into main${where} conflicts in ${res.files.slice(0, 3).join(', ')}: nothing was changed there`);
+      }
+      this.ship(this.deps.plans.need(planId), 'local', undefined, project);
     }
-    this.ship(plan, 'local');
     return this.deps.plans.need(planId);
   }
 
   /**
-   * The project's own last step (beluga.json "planDone", B2-7): its tasks move to a status (a tracker
-   * like Jira follows through the board's sync), or the plan's agent is asked to do the project's steps
-   * with the branch and tasks named. A pull request or a merge here have their own actions.
+   * The project's own last step (beluga.json "planDone"): its tasks move to a status (a tracker like
+   * Jira follows through the board's sync), or the plan's agent is asked to do the project's steps
+   * with the branch and tasks named. A pull request or a merge here have their own actions. It runs
+   * once: again only after something else happened on the plan.
    */
   finish(planId: string): Plan {
     const plan = this.deps.plans.need(planId);
     if (!plan.branch) throw new Error('This plan has no branch of its own');
     const step = this.deps.store.getState().projects.find((p) => p.id === plan.projectId)?.scripts?.planDone;
+    if (lastStepRan(plan.activity)) throw new Error('The project’s last step ran already, and nothing changed since');
     const tasks = this.deps.store.getState().board.issues.filter((i) => i.plan?.id === plan.id && i.status === 'in_plan');
     if (step?.do === 'status') {
       const words = step.status === 'done' ? 'Done' : 'In Review';
       for (const i of tasks) this.deps.work.board.planMoved(i.id, step.status, `every milestone passed: moved to ${words}, as the project’s plans do`);
-      this.deps.system(plan.home, `Every milestone passed: the plan’s tasks are ${words}. ${plan.branch} is not merged into main.`);
+      this.deps.plans.note(plan.id, 'ran', tasks.length ? `the project’s last step ran: its tasks moved to ${words}` : `the project’s last step ran: no task was left to move to ${words}`, { kind: 'beluga' });
+      if (tasks.length) this.deps.system(plan.home, `Every milestone passed: the plan’s tasks are ${words}. ${plan.branch} is not merged into main.`);
     } else if (step?.do === 'agent') {
       const keys = tasks.map((i) => i.key).join(', ');
       this.deps.askClaude(`Every milestone of this plan passed: its work is on the branch ${plan.branch}${keys ? ` (tasks ${keys})` : ''}. Do what this project does next, as its beluga.json says:\n\n${step.prompt}`, plan.home, true);
+      this.deps.plans.note(plan.id, 'ran', 'the project’s last step ran: the agent was asked to do the project’s next steps', { kind: 'beluga' });
     } else {
       throw new Error('This project’s plans open a pull request or merge into main here: use that step');
     }

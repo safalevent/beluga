@@ -10,6 +10,8 @@ import { sameDeep } from '../lib/stable.js';
 import { handleInvite } from '../lib/invite-command.js';
 import { MAX_LISTED, SuggestionBody, sectionOf } from './Suggestions.js';
 import { caretOnDraw, useCaret } from './use-caret.js';
+import { useSkills } from './use-skills.js';
+import { BELUGA_COMMAND_NAMES } from './command-chip.js';
 import s from './composer.module.css';
 
 /**
@@ -17,21 +19,25 @@ import s from './composer.module.css';
  * commands, people, projects, and with `filesOf` a folder's files for "@src/au". Returns the
  * list to draw (above the box) and a key handler that says whether it took the key.
  * With `people`, "@" offers only them (New Task: who the words are about), and nothing else.
+ * With `skillsIn`, "/" also offers Claude's skills and custom commands from that folder.
  */
 export function useBoxSuggestions({
   text,
   setText,
   filesOf,
   people,
+  skillsIn,
   className,
 }: {
   text: string;
   setText: (text: string) => void;
   filesOf?: string | undefined;
   people?: ReadonlyArray<{ readonly name: string; readonly hint: string }>;
+  /** The folder whose Claude skills "/" offers (the project home: its main folder). */
+  skillsIn?: string | undefined;
   /** Where the list sits, when not above the box. */
   className?: string;
-}): { list: ReactNode; onKey: (e: React.KeyboardEvent) => boolean; open: boolean } {
+}): { list: ReactNode; onKey: (e: React.KeyboardEvent) => boolean; open: boolean; commands: readonly string[] } {
   const api = useApi();
   const { client, ui } = useBeluga();
   const actions = useActions();
@@ -42,6 +48,9 @@ export function useBoxSuggestions({
   const share = filesOf ? shareNameOf(filesOf) : undefined;
   // "@" typed in the middle of the words too: what's typed up to the caret.
   const caret = useCaret(text);
+  const skills = useSkills(skillsIn ? 'draft' : '', Boolean(skillsIn) && text.startsWith('/') && !text.includes(' '), skillsIn);
+  // What a picked "/name " may be, for its chip in the box (BLG-1187).
+  const commands = useMemo(() => (people ? [] : [...BELUGA_COMMAND_NAMES, ...skills.map((k) => k.name)]), [people, skills]);
   const atDir = share ? mentionDir(typeof caret === 'number' ? text.slice(0, caret) : text) : undefined;
   useEffect(() => {
     if (share && atDir !== undefined) void api.files.loadDir({ owner: state.selfId, share, path: atDir });
@@ -65,8 +74,9 @@ export function useBoxSuggestions({
             friends: state.network.friends,
             projects: state.projects.filter((p) => p.root),
             ...(share ? { entries: (dir: string) => state.dirCache[`${state.selfId}:${share}/${dir}`] } : {}),
+            ...(skills.length ? { skills } : {}),
           })),
-    [text, caret, hidden, people, state.peers, state.selfId, state.dirCache, state.projects, state.network.friends, share],
+    [text, caret, hidden, people, state.peers, state.selfId, state.dirCache, state.projects, state.network.friends, share, skills],
   );
   const listed = Math.min(suggestions.length, MAX_LISTED);
   const pick = Math.min(selected, Math.max(0, listed - 1));
@@ -123,5 +133,5 @@ export function useBoxSuggestions({
       ))}
     </div>
   ) : null;
-  return { list, onKey, open: suggestions.length > 0 };
+  return { list, onKey, open: suggestions.length > 0, commands };
 }

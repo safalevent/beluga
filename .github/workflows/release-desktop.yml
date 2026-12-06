@@ -80,9 +80,22 @@ jobs:
           BELUGA_TELEMETRY_KEY: ${{ github.event_name == 'release' && secrets.BELUGA_TELEMETRY_KEY || '' }}
           BELUGA_TELEMETRY_PRODUCT_KEY: ${{ github.event_name == 'release' && secrets.BELUGA_TELEMETRY_PRODUCT_KEY || '' }}
         run: node scripts/build-sidecar.mjs
+      # Authenticode for the Windows app, its Node and its installer (#711): an unsigned exe has no
+      # reputation, and Defender's machine-learning scan took 3.10.1's for a trojan. Set up by the
+      # repository variables WINDOWS_SIGN_ENDPOINT/ACCOUNT/PROFILE (an Azure Artifact Signing
+      # account) and the secrets AZURE_CLIENT_ID/SECRET/TENANT_ID; without them the build is unsigned.
+      - name: The Windows signing tool (when a signing account is set)
+        if: runner.os == 'Windows' && vars.WINDOWS_SIGN_ACCOUNT != ''
+        run: cargo install artifact-signing-cli --version 0.12.0 --locked
       - name: The app
         working-directory: packages/mac
         env:
+          WINDOWS_SIGN_ENDPOINT: ${{ vars.WINDOWS_SIGN_ENDPOINT }}
+          WINDOWS_SIGN_ACCOUNT: ${{ vars.WINDOWS_SIGN_ACCOUNT }}
+          WINDOWS_SIGN_PROFILE: ${{ vars.WINDOWS_SIGN_PROFILE }}
+          AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+          AZURE_CLIENT_SECRET: ${{ secrets.AZURE_CLIENT_SECRET }}
+          AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
           # Signed updates unless the run said not to (a release always signs them).
           TAURI_SIGNING_PRIVATE_KEY: ${{ (github.event_name == 'release' || inputs.updates) && secrets.TAURI_SIGNING_PRIVATE_KEY || '' }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ (github.event_name == 'release' || inputs.updates) && secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD || '' }}
@@ -96,7 +109,22 @@ jobs:
           args=(--verbose)
           [ "$RUNNER_OS" = Linux ] && args+=(--bundles "$LINUX_BUNDLES")
           [ "$UNSIGNED" = 1 ] && args+=(--config '{"bundle":{"createUpdaterArtifacts":false}}')
+          if [ "$RUNNER_OS" = Windows ]; then
+            sign=$(node ../../scripts/release-desktop.mjs sign-config)
+            [ -n "$sign" ] && args+=(--config "$sign")
+          fi
           npx tauri build "${args[@]}"
+      - name: The Windows build is signed (when a signing account is set)
+        if: runner.os == 'Windows' && vars.WINDOWS_SIGN_ACCOUNT != ''
+        shell: pwsh
+        working-directory: packages/mac/src-tauri/target/release
+        run: |
+          $files = @(Get-Item beluga-mac.exe) + @(Get-ChildItem bundle/nsis/*-setup.exe)
+          foreach ($f in $files) {
+            $s = Get-AuthenticodeSignature $f.FullName
+            Write-Host "$($f.Name): $($s.Status) $($s.SignerCertificate.Subject)"
+            if ($s.Status -ne 'Valid') { throw "$($f.Name) isn't signed" }
+          }
       - name: Why the AppImage failed (ldd on every binary in it)
         if: failure() && runner.os == 'Linux'
         working-directory: packages/mac/src-tauri/target/release/bundle/appimage

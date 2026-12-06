@@ -15,6 +15,7 @@ import type { ChipSpan } from "./chip-caret.js";
 import { useChipCaret } from "./use-chip-caret.js";
 import { splitKeyRefs } from "./key-refs.js";
 import { useKeyChipFit } from "./key-chip-fit.js";
+import { leadingCommand } from "./command-chip.js";
 import k from "./key-paste.module.css";
 import { boxedWorktrees, plainWorktrees, type WorktreeNames, worktreeNamesOf } from "./worktree-box.js";
 
@@ -77,6 +78,15 @@ function withChats(piece: MentionPiece, refOf: ChatRefOf | undefined): MentionPi
   return out;
 }
 
+/** A command or skill picked from the / list, at the start of the box: a chip over "/name " (BLG-1187). */
+function withCommand(pieces: readonly MentionPiece[], names: ReadonlySet<string>): MentionPiece[] {
+  const first = pieces[0];
+  const hit = first && !("ref" in first) && names.size ? leadingCommand(first.text, names) : undefined;
+  if (!first || !hit || "ref" in first) return [...pieces];
+  const rest = first.text.slice(hit.raw.length);
+  return [{ raw: hit.raw, ref: { kind: "command", label: hit.raw.trimEnd() } }, ...(rest ? [{ text: rest }] : []), ...pieces.slice(1)];
+}
+
 /** Each worktree's name by id, as one string (so the box draws again only when one changes). */
 const namesOf = new WeakMap<object, string>();
 function worktreeNames(projects: Parameters<typeof worktreeNamesOf>[0]): string {
@@ -119,7 +129,7 @@ function useWholeLinksOnCopy(input: RefObject<HTMLTextAreaElement | null>, known
 }
 
 /** Drawn as a chip over the room its words take (the box's own words go see-through). */
-const isChip = (p: MentionPiece): boolean => "ref" in p && (p.ref.kind === "image" || p.ref.kind === "worktree" || p.ref.kind === "chat" || p.ref.kind === "key");
+const isChip = (p: MentionPiece): boolean => "ref" in p && (p.ref.kind === "image" || p.ref.kind === "worktree" || p.ref.kind === "chat" || p.ref.kind === "key" || p.ref.kind === "command");
 
 /** Where each chip's words are in the text (the pieces, laid end to end, are the text). */
 function chipSpans(pieces: readonly MentionPiece[]): { all: ChipSpan[]; whole: ChipSpan[] } {
@@ -164,6 +174,7 @@ export function MentionHighlighter({
   className,
   keys = NO_KEYS,
   entering = NO_KEYS,
+  commands = NO_KEYS,
 }: {
   text: string;
   world?: MentionWorld;
@@ -173,6 +184,8 @@ export function MentionHighlighter({
   keys?: readonly string[];
   /** Keys just kept: their chips grow in, where the key's words were. */
   entering?: readonly string[];
+  /** Commands and skills the / list offers here: one picked at the start shows as a chip (BLG-1187). */
+  commands?: readonly string[];
 }) {
   const layer = useRef<HTMLDivElement>(null);
   const { client } = useBeluga();
@@ -183,12 +196,12 @@ export function MentionHighlighter({
     const names = new Map(JSON.parse(known) as [string, string][]);
     const refOf = chatTitles ? chatRefOf(client.store.getState()) : undefined;
     const keyNames = new Set(keys);
-    return splitMentions(text, world)
+    return withCommand(splitMentions(text, world), new Set(commands))
       .flatMap((p) => withKeys(p, keyNames))
       .flatMap((p) => withChats(p, refOf))
       .flatMap(withImages)
       .flatMap((p) => withWorktrees(p, names));
-  }, [text, world, known, chatTitles, client, keys]);
+  }, [text, world, known, chatTitles, client, keys, commands]);
   const chips = pieces.some(isChip);
   const spans = useMemo(() => chipSpans(pieces), [pieces]);
   useChipCaret(input, text, spans.all, spans.whole);
@@ -226,6 +239,13 @@ export function MentionHighlighter({
             <span className={`${m.chipFace} ${k.keyChip}`} data-key-chip={p.ref.label} data-enter={entering.includes(p.ref.label) || undefined}>
               <Icon name="key" size={10} />
               <span className={k.keyChipName}>{p.ref.label}</span>
+            </span>
+          </mark>
+        ) : "ref" in p && p.ref.kind === "command" ? (
+          <mark key={`c${i}`} className={m.imageChip} data-mention={p.raw} data-kind="command">
+            <span className={m.chipRoom}>{p.raw}</span>
+            <span className={`${m.chip} ${m.chipFace} ${m.chipHug} ${m.commandChip}`} data-command-chip={p.ref.label}>
+              {p.ref.label}
             </span>
           </mark>
         ) : "ref" in p && isChip(p) ? (

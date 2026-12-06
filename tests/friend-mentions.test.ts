@@ -10,7 +10,7 @@ describe('@friend in the message box', () => {
   it('offers friends by name, anywhere in the message, saying when they’re offline', () => {
     // Each friend twice: the person, then their Claude.
     expect(suggest('@m', ctx)).toEqual([
-      { label: '@mia', hint: "mia, the person: they're told you mentioned them", value: '@mia ', enter: 'complete', kind: 'person' },
+      { label: '@mia', hint: 'mia, the person: only named, not messaged', value: '@mia ', enter: 'complete', kind: 'person' },
       { label: '@claude:mia', hint: "ask mia's agent, on their computer", value: '@claude:mia ', enter: 'complete', kind: 'claude' },
     ]);
     expect(suggest('please ask @Bo', ctx).map((s) => s.label)).toEqual(['@BobStone', '@claude:BobStone']);
@@ -27,7 +27,7 @@ describe('@friend in the message box', () => {
   it('your Claude knows @claude:Name is a friend’s Claude to ask, @Name the person, and to give their notification a summary', () => {
     const prompt = buildSystemAppend('kay');
     expect(prompt).toContain('"@claude:Name" in the user');
-    expect(prompt).toContain('"@Name" alone is the person, not their agent');
+    expect(prompt).toContain('"@Name" alone is the person, not their agent, and Beluga does not message them');
     expect(prompt).toContain('Give ask_person a summary');
   });
 });

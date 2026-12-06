@@ -400,6 +400,16 @@ export class ShareService {
     this.watcher.add(abs);
   }
 
+  /** Let go of the files watched under `dir` (its folder is moving); opened again, they're watched again. */
+  unwatchUnder(dir: string): void {
+    const under = path.resolve(dir) + path.sep;
+    for (const abs of [...this.watched]) {
+      if (!path.resolve(abs).startsWith(under)) continue;
+      this.watched.delete(abs);
+      this.watcher?.unwatch(abs);
+    }
+  }
+
   async close(): Promise<void> {
     const watcher = this.watcher;
     this.watcher = undefined;

@@ -1,6 +1,6 @@
 /**
  * What an external agent (you on another screen, with its own grant) may do: one pure function from an
- * operation and its grant to allow, ask, ask-once or deny. No I/O here, and no caller yet.
+ * operation and its grant to allow, ask, ask-once, ask-project or deny. No I/O here, and no caller yet.
  */
 
 export const LEVELS = ['blocked', 'ask', 'trusted', 'full'] as const;
@@ -28,7 +28,7 @@ export const OPERATION_CLASSES = [
   'reach_people',
   /** Delete (sentinel, dashboard, runs). */
   'destructive',
-  /** Merge or archive a worktree: at local full, Always holds for its project (B2-13). */
+  /** Merge or archive a worktree: at local full, Always holds for its project. */
   'worktree_end',
   /** What was only a person's: one card at every level (BLG-244). */
   'gated',

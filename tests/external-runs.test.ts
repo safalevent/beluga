@@ -393,7 +393,7 @@ describe('level ask needs a runtime that asks before each step', () => {
       toast: () => undefined,
       runsAgent: () => true,
       host: { externalLevel: () => level, runExternal: () => 'started', runningIn: () => false, mayRestartExternal: () => true },
-      workspaces: { ensureLoaded: () => undefined, agentIn: () => chatAgent, newChat, startWorktree, refresh: async () => undefined, manager: { setStartedBy: () => undefined, setAgent: () => undefined, setModel: () => undefined } },
+      workspaces: { ensureLoaded: () => undefined, agentIn: () => chatAgent, newChat, startWorktree, refresh: async () => undefined, manager: { find: (id: string) => ({ id }), setStartedBy: () => undefined, setAgent: () => undefined, setModel: () => undefined } },
     } as unknown as Session;
     return { control: sessionControl(session), sendChat, newChat, startWorktree };
   };

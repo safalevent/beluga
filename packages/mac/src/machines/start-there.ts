@@ -172,7 +172,8 @@ async function make(client: SocketClient, projectId: string | undefined, what: W
       return projectId ? { kind: 'project', id: projectId } : { kind: 'assistant' };
     }
     case 'plan': {
-      const plan = (await client.call('plans.create', { ...what.input, projectId: projectId! } as never)) as { id: string };
+      // None: no project there either; that computer makes the plan a folder of its own (BLG-37).
+      const plan = (await client.call('plans.create', { ...what.input, ...(projectId ? { projectId } : {}) } as never)) as { id: string };
       return { kind: 'plan', id: plan.id };
     }
     case 'sentinel': {

@@ -19,6 +19,7 @@ import { LiveDot, LockMark, TaskChatMark, TaskStateIcon } from './marks.js';
 import p from './plans.module.css';
 import c from './PlanCanvas.module.css';
 import { TaskAgentChip, usePlanAgentsQuiet, useTaskAgentWords } from './TaskAgentChip.js';
+import { TaskProjectChip } from './TaskProjectChip.js';
 import { t as tr } from '../i18n/index.js';
 
 /**
@@ -550,6 +551,7 @@ const TaskNode = memo(function TaskNode({ data }: NodeProps<Node<TaskData, 'task
         <span className={p.taskKey}>{data.key ?? t.task.id}</span>
         {data.mark ? <span className={p.markChip}>{data.mark === 'added' ? 'New' : 'Changed'}</span> : null}
         <span className={p.grow} />
+        <TaskProjectChip project={t.task.project} />
         <TaskAgentChip t={t} quiet={Boolean(data.quietAgent)} />
         <TaskChatMark {...(t.worktree ? { worktree: t.worktree } : {})} />
         {t.task.estimate ? <span className={p.points}>{t.task.estimate}</span> : null}

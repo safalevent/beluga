@@ -1,5 +1,8 @@
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { FETCH_EVERY_DEFAULT, fetchEveryMinutes, fetchEveryWords } from '../src/shared/background-fetch.js';
+import { compile, lookup } from '../packages/mac/src/i18n/match.js';
+import { FETCH_EVERY_DEFAULT, fetchEveryMinutes, fetchEveryWords, fetchNowTip } from '../src/shared/background-fetch.js';
 import { Settings } from '../src/shared/settings-schema.js';
 import { PrefsPatch } from '../src/ipc/api.js';
 
@@ -141,5 +144,20 @@ describe('the Fetch in the background setting', () => {
 
   it('says each pace in words', () => {
     expect([0, 5, 15, 60, 240].map(fetchEveryWords)).toEqual(['Never', 'Every 5 minutes', 'Every 15 minutes', 'Every hour', 'Every 4 hours']);
+  });
+
+  it('the Fetch tooltip says the chosen pace, and nothing about quiet fetches when it is Never', () => {
+    expect(fetchNowTip('origin', 15)).toBe('Fetch origin now (Beluga also fetches quietly every 15 minutes)');
+    expect(fetchNowTip('origin', 60)).toBe('Fetch origin now (Beluga also fetches quietly every hour)');
+    expect(fetchNowTip('upstream', 240)).toBe('Fetch upstream now (Beluga also fetches quietly every 4 hours)');
+    expect(fetchNowTip('origin', 0)).toBe('Fetch origin now');
+  });
+
+  it('the Fetch tooltip reads in Chinese for each pace', () => {
+    const zh = compile(JSON.parse(readFileSync(path.join(__dirname, '..', 'packages', 'mac', 'src', 'i18n', 'zh-CN.json'), 'utf8')) as Record<string, string>);
+    expect(lookup(zh, fetchNowTip('origin', 0))).toBe('立即获取 origin');
+    expect(lookup(zh, fetchNowTip('origin', 30))).toBe('立即获取 origin（Beluga 也会每 30 分钟静默获取一次）');
+    expect(lookup(zh, fetchNowTip('origin', 60))).toBe('立即获取 origin（Beluga 也会每小时静默获取一次）');
+    expect(lookup(zh, fetchNowTip('origin', 240))).toBe('立即获取 origin（Beluga 也会每 4 小时静默获取一次）');
   });
 });

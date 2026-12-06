@@ -1,9 +1,8 @@
 import { useEffect, useState } from 'react';
 import type { BelugaClient } from '@beluga/ipc/client.js';
-import { inApp, webServed } from './boot.js';
+import { inApp, webServed, windowsApp } from './boot.js';
 import { useBeluga } from './beluga.js';
 import { t } from '../i18n/index.js';
-import { keyPlatform } from './shortcuts-model.js';
 
 /** A project's icon as an image URL, or null when it has none (it gets its initial instead). */
 type Icon = string | null;
@@ -68,8 +67,8 @@ export async function pickFolders(title: string, opts: { machine?: string | unde
     return picked ? [picked] : undefined;
   }
   // On Windows the system folder window fails silently and never shows (BLG-68): Beluga's own picker.
-  // Its path bar lists every drive there (B2-1).
-  const windows = inApp() && keyPlatform() === 'windows';
+  // Its path bar lists every drive there.
+  const windows = windowsApp();
   if (!inApp() || windows) {
     if (!webServed() && !windows) return undefined;
     const { browseFolder } = await import('../dialogs/FolderBrowser.js');

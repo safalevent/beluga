@@ -166,13 +166,14 @@ export type Due =
  * was asleep or Beluga closed, it runs at most once (catch-up) or not at all (skip); a slot that
  * only just passed always runs.
  */
-export function dueNow(trigger: Trigger, last: number | undefined, now: number, opts: { readonly lateMs?: number; readonly tz?: string } = {}): Due {
+export function dueNow(trigger: Trigger, last: number | undefined, now: number, opts: { readonly lateMs?: number; readonly tz?: string; readonly seenAt?: number } = {}): Due {
   if (trigger.kind !== 'schedule' && trigger.kind !== 'once') return { kind: 'wait' };
   const next = nextRunAt(trigger, last, now, opts.tz);
   if (next === undefined) return { kind: 'wait' };
   if (next > now) return { kind: 'wait', at: next };
   const slot = lastSlotAt(trigger, now, opts.tz) ?? next;
-  const late = now - slot > (opts.lateMs ?? lateMsOf(trigger));
+  // `seenAt`: when the Mac woke. A run held back while the network comes up isn't late for the wait.
+  const late = Math.min(now, opts.seenAt ?? now) - slot > (opts.lateMs ?? lateMsOf(trigger));
   const missed = countSlots(trigger, next, slot, opts.tz);
   if (late && trigger.missed === 'skip') return { kind: 'skip', slot, missed };
   return { kind: 'run', slot, late, missed };

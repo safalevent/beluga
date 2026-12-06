@@ -52,6 +52,8 @@ export interface MainSyncDeps {
   readonly saving?: () => boolean;
   /** Minutes between background fetches, as chosen now (0: never on its own); default: every 15. */
   readonly fetchEvery?: () => number;
+  /** Update main on its own after a fetch finds new commits (Settings › Workspaces); default: off. */
+  readonly autoUpdate?: () => boolean;
   /** Hosts gh is signed in to (enterprise GitHub under any name); default: gh's hosts.yml. */
   readonly ghHosts?: () => string[];
   readonly now?: () => number;
@@ -177,6 +179,7 @@ export class MainSync {
       if (result.remoteDefault) this.deps.manager.learnRemoteDefault(projectId, result.remoteDefault);
       this.deps.manager.setFetchState(projectId, {});
       await this.deps.refresh();
+      await this.autoUpdate(projectId).catch(() => undefined);
       // A fork: how far behind the original it is now (for Sync fork). Never in the way of the fetch.
       void this.learnFork(projectId).catch(() => undefined);
       return { ok: true };
@@ -296,6 +299,22 @@ export class MainSync {
     } finally {
       this.passing = false;
     }
+  }
+
+  /**
+   * Update main on its own, when you chose it: after a fetch, only a clean fast-forward (main
+   * behind its remote, with no commits of its own and nothing stopped halfway). Anything that
+   * needs a decision stays quiet: the Update main button is still there for it.
+   */
+  private async autoUpdate(projectId: string): Promise<void> {
+    if (!this.deps.autoUpdate?.()) return;
+    const project = this.project(projectId);
+    const line = project.sync;
+    if (!line?.upstream || !line.local || line.behind <= 0 || line.ahead > 0 || line.operation) return;
+    if (this.exclusive.has(projectId) || this.deps.manager.turnLine(project.root).holder) return;
+    const outcome = await this.alone(projectId, () => sync.updateDefault(project.root, project.base, { fetch: false }));
+    await this.deps.refresh();
+    if (outcome.kind === 'updated') this.deps.toast(`${outcome.branch} updated on its own${outcome.commits ? ` (${plural(outcome.commits, 'new commit')})` : ''}`, 'success');
   }
 
   /** "Update main": fetch and fast-forward the default branch. Anything else comes back to decide about. */

@@ -12,7 +12,7 @@ import { type NotePhrase, Scribe, type Words, demoPhrases, scribeModels } from '
 import { type ScribeStatus, bestModel, pickScribe } from '@beluga/shared/scribe-plan.js';
 import type { LanguageCount } from '@beluga/shared/call-language.js';
 import type { VoiceModelId } from '@beluga/shared/voice-models.js';
-import { cameraSettings, microphoneSettings, screenShareHint } from '../lib/os-words.js';
+import { cameraSettings, microphoneSettings, screenShareProblem } from '../lib/os-words.js';
 
 /**
  * Your side of a call, made in this window (BLG-706). The daemon says who's in the call
@@ -177,6 +177,8 @@ export class CallEngine {
         const s = await navigator.mediaDevices.getUserMedia({ audio: true });
         s.getTracks().forEach((t) => t.stop());
         all = await list();
+        // Allowed now, in a call whose microphone didn't open: the others hear you from here on.
+        if (this.view && !this.mic) void this.openMic();
       } catch {
         // Not allowed: the list stays as it is, and the call says where to allow it.
       }
@@ -247,7 +249,9 @@ export class CallEngine {
   async pickMic(id: string | undefined): Promise<void> {
     this.micId = id;
     writePref(MIC_PREF, id);
-    if (!this.view || this.view.demo || !this.mic) return;
+    if (!this.view || this.view.demo) return;
+    // The microphone didn't open when the call began (not allowed then): picking one tries again.
+    if (!this.mic) return void this.openMic();
     const token = this.micToken;
     try {
       const raw = await navigator.mediaDevices.getUserMedia({ audio: micConstraints(id) });
@@ -313,6 +317,7 @@ export class CallEngine {
   async share(): Promise<void> {
     const c = this.live.conversation;
     if (!c) return;
+    const asked = Date.now();
     try {
       // The one you share now keeps going until you pick another (a cancelled picker changes nothing).
       const next = this.view?.demo ? demoScreen('you') : await navigator.mediaDevices.getDisplayMedia({ video: { frameRate: { ideal: 30, max: 60 } }, audio: false });
@@ -327,8 +332,8 @@ export class CallEngine {
       this.stageSend({ k: 'mode', by: this.me, mode: this.live.mode });
       this.reconcile();
     } catch (err) {
-      const name = err instanceof Error ? err.name : '';
-      if (name !== 'NotAllowedError' && name !== 'AbortError') this.patch({ problem: `Couldn’t share your screen.${screenShareHint()}` });
+      const problem = screenShareProblem(err instanceof Error ? err.name : '', Date.now() - asked);
+      if (problem) this.patch({ problem });
     }
   }
 

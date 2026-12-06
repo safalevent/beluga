@@ -17,6 +17,7 @@ vi.mock('node:child_process', async (real) => ({
 const { findPr, forgetGh, listPrs } = await import('../src/workspaces/pr.js');
 const { defaultListPrs } = await import('../src/core/stats/counter.js');
 const { planGitOf } = await import('../src/core/plans/plan-git.js');
+const { onGitHub } = await import('../src/core/branch-state.js');
 
 let base: string;
 const before = process.env.BELUGA_GH;
@@ -44,7 +45,7 @@ afterEach(() => {
 
 const ghRuns = (): string[][] => ran.filter(([cmd]) => cmd === process.env.BELUGA_GH);
 
-describe('gh is never asked about a project that is not on GitHub (B2-7)', () => {
+describe('gh is never asked about a project that is not on GitHub', () => {
   const notOnGitHub = [
     ['no remote (a Plastic project’s git beside it)', undefined],
     ['a remote elsewhere', 'https://gitlab.example.com/kay/app.git'],
@@ -75,5 +76,13 @@ describe('gh is never asked about a project that is not on GitHub (B2-7)', () =>
     await expect(git.openPr('p1', 'plan/p', 'P', '')).rejects.toThrow(/isn’t on GitHub: merge the plan into main here/);
     expect(await git.findPr('p1', 'plan/p')).toBeUndefined();
     expect(ghRuns()).toEqual([]);
+  });
+
+  it('a project whose origin is elsewhere isn’t offered a PR (the Mac’s Automatic plan step agrees with openPr)', () => {
+    const on = (github: boolean | undefined): boolean => onGitHub({ gh: undefined, projects: [{ id: 'p', github, sync: { upstream: 'origin/main' } } as never] }, { projectId: 'p' });
+    expect(on(false)).toBe(false);
+    expect(on(true)).toBe(true);
+    // A daemon that doesn't say yet: still a PR, as before.
+    expect(on(undefined)).toBe(true);
   });
 });

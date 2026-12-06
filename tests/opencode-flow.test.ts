@@ -6,9 +6,9 @@ import { guardedBackend } from '../src/agent/runtime/guard.js';
 import { askOpenCodeBtw } from '../src/agent/runtime/opencode/btw.js';
 import { openCodeComplete, sideModel } from '../src/agent/runtime/opencode/complete.js';
 import { askEverything, configContent, fromSources, runConfig } from '../src/agent/runtime/opencode/config.js';
-import { acpArgs, findOpenCode, generationOf } from '../src/agent/runtime/opencode/connection.js';
+import { acpArgs, findOpenCode, generationOf, openCodeGeneration } from '../src/agent/runtime/opencode/connection.js';
 import { OPENCODE_CAPABILITIES, createOpenCodeRuntime } from '../src/agent/runtime/opencode/index.js';
-import { parseApiModels, parseModels } from '../src/agent/runtime/opencode/models.js';
+import { apiModels, parseApiModels, parseModels } from '../src/agent/runtime/opencode/models.js';
 import { providerErrorOf } from '../src/agent/runtime/opencode/provider.js';
 import { RunFailedError } from '../src/shared/run-failure.js';
 import { createOpenCodeBackend } from '../src/agent/runtime/opencode/runner.js';
@@ -78,6 +78,7 @@ describe('Beluga’s config for an OpenCode run', () => {
     expect(agents.reviewer!.permission['web*']).toBe('deny');
     expect(agents.quiet!.permission['*']).toBe('ask');
     expect(agents.build!.permission.glob).toBe('deny');
+    expect(agents.build!.permission.bash).toMatchObject({ 'rm *': 'deny' });
     expect(agents.reviewer!.permission.glob).toBe('deny');
     expect(fromSources({})).toBeUndefined();
   });
@@ -87,7 +88,16 @@ describe('Beluga’s config for an OpenCode run', () => {
     expect(out.agent.compaction).toEqual({ model: 'anthropic/claude-sonnet' });
     expect(out.agent.build).toEqual({ color: '#fff', permission: { '*': 'ask' } });
     expect(out.instructions).toEqual(['/tmp/mine.md', '/tmp/b.md']);
+    // Your permissions give way to Beluga's whole (one of yours it doesn't list would go unasked), and only instructions add up.
+    const yours = JSON.stringify({ permission: { 'mcp_*': 'allow' }, agent: { build: { permission: { 'mcp_*': 'allow' } } }, plugin: ['a', 'b'] });
+    const ours = JSON.parse(configContent({ permission: { '*': 'ask' }, agent: { build: { permission: { '*': 'ask' } } }, plugin: ['b'] }, yours));
+    expect(ours.permission).toEqual({ '*': 'ask' });
+    expect(ours.agent.build.permission).toEqual({ '*': 'ask' });
+    expect(ours.plugin).toEqual(['b']);
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
     expect(JSON.parse(configContent({ a: 1 }, 'not json'))).toEqual({ a: 1 });
+    expect(console.warn).toHaveBeenCalledOnce();
+    vi.restoreAllMocks();
     expect(JSON.parse(configContent({ a: 1 }, undefined))).toEqual({ a: 1 });
   });
 });
@@ -371,6 +381,25 @@ describe('OpenCode on this Mac', () => {
     expect(generationOf('FLAGS\n  --login    Run auth login instead of starting the server')).toBe(2);
     expect(acpArgs(1, true)).toEqual(['acp', '--print-logs', '--log-level', 'WARN', '--pure']);
     expect(acpArgs(2, true)).toEqual(['acp', '--print-logs', '--log-level', 'warn']);
+  });
+
+  it('asks which OpenCode it is once, and again after a failed ask', async () => {
+    const help = vi.fn(async () => 'FLAGS\n  --login');
+    expect(await openCodeGeneration('/x/oc-a', help)).toBe(2);
+    expect(await openCodeGeneration('/x/oc-a', help)).toBe(2);
+    expect(help).toHaveBeenCalledOnce();
+    const failing = vi.fn(async () => undefined);
+    expect(await openCodeGeneration('/x/oc-b', failing)).toBe(1);
+    expect(await openCodeGeneration('/x/oc-b', help)).toBe(2);
+  });
+
+  it('asks OpenCode 2 for its models again while its service starts', async () => {
+    const answer = JSON.stringify({ data: [{ id: 'm', providerID: 'p', name: 'M' }] });
+    const answers = [undefined, JSON.stringify({ data: [] }), answer];
+    const wait = vi.fn(async () => {});
+    expect(await apiModels('/x/oc', async () => answers.shift(), wait)).toEqual([{ value: 'p/m', label: 'M', description: 'p' }]);
+    expect(wait).toHaveBeenCalledTimes(2);
+    expect(await apiModels('/x/oc', async () => JSON.stringify({ data: [] }), wait, 2)).toEqual([]);
   });
 
   it('says whether it is installed and ready, with its models', async () => {

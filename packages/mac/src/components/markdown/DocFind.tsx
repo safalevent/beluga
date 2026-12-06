@@ -1,7 +1,7 @@
 import { type RefObject, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Icon } from '../Icon.js';
 import { IconButton } from '../ui.js';
-import { rangesIn, scrollParent } from './md-dom.js';
+import { rangesIn, scrollParent, startAt } from './md-dom.js';
 import f from '../../chat/find.module.css';
 import { chordLabel } from '../../lib/shortcuts-model.js';
 
@@ -69,11 +69,24 @@ export function DocFind({ root, version }: { root: RefObject<HTMLElement | null>
   }, []);
 
   // Look again when the words or the file change (async parts, like diagrams, draw a bit later).
+  // The words (or the bar opening) start a search; the file changing only refreshes it.
+  const searched = useRef('');
+  const on = useRef<Range | undefined>(undefined);
   useLayoutEffect(() => {
     const el = root.current;
     const q = query.trim();
-    if (!open || !el || !q) return setRanges([]);
-    const look = (): void => setRanges(rangesIn(el, q));
+    if (!open || !el || !q) {
+      searched.current = '';
+      return setRanges([]);
+    }
+    const look = (): void => {
+      const found = rangesIn(el, q);
+      if (searched.current !== q) {
+        searched.current = q;
+        setAt(startAt(found, on.current, el));
+      }
+      setRanges(found);
+    };
     look();
     const later = setTimeout(look, 400);
     return () => clearTimeout(later);
@@ -84,7 +97,9 @@ export function DocFind({ root, version }: { root: RefObject<HTMLElement | null>
   useLayoutEffect(() => {
     paint(open ? ranges : [], current);
     const r = ranges[current];
-    if (open && r && root.current) reveal(r, root.current);
+    on.current = open ? r : undefined;
+    // Typing in the file itself (the editor) refreshes the marks; the page stays where you type.
+    if (open && r && root.current && !(document.activeElement instanceof HTMLTextAreaElement)) reveal(r, root.current);
   }, [ranges, current, open]);
   useEffect(() => () => paint([], 0), []);
 
@@ -92,9 +107,9 @@ export function DocFind({ root, version }: { root: RefObject<HTMLElement | null>
   const close = (): void => {
     setOpen(false);
     setAt(0);
-    // Back to reading: the page takes the keyboard (Space, Page Down).
+    // Back to the file: the editor's text box takes the keyboard, else the page (Space, Page Down).
     const page = root.current ? scrollParent(root.current) : undefined;
-    page?.focus({ preventScroll: true });
+    (root.current?.querySelector('textarea') ?? page)?.focus({ preventScroll: true });
   };
   return (
     <div className={f.bar} role="search" aria-label="Find in this file">
@@ -107,10 +122,7 @@ export function DocFind({ root, version }: { root: RefObject<HTMLElement | null>
         aria-label="Find in this file"
         value={query}
         spellCheck={false}
-        onChange={(e) => {
-          setQuery(e.target.value);
-          setAt(0);
-        }}
+        onChange={(e) => setQuery(e.target.value)}
         onKeyDown={(e) => {
           if (e.key === 'Escape') {
             e.preventDefault();

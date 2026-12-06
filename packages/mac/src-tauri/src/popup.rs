@@ -101,6 +101,8 @@ fn ensure<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
         .visible(false);
     #[cfg(target_os = "macos")]
     let builder = builder.accept_first_mouse(true);
+    // WebView2 started as every Beluga window starts it (src/media_access.rs).
+    let builder = builder.additional_browser_args(crate::media_access::WEBVIEW2_ARGS);
     let window = crate::menu::without_menu_bar(app, builder).build()?;
     #[cfg(target_os = "macos")]
     {

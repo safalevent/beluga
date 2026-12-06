@@ -37,7 +37,8 @@ export interface AgentPick {
   readonly effort?: Effort | 'auto';
 }
 
-export interface SendRequest {
+/** A checked pick goes on the chat only once the run is accepted: a refused send changes nothing. */
+export interface SendRequest extends AgentPick {
   readonly by: AgentId;
   readonly chatId: string;
   readonly message: string;
@@ -89,6 +90,4 @@ export interface ChatControl {
   answerQuestion(agentId: string, questionId: string, answers: Readonly<Record<string, string>>): boolean;
   /** Refuses (invalid_request) a model the runtime doesn't list. Runtime left out: your default agent's. */
   checkPick(pick: AgentPick, runtime?: string): Promise<void>;
-  /** Puts a checked pick on a chat: its next runs use it. */
-  applyPick(chatId: string, pick: AgentPick): void;
 }

@@ -126,6 +126,8 @@ const sameNode = (a: GraphNode, b: GraphNode): boolean => a === b || JSON.string
 
 /** How small you can zoom out: always far enough to see the whole graph. */
 const MIN_ZOOM = 0.15;
+/** How long a graph waits for its nodes to be measured before it lays out with what it has. */
+const MEASURE_WAIT_MS = 1500;
 
 function Canvas({ graph, mode, localImages, onExpand, onCopy, startStep, onLaidOut, cacheKey, onOpen, openLabel, live, pack, startAt }: FlowGraphProps) {
   const uid = useId().replace(/[^\w-]/g, '');
@@ -342,6 +344,18 @@ function Canvas({ graph, mode, localImages, onExpand, onCopy, startStep, onLaidO
     measure();
     void lay(direction, true);
   }, [initialized, phase]);
+
+  // Some webviews never report every node measured (a graph stayed on "Laying out…" on Windows):
+  // rather than wait forever, lay out with the sizes known by then, the rest at elkGraph's default.
+  useEffect(() => {
+    if (phase !== 'measuring') return;
+    const timer = setTimeout(() => {
+      if (phaseRef.current !== 'measuring') return;
+      measure();
+      void lay(direction, true);
+    }, MEASURE_WAIT_MS);
+    return () => clearTimeout(timer);
+  }, [phase, lay]);
 
   // A live graph changed shape: once its new nodes are measured, lay it out again where you are.
   useEffect(() => {

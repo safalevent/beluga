@@ -1031,6 +1031,8 @@ export const NOT_EXPOSED: Readonly<Record<string, 'chat_only' | 'checker_only'>>
   thread_message: 'chat_only',
   thread_status: 'chat_only',
   thread_stop: 'chat_only',
+  // Your own agent's direct message to a friend, marked as written by it: an external agent has dm_send, under its grant.
+  message_person: 'chat_only',
   // The chat tools act on your own chats (chat links). External agents are refused them.
   list_chats: 'chat_only',
   read_chat: 'chat_only',

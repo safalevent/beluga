@@ -118,7 +118,7 @@ export function launchGateway(host: GatewayHost): () => void {
       session.runFor(session.selfId, channel, prompt);
     },
     projectRoot: (name) => projects().find((p) => p.name === name)?.root,
-    board: (project, friend) => boardOf(session)?.forFriendIn(project, friend),
+    board: (project, friend, chat) => boardOf(session)?.forFriendIn(project, friend, chat),
     projects: () => (store.getState().prefs.friendWorktrees === 'ask' ? projects().map((p) => p.name) : []),
     // From disk each time: your Always On taking your network, or this Mac standing in, writes it (BLG-848).
     loadNote: () => (host.demo ? note : (loadSettings().askMeFor ?? '')),

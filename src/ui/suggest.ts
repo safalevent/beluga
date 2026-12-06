@@ -282,13 +282,13 @@ function mentionSuggestions(buffer: string, ctx: SuggestContext): Suggestion[] {
       .filter((p) => p.agent && p.peerId !== ctx.selfId && notOwner(p.name))
       .map((p) => ({ label: `@claude:${p.name}`, hint: `ask ${agentLabel(defaultAgentOf(p), p.name, false)} (on their machine)`, kind: 'claude' as const })),
     ...(ctx.peers.length > 1 ? [{ label: '@claudes', hint: 'ask every agent in the room', kind: 'claude' as const }] : []),
-    // Each friend twice: their Claude ("@claude:ata", asked on their Mac) and the person ("@ata", told you mentioned them).
+    // Each friend twice: their Claude ("@claude:ata", asked on their Mac) and the person ("@ata", only named: nobody messages them).
     ...(ctx.friends ?? [])
       .filter((f) => friendMention(f.name).length > 1 && notOwner(f.name) && !ctx.peers.some((p) => p.agent && p.peerId !== ctx.selfId && p.name.toLowerCase() === f.name.toLowerCase()))
       .map((f) => ({ label: `@claude:${friendMention(f.name).slice(1)}`, hint: `ask ${f.name}'s agent, on their computer${f.online ? '' : ' (offline: it goes when they’re back)'}`, kind: 'claude' as const, name: friendMention(f.name) })),
     ...(ctx.friends ?? [])
       .filter((f) => friendMention(f.name).length > 1)
-      .map((f) => ({ label: friendMention(f.name), hint: `${f.name}, the person: they're told you mentioned them`, kind: 'person' as const })),
+      .map((f) => ({ label: friendMention(f.name), hint: `${f.name}, the person: only named, not messaged`, kind: 'person' as const })),
     ...(ctx.projects ?? []).map((p) => ({ label: `@${p.name}`, hint: 'a project', kind: 'project' as const })),
     // Only at the start: "@add-auth …" sends the whole message to that workspace's Claude.
     ...(before.trim() ? [] : (ctx.workspaces ?? []).map((w) => ({ ...w, kind: 'workspace' as const }))),

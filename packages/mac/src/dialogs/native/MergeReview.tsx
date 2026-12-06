@@ -9,6 +9,7 @@ import { Checkbox } from '../../components/Alert.js';
 import { useApi, useApp } from '../../lib/beluga.js';
 import { type CheckTone, reviewMerge } from '../../lib/merge-review.js';
 import { askBeforeWork } from '../../lib/work-confirm.js';
+import { whileBusy } from '../../lib/ws-busy.js';
 import { timeAgo } from '../../views/history/history-model.js';
 import s from './merge-review.module.css';
 
@@ -141,12 +142,16 @@ function Body({ ws, close, children }: { ws: Workspace; close: () => void; child
   // Variables kept for this chat (keys pasted into it, BLG-965): the project keeps them unless you untick it.
   const ownVars = useApp((st) => st.envKeys.worktrees?.[ws.id] ?? NO_KEYS);
   const projectName = useApp((st) => st.projects.find((p) => p.id === ws.projectId)?.name ?? 'the project');
+  const hasRemote = useApp((st) => Boolean(st.projects.find((p) => p.id === ws.projectId)?.sync?.upstream));
   const [keepVars, setKeepVars] = useState(true);
   const go = (): void => {
     if (!review?.canMerge) return;
     close();
-    const first = keepVars && ownVars.length ? api.env.carryWorktree(ws.id) : Promise.resolve(0);
-    void first.catch(() => 0).then(() => api.workspaces.merge(ws.id));
+    // The branch button says Working… until it's done; a toast says how it went, and then the button offers the push.
+    void whileBusy(ws.id, async () => {
+      if (keepVars && ownVars.length) await api.env.carryWorktree(ws.id).catch(() => 0);
+      await api.workspaces.merge(ws.id);
+    });
   };
   const fix = (kind: 'commit' | 'claude'): void => {
     close();
@@ -197,7 +202,9 @@ function Body({ ws, close, children }: { ws: Workspace; close: () => void; child
           />
         </div>
       ) : null}
-      <p className={s.note}>{preview.plastic ? `A merge changeset is made on ${preview.into} on the Plastic server, where your teammates see it.` : 'A merge commit is made in your main folder, so its files change. Nothing is pushed.'}</p>
+      <p className={s.note}>
+        {preview.plastic ? `A merge changeset is made on ${preview.into} on the Plastic server, where your teammates see it.` : `A merge commit is made in your main folder, so its files change. Nothing is pushed${hasRemote ? `: afterwards this button offers Push ${into}, for whenever you’re ready` : ''}.`}
+      </p>
     </>
   );
   const buttons = (

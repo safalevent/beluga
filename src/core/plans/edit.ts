@@ -31,6 +31,8 @@ export interface TaskInput {
   readonly labels?: readonly string[];
   readonly touches?: readonly string[];
   readonly assignee?: 'claude' | 'me';
+  /** The project it runs in (an id; the tools resolve names), when not the plan's own. null: back to the plan's. */
+  readonly project?: string | null;
   /** A task for you: what you're asked when it's ready (see PlanDecision). */
   readonly decision?: PlanDecision;
   /** A task already on the board that this plan task is (adopted into the plan). */
@@ -206,6 +208,7 @@ function task(input: TaskInput, id: string, keep?: PlanTask): PlanTask {
     ...(labels.length ? { labels } : {}),
     ...(touches.length ? { touches } : {}),
     ...(input.assignee === 'me' ? { assignee: 'me' as const } : {}),
+    ...(input.project ? { project: oneLine(input.project, 200) } : {}),
     ...(decision ? { decision } : {}),
     ...((input.issueId ?? keep?.issueId) ? { issueId: (input.issueId ?? keep?.issueId)! } : {}),
   };
@@ -340,6 +343,7 @@ function applyOp(body: PlanBody, op: PlanOp): PlanBody {
         ...((p.labels ?? t.labels) ? { labels: (p.labels ?? t.labels)! } : {}),
         ...((p.touches ?? t.touches) ? { touches: (p.touches ?? t.touches)! } : {}),
         ...((p.assignee ?? t.assignee) ? { assignee: (p.assignee ?? t.assignee)! } : {}),
+        ...(p.project === null ? {} : (p.project ?? t.project) ? { project: (p.project ?? t.project)! } : {}),
         ...((p.decision ?? t.decision) ? { decision: (p.decision ?? t.decision)! } : {}),
         ...(p.issueId ? { issueId: p.issueId } : {}),
       };

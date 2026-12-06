@@ -259,7 +259,7 @@ describe('saveProjectFile', () => {
   });
 });
 
-describe('planDone in beluga.json (B2-7)', () => {
+describe('planDone in beluga.json', () => {
   it('is saved beside the other fields, read back, cleared, and a bad one is dropped (the rest still counts)', () => {
     writeFileSync(path.join(dir, 'beluga.json'), JSON.stringify({ scripts: { setup: 'npm ci' } }));
     saveProjectPlanDone(dir, { do: 'status', status: 'done' });

@@ -21,7 +21,7 @@ export interface PlanDoneFields {
 }
 
 /**
- * What the project's plans do once every milestone passed (B2-7), in Project Settings › General.
+ * What the project's plans do once every milestone passed, in Project Settings › General.
  * Always the team's: it goes in beluga.json, where an agent can set it too.
  */
 export function usePlanDoneField(project: { readonly id: string; readonly scripts?: { readonly planDone?: PlanDone } } | undefined): PlanDoneFields {
@@ -35,7 +35,7 @@ export function usePlanDoneField(project: { readonly id: string; readonly script
   const valid = choice !== 'agent' || prompt.trim().length > 0;
   const fields = (
     <>
-      <Field label="When a plan is ready" htmlFor="plan-done" hint="What happens once every milestone of a plan passed." aside={<SourceTag tone={changed ? 'team' : saved ? 'team' : 'guess'}>{changed ? 'Will go in beluga.json' : saved ? 'beluga.json' : 'Built-in'}</SourceTag>}>
+      <Field label="When a plan is ready" htmlFor="plan-done" hint="What happens once every milestone of a plan passed. Saved in beluga.json for everyone (commit the file)." aside={<SourceTag tone={changed ? 'team' : saved ? 'team' : 'guess'}>{changed ? 'Will go in beluga.json' : saved ? 'beluga.json' : 'Built-in'}</SourceTag>}>
         <Popup<Choice> id="plan-done" value={choice} onChange={setChoice} options={OPTIONS} />
       </Field>
       {choice === 'status' ? (

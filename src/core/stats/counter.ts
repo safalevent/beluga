@@ -53,7 +53,7 @@ const PR_LIMIT = 300;
 /** A PR seen merging is asked about this soon after (GitHub has the merge by then). */
 const AFTER_MERGE_MS = 5000;
 
-/** gh's list of your pull requests in `root`; none without a GitHub origin (gh isn't asked: B2-7). */
+/** gh's list of your pull requests in `root`; none without a GitHub origin (gh isn't asked). */
 export const defaultListPrs = async (root: string, limit: number): Promise<string> =>
   !originRepo(root) ? '[]' : runGh(['pr', 'list', '--state', 'all', '--author', '@me', '--limit', String(limit), '--json', GH_PR_FIELDS], root, limit > PR_LIMIT ? 180_000 : 60_000);
 

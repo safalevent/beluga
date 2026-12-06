@@ -2737,7 +2737,10 @@
  "Fetch in the background": "在后台获取",
  "Fetch the data": "获取数据",
  "Fetch {0} and fast-forward {1}{2}": "获取 {0} 并快进 {1}{2}",
- "Fetch {0} now (Beluga also fetches quietly every 15 minutes)": "立即获取 {0}（Beluga 也会每 15 分钟静默获取一次）",
+ "Fetch {0} now": "立即获取 {0}",
+ "Fetch {0} now (Beluga also fetches quietly every hour)": "立即获取 {0}（Beluga 也会每小时静默获取一次）",
+ "Fetch {0} now (Beluga also fetches quietly every {1} hours)": "立即获取 {0}（Beluga 也会每 {1} 小时静默获取一次）",
+ "Fetch {0} now (Beluga also fetches quietly every {1} minutes)": "立即获取 {0}（Beluga 也会每 {1} 分钟静默获取一次）",
  "Fetch, analyse, send": "获取、分析、发送",
  "Fetched {0}": "获取于 {0}",
  "Fetching a page": "正在获取页面",
@@ -4087,6 +4090,7 @@
  "Mentions": "提及",
  "Mentions and messages": "提及和消息",
  "Mentions and messages to you": "提及和发给你的消息",
+ "Menu": "菜单",
  "Menu Bar": "菜单栏",
  "Menu Bar presets": "菜单栏预设",
  "Merge": "合并",
@@ -8099,7 +8103,6 @@
  "Tokens": "Token",
  "Told you{0}: {1}{2}": "已通知你{0}：{1}{2}",
  "Told {0} you approve": "已告诉 {0} 你批准了",
- "Told {0} you mentioned them (a direct message).": "已告诉 {0} 你提到了他们（一条私信）。",
  "Tomorrow": "明天",
  "Tomorrow Morning": "明天早上",
  "Too big": "太大了",
@@ -12857,5 +12860,8 @@
  "Turn on the Beluga network in Settings to share with friends.": "在设置中打开 Beluga 网络，即可与朋友共享。",
  "No friends yet.": "还没有朋友。",
  "whole project": "整个项目",
- "Checking {0}’s Mac…": "正在检查 {0} 的 Mac…"
+ "Checking {0}’s Mac…": "正在检查 {0} 的 Mac…",
+ "Update main on its own": "自动更新 main",
+ "When a fetch finds new commits, Beluga fast-forwards each project’s main by itself. Only a clean fast-forward: if your commits or changes are in the way, Update main waits for you.": "获取到新提交时，Beluga 会自动快进每个项目的 main。只做干净的快进：如果你的提交或改动挡路，“更新 main”会等你来处理。",
+ "After a fetch finds new commits, main fast-forwards by itself.": "获取到新提交后，main 会自动快进。"
 }

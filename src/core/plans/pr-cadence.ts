@@ -21,6 +21,6 @@ export function planPrCadence(plan: Pick<Plan, 'branch' | 'shipped' | 'pr' | 'ma
   if (!plan.branch || plan.shipped || plan.pr?.state === 'MERGED') return undefined;
   if (pushedAt !== undefined && now - pushedAt < PLAN_PR_PUSHED_FOR_MS) return PLAN_PR_FAST_MS;
   const pr = plan.pr;
-  if (plan.mainMerge || (pr?.state === 'OPEN' && (pr.conflicts || pr.checks === 'pending' || pr.autoMerge))) return PLAN_PR_FAST_MS;
+  if (plan.mainMerge || (pr?.state === 'OPEN' && (pr.conflicts || pr.checks === 'pending' || pr.mergeState === 'checking' || pr.autoMerge))) return PLAN_PR_FAST_MS;
   return PLAN_PR_SLOW_MS;
 }

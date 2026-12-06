@@ -63,7 +63,10 @@
   font-size: 0.88rem;
 }
 /* Content-box: xterm's fit reads this box's height as the room for rows, so its padding mustn't count (else the last rows, Claude Code's status line, are cut off). */
+/* Its own stacking context: xterm's layers carry z-indexes (the GPU renderer's see-through link canvas is 2, the
+   scrollbar 11) that would otherwise sit over what we draw on the terminal (Restart, Start It Again) and take its clicks. */
 .xterm {
+  isolation: isolate;
   box-sizing: content-box;
   flex: 1;
   min-height: 0;
@@ -74,12 +77,14 @@
 }
 .restart {
   position: absolute;
+  z-index: 1;
   right: 16px;
   bottom: 16px;
 }
 /* Variables changed since this terminal started: a quiet pill, not an alarm. */
 .envStale {
   position: absolute;
+  z-index: 1;
   right: 16px;
   bottom: 16px;
   display: flex;

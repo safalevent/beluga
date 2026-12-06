@@ -44,8 +44,8 @@ afterEach(() => {
   for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true });
 });
 const tick = (ms = 0): Promise<void> => new Promise((r) => setTimeout(r, ms));
-const waitFor = async (ok: () => boolean): Promise<void> => {
-  for (let n = 0; n < 200 && !ok(); n++) await tick(2);
+const waitFor = async (ok: () => boolean, tries = 200): Promise<void> => {
+  for (let n = 0; n < tries && !ok(); n++) await tick(2);
   expect(ok()).toBe(true);
 };
 
@@ -238,7 +238,8 @@ describe('a plan on a Plastic-mode project', () => {
     expect(existsSync(conflict.dir)).toBe(false);
     expect(t.issue('Idempotent webhooks').status).toBe('in_plan');
     // Their folders go; Plastic keeps their branches.
-    await waitFor(() => [auth, retries].every((i) => t.mgr.find(i.worktrees[0]!)?.archived));
+    // Archiving first stops what runs in each folder (processes, containers), which takes seconds on Windows.
+    await waitFor(() => [auth, retries].every((i) => t.mgr.find(i.worktrees[0]!)?.archived), 10_000);
     expect(t.calls.some((c) => c.args[0] === 'branch' && c.args[1] === 'delete')).toBe(false);
 
     // The last step: the plan's branch merges into /main on the server, and the main folder follows.

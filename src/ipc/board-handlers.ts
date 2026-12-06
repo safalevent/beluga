@@ -26,7 +26,9 @@ export const BOARD_HANDLERS = {
     const rest = { ...given, private: only ?? Boolean(describe && asksPrivate(describe)) };
     // New Task's words may ask for several tasks and say who each is for (BLG-319).
     const issue = !title?.trim() && describe ? work.createDescribed(rest, describe, { several: true }) : work.board.create({ ...rest, title: title ?? '', ...(goal?.trim() ? { brief: { goal } } : {}) }, work.me());
-    return start ? work.startMade(issue).then(() => issue) : issue;
+    // Drafting and making worktrees outlast a call's timeout: it answers now; a start that fails is a toast.
+    if (start) void work.startMade(issue);
+    return issue;
   },
   'board.update': (s, ref, patch) => {
     const work = needBoard(s);

@@ -113,6 +113,10 @@ longer timeout alone only makes it fail less often.
 
 `npm run typecheck`, `npx vitest run`, and in `packages/companion`: `npm run typecheck`.
 
+The e2e is the Mac app's: `npm run e2e` in `packages/mac` (Playwright against the demo). One e2e runs
+at a time on this Mac (it waits, saying whose run it waits for), with its own port and demo home, and
+stops everything it started when it ends.
+
 Run the whole `npx vitest run` after your last change, before you commit. When every test passes on
 a Mac it ends with a `Tested-on: macOS <tree>` line. Put that line, as it is, at the end of the
 commit message, and commit every file it tested (nothing changed since the run). When CI runs macOS

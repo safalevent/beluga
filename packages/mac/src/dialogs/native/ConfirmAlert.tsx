@@ -10,6 +10,7 @@ import { useApi, useApp } from '../../lib/beluga.js';
 import type { NativeMenuProps } from './index.js';
 import { count, usePick } from './pick.js';
 import { useThreadsChoice } from './ThreadsChoice.js';
+import { WhatCloses, useLeavePreview } from './WhatCloses.js';
 import s from './menus.module.css';
 
 const NO_ENV: readonly EnvChange[] = [];
@@ -106,7 +107,12 @@ export function ConfirmAlert({ menu, close }: NativeMenuProps<'confirm'>) {
   const [removeToo, setRemoveToo] = useState(false);
   const plan = useArchivePlan(menu.id, menu.action !== 'delete' && ws?.kind === 'worktree' && !ws.archived);
   const lose = useDeletePlan(menu.id, menu.action === 'delete' && ws?.kind === 'worktree' && !ws.external);
+  // What it has running (servers, Docker containers, processes, terminals): all of it stops (BLG-1173).
+  const open = useLeavePreview(menu.id, ws?.kind === 'worktree');
   if (!ws) return null;
+  // A worktree's lists what closes with it: wide, so its rows and commands read on one line.
+  const wide = ws.kind === 'worktree';
+  const closes = ws.kind === 'worktree' ? <WhatCloses open={open} action={menu.action === 'delete' ? 'delete' : 'archive'} /> : null;
   const changed = ws.status?.changed ?? 0;
   const table = env.length
     ? {
@@ -128,8 +134,9 @@ export function ConfirmAlert({ menu, close }: NativeMenuProps<'confirm'>) {
       </>
     ) : null;
   const boxes =
-    envBox || threads.box ? (
+    closes || envBox || threads.box ? (
       <>
+        {closes}
         {threads.box}
         {envBox}
       </>
@@ -178,6 +185,7 @@ export function ConfirmAlert({ menu, close }: NativeMenuProps<'confirm'>) {
           confirm={ws.archived ? { label: 'Keep It', onClick: close } : { label: 'Archive Instead', onClick: archiveInstead }}
           alternative={{ label: 'Delete Anyway', destructive: true, onClick: remove }}
           onCancel={close}
+          wide={wide}
         >
           {boxes}
         </Alert>
@@ -208,6 +216,7 @@ export function ConfirmAlert({ menu, close }: NativeMenuProps<'confirm'>) {
         confirm={{ label: 'Delete', destructive: true, disabled: asking, onClick: remove }}
         {...(late && !ws.archived ? { alternative: { label: 'Archive Instead', onClick: archiveInstead } } : {})}
         onCancel={close}
+        wide={wide}
       >
         {boxes}
       </Alert>
@@ -250,6 +259,7 @@ export function ConfirmAlert({ menu, close }: NativeMenuProps<'confirm'>) {
       confirm={{ label: 'Archive', onClick: archive }}
       {...(changed ? { alternative: { label: 'Commit & Archive', onClick: commitAndArchive } } : {})}
       onCancel={close}
+      wide={wide}
     >
       {boxes}
     </Alert>

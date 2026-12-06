@@ -16,7 +16,7 @@ export function SplitButton({ children, items, label, variant = 'primary', size 
     <span className={s.split}>
       {children}
       <ActionsDropdown items={items} align="start">
-        <button type="button" className={cx(caretClassName ?? cx(ui.button, ui[variant], size === 'small' && ui.small), s.caret)} aria-label={label} title={label} disabled={disabled} data-split-caret>
+        <button type="button" className={cx(caretClassName ?? cx(ui.button, ui[variant], size === 'small' && ui.small), s.caret, caretClassName && s.flat)} aria-label={label} title={label} disabled={disabled} data-split-caret>
           <Icon name="chevronDown" size={10} />
         </button>
       </ActionsDropdown>

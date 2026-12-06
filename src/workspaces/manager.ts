@@ -14,7 +14,7 @@ import * as sync from './sync.js';
 import { type EnvChange, type PlasticEnv, applyEnvChanges, copyEnvFiles, envChanges, envChangesAsync, envHashes, envSnapshot, followMainEnv, followMainEnvAsync, plasticEnvFiles } from './env.js';
 import { WorkspaceStore } from './store.js';
 import { migrateMainConversations, repairChatTitles } from './main-migration.js';
-import { stopTestProcesses } from './test-procs.js';
+import { type LeavePreview, closeLeftovers, openIn } from './leftovers.js';
 import { applySnapshot, dropSnapshots, forkRef, snapshot, snapshotBase } from './snapshots.js';
 import { type ArchiveManifest, type ArchivePhase, type ArchivePreview, archiveWorktree, dropArchive, freeSpace, planArchive, previewOf, readManifest, restoreWorktree, sweepPartialArchives } from './archive.js';
 import { worktreeOrigin } from './origin.js';
@@ -27,8 +27,9 @@ import { dropCopilotFolder, dropCopilotSession } from '../agent/runtime/copilot/
 import { dropAgyFolder, dropAgySession } from '../agent/runtime/antigravity/sessions.js';
 import { addDay, dayKey } from './usage-days.js';
 import type { AgentRef } from '../protocol.js';
+import type { AskedFrom } from '../shared/chat-work.js';
 import type { DeletePlan, MergeWait, Project, ProjectGroup, PullHead, ProjectSync, ProjectsConfig, RenameResult, Workspace, WorkspaceRecord, WorkspaceUsage } from './types.js';
-import type { ForkOf } from './github.js';
+import { type ForkOf, ghHosts, originRepo } from './github.js';
 import { type PlasticPlace, changesetBranch } from './history-plastic.js';
 import { CM_MISSING, type CmRunner, type PlasticLine, type PlasticReview, isPlasticWorkspace, reviewBranchName, runCm, toCheckIn } from './plastic.js';
 import { ART_TYPES, type ArtWeight, ON_CHANGESET, type TaskRef, branchHasReview, branchHead, renameTaskBranch, branchOnServer, mapLimit, branchWithSpace, serverBranches, bringIntoTask, checkinTask, combineOnPlastic, createTask, type FolderCloner, headOf, ignoreScratch, layPending, mergeTask, openOnBranch, parentBranch, pendingFiles, plasticIdentity, putAwayTask, removeTask, reopenTask, repOfIdentity, repoGuid, reviewTask, rewindTask, shareableBranch, taskFileDiff, taskMergePreview, taskPoint, taskReview, taskStatus, userIgnoreConf, weighArt } from './plastic-tasks.js';
@@ -700,7 +701,8 @@ export class WorkspaceManager {
     const roots = [...new Set([...findProjects(this.config.roots), ...this.config.projects].map(real))].filter(
       (r) => !this.config.hidden.includes(r) && !this.config.removed?.includes(r) && existsSync(r),
     );
-    const read = await Promise.all(roots.map((root) => this.loadProject(root)));
+    const hosts = ghHosts(); // hosts.yml once per listing, not once per project
+    const read = await Promise.all(roots.map((root) => this.loadProject(root, hosts)));
     // Projects added while this ran (it read the config before them) stay until the next scan finds them.
     const scanned = new Set(roots);
     const loaded = [...read, ...this.projects.filter((p) => p.root && !scanned.has(p.root) && this.wanted(p.root))];
@@ -724,7 +726,7 @@ export class WorkspaceManager {
     return { id: CHATS_PROJECT, name: 'Chats', root: '', base: '', workspaces };
   }
 
-  private async loadProject(root: string): Promise<Project> {
+  private async loadProject(root: string, hosts = ghHosts()): Promise<Project> {
     if (isPlasticProject(root)) return this.loadPlasticProject(root);
     const id = projectId(root);
     const name = path.basename(root);
@@ -779,7 +781,7 @@ export class WorkspaceManager {
       const fork = this.forks.get(root);
       // A Plastic workspace: how main stands with Plastic, as cm last said, and what's to check in now.
       const plastic: PlasticLine | undefined = isPlasticWorkspace(root) && line ? { ...this.plasticState.get(root), toCheckIn: await toCheckIn(root, line.branch).catch(() => 0) } : undefined;
-      return { id, name, root, base, workspaces: withStatus.map(current).sort(order), scripts: resolveScripts(root, this.config.scripts?.[root]), ...(syncInfo ? { sync: syncInfo } : {}), ...(fork ? { fork } : {}), ...(plastic ? { plastic } : {}), ...(g.isSideGitRoot(root) ? { gitOutside: true as const } : {}) };
+      return { id, name, root, base, workspaces: withStatus.map(current).sort(order), scripts: resolveScripts(root, this.config.scripts?.[root]), github: Boolean(originRepo(root, hosts)), ...(syncInfo ? { sync: syncInfo } : {}), ...(fork ? { fork } : {}), ...(plastic ? { plastic } : {}), ...(g.isSideGitRoot(root) ? { gitOutside: true as const } : {}) };
     } catch (err) {
       return { id, name, root, base: 'HEAD', workspaces: [], error: err instanceof Error ? err.message : String(err) };
     }
@@ -1457,15 +1459,17 @@ export class WorkspaceManager {
     const ws = this.require(id);
     if (ws.kind === 'main') throw new WorkspaceError("The main folder can't be archived");
     let manifest: ArchiveManifest | undefined;
-    // Its test runs (an e2e's daemon, vite, browser) go first: nothing keeps running for a folder that's gone.
-    if (ws.kind === 'worktree') await stopTestProcesses(ws.path, { leaving: true }).catch(() => 0);
+    // What it has running (test runs, servers, Docker containers) goes first: nothing keeps running for a folder that's gone.
+    const closed = ws.kind === 'worktree' ? await closeLeftovers(ws.path) : undefined;
+    // Its own Compose projects: their volumes (its data) stay while it's archived, and go when it's deleted.
+    const dockerProjects = [...new Set([...(ws.dockerProjects ?? []), ...(closed?.projects ?? [])])];
     if (ws.plasticTask) await putAwayTask(this.cm, ws.path);
     else if (ws.kind === 'worktree') {
       // Deleted by hand already: nothing to keep; forget it in git.
       if (!existsSync(ws.path)) await g.git(ws.projectRoot, ['worktree', 'prune']).catch(() => undefined);
       else manifest = await archiveWorktree({ repo: ws.projectRoot, dir: ws.path, id, archivesDir: this.store.archivesDir, ...(onPhase ? { onPhase } : {}), ...(ws.copy && ws.copiedAt ? { since: ws.copiedAt } : {}) });
     }
-    this.patchRecord(id, { archived: true, ...(manifest ? { archive: { freedBytes: manifest.freedBytes, keptBytes: manifest.keptBytes, remake: manifest.remake, at: manifest.archivedAt } } : {}) });
+    this.patchRecord(id, { archived: true, ...(dockerProjects.length ? { dockerProjects } : {}), ...(manifest ? { archive: { freedBytes: manifest.freedBytes, keptBytes: manifest.keptBytes, remake: manifest.remake, at: manifest.archivedAt } } : {}) });
     await this.refresh();
     return manifest;
   }
@@ -1497,6 +1501,13 @@ export class WorkspaceManager {
       lost = await g.unpushedCommits(ws.projectRoot, ws.branch, into, shipped);
     }
     return lost.count ? { branch: ws.branch, into, unpushed: lost.count, subjects: lost.subjects } : undefined;
+  }
+
+  /** What deleting or archiving a worktree would close: its servers, processes and Docker containers (BLG-1173). */
+  async leavePreview(id: string): Promise<LeavePreview | undefined> {
+    const ws = this.require(id);
+    if (ws.kind !== 'worktree' || !ws.path) return undefined;
+    return openIn(ws.path);
   }
 
   /** Throw away a worktree's dependencies, builds and caches (it stays; they're made again by its setup). */
@@ -1565,7 +1576,8 @@ export class WorkspaceManager {
       // Made by another tool (Conductor, Claude Code), even if you've talked in it here: never force-remove it
       // (its uncommitted work isn't ours to discard) and keep its branch.
       const foreign = ws.external || !this.inOwnFolder(sessionsDir);
-      if (!ws.archived) await stopTestProcesses(ws.path, { leaving: true }).catch(() => 0);
+      // What it has running goes, and for good: its Compose project's volumes, networks and images too (BLG-1173).
+      await closeLeftovers(ws.path, { deleting: true, ...(ws.dockerProjects ? { projects: ws.dockerProjects } : {}) });
       // A Plastic task: its workspace and folder go, and its branch when nothing was checked in on it.
       if (ws.plasticTask && ws.branch) await removeTask(this.cm, { root: ws.projectRoot, dir: ws.path, branch: ws.branch });
       // Set aside and deleted in the background: a big folder deleted in place froze the Mac (see removeWorktreeKeepingBranch).
@@ -1711,10 +1723,16 @@ export class WorkspaceManager {
     this.patchRecord(id, { startedByAgent: agent });
   }
 
-  /** The chat that started this worktree's task (task_start): its channel, kept across restarts. */
-  setStartedFrom(id: string, channel: string): void {
+  /** Where this worktree's work was asked (BLG-1172): the chat it reports back to. */
+  setAskedFrom(id: string, from: AskedFrom): void {
     this.require(id);
-    this.patchRecord(id, { startedFrom: channel });
+    this.patchRecord(id, { askedFrom: from });
+  }
+
+  /** The chat that started this worktree's task (task_start): its channel, kept across restarts. */
+  setStartedInChat(id: string, channel: string): void {
+    this.require(id);
+    this.patchRecord(id, { startedInChat: channel });
   }
 
   /** After a quiet switch, the agent it came from (BLG-592); undefined once its recent conversation went along. */
@@ -1832,7 +1850,7 @@ export class WorkspaceManager {
   /** A Dev Drive's disk work (tests give their own: none is done there). */
   devDrive: { readonly volumes: typeof readVolumes; readonly make: typeof makeDevDrive; readonly move: typeof moveOnto } = { volumes: readVolumes, make: makeDevDrive, move: moveOnto };
 
-  /** What Beluga would do to give this project a Dev Drive: use the one there is, make one, or why it can't (B2-34). */
+  /** What Beluga would do to give this project a Dev Drive: use the one there is, make one, or why it can't. */
   async devDrivePlan(projectId: string): Promise<DevDrivePlan> {
     const project = this.projects.find((p) => p.id === projectId);
     if (!project?.root) throw new WorkspaceError('Project not found');
@@ -1843,7 +1861,7 @@ export class WorkspaceManager {
     return planDevDrive({ ...facts, ...(await this.devDrive.volumes()), projectBytes });
   }
 
-  /** Make the Dev Drive: Windows asks for an administrator once; declined, nothing is changed. */
+  /** Make the Dev Drive: Windows asks for an administrator’s approval once; declined, nothing is changed. */
   async makeDevDrive(projectId: string): Promise<DevDriveMade> {
     const plan = await this.devDrivePlan(projectId);
     if (plan.kind === 'use') return { ok: true, drive: plan.drive };

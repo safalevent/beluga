@@ -4,7 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { parseConfig } from '../src/config.js';
-import { browseDir, windowsPlaces } from '../src/core/local.js';
+import { browseDir, recentPlaces, windowsPlaces } from '../src/core/local.js';
 import { clearDaemonInfo, releaseLock } from '../src/daemon/files.js';
 import { type RunningDaemon, startDaemon } from '../src/daemon/main.js';
 import { webConfigPath } from '../src/daemon/web-access.js';
@@ -141,5 +141,12 @@ describe('the folder picker in a browser', () => {
       { name: 'E:\\', path: 'E:\\' },
     ]);
     expect(windowsPlaces('H', () => false)).toEqual([{ name: 'Home', path: 'H' }]);
+  });
+
+  it('looks at the disks again only after 30 s, not on every browse', () => {
+    const t0 = Date.now() + 60_000;
+    const first = recentPlaces('H', t0);
+    expect(recentPlaces('H', t0 + 29_000)).toBe(first);
+    expect(recentPlaces('H', t0 + 31_000)).not.toBe(first);
   });
 });

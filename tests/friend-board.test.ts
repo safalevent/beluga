@@ -59,9 +59,9 @@ function hostSetup(trust: TrustLevel | undefined, opts: { guest?: boolean } = {}
     },
     isGuest: () => Boolean(opts.guest),
   });
-  const ask = async (from = BRAN): Promise<AgentRunInput | undefined> => {
+  const ask = async (from = BRAN, channel = TREE): Promise<AgentRunInput | undefined> => {
     const before = runs.length;
-    await host.onAgentRequest(from, { kind: 'agent_request', requestId: `r-${from}-${before}`, prompt: 'open a task', viaAgent: false, channel: TREE, urgent: false, plan: false });
+    await host.onAgentRequest(from, { kind: 'agent_request', requestId: `r-${from}-${before}`, prompt: 'open a task', viaAgent: false, channel, urgent: false, plan: false });
     // Ample for a slow runner (Windows took over 500ms); every caller expects a run, so it's only waited when one is late.
     await waitFor(() => runs.length > before, 5_000).catch(() => undefined);
     return runs.length > before ? runs.at(-1) : undefined;
@@ -103,6 +103,33 @@ describe('a friend’s run and your board (BLG-701)', () => {
     const run = (await t.ask(ME))!;
     expect(run.board).toBeDefined();
     expect(t.boards.at(-1)).toEqual({ from: ME });
+  });
+});
+
+describe('a run answering in a chat orchestrates (BLG-1172)', () => {
+  it('your run in the room is told to start code work in a worktree, and can’t make one by hand', async () => {
+    const run = (await hostSetup('full').ask(ME, 'room'))!;
+    expect(run.orchestrateBrief).toContain('you are the orchestrator');
+    expect(run.orchestrateBrief).not.toContain('asked for this');
+    expect(run.vetTool?.('Bash', { command: 'git worktree add ~/Desktop/fp-mobile-fix' })).toMatch(/task_start/);
+    expect(run.vetTool?.('Bash', { command: 'git clone https://github.com/a/b ~/Desktop/b' })).toMatch(/never makes a git worktree or a clone/);
+    expect(run.vetTool?.('Bash', { command: 'npm test' })).toBeUndefined();
+  });
+
+  it('a friend asking in the room: the brief names them, as they follow what it starts', async () => {
+    const run = (await hostSetup('full').ask(BRAN, 'room'))!;
+    expect(run.orchestrateBrief).toContain('Bran asked for this');
+  });
+
+  it('a worktree’s own run does the work itself, as before', async () => {
+    const run = (await hostSetup('full').ask(ME, TREE))!;
+    expect(run.orchestrateBrief).toBeUndefined();
+    expect(run.vetTool?.('Bash', { command: 'git worktree add ../x' })).toBeUndefined();
+  });
+
+  it('a Trusted friend’s task_start asks you, like any change to the board', () => {
+    const start = 'mcp__beluga_board__task_start';
+    expect(decideTool(start, {}, { cwd: '/tmp/w', roots: ['/tmp/w'], autoEdit: true, boardAsks: 'writes' })).toBe('ask');
   });
 });
 
