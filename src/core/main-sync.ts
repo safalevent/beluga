@@ -1,4 +1,4 @@
-import { plasticSyncPrompt, syncForkPrompt, syncMainPrompt, syncWorktreePrompt } from '../agent/sync-main.js';
+import { plasticMainPrompt, plasticSyncPrompt, syncForkPrompt, syncMainPrompt, syncWorktreePrompt } from '../agent/sync-main.js';
 import { createHash } from 'node:crypto';
 import { onPlastic } from './branch-state.js';
 import path from 'node:path';
@@ -6,7 +6,8 @@ import { conflictedFiles, gitEnv, tryGit } from '../workspaces/git.js';
 import { type ForkOf, type GhRunner, type GitHubInfo, type GitHubRepo, fetchFork, fetchGitHubInfo, ghHosts, mergeUpstream, parseGitHubRemote, runGh } from '../workspaces/github.js';
 import type { WorkspaceManager } from '../workspaces/manager.js';
 import { type PushMainOutcome, pushDefault, pushWords } from '../workspaces/push-main.js';
-import { type CmRunner, plasticCheckin, plasticReviewStatus, plasticStatus, plasticUpdate, requestPlasticReview, runCm } from '../workspaces/plastic.js';
+import { type CmRunner, dropReviewWorkspace, plasticCheckin, plasticReviewStatus, plasticStatus, plasticUpdate, requestPlasticReview, runCm } from '../workspaces/plastic.js';
+import { updateMainFolder } from '../workspaces/plastic-tasks.js';
 import * as sync from '../workspaces/sync.js';
 import type { Project, Workspace } from '../workspaces/types.js';
 import { FETCH_EVERY_DEFAULT } from '../shared/background-fetch.js';
@@ -34,10 +35,14 @@ export interface MainSyncDeps {
   /** A new worktree (from `base`, else the latest origin), opened (undefined: it couldn't be made). */
   readonly newWorktree: (projectId: string, name: string, opts: { base?: string }) => Promise<Workspace | undefined>;
   /** Let the next run in this conversation sync git (see controller.place). */
-  readonly armSync: (wsId: string, target: { branch: string; upstream: string; plastic?: boolean }) => void;
+  readonly armSync: (wsId: string, target: { branch: string; upstream: string; plastic?: boolean; native?: boolean }) => void;
   readonly askClaude: (prompt: string, channel: string) => void;
   /** Open a workspace's conversation. */
   readonly open: (wsId: string) => void;
+  /** A Plastic task's branch was merged in Plastic (by a teammate, or its review): its board tasks are done. */
+  readonly merged?: (wsId: string) => void;
+  /** A Plastic task went to a code review: its board tasks move to In Review. */
+  readonly inReview?: (wsId: string) => void;
   readonly gh?: GhRunner;
   /** Plastic's cm (tests: a fake). */
   readonly cm?: CmRunner;
@@ -186,26 +191,39 @@ export class MainSync {
   /** Plastic's "fetch": ask cm where the main folder stands (nothing changes on disk). */
   private async askPlastic(project: Project, opts: { quiet?: boolean }): Promise<FetchOutcome> {
     this.tried.set(project.id, this.now);
-    const { toCheckIn: _n, ...line } = await plasticStatus(project.root, project.sync?.branch ?? 'main', this.cm);
-    this.deps.manager.setPlastic(project.id, { ...line, checkedAt: this.now });
+    // A Plastic-mode project: the main folder's place and every task's numbers (no git).
+    const native = project.plastic?.native ? await this.deps.manager.checkPlastic(project.id) : undefined;
+    let error = native?.error;
+    if (!native) {
+      const { toCheckIn: _n, ...line } = await plasticStatus(project.root, project.sync?.branch ?? 'main', this.cm);
+      this.deps.manager.setPlastic(project.id, { ...line, checkedAt: this.now });
+      error = line.error;
+    }
     // Its worktrees' open reviews: what Plastic says of them now (reviewed, rework required).
     for (const ws of project.workspaces.filter((w) => w.plasticReview && !w.archived && !w.status?.landed)) {
-      this.deps.manager.setPlasticReview(ws.id, await plasticReviewStatus(this.reviewDir(project), ws.plasticReview!, this.cm));
+      this.deps.manager.setPlasticReview(ws.id, await plasticReviewStatus(native ? project.root : this.reviewDir(project), ws.plasticReview!, this.cm));
     }
+    // Merged in Plastic since the last check (a teammate, or a review merged there): its tasks are done.
+    for (const id of native?.landed ?? []) this.deps.merged?.(id);
     await this.deps.refresh();
-    if (!line.error) return { ok: true };
-    if (!opts.quiet) this.deps.toast(line.error, 'error');
-    return { ok: false, reason: 'other', message: line.error };
+    if (!error) return { ok: true };
+    if (!opts.quiet) this.deps.toast(error, 'error');
+    return { ok: false, reason: 'other', message: error };
   }
 
   private get cm(): CmRunner {
-    return this.deps.cm ?? runCm;
+    return this.deps.cm ?? this.deps.manager.cm ?? runCm;
   }
 
   /** The project's own Plastic workspace for reviews, beside no one's work: never the main folder. */
   private reviewDir(project: Project): string {
     const tag = createHash('sha1').update(project.root).digest('hex').slice(0, 8);
     return path.join(this.deps.plasticReviews ?? path.join(belugaHome(), 'plastic-reviews'), `${path.basename(project.root)}-${tag}`);
+  }
+
+  /** A removed project's review workspace goes with it (it can hold every file a review loaded). */
+  dropReviewWorkspace(project: Project): Promise<void> {
+    return dropReviewWorkspace(this.reviewDir(project), this.cm);
   }
 
   /**
@@ -217,6 +235,7 @@ export class MainSync {
     if (!ws?.branch || ws.kind !== 'worktree') return { ok: false, message: 'Only a worktree’s branch can go to a Plastic review' };
     const project = this.project(ws.projectId);
     if (!onPlastic(project)) return { ok: false, message: `${project.name} isn’t shared on Plastic` };
+    if (ws.plasticTask) return this.reviewTask(ws);
     const into = (ws.base ?? project.base).replace(/^origin\//, '');
     const subjects = ((await tryGit(ws.path, ['log', '--reverse', '--format=%s', `${into}..HEAD`])) ?? '').split('\n').filter(Boolean);
     const title = subjects.length === 1 ? subjects[0]! : `${ws.name}: ${subjects.length} commits`;
@@ -228,6 +247,22 @@ export class MainSync {
     const ok = out.kind !== 'failed';
     this.deps.toast(message, ok ? 'success' : 'error');
     return { ok, message };
+  }
+
+  /** A Plastic task's review: one `cm codereview` on its own branch; its board tasks move to In Review. */
+  private async reviewTask(ws: Workspace): Promise<{ readonly ok: boolean; readonly message: string }> {
+    try {
+      const { review, opened } = await this.deps.manager.reviewPlasticTask(ws.id, ws.name.replace(/-/g, ' '));
+      if (opened) this.deps.inReview?.(ws.id);
+      await this.deps.refresh();
+      const message = opened ? `Plastic review #${review.id} is open on ${review.branch}: every check-in there is in it` : `Plastic review #${review.id} already has every check-in on ${review.branch}`;
+      this.deps.toast(message, 'success');
+      return { ok: true, message };
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      this.deps.toast(message, 'error');
+      return { ok: false, message };
+    }
   }
 
   /** Opening a project home: fetch if the last try is a while ago (quietly), unless you turned Beluga's own fetches off. */
@@ -272,7 +307,7 @@ export class MainSync {
     const project = this.project(projectId);
     this.deps.manager.setFetchState(projectId, { fetching: true });
     this.deps.publish();
-    const outcome = await (onPlastic(project) ? plasticUpdate(project.root, project.base, project.plastic?.branch, this.cm) : sync.updateDefault(project.root, project.base)).catch((err: unknown): sync.UpdateOutcome => ({ kind: 'failed', message: err instanceof Error ? err.message : String(err) }));
+    const outcome = await (project.plastic?.native ? updateMainFolder(this.cm, project.root) : onPlastic(project) ? plasticUpdate(project.root, project.base, project.plastic?.branch, this.cm) : sync.updateDefault(project.root, project.base)).catch((err: unknown): sync.UpdateOutcome => ({ kind: 'failed', message: err instanceof Error ? err.message : String(err) }));
     this.tried.set(projectId, this.now);
     this.deps.manager.setFetchState(projectId, outcome.kind === 'fetch_failed' ? { fetchError: { reason: outcome.reason, message: outcome.message, at: this.now } } : {});
     // Plastic: where main stands now (at head after an update, unless someone checked in meanwhile).
@@ -299,7 +334,8 @@ export class MainSync {
       const project = this.project(projectId);
       this.deps.manager.setFetchState(projectId, { fetching: true });
       this.deps.publish();
-      const outcome = await (onPlastic(project) ? plasticCheckin(project.root, project.base, project.plastic?.branch, this.cm) : pushDefault(project.root, project.base)).catch((err: unknown): PushMainOutcome => ({ kind: 'failed', message: err instanceof Error ? err.message : String(err) }));
+      // A Plastic-mode project has nothing that's only here: what's checked in is on the server.
+      const outcome = await (project.plastic?.native ? Promise.resolve<PushMainOutcome>({ kind: 'nothing', branch: project.base, upstream: `Plastic ${project.base}` }) : onPlastic(project) ? plasticCheckin(project.root, project.base, project.plastic?.branch, this.cm) : pushDefault(project.root, project.base)).catch((err: unknown): PushMainOutcome => ({ kind: 'failed', message: err instanceof Error ? err.message : String(err) }));
       this.tried.set(projectId, this.now);
       this.deps.manager.setFetchState(projectId, {});
       if (onPlastic(project)) await this.askPlastic(project, { quiet: true });
@@ -363,7 +399,7 @@ export class MainSync {
    */
   async askClaude(projectId: string, situation?: string): Promise<string | undefined> {
     const project = this.project(projectId);
-    const line = await sync.defaultBranch(project.root, project.base);
+    const line = project.plastic?.native && project.sync ? project.sync : await sync.defaultBranch(project.root, project.base);
     if (onPlastic(project)) return this.askClaudePlastic(project, line, situation);
     if (!line.upstream) {
       this.deps.toast(`${line.branch} doesn’t track a remote branch, so there’s nothing to update from`, 'info');
@@ -393,6 +429,15 @@ export class MainSync {
 
   /** Plastic and main both moved on (or Plastic said no): a run in the main folder, the Plastic workspace, that may sync both. */
   private async askClaudePlastic(project: Project, line: sync.DefaultBranch, situation?: string): Promise<string | undefined> {
+    if (project.plastic?.native) {
+      const ws = await this.deps.newChat(project.id, `Update ${project.base}`);
+      if (!ws) return undefined;
+      this.deps.manager.markPurpose(ws.id, 'sync_main');
+      this.deps.armSync(ws.id, { branch: project.base, upstream: `Plastic ${project.base}`, plastic: true, native: true });
+      this.deps.askClaude(plasticMainPrompt({ branch: project.base, situation: situation?.trim() || 'Update from Plastic couldn’t go by itself.' }), `ws:${ws.id}`);
+      await this.deps.refresh();
+      return ws.id;
+    }
     const plastic = `Plastic ${project.plastic?.branch ?? ''}`.trim();
     const files = line.dirty ? await sync.dirtyFiles(project.root) : [];
     const found = `${plural(project.plastic?.toCheckIn ?? 0, 'commit')} on ${line.branch} not checked in${project.plastic?.atHead === false ? `, and ${plastic} has newer changesets` : ''}.`;

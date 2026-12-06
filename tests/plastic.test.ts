@@ -244,7 +244,7 @@ describe('the rest of Beluga on a Plastic project', () => {
     const scope = { branch: 'main', upstream: 'Plastic /main', plastic: true };
     expect(isSyncMainCommand('cm update', scope)).toBe(true);
     expect(isSyncMainCommand('cm checkin a.txt --all -c "fix"', scope)).toBe(true);
-    expect(isSyncMainCommand('git commit -m "Update from Plastic"', scope)).toBe(true);
+    expect(isSyncMainCommand('git commit -m "Update from Plastic" -- a.txt', scope)).toBe(true);
     expect(isSyncMainCommand('cm undo a.txt', scope)).toBe(false);
     expect(isSyncMainCommand('cm update', { branch: 'main', upstream: 'origin/main' })).toBe(false);
   });

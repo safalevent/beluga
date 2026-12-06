@@ -764,9 +764,9 @@ export class Session {
     if (!shared && channel.startsWith('ws:')) this.workspaces?.ensureLoaded(channel.slice(3));
     const requestId = shown ?? randomUUID();
     // How a worktree is as you send this, so editing the message later can go back to it (BLG-385).
-    if (!shared && (echo || shown)) void this.workspaces?.snapshotPrompt(channel, requestId);
     // Your own Claude at work here: a steer says it isn't read yet from the moment it's drawn, and anything else waits in the queue from then.
     const running = !shared && this.host.runningIn(channel);
+    if (!shared && (echo || shown)) void this.workspaces?.snapshotPrompt(channel, requestId, { running });
     if (echo && !shown) this.sendChat(typeof echo === 'string' ? echo : prompt, false, channel, requestId, urgent && running, !urgent && running);
     return this.requestAgent(shared ? shared.owner : this.selfId, prompt, false, channel, urgent, undefined, requestId, undefined, actingVia(), shared ? undefined : chain);
   }

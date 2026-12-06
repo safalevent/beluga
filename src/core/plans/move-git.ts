@@ -2,6 +2,8 @@ import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { git, hasRemote, tryGit } from '../../workspaces/git.js';
+import type { CmRunner } from '../../workspaces/plastic.js';
+import { branchOnServer } from '../../workspaces/plastic-tasks.js';
 import type { PlanBranches } from './move.js';
 
 /**
@@ -21,8 +23,12 @@ export async function localBranches(root: string, branches: readonly string[]): 
   return out;
 }
 
-/** Send them off: pushed to origin, or bundled. */
-export async function sendBranches(root: string, branches: readonly string[]): Promise<PlanBranches | undefined> {
+/**
+ * Send them off: pushed to origin, or bundled. `cm`: a Plastic project's (no git), whose branches
+ * are on its server already (each turn checks in there): the server is the origin.
+ */
+export async function sendBranches(root: string, branches: readonly string[], cm?: CmRunner): Promise<PlanBranches | undefined> {
+  if (cm) return branches.length ? { branches: [...branches], via: 'origin' } : undefined;
   const here = await localBranches(root, branches);
   if (!here.length) return undefined;
   if (await hasRemote(root)) {
@@ -49,7 +55,13 @@ export async function sendBranches(root: string, branches: readonly string[]): P
  * finish). Each branch on its own: one here that went another way (or is checked out) stays as it
  * is, and the rest still come.
  */
-export async function takeBranches(root: string, sent: PlanBranches): Promise<string[]> {
+export async function takeBranches(root: string, sent: PlanBranches, cm?: CmRunner): Promise<string[]> {
+  if (cm) {
+    // A Plastic project's: nothing to fetch, the server has them (or the move stops here).
+    if (sent.via !== 'origin') throw new Error('A Plastic project’s branches come from its server, not a bundle (update Beluga on both computers)');
+    for (const b of sent.branches) if (!(await branchOnServer(cm, root, b))) throw new Error(`The Plastic server doesn’t have ${b}: check it in on the other computer, then move it again`);
+    return [];
+  }
   const before = new Set(await localBranches(root, sent.branches));
   const dir = sent.via === 'bundle' ? mkdtempSync(path.join(tmpdir(), 'beluga-move-')) : undefined;
   try {

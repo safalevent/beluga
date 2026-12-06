@@ -6,7 +6,7 @@ import { expandHome } from '../core/home-path.js';
 import { isReadOnlyCommand } from './read-only.js';
 import { SourceSchema } from '../shared/view-spec.js';
 import { type ScriptPlan, planScript } from '../core/views/scripts.js';
-import { SYNC_MAIN_REASON, type SyncScope, isSyncMainCommand } from './sync-main.js';
+import { PLASTIC_MAIN_REASON, SYNC_MAIN_REASON, type SyncScope, isSyncMainCommand } from './sync-main.js';
 
 /** Read-only tools and the input field that names their target path. */
 const READ_TOOLS: Readonly<Record<string, string>> = {
@@ -152,7 +152,18 @@ export interface PolicyContext {
    * scope (yours): someone else's could rewrite a plan of yours you're about to approve.
    */
   readonly plans?: string;
+  /** A Plastic task's run: the cm commands that move its workspace or branches are Beluga's own (runsTaskCm). */
+  readonly plasticTask?: boolean;
 }
+
+/**
+ * cm verbs a Plastic task's agent may not run: switching, updating, undoing, merging, and making
+ * or changing branches and changesets (with their short forms). Beluga does those.
+ * shortcut: a word match, also inside quotes or an echo; refusing too much here only costs a retry.
+ */
+const TASK_CM = /(?:^|[\s;&|(`'"])cm(?:\.exe)?\s+(?:switch|switchtobranch|stb|update|upd|undo|undocheckout|unco|merge|mg|branch|br|mkbranch|mkbr|rmbranch|rmbr|renamebranch|changeset|cs)(?![\w-])/i;
+/** True when a shell command runs one of those cm verbs, also through quoting tricks like `"cm" undo`. */
+export const runsTaskCm = (command: string): boolean => mentions(TASK_CM, command);
 
 /** A Write or Edit of a plan file in Claude Code's plan folder (`ctx.plans`): where it really is, or undefined. */
 export function planFileOf(toolName: string, input: Record<string, unknown>, ctx: Pick<PolicyContext, 'cwd' | 'plans' | 'scope'>): string | undefined {
@@ -587,6 +598,7 @@ const namesOf = (toolName: string, input: Record<string, unknown>): string[] =>
 function decideToolPlain(toolName: string, input: Record<string, unknown>, ctx: PolicyContext, opened: OpenedSecrets | undefined): Decision {
   // Your own Claude's .env: judged as any file there, then it asks you (decideTool).
   const dotenv = ctx.dotenv === true && touchesDotenv(toolName, input, ctx, opened);
+  if (ctx.plasticTask && toolName === 'Bash' && typeof input.command === 'string' && runsTaskCm(input.command)) return 'deny';
   if (ctx.askOnly && changesMain(toolName, input, ctx)) return 'deny';
   // Claude Code's own plan, in its plan folder: no project's file, so it never needs anyone's yes (#607).
   if (planFileOf(toolName, input, ctx)) return 'allow';
@@ -677,7 +689,7 @@ function changesMain(toolName: string, input: Record<string, unknown>, ctx: Poli
     const target = resolveTarget(ctx.cwd, input[writeField]);
     // Claude Code's plan file is outside the project: planning from a main folder writes it (#607).
     if (planFileOf(toolName, input, ctx)) return false;
-    return !(ctx.fixup && inside(path.resolve(ctx.fixup), target)) && !ctx.syncMain?.conflicted?.(target);
+    return !(ctx.fixup && inside(path.resolve(ctx.fixup), target)) && !ctx.syncMain?.conflicted?.(target) && !ctx.syncMain?.writable?.(target);
   }
   if (toolName === 'Bash') return !(typeof input.command === 'string' && (isReadOnlyCommand(input.command) || (ctx.syncMain !== undefined && isSyncMainCommand(input.command, ctx.syncMain))));
   // A view whose command could change something (so the refusal says why, not "credential files").
@@ -700,6 +712,11 @@ export const SECRET_DECLINED =
   "The machine owner didn't allow this .env file. Don't try another way to read it. If you need a value from it, ask them in chat: " +
   'they can add it in Settings › Environment (your commands and database views get it without you seeing it).';
 
+/** Why a Plastic task's agent can't run that cm command. */
+export const PLASTIC_TASK_REASON =
+  'Beluga blocked this: in a Plastic task, Beluga switches, updates, undoes, merges and makes branches and changesets itself. ' +
+  'You may run cm status, diff, add, mv, rm, find and checkin. If you need one of the others, stop and say why.';
+
 /** Why an ask-only run can't do it, and what to do instead. */
 export const ASK_ONLY_REASON =
   "Beluga blocked this: you're in the project's main folder, which is read-only (questions only; work happens in worktrees). " +
@@ -712,7 +729,8 @@ export const OUTSIDE_REASON =
 
 /** The reason to give Claude for a denied tool call. */
 export function denyReason(toolName: string, input: Record<string, unknown>, ctx: PolicyContext): string {
-  if (ctx.askOnly && changesMain(toolName, input, ctx)) return ctx.syncMain ? SYNC_MAIN_REASON : ASK_ONLY_REASON;
+  if (ctx.plasticTask && toolName === 'Bash' && typeof input.command === 'string' && runsTaskCm(input.command)) return PLASTIC_TASK_REASON;
+  if (ctx.askOnly && changesMain(toolName, input, ctx)) return ctx.syncMain ? (ctx.syncMain.native ? PLASTIC_MAIN_REASON : SYNC_MAIN_REASON) : ASK_ONLY_REASON;
   const writeField = WRITE_TOOLS[toolName];
   if (writeField) {
     const target = resolveTarget(ctx.cwd, input[writeField]);
