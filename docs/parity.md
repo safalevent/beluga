@@ -492,7 +492,7 @@ Columns: **Core** is the API method or intent it uses; **Mac** is where you find
 | `projects.setTasksUse` | ✓ Project Settings › General: Tasks use, Plastic or Git worktrees (Plastic projects only) — see [plastic.md](plastic.md) |
 | `projects.plasticBranches` | ✓ Add projects: a Plastic folder's row asks which branch its tasks work on before it's added (Current branch, or one from the server) — see [plastic.md](plastic.md) |
 | `projects.setWorkedOn` | ✓ Project Settings › General: Worked on branch, and the Add projects row's ••• (Plastic projects only) — see [plastic.md](plastic.md) |
-| `projects.origin` | ✓ new work sent to one of your computers: its project found there by origin, or cloned from it (BLG-788) |
+| `projects.origin` | ✓ new work sent to one of your computers: its project found there by origin, or cloned from it (BLG-788); a Plastic project answers its identity (`plastic:<rep>`) |
 | `projects.addFolder` | ✓ (a dropped folder of projects is watched) |
 | `projects.initGit` | ✓ Add projects sheet: a plain folder’s row offers Set Up Git |
 | `projects.suggest` | ✓ "On this Mac" in the Add projects sheet |

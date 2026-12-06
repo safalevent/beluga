@@ -7,6 +7,8 @@ import type { Session } from '../core/session.js';
 import { cloneableOrigin, githubSlug, repoName, sameRepo } from '../shared/repo-key.js';
 import { posixSh } from '../terminal/pty.js';
 import { git } from '../workspaces/git.js';
+import { runCm } from '../workspaces/plastic.js';
+import { identityAt } from '../workspaces/plastic-tasks.js';
 import { ghStatus } from './info.js';
 import {
   type InstallPlan,
@@ -325,7 +327,7 @@ export function hostReadyDeps(home = os.homedir()): Pick<ReadyDeps, 'home' | 'pl
       const size = fileSize(file);
       return size === undefined ? undefined : size > MAX_READ ? '' : readText(file);
     },
-    origin: (root) => git(root, ['remote', 'get-url', 'origin'], 5_000).then((o) => o.trim() || undefined),
+    origin: async (root) => (await identityAt(runCm, root)) ?? git(root, ['remote', 'get-url', 'origin'], 5_000).then((o) => o.trim() || undefined),
     gh: ghStatus,
     // Asked once: after an install, what's there is asked of the shell again, not of this.
     system: () => (system ??= detectSystem(home, sh)),

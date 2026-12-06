@@ -4,6 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { mergeThree, unifiedDiff } from '../shared/text-merge.js';
 import { type ChangedFile, type CombineResult, MARKER, type MergeResult, type Review, type Status } from './git.js';
+import { isPlasticProject } from './discovery.js';
 import type { MergeCommit, MergePreview } from './merge-preview.js';
 import type { UpdateOutcome } from './sync.js';
 import { ALREADY_EXISTS, type CmRunner, checkedInAs, parseStatusHeader, repSpecOf, reviewBranchName, reviewIdOf } from './plastic.js';
@@ -52,6 +53,29 @@ export async function headOf(cm: CmRunner, dir: string): Promise<PlasticHead> {
  */
 const IDENTITY = 'plastic:';
 export const plasticIdentity = (rep: string): string => `${IDENTITY}${rep}`;
+/** A Plastic-mode folder's identity (cm status --header); undefined for any other folder, so callers fall back to git. */
+export async function identityAt(cm: CmRunner, root: string): Promise<string | undefined> {
+  if (!isPlasticProject(root)) return undefined;
+  const rep = (await headOf(cm, root).catch(() => ({}) as PlasticHead)).rep;
+  return rep ? plasticIdentity(rep) : undefined;
+}
+
+/**
+ * The repository's GUID on its server (`cm repo list`): the same for every seat and server alias,
+ * so friends match on it whatever their client calls the server. Undefined when cm can't say.
+ */
+export async function repoGuid(cm: CmRunner, dir: string, rep: string): Promise<string | undefined> {
+  const at = rep.indexOf('@');
+  if (at < 0) return undefined;
+  const name = rep.slice(0, at).toLowerCase();
+  const out = await cm(dir, ['repo', 'list', rep.slice(at + 1), '--format={1}|{4}']).catch(() => '');
+  for (const line of out.split(/\r?\n/)) {
+    const [n, guid] = line.trim().split('|');
+    if (n?.toLowerCase() === name && guid && /^[0-9a-f-]{36}$/i.test(guid)) return guid.toLowerCase();
+  }
+  return undefined;
+}
+
 /** The repository spec in an identity; undefined for a git URL. */
 export const repOfIdentity = (remote: string | undefined): string | undefined => (remote?.startsWith(IDENTITY) ? remote.slice(IDENTITY.length) || undefined : undefined);
 
@@ -139,11 +163,11 @@ const CLOAK_CHANGED = `This task changed ${CLOAK}, which Plastic shares: checkin
  * Make a workspace at `dir` on `branch`. Code only: art types are cloaked before the first switch,
  * so they never download, and the cloak file stays for every later update (checkinTask leaves it out).
  */
-async function openWorkspace(cm: CmRunner, o: { readonly dir: string; readonly name: string; readonly rep: string; readonly branch: string; readonly codeOnly: boolean }): Promise<void> {
+async function openWorkspace(cm: CmRunner, o: { readonly dir: string; readonly name: string; readonly rep: string; readonly branch: string; readonly codeOnly: boolean; readonly timeoutMs?: number }): Promise<void> {
   mkdirSync(path.dirname(o.dir), { recursive: true });
   await cm(path.dirname(o.dir), ['workspace', 'create', o.name, o.dir, `rep:${o.rep}`]);
   if (o.codeOnly) cloakArt(o.dir);
-  await cm(o.dir, ['switch', `br:${o.branch}`]);
+  await cm(o.dir, ['switch', `br:${o.branch}`], undefined, o.timeoutMs ? { timeoutMs: o.timeoutMs } : undefined);
 }
 
 /** Take a task's workspace away: unregistered in Plastic, its folder deleted. */
@@ -215,9 +239,9 @@ export const reopenTask = (cm: CmRunner, o: { readonly dir: string; readonly wor
  * hand-off, Continue On, a friend's project): no new branch. A failed step takes the workspace and
  * its folder back. → the changeset it's on.
  */
-export async function openOnBranch(cm: CmRunner, o: { readonly dir: string; readonly workspace: string; readonly rep: string; readonly branch: string; readonly codeOnly: boolean }): Promise<number | undefined> {
+export async function openOnBranch(cm: CmRunner, o: { readonly dir: string; readonly workspace: string; readonly rep: string; readonly branch: string; readonly codeOnly: boolean; readonly timeoutMs?: number }): Promise<number | undefined> {
   try {
-    await openWorkspace(cm, { dir: o.dir, name: o.workspace, rep: o.rep, branch: o.branch, codeOnly: o.codeOnly });
+    await openWorkspace(cm, { dir: o.dir, name: o.workspace, rep: o.rep, branch: o.branch, codeOnly: o.codeOnly, ...(o.timeoutMs ? { timeoutMs: o.timeoutMs } : {}) });
     return parseStatusHeader(await cm(o.dir, ['status', '--header'])).changeset;
   } catch (err) {
     await closeWorkspace(cm, o.dir);

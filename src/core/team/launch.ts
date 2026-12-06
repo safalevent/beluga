@@ -3,7 +3,7 @@ import type { GitHubRepo } from '../../workspaces/github.js';
 import type { NoticeEvent } from '../notify.js';
 import { watchNetwork } from '../network.js';
 import type { Store } from '../store.js';
-import { TeamBoards, type TeamPart } from './service.js';
+import { TeamBoards, type TeamDeps, type TeamPart } from './service.js';
 
 /**
  * Team boards for the daemon, whenever the network is on (core/team/service.ts). Started with the
@@ -28,6 +28,7 @@ export interface TeamHost {
   /** Where its files live; null: memory only (the demo). */
   readonly dir: string | null;
   readonly repoOf: (projectId: string) => Promise<GitHubRepo | undefined>;
+  readonly plasticOf?: TeamDeps['plasticOf'];
   readonly notify: (e: NoticeEvent) => void;
   readonly toast: (text: string, level: 'info' | 'success' | 'warn' | 'error') => void;
   /** The parts for one run of the service (board sync, plans…), made fresh each time the network starts. */
@@ -42,7 +43,7 @@ export function launchTeam(host: TeamHost): () => void {
     services.delete(session);
     current = undefined;
     if (!service) return;
-    const team = new TeamBoards({ store, mesh: service.mesh, dir: host.dir, repoOf: host.repoOf, notify: host.notify, toast: host.toast, onFriendAsk: (ask) => keepFriendOffer({ store, notify: host.notify }, ask, service.mesh) });
+    const team = new TeamBoards({ store, mesh: service.mesh, dir: host.dir, repoOf: host.repoOf, ...(host.plasticOf ? { plasticOf: host.plasticOf } : {}), notify: host.notify, toast: host.toast, onFriendAsk: (ask) => keepFriendOffer({ store, notify: host.notify }, ask, service.mesh) });
     for (const part of host.parts(team)) team.use(part);
     current = team;
     services.set(session, team);

@@ -124,7 +124,9 @@ With git worktrees, Beluga keeps a partial (Gluon) review workspace per project 
 
 A task's branch is on the Plastic server after every turn, so no code travels between computers: the sender sends the repository, the branch and the changeset, and the other computer makes its own folder from the server (with its own code-only setting).
 
-**The same project elsewhere.** A Plastic project's identity is `plastic:<repository spec>` from `cm status --header` (for example `plastic:Cloud Repositories/game@team@unity`). It stands where a git project's origin URL stands: `remoteOf`, `projectForRemote`, a friend's shared project and a computer's info list (`src/machines/info.ts`). A git URL never finds a Plastic project.
+**The same project elsewhere.** A Plastic project's identity is `plastic:<repository spec>` from `cm status --header` (for example `plastic:Cloud Repositories/game@team@unity`). It stands where a git project's origin URL stands: `remoteOf`, `projectForRemote`, a friend's shared project, a computer's info list (`src/machines/info.ts`), `projects.origin`, `.env` send and a sentinel's move. Each reads it with `identityAt` (`plastic-tasks.ts`) before its git call. A git URL never finds a Plastic project.
+
+Two identities match on the repository's name and its organisation, in any case; Unity Cloud's `team@unity` and `team@cloud` are one organisation (`repoKey`, `src/shared/repo-key.ts`). When nothing matches, both sides' identities go to the log. Team boards key a Plastic project on its repository's GUID from `cm repo list` (the same through every server name), else on the name key (`WorkspaceManager.plasticTeamRepo`). Run New Work On picks a computer without the project only when it has cm installed (`MachineInfo.cm`).
 
 | Flow | Sender | Receiver |
 |---|---|---|

@@ -43,7 +43,8 @@ export function candidateOf(m: MachineView, runtime = 'claude', origin?: string,
   const limited = [r?.usage?.fiveHour, r?.usage?.week].some((u) => u && u.pct >= 100 && (u.resetsAt === undefined || u.resetsAt > now));
   const hasProject = !origin || Boolean(i?.projects.some((p) => p.origin && sameRepo(p.origin, origin)));
   // GitHub over https needs its sign-in there; anything else, its git is trusted to reach it (a clone says if not).
-  const canClone = !origin || !(githubSlug(origin) && /^https?:/.test(origin) && i?.gh !== 'signed_in');
+  // A Plastic project is made there by cm, so only where cm is installed.
+  const canClone = !origin || (origin.startsWith('plastic:') ? i?.cm === true : !(githubSlug(origin) && /^https?:/.test(origin) && i?.gh !== 'signed_in'));
   return {
     id: m.id,
     name: m.name,

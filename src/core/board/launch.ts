@@ -175,6 +175,8 @@ export function launchBoard(host: BoardHost): () => void {
     store,
     dir: host.demo ? null : dir,
     repoOf: async (id) => (host.demo ? (projectOf(id) ? demoRepo(projectOf(id)!.name) : undefined) : session.workspaces?.mainSync.githubRepo(id)),
+    // Friends on the same Plastic repository too.
+    plasticOf: async (id) => (host.demo ? undefined : session.workspaces?.manager.plasticTeamRepo(id)),
     notify: (e) => session.notifier.notify(e),
     toast: (text, level) => session.toast(text, level),
     parts: (team) => {

@@ -30,8 +30,9 @@ import type { AgentRef } from '../protocol.js';
 import type { DeletePlan, MergeWait, Project, ProjectGroup, PullHead, ProjectSync, ProjectsConfig, RenameResult, Workspace, WorkspaceRecord, WorkspaceUsage } from './types.js';
 import type { ForkOf } from './github.js';
 import { CM_MISSING, type CmRunner, type PlasticLine, type PlasticReview, isPlasticWorkspace, reviewBranchName, runCm, toCheckIn } from './plastic.js';
-import { ART_TYPES, type ArtWeight, ON_CHANGESET, type TaskRef, branchHead, branchOnServer, mapLimit, branchWithSpace, serverBranches, bringIntoTask, checkinTask, combineOnPlastic, createTask, headOf, ignoreScratch, layPending, mergeTask, openOnBranch, parentBranch, pendingFiles, plasticIdentity, putAwayTask, removeTask, reopenTask, repOfIdentity, reviewTask, rewindTask, shareableBranch, taskFileDiff, taskMergePreview, taskPoint, taskReview, taskStatus, userIgnoreConf, weighArt } from './plastic-tasks.js';
+import { ART_TYPES, type ArtWeight, ON_CHANGESET, type TaskRef, branchHead, branchOnServer, mapLimit, branchWithSpace, serverBranches, bringIntoTask, checkinTask, combineOnPlastic, createTask, headOf, ignoreScratch, layPending, mergeTask, openOnBranch, parentBranch, pendingFiles, plasticIdentity, putAwayTask, removeTask, reopenTask, repOfIdentity, repoGuid, reviewTask, rewindTask, shareableBranch, taskFileDiff, taskMergePreview, taskPoint, taskReview, taskStatus, userIgnoreConf, weighArt } from './plastic-tasks.js';
 import { plasticPrefix } from '../shared/naming.js';
+import { repoKey, sameRepo } from '../shared/repo-key.js';
 import type { Effort } from '../shared/settings-schema.js';
 import { ArrangeError, type Item, type Layout, MAX_GROUP_NAME, arrangedOrder, groupKey, groupOfKey, isGroupKey, keyOf, move, settle } from './arrange.js';
 
@@ -197,6 +198,8 @@ export class WorkspaceManager {
   private readonly artWeights = new Map<string, Promise<ArtWeight>>();
   /** A Plastic project's repository spec (by root), as cm last said it: its identity for sharing. */
   private readonly plasticReps = new Map<string, string>();
+  /** A repository spec's GUID on its server, once cm said it. */
+  private readonly plasticGuids = new Map<string, string>();
 
   /** The prefix a new branch here really gets: on a Plastic project, one Plastic level. */
   private prefixFor(root: string): string {
@@ -1974,14 +1977,19 @@ export class WorkspaceManager {
   async projectForRemote(remote: string): Promise<Project | undefined> {
     const plastic = repOfIdentity(remote) !== undefined;
     const want = normalizeRemote(remote);
+    const seen: string[] = [];
     for (const p of this.projects.filter((x) => x.root && Boolean(x.plastic?.native) === plastic)) {
       if (plastic) {
-        if ((await this.remoteOf(p.id)) === remote.trim()) return p;
+        const mine = await this.remoteOf(p.id);
+        if (mine && sameRepo(mine, remote)) return p;
+        if (mine) seen.push(mine);
         continue;
       }
       const url = await g.git(p.root, ['remote', 'get-url', 'origin']).then((s) => s.trim(), () => '');
       if (url && normalizeRemote(url) === want) return p;
     }
+    // Both sides' words, so a server named two ways can be found and fixed.
+    if (seen.length) console.warn(`[plastic] no project here for ${remote.trim()}; Plastic projects here: ${seen.join(', ')}`);
     return undefined;
   }
 
@@ -2002,6 +2010,21 @@ export class WorkspaceManager {
     if (!rep) throw new WorkspaceError('Couldn’t read the Plastic repository from cm status');
     this.plasticReps.set(root, rep);
     return rep;
+  }
+
+  /**
+   * A Plastic project as team boards know it: keyed on its repository's GUID (the same for every
+   * seat), else on its organisation and name; labelled with the repository's name ("game").
+   */
+  async plasticTeamRepo(projectId: string): Promise<{ readonly key: string; readonly label: string } | undefined> {
+    const project = this.projects.find((p) => p.id === projectId);
+    if (!project?.root || !project.plastic?.native) return undefined;
+    const rep = await this.plasticRepOf(project.root).catch(() => undefined);
+    if (!rep) return undefined;
+    const guid = this.plasticGuids.get(rep) ?? (await repoGuid(this.cm, project.root, rep));
+    if (guid) this.plasticGuids.set(rep, guid);
+    const label = rep.split('@')[0]!.split('/').pop() || rep;
+    return { key: guid ? `plastic-guid:${guid}` : repoKey(plasticIdentity(rep))!, label };
   }
 
   /** A new worktree on an existing branch (e.g. one fetched from a friend's handoff). A Plastic project's: a task on that branch, no new one. */
