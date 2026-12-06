@@ -214,7 +214,7 @@ describe('handing a Plastic task to someone', () => {
     expect(offer).toMatchObject({ remote: ID, ws: { branch: '/main/beluga-add-auth', base: '/main' } });
     expect(offer.bundle).toBeUndefined();
 
-    await waitFor(() => kay.mgr.find(task.id)?.archived === true, 2000);
+    await waitFor(() => kay.mgr.find(task.id)?.archived === true, 10_000); // archiving first stops what runs in the folder: seconds on Windows
     const theirs = bob.mgr.list.flatMap((p) => p.workspaces).find((w) => w.handedFrom === 'kay')!;
     expect(theirs).toMatchObject({ branch: '/main/beluga-add-auth', base: '/main', plasticTask: { rep: REP } });
     expect(bob.calls.map((c) => verb(c))).toContain('switch br:/main/beluga-add-auth');
