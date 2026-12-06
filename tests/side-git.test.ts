@@ -3,11 +3,12 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpath
 import os from 'node:os';
 import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { isSyncMainCommand } from '../src/agent/sync-main.js';
+import { buildCommitAppend } from '../src/agent/prompt.js';
+import { isSyncMainCommand, mergeIntoMainPrompt } from '../src/agent/sync-main.js';
 import { addedLine, pickCopy } from '../src/shared/copy-choice.js';
 import { isMainCheckout } from '../src/workspaces/discovery.js';
 import { git, gitEnv, mainCheckout, setSideGits } from '../src/workspaces/git.js';
-import { gitIgnoresOf, moveGitIn, moveGitOut, setUpSideGit } from '../src/workspaces/side-git.js';
+import { gitIgnoresOf, moveGitOut, setUpSideGit } from '../src/workspaces/side-git.js';
 
 /** Git kept outside a Plastic workspace: nothing is written into it, and git still works there. */
 
@@ -65,12 +66,12 @@ describe('side git', () => {
   });
 
   it('says on an added row which way tasks work, and that the Plastic workspace stays as it is', () => {
-    expect((['instant', 'cached', 'lean', 'full'] as const).map((u) => addedLine(u, false).way)).toEqual(['instant', 'instant', 'lean', 'full']);
-    expect(addedLine('full', true).text).not.toBe(addedLine('full', false).text);
+    expect((['instant', 'cached', 'lean', 'full'] as const).map((u) => addedLine(u).way)).toEqual(['instant', 'instant', 'lean', 'full']);
+    expect(new Set([addedLine('full').text, addedLine('full', 'side_git').text, addedLine('full', 'plastic').text, addedLine('lean', 'plastic').text]).size).toBe(4);
     expect(pickCopy('auto', 'default', undefined, { gitOutside: true }).gitOutside).toBe(true);
   });
 
-  it('moves git out of a project folder and back, and its worktree keeps working', async () => {
+  it('moves git out of a project folder, and its worktree keeps working', async () => {
     const proj = path.join(base, 'old');
     mkdirSync(proj);
     writeFileSync(path.join(proj, 'a.txt'), 'a\n');
@@ -86,15 +87,26 @@ describe('side git', () => {
     expect(existsSync(path.join(proj, '.git'))).toBe(false);
     expect(run(wt, 'status', '--porcelain')).toBe('');
     expect(run(proj, 'status', '--porcelain')).toBe('');
-    setSideGits({ [root]: gitDir });
-    await moveGitIn(proj, out, [wt]);
     expect(run(wt, 'rev-parse', '--abbrev-ref', 'HEAD').trim()).toBe('task');
     expect(await mainCheckout(wt)).toBe(proj);
+    setSideGits({ [root]: gitDir });
   });
 
   it('lets a Plastic sync run name its own side git, and no other repository', () => {
     const scope = { branch: 'main', upstream: 'Plastic /main', plastic: true, sideGit: { gitDir: '/b/git/abc', workTree: '/p/game' } };
     expect(isSyncMainCommand('git --git-dir=/b/git/abc --work-tree=/p/game add -A', scope)).toBe(true);
     expect(isSyncMainCommand('git --git-dir=/elsewhere --work-tree=/p/game add -A', scope)).toBe(false);
+  });
+
+  it('tells the agent how to reach git and Plastic when it merges into main or commits a task', () => {
+    const sideGit = { gitDir: '/b/git/abc', workTree: '/p/game' };
+    const plain = mergeIntoMainPrompt({ branch: 'task', mainFolder: '/p/game', conflicts: [] });
+    const plastic = mergeIntoMainPrompt({ branch: 'task', mainFolder: '/p/game', conflicts: [], plastic: true, sideGit });
+    expect(plain).not.toContain('--git-dir');
+    expect(plastic).toContain('git --git-dir=/b/git/abc --work-tree=/p/game');
+    expect(plastic).toMatch(/never run cm/i);
+    expect(buildCommitAppend(undefined, undefined, true)).not.toMatch(/pull request yet/);
+    expect(buildCommitAppend(undefined, undefined, true)).toMatch(/Plastic/);
+    expect(buildCommitAppend()).toMatch(/pull request yet/);
   });
 });

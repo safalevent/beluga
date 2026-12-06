@@ -116,6 +116,8 @@ export const BOARD_API = {
   'board.setContext': { args: z.tuple([projectId, z.string().max(MAX_PROJECT_CONTEXT)]) },
   // A board's own pipeline (B2-12): its stages in order, each a name on a status (empty: the built-in one) → the stages. Not on a synced board.
   'board.setPipeline': { args: z.tuple([boardId, z.array(z.object({ id: z.string().min(1).max(40).optional(), name: z.string().min(1).max(MAX_STAGE_NAME), status })).max(MAX_STAGES)]) },
+  // A Plastic project's finished tasks: merge into their branch, or a Plastic code review.
+  'board.setFinish': { args: z.tuple([projectId, z.enum(['merge', 'review'])]) },
   // Sync with another tracker (Linear, Jira), per project. Check a key → { ok: true, workspace?, teams } or { ok: false, error }.
   'board.syncTeams': { args: z.tuple([provider, trackerKey]) },
   // Link a project to a team (the key stays on this computer) and sync now → { ok: true, team } or { ok: false, error }.

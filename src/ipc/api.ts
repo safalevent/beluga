@@ -569,7 +569,8 @@ export const API = {
   'projects.copyChoice': args(id),
   /** How they're made from now on: yours, or the team's in beluga.json (`team`). Automatic clears it. */
   'projects.setCopy': args(id, z.enum(COPY_MODES), opt(bool)),
-  'projects.setGitPlace': args(id, z.enum(['outside', 'folder'])),
+  /** A Plastic project's tasks: Plastic workspaces (no git), or git worktrees with git kept in Beluga's folder. */
+  'projects.setTasksUse': args(id, z.enum(['plastic', 'git'])),
   /** Windows Settings › Disks & volumes, where a Dev Drive is made (BLG-1062). → whether it opened (Windows only). */
   'projects.openDevDrive': args(id),
   /** Set It Up for Me (BLG-1069): a new Your PC chat that makes a Dev Drive and moves the project onto it, with you. → its chat id. */

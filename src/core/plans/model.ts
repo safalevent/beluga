@@ -276,6 +276,8 @@ export interface PlanMerge {
     readonly files: readonly string[];
     /** Claude was asked and it's still there: it waits for you. */
     readonly stuck?: boolean;
+    /** In a Plastic workspace (Beluga checks the fix in), not a git worktree. */
+    readonly plastic?: true;
   };
 }
 

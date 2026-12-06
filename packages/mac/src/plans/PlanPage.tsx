@@ -208,8 +208,15 @@ function Page({ view, prefs, setPrefs, picked, setPicked }: { view: PlanView; pr
   const mergeNow = (auto: boolean): void =>
     void step.run(auto ? `turn on Merge When Checks Pass for #${pr?.number}` : `merge #${pr?.number} on GitHub`, auto ? 'Turning On…' : 'Merging…', () => api.mergePr(plan.id, auto ? { auto: true } : {}), auto ? `#${pr?.number} merges once its checks pass` : `Merged #${pr?.number}: the plan’s tasks are Done`);
   const openPr = (): void => void step.run('open the plan’s pull request', 'Opening PR…', () => api.openPr(plan.id), 'Opened the plan’s pull request');
-  const mergeHere = (branch: string): void =>
+  // A Plastic-mode project's plan merges into the branch it was made under, on Plastic, or goes to a Plastic review (its board's Finished tasks).
+  const plastic = useApp((s) => s.projects.find((x) => x.id === plan.projectId)?.plastic?.native === true);
+  const plasticReview = useApp((s) => s.board.projects[plan.projectId]?.plasticFinish === 'review');
+  const mergeHere = (branch: string): void => {
+    const into = branch.slice(0, branch.lastIndexOf('/'));
+    if (plastic && plasticReview) return openSheet({ kind: 'confirm', title: `Request a Plastic review of ${branch}?`, message: `The plan’s tasks go to Done once it’s merged into ${into} in Plastic.`, confirm: 'Request Review', run: () => void step.run(`request a Plastic review of ${branch}`, 'Requesting…', () => api.mergeLocal(plan.id), 'Plastic review requested') });
+    if (plastic) return openSheet({ kind: 'confirm', title: `Merge ${branch} into ${into}?`, message: 'It merges on Plastic. The plan’s tasks go to Done.', confirm: 'Merge', run: () => void step.run(`merge ${branch} into ${into}`, 'Merging…', () => api.mergeLocal(plan.id), `Merged into ${into}: the plan’s tasks are Done`) });
     openSheet({ kind: 'confirm', title: `Merge ${branch} into main here?`, message: 'The main folder must be on main with no uncommitted changes. The plan’s tasks go to Done.', confirm: 'Merge', run: () => void step.run(`merge ${branch} into main here`, 'Merging…', () => api.mergeLocal(plan.id), 'Merged into main: the plan’s tasks are Done') });
+  };
 
   // Start with ▸ (BLG-506): "Your agent" over a plan with its own agent is yours by name (none would mean the plan's again).
   const startTasks = (tasks: readonly { readonly task: { readonly id: string } }[], agent?: AgentRef): void => tasks.forEach((t) => void act(() => api.startTask(plan.id, t.task.id, agent)));
@@ -280,7 +287,7 @@ function Page({ view, prefs, setPrefs, picked, setPicked }: { view: PlanView; pr
         const a = shipAction(plan, next.pr, done);
         switch (a.kind) {
           case 'local':
-            return { label: 'Merge into Main', icon: 'merge', run: () => mergeHere(next.branch) };
+            return { label: plastic && plasticReview ? 'Request Plastic Review' : 'Merge into Main', icon: 'merge', run: () => mergeHere(next.branch) };
           case 'status': {
             const to = a.status === 'done' ? 'Done' : 'In Review';
             return { label: `Move Tasks to ${to}`, icon: 'check', run: () => void step.run(`move the plan’s tasks to ${to}`, 'Moving…', async () => api.finish(plan.id), `The plan’s tasks are ${to}`) };

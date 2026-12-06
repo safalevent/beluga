@@ -101,6 +101,8 @@ export interface WorkspaceRecord {
   readonly handedFrom?: string;
   /** An external agent started it: its grant's id and name, for the label and for what it may do here. */
   readonly startedByAgent?: { readonly id: string; readonly name: string };
+  /** The chat whose agent started this task's worktree with task_start (its channel): told when a run here ends or asks (B2-35). */
+  readonly startedFrom?: string;
   /** Continued on another computer of yours (its name, BLG-808): archived here once it ran there. */
   readonly continuedOn?: string;
   /** Continued here from another computer of yours (its name). */
@@ -127,6 +129,22 @@ export interface WorkspaceRecord {
   readonly mergeWhenReady?: MergeWait;
   /** Its Plastic code review, a Plastic project's pull request: see plastic.ts. */
   readonly plasticReview?: PlasticReview;
+  /**
+   * A Plastic project's task (plastic-tasks.ts): its folder is a Plastic workspace (`workspace`, its
+   * name there) on its own branch (`branch`) under the one it merges into (`base`), in repository
+   * `rep`. `baseCs`: the changeset of `base` it has (where it began, or what was last brought in).
+   */
+  readonly plasticTask?: {
+    readonly rep: string;
+    readonly baseCs: number;
+    readonly workspace: string;
+    /** Each message's restore point (its request id → the changeset the folder was on as it went). */
+    readonly points?: Readonly<Record<string, number>>;
+    /** Its branch's changeset Beluga last merged: a rewind can't go back past it. */
+    readonly merged?: number;
+    /** A friend's task's branch it started from (Run Here: your agent on their task finds it again). */
+    readonly from?: string;
+  };
   /**
    * Straight to main: each time its agent's turn ends, its work lands on its base in the main folder
    * (rebased onto it, then fast-forwarded; no pull request, nothing pushed). See workspaces/land.ts.

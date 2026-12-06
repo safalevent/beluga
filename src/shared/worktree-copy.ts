@@ -55,6 +55,8 @@ export interface CopyChoice {
   readonly use: CopyKind;
   /** The project's git is kept outside its folder (side-git.ts): Turns isn't possible. */
   readonly gitOutside?: boolean;
+  /** A Plastic project whose tasks use Plastic (plastic-tasks.ts): a full or a code-only workspace each, nothing else. */
+  readonly plastic?: boolean;
   /** Whether an instant copy can be made here at all. */
   readonly instantPossible: boolean;
   /** New tasks take turns in the main folder instead of getting worktrees (BLG-1068). */
