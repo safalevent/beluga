@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { bringIntoTask, createTask, ignoreScratch, layPending, mergeTask, pendingFiles, putAwayTask, removeTask, rewindTask, taskMergePreview, taskReview, taskStatus, updateMainFolder } from '../src/workspaces/plastic-tasks.js';
+import { bringIntoTask, combineOnPlastic, createTask, ignoreScratch, layPending, mergeTask, pendingFiles, putAwayTask, removeTask, rewindTask, taskMergePreview, taskReview, taskStatus, updateMainFolder } from '../src/workspaces/plastic-tasks.js';
 import { fakeCm, verb } from './fake-cm.js';
 
 /** Plastic-mode tasks against a fake cm that answers with real cm 11 output. */
@@ -168,6 +168,27 @@ describe('merging a task', () => {
     const { cm, calls } = fakeCm((args) => (args[0] === 'merge' ? 'The file /pic.png needs to be merged from cs:3 to cs:2 base cs:1. Changed by both contributors.\n' : args[0] === 'cat' ? '\x89PNG\0\x01' : ''));
     await expect(bringIntoTask(cm, { dir, branch: '/main/beluga-jump', rep: REP, from: '/main' })).rejects.toThrow(/pic\.png .*Plastic client/);
     expect(calls.some((c) => c.args.includes('--merge'))).toBe(false);
+  });
+});
+
+describe('merging branches into a plan’s branch', () => {
+  it('a file that isn’t text, changed on both sides, is the Plastic client’s: nothing is left half-merged', async () => {
+    const base = tmp();
+    const dir = path.join(base, 'bases', 'plan');
+    const { cm, calls } = fakeCm((args) => {
+      if (args[0] === 'workspace' && args[1] === 'create') mkdirSync(path.join(args[3]!, '.plastic'), { recursive: true });
+      if (args[0] === 'status') return `/main@${REP} (cs:7 - head)\n`;
+      if (args[0] === 'merge') return `The file /pic.png needs to be merged from cs:9 to cs:8 base cs:7. Changed by both contributors.\n${args.includes('--to=br:/main/beluga-plan-x') ? 'There are pending file conflicts that must be resolved before processing the merge-to.\n' : ''}`;
+      return args[0] === 'cat' ? '\x89PNG\0\x01' : '';
+    });
+    const o = { root: path.join(base, 'game'), dir, workspace: 'beluga-merge-x', branch: '/main/beluga-plan-x', branches: ['/main/beluga-plan-x/beluga-a'] };
+    await expect(combineOnPlastic(cm, o)).rejects.toThrow(/pic\.png .*Plastic client/);
+    expect(calls.some((c) => c.args.includes('--keepdestination'))).toBe(false);
+    // The owner merged it in the Plastic client: the next try finds nothing to merge, and the workspace goes.
+    const after = fakeCm((args) => (args[0] === 'merge' ? 'No merges detected\n' : args[0] === 'status' ? 'STATUS 9 game\n' : ''));
+    expect(await combineOnPlastic(after.cm, o)).toEqual({ ok: true, branch: '/main/beluga-plan-x' });
+    expect(after.calls.map((c) => c.args.slice(0, 2).join(' '))).toEqual(['status --machinereadable', 'merge br:/main/beluga-plan-x/beluga-a', 'workspace delete']);
+    expect(existsSync(dir)).toBe(false);
   });
 });
 

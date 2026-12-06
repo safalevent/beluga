@@ -2,7 +2,6 @@ import { systemOpen } from '../core/os-open.js';
 import { needPlans } from '../core/plans/registry.js';
 import type { Session } from '../core/session.js';
 import type { Args, Method } from './api.js';
-import { needsGit } from './needs-git.js';
 
 /** What each `plans.*` method does (see plans-api.ts): you act as yourself. */
 
@@ -10,10 +9,7 @@ type PlansMethod = Extract<Method, `plans.${string}`>;
 type PlansHandlers = { readonly [M in PlansMethod]: (s: Session, ...args: Args<M>) => unknown };
 
 export const PLANS_HANDLERS = {
-  'plans.create': (s, input) => {
-    needsGit(s, input);
-    return needPlans(s).create(input);
-  },
+  'plans.create': (s, input) => needPlans(s).create(input),
   'plans.here': (s, channel, autonomy) => needPlans(s).here(channel, autonomy),
   'plans.approve': (s, id) => needPlans(s).approve(id),
   'plans.discard': (s, id) => needPlans(s).discard(id) ?? null,

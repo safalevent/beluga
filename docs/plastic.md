@@ -11,6 +11,7 @@ How Beluga works with a project shared on Plastic SCM instead of GitHub (updated
 - [Adding a Plastic project](#adding-a-plastic-project)
 - [A task in Plastic mode](#a-task-in-plastic-mode)
 - [The board](#the-board)
+- [Plans](#plans)
 - [Code reviews](#code-reviews)
 - [Sharing](#sharing)
 - [Git worktrees (the opt-in)](#git-worktrees-the-opt-in)
@@ -92,6 +93,22 @@ Next to the pipeline editor (Tasks › ⋯ › Pipeline…), a Plastic project h
 - **Merge into their branch** (default): the branch control leads with Merge into `P`. The task goes Done when the branch merges.
 - **Request a Plastic review**: the branch control leads with Request Plastic Review. The task moves to In Review when the review opens, and goes Done when Plastic shows the branch merged, by anyone.
 
+## Plans
+
+A plan on a Plastic-mode project runs on the Plastic server (`src/core/plans/plan-plastic.ts`, chosen per project in `planGitOf`; tests: `tests/plan-plastic.test.ts`).
+
+| Step | What Beluga does |
+|---|---|
+| The plan's branch | `cm branch create br:<P>/beluga-plan-<name>` at `P`'s head. One that is there already is the plan's. |
+| Its tasks | Each on a child of the plan's branch, `<P>/beluga-plan-<name>/beluga-<task>`: two levels under `P`. |
+| A task built on several unfinished tasks | A branch `<under>/beluga-<key>-base` made at the first one's newest changeset (`--changeset`), then `cm merge br:<next> --to=br:<that branch> --merge` for each other one. |
+| A passed milestone | `cm merge br:<task> --to=br:<plan branch> --merge` for each finished task, with the merge timeout. One already in says "No merges detected". |
+| A conflict there | The task's branch is brought into a hidden code-only workspace on the plan's branch (`cm merge … --keepdestination`), with Beluga's markers in each file both sides changed on the same lines. The plan's agent fixes them; then Beluga checks the merge in, merges the rest and passes the milestone. A binary file both sides changed stops the merge with its name: merge it in the Plastic client, then Pass again. |
+| Merged tasks | Their folders are archived. Plastic keeps their branches. |
+| The last step | Merge into `P` on the server (`cm merge br:<plan branch> --to=br:<P>`), and the main folder updates when it is on `P` with nothing pending. With **Finished tasks: Request a Plastic review**, it opens `cm codereview br:<plan branch>` instead, and the plan's tasks go Done once Plastic shows its branch in `P`. |
+
+Nothing is pushed: what is checked in is on the server. There are no pull requests, so Open PR says the project isn't on GitHub and the plan finishes here. Checked with `cm` 11.0.16.10371 on a throwaway Unity Cloud repository: merge-to into a new empty branch works, a second merge-to of the same branch says "No merges detected" (exit 0), a merge checked in from a workspace makes the next merge-to find nothing, and `cm find review "where target='br:<branch>'"` finds the plan's review.
+
 ## Code reviews
 
 In Plastic mode a review is one `cm codereview br:<task> <title>` on the task's own branch: every check-in there, now and later, is in it. Its status (Under review, Reviewed, Rework required) is read with `cm find review` on the Check timer.
@@ -130,7 +147,10 @@ Git for a Plastic workspace is kept outside it, in Beluga's folder (`src/workspa
 
 ## Limits
 
-- Hidden in Plastic mode, each with "Needs git worktrees (Project Settings)": Turns in the main folder and plans. History shows nothing yet.
+- Hidden in Plastic mode: Turns in the main folder. History shows nothing yet.
+- A plan leaves its branch and one per task in the Branch Explorer for good (Plastic keeps branches with changesets).
+- A plan's final merge into `P` that conflicts is refused with the files named: bring `P` into the plan's branch in the Plastic client, then merge again.
+- A task built on several unfinished tasks takes all of them, even one already in another (each merge-to of that one brings nothing).
 - A friend who can't read the repository gets no copy: "Ask <owner> for access to <repository>". Sending them the code itself (a code-only pack) isn't built.
 - A branch name with a space (or a sign `cm status --header` can't be read back with) can't be handed off, continued or forked: rename it in Plastic first.
 - A fork carries no ignored files (What Forks Bring lists none): only the pending files, Scratch and the conversation.

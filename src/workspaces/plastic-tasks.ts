@@ -2,7 +2,7 @@ import { appendFileSync, copyFileSync, existsSync, mkdirSync, readFileSync, read
 import os from 'node:os';
 import path from 'node:path';
 import { mergeThree, unifiedDiff } from '../shared/text-merge.js';
-import type { ChangedFile, MergeResult, Review, Status } from './git.js';
+import { type ChangedFile, type CombineResult, MARKER, type MergeResult, type Review, type Status } from './git.js';
 import type { MergeCommit, MergePreview } from './merge-preview.js';
 import type { UpdateOutcome } from './sync.js';
 import { type CmRunner, checkedInAs, parseStatusHeader, repSpecOf, reviewBranchName, reviewIdOf } from './plastic.js';
@@ -151,11 +151,12 @@ export interface ForkPoint {
 
 /**
  * A new task: a branch under the main folder's (`name`: its last level; "-2", "-3" when taken), and
- * a workspace for it at `dir`. `from`: a fork, under that task's base at one of its changesets. A
- * step that fails takes back the ones before it.
+ * a workspace for it at `dir`. `from`: a fork, under that task's base at one of its changesets.
+ * `on`: under that branch instead, at its head (a plan's task, under the plan's branch). A step that
+ * fails takes back the ones before it.
  */
-export async function createTask(cm: CmRunner, o: { readonly root: string; readonly dir: string; readonly name: string; readonly title: string; readonly workspace: string; readonly codeOnly: boolean; readonly from?: ForkPoint }): Promise<MadeTask> {
-  const head: PlasticHead = o.from ? { branch: o.from.base, changeset: o.from.baseCs, rep: o.from.rep } : await headOf(cm, o.root);
+export async function createTask(cm: CmRunner, o: { readonly root: string; readonly dir: string; readonly name: string; readonly title: string; readonly workspace: string; readonly codeOnly: boolean; readonly from?: ForkPoint; readonly on?: string }): Promise<MadeTask> {
+  const head: PlasticHead = o.from ? { branch: o.from.base, changeset: o.from.baseCs, rep: o.from.rep } : o.on ? { ...(await headOf(cm, o.root)), branch: o.on } : await headOf(cm, o.root);
   if (!head.branch) throw new Error(ON_CHANGESET);
   if (!head.rep) throw new Error('Couldn’t read the Plastic repository from cm status');
   const want = reviewBranchName(head.branch, o.name);
@@ -289,9 +290,15 @@ export interface TaskRef {
  */
 export async function taskStatus(cm: CmRunner, t: Omit<TaskRef, 'rep'>): Promise<Status> {
   const [pending, mine, theirs] = await Promise.all([pendingFiles(cm, t.dir), changesetsOn(cm, t.dir, t.branch), changesetsOn(cm, t.dir, t.base, t.baseCs)]);
-  const landed = mine.length > 0 && !(await cm(t.dir, ['diff', `br:${t.branch}`, '--integration', '--format={path}'])).trim();
+  const landed = mine.length > 0 && (await mergedUp(cm, t.dir, t.branch));
   return { branch: t.branch, changed: pending.length, ahead: mine.length, behind: theirs.length, ...(landed ? { landed: true as const } : {}) };
 }
+
+/** Whether nothing on `branch` is left to merge into the branch it was made under (cm's integration diff is empty). */
+const mergedUp = async (cm: CmRunner, dir: string, branch: string): Promise<boolean> => !(await cm(dir, ['diff', `br:${branch}`, '--integration', '--format={path}'])).trim();
+
+/** Whether `branch` has changesets and all of them are in the branch it was made under. */
+export const landedUp = async (cm: CmRunner, dir: string, branch: string): Promise<boolean> => (await changesetsOn(cm, dir, branch)).length > 0 && (await mergedUp(cm, dir, branch));
 
 /** Per file of `cm patch`'s git-style diff: lines added and removed. */
 export function patchCounts(patch: string): Map<string, { added: number; removed: number }> {
@@ -524,6 +531,42 @@ export async function bringIntoTask(cm: CmRunner, t: Pick<TaskRef, 'dir' | 'bran
   }
   const baseCs = Math.max(...(await changesetsOn(cm, t.dir, t.from).catch(() => [])), ...bothChanged(out).map((b) => b.src));
   return { conflicts, ...(Number.isFinite(baseCs) ? { baseCs } : {}) };
+}
+
+/**
+ * Merge `branches` into `branch` on the server, one merge-to each (one that's in already brings
+ * nothing). A conflict is brought into a code-only workspace on `branch` at `dir`, with Beluga's own
+ * markers (bringIntoTask), and left there to fix. Safe to run again: once no markers are left, it's
+ * checked in (Plastic records the merge) and the rest go on. Both sides changing a file that isn't
+ * text throws: the Plastic client merges those. The workspace goes once they're all in.
+ */
+export async function combineOnPlastic(cm: CmRunner, o: { readonly root: string; readonly dir: string; readonly workspace: string; readonly branch: string; readonly branches: readonly string[] }): Promise<CombineResult> {
+  const note = `${o.dir}.merging`;
+  const open = (): boolean => existsSync(path.join(o.dir, '.plastic'));
+  if (open()) {
+    const merging = existsSync(note) ? readFileSync(note, 'utf8').trim() : 'a branch';
+    const pending = await pendingFiles(cm, o.dir);
+    const marked = pending.filter((f) => f.state !== 'deleted' && MARKER.test(existsSync(path.join(o.dir, f.path)) ? readFileSync(path.join(o.dir, f.path), 'utf8') : '')).map((f) => f.path);
+    if (marked.length) return { ok: false, branch: o.branch, dir: o.dir, merging, files: marked, plastic: true };
+    if (pending.length) await cm(o.dir, ['checkin', '--all', '--private', `-c=Merge ${merging} into ${o.branch}`]);
+  }
+  let rep: string | undefined;
+  for (const b of o.branches) {
+    if ((await mergeTask(cm, { dir: o.root, branch: b, into: o.branch, comment: `Merge ${b} into ${o.branch}` })).ok) continue;
+    rep ??= (await headOf(cm, o.root)).rep;
+    if (!rep) throw new Error('Couldn’t read the Plastic repository from cm status');
+    if (open()) await cm(o.dir, ['update']);
+    else await openWorkspace(cm, { dir: o.dir, name: o.workspace, rep, branch: o.branch, codeOnly: true });
+    const out = await bringIntoTask(cm, { dir: o.dir, branch: o.branch, rep, from: b });
+    if (out.conflicts.length) {
+      writeFileSync(note, b);
+      return { ok: false, branch: o.branch, dir: o.dir, merging: b, files: out.conflicts, plastic: true };
+    }
+    await checkinTask(cm, o.dir, `Merge ${b} into ${o.branch}`);
+  }
+  if (open()) await closeWorkspace(cm, o.dir);
+  rmSync(note, { force: true });
+  return { ok: true, branch: o.branch };
 }
 
 /** cm 11's `cm update` reaching a file you changed that also changed on the server: it waits there for good (spike 2). */

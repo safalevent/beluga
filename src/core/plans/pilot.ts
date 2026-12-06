@@ -1330,8 +1330,8 @@ export class PlanPilot {
     this.branching.add(plan.id);
     const branch = planBranchName(plan);
     try {
-      const { made } = await this.deps.git!.ensureBranch(plan.projectId, branch);
-      this.deps.plans.setBranch(plan.id, branch, made);
+      const { made, branch: named } = await this.deps.git!.ensureBranch(plan.projectId, branch);
+      this.deps.plans.setBranch(plan.id, named ?? branch, made);
     } catch (err) {
       // Without one the plan runs as before: tasks from main.
       this.noBranch.add(plan.id);
@@ -1444,7 +1444,7 @@ export class PlanPilot {
       const asks = this.fixAsked.get(key)?.asks ?? 0;
       const stuck = asks >= FIXUP_ASKS;
       const was = merge.conflict;
-      const conflict = { at: was?.stuck && stuck ? was.at : Date.now(), dir: res.dir, merging: res.merging, key: conflictKey, files: res.files, ...(stuck ? { stuck } : {}) };
+      const conflict = { at: was?.stuck && stuck ? was.at : Date.now(), dir: res.dir, merging: res.merging, key: conflictKey, files: res.files, ...(stuck ? { stuck } : {}), ...(res.plastic ? { plastic: res.plastic } : {}) };
       this.deps.plans.setMerging(planId, milestoneId, { ...merge, conflict });
       this.deps.allowFixup?.(plan.home, res.dir);
       if (!stuck) {
@@ -1634,9 +1634,17 @@ export class PlanPilot {
     return plan.mainMerge?.conflict?.dir ?? Object.values(plan.merging ?? {}).find((m) => m.conflict)?.conflict?.dir ?? Object.values(plan.combining ?? {}).find((c) => c.conflict)?.conflict?.dir;
   }
 
-  /** Merge the plan's branch into main here. */
+  /** Merge the plan's branch into main here, or (a Plastic project whose board says so) ask for a Plastic review of it. */
   async mergeLocal(planId: string): Promise<Plan> {
     const { git, plan, branch } = this.shippable(planId);
+    if (git.review && this.deps.store.getState().board.projects[plan.projectId]?.plasticFinish === 'review') {
+      const review = await git.review(plan.projectId, branch, this.view(plan).body?.title ?? branch);
+      if (review) {
+        this.deps.plans.note(planId, 'passed', `asked for Plastic review #${review.number} of ${branch}: its tasks are Done once it’s merged`, { kind: 'beluga' });
+        this.prSeen(planId, review);
+        return this.deps.plans.need(planId);
+      }
+    }
     const res = await git.mergeLocal(plan.projectId, branch);
     if (!res.ok) {
       if (res.reason === 'wrong_branch') throw new Error(`The main folder is on ${res.current}, not ${res.expected}: switch it to ${res.expected} first`);
