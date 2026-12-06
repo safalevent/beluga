@@ -1,4 +1,5 @@
 import { type ReactNode, useState } from 'react';
+import { onPlastic } from '@beluga/core/branch-state.js';
 import { BRANCH_PREFIX_RE } from '@beluga/shared/branch-prefix.js';
 import { type NamingSource, PLASTIC_TASK_NAME, PR_TITLE_RULE_MAX, TASK_NAME_DEFAULT, TASK_NAME_MAX, TASK_NAME_RE, namingFor, plasticPrefix } from '@beluga/shared/naming.js';
 import type { ResolvedScripts } from '@beluga/workspaces/scripts.js';
@@ -26,7 +27,7 @@ export interface NamingFields {
  * A project's naming rules in Project Settings › General (BLG-1033): its branch prefix and how its
  * pull requests are titled. Empty: the next rule counts (beluga.json, then Settings), shown greyed in the field.
  */
-export function useNamingFields(project: { readonly id: string; readonly name: string; readonly scripts?: ResolvedScripts; readonly plastic?: unknown } | undefined, team: boolean): NamingFields {
+export function useNamingFields(project: { readonly id: string; readonly name: string; readonly scripts?: ResolvedScripts; readonly plastic?: unknown; readonly sync?: Parameters<typeof onPlastic>[0]['sync'] } | undefined, team: boolean): NamingFields {
   const api = useApi();
   const prefs = useApp((st) => st.prefs);
   const yours = project ? prefs.projectNaming?.[project.name] : undefined;
@@ -41,9 +42,10 @@ export function useNamingFields(project: { readonly id: string; readonly name: s
   const prefixOk = BRANCH_PREFIX_RE.test(values.branchPrefix.trim());
   const taskNameOk = !values.taskName.trim() || TASK_NAME_RE.test(values.taskName);
   const hasOwn = Boolean(yours || teamRules);
-  // A Plastic project's names (B2-3): its prefix as one level, and a task's child branch by its key alone.
-  const shownPrefix = (p: string): string => (project?.plastic ? plasticPrefix(p) : p);
-  const taskDefault = project?.plastic ? PLASTIC_TASK_NAME : TASK_NAME_DEFAULT;
+  // A project on Plastic: its prefix as one level, and a task's child branch by its key alone. With a git remote too, it keeps git's names.
+  const plastic = Boolean(project && onPlastic(project));
+  const shownPrefix = (p: string): string => (plastic ? plasticPrefix(p) : p);
+  const taskDefault = plastic ? PLASTIC_TASK_NAME : TASK_NAME_DEFAULT;
 
   const tag = (key: Key): ReactNode => {
     if (edited(key)) return <SourceTag tone={team ? 'team' : 'mine'}>{team ? 'Will go in beluga.json' : 'Will be yours'}</SourceTag>;

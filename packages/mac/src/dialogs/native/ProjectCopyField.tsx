@@ -26,8 +26,8 @@ const DETAIL: Record<CopyMode, string> = {
 };
 type TasksUse = 'plastic' | 'git';
 const TASKS_USE: ReadonlyArray<{ value: TasksUse; label: string; description: string; icon: 'branch' | 'archive' }> = [
-  { value: 'plastic', label: 'Plastic', description: 'Each task gets its own Plastic workspace and branch. Nothing is added to your workspace.', icon: 'branch' },
-  { value: 'git', label: 'Git worktrees', description: 'A git copy kept in Beluga’s folder: the first time reads every file. Turns and sending a task to a friend still aren’t available.', icon: 'archive' },
+  { value: 'plastic', label: 'Plastic', description: 'Each task gets its own Plastic workspace and branch.', icon: 'branch' },
+  { value: 'git', label: 'Git worktrees', description: 'Tasks use git kept outside the project folder. The first switch takes a while. Turns and sending a task to a friend still aren’t available.', icon: 'archive' },
 ];
 /** What a Plastic project's tasks can be made as: the rest need git. */
 const PLASTIC_MODES: readonly CopyMode[] = ['auto', 'full', 'lean'];
