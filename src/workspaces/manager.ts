@@ -309,6 +309,8 @@ export class WorkspaceManager {
     const root = project.root;
     if (!isPlasticWorkspace(root)) throw new WorkspaceError(`${project.name} isn’t a Plastic workspace`);
     if ((use === 'plastic') === Boolean(project.plastic?.native)) return;
+    // A project shared through its git remote (GitHub) keeps its own .git: it never moves out.
+    if (use === 'plastic' && !onPlastic(project)) throw new WorkspaceError(`${project.name} is shared through its git remote, so its tasks stay git worktrees`);
     const tasks = project.workspaces.filter((w) => w.kind === 'worktree');
     if (use === 'git') {
       if (tasks.length) throw new WorkspaceError(`Merge, then delete its Plastic task${tasks.length === 1 ? '' : 's'} first (${names(tasks)}): ${tasks.length === 1 ? 'it’s a Plastic workspace' : 'they’re Plastic workspaces'}, not git worktrees`);
@@ -2105,7 +2107,9 @@ export class WorkspaceManager {
   async merge(id: string): Promise<g.MergeResult> {
     const ws = this.require(id);
     if (ws.kind !== 'worktree' || !ws.branch) throw new WorkspaceError('Only worktrees can be merged');
-    if ((ws.status?.changed ?? 0) > 0) throw new WorkspaceError(`${ws.name} has ${ws.plasticTask ? 'changes not checked in. Check them in' : 'uncommitted changes. Commit them'} first.`);
+    // A Plastic task's numbers are cm's last answer: what's pending is asked now (hand edits since count).
+    const changed = ws.plasticTask ? (await pendingFiles(this.cm, ws.path)).length : (ws.status?.changed ?? 0);
+    if (changed > 0) throw new WorkspaceError(`${ws.name} has ${ws.plasticTask ? 'changes not checked in. Check them in' : 'uncommitted changes. Commit them'} first.`);
     if (ws.plasticTask) return this.mergePlasticTask(ws);
     const result = await g.mergeInto(ws.projectRoot, ws.branch, this.mergeTarget(ws));
     await this.refresh();
@@ -2147,9 +2151,9 @@ export class WorkspaceManager {
     const ws = this.require(id);
     if (ws.kind !== 'worktree' || !ws.branch) throw new WorkspaceError('Only worktrees can be merged');
     if (ws.plasticTask) {
-      const head = await headOf(this.cm, ws.projectRoot);
+      const [head, pending] = await Promise.all([headOf(this.cm, ws.projectRoot), pendingFiles(this.cm, ws.path)]);
       const into = ws.base ?? this.projectOf(ws).base;
-      return taskMergePreview(this.cm, { ...this.taskRef(ws), into, root: ws.projectRoot, uncommitted: ws.status?.changed ?? 0, ...(head.branch !== into ? { mainOn: head.branch ?? '' } : {}) });
+      return taskMergePreview(this.cm, { ...this.taskRef(ws), into, root: ws.projectRoot, uncommitted: pending.length, ...(head.branch !== into ? { mainOn: head.branch ?? '' } : {}) });
     }
     const into = this.mergeTarget(ws);
     // A base that's gone (a branch it built on, merged and deleted) is said, never "0 commits, no conflicts".

@@ -171,6 +171,43 @@ describe('merging a task', () => {
   });
 });
 
+describe('bringing the parent in never keeps one side only', () => {
+  const said = 'The file /m.txt needs to be merged from cs:3 to cs:2 base cs:1. Changed by both contributors.\n';
+  const run = (dir: string, cat: (args: readonly string[]) => string) =>
+    fakeCm((args) => {
+      if (args[0] === 'merge') return args.includes('--merge') ? `${said}Merge done\n` : said;
+      if (args[0] === 'cat') return cat(args);
+      return args[0] === 'status' ? 'STATUS 2 game\n' : '';
+    });
+
+  it('a file the task deleted, one cm can’t read, or one that turns out not to be text: the merge is undone and the file named', async () => {
+    const gone = tmp();
+    const a = run(gone, () => 'l1\n');
+    await expect(bringIntoTask(a.cm, { dir: gone, branch: '/main/beluga-jump', rep: REP, from: '/main' })).rejects.toThrow(/m\.txt changed on both .*Plastic client/);
+    expect(a.calls.at(-1)!.args).toEqual(['undo', '.', '-r']);
+
+    const unread = tmp();
+    writeFileSync(path.join(unread, 'm.txt'), 'l1\nTASK\n');
+    const b = run(unread, (args) => {
+      if (args[1]!.includes('#cs:1@')) throw new Error('cm cat failed');
+      return 'l1\nMAIN\n';
+    });
+    await expect(bringIntoTask(b.cm, { dir: unread, branch: '/main/beluga-jump', rep: REP, from: '/main' })).rejects.toThrow(/m\.txt/);
+    expect(readFileSync(path.join(unread, 'm.txt'), 'utf8')).toBe('l1\nTASK\n');
+
+    const binary = tmp();
+    writeFileSync(path.join(binary, 'm.txt'), 'l1\nTASK\n');
+    // Text in the preview, not text by the time it merges.
+    const c = fakeCm((args) => {
+      if (args[0] === 'merge') return args.includes('--merge') ? `${said}Merge done\n` : said;
+      if (args[0] === 'cat') return c.calls.some((x) => x.args.includes('--merge')) ? 'l1\0\n' : 'l1\nMAIN\n';
+      return args[0] === 'status' ? 'STATUS 2 game\n' : '';
+    });
+    await expect(bringIntoTask(c.cm, { dir: binary, branch: '/main/beluga-jump', rep: REP, from: '/main' })).rejects.toThrow(/m\.txt/);
+    expect(readFileSync(path.join(binary, 'm.txt'), 'utf8')).toBe('l1\nTASK\n');
+  });
+});
+
 describe('merging branches into a plan’s branch', () => {
   it('a file that isn’t text, changed on both sides, is the Plastic client’s: nothing is left half-merged', async () => {
     const base = tmp();

@@ -1394,12 +1394,14 @@ export class WorkspaceController {
    * Keep how a worktree is as you send a message there (BLG-385), so editing that message later can
    * put its files back, or fork from there. Quiet: a worktree that can't be read just has none.
    */
-  snapshotPrompt(channel: string, requestId: string): Promise<void> {
+  snapshotPrompt(channel: string, requestId: string, opts: { readonly running?: boolean } = {}): Promise<void> {
     const id = workspaceIdOf(channel);
     const ws = id ? this.deps.manager.find(id) : undefined;
     if (!ws || ws.kind !== 'worktree' || ws.archived || !existsSync(ws.path)) return Promise.resolve();
-    // A Plastic task: the changeset it's on (its agent checks in every turn).
-    if (ws.plasticTask) return this.deps.manager.markPoint(ws.id, requestId).catch(() => undefined);
+    // A Plastic task: the changeset it's on (its agent checks in every turn). While a turn runs, that
+    // turn isn't checked in yet, so a queued or steering message gets none.
+    // shortcut: a queued message has no restore point; take it as the message starts if Rewind Here is wanted there.
+    if (ws.plasticTask) return opts.running ? Promise.resolve() : this.deps.manager.markPoint(ws.id, requestId).catch(() => undefined);
     return snapshot(ws.path, promptRef(ws.id, requestId)).then(
       () => undefined,
       () => undefined,

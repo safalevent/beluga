@@ -367,11 +367,10 @@ export async function checkinTask(cm: CmRunner, dir: string, message: string): P
 
 /**
  * A message's restore point in a task: the changeset its folder is on as the message goes. Its agent
- * checks in every turn, so this is the last turn's; what you changed by hand since is checked in
- * first ("Before a message").
+ * checks in every turn, so this is the last turn's. Nothing is checked in here (a turn may be
+ * starting in the folder): what you changed by hand since goes in with this message's turn.
  */
 export async function taskPoint(cm: CmRunner, dir: string): Promise<number | undefined> {
-  await checkinTask(cm, dir, 'Before a message');
   return parseStatusHeader(await cm(dir, ['status', '--header'])).changeset;
 }
 
@@ -443,6 +442,7 @@ interface BothChanged {
 }
 const bothChanged = (out: string): BothChanged[] => [...out.matchAll(BOTH_CHANGED)].map((m) => ({ file: m[1]!.replace(/^\//, ''), src: Number(m[2]), dst: Number(m[3]), base: Number(m[4]) }));
 const isBinary = (text: string | undefined): boolean => text?.includes('\0') ?? false;
+// shortcut: cm's output comes back as UTF-8 text, so a server-side file that isn't UTF-8 shows only as U+FFFD; read cm cat as bytes if that misses real files.
 const catAt = (cm: CmRunner, dir: string, rep: string, file: string, cs: number): Promise<string | undefined> => cm(dir, ['cat', `serverpath:/${file}#cs:${cs}@${rep}`]).catch(() => undefined);
 
 /** Files changed on both sides that can't merge by themselves: the same lines changed, or not text. */
@@ -520,14 +520,26 @@ export async function bringIntoTask(cm: CmRunner, t: Pick<TaskRef, 'dir' | 'bran
     await cm(t.dir, ['undo', '.', '-r']).catch(() => undefined);
     throw new Error(`Plastic couldn’t merge ${t.from} into ${t.branch} by itself (${lastLine(out)}): merge it in the Plastic client`);
   }
-  const conflicts: string[] = [];
+  // Every side read first: a file Beluga can't merge as text (deleted here, unreadable, not text) is never kept as one side only.
+  const sides: Array<{ readonly rel: string; readonly file: string; readonly base: string; readonly ours: string; readonly theirs: string }> = [];
+  const cant: string[] = [];
   for (const b of bothChanged(out)) {
     const file = path.join(t.dir, b.file);
     const [base, theirs] = await Promise.all([catAt(cm, t.dir, t.rep, b.file, b.base), catAt(cm, t.dir, t.rep, b.file, b.src)]);
-    if (base === undefined || theirs === undefined || !existsSync(file)) continue;
-    const merged = mergeThree(base, readFileSync(file, 'utf8'), theirs, { ours: t.branch, theirs: t.from });
-    writeFileSync(file, merged.text);
-    if (merged.conflicts) conflicts.push(b.file);
+    const bytes = existsSync(file) ? readFileSync(file) : undefined;
+    const ours = bytes?.toString('utf8');
+    if (base === undefined || theirs === undefined || ours === undefined || !Buffer.from(ours, 'utf8').equals(bytes!) || [base, ours, theirs].some((s) => isBinary(s) || s.includes('�'))) cant.push(b.file);
+    else sides.push({ rel: b.file, file, base, ours, theirs });
+  }
+  if (cant.length) {
+    await cm(t.dir, ['undo', '.', '-r']).catch(() => undefined);
+    throw new Error(`${cant.slice(0, 3).join(', ')}${cant.length > 3 ? ` and ${cant.length - 3} more` : ''} changed on both ${t.branch} and ${t.from} and can’t be merged as text here: merge ${t.from} into ${t.branch} in the Plastic client`);
+  }
+  const conflicts: string[] = [];
+  for (const s of sides) {
+    const merged = mergeThree(s.base, s.ours, s.theirs, { ours: t.branch, theirs: t.from });
+    writeFileSync(s.file, merged.text);
+    if (merged.conflicts) conflicts.push(s.rel);
   }
   const baseCs = Math.max(...(await changesetsOn(cm, t.dir, t.from).catch(() => [])), ...bothChanged(out).map((b) => b.src));
   return { conflicts, ...(Number.isFinite(baseCs) ? { baseCs } : {}) };

@@ -43,7 +43,7 @@ Add the folder in the Add projects sheet (`projects.add`). No git repository is 
 | `.plastic` and `.git` both there | <b style="color:#fbbf24">Git</b> | "Uses this folder's git. Plastic only: Project Settings." |
 | The owner picks Git worktrees | <b style="color:#fbbf24">Git</b>, kept outside the folder | "Git copy kept in Beluga's folder: first add reads every file." |
 
-The texts live in `addedLine` (`src/shared/copy-choice.ts`). Project Settings › General › **Tasks use** (`projects.setTasksUse`) switches between Plastic and Git worktrees. It is refused while the project has tasks of the other kind, or while git's main has commits Plastic doesn't have. Switching back to Plastic puts the git copy aside (renamed, never deleted).
+The texts live in `addedLine` (`src/shared/copy-choice.ts`). Project Settings › General › **Tasks use** (`projects.setTasksUse`) switches between Plastic and Git worktrees. It is offered only for a project with no git remote (one shared through GitHub keeps its own `.git`), and refused while the project has tasks of the other kind, or while git's main has commits Plastic doesn't have. Switching back to Plastic puts the git copy aside (renamed, never deleted).
 
 ## A task in Plastic mode
 
@@ -78,7 +78,7 @@ Update from Plastic on the project's home runs `cm update` in the main folder wi
 
 ### Rewind and fork
 
-- **Restore points:** as you send a message in a task, Beluga keeps the changeset its folder is on (`taskPoint`). The agent checks in every turn, so that is the last turn's; what you changed by hand is checked in first as "Before a message".
+- **Restore points:** as you send a message in a task, Beluga keeps the changeset its folder is on (`taskPoint`). The agent checks in every turn, so that is the last turn's. Nothing is checked in for it: what you changed by hand since goes in with that message's turn. A message sent while a turn runs (queued, or steering) gets no restore point.
 - **Rewind here** (edit a message › Rewind Here): what came after that changeset moves to a branch of its own, `<task branch>-undone-1` (`cm changeset move`, checked on Unity Cloud in spike 2), and the folder updates to it. The task keeps its branch and its review. The undone branch stays on the server. It is refused when work after that point was merged: fork from there instead.
 - **Fork** (and New Fork from a message): a new task on `<P>/beluga-<name>` made at the task's changeset (`cm branch create --changeset`, spike 2), with its pending files copied over, Scratch and conversation. The source task is not touched.
 
