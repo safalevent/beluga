@@ -63,7 +63,7 @@ export const MACHINE_HANDLERS = {
   'machines.list': (s) => needMachines(s).list(),
   'machines.devices': (s) => needMachines(s).devicesInSet(),
   'machines.forget': (s, id) => needMachines(s).forget(id),
-  'machines.ready.start': (s, origin, name) => readyingOf(s, () => machinesOf(s)?.hereName() ?? os.hostname()).start(origin, name),
+  'machines.ready.start': (s, origin, name, plastic) => readyingOf(s, () => machinesOf(s)?.hereName() ?? os.hostname()).start(origin, name, plastic),
   'machines.ready.status': (s, id) => readyingOf(s).status(id) ?? null,
   'machines.ready.install': (s, id) => readyingOf(s).install(id),
   'machines.ports': async (s) => machinePorts(s.store.getState(), await previewServing(s)),

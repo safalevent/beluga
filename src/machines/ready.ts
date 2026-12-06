@@ -7,11 +7,14 @@ import type { Session } from '../core/session.js';
 import { cloneableOrigin, githubSlug, repoName, sameRepo } from '../shared/repo-key.js';
 import { posixSh } from '../terminal/pty.js';
 import { git } from '../workspaces/git.js';
+import { type CmRunner, runCm } from '../workspaces/plastic.js';
+import { branchWithSpace, identityAt, openOnBranch, repOfIdentity, shareableBranch } from '../workspaces/plastic-tasks.js';
 import { ghStatus } from './info.js';
 import {
   type InstallPlan,
   NEED_FILES,
   type PackageManager,
+  type PlasticReady,
   type ReadyPlatform,
   type ReadyRun,
   type ReadySystem,
@@ -24,6 +27,7 @@ import {
   installPlan,
   missingOf,
   needsOf,
+  plasticTrouble,
   projectsFolder,
   systemNote,
   toolWords,
@@ -58,7 +62,14 @@ export interface ReadyDeps {
   readonly system: () => Promise<ReadySystem>;
   /** The projects folder set here (none: the usual one). */
   readonly projectsFolder?: () => string | undefined;
+  /** cm here, for a Plastic project (none: the real one). */
+  readonly cm?: CmRunner;
+  /** A project's tasks leave the art out (a code-only Plastic project). */
+  readonly setCopy?: (projectId: string, mode: 'lean') => void;
 }
+
+/** The folder name for a Plastic repository: "Cloud Repositories/My Game@team@unity" → "My-Game". */
+const repFolder = (rep: string): string => (rep.split('@')[0]!.split('/').pop() ?? '').replace(/[^\p{L}\p{N}_.-]+/gu, '-').replace(/^[-.]+|-+$/g, '') || 'project';
 
 const CLONE_MS = 15 * 60_000;
 const INSTALL_MS = 15 * 60_000;
@@ -74,14 +85,16 @@ export class Readying {
 
   constructor(private readonly deps: ReadyDeps) {}
 
-  /** Get the project at `origin` ready here → the run, to follow with status(). */
-  start(origin: string, name?: string): ReadyRun {
-    if (!cloneableOrigin(origin)) throw new Error('That isn’t a git address Beluga can clone');
+  /** Get the project at `origin` (a git address, or a Plastic project's identity with its branch) ready here → the run, to follow with status(). */
+  start(origin: string, name?: string, plastic?: PlasticReady): ReadyRun {
+    const rep = repOfIdentity(origin);
+    if (rep === undefined && !cloneableOrigin(origin)) throw new Error('That isn’t a git address Beluga can clone');
+    if (rep !== undefined && plastic && !shareableBranch(plastic.branch)) throw new Error(branchWithSpace(plastic.branch));
     // Already getting it ready: the same run.
     const going = [...this.runs.values()].find((r) => sameRepo(r.origin, origin) && (r.state === 'running' || r.state === 'asking'));
     if (going) return going;
-    const project = name?.trim() || repoName(origin) || 'project';
-    const run: ReadyRun = { id: randomUUID(), computer: this.deps.name(), project, origin, state: 'running', steps: firstSteps(project) };
+    const project = name?.trim() || (rep !== undefined ? repFolder(rep) : repoName(origin)) || 'project';
+    const run: ReadyRun = { id: randomUUID(), computer: this.deps.name(), project, origin, ...(rep !== undefined ? { plastic: { branch: plastic?.branch ?? '/main', ...(plastic?.codeOnly ? { codeOnly: true } : {}) } } : {}), state: 'running', steps: firstSteps(project, rep !== undefined) };
     this.set(run);
     this.go(run.id, () => this.prepare(run.id));
     return run;
@@ -145,6 +158,7 @@ export class Readying {
       return this.fail(id, 'folder', `Couldn’t make ${folder} on ${run.computer}: ${err instanceof Error ? err.message : String(err)}`);
     }
     this.step(id, 'folder', { state: 'done', detail: folder.replace(this.deps.home, '~') });
+    if (run.plastic) return this.fromPlastic(id, folder);
     // The clone: with gh's sign-in for GitHub when it has one, else git's own.
     const target = cloneTarget(folder, repoName(run.origin) ?? run.project, (dir) => this.deps.isDir(dir));
     this.step(id, 'clone', { state: 'active', detail: target.replace(this.deps.home, '~') });
@@ -159,6 +173,29 @@ export class Readying {
     const added = await this.deps.addProject(target);
     if ('error' in added) return this.fail(id, 'clone', `${run.project} was cloned to ${target}, but couldn’t be added: ${added.error}`);
     this.set({ ...this.step(id, 'clone', { state: 'done' }), projectId: added.id, path: target });
+    return this.checkTools(id);
+  }
+
+  /**
+   * A Plastic project: its workspace from the server on the sender's branch (cm, never a shell, so
+   * names with spaces are safe), code only when the sender's tasks are. A failed step takes the
+   * workspace and its folder back (openOnBranch).
+   */
+  private async fromPlastic(id: string, folder: string): Promise<void> {
+    const run = this.runs.get(id)!;
+    const rep = repOfIdentity(run.origin)!;
+    const { branch, codeOnly = false } = run.plastic!;
+    const target = cloneTarget(folder, repFolder(rep), (dir) => this.deps.isDir(dir));
+    this.step(id, 'clone', { state: 'active', detail: target.replace(this.deps.home, '~') });
+    try {
+      await openOnBranch(this.deps.cm ?? runCm, { dir: target, workspace: `${path.basename(target)}-${randomUUID().slice(0, 6)}`, rep, branch, codeOnly, timeoutMs: CLONE_MS });
+    } catch (err) {
+      return this.fail(id, 'clone', plasticTrouble(err instanceof Error ? err.message : String(err), run.computer, rep).words);
+    }
+    const added = await this.deps.addProject(target);
+    if ('error' in added) return this.fail(id, 'clone', `${run.project} was made at ${target}, but couldn’t be added: ${added.error}`);
+    if (codeOnly) this.deps.setCopy?.(added.id, 'lean');
+    this.set({ ...this.step(id, 'clone', { state: 'done', ...(codeOnly ? { detail: 'Code only' } : {}) }), projectId: added.id, path: target });
     return this.checkTools(id);
   }
 
@@ -325,7 +362,7 @@ export function hostReadyDeps(home = os.homedir()): Pick<ReadyDeps, 'home' | 'pl
       const size = fileSize(file);
       return size === undefined ? undefined : size > MAX_READ ? '' : readText(file);
     },
-    origin: (root) => git(root, ['remote', 'get-url', 'origin'], 5_000).then((o) => o.trim() || undefined),
+    origin: async (root) => (await identityAt(runCm, root)) ?? git(root, ['remote', 'get-url', 'origin'], 5_000).then((o) => o.trim() || undefined),
     gh: ghStatus,
     // Asked once: after an install, what's there is asked of the shell again, not of this.
     system: () => (system ??= detectSystem(home, sh)),
@@ -342,6 +379,7 @@ export function realReadyDeps(s: Session, name: () => string): ReadyDeps {
       const added = await s.workspaces?.addProject(dir);
       return added?.project ? { id: added.project.id } : { error: added?.error ?? 'Beluga isn’t ready to add projects here' };
     },
+    setCopy: (projectId, mode) => s.workspaces?.manager.setCopy(projectId, mode),
     workOutSetup: async (projectId, system) => s.workbench?.workOutFor(projectId, system),
   };
 }

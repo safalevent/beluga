@@ -8,10 +8,9 @@ import { runtimeStatuses } from '../agent/runtime/registry.js';
 import { DeviceSetSync } from '../companion/protocol.js';
 import { type DomainState, isRunning } from '../core/store.js';
 import { Usage } from '../protocol.js';
-import { isPlasticProject } from '../workspaces/discovery.js';
 import { git } from '../workspaces/git.js';
-import { runCm } from '../workspaces/plastic.js';
-import { headOf, plasticIdentity } from '../workspaces/plastic-tasks.js';
+import { hasCm, runCm } from '../workspaces/plastic.js';
+import { identityAt } from '../workspaces/plastic-tasks.js';
 import { type KindFound, LINUX_DISTROS, MACHINE_KINDS, detectKind, realKindReaders } from './kind.js';
 import { UPDATE_MODES, UpdateAnswer } from './versions.js';
 import { MACHINE_ICONS, type MachineIcon } from '../shared/settings-schema.js';
@@ -69,6 +68,8 @@ export const MachineInfo = z.object({
   agentsRunning: z.number().int().min(0),
   runtimes: listOf(RuntimeHealth, 8),
   gh: z.enum(['signed_in', 'signed_out', 'missing']).catch('missing'),
+  /** Whether Plastic's cm is installed there (an older computer leaves it out). */
+  cm: z.boolean().optional().catch(undefined),
   mcp: listOf(z.object({ name: z.string().max(100), from: z.enum(['user', 'project', 'plugin']) }), 64),
   projects: listOf(z.object({ name: z.string().max(200), origin: z.string().max(500).optional() }), 200),
   /** The worktrees with a run going there now (BLG-779), by project and name; `channel` is its conversation there. */
@@ -103,6 +104,8 @@ export interface InfoDeps {
   readonly gh: () => Promise<MachineInfo['gh']>;
   readonly mcp: (folders: readonly string[]) => ReadonlyArray<{ name: string; from: 'user' | 'project' | 'plugin' }>;
   readonly origin: (root: string) => Promise<string | undefined>;
+  /** Whether cm is installed here. */
+  readonly cm?: () => boolean;
   readonly now: () => number;
   /** What kind of computer this is, once known (worked out once at start). */
   readonly kind?: () => KindFound | undefined;
@@ -141,6 +144,7 @@ export async function collectInfo(deps: InfoDeps): Promise<MachineInfo> {
       return { id: r.id, state: r.state, ...(usage ? { usage: { ...(usage.plan ? { plan: usage.plan } : {}), ...(usage.fiveHour ? { fiveHour: usage.fiveHour } : {}), ...(usage.week ? { week: usage.week } : {}), updatedAt: usage.updatedAt } } : {}) };
     }),
     gh,
+    ...(deps.cm ? { cm: deps.cm() } : {}),
     mcp: mcp.slice(0, 64).map((s) => ({ name: s.name.slice(0, 100), from: s.from })),
     projects: projects.map((p, i) => ({ name: p.name.slice(0, 200), ...(origins[i] ? { origin: origins[i]!.slice(0, 500) } : {}) })),
     work: runningWork(state),
@@ -186,7 +190,7 @@ export function realInfoDeps(state: () => DomainState, self?: { version: string;
   const runtimes = kept(() => runtimeStatuses().then((all) => all.map((r) => ({ id: r.id, state: r.state }))), SLOW_TTL_MS, now);
   const gh = kept(ghStatus, SLOW_TTL_MS, now);
   // A Plastic project's identity ("plastic:<rep>") stands where the origin does.
-  const origin = kept((root) => (isPlasticProject(root) ? headOf(runCm, root).then((h) => (h.rep ? plasticIdentity(h.rep) : undefined)) : git(root, ['remote', 'get-url', 'origin'], 5_000).then((s) => s.trim() || undefined)), SLOW_TTL_MS, now);
+  const origin = kept(async (root) => (await identityAt(runCm, root)) ?? git(root, ['remote', 'get-url', 'origin'], 5_000).then((s) => s.trim() || undefined), SLOW_TTL_MS, now);
   // Once, in the background: it never holds up an answer (the metadata waits 300 ms at most).
   let kind: KindFound | undefined;
   void detectKind(realKindReaders).then((k) => (kind = k), () => undefined);
@@ -203,6 +207,7 @@ export function realInfoDeps(state: () => DomainState, self?: { version: string;
     gh: () => gh(''),
     mcp: (folders) => ownerMcpEntries(folders),
     origin,
+    cm: hasCm,
     now,
   };
 }

@@ -44,7 +44,8 @@ export const MACHINE_API = {
   // Forget a device of yours (by id): cut off here at once, and on every other device of yours as they hear.
   'machines.forget': { args: z.tuple([deviceId]) },
   // On a computer (BLG-787): get the project at this git origin ready here (folder, clone, the tools it needs, its setup) → the run to follow.
-  'machines.ready.start': { args: z.tuple([z.string().trim().min(4).max(500).regex(/^[^\s-]\S*$/), z.string().trim().min(1).max(100).optional()]) },
+  // Arg 1: a git address, or a Plastic project's identity ("plastic:<rep>", spaces allowed: cm only, never a shell) with its branch in arg 3.
+  'machines.ready.start': { args: z.tuple([z.string().trim().min(4).max(500).regex(/^(?:[^\s-]\S*|plastic:[\p{L}\p{N}_ .@/:+-]{1,300})$/u), z.string().trim().min(1).max(100).optional(), z.object({ branch: z.string().min(1).max(250), codeOnly: z.boolean().optional() }).optional()]) },
   // How a run is going: each step, and what's missing when it waits on you.
   'machines.ready.status': { args: z.tuple([z.string().uuid()]) },
   // You said yes: install what's missing there (a user-level way first), then go on.

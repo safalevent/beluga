@@ -29,9 +29,18 @@ function partsOf(origin: string): { readonly host: string; readonly path: string
   return host && clean ? { host, path: clean } : undefined;
 }
 
+/**
+ * A Plastic project's identity ("plastic:<name>@<server>") as a key: the repository's name and its
+ * organisation, any case. Unity Cloud's "team@unity" and "team@cloud" are one organisation.
+ */
+function plasticKey(identity: string): string {
+  const rep = identity.trim().slice('plastic:'.length).toLowerCase();
+  const at = rep.indexOf('@');
+  return at < 0 ? `plastic:${rep}` : `plastic:${rep.slice(0, at)}@${rep.slice(at + 1).replace(/@(?:unity|cloud)$/, '')}`;
+}
+
 export function repoKey(origin: string): string | undefined {
-  // A Plastic project's identity ("plastic:<repository spec>") is its own key.
-  if (origin.trim().startsWith('plastic:')) return origin.trim();
+  if (origin.trim().startsWith('plastic:')) return plasticKey(origin);
   const p = partsOf(origin);
   return p ? `${p.host.toLowerCase()}/${p.path.toLowerCase()}` : undefined;
 }

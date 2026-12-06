@@ -22,7 +22,8 @@ import { findProjects, isMainCheckout, isPlasticProject } from '../workspaces/di
 import { cloneProject, createProject, defaultProjectsHome, initProject } from '../workspaces/new-project.js';
 import { sameRepo } from '../shared/repo-key.js';
 import { listMyReposHere } from '../workspaces/github-repos.js';
-import { isPlasticWorkspace } from '../workspaces/plastic.js';
+import { isPlasticWorkspace, runCm } from '../workspaces/plastic.js';
+import { identityAt } from '../workspaces/plastic-tasks.js';
 import { projectId } from '../workspaces/manager.js';
 import { SUGGEST_ALL, chooseProjectIcon, readProjectIcon, suggestProjects } from '../core/project-icons.js';
 import type { Args, Method } from './api.js';
@@ -507,6 +508,8 @@ export const HANDLERS = {
   'projects.origin': async (s, projectId) => {
     const root = rootOf(s, projectId);
     if (!root) return null;
+    const plastic = await identityAt(ctl(s)?.manager.cm ?? runCm, root);
+    if (plastic) return plastic;
     return (await git(root, ['remote', 'get-url', 'origin'], 5_000).catch(() => '')).trim() || null;
   },
   'projects.copyChoice': async (s, projectId) => {

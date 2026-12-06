@@ -56,6 +56,8 @@ function cmPath(): string {
 }
 
 export const runCm: CmRunner = (cwd, args, input, opts) => cmRunner(cmPath())(cwd, args, input, opts);
+/** Whether cm is installed here (not whether it's signed in). */
+export const hasCm = (): boolean => cmPath() !== 'cm';
 
 /** A cm runner for the program `bin`, `pre` before cm's own arguments (tests: node and a script standing in for cm). */
 export const cmRunner =

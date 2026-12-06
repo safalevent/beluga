@@ -65,6 +65,8 @@ export interface TeamDeps {
   readonly dir: string | null;
   /** A project's GitHub repository, from its origin remote. */
   readonly repoOf: (projectId: string) => Promise<GitHubRepo | undefined>;
+  /** A Plastic project's repository as a key and a name (none: not a Plastic project). */
+  readonly plasticOf?: (projectId: string) => Promise<{ readonly key: string; readonly label: string } | undefined>;
   readonly notify?: (e: NoticeEvent) => void;
   readonly toast?: (text: string, level: 'info' | 'success' | 'warn' | 'error') => void;
   /** Someone on a team of yours asked to be friends (BLG-510): shown like a friend request from a room. */
@@ -631,6 +633,10 @@ export class TeamBoards {
     for (const p of projects) {
       const repo = await this.deps.repoOf(p.id).catch(() => undefined);
       if (repo) next.set(p.id, { key: repoKey(repo), label: repoLabel(repo) });
+      else {
+        const plastic = await this.deps.plasticOf?.(p.id).catch(() => undefined);
+        if (plastic) next.set(p.id, plastic);
+      }
     }
     if (this.stopped) return;
     const same = next.size === this.repos.size && [...next].every(([id, r]) => this.repos.get(id)?.key === r.key);
