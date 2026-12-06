@@ -40,8 +40,8 @@ Add the folder in the Add projects sheet (`projects.add`). No git repository is 
 | Same, heavy project (1 GB or more, at least half of it art) | <b style="color:#4ade80">Plastic</b>, code only | "…code only: art files are left out, so Unity can't open a task folder. Full copies: Project Settings." |
 | `cm` not installed | <b style="color:#f87171">Not added</b> | "Install Unity Version Control (cm), then Add again. Or use git worktrees (a full git copy)." |
 | `cm` not signed in, or the server can't be reached | <b style="color:#f87171">Not added</b> | "Sign in to Unity Version Control, then Add again." |
-| `.plastic` and `.git` both there | <b style="color:#fbbf24">Git</b> | "Uses this folder's git. Plastic only: Project Settings." |
-| The owner picks Git worktrees | <b style="color:#fbbf24">Git</b>, kept outside the folder | "Git copy kept in Beluga's folder: first add reads every file." |
+| `.plastic` and `.git` both there | <b style="color:#fbbf24">Git</b> | "Tasks use this folder's git. To use Plastic instead, open Project Settings." |
+| The owner picks Git worktrees | <b style="color:#fbbf24">Git</b>, kept outside the folder | "…The first add takes a while." |
 
 The texts live in `addedLine` (`src/shared/copy-choice.ts`). Project Settings › General › **Tasks use** (`projects.setTasksUse`) switches between Plastic and Git worktrees. It is offered only for a project with no git remote (one shared through GitHub keeps its own `.git`), and refused while the project has tasks of the other kind, or while git's main has commits Plastic doesn't have. Switching back to Plastic puts the git copy aside (renamed, never deleted).
 
@@ -135,7 +135,7 @@ The code: `src/workspaces/plastic-tasks.ts` (identity, `openOnBranch`, `branchOn
 
 ## Git worktrees (the opt-in)
 
-Git for a Plastic workspace is kept outside it, in Beluga's folder (`src/workspaces/side-git.ts`); Beluga writes nothing into the workspace.
+Git for a Plastic workspace is kept outside it, in Beluga's folder (`src/workspaces/side-git.ts`). Adding the project writes no `.git`, no `.gitignore` and no `ignore.conf` line into the workspace, so nothing waits to be checked in. A chat in the main folder makes `.beluga/scratch/` there for its screenshots and logs; Plastic lists it as private until `.beluga` is in `ignore.conf`.
 
 - **Where:** `<Beluga's worktrees folder>/../git/<project id>`, listed as `gitDirs` in `projects.json`. Every git run in the project folder gets `GIT_DIR` and `GIT_WORK_TREE` (`gitEnv`, `src/workspaces/git.ts`).
 - **What git leaves out:** `.plastic/`, `.beluga/` and the rules in Plastic's `ignore.conf`.

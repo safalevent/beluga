@@ -3,6 +3,7 @@ import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { branchState, onPlastic } from '../src/core/branch-state.js';
 import { prefsFrom } from '../src/core/store.js';
 import { PrefsPatch } from '../src/ipc/api.js';
 import { BRANCH_PREFIX_RE, Settings } from '../src/shared/settings-schema.js';
@@ -10,6 +11,7 @@ import { isOwnBranch, WorkspaceManager } from '../src/workspaces/manager.js';
 import { plasticPrefix } from '../src/shared/naming.js';
 import { reviewBranchName } from '../src/workspaces/plastic.js';
 import { WorkspaceStore } from '../src/workspaces/store.js';
+import type { Project, Workspace } from '../src/workspaces/types.js';
 
 /** What new worktrees' branches start with is yours to pick (Settings › Workspaces), beluga/ until you do. */
 
@@ -67,6 +69,15 @@ describe('branch prefix', () => {
     mgr.branchPrefix = () => 'team/kayra/';
     expect(await mgr.freeBranchName(root, 'Fix login')).toBe('team-kayra-fix-login');
     expect(plasticPrefix('kayra-')).toBe('kayra-');
+  });
+
+  it('a project with a git remote and a .plastic folder keeps git’s names, and is never offered a Plastic review', () => {
+    const w: Workspace = { id: 'w1', projectRoot: '/r', projectId: 'p1', name: 'w', path: '/r/w', kind: 'worktree', createdAt: 0, branch: 'beluga/fix-login', base: 'main', external: false, status: { changed: 0, ahead: 2, behind: 0 } };
+    // main tracks a git host that isn't GitHub. The naming fields and new branches' prefix ask onPlastic too.
+    const project: Project = { id: 'p1', name: 'app', root: '/r', base: 'main', workspaces: [w], sync: { branch: 'main', upstream: 'origin/main', local: true, ahead: 0, behind: 0, onDefault: true, dirty: 0 }, plastic: { toCheckIn: 0, branch: '/main' } };
+    expect(onPlastic(project)).toBe(false);
+    expect(branchState({ projects: [project], gh: true, prs: {}, conflicts: {} }, w)!.steps.map((s) => s.id)).not.toContain('plastic_review');
+    expect(onPlastic({ plastic: project.plastic })).toBe(true);
   });
 
   it("renaming a worktree only renames Beluga's own branch", () => {

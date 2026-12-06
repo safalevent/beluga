@@ -391,6 +391,21 @@ describe('Plastic code reviews', () => {
       expect(at(ws({ status: { changed: 1, ahead: 0, behind: 0 } })).steps.map((s) => s.id)).not.toContain('plastic_review');
     });
 
+    it('the project’s “When a plan is ready” leads, and Commit leads while something is uncommitted', () => {
+      const steps = (w: Workspace) => {
+        const project: Project = { id: 'p1', name: 'game', root: '/r', base: 'main', workspaces: [w], plastic: { toCheckIn: 0, branch: '/main' }, scripts: { planDone: { do: 'agent', prompt: 'x'.repeat(500) } } };
+        return branchState({ projects: [project], gh: true, prs: {}, conflicts: {} }, w)!.steps;
+      };
+      const clean = steps(ws());
+      expect(clean.map((s) => s.id).slice(0, 2)).toEqual(['finish', 'merge']);
+      expect(clean[0]!.hint!.length).toBeLessThan(200);
+      expect(steps(ws({ status: { changed: 1, ahead: 2, behind: 0 } })).map((s) => s.id).slice(0, 2)).toEqual(['commit', 'finish']);
+      // A Plastic-mode task (no git) the same.
+      const task = { plasticTask: { rep: 'game@cloud', baseCs: 7 } } as Partial<Workspace>;
+      expect(steps(ws(task)).map((s) => s.id).slice(0, 2)).toEqual(['finish', 'merge']);
+      expect(steps(ws({ ...task, status: { changed: 1, ahead: 2, behind: 0 } })).map((s) => s.id).slice(0, 2)).toEqual(['commit', 'finish']);
+    });
+
     it('shows the review’s state, and Update first when commits aren’t in it', () => {
       expect(at(ws({ plasticReview: review() }))).toMatchObject({ kind: 'review', label: 'In review' });
       expect(at(ws({ plasticReview: review({ status: 'Reviewed' }) }))).toMatchObject({ kind: 'ready', tone: 'ok' });
