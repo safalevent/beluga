@@ -155,7 +155,8 @@ Git for a Plastic workspace is kept outside it, in Beluga's folder (`src/workspa
 
 ## Limits
 
-- Hidden in Plastic mode: Turns in the main folder. History shows nothing yet.
+- Hidden in Plastic mode: Turns in the main folder.
+- History lists changesets as a straight line per branch (no merge links), with no path search and no tags. Start a Worktree Here makes a task under the changeset's branch, at that changeset (`src/workspaces/history-plastic.ts`).
 - A plan leaves its branch and one per task in the Branch Explorer for good (Plastic keeps branches with changesets).
 - A plan's final merge into `P` that conflicts is refused with the files named: bring `P` into the plan's branch in the Plastic client, then merge again.
 - A task built on several unfinished tasks takes all of them, even one already in another (each merge-to of that one brings nothing).

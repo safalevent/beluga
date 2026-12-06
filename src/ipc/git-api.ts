@@ -8,7 +8,8 @@ import { z } from 'zod';
 
 const id = z.string().min(1).max(200);
 const name = z.string().max(200);
-const hash = z.string().regex(/^[0-9a-f]{4,64}$/i);
+// A git hash, or a Plastic changeset's number (git refuses a plain number as an unknown commit).
+const hash = z.string().regex(/^(?:[0-9a-f]{4,64}|\d{1,10})$/i);
 const LogOptions = z
   .object({
     branch: z.string().min(1).max(250).optional(),

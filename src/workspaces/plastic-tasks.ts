@@ -379,7 +379,7 @@ export function patchCounts(patch: string): Map<string, { added: number; removed
   return counts;
 }
 
-const DIFF_STATE: Readonly<Record<string, ChangedFile['state']>> = { A: 'added', C: 'modified', D: 'deleted', M: 'renamed' };
+export const DIFF_STATE: Readonly<Record<string, ChangedFile['state']>> = { A: 'added', C: 'modified', D: 'deleted', M: 'renamed' };
 
 /** The task's changesets, newest first, with their comments' first line. */
 async function commitsOf(cm: CmRunner, dir: string, branch: string): Promise<MergeCommit[]> {
@@ -593,7 +593,8 @@ export function withoutBinaries(patch: string): string {
     .map((part) => {
       if (!part.startsWith('diff -')) return part;
       const head = part.slice(0, part.indexOf('\n') + 1 || part.length);
-      return / --binary /.test(head) || part.includes('\0') || /^GIT binary patch$/m.test(part) ? `${head.trimEnd()}\n(a binary file: not shown)\n` : part;
+      // cm heads every file "diff -rauN --binary" (text too); a binary shows as raw bytes: NULs, or bytes that aren't UTF-8.
+      return part.includes('\0') || part.includes('�') || /^GIT binary patch$/m.test(part) ? `${head.trimEnd()}\n(a binary file: not shown)\n` : part;
     })
     .join('');
 }
