@@ -1,4 +1,4 @@
-import { onGitHub } from '../branch-state.js';
+import { onPlastic } from '../branch-state.js';
 import type { Action, AppState, Store } from '../store.js';
 import type { Issue, IssueStatus } from './model.js';
 
@@ -32,8 +32,9 @@ export function reviewPrFor(state: Pick<AppState, 'prefs' | 'projects' | 'prs' |
   const id = issue.carriedBy ?? issue.worktrees.at(-1);
   const ws = id ? state.projects.flatMap((p) => p.workspaces).find((w) => w.id === id) : undefined;
   if (!ws || ws.kind !== 'worktree' || !ws.branch || ws.archived) return undefined;
-  // No GitHub for its project (no remote, a Plastic project): it merges into main here, no PR to ask for.
-  if (!onGitHub(state, ws)) return undefined;
+  // A project shared on Plastic has no pull requests: Request Plastic Review is its way.
+  const project = state.projects.find((p) => p.id === ws.projectId);
+  if (project && onPlastic(project)) return undefined;
   // Its open PR is kept current by pushing; one closed by hand stays closed. After a merge (Continue After Merge) the next one is new.
   const pr = state.prs[ws.id];
   if (pr && pr.state !== 'MERGED') return undefined;

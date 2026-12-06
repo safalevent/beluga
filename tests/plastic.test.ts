@@ -1,13 +1,12 @@
 import { execFileSync } from 'node:child_process';
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { branchState, plasticOnly, pushMainStep } from '../src/core/branch-state.js';
 import { defaultLineOf } from '../packages/mac/src/views/project/home-model.js';
 import { isSyncMainCommand } from '../src/agent/sync-main.js';
-import { type CmRunner, PLASTIC_MARK, type PlasticReview, parseStatusHeader, plasticCheckin, plasticReviewStatus, plasticStatus, plasticUpdate, repSpecOf, requestPlasticReview, reviewBranchName, toCheckIn } from '../src/workspaces/plastic.js';
-import { initProject } from '../src/workspaces/new-project.js';
+import { type CmRunner, PLASTIC_MARK, type PlasticReview, parseStatusHeader, plasticCheckin, plasticReviewStatus, plasticStatus, plasticUpdate, repSpecOf, requestPlasticReview, reviewBranchName, toCheckIn, within } from '../src/workspaces/plastic.js';
 import { pushWords } from '../src/workspaces/push-main.js';
 import type { Project, ProjectSync, Workspace } from '../src/workspaces/types.js';
 
@@ -20,22 +19,18 @@ const git = (cwd: string, ...args: string[]): string => execFileSync('git', ['-c
 
 let repo: string;
 
-function commit(file: string, text: string | null): void {
-  if (text === null) rmSync(path.join(repo, file));
-  else writeFileSync(path.join(repo, file), text);
-  git(repo, 'add', '-A');
-  git(repo, 'commit', '-qm', `change ${file}`);
-}
+/** Main moves onto one of the template's branches (beforeAll), as if their commits were made on main here. */
+const advance = (branch: string): void => void git(repo, 'reset', '-q', '--hard', branch);
 
 /** The main folder's workspace, on /main at head. */
 const STATUS = '/main@game@cloud (cs:61 - head)\n';
 
 /** A fake cm: `answers` per subcommand (a function may change files, as cm update does). `status` answers `cm status` unless given. */
-function fakeCm(answers: Record<string, string | ((cwd: string, args: readonly string[]) => string) | Error>): { cm: CmRunner; calls: { args: readonly string[]; input?: string }[] } {
-  const calls: { args: readonly string[]; input?: string }[] = [];
+function fakeCm(answers: Record<string, string | ((cwd: string, args: readonly string[]) => string) | Error>): { cm: CmRunner; calls: { cwd: string; args: readonly string[]; input?: string }[] } {
+  const calls: { cwd: string; args: readonly string[]; input?: string }[] = [];
   const all: typeof answers = { status: STATUS, ...answers };
   const cm: CmRunner = async (cwd, args, input) => {
-    calls.push({ args, ...(input !== undefined ? { input } : {}) });
+    calls.push({ cwd, args, ...(input !== undefined ? { input } : {}) });
     const a = all[sub(args)];
     if (a instanceof Error) throw a;
     return typeof a === 'function' ? a(cwd, args) : (a ?? '');
@@ -58,11 +53,14 @@ const gluon = (dir: string, branch: Record<string, string>) => (_cwd: string, ar
   return '';
 };
 
+/** Commands that change a workspace: never run in the main folder for a review. */
+const WRITES = new Set(['undo', 'branch', 'switch', 'configure', 'checkout', 'checkin', 'update', 'merge']);
+
 /** Every file in the review workspace outside Plastic's own folder. */
 const filesIn = (dir: string): string[] =>
   readdirSync(dir, { recursive: true, encoding: 'utf8' }).map((f) => f.replaceAll('\\', '/')).filter((f) => !f.startsWith('.plastic') && statSync(path.join(dir, f)).isFile()).sort();
 
-/** Made once and copied for each test: git on Windows takes a tenth of a second a call. */
+/** Made once and copied for each test, with the commits tests make: git on Windows takes a tenth of a second a call. */
 let template: string;
 const M = '1\n2\n3\n4\n5\n6\n7\n8\n';
 beforeAll(() => {
@@ -71,6 +69,9 @@ beforeAll(() => {
   git(template, 'config', 'user.email', 't@t');
   git(template, 'config', 'user.name', 'T');
   git(template, 'config', 'core.autocrlf', 'false');
+  // No background gc after each commit (one git call more each time).
+  git(template, 'config', 'maintenance.auto', 'false');
+  git(template, 'config', 'gc.auto', '0');
   mkdirSync(path.join(template, '.plastic'));
   writeFileSync(path.join(template, '.gitignore'), '.plastic/\n');
   writeFileSync(path.join(template, 'a.txt'), 'one\n');
@@ -78,6 +79,28 @@ beforeAll(() => {
   writeFileSync(path.join(template, 'm.txt'), M);
   git(template, 'add', '-A');
   git(template, 'commit', '-qm', 'start');
+  const branch = (name: string, commits: readonly (readonly [file: string, text: string | null, subject?: string])[]): void => {
+    git(template, 'checkout', '-q', '-b', name, 'main');
+    for (const [file, text, subject] of commits) {
+      if (text === null) rmSync(path.join(template, file));
+      else {
+        mkdirSync(path.dirname(path.join(template, file)), { recursive: true });
+        writeFileSync(path.join(template, file), text);
+      }
+      git(template, 'add', '-A');
+      git(template, 'commit', '-qm', subject ?? `change ${file}`);
+    }
+  };
+  branch('a-two', [['a.txt', 'two\n']]);
+  branch('a-three', [['a.txt', 'three\n']]);
+  branch('abc', [['a.txt', 'two\n'], ['b.txt', 'new\n'], ['c.txt', null]]);
+  // The tasks the review tests check in.
+  branch('beluga/task', [['a.txt', 'two\n'], ['c.txt', null], ['sub/n.txt', 'new\n', 'Task work']]);
+  branch('beluga/old', [['m.txt', M.replace('2\n', 'two\n'), 'Task work']]);
+  branch('SCM-123', [['a.txt', 'two\n', 'Fix']]);
+  git(template, 'checkout', '-q', 'main');
+  // Plastic's mark where toCheckIn first puts it: on main.
+  git(template, 'update-ref', PLASTIC_MARK, 'main');
 });
 afterAll(() => rmSync(template, { recursive: true, force: true }));
 
@@ -97,28 +120,47 @@ describe('reading cm', () => {
 });
 
 describe('check in (Push main on a Plastic project)', () => {
-  it('checks in only the files main’s commits changed, with their subjects', async () => {
+  it('counts main’s commits since Plastic’s mark, which it first puts on main', async () => {
+    git(repo, 'update-ref', '-d', PLASTIC_MARK);
     expect(await toCheckIn(repo, 'main')).toBe(0);
-    commit('a.txt', 'two\n');
-    commit('b.txt', 'new\n');
-    commit('c.txt', null);
+    advance('abc');
     writeFileSync(path.join(repo, 'mine.txt'), 'being edited\n');
     expect(await toCheckIn(repo, 'main')).toBe(3);
+  });
+
+  it('checks in only the files main’s commits changed, with their subjects', async () => {
+    advance('abc');
+    writeFileSync(path.join(repo, 'mine.txt'), 'being edited\n');
     const { cm, calls } = fakeCm({ checkin: 'Created changeset cs:58@game@cloud' });
     const out = await plasticCheckin(repo, 'main', '/main', cm);
     expect(out).toMatchObject({ kind: 'pushed', commits: 3, upstream: 'Plastic /main as cs:58' });
     expect(pushWords(out).text).toMatch(/^Checked in 3 commits/);
     const sent = calls.find((c) => c.args[0] === 'checkin')!;
-    expect(sent.args.slice(0, 4)).toEqual(['checkin', '-', '--all', '--private']);
-    expect(sent.args[4]).toContain('change b.txt');
+    // A new file's new folder goes in with it.
+    expect(sent.args).toEqual(expect.arrayContaining(['checkin', '-', '--all', '--private', '--dependencies']));
+    expect(sent.args.find((a) => a.startsWith('-c='))).toContain('change b.txt');
     expect(sent.input!.split('\n').map((f) => path.basename(f)).sort()).toEqual(['a.txt', 'b.txt', 'c.txt']);
-    expect(git(repo, 'rev-parse', PLASTIC_MARK)).toBe(git(repo, 'rev-parse', 'main'));
+    const [mark, main] = git(repo, 'rev-parse', PLASTIC_MARK, 'main').split(/\r?\n/);
+    expect(mark).toBe(main);
     expect(await toCheckIn(repo, 'main')).toBe(0);
   });
 
+  it('sends a file name with letters outside English as an argument, never on stdin, where cm would drop it', async () => {
+    mkdirSync(path.join(repo, 'görev'));
+    writeFileSync(path.join(repo, 'görev', 'düzeltme.txt'), 'x\n');
+    writeFileSync(path.join(repo, 'plain.txt'), 'y\n');
+    git(repo, 'add', '-A');
+    git(repo, 'commit', '-qm', 'Names');
+    const { cm, calls } = fakeCm({ checkin: 'Created changeset cs:59@game@cloud' });
+    expect(await plasticCheckin(repo, 'main', '/main', cm)).toMatchObject({ kind: 'pushed' });
+    const sent = calls.find((c) => c.args[0] === 'checkin')!;
+    expect(sent.input).toBeUndefined();
+    expect(sent.args).not.toContain('-');
+    expect(sent.args).toEqual(expect.arrayContaining([path.join(repo, 'görev', 'düzeltme.txt'), path.join(repo, 'plain.txt')]));
+  });
+
   it('leaves files you are editing in the main folder alone', async () => {
-    await toCheckIn(repo, 'main');
-    commit('a.txt', 'two\n');
+    advance('a-two');
     writeFileSync(path.join(repo, 'a.txt'), 'three, not committed\n');
     const { cm, calls } = fakeCm({});
     expect(await plasticCheckin(repo, 'main', '/main', cm)).toMatchObject({ kind: 'dirty', files: ['a.txt'] });
@@ -126,17 +168,15 @@ describe('check in (Push main on a Plastic project)', () => {
   });
 
   it('hands newer changesets on the same files back as a conflict, and keeps the commits to check in', async () => {
-    await toCheckIn(repo, 'main');
-    commit('a.txt', 'two\n');
+    advance('a-two');
     const { cm } = fakeCm({ checkin: new Error('The workspace is not at the head of the branch. Please update first.') });
     expect(await plasticCheckin(repo, 'main', '/main', cm)).toMatchObject({ kind: 'conflict', files: ['a.txt'] });
     expect(await toCheckIn(repo, 'main')).toBe(1);
   });
 
   it('never checks in while the main folder’s workspace is on another Plastic branch', async () => {
-    await toCheckIn(repo, 'main');
     git(repo, 'config', 'beluga.plasticBranch', '/main');
-    commit('a.txt', 'three\n');
+    advance('a-three');
     const moved = fakeCm({ status: '/main/spike@game@cloud (cs:70 - head)\n' });
     expect(await plasticCheckin(repo, 'main', '/main/spike', moved.cm)).toMatchObject({ kind: 'rejected', message: expect.stringMatching(/on \/main\/spike, not \/main/) });
     expect(moved.calls.map((c) => c.args[0])).not.toContain('checkin');
@@ -144,22 +184,19 @@ describe('check in (Push main on a Plastic project)', () => {
   });
 
   it('never checks in while the main folder’s workspace is on a changeset, not a branch', async () => {
-    await toCheckIn(repo, 'main');
-    commit('a.txt', 'three\n');
+    advance('a-three');
     const onChangeset = fakeCm({ status: 'cs:50@game@cloud (head:51)\n' });
     expect(await plasticCheckin(repo, 'main', undefined, onChangeset.cm)).toMatchObject({ kind: 'rejected', message: expect.stringMatching(/isn’t on a branch/) });
     expect(onChangeset.calls.map((c) => c.args[0])).not.toContain('checkin');
   });
 
   it('has nothing to check in when main matches Plastic', async () => {
-    await toCheckIn(repo, 'main');
     expect(await plasticCheckin(repo, 'main', '/main', fakeCm({}).cm)).toMatchObject({ kind: 'nothing' });
   });
 });
 
 describe('update (Update main on a Plastic project)', () => {
   it('commits what cm update brought in on main', async () => {
-    await toCheckIn(repo, 'main');
     const { cm } = fakeCm({ update: (cwd) => (writeFileSync(path.join(cwd, 'a.txt'), 'from a teammate\n'), 'Updated to cs:60') });
     expect(await plasticUpdate(repo, 'main', '/main', cm)).toMatchObject({ kind: 'updated', commits: 1, upstream: 'Plastic /main' });
     expect(git(repo, 'log', '-1', '--format=%s')).toBe('Update from Plastic /main (cs:60)');
@@ -168,13 +205,11 @@ describe('update (Update main on a Plastic project)', () => {
   });
 
   it('says up to date when nothing came in', async () => {
-    await toCheckIn(repo, 'main');
     expect(await plasticUpdate(repo, 'main', '/main', fakeCm({ update: '' }).cm)).toMatchObject({ kind: 'up_to_date' });
   });
 
   it('asks to check in first, and never updates over uncommitted changes', async () => {
-    await toCheckIn(repo, 'main');
-    commit('a.txt', 'two\n');
+    advance('a-two');
     const first = fakeCm({});
     expect(await plasticUpdate(repo, 'main', '/main', first.cm)).toMatchObject({ kind: 'failed', message: expect.stringMatching(/check it in first/) });
     git(repo, 'update-ref', PLASTIC_MARK, 'main');
@@ -193,9 +228,8 @@ describe('update (Update main on a Plastic project)', () => {
         },
       }).cm;
     const pending = async (): Promise<void> => {
-      await toCheckIn(repo, 'main');
       git(repo, 'config', 'beluga.plasticBranch', '/main');
-      commit('a.txt', 'two\n');
+      advance('a-two');
     };
 
     it('moves it when nothing is listed', async () => {
@@ -246,26 +280,24 @@ describe('the rest of Beluga on a Plastic project', () => {
     expect(isSyncMainCommand('cm checkin a.txt --all -c "fix"', scope)).toBe(true);
     expect(isSyncMainCommand('git commit -m "Update from Plastic" -- a.txt', scope)).toBe(true);
     expect(isSyncMainCommand('cm undo a.txt', scope)).toBe(false);
+    // Never everything pending: your own edits in the main folder stay out of git and Plastic.
+    expect(isSyncMainCommand('cm checkin --all --private -c "fix"', scope)).toBe(false);
+    expect(isSyncMainCommand('cm checkin . --all', scope)).toBe(false);
+    expect(isSyncMainCommand('cm checkin - --all', scope)).toBe(false);
+    expect(isSyncMainCommand('cm merge br:/main/x', scope)).toBe(false);
+    expect(isSyncMainCommand('git add a.txt b.txt', scope)).toBe(true);
+    expect(isSyncMainCommand('git add -A', scope)).toBe(false);
+    expect(isSyncMainCommand('git add .', scope)).toBe(false);
+    expect(isSyncMainCommand('git add -A', { branch: 'main', upstream: 'origin/main' })).toBe(true);
     expect(isSyncMainCommand('cm update', { branch: 'main', upstream: 'origin/main' })).toBe(false);
   });
 
-  it('sets up git in a Plastic workspace with each ignoring the other', async () => {
-    const dir = realpathSync(mkdtempSync(path.join(os.tmpdir(), 'beluga-plastic-init-')));
-    mkdirSync(path.join(dir, '.plastic'));
-    writeFileSync(path.join(dir, '.plastic', 'plastic.workspace'), 'game\n');
-    writeFileSync(path.join(dir, 'Main.cs'), 'class Main {}\n');
-    await initProject(dir);
-    expect(readFileSync(path.join(dir, '.gitignore'), 'utf8')).toContain('.plastic/');
-    expect(readFileSync(path.join(dir, 'ignore.conf'), 'utf8')).toMatch(/^\.git$/m);
-    expect(git(dir, 'ls-files')).not.toContain('.plastic');
-    expect(existsSync(path.join(dir, '.git'))).toBe(true);
-  });
 });
 
 describe('Plastic code reviews', () => {
   it('names the review branch and reads the repository from cm status', () => {
-    expect(reviewBranchName('/main', 'beluga/b2-5 plastic')).toBe('/main/beluga-b2-5-plastic');
-    // Names B2-3 or a person may choose: any language, Plastic-style, or nothing usable.
+    expect(reviewBranchName('/main', 'beluga/abc-5 plastic')).toBe('/main/beluga-abc-5-plastic');
+    // Names a task or a person may choose: any language, Plastic-style, or nothing usable.
     expect(reviewBranchName('/main', 'görev/düzeltme')).toBe('/main/görev-düzeltme');
     expect(reviewBranchName('/main/', 'SCM-123')).toBe('/main/SCM-123');
     expect(reviewBranchName('/main', '//')).toBe('/main/beluga-review');
@@ -277,13 +309,8 @@ describe('Plastic code reviews', () => {
 
   it('checks a worktree’s changes in to its own branch in a second workspace and opens a review, leaving the worktree alone', async () => {
     const wt = path.join(repo, '..', `${path.basename(repo)}-wt`);
-    git(repo, 'worktree', 'add', '-q', '-b', 'beluga/task', wt);
-    writeFileSync(path.join(wt, 'a.txt'), 'two\n');
-    rmSync(path.join(wt, 'c.txt'));
-    mkdirSync(path.join(wt, 'sub'));
-    writeFileSync(path.join(wt, 'sub', 'n.txt'), 'new\n');
-    git(wt, 'add', '-A');
-    git(wt, 'commit', '-qm', 'Task work');
+    // Its task (beforeAll): a.txt changed, c.txt gone, sub/n.txt new, "Task work" last.
+    git(repo, 'worktree', 'add', '-q', wt, 'beluga/task');
     const dir = path.join(repo, '..', `${path.basename(repo)}-review`);
     // The branch on Plastic: far more than the review changes (a Unity project's assets).
     const onPlastic = { 'a.txt': 'one\n', 'c.txt': 'gone soon\n', 'm.txt': M, 'Assets/big.png': 'x'.repeat(1000) };
@@ -301,7 +328,10 @@ describe('Plastic code reviews', () => {
     const opts = { root: repo, ws: wt, gitBranch: 'beluga/task', into: 'main', title: 'Task work', dir };
     const out = await requestPlasticReview(opts, cm);
     expect(out).toMatchObject({ kind: 'opened', review: { id: 12, branch: '/main/beluga-task', changeset: 70, status: 'Under review' } });
-    expect(calls.map((c) => sub(c.args))).toEqual(['status', 'workspace', 'undo', 'status', 'branch', 'switch', 'checkout', 'checkin', 'codereview']);
+    // The main folder is only asked; the check-in goes to the review's own new branch, after the switch to it.
+    expect(calls.filter((c) => c.cwd === repo).every((c) => !WRITES.has(sub(c.args)))).toBe(true);
+    expect(calls.find((c) => sub(c.args) === 'switch')!.args[2]).toBe(calls.find((c) => sub(c.args) === 'branch')!.args[2]);
+    expect(calls.findIndex((c) => sub(c.args) === 'switch')).toBeLessThan(calls.findIndex((c) => sub(c.args) === 'checkin'));
     // Files are checked out before the patch (a same-size edit can look unchanged to Plastic); a new one can't be.
     expect(calls.find((c) => sub(c.args) === 'checkout')?.args).toEqual(['partial', 'checkout', path.join(dir, 'a.txt'), path.join(dir, 'c.txt'), '--ignorefailed']);
     // Only the files the review changes are in its workspace.
@@ -321,7 +351,8 @@ describe('Plastic code reviews', () => {
     calls.length = 0;
     const again = await requestPlasticReview({ ...opts, review: out.review }, cm);
     expect(again).toMatchObject({ kind: 'updated', review: { id: 12, head: git(wt, 'rev-parse', 'HEAD') } });
-    expect(calls.map((c) => sub(c.args))).toEqual(['status', 'undo', 'status', 'switch', 'checkout', 'checkin']);
+    // An update makes no new branch.
+    expect(calls.some((c) => sub(c.args) === 'branch')).toBe(false);
     expect(existsSync(path.dirname(leftover))).toBe(false);
     expect(existsSync(outside)).toBe(true);
     // The update loads only what changed since the last check-in.
@@ -331,9 +362,8 @@ describe('Plastic code reviews', () => {
 
   it('never undoes what is newer on Plastic /main than the worktree’s base, and refuses when the same lines changed', async () => {
     const wt = path.join(repo, '..', `${path.basename(repo)}-wt3`);
-    git(repo, 'worktree', 'add', '-q', '-b', 'beluga/old', wt);
-    writeFileSync(path.join(wt, 'm.txt'), M.replace('2\n', 'two\n'));
-    git(wt, 'commit', '-qam', 'Task work');
+    // Its task (beforeAll) changed line 2 of m.txt.
+    git(repo, 'worktree', 'add', '-q', wt, 'beluga/old');
     const dir = path.join(repo, '..', `${path.basename(repo)}-review3`);
     mkdirSync(path.join(dir, '.plastic'), { recursive: true });
     const review = (teammate: string) => {
@@ -352,13 +382,11 @@ describe('Plastic code reviews', () => {
 
   it('never checks in onto a Plastic branch that already exists: a new review gets a name of its own', async () => {
     const wt = path.join(repo, '..', `${path.basename(repo)}-wt2`);
-    git(repo, 'worktree', 'add', '-q', '-b', 'SCM-123', wt);
-    writeFileSync(path.join(wt, 'a.txt'), 'two\n');
-    git(wt, 'commit', '-qam', 'Fix');
+    git(repo, 'worktree', 'add', '-q', wt, 'SCM-123');
     const dir = path.join(repo, '..', `${path.basename(repo)}-review2`);
     mkdirSync(path.join(dir, '.plastic'), { recursive: true });
     writeFileSync(path.join(dir, 'a.txt'), 'one\n');
-    const taken =new Set(['br:/main/SCM-123', 'br:/main/SCM-123-2']);
+    const taken = new Set(['br:/main/SCM-123', 'br:/main/SCM-123-2']);
     const { cm, calls } = fakeCm({ status: STATUS, checkin: 'Created changeset cs:71@game@cloud\n', codereview: '13\n' });
     const picky: CmRunner = async (cwd, args, input) => {
       if (args[0] === 'branch' && taken.has(args[2] ?? '')) throw new Error(`The branch ${args[2]} already exists`);
@@ -414,5 +442,21 @@ describe('Plastic code reviews', () => {
       expect([behind.kind, behind.steps[0]?.label]).toEqual(['not_pushed', 'Update Plastic Review']);
       expect(at(ws({ plasticReview: review(), status: { changed: 0, ahead: 2, behind: 0, landed: true } })).kind).toBe('merged');
     });
+  });
+});
+
+describe('a Plastic project moved onto another disk, its old path a link', () => {
+  it('reads the paths cm gives by the real place as inside the project, and nothing outside it', () => {
+    const base = realpathSync(mkdtempSync(path.join(os.tmpdir(), 'beluga-plastic-moved-')));
+    const real = path.join(base, 'drive', 'game');
+    mkdirSync(path.join(real, 'Assets'), { recursive: true });
+    const link = path.join(base, 'game');
+    symlinkSync(real, link, 'junction');
+    const inside = within(link);
+    expect(inside(path.join(real, 'Assets', 'a.cs'))).toBe(path.join('Assets', 'a.cs'));
+    expect(inside(path.join(link, 'Assets', 'a.cs'))).toBe(path.join('Assets', 'a.cs'));
+    expect(inside(path.join(base, 'drive', 'other', 'b.cs'))).toBeUndefined();
+    expect(inside(real)).toBeUndefined();
+    rmSync(base, { recursive: true, force: true });
   });
 });

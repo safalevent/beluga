@@ -3,7 +3,7 @@ import { needBoard } from './board/registry.js';
 import type { Session } from './session.js';
 
 /**
- * A worktree's Finish step (B2-11): the project's "When a plan is ready" choice (beluga.json planDone),
+ * A worktree's Finish step: the project's "When a plan is ready" choice (beluga.json planDone),
  * done for this one worktree. "Move its tasks" moves the board tasks it does; "Ask the agent" sends the
  * project's steps to its conversation. A pull request or a merge here have their own steps.
  */

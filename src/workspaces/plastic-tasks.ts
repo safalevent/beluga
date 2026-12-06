@@ -8,7 +8,7 @@ import { type CloneResult, leaveOut } from './clone-tree.js';
 import { isPlasticProject } from './discovery.js';
 import type { MergeCommit, MergePreview } from './merge-preview.js';
 import type { UpdateOutcome } from './sync.js';
-import { ALREADY_EXISTS, type CmRunner, checkedInAs, parseStatusHeader, repSpecOf, reviewBranchName, reviewIdOf, within } from './plastic.js';
+import { ALREADY_EXISTS, CM_TOO_MUCH, type CmRunner, checkedInAs, parseStatusHeader, repSpecOf, reviewBranchName, reviewIdOf, within } from './plastic.js';
 
 /** `fn` over `items`, at most `n` at once, the results in `items`' order. */
 export async function mapLimit<T, R>(items: readonly T[], n: number, fn: (item: T) => Promise<R>): Promise<R[]> {
@@ -82,7 +82,7 @@ export const repOfIdentity = (remote: string | undefined): string | undefined =>
 
 /**
  * A Plastic branch name that can travel to another computer: "/main/beluga-x". cm takes names with
- * spaces, but `cm status --header` can't be read back for them (spike 2, item 8).
+ * spaces, but `cm status --header` can't be read back for them.
  */
 export const shareableBranch = (name: string): boolean => /^\/[\p{L}\p{N}_.-]+(?:\/[\p{L}\p{N}_.-]+)*$/u.test(name) && !name.includes('..') && name.length <= 250;
 export const branchWithSpace = (name: string): string => `Plastic branch ${name} can’t go to another computer: its name has a space or a sign Beluga can’t read back. Rename it in Plastic first`;
@@ -115,7 +115,7 @@ export async function branchHasReview(cm: CmRunner, dir: string, branch: string)
 
 /**
  * Give a branch a new last level (`cm branch rename`; a workspace on it follows the new name, and
- * so does a later review: spike 3, E1). "-2", "-3" when the name is taken. → its full name now.
+ * so does a later review). "-2", "-3" when the name is taken. → its full name now.
  */
 export async function renameTaskBranch(cm: CmRunner, dir: string, branch: string, last: string): Promise<string> {
   for (let n = 1; ; n++) {
@@ -198,7 +198,7 @@ async function openWorkspace(cm: CmRunner, o: { readonly dir: string; readonly n
 export type FolderCloner = (from: string, to: string, entries: readonly string[]) => Promise<CloneResult>;
 
 /**
- * A workspace at `dir` on `branch`, made from a copy-on-write copy of the main folder (B2-27; checked
+ * A workspace at `dir` on `branch`, made from a copy-on-write copy of the main folder (checked
  * with cm 11): everything but `.plastic` and `.beluga` is copied, a new workspace is made in place
  * (its own name and ID), and the switch keeps each file that is what the branch has, downloads the
  * rest and renames what was there to "<name>.private.N". Those, and the main folder's own new files,
@@ -264,7 +264,7 @@ export interface ForkPoint {
  * fails takes back the ones before it. `instant`: its folder is a copy-on-write copy of the main
  * folder (cloneWorkspace); when that can't be made it is a normal workspace, `codeOnly` or not.
  */
-export async function createTask(cm: CmRunner, o: { readonly root: string; readonly dir: string; readonly name: string; readonly title: string; readonly workspace: string; readonly codeOnly: boolean; readonly from?: ForkPoint; readonly on?: string; readonly instant?: FolderCloner }): Promise<MadeTask> {
+export async function createTask(cm: CmRunner, o: { readonly root: string; readonly dir: string; readonly name: string; readonly title: string; readonly workspace: string; readonly codeOnly: boolean; readonly from?: ForkPoint; readonly on?: string; readonly instant?: FolderCloner; readonly timeoutMs?: number }): Promise<MadeTask> {
   const head: PlasticHead = o.from ? { branch: o.from.base, changeset: o.from.baseCs, rep: o.from.rep } : o.on ? { ...(await headOf(cm, o.root)), branch: o.on } : await headOf(cm, o.root);
   if (!head.branch) throw new Error(ON_CHANGESET);
   if (!head.rep) throw new Error('Couldn’t read the Plastic repository from cm status');
@@ -283,7 +283,7 @@ export async function createTask(cm: CmRunner, o: { readonly root: string; reado
       if (made) branch = name;
     }
     const notInstant = o.instant ? await cloneWorkspace(cm, { source: o.root, dir: o.dir, name: o.workspace, rep: head.rep, branch, clone: o.instant }) : undefined;
-    if (!o.instant || notInstant !== undefined) await openWorkspace(cm, { dir: o.dir, name: o.workspace, rep: head.rep, branch, codeOnly: o.codeOnly });
+    if (!o.instant || notInstant !== undefined) await openWorkspace(cm, { dir: o.dir, name: o.workspace, rep: head.rep, branch, codeOnly: o.codeOnly, ...(o.timeoutMs ? { timeoutMs: o.timeoutMs } : {}) });
     const at = o.from ? undefined : parseStatusHeader(await cm(o.dir, ['status', '--header'])).changeset;
     return { branch, base: head.branch, baseCs: at ?? head.changeset ?? 0, rep: head.rep, ...(o.instant ? (notInstant === undefined ? { instant: true as const } : { notInstant }) : {}) };
   } catch (err) {
@@ -295,8 +295,7 @@ export async function createTask(cm: CmRunner, o: { readonly root: string; reado
 }
 
 /** A task's folder again, on its branch (Restore). */
-export const reopenTask = (cm: CmRunner, o: { readonly dir: string; readonly workspace: string; readonly rep: string; readonly branch: string; readonly codeOnly: boolean }): Promise<void> =>
-  openWorkspace(cm, { dir: o.dir, name: o.workspace, rep: o.rep, branch: o.branch, codeOnly: o.codeOnly });
+export const reopenTask = (cm: CmRunner, o: { readonly dir: string; readonly workspace: string; readonly rep: string; readonly branch: string; readonly codeOnly: boolean; readonly timeoutMs?: number }): Promise<void> => openWorkspace(cm, { ...o, name: o.workspace });
 
 /**
  * A folder on a branch the server has already, made by someone else or on another computer (a
@@ -313,7 +312,7 @@ export async function openOnBranch(cm: CmRunner, o: { readonly dir: string; read
   }
 }
 
-/** cm's answer for a repository this sign-in can't read (spike 2, item 7). */
+/** cm's answer for a repository this sign-in can't read. */
 export const NO_ACCESS = /repository couldn['’]t be found|handle is invalid/i;
 
 /** Archive: the folder goes, the branch and its changesets stay in Plastic. Refused while something isn't checked in. */
@@ -583,6 +582,8 @@ export const PENDING_CONFLICTS = /There are pending file conflicts/i;
 const BOTH_CHANGED = /^The file (.+?) needs to be merged from cs:(\d+) to cs:(\d+) base cs:(\d+)/gm;
 /** A merge-to never takes longer than this: past it, cm is stopped. */
 export const MERGE_MS = 10 * 60_000;
+/** How long downloading `bytes` into a workspace may take: MERGE_MS, or longer for a heavy one (1 MB a second), so a slow link still finishes. */
+export const downloadMs = (bytes: number): number => Math.max(MERGE_MS, Math.ceil(bytes / 1000));
 
 interface BothChanged {
   readonly file: string;
@@ -590,6 +591,26 @@ interface BothChanged {
   readonly dst: number;
   readonly base: number;
 }
+/**
+ * A change only the source made, as cm 11 says it: "The file /a.cs#cs:8 was modified on source and will
+ * replace the destination version", "The item /b.txt#cs:1 has been deleted on source and will be deleted as result of the merge".
+ */
+const ONE_SIDED = / on source and will (?:be |replace )/;
+const BOTH_CHANGED_LINE = new RegExp(BOTH_CHANGED.source, 'm');
+/**
+ * What a merge names that is neither one side's change nor a file both changed (a change against a
+ * delete, a move against a delete, two new files at one path, a directory conflict): what each side
+ * wants isn't known here, so Beluga never settles it. → the path, or the line when it names none.
+ */
+const unsettled = (out: string): string[] => {
+  const lines = out.split(/\r?\n/);
+  return lines
+    .map((l, i) => ({ l, next: lines[i + 1] ?? '' }))
+    .filter(({ l }) => (/^The (file|item|directory) /.test(l) || /conflict|evil twin/i.test(l)) && !ONE_SIDED.test(l) && !BOTH_CHANGED_LINE.test(l) && !PENDING_CONFLICTS.test(l))
+    .map(({ l, next }) => (/^The (?:file|item|directory) (\S+?)(?:#cs:\d+)?\s/.exec(l)?.[1] ?? CONFLICT_SOURCE.exec(next)?.[1])?.replace(/^\//, '') ?? l.trim());
+};
+/** The line under cm 11's "Delete/Change conflict:" and the like: "	Source: Deleted /a.txt", "	Source: Moved from /a to /b". */
+const CONFLICT_SOURCE = /^\s*Source: \w+(?: from)? (\/.+?)(?: to \/.*)?\s*$/;
 const bothChanged = (out: string): BothChanged[] => [...out.matchAll(BOTH_CHANGED)].map((m) => ({ file: m[1]!.replace(/^\//, ''), src: Number(m[2]), dst: Number(m[3]), base: Number(m[4]) }));
 const isBinary = (text: string | undefined): boolean => text?.includes('\0') ?? false;
 // shortcut: cm's output comes back as UTF-8 text, so a server-side file that isn't UTF-8 shows only as U+FFFD; read cm cat as bytes if that misses real files.
@@ -648,8 +669,6 @@ export async function taskMergePreview(cm: CmRunner, t: TaskRef & { readonly int
 export const REVIEW_PATCH = path.join('.beluga', 'review', 'change.patch');
 /** The most of a change the agent reviews (binaries left out); over it, the review is a hold. */
 export const PATCH_CAP = 1_500_000;
-// shortcut: cm writes binaries raw, and the patch is read whole; a task with more than this of art is "too big" even if its code is small. Stream it if that bites.
-const RAW_CAP = 64 * 1024 * 1024;
 
 /** A patch with each binary file's part cut to its header (cm writes their bytes raw). */
 export function withoutBinaries(patch: string): string {
@@ -658,8 +677,9 @@ export function withoutBinaries(patch: string): string {
     .map((part) => {
       if (!part.startsWith('diff -')) return part;
       const head = part.slice(0, part.indexOf('\n') + 1 || part.length);
-      // cm heads every file "diff -rauN --binary" (text too); a binary shows as raw bytes: NULs, or bytes that aren't UTF-8.
-      return part.includes('\0') || part.includes('�') || /^GIT binary patch$/m.test(part) ? `${head.trimEnd()}\n(a binary file: not shown)\n` : part;
+      // cm heads every file "diff -rauN --binary" (text too); a binary shows as raw bytes. A NUL tells it, as git tells one;
+      // a U+FFFD doesn't: a text file can hold one.
+      return part.includes('\0') || /^GIT binary patch$/m.test(part) ? `${head.trimEnd()}\n(a binary file: not shown)\n` : part;
     })
     .join('');
 }
@@ -671,16 +691,15 @@ export function withoutBinaries(patch: string): string {
  */
 export async function writeTaskPatch(cm: CmRunner, dir: string, branch: string): Promise<{ readonly file: string } | { readonly tooBig: true }> {
   const file = path.join(dir, REVIEW_PATCH);
+  // Read from cm's output, never its --output file: cm writes binaries raw, and past CM_OUTPUT_CAP it is stopped.
+  // shortcut: binaries count toward that cap, so a task with more art than it is too big even if its code is small; patch only its text files if that bites.
+  const raw = await cm(dir, ['patch', `br:${branch}`, '--integration']).catch((err: unknown) => {
+    if (err instanceof Error && err.message === CM_TOO_MUCH) return undefined;
+    throw err;
+  });
+  const text = raw === undefined ? undefined : withoutBinaries(raw);
+  if (text === undefined || Buffer.byteLength(text) > PATCH_CAP) return (rmSync(file, { force: true }), { tooBig: true });
   mkdirSync(path.dirname(file), { recursive: true });
-  // An old one is never read as this one's (spike B5: --output may or may not overwrite).
-  rmSync(file, { force: true });
-  await cm(dir, ['patch', `br:${branch}`, '--integration', `--output=${file}`]);
-  // Nothing on the branch yet: cm may write nothing.
-  if (!existsSync(file)) writeFileSync(file, '');
-  const tooBig = (): { readonly tooBig: true } => (rmSync(file, { force: true }), { tooBig: true });
-  if ((await stat(file)).size > RAW_CAP) return tooBig();
-  const text = withoutBinaries(readFileSync(file, 'utf8'));
-  if (Buffer.byteLength(text) > PATCH_CAP) return tooBig();
   writeFileSync(file, text);
   return { file };
 }
@@ -707,6 +726,9 @@ export async function mergeTask(cm: CmRunner, t: Pick<TaskRef, 'dir' | 'branch'>
  */
 export async function bringIntoTask(cm: CmRunner, t: Pick<TaskRef, 'dir' | 'branch' | 'rep'> & { readonly from: string }): Promise<{ readonly conflicts: readonly string[]; readonly baseCs?: number }> {
   const preview = await cm(t.dir, ['merge', `br:${t.from}`], undefined, { timeoutMs: MERGE_MS });
+  const cantSettle = (odd: readonly string[]): Error => new Error(`${odd.slice(0, 3).join(', ')}${odd.length > 3 ? ` and ${odd.length - 3} more` : ''} changed on one of ${t.branch} and ${t.from} and moved or deleted on the other: merge ${t.from} into ${t.branch} in the Plastic client`);
+  if (unsettled(preview).length) throw cantSettle(unsettled(preview));
+  // A code-only folder takes part too: cm loads the cloaked art it merges, and the check-in carries it (checked with cm 11).
   const both = bothChanged(preview);
   const binary = (
     await mapLimit(both, AT_ONCE, async (b) => {
@@ -720,6 +742,11 @@ export async function bringIntoTask(cm: CmRunner, t: Pick<TaskRef, 'dir' | 'bran
   if (PENDING_CONFLICTS.test(out)) {
     await cm(t.dir, ['undo', '.', '-r']).catch(() => undefined);
     throw new Error(`Plastic couldn’t merge ${t.from} into ${t.branch} by itself (${lastLine(out)}): merge it in the Plastic client`);
+  }
+  // A change or move against a delete stops cm 11 with an error, --keepdestination or not; anything else odd it would settle with the task's side, so it's never kept that way.
+  if (unsettled(out).length) {
+    await cm(t.dir, ['undo', '.', '-r']).catch(() => undefined);
+    throw cantSettle(unsettled(out));
   }
   // Every side read first: a file Beluga can't merge as text (deleted here, unreadable, not text) is never kept as one side only.
   const sides: Array<{ readonly rel: string; readonly file: string; readonly base: string; readonly ours: string; readonly theirs: string }> = [];
@@ -749,7 +776,8 @@ export async function bringIntoTask(cm: CmRunner, t: Pick<TaskRef, 'dir' | 'bran
 
 /**
  * Merge `branches` into `branch` on the server, one merge-to each (one that's in already brings
- * nothing). A conflict is brought into a code-only workspace on `branch` at `dir`, with Beluga's own
+ * nothing). A conflict is brought into a full workspace on `branch` at `dir` (a cloaked one may not
+ * carry the merged branch's art into the merge), with Beluga's own
  * markers (bringIntoTask), and left there to fix. Safe to run again: once no markers are left, it's
  * checked in (Plastic records the merge) and the rest go on. Both sides changing a file that isn't
  * text throws: the Plastic client merges those. The workspace goes once they're all in.
@@ -770,7 +798,7 @@ export async function combineOnPlastic(cm: CmRunner, o: { readonly root: string;
     rep ??= (await headOf(cm, o.root)).rep;
     if (!rep) throw new Error('Couldn’t read the Plastic repository from cm status');
     if (open()) await cm(o.dir, ['update']);
-    else await openWorkspace(cm, { dir: o.dir, name: o.workspace, rep, branch: o.branch, codeOnly: true });
+    else await openWorkspace(cm, { dir: o.dir, name: o.workspace, rep, branch: o.branch, codeOnly: false });
     const out = await bringIntoTask(cm, { dir: o.dir, branch: o.branch, rep, from: b });
     if (out.conflicts.length) {
       writeFileSync(note, b);
@@ -783,8 +811,8 @@ export async function combineOnPlastic(cm: CmRunner, o: { readonly root: string;
   return { ok: true, branch: o.branch };
 }
 
-/** cm 11's `cm update` reaching a file you changed that also changed on the server: it waits there for good (spike 2). */
-const NOT_MERGED = /^Not merged file/m;
+/** cm 11's `cm update` reaching a file you changed that also changed on the server: it waits there for good. */
+export const NOT_MERGED = /^Not merged file/m;
 
 /**
  * Update main for a Plastic project: `cm update` in the main folder, your changes left in place.

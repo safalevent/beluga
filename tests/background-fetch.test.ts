@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { compile, lookup } from '../packages/mac/src/i18n/match.js';
 import { FETCH_EVERY_DEFAULT, fetchEveryMinutes, fetchEveryWords, fetchNowTip } from '../src/shared/background-fetch.js';
 import { Settings } from '../src/shared/settings-schema.js';
+import { waitFor } from './helpers.js';
 import { PrefsPatch } from '../src/ipc/api.js';
 
 /**
@@ -28,12 +29,14 @@ const MIN = 60_000;
 const T0 = Date.UTC(2026, 10, 12);
 const project = { id: 'p1', root: '/code/app', base: 'origin/main', sync: { upstream: 'origin/main', remote: 'origin' } };
 
-function make(opts: { every?: () => number; saving?: () => boolean } = {}) {
+function make(opts: { every?: () => number; saving?: () => boolean; list?: ReadonlyArray<{ readonly id: string }>; checkPlastic?: () => Promise<unknown> } = {}) {
   let now = T0;
+  const list = opts.list ?? [project];
   const sync = new MainSync({
     manager: {
-      list: [project],
-      repoProject: () => project,
+      list,
+      repoProject: (id: string) => list.find((p) => p.id === id),
+      ...(opts.checkPlastic ? { checkPlastic: opts.checkPlastic } : {}),
       setFetchState: () => undefined,
       learnRemoteDefault: () => undefined,
       remoteOf: async () => undefined,
@@ -97,6 +100,13 @@ describe('background fetches (#479)', () => {
     at(91);
     await sync.backgroundPass();
     expect(fetched).toHaveLength(3);
+  });
+
+  it('a Plastic server that never answers doesn’t hold up a git project’s fetch', async () => {
+    const plastic = { id: 'p2', root: '/code/game', base: '/main', plastic: { native: true }, workspaces: [] };
+    const { sync } = make({ list: [plastic, project], checkPlastic: () => new Promise(() => undefined) });
+    void sync.backgroundPass();
+    await waitFor(() => fetched.includes(project.root));
   });
 
   it('a new choice applies at the next look, with no restart', async () => {

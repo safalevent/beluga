@@ -290,12 +290,17 @@ export class MainSync {
     if (this.passing || !every) return;
     const due = pace(every * 60_000, this.deps.saving?.() ?? false) - FETCH_TICK_MS / 2;
     this.passing = true;
+    const plastic: Array<Promise<unknown>> = [];
     try {
       for (const p of this.deps.manager.list.filter((x) => x.root && (x.sync?.upstream || onPlastic(x)))) {
         if (this.now - (this.authFailed.get(p.id) ?? 0) < AUTH_BACKOFF_MS) continue;
         if (this.now - Math.max(this.tried.get(p.id) ?? 0, p.sync?.fetchedAt ?? 0) < due) continue;
-        await this.fetch(p.id, { quiet: true }).catch(() => undefined);
+        const done = this.fetch(p.id, { quiet: true }).catch(() => undefined);
+        // A Plastic server that doesn't answer never holds up the other projects' fetches.
+        if (onPlastic(p)) plastic.push(done);
+        else await done;
       }
+      await Promise.all(plastic);
     } finally {
       this.passing = false;
     }

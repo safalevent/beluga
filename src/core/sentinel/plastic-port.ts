@@ -117,6 +117,8 @@ export async function agentReview(session: Session, workspaceId: string): Promis
   const deps = plasticDeps(session);
   const t = deps?.task(workspaceId);
   if (!deps || !t) throw new Error('Only a Plastic task gets the agent’s review here');
+  // Archived or gone tasks' reviews go, so this holds only live tasks'.
+  for (const id of asked.keys()) if (!deps.task(id)) asked.delete(id);
   const head = csOf(await deps.head(t)) ?? '';
   const kept = asked.get(workspaceId);
   if (kept?.head === head) return (await kept.review.catch(() => undefined)) ?? null;

@@ -21,6 +21,17 @@ describe('a Plastic sync run in a git-worktrees project', () => {
     expect(isSyncMainCommand('git commit -m x -- src/a.cs', scope)).toBe(true);
     expect(isSyncMainCommand('git commit --no-edit', { ...scope, midOperation: () => true })).toBe(true);
   });
+
+  it('names files only: never the folder, a folder in it, a path out of it, a root or a pattern', () => {
+    const folders = { ...scope, folder: (p: string) => p === 'src' };
+    for (const p of ['.', '.\\', './', '..', '../x.cs', 'src/../..', '/', '/etc/x', 'C:\\game\\a.cs', '*', "'*.cs'", 'src/', 'src', ':(glob)*']) {
+      expect(isSyncMainCommand(`git add ${p}`, folders)).toBe(false);
+      expect(isSyncMainCommand(`git commit -m x -- ${p}`, folders)).toBe(false);
+      expect(isSyncMainCommand(`cm checkin ${p} -c "x"`, folders)).toBe(false);
+    }
+    expect(isSyncMainCommand('git add src/a.cs', folders)).toBe(true);
+    expect(isSyncMainCommand('cm checkin src/a.cs -c "x"', folders)).toBe(true);
+  });
 });
 
 describe('the Update-from-Plastic run (no git)', () => {
@@ -54,8 +65,12 @@ describe('a Plastic task’s agent', () => {
   const bash = (command: string, c: object = ctx) => decideTool('Bash', { command }, c as typeof ctx);
 
   it('is refused the cm commands Beluga runs itself', () => {
-    for (const verb of ['switch', 'update', 'undo', 'merge', 'branch', 'changeset']) expect(bash(`cm ${verb} x`)).toBe('deny');
+    for (const verb of ['switch', 'update', 'undo', 'merge', 'branch', 'changeset', 'fu', 'fast-update', 'partial update', 'workspace delete', 'wk delete', 'rmrep', 'label', 'shelve', 'lock']) expect(bash(`cm ${verb} x`)).toBe('deny');
     expect(bash('cm status && "cm" undo a.cs')).toBe('deny');
+    expect(bash('"C:\\Program Files\\PlasticSCM5\\client\\cm.exe" update')).toBe('deny');
+    expect(bash('/opt/plasticscm5/client/cm update')).toBe('deny');
+    expect(bash('c\\m update')).toBe('deny');
+    for (const ok of ['cm status', 'cm diff a.cs', 'cm add a.cs', 'cm find changeset', 'cm cat a.cs', 'cm ls']) expect(bash(ok)).not.toBe('deny');
     expect(denyReason('Bash', { command: 'cm update' }, ctx)).toBe(PLASTIC_TASK_REASON);
     expect(bash('cm checkin --all --private -c="update the docs"')).not.toBe('deny');
     expect(bash('cm update', { ...ctx, plasticTask: false })).not.toBe('deny');

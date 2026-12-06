@@ -869,6 +869,11 @@ export class Board {
     return next === 'keep' ? settled : this.update(settled.id, { status: next }, by);
   }
 
+  /** The worktree's branch was renamed (a Plastic task's, with the task): its tasks follow, so a plan merges it by its new name. */
+  worktreeBranch(workspaceId: string, branch: string): void {
+    for (const issue of this.issues) if (issue.worktrees.at(-1) === workspaceId && issue.branch && issue.branch !== branch) this.change(issue, { branch }, [], false);
+  }
+
   /** The worktree went away (archived or deleted) — or came back. */
   worktreeGone(workspaceId: string, gone: boolean, how: 'archived' | 'deleted' | 'restored'): void {
     for (const issue of this.issues) {

@@ -3,6 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { fakeCm } from './fake-cm.js';
+import { waitFor } from './helpers.js';
 
 /**
  * A plan on a Plastic-mode project (no git), end to end with a fake cm server: the plan's branch
@@ -39,15 +40,13 @@ const { PlansWork } = await import('../src/core/plans/work.js');
 type WorkspaceController = import('../src/core/workspace-controller.js').WorkspaceController;
 type Workspace = import('../src/workspaces/types.js').Workspace;
 
+// Archiving scans the computer's processes for the folder's leftovers (over a second on Windows); nothing runs here.
+vi.mock('../src/workspaces/leftovers.js', async (importReal) => ({ ...(await importReal<object>()), closeLeftovers: async () => ({ processes: 0, containers: 0, projects: [] }) }));
+
 const dirs: string[] = [];
 afterEach(() => {
   for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true });
 });
-const tick = (ms = 0): Promise<void> => new Promise((r) => setTimeout(r, ms));
-const waitFor = async (ok: () => boolean, tries = 200): Promise<void> => {
-  for (let n = 0; n < tries && !ok(); n++) await tick(2);
-  expect(ok()).toBe(true);
-};
 
 const REP = 'Cloud Repositories/game@team@example.com';
 const BASE = 'l1\nl2\nl3\nl4\nl5\n';
@@ -214,7 +213,7 @@ describe('a plan on a Plastic-mode project', () => {
     t.checkIn(auth.branch!, 'l1\nAUTH\nl3\nl4\nl5\n');
     t.checkIn(retries.branch!, 'l1\nRETRIES\nl3\nl4\nl5\n');
     for (const i of [auth, retries]) t.board.update(i.id, { status: 'in_review' }, t.boardWork.myClaude());
-    await tick(10);
+    await new Promise((r) => setTimeout(r, 10));
     t.work.pass(t.plan.id, 'safe');
     await waitFor(() => Boolean(t.plans.need(t.plan.id).merging?.safe?.conflict));
 
@@ -257,7 +256,7 @@ describe('a plan on a Plastic-mode project', () => {
     t.checkIn(t.issue('Auth on payment routes').branch!, 'l1\nAUTH\nl3\nl4\nl5\n');
     t.checkIn(t.issue('Idempotent webhooks').branch!, 'l1\nl2\nl3\nRETRIES\nl5\n');
     for (const title of ['Auth on payment routes', 'Idempotent webhooks']) t.board.update(t.issue(title).id, { status: 'in_review' }, t.boardWork.myClaude());
-    await tick(10);
+    await new Promise((r) => setTimeout(r, 10));
     t.work.pass(t.plan.id, 'safe');
     await waitFor(() => Boolean(t.plans.need(t.plan.id).runs.safe?.passedAt));
 

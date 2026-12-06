@@ -14,7 +14,7 @@ export interface PlasticPlace {
   readonly workedOn?: string;
 }
 
-// A comment can run over several lines (spike 3, B1): each record ends with a mark of its own.
+// A comment can run over several lines: each record ends with a mark of its own.
 const END = '~~cs-end~~';
 const FORMAT = `--format={changesetid}#{date}#{owner}#{branch}#{parent}#{comment}${END}`;
 const DATE = "--dateformat=yyyy-MM-dd'T'HH:mm:ss";
@@ -96,7 +96,7 @@ export async function plasticCommit(cm: CmRunner, dir: string, hash: string): Pr
   const counts = patchCounts(patch);
   const parts = splitPatch(patch);
   let budget = MAX_DIFF_BYTES;
-  // The patch couldn't be read (too big for cm's buffer): the files still show.
+  // The patch couldn't be read (over CM_OUTPUT_CAP, where cm is stopped, raw binaries and all): the files still show.
   let truncated = raw === undefined;
   const files: CommitFile[] = [];
   for (const line of listed.split(/\r?\n/)) {

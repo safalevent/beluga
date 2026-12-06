@@ -192,7 +192,7 @@ Everything follows the Tasks and Plans pages: the same bar, rows, page layout wi
 - The review: Beluga writes the branch's own change with `cm patch br:<T> --integration --output=<task>/.beluga/review/change.patch` (an old file is removed first; binary files are cut to their header). The reviewer reads that file with `Read`, `Grep` and `Glob` and gets no shell at all. A patch over 1.5 MB (without its binaries) is a hold: "The change is too big to review". A check-in while the patch is written leaves the review without a head, so it is a hold.
 - The merge: the head is read again right before (Plastic cannot pin a merge), and a moved head fails with the same words as on git. Then the task merges on the server, as Merge does.
 
-The same review shows on every Plastic task's Merge sheet (`git.agentReview`), kept until the branch gets a new changeset. Git's Merge sheet has none.
+The same review shows on a Plastic task's Merge sheet when you ask for it (`git.agentReview`), kept until the branch gets a new changeset. Git's Merge sheet has none.
 
 With `require.approval: false`, step 4 is skipped: the sentinel's page says in a sentence that it merges by itself, and the access picker's Ship card says so too. Turning approval off asks once (an Alert: "Merge without asking? …").
 
@@ -249,7 +249,7 @@ Built in, each `{ id, name, icon, line, sentinel: SentinelDraft, then? }` (`then
 |---|---|---|
 | 1 | Core: model, file, clock, runner with `claude` / `script` / `notify`, templates, limits, API, coverage, parity, notifications, `beluga_sentinel` tools. Mac: sidebar row and icon, the list, New Sentinel (Recipe and Build it yourself; Describe it in 2), the sentinel's page (When, Steps, Properties, History), the run's page, ⌘K and Go menu. Phone: the `sentinels` and `sentinel:<id>` topics and screens. Demo, tests, docs. | — |
 | 2 | Steps `http` (with service presets), `pr`, `merge` (the gate, needs-you on Mac and phone), `message`, `friend`, `trigger`; the `after` trigger; the agent sets it up and changes it (`sentinel.ask`, `sentinel_update` / `sentinel_remove` / `sentinel_get`, the page's box, Describe it); access Ship. | 1 |
-| 3 | Event triggers: `beluga`, `github`, `stripe`, `uptime`, `sentry`, `webhook` (the tunnel), `plastic` (B2-6), each with its cursor, its sentence and its page controls. | 1 |
+| 3 | Event triggers: `beluga`, `github`, `stripe`, `uptime`, `sentry`, `webhook` (the tunnel), `plastic`, each with its cursor, its sentence and its page controls. | 1 |
 | 4 | All recipes with their prompts, e2e with screenshots, the README section and GIF, release notes, `docs/parity.md` complete. | 2, 3 |
 | 5 | Numbers and dashboards (§10): the `measure` step, metrics kept per sentinel, the Numbers card, the Dashboard page and its tiles, compare periods, the agent's `dashboard_*` tools, the phone's dashboard. | 1 |
 | 5b | The rework (BLG-246): Sentinel's own dashboard as a tab under Sentinel (Sentinels · Dashboard · Chat), the tile kinds number, series, table, output, text and divider with sizes, Keep the numbers keeping series and outputs, Add a Tile by description (a draft sentinel when nothing fetches it yet), the Sentinel chat (§12) with deletes that ask first. | 5 |

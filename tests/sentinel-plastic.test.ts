@@ -1,11 +1,11 @@
-import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { type PrReviewInput, reviewPrompt, reviewTools, reviewVerdict } from '../src/agent/pr-reviewer.js';
 import { type PlasticPortDeps, TOO_BIG, plasticPort, reviewPlasticBranch } from '../src/core/sentinel/plastic-port.js';
 import { BRANCH_CHANGED } from '../src/core/sentinel/runner.js';
-import type { CmRunner } from '../src/workspaces/plastic.js';
+import { CM_OUTPUT_CAP, CM_TOO_MUCH, type CmRunner, cmRunner } from '../src/workspaces/plastic.js';
 import { PATCH_CAP, REVIEW_PATCH, withoutBinaries, writeTaskPatch } from '../src/workspaces/plastic-tasks.js';
 import { setup, until } from './sentinel-fakes.js';
 
@@ -35,14 +35,7 @@ describe('the patch the agent reads', () => {
   const dir = mkdtempSync(path.join(tmpdir(), 'beluga-patch-'));
   const writes = (content: string): { cm: CmRunner; calls: string[][] } => {
     const calls: string[][] = [];
-    const cm: CmRunner = async (_cwd, args) => {
-      calls.push([...args]);
-      const out = args.find((a) => a.startsWith('--output='))!.slice('--output='.length);
-      // Spike B5: cm doesn't overwrite, so an old one is never there.
-      if (existsSync(out)) throw new Error('exists');
-      writeFileSync(out, content);
-      return '';
-    };
+    const cm: CmRunner = async (_cwd, args) => (calls.push([...args]), content);
     return { cm, calls };
   };
 
@@ -53,16 +46,29 @@ describe('the patch the agent reads', () => {
     await writeTaskPatch(cm, dir, '/main/t');
     const out = await writeTaskPatch(cm, dir, '/main/t');
     expect(out).toEqual({ file: path.join(dir, REVIEW_PATCH) });
-    expect(calls[0]).toEqual(['patch', 'br:/main/t', '--integration', `--output=${path.join(dir, REVIEW_PATCH)}`]);
+    expect(calls[0]).toEqual(['patch', 'br:/main/t', '--integration']);
     const read = readFileSync(path.join(dir, REVIEW_PATCH), 'utf8');
     expect(read).toContain('+x');
     expect(read).not.toContain('\0');
     expect(withoutBinaries(binary)).toBe('diff -r --binary a/Art/b.png b/Art/b.png\n(a binary file: not shown)\n');
   });
 
+  it('a text file holding a U+FFFD is still text', () => {
+    const text = 'diff -r a/src/a.txt b/src/a.txt\n--- a/src/a.txt\n+++ b/src/a.txt\n+bad byte shows as �\n';
+    expect(withoutBinaries(text)).toBe(text);
+  });
+
   it('over 1.5 MB is too big, and nothing is left to read', async () => {
     const { cm } = writes(`diff -r a/x b/x\n${'+y\n'.repeat(PATCH_CAP / 3 + 10)}`);
     expect(await writeTaskPatch(cm, dir, '/main/t')).toEqual({ tooBig: true });
+    expect(existsSync(path.join(dir, REVIEW_PATCH))).toBe(false);
+  });
+
+  it('a branch with a huge binary: cm is stopped at the cap, nothing is written, and it is too big', async () => {
+    // A stand-in cm printing a binary's raw bytes past the cap, run as cm is.
+    const big = cmRunner(process.execPath, ['-e', `process.stdout.write('diff -r --binary a/Art/big.psd b/Art/big.psd\\n'); process.stdout.write(Buffer.alloc(${CM_OUTPUT_CAP + 1}, 1))`]);
+    await expect(big(dir, ['patch'])).rejects.toThrow(CM_TOO_MUCH);
+    expect(await writeTaskPatch(big, dir, '/main/t')).toEqual({ tooBig: true });
     expect(existsSync(path.join(dir, REVIEW_PATCH))).toBe(false);
   });
 });

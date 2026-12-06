@@ -289,6 +289,27 @@ describe('bringing the parent in never keeps one side only', () => {
     await expect(bringIntoTask(c.cm, { dir: binary, branch: '/main/beluga-jump', rep: REP, from: '/main' })).rejects.toThrow(/m\.txt/);
     expect(readFileSync(path.join(binary, 'm.txt'), 'utf8')).toBe('l1\nTASK\n');
   });
+
+  it('a change against a delete or a move, named in the preview or only in the merge: nothing is kept, the file is named', async () => {
+    // As cm 11 says them.
+    const clash = 'Delete/Change conflict: \n\tSource: Deleted /old.cs\n\tDestination: Modified /old.cs\nDelete/Move conflict: \n\tSource: Deleted /mv.cs\n\tDestination: Moved from /mv.cs to /moved.cs\n';
+    const preview = fakeCm((args) => (args[0] === 'merge' ? clash : ''));
+    await expect(bringIntoTask(preview.cm, { dir: tmp(), branch: '/main/beluga-jump', rep: REP, from: '/main' })).rejects.toThrow(/old\.cs, mv\.cs .*Plastic client/);
+    expect(preview.calls.some((c) => c.args.includes('--merge') || c.args[0] === 'checkin')).toBe(false);
+
+    const late = fakeCm((args) => (args[0] === 'merge' ? (args.includes('--merge') ? `${clash}Merge done\n` : '') : ''));
+    await expect(bringIntoTask(late.cm, { dir: tmp(), branch: '/main/beluga-jump', rep: REP, from: '/main' })).rejects.toThrow(/old\.cs/);
+    expect(late.calls.at(-1)!.args).toEqual(['undo', '.', '-r']);
+  });
+
+  it('a code-only task merges what the source changed, art too: cm loads the cloaked art it merges', async () => {
+    const dir = tmp();
+    writeFileSync(path.join(dir, 'cloaked.conf'), '*.png\n');
+    const said = 'The file /Art/hero.png#cs:4 was modified on source and will replace the destination version\nThe item /gone.txt#cs:1 has been deleted on source and will be deleted as result of the merge\n';
+    const { cm, calls } = fakeCm((args) => (args[0] === 'merge' ? said : args[0] === 'status' ? 'STATUS 2 game\n' : ''));
+    await bringIntoTask(cm, { dir, branch: '/main/beluga-jump', rep: REP, from: '/main' });
+    expect(calls.some((c) => c.args[0] === 'merge' && c.args.includes('--merge'))).toBe(true);
+  });
 });
 
 describe('merging branches into a plan’s branch', () => {

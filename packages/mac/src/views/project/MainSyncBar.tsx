@@ -163,7 +163,7 @@ export function MainSyncBar({ project, line }: { project: Project; line: MainLin
   const original = fork ? `${fork.owner}/${fork.repo}` : '';
   // Only when there's something to bring in (unknown counts too: GitHub didn't say).
   const showFork = Boolean(fork) && (fork?.behind ?? 1) > 0;
-  // A Plastic workspace with no git remote (B2-2): Update and Push main go to Plastic.
+  // A Plastic workspace with no git remote: Update and Push main go to Plastic.
   const plastic = project.plastic && !sync.upstream ? project.plastic : undefined;
   const plasticName = `Plastic ${plastic?.branch ?? ''}`.trim();
   const fetchedLabel = sync.fetching ? 'Fetching…' : sync.fetchedAt ? `fetched ${agoText(sync.fetchedAt, now)}` : 'never fetched';

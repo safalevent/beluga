@@ -401,7 +401,7 @@ export const API = {
   'workspaces.ports': args(id),
   'workspaces.askClaudeToReview': args(id),
   'workspaces.askClaudeToMerge': args(id),
-  // The project's own last step for this worktree (beluga.json planDone, B2-11): move its tasks, or ask its agent.
+  // The project's own last step for this worktree (beluga.json planDone): move its tasks, or ask its agent.
   'workspaces.finish': args(id),
   'workspaces.compact': args(id, opt(z.string().max(2000))),
   'workspaces.openInFinder': args(id),

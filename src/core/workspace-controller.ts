@@ -745,7 +745,7 @@ export class WorkspaceController {
         if (!carrySession(sessionId, found.cwd, ws.path)) throw new Error('its transcript couldn’t be copied');
         return { ws, from: ws.base ?? project.base, plastic: true };
       }
-      const head =(await git(found.cwd, ['rev-parse', 'HEAD']).catch(() => '')).trim();
+      const head = (await git(found.cwd, ['rev-parse', 'HEAD']).catch(() => '')).trim();
       const same = /^[0-9a-f]{40}$/.test(head) && (await git(project.root, ['cat-file', '-e', `${head}^{commit}`]).then(() => true, () => false));
       const branch = await this.deps.manager.freeBranchName(project.root, named);
       await git(project.root, ['branch', '--no-track', '--', branch, same ? head : project.base]);
@@ -1969,6 +1969,8 @@ export class WorkspaceController {
   private async solvePlastic(id: string): Promise<void> {
     const ws = this.deps.manager.find(id);
     if (!ws?.branch) return;
+    // It checks in and rewrites files in the task's folder: never under a turn that's editing them.
+    if (this.working(id)) return void this.deps.toast(`Wait for ${ws.name}’s agent to finish its turn, then solve the conflicts`, 'warn');
     const conflicts = await this.act('Couldn’t bring the changes in', () => this.deps.manager.bringParentIn(id));
     if (!conflicts) return;
     this.deps.store.dispatch({ type: 'conflicts', id, files: [] });
@@ -1995,7 +1997,7 @@ export class WorkspaceController {
     this.deps.askClaude(REVIEW_PROMPT, `${WS_PREFIX}${id}`);
   }
 
-  /** The project's own last steps (beluga.json planDone "agent", B2-11), done by this worktree's agent. */
+  /** The project's own last steps (beluga.json planDone "agent"), done by this worktree's agent. */
   askClaudeToFinish(id: string, steps: string): void {
     const ws = this.deps.manager.find(id);
     this.open(id);

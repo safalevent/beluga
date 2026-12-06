@@ -16,7 +16,7 @@ export const TASK_NAME_MAX = 80;
 export const TASK_NAME_RE = /\{(?:key|title)\}/;
 export const TaskNameRule = z.string().trim().max(TASK_NAME_MAX).regex(TASK_NAME_RE, 'Put {key} or {title} in it');
 
-/** On a Plastic project the task's child branch is the task alone ("/main/b2-3"): the parent already says where it is. */
+/** On a Plastic project the task's child branch is the task alone ("/main/abc-3"): the parent already says where it is. */
 export const PLASTIC_TASK_NAME = '{key}';
 
 /** A task's worktree name from a project's rule (none: `{key} {title}`, on Plastic `{key}`), before it's made a slug. */
@@ -25,7 +25,7 @@ export const taskNameText = (rule: string | undefined, task: { readonly key: str
 
 /**
  * A Plastic project's branch prefix: none for Beluga's own `beluga/` (a child branch of /main needs no
- * tool name), and a prefix you chose becomes one Plastic level ("team/kayra/" → "team-kayra-"), never a folder.
+ * tool name), and a prefix you chose becomes one Plastic level ("team/alex/" → "team-alex-"), never a folder.
  */
 export const plasticPrefix = (prefix: string): string => (prefix === BRANCH_PREFIX_DEFAULT ? '' : prefix.replace(/[^\p{L}\p{N}_.-]+/gu, '-'));
 

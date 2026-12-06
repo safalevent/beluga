@@ -156,14 +156,16 @@ export interface PolicyContext {
   readonly plasticTask?: boolean;
 }
 
+/** The only cm commands a Plastic task's agent may run: looking, and adding to its own check-in. Beluga switches, updates, undoes, merges and makes branches. */
+const TASK_CM_OK = new Set(['status', 'diff', 'add', 'mv', 'rm', 'find', 'checkin', 'ci', 'cat', 'log', 'history', 'ls']);
+/** cm (also by its full path, cm.exe, quoted) and the word after it. */
+const CM_CALL = /(?:^|[\s;&|(`'"\\/])cm(?:\.exe)?['"]?\s+['"]?([^\s'";&|()`]+)/gi;
 /**
- * cm verbs a Plastic task's agent may not run: switching, updating, undoing, merging, and making
- * or changing branches and changesets (with their short forms). Beluga does those.
- * shortcut: a word match, also inside quotes or an echo; refusing too much here only costs a retry.
+ * True when a shell command runs cm with any other command, also through quoting tricks like `"cm" undo`.
+ * shortcut: a word match, also inside an echo; refusing too much here only costs a retry.
  */
-const TASK_CM = /(?:^|[\s;&|(`'"])cm(?:\.exe)?\s+(?:switch|switchtobranch|stb|update|upd|undo|undocheckout|unco|merge|mg|branch|br|mkbranch|mkbr|rmbranch|rmbr|renamebranch|changeset|cs)(?![\w-])/i;
-/** True when a shell command runs one of those cm verbs, also through quoting tricks like `"cm" undo`. */
-export const runsTaskCm = (command: string): boolean => mentions(TASK_CM, command);
+export const runsTaskCm = (command: string): boolean =>
+  [command, command.replace(/['"]/g, ''), command.replace(/['"\\]/g, '')].some((c) => [...c.matchAll(CM_CALL)].some((m) => !TASK_CM_OK.has(m[1]!.toLowerCase())));
 
 /** A Write or Edit of a plan file in Claude Code's plan folder (`ctx.plans`): where it really is, or undefined. */
 export function planFileOf(toolName: string, input: Record<string, unknown>, ctx: Pick<PolicyContext, 'cwd' | 'plans' | 'scope'>): string | undefined {
@@ -717,7 +719,7 @@ export const SECRET_DECLINED =
 /** Why a Plastic task's agent can't run that cm command. */
 export const PLASTIC_TASK_REASON =
   'Beluga blocked this: in a Plastic task, Beluga switches, updates, undoes, merges and makes branches and changesets itself. ' +
-  'You may run cm status, diff, add, mv, rm, find and checkin. If you need one of the others, stop and say why.';
+  'You may run cm status, diff, add, mv, rm, find, checkin, cat, log, history and ls. If you need one of the others, stop and say why.';
 
 /** Why an ask-only run can't do it, and what to do instead. */
 export const ASK_ONLY_REASON =

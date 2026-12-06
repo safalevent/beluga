@@ -119,7 +119,7 @@ const PLASTIC_TASKS = 'Each task gets its own Plastic workspace and branch';
 /** A Plastic task's instant copy, said where it's picked. */
 export const PLASTIC_INSTANT = 'Copied from the main folder in seconds, sharing its space, with what Plastic ignores';
 
-/** What a Plastic-mode project can't do, said where each would be (Turns, rewind, fork, plans, sharing). */
+/** What a Plastic-mode project can't do, said where each would be (Turns, rewind, fork, sharing). */
 export const NEEDS_GIT_WORKTREES = 'Needs git worktrees (Project Settings)';
 
 /**

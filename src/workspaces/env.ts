@@ -175,10 +175,23 @@ function includeRules(text: string): { readonly literal: string[]; readonly test
   return { literal, tests };
 }
 
+/** cm's ignored list per main folder, kept a moment: a new task's copy and the env check after it walk the folder once. */
+const ignoredLists = new Map<string, { readonly at: number; readonly out: Promise<string> }>();
+const IGNORED_KEPT_MS = 30_000;
+
+function ignoredList(root: string, cm: CmRunner): Promise<string> {
+  const kept = ignoredLists.get(root);
+  if (kept && Date.now() - kept.at < IGNORED_KEPT_MS) return kept.out;
+  const out = cm(root, ['status', '--ignored', '--cutignored', '--machinereadable'], undefined, { timeoutMs: IGNORED_MS });
+  ignoredLists.set(root, { at: Date.now(), out });
+  out.catch(() => ignoredLists.delete(root));
+  return out;
+}
+
 /**
  * The env files a Plastic project's new task gets, with no git: the names the env rules and
  * `.worktreeinclude` give, kept only when Plastic itself ignores them (`cm status --ignored
- * --cutignored`: an ignored folder is one line, so Unity's Library never floods it; spike 3, E2).
+ * --cutignored`: an ignored folder is one line, so Unity's Library never floods it).
  * One Plastic doesn't ignore would be checked in with the task's work (`cm checkin --all
  * --private`), so it stays in `notIgnored` and is never copied. cm is asked only when there is a
  * name to check.
@@ -188,7 +201,7 @@ export async function plasticEnvFiles(root: string, cm: CmRunner): Promise<Plast
   const [found, include] = await Promise.all([walkEnvFiles(root), readFile(path.join(root, INCLUDE_FILE), 'utf8').catch(() => '')]);
   const rules = includeRules(include);
   if (!found.size && !rules.tests.length) return { files: [], notIgnored: [] };
-  const out = await cm(root, ['status', '--ignored', '--cutignored', '--machinereadable'], undefined, { timeoutMs: IGNORED_MS });
+  const out = await ignoredList(root, cm);
   const ignored: string[] = [];
   const inside = within(root);
   for (const m of out.matchAll(/^IG (.+?) (?:True|False)(?: \S+)?\r?$/gm)) {

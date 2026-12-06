@@ -105,9 +105,9 @@ describe('a task reaching In Review opens its draft pull request (BLG-927)', () 
     expect([...gh.opened, ...archived.opened, ...elsewhere.opened]).toEqual([]);
   });
 
-  it('never for a git project with no remote to open it on', async () => {
+  it('never for a project shared on Plastic, which has no pull requests', async () => {
     const { store, board, opened, task, start } = setup();
-    store.dispatch({ type: 'projects', projects: [{ ...project([ws('w1', 'add-auth')]), sync: { branch: 'main', local: true, ahead: 0, behind: 0, onDefault: true, dirty: 0 } } as Project] });
+    store.dispatch({ type: 'projects', projects: [{ ...project([ws('w1', 'add-auth')]), plastic: { branch: '/main', toCheckIn: 0 } } as Project] });
     const t = task();
     start();
     board.update(t.id, { status: 'in_review' }, me);

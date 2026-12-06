@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpath
 import { readFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { packFork, placeFork, unpackFork } from '../src/core/friend-share/fork.js';
 import { layPack, packPending } from '../src/core/friend-share/plastic-pack.js';
 import { ShareMsg } from '../src/core/friend-share/protocol.js';
@@ -23,6 +23,9 @@ import { fakeCm, verb } from './fake-cm.js';
  * computer by its repository, work travels as {repository, branch, changeset} (the server has the
  * rest) plus a pack of what isn't checked in yet, all against a fake cm.
  */
+
+// Archiving scans the computer's processes for the folder's leftovers (over a second on Windows); nothing runs here.
+vi.mock('../src/workspaces/leftovers.js', async (importReal) => ({ ...(await importReal<object>()), closeLeftovers: async () => ({ processes: 0, containers: 0, projects: [] }) }));
 
 const REP = 'Cloud Repositories/my game@team@example.com';
 const ID = `plastic:${REP}`;

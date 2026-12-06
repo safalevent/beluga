@@ -287,7 +287,7 @@ function Page({ view, prefs, setPrefs, picked, setPicked }: { view: PlanView; pr
         const a = shipAction(plan, next.pr, done);
         switch (a.kind) {
           case 'local':
-            return { label: plastic && plasticReview ? 'Request Plastic Review' : 'Merge into Main', icon: 'merge', run: () => mergeHere(next.branch) };
+            return { label: plastic ? (plasticReview ? 'Request Plastic Review' : `Merge into ${next.branch.slice(0, next.branch.lastIndexOf('/'))}`) : 'Merge into Main', icon: 'merge', run: () => mergeHere(next.branch) };
           case 'status': {
             const to = a.status === 'done' ? 'Done' : 'In Review';
             return { label: `Move Tasks to ${to}`, icon: 'check', run: () => void step.run(`move the plan’s tasks to ${to}`, 'Moving…', async () => api.finish(plan.id), `The plan’s tasks are ${to}`) };

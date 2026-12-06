@@ -1,8 +1,7 @@
 import type { DomainState } from './store.js';
 import type { PrCheck, PullRequest } from './work-store.js';
 import type { ForkOf } from '../workspaces/github.js';
-import type { PlasticLine } from '../workspaces/plastic.js';
-import type { ProjectSync, Workspace } from '../workspaces/types.js';
+import type { PlasticLine, ProjectSync, Workspace } from '../workspaces/types.js';
 import { THIS_COMPUTER } from '../shared/assistant.js';
 
 /**
@@ -416,7 +415,7 @@ export function branchState(state: Pick<DomainState, 'projects' | 'gh' | 'prs' |
           { id: 'merge_base', label: `Merge into ${into}…`, hint: `No pull request: ${changed ? 'commits what’s left, ' : ''}merges ${ws.branch} into origin/${into} and pushes it there` },
         ]
       : [];
-  // The project's "When a plan is ready" (beluga.json planDone, B2-11) picks the lead button; the other ways stay in its menu.
+  // The project's "When a plan is ready" (beluga.json planDone) picks the lead button; the other ways stay in its menu.
   const done = project?.scripts?.planDone;
   const lead: BranchStep | false =
     !planned &&

@@ -1,10 +1,13 @@
 import { execFile } from 'node:child_process';
-import { appendFileSync, existsSync, mkdirSync, readFileSync, realpathSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync } from 'node:fs';
 import path from 'node:path';
 import { git, gitInput, tryGit } from './git.js';
 import { findTool } from './pr.js';
 import type { PushMainOutcome } from './push-main.js';
+import type { PlasticLine, PlasticReview } from './types.js';
 import { type UpdateOutcome, defaultBranch, dirtyFiles } from './sync.js';
+
+export type { PlasticLine, PlasticReview };
 
 /**
  * Plastic SCM (Unity Version Control) as a project's host, in GitHub's place. The project's
@@ -18,25 +21,6 @@ import { type UpdateOutcome, defaultBranch, dirtyFiles } from './sync.js';
 
 /** The last main commit that is in Plastic (checked in, or brought in by an update). */
 export const PLASTIC_MARK = 'refs/beluga/plastic';
-
-/** How the main folder stands with Plastic (from `cm status --header`), as last asked. */
-export interface PlasticLine {
-  /** The Plastic branch the workspace is on ("/main"). */
-  readonly branch?: string;
-  /** The changeset the workspace has. */
-  readonly changeset?: number;
-  /** false: the branch has newer changesets than the workspace (Update main brings them). */
-  readonly atHead?: boolean;
-  /** Commits on main that aren't checked in to Plastic yet. */
-  readonly toCheckIn: number;
-  readonly checkedAt?: number;
-  /** Why the last `cm status` failed (cm missing, signed out, the server unreachable). */
-  readonly error?: string;
-  /** Tasks use Plastic (no git anywhere): each one a Plastic workspace on its own branch (plastic-tasks.ts). */
-  readonly native?: true;
-  /** The branch new tasks start from and merge into, when one is set (Project Settings); unset: the main folder's. */
-  readonly workedOn?: string;
-}
 
 /** A folder is a Plastic workspace when it has Plastic's `.plastic` folder. */
 export const isPlasticWorkspace = (dir: string): boolean => existsSync(path.join(dir, '.plastic'));
@@ -81,11 +65,12 @@ export const cmRunner =
   new Promise((resolve, reject) => {
     let said = '';
     let stopped = false;
-    const child = execFile(bin, [...pre, ...args], { cwd, timeout: opts.timeoutMs ?? 10 * 60_000, maxBuffer: 32 * 1024 * 1024, windowsHide: true }, (err, stdout, stderr) => {
+    const child = execFile(bin, [...pre, ...args], { cwd, timeout: opts.timeoutMs ?? (CM_READS.has(args[0] ?? '') ? READ_MS : 10 * 60_000), maxBuffer: CM_OUTPUT_CAP, windowsHide: true }, (err, stdout, stderr) => {
       if (stopped) return;
       if (!err) return resolve(stdout);
       const code = (err as NodeJS.ErrnoException).code;
-      reject(new Error(code === 'ENOENT' ? CM_MISSING : (stderr || stdout || err.message).trim()));
+      // Past the buffer cm is stopped, and what it printed is dropped (it can be a patch's raw binaries).
+      reject(new Error(code === 'ENOENT' ? CM_MISSING : code === 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER' ? CM_TOO_MUCH : (stderr || stdout || err.message).trim()));
     });
     if (opts.stopOn) {
       const stopOn = opts.stopOn;
@@ -100,6 +85,14 @@ export const cmRunner =
     child.stdin?.on('error', () => undefined);
     child.stdin?.end(input ?? '');
   });
+
+/** A cm read (where a workspace stands, a query) gets this long: past it the server isn't answering. Anything else gets 10 minutes unless told. */
+export const READ_MS = 60_000;
+const CM_READS = new Set(['status', 'find', 'wi', 'workspaceinfo', 'getstatus']);
+
+/** The most of cm's output Beluga reads; past it cm is stopped and the call fails with CM_TOO_MUCH. */
+export const CM_OUTPUT_CAP = 32 * 1024 * 1024;
+export const CM_TOO_MUCH = 'Plastic’s answer is over 32 MB, more than Beluga reads';
 
 export const CM_MISSING = 'Plastic’s cm command isn’t on this computer: install the Plastic SCM (Unity Version Control) client, then try again';
 
@@ -126,12 +119,14 @@ export const checkedInAs = (out: string): number | undefined => {
 
 /** Commits on `branch` since Plastic last matched it. No mark yet: main is taken as matching Plastic now. */
 export async function toCheckIn(root: string, branch: string): Promise<number> {
-  if (!(await tryGit(root, ['rev-parse', '--verify', '--quiet', PLASTIC_MARK]))) {
+  // One git call: the count fails only when there's no mark yet (or no branch, where update-ref fails too).
+  const count = await tryGit(root, ['rev-list', '--count', `${PLASTIC_MARK}..refs/heads/${branch}`]);
+  if (count === undefined) {
     // shortcut: the first time, main is assumed to be what Plastic has; a project whose git history ran ahead of Plastic before Beluga saw it checks those commits in by hand once.
     await tryGit(root, ['update-ref', PLASTIC_MARK, `refs/heads/${branch}`]);
     return 0;
   }
-  return Number((await tryGit(root, ['rev-list', '--count', `${PLASTIC_MARK}..refs/heads/${branch}`]))?.trim() ?? 0) || 0;
+  return Number(count.trim()) || 0;
 }
 
 /** Where the Plastic branch the project shares main on is kept: the first one Beluga saw the main folder on. */
@@ -180,6 +175,19 @@ export async function plasticStatus(root: string, branch: string, cm: CmRunner =
 
 const errText = (err: unknown): string => (err instanceof Error ? err.message : String(err));
 const lastLine = (s: string): string => s.trim().split('\n').filter(Boolean).at(-1) ?? s;
+
+/** The longest path list sent to cm as arguments (Windows allows 32,767 characters for a whole command). */
+const ARGS_MAX = 24_000;
+/**
+ * How paths go to `cm checkin`: on stdin ("-"), so a long list never hits the command line's limit.
+ * cm reads stdin in the console's code page and silently drops a path with letters outside it
+ * (checked with cm 11), so a list with any non-ASCII path goes as arguments, which arrive whole.
+ */
+export function cmPaths(paths: readonly string[]): { readonly args: readonly string[]; readonly input?: string } {
+  if (paths.every((p) => /^[\x20-\x7e]*$/.test(p))) return { args: ['-'], input: paths.join('\n') };
+  if (paths.reduce((n, p) => n + p.length + 3, 0) > ARGS_MAX) throw new Error('Too many files to check in at once with letters outside English in their names: check them in from the Plastic client');
+  return { args: paths };
+}
 const label = (plastic: string | undefined): string => `Plastic ${plastic ?? ''}`.trim();
 /** cm's words when others checked in to the same files since this workspace's changeset. */
 const NEEDS_UPDATE = /not.{0,20}head|update.{0,40}(first|before)|merge (is )?(needed|required)|out of date|newer (version|revision)/i;
@@ -246,8 +254,9 @@ export async function plasticCheckin(root: string, base: string, plasticBranch?:
     // Never onto another branch: someone may have switched the main folder's workspace in the Plastic client.
     const off = await offBranch(root, await cm(root, ['status', '--header']), 'check in');
     if (off) return { kind: 'rejected', branch, upstream, message: off };
-    // Paths on stdin ("-"): a long list never hits the command line's length limit.
-    out = await cm(root, ['checkin', '-', '--all', '--private', `-c=${comment}`], files.map((f) => path.join(root, f)).join('\n'));
+    // --dependencies: a new file's new folder goes in with it (cm refuses the file alone).
+    const paths = cmPaths(files.map((f) => path.join(root, f)));
+    out = await cm(root, ['checkin', ...paths.args, '--all', '--private', '--dependencies', `-c=${comment}`], paths.input);
   } catch (err) {
     const raw = errText(err);
     if (raw === CM_MISSING) return { kind: 'failed', message: raw };
@@ -256,28 +265,7 @@ export async function plasticCheckin(root: string, base: string, plasticBranch?:
   }
   await git(root, ['update-ref', PLASTIC_MARK, `refs/heads/${branch}`]);
   const at = checkedInAs(out);
-  return { kind: 'pushed', branch, upstream: at ? `${upstream} as cs:${at}` : upstream, commits, rebased: 0 };
-}
-
-/**
- * A worktree's Plastic code review, in GitHub's pull request's place. The main folder's one
- * workspace stays on main, so the review's child branch lives in a second, partial (Gluon) Plastic
- * workspace that Beluga keeps for the project (`dir`): only the files the worktree's commits changed load there, are
- * checked in to the child branch, and `cm codereview` opens the review on that branch.
- */
-export interface PlasticReview {
-  /** The review's number in Plastic. */
-  readonly id: number;
-  /** Its Plastic branch ("/main/beluga-task"). */
-  readonly branch: string;
-  /** The worktree commit last checked in to it: commits after it aren't in the review yet. */
-  readonly head: string;
-  readonly changeset?: number;
-  /** As Plastic says it: "Under review", "Reviewed", "Rework required". */
-  readonly status?: string;
-  readonly checkedAt?: number;
-  /** Why the last status check failed. */
-  readonly error?: string;
+  return { kind: 'pushed', branch, upstream: at ? `${upstream} as cs:${at}` : upstream, commits, rebased: 0, plastic: true };
 }
 
 export type PlasticReviewOutcome =
@@ -286,7 +274,7 @@ export type PlasticReviewOutcome =
   | { readonly kind: 'failed'; readonly message: string };
 
 /**
- * "beluga/b2-5 task" under "/main" → "/main/beluga-b2-5-task": Plastic branch names keep to one level
+ * "beluga/abc-5 task" under "/main" → "/main/beluga-abc-5-task": Plastic branch names keep to one level
  * each. Whatever the worktree's name is (any language, any naming rule), the result is one valid level.
  */
 export const reviewBranchName = (parent: string, gitBranch: string): string =>
@@ -387,7 +375,8 @@ export async function requestPlasticReview(opts: { root: string; ws: string; git
       return { kind: 'failed', message: `Plastic ${branch} changed the same lines since ${opts.gitBranch} began (${lastLine(errText(err)).replace(/^error:\s*/, '')}): update ${opts.into} from Plastic, bring it into this worktree, then try again` };
     }
     // --dependencies: a new file in a new folder needs the folder checked in with it.
-    const out = await cm(dir, ['partial', 'checkin', '-', '--all', '--private', '--dependencies', `-c=${opts.title}`], files.map((f) => path.join(dir, f)).join('\n')).catch((err: unknown) => {
+    const paths = cmPaths(files.map((f) => path.join(dir, f)));
+    const out = await cm(dir, ['partial', 'checkin', ...paths.args, '--all', '--private', '--dependencies', `-c=${opts.title}`], paths.input).catch((err: unknown) => {
       if (NOTHING_TO_CHECK_IN.test(errText(err))) return undefined;
       throw err;
     });
@@ -415,23 +404,9 @@ export async function plasticReviewStatus(dir: string, review: PlasticReview, cm
   }
 }
 
-/** Lines a file should have, added when missing (git's .gitignore, Plastic's ignore.conf). */
-function ensureLines(file: string, lines: readonly string[]): void {
-  const had = existsSync(file) ? readFileSync(file, 'utf8') : '';
-  const have = new Set(had.split(/\r?\n/).map((l) => l.trim()));
-  const missing = lines.filter((l) => !have.has(l));
-  if (missing.length) appendFileSync(file, `${had && !had.endsWith('\n') ? '\n' : ''}${missing.join('\n')}\n`);
-}
-
-/** git leaves Plastic's folder alone, and Plastic leaves git's (before git's first commit in a Plastic workspace). */
-export function ignoreEachOther(root: string): void {
-  ensureLines(path.join(root, '.gitignore'), ['.plastic/']);
-  ensureLines(path.join(root, 'ignore.conf'), ['.git', '.beluga']);
-}
-
 /**
  * A path cm gave, from `dir`; undefined when it isn't inside. cm says where the files really are: a
- * project moved onto a Dev Drive is still known by its old path, a link to there (B2-34).
+ * project moved onto a Dev Drive is still known by its old path, a link to there.
  */
 export function within(dir: string): (abs: string) => string | undefined {
   let real = dir;

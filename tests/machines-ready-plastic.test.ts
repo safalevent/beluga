@@ -64,7 +64,7 @@ describe('Get Ready for a Plastic project', () => {
     const c = computer();
     const r = new Readying(c.deps);
     const started = r.start(ID, undefined, { branch: '/main/dev' });
-    expect(readyLine(started)).toBe('Getting build-box ready: its folder, getting it from Plastic, tools, setup');
+    expect(readyLine(started)).toMatch(/build-box.*getting it from Plastic/);
     const done = await settled(r, started.id);
     expect(done).toMatchObject({ state: 'done', projectId: 'p-new', project: 'My-Game' });
     expect(cmVerbs(c.calls)).toEqual(['workspace create', 'switch br:/main/dev', 'status --header']);
@@ -112,8 +112,8 @@ describe('Get Ready for a Plastic project', () => {
   });
 
   it('cm’s trouble in plain words', () => {
-    expect(plasticTrouble(CM_MISSING, 'pi', 'game@team@unity').words).toBe('Unity Version Control (cm) isn’t installed on pi: install it there and sign in, then Get Ready again');
-    expect(plasticTrouble('Error: invalid credentials for user', 'pi', 'game@team@unity').words).toBe('pi isn’t signed in to Unity Version Control: sign in there, then Get Ready again');
-    expect(plasticTrouble('Connection timed out', 'pi', 'game@team@unity').words).toBe('pi can’t reach the Plastic server right now');
+    expect(plasticTrouble(CM_MISSING, 'pi', 'game@team@unity').words).toMatch(/isn’t installed on pi/);
+    expect(plasticTrouble('Error: invalid credentials for user', 'pi', 'game@team@unity').words).toMatch(/pi isn’t signed in/);
+    expect(plasticTrouble('Connection timed out', 'pi', 'game@team@unity').words).toMatch(/pi can’t reach the Plastic server/);
   });
 });

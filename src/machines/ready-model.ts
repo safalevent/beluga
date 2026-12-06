@@ -294,7 +294,7 @@ export function plasticTrouble(output: string, computer: string, rep: string): {
   return { words: last ? `Getting ${rep} from Plastic failed on ${computer}: ${last.slice(0, 200)}` : `Getting ${rep} from Plastic failed on ${computer}` };
 }
 
-export type StepState ='todo' | 'active' | 'done' | 'failed' | 'asking' | 'skipped';
+export type StepState = 'todo' | 'active' | 'done' | 'failed' | 'asking' | 'skipped';
 export type StepId = 'folder' | 'clone' | 'tools' | 'setup';
 
 export interface ReadyStep {

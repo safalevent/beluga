@@ -31,8 +31,8 @@ import type { AskedFrom } from '../shared/chat-work.js';
 import type { DeletePlan, MergeWait, Project, ProjectGroup, PullHead, ProjectSync, ProjectsConfig, RenameResult, Workspace, WorkspaceRecord, WorkspaceUsage } from './types.js';
 import { type ForkOf, ghHosts, originRepo } from './github.js';
 import { type PlasticPlace, changesetBranch } from './history-plastic.js';
-import { CM_MISSING, type CmRunner, type PlasticLine, type PlasticReview, isPlasticWorkspace, reviewBranchName, runCm, toCheckIn } from './plastic.js';
-import { ART_TYPES, type ArtWeight, ON_CHANGESET, type TaskRef, branchHasReview, branchHead, renameTaskBranch, branchOnServer, mapLimit, branchWithSpace, serverBranches, bringIntoTask, checkinTask, combineOnPlastic, createTask, type FolderCloner, headOf, ignoreScratch, layPending, mergeTask, openOnBranch, parentBranch, pendingFiles, plasticIdentity, putAwayTask, removeTask, reopenTask, repOfIdentity, repoGuid, reviewTask, rewindTask, shareableBranch, taskFileDiff, taskMergePreview, taskPoint, taskReview, taskStatus, userIgnoreConf, weighArt } from './plastic-tasks.js';
+import { ALREADY_EXISTS, CM_MISSING, type CmRunner, type PlasticLine, type PlasticReview, isPlasticWorkspace, reviewBranchName, runCm, toCheckIn } from './plastic.js';
+import { ART_TYPES, type ArtWeight, CLOAK, downloadMs, MERGE_MS, NOT_MERGED, ON_CHANGESET, type TaskRef, branchHasReview, branchHead, renameTaskBranch, branchOnServer, mapLimit, branchWithSpace, serverBranches, bringIntoTask, checkinTask, combineOnPlastic, createTask, type FolderCloner, headOf, ignoreScratch, layPending, mergeTask, openOnBranch, parentBranch, pendingFiles, plasticIdentity, putAwayTask, removeTask, reopenTask, repOfIdentity, repoGuid, reviewTask, rewindTask, shareableBranch, taskFileDiff, taskMergePreview, taskPoint, taskReview, taskStatus, userIgnoreConf, weighArt } from './plastic-tasks.js';
 import { plasticPrefix } from '../shared/naming.js';
 import { repoKey, sameRepo } from '../shared/repo-key.js';
 import type { Effort } from '../shared/settings-schema.js';
@@ -322,8 +322,8 @@ export class WorkspaceManager {
     const root = project.root;
     if (!isPlasticWorkspace(root)) throw new WorkspaceError(`${project.name} isn’t a Plastic workspace`);
     if ((use === 'plastic') === Boolean(project.plastic?.native)) return;
-    // A project shared through its git remote (GitHub) keeps its own .git: it never moves out.
-    if (use === 'plastic' && !onPlastic(project)) throw new WorkspaceError(`${project.name} is shared through its git remote, so its tasks stay git worktrees`);
+    // A project with a git remote (GitHub, or one main isn't tracking yet) keeps its own .git: it never moves out.
+    if (use === 'plastic' && (!onPlastic(project) || project.github || (await g.hasRemote(root)))) throw new WorkspaceError(`${project.name} is shared through its git remote, so its tasks stay git worktrees`);
     const tasks = project.workspaces.filter((w) => w.kind === 'worktree');
     if (use === 'git') {
       if (tasks.length) throw new WorkspaceError(`Merge, then delete its Plastic task${tasks.length === 1 ? '' : 's'} first (${names(tasks)}): ${tasks.length === 1 ? 'it’s a Plastic workspace' : 'they’re Plastic workspaces'}, not git worktrees`);
@@ -344,7 +344,11 @@ export class WorkspaceManager {
       } catch {
         // Left where it was: unused from now on.
       }
-    } else await moveGitOut(root, aside, []);
+    } else {
+      // Worktrees made outside Beluga keep finding their git where it's put aside.
+      const others = (await g.listWorktrees(root).catch(() => [])).map((w) => w.path).filter((p) => real(p) !== real(root));
+      await moveGitOut(root, aside, others);
+    }
     this.plasticState.delete(root);
   }
 
@@ -780,7 +784,7 @@ export class WorkspaceManager {
       };
       const fork = this.forks.get(root);
       // A Plastic workspace: how main stands with Plastic, as cm last said, and what's to check in now.
-      const plastic: PlasticLine | undefined = isPlasticWorkspace(root) && line ? { ...this.plasticState.get(root), toCheckIn: await toCheckIn(root, line.branch).catch(() => 0) } : undefined;
+      const plastic: PlasticLine | undefined = isPlasticWorkspace(root) && line && !syncInfo?.upstream ? { ...this.plasticState.get(root), toCheckIn: await toCheckIn(root, line.branch).catch(() => 0) } : undefined;
       return { id, name, root, base, workspaces: withStatus.map(current).sort(order), scripts: resolveScripts(root, this.config.scripts?.[root]), github: Boolean(originRepo(root, hosts)), ...(syncInfo ? { sync: syncInfo } : {}), ...(fork ? { fork } : {}), ...(plastic ? { plastic } : {}), ...(g.isSideGitRoot(root) ? { gitOutside: true as const } : {}) };
     } catch (err) {
       return { id, name, root, base: 'HEAD', workspaces: [], error: err instanceof Error ? err.message : String(err) };
@@ -826,7 +830,7 @@ export class WorkspaceManager {
 
   /**
    * combineBase on Plastic, all on the server: a branch under `under` made at the first one's
-   * newest changeset (spike 2, item 3), the others merged into it. A conflict is left in a hidden
+   * newest changeset, the others merged into it. A conflict is left in a hidden
    * workspace to fix (combineOnPlastic).
    * shortcut: a branch already in another or in `under` isn't left out first (git's neededBranches); its merge-to just says "No merges detected".
    */
@@ -836,7 +840,7 @@ export class WorkspaceManager {
     const branch = reviewBranchName(under, `${plasticPrefix(this.branchPrefix(project.root)) || 'beluga-'}${slug(key)}-base`);
     const at = await branchHead(this.cm, project.root, unique[0]!);
     await this.cm(project.root, ['branch', 'create', `br:${branch}`, ...(at !== undefined ? [`--changeset=cs:${at}`] : []), `-c=${unique.join(' + ')}`]).catch((err: unknown) => {
-      if (!/exist/i.test(err instanceof Error ? err.message : String(err))) throw new WorkspaceError(err instanceof Error ? err.message : String(err));
+      if (!ALREADY_EXISTS.test(err instanceof Error ? err.message : String(err))) throw new WorkspaceError(err instanceof Error ? err.message : String(err));
     });
     return this.mergeOnPlasticHidden(project, branch, at !== undefined ? unique.slice(1) : unique);
   }
@@ -859,7 +863,7 @@ export class WorkspaceManager {
     const made = await this.cm(root, ['branch', 'create', `br:${branch}`, `-c=Plan ${name}`]).then(
       () => true,
       (err: unknown) => {
-        if (/exist/i.test(err instanceof Error ? err.message : String(err))) return false;
+        if (ALREADY_EXISTS.test(err instanceof Error ? err.message : String(err))) return false;
         throw new WorkspaceError(err instanceof Error ? err.message : String(err));
       },
     );
@@ -1523,7 +1527,7 @@ export class WorkspaceManager {
     const ws = this.require(id);
     if (!ws.archived) return undefined;
     let manifest: ArchiveManifest | undefined;
-    if (ws.plasticTask && ws.branch) await reopenTask(this.cm, { dir: ws.path, workspace: ws.plasticTask.workspace, rep: ws.plasticTask.rep, branch: ws.branch, codeOnly: ws.copy === 'lean' });
+    if (ws.plasticTask && ws.branch) await reopenTask(this.cm, { dir: ws.path, workspace: ws.plasticTask.workspace, rep: ws.plasticTask.rep, branch: ws.branch, codeOnly: ws.copy === 'lean', timeoutMs: await this.downloadMs(ws.projectRoot, ws.copy === 'lean') });
     else if (ws.kind === 'worktree' && readManifest(this.store.archivesDir, id)) {
       manifest = await restoreWorktree({ repo: ws.projectRoot, dir: ws.path, id, archivesDir: this.store.archivesDir });
     } else if (ws.kind === 'worktree' && ws.branch) {
@@ -1836,7 +1840,7 @@ export class WorkspaceManager {
     if (project.plastic?.native) {
       const clones = (await this.plasticClone.can(project.root, this.worktreesBase(project.root))).ok;
       const choice = plasticCopy(set?.mode ?? 'auto', set?.source ?? 'default', await this.artWeightOf(project.root), clones);
-      // A Plastic task on a disk that can't clone is a whole workspace downloaded again: a Dev Drive makes it a copy of seconds (B2-34).
+      // A Plastic task on a disk that can't clone is a whole workspace downloaded again: on a Dev Drive it's a copy of seconds.
       return !clones && hasDevDrives(this.platform, os.release()) ? { ...choice, devDriveHelps: true } : choice;
     }
     const weight = await this.weights.weigh(project.root);
@@ -2025,9 +2029,11 @@ export class WorkspaceManager {
   async fillIn(id: string): Promise<void> {
     const ws = this.require(id);
     if (ws.kind !== 'worktree' || ws.copy !== 'lean') throw new WorkspaceError('Only a code-only worktree has folders to bring in');
-    // A Plastic task: nothing is cloaked after its first switch, so an update downloads the art.
-    if (ws.plasticTask) await this.cm(ws.path, ['update']);
-    else await fillIn(ws.path, ws.leftOut ?? []);
+    // A Plastic task: its cloak file goes, so the update downloads the art (and a rewind no longer leaves it out).
+    if (ws.plasticTask) {
+      rmSync(path.join(ws.path, CLOAK), { force: true });
+      await this.cm(ws.path, ['update'], undefined, { timeoutMs: downloadMs((await this.artWeightOf(ws.projectRoot)).art) });
+    } else await fillIn(ws.path, ws.leftOut ?? []);
     this.patchRecord(id, { copy: undefined, leftOut: undefined });
   }
 
@@ -2379,6 +2385,12 @@ export class WorkspaceManager {
     return known;
   }
 
+  /** How long a new workspace of this Plastic project may take to download (its weight, the art left out when code only). */
+  private async downloadMs(root: string, codeOnly: boolean): Promise<number> {
+    const w = await this.artWeightOf(root);
+    return downloadMs(codeOnly ? w.bytes - w.art : w.bytes);
+  }
+
   /**
    * A Plastic project (no git): its main folder as cm last saw it (asked once when not known yet),
    * its tasks from Beluga's records, with their numbers as cm last gave them. Nothing to push: what
@@ -2425,20 +2437,11 @@ export class WorkspaceManager {
 
   /** A Plastic project's new task: its own workspace on a child branch of the worked-on branch, or of `base` (a plan's branch, or one picked), code only when the project is heavy. */
   private async createPlasticTask(project: Project, name: string, opts: { readonly id?: string; readonly agent?: AgentRef; readonly thread?: ThreadRecord; readonly landOnBase?: boolean; readonly copy?: CopyKind; readonly base?: string }): Promise<Workspace> {
-    const s = slug(name);
-    const dir = this.freeDir(project, s);
-    const id = opts.id && !this.records.some((r) => r.id === opts.id) ? opts.id : freshId();
     const kind = await this.copyKind(project, opts.copy);
     const instant = kind === 'instant' || kind === 'cached';
-    const codeOnly = await this.plasticCodeOnly(project, kind);
-    try {
-      ignoreScratch(this.plasticIgnore);
-    } catch {
-      // Unwritable: the scratch folder shows as a new file in Plastic, nothing worse.
-    }
-    const workspace = `beluga-${s}-${id.replace(/^wt-/, '').slice(0, 6)}`;
+    const { s, dir, id, workspace, codeOnly } = await this.plasticSlot(project, name, { ...(opts.id ? { id: opts.id } : {}), kind });
     const on = opts.base ?? (await this.workedOn(project));
-    const made = await createTask(this.cm, { root: project.root, dir, name: `${plasticPrefix(this.branchPrefix(project.root)) || 'beluga-'}${s}`, title: name, workspace, codeOnly, on, ...(instant ? { instant: this.plasticClone.copy } : {}) }).catch((err: unknown) => {
+    const made = await createTask(this.cm, { root: project.root, dir, name: `${plasticPrefix(this.branchPrefix(project.root)) || 'beluga-'}${s}`, title: name, workspace, codeOnly, on, timeoutMs: await this.downloadMs(project.root, codeOnly), ...(instant ? { instant: this.plasticClone.copy } : {}) }).catch((err: unknown) => {
       throw new WorkspaceError(err instanceof Error ? err.message : String(err));
     });
     if (made.notInstant) console.warn(`[plastic] instant copy of ${project.name} not made (${made.notInstant}): making a ${codeOnly ? 'code-only' : 'full'} workspace`);
@@ -2505,11 +2508,11 @@ export class WorkspaceManager {
     return kind === 'lean' || ((kind === 'instant' || kind === 'cached') && plasticCopy('auto', 'default', await this.artWeightOf(project.root)).use === 'lean');
   }
 
-  /** Where a new Plastic task goes: its folder, id, workspace name and whether code only (this project's choice). */
-  private async plasticSlot(project: Project, name: string): Promise<{ readonly s: string; readonly dir: string; readonly id: string; readonly workspace: string; readonly codeOnly: boolean }> {
+  /** Where a new Plastic task goes: its folder, id (`want.id` when free), workspace name and whether code only (`want.kind`, else this project's choice). */
+  private async plasticSlot(project: Project, name: string, want: { readonly id?: string; readonly kind?: CopyKind } = {}): Promise<{ readonly s: string; readonly dir: string; readonly id: string; readonly workspace: string; readonly codeOnly: boolean }> {
     const s = slug(name);
-    const id = freshId();
-    const codeOnly = await this.plasticCodeOnly(project, (await this.copyChoice(project.id)).use);
+    const id = want.id && !this.records.some((r) => r.id === want.id) ? want.id : freshId();
+    const codeOnly = await this.plasticCodeOnly(project, want.kind ?? (await this.copyChoice(project.id)).use);
     try {
       ignoreScratch(this.plasticIgnore);
     } catch {
@@ -2528,7 +2531,7 @@ export class WorkspaceManager {
     if (!shareableBranch(branch)) throw new WorkspaceError(branchWithSpace(branch));
     const rep = await this.plasticRepOf(project.root);
     const slot = await this.plasticSlot(project, name);
-    const at = await openOnBranch(this.cm, { dir: slot.dir, workspace: slot.workspace, rep, branch, codeOnly: slot.codeOnly }).catch((err: unknown) => {
+    const at = await openOnBranch(this.cm, { dir: slot.dir, workspace: slot.workspace, rep, branch, codeOnly: slot.codeOnly, timeoutMs: await this.downloadMs(project.root, slot.codeOnly) }).catch((err: unknown) => {
       throw new WorkspaceError(err instanceof Error ? err.message : String(err));
     });
     const made = { branch, base: parentBranch(branch) ?? project.base, baseCs: baseCs ?? at ?? 0, rep };
@@ -2554,7 +2557,7 @@ export class WorkspaceManager {
       return this.find(ws.id) ?? ws;
     }
     const slot = await this.plasticSlot(project, name);
-    const made = await createTask(this.cm, { root: project.root, dir: slot.dir, name: `${plasticPrefix(this.branchPrefix(project.root)) || 'beluga-'}${slot.s}`, title: name, workspace: slot.workspace, codeOnly: slot.codeOnly, from: { base, baseCs: at.baseCs ?? cs, rep, cs } }).catch((err: unknown) => {
+    const made = await createTask(this.cm, { root: project.root, dir: slot.dir, name: `${plasticPrefix(this.branchPrefix(project.root)) || 'beluga-'}${slot.s}`, title: name, workspace: slot.workspace, codeOnly: slot.codeOnly, timeoutMs: await this.downloadMs(project.root, slot.codeOnly), from: { base, baseCs: at.baseCs ?? cs, rep, cs } }).catch((err: unknown) => {
       throw new WorkspaceError(err instanceof Error ? err.message : String(err));
     });
     const ws = this.recordPlasticTask(project, { id: slot.id, name: slot.s, dir: slot.dir, workspace: slot.workspace, codeOnly: slot.codeOnly, made, from: at.branch }, { ...(await this.copyPlasticEnv(project.root, slot.id, slot.dir)), ...extra });
@@ -2597,7 +2600,8 @@ export class WorkspaceManager {
         (files) => !files.some((f) => f.state !== 'untracked'),
         () => false,
       );
-      if (clean) await this.cm(root, ['update']).catch(() => undefined);
+      // Stopped, not left waiting, where an incoming file meets a private one of yours.
+      if (clean) await this.cm(root, ['update'], undefined, { stopOn: NOT_MERGED, timeoutMs: MERGE_MS }).catch(() => undefined);
     }
     return result;
   }
@@ -2640,7 +2644,7 @@ export class WorkspaceManager {
     const pending = opts.atCs === undefined && live ? await pendingFiles(this.cm, source.path) : [];
     const codeOnly = await this.plasticCodeOnly(project, opts.copy ?? source.copy);
     const workspace = `beluga-${s}-${newId.replace(/^wt-/, '').slice(0, 6)}`;
-    const made = await createTask(this.cm, { root: project.root, dir, name: `${plasticPrefix(this.branchPrefix(project.root)) || 'beluga-'}${s}`, title: name, workspace, codeOnly, from: { base: source.base, baseCs: task.baseCs, rep: task.rep, cs } }).catch((err: unknown) => {
+    const made = await createTask(this.cm, { root: project.root, dir, name: `${plasticPrefix(this.branchPrefix(project.root)) || 'beluga-'}${s}`, title: name, workspace, codeOnly, timeoutMs: await this.downloadMs(project.root, codeOnly), from: { base: source.base, baseCs: task.baseCs, rep: task.rep, cs } }).catch((err: unknown) => {
       throw new WorkspaceError(err instanceof Error ? err.message : String(err));
     });
     layPending(pending, source.path, dir);

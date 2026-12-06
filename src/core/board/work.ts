@@ -817,9 +817,10 @@ export class BoardWork {
     this.deps.askClaude(startedTaskPrompt(key, id, what, detail), from, `${key} ${what}`);
   }
 
-  /** Worktrees renamed (a small model named them): tasks titled after them follow. */
+  /** Worktrees renamed (a small model named them): tasks titled after them follow, and a Plastic task's tasks its branch. */
   private renamed(): void {
     for (const ws of this.workspaces()) {
+      if (ws.plasticTask && ws.branch) this.board.worktreeBranch(ws.id, ws.branch);
       const before = this.names.get(ws.id);
       this.names.set(ws.id, ws.name);
       if (before === undefined || before === ws.name) continue;

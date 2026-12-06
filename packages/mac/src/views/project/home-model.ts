@@ -2,8 +2,7 @@ import type { AppState } from '../../../../../src/core/store.js';
 import { type BoardState, type Issue, isArchived, isOpen, showsOn } from '../../../../../src/core/board/model.js';
 import { activityOf } from '../../../../../src/ui/workspace-models.js';
 import { worktreeOrigin } from '../../../../../src/workspaces/origin.js';
-import type { PlasticLine } from '../../../../../src/workspaces/plastic.js';
-import type { Project, ProjectSync, Workspace } from '../../../../../src/workspaces/types.js';
+import type { PlasticLine, Project, ProjectSync, Workspace } from '../../../../../src/workspaces/types.js';
 
 /**
  * What a project's home shows (ProjectHome.tsx draws it): how its main folder compares with
@@ -63,7 +62,7 @@ export function defaultLineOf(sync: ProjectSync, plastic?: PlasticLine): MainLin
   const dirty = sync.dirty ? `${plural(sync.dirty, 'uncommitted change')} in ${where}` : undefined;
   const extra = { branch: sync.branch, ...(dirty ? { dirty } : {}), ...(sync.onDefault ? {} : { elsewhere: `The main folder is on ${sync.current ?? 'a detached HEAD'}` }) };
   const up = sync.upstream;
-  // A Plastic project (B2-2): main against Plastic instead of a git remote.
+  // A Plastic project: main against Plastic instead of a git remote.
   if (!up && plastic) {
     const name = `Plastic ${plastic.branch ?? ''}`.trim();
     if (plastic.toCheckIn) return { label: `${plural(plastic.toCheckIn, 'commit')} not checked in to ${name}`, tone: 'info', ...extra };

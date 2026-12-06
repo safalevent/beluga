@@ -113,7 +113,7 @@ export interface WebhookTrigger {
   readonly signature?: 'github' | 'stripe';
 }
 
-/** B2-6: a new changeset on a Plastic branch (the project's own when none), polled with cm every `minutes` (2 by default). */
+/** A new changeset on a Plastic branch (the project's own when none), polled with cm every `minutes` (2 by default). */
 export interface PlasticTrigger {
   readonly kind: 'plastic';
   readonly branch?: string;

@@ -93,7 +93,7 @@ export async function branchStep(s: Session, topic: string, step: PhoneBranchSte
       return { ok: words.ok, message: words.text };
     }
     case 'finish':
-      // The project's own last step (beluga.json planDone, B2-11): its tasks move, or its agent is asked.
+      // The project's own last step (beluga.json planDone): its tasks move, or its agent is asked.
       return finishWorktree(s, id);
     case 'plastic_review':
       return ws.mainSync.requestReview(id);

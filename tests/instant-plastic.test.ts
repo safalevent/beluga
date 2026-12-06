@@ -1,16 +1,21 @@
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { canClone } from '../src/workspaces/clone-tree.js';
 import { addInstantWorktree } from '../src/workspaces/instant-worktree.js';
 
 /**
- * B2-4: a Plastic project (a Plastic workspace that is also a local git repo, B2-2) on a Dev Drive.
+ * A Plastic project (a Plastic workspace that is also a local git repo) on a Dev Drive.
  * Its instant copies never take Plastic's `.plastic` folder: the copy would be the main folder's
- * workspace again. Runs anywhere: off a Dev Drive the same copy is a full one.
+ * workspace again. On Windows off a Dev Drive the same copy is a full one; elsewhere a copy needs
+ * a disk that clones (APFS, btrfs/XFS), so it is skipped on one that doesn't.
  */
+
+const probe = realpathSync(mkdtempSync(path.join(os.tmpdir(), 'instant-plastic-probe-')));
+const copies = process.platform === 'win32' || (await canClone(probe, path.join(probe, 'home', 'workspaces'))).ok;
+rmSync(probe, { recursive: true, force: true });
 
 const git = (cwd: string, ...args: string[]): string => execFileSync('git', args, { cwd, stdio: 'pipe', encoding: 'utf8' });
 let base: string;
@@ -20,20 +25,28 @@ const write = (dir: string, rel: string, text: string): void => {
   writeFileSync(path.join(dir, rel), text);
 };
 
+/** Made once and copied for each test: git on Windows takes a tenth of a second a call. */
+let template: string;
+beforeAll(() => {
+  template = realpathSync(mkdtempSync(path.join(os.tmpdir(), 'instant-plastic-tpl-')));
+  git(template, 'init', '-q', '-b', 'main');
+  git(template, 'config', 'user.email', 't@example.com');
+  git(template, 'config', 'user.name', 'T');
+  git(template, 'config', 'maintenance.auto', 'false');
+  // git ignores Plastic's folder there.
+  write(template, '.gitignore', '.plastic/\nLibrary/\n');
+  write(template, 'Assets/Player.cs', 'class Player {}\n');
+  git(template, 'add', '-A');
+  git(template, 'commit', '-q', '-m', 'game');
+  write(template, '.plastic/plastic.workspace', 'game\n00000000-0000-0000-0000-000000000000\n');
+  write(template, 'Library/ArtifactDB', 'cache\n');
+});
+afterAll(() => rmSync(template, { recursive: true, force: true }));
+
 beforeEach(() => {
   base = realpathSync(mkdtempSync(path.join(os.tmpdir(), 'instant-plastic-')));
   root = path.join(base, 'game');
-  mkdirSync(root);
-  git(root, 'init', '-q', '-b', 'main');
-  git(root, 'config', 'user.email', 't@example.com');
-  git(root, 'config', 'user.name', 'T');
-  // As B2-2's ignoreEachOther leaves it: git ignores Plastic's folder.
-  write(root, '.gitignore', '.plastic/\nLibrary/\n');
-  write(root, 'Assets/Player.cs', 'class Player {}\n');
-  git(root, 'add', '-A');
-  git(root, 'commit', '-q', '-m', 'game');
-  write(root, '.plastic/plastic.workspace', 'game\n00000000-0000-0000-0000-000000000000\n');
-  write(root, 'Library/ArtifactDB', 'cache\n');
+  cpSync(template, root, { recursive: true });
 });
 
 afterEach(() => rmSync(base, { recursive: true, force: true }));
@@ -43,14 +56,14 @@ describe('instant copies of a Plastic project', () => {
     expect(await canClone(root, path.join(base, 'workspaces'), 'win32', async () => true)).toEqual({ ok: true });
   });
 
-  it('leave Plastic’s workspace behind, keep the caches, and land in main through git', async () => {
+  it.skipIf(!copies)('leave Plastic’s workspace behind, keep the caches, and land in main through git', async () => {
     const dir = path.join(base, 'workspaces', 'task');
     mkdirSync(path.dirname(dir), { recursive: true });
     const made = await addInstantWorktree({ repo: root, dir, add: ['-b', 'beluga/task', dir, 'main'], newBranch: 'beluga/task', source: root, exact: false });
     expect(made.made).toBe(true);
     expect(existsSync(path.join(dir, '.plastic'))).toBe(false);
     expect(readFileSync(path.join(dir, 'Library', 'ArtifactDB'), 'utf8')).toBe('cache\n');
-    // The agent's change is the task branch's; merged, it's main's, which B2-2 checks in to Plastic.
+    // The agent's change is the task branch's; merged, it's main's, which Beluga checks in to Plastic.
     write(dir, 'Assets/Player.cs', 'class Player { jump() {} }\n');
     git(dir, 'commit', '-q', '-am', 'jump');
     git(root, 'merge', '-q', '--ff-only', 'beluga/task');
@@ -58,7 +71,7 @@ describe('instant copies of a Plastic project', () => {
     expect(existsSync(path.join(root, '.plastic', 'plastic.workspace'))).toBe(true);
   });
 
-  it('leave it behind in an exact copy too', async () => {
+  it.skipIf(!copies)('leave it behind in an exact copy too', async () => {
     const dir = path.join(base, 'workspaces', 'fork');
     mkdirSync(path.dirname(dir), { recursive: true });
     const made = await addInstantWorktree({ repo: root, dir, add: ['-b', 'beluga/fork', dir, 'main'], newBranch: 'beluga/fork', source: root, exact: true });

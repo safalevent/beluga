@@ -42,6 +42,17 @@ describe('the cm runner', () => {
     const pid = Number(readFileSync(pidFile, 'utf8'));
     await waitFor(() => !alive(pid));
   });
+
+  it('stops a cm that never answers at its time limit, and leaves no process behind', async () => {
+    const dir = tmp();
+    const script = path.join(dir, 'cm.cjs');
+    const pidFile = path.join(dir, 'pid');
+    // A server that doesn't answer: nothing printed, never exits.
+    writeFileSync(script, `require('fs').writeFileSync(${JSON.stringify(pidFile)}, String(process.pid));\nsetInterval(() => {}, 1000);\n`);
+    await expect(cmRunner(process.execPath, [script])(dir, ['status', '--header'], undefined, { timeoutMs: 200 })).rejects.toThrow();
+    // Stopped before it started, or gone now.
+    await waitFor(() => !existsSync(pidFile) || !alive(Number(readFileSync(pidFile, 'utf8'))));
+  });
 });
 
 describe('load on cm', () => {

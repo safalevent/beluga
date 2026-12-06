@@ -4,9 +4,48 @@ import type { ThreadRecord } from '../shared/threads.js';
 import type { AskedFrom } from '../shared/chat-work.js';
 import type { Status } from './git.js';
 import type { ForkOf } from './github.js';
-import type { PlasticLine, PlasticReview } from './plastic.js';
 import type { DefaultBranch, FetchProblem } from './sync.js';
 import type { ProjectScripts, ResolvedScripts } from './scripts.js';
+
+/** How the main folder stands with Plastic (from `cm status --header`), as last asked. */
+export interface PlasticLine {
+  /** The Plastic branch the workspace is on ("/main"). */
+  readonly branch?: string;
+  /** The changeset the workspace has. */
+  readonly changeset?: number;
+  /** false: the branch has newer changesets than the workspace (Update main brings them). */
+  readonly atHead?: boolean;
+  /** Commits on main that aren't checked in to Plastic yet. */
+  readonly toCheckIn: number;
+  readonly checkedAt?: number;
+  /** Why the last `cm status` failed (cm missing, signed out, the server unreachable). */
+  readonly error?: string;
+  /** Tasks use Plastic (no git anywhere): each one a Plastic workspace on its own branch (plastic-tasks.ts). */
+  readonly native?: true;
+  /** The branch new tasks start from and merge into, when one is set (Project Settings); unset: the main folder's. */
+  readonly workedOn?: string;
+}
+
+/**
+ * A worktree's Plastic code review, in GitHub's pull request's place. The main folder's one
+ * workspace stays on main, so the review's child branch lives in a second, partial (Gluon) Plastic
+ * workspace that Beluga keeps for the project (`dir`): only the files the worktree's commits changed load there, are
+ * checked in to the child branch, and `cm codereview` opens the review on that branch.
+ */
+export interface PlasticReview {
+  /** The review's number in Plastic. */
+  readonly id: number;
+  /** Its Plastic branch ("/main/beluga-task"). */
+  readonly branch: string;
+  /** The worktree commit last checked in to it: commits after it aren't in the review yet. */
+  readonly head: string;
+  readonly changeset?: number;
+  /** As Plastic says it: "Under review", "Reviewed", "Rework required". */
+  readonly status?: string;
+  readonly checkedAt?: number;
+  /** Why the last status check failed. */
+  readonly error?: string;
+}
 
 /** Claude usage in one workspace, summed over every run. */
 export interface WorkspaceUsage {

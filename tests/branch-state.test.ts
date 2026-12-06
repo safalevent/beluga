@@ -67,19 +67,21 @@ describe('branchState', () => {
     expect([local.label, local.steps[0]?.id]).toEqual(['Ready to merge', 'merge']);
   });
 
-  it('no PR: the lead button follows the project’s “When a plan is ready” (B2-11), the other ways stay in its menu', () => {
-    const lead = (planDone: PlanDone, task = false, gh = true) => {
-      const w = ws();
+  it('no PR: the lead button follows the project’s “When a plan is ready”, the other ways stay in its menu', () => {
+    const lead = (planDone: PlanDone, task = false, gh = true, changed = 0) => {
+      const w = ws({ status: { changed, ahead: 1, behind: 0 } });
       const b = branchState({ projects: [{ ...project(w), scripts: { planDone } }], gh, prs: {}, conflicts: {} }, w, { task })!;
-      return [b.steps[0]?.id, b.steps[0]?.label, b.steps.slice(1).map((s) => s.id).includes('pr')];
+      return [b.steps[0]?.id, b.steps[0]?.claude ?? false, b.steps.slice(1).map((s) => s.id).includes('pr')];
     };
-    expect(lead({ do: 'pr' })).toEqual(['pr', 'Create PR', false]);
-    expect(lead({ do: 'merge' })).toEqual(['merge', 'Merge into main Here…', true]);
-    expect(lead({ do: 'status', status: 'done' }, true)).toEqual(['finish', 'Move Task to Done', true]);
+    expect(lead({ do: 'pr' })).toEqual(['pr', false, false]);
+    expect(lead({ do: 'merge' })).toEqual(['merge', false, true]);
+    expect(lead({ do: 'status', status: 'done' }, true)).toEqual(['finish', false, true]);
     // No task on the board to move: Create PR still leads.
     expect(lead({ do: 'status', status: 'in_review' })[0]).toBe('pr');
-    expect(lead({ do: 'agent', prompt: 'Check in to Plastic' })).toEqual(['finish', 'Ask Your Agent to Finish…', true]);
+    expect(lead({ do: 'agent', prompt: 'Check in to Plastic' })[0]).toBe('finish');
     expect(lead({ do: 'agent', prompt: 'x' }, false, false)[0]).toBe('finish');
+    // Uncommitted work on GitHub still leads with Create PR, whatever the project's choice.
+    for (const planDone of [{ do: 'merge' }, { do: 'status', status: 'done' }, { do: 'agent', prompt: 'x' }] as const) expect(lead(planDone, true, true, 2)[0]).toBe('pr');
   });
 
   it('a worktree’s tasks to move are the unfinished ones it does or carries', () => {

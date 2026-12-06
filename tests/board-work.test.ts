@@ -146,6 +146,16 @@ describe('worktrees and their tasks', () => {
     expect(store.getState().board.issues).toHaveLength(1);
   });
 
+  it('a Plastic task renamed with its branch: its task follows the new branch, so a plan merges that one', async () => {
+    const { store, board, work, open } = setup();
+    open({ ...ws('w1', 'api', 'quick'), branch: '/main/beluga-quick', plasticTask: { rep: 'game@local', baseCs: 1, workspace: 'w1' } } as Workspace);
+    const t = board.create({ projectId: 'api', title: 'Jump higher' }, work.me());
+    board.linkWorktree(t.id, 'w1', { branch: '/main/beluga-quick', name: 'quick' }, work.me());
+    store.dispatch({ type: 'projects', projects: store.getState().projects.map((p) => ({ ...p, workspaces: p.workspaces.map((w) => (w.id === 'w1' ? { ...w, name: 'jump-higher', branch: '/main/beluga-jump-higher' } : w)) })) });
+    await tick();
+    expect(board.need(t.id).branch).toBe('/main/beluga-jump-higher');
+  });
+
   it('follows the worktree’s new name until you rename the task (an older automatic one)', async () => {
     const { store, board, work, open } = setup();
     open(ws('w1', 'api', 'quick-name'));

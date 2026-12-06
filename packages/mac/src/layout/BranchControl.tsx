@@ -146,10 +146,10 @@ export function BranchControl({ wsId, branch, fold = 'none' }: BranchProps) {
         // What Straight to main committed on main goes to origin; how it went is a toast.
         return void whileBusy(wsId, () => api.git.pushMain(wsId));
       case 'plastic_review':
-        // A Plastic project's pull request (B2-5): checked in to its own child branch, reviewed in Plastic; how it went is a toast.
+        // A Plastic project's pull request: checked in to its own child branch, reviewed in Plastic; how it went is a toast.
         return void whileBusy(wsId, () => api.git.plasticReview(wsId));
       case 'finish':
-        // The project's own last step (B2-11): its tasks move, or its agent is asked; how it went is a toast.
+        // The project's own last step: its tasks move, or its agent is asked; how it went is a toast.
         return void whileBusy(wsId, async () => {
           const r = await api.workspaces.finish(wsId);
           toast(client, r.message, r.ok ? 'success' : 'warn');

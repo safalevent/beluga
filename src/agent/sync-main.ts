@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { gitEnv } from '../workspaces/git.js';
 import { HARMLESS_REDIRECT, isReadOnlyCommand, segments, words } from './read-only.js';
@@ -29,6 +29,8 @@ export interface SyncScope {
   readonly setAside?: (file: string) => boolean;
   /** The project's git is kept outside its folder: git commands name it with exactly these two options. */
   readonly sideGit?: { readonly gitDir: string; readonly workTree: string };
+  /** Whether a path names a folder of the main folder (a Plastic sync run names files only). */
+  readonly folder?: (p: string) => boolean;
 }
 
 /** Environment settings that only keep git from opening an editor or prompting. */
@@ -139,6 +141,8 @@ function syncGit(args: readonly string[], scope: SyncScope): boolean {
     }
     case 'add': {
       const f = flagsOk(rest, ADD_FLAGS);
+      // A Plastic workspace's main folder holds your own edits too: only the files named, never all of them.
+      if (scope.plastic) return f.ok && f.positional.length > 0 && f.positional.every(namedPath(scope)) && !rest.some((a) => ['-A', '--all', '-u', '--update'].includes(a));
       return f.ok && (f.positional.length > 0 || rest.some((a) => a === '-A' || a === '--all' || a === '-u' || a === '--update'));
     }
     case 'commit': {
@@ -150,7 +154,7 @@ function syncGit(args: readonly string[], scope: SyncScope): boolean {
       // In a Plastic workspace, also to commit what Plastic brought in: named paths only, so the user's other edits stay out.
       if (!scope.plastic) return false;
       const f = flagsOk(rest, new Set([...COMMIT_FLAGS, '--']), { message: true });
-      return f.ok && f.positional.length > 0;
+      return f.ok && f.positional.length > 0 && f.positional.every(namedPath(scope));
     }
     default:
       return false;
@@ -169,7 +173,7 @@ function syncSegment(segment: string, scope: SyncScope): boolean {
 }
 
 /** Paths a check-in names: never none, and never the whole workspace. */
-function checkinPaths(args: readonly string[]): boolean {
+function checkinPaths(args: readonly string[], scope: SyncScope): boolean {
   const paths: string[] = [];
   for (let i = 0; i < args.length; i++) {
     const a = args[i]!;
@@ -179,7 +183,7 @@ function checkinPaths(args: readonly string[]): boolean {
       if (!CHECKIN_FLAGS.has(a)) return false;
     } else paths.push(a);
   }
-  return paths.length > 0 && paths.every((p) => !/^\.\/?$/.test(p));
+  return paths.length > 0 && paths.every(namedPath(scope));
 }
 
 function syncCm(args: readonly string[], scope: SyncScope): boolean {
@@ -187,9 +191,9 @@ function syncCm(args: readonly string[], scope: SyncScope): boolean {
   if (scope.native) {
     // One file at a time, and only one whose own version was copied to .beluga/scratch first.
     if (sub === 'undo') return rest.length === 1 && !rest[0]!.startsWith('-') && Boolean(scope.setAside?.(rest[0]!));
-    return PLASTIC_NATIVE.has(sub);
+    return PLASTIC_SYNC.has(sub);
   }
-  if (sub === 'checkin' || sub === 'ci') return checkinPaths(rest);
+  if (sub === 'checkin' || sub === 'ci') return checkinPaths(rest, scope);
   return PLASTIC_SYNC.has(sub);
 }
 
@@ -206,11 +210,17 @@ function withoutSideGit(args: readonly string[], scope: SyncScope): readonly str
   return args.slice(i);
 }
 
-/** Plastic's commands a sync run in a Plastic workspace may use: looking, updating and merging (never undo, remove or delete). Check-ins name their paths (checkinPaths). */
-const PLASTIC_SYNC = new Set(['status', 'update', 'merge', 'diff', 'log', 'find', 'wi', 'workspaceinfo', 'history', 'getstatus', 'cat']);
-/** In a native Plastic main folder: looking and updating only (`undo` of a set-aside file is checked on its own); never check in or merge. */
-const PLASTIC_NATIVE = new Set(['status', 'update', 'diff', 'log', 'find', 'wi', 'workspaceinfo', 'history', 'getstatus', 'cat']);
+/**
+ * Plastic's commands a sync run in a Plastic workspace may use: looking and updating (never merge,
+ * undo, remove or delete). Check-ins name their paths (checkinPaths); a native main folder never
+ * checks in, and its `undo` of a set-aside file is checked on its own.
+ */
+const PLASTIC_SYNC = new Set(['status', 'update', 'diff', 'log', 'find', 'wi', 'workspaceinfo', 'history', 'getstatus', 'cat']);
 const CHECKIN_FLAGS = new Set(['--all', '-a', '--private', '--machinereadable']);
+
+/** A file named on its own: not a folder (the whole one or one in it), not a path out of it or from a root, not a pattern or pathspec trick. */
+const namedPath = (scope: SyncScope) => (p: string): boolean =>
+  !/^\.?[\\/]?$/.test(p) && !p.startsWith(':') && !/[*?[]/.test(p) && !p.split(/[\\/]/).includes('..') && !path.isAbsolute(p) && !/^[A-Za-z]:/.test(p) && !/[\\/]$/.test(p) && !scope.folder?.(p);
 
 /**
  * The task your agent gets when Plastic and main both moved on: in the main folder, which is
@@ -279,7 +289,7 @@ export function plasticMainPrompt(ctx: { branch: string; situation: string }): s
 }
 
 /** Commit messages may say anything: their text is set aside before the syntax check. */
-const withoutMessages = (command: string): string => command.replace(/(\s(?:-m|--message)(?:=|\s+))("[^"\\$`]*"|'[^']*')/g, '$1MSG');
+const withoutMessages = (command: string): string => command.replace(/(\s(?:-m|-c|--message)(?:=|\s+))("[^"\\$`]*"|'[^']*')/g, '$1MSG');
 
 /**
  * True when `command` only syncs git in the main folder (or reads): fetch, pull, merge, rebase
@@ -311,12 +321,12 @@ export function syncProbes(cwd: string, target: { branch: string; upstream: stri
   // The copy of a main-folder file at the same path under .beluga/scratch.
   const copied = (p: string): boolean => {
     const abs = path.resolve(root, p);
-    return under(root, abs) && !under(scratch, abs) && existsSync(path.join(scratch, path.relative(root, abs)));
+    return under(root, abs) && !under(scratch, abs) && statSync(path.join(scratch, path.relative(root, abs)), { throwIfNoEntry: false })?.isFile() === true;
   };
   return {
     branch: target.branch,
     upstream: target.upstream,
-    ...(target.plastic ? { plastic: true } : {}),
+    ...(target.plastic ? { plastic: true, folder: (p: string) => statSync(path.resolve(root, p), { throwIfNoEntry: false })?.isDirectory() === true } : {}),
     ...(target.plastic && target.native ? { native: true, writable: (abs: string) => under(scratch, path.resolve(abs)) || copied(abs), setAside: copied } : {}),
     ...(side.GIT_DIR && side.GIT_WORK_TREE ? { sideGit: { gitDir: side.GIT_DIR, workTree: side.GIT_WORK_TREE } } : {}),
     midOperation: () => ['MERGE_HEAD', 'rebase-merge', 'rebase-apply', 'CHERRY_PICK_HEAD', 'REVERT_HEAD'].some((f) => existsSync(path.join(gitDir, f))),

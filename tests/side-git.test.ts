@@ -78,7 +78,7 @@ describe('side git', () => {
     const run = (cwd: string, ...args: string[]) => execFileSync('git', args, { cwd, env: { ...process.env, ...gitEnv(cwd) } }).toString();
     run(proj, 'init', '-q', '-b', 'main');
     run(proj, 'add', '-A');
-    run(proj, 'commit', '-qm', 'start');
+    run(proj, '-c', 'maintenance.auto=false', 'commit', '-qm', 'start');
     const wt = path.join(base, 'old-wt');
     run(proj, 'worktree', 'add', '-q', '-b', 'task', wt);
     const out = path.join(base, 'beluga', 'git', 'old');
@@ -94,8 +94,8 @@ describe('side git', () => {
 
   it('lets a Plastic sync run name its own side git, and no other repository', () => {
     const scope = { branch: 'main', upstream: 'Plastic /main', plastic: true, sideGit: { gitDir: '/b/git/abc', workTree: '/p/game' } };
-    expect(isSyncMainCommand('git --git-dir=/b/git/abc --work-tree=/p/game add -A', scope)).toBe(true);
-    expect(isSyncMainCommand('git --git-dir=/elsewhere --work-tree=/p/game add -A', scope)).toBe(false);
+    expect(isSyncMainCommand('git --git-dir=/b/git/abc --work-tree=/p/game add src/a.ts', scope)).toBe(true);
+    expect(isSyncMainCommand('git --git-dir=/elsewhere --work-tree=/p/game add src/a.ts', scope)).toBe(false);
   });
 
   it('tells the agent how to reach git and Plastic when it merges into main or commits a task', () => {

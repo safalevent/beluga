@@ -29,6 +29,8 @@ vi.mock('node:child_process', async (importReal) => {
   };
   return { ...real, default: { ...real, execFile, spawn }, execFile, spawn };
 });
+// Archiving scans the computer's processes for the folder's leftovers (over a second on Windows); nothing runs here.
+vi.mock('../src/workspaces/leftovers.js', async (importReal) => ({ ...(await importReal<object>()), closeLeftovers: async () => ({ processes: 0, containers: 0, projects: [] }) }));
 
 // Never read the developer's real ~/.claude: a fake Claude Code home for this file.
 const CLAUDE_HOME = mkdtempSync(path.join(os.tmpdir(), 'beluga-plastic-claude-'));
@@ -440,11 +442,18 @@ describe('a Plastic-mode project (no git)', () => {
     expect(said(task.id).filter((t) => t.includes('.env.local'))).toHaveLength(1);
     // Asked with the folders cut, so an ignored Library is one line.
     expect(calls.find((c) => c.args.includes('--ignored'))).toMatchObject({ cwd: root, args: ['status', '--ignored', '--cutignored', '--machinereadable'] });
+    // The new task's copy and the check right after it walk the main folder once.
+    const walks = (): number => calls.filter((c) => c.args.includes('--ignored')).length;
+    await ctl.checkEnv(project().id);
+    expect(walks()).toBe(1);
 
-    // Later checks follow the same list: a file Plastic ignores now comes in, the other still never does.
+    // A check a while later asks again and follows the same list: a file Plastic ignores now comes in, the other still never does.
     ignored.push('.envrc');
     put('.envrc', 'export A=1\n');
-    await ctl.checkEnv(project().id);
+    const later = Date.now() + 60_000;
+    vi.spyOn(Date, 'now').mockReturnValue(later);
+    await ctl.checkEnv(project().id).finally(() => vi.restoreAllMocks());
+    expect(walks()).toBe(2);
     expect([has('.envrc'), has('.env.local')]).toEqual([true, false]);
 
     // Nothing to check: cm isn't asked at all.
@@ -478,5 +487,33 @@ describe('a Plastic-mode project (no git)', () => {
     expect(await ctl.importOutside(project().id, root, sessionId)).toBe(ws.id);
     expect(project().workspaces.filter((w) => w.importedSession)).toHaveLength(1);
     expect(ran).toEqual([]);
+  });
+
+  it('Bring Them In on a code-only task takes its cloak away before the update, and the task is whole from then on', async () => {
+    const base = realpathSync(mkdtempSync(path.join(os.tmpdir(), 'beluga-plastic-art-')));
+    dirs.push(base);
+    const root = path.join(base, 'game');
+    mkdirSync(path.join(root, '.plastic'), { recursive: true });
+    let cloakedAtUpdate: boolean | undefined;
+    const { cm } = fakeCm((args, cwd) => {
+      if (args[0] === 'status' && args[1] === '--header') return `/main@${REP} (cs:7 - head)
+`;
+      if (args[0] === 'workspace' && args[1] === 'create') mkdirSync(path.join(args[3]!, '.plastic'), { recursive: true });
+      if (args[0] === 'update') cloakedAtUpdate = existsSync(path.join(cwd, 'cloaked.conf'));
+      return '';
+    });
+    const store = new WorkspaceStore(path.join(base, 'home'));
+    store.saveConfig({ roots: [], projects: [], hidden: [] });
+    const mgr = new WorkspaceManager(store);
+    mgr.cm = cm;
+    mgr.plasticIgnore = path.join(base, 'ignore.conf');
+    mgr.addProject(root);
+    await mgr.refresh();
+    const task = await mgr.createWorktree(mgr.list.find((p) => p.root === root)!.id, 'Art', undefined, { copy: 'lean' });
+    expect(task.copy).toBe('lean');
+    expect(existsSync(path.join(task.path, 'cloaked.conf'))).toBe(true);
+    await mgr.fillIn(task.id);
+    expect(cloakedAtUpdate).toBe(false);
+    expect(mgr.find(task.id)?.copy).toBeUndefined();
   });
 });

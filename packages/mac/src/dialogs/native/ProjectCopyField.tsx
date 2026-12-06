@@ -28,7 +28,7 @@ const DETAIL: Record<CopyMode, string> = {
 type TasksUse = 'plastic' | 'git';
 const TASKS_USE: ReadonlyArray<{ value: TasksUse; label: string; description: string; icon: 'branch' | 'archive' }> = [
   { value: 'plastic', label: 'Plastic', description: 'Each task gets its own Plastic workspace and branch.', icon: 'branch' },
-  { value: 'git', label: 'Git worktrees', description: 'Tasks use git kept outside the project folder. The first switch takes a while. Turns and sending a task to a friend still aren’t available.', icon: 'archive' },
+  { value: 'git', label: 'Git worktrees', description: 'Each task is a git worktree. The first switch takes a while. Turns and sending a task to a friend still aren’t available.', icon: 'archive' },
 ];
 /** What a Plastic project's tasks can be made as (an instant copy where the disk makes them): the rest need git. */
 const PLASTIC_MODES: readonly CopyMode[] = ['auto', 'instant', 'full', 'lean'];
@@ -45,7 +45,7 @@ export interface CopyFields {
  * full copy or an instant copy, with one sentence under it saying what that does for this project
  * and why (its size, how long a full copy takes, the space that's free), worked out as you pick.
  */
-export function useCopyField(project: { readonly id: string; readonly plastic?: { readonly native?: true; readonly workedOn?: string }; readonly gitOutside?: true; readonly sync?: Pick<ProjectSync, 'upstream' | 'branch'> } | undefined, team: boolean): CopyFields {
+export function useCopyField(project: { readonly id: string; readonly plastic?: { readonly native?: true; readonly workedOn?: string }; readonly gitOutside?: true; readonly github?: boolean; readonly sync?: Pick<ProjectSync, 'upstream' | 'branch'> } | undefined, team: boolean): CopyFields {
   const api = useApi();
   const { client } = useBeluga();
   // A Plastic workspace: its tasks on Plastic, or on git worktrees (git kept in Beluga's folder).
@@ -122,7 +122,7 @@ export function useCopyField(project: { readonly id: string; readonly plastic?: 
       <Field label="New worktrees" htmlFor="worktree-copy" hint={hint} aside={tag()}>
         <Popup<CopyMode> id="worktree-copy" value={picked} onChange={setMode} options={(choice?.plastic ? PLASTIC_MODES.filter((m) => m !== 'instant' || choice.instantPossible) : COPY_MODES).map((m) => ({ value: m, label: COPY_MODE_LABEL[m], description: m === 'turns' && choice?.gitOutside ? `${DETAIL[m]}. Needs git in the project folder.` : m === 'instant' && choice?.plastic ? PLASTIC_INSTANT : DETAIL[m], icon: ICON[m] }))} />
       </Field>
-      {project && onPlastic(project) ? (
+      {project && onPlastic(project) && (project.plastic?.native || !project.github) ? (
         <Field label="Tasks use" htmlFor="tasks-use">
           <Popup<TasksUse> id="tasks-use" value={tasksUse} onChange={setTasksUse} options={TASKS_USE} />
         </Field>
