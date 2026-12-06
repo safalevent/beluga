@@ -1,6 +1,7 @@
 import type { Session } from '../core/session.js';
 import type { WorkspaceController } from '../core/workspace-controller.js';
 import { commitDetail, historyFilters, log } from '../workspaces/history.js';
+import { agentReview } from '../core/sentinel/plastic-port.js';
 import type { Args, Method } from './api.js';
 
 /** What each `git.*` method does (see git-api.ts). */
@@ -50,6 +51,7 @@ export const GIT_HANDLERS = {
   },
   'git.commit': (s, id, hash) => commitDetail(ctl(s).manager.historyDir(id), hash),
   'git.mergePreview': (s, id) => ctl(s).manager.mergePreview(id),
+  'git.agentReview': (s, id) => agentReview(s, id),
   'git.filters': (s, id) => historyFilters(ctl(s).manager.historyDir(id)),
   'git.worktreeAt': async (s, projectId, hash, name) => {
     const c = ctl(s);

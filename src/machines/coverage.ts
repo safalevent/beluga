@@ -607,6 +607,7 @@ export const MACHINE: Record<Method, MachineSide> = {
   'git.githubRepo': 'drive',
   'git.log': 'drive',
   'git.mergePreview': 'drive',
+  'git.agentReview': 'drive',
   'git.commit': 'drive',
   'git.filters': 'drive',
   'git.worktreeAt': 'drive',
