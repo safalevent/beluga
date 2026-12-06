@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { bringIntoTask, combineOnPlastic, createTask, ignoreScratch, layPending, mergeTask, pendingFiles, putAwayTask, removeTask, rewindTask, taskMergePreview, taskReview, taskStatus, updateMainFolder } from '../src/workspaces/plastic-tasks.js';
+import { bringIntoTask, combineOnPlastic, createTask, ignoreScratch, layPending, mergeTask, pendingFiles, putAwayTask, removeTask, rewindTask, serverBranches, taskMergePreview, taskReview, taskStatus, updateMainFolder } from '../src/workspaces/plastic-tasks.js';
 import { fakeCm, verb } from './fake-cm.js';
 
 /** Plastic-mode tasks against a fake cm that answers with real cm 11 output. */
@@ -19,6 +19,14 @@ const tmp = (): string => {
 
 const REP = 'Cloud Repositories/game@team@unity';
 const HEAD = `/main/dev@${REP} (cs:7 - head)\n`;
+
+describe('the server’s branches', () => {
+  it('are one query, newest first, full names only, each once', async () => {
+    const { cm, calls } = fakeCm(() => '/main/dev\n/main\n\n/main/dev\nTotal: 3\n');
+    expect(await serverBranches(cm, 'w', 50)).toEqual(['/main/dev', '/main']);
+    expect(calls.map((c) => c.args)).toEqual([['find', 'branch', 'order by date desc limit 50', '--format={name}', '--nototal']]);
+  });
+});
 
 describe('creating a task', () => {
   it('makes its branch under the main folder’s, then its workspace, and a taken name gets a number', async () => {

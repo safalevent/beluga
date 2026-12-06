@@ -43,7 +43,11 @@ Add the folder in the Add projects sheet (`projects.add`). No git repository is 
 | `.plastic` and `.git` both there | <b style="color:#fbbf24">Git</b> | "Tasks use this folder's git. To use Plastic instead, open Project Settings." |
 | The owner picks Git worktrees | <b style="color:#fbbf24">Git</b>, kept outside the folder | "…The first add takes a while." |
 
-The texts live in `addedLine` (`src/shared/copy-choice.ts`). Project Settings › General › **Tasks use** (`projects.setTasksUse`) switches between Plastic and Git worktrees. It is offered only for a project with no git remote (one shared through GitHub keeps its own `.git`), and refused while the project has tasks of the other kind, or while git's main has commits Plastic doesn't have. Switching back to Plastic puts the git copy aside (renamed, never deleted).
+The texts live in `addedLine` (`src/shared/copy-choice.ts`); for a Plastic-mode project the row also names the branch ("…workspace and branch, from /main/dev.").
+
+**Worked on branch.** Before a Plastic-mode folder is added, its row asks which branch its tasks start from and merge into (`projects.plasticBranches`: the main folder's branch and the server's, newest first, at most 200, one `cm find branch "order by date desc limit 200"`). **Current branch** (the default) follows the main folder, as before. A fixed branch is kept in your own settings (`projects.json`, not `beluga.json`) and the Add row sets it (`projects.setWorkedOn`) as soon as `projects.add` answers. The added row's ••• › Worked on Branch and Project Settings › General › **Worked on branch** change it later (`projects.setWorkedOn`; a branch the server lacks, or a name with a space, is refused). The manager's `workedOn(project)` gives the branch to new tasks, plans and their merges: the fixed one (asked fresh: gone from the server, a new task says "Plastic has no branch … now"), else the main folder's. With a fixed branch, where the main folder is (another branch, a changeset) doesn't matter. Open tasks keep the branch they began from; the merge sheet names both. The project's `base` is the worked-on branch; the main folder's row and Update from Plastic keep its own. The New task draft's Based on lists the server's branches (`workspaces.branches`), the worked-on one first: a pick applies to that task only.
+
+Project Settings › General › **Tasks use** (`projects.setTasksUse`) switches between Plastic and Git worktrees. It is offered only for a project with no git remote (one shared through GitHub keeps its own `.git`), and refused while the project has tasks of the other kind, or while git's main has commits Plastic doesn't have. Switching back to Plastic puts the git copy aside (renamed, never deleted).
 
 ## A task in Plastic mode
 
@@ -51,7 +55,7 @@ All of it is in `src/workspaces/plastic-tasks.ts`, driven by the workspace manag
 
 ### Making a task
 
-1. Read the main folder's branch `P` (`cm status --header`). On a changeset rather than a branch, Beluga refuses: "Switch the main folder to a branch in Plastic first."
+1. Take the worked-on branch `P` (above): the fixed one, else the main folder's (`cm status --header`). With no fixed branch and the main folder on a changeset, Beluga refuses: "Switch the main folder to a branch in Plastic first." A branch picked in Based on stands in for `P`.
 2. Make the child branch `<P>/beluga-<task>` (`-2`, `-3`… when the name is taken).
 3. Make a workspace for it in Beluga's tasks folder (`cm workspace create`) and switch it to the branch.
 4. Code only: a root `cloaked.conf` with the art types is written before the first switch, so art isn't downloaded, and it stays, so later updates (a rewind, a plan's merge workspace) bring no art either. It is never checked in: `/cloaked.conf` goes into the user's Plastic `ignore.conf` beside `.beluga` (so the agent's `cm checkin --all --private` leaves it out; ignore rules don't touch a file Plastic already has), Beluga's own check-ins also move it out of the folder for the `cm checkin` and back after, and it never counts as pending. Once on a shared branch, it would leave the art out of every teammate's folder on their next update, so a check-in that changes a `cloaked.conf` Plastic has, or a merge of a branch whose changes include one, is refused (spike 3, E4).

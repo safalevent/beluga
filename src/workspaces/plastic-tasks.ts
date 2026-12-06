@@ -83,6 +83,12 @@ export async function branchHead(cm: CmRunner, dir: string, branch: string): Pro
   return out.split(/\r?\n/).reduce<number | undefined>((top, l) => (/^\s*\d+\s*$/.test(l) && (top === undefined || Number(l) > top) ? Number(l) : top), undefined);
 }
 
+/** The server's branches by full name ("/main/dev"), newest first, at most `limit`: one query. */
+export async function serverBranches(cm: CmRunner, dir: string, limit = 200): Promise<string[]> {
+  const out = await cm(dir, ['find', 'branch', `order by date desc limit ${limit}`, '--format={name}', '--nototal']);
+  return [...new Set(out.split(/\r?\n/).map((l) => l.trim()).filter((l) => l.startsWith('/')))];
+}
+
 /** Art left out of a code-only task folder, by type, so code anywhere stays (an asset's .meta file too). */
 export const ART_TYPES = ['*.png', '*.tif', '*.tiff', '*.tga', '*.psd', '*.jpg', '*.jpeg', '*.exr', '*.hdr', '*.dds', '*.fbx', '*.obj', '*.blend', '*.wav', '*.mp3', '*.ogg', '*.mp4', '*.mov', '*.pdf'] as const;
 const ART = new Set(ART_TYPES.map((t) => t.slice(1)));
@@ -168,7 +174,7 @@ export interface ForkPoint {
 /**
  * A new task: a branch under the main folder's (`name`: its last level; "-2", "-3" when taken), and
  * a workspace for it at `dir`. `from`: a fork, under that task's base at one of its changesets.
- * `on`: under that branch instead, at its head (a plan's task, under the plan's branch). A step that
+ * `on`: under that branch instead, at its head (the project's worked-on branch, a picked one, or a plan's). A step that
  * fails takes back the ones before it.
  */
 export async function createTask(cm: CmRunner, o: { readonly root: string; readonly dir: string; readonly name: string; readonly title: string; readonly workspace: string; readonly codeOnly: boolean; readonly from?: ForkPoint; readonly on?: string }): Promise<MadeTask> {
@@ -522,7 +528,7 @@ async function realConflicts(cm: CmRunner, dir: string, rep: string, both: reado
  * What merging the task's branch into `into` would do, read from cm's merge-to without `--merge`
  * (nothing changes). `mainOn`: the main folder's branch now, said when it isn't `into`.
  */
-export async function taskMergePreview(cm: CmRunner, t: TaskRef & { readonly into: string; readonly root: string; readonly mainOn?: string; readonly uncommitted: number }): Promise<MergePreview> {
+export async function taskMergePreview(cm: CmRunner, t: TaskRef & { readonly into: string; readonly root: string; readonly mainOn?: string; readonly workedOn?: string; readonly uncommitted: number }): Promise<MergePreview> {
   const [out, commits, patch, behind] = await Promise.all([
     cm(t.dir, ['merge', `br:${t.branch}`, `--to=br:${t.into}`], undefined, { timeoutMs: MERGE_MS }),
     commitsOf(cm, t.dir, t.branch),
@@ -545,7 +551,7 @@ export async function taskMergePreview(cm: CmRunner, t: TaskRef & { readonly int
     deletions: counts.reduce((n, c) => n + c.removed, 0),
     newOnTarget: behind.length,
     conflicts: await realConflicts(cm, t.dir, t.rep, bothChanged(out)),
-    plastic: { ...(t.mainOn !== undefined ? { mainOn: t.mainOn } : {}) },
+    plastic: { ...(t.mainOn !== undefined ? { mainOn: t.mainOn } : {}), ...(t.workedOn ? { workedOn: t.workedOn } : {}) },
   };
 }
 

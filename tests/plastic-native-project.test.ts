@@ -211,4 +211,83 @@ describe('a Plastic-mode project (no git)', () => {
     expect(ran).toEqual([]);
     expect(readdirSync(root).sort()).toEqual(['.plastic', 'Main.cs']);
   });
+
+  it('a worked-on branch: tasks start from it and merge into it wherever the main folder is; one task can start from another branch', async () => {
+    ran.length = 0;
+    const base = realpathSync(mkdtempSync(path.join(os.tmpdir(), 'beluga-plastic-worked-on-')));
+    dirs.push(base);
+    const root = path.join(base, 'game');
+    mkdirSync(path.join(root, '.plastic'), { recursive: true });
+    const server = ['/main/beluga-old', '/main/dev', '/main/art', '/main', '/main/release'];
+    let header = `/main/art@${REP} (cs:7 - head)\n`;
+    const { cm, calls } = fakeCm((args, cwd) => {
+      if (args[0] === 'status' && args[1] === '--header') return cwd === root ? header : `/main/dev/beluga-x@${REP} (cs:9 - head)\n`;
+      if (args[0] === 'workspace' && args[1] === 'create') mkdirSync(path.join(args[3]!, '.plastic'), { recursive: true });
+      if (args[0] === 'find' && args[1] === 'branch' && args[2]!.startsWith('order by')) return `${server.join('\n')}\n`;
+      if (args[0] === 'find' && args[1] === 'branch') {
+        const parent = /parent='br:(.*)'/.exec(args[2]!)?.[1];
+        return server.filter((b) => b.startsWith(`${parent}/`) && !b.slice(parent!.length + 1).includes('/')).join('\n');
+      }
+      if (args[0] === 'find' && args.some((a) => a.startsWith('--format=cs:'))) return /beluga-x/.test(args[2]!) ? 'cs:10 2026-12-06T02:18:08 kay X' : '';
+      if (args[0] === 'find') return /beluga-x/.test(args[2]!) ? '10\n' : '';
+      if (args[0] === 'diff' && args.includes('--integration')) return 'C|"X.cs"\n';
+      if (args[0] === 'merge' && args.includes('--merge')) return `Created changeset cs:11@/main/dev@${REP} (mount:'/')\n`;
+      if (args[0] === 'merge') return 'The file /X.cs#cs:10 was added on source and will be added as result of the merge\n';
+      return '';
+    });
+    const store = new WorkspaceStore(path.join(base, 'home'));
+    store.saveConfig({ roots: [], projects: [], hidden: [] });
+    const mgr = new WorkspaceManager(store);
+    mgr.cm = cm;
+    mgr.plasticIgnore = path.join(base, 'ignore.conf');
+
+    // Before it's added: the branch it's on, and the server's list for the picker.
+    expect(await mgr.plasticBranchesAt(root)).toEqual({ current: '/main/art', branches: server });
+    mgr.addProject(root);
+    await mgr.refresh();
+    const project = () => mgr.list.find((p) => p.root === root)!;
+    expect(project().base).toBe('/main/art');
+
+    // Only a branch the server has, with a name Beluga reads back.
+    await expect(mgr.setWorkedOn(project().id, '/main/gone')).rejects.toThrow(/no branch \/main\/gone/);
+    await expect(mgr.setWorkedOn(project().id, '/main/has space')).rejects.toThrow(/space/);
+    await mgr.setWorkedOn(project().id, '/main/dev');
+    await mgr.refresh();
+    expect(project()).toMatchObject({ base: '/main/dev', sync: { branch: '/main/art' }, plastic: { workedOn: '/main/dev', branch: '/main/art' } });
+    expect(project().workspaces.find((w) => w.kind === 'main')?.branch).toBe('/main/art');
+    expect(await mgr.branches(project().id)).toEqual({ base: '/main/dev', branches: ['/main/dev', '/main/beluga-old', '/main/art', '/main', '/main/release'] });
+
+    // The main folder on a changeset: a fixed branch still makes tasks and plans.
+    header = `cs:7@${REP} (head:8)\n`;
+    const task = await mgr.createWorktree(project().id, 'X');
+    expect(task).toMatchObject({ branch: '/main/dev/beluga-x', base: '/main/dev' });
+    expect(await mgr.planBranchOnPlastic(project().id, 'plan/ship')).toEqual({ made: true, branch: '/main/dev/beluga-plan-ship' });
+
+    // The setting changes: the open task keeps its branch, and the merge sheet names both.
+    await mgr.setWorkedOn(project().id, '/main/release');
+    await mgr.refresh();
+    expect(mgr.find(task.id)?.base).toBe('/main/dev');
+    const sheet = reviewMerge(await mgr.mergePreview(task.id));
+    expect(sheet.confirm).toBe('Merge into /main/dev');
+    expect(sheet.checks.find((c) => c.id === 'branch')?.text).toMatch(/\/main\/dev.*\/main\/release/);
+
+    // Merge goes into the branch it began from; the main folder isn't on it, so it isn't updated.
+    await mgr.checkPlastic(project().id);
+    expect(await mgr.merge(task.id)).toMatchObject({ ok: true });
+    expect(calls.find((c) => c.args.includes('--merge'))!.args.slice(0, 3)).toEqual(['merge', 'br:/main/dev/beluga-x', '--to=br:/main/dev']);
+    expect(calls.some((c) => c.cwd === root && c.args[0] === 'update')).toBe(false);
+
+    // The base picker: one task from another branch.
+    expect(await mgr.createWorktree(project().id, 'Y', '/main/art')).toMatchObject({ branch: '/main/art/beluga-y', base: '/main/art' });
+
+    // Current branch again: the main folder on a changeset refuses, as before.
+    await mgr.setWorkedOn(project().id, null);
+    await expect(mgr.createWorktree(project().id, 'Z')).rejects.toThrow(/Switch the main folder/);
+
+    // A fixed branch gone from the server: a new task says so.
+    await mgr.setWorkedOn(project().id, '/main/release');
+    server.pop();
+    await expect(mgr.createWorktree(project().id, 'W')).rejects.toThrow(/no branch \/main\/release now/);
+    expect(ran).toEqual([]);
+  });
 });

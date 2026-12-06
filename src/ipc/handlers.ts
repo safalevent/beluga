@@ -462,7 +462,8 @@ export const HANDLERS = {
       }
       const added = await c.addProject(abs);
       const choice = added.project ? await c.manager.copyChoice(added.project.id).catch(() => undefined) : undefined;
-      return choice ? { ...added, tasks: { use: choice.use, via: 'plastic' } } : added;
+      const branch = c.manager.list.find((p) => p.id === added.project?.id)?.base;
+      return choice ? { ...added, tasks: { use: choice.use, via: 'plastic', ...(branch ? { branch } : {}) } } : added;
     }
     if (isMainCheckout(abs)) {
       const added = (await c?.addProject(abs)) ?? {};
@@ -479,6 +480,17 @@ export const HANDLERS = {
   'projects.plasticToAdd': (_s, dir) => {
     const abs = expandHome(dir);
     return isPlasticProject(abs);
+  },
+  'projects.plasticBranches': async (s, dir) => {
+    const c = ctl(s);
+    if (!c) throw new Error('No projects here');
+    return c.manager.plasticBranchesAt(expandHome(dir));
+  },
+  'projects.setWorkedOn': async (s, projectId, branch) => {
+    const c = ctl(s);
+    if (!c) throw new Error('No such project');
+    await c.manager.setWorkedOn(projectId, branch ?? null);
+    await c.refresh();
   },
   // Make a plain folder a git project (git, a .gitignore, a first commit), then add it.
   // A Plastic workspace (no cm here, or by choice): git kept in Beluga's folder for its tasks (side-git.ts), nothing written into it.

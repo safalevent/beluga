@@ -1,11 +1,11 @@
-import { ON_CHANGESET, headOf, landedUp, reviewTask } from '../../workspaces/plastic-tasks.js';
+import { landedUp, reviewTask } from '../../workspaces/plastic-tasks.js';
 import type { PlanPr } from './model.js';
 import type { PlanGit } from './plan-git.js';
 import type { WorkspaceController } from '../workspace-controller.js';
 
 /**
  * A plan on a Plastic-mode project (no git, docs/plastic.md › Plans): its branch is
- * `<P>/beluga-plan-<name>` under the branch the main folder is on, a passed milestone's task branches
+ * `<P>/beluga-plan-<name>` under the project's worked-on branch (the main folder's unless one is set), a passed milestone's task branches
  * merge into it on the server (merge-to; a conflict is fixed in a hidden workspace with Beluga's
  * markers), and at the end it merges into P, or goes to a Plastic code review when the board says
  * so. Nothing is ever pushed: what's checked in is on the server. No pull requests: `git`'s openPr
@@ -20,11 +20,7 @@ export function plasticPlanGit(controller: WorkspaceController, git: Pick<PlanGi
   return {
     ensureBranch: (projectId, branch) => m.planBranchOnPlastic(projectId, branch),
     mergeInto: (projectId, into, branches) => m.mergeIntoPlanOnPlastic(projectId, into, branches),
-    mainRef: async (projectId) => {
-      const head = await headOf(m.cm, root(projectId));
-      if (!head.branch) throw new Error(ON_CHANGESET);
-      return head.branch;
-    },
+    mainRef: (projectId) => m.workedOn(m.repoProject(projectId)),
     // A task made before the plan had a branch is under P: in it once nothing of it is left to merge there.
     inMain: (projectId, branch) => landedUp(m.cm, root(projectId), branch),
     // Plastic keeps a branch with changesets: only the task's folder goes.

@@ -18,6 +18,8 @@ export interface ProjectScripts {
   readonly byClaude?: ReadonlyArray<'setup' | 'run'>;
   /** How new worktrees are made (BLG-1051): Automatic when unset. */
   readonly copy?: CopyMode;
+  /** Yours only, a Plastic project: the branch new tasks start from and merge into ("/main/dev"); unset: the main folder's. */
+  readonly workedOn?: string;
 }
 
 /** The project's own file: beluga.json, or klaud.json from before the rename (read, and kept up to date, where it's the one there). */
