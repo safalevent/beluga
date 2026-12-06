@@ -108,7 +108,7 @@ Archive deletes the task's workspace and keeps its branch; it is refused while f
 
 ## The board
 
-In Tasks › ⋯ › **Finished Tasks**, a Plastic project picks where its finished tasks go (`board.setFinish`):
+In Tasks › ⋯ › Pipeline… › **Finished tasks**, a Plastic project picks where its finished tasks go (`board.setFinish`):
 
 - **Merge into their branch** (default): the branch control leads with Merge into `P`. The task goes Done when the branch merges.
 - **Request a Plastic review**: the branch control leads with Request Plastic Review. The task moves to In Review when the review opens, and goes Done when Plastic shows the branch merged, by anyone.

@@ -16,7 +16,7 @@ export const TASK_NAME_MAX = 80;
 export const TASK_NAME_RE = /\{(?:key|title)\}/;
 export const TaskNameRule = z.string().trim().max(TASK_NAME_MAX).regex(TASK_NAME_RE, 'Put {key} or {title} in it');
 
-/** On a Plastic project the task's child branch is the task alone ("/main/abc-3"): the parent already says where it is. */
+/** On a Plastic project the task's child branch is the task alone after the prefix ("/main/beluga-abc-3"): the parent already says where it is. */
 export const PLASTIC_TASK_NAME = '{key}';
 
 /** A task's worktree name from a project's rule (none: `{key} {title}`, on Plastic `{key}`), before it's made a slug. */
