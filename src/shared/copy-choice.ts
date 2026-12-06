@@ -84,14 +84,16 @@ const CACHED = 'It takes seconds, shares its space with the main folder and brin
 /** The first Windows build with Dev Drives (Windows 11 22H2, build 22621). */
 export const DEV_DRIVE_BUILD = 22621;
 
+/** Whether this system can have a Dev Drive at all: Windows 11 22H2 or later. */
+export const hasDevDrives = (platform: string, release: string): boolean => platform === 'win32' && Number(release.split('.')[2]) >= DEV_DRIVE_BUILD;
+
 /**
  * Whether a Dev Drive would make this project's worktrees instant (BLG-1062): Windows 11 with Dev
  * Drives (`release` as os.release() says it, "10.0.22631"), a drive that can't clone, no
  * submodules, and worktrees that cost something you'd notice.
  */
 export function devDriveHelps(platform: string, release: string, weight: RepoWeight | undefined, submodules: boolean): boolean {
-  const build = platform === 'win32' ? Number(release.split('.')[2]) : 0;
-  return build >= DEV_DRIVE_BUILD && !submodules && weight !== undefined && !weight.canClone && costs(weight).length > 0;
+  return hasDevDrives(platform, release) && !submodules && weight !== undefined && !weight.canClone && costs(weight).length > 0;
 }
 
 /**

@@ -320,7 +320,7 @@ export function AddProjectSheet() {
             </>
           )}
           {sheet?.kind === 'tasks' ? <TasksSheet key={sheet.projectId} projectId={sheet.projectId} close={() => setSheet(undefined)} /> : null}
-          {/* Set It Up for Me goes to a chat, so it closes this sheet too; Not Now comes back here. */}
+          {/* Done, or on to a chat with the assistant, it closes this sheet too; Keep Separate Copies comes back here. */}
           {sheet?.kind === 'dev_drive' ? <DevDriveSheet key={sheet.projectId} projectId={sheet.projectId} close={close} back={() => setSheet(undefined)} /> : null}
         </Dialog.Content>
       </Dialog.Portal>
@@ -362,7 +362,7 @@ function AddedMenu({ project, open }: { project: { readonly id: string; readonly
   const items: ActionItem[] = [
     { label: 'Change How Tasks Work…', icon: 'branch', onSelect: () => open({ kind: 'tasks', projectId: project.id }) },
     ...(native ? [{ label: 'Worked on Branch', icon: 'branch' as const, onSelect: () => undefined, submenu: pickable.map((o) => ({ label: o.label, checked: o.value === workedOn, onSelect: () => setWorkedOn(o.value) })) }] : []),
-    ...(choice?.devDriveHelps ? [{ label: 'Set Up a Dev Drive…', icon: 'bolt' as const, onSelect: () => open({ kind: 'dev_drive', projectId: project.id }) }] : []),
+    ...(choice?.devDriveHelps ? [{ label: 'Make a Dev Drive…', icon: 'bolt' as const, onSelect: () => open({ kind: 'dev_drive', projectId: project.id }) }] : []),
   ];
   return (
     <ActionsDropdown items={items}>

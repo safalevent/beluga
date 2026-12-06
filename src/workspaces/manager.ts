@@ -42,7 +42,9 @@ export type ArrangeTarget = { readonly project: string } | { readonly group: str
 import { type ProjectScripts, type ResolvedScripts, resolveScripts, saveProjectCopy, saveProjectFile } from './scripts.js';
 import { RepoWeights } from './repo-weight.js';
 import { canClone, cloneEntries } from './clone-tree.js';
-import { NEEDS_GIT_WORKTREES, SPACE_MARGIN, devDriveHelps, pickCopy, plasticCopy } from '../shared/copy-choice.js';
+import { makeDevDrive, moveOnto, readVolumes } from './dev-drive.js';
+import { type DevDriveMade, type DevDriveMoved, type DevDrivePlan, planDevDrive } from '../shared/dev-drive.js';
+import { NEEDS_GIT_WORKTREES, SPACE_MARGIN, devDriveHelps, hasDevDrives, pickCopy, plasticCopy } from '../shared/copy-choice.js';
 import { addInstantWorktree } from './instant-worktree.js';
 import { addLeanWorktree, fillIn } from './lean-worktree.js';
 import { Turns } from './turns.js';
@@ -1815,13 +1817,48 @@ export class WorkspaceManager {
     const project = this.projects.find((p) => p.id === projectId || p.root === projectId);
     if (!project?.root) throw new WorkspaceError('Project not found');
     const set = resolveScripts(project.root, this.config.scripts?.[project.root]).copy;
-    if (project.plastic?.native) return plasticCopy(set?.mode ?? 'auto', set?.source ?? 'default', await this.artWeightOf(project.root), (await this.plasticClone.can(project.root, this.worktreesBase(project.root))).ok);
+    if (project.plastic?.native) {
+      const clones = (await this.plasticClone.can(project.root, this.worktreesBase(project.root))).ok;
+      const choice = plasticCopy(set?.mode ?? 'auto', set?.source ?? 'default', await this.artWeightOf(project.root), clones);
+      // A Plastic task on a disk that can't clone is a whole workspace downloaded again: a Dev Drive makes it a copy of seconds (B2-34).
+      return !clones && hasDevDrives(this.platform, os.release()) ? { ...choice, devDriveHelps: true } : choice;
+    }
     const weight = await this.weights.weigh(project.root);
     // A submodule's git folder is the main folder's: a copy would share it, so those get full copies.
     const submodules = existsSync(path.join(project.root, '.gitmodules'));
     const known = weight && submodules ? { ...weight, canClone: false, cantClone: 'the project has git submodules' } : weight;
     const choice = pickCopy(set?.mode ?? 'auto', set?.source ?? 'default', known, { gitOutside: g.isSideGitRoot(project.root) });
     return devDriveHelps(this.platform, os.release(), known, submodules) ? { ...choice, devDriveHelps: true } : choice;
+  }
+
+  /** A Dev Drive's disk work (tests give their own: none is done there). */
+  devDrive: { readonly volumes: typeof readVolumes; readonly make: typeof makeDevDrive; readonly move: typeof moveOnto } = { volumes: readVolumes, make: makeDevDrive, move: moveOnto };
+
+  /** What Beluga would do to give this project a Dev Drive: use the one there is, make one, or why it can't (B2-34). */
+  async devDrivePlan(projectId: string): Promise<DevDrivePlan> {
+    const project = this.projects.find((p) => p.id === projectId);
+    if (!project?.root) throw new WorkspaceError('Project not found');
+    const facts = { platform: this.platform, release: os.release(), projectDrive: path.win32.parse(path.win32.resolve(real(project.root))).root.slice(0, 1) };
+    if (this.platform !== 'win32') return planDevDrive({ ...facts, volumes: [], letters: [], projectBytes: 0 });
+    const weight = project.plastic?.native ? undefined : await this.weights.weigh(project.root).catch(() => undefined);
+    const projectBytes = project.plastic?.native ? (await this.artWeightOf(project.root)).bytes : (weight?.trackedBytes ?? 0) + (weight?.ignoredBytes ?? 0);
+    return planDevDrive({ ...facts, ...(await this.devDrive.volumes()), projectBytes });
+  }
+
+  /** Make the Dev Drive: Windows asks for an administrator once; declined, nothing is changed. */
+  async makeDevDrive(projectId: string): Promise<DevDriveMade> {
+    const plan = await this.devDrivePlan(projectId);
+    if (plan.kind === 'use') return { ok: true, drive: plan.drive };
+    return plan.kind === 'cant' ? { ok: false, why: plan.why } : this.devDrive.make(plan);
+  }
+
+  /** Move the project onto the Dev Drive there is; it keeps its path (a link there), so its Plastic workspace and its worktrees still find it. */
+  async moveToDevDrive(projectId: string): Promise<DevDriveMoved> {
+    const project = this.projects.find((p) => p.id === projectId);
+    if (!project?.root) throw new WorkspaceError('Project not found');
+    const plan = await this.devDrivePlan(projectId);
+    if (plan.kind !== 'use') throw new WorkspaceError(plan.kind === 'cant' ? plan.why : 'Make the Dev Drive first.');
+    return this.devDrive.move(project.root, plan.drive);
   }
 
   /** Open Windows Settings where a Dev Drive is made (Disks & volumes; BLG-1062). */

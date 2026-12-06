@@ -485,8 +485,11 @@ Columns: **Core** is the API method or intent it uses; **Mac** is where you find
 | `projects.setPlanDone` | ✓ Project Settings › General: When a Plan Is Ready, saved to beluga.json (B2-7) |
 | `projects.setNaming` | ✓ Project Settings › General: Branch prefix, PR titles and Task worktree names, yours or “Save to beluga.json” (BLG-1033, B2-3) |
 | `projects.copyChoice` | ✓ Project Settings › General: New worktrees, the sentence under it (what Automatic does here and why) and the new-worktree box's Instant copy chip (BLG-1051) |
-| `projects.devDriveChat` | ✓ What’s a Dev Drive? › Set It Up for Me: a new Your PC chat that makes the Dev Drive and moves the project with you (BLG-1069) |
-| `projects.openDevDrive` | ✓ Project Settings › New worktrees, on Windows 11 when a Dev Drive would make instant copies: Set Up a Dev Drive… opens Windows Settings › Disks & volumes (BLG-1062) |
+| `projects.devDriveChat` | ✓ What’s a Dev Drive? › Do It with Your PC: a new Your PC chat that makes the Dev Drive and moves the project with you, step by step (BLG-1069) |
+| `projects.devDrivePlan` | ✓ What’s a Dev Drive?: what Beluga would do on this computer (make one: on which drive, which letter, how big; use the one there is; or why it can’t) (B2-34) |
+| `projects.makeDevDrive` | ✓ What’s a Dev Drive? › Make a Dev Drive: Windows asks for an administrator once; declined, nothing is changed and the sheet says so (B2-34) |
+| `projects.moveToDevDrive` | ✓ What’s a Dev Drive? › Move *project* to *E:*: copied, checked, a link left at its old place, the old copy to the Recycle Bin (B2-34) |
+| `projects.openDevDrive` | ✓ Project Settings › New worktrees, on Windows 11 when a Dev Drive would make instant copies: What’s a Dev Drive? › Open Windows Settings opens Windows Settings › Disks & volumes (BLG-1062) |
 | `projects.setCopy` | ✓ Project Settings › General: New worktrees, Automatic, Full copy, Instant copy or Instant copy with caches, yours or “Save to beluga.json” (BLG-1051, BLG-1066) |
 | `projects.plasticToAdd` | ✓ Add projects: a Plastic folder's row says Getting ready… while it's added — see [plastic.md](plastic.md) |
 | `projects.setTasksUse` | ✓ Project Settings › General: Tasks use, Plastic or Git worktrees (Plastic projects only) — see [plastic.md](plastic.md) |

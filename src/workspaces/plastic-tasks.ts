@@ -8,7 +8,7 @@ import { type CloneResult, leaveOut } from './clone-tree.js';
 import { isPlasticProject } from './discovery.js';
 import type { MergeCommit, MergePreview } from './merge-preview.js';
 import type { UpdateOutcome } from './sync.js';
-import { ALREADY_EXISTS, type CmRunner, checkedInAs, parseStatusHeader, repSpecOf, reviewBranchName, reviewIdOf } from './plastic.js';
+import { ALREADY_EXISTS, type CmRunner, checkedInAs, parseStatusHeader, repSpecOf, reviewBranchName, reviewIdOf, within } from './plastic.js';
 
 /** `fn` over `items`, at most `n` at once, the results in `items`' order. */
 export async function mapLimit<T, R>(items: readonly T[], n: number, fn: (item: T) => Promise<R>): Promise<R[]> {
@@ -355,9 +355,10 @@ export async function pendingFiles(cm: CmRunner, dir: string): Promise<PendingFi
 async function statusFiles(cm: CmRunner, dir: string): Promise<PendingFile[]> {
   const out = await cm(dir, ['status', '--machinereadable', '--all']);
   const files: PendingFile[] = [];
+  const from = within(dir);
   const inside = (abs: string): string | undefined => {
-    const rel = path.relative(dir, abs);
-    return rel && !rel.startsWith('..') && !path.isAbsolute(rel) ? slash(rel) : undefined;
+    const rel = from(abs);
+    return rel ? slash(rel) : undefined;
   };
   for (const line of out.split(/\r?\n/)) {
     const m = /^([A-Z]{2}) (.+) (?:True|False) .+$/.exec(line);
