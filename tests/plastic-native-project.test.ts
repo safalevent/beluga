@@ -42,6 +42,8 @@ const { worktreeMover } = await import('../src/core/worktree-move.js');
 const { continueOn } = await import('../src/machines/move.js');
 const { API } = await import('../src/ipc/api.js');
 const { packFork, placeFork, unpackFork } = await import('../src/core/friend-share/fork.js');
+const { WorkspaceController } = await import('../src/core/workspace-controller.js');
+const { ShareService } = await import('../src/core/shares.js');
 type WorkspaceController = import('../src/core/workspace-controller.js').WorkspaceController;
 
 const dirs: string[] = [];
@@ -345,6 +347,54 @@ describe('a Plastic-mode project (no git)', () => {
     const before = renames().length;
     for (const ws of [mine, theirs, parent]) expect(await mgr.renameByUser(ws.id, 'Other')).toMatchObject({ name: 'other', branch: ws.branch, branchKept: 'plastic' });
     expect(renames().length).toBe(before);
+    expect(ran).toEqual([]);
+  });
+
+  /** A controller on a manager, as the daemon makes one; what it posts is in `store`. */
+  const controllerOn = async (manager: InstanceType<typeof WorkspaceManager>, base: string) => {
+    const store = new Store(initialState('room'));
+    const ctl = new WorkspaceController({ manager, store, shares: new ShareService([]), selfId: () => 'me', toast: () => undefined, intend: () => undefined, askClaude: () => undefined, claudeHome: path.join(base, 'claude') });
+    await ctl.refresh();
+    const said = (id: string): string[] => store.getState().log.flatMap((l) => (l.type === 'system' && l.channel === `ws:${id}` ? [l.text] : []));
+    return { ctl, said };
+  };
+
+  it('a new task gets the env files Plastic ignores; one Plastic would check in stays behind, and the task says so', async () => {
+    const ignored = ['Library', '.env', 'secrets.json', path.join('tools', 'local.cfg')];
+    const { base, root, mgr, calls, project } = await plasticProject((args, cwd) => {
+      if (args[0] === 'status' && args.includes('--ignored')) return ignored.map((rel) => `IG ${path.join(cwd, rel)} ${rel === 'Library' ? 'True' : 'False'}`).join('\n');
+      return undefined;
+    });
+    const put = (rel: string, text: string): void => {
+      mkdirSync(path.dirname(path.join(root, rel)), { recursive: true });
+      writeFileSync(path.join(root, rel), text);
+    };
+    put('.env', 'API=1\n');
+    put('.env.local', 'LOCAL=1\n');
+    put(path.join('Library', 'cache', 'big.bin'), 'cached\n');
+    put('secrets.json', '{}\n');
+    put(path.join('tools', 'local.cfg'), 'a=1\n');
+    put('.worktreeinclude', '# what else a task needs\nsecrets.json\n/tools/*.cfg\n');
+    const { ctl, said } = await controllerOn(mgr, base);
+
+    const task = (await ctl.newWorktree(project().id, 'Env', { quiet: true }))!;
+    const has = (rel: string): boolean => existsSync(path.join(task.path, rel));
+    expect(['.env', 'secrets.json', path.join('tools', 'local.cfg')].map(has)).toEqual([true, true, true]);
+    expect([has('.env.local'), has('Library')]).toEqual([false, false]);
+    expect(said(task.id).filter((t) => t.includes('.env.local'))).toHaveLength(1);
+    // Asked with the folders cut, so an ignored Library is one line.
+    expect(calls.find((c) => c.args.includes('--ignored'))).toMatchObject({ cwd: root, args: ['status', '--ignored', '--cutignored', '--machinereadable'] });
+
+    // Later checks follow the same list: a file Plastic ignores now comes in, the other still never does.
+    ignored.push('.envrc');
+    put('.envrc', 'export A=1\n');
+    await ctl.checkEnv(project().id);
+    expect([has('.envrc'), has('.env.local')]).toEqual([true, false]);
+
+    // Nothing to check: cm isn't asked at all.
+    const plain = await plasticProject(() => undefined);
+    await plain.mgr.createWorktree(plain.project().id, 'Plain');
+    expect(plain.calls.some((c) => c.args.includes('--ignored'))).toBe(false);
     expect(ran).toEqual([]);
   });
 });

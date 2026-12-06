@@ -4,6 +4,7 @@ import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, statSync, wri
 import { cp, mkdir, readFile, readdir, stat } from 'node:fs/promises';
 import path from 'node:path';
 import { gitEnv } from './git.js';
+import type { CmRunner } from './plastic.js';
 
 /**
  * Files and folders that hold local secrets/config and aren't in git, copied into new worktrees:
@@ -76,8 +77,8 @@ function withListed(found: Set<string>, listed: readonly string[], included: rea
 
 const exists = (file: string): Promise<boolean> => stat(file).then(() => true, () => false);
 
-/** findEnvFiles without holding up the daemon (BLG-406): git's lists are made while the folders are walked. */
-async function readEnvFiles(root: string): Promise<string[]> {
+/** Env files by name down to MAX_DEPTH, and what's inside the ENV_DIRS folders, without holding up the daemon. */
+async function walkEnvFiles(root: string): Promise<Set<string>> {
   const found = new Set<string>();
   const walk = async (dir: string, rel: string, depth: number): Promise<void> => {
     let entries;
@@ -95,8 +96,14 @@ async function readEnvFiles(root: string): Promise<string[]> {
       } else if (e.isDirectory() && depth < MAX_DEPTH && !SKIP_DIRS.has(e.name) && !e.name.startsWith('.')) await walk(path.join(dir, e.name), relPath, depth + 1);
     }
   };
-  const [, ignored, others, included] = await Promise.all([
-    walk(root, '', 0),
+  await walk(root, '', 0);
+  return found;
+}
+
+/** findEnvFiles without holding up the daemon (BLG-406): git's lists are made while the folders are walked. */
+async function readEnvFiles(root: string): Promise<string[]> {
+  const [found, ignored, others, included] = await Promise.all([
+    walkEnvFiles(root),
     untrackedAsync(root, ['--ignored', '--exclude-standard', '--directory']),
     untrackedAsync(root, ['--exclude-standard']),
     exists(path.join(root, INCLUDE_FILE)).then((has) => (has ? untrackedAsync(root, ['--ignored', `--exclude-from=${INCLUDE_FILE}`]) : [])),
@@ -135,10 +142,70 @@ function startScan(root: string): Promise<string[]> {
   return scan.running;
 }
 
-/** Copy env files from the main folder into a new worktree (only ones the worktree doesn't have). */
-export async function copyEnvFiles(from: string, to: string): Promise<string[]> {
+/** A Plastic folder's env files: the ones a new task gets, and the ones it doesn't because Plastic would check them in. */
+export interface PlasticEnv {
+  readonly files: string[];
+  readonly notIgnored: string[];
+}
+
+/** What a new Plastic task's chat says about the env files it wasn't given. */
+export const envNotCopiedWords = (files: readonly string[]): string =>
+  files.length === 1 ? `${files[0]} isn’t in Plastic’s ignore list, so it wasn’t copied.` : `${files.join(', ')} aren’t in Plastic’s ignore list, so they weren’t copied.`;
+
+/** How long cm may take to list what a big workspace ignores. */
+const IGNORED_MS = 60_000;
+
+/**
+ * `.worktreeinclude` lines as tests of a path from the root.
+ * shortcut: `*`, `**`, `?` and a `/` at either end only (no `!` lines, no `[a-z]`); use a gitignore matcher when someone needs those.
+ */
+function includeRules(text: string): { readonly literal: string[]; readonly tests: RegExp[] } {
+  const literal: string[] = [];
+  const tests: RegExp[] = [];
+  for (const line of text.split(/\r?\n/).map((l) => l.trim())) {
+    if (!line || line.startsWith('#') || line.startsWith('!')) continue;
+    const bare = line.replace(/\/+$/, '');
+    const rule = bare.replace(/^\/+/, '');
+    if (!rule) continue;
+    if (!/[*?]/.test(rule)) literal.push(rule);
+    const body = rule.replace(/[.+^${}()|[\]\\]/g, '\\$&').replace(/\*\*\/|\*\*|\*|\?/g, (m) => (m === '**/' ? '(?:.*/)?' : m === '**' ? '.*' : m === '*' ? '[^/]*' : '[^/]'));
+    // With a / in it, from the root; a bare name, at any depth.
+    tests.push(new RegExp(`${bare.includes('/') ? '^' : '(?:^|/)'}${body}$`));
+  }
+  return { literal, tests };
+}
+
+/**
+ * The env files a Plastic project's new task gets, with no git: the names the env rules and
+ * `.worktreeinclude` give, kept only when Plastic itself ignores them (`cm status --ignored
+ * --cutignored`: an ignored folder is one line, so Unity's Library never floods it; spike 3, E2).
+ * One Plastic doesn't ignore would be checked in with the task's work (`cm checkin --all
+ * --private`), so it stays in `notIgnored` and is never copied. cm is asked only when there is a
+ * name to check.
+ * shortcut: env files deeper than MAX_DEPTH are found only when `.worktreeinclude` names them; list cm's ignored files by name if a project needs more.
+ */
+export async function plasticEnvFiles(root: string, cm: CmRunner): Promise<PlasticEnv> {
+  const [found, include] = await Promise.all([walkEnvFiles(root), readFile(path.join(root, INCLUDE_FILE), 'utf8').catch(() => '')]);
+  const rules = includeRules(include);
+  if (!found.size && !rules.tests.length) return { files: [], notIgnored: [] };
+  const out = await cm(root, ['status', '--ignored', '--cutignored', '--machinereadable'], undefined, { timeoutMs: IGNORED_MS });
+  const ignored: string[] = [];
+  for (const m of out.matchAll(/^IG (.+?) (?:True|False)(?: \S+)?\r?$/gm)) {
+    const rel = path.relative(root, m[1]!);
+    if (rel && !rel.startsWith('..') && !path.isAbsolute(rel)) ignored.push(rel.split(path.sep).join('/'));
+  }
+  const isIgnored = (rel: string): boolean => ignored.some((i) => rel === i || rel.startsWith(`${i}/`));
+  // What .worktreeinclude names: an ignored file or folder that matches, or a path inside an ignored folder said in full.
+  for (const rel of ignored) if (rules.tests.some((t) => t.test(rel))) found.add(rel);
+  for (const rel of rules.literal) if (isIgnored(rel) && existsSync(path.join(root, rel))) found.add(rel);
+  const all = [...found].sort();
+  return { files: all.filter(isIgnored), notIgnored: all.filter((rel) => !isIgnored(rel)) };
+}
+
+/** Copy env files from the main folder into a new worktree (only ones the worktree doesn't have). `files`: the list, when git isn't what says. */
+export async function copyEnvFiles(from: string, to: string, files?: readonly string[]): Promise<string[]> {
   const copied: string[] = [];
-  for (const rel of await scanEnvFiles(from)) {
+  for (const rel of files ?? (await scanEnvFiles(from))) {
     const target = path.join(to, rel);
     if (existsSync(target)) continue;
     mkdirSync(path.dirname(target), { recursive: true });

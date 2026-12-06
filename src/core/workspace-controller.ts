@@ -23,7 +23,7 @@ import { carriedPrompt, transcriptOf } from './agent-switch.js';
 import { type ArrangeTarget, type WorkspaceManager, real } from '../workspaces/manager.js';
 import type { ThreadChildren, ThreadRecord } from '../shared/threads.js';
 import { type ThreadNode, stopOrder } from './threads/model.js';
-import { type EnvChange, scanEnvFiles } from '../workspaces/env.js';
+import { type EnvChange, envNotCopiedWords, scanEnvFiles } from '../workspaces/env.js';
 import type { DeletePlan, Project, PullHead, RenameResult, Workspace } from '../workspaces/types.js';
 import { type MergeResult, git, gitEnv } from '../workspaces/git.js';
 import { mergeIntoMainPrompt, plasticSolvePrompt } from '../agent/sync-main.js';
@@ -301,6 +301,8 @@ export class WorkspaceController {
     this.deleted.delete(`${WS_PREFIX}${ws.id}`);
     if (!ws.external) this.keepDefaults(ws);
     if (!ws.external) this.syncExample(ws, false);
+    const left = ws.plasticTask ? this.deps.manager.takeEnvNotCopied(ws.id) : [];
+    if (left.length) this.deps.store.dispatch({ type: 'system', channel: `${WS_PREFIX}${ws.id}`, text: envNotCopiedWords(left) });
     this.deps.onWorktreeCreated?.(ws);
     this.emit({ kind: 'created', ws, ...extra });
   }
@@ -489,7 +491,8 @@ export class WorkspaceController {
           }
         }
       }
-      const mainFiles = await scanEnvFiles(p.root);
+      // A Plastic project's tasks follow only the files Plastic ignores: any other would be checked in with a task's work.
+      const mainFiles = p.plastic?.native ? await this.deps.manager.plasticEnvFiles(p.id).then((env) => env.files, () => []) : await scanEnvFiles(p.root);
       for (const w of worktrees) {
         try {
           // A file copied in may be one it didn't list before: listed again.

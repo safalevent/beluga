@@ -62,6 +62,8 @@ All of it is in `src/workspaces/plastic-tasks.ts`, driven by the workspace manag
 
 The task records the branch it started from and its changeset. `.beluga` and `/cloaked.conf` are added once to the user's Plastic `ignore.conf`, so a task's scratch folder and its own cloak file never show as a change.
 
+Env files (`src/workspaces/env.ts`, `plasticEnvFiles`): a new task gets the main folder's env files, and what `.worktreeinclude` names, only when Plastic itself ignores them. Beluga asks `cm status --ignored --cutignored --machinereadable` (an ignored folder such as Unity's `Library` is one line), and only when there is a name to check. A file Plastic doesn't ignore is never copied, because the agent's `cm checkin --all --private` would check it in; the task's chat says "`.env` isn't in Plastic's ignore list, so it wasn't copied." Later env checks and Restore use the same list. A received hand-off copies none unless the sender chose a full copy.
+
 ### Renaming a task
 
 Renaming a task renames its branch too (`cm branch rename br:<task> <new last level>`; the workspace follows the new name), with `-2`, `-3`… when the name is taken. The branch keeps its name, and only the label changes, when any of these is true:
@@ -172,6 +174,7 @@ Git for a Plastic workspace is kept outside it, in Beluga's folder (`src/workspa
 - A friend who can't read the repository gets no copy: "Ask <owner> for access to <repository>". Sending them the code itself (a code-only pack) isn't built.
 - A branch name with a space (or a sign `cm status --header` can't be read back with) can't be handed off, continued or forked: rename it in Plastic first.
 - A fork carries no ignored files (What Forks Bring lists none): only the pending files, Scratch and the conversation.
+- Env files deeper than three folders are copied into a task only when `.worktreeinclude` names them, and `.worktreeinclude` reads `*`, `**` and `?` only (no `!` lines).
 - Changeset numbers are sent as numbers: fine on one Unity Cloud repository, not across replicated servers.
 - A fork shows "No changes" until its agent checks in: the changesets it started from are its source's.
 - Instant copies (Dev Drive, APFS) aren't made for Plastic tasks: each task is a Plastic workspace, full or code only.

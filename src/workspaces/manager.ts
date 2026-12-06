@@ -11,7 +11,7 @@ import { findProjects, isMainCheckout, isPlasticProject } from './discovery.js';
 import * as g from './git.js';
 import { moveGitOut, setUpSideGit } from './side-git.js';
 import * as sync from './sync.js';
-import { type EnvChange, applyEnvChanges, copyEnvFiles, envChanges, envChangesAsync, envHashes, envSnapshot, followMainEnv, followMainEnvAsync } from './env.js';
+import { type EnvChange, type PlasticEnv, applyEnvChanges, copyEnvFiles, envChanges, envChangesAsync, envHashes, envSnapshot, followMainEnv, followMainEnvAsync, plasticEnvFiles } from './env.js';
 import { WorkspaceStore } from './store.js';
 import { migrateMainConversations, repairChatTitles } from './main-migration.js';
 import { stopTestProcesses } from './test-procs.js';
@@ -1517,7 +1517,9 @@ export class WorkspaceManager {
       await g.git(ws.projectRoot, ['worktree', 'add', ws.path, ws.branch], g.CHECKOUT_TIMEOUT);
     }
     // Back from its branch alone (or an archive from before env files were kept): the main folder's env files again.
-    if (ws.kind === 'worktree') await copyEnvFiles(ws.projectRoot, ws.path);
+    // A Plastic task's: only the ones Plastic ignores (git's list would bring one in that the next check-in takes).
+    if (ws.plasticTask) await copyEnvFiles(ws.projectRoot, ws.path, (await plasticEnvFiles(ws.projectRoot, this.cm).catch(() => undefined))?.files ?? []);
+    else if (ws.kind === 'worktree') await copyEnvFiles(ws.projectRoot, ws.path);
     this.patchRecord(id, { archived: false, archive: undefined });
     await this.refresh();
     return manifest;
@@ -2047,7 +2049,7 @@ export class WorkspaceManager {
   async createWorktreeOn(projectId: string, name: string, branch: string, extra: Partial<WorkspaceRecord> = {}, opts: { copyEnv?: boolean; baseCs?: number } = {}): Promise<Workspace> {
     const project = this.projects.find((p) => p.id === projectId);
     if (!project) throw new WorkspaceError('Project not found');
-    if (project.plastic?.native) return this.plasticTaskOn(project, name, branch, extra, opts.baseCs);
+    if (project.plastic?.native) return this.plasticTaskOn(project, name, branch, extra, opts.baseCs, opts.copyEnv !== false);
     const dir = this.freeDir(project, slug(name));
     // A friend's or another computer's branch: an instant copy would bring this Mac's own files (.env, caches) along unasked.
     const copiedAt = Date.now();
@@ -2381,10 +2383,37 @@ export class WorkspaceManager {
     const made = await createTask(this.cm, { root: project.root, dir, name: `${plasticPrefix(this.branchPrefix(project.root)) || 'beluga-'}${s}`, title: name, workspace, codeOnly, on }).catch((err: unknown) => {
       throw new WorkspaceError(err instanceof Error ? err.message : String(err));
     });
-    return this.recordPlasticTask(project, { id, name: s, dir, workspace, codeOnly, made }, { ...agentFields(opts.agent), ...(opts.thread ? { thread: opts.thread } : {}), ...(opts.landOnBase ? { landOnBase: true } : {}) });
+    return this.recordPlasticTask(project, { id, name: s, dir, workspace, codeOnly, made }, { ...(await this.copyPlasticEnv(project.root, id, dir)), ...agentFields(opts.agent), ...(opts.thread ? { thread: opts.thread } : {}), ...(opts.landOnBase ? { landOnBase: true } : {}) });
   }
 
-  /** A Plastic task's record, saved and in its project. No env files copied in: Plastic would check them in with the task's work. */
+  /** A Plastic project's env files as Plastic sees them now: the ones its tasks get, and the ones it doesn't ignore (never copied). */
+  plasticEnvFiles(projectId: string): Promise<PlasticEnv> {
+    return plasticEnvFiles(this.repoProject(projectId).root, this.cm);
+  }
+
+  /** Env files a Plastic task wasn't given because Plastic doesn't ignore them, by task, until its chat has said so. */
+  private readonly envNotCopied = new Map<string, readonly string[]>();
+
+  /** The env files a new Plastic task wasn't given (Plastic doesn't ignore them), to say once in its chat. */
+  takeEnvNotCopied(id: string): readonly string[] {
+    const left = this.envNotCopied.get(id) ?? [];
+    this.envNotCopied.delete(id);
+    return left;
+  }
+
+  /**
+   * The main folder's env files into a Plastic task's folder: only the ones Plastic ignores (any
+   * other would be checked in with the task's work). cm failing copies none. → its record's snapshot.
+   */
+  private async copyPlasticEnv(root: string, id: string, dir: string): Promise<Pick<WorkspaceRecord, 'envSnapshot'>> {
+    const env = await plasticEnvFiles(root, this.cm).catch(() => undefined);
+    if (!env) return {};
+    if (env.notIgnored.length) this.envNotCopied.set(id, env.notIgnored);
+    await copyEnvFiles(root, dir, env.files);
+    return env.files.length ? { envSnapshot: envHashes(dir, env.files) } : {};
+  }
+
+  /** A Plastic task's record, saved and in its project. Its env files are its callers' (copyPlasticEnv). */
   private recordPlasticTask(project: Project, t: { readonly id: string; readonly name: string; readonly dir: string; readonly workspace: string; readonly codeOnly: boolean; readonly made: { readonly branch: string; readonly base: string; readonly baseCs: number; readonly rep: string }; readonly from?: string }, extra: Partial<WorkspaceRecord> = {}): Workspace {
     const { made } = t;
     const record: WorkspaceRecord = { id: t.id, projectRoot: project.root, name: t.name, path: t.dir, kind: 'worktree', branch: made.branch, base: made.base, createdAt: Date.now(), plasticTask: { rep: made.rep, baseCs: made.baseCs, workspace: t.workspace, ...(t.from ? { from: t.from } : {}) }, ...(t.codeOnly ? { copy: 'lean' as const, leftOut: [...ART_TYPES] } : {}), ...extra };
@@ -2413,7 +2442,7 @@ export class WorkspaceManager {
    * it came from is archived, so only one folder checks in there. `baseCs`: where the sender's task
    * began (for "behind"); an older Beluga sends none, and the changeset it opens at stands in.
    */
-  private async plasticTaskOn(project: Project, name: string, branch: string, extra: Partial<WorkspaceRecord>, baseCs?: number): Promise<Workspace> {
+  private async plasticTaskOn(project: Project, name: string, branch: string, extra: Partial<WorkspaceRecord>, baseCs?: number, copyEnv = true): Promise<Workspace> {
     if (!shareableBranch(branch)) throw new WorkspaceError(branchWithSpace(branch));
     const rep = await this.plasticRepOf(project.root);
     const slot = await this.plasticSlot(project, name);
@@ -2421,7 +2450,7 @@ export class WorkspaceManager {
       throw new WorkspaceError(err instanceof Error ? err.message : String(err));
     });
     const made = { branch, base: parentBranch(branch) ?? project.base, baseCs: baseCs ?? at ?? 0, rep };
-    const ws = this.recordPlasticTask(project, { id: slot.id, name: slot.s, dir: slot.dir, workspace: slot.workspace, codeOnly: slot.codeOnly, made }, extra);
+    const ws = this.recordPlasticTask(project, { id: slot.id, name: slot.s, dir: slot.dir, workspace: slot.workspace, codeOnly: slot.codeOnly, made }, { ...(copyEnv ? await this.copyPlasticEnv(project.root, slot.id, slot.dir) : {}), ...extra });
     await this.refresh();
     return this.find(ws.id) ?? ws;
   }
@@ -2446,7 +2475,7 @@ export class WorkspaceManager {
     const made = await createTask(this.cm, { root: project.root, dir: slot.dir, name: `${plasticPrefix(this.branchPrefix(project.root)) || 'beluga-'}${slot.s}`, title: name, workspace: slot.workspace, codeOnly: slot.codeOnly, from: { base, baseCs: at.baseCs ?? cs, rep, cs } }).catch((err: unknown) => {
       throw new WorkspaceError(err instanceof Error ? err.message : String(err));
     });
-    const ws = this.recordPlasticTask(project, { id: slot.id, name: slot.s, dir: slot.dir, workspace: slot.workspace, codeOnly: slot.codeOnly, made, from: at.branch }, extra);
+    const ws = this.recordPlasticTask(project, { id: slot.id, name: slot.s, dir: slot.dir, workspace: slot.workspace, codeOnly: slot.codeOnly, made, from: at.branch }, { ...(await this.copyPlasticEnv(project.root, slot.id, slot.dir)), ...extra });
     await this.refresh();
     return this.find(ws.id) ?? ws;
   }
