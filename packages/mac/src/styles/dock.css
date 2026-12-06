@@ -129,10 +129,6 @@
   padding-right: var(--window-controls-w);
 }
 /* The strip's empty end (where a tab can be dropped; in the panel's top row it moves the window). */
-/* The panel's top right group: its strip ends before the window's own buttons (Windows; 0 elsewhere). */
-.dockview-theme-beluga .dv-groupview[data-window-end='true'] > .dv-tabs-and-actions-container {
-  padding-right: var(--window-controls-w);
-}
 .dockview-theme-beluga .dv-void-container {
   flex: 1 1 12px;
   align-self: stretch;
