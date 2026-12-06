@@ -18,7 +18,7 @@ import type { Action, DomainState, LogItem, Store } from '../store.js';
 import { usagesOf } from '../../agent/usage.js';
 import { demoStats, sparseDemoStats } from './demo.js';
 import { type StatsFile, emptyStats, loadStats, saveStats, snapshotOf, statsPath } from './file.js';
-import { GH_PR_FIELDS, type PlanReading, addStats, belugaBranches, count, countPrompt, fromHistory, observePlan, observeWorkspaces, parseGhPrs, withPrs } from './tally.js';
+import { GH_PR_FIELDS, type PlanReading, addStats, belugaBranches, count, countPrompt, fromHistory, observePlan, observeReviews, observeWorkspaces, parseGhPrs, withPrs } from './tally.js';
 
 /** What the Mac reports (it alone sees the composer and the microphone). */
 export type StatsNote = { readonly kind: 'paste'; readonly chars: number; readonly channel?: string } | { readonly kind: 'dictation'; readonly ms: number; readonly channel?: string };
@@ -175,7 +175,7 @@ export class StatsCounter {
           const seed = this.deps.seed(projects, this.now());
           next = { ...addStats(next, seed), prs: { ...seed.prs, ...next.prs }, plan: [...seed.plan, ...next.plan] };
         }
-        next = observeWorkspaces(next, projects, this.agentOf, this.now());
+        next = observeReviews(observeWorkspaces(next, projects, this.agentOf, this.now()), projects, this.agentOf, this.now());
       }
       if (next !== this.data) this.change(next);
     }, OBSERVE_MS);

@@ -5,12 +5,11 @@ import { describe, expect, it, vi } from 'vitest';
 import { StatsCounter } from '../src/core/stats/counter.js';
 import { demoStats } from '../src/core/stats/demo.js';
 import { emptyStats, loadStats, snapshotOf } from '../src/core/stats/file.js';
-import { belugaBranches, fromHistory, observeWorkspaces, withPrs } from '../src/core/stats/tally.js';
+import { belugaBranches, fromHistory, observeReviews, observeWorkspaces, withPrs } from '../src/core/stats/tally.js';
 import { type LogItem, Store, initialState } from '../src/core/store.js';
 import { parseArgs } from '../src/ipc/api.js';
 import { dailySeries, rangeStart, shiftDay, statDay, streaks, totalsBy, totalsOf } from '../src/shared/stats.js';
 import type { Project, Workspace } from '../src/workspaces/types.js';
-
 /** Your stats (BLG-755): counted live, backfilled from records, histories and GitHub, summed by project and agent. */
 
 const ROOT = '/code/app';
@@ -57,6 +56,17 @@ describe('observing workspaces', () => {
     const file = observeWorkspaces(emptyStats(NOW), [project(list)], agentOf, NOW);
     expect(Object.keys(file.days).sort()).toEqual([statDay(lastAt), statDay(NOW)]);
     expect(totalsOf(snapshotOf(file, false), '').worktrees).toBe(2);
+  });
+});
+
+describe('Plastic reviews', () => {
+  it('a review Beluga opened, then its task landed, is one row with a merged time', () => {
+    const review = { id: 12, branch: '/main/beluga-a', head: 'abc' };
+    let file = observeReviews(emptyStats(NOW), [project([ws('a', { plasticReview: review })])], agentOf, NOW);
+    expect(observeReviews(file, [project([ws('a', { plasticReview: review })])], agentOf, NOW + DAY)).toBe(file);
+    file = observeReviews(file, [project([ws('a', { plasticReview: review, status: { branch: 'beluga/a', changed: 0, ahead: 1, behind: 0, landed: true } })])], agentOf, NOW + DAY);
+    expect(Object.values(file.prs)).toEqual([expect.objectContaining({ number: 12, opened: NOW, merged: NOW + DAY, review: true })]);
+    expect(totalsOf(snapshotOf(file, false), '')).toMatchObject({ prsOpened: 1, prsMerged: 1 });
   });
 });
 

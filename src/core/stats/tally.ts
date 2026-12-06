@@ -174,6 +174,29 @@ export function withPrs(file: StatsFile, project: Project, prs: readonly GhPr[],
   return { ...file, prs: next, prsAt: { ...file.prsAt, [project.root]: now } };
 }
 
+/**
+ * Plastic code reviews Beluga opened on its worktrees: a row the first time one is seen, and its
+ * merged time the first time its worktree is seen landed. Nothing is asked of the Plastic server.
+ * shortcut: no lines (Plastic gives no counts here) and an older review counts as opened when first
+ * seen; a backfill would ask `cm find review`.
+ */
+export function observeReviews(file: StatsFile, projects: readonly Project[], agentOf: (ws: Workspace, project: Project) => string, now: number): StatsFile {
+  let prs = file.prs;
+  for (const p of projects) {
+    for (const w of p.workspaces) {
+      const review = w.plasticReview;
+      if (!review || w.kind !== 'worktree') continue;
+      const key = `${p.root}#r${review.id}`;
+      const was = prs[key];
+      const landed = Boolean(w.status?.landed);
+      if (was && (was.merged !== undefined || !landed)) continue;
+      const row = was ?? { project: p.root, agent: agentOf(w, p), number: review.id, title: w.name.slice(0, 200), opened: now, added: 0, removed: 0, review: true as const };
+      prs = { ...prs, [key]: landed ? { ...row, merged: now } : row };
+    }
+  }
+  return prs === file.prs ? file : { ...file, prs };
+}
+
 /** Plan windows kept (about three months of busy 5-hour sessions, and their weeks). */
 export const PLAN_KEPT = 600;
 /** A provider reports the same reset a little differently now and then. */

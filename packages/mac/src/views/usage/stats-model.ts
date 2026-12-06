@@ -1,3 +1,4 @@
+import { onPlastic } from '@beluga/core/branch-state.js';
 import type { AppState } from '@beluga/core/store.js';
 import { RUNTIME_NAMES } from '@beluga/shared/agent-label.js';
 import { type StatRange, type StatsSnapshot, type TotalKey, type Totals, dayStart, previousRange, rangeStart, shiftDay, statDay, totalsBy, totalsOf } from '@beluga/shared/stats.js';
@@ -180,6 +181,8 @@ export interface GroupRow {
   readonly totals: Totals;
   /** The project's id, to draw its icon (projects only). */
   readonly projectId?: string;
+  /** Said after the number where the metric's own words don't fit: a Plastic project's pull requests are reviews. */
+  readonly unit?: string;
 }
 
 const AGENT_COLOR: Readonly<Record<string, string>> = { claude: 'var(--claude)', codex: 'var(--a-codex)', opencode: 'var(--a-opencode)', copilot: 'var(--a-copilot)', antigravity: 'var(--a-antigravity)', local: 'var(--a-local)' };
@@ -197,7 +200,9 @@ export function groupRows(stats: StatsSnapshot, projects: AppState['projects'], 
   const rows: GroupRow[] = [];
   for (const [key, totals] of totalsBy(stats, by, rangeStart(range, now))) {
     const value = metric.value(totals);
-    if (value > 0) rows.push({ key, value, totals, ...groupOf(key, by, projects) });
+    const p = by === 'project' && metric.id === 'prsMerged' ? projects.find((x) => x.root === key) : undefined;
+    const unit = p && onPlastic(p) ? (value === 1 ? 'review' : 'reviews') : undefined;
+    if (value > 0) rows.push({ key, value, totals, ...groupOf(key, by, projects), ...(unit ? { unit } : {}) });
   }
   return rows.sort((a, b) => b.value - a.value);
 }
