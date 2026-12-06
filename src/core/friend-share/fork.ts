@@ -253,6 +253,8 @@ export interface Unpacked {
   readonly history: ForkHistory;
 }
 
+export const FORK_UNREADABLE = 'What came over isn’t a fork this Beluga can read (update Beluga on both computers)';
+
 /** A fork's pack, opened in a folder of its own under `tmp` (removed by the caller). */
 export async function unpackFork(bytes: Buffer, tmp: string): Promise<Unpacked> {
   const dir = path.join(tmp, 'fork');
@@ -261,7 +263,10 @@ export async function unpackFork(bytes: Buffer, tmp: string): Promise<Unpacked> 
   await fs.writeFile(file, bytes, { mode: 0o600 });
   // tar keeps every name inside `dir` (no absolute paths, no ".."); links in it are never followed below.
   await run('tar', ['-xzf', file, '-C', dir], tmp);
-  const meta = ForkMeta.parse(JSON.parse(await fs.readFile(path.join(dir, 'meta.json'), 'utf8')));
+  const parsed = ForkMeta.safeParse(JSON.parse(await fs.readFile(path.join(dir, 'meta.json'), 'utf8')));
+  // A pack this Beluga can't read (a Plastic task's, from a newer one): said in words, not as a schema error.
+  if (!parsed.success) throw new Error(FORK_UNREADABLE);
+  const meta = parsed.data;
   const history = ForkHistory.parse(JSON.parse(await fs.readFile(path.join(dir, 'history.json'), 'utf8').catch(() => '[]')));
   return { dir, meta, history };
 }

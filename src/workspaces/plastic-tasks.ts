@@ -1,11 +1,26 @@
-import { appendFileSync, copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { appendFileSync, copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { readdir, stat } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { mergeThree, unifiedDiff } from '../shared/text-merge.js';
 import { type ChangedFile, type CombineResult, MARKER, type MergeResult, type Review, type Status } from './git.js';
 import type { MergeCommit, MergePreview } from './merge-preview.js';
 import type { UpdateOutcome } from './sync.js';
-import { type CmRunner, checkedInAs, parseStatusHeader, repSpecOf, reviewBranchName, reviewIdOf } from './plastic.js';
+import { ALREADY_EXISTS, type CmRunner, checkedInAs, parseStatusHeader, repSpecOf, reviewBranchName, reviewIdOf } from './plastic.js';
+
+/** `fn` over `items`, at most `n` at once, the results in `items`' order. */
+export async function mapLimit<T, R>(items: readonly T[], n: number, fn: (item: T) => Promise<R>): Promise<R[]> {
+  const out: R[] = new Array<R>(items.length);
+  let next = 0;
+  const worker = async (): Promise<void> => {
+    while (next < items.length) {
+      const i = next++;
+      out[i] = await fn(items[i]!);
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(n, items.length) }, worker));
+  return out;
+}
 
 /**
  * Tasks of a Plastic project, with no git anywhere (docs/plastic.md): each task is a Plastic
@@ -62,10 +77,10 @@ export async function branchOnServer(cm: CmRunner, dir: string, branch: string):
   return out.split(/\r?\n/).some((l) => l.trim() === branch || l.trim() === last);
 }
 
-/** The newest changeset on `branch`; undefined when nothing was checked in on it. */
+/** The newest changeset on `branch`, in one query; undefined when nothing was checked in on it. */
 export async function branchHead(cm: CmRunner, dir: string, branch: string): Promise<number | undefined> {
-  const all = await changesetsOn(cm, dir, branch);
-  return all.length ? Math.max(...all) : undefined;
+  const out = await cm(dir, ['find', 'changeset', `where branch='${branch}' order by changesetid desc limit 1`, '--format={changesetid}', '--nototal']);
+  return out.split(/\r?\n/).reduce<number | undefined>((top, l) => (/^\s*\d+\s*$/.test(l) && (top === undefined || Number(l) > top) ? Number(l) : top), undefined);
 }
 
 /** Art left out of a code-only task folder, by type, so code anywhere stays (an asset's .meta file too). */
@@ -74,54 +89,55 @@ const ART = new Set(ART_TYPES.map((t) => t.slice(1)));
 /** Folders Plastic never has (Unity's caches, builds) or that aren't the project's. */
 const NOT_SHARED = new Set(['.plastic', '.git', '.beluga', 'Library', 'Temp', 'Logs', 'obj', 'UserSettings', 'Build', 'Builds', 'node_modules']);
 
-/** What a Plastic workspace's files weigh, and how much of it is art. */
-export function weighArt(root: string, maxFiles = 300_000): { readonly bytes: number; readonly art: number; readonly files: number } {
+export interface ArtWeight {
+  readonly bytes: number;
+  readonly art: number;
+  readonly files: number;
+}
+
+/** What a Plastic workspace's files weigh, and how much of it is art. Off the main thread's back: every read is awaited, a folder's files 32 at a time. */
+export async function weighArt(root: string, maxFiles = 300_000): Promise<ArtWeight> {
   let bytes = 0;
   let art = 0;
   let files = 0;
-  const walk = (dir: string): void => {
-    let entries;
-    try {
-      entries = readdirSync(dir, { withFileTypes: true });
-    } catch {
-      return;
-    }
-    for (const e of entries) {
-      if (files >= maxFiles) return;
-      const p = path.join(dir, e.name);
-      if (e.isDirectory()) {
-        if (!NOT_SHARED.has(e.name)) walk(p);
-        continue;
-      }
-      if (!e.isFile()) continue;
-      const size = statSync(p, { throwIfNoEntry: false })?.size ?? 0;
-      files++;
+  const walk = async (dir: string): Promise<void> => {
+    const entries = await readdir(dir, { withFileTypes: true }).catch(() => []);
+    const here = entries.filter((e) => e.isFile()).slice(0, Math.max(0, maxFiles - files));
+    files += here.length;
+    await mapLimit(here, 32, async (e) => {
+      const size = (await stat(path.join(dir, e.name)).catch(() => undefined))?.size ?? 0;
       bytes += size;
       if (ART.has(path.extname(e.name).toLowerCase())) art += size;
+    });
+    for (const e of entries) {
+      if (files >= maxFiles) return;
+      if (e.isDirectory() && !NOT_SHARED.has(e.name)) await walk(path.join(dir, e.name));
     }
   };
-  walk(root);
+  await walk(root);
   return { bytes, art, files };
 }
 
 const errText = (err: unknown): string => (err instanceof Error ? err.message : String(err));
 const lastLine = (s: string): string => s.trim().split('\n').filter(Boolean).at(-1) ?? s;
 
+/** Plastic's cloak file in a workspace's top folder: what it lists never downloads. */
+export const CLOAK = 'cloaked.conf';
+/** Write a code-only task folder's cloak file (again): art types never download on its next switch or update. */
+export const cloakArt = (dir: string): void => writeFileSync(path.join(dir, CLOAK), `${ART_TYPES.join('\n')}\n`);
+/** A cloak file shared on the server leaves art out of every teammate's folder on their next update. */
+export const cloakCarried = (branch: string): string => `${branch} has a ${CLOAK} checked in: merging it would leave the art out of teammates’ folders. Delete it on ${branch} in Plastic, then merge`;
+const CLOAK_CHANGED = `This task changed ${CLOAK}, which Plastic shares: checking it in would leave the art out of teammates’ folders. Undo that change, then check in`;
+
 /**
  * Make a workspace at `dir` on `branch`. Code only: art types are cloaked before the first switch,
- * so they never download; the cloak file then goes, so it's never checked in (the folder stays
- * code only: nothing updates it again).
+ * so they never download, and the cloak file stays for every later update (checkinTask leaves it out).
  */
 async function openWorkspace(cm: CmRunner, o: { readonly dir: string; readonly name: string; readonly rep: string; readonly branch: string; readonly codeOnly: boolean }): Promise<void> {
   mkdirSync(path.dirname(o.dir), { recursive: true });
   await cm(path.dirname(o.dir), ['workspace', 'create', o.name, o.dir, `rep:${o.rep}`]);
-  const cloak = path.join(o.dir, 'cloaked.conf');
-  if (o.codeOnly) writeFileSync(cloak, `${ART_TYPES.join('\n')}\n`);
-  try {
-    await cm(o.dir, ['switch', `br:${o.branch}`]);
-  } finally {
-    if (o.codeOnly) rmSync(cloak, { force: true });
-  }
+  if (o.codeOnly) cloakArt(o.dir);
+  await cm(o.dir, ['switch', `br:${o.branch}`]);
 }
 
 /** Take a task's workspace away: unregistered in Plastic, its folder deleted. */
@@ -167,7 +183,7 @@ export async function createTask(cm: CmRunner, o: { readonly root: string; reado
       const made = await cm(o.root, ['branch', 'create', `br:${name}`, ...(o.from ? [`--changeset=cs:${o.from.cs}`] : []), `-c=${o.title}`]).then(
         () => true,
         (err: unknown) => {
-          if (n < 20 && /exist/i.test(errText(err))) return false;
+          if (n < 20 && ALREADY_EXISTS.test(errText(err))) return false;
           throw err;
         },
       );
@@ -237,6 +253,12 @@ export type PendingFile = ChangedFile & { readonly from?: string };
  * <from> <to> …"), paths absolute and with spaces: split on the known tail, never on spaces.
  */
 export async function pendingFiles(cm: CmRunner, dir: string): Promise<PendingFile[]> {
+  // A code-only task's own cloak file is Beluga's, never the task's work.
+  return (await statusFiles(cm, dir)).filter((f) => !(f.path === CLOAK && f.state === 'untracked'));
+}
+
+/** Every file `cm status` lists as not checked in (the cloak file too). */
+async function statusFiles(cm: CmRunner, dir: string): Promise<PendingFile[]> {
   const out = await cm(dir, ['status', '--machinereadable', '--all']);
   const files: PendingFile[] = [];
   const inside = (abs: string): string | undefined => {
@@ -300,6 +322,18 @@ const mergedUp = async (cm: CmRunner, dir: string, branch: string): Promise<bool
 /** Whether `branch` has changesets and all of them are in the branch it was made under. */
 export const landedUp = async (cm: CmRunner, dir: string, branch: string): Promise<boolean> => (await changesetsOn(cm, dir, branch)).length > 0 && (await mergedUp(cm, dir, branch));
 
+/** Whether anyone merged a changeset of `branch` newer than `cs` anywhere (cm find merge prints "8#br:/main/t1"). */
+async function mergedSince(cm: CmRunner, dir: string, branch: string, cs: number): Promise<boolean> {
+  const out = await cm(dir, ['find', 'merge', `where srcchangeset > ${cs}`, '--format={srcchangeset}#{srcbranch}', '--nototal']);
+  return out.split(/\r?\n/).some((l) => /^\d+#/.test(l.trim()) && l.trim().replace(/^\d+#/, '') === `br:${branch}`);
+}
+
+/** Whether `branch` changes the top folder's cloak file (cm diff of the branch lists "/cloaked.conf"). */
+async function carriesCloak(cm: CmRunner, dir: string, branch: string): Promise<boolean> {
+  const out = await cm(dir, ['diff', `br:${branch}`, '--format={path}']);
+  return out.split(/\r?\n/).some((l) => l.trim().replace(/^"|"$/g, '').replace(/\\/g, '/').replace(/^\//, '') === CLOAK);
+}
+
 /** Per file of `cm patch`'s git-style diff: lines added and removed. */
 export function patchCounts(patch: string): Map<string, { added: number; removed: number }> {
   const counts = new Map<string, { added: number; removed: number }>();
@@ -351,17 +385,37 @@ export async function taskReview(cm: CmRunner, t: Pick<TaskRef, 'dir' | 'branch'
 /** One file's diff against the task's base, as git prints it: the base from Plastic, the file as it is in the task's folder now. */
 export async function taskFileDiff(cm: CmRunner, t: Pick<TaskRef, 'dir' | 'baseCs' | 'rep'>, file: string): Promise<string> {
   const rel = file.replace(/\\/g, '/').replace(/^\/+/, '');
-  const abs = path.resolve(t.dir, rel);
-  if (path.relative(t.dir, abs).startsWith('..')) throw new Error('That file isn’t in this task');
+  const abs = inside(t.dir, rel);
+  if (!abs) throw new Error('That file isn’t in this task');
   const before = await cm(t.dir, ['cat', `serverpath:/${rel}#cs:${t.baseCs}@${t.rep}`]).catch(() => undefined);
   const after = existsSync(abs) ? readFileSync(abs, 'utf8') : undefined;
   return unifiedDiff(rel, before, after);
 }
 
-/** Check in everything in the task's folder (new files too). → false: nothing to check in. */
+/** `rel` under `root` as an absolute path; undefined when it leads out (`..`, another drive's "D:/x"). */
+const inside = (root: string, rel: string): string | undefined => {
+  if (/^[A-Za-z]:/.test(rel)) return undefined;
+  const target = path.resolve(root, rel);
+  return target.startsWith(path.resolve(root) + path.sep) ? target : undefined;
+};
+
+/**
+ * Check in everything in the task's folder (new files too). A code-only task's cloak file steps out
+ * of the folder for it (`--all --private` would take it), so it never reaches the server; a change
+ * to a cloak file Plastic shares is refused. → false: nothing to check in.
+ */
 export async function checkinTask(cm: CmRunner, dir: string, message: string): Promise<boolean> {
-  if (!(await pendingFiles(cm, dir)).length) return false;
-  await cm(dir, ['checkin', '--all', '--private', `-c=${message}`]);
+  const all = await statusFiles(cm, dir);
+  if (all.some((f) => f.path === CLOAK && f.state !== 'untracked')) throw new Error(CLOAK_CHANGED);
+  if (!all.some((f) => f.path !== CLOAK)) return false;
+  const cloak = path.join(dir, CLOAK);
+  const kept = all.some((f) => f.path === CLOAK) && existsSync(cloak) ? readFileSync(cloak) : undefined;
+  if (kept) rmSync(cloak, { force: true });
+  try {
+    await cm(dir, ['checkin', '--all', '--private', `-c=${message}`]);
+  } finally {
+    if (kept) writeFileSync(cloak, kept);
+  }
   return true;
 }
 
@@ -377,12 +431,14 @@ export async function taskPoint(cm: CmRunner, dir: string): Promise<number | und
 /**
  * Rewind a task to changeset `to` on its branch: what came after (and anything pending, checked in
  * first) moves to a branch of its own, `<branch>-undone-N` (cm changeset move; it stays on the
- * server), and the folder updates to `to`. Refused when work after `to` was merged (`merged`: the
- * branch's changeset Beluga last merged): a rewind can't take a merge back. → the undone branch,
- * or undefined when nothing came after.
+ * server), and the folder updates to `to` (a code-only one with its cloak file, so no art comes).
+ * Refused when the task has landed, or work after `to` was merged by anyone (`merged`: the
+ * branch's changeset Beluga last merged; else a merge Plastic has from a later changeset of it):
+ * a rewind can't take a merge back. → the undone branch, or undefined when nothing came after.
  */
-export async function rewindTask(cm: CmRunner, t: { readonly dir: string; readonly branch: string; readonly to: number; readonly merged?: number }): Promise<string | undefined> {
-  if (t.merged !== undefined && t.merged > t.to) throw new Error('Work after that message is merged already, and a rewind can’t take a merge back: fork from that message instead');
+export async function rewindTask(cm: CmRunner, t: { readonly dir: string; readonly branch: string; readonly to: number; readonly merged?: number; readonly codeOnly?: boolean }): Promise<string | undefined> {
+  const merged = (t.merged !== undefined && t.merged > t.to) || (await landedUp(cm, t.dir, t.branch)) || (await mergedSince(cm, t.dir, t.branch, t.to));
+  if (merged) throw new Error('Work after that message is merged already, and a rewind can’t take a merge back: fork from that message instead');
   await checkinTask(cm, t.dir, 'Work after a message, undone');
   const after = await changesetsOn(cm, t.dir, t.branch, t.to);
   if (!after.length) return undefined;
@@ -393,11 +449,13 @@ export async function rewindTask(cm: CmRunner, t: { readonly dir: string; readon
     const moved = await cm(t.dir, ['changeset', 'move', `cs:${first}`, `br:${undone}`]).then(
       () => true,
       (err: unknown) => {
-        if (n < 20 && /not empty|exist/i.test(errText(err))) return false;
+        if (n < 20 && (/not empty/i.test(errText(err)) || ALREADY_EXISTS.test(errText(err)))) return false;
         throw err;
       },
     );
     if (moved) {
+      // A task made before the cloak file stayed has none: it's written before the update.
+      if (t.codeOnly) cloakArt(t.dir);
       await cm(t.dir, ['update'], undefined, { timeoutMs: MERGE_MS });
       return undone;
     }
@@ -410,10 +468,7 @@ export async function rewindTask(cm: CmRunner, t: { readonly dir: string; readon
  * one" (Plastic finds the move again at check-in). `.beluga` stays out, and nothing lands outside `to`.
  */
 export function layPending(files: readonly PendingFile[], from: string, to: string): void {
-  const within = (rel: string): string | undefined => {
-    const target = path.resolve(to, rel);
-    return rel.split('/')[0] !== '.beluga' && target.startsWith(path.resolve(to) + path.sep) ? target : undefined;
-  };
+  const within = (rel: string): string | undefined => (rel.split('/')[0] !== '.beluga' ? inside(to, rel) : undefined);
   for (const f of files) {
     const target = within(f.path);
     if (!target) continue;
@@ -445,14 +500,22 @@ const isBinary = (text: string | undefined): boolean => text?.includes('\0') ?? 
 // shortcut: cm's output comes back as UTF-8 text, so a server-side file that isn't UTF-8 shows only as U+FFFD; read cm cat as bytes if that misses real files.
 const catAt = (cm: CmRunner, dir: string, rep: string, file: string, cs: number): Promise<string | undefined> => cm(dir, ['cat', `serverpath:/${file}#cs:${cs}@${rep}`]).catch(() => undefined);
 
-/** Files changed on both sides that can't merge by themselves: the same lines changed, or not text. */
+/** Files a merge preview reads at most, and how many at once (one cm cat each at a time). */
+export const PREVIEW_FILES = 50;
+const AT_ONCE = 3;
+
+/**
+ * Files changed on both sides that can't merge by themselves: the same lines changed, or not text.
+ * Only the first PREVIEW_FILES are read; past them, the merge itself still stops on a real conflict.
+ */
 async function realConflicts(cm: CmRunner, dir: string, rep: string, both: readonly BothChanged[]): Promise<string[]> {
-  const out: string[] = [];
-  for (const b of both) {
-    const [base, src, dst] = await Promise.all([catAt(cm, dir, rep, b.file, b.base), catAt(cm, dir, rep, b.file, b.src), catAt(cm, dir, rep, b.file, b.dst)]);
-    if (base === undefined || src === undefined || dst === undefined || isBinary(src) || isBinary(dst) || mergeThree(base, dst, src, { ours: '', theirs: '' }).conflicts) out.push(b.file);
-  }
-  return out;
+  const found = await mapLimit(both.slice(0, PREVIEW_FILES), AT_ONCE, async (b) => {
+    const base = await catAt(cm, dir, rep, b.file, b.base);
+    const src = base === undefined ? undefined : await catAt(cm, dir, rep, b.file, b.src);
+    const dst = src === undefined ? undefined : await catAt(cm, dir, rep, b.file, b.dst);
+    return base === undefined || src === undefined || dst === undefined || isBinary(src) || isBinary(dst) || mergeThree(base, dst, src, { ours: '', theirs: '' }).conflicts ? b.file : undefined;
+  });
+  return found.filter((f): f is string => f !== undefined);
 }
 
 /**
@@ -491,6 +554,7 @@ export async function taskMergePreview(cm: CmRunner, t: TaskRef & { readonly int
  * conflict leaves `into` as it was: cm says so in a line and then waits forever, so it's stopped there.
  */
 export async function mergeTask(cm: CmRunner, t: Pick<TaskRef, 'dir' | 'branch'> & { readonly into: string; readonly comment: string }): Promise<MergeResult & { readonly changeset?: number }> {
+  if (await carriesCloak(cm, t.dir, t.branch)) throw new Error(cloakCarried(t.branch));
   const out = await cm(t.dir, ['merge', `br:${t.branch}`, `--to=br:${t.into}`, '--merge', '--nointeractiveresolution', `-c=${t.comment}`], undefined, { stopOn: PENDING_CONFLICTS, timeoutMs: MERGE_MS });
   if (PENDING_CONFLICTS.test(out)) return { ok: false, reason: 'conflict', files: bothChanged(out).map((b) => b.file) };
   const changeset = checkedInAs(out.split(/\r?\n/).find((l) => /^Created changeset/.test(l)) ?? '');
@@ -508,11 +572,12 @@ export async function mergeTask(cm: CmRunner, t: Pick<TaskRef, 'dir' | 'branch'>
 export async function bringIntoTask(cm: CmRunner, t: Pick<TaskRef, 'dir' | 'branch' | 'rep'> & { readonly from: string }): Promise<{ readonly conflicts: readonly string[]; readonly baseCs?: number }> {
   const preview = await cm(t.dir, ['merge', `br:${t.from}`], undefined, { timeoutMs: MERGE_MS });
   const both = bothChanged(preview);
-  const binary: string[] = [];
-  for (const b of both) {
-    const mine = existsSync(path.join(t.dir, b.file)) ? readFileSync(path.join(t.dir, b.file), 'utf8') : undefined;
-    if (isBinary(mine) || isBinary(await catAt(cm, t.dir, t.rep, b.file, b.src))) binary.push(b.file);
-  }
+  const binary = (
+    await mapLimit(both, AT_ONCE, async (b) => {
+      const mine = existsSync(path.join(t.dir, b.file)) ? readFileSync(path.join(t.dir, b.file), 'utf8') : undefined;
+      return isBinary(mine) || isBinary(await catAt(cm, t.dir, t.rep, b.file, b.src)) ? b.file : undefined;
+    })
+  ).filter((f): f is string => f !== undefined);
   if (binary.length) throw new Error(`${binary.slice(0, 3).join(', ')}${binary.length > 3 ? ` and ${binary.length - 3} more` : ''} changed on both ${t.branch} and ${t.from} and can’t be merged as text: merge ${t.from} into ${t.branch} in the Plastic client`);
   await checkinTask(cm, t.dir, `Before merging ${t.from}`);
   const out = await cm(t.dir, ['merge', `br:${t.from}`, '--merge', '--keepdestination', '--nointeractiveresolution'], undefined, { stopOn: PENDING_CONFLICTS, timeoutMs: MERGE_MS });
@@ -523,9 +588,9 @@ export async function bringIntoTask(cm: CmRunner, t: Pick<TaskRef, 'dir' | 'bran
   // Every side read first: a file Beluga can't merge as text (deleted here, unreadable, not text) is never kept as one side only.
   const sides: Array<{ readonly rel: string; readonly file: string; readonly base: string; readonly ours: string; readonly theirs: string }> = [];
   const cant: string[] = [];
-  for (const b of bothChanged(out)) {
+  const read = await mapLimit(bothChanged(out), AT_ONCE, async (b) => ({ b, base: await catAt(cm, t.dir, t.rep, b.file, b.base), theirs: await catAt(cm, t.dir, t.rep, b.file, b.src) }));
+  for (const { b, base, theirs } of read) {
     const file = path.join(t.dir, b.file);
-    const [base, theirs] = await Promise.all([catAt(cm, t.dir, t.rep, b.file, b.base), catAt(cm, t.dir, t.rep, b.file, b.src)]);
     const bytes = existsSync(file) ? readFileSync(file) : undefined;
     const ours = bytes?.toString('utf8');
     if (base === undefined || theirs === undefined || ours === undefined || !Buffer.from(ours, 'utf8').equals(bytes!) || [base, ours, theirs].some((s) => isBinary(s) || s.includes('�'))) cant.push(b.file);
@@ -541,8 +606,9 @@ export async function bringIntoTask(cm: CmRunner, t: Pick<TaskRef, 'dir' | 'bran
     writeFileSync(s.file, merged.text);
     if (merged.conflicts) conflicts.push(s.rel);
   }
-  const baseCs = Math.max(...(await changesetsOn(cm, t.dir, t.from).catch(() => [])), ...bothChanged(out).map((b) => b.src));
-  return { conflicts, ...(Number.isFinite(baseCs) ? { baseCs } : {}) };
+  const head = await branchHead(cm, t.dir, t.from).catch(() => undefined);
+  const baseCs = bothChanged(out).reduce((top, b) => Math.max(top, b.src), head ?? -1);
+  return { conflicts, ...(baseCs >= 0 ? { baseCs } : {}) };
 }
 
 /**
@@ -560,7 +626,7 @@ export async function combineOnPlastic(cm: CmRunner, o: { readonly root: string;
     const pending = await pendingFiles(cm, o.dir);
     const marked = pending.filter((f) => f.state !== 'deleted' && MARKER.test(existsSync(path.join(o.dir, f.path)) ? readFileSync(path.join(o.dir, f.path), 'utf8') : '')).map((f) => f.path);
     if (marked.length) return { ok: false, branch: o.branch, dir: o.dir, merging, files: marked, plastic: true };
-    if (pending.length) await cm(o.dir, ['checkin', '--all', '--private', `-c=Merge ${merging} into ${o.branch}`]);
+    if (pending.length) await checkinTask(cm, o.dir, `Merge ${merging} into ${o.branch}`);
   }
   let rep: string | undefined;
   for (const b of o.branches) {
@@ -626,10 +692,15 @@ export async function reviewTask(cm: CmRunner, t: Pick<TaskRef, 'dir' | 'branch'
 export const userIgnoreConf = (): string =>
   process.platform === 'win32' ? path.join(process.env.LOCALAPPDATA ?? path.join(os.homedir(), 'AppData', 'Local'), 'plastic4', 'ignore.conf') : path.join(os.homedir(), '.plastic4', 'ignore.conf');
 
-/** Beluga's scratch folders stay out of every check-in: one line in the user's ignore.conf, nothing in the workspace. */
+/**
+ * Beluga's scratch folders, and a code-only task's own cloak file while Plastic doesn't have it, stay
+ * out of every check-in (the agent's `--all --private` too): lines in the user's ignore.conf, nothing in the workspace.
+ */
 export function ignoreScratch(file: string): void {
   const had = existsSync(file) ? readFileSync(file, 'utf8') : '';
-  if (had.split(/\r?\n/).some((l) => l.trim() === '.beluga')) return;
+  const have = new Set(had.split(/\r?\n/).map((l) => l.trim()));
+  const missing = ['.beluga', `/${CLOAK}`].filter((l) => !have.has(l));
+  if (!missing.length) return;
   mkdirSync(path.dirname(file), { recursive: true });
-  appendFileSync(file, `${had && !had.endsWith('\n') ? '\n' : ''}.beluga\n`);
+  appendFileSync(file, `${had && !had.endsWith('\n') ? '\n' : ''}${missing.join('\n')}\n`);
 }

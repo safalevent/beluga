@@ -1909,6 +1909,7 @@ export class WorkspaceController {
     this.ahead.projects.delete(projectId);
     this.publish();
     if (!res) return false;
+    if (project?.plastic) await this.mainSync.dropReviewWorkspace(project).catch(() => undefined);
     const kept = res.archived ? ` ${res.archived} worktree${res.archived === 1 ? '' : 's'} archived (nothing lost).` : '';
     this.deps.toast(`Removed ${project?.name ?? 'the project'} from Beluga.${res.trashed ? ' Its folder is in the Trash.' : ''}${kept}`, 'success');
     return true;

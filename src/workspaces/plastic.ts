@@ -53,11 +53,16 @@ function cmPath(): string {
   return process.platform === 'win32' && existsSync(win) ? win : 'cm';
 }
 
-export const runCm: CmRunner = (cwd, args, input, opts = {}) =>
+export const runCm: CmRunner = (cwd, args, input, opts) => cmRunner(cmPath())(cwd, args, input, opts);
+
+/** A cm runner for the program `bin`, `pre` before cm's own arguments (tests: node and a script standing in for cm). */
+export const cmRunner =
+  (bin: string, pre: readonly string[] = []): CmRunner =>
+  (cwd, args, input, opts = {}) =>
   new Promise((resolve, reject) => {
     let said = '';
     let stopped = false;
-    const child = execFile(cmPath(), [...args], { cwd, timeout: opts.timeoutMs ?? 10 * 60_000, maxBuffer: 32 * 1024 * 1024, windowsHide: true }, (err, stdout, stderr) => {
+    const child = execFile(bin, [...pre, ...args], { cwd, timeout: opts.timeoutMs ?? 10 * 60_000, maxBuffer: 32 * 1024 * 1024, windowsHide: true }, (err, stdout, stderr) => {
       if (stopped) return;
       if (!err) return resolve(stdout);
       const code = (err as NodeJS.ErrnoException).code;
@@ -275,11 +280,23 @@ export const repSpecOf = (out: string): string | undefined => {
   return /^(?:\/[^@\s]*|cs:\d+)@(.+?)\s+\(/.exec(line)?.[1] ?? /^(?:\/[^@\s]*|cs:\d+)@(\S+)/.exec(line)?.[1];
 };
 
-/** The review number in `cm codereview`'s answer (it prints the new review's id). */
+/** The review number in `cm codereview`'s answer: a line that is only the new review's id. */
 export const reviewIdOf = (out: string): number | undefined => {
-  const n = /(\d+)/.exec(out)?.[1];
+  const n = /^\s*(\d+)\s*$/m.exec(out)?.[1];
   return n ? Number(n) : undefined;
 };
+
+/** cm's words when a name is taken (a branch create); "does not exist" never matches. */
+export const ALREADY_EXISTS = /already exists/i;
+/** cm's words when a check-in finds nothing changed. */
+const NOTHING_TO_CHECK_IN = /nothing to check ?in|no changes to check ?in/i;
+
+/** Take away a project's review workspace: unregistered in Plastic, its folder deleted (Remove project). */
+export async function dropReviewWorkspace(dir: string, cm: CmRunner = runCm): Promise<void> {
+  if (!existsSync(dir)) return;
+  if (isPlasticWorkspace(dir)) await cm(path.dirname(dir), ['workspace', 'delete', dir]).catch(() => undefined);
+  rmSync(dir, { recursive: true, force: true });
+}
 
 /** Paths per `cm partial configure` call: a long list stays under Windows' command line limit. */
 const LOAD_CHUNK = 200;
@@ -322,7 +339,7 @@ export async function requestPlasticReview(opts: { root: string; ws: string; git
       const made = await cm(dir, ['branch', 'create', `br:${name}`, `-c=${opts.title}`]).then(
         () => true,
         (err: unknown) => {
-          if (n < 20 && /exist/i.test(errText(err))) return false;
+          if (n < 20 && ALREADY_EXISTS.test(errText(err))) return false;
           throw err;
         },
       );
@@ -351,7 +368,12 @@ export async function requestPlasticReview(opts: { root: string; ws: string; git
       return { kind: 'failed', message: `Plastic ${branch} changed the same lines since ${opts.gitBranch} began (${lastLine(errText(err)).replace(/^error:\s*/, '')}): update ${opts.into} from Plastic, bring it into this worktree, then try again` };
     }
     // --dependencies: a new file in a new folder needs the folder checked in with it.
-    const out = await cm(dir, ['partial', 'checkin', '-', '--all', '--private', '--dependencies', `-c=${opts.title}`], files.map((f) => path.join(dir, f)).join('\n'));
+    const out = await cm(dir, ['partial', 'checkin', '-', '--all', '--private', '--dependencies', `-c=${opts.title}`], files.map((f) => path.join(dir, f)).join('\n')).catch((err: unknown) => {
+      if (NOTHING_TO_CHECK_IN.test(errText(err))) return undefined;
+      throw err;
+    });
+    // The branch has these files as they are already: the review is up to date, or a new one has nothing to show.
+    if (out === undefined) return review ? { kind: 'updated', review: { ...review, head } } : { kind: 'nothing', message: `Plastic ${branch} already has every change here` };
     const changeset = checkedInAs(out) ?? review?.changeset;
     if (review) return { kind: 'updated', review: { ...review, head, ...(changeset ? { changeset } : {}) } };
     const id = reviewIdOf(await cm(dir, ['codereview', `br:${branch}`, opts.title]));

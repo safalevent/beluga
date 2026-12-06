@@ -6,7 +6,7 @@ import { conflictedFiles, gitEnv, tryGit } from '../workspaces/git.js';
 import { type ForkOf, type GhRunner, type GitHubInfo, type GitHubRepo, fetchFork, fetchGitHubInfo, ghHosts, mergeUpstream, parseGitHubRemote, runGh } from '../workspaces/github.js';
 import type { WorkspaceManager } from '../workspaces/manager.js';
 import { type PushMainOutcome, pushDefault, pushWords } from '../workspaces/push-main.js';
-import { type CmRunner, plasticCheckin, plasticReviewStatus, plasticStatus, plasticUpdate, requestPlasticReview, runCm } from '../workspaces/plastic.js';
+import { type CmRunner, dropReviewWorkspace, plasticCheckin, plasticReviewStatus, plasticStatus, plasticUpdate, requestPlasticReview, runCm } from '../workspaces/plastic.js';
 import { updateMainFolder } from '../workspaces/plastic-tasks.js';
 import * as sync from '../workspaces/sync.js';
 import type { Project, Workspace } from '../workspaces/types.js';
@@ -219,6 +219,11 @@ export class MainSync {
   private reviewDir(project: Project): string {
     const tag = createHash('sha1').update(project.root).digest('hex').slice(0, 8);
     return path.join(this.deps.plasticReviews ?? path.join(belugaHome(), 'plastic-reviews'), `${path.basename(project.root)}-${tag}`);
+  }
+
+  /** A removed project's review workspace goes with it (it can hold every file a review loaded). */
+  dropReviewWorkspace(project: Project): Promise<void> {
+    return dropReviewWorkspace(this.reviewDir(project), this.cm);
   }
 
   /**

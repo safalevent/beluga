@@ -30,7 +30,8 @@ export interface WorktreeCheck {
 
 export interface WorktreePackage {
   readonly version: 1;
-  readonly ws: { readonly name: string; readonly branch: string; readonly agent?: AgentRef; readonly model?: string };
+  /** `baseCs`: a Plastic task's, the changeset of its base it began at (for "behind"). */
+  readonly ws: { readonly name: string; readonly branch: string; readonly agent?: AgentRef; readonly model?: string; readonly baseCs?: number };
   readonly history: readonly LogItem[];
   readonly git: PlanBranches;
   readonly project: { readonly name: string; readonly origin?: string };
@@ -45,7 +46,7 @@ const Branch = z
 const Package = z
   .object({
     version: z.literal(1),
-    ws: z.object({ name: z.string().min(1).max(200), branch: Branch, agent: z.unknown().optional(), model: z.string().max(100).optional() }),
+    ws: z.object({ name: z.string().min(1).max(200), branch: Branch, agent: z.unknown().optional(), model: z.string().max(100).optional(), baseCs: z.number().int().min(0).optional() }),
     history: z.array(z.object({ id: z.string(), channel: z.string(), type: z.string() }).passthrough()).max(50_000),
     git: z.union([z.object({ branches: z.array(Branch).max(1), via: z.literal('origin') }), z.object({ branches: z.array(Branch).max(1), via: z.literal('bundle'), bundle: z.string() })]),
     project: z.object({ name: z.string(), origin: z.string().optional() }),
@@ -98,7 +99,7 @@ export class WorktreeMover {
     if (!git) throw new Error(`Its branch ${ws.branch} isn’t here`);
     const pkg: WorktreePackage = {
       version: 1,
-      ws: { name: ws.name, branch: ws.branch!, ...(ws.agent ? { agent: ws.agent } : {}), ...(ws.model ? { model: ws.model } : {}) },
+      ws: { name: ws.name, branch: ws.branch!, ...(ws.agent ? { agent: ws.agent } : {}), ...(ws.model ? { model: ws.model } : {}), ...(ws.plasticTask ? { baseCs: ws.plasticTask.baseCs } : {}) },
       history: this.history(id),
       git,
       project: c.project,
@@ -123,7 +124,7 @@ export class WorktreeMover {
     // A Plastic project's branch is on its server: only checked, and the folder made here takes it over.
     const made = await takeBranches(project.root, pkg.git, project.plastic?.native ? m.cm : undefined);
     try {
-      const ws = await m.createWorktreeOn(projectId, pkg.ws.name, pkg.ws.branch, { continuedFrom: from, carryFrom: `your agent on ${from}`, ...(pkg.ws.agent ? { agent: pkg.ws.agent } : {}), ...(pkg.ws.model ? { model: pkg.ws.model } : {}) });
+      const ws = await m.createWorktreeOn(projectId, pkg.ws.name, pkg.ws.branch, { continuedFrom: from, carryFrom: `your agent on ${from}`, ...(pkg.ws.agent ? { agent: pkg.ws.agent } : {}), ...(pkg.ws.model ? { model: pkg.ws.model } : {}) }, pkg.ws.baseCs !== undefined ? { baseCs: pkg.ws.baseCs } : {});
       const channel = `${WS}${ws.id}`;
       const at = (this.deps.now ?? Date.now)();
       m.saveHistory(ws.id, [

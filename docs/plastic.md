@@ -54,19 +54,19 @@ All of it is in `src/workspaces/plastic-tasks.ts`, driven by the workspace manag
 1. Read the main folder's branch `P` (`cm status --header`). On a changeset rather than a branch, Beluga refuses: "Switch the main folder to a branch in Plastic first."
 2. Make the child branch `<P>/beluga-<task>` (`-2`, `-3`… when the name is taken).
 3. Make a workspace for it in Beluga's tasks folder (`cm workspace create`) and switch it to the branch.
-4. Code only: a root `cloaked.conf` with the art types is written before the first switch, so art isn't downloaded, and is deleted after it.
+4. Code only: a root `cloaked.conf` with the art types is written before the first switch, so art isn't downloaded, and it stays, so later updates (a rewind, a plan's merge workspace) bring no art either. It is never checked in: `/cloaked.conf` goes into the user's Plastic `ignore.conf` beside `.beluga` (so the agent's `cm checkin --all --private` leaves it out; ignore rules don't touch a file Plastic already has), Beluga's own check-ins also move it out of the folder for the `cm checkin` and back after, and it never counts as pending. Once on a shared branch, it would leave the art out of every teammate's folder on their next update, so a check-in that changes a `cloaked.conf` Plastic has, or a merge of a branch whose changes include one, is refused (spike 3, E4).
 
-The task records the branch it started from and its changeset. `.beluga` is added once to the user's Plastic `ignore.conf`, so a task's scratch folder never shows as a change.
+The task records the branch it started from and its changeset. `.beluga` and `/cloaked.conf` are added once to the user's Plastic `ignore.conf`, so a task's scratch folder and its own cloak file never show as a change.
 
 ### Working, checking in, numbers
 
 - The agent checks in to the task's branch at the end of every turn that changed files (`cm checkin --all --private`). It may run `cm status`, `diff`, `add`, `mv`, `rm` and `find`; Beluga runs switch, update, merge and branch commands. It never runs git.
-- The task's numbers come from cm: pending files (`cm status`), changesets on its branch (ahead), changesets on `P` since it started (behind). It counts as merged when its branch has changesets and `cm diff --integration` lists nothing, so a teammate's merge in Plastic shows here too.
+- The task's numbers come from cm: pending files (`cm status`), changesets on its branch (ahead), changesets on `P` since it started (behind). It counts as merged when its branch has changesets and `cm diff --integration` lists nothing, so a teammate's merge in Plastic shows here too. Check asks two tasks at a time (four cm calls each), and a branch's head is one `cm find changeset … order by changesetid desc limit 1`.
 - The Changes tab joins what is checked in (`cm diff br:<task>` with counts from `cm patch`) and what is pending.
 
 ### Merging
 
-- **Preview:** `cm merge br:<task> --to=br:<P>` without `--merge`. A file both sides changed counts as a conflict only when the same lines changed (Beluga's own 3-way merge on `cm cat` of base, ours and theirs).
+- **Preview:** `cm merge br:<task> --to=br:<P>` without `--merge`. A file both sides changed counts as a conflict only when the same lines changed (Beluga's own 3-way merge on `cm cat` of base, ours and theirs). It reads the first 50 such files, 3 at a time; past them, the merge itself still stops on a real conflict.
 - **Merge:** `cm merge br:<task> --to=br:<P> --merge --nointeractiveresolution`, on the server, with a 10-minute timeout. The line "There are pending file conflicts" means a conflict: Beluga stops cm there and shows the files.
 - **The main folder** is updated (`cm update`) after the merge when it is on `P` with nothing of its own pending.
 - **Moved branch:** when the main folder is on another branch now, the merge sheet names both and the merge still goes to the branch the task began from.
@@ -79,7 +79,7 @@ Update from Plastic on the project's home runs `cm update` in the main folder wi
 ### Rewind and fork
 
 - **Restore points:** as you send a message in a task, Beluga keeps the changeset its folder is on (`taskPoint`). The agent checks in every turn, so that is the last turn's. Nothing is checked in for it: what you changed by hand since goes in with that message's turn. A message sent while a turn runs (queued, or steering) gets no restore point.
-- **Rewind here** (edit a message › Rewind Here): what came after that changeset moves to a branch of its own, `<task branch>-undone-1` (`cm changeset move`, checked on Unity Cloud in spike 2), and the folder updates to it. The task keeps its branch and its review. The undone branch stays on the server. It is refused when work after that point was merged: fork from there instead.
+- **Rewind here** (edit a message › Rewind Here): what came after that changeset moves to a branch of its own, `<task branch>-undone-1` (`cm changeset move`, checked on Unity Cloud in spike 2), and the folder updates to it. The task keeps its branch and its review. The undone branch stays on the server. It is refused when work after that point was merged, by anyone: the task has landed, or `cm find merge "where srcchangeset > <point>"` lists a merge from the task's branch (spike 3, E3). Fork from there instead. A code-only task updates with its `cloaked.conf` in place, so no art comes.
 - **Fork** (and New Fork from a message): a new task on `<P>/beluga-<name>` made at the task's changeset (`cm branch create --changeset`, spike 2), with its pending files copied over, Scratch and conversation. The source task is not touched.
 
 ### Archive and delete
@@ -113,7 +113,7 @@ Nothing is pushed: what is checked in is on the server. There are no pull reques
 
 In Plastic mode a review is one `cm codereview br:<task> <title>` on the task's own branch: every check-in there, now and later, is in it. Its status (Under review, Reviewed, Rework required) is read with `cm find review` on the Check timer.
 
-With git worktrees, Beluga keeps a partial (Gluon) review workspace per project in `~/.beluga/plastic-reviews/`. Request Plastic Review makes a child branch there, loads only the changed files, applies the worktree's commits as a patch and checks them in, then opens the review (`requestPlasticReview`, `src/workspaces/plastic.ts`).
+With git worktrees, Beluga keeps a partial (Gluon) review workspace per project in `~/.beluga/plastic-reviews/`. Request Plastic Review makes a child branch there, loads only the changed files, applies the worktree's commits as a patch and checks them in, then opens the review (`requestPlasticReview`, `src/workspaces/plastic.ts`). Removing the project from Beluga deletes that workspace (`cm workspace delete`, then its folder).
 
 ## Sharing
 
@@ -123,7 +123,7 @@ A task's branch is on the Plastic server after every turn, so no code travels be
 
 | Flow | Sender | Receiver |
 |---|---|---|
-| Hand off to a peer (`remote.handoff`) | Checks in what's pending ("Work in progress: hand off to <name>"), sends the branch and the conversation, no bundle | `cm workspace create`, `cm switch br:<branch>`: it takes the branch over, no new branch. The sender's folder is archived when the answer comes |
+| Hand off to a peer (`remote.handoff`) | Checks in what's pending ("Work in progress: hand off to <name>"), sends the branch, the changeset it began at (`baseCs`, so "behind" counts the same there) and the conversation, no bundle | `cm workspace create`, `cm switch br:<branch>`: it takes the branch over, no new branch. The sender's folder is archived when the answer comes |
 | Continue on another computer (`workspaces.move*`) | The same check-in, asked first as for git. `sendBranches` answers "via origin": the server is the origin | `takeBranches` only checks the server has the branch (`cm find branch`), then the same folder. The old folder is archived only once the new one is there |
 | Your copy of a friend's project | Its identity, its main folder's branch, and whether its tasks are code only | The project you have with that identity; else a Plastic workspace from the server on that branch, code only when theirs is |
 | Run your agent on a friend's task | Nothing | A task of yours on a new branch at their task's newest changeset (`plasticTask.from` finds it again) |
@@ -159,6 +159,8 @@ Git for a Plastic workspace is kept outside it, in Beluga's folder (`src/workspa
 - A fork shows "No changes" until its agent checks in: the changesets it started from are its source's.
 - Instant copies (Dev Drive, APFS) aren't made for Plastic tasks: each task is a Plastic workspace, full or code only.
 - A code-only task folder has no art, so Unity can't open it. Full copies: Project Settings.
+- A code-only task in a repository that shares its own `cloaked.conf` can't check in: Beluga's cloak file is a change to it. Use full copies there. If the user's `ignore.conf` can't be written, the agent's own check-in can carry the cloak file to its branch; Merge is then refused until it is deleted there.
+- A fork pack this Beluga can't read (from a newer one) says "update Beluga on both computers". A Beluga from before this check still shows the schema error.
 - Merge and the main folder's update need the server; a timeout or a lost connection shows cm's error and changes nothing here.
 - `cm status` output differs between Plastic versions. Beluga reads the branch, the changeset and "head" from the header, and the machine-readable lines for files. Checked with `cm` 11.0.16.10371 on Unity Cloud.
 - `cm` 11 answers `cm find review --format={status}` with `Status Under review`. Beluga drops the `Status ` part.

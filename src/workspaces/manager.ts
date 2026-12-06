@@ -30,7 +30,7 @@ import type { AgentRef } from '../protocol.js';
 import type { DeletePlan, MergeWait, Project, ProjectGroup, PullHead, ProjectSync, ProjectsConfig, RenameResult, Workspace, WorkspaceRecord, WorkspaceUsage } from './types.js';
 import type { ForkOf } from './github.js';
 import { CM_MISSING, type CmRunner, type PlasticLine, type PlasticReview, isPlasticWorkspace, reviewBranchName, runCm, toCheckIn } from './plastic.js';
-import { ART_TYPES, ON_CHANGESET, type TaskRef, branchHead, branchWithSpace, bringIntoTask, checkinTask, combineOnPlastic, createTask, headOf, ignoreScratch, layPending, mergeTask, openOnBranch, parentBranch, pendingFiles, plasticIdentity, putAwayTask, removeTask, reopenTask, repOfIdentity, reviewTask, rewindTask, shareableBranch, taskFileDiff, taskMergePreview, taskPoint, taskReview, taskStatus, userIgnoreConf, weighArt } from './plastic-tasks.js';
+import { ART_TYPES, type ArtWeight, ON_CHANGESET, type TaskRef, branchHead, mapLimit, branchWithSpace, bringIntoTask, checkinTask, combineOnPlastic, createTask, headOf, ignoreScratch, layPending, mergeTask, openOnBranch, parentBranch, pendingFiles, plasticIdentity, putAwayTask, removeTask, reopenTask, repOfIdentity, reviewTask, rewindTask, shareableBranch, taskFileDiff, taskMergePreview, taskPoint, taskReview, taskStatus, userIgnoreConf, weighArt } from './plastic-tasks.js';
 import { plasticPrefix } from '../shared/naming.js';
 import type { Effort } from '../shared/settings-schema.js';
 import { ArrangeError, type Item, type Layout, MAX_GROUP_NAME, arrangedOrder, groupKey, groupOfKey, isGroupKey, keyOf, move, settle } from './arrange.js';
@@ -155,6 +155,9 @@ export class WorkspaceError extends Error {}
  * Owns projects and their workspaces on this computer: discovery, worktree
  * lifecycle (create, fork, archive, delete), review, merge, and chat history.
  */
+/** Plastic tasks whose numbers are asked of cm at once (each one is four cm calls). */
+export const TASKS_AT_ONCE = 2;
+
 export class WorkspaceManager {
   private records: WorkspaceRecord[];
   private config: ProjectsConfig;
@@ -191,7 +194,7 @@ export class WorkspaceManager {
   /** A Plastic task's numbers as cm last gave them, by id: asked again after its own events and on Check, never on every refresh. */
   private readonly taskStatuses = new Map<string, g.Status>();
   /** What a Plastic project's files weigh (by root), read once: a heavy one's tasks are code only. */
-  private readonly artWeights = new Map<string, { readonly bytes: number; readonly art: number; readonly files: number }>();
+  private readonly artWeights = new Map<string, Promise<ArtWeight>>();
   /** A Plastic project's repository spec (by root), as cm last said it: its identity for sharing. */
   private readonly plasticReps = new Map<string, string>();
 
@@ -1742,7 +1745,7 @@ export class WorkspaceManager {
     const project = this.projects.find((p) => p.id === projectId || p.root === projectId);
     if (!project?.root) throw new WorkspaceError('Project not found');
     const set = resolveScripts(project.root, this.config.scripts?.[project.root]).copy;
-    if (project.plastic?.native) return plasticCopy(set?.mode ?? 'auto', set?.source ?? 'default', this.artWeightOf(project.root));
+    if (project.plastic?.native) return plasticCopy(set?.mode ?? 'auto', set?.source ?? 'default', await this.artWeightOf(project.root));
     const weight = await this.weights.weigh(project.root);
     // A submodule's git folder is the main folder's: a copy would share it, so those get full copies.
     const submodules = existsSync(path.join(project.root, '.gitmodules'));
@@ -1956,10 +1959,10 @@ export class WorkspaceManager {
   }
 
   /** A new worktree on an existing branch (e.g. one fetched from a friend's handoff). A Plastic project's: a task on that branch, no new one. */
-  async createWorktreeOn(projectId: string, name: string, branch: string, extra: Partial<WorkspaceRecord> = {}, opts: { copyEnv?: boolean } = {}): Promise<Workspace> {
+  async createWorktreeOn(projectId: string, name: string, branch: string, extra: Partial<WorkspaceRecord> = {}, opts: { copyEnv?: boolean; baseCs?: number } = {}): Promise<Workspace> {
     const project = this.projects.find((p) => p.id === projectId);
     if (!project) throw new WorkspaceError('Project not found');
-    if (project.plastic?.native) return this.plasticTaskOn(project, name, branch, extra);
+    if (project.plastic?.native) return this.plasticTaskOn(project, name, branch, extra, opts.baseCs);
     const dir = this.freeDir(project, slug(name));
     // A friend's or another computer's branch: an instant copy would bring this Mac's own files (.env, caches) along unasked.
     const copiedAt = Date.now();
@@ -2191,12 +2194,10 @@ export class WorkspaceManager {
   }
 
   /** What a Plastic project's files weigh, read once (a heavy project's tasks are code only). */
-  private artWeightOf(root: string): { readonly bytes: number; readonly art: number; readonly files: number } {
-    const known = this.artWeights.get(root);
-    if (known) return known;
-    const w = weighArt(root);
-    this.artWeights.set(root, w);
-    return w;
+  private artWeightOf(root: string): Promise<ArtWeight> {
+    const known = this.artWeights.get(root) ?? weighArt(root);
+    this.artWeights.set(root, known);
+    return known;
   }
 
   /**
@@ -2210,7 +2211,7 @@ export class WorkspaceManager {
     const line = this.plasticState.get(root) ?? (await this.askPlasticHead(root));
     const records = this.records.filter((r) => r.projectRoot === root);
     const base = line.branch ?? records.find((r) => r.kind === 'main')?.branch ?? '/main';
-    await Promise.all(records.filter((r) => r.kind === 'worktree' && !r.archived && !this.taskStatuses.has(r.id)).map((r) => this.readTaskStatus(r)));
+    await mapLimit(records.filter((r) => r.kind === 'worktree' && !r.archived && !this.taskStatuses.has(r.id)), TASKS_AT_ONCE, (r) => this.readTaskStatus(r));
     const main: WorkspaceRecord = records.find((r) => r.kind === 'main') ?? { id: mainId(root), projectRoot: root, name: 'main', path: root, kind: 'main', createdAt: 0 };
     const workspaces: Workspace[] = [{ ...main, branch: base, base, projectId: id, external: false, askOnly: true }];
     for (const rec of records) {
@@ -2235,7 +2236,8 @@ export class WorkspaceManager {
     this.setPlastic(projectId, state);
     const tasks = project.workspaces.filter((w) => w.plasticTask && !w.archived);
     const was = new Map(tasks.map((w) => [w.id, this.taskStatuses.get(w.id)?.landed]));
-    const now = await Promise.all(tasks.map((w) => this.readTaskStatus(w)));
+    // Each task asks cm four things: two tasks at a time, so a project with many never starts dozens of cm at once.
+    const now = await mapLimit(tasks, TASKS_AT_ONCE, (w) => this.readTaskStatus(w));
     const landed = tasks.filter((w, n) => now[n]?.landed && !was.get(w.id)).map((w) => w.id);
     return { landed, ...(state.error ? { error: state.error } : {}) };
   }
@@ -2284,17 +2286,17 @@ export class WorkspaceManager {
   /**
    * A Plastic task on a branch the server has already (handed over by a friend, or continued from
    * another computer): a workspace switched to it, no new branch. It takes the branch over: the one
-   * it came from is archived, so only one folder checks in there.
-   * shortcut: its start (`baseCs`, for "behind") is taken as the changeset it opens at, so changesets on its base from before the hand-off aren't counted; send the sender's baseCs along if that matters.
+   * it came from is archived, so only one folder checks in there. `baseCs`: where the sender's task
+   * began (for "behind"); an older Beluga sends none, and the changeset it opens at stands in.
    */
-  private async plasticTaskOn(project: Project, name: string, branch: string, extra: Partial<WorkspaceRecord>): Promise<Workspace> {
+  private async plasticTaskOn(project: Project, name: string, branch: string, extra: Partial<WorkspaceRecord>, baseCs?: number): Promise<Workspace> {
     if (!shareableBranch(branch)) throw new WorkspaceError(branchWithSpace(branch));
     const rep = await this.plasticRepOf(project.root);
     const slot = await this.plasticSlot(project, name);
     const at = await openOnBranch(this.cm, { dir: slot.dir, workspace: slot.workspace, rep, branch, codeOnly: slot.codeOnly }).catch((err: unknown) => {
       throw new WorkspaceError(err instanceof Error ? err.message : String(err));
     });
-    const made = { branch, base: parentBranch(branch) ?? project.base, baseCs: at ?? 0, rep };
+    const made = { branch, base: parentBranch(branch) ?? project.base, baseCs: baseCs ?? at ?? 0, rep };
     const ws = this.recordPlasticTask(project, { id: slot.id, name: slot.s, dir: slot.dir, workspace: slot.workspace, codeOnly: slot.codeOnly, made }, extra);
     await this.refresh();
     return this.find(ws.id) ?? ws;
@@ -2434,7 +2436,7 @@ export class WorkspaceManager {
     const ws = this.require(id);
     if (!ws.plasticTask || !ws.branch) throw new WorkspaceError('Only a Plastic task goes back by changeset');
     const merged = ws.plasticTask.merged;
-    const undone = await rewindTask(this.cm, { dir: ws.path, branch: ws.branch, to: cs, ...(merged !== undefined ? { merged } : {}) }).catch((err: unknown) => {
+    const undone = await rewindTask(this.cm, { dir: ws.path, branch: ws.branch, to: cs, codeOnly: ws.copy === 'lean', ...(merged !== undefined ? { merged } : {}) }).catch((err: unknown) => {
       throw new WorkspaceError(err instanceof Error ? err.message : String(err));
     });
     await this.readTaskStatus(ws);
