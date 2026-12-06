@@ -21,6 +21,12 @@ export interface SyncScope {
   readonly conflicted?: (absPath: string) => boolean;
   /** The main folder is a Plastic workspace: Plastic's sync commands too, and committing what came in. */
   readonly plastic?: boolean;
+  /** With plastic: the main folder is only a Plastic workspace (no git). Update and undo set-aside files; never check in or merge. */
+  readonly native?: boolean;
+  /** Native Plastic: Claude may write this file (absolute path): one under .beluga/scratch, or one it set aside there first. */
+  readonly writable?: (absPath: string) => boolean;
+  /** Native Plastic: this path (as cm is given it) has a copy in .beluga/scratch, so `cm undo` on it loses nothing. */
+  readonly setAside?: (file: string) => boolean;
   /** The project's git is kept outside its folder: git commands name it with exactly these two options. */
   readonly sideGit?: { readonly gitDir: string; readonly workTree: string };
 }
@@ -137,10 +143,14 @@ function syncGit(args: readonly string[], scope: SyncScope): boolean {
     }
     case 'commit': {
       // Only to conclude a merge or rebase (never to commit your own changes for you).
-      // In a Plastic workspace, also to commit what Plastic brought in.
-      if (!scope.midOperation?.() && !scope.plastic) return false;
-      const f = flagsOk(rest, COMMIT_FLAGS, { message: true });
-      return f.ok && f.positional.length === 0;
+      if (scope.midOperation?.()) {
+        const f = flagsOk(rest, COMMIT_FLAGS, { message: true });
+        return f.ok && f.positional.length === 0;
+      }
+      // In a Plastic workspace, also to commit what Plastic brought in: named paths only, so the user's other edits stay out.
+      if (!scope.plastic) return false;
+      const f = flagsOk(rest, new Set([...COMMIT_FLAGS, '--']), { message: true });
+      return f.ok && f.positional.length > 0;
     }
     default:
       return false;
@@ -153,8 +163,34 @@ function syncSegment(segment: string, scope: SyncScope): boolean {
   if (start < 0) return false;
   if (!all.slice(0, start).every((w) => ENV_OK.test(w))) return false;
   const [program, ...args] = all.slice(start);
-  if (program === 'cm') return scope.plastic === true && PLASTIC_SYNC.has(args[0] ?? '');
-  return program === 'git' && syncGit(withoutSideGit(args, scope), scope);
+  if (program === 'cm') return scope.plastic === true && syncCm(args, scope);
+  // A native Plastic main folder has no git.
+  return program === 'git' && !scope.native && syncGit(withoutSideGit(args, scope), scope);
+}
+
+/** Paths a check-in names: never none, and never the whole workspace. */
+function checkinPaths(args: readonly string[]): boolean {
+  const paths: string[] = [];
+  for (let i = 0; i < args.length; i++) {
+    const a = args[i]!;
+    if (a === '-c' || a === '--comment') i++;
+    else if (a.startsWith('-c=') || a.startsWith('--comment=')) continue;
+    else if (a.startsWith('-')) {
+      if (!CHECKIN_FLAGS.has(a)) return false;
+    } else paths.push(a);
+  }
+  return paths.length > 0 && paths.every((p) => !/^\.\/?$/.test(p));
+}
+
+function syncCm(args: readonly string[], scope: SyncScope): boolean {
+  const [sub = '', ...rest] = args;
+  if (scope.native) {
+    // One file at a time, and only one whose own version was copied to .beluga/scratch first.
+    if (sub === 'undo') return rest.length === 1 && !rest[0]!.startsWith('-') && Boolean(scope.setAside?.(rest[0]!));
+    return PLASTIC_NATIVE.has(sub);
+  }
+  if (sub === 'checkin' || sub === 'ci') return checkinPaths(rest);
+  return PLASTIC_SYNC.has(sub);
 }
 
 /** A path with forward slashes: git takes them on Windows too, and a sync command may have no backslash. */
@@ -170,8 +206,11 @@ function withoutSideGit(args: readonly string[], scope: SyncScope): readonly str
   return args.slice(i);
 }
 
-/** Plastic's commands a sync run in a Plastic workspace may use: looking, updating, merging and checking in (never undo, remove or delete). */
-const PLASTIC_SYNC = new Set(['status', 'update', 'checkin', 'ci', 'merge', 'diff', 'log', 'find', 'wi', 'workspaceinfo', 'history', 'getstatus', 'cat']);
+/** Plastic's commands a sync run in a Plastic workspace may use: looking, updating and merging (never undo, remove or delete). Check-ins name their paths (checkinPaths). */
+const PLASTIC_SYNC = new Set(['status', 'update', 'merge', 'diff', 'log', 'find', 'wi', 'workspaceinfo', 'history', 'getstatus', 'cat']);
+/** In a native Plastic main folder: looking and updating only (`undo` of a set-aside file is checked on its own); never check in or merge. */
+const PLASTIC_NATIVE = new Set(['status', 'update', 'diff', 'log', 'find', 'wi', 'workspaceinfo', 'history', 'getstatus', 'cat']);
+const CHECKIN_FLAGS = new Set(['--all', '-a', '--private', '--machinereadable']);
 
 /**
  * The task your agent gets when Plastic and main both moved on: in the main folder, which is
@@ -185,7 +224,7 @@ export function plasticSyncPrompt(ctx: { branch: string; plastic: string; situat
     ...(ctx.sideGit ? [`Beluga keeps this project's git outside its folder, so plain git here finds no repository. Write every git command as git --git-dir=${slashed(ctx.sideGit.gitDir)} --work-tree=${slashed(ctx.sideGit.workTree)} <command>.`] : []),
     '',
     '1. Look first: git status, git log --oneline -10, cm status.',
-    `2. Bring Plastic's new changesets into the workspace (cm update; resolve conflicts keeping both sides' intent, and ask me with a question if one needs a decision only I can make), then commit the result on ${ctx.branch} with git add and git commit.`,
+    `2. Bring Plastic's new changesets into the workspace (cm update; resolve conflicts keeping both sides' intent, and ask me with a question if one needs a decision only I can make), then commit the result on ${ctx.branch}: git add <those files>, then git commit -m "<message>" -- <those files>. Beluga refuses a commit that names no files unless a merge is in progress.`,
     `3. Check in to Plastic the files ${ctx.branch}'s own commits changed (cm checkin <paths> --all --private -c "<their subjects>"), and nothing else I'm editing.`,
     '4. Never discard anything (no cm undo, git reset --hard, clean, checkout -- <file>, stash drop), and never delete branches or changesets.',
     `5. Finish with a short explanation: what you did, what conflicted and how you resolved it, and where ${ctx.branch} and Plastic stand now (git status, cm status).`,
@@ -231,8 +270,8 @@ export function plasticMainPrompt(ctx: { branch: string; situation: string }): s
     `What Beluga found: ${ctx.situation}`,
     '',
     '1. Look first: cm status, cm status --header.',
-    `2. cm update waits for good on a file I changed that also changed on the server, so first list what's new: cm diff cs:<the changeset in the header> br:${ctx.branch} --format={path}.`,
-    '   For each file both in that list and changed by me: copy my version into .beluga/scratch, then cm undo only that file.',
+    `2. cm update waits for good on a file I changed that also changed on the server, so first list what's new: cm diff cs:<the changeset in the header> br:${ctx.branch}.`,
+    '   For each file both in that list and changed by me: copy my version to the same path under .beluga/scratch (src/a.cs goes to .beluga/scratch/src/a.cs), then cm undo only that file (cm undo src/a.cs). Beluga refuses cm undo on a file with no copy there.',
     `3. Run cm update. Then put my changes back into each file you set aside, on top of the new version, keeping both sides' intent; ask me with a question if one needs a decision only I can make. My changes stay pending (not checked in).`,
     '4. Never check in, never undo any other file, never switch branches, and never delete anything: what is checked in is mine to decide.',
     '5. Finish with a short explanation: what you did, what conflicted and how you resolved it, and where the workspace stands now (cm status --header).',
@@ -260,13 +299,25 @@ export function isSyncMainCommand(command: string, scope: SyncScope = {}): boole
 }
 
 /** Where Claude may write in a sync run: files that have conflict markers right now (for ctx.syncMain). */
-export function syncProbes(cwd: string, target: { branch: string; upstream: string; plastic?: boolean }): SyncScope {
+export function syncProbes(cwd: string, target: { branch: string; upstream: string; plastic?: boolean; native?: boolean }): SyncScope {
   const side = gitEnv(cwd);
   const gitDir = side.GIT_DIR ?? path.join(cwd, '.git');
+  const root = path.resolve(cwd);
+  const scratch = path.join(root, '.beluga', 'scratch');
+  const under = (dir: string, p: string): boolean => {
+    const rel = path.relative(dir, p);
+    return rel !== '' && !rel.startsWith('..') && !path.isAbsolute(rel);
+  };
+  // The copy of a main-folder file at the same path under .beluga/scratch.
+  const copied = (p: string): boolean => {
+    const abs = path.resolve(root, p);
+    return under(root, abs) && !under(scratch, abs) && existsSync(path.join(scratch, path.relative(root, abs)));
+  };
   return {
     branch: target.branch,
     upstream: target.upstream,
     ...(target.plastic ? { plastic: true } : {}),
+    ...(target.plastic && target.native ? { native: true, writable: (abs: string) => under(scratch, path.resolve(abs)) || copied(abs), setAside: copied } : {}),
     ...(side.GIT_DIR && side.GIT_WORK_TREE ? { sideGit: { gitDir: side.GIT_DIR, workTree: side.GIT_WORK_TREE } } : {}),
     midOperation: () => ['MERGE_HEAD', 'rebase-merge', 'rebase-apply', 'CHERRY_PICK_HEAD', 'REVERT_HEAD'].some((f) => existsSync(path.join(gitDir, f))),
     conflicted: (absPath) => {
@@ -288,11 +339,18 @@ export function syncProbes(cwd: string, target: { branch: string; upstream: stri
 
 const hasMarkers = (file: string): boolean => {
   try {
-    return /^<{7} /m.test(readFileSync(file, 'utf8')) && /^>{7} /m.test(readFileSync(file, 'utf8'));
+    const text = readFileSync(file, 'utf8');
+    return /^<{7} /m.test(text) && /^>{7} /m.test(text);
   } catch {
     return false;
   }
 };
+
+/** Why an Update-from-Plastic run (a main folder with no git) can't do it. */
+export const PLASTIC_MAIN_REASON =
+  'Beluga blocked this: this run may only bring the Plastic workspace up to date (cm status, diff, find, update; writing under .beluga/scratch; ' +
+  'cm undo of one file you copied to the same path under .beluga/scratch first, and editing it again). Never check in, merge, switch or delete. ' +
+  "If that's what it would take, stop and explain the situation so the user can decide.";
 
 /** Why a sync run can't do it, and what to do instead. */
 export const SYNC_MAIN_REASON =
@@ -359,7 +417,18 @@ export function syncForkPrompt(ctx: { original: string; originalUrl: string; ori
 }
 
 /** Told to Claude at the start of a sync run (instead of the questions-only note). */
-export function buildSyncMainAppend(project: string, branch: string, upstream: string): string {
+export function buildSyncMainAppend(project: string, branch: string, upstream: string, native?: boolean): string {
+  if (native) {
+    return [
+      '',
+      `IMPORTANT: You're in the main folder of ${project}, a Plastic SCM workspace with no git, and this run's job is to bring it up to date with ${upstream}.`,
+      'Beyond reading, you may ONLY do this here (Beluga blocks everything else):',
+      '- cm status, cm diff, cm find, cm update',
+      '- write files under .beluga/scratch; copy a file of yours to the same path there before cm undo <that one file>, and edit it again after',
+      '- edit files that have conflict markers',
+      'Never check in, merge, switch branches or delete anything.',
+    ].join('\n');
+  }
   const remote = upstream.split('/')[0] || 'origin';
   return [
     '',
