@@ -133,6 +133,7 @@ Two identities match on the repository's name and its organisation, in any case;
 | Hand off to a peer (`remote.handoff`) | Checks in what's pending ("Work in progress: hand off to <name>"), sends the branch, the changeset it began at (`baseCs`, so "behind" counts the same there) and the conversation, no bundle | `cm workspace create`, `cm switch br:<branch>`: it takes the branch over, no new branch. The sender's folder is archived when the answer comes |
 | Continue on another computer (`workspaces.move*`) | The same check-in, asked first as for git. `sendBranches` answers "via origin": the server is the origin | `takeBranches` only checks the server has the branch (`cm find branch`), then the same folder. The old folder is archived only once the new one is there |
 | Your copy of a friend's project | Its identity, its main folder's branch, and whether its tasks are code only | The project you have with that identity; else a Plastic workspace from the server on that branch, code only when theirs is |
+| Get Ready on one of your computers (`machines.ready.start`) | Its identity, its main folder's branch, and whether its tasks are code only | The project there with that identity; else `cm workspace create` and `cm switch` in its projects folder (the cloak file first for code only), added and set to code only when the sender's is. cm missing, not signed in or no access fails the step with what to do (`plasticTrouble`) and takes the workspace back. Move To uses the branch the project is on where it comes from |
 | Run your agent on a friend's task | Nothing | A task of yours on a new branch at their task's newest changeset (`plasticTask.from` finds it again) |
 | Fork a friend's task | Nothing is checked in. The pack: the changeset, and the pending files (new and changed copied, deleted and a move's old path listed; never secrets nor `.beluga/`), Scratch, conversation, session. At most 200 MB | A new branch `<P>/beluga-<name>` at that changeset (`cm branch create --changeset`), the pending files laid on it |
 
@@ -161,7 +162,6 @@ Git for a Plastic workspace is kept outside it, in Beluga's folder (`src/workspa
 - A friend who can't read the repository gets no copy: "Ask <owner> for access to <repository>". Sending them the code itself (a code-only pack) isn't built.
 - A branch name with a space (or a sign `cm status --header` can't be read back with) can't be handed off, continued or forked: rename it in Plastic first.
 - A fork carries no ignored files (What Forks Bring lists none): only the pending files, Scratch and the conversation.
-- Getting a missing Plastic project ready on another computer isn't automatic: make its Plastic workspace there and add it.
 - Changeset numbers are sent as numbers: fine on one Unity Cloud repository, not across replicated servers.
 - A fork shows "No changes" until its agent checks in: the changesets it started from are its source's.
 - Instant copies (Dev Drive, APFS) aren't made for Plastic tasks: each task is a Plastic workspace, full or code only.

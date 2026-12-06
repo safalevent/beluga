@@ -257,7 +257,7 @@ Columns: **Core** is the API method or intent it uses; **Mac** is where you find
 | `machines.alwaysOn` | ✓ Settings › Your Computers › a computer › ••• › Make Always On… (one confirmation, and Run New Work On There Too), and Make This Mac Always On under You on the Network |
 | `machines.alwaysOn.status` | ✓ Settings › Your Computers › You on the Network: this Mac or your Always On, and a move under way; the Always On tag on its computer |
 | `machines.forget` | ✓ Settings › Your Computers › a computer › ••• › Forget (also `beluga computers forget <name>` on any of your devices) |
-| `machines.ready.start` | ✓ a new worktree, plan or sentinel sent to a computer that doesn't have the project: Getting … ready, on the new worktree (BLG-787, BLG-788) |
+| `machines.ready.start` | ✓ a new worktree, plan or sentinel sent to a computer that doesn't have the project: Getting … ready, on the new worktree (BLG-787, BLG-788); a Plastic project (`plastic:<rep>`, with its branch and code-only flag) is made there with cm |
 | `machines.ready.status` | ✓ the same, each step as it goes (folder, clone, tools, setup) and any error in plain words |
 | `machines.ready.install` | ✓ the same: Install Them, after what's missing there is named |
 | `machines.ports` | – asked by your app over a computer's link every few seconds (BLG-802): each worktree's dev servers there |

@@ -2,7 +2,7 @@ import { useSyncExternalStore } from 'react';
 import type { View } from '@beluga/core/store.js';
 import type { SocketClient } from '@beluga/ipc/socket-client.js';
 import type { MachineView } from '@beluga/machines/machines.js';
-import type { ReadyRun } from '@beluga/machines/ready-model.js';
+import type { PlasticReady, ReadyRun } from '@beluga/machines/ready-model.js';
 import { readyLine } from '@beluga/machines/ready-model.js';
 import { type Route, projectThere, routeWork } from '@beluga/machines/route.js';
 import { toast, type UiStore, useBeluga } from '../lib/beluga.js';
@@ -112,14 +112,23 @@ export async function clientOf(machine: MachineView, d: Pick<StartDeps, 'home' |
 /** The project's id on that computer: there already, or made ready there (each step shown). */
 async function projectOn(client: SocketClient, machine: MachineView, project: { readonly id: string; readonly name: string }, d: StartDeps): Promise<string> {
   const origin = ((await d.home.call('projects.origin', project.id).catch(() => null)) as string | null) ?? undefined;
-  return projectReadyOn(client, machine, { name: project.name, ...(origin ? { origin } : {}) }, (run) => patch({ phase: 'ready', run, client }));
+  const plastic = origin?.startsWith('plastic:') ? await plasticReady(d.home, project.id) : undefined;
+  return projectReadyOn(client, machine, { name: project.name, ...(origin ? { origin } : {}), ...(plastic ? { plastic } : {}) }, (run) => patch({ phase: 'ready', run, client }));
+}
+
+/** A Plastic project's branch here, and whether its tasks leave the art out: the other computer's workspace is made the same. */
+export async function plasticReady(home: SocketClient, projectId: string): Promise<PlasticReady | undefined> {
+  const p = home.store.getState().projects.find((x) => x.id === projectId);
+  if (!p?.base) return undefined;
+  const choice = (await home.call('projects.copyChoice', projectId).catch(() => null)) as { use?: string } | null;
+  return { branch: p.base, ...(choice?.use === 'lean' ? { codeOnly: true } : {}) };
 }
 
 /**
  * A project (by its git origin, else its name) on a computer: there already, or got ready there
  * from its origin, each step of that run told to `onRun` → its id there. Move To uses it too (BLG-806).
  */
-export async function projectReadyOn(client: SocketClient, machine: MachineView, project: { readonly name: string; readonly origin?: string }, onRun?: (run: ReadyRun) => void): Promise<string> {
+export async function projectReadyOn(client: SocketClient, machine: MachineView, project: { readonly name: string; readonly origin?: string; readonly plastic?: PlasticReady }, onRun?: (run: ReadyRun) => void): Promise<string> {
   const { origin } = project;
   // There already: the project with the same origin (as the computer reports its projects), else the same name.
   const named = projectThere(machine, project) ?? project.name;
@@ -127,7 +136,7 @@ export async function projectReadyOn(client: SocketClient, machine: MachineView,
   if (known) return known.id;
   // Not there: the computer gets it ready from its origin.
   if (!origin) throw new Error(`${project.name} has no git origin here to get it from, so ${machine.name} can’t get it`);
-  let run = (await client.call('machines.ready.start', origin, project.name)) as ReadyRun;
+  let run = (await client.call('machines.ready.start', origin, project.name, ...(project.plastic ? [project.plastic] : []))) as ReadyRun;
   onRun?.(run);
   while (run.state !== 'done') {
     if (run.state === 'failed') throw new Error(readyLine(run));
