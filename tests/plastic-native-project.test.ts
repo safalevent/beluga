@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, 
 import { readFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, describe, expect, it, vi } from 'vitest';
 import { fakeCm } from './fake-cm.js';
 
 /**
@@ -30,6 +30,13 @@ vi.mock('node:child_process', async (importReal) => {
   return { ...real, default: { ...real, execFile, spawn }, execFile, spawn };
 });
 
+// Never read the developer's real ~/.claude: a fake Claude Code home for this file.
+const CLAUDE_HOME = mkdtempSync(path.join(os.tmpdir(), 'beluga-plastic-claude-'));
+process.env.CLAUDE_CONFIG_DIR = CLAUDE_HOME;
+afterAll(() => rmSync(CLAUDE_HOME, { recursive: true, force: true }));
+
+const { encodeProjectDir } = await import('../src/agent/runtime/claude/claude-sessions.js');
+const { otherTools } = await import('../src/agent/other-tools.js');
 const { WorkspaceManager } = await import('../src/workspaces/manager.js');
 const { WorkspaceStore } = await import('../src/workspaces/store.js');
 const { isPlasticProject } = await import('../src/workspaces/discovery.js');
@@ -42,6 +49,8 @@ const { worktreeMover } = await import('../src/core/worktree-move.js');
 const { continueOn } = await import('../src/machines/move.js');
 const { API } = await import('../src/ipc/api.js');
 const { packFork, placeFork, unpackFork } = await import('../src/core/friend-share/fork.js');
+const { WorkspaceController } = await import('../src/core/workspace-controller.js');
+const { ShareService } = await import('../src/core/shares.js');
 type WorkspaceController = import('../src/core/workspace-controller.js').WorkspaceController;
 
 const dirs: string[] = [];
@@ -288,6 +297,137 @@ describe('a Plastic-mode project (no git)', () => {
     await mgr.setWorkedOn(project().id, '/main/release');
     server.pop();
     await expect(mgr.createWorktree(project().id, 'W')).rejects.toThrow(/no branch \/main\/release now/);
+    expect(ran).toEqual([]);
+  });
+
+  /** A Plastic project at <tmp>/game with a manager on a fake cm; `server`: what else cm answers. */
+  const plasticProject = async (server: (args: readonly string[], cwd: string) => string | undefined) => {
+    ran.length = 0;
+    const base = realpathSync(mkdtempSync(path.join(os.tmpdir(), 'beluga-plastic-gaps-')));
+    dirs.push(base);
+    const root = path.join(base, 'game');
+    mkdirSync(path.join(root, '.plastic'), { recursive: true });
+    const fake = fakeCm((args, cwd) => {
+      const said = server(args, cwd);
+      if (said !== undefined) return said;
+      if (args[0] === 'status' && args[1] === '--header') return `/main@${REP} (cs:7 - head)\n`;
+      if (args[0] === 'workspace' && args[1] === 'create') mkdirSync(path.join(args[3]!, '.plastic'), { recursive: true });
+      return '';
+    });
+    const store = new WorkspaceStore(path.join(base, 'home'));
+    store.saveConfig({ roots: [], projects: [], hidden: [] });
+    const mgr = new WorkspaceManager(store);
+    mgr.cm = fake.cm;
+    mgr.plasticIgnore = path.join(base, 'ignore.conf');
+    mgr.addProject(root);
+    await mgr.refresh();
+    return { base, root, mgr, calls: fake.calls, project: () => mgr.list.find((p) => p.root === root)! };
+  };
+
+  it('a renamed task renames its branch while nothing depends on the name; after a review or a hand-off only the label changes', async () => {
+    const reviewed = new Set<string>();
+    const { mgr, calls, project } = await plasticProject((args) => {
+      if (args[0] === 'find' && args[1] === 'review') return [...reviewed].some((b) => args[2]!.includes(`'br:${b}'`)) ? '12\n' : '';
+      if (args[0] === 'branch' && args[1] === 'rename' && args[3] === 'beluga-taken') throw new Error('The branch /main/beluga-taken already exists.');
+      return undefined;
+    });
+    const renames = () => calls.filter((c) => c.args[0] === 'branch' && c.args[1] === 'rename').map((c) => c.args.slice(2));
+
+    // The name a model gave it, then yours: the branch follows both, and a taken name gets a number.
+    const task = await mgr.createWorktree(project().id, 'quick');
+    await mgr.renameWorktree(task.id, 'Jump higher');
+    expect(mgr.find(task.id)).toMatchObject({ name: 'jump-higher', branch: '/main/beluga-jump-higher' });
+    expect(await mgr.renameByUser(task.id, 'Taken')).toEqual({ name: 'taken', branch: '/main/beluga-taken-2' });
+    expect(renames()).toEqual([['br:/main/beluga-quick', 'beluga-jump-higher'], ['br:/main/beluga-jump-higher', 'beluga-taken'], ['br:/main/beluga-jump-higher', 'beluga-taken-2']]);
+    expect(project().workspaces.find((w) => w.id === task.id)).toMatchObject({ branch: '/main/beluga-taken-2', status: { branch: '/main/beluga-taken-2' } });
+
+    // A teammate opened a review on it in Plastic: asked each time, so the branch stays.
+    reviewed.add('/main/beluga-taken-2');
+    expect(await mgr.renameByUser(task.id, 'Later')).toEqual({ name: 'later', branch: '/main/beluga-taken-2', branchKept: 'plastic' });
+
+    // Beluga's own review, a task handed over, and one with a task started under it.
+    const mine = await mgr.createWorktree(project().id, 'mine');
+    mgr.setPlasticReview(mine.id, { id: 3, branch: mine.branch!, head: '', status: 'Under review', checkedAt: 0 });
+    const theirs = await mgr.createWorktreeOn(project().id, 'theirs', '/main/beluga-theirs', { handedFrom: 'kay' });
+    const parent = await mgr.createWorktree(project().id, 'parent');
+    await mgr.createWorktree(project().id, 'child', parent.branch);
+    const before = renames().length;
+    for (const ws of [mine, theirs, parent]) expect(await mgr.renameByUser(ws.id, 'Other')).toMatchObject({ name: 'other', branch: ws.branch, branchKept: 'plastic' });
+    expect(renames().length).toBe(before);
+    expect(ran).toEqual([]);
+  });
+
+  /** A controller on a manager, as the daemon makes one; what it posts is in `store`. */
+  const controllerOn = async (manager: InstanceType<typeof WorkspaceManager>, base: string) => {
+    const store = new Store(initialState('room'));
+    const ctl = new WorkspaceController({ manager, store, shares: new ShareService([]), selfId: () => 'me', toast: () => undefined, intend: () => undefined, askClaude: () => undefined, claudeHome: path.join(base, 'claude'), otherTools });
+    await ctl.refresh();
+    const said = (id: string): string[] => store.getState().log.flatMap((l) => (l.type === 'system' && l.channel === `ws:${id}` ? [l.text] : []));
+    return { ctl, said };
+  };
+
+  it('a new task gets the env files Plastic ignores; one Plastic would check in stays behind, and the task says so', async () => {
+    const ignored = ['Library', '.env', 'secrets.json', path.join('tools', 'local.cfg')];
+    const { base, root, mgr, calls, project } = await plasticProject((args, cwd) => {
+      if (args[0] === 'status' && args.includes('--ignored')) return ignored.map((rel) => `IG ${path.join(cwd, rel)} ${rel === 'Library' ? 'True' : 'False'}`).join('\n');
+      return undefined;
+    });
+    const put = (rel: string, text: string): void => {
+      mkdirSync(path.dirname(path.join(root, rel)), { recursive: true });
+      writeFileSync(path.join(root, rel), text);
+    };
+    put('.env', 'API=1\n');
+    put('.env.local', 'LOCAL=1\n');
+    put(path.join('Library', 'cache', 'big.bin'), 'cached\n');
+    put('secrets.json', '{}\n');
+    put(path.join('tools', 'local.cfg'), 'a=1\n');
+    put('.worktreeinclude', '# what else a task needs\nsecrets.json\n/tools/*.cfg\n');
+    const { ctl, said } = await controllerOn(mgr, base);
+
+    const task = (await ctl.newWorktree(project().id, 'Env', { quiet: true }))!;
+    const has = (rel: string): boolean => existsSync(path.join(task.path, rel));
+    expect(['.env', 'secrets.json', path.join('tools', 'local.cfg')].map(has)).toEqual([true, true, true]);
+    expect([has('.env.local'), has('Library')]).toEqual([false, false]);
+    expect(said(task.id).filter((t) => t.includes('.env.local'))).toHaveLength(1);
+    // Asked with the folders cut, so an ignored Library is one line.
+    expect(calls.find((c) => c.args.includes('--ignored'))).toMatchObject({ cwd: root, args: ['status', '--ignored', '--cutignored', '--machinereadable'] });
+
+    // Later checks follow the same list: a file Plastic ignores now comes in, the other still never does.
+    ignored.push('.envrc');
+    put('.envrc', 'export A=1\n');
+    await ctl.checkEnv(project().id);
+    expect([has('.envrc'), has('.env.local')]).toEqual([true, false]);
+
+    // Nothing to check: cm isn't asked at all.
+    const plain = await plasticProject(() => undefined);
+    await plain.mgr.createWorktree(plain.project().id, 'Plain');
+    expect(plain.calls.some((c) => c.args.includes('--ignored'))).toBe(false);
+    expect(ran).toEqual([]);
+  });
+
+  it('a Claude Code conversation from outside comes in as a normal task on the worked-on branch, with no git', async () => {
+    const { base, root, mgr, calls, project } = await plasticProject((args) => (args[0] === 'find' && args[1] === 'branch' ? '/main/dev\n' : undefined));
+    await mgr.setWorkedOn(project().id, '/main/dev');
+    await mgr.refresh();
+    // A conversation had in the main folder, filed the way Claude Code files it.
+    const sessionId = '00000000-0000-4000-8000-000000000001';
+    const filed = path.join(CLAUDE_HOME, 'projects', encodeProjectDir(root));
+    mkdirSync(filed, { recursive: true });
+    const line = (type: 'user' | 'assistant', content: unknown, i: number): string =>
+      JSON.stringify({ parentUuid: i ? `${sessionId}-${i - 1}` : null, isSidechain: false, type, message: { role: type, content }, uuid: `${sessionId}-${i}`, timestamp: new Date(Date.parse('2026-10-01T10:00:00Z') + i * 1000).toISOString(), cwd: root, sessionId, version: '2.1.257', userType: 'external' });
+    writeFileSync(path.join(filed, `${sessionId}.jsonl`), `${line('user', 'Why does the jump feel floaty?', 0)}\n${line('assistant', [{ type: 'text', text: 'Gravity is too low.' }], 1)}\n`);
+    const { ctl, said } = await controllerOn(mgr, base);
+
+    const id = await ctl.importOutside(project().id, root, sessionId, 'floaty jump');
+    const ws = mgr.find(id!)!;
+    expect(ws).toMatchObject({ kind: 'worktree', name: 'floaty-jump', branch: '/main/dev/beluga-floaty-jump', base: '/main/dev', plasticTask: { rep: REP }, importedSession: sessionId, sessionId });
+    expect(calls.some((c) => c.args[0] === 'branch' && c.args[1] === 'create' && c.args[2] === 'br:/main/dev/beluga-floaty-jump')).toBe(true);
+    // Claude Code finds the conversation under the task's folder, and the task shows it.
+    expect(existsSync(path.join(CLAUDE_HOME, 'projects', encodeProjectDir(realpathSync(ws.path)), `${sessionId}.jsonl`))).toBe(true);
+    expect(said(ws.id).some((t) => t.includes('/main/dev'))).toBe(true);
+    // Brought in once: again opens the same task.
+    expect(await ctl.importOutside(project().id, root, sessionId)).toBe(ws.id);
+    expect(project().workspaces.filter((w) => w.importedSession)).toHaveLength(1);
     expect(ran).toEqual([]);
   });
 });

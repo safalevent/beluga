@@ -23,7 +23,7 @@ import { carriedPrompt, transcriptOf } from './agent-switch.js';
 import { type ArrangeTarget, type WorkspaceManager, real } from '../workspaces/manager.js';
 import type { ThreadChildren, ThreadRecord } from '../shared/threads.js';
 import { type ThreadNode, stopOrder } from './threads/model.js';
-import { type EnvChange, scanEnvFiles } from '../workspaces/env.js';
+import { type EnvChange, envNotCopiedWords, scanEnvFiles } from '../workspaces/env.js';
 import type { DeletePlan, Project, PullHead, RenameResult, Workspace } from '../workspaces/types.js';
 import { type MergeResult, git, gitEnv } from '../workspaces/git.js';
 import { mergeIntoMainPrompt, plasticSolvePrompt } from '../agent/sync-main.js';
@@ -301,6 +301,8 @@ export class WorkspaceController {
     this.deleted.delete(`${WS_PREFIX}${ws.id}`);
     if (!ws.external) this.keepDefaults(ws);
     if (!ws.external) this.syncExample(ws, false);
+    const left = ws.plasticTask ? this.deps.manager.takeEnvNotCopied(ws.id) : [];
+    if (left.length) this.deps.store.dispatch({ type: 'system', channel: `${WS_PREFIX}${ws.id}`, text: envNotCopiedWords(left) });
     this.deps.onWorktreeCreated?.(ws);
     this.emit({ kind: 'created', ws, ...extra });
   }
@@ -489,7 +491,8 @@ export class WorkspaceController {
           }
         }
       }
-      const mainFiles = await scanEnvFiles(p.root);
+      // A Plastic project's tasks follow only the files Plastic ignores: any other would be checked in with a task's work.
+      const mainFiles = p.plastic?.native ? await this.deps.manager.plasticEnvFiles(p.id).then((env) => env.files, () => []) : await scanEnvFiles(p.root);
       for (const w of worktrees) {
         try {
           // A file copied in may be one it didn't list before: listed again.
@@ -733,14 +736,20 @@ export class WorkspaceController {
     if (found.wsId) return found.wsId;
     const named = name?.trim() || slugify(found.title) || 'conversation';
     const made = await this.act("Couldn't bring the conversation in", async () => {
-      const head = (await git(found.cwd, ['rev-parse', 'HEAD']).catch(() => '')).trim();
+      // A Plastic project: a normal new task on the worked-on branch (no commit to start from, and no git).
+      if (project.plastic?.native) {
+        const ws = await this.deps.manager.plasticTaskForConversation(project.id, named, id, sessionId);
+        if (!carrySession(sessionId, found.cwd, ws.path)) throw new Error('its transcript couldn’t be copied');
+        return { ws, from: ws.base ?? project.base, plastic: true };
+      }
+      const head =(await git(found.cwd, ['rev-parse', 'HEAD']).catch(() => '')).trim();
       const same = /^[0-9a-f]{40}$/.test(head) && (await git(project.root, ['cat-file', '-e', `${head}^{commit}`]).then(() => true, () => false));
       const branch = await this.deps.manager.freeBranchName(project.root, named);
       await git(project.root, ['branch', '--no-track', '--', branch, same ? head : project.base]);
       const ws = await this.deps.manager.createWorktreeOn(project.id, named, branch, { id, importedSession: sessionId });
       // Claude Code looks for a conversation under the folder it runs in: a copy goes there.
       if (!carrySession(sessionId, found.cwd, ws.path)) throw new Error('its transcript couldn’t be copied');
-      return { ws, from: same ? `where ${path.basename(found.cwd)} is (${head.slice(0, 7)})` : project.base };
+      return { ws, from: same ? `where ${path.basename(found.cwd)} is (${head.slice(0, 7)})` : project.base, plastic: false };
     });
     if (!made) return undefined;
     const { ws } = made;
@@ -749,7 +758,8 @@ export class WorkspaceController {
     // Read where it ran: the copy is filed under the worktree, but says it ran there.
     // Nothing in it to show (only tool calls, say): Claude still resumes it.
     if (!(await this.importConversation(ws.id, ws.path, channel, sessionId, found.cwd))) this.deps.manager.rememberSession(ws.id, sessionId);
-    this.deps.store.dispatch({ type: 'system', channel, text: `On a new branch from ${made.from}. The conversation in ${tilde(found.cwd)} stays as it was, and so do that folder’s uncommitted changes.` });
+    const stays = made.plastic ? 'and what it changed there and didn’t check in stays in that folder' : 'and so do that folder’s uncommitted changes';
+    this.deps.store.dispatch({ type: 'system', channel, text: `On a new branch from ${made.from}. The conversation in ${tilde(found.cwd)} stays as it was, ${stays}.` });
     this.deps.toast(`Continuing “${found.title}” in ${ws.name}`, 'success');
     this.created(ws, { about: found.title });
     return ws.id;
