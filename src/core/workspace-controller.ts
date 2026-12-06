@@ -220,7 +220,7 @@ export class WorkspaceController {
   /** Straight to main: lands a worktree's work on its base when its agent's turn ends (core/land-on-base.ts). */
   private readonly lander: Lander;
   /** Conversations whose next run may sync git in the main folder ("Let Claude handle it"), by workspace id. */
-  private readonly syncRuns = new Map<string, { branch: string; upstream: string; plastic?: boolean }>();
+  private readonly syncRuns = new Map<string, { branch: string; upstream: string; plastic?: boolean; native?: boolean }>();
   /** Main-folder conversations that may edit one hidden worktree (a plan's Claude fixing a conflict there), by workspace id. */
   private readonly fixups = new Map<string, string>();
   /** What you see ahead of the disk: worktrees going and being made, projects going (see optimistic.ts). */

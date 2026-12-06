@@ -35,7 +35,7 @@ export interface MainSyncDeps {
   /** A new worktree (from `base`, else the latest origin), opened (undefined: it couldn't be made). */
   readonly newWorktree: (projectId: string, name: string, opts: { base?: string }) => Promise<Workspace | undefined>;
   /** Let the next run in this conversation sync git (see controller.place). */
-  readonly armSync: (wsId: string, target: { branch: string; upstream: string; plastic?: boolean }) => void;
+  readonly armSync: (wsId: string, target: { branch: string; upstream: string; plastic?: boolean; native?: boolean }) => void;
   readonly askClaude: (prompt: string, channel: string) => void;
   /** Open a workspace's conversation. */
   readonly open: (wsId: string) => void;
@@ -428,7 +428,7 @@ export class MainSync {
       const ws = await this.deps.newChat(project.id, `Update ${project.base}`);
       if (!ws) return undefined;
       this.deps.manager.markPurpose(ws.id, 'sync_main');
-      this.deps.armSync(ws.id, { branch: project.base, upstream: `Plastic ${project.base}`, plastic: true });
+      this.deps.armSync(ws.id, { branch: project.base, upstream: `Plastic ${project.base}`, plastic: true, native: true });
       this.deps.askClaude(plasticMainPrompt({ branch: project.base, situation: situation?.trim() || 'Update from Plastic couldn’t go by itself.' }), `ws:${ws.id}`);
       await this.deps.refresh();
       return ws.id;

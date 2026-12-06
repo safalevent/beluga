@@ -202,9 +202,11 @@ export function buildPlasticTaskAppend(task: PlasticTaskPlace, landsOn?: string)
     '',
     `You work in a Plastic SCM workspace on a branch of your own, ${task.branch}. There is no git here: never run git.`,
     'When your turn changed files, check them in before you end it, in one changeset with a short comment:',
-    '`cm checkin --all --private -c="<what you did>"` (run `cm status` first; leave out scratch files, build output and anything secret).',
-    'You may also run cm status, cm diff, cm add, cm mv, cm rm and cm find. Never run cm switch, cm update, cm merge, cm undo,',
-    'cm branch or anything that deletes: Beluga does those. If a check-in fails because someone locked a file, stop and say which file.',
+    '`cm checkin --all --private -c="<what you did>"` (run `cm status` first). It checks in every change Plastic sees: only what Plastic ignores',
+    'stays out, so never write secrets into files here.',
+    'You may also run cm status, cm diff, cm add, cm mv, cm rm and cm find. Beluga refuses cm switch, update, undo, merge, branch and',
+    'changeset: it does those. Never delete anything. If a check-in fails because someone locked a file, stop and say which file.',
+    'Sub-agents you start share this folder: there is no worktree isolation here (never ask for it), so give each one different files.',
     ...(task.leftOut?.length ? [`Art files (${task.leftOut.slice(0, 6).join(', ')}…) aren’t in this folder: never add, move or delete them here.`] : []),
     landsOn
       ? `When your turn ends, Beluga merges ${task.branch} into ${landsOn} on the Plastic server. Your last answer says the work is checked in and lands on ${landsOn}.`

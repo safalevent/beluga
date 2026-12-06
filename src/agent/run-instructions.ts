@@ -59,7 +59,7 @@ export function runInstructions(input: AgentRunInput, ownerName: string, agent?:
     (place?.forked && !askOnly ? buildForkedAppend(place.forked) : '') +
     (place?.lean && !place.plasticTask && !askOnly ? buildLeanAppend(place.lean) : '') +
     (place?.turn && !askOnly ? buildTurnAppend(place.turn) : '') +
-    (askOnly ? (syncMain ? buildSyncMainAppend(askOnly.project, syncMain.branch, syncMain.upstream) : buildAskOnlyAppend(askOnly.project, Boolean(input.continueInWorktree), Boolean(input.board))) : '') +
+    (askOnly ? (syncMain ? buildSyncMainAppend(askOnly.project, syncMain.branch, syncMain.upstream, syncMain.native) : buildAskOnlyAppend(askOnly.project, Boolean(input.continueInWorktree), Boolean(input.board))) : '') +
     (input.terminal ? buildTerminalAppend() : '') +
     (input.env?.BELUGA_REMOTE_CLIENT ? buildRemoteClientAppend() : '')
   );
