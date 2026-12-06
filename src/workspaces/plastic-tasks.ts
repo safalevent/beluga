@@ -1,9 +1,10 @@
-import { appendFileSync, copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { appendFileSync, copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { readdir, stat } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { mergeThree, unifiedDiff } from '../shared/text-merge.js';
 import { type ChangedFile, type CombineResult, MARKER, type MergeResult, type Review, type Status } from './git.js';
+import { type CloneResult, leaveOut } from './clone-tree.js';
 import { isPlasticProject } from './discovery.js';
 import type { MergeCommit, MergePreview } from './merge-preview.js';
 import type { UpdateOutcome } from './sync.js';
@@ -193,6 +194,40 @@ async function openWorkspace(cm: CmRunner, o: { readonly dir: string; readonly n
   await cm(o.dir, ['switch', `br:${o.branch}`], undefined, o.timeoutMs ? { timeoutMs: o.timeoutMs } : undefined);
 }
 
+/** Copies top-level `entries` of one folder into another, modification times kept (clone-tree.ts cloneEntries). */
+export type FolderCloner = (from: string, to: string, entries: readonly string[]) => Promise<CloneResult>;
+
+/**
+ * A workspace at `dir` on `branch`, made from a copy-on-write copy of the main folder (B2-27; checked
+ * with cm 11): everything but `.plastic` and `.beluga` is copied, a new workspace is made in place
+ * (its own name and ID), and the switch keeps each file that is what the branch has, downloads the
+ * rest and renames what was there to "<name>.private.N". Those, and the main folder's own new files,
+ * are then deleted; what Plastic ignores (Unity's Library) stays. Never half made: a step that fails,
+ * or a folder Plastic still sees changes in, is taken away whole. → why it wasn't made.
+ */
+async function cloneWorkspace(cm: CmRunner, o: { readonly source: string; readonly dir: string; readonly name: string; readonly rep: string; readonly branch: string; readonly clone: FolderCloner }): Promise<string | undefined> {
+  try {
+    // What only means something while an editor has the main folder open (Unity's Temp and its lock).
+    const skip = leaveOut(o.source);
+    mkdirSync(o.dir, { recursive: true });
+    const cloned = await o.clone(o.source, o.dir, readdirSync(o.source).filter((e) => e !== '.plastic' && e !== '.beluga' && !skip.includes(e)));
+    if (!cloned.ok) throw new Error(cloned.error ?? 'the copy failed');
+    for (const rel of skip) rmSync(path.join(o.dir, ...rel.split('/')), { recursive: true, force: true });
+    await cm(path.dirname(o.dir), ['workspace', 'create', o.name, o.dir, `rep:${o.rep}`]);
+    await cm(o.dir, ['switch', `br:${o.branch}`]);
+    for (const f of await statusFiles(cm, o.dir)) {
+      const at = f.state === 'untracked' ? inside(o.dir, f.path) : undefined;
+      if (at) rmSync(at, { recursive: true, force: true });
+    }
+    const left = await statusFiles(cm, o.dir);
+    if (left.length) throw new Error(`Plastic still sees ${left.length} change${left.length === 1 ? '' : 's'} in the copy (${left[0]!.path})`);
+    return undefined;
+  } catch (err) {
+    await closeWorkspace(cm, o.dir);
+    return lastLine(errText(err));
+  }
+}
+
 /** Take a task's workspace away: unregistered in Plastic, its folder deleted. */
 async function closeWorkspace(cm: CmRunner, dir: string): Promise<void> {
   if (existsSync(path.join(dir, '.plastic'))) await cm(path.dirname(dir), ['workspace', 'delete', dir]).catch(() => undefined);
@@ -207,6 +242,10 @@ export interface MadeTask {
   /** The changeset it started at. */
   readonly baseCs: number;
   readonly rep: string;
+  /** Its folder is an instant copy of the main folder. */
+  readonly instant?: true;
+  /** An instant copy was asked for and couldn't be made: why (it is a normal workspace). */
+  readonly notInstant?: string;
 }
 
 /** Where a fork starts: a changeset of a task (on its branch), and the branch that task began from. */
@@ -222,9 +261,10 @@ export interface ForkPoint {
  * A new task: a branch under the main folder's (`name`: its last level; "-2", "-3" when taken), and
  * a workspace for it at `dir`. `from`: a fork, under that task's base at one of its changesets.
  * `on`: under that branch instead, at its head (the project's worked-on branch, a picked one, or a plan's). A step that
- * fails takes back the ones before it.
+ * fails takes back the ones before it. `instant`: its folder is a copy-on-write copy of the main
+ * folder (cloneWorkspace); when that can't be made it is a normal workspace, `codeOnly` or not.
  */
-export async function createTask(cm: CmRunner, o: { readonly root: string; readonly dir: string; readonly name: string; readonly title: string; readonly workspace: string; readonly codeOnly: boolean; readonly from?: ForkPoint; readonly on?: string }): Promise<MadeTask> {
+export async function createTask(cm: CmRunner, o: { readonly root: string; readonly dir: string; readonly name: string; readonly title: string; readonly workspace: string; readonly codeOnly: boolean; readonly from?: ForkPoint; readonly on?: string; readonly instant?: FolderCloner }): Promise<MadeTask> {
   const head: PlasticHead = o.from ? { branch: o.from.base, changeset: o.from.baseCs, rep: o.from.rep } : o.on ? { ...(await headOf(cm, o.root)), branch: o.on } : await headOf(cm, o.root);
   if (!head.branch) throw new Error(ON_CHANGESET);
   if (!head.rep) throw new Error('Couldn’t read the Plastic repository from cm status');
@@ -242,9 +282,10 @@ export async function createTask(cm: CmRunner, o: { readonly root: string; reado
       );
       if (made) branch = name;
     }
-    await openWorkspace(cm, { dir: o.dir, name: o.workspace, rep: head.rep, branch, codeOnly: o.codeOnly });
+    const notInstant = o.instant ? await cloneWorkspace(cm, { source: o.root, dir: o.dir, name: o.workspace, rep: head.rep, branch, clone: o.instant }) : undefined;
+    if (!o.instant || notInstant !== undefined) await openWorkspace(cm, { dir: o.dir, name: o.workspace, rep: head.rep, branch, codeOnly: o.codeOnly });
     const at = o.from ? undefined : parseStatusHeader(await cm(o.dir, ['status', '--header'])).changeset;
-    return { branch, base: head.branch, baseCs: at ?? head.changeset ?? 0, rep: head.rep };
+    return { branch, base: head.branch, baseCs: at ?? head.changeset ?? 0, rep: head.rep, ...(o.instant ? (notInstant === undefined ? { instant: true as const } : { notInstant }) : {}) };
   } catch (err) {
     await closeWorkspace(cm, o.dir);
     // A branch with no changeset yet: nothing on it is lost.

@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -221,6 +221,53 @@ describe('a Plastic-mode project (no git)', () => {
     expect(readdirSync(root).sort()).toEqual(['.plastic', 'Main.cs']);
   });
 
+  it('where the disk clones, a new task is an instant copy of the main folder; where it can’t, no copy is tried', async () => {
+    const base = realpathSync(mkdtempSync(path.join(os.tmpdir(), 'beluga-plastic-instant-')));
+    dirs.push(base);
+    const root = path.join(base, 'game');
+    for (const d of ['.plastic', 'Library']) mkdirSync(path.join(root, d), { recursive: true });
+    for (const f of ['Main.cs', 'Library/cache']) writeFileSync(path.join(root, f), f);
+    const { cm } = fakeCm((args, cwd) => {
+      if (args[0] === 'status' && args[1] === '--header') return cwd === root ? `/main@${REP} (cs:7 - head)\n` : `/main/beluga-x@${REP} (cs:7 - head)\n`;
+      if (args[0] === 'status') return 'STATUS 7 game\n';
+      if (args[0] === 'workspace' && args[1] === 'create') mkdirSync(path.join(args[3]!, '.plastic'), { recursive: true });
+      return '';
+    });
+    const store = new WorkspaceStore(path.join(base, 'home'));
+    store.saveConfig({ roots: [], projects: [], hidden: [] });
+    const mgr = new WorkspaceManager(store);
+    mgr.cm = cm;
+    mgr.plasticIgnore = path.join(base, 'ignore.conf');
+    let clones = true;
+    let copies = 0;
+    mgr.plasticClone = {
+      can: async () => ({ ok: clones }),
+      copy: async (from, to, entries) => {
+        copies++;
+        for (const e of entries) cpSync(path.join(from, e), path.join(to, e), { recursive: true, preserveTimestamps: true });
+        return { ok: true };
+      },
+    };
+    mgr.addProject(root);
+    await mgr.refresh();
+    const project = () => mgr.list.find((p) => p.root === root)!;
+
+    expect(await mgr.copyChoice(project().id)).toMatchObject({ use: 'instant', instantPossible: true, plastic: true });
+    const fast = await mgr.createWorktree(project().id, 'Jump');
+    expect(fast).toMatchObject({ copy: 'instant', branch: '/main/beluga-jump', plasticTask: { rep: REP } });
+    expect(['Main.cs', 'Library/cache', '.plastic'].map((f) => existsSync(path.join(fast.path, f)))).toEqual([true, true, true]);
+    // A full copy asked for this one task is a normal workspace.
+    expect((await mgr.createWorktree(project().id, 'Slow', undefined, { copy: 'full' })).copy).toBeUndefined();
+    expect(copies).toBe(1);
+
+    clones = false;
+    expect(await mgr.copyChoice(project().id)).toMatchObject({ use: 'full', instantPossible: false });
+    const plain = await mgr.createWorktree(project().id, 'Run');
+    expect(plain.copy).toBeUndefined();
+    expect(existsSync(path.join(plain.path, 'Main.cs'))).toBe(false);
+    expect(copies).toBe(1);
+  });
+
   it('a worked-on branch: tasks start from it and merge into it wherever the main folder is; one task can start from another branch', async () => {
     ran.length = 0;
     const base = realpathSync(mkdtempSync(path.join(os.tmpdir(), 'beluga-plastic-worked-on-')));
@@ -319,6 +366,8 @@ describe('a Plastic-mode project (no git)', () => {
     const mgr = new WorkspaceManager(store);
     mgr.cm = fake.cm;
     mgr.plasticIgnore = path.join(base, 'ignore.conf');
+    // Normal workspaces, whatever disk the temp folder is on (an APFS one clones).
+    mgr.plasticClone = { ...mgr.plasticClone, can: async () => ({ ok: false }) };
     mgr.addProject(root);
     await mgr.refresh();
     return { base, root, mgr, calls: fake.calls, project: () => mgr.list.find((p) => p.root === root)! };
