@@ -30,6 +30,8 @@ function partsOf(origin: string): { readonly host: string; readonly path: string
 }
 
 export function repoKey(origin: string): string | undefined {
+  // A Plastic project's identity ("plastic:<repository spec>") is its own key.
+  if (origin.trim().startsWith('plastic:')) return origin.trim();
   const p = partsOf(origin);
   return p ? `${p.host.toLowerCase()}/${p.path.toLowerCase()}` : undefined;
 }

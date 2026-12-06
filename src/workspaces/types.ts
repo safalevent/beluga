@@ -140,6 +140,8 @@ export interface WorkspaceRecord {
     readonly points?: Readonly<Record<string, number>>;
     /** Its branch's changeset Beluga last merged: a rewind can't go back past it. */
     readonly merged?: number;
+    /** A friend's task's branch it started from (Run Here: your agent on their task finds it again). */
+    readonly from?: string;
   };
   /**
    * Straight to main: each time its agent's turn ends, its work lands on its base in the main folder

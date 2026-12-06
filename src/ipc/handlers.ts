@@ -44,7 +44,6 @@ import { GATEWAY_HANDLERS } from './gateway-handlers.js';
 import { BOARD_HANDLERS } from './board-handlers.js';
 import { DASHBOARD_HANDLERS } from './dashboard-handlers.js';
 import { SENTINEL_HANDLERS } from './sentinel-handlers.js';
-import { needsGit } from './needs-git.js';
 import { PLANS_HANDLERS } from './plans-handlers.js';
 import { plansOf } from '../core/plans/registry.js';
 import { stopChat, stopThreadsUnder } from '../core/threads/launch.js';
@@ -178,10 +177,7 @@ export const HANDLERS = {
   },
   'sharing.remove': (s, wsId, peerId) => s.sharing.remove(wsId, peerId),
   'sharing.leave': (s, owner, id) => s.sharing.leave(owner, id),
-  'sharing.shareWithFriend': (s, share) => {
-    needsGit(s, share);
-    return s.sharing.shareWithFriend(share);
-  },
+  'sharing.shareWithFriend': (s, share) => s.sharing.shareWithFriend(share),
   'sharing.unshareFriend': (s, share) => s.sharing.unshareFriend(share),
   'sharing.leaveProject': (s, owner, projectId) => needFriendShares(s).leave(owner, projectId),
   'sharing.copyProject': (s, owner, projectId) => needFriendShares(s).makeCopy(owner, projectId),
@@ -207,10 +203,7 @@ export const HANDLERS = {
   'invites.remove': (s, peerId) => s.invites.remove(peerId),
 
   'remote.requestWorktree': (s, peerId, project, task, plan) => s.remote.requestWorktree(peerId, project, task, plan),
-  'remote.handoff': (s, wsId, peerId) => {
-    needsGit(s, { workspaceId: wsId });
-    return s.remote.handoff(wsId, peerId);
-  },
+  'remote.handoff': (s, wsId, peerId) => s.remote.handoff(wsId, peerId),
   'remote.canHandOff': (s, wsId, peerId) => s.remote.canHandOff(wsId, peerId),
   'remote.handoffNote': (s, wsId, peerId) => s.remote.handoffNote(wsId, peerId ?? undefined),
 

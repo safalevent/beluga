@@ -9,7 +9,8 @@ import { type BelugaInfo, type Feature, SHARE_FEATURES, cannotTake } from '../..
 import { readJson, writeJson } from '../../net/mesh/files.js';
 import { Body, type BodyInput, MAX_DOWNLOAD_BYTES, type WsRole } from '../../protocol.js';
 import { shareNameOf } from '../../shared/share-names.js';
-import type { Project } from '../../workspaces/types.js';
+import { NO_ACCESS, branchWithSpace, headOf, openOnBranch, repOfIdentity, shareableBranch } from '../../workspaces/plastic-tasks.js';
+import type { Project, Workspace } from '../../workspaces/types.js';
 import { fetchBytes } from '../downloads.js';
 import type { FriendFolder, ProjectGrant, SharedCopy, SharedFork, SharedProject } from '../friend-share-store.js';
 import { readProjectIcon } from '../project-icons.js';
@@ -24,7 +25,7 @@ import { COPY_TTL_MS, cloneFrom, cloneFromBundle, cloneUrl, copiesHome, copyTarg
 import { ShareCourier, type ShareMesh } from './courier.js';
 import { type CarryNote, type CarryPicks, CarryPicksStore, type CarryPreview, carryPreview } from './carry.js';
 import { carriedWords, leftWords } from '../../shared/fork-carry.js';
-import { type ForkHistory, fetchFork, haveOf, packFork, placeFork, unpackFork } from './fork.js';
+import { type ForkHistory, type PackInput, fetchFork, haveOf, packFork, placeFork, unpackFork } from './fork.js';
 import { SCRATCH_DIR } from '../../shared/scratch-dir.js';
 import { HISTORY_TEXT, HISTORY_TEXT_LONG, type ShareMsg, historyPageOf } from './protocol.js';
 import { THIS_COMPUTER } from '../../shared/assistant.js';
@@ -69,9 +70,11 @@ interface Received extends SharedProject {
   readonly history: Readonly<Record<string, readonly HistoryItem[]>>;
   /** Worktrees whose earlier conversation hasn't all come yet. */
   readonly more?: Readonly<Record<string, boolean>>;
-  /** Shared whole (you get a copy), and where to clone it from. */
+  /** Shared whole (you get a copy), and where to clone it from (a Plastic project's: its identity, "plastic:<rep>"). */
   readonly whole?: boolean;
   readonly url?: string;
+  /** A Plastic project: the branch its main folder is on (your copy's), and whether copies leave the art out. */
+  readonly plastic?: { readonly base: string; readonly codeOnly?: true };
 }
 
 /** What one friend has of one of your projects: its last state and the worktrees whose history went. */
@@ -145,6 +148,8 @@ export class FriendShares implements FriendSharing {
   /** Each project's https address to clone from (null: none), looked up once (BLG-258). */
   private repos: Record<string, string | null> = {};
   private readonly lookingUp = new Set<string>();
+  /** Your Plastic projects whose tasks are code only: a friend's copy of one is too. */
+  private readonly codeOnly = new Set<string>();
   /** Bundles of your projects waiting for a friend to fetch them (share name → that friend). */
   private readonly outgoing = new Map<string, string>();
   /** Bundles of friends' projects you're fetching (share name → its owner). */
@@ -340,6 +345,7 @@ export class FriendShares implements FriendSharing {
           worktrees: worktrees.map((w) => ({ id: w.id, name: w.name.slice(0, 200), ...(w.branch ? { branch: w.branch.slice(0, 200) } : {}), agent: placeAgent(w, defaultAgentOf(this.state.self)) })),
           members,
           ...(!project.root ? { chats: true as const } : grant.only ? this.repoFor(project) : this.copyFor(project)),
+          ...this.plasticOf(project),
           // Whether they may fork it (BLG-1019): said every time, so "no" is never taken for an older Mac's silence.
           ...(project.root ? { forks: grant.role === 'contribute' ? (grant.fork ?? 'none') : ('none' as const) } : {}),
         };
@@ -370,17 +376,21 @@ export class FriendShares implements FriendSharing {
     return url ? { repo: url } : {};
   }
 
-  /** The project's https address (null: none), or undefined while it's looked up (the message goes again when it is). */
+  /**
+   * The project's https address, or a Plastic project's identity ("plastic:<rep>"; null: none), or
+   * undefined while it's looked up (the message goes again when it is).
+   */
   private repoOf(project: Project): string | null | undefined {
     const url = this.repos[project.id];
     if (url !== undefined) return url;
     const manager = this.opts.session.workspaces?.manager;
     if (manager && !this.lookingUp.has(project.id)) {
       this.lookingUp.add(project.id);
-      void manager
-        .remoteOf(project.id)
-        .then((remote) => {
-          this.repos = { ...this.repos, [project.id]: cloneUrl(remote) ?? null };
+      const lean = project.plastic?.native ? manager.copyChoice(project.id).then((c) => c.use === 'lean', () => false) : Promise.resolve(false);
+      void Promise.all([manager.remoteOf(project.id), lean])
+        .then(([remote, codeOnly]) => {
+          this.repos = { ...this.repos, [project.id]: (repOfIdentity(remote) ? remote : cloneUrl(remote)) ?? null };
+          if (codeOnly) this.codeOnly.add(project.id);
           this.resync();
         })
         .finally(() => this.lookingUp.delete(project.id));
@@ -388,11 +398,18 @@ export class FriendShares implements FriendSharing {
     return undefined;
   }
 
+  /** A Plastic project's part of its message: its main folder's branch, and whether copies leave the art out (as its tasks do). */
+  private plasticOf(project: Project): Pick<Extract<ShareMsg, { k: 'project' }>, 'plastic'> {
+    return project.plastic?.native && shareableBranch(project.base) ? { plastic: { base: project.base, ...(this.codeOnly.has(project.id) ? { codeOnly: true as const } : {}) } } : {};
+  }
+
   /** A friend you share a project with whole couldn't clone it: pack it and offer them the bundle. */
   private async onCopyRequest(from: string, id: string): Promise<void> {
     const grant = this.grants[id]?.[from];
     const project = this.state.projects.find((p) => p.id === id);
     if (!grant || grant.only || !project?.root) return void this.courier.send(from, { k: 'copy_failed', id, error: 'That project isn’t shared with you whole' }, { reliable: true });
+    // A Plastic project comes from its server only.
+    if (project.plastic?.native) return void this.courier.send(from, { k: 'copy_failed', id, error: `Ask ${this.state.self?.name ?? 'its owner'} for access to its Plastic repository` }, { reliable: true });
     const share = `copy-${randomBytes(8).toString('hex')}`;
     const dir = path.join(this.opts.dir, 'outbox', share);
     try {
@@ -707,6 +724,7 @@ export class FriendShares implements FriendSharing {
       ...(before?.copy ? { copy: before.copy } : {}),
       ...(m.copy ? { whole: true } : {}),
       ...(m.copy?.url || m.repo ? { url: (m.copy?.url ?? m.repo)! } : {}),
+      ...(m.plastic ? { plastic: m.plastic } : {}),
       ...(m.chats ? { chats: true as const } : {}),
       ...(m.forks ? { forks: m.forks } : {}),
       history: Object.fromEntries(Object.entries(before?.history ?? {}).filter(([ws]) => worktrees.some((w) => w.id === ws))),
@@ -737,6 +755,18 @@ export class FriendShares implements FriendSharing {
     if (have) return this.setCopy(owner, id, { state: 'ready', path: have.root, projectId: have.id });
     const dest = copyTarget(rec.ownerName, rec.name, this.opts.copies ?? copiesHome());
     this.setCopy(owner, id, { state: 'copying', path: dest });
+    const rep = repOfIdentity(rec.url);
+    if (rep) {
+      // A Plastic project: a workspace of yours from its server, on the branch its owner's main folder is on. No bundle from their computer.
+      const codeOnly = Boolean(rec.plastic?.codeOnly);
+      try {
+        await openOnBranch(manager.cm, { dir: dest, workspace: `beluga-copy-${path.basename(dest).replace(/[^\w.-]+/g, '-')}-${randomBytes(3).toString('hex')}`, rep, branch: rec.plastic?.base ?? '/main', codeOnly });
+      } catch (err) {
+        // shortcut: no access means no copy here (the code-only pack from their computer isn't built); build it if friends without a seat need one.
+        return this.setCopy(owner, id, { state: 'failed', error: NO_ACCESS.test(errorText(err)) ? `Ask ${rec.ownerName} for access to ${rep}` : errorText(err).slice(0, 300) });
+      }
+      return void (await this.copied(owner, id, dest, codeOnly));
+    }
     if (rec.url) {
       try {
         await cloneFrom(rec.url, dest);
@@ -769,10 +799,12 @@ export class FriendShares implements FriendSharing {
   }
 
   /** The copy is made: into your Projects with it. */
-  private async copied(owner: string, id: string, dest: string): Promise<void> {
+  private async copied(owner: string, id: string, dest: string, codeOnly = false): Promise<void> {
     const ctl = this.opts.session.workspaces;
     const projectId = ctl?.manager.addProject(dest);
     await ctl?.refresh();
+    // A code-only copy of a Plastic project: its tasks leave the art out too.
+    if (projectId && codeOnly) ctl?.manager.setCopy(projectId, 'lean');
     this.setCopy(owner, id, { state: 'ready', path: dest, ...(projectId ? { projectId } : {}) });
     const rec = this.received[keyOf(owner, id)];
     if (rec) this.opts.session.toast(`Your copy of ${rec.name} is in ${dest.replace(/^\/Users\/[^/]+/, '~')}`, 'success');
@@ -790,6 +822,19 @@ export class FriendShares implements FriendSharing {
     const ctl = this.opts.session.workspaces;
     const project = rec.copy?.state === 'ready' ? this.state.projects.find((p) => p.id === rec.copy?.projectId) : undefined;
     if (!ctl || !project?.root) throw new Error(`You don’t have a copy of ${rec.name} on ${THIS_COMPUTER} yet`);
+    if (project.plastic?.native) {
+      // A Plastic project: a task of yours on a new branch at their task's newest changeset (two folders can't check in to one branch).
+      if (!shared.branch || !shareableBranch(shared.branch)) throw new Error(shared.branch ? branchWithSpace(shared.branch) : 'That task has no Plastic branch');
+      const from = shared.branch;
+      let ws = project.workspaces.find((w) => w.kind === 'worktree' && !w.archived && w.plasticTask?.from === from);
+      if (!ws) {
+        ws = await ctl.manager.plasticTaskFrom(project.id, shared.name, { branch: from });
+        await ctl.refresh();
+      }
+      ctl.open(ws.id);
+      this.opts.session.submit(prompt, { channel: `ws:${ws.id}` });
+      return ws.id;
+    }
     const want = shared.branch && safeRef(shared.branch) ? shared.branch : undefined;
     let ws = want ? project.workspaces.find((w) => w.kind === 'worktree' && !w.archived && w.branch === want) : undefined;
     if (!ws) {
@@ -843,7 +888,8 @@ export class FriendShares implements FriendSharing {
 
   private async askFork(owner: string, wsId: string, project: Project): Promise<void> {
     this.setFork(wsId, { state: 'asking' });
-    this.courier.send(owner, { k: 'fork_request', ws: wsId, have: await haveOf(project.root) }, { reliable: true });
+    // A Plastic project has no commits to leave out: its fork starts on the server.
+    this.courier.send(owner, { k: 'fork_request', ws: wsId, have: project.plastic?.native ? [] : await haveOf(project.root) }, { reliable: true });
   }
 
   /** A project forks waited for is here (they go on), or couldn't come (they fail with why). */
@@ -911,12 +957,15 @@ export class FriendShares implements FriendSharing {
     const fork = this.forkGrant(wsId, from);
     if (!fork) return fail(`${this.state.self?.name ?? 'Its owner'} hasn’t let you fork it: forking needs “Can fork” in their Share sheet`);
     if (ws.kind !== 'worktree' || !ws.branch || ws.archived) return fail('Only a worktree can be forked');
+    if (ws.plasticTask && (!shareableBranch(ws.branch) || !ws.base || !shareableBranch(ws.base))) return fail(branchWithSpace(ws.branch));
     const id = randomBytes(8).toString('hex');
     const share = `fork-${id}`;
     const dir = path.join(this.opts.dir, 'outbox', share);
     const name = this.opts.mesh.nameFor(from);
     try {
-      const { size, meta } = await packFork({ id, dir: ws.path, name: ws.name, branch: ws.branch, ...(ws.sessionId ? { sessionId: ws.sessionId } : {}), history: this.historyOf(wsId, FORK_TEXT).slice(-HISTORY_KEPT), have, out: dir, carry: this.carry.get(wsId), secrets: fork === 'secrets' });
+      // A Plastic task: nothing is checked in for it (theirs stays as it is); the fork starts at the changeset its folder is on.
+      const plastic = ws.plasticTask ? await this.plasticPoint(ws) : undefined;
+      const { size, meta } = await packFork({ id, dir: ws.path, name: ws.name, branch: ws.branch, ...(ws.sessionId ? { sessionId: ws.sessionId } : {}), history: this.historyOf(wsId, FORK_TEXT).slice(-HISTORY_KEPT), have, out: dir, carry: this.carry.get(wsId), secrets: fork === 'secrets', ...(plastic ? { plastic } : {}) });
       this.opts.session.shareService.upsert({ name: share, root: dir, writable: false, private: true, allowed: [from] });
       this.outgoing.set(share, from);
       setTimeout(() => {
@@ -933,6 +982,14 @@ export class FriendShares implements FriendSharing {
       void fs.rm(dir, { recursive: true, force: true });
       fail(errorText(err));
     }
+  }
+
+  /** Where a Plastic task is on the server, for a friend's fork of it: its repository, the branch it began from, and the changeset its folder is on. */
+  private async plasticPoint(ws: Workspace): Promise<NonNullable<PackInput['plastic']>> {
+    const cm = this.opts.session.workspaces!.manager.cm;
+    const cs = (await headOf(cm, ws.path)).changeset;
+    if (cs === undefined || !ws.plasticTask || !ws.base) throw new Error('Couldn’t read which changeset this task is on');
+    return { cm, rep: ws.plasticTask.rep, base: ws.base, baseCs: ws.plasticTask.baseCs, cs };
   }
 
   /** Your fork's pack is ready on the owner's Mac: fetch it and make it your worktree. */
@@ -958,12 +1015,22 @@ export class FriendShares implements FriendSharing {
       const bytes = await fetchBytes({ owner: from, share: m.share, path: 'fork.tgz' }, (to, b) => this.opts.session.files.request(to, b), MAX_DOWNLOAD_BYTES, progress);
       const got = await unpackFork(bytes, tmp);
       const name = this.forkNames.get(m.ws) || clean(got.meta.name) || 'fork';
-      const branch = await ctl.manager.freeBranchName(project.root, name);
-      await fetchFork(project.root, got, branch);
-      made = { root: project.root, branch };
+      const session = got.meta.sessionId ? { forkFromSession: got.meta.sessionId } : {};
       // Their code: your .env files and the setup only come in if you fully trust them (as a handoff's).
       const full = trustOf(this.state, from) === 'full';
-      const ws = await ctl.manager.createWorktreeOn(project.id, name, branch, got.meta.sessionId ? { forkFromSession: got.meta.sessionId } : {}, { copyEnv: full });
+      let ws: Workspace;
+      const at = got.meta.plastic;
+      if (at) {
+        // A Plastic task's fork: a task of yours on a new branch at their changeset, made from the server (no commits came).
+        if (!project.plastic?.native || repOfIdentity(await ctl.manager.remoteOf(project.id)) !== at.rep) throw new Error(`${rec.name} on ${THIS_COMPUTER} isn’t a Plastic workspace of ${at.rep}`);
+        ws = await ctl.manager.plasticTaskFrom(project.id, name, { branch: got.meta.branch, base: at.base, baseCs: at.baseCs, cs: at.cs }, session);
+      } else {
+        const branch = await ctl.manager.freeBranchName(project.root, name);
+        await fetchFork(project.root, got, branch);
+        made = { root: project.root, branch };
+        ws = await ctl.manager.createWorktreeOn(project.id, name, branch, session, { copyEnv: full });
+      }
+      const branch = ws.branch ?? '';
       const note = await placeFork(ws.path, got, rec.ownerName);
       ctl.manager.saveHistory(ws.id, this.forkLog(rec, m.ws, ws.id, branch, { ...got.meta, carried: note }, got.history, full));
       await ctl.refresh();

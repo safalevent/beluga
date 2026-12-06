@@ -30,6 +30,44 @@ export async function headOf(cm: CmRunner, dir: string): Promise<PlasticHead> {
   return { ...parseStatusHeader(out), ...(rep ? { rep } : {}) };
 }
 
+/**
+ * A Plastic project's identity, where a git project's origin URL stands: "plastic:<repository
+ * spec>" ("plastic:Cloud Repositories/game@team@unity"). Another computer, or a friend's, finds the
+ * same project by it.
+ */
+const IDENTITY = 'plastic:';
+export const plasticIdentity = (rep: string): string => `${IDENTITY}${rep}`;
+/** The repository spec in an identity; undefined for a git URL. */
+export const repOfIdentity = (remote: string | undefined): string | undefined => (remote?.startsWith(IDENTITY) ? remote.slice(IDENTITY.length) || undefined : undefined);
+
+/**
+ * A Plastic branch name that can travel to another computer: "/main/beluga-x". cm takes names with
+ * spaces, but `cm status --header` can't be read back for them (spike 2, item 8).
+ */
+export const shareableBranch = (name: string): boolean => /^\/[\p{L}\p{N}_.-]+(?:\/[\p{L}\p{N}_.-]+)*$/u.test(name) && !name.includes('..') && name.length <= 250;
+export const branchWithSpace = (name: string): string => `Plastic branch ${name} can’t go to another computer: its name has a space or a sign Beluga can’t read back. Rename it in Plastic first`;
+
+/** The branch a Plastic branch was made under ("/main/beluga-x" → "/main"); undefined for a top-level one. */
+export const parentBranch = (branch: string): string | undefined => {
+  const at = branch.lastIndexOf('/');
+  return at > 0 ? branch.slice(0, at) : undefined;
+};
+
+/** Whether the Plastic server has `branch` (cm find branch under its parent; its name is said full or as its last level). */
+export async function branchOnServer(cm: CmRunner, dir: string, branch: string): Promise<boolean> {
+  const parent = parentBranch(branch);
+  if (!parent) return true;
+  const out = await cm(dir, ['find', 'branch', `where parent='br:${parent}'`, '--format={name}', '--nototal']);
+  const last = branch.slice(parent.length + 1);
+  return out.split(/\r?\n/).some((l) => l.trim() === branch || l.trim() === last);
+}
+
+/** The newest changeset on `branch`; undefined when nothing was checked in on it. */
+export async function branchHead(cm: CmRunner, dir: string, branch: string): Promise<number | undefined> {
+  const all = await changesetsOn(cm, dir, branch);
+  return all.length ? Math.max(...all) : undefined;
+}
+
 /** Art left out of a code-only task folder, by type, so code anywhere stays (an asset's .meta file too). */
 export const ART_TYPES = ['*.png', '*.tif', '*.tiff', '*.tga', '*.psd', '*.jpg', '*.jpeg', '*.exr', '*.hdr', '*.dds', '*.fbx', '*.obj', '*.blend', '*.wav', '*.mp3', '*.ogg', '*.mp4', '*.mov', '*.pdf'] as const;
 const ART = new Set(ART_TYPES.map((t) => t.slice(1)));
@@ -149,6 +187,24 @@ export async function createTask(cm: CmRunner, o: { readonly root: string; reado
 export const reopenTask = (cm: CmRunner, o: { readonly dir: string; readonly workspace: string; readonly rep: string; readonly branch: string; readonly codeOnly: boolean }): Promise<void> =>
   openWorkspace(cm, { dir: o.dir, name: o.workspace, rep: o.rep, branch: o.branch, codeOnly: o.codeOnly });
 
+/**
+ * A folder on a branch the server has already, made by someone else or on another computer (a
+ * hand-off, Continue On, a friend's project): no new branch. A failed step takes the workspace and
+ * its folder back. → the changeset it's on.
+ */
+export async function openOnBranch(cm: CmRunner, o: { readonly dir: string; readonly workspace: string; readonly rep: string; readonly branch: string; readonly codeOnly: boolean }): Promise<number | undefined> {
+  try {
+    await openWorkspace(cm, { dir: o.dir, name: o.workspace, rep: o.rep, branch: o.branch, codeOnly: o.codeOnly });
+    return parseStatusHeader(await cm(o.dir, ['status', '--header'])).changeset;
+  } catch (err) {
+    await closeWorkspace(cm, o.dir);
+    throw err;
+  }
+}
+
+/** cm's answer for a repository this sign-in can't read (spike 2, item 7). */
+export const NO_ACCESS = /repository couldn['’]t be found|handle is invalid/i;
+
 /** Archive: the folder goes, the branch and its changesets stay in Plastic. Refused while something isn't checked in. */
 export async function putAwayTask(cm: CmRunner, dir: string): Promise<void> {
   if (existsSync(dir)) {
@@ -172,26 +228,35 @@ export async function removeTask(cm: CmRunner, o: { readonly root: string; reado
 const STATE: Readonly<Record<string, ChangedFile['state']>> = { CH: 'modified', CO: 'modified', RP: 'modified', AD: 'added', PR: 'untracked', LD: 'deleted', DE: 'deleted', MV: 'renamed', LM: 'renamed' };
 const slash = (p: string): string => p.split(path.sep).join('/');
 
+/** A pending file; a move says where it came from. */
+export type PendingFile = ChangedFile & { readonly from?: string };
+
 /**
  * What's not checked in, in a workspace. Lines are "CH <path> False NO_MERGES" (a move: "MV 100%
  * <from> <to> …"), paths absolute and with spaces: split on the known tail, never on spaces.
  */
-export async function pendingFiles(cm: CmRunner, dir: string): Promise<ChangedFile[]> {
+export async function pendingFiles(cm: CmRunner, dir: string): Promise<PendingFile[]> {
   const out = await cm(dir, ['status', '--machinereadable', '--all']);
-  const files: ChangedFile[] = [];
+  const files: PendingFile[] = [];
+  const inside = (abs: string): string | undefined => {
+    const rel = path.relative(dir, abs);
+    return rel && !rel.startsWith('..') && !path.isAbsolute(rel) ? slash(rel) : undefined;
+  };
   for (const line of out.split(/\r?\n/)) {
     const m = /^([A-Z]{2}) (.+) (?:True|False) .+$/.exec(line);
     const state = m && STATE[m[1]!];
     if (!m || !state) continue;
     let abs = m[2]!;
+    let from: string | undefined;
     if (state === 'renamed') {
       // "100% <from> <to>": the new path starts where the workspace's own path starts again.
       const rest = abs.replace(/^\d+% /, '');
       const at = rest.toLowerCase().indexOf(` ${rest.slice(0, Math.min(dir.length, rest.length)).toLowerCase()}`, 1);
       abs = at > 0 ? rest.slice(at + 1) : rest;
+      from = at > 0 ? inside(rest.slice(0, at)) : undefined;
     }
-    const rel = path.relative(dir, abs);
-    if (rel && !rel.startsWith('..')) files.push({ path: slash(rel), added: 0, removed: 0, state });
+    const rel = inside(abs);
+    if (rel) files.push({ path: rel, added: 0, removed: 0, state, ...(from ? { from } : {}) });
   }
   return files;
 }
@@ -335,15 +400,19 @@ export async function rewindTask(cm: CmRunner, t: { readonly dir: string; readon
 
 /**
  * Copy what's pending in a task's folder into another folder made at the same changeset (a fork):
- * changed and new files copied, deleted ones deleted. `.beluga` stays out.
- * shortcut: a pending move copies its new path only (the old one stays), fine while the agent checks in every turn; list both paths if moves show up pending.
+ * changed and new files copied, deleted ones deleted, a move as "delete the old path, copy the new
+ * one" (Plastic finds the move again at check-in). `.beluga` stays out, and nothing lands outside `to`.
  */
-export function layPending(files: readonly ChangedFile[], from: string, to: string): void {
+export function layPending(files: readonly PendingFile[], from: string, to: string): void {
+  const within = (rel: string): string | undefined => {
+    const target = path.resolve(to, rel);
+    return rel.split('/')[0] !== '.beluga' && target.startsWith(path.resolve(to) + path.sep) ? target : undefined;
+  };
   for (const f of files) {
-    if (f.path.split('/')[0] === '.beluga') continue;
-    const target = path.resolve(to, f.path);
-    // Never outside the folder.
-    if (!target.startsWith(path.resolve(to) + path.sep)) continue;
+    const target = within(f.path);
+    if (!target) continue;
+    const old = f.from ? within(f.from) : undefined;
+    if (old) rmSync(old, { force: true });
     if (f.state === 'deleted') rmSync(target, { force: true });
     else if (existsSync(path.join(from, f.path))) {
       mkdirSync(path.dirname(target), { recursive: true });

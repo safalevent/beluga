@@ -12,6 +12,7 @@ How Beluga works with a project shared on Plastic SCM instead of GitHub (updated
 - [A task in Plastic mode](#a-task-in-plastic-mode)
 - [The board](#the-board)
 - [Code reviews](#code-reviews)
+- [Sharing](#sharing)
 - [Git worktrees (the opt-in)](#git-worktrees-the-opt-in)
 - [Limits](#limits)
 
@@ -97,6 +98,24 @@ In Plastic mode a review is one `cm codereview br:<task> <title>` on the task's 
 
 With git worktrees, Beluga keeps a partial (Gluon) review workspace per project in `~/.beluga/plastic-reviews/`. Request Plastic Review makes a child branch there, loads only the changed files, applies the worktree's commits as a patch and checks them in, then opens the review (`requestPlasticReview`, `src/workspaces/plastic.ts`).
 
+## Sharing
+
+A task's branch is on the Plastic server after every turn, so no code travels between computers: the sender sends the repository, the branch and the changeset, and the other computer makes its own folder from the server (with its own code-only setting).
+
+**The same project elsewhere.** A Plastic project's identity is `plastic:<repository spec>` from `cm status --header` (for example `plastic:Cloud Repositories/game@team@unity`). It stands where a git project's origin URL stands: `remoteOf`, `projectForRemote`, a friend's shared project and a computer's info list (`src/machines/info.ts`). A git URL never finds a Plastic project.
+
+| Flow | Sender | Receiver |
+|---|---|---|
+| Hand off to a peer (`remote.handoff`) | Checks in what's pending ("Work in progress: hand off to <name>"), sends the branch and the conversation, no bundle | `cm workspace create`, `cm switch br:<branch>`: it takes the branch over, no new branch. The sender's folder is archived when the answer comes |
+| Continue on another computer (`workspaces.move*`) | The same check-in, asked first as for git. `sendBranches` answers "via origin": the server is the origin | `takeBranches` only checks the server has the branch (`cm find branch`), then the same folder. The old folder is archived only once the new one is there |
+| Your copy of a friend's project | Its identity, its main folder's branch, and whether its tasks are code only | The project you have with that identity; else a Plastic workspace from the server on that branch, code only when theirs is |
+| Run your agent on a friend's task | Nothing | A task of yours on a new branch at their task's newest changeset (`plasticTask.from` finds it again) |
+| Fork a friend's task | Nothing is checked in. The pack: the changeset, and the pending files (new and changed copied, deleted and a move's old path listed; never secrets nor `.beluga/`), Scratch, conversation, session. At most 200 MB | A new branch `<P>/beluga-<name>` at that changeset (`cm branch create --changeset`), the pending files laid on it |
+
+Only one folder per branch: cm refuses a check-in from a folder that's behind (spike 2), so hand off and Continue On archive the sender's folder, and a fork or Run Here gets a branch of its own.
+
+The code: `src/workspaces/plastic-tasks.ts` (identity, `openOnBranch`, `branchOnServer`, `branchHead`), `src/core/friend-share/plastic-pack.ts` (the pending pack), and the Plastic branches in `remote-work.ts`, `worktree-move.ts`, `plans/move-git.ts`, `friend-share/fork.ts` and `friend-share/service.ts`. Tests: `tests/plastic-share.test.ts`, and the main path in `tests/plastic-native-project.test.ts` (no git, no gh).
+
 ## Git worktrees (the opt-in)
 
 Git for a Plastic workspace is kept outside it, in Beluga's folder (`src/workspaces/side-git.ts`); Beluga writes nothing into the workspace.
@@ -107,11 +126,16 @@ Git for a Plastic workspace is kept outside it, in Beluga's folder (`src/workspa
 - **Cost:** the first add reads every file (a 4 GB workspace takes about 50 s), and each task then costs its worktree mode.
 
 > [!IMPORTANT]
-> The git opt-in does not bring back Turns in the main folder (a turn commits there, and the main folder has no git) or sending a task to a friend or another computer (they need a git remote). Rewind, fork and plans do work with it.
+> The git opt-in does not bring back Turns in the main folder (a turn commits there, and the main folder has no git) or sending a task to a friend or another computer (git needs an origin remote there; Plastic mode sends tasks through the server, see [Sharing](#sharing)). Rewind, fork and plans do work with it.
 
 ## Limits
 
-- Hidden in Plastic mode, each with "Needs git worktrees (Project Settings)": Turns in the main folder, plans, friend share, and continue on another computer. History shows nothing yet.
+- Hidden in Plastic mode, each with "Needs git worktrees (Project Settings)": Turns in the main folder and plans. History shows nothing yet.
+- A friend who can't read the repository gets no copy: "Ask <owner> for access to <repository>". Sending them the code itself (a code-only pack) isn't built.
+- A branch name with a space (or a sign `cm status --header` can't be read back with) can't be handed off, continued or forked: rename it in Plastic first.
+- A fork carries no ignored files (What Forks Bring lists none): only the pending files, Scratch and the conversation.
+- Getting a missing Plastic project ready on another computer isn't automatic: make its Plastic workspace there and add it.
+- Changeset numbers are sent as numbers: fine on one Unity Cloud repository, not across replicated servers.
 - A fork shows "No changes" until its agent checks in: the changesets it started from are its source's.
 - Instant copies (Dev Drive, APFS) aren't made for Plastic tasks: each task is a Plastic workspace, full or code only.
 - A code-only task folder has no art, so Unity can't open it. Full copies: Project Settings.

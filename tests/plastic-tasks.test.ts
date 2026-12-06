@@ -79,11 +79,11 @@ describe('a task’s numbers and files', () => {
     `CO ${path.join(dir, 'm.txt')} False Merge from 3`,
   ].join('\r\n');
 
-  it('reads cm status lines with spaces in paths, a move once', async () => {
+  it('reads cm status lines with spaces in paths, a move once with where it came from', async () => {
     const { cm } = fakeCm(() => status);
     expect(await pendingFiles(cm, dir)).toEqual([
       { path: 'new file.txt', added: 0, removed: 0, state: 'untracked' },
-      { path: 'sub/a moved.txt', added: 0, removed: 0, state: 'renamed' },
+      { path: 'sub/a moved.txt', added: 0, removed: 0, state: 'renamed', from: 'a.txt' },
       { path: 'c.txt', added: 0, removed: 0, state: 'deleted' },
       { path: 'm.txt', added: 0, removed: 0, state: 'modified' },
     ]);
