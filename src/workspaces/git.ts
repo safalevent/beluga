@@ -205,18 +205,6 @@ export async function fetchForBase(repo: string, base: string): Promise<void> {
   if (base.startsWith('origin/') && (await hasRemote(repo))) await tryGit(repo, ['fetch', 'origin', '--prune']);
 }
 
-/**
- * Where a new task starts (B2-36): `origin/main` unless the local `main` is ahead of it (merged
- * into here, not pushed yet), then `main`, so it never starts on code older than this computer's.
- */
-export async function freshestBase(repo: string, base: string): Promise<string> {
-  if (!base.startsWith('origin/')) return base;
-  const local = `refs/heads/${base.slice('origin/'.length)}`;
-  const [o, l] = await Promise.all([tryGit(repo, ['rev-parse', '--verify', '--quiet', `${base}^{commit}`]), tryGit(repo, ['rev-parse', '--verify', '--quiet', `${local}^{commit}`])]);
-  if (!o?.trim() || !l?.trim() || o.trim() === l.trim()) return base;
-  return (await isAncestor(repo, base, local)) ? base.slice('origin/'.length) : base;
-}
-
 /** Create a worktree on a new branch from `base` (fetching origin first so it's the latest). */
 export async function addWorktree(repo: string, path: string, branch: string, base: string): Promise<void> {
   await fetchForBase(repo, base);
