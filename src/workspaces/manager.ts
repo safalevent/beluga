@@ -1093,12 +1093,13 @@ export class WorkspaceManager {
     if (!project) throw new WorkspaceError('Project not found');
     if (project.plastic?.native) return this.createPlasticTask(project, name, { ...opts, ...(base !== undefined ? { base } : {}) });
     if (base !== undefined && !(await g.isCommit(project.root, base))) throw new WorkspaceError(`There's no branch called ${base}`);
-    const from = base ?? project.base;
+    await g.fetchForBase(project.root, base ?? project.base);
+    const from = await g.freshestBase(project.root, base ?? project.base);
     const s = slug(name);
     const dir = this.freeDir(project, s);
     const branch = await this.freeBranch(project.root, `${this.prefixFor(project.root)}${s}`);
     const copiedAt = Date.now();
-    const made = await this.makeWorktree(project, { dir, add: ['-b', branch, dir, from], newBranch: branch, from, source: project.root, ...(opts.copy ? { want: opts.copy } : {}) });
+    const made = await this.makeWorktree(project, { dir, add: ['-b', branch, dir, from], newBranch: branch, from, source: project.root, fetch: false, ...(opts.copy ? { want: opts.copy } : {}) });
     const copy = made.kind;
     await g.excludeProjectDir(dir);
     if (copy !== 'cached') await copyEnvFiles(project.root, dir);
@@ -1412,10 +1413,11 @@ export class WorkspaceManager {
     const project = this.projectOf(source);
     const s = slug(name);
     const dir = this.freeDir(project, s);
-    const from = opts.base ?? project.base;
+    await g.fetchForBase(project.root, opts.base ?? project.base);
+    const from = await g.freshestBase(project.root, opts.base ?? project.base);
     const branch = await this.freeBranch(project.root, `${this.prefixFor(project.root)}${s}`);
     const copiedAt = Date.now();
-    const made = await this.makeWorktree(project, { dir, add: ['-b', branch, dir, from], newBranch: branch, from, source: project.root });
+    const made = await this.makeWorktree(project, { dir, add: ['-b', branch, dir, from], newBranch: branch, from, source: project.root, fetch: false });
     const copy = made.kind;
     await g.excludeProjectDir(dir);
     if (copy !== 'cached') await copyEnvFiles(project.root, dir);
@@ -1685,6 +1687,12 @@ export class WorkspaceManager {
     this.patchRecord(id, { startedByAgent: agent });
   }
 
+  /** The chat that started this worktree's task (task_start): its channel, kept across restarts. */
+  setStartedFrom(id: string, channel: string): void {
+    this.require(id);
+    this.patchRecord(id, { startedFrom: channel });
+  }
+
   /** After a quiet switch, the agent it came from (BLG-592); undefined once its recent conversation went along. */
   setCarry(id: string, from: string | undefined): void {
     this.require(id);
@@ -1883,8 +1891,8 @@ export class WorkspaceManager {
     const project = this.projects.find((p) => p.id === projectId || (p.root !== '' && p.root === projectId));
     if (!project?.root) throw new WorkspaceError('Project not found');
     if (base !== undefined && !(await g.isCommit(project.root, base))) throw new WorkspaceError(`There's no branch called ${base}`);
-    const from = base ?? project.base;
-    await g.fetchForBase(project.root, from);
+    await g.fetchForBase(project.root, base ?? project.base);
+    const from = await g.freshestBase(project.root, base ?? project.base);
     const s = slug(name);
     const branch = await this.freeBranch(project.root, `${this.prefixFor(project.root)}${s}`);
     await g.git(project.root, ['branch', '--no-track', branch, from]);

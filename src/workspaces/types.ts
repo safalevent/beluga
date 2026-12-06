@@ -101,6 +101,8 @@ export interface WorkspaceRecord {
   readonly handedFrom?: string;
   /** An external agent started it: its grant's id and name, for the label and for what it may do here. */
   readonly startedByAgent?: { readonly id: string; readonly name: string };
+  /** The chat whose agent started this task's worktree with task_start (its channel): told when a run here ends or asks (B2-35). */
+  readonly startedFrom?: string;
   /** Continued on another computer of yours (its name, BLG-808): archived here once it ran there. */
   readonly continuedOn?: string;
   /** Continued here from another computer of yours (its name). */
