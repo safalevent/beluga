@@ -62,6 +62,15 @@ All of it is in `src/workspaces/plastic-tasks.ts`, driven by the workspace manag
 
 The task records the branch it started from and its changeset. `.beluga` and `/cloaked.conf` are added once to the user's Plastic `ignore.conf`, so a task's scratch folder and its own cloak file never show as a change.
 
+### Renaming a task
+
+Renaming a task renames its branch too (`cm branch rename br:<task> <new last level>`; the workspace follows the new name), with `-2`, `-3`… when the name is taken. The branch keeps its name, and only the label changes, when any of these is true:
+
+- Beluga didn't name the branch after the task, or a task was started under it.
+- The task was handed over, or continued on another computer.
+- A code review targets the branch (asked each time with `cm find review`, so a teammate's review counts).
+- cm can't be reached.
+
 ### Working, checking in, numbers
 
 - The agent checks in to the task's branch at the end of every turn that changed files (`cm checkin --all --private`). It may run `cm status`, `diff`, `add`, `mv`, `rm` and `find`; Beluga runs switch, update, merge and branch commands. It never runs git.

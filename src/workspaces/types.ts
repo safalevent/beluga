@@ -52,7 +52,7 @@ export interface PullHead {
 export interface RenameResult {
   readonly name: string;
   readonly branch?: string;
-  readonly branchKept?: 'pushed';
+  readonly branchKept?: 'pushed' | 'plastic';
 }
 
 /** What we remember about a workspace between runs. */

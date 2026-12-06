@@ -31,7 +31,7 @@ import type { DeletePlan, MergeWait, Project, ProjectGroup, PullHead, ProjectSyn
 import type { ForkOf } from './github.js';
 import { type PlasticPlace, changesetBranch } from './history-plastic.js';
 import { CM_MISSING, type CmRunner, type PlasticLine, type PlasticReview, isPlasticWorkspace, reviewBranchName, runCm, toCheckIn } from './plastic.js';
-import { ART_TYPES, type ArtWeight, ON_CHANGESET, type TaskRef, branchHead, branchOnServer, mapLimit, branchWithSpace, serverBranches, bringIntoTask, checkinTask, combineOnPlastic, createTask, headOf, ignoreScratch, layPending, mergeTask, openOnBranch, parentBranch, pendingFiles, plasticIdentity, putAwayTask, removeTask, reopenTask, repOfIdentity, repoGuid, reviewTask, rewindTask, shareableBranch, taskFileDiff, taskMergePreview, taskPoint, taskReview, taskStatus, userIgnoreConf, weighArt } from './plastic-tasks.js';
+import { ART_TYPES, type ArtWeight, ON_CHANGESET, type TaskRef, branchHasReview, branchHead, renameTaskBranch, branchOnServer, mapLimit, branchWithSpace, serverBranches, bringIntoTask, checkinTask, combineOnPlastic, createTask, headOf, ignoreScratch, layPending, mergeTask, openOnBranch, parentBranch, pendingFiles, plasticIdentity, putAwayTask, removeTask, reopenTask, repOfIdentity, repoGuid, reviewTask, rewindTask, shareableBranch, taskFileDiff, taskMergePreview, taskPoint, taskReview, taskStatus, userIgnoreConf, weighArt } from './plastic-tasks.js';
 import { plasticPrefix } from '../shared/naming.js';
 import { repoKey, sameRepo } from '../shared/repo-key.js';
 import type { Effort } from '../shared/settings-schema.js';
@@ -2087,6 +2087,7 @@ export class WorkspaceManager {
     const s = slug(name);
     // You named it meanwhile: yours stays.
     if (ws.kind !== 'worktree' || ws.nameSetByUser || !s || s === ws.name) return;
+    if (ws.plasticTask) return void (await this.renamePlasticTask(ws, s, false));
     const prefix = this.prefixFor(ws.projectRoot);
     const branch = ws.branch && isOwnBranch(ws.branch, ws.name, prefix) && !(await this.onRemote(ws.path, ws.branch)) ? await this.freeBranch(ws.path, `${prefix}${s}`) : undefined;
     if (branch) await g.git(ws.path, ['branch', '-m', ws.branch!, branch]);
@@ -2107,6 +2108,7 @@ export class WorkspaceManager {
       return { name: this.require(id).name };
     }
     const text = typed.trim();
+    if (ws.plasticTask) return this.renamePlasticTask(ws, text.slice(text.lastIndexOf('/') + 1), true);
     const exact = text.includes('/') ? await this.validBranch(ws.path, text) : undefined;
     const label = exact ? exact.slice(exact.lastIndexOf('/') + 1) : text;
     if (!/[a-z0-9]/i.test(label)) throw new WorkspaceError('A worktree needs a name with a letter or a digit in it');
@@ -2134,6 +2136,8 @@ export class WorkspaceManager {
   async leavePull(id: string): Promise<string> {
     const ws = this.require(id);
     if (ws.kind !== 'worktree' || !ws.branch) throw new WorkspaceError('Only a worktree’s branch can have a pull request of its own');
+    // A Plastic task follows no pull request: its branch keeps its name.
+    if (ws.plasticTask) return ws.branch;
     if (!(await g.followsPull(ws.path, ws.branch))) return ws.branch;
     const wanted = `${this.prefixFor(ws.projectRoot)}${slug(ws.name) || 'pull-request'}`;
     let branch = wanted;
@@ -2143,6 +2147,37 @@ export class WorkspaceManager {
     this.patchRecord(id, { branch });
     await this.refresh();
     return branch;
+  }
+
+  /**
+   * A Plastic task renamed: the label, and its branch too (`cm branch rename`) while that is safe:
+   * Beluga named the branch after the task, nothing was started under it, it was never handed over or
+   * continued on another computer, and no code review targets it (asked now). Else the branch keeps
+   * its name, as a pushed git branch does. cm failing leaves the branch too: the label still changes.
+   */
+  private async renamePlasticTask(ws: Workspace, label: string, byUser: boolean): Promise<RenameResult> {
+    if (!/[a-z0-9]/i.test(label)) throw new WorkspaceError('A worktree needs a name with a letter or a digit in it');
+    const s = slug(label);
+    const old = ws.branch;
+    let branch = old;
+    let kept = false;
+    if (old) {
+      const prefix = plasticPrefix(this.branchPrefix(ws.projectRoot)) || 'beluga-';
+      const own = shareableBranch(old) && isOwnBranch(old.slice(old.lastIndexOf('/') + 1), ws.name, prefix);
+      const moved = Boolean(ws.plasticReview || ws.handedFrom || ws.handedTo || ws.continuedFrom || ws.continuedOn);
+      const parentOf = this.records.some((r) => r.id !== ws.id && r.projectRoot === ws.projectRoot && (r.base === old || r.branch?.startsWith(`${old}/`)));
+      if (own && !moved && !parentOf && !old.endsWith(`/${prefix}${s}`)) {
+        branch = await branchHasReview(this.cm, ws.projectRoot, old)
+          .then((reviewed) => (reviewed ? old : renameTaskBranch(this.cm, ws.projectRoot, old, `${prefix}${s}`)))
+          .catch(() => old);
+      }
+      kept = branch === old && !old.endsWith(`/${prefix}${s}`);
+    }
+    this.patchRecord(ws.id, { name: s, ...(byUser ? { nameSetByUser: true } : {}), ...(branch ? { branch } : {}) });
+    const status = this.taskStatuses.get(ws.id);
+    if (status && branch) this.taskStatuses.set(ws.id, { ...status, branch });
+    await this.refresh();
+    return { name: s, ...(branch ? { branch } : {}), ...(kept ? { branchKept: 'plastic' as const } : {}) };
   }
 
   /** Is this branch on a remote already (a remote branch of the same name)? Its upstream alone says nothing: a new worktree's is origin/main. */

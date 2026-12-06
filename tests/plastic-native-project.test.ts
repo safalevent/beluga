@@ -290,4 +290,61 @@ describe('a Plastic-mode project (no git)', () => {
     await expect(mgr.createWorktree(project().id, 'W')).rejects.toThrow(/no branch \/main\/release now/);
     expect(ran).toEqual([]);
   });
+
+  /** A Plastic project at <tmp>/game with a manager on a fake cm; `server`: what else cm answers. */
+  const plasticProject = async (server: (args: readonly string[], cwd: string) => string | undefined) => {
+    ran.length = 0;
+    const base = realpathSync(mkdtempSync(path.join(os.tmpdir(), 'beluga-plastic-gaps-')));
+    dirs.push(base);
+    const root = path.join(base, 'game');
+    mkdirSync(path.join(root, '.plastic'), { recursive: true });
+    const fake = fakeCm((args, cwd) => {
+      const said = server(args, cwd);
+      if (said !== undefined) return said;
+      if (args[0] === 'status' && args[1] === '--header') return `/main@${REP} (cs:7 - head)\n`;
+      if (args[0] === 'workspace' && args[1] === 'create') mkdirSync(path.join(args[3]!, '.plastic'), { recursive: true });
+      return '';
+    });
+    const store = new WorkspaceStore(path.join(base, 'home'));
+    store.saveConfig({ roots: [], projects: [], hidden: [] });
+    const mgr = new WorkspaceManager(store);
+    mgr.cm = fake.cm;
+    mgr.plasticIgnore = path.join(base, 'ignore.conf');
+    mgr.addProject(root);
+    await mgr.refresh();
+    return { base, root, mgr, calls: fake.calls, project: () => mgr.list.find((p) => p.root === root)! };
+  };
+
+  it('a renamed task renames its branch while nothing depends on the name; after a review or a hand-off only the label changes', async () => {
+    const reviewed = new Set<string>();
+    const { mgr, calls, project } = await plasticProject((args) => {
+      if (args[0] === 'find' && args[1] === 'review') return [...reviewed].some((b) => args[2]!.includes(`'br:${b}'`)) ? '12\n' : '';
+      if (args[0] === 'branch' && args[1] === 'rename' && args[3] === 'beluga-taken') throw new Error('The branch /main/beluga-taken already exists.');
+      return undefined;
+    });
+    const renames = () => calls.filter((c) => c.args[0] === 'branch' && c.args[1] === 'rename').map((c) => c.args.slice(2));
+
+    // The name a model gave it, then yours: the branch follows both, and a taken name gets a number.
+    const task = await mgr.createWorktree(project().id, 'quick');
+    await mgr.renameWorktree(task.id, 'Jump higher');
+    expect(mgr.find(task.id)).toMatchObject({ name: 'jump-higher', branch: '/main/beluga-jump-higher' });
+    expect(await mgr.renameByUser(task.id, 'Taken')).toEqual({ name: 'taken', branch: '/main/beluga-taken-2' });
+    expect(renames()).toEqual([['br:/main/beluga-quick', 'beluga-jump-higher'], ['br:/main/beluga-jump-higher', 'beluga-taken'], ['br:/main/beluga-jump-higher', 'beluga-taken-2']]);
+    expect(project().workspaces.find((w) => w.id === task.id)).toMatchObject({ branch: '/main/beluga-taken-2', status: { branch: '/main/beluga-taken-2' } });
+
+    // A teammate opened a review on it in Plastic: asked each time, so the branch stays.
+    reviewed.add('/main/beluga-taken-2');
+    expect(await mgr.renameByUser(task.id, 'Later')).toEqual({ name: 'later', branch: '/main/beluga-taken-2', branchKept: 'plastic' });
+
+    // Beluga's own review, a task handed over, and one with a task started under it.
+    const mine = await mgr.createWorktree(project().id, 'mine');
+    mgr.setPlasticReview(mine.id, { id: 3, branch: mine.branch!, head: '', status: 'Under review', checkedAt: 0 });
+    const theirs = await mgr.createWorktreeOn(project().id, 'theirs', '/main/beluga-theirs', { handedFrom: 'kay' });
+    const parent = await mgr.createWorktree(project().id, 'parent');
+    await mgr.createWorktree(project().id, 'child', parent.branch);
+    const before = renames().length;
+    for (const ws of [mine, theirs, parent]) expect(await mgr.renameByUser(ws.id, 'Other')).toMatchObject({ name: 'other', branch: ws.branch, branchKept: 'plastic' });
+    expect(renames().length).toBe(before);
+    expect(ran).toEqual([]);
+  });
 });

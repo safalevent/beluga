@@ -80,6 +80,7 @@ function renameWorkspace(client: ReturnType<typeof useBeluga>['client'], ws: Wor
   client.api.workspaces.rename(ws.id, name).then(
     (done) => {
       if (done?.branchKept === 'pushed') toast(client, `Renamed. The branch stays ${done.branch}: it’s pushed already, and its pull request follows that name.`, 'info');
+      if (done?.branchKept === 'plastic') toast(client, `Renamed. The branch stays ${done.branch} in Plastic.`, 'info');
     },
     (err: unknown) => toast(client, err instanceof Error ? err.message : `Cannot rename the ${what}`, 'error'),
   );

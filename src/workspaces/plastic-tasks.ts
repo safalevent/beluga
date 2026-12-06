@@ -107,6 +107,29 @@ export async function branchHead(cm: CmRunner, dir: string, branch: string): Pro
   return out.split(/\r?\n/).reduce<number | undefined>((top, l) => (/^\s*\d+\s*$/.test(l) && (top === undefined || Number(l) > top) ? Number(l) : top), undefined);
 }
 
+/** Whether a code review targets `branch`, asked now (a teammate may have opened one in Plastic). */
+export async function branchHasReview(cm: CmRunner, dir: string, branch: string): Promise<boolean> {
+  return /\d/.test(await cm(dir, ['find', 'review', `where target='br:${branch}'`, '--format={id}', '--nototal']));
+}
+
+/**
+ * Give a branch a new last level (`cm branch rename`; a workspace on it follows the new name, and
+ * so does a later review: spike 3, E1). "-2", "-3" when the name is taken. → its full name now.
+ */
+export async function renameTaskBranch(cm: CmRunner, dir: string, branch: string, last: string): Promise<string> {
+  for (let n = 1; ; n++) {
+    const name = n === 1 ? last : `${last}-${n}`;
+    const done = await cm(dir, ['branch', 'rename', `br:${branch}`, name]).then(
+      () => true,
+      (err: unknown) => {
+        if (n < 20 && ALREADY_EXISTS.test(errText(err))) return false;
+        throw err;
+      },
+    );
+    if (done) return `${parentBranch(branch) ?? ''}/${name}`;
+  }
+}
+
 /** The server's branches by full name ("/main/dev"), newest first, at most `limit`: one query. */
 export async function serverBranches(cm: CmRunner, dir: string, limit = 200): Promise<string[]> {
   const out = await cm(dir, ['find', 'branch', `order by date desc limit ${limit}`, '--format={name}', '--nototal']);
