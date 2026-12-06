@@ -50,6 +50,8 @@ export const GIT_API = {
   'git.log': { args: z.tuple([id, LogOptions.optional()]) },
   // Before merging a worktree: where it goes, its commits and files, and what would stop it → MergePreview.
   'git.mergePreview': { args: z.tuple([id]) },
+  // A Plastic task's Merge sheet: the agent's ship or hold on its branch → { verdict, line } | null (it couldn't).
+  'git.agentReview': { args: z.tuple([id]) },
   // One commit: message, files with +/− and their diffs.
   'git.commit': { args: z.tuple([id, hash]) },
   // History's filter choices: branches, tags, recent authors, what's checked out.

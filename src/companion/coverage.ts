@@ -594,6 +594,7 @@ export const PHONE: Record<Method, Side> = {
   'git.githubRepo': 'mac',
   'git.log': 'mac',
   'git.mergePreview': 'mac',
+  'git.agentReview': 'mac',
   'git.commit': 'mac',
   'git.filters': 'mac',
   'git.worktreeAt': 'mac',

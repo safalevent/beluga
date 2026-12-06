@@ -81,7 +81,7 @@ import { agentLabel, agentName } from '../../shared/agent-label.js';
 import { defaultAgentOf } from '../../protocol.js';
 import { dashboardAskBrief, describeSentinels, sentinelAskBrief, sentinelChatBrief, sentinelMaterial, sentinelNote } from './prompt.js';
 import { RECIPES } from './recipes.js';
-import { type ActiveRun, NO_CHAT_WAKE, OUTPUT_KEPT, type SentinelChat, type SentinelClaude, type SentinelWake, type SentinelFriends, type SentinelGitHub, type SentinelPlaces, type SentinelShell, type SourceFetch, SentinelRunner, type YourAnswer, mergePinned, runSentinelShell } from './runner.js';
+import { type ActiveRun, NO_CHAT_WAKE, OUTPUT_KEPT, type SentinelChat, type SentinelClaude, type SentinelWake, type SentinelFriends, type SentinelGitHub, type SentinelPlaces, type SentinelShell, type SourceFetch, SentinelRunner, type YourAnswer, mergePinned, prName, runSentinelShell } from './runner.js';
 import { MetricUnitSchema, StepInputSchema, pastOnce } from './schema.js';
 import { withThisChat } from './wake.js';
 import type { ToolDraft, ToolPatch, ToolStep } from './tool-draft.js';
@@ -788,7 +788,7 @@ export class Sentinels {
     const s = this.need(run.sentinelId);
     const at = s.steps.findIndex((st) => st.kind === 'merge');
     const mergeStep = at >= 0 ? s.steps[at] : undefined;
-    const n = run.pr ? `#${run.pr.number}` : 'the pull request';
+    const n = run.pr ? prName(run.pr) : 'the pull request';
     const ended = (state: 'done' | 'skipped' | 'failed', why?: string): RunSummary['steps'] =>
       run.steps.map((st) => (mergeStep && st.id === mergeStep.id ? { ...st, state, endedAt: this.now(), ...(why ? { why } : {}) } : st.state === 'waiting' || st.state === 'running' ? { ...st, state: 'skipped' as const } : st));
     if (choice === 'skip') {
@@ -1306,7 +1306,7 @@ export class Sentinels {
       if (r.state !== 'needs-you' || going.has(r.id)) continue;
       const since = r.waitingSince ?? r.steps.find((st) => st.state === 'running')?.startedAt ?? r.startedAt;
       if (now - since < limit) continue;
-      const n = r.pr ? `#${r.pr.number}` : 'the pull request';
+      const n = r.pr ? prName(r.pr) : 'the pull request';
       this.recordSummary({ ...r, state: 'stopped', headline: `Nobody said Merge in 24 hours: ${n} stays open`, why: 'nobody said Merge in 24 hours', endedAt: now, steps: r.steps.map((st) => (st.state === 'running' || st.state === 'waiting' ? { ...st, state: 'skipped' as const } : st)) });
     }
   }

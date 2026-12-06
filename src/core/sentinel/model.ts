@@ -486,7 +486,8 @@ export interface Run {
   readonly channel?: string;
   /** The worktree a Claude step made (later steps share it). */
   readonly worktreeId?: string;
-  readonly pr?: { readonly number: number; readonly url: string };
+  /** Its pull request, or a Plastic review (`label` "review 22", `on` "Plastic"; see runner.ts PrRef). */
+  readonly pr?: { readonly number: number; readonly url: string; readonly label?: string; readonly on?: string };
   /** The pull request's head commit its checks passed on and Claude reviewed: the merge is pinned to it. */
   readonly prHead?: string;
   /** When it went needs-you (the 24 hours count from here). */

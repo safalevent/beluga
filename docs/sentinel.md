@@ -185,6 +185,15 @@ Everything follows the Tasks and Plans pages: the same bar, rows, page layout wi
    Right before merging, the pull request is looked at again: still open, still at `prHead`, its checks passing there; the merge is pinned to that commit (`gh pr merge --match-head-commit`). A head that moved fails the run: "the branch changed since the agent reviewed it; run it again". A run Beluga was closed under is merged from `decide` the same way, once the sentinel still has Ship access and its merge step, and it ends as a run ends (its failures counted, the sentinels after it started).
 5. After merging: the task the worktree does goes Done through the board's own PR watching; the worktree is archived; the run's headline says "Merged #52".
 
+**On a Plastic task** (a Plastic-mode project's worktree), the same steps go through the Plastic form of the port (`src/core/sentinel/plastic-port.ts`), picked per worktree in `launch.ts`:
+
+- The pull request step opens a Plastic code review on the task's branch (as Request Plastic Review does). The run calls it "review 22" (`PrRef.label`), and its words say Plastic, not GitHub (`PrRef.on`).
+- There are no checks: "No checks on Plastic", looked at once. A conflict in the task's merge preview fails the step before the review. The head is the branch's newest changeset (`cs:41`).
+- The review: Beluga writes the branch's own change with `cm patch br:<T> --integration --output=<task>/.beluga/review/change.patch` (an old file is removed first; binary files are cut to their header). The reviewer reads that file with `Read`, `Grep` and `Glob` and gets no shell at all. A patch over 1.5 MB (without its binaries) is a hold: "The change is too big to review". A check-in while the patch is written leaves the review without a head, so it is a hold.
+- The merge: the head is read again right before (Plastic cannot pin a merge), and a moved head fails with the same words as on git. Then the task merges on the server, as Merge does.
+
+The same review shows on every Plastic task's Merge sheet (`git.agentReview`), kept until the branch gets a new changeset. Git's Merge sheet has none.
+
 With `require.approval: false`, step 4 is skipped: the sentinel's page says in a sentence that it merges by itself, and the access picker's Ship card says so too. Turning approval off asks once (an Alert: "Merge without asking? …").
 
 ---

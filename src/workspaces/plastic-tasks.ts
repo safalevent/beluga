@@ -549,6 +549,46 @@ export async function taskMergePreview(cm: CmRunner, t: TaskRef & { readonly int
   };
 }
 
+/** Where the agent's review reads a task's change, in its folder (`.beluga` is never checked in). */
+export const REVIEW_PATCH = path.join('.beluga', 'review', 'change.patch');
+/** The most of a change the agent reviews (binaries left out); over it, the review is a hold. */
+export const PATCH_CAP = 1_500_000;
+// shortcut: cm writes binaries raw, and the patch is read whole; a task with more than this of art is "too big" even if its code is small. Stream it if that bites.
+const RAW_CAP = 64 * 1024 * 1024;
+
+/** A patch with each binary file's part cut to its header (cm writes their bytes raw). */
+export function withoutBinaries(patch: string): string {
+  return patch
+    .split(/^(?=diff -)/m)
+    .map((part) => {
+      if (!part.startsWith('diff -')) return part;
+      const head = part.slice(0, part.indexOf('\n') + 1 || part.length);
+      return / --binary /.test(head) || part.includes('\0') || /^GIT binary patch$/m.test(part) ? `${head.trimEnd()}\n(a binary file: not shown)\n` : part;
+    })
+    .join('');
+}
+
+/**
+ * The task branch's own change (`cm patch --integration`: what merging it brings, like a pull
+ * request's diff) written to REVIEW_PATCH in its folder, binaries left out. → the file, or
+ * `tooBig` over PATCH_CAP (the file is then removed).
+ */
+export async function writeTaskPatch(cm: CmRunner, dir: string, branch: string): Promise<{ readonly file: string } | { readonly tooBig: true }> {
+  const file = path.join(dir, REVIEW_PATCH);
+  mkdirSync(path.dirname(file), { recursive: true });
+  // An old one is never read as this one's (spike B5: --output may or may not overwrite).
+  rmSync(file, { force: true });
+  await cm(dir, ['patch', `br:${branch}`, '--integration', `--output=${file}`]);
+  // Nothing on the branch yet: cm may write nothing.
+  if (!existsSync(file)) writeFileSync(file, '');
+  const tooBig = (): { readonly tooBig: true } => (rmSync(file, { force: true }), { tooBig: true });
+  if ((await stat(file)).size > RAW_CAP) return tooBig();
+  const text = withoutBinaries(readFileSync(file, 'utf8'));
+  if (Buffer.byteLength(text) > PATCH_CAP) return tooBig();
+  writeFileSync(file, text);
+  return { file };
+}
+
 /**
  * Merge the task's branch into `into` on the Plastic server (merge-to): no folder changes. A
  * conflict leaves `into` as it was: cm says so in a line and then waits forever, so it's stopped there.

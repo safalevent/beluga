@@ -43,6 +43,38 @@ function usePreview(wsId: string): { preview?: MergePreview; error?: string } {
   return state;
 }
 
+type AgentSays = { verdict: 'ship' | 'hold'; line: string } | null | 'asking';
+
+/** A Plastic task's Merge sheet: the agent's ship or hold on its branch (git's sheet has none). */
+function useAgentReview(wsId: string, on: boolean): AgentSays | undefined {
+  const api = useApi();
+  const [said, setSaid] = useState<AgentSays | undefined>(undefined);
+  useEffect(() => {
+    if (!on) return undefined;
+    let alive = true;
+    setSaid('asking');
+    api.git.agentReview(wsId).then(
+      (r) => alive && setSaid(r),
+      () => alive && setSaid(null),
+    );
+    return () => {
+      alive = false;
+    };
+  }, [wsId, on]);
+  return said;
+}
+
+function AgentLine({ said }: { said: AgentSays }) {
+  const tone: CheckTone = said === 'asking' || said === null ? 'info' : said.verdict === 'ship' ? 'ok' : 'block';
+  const text = said === 'asking' ? 'The agent is reviewing this branch…' : said === null ? 'The agent couldn’t review this branch.' : `The agent says ${said.verdict}: ${said.line}`;
+  return (
+    <li className={cx(s.check, s[tone])} data-check="agent" data-tone={tone}>
+      <Icon name={TONE_ICON[tone]} size={13} className={s.checkIcon} />
+      <span className={s.checkText}>{text}</span>
+    </li>
+  );
+}
+
 function Flow({ preview, home }: { preview: MergePreview; home: string }) {
   const folder = home && preview.folder.startsWith(home) ? `~${preview.folder.slice(home.length)}` : preview.folder;
   return (
@@ -105,6 +137,7 @@ function Body({ ws, close, children }: { ws: Workspace; close: () => void; child
   const home = useApp((st) => st.home);
   const { preview, error } = usePreview(ws.id);
   const review = preview ? reviewMerge(preview) : undefined;
+  const agentSays = useAgentReview(ws.id, Boolean(ws.plasticTask));
   // Variables kept for this chat (keys pasted into it, BLG-965): the project keeps them unless you untick it.
   const ownVars = useApp((st) => st.envKeys.worktrees?.[ws.id] ?? NO_KEYS);
   const projectName = useApp((st) => st.projects.find((p) => p.id === ws.projectId)?.name ?? 'the project');
@@ -142,6 +175,7 @@ function Body({ ws, close, children }: { ws: Workspace; close: () => void; child
             ) : null}
           </li>
         ))}
+        {agentSays !== undefined ? <AgentLine said={agentSays} /> : null}
       </ul>
       {ownVars.length ? (
         <div className={s.vars} data-merge-vars>
