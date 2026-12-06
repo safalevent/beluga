@@ -197,8 +197,8 @@ export interface CommitDetail {
 }
 
 const EMPTY_TREE = '4b825dc642cb6eb9a060e54bf8d69288fbee4904';
-const MAX_DIFF_BYTES = 1_500_000;
-const MAX_FILE_DIFF_BYTES = 200_000;
+export const MAX_DIFF_BYTES = 1_500_000;
+export const MAX_FILE_DIFF_BYTES = 200_000;
 const MAX_FILES = 500;
 
 /** `git diff` output split per file, keyed by the file's (new) path. */
@@ -285,6 +285,8 @@ export interface HistoryFilters {
   readonly tags: readonly string[];
   /** People who committed recently, the most active first. */
   readonly authors: ReadonlyArray<{ readonly name: string; readonly email: string; readonly commits: number }>;
+  /** Plastic changesets (history-plastic.ts): no path filter, no tags. */
+  readonly plastic?: true;
 }
 
 /** The choices for History's filters: branches, tags and recent authors. */

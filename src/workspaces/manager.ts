@@ -29,6 +29,7 @@ import { addDay, dayKey } from './usage-days.js';
 import type { AgentRef } from '../protocol.js';
 import type { DeletePlan, MergeWait, Project, ProjectGroup, PullHead, ProjectSync, ProjectsConfig, RenameResult, Workspace, WorkspaceRecord, WorkspaceUsage } from './types.js';
 import type { ForkOf } from './github.js';
+import { type PlasticPlace, changesetBranch } from './history-plastic.js';
 import { CM_MISSING, type CmRunner, type PlasticLine, type PlasticReview, isPlasticWorkspace, reviewBranchName, runCm, toCheckIn } from './plastic.js';
 import { ART_TYPES, type ArtWeight, ON_CHANGESET, type TaskRef, branchHead, branchOnServer, mapLimit, branchWithSpace, serverBranches, bringIntoTask, checkinTask, combineOnPlastic, createTask, headOf, ignoreScratch, layPending, mergeTask, openOnBranch, parentBranch, pendingFiles, plasticIdentity, putAwayTask, removeTask, reopenTask, repOfIdentity, repoGuid, reviewTask, rewindTask, shareableBranch, taskFileDiff, taskMergePreview, taskPoint, taskReview, taskStatus, userIgnoreConf, weighArt } from './plastic-tasks.js';
 import { plasticPrefix } from '../shared/naming.js';
@@ -987,9 +988,24 @@ export class WorkspaceManager {
     throw new WorkspaceError('A chat outside a project has no history');
   }
 
-  /** A new worktree on a new beluga/<name> branch starting at `startPoint` (a commit), compared with `base`. */
+  /** Where a Plastic project's (or task's) changesets are read; undefined for a git project. */
+  plasticHistoryAt(id: string): PlasticPlace | undefined {
+    const project = this.projects.find((p) => p.root && (p.id === id || p.workspaces.some((w) => w.id === id)));
+    if (!project?.plastic?.native) return undefined;
+    const workedOn = this.fixedBranch(project.root);
+    return { dir: this.historyDir(id), root: project.root, ...(workedOn ? { workedOn } : {}) };
+  }
+
+  /** A new worktree on a new beluga/<name> branch starting at `startPoint` (a commit), compared with `base`. A Plastic project's: a task under that changeset's branch, at it. */
   async createWorktreeAt(projectId: string, name: string, startPoint: string, base?: string): Promise<Workspace> {
     const project = this.repoProject(projectId);
+    if (project.plastic?.native) {
+      const branch = await changesetBranch(this.cm, project.root, startPoint).catch((err: unknown) => {
+        throw new WorkspaceError(err instanceof Error ? err.message : String(err));
+      });
+      const cs = Number(startPoint);
+      return this.plasticTaskFrom(projectId, name, { branch, base: branch, cs, baseCs: cs });
+    }
     if (!(await g.isCommit(project.root, startPoint))) throw new WorkspaceError(`There’s no commit ${startPoint.slice(0, 12)} here`);
     const s = slug(name);
     const dir = this.freeDir(project, s);

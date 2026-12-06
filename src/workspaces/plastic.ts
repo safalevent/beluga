@@ -55,7 +55,22 @@ function cmPath(): string {
   return process.platform === 'win32' && existsSync(win) ? win : 'cm';
 }
 
-export const runCm: CmRunner = (cwd, args, input, opts) => cmRunner(cmPath())(cwd, args, input, opts);
+/**
+ * The diff `cm patch` runs: on PATH, else the one Git for Windows ships (cm refuses with "Diff not
+ * found" otherwise). Undefined: leave it to cm.
+ */
+export function patchDiffTool(): string | undefined {
+  if (process.platform !== 'win32' || findTool('diff')) return undefined;
+  const gitExe = findTool('git');
+  const candidates = [...(gitExe ? [path.join(path.dirname(gitExe), '..', 'usr', 'bin', 'diff.exe')] : []), path.join(process.env.ProgramFiles ?? 'C:\\Program Files', 'Git', 'usr', 'bin', 'diff.exe')];
+  return candidates.find((p) => existsSync(p));
+}
+
+/** cm's arguments with the diff tool added to a `cm patch` that makes a patch and names none. */
+export const withPatchTool = (args: readonly string[], tool: string | undefined): readonly string[] =>
+  tool && args[0] === 'patch' && !args.includes('--apply') && !args.some((a) => a.startsWith('--tool')) ? [...args, `--tool=${tool}`] : args;
+
+export const runCm: CmRunner = (cwd, args, input, opts) => cmRunner(cmPath())(cwd, withPatchTool(args, args[0] === 'patch' ? patchDiffTool() : undefined), input, opts);
 /** Whether cm is installed here (not whether it's signed in). */
 export const hasCm = (): boolean => cmPath() !== 'cm';
 
