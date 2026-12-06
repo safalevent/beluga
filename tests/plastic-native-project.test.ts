@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, 
 import { readFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, describe, expect, it, vi } from 'vitest';
 import { fakeCm } from './fake-cm.js';
 
 /**
@@ -30,6 +30,13 @@ vi.mock('node:child_process', async (importReal) => {
   return { ...real, default: { ...real, execFile, spawn }, execFile, spawn };
 });
 
+// Never read the developer's real ~/.claude: a fake Claude Code home for this file.
+const CLAUDE_HOME = mkdtempSync(path.join(os.tmpdir(), 'beluga-plastic-claude-'));
+process.env.CLAUDE_CONFIG_DIR = CLAUDE_HOME;
+afterAll(() => rmSync(CLAUDE_HOME, { recursive: true, force: true }));
+
+const { encodeProjectDir } = await import('../src/agent/runtime/claude/claude-sessions.js');
+const { otherTools } = await import('../src/agent/other-tools.js');
 const { WorkspaceManager } = await import('../src/workspaces/manager.js');
 const { WorkspaceStore } = await import('../src/workspaces/store.js');
 const { isPlasticProject } = await import('../src/workspaces/discovery.js');
@@ -353,7 +360,7 @@ describe('a Plastic-mode project (no git)', () => {
   /** A controller on a manager, as the daemon makes one; what it posts is in `store`. */
   const controllerOn = async (manager: InstanceType<typeof WorkspaceManager>, base: string) => {
     const store = new Store(initialState('room'));
-    const ctl = new WorkspaceController({ manager, store, shares: new ShareService([]), selfId: () => 'me', toast: () => undefined, intend: () => undefined, askClaude: () => undefined, claudeHome: path.join(base, 'claude') });
+    const ctl = new WorkspaceController({ manager, store, shares: new ShareService([]), selfId: () => 'me', toast: () => undefined, intend: () => undefined, askClaude: () => undefined, claudeHome: path.join(base, 'claude'), otherTools });
     await ctl.refresh();
     const said = (id: string): string[] => store.getState().log.flatMap((l) => (l.type === 'system' && l.channel === `ws:${id}` ? [l.text] : []));
     return { ctl, said };
@@ -395,6 +402,32 @@ describe('a Plastic-mode project (no git)', () => {
     const plain = await plasticProject(() => undefined);
     await plain.mgr.createWorktree(plain.project().id, 'Plain');
     expect(plain.calls.some((c) => c.args.includes('--ignored'))).toBe(false);
+    expect(ran).toEqual([]);
+  });
+
+  it('a Claude Code conversation from outside comes in as a normal task on the worked-on branch, with no git', async () => {
+    const { base, root, mgr, calls, project } = await plasticProject((args) => (args[0] === 'find' && args[1] === 'branch' ? '/main/dev\n' : undefined));
+    await mgr.setWorkedOn(project().id, '/main/dev');
+    await mgr.refresh();
+    // A conversation had in the main folder, filed the way Claude Code files it.
+    const sessionId = '00000000-0000-4000-8000-000000000001';
+    const filed = path.join(CLAUDE_HOME, 'projects', encodeProjectDir(root));
+    mkdirSync(filed, { recursive: true });
+    const line = (type: 'user' | 'assistant', content: unknown, i: number): string =>
+      JSON.stringify({ parentUuid: i ? `${sessionId}-${i - 1}` : null, isSidechain: false, type, message: { role: type, content }, uuid: `${sessionId}-${i}`, timestamp: new Date(Date.parse('2026-10-01T10:00:00Z') + i * 1000).toISOString(), cwd: root, sessionId, version: '2.1.257', userType: 'external' });
+    writeFileSync(path.join(filed, `${sessionId}.jsonl`), `${line('user', 'Why does the jump feel floaty?', 0)}\n${line('assistant', [{ type: 'text', text: 'Gravity is too low.' }], 1)}\n`);
+    const { ctl, said } = await controllerOn(mgr, base);
+
+    const id = await ctl.importOutside(project().id, root, sessionId, 'floaty jump');
+    const ws = mgr.find(id!)!;
+    expect(ws).toMatchObject({ kind: 'worktree', name: 'floaty-jump', branch: '/main/dev/beluga-floaty-jump', base: '/main/dev', plasticTask: { rep: REP }, importedSession: sessionId, sessionId });
+    expect(calls.some((c) => c.args[0] === 'branch' && c.args[1] === 'create' && c.args[2] === 'br:/main/dev/beluga-floaty-jump')).toBe(true);
+    // Claude Code finds the conversation under the task's folder, and the task shows it.
+    expect(existsSync(path.join(CLAUDE_HOME, 'projects', encodeProjectDir(realpathSync(ws.path)), `${sessionId}.jsonl`))).toBe(true);
+    expect(said(ws.id).some((t) => t.includes('/main/dev'))).toBe(true);
+    // Brought in once: again opens the same task.
+    expect(await ctl.importOutside(project().id, root, sessionId)).toBe(ws.id);
+    expect(project().workspaces.filter((w) => w.importedSession)).toHaveLength(1);
     expect(ran).toEqual([]);
   });
 });

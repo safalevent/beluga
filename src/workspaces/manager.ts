@@ -2386,6 +2386,19 @@ export class WorkspaceManager {
     return this.recordPlasticTask(project, { id, name: s, dir, workspace, codeOnly, made }, { ...(await this.copyPlasticEnv(project.root, id, dir)), ...agentFields(opts.agent), ...(opts.thread ? { thread: opts.thread } : {}), ...(opts.landOnBase ? { landOnBase: true } : {}) });
   }
 
+  /**
+   * A Plastic project's task for a conversation brought in from outside Beluga: a normal new task
+   * on the worked-on branch, marked with the conversation it carries (brought in once).
+   */
+  async plasticTaskForConversation(projectId: string, name: string, id: string, sessionId: string): Promise<Workspace> {
+    const project = this.repoProject(projectId);
+    if (!project.plastic?.native) throw new WorkspaceError('Only a Plastic project brings a conversation into a Plastic task');
+    const ws = await this.createPlasticTask(project, name, { id });
+    this.patchRecord(ws.id, { importedSession: sessionId });
+    await this.refresh();
+    return this.find(ws.id) ?? ws;
+  }
+
   /** A Plastic project's env files as Plastic sees them now: the ones its tasks get, and the ones it doesn't ignore (never copied). */
   plasticEnvFiles(projectId: string): Promise<PlasticEnv> {
     return plasticEnvFiles(this.repoProject(projectId).root, this.cm);

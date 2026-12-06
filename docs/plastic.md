@@ -64,6 +64,8 @@ The task records the branch it started from and its changeset. `.beluga` and `/c
 
 Env files (`src/workspaces/env.ts`, `plasticEnvFiles`): a new task gets the main folder's env files, and what `.worktreeinclude` names, only when Plastic itself ignores them. Beluga asks `cm status --ignored --cutignored --machinereadable` (an ignored folder such as Unity's `Library` is one line), and only when there is a name to check. A file Plastic doesn't ignore is never copied, because the agent's `cm checkin --all --private` would check it in; the task's chat says "`.env` isn't in Plastic's ignore list, so it wasn't copied." Later env checks and Restore use the same list. A received hand-off copies none unless the sender chose a full copy.
 
+A Claude Code conversation from outside Beluga (`workspaces.importOutside`) comes in as a normal new task on `P`: there is no commit to start from, and no git runs. The conversation is copied to the task's folder and the original stays. Files it changed in the main folder and didn't check in stay in the main folder; the task's chat says so.
+
 ### Renaming a task
 
 Renaming a task renames its branch too (`cm branch rename br:<task> <new last level>`; the workspace follows the new name), with `-2`, `-3`… when the name is taken. The branch keeps its name, and only the label changes, when any of these is true:
