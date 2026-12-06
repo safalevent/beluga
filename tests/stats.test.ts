@@ -9,7 +9,9 @@ import { belugaBranches, fromHistory, observeReviews, observeWorkspaces, withPrs
 import { type LogItem, Store, initialState } from '../src/core/store.js';
 import { parseArgs } from '../src/ipc/api.js';
 import { dailySeries, rangeStart, shiftDay, statDay, streaks, totalsBy, totalsOf } from '../src/shared/stats.js';
+import type { Plan } from '../src/core/plans/model.js';
 import type { Project, Workspace } from '../src/workspaces/types.js';
+
 /** Your stats (BLG-755): counted live, backfilled from records, histories and GitHub, summed by project and agent. */
 
 const ROOT = '/code/app';
@@ -19,7 +21,7 @@ const SELF = 'me';
 
 const ws = (id: string, more: Partial<Workspace> = {}): Workspace => ({ id, projectId: 'p1', projectRoot: ROOT, name: id, path: `/wt/${id}`, kind: 'worktree', branch: `beluga/${id}`, createdAt: NOW - 3 * DAY, external: false, ...more });
 const project = (workspaces: Workspace[]): Project => ({ id: 'p1', name: 'app', root: ROOT, base: 'origin/main', workspaces });
-const agentOf = (w: Workspace): string => w.agent?.runtime ?? 'claude';
+const agentOf = (w: Pick<Workspace, 'agent'>): string => w.agent?.runtime ?? 'claude';
 const usage = (input: number, cost: number, days?: Record<string, { tokens: number; cost: number }>) => ({ input, output: 0, cacheRead: 0, cacheWrite: 0, cost, runs: 1, ...(days ? { days } : {}) });
 
 describe('observing workspaces', () => {
@@ -67,6 +69,19 @@ describe('Plastic reviews', () => {
     file = observeReviews(file, [project([ws('a', { plasticReview: review, status: { branch: 'beluga/a', changed: 0, ahead: 1, behind: 0, landed: true } })])], agentOf, NOW + DAY);
     expect(Object.values(file.prs)).toEqual([expect.objectContaining({ number: 12, opened: NOW, merged: NOW + DAY, review: true })]);
     expect(totalsOf(snapshotOf(file, false), '')).toMatchObject({ prsOpened: 1, prsMerged: 1 });
+  });
+
+  it('a Plastic-mode task’s review and a plan’s review count too; a GitHub plan’s PR is left to gh', () => {
+    const task = ws('t', { plasticTask: { rep: 'game@cloud', baseCs: 7, workspace: 'game-t' }, plasticReview: { id: 30, branch: '/main/beluga-t', head: '' } });
+    const plastic = (): Project => ({ ...project([task]), plastic: { toCheckIn: 0, branch: '/main' } });
+    const plan = (over: Partial<Plan> = {}): Plan => ({ id: 'pl', projectId: 'p1', branch: '/main/beluga-plan-x', agent: { runtime: 'codex', label: 'Codex' }, pr: { number: 31, url: '', state: 'OPEN', title: 'Jump higher', draft: false, checks: 'none' }, ...over }) as Plan;
+    let file = observeReviews(emptyStats(NOW), [plastic()], agentOf, NOW, [plan()]);
+    expect(Object.keys(file.prs).sort()).toEqual([`${ROOT}#r30`, `${ROOT}#r31`]);
+    expect(file.prs[`${ROOT}#r31`]).toMatchObject({ agent: 'codex', title: 'Jump higher', review: true });
+    file = observeReviews(file, [plastic()], agentOf, NOW + DAY, [plan({ shipped: { at: NOW + 2 * DAY, how: 'pr', number: 31 } })]);
+    expect(file.prs[`${ROOT}#r31`]!.merged).toBe(NOW + 2 * DAY);
+    expect(file.prs[`${ROOT}#r30`]!.merged).toBeUndefined();
+    expect(observeReviews(emptyStats(NOW), [project([])], agentOf, NOW, [plan()]).prs).toEqual({});
   });
 });
 

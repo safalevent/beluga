@@ -7,6 +7,8 @@ import { type PlanKind, type PlanWindow, type StatCounts, addToDay, dayStart, is
 import { worktreeOrigin } from '../../workspaces/origin.js';
 import type { Project, Workspace } from '../../workspaces/types.js';
 import { tokensOf } from '../../workspaces/usage-days.js';
+import { onPlastic } from '../branch-state.js';
+import type { Plan } from '../plans/model.js';
 import type { LogItem } from '../store.js';
 import type { StatsFile } from './file.js';
 
@@ -175,24 +177,34 @@ export function withPrs(file: StatsFile, project: Project, prs: readonly GhPr[],
 }
 
 /**
- * Plastic code reviews Beluga opened on its worktrees: a row the first time one is seen, and its
- * merged time the first time its worktree is seen landed. Nothing is asked of the Plastic server.
+ * Plastic code reviews Beluga opened, on its worktrees (a Plastic-mode task's own branch, or the git
+ * flow's child branch) and on a Plastic-mode project's plans: a row the first time one is seen, and
+ * its merged time the first time its worktree is seen landed (a plan: shipped through it). Nothing is
+ * asked of the Plastic server.
  * shortcut: no lines (Plastic gives no counts here) and an older review counts as opened when first
  * seen; a backfill would ask `cm find review`.
  */
-export function observeReviews(file: StatsFile, projects: readonly Project[], agentOf: (ws: Workspace, project: Project) => string, now: number): StatsFile {
-  let prs = file.prs;
+export function observeReviews(file: StatsFile, projects: readonly Project[], agentOf: (ws: Pick<Workspace, 'agent'>, project: Project) => string, now: number, plans: readonly Plan[] = []): StatsFile {
+  const seen: { readonly p: Project; readonly id: number; readonly by: Pick<Workspace, 'agent'>; readonly title: string; readonly merged?: number }[] = [];
   for (const p of projects) {
     for (const w of p.workspaces) {
-      const review = w.plasticReview;
-      if (!review || w.kind !== 'worktree') continue;
-      const key = `${p.root}#r${review.id}`;
-      const was = prs[key];
-      const landed = Boolean(w.status?.landed);
-      if (was && (was.merged !== undefined || !landed)) continue;
-      const row = was ?? { project: p.root, agent: agentOf(w, p), number: review.id, title: w.name.slice(0, 200), opened: now, added: 0, removed: 0, review: true as const };
-      prs = { ...prs, [key]: landed ? { ...row, merged: now } : row };
+      if (w.plasticReview && w.kind === 'worktree') seen.push({ p, id: w.plasticReview.id, by: w, title: w.name, ...(w.status?.landed ? { merged: now } : {}) });
     }
+    // A GitHub project's plan PRs come from gh (withPrs); a Plastic-mode one's "PR" is its review.
+    if (!onPlastic(p)) continue;
+    for (const plan of plans) {
+      if (plan.projectId !== p.id || !plan.pr) continue;
+      const merged = plan.shipped?.how === 'pr' && plan.shipped.number === plan.pr.number ? plan.shipped.at : plan.pr.state === 'MERGED' ? now : undefined;
+      seen.push({ p, id: plan.pr.number, by: plan, title: plan.pr.title || plan.body?.title || plan.branch || '', ...(merged !== undefined ? { merged } : {}) });
+    }
+  }
+  let prs = file.prs;
+  for (const r of seen) {
+    const key = `${r.p.root}#r${r.id}`;
+    const was = prs[key];
+    if (was && (was.merged !== undefined || r.merged === undefined)) continue;
+    const row = was ?? { project: r.p.root, agent: agentOf(r.by, r.p), number: r.id, title: r.title.slice(0, 200), opened: now, added: 0, removed: 0, review: true as const };
+    prs = { ...prs, [key]: r.merged !== undefined ? { ...row, merged: r.merged } : row };
   }
   return prs === file.prs ? file : { ...file, prs };
 }

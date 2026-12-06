@@ -130,8 +130,8 @@ export class StatsCounter {
 
   private onAction(a: Action): void {
     if (this.stopped) return;
-    // Workspaces, and your plan usage (it comes with your own card).
-    if (a.type === 'projects' || a.type === 'peers' || a.type === 'welcome') return this.observeSoon();
+    // Workspaces, and your plan usage (it comes with your own card); a plan's Plastic review.
+    if (a.type === 'projects' || a.type === 'peers' || a.type === 'welcome' || a.type === 'plan_put') return this.observeSoon();
     // A worktree's pull request merged (from Beluga or on GitHub): its lines count now, not at the next refresh.
     if (a.type === 'pr' && a.pr?.state === 'MERGED') return this.mergedSoon(a.id, a.pr.number);
     const self = this.deps.store.getState().selfId;
@@ -160,7 +160,7 @@ export class StatsCounter {
     return p ? { root: p.root, agent: chosenAgent(state.prefs, p.name).runtime } : { root: '', agent: '' };
   }
 
-  private readonly agentOf = (w: Workspace, p: Project): string => w.agent?.runtime ?? chosenAgent(this.deps.store.getState().prefs, p.name).runtime;
+  private readonly agentOf = (w: Pick<Workspace, 'agent'>, p: Project): string => w.agent?.runtime ?? chosenAgent(this.deps.store.getState().prefs, p.name).runtime;
 
   private observeSoon(): void {
     if (this.observeTimer || this.stopped) return;
@@ -175,7 +175,7 @@ export class StatsCounter {
           const seed = this.deps.seed(projects, this.now());
           next = { ...addStats(next, seed), prs: { ...seed.prs, ...next.prs }, plan: [...seed.plan, ...next.plan] };
         }
-        next = observeReviews(observeWorkspaces(next, projects, this.agentOf, this.now()), projects, this.agentOf, this.now());
+        next = observeReviews(observeWorkspaces(next, projects, this.agentOf, this.now()), projects, this.agentOf, this.now(), state.plans.plans);
       }
       if (next !== this.data) this.change(next);
     }, OBSERVE_MS);
