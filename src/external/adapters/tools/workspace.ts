@@ -112,7 +112,13 @@ export function workspaceTools(reads: ChatRead, port: WorkspacePort, control: Ch
       },
       resolve: (args, grant) => {
         const task = port.task(String(args.key));
-        return task ? { target: `task:${task.key}`, inScope: has(grant, task.projectId) } : { denial: 'not_found', message: 'No such task.' };
+        if (!task) return { denial: 'not_found', message: 'No such task.' };
+        const resolved = { target: `task:${task.key}`, inScope: has(grant, task.projectId) };
+        const paths = (args.checkinPaths as string[] | undefined) ?? [];
+        if (!paths.length) return resolved;
+        // Checking in main-folder files reaches teammates, as pushing main does: a card, with an Always for the project.
+        const projectName = untrusted(reads.projects().find((p) => p.id === task.projectId)?.name ?? 'this project', NAME_MAX).text;
+        return { ...resolved, askProject: true, project: { id: task.projectId, name: projectName }, wants: `check in ${paths.length === 1 ? 'a file' : `${paths.length} files`} in ${projectName}’s main folder, then start ${task.key}`, detail: paths.map((p) => untrusted(p, 500).text).join('\n') };
       },
       run: async (args, grant) => {
         const by = agent(grant);

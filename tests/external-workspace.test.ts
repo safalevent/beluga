@@ -259,11 +259,25 @@ describe('worktree, merge and phone look tools', () => {
     expect(await call(c, 'start_task', { key: 'THEIR-1' })).toMatchObject({ error: 'project_denied' });
   });
 
-  it('start_task hands checkinPaths to the port and says what was checked in', async () => {
+  it('start_task with checkinPaths asks a person at full too, with an Always for the project, and says what was checked in', async () => {
     const c = await connect();
-    vi.mocked(port.startTask).mockImplementationOnce(async () => ({ chatId: 'w9', message: 'Work on BOB-1.', checkedIn: { paths: ['board/c1.md'], changeset: 42 } }));
+    // No paths: start_task runs with no card, as before.
+    await call(c, 'start_task', { key: 'BOB-1' });
+    expect(cards).toHaveLength(0);
+    vi.mocked(port.startTask).mockImplementation(async () => ({ chatId: 'w9', message: 'Work on BOB-1.', checkedIn: { paths: ['board/c1.md'], changeset: 42 } }));
+    answer = 'no';
+    expect(await call(c, 'start_task', { key: 'BOB-1', checkinPaths: ['board/c1.md'] })).toMatchObject({ error: 'declined' });
+    expect(port.startTask).toHaveBeenCalledTimes(1);
+    expect(cards[0]).toMatchObject({ once: false, detail: 'board/c1.md' });
+    expect(cards[0]!.title).toMatch(/main folder.*Always: for api/);
+    answer = 'always';
     expect(await call(c, 'start_task', { key: 'BOB-1', checkinPaths: ['board/c1.md'] })).toMatchObject({ chatId: 'w9', checkedIn: { paths: ['board/c1.md'], changeset: 42 } });
     expect(port.startTask).toHaveBeenLastCalledWith('BOB-1', expect.anything(), ['board/c1.md']);
+    // Always holds for the project: the next one has no card.
+    await call(c, 'start_task', { key: 'BOB-1', checkinPaths: ['board/c2.md'] });
+    expect(cards).toHaveLength(2);
+    vi.mocked(port.startTask).mockReset();
+    vi.mocked(port.startTask).mockImplementation(async () => ({ chatId: 'w9', message: 'Work on BOB-1.' }));
   });
 
   it('start_task checks a model before the worktree is made and sends it with the task\'s run', async () => {

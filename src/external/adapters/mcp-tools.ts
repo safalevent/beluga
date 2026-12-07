@@ -20,7 +20,7 @@ import { scrubbed } from './tools/read.js';
 /** What a call acts on, once its arguments are checked against what exists. */
 export type Resolved =
   /** `target`: the resolved id ("chat:abc"), empty when it touches no one thing. */
-  | { readonly target: string; readonly inScope: boolean; /** A chat this agent didn't start: at level ask, each call has a card with no Always. */ readonly foreign?: boolean; /** A setting of yours wants a card here, at every level. */ readonly mustAsk?: boolean; /** What its card shows, when the target alone doesn't say. */ readonly detail?: string; /** What the card says the agent wants, in plain words. */ readonly wants?: string; /** The project it acts in: what an ask-project Always holds for. */ readonly project?: { readonly id: string; readonly name: string } }
+  | { readonly target: string; readonly inScope: boolean; /** A chat this agent didn't start: at level ask, each call has a card with no Always. */ readonly foreign?: boolean; /** A setting of yours wants a card here, at every level. */ readonly mustAsk?: boolean; /** This call does more than its tool's class: a card at every level, whose Always holds for `project` until Beluga quits. */ readonly askProject?: boolean; /** What its card shows, when the target alone doesn't say. */ readonly detail?: string; /** What the card says the agent wants, in plain words. */ readonly wants?: string; /** The project it acts in: what an ask-project Always holds for. */ readonly project?: { readonly id: string; readonly name: string } }
   | { readonly denial: Denial; readonly message: string };
 
 /** A result with more than data in it, like a picture. */
@@ -164,7 +164,7 @@ async function gatedCall(def: ExternalToolDef, args: Record<string, unknown>, gr
   const { target } = resolved;
   const decided = decide({ operation, level: grant.level, inScope: resolved.inScope, route: grant.route });
   if (decided.outcome === 'deny') return refuse(target, decided.denial, 'That is outside the projects this agent was given.');
-  const decision = (resolved.foreign && grant.level === 'ask') || resolved.mustAsk || (decided.outcome === 'ask-project' && !resolved.project) ? { outcome: 'ask-once' as const } : decided;
+  const decision = (resolved.foreign && grant.level === 'ask') || resolved.mustAsk || ((decided.outcome === 'ask-project' || resolved.askProject) && !resolved.project) ? { outcome: 'ask-once' as const } : resolved.askProject ? { outcome: 'ask-project' as const } : decided;
 
   let decidedBy: 'rule' | 'person' = 'rule';
   const perProject = decision.outcome === 'ask-project' ? resolved.project : undefined;
