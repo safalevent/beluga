@@ -52,6 +52,16 @@ describe('creating a task', () => {
     expect(calls).toHaveLength(1);
   });
 
+  it('starts from a branch whose name has spaces', async () => {
+    const dir = path.join(tmp(), 'task');
+    const { cm } = fakeCm((args) => {
+      if (args[0] === 'workspace') mkdirSync(path.join(dir, '.plastic'), { recursive: true });
+      return args[0] === 'status' ? `/main/design/Map and Party Updates@${REP} (cs:7 - head)\n` : '';
+    });
+    const made = await createTask(cm, { root: tmp(), dir, name: 'beluga-x', title: 'x', workspace: 'w', codeOnly: false });
+    expect(made).toMatchObject({ branch: '/main/design/Map and Party Updates/beluga-x', base: '/main/design/Map and Party Updates', rep: REP });
+  });
+
   it('code only: art is cloaked from the first switch, and the cloak file stays for later updates', async () => {
     const dir = path.join(tmp(), 'task');
     let cloaked = '';
