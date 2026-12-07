@@ -4,7 +4,7 @@ import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { FORK_UNREADABLE, unpackFork } from '../src/core/friend-share/fork.js';
 import { type CmRunner, cmRunner, dropReviewWorkspace, reviewIdOf } from '../src/workspaces/plastic.js';
-import { PENDING_CONFLICTS, PREVIEW_FILES, branchHead, checkinTask, createTask, mapLimit, mergeTask, pendingFiles, rewindTask, taskFileDiff, taskMergePreview, weighArt } from '../src/workspaces/plastic-tasks.js';
+import { PENDING_CONFLICTS, PREVIEW_FILES, branchHead, checkinMainPaths, checkinTask, createTask, mapLimit, mergeTask, pendingFiles, rewindTask, taskFileDiff, taskMergePreview, weighArt } from '../src/workspaces/plastic-tasks.js';
 import { TASKS_AT_ONCE } from '../src/workspaces/manager.js';
 import { fakeCm } from './fake-cm.js';
 import { waitFor } from './helpers.js';
@@ -184,6 +184,43 @@ describe('a code-only task keeps its art cloaked', () => {
     // A merge into it from its parent isn't its work going out.
     const parent = fakeCm((args) => (args[1] === 'merge' ? '10#br:/main\n' : args[0] === 'find' ? '9\n' : args[0] === 'diff' ? 'C|"a.cs"\n' : ''));
     expect(await rewindTask(parent.cm, { dir: '/p/t', branch: '/main/x', to: 8 })).toBe('/main/x-undone-1');
+  });
+});
+
+describe('checking in named main-folder paths', () => {
+  it('checks in only the named paths that are pending, and leaves the rest', async () => {
+    const root = tmp();
+    const { cm, calls } = fakeCm((args) =>
+      args[0] === 'status'
+        ? [`CH ${path.join(root, 'board', 'cards', 'c1.md')} False NO_MERGES`, `PR ${path.join(root, 'board', 'cards', 'c2.md')} False NO_MERGES`, `CH ${path.join(root, 'src', 'Game.cs')} False NO_MERGES`].join('\n')
+        : args[0] === 'checkin' ? 'Created changeset cs:42@br:/main@game@example.com (mount:\'/\')' : '',
+    );
+    const done = await checkinMainPaths(cm, root, ['board/cards/', 'notes/none.md'], 'Before BOB-1');
+    expect(done.checkedIn).toEqual(['board/cards/c1.md', 'board/cards/c2.md']);
+    expect(done.changeset).toBe(42);
+    const checkin = calls.find((c) => c.args[0] === 'checkin')!;
+    expect(checkin.input?.split('\n')).toEqual([path.join(root, 'board', 'cards', 'c1.md'), path.join(root, 'board', 'cards', 'c2.md')]);
+    // Nothing named is pending: no check-in at all.
+    const none = fakeCm((args) => (args[0] === 'status' ? `CH ${path.join(root, 'src', 'Game.cs')} False NO_MERGES` : ''));
+    expect((await checkinMainPaths(none.cm, root, ['board/c1.md'], 'x')).checkedIn).toEqual([]);
+    expect(none.calls.some((c) => c.args[0] === 'checkin')).toBe(false);
+  });
+
+  it('matches a move by its old path and any case, and never takes a cloak file', async () => {
+    const root = tmp();
+    const { cm, calls } = fakeCm((args) =>
+      args[0] === 'status' ? [`MV 100% ${path.join(root, 'board', 'old.md')} ${path.join(root, 'board', 'done', 'old.md')} False NO_MERGES`, `CH ${path.join(root, 'Cards', 'C1.md')} False NO_MERGES`, `CH ${path.join(root, 'cloaked.conf')} False NO_MERGES`].join('\n') : '',
+    );
+    expect((await checkinMainPaths(cm, root, ['board/old.md', 'cards/c1.md'], 'x')).checkedIn).toEqual(['board/done/old.md', 'Cards/C1.md']);
+    expect(calls.find((c) => c.args[0] === 'checkin')!.input).not.toContain('cloaked.conf');
+  });
+
+  it('refuses a path outside the main folder before asking cm anything', async () => {
+    for (const bad of ['../other/x.md', '/etc/x', 'C:/x.md', '.plastic/x', '.Beluga/x', 'cloaked.conf', '']) {
+      const { cm, calls } = fakeCm(() => '');
+      await expect(checkinMainPaths(cm, '/p/root', [bad], 'x')).rejects.toThrow(/Not a path inside|cloaked\.conf/);
+      expect(calls).toHaveLength(0);
+    }
   });
 });
 

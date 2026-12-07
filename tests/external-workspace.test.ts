@@ -259,6 +259,13 @@ describe('worktree, merge and phone look tools', () => {
     expect(await call(c, 'start_task', { key: 'THEIR-1' })).toMatchObject({ error: 'project_denied' });
   });
 
+  it('start_task hands checkinPaths to the port and says what was checked in', async () => {
+    const c = await connect();
+    vi.mocked(port.startTask).mockImplementationOnce(async () => ({ chatId: 'w9', message: 'Work on BOB-1.', checkedIn: { paths: ['board/c1.md'], changeset: 42 } }));
+    expect(await call(c, 'start_task', { key: 'BOB-1', checkinPaths: ['board/c1.md'] })).toMatchObject({ chatId: 'w9', checkedIn: { paths: ['board/c1.md'], changeset: 42 } });
+    expect(port.startTask).toHaveBeenLastCalledWith('BOB-1', expect.anything(), ['board/c1.md']);
+  });
+
   it('start_task checks a model before the worktree is made and sends it with the task\'s run', async () => {
     const c = await connect();
     const order: string[] = [];

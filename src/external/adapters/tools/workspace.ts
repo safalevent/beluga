@@ -13,6 +13,7 @@ import { type Run, adapt, call } from './adapt.js';
 import { PICK_SHAPE, pickOf } from './control.js';
 import { DATA_NOTICE, chatInScope, untrusted } from './read.js';
 import { THIS_COMPUTER } from '../../../shared/assistant.js';
+import { MAIN_CHECKIN_MAX } from '../../../workspaces/plastic-tasks.js';
 
 /**
  * An agent runs the worktree life cycle, and looks at this Mac and the phone. Starting work runs as
@@ -104,7 +105,11 @@ export function workspaceTools(reads: ChatRead, port: WorkspacePort, control: Ch
     {
       name: 'start_task',
       description: 'Start a task from the board: a worktree of its own, with an agent carrying it through as this agent. The result acknowledges the start: use beluga_chat_wait for how it ends.',
-      inputSchema: { key: z.string().min(2).max(40).describe('The task\'s key, like BOB-12.'), ...PICK_SHAPE },
+      inputSchema: {
+        key: z.string().min(2).max(40).describe('The task\'s key, like BOB-12.'),
+        checkinPaths: z.array(z.string().min(1).max(500)).max(MAIN_CHECKIN_MAX).optional().describe('Plastic projects only: paths in the main folder (relative to it, like a board\'s card files) to check in first, only those, so the task\'s branch starts from them and the update after its merge doesn\'t stop on them. Other changes there stay as they are.'),
+        ...PICK_SHAPE,
+      },
       resolve: (args, grant) => {
         const task = port.task(String(args.key));
         return task ? { target: `task:${task.key}`, inScope: has(grant, task.projectId) } : { denial: 'not_found', message: 'No such task.' };
@@ -114,8 +119,8 @@ export function workspaceTools(reads: ChatRead, port: WorkspacePort, control: Ch
         const pick = pickOf(args);
         // Before the worktree is made, on the agent the task names: a wrong model leaves nothing behind.
         if (Object.keys(pick).length) await control.checkPick(pick, port.task(String(args.key))?.runtime);
-        const { chatId, message } = await port.startTask(String(args.key), by);
-        return { chatId, ...(await control.send({ ...pick, by, chatId, message, mode: 'auto' })) };
+        const { chatId, message, checkedIn } = await port.startTask(String(args.key), by, args.checkinPaths as string[] | undefined);
+        return { chatId, ...(checkedIn ? { checkedIn } : {}), ...(await control.send({ ...pick, by, chatId, message, mode: 'auto' })) };
       },
     },
     {

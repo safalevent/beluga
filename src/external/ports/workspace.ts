@@ -23,8 +23,12 @@ export interface WorkspacePort {
   /** A task an agent can see, by its key. */
   /** runtime: the agent the task names to work it, when it names one. */
   task(key: string): { readonly key: string; readonly projectId: string; readonly runtime?: string } | undefined;
-  /** Makes the task's worktree, marked as this agent's. → its chat and what its first message says. */
-  startTask(key: string, by: AgentId): Promise<{ readonly chatId: string; readonly message: string }>;
+  /**
+   * Makes the task's worktree, marked as this agent's. `checkinPaths`: main-folder paths of a Plastic
+   * project checked in first (only those), so the task's branch starts from them. → its chat, what its
+   * first message says, and what was checked in.
+   */
+  startTask(key: string, by: AgentId, checkinPaths?: readonly string[]): Promise<{ readonly chatId: string; readonly message: string; readonly checkedIn?: { readonly paths: readonly string[]; readonly changeset?: number } }>;
   /** A plan with no run: the agent writes its draft. */
   startPlan(projectId: string, goal: string, by: AgentId): Promise<{ readonly id: string }>;
   archive(id: string): Promise<boolean>;

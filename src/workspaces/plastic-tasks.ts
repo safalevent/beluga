@@ -8,7 +8,7 @@ import { type CloneResult, leaveOut } from './clone-tree.js';
 import { isPlasticProject } from './discovery.js';
 import type { MergeCommit, MergePreview } from './merge-preview.js';
 import type { UpdateOutcome } from './sync.js';
-import { ALREADY_EXISTS, CM_TOO_MUCH, type CmRunner, checkedInAs, parseStatusHeader, repSpecOf, reviewBranchName, reviewIdOf, within } from './plastic.js';
+import { ALREADY_EXISTS, CM_TOO_MUCH, type CmRunner, checkedInAs, cmPaths, parseStatusHeader, repSpecOf, reviewBranchName, reviewIdOf, within } from './plastic.js';
 
 /** `fn` over `items`, at most `n` at once, the results in `items`' order. */
 export async function mapLimit<T, R>(items: readonly T[], n: number, fn: (item: T) => Promise<R>): Promise<R[]> {
@@ -511,6 +511,36 @@ export async function checkinTask(cm: CmRunner, dir: string, message: string): P
     if (kept) writeFileSync(cloak, kept);
   }
   return true;
+}
+
+/** The most paths an agent names to check in at once in the main folder. */
+export const MAIN_CHECKIN_MAX = 50;
+
+/**
+ * Check in only the named paths (relative to the main folder; a folder takes what is pending under
+ * it) on the main folder's branch: files a board wrote there, so a task made next starts from them
+ * and the update after its merge has nothing of them changed on both sides. Everything else pending
+ * stays as it was. → the paths checked in (none pending: nothing checked in) and the changeset.
+ */
+export async function checkinMainPaths(cm: CmRunner, root: string, paths: readonly string[], comment: string): Promise<{ readonly checkedIn: readonly string[]; readonly changeset?: number }> {
+  if (paths.length > MAIN_CHECKIN_MAX) throw new Error(`Name at most ${MAIN_CHECKIN_MAX} paths to check in at once`);
+  const named = paths.map((p) => {
+    const rel = slash(p.trim()).replace(/^\.\/+/, '').replace(/\/+$/, '');
+    // Inside the main folder only, and never Plastic's or Beluga's own folders.
+    if (!rel || path.isAbsolute(rel) || /^[A-Za-z]:/.test(rel) || rel.split('/').some((s) => ['..', '.plastic', '.beluga'].includes(s.toLowerCase()))) throw new Error(`Not a path inside the main folder: ${p}`);
+    if (rel.toLowerCase() === CLOAK) throw new Error(`${CLOAK} is Beluga’s, never checked in from here`);
+    return rel;
+  });
+  // Lowercase everywhere: it only picks from cm's own list, and Windows and macOS folders ignore case.
+  const under = (file: string, rel: string): boolean => file.toLowerCase() === rel.toLowerCase() || file.toLowerCase().startsWith(`${rel.toLowerCase()}/`);
+  // A move matches by its old path too; its new path is what cm checks in.
+  const pending = (await pendingFiles(cm, root)).filter((f) => f.path !== CLOAK && named.some((rel) => under(f.path, rel) || (f.from !== undefined && under(f.from, rel)))).map((f) => f.path);
+  if (!pending.length) return { checkedIn: [] };
+  const list = cmPaths(pending.map((f) => path.join(root, f)));
+  // --dependencies: a new file's new folder goes in with it (cm refuses the file alone).
+  const out = await cm(root, ['checkin', ...list.args, '--all', '--private', '--dependencies', `-c=${comment}`], list.input);
+  const at = checkedInAs(out);
+  return { checkedIn: pending, ...(at !== undefined ? { changeset: at } : {}) };
 }
 
 /**
