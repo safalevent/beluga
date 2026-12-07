@@ -115,6 +115,7 @@ describe('reading cm', () => {
     expect(parseStatusHeader('/main/task@game@localhost:8084 (cs:12)')).toEqual({ branch: '/main/task', changeset: 12, atHead: false });
     expect(parseStatusHeader('cs:1050@game@cloud (head:1051)')).toEqual({ changeset: 1050, atHead: false });
     expect(parseStatusHeader('nothing here')).toEqual({});
+    expect(parseStatusHeader('/main/design/Map and Party Updates@game@srv:8087 (cs:240 - head)')).toEqual({ branch: '/main/design/Map and Party Updates', changeset: 240, atHead: true });
   });
 
 });
@@ -305,6 +306,7 @@ describe('Plastic code reviews', () => {
     expect(repSpecOf('cs:50@game@localhost:8084 (head:51)')).toBe('game@localhost:8084');
     expect(repSpecOf('/main@Cloud Repositories/game@team@unity (cs:1 - head)')).toBe('Cloud Repositories/game@team@unity');
     expect(repSpecOf('nothing')).toBeUndefined();
+    expect(repSpecOf('/main/design/Map and Party Updates@game@srv:8087 (cs:240 - head)')).toBe('game@srv:8087');
   });
 
   it('checks a worktree’s changes in to its own branch in a second workspace and opens a review, leaving the worktree alone', async () => {

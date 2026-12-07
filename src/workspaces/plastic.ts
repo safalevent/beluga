@@ -103,7 +103,8 @@ export const CM_MISSING = 'Plastic’s cm command isn’t on this computer: inst
  */
 export function parseStatusHeader(out: string): Pick<PlasticLine, 'branch' | 'changeset' | 'atHead'> {
   const line = out.split('\n').map((l) => l.trim()).find((l) => /cs:\d+/.test(l)) ?? '';
-  const branch = /^(\/[^@\s]*)@/.exec(line)?.[1];
+  // A branch path can have spaces ("/main/Map and Party Updates") but never "@".
+  const branch = /^(\/[^@]*)@/.exec(line)?.[1];
   const changeset = Number(/cs:(\d+)/.exec(line)?.[1]);
   const head = /head:(\d+)/.exec(line)?.[1];
   // "(cs:7 - head)" is at head; "(cs:3 - head:4)" is behind it (cm 11).
@@ -284,7 +285,7 @@ export const reviewBranchName = (parent: string, gitBranch: string): string =>
 export const repSpecOf = (out: string): string | undefined => {
   const line = out.split('\n').map((l) => l.trim()).find((l) => /cs:\d+/.test(l)) ?? '';
   // Unity Cloud names have spaces ("Cloud Repositories/game@org@unity"): up to the " (cs:…" part.
-  return /^(?:\/[^@\s]*|cs:\d+)@(.+?)\s+\(/.exec(line)?.[1] ?? /^(?:\/[^@\s]*|cs:\d+)@(\S+)/.exec(line)?.[1];
+  return /^(?:\/[^@]*|cs:\d+)@(.+?)\s+\(/.exec(line)?.[1] ?? /^(?:\/[^@]*|cs:\d+)@(\S+)/.exec(line)?.[1];
 };
 
 /** The review number in `cm codereview`'s answer: a line that is only the new review's id. */
