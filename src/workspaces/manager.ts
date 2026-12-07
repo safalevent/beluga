@@ -32,7 +32,7 @@ import type { DeletePlan, MergeWait, Project, ProjectGroup, PullHead, ProjectSyn
 import { type ForkOf, ghHosts, originRepo } from './github.js';
 import { type PlasticPlace, changesetBranch } from './history-plastic.js';
 import { ALREADY_EXISTS, CM_MISSING, type CmRunner, type PlasticLine, type PlasticReview, isPlasticWorkspace, reviewBranchName, runCm, toCheckIn } from './plastic.js';
-import { ART_TYPES, type ArtWeight, CLOAK, downloadMs, followBranch, ON_CHANGESET, type TaskRef, branchHasReview, branchHead, renameTaskBranch, branchOnServer, mapLimit, branchWithSpace, serverBranches, bringIntoTask, checkinTask, combineOnPlastic, createTask, type FolderCloner, headOf, ignoreScratch, layPending, mergeTask, openOnBranch, parentBranch, pendingFiles, plasticIdentity, putAwayTask, removeTask, reopenTask, repOfIdentity, repoGuid, reviewTask, rewindTask, shareableBranch, taskFileDiff, taskMergePreview, taskPoint, taskReview, taskStatus, userIgnoreConf, weighArt } from './plastic-tasks.js';
+import { ART_TYPES, type ArtWeight, CLOAK, downloadMs, followBranch, ON_CHANGESET, type TaskRef, branchHasReview, branchHead, renameTaskBranch, branchOnServer, mapLimit, branchWithSpace, serverBranches, bringIntoTask, checkinMainPaths, checkinTask, updateMainFolder, combineOnPlastic, createTask, type FolderCloner, headOf, ignoreScratch, layPending, mergeTask, openOnBranch, parentBranch, pendingFiles, plasticIdentity, putAwayTask, removeTask, reopenTask, repOfIdentity, repoGuid, reviewTask, rewindTask, shareableBranch, taskFileDiff, taskMergePreview, taskPoint, taskReview, taskStatus, userIgnoreConf, weighArt } from './plastic-tasks.js';
 import { plasticPrefix } from '../shared/naming.js';
 import { repoKey, sameRepo } from '../shared/repo-key.js';
 import type { Effort } from '../shared/settings-schema.js';
@@ -370,6 +370,27 @@ export class WorkspaceManager {
     const head = await headOf(this.cm, project.root);
     if (!head.branch) throw new WorkspaceError(ON_CHANGESET);
     return head.branch;
+  }
+
+  /**
+   * Check in only the named paths in a Plastic project's main folder (checkinMainPaths), so a task
+   * started next branches from them. Refused when the main folder isn't on the branch tasks start from.
+   */
+  async checkinMain(projectId: string, paths: readonly string[], comment: string): Promise<{ readonly checkedIn: readonly string[]; readonly changeset?: number }> {
+    const project = this.repoProject(projectId);
+    if (!project.plastic?.native) throw new WorkspaceError(`${project.name} isn’t a Plastic project: checkinPaths is for Plastic main folders`);
+    const head = await headOf(this.cm, project.root);
+    if (!head.branch) throw new WorkspaceError(ON_CHANGESET);
+    const on = await this.workedOn(project);
+    if (on !== head.branch) throw new WorkspaceError(`The main folder is on ${head.branch}, but tasks start from ${on}: check those files in on ${on} in Plastic instead`);
+    // Behind its branch (a merge since the last update): update first, your changes kept, so the check-in lands on the head.
+    if (!head.atHead) {
+      const updated = await updateMainFolder(this.cm, project.root);
+      if (updated.kind === 'failed') throw new WorkspaceError(`Couldn’t update the main folder before the check-in: ${updated.message}`);
+    }
+    return checkinMainPaths(this.cm, project.root, paths, comment).catch((err: unknown) => {
+      throw new WorkspaceError(`Couldn’t check in ${paths.join(', ')}: ${err instanceof Error ? err.message : String(err)}`);
+    });
   }
 
   /** Set the branch a Plastic project's new tasks start from and merge into (null: the main folder's). Open tasks keep theirs. */

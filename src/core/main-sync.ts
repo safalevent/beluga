@@ -379,6 +379,11 @@ export class MainSync {
     return outcome;
   }
 
+  /** Check in only the named main-folder paths of a Plastic project (manager.checkinMain), never while an update runs there. */
+  checkinMain(projectId: string, paths: readonly string[], comment: string): ReturnType<WorkspaceManager['checkinMain']> {
+    return this.alone(projectId, () => this.deps.manager.checkinMain(projectId, paths, comment));
+  }
+
   /** "Move my changes to a new worktree", then update main. The new worktree opens. */
   async moveAndUpdate(projectId: string, name?: string): Promise<{ wsId: string; outcome: sync.UpdateOutcome }> {
     const { ws, outcome } = await this.alone(projectId, () => this.deps.manager.moveChangesToWorktree(projectId, name));
