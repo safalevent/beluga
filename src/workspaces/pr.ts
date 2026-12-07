@@ -772,6 +772,21 @@ export async function unpushedCommits(dir: string, branch: string, remote = 'ori
 }
 
 /**
+ * How many commits HEAD merged in from somewhere else that `base` on origin doesn't have (a fork's
+ * sync with its original). Squashed, their changes land but the commits don't, so GitHub keeps
+ * counting the fork as behind and the next sync conflicts with itself. 0 when git can't tell.
+ */
+export async function mergedInCommits(dir: string, base: string, remote = 'origin'): Promise<number> {
+  const count = async (...flags: string[]): Promise<number> => Number((await run('git', ['rev-list', '--count', ...flags, `refs/remotes/${remote}/${base}..HEAD`], dir, 15_000)).trim()) || 0;
+  try {
+    // The branch's own commits are its first-parent line; the rest came in through a merge.
+    return (await count()) - (await count('--first-parent'));
+  } catch {
+    return 0;
+  }
+}
+
+/**
  * Whether a pull request's head (GitHub's headRefOid) holds every commit HEAD has (BLG-840): `carries`
  * true when it's HEAD or HEAD is in it (Update Branch merged the base in on GitHub), false when HEAD
  * has commits it doesn't, undefined when that head isn't a commit here (pushed from elsewhere) or

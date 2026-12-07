@@ -17,7 +17,7 @@ import { worktreeOrigin } from '../workspaces/origin.js';
 import { folderSize, formatBytes, measureAll, ownSize } from '../workspaces/disk.js';
 import { contentIn, resetTo } from '../workspaces/git.js';
 import { type UpdateOutcome, fetchRemote } from '../workspaces/sync.js';
-import { type MergeOptions, type MergeProblem, type PrStepKind, buildPrPrompt, catchUpPrompt, commitSubjects, createPr, disableAutoMerge, prFromCommits, titleOfBranch, resolvePrConflictsPrompt, customPrPrompt, deleteRemoteBranch, ensurePrPromptFile, explainMergeError, findPr, fixChecksPrompt, forgetGh, ghState, gitSetup, hasGh, headCarries, listPrs, useHttpsRemote, mergePr, mergeToBase, prStep, pushForPr, pushToFork, remoteRef, rerunFailed, cancelRun, resetPrPrompt, setPrTarget, unpushedCommits } from '../workspaces/pr.js';
+import { type MergeOptions, type MergeProblem, type PrStepKind, buildPrPrompt, catchUpPrompt, commitSubjects, createPr, disableAutoMerge, prFromCommits, titleOfBranch, resolvePrConflictsPrompt, customPrPrompt, deleteRemoteBranch, ensurePrPromptFile, explainMergeError, findPr, fixChecksPrompt, forgetGh, ghState, gitSetup, hasGh, headCarries, listPrs, mergedInCommits, useHttpsRemote, mergePr, mergeToBase, prStep, pushForPr, pushToFork, remoteRef, rerunFailed, cancelRun, resetPrPrompt, setPrTarget, unpushedCommits } from '../workspaces/pr.js';
 import { prTargetOf, pullOfBranch } from '../workspaces/github.js';
 import { failedRunIds, prOnOriginal, runningRunIds } from './branch-state.js';
 import { PROJECT_FILES, type ProjectScripts, checkSetup, projectFileName, sameLockfiles, scriptEnv } from '../workspaces/scripts.js';
@@ -98,6 +98,8 @@ export interface WorkbenchDeps {
   readonly mergePr?: (dir: string, number: number, opts: MergeOptions) => Promise<void>;
   /** How many commits here the branch on GitHub doesn't have yet (injected in tests). */
   readonly unpushedCommits?: (dir: string, branch: string) => Promise<number>;
+  /** Commits a fork's branch merged in from its original (injected in tests; see pr.ts mergedInCommits). */
+  readonly mergedInCommits?: typeof mergedInCommits;
   /** Whether a PR's head holds every commit HEAD has (injected in tests; see pr.ts headCarries). */
   readonly headCarries?: typeof headCarries;
   /** Delete a merged branch on GitHub (injected in tests). */
@@ -898,6 +900,12 @@ export class Workbench {
     if (this.merging.has(id)) return fail('busy', `PR #${pr.number} is already being merged`);
     this.merging.add(id);
     try {
+      // A fork's sync with its original (BLG-726): squashed, the original's commits never reach the fork, which stays behind.
+      const fork = opts.method === 'squash' ? this.manager.list.find((p) => p.id === ws.projectId)?.fork : undefined;
+      if (fork && (await (this.deps.mergedInCommits ?? mergedInCommits)(ws.path, fork.forkBranch)) > 0) {
+        opts = { ...opts, method: 'merge' };
+        this.deps.toast(`PR #${pr.number} brings in ${fork.owner}/${fork.repo}’s commits, so it merges with a merge commit, not squashed`);
+      }
       // GitHub merges what it has: commits made here since the last push would be left behind, and lost with the worktree. Push them first.
       const unpushed = await (this.deps.unpushedCommits ?? unpushedCommits)(ws.path, ws.branch);
       // The PR's own head too: origin/<branch> can be stale, or not the PR's branch at all.
