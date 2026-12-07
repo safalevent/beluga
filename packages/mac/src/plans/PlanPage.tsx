@@ -305,11 +305,12 @@ function Page({ view, prefs, setPrefs, picked, setPicked }: { view: PlanView; pr
           case 'resolve':
             return { label: 'Resolve Conflicts', icon: 'merge', run: () => void step.run(`bring main into ${next.branch}`, 'Bringing Main In…', () => api.bringInMain(plan.id)) };
           case 'draft':
-            return { label: 'Mark Ready on GitHub', icon: 'external', run: () => void openExternal(next.pr!.url) };
+            // Marked ready and merged from here: now if its checks passed, else once they pass.
+            return shipAction(plan, next.pr && { ...next.pr, draft: false }, done).kind === 'merge' ? { label: 'Mark Ready and Merge', icon: 'merge', run: () => mergeNow(false) } : { label: 'Mark Ready, Merge When Checks Pass', icon: 'check', run: () => mergeNow(true) };
           case 'wait':
             return { label: 'Merge When Checks Pass', icon: 'check', run: () => mergeNow(true) };
           case 'merge':
-            return { label: 'Merge on GitHub', icon: 'check', run: () => mergeNow(false) };
+            return { label: 'Merge', icon: 'merge', run: () => mergeNow(false) };
           default:
             return undefined;
         }

@@ -226,7 +226,7 @@ export default function Task() {
           { Icon: Play, label: startLabel, sub: `A new worktree, ${t?.agent ? agentName(t.agent) : 'your agent'} working on it`, tone: 'peach', hidden: !canStart, onPress: () => void start() },
           { Icon: markIcon(runtimeMark(agentRuntime)), label: 'Start with…', sub: 'Another agent or model, for this start only', tone: 'mint', hidden: !canStartWith, onPress: () => setStartWith(true) },
           { Icon: ArrowRightLeft, label: 'Move to…', sub: st ? `Now ${t?.stage ?? st.label}` : undefined, tone: 'sky', hidden: !t?.moves.length, onPress: () => setMoving(true) },
-          { Icon: Monitor, label: 'Open on your Mac', sub: 'Its brief, proof and history', tone: 'plain', onPress: () => void openOnMac({ topic }) },
+          { Icon: Monitor, label: `Open on ${w.your}`, sub: 'Its brief, proof and history', tone: 'plain', onPress: () => void openOnMac({ topic }) },
         ]}
       />
       <Options

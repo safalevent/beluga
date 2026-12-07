@@ -445,23 +445,50 @@ function Canvas({ view, keys, selected, onSelect, onStart, startable }: PlanCanv
     if (zoom < least) return undefined;
     return { x: (box.clientWidth - width * zoom) / 2 - x0 * zoom, y: MARGIN.top - y0 * zoom, zoom };
   };
+  // You panned or zoomed: a resize keeps your view. Fit to View hands framing back to the canvas.
+  const moved = useRef(false);
   const fit = (ms: number): void => {
+    moved.current = false;
     const at = framing(shape.milestones.map((m) => m.id));
     if (at) void flow.setViewport(at, { duration: ms });
   };
+  const frameFirst = (ms: number): void => {
+    const open = view.open.map((m) => m.milestone.id);
+    const at =
+      framing(shape.milestones.map((m) => m.id), READABLE) ??
+      framing(open, READABLE) ??
+      framing(view.current ? [view.current.milestone.id] : open.slice(0, 1)) ??
+      framing(shape.milestones.map((m) => m.id));
+    if (at) void flow.setViewport(at, { duration: ms });
+  };
+  const reframe = useRef(frameFirst);
+  reframe.current = frameFirst;
   useEffect(() => {
     if (!laid || framed.current) return;
     framed.current = true;
-    requestAnimationFrame(() => {
-      const open = view.open.map((m) => m.milestone.id);
-      const at =
-        framing(shape.milestones.map((m) => m.id), READABLE) ??
-        framing(open, READABLE) ??
-        framing(view.current ? [view.current.milestone.id] : open.slice(0, 1)) ??
-        framing(shape.milestones.map((m) => m.id));
-      if (at) void flow.setViewport(at, { duration: 0 });
-    });
+    requestAnimationFrame(() => reframe.current(0));
   }, [laid]);
+  // The canvas got narrower or wider (the chat opened beside it, or the window changed): framed again,
+  // so no milestone is cut off at the edge, unless you moved the view yourself.
+  useEffect(() => {
+    const box = wrap.current;
+    if (!box || typeof ResizeObserver === 'undefined') return;
+    let size = { w: box.clientWidth, h: box.clientHeight };
+    let frame = 0;
+    const seen = new ResizeObserver(() => {
+      const now = { w: box.clientWidth, h: box.clientHeight };
+      if (now.w === size.w && now.h === size.h) return;
+      size = now;
+      if (!framed.current || moved.current || !now.w || !now.h) return;
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => reframe.current(0));
+    });
+    seen.observe(box);
+    return () => {
+      cancelAnimationFrame(frame);
+      seen.disconnect();
+    };
+  }, []);
 
   return (
     <div ref={wrap} className={cx(p.canvas, c.canvas)} data-ready={laid ? 'true' : 'false'}>
@@ -486,12 +513,16 @@ function Canvas({ view, keys, selected, onSelect, onStart, startable }: PlanCanv
         onNodeMouseEnter={(_e, n) => (n.type === 'task' ? setHot(n.id) : undefined)}
         onNodeMouseLeave={(_e, n) => (n.type === 'task' ? setHot((h) => (h === n.id ? undefined : h)) : undefined)}
         onPaneClick={() => onSelect(undefined)}
+        // Only a move you made (a code move has no event) keeps the view through a resize.
+        onMoveStart={(e) => {
+          if (e) moved.current = true;
+        }}
         proOptions={{ hideAttribution: false }}
       >
         <Background variant={BackgroundVariant.Dots} gap={20} size={1} className={p.dots} />
         <Panel position="bottom-left" className={p.zoom}>
-          <IconButton size="small" icon="minus" label="Zoom Out" onClick={() => void flow.zoomOut({ duration: 200 })} />
-          <IconButton size="small" icon="plus" label="Zoom In" onClick={() => void flow.zoomIn({ duration: 200 })} />
+          <IconButton size="small" icon="minus" label="Zoom Out" onClick={() => ((moved.current = true), void flow.zoomOut({ duration: 200 }))} />
+          <IconButton size="small" icon="plus" label="Zoom In" onClick={() => ((moved.current = true), void flow.zoomIn({ duration: 200 }))} />
           <IconButton size="small" icon="outline" label="Fit to View" onClick={() => fit(350)} />
         </Panel>
       </ReactFlow>

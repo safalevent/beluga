@@ -111,7 +111,7 @@ export function SoundSettings({ n, save, test }: SoundSettingsProps) {
       )}
       {test}
       <SoundPicker key={editing} value={value} volume={volume} made={n.madeSounds} onPick={pick} onKeep={keep} {...(editing === 'all' ? {} : { kindLabel: GROUP_LABELS[editing] })} />
-      <Row label="Volume" detail="For Beluga’s own sounds (8-bit and generated). Mac sounds play at your alert volume.">
+      <Row label="Volume" detail={/* computer-wording: mac (Mac sounds only on a Mac) */ `For Beluga’s own sounds (8-bit and generated).${keyPlatform() === 'mac' ? ' Mac sounds play at your alert volume.' : ''}`}>
         <input
           className={st.slider}
           aria-label="Volume of Beluga’s sounds"

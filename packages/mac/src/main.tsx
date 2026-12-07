@@ -22,6 +22,7 @@ import { connectNote, connectTitle, connectViewOf } from './lib/connect-model.js
 import { UpdateLayer } from './dialogs/UpdateSheet.js';
 import { FolderBrowserHost } from './dialogs/FolderBrowser.js';
 import { PartBoundary } from './lib/part-boundary.js';
+import { WindowControls } from './layout/WindowControls.js';
 import s from './layout/Shell.module.css';
 import './styles/tokens.css';
 import './styles/base.css';
@@ -98,6 +99,8 @@ function Root() {
           {view === 'slow' && error ? <span className={s.connectWhy}>{brandText(error)}</span> : null}
           {view === 'slow' ? <Button onClick={() => setAttempt((n) => n + 1)}>Try again</Button> : null}
         </div>
+        {/* Windows: the window can still be closed while Beluga starts (it has no title bar there). */}
+        <WindowControls />
       </div>
     );
   }
@@ -124,6 +127,7 @@ function WindowBroken({ error }: { error: Error }) {
         <span>Reloading the window brings it back. Your agents and terminals keep running, and Report a Problem in Settings › About includes what happened.</span>
         <Button onClick={() => location.reload()}>Reload Window</Button>
       </div>
+      <WindowControls />
     </div>
   );
 }

@@ -62,7 +62,7 @@ export default function Need() {
                   }}
                 />
               ) : null}
-              {on ? null : <Row first={!always && !opens} Icon={Monitor} tone="plain" label="Open on your Mac" onPress={() => (void openOnMac(n.topic ? { topic: n.topic } : { need: n.id }), close())} chevron={false} />}
+              {on ? null : <Row first={!always && !opens} Icon={Monitor} tone="plain" label={`Open on ${w.your}`} onPress={() => (void openOnMac(n.topic ? { topic: n.topic } : { need: n.id }), close())} chevron={false} />}
               <Row Icon={EyeOff} tone="plain" label="Dismiss" sub={`Off your lists, here and on ${w.your}, without answering`} onPress={() => (store.dismiss(n), close())} chevron={false} />
             </Card>
             {n.answer?.text ? (

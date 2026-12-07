@@ -1,6 +1,6 @@
 import { type CombineResult, type MergeResult, isAncestor, tryGit } from '../../workspaces/git.js';
 import { originRepo } from '../../workspaces/github.js';
-import { createPr, explainMergeError, findPr, hasGh, mergePr, pushForPr } from '../../workspaces/pr.js';
+import { createPr, explainMergeError, findPr, hasGh, mergePr, prStep, pushForPr } from '../../workspaces/pr.js';
 import type { PlanPr } from './model.js';
 import { plasticPlanGit } from './plan-plastic.js';
 import type { WorkspaceController } from '../workspace-controller.js';
@@ -29,6 +29,8 @@ export interface PlanGit {
   push(projectId: string, branch: string): Promise<void>;
   /** Merge it now, or (auto) once its checks and reviews pass. Throws gh's error. */
   mergePr(projectId: string, number: number, opts?: { readonly auto?: boolean }): Promise<void>;
+  /** Mark a draft pull request ready for review (gh pr ready), so it can merge. Throws gh's error. */
+  markReady?(projectId: string, number: number): Promise<void>;
   /** Merge the branch into the project's main folder (on main). */
   mergeLocal(projectId: string, branch: string): Promise<MergeResult>;
   /** Of `branches`, those that are there and not in `into`: work a milestone would pass without. */
@@ -93,6 +95,12 @@ function gitPlanGit(controller: WorkspaceController): PlanGit {
       // GitHub's no, in plain words (a review is required, it conflicts…).
       await mergePr(root(projectId), number, { method: 'merge', ...(opts?.auto ? { auto: true } : {}) }).catch((err: unknown) => {
         throw new Error(explainMergeError(err instanceof Error ? err.message : String(err), 'merge').message);
+      });
+    },
+    markReady: async (projectId, number) => {
+      if (!(await hasGh())) throw new Error('Marking it ready on GitHub needs the GitHub CLI (gh), signed in');
+      await prStep(root(projectId), number, 'ready').catch((err: unknown) => {
+        throw new Error(`GitHub didn’t mark #${number} ready for review: ${(err instanceof Error ? err.message : String(err)).split('\n')[0]}`);
       });
     },
     mergeLocal: (projectId, branch) => m.mergeBranchIntoMain(projectId, branch),

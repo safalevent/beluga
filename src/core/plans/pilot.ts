@@ -1690,7 +1690,7 @@ export class PlanPilot {
 
   /**
    * Merge the plan's pull request on GitHub, as a worktree's is: GitHub asked first (what's saved can
-   * be minutes old), the branch pushed (nothing merged here is left out), then merged now or (auto)
+   * be minutes old), the branch pushed (nothing merged here is left out), a draft marked ready, then merged now or (auto)
    * once its checks and reviews pass. GitHub's no comes back in plain words.
    */
   async mergePr(planId: string, opts: { readonly auto?: boolean } = {}): Promise<Plan> {
@@ -1729,6 +1729,8 @@ export class PlanPilot {
     } catch (err) {
       throw new Error(`Couldn’t push ${branch} to GitHub, so #${pr.number} isn’t merged (it would leave work out): ${(err instanceof Error ? err.message : String(err)).split('\n')[0]}`);
     }
+    // A draft can't merge: marked ready here first, so you never go to GitHub for it.
+    if (pr.draft && git.markReady) await git.markReady(project, pr.number);
     try {
       await git.mergePr(project, pr.number, opts.auto ? { auto: true } : {});
     } catch (err) {

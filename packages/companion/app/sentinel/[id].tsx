@@ -236,7 +236,7 @@ export default function SentinelPage() {
         options={[
           { Icon: Power, label: 'Turn On', sub: s?.sentence, tone: 'mint', hidden: !s?.paused, onPress: () => pause(false) },
           { Icon: CirclePause, label: 'Pause', sub: 'Nothing runs until you turn it on', tone: 'butter', hidden: !s || s.paused, onPress: () => pause(true) },
-          { Icon: Monitor, label: 'Open on your Mac', sub: 'Its steps, properties and history', tone: 'plain', onPress: () => void openOnMac({ topic }) },
+          { Icon: Monitor, label: `Open on ${w.your}`, sub: 'Its steps, properties and history', tone: 'plain', onPress: () => void openOnMac({ topic }) },
         ]}
       />
     </Screen>
