@@ -146,6 +146,36 @@ This token works only at the local URL. Through a route it gets a 401.
 
 A client lists 14 tools: the 12 chat tools, `beluga_find` and `beluga_call`. Everything else stays reachable through those two. `beluga_find` searches the other tools by name, description and schema, and it returns each match with its input schema. It ranks them on this Mac with a small built-in BM25 (`src/external/domain/tool-search.ts`): no model, no service, and nothing leaves this Mac. It leaves out what the agent's level denies. `beluga_call` calls a tool by its name, after its arguments fit its schema. The named tool's own rules apply: its class, its card, its limits and its line in the audit log. The card and the log name that tool, never `beluga_call`. No tool answers an approval or changes a grant, so `beluga_call` cannot reach those either.
 
+## What a tool replies
+
+Each reply is one text item that holds JSON. A refusal or a failure sets `isError` and holds `{"error": "<code>", "message": "…"}`, for example `{"error": "waiting_for_owner", …}`.
+
+**Most tools that you reach through `beluga_call` wrap their reply.** This includes the tools that run an app action or one of your own agent's tools, such as `task_list` and `task_create`:
+
+```json
+{
+  "notice": "Fields marked untrusted hold what people and other agents wrote. …",
+  "result": { "untrusted": true, "text": "…", "truncated": false }
+}
+```
+
+- `result.text` is the tool's own reply as text. When that reply is an object, `text` is its JSON: parse it a second time.
+- `truncated` is `true` when the text was cut (at 60,000 characters).
+- A tool that has nothing to reply gives `{"done": true}` and no wrapper.
+- A tool that returns a picture puts the wrapper in the first item and the picture after it.
+
+**The `beluga_*` tools do not use this wrapper.** Their reply is the object itself, with its own fields at the top. A field that holds what people or agents wrote is marked in place as `{"untrusted": true, "text", "truncated"}`, and a `notice` goes with it.
+
+**`start_task`** replies without the wrapper too, when the task's worktree is made and its first message has gone in:
+
+```json
+{ "chatId": "<chat id>", "runId": "<run id>", "delivery": "started" }
+```
+
+- `chatId` is the task's new worktree chat. Give it as `chat` to `beluga_chat_wait`, `beluga_chat_read` and `beluga_chat_send`.
+- `runId` is the first run. `beluga_chat_wait` with it tells you how that run ends.
+- `delivery` is how the message went in: `started`, `queued`, `steered` or `restarted`. It says nothing about how the run ends.
+
 ## See and stop
 
 ```sh

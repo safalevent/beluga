@@ -34,7 +34,9 @@ function setup(opts: { readonly autoTasks?: boolean; readonly describeProject?: 
       listeners.push(l);
       return () => undefined;
     },
-    newWorktree: async (projectId: string, name: string) => {
+    newWorktree: async (projectId: string, name: string, o: { base?: string; failed?: (why: string) => void } = {}) => {
+      // As the real one: a base that isn't there toasts why, tells `failed`, and makes nothing.
+      if (o.base === 'gone') return void o.failed?.("There's no branch called gone");
       const w = ws(`w${++n}`, projectId, name);
       open(w);
       return w;
@@ -274,6 +276,14 @@ describe('starting a task’s worktree', () => {
     expect(board.need(bare.key)).toMatchObject({ status: 'in_progress' });
     expect(board.need(bare.key).assignee).toBeUndefined();
     expect(asked).toHaveLength(1);
+  });
+
+  it('a worktree that can’t be made says why in the error, for callers that can’t see the toast (B2-50)', async () => {
+    const { board, work } = setup();
+    const t = board.create({ projectId: 'api', title: 'Refund endpoint' }, work.me());
+    await expect(work.start(t.key, { base: 'gone' })).rejects.toThrow("Couldn’t create the worktree: There's no branch called gone");
+    await expect(work.startShared([t.key], 'shared', { base: 'gone' })).rejects.toThrow(/: There's no branch called gone/);
+    expect(board.need(t.key).worktrees).toEqual([]);
   });
 
   it('a canceled or archived task isn’t started; one a live worktree carries goes there instead', async () => {

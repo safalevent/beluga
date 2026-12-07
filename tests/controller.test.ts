@@ -279,13 +279,16 @@ describe('WorkspaceController', () => {
     expect(screen.getState().view).toMatchObject({ kind: 'workspace', id: ws.id });
 
     // It can't be made: the row goes again, its page with it, and the toast says why.
-    const failing = ctl.newWorktree(projectId(), 'nope', { base: 'origin/no-such-branch' });
+    let why = '';
+    const failing = ctl.newWorktree(projectId(), 'nope', { base: 'origin/no-such-branch', failed: (w) => (why = w) });
     const ghost = store.getState().projects.find((p) => p.root)!.workspaces.find((w) => w.name === 'nope')!;
     expect(ghost.pending).toBe(true);
     expect(await failing).toBeUndefined();
     expect(store.getState().projects.find((p) => p.root)!.workspaces.some((w) => w.name === 'nope')).toBe(false);
     expect(screen.getState().view.kind).not.toBe('workspace');
     expect(toasts.at(-1)).toMatch(/^Couldn't create the worktree: There's no branch called origin\/no-such-branch/);
+    // The caller is told the same reason (B2-50: an MCP start_task can't see the toast).
+    expect(why).toMatch(/^There's no branch called origin\/no-such-branch/);
   });
 
   it('says the fork was made after what was said before it, said in the same millisecond too', async () => {

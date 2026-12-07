@@ -964,7 +964,7 @@ export class WorkspaceController {
    * `back`: what failing put back as it was (shown after why). `later`: shown at once and every
    * project re-read in the background (something just made is listed already: see manager.adopt).
    */
-  private async act<T>(label: string, fn: () => Promise<T>, back?: string, opts: { readonly later?: boolean } = {}): Promise<T | undefined> {
+  private async act<T>(label: string, fn: () => Promise<T>, back?: string, opts: { readonly later?: boolean; /** Told why it failed (the toast says it too), for a caller that reports it elsewhere. */ readonly failed?: (why: string) => void } = {}): Promise<T | undefined> {
     try {
       const result = await fn();
       if (opts.later) {
@@ -975,6 +975,7 @@ export class WorkspaceController {
     } catch (err) {
       const why = errorText(err);
       this.deps.toast(`${label}: ${why}${back ? `${/[.!?]$/.test(why) ? '' : '.'} ${back}` : ''}`, 'error');
+      opts.failed?.(why);
       return undefined;
     }
   }
@@ -989,7 +990,8 @@ export class WorkspaceController {
   /** `agent`: the agent it runs (unset: your default). */
   /** `id`: the id it gets (from newWorktreeId), else a fresh one. */
   /** `copy`: make it a full or an instant copy (unset: the project's choice, BLG-1051). */
-  async newWorktree(projectId: string, name: string, opts: { base?: string; quiet?: boolean; agent?: AgentRef; id?: string; thread?: ThreadRecord; land?: boolean; copy?: CopyKind } = {}): Promise<Workspace | undefined> {
+  /** `failed`: told why it couldn't be made (the toast says it too). */
+  async newWorktree(projectId: string, name: string, opts: { base?: string; quiet?: boolean; agent?: AgentRef; id?: string; thread?: ThreadRecord; land?: boolean; copy?: CopyKind; failed?: (why: string) => void } = {}): Promise<Workspace | undefined> {
     const project = this.deps.manager.list.find((p) => p.root !== '' && (p.id === projectId || p.root === projectId));
     const id = opts.id ?? this.deps.manager.newWorktreeId();
     if (project) {
@@ -997,7 +999,7 @@ export class WorkspaceController {
       this.publish();
       if (!opts.quiet) this.deps.intend({ type: 'navigate', view: { kind: 'workspace', id, tab: 'chat' } });
     }
-    const ws = await this.act("Couldn't create the worktree", () => this.deps.manager.createWorktree(projectId, name, opts.base, { id, ...(opts.agent ? { agent: opts.agent } : {}), ...(opts.thread ? { thread: opts.thread } : {}), ...(opts.land ? { landOnBase: true } : {}), ...(opts.copy ? { copy: opts.copy } : {}) }), undefined, { later: true });
+    const ws = await this.act("Couldn't create the worktree", () => this.deps.manager.createWorktree(projectId, name, opts.base, { id, ...(opts.agent ? { agent: opts.agent } : {}), ...(opts.thread ? { thread: opts.thread } : {}), ...(opts.land ? { landOnBase: true } : {}), ...(opts.copy ? { copy: opts.copy } : {}) }), undefined, { later: true, ...(opts.failed ? { failed: opts.failed } : {}) });
     const shown = this.ahead.making.delete(id);
     this.publish();
     if (ws) {

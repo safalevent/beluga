@@ -8,8 +8,6 @@
   width: var(--window-controls-w);
   /* As tall as the strip under them: the panel's tabs (--tab-h in styles/dock.css)… */
   height: 36px;
-  /* They sit over drag regions, and WebView2 hands a click there to the title bar, not the button. */
-  -webkit-app-region: no-drag;
 }
 /* …or the toolbar, while the panel is closed. */
 :global(:root:has([data-panel='closed'])) .controls {
