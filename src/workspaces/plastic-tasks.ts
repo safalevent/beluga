@@ -820,11 +820,30 @@ export const NOT_MERGED = /^Not merged file/m;
  * would stop and wait on it): those go through the Plastic client or your agent.
  */
 export async function updateMainFolder(cm: CmRunner, root: string): Promise<UpdateOutcome> {
-  const upstream = 'Plastic';
+  const out = await followBranch(cm, root);
+  const upstream = `Plastic ${out.branch ?? ''}`;
+  if (out.kind === 'updated') return { kind: 'updated', branch: out.branch!, upstream, commits: 0 };
+  if (out.kind === 'up_to_date') return { kind: 'up_to_date', branch: out.branch!, upstream, ahead: 0 };
+  return { kind: 'failed', message: out.message };
+}
+
+/** What happened to the main folder after a merge on Plastic. */
+export interface MainFolderUpdate {
+  readonly kind: 'updated' | 'up_to_date' | 'skipped' | 'failed';
+  readonly message: string;
+}
+
+/**
+ * `cm update` in the main folder, your changes left in place; `into`: only while it's on that branch.
+ * Skipped while it's on a changeset or another branch, or when a file you changed also changed on
+ * the server (cm would stop and wait on it).
+ */
+export async function followBranch(cm: CmRunner, root: string, into?: string): Promise<MainFolderUpdate & { readonly branch?: string }> {
   try {
     const head = await headOf(cm, root);
-    if (!head.branch) return { kind: 'failed', message: ON_CHANGESET };
-    if (head.atHead) return { kind: 'up_to_date', branch: head.branch, upstream: `${upstream} ${head.branch}`, ahead: 0 };
+    if (!head.branch) return { kind: 'skipped', message: ON_CHANGESET };
+    if (into !== undefined && head.branch !== into) return { kind: 'skipped', message: `The main folder is on ${head.branch}, not ${into}, so it stays as it is` };
+    if (head.atHead) return { kind: 'up_to_date', branch: head.branch, message: `The main folder already has the latest ${head.branch}` };
     // Files Plastic never had can't overlap; the rest only matter when the update brings them too.
     const mine = (await pendingFiles(cm, root)).filter((f) => f.state !== 'untracked');
     if (mine.length) {
@@ -832,14 +851,14 @@ export async function updateMainFolder(cm: CmRunner, root: string): Promise<Upda
         (await cm(root, ['diff', `cs:${head.changeset ?? 0}`, `br:${head.branch}`, '--format={path}'])).split(/\r?\n/).map((l) => l.trim().replace(/^"|"$/g, '').replace(/\\/g, '/').replace(/^\//, '')).filter(Boolean),
       );
       const both = mine.filter((f) => incoming.has(f.path));
-      if (both.length) return { kind: 'failed', message: `Plastic has newer versions of ${both.length === 1 ? 'a file' : `${both.length} files`} you changed here (${both.slice(0, 3).map((f) => f.path).join(', ')}${both.length > 3 ? '…' : ''}). Check in or undo ${both.length === 1 ? 'it' : 'them'} in Plastic, or let your agent handle it` };
+      if (both.length) return { kind: 'skipped', branch: head.branch, message: `Plastic has newer versions of ${both.length === 1 ? 'a file' : `${both.length} files`} you changed here (${both.slice(0, 3).map((f) => f.path).join(', ')}${both.length > 3 ? '…' : ''}). Check in or undo ${both.length === 1 ? 'it' : 'them'} in Plastic, or let your agent handle it` };
     }
     const out = await cm(root, ['update'], undefined, { stopOn: NOT_MERGED, timeoutMs: MERGE_MS });
     if (NOT_MERGED.test(out)) {
       const file = /^Not merged file[^:]*:\s*(.+)$/m.exec(out)?.[1]?.trim();
-      return { kind: 'failed', message: `Plastic stopped at ${file ? path.basename(file) : 'a file'}, changed here and on the server: finish the update in the Plastic client` };
+      return { kind: 'failed', branch: head.branch, message: `Plastic stopped at ${file ? path.basename(file) : 'a file'}, changed here and on the server: finish the update in the Plastic client` };
     }
-    return { kind: 'updated', branch: head.branch, upstream: `${upstream} ${head.branch}`, commits: 0 };
+    return { kind: 'updated', branch: head.branch, message: `The main folder now has the latest ${head.branch}` };
   } catch (err) {
     return { kind: 'failed', message: `Couldn’t update from Plastic: ${lastLine(errText(err))}` };
   }

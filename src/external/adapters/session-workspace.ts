@@ -43,7 +43,7 @@ export function sessionWorkspace(session: Session): WorkspacePort {
     merge: async (id) => {
       const result = await controller().merge(id);
       if (!result) return undefined;
-      return result.ok ? { merged: true } : { merged: false, reason: result.reason, files: result.files };
+      return result.ok ? { merged: true, ...(result.mainFolder ? { mainFolder: result.mainFolder } : {}) } : { merged: false, reason: result.reason, files: result.files };
     },
     mac: () => (assistantOf(session) ?? missing(ASSISTANT_TITLE)).tools(),
     phone: () => companionOf(session)?.control.toolsFor()?.tools,

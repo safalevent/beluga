@@ -147,7 +147,7 @@ export function workspaceTools(reads: ChatRead, port: WorkspacePort, control: Ch
     },
     {
       name: 'merge_worktree',
-      description: 'Merge a worktree\'s branch into its project\'s main folder. A person is asked, at Full once per project if they choose Always. The result says merged, or why not: dirty, conflict or wrong_branch.',
+      description: 'Merge a worktree\'s branch into its project\'s main folder. A person is asked, at Full once per project if they choose Always. The result says merged, or why not: dirty, conflict or wrong_branch. On Plastic, mainFolder says what the main folder did after the merge: updated, up_to_date, skipped or failed, with a message.',
       inputSchema: { worktree: z.string().max(300).describe('Its id, from list_work.') },
       resolve: (args, grant) => worktreeTarget(args.worktree, grant, 'open', true),
       run: async (args) => {

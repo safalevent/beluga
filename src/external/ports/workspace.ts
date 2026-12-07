@@ -15,7 +15,7 @@ export interface WorktreeRef {
   readonly kind: 'worktree' | 'chat';
 }
 
-export type MergeOutcome = { readonly merged: true } | { readonly merged: false; readonly reason: string; readonly files: readonly string[] };
+export type MergeOutcome = { readonly merged: true; readonly mainFolder?: { readonly kind: string; readonly message: string } } | { readonly merged: false; readonly reason: string; readonly files: readonly string[] };
 
 export interface WorkspacePort {
   /** A worktree or a chat, archived or not. Never a main folder. */

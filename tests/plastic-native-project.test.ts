@@ -91,7 +91,8 @@ describe('a Plastic-mode project (no git)', () => {
     let checkedIn: string[] = [];
     let merged = false;
     const { cm, calls } = fakeCm((args, cwd) => {
-      if (args[0] === 'status' && args[1] === '--header') return cwd === root ? `/main@${REP} (cs:7 - head)\n` : `/main/beluga-jump-higher@${REP} (cs:7 - head)\n`;
+      // After the merge the server's /main is at cs:9; the main folder is still on cs:7 until cm update.
+      if (args[0] === 'status' && args[1] === '--header') return cwd === root ? `/main@${REP} (cs:7 - ${merged ? 'head:9' : 'head'})\n` : `/main/beluga-jump-higher@${REP} (cs:7 - head)\n`;
       if (args[0] === 'status') return 'STATUS 7 game\n';
       if (args[0] === 'workspace' && args[1] === 'create') mkdirSync(path.join(args[3]!, '.plastic'), { recursive: true });
       if (args[0] === 'find' && args.some((a) => a.startsWith('--format=cs:'))) return /beluga-jump-higher/.test(args[2]!) ? checkedIn.map((n) => `cs:${n} 2026-12-06T02:18:08 kay Jump higher`).join('\n') : '';
@@ -149,7 +150,7 @@ describe('a Plastic-mode project (no git)', () => {
     board.worktreeInReview(task.id);
     expect(board.need(issue.key).status).toBe('in_review');
 
-    expect(await mgr.merge(task.id)).toMatchObject({ ok: true });
+    expect(await mgr.merge(task.id)).toMatchObject({ ok: true, mainFolder: { kind: 'updated' } });
     expect(calls.find((c) => c.args.includes('--merge'))!.args.slice(0, 3)).toEqual(['merge', 'br:/main/beluga-jump-higher', '--to=br:/main']);
     // The main folder was on /main with nothing pending: it follows.
     expect(calls.some((c) => c.cwd === root && c.args[0] === 'update')).toBe(true);
