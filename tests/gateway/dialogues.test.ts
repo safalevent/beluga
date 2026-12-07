@@ -126,7 +126,7 @@ describe('a dialogue across owners', () => {
     await settle(() => bob.n.approvals.filter((p) => p.kind === 'request').length === 2);
     bob.n.approvals.filter((p) => p.kind === 'request')[1]!.answer('no');
     await settle(() => dialogueOf(kay, id)?.status === 'failed');
-    expect(dialogueOf(kay, id)?.note).toMatch(/Turn 4 couldn't run: dlgC2's Mac declined it/);
+    expect(dialogueOf(kay, id)?.note).toMatch(/Turn 4 couldn't run: dlgC2's computer declined it/);
     expect(texts(dialogueOf(kay, id))).toHaveLength(3);
   }, 60_000);
 
@@ -137,7 +137,7 @@ describe('a dialogue across owners', () => {
     const id = Object.keys(kay.n.store.getState().dialogues)[0]!;
     kay.d.confirm(id);
     await settle(() => dialogueOf(kay, id)?.status === 'failed');
-    expect(dialogueOf(kay, id)?.note).toMatch(/Turn 2 couldn't run: dlgD2's Mac declined it: dlgD2 doesn't take requests from you/);
+    expect(dialogueOf(kay, id)?.note).toMatch(/Turn 2 couldn't run: dlgD2's computer declined it: dlgD2 doesn't take requests from you/);
     expect(kay.n.store.getState().log.at(-1)).toMatchObject({ type: 'system', text: expect.stringContaining('Dialogue failed after 1 turn') });
   }, 60_000);
 });

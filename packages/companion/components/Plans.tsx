@@ -2,7 +2,7 @@ import { router } from 'expo-router';
 import { ChevronRight, Workflow } from 'lucide-react-native';
 import { View } from 'react-native';
 import Animated, { FadeIn } from 'react-native-reanimated';
-import { useView } from '../lib/hooks';
+import { useView, useComputerWords } from '../lib/hooks';
 import type { PlansView } from '../lib/link/protocol';
 import { color } from '../lib/theme';
 import { Card, IconBadge, Press, T, toneInk, toneOf } from './ui';
@@ -11,6 +11,7 @@ const STATE: Record<string, string> = { running: 'Running', done: 'Done', draft:
 
 /** The plans, as cards with their progress (Work › Plans, and /plans). */
 export function PlansList() {
+  const w = useComputerWords();
   const plans = useView<PlansView>('plans');
   const list = plans?.data.plans ?? [];
   if (!plans) return <T v="callout" style={{ paddingHorizontal: 20 }}>Loading plans…</T>;
@@ -19,7 +20,7 @@ export function PlansList() {
       <Card style={{ marginHorizontal: 16, padding: 18 }}>
         <T v="heading">No plans yet</T>
         <T v="callout" style={{ marginTop: 4 }}>
-          Plans are made on your Mac.
+          Plans are made on {w.your}.
         </T>
       </Card>
     );

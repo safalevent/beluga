@@ -620,7 +620,7 @@ export class Sentinels {
   webhookUrl(ref: string): WebhookAddress {
     const s = this.need(ref);
     if (s.trigger.kind !== 'webhook') throw new Error(`“${s.name}” doesn’t start from a webhook`);
-    if (!this.triggers) return { why: 'Webhooks need the Beluga app for Mac' };
+    if (!this.triggers) return { why: 'Webhooks need the Beluga desktop app' };
     const secret = this.ensureSecret(s);
     const signing = this.signingSecrets[s.id];
     const signingSecret = signing ? { signingSecret: signing } : {};

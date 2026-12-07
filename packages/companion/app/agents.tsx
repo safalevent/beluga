@@ -1,3 +1,4 @@
+import { useComputerWords } from '../lib/hooks';
 import { useFocusEffect } from 'expo-router';
 import { Cable } from 'lucide-react-native';
 import { useCallback, useState } from 'react';
@@ -38,6 +39,7 @@ const SHOWN: ReadonlyArray<{ key: Kind | 'all'; label: string }> = [
 
 /** Settings › External agents (BLG-122): who holds a grant, stopping or revoking them, and what they did with who decided. */
 export default function Agents() {
+  const w = useComputerWords();
   const { scrolled, onScroll } = useScrolled();
   const insets = useSafeAreaInsets();
   const [agents, setAgents] = useState<readonly Agent[]>([]);
@@ -57,7 +59,7 @@ export default function Agents() {
         store.toast({ text: done, tone: 'ok' });
         look(shown);
       },
-      (err: unknown) => store.toast({ text: err instanceof Error ? err.message : 'It did not reach your Mac.', tone: 'error' }),
+      (err: unknown) => store.toast({ text: err instanceof Error ? err.message : `It did not reach ${w.your}.`, tone: 'error' }),
     );
   };
 
@@ -68,7 +70,7 @@ export default function Agents() {
         {agents.length ? <Button label="Stop all agents" onPress={() => act(calls.externalStopAll(), 'Stopped')} /> : <T v="caption">No external agent holds a grant.</T>}
         {agents.map((a) => (
           <Card key={a.id} style={{ gap: 10 }}>
-            <Row first Icon={Cable} tone="lavender" label={a.name} sub={`${a.suspendedAt === undefined ? '' : 'Suspended · '}${a.route === 'remote' && a.level === 'full' ? '⚠ Full trust from outside this Mac' : (LEVEL_WORDS[a.level] ?? a.level)}`} chevron={false} />
+            <Row first Icon={Cable} tone="lavender" label={a.name} sub={`${a.suspendedAt === undefined ? '' : 'Suspended · '}${a.route === 'remote' && a.level === 'full' ? `⚠ Full trust from outside ${w.this}` : (LEVEL_WORDS[a.level] ?? a.level)}`} chevron={false} />
             <View style={{ flexDirection: 'row', gap: 8, padding: 12, paddingTop: 0 }}>
               <Button flex={1} quiet label="Stop" onPress={() => act(calls.externalStop(a.id, a.name), `Stopped ${a.name}`)} />
               <Button flex={1} quiet label="Revoke" onPress={() => act(calls.externalRevoke(a.id, a.name), `Revoked ${a.name}`)} />

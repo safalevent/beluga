@@ -1,7 +1,7 @@
-import { execFile } from 'node:child_process';
 import { existsSync, realpathSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { runBounded } from './bounded-run.js';
 
 /**
  * A worktree's Docker containers (BLG-1173): the ones started from its folder, so deleting or archiving
@@ -106,10 +106,8 @@ function dockerBin(): string | undefined {
 function docker(args: readonly string[], ms: number): Promise<{ ok: boolean; out: string }> {
   const bin = dockerBin();
   if (!bin) return Promise.resolve({ ok: false, out: '' });
-  return new Promise((resolve) => {
-    const child = execFile(bin, [...args], { encoding: 'utf8', timeout: ms, maxBuffer: 64 * 1024 * 1024 }, (err, out) => resolve({ ok: !err, out: out ?? '' }));
-    child.stdin?.end();
-  });
+  // Docker Desktop half-started can hold a call open past any signal: answer by the deadline anyway.
+  return runBounded(bin, args, ms);
 }
 
 /** A folder's containers now, running or stopped (none when Docker isn't there or doesn't answer). */

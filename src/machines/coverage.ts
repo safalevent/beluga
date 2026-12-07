@@ -22,6 +22,7 @@ export const MACHINE: Record<Method, MachineSide> = {
   'session.copyLastAnswer': 'drive',
   'session.copyText': 'drive',
   'session.setPrefs': 'drive',
+  'session.heavyWork': 'drive',
   'session.setPlanMode': 'drive',
   'session.setAutopilot': 'drive',
   'session.setBuildWith': 'drive',

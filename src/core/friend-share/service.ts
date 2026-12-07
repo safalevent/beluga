@@ -776,7 +776,7 @@ export class FriendShares implements FriendSharing {
       }
     }
     // Shared a worktree at a time: their Mac only sends what they chose to share.
-    if (!rec.whole) return this.setCopy(owner, id, { state: 'failed', error: `${bareUrl(rec.url)} couldn’t be cloned here (it may be private, or you don’t have access). Ask ${rec.ownerName} to share the whole project, and it’s copied from their Mac` });
+    if (!rec.whole) return this.setCopy(owner, id, { state: 'failed', error: `${bareUrl(rec.url)} couldn’t be cloned here (it may be private, or you don’t have access). Ask ${rec.ownerName} to share the whole project, and it’s copied from their computer` });
     const why = cannotTake(rec.ownerName, this.opts.mesh.belugaOf(owner), 'share.copy', this.opts.mesh.isLinked(owner));
     if (why) return this.setCopy(owner, id, { state: 'failed', error: why });
     this.courier.send(owner, { k: 'copy_request', id }, { reliable: true });
@@ -977,7 +977,7 @@ export class FriendShares implements FriendSharing {
       this.courier.send(from, { k: 'fork_ready', ws: wsId, share, size, files: meta.changed + meta.scratch + carried }, { reliable: true });
       const what = [meta.changed ? `${meta.changed} uncommitted ${meta.changed === 1 ? 'file' : 'files'}` : '', meta.scratch ? 'Scratch' : '', ...carriedWords(meta.carried), 'the conversation'].filter(Boolean).join(', ');
       const left = leftWords(meta.carried, true);
-      this.dispatch({ type: 'system', channel: `ws:${wsId}`, text: `${name} forked this worktree to their Mac (its commits, ${what}). This one stays as it is.${left ? ` Stayed here: ${left}. Share › What Forks Bring picks what goes.` : ''}` });
+      this.dispatch({ type: 'system', channel: `ws:${wsId}`, text: `${name} forked this worktree to their computer (its commits, ${what}). This one stays as it is.${left ? ` Stayed here: ${left}. Share › What Forks Bring picks what goes.` : ''}` });
     } catch (err) {
       void fs.rm(dir, { recursive: true, force: true });
       fail(errorText(err));

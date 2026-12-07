@@ -409,8 +409,11 @@ export class TaskSync {
 
   /**
    * A linked task takes its issue's number there (RAT-163 here as in Linear; its old key stays an
-   * alias, so links to it still open it). A task here holding that number and not linked to it
-   * makes way for it. Only on the repo's own board (a board of several repos numbers its own way).
+   * alias, so links to it still open it), but only when that key is free: no other task here has
+   * it now or had it before. Matching keys is nice to have; a key that once named one task and
+   * then names another (an old "@RAT-163" in a chat opening the wrong task) is a bug. So a task here
+   * never makes way: the linked one keeps its own key, and its tracker key shows on its page.
+   * Only on the repo's own board (a board of several repos numbers its own way).
    */
   private matchKeys(projectId: string, e: Entry): void {
     const board = this.deps.board;
@@ -419,11 +422,7 @@ export class TaskSync {
       if (issue.projectId !== projectId || boardOf(issue) !== projectId || issue.link?.provider !== e.provider) continue;
       const n = trackerNumber(issue.link.key);
       if (!n || issue.key === `${prefix}-${n}`) continue;
-      const holder = board.holderOf(issue.id, n);
-      // Two linked to the same number there (an issue moved between teams, not synced again yet): left as they are.
-      if (holder?.link?.provider === e.provider && trackerNumber(holder.link.key) === n) continue;
-      if (holder) board.renumber(holder.id, board.nextNumber(holder.id));
-      board.renumber(issue.id, n);
+      if (board.numberFree(issue.id, n)) board.renumber(issue.id, n);
     }
   }
 
@@ -557,6 +556,8 @@ export class TaskSync {
         labels: remote.labels,
         ...(remote.estimate ? { estimate: Math.max(1, Math.round(remote.estimate)) } : {}),
         ...(remote.due ? { due: remote.due } : {}),
+        // Its number there when that key is free here (on the repo's own board), so it never has another first.
+        ...(trackerNumber(remote.key) && this.deps.board.keysFor(projectId).prefix === e.teamKey ? { number: trackerNumber(remote.key)! } : {}),
         brief: markdownToBrief(remote.description),
       },
       by,

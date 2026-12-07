@@ -332,6 +332,6 @@ export const attachEarnings = (session: object, service: StripeEarnings): void =
 /** The earnings service of this session, or a clear error where there's none (no daemon running it, e.g. tests). */
 export function earningsOf(session: object): StripeEarnings {
   const service = services.get(session);
-  if (!service) throw new Error('Earnings from Stripe live in the Beluga app for Mac (its daemon).');
+  if (!service) throw new Error('Earnings from Stripe live in the Beluga desktop app (its daemon).');
   return service;
 }

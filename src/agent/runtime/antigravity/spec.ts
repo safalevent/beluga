@@ -1,9 +1,10 @@
 import path from 'node:path';
 import type { AcpAgentSpec } from '../acp/spec.js';
+import { COMPUTER_WORD } from '../../../shared/assistant.js';
 
 export const AGY_MISSING = 'Install the Antigravity CLI: curl -fsSL https://antigravity.google/cli/install.sh | bash';
 export const AGY_SIGN_IN = 'Run agy in Terminal once to sign in with your Google account';
-export const AGY_MISSING_WORDS = (where = process.platform === 'darwin' ? 'Mac' : 'computer'): string => `The Antigravity CLI isn’t installed on this ${where}. Install it (curl -fsSL https://antigravity.google/cli/install.sh | bash), then try again.`;
+export const AGY_MISSING_WORDS = (where = COMPUTER_WORD): string => `The Antigravity CLI isn’t installed on this ${where}. Install it (curl -fsSL https://antigravity.google/cli/install.sh | bash), then try again.`;
 
 /**
  * Antigravity as an ACP agent: the Antigravity CLI's own ACP server (`agy acp`), signed in with

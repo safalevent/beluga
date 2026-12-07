@@ -1,5 +1,6 @@
+import { useComputerWords } from '../lib/hooks';
 import { router } from 'expo-router';
-import { Archive as ArchiveIcon, ArrowRight, Check, CircleAlert, Clock, FileWarning, GitBranch, GitCommitHorizontal, GitMerge, GitPullRequest, Info, type LucideIcon, RefreshCw, Sparkles, Trash2, TriangleAlert, Upload, X } from 'lucide-react-native';
+import { Archive as ArchiveIcon, ArrowRight, Check, CircleAlert, Clock, Download, FileWarning, GitBranch, GitCommitHorizontal, GitMerge, GitPullRequest, Info, type LucideIcon, RefreshCw, Sparkles, Trash2, TriangleAlert, Upload, X } from 'lucide-react-native';
 import { useEffect, useState } from 'react';
 import { ActivityIndicator, Linking, ScrollView, View } from 'react-native';
 import Animated, { FadeIn } from 'react-native-reanimated';
@@ -25,6 +26,7 @@ import { Button, Card, haptic, IconBadge, More, Pill, Press, T, type Tone, toneB
 const TONE: Record<string, { Icon: typeof Check; tone: Tone }> = { ok: { Icon: Check, tone: 'mint' }, info: { Icon: Info, tone: 'sky' }, block: { Icon: TriangleAlert, tone: 'butter' } };
 
 export function MergeSheet({ topic, visible, onClose }: { readonly topic: Topic; readonly visible: boolean; readonly onClose: () => void }) {
+  const w = useComputerWords();
   const [check, setCheck] = useState<MergeCheckView | undefined>();
   const [error, setError] = useState<string | undefined>();
   const [busy, setBusy] = useState(false);
@@ -111,7 +113,7 @@ export function MergeSheet({ topic, visible, onClose }: { readonly topic: Topic;
               })}
             </View>
             {check.conflicts?.length ? <Files files={check.conflicts} /> : null}
-            <T v="caption">A merge commit is made in your Mac’s main folder, so its files change. Nothing is pushed.</T>
+            <T v="caption">A merge commit is made in {w.your}’s main folder, so its files change. Nothing is pushed.</T>
           </Animated.View>
         )}
       </ScrollView>
@@ -202,7 +204,7 @@ const BRANCH_TONE: Record<string, { tone: Tone; Icon: typeof Check }> = {
 };
 
 /** Each step's icon (Claude's steps get Claude's sparkle). */
-const STEP_ICON: Record<string, LucideIcon> = { finish: Check, merge_pr: GitMerge, merge_auto: Clock, cancel_auto: X, merge_admin: GitMerge, merge: GitMerge, update_branch: RefreshCw, mark_ready: Check, open_pr: GitPullRequest, pr: GitPullRequest, pr_draft: GitPullRequest, pr_original: GitPullRequest, pr_own: GitPullRequest, commit: GitCommitHorizontal, continue_after_merge: GitBranch, archive: ArchiveIcon, delete: Trash2, push: Upload, push_main: Upload, plastic_review: GitPullRequest, rerun_checks: RefreshCw };
+const STEP_ICON: Record<string, LucideIcon> = { finish: Check, merge_pr: GitMerge, merge_auto: Clock, cancel_auto: X, merge_admin: GitMerge, merge: GitMerge, update_branch: RefreshCw, mark_ready: Check, open_pr: GitPullRequest, pr: GitPullRequest, pr_draft: GitPullRequest, pr_original: GitPullRequest, pr_own: GitPullRequest, commit: GitCommitHorizontal, continue_after_merge: GitBranch, archive: ArchiveIcon, delete: Trash2, push: Upload, push_main: Upload, plastic_review: GitPullRequest, update_main: Download, rerun_checks: RefreshCw };
 const iconOf = (s: BranchStepView): LucideIcon => (s.claude ? Sparkles : (STEP_ICON[s.id] ?? GitBranch));
 const toneOf = (s: BranchStepView): Tone => (s.danger ? 'rose' : s.claude ? 'peach' : s.id === 'archive' ? 'sky' : 'lavender');
 const bare = (label: string): string => label.replace(/…$/, '');
@@ -216,6 +218,7 @@ const bare = (label: string): string => label.replace(/…$/, '');
  * An older Mac (before 1.8) only says the next step, besides merging and resolving here.
  */
 export function BranchBand({ topic, branch, canMerge, onMerge }: { readonly topic: Topic; readonly branch: BranchView; readonly canMerge: boolean; readonly onMerge: () => void }) {
+  const w = useComputerWords();
   const t = BRANCH_TONE[branch.tone] ?? BRANCH_TONE.muted!;
   const [more, setMore] = useState(false);
   const [asking, setAsking] = useState<BranchStepView | undefined>();
@@ -265,7 +268,7 @@ export function BranchBand({ topic, branch, canMerge, onMerge }: { readonly topi
       : here === 'resolve'
         ? { label: 'Resolve', Icon: Sparkles, tone: 'peach', onPress: resolve }
         : undefined;
-  const line = next && !here && !steps.length ? `Next, on your Mac: ${bare(next.label)}${next.claude ? ' (your agent does it)' : ''}` : branch.detail;
+  const line = next && !here && !steps.length ? `Next, on ${w.your}: ${bare(next.label)}${next.claude ? ' (your agent does it)' : ''}` : branch.detail;
   // The row itself opens every step (the next one too), under the branch's state.
   const all = [...(main ? [main] : []), ...others];
   // Deleting asks with Archive first: it keeps the branch's commits and the conversation (BLG-617; the hint says what Delete loses).

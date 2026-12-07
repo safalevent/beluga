@@ -246,7 +246,7 @@ export const requestGist = (t: Pick<TaskView, 'ask'> & Partial<Pick<TaskView, 's
 export const tasksIn = (state: GatewaySlice, channel: string): readonly TaskView[] => state.gateway.tasks.filter((t) => t.direction === 'sent' && t.conversation === channel);
 
 /** "bob's Claude", or "bob's Mac" for a command or a file. */
-export const targetLabel = (t: Pick<TaskView, 'peerName' | 'kind'>): string => (t.kind === 'ask' ? `${t.peerName}’s agent` : `${t.peerName}’s Mac`);
+export const targetLabel = (t: Pick<TaskView, 'peerName' | 'kind'>): string => (t.kind === 'ask' ? `${t.peerName}’s agent` : `${t.peerName}’s computer`);
 
 /** A received request waiting for your answer. */
 export const awaitingYou = (t: Pick<TaskView, 'direction' | 'state'>): boolean => t.direction === 'received' && t.state === 'awaiting_approval';
@@ -289,7 +289,7 @@ export function stateLabel(t: TaskView): string {
     case 'working':
       if (t.question) return `${them}’s agent has a question`;
       if (t.incoming) return `Receiving files from ${them}`;
-      return t.kind === 'run' ? `Running on ${them}’s Mac` : t.kind === 'file' ? `Getting the file from ${them}’s Mac` : `${them}’s agent is working`;
+      return t.kind === 'run' ? `Running on ${them}’s computer` : t.kind === 'file' ? `Getting the file from ${them}’s computer` : `${them}’s agent is working`;
     case 'done':
       return 'Done';
     case 'declined':

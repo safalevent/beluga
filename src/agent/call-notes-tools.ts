@@ -22,7 +22,7 @@ function guarded(fn: () => string): Promise<{ content: Array<{ type: 'text'; tex
 
 export function createCallNotesToolDefs(notes: CallNotesTools) {
   return [
-    tool('call_notes_list', 'The calls that have notes (each person’s own words, written down on their Mac), newest first: id, where, when, how long, who, how many words.', { limit: z.number().int().min(1).max(100).optional() }, (a) => guarded(() => notes.list(a.limit))),
+    tool('call_notes_list', 'The calls that have notes (each person’s own words, written down on their computer), newest first: id, where, when, how long, who, how many words.', { limit: z.number().int().min(1).max(100).optional() }, (a) => guarded(() => notes.list(a.limit))),
     tool(
       'call_notes_search',
       'Find where something was said in calls: each hit is the call, the time into it, who said it, and the words around. All the words must appear (any case). Search first, then read around a hit.',

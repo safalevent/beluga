@@ -3,6 +3,7 @@ import type { DomainState } from '../core/store.js';
 import { githubId, globalShellId, globalShellNumber, isGlobalShell, runId, setupId, shellId, terminalLabel } from '../shared/terminal-keys.js';
 import type { PtyProcess, TerminalManager } from '../terminal/pty-host.js';
 import { TERM_COALESCE_MS, TERM_PIECE, type MacFrame, type TerminalView } from './protocol.js';
+import { THE_COMPUTER, YOUR_COMPUTER } from '../shared/assistant.js';
 
 /**
  * A worktree's terminals on the phone (BLG-42): the very sessions the Mac's terminal dock shows,
@@ -26,7 +27,7 @@ type Ws = DomainState['projects'][number]['workspaces'][number];
 export function workspaceOf(state: DomainState, topic: string): Ws {
   const id = topic.startsWith('conv:ws:') ? topic.slice('conv:ws:'.length) : '';
   const ws = id ? state.projects.flatMap((p) => p.workspaces).find((w) => w.id === id) : undefined;
-  if (!ws || ws.archived || !ws.path || ws.pending) throw new Error('That worktree isn’t on your Mac any more');
+  if (!ws || ws.archived || !ws.path || ws.pending) throw new Error(`That worktree isn’t on ${YOUR_COMPUTER} any more`);
   return ws;
 }
 
@@ -115,7 +116,7 @@ export class TermRelay {
     }
     const a: Attached = { pty, offs: [], buffered: [], typed: 0 };
     this.attached.set(key, a);
-    this.deps.log(`${this.deps.who} opened the terminal ${key} (shared with the Mac)`);
+    this.deps.log(`${this.deps.who} opened the terminal ${key} (shared with ${THE_COMPUTER})`);
     this.status(key, pty);
     // What's on screen now: what it wrote lately, from a clean screen.
     const backlog = pty.replay();

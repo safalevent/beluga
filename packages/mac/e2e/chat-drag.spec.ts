@@ -342,3 +342,42 @@ test('a press on a chat row in a project doesn’t move the project', async ({ p
   await page.mouse.up();
   expect(await order()).toEqual(before);
 });
+
+test('on the way down to a chat the sidebar stays put; near the list’s own bottom edge it scrolls', async ({ page }) => {
+  // Short, so the sidebar's list scrolls, and the composer sits lower than the list's bottom edge.
+  const { a, b } = await setUp(page);
+  await page.setViewportSize({ width: 1440, height: 560 });
+  await rowOf(page, a).click();
+  const box = boxIn(page, a);
+  await expect(box).toBeVisible();
+  const row = rowOf(page, b);
+  await row.scrollIntoViewIfNeeded();
+  const list = await row.evaluateHandle((el) => {
+    for (let p = el.parentElement; p; p = p.parentElement) if (/auto|scroll/.test(getComputedStyle(p).overflowY)) return p;
+    throw new Error('no scrolling list');
+  });
+  const scrolled = (): Promise<number> => list.evaluate((el) => (el as HTMLElement).scrollTop);
+  const edge = await list.evaluate((el) => {
+    const r = (el as HTMLElement).getBoundingClientRect();
+    return { left: r.left, right: r.right, bottom: r.bottom };
+  });
+  expect(await list.evaluate((el) => (el as HTMLElement).scrollHeight - (el as HTMLElement).clientHeight)).toBeGreaterThan(40);
+  const before = await scrolled();
+  // Down past the list's bottom edge, over the chat: the hand is going to the chat, not scrolling.
+  await lift(page, row, box);
+  const over = (await box.boundingBox())!;
+  for (let i = 0; i < 6; i++) await page.mouse.move(over.x + over.width / 2 + i, Math.max(over.y + over.height / 2, edge.bottom + 8));
+  await page.waitForTimeout(600);
+  expect(await scrolled()).toBe(before);
+  // Back over the sidebar, near the list's bottom edge: now it scrolls.
+  await page.mouse.move((edge.left + edge.right) / 2, edge.bottom - 4, { steps: STEPS });
+  await expect.poll(scrolled).toBeGreaterThan(before);
+  await page.keyboard.press('Escape');
+  await page.mouse.up();
+  // A press still focuses the row, as it always has (its keys: ← and → fold its sub-agents).
+  const at = (await row.boundingBox())!;
+  await page.mouse.move(at.x + 60, at.y + at.height / 2);
+  await page.mouse.down();
+  await expect(row).toBeFocused();
+  await page.mouse.up();
+});

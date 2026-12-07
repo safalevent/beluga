@@ -64,7 +64,7 @@ export async function up(flags: { foreground?: boolean }, io: Io, deps: UpDeps):
     return 0;
   }
   if (!takeLock()) {
-    io.err('Beluga is starting already (the Mac app, or another `beluga up`); waiting for it…\n');
+    io.err('Beluga is starting already (the Beluga app, or another `beluga up`); waiting for it…\n');
     const info = await waitForDaemon(new Promise(() => undefined), deps.waitMs ?? UP_WAIT_MS);
     return said(info, io);
   }

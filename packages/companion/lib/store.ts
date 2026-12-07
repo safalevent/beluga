@@ -19,6 +19,7 @@ import { secure } from './secure';
 import { Assembly, MAX_SAVE_BYTES, PIECE_TIMEOUT_MS } from './pieces';
 import { fileSink, memorySink, type Sink } from './sink';
 import { mediaPath } from './media';
+import { asComputerPlatform, type ComputerPlatform, type ComputerWords, computerWords } from './computer-words';
 
 /**
  * The phone's one store: which Mac, the link's state, the views on screen (and the last ones,
@@ -42,6 +43,8 @@ export interface LinkState {
   /** The Mac's protocol version (its minor says what it has: SINCE). */
   readonly proto?: { major: number; minor: number };
   readonly pairing?: Pairing;
+  /** What your paired computer runs (from its computers list, 1.49), for its word: Mac, PC, Linux. Unknown: "computer". */
+  readonly platform?: ComputerPlatform;
   readonly ready: boolean;
   /** Why it can't connect, in plain words (the away band and its "Why?" sheet). */
   readonly diagnosis?: Diagnosis;
@@ -201,12 +204,19 @@ class Store {
       const p = await secure.get<Pairing>('pairing');
       const s = await secure.get<DeviceSecret>('device-secret');
       return p && s ? { pairing: p, secret: s } : undefined;
-    });
+    }, () => this.words().word);
     this.transport = t;
     if (mode === 'bare') this.computerLinks = this.linkComputers();
     if (t instanceof DemoTransport && kv.get<boolean>('demo-asleep')) t.setAsleep(true);
     this.unsubs = [t.onFrame((f) => this.onFrame(f)), t.onPhase((p, d, i) => this.onPhase(p, d, i)), (t as Transport).onPath?.((i: PathInfo) => this.onPath(i)) ?? (() => {})];
-    this.setState({ mode, pairing, phase: 'closed' });
+    // The demo is a Mac; a real pairing's computer says what it runs in its computers list (kept from last time).
+    const platform = mode === 'demo' ? 'macos' : asComputerPlatform(kv.get<string>('computer-platform'));
+    this.setState({ mode, pairing, phase: 'closed', platform });
+  }
+
+  /** How a sentence names a computer: `on` (one of your computers), else your paired one. "your Mac", "this PC"… */
+  words(on?: string): ComputerWords {
+    return computerWords((on ? this.computerLinks?.get(on)?.computer.platform : undefined) ?? this.state.platform);
   }
 
   /**
@@ -236,7 +246,7 @@ class Store {
           const p = await secure.get<Pairing>('pairing');
           const s = await secure.get<DeviceSecret>('device-secret');
           return p && s ? { pairing: { cert: p.cert, address: c.address, macName: c.name, ...(p.me ? { me: p.me } : {}), ...(c.relays[0] ? { relay: c.relays[0] } : {}) }, secret: s } : undefined;
-        }),
+        }, () => computerWords(c.platform).word),
       hello: (c) => ({ t: 'hello', v: { ...COMPANION_PROTO }, app: APP, platform: PLATFORM, topics: work.topics(c.id) }),
       load: () => kv.get<KeptComputers>('computers'),
       save: (kept) => kv.set('computers', kept),
@@ -382,6 +392,8 @@ class Store {
             await secure.set('device-secret', step.secret);
           }
           kv.set('mode', mode);
+          // A new pairing: its computer says what it runs (the last one's word mustn't carry over).
+          kv.remove('computer-platform');
           offPath?.();
           t.dispose();
           this.use(mode, step.pairing);
@@ -585,7 +597,7 @@ class Store {
   /** The service's quiet line says how the link is. */
   private stayNote(force = false): void {
     if (this.state.mode !== 'bare' || !stayOn()) return stayService(undefined);
-    stayService(this.state.phase === 'open' ? 'Connected to your Mac' : 'Reconnecting to your Mac…', force);
+    stayService(this.state.phase === 'open' ? `Connected to ${this.words().your}` : `Reconnecting to ${this.words().your}…`, force);
   }
 
   private armGrace(ms: number): void {
@@ -635,14 +647,14 @@ class Store {
       // In words, once we know whether the phone itself is online.
       void checkOnline().then((online) => {
         if (this.state.phase !== 'asleep') return;
-        const d = diagnose({ stage: 'link', online, ...(info?.report ? { report: info.report } : {}), ...(detail ? { reason: detail } : {}) });
+        const d = diagnose({ stage: 'link', computer: this.words().word, online, ...(info?.report ? { report: info.report } : {}), ...(detail ? { reason: detail } : {}) });
         // Removed on the Mac: trying again won't help, pairing again will (the banner says so).
         if (!d.retry) this.clearRetry();
         this.setState({ diagnosis: d });
       });
     } else {
       // Dialing again keeps saying what was wrong (the banner stays put while it retries by itself).
-      const d = phase === 'dialing' && this.state.diagnosis?.auto ? this.state.diagnosis : phase === 'refused' ? diagnose({ stage: 'link', ...(info?.code !== undefined ? { closeCode: info.code } : {}), ...(detail ? { reason: detail } : {}) }) : undefined;
+      const d = phase === 'dialing' && this.state.diagnosis?.auto ? this.state.diagnosis : phase === 'refused' ? diagnose({ stage: 'link', computer: this.words().word, ...(info?.code !== undefined ? { closeCode: info.code } : {}), ...(detail ? { reason: detail } : {}) }) : undefined;
       this.setState({ phase, detail, path: phase === 'closed' ? this.state.path : undefined, diagnosis: d && (d.problem !== 'unknown' || phase === 'dialing') ? d : undefined });
     }
     this.welcomed = false;
@@ -655,12 +667,12 @@ class Store {
       this.fetches.delete(id);
       this.endFetch(f);
       if (f.save) {
-        this.failSave(f, 'Your Mac went away. Try again.');
+        this.failSave(f, `${this.words().Your} went away. Try again.`);
         continue;
       }
       if (this.files.get(f.key)?.status === 'loading') {
         this.deferred.set(f.key, { ref: f.ref, variant: f.variant, more: false });
-        this.setFile(f.key, { status: 'error', got: 0, error: 'Your Mac is away' });
+        this.setFile(f.key, { status: 'error', got: 0, error: `${this.words().Your} is away` });
       }
     }
   }
@@ -700,7 +712,7 @@ class Store {
         if (p) {
           this.pending.delete(f.id);
           if (f.ok) p.resolve(f.value);
-          else p.reject(new Error(f.error ?? 'Your Mac said no.'));
+          else p.reject(new Error(f.error ?? `${this.words().Your} said no.`));
           return;
         }
         const fetch = this.fetches.get(f.id);
@@ -751,8 +763,18 @@ class Store {
       case 'computers':
         // Your Mac says where your computers are (1.49): each is linked by itself from now on.
         this.computerLinks?.setList(f.list);
+        this.learnPlatform(f.list);
         return;
     }
+  }
+
+  /** Your paired computer is in its own computers list: what it runs names it from now on (kept for next time). */
+  private learnPlatform(list: readonly PhoneComputer[]): void {
+    const address = this.state.pairing?.address;
+    const platform = asComputerPlatform(list.find((c) => c.address === address)?.platform);
+    if (!platform || platform === this.state.platform) return;
+    kv.set('computer-platform', platform);
+    this.setState({ platform });
   }
 
   /** Linked and welcomed: a call now goes, and is answered (unless the link drops). */
@@ -945,11 +967,11 @@ class Store {
     const on = opts.on ?? (c.method.startsWith('network.') ? this.friendsOn() : undefined);
     if (on) return this.computerWork ? this.computerWork.call<T>(on, c.method, c.args) : Promise.reject(new Error('That computer is away.'));
     if (this.state.phase !== 'open' || !this.transport) {
-      if (opts.queue === false) return Promise.reject(new Error('Your Mac is away.'));
+      if (opts.queue === false) return Promise.reject(new Error(`${this.words().Your} is away.`));
       this.outbox = [...this.outbox, { id: `o${Date.now()}${this.seq++}`, call: c, at: Date.now() }];
       kv.set('outbox', this.outbox);
       this.emit('outbox');
-      this.toast({ text: `Queued for when your Mac wakes: ${c.label}`, tone: 'info' });
+      this.toast({ text: `Queued for when ${this.words().your} wakes: ${c.label}`, tone: 'info' });
       return Promise.resolve(undefined);
     }
     const id = this.seq++;
@@ -966,18 +988,18 @@ class Store {
   async put(name: string, mime: string, b64: string): Promise<string> {
     const bytes = fromB64(b64);
     if (bytes.length > MAX_UPLOAD_BYTES) throw new Error('That file is too big to send (up to 25 MB).');
-    if (this.state.phase !== 'open' || !this.transport) throw new Error('Your Mac is away.');
+    if (this.state.phase !== 'open' || !this.transport) throw new Error(`${this.words().Your} is away.`);
     const id = this.seq++;
     for (let off = 0; ; off += COMPANION_PIECE) {
       const piece = bytes.subarray(off, off + COMPANION_PIECE);
       const eof = off + piece.length >= bytes.length;
       const value = (await new Promise<unknown>((resolve, reject) => {
-        if (!this.transport) return reject(new Error('Your Mac is away.'));
+        if (!this.transport) return reject(new Error(`${this.words().Your} is away.`));
         this.pending.set(id, { resolve, reject });
         this.transport.send({ t: 'put', id, name: name.slice(0, 200) || 'photo.jpg', mime: mime.slice(0, 100), size: bytes.length, off, b64: toB64(piece), eof });
       })) as { ref?: string } | undefined;
       if (eof) {
-        if (!value?.ref) throw new Error("Your Mac didn't take the file.");
+        if (!value?.ref) throw new Error(`${this.words().Your} didn't take the file.`);
         return value.ref;
       }
     }
@@ -1049,12 +1071,12 @@ class Store {
     if (this.state.phase !== 'open' || !this.transport) {
       // Fetched as soon as the link opens; until then it's loading (or away, if the Mac sleeps).
       this.deferred.set(key, { ref, variant, more });
-      if (!have) this.setFile(key, { status: this.state.phase === 'asleep' ? 'error' : 'loading', got: 0, error: this.state.phase === 'asleep' ? 'Your Mac is asleep' : undefined });
+      if (!have) this.setFile(key, { status: this.state.phase === 'asleep' ? 'error' : 'loading', got: 0, error: this.state.phase === 'asleep' ? `${this.words().Your} is asleep` : undefined });
       return;
     }
     const off = more ? (have?.got ?? 0) : 0;
     const id = this.seq++;
-    const fetch: Fetch = { key, ref, variant, parts: [], base: more ? (have?.text ?? '') : '', got: off, ...(variant === 'text' ? {} : { asm: new Assembly() }) };
+    const fetch: Fetch = { key, ref, variant, parts: [], base: more ? (have?.text ?? '') : '', got: off, ...(variant === 'text' ? {} : { asm: new Assembly(undefined, this.words().your) }) };
     this.fetches.set(id, fetch);
     this.setFile(key, { ...(have ?? { got: 0 }), status: 'loading', error: undefined });
     this.ask(id, fetch, off);
@@ -1067,8 +1089,8 @@ class Store {
       if (this.fetches.get(id) !== fetch) return;
       this.fetches.delete(id);
       this.endFetch(fetch);
-      if (fetch.save) return this.failSave(fetch, 'Your Mac took too long to send it.');
-      this.setFile(fetch.key, { status: 'error', got: 0, error: 'Your Mac took too long to send it.' });
+      if (fetch.save) return this.failSave(fetch, `${this.words().Your} took too long to send it.`);
+      this.setFile(fetch.key, { status: 'error', got: 0, error: `${this.words().Your} took too long to send it.` });
     }, PIECE_TIMEOUT_MS);
     this.transport?.send({ t: 'get', id, ref: fetch.ref as OutputView['ref'], variant: fetch.variant, off });
   }
@@ -1131,10 +1153,10 @@ class Store {
   saveCopy(ref: string): Promise<string> {
     const key = `${ref}#save`;
     if ([...this.fetches.values()].some((f) => f.key === key)) return Promise.reject(new Error('Already saving it.'));
-    if (this.state.phase !== 'open' || !this.transport) return Promise.reject(new Error('Saving needs your Mac: it’s away.'));
+    if (this.state.phase !== 'open' || !this.transport) return Promise.reject(new Error(`Saving needs ${this.words().your}: it’s away.`));
     return new Promise<string>((resolve, reject) => {
       const id = this.seq++;
-      const fetch: Fetch = { key, ref, variant: 'full', parts: [], base: '', got: 0, asm: new Assembly(MAX_SAVE_BYTES), save: { resolve, reject } };
+      const fetch: Fetch = { key, ref, variant: 'full', parts: [], base: '', got: 0, asm: new Assembly(MAX_SAVE_BYTES, this.words().your), save: { resolve, reject } };
       this.fetches.set(id, fetch);
       this.setFile(key, { status: 'loading', got: 0 });
       this.ask(id, fetch, 0);
@@ -1166,8 +1188,8 @@ class Store {
   /** A URL the video player streams this output from, or why it can't (the demo, the Mac away). */
   async mediaUrl(o: Pick<OutputView, 'ref' | 'name'>): Promise<string> {
     const t = this.transport;
-    if (!t?.mediaBase) throw new Error('Videos play when the phone is linked to your Mac.');
-    if (this.state.phase !== 'open') throw new Error('Your Mac is away.');
+    if (!t?.mediaBase) throw new Error(`Videos play when the phone is linked to ${this.words().your}.`);
+    if (this.state.phase !== 'open') throw new Error(`${this.words().Your} is away.`);
     return `${await t.mediaBase()}${mediaPath(o.ref, o.name)}`;
   }
 

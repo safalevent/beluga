@@ -12863,5 +12863,8 @@
  "Checking {0}’s Mac…": "正在检查 {0} 的 Mac…",
  "Update main on its own": "自动更新 main",
  "When a fetch finds new commits, Beluga fast-forwards each project’s main by itself. Only a clean fast-forward: if your commits or changes are in the way, Update main waits for you.": "获取到新提交时，Beluga 会自动快进每个项目的 main。只做干净的快进：如果你的提交或改动挡路，“更新 main”会等你来处理。",
- "After a fetch finds new commits, main fast-forwards by itself.": "获取到新提交后，main 会自动快进。"
+ "After a fetch finds new commits, main fast-forwards by itself.": "获取到新提交后，main 会自动快进。",
+ "Start in Plan First": "以“先做计划”开始",
+ "Start in Advanced Planning": "以“高级规划”开始",
+ "Plan first, or start with another agent": "先做计划，或用另一个智能体开始"
 }

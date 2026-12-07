@@ -1,8 +1,8 @@
-import { execFile } from 'node:child_process';
 import { existsSync, readFileSync, rmSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { belugaEnv } from '../core/beluga-env.js';
+import { runBounded } from './bounded-run.js';
 
 /**
  * Test runs a worktree left behind: when its Claude stops or it's archived, Beluga stops them, so
@@ -109,10 +109,10 @@ const SCRIPT = /^(test|e2e|dev|start|serve|preview|watch|demo)([:\-_.]|$)|[:\-_.
 const RUNTIME = /^(node|nodejs|tsx|ts-node|deno|bun|python[\d.]*|ruby|php|rails|uvicorn|gunicorn|flask)$/;
 const SERVES = /(^|[\s/._-])(server|serve|dev|daemon|e2e|tests?|watch|runserver|http\.server)([\s/._-]|$)/i;
 /** `cmd &` (not `&&`, `2>&1`, `&>`, `|&`): it goes on after the command returns. */
-const AMP = /(^|[^&>|])&(?![&>\d])/;
+export const AMP = /(^|[^&>|])&(?![&>\d])/;
 
 /** A command line's simple commands (split at `&&`, `||`, `;`, `|`, `&`, newlines), redirections taken out. */
-function simpleCommands(command: string): string[][] {
+export function simpleCommands(command: string): string[][] {
   return command
     .split(/&&|\|\||[;\n|]|(?<![&>|])&(?![&>\d])/)
     .map((part) => part.replace(/\d*[<>]+&?\s*\S+/g, ' ').trim().split(/\s+/).filter(Boolean));
@@ -191,24 +191,13 @@ export function e2eLockedIn(dir: string): boolean {
 /** How long the process listing may take before it's given up on (a full one takes well under a second). */
 export const PS_DEADLINE_MS = 3000;
 
-function ps(args: readonly string[]): Promise<string> {
-  return new Promise((resolve) => {
-    // On macOS, reading a stuck process's environment can leave ps waiting even after a
-    // signal. execFile's timeout waits for it to close: don't let that block archiving forever.
-    const child = execFile('ps', [...args], { maxBuffer: 256 * 1024 * 1024 }, (err, out) => {
-      clearTimeout(deadline);
-      resolve(err ? '' : out);
-    });
-    const deadline = setTimeout(() => {
-      child.kill('SIGKILL');
-      child.stdout?.destroy();
-      child.stderr?.destroy();
-      child.unref();
-      // Nothing is stopped this time: say so, or test runs left behind pile up with no trace why.
-      console.warn(`[test-procs] ps didn't answer within ${PS_DEADLINE_MS / 1000} s: left-behind test runs weren't stopped this time`);
-      resolve('');
-    }, PS_DEADLINE_MS);
-  });
+async function ps(args: readonly string[]): Promise<string> {
+  // On macOS, reading a stuck process's environment can leave ps waiting even after a
+  // signal: the deadline answers without it, so archiving and deleting never block on it.
+  const r = await runBounded('ps', args, PS_DEADLINE_MS, 256 * 1024 * 1024);
+  // Nothing is stopped this time: say so, or test runs left behind pile up with no trace why.
+  if (r.late) console.warn(`[test-procs] ps didn't answer within ${PS_DEADLINE_MS / 1000} s: left-behind test runs weren't stopped this time`);
+  return r.ok ? r.out : '';
 }
 
 /** Every process with its command and environment (yours only: the OS shows no one else's). */

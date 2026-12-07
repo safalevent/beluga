@@ -126,7 +126,7 @@ const KLAUD_ARG: Readonly<Record<string, string>> = { ask_person: 'person', wait
 const KLAUD_OUT: Readonly<Record<string, (arg: string) => string>> = {
   who_can: () => JSON.stringify([{ name: 'bob', status: 'online', offers: ['project', 'shell'] }, { name: 'mia', status: 'away', offers: ['project'] }], null, 2),
   ask_person: (who) => `Task t_demo sent to ${who}'s Claude. Call wait_for to get the answer.`,
-  wait_for: () => 'status: done\nsummary:\nAll 24 tests pass on their Mac.',
+  wait_for: () => 'status: done\nsummary:\nAll 24 tests pass on their computer.',
   list_peers: () => JSON.stringify([{ name: 'bob', you: false, agent: true }], null, 2),
   write_report: (title) => `Saved .beluga/reports/${title.toLowerCase().replace(/\W+/g, '-')}.md`,
 };

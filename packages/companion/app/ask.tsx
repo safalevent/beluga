@@ -12,7 +12,7 @@ import { Options } from '../components/Options';
 import { Sheet } from '../components/Sheet';
 import { Avatar, haptic, IconBadge, Press, T, type Tone, toneBg, toneInk } from '../components/ui';
 import { agentPicksSupported } from '../lib/agent-picks';
-import { useComputers, useView, useViewAt } from '../lib/hooks';
+import { useComputers, useView, useViewAt, useComputerWords } from '../lib/hooks';
 import { kv } from '../lib/kv';
 import { type Call, calls } from '../lib/link/calls';
 import { type HomeView, type PeopleView, type Topic, type WorkView, isMacTopic } from '../lib/link/protocol';
@@ -54,6 +54,7 @@ const MODES: ReadonlyArray<{ mode: Mode; label: string; Icon: typeof Folder; ton
 ];
 
 export default function Ask() {
+  const w = useComputerWords();
   const params = useLocalSearchParams<{ friend?: string; topic?: string; text?: string; to?: string; how?: string }>();
   // A start that didn't go gives its words back (and where they were going): from its screen, or left for here.
   const [back] = useState(() => (params.text !== undefined ? { text: params.text, target: params.to, how: params.how } : sends.draft));
@@ -89,7 +90,7 @@ export default function Ask() {
     const t: Target[] = [];
     // Your Mac: the chat open on the Mac (it has tabs since BLG-102); its other chats working now are below, by their names.
     const mac = home?.data.assistant?.topic && isMacTopic(home.data.assistant.topic) ? home.data.assistant.topic : ASSISTANT;
-    if (can('assistant')) t.push({ kind: 'mac', topic: mac, label: home?.data.assistant?.title?.split(' · ')[0] || (onComputer?.computer.name ?? 'Your Mac') });
+    if (can('assistant')) t.push({ kind: 'mac', topic: mac, label: home?.data.assistant?.title?.split(' · ')[0] || (onComputer?.computer.name ?? w.Your) });
     // Only your own projects take a new chat: not the room, a friend's shared project or "Asked of
     // friends" (views.ts groups those under 'room', 'shared:…' and 'asked').
     for (const p of work?.data.projects ?? []) if (p.id !== 'room' && p.id !== 'asked' && !p.id.startsWith('shared:')) t.push({ kind: 'project', id: p.id, label: p.name, ...(p.icon ? { icon: p.icon } : {}), ...(p.conversations.length ? {} : { empty: true }) });
@@ -174,7 +175,7 @@ export default function Ask() {
       <Sheet visible={visible} onDismiss={close}>
         <View style={{ paddingHorizontal: 20, flexDirection: 'row', alignItems: 'center', gap: 10 }}>
           <T v="title" numberOfLines={1} style={{ flex: 1, fontSize: 22 }}>
-            {onComputer ? `Ask ${onComputer.computer.name}` : 'Ask your Mac'}
+            {onComputer ? `Ask ${onComputer.computer.name}` : `Ask ${w.your}`}
           </T>
           <Press onPress={close} accessibilityLabel="Close" hitSlop={10} style={{ width: 32, height: 32, borderRadius: 16, alignItems: 'center', justifyContent: 'center', backgroundColor: color.sunken }}>
             <X color={color.text2} size={17} />

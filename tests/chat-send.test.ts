@@ -166,6 +166,22 @@ describe('send_to_chat: the state of the target', () => {
     await t.end(SOURCE, TARGET);
   });
 
+  it('rewriteQueued: a waiting message takes new words in its place, its card shows them, and the run gets them', async () => {
+    const t = setup();
+    const from = await t.working(SOURCE);
+    await t.working(TARGET);
+    const one = parsed(await from.send(refOf(TARGET), 'one', {}));
+    expect(t.h.rewriteQueued(one.message_id, 'one and two')).toBe(true);
+    expect(t.card(one.message_id)).toMatchObject({ status: 'queued', prompt: 'one and two' });
+    expect(t.h.rewriteQueued('not-waiting', 'x')).toBe(false);
+    t.finish.get(TARGET)!('first');
+    await waitFor(() => t.runsIn(TARGET).length === 2);
+    expect(t.runsIn(TARGET)[1]).toContain('one and two');
+    // Started: it can't change any more.
+    expect(t.h.rewriteQueued(one.message_id, 'too late')).toBe(false);
+    await t.end(SOURCE, TARGET);
+  });
+
   it('steer: goes into the turn when it can', async () => {
     const t = setup();
     const from = await t.working(SOURCE);

@@ -6,6 +6,7 @@ import { type WebSocket, WebSocketServer } from 'ws';
 import type { Duplex } from 'node:stream';
 import { fromStream } from '../net/transport.js';
 import { type MessagePipe, noiseResponder } from './dial.js';
+import { THIS_COMPUTER } from '../shared/assistant.js';
 
 /**
  * The relay's Mac end (docs/companion.md, "Any network"). A small HTTP server on 127.0.0.1 takes
@@ -139,7 +140,7 @@ export class RelayServer {
       if (route.firewall?.(remote)) {
         // Noise XX completes on the phone's side before this end knows its key, so say no inside
         // the link (as the host closes a removed phone: 4010) rather than just dropping it.
-        fromStream(stream as unknown as Duplex, { maxBytes: 1024, open: true }).close(4010, 'This phone isn’t paired with this Mac');
+        fromStream(stream as unknown as Duplex, { maxBytes: 1024, open: true }).close(4010, `This phone isn’t paired with ${THIS_COMPUTER}`);
         return;
       }
       try {

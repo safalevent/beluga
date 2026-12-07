@@ -13,7 +13,7 @@ import { TASK_LINK_SCHEME, codeChatRefs, codeWorktreeRefs, linkTaskKeys, readInl
 import { TaskChip, type TaskRef, useTaskIndex } from './render/TaskChip';
 import { InlineMath, type MathMap } from './render/MathBlock';
 import Animated, { FadeIn, FadeOut } from 'react-native-reanimated';
-import { ago, useFile } from '../lib/hooks';
+import { ago, useFile, useComputerWords } from '../lib/hooks';
 import type { ConvSummary, ProseView, SubAgentView, Topic } from '../lib/link/protocol';
 import { color, tint, type } from '../lib/theme';
 import { Card, IconBadge, Press, T, type Tone, toneInk } from './ui';
@@ -223,6 +223,7 @@ function WebImage({ src, alt }: { readonly src: string; readonly alt: string }) 
  * (a Mac before this, or a path the phone may not see): a quiet tile with its name, never "!alt".
  */
 function MacImage({ refId, alt }: { readonly refId?: string; readonly alt: string }) {
+  const w = useComputerWords();
   const file = useFile(refId, 'thumb');
   const [aspect, setAspect] = useState(16 / 10);
   const open = () => refId && openOutput({ ref: refId, name: alt || 'Picture', kind: 'image' }, []);
@@ -237,7 +238,7 @@ function MacImage({ refId, alt }: { readonly refId?: string; readonly alt: strin
       )}
       {alt || !refId ? (
         <T v="caption" style={{ padding: 8 }}>
-          {refId ? alt : `${alt} · on the Mac`}
+          {refId ? alt : `${alt} · on ${w.the}`}
         </T>
       ) : null}
     </Press>

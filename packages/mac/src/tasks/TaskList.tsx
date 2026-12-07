@@ -124,7 +124,7 @@ const Row = memo(function Row({ issue, pop, out, cursor, onCursor }: { issue: Is
         ) : null}
         <PrivateMark issue={issue} />
         <span className={cx(t.title, !STATUS_INFO[issue.status].open && t.titleClosed)}>{issue.title}</span>
-        <IssueMeta issue={issue} />
+        <IssueMeta issue={issue} labelIcons />
         {epic ? <TuckButton issue={issue} /> : null}
         <WaitingMark issueId={issue.id} />
         <WorkingMark issueId={issue.id} />

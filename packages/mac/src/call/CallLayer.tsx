@@ -71,7 +71,7 @@ export function CallPill() {
         </span>
         <span className={c.pillText}>
           <strong>{place}</strong>
-          <span>{sharing ? 'You’re sharing your screen' : talking ? `${talking.name} is talking` : others.length ? callLength(now - call.startedAt) : 'Ringing…'}</span>
+          <span>{sharing ? 'You’re sharing your screen' : talking ? `${talking.name} is talking` : others.length ? callLength(now - call.startedAt) : call.reach === 'calling' ? 'Calling…' : 'Ringing…'}</span>
         </span>
       </button>
       <CallControls call={call} compact />

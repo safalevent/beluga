@@ -1,6 +1,6 @@
-import { execFile } from 'node:child_process';
 import { readFile, readdir, readlink } from 'node:fs/promises';
 import path from 'node:path';
+import { runBounded } from './bounded-run.js';
 
 /**
  * The ports a worktree's processes listen on (BLG-801): its dev servers, named by what they are
@@ -178,12 +178,10 @@ export function portsOf(listeners: readonly Listener[], facts: ReadonlyMap<numbe
   return [...byPort.values()].sort((a, b) => a.port - b.port);
 }
 
-function run(cmd: string, args: readonly string[]): Promise<string> {
-  return new Promise((resolve) => {
-    const child = execFile(cmd, [...args], { encoding: 'utf8', timeout: 10_000, maxBuffer: 64 * 1024 * 1024 }, (_err, out) => resolve(out ?? ''));
-    child.stdin?.end();
-  });
-}
+/** A stuck lsof or ps answers nothing after this, instead of never (see bounded-run.ts). */
+const RUN_MS = 10_000;
+
+const run = (cmd: string, args: readonly string[]): Promise<string> => runBounded(cmd, args, RUN_MS).then((r) => r.out);
 
 const NONE: PortScan = { listeners: [], facts: new Map() };
 

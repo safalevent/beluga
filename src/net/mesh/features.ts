@@ -41,6 +41,8 @@ export const FEATURE_NAMES = {
   'profile.avatar': 'profile pictures',
   /** Calls in a conversation: voice, screen sharing and pointing at it (core/calls, BLG-706). */
   'call.voice': 'calls',
+  /** Says when a call rings here (`rang`), so a caller whose ring didn't get through hears so (BLG-1207). */
+  'call.rang': 'call confirmations',
   /** Friends swap their prompt characters, merged PRs and agent time a day for the leaderboard (core/leaderboard, BLG-904). */
   'stats.board': 'the leaderboard',
   /** Takes friend requests over the network, from people you share a channel with or passed on by a friend (net/mesh/friend-asks.ts, BLG-1041). */
@@ -60,7 +62,7 @@ export const SHARE_FEATURES: readonly Feature[] = ['share.project', 'share.folde
 export const TEAM_FEATURES: readonly Feature[] = ['team.board', 'team.plans', 'team.context', 'team.knock', 'team.env'];
 
 /** What the network itself always does. */
-export const MESH_FEATURES: readonly Feature[] = ['chat.files', 'chat.claude', 'profile.avatar', 'call.voice', 'stats.board', 'friend.ask'];
+export const MESH_FEATURES: readonly Feature[] = ['chat.files', 'chat.claude', 'profile.avatar', 'call.voice', 'call.rang', 'stats.board', 'friend.ask'];
 
 /** What a Mac says while its friend search settings are on (BLG-1042): both are, unless you turn them off. */
 export const FIND_FEATURES = { answer: 'friend.search', findable: 'friend.findable' } as const satisfies Record<string, Feature>;

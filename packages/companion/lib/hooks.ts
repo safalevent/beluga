@@ -3,6 +3,7 @@ import type { NeedsYou, OutputView, Topic } from './link/protocol';
 import { kv } from './kv';
 import type { ComputerLinkState } from './link/computers';
 import { mergeNeeds } from './link/needs';
+import type { ComputerWords } from './computer-words';
 import { useOn } from './scope';
 import { type CachedView, type FileState, type LinkState, type OutboxItem, store, type Toast } from './store';
 
@@ -36,6 +37,14 @@ export function useViewAt<T>(on: string | undefined, topic: Topic | undefined): 
     (fn) => (key ? store.subscribe(key, fn) : () => {}),
     () => (topic ? (on ? store.viewOn<T>(on, topic) : store.view<T>(topic)) : undefined),
   );
+}
+
+/** How this screen names its computer (the one it shows, else your paired one): "your Mac", "this PC", "the Linux"… */
+export function useComputerWords(): ComputerWords {
+  const on = useOn();
+  useLink();
+  useComputers();
+  return store.words(on);
 }
 
 /** Your computers and how each link is (BLG-809). */

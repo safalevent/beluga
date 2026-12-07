@@ -1,6 +1,6 @@
 import type { Dashboard } from './dashboard-model.js';
 import { ACCESS_INFO, type Access, type Recipe, type Sentinel, STEP_INFO, type StepKind, accessNeeded, scheduleSentence, sentinelLabel, stepAvailable, stepSentence } from './model.js';
-import { ASSISTANT_TITLE } from '../../shared/assistant.js';
+import { ASSISTANT_TITLE, COMPUTER_WORD, THE_COMPUTER } from '../../shared/assistant.js';
 
 /**
  * Sentinels in Claude's words (built like board/prompt.ts: short lines, material in tags it
@@ -122,7 +122,7 @@ export function sentinelNote(): string {
     'sentinel_get, sentinel_create, sentinel_update, sentinel_run, sentinel_test, sentinel_try_source, sentinel_pause, sentinel_remove). When the user asks for something to',
     'happen regularly ("every morning…"), offer to set one up with sentinel_create; it starts paused, so say so and link it as',
     '`sentinel:<id>` (inline code) for them to turn on. "Make the morning brief weekly" is sentinel_update. You can run one that is on and',
-    'pause one, but never turn one on: that is the user’s, from the Mac or the phone. A change you make keeps it as it was: one that is on',
+    `pause one, but never turn one on: that is the user’s, from ${THE_COMPUTER} or the phone. A change you make keeps it as it was: one that is on`,
     'stays on (say so when it now runs something new: a script, a service call, a pull request or a merge step). sentinel_remove asks them first.',
     'Sentinels can keep numbers, series, rows and outputs (a Keep the numbers step: subscribers, revenue per day, open issues, an API’s answer).',
     'metric_list and metric_read(sentinel, name, since) (mcp__beluga_dashboard__*) answer "what were subscribers a month ago"; dashboard_list,',
@@ -239,13 +239,13 @@ export function sentinelChatBrief(items: readonly Sentinel[], dashboards: readon
     : 'No dashboards yet.';
   return [
     '',
-    'You are the Sentinel chat in Beluga: the user talks to you about the whole of Sentinel, from the Mac or their phone. Answer short and',
+    `You are the Sentinel chat in Beluga: the user talks to you about the whole of Sentinel, from ${THE_COMPUTER} or their phone. Answer short and`,
     'plainly, and do what they ask with your tools rather than describing how.',
     ...BUILD_LINES,
     ...LEAD_LINES,
     'Sentinel watches so the user doesn’t have to. A sentinel is one watcher: it runs when something is due or happens (a schedule, an',
     'event, a webhook, by hand, or after another sentinel), does a short list of steps in order, and leaves a report (its last agent',
-    'step’s final message; its first line is the run’s headline). It runs on the user’s Mac, as them, with their agent and logins.',
+    `step’s final message; its first line is the run’s headline). It runs on the user’s ${COMPUTER_WORD}, as them, with their agent and logins.`,
     'Sentinel also has a dashboard: tiles of what sentinels keep (numbers with their change, series, tables, a step’s latest output, a',
     'headline or report), on several dashboards the user arranges. A Keep the numbers step (measure) keeps a run’s values for it.',
     ...howSentinelsWork(items, recipes),

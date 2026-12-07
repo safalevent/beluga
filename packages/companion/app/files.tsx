@@ -8,7 +8,7 @@ import { openOutput, sizeOf } from '../components/Outputs';
 import { Header, Screen, useScrolled } from '../components/Screen';
 import { fileIcon } from '../components/fileIcon';
 import { Card, Hairline, IconBadge, Press, T } from '../components/ui';
-import { useLink } from '../lib/hooks';
+import { useLink, useComputerWords } from '../lib/hooks';
 import { calls } from '../lib/link/calls';
 import type { FileEntryView, FolderView, FoundView, OutputView, Topic } from '../lib/link/protocol';
 import { videoFormat } from '../lib/media';
@@ -23,6 +23,7 @@ import { color, tint } from '../lib/theme';
  */
 
 export default function Files() {
+  const w = useComputerWords();
   const { scrolled, onScroll } = useScrolled();
   const { topic, name, path: start } = useLocalSearchParams<{ topic: string; name?: string; path?: string }>();
   const t = topic as Topic;
@@ -44,7 +45,7 @@ export default function Files() {
     setError(undefined);
     // Asked once the link is open; until then what was seen this visit (or a spinner), or why not.
     if (link.phase !== 'open') {
-      if (!have && link.phase === 'asleep') setError('Your Mac is away. Its files come back when it answers.');
+      if (!have && link.phase === 'asleep') setError(`${w.Your} is away. Its files come back when it answers.`);
       return;
     }
     store.call<FolderView>(calls.filesList(t, path), { queue: false }).then(

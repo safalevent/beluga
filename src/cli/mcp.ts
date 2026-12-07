@@ -32,7 +32,7 @@ export const MCP_USAGE = `Usage: beluga mcp <command>
              --no-dms, --no-groups      no direct messages, no groups (default both)
              --remote                   for an agent outside this computer
              --allow-remote-full        with --remote --level full: your explicit choice, for this code only
-  token --name <agent>   a local grant for a client with no OAuth, after you say yes on the Mac
+  token --name <agent>   a local grant for a client with no OAuth, after you say yes on the computer
              takes --level and --project too
   stdio    bridge a client's stdio to Beluga (token in BELUGA_MCP_TOKEN, never on the command line)
   agents   list the agents that hold a grant

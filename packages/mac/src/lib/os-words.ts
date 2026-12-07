@@ -22,16 +22,16 @@ export const openFolderLabel = (p: KeyPlatform = keyPlatform()): string => (p ==
 /** A phrase at the start of a sentence: "This Mac", "Your PC". */
 export { upFirst };
 
-/** The computer in a sentence: "this Mac", "this PC", "this computer". */
+/** The computer in a sentence: "this Mac", "this PC", "this Linux". */
 export const thisComputer = (p: KeyPlatform = keyPlatform()): string => thisComputerFor(p);
 
-/** The computer's own word, for "my Mac" or "the PC": Mac, PC, computer. */
+/** The computer's own word, for "my Mac" or "the PC": Mac, PC, Linux. */
 export const computerWord = (p: KeyPlatform = keyPlatform()): string => computerWordFor(p);
 
-/** Yours in a sentence: "your Mac", "your PC", "your computer". */
+/** Yours in a sentence: "your Mac", "your PC", "your Linux". */
 export const yourComputer = (p: KeyPlatform = keyPlatform()): string => `your ${computerWord(p)}`;
 
-/** The same in a Title Case label ("Delete from This Computer…"): Mac, PC, Computer. */
+/** The same in a Title Case label ("Delete from This PC…"): Mac, PC, Linux. */
 export const computerTitle = (p: KeyPlatform = keyPlatform()): string => upFirst(computerWord(p));
 
 /** The system's settings app: System Settings on a Mac, Settings elsewhere. */

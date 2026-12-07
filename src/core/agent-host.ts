@@ -926,6 +926,23 @@ export class AgentHost {
     }
   }
 
+  /**
+   * Put new words in one of your waiting requests, in its place in line (Beluga's own notices fold
+   * the next one into it, so the queue keeps one row). False when it isn't waiting any more.
+   */
+  rewriteQueued(requestId: string, prompt: string): boolean {
+    for (const lane of this.lanes.values()) {
+      const i = lane.waiting.findIndex((w) => w.body.requestId === requestId && w.from === this.selfId && !w.compact);
+      if (i < 0) continue;
+      const item = lane.waiting[i]!;
+      const body = { ...item.body, prompt: prompt.slice(0, MAX_TEXT) };
+      lane.waiting = lane.waiting.map((w, k) => (k === i ? { ...item, body } : w));
+      this.emitAgent(requestId, item.from, 'queued', body.prompt, body.channel);
+      return true;
+    }
+    return false;
+  }
+
   /** Drop one of your waiting requests before it starts. */
   cancelQueued(requestId: string): boolean {
     for (const lane of this.lanes.values()) {

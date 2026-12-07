@@ -356,6 +356,10 @@ export interface BoardTools {
     readonly labels?: readonly string[];
     /** Only the user sees it (BLG-501). */
     readonly private?: boolean;
+    /** Who it's for: 'me' (the user), 'nobody', or a teammate's name. */
+    readonly assign?: string;
+    /** Due date, YYYY-MM-DD. */
+    readonly due?: string;
   }): string;
   /** Start a task (as the app's Start): a worktree of its own, in the repo it runs in, with your agent working it. Your own runs only. */
   start(key: string): Promise<string>;
@@ -369,9 +373,16 @@ export interface BoardTools {
       readonly priority?: 'urgent' | 'high' | 'medium' | 'low' | 'none';
       readonly labels?: readonly string[];
       readonly estimate?: number | null;
-      readonly assign?: 'me' | 'claude' | 'nobody';
+      /** Who it's for: 'me' (the user), 'nobody', or a teammate's name ('claude', from older calls: the user). */
+      readonly assign?: string;
       /** The repo it runs in from now on (a project's name). */
       readonly project?: string;
+      /** Due date, YYYY-MM-DD; null takes it off. */
+      readonly due?: string | null;
+      /** Its parent task's key; null: a task of its own again. */
+      readonly parent?: string | null;
+      /** Private (only the user sees it), or shared with the team (and Linear or Jira) again. */
+      readonly private?: boolean;
     },
   ): string;
   editBrief(key: string | undefined, section: 'goal' | 'context' | 'acceptance' | 'decisions' | 'questions' | 'handoff', content: string, reason?: string, mode?: 'replace' | 'append'): string;

@@ -36,6 +36,9 @@ const SIMULTANEOUS_MS = 3_000;
  */
 export const RETIRE_MS = SIMULTANEOUS_MS;
 
+/** A lost link is redialed after the shortest backoff, plus up to this many times it at random. */
+const REDIAL_SPREAD = 2;
+
 export const DEFAULT_TIMING: Timing = { dialTimeoutMs: 15_000, backoffMinMs: 1_000, backoffMaxMs: 60_000, pingMs: 10_000, syncMs: 30_000, pairTimeoutMs: 20_000 };
 
 /** Who your Mac knows on the network (friends, people in your groups, groups you're joining). */
@@ -263,7 +266,12 @@ export class LinkManager {
     const wants = this.opts.wantsFiles;
     const link = new MeshLink(peerId, socket, outgoing, via, this.opts.timing.pingMs, wants ? () => wants(peerId) : undefined);
     link.on('message', (msg) => {
-      if (this.links.get(peerId) !== link && !this.retiring.has(link)) return;
+      if (this.links.get(peerId) !== link) {
+        if (!this.retiring.has(link)) return;
+        // They send on the one this side is letting go: they kept it (each side picks by its own
+        // clock, and on a slow route the two can differ). One side gives way, so both agree.
+        if (this.givesWay(peerId)) this.keepInstead(peerId, link);
+      }
       try {
         if (!this.tunnels.handle(link, msg)) this.opts.onMessage(link, msg);
       } catch {
@@ -284,6 +292,26 @@ export class LinkManager {
     st.attempt = 0;
     this.opts.onLink(link);
     return true;
+  }
+
+  /**
+   * When the two sides kept different links (BLG-1207), the one with the higher address takes the
+   * other's: decided without clocks, so only one side ever switches and they can't keep swapping.
+   */
+  private givesWay(peerId: string): boolean {
+    const theirs = this.opts.contacts.addressOf(peerId);
+    return theirs !== undefined && this.myAddress > theirs;
+  }
+
+  /** Go on with `link` (one this side was retiring), and retire the one it had kept. */
+  private keepInstead(peerId: string, link: MeshLink): void {
+    if (!link.isOpen) return;
+    clearTimeout(this.retiring.get(link));
+    this.retiring.delete(link);
+    const was = this.links.get(peerId);
+    this.links.set(peerId, link);
+    if (was) this.retire(was);
+    this.opts.onLink(link);
   }
 
   /** Nothing more goes out on it; what comes in is still heard until it closes. */
@@ -313,13 +341,14 @@ export class LinkManager {
     this.tunnels.dropPeer(peerId);
     this.opts.onUnlink(peerId);
     if (this.closed) return;
-    // Come back soon: the other side may just have restarted.
+    // Come back soon: the other side may just have restarted. A little later on each side, at
+    // random: both dialing at the same moment makes two links again, the race this ends (BLG-1207).
     const st = this.state(peerId);
     if (!st.timer && !st.dialing) {
       st.timer = setTimeout(() => {
         st.timer = undefined;
         if (!this.get(peerId) && !st.dialing) void this.dial(peerId);
-      }, this.opts.timing.backoffMinMs);
+      }, this.opts.timing.backoffMinMs * (1 + Math.random() * REDIAL_SPREAD));
       st.timer.unref();
     }
   }

@@ -229,7 +229,7 @@ describe('where it stands', () => {
 
     it('merged into the main folder (Merge into main): Push main to origin leads, archive stays next to it', () => {
       const b = pushing(ws({ status: { changed: 0, ahead: 2, behind: 0, landed: true } }), sync({ ahead: 2 }));
-      expect([b.kind, b.label]).toEqual(['merged', 'Merged, not pushed']);
+      expect([b.kind, b.label]).toEqual(['merged', 'Merged on this Mac']);
       expect(b.steps.map((s) => s.id)).toEqual(['push_main', 'archive', 'continue_after_merge', 'delete']);
       expect(b.detail).toContain('2 commits on main aren’t on origin/main yet');
       // Once pushed (or with nothing ahead), it's plain Merged again.

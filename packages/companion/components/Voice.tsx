@@ -1,3 +1,4 @@
+import { useComputerWords } from '../lib/hooks';
 import { Mic, Square } from 'lucide-react-native';
 import { useEffect, useRef, useState } from 'react';
 import { View } from 'react-native';
@@ -21,6 +22,7 @@ const ROSE = (): string => (scheme === 'dark' ? alpha(ink.rose, 0.28) : tint.ros
 
 /** The microphone: tap to talk; listening, tap to put it in the box. Busy (getting ready, writing the last of it): three hopping dots. */
 export function VoiceButton({ voice, size = 44, onPress }: { readonly voice: VoiceSession; readonly size?: number; readonly onPress: () => void }) {
+  const w = useComputerWords();
   const phase = voice.view.phase;
   const on = useDerivedValue(() => withSpring(phase === 'listening' ? 1 : 0, spring.bouncy), [phase]);
   const busy = phase === 'getting' || phase === 'writing';
@@ -39,7 +41,7 @@ export function VoiceButton({ voice, size = 44, onPress }: { readonly voice: Voi
       onPress={onPress}
       disabled={phase === 'writing'}
       accessibilityLabel={phase === 'listening' ? 'Put it in the box' : 'Speak instead of typing'}
-      accessibilityHint={phase === 'listening' ? 'Then edit it; the send button sends it as you said it' : 'Written down on this phone or your Mac (Settings › Voice)'}
+      accessibilityHint={phase === 'listening' ? 'Then edit it; the send button sends it as you said it' : `Written down on this phone or ${w.your} (Settings › Voice)`}
       hitSlop={4}
       style={{ width: size, height: size }}
     >

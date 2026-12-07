@@ -77,6 +77,17 @@ const connect = async (sync: TaskSync, more: { pushExisting?: boolean; auto?: bo
   await sync.settled();
 };
 
+/** No key (current or old) names two tasks: an old mention never opens a different task. */
+function expectOneTaskPerKey(issues: ReadonlyArray<{ readonly id: string; readonly key: string; readonly aliases?: readonly string[] }>): void {
+  const owner = new Map<string, string>();
+  for (const i of issues) {
+    for (const k of [i.key, ...(i.aliases ?? [])]) {
+      expect(owner.get(k) ?? i.id, `${k} names two tasks`).toBe(i.id);
+      owner.set(k, i.id);
+    }
+  }
+}
+
 describe('connecting', () => {
   it('checks the key first, keeps it out of the shared state, and says how the project syncs', async () => {
     const { sync, store } = setup();
@@ -389,34 +400,52 @@ describe('one key on both sides (BLG-1082)', () => {
     // What was here before keeps its key (it isn't in Linear).
     expect(board.get(before.id)!.key).toBe(before.key);
 
-    // Made here: it takes the next number here, then Linear's once it's there, the first key kept as an alias.
+    // Made here while Linear made two more: its key was seen here (in the app, in a chat), so it
+    // keeps it. Linear's own ENG-3 can't have it, and nothing ever answers to two tasks.
     tracker.add({ title: 'Made in Linear meanwhile' });
     tracker.add({ title: 'And another' });
     tick();
     const made = board.create({ projectId: 'api', title: 'Webhooks' }, me);
     const first = made.key;
+    expect(first).toBe('ENG-3');
     await sync.sync('api');
     const sent = board.get(made.id)!;
-    expect(sent.key).toBe(sent.link!.key);
-    expect(first).toBe('ENG-4');
-    expect(sent.key).toBe('ENG-5');
-    expect(sent.aliases ?? []).toContain(first);
-    expect(board.list().filter((i) => i.link).every((i) => i.key === i.link!.key)).toBe(true);
+    expect(sent.link?.key).toBe('ENG-5');
+    expect(sent.key).toBe(first);
+    expect(board.get('ENG-3')!.id).toBe(made.id);
+    const theirs = board.list().find((i) => i.link?.key === 'ENG-3')!;
+    expect(theirs.key).not.toBe('ENG-3');
+    expectOneTaskPerKey(board.list());
   });
 
-  it('a task here holding a number the tracker gives makes way, and tasks linked before take their keys on the next sync', async () => {
+  it('a task here holding a number the tracker gives keeps it: the linked task keeps its own key', async () => {
     const { sync, tracker, board } = setup();
     await connect(sync);
-    // Linked before keys matched (older Beluga): its own key, and a task here already called ENG-1.
     const holder = board.create({ projectId: 'api', title: 'Local only' }, me);
     board.renumber(holder.id, 1);
     expect(board.get(holder.id)!.key).toBe('ENG-1');
     tracker.add({ title: 'Fix login' });
     await sync.sync('api');
     const linked = board.list().find((i) => i.link?.key === 'ENG-1')!;
-    expect(linked.key).toBe('ENG-1');
-    expect(board.get(holder.id)!.key).not.toBe('ENG-1');
-    expect(new Set(board.list().map((i) => i.key)).size).toBe(board.list().length);
+    expect(board.get(holder.id)!.key).toBe('ENG-1');
+    expect(linked.key).not.toBe('ENG-1');
+    expect(board.get('ENG-1')!.id).toBe(holder.id);
+    expectOneTaskPerKey(board.list());
+  });
+
+  it('never gives a task a key another task had before (its old key, an alias)', async () => {
+    const { sync, tracker, board } = setup();
+    await connect(sync);
+    // ENG-1 here was renumbered away: links to ENG-1 still open it.
+    const moved = board.create({ projectId: 'api', title: 'Renumbered once' }, me);
+    expect(moved.key).toBe('ENG-1');
+    board.renumber(moved.id, 7);
+    tracker.add({ title: 'Fix login' });
+    await sync.sync('api');
+    const linked = board.list().find((i) => i.link?.key === 'ENG-1')!;
+    expect(linked.key).not.toBe('ENG-1');
+    expect(board.get('ENG-1')!.id).toBe(moved.id);
+    expectOneTaskPerKey(board.list());
   });
 
   it('keeps its own prefix when another board already uses the tracker’s, and numbers still match', async () => {

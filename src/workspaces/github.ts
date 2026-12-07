@@ -52,8 +52,20 @@ export function parseGitHubRemote(url: string, knownHosts: readonly string[] = [
   return { host: h, owner, repo, url: `https://${h}/${owner}/${repo}` };
 }
 
+/**
+ * gh's config folder, found as gh finds it: GH_CONFIG_DIR, else $XDG_CONFIG_HOME/gh, else on Windows
+ * %AppData%\GitHub CLI, else ~/.config/gh.
+ */
+export function ghConfigDir(env: NodeJS.ProcessEnv = process.env, platform: NodeJS.Platform = process.platform, home = os.homedir()): string {
+  if (env.GH_CONFIG_DIR) return env.GH_CONFIG_DIR;
+  const join = platform === 'win32' ? path.win32.join : path.posix.join;
+  if (env.XDG_CONFIG_HOME) return join(env.XDG_CONFIG_HOME, 'gh');
+  if (platform === 'win32') return join(env.AppData ?? env.APPDATA ?? join(home, 'AppData', 'Roaming'), 'GitHub CLI');
+  return join(home, '.config', 'gh');
+}
+
 /** The hosts gh is signed in to (its hosts.yml top-level keys), so enterprise hosts with any name count. */
-export function ghHosts(file = path.join(process.env.GH_CONFIG_DIR ?? path.join(os.homedir(), '.config', 'gh'), 'hosts.yml')): string[] {
+export function ghHosts(file = path.join(ghConfigDir(), 'hosts.yml')): string[] {
   try {
     return readFileSync(file, 'utf8')
       .split('\n')

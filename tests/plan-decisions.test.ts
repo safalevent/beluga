@@ -80,18 +80,33 @@ function setup() {
   });
   const questions = new QuestionBroker({ store, selfId: () => 'p-me', send: () => true, timeoutMs: () => 60_000, toast: () => undefined });
   let scheduled = 0;
+  // The head Claude's line: what it was told and hasn't started on yet, by request id.
+  const told: Array<{ id: string; prompt: string; channel: string }> = [];
+  const inLine = new Set<string>();
   decisions = new PlanDecisions({
     store,
     plans,
     board: boardWork,
     questions,
-    askClaude: (prompt, channel) => void asked.push({ prompt, channel }),
+    askClaude: (prompt, channel) => {
+      asked.push({ prompt, channel });
+      const id = `r${told.length + 1}`;
+      told.push({ id, prompt, channel });
+      inLine.add(id);
+      return id;
+    },
+    rewriteQueued: (id, prompt) => {
+      const at = told.findIndex((m) => m.id === id);
+      if (at < 0 || !inLine.has(id)) return false;
+      told[at] = { ...told[at]!, prompt };
+      return true;
+    },
     schedule: () => {
       scheduled++;
       work.pilot.schedule();
     },
   });
-  return { store, board, plans, work, questions, decisions: decisions!, asked, made, forYou, scheduled: () => scheduled };
+  return { store, board, plans, work, questions, decisions: decisions!, asked, told, inLine, made, forYou, scheduled: () => scheduled };
 }
 
 async function approved(t: ReturnType<typeof setup>) {
@@ -198,6 +213,64 @@ describe('a task of yours in a running plan', () => {
     // The checkout task waited on it: now it's Claude's to start, in a worktree.
     await tick(20);
     expect(t.made.length).toBe(1);
+  });
+
+  it('answers given while the head Claude works wait as one message, not one each (and a new one starts once it reads them)', async () => {
+    const t = setup();
+    const plan = await approved(t);
+    t.questions.answer(decisionQid(plan.id, 'providers'), { kind: 'answers', answers: { 'Which providers at launch?': 'Stripe' } });
+    t.questions.answer(decisionQid(plan.id, 'keys'), { kind: 'answers', answers: { 'Live keys': 'Done' } });
+    const toHead = t.told.filter((m) => m.channel === plan.home);
+    expect(toHead).toHaveLength(1);
+    expect(toHead[0]!.prompt).toContain('decided 2 tasks');
+    expect(toHead[0]!.prompt).toContain('“Pick the providers”: Stripe');
+    expect(toHead[0]!.prompt).toContain('“Live keys”: Done');
+  });
+
+  it('an answer after the head Claude started on the last notice is a message of its own', async () => {
+    const t = setup();
+    const plan = await approved(t);
+    t.questions.answer(decisionQid(plan.id, 'providers'), { kind: 'answers', answers: { 'Which providers at launch?': 'Stripe' } });
+    t.inLine.clear();
+    t.questions.answer(decisionQid(plan.id, 'keys'), { kind: 'answers', answers: { 'Live keys': 'Done' } });
+    const toHead = t.told.filter((m) => m.channel === plan.home);
+    expect(toHead).toHaveLength(2);
+    expect(toHead[1]!.prompt).toContain('“Live keys” (a task of theirs in the plan');
+    expect(toHead[1]!.prompt).not.toContain('Stripe');
+  });
+
+  it('a board task assigned to you that the plan gives Claude gets a worktree, not a card (RAT-1046)', async () => {
+    const t = setup();
+    // A worktree's task is assigned to you as its owner: that alone must not make it yours to click Done on.
+    const me = { kind: 'person' as const, id: 'p-me', name: 'Kay' };
+    const taken = t.board.create({ projectId: 'api', title: 'Write the guide', status: 'todo', assignee: me }, me);
+    const friend = t.board.create({ projectId: 'api', title: 'Sign the contract', status: 'todo', assignee: { kind: 'person', id: 'p-mia', name: 'Mia' } }, me);
+    const plan = await t.work.create({ projectId: 'api', goal: 'Docs' });
+    t.work.forRun(plan.home, 'p-me')!.tools!.write({
+      title: 'Docs',
+      goal: 'Docs',
+      milestones: [
+        {
+          id: 'docs',
+          title: 'Docs',
+          criteria: [],
+          tasks: [
+            { id: 'guide', title: 'Write the guide', issueId: taken.id },
+            { id: 'contract', title: 'Sign the contract', issueId: friend.id },
+            { id: 'domain', title: 'Pick a domain', assignee: 'me', issueId: t.board.create({ projectId: 'api', title: 'Pick a domain', status: 'todo' }, me).id },
+          ],
+        },
+      ],
+    });
+    t.work.approve(plan.id);
+    await tick(20);
+    expect(t.board.get(taken.id)!.assignee).toBeUndefined();
+    expect(t.board.get(friend.id)!.assignee?.id).toBe('p-mia');
+    const cards = t.store.getState().questions.map((q) => q.qid);
+    expect(cards).not.toContain(decisionQid(plan.id, 'guide'));
+    expect(cards).toContain(decisionQid(plan.id, 'domain'));
+    expect(t.board.get(t.plans.need(plan.id).body!.milestones[0]!.tasks[2]!.issueId!)!.assignee?.id).toBe('p-me');
+    expect(t.made).toHaveLength(1);
   });
 
   it('a card nobody needs any more is taken back (the task was done on the board)', async () => {

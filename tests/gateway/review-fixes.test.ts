@@ -247,7 +247,7 @@ describe('before anything is said or kept', () => {
     bob.trust(kay.id, 'trusted');
     const unknown = kay.gw.ask({ person: 'fixF2', ask: 'look', project: 'secret-plans', needs: ['project'], by: 'agent' });
     await settle(() => task(kay, unknown.id)?.state === 'declined');
-    expect(task(kay, unknown.id)?.result?.summary).toBe("That isn't available on fixF2's Mac");
+    expect(task(kay, unknown.id)?.result?.summary).toBe("That isn't available on fixF2's computer");
     expect(bob.approvals).toHaveLength(0);
   }, 60_000);
 

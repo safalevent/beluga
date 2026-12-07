@@ -1,6 +1,7 @@
 import { tool, toolSuite } from './tool-kit.js';
 import { z } from 'zod';
 import type { PhoneTools } from './types.js';
+import { COMPUTER_WORD, THIS_COMPUTER } from '../shared/assistant.js';
 
 /**
  * Your phone, from your Mac (BLG-150, core/phone): the tools of the owner's own runs for acting on
@@ -37,7 +38,7 @@ export function createPhoneToolDefs(phone: PhoneTools) {
     ),
     tool(
       'phone_screenshot',
-      'A screenshot of the phone’s screen. It’s saved as an output (so the owner sees it on their phone and Mac) and returned for you to look at. Take one before acting, and again after, to see what happened.',
+      `A screenshot of the phone’s screen. It’s saved as an output (so the owner sees it on their phone and ${COMPUTER_WORD}) and returned for you to look at. Take one before acting, and again after, to see what happened.`,
       {},
       () =>
         guarded(async () => {
@@ -86,8 +87,8 @@ export function createPhoneToolDefs(phone: PhoneTools) {
     tool('phone_info', 'The phone in a few facts: model, Android version, screen size, battery, network.', {}, () => guarded(async () => words(await phone.info()))),
     tool(
       'phone_install',
-      'Install an APK on the phone (a path to a .apk on this Mac, e.g. one you just built). The phone shows its own Install button to confirm. Needs Wireless debugging.',
-      { path: z.string().min(1).max(4096).describe('Absolute path to the .apk on this Mac') },
+      `Install an APK on the phone (a path to a .apk on ${THIS_COMPUTER}, e.g. one you just built). The phone shows its own Install button to confirm. Needs Wireless debugging.`,
+      { path: z.string().min(1).max(4096).describe(`Absolute path to the .apk on ${THIS_COMPUTER}`) },
       (a) => guarded(async () => words(await phone.install(a.path))),
     ),
     tool(
@@ -107,11 +108,11 @@ export function createPhoneToolDefs(phone: PhoneTools) {
     ),
     tool(
       'phone_push',
-      'Send a file from this Mac to the phone (needs Wireless debugging). Lands in Downloads unless you give `dest`.',
-      { path: z.string().min(1).max(4096).describe('Absolute path on this Mac'), dest: z.string().max(4096).optional().describe('Folder (or path) on the phone, e.g. /sdcard/Download/') },
+      `Send a file from ${THIS_COMPUTER} to the phone (needs Wireless debugging). Lands in Downloads unless you give \`dest\`.`,
+      { path: z.string().min(1).max(4096).describe(`Absolute path on ${THIS_COMPUTER}`), dest: z.string().max(4096).optional().describe('Folder (or path) on the phone, e.g. /sdcard/Download/') },
       (a) => guarded(async () => words(await phone.push(a.path, a.dest))),
     ),
-    tool('phone_pull', 'Get a file from the phone to this Mac (needs Wireless debugging); it’s saved as an output.', { path: z.string().min(1).max(4096).describe('Path on the phone, e.g. /sdcard/Download/report.pdf') }, (a) =>
+    tool('phone_pull', `Get a file from the phone to ${THIS_COMPUTER} (needs Wireless debugging); it’s saved as an output.`, { path: z.string().min(1).max(4096).describe('Path on the phone, e.g. /sdcard/Download/report.pdf') }, (a) =>
       guarded(async () => words(await phone.pull(a.path))),
     ),
     tool('phone_notifications', 'The phone’s current notifications (needs Wireless debugging): app, title and text.', {}, () => guarded(async () => words(await phone.notifications()))),
@@ -154,7 +155,7 @@ export function phoneBrief(summary: string): string {
   return [
     '',
     '',
-    'Your phone (mcp__beluga_phone__*): the owner’s own Android phone is paired with this Mac, and you can drive it.',
+    `Your phone (mcp__beluga_phone__*): the owner’s own Android phone is paired with ${THIS_COMPUTER}, and you can drive it.`,
     summary,
     '- When asked to do something on the phone ("get me the newest photo", "install X", "what does this app say"), do it',
     '  yourself with these tools, end to end, and bring the result back here: a file you pulled or a screenshot you took goes',

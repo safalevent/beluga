@@ -5,7 +5,7 @@ import { Pressable, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { GestureDetector, usePanGesture } from 'react-native-gesture-handler';
 import Animated, { FadeIn, interpolate, type SharedValue, useAnimatedStyle, useSharedValue, withSpring, withTiming } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
-import { ago } from '../lib/hooks';
+import { ago, useComputerWords } from '../lib/hooks';
 import { calls } from '../lib/link/calls';
 import type { NeedsYou } from '../lib/link/protocol';
 import { store } from '../lib/store';
@@ -38,7 +38,7 @@ export const kindOf = (kind: string): { label: string; tone: Tone; Icon: typeof 
     case 'call':
       return { label: 'Call', tone: 'mint', Icon: PhoneIncoming };
     default:
-      return { label: 'On your Mac', tone: 'plain', Icon: Monitor };
+      return { label: `On ${store.words().your}`, tone: 'plain', Icon: Monitor };
   }
 };
 
@@ -89,6 +89,7 @@ const openDetail = (n: NeedsYou) => router.push(`/need/${encodeURIComponent(n.id
 
 /** The card's face (also used whole on the need/[id] sheet). */
 export function NeedFace({ item, full = false, onAnswered, more }: { readonly item: NeedsYou; readonly full?: boolean; /** After a choice was sent (the card can leave). */ readonly onAnswered?: () => void; readonly more?: boolean }) {
+  const w = useComputerWords();
   const k = kindOf(item.kind);
   // Known kinds, and anything the Mac gave buttons or an answer template for, can be answered here.
   const known = KNOWN.has(item.kind) || item.actions.length > 0 || !!item.answer;
@@ -140,7 +141,7 @@ export function NeedFace({ item, full = false, onAnswered, more }: { readonly it
           </T>
         </Press>
       ) : null}
-      {!known ? <Pill label="Open on your Mac" Icon={Monitor} style={{ alignSelf: 'flex-start' }} /> : null}
+      {!known ? <Pill label={`Open on ${w.your}`} Icon={Monitor} style={{ alignSelf: 'flex-start' }} /> : null}
       {known && item.choices?.length ? (
         <View style={{ gap: 8, marginTop: 2 }}>
           {multi ? <T v="caption">Pick any</T> : null}

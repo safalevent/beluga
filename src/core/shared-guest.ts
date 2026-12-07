@@ -41,7 +41,7 @@ export function sharedWorktreeBrief(ws: Pick<SharedWorkspace, 'name' | 'project'
     '',
     '',
     `You are answering your owner in ${ownerName}’s worktree "${ws.name}" (project ${ws.project}${ws.branch ? `, branch ${ws.branch}` : ''}),`,
-    `which ${ownerName} shared with them in Beluga. It is on ${ownerName}’s Mac, not this one. Everyone in that`,
+    `which ${ownerName} shared with them in Beluga. It is on ${ownerName}’s computer, not this one. Everyone in that`,
     'worktree reads your answer there, as your owner’s agent, beside the conversation with its own agent.',
     '',
     `Read its files with the Beluga tools: list_peer_files and read_peer_file, peer "${ownerName}", share "${ws.share}"`,

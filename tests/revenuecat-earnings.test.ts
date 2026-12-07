@@ -381,7 +381,7 @@ describe('disconnecting', () => {
 
 describe('without a daemon', () => {
   it('says the earnings live in the Mac app', () => {
-    expect(() => revenueCatOf({})).toThrow('Earnings from RevenueCat live in the Beluga app for Mac (its daemon).');
+    expect(() => revenueCatOf({})).toThrow('Earnings from RevenueCat live in the Beluga desktop app (its daemon).');
     const session = {};
     const { service } = setup();
     attachRevenueCat(session, service);

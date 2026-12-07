@@ -75,7 +75,7 @@ describe('handing a worktree to a friend outside your room', () => {
     const project = ata.store.getState().projects.find((p) => p.name === 'bob-api')!;
     const ws = await ata.session.workspaces!.manager.createWorktree(project.id, 'feature');
     await ata.session.workspaces!.refresh();
-    expect((await ata.session.remote.canHandOff(ws.id, kay.id)).why).toMatch(/^kay doesn't have bob-api on their Mac/);
+    expect((await ata.session.remote.canHandOff(ws.id, kay.id)).why).toMatch(/^kay doesn't have bob-api on their computer/);
     expect(await ata.session.remote.handoff(ws.id, kay.id)).toBe(false);
     expect(ata.runs).toHaveLength(0);
     expect(kay.store.getState().approvals).toHaveLength(0);

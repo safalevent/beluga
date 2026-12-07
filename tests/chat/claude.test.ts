@@ -29,7 +29,7 @@ interface Rig {
   stop(): void;
 }
 
-/** Someone's Mac answering when their Claude is asked (with a fake Claude that says who it is). */
+/** Someone's computer answering when their Claude is asked (with a fake Claude that says who it is). */
 function rig(p: Person, opts: { policy?: ChatClaudePolicy; trust?: TrustLevel; answer?: (req: ChatAnswerRequest) => Promise<string> } = {}): Rig {
   const asked: ChatAnswerRequest[] = [];
   const files = new ChatFiles({ mesh: p.mesh, dir: path.join(p.dir, 'chat-files') });
@@ -302,7 +302,7 @@ describe('a short window, and reading further back (BLG-428)', () => {
   });
 });
 
-describe('what needs the owner’s Mac', () => {
+describe('what needs the owner’s computer', () => {
   it('a friend asking is told it can go as a request; you asking your own Claude are pointed to the assistant', () => {
     const friend = systemPrompt({ owner: 'rstagi', where: 'a direct message with kay', people: ['rstagi', 'kay'], asker: 'kay', askedAll: false });
     expect(friend).toContain('[[request needs=');
@@ -316,7 +316,7 @@ describe('what needs the owner’s Mac', () => {
 
   it('takes the request line off the answer, with the needs it knows', () => {
     expect(parseRequest('Sure, I can grab it as a request.\n[[request needs=files, screen, wings: Send me your desktop wallpaper]]')).toEqual({ text: 'Sure, I can grab it as a request.', request: { ask: 'Send me your desktop wallpaper', needs: ['files', 'screen'] } });
-    expect(parseRequest('[[request: Run the tests]]')).toEqual({ text: 'Sending it to my owner’s Mac as a request.', request: { ask: 'Run the tests' } });
+    expect(parseRequest('[[request: Run the tests]]')).toEqual({ text: 'Sending it to my owner’s computer as a request.', request: { ask: 'Run the tests' } });
     // Only at the end, and only that shape.
     expect(parseRequest('Use [[request: x]] like this, then go on.')).toEqual({ text: 'Use [[request: x]] like this, then go on.' });
   });

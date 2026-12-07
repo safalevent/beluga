@@ -11,7 +11,7 @@ import { Options } from '../../components/Options';
 import { Header, Screen, useScrolled } from '../../components/Screen';
 import { nextText, runStateOf, sentinelIcon, stepIcon } from '../../components/Sentinels';
 import { Button, Card, Hairline, haptic, IconBadge, More, Pill, Press, T, toneBg, toneInk } from '../../components/ui';
-import { ago, useSupports, useView, useVisibleNeeds } from '../../lib/hooks';
+import { ago, useSupports, useView, useVisibleNeeds, useComputerWords } from '../../lib/hooks';
 import { calls } from '../../lib/link/calls';
 import type { SentinelPageView, SentinelRunView, Topic } from '../../lib/link/protocol';
 import { openOnMac } from '../../lib/mac';
@@ -35,6 +35,7 @@ const words = (md: string): string => md.replace(/```[\s\S]*?(```|$)/g, '(code)'
  * run's report opens in the reader, or (a Mac that keeps it in memory only) unfolds here as text.
  */
 export default function SentinelPage() {
+  const w = useComputerWords();
   const { scrolled, onScroll } = useScrolled();
   const { id } = useLocalSearchParams<{ id: string }>();
   const sid = decodeURIComponent(id ?? '');
@@ -97,7 +98,7 @@ export default function SentinelPage() {
       <Header
         scrolled={scrolled}
         back
-        eyebrow={s ? (s.project ?? 'Your Mac') : 'Sentinel'}
+        eyebrow={s ? (s.project ?? w.Your) : 'Sentinel'}
         title={s?.name ?? 'Sentinel'}
         subtitle={s?.sentence}
         at={view?.at}
@@ -112,7 +113,7 @@ export default function SentinelPage() {
       <ScrollView onScroll={onScroll} scrollEventThrottle={32} contentContainerStyle={{ paddingTop: 6, paddingBottom: insets.bottom + 40, gap: 14 }}>
         {!s ? (
           <T v="callout" style={{ textAlign: 'center', marginTop: 40, paddingHorizontal: 24 }}>
-            {on ? 'Opening the sentinel…' : 'Update Beluga on your Mac to see your sentinels here.'}
+            {on ? 'Opening the sentinel…' : `Update Beluga on ${w.your} to see your sentinels here.`}
           </T>
         ) : (
           <Animated.View entering={FadeIn.duration(220)} style={{ gap: 14 }}>

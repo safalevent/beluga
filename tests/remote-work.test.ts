@@ -118,7 +118,7 @@ describe('approvals', () => {
     const bob = await person('bob');
     await together(kay, bob);
     for (const f of ['a', 'b', 'c', 'd', 'e']) writeFileSync(path.join(base, `${f}.txt`), f);
-    // Which three get a slot depends on which request bob's Mac reaches first (each looks its path up
+    // Which three get a slot depends on which request bob's computer reaches first (each looks its path up
     // before it asks), so: any two of the five are declined at once, the other three wait for bob.
     const answered: string[] = [];
     for (const f of ['a', 'b', 'c', 'd', 'e']) void kay.session.remote.getFile(bob.id(), path.join(base, `${f}.txt`)).catch((e: Error) => void answered.push(e.message));
@@ -341,13 +341,13 @@ describe('handoff', () => {
       if (t && toasts.at(-1) !== t) toasts.push(t);
     });
 
-    expect(await kay.session.remote.canHandOff(ws.id, bob.id())).toEqual({ ok: false, why: expect.stringMatching(/^bob doesn't have app on their Mac\. Ask them to clone .*origin\.git and add it to Beluga/) });
+    expect(await kay.session.remote.canHandOff(ws.id, bob.id())).toEqual({ ok: false, why: expect.stringMatching(/^bob doesn't have app on their computer\. Ask them to clone .*origin\.git and add it to Beluga/) });
     expect(await kay.session.remote.handoff(ws.id, bob.id())).toBe(false);
     // Nothing happened: no note, no WIP commit, nothing for bob to approve.
     expect(kay.runs).toHaveLength(0);
     expect(git(ws.path, 'status', '--porcelain')).toContain('wip.ts');
     expect(bob.state().approvals).toHaveLength(0);
-    expect(toasts.at(-1)).toMatch(/^bob doesn't have app on their Mac/);
+    expect(toasts.at(-1)).toMatch(/^bob doesn't have app on their computer/);
     expect(kay.state().log.some((l) => l.type === 'system' && l.text.startsWith("Not handed off: bob doesn't have app"))).toBe(true);
     expect(kay.workspaces!.find(ws.id)?.handedTo).toBeUndefined();
   });
@@ -396,7 +396,7 @@ describe('handoff', () => {
 
   it('turns every reason into words, older Belugas\' too', () => {
     const what = { who: 'bob', project: 'app', remote: 'git@github.com:k/app.git' };
-    expect(handoffProblem('no_repo', undefined, what)).toBe("bob doesn't have app on their Mac. Ask them to clone git@github.com:k/app.git and add it to Beluga, then hand it off again");
+    expect(handoffProblem('no_repo', undefined, what)).toBe("bob doesn't have app on their computer. Ask them to clone git@github.com:k/app.git and add it to Beluga, then hand it off again");
     expect(handoffProblem('bad_branch', undefined, what)).toMatch(/didn't accept this branch's name/);
     expect(handoffProblem('failed', 'fatal: bad object', what)).toBe("bob's Beluga couldn't set it up: fatal: bad object");
     // An older Beluga sends only words.

@@ -329,7 +329,7 @@ function NotesReader({ notes, place }: { notes: CallNotesView; place: string }) 
           <li className={c.empty}>{notes.lines.length ? 'Nothing from them in this call.' : 'Nothing was written down.'}</li>
         )}
       </ol>
-      <footer className={c.readerFoot}>Each person’s own words, written down on their Mac: expect small mistakes.</footer>
+      <footer className={c.readerFoot}>Each person’s own words, written down on their computer: expect small mistakes.</footer>
     </aside>
   );
 }

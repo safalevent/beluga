@@ -481,6 +481,6 @@ export const attachRevenueCat = (session: object, service: RevenueCatEarnings): 
 /** The RevenueCat service of this session, or a clear error where there's none (no daemon running it, e.g. tests). */
 export function revenueCatOf(session: object): RevenueCatEarnings {
   const service = services.get(session);
-  if (!service) throw new Error('Earnings from RevenueCat live in the Beluga app for Mac (its daemon).');
+  if (!service) throw new Error('Earnings from RevenueCat live in the Beluga desktop app (its daemon).');
   return service;
 }

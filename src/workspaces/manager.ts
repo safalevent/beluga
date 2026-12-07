@@ -14,7 +14,8 @@ import * as sync from './sync.js';
 import { type EnvChange, type PlasticEnv, applyEnvChanges, copyEnvFiles, envChanges, envChangesAsync, envHashes, envSnapshot, followMainEnv, followMainEnvAsync, plasticEnvFiles } from './env.js';
 import { WorkspaceStore } from './store.js';
 import { migrateMainConversations, repairChatTitles } from './main-migration.js';
-import { type LeavePreview, closeLeftovers, openIn } from './leftovers.js';
+import { within } from './bounded-run.js';
+import { type LeavePreview, NOTHING_OPEN, closeLeftovers, openIn } from './leftovers.js';
 import { applySnapshot, dropSnapshots, forkRef, snapshot, snapshotBase } from './snapshots.js';
 import { type ArchiveManifest, type ArchivePhase, type ArchivePreview, archiveWorktree, dropArchive, freeSpace, planArchive, previewOf, readManifest, restoreWorktree, sweepPartialArchives } from './archive.js';
 import { worktreeOrigin } from './origin.js';
@@ -57,6 +58,11 @@ import { copyScratch, dropSent } from './scratch.js';
 import { BRANCH_PREFIX_DEFAULT } from '../shared/settings-schema.js';
 import { envRecord, parseEnvText } from '../shared/env-vars.js';
 import type { ThreadRecord } from '../shared/threads.js';
+
+/** How long the Delete and Archive dialogs wait to learn what a worktree runs (BLG-1173) before going on without it. */
+export const LEAVE_PREVIEW_MS = 8_000;
+/** How long Delete and Archive wait for what a worktree runs to stop before going on anyway. */
+export const CLOSE_LEFTOVERS_MS = 20_000;
 
 export const slug = (s: string): string =>
   s
@@ -1485,7 +1491,8 @@ export class WorkspaceManager {
     if (ws.kind === 'main') throw new WorkspaceError("The main folder can't be archived");
     let manifest: ArchiveManifest | undefined;
     // What it has running (test runs, servers, Docker containers) goes first: nothing keeps running for a folder that's gone.
-    const closed = ws.kind === 'worktree' ? await closeLeftovers(ws.path) : undefined;
+    // Capped like Delete's: a stuck ps, lsof or Docker never holds the archive.
+    const closed = ws.kind === 'worktree' ? await within(closeLeftovers(ws.path), CLOSE_LEFTOVERS_MS, () => undefined) : undefined;
     // Its own Compose projects: their volumes (its data) stay while it's archived, and go when it's deleted.
     const dockerProjects = [...new Set([...(ws.dockerProjects ?? []), ...(closed?.projects ?? [])])];
     if (ws.plasticTask) await putAwayTask(this.cm, ws.path);
@@ -1532,7 +1539,8 @@ export class WorkspaceManager {
   async leavePreview(id: string): Promise<LeavePreview | undefined> {
     const ws = this.require(id);
     if (ws.kind !== 'worktree' || !ws.path) return undefined;
-    return openIn(ws.path);
+    // A slow Mac answers "couldn't tell" rather than leave the dialog looking for good.
+    return within(openIn(ws.path), LEAVE_PREVIEW_MS, () => ({ ...NOTHING_OPEN, unknown: true }));
   }
 
   /** Throw away a worktree's dependencies, builds and caches (it stays; they're made again by its setup). */
@@ -1602,7 +1610,9 @@ export class WorkspaceManager {
       // (its uncommitted work isn't ours to discard) and keep its branch.
       const foreign = ws.external || !this.inOwnFolder(sessionsDir);
       // What it has running goes, and for good: its Compose project's volumes, networks and images too (BLG-1173).
-      await closeLeftovers(ws.path, { deleting: true, ...(ws.dockerProjects ? { projects: ws.dockerProjects } : {}) });
+      // Capped: a stuck ps, lsof or Docker never holds the delete itself (what's still running is logged and left).
+      const leftovers = closeLeftovers(ws.path, { deleting: true, ...(ws.dockerProjects ? { projects: ws.dockerProjects } : {}) });
+      await within<unknown>(leftovers, CLOSE_LEFTOVERS_MS, () => console.warn(`[workspaces] stopping what ${ws.path} runs took over ${CLOSE_LEFTOVERS_MS / 1000} s: deleting it anyway`));
       // A Plastic task: its workspace and folder go, and its branch when nothing was checked in on it.
       if (ws.plasticTask && ws.branch) await removeTask(this.cm, { root: ws.projectRoot, dir: ws.path, branch: ws.branch });
       // Set aside and deleted in the background: a big folder deleted in place froze the Mac (see removeWorktreeKeepingBranch).
@@ -1701,6 +1711,16 @@ export class WorkspaceManager {
     if (this.require(id).mergedHead === head) return false;
     this.patchRecord(id, { mergedHead: head });
     return true;
+  }
+
+  /**
+   * Merged with no pull request (into the main folder, or into main on GitHub): remember the commit, so a
+   * branch that's all in main then reads Merged with Archive, not "No changes" (BLG-1201).
+   */
+  async markMerged(id: string): Promise<void> {
+    const ws = this.find(id);
+    const head = ws ? (await g.tryGit(ws.path, ['rev-parse', 'HEAD']))?.trim() : undefined;
+    if (head) this.setMergedHead(id, head);
   }
 
   /** Merge When Ready is waiting on this worktree's PR (undefined: not anymore). See Workbench.mergeWhenReady. */

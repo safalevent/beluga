@@ -289,7 +289,7 @@ export class TaskServer {
     if (req.deadline && req.deadline < now) return this.finish(task, 'failed', 'Its deadline passed before it could start');
     // Their others still open (this one is on the book already): at most MAX_OPEN_PER_PERSON with it.
     const open = ctx.book.all().filter((t) => t.direction === 'received' && t.peerId === from && t.id !== task.id && !isFinal(t.state)).length;
-    if (open >= MAX_OPEN_PER_PERSON) return this.finish(task, 'declined', `Too many of your requests are already waiting on ${me}'s Mac; try again when they're done`);
+    if (open >= MAX_OPEN_PER_PERSON) return this.finish(task, 'declined', `Too many of your requests are already waiting on ${me}'s computer; try again when they're done`);
     if (req.kind === 'run' && !req.command) return this.finish(task, 'failed', 'It named no command to run');
     // Secrets stay off-limits at every trust level: refused before anyone is asked.
     if (req.kind === 'run' && mentionsSecret(req.command ?? '')) return this.finish(task, 'failed', 'Beluga never runs commands that touch secrets (.env files, keys, credentials)');
@@ -310,7 +310,7 @@ export class TaskServer {
     // like one they can't have: nobody learns your project names by asking.
     const decided = ctx.access.decide(facts, level);
     if (decided.verdict === 'decline') return this.finish(this.current(task), 'declined', declineReason(decided, me));
-    if (req.kind !== 'file' && req.project && !ctx.projectRoot(req.project)) return this.finish(task, 'declined', `That isn't available on ${me}'s Mac`);
+    if (req.kind !== 'file' && req.project && !ctx.projectRoot(req.project)) return this.finish(task, 'declined', `That isn't available on ${me}'s computer`);
     let allowedBy: string;
     // You said yes to this very request, having seen its path: that one file may come from anywhere,
     // not only the folders you share. A rule doesn't reach that far (its folder could be your home).
@@ -760,7 +760,7 @@ export class TaskServer {
       if (this.isOver(task.id)) return;
       if (!reply.ok) return this.finish(this.current(task), /declin|blocked/i.test(reply.error ?? '') ? 'declined' : 'failed', reply.error ?? 'It did not run');
       const head = reply.timedOut ? 'Stopped: it ran out of time' : `Exit code ${reply.exitCode ?? '?'}`;
-      this.finish(this.current(task), 'done', `${head} on ${ctx.selfName()}'s Mac, in ${reply.cwd ?? 'their folder'}.${reply.truncated ? ' The output was long; this is its end.' : ''}\n\n${reply.output || '(no output)'}`, {
+      this.finish(this.current(task), 'done', `${head} on ${ctx.selfName()}'s computer, in ${reply.cwd ?? 'their folder'}.${reply.truncated ? ' The output was long; this is its end.' : ''}\n\n${reply.output || '(no output)'}`, {
         data: { exitCode: reply.exitCode ?? null, output: reply.output ?? '', cwd: reply.cwd ?? null, timedOut: Boolean(reply.timedOut), truncated: Boolean(reply.truncated), ms: reply.ms ?? null },
       });
     } catch (err) {
@@ -792,7 +792,7 @@ export class TaskServer {
       const why = skipped[0] ?? `${name} (not found)`;
       return this.finish(this.current(task), /not allowed|outside/.test(why) ? 'declined' : 'failed', `${me}'s Beluga didn't send it: ${why}`);
     }
-    const size = `${file.name} (${Math.max(1, Math.round(file.size / 1024))} KB) from ${me}'s Mac`;
+    const size = `${file.name} (${Math.max(1, Math.round(file.size / 1024))} KB) from ${me}'s computer`;
     if (secret) return this.finish(this.current(task), 'done', `${size}: a secret (${secretNoun(secret)}) that ${me} approved sending you.`, { files: [file], secret: secretNoun(secret) });
     this.finish(this.current(task), 'done', `${size}.`, { files: [file] });
   }

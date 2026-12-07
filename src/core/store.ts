@@ -32,6 +32,7 @@ import { type TeamAction, type TeamSlice, initialTeam, reduceTeam } from './team
 import { type CompactMark, type ContextInfo, applyContextEvent, parseContextEvent } from './context-log.js';
 import { AUTO_COMPACT_DEFAULT } from '../shared/context-usage.js';
 import { PARALLEL_RUNS_DEFAULT, type SlotWait } from '../shared/run-slots.js';
+import { HEAVY_WORK_DEFAULT, type HeavyWork } from '../shared/heavy-work.js';
 import { CHAT_LIMIT_DEFAULT } from '../shared/chat-limit.js';
 import { THREAD_LIMITS_DEFAULT, type ThreadLimits } from '../shared/threads.js';
 import { READS_AFTER_STEP, STOPPING_FOR } from '../shared/claude-notices.js';
@@ -367,6 +368,8 @@ export interface Prefs {
   readonly autoContinueSkip: number;
   /** How many conversations your Claude works in at once (see shared/run-slots.ts). */
   readonly parallelRuns: number;
+  /** How tests, builds and type checks take turns on this computer (see shared/heavy-work.ts). */
+  readonly heavyWork: HeavyWork;
   /** How many chats Your Mac and Sentinel each keep open; 0: no limit (see shared/chat-limit.ts). */
   readonly chatLimit: number;
   /** Your agents may start child threads (core/threads): off means your runs have no thread tools. */
@@ -830,6 +833,7 @@ export const DEFAULT_PREFS: Prefs = {
   autoContinueOff: [],
   autoContinueSkip: 0,
   parallelRuns: PARALLEL_RUNS_DEFAULT,
+  heavyWork: HEAVY_WORK_DEFAULT,
   chatLimit: CHAT_LIMIT_DEFAULT,
   agentThreads: false,
   threadLimits: THREAD_LIMITS_DEFAULT,

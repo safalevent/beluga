@@ -8,7 +8,7 @@ import { sizeOf } from '../components/Outputs';
 import { Header, Screen, useScrolled } from '../components/Screen';
 import { Card, haptic, IconBadge, Press, T } from '../components/ui';
 import { blockStates, LANG_NAMES, type TokenKind, tokenize } from '../lib/highlight';
-import { useLink } from '../lib/hooks';
+import { useLink, useComputerWords } from '../lib/hooks';
 import { calls } from '../lib/link/calls';
 import type { FilePageView, Topic } from '../lib/link/protocol';
 import { store } from '../lib/store';
@@ -25,6 +25,7 @@ const tokenColor = (k: TokenKind): string => (k === 'keyword' ? ink.lavender : k
 const LINE_H = 18;
 
 export default function Source() {
+  const w = useComputerWords();
   const { scrolled, onScroll } = useScrolled();
   const { topic, path } = useLocalSearchParams<{ topic: string; path: string }>();
   const insets = useSafeAreaInsets();
@@ -59,7 +60,7 @@ export default function Source() {
   // Read once the link is open (a cold start dials first); the Mac away says so.
   useEffect(() => {
     if (linked === 'open' && !page) load(0);
-    else if (linked === 'asleep' && !page) setError('Your Mac is away. The file comes back when it answers.');
+    else if (linked === 'asleep' && !page) setError(`${w.Your} is away. The file comes back when it answers.`);
   }, [topic, path, linked]);
 
   const lines = useMemo(() => (page?.text ?? '').replace(/\n$/, '').split('\n'), [page?.text]);
@@ -227,7 +228,7 @@ export default function Source() {
         ) : page.binary ? (
           <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', padding: 30 }}>
             <T v="callout" style={{ textAlign: 'center' }}>
-              This isn’t a text file, so it can’t be shown here. Open it on your Mac.
+              This isn’t a text file, so it can’t be shown here. Open it on {w.your}.
             </T>
           </View>
         ) : wrap ? (

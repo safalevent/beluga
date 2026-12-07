@@ -60,7 +60,7 @@ const webPlatform: VoicePlatform = {
   choice: () => voiceChoice(),
   begin: () => {},
   prepare: async () => {
-    if (store.getState().phase !== 'open') throw new Error('Your Mac is away: speaking needs it here.');
+    if (store.getState().phase !== 'open') throw new Error(`${store.words().Your} is away: speaking needs it here.`);
     return true;
   },
   allowed: async () => true,

@@ -1,4 +1,6 @@
 import { CHAT_LINK_PREFIX, chatLinkOf, codeChatRefs } from '@beluga/shared/chat-ref.js';
+import { taskLinkOf } from '@beluga/shared/task-link.js';
+import { openTaskLink } from '../lib/task-links.js';
 import { openChatLink } from '../lib/chat-links.js';
 import { baseName, endsWithSep, isAbsolutePath } from '@beluga/shared/os-path.js';
 import { Suspense, createContext, lazy, memo, useContext, useEffect, useMemo, useState } from 'react';
@@ -361,6 +363,9 @@ export const Markdown = memo(function Markdown({ text, paths = false, localImage
               if (ref) void openChatLink(client, actions, ref);
               return;
             }
+            // So does a task's.
+            const taskKey = taskLinkOf(href);
+            if (taskKey) return openTaskLink(client, actions, taskKey);
             actions.openLink(targetOf(href));
           }}
         >

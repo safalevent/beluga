@@ -304,8 +304,8 @@ describe('the earnings service', () => {
     const { store, stripe, service } = setup();
     stripe.charge(1, 4200);
     const session = { store } as unknown as Session;
-    expect(() => earningsOf(session)).toThrow(/Beluga app for Mac/);
-    await expect(HANDLERS['stripe.connect'](session, 'p1', KEY)).rejects.toThrow(/Beluga app for Mac/);
+    expect(() => earningsOf(session)).toThrow(/Beluga desktop app/);
+    await expect(HANDLERS['stripe.connect'](session, 'p1', KEY)).rejects.toThrow(/Beluga desktop app/);
     attachEarnings(session, service);
     const refused = await HANDLERS['stripe.connect'](session, ...parseArgs('stripe.connect', ['p1', 'pk_live_51abcdefghijklmnopqrstu']));
     expect(refused).toEqual({ ok: false, error: expect.stringMatching(/publishable/) });

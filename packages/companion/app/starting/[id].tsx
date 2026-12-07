@@ -1,3 +1,5 @@
+import type { ComputerWords } from '../../lib/computer-words';
+import { useComputerWords } from '../../lib/hooks';
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { GitBranch, MessageCircleQuestion, MoonStar, Sparkles, Workflow } from 'lucide-react-native';
 import { useCallback, useEffect } from 'react';
@@ -17,14 +19,15 @@ import { color } from '../../lib/theme';
  * them. When the Mac answers it becomes the conversation (or the plan); when it says no, it goes
  * back to Ask with your words still there, and says why (lib/sends.ts).
  */
-const KIND: Record<StartKind, { Icon: typeof GitBranch; tone: Tone; title: string; doing: string }> = {
-  worktree: { Icon: GitBranch, tone: 'mint', title: 'New worktree', doing: 'Making the worktree on your Mac' },
-  plan: { Icon: Workflow, tone: 'butter', title: 'Advanced plan', doing: 'Your Mac is setting up the plan' },
-  question: { Icon: MessageCircleQuestion, tone: 'sky', title: 'Question', doing: 'Opening the conversation on your Mac' },
-  friend: { Icon: Sparkles, tone: 'lavender', title: 'Ask a friend', doing: 'Sending it to their agent' },
+const KIND: Record<StartKind, { Icon: typeof GitBranch; tone: Tone; title: string; doing: (w: ComputerWords) => string }> = {
+  worktree: { Icon: GitBranch, tone: 'mint', title: 'New worktree', doing: (w) => `Making the worktree on ${w.your}` },
+  plan: { Icon: Workflow, tone: 'butter', title: 'Advanced plan', doing: (w) => `${w.Your} is setting up the plan` },
+  question: { Icon: MessageCircleQuestion, tone: 'sky', title: 'Question', doing: (w) => `Opening the conversation on ${w.your}` },
+  friend: { Icon: Sparkles, tone: 'lavender', title: 'Ask a friend', doing: () => 'Sending it to their agent' },
 };
 
 export default function Starting() {
+  const w = useComputerWords();
   const { id } = useLocalSearchParams<{ id: string }>();
   const s = useSend(id);
   useEffect(() => (id ? sends.showing(id) : undefined), [id]);
@@ -66,10 +69,10 @@ export default function Starting() {
                 <View style={{ flex: 1, gap: 4 }}>
                   <Breathe on={!waiting}>
                     <T v="callout" c={color.text} style={{ fontWeight: '600' }}>
-                      {waiting ? 'Waiting for your Mac' : k.doing}
+                      {waiting ? `Waiting for ${w.your}` : k.doing(w)}
                     </T>
                   </Breathe>
-                  <T v="caption">{waiting ? 'It goes as soon as your Mac answers.' : 'This becomes the conversation in a moment.'}</T>
+                  <T v="caption">{waiting ? `It goes as soon as ${w.your} answers.` : 'This becomes the conversation in a moment.'}</T>
                 </View>
                 {waiting ? null : <TypingDots tone={k.tone} />}
               </Card>

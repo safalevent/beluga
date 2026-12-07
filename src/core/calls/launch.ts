@@ -122,7 +122,7 @@ export function launchCalls(host: CallsHost): () => void {
       const { title, body } = ringNotice(store, call);
       session.notifier.notify({ kind: 'people', tag: 'message', title, body, channel: call.conversation, need: `call:${call.id}`, watched: true });
     },
-    toast: (text: string) => session.intents.emit({ type: 'toast', text, level: 'info' }, undefined),
+    toast: (text: string, level: 'info' | 'error' = 'info') => session.intents.emit({ type: 'toast', text, level }, undefined),
     client: currentClient,
     // It stopped ringing before you answered: kept in its conversation, and in the inbox for when you're back.
     missed: (call: MissedCallView) => {

@@ -28,7 +28,7 @@ import { EditPromptSheet } from '../../components/EditPrompt';
 import { AgentPickerSheet } from '../../components/AgentPicker';
 import { agentMark, markIcon, markOfName, runtimeMark } from '../../components/AgentMark';
 import { Avatar, Card, IconBadge, More, Pill, Press, T, type Tone, toneOf } from '../../components/ui';
-import { ago, elapsed, useComputer, useSince, useSupports, useView, useVisibleNeeds } from '../../lib/hooks';
+import { ago, elapsed, useComputer, useComputerWords, useSince, useSupports, useView, useVisibleNeeds } from '../../lib/hooks';
 import { OnComputer, useOn } from '../../lib/scope';
 import { calls } from '../../lib/link/calls';
 import { convAbilities, scoped } from '../../lib/link/scoped';
@@ -49,6 +49,7 @@ import { router } from 'expo-router';
 
 /** An empty Your Mac: three first things to ask, one tap each (the composer is there too). */
 function MacStarters({ topic, on }: { readonly topic: Topic; readonly on?: string }) {
+  const w = useComputerWords();
   const starters = [
     { label: 'Send me a screenshot', Icon: Camera, tone: 'sky' as Tone, text: 'Take a screenshot of my screen and send it to me.' },
     { label: 'What’s using my CPU?', Icon: Cpu, tone: 'peach' as Tone, text: 'What’s using my CPU and memory right now?' },
@@ -57,9 +58,9 @@ function MacStarters({ topic, on }: { readonly topic: Topic; readonly on?: strin
   return (
     <Animated.View entering={FadeIn.duration(260)} style={{ alignItems: 'center', gap: 14, marginTop: 40 }}>
       <IconBadge Icon={Laptop} tone="sky" size={56} />
-      <T v="heading">Ask your Mac</T>
+      <T v="heading">Ask {w.your}</T>
       <T v="callout" style={{ textAlign: 'center', paddingHorizontal: 24 }}>
-        Your agent for the whole Mac, not one project. The same conversation as on your Mac.
+        Your agent for the whole {w.word}, not one project. The same conversation as on {w.your}.
       </T>
       <View style={{ gap: 8, alignSelf: 'stretch', marginTop: 6 }}>
         {starters.map((s) => (
@@ -86,6 +87,7 @@ export default function ConversationScreen() {
 }
 
 function Conversation() {
+  const w = useComputerWords();
   const { scrolled, onScroll } = useScrolled();
   const { id } = useLocalSearchParams<{ id: string }>();
   // One of your computers': its calls go over its link, nothing waits for it, and what only your Mac does is left out.
@@ -172,7 +174,7 @@ function Conversation() {
                 </Press>
               ) : null}
               {macChats ? (
-                <Press onPress={() => setChatsOpen(true)} accessibilityLabel={`Your Mac’s chats, ${chatCount}`} hitSlop={6} style={{ flexDirection: 'row', alignItems: 'center', gap: 5, height: 34, paddingHorizontal: 10, borderRadius: 17, backgroundColor: color.sunken }}>
+                <Press onPress={() => setChatsOpen(true)} accessibilityLabel={`${w.Your}’s chats, ${chatCount}`} hitSlop={6} style={{ flexDirection: 'row', alignItems: 'center', gap: 5, height: 34, paddingHorizontal: 10, borderRadius: 17, backgroundColor: color.sunken }}>
                   <MessagesSquare color={color.text2} size={16} />
                   {chatCount > 1 ? (
                     <T v="caption" c={color.text2} style={{ fontWeight: '700' }}>
@@ -279,7 +281,7 @@ function Conversation() {
             working={c?.working}
             // The room: "@codex", "@bob:codex" as you type @ (BLG-520).
             {...(c?.tags?.length ? { tags: c.tags } : {})}
-            disabled={away ?? (c?.terminal ? `${c.terminal.label}’s terminal on your Mac has this conversation: Take Over to write here.` : c && !c.canSend ? 'You can read this conversation, not write in it.' : undefined)}
+            disabled={away ?? (c?.terminal ? `${c.terminal.label}’s terminal on ${w.your} has this conversation: Take Over to write here.` : c && !c.canSend ? 'You can read this conversation, not write in it.' : undefined)}
             photos={!on}
             onSend={(text, photos) => {
               atEnd.current = true;
@@ -409,14 +411,14 @@ function Conversation() {
             { Icon: Images, label: 'Outputs', sub: all.length ? `${all.length} from this worktree` : 'Nothing yet', tone: 'sky', hidden: !all.length, onPress: () => setOutputsOpen(true) },
             { Icon: GitMerge, label: 'Merge…', sub: 'Into your main folder, checked first', tone: 'lavender', hidden: !can.merge, onPress: () => setMergeOpen(true) },
             { Icon: FolderTree, label: 'Files', sub: 'Browse and read this worktree, read only', tone: 'sky', hidden: !can.files, onPress: () => router.push({ pathname: '/files', params: { topic, name: c?.title ?? 'Worktree' } }) },
-            { Icon: SquareTerminal, label: 'Terminal', sub: 'The same terminal as on your Mac', tone: 'lavender', hidden: !can.terminal, onPress: () => router.push({ pathname: '/terminal', params: { topic, title: c?.title ?? '' } }) },
+            { Icon: SquareTerminal, label: 'Terminal', sub: `The same terminal as on ${w.your}`, tone: 'lavender', hidden: !can.terminal, onPress: () => router.push({ pathname: '/terminal', params: { topic, title: c?.title ?? '' } }) },
             { Icon: History, label: 'Earlier messages', tone: 'sky', hidden: !c?.more, onPress: () => void older() },
             { Icon: Monitor, label: 'Open on your Mac', sub: 'Code, changes and the full history', tone: 'plain', hidden: !can.openOnMac, onPress: () => void openOnMac({ topic }) },
             { Icon: Trash2, label: 'Delete this chat', sub: 'For good, here and on your Mac', tone: 'rose', hidden: !macChats, onPress: () => setDeleting(true) },
             {
               Icon: Trash2,
               label: 'Remove',
-              sub: c?.working ? 'Stops asking, then takes it off your lists' : 'Takes it off your lists, here and on your Mac',
+              sub: c?.working ? 'Stops asking, then takes it off your lists' : `Takes it off your lists, here and on ${w.your}`,
               tone: 'rose',
               hidden: !can.forget,
               onPress: () => void call(calls.forgetTask(askedTask!)).then(() => (router.canGoBack() ? router.back() : router.replace('/' as never))),
@@ -613,10 +615,11 @@ function ClaudeTurn({ t, all, onAgent, topic, runtime, chatLinks, chips }: { t: 
  * and Take Over gives it back to the chat (the terminal on the Mac closes, what was said there is here).
  */
 function TerminalBand({ label, onTakeOver }: { readonly label: string; readonly onTakeOver: () => void }) {
+  const w = useComputerWords();
   return (
     <Card tone="lavender" style={{ marginHorizontal: 16, marginBottom: 8, padding: 12, flexDirection: 'row', alignItems: 'center', gap: 10 }}>
       <IconBadge Icon={SquareTerminal} tone="lavender" size={30} />
-      <T v="caption" style={{ flex: 1 }}>{`${label}’s terminal on your Mac is driving this conversation.`}</T>
+      <T v="caption" style={{ flex: 1 }}>{`${label}’s terminal on ${w.your} is driving this conversation.`}</T>
       <Press onPress={onTakeOver} accessibilityRole="button" accessibilityLabel="Take over" style={{ paddingHorizontal: 12, paddingVertical: 7, borderRadius: 9, backgroundColor: color.card }}>
         <T v="caption" style={{ fontWeight: '600' }}>Take Over</T>
       </Press>

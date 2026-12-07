@@ -319,7 +319,7 @@ export const maybeStatsOf = (session: object): StatsCounter | undefined => count
 
 export function statsOf(session: object): StatsCounter {
   const counter = counters.get(session);
-  if (!counter) throw new Error('Your stats live in the Beluga app for Mac (its daemon).');
+  if (!counter) throw new Error('Your stats live in the Beluga desktop app (its daemon).');
   return counter;
 }
 

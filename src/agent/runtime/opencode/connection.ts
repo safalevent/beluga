@@ -8,6 +8,7 @@ import { codexCommand, pathVar } from '../codex/app-server.js';
 import { CodexRpc } from '../codex/rpc.js';
 import { type FolderReader, nodeGlobalBinDirs } from '../version-managers.js';
 import { ACP_VERSION, type InitializeResponse } from './acp.js';
+import { COMPUTER_WORD } from '../../../shared/assistant.js';
 
 /** `opencode acp` for one run (or one side call): its JSON-RPC, its process, what it said it can do. */
 export interface OpenCodeConnection {
@@ -62,7 +63,7 @@ export function findOpenCode(env: Readonly<Record<string, string | undefined>> =
   return [own, ...[...dirs, ...extra.filter((d) => !dirs.includes(d))].map((dir) => p.join(dir, 'opencode'))].find(runs);
 }
 
-export const OPENCODE_MISSING_WORDS = (where = process.platform === 'darwin' ? 'Mac' : 'computer'): string => `OpenCode isn’t installed on this ${where}. Install it (brew install sst/tap/opencode, or npm i -g opencode-ai), then try again.`;
+export const OPENCODE_MISSING_WORDS = (where = COMPUTER_WORD): string => `OpenCode isn’t installed on this ${where}. Install it (brew install sst/tap/opencode, or npm i -g opencode-ai), then try again.`;
 
 /** OpenCode 1 (`acp --pure`, upper-case log levels) or 2 (neither, `api` instead of `models --verbose`). */
 export type OpenCodeGeneration = 1 | 2;

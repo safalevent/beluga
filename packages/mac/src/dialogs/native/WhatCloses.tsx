@@ -20,19 +20,30 @@ export interface CloseRow {
   readonly ports: readonly number[];
 }
 
-/** What deleting or archiving a worktree closes (asked once the dialog opens; undefined until then). */
+/** How long the dialog says it's looking before it goes on without knowing (Beluga stops at 8 s itself). */
+export const LEAVE_LOOK_MS = 10_000;
+
+/** Not known in time: the dialog says so, and Delete or Archive still stops it all. */
+const UNKNOWN: LeavePreview = { servers: [], processes: [], containers: [], terminals: [], unknown: true };
+
+/**
+ * What deleting or archiving a worktree closes (asked once the dialog opens; undefined until then).
+ * No answer within LEAVE_LOOK_MS reads as unknown (an answer after that still replaces it).
+ */
 export function useLeavePreview(id: string, worktree: boolean): LeavePreview | null | undefined {
   const api = useApi();
   const [open, setOpen] = useState<LeavePreview | null | undefined>(worktree ? undefined : null);
   useEffect(() => {
     if (!worktree) return;
     let live = true;
+    const timer = setTimeout(() => live && setOpen((p) => (p === undefined ? UNKNOWN : p)), LEAVE_LOOK_MS);
     api.workspaces.leavePreview(id).then(
       (p) => live && setOpen(p ?? null),
       () => live && setOpen(null),
     );
     return () => {
       live = false;
+      clearTimeout(timer);
     };
   }, [id, worktree]);
   return open;
@@ -76,6 +87,7 @@ export function WhatCloses({ open, action }: { open: LeavePreview | null | undef
   if (!open) return null;
   const rows = closeRows(open);
   const verb = action === 'delete' ? 'Deleting' : 'Archiving';
+  if (!rows.length && open.unknown) return <p className={s.none}>Beluga couldn’t finish looking for what’s running in it. {verb} it still stops everything it started.</p>;
   if (!rows.length) return <p className={s.none}>Nothing is running in it.</p>;
   const shown = all ? rows : rows.slice(0, FIRST_ROWS);
   const volumes = open.containers.some((c) => c.project);

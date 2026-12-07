@@ -77,7 +77,7 @@ class Sends {
   constructor() {
     // Mid-flight when the phone last closed: a message is checked against the Mac's view; a start can't be.
     this.list = (kv.get<Send[]>('sends') ?? []).map((s) =>
-      s.state !== 'sending' ? s : s.start ? { ...s, state: 'failed', error: 'The app closed before your Mac answered. Check Work before trying again.' } : { ...s, state: 'unsure' },
+      s.state !== 'sending' ? s : s.start ? { ...s, state: 'failed', error: `The app closed before ${store.words().your} answered. Check Work before trying again.` } : { ...s, state: 'unsure' },
     );
     for (const s of this.list) this.watchTopic(s.where);
     store.subscribe('linked', () => this.onLinked());
@@ -158,7 +158,7 @@ class Sends {
     if (on && !store.linkedTo(on)) return this.fail(id, `${store.computerName(on) ?? 'That computer'} is away.`);
     if (!on && !store.linked) {
       // A photo goes up only while linked; everything else waits for the Mac.
-      if (s.photo && !s.call) return this.fail(id, 'Your Mac is away, and a photo only goes while it answers.');
+      if (s.photo && !s.call) return this.fail(id, `${store.words().Your} is away, and a photo only goes while it answers.`);
       return this.patch(id, { state: 'waiting' });
     }
     this.patch(id, { state: 'sending' });
@@ -191,7 +191,7 @@ class Sends {
     const back = value as { topic?: Topic; id?: string } | string | undefined;
     const topic = s.start.kind === 'worktree' && typeof back === 'string' ? (`conv:ws:${back}` as Topic) : typeof back === 'object' && back?.topic ? back.topic : undefined;
     const plan = s.start.kind === 'plan' && typeof back === 'object' && back?.id ? back.id : undefined;
-    if (!topic && !plan) return this.fail(id, s.start.kind === 'worktree' ? "Your Mac couldn't make the worktree." : "Your Mac didn't start it.");
+    if (!topic && !plan) return this.fail(id, s.start.kind === 'worktree' ? `${store.words().Your} couldn't make the worktree.` : `${store.words().Your} didn't start it.`);
     this.patch(id, { state: 'sent', ...(topic ? { topic } : {}), ...(plan ? { plan } : {}) });
     if (!this.shown.has(id)) store.toast({ text: `Started: ${short(s.text)}`, tone: 'ok', ...(topic ? { topic } : {}) });
     setTimeout(() => this.remove(id), START_KEPT_MS);
@@ -201,7 +201,7 @@ class Sends {
   private onLost(id: string): void {
     const s = this.get(id);
     if (!s) return;
-    if (s.start) return this.fail(id, 'Your Mac went away before it answered. Check Work before trying again.');
+    if (s.start) return this.fail(id, `${store.words().Your} went away before it answered. Check Work before trying again.`);
     this.patch(id, { state: 'unsure' });
   }
 
@@ -253,7 +253,7 @@ class Sends {
       this.changed();
     }
     // A view straight from the Mac after the link came back, without it: it didn't get there.
-    if (view && !view.stale && (on ? store.linkedTo(on) : store.linked || Boolean(store.friendsOn()))) for (const s of this.list) if (s.where === where && s.state === 'unsure') this.patch(s.id, { state: 'failed', error: "It didn't reach your Mac." });
+    if (view && !view.stale && (on ? store.linkedTo(on) : store.linked || Boolean(store.friendsOn()))) for (const s of this.list) if (s.where === where && s.state === 'unsure') this.patch(s.id, { state: 'failed', error: `It didn't reach ${store.words(on).your}.` });
   }
 
   // ---- state

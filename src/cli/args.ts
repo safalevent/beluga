@@ -24,7 +24,7 @@ export const COMMANDS = {
   pair: { usage: ['beluga pair', 'beluga pair --computer [--json]'], summary: 'pair a phone: scan the QR code or type the code, then confirm (--computer: let your Beluga app add this computer)', options: { computer: { type: 'boolean' }, json: { type: 'boolean' } } },
   computers: { usage: ['beluga computers', 'beluga computers add <link or code>', 'beluga computers forget <name>'], summary: 'your devices: who may drive this computer, the computers you drive; add one, or forget one everywhere', options: {} },
   phones: { usage: ['beluga phones', 'beluga phones remove <name>'], summary: 'list the paired phones, or remove one', options: {} },
-  service: { usage: ['beluga service [install | remove]'], summary: 'keep Beluga running, from boot (systemd on Linux, launchd on a Mac)', options: {} },
+  service: { usage: ['beluga service [install | remove]'], summary: 'keep Beluga running, from boot (systemd on Linux, launchd on macOS)', options: {} },
   web: {
     usage: ['beluga web [--listen host:port] [--allow-host name] [--insecure-http]', 'beluga web --tailscale', 'beluga web --public', 'beluga web --off', 'beluga web link', 'beluga web sessions', 'beluga web revoke <id or name>', 'beluga web stop'],
     summary: 'open Beluga in a browser: a link that lets one in (opens the web port, 127.0.0.1:7777), the browsers let in, signing one out, closing the port',
@@ -39,7 +39,7 @@ export const COMMANDS = {
   update: { usage: ['beluga update'], summary: 'update Beluga to the latest release (the server install)', options: {} },
   version: { usage: ['beluga version'], summary: 'show the version', options: {} },
   help: { usage: ['beluga help [command]'], summary: 'show this help, or one command’s', options: {} },
-  daemon: { usage: ['beluga daemon [--keep-alive] [demo]'], summary: "run Beluga's engine for the Mac app", options: {}, internal: true, passThrough: true },
+  daemon: { usage: ['beluga daemon [--keep-alive] [demo]'], summary: "run Beluga's engine for the Beluga app", options: {}, internal: true, passThrough: true },
   mcp: { usage: ['beluga mcp <command>'], summary: "external agents' server: pair, list, stop and revoke them (beluga mcp --help)", options: {}, passThrough: true },
   chat: { usage: ['beluga chat <command>'], summary: 'start and follow chats from a script (beluga chat --help)', options: {}, passThrough: true },
   'mcp-serve': { usage: ['beluga mcp-serve <suite>'], summary: "one suite of Beluga's tools over stdio, for a run", options: {}, internal: true, passThrough: true },

@@ -4,7 +4,7 @@ import { type Node, node, task } from './helpers.js';
 
 /**
  * Asking a friend whose laptop is closed (BLG-705): the request waits for them for the outbox's
- * week, not a day; it says when it reached their Mac; and when it ends here without their answer,
+ * week, not a day; it says when it reached their computer; and when it ends here without their answer,
  * the Claude that asked hears so instead of waiting on nothing.
  */
 
@@ -35,7 +35,7 @@ async function offline(asker: Node, friend: Node): Promise<void> {
 }
 
 describe('asking a friend whose Mac is off', () => {
-  it('waits more than a day for them, then reaches their Mac and answers', async () => {
+  it('waits more than a day for them, then reaches their computer and answers', async () => {
     let clock = Date.now();
     const [ivy, jon] = await pair('ivy', 'jon', () => clock);
     await offline(ivy, jon);
@@ -48,7 +48,7 @@ describe('asking a friend whose Mac is off', () => {
     expect(ivy.gw.book.undelivered(t.id)).toBe(true);
     await jon.start();
     await settle(() => task(ivy, t.id)?.state === 'done');
-    expect(task(ivy, t.id)?.steps).toContain("Reached jon's Mac");
+    expect(task(ivy, t.id)?.steps).toContain("Reached jon's computer");
     expect(ivy.gw.book.undelivered(t.id)).toBe(false);
     await settle(() => ivy.resumes.length === 1);
     expect(ivy.resumes[0]).toMatchObject({ channel: 'dm:ivy-jon' });
@@ -77,7 +77,7 @@ describe('asking a friend whose Mac is off', () => {
     nia.claude.hold();
     const t = max.gw.ask({ person: 'nia', ask: 'a long one', by: 'agent', conversation: 'dm:max-nia' });
     await settle(() => task(max, t.id)?.state === 'working');
-    expect(task(max, t.id)?.steps).toContain("Reached nia's Mac");
+    expect(task(max, t.id)?.steps).toContain("Reached nia's computer");
     await nia.stop();
     // Max's laptop slept for a day: what waited for it gets its chance to arrive first.
     clock += DAY + 3600_000;

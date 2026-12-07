@@ -46,7 +46,7 @@ describe('roomAgentTags', () => {
       ['@old:claude', 'claudeCode'],
     ]);
     expect(tags.find((t) => t.tag === '@codex')?.hint).toBe('your Codex, on this Mac');
-    expect(tags.find((t) => t.tag === '@mia:codex')?.hint).toBe("mia's Codex, on their Mac · @mia asks it too");
+    expect(tags.find((t) => t.tag === '@mia:codex')?.hint).toBe("mia's Codex, on their computer · @mia asks it too");
     // Agents someone doesn't run never show: no "@bob:local", nothing for cat (agent off), no "@local" (not set up here).
     expect(tags.some((t) => t.tag === '@bob:local' || t.tag === '@local' || t.tag.startsWith('@cat'))).toBe(false);
   });
@@ -125,7 +125,7 @@ function mac(name: string, agents: readonly AgentRef[]): Mac {
 const answers = (s: DomainState) => s.log.flatMap((l) => (l.type === 'agent' && l.status === 'done' ? [l] : []));
 const systemLines = (s: DomainState) => s.log.flatMap((l) => (l.type === 'system' ? [l.text] : []));
 
-describe('a room message naming an agent runs that agent on that person’s Mac', () => {
+describe('a room message naming an agent runs that agent on that person’s computer', () => {
   it('@bob:codex runs bob’s Codex (with its model); the answer is named Codex', async () => {
     hub = await startHub({ keys });
     const kay = mac('kay', [claude]);
@@ -152,7 +152,7 @@ describe('a room message naming an agent runs that agent on that person’s Mac'
     kay.session.requestAgent(mia.session.selfId, 'review', false, 'room', false, undefined, undefined, codex);
     await waitFor(() => answers(kay.state()).length === 1);
     expect(answers(kay.state())[0]?.agent).toMatchObject({ runtime: 'claude' });
-    await waitFor(() => systemLines(kay.state()).includes('mia’s Codex isn’t set up on their Mac, so their Claude answers'));
+    await waitFor(() => systemLines(kay.state()).includes('mia’s Codex isn’t set up on their computer, so their Claude answers'));
   });
 
   it('your own @codex runs your Codex here', async () => {
@@ -185,6 +185,6 @@ describe('a room message naming an agent runs that agent on that person’s Mac'
     kay.session.submit('@old:codex hi');
     await waitFor(() => answers(kay.state()).length === 1);
     expect(answers(kay.state())[0]?.agent).toMatchObject({ runtime: 'claude' });
-    await waitFor(() => systemLines(kay.state()).some((t) => t === 'old’s Mac can’t pick an agent by name yet (an older Beluga), so their Claude answers'));
+    await waitFor(() => systemLines(kay.state()).some((t) => t === 'old’s computer can’t pick an agent by name yet (an older Beluga), so their Claude answers'));
   });
 });

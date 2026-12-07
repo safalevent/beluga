@@ -55,7 +55,12 @@ export interface BoardWorkDeps {
    * lets the person who asked follow it. → a line for the tool's answer (who can follow it), if any.
    */
   readonly startedFrom?: (worktree: string, from: AskedFrom) => string | undefined;
+  /** Make a conversation a draft plan's home (Advanced Planning); throws when no plan can be made there. */
+  readonly planHere?: (channel: string) => void;
 }
+
+/** How a started task's agent takes its brief: Plan First (plan mode), or Advanced Planning (a draft plan of milestones and tasks). */
+export type StartMode = 'plan' | 'tasks';
 
 /** Looking for shipped work: soon after start, then every ten minutes. */
 const SWEEP_FIRST_MS = 30_000;
@@ -385,7 +390,7 @@ export class BoardWork {
    * with `claude`, your Claude starts on the task there with its brief. → the workspace's id.
    * The worktree runs `opts.agent`, else the task's own agent, else your default (BLG-497).
    */
-  async start(ref: string, opts: { /** Who started it from another screen: an external agent, with its own label. */ readonly by?: Actor; readonly claude?: boolean; readonly base?: string; readonly quiet?: boolean; readonly agent?: AgentRef; /** What your Claude is told instead of working the task through (it implies `claude`), and the line the conversation shows for it. */ readonly prompt?: (issue: Issue, ws: Workspace) => string; readonly shown?: string } = {}): Promise<string> {
+  async start(ref: string, opts: { /** Who started it from another screen: an external agent, with its own label. */ readonly by?: Actor; readonly claude?: boolean; readonly base?: string; readonly quiet?: boolean; readonly agent?: AgentRef; /** What your Claude is told instead of working the task through (it implies `claude`), and the line the conversation shows for it. */ readonly prompt?: (issue: Issue, ws: Workspace) => string; readonly shown?: string; /** With `claude`: Plan First or Advanced Planning, set in the worktree before its agent gets the brief. */ readonly mode?: StartMode } = {}): Promise<string> {
     const controller = this.deps.controller;
     if (!controller) throw new Error('Worktrees need a project folder');
     // Claude still writing it: its worktree is named after, and Claude starts with, the real words.
@@ -427,9 +432,28 @@ export class BoardWork {
     if (Object.keys(patch).length) this.board.update(issue.id, patch, opts.by ?? this.me());
     // An epic whose sub-tasks run in other repos: a worktree in each, and this one's Claude works in all of them.
     const along = await this.startAlong(this.board.need(issue.id), name, opts.agent ?? issue.agent);
+    const mode = opts.claude && opts.mode ? this.planningIn(`${WS}${ws.id}`, opts.mode) : undefined;
     if (opts.prompt) this.deps.askClaude(opts.prompt(this.board.need(issue.id), ws), `${WS}${ws.id}`, opts.shown);
-    else if (opts.claude) this.deps.askClaude(startPrompt(this.board.need(issue.id), along.map((w) => this.repoName(w.projectId) ?? w.name)), `${WS}${ws.id}`);
+    else if (opts.claude) this.deps.askClaude(startPrompt(this.board.need(issue.id), along.map((w) => this.repoName(w.projectId) ?? w.name), mode), `${WS}${ws.id}`);
     return ws.id;
+  }
+
+  /**
+   * A task started planning: Advanced Planning makes the worktree a draft plan's home; Plan First
+   * (or Advanced Planning where no plan can be made, said in a toast) turns plan mode on. → the mode it got.
+   */
+  private planningIn(channel: string, mode: StartMode): StartMode {
+    if (mode === 'tasks') {
+      try {
+        if (!this.deps.planHere) throw new Error('Plans need the Beluga app');
+        this.deps.planHere(channel);
+        return 'tasks';
+      } catch (err) {
+        this.deps.toast?.(`Planning first instead: ${err instanceof Error ? err.message : String(err)}`);
+      }
+    }
+    this.deps.store.dispatch({ type: 'plan_mode', channel, on: true });
+    return 'plan';
   }
 
   /** A worktree an external agent's call opened stays that agent's, so what a plan asks there later keeps its level. */
@@ -904,8 +928,25 @@ export class BoardWork {
       const dropped = unknown.filter((l) => !had.includes(l));
       return dropped.length ? `. Left out ${dropped.join(', ')}: labels come from the board's set (${set.map((l) => l.name).join(', ')}); people add new ones` : '';
     };
-    // A task is for a person (BLG-278): "claude" (an older tool call) means the user's.
-    const assign = (to: 'me' | 'claude' | 'nobody' | undefined): Assignee | null | undefined => (to === 'me' || to === 'claude' ? this.me() : to === 'nobody' ? null : undefined);
+    // A task is for a person (BLG-278): "claude" (an older tool call) means the user's; else a teammate, by name.
+    const assign = (to: string | undefined, projectId: string): Assignee | null | undefined => {
+      const name = to?.trim().replace(/^@/, '');
+      if (!name) return undefined;
+      const lower = name.toLowerCase();
+      if (lower === 'me' || lower === 'claude') return this.me();
+      if (lower === 'nobody' || lower === 'no one') return null;
+      const people = this.people(projectId);
+      const found = people.find((p) => p.name.toLowerCase() === lower) ?? people.find((p) => p.id === name);
+      if (found) return found;
+      const others = people.filter((p) => p.id !== this.deps.selfId()).map((p) => p.name);
+      throw new Error(`${name} isn’t on this project’s team, so a task can’t be for them. ${others.length ? `Teammates here: ${others.join(', ')}.` : 'No teammates here yet: the user adds them from the board (Add Friend), then they can be assigned.'} Or assign: me, or nobody.`);
+    };
+    const forWhom = (issue: Issue): string => (issue.assignee ? (issue.assignee.id === this.deps.selfId() ? 'the user' : issue.assignee.name) : 'no one');
+    const dueOf = (due: string | null | undefined): string | null | undefined => {
+      if (due === undefined || due === null) return due;
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(due) || Number.isNaN(Date.parse(`${due}T12:00:00`))) throw new Error('A due date is YYYY-MM-DD, like 2026-12-24');
+      return due;
+    };
     const where = (issue: Issue): string | undefined => {
       const w = issue.worktrees.at(-1);
       const place = w ? this.workspaces().find((x) => x.id === w && !x.archived) : undefined;
@@ -968,6 +1009,9 @@ export class BoardWork {
         // On this task's board when it covers the repo (a sub-task goes on its parent's), else the repo's own.
         const onBoard = boardId ?? (parent ? boardOf(parent) : current && reposOf(state(), boardOf(current)).includes(projectId) ? boardOf(current) : undefined);
         const covered = onBoard ? reposOf(state(), onBoard).includes(projectId) : true;
+        // Who it's for and when it's due, checked before anything is made (a name that's no one's fails here).
+        const assignee = assign(input.assign, projectId);
+        const due = dueOf(input.due);
         const brief: Partial<Record<BriefSection, string>> = {
           ...(input.goal ? { goal: input.goal } : {}),
           ...(input.acceptance ? { acceptance: checklistOf(input.acceptance) } : {}),
@@ -987,6 +1031,8 @@ export class BoardWork {
             ...(input.parent ? { parent: input.parent } : {}),
             ...(input.blockedBy ? { blockedBy: input.blockedBy } : {}),
             ...(input.private ? { private: true } : {}),
+            ...(due ? { due } : {}),
+            ...(assignee ? { assignee } : {}),
             brief,
           },
           by(),
@@ -994,7 +1040,8 @@ export class BoardWork {
         );
         const repos = reposOf(state(), boardOf(issue));
         const where = repos.length > 1 ? ` on ${boardName(state(), boardOf(issue), this.repoName)}, running in ${named(issue.projectId)}${covered ? '' : ` (the board covers ${named(issue.projectId)} from now on)`}` : '';
-        return `Created ${issue.key}: ${issue.title} (${issue.status}${issue.private ? ', private: only the user sees it' : ''})${where}${leftOut(boardOf(issue), input.labels)}`;
+        const whose = input.assign ? `, for ${forWhom(issue)}` : '';
+        return `Created ${issue.key}: ${issue.title} (${issue.status}${issue.private ? ', private: only the user sees it' : ''}${whose}${issue.due ? `, due ${issue.due}` : ''})${where}${leftOut(boardOf(issue), input.labels)}`;
       },
       start: async (key) => {
         // Starting work runs an agent on this Mac: your own runs, and a friend's on their repo's board
@@ -1028,7 +1075,11 @@ export class BoardWork {
       },
       update: (key, patch) => {
         const issue = pick(key);
-        const assignee = assign(patch.assign);
+        const assignee = assign(patch.assign, issue.projectId);
+        const due = dueOf(patch.due);
+        const parent = patch.parent === undefined ? undefined : patch.parent === null ? null : pick(patch.parent).id;
+        if (parent === issue.id) throw new Error('A task can’t be its own parent');
+        if (home && patch.private !== undefined) onlyHome('making a task private or sharing it is the owner’s');
         // To review only when every criterion is ticked or explained: its Claude is told which aren't.
         const open = patch.status === 'in_review' && issue.status !== 'in_review' ? unexplained(issue.brief.acceptance) : [];
         if (open.length) {
@@ -1039,8 +1090,10 @@ export class BoardWork {
         if (patch.status === 'in_progress' || patch.status === 'in_review') this.carryHere(channel, issue.id);
         const repo = patch.project ? projectByName(patch.project) : undefined;
         if (home && repo && repo !== home.projectId) onlyHome('moving a task to another repo');
-        const next = board.update(issue.id, { ...(patch.title ? { title: patch.title } : {}), ...(patch.status ? { status: patch.status } : {}), ...(patch.priority ? { priority: patch.priority } : {}), ...(patch.labels ? { labels: patch.labels } : {}), ...(patch.estimate !== undefined ? { estimate: patch.estimate } : {}), ...(assignee !== undefined ? { assignee } : {}), ...(repo ? { projectId: repo } : {}) }, by());
-        return `${next.key} is now: ${next.title} · ${next.status} · priority ${next.priority}${next.estimate ? ` · ${next.estimate} points` : ''}${next.labels.length ? ` · labels ${next.labels.join(', ')}` : ''}${repo ? ` · runs in ${named(next.projectId)}` : ''}${leftOut(boardOf(next), patch.labels, issue.labels)}`;
+        const next = board.update(issue.id, { ...(patch.title ? { title: patch.title } : {}), ...(patch.status ? { status: patch.status } : {}), ...(patch.priority ? { priority: patch.priority } : {}), ...(patch.labels ? { labels: patch.labels } : {}), ...(patch.estimate !== undefined ? { estimate: patch.estimate } : {}), ...(assignee !== undefined ? { assignee } : {}), ...(repo ? { projectId: repo } : {}), ...(due !== undefined ? { due } : {}), ...(parent !== undefined ? { parent } : {}) }, by());
+        const shared = patch.private !== undefined && Boolean(next.private) !== patch.private ? board.setPrivate(next.id, patch.private, by()) : next;
+        const parentKey = shared.parent ? state().issues.find((i) => i.id === shared.parent)?.key : undefined;
+        return `${shared.key} is now: ${shared.title} · ${shared.status} · priority ${shared.priority} · for ${forWhom(shared)}${shared.estimate ? ` · ${shared.estimate} points` : ''}${shared.labels.length ? ` · labels ${shared.labels.join(', ')}` : ''}${shared.due ? ` · due ${shared.due}` : ''}${parentKey ? ` · under ${parentKey}` : ''}${shared.private ? ' · private' : ''}${repo ? ` · runs in ${named(shared.projectId)}` : ''}${leftOut(boardOf(shared), patch.labels, issue.labels)}`;
       },
       editBrief: (key, section, content, reason, mode) => {
         if (!BRIEF_SECTIONS.includes(section)) throw new Error(`Sections: ${BRIEF_SECTIONS.join(', ')}`);
@@ -1121,8 +1174,14 @@ export function startedTaskPrompt(key: string, worktreeId: string, what: string,
 }
 
 /** What Claude is told when a task starts its worktree with Claude on it (`along`: the other repos an epic's worktrees were made in). */
-export function startPrompt(issue: Issue, along: readonly string[] = []): string {
-  const lines = [`Work on ${issue.key}: ${issue.title}.`, `You're working on ${issue.key} in this worktree, on your own: carry it through to done.`];
+export function startPrompt(issue: Issue, along: readonly string[] = [], mode?: StartMode): string {
+  const how =
+    mode === 'tasks'
+      ? `Plan ${issue.key} in this worktree: split it into milestones and tasks. They go on the board once your plan is approved.`
+      : mode === 'plan'
+      ? `You're working on ${issue.key} in this worktree: propose your plan first, then carry it through to done once it's approved.`
+      : `You're working on ${issue.key} in this worktree, on your own: carry it through to done.`;
+  const lines = [`Work on ${issue.key}: ${issue.title}.`, how];
   if (along.length) lines.push(`Its sub-tasks run in ${andList(along)} too: a worktree there was made with this one, and you work in it as well (your instructions say where).`);
   const part = (label: string, text: string | undefined): void => {
     if (text?.trim()) lines.push('', label, text.trim());

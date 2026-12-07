@@ -7,6 +7,7 @@ import { isArtifact, outputKind } from '../core/claude-code/outputs.js';
 import { isSecretPath } from '../core/shares.js';
 import { redactSecrets } from '../shared/steps.js';
 import { COMPANION_PIECE, type OutputView } from './protocol.js';
+import { THE_COMPUTER } from '../shared/assistant.js';
 
 /**
  * Files on the phone travel only as refs: a view hands out `out:<random>` for a path on the Mac,
@@ -257,7 +258,7 @@ export class FileServer {
 
   /** One piece of a kept table's document: text redacted, as any text output; a picture is its own thumbnail. */
   private async docPiece(doc: DocKey, variant: Variant, off: number): Promise<Piece> {
-    if (!this.opts.documents) throw new Error('Documents open on the Mac');
+    if (!this.opts.documents) throw new Error(`Documents open on ${THE_COMPUTER}`);
     const { mime, bytes } = await this.opts.documents(doc);
     if (variant === 'text') {
       if (!docText(mime)) throw new Error('That file is not text');

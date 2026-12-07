@@ -29,7 +29,7 @@ import { Plans } from '../plans/plans.js';
 import { PlansWork } from '../plans/work.js';
 import { freeName } from '../plans/own-folder.js';
 import { createProject, defaultProjectsHome } from '../../workspaces/new-project.js';
-import { attachPlans, detachPlans } from '../plans/registry.js';
+import { attachPlans, detachPlans, needPlans } from '../plans/registry.js';
 import { seedDemoPlan } from '../plans/demo.js';
 import { PlanDecisions } from '../plans/decisions.js';
 import { roleAgent } from '../plans/model.js';
@@ -79,6 +79,8 @@ export function launchBoard(host: BoardHost): () => void {
     toast: (text: string) => session.toast(text, 'info'),
     // A task started from a chat reports back there (BLG-1172).
     startedFrom: (worktree, from) => reportBackOf(session)?.started(worktree, from),
+    // A task started in Advanced Planning: its worktree is a draft plan's home.
+    planHere: (channel) => void needPlans(session).here(channel),
     // Tasks whose worktree went before their pull request merged still go Done (the demo has no GitHub).
     ...(host.demo
       ? {}
@@ -173,7 +175,9 @@ export function launchBoard(host: BoardHost): () => void {
     plans,
     board: work,
     questions: session.questions,
-    askClaude: (prompt, channel) => void session.askOwnClaude(prompt, channel, false, false),
+    askClaude: (prompt, channel) => session.askOwnClaude(prompt, channel, false, false),
+    // Decided while its head Claude works: the next answer joins the notice already waiting.
+    rewriteQueued: (requestId, prompt) => session.host.rewriteQueued(requestId, prompt),
     schedule: () => planWork.pilot.schedule(),
   });
   // Full Autopilot (BLG-981): a stand-in agent (a plan's planner, else your default) answers what would wait on you.

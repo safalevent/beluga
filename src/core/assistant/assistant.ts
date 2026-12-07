@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, promises as fs, readFileSync, renameSync, writeF
 import path from 'node:path';
 import { dropAgentSession } from '../../agent/runtime/drop-session.js';
 import type { AgentPlace, MacTools } from '../../agent/types.js';
-import { ASSISTANT_CHANNEL, ASSISTANT_TITLE, CHAT_ID, FIRST_CHAT, THIS_COMPUTER, type AssistantChats, assistantChannel, assistantChatOf } from '../../shared/assistant.js';
+import { ASSISTANT_CHANNEL, ASSISTANT_TITLE, assistantChannel, assistantChatOf, CHAT_ID, COMPUTER_WORD, FIRST_CHAT, THE_COMPUTER, THIS_COMPUTER, type AssistantChats } from '../../shared/assistant.js';
 import { SCRATCH_DIR, type ScratchFile, type ScratchTotal, dropSent, listScratch, scratchTotalSoon, tidyScratch } from '../../workspaces/scratch.js';
 import { isSentPath, sentFolder } from '../../shared/scratch-dir.js';
 import { moveToTrash } from '../../workspaces/trash.js';
@@ -268,7 +268,7 @@ export class MacAssistant {
     if (!opts.auto) {
       const limit = this.deps.store.getState().prefs.chatLimit;
       const yours = this.list.chats.filter((c) => !c.auto).length;
-      if (!chatFits(yours, limit)) throw new Error(chatLimitMessage(yours, limit, 'Your Mac chats'));
+      if (!chatFits(yours, limit)) throw new Error(chatLimitMessage(yours, limit, `${ASSISTANT_TITLE} chats`));
     }
     let id = '';
     do id = randomBytes(5).toString('hex');
@@ -445,7 +445,7 @@ export class MacAssistant {
         if (shot.view && shot.view !== shot.file) await fs.rm(shot.view, { force: true });
         const rel = path.relative(this.workDir, shot.file);
         return {
-          text: `Screenshot of ${shot.of} (${Math.round(shot.bytes / 1024)} KB), saved as ${rel}: it shows as an output on the owner's phone and Mac with your answer. Say what it shows in a line; don't describe the path.`,
+          text: `Screenshot of ${shot.of} (${Math.round(shot.bytes / 1024)} KB), saved as ${rel}: it shows as an output on the owner's phone and ${COMPUTER_WORD} with your answer. Say what it shows in a line; don't describe the path.`,
           ...(view ? { image: { data: view.toString('base64'), mimeType: shot.view?.endsWith('.png') ? 'image/png' : 'image/jpeg' } } : {}),
         };
       },
@@ -507,13 +507,13 @@ export function assistantBrief(): string {
     '',
     '',
     `You are "${ASSISTANT_TITLE}": the owner's assistant for ${THIS_COMPUTER} as a whole, not one project. They talk to you`,
-    'from their phone or from the Mac (this conversation is the same on both), often away from the Mac, so answer',
+    `from their phone or from ${THE_COMPUTER} (this conversation is the same on both), often away from ${THE_COMPUTER}, so answer`,
     'short and in plain words, and send back what they asked for rather than describing it.',
     '',
     'Your tools (mcp__beluga_mac__*):',
     '- screenshot: the main display or one app’s window. It is saved in your scratch folder, so it reaches the',
     '  owner as an output with your answer. "Send me a screenshot" is this.',
-    '- device_info: the Mac’s model, macOS, memory, disk, battery, network, apps. For what is using the CPU or',
+    `- device_info: ${THE_COMPUTER}’s model, its system, memory, disk, battery, network, apps. For what is using the CPU or`,
     '  memory right now, run a read-only command (`ps -Ao pid,pcpu,pmem,comm -r | head -15`, `top -l 1 -n 10`).',
     '- list_work: the projects (and what each is about), their worktrees and chats (ids), what agents are working on,',
     '  the plans. Check it before starting anything or writing a task, and to answer "what\'s running?".',
@@ -526,7 +526,7 @@ export function assistantBrief(): string {
     '  covers several repos, as list_work shows), board_create (a board for work across a few repos, when none',
     '  covers them yet), task_update, task_list…; start_task',
     '  starts one in its own worktree. start_plan: a plan in a project, drafted by its own agent for approval.',
-    '- Commands (Bash) run on this Mac with the owner’s usual approvals.',
+    `- Commands (Bash) run on ${THIS_COMPUTER} with the owner’s usual approvals.`,
     '',
     'Files the owner should get (a report, a log, a CSV, an image): write them into your scratch folder; each one',
     'shows as an output on their phone. Never put secrets there.',
@@ -545,11 +545,11 @@ export function chatBrief(): string {
     'is posted into that chat as your owner’s agent, where everyone in it reads it: keep it short, as a chat reply,',
     'and never put secrets in it.',
     '',
-    'Here you have your tools: commands on this Mac (with the owner’s usual approvals), the screenshot and',
-    'device_info tools (mcp__beluga_mac__*), and the gateway: who_can, ask_person (their agent on their Mac),',
-    'run_on (one command on their Mac), get_file (one file from their Mac), message_person (a direct message',
+    `Here you have your tools: commands on ${THIS_COMPUTER} (with the owner’s usual approvals), the screenshot and`,
+    'device_info tools (mcp__beluga_mac__*), and the gateway: who_can, ask_person (their agent on their computer),',
+    'run_on (one command on their computer), get_file (one file from their computer), message_person (a direct message',
     'to a friend, marked as written by you), wait_for, check. "Ask bob to…",',
-    '"get the log from ata’s Mac" mean those. A request to a friend shows as a card in your chat with them, on',
+    '"get the log from ata’s computer" mean those. A request to a friend shows as a card in your chat with them, on',
     'both sides; their answer comes back to you here.',
     '',
     'You work in a scratch folder of your own, not in a project: for project work, start a worktree',
@@ -567,7 +567,7 @@ export function listWork(store: Store): string {
   const busy = new Set([...busyChannels(state.log), ...chatsWithThreadsWorking(state)]);
   const lines: string[] = [];
   const projects = state.projects.filter((p) => p.root);
-  if (!projects.length) lines.push('No projects yet (the owner adds them in Beluga on the Mac).');
+  if (!projects.length) lines.push(`No projects yet (the owner adds them in Beluga on ${THE_COMPUTER}).`);
   for (const p of projects) {
     lines.push(`${p.name} · ${tilde(p.root)} · default branch ${p.base}`);
     // What it's about, as its people wrote it (BLG-298): enough to write its tasks in its terms.

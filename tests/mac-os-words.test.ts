@@ -18,11 +18,11 @@ describe('words for the computer the app runs on', () => {
   });
 
   it('names the computer, its settings and where the whale sits', () => {
-    expect([thisComputer('mac'), thisComputer('windows'), thisComputer('linux')]).toEqual(['this Mac', 'this PC', 'this computer']);
-    expect([yourComputer('mac'), yourComputer('windows'), yourComputer('linux')]).toEqual(['your Mac', 'your PC', 'your computer']);
-    expect([computerWord('mac'), computerWord('windows'), computerWord('linux')]).toEqual(['Mac', 'PC', 'computer']);
-    expect([computerTitle('mac'), computerTitle('windows'), computerTitle('linux')]).toEqual(['Mac', 'PC', 'Computer']);
-    expect([upFirst(thisComputer('mac')), upFirst(yourComputer('linux'))]).toEqual(['This Mac', 'Your computer']);
+    expect([thisComputer('mac'), thisComputer('windows'), thisComputer('linux')]).toEqual(['this Mac', 'this PC', 'this Linux']);
+    expect([yourComputer('mac'), yourComputer('windows'), yourComputer('linux')]).toEqual(['your Mac', 'your PC', 'your Linux']);
+    expect([computerWord('mac'), computerWord('windows'), computerWord('linux')]).toEqual(['Mac', 'PC', 'Linux']);
+    expect([computerTitle('mac'), computerTitle('windows'), computerTitle('linux')]).toEqual(['Mac', 'PC', 'Linux']);
+    expect([upFirst(thisComputer('mac')), upFirst(yourComputer('linux'))]).toEqual(['This Mac', 'Your Linux']);
     expect([systemSettingsName('mac'), systemSettingsName('windows'), systemSettingsName('linux')]).toEqual(['System Settings', 'Settings', 'Settings']);
     expect([osName('mac'), osName('windows'), osName('linux')]).toEqual(['macOS', 'Windows', 'Linux']);
     expect([trayName('mac'), trayName('windows'), trayName('linux')]).toEqual(['Menu Bar', 'System Tray', 'System Tray']);

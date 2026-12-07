@@ -6,12 +6,13 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { chatHref } from '../../components/Conv';
 import { Header, Screen, useScrolled } from '../../components/Screen';
 import { Avatar, Card, Hairline, IconBadge, Press, T } from '../../components/ui';
-import { ago, useView } from '../../lib/hooks';
+import { ago, useView, useComputerWords } from '../../lib/hooks';
 import type { ChatsView } from '../../lib/link/protocol';
 import { color, ink, TAB_BAR_H, tint } from '../../lib/theme';
 
 /** Chats: your friends' DMs and channels, as on the Mac. */
 export default function Chats() {
+  const w = useComputerWords();
   const { scrolled, onScroll } = useScrolled();
   const insets = useSafeAreaInsets();
   const view = useView<ChatsView>('chats');
@@ -22,7 +23,7 @@ export default function Chats() {
       <ScrollView onScroll={onScroll} scrollEventThrottle={32} contentContainerStyle={{ paddingTop: 8, paddingBottom: TAB_BAR_H + insets.bottom + 40 }}>
         {!chats.length ? (
           <T v="callout" style={{ paddingHorizontal: 20 }}>
-            {view ? 'No chats yet. Friends you add on your Mac show up here.' : 'Loading chats…'}
+            {view ? `No chats yet. Friends you add on ${w.your} show up here.` : 'Loading chats…'}
           </T>
         ) : (
           <Card style={{ marginHorizontal: 16 }}>

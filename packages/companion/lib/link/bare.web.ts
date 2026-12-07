@@ -19,7 +19,7 @@ export class BareTransport implements Transport {
     return () => {};
   }
   pair(_input: PairInput, onStep: (step: PairStep) => void): { cancel(): void } {
-    onStep({ step: 'failed', reason: 'Pairing with a Mac works in the phone app. Try the demo here.' });
+    onStep({ step: 'failed', reason: 'Pairing with a computer works in the phone app. Try the demo here.' });
     return { cancel: () => {} };
   }
   dispose(): void {}

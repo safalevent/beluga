@@ -2,7 +2,7 @@ import { router } from 'expo-router';
 import { ChevronDown, ChevronRight, LayoutDashboard, MessagesSquare, Pin } from 'lucide-react-native';
 import { useMemo, useState } from 'react';
 import { ActivityIndicator, ScrollView, Text, View } from 'react-native';
-import { useSupports, useView } from '../lib/hooks';
+import { useSupports, useView, useComputerWords } from '../lib/hooks';
 import { calls } from '../lib/link/calls';
 import type { DashboardTileView, SentinelsView, Topic } from '../lib/link/protocol';
 import { type Column, parseView, readJson } from '../lib/render';
@@ -295,6 +295,7 @@ function jsonTable(text: string): DashboardTileView['table'] | undefined {
 }
 
 function OutputTile({ t }: { readonly t: DashboardTileView }) {
+  const w = useComputerWords();
   const o = t.output;
   const sentinel = t.topic?.startsWith('sentinel:') ? t.topic : undefined;
   const doc = useMemo(() => (o && (o.look === 'tree' || o.look === 'table') ? readJson(o.text) : undefined), [o]);
@@ -314,7 +315,7 @@ function OutputTile({ t }: { readonly t: DashboardTileView }) {
           {o.text}
         </T>
       )}
-      {o?.cut ? <T v="caption">Shortened: the run on your Mac has all of it.</T> : null}
+      {o?.cut ? <T v="caption">Shortened: the run on {w.your} has all of it.</T> : null}
       {sentinel ? (
         <Press haptics={false} onPress={() => (haptic.tap(), router.push(sentinelPath(sentinel) as never))} accessibilityLabel={`Open ${t.sentinel ?? 'the sentinel'}`} style={{ flexDirection: 'row', alignItems: 'center', gap: 4, alignSelf: 'flex-start' }}>
           <T v="caption" c={color.info} style={{ fontWeight: '600' }}>

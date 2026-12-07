@@ -3,7 +3,7 @@ import type { BottomTabBarProps } from 'expo-router/build/layouts/Tabs';
 import { House, Layers, MessageCircle, Plus, Users } from 'lucide-react-native';
 import { useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
-import { useView, useVisibleNeeds } from '../lib/hooks';
+import { useView, useVisibleNeeds, useComputerWords } from '../lib/hooks';
 import type { HomeView } from '../lib/link/protocol';
 import { color } from '../lib/theme';
 import { haptic, Press } from './ui';
@@ -17,6 +17,7 @@ const ICONS = { index: House, work: Layers, chats: MessageCircle, people: Users 
 const LABELS = { index: 'Home', work: 'Work', chats: 'Chats', people: 'People' } as const;
 
 export function TabBar({ state, navigateToTab, insets }: BottomTabBarProps) {
+  const w = useComputerWords();
   const [width, setWidth] = useState(0);
   const home = useView<HomeView>('home');
   const needs = useVisibleNeeds(home?.data.needsYou);
@@ -57,7 +58,7 @@ export function TabBar({ state, navigateToTab, insets }: BottomTabBarProps) {
               haptic.commit();
               router.push('/ask');
             }}
-            accessibilityLabel="Ask your Mac"
+            accessibilityLabel={`Ask ${w.your}`}
             style={{ width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center', backgroundColor: color.primary }}
           >
             <Plus color={color.onPrimary} size={22} strokeWidth={2} />

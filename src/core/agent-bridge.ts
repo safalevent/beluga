@@ -94,7 +94,7 @@ export function gatewayBridge(session: Session, channel?: string): GatewayBridge
     return via ? { via, viaFull: session.host.externalLevel(externalRequester(via.id)) === 'full' } : {};
   };
   const told = (t: TaskView): string => {
-    const target = t.kind === 'ask' ? `${t.peerName}'s agent` : `${t.peerName}'s Mac`;
+    const target = t.kind === 'ask' ? `${t.peerName}'s agent` : `${t.peerName}'s computer`;
     const next = `Call wait_for with task "${t.id}" to wait for the answer, or end your turn saying you asked: the answer comes back into this conversation when it arrives.`;
     if (t.state === 'confirm') return `Task ${t.id}: your user is asked first ("Ask ${target}?"), because they haven't marked ${t.peerName} as trusted. ${next} (wait_for waits through their answer too.)`;
     const offline = t.steps.some((s) => s.includes('offline')) ? ` ${t.peerName} is offline right now; it goes out when they're back.` : '';

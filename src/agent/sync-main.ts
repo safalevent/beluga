@@ -3,6 +3,7 @@ import { existsSync, readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { gitEnv } from '../workspaces/git.js';
 import { HARMLESS_REDIRECT, isReadOnlyCommand, segments, words } from './read-only.js';
+import { THIS_COMPUTER } from '../shared/assistant.js';
 
 /**
  * "Let Claude handle it" for updating a project's main folder: one run that may, beyond reading,
@@ -400,7 +401,7 @@ export function syncWorktreePrompt(ctx: { branch: string; upstream: string; situ
     `What Beluga found: ${ctx.situation}${dirty}`,
     '',
     `1. Look first: git status, git fetch ${remote}, git log --oneline --graph -15 ${ctx.branch} ${ctx.upstream}, git stash list.`,
-    `2. If fetching fails, find out why (git remote -v, ssh -T, gh auth status, the credential helper, the network) and fix what you can on this Mac. Never ask for, type or store a password or token: if it needs me to sign in, tell me exactly what to run.`,
+    `2. If fetching fails, find out why (git remote -v, ssh -T, gh auth status, the credential helper, the network) and fix what you can on ${THIS_COMPUTER}. Never ask for, type or store a password or token: if it needs me to sign in, tell me exactly what to run.`,
     `3. Keep my work: any commits on ${ctx.branch} that aren't on ${ctx.upstream} (merge ${ctx.upstream} into this branch, resolving conflicts carefully and keeping both sides' intent; prefer a merge if they may have been shared). If the histories don't share a base (a rewritten ${ctx.upstream}), check whether ${ctx.branch} has work of its own before choosing, and keep its old history on a branch.`,
     `4. ${finish}`,
     `5. Never push. Never discard anything (no reset --hard, clean, branch -D, stash drop), and don't change files or git state in the main folder. Ask me with a question if a decision is mine to make.`,

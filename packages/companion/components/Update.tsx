@@ -1,3 +1,4 @@
+import { useComputerWords } from '../lib/hooks';
 import { ArrowDownToLine } from 'lucide-react-native';
 import { ScrollView, View } from 'react-native';
 import Animated, { FadeIn } from 'react-native-reanimated';
@@ -31,6 +32,7 @@ export function UpdatePill({ onPress }: { readonly onPress: () => void }) {
 }
 
 export function UpdateSheet({ visible, onClose }: { readonly visible: boolean; readonly onClose: () => void }) {
+  const w = useComputerWords();
   const u = useUpdate();
   const r = u.release;
   const pct = Math.round((u.progress ?? 0) * 100);
@@ -68,7 +70,7 @@ export function UpdateSheet({ visible, onClose }: { readonly visible: boolean; r
           {!appUpdate.canInstall() ? (
             <T v="caption">Android asks once to let Beluga install apps. After that, updates go in with one tap, or by themselves.</T>
           ) : (
-            <T v="caption">Beluga closes while it updates. Open it again to link to your Mac.</T>
+            <T v="caption">Beluga closes while it updates. Open it again to link to {w.your}.</T>
           )}
           <View style={{ flexDirection: 'row', gap: 10 }}>
             <Button quiet label="Later" onPress={onClose} flex={1} />

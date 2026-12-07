@@ -53,7 +53,7 @@ export function agentPicks(): AgentPicks {
   const usage = store.view<HomeView>('home')?.data.usage ?? [];
   const runtimes: RuntimeChoice[] = KNOWN_RUNTIMES.filter((k) => usage.some((u) => u.runtime === k.id)).map((k) => {
     const u = usage.find((x) => x.runtime === k.id)!;
-    return { id: k.id, label: k.label, available: u.signedIn !== false, ...(u.signedIn === false ? { why: `${k.label} isn't signed in on your Mac` } : {}), models: [] };
+    return { id: k.id, label: k.label, available: u.signedIn !== false, ...(u.signedIn === false ? { why: `${k.label} isn't signed in on ${store.words().your}` } : {}), models: [] };
   });
   const def = usage.find((u) => u.isDefault)?.runtime;
   return { options: runtimes.length ? agentChoices(runtimes, []) : [], runtimes, ...(def ? { defaultRuntime: def } : {}) };

@@ -1630,8 +1630,8 @@ describe('the plan’s branch: tasks start from it, milestones merge into it, on
   });
 });
 
-describe('a milestone that can’t start says why when the plan goes quiet over it', () => {
-  it('the plan’s limit is full: “couldn’t start … again”, never “started again” over nothing', async () => {
+describe('a milestone waiting for a free place under the plan’s limit is queued, not stuck', () => {
+  it('the plan’s limit is full: nothing goes quiet, nothing is left to you, and it starts once a place frees up', async () => {
     let clock = 1_000_000;
     const t = setup({ rescueMs: 3 * 60_000, now: () => clock });
     const plan = t.plans.create({ projectId: 'api', home: 'ws:main', autonomy: 'autopilot' }, t.claude);
@@ -1647,14 +1647,24 @@ describe('a milestone that can’t start says why when the plan goes quiet over 
     t.work.approve(plan.id);
     await tick(5);
     expect(t.made).toHaveLength(1);
-    for (let i = 0; i < 5; i++) {
+    // Long enough for every rung of the rescue ladder, were B counted as stalled.
+    for (let i = 0; i < 20; i++) {
       clock += 60_000;
       t.work.pilot.tick();
       await tick(3);
     }
     const said = t.plans.need(plan.id).activity.map((a) => a.text);
-    expect(said).toContain('the work of “B” (nothing of it is running) went quiet: couldn’t start “B” again: 1 milestone is already at work (the plan’s limit)');
-    expect(said.some((x) => x.includes('started “B” again'))).toBe(false);
+    expect(said.some((x) => x.includes('“B”') && x.includes('went quiet'))).toBe(false);
+    // A's Claude never does anything here, so A may be moved along (and left to you); B never is.
+    expect(said.some((x) => x.startsWith('Stuck on') && x.includes('“B”'))).toBe(false);
+    expect(t.plans.need(plan.id).rescue?.['b']).toBeUndefined();
+    // A's work done: its place frees up, and B starts.
+    const a = t.plans.need(plan.id).body!.milestones.find((m) => m.id === 'a')!;
+    for (const x of a.tasks) t.board.update(x.issueId!, { status: 'in_review' }, t.claude);
+    clock += 60_000;
+    t.work.pilot.tick();
+    await tick(5);
+    expect(t.made).toHaveLength(2);
     t.work.stop();
   });
 });

@@ -1,3 +1,4 @@
+import { useComputerWords } from '../../lib/hooks';
 import * as Clipboard from 'expo-clipboard';
 import { Image } from 'expo-image';
 import { ArrowDown, ArrowUp, BarChart3, ChevronLeft, ChevronRight, Copy, MoveHorizontal, Maximize2, Play, RefreshCw, Rows3, Search, Table2, TriangleAlert } from 'lucide-react-native';
@@ -23,6 +24,7 @@ import { copy, SmallChip } from './parts';
  * the screen can read as cards instead, one per row.
  */
 export function ViewCard({ view, at, warnings = 0, full }: { readonly view: ViewSpec; readonly at?: BlockAt; readonly warnings?: number; readonly full?: boolean }) {
+  const w = useComputerWords();
   const [asChart, setAsChart] = useState(false);
   const chartable = view.type === 'table' && view.columns.some((c) => c.type === 'number' || c.type === 'percent' || c.type === 'currency');
   const chart = view.type === 'chart' || asChart;
@@ -48,7 +50,7 @@ export function ViewCard({ view, at, warnings = 0, full }: { readonly view: View
             </Press>
           )}
           {d.live ? (
-            <Press onPress={d.refresh} accessibilityLabel="Fetch again on your Mac" hitSlop={6} style={{ width: 30, height: 30, borderRadius: 15, alignItems: 'center', justifyContent: 'center', backgroundColor: color.sunken }}>
+            <Press onPress={d.refresh} accessibilityLabel={`Fetch again on ${w.your}`} hitSlop={6} style={{ width: 30, height: 30, borderRadius: 15, alignItems: 'center', justifyContent: 'center', backgroundColor: color.sunken }}>
               {d.loading ? <ActivityIndicator size="small" color={color.text3} /> : <RefreshCw color={color.text2} size={14} />}
             </Press>
           ) : null}
@@ -60,12 +62,12 @@ export function ViewCard({ view, at, warnings = 0, full }: { readonly view: View
       {d.needsApproval ? (
         <View style={{ margin: 12, padding: 12, borderRadius: 12, backgroundColor: tint.butter, gap: 8 }}>
           <T v="callout" c={ink.butter}>
-            This runs on your Mac: {d.needsApproval}
+            This runs on {w.your}: {d.needsApproval}
           </T>
           <Press onPress={() => (haptic.commit(), d.approve())} style={{ alignSelf: 'flex-start', flexDirection: 'row', alignItems: 'center', gap: 6, height: 34, paddingHorizontal: 14, borderRadius: 17, backgroundColor: color.primary }}>
             <Play color={color.onPrimary} size={13} />
             <T v="callout" c={color.onPrimary} style={{ fontWeight: '700' }}>
-              Run on your Mac
+              Run on {w.your}
             </T>
           </Press>
         </View>
@@ -106,7 +108,7 @@ export function ViewCard({ view, at, warnings = 0, full }: { readonly view: View
       ) : null}
       {d.live && d.at ? (
         <T v="caption" style={{ paddingHorizontal: 14, paddingBottom: 10 }}>
-          From your Mac · {new Date(d.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+          From {w.your} · {new Date(d.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
         </T>
       ) : null}
     </View>
@@ -169,6 +171,7 @@ function CellView({ c, col, whole }: { readonly c: Row[string] | undefined; read
 }
 
 function TableView({ view, d }: { readonly view: ViewSpec; readonly d: ViewData }) {
+  const w = useComputerWords();
   const cols = d.columns.filter((c) => !c.hidden);
   // Each column as wide as its heading and longest value asks, within bounds.
   const widths = useMemo(
@@ -244,7 +247,7 @@ function TableView({ view, d }: { readonly view: ViewSpec; readonly d: ViewData 
           ))}
           {!d.rows.length ? (
             <T v="callout" style={{ padding: 14 }}>
-              {d.loading ? 'Asking your Mac…' : d.needsApproval ? '' : 'Nothing here'}
+              {d.loading ? `Asking ${w.your}…` : d.needsApproval ? '' : 'Nothing here'}
             </T>
           ) : null}
         </View>

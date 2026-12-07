@@ -17,11 +17,13 @@ const project = (id: string, name: string, workspaces: Workspace[] = []): Projec
 
 const tick = (): Promise<void> => new Promise((r) => setTimeout(r, 0));
 
-function setup(opts: { readonly autoTasks?: boolean; readonly describeProject?: (dir: string, project: string) => Promise<string | undefined>; readonly toast?: (text: string) => void; readonly startedFrom?: (worktree: string, from: AskedFrom) => string | undefined } = {}) {
+function setup(opts: { readonly autoTasks?: boolean; readonly describeProject?: (dir: string, project: string) => Promise<string | undefined>; readonly toast?: (text: string) => void; readonly startedFrom?: (worktree: string, from: AskedFrom) => string | undefined; readonly planHere?: (channel: string) => void } = {}) {
   const store = new Store(initialState('room'));
   store.dispatch({ type: 'projects', projects: [project('api', 'bob-api'), project('land', 'landing')] });
   const listeners: Array<(e: WorktreeEvent) => void> = [];
   const asked: Array<[string, string]> = [];
+  /** Whether plan mode was on in the conversation as each ask went. */
+  const planningAtAsk: boolean[] = [];
   let n = 0;
   const emit = (e: WorktreeEvent): void => listeners.forEach((l) => l(e));
   const open = (w: Workspace, extra: { from?: string; about?: string } = {}): void => {
@@ -48,7 +50,7 @@ function setup(opts: { readonly autoTasks?: boolean; readonly describeProject?: 
     },
   } as unknown as WorkspaceController;
   const board = new Board({ store, dir: null, projectName: (id) => store.getState().projects.find((p) => p.id === id)?.name });
-  const work = new BoardWork({ store, board, controller, selfId: () => 'p-me', selfName: () => 'Kay', askClaude: (prompt, channel) => void asked.push([prompt, channel]), ...(opts.describeProject ? { describeProject: opts.describeProject } : {}), ...(opts.toast ? { toast: opts.toast } : {}), ...(opts.startedFrom ? { startedFrom: opts.startedFrom } : {}) });
+  const work = new BoardWork({ store, board, controller, selfId: () => 'p-me', selfName: () => 'Kay', askClaude: (prompt, channel) => void (asked.push([prompt, channel]), planningAtAsk.push(store.getState().planMode[channel] === true)), ...(opts.describeProject ? { describeProject: opts.describeProject } : {}), ...(opts.toast ? { toast: opts.toast } : {}), ...(opts.startedFrom ? { startedFrom: opts.startedFrom } : {}), ...(opts.planHere ? { planHere: opts.planHere } : {}) });
   if (opts.autoTasks) board.setAutoTasks(true);
   /** A worktree opened doing a task (as Start or Claude's task_define leave it). */
   const doing = (w: Workspace, title = w.name): void => {
@@ -56,7 +58,7 @@ function setup(opts: { readonly autoTasks?: boolean; readonly describeProject?: 
     const t = board.create({ projectId: w.projectId, title, status: 'in_progress', assignee: work.me() }, work.me());
     board.linkWorktree(t.id, w.id, { branch: w.branch, name: w.name }, work.me());
   };
-  return { store, board, work, open, doing, emit, asked, controller };
+  return { store, board, work, open, doing, emit, asked, planningAtAsk, controller };
 }
 
 describe('Claude writes what a project is about, in the background (BLG-298)', () => {
@@ -196,6 +198,50 @@ describe('worktrees and their tasks', () => {
     store.dispatch({ type: 'pr', id: 'w1', pr: { number: 3, url: 'u', state: 'OPEN', title: 't', draft: false, checks: 'passing' } });
     await tick();
     expect(board.need('BOB-1').status).toBe('in_review');
+  });
+});
+
+describe('starting a task planning first, from its page', () => {
+  const task = { projectId: 'api', title: 'Refund endpoint', status: 'todo' as const, brief: { goal: 'Admins refund orders.' } };
+
+  it('Plan First: plan mode is on in its worktree before its agent gets the brief, told to propose a plan', async () => {
+    const { board, work, asked, planningAtAsk } = setup();
+    const t = board.create(task, work.me());
+    const id = await work.start(t.key, { claude: true, mode: 'plan' });
+    expect(asked).toEqual([[startPrompt(board.need(t.key), [], 'plan'), `ws:${id}`]]);
+    expect(planningAtAsk).toEqual([true]);
+    expect(asked.at(-1)![0]).toContain('propose your plan first');
+    expect(board.need(t.key).status).toBe('in_progress');
+  });
+
+  it('Advanced Planning: its worktree is a draft plan’s home before the brief goes, with no plan mode', async () => {
+    const homes: string[] = [];
+    const { store, board, work, asked } = setup({ planHere: (channel) => void homes.push(channel) });
+    const t = board.create(task, work.me());
+    const id = await work.start(t.key, { claude: true, mode: 'tasks' });
+    expect(homes).toEqual([`ws:${id}`]);
+    expect(store.getState().planMode[`ws:${id}`]).toBeUndefined();
+    expect(asked.at(-1)).toEqual([startPrompt(board.need(t.key), [], 'tasks'), `ws:${id}`]);
+    expect(asked.at(-1)![0]).toContain('split it into milestones and tasks');
+  });
+
+  it('Advanced Planning where no plan can be made: it plans first instead, and says why', async () => {
+    const toasts: string[] = [];
+    const { store, board, work, asked } = setup({ toast: (text) => void toasts.push(text), planHere: () => { throw new Error('Plans belong to a project'); } });
+    const t = board.create(task, work.me());
+    const id = await work.start(t.key, { claude: true, mode: 'tasks' });
+    expect(store.getState().planMode[`ws:${id}`]).toBe(true);
+    expect(toasts).toEqual(['Planning first instead: Plans belong to a project']);
+    expect(asked.at(-1)![0]).toContain('propose your plan first');
+  });
+
+  it('a worktree only (no agent) sets no mode', async () => {
+    const homes: string[] = [];
+    const { store, board, work } = setup({ planHere: (channel) => void homes.push(channel) });
+    const t = board.create(task, work.me());
+    const id = await work.start(t.key, { mode: 'tasks' });
+    expect(homes).toEqual([]);
+    expect(store.getState().planMode[`ws:${id}`]).toBeUndefined();
   });
 });
 
@@ -791,5 +837,62 @@ describe('what Claude is told about tasks (BLG-25)', () => {
       expect(text).toContain('Not for questions, a single quick ask');
       expect(text).toContain('If the user wants it some other way, do that.');
     }
+  });
+});
+
+describe('the agent does what you do to a task by hand (BLG-1205)', () => {
+  const withTeam = (store: Store): void =>
+    store.dispatch({
+      type: 'team_state',
+      state: { enabled: true, offers: [], teams: { api: { projectId: 'api', repo: 'kay/bob-api', mates: [{ peerId: 'p-ata', name: 'Ata Demir', since: 1 }, { peerId: 'p-mia', name: 'Mia', since: 1 }] } }, working: {}, waiting: {}, assigned: [], plans: [], planShares: {} },
+    } as never);
+
+  it('assigns and reassigns a task to a teammate by name, and refuses someone not on the team', () => {
+    const { board, work, store, doing } = setup();
+    withTeam(store);
+    doing(ws('w1', 'api', 'add-auth'));
+    const run = work.forRun('ws:w1', 'p-me')!;
+    expect(run.tools!.update(undefined, { assign: 'mia' })).toContain('for Mia');
+    expect(board.need('BOB-1').assignee).toEqual({ kind: 'person', id: 'p-mia', name: 'Mia' });
+    expect(run.tools!.update(undefined, { assign: '@Ata Demir' })).toContain('for Ata Demir');
+    expect(board.need('BOB-1').assignee?.id).toBe('p-ata');
+    expect(run.tools!.update(undefined, { assign: 'me' })).toContain('for the user');
+    expect(run.tools!.update(undefined, { assign: 'nobody' })).toContain('for no one');
+    expect(board.need('BOB-1').assignee).toBeUndefined();
+    expect(() => run.tools!.update(undefined, { assign: 'Bob' })).toThrow(/isn’t on this project’s team.*Ata Demir, Mia/);
+    // A new task for someone: a name that's no one's makes nothing.
+    expect(run.tools!.create({ title: 'Review the copy', assign: 'Ata Demir', due: '2026-12-24' })).toBe('Created BOB-2: Review the copy (todo, for Ata Demir, due 2026-12-24)');
+    expect(() => run.tools!.create({ title: 'Nobody’s', assign: 'Zed' })).toThrow(/isn’t on this project’s team/);
+    expect(board.list().some((i) => i.title === 'Nobody’s')).toBe(false);
+  });
+
+  it('sets a due date, a parent and privacy, and takes them back', () => {
+    const { board, work, doing } = setup();
+    const epic = board.create({ projectId: 'api', title: 'Payments v1' }, work.me());
+    doing(ws('w1', 'api', 'add-auth'));
+    const run = work.forRun('ws:w1', 'p-me')!;
+    expect(run.tools!.update(undefined, { due: '2026-12-24', parent: epic.key })).toContain('due 2026-12-24 · under BOB-1');
+    expect(board.need('BOB-2')).toMatchObject({ due: '2026-12-24', parent: epic.id });
+    expect(() => run.tools!.update(undefined, { due: '24/12/2026' })).toThrow(/YYYY-MM-DD/);
+    expect(() => run.tools!.update(undefined, { parent: 'BOB-2' })).toThrow(/own parent/);
+    run.tools!.update(undefined, { due: null, parent: null });
+    expect(board.need('BOB-2').due).toBeUndefined();
+    expect(board.need('BOB-2').parent).toBeUndefined();
+    expect(run.tools!.update(undefined, { private: true })).toContain('· private');
+    expect(board.need('BOB-2').private).toBe(true);
+    run.tools!.update(undefined, { private: false });
+    expect(board.need('BOB-2').private).toBeFalsy();
+  });
+
+  it('the tools take a teammate’s name, due, parent and private', () => {
+    const calls: unknown[] = [];
+    const defs = createBoardToolDefs({ update: (key: unknown, patch: unknown) => (calls.push(patch), 'ok'), create: (input: unknown) => (calls.push(input), 'ok') } as never);
+    const update = defs.find((d) => d.name === 'task_update')!;
+    const create = defs.find((d) => d.name === 'task_create')!;
+    const shape = (d: typeof update): Record<string, { safeParse: (v: unknown) => { success: boolean } }> => d.inputSchema as never;
+    expect(shape(update).assign!.safeParse('Mia').success).toBe(true);
+    expect(shape(update).due!.safeParse('none').success).toBe(true);
+    expect(shape(update).due!.safeParse('tomorrow').success).toBe(false);
+    expect(shape(create).assign!.safeParse('Ata Demir').success).toBe(true);
   });
 });

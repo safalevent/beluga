@@ -83,7 +83,7 @@ export function startChat(opts: { mesh: Mesh; store: Store; session?: Session; d
       if (!gateway) throw new Error('Tasks between agents are off here');
       return gateway.ask(input);
     },
-    onProblem: (conversation, name, text) => session?.notifier.notify({ kind: 'problems', title: `Couldn’t send it to ${name}’s Mac`, body: text, channel: conversation }),
+    onProblem: (conversation, name, text) => session?.notifier.notify({ kind: 'problems', title: `Couldn’t send it to ${name}’s computer`, body: text, channel: conversation }),
     handledFile: path.join(opts.dir, 'chat-requests.json'),
   });
   // Someone's Claude is answering: only for an ask you have that called their Claude in.

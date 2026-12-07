@@ -148,6 +148,7 @@ function bench(worktrees: Array<{ id: string; branch: string; project?: string; 
   const manager = {
     list: projects.map((id) => ({ id, workspaces: workspaces.filter((w) => w.projectId === id) })),
     find: (id: string) => workspaces.find((w) => w.id === id),
+    markMerged: async (id: string) => Object.assign(workspaces.find((w) => w.id === id)!, { mergedHead: 'merged-head' }),
     setMergeSaid: (id: string, number: number) => Object.assign(workspaces.find((w) => w.id === id)!, { mergeSaid: number }),
     setMergedHead: (id: string, head: string) => {
       const ws = workspaces.find((w) => w.id === id)!;

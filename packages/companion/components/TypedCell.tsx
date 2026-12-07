@@ -1,3 +1,4 @@
+import { useComputerWords } from '../lib/hooks';
 import { router } from 'expo-router';
 import { FileText, Play, Star } from 'lucide-react-native';
 import { Alert, Linking, Text, View } from 'react-native';
@@ -22,6 +23,7 @@ type Cell = string | number | boolean | null;
  * initials, a rating its stars, a change green or rose, a status a badge. Nothing back: the plain cell.
  */
 export function TypedCell({ typed, cell, ri, tb, width }: { readonly typed: Typed; readonly cell: Cell; readonly ri: number; readonly tb: Table; readonly width: number }) {
+  const w = useComputerWords();
   if (cell === null || cell === '') return null;
   const text = typeof cell === 'string' ? cell : String(cell);
   const whole = typed.values[ri] ?? text;
@@ -34,7 +36,7 @@ export function TypedCell({ typed, cell, ri, tb, width }: { readonly typed: Type
       ) : null;
     case 'path':
       return (
-        <Text numberOfLines={1} onPress={() => store.toast({ text: `On your Mac: ${whole}`, tone: 'info' })} style={{ ...type.mono, width, color: color.text2 }}>
+        <Text numberOfLines={1} onPress={() => store.toast({ text: `On ${w.your}: ${whole}`, tone: 'info' })} style={{ ...type.mono, width, color: color.text2 }}>
           {whole.replace(/^\/Users\/[^/]+/, '~')}
         </Text>
       );
@@ -121,6 +123,7 @@ export function TypedCell({ typed, cell, ri, tb, width }: { readonly typed: Type
 
 /** An action column's button: asks first, then runs its sentinel with the row (the columns the phone has). */
 export function ActionCell({ typed, row, tb, width }: { readonly typed: Typed; readonly row: readonly Cell[]; readonly tb: Table; readonly width: number }) {
+  const w = useComputerWords();
   const words = typed.button ?? 'Run';
   const metric = tb.metric;
   const keys = tb.keys;
@@ -132,9 +135,9 @@ export function ActionCell({ typed, row, tb, width }: { readonly typed: Typed; r
       const v = row[i] ?? null;
       if (k !== typed.key && !(typeof v === 'string' && v.length >= 300)) sent[k] = v;
     });
-    Alert.alert(words, 'Runs its sentinel on your Mac with this row.', [
+    Alert.alert(words, `Runs its sentinel on ${w.your} with this row.`, [
       { text: 'Cancel', style: 'cancel' },
-      { text: words, onPress: () => void store.call(calls.sentinelRunRow(metric.sentinelId, metric.name, typed.key, sent, words)).then(() => store.toast({ text: `${words}: running on your Mac`, tone: 'ok' }), (e: Error) => store.toast({ text: e.message, tone: 'error' })) },
+      { text: words, onPress: () => void store.call(calls.sentinelRunRow(metric.sentinelId, metric.name, typed.key, sent, words)).then(() => store.toast({ text: `${words}: running on ${w.your}`, tone: 'ok' }), (e: Error) => store.toast({ text: e.message, tone: 'error' })) },
     ]);
   };
   return (

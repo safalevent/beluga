@@ -3,7 +3,7 @@ import { ChevronRight } from 'lucide-react-native';
 import { Activity, Bell, Bot, Calendar, Check, CircleDot, CirclePause, Clock, Coins, Eye, FileText, Gauge, GitMerge, GitPullRequest, Globe, Network, Hand, Loader, type LucideIcon, MessageSquare, Minus, Play, RefreshCw, Shield, SquareTerminal, Tag, Terminal, TriangleAlert, Users, Wrench, X } from 'lucide-react-native';
 import { View } from 'react-native';
 import Animated, { LinearTransition, FadeIn } from 'react-native-reanimated';
-import { ago, useSupports, useView } from '../lib/hooks';
+import { ago, useSupports, useView, useComputerWords } from '../lib/hooks';
 import type { SentinelSummary, SentinelsView } from '../lib/link/protocol';
 import { kv } from '../lib/kv';
 import { color } from '../lib/theme';
@@ -85,6 +85,7 @@ export function SentinelRow({ s, first }: { readonly s: SentinelSummary; readonl
 
 /** Every sentinel, by project (Your Mac's last), as the Mac groups them. */
 export function SentinelsList() {
+  const w = useComputerWords();
   const on = useSupports('sentinel');
   const view = useView<SentinelsView>(on ? 'sentinels' : undefined);
   if (!on) {
@@ -92,7 +93,7 @@ export function SentinelsList() {
       <Card style={{ marginHorizontal: 16, padding: 18 }}>
         <T v="heading">Sentinel needs a newer Beluga</T>
         <T v="callout" style={{ marginTop: 4 }}>
-          Update Beluga on your Mac to see your sentinels here.
+          Update Beluga on {w.your} to see your sentinels here.
         </T>
       </Card>
     );
@@ -105,7 +106,7 @@ export function SentinelsList() {
       <Card style={{ marginHorizontal: 16, padding: 18 }}>
         <T v="heading">Nothing watching yet</T>
         <T v="callout" style={{ marginTop: 4 }}>
-          {view.data.enabled ? 'A sentinel runs your agent, a script or a service on a schedule or when something happens, and leaves a report. Make one in Sentinel on your Mac.' : 'Sentinel runs in the Beluga app on your Mac.'}
+          {view.data.enabled ? `A sentinel runs your agent, a script or a service on a schedule or when something happens, and leaves a report. Make one in Sentinel on ${w.your}.` : `Sentinel runs in the Beluga app on ${w.your}.`}
         </T>
       </Card>
     );
@@ -113,7 +114,7 @@ export function SentinelsList() {
   const groups = new Map<string, { name: string; icon?: string; items: SentinelSummary[] }>();
   for (const s of list) {
     const key = s.projectId ?? '';
-    const g = groups.get(key) ?? { name: s.project ?? (s.projectId ? 'A project' : 'Your Mac'), items: [] };
+    const g = groups.get(key) ?? { name: s.project ?? (s.projectId ? 'A project' : w.Your), items: [] };
     g.items.push(s);
     groups.set(key, g);
   }
@@ -137,7 +138,7 @@ export function SentinelsList() {
         </Animated.View>
       ))}
       <T v="caption" c={color.text3} style={{ textAlign: 'center', paddingHorizontal: 24 }}>
-        New sentinels and their steps are made on your Mac.
+        New sentinels and their steps are made on {w.your}.
       </T>
     </View>
   );

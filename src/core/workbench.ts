@@ -16,7 +16,7 @@ import type { Workspace } from '../workspaces/types.js';
 import { worktreeOrigin } from '../workspaces/origin.js';
 import { folderSize, formatBytes, measureAll, ownSize } from '../workspaces/disk.js';
 import { contentIn, resetTo } from '../workspaces/git.js';
-import { fetchRemote } from '../workspaces/sync.js';
+import { type UpdateOutcome, fetchRemote } from '../workspaces/sync.js';
 import { type MergeOptions, type MergeProblem, type PrStepKind, buildPrPrompt, catchUpPrompt, commitSubjects, createPr, disableAutoMerge, prFromCommits, titleOfBranch, resolvePrConflictsPrompt, customPrPrompt, deleteRemoteBranch, ensurePrPromptFile, explainMergeError, findPr, fixChecksPrompt, forgetGh, ghState, gitSetup, hasGh, headCarries, listPrs, useHttpsRemote, mergePr, mergeToBase, prStep, pushForPr, pushToFork, remoteRef, rerunFailed, cancelRun, resetPrPrompt, setPrTarget, unpushedCommits } from '../workspaces/pr.js';
 import { prTargetOf, pullOfBranch } from '../workspaces/github.js';
 import { failedRunIds, prOnOriginal, runningRunIds } from './branch-state.js';
@@ -624,13 +624,40 @@ export class Workbench {
         return warn(`${branch} conflicts with origin/${base} (${files}): nothing was pushed. Create a PR, or ask your agent to bring ${base} in first`);
       }
       this.sayMerged(id, { into: base });
-      void this.deps.controller.refresh();
+      await this.manager.markMerged(id);
       void this.refreshPrs(id);
-      const message = `Merged ${branch} into ${base} on GitHub${result.how === 'fast_forward' ? '' : ' (a merge commit)'}`;
-      this.deps.toast(message, 'success');
+      // Then main in the main folder (BLG-1201): merged everywhere in one go. When it can't fast-forward,
+      // the branch's next step is Update main, and the project's main bar says why.
+      const here = await this.updateMainHere(ws.projectId);
+      void this.deps.controller.refresh();
+      const how = result.how === 'fast_forward' ? '' : ' (a merge commit)';
+      const message = here.ok ? `Merged ${branch} into ${base} on GitHub and on ${THIS_COMPUTER}${how}` : `Merged ${branch} into ${base} on GitHub${how}. ${base} on ${THIS_COMPUTER} isn’t updated yet: ${here.why}`;
+      this.deps.toast(message, here.ok ? 'success' : 'info');
       return { ok: true, message };
     } finally {
       this.creatingPr.delete(id);
+    }
+  }
+
+  /** Fast-forward the main folder's main after Merge into main pushed it: ok, or why not in a few words. */
+  private async updateMainHere(projectId: string): Promise<{ readonly ok: true } | { readonly ok: false; readonly why: string }> {
+    const mainSync = this.deps.controller.mainSync as WorkspaceController['mainSync'] | undefined;
+    if (!mainSync) return { ok: false, why: 'use Update on its project' };
+    const out = await mainSync.update(projectId, { quiet: true }).catch((err: unknown): UpdateOutcome => ({ kind: 'failed', message: firstLine(err) }));
+    switch (out.kind) {
+      case 'updated':
+      case 'up_to_date':
+        return { ok: true };
+      case 'dirty':
+        return { ok: false, why: 'files you’re editing in the main folder are in the way' };
+      case 'diverged':
+        return { ok: false, why: `it has ${out.ahead} commit${out.ahead === 1 ? '' : 's'} of its own` };
+      case 'busy':
+        return { ok: false, why: `a ${out.operation} is stopped halfway in the main folder` };
+      case 'no_upstream':
+        return { ok: false, why: `it doesn’t track a remote branch` };
+      default:
+        return { ok: false, why: out.message };
     }
   }
 

@@ -16,7 +16,7 @@ import type { Identity } from '../net/crypto.js';
 import { listScratch } from '../workspaces/scratch.js';
 import { isSentPath } from '../shared/scratch-dir.js';
 import { assistantOf } from '../core/assistant/registry.js';
-import { ASSISTANT_CHANNEL, isAssistant } from '../shared/assistant.js';
+import { ASSISTANT_CHANNEL, isAssistant, THIS_COMPUTER, upFirst, YOUR_COMPUTER } from '../shared/assistant.js';
 import { DeviceBook } from './devices.js';
 import { CompanionHost } from './host.js';
 import { idleWhenWatched } from './push.js';
@@ -169,7 +169,7 @@ function macName(): string {
   } catch {
     // no scutil: the host name will do
   }
-  named ??= os.hostname().replace(/\.local$/, '').replace(/-/g, ' ') || (process.platform === 'darwin' ? 'Your Mac' : 'Your computer');
+  named ??= os.hostname().replace(/\.local$/, '').replace(/-/g, ' ') || upFirst(YOUR_COMPUTER);
   return named;
 }
 
@@ -299,7 +299,7 @@ export function launchCompanion(opts: CompanionLaunch): () => Promise<void> {
     // A phone's certificate is signed by your identity: while your Always On holds it, phones pair there.
     cannotPair: () => {
       const at = opts.demo ? undefined : alwaysOn?.view();
-      return at && !at.here ? `${at.name ?? 'Your Always On'} holds your identity now: make this Mac Always On again (Settings › Your Computers) to pair a phone here.` : undefined;
+      return at && !at.here ? `${at.name ?? 'Your Always On'} holds your identity now: make ${THIS_COMPUTER} Always On again (Settings › Your Computers) to pair a phone here.` : undefined;
     },
     store: opts.store,
     devices,

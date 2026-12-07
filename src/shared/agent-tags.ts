@@ -75,7 +75,7 @@ export function roomAgentTags(peers: readonly TagPeer[], selfId: string, mine: r
           peerId: p.peerId,
           agent: a,
           mark: agentMark(a),
-          hint: `${p.name}'s ${agentName(a)}, on their Mac${a.runtime === def.runtime ? ` · @${handle(p.name)} asks it too` : ''}`,
+          hint: `${p.name}'s ${agentName(a)}, on their computer${a.runtime === def.runtime ? ` · @${handle(p.name)} asks it too` : ''}`,
           person: `@${handle(p.name)}`,
         }));
     });

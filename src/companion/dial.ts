@@ -130,6 +130,8 @@ export interface DialOptions {
   readonly relays?: readonly string[];
   /** Opens WebSockets; without it, no relay. */
   readonly openRelay?: OpenRelay;
+  /** The dialed computer in a sentence ("your Mac", "your PC"): its errors say it. Unknown: "your computer". The phone runs this, so it's told, never guessed. */
+  readonly computer?: string;
   /** The way that worked last time on this network: it starts first. */
   readonly prefer?: 'p2p' | 'relay';
   /** How long the second way waits before it starts too (unless the first fails sooner). */
@@ -169,6 +171,9 @@ export interface DialReport {
   /** The Mac's record names its phones, and this one isn't among them: it was removed (BLG-126). */
   readonly removed?: boolean;
 }
+
+/** "your PC" → "Your PC". */
+const upFirst = (words: string): string => words.charAt(0).toUpperCase() + words.slice(1);
 
 export class DialError extends Error {
   constructor(
@@ -232,7 +237,7 @@ export function dialMac(opts: DialOptions): Promise<Dialed> {
     const fail = (): void => {
       if (pending > 0 || settled || !started.p2p || !started.relay) return;
       const r = report();
-      finish(() => reject(new DialError('Couldn’t reach your Mac', r)));
+      finish(() => reject(new DialError(`Couldn’t reach ${opts.computer ?? 'your computer'}`, r)));
     };
     const win = (stream: NoiseStream, path: LinkPath, relay?: string): void => {
       if (settled) {
@@ -376,7 +381,7 @@ export function dialMac(opts: DialOptions): Promise<Dialed> {
         for (const w of order) if (!started[w]) record({ way: w, outcome: 'skipped' });
         for (const w of order) if (started[w] && !tried.some((t) => t.way === w)) record({ way: w, outcome: 'timeout' });
         const r = report();
-        finish(() => reject(new DialError('Your Mac didn’t answer in time', r)));
+        finish(() => reject(new DialError(`${upFirst(opts.computer ?? 'your computer')} didn’t answer in time`, r)));
       }, opts.timeoutMs ?? 20_000),
     );
   });

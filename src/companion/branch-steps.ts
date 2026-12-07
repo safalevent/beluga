@@ -1,9 +1,11 @@
 import type { Session } from '../core/session.js';
 import { pushWords } from '../workspaces/push-main.js';
+import { updateWords } from '../shared/update-words.js';
 import { worktreeOf } from './merge.js';
 import { finishWorktree } from '../core/worktree-finish.js';
 import type { ThreadChildren } from '../shared/threads.js';
 import type { PhoneBranchStep } from './protocol.js';
+import { YOUR_COMPUTER } from '../shared/assistant.js';
 
 /**
  * A worktree's branch steps from the phone (1.8): the very steps the Mac's toolbar offers
@@ -27,7 +29,7 @@ export async function branchStep(s: Session, topic: string, step: PhoneBranchSte
   const name = ws.manager.find(id)?.name ?? 'The worktree';
   const claude = (what: string): BranchStepResult => ({ ok: true, message: `Your agent is ${what} in this conversation` });
   const needBench = (): NonNullable<typeof bench> => {
-    if (!bench) throw new Error('Pull requests aren’t ready on your Mac yet');
+    if (!bench) throw new Error(`Pull requests aren’t ready on ${YOUR_COMPUTER} yet`);
     return bench;
   };
   switch (step) {
@@ -97,12 +99,19 @@ export async function branchStep(s: Session, topic: string, step: PhoneBranchSte
       return finishWorktree(s, id);
     case 'plastic_review':
       return ws.mainSync.requestReview(id);
+    case 'update_main': {
+      // After a merge on GitHub: main in the main folder catches up (BLG-1201).
+      const projectId = ws.manager.find(id)?.projectId;
+      if (!projectId) return { ok: false, message: 'Couldn’t find its project' };
+      const words = updateWords(await ws.mainSync.update(projectId, { quiet: true }));
+      return { ok: words.ok, message: words.text };
+    }
     case 'continue_after_merge':
       await needBench().continueAfterMerge(id);
       return { ok: true, message: 'This branch starts again from the latest base: the next change gets a new PR' };
     case 'archive': {
       const done = await (children ? ws.archive(id, false, { children }) : ws.archive(id));
-      return done ? { ok: true, message: `${name}${children === 'with' ? ' and its threads are' : ' is'} archived: ${children === 'with' ? 'their branches and conversations are' : 'its branch and conversation are'} kept` } : { ok: false, message: `Couldn’t archive ${name}: see your Mac` };
+      return done ? { ok: true, message: `${name}${children === 'with' ? ' and its threads are' : ' is'} archived: ${children === 'with' ? 'their branches and conversations are' : 'its branch and conversation are'} kept` } : { ok: false, message: `Couldn’t archive ${name}: see ${YOUR_COMPUTER}` };
     }
     case 'delete':
       await (children ? ws.remove(id, { children }) : ws.remove(id));

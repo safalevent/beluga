@@ -9,6 +9,7 @@ import { CERT_LABEL, CODE_ALPHABET, CODE_LENGTH, type DeviceTicket, PAIR_TTL_MS,
 import { type DeviceBook, deviceId } from './devices.js';
 import type { RelayRoute } from './relay.js';
 import { MAX_DEVICES, COMPANION_PROTO, type DeviceCert, type DevicePair, parseDevicePair } from './protocol.js';
+import { THE_COMPUTER, THIS_COMPUTER, YOUR_COMPUTER } from '../shared/assistant.js';
 
 /**
  * The Mac's side of pairing a phone (docs/companion.md, "Signing in"). Pair a Phone opens a
@@ -188,7 +189,7 @@ export class DevicePairing {
   }
 
   /** Close the pairing (a waiting phone hears no). */
-  async cancel(reason = 'The pairing was closed on the Mac'): Promise<void> {
+  async cancel(reason = `The pairing was closed on ${THE_COMPUTER}`): Promise<void> {
     const o = this.open;
     if (!o) return;
     this.open = undefined;
@@ -220,11 +221,11 @@ export class DevicePairing {
       }
     });
     socket.once('message', (text) => {
-      if (this.open !== open) return refuse('That pairing has closed; open a new one on your Mac', 'expired');
+      if (this.open !== open) return refuse(`That pairing has closed; open a new one on ${YOUR_COMPUTER}`, 'expired');
       const msg = parseDevicePair(text);
       const hh = stream.handshakeHash;
       const recent = open.failures.filter((t) => Date.now() - t < FAILURE_WINDOW_MS);
-      if (recent.length >= MAX_FAILURES) return refuse('Too many tries; open a new pairing on your Mac', 'tries');
+      if (recent.length >= MAX_FAILURES) return refuse(`Too many tries; open a new pairing on ${YOUR_COMPUTER}`, 'tries');
       if (msg?.t !== 'dev_hello' || !hh) {
         open.failures = [...recent, Date.now()];
         return refuse("That pairing couldn't be verified", 'unverified');
@@ -234,7 +235,7 @@ export class DevicePairing {
         open.failures = [...recent, Date.now()];
         return refuse("That pairing couldn't be verified", 'unverified');
       }
-      if (msg.proto !== COMPANION_PROTO.major) return refuse(msg.proto > COMPANION_PROTO.major ? 'Update Beluga on your Mac to pair this phone' : 'Update the Beluga app to pair with this Mac', msg.proto > COMPANION_PROTO.major ? 'version-mac' : 'version-app');
+      if (msg.proto !== COMPANION_PROTO.major) return refuse(msg.proto > COMPANION_PROTO.major ? `Update Beluga on ${YOUR_COMPUTER} to pair this phone` : `Update the Beluga app to pair with ${THIS_COMPUTER}`, msg.proto > COMPANION_PROTO.major ? 'version-mac' : 'version-app');
       const link = stream.remotePublicKey.toString('hex');
       const before = open.waiting;
       if (before && before.link !== link) return refuse('Another phone is pairing right now; try again in a moment', 'busy');

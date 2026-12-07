@@ -4,7 +4,7 @@ import { type ReactNode, useState } from 'react';
 import { type NativeScrollEvent, type NativeSyntheticEvent, StyleSheet, View, type ViewStyle } from 'react-native';
 import Animated, { FadeIn, FadeOut, LinearTransition } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { asOf, useLink, useOutbox, useToasts } from '../lib/hooks';
+import { asOf, useLink, useOutbox, useToasts, useComputerWords } from '../lib/hooks';
 import { store } from '../lib/store';
 import { color, spring } from '../lib/theme';
 import { Card, IconBadge, Press, T, type Tone } from './ui';
@@ -77,6 +77,7 @@ export function Header({ title, subtitle, back, right, eyebrow, at, scrolled, le
  * in the outbox until it answers. Also: a Mac (or app) too old to talk to.
  */
 export function AwayBand({ at }: { readonly at?: number }) {
+  const w = useComputerWords();
   const link = useLink();
   const outbox = useOutbox();
   const [open, setOpen] = useState(false);
@@ -87,7 +88,7 @@ export function AwayBand({ at }: { readonly at?: number }) {
         <Card tone="butter" r={18} style={{ padding: 12, flexDirection: 'row', gap: 10, alignItems: 'center' }}>
           <TriangleAlert color={color.warn} size={18} />
           <T v="callout" c={color.warn} style={{ flex: 1, fontWeight: '500' }}>
-            {link.outdated === 'mac' ? 'Update Beluga on your Mac' : 'Update the app'}
+            {link.outdated === 'mac' ? `Update Beluga on ${w.your}` : 'Update the app'}
           </T>
         </Card>
       </Animated.View>
@@ -105,7 +106,7 @@ export function AwayBand({ at }: { readonly at?: number }) {
           <MoonStar color={color.info} size={18} />
           <View style={{ flex: 1 }}>
             <T v="callout" c={color.info} style={{ fontWeight: '600' }}>
-              {d?.title ?? 'Mac asleep'}
+              {d?.title ?? `${w.Title} asleep`}
             </T>
             <T v="caption" c={color.info} style={{ opacity: 0.8 }}>
               {[d?.auto ? (retrying ? 'Connecting…' : 'Trying again by itself') : undefined, at ? asOf(at) : undefined, outbox.length ? `${outbox.length} waiting` : undefined].filter(Boolean).join(' · ') || 'Last views'}

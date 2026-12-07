@@ -253,7 +253,7 @@ export function SharedPlanPage({ owner, id }: { owner: string; id: string }) {
             <section className={s.card}>
               <div className={s.cardHead}>Goal</div>
               <p className={s.goal}>{plan.body.goal}</p>
-              <p className={s.hint}>Drawn as {plan.ownerName} wrote it. Progress stays on their Mac.</p>
+              <p className={s.hint}>Drawn as {plan.ownerName} wrote it. Progress stays on their computer.</p>
             </section>
           ) : null}
           {task ? <PickedTask key={task.id} plan={plan} task={task} onClose={() => setPicked(undefined)} /> : <p className={s.hint}>Pick a task to read it or suggest a change.</p>}

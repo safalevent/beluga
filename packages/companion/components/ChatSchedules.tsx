@@ -1,3 +1,4 @@
+import { useComputerWords } from '../lib/hooks';
 import { CalendarClock, Pause, Play } from 'lucide-react-native';
 import { ScrollView, View } from 'react-native';
 import { calls } from '../lib/link/calls';
@@ -18,6 +19,7 @@ import { haptic, IconBadge, Press, T, toneInk } from './ui';
 type Schedules = NonNullable<ConvView['schedules']>;
 
 export function SchedulesSheet({ schedules, visible, onClose }: { readonly schedules: Schedules | undefined; readonly visible: boolean; readonly onClose: () => void }) {
+  const w = useComputerWords();
   const act = (call: ReturnType<typeof calls.sentinelRun>): void => {
     haptic.commit();
     void store.call(call, { queue: false }).catch((e: Error) => store.toast({ text: e.message, tone: 'error' }));
@@ -33,7 +35,7 @@ export function SchedulesSheet({ schedules, visible, onClose }: { readonly sched
             <T v="title" style={{ fontSize: 20 }}>
               Schedules
             </T>
-            <T v="caption">Sentinels that send into this chat. Make or change them on your Mac.</T>
+            <T v="caption">Sentinels that send into this chat. Make or change them on {w.your}.</T>
           </View>
         </View>
       }

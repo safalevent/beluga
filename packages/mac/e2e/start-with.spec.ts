@@ -55,7 +55,11 @@ test('a task’s Start ▾ starts it with Codex; its card offers Start with ▸'
   await expect(page.getByRole('textbox', { name: 'Title' })).toHaveValue('Say hello from Codex');
   await expect(page.getByRole('button', { name: 'Start', exact: true })).toBeVisible();
   await shot(page, '02-task-page-start-split');
-  await page.getByRole('button', { name: 'Start with another agent' }).click();
+  await page.getByRole('button', { name: 'Plan first, or start with another agent' }).click();
+  // Planning first, from its page: Plan First, and Advanced Planning (plans are on in the demo).
+  await expect(menu(page).getByRole('menuitem', { name: /^Start in Plan First/ })).toBeVisible();
+  await expect(menu(page).getByRole('menuitem', { name: /^Start in Advanced Planning/ })).toBeVisible();
+  await shot(page, '02b-task-page-start-modes');
   const codex = menu(page).getByRole('menuitem', { name: 'Start with Codex', exact: true });
   await expect(codex).toBeVisible();
   // The default (your agent) is the checked one.

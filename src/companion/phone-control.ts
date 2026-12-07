@@ -24,6 +24,7 @@ import {
   type ScreenView,
   TUN_WINDOW,
 } from './protocol.js';
+import { THE_COMPUTER, THIS_COMPUTER, YOUR_COMPUTER } from '../shared/assistant.js';
 
 /**
  * Your Mac using your phone (BLG-150, docs/companion.md "Your phone, from your Mac"). This is the
@@ -317,7 +318,7 @@ export class PhoneControl {
     if (!/^beluga:\/\/device#[\w-]+(\?r=[\w%.-]+)?$/.test(link)) throw new Error('Not a pairing link');
     const adb = await this.ensureAdb();
     const row = adb ? (await this.attached()).find((d) => d.usb && d.state === 'device') : undefined;
-    if (!adb || !row) throw new Error('Plug the phone in, with USB debugging on and this Mac allowed.');
+    if (!adb || !row) throw new Error(`Plug the phone in, with USB debugging on and ${THIS_COMPUTER} allowed.`);
     const res = await new Adb(this.deps.sys, adb.path, row.serial).shell(`am start -a android.intent.action.VIEW -d '${link}' sh.ratel.beluga`, 10_000);
     if (res.code !== 0 || /Error|Exception/.test(res.stdout + res.stderr)) throw new Error('The phone didn’t open Beluga’s pairing: open Beluga on the phone and try again.');
   }
@@ -325,7 +326,7 @@ export class PhoneControl {
   /** Show the person one of the phone's settings screens (Developer options, About phone), through its Beluga. */
   async showSettings(deviceId: string, which: 'developer' | 'about'): Promise<void> {
     const link = this.deps.link(deviceId);
-    if (!link?.proofs) throw new Error('Open Beluga on the phone (and update it) so the Mac can show you the setting.');
+    if (!link?.proofs) throw new Error(`Open Beluga on the phone (and update it) so ${THE_COMPUTER} can show you the setting.`);
     await link.request('open', { settings: which }, 10_000);
   }
 
@@ -336,7 +337,7 @@ export class PhoneControl {
     if (this.adbSearched) return undefined;
     this.adbSearched = true;
     this.adb = await findAdb(this.deps.sys, this.deps.home);
-    if (!this.adb) this.adbError = 'adb (Android platform-tools) isn’t installed on this Mac yet.';
+    if (!this.adb) this.adbError = `adb (Android platform-tools) isn’t installed on ${THIS_COMPUTER} yet.`;
     this.deps.onChange();
     return this.adb;
   }
@@ -464,14 +465,14 @@ export class PhoneControl {
         const later = 'Unplug it whenever you like; Wireless debugging turns itself off after 15 minutes unused.';
         return serial.startsWith('127.0.0.1')
           ? this.direct.get(deviceId)?.result === 'blocked'
-            ? `Ready, through Beluga: this Wi‑Fi keeps devices apart (dorms, campuses and cafés often do), so the Mac reaches the phone through Beluga’s encrypted link instead. A little slower; on another network it connects straight. ${later}`
+            ? `Ready, through Beluga: this Wi‑Fi keeps devices apart (dorms, campuses and cafés often do), so ${THE_COMPUTER} reaches the phone through Beluga’s encrypted link instead. A little slower; on another network it connects straight. ${later}`
             : `Ready, through Beluga’s encrypted link. ${later}`
           : `Ready, straight over this Wi‑Fi (the phone proved it’s yours). ${later}`;
       }
     }
     if (asked) throw new Error('The phone is asking “Allow wireless debugging on this network?”: unlock it and tap Allow, then try again.');
     if (!this.deps.link(deviceId)?.control?.adb.on) throw new Error('Wireless debugging is on, but the phone’s Beluga hasn’t said its port: open Beluga on the phone and try again.');
-    throw new Error('Wireless debugging is on, but the Mac couldn’t reach it through the link yet. Try again in a moment.');
+    throw new Error(`Wireless debugging is on, but ${THE_COMPUTER} couldn’t reach it through the link yet. Try again in a moment.`);
   }
 
   private async wifiOff(deviceId: string, adb: Adb): Promise<void> {
@@ -596,9 +597,9 @@ export class PhoneControl {
 
   private noteFor(state: PhoneControlState | undefined, routes: readonly PhoneRoute[], use: PhoneUse, stopped = false): string | undefined {
     if (use === 'off') return 'Off. Turn it on to let your agent act on this phone.';
-    if (stopped && !state) return 'The phone said Stop: turn on “Let your Mac use this phone” in its Beluga.';
+    if (stopped && !state) return `The phone said Stop: turn on “Let ${YOUR_COMPUTER} use this phone” in its Beluga.`;
     if (!state) return 'Open the Beluga app on this phone so it can say what it allows.';
-    if (!state.allowed) return 'Turn on “Let your Mac use this phone” in the phone’s Beluga.';
+    if (!state.allowed) return `Turn on “Let ${YOUR_COMPUTER} use this phone” in the phone’s Beluga.`;
     if (routes.length) return undefined;
     if (!state.accessibility && !state.adb.on) return 'On the phone: install Beluga Link and turn on its Accessibility, or turn on Wireless debugging.';
     if (state.adb.on && state.adb.pairing) return 'Type the phone’s pairing code into Beluga’s notification to connect adb.';
@@ -1097,7 +1098,7 @@ export class PhoneControl {
   private async need(deviceId: string, kind: 'look' | 'act' | 'shell'): Promise<Reach> {
     const use = this.howUsed(deviceId);
     if (use === 'off') throw new Error('This phone is off for your agent (turn it on in Settings › Phone).');
-    if (this.phoneSaidNo(deviceId)) throw new Error('The phone said Stop: “Let your Mac use this phone” is off in its Beluga.');
+    if (this.phoneSaidNo(deviceId)) throw new Error(`The phone said Stop: “Let ${YOUR_COMPUTER} use this phone” is off in its Beluga.`);
     this.lastUsed.set(deviceId, Date.now());
     const kept = this.reached.get(deviceId);
     if (kept && Date.now() - kept.at < REACH_KEEP_MS && kept.r.link === this.deps.link(deviceId)) return kept.r;
@@ -1206,7 +1207,7 @@ export class PhoneControl {
   }
 
   async setUpLink(deviceId: string, download: (to: string) => Promise<void> = fetchLinkApk): Promise<string> {
-    const cable = 'Connect the phone to this Mac with a cable first (or turn on Wireless debugging): Beluga Link is installed over it.';
+    const cable = `Connect the phone to ${THIS_COMPUTER} with a cable first (or turn on Wireless debugging): Beluga Link is installed over it.`;
     // Not reachable at all says to plug in, not to install Link (that's what this does).
     const r = await this.need(deviceId, 'act').catch((err: unknown) => {
       if (this.howUsed(deviceId) === 'off' || this.phoneSaidNo(deviceId)) throw err;
@@ -1249,7 +1250,7 @@ export class PhoneControl {
   /** Pair the Mac's adb with the phone, using a code the phone sent (over the pairing-port tunnel). */
   async pairAdb(deviceId: string): Promise<string> {
     const adb = await this.ensureAdb();
-    if (!adb) throw new Error('adb isn’t installed on this Mac.');
+    if (!adb) throw new Error(`adb isn’t installed on ${THIS_COMPUTER}.`);
     const link = this.deps.link(deviceId);
     const code = link?.adbCode?.code;
     const pairPort = link?.control?.adb.pairing;

@@ -35,7 +35,7 @@ export function useTaskMentions(here?: string): readonly TaskMention[] {
     const nameOf = (id: string): string => projects.find((p) => p.id === id)?.name ?? 'another project';
     return issues
       .filter((i) => !i.archivedAt)
-      .map((i) => ({ key: i.key, title: i.title, status: i.status, open: isOpen(i.status), ...(here && i.projectId !== here ? { elsewhere: nameOf(i.projectId) } : {}) }));
+      .map((i) => ({ key: i.key, title: i.title, status: i.status, open: isOpen(i.status), ...(here && i.projectId !== here ? { elsewhere: nameOf(i.projectId) } : {}), ...(i.aliases?.length && !i.movedTo ? { aliases: i.aliases } : {}) }));
   }, [issues, projects, here]);
 }
 

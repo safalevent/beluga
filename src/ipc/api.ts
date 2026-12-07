@@ -7,6 +7,7 @@ import { ARCHIVE_SETTLED_DAYS_MAX, BRANCH_PREFIX_RE, EFFORTS, KEEP_AWAKE, LOW_PO
 import { NamingRules, PR_TITLE_RULE_MAX, TaskNameRule } from '../shared/naming.js';
 import { AUTO_COMPACT_MAX, AUTO_COMPACT_MIN } from '../shared/context-usage.js';
 import { PARALLEL_RUNS_MAX, PARALLEL_RUNS_MIN } from '../shared/run-slots.js';
+import { HeavyWork } from '../shared/heavy-work.js';
 import { CHAT_LIMIT_MAX } from '../shared/chat-limit.js';
 import { AUTO_CONTINUE_OFF_MAX } from '../shared/auto-continue.js';
 import { ENV_KEY, MAX_ENV_VALUE, MAX_ENV_VARS } from '../shared/env-vars.js';
@@ -128,6 +129,8 @@ export const PrefsPatch = z
     autoContinueOff: z.array(z.string().max(200)).max(AUTO_CONTINUE_OFF_MAX),
     autoContinueSkip: z.number().int().min(0),
     parallelRuns: z.number().int().min(PARALLEL_RUNS_MIN).max(PARALLEL_RUNS_MAX),
+    // How tests and builds take turns on this computer (BLG-1212).
+    heavyWork: HeavyWork,
     chatLimit: z.number().int().min(0).max(CHAT_LIMIT_MAX),
     agentThreads: bool,
     threadLimits: ThreadLimitsSchema,
@@ -188,6 +191,8 @@ export const API = {
   'session.copyLastAnswer': args(),
   'session.copyText': args(str, z.string().max(500)),
   'session.setPrefs': args(PrefsPatch),
+  // Tests and builds taking turns on this computer (BLG-1212): its size, what heavy work gets, free memory, what runs now.
+  'session.heavyWork': args(),
   'session.setPlanMode': args(channel, bool),
   // Full Autopilot in a conversation (BLG-981): a stand-in agent answers what your agent asks there (a plan's own: the plan).
   'session.setAutopilot': args(channel, bool),

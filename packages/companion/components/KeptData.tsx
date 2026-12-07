@@ -2,7 +2,7 @@ import { router } from 'expo-router';
 import { BookOpen, ChartLine, ChevronRight, FileText, Table2, Terminal } from 'lucide-react-native';
 import { useEffect, useState } from 'react';
 import { ScrollView, Text, View } from 'react-native';
-import { useSupports } from '../lib/hooks';
+import { useSupports, useComputerWords } from '../lib/hooks';
 import { calls } from '../lib/link/calls';
 import type { DataListView } from '../lib/link/protocol';
 import { store } from '../lib/store';
@@ -24,6 +24,7 @@ const ago = (at: number): string => {
  * the phone. `at`: when its last run ended (read again then).
  */
 export function KeptData({ sentinelId, at }: { readonly sentinelId: string; readonly at?: number }) {
+  const w = useComputerWords();
   const can = useSupports('keptData');
   const [data, setData] = useState<DataListView>();
   const [all, setAll] = useState(false);
@@ -105,7 +106,7 @@ export function KeptData({ sentinelId, at }: { readonly sentinelId: string; read
         </Card>
       ) : null}
       <T v="caption" style={{ paddingHorizontal: 20 }}>
-        Files are kept {data.keepsDays} days. Export to a file from the Mac.
+        Files are kept {data.keepsDays} days. Export to a file from {w.the}.
       </T>
     </View>
   );

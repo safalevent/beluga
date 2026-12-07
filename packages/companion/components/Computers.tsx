@@ -3,7 +3,7 @@ import { ChevronRight, Laptop, Plus } from 'lucide-react-native';
 import { computerMarkIcon } from './ComputerMarkIcon';
 import { View } from 'react-native';
 import { when } from '../../../src/machines/words';
-import { ago, useComputers, useFolded, useView } from '../lib/hooks';
+import { ago, useComputers, useFolded, useView, useComputerWords } from '../lib/hooks';
 import type { ComputerLinkState } from '../lib/link/computers';
 import type { PhoneComputer, WorkView } from '../lib/link/protocol';
 import { OnComputer } from '../lib/scope';
@@ -92,7 +92,7 @@ function ComputerSection({ s }: { readonly s: ComputerLinkState }) {
 /** Runs on's rows (New Task): This Mac, then each computer with its line; one that can't take work says why instead of being picked. */
 export function runsOnOptions(computers: readonly ComputerLinkState[], pick: (on: string | undefined) => void): Option[] {
   return [
-    { Icon: Laptop, label: 'This Mac', sub: store.getState().phase === 'open' ? 'Your Mac, where you paired this phone' : 'Your Mac is away: it starts when it wakes', onPress: () => pick(undefined) },
+    { Icon: Laptop, label: store.words().This, sub: store.getState().phase === 'open' ? `${store.words().Your}, where you paired this phone` : `${store.words().Your} is away: it starts when it wakes`, onPress: () => pick(undefined) },
     ...computers.map((s) => ({
       Icon: computerIcon(s.computer),
       label: s.computer.name,
@@ -105,15 +105,16 @@ export function runsOnOptions(computers: readonly ComputerLinkState[], pick: (on
 
 /** The one row: "Runs on [icon] This Mac ›". */
 export function RunsOnRow({ on, onPress }: { readonly on: ComputerLinkState | undefined; readonly onPress: () => void }) {
+  const w = useComputerWords();
   const Icon = on ? computerIcon(on.computer) : Laptop;
   return (
-    <Press onPress={onPress} accessibilityRole="button" accessibilityLabel={`Runs on ${on?.computer.name ?? 'This Mac'}`} style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginHorizontal: 16, marginTop: 10, height: 40, paddingHorizontal: 12, borderRadius: 20, backgroundColor: color.sunken }}>
+    <Press onPress={onPress} accessibilityRole="button" accessibilityLabel={`Runs on ${on?.computer.name ?? w.This}`} style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginHorizontal: 16, marginTop: 10, height: 40, paddingHorizontal: 12, borderRadius: 20, backgroundColor: color.sunken }}>
       <T v="caption" c={color.text2} style={{ fontWeight: '600' }}>
         Runs on
       </T>
       <Icon color={color.text} size={15} strokeWidth={1.9} />
       <T v="callout" c={color.text} numberOfLines={1} style={{ flex: 1, fontWeight: '600' }}>
-        {on?.computer.name ?? 'This Mac'}
+        {on?.computer.name ?? w.This}
       </T>
       <ChevronRight color={color.text2} size={16} />
     </Press>
