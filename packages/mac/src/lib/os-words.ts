@@ -25,6 +25,9 @@ export { upFirst };
 /** The computer in a sentence: "this Mac", "this PC", "this Linux". */
 export const thisComputer = (p: KeyPlatform = keyPlatform()): string => thisComputerFor(p);
 
+/** Settings › Agent › Tests and builds' row, and its search entry: "Take turns on this PC". */
+export const takeTurnsLabel = (p: KeyPlatform = keyPlatform()): string => `Take turns on ${thisComputer(p)}`;
+
 /** The computer's own word, for "my Mac" or "the PC": Mac, PC, Linux. */
 export const computerWord = (p: KeyPlatform = keyPlatform()): string => computerWordFor(p);
 

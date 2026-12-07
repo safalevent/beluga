@@ -683,7 +683,7 @@ function shipHeadline(plan: Plan, branch: string, pr: PlanPr | undefined, done: 
     case 'resolve':
       return { who: 'you', text: `${n} conflicts with main: Resolve Conflicts brings main into ${branch}` };
     case 'draft':
-      return { who: 'you', text: `${n} is a draft: mark it ready on GitHub` };
+      return { who: 'you', text: `${n} is a draft: mark it ready and merge it here` };
     case 'queued':
       return { who: 'beluga', text: `${n} merges by itself once its checks pass` };
     case 'wait':

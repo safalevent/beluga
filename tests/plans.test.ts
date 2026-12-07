@@ -1118,7 +1118,7 @@ describe('a task that builds on several unfinished tasks starts from their combi
 describe('the plan’s branch: tasks start from it, milestones merge into it, one PR at the end', () => {
   /** A fake of git and GitHub: what was asked, and what it answers. */
   function fakeGit() {
-    const log = { pushed: [] as string[], ensured: [] as string[], merged: [] as Array<{ into: string; branches: readonly string[] }>, retired: [] as Array<{ ws: string; branch?: string }> };
+    const log = { pushed: [] as string[], ensured: [] as string[], merged: [] as Array<{ into: string; branches: readonly string[] }>, retired: [] as Array<{ ws: string; branch?: string }>, readied: [] as number[] };
     const existing = new Set<string>();
     const inMain = new Set<string>();
     let pr: PlanPr | undefined;
@@ -1144,6 +1144,10 @@ describe('the plan’s branch: tasks start from it, milestones merge into it, on
       mergePr: async (_p, _n, opts) => {
         if (mergeError) throw new Error(mergeError);
         pr = opts?.auto ? { ...pr!, autoMerge: true } : { ...pr!, state: 'MERGED' };
+      },
+      markReady: async (_p, n) => {
+        log.readied.push(n);
+        pr = { ...pr!, draft: false };
       },
       mergeLocal: async () => ({ ok: true }),
       notIn: async (_p, _into, branches) => branches.filter((b) => !log.merged.some((m) => m.branches.includes(b))),
@@ -1503,6 +1507,16 @@ describe('the plan’s branch: tasks start from it, milestones merge into it, on
     expect(t.plans.need(t.plan.id).mainMerge).toBeUndefined();
     expect(t.log.pushed).toEqual(['plan/payments']);
     expect(t.plans.need(t.plan.id).activity.map((e) => e.text)).toContain('merged origin/main into plan/payments');
+  });
+
+  it('a draft PR is marked ready from Beluga, then merged: no trip to GitHub', async () => {
+    const t = await running();
+    await t.passSafe();
+    await t.work.openPr(t.plan.id);
+    t.setPr({ ...t.plans.need(t.plan.id).pr!, draft: true });
+    await t.work.mergePr(t.plan.id);
+    expect(t.log.readied).toEqual([7]);
+    expect(t.plans.need(t.plan.id).shipped).toMatchObject({ how: 'pr', number: 7 });
   });
 
   it('a PR closed on GitHub is said at once on Merge, not merged', async () => {

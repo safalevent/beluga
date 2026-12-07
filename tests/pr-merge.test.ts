@@ -116,6 +116,7 @@ function bench(start: PullRequest | undefined, answer: (opts: MergeOptions) => P
   const views: string[] = [];
   const pushes: string[] = [];
   const cancels: number[] = [];
+  const readied: number[] = [];
   const wb = new Workbench({
     store,
     controller: { manager, refresh: async () => undefined } as unknown as WorkspaceController,
@@ -143,6 +144,9 @@ function bench(start: PullRequest | undefined, answer: (opts: MergeOptions) => P
       github = next;
     },
     deleteRemoteBranch: async (_dir, branch) => void deleted.push(branch),
+    prStep: async (_dir, number, step) => {
+      if (step === 'ready') readied.push(number);
+    },
     cancelRun: async (_dir, run) => {
       // A run that finished meanwhile: gh says it can't be cancelled.
       if (run === 99) throw new Error('Cannot cancel a workflow run that is completed');
@@ -154,7 +158,7 @@ function bench(start: PullRequest | undefined, answer: (opts: MergeOptions) => P
   const github$ = (next: PullRequest | undefined): void => void (github = next);
   const later = (ms: number): void => void (clock += ms);
   const here = (next: typeof carries): void => void (carries = next);
-  return { wb, store, ws, merges, pushes, cancels, deleted, toasts, notices, views, github: github$, later, here, pr: () => store.getState().prs.auth };
+  return { wb, store, ws, merges, pushes, cancels, readied, deleted, toasts, notices, views, github: github$, later, here, pr: () => store.getState().prs.auth };
 }
 
 describe('Workbench.mergePr', () => {
@@ -167,6 +171,14 @@ describe('Workbench.mergePr', () => {
     expect(b.pr()?.state).toBe('MERGED');
     expect(b.notices).toEqual([]);
     expect(b.toasts.at(-1)).toEqual({ text: 'Merged PR #42', level: 'success' });
+  });
+
+  it('a draft is marked ready from Beluga first, then merged: no trip to GitHub', async () => {
+    const b = bench(pr({ draft: true }), () => pr({ state: 'MERGED' }));
+    const out = await b.wb.mergePr('auth', { method: 'squash' });
+    expect(out).toMatchObject({ ok: true, result: 'merged' });
+    expect(b.readied).toEqual([42]);
+    expect(b.merges).toHaveLength(1);
   });
 
   it('Merge Now, Skipping Checks stops the checks still running once merged, and only then', async () => {

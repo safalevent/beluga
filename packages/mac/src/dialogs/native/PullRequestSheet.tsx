@@ -124,16 +124,16 @@ export function MergeButton({ wsId, pr, onError, size }: { wsId: string; pr: Pul
     ...(auto && !gap ? [{ label: 'Merge When Checks Pass', hint: `${chosen.label} as soon as GitHub allows it`, separate: true, onSelect: () => void merge(method, 'auto') }] : []),
     ...(skip ? [{ label: gap ? 'Push and Merge Now, Skipping Checks' : 'Merge Now, Skipping Checks', hint: `${gap ? `Pushes the ${commits}, then ${chosen.label.toLowerCase()}` : chosen.label} into the base on GitHub right away, past its checks and reviews, and stops the checks still running (needs admin rights)`, danger: true, separate: Boolean(gap), onSelect: () => void merge(method, 'admin') }] : []),
   ];
-  const tip = pr.draft ? 'It’s a draft: mark it ready for review on GitHub first' : gap ? `${commits} here ${gap === 1 ? 'isn’t' : 'aren’t'} on PR #${pr.number} yet: pushes ${gap === 1 ? 'it' : 'them'}, then ${chosen.label.toLowerCase()} once ${gap === 1 ? 'its' : 'their'} checks pass` : `${chosen.label} on GitHub`;
+  const tip = pr.draft ? `It’s a draft: marks it ready for review, then ${chosen.label.toLowerCase()} on GitHub` : gap ? `${commits} here ${gap === 1 ? 'isn’t' : 'aren’t'} on PR #${pr.number} yet: pushes ${gap === 1 ? 'it' : 'them'}, then ${chosen.label.toLowerCase()} once ${gap === 1 ? 'its' : 'their'} checks pass` : `${chosen.label} on GitHub`;
   return (
     <span className={s.split} role="group" aria-label="Merge on GitHub">
       <Tip label={tip}>
-        <Button variant="merge" icon={gap ? 'up' : 'merge'} size={size ?? 'regular'} className={s.splitMain} disabled={busy || pr.draft} data-merge-github={method} data-push-first={gap || undefined} onClick={() => void merge(method)}>
-          {busy ? (gap ? 'Pushing…' : 'Merging…') : gap ? 'Push and Merge' : 'Merge on GitHub'}
+        <Button variant="merge" icon={gap ? 'up' : 'merge'} size={size ?? 'regular'} className={s.splitMain} disabled={busy} data-merge-github={method} data-push-first={gap || undefined} onClick={() => void merge(method)}>
+          {busy ? (gap ? 'Pushing…' : 'Merging…') : gap ? 'Push and Merge' : pr.draft ? 'Mark Ready and Merge' : 'Merge on GitHub'}
         </Button>
       </Tip>
       <ActionsDropdown items={items} align="start">
-        <Button variant="merge" size={size ?? 'regular'} className={s.splitMore} disabled={busy || pr.draft} aria-label="More ways to merge">
+        <Button variant="merge" size={size ?? 'regular'} className={s.splitMore} disabled={busy} aria-label="More ways to merge">
           <Icon name="chevronDown" size={11} />
         </Button>
       </ActionsDropdown>

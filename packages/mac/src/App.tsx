@@ -241,8 +241,6 @@ export function App() {
       <div className={s.app} inert={welcome.open} data-app-root>
         <Workbench />
       </div>
-      {/* Windows: the window's own minimize, maximize and close (it has no title bar there). */}
-      <WindowControls />
       <MenuSheet />
       <AddProjectSheet />
       <NativeSheets />
@@ -264,6 +262,12 @@ export function App() {
       <MessageBanner />
       <UndoToast />
       {welcome.open ? <Onboarding start={welcome.start} fade={welcome.fade} onClose={welcome.close} onArrive={welcome.arrive} onPick={welcome.picked} /> : null}
+      {/*
+       * Windows: the window's own minimize, maximize and close (it has no title bar there). Last on
+       * purpose: WebView2 reads drag regions in page order, so a drag strip drawn after these (the
+       * welcome's) would take their clicks for the title bar, and Close did nothing.
+       */}
+      <WindowControls />
     </Tooltip.Provider>
   );
 }

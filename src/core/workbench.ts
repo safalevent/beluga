@@ -935,6 +935,14 @@ export class Workbench {
           return { ok: true, result: 'queued', message };
         }
       }
+      // A draft can't merge: marked ready here first, so you never go to GitHub for it.
+      if (pr.draft) {
+        try {
+          await (this.deps.prStep ?? prStep)(ws.path, pr.number, 'ready');
+        } catch (err) {
+          return fail('draft', `GitHub didn’t mark PR #${pr.number} ready for review, so it isn’t merged: ${firstLine(err)}`);
+        }
+      }
       if (opts.auto) return await this.mergeWhenReady(ws, pr, opts, matchHead !== pr.head ? matchHead : undefined);
       try {
         await (this.deps.mergePr ?? mergePr)(ws.path, pr.number, matchHead && !opts.matchHead ? { ...opts, matchHead } : opts);

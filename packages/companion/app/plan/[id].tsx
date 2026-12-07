@@ -14,7 +14,7 @@ import { answer, NeedButtons, NeedFace } from '../../components/Needs';
 import { MilestoneMap, PlanChat, PlanDrafting } from '../../components/PlanParts';
 import { Header, Screen, useScrolled } from '../../components/Screen';
 import { Card, More, Pill, Press, T, toneBg, toneInk, toneOf } from '../../components/ui';
-import { ago, useSupports, useView, useVisibleNeeds } from '../../lib/hooks';
+import { ago, useComputerWords, useSupports, useView, useVisibleNeeds } from '../../lib/hooks';
 import type { ConvView, PlanView, Topic } from '../../lib/link/protocol';
 import { color } from '../../lib/theme';
 import { calls } from '../../lib/link/calls';
@@ -48,6 +48,7 @@ function agentsSentence(roles: boolean, words: (role: Role) => string): string {
  * the Mac (or by asking its Claude in its conversation).
  */
 export default function Plan() {
+  const w = useComputerWords();
   const { scrolled, onScroll } = useScrolled();
   const { id } = useLocalSearchParams<{ id: string }>();
   const topic = `plan:${id}` as Topic;
@@ -116,7 +117,7 @@ export default function Plan() {
             hidden: !p?.agents,
             onPress: () => setPicking(role),
           })),
-          { Icon: Monitor, label: 'Open on your Mac', sub: 'Its graph, outline and conversation', tone: 'plain', onPress: () => void openOnMac({ topic }) },
+          { Icon: Monitor, label: `Open on ${w.your}`, sub: 'Its graph, outline and conversation', tone: 'plain', onPress: () => void openOnMac({ topic }) },
         ]}
       />
       <AgentChoiceSheet

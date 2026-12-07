@@ -7,7 +7,7 @@ import { Options, type Option } from '../components/Options';
 import { sizeOf } from '../components/Outputs';
 import { Header, Screen, useScrolled } from '../components/Screen';
 import { Card, haptic, Row, T } from '../components/ui';
-import { useView } from '../lib/hooks';
+import { useComputerWords, useView } from '../lib/hooks';
 import { isMacTopic, type WorkView } from '../lib/link/protocol';
 import { cacheSize, cleanupOn, clearCache, folderName, keepsTrack, pickFolder, prune, removeSaved, type SavedFile, setCleanup, useSaved } from '../lib/saved';
 import { groups, totalBytes } from '../lib/saved-list';
@@ -21,6 +21,7 @@ import { color, ink } from '../lib/theme';
  * go when their conversation is archived or deleted on your Mac.
  */
 export default function Storage() {
+  const w = useComputerWords();
   const { scrolled, onScroll } = useScrolled();
   const insets = useSafeAreaInsets();
   const saved = useSaved();
@@ -36,7 +37,7 @@ export default function Storage() {
   }, []);
 
   const titles = new Map((work?.data.projects ?? []).flatMap((p) => p.conversations.map((c) => [c.topic as string, c.title] as const)));
-  const titleOf = (topic: string | undefined): string => (!topic ? 'Elsewhere' : isMacTopic(topic) ? 'Your Mac' : (titles.get(topic) ?? 'A conversation'));
+  const titleOf = (topic: string | undefined): string => (!topic ? 'Elsewhere' : isMacTopic(topic) ? w.Your : (titles.get(topic) ?? 'A conversation'));
   const byConv = groups(saved, titleOf);
 
   const remove = (which: readonly SavedFile[]) => {

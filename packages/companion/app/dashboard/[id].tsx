@@ -119,7 +119,7 @@ export default function DashboardPage() {
         options={[
           { Icon: RefreshCw, label: 'Refresh', sub: 'Run every sentinel it draws from (or pull down)', tone: 'sky', hidden: Boolean(refreshing), onPress: () => void refresh() },
           { Icon: Grid2x2Plus, label: 'Add to Home screen', sub: 'One of its tiles, as a widget', tone: 'mint', hidden: !canPin || !pinnable.length, onPress: () => setPinning(true) },
-          { Icon: Monitor, label: 'Open on your Mac', sub: 'Arrange its tiles, add numbers', tone: 'plain', onPress: () => void openOnMac({ topic }) },
+          { Icon: Monitor, label: `Open on ${w.your}`, sub: 'Arrange its tiles, add numbers', tone: 'plain', onPress: () => void openOnMac({ topic }) },
         ]}
       />
       <Options

@@ -103,7 +103,7 @@ export default function DocumentScreen() {
             <T v="callout" c={color.text2}>
               {failed ?? (text?.status === 'ready' && (text.size ?? 0) > PAGE_MAX ? `It’s too big to show on the phone: open it on ${w.your}.` : `The phone can’t show this kind of file: open it on ${w.your}.`)}
             </T>
-            <Press onPress={openOnMac} accessibilityLabel="Open on your Mac" style={{ flexDirection: 'row', alignItems: 'center', gap: 6, height: 36, paddingHorizontal: 14, borderRadius: 18, backgroundColor: color.primary, alignSelf: 'flex-start' }}>
+            <Press onPress={openOnMac} accessibilityLabel={`Open on ${w.your}`} style={{ flexDirection: 'row', alignItems: 'center', gap: 6, height: 36, paddingHorizontal: 14, borderRadius: 18, backgroundColor: color.primary, alignSelf: 'flex-start' }}>
               <Laptop size={15} color={color.onPrimary} />
               <T v="callout" c={color.onPrimary} style={{ fontWeight: '600' }}>
                 Open on {w.your}

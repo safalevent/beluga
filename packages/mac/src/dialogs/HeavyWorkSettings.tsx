@@ -3,14 +3,15 @@ import { HEAVY_RUNS_MAX, HEAVY_WORKERS_MAX, HEAVY_WORK_DEFAULT, type HeavyMode, 
 import { Segmented } from '../components/ui.js';
 import { useApi, useApp, useBeluga } from '../lib/beluga.js';
 import { oneAtATime } from '../lib/one-at-a-time.js';
+import { computerWord, takeTurnsLabel, thisComputer } from '../lib/os-words.js';
 import { everyWhileShown } from '../lib/window-active.js';
 import { Group, Row } from './settings-controls.js';
 import s from './settings.module.css';
 
 const MODES: ReadonlyArray<{ value: HeavyMode; label: string; hint: string }> = [
-  { value: 'gentle', label: 'Gentle', hint: 'Fewer at once, fewer workers: the Mac stays quick for you' },
-  { value: 'auto', label: 'Auto', hint: 'Sized to this Mac’s memory and cores' },
-  { value: 'fast', label: 'Fast', hint: 'More at once: done sooner, the Mac works harder' },
+  { value: 'gentle', label: 'Gentle', hint: `Fewer at once, fewer workers: the ${computerWord()} stays quick for you` },
+  { value: 'auto', label: 'Auto', hint: `Sized to ${thisComputer()}’s memory and cores` },
+  { value: 'fast', label: 'Fast', hint: `More at once: done sooner, the ${computerWord()} works harder` },
   { value: 'custom', label: 'Custom', hint: 'Your own numbers' },
   { value: 'off', label: 'Off', hint: 'No turns: every agent runs its tests at once' },
 ];
@@ -41,7 +42,7 @@ function Slider({ label, value, max, onCommit }: { label: string; value: number;
 
 /**
  * Settings › Claude › Working at once › Tests and builds (BLG-1212): how your agents' heavy commands
- * take turns on this computer. A preset, or your own numbers; what this Mac gets and what runs now.
+ * take turns on this computer. A preset, or your own numbers; what this computer gets and what runs now.
  */
 export function HeavyWorkSettings() {
   const api = useApi();
@@ -57,7 +58,7 @@ export function HeavyWorkSettings() {
   const cores = status?.size.cores ?? HEAVY_WORKERS_MAX;
   return (
     <Group title="Tests and builds">
-      <Row label="Take turns on this Mac" detail={status ? heavyBudgetLine(status) : 'Tests, builds and type checks your agents start wait for a free turn, so the Mac never runs out of memory.'}>
+      <Row label={takeTurnsLabel()} detail={status ? heavyBudgetLine(status) : `Tests, builds and type checks your agents start wait for a free turn, so the ${computerWord()} never runs out of memory.`}>
         <Segmented label="Tests and builds" radio size="small" value={pref.mode} options={MODES} onChange={(mode) => save(mode === 'custom' && status?.budget ? { mode, runs: status.budget.runs, workers: status.budget.workers } : { mode })} />
       </Row>
       {pref.mode === 'custom' ? (

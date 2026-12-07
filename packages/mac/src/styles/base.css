@@ -105,7 +105,7 @@ kbd {
 
 /*
  * The window is dragged by its title areas through Tauri's own script, which reads
- * data-tauri-drag-region on mousedown. No CSS drag areas here (B2-54): WebView2 makes such an
+ * data-tauri-drag-region on mousedown. No CSS drag areas here: WebView2 makes such an
  * area the title bar, and on some PCs the clickable holes in it fail, so the Beluga
  * button and the window buttons got no clicks (tests/window-drag-region.test.ts).
  */
