@@ -134,6 +134,12 @@ export const SETTINGS: readonly Entry[] = [
     ['Chats it’s off in', 'Chats that wait for you to press Continue.', 'usage limit chats off resume continue'],
   ]),
   ...rows('claude', 'Working at once', [['Conversations your agent works in at once', 'Past it, a message waits its turn.', 'parallel concurrency limit queue simultaneous runs']]),
+  ...rows('claude', 'Tests and builds', [
+    ['Take turns on this Mac', 'Tests, builds and type checks wait for a free turn: Auto, Gentle, Fast, Custom or Off.', 'heavy tests builds typecheck memory cpu workers swap slow parallel vitest'],
+    ['At once', 'Custom: test or build runs at the same time.', 'heavy runs parallel limit'],
+    ['Workers each', 'Custom: workers each run uses.', 'heavy workers threads cores'],
+    ['Now', 'What is running and waiting right now.', 'heavy tests builds running waiting queue status'],
+  ]),
   ...rows('claude', 'Open chats', [['Chats kept at once', `How many chats ${ASSISTANT_TITLE} and Sentinel keep as tabs.`, 'chat limit tabs sentinel']]),
   ...rows('claude', THREAD_LIMITS_GROUP, [
     ['Levels of threads', 'How deep a chat’s threads go.', 'thread depth child sub-agent limit'],

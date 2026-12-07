@@ -1,4 +1,5 @@
 import { namingFor } from '../shared/naming.js';
+import { configureHeavyWork } from '../workspaces/heavy-work.js';
 import { actingVia, asActingAgent } from './acting-agent.js';
 import { takeYourHand } from './by-hand.js';
 import { closePreviews } from '../preview/off.js';
@@ -407,6 +408,8 @@ export class Session {
     );
     this.opts.client.connect();
     this.powerSaver ??= new PowerSaver({ store: this.store });
+    // Tests and builds your agents start take turns on this computer (workspaces/heavy-work.ts).
+    configureHeavyWork(this.store.getState().prefs.heavyWork);
     this.usageTimer = setInterval(() => void this.refreshUsage(), USAGE_REFRESH_MS);
     this.usageTimer.unref();
     this.workbench?.start();
@@ -1574,6 +1577,7 @@ export class Session {
     this.opts.saveSettings?.(Object.fromEntries(Object.entries(prefs).map(([k, v]) => [k, v === null ? undefined : v])) as Partial<Settings>);
     // Live previews turned off (Settings › Experimental): every one is let go at once.
     if ('startMode' in prefs) resetDraftMode(this.store);
+    if ('heavyWork' in prefs) configureHeavyWork(this.store.getState().prefs.heavyWork);
     if ('experiments' in prefs && !experimentOn(this.store.getState().prefs.experiments, 'previews')) void closePreviews();
     // Your default agent rides on your peer card: friends see the change at once, no reconnect.
     if ('defaultAgent' in prefs || 'projectAgents' in prefs) {
@@ -1685,8 +1689,8 @@ export class Session {
     const wanted = agentName(asked.agent);
     const answered = agentName(by);
     if (mine) this.system(`Your ${wanted} isn’t set up on ${THIS_COMPUTER}, so your ${answered} answers`, 'warn');
-    else if (body.fallback) this.system(`${name}’s ${wanted} isn’t set up on their Mac, so their ${answered} answers`, 'warn');
-    else this.system(`${name}’s Mac can’t pick an agent by name yet (an older Beluga), so their ${answered} answers`, 'warn');
+    else if (body.fallback) this.system(`${name}’s ${wanted} isn’t set up on their computer, so their ${answered} answers`, 'warn');
+    else this.system(`${name}’s computer can’t pick an agent by name yet (an older Beluga), so their ${answered} answers`, 'warn');
   }
 
   private onAgentEvent(from: string, ts: number, body: BodyOf<'agent_event'>): void {

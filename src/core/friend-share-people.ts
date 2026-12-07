@@ -67,7 +67,7 @@ export function waitingNote(state: HereState, wsId: string): string | undefined 
   if (!shared || shared.role !== 'contribute') return undefined;
   const owner = presenceOf(state, shared.owner);
   const who = nameOf(state, shared.owner);
-  if (owner.state === 'offline') return `You can't chat with this while ${who}'s Mac is offline`;
+  if (owner.state === 'offline') return `You can't chat with this while ${who}'s computer is offline`;
   if (owner.state === 'update') return `You can't chat with this until ${who} updates Beluga`;
   return undefined;
 }

@@ -12,6 +12,7 @@ import { type NeedsYou, Topic } from './protocol.js';
 import { plainLine, stripCode } from './strip.js';
 import { agentLabel } from '../shared/agent-label.js';
 import { type AgentRef, defaultAgentOf } from '../protocol.js';
+import { COMPUTER_WORD, upFirst, YOUR_COMPUTER } from '../shared/assistant.js';
 
 /**
  * Everything waiting for you, each with the API calls its buttons make: the phone's Needs You
@@ -396,12 +397,12 @@ function callItems(state: DomainState): NeedsYou[] {
         id: `call:${c.id}`,
         kind: 'call',
         title: clip(`${by} is calling${group ? ` in #${group.name}` : ''}`, 500),
-        detail: c.people.length > 1 ? clip(`${c.people.map((p) => p.name).join(', ')} are in the call`, 500) : 'Your Mac picks it up when you answer',
+        detail: c.people.length > 1 ? clip(`${c.people.map((p) => p.name).join(', ')} are in the call`, 500) : `${upFirst(YOUR_COMPUTER)} picks it up when you answer`,
         from: clip(by, 100),
         topic: 'chats' as const,
         ...(c.ringSince ? { askedAt: c.ringSince } : {}),
         actions: [
-          { label: 'Answer on Mac', tone: 'main' as const, method: 'calls.join', args: [c.conversation] },
+          { label: `Answer on ${COMPUTER_WORD}`, tone: 'main' as const, method: 'calls.join', args: [c.conversation] },
           { label: 'Decline', tone: 'danger' as const, method: 'calls.decline', args: [c.conversation] },
         ],
       };

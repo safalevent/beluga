@@ -2,7 +2,7 @@ import type { DomainState } from './store.js';
 import type { PrCheck, PullRequest } from './work-store.js';
 import type { ForkOf } from '../workspaces/github.js';
 import type { PlasticLine, ProjectSync, Workspace } from '../workspaces/types.js';
-import { THIS_COMPUTER } from '../shared/assistant.js';
+import { COMPUTER_WORD, THIS_COMPUTER } from '../shared/assistant.js';
 
 /**
  * Where a worktree's branch stands, in one word you can see at the top (Merged, Ready to merge,
@@ -63,6 +63,7 @@ export type BranchStepId =
   | 'land_off'
   | 'push_main'
   | 'plastic_review'
+  | 'update_main'
   | 'continue_after_merge'
   | 'finish'
   | 'archive'
@@ -219,6 +220,15 @@ export function pushMainStep(sync: ProjectSync | undefined, into: string, plasti
   return { count, upstream: sync.upstream, step: { id: 'push_main', label: `Push ${into} to ${remote}`, hint: `Sends the ${plural(count, 'commit')} on ${into} that ${sync.upstream} doesn’t have yet, on top of anything new there (never forced)` } };
 }
 
+/**
+ * Update main here (after a merge on GitHub): the main folder's `into` is behind its remote, so the work
+ * merged there isn't in it yet. Undefined: up to date, no remote, or `into` isn't the branch the project tracks.
+ */
+export function updateMainStep(sync: ProjectSync | undefined, into: string): BranchStep | undefined {
+  if (!sync?.upstream || !sync.local || sync.branch !== into || sync.behind <= 0) return undefined;
+  return { id: 'update_main', label: `Update ${into} on This ${COMPUTER_WORD}`, hint: `Brings the ${plural(sync.behind, 'new commit')} on ${sync.upstream} into ${into} in your main folder, so it has this work too` };
+}
+
 /** A worktree's branch, or undefined for what has none (chats, the main folder, archived ones, a detached HEAD). */
 export function branchState(state: Pick<DomainState, 'projects' | 'gh' | 'prs' | 'conflicts'>, ws: Workspace, opts: BranchOptions = {}): BranchState | undefined {
   if (ws.kind !== 'worktree' || ws.archived || ws.pending || !ws.branch) return undefined;
@@ -269,6 +279,8 @@ export function branchState(state: Pick<DomainState, 'projects' | 'gh' | 'prs' |
 
   if (pr?.state === 'MERGED') {
     if (original) return at('merged', 'Merged', 'merged', `PR #${pr.number} merged into ${originalName} on GitHub: Sync Fork on the project’s home brings it into your fork’s ${into}`, planned ? [] : finish);
+    const update = planned ? undefined : updateMainStep(project?.sync, into);
+    if (update) return at('merged', 'Merged on GitHub', 'merged', `PR #${pr.number} merged into ${into} on GitHub, and ${into} on ${THIS_COMPUTER} doesn’t have it yet: update it, or archive this worktree as it is`, [update, ...finish]);
     return at('merged', 'Merged', 'merged', `PR #${pr.number} merged into ${into} on GitHub, so this worktree is done: archive it, or continue here with a new PR${changed ? ` (${plural(changed, 'change')} since)` : ''}`, planned ? [] : finish);
   }
   // Continued after its PR merged: the commits already in the base are that PR's, so nothing new is here yet (not Merged again).
@@ -291,13 +303,18 @@ export function branchState(state: Pick<DomainState, 'projects' | 'gh' | 'prs' |
       off,
     ]);
   }
-  // Merged outside Beluga (on GitHub with no PR it knows of, squashed, or by hand).
-  if (st?.landed && pr?.state !== 'OPEN' && !changed) {
+  // Merged outside Beluga (on GitHub with no PR it knows of, squashed, or by hand), or by Merge into main
+  // with no PR: all of it in main now (nothing ahead), and Beluga remembers merging it (BLG-1201).
+  const mergedNoPr = Boolean(ws.mergedHead) && ws.prDone === undefined && (st?.ahead ?? 0) === 0;
+  if ((st?.landed || mergedNoPr) && pr?.state !== 'OPEN' && !changed) {
     if (ws.plasticTask) return at('merged', 'Merged', 'merged', `Its changesets are in ${into} on Plastic, so this task is done: archive it`, planned ? [] : finish);
     // Merged into the main folder and not pushed yet (on a Plastic project: not checked in): that leads, whenever you're ready (archiving is next to it).
     const push = planned ? undefined : pushMainStep(project?.sync, into, project?.plastic);
     const checkIn = Boolean(project && onPlastic(project));
-    if (push) return at('merged', `Merged, not ${checkIn ? 'checked in' : 'pushed'}`, 'merged', `Its commits are in ${into} in the main folder, and ${plural(push.count, 'commit')} on ${into} ${push.count === 1 ? 'isn’t' : 'aren’t'} on ${push.upstream} yet: ${checkIn ? 'check in' : 'push'} when you’re ready`, [push.step, ...finish]);
+    if (push) return at('merged', checkIn ? 'Merged, not checked in' : `Merged on ${THIS_COMPUTER}`, 'merged', `Its commits are in ${into} in the main folder, and ${plural(push.count, 'commit')} on ${into} ${push.count === 1 ? 'isn’t' : 'aren’t'} on ${push.upstream} yet: ${checkIn ? 'check in' : 'push'} when you’re ready`, [push.step, ...finish]);
+    // Merged on GitHub (Merge into main, or a PR Beluga didn't see) and main here is behind: updating it leads.
+    const update = planned ? undefined : updateMainStep(project?.sync, into);
+    if (update) return at('merged', 'Merged on GitHub', 'merged', `Its commits are in ${project?.sync?.upstream ?? into}, and ${into} on ${THIS_COMPUTER} doesn’t have them yet: update it, or archive this worktree as it is`, [update, ...finish]);
     return at('merged', 'Merged', 'merged', `Its commits are already in ${into}, so this worktree is done: archive it, or continue here`, planned ? [] : finish);
   }
 
@@ -412,7 +429,9 @@ export function branchState(state: Pick<DomainState, 'projects' | 'gh' | 'prs' |
           { id: 'pr_custom', label: 'Create PR with Instructions…', hint: 'Tell your agent anything extra for this one (a draft, an issue to mention…)', claude: true },
           { id: 'pr_draft', label: 'Create Draft PR', hint: `Like Create PR, as a draft: it can’t merge until it’s marked ready` },
           ...(project?.fork ? [{ id: 'pr_original' as const, label: `Create PR on ${originalName}`, hint: `Pushes ${ws.branch} to your fork and opens a pull request into ${originalName}’s ${project.fork.branch}, for its maintainers` }] : []),
-          { id: 'merge_base', label: `Merge into ${into}…`, hint: `No pull request: ${changed ? 'commits what’s left, ' : ''}merges ${ws.branch} into origin/${into} and pushes it there` },
+          // No pull request (BLG-1201): into main everywhere (GitHub, then the main folder), or on this computer only.
+          { id: 'merge_base', label: `Merge into ${into}…`, hint: `No pull request: ${changed ? 'commits what’s left, ' : ''}merges ${ws.branch} into ${into} on GitHub, then updates ${into} on ${THIS_COMPUTER}` },
+          { id: 'merge', label: `Merge into ${into} on This ${COMPUTER_WORD} Only…`, hint: `No pull request, nothing pushed: shows what would merge into ${into} in your main folder and checks it first. Push ${into} later from here` },
         ]
       : [];
   // The project's "When a plan is ready" (beluga.json planDone) picks the lead button; the other ways stay in its menu.

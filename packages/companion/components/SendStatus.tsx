@@ -1,3 +1,4 @@
+import { useComputerWords } from '../lib/hooks';
 import { CircleCheck, CircleX, Clock } from 'lucide-react-native';
 import { View } from 'react-native';
 import { type Send, sends } from '../lib/sends';
@@ -6,6 +7,7 @@ import { Press, T } from './ui';
 
 /** Under a bubble of yours the Mac hasn't confirmed: its state in words, and Retry / Remove once it failed. */
 export function SendStatus({ s }: { s: Send }) {
+  const w = useComputerWords();
   if (s.state === 'failed') {
     return (
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: 4, marginRight: 4 }}>
@@ -26,7 +28,7 @@ export function SendStatus({ s }: { s: Send }) {
       </View>
     );
   }
-  const words = s.state === 'waiting' ? 'Waits for your Mac' : s.state === 'unsure' ? 'Checking it got there…' : s.state === 'sent' ? 'Sent' : 'Sending…';
+  const words = s.state === 'waiting' ? `Waits for ${w.your}` : s.state === 'unsure' ? 'Checking it got there…' : s.state === 'sent' ? 'Sent' : 'Sending…';
   return (
     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5, marginTop: 4, marginRight: 4 }}>
       {s.state === 'sent' ? <CircleCheck color={color.text2} size={12} /> : <Clock color={color.text2} size={12} />}

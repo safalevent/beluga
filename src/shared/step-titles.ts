@@ -90,12 +90,12 @@ function belugaTool(name: string, input: Readonly<Record<string, unknown>>): Hum
     case 'run_on':
     case 'run_on_peer': {
       const cmd = clip(str(input.command), 56);
-      return both(`Ran on ${possessive(who)} Mac${cmd ? `: ${cmd}` : ''}`, `Running on ${possessive(who)} Mac${cmd ? `: ${cmd}` : ''}`, person ? { person } : {});
+      return both(`Ran on ${possessive(who)} computer${cmd ? `: ${cmd}` : ''}`, `Running on ${possessive(who)} computer${cmd ? `: ${cmd}` : ''}`, person ? { person } : {});
     }
     case 'get_file':
     case 'get_peer_file': {
       const file = base(str(input.path)) || 'a file';
-      return both(`Got ${file} from ${possessive(who)} Mac`, `Getting ${file} from ${possessive(who)} Mac`, person ? { person } : {});
+      return both(`Got ${file} from ${possessive(who)} computer`, `Getting ${file} from ${possessive(who)} computer`, person ? { person } : {});
     }
     case 'send_file':
       return both(`Sent ${base(str(input.path)) || 'a file'} to ${who}`, `Sending ${base(str(input.path)) || 'a file'} to ${who}`, person ? { person } : {});
@@ -104,7 +104,7 @@ function belugaTool(name: string, input: Readonly<Record<string, unknown>>): Hum
     case 'list_peer_files':
       return both(`Looked at ${possessive(who)} files`, `Looking at ${possessive(who)} files`, person ? { person } : {});
     case 'read_peer_file':
-      return both(`Read ${base(str(input.path))} on ${possessive(who)} Mac`, `Reading ${base(str(input.path))} on ${possessive(who)} Mac`, person ? { person } : {});
+      return both(`Read ${base(str(input.path))} on ${possessive(who)} computer`, `Reading ${base(str(input.path))} on ${possessive(who)} computer`, person ? { person } : {});
     case 'send_chat':
       return same(`Posted in the chat${str(input.text) ? `: ${firstLine(str(input.text), 60)}` : ''}`);
     case 'write_report':

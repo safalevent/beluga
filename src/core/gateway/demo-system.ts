@@ -133,7 +133,7 @@ export function pretendSystem(opts: { big?: boolean; platform?: 'darwin' | 'linu
       if (cmd === 'system_profiler') return ok(JSON.stringify({ SPHardwareDataType: [{ machine_name: 'MacBook Pro', chip_type: 'Apple M4 Pro', serial_number: 'C02SECRET123' }] }));
       if (cmd === 'df') return ok('Filesystem 1024-blocks Used Available Capacity Mounted on\n/dev/disk3s5 971350180 512000000 412000000 56% /System/Volumes/Data\n');
       if (cmd === 'pmset') return ok("Now drawing from 'Battery Power'\n -InternalBattery-0 (id=123)\t82%; discharging; 5:12 remaining present: true\n");
-      return { code: 1, stdout: '', stderr: `${cmd}: not in the pretend Mac` };
+      return { code: 1, stdout: '', stderr: `${cmd}: not in the pretend computer` };
     },
   };
 }

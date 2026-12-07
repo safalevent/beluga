@@ -3,7 +3,7 @@ import { useEffect } from 'react';
 import { ActivityIndicator, View } from 'react-native';
 import type { ChatResolveResult } from '../../../src/companion/calls';
 import { type ChatRef, chatLinkAnswer, parseChatRef } from '../../../src/shared/chat-ref';
-import { useLink } from '../lib/hooks';
+import { useLink, useComputerWords } from '../lib/hooks';
 import { calls } from '../lib/link/calls';
 import { store } from '../lib/store';
 import { color } from '../lib/theme';
@@ -17,13 +17,14 @@ const WAIT_MS = 8000;
  * computer or one that's gone says so and goes back. With chat links off, it just goes back.
  */
 export default function ChatLink() {
+  const w = useComputerWords();
   const { ref = '' } = useLocalSearchParams<{ ref: string }>();
   const { phase } = useLink();
   useEffect(() => {
     const target = refOf(ref);
     if (!target) return leave();
     if (phase !== 'open') {
-      const timer = setTimeout(() => leave('Your Mac is away.'), WAIT_MS);
+      const timer = setTimeout(() => leave(`${w.Your} is away.`), WAIT_MS);
       return () => clearTimeout(timer);
     }
     if (!store.supports('chatLinks')) return leave();
@@ -35,7 +36,7 @@ export default function ChatLink() {
         if (answer.opens) router.replace(`/conv/${encodeURIComponent(target.channel)}`);
         else leave(answer.say);
       },
-      () => alive && leave('Your Mac is away.'),
+      () => alive && leave(`${w.Your} is away.`),
     );
     return () => {
       alive = false;

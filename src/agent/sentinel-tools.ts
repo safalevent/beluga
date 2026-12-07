@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { TOOL_DRAFT_SHAPE, TOOL_PATCH_SHAPE } from '../core/sentinel/tool-draft.js';
 import { SOURCE_KINDS } from '../shared/view-spec.js';
 import type { SentinelTools } from './types.js';
-import { ASSISTANT_TITLE } from '../shared/assistant.js';
+import { ASSISTANT_TITLE, THE_COMPUTER } from '../shared/assistant.js';
 
 /**
  * Sentinels as Claude's tools (server `beluga_sentinel`), in your own runs only: list them, read
@@ -44,7 +44,7 @@ export function createSentinelToolDefs(sentinel: SentinelTools) {
     tool('sentinel_get', 'One sentinel’s whole definition (its trigger, steps with their ids and fields, access, limits) as material, to change it with sentinel_update.', { id: ref }, (a) => guarded(() => sentinel.get(a.id))),
     tool(
       'sentinel_create',
-      `Set up a sentinel from what the user asked for ("every weekday at 8, triage new issues into tasks"): when it runs, and its steps in order (Ask Claude with a full prompt in your own words, Run a script, Notify me, Keep the numbers). It is always made paused, and you can’t turn it on: tell the user and link it as \`sentinel:<id>\` (inline code) so they can check it and turn it on themselves from its page (the Mac or the phone). A Keep the numbers step that reads a source (postgres, sqlite, http, file) runs once first, with the project’s variables: when it can’t connect or its query fails, nothing is saved and the error says why; fix it and call again. When it works, the answer has a preview (the first rows, how empty each column is, columns flagged as empty in nearly every row) and the check is kept as a test run, so its tiles fill: show the user that preview before you say it’s done. To send a prompt to the chat you are in on a schedule or one time ("send this here every day at 9", "in 5 hours"), use a chat step with to: "this chat". ${READ_FIRST}`,
+      `Set up a sentinel from what the user asked for ("every weekday at 8, triage new issues into tasks"): when it runs, and its steps in order (Ask Claude with a full prompt in your own words, Run a script, Notify me, Keep the numbers). It is always made paused, and you can’t turn it on: tell the user and link it as \`sentinel:<id>\` (inline code) so they can check it and turn it on themselves from its page (${THE_COMPUTER} or the phone). A Keep the numbers step that reads a source (postgres, sqlite, http, file) runs once first, with the project’s variables: when it can’t connect or its query fails, nothing is saved and the error says why; fix it and call again. When it works, the answer has a preview (the first rows, how empty each column is, columns flagged as empty in nearly every row) and the check is kept as a test run, so its tiles fill: show the user that preview before you say it’s done. To send a prompt to the chat you are in on a schedule or one time ("send this here every day at 9", "in 5 hours"), use a chat step with to: "this chat". ${READ_FIRST}`,
       TOOL_DRAFT_SHAPE,
       (a) => guarded(() => sentinel.create(a)),
     ),
@@ -70,7 +70,7 @@ export function createSentinelToolDefs(sentinel: SentinelTools) {
       { id: ref, ...TOOL_PATCH_SHAPE },
       ({ id, ...patch }) => guarded(() => sentinel.update(id, patch)),
     ),
-    tool('sentinel_pause', 'Pause a sentinel: nothing runs until the user turns it back on. You can pause one but never turn one on: that is the user’s, from the Mac or the phone.', { id: ref }, (a) => guarded(() => sentinel.pause(a.id))),
+    tool('sentinel_pause', `Pause a sentinel: nothing runs until the user turns it back on. You can pause one but never turn one on: that is the user’s, from ${THE_COMPUTER} or the phone.`, { id: ref }, (a) => guarded(() => sentinel.pause(a.id))),
     tool('sentinel_remove', 'Delete a sentinel (only when the user asks): it stops watching and a run going now stops. The user is asked to approve it first.', { id: ref }, (a) => guarded(() => sentinel.remove(a.id))),
     tool('sentinel_runs', 'A sentinel’s runs, newest first: id, when, how it ended (done, failed, skipped, stopped…), its line, and whether its agent’s chat is still kept. To show the user what ran, or before offering to clear some away.', { id: ref }, (a) => guarded(() => sentinel.runs(a.id))),
     tool(

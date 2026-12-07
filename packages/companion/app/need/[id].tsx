@@ -8,7 +8,7 @@ import { chatHref, convHref } from '../../components/Conv';
 import { answer, NeedButtons, NeedFace, plainOf, sendOwn } from '../../components/Needs';
 import { Sheet } from '../../components/Sheet';
 import { Card, Hairline, Press, Row, T } from '../../components/ui';
-import { useAllNeeds, useView } from '../../lib/hooks';
+import { useAllNeeds, useView, useComputerWords } from '../../lib/hooks';
 import type { HomeView } from '../../lib/link/protocol';
 import { store } from '../../lib/store';
 import { color } from '../../lib/theme';
@@ -18,6 +18,7 @@ import { color } from '../../lib/theme';
  * advanced ones, one row each: Always, your own words, open what it holds up, open on the Mac.
  */
 export default function Need() {
+  const w = useComputerWords();
   const { id } = useLocalSearchParams<{ id: string }>();
   const home = useView<HomeView>('home');
   // Your Mac's and every computer's (BLG-810): answering goes back where it came from.
@@ -62,7 +63,7 @@ export default function Need() {
                 />
               ) : null}
               {on ? null : <Row first={!always && !opens} Icon={Monitor} tone="plain" label="Open on your Mac" onPress={() => (void openOnMac(n.topic ? { topic: n.topic } : { need: n.id }), close())} chevron={false} />}
-              <Row Icon={EyeOff} tone="plain" label="Dismiss" sub="Off your lists, here and on your Mac, without answering" onPress={() => (store.dismiss(n), close())} chevron={false} />
+              <Row Icon={EyeOff} tone="plain" label="Dismiss" sub={`Off your lists, here and on ${w.your}, without answering`} onPress={() => (store.dismiss(n), close())} chevron={false} />
             </Card>
             {n.answer?.text ? (
               <View style={{ gap: 8 }}>

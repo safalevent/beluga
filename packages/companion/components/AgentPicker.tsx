@@ -1,3 +1,4 @@
+import { useComputerWords } from '../lib/hooks';
 import { Check, Search } from 'lucide-react-native';
 import { useState } from 'react';
 import { Platform, ScrollView, TextInput, View } from 'react-native';
@@ -42,6 +43,7 @@ export const agentOfRow = (g: Pick<Group, 'runtime' | 'label'>, value: string): 
  * else is picked.
  */
 export function AgentChoiceSheet({ title, caption, picker, visible, onClose, onPick, yours }: { readonly title: string; readonly caption: string; readonly picker: AgentPickerView | undefined; readonly visible: boolean; readonly onClose: () => void; readonly onPick: (g: Group, value: string, label: string) => void; readonly yours?: { readonly on: boolean; readonly onPick: () => void } }) {
+  const w = useComputerWords();
   const pick = (g: Group, value: string, label: string): void => {
     if (!picker) return;
     haptic.commit();
@@ -137,7 +139,7 @@ export function AgentChoiceSheet({ title, caption, picker, visible, onClose, onP
             )}
             {g.available && g.more ? (
               <T v="caption" style={{ paddingHorizontal: 12 }}>
-                {`${g.more} more on your Mac: pick them in its agent picker.`}
+                {`${g.more} more on ${w.your}: pick them in its agent picker.`}
               </T>
             ) : null}
           </View>

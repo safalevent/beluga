@@ -18,7 +18,10 @@ const ctl = (s: Session): WorkspaceController => {
 export const GIT_HANDLERS = {
   'git.fetch': (s, projectId) => ctl(s).mainSync.fetch(projectId),
   'git.fetchIfStale': (s, projectId) => ctl(s).mainSync.fetchIfStale(projectId),
-  'git.updateMain': (s, projectId) => ctl(s).mainSync.update(projectId),
+  'git.updateMain': (s, id) => {
+    const c = ctl(s);
+    return c.mainSync.update(c.manager.find(id)?.projectId ?? id);
+  },
   'git.pushMain': (s, id) => {
     const c = ctl(s);
     return c.mainSync.push(c.manager.find(id)?.projectId ?? id);

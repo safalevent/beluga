@@ -2,7 +2,7 @@ import { Check, Gauge } from 'lucide-react-native';
 import { useEffect, useState } from 'react';
 import { View } from 'react-native';
 import Animated, { Easing, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
-import { until, useSupports } from '../lib/hooks';
+import { until, useSupports, useComputerWords } from '../lib/hooks';
 import { calls } from '../lib/link/calls';
 import type { UsageView } from '../lib/link/protocol';
 import { store } from '../lib/store';
@@ -38,6 +38,7 @@ const shortTokens = (n: number): string => (n >= 1e6 ? `${(n / 1e6).toFixed(1)}M
 
 /** A provider without a plan (a local model): what it used, and how fast it answers. */
 function TokenFigures({ usage }: { readonly usage: UsageView }) {
+  const w = useComputerWords();
   const figure = (label: string, value: string, sub: string) => (
     <View style={{ flex: 1, gap: 2 }}>
       <T v="caption">{label}</T>
@@ -50,7 +51,7 @@ function TokenFigures({ usage }: { readonly usage: UsageView }) {
   const t = usage.tokens;
   return (
     <View style={{ flexDirection: 'row', gap: 16 }}>
-      {figure('Tokens', t ? shortTokens(t.input + t.output) : '–', t ? `${shortTokens(t.input)} in · ${shortTokens(t.output)} out` : 'since your Mac started')}
+      {figure('Tokens', t ? shortTokens(t.input + t.output) : '–', t ? `${shortTokens(t.input)} in · ${shortTokens(t.output)} out` : `since ${w.your} started`)}
       {figure('Speed', usage.tokensPerSec !== undefined ? `${Math.round(usage.tokensPerSec)} tok/s` : '–', 'over its last run')}
     </View>
   );
@@ -87,7 +88,8 @@ function WeekFigures({ week }: { readonly week: NonNullable<UsageView['week']> }
 }
 
 export function UsageBars({ usage }: { readonly usage: UsageView }) {
-  if (usage.signedIn === false) return <T v="caption">Not signed in on your Mac.</T>;
+  const w = useComputerWords();
+  if (usage.signedIn === false) return <T v="caption">Not signed in on {w.your}.</T>;
   if (!usage.windows.length) return usage.week ? <WeekFigures week={usage.week} /> : <TokenFigures usage={usage} />;
   return (
     <View style={{ gap: 12 }}>
@@ -146,6 +148,7 @@ export function UsageCard({ usage, title = 'Allowance', onOpen }: { readonly usa
 
 /** Says which provider is your default, or makes this one it (from a Mac that has it, 1.32). */
 function DefaultChip({ usage }: { readonly usage: UsageView }) {
+  const w = useComputerWords();
   const can = useSupports('providers');
   const [busy, setBusy] = useState(false);
   if (usage.isDefault) return <Pill label="Default" Icon={Check} />;
@@ -154,7 +157,7 @@ function DefaultChip({ usage }: { readonly usage: UsageView }) {
     setBusy(true);
     void store
       .call(calls.defaultAgent(usage.runtime!), { queue: false })
-      .catch(() => store.toast({ text: 'Your Mac is away: change this when it’s linked.', tone: 'warn' }))
+      .catch(() => store.toast({ text: `${w.Your} is away: change this when it’s linked.`, tone: 'warn' }))
       .finally(() => setBusy(false));
   };
   return (

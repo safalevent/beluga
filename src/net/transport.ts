@@ -26,6 +26,36 @@ export interface MessageSocket extends EventEmitter<SocketEvents> {
   /** Drop at once, without a close frame. */
   terminate(): void;
   ping(): void;
+  /** What waits to go out on it now (BLG-1207): a link that's backed up still answers pings, late frames and all. */
+  backlog?(): SocketBacklog;
+}
+
+/** Bytes written but not yet taken by the other side, and the route's round trip when the transport knows it. */
+export interface SocketBacklog {
+  readonly bytes: number;
+  readonly rttMs?: number;
+}
+
+/** A streamx stream's bytes waiting to be written (hyperdht's Noise stream and the UDX stream under it). */
+interface BufferedStream {
+  readonly _writableState?: { readonly buffered?: number } | null;
+}
+
+/** The UDX stream under a Noise stream, with its smoothed round trip (ms). */
+interface RawStream extends BufferedStream {
+  readonly rtt?: number;
+}
+
+const bufferedOf = (s: BufferedStream | null | undefined): number => {
+  const n = s?._writableState?.buffered;
+  return typeof n === 'number' && Number.isFinite(n) && n > 0 ? n : 0;
+};
+
+/** What waits to go out on a Noise stream and on the UDX stream under it. */
+export function streamBacklog(stream: object): SocketBacklog {
+  const raw = (stream as { rawStream?: RawStream | null }).rawStream ?? undefined;
+  const rtt = typeof raw?.rtt === 'number' && raw.rtt > 0 ? raw.rtt : undefined;
+  return { bytes: bufferedOf(stream as BufferedStream) + bufferedOf(raw), ...(rtt !== undefined ? { rttMs: rtt } : {}) };
 }
 
 export const ABNORMAL_CLOSE = 1006;
@@ -60,6 +90,10 @@ class WsSocket extends EventEmitter<SocketEvents> implements MessageSocket {
 
   ping(): void {
     if (this.isOpen) this.ws.ping();
+  }
+
+  backlog(): SocketBacklog {
+    return { bytes: this.ws.bufferedAmount };
   }
 }
 
@@ -152,6 +186,10 @@ class StreamSocket extends EventEmitter<SocketEvents> implements MessageSocket {
 
   ping(): void {
     this.write(KIND.ping);
+  }
+
+  backlog(): SocketBacklog {
+    return streamBacklog(this.stream);
   }
 
   private write(kind: Kind, payload?: Buffer): void {

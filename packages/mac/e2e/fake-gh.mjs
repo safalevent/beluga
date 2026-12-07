@@ -25,6 +25,11 @@ const find = (ref) => entries().find(([branch, pr]) => branch === ref || ref.end
 const withBranch = (ref, branch) => (ref.includes('/') ? ref : branch);
 
 if (args[0] === 'auth' && args[1] === 'status') process.exit(0);
+// How Beluga asks whether gh is signed in (src/workspaces/pr.ts ghState, BLG-1199): a token, never a real one.
+if (args[0] === 'auth' && args[1] === 'token') {
+  process.stdout.write('gho_fake\n');
+  process.exit(0);
+}
 
 // Your repositories for the Clone tab (src/workspaces/github-repos.ts): `repos`, GitHub's REST rows.
 if (args[0] === 'api' && args[1]?.startsWith('user/repos')) {

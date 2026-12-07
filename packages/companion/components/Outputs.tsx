@@ -39,7 +39,7 @@ export function openOutput(o: OutputView, group: readonly OutputView[], origin?:
     router.push({ pathname: '/reader', params: { ref: o.ref, name: o.name } });
     return;
   }
-  store.toast({ text: `${o.name}: open it on your Mac.`, tone: 'info' });
+  store.toast({ text: `${o.name}: open it on ${store.words().your}.`, tone: 'info' });
 }
 
 const iconOf = (o: OutputView) => (o.kind === 'json' ? FileJson : o.kind === 'markdown' ? FileType : o.kind === 'video' ? Film : o.name.endsWith('.log') ? ScrollText : FileText);

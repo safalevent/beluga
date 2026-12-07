@@ -19,6 +19,9 @@ const SECTION = z.enum(['goal', 'context', 'acceptance', 'decisions', 'questions
 const ESTIMATE = z.union([z.literal(1), z.literal(2), z.literal(3), z.literal(5), z.literal(8)]).describe('Points: 1 an hour or so, 2 half a day, 3 a day, 5 a few days, 8 a week (split it)');
 /** Reads only: Claude Code may run it beside other reads, instead of queued behind the calls before it (BLG-1029). */
 const READ_ONLY = { readOnlyHint: true, destructiveHint: false, openWorldHint: false };
+/** Who a task is for: the user, no one, or a teammate on the project, by name. A task is for a person, never a Claude. */
+const ASSIGN = z.string().min(1).max(80).describe('Who it’s for: "me" (the user), "nobody", or a teammate’s name as the board shows it (task_get and the app’s Assignee menu list them). A task is for a person, never a Claude. Assign someone else only when the user asks; a name that isn’t on the project’s team is refused with who is');
+const DUE = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).describe('Due date, YYYY-MM-DD');
 const items = (max: number) => z.array(z.string().min(1).max(400)).max(max);
 
 async function guarded(fn: () => string | Promise<string>): Promise<{ content: Array<{ type: 'text'; text: string }>; isError?: boolean }> {
@@ -95,6 +98,8 @@ export function createBoardToolDefs(board: BoardTools) {
         priority: PRIORITY.optional(),
         labels: LABELS(8),
         private: z.boolean().optional().describe('Only the user sees it: never sent to their teammates or to Linear or Jira. Only when the user asks for it ("just for me", "private"). A private task’s sub-tasks are private anyway'),
+        assign: ASSIGN.optional(),
+        due: DUE.optional(),
       },
       (a) =>
         guarded(() =>
@@ -114,6 +119,8 @@ export function createBoardToolDefs(board: BoardTools) {
             ...(a.priority ? { priority: a.priority } : {}),
             ...(a.labels ? { labels: a.labels } : {}),
             ...(a.private ? { private: true } : {}),
+            ...(a.assign ? { assign: a.assign } : {}),
+            ...(a.due ? { due: a.due } : {}),
           }),
         ),
     ),
@@ -135,8 +142,13 @@ export function createBoardToolDefs(board: BoardTools) {
     ),
     tool(
       'task_update',
-      'Change a task: its title, status, priority, estimate, labels (the full list), the repo it runs in (project), or who it’s for (me: the user; nobody). A task is for a person, never a Claude. Mark a task done or canceled only when the user asked or said its work shipped (its sub-tasks still open go Done with it). Before in_review, settle its acceptance criteria with one task_brief_edit (section acceptance): tick each one that is true ("- [x]"), give each other one its reason on its line ("- [ ] … — not done: why" or "— deferred: why"); in_review is refused while one is neither.',
-      { key, title: z.string().min(1).max(200).optional(), status: STATUS.optional(), priority: PRIORITY.optional(), estimate: ESTIMATE.optional(), labels: LABELS(12), assign: z.enum(['me', 'nobody']).optional(), project: z.string().max(80).optional().describe('The repo it runs in from now on (a project’s name): it stays on its board') },
+      'Change a task: its title, status, priority, estimate, labels (the full list), the repo it runs in (project), who it’s for (assign: me, nobody, or a teammate’s name, to assign or reassign it), its due date (due; "none" takes it off), its parent (parent: a key; "none": a task of its own again), or private (true: only the user sees it; false: Share with Team, which also sends it to Linear or Jira when the board syncs: only when the user asks). To tell the person, message_person them after. A task is for a person, never a Claude. Mark a task done or canceled only when the user asked or said its work shipped (its sub-tasks still open go Done with it). Before in_review, settle its acceptance criteria with one task_brief_edit (section acceptance): tick each one that is true ("- [x]"), give each other one its reason on its line ("- [ ] … — not done: why" or "— deferred: why"); in_review is refused while one is neither.',
+      { key, title: z.string().min(1).max(200).optional(), status: STATUS.optional(), priority: PRIORITY.optional(), estimate: ESTIMATE.optional(), labels: LABELS(12), assign: ASSIGN.optional(),
+        project: z.string().max(80).optional().describe('The repo it runs in from now on (a project’s name): it stays on its board'),
+        due: z.union([DUE, z.literal('none')]).optional(),
+        parent: z.string().min(2).max(40).optional().describe('The parent task’s key, or "none"'),
+        private: z.boolean().optional(),
+      },
       (a) =>
         guarded(() =>
           board.update(a.key, {
@@ -147,6 +159,9 @@ export function createBoardToolDefs(board: BoardTools) {
             ...(a.estimate ? { estimate: a.estimate } : {}),
             ...(a.assign ? { assign: a.assign } : {}),
             ...(a.project ? { project: a.project } : {}),
+            ...(a.due ? { due: a.due === 'none' ? null : a.due } : {}),
+            ...(a.parent ? { parent: a.parent.toLowerCase() === 'none' ? null : a.parent } : {}),
+            ...(a.private !== undefined ? { private: a.private } : {}),
           }),
         ),
     ),

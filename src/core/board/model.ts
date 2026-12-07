@@ -583,6 +583,12 @@ export function titleFromName(name: string): string {
 
 export const issueById = (board: BoardState, id: string): Issue | undefined => board.issues.find((i) => i.id === id);
 
+/** Whether a task answers to `key` (any case): its key now, or one it had before (renumbered, moved). */
+export const answersTo = (issue: Pick<Issue, 'key' | 'aliases'> | undefined, key: string): boolean => {
+  const k = key.trim().toUpperCase();
+  return Boolean(issue && (issue.key === k || issue.aliases?.includes(k)));
+};
+
 /** A task by its key ("BOB-12", any case) or its id; else a key it had on another computer (its plan moved here). */
 export function findIssue(board: BoardState, ref: string): Issue | undefined {
   const k = ref.trim().toUpperCase();

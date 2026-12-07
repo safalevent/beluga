@@ -9,6 +9,7 @@ import { CodexRpc } from '../codex/rpc.js';
 import type { InitializeResponse } from '../opencode/acp.js';
 import { acpHandshake } from '../opencode/connection.js';
 import { type FolderReader, nodeGlobalBinDirs } from '../version-managers.js';
+import { COMPUTER_WORD } from '../../../shared/assistant.js';
 
 /** `copilot --acp` for one run (or one side call): its JSON-RPC, its process, what it said it can do. */
 export interface CopilotConnection {
@@ -58,7 +59,7 @@ export function findCopilot(env: Readonly<Record<string, string | undefined>> = 
   return [...dirs, ...extra.filter((d) => !dirs.includes(d))].map((dir) => p.join(dir, 'copilot')).find(runs);
 }
 
-export const COPILOT_MISSING_WORDS = (where = process.platform === 'darwin' ? 'Mac' : 'computer'): string => `GitHub Copilot CLI isn’t installed on this ${where}. Install it (brew install --cask copilot-cli, or npm i -g @github/copilot), then try again.`;
+export const COPILOT_MISSING_WORDS = (where = COMPUTER_WORD): string => `GitHub Copilot CLI isn’t installed on this ${where}. Install it (brew install --cask copilot-cli, or npm i -g @github/copilot), then try again.`;
 
 /**
  * Files Copilot reads without asking that Beluga keeps from it: inside the folder it reads freely

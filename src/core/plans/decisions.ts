@@ -41,6 +41,25 @@ export function awaitingYou(view: PlanView): readonly TaskView[] {
   return view.milestones.flatMap((m) => m.tasks).filter((t) => t.forYou && t.issue && open.has(t.milestoneId) && !t.worktree && !t.issue.worktrees.length && !FINISHED.has(t.state) && !NOT_YET.has(t.state));
 }
 
+/** One decision you made: the task (its key and title) and your answer. */
+export interface Decided {
+  readonly task: string;
+  readonly text: string;
+}
+
+/** What the head Claude hears about the decisions you made while it worked: one message, however many. */
+export function decidedPrompt(planName: string, decided: readonly Decided[]): string {
+  const said =
+    decided.length === 1
+      ? [`The user decided ${decided[0]!.task} (a task of theirs in the plan “${planName}”): ${decided[0]!.text}`]
+      : [`The user decided ${decided.length} tasks of theirs in the plan “${planName}”:`, ...decided.map((d) => `- ${d.task}: ${d.text}`)];
+  return [
+    ...said,
+    '',
+    `${decided.length === 1 ? 'It’s' : 'Each is'} marked done and what waited on it starts by itself. If an answer changes the plan, change it with plan_update, and tell running tasks it affects with plan_message_task. Otherwise answer with one short line.`,
+  ].join('\n');
+}
+
 const clip = (text: string, max: number): string => (text.length > max ? `${text.slice(0, max - 1)}…` : text);
 
 /** When the plan said nothing to choose from: it's done, or it isn't needed (your own words always fit too). */
@@ -91,8 +110,10 @@ export interface PlanDecisionsDeps {
     };
   };
   readonly questions: { pose(qid: string, channel: string, question: ClaudeQuestion, onAnswer: (a: ClaudeAnswer) => void): void; withdraw(qid: string): void };
-  /** Tell the plan's head Claude (queued behind what it's doing; not echoed as yours). */
-  readonly askClaude: (prompt: string, channel: string) => void;
+  /** Tell the plan's head Claude (queued behind what it's doing; not echoed as yours). → its request id. */
+  readonly askClaude: (prompt: string, channel: string) => string | undefined | void;
+  /** New words for a message still waiting in line (false: it started or is gone). */
+  readonly rewriteQueued?: (requestId: string, prompt: string) => boolean;
   /** Move the plan along now (what waited on the task can start). */
   readonly schedule: () => void;
 }
@@ -101,6 +122,8 @@ export interface PlanDecisionsDeps {
 export class PlanDecisions {
   private readonly asked = new Set<string>();
   private readonly told = new Set<string>();
+  /** The notice of your decisions still waiting for the head Claude, by conversation: the next one joins it. */
+  private readonly waiting = new Map<string, { readonly requestId: string; readonly plan: string; readonly decided: readonly Decided[] }>();
   private seen: { plans: unknown; board: unknown } = { plans: undefined, board: undefined };
   private readonly unsubscribe: () => void;
 
@@ -164,14 +187,26 @@ export class PlanDecisions {
       return;
     }
     this.deps.store.dispatch({ type: 'system', channel: plan.home, text: `You decided ${issue.key} “${task.title}”: ${text}. It’s done, and what waited on it goes on.`, level: 'info' });
-    this.deps.askClaude(
-      [
-        `The user decided ${issue.key} “${task.title}” (a task of theirs in the plan “${planTitle(plan)}”): ${text}`,
-        '',
-        'It’s marked done and what waited on it starts by itself. If the answer changes the plan, change it with plan_update, and tell running tasks it affects with plan_message_task. Otherwise answer with one short line.',
-      ].join('\n'),
-      plan.home,
-    );
+    this.tellHead(plan, { task: `${issue.key} “${task.title}”`, text });
     this.deps.schedule();
+  }
+
+  /**
+   * The head Claude hears what you decided. While it works, the notice waits in line, and what you
+   * decide meanwhile joins it: one row in the queue, not one per answer.
+   */
+  private tellHead(plan: Plan, now: Decided): void {
+    const name = planTitle(plan);
+    const earlier = this.waiting.get(plan.home);
+    if (earlier && earlier.plan === plan.id && this.deps.rewriteQueued) {
+      const decided = [...earlier.decided, now];
+      if (this.deps.rewriteQueued(earlier.requestId, decidedPrompt(name, decided))) {
+        this.waiting.set(plan.home, { ...earlier, decided });
+        return;
+      }
+    }
+    const requestId = this.deps.askClaude(decidedPrompt(name, [now]), plan.home);
+    if (typeof requestId === 'string') this.waiting.set(plan.home, { requestId, plan: plan.id, decided: [now] });
+    else this.waiting.delete(plan.home);
   }
 }

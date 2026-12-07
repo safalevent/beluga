@@ -23,7 +23,7 @@ export const attachClaudeCode = (session: object, watcher: ClaudeCodeWatcher): v
 /** The Claude Code watcher of this session, or a clear error where there's none (no daemon running it, e.g. tests). */
 export function claudeCodeOf(session: object): ClaudeCodeWatcher {
   const watcher = watchers.get(session);
-  if (!watcher) throw new Error('Claude Code sessions show in the Beluga app for Mac (its daemon).');
+  if (!watcher) throw new Error('Claude Code sessions show in the Beluga desktop app (its daemon).');
   return watcher;
 }
 

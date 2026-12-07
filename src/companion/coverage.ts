@@ -24,6 +24,7 @@ export const PHONE: Record<Method, Side> = {
   'session.copyLastAnswer': 'mac',
   'session.copyText': 'mac',
   'session.setPrefs': 'mac',
+  'session.heavyWork': 'mac',
   'session.setPlanMode': 'mac',
   'session.setAutopilot': 'phone',
   'session.setBuildWith': 'mac',

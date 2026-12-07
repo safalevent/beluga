@@ -16,7 +16,7 @@ import { dropEpics, syncEpics } from './epics.js';
 import type { BodyInput, PlanOp, TaskInput } from './edit.js';
 import { type Autonomy, type Plan, type PlanRole, type TestsAt, activeDecisions, allTasks, autonomyOf, checkerOf, findMilestone, planAutonomy, planForHome, planTaskOfIssue, planTitle, reviewerOf, roleAgent } from './model.js';
 import { PlanMover } from './move-work.js';
-import { issueForWorkspace } from '../board/model.js';
+import { answersTo, issueForWorkspace } from '../board/model.js';
 import { type PilotDeps, PlanPilot } from './pilot.js';
 import { type MilestoneView, liveFrom } from './progress.js';
 import { type PlanGit, planGitOf } from './plan-git.js';
@@ -731,7 +731,7 @@ export class PlansWork {
 
   /** The chat of a plan's started task (its id, or its board key): the worktree it works in. */
   taskChat(planId: string, task: string): string | undefined {
-    const hit = allTasks(this.plans.need(planId).body).find((t) => t.task.id === task || (t.task.issueId && this.deps.board.board.get(t.task.issueId)?.key === task.toUpperCase()));
+    const hit = allTasks(this.plans.need(planId).body).find((t) => t.task.id === task || (t.task.issueId && answersTo(this.deps.board.board.get(t.task.issueId), task)));
     const issue = hit?.task.issueId ? this.deps.board.board.get(hit.task.issueId) : undefined;
     return issue && !issue.worktreeGone ? issue.worktrees.at(-1) : undefined;
   }
@@ -802,7 +802,7 @@ export class PlansWork {
       start: (task) => this.pilot.startForAgent(planId, task, by()),
       message: (task, text, mode = 'queue') => {
         const plan = plans.need(planId);
-        const hit = allTasks(plan.body).find((t) => t.task.id === task || (t.task.issueId && this.deps.board.board.get(t.task.issueId)?.key === task.toUpperCase()));
+        const hit = allTasks(plan.body).find((t) => t.task.id === task || (t.task.issueId && answersTo(this.deps.board.board.get(t.task.issueId), task)));
         if (!hit?.task.issueId) throw new Error(`There's no task "${task}" on the board from this plan`);
         const issue = this.deps.board.board.need(hit.task.issueId);
         const w = issue.worktrees.at(-1);
@@ -822,7 +822,7 @@ export class PlansWork {
       },
       stop: (task) => {
         const plan = plans.need(planId);
-        const hit = allTasks(plan.body).find((t) => t.task.id === task || (t.task.issueId && this.deps.board.board.get(t.task.issueId)?.key === task.toUpperCase()));
+        const hit = allTasks(plan.body).find((t) => t.task.id === task || (t.task.issueId && answersTo(this.deps.board.board.get(t.task.issueId), task)));
         const issue = hit?.task.issueId ? this.deps.board.board.get(hit.task.issueId) : undefined;
         const w = issue?.worktrees.at(-1);
         if (!issue || !w || issue.worktreeGone) throw new Error(`There's no started task "${task}" in this plan`);

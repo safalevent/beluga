@@ -14,7 +14,7 @@ import { AwayBand, Screen, StatusShade, useScrolled } from '../../components/Scr
 import { UpdatePill, UpdateSheet } from '../../components/Update';
 import { UsageCard, UsageSheet } from '../../components/Usage';
 import { Card, IconBadge, Pill, Press, Section, StatusDot, T } from '../../components/ui';
-import { useLink, useSupports, useView, useAllNeeds } from '../../lib/hooks';
+import { useLink, useSupports, useView, useAllNeeds, useComputerWords } from '../../lib/hooks';
 import type { ConvSummary, HomeView, PlansView } from '../../lib/link/protocol';
 import { displayName } from '../../lib/names';
 import { color, TAB_BAR_H } from '../../lib/theme';
@@ -24,6 +24,7 @@ import { color, TAB_BAR_H } from '../../lib/theme';
  * tasks waiting for your review, and your allowance (outputs live with their conversations).
  */
 export default function Home() {
+  const w = useComputerWords();
   const insets = useSafeAreaInsets();
   const { scrolled, onScroll } = useScrolled();
   const [usageOpen, setUsageOpen] = useState(false);
@@ -51,7 +52,7 @@ export default function Home() {
             <Mark size={40} intro={false} />
             <View style={{ flex: 1 }}>
               <T v="heading" numberOfLines={1}>
-                {h?.mac.name ?? link.mac?.name ?? link.pairing?.macName ?? 'Your Mac'}
+                {h?.mac.name ?? link.mac?.name ?? link.pairing?.macName ?? w.Your}
               </T>
             </View>
             {/* The link's state as a dot and a word: green only while it's live. */}
@@ -80,7 +81,7 @@ export default function Home() {
 
         {!h ? (
           <Card style={{ margin: 16, marginTop: 28, padding: 20 }}>
-            <T v="heading">Reaching your Mac…</T>
+            <T v="heading">Reaching {w.your}…</T>
             <T v="callout" style={{ marginTop: 4 }}>
               What it shows will appear here.
             </T>
@@ -174,15 +175,16 @@ export default function Home() {
  * Since 1.14 its chats button lists them all, with New chat (a long-press opens it too).
  */
 function AskYourMac({ c, chats, onChats }: { readonly c: ConvSummary; readonly chats: number; readonly onChats: () => void }) {
+  const w = useComputerWords();
   const working = c.status === 'working' || c.status === 'waiting';
   const many = useSupports('macChats');
   return (
-    <Press scaleTo={0.985} onPress={() => router.push(convHref(c.topic) as never)} onLongPress={many ? onChats : undefined} accessibilityLabel="Ask your Mac" style={{ marginHorizontal: 16, marginTop: 18 }}>
+    <Press scaleTo={0.985} onPress={() => router.push(convHref(c.topic) as never)} onLongPress={many ? onChats : undefined} accessibilityLabel={`Ask ${w.your}`} style={{ marginHorizontal: 16, marginTop: 18 }}>
       <Card style={{ paddingVertical: 12, paddingHorizontal: 14, flexDirection: 'row', alignItems: 'center', gap: 12 }}>
         <IconBadge Icon={Laptop} tone="sky" size={34} />
         <View style={{ flex: 1 }}>
           <T v="heading" numberOfLines={1} style={{ fontSize: 16 }}>
-            Ask your Mac
+            Ask {w.your}
           </T>
           {working ? (
             <StepTicker step={c.last ?? 'Working'} size={12.5} />
@@ -194,7 +196,7 @@ function AskYourMac({ c, chats, onChats }: { readonly c: ConvSummary; readonly c
         </View>
         {c.unread ? <Pill label={String(c.unread)} tone="sky" /> : null}
         {many ? (
-          <Press onPress={onChats} accessibilityLabel={`Your Mac’s chats, ${chats}`} hitSlop={8} style={{ flexDirection: 'row', alignItems: 'center', gap: 5, height: 32, paddingHorizontal: 10, borderRadius: 16, backgroundColor: color.sunken }}>
+          <Press onPress={onChats} accessibilityLabel={`${w.Your}’s chats, ${chats}`} hitSlop={8} style={{ flexDirection: 'row', alignItems: 'center', gap: 5, height: 32, paddingHorizontal: 10, borderRadius: 16, backgroundColor: color.sunken }}>
             <MessagesSquare color={color.text2} size={15} />
             {chats > 1 ? (
               <T v="caption" c={color.text2} style={{ fontWeight: '700' }}>

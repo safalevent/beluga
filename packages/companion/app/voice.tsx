@@ -7,7 +7,7 @@ import { Options, type Option } from '../components/Options';
 import { Header, Screen, useScrolled } from '../components/Screen';
 import { Segments } from '../components/Segments';
 import { Card, haptic, Pill, Row, T, type Tone } from '../components/ui';
-import { useLink, useSupports } from '../lib/hooks';
+import { useLink, useSupports, useComputerWords } from '../lib/hooks';
 import { calls } from '../lib/link/calls';
 import type { VoiceMacView } from '../lib/link/protocol';
 import { store } from '../lib/store';
@@ -29,6 +29,7 @@ const PRESET_LOOK: Record<VoicePresetId, { Icon: typeof Zap; tone: Tone }> = {
 };
 
 export default function Voice() {
+  const w = useComputerWords();
   const { scrolled, onScroll } = useScrolled();
   const insets = useSafeAreaInsets();
   const link = useLink();
@@ -95,7 +96,7 @@ export default function Voice() {
       <ScrollView onScroll={onScroll} scrollEventThrottle={32} contentContainerStyle={{ padding: 16, paddingBottom: insets.bottom + 40, gap: 20 }}>
         <Animated.View entering={FadeIn.duration(300)} style={{ gap: 8 }}>
           <T v="caption" c={color.text3} style={{ paddingHorizontal: 6 }}>
-            The microphone in Ask writes down what you say, here or on your Mac. Your words go into the field to read over before you send.
+            The microphone in Ask writes down what you say, here or on {w.your}. Your words go into the field to read over before you send.
           </T>
           <Card>
             {VOICE_PRESETS.map((p, i) => {
@@ -109,7 +110,7 @@ export default function Voice() {
                   Icon={PRESET_LOOK[p.id].Icon}
                   tone={off ? 'plain' : PRESET_LOOK[p.id].tone}
                   label={p.label}
-                  sub={off ? 'Needs Beluga on your Mac to be updated' : !knows ? `Doesn’t know ${language}: Whisper writes it instead` : p.sub}
+                  sub={off ? `Needs Beluga on ${w.your} to be updated` : !knows ? `Doesn’t know ${language}: Whisper writes it instead` : p.sub}
                   right={
                     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
                       {p.id === suggested ? <Pill label="Suggested" tone="mint" /> : null}
@@ -124,7 +125,7 @@ export default function Voice() {
             })}
           </Card>
           <T v="caption" c={color.text3} style={{ paddingHorizontal: 6 }}>
-            {macVoice ? 'Suggested: your Mac’s GPU writes it down best and fastest, and this phone downloads nothing. Away from your Mac, the phone writes it down itself.' : (phoneGB() ?? 0) >= 8 ? 'Suggested: this phone has the memory for the larger model.' : 'Suggested: the small model suits this phone.'}
+            {macVoice ? `Suggested: ${w.your}’s GPU writes it down best and fastest, and this phone downloads nothing. Away from ${w.your}, the phone writes it down itself.` : (phoneGB() ?? 0) >= 8 ? 'Suggested: this phone has the memory for the larger model.' : 'Suggested: the small model suits this phone.'}
           </T>
         </Animated.View>
 
@@ -133,7 +134,7 @@ export default function Voice() {
         </Card>
 
         <Card>
-          <Row first Icon={SlidersHorizontal} tone="lavender" label="Choose it yourself" sub={set.preset === 'custom' ? `${set.where === 'mac' ? 'On your Mac' : 'On this phone'} · ${VOICE_MODELS[choice.model].label}` : 'Where, which model, what’s downloaded'} onPress={() => setAdvanced((a) => !a)} chevron={false} right={advanced ? <ChevronUp color={color.text3} size={18} /> : <ChevronDown color={color.text3} size={18} />} />
+          <Row first Icon={SlidersHorizontal} tone="lavender" label="Choose it yourself" sub={set.preset === 'custom' ? `${set.where === 'mac' ? `On ${w.your}` : 'On this phone'} · ${VOICE_MODELS[choice.model].label}` : 'Where, which model, what’s downloaded'} onPress={() => setAdvanced((a) => !a)} chevron={false} right={advanced ? <ChevronUp color={color.text3} size={18} /> : <ChevronDown color={color.text3} size={18} />} />
         </Card>
 
         {advanced ? (
@@ -147,7 +148,7 @@ export default function Voice() {
                 onChange={(where) => save({ preset: 'custom', where, model: VOICE_MODELS[choice.model].files[where] ? choice.model : 'whisper-turbo', language: set.language })}
                 options={[
                   { key: 'phone', label: 'This phone', Icon: Smartphone },
-                  ...(macVoice ? [{ key: 'mac' as const, label: 'Your Mac', Icon: Laptop }] : []),
+                  ...(macVoice ? [{ key: 'mac' as const, label: w.Your, Icon: Laptop }] : []),
                 ]}
               />
             </View>
@@ -204,14 +205,14 @@ export default function Voice() {
             {macVoice ? (
               <View style={{ gap: 8 }}>
                 <T v="eyebrow" style={{ paddingHorizontal: 6 }}>
-                  On your Mac
+                  On {w.your}
                 </T>
                 <Card>
                   {link.phase !== 'open' ? (
-                    <Row first Icon={Laptop} tone="plain" label="Your Mac is away" sub="Its models show when it’s linked" chevron={false} />
+                    <Row first Icon={Laptop} tone="plain" label={`${w.Your} is away`} sub="Its models show when it’s linked" chevron={false} />
                   ) : (
                     !mac ? (
-                    <Row first Icon={Laptop} tone="plain" label="Looking at your Mac…" chevron={false} />
+                    <Row first Icon={Laptop} tone="plain" label={`Looking at ${w.your}…`} chevron={false} />
                   ) : (
                     mac.models.map((m, i) => (
                       <Row
@@ -220,7 +221,7 @@ export default function Voice() {
                         Icon={m.ready ? Check : Download}
                         tone={m.ready ? 'mint' : 'sky'}
                         label={VOICE_MODELS[m.model].label}
-                        sub={m.ready ? `${voiceSize(m.bytes)} on your Mac` : m.progress !== undefined ? `Getting it on your Mac · ${Math.round(m.progress * 100)}%` : (m.error ?? `${voiceSize(m.bytes)} · tap to get it on your Mac now`)}
+                        sub={m.ready ? `${voiceSize(m.bytes)} on ${w.your}` : m.progress !== undefined ? `Getting it on ${w.your} · ${Math.round(m.progress * 100)}%` : (m.error ?? `${voiceSize(m.bytes)} · tap to get it on ${w.your} now`)}
                         onPress={m.ready || m.progress !== undefined ? undefined : () => (haptic.tap(), void store.call<VoiceMacView>(calls.voicePrepare(m.model), { queue: false }).then(setMac, () => {}))}
                         chevron={false}
                       />

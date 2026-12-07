@@ -86,6 +86,16 @@ describe('which tasks a typed "@…" may mean', () => {
     expect(taskByKey('BLG24', tasks)).toBeUndefined();
     expect(taskByKey('BLG-99', tasks)).toBeUndefined();
   });
+
+  it('a key a task had before (renumbered by sync) still names it, and a key now in use wins (BLG-1205)', () => {
+    const renamed: TaskMention[] = [
+      { key: 'ENG-5', title: 'Webhooks', status: 'todo', aliases: ['ENG-3'] },
+      { key: 'ENG-7', title: 'Other', status: 'todo' },
+    ];
+    expect(taskByKey('@eng-3'.slice(1), renamed)?.title).toBe('Webhooks');
+    expect(taskByKey('ENG-5', renamed)?.title).toBe('Webhooks');
+    expect(taskByKey('ENG-7', [{ key: 'ENG-9', title: 'Had it once', status: 'todo', aliases: ['ENG-7'] }, ...renamed])?.title).toBe('Other');
+  });
 });
 
 describe('the "@" list offers tasks', () => {

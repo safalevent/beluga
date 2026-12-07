@@ -37,6 +37,20 @@ const inPlanSet = (board: Board, issue: Issue, labels: readonly string[]): strin
   return labels.map((l) => l.toLowerCase()).filter((l) => set.has(l) || issue.labels.includes(l));
 };
 
+/**
+ * Who does a board task the plan takes in (or changes) is the plan's call. A task of the board
+ * is often yours only as its owner (a worktree's task is assigned to you), and a task given to a
+ * person never gets a worktree: it would come back to you as a decision card to click Done on, with
+ * nothing built. So a task the plan gives Claude stops being yours, and one it gives you becomes
+ * yours. Someone else's stays theirs, and nothing changes while the plan keeps who does it.
+ */
+function assignFor(task: PlanTask, issue: Issue, me: Assignee, changed: boolean): { readonly assignee?: Assignee | null } {
+  if (!changed) return {};
+  const mine = issue.assignee?.id === me.id;
+  if (task.assignee === 'me') return mine ? {} : { assignee: me };
+  return mine ? { assignee: null } : {};
+}
+
 export function applyDraft(plan: Plan, board: Board, actors: ApplyActors): Applied {
   const linked = new Map<string, string>();
   try {
@@ -99,6 +113,7 @@ function applyInto(plan: Plan, board: Board, actors: ApplyActors, linked: Map<st
     board.update(
       existing.id,
       {
+        ...assignFor(task, existing, actors.me, differs('assignee')),
         ...(old && differs('title') ? { title: task.title } : {}),
         ...(task.priority && differs('priority') ? { priority: task.priority } : {}),
         ...(task.estimate && differs('estimate') ? { estimate: task.estimate } : {}),

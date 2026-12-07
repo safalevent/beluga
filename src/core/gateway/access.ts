@@ -68,7 +68,7 @@ export const CAP_INFO: Readonly<Record<Need, { label: string; detail: string; do
   files: { label: 'Read and write files', detail: 'In the folders you choose below (and the task’s own folder). Secrets never.', doing: 'read or write files' },
   project: { label: 'Work in projects', detail: 'Your agent works in one of your projects (as for your own requests).', doing: 'work in your projects' },
   screen: { label: 'See the screen', detail: 'Screenshots of the main display or one app’s window, read-only.', doing: 'see the screen' },
-  device: { label: 'Device info', detail: 'macOS version, Mac model, processor, memory, disk space, apps, network basics and battery. No secrets.', doing: 'read device information' },
+  device: { label: 'Device info', detail: 'system version, model, processor, memory, disk space, apps, network basics and battery. No secrets.', doing: 'read device information' },
 }, (v) => ({ label: v, detail: '', doing: v }));
 
 /** The order Settings lists them in. */

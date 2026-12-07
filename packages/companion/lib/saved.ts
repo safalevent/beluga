@@ -236,7 +236,7 @@ export async function cleanUp(): Promise<number> {
     const { drop } = split(list, r?.gone ?? []);
     if (!drop.length) return 0;
     removeSaved(drop);
-    store.toast({ text: `Removed ${drop.length === 1 ? 'a saved file' : `${drop.length} saved files`} from conversations archived on your Mac`, tone: 'info' });
+    store.toast({ text: `Removed ${drop.length === 1 ? 'a saved file' : `${drop.length} saved files`} from conversations archived on ${store.words().your}`, tone: 'info' });
     return drop.length;
   } catch {
     return 0;

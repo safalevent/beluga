@@ -1,5 +1,5 @@
-import { execFile } from 'node:child_process';
 import path from 'node:path';
+import { runBounded } from './bounded-run.js';
 import { type OpenContainer, removeWorktreeContainers, worktreeContainers } from './docker.js';
 import { type PortScan, belongsTo, nameOf, scanPorts } from './ports.js';
 import { CLAUDE, type ProcRow, processRows, stopTestProcesses, testProcessesIn } from './test-procs.js';
@@ -41,6 +41,8 @@ export interface LeavePreview {
   readonly processes: readonly OpenProcess[];
   readonly containers: readonly OpenContainer[];
   readonly terminals: readonly OpenTerminal[];
+  /** The look took too long (a stuck ps, lsof or Docker): what runs is unknown, and it all stops anyway. */
+  readonly unknown?: boolean;
 }
 
 export const NOTHING_OPEN: LeavePreview = { servers: [], processes: [], containers: [], terminals: [] };
@@ -94,12 +96,7 @@ export function shortCommand(command: string, dir: string): string {
   return flat.length > 120 ? `${flat.slice(0, 119)}…` : flat;
 }
 
-function run(cmd: string, args: readonly string[]): Promise<string> {
-  return new Promise((resolve) => {
-    const child = execFile(cmd, [...args], { encoding: 'utf8', timeout: 5_000, maxBuffer: 16 * 1024 * 1024 }, (_err, out) => resolve(out ?? ''));
-    child.stdin?.end();
-  });
-}
+const run = (cmd: string, args: readonly string[]): Promise<string> => runBounded(cmd, args, 5_000, 16 * 1024 * 1024).then((r) => r.out);
 
 /** Each process's folder (lsof), for the pids asked. */
 async function cwdsOf(pids: readonly number[]): Promise<Map<number, string>> {

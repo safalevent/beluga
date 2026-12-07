@@ -44,6 +44,8 @@ export const EXTERNAL_ACCESS: Record<Method, ExternalAccess> = {
   'session.copyLastAnswer': 'ui_only',
   'session.copyText': 'ui_only',
   'session.setPrefs': 'gated',
+  // What this computer's tests and builds get, for Settings' line: no meaning without a screen.
+  'session.heavyWork': 'ui_only',
   'session.setPlanMode': 'covered',
   'session.setAutopilot': { refused: AUTOPILOT },
   'session.setBuildWith': { refused: 'Who builds what a chat plans is the person’s pick in its mode menu; plan_set_role_agent changes a plan’s builder.' },

@@ -117,6 +117,8 @@ const HOW_TASKS_WORK = [
   'Starting one: task_start makes a task\'s worktree (in whichever repo it runs in, this project or another) with',
   'an agent working it from its brief, as the user\'s Start does. Use it when the user asks you to start, kick off or',
   'hand off work, never for every task you open: a task you create waits in Ready until someone starts it.',
+  'Who it\'s for: task_update (or task_create) with assign: a teammate\'s name assigns or reassigns it ("me" is the user,',
+  '"nobody" takes it off). Do it when the user asks ("give BLG-12 to Mia"), then tell that person with message_person if asked.',
   'Use tasks unasked when one message asks for two or more separate things (fixes, features, changes): before',
   'working, open one task per thing with task_create (under a parent task when they belong together), then work',
   'through them: task_update to in_progress when you start one, in_review once it\'s built and checked (tick its',

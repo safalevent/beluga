@@ -5,7 +5,7 @@ import { useVideoPlayer, VideoView } from 'expo-video';
 import { Film, Play, RotateCw, X } from 'lucide-react-native';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, AppState, Platform, View } from 'react-native';
-import { useFile } from '../lib/hooks';
+import { useFile, useComputerWords } from '../lib/hooks';
 import type { OutputView } from '../lib/link/protocol';
 import { cantPlay, videoFormat } from '../lib/media';
 import { store } from '../lib/store';
@@ -24,6 +24,7 @@ import { haptic, Press, T } from './ui';
  * gives them back. What the player can't open shows why, with Retry; nothing is transcoded.
  */
 export function VideoPage({ o, active, onEngage, onRatio }: { readonly o: OutputView; readonly active: boolean; readonly onEngage: (on: boolean) => void; /** The video's shape, from its first frame. */ readonly onRatio?: (ratio: number) => void }) {
+  const w = useComputerWords();
   const why = cantPlay(o.name, Platform.OS === 'ios' ? 'ios' : Platform.OS === 'android' ? 'android' : 'web');
   const poster = useFile(why ? undefined : o.ref, 'thumb');
   const [engaged, setEngaged] = useState(false);
@@ -61,7 +62,7 @@ export function VideoPage({ o, active, onEngage, onRatio }: { readonly o: Output
     }
   }, [active]);
 
-  if (why) return <Fallback o={o} title="Can’t play this one here" detail={`${why} Open it on your Mac.`} />;
+  if (why) return <Fallback o={o} title="Can’t play this one here" detail={`${why} Open it on ${w.your}.`} />;
   if (!engaged) {
     return (
       <Press onPress={() => engage(true)} accessibilityLabel={`Play ${o.name}`} style={{ flex: 1, backgroundColor: color.onStageCard, borderRadius: 22, overflow: 'hidden' }}>
@@ -100,6 +101,7 @@ export function VideoPage({ o, active, onEngage, onRatio }: { readonly o: Output
 }
 
 function Player({ url, name, onFail, onDone }: { readonly url: string; readonly name: string; readonly onFail: (message: string) => void; readonly onDone: () => void }) {
+  const w = useComputerWords();
   const source = useMemo(() => ({ uri: url, contentType: 'progressive' as const }), [url]);
   const player = useVideoPlayer(source, (p) => {
     p.loop = false;
@@ -107,7 +109,7 @@ function Player({ url, name, onFail, onDone }: { readonly url: string; readonly 
   });
   const { status, error } = useEvent(player, 'statusChange', { status: player.status });
   useEffect(() => {
-    if (status === 'error') onFail(`${videoFormat(name)?.label ?? 'This'} video didn’t play on this phone${error?.message ? ` (${error.message.slice(0, 120)})` : ''}. Open it on your Mac.`);
+    if (status === 'error') onFail(`${videoFormat(name)?.label ?? 'This'} video didn’t play on this phone${error?.message ? ` (${error.message.slice(0, 120)})` : ''}. Open it on ${w.your}.`);
   }, [status]);
   // Put away, or another screen on top: paused.
   useEffect(() => {

@@ -54,6 +54,9 @@ describe('calls between friends (BLG-706)', () => {
     await settle(() => b.view[toAnn]?.mine === 'ringing');
     expect(b.view[toAnn]!.ringBy).toBe(ann.identity.peerId);
     expect(b.rings.at(-1)?.on).toBe(true);
+    // Bob's computer says it rings there (BLG-1207): Ann's call reads Ringing, not Calling.
+    expect(started.reach).toBe('calling');
+    await settle(() => a.view[toBob]?.reach === 'ringing');
 
     // Bob answers from his phone: the call waits for his Mac's window to say it makes his side.
     b.screen = 'phone:abc';

@@ -208,7 +208,7 @@ describe('requests one person may have open', () => {
     bob.claude.hold();
     const sent = Array.from({ length: 6 }, (_, i) => kay.gw.ask({ person: 'limI2', ask: `job ${i}`, by: 'person' }));
     await settle(() => task(kay, sent[5]!.id)?.state === 'declined');
-    expect(task(kay, sent[5]!.id)?.result?.summary).toBe("Too many of your requests are already waiting on limI2's Mac; try again when they're done");
+    expect(task(kay, sent[5]!.id)?.result?.summary).toBe("Too many of your requests are already waiting on limI2's computer; try again when they're done");
     await settle(() => sent.slice(0, 5).every((t) => ['working', 'queued'].includes(task(bob, t.id)?.state ?? '')));
     expect(bob.gw.book.all().filter((t) => t.direction === 'received' && !['declined', 'failed', 'done', 'cancelled'].includes(t.state))).toHaveLength(5);
     bob.claude.open();

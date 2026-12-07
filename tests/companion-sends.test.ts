@@ -29,6 +29,7 @@ const fake = vi.hoisted(() => {
     view: (topic: string) => views.get(topic),
     call: (call: Call) => new Promise((resolve, reject) => answers.push({ resolve, reject, call })),
     toast: (t: { text: string; tone?: string; topic?: string }) => void toasts.push(t),
+    words: () => ({ word: 'Mac', your: 'your Mac', the: 'the Mac', this: 'this Mac', Your: 'Your Mac', The: 'The Mac', This: 'This Mac', Title: 'Mac' }),
   };
   return { listeners, views, kept, answers, toasts, store };
 });

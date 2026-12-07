@@ -159,7 +159,7 @@ export function useVoiceSession(platform: VoicePlatform, on: { readonly text: (w
       show({ phase: 'listening', since: Date.now(), phrases: [], where: choice.where });
     } catch (e) {
       stopSource();
-      if (mine === s.run) show({ phase: 'off', error: /^(The voice model|Your Mac)/.test(errorText(e)) ? errorText(e) : 'Couldn’t start listening. Check your connection and try again.' });
+      if (mine === s.run) show({ phase: 'off', error: /^(The voice model|Your (Mac|PC|Linux|computer))/.test(errorText(e)) ? errorText(e) : 'Couldn’t start listening. Check your connection and try again.' });
     }
   };
 

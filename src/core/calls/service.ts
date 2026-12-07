@@ -2,7 +2,7 @@ import { randomBytes } from 'node:crypto';
 import { z } from 'zod';
 import type { Mesh } from '../../net/mesh/mesh.js';
 import { dmConversation, groupConversation } from '../../net/mesh/views.js';
-import { type CallPersonView, type CallView, type CallsView, GONE_MS, HEARTBEAT_MS, type MissedCallView, RING_MS, SIGNAL_MAX, keeps } from '../../shared/calls.js';
+import { type CallPersonView, type CallView, type CallsView, GONE_MS, HEARTBEAT_MS, type MissedCallView, RING_CONFIRM_MS, RING_MS, SIGNAL_MAX, keeps } from '../../shared/calls.js';
 
 /**
  * Calls in your conversations with friends (BLG-706). The daemon doesn't carry any media: it rings,
@@ -29,6 +29,8 @@ export const CallFrame = z.discriminatedUnion('k', [
   z.object({ k: z.literal('here'), call: callId, g: groupId.optional(), startedBy: z.string().max(64), startedAt: z.number().int().min(0), state: State }),
   z.object({ k: z.literal('bye'), call: callId, g: groupId.optional() }),
   z.object({ k: z.literal('decline'), call: callId, g: groupId.optional() }),
+  /** It rings here now (BLG-1207): the caller knows the ring arrived. Macs before it ignore this. */
+  z.object({ k: z.literal('rang'), call: callId, g: groupId.optional() }),
   z.object({ k: z.literal('sig'), call: callId, g: groupId.optional(), d: z.string().max(SIGNAL_MAX) }),
   /** What someone said in a call, written down on their own Mac (BLG-715): sent to the others who were in it, as they leave. */
   z.object({ k: z.literal('notes'), call: callId, g: groupId.optional(), startedAt: z.number().int().min(0), phrases: NotePhrases }),
@@ -58,6 +60,9 @@ interface Call {
   ringing?: { readonly by: string; readonly since: number };
   /** Someone else was in it while you were: once they've all gone, so has the call. */
   met?: boolean;
+  /** Your call: who it rang that can say it rings there (BLG-1207), and who said so. */
+  confirmers?: readonly string[];
+  rang?: Set<string>;
 }
 
 /** Call frames one person may send a second (setup is a burst of candidates; more is a flood). */
@@ -81,6 +86,8 @@ export interface CallLinks {
   conversationOf(from: string, g?: string): string;
   /** The group id a conversation's frames name (none for a DM or a room). */
   groupOf(conversation: string): string | undefined;
+  /** Their Beluga says when a ring arrives (`rang`, BLG-1207). None: nobody is expected to. */
+  confirmsRing?(peerId: string): boolean;
   onCall(fn: (from: string, payload: unknown) => void): () => void;
   /** People or conversations changed (someone left a group, the room). */
   onChange(fn: () => void): () => void;
@@ -99,6 +106,7 @@ export function meshLinks(mesh: Mesh): CallLinks {
     sendCall: (p, payload) => mesh.sendCall(p, payload),
     conversationOf: (from, g) => (g ? groupConversation(g) : dmConversation(from)),
     groupOf: (c) => (c.startsWith('group:') ? c.slice(6) : undefined),
+    confirmsRing: (p) => mesh.belugaOf(p)?.can.includes('call.rang') === true,
     onCall: (fn) => {
       mesh.on('call', fn);
       return () => void mesh.off('call', fn);
@@ -118,8 +126,8 @@ export interface CallHost {
   readonly signal: (to: string | undefined, s: { readonly conversation: string; readonly call: string; readonly from: string; readonly data: string }) => void;
   /** Someone rings you (a notification, the phone's Needs you), or it stopped ringing. */
   readonly ring: (call: CallView, on: boolean) => void;
-  /** Something to say on the screen ("Bob didn't answer"). */
-  readonly toast: (text: string) => void;
+  /** Something to say on the screen ("Bob didn't answer"); `error` when the call couldn't reach them. */
+  readonly toast: (text: string, level?: 'info' | 'error') => void;
   /** The screen making this request (core/client-context). */
   readonly client: () => string | undefined;
   readonly now?: () => number;
@@ -185,6 +193,12 @@ export class CallService {
     const call: Call = { id: randomBytes(8).toString('hex'), conversation, startedBy: this.host.links.peerId, startedAt: now, people: new Map() };
     call.me = { muted: false, sharing: false, joinedAt: now, kept: now, ...this.screenNow() };
     if (!this.broadcast(call, { k: 'ring', call: call.id, at: now, state: this.mineState(call) })) throw new Error(this.unreachable(conversation));
+    const confirmers = this.host.links.peopleIn(conversation).filter((p) => this.host.links.confirmsRing?.(p) === true);
+    if (confirmers.length) {
+      call.confirmers = confirmers;
+      call.rang = new Set();
+      if (!this.host.manual) setTimeout(() => this.checkReached(conversation, call.id), RING_CONFIRM_MS).unref();
+    }
     this.calls.set(conversation, call);
     this.publish();
     return this.view(call);
@@ -302,6 +316,8 @@ export class CallService {
         }
         const isNew = !call.people.has(from);
         call.people.set(from, { ...f.state, seen: now });
+        // The caller hears at once that it rings (or that you're in it) here.
+        if (f.k === 'ring') this.send(from, call, { k: 'rang', call: call.id });
         if (call.me) call.met = true;
         // Someone new: they hear you're here at once (their window starts setting up with yours).
         if (isNew && call.me) this.send(from, call, { k: 'here', call: call.id, startedBy: call.startedBy, startedAt: call.startedAt, state: this.mineState(call) });
@@ -312,6 +328,10 @@ export class CallService {
         call.people.delete(from);
         if (this.lastOneOut(call)) return;
         this.endIfEmpty(call);
+        break;
+      case 'rang':
+        if (!call?.me || !call.rang || call.rang.has(from)) return;
+        call.rang.add(from);
         break;
       case 'decline':
         if (!call?.me) return;
@@ -344,6 +364,10 @@ export class CallService {
       }
       if (call.me && call.met && !call.people.size) {
         changed = this.lastOneOut(call) || changed;
+        continue;
+      }
+      if (this.unreached(call, now)) {
+        changed = true;
         continue;
       }
       if (call.me && !call.met && !call.people.size && call.startedBy === this.host.links.peerId && now - call.startedAt > RING_MS) {
@@ -410,6 +434,32 @@ export class CallService {
       this.past.set(call.id, { id: call.id, conversation: call.conversation, startedAt: call.startedAt, people, lastSeen: now });
     }
     for (const [id, c] of this.past) if (now - c.lastSeen > PAST_MS) this.past.delete(id);
+  }
+
+  /** RING_CONFIRM_MS after you rang: still no word from any computer it rang, the call ends (BLG-1207). */
+  private checkReached(conversation: string, id: string): void {
+    const call = this.calls.get(conversation);
+    if (call?.id === id && this.unreached(call, this.now())) this.publish();
+  }
+
+  /**
+   * Your call rang computers that say when it rings there, none did, and nobody came: the ring
+   * didn't get through (a link that reads as online, but is too slow or stuck to carry it). You
+   * hear so, instead of ringing into nothing, and the call ends.
+   */
+  private unreached(call: Call, now: number): boolean {
+    if (!call.me || call.met || call.people.size || !call.confirmers?.length || call.rang?.size) return false;
+    if (call.startedBy !== this.host.links.peerId || now - call.startedAt < RING_CONFIRM_MS) return false;
+    this.host.toast(this.notReachedText(call), 'error');
+    call.me = undefined;
+    this.broadcast(call, { k: 'bye', call: call.id });
+    this.calls.delete(call.conversation);
+    return true;
+  }
+
+  private notReachedText(call: Call): string {
+    const who = call.conversation.startsWith('dm:') ? `${this.host.links.nameFor(call.conversation.slice(3))}’s computer` : 'Nobody’s computer';
+    return `${who} didn’t get your call. The connection is too slow or broken right now. Try again in a minute.`;
   }
 
   /** Everyone else left: so do you, and the call is over. */
@@ -538,8 +588,15 @@ export class CallService {
       startedAt: call.startedAt,
       people,
       mine: call.me ? 'in' : call.ringing ? 'ringing' : 'out',
+      ...this.reachOf(call),
       ...(call.ringing ? { ringBy: call.ringing.by, ringSince: call.ringing.since } : {}),
     };
+  }
+
+  /** Your call nobody joined yet: whether a computer it rang said it rings there (BLG-1207). */
+  private reachOf(call: Call): { reach?: 'calling' | 'ringing' } {
+    if (!call.me || call.people.size || !call.confirmers?.length) return {};
+    return { reach: call.rang?.size ? 'ringing' : 'calling' };
   }
 
   private publish(): void {

@@ -42,7 +42,7 @@ import type { Row, Source } from '../../shared/view-spec.js';
 import { type Measured, keptWords, measureFrom, readOutput } from './metrics.js';
 import { sentinelRunPrompt, stepMaterial } from './prompt.js';
 import { type RenderContext, dateText, jsonInside, render } from './render.js';
-import { ASSISTANT_TITLE } from '../../shared/assistant.js';
+import { ASSISTANT_TITLE, COMPUTER_WORD } from '../../shared/assistant.js';
 
 /**
  * A run's steps, one after the other (docs/sentinel.md §4, "Runner"): Ask Claude, Run a script,
@@ -1078,7 +1078,7 @@ export class SentinelRunner {
     this.deps.notify({ kind: 'done', tag: 'sentinel', title, body: firstLine(body, 300), key: active.run.id, ...(channel ? { channel } : {}) });
     // With step.phone, the companion host tells the phone when the run ends (src/companion/views.ts
     // sentinelDone: a `done` nudge collapsed as `sentinel:<id>`, the report on the sentinel's page).
-    return { kind: 'done', output: `Told you${step.phone ? ' (Mac and phone)' : ''}: ${title}${body ? ` · ${firstLine(body, 200)}` : ''}` };
+    return { kind: 'done', output: `Told you${step.phone ? ' (${COMPUTER_WORD} and phone)' : ''}: ${title}${body ? ` · ${firstLine(body, 200)}` : ''}` };
   }
 
   /** A worktree whose run made no commit (and changed nothing) goes quietly; one with work stays. */

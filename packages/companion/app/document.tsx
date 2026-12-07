@@ -7,7 +7,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { sizeOf } from '../components/Outputs';
 import { Header, Screen } from '../components/Screen';
 import { Card, Press, T } from '../components/ui';
-import { useFile } from '../lib/hooks';
+import { useFile, useComputerWords } from '../lib/hooks';
 import { calls } from '../lib/link/calls';
 import { store } from '../lib/store';
 import { color, radius, tint } from '../lib/theme';
@@ -25,6 +25,7 @@ const PAGE_MAX = 4 * 1024 * 1024;
  * it is, with Open on your Mac.
  */
 export default function DocumentScreen() {
+  const w = useComputerWords();
   const insets = useSafeAreaInsets();
   // A table's cell (sentinelId, metric, column, value), or a run's file (run, file: BLG-392).
   const p = useLocalSearchParams<{ ref: string; name: string; mime: string; sentinelId?: string; metric?: string; column?: string; value?: string; storage?: string; run?: string; file?: string }>();
@@ -46,7 +47,7 @@ export default function DocumentScreen() {
   }, [page, svg, text?.status, text?.text, more]);
   const openOnMac = () =>
     void store.call(p.run ? calls.runFileOpen(p.run, p.file ?? p.name, p.name) : calls.documentOpen(p.sentinelId ?? '', p.metric ?? '', p.column ?? '', p.value ?? '', p.storage === '1', p.name)).then(
-      () => store.toast({ text: `${p.name} is open on your Mac`, tone: 'ok' }),
+      () => store.toast({ text: `${p.name} is open on ${w.your}`, tone: 'ok' }),
       (e: Error) => store.toast({ text: e.message, tone: 'error' }),
     );
   // A link in the page opens in the browser; the page itself never goes anywhere.
@@ -86,7 +87,7 @@ export default function DocumentScreen() {
       ) : loading ? (
         <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', gap: 10 }}>
           <ActivityIndicator color={color.text3} />
-          <T v="caption">{p.storage === '1' ? 'Fetching it from Storage on your Mac…' : 'Getting it from your Mac…'}</T>
+          <T v="caption">{p.storage === '1' ? `Fetching it from Storage on ${w.your}…` : `Getting it from ${w.your}…`}</T>
         </View>
       ) : (
         <View style={{ padding: 16, gap: 14 }}>
@@ -100,12 +101,12 @@ export default function DocumentScreen() {
               {p.storage === '1' && p.value ? <Meta label="In Storage" value={p.value} /> : null}
             </View>
             <T v="callout" c={color.text2}>
-              {failed ?? (text?.status === 'ready' && (text.size ?? 0) > PAGE_MAX ? 'It’s too big to show on the phone: open it on your Mac.' : 'The phone can’t show this kind of file: open it on your Mac.')}
+              {failed ?? (text?.status === 'ready' && (text.size ?? 0) > PAGE_MAX ? `It’s too big to show on the phone: open it on ${w.your}.` : `The phone can’t show this kind of file: open it on ${w.your}.`)}
             </T>
             <Press onPress={openOnMac} accessibilityLabel="Open on your Mac" style={{ flexDirection: 'row', alignItems: 'center', gap: 6, height: 36, paddingHorizontal: 14, borderRadius: 18, backgroundColor: color.primary, alignSelf: 'flex-start' }}>
               <Laptop size={15} color={color.onPrimary} />
               <T v="callout" c={color.onPrimary} style={{ fontWeight: '600' }}>
-                Open on your Mac
+                Open on {w.your}
               </T>
             </Press>
           </Card>

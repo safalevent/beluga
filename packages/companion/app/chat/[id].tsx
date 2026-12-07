@@ -17,7 +17,7 @@ import { Options } from '../../components/Options';
 import { QuickReactions, ReactionChips } from '../../components/Reactions';
 import { Sheet } from '../../components/Sheet';
 import { Avatar, Button, More, Press, T, haptic, hueOf, toneBg, toneInk } from '../../components/ui';
-import { ago, useSupports, useView } from '../../lib/hooks';
+import { ago, useSupports, useView, useComputerWords } from '../../lib/hooks';
 import { calls } from '../../lib/link/calls';
 import type { ChatMemberView, ChatMessageView, ChatView, OutputView, Topic } from '../../lib/link/protocol';
 import { upload } from '../../lib/pick';
@@ -35,6 +35,7 @@ import { color, ink, tint } from '../../lib/theme';
  * Claude, and what waits on whom.
  */
 export default function Chat() {
+  const w = useComputerWords();
   const { scrolled, onScroll } = useScrolled();
   const { id } = useLocalSearchParams<{ id: string }>();
   const topic = `chat:${decodeURIComponent(id ?? '')}` as Topic;
@@ -178,12 +179,12 @@ export default function Chat() {
         }
         options={[
           { Icon: Pencil, label: 'Edit', sub: `${c?.name ?? 'They'} sees it marked edited`, tone: 'sky', hidden: !changes || !acting?.editable, onPress: () => setEditing(acting) },
-          { Icon: Trash2, label: 'Delete for everyone', sub: `From your Mac and ${c?.name ?? 'theirs'}’s`, tone: 'rose', hidden: !changes || !acting?.mine, onPress: () => acting && act(calls.deleteMessage(topic, acting.id, true)) },
-          { Icon: Trash2, label: 'Delete for you', sub: acting?.mine ? 'From your Mac only' : `${c?.name ?? 'They'} still has it`, tone: 'rose', hidden: !changes, onPress: () => acting && act(calls.deleteMessage(topic, acting.id, false)) },
+          { Icon: Trash2, label: 'Delete for everyone', sub: `From ${w.your} and ${c?.name ?? 'theirs'}’s`, tone: 'rose', hidden: !changes || !acting?.mine, onPress: () => acting && act(calls.deleteMessage(topic, acting.id, true)) },
+          { Icon: Trash2, label: 'Delete for you', sub: acting?.mine ? `From ${w.your} only` : `${c?.name ?? 'They'} still has it`, tone: 'rose', hidden: !changes, onPress: () => acting && act(calls.deleteMessage(topic, acting.id, false)) },
         ]}
       />
       <EditMessage m={editing} topic={topic} onClose={() => setEditing(undefined)} />
-      <Options visible={menu} onClose={() => setMenu(false)} title={c?.name} options={[{ Icon: Eraser, label: 'Clear chat', sub: 'Every message goes from your Mac', tone: 'rose', onPress: () => setClearing(true) }]} />
+      <Options visible={menu} onClose={() => setMenu(false)} title={c?.name} options={[{ Icon: Eraser, label: 'Clear chat', sub: `Every message goes from ${w.your}`, tone: 'rose', onPress: () => setClearing(true) }]} />
       <Options
         visible={clearing}
         onClose={() => setClearing(false)}
@@ -468,12 +469,12 @@ function Offer({ offer, name }: { offer: NonNullable<ChatMessageView['offer']>; 
       </T>
       {state === 'sent' ? (
         <T v="caption" c={ink.peach} style={{ fontWeight: '700' }}>
-          Sent to {name}’s Mac
+          Sent to {name}’s computer
         </T>
       ) : (
         <Press onPress={send} disabled={state === 'sending'} style={{ alignSelf: 'flex-start', paddingVertical: 7, paddingHorizontal: 12, borderRadius: 12, backgroundColor: color.card }}>
           <T v="caption" c={color.text} style={{ fontWeight: '700' }}>
-            {state === 'sending' ? 'Sending…' : state === 'failed' ? 'Couldn’t send. Try again' : `Ask on ${name}’s Mac`}
+            {state === 'sending' ? 'Sending…' : state === 'failed' ? 'Couldn’t send. Try again' : `Ask on ${name}’s computer`}
           </T>
         </Press>
       )}

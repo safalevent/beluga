@@ -19,6 +19,7 @@ import { droppedImagePaths, windowsClipboardScript } from '../src/core/attachmen
 import { expandHome, homeDir, isFullPath, startsAtHome } from '../src/core/home-path.js';
 import { expandPath } from '../src/core/remote-work.js';
 import { findTool, toolCommand } from '../src/workspaces/pr.js';
+import { ghConfigDir } from '../src/workspaces/github.js';
 import { detectSetup } from '../src/workspaces/scripts.js';
 import { pastedText } from '../src/core/clipboard.js';
 import { linuxOnBattery } from '../src/core/power-source.js';
@@ -280,6 +281,29 @@ describe('tools found on Windows', () => {
     // PATH's folder written with a trailing backslash, in another case: still on PATH.
     expect(toolCommand('gh', 'C:\\program files\\github cli\\;C:\\Windows', only('C:\\Program Files\\GitHub CLI\\gh.exe'), 'win32')).toBe('gh');
     expect(findTool('gh', '/usr/bin:/bin', only('/opt/homebrew/bin/gh'), 'darwin')).toBe('/opt/homebrew/bin/gh');
+  });
+
+  it('finds gh where Windows installers put it, off a PATH from before the install', () => {
+    const PATH = 'C:\\Windows\\System32;C:\\Windows';
+    const env = { USERPROFILE: 'C:\\Users\\me', LOCALAPPDATA: 'C:\\Users\\me\\AppData\\Local', ProgramFiles: 'C:\\Program Files' };
+    const at = (file: string) => findTool('gh', PATH, only(file), 'win32', '.EXE', env);
+    expect(at('C:\\Program Files\\GitHub CLI\\gh.exe')).toBe('C:\\Program Files\\GitHub CLI\\gh.exe');
+    expect(at('C:\\Users\\me\\AppData\\Local\\Programs\\GitHub CLI\\gh.exe')).toBe('C:\\Users\\me\\AppData\\Local\\Programs\\GitHub CLI\\gh.exe');
+    expect(at('C:\\Users\\me\\AppData\\Local\\Microsoft\\WinGet\\Links\\gh.exe')).toBe('C:\\Users\\me\\AppData\\Local\\Microsoft\\WinGet\\Links\\gh.exe');
+    expect(at('C:\\Users\\me\\scoop\\shims\\gh.exe')).toBe('C:\\Users\\me\\scoop\\shims\\gh.exe');
+    expect(at('C:\\ProgramData\\chocolatey\\bin\\gh.exe')).toBe('C:\\ProgramData\\chocolatey\\bin\\gh.exe');
+    // Not on PATH: run by its full path, not by a name Windows can't find.
+    expect(toolCommand('gh', PATH, only('C:\\Program Files\\GitHub CLI\\gh.exe'), 'win32', env)).toBe('C:\\Program Files\\GitHub CLI\\gh.exe');
+    // Homebrew's folders stay a Mac's.
+    expect(findTool('gh', PATH, only('/opt/homebrew/bin/gh.exe'), 'win32', '.EXE', env)).toBeUndefined();
+  });
+
+  it("reads gh's sign-ins from its Windows config folder", () => {
+    expect(ghConfigDir({ APPDATA: 'C:\\Users\\me\\AppData\\Roaming' }, 'win32', 'C:\\Users\\me')).toBe('C:\\Users\\me\\AppData\\Roaming\\GitHub CLI');
+    expect(ghConfigDir({}, 'win32', 'C:\\Users\\me')).toBe('C:\\Users\\me\\AppData\\Roaming\\GitHub CLI');
+    expect(ghConfigDir({ GH_CONFIG_DIR: 'D:\\gh' }, 'win32', 'C:\\Users\\me')).toBe('D:\\gh');
+    expect(ghConfigDir({ XDG_CONFIG_HOME: '/x' }, 'linux', '/home/me')).toBe('/x/gh');
+    expect(ghConfigDir({}, 'darwin', '/Users/me')).toBe('/Users/me/.config/gh');
   });
 
   it("sets Python projects up with Windows' venv layout", () => {

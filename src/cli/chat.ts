@@ -26,7 +26,7 @@ export const CHAT_USAGE = `Usage: beluga chat <command>
   list                          list the chats it reaches (--json too)
 
 With --wait it exits 1 when the run fails or stops, and 2 when the run waits for an answer in the app.
-The first use asks you on the Mac for a grant, named Beluga CLI.
+The first use asks you on the computer for a grant, named Beluga CLI.
 `;
 
 const GRANT_NAME = 'Beluga CLI';

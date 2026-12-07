@@ -104,7 +104,7 @@ test('Hand off lives in Share: Send a Copy is the sheet’s other page, one pick
   await expect(friend).toContainText('Friend');
   await friend.click();
   await expect(friend).toHaveAttribute('aria-checked', 'true');
-  const asking = send.getByRole('button', { name: 'Checking bob’s Mac…' });
+  const asking = send.getByRole('button', { name: 'Checking bob’s computer…' });
   if (await asking.isVisible()) {
     await expect(asking).toBeDisabled();
     if (shots) await send.screenshot({ path: `${shots}/07-send-asking.png` });

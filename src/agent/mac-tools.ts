@@ -1,6 +1,7 @@
 import { tool, toolSuite } from './tool-kit.js';
 import { z } from 'zod';
 import type { MacTools } from './types.js';
+import { COMPUTER_WORD, THIS_COMPUTER } from '../shared/assistant.js';
 
 /**
  * "Your Mac" (BLG-47, core/assistant): the tools of the assistant conversation you talk to from
@@ -29,7 +30,7 @@ export function createMacToolDefs(mac: MacTools) {
   return [
     tool(
       'screenshot',
-      "Take a screenshot of this Mac's screen (the main display, or the front window of one app). It's saved in your scratch folder, so it shows as an output on the owner's phone and Mac, and you see it too. macOS asks for Screen Recording permission the first time.",
+      `Take a screenshot of ${THIS_COMPUTER}'s screen (the main display, or the front window of one app). It's saved in your scratch folder, so it shows as an output on the owner's phone and ${COMPUTER_WORD}, and you see it too. macOS asks for Screen Recording permission the first time.`,
       { app: z.string().min(1).max(80).optional().describe('Only this app’s front window (its name, e.g. "Safari"); leave out for the whole main display') },
       (a) =>
         guarded(async () => {
@@ -37,10 +38,10 @@ export function createMacToolDefs(mac: MacTools) {
           return [{ type: 'text', text: shot.text }, ...(shot.image ? [{ type: 'image' as const, data: shot.image.data, mimeType: shot.image.mimeType }] : [])];
         }),
     ),
-    tool('device_info', 'A summary of this Mac: macOS version, model, processor, memory, disk space, battery, local network addresses and installed apps.', {}, () => guarded(async () => words(await mac.deviceInfo()))),
+    tool('device_info', `A summary of ${THIS_COMPUTER}: system version, model, processor, memory, disk space, battery, local network addresses and installed apps.`, {}, () => guarded(async () => words(await mac.deviceInfo()))),
     tool(
       'list_work',
-      'What is on this Mac in Beluga: the projects (by name), their worktrees and chats (with ids), which conversations have Claude working right now, and the plans.',
+      `What is on ${THIS_COMPUTER} in Beluga: the projects (by name), their worktrees and chats (with ids), which conversations have Claude working right now, and the plans.`,
       {},
       () => guarded(() => words(mac.listWork())),
     ),

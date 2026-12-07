@@ -4,6 +4,7 @@ import { reviewMerge } from '../workspaces/merge-review.js';
 import type { MergePreview } from '../workspaces/merge-preview.js';
 import type { MergeCheckView, MergeView } from './protocol.js';
 import { plainLine } from './strip.js';
+import { YOUR_COMPUTER } from '../shared/assistant.js';
 
 /**
  * Merging a worktree from the phone (BLG-67), on the Mac's own path: the checks of its Merge sheet
@@ -62,7 +63,7 @@ export async function merge(s: Session, book: MergeBook, topic: string): Promise
   const result = await s.workspaces!.merge(id).catch(() => undefined);
   const at = Date.now();
   const done: MergeView = !result
-    ? { phase: 'blocked', at, why: 'It couldn’t merge: check it on your Mac' }
+    ? { phase: 'blocked', at, why: `It couldn’t merge: check it on ${YOUR_COMPUTER}` }
     : result.ok
       ? { phase: 'merged', at }
       : result.reason === 'conflict'

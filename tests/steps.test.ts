@@ -335,8 +335,8 @@ describe('steps in words', () => {
     expect(humanizeTool('mcp__beluga__who_can', {}).done).toBe('Looked for who can help');
     expect(humanizeTool('mcp__beluga__ask_person', { person: 'bob', ask: 'Run the tests\nand report' })).toEqual({ done: 'Asked bob’s agent: Run the tests', doing: 'Asking bob’s agent: Run the tests', person: 'bob' });
     expect(humanizeTool('mcp__beluga__wait_for', { task: 't_1' })).toMatchObject({ wait: true, task: 't_1' });
-    expect(humanizeTool('mcp__beluga__run_on', { person: 'bob', command: 'npm test' }).done).toBe('Ran on bob’s Mac: npm test');
-    expect(humanizeTool('mcp__beluga__get_file', { person: 'mia', path: '~/notes/plan.md' }).done).toBe('Got plan.md from mia’s Mac');
+    expect(humanizeTool('mcp__beluga__run_on', { person: 'bob', command: 'npm test' }).done).toBe('Ran on bob’s computer: npm test');
+    expect(humanizeTool('mcp__beluga__get_file', { person: 'mia', path: '~/notes/plan.md' }).done).toBe('Got plan.md from mia’s computer');
     for (const name of ['who_can', 'ask_person', 'wait_for', 'run_on', 'check', 'cancel', 'answer_question', 'get_file']) {
       const h = humanizeTool(`mcp__beluga__${name}`, { task: 't_lbTQ6LYNbZrq', person: 'bob' });
       expect(h.done).not.toMatch(/_|t_lb/);

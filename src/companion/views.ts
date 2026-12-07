@@ -90,7 +90,7 @@ import { familyOf, threadFamilyOf, threadRowOf } from './thread-family.js';
 
 export { chatTopic, convTopic, dashboardTopic, planTopic, sentinelTopic, taskTopic } from './needs-you.js';
 export { needsYou };
-import { ASSISTANT_CHANNEL, ASSISTANT_TITLE, activeAssistantChannel, assistantChatTitle, isAssistant } from '../shared/assistant.js';
+import { activeAssistantChannel, ASSISTANT_CHANNEL, ASSISTANT_TITLE, assistantChatTitle, isAssistant, YOUR_COMPUTER } from '../shared/assistant.js';
 import { STEERED_IN, TAKEN_BACK, type SteeredMessage, asSent, steeredMessages, steerWaiting } from '../shared/claude-notices.js';
 import { slotWaitDetail } from '../shared/run-slots.js';
 import type { DocKey } from './files.js';
@@ -291,7 +291,7 @@ function taskStatus(t: GwTask): { status: NonNullable<TurnView['status']>; step?
     case 'sent':
       return { status: 'queued', step: `Sent to ${who}` };
     case 'queued':
-      return { status: 'queued', step: `Waiting its turn on ${who}'s Mac` };
+      return { status: 'queued', step: `Waiting its turn on ${who}'s computer` };
     case 'awaiting_approval':
       return { status: 'working', step: `Waiting for ${who} to approve` };
     case 'working':
@@ -506,7 +506,7 @@ function turnOf(state: DomainState, item: LogItem, outputs: readonly OutputView[
   if (item.type === 'shell') {
     // A command on a friend's Mac: that it ran and how it went, not the command or its output.
     const how = item.status === 'done' ? 'finished' : item.status === 'failed' ? 'failed' : item.status === 'declined' ? 'was declined' : item.status === 'waiting' ? 'waits for their approval' : 'is running';
-    return { id: item.id, who: 'system', name: 'Beluga', prose: { text: `${clip(item.by, 60)} ran a command on ${clip(item.ownerName, 60)}'s Mac: it ${how}.`, code: [] }, ts: item.ts };
+    return { id: item.id, who: 'system', name: 'Beluga', prose: { text: `${clip(item.by, 60)} ran a command on ${clip(item.ownerName, 60)}'s computer: it ${how}.`, code: [] }, ts: item.ts };
   }
   const end = item.endTs ?? Number.POSITIVE_INFINITY;
   const status = turnStatus(item);
@@ -1557,7 +1557,7 @@ function chatTaskOf(state: DomainState, m: MessageView): ChatMessageView['task']
   // Whose it is, as the Mac's chat heads it (BLG-210): "Your Claude · asked ata’s Claude", "mia’s Claude · asked your Mac".
   const sent = t.direction === 'sent';
   const owner = t.by === 'agent' ? (sent ? 'Your agent' : `${t.peerName}’s agent`) : sent ? 'You' : t.peerName;
-  const who = `${owner} · asked ${sent ? targetLabel(t) : t.kind === 'ask' ? 'your agent' : 'your Mac'}`;
+  const who = `${owner} · asked ${sent ? targetLabel(t) : t.kind === 'ask' ? 'your agent' : YOUR_COMPUTER}`;
   return {
     id: clip(t.id, 200),
     title: clip(title, 200),

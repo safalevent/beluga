@@ -1,4 +1,5 @@
 import { setProjectNaming } from '../core/naming-rules.js';
+import { heavyStatus } from '../workspaces/heavy-work.js';
 import { saveProjectPlanDone } from '../workspaces/scripts.js';
 import { git, tryGit } from '../workspaces/git.js';
 import { byYourHand } from '../core/by-hand.js';
@@ -114,6 +115,7 @@ export const HANDLERS = {
   'session.copyLastAnswer': (s) => s.copyLastAnswer(),
   'session.copyText': (s, text, success) => s.copyText(text, success),
   'session.setPrefs': (s, prefs) => s.setPrefs(prefs),
+  'session.heavyWork': (s) => heavyStatus(s.store.getState().prefs.heavyWork),
   'session.setPlanMode': (s, channel, on) => s.setPlanMode(channel, on),
   'session.setAutopilot': (s, channel, on) => s.setAutopilot(channel, on),
   'session.setBuildWith': (s, channel, agent) => s.setBuildWith(channel, agent ?? null),

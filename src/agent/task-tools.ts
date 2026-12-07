@@ -1,6 +1,7 @@
 import { tool, toolSuite } from './tool-kit.js';
 import { z } from 'zod';
 import type { TaskTools } from './types.js';
+import { THIS_COMPUTER } from '../shared/assistant.js';
 
 /**
  * Tools a friend's task gets on this Mac when its owner allowed them (core/gateway/serve.ts):
@@ -27,7 +28,7 @@ export function createTaskToolDefs(tools: TaskTools) {
     defs.push(
       tool(
         'screenshot',
-        "Take a screenshot of this Mac's screen (the main display, or the front window of one app) to see what's on it. Read-only. The picture is also sent back to the person who asked, with your answer.",
+        `Take a screenshot of ${THIS_COMPUTER}'s screen (the main display, or the front window of one app) to see what's on it. Read-only. The picture is also sent back to the person who asked, with your answer.`,
         { app: z.string().min(1).max(80).optional().describe('Only this app’s front window (its name, e.g. "Safari"); leave out for the whole main display') },
         (a) =>
           guarded(async () => {
@@ -39,7 +40,7 @@ export function createTaskToolDefs(tools: TaskTools) {
   }
   if (tools.deviceInfo) {
     const info = tools.deviceInfo;
-    defs.push(tool('device_info', 'A summary of this Mac: macOS version, model, processor, memory, disk space, battery, local network addresses and installed apps. No secrets.', {}, () => guarded(async () => [{ type: 'text', text: await info() }])));
+    defs.push(tool('device_info', `A summary of ${THIS_COMPUTER}: system version, model, processor, memory, disk space, battery, local network addresses and installed apps. No secrets.`, {}, () => guarded(async () => [{ type: 'text', text: await info() }])));
   }
   return defs;
 }

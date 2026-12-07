@@ -5,6 +5,7 @@ import { FIRST_SENTINEL_CHAT, type StepRun, presetFields, sentinelChatChannel } 
 import type { SentinelGitHub } from './runner.js';
 import type { Sentinels } from './sentinels.js';
 import type { FetchLike, TriggerDeps } from './triggers/types.js';
+import { COMPUTER_WORD } from '../../shared/assistant.js';
 
 /**
  * The demo's sentinels (`beluga demo`, screenshots, the README): a Morning brief with a week of
@@ -173,7 +174,7 @@ function seed(sentinels: Sentinels, travel: (msAgo: number) => void, api: string
         tasks: [],
         ...(quiet ? { why: 'Nothing changed since Friday' } : {}),
       },
-      { outputs: [report, quiet ? undefined : `Told you (Mac and phone): Morning brief · ${headline}`], ...(quiet ? {} : { report }) },
+      { outputs: [report, quiet ? undefined : `Told you (${COMPUTER_WORD} and phone): Morning brief · ${headline}`], ...(quiet ? {} : { report }) },
     );
   });
 
@@ -383,7 +384,7 @@ function seed(sentinels: Sentinels, travel: (msAgo: number) => void, api: string
     sentinels.addHistory(
       web.id,
       { ...going, state: 'done', endedAt: end, headline: '2 tasks made from what the web said', steps: [{ id: w[0]!, state: 'done', startedAt: start, endedAt: start + 4_000 }, { id: w[1]!, state: 'done', startedAt: start + 4_000, endedAt: end - 1_000 }, { id: w[2]!, state: 'done', startedAt: end - 1_000, endedAt: end }] },
-      { outputs: [undefined, report, 'Told you (Mac and phone): Watch the web · 2 tasks made from what the web said'], report },
+      { outputs: [undefined, report, `Told you (${COMPUTER_WORD} and phone): Watch the web · 2 tasks made from what the web said`], report },
     );
   }, 90_000 * Math.min(1, Number(process.env.KLAUD_DEMO_PACE) || 1));
 }

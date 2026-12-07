@@ -11,7 +11,7 @@ import { Options } from '../components/Options';
 import { Header, Screen } from '../components/Screen';
 import { type TermHandle, type TermPageMsg, TermView } from '../components/TermView';
 import { haptic, IconBadge, More, Pill, Press, T } from '../components/ui';
-import { useLink } from '../lib/hooks';
+import { useLink, useComputerWords } from '../lib/hooks';
 import { kv } from '../lib/kv';
 import { calls } from '../lib/link/calls';
 import type { TerminalView, TerminalsView, Topic } from '../lib/link/protocol';
@@ -49,6 +49,7 @@ function SizeStep({ Icon, label, on, disabled, onPress }: { readonly Icon: Lucid
 }
 
 export default function Terminal() {
+  const w = useComputerWords();
   const { topic, key: wanted, title } = useLocalSearchParams<{ topic: string; key?: string; title?: string }>();
   const t = topic as Topic;
   const insets = useSafeAreaInsets();
@@ -117,7 +118,7 @@ export default function Terminal() {
       return;
     }
     if (m.t === 'input' && term) {
-      if (!store.termInput(term.key, m.data)) store.toast({ text: 'Your Mac is away, so that wasn’t sent.', tone: 'warn' });
+      if (!store.termInput(term.key, m.data)) store.toast({ text: `${w.Your} is away, so that wasn’t sent.`, tone: 'warn' });
       return;
     }
     if (m.t === 'ctrlUsed') return setCtrl(false);
@@ -153,7 +154,7 @@ export default function Terminal() {
       <Header
         back
         title={term?.label ?? 'Terminal'}
-        eyebrow={['Shared with your Mac', status ? `${status.cols}×${status.rows}` : undefined].filter(Boolean).join(' · ')}
+        eyebrow={[`Shared with ${w.your}`, status ? `${status.cols}×${status.rows}` : undefined].filter(Boolean).join(' · ')}
         lead={<IconBadge Icon={SquareTerminal} tone="lavender" size={30} />}
         right={<More onPress={showMenu} label="Terminal options" />}
       />
@@ -176,13 +177,13 @@ export default function Terminal() {
           ) : (
             <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', gap: 10 }}>
               <ActivityIndicator color={color.text2} />
-              <T v="caption">Opening the terminal on your Mac…</T>
+              <T v="caption">Opening the terminal on {w.your}…</T>
             </View>
           )}
         </View>
         {ended || away ? (
           <Animated.View entering={FadeIn} style={{ flexDirection: 'row', alignItems: 'center', gap: 10, marginHorizontal: 14, marginTop: 8 }}>
-            <Pill label={away ? 'Your Mac is away' : status?.gone ? 'This terminal closed' : `Ended${status?.exit !== undefined && status.exit !== null ? ` · exit ${status.exit}` : ''}`} tone={away ? 'butter' : 'plain'} />
+            <Pill label={away ? `${w.Your} is away` : status?.gone ? 'This terminal closed' : `Ended${status?.exit !== undefined && status.exit !== null ? ` · exit ${status.exit}` : ''}`} tone={away ? 'butter' : 'plain'} />
             {!away && term ? (
               <Press onPress={() => open(status?.gone ? {} : { key: term.key })} style={{ height: 30, paddingHorizontal: 12, borderRadius: 15, flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: tint.mint }}>
                 <RotateCcw color={color.ok} size={14} />
@@ -226,7 +227,7 @@ export default function Terminal() {
       <Options
         visible={confirm}
         onClose={() => setConfirm(false)}
-        title={`End ${term?.label ?? 'this terminal'} on your Mac? What runs in it stops.`}
+        title={`End ${term?.label ?? 'this terminal'} on ${w.your}? What runs in it stops.`}
         options={[
           {
             Icon: Trash2,

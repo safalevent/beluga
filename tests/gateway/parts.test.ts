@@ -94,7 +94,7 @@ describe('what your Claude reads', () => {
 
   it('tells the friend’s Claude what was asked, how to answer, and never to send secrets', () => {
     const prompt = taskPrompt({ t: 'task_request', id: 't_abcdefghij12', from: 'a'.repeat(32), to: 'b'.repeat(32), kind: 'ask', ask: 'count the tests', needs: ['shell'], by: 'agent', ts: 1, expects: { type: 'object' } }, 'bob', 'in a scratch folder');
-    expect(prompt).toContain("bob's Mac (in a scratch folder)");
+    expect(prompt).toContain("bob's computer (in a scratch folder)");
     expect(prompt).toContain('<request>\ncount the tests\n</request>');
     expect(prompt).toContain('```beluga-result');
     expect(prompt).toContain('Never send secrets');

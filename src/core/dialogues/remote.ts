@@ -58,7 +58,7 @@ export function envelopeFor(d: Dialogue, turn: number, speaker: number, chair: s
 function notAnswered(p: Participant, task: TaskView): string {
   const who = p.owner ?? 'Their';
   const summary = task.result?.summary?.trim();
-  if (task.state === 'declined') return `${who}'s Mac declined it${summary ? `: ${summary}` : ''}`;
+  if (task.state === 'declined') return `${who}'s computer declined it${summary ? `: ${summary}` : ''}`;
   if (task.state === 'cancelled') return summary || 'Cancelled';
   return summary || `${who}'s agent couldn't answer`;
 }

@@ -136,7 +136,7 @@ export async function onMac(model: VoiceModelId, pcm: Uint8Array, language: stri
 async function micAllowed(): Promise<boolean> {
   // iOS asks by itself when the recording starts (NSMicrophoneUsageDescription).
   if (Platform.OS !== 'android') return true;
-  const r = await PermissionsAndroid.request(PermissionsAndroid.PERMISSIONS.RECORD_AUDIO, { title: 'Speak to Beluga', message: 'Beluga writes down what you say, on this phone or on your Mac, as you chose in Settings › Voice.', buttonPositive: 'Allow' });
+  const r = await PermissionsAndroid.request(PermissionsAndroid.PERMISSIONS.RECORD_AUDIO, { title: 'Speak to Beluga', message: `Beluga writes down what you say, on this phone or on ${store.words().your}, as you chose in Settings › Voice.`, buttonPositive: 'Allow' });
   return r === PermissionsAndroid.RESULTS.GRANTED;
 }
 
@@ -188,12 +188,12 @@ const nativePlatform: VoicePlatform = {
   source: micSource,
   async write(pcm, choice, prompt) {
     if (choice.where === 'mac' && !macTrouble) {
-      if (!macOpen()) macTrouble = store.supports('voice') ? 'Your Mac is away' : 'Your Mac needs an update to write it down';
+      if (!macOpen()) macTrouble = store.supports('voice') ? `${store.words().Your} is away` : `${store.words().Your} needs an update to write it down`;
       else {
         try {
           return { text: await onMac(choice.model, pcm, choice.language, prompt) };
         } catch (e) {
-          macTrouble = e instanceof Error ? e.message.replace(/\.$/, '') : 'Your Mac couldn’t';
+          macTrouble = e instanceof Error ? e.message.replace(/\.$/, '') : `${store.words().Your} couldn’t`;
         }
       }
     }

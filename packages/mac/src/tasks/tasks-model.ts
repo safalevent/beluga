@@ -53,6 +53,8 @@ export interface TasksPrefs {
   readonly repos: readonly string[];
   /** Whose tasks ('' = everyone's): an assignee key (assigneeKey), 'nobody', or 'private' (BLG-501). */
   readonly who: string;
+  /** Only tasks with one of these labels ([] = any): "only bugs", "bugs and features". Names, lowercase. */
+  readonly labels: readonly string[];
   /** Groups folded in the list: statuses, or stages of a board's own pipeline (their ids). */
   readonly folded: readonly string[];
   /**
@@ -64,7 +66,7 @@ export interface TasksPrefs {
   readonly sort: TaskSort;
 }
 
-export const DEFAULT_TASKS_PREFS: TasksPrefs = { scope: 'active', display: 'board', project: '', board: '', repos: [], who: '', folded: ['canceled'], opened: [], sort: 'default' };
+export const DEFAULT_TASKS_PREFS: TasksPrefs = { scope: 'active', display: 'board', project: '', board: '', repos: [], who: '', labels: [], folded: ['canceled'], opened: [], sort: 'default' };
 
 export const SCOPES: ReadonlyArray<{ readonly value: Scope; readonly label: string; readonly hint: string }> = [
   { value: 'active', label: 'Active', hint: 'Ready, In Progress and In Review' },
@@ -84,6 +86,7 @@ export function readTasksPrefs(raw: string | null): TasksPrefs {
       board: typeof p.board === 'string' ? p.board : '',
       repos: Array.isArray(p.repos) ? p.repos.filter((r): r is string => typeof r === 'string') : [],
       who: typeof p.who === 'string' ? p.who : '',
+      labels: Array.isArray(p.labels) ? [...new Set(p.labels.filter((l): l is string => typeof l === 'string' && l.length > 0 && l.length <= 32).map((l) => l.toLowerCase()))] : [],
       folded: Array.isArray(p.folded) ? p.folded.filter((s): s is string => typeof s === 'string' && (isStatus(s) || STAGE_ID.test(s))) : DEFAULT_TASKS_PREFS.folded,
       opened: Array.isArray(p.opened) ? p.opened.filter((id): id is string => typeof id === 'string') : DEFAULT_TASKS_PREFS.opened,
       sort: TASK_SORTS.some((s) => s.value === p.sort) ? p.sort! : DEFAULT_TASKS_PREFS.sort,
@@ -152,19 +155,38 @@ export const toggleOpened = (opened: readonly string[], epicId: string): string[
 /** Whether a task is for `who` ('' = anyone, 'nobody' = unassigned, 'private' = only you see it, else an assignee key). */
 export const isFor = (issue: Issue, who: string): boolean => (!who ? true : who === 'nobody' ? !issue.assignee : who === 'private' ? Boolean(issue.private) : assigneeKey(issue.assignee) === who);
 
+/** Whether a task has one of `labels` ([] = any task). */
+export const hasLabel = (issue: Pick<Issue, 'labels'>, labels: readonly string[]): boolean => !labels.length || issue.labels.some((l) => labels.includes(l.toLowerCase()));
+
 /**
  * One board's tasks in a scope, for someone, matching words, in list order (`project` is the board;
- * `repos`: only those running in these, none or empty: all). A repo's own board also shows the tasks
- * running in its repo from other boards (`showsOn`).
+ * `repos`: only those running in these, none or empty: all; `labels`: only those with one of them).
+ * A repo's own board also shows the tasks running in its repo from other boards (`showsOn`).
  */
-export function scoped(board: BoardState, prefs: Pick<TasksPrefs, 'scope' | 'project' | 'who'> & { readonly repos?: readonly string[] }, selfId: string, query = '', now = Date.now()): Issue[] {
-  return filterIssues(board, { scope: prefs.scope, selfId, now, boardId: prefs.project, visiting: true, ...(prefs.repos?.length ? { repos: prefs.repos } : {}), ...(query.trim() ? { query } : {}) }).filter((i) => isFor(i, prefs.who));
+export function scoped(board: BoardState, prefs: Pick<TasksPrefs, 'scope' | 'project' | 'who'> & { readonly repos?: readonly string[]; readonly labels?: readonly string[] }, selfId: string, query = '', now = Date.now()): Issue[] {
+  const labels = prefs.labels ?? [];
+  return filterIssues(board, { scope: prefs.scope, selfId, now, boardId: prefs.project, visiting: true, ...(prefs.repos?.length ? { repos: prefs.repos } : {}), ...(query.trim() ? { query } : {}) }).filter((i) => isFor(i, prefs.who) && hasLabel(i, labels));
 }
 
-/** How many unfinished tasks each scope has on a board (for someone, in some repos), and how many are archived: the tabs' counts. */
-export function scopeCounts(board: BoardState, project: string, who: string, selfId: string, now = Date.now(), repos: readonly string[] = []): Readonly<Record<Scope, number>> {
-  const count = (scope: Scope): number => scoped(board, { scope, project, who, repos }, selfId, '', now).filter((i) => isOpen(i.status)).length;
-  return { active: count('active'), backlog: count('backlog'), all: count('all'), archived: scoped(board, { scope: 'archived', project, who, repos }, selfId, '', now).length };
+/** How many unfinished tasks each scope has on a board (for someone, in some repos, with some labels), and how many are archived: the tabs' counts. */
+export function scopeCounts(board: BoardState, project: string, who: string, selfId: string, now = Date.now(), repos: readonly string[] = [], labels: readonly string[] = []): Readonly<Record<Scope, number>> {
+  const count = (scope: Scope): number => scoped(board, { scope, project, who, repos, labels }, selfId, '', now).filter((i) => isOpen(i.status)).length;
+  return { active: count('active'), backlog: count('backlog'), all: count('all'), archived: scoped(board, { scope: 'archived', project, who, repos, labels }, selfId, '', now).length };
+}
+
+/**
+ * The labels a board's filter offers: its set (built-in and its own), then any its tasks carry that
+ * aren't in it (from Linear, from before), each once. `picked` ones always stay, so they can be unticked.
+ */
+export function filterLabels(set: readonly string[], issues: readonly Pick<Issue, 'labels'>[], picked: readonly string[] = []): string[] {
+  const extra = issues.flatMap((i) => i.labels.map((l) => l.toLowerCase()));
+  return [...new Set([...set, ...extra, ...picked])];
+}
+
+/** A label filter's words: "All labels", one's title, or "2 labels". */
+export function labelsFilterLabel(picked: readonly string[], title: (name: string) => string): string {
+  if (!picked.length) return 'All labels';
+  return picked.length === 1 ? title(picked[0]!) : `${picked.length} labels`;
 }
 
 /** Done tasks a board shows (not archived yet): what Archive Done takes. */

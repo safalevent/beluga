@@ -13,7 +13,9 @@ import { TaskBoard } from './TaskBoard.js';
 import { TaskList } from './TaskList.js';
 import { ProjectIcon } from '../components/ProjectIcon.js';
 import { PickMenu } from './PickMenu.js';
-import { type Display, SCOPES, TASK_SORTS, ago, type Scope, assigneesIn, boardChoices, boardRepos, boardToShow, connected, doneCount, pickedRepos, reposLabel, scopeCounts, scoped, statusesFor, taskGraph, untucked, workGoingOn } from './tasks-model.js';
+import { LabelMark } from './marks.js';
+import { labelDef, labelTitle, labelsFor } from '@beluga/core/board/labels.js';
+import { type Display, SCOPES, TASK_SORTS, ago, type Scope, assigneesIn, boardChoices, boardRepos, boardToShow, connected, doneCount, filterLabels, labelsFilterLabel, pickedRepos, reposLabel, scopeCounts, scoped, statusesFor, taskGraph, untucked, workGoingOn } from './tasks-model.js';
 import { BoardMark, RepoStack, ShowingBoardProvider, useDeleteBoard } from './boards.js';
 import { useTaskFileDrop } from './use-task-drop.js';
 import { revealSubTasks, setTasksPrefs, useBoard, usePipeline, useSelfId, useSolo, useTaskActions, useTasksPrefs } from './use-tasks.js';
@@ -76,14 +78,17 @@ export function TasksView() {
   }, [board, project, allProjects, repos]);
   const asked = view.kind === 'tasks' ? view.worktree : undefined;
   const worktree = asked && worktrees.some((w) => w.id === asked) ? asked : '';
+  // The labels to filter by: the board's set and any its tasks carry; the ones you picked (none: every task).
+  const labelChoices = useMemo(() => (project ? filterLabels(labelsFor(board, project).map((l) => l.name), board.issues.filter((i) => showsOn(i, project) && !i.archivedAt), prefs.labels) : []), [board, project, prefs.labels]);
+  const labels = prefs.labels;
   const found = useMemo(() => {
-    const all = project ? scoped(board, { scope: prefs.scope, project, who, repos: picked }, selfId, query) : [];
+    const all = project ? scoped(board, { scope: prefs.scope, project, who, repos: picked, labels }, selfId, query) : [];
     return worktree ? all.filter((i) => worksOn(i, worktree)) : all;
-  }, [board, prefs.scope, project, who, selfId, query, worktree, picked]);
+  }, [board, prefs.scope, project, who, selfId, query, worktree, picked, labels]);
   // Sub-tasks stay tucked under their epics until you open one out (the eye on it); the graph shows them all.
   const tuck = useMemo(() => (prefs.display === 'graph' ? { shown: found, hidden: 0, tucked: [] } : untucked(found, prefs.opened, query)), [found, prefs.display, prefs.opened, query]);
   const issues = tuck.shown;
-  const counts = useMemo(() => (project ? scopeCounts(board, project, who, selfId, Date.now(), picked) : { active: 0, backlog: 0, all: 0, archived: 0 }), [board, project, who, selfId, picked]);
+  const counts = useMemo(() => (project ? scopeCounts(board, project, who, selfId, Date.now(), picked, labels) : { active: 0, backlog: 0, all: 0, archived: 0 }), [board, project, who, selfId, picked, labels]);
   const pipeline = usePipeline(project);
   const stages = useMemo(() => stagesFor(pipeline, statusesFor(prefs.scope)), [pipeline, prefs.scope]);
   const archive = prefs.scope === 'archived';
@@ -182,6 +187,21 @@ export function TasksView() {
             options={[{ value: '', label: 'Everyone' }, ...people.map((p) => ({ value: p.key, label: p.label })), { value: 'nobody', label: 'No one yet' }, ...(hasPrivate ? [{ value: 'private', label: 'Private (only you see them)' }] : [])]}
           />
         ) : null}
+        {/* Only some labels: bugs, features… (the menu stays open as you tick them). */}
+        <PickMenu<string>
+          label="Labels"
+          multiple
+          choices={labelChoices.map((l) => ({ value: l, label: labelTitle(l), mark: <LabelMark def={labelDef(board, here.id, l)} label={l} />, ...(labelDef(board, here.id, l)?.hint ? { hint: labelDef(board, here.id, l)!.hint! } : {}) }))}
+          chosen={labels}
+          onPick={(l) => setTasksPrefs({ labels: labels.includes(l) ? labels.filter((x) => x !== l) : [...labels, l] })}
+          actions={labels.length ? [{ label: 'Show All Labels', icon: 'eye', onSelect: () => setTasksPrefs({ labels: [] }) }] : []}
+        >
+          <button type="button" className={cx(t.repoFilter, labels.length > 0 && t.repoFilterOn)} aria-label={`Labels: ${labelsFilterLabel(labels, labelTitle)}`}>
+            {labels.length === 1 ? <LabelMark def={labelDef(board, here.id, labels[0]!)} label={labels[0]!} /> : <Icon name="tag" size={12} />}
+            <span>{labelsFilterLabel(labels, labelTitle)}</span>
+            <Icon name="chevronDown" size={9} />
+          </button>
+        </PickMenu>
         {/* Opened on one worktree's tasks (its Info panel's Tasks): which, and × for every task again. */}
         {project && worktree ? (
           <span className={cx(t.repoFilter, t.repoFilterOn)}>
@@ -280,7 +300,7 @@ export function TasksView() {
           archive && !query ? (
             <Empty icon="archive" title="The Archive is empty" detail="Archive Done tasks from the Done group: they come here, their words kept and their screenshots kept small." />
           ) : (
-            <Empty icon="task" title={query ? 'Nothing matches' : worktree ? 'Nothing from this worktree here' : who ? 'Nothing for them here' : 'Nothing here'} detail={query ? 'Try fewer words.' : SCOPES.find((s) => s.value === prefs.scope)?.hint} />
+            <Empty icon="task" title={query ? 'Nothing matches' : worktree ? 'Nothing from this worktree here' : labels.length ? (labels.length === 1 ? `No ${labelTitle(labels[0]!).toLowerCase()} tasks here` : 'Nothing with these labels here') : who ? 'Nothing for them here' : 'Nothing here'} detail={query ? 'Try fewer words.' : SCOPES.find((s) => s.value === prefs.scope)?.hint} />
           )
         ) : display === 'board' ? (
           <TaskBoard issues={issues} stages={stages} pipeline={pipeline} projectId={project} sort={prefs.sort} {...(newTask.projectId ? { repo: newTask.projectId } : {})} />
@@ -289,7 +309,7 @@ export function TasksView() {
         ) : display === 'graph' && graph ? (
           <div className={cx(t.graph, g.palette)}>
             <Suspense fallback={<div className={t.graphNote}>Laying out…</div>}>
-              <FlowGraph key={`${project}:${prefs.scope}:${who}:${worktree}:${picked.join(',')}`} graph={graph} mode="full" localImages={false} openLabel="Open Task" onOpen={(id) => open({ id })} live pack startAt={going} />
+              <FlowGraph key={`${project}:${prefs.scope}:${who}:${worktree}:${picked.join(',')}:${labels.join(',')}`} graph={graph} mode="full" localImages={false} openLabel="Open Task" onOpen={(id) => open({ id })} live pack startAt={going} />
             </Suspense>
           </div>
         ) : (

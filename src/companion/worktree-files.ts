@@ -7,6 +7,7 @@ import { outputKind } from '../core/claude-code/outputs.js';
 import { redactSecrets } from '../shared/steps.js';
 import { FILE_PAGE, type FilePageView, type FileEntryView, type FolderView, type FoundView, MAX_COMPANION_FRAME } from './protocol.js';
 import type { RefTable } from './files.js';
+import { YOUR_COMPUTER } from '../shared/assistant.js';
 
 /**
  * A worktree's files on the phone (BLG-42), read-only: the companion's file gate. Everything the
@@ -58,7 +59,7 @@ export function cleanRel(rel: string): string[] {
   const parts = cleaned.split('/').filter((p) => p && p !== '.');
   if (parts.includes('..')) throw new FileGateError('Only files inside the worktree can be opened');
   if (parts.some((p) => HIDDEN.has(p.toLowerCase()))) throw new FileGateError('Git’s own files aren’t shown');
-  if (parts.length && isSecretPath(parts.join('/'))) throw new FileGateError('That file is secret: it never leaves your Mac');
+  if (parts.length && isSecretPath(parts.join('/'))) throw new FileGateError(`That file is secret: it never leaves ${YOUR_COMPUTER}`);
   return parts;
 }
 
@@ -73,7 +74,7 @@ export function gate(root: string, rel: string): { abs: string; real: string; re
   const real = realOf(abs);
   if (!real) throw new FileGateError('That isn’t there any more');
   if (!insideOf(realRoot)(real)) throw new FileGateError('That leads outside the worktree');
-  if (isSecretPath(abs) || isSecretPath(real) || (real !== realRoot && isSecretPath(path.relative(realRoot, real)))) throw new FileGateError('That file is secret: it never leaves your Mac');
+  if (isSecretPath(abs) || isSecretPath(real) || (real !== realRoot && isSecretPath(path.relative(realRoot, real)))) throw new FileGateError(`That file is secret: it never leaves ${YOUR_COMPUTER}`);
   return { abs, real, rel: parts.join('/') };
 }
 

@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { EFFORTS } from '../shared/settings-schema.js';
 import { tool, toolSuite } from './tool-kit.js';
 import type { ThreadTools } from './types.js';
+import { ASSISTANT_TITLE } from '../shared/assistant.js';
 
 /**
  * Child threads as an agent's tools (server `beluga_threads`). A child is a normal chat with its own
@@ -35,7 +36,7 @@ export function createThreadToolDefs(threads: ThreadTools) {
           })
           .optional()
           .describe('Who does the task. If you do not set this, the default agent of the person does it'),
-        project: z.string().min(1).max(80).optional().describe('The project name. The default is the project of this chat. Your Mac has no project, so a thread from Your Mac must set this'),
+        project: z.string().min(1).max(80).optional().describe(`The project name. The default is the project of this chat. ${ASSISTANT_TITLE} has no project, so a thread from ${ASSISTANT_TITLE} must set this`),
         where: z.enum(['worktree', 'read']).optional().describe('worktree (default): a new git worktree and branch. read: a read-only chat in the folder of this chat'),
         base: z.string().min(1).max(200).optional().describe('The branch that a new worktree starts from. The default is the base of the project'),
         plan: z.boolean().optional().describe('true: the child plans first. If this chat is in plan mode, its children must also be in plan mode'),

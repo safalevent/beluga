@@ -1,7 +1,7 @@
 import { afterEach, expect, it, vi } from 'vitest';
 
 const { child, execFile } = vi.hoisted(() => {
-  const child = { kill: vi.fn(), unref: vi.fn(), stdout: { destroy: vi.fn() }, stderr: { destroy: vi.fn() } };
+  const child = { kill: vi.fn(), unref: vi.fn(), on: vi.fn(), stdout: { destroy: vi.fn() }, stderr: { destroy: vi.fn() } };
   return { child, execFile: vi.fn((..._args: unknown[]) => child) };
 });
 vi.mock('node:child_process', () => ({ execFile }));

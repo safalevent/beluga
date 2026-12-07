@@ -232,7 +232,7 @@ export function waitingWords(people: readonly Pick<TeamWaiting, 'name'>[]): stri
 }
 
 /** How one teammate's copy stands: "In Ata's mailbox: they'll get it when they're back", "Waiting for Ata to come online". */
-export const waitingDetail = (w: Pick<TeamWaiting, 'name' | 'mailed'>): string => (w.mailed ? `In ${w.name}’s mailbox: their Mac gets it when it’s next on` : `Waiting for ${w.name}’s Mac to come online`);
+export const waitingDetail = (w: Pick<TeamWaiting, 'name' | 'mailed'>): string => (w.mailed ? `In ${w.name}’s mailbox: their computer gets it when it’s next on` : `Waiting for ${w.name}’s computer to come online`);
 
 /** "Ata is working on this", "Ata and Mia are working on this". */
 export function workingWords(names: readonly string[]): string | undefined {

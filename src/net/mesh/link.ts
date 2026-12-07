@@ -44,6 +44,15 @@ export class Bucket {
   }
 }
 
+/** A link's state for the black box (MeshLink.health). */
+export interface LinkHealth {
+  /** Bytes written to it that haven't gone out yet. */
+  readonly backlogBytes: number;
+  readonly rttMs?: number;
+  /** Bytes sent since it was last asked, by frame kind, most first. */
+  readonly sent: ReadonlyArray<{ readonly kind: string; readonly bytes: number }>;
+}
+
 interface LinkEvents {
   message: [LinkMessage];
   close: [number];
@@ -60,6 +69,8 @@ export class MeshLink extends EventEmitter<LinkEvents> {
   private readonly bytes = new Bucket(BYTE_RATE, BYTE_BURST);
   private readonly fileBytes = new Bucket(FILE_BYTE_RATE, FILE_BYTE_BURST);
   private drops = 0;
+  /** Bytes sent by frame kind since `health()` was last asked. */
+  private sent = new Map<string, number>();
   private heard = Date.now();
   private readonly beat: NodeJS.Timeout;
   private closed = false;
@@ -91,7 +102,22 @@ export class MeshLink extends EventEmitter<LinkEvents> {
   }
 
   send(msg: LinkMessage): void {
-    if (this.isOpen) this.socket.send(JSON.stringify(msg));
+    if (!this.isOpen) return;
+    const text = JSON.stringify(msg);
+    this.sent.set(msg.t, (this.sent.get(msg.t) ?? 0) + text.length);
+    this.socket.send(text);
+  }
+
+  /**
+   * How the link is doing (BLG-1207): what waits to go out, the round trip, and what was sent since
+   * the last time this was asked, by kind of frame (most first). Pongs only say the other side is
+   * there: a link whose frames wait behind megabytes still answers them.
+   */
+  health(): LinkHealth {
+    const backlog = this.socket.backlog?.() ?? { bytes: 0 };
+    const sent = [...this.sent].sort((a, b) => b[1] - a[1]).map(([kind, bytes]) => ({ kind, bytes }));
+    this.sent = new Map();
+    return { backlogBytes: backlog.bytes, ...(backlog.rttMs !== undefined ? { rttMs: backlog.rttMs } : {}), sent };
   }
 
   close(code: number = CLOSE.quiet, reason = ''): void {

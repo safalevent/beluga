@@ -156,8 +156,17 @@ export function useChatDrag(): ReactNode {
       };
       // Pressing a row and moving selects nothing: not the row's words, nor a chat's, a terminal's or a file's on the way.
       const noSelect = (ev: Event): void => ev.preventDefault();
+      // WebKit's own autoscroll: pressed in the sidebar's list and moved below its bottom edge, it scrolls
+      // the list wherever the pointer is, even over a chat on the way to its box. A press it never handles
+      // starts none, so only speed() above scrolls the list, with the pointer over it. The row still takes
+      // focus, as a press gives it (its keys: ← and → fold its sub-agents).
+      const noAutoscroll = (ev: MouseEvent): void => {
+        ev.preventDefault();
+        row.focus({ preventScroll: true });
+      };
       const cleanup = (): void => {
         document.removeEventListener('selectstart', noSelect, { capture: true });
+        window.removeEventListener('mousedown', noAutoscroll, { capture: true });
         window.removeEventListener('pointermove', move);
         window.removeEventListener('pointerup', up);
         window.removeEventListener('pointercancel', cancel);
@@ -171,6 +180,7 @@ export function useChatDrag(): ReactNode {
         stop = undefined;
       };
       document.addEventListener('selectstart', noSelect, { capture: true });
+      window.addEventListener('mousedown', noAutoscroll, { capture: true, once: true });
       window.addEventListener('pointermove', move);
       window.addEventListener('pointerup', up);
       window.addEventListener('pointercancel', cancel);

@@ -35,6 +35,7 @@ import { ownerMcpServers } from './owner-mcp.js';
 import { MCP_APPS_HOST_ENV, McpConnect, claudeMcpSession } from './mcp-connect.js';
 import type { AgentBackend, AgentRunInput, FollowUp, HarnessFacts, LiveStatus, RoomBridge, RunProcess, Steer } from '../../types.js';
 import { keepLines, trackedSpawn } from './claude-process.js';
+import { heavyBashInput } from '../../../workspaces/heavy-work.js';
 import { keptBashInput } from '../../../workspaces/test-procs.js';
 import { SCRATCH_DIR } from '../../../shared/scratch-dir.js';
 import { type AgentRef, CLAUDE_AGENT, type ClaudeAnswer, ClaudeQuestion } from '../../../protocol.js';
@@ -366,6 +367,8 @@ export function createClaudeBackend(opts: ClaudeBackendOptions): AgentBackend {
       };
       // Your `claude` flags (Settings › Agents): how it asks, in the SDK's words; the rest as they are.
       const launch = claudeLaunch(input.launchArgs?.claude ?? [], { plan: Boolean(input.plan), autoEdit, chrome: Boolean(input.chrome) });
+      // Planning: no command is rewritten (a rewrite is an "allow", and plan mode's own checks must still apply).
+      let planning = launch.permissionMode === 'plan';
       // Claude in Chrome: as usual on a run you typed; any other asks you once before it first uses it (agent/chrome.ts).
       const chrome = chromeGate(input.chrome);
       // Set, this replaces Claude Code's whole environment. A friend or a guest gets a scrubbed one
@@ -426,7 +429,9 @@ export function createClaudeBackend(opts: ClaudeBackendOptions): AgentBackend {
                   // In a worktree, what's kept on purpose is made to outlive the turn (see workspaces/test-procs.ts).
                   const keptLog = path.join(cwd, SCRATCH_DIR, `kept-${hookInput.tool_use_id.slice(-8)}.log`);
                   const kept = input.env?.KLAUD_WORKTREE ? keptBashInput(hookInput.tool_name, scratched ?? judged, keptLog, compat.CLAUDE_ENV_FILE) : undefined;
-                  const patched = kept ?? scratched ?? confined;
+                  // Tests, builds and type checks take turns on this computer (workspaces/heavy-work.ts, BLG-1212).
+                  const heavy = kept || planning ? undefined : heavyBashInput(hookInput.tool_name, scratched ?? judged, hookInput.tool_use_id, cwd);
+                  const patched = kept ?? heavy ?? scratched ?? confined;
                   const allow = (reason: string) => (patched ? { hookSpecificOutput: { ...verdict('allow', reason).hookSpecificOutput, updatedInput: patched } } : verdict('allow', reason));
                   if (decision === 'allow' && !input.asksFirst?.(hookInput.tool_name)) return patched ? allow('Allowed by Beluga.') : {};
                   if (decision === 'secret') return (await input.canUseSecret?.(hookInput.tool_name, toolInput)) ? allow('Approved by the machine owner.') : verdict('deny', SECRET_DECLINED);
@@ -486,6 +491,7 @@ export function createClaudeBackend(opts: ClaudeBackendOptions): AgentBackend {
         const answer = await ask({ kind: 'plan', plan: planText(toolInput, plans, planFile) ?? NO_PLAN_TEXT });
         if (answer.kind === 'plan' && answer.approve) {
           input.planTask?.approved();
+          planning = false;
           // Approved: leave plan mode so Claude can do the work.
           await q.setPermissionMode(claudeLaunch(input.launchArgs?.claude ?? [], { plan: false, autoEdit }).permissionMode).catch(() => undefined);
           return { behavior: 'allow' as const, updatedInput: toolInput };

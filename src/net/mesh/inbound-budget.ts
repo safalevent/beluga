@@ -44,7 +44,7 @@ export class InboundBudget {
   private readonly o: Required<Omit<BudgetOptions, 'onBusy' | 'onError'>> & Pick<BudgetOptions, 'onBusy' | 'onError'>;
   private readonly people = new Map<string, Bucket>();
   private readonly all: Bucket;
-  private readonly waiting = new Map<string, Array<() => void>>();
+  private readonly waiting = new Map<string, Array<{ readonly handle: () => void; readonly at: number }>>();
   private scheduled = false;
   private stopped = false;
   /** Who was last served from the queues (they take turns). */
@@ -71,7 +71,7 @@ export class InboundBudget {
       this.o.onBusy?.(peerId, list.length, 1);
       return;
     }
-    list.push(handle);
+    list.push({ handle, at: this.o.now() });
     if (list.length === 1) this.o.onBusy?.(peerId, 1, 0);
     this.schedule(0);
   }
@@ -88,6 +88,12 @@ export class InboundBudget {
   /** How many of someone's frames wait. */
   waitingFor(peerId: string): number {
     return this.waiting.get(peerId)?.length ?? 0;
+  }
+
+  /** How long the oldest of someone's waiting frames has waited (ms; 0 when none waits). */
+  oldestWaitMs(peerId: string): number {
+    const first = this.waiting.get(peerId)?.[0];
+    return first ? Math.max(0, this.o.now() - first.at) : 0;
   }
 
   /** Nothing more is handled (the mesh is closing). */
@@ -142,7 +148,7 @@ export class InboundBudget {
       if (!ready.length) break;
       const peerId = ready[this.turn++ % ready.length]!;
       const list = this.waiting.get(peerId)!;
-      const handle = list.shift()!;
+      const { handle } = list.shift()!;
       if (!list.length) this.waiting.delete(peerId);
       try {
         this.run(peerId, handle);

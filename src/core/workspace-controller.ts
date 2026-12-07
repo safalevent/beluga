@@ -1791,6 +1791,7 @@ export class WorkspaceController {
     if (!result) return undefined;
     this.deps.store.dispatch({ type: 'conflicts', id, files: !result.ok && result.reason === 'conflict' ? result.files : [] });
     if (result.ok) {
+      await this.deps.manager.markMerged(id);
       const into = this.deps.manager.mergeTarget(ws) ?? 'main';
       const remote = this.deps.manager.list.find((p) => p.id === ws.projectId)?.sync?.upstream ? ` Nothing is pushed: Push ${into} is on the branch button when you’re ready.` : '';
       // A Plastic task merges on the server: its branch's changes are on the branch it began from.

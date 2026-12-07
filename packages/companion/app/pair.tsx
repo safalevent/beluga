@@ -29,9 +29,9 @@ type Stage = 'intro' | 'connect' | 'scan' | 'code' | 'dialing' | 'waiting' | 'pa
 
 const EASE = Easing.bezier(0.22, 1, 0.36, 1);
 const PAGES = [
-  { eyebrow: 'Beluga for your phone', title: 'Your Mac,\nin your pocket', body: 'What your agent is doing on your Mac, wherever you are.' },
+  { eyebrow: 'Beluga for your phone', title: 'Your computer,\nin your pocket', body: 'What your agent is doing on your computer, wherever you are.' },
   { eyebrow: 'Needs you', title: 'Answer in\na swipe', body: 'Approvals, questions and requests come to you. Right to approve, left to decline.' },
-  { eyebrow: 'Ask', title: 'Ask your Mac\nanything', body: 'Start work from the couch. The answer, pictures and files come back here.' },
+  { eyebrow: 'Ask', title: 'Ask your computer\nanything', body: 'Start work from the couch. The answer, pictures and files come back here.' },
 ] as const;
 
 export default function Pair() {
@@ -110,17 +110,17 @@ export default function Pair() {
             <ScrollView contentContainerStyle={{ flexGrow: 1, justifyContent: 'center', gap: 22, paddingVertical: 12 }} showsVerticalScrollIndicator={false}>
               <Animated.View entering={FadeInDown.delay(60).duration(500).easing(EASE)}>
                 <T v="eyebrow" c={ink.lavender}>
-                  On your Mac
+                  On your computer
                 </T>
                 <T v="hero" style={{ marginTop: 6 }}>
-                  Connect your Mac
+                  Connect your computer
                 </T>
               </Animated.View>
               <Animated.View entering={FadeInDown.delay(160).duration(560).easing(EASE)} style={{ alignItems: 'center' }}>
                 <MacPairing />
               </Animated.View>
               <View style={{ gap: 14 }}>
-                <Step n={1} text="Open Beluga on your Mac" delay={260} />
+                <Step n={1} text="Open Beluga on your computer" delay={260} />
                 <Step n={2} text="Settings › Phone › Pair a Phone (on a server: beluga pair)" delay={340} />
                 <Step n={3} text="Scan the code, or type it here" delay={420} />
               </View>
@@ -155,14 +155,14 @@ export default function Pair() {
                 <T v="title" style={{ marginTop: 6 }}>
                   Type the code
                 </T>
-                <T v="callout">It's under the QR on your Mac, in Settings › Phone. It works for ten minutes.</T>
+                <T v="callout">It's under the QR on your computer, in Settings › Phone. It works for ten minutes.</T>
               </Animated.View>
               <Animated.View entering={FadeInDown.delay(120).duration(420).easing(EASE)} style={{ gap: 12 }}>
                 <CodeBoxes value={code} onChange={(v) => (setCode(v), setCodeError(false))} onDone={sendCode} error={codeError} />
                 {codeError ? (
                   <Animated.View entering={FadeIn}>
                     <T v="callout" c={color.error} style={{ textAlign: 'center' }}>
-                      {reason || "That code didn't work. Check it, or make a new one on your Mac."}
+                      {reason || "That code didn't work. Check it, or make a new one on your computer."}
                     </T>
                   </Animated.View>
                 ) : (
@@ -187,7 +187,7 @@ export default function Pair() {
                 <>
                   <Finding />
                   <View style={{ alignItems: 'center', gap: 6 }}>
-                    <T v="title">Finding your Mac</T>
+                    <T v="title">Finding your computer</T>
                     <T v="callout">Encrypted end to end, whichever way it gets there.</T>
                   </View>
                 </>
@@ -195,7 +195,7 @@ export default function Pair() {
                 <>
                   <View style={{ alignItems: 'center', gap: 6 }}>
                     <T v="eyebrow" c={ink.sky}>
-                      Check your Mac
+                      Check your computer
                     </T>
                     <T v="title" style={{ textAlign: 'center' }}>
                       Same four on both?
@@ -216,7 +216,7 @@ export default function Pair() {
                   </View>
                   <Animated.View entering={FadeIn.delay(700)} style={{ alignItems: 'center', gap: 6 }}>
                     <T v="callout" style={{ textAlign: 'center', maxWidth: 280 }}>
-                      If they match, click Pair on your Mac.
+                      If they match, click Pair on your computer.
                     </T>
                     <Finding />
                   </Animated.View>
@@ -333,7 +333,7 @@ function Intro({ onDone, onDemo }: { onDone: () => void; onDemo: () => void }) {
       <Animated.View entering={FadeInUp.delay(1200).duration(600).easing(EASE)} style={{ paddingHorizontal: 24, paddingBottom: insets.bottom + 16, gap: 14 }}>
         <Dots progress={progress} count={PAGES.length} />
         <Button
-          label={last ? 'Connect your Mac' : 'Next'}
+          label={last ? 'Connect your computer' : 'Next'}
           Icon={last ? undefined : ArrowRight}
           onPress={() => {
             if (last) return onDone();
@@ -377,7 +377,7 @@ function Scan({ onBack, onCode, onLink }: { onBack: () => void; onCode: () => vo
       <Back onPress={onBack} />
       <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', gap: 8 }}>
         <T v="title" style={{ textAlign: 'center' }}>
-          Scan your Mac's code
+          Scan your computer's code
         </T>
         <T v="callout" style={{ textAlign: 'center' }}>
           Settings › Phone › Pair a Phone

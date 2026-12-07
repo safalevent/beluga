@@ -225,7 +225,7 @@ export const attachSupport = (session: object, counter: MergeCounter): void => v
 /** The merge counter of this session, or a clear error where there's none (no daemon running it, e.g. tests). */
 export function supportOf(session: object): MergeCounter {
   const counter = counters.get(session);
-  if (!counter) throw new Error('Supporting Beluga lives in the Beluga app for Mac (its daemon).');
+  if (!counter) throw new Error('Supporting Beluga lives in the Beluga desktop app (its daemon).');
   return counter;
 }
 

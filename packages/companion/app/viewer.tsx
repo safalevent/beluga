@@ -11,7 +11,7 @@ import { scheduleOnRN } from 'react-native-worklets';
 import { isText, sizeOf } from '../components/Outputs';
 import { VideoPage } from '../components/VideoPage';
 import { haptic, Press, T } from '../components/ui';
-import { useFile, useSaving } from '../lib/hooks';
+import { useFile, useSaving, useComputerWords } from '../lib/hooks';
 import { progressOf, progressText } from '../lib/pieces';
 import { saveOutput } from '../lib/saved';
 import type { OutputView } from '../lib/link/protocol';
@@ -443,6 +443,7 @@ const PREVIEW_LINES = 22;
 
 /** A file that isn't a picture, as a page: its name, its first lines, and Open (the reader). */
 function FileCard({ o, active }: { o: OutputView; active: boolean }) {
+  const w = useComputerWords();
   const text = isText(o);
   // Only the page you're on fetches its text (the first piece is enough for a preview).
   const file = useFile(text && active ? o.ref : undefined, 'text');
@@ -474,7 +475,7 @@ function FileCard({ o, active }: { o: OutputView; active: boolean }) {
           <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', gap: 10 }}>
             <Monitor color={color.onStageDim} size={28} />
             <T v="callout" c={color.onStageDim} style={{ textAlign: 'center' }}>
-              Open this one on your Mac.
+              Open this one on {w.your}.
             </T>
           </View>
         ) : !file?.text ? (

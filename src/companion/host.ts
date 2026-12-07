@@ -64,6 +64,7 @@ import { type SystemPort, realSystem } from '../core/gateway/device.js';
 import { chatTopic } from './needs-you.js';
 import { type Delivery, NO_PUSH, type Nudge, type Pusher, atMac, deliver, newMessages } from './push.js';
 import { type ConvOutput, type ViewContext, channelOf, chatMessages, convTopic, convTurns, needsYou, phoneChannel, sentinelDone, viewOf } from './views.js';
+import { THE_COMPUTER, THIS_COMPUTER, upFirst, YOUR_COMPUTER } from '../shared/assistant.js';
 
 /**
  * Your Mac's side of the phone link (docs/companion.md, "The link"). Its own DHT node listens at
@@ -332,8 +333,8 @@ class PhoneLink implements PhoneLinkHandle {
 
   /** Ask the phone to do something through its Accessibility service (`req` → `reply`). */
   request(op: PhoneOp, args: Record<string, unknown>, timeoutMs = 20_000): Promise<unknown> {
-    if (!this.supportsControl) return Promise.reject(new Error('Update the Beluga app on your phone to use it from the Mac'));
-    if (!this.control?.allowed) return Promise.reject(new Error('This phone hasn’t allowed its Mac to use it'));
+    if (!this.supportsControl) return Promise.reject(new Error(`Update the Beluga app on your phone to use it from ${THE_COMPUTER}`));
+    if (!this.control?.allowed) return Promise.reject(new Error(`This phone hasn’t allowed ${YOUR_COMPUTER} to use it`));
     const id = ++this.reqId;
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => {
@@ -368,7 +369,7 @@ class PhoneLink implements PhoneLinkHandle {
       if (frame.t !== 'hello') return;
       clearTimeout(this.helloTimer);
       // Too new for this Mac, or older than it still answers: say so rather than misbehave.
-      if (frame.v.major > COMPANION_PROTO.major) return this.close(COMPANION_CLOSE.version, 'Update Beluga on your Mac');
+      if (frame.v.major > COMPANION_PROTO.major) return this.close(COMPANION_CLOSE.version, `Update Beluga on ${YOUR_COMPUTER}`);
       if (frame.v.major < COMPANION_MIN.major) return this.close(COMPANION_CLOSE.version, 'Update the Beluga app');
       this.hello = frame;
       const state = this.host.state();
@@ -614,8 +615,8 @@ export class CompanionHost {
     clearInterval(this.heldTimer);
     this.awake.release();
     this.control.stop();
-    await this.pairing.cancel('Beluga on your Mac is shutting down');
-    for (const link of [...this.links]) link.close(COMPANION_CLOSE.quiet, 'Beluga on your Mac is shutting down');
+    await this.pairing.cancel(`Beluga on ${YOUR_COMPUTER} is shutting down`);
+    for (const link of [...this.links]) link.close(COMPANION_CLOSE.quiet, `Beluga on ${YOUR_COMPUTER} is shutting down`);
     await this.shutdownNode();
   }
 
@@ -678,7 +679,7 @@ export class CompanionHost {
   }
 
   /** Remove a phone: its certificate goes, its link drops now, and its key is refused from then on. */
-  removeDevice(id: string, reason = 'This phone was removed on your Mac'): boolean {
+  removeDevice(id: string, reason = `This phone was removed on ${YOUR_COMPUTER}`): boolean {
     const gone = this.opts.devices.remove(id);
     for (const link of [...this.links]) if (link.deviceId === id) link.close(COMPANION_CLOSE.removed, reason);
     this.control.forget(id);
@@ -780,7 +781,7 @@ export class CompanionHost {
     // Its channel doesn't exist yet; any but the room's links the photos the same way.
     const text = await this.withFiles(caller, words, files, 'ws:new');
     const id = await this.must(caller, 'workspaces.startWorktree', [project, text, { quiet: true, ...(plan ? { plan: true } : {}), ...(agent ? { agent } : {}) }]);
-    if (typeof id !== 'string') throw new Error('Your Mac couldn’t make the worktree');
+    if (typeof id !== 'string') throw new Error(`${upFirst(YOUR_COMPUTER)} couldn’t make the worktree`);
     const channel = `ws:${id}`;
     this.phoneRuns.set(channel, false);
     return { topic: convTopic(channel) ?? `conv:${channel}` };
@@ -825,7 +826,7 @@ export class CompanionHost {
   /** The calling phone signs out: its certificate goes (never another phone's), then its link closes. */
   signOut(caller: string): { signedOut: true } {
     const id = this.deviceOf(caller);
-    if (!id) throw new Error('Only a phone can sign itself out; remove phones on the Mac');
+    if (!id) throw new Error(`Only a phone can sign itself out; remove phones on ${THE_COMPUTER}`);
     // After the answer has gone out.
     const t = setTimeout(() => {
       this.removeDevice(id, 'Signed out');
@@ -916,7 +917,7 @@ export class CompanionHost {
 
   /** A call from a phone: only what the allowlist says it may, then exactly as a screen's call. */
   async phoneCall(link: PhoneLink, method: string, args: readonly unknown[]): Promise<CallOutcome> {
-    if (!phoneMay(method)) return { ok: false, error: `${method} is only on your Mac` };
+    if (!phoneMay(method)) return { ok: false, error: `${method} is only on ${YOUR_COMPUTER}` };
     // A conversation asked from the phone: tell it when its answer is done.
     if (method === 'session.submit') {
       const channel = (args[1] as { channel?: unknown } | null | undefined)?.channel;
@@ -972,7 +973,7 @@ export class CompanionHost {
   helloed(link: PhoneLink, app: string, via?: { path: LinkPath; tried: readonly DialAttempt[] }): void {
     // How it came, in words for Settings › Phone (kept with the device until its next link).
     const path = via?.path ?? (link.overRelay ? 'relay' : undefined);
-    const note = path ? pathNote(path, via?.tried ?? []) : undefined;
+    const note = path ? pathNote(path, via?.tried ?? [], THIS_COMPUTER) : undefined;
     this.opts.devices.update(link.deviceId, { lastSeen: Date.now(), app: app.slice(0, 40), ...(path ? { path } : {}), ...(note ? { note } : {}) });
     this.publish();
   }

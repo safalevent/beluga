@@ -11,6 +11,7 @@ import type { AcpExtension } from './extension.js';
 import { endGroup, groupOf, ownGroups } from './group.js';
 import type { AcpAgentSpec, AcpConnect, AcpConnection } from './spec.js';
 import { acpWire } from './wire.js';
+import { COMPUTER_WORD } from '../../../shared/assistant.js';
 
 const STDERR_KEEP = 40;
 
@@ -63,7 +64,7 @@ export function spawnAcp(spec: AcpAgentSpec, hooks: Pick<AcpExtension, 'afterLoo
   const start = startAcp(spec, hooks);
   return async (opts) => {
     const command = opts.bin ?? findAcpCommand(spec, opts.env ?? process.env);
-    if (!command) throw new Error(spec.missingWords(process.platform === 'darwin' ? 'Mac' : 'computer'));
+    if (!command) throw new Error(spec.missingWords(COMPUTER_WORD));
     if (older.has(command)) return start(command, [], opts);
     const newer = (await hooks.launch?.().catch(() => undefined)) ?? [];
     if (!newer.length) return start(command, [], opts);

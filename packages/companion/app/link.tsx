@@ -1,3 +1,4 @@
+import { useComputerWords } from '../lib/hooks';
 import { useFocusEffect } from 'expo-router';
 import { Cable, CircleCheck, Download, Hand, Monitor, ShieldAlert, ShieldCheck } from 'lucide-react-native';
 import { useCallback, useEffect, useState } from 'react';
@@ -15,6 +16,7 @@ import { accessibilityOn, addonInstalled, downloadLink, onAccessibilityChange, o
  * Once it's installed, what's left is turning it on.
  */
 export default function Link() {
+  const w = useComputerWords();
   const { scrolled, onScroll } = useScrolled();
   const insets = useSafeAreaInsets();
   const [installed, setInstalled] = useState(addonInstalled());
@@ -47,7 +49,7 @@ export default function Link() {
             {on ? <Pill label="On" tone="mint" Icon={CircleCheck} /> : installed ? <Pill label="Installed, not on yet" tone="butter" /> : <Pill label="Not installed" tone="plain" />}
           </View>
           <T v="body" style={{ paddingHorizontal: 6 }}>
-            Beluga Link lets your agent on your Mac look at this phone and tap, type and open apps when you ask it to. You only need it for that: everything else in Beluga works without it.
+            Beluga Link lets your agent on {w.your} look at this phone and tap, type and open apps when you ask it to. You only need it for that: everything else in Beluga works without it.
           </T>
 
           {section('Why it’s a separate app')}
@@ -57,7 +59,7 @@ export default function Link() {
 
           {on ? (
             <Card>
-              <Row first Icon={CircleCheck} tone="mint" label="Beluga Link is on" sub="Your Mac can use this phone when you allow it" chevron={false} />
+              <Row first Icon={CircleCheck} tone="mint" label="Beluga Link is on" sub={`${w.Your} can use this phone when you allow it`} chevron={false} />
             </Card>
           ) : installed ? (
             <>
@@ -65,7 +67,7 @@ export default function Link() {
               <Card>
                 <Row first Icon={ShieldCheck} tone="peach" label="Turn on Beluga Link" sub="Android › Accessibility › Beluga Link" onPress={openAccessibilitySettings} />
               </Card>
-              {note('If Android says the setting is restricted, open Settings › Apps › Beluga Link, tap ⋮ and Allow restricted settings, then turn it on. Installed from your Mac, Link is turned on for you and this doesn’t come up.')}
+              {note(`If Android says the setting is restricted, open Settings › Apps › Beluga Link, tap ⋮ and Allow restricted settings, then turn it on. Installed from ${w.your}, Link is turned on for you and this doesn’t come up.`)}
             </>
           ) : (
             <>
@@ -80,18 +82,18 @@ export default function Link() {
                   chevron={false}
                 />
               </Card>
-              {note('That’s Play Protect being careful with every downloaded app that asks for Accessibility, not a problem with Link. Installing it from your Mac goes around it.')}
+              {note(`That’s Play Protect being careful with every downloaded app that asks for Accessibility, not a problem with Link. Installing it from ${w.your} goes around it.`)}
 
-              {section('Install it from your Mac (easiest)')}
+              {section(`Install it from ${w.your} (easiest)`)}
               <Card>
-                <Row first Icon={Cable} tone="sky" label="1. Connect it to your Mac" sub="With a USB cable" chevron={false} />
-                <Row Icon={Monitor} tone="sky" label="2. Set up Beluga Link on the Mac" sub="Settings › Phone" chevron={false} />
+                <Row first Icon={Cable} tone="sky" label={`1. Connect it to ${w.your}`} sub="With a USB cable" chevron={false} />
+                <Row Icon={Monitor} tone="sky" label={`2. Set up Beluga Link on ${w.the}`} sub="Settings › Phone" chevron={false} />
                 <Row Icon={Hand} tone="sky" label="3. Tap Allow if the phone asks" sub="“Allow USB debugging?”" chevron={false} />
               </Card>
-              {note('Or ask your agent on your Mac: “set up Beluga Link on my phone”. Your Mac installs Link and turns it on, with nothing else to do here. It needs USB debugging on; Settings › Phone on your Mac shows how if it’s off.')}
+              {note(`Or ask your agent on ${w.your}: “set up Beluga Link on my phone”. ${w.Your} installs Link and turns it on, with nothing else to do here. It needs USB debugging on; Settings › Phone on ${w.your} shows how if it’s off.`)}
 
               {section('Or download it yourself')}
-              {note('Download it, open it from your notifications and tap Install. If Android blocks it, use your Mac instead. Then come back here to turn it on.')}
+              {note(`Download it, open it from your notifications and tap Install. If Android blocks it, use ${w.your} instead. Then come back here to turn it on.`)}
               <Button label="Download Beluga Link" Icon={Download} quiet onPress={downloadLink} />
             </>
           )}

@@ -322,12 +322,15 @@ export class MainSync {
     if (outcome.kind === 'updated') this.deps.toast(`${outcome.branch} updated on its own${outcome.commits ? ` (${plural(outcome.commits, 'new commit')})` : ''}`, 'success');
   }
 
-  /** "Update main": fetch and fast-forward the default branch. Anything else comes back to decide about. */
-  update(projectId: string): Promise<sync.UpdateOutcome> {
-    return this.alone(projectId, () => this.doUpdate(projectId));
+  /**
+   * "Update main": fetch and fast-forward the default branch. Anything else comes back to decide about.
+   * `quiet`: no toast (the caller says how it went, as Merge into main does).
+   */
+  update(projectId: string, opts: { readonly quiet?: boolean } = {}): Promise<sync.UpdateOutcome> {
+    return this.alone(projectId, () => this.doUpdate(projectId, '', opts.quiet));
   }
 
-  private async doUpdate(projectId: string, extra = ''): Promise<sync.UpdateOutcome> {
+  private async doUpdate(projectId: string, extra = '', quiet = false): Promise<sync.UpdateOutcome> {
     const project = this.project(projectId);
     this.deps.manager.setFetchState(projectId, { fetching: true });
     this.deps.publish();
@@ -337,7 +340,7 @@ export class MainSync {
     // Plastic: where main stands now (at head after an update, unless someone checked in meanwhile).
     if (onPlastic(project)) await this.askPlastic(project, { quiet: true });
     else await this.deps.refresh();
-    this.report(outcome, extra);
+    if (!quiet) this.report(outcome, extra);
     return outcome;
   }
 

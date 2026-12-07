@@ -61,7 +61,7 @@ export type UiToWorklet =
    * `gen`: which open this is; the link's phases carry it back, so a late `closed` from a link
    * already replaced isn't taken for the new one's (BLG-105).
    */
-  | { readonly op: 'open'; readonly pairing: Pairing; readonly secret: DeviceSecret; readonly hello: string; readonly hints?: LinkHints; readonly gen?: number }
+  | { readonly op: 'open'; readonly pairing: Pairing; readonly secret: DeviceSecret; readonly hello: string; readonly hints?: LinkHints; readonly gen?: number; /** What the computer is called (Mac, PC, Linux): its link's errors say it. */ readonly computer?: string }
   /** One PhoneFrame, already JSON. */
   | { readonly op: 'frame'; readonly json: string }
   /** Close the stream and destroy the DHT node (no UDP, no keepalives). */

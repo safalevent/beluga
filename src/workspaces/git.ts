@@ -327,10 +327,16 @@ async function landedIn(dir: string, head: string, into: string): Promise<boolea
   return landed;
 }
 
-/** Whether a branch ahead of `base` has already landed in it, or in what it tracks. `tip`: the branch (HEAD: the checkout's). */
+/**
+ * Whether a branch ahead of `base` has already landed in it, in what it tracks, or (a remote base like
+ * origin/main) in its own branch here: merged into main in the main folder and not pushed yet.
+ * `tip`: the branch (HEAD: the checkout's).
+ */
 async function hasLanded(dir: string, base: string, tip = 'HEAD'): Promise<boolean> {
   const sha = (ref: string): Promise<string | undefined> => tryGit(dir, ['rev-parse', '--verify', '--quiet', `${ref}^{commit}`]).then((s) => s?.trim() || undefined);
-  const [head, ...intos] = await Promise.all([tip, base, `${base}@{upstream}`].map(sha));
+  const here = base.includes('/') ? `refs/heads/${base.slice(base.indexOf('/') + 1)}` : undefined;
+  const local = here && (await sha(`refs/remotes/${base}`)) ? [here] : [];
+  const [head, ...intos] = await Promise.all([tip, base, `${base}@{upstream}`, ...local].map(sha));
   if (!head) return false;
   for (const into of new Set(intos)) if (into && (await landedIn(dir, head, into))) return true;
   return false;

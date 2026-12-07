@@ -161,7 +161,7 @@ export function scribingWords(call: CallView, scribing: { readonly writers: Read
     if (!p) continue;
     byModel.set(model, [...(byModel.get(model) ?? []), p.me ? 'yours' : `${p.name}’s`]);
   }
-  const who = [...byModel].map(([model, names]) => `${VOICE_MODELS[model].label} on ${names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)} Macs` : `${names[0]} Mac`}`);
+  const who = [...byModel].map(([model, names]) => `${VOICE_MODELS[model].label} on ${names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)} computers` : `${names[0]} computer`}`);
   const lang = scribing.language ? `in ${languageName(scribing.language)}` : 'the language is settled once a few phrases were heard';
   return [...who, lang].join(' · ');
 }
@@ -207,7 +207,7 @@ export function CallStrip({ id }: { id: string }) {
     return (
       <div className={cx(c.strip, c.stripIn)} role="region" aria-label="Call">
         <span className={c.liveDot} aria-hidden="true" />
-        <span className={c.stripTime}>{alone ? 'Ringing…' : callLength(now - call.startedAt)}</span>
+        <span className={c.stripTime}>{alone ? (call.reach === 'calling' ? 'Calling…' : 'Ringing…') : callLength(now - call.startedAt)}</span>
         <People call={call} />
         <span className={c.stripNote}>{alone ? 'Waiting for them to pick up' : talking ? `${talking.name} is talking` : sharer ? (sharer.me ? 'You’re sharing your screen' : `${sharer.name} is sharing`) : ''}</span>
         <span className={c.grow} />

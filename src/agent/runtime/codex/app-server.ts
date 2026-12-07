@@ -6,6 +6,7 @@ import type { RunProcess } from '../../types.js';
 import { endProcess, keepLines, niceForWorktree } from '../claude/claude-process.js';
 import { type FolderReader, isMiseBinary, miseWhich, nodeGlobalBinDirs } from '../version-managers.js';
 import { CodexRpc } from './rpc.js';
+import { THIS_COMPUTER } from '../../../shared/assistant.js';
 
 /** `codex app-server` for one run (or one side call): its JSON-RPC and its process. */
 export interface CodexConnection {
@@ -104,7 +105,7 @@ export const appServerArgs = (extra: readonly string[] = []): string[] => [...ex
 /** Spawn `codex app-server` and shake hands. */
 export const spawnAppServer: CodexConnect = async ({ cwd, env, bin, args }) => {
   const command = bin ?? findCodex(env ?? process.env);
-  if (!command) throw new Error(`Codex isn’t installed on this ${process.platform === 'darwin' ? 'Mac' : 'computer'}. Install the Codex app or \`npm i -g @openai/codex\`, then try again.`);
+  if (!command) throw new Error(`Codex isn’t installed on ${THIS_COMPUTER}. Install the Codex app or \`npm i -g @openai/codex\`, then try again.`);
   const how = codexCommand(await codexExecutable(command, { cwd, env: env ?? process.env }), appServerArgs(args));
   const child = spawn(how.command, [...how.args], { cwd, env: { ...(env ?? process.env) }, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true, shell: how.shell });
   const lines: string[] = [];

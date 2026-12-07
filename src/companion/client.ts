@@ -236,7 +236,7 @@ export class PairRefused extends Error {
   }
 }
 
-const NOT_FOUND = 'Your Mac isn’t answering that pairing. Check the code, or start a new one on your Mac (they work for 10 minutes).';
+const NOT_FOUND = 'Your computer isn’t answering that pairing. Check the code, or start a new one on your computer (they work for 10 minutes).';
 
 /**
  * Pair with your Mac: find it by the pairing's secret (or code), prove we hold it, show the
@@ -269,7 +269,7 @@ export async function pairDevice(node: DhtNode, ticket: DeviceTicket | string, d
       sock.close(1000);
     };
     // Long enough to find the Mac and for you to click Pair (the pairing itself lasts 10 minutes).
-    const timer = setTimeout(() => settle(() => reject(new Error(fp ? 'Nobody clicked Pair on the Mac in time' : NOT_FOUND))), opts.timeoutMs ?? 10 * 60_000);
+    const timer = setTimeout(() => settle(() => reject(new Error(fp ? 'Nobody clicked Pair on the computer in time' : NOT_FOUND))), opts.timeoutMs ?? 10 * 60_000);
     const send = (msg: DevicePair): void => sock.send(JSON.stringify(msg));
     {
       const hh = stream.handshakeHash;
@@ -280,7 +280,7 @@ export async function pairDevice(node: DhtNode, ticket: DeviceTicket | string, d
     sock.on('text', (text) => {
       const msg = parseDevicePair(text);
       const hh = stream.handshakeHash;
-      if (!msg || !hh) return settle(() => reject(new Error('Your Mac answered something this app doesn’t understand: update it')));
+      if (!msg || !hh) return settle(() => reject(new Error('Your computer answered something this app doesn’t understand: update it')));
       if (msg.t === 'dev_refused') return settle(() => reject(new PairRefused(msg.reason, msg.why)));
       if (msg.t === 'dev_wait') {
         fp = fingerprint(hh, link.publicKey, target);
@@ -289,17 +289,17 @@ export async function pairDevice(node: DhtNode, ticket: DeviceTicket | string, d
         opts.onWait?.(fp);
         return;
       }
-      if (msg.t !== 'dev_ok') return settle(() => reject(new Error('Unexpected answer from your Mac')));
+      if (msg.t !== 'dev_ok') return settle(() => reject(new Error('Unexpected answer from your computer')));
       const { mac, ...about } = msg;
-      if (!checkDevProof(secrets.auth, 'mac', hh, canonical(about), mac)) return settle(() => reject(new Error('Your Mac couldn’t prove it made that pairing')));
+      if (!checkDevProof(secrets.auth, 'mac', hh, canonical(about), mac)) return settle(() => reject(new Error('Your computer couldn’t prove it made that pairing')));
       const c = msg.cert;
       if (!verifyCert(c) || c.link !== hex(link.publicKey) || c.device !== hex(device.keys.device.publicKey) || c.box !== hex(device.keys.box.publicKey)) {
-        return settle(() => reject(new Error('The certificate from your Mac doesn’t check out')));
+        return settle(() => reject(new Error('The certificate from your computer doesn’t check out')));
       }
       const relay = msg.relay ?? dialed.relay;
       settle(() => resolve({ cert: c, address: msg.address, macName: msg.macName, fingerprint: fp, path: dialed.path, ...(relay ? { relay } : {}) }));
     });
-    sock.on('close', () => settle(() => reject(new Error(fp ? 'The pairing was closed on your Mac' : NOT_FOUND))));
+    sock.on('close', () => settle(() => reject(new Error(fp ? 'The pairing was closed on your computer' : NOT_FOUND))));
   });
 }
 
@@ -352,10 +352,15 @@ export interface CompanionClientOptions {
   readonly timeoutMs?: number;
   /** The relay and what worked last time (dial.ts). */
   readonly hints?: DialHints;
+  /** What the computer is called (Mac, PC, Linux), for its errors ("Your PC isn’t answering"). Unknown: "computer". */
+  readonly computer?: string;
 }
 
 /** One link to your Mac, open while you look. */
 export class CompanionClient extends Emitter<ClientEvents> {
+  /** "your Mac", "Your PC": the computer in its errors. */
+  private readonly your: string;
+  private readonly Your: string;
   welcome?: Welcome;
   /** How the open link came, and what was tried (also sent to the Mac in hello). */
   path?: import('./protocol.js').LinkPath;
@@ -372,6 +377,8 @@ export class CompanionClient extends Emitter<ClientEvents> {
 
   constructor(private readonly opts: CompanionClientOptions) {
     super();
+    this.your = `your ${opts.computer ?? 'computer'}`;
+    this.Your = `Your ${opts.computer ?? 'computer'}`;
     this.topics = [...(opts.topics ?? ['home'])];
   }
 
@@ -386,7 +393,7 @@ export class CompanionClient extends Emitter<ClientEvents> {
     const attempt = ++this.dialing;
     const target = b4a.from(this.opts.address, 'hex');
     const hints = this.opts.hints ?? {};
-    const dialed = await dialMac({ node: this.opts.node, target, keyPair: this.opts.link, relays: hints.relays ?? [], ...dialOpts(hints) });
+    const dialed = await dialMac({ node: this.opts.node, target, keyPair: this.opts.link, relays: hints.relays ?? [], ...(this.opts.computer ? { computer: `your ${this.opts.computer}` } : {}), ...dialOpts(hints) });
     if (attempt !== this.dialing) {
       dialed.stream.destroy();
       throw new Error('Superseded by a newer connect');
@@ -402,14 +409,14 @@ export class CompanionClient extends Emitter<ClientEvents> {
       const timer = setTimeout(() => {
         if (!settled) {
           settled = true;
-          reject(new Error('Your Mac isn’t answering (asleep, or offline)'));
+          reject(new Error(`${this.Your} isn’t answering (asleep, or offline)`));
           sock.terminate();
         }
       }, this.opts.timeoutMs ?? 20_000);
       {
         if (!sameBytes(stream.remotePublicKey, target)) {
           sock.terminate();
-          return reject(new Error('Reached something that isn’t your Mac'));
+          return reject(new Error(`Reached something that isn’t ${this.your}`));
         }
         this.heard = Date.now();
         this.send({ t: 'hello', v: { ...COMPANION_PROTO }, app: this.opts.app.slice(0, 40), platform: this.opts.platform, topics: this.topics, via: { path: dialed.path, tried: dialed.tried.slice(-8) } });
@@ -426,7 +433,7 @@ export class CompanionClient extends Emitter<ClientEvents> {
             if (!settled) {
               settled = true;
               clearTimeout(timer);
-              reject(new Error(f.v.major > COMPANION_PROTO.major ? 'Update the Beluga app' : 'Update Beluga on your Mac'));
+              reject(new Error(f.v.major > COMPANION_PROTO.major ? 'Update the Beluga app' : `Update Beluga on ${this.your}`));
             }
             return;
           }
@@ -443,12 +450,12 @@ export class CompanionClient extends Emitter<ClientEvents> {
       });
       sock.on('close', (code, reason) => {
         clearInterval(this.beat);
-        for (const c of this.calls.values()) c.reject(new Error('The link to your Mac closed'));
+        for (const c of this.calls.values()) c.reject(new Error(`The link to ${this.your} closed`));
         this.calls.clear();
         if (!settled) {
           settled = true;
           clearTimeout(timer);
-          reject(new Error(reason || (code === 1006 ? 'Your Mac isn’t answering (asleep, or offline)' : 'Your Mac closed the link')));
+          reject(new Error(reason || (code === 1006 ? `${this.Your} isn’t answering (asleep, or offline)` : `${this.Your} closed the link`)));
         }
         if (this.sock === sock) this.sock = undefined;
         this.emit('close', code, reason);
@@ -466,7 +473,7 @@ export class CompanionClient extends Emitter<ClientEvents> {
   call(method: string, args: readonly unknown[] = []): Promise<unknown> {
     const id = this.nextId++;
     return new Promise((resolve, reject) => {
-      if (!this.connected) return reject(new Error('Not linked to your Mac'));
+      if (!this.connected) return reject(new Error(`Not linked to ${this.your}`));
       this.calls.set(id, { resolve, reject });
       this.send({ t: 'call', id, method, args: [...args] });
     });
@@ -476,7 +483,7 @@ export class CompanionClient extends Emitter<ClientEvents> {
   get(ref: string, variant: 'thumb' | 'full' | 'text', off = 0): Promise<Chunk> {
     const id = this.nextId++;
     return new Promise((resolve, reject) => {
-      if (!this.connected) return reject(new Error('Not linked to your Mac'));
+      if (!this.connected) return reject(new Error(`Not linked to ${this.your}`));
       this.calls.set(id, { resolve: () => reject(new Error('No file came')), reject, chunk: resolve });
       this.send({ t: 'get', id, ref: ref as `out:${string}`, variant, off });
     });
@@ -505,12 +512,12 @@ export class CompanionClient extends Emitter<ClientEvents> {
       const piece = bytes.subarray(off, off + COMPANION_PIECE);
       const eof = off + piece.length >= bytes.length;
       const value = (await new Promise<unknown>((resolve, reject) => {
-        if (!this.connected) return reject(new Error('Not linked to your Mac'));
+        if (!this.connected) return reject(new Error(`Not linked to ${this.your}`));
         this.calls.set(id, { resolve, reject });
         this.send({ t: 'put', id, name: name.slice(0, 200) || 'file', mime: mime.slice(0, 100), size: bytes.length, off, b64: b4a.toString(piece, 'base64'), eof });
       })) as { ref?: string } | undefined;
       if (eof) {
-        if (!value?.ref) throw new Error('Your Mac didn’t take the file');
+        if (!value?.ref) throw new Error(`${this.Your} didn’t take the file`);
         return value.ref;
       }
     }

@@ -483,10 +483,10 @@ describe('launching, the state and the API', () => {
 
   it('runs in the daemon only; the demo only with a folder of its own', () => {
     const session = {};
-    expect(() => claudeCodeOf(session)).toThrow(/Mac/);
+    expect(() => claudeCodeOf(session)).toThrow(/desktop app/);
     const store = new Store(initialState('room'));
     launchClaudeCode({ session, store, demo: true })();
-    expect(() => claudeCodeOf(session)).toThrow(/Mac/);
+    expect(() => claudeCodeOf(session)).toThrow(/desktop app/);
     const home = mkdtempSync(path.join(os.tmpdir(), 'klaud-claude-launch-'));
     const prev = process.env.BELUGA_CLAUDE_HOME;
     process.env.BELUGA_CLAUDE_HOME = home;

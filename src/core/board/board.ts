@@ -111,6 +111,8 @@ export interface NewIssue {
   readonly agent?: AgentRef;
   /** Only you see it (BLG-501); a private parent's sub-tasks are private whatever this says. */
   readonly private?: boolean;
+  /** The number it would like (its tracker's: ENG-12 → 12): taken when no task has or had that key on its board, else the next. */
+  readonly number?: number;
 }
 
 /** What Claude wrote for a task made from a description (agent/task-drafter.ts). */
@@ -351,7 +353,8 @@ export class Board {
     const stage = inStage && stageField(inStage, stages);
     const blockers = (input.blockedBy ?? []).map((ref) => this.need(ref).id);
     const at = this.now();
-    const number = project.next;
+    const wanted = input.number && Number.isInteger(input.number) && input.number > 0 ? `${project.prefix}-${input.number}` : undefined;
+    const number = wanted && !this.issues.some((i) => i.key === wanted || (i.aliases ?? []).includes(wanted)) ? input.number! : project.next;
 
     const brief = Object.fromEntries(
       BRIEF_SECTIONS.flatMap((s) => {
@@ -395,7 +398,7 @@ export class Board {
       ...(isOpen(status) ? {} : { closedAt: at }),
       origin,
     };
-    this.projects = { ...this.projects, [boardId]: { ...project, next: number + 1 } };
+    this.projects = { ...this.projects, [boardId]: { ...project, next: Math.max(project.next, number + 1) } };
     this.issues = [...this.issues, issue];
     this.deps.store.dispatch({ type: 'board_meta', projects: this.projects, autoTasks: this.autoTasks });
     this.deps.store.dispatch({ type: 'board_issue', issue });
@@ -1125,6 +1128,16 @@ export class Board {
     const issue = this.need(ref);
     const key = `${this.projectFor(boardOf(issue)).prefix}-${number}`;
     return this.issues.find((i) => i.id !== issue.id && i.key === key);
+  }
+
+  /**
+   * Whether `number` on `ref`'s board names no other task: none has that key now, and none had it
+   * before (its aliases). A key once said in a chat or a commit then never comes to mean another task.
+   */
+  numberFree(ref: string, number: number): boolean {
+    const issue = this.need(ref);
+    const key = `${this.projectFor(boardOf(issue)).prefix}-${number}`;
+    return !this.issues.some((i) => i.id !== issue.id && (i.key === key || (i.aliases ?? []).includes(key)));
   }
 
   /** The number past every one in use on `ref`'s board. */

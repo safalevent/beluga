@@ -39,12 +39,16 @@ export class Assembly {
   got = 0;
   size: number | undefined;
 
-  constructor(private readonly max = MAX_FULL_BYTES) {}
+  /** `your`: the computer it comes from, in a sentence ("your Mac", "your PC"). */
+  constructor(
+    private readonly max = MAX_FULL_BYTES,
+    private readonly your = 'your computer',
+  ) {}
 
   /** A piece came: what now. */
   add(c: ChunkIn): Step {
     if (c.off !== this.got) return { t: 'fail', error: 'The pieces came out of order. Try again.' };
-    if (c.size > this.max) return { t: 'fail', error: `Too big for the phone (${Math.round(c.size / 1024 / 1024)} MB). Open it on your Mac.` };
+    if (c.size > this.max) return { t: 'fail', error: `Too big for the phone (${Math.round(c.size / 1024 / 1024)} MB). Open it on ${this.your}.` };
     this.size = c.size;
     const n = b64Bytes(c.b64);
     this.got += n;

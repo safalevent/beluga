@@ -40,8 +40,8 @@ describe('the revenuecat.* API', () => {
 
   it('says plainly where there is no daemon to run it', async () => {
     const { session } = setup();
-    expect(() => revenueCatOf(session)).toThrow(/Beluga app for Mac/);
-    await expect(HANDLERS['revenuecat.connect'](session, ...parseArgs('revenuecat.connect', ['p1', KEY]))).rejects.toThrow(/Beluga app for Mac/);
+    expect(() => revenueCatOf(session)).toThrow(/Beluga desktop app/);
+    await expect(HANDLERS['revenuecat.connect'](session, ...parseArgs('revenuecat.connect', ['p1', KEY]))).rejects.toThrow(/Beluga desktop app/);
   });
 
   it('connects, chooses apps, refreshes and disconnects without ever returning the key', async () => {

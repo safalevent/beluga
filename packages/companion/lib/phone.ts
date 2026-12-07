@@ -70,7 +70,7 @@ export function controlState(): PhoneControlState {
 
 /** Run one op the Mac asked for (a `req`), returning its result (throws with a message on failure). */
 export async function runOp(op: PhoneOp, args: Record<string, unknown>): Promise<unknown> {
-  if (!phoneAllowed()) throw new Error('This phone hasn’t allowed its Mac to use it');
+  if (!phoneAllowed()) throw new Error('This phone hasn’t allowed its computer to use it');
   // Video (`mirror`) is Android's screen capture, asked of the user on the phone; a proof (`proof`) and a
   // settings screen for the person (`open {settings}`) don't act on the screen: no Accessibility needed.
   const free = op === 'info' || op === 'apps' || op === 'mirror' || op === 'proof' || (op === 'open' && typeof args.settings === 'string');
@@ -78,8 +78,8 @@ export async function runOp(op: PhoneOp, args: Record<string, unknown>): Promise
   return phoneControl.perform(op, args);
 }
 
-/** The "Your Mac is using this phone" notification while a run is acting (with Stop). */
-export function controlNote(on: boolean, text = 'Your Mac is using this phone'): void {
+/** The "Your agent can act on this phone" notification while a run is acting (with Stop). */
+export function controlNote(on: boolean, text = 'Your computer is using this phone'): void {
   if (!phoneControlAvailable()) return;
   if (on) phoneControl.startControlNote(text);
   else phoneControl.stopControlNote();

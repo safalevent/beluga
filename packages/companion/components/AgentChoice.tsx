@@ -1,3 +1,4 @@
+import { useComputerWords } from '../lib/hooks';
 import { Check, ChevronDown, Sparkles } from 'lucide-react-native';
 import { useMemo, useState } from 'react';
 import { ScrollView, View } from 'react-native';
@@ -22,6 +23,7 @@ const valueOf = (a: PickedAgent | undefined): string => (a ? `${a.runtime}:${a.m
  * Tapping it opens the list in place, under the chip; a pick closes it.
  */
 export function AgentChoice({ value, onChange }: { readonly value: PickedAgent | undefined; readonly onChange: (a: PickedAgent | undefined) => void }) {
+  const w = useComputerWords();
   const [open, setOpen] = useState(false);
   // Read when the list opens: the newest picker the Mac sent (lib/agent-picks.ts).
   const picks = useMemo(() => agentPicks(), [open]);
@@ -51,13 +53,13 @@ export function AgentChoice({ value, onChange }: { readonly value: PickedAgent |
       {open ? (
         <Animated.View entering={FadeIn.duration(160)} exiting={FadeOut.duration(120)} style={{ width: '100%' }}>
           <ScrollView style={{ maxHeight: 260 }} contentContainerStyle={{ paddingVertical: 4 }} nestedScrollEnabled>
-            <Row label="Your agent" sub="Your default, as on your Mac" mark={picks.defaultRuntime} on={!on} onPress={() => pick('')} />
+            <Row label="Your agent" sub={`Your default, as on ${w.your}`} mark={picks.defaultRuntime} on={!on} onPress={() => pick('')} />
             {picks.options.map((o) => (
               <Row key={o.value} label={o.label} mark={o.runtime} on={o.value === on} disabled={o.disabled} {...(o.why ? { sub: o.why } : {})} onPress={() => pick(o.value)} />
             ))}
             {!picks.options.length ? (
               <T v="caption" style={{ paddingHorizontal: 10, paddingTop: 4 }}>
-                Your Mac’s other agents show here once it has said which it runs.
+                {w.Your}’s other agents show here once it has said which it runs.
               </T>
             ) : null}
           </ScrollView>

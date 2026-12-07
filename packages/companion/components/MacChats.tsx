@@ -2,7 +2,7 @@ import { router } from 'expo-router';
 import { Check, Laptop, Plus, Trash2, X } from 'lucide-react-native';
 import { useState } from 'react';
 import { ScrollView, View } from 'react-native';
-import { useView } from '../lib/hooks';
+import { useView, useComputerWords } from '../lib/hooks';
 import { calls } from '../lib/link/calls';
 import type { ConvSummary, HomeView, Topic } from '../lib/link/protocol';
 import { store } from '../lib/store';
@@ -39,12 +39,13 @@ export function deleteMacChat(topic: Topic, after?: () => void): void {
 
 /** "Delete this chat?": one rose row, as everything that can't be undone asks first. */
 export function DeleteMacChat({ topic, title, onClose, after }: { readonly topic: Topic | undefined; readonly title?: string | undefined; readonly onClose: () => void; readonly after?: (() => void) | undefined }) {
+  const w = useComputerWords();
   return (
     <Options
       visible={Boolean(topic)}
       onClose={onClose}
       title="This can’t be undone"
-      options={topic ? [{ Icon: Trash2, label: title ? `Delete “${title}”` : 'Delete this chat', sub: 'Its messages and files go for good, here and on your Mac', tone: 'rose', onPress: () => deleteMacChat(topic, after) }] : []}
+      options={topic ? [{ Icon: Trash2, label: title ? `Delete “${title}”` : 'Delete this chat', sub: `Its messages and files go for good, here and on ${w.your}`, tone: 'rose', onPress: () => deleteMacChat(topic, after) }] : []}
     />
   );
 }
@@ -54,6 +55,7 @@ export function DeleteMacChat({ topic, title, onClose, after }: { readonly topic
  * where a second sheet would come up under it).
  */
 export function MacChatsSheet({ visible, onClose, current, window = false }: { readonly visible: boolean; readonly onClose: () => void; /** The chat on screen now: ticked, and another one replaces it rather than stacks. */ readonly current?: Topic; readonly window?: boolean }) {
+  const w = useComputerWords();
   const home = useView<HomeView>('home');
   const chats = home?.data.macChats ?? [];
   const [deleting, setDeleting] = useState<ConvSummary | undefined>();
@@ -80,9 +82,9 @@ export function MacChatsSheet({ visible, onClose, current, window = false }: { r
           <IconBadge Icon={Laptop} tone="sky" size={32} />
           <View style={{ flex: 1 }}>
             <T v="title" style={{ fontSize: 20 }}>
-              Your Mac’s chats
+              {w.Your}’s chats
             </T>
-            <T v="caption">The same chats as the tabs on your Mac</T>
+            <T v="caption">The same chats as the tabs on {w.your}</T>
           </View>
         </View>
       }
@@ -98,7 +100,7 @@ export function MacChatsSheet({ visible, onClose, current, window = false }: { r
               <T v="body" numberOfLines={1} style={{ fontWeight: '500' }}>
                 Delete “{deleting.title}”
               </T>
-              <T v="caption">Its messages and files go for good, here and on your Mac</T>
+              <T v="caption">Its messages and files go for good, here and on {w.your}</T>
             </View>
           </Press>
           <Press scaleTo={0.98} onPress={() => setDeleting(undefined)} style={{ flexDirection: 'row', alignItems: 'center', gap: 14, paddingVertical: 11, paddingHorizontal: 10, borderRadius: 16 }}>

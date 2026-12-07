@@ -130,13 +130,33 @@ export const HOMEBREW_BINS = ['/opt/homebrew/bin', '/usr/local/bin'] as const;
 const pathDirs = (pathEnv: string, platform: NodeJS.Platform): string[] => pathEnv.split(platform === 'win32' ? ';' : ':').filter(Boolean);
 
 /**
- * The first `name` on `pathEnv` or in Homebrew's folders, as a full path (undefined: none). On
- * Windows a program is found with the endings PATHEXT lists (gh.exe for "gh"), as cmd finds it.
+ * Where Windows installers put programs: the GitHub CLI's own installer (for everyone or one user),
+ * winget's links, scoop's shims and Chocolatey's bin. A daemon started before an install keeps its old
+ * PATH, so gh installed since read as missing and every project showed "Merge to main".
  */
-export function findTool(name: string, pathEnv = process.env.PATH ?? '', exists: (file: string) => boolean = existsSync, platform: NodeJS.Platform = process.platform, pathExt = process.env.PATHEXT): string | undefined {
+export function windowsBins(env: NodeJS.ProcessEnv = process.env): string[] {
+  const join = path.win32.join;
+  const home = env.USERPROFILE;
+  const local = env.LOCALAPPDATA ?? (home ? join(home, 'AppData', 'Local') : undefined);
+  return [
+    join(env.ProgramFiles ?? 'C:\\Program Files', 'GitHub CLI'),
+    env['ProgramFiles(x86)'] ? join(env['ProgramFiles(x86)'], 'GitHub CLI') : undefined,
+    local ? join(local, 'Programs', 'GitHub CLI') : undefined,
+    local ? join(local, 'Microsoft', 'WinGet', 'Links') : undefined,
+    env.SCOOP ? join(env.SCOOP, 'shims') : home ? join(home, 'scoop', 'shims') : undefined,
+    join(env.ProgramData ?? 'C:\\ProgramData', 'chocolatey', 'bin'),
+  ].filter((d): d is string => Boolean(d));
+}
+
+/**
+ * The first `name` on `pathEnv`, else in Homebrew's folders (Windows: its installers' folders), as a full
+ * path (undefined: none). On Windows a program is found with the endings PATHEXT lists (gh.exe for "gh"),
+ * as cmd finds it.
+ */
+export function findTool(name: string, pathEnv = process.env.PATH ?? '', exists: (file: string) => boolean = existsSync, platform: NodeJS.Platform = process.platform, pathExt = process.env.PATHEXT, env: NodeJS.ProcessEnv = process.env): string | undefined {
   const win = platform === 'win32';
   const join = win ? path.win32.join : path.posix.join;
-  const dirs = [...pathDirs(pathEnv, platform), ...(win ? [] : HOMEBREW_BINS)];
+  const dirs = [...pathDirs(pathEnv, platform), ...(win ? windowsBins(env) : HOMEBREW_BINS)];
   const endings = win && !/\.\w+$/.test(name) ? (pathExt || '.COM;.EXE;.BAT;.CMD').split(';').filter(Boolean).map((e: string) => e.toLowerCase()) : [''];
   for (const dir of [...new Set(dirs)]) {
     for (const ending of endings) {
@@ -147,9 +167,9 @@ export function findTool(name: string, pathEnv = process.env.PATH ?? '', exists:
   return undefined;
 }
 
-/** How to run `name`: by its name when it's on PATH, else its full path in Homebrew's folders (else the name, which fails with ENOENT). */
-export function toolCommand(name: string, pathEnv = process.env.PATH ?? '', exists: (file: string) => boolean = existsSync, platform: NodeJS.Platform = process.platform): string {
-  const found = findTool(name, pathEnv, exists, platform);
+/** How to run `name`: by its name when it's on PATH, else its full path in Homebrew's (Windows: installers') folders (else the name, which fails with ENOENT). */
+export function toolCommand(name: string, pathEnv = process.env.PATH ?? '', exists: (file: string) => boolean = existsSync, platform: NodeJS.Platform = process.platform, env: NodeJS.ProcessEnv = process.env): string {
+  const found = findTool(name, pathEnv, exists, platform, env.PATHEXT, env);
   if (!found) return name;
   const win = platform === 'win32';
   // Windows writes PATH's folders with a trailing "\\" or in any letter case: the same folder.

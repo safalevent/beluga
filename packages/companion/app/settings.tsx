@@ -9,7 +9,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Header, Screen, useScrolled } from '../components/Screen';
 import { Card, haptic, Pill, Row, T } from '../components/ui';
 import { appearance, type Choice } from '../lib/appearance';
-import { useLink, useSupports, useView } from '../lib/hooks';
+import { useLink, useSupports, useView, useComputerWords } from '../lib/hooks';
 import { calls } from '../lib/link/calls';
 import type { HomeView } from '../lib/link/protocol';
 import { COMPANION_PROTO } from '../lib/link/protocol';
@@ -37,6 +37,7 @@ import { PRIVACY_NOTICE_URL } from '../../../src/shared/privacy';
 type KeepAwake = NonNullable<HomeView['mac']['keepAwake']>;
 
 export default function Settings() {
+  const w = useComputerWords();
   const { scrolled, onScroll } = useScrolled();
   const insets = useSafeAreaInsets();
   const link = useLink();
@@ -121,7 +122,7 @@ export default function Settings() {
     setAwake(mode);
     void store.call(calls.keepAwake(mode), { queue: false }).catch(() => {
       setAwake(undefined);
-      store.toast({ text: 'Your Mac is away: change this when it’s linked.', tone: 'warn' });
+      store.toast({ text: `${w.Your} is away: change this when it’s linked.`, tone: 'warn' });
     });
   };
   // Usage statistics (BLG-922): the Mac's level, when its build can send them.
@@ -134,7 +135,7 @@ export default function Settings() {
     setShareLevel(level);
     void store.call(calls.telemetry(level), { queue: false }).catch(() => {
       setShareLevel(undefined);
-      store.toast({ text: 'Your Mac is away: change this when it’s linked.', tone: 'warn' });
+      store.toast({ text: `${w.Your} is away: change this when it’s linked.`, tone: 'warn' });
     });
   };
   useEffect(() => {
@@ -160,7 +161,7 @@ export default function Settings() {
       <ScrollView onScroll={onScroll} scrollEventThrottle={32} contentContainerStyle={{ padding: 16, paddingBottom: insets.bottom + 40, gap: 20 }}>
         <Animated.View entering={FadeIn.duration(300)}>
           <Card>
-            <Row first Icon={Monitor} tone="mint" label={link.mac?.name ?? link.pairing?.macName ?? 'Your Mac'} sub={link.mode === 'demo' ? 'Demo Mac' : `Beluga ${link.mac?.version ?? ''}`} right={<Pill label={link.phase === 'open' ? 'Linked' : link.phase === 'asleep' ? 'Asleep' : 'Away'} tone={link.phase === 'open' ? 'mint' : 'sky'} />} />
+            <Row first Icon={Monitor} tone="mint" label={link.mac?.name ?? link.pairing?.macName ?? w.Your} sub={link.mode === 'demo' ? `Demo ${w.Title}` : `Beluga ${link.mac?.version ?? ''}`} right={<Pill label={link.phase === 'open' ? 'Linked' : link.phase === 'asleep' ? 'Asleep' : 'Away'} tone={link.phase === 'open' ? 'mint' : 'sky'} />} />
             <Row
               Icon={Bell}
               tone="butter"
@@ -196,8 +197,8 @@ export default function Settings() {
               <Row
                 Icon={MonitorSmartphone}
                 tone="sky"
-                label="Let your Mac use this phone"
-                sub={control ? 'Your agent on your Mac can look at this phone and tap, type and open apps when you ask' : 'Ask your agent on your Mac to do things here: screenshots, taps, open apps, install a build'}
+                label={`Let ${w.your} use this phone`}
+                sub={control ? `Your agent on ${w.your} can look at this phone and tap, type and open apps when you ask` : `Ask your agent on ${w.your} to do things here: screenshots, taps, open apps, install a build`}
                 right={toggle(control, () => {})}
                 onPress={toggleControl}
                 chevron={false}
@@ -208,7 +209,7 @@ export default function Settings() {
                 Icon={Download}
                 tone="peach"
                 label="Get Beluga Link"
-                sub="The small app your Mac taps and types with. How to install it"
+                sub={`The small app ${w.your} taps and types with. How to install it`}
                 onPress={() => router.push('/link')}
               />
             ) : null}
@@ -237,7 +238,7 @@ export default function Settings() {
                   return;
                 }
                 const r = await store.signOut();
-                if (link.mode === 'bare' && !r.onMac) store.toast({ text: 'Signed out here. Your Mac was away: remove this phone there too (Settings › Phone).', tone: 'warn' });
+                if (link.mode === 'bare' && !r.onMac) store.toast({ text: `Signed out here. ${w.Your} was away: remove this phone there too (Settings › Phone).`, tone: 'warn' });
                 router.replace('/pair');
               }}
               chevron={false}
@@ -289,7 +290,7 @@ export default function Settings() {
             {link.mode !== 'demo' && canKeepAwake ? (
               <View style={{ gap: 8 }}>
                 <T v="eyebrow" style={{ paddingHorizontal: 6 }}>
-                  Keep your Mac awake
+                  Keep {w.your} awake
                 </T>
                 <Segments
                   value={keepAwake}
@@ -301,7 +302,7 @@ export default function Settings() {
                   ]}
                 />
                 <T v="caption" c={color.text3} style={{ paddingHorizontal: 6 }}>
-                  A sleeping Mac can’t be reached or woken from here, so Beluga keeps it from sleeping. Its display still sleeps; closing the lid still sleeps it.
+                  Asleep, {w.your} can’t be reached or woken from here, so Beluga keeps it from sleeping. Its display still sleeps; closing the lid still sleeps it.
                 </T>
               </View>
             ) : null}
@@ -348,8 +349,8 @@ export default function Settings() {
                     first
                     Icon={MoonStar}
                     tone="sky"
-                    label="Mac asleep"
-                    sub="See the phone without its Mac"
+                    label={`${w.Title} asleep`}
+                    sub={`See the phone without its ${w.word}`}
                     right={toggle(asleep, () => {})}
                     chevron={false}
                     onPress={() => {
@@ -408,7 +409,7 @@ export default function Settings() {
             ) : null}
 
             <Card>
-              <Row first Icon={Info} tone="plain" label="About" sub={`App ${appVersion() ?? (Constants.expoConfig?.version ?? '')} · link ${COMPANION_PROTO.major}.${COMPANION_PROTO.minor}${link.mac ? ` · Mac ${link.mac.version}` : ''}`} />
+              <Row first Icon={Info} tone="plain" label="About" sub={`App ${appVersion() ?? (Constants.expoConfig?.version ?? '')} · link ${COMPANION_PROTO.major}.${COMPANION_PROTO.minor}${link.mac ? ` · ${w.Title} ${link.mac.version}` : ''}`} />
             </Card>
           </Animated.View>
         ) : null}
@@ -420,11 +421,12 @@ export default function Settings() {
 
 /** Settings' Voice row: what the microphone does now (it changes on the Voice page). */
 function VoiceRow() {
+  const w = useComputerWords();
   useSupports('voice');
   // Back from the Voice page: what was chosen there.
   const [, again] = useState(0);
   useFocusEffect(useCallback(() => again((n) => n + 1), []));
   const c = voiceChoice();
   const suggested = voiceSetting().preset === 'suggested';
-  return <Row Icon={Mic} tone="peach" label="Voice" sub={`${c.where === 'mac' ? 'On your Mac' : 'On this phone'} · ${VOICE_MODELS[c.model].label}${suggested ? ' (suggested)' : ''}`} onPress={() => router.push('/voice')} />;
+  return <Row Icon={Mic} tone="peach" label="Voice" sub={`${c.where === 'mac' ? `On ${w.your}` : 'On this phone'} · ${VOICE_MODELS[c.model].label}${suggested ? ' (suggested)' : ''}`} onPress={() => router.push('/voice')} />;
 }

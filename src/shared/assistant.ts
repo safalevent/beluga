@@ -30,18 +30,20 @@ export const COMPUTER: ComputerKind = computerHere();
 export const assistantTitleFor = (kind: ComputerKind): string => (kind === 'windows' ? 'Your Windows' : kind === 'linux' ? 'Your Linux' : 'Your Mac');
 export const ASSISTANT_TITLE = assistantTitleFor(COMPUTER);
 
-/** The computer in a sentence: "this Mac", "this PC", "this computer". */
-export const thisComputerFor = (kind: ComputerKind): string => (kind === 'windows' ? 'this PC' : kind === 'linux' ? 'this computer' : 'this Mac');
+/** The computer in a sentence: "this Mac", "this PC", "this Linux" (Beluga is as much at home on each). */
+export const thisComputerFor = (kind: ComputerKind): string => `this ${computerWordFor(kind)}`;
 export const THIS_COMPUTER = thisComputerFor(COMPUTER);
 
-/** The computer's own word, for "your own Mac" or "the PC" (#526): Mac, PC, computer. */
-export const computerWordFor = (kind: ComputerKind): string => (kind === 'windows' ? 'PC' : kind === 'linux' ? 'computer' : 'Mac');
+/** The computer's own word, for "your own Mac" or "the PC" (#526): Mac, PC, Linux. */
+export function computerWordFor(kind: ComputerKind): string {
+  return kind === 'windows' ? 'PC' : kind === 'linux' ? 'Linux' : 'Mac';
+}
 export const COMPUTER_WORD = computerWordFor(COMPUTER);
 
-/** Yours in a sentence: "your Mac", "your PC", "your computer". */
+/** Yours in a sentence: "your Mac", "your PC", "your Linux". */
 export const YOUR_COMPUTER = `your ${COMPUTER_WORD}`;
 
-/** The computer as against the phone: "the Mac", "the PC", "the computer". */
+/** The computer as against the phone: "the Mac", "the PC", "the Linux". */
 export const THE_COMPUTER = `the ${COMPUTER_WORD}`;
 
 /** A phrase at the start of a sentence: "This Mac", "Your PC". */

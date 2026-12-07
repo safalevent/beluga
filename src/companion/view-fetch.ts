@@ -6,6 +6,7 @@ import { type Source, type ViewFetchResult, type ViewQuery, sourceKey } from '..
 export { sourcesOf };
 import { stripCode } from './strip.js';
 import { phoneChannel } from './views.js';
+import { YOUR_COMPUTER } from '../shared/assistant.js';
 
 /**
  * A live view's rows for the phone (BLG-68): the phone never fetches a source itself; it names the
@@ -37,7 +38,7 @@ export function blockOf(state: DomainState, a: Pick<ViewFetchArgs, 'topic' | 'tu
   const channel = a.topic.startsWith('conv:') ? phoneChannel(state, a.topic.slice(5)) : '';
   const item = state.log.find((l) => l.channel === channel && l.id === a.turn);
   if (!item || item.type !== 'agent') throw new Error('That view is no longer there');
-  if (item.owner !== me(state)) throw new Error('Only your own agent’s views run on your Mac');
+  if (item.owner !== me(state)) throw new Error(`Only your own agent’s views run on ${YOUR_COMPUTER}`);
   const code = stripCode(item.text).code[a.block];
   if (!code?.block || code.block.kind !== 'view') throw new Error('That isn’t a view');
   return { ...(code.lang ? { lang: code.lang } : {}), text: code.block.text };

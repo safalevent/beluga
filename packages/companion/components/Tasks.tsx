@@ -3,7 +3,7 @@ import { ArrowUp, Check, Circle, CircleDashed, CircleDot, Eye, Layers, Lock, typ
 import { useState } from 'react';
 import { ActivityIndicator, Platform, ScrollView, StyleSheet, TextInput, View } from 'react-native';
 import Animated, { FadeIn } from 'react-native-reanimated';
-import { useFolded, useSupports, useView } from '../lib/hooks';
+import { useFolded, useSupports, useView, useComputerWords } from '../lib/hooks';
 import { agentPicksSupported } from '../lib/agent-picks';
 import { type Call, calls } from '../lib/link/calls';
 import type { TaskSummary, TasksView } from '../lib/link/protocol';
@@ -70,6 +70,7 @@ export function TaskRow({ t, first }: { readonly t: TaskSummary; readonly first?
 
 /** Every project's tasks by status (Work › Tasks, and /tasks). */
 export function TasksList() {
+  const w = useComputerWords();
   const tasksOn = useSupports('tasks');
   const drafts = useSupports('draftTask');
   const tasks = useView<TasksView>(tasksOn ? 'tasks' : undefined);
@@ -80,7 +81,7 @@ export function TasksList() {
       <Card style={{ marginHorizontal: 16, padding: 18 }}>
         <T v="heading">Tasks need a newer Beluga</T>
         <T v="callout" style={{ marginTop: 4 }}>
-          Update Beluga on your Mac to see its tasks here.
+          Update Beluga on {w.your} to see its tasks here.
         </T>
       </Card>
     );
@@ -93,7 +94,7 @@ export function TasksList() {
         <Card style={{ marginHorizontal: 16, padding: 18 }}>
           <T v="heading">No tasks yet</T>
           <T v="callout" style={{ marginTop: 4 }}>
-            Tasks your agent and you open on your Mac show up here.
+            Tasks your agent and you open on {w.your} show up here.
           </T>
         </Card>
       ) : null}
@@ -129,7 +130,7 @@ export function TasksList() {
                 ))}
                 {g.more ? (
                   <T v="caption" style={{ padding: 12, paddingLeft: 58 }}>
-                    and {g.more} more on your Mac
+                    and {g.more} more on {w.your}
                   </T>
                 ) : null}
               </Card>

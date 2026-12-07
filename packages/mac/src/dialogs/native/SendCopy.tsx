@@ -76,7 +76,7 @@ export function SendCopySheet({ name, takeOver, back, close }: { readonly name: 
             Back
           </Button>
           <Button variant="primary" icon="send" onClick={send} disabled={blocked}>
-            {!picked ? 'Send' : asking ? `Checking ${picked.name}’s Mac…` : `Send to ${picked.name}`}
+            {!picked ? 'Send' : asking ? `Checking ${picked.name}’s computer…` : `Send to ${picked.name}`}
           </Button>
         </>
       }

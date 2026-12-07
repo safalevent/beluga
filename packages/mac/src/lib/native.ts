@@ -1,5 +1,7 @@
 import { CHAT_LINK_PREFIX, chatLinkOf } from '@beluga/shared/chat-ref.js';
 import { openChatLink } from './chat-links.js';
+import { taskLinkOf } from '@beluga/shared/task-link.js';
+import { openTaskLink } from './task-links.js';
 import { sumCounts } from '@beluga/machines/attention.js';
 import { onRemoteAttention, remoteAttention } from '../machines/remote-attention.js';
 import { untag } from '@beluga/machines/attention.js';
@@ -175,6 +177,14 @@ export function useNative(client: SocketClient, ui: UiStore, actions: Actions, o
           if (!ref || (lastClick?.url === url && Date.now() - lastClick.at < 1000)) return;
           lastClick = { url, at: Date.now() };
           void openChatLink(client, actions, ref);
+          return;
+        }
+        // A task's link (Copy ▸ Link), as often as you like.
+        const taskKey = taskLinkOf(url);
+        if (taskKey) {
+          if (lastClick?.url === url && Date.now() - lastClick.at < 1000) return;
+          lastClick = { url, at: Date.now() };
+          openTaskLink(client, actions, taskKey);
           return;
         }
         if (handled.has(url)) return;

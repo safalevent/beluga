@@ -1,6 +1,7 @@
 /// <reference path="./modules.d.ts" />
 import b4a from 'b4a';
 import { COMPANION_PIECE } from './protocol.js';
+import { upFirst, YOUR_COMPUTER } from '../shared/assistant.js';
 
 export { mediaPath } from './media.js';
 
@@ -248,7 +249,7 @@ async function answer(socket: MediaSocket, req: MediaRequest | undefined, opts: 
   try {
     first = await cache.get(ref, firstGuess);
   } catch (err) {
-    return fail(socket, 502, err instanceof Error ? err.message : 'Your Mac did not send it');
+    return fail(socket, 502, err instanceof Error ? err.message : `${upFirst(YOUR_COMPUTER)} did not send it`);
   }
   const { size, mime } = first;
   const range = parseRange(req.headers.range, size);

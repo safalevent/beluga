@@ -118,7 +118,7 @@ export function handoffProblem(reason: HandoffReason | undefined, error: string 
   const { who, project } = what;
   switch (reason ?? legacyReason(error)) {
     case 'no_repo':
-      return `${who} doesn't have ${project || 'this repository'} on their Mac. Ask them to ${getIt(what.remote)} and add it to Beluga, then hand it off again`;
+      return `${who} doesn't have ${project || 'this repository'} on their computer. Ask them to ${getIt(what.remote)} and add it to Beluga, then hand it off again`;
     case 'off':
       return `${who} has turned off work from friends (Settings › Workspaces › Friends may start work here)`;
     case 'bad_branch':

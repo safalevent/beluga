@@ -119,6 +119,8 @@ export interface TaskMention {
    * on a closer match, at the very bottom, and asks before it goes in.
    */
   readonly elsewhere?: string;
+  /** Keys it had before (renumbered: a tracker's number, a team's): an old "@ENG-4" still names it. */
+  readonly aliases?: readonly string[];
 }
 
 /** How many tasks the "@" list offers at once. */
@@ -209,11 +211,11 @@ export function matchTasks(typed: string, tasks: readonly TaskMention[], max = M
     .map((m) => m.task);
 }
 
-/** The task an exact "@BLG-24" names (any case), if there's one. */
+/** The task an exact "@BLG-24" names (any case), if there's one: its key now, else a key it had (BLG-1205). */
 export function taskByKey(token: string, tasks: readonly TaskMention[]): TaskMention | undefined {
   if (!isTaskKey(token)) return undefined;
   const k = token.trim().toUpperCase();
-  return tasks.find((t) => t.key.toUpperCase() === k);
+  return tasks.find((t) => t.key.toUpperCase() === k) ?? tasks.find((t) => t.aliases?.some((a) => a.toUpperCase() === k));
 }
 
 /** "@BLG-24" standing on its own in a prompt (not inside an e-mail address, not already explained). */

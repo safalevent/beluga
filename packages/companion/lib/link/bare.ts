@@ -36,6 +36,8 @@ export class BareTransport implements Transport {
 
   constructor(
     private readonly creds: () => Promise<{ pairing: Pairing; secret: DeviceSecret } | undefined>,
+    /** What the computer it dials is called (Mac, PC, Linux: lib/computer-words.ts), for "Your PC is away". */
+    private readonly word: () => string = () => 'computer',
   ) {}
 
   static available(): boolean {
@@ -159,7 +161,7 @@ export class BareTransport implements Transport {
       if (gen !== this.gen) return;
       if (!c) return this.phases.emit('refused', 'This phone is not paired.');
       try {
-        this.post({ op: 'open', pairing: c.pairing, secret: c.secret, hello: JSON.stringify(hello), gen, ...(hints ? { hints } : {}) });
+        this.post({ op: 'open', pairing: c.pairing, secret: c.secret, hello: JSON.stringify(hello), gen, computer: this.word(), ...(hints ? { hints } : {}) });
       } catch (e) {
         this.phases.emit('unreachable', (e as Error).message);
       }
@@ -209,7 +211,7 @@ export class BareTransport implements Transport {
   }
 
   mediaBase(): Promise<string> {
-    if (!this.worklet) return Promise.reject(new Error('Your Mac is away'));
+    if (!this.worklet) return Promise.reject(new Error(`Your ${this.word()} is away`));
     this.media ??= new Promise<string>((resolve, reject) => {
       const id = ++this.mediaSeq;
       this.medias.set(id, { resolve, reject });
@@ -252,7 +254,7 @@ export class BareTransport implements Transport {
 
   private dropMedia(): void {
     this.media = undefined;
-    for (const m of this.medias.values()) m.reject(new Error('Your Mac is away'));
+    for (const m of this.medias.values()) m.reject(new Error(`Your ${this.word()} is away`));
     this.medias.clear();
   }
 

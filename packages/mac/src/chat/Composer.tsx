@@ -60,6 +60,7 @@ import { dictatingInto, useDictation, useDictationTarget } from '../lib/dictatio
 import { ActionsDropdown } from '../components/SpecMenu.js';
 import { openSheet } from '../lib/sheets.js';
 import { type ComposeMode, MODE_INFO, nextMode } from './compose-mode.js';
+import { planWaits } from './plan-on-the-way.js';
 import { isPlanHome, planForHome } from '@beluga/core/plans/model.js';
 import { MaxFire } from './MaxFire.js';
 import { effectsOn, fireVars } from './fire-look.js';
@@ -94,6 +95,8 @@ const worktreeChoices = new Map<string, WorktreeChoice>();
  * it is). A new worktree's page with no pick follows Settings (Start new work in).
  */
 const tasksPicked = new Map<string, boolean>();
+/** Sent in Advanced Planning, its plan not in the app yet (see plan-on-the-way). */
+const plansComing = planWaits();
 /** The model and effort picked on each new chat page, for that chat alone (a new worktree's go with its choice). */
 const chatPicks = new Map<string, DraftPick>();
 /** A new worktree's choice without its agent, model and effort (the picker sets those three as one). */
@@ -267,8 +270,14 @@ export function Composer({ autoFocus = true }: { autoFocus?: boolean }) {
   const canPlanTasks = state.plans.enabled && (newWorktree || (channel.startsWith('ws:') && state.projects.some((p) => p.root && p.workspaces.some((w) => `ws:${w.id}` === channel))));
   // A new worktree's page starts as Settings says; a pick there is for that worktree alone.
   const armed = !homePlan && (tasksPicked.get(tasksKey) ?? (newWorktree && canPlanTasks && state.prefs.startMode === 'tasks'));
+  // Sent in Advanced Planning, its plan not here yet: the box stays in Advanced Planning (never Act for a moment).
+  const planComing = !homePlan && plansComing.waiting(tasksKey);
+  useEffect(() => {
+    if (homePlan) plansComing.settle(tasksKey);
+  }, [homePlan, tasksKey]);
   const arm = (on: boolean): void => {
-    if (on === armed) return;
+    plansComing.settle(tasksKey);
+    if (on === armed) return redraw((n) => n + 1);
     tasksPicked.set(tasksKey, on);
     redraw((n) => n + 1);
   };
@@ -279,7 +288,7 @@ export function Composer({ autoFocus = true }: { autoFocus?: boolean }) {
   };
   // While it's being planned (once approved, the conversation is the plan's head and the box is as usual).
   const drafting = Boolean(homePlan && !homePlan.body);
-  const tasksMode = drafting || armed;
+  const tasksMode = drafting || armed || planComing;
   // A draft nobody has asked Claude for yet (nothing in it, nothing said): still just a mode you can leave.
   const untouched = drafting && !homePlan?.draft?.milestones.length && !state.log.some((l) => l.type === 'agent' && l.channel === channel);
   // A plan's own conversation (its head Claude plans and runs it here): no modes to pick, the plan is what it's for.
@@ -514,9 +523,13 @@ export function Composer({ autoFocus = true }: { autoFocus?: boolean }) {
     // The draft's words went with it: forgotten now, as the page changes in this same moment (no render in between to do it).
     drafts.delete(boxKey);
     const ahead = makeAhead(client, projectId, name || text || 'worktree', { ...(base ? { base } : {}), asked: text });
+    // Started in Advanced Planning: its page shows that from the start, before the daemon has made its plan.
+    const comingKey = ahead && mode.tasks ? scopedKey(machine, `ws:${ahead.id}`) : undefined;
+    if (comingKey) plansComing.expect(comingKey);
     // Keys pasted into this message and kept (BLG-965) are the worktree's own before it starts (held until it's made).
     const vars = heldFor(boxKey, text);
     void api.workspaces.startWorktree(projectId, text, { ...(base ? { base } : {}), ...(name ? { name } : {}), ...(worktree.agent ? { agent: worktree.agent } : {}), ...own, ...mode, ...land, ...(worktree.copy ? { copy: worktree.copy } : {}), ...(ahead ? { id: ahead.id } : {}), ...(vars.length ? { vars } : {}) }).then(() => forgetHeld(boxKey), (err: unknown) => {
+      if (comingKey) plansComing.settle(comingKey);
       ahead?.drop();
       keepWords(text);
       toast(client, `Couldn't create the worktree: ${errorText(err)}`, 'error');
@@ -560,9 +573,13 @@ export function Composer({ autoFocus = true }: { autoFocus?: boolean }) {
     }
     // Plan with Tasks, first message: the plan is made now, and this is what Claude plans from.
     if (armed && !text.startsWith('/')) {
+      // The picker stays on Advanced Planning while the plan is made and reaches the app.
+      plansComing.expect(tasksKey);
       api.plans.here(channel).then(
         () => (disarm(), actions.submit(text, urgent)),
         (err: unknown) => {
+          plansComing.settle(tasksKey);
+          redraw((n) => n + 1);
           if (!ui.get().buffer) ui.patch({ buffer: text, cursor: text.length });
           toast(client, errorText(err), 'error');
         },
