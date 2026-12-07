@@ -2,7 +2,7 @@ import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statS
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { type FolderCloner, bringIntoTask, combineOnPlastic, createTask, ignoreScratch, layPending, mergeTask, pendingFiles, putAwayTask, removeTask, rewindTask, serverBranches, taskMergePreview, taskReview, taskStatus, updateMainFolder } from '../src/workspaces/plastic-tasks.js';
+import { type FolderCloner, bringIntoTask, combineOnPlastic, createTask, followBranch, ignoreScratch, layPending, mergeTask, pendingFiles, putAwayTask, removeTask, rewindTask, serverBranches, taskMergePreview, taskReview, taskStatus, updateMainFolder } from '../src/workspaces/plastic-tasks.js';
 import { plasticCopy } from '../src/shared/copy-choice.js';
 import { fakeCm, verb } from './fake-cm.js';
 
@@ -380,6 +380,20 @@ describe('updating the main folder', () => {
     expect(both.calls.some((c) => c.args[0] === 'update')).toBe(false);
     const stuck = run('', '', `Not merged file 1 of 1: ${path.join(root, 'm.txt')}\n`);
     expect(await updateMainFolder(stuck.cm, root)).toMatchObject({ kind: 'failed', message: expect.stringMatching(/stopped at m\.txt/) });
+  });
+
+  it('after a merge: updates past your own changes, skips with a reason on overlap or another branch, and reports a failed update', async () => {
+    expect(await followBranch(run(`CH ${path.join(root, 'b.txt')} False NO_MERGES`, '"/a.txt"\n').cm, root, '/main')).toMatchObject({ kind: 'updated' });
+    const both = run(`CH ${path.join(root, 'm.txt')} False NO_MERGES`, '"/m.txt"\n');
+    expect(await followBranch(both.cm, root, '/main')).toMatchObject({ kind: 'skipped', message: expect.stringMatching(/m\.txt/) });
+    expect(both.calls.some((c) => c.args[0] === 'update')).toBe(false);
+    expect(await followBranch(run('', '').cm, root, '/main/other')).toMatchObject({ kind: 'skipped', message: expect.stringMatching(/\/main/) });
+    const broken = fakeCm((args) => {
+      if (args[0] === 'status' && args[1] === '--header') return BEHIND;
+      if (args[0] === 'update') throw new Error('The workspace is locked');
+      return '';
+    });
+    expect(await followBranch(broken.cm, root, '/main')).toMatchObject({ kind: 'failed', message: expect.stringMatching(/locked/) });
   });
 });
 

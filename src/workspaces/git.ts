@@ -590,7 +590,8 @@ export async function commitAll(dir: string, message: string, opts: { readonly o
 }
 
 export type MergeResult =
-  | { readonly ok: true }
+  /** `mainFolder`: a Plastic merge happens on the server; this says what the main folder did after it. */
+  | { readonly ok: true; readonly mainFolder?: { readonly kind: 'updated' | 'up_to_date' | 'skipped' | 'failed'; readonly message: string } }
   | { readonly ok: false; readonly reason: 'dirty' | 'conflict'; readonly files: readonly string[] }
   | { readonly ok: false; readonly reason: 'wrong_branch'; readonly files: readonly string[]; readonly current: string; readonly expected: string };
 

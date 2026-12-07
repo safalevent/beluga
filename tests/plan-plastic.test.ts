@@ -63,6 +63,8 @@ function plasticServer(root: string) {
   // "src>dst" → src's head when it was merged.
   const merged = new Map<string, number>();
   const on = new Map<string, string>([[root, '/main']]);
+  // The changeset the main folder is on: behind its branch's head after a merge-to, until cm update.
+  let rootCs = 7;
   const merging = new Map<string, string>();
   const reviews: string[] = [];
   const at = (b: string): string => text.get(branches.get(b)!.head)!;
@@ -79,7 +81,11 @@ function plasticServer(root: string) {
     const br = (a: string | undefined): string => a!.replace(/^(--to=)?br:/, '');
     switch (args[0]) {
       case 'status': {
-        if (args[1] === '--header') return `${on.get(cwd)}@${REP} (cs:${branches.get(on.get(cwd)!)!.head} - head)\n`;
+        if (args[1] === '--header') {
+          const head = branches.get(on.get(cwd)!)!.head;
+          const mine = cwd === root ? rootCs : head;
+          return `${on.get(cwd)}@${REP} (cs:${mine} - ${mine === head ? 'head' : `head:${head}`})\n`;
+        }
         return `STATUS 1 game\n${merging.has(cwd) ? `CO ${path.join(cwd, 'm.txt')} False Merge from 1\n` : ''}`;
       }
       case 'branch': {
@@ -96,6 +102,7 @@ function plasticServer(root: string) {
         return '';
       case 'switch':
         on.set(cwd, br(args[1]));
+        if (cwd === root) rootCs = branches.get(br(args[1]))!.head;
         writeFileSync(path.join(cwd, 'm.txt'), at(br(args[1])));
         return '';
       case 'find': {
@@ -130,8 +137,12 @@ function plasticServer(root: string) {
         const b = on.get(cwd)!;
         const cs = checkIn(b, readFileSync(path.join(cwd, 'm.txt'), 'utf8'), merging.get(cwd));
         merging.delete(cwd);
+        if (cwd === root) rootCs = cs;
         return `Created changeset cs:${cs}@br:${b}@${REP} (mount:'/')\n`;
       }
+      case 'update':
+        if (cwd === root) rootCs = branches.get(on.get(root)!)!.head;
+        return '';
       case 'codereview':
         reviews.push(br(args[1]));
         return `${28 + reviews.length}\n`;

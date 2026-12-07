@@ -32,7 +32,7 @@ import type { DeletePlan, MergeWait, Project, ProjectGroup, PullHead, ProjectSyn
 import { type ForkOf, ghHosts, originRepo } from './github.js';
 import { type PlasticPlace, changesetBranch } from './history-plastic.js';
 import { ALREADY_EXISTS, CM_MISSING, type CmRunner, type PlasticLine, type PlasticReview, isPlasticWorkspace, reviewBranchName, runCm, toCheckIn } from './plastic.js';
-import { ART_TYPES, type ArtWeight, CLOAK, downloadMs, MERGE_MS, NOT_MERGED, ON_CHANGESET, type TaskRef, branchHasReview, branchHead, renameTaskBranch, branchOnServer, mapLimit, branchWithSpace, serverBranches, bringIntoTask, checkinTask, combineOnPlastic, createTask, type FolderCloner, headOf, ignoreScratch, layPending, mergeTask, openOnBranch, parentBranch, pendingFiles, plasticIdentity, putAwayTask, removeTask, reopenTask, repOfIdentity, repoGuid, reviewTask, rewindTask, shareableBranch, taskFileDiff, taskMergePreview, taskPoint, taskReview, taskStatus, userIgnoreConf, weighArt } from './plastic-tasks.js';
+import { ART_TYPES, type ArtWeight, CLOAK, downloadMs, followBranch, ON_CHANGESET, type TaskRef, branchHasReview, branchHead, renameTaskBranch, branchOnServer, mapLimit, branchWithSpace, serverBranches, bringIntoTask, checkinTask, combineOnPlastic, createTask, type FolderCloner, headOf, ignoreScratch, layPending, mergeTask, openOnBranch, parentBranch, pendingFiles, plasticIdentity, putAwayTask, removeTask, reopenTask, repOfIdentity, repoGuid, reviewTask, rewindTask, shareableBranch, taskFileDiff, taskMergePreview, taskPoint, taskReview, taskStatus, userIgnoreConf, weighArt } from './plastic-tasks.js';
 import { plasticPrefix } from '../shared/naming.js';
 import { repoKey, sameRepo } from '../shared/repo-key.js';
 import type { Effort } from '../shared/settings-schema.js';
@@ -2567,8 +2567,8 @@ export class WorkspaceManager {
 
   /**
    * Merge a Plastic task's branch into the branch it began from, on the server (refused while the
-   * main folder is on a changeset). The main folder follows when it's on that branch with nothing
-   * of its own changed.
+   * main folder is on a changeset). The main folder follows when it's on that branch and none of
+   * its own changes meet incoming ones; `mainFolder` in the result says how that went.
    */
   private async mergePlasticTask(ws: Workspace): Promise<g.MergeResult> {
     const result = await this.mergeOnPlastic(ws.projectRoot, ws.branch ?? '', ws.base ?? this.projectOf(ws).base, ws.path);
@@ -2587,7 +2587,7 @@ export class WorkspaceManager {
   /**
    * Merge a Plastic branch into `into` on the server (refused while the main folder is on a
    * changeset, unless a worked-on branch is set); `dir`: a workspace cm runs in (else the main
-   * folder). The main folder follows when it's on `into` with nothing of its own changed.
+   * folder). The main folder follows (followBranch) and the result says how in `mainFolder`.
    */
   private async mergeOnPlastic(root: string, branch: string, into: string, dir = root): Promise<g.MergeResult> {
     const head = await headOf(this.cm, root).catch(() => undefined);
@@ -2595,15 +2595,9 @@ export class WorkspaceManager {
     const result = await mergeTask(this.cm, { dir, branch, into, comment: `Merge ${branch} into ${into}` }).catch((err: unknown) => {
       throw new WorkspaceError(err instanceof Error ? err.message : String(err));
     });
-    if (result.ok && head?.branch === into) {
-      const clean = await pendingFiles(this.cm, root).then(
-        (files) => !files.some((f) => f.state !== 'untracked'),
-        () => false,
-      );
-      // Stopped, not left waiting, where an incoming file meets a private one of yours.
-      if (clean) await this.cm(root, ['update'], undefined, { stopOn: NOT_MERGED, timeoutMs: MERGE_MS }).catch(() => undefined);
-    }
-    return result;
+    if (!result.ok) return result;
+    const { kind, message } = await followBranch(this.cm, root, into);
+    return { ...result, mainFolder: { kind, message } };
   }
 
   /** A plan's branch into the branch it was made under, on Plastic: the plan's last step. */
