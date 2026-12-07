@@ -405,14 +405,15 @@ export class BoardWork {
     const ticket = { projectId: issue.projectId, name, issueId: issue.id };
     this.expecting.push(ticket);
     let ws: Workspace | undefined;
+    let why: string | undefined;
     try {
       const agent = opts.agent ?? issue.agent;
-      ws = await controller.newWorktree(issue.projectId, name, { ...(opts.base ? { base: opts.base } : {}), ...(opts.quiet ? { quiet: true } : {}), ...(agent ? { agent } : {}) });
+      ws = await controller.newWorktree(issue.projectId, name, { ...(opts.base ? { base: opts.base } : {}), ...(opts.quiet ? { quiet: true } : {}), ...(agent ? { agent } : {}), failed: (w) => (why = w) });
     } finally {
       const at = this.expecting.indexOf(ticket);
       if (at >= 0) this.expecting.splice(at, 1);
     }
-    if (!ws) throw new Error('Couldn’t create the worktree');
+    if (!ws) throw new Error(cantCreate(why));
     this.noteAgentStarted(ws.id);
     // (Linked as it opened; started here in case the event came from elsewhere.)
     if (!this.board.need(issue.id).worktrees.includes(ws.id)) this.board.linkWorktree(issue.id, ws.id, { branch: ws.branch, name: ws.name }, opts.by ?? this.me());
@@ -512,13 +513,14 @@ export class BoardWork {
     const ticket = { projectId: first.projectId, name: slug, issueId: first.id };
     this.expecting.push(ticket);
     let ws: Workspace | undefined;
+    let why: string | undefined;
     try {
-      ws = await controller.newWorktree(first.projectId, slug, { ...(opts.base ? { base: opts.base } : {}), ...(opts.quiet ? { quiet: true } : {}), ...(opts.agent ? { agent: opts.agent } : {}) });
+      ws = await controller.newWorktree(first.projectId, slug, { ...(opts.base ? { base: opts.base } : {}), ...(opts.quiet ? { quiet: true } : {}), ...(opts.agent ? { agent: opts.agent } : {}), failed: (w) => (why = w) });
     } finally {
       const at = this.expecting.indexOf(ticket);
       if (at >= 0) this.expecting.splice(at, 1);
     }
-    if (!ws) throw new Error('Couldn’t create the worktree');
+    if (!ws) throw new Error(cantCreate(why));
     this.noteAgentStarted(ws.id);
     for (const issue of issues) this.linkShared(issue.id, ws);
     const now = this.board.need(first.id);
@@ -1102,6 +1104,9 @@ const listOf = (input: string | readonly string[] | undefined): string | undefin
   const items = [...(input ?? [])].map((l) => l.trim()).filter(Boolean);
   return items.length ? items.map((l) => (/^[-*]\s/.test(l) ? l : `- ${l}`)).join('\n') : undefined;
 };
+
+/** A task's worktree wasn't made: the error says why (the toast did too), for callers that can't see toasts (MCP). */
+const cantCreate = (why: string | undefined): string => (why ? `Couldn’t create the worktree: ${why}` : 'Couldn’t create the worktree');
 
 /** What the chat that started a task (task_start) is told when a run there ends or asks something. */
 export function startedTaskPrompt(key: string, worktreeId: string, what: string, detail: string): string {
