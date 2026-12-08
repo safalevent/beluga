@@ -3,7 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { type FolderCloner, bringIntoTask, combineOnPlastic, createTask, followBranch, ignoreScratch, layPending, mergeTask, pendingFiles, putAwayTask, removeTask, rewindTask, serverBranches, taskMergePreview, taskReview, taskStatus, updateMainFolder } from '../src/workspaces/plastic-tasks.js';
-import { plasticCopy } from '../src/shared/copy-choice.js';
+import { plasticCopy, plasticWhy } from '../src/shared/copy-choice.js';
 import { fakeCm, verb } from './fake-cm.js';
 
 /** Plastic-mode tasks against a fake cm that answers with real cm 11 output. */
@@ -159,6 +159,16 @@ describe('a task made as an instant copy of the main folder', () => {
     expect(uses(true)).toEqual(['instant', 'instant', 'instant', 'full', 'lean']);
     expect(uses(false)).toEqual(['full', 'lean', 'lean', 'full', 'lean']);
     expect(plasticCopy('auto', 'default', heavy, false).instantPossible).toBe(false);
+  });
+
+  it('promises no branch where tasks keep their work as pending changes, whichever way they are made', () => {
+    const w = { bytes: 8e9, art: 7e9, files: 9000 };
+    for (const [mode, clones] of [['auto', true], ['full', false], ['lean', false]] as const) {
+      const { why } = plasticCopy(mode, 'default', w, clones);
+      expect(plasticWhy(why, false)).toBe(why);
+      expect(why).toMatch(/branch/);
+      expect(plasticWhy(why, true)).not.toMatch(/branch/);
+    }
   });
 });
 

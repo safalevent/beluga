@@ -1,5 +1,5 @@
 import { type ReactNode, useEffect, useState } from 'react';
-import { PLASTIC_INSTANT, pickCopy } from '@beluga/shared/copy-choice.js';
+import { PLASTIC_INSTANT, pickCopy, plasticWhy } from '@beluga/shared/copy-choice.js';
 import { formatBytes } from '@beluga/shared/format.js';
 import { COPY_MODES, COPY_MODE_LABEL, type CopyChoice, type CopyMode, type CopySource } from '@beluga/shared/worktree-copy.js';
 import { Field, Popup, SourceTag } from '../../components/FormSheet.js';
@@ -27,7 +27,7 @@ const DETAIL: Record<CopyMode, string> = {
 };
 type TasksUse = 'plastic' | 'git';
 const TASKS_USE: ReadonlyArray<{ value: TasksUse; label: string; description: string; icon: 'branch' | 'archive' }> = [
-  { value: 'plastic', label: 'Plastic', description: 'Each task gets its own Plastic workspace and branch.', icon: 'branch' },
+  { value: 'plastic', label: 'Plastic', description: 'Each task gets its own Plastic workspace.', icon: 'branch' },
   { value: 'git', label: 'Git worktrees', description: 'Each task is a git worktree. The first switch takes a while. Turns and sending a task to a friend still aren’t available.', icon: 'archive' },
 ];
 /** What a Plastic project's tasks can be made as (an instant copy where the disk makes them): the rest need git. */
@@ -99,7 +99,7 @@ export function useCopyField(project: { readonly id: string; readonly plastic?: 
   const facts = w ? [preview?.why.includes(size) ? '' : size, w.ignoredBytes ? `${formatBytes(w.ignoredBytes)} more that git ignores` : '', `${formatBytes(w.freeBytes)} free`].filter(Boolean).join(' · ') : undefined;
   const hint = preview ? (
     <>
-      {preview.why}
+      {plasticWhy(preview.why, pending)}
       {facts ? (
         <>
           <br />

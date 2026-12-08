@@ -23,6 +23,7 @@ import { Field, FormSheet, Popup, TextInput } from '../../components/FormSheet.j
 import { useActions } from '../../lib/actions.js';
 import { useApi, useApp, useBeluga, useMachine } from '../../lib/beluga.js';
 import { type NativeSheet, closeSheet, openSheet, useSheet } from '../../lib/sheets.js';
+import { whileBusy } from '../../lib/ws-busy.js';
 import { RemoteWorktreeForm } from './RemoteWorktreeSheet.js';
 import { TemplateEditorSheet } from './TemplatesSheet.js';
 import { ContinueSheet } from './ContinueSheet.js';
@@ -284,7 +285,8 @@ function CheckInPendingSheet({ wsId, into, close }: { wsId: string; into: string
       onCancel={close}
       onSubmit={() => {
         close();
-        void api.workspaces.checkInPending(wsId, comment.trim());
+        // The check-in takes cm a while: the branch control says Working… until it shows Checked in.
+        void whileBusy(wsId, () => api.workspaces.checkInPending(wsId, comment.trim()));
       }}
     >
       <Field label="Comment" htmlFor="checkin-comment">
