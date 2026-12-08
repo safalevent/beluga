@@ -137,9 +137,14 @@ A task can keep its work on this computer instead: nothing is checked in, no bra
 | Making the task | A workspace of its own on `P` itself (`createTask` with `noBranch`): no `cm branch create`. The record has no `branch`, so rename, review, merge and delete can never reach `P`. Code only and instant copy work as for any task. |
 | The agent's turn | It works in its own folder and never checks in. Its prompt says so (`buildPlasticTaskAppend`), and its policy refuses `cm checkin` and `cm ci` with what to do instead (`PLASTIC_PENDING_REASON`). |
 | The turn ends | `landPending` copies the task folder's pending files into the main folder (changed and new files copied, deleted ones deleted, a move as both). `cm status` in the main folder then lists them. No cm command that writes to the server runs. |
-| A later turn | Files change again in the same way. A file the agent changed back is put back in the main folder too (`cm undo` of that file, or the new file deleted), while it is still as Beluga left it. |
+| A later turn | Files change again in the same way. A file the agent changed back is put back in the main folder too (`cm undo` of that file, or the new file deleted with its new folders once they are empty), while it is still as Beluga left it. |
 | You check in | In the Plastic client, or the branch control's **Check In…** (`workspaces.checkInPending`, with a comment): one changeset with only the files this task put in the main folder. Your other pending changes stay pending. |
 | Between turns | When you send a message, the task's folder catches up (`settlePending`): after a check-in it starts again from the newest changeset of `P`; else it updates when none of its own files meet incoming ones. |
+
+**Checked with cm 11.0.16** on a real Unity Cloud workspace: no branch is made, a turn's changed, new, deleted and moved files and new folders show in the main folder's `cm status`, `cm undo` puts a locally changed file back and moves a moved file back, and Check In… makes one changeset. Two things cm does that the code allows for:
+
+- `cm status` lists a file by its time and size, never its content. A file written back to its old content stays `CH`. Beluga compares each `CH` file with the MD5 that `cm ls --format={hash}` gives, in both folders, and does not count one with the same content.
+- After a move is undone, or a moved file is checked in, the main folder can list that file as `CH` with the same content. Beluga does not count it. `cm undo` of the file clears the line.
 
 **Your own changes are never written over.** Beluga keeps, per task, the hash of each file it put in the main folder. Before a landing writes anything, it checks every file. The landing is refused whole, with the files named in the task's chat, when:
 
