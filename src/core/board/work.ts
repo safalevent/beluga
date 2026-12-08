@@ -735,8 +735,12 @@ export class BoardWork {
       case 'removed':
         this.board.keepProofs();
         return this.board.worktreeGone(event.id, true, 'deleted');
-      case 'restored':
+      case 'restored': {
+        // Its branch was made again (B2-58), under another name when its own was taken: the task follows it.
+        const branch = this.workspaces().find((w) => w.id === event.id)?.branch;
+        if (branch) this.board.worktreeBranch(event.id, branch);
         return this.board.worktreeGone(event.id, false, 'restored');
+      }
     }
   }
 

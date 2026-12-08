@@ -150,6 +150,8 @@ export interface Snapshot {
   readonly head?: string;
   /** Git repos of yours inside the folder that aren't submodules (their files and history go in the packed file). */
   readonly nested: readonly string[];
+  /** Nothing uncommitted: the folder and the staging are what HEAD has. */
+  readonly clean: boolean;
 }
 
 /**
@@ -173,7 +175,8 @@ export async function snapshot(dir: string, message: string): Promise<Snapshot> 
     const nested = (await gitlinks(dir, temp)).filter((p) => !submodules.has(p));
     const stagedCommit = (await git(dir, ['commit-tree', staged ?? tree, ...parents, '-m', `${message} (staged)`], env)).trim();
     const commit = (await git(dir, ['commit-tree', tree, ...parents, '-p', stagedCommit, '-m', message], env)).trim();
-    return { commit, tree, nested, ...(head ? { head } : {}) };
+    const headTree = head ? await tryGit(dir, ['rev-parse', '--verify', '--quiet', `${head}^{tree}`]) : undefined;
+    return { commit, tree, nested, clean: headTree === tree && (staged ?? tree) === tree, ...(head ? { head } : {}) };
   } finally {
     rmSync(tmp, { recursive: true, force: true });
   }

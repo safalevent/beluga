@@ -121,7 +121,7 @@ const tokensOf = (w: Workspace): number => (w.usage ? w.usage.input + w.usage.ou
 
 /**
  * Every workspace's disk space and Claude usage side by side, as bars, biggest first.
- * Archiving a worktree frees its space (the branch and conversation are kept).
+ * Archiving a worktree frees its space (its work and conversation are kept).
  */
 export function usageModel(state: AppState, width: number): Model {
   const lines: Line[] = [];
@@ -140,7 +140,7 @@ export function usageModel(state: AppState, width: number): Model {
     { text: totalTokens ? `${formatTokens(totalTokens)} tokens` : 'nothing yet', color: theme.text, bold: true },
     { text: totalCost ? ` (≈ $${totalCost.toFixed(2)})` : '', color: theme.muted },
   ]);
-  lines.push(plain('Archive a worktree to free its space; its branch and conversation are kept.', { color: theme.muted }));
+  lines.push(plain('Archive a worktree to free its space; its work and conversation are kept.', { color: theme.muted }));
   lines.push([]);
   if (!rows.length) {
     lines.push(plain('Measuring… sizes show up in a few seconds.', { color: theme.muted }));

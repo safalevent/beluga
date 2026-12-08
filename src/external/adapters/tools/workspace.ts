@@ -138,7 +138,7 @@ export function workspaceTools(reads: ChatRead, port: WorkspacePort, control: Ch
     },
     {
       name: 'archive_worktree',
-      description: 'Archive a worktree or a chat: its branch, conversation and uncommitted work are kept, and restore_worktree brings it back. A main folder is never archived. A person is asked, at Full once per project if they choose Always. An agent working there stops.',
+      description: 'Archive a worktree or a chat: its conversation, its uncommitted work and a branch with work on it are kept, and restore_worktree brings it back. A branch with nothing on it (no commit or changeset of its own, nothing uncommitted, no pull request) is removed, in git and on the Plastic server, and restore_worktree makes it again where it started. A main folder is never archived. A person is asked, at Full once per project if they choose Always. An agent working there stops.',
       inputSchema: { worktree: z.string().max(300).describe('Its id, from list_work.') },
       resolve: (args, grant) => worktreeTarget(args.worktree, grant, 'open'),
       run: async (args) => {
@@ -148,7 +148,7 @@ export function workspaceTools(reads: ChatRead, port: WorkspacePort, control: Ch
     },
     {
       name: 'restore_worktree',
-      description: 'Bring back an archived worktree or chat, with its branch and conversation.',
+      description: 'Bring back an archived worktree or chat, with its branch and conversation. A branch the archive removed because nothing was on it is made again where it started, under its name, or with -2 at the end when the name was taken.',
       inputSchema: { worktree: z.string().max(300).describe('Its id, from list_work.') },
       resolve: (args, grant) => worktreeTarget(args.worktree, grant, 'archived'),
       run: async (args) => {

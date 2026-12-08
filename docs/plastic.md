@@ -104,7 +104,11 @@ Update from Plastic on the project's home runs `cm update` in the main folder wi
 
 ### Archive and delete
 
-Archive deletes the task's workspace and keeps its branch; it is refused while files are pending. Restore makes the workspace again on the same branch. Delete removes the workspace, and the branch too when it has no changesets.
+Archive deletes the task's workspace; it is refused while files are pending. A branch with work on it stays. Delete removes the workspace, and the branch too when it has no changesets.
+
+A task that did nothing leaves no branch in the Branch Explorer (B2-58). After the workspace is gone, Archive asks the server, at that moment: does the branch have a changeset (`cm find changeset`), a code review (`cm find review`) or a branch under it (`cm find branch`)? With none of them it runs `cm branch delete`, and the task keeps the changeset it started at (`branchRemoved.at`, read from `cm status --header` before the workspace goes). The branch stays whatever is on it when the task has a Plastic review, came from or went to another computer or a friend (hand off, Continue On, Run Here), or another task in Beluga starts from its branch. When the server can't be reached, the archive still finishes, the branch stays, and one line says so.
+
+Restore makes the workspace again on the same branch. For a removed branch it first runs `cm branch create br:<branch> --changeset=cs:<start>`, with `-2`, `-3`… when the name was taken meanwhile; the board task follows the new name. When the server no longer has that changeset, Restore makes nothing and says so in one sentence; Restore again starts the branch from the newest changeset of its parent. A step that fails takes back the branch and the folder it made. A git worktree follows the same rule (no commit of its own, nothing uncommitted, no pull request): its branch is made again at the commit it was archived on.
 
 ## The board
 
@@ -124,7 +128,7 @@ A plan on a Plastic-mode project runs on the Plastic server (`src/core/plans/pla
 | A task built on several unfinished tasks | A branch `<under>/beluga-<key>-base` made at the first one's newest changeset (`--changeset`), then `cm merge br:<next> --to=br:<that branch> --merge` for each other one. |
 | A passed milestone | `cm merge br:<task> --to=br:<plan branch> --merge` for each finished task, with the merge timeout. One already in says "No merges detected". |
 | A conflict there | The task's branch is brought into a hidden workspace (art included) on the plan's branch (`cm merge … --keepdestination`), with Beluga's markers in each file both sides changed on the same lines. The plan's agent fixes them; then Beluga checks the merge in, merges the rest and passes the milestone. A binary file both sides changed stops the merge with its name: merge it in the Plastic client, then Pass again. |
-| Merged tasks | Their folders are archived. Plastic keeps their branches. |
+| Merged tasks | Their folders are archived. Plastic keeps their branches (they have changesets). |
 | The last step | Merge into `P` on the server (`cm merge br:<plan branch> --to=br:<P>`), and the main folder updates when it is on `P` with nothing pending. With **Finished tasks: Request a Plastic review**, it opens `cm codereview br:<plan branch>` instead, and the plan's tasks go Done once Plastic shows its branch in `P`. |
 
 Nothing is pushed: what is checked in is on the server. There are no pull requests, so Open PR says the project isn't on GitHub and the plan finishes here. Checked with `cm` 11.0.16.10371 on a throwaway Unity Cloud repository: merge-to into a new empty branch works, a second merge-to of the same branch says "No merges detected" (exit 0), a merge checked in from a workspace makes the next merge-to find nothing, and `cm find review "where target='br:<branch>'"` finds the plan's review.

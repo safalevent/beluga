@@ -33,7 +33,7 @@ import type { DeletePlan, MergeWait, Project, ProjectGroup, PullHead, ProjectSyn
 import { type ForkOf, ghHosts, originRepo } from './github.js';
 import { type PlasticPlace, changesetBranch } from './history-plastic.js';
 import { ALREADY_EXISTS, CM_MISSING, type CmRunner, type PlasticLine, type PlasticReview, isPlasticWorkspace, reviewBranchName, runCm, toCheckIn } from './plastic.js';
-import { ART_TYPES, type ArtWeight, CLOAK, downloadMs, followBranch, ON_CHANGESET, type TaskRef, branchHasReview, branchHead, renameTaskBranch, branchOnServer, mapLimit, branchWithSpace, serverBranches, bringIntoTask, checkinMainPaths, checkinTask, updateMainFolder, combineOnPlastic, createTask, type FolderCloner, headOf, ignoreScratch, layPending, mergeTask, openOnBranch, parentBranch, pendingFiles, plasticIdentity, putAwayTask, removeTask, reopenTask, repOfIdentity, repoGuid, reviewTask, rewindTask, shareableBranch, taskFileDiff, taskMergePreview, taskPoint, taskReview, taskStatus, userIgnoreConf, weighArt } from './plastic-tasks.js';
+import { ART_TYPES, type ArtWeight, CLOAK, downloadMs, followBranch, ON_CHANGESET, type TaskRef, branchHasReview, branchHead, renameTaskBranch, branchOnServer, mapLimit, branchWithSpace, serverBranches, bringIntoTask, checkinMainPaths, checkinTask, updateMainFolder, combineOnPlastic, createTask, type FolderCloner, headOf, ignoreScratch, layPending, mergeTask, openOnBranch, parentBranch, pendingFiles, plasticIdentity, putAwayTask, dropEmptyBranch, remakeBranch, StartGone, removeTask, reopenTask, repOfIdentity, repoGuid, reviewTask, rewindTask, shareableBranch, taskFileDiff, taskMergePreview, taskPoint, taskReview, taskStatus, userIgnoreConf, weighArt } from './plastic-tasks.js';
 import { plasticPrefix } from '../shared/naming.js';
 import { repoKey, sameRepo } from '../shared/repo-key.js';
 import type { Effort } from '../shared/settings-schema.js';
@@ -1484,26 +1484,85 @@ export class WorkspaceManager {
   /**
    * Archive smartly: everything of yours in the worktree is kept (uncommitted changes, new files,
    * .env and other ignored files of yours), dependencies, builds and caches are thrown away, and
-   * the folder goes. Its branch and conversation stay; `restore` brings it all back.
+   * the folder goes. Its conversation stays, and its branch when anything is on it; `restore` brings it all back.
+   * A branch with nothing on it (B2-58: no commit or changeset of its own, nothing uncommitted, asked
+   * of git or the Plastic server now) goes too, and `restore` makes it again where it started.
+   * `pr`: whether it has a pull request (unset: not known). `say`: a line about its branch, for who archived it.
    */
-  async archive(id: string, onPhase?: (phase: ArchivePhase) => void): Promise<ArchiveManifest | undefined> {
+  async archive(id: string, onPhase?: (phase: ArchivePhase) => void, opts: { readonly pr?: boolean; readonly say?: (line: string) => void } = {}): Promise<ArchiveManifest | undefined> {
     const ws = this.require(id);
     if (ws.kind === 'main') throw new WorkspaceError("The main folder can't be archived");
     let manifest: ArchiveManifest | undefined;
+    const keeps = this.keepsBranch(ws, opts.pr);
+    /** Where its removed branch started. */
+    let gone: string | undefined;
     // What it has running (test runs, servers, Docker containers) goes first: nothing keeps running for a folder that's gone.
     // Capped like Delete's: a stuck ps, lsof or Docker never holds the archive.
     const closed = ws.kind === 'worktree' ? await within(closeLeftovers(ws.path), CLOSE_LEFTOVERS_MS, () => undefined) : undefined;
     // Its own Compose projects: their volumes (its data) stay while it's archived, and go when it's deleted.
     const dockerProjects = [...new Set([...(ws.dockerProjects ?? []), ...(closed?.projects ?? [])])];
-    if (ws.plasticTask) await putAwayTask(this.cm, ws.path);
-    else if (ws.kind === 'worktree') {
+    if (ws.plasticTask) {
+      // The changeset its folder is on: with nothing checked in on its branch, where the branch started.
+      const at = !keeps && existsSync(ws.path) ? await taskPoint(this.cm, ws.path).catch(() => undefined) : undefined;
+      await putAwayTask(this.cm, ws.path);
+      if (at !== undefined)
+        gone = await dropEmptyBranch(this.cm, ws.projectRoot, ws.branch!).then(
+          (went) => (went ? String(at) : undefined),
+          () => void opts.say?.(`Plastic couldn’t be asked about its branch ${ws.branch}, so the branch stays.`),
+        );
+    } else if (ws.kind === 'worktree') {
       // Deleted by hand already: nothing to keep; forget it in git.
       if (!existsSync(ws.path)) await g.git(ws.projectRoot, ['worktree', 'prune']).catch(() => undefined);
       else manifest = await archiveWorktree({ repo: ws.projectRoot, dir: ws.path, id, archivesDir: this.store.archivesDir, ...(onPhase ? { onPhase } : {}), ...(ws.copy && ws.copiedAt ? { since: ws.copiedAt } : {}) });
+      if (manifest && !keeps && (await this.dropGitBranch(ws, manifest, opts).catch(() => false))) gone = manifest.head;
     }
-    this.patchRecord(id, { archived: true, ...(dockerProjects.length ? { dockerProjects } : {}), ...(manifest ? { archive: { freedBytes: manifest.freedBytes, keptBytes: manifest.keptBytes, remake: manifest.remake, at: manifest.archivedAt } } : {}) });
+    if (gone) opts.say?.(`Its branch ${ws.branch} had nothing on it, so it’s removed. Restore makes it again.`);
+    this.patchRecord(id, { archived: true, ...(gone ? { branchRemoved: { at: gone } } : {}), ...(dockerProjects.length ? { dockerProjects } : {}), ...(manifest ? { archive: { freedBytes: manifest.freedBytes, keptBytes: manifest.keptBytes, remake: manifest.remake, at: manifest.archivedAt } } : {}) });
     await this.refresh();
     return manifest;
+  }
+
+  /**
+   * Whether an archive leaves its branch alone whatever is on it: not a worktree of ours, it has a pull
+   * request or a review, it came from or went to another computer or person (the branch may be theirs
+   * too), or another task starts from its branch.
+   */
+  private keepsBranch(ws: Workspace, pr?: boolean): boolean {
+    if (ws.kind !== 'worktree' || !ws.branch || ws.external || !this.inOwnFolder(ws.path) || pr) return true;
+    if (ws.handedTo || ws.handedFrom || ws.continuedOn || ws.continuedFrom || ws.plasticTask?.from) return true;
+    if (ws.plasticReview || ws.prDone || ws.prShipped || ws.mergedHead || ws.mergeWhenReady) return true;
+    return this.records.some((r) => r.id !== ws.id && r.projectRoot === ws.projectRoot && (r.base === ws.branch || r.turn?.base === ws.branch));
+  }
+
+  /**
+   * An archived git worktree's branch goes when nothing is on it, asked of git now: nothing was
+   * uncommitted, it's on the commit it was archived at, it never pointed anywhere else (its reflog;
+   * none: can't tell, it stays) and has no commit its base lacks. On a remote too: only a branch
+   * Beluga named, with no pull request, still at that commit there (a lease), and that goes first;
+   * when it can't, the branch stays here as well. → whether it went.
+   */
+  private async dropGitBranch(ws: Workspace, m: ArchiveManifest, opts: { readonly pr?: boolean; readonly say?: (line: string) => void }): Promise<boolean> {
+    const root = ws.projectRoot;
+    const branch = ws.branch!;
+    const ref = `refs/heads/${branch}`;
+    if (!m.clean || !m.head || m.branch !== branch) return false;
+    const moves = (await g.tryGit(root, ['reflog', 'show', '--format=%H', ref]))?.split('\n').map((l) => l.trim()).filter(Boolean) ?? [];
+    if (!moves.length || moves.some((sha) => sha !== m.head)) return false;
+    if ((await g.tryGit(root, ['rev-parse', '--verify', '--quiet', ref]))?.trim() !== m.head) return false;
+    if ((await g.tryGit(root, ['rev-list', '--count', `${ws.base ?? (await this.baseOf(root))}..${ref}`]))?.trim() !== '0') return false;
+    const there = (await g.git(root, ['for-each-ref', '--format=%(refname:lstrip=2) %(objectname)', `refs/remotes/*/${branch}`])).split('\n').filter(Boolean);
+    for (const line of there) {
+      const [name, sha] = line.trim().split(' ');
+      const remote = name!.slice(0, name!.length - branch.length - 1);
+      if (opts.pr !== false || sha !== m.head || !isOwnBranch(branch, ws.name, this.prefixFor(root))) return false;
+      const went = await g.git(root, ['push', `--force-with-lease=${branch}:${m.head}`, remote, `:${ref}`], 30_000).then(() => true, () => false);
+      if (!went) {
+        opts.say?.(`Its branch ${branch} couldn’t be removed from ${remote}, so the branch stays.`);
+        return false;
+      }
+    }
+    await g.deleteBranch(root, branch);
+    return true;
   }
 
   /** What archiving (or freeing space in) a worktree would throw away and keep. */
@@ -1556,9 +1615,33 @@ export class WorkspaceManager {
     const ws = this.require(id);
     if (!ws.archived) return undefined;
     let manifest: ArchiveManifest | undefined;
-    if (ws.plasticTask && ws.branch) await reopenTask(this.cm, { dir: ws.path, workspace: ws.plasticTask.workspace, rep: ws.plasticTask.rep, branch: ws.branch, codeOnly: ws.copy === 'lean', timeoutMs: await this.downloadMs(ws.projectRoot, ws.copy === 'lean') });
-    else if (ws.kind === 'worktree' && readManifest(this.store.archivesDir, id)) {
-      manifest = await restoreWorktree({ repo: ws.projectRoot, dir: ws.path, id, archivesDir: this.store.archivesDir });
+    // Its branch went with the archive (nothing was on it): made again where it started, under its name when that's free.
+    const gone = ws.branch ? ws.branchRemoved : undefined;
+    let branch = ws.branch;
+    let baseCs: number | undefined;
+    if (ws.plasticTask && ws.branch) {
+      const open = { dir: ws.path, workspace: ws.plasticTask.workspace, rep: ws.plasticTask.rep, codeOnly: ws.copy === 'lean', timeoutMs: await this.downloadMs(ws.projectRoot, ws.copy === 'lean') };
+      if (gone) {
+        const made = await remakeBranch(this.cm, { root: ws.projectRoot, branch: ws.branch, title: ws.name, ...(gone.newest ? {} : { cs: Number(gone.at) }) }).catch((err: unknown) => {
+          if (!(err instanceof StartGone)) throw err;
+          // Nothing was made. Said once; the next Restore is the yes.
+          this.patchRecord(id, { branchRemoved: { at: gone.at, newest: true } });
+          throw new WorkspaceError(`Changeset ${gone.at}, where ${ws.branch} started, isn’t in Plastic any more. Restore it again to start it from the newest ${ws.base ?? parentBranch(ws.branch!) ?? 'changeset'}.`);
+        });
+        branch = made;
+        // A step that fails takes the folder back (openOnBranch) and the branch made for it.
+        baseCs = await openOnBranch(this.cm, { ...open, branch: made }).catch(async (err: unknown) => {
+          await this.cm(ws.projectRoot, ['branch', 'delete', `br:${made}`]).catch(() => undefined);
+          throw err;
+        });
+      } else await reopenTask(this.cm, { ...open, branch: ws.branch });
+    } else if (ws.kind === 'worktree' && readManifest(this.store.archivesDir, id)) {
+      if (gone) {
+        for (let i = 2; (await g.isCommit(ws.projectRoot, `refs/heads/${branch}`)) || (await this.onRemote(ws.projectRoot, branch!)); i++) branch = `${ws.branch}-${i}`;
+      }
+      manifest = await restoreWorktree({ repo: ws.projectRoot, dir: ws.path, id, archivesDir: this.store.archivesDir, ...(gone && branch ? { remake: branch } : {}) });
+      // As `git worktree add -b` from a remote branch set it when the worktree was made.
+      if (gone && ws.base && (await g.isCommit(ws.projectRoot, `refs/remotes/${ws.base}`))) await g.tryGit(ws.projectRoot, ['branch', `--set-upstream-to=${ws.base}`, branch!]);
     } else if (ws.kind === 'worktree' && ws.branch) {
       mkdirSync(path.dirname(ws.path), { recursive: true });
       await g.git(ws.projectRoot, ['worktree', 'add', ws.path, ws.branch], g.CHECKOUT_TIMEOUT);
@@ -1567,7 +1650,7 @@ export class WorkspaceManager {
     // A Plastic task's: only the ones Plastic ignores (git's list would bring one in that the next check-in takes).
     if (ws.plasticTask) await copyEnvFiles(ws.projectRoot, ws.path, (await plasticEnvFiles(ws.projectRoot, this.cm).catch(() => undefined))?.files ?? []);
     else if (ws.kind === 'worktree') await copyEnvFiles(ws.projectRoot, ws.path);
-    this.patchRecord(id, { archived: false, archive: undefined });
+    this.patchRecord(id, { archived: false, archive: undefined, branchRemoved: undefined, ...(branch !== ws.branch ? { branch } : {}), ...(gone?.newest && baseCs !== undefined ? { plasticTask: { ...ws.plasticTask!, baseCs } } : {}) });
     await this.refresh();
     return manifest;
   }
