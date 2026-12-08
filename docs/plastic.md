@@ -83,6 +83,20 @@ Renaming a task renames its branch too (`cm branch rename br:<task> <new last le
 - The task's numbers come from cm: pending files (`cm status`), changesets on its branch (ahead), changesets on `P` since it started (behind). It counts as merged when its branch has changesets and `cm diff --integration` lists nothing, so a teammate's merge in Plastic shows here too. Check asks two tasks at a time (four cm calls each), and a branch's head is one `cm find changeset … order by changesetid desc limit 1`.
 - The Changes tab joins what is checked in (`cm diff br:<task>` with counts from `cm patch`) and what is pending.
 
+### Pending changes that come along (B2-57)
+
+An external agent's `start_task` with `localChanges` starts the task with what is pending in the main folder (`prepareCarry` in `src/workspaces/manager.ts`, the rules in `src/workspaces/carried.ts`). No git is involved.
+
+- The task is made as usual. The main folder's pending files are then copied over its workspace with `layPending`, as a fork does: new and changed files copied, a delete deleted, a move as "delete the old path, copy the new one". They are pending in the task. Nothing is checked in for them, and the main folder is not touched.
+- Never a secret (`isDenied`), `.beluga/`, the cloak file, or what Plastic ignores. The result lists the secrets it left behind.
+- It is refused before the task is made when the main folder is not on the branch tasks start from, when it is behind that branch (update it first, so the files are laid over the same revisions), over 500 files or 200 MB, or when cm can't read the folder.
+- The task's record keeps each carried path with its content's hash (`carried`). A carried file is "still local" while it is pending and its content is as it came.
+- The agent is told the list. It checks in only the files its task needs, by path (`cm checkin <path> … --private --dependencies`), never `--all` alone.
+- Beluga's own check-ins (end of turn, hand-off, Straight to main, rewind) name the task's own pending paths and leave the still-local carried ones out. A carried file the task changed is the task's own from then on and goes in whole. The Changes tab marks it "came along, taken".
+- The task's numbers count only its own pending files. The carried ones show as "came along". Merge and the merge preview do not count them.
+- Archive is not refused for them: they are kept as plain files beside the archive and laid back by Restore. Delete removes the task's copies, and the confirmation says how many; the main folder still has its own.
+- Bringing the parent branch in (a merge conflict) is refused while carried files are still pending, because its undo would take them away: check them in or undo them first.
+
 ### Merging
 
 - **Preview:** `cm merge br:<task> --to=br:<P>` without `--merge`. A file both sides changed counts as a conflict only when the same lines changed (Beluga's own 3-way merge on `cm cat` of base, ours and theirs). It reads the first 50 such files, 3 at a time; past them, the merge itself still stops on a real conflict.
@@ -104,7 +118,7 @@ Update from Plastic on the project's home runs `cm update` in the main folder wi
 
 ### Archive and delete
 
-Archive deletes the task's workspace and keeps its branch; it is refused while files are pending. Restore makes the workspace again on the same branch. Delete removes the workspace, and the branch too when it has no changesets.
+Archive deletes the task's workspace and keeps its branch; it is refused while files of the task's own are pending (ones that came along are kept, see above). Restore makes the workspace again on the same branch. Delete removes the workspace, and the branch too when it has no changesets.
 
 ## The board
 

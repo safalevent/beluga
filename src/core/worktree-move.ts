@@ -93,7 +93,8 @@ export class WorktreeMover {
     if (c.dirty.length && !opts.commit) throw new Error(`It has changes not committed (${c.dirty.join(', ')})`);
     const wip = `Work in progress, before continuing on ${opts.to}`;
     // A Plastic task's are checked in to its branch: the other computer takes them from the server.
-    if (c.dirty.length) await (plastic ? this.deps.controller.manager.commitAll(id, wip) : commitAll(ws.path, wip, { orAsBeluga: true }));
+    // Through the manager: what came along as the task started stays out of it (workspaces/carried.ts).
+    if (c.dirty.length) await (plastic || ws.carried ? this.deps.controller.manager.commitAll(id, wip, { orAsBeluga: true }) : commitAll(ws.path, wip, { orAsBeluga: true }));
     const root = this.deps.store.getState().projects.find((p) => p.workspaces.some((w) => w.id === id))?.root ?? ws.projectRoot;
     const git = await sendBranches(root, [ws.branch!], plastic);
     if (!git) throw new Error(`Its branch ${ws.branch} isn’t here`);

@@ -22,15 +22,22 @@ export function sessionWorkspace(session: Session): WorkspacePort {
       const issue = board().board.get(key);
       return issue && !issue.private ? { key: issue.key, projectId: issue.projectId, ...(issue.agent ? { runtime: issue.agent.runtime } : {}) } : undefined;
     },
-    startTask: async (key, by, checkinPaths) => {
+    startTask: async (key, by, checkinPaths, localChanges) => {
       const work = board();
       const issue = work.board.need(key);
+      // Read first: a source it can't read, too much, or changes that don't apply refuse before anything is made or checked in.
+      const carry = localChanges ? await controller().manager.prepareCarry(issue.projectId, localChanges.from) : undefined;
       const made = checkinPaths?.length ? await controller().mainSync.checkinMain(issue.projectId, checkinPaths, `Before ${issue.key}: ${checkinPaths.join(', ')}`.slice(0, 2000)) : undefined;
-      const chatId = await work.start(key, { quiet: true, by: work.agentActor(by) });
+      const chatId = await work.start(key, { quiet: true, by: work.agentActor(by) }).catch(async (err: unknown) => {
+        await carry?.drop();
+        throw err;
+      });
       const ctl = controller();
       ctl.manager.setStartedBy(chatId, by);
+      const files = carry ? await carry.lay(chatId) : undefined;
       await ctl.refresh();
-      return { chatId, message: startPrompt(work.board.need(key)), ...(made ? { checkedIn: { paths: made.checkedIn, ...(made.changeset !== undefined ? { changeset: made.changeset } : {}) } } : {}) };
+      const carried = carry && files ? { carried: { from: carry.from, count: files.length, paths: files.slice(0, 200).map((f) => f.path), ...(carry.skipped.length ? { skipped: carry.skipped.slice(0, 50) } : {}) } } : {};
+      return { chatId, message: startPrompt(work.board.need(key)), ...carried, ...(made ? { checkedIn: { paths: made.checkedIn, ...(made.changeset !== undefined ? { changeset: made.changeset } : {}) } } : {}) };
     },
     startPlan: async (projectId, goal, by) => {
       const plan = await (plansOf(session) ?? missing('Plans')).createForAgent(projectId, goal, by);

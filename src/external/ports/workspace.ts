@@ -17,6 +17,14 @@ export interface WorktreeRef {
 
 export type MergeOutcome = { readonly merged: true; readonly mainFolder?: { readonly kind: string; readonly message: string } } | { readonly merged: false; readonly reason: string; readonly files: readonly string[] };
 
+/** What came along with a new task: where from, how many files, their paths (the first 200), and what stayed behind. */
+export interface CarriedResult {
+  readonly from: string;
+  readonly count: number;
+  readonly paths: readonly string[];
+  readonly skipped?: readonly string[];
+}
+
 export interface WorkspacePort {
   /** A worktree or a chat, archived or not. Never a main folder. */
   worktree(ref: string): WorktreeRef | undefined;
@@ -27,8 +35,12 @@ export interface WorkspacePort {
    * Makes the task's worktree, marked as this agent's. `checkinPaths`: main-folder paths of a Plastic
    * project checked in first (only those), so the task's branch starts from them. → its chat, what its
    * first message says, and what was checked in.
+   * `localChanges`: the task's folder starts with a workspace's local changes (uncommitted, or pending
+   * on Plastic), as local changes; `from`: that workspace's id (unset: the main folder). Refused, with
+   * the reason, before the task is made. → `carried`: what came along, and what was left behind
+   * (`skipped`: secrets and Beluga's own files).
    */
-  startTask(key: string, by: AgentId, checkinPaths?: readonly string[]): Promise<{ readonly chatId: string; readonly message: string; readonly checkedIn?: { readonly paths: readonly string[]; readonly changeset?: number } }>;
+  startTask(key: string, by: AgentId, checkinPaths?: readonly string[], localChanges?: { readonly from?: string }): Promise<{ readonly chatId: string; readonly message: string; readonly checkedIn?: { readonly paths: readonly string[]; readonly changeset?: number }; readonly carried?: CarriedResult }>;
   /** A plan with no run: the agent writes its draft. */
   startPlan(projectId: string, goal: string, by: AgentId): Promise<{ readonly id: string }>;
   archive(id: string): Promise<boolean>;

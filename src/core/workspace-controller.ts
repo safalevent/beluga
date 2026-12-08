@@ -816,6 +816,7 @@ export class WorkspaceController {
       ...this.openPrOf(ws),
       ...this.landsOnOf(ws),
       ...(ws.kind === 'worktree' && this.plasticOf(ws.projectId) ? { plastic: true as const } : {}),
+      ...(ws.kind === 'worktree' && ws.carried?.files.length ? { carried: { from: ws.carried.from, paths: ws.carried.files.map((f) => f.path) } } : {}),
       ...(ws.kind === 'worktree' && ws.plasticTask && ws.branch ? { plasticTask: { branch: ws.branch, into: ws.base ?? 'main', ...(ws.copy === 'lean' && ws.leftOut ? { leftOut: ws.leftOut } : {}) } } : {}),
       ...this.prTitleRuleOf(ws),
       ...(syncMain ? { syncMain } : {}),
