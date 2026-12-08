@@ -505,7 +505,8 @@ export const HANDLERS = {
     const c = ctl(s);
     if (!c) throw new Error('No such project');
     c.manager.setPendingChanges(projectId, on);
-    await c.refresh();
+    // The manager holds it already: shown now, not after a refresh that waits on every task's cm status.
+    c.show();
   },
   // Make a plain folder a git project (git, a .gitignore, a first commit), then add it.
   // A Plastic workspace (no cm here, or by choice): git kept in Beluga's folder for its tasks (side-git.ts), nothing written into it.

@@ -116,6 +116,8 @@ export function addedLine(use: CopyKind, via?: 'plastic' | 'side_git' | 'folder_
 }
 
 const PLASTIC_TASKS = 'Each task gets its own Plastic workspace and branch';
+/** A Plastic project's `why`, for one whose tasks keep their work as pending changes: those have no branch. */
+export const plasticWhy = (why: string, pending: boolean): string => (pending ? why.replace(PLASTIC_TASKS, 'Each task gets its own Plastic workspace') : why);
 /** A Plastic task's instant copy, said where it's picked. */
 export const PLASTIC_INSTANT = 'Copied from the main folder in seconds, sharing its space, with what Plastic ignores';
 

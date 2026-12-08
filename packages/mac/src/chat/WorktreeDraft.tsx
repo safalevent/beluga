@@ -69,6 +69,12 @@ export function thenOptions(into: string, plastic = false): Array<SelectOption<T
   ];
 }
 
+/** The Then field's hover tip, in the words of what the project's tasks are on (git or Plastic). */
+export const thenTip = (into: string, plastic = false): string =>
+  plastic
+    ? `Where its work goes. Straight to ${into}: the agent still works in a workspace of its own, and each time it finishes, its work is checked in and merged into ${into} on Plastic. Pending changes: its work goes in your main folder as pending changes on ${into}, and nothing is checked in until you check in`
+    : `Where its work goes. Straight to ${into}: the agent still works in a worktree of its own, and each time it finishes, its work is committed to ${into} in your main folder (your own changes there are never touched). Push ${into} when you’re ready`;
+
 /**
  * The top of the message box for a new worktree: which project, the branch it starts from
  * (a pop-up, searchable when there are many) and an optional name. The task below is Claude's first message.
@@ -146,7 +152,7 @@ export function ThenField({ projectId, base, land, onChange }: { projectId: stri
   return (
     <label className={s.field}>
       <span className={s.fieldLabel}>Then</span>
-      <Tip label={`Where its work goes. Straight to ${into}: the agent still works in a worktree of its own, and each time it finishes, its work is committed to ${into} in your main folder (your own changes there are never touched). Push ${into} when you’re ready`}>
+      <Tip label={thenTip(into, plastic)}>
         <Select
           className={s.select}
           size="small"
