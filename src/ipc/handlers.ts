@@ -251,7 +251,7 @@ export const HANDLERS = {
     const vars = opts?.vars?.filter((v) => v.key) ?? [];
     const preset = vars.length > 0 && Boolean(opts?.id) && s.env.presetWorktree(opts!.id!, vars);
     try {
-      const id = (maybeStatsOf(s)?.prompt(`new-worktree:${projectId}`, text, opts?.agent?.runtime), await byYourHand(text, () => ctl(s)?.startWorktree(projectId, text, (prompt) => s.nameTask(prompt), { ...(opts?.base ? { base: opts.base } : {}), ...(opts?.name ? { name: opts.name } : {}), ...(opts?.plan ? { plan: true } : {}), ...(opts?.tasks ? { tasks: true } : {}), ...(opts?.quiet ? { quiet: true } : {}), ...(opts?.agent ? { agent: opts.agent } : {}), ...(opts?.terminal ? { terminal: true } : {}), ...(opts?.id ? { id: opts.id } : {}), ...(opts?.land ? { land: true } : {}), ...(opts?.copy ? { copy: opts.copy } : {}), ...ownPick(opts), nameLater: true })))?.id;
+      const id = (maybeStatsOf(s)?.prompt(`new-worktree:${projectId}`, text, opts?.agent?.runtime), await byYourHand(text, () => ctl(s)?.startWorktree(projectId, text, (prompt) => s.nameTask(prompt), { ...(opts?.base ? { base: opts.base } : {}), ...(opts?.name ? { name: opts.name } : {}), ...(opts?.plan ? { plan: true } : {}), ...(opts?.tasks ? { tasks: true } : {}), ...(opts?.quiet ? { quiet: true } : {}), ...(opts?.agent ? { agent: opts.agent } : {}), ...(opts?.terminal ? { terminal: true } : {}), ...(opts?.id ? { id: opts.id } : {}), ...(opts?.land ? { land: true } : {}), ...(opts?.pending !== undefined ? { pending: opts.pending } : {}), ...(opts?.copy ? { copy: opts.copy } : {}), ...ownPick(opts), nameLater: true })))?.id;
       if (id && preset && opts?.id === id) s.env.listInExample(id, vars);
       else if (id && vars.length) s.env.keepPasted({ workspaceId: id }, vars);
       // Made under another id (or not at all): the preset goes.
@@ -289,6 +289,7 @@ export const HANDLERS = {
   'workspaces.merge': (s, id) => ctl(s)?.merge(id),
   'workspaces.land': (s, id) => ctl(s)?.land(id),
   'workspaces.setLandOnBase': (s, id, on) => ctl(s)?.setLandOnBase(id, on),
+  'workspaces.checkInPending': (s, id, comment) => ctl(s)?.checkInPending(id, comment),
   'workspaces.prepareRemoval': (s, id) => ctl(s)?.prepareRemoval(id),
   'workspaces.applyEnvBack': (s, id, removed) => ctl(s)?.applyEnvBack(id, removed),
   'workspaces.keepEnvHere': (s, id) => ctl(s)?.keepEnvHere(id),
@@ -498,6 +499,12 @@ export const HANDLERS = {
     const c = ctl(s);
     if (!c) throw new Error('No such project');
     await c.manager.setWorkedOn(projectId, branch ?? null);
+    await c.refresh();
+  },
+  'projects.setPendingChanges': async (s, projectId, on) => {
+    const c = ctl(s);
+    if (!c) throw new Error('No such project');
+    c.manager.setPendingChanges(projectId, on);
     await c.refresh();
   },
   // Make a plain folder a git project (git, a .gitignore, a first commit), then add it.

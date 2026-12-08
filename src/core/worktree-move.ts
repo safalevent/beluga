@@ -72,6 +72,7 @@ export class WorktreeMover {
   private need(id: string): Workspace {
     const ws = this.deps.controller.manager.find(id);
     if (!ws || ws.archived) throw new Error('That worktree isn’t here any more');
+    if (ws.plasticTask?.pendingMode) throw new Error('This task keeps its work as pending changes on this computer and checks nothing in, so Plastic has nothing to send: check its work in first');
     if (ws.kind !== 'worktree' || !ws.branch) throw new Error('Only a worktree (its own branch) continues on another computer');
     return ws;
   }

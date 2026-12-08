@@ -352,7 +352,8 @@ export class WorkspaceController {
     this.lander = new Lander({
       store: deps.store,
       find: (id) => deps.manager.find(id),
-      land: (id, message) => deps.manager.land(id, message),
+      // Pending changes mode lands nothing that is a merge: the screens still get its new numbers.
+      land: (id, message) => deps.manager.land(id, message).then((r) => (r.ok && r.pending && void this.refresh(), r)),
       target: (ws) => deps.manager.mergeTarget(ws),
       hasPr: (id) => deps.store.getState().prs[id]?.state === 'OPEN',
       toast: deps.toast,
@@ -816,7 +817,7 @@ export class WorkspaceController {
       ...this.openPrOf(ws),
       ...this.landsOnOf(ws),
       ...(ws.kind === 'worktree' && this.plasticOf(ws.projectId) ? { plastic: true as const } : {}),
-      ...(ws.kind === 'worktree' && ws.plasticTask && ws.branch ? { plasticTask: { branch: ws.branch, into: ws.base ?? 'main', ...(ws.copy === 'lean' && ws.leftOut ? { leftOut: ws.leftOut } : {}) } } : {}),
+      ...(ws.kind === 'worktree' && ws.plasticTask && (ws.branch || ws.plasticTask.pendingMode) ? { plasticTask: { branch: ws.branch ?? ws.base ?? '', into: ws.base ?? 'main', ...(ws.plasticTask.pendingMode ? { pending: true as const } : {}), ...(ws.copy === 'lean' && ws.leftOut ? { leftOut: ws.leftOut } : {}) } } : {}),
       ...this.prTitleRuleOf(ws),
       ...(syncMain ? { syncMain } : {}),
       ...(ws.askOnly && this.fixups.has(ws.id) ? { fixup: this.fixups.get(ws.id)! } : {}),
@@ -991,7 +992,7 @@ export class WorkspaceController {
   /** `id`: the id it gets (from newWorktreeId), else a fresh one. */
   /** `copy`: make it a full or an instant copy (unset: the project's choice, BLG-1051). */
   /** `failed`: told why it couldn't be made (the toast says it too). */
-  async newWorktree(projectId: string, name: string, opts: { base?: string; quiet?: boolean; agent?: AgentRef; id?: string; thread?: ThreadRecord; land?: boolean; copy?: CopyKind; failed?: (why: string) => void } = {}): Promise<Workspace | undefined> {
+  async newWorktree(projectId: string, name: string, opts: { base?: string; quiet?: boolean; agent?: AgentRef; id?: string; thread?: ThreadRecord; land?: boolean; pending?: boolean; copy?: CopyKind; failed?: (why: string) => void } = {}): Promise<Workspace | undefined> {
     const project = this.deps.manager.list.find((p) => p.root !== '' && (p.id === projectId || p.root === projectId));
     const id = opts.id ?? this.deps.manager.newWorktreeId();
     if (project) {
@@ -999,12 +1000,12 @@ export class WorkspaceController {
       this.publish();
       if (!opts.quiet) this.deps.intend({ type: 'navigate', view: { kind: 'workspace', id, tab: 'chat' } });
     }
-    const ws = await this.act("Couldn't create the worktree", () => this.deps.manager.createWorktree(projectId, name, opts.base, { id, ...(opts.agent ? { agent: opts.agent } : {}), ...(opts.thread ? { thread: opts.thread } : {}), ...(opts.land ? { landOnBase: true } : {}), ...(opts.copy ? { copy: opts.copy } : {}) }), undefined, { later: true, ...(opts.failed ? { failed: opts.failed } : {}) });
+    const ws = await this.act("Couldn't create the worktree", () => this.deps.manager.createWorktree(projectId, name, opts.base, { id, ...(opts.agent ? { agent: opts.agent } : {}), ...(opts.thread ? { thread: opts.thread } : {}), ...(opts.land ? { landOnBase: true } : {}), ...(opts.pending !== undefined ? { pendingMode: opts.pending } : {}), ...(opts.copy ? { copy: opts.copy } : {}) }), undefined, { later: true, ...(opts.failed ? { failed: opts.failed } : {}) });
     const shown = this.ahead.making.delete(id);
     this.publish();
     if (ws) {
       if (!opts.quiet) {
-        this.deps.toast(`Worktree ${ws.name} is ready on ${ws.branch}`, 'success');
+        this.deps.toast(ws.plasticTask?.pendingMode ? `Task ${ws.name} is ready on ${ws.base}: its work goes in your main folder as pending changes` : `Worktree ${ws.name} is ready on ${ws.branch}`, 'success');
         // Its page is open already (you may have gone elsewhere since: you stay there).
         if (shown) this.ensureLoaded(ws.id);
         else this.open(ws.id);
@@ -1179,7 +1180,7 @@ export class WorkspaceController {
    * name comes, so a caller that only wants the id needn't wait for the model). `land`: Straight to
    * main, its work lands on its base in the main folder each time its agent's turn ends.
    */
-  async startWorktree(projectId: string, firstMessage: string, nameTask: (prompt: string) => Promise<string>, opts: { base?: string; name?: string; plan?: boolean; tasks?: boolean; quiet?: boolean; nameLater?: boolean; agent?: AgentRef; terminal?: boolean; id?: string; land?: boolean; copy?: CopyKind } & OwnPick = {}): Promise<Workspace | undefined> {
+  async startWorktree(projectId: string, firstMessage: string, nameTask: (prompt: string) => Promise<string>, opts: { base?: string; name?: string; plan?: boolean; tasks?: boolean; quiet?: boolean; nameLater?: boolean; agent?: AgentRef; terminal?: boolean; id?: string; land?: boolean; pending?: boolean; copy?: CopyKind } & OwnPick = {}): Promise<Workspace | undefined> {
     // Turns in the main folder (BLG-1068): no worktree; the task takes its turn there.
     if (this.deps.manager.takesTurns(projectId)) return this.startTurnTask(projectId, firstMessage, nameTask, opts);
     const text = firstMessage.trim();
@@ -1194,7 +1195,7 @@ export class WorkspaceController {
     const quick = named || (text ? slugify(text) : 'worktree');
     // Its agent's card shows under it too, making the worktree as its first step (BLG-1013); a terminal's first message has no card.
     const step = shown && !opts.terminal ? this.deps.beforeRun?.(channel, shown, firstMessage, { tool: 'make_worktree', input: { name: slugify(quick) || quick } }) : undefined;
-    const ws = await this.newWorktree(projectId, quick, { id, ...(opts.base ? { base: opts.base } : {}), ...(opts.quiet ? { quiet: true } : {}), ...(opts.agent ? { agent: opts.agent } : {}), ...(opts.land ? { land: true } : {}), ...(opts.copy ? { copy: opts.copy } : {}) });
+    const ws = await this.newWorktree(projectId, quick, { id, ...(opts.base ? { base: opts.base } : {}), ...(opts.quiet ? { quiet: true } : {}), ...(opts.agent ? { agent: opts.agent } : {}), ...(opts.land ? { land: true } : {}), ...(opts.pending !== undefined ? { pending: opts.pending } : {}), ...(opts.copy ? { copy: opts.copy } : {}) });
     if (!ws) step?.fail('The worktree couldn’t be made, so this wasn’t sent to your agent.');
     if (!ws && shown) this.deps.store.dispatch({ type: 'clear', channel });
     if (ws) this.keepPick(ws.id, opts);
@@ -1818,6 +1819,17 @@ export class WorkspaceController {
   /** Land a worktree's work on its base in the main folder now (Straight to main). → how it went (undefined: a toast says why). */
   land(id: string): Promise<LandResult | undefined> {
     return this.lander.land(id);
+  }
+
+  /** Pending changes mode: check in, from the main folder, what this task put there (WorkspaceManager.checkInPending). → whether it was. */
+  async checkInPending(id: string, comment: string): Promise<boolean> {
+    const out = await this.act("Couldn't check in", () => this.deps.manager.checkInPending(id, comment));
+    if (!out) return false;
+    await this.refresh();
+    if (!out.checkedIn.length) return (this.deps.toast('Nothing of this task is pending in the main folder', 'info'), false);
+    this.deps.toast(`Checked in ${out.checkedIn.length} file${out.checkedIn.length === 1 ? '' : 's'}${out.changeset !== undefined ? ` as cs:${out.changeset}` : ''}`, 'success');
+    this.emit({ kind: 'merged', id });
+    return true;
   }
 
   /** Straight to main on or off for a worktree: on, what's done so far lands too, unless its agent is working. */

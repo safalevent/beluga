@@ -301,6 +301,11 @@ export interface Status {
   readonly landed?: true;
   /** Commits on neither the base nor any remote (BLG-617): deleting the branch would lose them. Absent: none. */
   readonly unpushed?: number;
+  /**
+   * A Plastic task in pending changes mode (plastic-pending.ts): of its `changed` files, `waiting`
+   * aren't in the main folder yet, and `inMain` files it put there are still pending there.
+   */
+  readonly pendingMode?: { readonly waiting: number; readonly inMain: number };
 }
 
 /** Whether a branch's work is in a base, by (HEAD, base) commit: the answer never changes for the same two. */

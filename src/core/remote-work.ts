@@ -433,7 +433,7 @@ export class RemoteWork {
     const ws = ctl?.manager.find(wsId);
     const to = this.name(peerId);
     if (!ctl || !ws || ws.kind !== 'worktree' || !ws.branch) {
-      this.deps.toast('Only worktrees can be handed off', 'warn');
+      this.deps.toast(ws?.plasticTask?.pendingMode ? 'This task keeps its work as pending changes on this computer and checks nothing in, so Plastic has nothing to send: check its work in first' : 'Only worktrees can be handed off', 'warn');
       return false;
     }
     const why = this.cannotHandOff(peerId) ?? (ws.plasticTask && !shareableBranch(ws.branch) ? branchWithSpace(ws.branch) : undefined);
@@ -533,7 +533,7 @@ export class RemoteWork {
   async canHandOff(wsId: string, peerId: string): Promise<{ ok: boolean; why?: string }> {
     const ctl = this.deps.controller;
     const ws = ctl?.manager.find(wsId);
-    if (!ctl || !ws || ws.kind !== 'worktree' || !ws.branch) return { ok: false, why: 'Only worktrees can be handed off' };
+    if (!ctl || !ws || ws.kind !== 'worktree' || !ws.branch) return { ok: false, why: ws?.plasticTask?.pendingMode ? 'This task keeps its work as pending changes on this computer and checks nothing in, so Plastic has nothing to send: check its work in first' : 'Only worktrees can be handed off' };
     const why = this.cannotHandOff(peerId) ?? (ws.plasticTask && !shareableBranch(ws.branch) ? branchWithSpace(ws.branch) : undefined);
     if (why) return { ok: false, why };
     const remote = await ctl.manager.remoteOf(ws.projectId);

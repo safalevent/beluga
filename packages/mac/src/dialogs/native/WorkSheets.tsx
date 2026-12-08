@@ -232,6 +232,8 @@ export function NativeSheets() {
       return <DocumentSheet key={`${sheet.source}:${sheet.name}`} source={sheet.source} sentinelId={sheet.sentinelId} metric={sheet.metric} column={sheet.column} name={sheet.name} close={close} />;
     case 'plan_style':
       return <PlanStyleSheet close={close} />;
+    case 'checkin_pending':
+      return <CheckInPendingSheet key={sheet.wsId} wsId={sheet.wsId} into={sheet.into} close={close} />;
     case 'plan_send_back':
       return <SendBackSheet planId={sheet.planId} milestone={sheet.milestone} close={close} />;
     case 'plan_mode':
@@ -267,6 +269,31 @@ export function NativeSheets() {
  * Their agent can't read your chat: a copy of its messages can go with yours, only if you say so.
  * Cancel keeps the words in the box; Send Without It sends them alone.
  */
+/** Check in, from the main folder, the files a pending-changes task put there: only the comment is asked. */
+function CheckInPendingSheet({ wsId, into, close }: { wsId: string; into: string; close: () => void }) {
+  const api = useApi();
+  const name = useApp((st) => findWorkspace(st.projects, wsId)?.name ?? '');
+  const [comment, setComment] = useState(name);
+  return (
+    <FormSheet
+      title={`Check In to ${into}`}
+      icon="commit"
+      intro="Checks in the files this task put in your main folder, in one changeset. Your other pending changes stay pending."
+      submitLabel="Check In"
+      canSubmit={Boolean(comment.trim())}
+      onCancel={close}
+      onSubmit={() => {
+        close();
+        void api.workspaces.checkInPending(wsId, comment.trim());
+      }}
+    >
+      <Field label="Comment" htmlFor="checkin-comment">
+        <TextInput id="checkin-comment" value={comment} onChange={setComment} maxLength={2000} data-autofocus />
+      </Field>
+    </FormSheet>
+  );
+}
+
 function ShareCopyAlert({ sheet, close }: { sheet: Extract<NativeSheet, { kind: 'share_copy' }>; close: () => void }) {
   const named = sheet.titles.map((t) => `“${t}”`).join(', ');
   const one = sheet.titles.length === 1;

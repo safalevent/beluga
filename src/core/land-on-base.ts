@@ -1,6 +1,7 @@
 import type { LandResult } from '../workspaces/land.js';
 import type { Workspace } from '../workspaces/types.js';
 import { titleOfBranch } from '../workspaces/pr.js';
+import { PUT_IN_MAIN } from './branch-state.js';
 import { type LogItem, type Store, isRunning, mergedText } from './store.js';
 
 /**
@@ -35,9 +36,19 @@ export function turnsEnded(prev: readonly LogItem[], next: readonly LogItem[], s
 }
 
 /** What landing says (a toast, and a line in the chat when it couldn't). */
-export function landingWords(result: LandResult, into: string): { readonly text: string; readonly level: 'success' | 'warn' } | undefined {
-  if (result.ok) return result.landed ? { text: `Committed to ${into} in the main folder · not pushed yet`, level: 'success' } : undefined;
+export function landingWords(result: LandResult, into: string, pendingMode = false): { readonly text: string; readonly level: 'success' | 'warn' } | undefined {
   const some = (files: readonly string[]): string => files.slice(0, 3).join(', ') + (files.length > 3 ? '…' : '');
+  // A Plastic task in pending changes mode (workspaces/plastic-pending.ts): nothing is committed or checked in.
+  if (pendingMode || (result.ok && result.pending)) {
+    const again = `then ${PUT_IN_MAIN} again.`;
+    if (result.ok) return result.landed ? { text: `${result.landed} pending change${result.landed === 1 ? '' : 's'} in the main folder on ${into} · not checked in`, level: 'success' } : undefined;
+    if (result.reason === 'wrong_branch') return { text: `Not put in the main folder: it is on ${result.current}, and this task works on ${into}. Switch the main folder to ${into} in Plastic, ${again}`, level: 'warn' };
+    if (result.reason === 'moved' && result.newer === 'task') return { text: `Not put in the main folder: it is behind ${into} in ${some(result.files)}. Update the main folder from Plastic, ${again}`, level: 'warn' };
+    if (result.reason === 'moved') return { text: `Not put in the main folder: ${some(result.files)} changed on ${into} since this task’s folder was updated, and this task changed ${result.files.length === 1 ? 'it' : 'them'} too. Update the task’s folder in the Plastic client (it merges them), ${again}`, level: 'warn' };
+    return { text: `Not put in the main folder: it has other changes in ${some(result.files)}. Check them in or undo them in Plastic, ${again}`, level: 'warn' };
+  }
+  if (result.ok) return result.landed ? { text: `Committed to ${into} in the main folder · not pushed yet`, level: 'success' } : undefined;
+  if (result.reason === 'moved') return undefined;
   if (result.reason === 'turn') return { text: `Didn’t land on ${into}: ${result.holder} has the main folder now (turns). Land on ${into} again once it’s given back.`, level: 'warn' };
   if (result.reason === 'wrong_branch') return { text: `Didn’t land on ${into}: the main folder is on ${result.current}. Switch it to ${into}, then Land on ${into} again.`, level: 'warn' };
   if (result.reason === 'dirty') return { text: `Didn’t land on ${into}: you have your own changes in the main folder in ${some(result.files)}. Commit or stash them, then Land on ${into} again.`, level: 'warn' };
@@ -89,7 +100,7 @@ export class Lander {
     this.lastLog = state.log;
     for (const channel of turnsEnded(prev, state.log, state.selfId)) {
       const ws = this.deps.find(channel.slice(WS.length));
-      if (ws?.landOnBase && ws.kind === 'worktree' && !ws.archived && !this.deps.hasPr(ws.id)) void this.land(ws.id);
+      if ((ws?.landOnBase || ws?.plasticTask?.pendingMode) && ws.kind === 'worktree' && !ws.archived && !this.deps.hasPr(ws.id)) void this.land(ws.id);
     }
   }
 
@@ -99,11 +110,11 @@ export class Lander {
    */
   async land(id: string): Promise<LandResult | undefined> {
     const ws = this.deps.find(id);
-    if (!ws?.branch || this.landing.has(id)) return undefined;
+    if (!ws || (!ws.branch && !ws.plasticTask?.pendingMode) || this.landing.has(id)) return undefined;
     const into = this.deps.target(ws) ?? 'main';
     this.landing.add(id);
     try {
-      const result = await this.deps.land(id, titleOfBranch(ws.branch));
+      const result = await this.deps.land(id, titleOfBranch(ws.branch ?? ws.name));
       this.say(ws, result, into);
       return result;
     } catch (err) {
@@ -116,7 +127,9 @@ export class Lander {
 
   private say(ws: Workspace, result: LandResult, into: string): void {
     const channel = `${WS}${ws.id}`;
-    const words = landingWords(result, into);
+    const words = landingWords(result, into, Boolean(ws.plasticTask?.pendingMode));
+    // Pending changes mode: in the main folder, not checked in, so nothing merged and the task isn't done.
+    if (result.ok && result.pending) return void (words && this.deps.toast(words.text, words.level));
     if (result.ok) {
       this.askedToRebase.delete(ws.id);
       if (!result.landed) return;

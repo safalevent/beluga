@@ -229,7 +229,7 @@ async function cloneWorkspace(cm: CmRunner, o: { readonly source: string; readon
 }
 
 /** Take a task's workspace away: unregistered in Plastic, its folder deleted. */
-async function closeWorkspace(cm: CmRunner, dir: string): Promise<void> {
+export async function closeWorkspace(cm: CmRunner, dir: string): Promise<void> {
   if (existsSync(path.join(dir, '.plastic'))) await cm(path.dirname(dir), ['workspace', 'delete', dir]).catch(() => undefined);
   rmSync(dir, { recursive: true, force: true });
 }
@@ -263,13 +263,15 @@ export interface ForkPoint {
  * `on`: under that branch instead, at its head (the project's worked-on branch, a picked one, or a plan's). A step that
  * fails takes back the ones before it. `instant`: its folder is a copy-on-write copy of the main
  * folder (cloneWorkspace); when that can't be made it is a normal workspace, `codeOnly` or not.
+ * `noBranch`: no branch is made (plastic-pending.ts): the workspace is on that branch itself, and
+ * nothing of the task ever reaches the server.
  */
-export async function createTask(cm: CmRunner, o: { readonly root: string; readonly dir: string; readonly name: string; readonly title: string; readonly workspace: string; readonly codeOnly: boolean; readonly from?: ForkPoint; readonly on?: string; readonly instant?: FolderCloner; readonly timeoutMs?: number }): Promise<MadeTask> {
+export async function createTask(cm: CmRunner, o: { readonly root: string; readonly dir: string; readonly name: string; readonly title: string; readonly workspace: string; readonly codeOnly: boolean; readonly from?: ForkPoint; readonly on?: string; readonly instant?: FolderCloner; readonly timeoutMs?: number; readonly noBranch?: boolean }): Promise<MadeTask> {
   const head: PlasticHead = o.from ? { branch: o.from.base, changeset: o.from.baseCs, rep: o.from.rep } : o.on ? { ...(await headOf(cm, o.root)), branch: o.on } : await headOf(cm, o.root);
   if (!head.branch) throw new Error(ON_CHANGESET);
   if (!head.rep) throw new Error('Couldn’t read the Plastic repository from cm status');
   const want = reviewBranchName(head.branch, o.name);
-  let branch: string | undefined;
+  let branch: string | undefined = o.noBranch ? head.branch : undefined;
   try {
     for (let n = 1; !branch; n++) {
       const name = n === 1 ? want : `${want}-${n}`;
@@ -289,7 +291,7 @@ export async function createTask(cm: CmRunner, o: { readonly root: string; reado
   } catch (err) {
     await closeWorkspace(cm, o.dir);
     // A branch with no changeset yet: nothing on it is lost.
-    if (branch) await cm(o.root, ['branch', 'delete', `br:${branch}`]).catch(() => undefined);
+    if (branch && !o.noBranch) await cm(o.root, ['branch', 'delete', `br:${branch}`]).catch(() => undefined);
     throw err;
   }
 }
@@ -522,8 +524,8 @@ export const MAIN_CHECKIN_MAX = 50;
  * and the update after its merge has nothing of them changed on both sides. Everything else pending
  * stays as it was. → the paths checked in (none pending: nothing checked in) and the changeset.
  */
-export async function checkinMainPaths(cm: CmRunner, root: string, paths: readonly string[], comment: string): Promise<{ readonly checkedIn: readonly string[]; readonly changeset?: number }> {
-  if (paths.length > MAIN_CHECKIN_MAX) throw new Error(`Name at most ${MAIN_CHECKIN_MAX} paths to check in at once`);
+export async function checkinMainPaths(cm: CmRunner, root: string, paths: readonly string[], comment: string, max = MAIN_CHECKIN_MAX): Promise<{ readonly checkedIn: readonly string[]; readonly changeset?: number }> {
+  if (paths.length > max) throw new Error(`Name at most ${MAIN_CHECKIN_MAX} paths to check in at once`);
   const named = paths.map((p) => {
     const rel = slash(p.trim()).replace(/^\.\/+/, '').replace(/\/+$/, '');
     // Inside the main folder only, and never Plastic's or Beluga's own folders.

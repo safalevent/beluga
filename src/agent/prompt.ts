@@ -195,6 +195,8 @@ export interface PlasticTaskPlace {
   readonly into: string;
   /** Code only: art files of these types aren't in the folder. */
   readonly leftOut?: readonly string[];
+  /** Pending changes mode (workspaces/plastic-pending.ts): no branch of its own (`branch` is `into`), and it never checks in. */
+  readonly pending?: true;
 }
 
 /**
@@ -202,6 +204,19 @@ export interface PlasticTaskPlace {
  * so teammates (and Merge) always have its work. Only the cm commands a task needs; never git.
  */
 export function buildPlasticTaskAppend(task: PlasticTaskPlace, landsOn?: string): string {
+  if (task.pending)
+    return [
+      '',
+      `You work in a Plastic SCM workspace of your own on ${task.into}. There is no git here: never run git.`,
+      'Never check in: this task sends nothing to the Plastic server. Leave your changes as they are in this folder. When your turn ends, Beluga',
+      'copies them into the owner’s main folder as pending changes, and the owner checks in when they choose. Beluga refuses `cm checkin`.',
+      'You may run cm status, diff, add, mv, rm, find, cat, log, history and ls (use `cm mv` and `cm rm` to move or delete a file Plastic has).',
+      'Beluga refuses every other cm command (switch, update, undo, merge, branches and the rest). To take a change back, edit the file back.',
+      'Never write secrets into files here, and never change files outside this folder: the main folder is the owner’s.',
+      'Sub-agents you start share this folder: there is no worktree isolation here (never ask for it), so give each one different files.',
+      ...(task.leftOut?.length ? [`Art files (${task.leftOut.slice(0, 6).join(', ')}…) aren’t in this folder: never add, move or delete them here.`] : []),
+      `Your last answer says the work is in the main folder as pending changes on ${task.into}, not checked in.`,
+    ].join('\n');
   return [
     '',
     `You work in a Plastic SCM workspace on a branch of your own, ${task.branch}. There is no git here: never run git.`,

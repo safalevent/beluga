@@ -1,0 +1,176 @@
+import { createHash } from 'node:crypto';
+import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync } from 'node:fs';
+import path from 'node:path';
+import { type CmRunner, cmPaths, parseStatusHeader } from './plastic.js';
+import { CLOAK, MERGE_MS, type PendingFile, checkinMainPaths, cloakArt, headOf, pendingFiles } from './plastic-tasks.js';
+
+/**
+ * Pending changes mode for a Plastic project's task (docs/plastic.md, Pending changes): the task's
+ * folder is a workspace on the worked-on branch itself (no branch of its own), its agent never checks
+ * in, and when a turn ends its pending files are copied into the main folder, where they are the
+ * owner's pending changes. Nothing reaches the server until the owner checks in.
+ *
+ * Beluga keeps the hash of every file it put in the main folder (`Laid`). A file there with any
+ * other content is the owner's (or another task's) and is never written over: the landing is
+ * refused whole, with the files named.
+ */
+
+/** Per path (from the folder's top, "/" between): the hash of what Beluga put in the main folder; GONE: it deleted the file there. */
+export type Laid = Readonly<Record<string, string>>;
+const GONE = 'gone';
+
+// shortcut: every pending file is read whole to hash it, on each landing and Check; compare size and time first if big art makes that slow.
+const sig = (root: string, rel: string): string => {
+  try {
+    const file = path.join(root, ...rel.split('/'));
+    return statSync(file).isFile() ? createHash('sha1').update(readFileSync(file)).digest('hex') : 'folder';
+  } catch {
+    return GONE;
+  }
+};
+
+interface Work {
+  readonly path: string;
+  /** The task deleted it (or moved it away). */
+  readonly gone: boolean;
+  /** Plastic has no file at this path on the task's changeset (new, or a move's new path). */
+  readonly fresh: boolean;
+}
+
+/** A task folder's pending files, one per file: a new folder (one line in cm status) as its files, a move as a delete and a new file. */
+function workOf(dir: string, files: readonly PendingFile[]): Work[] {
+  const out = new Map<string, Work>();
+  const add = (w: Work): void => void (w.path.split('/')[0] !== '.beluga' && w.path !== CLOAK && out.set(w.path, w));
+  const walk = (rel: string): void => {
+    for (const e of readdirSync(path.join(dir, ...rel.split('/')), { withFileTypes: true })) {
+      if (e.isDirectory()) walk(`${rel}/${e.name}`);
+      else add({ path: `${rel}/${e.name}`, gone: false, fresh: true });
+    }
+  };
+  for (const f of files) {
+    if (f.from) add({ path: f.from, gone: true, fresh: false });
+    const abs = path.join(dir, ...f.path.split('/'));
+    const fresh = f.state === 'untracked' || f.state === 'added' || f.state === 'renamed';
+    if (f.state === 'deleted' || !existsSync(abs)) add({ path: f.path, gone: true, fresh: false });
+    else if (!statSync(abs).isDirectory()) add({ path: f.path, gone: false, fresh });
+    // A changed folder's files are lines of their own.
+    else if (fresh) walk(f.path);
+  }
+  return [...out.values()];
+}
+
+export type PendingLanding =
+  /** `written`: files changed in the main folder now; `total`: the task's pending files, all in the main folder. */
+  | { readonly ok: true; readonly written: number; readonly total: number; readonly laid: Laid }
+  /** `dirty`: the main folder has other changes in these files (the owner's, or another task's). */
+  | { readonly ok: false; readonly reason: 'dirty'; readonly files: readonly string[] }
+  /** These files changed on the branch between the two folders' changesets; `newer`: the folder that is ahead. */
+  | { readonly ok: false; readonly reason: 'moved'; readonly files: readonly string[]; readonly newer: 'main' | 'task' }
+  | { readonly ok: false; readonly reason: 'wrong_branch'; readonly files: readonly string[]; readonly current: string; readonly expected: string };
+
+const cleanPath = (l: string): string => l.trim().replace(/^"|"$/g, '').replace(/\\/g, '/').replace(/^\//, '');
+
+/**
+ * Put a task's pending files in the main folder (`root`), as pending changes there. Checked whole
+ * before a byte is written: a file the main folder has other changes in, or one that changed on the
+ * branch between the two folders, refuses the landing. A file Beluga put there before and the task
+ * no longer changes is put back as Plastic has it.
+ */
+export async function landPending(cm: CmRunner, o: { readonly root: string; readonly dir: string; readonly laid: Laid }): Promise<PendingLanding> {
+  const [main, task] = await Promise.all([headOf(cm, o.root), headOf(cm, o.dir)]);
+  if (!task.branch || main.branch !== task.branch) return { ok: false, reason: 'wrong_branch', files: [], current: main.branch ?? 'a changeset', expected: task.branch ?? '' };
+  const [work, mainFiles] = await Promise.all([pendingFiles(cm, o.dir).then((files) => workOf(o.dir, files)), pendingFiles(cm, o.root)]);
+  const mine = new Map(mainFiles.map((f) => [f.path, f]));
+  const [lo, hi] = [main.changeset ?? 0, task.changeset ?? 0].sort((a, b) => a - b);
+  const moved = new Set(lo === hi ? [] : (await cm(o.root, ['diff', `cs:${lo}`, `cs:${hi}`, '--format={path}'])).split(/\r?\n/).map(cleanPath).filter(Boolean));
+
+  const dirty: string[] = [];
+  const stale: string[] = [];
+  const write: Work[] = [];
+  const next: Record<string, string> = {};
+  for (const w of work) {
+    const want = w.gone ? GONE : sig(o.dir, w.path);
+    const have = sig(o.root, w.path);
+    next[w.path] = want;
+    if (have === want) continue;
+    if (o.laid[w.path] === have) write.push(w);
+    // A folder the task deleted: anything pending under it in the main folder is someone's work.
+    else if (mine.has(w.path) || (have === 'folder' && mainFiles.some((f) => f.path.startsWith(`${w.path}/`)))) dirty.push(w.path);
+    else if (moved.has(w.path)) stale.push(w.path);
+    // A new file where the main folder has one Plastic doesn't list (ignored there).
+    else if (w.fresh && have !== GONE) dirty.push(w.path);
+    else write.push(w);
+  }
+  if (dirty.length) return { ok: false, reason: 'dirty', files: dirty };
+  if (stale.length) return { ok: false, reason: 'moved', files: stale, newer: (main.changeset ?? 0) > (task.changeset ?? 0) ? 'main' : 'task' };
+
+  // What Beluga put there and the task no longer changes: back to what Plastic has, while it is still as Beluga left it.
+  const undo: string[] = [];
+  let written = write.length;
+  for (const [rel, was] of Object.entries(o.laid)) {
+    const at = mine.get(rel);
+    if (rel in next || !at || sig(o.root, rel) !== was) continue;
+    written++;
+    if (at.state === 'untracked' || at.state === 'added') rmSync(path.join(o.root, ...rel.split('/')), { force: true });
+    else undo.push(path.join(o.root, ...rel.split('/')));
+  }
+  if (undo.length) {
+    const list = cmPaths(undo);
+    await cm(o.root, ['undo', ...list.args], list.input);
+  }
+  for (const w of write) {
+    const to = path.join(o.root, ...w.path.split('/'));
+    if (w.gone) rmSync(to, { recursive: true, force: true });
+    else {
+      mkdirSync(path.dirname(to), { recursive: true });
+      copyFileSync(path.join(o.dir, ...w.path.split('/')), to);
+    }
+  }
+  return { ok: true, written, total: work.length, laid: next };
+}
+
+/** Where a task's work is: in its folder only, pending in the main folder, or checked in from there. */
+export interface PendingState {
+  /** The task's pending files. */
+  readonly changed: number;
+  /** Of those, the ones the main folder doesn't have (as the task has them) yet. */
+  readonly waiting: number;
+  /** Files Beluga put in the main folder that are still pending there. */
+  readonly inMain: number;
+  /** All of the task's work was put in the main folder and none of it is pending there any more, unchanged: it is checked in. */
+  readonly checkedIn: boolean;
+}
+
+export async function pendingState(cm: CmRunner, o: { readonly root: string; readonly dir: string; readonly laid: Laid }): Promise<PendingState> {
+  const [work, mainFiles] = await Promise.all([pendingFiles(cm, o.dir).then((files) => workOf(o.dir, files)), pendingFiles(cm, o.root)]);
+  const mine = new Set(mainFiles.map((f) => f.path));
+  const laid = Object.entries(o.laid);
+  const waiting = work.filter((w) => sig(o.root, w.path) !== (w.gone ? GONE : sig(o.dir, w.path))).length;
+  const inMain = laid.filter(([rel]) => mine.has(rel)).length;
+  const checkedIn = work.length > 0 && waiting === 0 && work.every((w) => w.path in o.laid) && laid.every(([rel, was]) => !mine.has(rel) && sig(o.root, rel) === was);
+  return { changed: work.length, waiting, inMain, checkedIn };
+}
+
+/**
+ * Check in, from the main folder, the files a task put there (those still pending), in one
+ * changeset: the owner asked for it. What else is pending there stays pending.
+ */
+export const checkinLaid = (cm: CmRunner, root: string, laid: Laid, comment: string): Promise<{ readonly checkedIn: readonly string[]; readonly changeset?: number }> =>
+  checkinMainPaths(cm, root, Object.keys(laid), comment, Number.POSITIVE_INFINITY);
+
+/**
+ * A task's folder after its work was checked in from the main folder: its own copies of that work
+ * are undone (they are what the branch has now) and it updates to the branch's newest changeset.
+ * Only ever with `pendingState().checkedIn`, asked just before. → the changeset it is on now.
+ */
+export async function startAgain(cm: CmRunner, o: { readonly dir: string; readonly codeOnly?: boolean }): Promise<number | undefined> {
+  const files = await pendingFiles(cm, o.dir);
+  await cm(o.dir, ['undo', '.', '-r']);
+  for (const f of files) if (f.state === 'untracked' || f.state === 'added' || f.state === 'renamed') rmSync(path.join(o.dir, ...f.path.split('/')), { recursive: true, force: true });
+  if (o.codeOnly) cloakArt(o.dir);
+  await cm(o.dir, ['update'], undefined, { timeoutMs: MERGE_MS });
+  return parseStatusHeader(await cm(o.dir, ['status', '--header'])).changeset;
+}
+
+/** Why a task in this mode has no rewind, hand-off or merge, said where each is asked for. */
+export const NO_CHANGESETS = 'This task keeps its work as pending changes and checks nothing in';

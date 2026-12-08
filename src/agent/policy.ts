@@ -152,8 +152,11 @@ export interface PolicyContext {
    * scope (yours): someone else's could rewrite a plan of yours you're about to approve.
    */
   readonly plans?: string;
-  /** A Plastic task's run: the cm commands that move its workspace or branches are Beluga's own (runsTaskCm). */
-  readonly plasticTask?: boolean;
+  /**
+   * A Plastic task's run: the cm commands that move its workspace or branches are Beluga's own (runsTaskCm).
+   * 'pending': pending changes mode (workspaces/plastic-pending.ts), where a check-in is refused too.
+   */
+  readonly plasticTask?: boolean | 'pending';
 }
 
 /** The only cm commands a Plastic task's agent may run: looking, and adding to its own check-in. Beluga switches, updates, undoes, merges and makes branches. */
@@ -164,8 +167,10 @@ const CM_CALL = /(?:^|[\s;&|(`'"\\/])cm(?:\.exe)?['"]?\s+['"]?([^\s'";&|()`]+)/g
  * True when a shell command runs cm with any other command, also through quoting tricks like `"cm" undo`.
  * shortcut: a word match, also inside an echo; refusing too much here only costs a retry.
  */
-export const runsTaskCm = (command: string): boolean =>
-  [command, command.replace(/['"]/g, ''), command.replace(/['"\\]/g, '')].some((c) => [...c.matchAll(CM_CALL)].some((m) => !TASK_CM_OK.has(m[1]!.toLowerCase())));
+export const runsTaskCm = (command: string, noCheckin = false): boolean =>
+  [command, command.replace(/['"]/g, ''), command.replace(/['"\\]/g, '')].some((c) => [...c.matchAll(CM_CALL)].some((m) => !TASK_CM_OK.has(m[1]!.toLowerCase()) || (noCheckin && CM_CHECKIN.has(m[1]!.toLowerCase()))));
+/** What sends work to the Plastic server: refused in pending changes mode, where only the owner checks in. */
+const CM_CHECKIN = new Set(['checkin', 'ci']);
 
 /** A Write or Edit of a plan file in Claude Code's plan folder (`ctx.plans`): where it really is, or undefined. */
 export function planFileOf(toolName: string, input: Record<string, unknown>, ctx: Pick<PolicyContext, 'cwd' | 'plans' | 'scope'>): string | undefined {
@@ -600,7 +605,7 @@ const namesOf = (toolName: string, input: Record<string, unknown>): string[] =>
 function decideToolPlain(toolName: string, input: Record<string, unknown>, ctx: PolicyContext, opened: OpenedSecrets | undefined): Decision {
   // Your own Claude's .env: judged as any file there, then it asks you (decideTool).
   const dotenv = ctx.dotenv === true && touchesDotenv(toolName, input, ctx, opened);
-  if (ctx.plasticTask && toolName === 'Bash' && typeof input.command === 'string' && runsTaskCm(input.command)) return 'deny';
+  if (ctx.plasticTask && toolName === 'Bash' && typeof input.command === 'string' && runsTaskCm(input.command, ctx.plasticTask === 'pending')) return 'deny';
   if (ctx.askOnly && changesMain(toolName, input, ctx)) return 'deny';
   // Claude Code's own plan, in its plan folder: no project's file, so it never needs anyone's yes (#607).
   if (planFileOf(toolName, input, ctx)) return 'allow';
@@ -717,6 +722,10 @@ export const SECRET_DECLINED =
   'they can add it in Settings › Environment (your commands and database views get it without you seeing it).';
 
 /** Why a Plastic task's agent can't run that cm command. */
+export const PLASTIC_PENDING_REASON =
+  'Beluga blocked this: this task checks nothing in. Leave your changes as they are in this folder and end your turn: Beluga puts them in the ' +
+  'owner’s main folder as pending changes, and the owner checks in. You may run cm status, diff, add, mv, rm, find, cat, log, history and ls.';
+
 export const PLASTIC_TASK_REASON =
   'Beluga blocked this: in a Plastic task, Beluga switches, updates, undoes, merges and makes branches and changesets itself. ' +
   'You may run cm status, diff, add, mv, rm, find, checkin, cat, log, history and ls. If you need one of the others, stop and say why.';
@@ -733,6 +742,7 @@ export const OUTSIDE_REASON =
 
 /** The reason to give Claude for a denied tool call. */
 export function denyReason(toolName: string, input: Record<string, unknown>, ctx: PolicyContext): string {
+  if (ctx.plasticTask === 'pending' && toolName === 'Bash' && typeof input.command === 'string' && runsTaskCm(input.command, true)) return PLASTIC_PENDING_REASON;
   if (ctx.plasticTask && toolName === 'Bash' && typeof input.command === 'string' && runsTaskCm(input.command)) return PLASTIC_TASK_REASON;
   if (ctx.askOnly && changesMain(toolName, input, ctx)) return ctx.syncMain ? (ctx.syncMain.native ? PLASTIC_MAIN_REASON : SYNC_MAIN_REASON) : ASK_ONLY_REASON;
   const writeField = WRITE_TOOLS[toolName];
