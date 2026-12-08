@@ -23,13 +23,14 @@ export function sessionWorkspace(session: Session): WorkspacePort {
       const issue = board().board.get(key);
       return issue && !issue.private ? { key: issue.key, projectId: issue.projectId, ...(issue.agent ? { runtime: issue.agent.runtime } : {}) } : undefined;
     },
-    startTask: async (key, by, checkinPaths, localChanges) => {
+    startTask: async (key, by, checkinPaths, localChanges, pendingChanges) => {
       const work = board();
       const issue = work.board.need(key);
+      if (pendingChanges !== undefined && !session.store.getState().projects.find((p) => p.id === issue.projectId)?.plastic?.native) throw new Error('pendingChanges is for a Plastic project: a git task always works on its own branch.');
       // Read first: a source it can't read, too much, or changes that don't apply refuse before anything is made or checked in.
-      const carry = localChanges ? await controller().manager.prepareCarry(issue.projectId, localChanges.from) : undefined;
+      const carry = localChanges ? await controller().manager.prepareCarry(issue.projectId, localChanges.from, pendingChanges) : undefined;
       const made = checkinPaths?.length ? await controller().mainSync.checkinMain(issue.projectId, checkinPaths, `Before ${issue.key}: ${checkinPaths.join(', ')}`.slice(0, 2000)) : undefined;
-      const chatId = await work.start(key, { quiet: true, by: work.agentActor(by) }).catch(async (err: unknown) => {
+      const chatId = await work.start(key, { quiet: true, by: work.agentActor(by), ...(pendingChanges !== undefined ? { pending: pendingChanges } : {}) }).catch(async (err: unknown) => {
         await carry?.drop();
         throw err;
       });

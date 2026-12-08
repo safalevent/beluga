@@ -264,17 +264,23 @@ describe('worktree, merge and phone look tools', () => {
   it('start_task with localChanges names the workspace they come from and lists what came along; left out, it starts as before', async () => {
     const c = await connect();
     await call(c, 'start_task', { key: 'BOB-1' });
-    expect(vi.mocked(port.startTask).mock.calls.at(-1)).toEqual(['BOB-1', expect.anything(), undefined, undefined]);
+    expect(vi.mocked(port.startTask).mock.calls.at(-1)).toEqual(['BOB-1', expect.anything(), undefined, undefined, undefined]);
     vi.mocked(port.startTask).mockResolvedValueOnce({ chatId: 'w9', message: 'Work on BOB-1.', carried: { from: 'w2', count: 1, paths: ['a.txt'] } });
     worktrees = { ...worktrees, w2: { id: 'w2', projectId: 'p1', name: 'w2', archived: false, kind: 'worktree' } };
     expect(await call(c, 'start_task', { key: 'BOB-1', localChanges: true, from: 'w2' })).toMatchObject({ chatId: 'w9', carried: { from: 'w2', count: 1, paths: ['a.txt'] }, delivery: 'started' });
-    expect(vi.mocked(port.startTask).mock.calls.at(-1)).toEqual(['BOB-1', expect.anything(), undefined, { from: 'w2' }]);
+    expect(vi.mocked(port.startTask).mock.calls.at(-1)).toEqual(['BOB-1', expect.anything(), undefined, { from: 'w2' }, undefined]);
     await call(c, 'start_task', { key: 'BOB-1', localChanges: true });
     expect(vi.mocked(port.startTask).mock.calls.at(-1)![3]).toEqual({});
     // `from` alone asks for nothing, and a workspace of another project is not found.
     expect(await call(c, 'start_task', { key: 'BOB-1', from: 'w2' })).toMatchObject({ error: 'invalid_request' });
     worktrees = { ...worktrees, t1: { id: 't1', projectId: 'p2', name: 't1', archived: false, kind: 'worktree' } };
     expect(await call(c, 'start_task', { key: 'BOB-1', localChanges: true, from: 't1' })).toMatchObject({ error: 'not_found' });
+    // The task's own mode is picked per task: pending changes, or its own branch. Pending changes never starts with the main folder's.
+    await call(c, 'start_task', { key: 'BOB-1', pendingChanges: true });
+    expect(vi.mocked(port.startTask).mock.calls.at(-1)).toEqual(['BOB-1', expect.anything(), undefined, undefined, true]);
+    await call(c, 'start_task', { key: 'BOB-1', pendingChanges: false, localChanges: true });
+    expect(vi.mocked(port.startTask).mock.calls.at(-1)).toEqual(['BOB-1', expect.anything(), undefined, {}, false]);
+    expect(await call(c, 'start_task', { key: 'BOB-1', pendingChanges: true, localChanges: true })).toMatchObject({ error: 'invalid_request' });
     // A refusal says why.
     vi.mocked(port.startTask).mockRejectedValueOnce(new Error('Too large: 900 files have local changes there, and at most 500 come along.'));
     expect(JSON.stringify(await call(c, 'start_task', { key: 'BOB-1', localChanges: true }))).toMatch(/Too large/);
@@ -293,7 +299,7 @@ describe('worktree, merge and phone look tools', () => {
     expect(cards[0]!.title).toMatch(/main folder.*Always: for api/);
     answer = 'always';
     expect(await call(c, 'start_task', { key: 'BOB-1', checkinPaths: ['board/c1.md'] })).toMatchObject({ chatId: 'w9', checkedIn: { paths: ['board/c1.md'], changeset: 42 } });
-    expect(port.startTask).toHaveBeenLastCalledWith('BOB-1', expect.anything(), ['board/c1.md'], undefined);
+    expect(port.startTask).toHaveBeenLastCalledWith('BOB-1', expect.anything(), ['board/c1.md'], undefined, undefined);
     // Always holds for the project: the next one has no card.
     await call(c, 'start_task', { key: 'BOB-1', checkinPaths: ['board/c2.md'] });
     expect(cards).toHaveLength(2);

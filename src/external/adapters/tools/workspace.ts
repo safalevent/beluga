@@ -112,11 +112,13 @@ export function workspaceTools(reads: ChatRead, port: WorkspacePort, control: Ch
         checkinPaths: z.array(z.string().min(1).max(500)).max(MAIN_CHECKIN_MAX).optional().describe('Plastic projects only: paths in the main folder (relative to it, like a board\'s card files) to check in first, only those, so the task\'s branch starts from them and the update after its merge doesn\'t stop on them. Other changes there stay as they are.'),
         localChanges: z.boolean().optional().describe('The task\'s folder starts with a workspace\'s local changes: what is not committed there (git), or what is pending there (Plastic). They arrive as local changes, never as a commit or a check-in, and the workspace they come from is not touched. The task commits or checks in only the ones its own work needs. The result lists them in carried.'),
         from: z.string().max(300).optional().describe('With localChanges: the workspace they come from, by its id from list_work. Left out: the project\'s main folder. A Plastic project takes them from its main folder only.'),
+        pendingChanges: z.boolean().optional().describe('Plastic projects only: how this task keeps its work. true: as pending changes in the main folder each time its agent finishes, with nothing checked in until its owner checks in. false: on a branch of its own, checked in there. Left out: the project\'s default for new tasks. Not with localChanges: true.'),
         ...PICK_SHAPE,
       },
       resolve: (args, grant) => {
         const task = port.task(String(args.key));
         if (!task) return { denial: 'not_found', message: 'No such task.' };
+        if (args.pendingChanges === true && args.localChanges) return { denial: 'invalid_request', message: 'A task that keeps its work as pending changes in the main folder cannot start with the main folder\'s pending changes: they are there already. Use pendingChanges: false to take them along.' };
         if (args.from !== undefined && !args.localChanges) return { denial: 'invalid_request', message: 'from names where local changes come from: set localChanges to true with it.' };
         if (args.from !== undefined && port.worktree(String(args.from))?.projectId !== task.projectId) return { denial: 'not_found', message: 'No such workspace in the task\'s project.' };
         const resolved = { target: `task:${task.key}`, inScope: has(grant, task.projectId) };
@@ -131,7 +133,7 @@ export function workspaceTools(reads: ChatRead, port: WorkspacePort, control: Ch
         const pick = pickOf(args);
         // Before the worktree is made, on the agent the task names: a wrong model leaves nothing behind.
         if (Object.keys(pick).length) await control.checkPick(pick, port.task(String(args.key))?.runtime);
-        const { chatId, message, checkedIn, carried } = await port.startTask(String(args.key), by, args.checkinPaths as string[] | undefined, args.localChanges ? { ...(args.from !== undefined ? { from: String(args.from) } : {}) } : undefined);
+        const { chatId, message, checkedIn, carried } = await port.startTask(String(args.key), by, args.checkinPaths as string[] | undefined, args.localChanges ? { ...(args.from !== undefined ? { from: String(args.from) } : {}) } : undefined, args.pendingChanges as boolean | undefined);
         return { chatId, ...(checkedIn ? { checkedIn } : {}), ...(carried ? { carried } : {}), ...(await control.send({ ...pick, by, chatId, message, mode: 'auto' })) };
       },
     },
