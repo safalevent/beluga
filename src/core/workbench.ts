@@ -49,7 +49,7 @@ import { ASSISTANT_TITLE, assistantChatOf, assistantChatTitle, isAssistant, THE_
 import { type AgentRef, defaultAgentOf } from '../protocol.js';
 import type { RuntimeChoice } from '../shared/agent-runtimes.js';
 import type { HandoffMode } from '../shared/agent-handoff.js';
-import { type GitFixId, type GitSetup, type GitTrouble, explainGitTrouble, httpsRemoteOf, troubleLine } from '../shared/git-trouble.js';
+import { type GitFixId, type GitSetup, type GitTrouble, explainGitTrouble, httpsRemoteOf, otherGitTrouble, troubleLine } from '../shared/git-trouble.js';
 
 export interface WorkbenchDeps {
   readonly store: Store;
@@ -216,6 +216,32 @@ export function fixFailedPrompt(kind: 'setup' | 'run', command: string, code: nu
   ]
     .filter(Boolean)
     .join('\n\n');
+}
+
+/** How much of a failed GitHub step's error goes to the agent (the end, where git puts the reason). */
+const FIX_GIT_CHARS = 6000;
+
+/** What the step was, for the agent to do again once it's fixed. */
+const GIT_RETRY_STEP: Record<GitRetry, string> = {
+  pr: 'push this branch and open its pull request (`gh pr create`, titled from the commits)',
+  pr_draft: 'push this branch and open its pull request as a draft (`gh pr create --draft`)',
+  pr_original: 'push this branch and open its pull request on the repository this project was forked from',
+  merge_base: 'merge this branch into its base and push the base',
+  none: 'tell me it’s fixed, so I can press the button again',
+};
+
+/**
+ * A GitHub step failed for a reason Beluga has no card for (a hook in the project, a repository
+ * rule, a missing tool): the worktree's agent finds the cause, fixes it and does the step again (BLG-1222).
+ */
+export function fixGitStepPrompt(what: string, raw: string, retry: GitRetry): string {
+  const tail = raw.replace(ANSI, '').trim().slice(-FIX_GIT_CHARS);
+  return [
+    `Beluga tried a GitHub step for this worktree and it failed: ${what}.`,
+    `What git or gh said:\n\n\`\`\`\n${tail}\n\`\`\``,
+    'Find out why and fix the cause. When it is a check in the project (a git hook), make the check pass: never skip it with --no-verify or turn it off. When the fix needs something outside this worktree (cloning or installing something, changing a setting, a login), say what and ask me first.',
+    `Once it is fixed, ${GIT_RETRY_STEP[retry]}.`,
+  ].join('\n\n');
 }
 
 export { shellId, setupId, runId, githubId, globalShellId, isGlobalShell, globalShellNumber, globalShellDir } from '../shared/terminal-keys.js';
@@ -684,7 +710,11 @@ export class Workbench {
     }
     const message = `${what}: ${firstLine(err)}`;
     this.deps.toast(message, 'error');
-    return { ok: false, message };
+    // Not about reaching GitHub (a hook, a rule…): the card still offers a way on, with the agent (BLG-1222).
+    const other = otherGitTrouble(rawOf(err), what, this.agent());
+    if (!other) return { ok: false, message };
+    this.troubles.set(ws.id, other);
+    return { ok: false, message, trouble: other };
   }
 
   /**
@@ -722,6 +752,15 @@ export class Workbench {
       }
       case 'link':
         return { ok: false, message: `Links open on ${THE_COMPUTER}` };
+      case 'ask_claude': {
+        const trouble = this.troubles.get(id);
+        if (!trouble) return { ok: false, message: 'There’s no error to look at: try it again first' };
+        this.deps.controller.open(ws.id);
+        this.deps.askClaude(fixGitStepPrompt(trouble.title, trouble.raw, retry), `ws:${ws.id}`);
+        const message = `${this.agent()} is looking at why it failed…`;
+        this.deps.toast(message);
+        return { ok: true, message };
+      }
       case 'install_gh':
       case 'gh_login':
       case 'add_ssh_key':

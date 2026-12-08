@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { belugaHomeDir } from '../../../core/shares.js';
@@ -99,6 +100,50 @@ const HOME_SECRETS = [
 /** Secret files by name, denied anywhere in the run's folders. Codex's globs can only deny, so `.env` templates go too. */
 const SECRET_GLOBS = ['.env*', '*.pem', '*.key', '*.p12', '*.pfx', '*.keystore', '*.jks', 'id_rsa*', 'id_ed25519*', 'id_ecdsa*', 'id_dsa*', '.npmrc', '.netrc', '.pypirc', '.git-credentials', '.pgpass', 'credentials', 'credentials.json', '.credentials.json'];
 
+/**
+ * Files in a denied store that hold no secret, read again where your home is readable (Ratel B5):
+ * ssh's known host keys (git over ssh checks them) and gh's settings (its token is in hosts.yml,
+ * which stays denied). Only on macOS, where a nearer rule reopening a file in a denied folder was
+ * checked against the real sandbox; Linux masks denied folders and may not reopen one.
+ */
+const HOME_READABLE = ['.ssh/known_hosts', '.config/gh/config.yml'];
+
+/**
+ * A worktree's git dirs (Ratel B5): its own (<main>/.git/worktrees/<name>) and the repository's
+ * common one (<main>/.git), where a commit's index, objects and refs go. Codex keeps them read-only
+ * from inside the worktree, so a commit or `git worktree add` failed with "Operation not permitted".
+ * Undefined when `root` isn't a linked worktree (a plain checkout's .git is inside it already).
+ */
+export function worktreeGitDirs(root: string): { readonly own: string; readonly common: string } | undefined {
+  try {
+    const pointer = /^gitdir:\s*(.+)$/m.exec(readFileSync(path.join(root, '.git'), 'utf8'))?.[1]?.trim();
+    if (!pointer) return undefined;
+    const own = path.resolve(root, pointer);
+    const common = path.resolve(own, readFileSync(path.join(own, 'commondir'), 'utf8').trim());
+    return { own, common };
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Your own run may write its worktree's git dirs, never what makes code run later: hooks and the
+ * repository's config (core.hooksPath, filters, aliases), nor the worktree's own config.
+ */
+function gitDirRules(writable: Iterable<string>): Record<string, string> {
+  const rules: Record<string, string> = {};
+  for (const root of writable) {
+    const dirs = worktreeGitDirs(root);
+    if (!dirs) continue;
+    rules[dirs.common] = 'write';
+    rules[dirs.own] = 'write';
+    rules[path.join(dirs.common, 'hooks')] = 'read';
+    rules[path.join(dirs.common, 'config')] = 'read';
+    rules[path.join(dirs.own, 'config.worktree')] = 'read';
+  }
+  return rules;
+}
+
 /** Codex's own features a friend's task never gets: what you set up for yourself. */
 const YOUR_FEATURES = ['plugins', 'apps', 'browser_use', 'browser_use_external', 'computer_use', 'in_app_browser', 'hooks', 'memories', 'multi_agent'];
 
@@ -176,10 +221,12 @@ export function codexConfinement(origin: RunOrigin, scope: 'folder' | 'full', pl
     filesystem[path.join(home, '.gitconfig')] = 'read';
   }
   for (const rel of HOME_SECRETS) filesystem[path.join(home, rel)] = 'deny';
+  if (row.home === 'read' && process.platform === 'darwin') for (const rel of HOME_READABLE) filesystem[path.join(home, rel)] = 'read';
   // Beluga's own files (identity, settings, trust choices); the run's folders inside it stay open below.
   filesystem[place.belugaHome ?? belugaHomeDir()] = 'deny';
   for (const root of roots) filesystem[root] = writable.has(root) ? 'write' : 'read';
   for (const root of roots) for (const glob of SECRET_GLOBS) filesystem[`${root}/**/${glob}`] = 'deny';
+  if (row.origin === 'own') Object.assign(filesystem, gitDirRules(writable));
   // Linux cannot reopen read-only descendants of a denied home. Start restricted runs from
   // system-tool reads instead; only the declared folders and git config expose user files.
   const minimalLinux = process.platform === 'linux' && row.home === 'denied';

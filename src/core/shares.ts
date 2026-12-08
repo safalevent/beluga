@@ -107,6 +107,18 @@ export function isSecretPath(p: string): boolean {
   return SECRET_FILE.some((re) => re.test(base));
 }
 
+/**
+ * A secret only for being in Beluga's own folder (~/.beluga, not one of its open folders): by its
+ * name and path it's no credential (a proof screenshot, a log), so a refusal says where it is.
+ */
+export function isOnlyBelugaPrivate(p: string): boolean {
+  if (!path.isAbsolute(p) || !secretInHome(path.resolve(p))) return false;
+  const segments = segmentsOf(p);
+  if (segments.some((s) => SECRET_SEGMENTS.has(s)) || SECRET_PATHS.some((re) => re.test(p))) return false;
+  const base = segments.at(-1) ?? '';
+  return DOTENV_TEMPLATE.test(base) || !SECRET_FILE.some((re) => re.test(base));
+}
+
 /** The macOS keychains: never sent to anyone, whoever approves. */
 const KEYCHAINS = /(^|[\\/])library[\\/]keychains([\\/]|$)/i;
 

@@ -87,7 +87,7 @@ export function useVisibleNeeds(items: readonly NeedsYou[] | undefined): NeedsYo
     (fn) => store.subscribe('hidden', fn),
     () => store.snapshot('hidden', () => ({})),
   );
-  return (items ?? []).filter((n) => !store.isHidden(n.id));
+  return (items ?? []).filter((n) => !store.isHidden(n));
 }
 
 export function useFile(ref: string | undefined, variant: 'thumb' | 'full' | 'text'): FileState | undefined {

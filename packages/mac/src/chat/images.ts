@@ -3,7 +3,7 @@ import { ATTACHMENT_SCHEME } from '@beluga/core/attachment-share.js';
 import type { LinkedImage } from '@beluga/shared/attachment-links.js';
 import type { Location } from '@beluga/core/store.js';
 import type { SocketClient } from '@beluga/ipc/socket-client.js';
-import { copyPng, pngOf } from '../lib/copy.js';
+import { copyImageBlob, copyPng, KEPT_IMAGE_TYPES, pngOf } from '../lib/copy.js';
 import { sourceTag } from '../machines/pane-model.js';
 
 /**
@@ -33,6 +33,9 @@ interface Entry {
 
 const caches = { thumb: new Map<string, Entry>(), full: new Map<string, Entry>() };
 
+/** The file each full-size object URL shows, as it was read: Copy puts these bytes on the clipboard. */
+const originals = new Map<string, Blob>();
+
 /** Let the oldest go, past what the window keeps: least recently used first, never one shown or borrowed. */
 function trim(size: ImageSize): void {
   const cache = caches[size];
@@ -42,7 +45,10 @@ function trim(size: ImageSize): void {
     if (over <= 0) break;
     if (kept(e)) continue;
     cache.delete(key);
-    void e.url.then(URL.revokeObjectURL, () => undefined);
+    void e.url.then((url) => {
+      originals.delete(url);
+      URL.revokeObjectURL(url);
+    }, () => undefined);
     over--;
   }
 }
@@ -141,7 +147,11 @@ function load(api: Api, image: Loadable, size: ImageSize, key: string, at?: Loca
   const read: Promise<Blob> = image.local
     ? (at ? Promise.resolve(at) : locate(api, image.local)).then((loc) => api.files.readImageFile(loc)).then((r) => toBlob(r.data, r.mediaType))
     : api.attachments.read(image.owner, image.file).then((r) => toBlob(r.data, r.mime));
-  const url = (size === 'thumb' ? read.then((b) => shrink(b)) : read).then((b) => URL.createObjectURL(b));
+  const url = (size === 'thumb' ? read.then((b) => shrink(b)) : read).then((b) => {
+    const made = URL.createObjectURL(b);
+    if (size === 'full') originals.set(made, b);
+    return made;
+  });
   const e: Entry = { url, users: 0 };
   caches[size].set(key, e);
   // A failure isn't kept: the next time it shows, it tries again (the friend may be back).
@@ -268,7 +278,9 @@ export function useLightbox(): Lightbox | undefined {
   );
 }
 
-/** Put the image on the clipboard as PNG, which every app pastes. */
+/** Put the image on the clipboard in its own format (PNG, JPEG…); anything else (SVG) as PNG. */
 export async function copyImage(url: string): Promise<void> {
-  await copyPng(pngOf(url));
+  const original = originals.get(url);
+  if (original && KEPT_IMAGE_TYPES.has(original.type)) await copyImageBlob(original);
+  else await copyPng(pngOf(url));
 }

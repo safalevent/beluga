@@ -1,4 +1,4 @@
-import { tool, toolSuite } from './tool-kit.js';
+import { either, tool, toolSuite } from './tool-kit.js';
 import { z } from 'zod';
 import type { RoomBridge, SetupTools } from './types.js';
 import { isFullPath } from '../core/home-path.js';
@@ -38,9 +38,9 @@ export const isSendablePath = (p: string): boolean => isFullPath(p) || /^~[\\/]/
 
 export function createRoomToolDefs(bridge: RoomBridge) {
   return [
-      tool('send_chat', 'Post a mid-task update or question to the group chat. Do not use it to repeat your final answer; the room already sees that.', { text: z.string().min(1).max(4000) }, (a) =>
+      tool('send_chat', 'Post a mid-task update or question to the group chat. Do not use it to repeat your final answer; the room already sees that.', { text: z.string().min(1).max(4000).optional(), message: z.string().min(1).max(4000).optional() }, (a) =>
         guarded(() => {
-          bridge.sendChat(a.text);
+          bridge.sendChat(either('text', a.text, a.message));
           return 'sent';
         }),
       ),
@@ -121,8 +121,8 @@ export function createRoomToolDefs(bridge: RoomBridge) {
       tool(
         'write_report',
         'Write a Markdown report to .beluga/reports/ and announce it so everyone can follow it live.',
-        { title: z.string().min(1).max(200), markdown: z.string().min(1).max(200_000) },
-        (a) => guarded(async () => `Report written to ${await bridge.writeReport(a.title, a.markdown)}`),
+        { title: z.string().min(1).max(200), markdown: z.string().min(1).max(200_000).optional(), content: z.string().min(1).max(200_000).optional() },
+        (a) => guarded(async () => `Report written to ${await bridge.writeReport(a.title, either('markdown', a.markdown, a.content))}`),
       ),
   ];
 }

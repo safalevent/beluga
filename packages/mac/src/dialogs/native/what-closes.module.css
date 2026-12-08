@@ -138,9 +138,3 @@
   color: var(--text-3);
   font-size: 0.82rem;
 }
-.looking,
-.none {
-  margin: 0 0 12px;
-  color: var(--text-3);
-  font-size: 0.86rem;
-}

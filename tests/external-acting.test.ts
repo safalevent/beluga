@@ -88,6 +88,36 @@ describe('your agent, started by a tool call', () => {
     expect(runs[0]!.canUseSecret).toBeDefined();
   });
 
+  it('a command of yours that names a credential file asks you, until you say Always (kept apart from .env files)', async () => {
+    const { session, store, runs, channel } = await started();
+    session.askOwnClaude('hello', channel);
+    await waitFor(() => runs.length === 1, 4000);
+    const command = 'git grep -n "known_hosts|config/gh" -- src; ls ~/.ssh';
+    const answered = async (tool: string, input: Record<string, unknown>, answer: 'yes' | 'no' | 'always') => {
+      const allowed = runs[0]!.canUseSecret!(tool, input);
+      await waitFor(() => store.getState().approvals.length === 1, 4000);
+      const card = store.getState().approvals[0]!;
+      expect(card).toMatchObject({ kind: 'secret' });
+      expect(card.once).toBeUndefined();
+      session.host.answerApproval(answer, card.id);
+      const result = await allowed;
+      await waitFor(() => store.getState().approvals.length === 0, 4000);
+      return { result, card };
+    };
+    expect((await answered('Bash', { command }, 'no')).result).toBe(false);
+    const { result, card } = await answered('Bash', { command }, 'always');
+    expect(result).toBe(true);
+    expect(card.detail).toBe(command);
+    expect(card.title).toContain('credential file');
+    // Now it runs without a card.
+    expect(await runs[0]!.canUseSecret!('Bash', { command: 'cat ~/.npmrc' })).toBe(true);
+    expect(store.getState().approvals).toHaveLength(0);
+    expect(session.env.get().claudeKeys).toBe(true);
+    // A .env file still asks: that Always was only for credential commands.
+    expect((await answered('Read', { file_path: '/x/.env' }, 'yes')).result).toBe(true);
+    expect(session.env.get().claudeDotenv).toBe(false);
+  });
+
   it('under an agent at trusted, the same call is its run: no secrets gate, labelled in the chat', async () => {
     const { session, store, runs, channel } = await started('trusted');
     asActingAgent(AGENT, () => session.askOwnClaude('do this', channel));

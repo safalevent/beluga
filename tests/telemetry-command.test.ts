@@ -92,6 +92,34 @@ describe('the command a shell line is about', () => {
     expect(primary('{ make build; }')).toBe('make build');
   });
 
+  // Ratel B4: "Bash:done" named 1,660 calls.
+  it('shell keywords are never the command: a loop, an if, a case is what runs in it', () => {
+    expect(commandFacts('for f in a b; do wc -l $f; done')).toEqual({ command: 'wc', commands: ['wc'], segments: 1 });
+    expect(primary('for f in *.ts; do\n  npx tsc $f\ndone')).toBe('tsc');
+    expect(primary('if [ -f x ]; then npm test; else echo none; fi')).toBe('npm test');
+    expect(primary('if grep -q x f; then\n  git push\nelif true; then :; fi')).toBe('git push');
+    expect(primary('case $x in\n  a) make build;;\n  *) echo other;;\nesac')).toBe('make build');
+    expect(primary('{ npm test; } 2>&1 | tail')).toBe('npm test');
+    expect(primary('until curl -s localhost:3000; do :; done')).toBe('curl');
+  });
+
+  // Ratel B4: "Bash:ls" from the lines of a here-document.
+  it('a here-document body is never read as commands, however it is opened', () => {
+    expect(commandFacts('cat <<\\EOF > x\nls -la\nEOF')?.commands).toEqual(['cat']);
+    expect(commandFacts('cat <<-"END" >> notes.md\n\tls the files; done\n\tEND\ngit add notes.md')?.commands).toEqual(['cat', 'git']);
+    expect(commandFacts('msg=$(cat <<EOF\nls (it\'s here)\nEOF\n)\ngit commit -m "$msg"')?.commands).toEqual(['git']);
+  });
+
+  // Ratel B4: `sleep N; uptime` polls looked like a hung uptime (105 calls over 146 s).
+  it('a line that waits on purpose is named sleep, unless it also tests, commits or opens a PR', () => {
+    expect(commandFacts('sleep 30; uptime')).toEqual({ command: 'sleep', commands: ['sleep', 'uptime'], segments: 2 });
+    expect(primary('while true; do uptime; sleep 5; done')).toBe('sleep');
+    expect(primary('sleep 60 && gh run view 123')).toBe('sleep');
+    expect(primary('sleep 1m; tail -5 log.txt')).toBe('sleep');
+    expect(primary('sleep 1 && curl -s localhost:3000')).toBe('curl');
+    expect(primary('sleep 30 && npm test')).toBe('npm test');
+  });
+
   it('is bounded: a very long line still answers, and lists at most 20 commands', () => {
     const f = commandFacts(Array.from({ length: 200 }, (_, i) => `cmd${i} arg`).join(' && '));
     expect(f?.commands.length).toBe(20);

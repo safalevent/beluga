@@ -4,7 +4,7 @@ import { kv } from './kv';
 import { BareTransport } from './link/bare';
 import { ComputerLinks, type ComputerLinkState, type KeptComputers } from './link/computers';
 import { ComputerWork, type ComputerView } from './link/computer-work';
-import { needRoute, placeNeeds } from './link/needs';
+import { type HiddenNeeds, isNeedHidden, needRoute, placeNeeds } from './link/needs';
 import { type Call, calls } from './link/calls';
 import { DemoTransport } from './link/demo/transport';
 import { BACKGROUND_GRACE_MS, COMPANION_PIECE, COMPANION_PROTO, compatible, SINCE, MAX_UPLOAD_BYTES, isMacTopic, type MacFrame, type NeedsYou, type OutputView, type HomeView, type PhoneComputer, type PhoneOp, type Topic, viewSchema } from './link/protocol';
@@ -122,7 +122,7 @@ class Store {
   private files = new Map<string, FileState>();
   private deferred = new Map<string, { ref: string; variant: 'thumb' | 'full' | 'text'; more: boolean }>();
   private outbox: OutboxItem[] = kv.get<OutboxItem[]>('outbox') ?? [];
-  private hidden = new Set<string>();
+  private hidden: HiddenNeeds = new Map();
   private latest = new Map<string, OutputView>();
   private toasts: Toast[] = [];
   private seq = 1;
@@ -425,7 +425,7 @@ class Store {
     this.views.clear();
     this.files.clear();
     this.outbox = [];
-    this.hidden.clear();
+    this.hidden = new Map();
     this.snapshots.clear();
     this.state = { phase: 'idle', ready: true };
     for (const key of this.listeners.keys()) this.emit(key);
@@ -950,12 +950,15 @@ class Store {
 
   // ---- needs you: answered ones hide at once
 
-  isHidden(id: string): boolean {
-    return this.hidden.has(id);
+  isHidden(n: Pick<NeedsYou, 'id' | 'title'>): boolean {
+    return isNeedHidden(this.hidden, n);
   }
-  hide(id: string, hidden = true): void {
-    if (hidden) this.hidden.add(id);
-    else this.hidden.delete(id);
+  /** Hide an item: `title` hides only that version of it (an answered question), none hides it whatever it says. */
+  hide(id: string, hidden = true, title?: string): void {
+    const next = new Map(this.hidden);
+    if (hidden) next.set(id, title ?? null);
+    else next.delete(id);
+    this.hidden = next;
     this.emit('hidden');
   }
 
@@ -1043,7 +1046,7 @@ class Store {
 
   /** Answer a needs-you item: hide it now, show it again if the Mac says no. */
   async answer(item: NeedsYou, c: Call, done: string): Promise<void> {
-    this.hide(item.id);
+    this.hide(item.id, true, item.title);
     const on = needRoute(item.id)?.on;
     try {
       await this.call(c, on ? { on } : {});
