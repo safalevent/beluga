@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
-import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, rmdirSync, statSync } from 'node:fs';
 import path from 'node:path';
-import { type CmRunner, cmPaths, parseStatusHeader } from './plastic.js';
+import { type CmRunner, cmPaths, parseStatusHeader, within } from './plastic.js';
 import { CLOAK, MERGE_MS, type PendingFile, checkinMainPaths, cloakArt, headOf, pendingFiles } from './plastic-tasks.js';
 
 /**
@@ -28,6 +28,33 @@ const sig = (root: string, rel: string): string => {
     return GONE;
   }
 };
+
+/**
+ * A workspace's pending files, without the files cm lists only for their newer time: a file written
+ * back to what Plastic has stays "CH" in `cm status` (cm 11 compares time and size, never content).
+ * `cm ls` gives the MD5 Plastic keeps for each; one whose content has that hash is not a change.
+ */
+async function changedFiles(cm: CmRunner, dir: string): Promise<PendingFile[]> {
+  const files = await pendingFiles(cm, dir);
+  const maybe = files.filter((f) => f.state === 'modified').map((f) => path.join(dir, ...f.path.split('/')));
+  if (!maybe.length) return files;
+  const list = cmPaths(maybe);
+  // cm failing here leaves every file a change, as cm status said.
+  const out = await cm(dir, ['ls', ...list.args, '--format={hash}|{path}'], list.input).catch(() => '');
+  const rel = within(dir);
+  const same = new Set<string>();
+  for (const line of out.split(/\r?\n/)) {
+    const at = line.indexOf('|');
+    const file = at > 0 ? line.slice(at + 1).trim() : '';
+    const to = file && rel(file);
+    try {
+      if (to && createHash('md5').update(readFileSync(file)).digest('base64') === line.slice(0, at)) same.add(to.split(path.sep).join('/').toLowerCase());
+    } catch {
+      // Not a file to read (a folder, or gone since): cm status has the last word.
+    }
+  }
+  return files.filter((f) => !(f.state === 'modified' && same.has(f.path.toLowerCase())));
+}
 
 interface Work {
   readonly path: string;
@@ -79,7 +106,7 @@ const cleanPath = (l: string): string => l.trim().replace(/^"|"$/g, '').replace(
 export async function landPending(cm: CmRunner, o: { readonly root: string; readonly dir: string; readonly laid: Laid }): Promise<PendingLanding> {
   const [main, task] = await Promise.all([headOf(cm, o.root), headOf(cm, o.dir)]);
   if (!task.branch || main.branch !== task.branch) return { ok: false, reason: 'wrong_branch', files: [], current: main.branch ?? 'a changeset', expected: task.branch ?? '' };
-  const [work, mainFiles] = await Promise.all([pendingFiles(cm, o.dir).then((files) => workOf(o.dir, files)), pendingFiles(cm, o.root)]);
+  const [work, mainFiles] = await Promise.all([changedFiles(cm, o.dir).then((files) => workOf(o.dir, files)), changedFiles(cm, o.root)]);
   const mine = new Map(mainFiles.map((f) => [f.path, f]));
   const [lo, hi] = [main.changeset ?? 0, task.changeset ?? 0].sort((a, b) => a - b);
   const moved = new Set(lo === hi ? [] : (await cm(o.root, ['diff', `cs:${lo}`, `cs:${hi}`, '--format={path}'])).split(/\r?\n/).map(cleanPath).filter(Boolean));
@@ -111,8 +138,15 @@ export async function landPending(cm: CmRunner, o: { readonly root: string; read
     const at = mine.get(rel);
     if (rel in next || !at || sig(o.root, rel) !== was) continue;
     written++;
-    if (at.state === 'untracked' || at.state === 'added') rmSync(path.join(o.root, ...rel.split('/')), { force: true });
-    else undo.push(path.join(o.root, ...rel.split('/')));
+    if (at.state === 'untracked' || at.state === 'added') {
+      rmSync(path.join(o.root, ...rel.split('/')), { force: true });
+      // Its new folders go with it once they are empty (cm lists a new folder as a line of its own).
+      try {
+        for (let up = path.posix.dirname(rel); mine.get(up)?.state === 'untracked'; up = path.posix.dirname(up)) rmdirSync(path.join(o.root, ...up.split('/')));
+      } catch {
+        // Not empty: something else is in it.
+      }
+    } else undo.push(path.join(o.root, ...rel.split('/')));
   }
   if (undo.length) {
     const list = cmPaths(undo);
@@ -142,7 +176,7 @@ export interface PendingState {
 }
 
 export async function pendingState(cm: CmRunner, o: { readonly root: string; readonly dir: string; readonly laid: Laid }): Promise<PendingState> {
-  const [work, mainFiles] = await Promise.all([pendingFiles(cm, o.dir).then((files) => workOf(o.dir, files)), pendingFiles(cm, o.root)]);
+  const [work, mainFiles] = await Promise.all([changedFiles(cm, o.dir).then((files) => workOf(o.dir, files)), changedFiles(cm, o.root)]);
   const mine = new Set(mainFiles.map((f) => f.path));
   const laid = Object.entries(o.laid);
   const waiting = work.filter((w) => sig(o.root, w.path) !== (w.gone ? GONE : sig(o.dir, w.path))).length;

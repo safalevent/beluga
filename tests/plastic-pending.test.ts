@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -31,6 +32,8 @@ function plastic() {
   const pending = new Map<string, Array<readonly [code: string, rel: string]>>();
   const diffs = new Map<string, string[]>();
   const server = { head: 7 };
+  /** What Plastic has for a file (its full path): cm ls gives its MD5. */
+  const kept = new Map<string, string>();
   const fake = fakeCm((args, cwd) => {
     const cs = at.get(cwd) ?? 7;
     if (args[0] === 'status' && args[1] === '--header') return `/main@${REP} (cs:${cs} - ${cs === server.head ? 'head' : `head:${server.head}`})\n`;
@@ -38,6 +41,10 @@ function plastic() {
     if (args[0] === 'workspace' && args[1] === 'create') {
       mkdirSync(path.join(args[3]!, '.plastic'), { recursive: true });
       at.set(args[3]!, server.head);
+    }
+    if (args[0] === 'ls') {
+      const asked = (fake.calls.at(-1)?.input ?? '').split('\n');
+      return asked.filter((f) => kept.has(f)).map((f) => `${createHash('md5').update(kept.get(f)!).digest('base64')}|${f}`).join('\n');
     }
     if (args[0] === 'diff') return (diffs.get(`${args[1]} ${args[2]}`) ?? []).join('\n');
     if (args[0] === 'update') at.set(cwd, server.head);
@@ -50,7 +57,7 @@ function plastic() {
     }
     return '';
   });
-  return { ...fake, at, pending, diffs, server };
+  return { ...fake, at, pending, diffs, server, kept };
 }
 
 async function project() {
@@ -198,6 +205,28 @@ describe('a Plastic task in pending changes mode', () => {
     const second = await landPending(t.cm, { root: t.root, dir: ws.path, laid: first.ok ? first.laid : {} });
     expect(second).toEqual({ ok: true, written: 1, total: 0, laid: {} });
     expect(t.calls.some((c) => c.cwd === t.root && c.args[0] === 'undo' && c.input === path.join(t.root, 'Main.cs'))).toBe(true);
+  });
+
+  // Checked with cm 11: a file written back to its old content stays "CH" in cm status, and a new folder is a line of its own.
+  it('takes back a file the agent wrote back to what Plastic has, and a new folder once its last file is gone', async () => {
+    const t = await project();
+    const ws = await t.task('Jump higher');
+    mkdirSync(path.join(ws.path, 'New'));
+    t.agentWrites(ws.path, 'Main.cs', 'class Main { void Jump() {} }\n');
+    t.pending.set(ws.path, [...t.pending.get(ws.path)!, ['PR', 'New']]);
+    t.agentWrites(ws.path, path.join('New', 'Jump.cs'), 'class Jump {}\n', 'PR');
+    const first = await landPending(t.cm, { root: t.root, dir: ws.path, laid: {} });
+    expect(first).toMatchObject({ ok: true, total: 2 });
+    expect(existsSync(path.join(t.root, 'New', 'Jump.cs'))).toBe(true);
+    t.pending.set(t.root, [['CH', 'Main.cs'], ['PR', 'New'], ['PR', path.join('New', 'Jump.cs')]]);
+
+    for (const dir of [t.root, ws.path]) t.kept.set(path.join(dir, 'Main.cs'), 'class Main {}\n');
+    writeFileSync(path.join(ws.path, 'Main.cs'), 'class Main {}\n');
+    rmSync(path.join(ws.path, 'New'), { recursive: true });
+    t.pending.set(ws.path, [['CH', 'Main.cs']]);
+    expect(await landPending(t.cm, { root: t.root, dir: ws.path, laid: first.ok ? first.laid : {} })).toEqual({ ok: true, written: 2, total: 0, laid: {} });
+    expect(t.calls.some((c) => c.cwd === t.root && c.args[0] === 'undo' && c.input === path.join(t.root, 'Main.cs'))).toBe(true);
+    expect(existsSync(path.join(t.root, 'New'))).toBe(false);
   });
 
   it('refuses what needs changesets or a branch with a sentence, and archives only once its work is in the main folder', async () => {
