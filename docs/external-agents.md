@@ -238,7 +238,13 @@ Below Full, a run needs Claude or Codex. OpenCode, Copilot, Antigravity and othe
 - It is refused before the task is made, with the reason: no such workspace, an archived one, more than 500 files or 200 MB, a rebase or merge in progress there, changes that do not apply where the task starts (git), or a Plastic main folder that is behind its branch or on another one.
 - A git task takes only the local changes of another task, never its commits.
 
-`start_task` in a Plastic project also takes `pendingChanges`, the choice the new task form's **Then** gives for one task. `true`: the task keeps its work as pending changes in the main folder, and nothing is checked in until you check in. `false`: it works on a branch of its own. Left out, the project's default for new tasks applies. It is refused in a git project, and `true` is refused together with `localChanges`.
+`start_task` also takes `then`, the same three choices as the new task form's **Then**. Left out, the task starts as the project is set.
+
+| `then` | Where the task's work goes |
+| --- | --- |
+| `branch` | A branch of its own. You merge it, or open a pull request, when you like. |
+| `land` | Straight to main: each time its agent finishes, its work lands on the branch it began from (git: committed in your main folder, nothing pushed; Plastic: checked in and merged on the server). This merges with no `merge_worktree` call, so it asks you with a card at every level, Full too, with an Always for the project. |
+| `pending` | Plastic projects only: its work goes in your main folder as pending changes, and nothing is checked in until you check in. Refused in a git project, and together with `localChanges`. |
 
 The agent stays a separate name. Its grant goes with each run, so you see the label "Sent by", the strip with Stop, the activity list and the first-use notice. A friend sees the label on each request, also on `ask_agent` and `run_on_peer`, as "kay (via GrokBot)", and the friend's own rules apply. **Stop** and **Revoke** end its runs and its queued messages, and your own runs and other agents' runs go on. Each step reads the level again, so a lower level counts at the next step. No friend limit applies: no turn limit, no time limit and no limit on cards.
 

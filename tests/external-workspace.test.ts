@@ -276,11 +276,21 @@ describe('worktree, merge and phone look tools', () => {
     worktrees = { ...worktrees, t1: { id: 't1', projectId: 'p2', name: 't1', archived: false, kind: 'worktree' } };
     expect(await call(c, 'start_task', { key: 'BOB-1', localChanges: true, from: 't1' })).toMatchObject({ error: 'not_found' });
     // The task's own mode is picked per task: pending changes, or its own branch. Pending changes never starts with the main folder's.
-    await call(c, 'start_task', { key: 'BOB-1', pendingChanges: true });
-    expect(vi.mocked(port.startTask).mock.calls.at(-1)).toEqual(['BOB-1', expect.anything(), undefined, undefined, true]);
-    await call(c, 'start_task', { key: 'BOB-1', pendingChanges: false, localChanges: true });
-    expect(vi.mocked(port.startTask).mock.calls.at(-1)).toEqual(['BOB-1', expect.anything(), undefined, {}, false]);
-    expect(await call(c, 'start_task', { key: 'BOB-1', pendingChanges: true, localChanges: true })).toMatchObject({ error: 'invalid_request' });
+    await call(c, 'start_task', { key: 'BOB-1', then: 'pending' });
+    expect(vi.mocked(port.startTask).mock.calls.at(-1)).toEqual(['BOB-1', expect.anything(), undefined, undefined, 'pending']);
+    await call(c, 'start_task', { key: 'BOB-1', then: 'branch', localChanges: true });
+    expect(vi.mocked(port.startTask).mock.calls.at(-1)).toEqual(['BOB-1', expect.anything(), undefined, {}, 'branch']);
+    expect(await call(c, 'start_task', { key: 'BOB-1', then: 'pending', localChanges: true })).toMatchObject({ error: 'invalid_request' });
+    // Straight to main merges with no merge step: a person is asked at full too, and a no starts nothing.
+    const started = vi.mocked(port.startTask).mock.calls.length;
+    cards = [];
+    answer = 'no';
+    expect(await call(c, 'start_task', { key: 'BOB-1', then: 'land' })).toMatchObject({ error: 'declined' });
+    expect(cards).toHaveLength(1);
+    expect(vi.mocked(port.startTask).mock.calls).toHaveLength(started);
+    answer = 'yes';
+    await call(c, 'start_task', { key: 'BOB-1', then: 'land' });
+    expect(vi.mocked(port.startTask).mock.calls.at(-1)![4]).toBe('land');
     // A refusal says why.
     vi.mocked(port.startTask).mockRejectedValueOnce(new Error('Too large: 900 files have local changes there, and at most 500 come along.'));
     expect(JSON.stringify(await call(c, 'start_task', { key: 'BOB-1', localChanges: true }))).toMatch(/Too large/);

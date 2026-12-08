@@ -26,6 +26,9 @@ export interface CarriedResult {
   readonly skipped?: readonly string[];
 }
 
+/** Where a new task's work goes, as the new task form's Then: its own branch, Straight to main, or (Plastic) pending changes in the main folder. */
+export type TaskThen = 'branch' | 'land' | 'pending';
+
 export interface WorkspacePort {
   /** A worktree or a chat, archived or not. Never a main folder. */
   worktree(ref: string): WorktreeRef | undefined;
@@ -40,10 +43,9 @@ export interface WorkspacePort {
    * on Plastic), as local changes; `from`: that workspace's id (unset: the main folder). Refused, with
    * the reason, before the task is made. → `carried`: what came along, and what was left behind
    * (`skipped`: secrets and Beluga's own files).
-   * `pendingChanges`: a Plastic task keeps its work as pending changes in the main folder (true) or
-   * works on its own branch (false); unset, the project's default.
+   * `then`: where the task's work goes, as the new task form's Then; unset, as the project is set.
    */
-  startTask(key: string, by: AgentId, checkinPaths?: readonly string[], localChanges?: { readonly from?: string }, pendingChanges?: boolean): Promise<{ readonly chatId: string; readonly message: string; readonly checkedIn?: { readonly paths: readonly string[]; readonly changeset?: number }; readonly carried?: CarriedResult }>;
+  startTask(key: string, by: AgentId, checkinPaths?: readonly string[], localChanges?: { readonly from?: string }, then?: TaskThen): Promise<{ readonly chatId: string; readonly message: string; readonly checkedIn?: { readonly paths: readonly string[]; readonly changeset?: number }; readonly carried?: CarriedResult }>;
   /** A plan with no run: the agent writes its draft. */
   startPlan(projectId: string, goal: string, by: AgentId): Promise<{ readonly id: string }>;
   archive(id: string): Promise<boolean>;

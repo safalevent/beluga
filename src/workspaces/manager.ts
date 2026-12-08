@@ -2478,7 +2478,7 @@ export class WorkspaceManager {
       if (source.kind !== 'main') throw new WorkspaceError('In a Plastic project, local changes come from the main folder only');
       // Pending changes mode (B2-55) lays the task's pending files back over the main folder and checks them in from there: carried files would go with them.
       // `pendingMode`: asked for this task; unset, the project's default for new tasks (as createPlasticTask reads it).
-      if (pendingMode ?? this.config.scripts?.[project.root]?.pendingChanges === true) throw new WorkspaceError('A task that keeps its work as pending changes in the main folder can’t start with the main folder’s pending changes: they are there already. Start it on its own branch (pendingChanges: false) to take them along');
+      if (pendingMode ?? this.config.scripts?.[project.root]?.pendingChanges === true) throw new WorkspaceError('A task that keeps its work as pending changes in the main folder can’t start with the main folder’s pending changes: they are there already. Start it on its own branch (then: branch) to take them along');
       const [head, on] = await Promise.all([headOf(this.cm, project.root), this.workedOn(project)]).catch((err: unknown) => {
         throw new WorkspaceError(`Couldn’t read the main folder: ${err instanceof Error ? err.message : String(err)}`);
       });
