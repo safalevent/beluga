@@ -28,6 +28,8 @@ export interface LaunchRequest {
   readonly effort?: Effort | 'auto';
   /** A runtime this computer has. */
   readonly runtime?: string;
+  /** A new worktree in a Plastic project: pending changes mode (no branch) or not. Left out: the project's setting. */
+  readonly pending?: boolean;
 }
 
 /** The model and effort an agent asks for its chat's runs. Left out: the chat's own, else Settings'. */

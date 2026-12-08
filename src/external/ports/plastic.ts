@@ -26,6 +26,12 @@ export interface ChangesetsOptions {
 export interface PlasticPort {
   /** The Plastic project a project, a task or a chat (by id) is in. Undefined: a git project, or none. */
   projectOf(id: string): { readonly id: string; readonly name: string } | undefined;
+  /**
+   * A task in pending changes mode (no branch: its work goes in the main folder as pending changes
+   * and nothing is checked in), read from its record with no cm: the branch it is on, and the paths
+   * Beluga put in the main folder for it. Undefined: any other task, or none.
+   */
+  pendingTask(id: string): { readonly onBranch: string; readonly paths: readonly string[] } | undefined;
   /** A project's main folder or a task, asked of cm now: its branch, its changesets ahead and behind, what is pending. */
   status(where: string): Promise<unknown>;
   /** What a task changed: its changesets, its files (checked in and pending), or one file's diff. */
@@ -33,7 +39,11 @@ export interface PlasticPort {
   changesets(where: string, options: ChangesetsOptions): Promise<unknown>;
   changeset(where: string, changeset: number): Promise<unknown>;
   mergePreview(task: string): Promise<unknown>;
-  /** Check in only these pending paths: in a project's main folder, or in a task's folder on its branch. */
+  /**
+   * Check in only these pending paths: in a project's main folder, or in a task's folder on its branch.
+   * A task in pending changes mode: its work in the main folder, all of it, and `paths` is what the
+   * card listed (pendingTask): refused when that is no longer what would go in.
+   */
   checkin(where: string, paths: readonly string[], comment?: string): Promise<{ readonly checkedIn: readonly string[]; readonly changeset?: number }>;
   /** Check in what is pending in a task, then merge its branch on the server. */
   land(task: string): Promise<unknown>;

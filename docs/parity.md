@@ -370,7 +370,7 @@ Columns: **Core** is the API method or intent it uses; **Mac** is where you find
 | `workspaces.commit` | ✓ |
 | `workspaces.merge` | ✓ (a Plastic-mode task: `cm merge … --to` on the Plastic server, then the main folder updates) |
 | `workspaces.land` | ✓ Straight to main (BLG-973): the branch control's Land on main Now (a worktree that goes straight to main, with work waiting); for a Plastic task in pending changes mode, Put in the Main Folder; the phone's branch step `land`. A Plastic task with a branch: what is pending is checked in, then its branch merges on the server (an external agent: `plastic_land`) |
-| `workspaces.checkInPending` | ✓ a Plastic task in pending changes mode: the branch control's Check In… (asks the comment), which checks in from the main folder the files the task put there; the phone's branch step `checkin_pending` (the task's name is the comment) — see [plastic.md](plastic.md#pending-changes-mode) |
+| `workspaces.checkInPending` | ✓ a Plastic task in pending changes mode: the branch control's Check In… (asks the comment), which checks in from the main folder the files the task put there; the phone's branch step `checkin_pending` (the task's name is the comment); an external agent: `plastic_checkin` on that task — see [plastic.md](plastic.md#pending-changes-mode) |
 | `workspaces.setLandOnBase` | ✓ the branch control's Straight to main (last in its menu, a worktree with work and no PR) and Keep on Its Branch; the phone's branch steps `land_on` / `land_off` |
 | `workspaces.prepareRemoval` | ✓ |
 | `workspaces.applyEnvBack` | ✓ (and Copy to Main Folder on a worktree's env bar; Archive/Delete's “Also remove … there” takes removed keys out too) |
