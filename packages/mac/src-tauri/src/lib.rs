@@ -17,6 +17,8 @@ mod i18n;
 mod media_access;
 mod menu;
 mod native_menu;
+#[cfg(windows)]
+mod page_failed;
 mod call_float;
 mod call_overlay;
 mod shared_window;
@@ -387,6 +389,8 @@ pub fn run() {
             #[cfg(windows)]
             if let Some(window) = app.get_webview_window("main") {
                 drop_paths::install(&window);
+                // A page that stops answering leaves a record (src/page_failed.rs).
+                page_failed::install(&window);
                 // The microphone and camera for calls and dictation (src/media_access.rs).
                 media_access::install(&window);
             }
