@@ -211,6 +211,8 @@ The code: `src/workspaces/plastic-tasks.ts` (identity, `openOnBranch`, `branchOn
 
 An agent that drives Beluga through the MCP server works a Plastic project with tools named for Plastic (`plastic_status`, `plastic_changes`, `plastic_checkin`, `plastic_land`, `plastic_update_main` and others) beside the shared ones (`start_task`, `merge_worktree`). None runs git. A check-in or a merge shows you a card at every level, and the tools named for git are refused with the name of the Plastic tool. The list, the cards and the refusals are in [external-agents.md](external-agents.md#plastic-projects). The code: `src/external/adapters/tools/plastic.ts` and `session-plastic.ts`. Tests: `tests/external-plastic.test.ts`.
 
+Pending changes mode is there too: `start_task` and `start_worktree` take `pendingChanges`, `plastic_status` lists the task's work that is pending in the main folder, and `plastic_checkin` with no paths checks it in (`workspaces.checkInPending`) after a card that lists the paths. The tools that merge a branch are refused for such a task with the tools to use.
+
 Merging a Plastic task never asks git for a commit: its merged changeset is kept on the task (`plasticTask.merged`).
 
 ## Git worktrees (the opt-in)

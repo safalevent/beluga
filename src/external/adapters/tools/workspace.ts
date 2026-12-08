@@ -12,7 +12,7 @@ import type { ExternalToolDef, Resolved } from '../mcp-tools.js';
 import { type Run, adapt, call } from './adapt.js';
 import { PICK_SHAPE, pickOf } from './control.js';
 import { DATA_NOTICE, chatInScope, untrusted } from './read.js';
-import { plasticTools } from './plastic.js';
+import { pendingModeRefusal, plasticTools } from './plastic.js';
 import { THIS_COMPUTER } from '../../../shared/assistant.js';
 import { MAIN_CHECKIN_MAX } from '../../../workspaces/plastic-tasks.js';
 
@@ -66,6 +66,16 @@ export function workspaceTools(reads: ChatRead, port: WorkspacePort, control: Ch
   /** Off is your choice for agents: looking stops too. */
   const phoneOn = (): Resolved => (port.phoneOff() ? { denial: 'needs_person', message: 'The phone is off for agents. A person turns it on.' } : nothing);
 
+  const PENDING_INPUT = z.boolean().optional().describe('Plastic projects only. true: pending changes mode, a task with no branch whose work goes in the main folder as pending changes when a turn ends, with nothing checked in. false: a branch of its own. Left out: the project\'s setting.');
+  /** pendingChanges on a git project is refused, once the grant is known to reach it. */
+  const plasticOnly = (at: Resolved, asked: unknown, projectId: string | undefined): Resolved =>
+    asked === undefined || 'denial' in at || !at.inScope || (projectId && port.plastic.projectOf(projectId)) ? at : { denial: 'invalid_request', message: 'pendingChanges is for a Plastic project, and this is a git project. Leave it out.' };
+  /** A started task that is in pending changes mode (asked for, or the project's setting) says so. */
+  const saysPending = <T extends { readonly chatId: string }>(started: T): T & { readonly pendingChanges?: unknown } => {
+    const mode = port.plastic.pendingTask(started.chatId);
+    return mode ? { ...started, pendingChanges: { onBranch: mode.onBranch, checkedIn: false, note: 'This task has no branch. Its work goes in the main folder as pending changes when a turn ends, and nothing is checked in. plastic_status with this chatId shows that work, and plastic_checkin with it and no paths checks it in.' } } : started;
+  };
+
   return [
     {
       name: 'list_work',
@@ -84,17 +94,18 @@ export function workspaceTools(reads: ChatRead, port: WorkspacePort, control: Ch
     },
     {
       name: 'start_worktree',
-      description: 'Start a new worktree in a project, a branch and folder of its own, with an agent working on your message as this agent. In a Plastic project it is a task: its own Plastic branch and workspace, checked in each turn, and baseRef is a Plastic branch. The result acknowledges the start: use beluga_chat_wait for how it ends.',
+      description: 'Start a new worktree in a project, a branch and folder of its own, with an agent working on your message as this agent. In a Plastic project it is a task: its own Plastic branch and workspace, checked in each turn, and baseRef is a Plastic branch. With pendingChanges it has no branch: its work is put in the main folder as pending changes, the result says so (pendingChanges), and plastic_checkin checks it in. The result acknowledges the start: use beluga_chat_wait for how it ends.',
       inputSchema: {
         project: z.string().max(200),
         message: z.string().min(1).max(MESSAGE_MAX).describe('The first message: the task, complete and self-contained.'),
         name: z.string().min(1).max(60).optional().describe('A short branch-style name. Left out, the message names it.'),
         baseRef: z.string().max(200).optional(),
+        pendingChanges: PENDING_INPUT,
         ...PICK_SHAPE,
       },
-      resolve: (args, grant) => projectTarget(args.project, grant),
-      run: (args, grant) =>
-        control.launch({
+      resolve: (args, grant) => plasticOnly(projectTarget(args.project, grant), args.pendingChanges, projectOf(args.project)?.id),
+      run: async (args, grant) =>
+        saysPending(await control.launch({
           ...pickOf(args),
           by: agent(grant),
           projectId: projectOf(args.project)!.id,
@@ -102,20 +113,23 @@ export function workspaceTools(reads: ChatRead, port: WorkspacePort, control: Ch
           strategy: 'worktree',
           ...(args.name ? { name: args.name as string } : {}),
           ...(args.baseRef ? { baseRef: args.baseRef as string } : {}),
-        }),
+          ...(typeof args.pendingChanges === 'boolean' ? { pending: args.pendingChanges } : {}),
+        })),
     },
     {
       name: 'start_task',
-      description: 'Start a task from the board: a worktree of its own (in a Plastic project: its own Plastic branch and workspace), with an agent carrying it through as this agent. The result acknowledges the start: use beluga_chat_wait for how it ends.',
+      description: 'Start a task from the board: a worktree of its own (in a Plastic project: its own Plastic branch and workspace, or with pendingChanges no branch and its work pending in the main folder), with an agent carrying it through as this agent. The result acknowledges the start: use beluga_chat_wait for how it ends.',
       inputSchema: {
         key: z.string().min(2).max(40).describe('The task\'s key, like BOB-12.'),
         checkinPaths: z.array(z.string().min(1).max(500)).max(MAIN_CHECKIN_MAX).optional().describe('Plastic projects only: paths in the main folder (relative to it, like a board\'s card files) to check in first, only those, so the task\'s branch starts from them and the update after its merge doesn\'t stop on them. Other changes there stay as they are.'),
+        pendingChanges: PENDING_INPUT,
         ...PICK_SHAPE,
       },
       resolve: (args, grant) => {
         const task = port.task(String(args.key));
         if (!task) return { denial: 'not_found', message: 'No such task.' };
-        const resolved = { target: `task:${task.key}`, inScope: has(grant, task.projectId) };
+        const resolved = plasticOnly({ target: `task:${task.key}`, inScope: has(grant, task.projectId) }, args.pendingChanges, task.projectId);
+        if ('denial' in resolved) return resolved;
         const paths = (args.checkinPaths as string[] | undefined) ?? [];
         if (!paths.length) return resolved;
         // Checking in main-folder files reaches teammates, as pushing main does: a card, with an Always for the project.
@@ -127,8 +141,8 @@ export function workspaceTools(reads: ChatRead, port: WorkspacePort, control: Ch
         const pick = pickOf(args);
         // Before the worktree is made, on the agent the task names: a wrong model leaves nothing behind.
         if (Object.keys(pick).length) await control.checkPick(pick, port.task(String(args.key))?.runtime);
-        const { chatId, message, checkedIn } = await port.startTask(String(args.key), by, args.checkinPaths as string[] | undefined);
-        return { chatId, ...(checkedIn ? { checkedIn } : {}), ...(await control.send({ ...pick, by, chatId, message, mode: 'auto' })) };
+        const { chatId, message, checkedIn } = await port.startTask(String(args.key), by, args.checkinPaths as string[] | undefined, ...(typeof args.pendingChanges === 'boolean' ? [args.pendingChanges] : []));
+        return saysPending({ chatId, ...(checkedIn ? { checkedIn } : {}), ...(await control.send({ ...pick, by, chatId, message, mode: 'auto' })) });
       },
     },
     {
@@ -160,9 +174,13 @@ export function workspaceTools(reads: ChatRead, port: WorkspacePort, control: Ch
     },
     {
       name: 'merge_worktree',
-      description: 'Merge a worktree\'s branch into its project\'s main folder. A Plastic task merges on the Plastic server, into the branch it began from, and is refused while it has pending files: plastic_checkin or plastic_land first. A person is asked, at Full once per project if they choose Always. The result says merged, or why not: dirty, conflict or wrong_branch. On Plastic, mainFolder says what the main folder did after the merge: updated, up_to_date, skipped or failed, with a message.',
+      description: 'Merge a worktree\'s branch into its project\'s main folder. A Plastic task merges on the Plastic server, into the branch it began from, and is refused while it has pending files: plastic_checkin or plastic_land first. A task in pending changes mode has no branch and is refused: plastic_checkin checks its work in. A person is asked, at Full once per project if they choose Always. The result says merged, or why not: dirty, conflict or wrong_branch. On Plastic, mainFolder says what the main folder did after the merge: updated, up_to_date, skipped or failed, with a message.',
       inputSchema: { worktree: z.string().max(300).describe('Its id, from list_work.') },
-      resolve: (args, grant) => worktreeTarget(args.worktree, grant, 'open', true),
+      resolve: (args, grant) => {
+        const at = worktreeTarget(args.worktree, grant, 'open', true);
+        // No branch to merge: said before the card.
+        return 'denial' in at || !at.inScope || !port.plastic.pendingTask(String(args.worktree)) ? at : pendingModeRefusal(untrusted(port.worktree(String(args.worktree))?.name ?? '', NAME_MAX).text, 'merge_worktree');
+      },
       run: async (args) => {
         // A Plastic task with pending files: said here, with the tools that check them in (the app says it in a toast).
         if (port.plastic.projectOf(String(args.worktree))) {

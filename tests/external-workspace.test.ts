@@ -53,7 +53,7 @@ describe('worktree, merge and phone look tools', () => {
     restore: vi.fn(async () => true),
     merge: vi.fn(async () => ({ merged: true as const })),
     // Git projects here: the Plastic ones are in tests/external-plastic.test.ts.
-    plastic: { projectOf: () => undefined },
+    plastic: { projectOf: () => undefined, pendingTask: () => undefined },
     mac: () => ({ screenshot: async () => ({ text: 'A shot', image: { data: 'aGk=', mimeType: 'image/png' } }), deviceInfo: async () => 'A Mac' }) as unknown as MacTools,
     phone: () => ({ tap: tapped, status: async () => 'A phone', screenshot: async () => ({ text: 'Phone shot' }), screen: async () => '#1 OK', apps: async () => 'apps', info: async () => 'info', notifications: async () => 'Bank: API_TOKEN=abc123' }) as unknown as PhoneTools,
     phoneOff: () => phoneOff || phoneUse === 'off',

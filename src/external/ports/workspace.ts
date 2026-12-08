@@ -29,7 +29,7 @@ export interface WorkspacePort {
    * project checked in first (only those), so the task's branch starts from them. → its chat, what its
    * first message says, and what was checked in.
    */
-  startTask(key: string, by: AgentId, checkinPaths?: readonly string[]): Promise<{ readonly chatId: string; readonly message: string; readonly checkedIn?: { readonly paths: readonly string[]; readonly changeset?: number } }>;
+  startTask(key: string, by: AgentId, checkinPaths?: readonly string[], pending?: boolean): Promise<{ readonly chatId: string; readonly message: string; readonly checkedIn?: { readonly paths: readonly string[]; readonly changeset?: number } }>;
   /** A plan with no run: the agent writes its draft. */
   startPlan(projectId: string, goal: string, by: AgentId): Promise<{ readonly id: string }>;
   archive(id: string): Promise<boolean>;

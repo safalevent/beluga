@@ -36,6 +36,7 @@ const MCP_APP = 'An MCP App is drawn in a window\'s frame: an agent has no frame
 const SAVE_PANEL = 'It writes a file where a person chose in the Save panel.';
 const COMPUTERS = 'It manages your other computers, or moves work between them: a person does that from the app.';
 const TEAM_ENV = 'Sending a project\'s secrets to a teammate, or taking theirs, is a person\'s answer (BLG-1071).';
+const PENDING_DEFAULT = 'A project\'s setting is the owner\'s: start_task and start_worktree take pendingChanges for one task.';
 const NO_TOOL = 'No tool reaches it yet: a tool for it comes with its own decision.';
 
 export const EXTERNAL_ACCESS: Record<Method, ExternalAccess> = {
@@ -148,7 +149,7 @@ export const EXTERNAL_ACCESS: Record<Method, ExternalAccess> = {
   'workspaces.merge': 'covered',
   'workspaces.land': 'covered',
   'workspaces.setLandOnBase': { refused: NO_TOOL },
-  'workspaces.checkInPending': { refused: NO_TOOL },
+  'workspaces.checkInPending': 'covered',
   'workspaces.prepareRemoval': 'covered',
   'workspaces.applyEnvBack': 'gated',
   'workspaces.keepEnvHere': 'gated',
@@ -697,7 +698,7 @@ export const EXTERNAL_ACCESS: Record<Method, ExternalAccess> = {
   'projects.plasticToAdd': 'ui_only',
   'projects.plasticBranches': 'ui_only',
   'projects.setWorkedOn': { refused: NO_TOOL },
-  'projects.setPendingChanges': { refused: NO_TOOL },
+  'projects.setPendingChanges': { refused: PENDING_DEFAULT },
   'projects.openDevDrive': { refused: NO_TOOL },
   'projects.devDriveChat': { refused: NO_TOOL },
   'projects.devDrivePlan': { refused: NO_TOOL },

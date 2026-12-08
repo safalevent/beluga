@@ -23,11 +23,11 @@ export function sessionWorkspace(session: Session): WorkspacePort {
       const issue = board().board.get(key);
       return issue && !issue.private ? { key: issue.key, projectId: issue.projectId, ...(issue.agent ? { runtime: issue.agent.runtime } : {}) } : undefined;
     },
-    startTask: async (key, by, checkinPaths) => {
+    startTask: async (key, by, checkinPaths, pending) => {
       const work = board();
       const issue = work.board.need(key);
       const made = checkinPaths?.length ? await controller().mainSync.checkinMain(issue.projectId, checkinPaths, `Before ${issue.key}: ${checkinPaths.join(', ')}`.slice(0, 2000)) : undefined;
-      const chatId = await work.start(key, { quiet: true, by: work.agentActor(by) });
+      const chatId = await work.start(key, { quiet: true, by: work.agentActor(by), ...(pending !== undefined ? { pending } : {}) });
       const ctl = controller();
       ctl.manager.setStartedBy(chatId, by);
       await ctl.refresh();

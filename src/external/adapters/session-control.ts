@@ -78,7 +78,7 @@ export function sessionControl(session: Session, opts: { readonly runCap?: (agen
     }] : []));
 
   return {
-    launch: async ({ by, projectId = STANDALONE_CHATS, message, strategy, baseRef, name, chatId, model, effort, runtime }) => {
+    launch: async ({ by, projectId = STANDALONE_CHATS, message, strategy, baseRef, name, chatId, model, effort, runtime, pending }) => {
       const ctl = session.workspaces;
       if (!ctl) throw new Error('This Beluga has no projects.');
       needLive(by);
@@ -99,7 +99,7 @@ export function sessionControl(session: Session, opts: { readonly runCap?: (agen
         ? undefined
         : strategy === 'root'
           ? await ctl.newChat(projectId, chatTitleFrom(message), undefined, { quiet: true })
-          : await ctl.startWorktree(projectId, '', async () => 'worktree', { name: slugify(name ?? message), quiet: true, ...(baseRef ? { base: baseRef } : {}), ...(agent ? { agent } : {}) });
+          : await ctl.startWorktree(projectId, '', async () => 'worktree', { name: slugify(name ?? message), quiet: true, ...(baseRef ? { base: baseRef } : {}), ...(agent ? { agent } : {}), ...(pending !== undefined ? { pending } : {}) });
       const id = made?.id ?? (strategy === 'existing_worktree' ? chatId : undefined);
       if (!id) throw new Error('Beluga could not start this chat.');
       if (made) {

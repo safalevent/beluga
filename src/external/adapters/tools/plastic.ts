@@ -43,6 +43,15 @@ export const GIT_ONLY: Partial<Readonly<Record<ExternalTool, string>>> = {
   pr_merge_to_base: 'Use plastic_land.',
   pr_merge: 'It has no pull requests. Use merge_worktree.',
 };
+
+/** A task in pending changes mode has no branch: what a tool that merges one answers, with the tools to use. */
+export const pendingModeRefusal = (task: string, tool: string): { readonly denial: 'invalid_request'; readonly message: string } => ({
+  denial: 'invalid_request',
+  message: `Task ${task} keeps its work as pending changes in the main folder and has no branch, so ${tool} has nothing to merge. Use plastic_status to see that work, and plastic_checkin with the task and no paths to check it in.`,
+});
+/** The most paths a check-in card lists: the line after says how many more. */
+const CARD_PATHS = 200;
+
 const gitOnly = (name: ExternalTool): string | undefined => GIT_ONLY[name] ?? (/^(git|pr|ci|issue)_/.test(name) ? NO_GITHUB : undefined);
 
 /** The same tools, with those named for git refused on a Plastic project: the refusal names the tool to use. */
@@ -88,6 +97,14 @@ export function plasticTools(reads: ChatRead, port: WorkspacePort): ExternalTool
     return { target, inScope: true, project: { id: projectId, name }, name: found ? untrusted(found.name, NAME_MAX).text : name };
   };
 
+  /** A task tool that needs a branch: a task in pending changes mode is refused before any card. */
+  const branchedTask = (ref: unknown, grant: Grant, tool: string, inGit: string): ReturnType<typeof place> => {
+    const at = place(ref, grant, 'task', inGit);
+    return 'denial' in at || !at.inScope || !plastic().pendingTask(String(ref)) ? at : pendingModeRefusal(at.name!, tool);
+  };
+  /** What a pending-mode check-in's card listed, by call: run checks in only while that is still what would go in. */
+  const carded = new WeakMap<object, readonly string[]>();
+
   const where = z.string().max(300).describe('A project (its id or name), or a task (its id, from list_work).');
   const task = z.string().max(300).describe('The task: its id, from list_work.');
   const project = z.string().max(200).describe('The project: its id or name.');
@@ -95,7 +112,7 @@ export function plasticTools(reads: ChatRead, port: WorkspacePort): ExternalTool
   return [
     {
       name: 'plastic_status',
-      description: 'A Plastic project’s main folder, or one of its tasks, asked of Plastic now. A project: the branch and changeset its main folder is on, whether newer changesets wait there (behind), the branch tasks start from, and the pending files. A task: its branch, the branch it merges into, its changesets ahead and behind, whether it is merged, and its pending files (not checked in).',
+      description: 'A Plastic project’s main folder, or one of its tasks, asked of Plastic now. A project: the branch and changeset its main folder is on, whether newer changesets wait there (behind), the branch tasks start from, and the pending files. A task: its branch, the branch it merges into, its changesets ahead and behind, whether it is merged, and its pending files (not checked in). A task in pending changes mode (pendingChanges: true, no branch): the branch it is on, its work that is pending in the main folder (inMainFolder), how many of its files are not there yet, and whether that work was checked in.',
       inputSchema: { where },
       resolve: (args, grant) => place(args.where, grant, 'either', 'worktree_info, or git_fetch for a project'),
       run: async (args) => data(await plastic().status(idOf(args.where))),
@@ -125,33 +142,43 @@ export function plasticTools(reads: ChatRead, port: WorkspacePort): ExternalTool
       name: 'plastic_merge_preview',
       description: 'Before a merge of a Plastic task: the branch it merges into, its changesets and files, how many of its files are pending (they stay behind), and the files that would conflict. Nothing changes.',
       inputSchema: { task },
-      resolve: (args, grant) => place(args.task, grant, 'task', 'git_merge_preview'),
+      resolve: (args, grant) => branchedTask(args.task, grant, 'plastic_merge_preview', 'git_merge_preview'),
       run: async (args) => data(await plastic().mergePreview(String(args.task))),
     },
     {
       name: 'plastic_checkin',
-      description: 'Check in pending files of a Plastic project: only the paths you name (a folder: what is pending under it), from plastic_status. where: a task checks in on its own branch, a project in its main folder on the branch tasks start from. Other pending files stay as they are. A check-in reaches teammates, so a person is asked at every level, with the paths on the card. The result says what went in (checkedIn) and the changeset.',
+      description: 'Check in pending files of a Plastic project: only the paths you name (a folder: what is pending under it), from plastic_status. where: a task checks in on its own branch, a project in its main folder on the branch tasks start from. Other pending files stay as they are. A task in pending changes mode: leave paths out, and all of its work that is in the main folder is checked in from there, in one changeset, with nothing else that is pending there. A check-in reaches teammates, so a person is asked at every level, with the paths on the card. The result says what went in (checkedIn) and the changeset.',
       inputSchema: {
         where,
-        paths: z.array(z.string().min(1).max(500)).min(1).max(MAIN_CHECKIN_MAX).describe('Paths relative to the folder.'),
+        paths: z.array(z.string().min(1).max(500)).min(1).max(MAIN_CHECKIN_MAX).optional().describe('Paths relative to the folder. Left out only for a task in pending changes mode.'),
         comment: z.string().max(2000).optional().describe('The changeset’s comment.'),
       },
       resolve: (args, grant) => {
-        const paths = args.paths as string[];
-        if (paths.some((p) => isSecretPath(p))) return { denial: 'capability_denied', message: 'That file holds secrets.' };
+        const named = args.paths as string[] | undefined;
+        if (named?.some((p) => isSecretPath(p))) return { denial: 'capability_denied', message: 'That file holds secrets.' };
         const at = place(args.where, grant, 'either', 'worktree_commit');
         if ('denial' in at || !at.inScope) return at;
+        const mode = at.target.startsWith('chat:') ? plastic().pendingTask(String(args.where)) : undefined;
+        if (mode) {
+          if (named) return { denial: 'invalid_request', message: `Task ${at.name} keeps its work as pending changes in the main folder, and all of it is checked in together. Call plastic_checkin with the task and no paths.` };
+          if (!mode.paths.length) return { denial: 'invalid_request', message: `Nothing of task ${at.name} is in the main folder: its work goes there when its turn ends. plastic_status shows where it is.` };
+          carded.set(args, mode.paths);
+          const more = mode.paths.length - CARD_PATHS;
+          return { ...at, askProject: true, wants: `check in the work of task ${at.name} (${mode.paths.length === 1 ? 'a file' : `${mode.paths.length} files`}) from ${at.project!.name}’s main folder, to the Plastic server`, detail: [...mode.paths.slice(0, CARD_PATHS).map((p) => untrusted(p, 500).text), ...(more > 0 ? [`and ${more} more`] : [])].join('\n') };
+        }
+        if (!named) return { denial: 'invalid_request', message: 'Name the paths to check in, from plastic_status.' };
+        const paths = named;
         const folder = at.target.startsWith('project:') ? `${at.name}’s main folder` : `task ${at.name}`;
         return { ...at, askProject: true, wants: `check in ${paths.length === 1 ? 'a file' : `${paths.length} paths`} in ${folder}, to the Plastic server`, detail: paths.map((p) => untrusted(p, 500).text).join('\n') };
       },
-      run: (args) => plastic().checkin(idOf(args.where), args.paths as string[], args.comment as string | undefined),
+      run: (args) => plastic().checkin(idOf(args.where), (args.paths as string[] | undefined) ?? carded.get(args) ?? [], args.comment as string | undefined),
     },
     {
       name: 'plastic_land',
       description: 'Land a Plastic task: check in everything pending in its folder, then merge its branch into the branch it began from, on the Plastic server. A person is asked at every level. The result says landed with the number of changesets, or why not: conflict, with the files.',
       inputSchema: { task },
       resolve: (args, grant) => {
-        const at = place(args.task, grant, 'task', 'merge_worktree');
+        const at = branchedTask(args.task, grant, 'plastic_land', 'merge_worktree');
         return 'denial' in at || !at.inScope ? at : { ...at, askProject: true, wants: `check in everything pending in task ${at.name} and merge it on the Plastic server`, detail: `Task ${at.name} in ${at.project!.name}. Everything pending in its folder is checked in, then its branch merges into the branch it began from.` };
       },
       run: (args) => plastic().land(String(args.task)),

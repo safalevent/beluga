@@ -241,7 +241,7 @@ A Plastic project is a folder with `.plastic` and no `.git`, whose tasks use Pla
 | Tool | What it does in a Plastic project |
 | --- | --- |
 | `list_work` | Lists the project with `scm: "plastic"`, and its tasks with their Plastic branch. |
-| `start_task` | Starts a board task: a Plastic workspace on a child branch of the branch tasks start from, with an agent that checks in each turn. `checkinPaths` checks in main-folder files first (see above). |
+| `start_task` | Starts a board task: a Plastic workspace on a child branch of the branch tasks start from, with an agent that checks in each turn. `checkinPaths` checks in main-folder files first (see above). `pendingChanges`: see Pending changes mode below. |
 | `start_worktree` | The same for a message of yours. `baseRef` is a Plastic branch. |
 | `plastic_task_at` | Makes a task at a changeset, under that changeset's branch. No agent runs. |
 | `plastic_status` | Asks Plastic now. A project: the branch and changeset of its main folder, whether newer changesets wait (`behind`), the branch tasks start from, and the pending files. A task: its branch, the branch it merges into, `changesetsAhead`, `changesetsBehind`, `merged`, and the pending files. |
@@ -279,7 +279,21 @@ A `plastic_*` tool on a git project is refused the same way, with the git tool's
 
 **Why two sets.** A tool with a neutral name (`start_task`, `merge_worktree`, `list_work`) answers for both kinds of project. A tool whose name or result is git's (`git_log` answers in commits and hashes) has a `plastic_*` twin. One tool that changes its words by project would still be named for git.
 
-**Pending changes mode** (work lands in the main folder and nothing is checked in, B2-55) is not in the engine yet. When it is, `start_task` and `start_worktree` take it as an input, `plastic_status` lists the task's pending work in the main folder, and `plastic_checkin` checks it in with the same card.
+### Pending changes mode
+
+A task in pending changes mode ([plastic.md](plastic.md#pending-changes-mode)) has no branch. When a turn of its agent ends, Beluga puts its work in the main folder as pending changes. Nothing is checked in until someone asks. An agent works such a task with these tools (B2-59):
+
+| Tool | What it does for a task in pending changes mode |
+| --- | --- |
+| `start_task`, `start_worktree` | `pendingChanges: true` starts the task in this mode, and `false` gives it a branch of its own. Left out, the project's setting decides (Project Settings › Pending changes). The result has `pendingChanges` (`onBranch`, `checkedIn: false` and a note) when the task is in the mode, also when the project's setting put it there. The input is refused on a git project. |
+| `plastic_status` | `pendingChanges: true`, the branch the task is on (`onBranch`), its work that is pending in the main folder (`inMainFolder`, `inMainFolderCount`), how many of its files are not there yet (`notInMainFolderYet`: they go there when its turn ends), `checkedIn`, and the pending files of its own folder. Your own pending changes in the main folder are not listed: `plastic_status` on the project lists everything pending there. |
+| `plastic_changes` | The task's files and a file's diff. `changesets` is empty: the task checks nothing in. |
+| `plastic_checkin` | With the task and no `paths`: checks in, from the main folder, all the work Beluga put there for this task, in one changeset. Your other pending changes stay pending. The task's folder then starts again from the newest changeset. |
+| `archive_worktree`, `restore_worktree` | As in the app: archive works once all the task's work is in the main folder. |
+
+**The card.** `plastic_checkin` on such a task asks you at every level, Full too. The card lists the paths (the first 200, then how many more). Only what the card listed goes in: the call is refused, and nothing is checked in, when some of the task's work is not in the main folder yet, or when the task's work there changed after the call came in. The agent then calls again and you get a new card.
+
+**Refused, with the tool to use.** The task has no branch, so `merge_worktree`, `plastic_land` and `plastic_merge_preview` are refused before any card. The message names `plastic_status` and `plastic_checkin`. `plastic_checkin` with `paths` is refused too: all of the task's work goes in together. An agent cannot change the project's setting (`projects.setPendingChanges`): it is yours.
 
 ## When a call waits for you
 
