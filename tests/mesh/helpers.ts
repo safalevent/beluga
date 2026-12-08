@@ -96,6 +96,8 @@ export async function befriend(a: Person, b: Person): Promise<void> {
   const invite = await a.mesh.createInvite();
   await b.mesh.accept(invite.link);
   await settle(() => a.friend(b.identity.peerId)?.online && b.friend(a.identity.peerId)?.online);
+  // Online comes with the link; what their Beluga can do comes with its hello, a moment later (slow on Windows CI).
+  await settle(() => a.mesh.belugaOf(b.identity.peerId) && b.mesh.belugaOf(a.identity.peerId));
 }
 
 export const texts = (p: Person, groupId: string): string[] => p.mesh.groupHistory(groupId, { limit: 500 }).map((m) => m.text);

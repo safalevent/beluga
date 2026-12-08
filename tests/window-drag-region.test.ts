@@ -12,7 +12,7 @@ function files(dir: string): string[] {
   });
 }
 
-describe('the window title areas (B2-54)', () => {
+describe('the window title areas', () => {
   // WebView2 turns an app-region: drag area into the window's title bar, which takes every click
   // in it; on some Windows PCs the no-drag holes failed and the title-bar buttons went dead.
   // Dragging is Tauri's script reading data-tauri-drag-region, on every platform.

@@ -324,7 +324,7 @@ describe('starting a task’s worktree', () => {
     expect(asked).toHaveLength(1);
   });
 
-  it('a worktree that can’t be made says why in the error, for callers that can’t see the toast (B2-50)', async () => {
+  it('a worktree that can’t be made says why in the error, for callers that can’t see the toast', async () => {
     const { board, work } = setup();
     const t = board.create({ projectId: 'api', title: 'Refund endpoint' }, work.me());
     await expect(work.start(t.key, { base: 'gone' })).rejects.toThrow("Couldn’t create the worktree: There's no branch called gone");

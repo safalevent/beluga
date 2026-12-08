@@ -34,5 +34,16 @@ export function toolSuite(suite: ToolSuite): ToolSuite {
   return suite;
 }
 
+/**
+ * An argument agents also send under another name (Ratel B3: send_chat {message}, task_note {note}):
+ * the schema takes both as optional (no preprocess: a tool whose input can't be JSON Schema is
+ * dropped), and the handler takes the first one given, or says which one it needs.
+ */
+export function either<T>(name: string, ...given: ReadonlyArray<T | undefined>): T {
+  const value = given.find((v) => v !== undefined);
+  if (value === undefined) throw new Error(`${name} is required`);
+  return value;
+}
+
 /** A tool's full name as the agent calls it, policy sees it, and vetTool judges it. */
 export const toolName = (suite: string, tool: string): string => `mcp__${suite}__${tool}`;

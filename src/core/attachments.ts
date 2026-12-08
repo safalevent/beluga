@@ -133,6 +133,23 @@ export function isOwnImageFile(target: string, dir = attachmentsDir()): boolean 
   return rel === path.basename(real) && isAttachmentName(rel) && isFile(real);
 }
 
+/**
+ * A task's proof image, as Beluga keeps it (~/.beluga/proof/<task id>/<file>, core/board/proof-files.ts),
+ * where it really is: an image right in one task's folder, never deeper, beside it, or a link out.
+ */
+export function isProofImageFile(target: string, home = belugaHome()): boolean {
+  let real: string;
+  let realDir: string;
+  try {
+    real = realpathSync.native(target);
+    realDir = realpathSync.native(path.join(home, 'proof'));
+  } catch {
+    return false;
+  }
+  const parts = path.relative(realDir, real).split(path.sep);
+  return parts.length === 2 && parts.every((p) => p && p !== '..') && isAttachmentName(parts[1]!) && isFile(real);
+}
+
 export const mediaTypeOf = (file: string): 'image/png' | 'image/jpeg' | 'image/gif' | 'image/webp' => {
   const ext = path.extname(file).toLowerCase();
   return ext === '.jpg' || ext === '.jpeg' ? 'image/jpeg' : ext === '.gif' ? 'image/gif' : ext === '.webp' ? 'image/webp' : 'image/png';

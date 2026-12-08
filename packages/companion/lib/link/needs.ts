@@ -34,3 +34,16 @@ export function mergeNeeds(mac: readonly NeedsYou[] | undefined, theirs: readonl
   const theirIds = new Set(theirs.map((n) => needRoute(n.id)?.id ?? n.id));
   return [...mine.filter((n) => !theirIds.has(n.id)), ...theirs];
 }
+
+/**
+ * What the phone hid, by id: the title you answered, or `null` for an item hidden whatever it says
+ * (dismissed). An agent's questions of one prompt share an id, so an answered one hides only that
+ * question; the next one comes under the same id with a new title and shows at once (BLG-1191).
+ */
+export type HiddenNeeds = ReadonlyMap<string, string | null>;
+
+export function isNeedHidden(hidden: HiddenNeeds, n: Pick<NeedsYou, 'id' | 'title'>): boolean {
+  if (!hidden.has(n.id)) return false;
+  const title = hidden.get(n.id);
+  return title === null || title === n.title;
+}

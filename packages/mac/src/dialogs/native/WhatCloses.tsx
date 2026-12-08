@@ -20,7 +20,7 @@ export interface CloseRow {
   readonly ports: readonly number[];
 }
 
-/** How long the dialog says it's looking before it goes on without knowing (Beluga stops at 8 s itself). */
+/** How long the dialog waits for what's running before it reads as not known (Beluga stops at 8 s itself). */
 export const LEAVE_LOOK_MS = 10_000;
 
 /** Not known in time: the dialog says so, and Delete or Archive still stops it all. */
@@ -83,12 +83,12 @@ export function closeSummary(open: LeavePreview): string {
  */
 export function WhatCloses({ open, action }: { open: LeavePreview | null | undefined; action: 'delete' | 'archive' }) {
   const [all, setAll] = useState(false);
-  if (open === undefined) return <p className={s.looking}>Looking for what’s running in it…</p>;
+  // Only what is found is shown: still looking, nothing running or not known in time says nothing,
+  // because Delete and Archive stop everything it started either way.
   if (!open) return null;
   const rows = closeRows(open);
+  if (!rows.length) return null;
   const verb = action === 'delete' ? 'Deleting' : 'Archiving';
-  if (!rows.length && open.unknown) return <p className={s.none}>Beluga couldn’t finish looking for what’s running in it. {verb} it still stops everything it started.</p>;
-  if (!rows.length) return <p className={s.none}>Nothing is running in it.</p>;
   const shown = all ? rows : rows.slice(0, FIRST_ROWS);
   const volumes = open.containers.some((c) => c.project);
   const ports = rows.some((r) => r.ports.length);

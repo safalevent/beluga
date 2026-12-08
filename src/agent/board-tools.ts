@@ -1,4 +1,5 @@
-import { tool, toolSuite } from './tool-kit.js';
+import path from 'node:path';
+import { either, tool, toolSuite } from './tool-kit.js';
 import { z } from 'zod';
 import { DEFAULT_LABELS } from '../core/board/labels.js';
 import type { BoardTools } from './types.js';
@@ -16,6 +17,10 @@ const key = z.string().min(2).max(40).optional().describe('The task’s key, lik
 const STATUS = z.enum(['backlog', 'todo', 'in_progress', 'in_review', 'done', 'canceled']);
 const PRIORITY = z.enum(['urgent', 'high', 'medium', 'low', 'none']);
 const SECTION = z.enum(['goal', 'context', 'acceptance', 'decisions', 'questions', 'handoff']);
+const PROOF_KIND = z.enum(['image', 'url', 'file', 'graph', 'text']);
+const IMAGE_FILE = /\.(png|jpe?g|gif|webp)$/i;
+/** A proof's kind when the agent left it out (Ratel B3): a page, an image, a file, else a result. */
+const proofKindOf = (a: { readonly path?: string; readonly url?: string }): z.infer<typeof PROOF_KIND> => (a.url ? 'url' : a.path ? (IMAGE_FILE.test(a.path) ? 'image' : 'file') : 'text');
 const ESTIMATE = z.union([z.literal(1), z.literal(2), z.literal(3), z.literal(5), z.literal(8)]).describe('Points: 1 an hour or so, 2 half a day, 3 a day, 5 a few days, 8 a week (split it)');
 /** Reads only: Claude Code may run it beside other reads, instead of queued behind the calls before it (BLG-1029). */
 const READ_ONLY = { readOnlyHint: true, destructiveHint: false, openWorldHint: false };
@@ -168,10 +173,10 @@ export function createBoardToolDefs(board: BoardTools) {
     tool(
       'task_brief_edit',
       'Write one section of a task’s brief (Markdown). Sections: goal, context, acceptance ("- [ ]" checklist; "- [x]" ticks one; one that can’t be true yet gets its reason on its line: "- [ ] … — deferred: why" or "— not done: why"), decisions (what was decided and why), questions (still open), handoff (notes for the next agent). mode "append" adds a line (decisions); "replace" (default) rewrites the section. Say why in reason: it shows in the history.',
-      { key, section: SECTION, content: z.string().max(20_000), reason: z.string().max(200).optional(), mode: z.enum(['replace', 'append']).optional() },
-      (a) => guarded(() => board.editBrief(a.key, a.section, a.content, a.reason, a.mode)),
+      { key, section: z.union([SECTION, z.literal('acceptance_criteria')]), content: z.string().max(20_000).optional(), text: z.string().max(20_000).optional(), reason: z.string().max(200).optional(), mode: z.enum(['replace', 'append']).optional() },
+      (a) => guarded(() => board.editBrief(a.key, a.section === 'acceptance_criteria' ? 'acceptance' : a.section, either('content', a.content, a.text), a.reason, a.mode)),
     ),
-    tool('task_note', 'Leave a note on a task’s activity: what you did, found or tried. Short.', { key, text: z.string().min(1).max(8000) }, (a) => guarded(() => board.note(a.key, a.text))),
+    tool('task_note', 'Leave a note on a task’s activity: what you did, found or tried. Short.', { key, text: z.string().min(1).max(8000).optional(), note: z.string().min(1).max(8000).optional() }, (a) => guarded(() => board.note(a.key, either('text', a.text, a.note)))),
     tool(
       'task_relate',
       'Mark what waits on what: blocked_by (this task waits on other), blocks (other waits on this), related. remove: true takes it back.',
@@ -180,9 +185,13 @@ export function createBoardToolDefs(board: BoardTools) {
     ),
     tool(
       'task_attach_proof',
-      'Attach proof to a task: a screenshot (kind image, path: its absolute path, e.g. in the scratch folder), a page (url), a file (path), a graph (body: beluga-graph JSON) or a result (text, body).',
-      { key, kind: z.enum(['image', 'url', 'file', 'graph', 'text']), title: z.string().min(1).max(120), path: z.string().max(4096).optional(), url: z.string().url().max(2000).optional(), body: z.string().max(60_000).optional() },
-      (a) => guarded(() => board.attachProof(a.key, { kind: a.kind, title: a.title, ...(a.path ? { path: a.path } : {}), ...(a.url ? { url: a.url } : {}), ...(a.body ? { body: a.body } : {}) })),
+      'Attach proof to a task: a screenshot (kind image, path: its absolute path, e.g. in the scratch folder), a page (url), a file (path), a graph (body: beluga-graph JSON) or a result (text, body). kind left out: read from what you give.',
+      { key, kind: PROOF_KIND.optional(), title: z.string().min(1).max(120).optional(), label: z.string().min(1).max(120).optional(), path: z.string().max(4096).optional(), url: z.string().url().max(2000).optional(), body: z.string().max(60_000).optional() },
+      (a) =>
+        guarded(() => {
+          const title = either('title', a.title, a.label, a.path ? path.basename(a.path) : undefined, a.url);
+          return board.attachProof(a.key, { kind: a.kind ?? proofKindOf(a), title, ...(a.path ? { path: a.path } : {}), ...(a.url ? { url: a.url } : {}), ...(a.body ? { body: a.body } : {}) });
+        }),
     ),
   ];
 }

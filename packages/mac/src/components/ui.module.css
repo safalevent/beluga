@@ -29,9 +29,11 @@
   border-radius: var(--control-radius-large);
   font-size: var(--control-text-large);
 }
+/* Its own words colour, as AppKit's: inherited, it went faint inside muted text (an empty state's Start Shell). */
 .plain {
   background: var(--control);
   box-shadow: var(--control-bezel);
+  color: var(--text);
 }
 .plain:hover:not(:disabled) {
   background: var(--control-hover);

@@ -279,6 +279,19 @@ describe('EnvVars (kept by the core)', () => {
     access.allow(os.homedir(), 'everywhere');
     expect(access.allowed(os.homedir())).toBe(true);
     expect(env.get().claudeDotenv).toBe(true);
+    // Commands naming credential files have their own Always: the .env one doesn't cover them, nor the other way.
+    expect(access.allowed(wt, 'keys')).toBe(false);
+    access.allow(wt, 'project', 'keys');
+    expect(access.allowed(wt, 'keys')).toBe(true);
+    expect(access.allowed(os.homedir(), 'keys')).toBe(false);
+    expect(new EnvVars({ store, file }).get('p1').claudeKeys).toBe(true);
+    env.setClaudeDotenv('p1', false, 'keys');
+    expect(access.allowed(wt, 'keys')).toBe(false);
+    expect(env.get('p1').claudeKeys).toBe(false);
+    env.setClaudeDotenv(undefined, false);
+    access.allow(undefined, 'everywhere', 'keys');
+    expect(env.get()).toMatchObject({ claudeKeys: true, claudeDotenv: false });
+    expect(access.allowed(wt)).toBe(false);
   });
 
   it('sets and removes one at a time (/env)', () => {

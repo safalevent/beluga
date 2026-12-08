@@ -266,7 +266,10 @@ export const SETTINGS: readonly Entry[] = [
 
   // Environment
   group('environment', 'Projects', 'Each project’s own variables, beside its .env: open one from its row.', 'env variables scope project api keys .env.example worktree'),
-  ...rows('environment', 'Your agent', [['Read .env files without asking', 'Your agent reads a project’s .env without a request.', 'dotenv secrets read env files']]),
+  ...rows('environment', 'Your agent', [
+    ['Read .env files without asking', 'Your agent reads a project’s .env without a request.', 'dotenv secrets read env files'],
+    ['Run commands that name credential files without asking', 'Commands that mention SSH keys, npm or cloud logins run without a card.', 'credentials keys ssh npmrc aws secrets commands blocked'],
+  ]),
   ...rows('environment', 'Database', [['Postgres for your agent’s views', 'The database your agent’s views read.', 'postgres database sql supabase database url']]),
 
   // People & access

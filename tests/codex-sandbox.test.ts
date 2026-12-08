@@ -74,6 +74,37 @@ describe('the Codex trust table', () => {
   });
 });
 
+/** Ratel B5: a Codex run in a worktree couldn't commit or add a worktree (git's dirs are in the main repo's .git). */
+describe("a worktree's git dirs, for your own run", () => {
+  const dir = realpathSync(mkdtempSync(path.join(os.tmpdir(), 'codex-gitdirs-')));
+  const common = path.join(dir, 'main', '.git');
+  const own = path.join(common, 'worktrees', 'wt');
+  const wt = path.join(dir, 'wt');
+  mkdirSync(own, { recursive: true });
+  mkdirSync(wt);
+  writeFileSync(path.join(wt, '.git'), `gitdir: ${own}\n`);
+  writeFileSync(path.join(own, 'commondir'), '../..\n');
+  const place = { cwd: wt, folders: [], writable: [wt], home: '/h', belugaHome: '/h/.beluga' };
+  const fs = (c: ReturnType<typeof codexConfinement>) => (c.config[`permissions.${PROFILE}`] as { filesystem: Record<string, string> }).filesystem;
+
+  it('are writable, but not what runs code later (hooks, config)', () => {
+    expect(fs(codexConfinement('own', 'full', place))).toMatchObject({ [common]: 'write', [own]: 'write', [path.join(common, 'hooks')]: 'read', [path.join(common, 'config')]: 'read', [path.join(own, 'config.worktree')]: 'read' });
+  });
+
+  it("not for anyone else's run, nor a worktree it may only read", () => {
+    expect(fs(codexConfinement('friend', 'full', place))[common]).toBeUndefined();
+    expect(fs(codexConfinement('agent', 'full', place))[common]).toBeUndefined();
+    expect(fs(codexConfinement('own', 'full', { ...place, writable: [] }))[common]).toBeUndefined();
+  });
+
+  it.skipIf(process.platform !== 'darwin')('known_hosts and gh config.yml read; keys and the gh token still not', () => {
+    const files = fs(codexConfinement('own', 'full', place));
+    expect(files).toMatchObject({ [path.join('/h', '.ssh')]: 'deny', [path.join('/h', '.ssh', 'known_hosts')]: 'read', [path.join('/h', '.config/gh')]: 'deny', [path.join('/h', '.config', 'gh', 'config.yml')]: 'read' });
+    expect(Object.keys(files).filter((f) => files[f] !== 'deny' && /hosts\.yml|id_/.test(f))).toEqual([]);
+    expect(fs(codexConfinement('friend', 'folder', place))[path.join('/h', '.ssh', 'known_hosts')]).toBeUndefined();
+  });
+});
+
 describe("Codex's unelevated Windows sandbox, which can't deny reads (#425)", () => {
   const place = { cwd: '/p/wt', folders: ['/p/share'], writable: ['/p/wt'], home: '/h', belugaHome: '/h/.beluga' };
 
@@ -88,7 +119,9 @@ describe("Codex's unelevated Windows sandbox, which can't deny reads (#425)", ()
     const loose = withoutReadDenials(codexConfinement('own', 'full', place))!;
     const profile = loose.config[`permissions.${PROFILE}`] as { extends: string; filesystem: Record<string, string>; network: { enabled: boolean } };
     expect(profile.extends).toBe(':workspace');
-    expect(profile.filesystem).toEqual({ [path.resolve('/p/wt')]: 'write', [path.resolve('/p/share')]: 'read' });
+    // (On macOS, known_hosts and gh's config.yml are still named as read: harmless with nothing denied.)
+    expect(profile.filesystem).toMatchObject({ [path.resolve('/p/wt')]: 'write', [path.resolve('/p/share')]: 'read' });
+    expect(Object.values(profile.filesystem)).not.toContain('deny');
     expect(profile.network.enabled).toBe(true);
   });
 
@@ -226,6 +259,22 @@ describe.skipIf(!codex || !['darwin', 'linux'].includes(process.platform))("Code
     expect(out).toContain('# synthetic-gitconfig');
     expect(out.match(/private-denied/g)).toHaveLength(3);
     expect(out).not.toContain('private-readable');
+  });
+
+  // Ratel B5: "Operation not permitted" on <main repo>/.git/worktrees/… in Codex worktree runs.
+  it('your own run in a worktree commits and adds a worktree, and still cannot write a hook', () => {
+    const main = path.join(dir, 'repo');
+    const wt = path.join(dir, 'repo-wt');
+    mkdirSync(main);
+    const git = (cwd: string, ...args: string[]) => spawnSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...args], { cwd, encoding: 'utf8' });
+    git(main, 'init', '-q', '-b', 'main');
+    git(main, 'commit', '-q', '--allow-empty', '-m', 'init');
+    git(main, 'worktree', 'add', '-q', '-b', 'feat', wt);
+    const c = codexConfinement('own', 'full', { cwd: wt, folders: [], writable: [wt] });
+    const out = inCodexSandbox(codex!, c.config, wt, `git -c user.name=t -c user.email=t@t commit -q --allow-empty -m x && echo commit-ok; git worktree add -q -b feat2 sub && echo add-ok; if echo x > '${main}/.git/hooks/pre-commit' 2>/dev/null; then echo hook-written; else echo hook-denied; fi`);
+    expect(out).toContain('commit-ok');
+    expect(out).toContain('add-ok');
+    expect(out).toContain('hook-denied');
   });
 });
 

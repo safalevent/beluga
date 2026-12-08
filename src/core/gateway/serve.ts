@@ -20,6 +20,7 @@ import { oneLine, parseAnswer, readResultFiles, taskPrompt } from './result.js';
 import { FileOffers } from './transfer.js';
 import type { Courier } from './transport.js';
 import { YOUR_COMPUTER } from '../../shared/assistant.js';
+import { failureText } from '../../shared/run-failure.js';
 
 /**
  * The receiving side of the gateway: a friend's Claude asks yours, runs a command here, or asks
@@ -834,7 +835,8 @@ export class TaskServer {
     const files = extra.files ?? [];
     const result: TaskOutcome = {
       status,
-      summary,
+      // A failed run's words carry its facts after a marker (run-failure.ts): only the readable line goes.
+      summary: failureText(summary),
       ...(t.kind === 'ask' && this.ctx.agentRef ? { agent: this.ranOn.get(t.id) ?? this.ctx.agentRef() } : {}),
       // What's offered for fetching stays known (the result may have to be sent again); inline bytes don't.
       files: files.map((f) => ({ name: f.name, size: f.size, ...(f.image ? { image: true } : {}), ...(f.ref ? { ref: f.ref } : {}), ...(f.sha256 ? { sha256: f.sha256 } : {}) })),

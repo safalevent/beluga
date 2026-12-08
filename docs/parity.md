@@ -471,7 +471,7 @@ Columns: **Core** is the API method or intent it uses; **Mac** is where you find
 | `env.removeEndpoint` | ✓ Settings › Claude › Local models › Remove |
 | `env.checkEndpoints` | ✓ Settings › Claude › Local models › Check Again |
 | `env.testDatabase` | ✓ Settings › Environment › Database (Test Connection), shown where the variables point at a database |
-| `env.claudeDotenv` | ✓ Settings › Environment › Your agent (and a .env approval's Always) |
+| `env.claudeDotenv` | ✓ Settings › Environment › Your agent (and the Always on a .env or credential-command approval) |
 | `attachments.add` | ✓ |
 | `attachments.addFile` | ✓ a pasted path of an image becomes a waiting thumbnail |
 | `attachments.addText` | ✓ a very long paste waits as a file chip and goes as its first lines and the file (BLG-988) |

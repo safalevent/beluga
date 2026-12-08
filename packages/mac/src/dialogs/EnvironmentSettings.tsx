@@ -51,6 +51,7 @@ export function EnvAgentGroups({ projectId }: { projectId: string }) {
   const api = useApi();
   const scope = useScope(projectId);
   const [claudeDotenv, setClaudeDotenv, error] = useSaved(scope?.claudeDotenv, (on) => api.env.claudeDotenv(projectId || undefined, on));
+  const [claudeKeys, setClaudeKeys, keysError] = useSaved(scope ? scope.claudeKeys === true : undefined, (on) => api.env.claudeDotenv(projectId || undefined, on, 'keys'));
   return (
     <>
       {scope?.database ? <DatabaseTest projectId={projectId} /> : null}
@@ -65,6 +66,17 @@ export function EnvAgentGroups({ projectId }: { projectId: string }) {
           }
         >
           <Switch label="Your agent reads .env files without asking" on={claudeDotenv} onChange={setClaudeDotenv} />
+        </Row>
+        <Row
+          label="Run commands that name credential files without asking"
+          detail={
+            keysError ??
+            (projectId
+              ? 'In this project: commands that mention SSH keys, npm or cloud logins and the like. Off: it asks you each time. Opening a key file itself stays blocked.'
+              : 'In every project. Off: your agent asks you each time (or as each project says). Opening a key file itself stays blocked.')
+          }
+        >
+          <Switch label="Your agent runs commands that name credential files without asking" on={claudeKeys} onChange={setClaudeKeys} />
         </Row>
       </Group>
     </>

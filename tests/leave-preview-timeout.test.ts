@@ -6,6 +6,13 @@ const { child, execFile } = vi.hoisted(() => {
   return { child, execFile: vi.fn((..._args: unknown[]) => child) };
 });
 vi.mock('node:child_process', () => ({ execFile }));
+// Linux finds ports in /proc with real file reads, which fake time can't hurry: on a busy CI runner the walk
+// over every process's fds outlasted the 30 s of fake time. Here /proc answers nothing, at once.
+vi.mock('node:fs/promises', async (importOriginal) => {
+  const real = await importOriginal<typeof import('node:fs/promises')>();
+  const none = (): Promise<never> => Promise.reject(Object.assign(new Error('ENOENT'), { code: 'ENOENT' }));
+  return { ...real, default: { ...real, readFile: none, readdir: none, readlink: none }, readFile: none, readdir: none, readlink: none };
+});
 import { runBounded, within } from '../src/workspaces/bounded-run.js';
 import { closeLeftovers, openIn } from '../src/workspaces/leftovers.js';
 

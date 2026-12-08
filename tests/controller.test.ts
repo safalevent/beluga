@@ -287,7 +287,7 @@ describe('WorkspaceController', () => {
     expect(store.getState().projects.find((p) => p.root)!.workspaces.some((w) => w.name === 'nope')).toBe(false);
     expect(screen.getState().view.kind).not.toBe('workspace');
     expect(toasts.at(-1)).toMatch(/^Couldn't create the worktree: There's no branch called origin\/no-such-branch/);
-    // The caller is told the same reason (B2-50: an MCP start_task can't see the toast).
+    // The caller is told the same reason (an MCP start_task can't see the toast).
     expect(why).toMatch(/^There's no branch called origin\/no-such-branch/);
   });
 

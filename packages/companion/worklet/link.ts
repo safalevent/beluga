@@ -355,7 +355,7 @@ ipc.on(
     } catch (e) {
       log(`error: ${(e as Error).message}`);
     }
-  }),
+  }, (bytes) => b4a.toString(bytes, 'utf8')),
 );
 
 post({ ev: 'ready', version: APP });

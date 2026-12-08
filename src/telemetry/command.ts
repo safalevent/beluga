@@ -5,7 +5,15 @@
  *
  * The rule: split on `&&`, `||`, `;` and new lines; drop setup segments (cd, export, source, bare
  * VAR= assignments); a pipeline is its first command; wrappers (timeout, env, xargs, npx, bunx,
- * uv run, sudo…) are unwrapped; the last meaningful segment names the line.
+ * uv run, sudo…) are unwrapped; the last meaningful segment names the line. Shell keywords (do,
+ * done, then, fi, a `for` or `case` header, a case's pattern) are never a command: a loop is what
+ * runs in it.
+ *
+ * A line that waits on purpose (a `sleep` of WAIT_SECONDS or more or of a length it can't read
+ * like `sleep $n`, or any sleep in a loop) is named
+ * `sleep`, unless one of its commands tests, commits or opens a pull request: polling like
+ * `sleep 60; gh run view` spends its time in the sleep, and naming it by the check made a quick
+ * command look hung (Ratel B4). Every command it ran is still in `commands`.
  */
 
 export interface CommandFacts {
@@ -31,6 +39,18 @@ const MAX_COMMANDS = 20;
 const SETUP = new Set(['cd', 'pushd', 'popd', 'export', 'source', '.', 'set', 'unset']);
 /** Commands that say little about what a line did, when another command is there. */
 const TRIVIAL = new Set(['echo', 'printf', 'true', 'false', ':', 'sleep', 'wait']);
+/** Keywords that open a command list: what follows them in the stage is the command. */
+const OPENERS = new Set(['if', 'then', 'else', 'elif', 'do', 'while', 'until', '{', '!']);
+/** A stage that is only syntax: a loop's or a case's header, a function, or what closes a block. */
+const SYNTAX = new Set(['for', 'select', 'case', 'function', 'in', 'fi', 'done', 'esac', '}']);
+/** What ends a block: a pipe after one filters the block's output. */
+const BLOCK_ENDS = new Set(['}', 'done', 'fi', 'esac']);
+/** Loops: a sleep in one is a poll. */
+const LOOPS = new Set(['while', 'until', 'for']);
+/** A sleep this long (in seconds) or longer is a wait on purpose, not a pause before the next step. */
+const WAIT_SECONDS = 5;
+const SLEEP_ARG = /^(\d+(?:\.\d+)?)([smhd]?)$/;
+const UNIT_SECONDS: Readonly<Record<string, number>> = { '': 1, s: 1, m: 60, h: 3600, d: 86_400 };
 /** Programs that run another program: the flags of each that take a value. */
 const WRAPPERS: Readonly<Record<string, ReadonlySet<string>>> = {
   timeout: new Set(['-s', '--signal', '-k', '--kill-after']),
@@ -89,12 +109,17 @@ const PROGRAM = /^[A-Za-z0-9_][A-Za-z0-9_.+@-]{0,39}$/;
 const SUBCOMMAND = /^[A-Za-z][A-Za-z0-9:_.-]{0,23}$/;
 
 export function commandFacts(line: string): CommandFacts | undefined {
-  const all = segmentsOf(line.slice(0, MAX_LINE)).map((stages) => stages.map(commandOf).filter((c): c is Named => c !== undefined));
+  const raw = segmentsOf(line.slice(0, MAX_LINE));
+  const loop = raw.some((stages) => LOOPS.has(stages[0]?.[0] ?? ''));
+  const all = raw.map((stages) => stages.map(commandOf).filter((c): c is Named => c !== undefined));
   const segments = all.filter((s) => s.length);
   if (!segments.length) return undefined;
-  const firsts = segments.map((s) => s[0]!);
-  const primary = lastWhere(firsts, (c) => !SETUP.has(c.name) && !TRIVIAL.has(c.name)) ?? lastWhere(firsts, (c) => !SETUP.has(c.name)) ?? firsts.at(-1)!;
+  // `{ npm test; } | tail`, `done | sort`: what follows a block's end only filters its output.
+  const named = all.filter((s, i) => s.length && !BLOCK_ENDS.has(raw[i]![0]![0]!));
+  const firsts = (named.length ? named : segments).map((s) => s[0]!);
   const effects = EFFECTS.filter((e) => segments.some((s) => effectOf(s[0]!) === e));
+  const wait = effects.length ? undefined : firsts.find((c) => c.name === 'sleep' && (loop || (c.seconds ?? WAIT_SECONDS) >= WAIT_SECONDS));
+  const primary = wait ?? lastWhere(firsts, (c) => !SETUP.has(c.name) && !TRIVIAL.has(c.name)) ?? lastWhere(firsts, (c) => !SETUP.has(c.name)) ?? firsts.at(-1)!;
   return {
     command: primary.name,
     ...(primary.subcommand ? { subcommand: primary.subcommand } : {}),
@@ -107,6 +132,19 @@ export function commandFacts(line: string): CommandFacts | undefined {
 interface Named {
   readonly name: string;
   readonly subcommand?: string;
+  /** A sleep's length, when its argument says it plainly (`sleep 30`, `sleep 1m`). */
+  readonly seconds?: number;
+}
+
+/** How long `sleep <args>` waits, when it says so plainly (several arguments add up, as GNU sleep does). */
+function sleepSeconds(args: readonly string[]): number | undefined {
+  let total = 0;
+  for (const a of args) {
+    const m = SLEEP_ARG.exec(a);
+    if (!m) return undefined;
+    total += Number(m[1]) * UNIT_SECONDS[m[2]!]!;
+  }
+  return args.length ? total : undefined;
 }
 
 const EFFECTS: readonly CommandEffect[] = ['commit', 'pr_open', 'test'];
@@ -126,7 +164,10 @@ const lastWhere = <T>(list: readonly T[], test: (v: T) => boolean): T | undefine
 
 /** One pipeline stage's words as the program it runs: assignments and wrappers taken off. Nothing: only assignments. */
 function commandOf(words: readonly string[]): Named | undefined {
-  let rest: readonly string[] = words.filter((w) => w !== '{' && w !== '}' && w !== '!');
+  let start = 0;
+  while (start < words.length && OPENERS.has(words[start]!)) start++;
+  if (SYNTAX.has(words[start] ?? '')) return undefined;
+  let rest: readonly string[] = words.slice(start).filter((w) => w !== '{' && w !== '}' && w !== '!');
   for (;;) {
     while (rest[0] !== undefined && ASSIGNMENT.test(rest[0])) rest = rest.slice(1);
     const head = rest[0];
@@ -135,6 +176,10 @@ function commandOf(words: readonly string[]): Named | undefined {
     const inner = name === 'uv' && rest[1] === 'run' ? afterFlags(rest.slice(2), UV_RUN) : WRAPPERS[name] ? afterFlags(rest.slice(1), WRAPPERS[name]!) : undefined;
     // `timeout 30 npm test`: its duration comes before the command.
     const unwrapped = inner && name === 'timeout' ? inner.slice(1) : inner;
+    if (name === 'sleep') {
+      const seconds = sleepSeconds(rest.slice(1));
+      return seconds === undefined ? { name } : { name, seconds };
+    }
     if (!unwrapped?.length) return { name, ...subcommandOf(name, rest.slice(1)) };
     rest = unwrapped;
   }
@@ -179,7 +224,31 @@ function segmentsOf(line: string): string[][][] {
   let word = '';
   let quote = '';
   let depth = 0;
+  /** Subshells and groups `(` open at the top level: a `)` with none open ends a case's pattern. */
+  let open = 0;
   const heredocs: string[] = [];
+  /** A here-document opened at `i` (`<<EOF`, `<<-'EOF'`, `<<"EOF"`, `<<\EOF`): how many characters its opener takes. */
+  const heredocAt = (i: number): number => {
+    if (line[i + 1] !== '<' || line[i + 2] === '<') return 0;
+    const m = /^<<-?\s*(?:\\|(['"]?))([A-Za-z_][A-Za-z0-9_]*)\1/.exec(line.slice(i, i + 80));
+    if (!m) return 0;
+    heredocs.push(m[2]!);
+    return m[0].length;
+  };
+  /** Past the bodies of the here-documents opened on the line that ends at `i`: where the next line starts, less one. */
+  const skipBodies = (i: number): number => {
+    let at = i + 1;
+    while (heredocs.length) {
+      const end = heredocs.shift()!;
+      for (;;) {
+        const stop = line.indexOf('\n', at);
+        const text = line.slice(at, stop < 0 ? line.length : stop);
+        at = stop < 0 ? line.length : stop + 1;
+        if (text.trim() === end || stop < 0) break;
+      }
+    }
+    return at - 1;
+  };
   const endWord = (): void => {
     if (word) words.push(word);
     word = '';
@@ -212,6 +281,17 @@ function segmentsOf(line: string): string[][][] {
       quote = c;
       continue;
     }
+    // A here-document, also inside `$(…)`: its body is skipped up to its end word.
+    const opener = c === '<' ? heredocAt(i) : 0;
+    if (opener) {
+      i += opener - 1;
+      continue;
+    }
+    if (c === '\n' && heredocs.length) {
+      if (depth === 0) endSegment();
+      i = skipBodies(i);
+      continue;
+    }
     if (depth > 0) {
       if (c === '(') depth++;
       else if (c === ')') depth--;
@@ -224,28 +304,8 @@ function segmentsOf(line: string): string[][][] {
       i++;
       continue;
     }
-    if (c === '<' && next === '<' && line[i + 2] !== '<') {
-      const m = /^<<-?\s*(['"]?)([A-Za-z_][A-Za-z0-9_]*)\1/.exec(line.slice(i));
-      if (m) {
-        heredocs.push(m[2]!);
-        i += m[0].length - 1;
-        continue;
-      }
-    }
     if (c === '\n') {
       endSegment();
-      // A here-document's body: skipped up to its end word.
-      while (heredocs.length) {
-        const end = heredocs.shift()!;
-        let at = i + 1;
-        for (;;) {
-          const stop = line.indexOf('\n', at);
-          const text = line.slice(at, stop < 0 ? line.length : stop);
-          at = stop < 0 ? line.length : stop + 1;
-          if (text.trim() === end || stop < 0) break;
-        }
-        i = at - 1;
-      }
       continue;
     }
     if (c === ';' || (c === '&' && next === '&') || (c === '|' && next === '|')) {
@@ -263,8 +323,20 @@ function segmentsOf(line: string): string[][][] {
       endSegment();
       continue;
     }
-    if (c === '(' || c === ')') {
+    if (c === '(') {
+      open++;
       endWord();
+      continue;
+    }
+    if (c === ')') {
+      // None open: it ends a case's pattern (`a)`, `*)`), which is no command.
+      if (open > 0) {
+        open--;
+        endWord();
+      } else {
+        word = '';
+        words = [];
+      }
       continue;
     }
     // A comment runs to the end of its line.
