@@ -2,7 +2,7 @@ import { existsSync } from 'node:fs';
 import type { Session } from '../../core/session.js';
 import type { CommitInfo } from '../../workspaces/history.js';
 import { plasticCommit, plasticLog } from '../../workspaces/history-plastic.js';
-import { pendingState } from '../../workspaces/plastic-pending.js';
+import { ownChanges, pendingState } from '../../workspaces/plastic-pending.js';
 import { checkinMainPaths, headOf, pendingFiles, taskStatus, type PendingFile } from '../../workspaces/plastic-tasks.js';
 import type { Project, Workspace } from '../../workspaces/types.js';
 import { ToolRefusal } from '../domain/decide.js';
@@ -71,7 +71,7 @@ export function sessionPlastic(session: Session): PlasticPort {
       const into = ws.base ?? project.base;
       const mode = ws.plasticTask.pendingMode;
       if (mode) {
-        const [state, inFolder, inMain] = await Promise.all([pendingState(cm, { root: project.root, dir: ws.path, laid: mode.laid }), pendingFiles(cm, ws.path), pendingFiles(cm, project.root)]);
+        const [state, inFolder, inMain] = await Promise.all([pendingState(cm, { root: project.root, dir: ws.path, laid: mode.laid, came: mode.came }), pendingFiles(cm, ws.path).then((files) => ownChanges(ws.path, files, mode.came)), pendingFiles(cm, project.root)]);
         // Only what Beluga put there for this task: the owner's own pending changes are plastic_status on the project.
         const mine = inMain.filter((f) => f.path in mode.laid);
         return {
@@ -134,7 +134,7 @@ export function sessionPlastic(session: Session): PlasticPort {
       const mode = ws.plasticTask.pendingMode;
       if (mode) {
         // What the person saw on the card is what goes in: checkInPending first puts in the main folder what isn't there yet.
-        const { waiting } = await pendingState(c.manager.cm, { root: project.root, dir: ws.path, laid: mode.laid });
+        const { waiting } = await pendingState(c.manager.cm, { root: project.root, dir: ws.path, laid: mode.laid, came: mode.came });
         if (waiting) return refuse(`${waiting === 1 ? 'A file' : `${waiting} files`} of ${ws.name} ${waiting === 1 ? 'is' : 'are'} not in the main folder yet: they go there when its turn ends. See plastic_status, then call plastic_checkin again.`);
         const now = pendingTask(where)?.paths ?? [];
         if (now.length !== paths.length || now.some((p, i) => p !== paths[i])) return refuse(`The work of ${ws.name} in the main folder changed since this call began. Call plastic_checkin again.`);

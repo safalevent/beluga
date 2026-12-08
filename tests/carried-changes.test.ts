@@ -190,9 +190,9 @@ describe('a Plastic task started with the main folder’s pending changes (no gi
     atHead = true;
 
     // A task that keeps its work as pending changes in the main folder never starts with the main folder's: asked for, or the project's default.
-    await expect(mgr.prepareCarry(id, undefined, true)).rejects.toThrow(/pending changes in the main folder can’t start with/);
+    await expect(mgr.prepareCarry(id, undefined, true)).rejects.toThrow(/starts with the main folder’s pending changes already/);
     mgr.setPendingChanges(id, true);
-    await expect(mgr.prepareCarry(id)).rejects.toThrow(/pending changes in the main folder can’t start with/);
+    await expect(mgr.prepareCarry(id)).rejects.toThrow(/starts with the main folder’s pending changes already/);
     expect((await mgr.prepareCarry(id, undefined, false)).paths).toHaveLength(3);
     mgr.setPendingChanges(id, false);
 

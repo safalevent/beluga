@@ -205,7 +205,7 @@ export interface WorkspaceRecord {
      * pending changes when a turn ends. `laid`: what Beluga put there, per path, by hash. `checkedIn`:
      * that work was checked in from the main folder and nothing new was done since.
      */
-    readonly pendingMode?: { readonly laid: Readonly<Record<string, string>>; readonly checkedIn?: true };
+    readonly pendingMode?: { readonly laid: Readonly<Record<string, string>>; readonly checkedIn?: true; /** The main folder's pending files its folder started with, each as it came (plastic-pending.ts bringPending): the owner's, not its work. */ readonly came?: Readonly<Record<string, string>> };
   };
   /**
    * Straight to main: each time its agent's turn ends, its work lands on its base in the main folder

@@ -66,14 +66,14 @@ export function workspaceTools(reads: ChatRead, port: WorkspacePort, control: Ch
   /** Off is your choice for agents: looking stops too. */
   const phoneOn = (): Resolved => (port.phoneOff() ? { denial: 'needs_person', message: 'The phone is off for agents. A person turns it on.' } : nothing);
 
-  const PENDING_INPUT = z.boolean().optional().describe('Plastic projects only. true: pending changes mode, a task with no branch whose work goes in the main folder as pending changes when a turn ends, with nothing checked in. false: a branch of its own. Left out: the project\'s setting.');
+  const PENDING_INPUT = z.boolean().optional().describe('Plastic projects only. true: pending changes mode, a task with no branch whose folder starts with what is pending in the main folder, and whose work goes in the main folder as pending changes when a turn ends, with nothing checked in. false: a branch of its own. Left out: the project\'s setting.');
   /** pendingChanges on a git project is refused, once the grant is known to reach it. */
   const plasticOnly = (at: Resolved, asked: unknown, projectId: string | undefined): Resolved =>
     asked === undefined || 'denial' in at || !at.inScope || (projectId && port.plastic.projectOf(projectId)) ? at : { denial: 'invalid_request', message: 'pendingChanges is for a Plastic project, and this is a git project. Leave it out.' };
   /** A started task that is in pending changes mode (asked for, or the project's setting) says so. */
   const saysPending = <T extends { readonly chatId: string }>(started: T): T & { readonly pendingChanges?: unknown } => {
     const mode = port.plastic.pendingTask(started.chatId);
-    return mode ? { ...started, pendingChanges: { onBranch: mode.onBranch, checkedIn: false, note: 'This task has no branch. Its work goes in the main folder as pending changes when a turn ends, and nothing is checked in. plastic_status with this chatId shows that work, and plastic_checkin with it and no paths checks it in.' } } : started;
+    return mode ? { ...started, pendingChanges: { onBranch: mode.onBranch, checkedIn: false, note: 'This task has no branch. Its folder starts with what is pending in the main folder. Its work goes in the main folder as pending changes when a turn ends, and nothing is checked in. plastic_status with this chatId shows that work, and plastic_checkin with it and no paths checks it in.' } } : started;
   };
 
   return [
@@ -124,13 +124,13 @@ export function workspaceTools(reads: ChatRead, port: WorkspacePort, control: Ch
         checkinPaths: z.array(z.string().min(1).max(500)).max(MAIN_CHECKIN_MAX).optional().describe('Plastic projects only: paths in the main folder (relative to it, like a board\'s card files) to check in first, only those, so the task\'s branch starts from them and the update after its merge doesn\'t stop on them. Other changes there stay as they are.'),
         localChanges: z.boolean().optional().describe('The task\'s folder starts with a workspace\'s local changes: what is not committed there (git), or what is pending there (Plastic). They arrive as local changes, never as a commit or a check-in, and the workspace they come from is not touched. The task commits or checks in only the ones its own work needs. The result lists them in carried.'),
         from: z.string().max(300).optional().describe('With localChanges: the workspace they come from, by its id from list_work. Left out: the project\'s main folder. A Plastic project takes them from its main folder only.'),
-        then: z.enum(['branch', 'land', 'pending']).optional().describe('Where the task\'s work goes, as the new task form\'s Then. branch: a branch of its own, merged when its owner likes. land: Straight to main, its work lands on the branch it began from each time its agent finishes (a person is asked). pending: Plastic projects only, its work goes in the main folder as pending changes and nothing is checked in until its owner checks in; not with localChanges. Left out: as the project is set.'),
+        then: z.enum(['branch', 'land', 'pending']).optional().describe('Where the task\'s work goes, as the new task form\'s Then. branch: a branch of its own, merged when its owner likes. land: Straight to main, its work lands on the branch it began from each time its agent finishes (a person is asked). pending: Plastic projects only, its folder starts with what is pending in the main folder (so never with localChanges), its work goes in the main folder as pending changes and nothing is checked in until its owner checks in. Left out: as the project is set.'),
         ...PICK_SHAPE,
       },
       resolve: (args, grant) => {
         const task = port.task(String(args.key));
         if (!task) return { denial: 'not_found', message: 'No such task.' };
-        if (args.then === 'pending' && args.localChanges) return { denial: 'invalid_request', message: 'A task that keeps its work as pending changes in the main folder cannot start with the main folder\'s pending changes: they are there already. Use then: branch to take them along.' };
+        if (args.then === 'pending' && args.localChanges) return { denial: 'invalid_request', message: 'A task that keeps its work as pending changes in the main folder starts with the main folder\'s pending changes already. Leave localChanges out.' };
         if (args.from !== undefined && !args.localChanges) return { denial: 'invalid_request', message: 'from names where local changes come from: set localChanges to true with it.' };
         if (args.from !== undefined && port.worktree(String(args.from))?.projectId !== task.projectId) return { denial: 'not_found', message: 'No such workspace in the task\'s project.' };
         const resolved = { target: `task:${task.key}`, inScope: has(grant, task.projectId) };

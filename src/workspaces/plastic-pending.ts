@@ -3,6 +3,7 @@ import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync,
 import path from 'node:path';
 import { type CmRunner, cmPaths, parseStatusHeader, within } from './plastic.js';
 import { CLOAK, MERGE_MS, type PendingFile, checkinMainPaths, cloakArt, headOf, pendingFiles } from './plastic-tasks.js';
+import { carriable, checkCarrySize } from './carried.js';
 
 /**
  * Pending changes mode for a Plastic project's task (docs/plastic.md, Pending changes): the task's
@@ -13,6 +14,10 @@ import { CLOAK, MERGE_MS, type PendingFile, checkinMainPaths, cloakArt, headOf, 
  * Beluga keeps the hash of every file it put in the main folder (`Laid`). A file there with any
  * other content is the owner's (or another task's) and is never written over: the landing is
  * refused whole, with the files named.
+ *
+ * The task's folder starts with what is pending in the main folder (`bringPending`), so the agent
+ * works on the files as the owner has them. Those stay the owner's (`came`): while one is as it
+ * came, it is not the task's work, and it is never put in the main folder or checked in for the task.
  */
 
 /** Per path (from the folder's top, "/" between): the hash of what Beluga put in the main folder; GONE: it deleted the file there. */
@@ -97,30 +102,86 @@ export type PendingLanding =
 
 const cleanPath = (l: string): string => l.trim().replace(/^"|"$/g, '').replace(/\\/g, '/').replace(/^\//, '');
 
+/** The files that changed on the branch between two changesets (none when they are the same one). */
+async function movedBetween(cm: CmRunner, root: string, a = 0, b = 0): Promise<Set<string>> {
+  const [lo, hi] = [a, b].sort((x, y) => x - y);
+  return new Set(lo === hi ? [] : (await cm(root, ['diff', `cs:${lo}`, `cs:${hi}`, '--format={path}'])).split(/\r?\n/).map(cleanPath).filter(Boolean));
+}
+
+/** A file as the task's folder has it now, as `Laid` and `came` keep it. */
+const now = (dir: string, w: Work): string => (w.gone ? GONE : sig(dir, w.path));
+
+/**
+ * A task's folder gets what is pending in the main folder (`root`), as the task starts (or starts
+ * again after a check-in): changed and new files copied, deleted ones deleted. Only ever into a
+ * folder with no work of its own. The main folder is not touched. → each file as it came.
+ *
+ * Left behind: secrets and `.beluga`, art a code-only folder leaves out (`leftOut`, "*.png"), and a
+ * file that changed on the branch between the two folders' changesets (it would go over a newer
+ * revision). Nothing comes when the main folder is on another branch.
+ * Throws when it is too much to copy (carried.ts checkCarrySize).
+ */
+export async function bringPending(cm: CmRunner, o: { readonly root: string; readonly dir: string; readonly leftOut?: readonly string[] | undefined }): Promise<Laid> {
+  const [main, task] = await Promise.all([headOf(cm, o.root), headOf(cm, o.dir)]);
+  if (!task.branch || main.branch !== task.branch) return {};
+  const [files, moved] = await Promise.all([changedFiles(cm, o.root), movedBetween(cm, o.root, main.changeset, task.changeset)]);
+  const art = new Set((o.leftOut ?? []).map((t) => t.slice(1)));
+  const work = workOf(o.root, files).filter((w) => carriable(w.path) && !moved.has(w.path) && !art.has(path.extname(w.path).toLowerCase()));
+  checkCarrySize(o.root, work.map((w) => w.path));
+  const came: Record<string, string> = {};
+  for (const w of work) {
+    const to = path.join(o.dir, ...w.path.split('/'));
+    if (w.gone) rmSync(to, { recursive: true, force: true });
+    else {
+      mkdirSync(path.dirname(to), { recursive: true });
+      copyFileSync(path.join(o.root, ...w.path.split('/')), to);
+    }
+    came[w.path] = now(o.dir, w);
+  }
+  return came;
+}
+
+/** Of a task folder's pending lines, the task's own work: not the ones still as they came from the main folder. */
+export const ownChanges = (dir: string, files: readonly PendingFile[], came: Laid = {}): PendingFile[] =>
+  files.filter((f) => {
+    const work = workOf(dir, [f]);
+    return !work.length || work.some((w) => came[w.path] !== now(dir, w));
+  });
+
 /**
  * Put a task's pending files in the main folder (`root`), as pending changes there. Checked whole
  * before a byte is written: a file the main folder has other changes in, or one that changed on the
  * branch between the two folders, refuses the landing. A file Beluga put there before and the task
- * no longer changes is put back as Plastic has it.
+ * no longer changes is put back as Plastic has it. A file still as it came from the main folder
+ * (`came`) is the owner's and is left alone; one the task changed since goes over the owner's
+ * version it was made from.
  */
-export async function landPending(cm: CmRunner, o: { readonly root: string; readonly dir: string; readonly laid: Laid }): Promise<PendingLanding> {
+export async function landPending(cm: CmRunner, o: { readonly root: string; readonly dir: string; readonly laid: Laid; readonly came?: Laid | undefined }): Promise<PendingLanding> {
   const [main, task] = await Promise.all([headOf(cm, o.root), headOf(cm, o.dir)]);
   if (!task.branch || main.branch !== task.branch) return { ok: false, reason: 'wrong_branch', files: [], current: main.branch ?? 'a changeset', expected: task.branch ?? '' };
   const [work, mainFiles] = await Promise.all([changedFiles(cm, o.dir).then((files) => workOf(o.dir, files)), changedFiles(cm, o.root)]);
   const mine = new Map(mainFiles.map((f) => [f.path, f]));
-  const [lo, hi] = [main.changeset ?? 0, task.changeset ?? 0].sort((a, b) => a - b);
-  const moved = new Set(lo === hi ? [] : (await cm(o.root, ['diff', `cs:${lo}`, `cs:${hi}`, '--format={path}'])).split(/\r?\n/).map(cleanPath).filter(Boolean));
+  const moved = await movedBetween(cm, o.root, main.changeset, task.changeset);
+  const came = o.came ?? {};
+  /** Still (or again) as they came: not the task's work. */
+  const asCame = new Set<string>();
 
   const dirty: string[] = [];
   const stale: string[] = [];
   const write: Work[] = [];
   const next: Record<string, string> = {};
   for (const w of work) {
-    const want = w.gone ? GONE : sig(o.dir, w.path);
+    const want = now(o.dir, w);
     const have = sig(o.root, w.path);
+    if (came[w.path] === want) {
+      asCame.add(w.path);
+      // The agent took its change back: the main folder gets the owner's version again, never Plastic's.
+      if (have !== want && o.laid[w.path] === have) write.push(w);
+      continue;
+    }
     next[w.path] = want;
     if (have === want) continue;
-    if (o.laid[w.path] === have) write.push(w);
+    if (o.laid[w.path] === have || came[w.path] === have) write.push(w);
     // A folder the task deleted: anything pending under it in the main folder is someone's work.
     else if (mine.has(w.path) || (have === 'folder' && mainFiles.some((f) => f.path.startsWith(`${w.path}/`)))) dirty.push(w.path);
     else if (moved.has(w.path)) stale.push(w.path);
@@ -136,7 +197,7 @@ export async function landPending(cm: CmRunner, o: { readonly root: string; read
   let written = write.length;
   for (const [rel, was] of Object.entries(o.laid)) {
     const at = mine.get(rel);
-    if (rel in next || !at || sig(o.root, rel) !== was) continue;
+    if (rel in next || asCame.has(rel) || !at || sig(o.root, rel) !== was) continue;
     written++;
     if (at.state === 'untracked' || at.state === 'added') {
       rmSync(path.join(o.root, ...rel.split('/')), { force: true });
@@ -160,7 +221,7 @@ export async function landPending(cm: CmRunner, o: { readonly root: string; read
       copyFileSync(path.join(o.dir, ...w.path.split('/')), to);
     }
   }
-  return { ok: true, written, total: work.length, laid: next };
+  return { ok: true, written, total: Object.keys(next).length, laid: next };
 }
 
 /** Where a task's work is: in its folder only, pending in the main folder, or checked in from there. */
@@ -175,11 +236,11 @@ export interface PendingState {
   readonly checkedIn: boolean;
 }
 
-export async function pendingState(cm: CmRunner, o: { readonly root: string; readonly dir: string; readonly laid: Laid }): Promise<PendingState> {
-  const [work, mainFiles] = await Promise.all([changedFiles(cm, o.dir).then((files) => workOf(o.dir, files)), changedFiles(cm, o.root)]);
+export async function pendingState(cm: CmRunner, o: { readonly root: string; readonly dir: string; readonly laid: Laid; readonly came?: Laid | undefined }): Promise<PendingState> {
+  const [work, mainFiles] = await Promise.all([changedFiles(cm, o.dir).then((files) => workOf(o.dir, files).filter((w) => o.came?.[w.path] !== now(o.dir, w))), changedFiles(cm, o.root)]);
   const mine = new Set(mainFiles.map((f) => f.path));
   const laid = Object.entries(o.laid);
-  const waiting = work.filter((w) => sig(o.root, w.path) !== (w.gone ? GONE : sig(o.dir, w.path))).length;
+  const waiting = work.filter((w) => sig(o.root, w.path) !== now(o.dir, w)).length;
   const inMain = laid.filter(([rel]) => mine.has(rel)).length;
   const checkedIn = work.length > 0 && waiting === 0 && work.every((w) => w.path in o.laid) && laid.every(([rel, was]) => !mine.has(rel) && sig(o.root, rel) === was);
   return { changed: work.length, waiting, inMain, checkedIn };
