@@ -2462,7 +2462,7 @@ export class WorkspaceManager {
    * can't read, too large, or changes that don't apply where the task starts.
    * → `lay`: brings them into the new task `targetId` and keeps the list on its record; `drop`: forgets what was prepared.
    */
-  async prepareCarry(projectId: string, sourceId?: string): Promise<{ readonly from: string; readonly paths: readonly string[]; readonly skipped: readonly string[]; lay(targetId: string): Promise<readonly CarriedFile[]>; drop(): Promise<void> }> {
+  async prepareCarry(projectId: string, sourceId?: string, pendingMode?: boolean): Promise<{ readonly from: string; readonly paths: readonly string[]; readonly skipped: readonly string[]; lay(targetId: string): Promise<readonly CarriedFile[]>; drop(): Promise<void> }> {
     const project = this.repoProject(projectId);
     const source = sourceId === undefined ? project.workspaces.find((w) => w.kind === 'main') : project.workspaces.find((w) => w.id === sourceId);
     if (!source || (source.kind !== 'main' && source.kind !== 'worktree')) throw new WorkspaceError('No such workspace in this project to take local changes from');
@@ -2477,7 +2477,8 @@ export class WorkspaceManager {
     if (project.plastic?.native) {
       if (source.kind !== 'main') throw new WorkspaceError('In a Plastic project, local changes come from the main folder only');
       // Pending changes mode (B2-55) lays the task's pending files back over the main folder and checks them in from there: carried files would go with them.
-      if (this.config.scripts?.[project.root]?.pendingChanges === true) throw new WorkspaceError('This project keeps a task’s work as pending changes in the main folder, where those changes are already: a task can’t start with them');
+      // `pendingMode`: asked for this task; unset, the project's default for new tasks (as createPlasticTask reads it).
+      if (pendingMode ?? this.config.scripts?.[project.root]?.pendingChanges === true) throw new WorkspaceError('A task that keeps its work as pending changes in the main folder can’t start with the main folder’s pending changes: they are there already. Start it on its own branch (then: branch) to take them along');
       const [head, on] = await Promise.all([headOf(this.cm, project.root), this.workedOn(project)]).catch((err: unknown) => {
         throw new WorkspaceError(`Couldn’t read the main folder: ${err instanceof Error ? err.message : String(err)}`);
       });

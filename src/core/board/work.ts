@@ -390,7 +390,7 @@ export class BoardWork {
    * with `claude`, your Claude starts on the task there with its brief. → the workspace's id.
    * The worktree runs `opts.agent`, else the task's own agent, else your default (BLG-497).
    */
-  async start(ref: string, opts: { /** Who started it from another screen: an external agent, with its own label. */ readonly by?: Actor; readonly claude?: boolean; readonly base?: string; readonly quiet?: boolean; readonly agent?: AgentRef; /** What your Claude is told instead of working the task through (it implies `claude`), and the line the conversation shows for it. */ readonly prompt?: (issue: Issue, ws: Workspace) => string; readonly shown?: string; /** With `claude`: Plan First or Advanced Planning, set in the worktree before its agent gets the brief. */ readonly mode?: StartMode } = {}): Promise<string> {
+  async start(ref: string, opts: { /** Who started it from another screen: an external agent, with its own label. */ readonly by?: Actor; readonly claude?: boolean; readonly base?: string; readonly quiet?: boolean; readonly agent?: AgentRef; /** What your Claude is told instead of working the task through (it implies `claude`), and the line the conversation shows for it. */ readonly prompt?: (issue: Issue, ws: Workspace) => string; readonly shown?: string; /** With `claude`: Plan First or Advanced Planning, set in the worktree before its agent gets the brief. */ readonly mode?: StartMode; /** A Plastic task: its work as pending changes in the main folder (true), or on its own branch (false). Unset: the project's default. */ readonly pending?: boolean; /** Straight to main: its work lands on its base each time its agent finishes. */ readonly land?: boolean } = {}): Promise<string> {
     const controller = this.deps.controller;
     if (!controller) throw new Error('Worktrees need a project folder');
     // Claude still writing it: its worktree is named after, and Claude starts with, the real words.
@@ -413,7 +413,7 @@ export class BoardWork {
     let why: string | undefined;
     try {
       const agent = opts.agent ?? issue.agent;
-      ws = await controller.newWorktree(issue.projectId, name, { ...(opts.base ? { base: opts.base } : {}), ...(opts.quiet ? { quiet: true } : {}), ...(agent ? { agent } : {}), failed: (w) => (why = w) });
+      ws = await controller.newWorktree(issue.projectId, name, { ...(opts.base ? { base: opts.base } : {}), ...(opts.quiet ? { quiet: true } : {}), ...(opts.pending !== undefined ? { pending: opts.pending } : {}), ...(opts.land ? { land: true } : {}), ...(agent ? { agent } : {}), failed: (w) => (why = w) });
     } finally {
       const at = this.expecting.indexOf(ticket);
       if (at >= 0) this.expecting.splice(at, 1);
