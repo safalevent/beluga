@@ -146,7 +146,7 @@ export const EXTERNAL_ACCESS: Record<Method, ExternalAccess> = {
   'workspaces.remove': 'covered',
   'workspaces.commit': 'covered',
   'workspaces.merge': 'covered',
-  'workspaces.land': { refused: NO_TOOL },
+  'workspaces.land': 'covered',
   'workspaces.setLandOnBase': { refused: NO_TOOL },
   'workspaces.checkInPending': { refused: NO_TOOL },
   'workspaces.prepareRemoval': 'covered',
