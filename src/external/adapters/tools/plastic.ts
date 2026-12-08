@@ -1,0 +1,175 @@
+import { z } from 'zod';
+import { isSecretPath } from '../../../core/shares.js';
+import { MAIN_CHECKIN_MAX } from '../../../workspaces/plastic-tasks.js';
+import { reachesProject, type Grant } from '../../domain/grant.js';
+import type { ExternalTool } from '../../domain/tools.js';
+import type { AgentId } from '../../ports/chat-control.js';
+import type { ChatRead } from '../../ports/chat-read.js';
+import type { PlasticPort } from '../../ports/plastic.js';
+import type { WorkspacePort } from '../../ports/workspace.js';
+import type { ExternalToolDef, Resolved } from '../mcp-tools.js';
+import { withoutSecrets } from './method-tool.js';
+import { DATA_NOTICE, untrusted } from './read.js';
+
+/**
+ * A Plastic project's own tools (B2-56): what the git_* and pr_* tools do in a git project, in
+ * Plastic's words and with cm only. A tool named for git is refused on a Plastic project with the
+ * name of the tool to use here (GIT_ONLY), and these are refused on a git project the same way.
+ */
+
+const RESULT_MAX = 60_000;
+const NAME_MAX = 200;
+
+/** The tools named for git or GitHub, and what a Plastic project has in their place. */
+const NO_GITHUB = 'It is not on GitHub: merge_worktree merges a task’s branch on the Plastic server, and plastic_status reads its state.';
+const UPDATE = 'Use plastic_update_main: it keeps your pending changes. When one of them is in the way, check it in with plastic_checkin first.';
+export const GIT_ONLY: Partial<Readonly<Record<ExternalTool, string>>> = {
+  worktree_commit: 'Use plastic_checkin.',
+  git_fetch: 'Use plastic_status: it asks Plastic now.',
+  git_fetch_if_stale: 'Use plastic_status: it asks Plastic now.',
+  git_update_main: 'Use plastic_update_main.',
+  git_stash_and_update: UPDATE,
+  git_move_and_update: UPDATE,
+  git_switch_to_default: UPDATE,
+  git_ask_agent: UPDATE,
+  git_push_main: 'What is checked in is on the Plastic server already. Use plastic_checkin for what is pending.',
+  git_log: 'Use plastic_changesets.',
+  git_commit_show: 'Use plastic_changeset.',
+  git_merge_preview: 'Use plastic_merge_preview.',
+  git_filters: 'Use project_branches for its branches.',
+  git_worktree_at: 'Use plastic_task_at.',
+  pr_create: 'It has no pull requests. Use merge_worktree.',
+  pr_quick: 'It has no pull requests. Use plastic_land.',
+  pr_merge_to_base: 'Use plastic_land.',
+  pr_merge: 'It has no pull requests. Use merge_worktree.',
+};
+const gitOnly = (name: ExternalTool): string | undefined => GIT_ONLY[name] ?? (/^(git|pr|ci|issue)_/.test(name) ? NO_GITHUB : undefined);
+
+/** The same tools, with those named for git refused on a Plastic project: the refusal names the tool to use. */
+export function refusedOnPlastic(tools: readonly ExternalToolDef[], plastic: Pick<PlasticPort, 'projectOf'>): ExternalToolDef[] {
+  return tools.map((def) => {
+    const instead = gitOnly(def.name);
+    if (!instead) return def;
+    return {
+      ...def,
+      resolve: (args, grant) => {
+        const resolved = def.resolve(args, grant);
+        // Out of its scope: it learns nothing about the project, as before.
+        if ('denial' in resolved || !resolved.inScope) return resolved;
+        const at = /^(?:project|chat):(.+)$/.exec(resolved.target)?.[1];
+        const project = at ? plastic.projectOf(at) : undefined;
+        return project ? { denial: 'invalid_request', message: `${untrusted(project.name, NAME_MAX).text} is a Plastic project, and ${def.name} is for git. ${instead}` } : resolved;
+      },
+    };
+  });
+}
+
+export function plasticTools(reads: ChatRead, port: WorkspacePort): ExternalToolDef[] {
+  const plastic = (): PlasticPort => port.plastic;
+  const agent = (grant: Grant): AgentId => ({ id: grant.id, name: grant.name });
+  const projectOf = (ref: unknown) => reads.projects().find((p) => p.id === ref || p.name === ref);
+  /** A project goes by its name or id here, and by its id to the port. */
+  const idOf = (ref: unknown): string => projectOf(ref)?.id ?? String(ref);
+  const data = (value: unknown) => ({ notice: DATA_NOTICE, result: untrusted(JSON.stringify(withoutSecrets(value)), RESULT_MAX) });
+
+  /**
+   * What a call acts on: a project (`wants` allows one) or a task of one. A git project's is refused
+   * with the tool that does this there, once the grant is known to reach it.
+   */
+  const place = (ref: unknown, grant: Grant, wants: 'project' | 'task' | 'either', inGit: string): Resolved & { readonly project?: { readonly id: string; readonly name: string }; readonly name?: string } => {
+    const project = wants === 'task' ? undefined : projectOf(ref);
+    const found = project ? undefined : wants === 'project' ? undefined : port.worktree(String(ref));
+    const projectId = project?.id ?? (found?.kind === 'worktree' ? found.projectId : undefined);
+    if (!projectId) return { denial: 'not_found', message: wants === 'project' ? 'No such project.' : wants === 'task' ? 'No such task.' : 'No such project or task.' };
+    const target = project ? `project:${project.id}` : `chat:${found!.id}`;
+    if (!reachesProject(grant, projectId)) return { target, inScope: false };
+    const name = untrusted(reads.projects().find((p) => p.id === projectId)?.name ?? 'this project', NAME_MAX).text;
+    if (!plastic().projectOf(projectId)) return { denial: 'invalid_request', message: `${name} is a git project, and this tool is for Plastic. Use ${inGit}.` };
+    return { target, inScope: true, project: { id: projectId, name }, name: found ? untrusted(found.name, NAME_MAX).text : name };
+  };
+
+  const where = z.string().max(300).describe('A project (its id or name), or a task (its id, from list_work).');
+  const task = z.string().max(300).describe('The task: its id, from list_work.');
+  const project = z.string().max(200).describe('The project: its id or name.');
+
+  return [
+    {
+      name: 'plastic_status',
+      description: 'A Plastic project’s main folder, or one of its tasks, asked of Plastic now. A project: the branch and changeset its main folder is on, whether newer changesets wait there (behind), the branch tasks start from, and the pending files. A task: its branch, the branch it merges into, its changesets ahead and behind, whether it is merged, and its pending files (not checked in).',
+      inputSchema: { where },
+      resolve: (args, grant) => place(args.where, grant, 'either', 'worktree_info, or git_fetch for a project'),
+      run: async (args) => data(await plastic().status(idOf(args.where))),
+    },
+    {
+      name: 'plastic_changes',
+      description: 'What a Plastic task changed: the changesets on its branch and its files, checked in and pending, with their state. With file: that file’s diff against the changeset the task began at. A secret file is refused.',
+      inputSchema: { task, file: z.string().min(1).max(500).optional().describe('A path from the files list, for its diff.') },
+      resolve: (args, grant) => (typeof args.file === 'string' && isSecretPath(args.file) ? { denial: 'capability_denied', message: 'That file holds secrets.' } : place(args.task, grant, 'task', 'worktree_changes')),
+      run: async (args) => data(await plastic().changes(String(args.task), args.file as string | undefined)),
+    },
+    {
+      name: 'plastic_changesets',
+      description: 'A page of a Plastic project’s or task’s changesets, newest first: number, owner, date and comment. options.branch: a branch, "current" (the folder’s), "default" (the one tasks start from) or "all" (unset). options.before: the page before’s next.',
+      inputSchema: { where, options: z.object({ branch: z.string().max(250).optional(), owner: z.string().max(200).optional(), before: z.string().max(20).optional(), limit: z.number().int().min(1).max(300).optional() }).strict().optional() },
+      resolve: (args, grant) => place(args.where, grant, 'either', 'git_log'),
+      run: async (args) => data(await plastic().changesets(idOf(args.where), (args.options ?? {}) as Parameters<PlasticPort['changesets']>[1])),
+    },
+    {
+      name: 'plastic_changeset',
+      description: 'One Plastic changeset: its owner, date and comment, and its files with their diffs. Binary files are named, not shown.',
+      inputSchema: { where, changeset: z.number().int().min(0).max(9_999_999_999).describe('Its number, from plastic_changesets.') },
+      resolve: (args, grant) => place(args.where, grant, 'either', 'git_commit_show'),
+      run: async (args) => data(await plastic().changeset(idOf(args.where), args.changeset as number)),
+    },
+    {
+      name: 'plastic_merge_preview',
+      description: 'Before a merge of a Plastic task: the branch it merges into, its changesets and files, how many of its files are pending (they stay behind), and the files that would conflict. Nothing changes.',
+      inputSchema: { task },
+      resolve: (args, grant) => place(args.task, grant, 'task', 'git_merge_preview'),
+      run: async (args) => data(await plastic().mergePreview(String(args.task))),
+    },
+    {
+      name: 'plastic_checkin',
+      description: 'Check in pending files of a Plastic project: only the paths you name (a folder: what is pending under it), from plastic_status. where: a task checks in on its own branch, a project in its main folder on the branch tasks start from. Other pending files stay as they are. A check-in reaches teammates, so a person is asked at every level, with the paths on the card. The result says what went in (checkedIn) and the changeset.',
+      inputSchema: {
+        where,
+        paths: z.array(z.string().min(1).max(500)).min(1).max(MAIN_CHECKIN_MAX).describe('Paths relative to the folder.'),
+        comment: z.string().max(2000).optional().describe('The changeset’s comment.'),
+      },
+      resolve: (args, grant) => {
+        const paths = args.paths as string[];
+        if (paths.some((p) => isSecretPath(p))) return { denial: 'capability_denied', message: 'That file holds secrets.' };
+        const at = place(args.where, grant, 'either', 'worktree_commit');
+        if ('denial' in at || !at.inScope) return at;
+        const folder = at.target.startsWith('project:') ? `${at.name}’s main folder` : `task ${at.name}`;
+        return { ...at, askProject: true, wants: `check in ${paths.length === 1 ? 'a file' : `${paths.length} paths`} in ${folder}, to the Plastic server`, detail: paths.map((p) => untrusted(p, 500).text).join('\n') };
+      },
+      run: (args) => plastic().checkin(idOf(args.where), args.paths as string[], args.comment as string | undefined),
+    },
+    {
+      name: 'plastic_land',
+      description: 'Land a Plastic task: check in everything pending in its folder, then merge its branch into the branch it began from, on the Plastic server. A person is asked at every level. The result says landed with the number of changesets, or why not: conflict, with the files.',
+      inputSchema: { task },
+      resolve: (args, grant) => {
+        const at = place(args.task, grant, 'task', 'merge_worktree');
+        return 'denial' in at || !at.inScope ? at : { ...at, askProject: true, wants: `check in everything pending in task ${at.name} and merge it on the Plastic server`, detail: `Task ${at.name} in ${at.project!.name}. Everything pending in its folder is checked in, then its branch merges into the branch it began from.` };
+      },
+      run: (args) => plastic().land(String(args.task)),
+    },
+    {
+      name: 'plastic_update_main',
+      description: 'Update a Plastic project’s main folder to the newest changeset of its branch, with your pending changes left in place. The result says updated, or why not: a file you changed also changed on the server (its name is in the message), so check it in or undo it first.',
+      inputSchema: { project },
+      resolve: (args, grant) => place(args.project, grant, 'project', 'git_update_main'),
+      run: (args) => plastic().updateMain(idOf(args.project)),
+    },
+    {
+      name: 'plastic_task_at',
+      description: 'Make a task in a Plastic project at a changeset: a branch under that changeset’s branch, and a workspace of its own. No agent runs: send its first message with beluga_chat_send.',
+      inputSchema: { project, changeset: z.number().int().min(0).max(9_999_999_999), name: z.string().min(1).max(60).optional() },
+      resolve: (args, grant) => place(args.project, grant, 'project', 'git_worktree_at'),
+      run: (args, grant) => plastic().taskAt(idOf(args.project), args.changeset as number, agent(grant), args.name as string | undefined),
+      auditTarget: (result) => `chat:${(result as { id: string }).id}`,
+    },
+  ];
+}

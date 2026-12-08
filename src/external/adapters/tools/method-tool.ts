@@ -150,7 +150,7 @@ export function methodTools(rows: readonly MethodRow[], reads: ChatRead, calls: 
  * What a method gave, before it goes out as text: a scrub on one line of JSON would miss a line start,
  * so each string gets it here. A secret file in a commit keeps its name and loses its diff.
  */
-function withoutSecrets(value: unknown): unknown {
+export function withoutSecrets(value: unknown): unknown {
   if (typeof value === 'string') return scrubbed(value);
   if (Array.isArray(value)) return value.map(withoutSecrets);
   if (value === null || typeof value !== 'object') return value;

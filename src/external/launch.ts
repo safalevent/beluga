@@ -17,6 +17,7 @@ import { readTools } from './adapters/tools/read.js';
 import { stateTools } from './adapters/tools/state.js';
 import { peerTools } from './adapters/tools/peers.js';
 import { workspaceTools } from './adapters/tools/workspace.js';
+import { refusedOnPlastic } from './adapters/tools/plastic.js';
 import { sessionState } from './adapters/session-state.js';
 import { sessionPeers } from './adapters/session-peers.js';
 import { sessionWorkspace } from './adapters/session-workspace.js';
@@ -37,7 +38,9 @@ export function launchExternal(deps: { readonly session: Session; readonly log?:
   const chats = sessionControl(deps.session, { runCap: (id) => LIMITS[service.grants.list().find((g) => g.id === id)?.route ?? 'remote'].runs });
   const methods = sessionMethods(deps.session);
   const chatControl = controlTools(reads, chats);
-  const others = [...stateTools(sessionState(deps.session), chats), ...workspaceTools(reads, sessionWorkspace(deps.session), chats), ...peerTools(sessionPeers(deps.session)), ...methodTools(ALL_METHOD_ROWS, reads, methods, chats.startedBy), ...fileTools(reads, sessionFiles(deps.session), methods), ...peopleTools(methods)];
+  const workspace = sessionWorkspace(deps.session);
+  // A tool named for git is refused on a Plastic project, with the Plastic tool's name (B2-56).
+  const others = refusedOnPlastic([...stateTools(sessionState(deps.session), chats), ...workspaceTools(reads, workspace, chats), ...peerTools(sessionPeers(deps.session)), ...methodTools(ALL_METHOD_ROWS, reads, methods, chats.startedBy), ...fileTools(reads, sessionFiles(deps.session), methods), ...peopleTools(methods)], workspace.plastic);
   const service = new ExternalService({
     ...(deps.log ? { log: deps.log } : {}),
     tools: withDiscovery([...readTools(reads, { alsoTools: [...chatControl.map((t) => t.name), ...DISCOVERY_TOOLS], moreTools: others.length }), ...chatControl], others),

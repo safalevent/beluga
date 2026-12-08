@@ -369,7 +369,7 @@ Columns: **Core** is the API method or intent it uses; **Mac** is where you find
 | `workspaces.remove` | ✓ also the Overview's picked rows (⌘-click, Shift-click or ⌘A, live or archived), deleted together after one question that names any unpushed commits (⌘⌫ or the bar's Delete…) |
 | `workspaces.commit` | ✓ |
 | `workspaces.merge` | ✓ (a Plastic-mode task: `cm merge … --to` on the Plastic server, then the main folder updates) |
-| `workspaces.land` | ✓ Straight to main (BLG-973): the branch control's Land on main Now (a worktree that goes straight to main, with work waiting); the phone's branch step `land` |
+| `workspaces.land` | ✓ Straight to main (BLG-973): the branch control's Land on main Now (a worktree that goes straight to main, with work waiting); the phone's branch step `land`. A Plastic task: what is pending is checked in, then its branch merges on the server (an external agent: `plastic_land`) |
 | `workspaces.setLandOnBase` | ✓ the branch control's Straight to main (last in its menu, a worktree with work and no PR) and Keep on Its Branch; the phone's branch steps `land_on` / `land_off` |
 | `workspaces.prepareRemoval` | ✓ |
 | `workspaces.applyEnvBack` | ✓ (and Copy to Main Folder on a worktree's env bar; Archive/Delete's “Also remove … there” takes removed keys out too) |
@@ -892,6 +892,8 @@ The same scenarios run on every runtime (`tests/runtime-conformance.ts`, `npx vi
 ## Plastic SCM projects
 
 A project on Plastic SCM uses the same actions: `git.updateMain`, `git.pushMain` and `git.fetch` go to Plastic, and GitHub-only screens say the project has none. The full map of each GitHub flow and its Plastic equivalent is in [plastic.md](plastic.md).
+
+An external agent (the MCP server) reaches a Plastic-mode project through tools of its own, named `plastic_*`: status, changes, changesets, merge preview, check-in, land, the main folder's update and a task at a changeset. They run the same engine paths as the actions above (`git.log`, `git.commit`, `git.mergePreview`, `git.updateMain`, `git.worktreeAt`, `workspaces.land`, and the main folder's check-in) and answer in Plastic's words. The tools named for git are refused there. The list is in [external-agents.md](external-agents.md#plastic-projects).
 
 ## Beyond the shared actions
 

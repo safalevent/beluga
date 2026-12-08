@@ -26,7 +26,7 @@ export function withDiscovery(listed: readonly ExternalToolDef[], others: readon
     ...listed,
     {
       name: 'beluga_find',
-      description: 'Find a tool that is not in this list: tasks, plans, sentinels, git, pull requests, CI, files, terminals, the phone, friends, settings and more. It returns matches with their input schema. Call a match with beluga_call.',
+      description: 'Find a tool that is not in this list: tasks, plans, sentinels, git, Plastic, pull requests, CI, files, terminals, the phone, friends, settings and more. It returns matches with their input schema. Call a match with beluga_call.',
       inputSchema: { query: z.string().min(1).max(QUERY_MAX).describe('Words to look for in tool names and descriptions.'), limit: z.number().int().min(1).max(FIND_MAX).optional() },
       resolve: () => ({ target: '', inScope: true }),
       run: async (args, grant) => {

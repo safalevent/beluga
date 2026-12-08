@@ -6,6 +6,7 @@ import { plansOf } from '../../core/plans/registry.js';
 import type { Session } from '../../core/session.js';
 import { companionOf } from '../../companion/registry.js';
 import type { WorkspacePort } from '../ports/workspace.js';
+import { sessionPlastic } from './session-plastic.js';
 
 /** The workspace port over a daemon's session. */
 export function sessionWorkspace(session: Session): WorkspacePort {
@@ -47,6 +48,7 @@ export function sessionWorkspace(session: Session): WorkspacePort {
       if (!result) return undefined;
       return result.ok ? { merged: true, ...(result.mainFolder ? { mainFolder: result.mainFolder } : {}) } : { merged: false, reason: result.reason, files: result.files };
     },
+    plastic: sessionPlastic(session),
     mac: () => (assistantOf(session) ?? missing(ASSISTANT_TITLE)).tools(),
     phone: () => companionOf(session)?.control.toolsFor()?.tools,
     phoneOff: () => (companionOf(session)?.control.useLevel() ?? 'off') === 'off',

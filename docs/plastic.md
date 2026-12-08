@@ -14,6 +14,7 @@ How Beluga works with a project shared on Plastic SCM instead of GitHub (updated
 - [Plans](#plans)
 - [Code reviews](#code-reviews)
 - [Sharing](#sharing)
+- [External agents](#external-agents)
 - [Git worktrees (the opt-in)](#git-worktrees-the-opt-in)
 - [Limits](#limits)
 
@@ -155,6 +156,12 @@ Two identities match on the repository's name and its organisation, in any case;
 Only one folder per branch: cm refuses a check-in from a folder that's behind, so hand off and Continue On archive the sender's folder, and a fork or Run Here gets a branch of its own.
 
 The code: `src/workspaces/plastic-tasks.ts` (identity, `openOnBranch`, `branchOnServer`, `branchHead`), `src/core/friend-share/plastic-pack.ts` (the pending pack), and the Plastic branches in `remote-work.ts`, `worktree-move.ts`, `plans/move-git.ts`, `friend-share/fork.ts` and `friend-share/service.ts`. Tests: `tests/plastic-share.test.ts`, and the main path in `tests/plastic-native-project.test.ts` (no git, no gh).
+
+## External agents
+
+An agent that drives Beluga through the MCP server works a Plastic project with tools named for Plastic (`plastic_status`, `plastic_changes`, `plastic_checkin`, `plastic_land`, `plastic_update_main` and others) beside the shared ones (`start_task`, `merge_worktree`). None runs git. A check-in or a merge shows you a card at every level, and the tools named for git are refused with the name of the Plastic tool. The list, the cards and the refusals are in [external-agents.md](external-agents.md#plastic-projects). The code: `src/external/adapters/tools/plastic.ts` and `session-plastic.ts`. Tests: `tests/external-plastic.test.ts`.
+
+Merging a Plastic task never asks git for a commit: its merged changeset is kept on the task (`plasticTask.merged`).
 
 ## Git worktrees (the opt-in)
 

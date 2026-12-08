@@ -1,5 +1,6 @@
 import type { MacTools, PhoneTools } from '../../agent/types.js';
 import type { AgentId } from './chat-control.js';
+import type { PlasticPort } from './plastic.js';
 
 /**
  * The worktree life cycle, and looking at this Mac and the phone. A task or plan started here runs
@@ -34,6 +35,8 @@ export interface WorkspacePort {
   archive(id: string): Promise<boolean>;
   restore(id: string): Promise<boolean>;
   merge(id: string): Promise<MergeOutcome | undefined>;
+  /** A Plastic project's own steps (its tasks are Plastic workspaces, no git). */
+  readonly plastic: PlasticPort;
   mac(): MacTools;
   /** Undefined: no phone is set up. */
   phone(): PhoneTools | undefined;
