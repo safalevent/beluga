@@ -172,6 +172,8 @@ Each reply is one text item that holds JSON. A refusal or a failure sets `isErro
 { "chatId": "<chat id>", "runId": "<run id>", "delivery": "started" }
 ```
 
+With `checkinPaths` it also has `checkedIn`, and with `localChanges` it has `carried` (both below).
+
 - `chatId` is the task's new worktree chat. Give it as `chat` to `beluga_chat_wait`, `beluga_chat_read` and `beluga_chat_send`.
 - `runId` is the first run. `beluga_chat_wait` with it tells you how that run ends.
 - `delivery` is how the message went in: `started`, `queued`, `steered` or `restarted`. It says nothing about how the run ends.
@@ -227,6 +229,14 @@ Below Full, a run needs Claude or Codex. OpenCode, Copilot, Antigravity and othe
 `archive_worktree` keeps the conversation, the uncommitted work and a branch with work on it. A branch with nothing on it (no commit or changeset of its own, nothing uncommitted, no pull request or review) is removed, in git and on the Plastic server, and `restore_worktree` makes it again where it started, with `-2` at the end when the name was taken (B2-58). In a Plastic project, when the changeset it started at is gone, `restore_worktree` fails with one sentence that says so, and a second call starts the branch from the newest changeset.
 
 `start_task` in a Plastic project also takes `checkinPaths` (B2-52): up to 50 paths in the main folder, relative to it, like the card files a board writes there. Beluga checks in only those (a folder: what is pending under it; a moved file: by its old or new path) on the main folder's branch before it makes the task, so the task's branch starts from them, and the `cm update` after the merge does not stop on them. Other pending changes in the main folder stay as they are. A main folder behind its branch is updated first, your changes kept. The result says what went in (`checkedIn`: the paths and the changeset). Checking in reaches teammates, as pushing main does, so a `start_task` with `checkinPaths` asks you with a card at every level, Full too, and the card lists the paths. Its Always holds for that project until Beluga quits. A `start_task` without paths asks as before. It is refused before anything is checked in, and no task is made, in a git project, when a path is outside the main folder or is `cloaked.conf`, or when the main folder is not on the branch tasks start from. When the task then can't start, the check-in stays. A file the board writes again after the check-in is pending again, and the update after the merge still stops on it.
+
+`start_task` also takes `localChanges` (B2-57): with `true`, the task's folder starts with a workspace's local changes. In a git project that is everything not committed there: changed, new, deleted and moved files, staged or not. In a Plastic project it is what is pending in the main folder. `from` names the workspace by its id from `list_work`; left out, it is the project's main folder (a Plastic project takes them from its main folder only). Left out, a task starts as before.
+
+- The changes arrive as local changes: no commit, no check-in, and the workspace they come from is not touched. Secrets, `.beluga/` and ignored files stay behind.
+- The result lists them: `carried: { from, count, paths, skipped }` (`paths`: the first 200; `skipped`: secrets left behind).
+- The task's agent is told the list. It commits or checks in only the files its task needs. Beluga's own commits and check-ins (end of turn, hand-off, Straight to main) leave the others out, so they never reach its branch, a pull request, the merge or the Plastic server. A carried file the task changes goes in whole, and the Changes tab marks it.
+- It is refused before the task is made, with the reason: no such workspace, an archived one, more than 500 files or 200 MB, a rebase or merge in progress there, changes that do not apply where the task starts (git), or a Plastic main folder that is behind its branch or on another one.
+- A git task takes only the local changes of another task, never its commits.
 
 The agent stays a separate name. Its grant goes with each run, so you see the label "Sent by", the strip with Stop, the activity list and the first-use notice. A friend sees the label on each request, also on `ask_agent` and `run_on_peer`, as "kay (via GrokBot)", and the friend's own rules apply. **Stop** and **Revoke** end its runs and its queued messages, and your own runs and other agents' runs go on. Each step reads the level again, so a lower level counts at the next step. No friend limit applies: no turn limit, no time limit and no limit on cards.
 

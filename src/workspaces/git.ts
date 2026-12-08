@@ -1,6 +1,6 @@
 import { execFile } from 'node:child_process';
 import { existsSync, realpathSync } from 'node:fs';
-import { readFile, readdir, stat } from 'node:fs/promises';
+import { readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { dropGitLocalEnv } from '../core/git-env.js';
@@ -306,6 +306,8 @@ export interface Status {
    * aren't in the main folder yet, and `inMain` files it put there are still pending there.
    */
   readonly pendingMode?: { readonly waiting: number; readonly inMain: number };
+  /** Local changes that came along and are still as they came (B2-57, carried.ts): not counted in `changed`. Absent: none. */
+  readonly carried?: number;
 }
 
 /** Whether a branch's work is in a base, by (HEAD, base) commit: the answer never changes for the same two. */
@@ -534,6 +536,8 @@ export interface ChangedFile {
   readonly added: number;
   readonly removed: number;
   readonly state: 'modified' | 'added' | 'deleted' | 'untracked' | 'renamed';
+  /** It came along as the task started (B2-57). local: still as it came, left out of commits and check-ins. taken: the task changed or committed it, so it is the task's own, whole. */
+  readonly carried?: 'local' | 'taken';
 }
 
 export interface Review {
@@ -589,8 +593,19 @@ async function withLockRetry(cwd: string, args: readonly string[], tries = 6): P
   }
 }
 
-export async function commitAll(dir: string, message: string, opts: { readonly orAsBeluga?: boolean } = {}): Promise<boolean> {
+/** `opts.leave`: paths left out, uncommitted as they are (local changes that came along, carried.ts). */
+export async function commitAll(dir: string, message: string, opts: { readonly orAsBeluga?: boolean; readonly leave?: readonly string[] } = {}): Promise<boolean> {
   await withLockRetry(dir, ['add', '-A']);
+  if (opts.leave?.length) {
+    // From a file: hundreds of paths never fit a Windows command line.
+    const list = path.join(os.tmpdir(), `beluga-leave-${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2)}`);
+    await writeFile(list, opts.leave.join('\0'));
+    try {
+      await withLockRetry(dir, ['--literal-pathspecs', 'reset', '-q', `--pathspec-from-file=${list}`, '--pathspec-file-nul']);
+    } finally {
+      await rm(list, { force: true });
+    }
+  }
   const staged = (await tryGit(dir, ['diff', '--cached', '--name-only']))?.trim();
   if (!staged) return false;
   // A commit Beluga makes for you (moving work to another computer) on a computer with no git

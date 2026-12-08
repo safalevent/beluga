@@ -194,7 +194,7 @@ function WorkspaceDetails({ id }: { id: string }) {
         {ws.base ? <Field label="From">{ws.base}</Field> : null}
         {ws.status ? (
           <Field label="Changes">
-            {ws.status.changed} uncommitted · {ws.status.ahead} ahead{ws.status.behind ? ` · ${ws.status.behind} behind` : ''}
+            {ws.status.changed} uncommitted{ws.status.carried ? ` · ${ws.status.carried} came along` : ''} · {ws.status.ahead} ahead{ws.status.behind ? ` · ${ws.status.behind} behind` : ''}
           </Field>
         ) : null}
         {ctx && state.contextMeter ? (

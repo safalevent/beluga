@@ -2,6 +2,7 @@ import type { AgentRef } from '../protocol.js';
 import type { Effort } from '../shared/settings-schema.js';
 import type { ThreadRecord } from '../shared/threads.js';
 import type { AskedFrom } from '../shared/chat-work.js';
+import type { Carried } from './carried.js';
 import type { Status } from './git.js';
 import type { ForkOf } from './github.js';
 import type { DefaultBranch, FetchProblem } from './sync.js';
@@ -131,6 +132,8 @@ export interface WorkspaceRecord {
   /** Set on forks until their first run, so Claude branches the parent's conversation. */
   readonly forkFromSession?: string;
   readonly forkedFrom?: string;
+  /** Local changes that came along from another workspace as it started (B2-57, carried.ts): never committed or checked in while they are as they came. */
+  readonly carried?: Carried;
   /** Brought in from a Claude Code conversation that ran outside Beluga (its session id, BLG-321). */
   readonly importedSession?: string;
   /** Hashes of env files copied into this worktree at creation, to detect changes later. */

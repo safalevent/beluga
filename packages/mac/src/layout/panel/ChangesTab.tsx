@@ -397,6 +397,7 @@ export function ChangesTab({ wsId }: { wsId: string }) {
           <span className={s.rowName}>
             {name}
             {dir ? <span className={s.rowDir}>{dir}</span> : null}
+            {f.carried ? <span className={s.rowDir}>{f.carried === 'local' ? 'came along' : 'came along, taken'}</span> : null}
           </span>
           <span className={s.rowCounts}>
             {f.added ? <span className={d.add}>+{f.added}</span> : null}

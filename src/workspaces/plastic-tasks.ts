@@ -318,9 +318,10 @@ export async function openOnBranch(cm: CmRunner, o: { readonly dir: string; read
 export const NO_ACCESS = /repository couldn['’]t be found|handle is invalid/i;
 
 /** Archive: the folder goes, the branch and its changesets stay in Plastic. Refused while something isn't checked in. */
-export async function putAwayTask(cm: CmRunner, dir: string): Promise<void> {
+/** `leave`: pending files that are not the task's work (they came along, carried.ts): they never refuse it. */
+export async function putAwayTask(cm: CmRunner, dir: string, leave: readonly string[] = []): Promise<void> {
   if (existsSync(dir)) {
-    const pending = await pendingFiles(cm, dir);
+    const pending = (await pendingFiles(cm, dir)).filter((f) => !leave.includes(f.path));
     if (pending.length) throw new Error(`${pending.length} change${pending.length === 1 ? ' isn’t' : 's aren’t'} checked in yet (${pending.slice(0, 3).map((f) => f.path).join(', ')}): check ${pending.length === 1 ? 'it' : 'them'} in first`);
   }
   await closeWorkspace(cm, dir);
@@ -533,10 +534,21 @@ const inside = (root: string, rel: string): string | undefined => {
  * Check in everything in the task's folder (new files too). A code-only task's cloak file steps out
  * of the folder for it (`--all --private` would take it), so it never reaches the server; a change
  * to a cloak file Plastic shares is refused. → false: nothing to check in.
+ * `leave`: pending paths left out, pending as they are (local changes that came along, carried.ts):
+ * with any of them pending, only the other paths are checked in, by name.
  */
-export async function checkinTask(cm: CmRunner, dir: string, message: string): Promise<boolean> {
+export async function checkinTask(cm: CmRunner, dir: string, message: string, leave: readonly string[] = []): Promise<boolean> {
   const all = await statusFiles(cm, dir);
   if (all.some((f) => f.path === CLOAK && f.state !== 'untracked')) throw new Error(CLOAK_CHANGED);
+  const left = (f: PendingFile): boolean => leave.includes(f.path) || (f.from !== undefined && leave.includes(f.from));
+  if (all.some(left)) {
+    const own = all.filter((f) => f.path !== CLOAK && !left(f)).map((f) => f.path);
+    if (!own.length) return false;
+    const list = cmPaths(own.map((f) => path.join(dir, f)));
+    // --dependencies: a new file's new folder goes in with it (cm refuses the file alone).
+    await cm(dir, ['checkin', ...list.args, '--all', '--private', '--dependencies', `-c=${message}`], list.input);
+    return true;
+  }
   if (!all.some((f) => f.path !== CLOAK)) return false;
   const cloak = path.join(dir, CLOAK);
   const kept = all.some((f) => f.path === CLOAK) && existsSync(cloak) ? readFileSync(cloak) : undefined;
@@ -596,10 +608,10 @@ export async function taskPoint(cm: CmRunner, dir: string): Promise<number | und
  * branch's changeset Beluga last merged; else a merge Plastic has from a later changeset of it):
  * a rewind can't take a merge back. → the undone branch, or undefined when nothing came after.
  */
-export async function rewindTask(cm: CmRunner, t: { readonly dir: string; readonly branch: string; readonly to: number; readonly merged?: number; readonly codeOnly?: boolean }): Promise<string | undefined> {
+export async function rewindTask(cm: CmRunner, t: { readonly dir: string; readonly branch: string; readonly to: number; readonly merged?: number; readonly codeOnly?: boolean; /** Pending paths its check-in leaves out (carried.ts). */ readonly leave?: readonly string[] }): Promise<string | undefined> {
   const merged = (t.merged !== undefined && t.merged > t.to) || (await landedUp(cm, t.dir, t.branch)) || (await mergedSince(cm, t.dir, t.branch, t.to));
   if (merged) throw new Error('Work after that message is merged already, and a rewind can’t take a merge back: fork from that message instead');
-  await checkinTask(cm, t.dir, 'Work after a message, undone');
+  await checkinTask(cm, t.dir, 'Work after a message, undone', t.leave);
   const after = await changesetsOn(cm, t.dir, t.branch, t.to);
   if (!after.length) return undefined;
   const first = Math.min(...after);
