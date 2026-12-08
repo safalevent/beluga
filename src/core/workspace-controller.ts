@@ -185,7 +185,7 @@ export type WorktreeEvent =
 const threadsText = (did: string, n: number): string | undefined => (n ? `Also ${did} ${n} thread${n === 1 ? '' : 's'}.` : undefined);
 
 export function archivedText(m: ArchiveManifest | undefined): string {
-  if (!m) return 'Archived. The branch and conversation are kept; restore it any time.';
+  if (!m) return 'Archived. The conversation is kept; restore it any time.';
   const freed = m.freedBytes ? ` Freed ${formatBytes(m.freedBytes)} of dependencies, builds and caches (made again when you restore it).` : '';
   const left = m.leftover ? ` Some of its folder couldn’t be removed (${m.dir}): it’s set aside when you restore it, and you can delete it.` : '';
   return `Archived: everything of yours is kept, uncommitted work included.${freed}${left}`;
@@ -1521,6 +1521,8 @@ export class WorkspaceController {
     const settle = ws && !ws.archived && ws.kind !== 'main' ? this.leaveNow(id, 'archive') : () => undefined;
     const phase = (p?: ArchivePhase): void => void this.deps.store.dispatch({ type: 'archiving', id, ...(p ? { phase: p } : {}) });
     let manifest: ArchiveManifest | undefined;
+    /** What became of its branch, when that's worth a line (removed, or couldn't be). */
+    const said: string[] = [];
     const answers = this.answersIn(id);
     const threads = opts.children === 'with' ? await this.takeThreads(id, async (child) => !this.deps.manager.find(child)?.archived && this.archive(child, false, { quiet: true })) : 0;
     await this.endRunsIn(id, 'Stopped: its worktree was archived');
@@ -1531,7 +1533,7 @@ export class WorkspaceController {
           try {
             // Holding the main folder (turns): it goes to the next in line, or back to you, first.
             await this.deps.manager.leaveTurn(id);
-            manifest = await this.deps.manager.archive(id, phase);
+            manifest = await this.deps.manager.archive(id, phase, { pr: Boolean(this.deps.store.getState().prs[id]), say: (line) => void said.push(line) });
           } finally {
             phase();
           }
@@ -1549,7 +1551,7 @@ export class WorkspaceController {
       forgetViews(answers, 'archived');
       this.keepThreads(id, ws?.name, (child) => !child.archived);
       const also = await this.removeAgentWorktrees(agents);
-      if (!opts.quiet) this.deps.toast([archivedText(manifest), threadsText('archived', threads), also].filter(Boolean).join(' '), 'success');
+      if (!opts.quiet) this.deps.toast([archivedText(manifest), ...said, threadsText('archived', threads), also].filter(Boolean).join(' '), 'success');
       this.emit({ kind: 'archived', id });
     }
     return Boolean(done);
@@ -1702,8 +1704,8 @@ export class WorkspaceController {
     return true;
   }
 
-  /** Bring it back as it was; what was thrown away is made again by the project's setup. */
-  async restore(id: string): Promise<void> {
+  /** Bring it back as it was; what was thrown away is made again by the project's setup. `failed`: told why it couldn't (the toast says it too). */
+  async restore(id: string, failed?: (why: string) => void): Promise<void> {
     // Still being archived (it shows as archived already): restoring now would find nothing to bring back.
     const archiving = this.archiving.get(id);
     if (archiving) {
@@ -1714,12 +1716,19 @@ export class WorkspaceController {
     let manifest: ArchiveManifest | undefined;
     // In the repo's lane, like archiving and deleting (git locks its worktrees).
     const done = await this.inLane(ws?.projectRoot || ws?.path || id, () =>
-      this.act("Couldn't restore", async () => {
-        manifest = await this.deps.manager.restore(id);
-        return true;
-      }),
+      this.act(
+        "Couldn't restore",
+        async () => {
+          manifest = await this.deps.manager.restore(id);
+          return true;
+        },
+        undefined,
+        failed ? { failed } : {},
+      ),
     );
     if (!done) return;
+    const now = this.deps.manager.find(id)?.branch;
+    if (ws?.branchRemoved && now && now !== ws.branch) this.deps.toast(`Its branch is ${now} now: ${ws.branch} was taken meanwhile.`, 'info');
     // Back: its threads link to it again, and what they saved for it follows (thread delivery).
     for (const child of this.threadsOf(id)) {
       if (!child.thread?.parentGone) continue;

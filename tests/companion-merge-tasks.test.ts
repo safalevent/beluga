@@ -97,7 +97,7 @@ describe('a branch’s steps from the phone', () => {
 
   it('does them the Mac’s way and says how it went', async () => {
     const { s, archive, mergePr, fixChecks } = steps();
-    expect(await branchStep(s, 'conv:ws:w1', 'archive')).toEqual({ ok: true, message: 'auth is archived: its branch and conversation are kept' });
+    expect(await branchStep(s, 'conv:ws:w1', 'archive')).toEqual({ ok: true, message: 'auth is archived: its work and conversation are kept' });
     expect(archive).toHaveBeenCalledWith('w1');
     expect(await branchStep(s, 'conv:ws:w1', 'merge_auto')).toEqual({ ok: false, message: 'An approving review is required' });
     expect(mergePr).toHaveBeenCalledWith('w1', { method: 'squash', auto: true });

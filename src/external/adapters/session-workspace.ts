@@ -40,7 +40,10 @@ export function sessionWorkspace(session: Session): WorkspacePort {
     },
     archive: (id) => controller().archive(id, false, { quiet: true }),
     restore: async (id) => {
-      await controller().restore(id);
+      // Why it couldn't goes to the agent as it goes to the toast (a starting changeset that is gone, B2-58).
+      let why: string | undefined;
+      await controller().restore(id, (w) => (why = w));
+      if (why) throw new Error(why);
       return !find(id)?.archived;
     },
     merge: async (id) => {

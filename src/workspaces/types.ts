@@ -112,6 +112,12 @@ export interface WorkspaceRecord {
   readonly archived?: boolean;
   /** Archived smartly: how much space it freed, what it kept, and what makes the rest again. */
   readonly archive?: { readonly freedBytes: number; readonly keptBytes: number; readonly remake: readonly string[]; readonly at: number };
+  /**
+   * Archived with nothing on its branch (no commit or changeset of its own, nothing uncommitted): the
+   * branch was removed, and Restore makes it again at `at` (a commit, or a Plastic changeset).
+   * `newest`: `at` couldn't be found, so the next Restore starts it from its base's newest point.
+   */
+  readonly branchRemoved?: { readonly at: string; readonly newest?: true };
   /** Its own Docker Compose projects whose containers archiving removed: their volumes, networks and images go when it's deleted (BLG-1173). */
   readonly dockerProjects?: readonly string[];
   /** The conversation to resume in this workspace (its runtime's own id: see sessionRuntime). */

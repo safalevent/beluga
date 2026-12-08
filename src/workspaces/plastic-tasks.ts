@@ -326,6 +326,40 @@ export async function putAwayTask(cm: CmRunner, dir: string): Promise<void> {
   await closeWorkspace(cm, dir);
 }
 
+/**
+ * Archive's other half: the task's branch goes when nothing is on it, asked of the server now: no
+ * changeset, no code review, no branch under it. → whether it went. Throws when the server can't say.
+ */
+export async function dropEmptyBranch(cm: CmRunner, root: string, branch: string): Promise<boolean> {
+  if ((await branchHead(cm, root, branch)) !== undefined || (await branchHasReview(cm, root, branch))) return false;
+  if ((await cm(root, ['find', 'branch', `where parent='br:${branch}'`, '--format={name}', '--nototal'])).trim()) return false;
+  // Plastic itself refuses a branch with changesets.
+  await cm(root, ['branch', 'delete', `br:${branch}`]);
+  return true;
+}
+
+/** The changeset a removed branch started at isn't on the server any more. */
+export class StartGone extends Error {}
+
+/**
+ * Restore's: a branch removed by Archive, made again under its name ("-2", "-3" when taken) at
+ * changeset `cs` (none: its parent's newest). → its name. StartGone when the server has no `cs`.
+ */
+export async function remakeBranch(cm: CmRunner, o: { readonly root: string; readonly branch: string; readonly title: string; readonly cs?: number }): Promise<string> {
+  for (let n = 1; ; n++) {
+    const name = n === 1 ? o.branch : `${o.branch}-${n}`;
+    try {
+      await cm(o.root, ['branch', 'create', `br:${name}`, ...(o.cs !== undefined ? [`--changeset=cs:${o.cs}`] : []), `-c=${o.title}`]);
+      return name;
+    } catch (err) {
+      if (n < 20 && ALREADY_EXISTS.test(errText(err))) continue;
+      // The server answers and has no such changeset: gone. It doesn't answer: cm's own error.
+      const gone = o.cs !== undefined && (await cm(o.root, ['find', 'changeset', `where changesetid=${o.cs}`, '--format={changesetid}', '--nototal']).then((out) => !/\d/.test(out), () => false));
+      throw gone ? new StartGone() : err;
+    }
+  }
+}
+
 /** Delete: the folder goes, and the branch too when nothing was checked in on it (Plastic keeps a branch with changesets). → whether the branch stays. */
 export async function removeTask(cm: CmRunner, o: { readonly root: string; readonly dir: string; readonly branch: string }): Promise<{ readonly branchKept: boolean }> {
   await closeWorkspace(cm, o.dir);
