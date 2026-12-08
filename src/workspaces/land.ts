@@ -8,7 +8,9 @@ import { conflictedFiles, git, isAncestor, tryGit } from './git.js';
  */
 export type LandResult =
   /** `landed`: the commits that are on the base now (0: there was nothing to land). */
-  | { readonly ok: true; readonly landed: number }
+  | { readonly ok: true; readonly landed: number; /** A Plastic task in pending changes mode: `landed` files are pending changes in the main folder, nothing is checked in. */ readonly pending?: true }
+  /** Pending changes mode: these files changed on the branch between the task's folder and the main folder; `newer` is ahead. */
+  | { readonly ok: false; readonly reason: 'moved'; readonly files: readonly string[]; readonly newer: 'main' | 'task' }
   /** `dirty`: the main folder's own changes are in files the work changes (or would be overwritten by it). */
   | { readonly ok: false; readonly reason: 'dirty' | 'conflict'; readonly files: readonly string[] }
   | { readonly ok: false; readonly reason: 'wrong_branch'; readonly files: readonly string[]; readonly current: string; readonly expected: string }

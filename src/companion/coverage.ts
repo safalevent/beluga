@@ -160,6 +160,8 @@ export const PHONE: Record<Method, Side> = {
   // The phone lands through its branch steps (companion.branchStep: land, land_on, land_off, push_main).
   'workspaces.land': 'mac',
   'workspaces.setLandOnBase': 'mac',
+  // The phone checks a pending-changes task in through its branch step (companion.branchStep: checkin_pending).
+  'workspaces.checkInPending': 'mac',
   'workspaces.prepareRemoval': 'mac',
   'workspaces.applyEnvBack': 'mac',
   'workspaces.keepEnvHere': 'mac',
@@ -290,6 +292,7 @@ export const PHONE: Record<Method, Side> = {
   'projects.plasticToAdd': 'mac',
   'projects.plasticBranches': 'mac',
   'projects.setWorkedOn': 'mac',
+  'projects.setPendingChanges': 'mac',
   'projects.origin': 'mac',
   'projects.addFolder': 'mac',
   'projects.initGit': 'mac',

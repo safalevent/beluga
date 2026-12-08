@@ -348,7 +348,8 @@ export const API = {
   // draft plan's home, written from the first message. `quiet`: started from the phone, the Mac's window stays put.
   // `id`: the id it gets, chosen by the screen that shows it as being made already (BLG-942; taken only when free).
   // `land`: Straight to main, its work lands on its base in the main folder each time its agent's turn ends (no PR).
-  'workspaces.startWorktree': args(id, str, opt(z.object({ base: opt(z.string().min(1).max(250)), name: opt(z.string().max(200)), plan: opt(bool), tasks: opt(bool), quiet: opt(bool), agent: opt(AgentRef), terminal: opt(bool), id: opt(WorktreeId), vars: opt(EnvRows), land: opt(bool), copy: opt(CopyKindArg), ...OwnPick }))),
+  // `pending`: a Plastic task in pending changes mode or not (unset: the project's default; docs/plastic.md, Pending changes).
+  'workspaces.startWorktree': args(id, str, opt(z.object({ base: opt(z.string().min(1).max(250)), name: opt(z.string().max(200)), plan: opt(bool), tasks: opt(bool), quiet: opt(bool), agent: opt(AgentRef), terminal: opt(bool), id: opt(WorktreeId), vars: opt(EnvRows), land: opt(bool), pending: opt(bool), copy: opt(CopyKindArg), ...OwnPick }))),
   // What a new worktree can start from: → { base: the default, branches: default first, then newest }.
   'workspaces.branches': args(id),
   'workspaces.fork': args(id, z.string().max(200), opt(z.object({ copy: opt(CopyKindArg) }))),
@@ -394,6 +395,8 @@ export const API = {
   'workspaces.land': args(id),
   // Straight to main on or off for a worktree: on, each finished turn of its agent lands on its base in the main folder.
   'workspaces.setLandOnBase': args(id, bool),
+  // A Plastic task in pending changes mode: check in, from the main folder, the files it put there, with this comment → { checkedIn, changeset? }.
+  'workspaces.checkInPending': args(id, z.string().min(1).max(2000)),
   'workspaces.prepareRemoval': args(id),
   'workspaces.applyEnvBack': args(id, opt(bool)),
   // A worktree's env changes stay there: not asked about again until they change (BLG-369).
@@ -577,6 +580,8 @@ export const API = {
   'projects.plasticBranches': args(path),
   /** A Plastic project's worked-on branch: new tasks start from it and merge into it (null: the main folder's branch). */
   'projects.setWorkedOn': args(id, z.string().min(1).max(250).nullish()),
+  /** A Plastic project's new tasks keep their work as pending changes in the main folder, or get their own branch (docs/plastic.md, Pending changes). */
+  'projects.setPendingChanges': args(id, bool),
   // A project's git origin (none: it has none), for matching it on, or cloning it to, one of your computers (BLG-788).
   'projects.origin': args(id),
   /** How the project's new worktrees are made, and why in words (BLG-1051). */

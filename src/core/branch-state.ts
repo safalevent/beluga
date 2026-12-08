@@ -61,6 +61,7 @@ export type BranchStepId =
   | 'land'
   | 'land_on'
   | 'land_off'
+  | 'checkin_pending'
   | 'push_main'
   | 'plastic_review'
   | 'update_main'
@@ -229,8 +230,37 @@ export function updateMainStep(sync: ProjectSync | undefined, into: string): Bra
   return { id: 'update_main', label: `Update ${into} on This ${COMPUTER_WORD}`, hint: `Brings the ${plural(sync.behind, 'new commit')} on ${sync.upstream} into ${into} in your main folder, so it has this work too` };
 }
 
+/** The step that puts a pending-changes task's work in the main folder. */
+export const PUT_IN_MAIN = 'Put in the Main Folder';
+
+/**
+ * A Plastic task in pending changes mode (workspaces/plastic-pending.ts): it has no branch and checks
+ * nothing in. Its work waits in its folder, then is pending in the main folder, until the owner
+ * checks in (here or in the Plastic client): then it is done.
+ */
+function pendingModeState(ws: Workspace): BranchState {
+  const into = ws.base ?? '';
+  const st = ws.status;
+  const changed = st?.changed ?? 0;
+  const waiting = st?.pendingMode?.waiting ?? 0;
+  const inMain = st?.pendingMode?.inMain ?? 0;
+  const at = (kind: BranchKind, label: string, tone: BranchTone, detail: string, steps: ReadonlyArray<BranchStep | false>): BranchState => ({ kind, label, tone, detail, branch: into, into, steps: steps.filter((x): x is BranchStep => Boolean(x)) });
+  const archive: BranchStep = { id: 'archive', label: 'Archive Task', hint: 'Puts its folder away. What it put in the main folder stays there, and the conversation is kept' };
+  const remove: BranchStep = { id: 'delete', label: 'Delete Task…', hint: waiting ? `Its folder and conversation go for good, with the ${plural(waiting, 'change')} that ${waiting === 1 ? 'isn’t' : 'aren’t'} in the main folder yet. What is in the main folder stays there` : 'Its folder and conversation go for good. What it put in the main folder stays there', danger: true };
+  const checkIn: BranchStep | false = inMain > 0 && { id: 'checkin_pending', label: 'Check In…', hint: `Checks in the ${plural(inMain, 'file')} this task put in the main folder to ${into} on Plastic, with your comment. Your other pending changes stay pending` };
+  if (st?.landed) return at('merged', 'Checked in', 'merged', `Its work is checked in on ${into}, so this task is done: archive it, or carry on here`, [archive, remove]);
+  if (!changed) return at('clean', 'No changes', 'muted', 'Nothing pending from this task', []);
+  if (waiting)
+    return at('uncommitted', plural(waiting, 'change'), 'info', `${plural(waiting, 'change')} not in the main folder yet: ${waiting === 1 ? 'it goes' : 'they go'} there as pending changes on ${into} when your agent finishes`, [
+      { id: 'land', label: PUT_IN_MAIN, hint: `Copies ${waiting === 1 ? 'it' : 'them'} into the main folder as pending changes on ${into} now. Nothing is checked in` },
+      remove,
+    ]);
+  return at('unshipped', 'Pending in main folder', 'ok', `${plural(changed, 'pending change')} in the main folder on ${into}, not checked in: check in here or in the Plastic client`, [checkIn, archive, remove]);
+}
+
 /** A worktree's branch, or undefined for what has none (chats, the main folder, archived ones, a detached HEAD). */
 export function branchState(state: Pick<DomainState, 'projects' | 'gh' | 'prs' | 'conflicts'>, ws: Workspace, opts: BranchOptions = {}): BranchState | undefined {
+  if (ws.kind === 'worktree' && !ws.archived && !ws.pending && ws.plasticTask?.pendingMode) return pendingModeState(ws);
   if (ws.kind !== 'worktree' || ws.archived || ws.pending || !ws.branch) return undefined;
   const project = state.projects.find((p) => p.id === ws.projectId);
   const into = short(ws.base ?? project?.base ?? 'main');

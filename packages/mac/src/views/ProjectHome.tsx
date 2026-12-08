@@ -44,13 +44,12 @@ import {
 import { type Issue, STATUS_INFO } from "@beluga/core/board/model.js";
 import { StatusIcon } from "../tasks/marks.js";
 import { useTaskActions } from "../tasks/use-tasks.js";
-import { ThenField, branchOptions } from "../chat/WorktreeDraft.js";
+import { type ThenPick, ThenField, branchOptions, thenOpts } from "../chat/WorktreeDraft.js";
 import { CopyField, useCopyChoice } from "../chat/CopyField.js";
 import { TurnsNote } from "../chat/TurnsNote.js";
 import { useAskDevDriveOnce } from "../chat/dev-drive-ask.js";
 import type { CopyKind } from "@beluga/shared/worktree-copy.js";
 import { liveBaseChoice, pruneBaseChoice, rememberBase } from "../chat/base-choice.js";
-import { landChoice } from "../chat/land-choice.js";
 import { useBoxSuggestions } from "../chat/BoxSuggestions.js";
 import { useAttachments } from "../chat/use-attachments.js";
 import { MentionHighlighter } from "../chat/MentionHighlighter.js";
@@ -263,7 +262,7 @@ function HomeComposer({ project }: { project: Project }) {
   const [base, setBase] = useState<string>();
   const [name, setName] = useState("");
   // Then (BLG-973): unset, as last time in this project.
-  const [land, setLand] = useState<boolean>();
+  const [land, setLand] = useState<ThenPick>();
   const [copy, setCopy] = useState<CopyKind>();
   const [busy, setBusy] = useState(false);
   const [autonomy, setAutonomy] = useState<Autonomy>(DEFAULT_AUTONOMY);
@@ -374,7 +373,7 @@ function HomeComposer({ project }: { project: Project }) {
     }
     // Runs on one of your computers (BLG-788): the plan, worktree or chat is made there and opens at once.
     const named = name.trim();
-    const straight = !turns && (land ?? landChoice(project.id)) ? { land: true } : {};
+    const straight = turns ? {} : thenOpts(land, project);
     const there: WorkToStart = plan
       ? { kind: "plan", input: { goal: message, autonomy } }
       : worktree

@@ -1,6 +1,6 @@
 # Plastic SCM (Unity Version Control) projects
 
-How Beluga works with a project shared on Plastic SCM instead of GitHub (updated 2026-12-06).
+How Beluga works with a project shared on Plastic SCM instead of GitHub (updated 2026-12-08).
 
 > [!TIP]
 > A Plastic project (a folder with `.plastic` and no `.git`) uses Plastic for everything: each task is its own Plastic workspace on a child branch, merges run on the Plastic server, and there is no git anywhere. Git worktrees are an opt-in in Project Settings › General › **Tasks use**. Beluga never asks for a password: it runs `cm` with the login the Plastic client already has.
@@ -10,6 +10,7 @@ How Beluga works with a project shared on Plastic SCM instead of GitHub (updated
 - [Which mode, and why](#which-mode-and-why)
 - [Adding a Plastic project](#adding-a-plastic-project)
 - [A task in Plastic mode](#a-task-in-plastic-mode)
+- [Pending changes mode](#pending-changes-mode)
 - [The board](#the-board)
 - [Plans](#plans)
 - [Code reviews](#code-reviews)
@@ -28,7 +29,7 @@ How Beluga works with a project shared on Plastic SCM instead of GitHub (updated
 
 **Why Plastic by default:** teammates see each task's branch and changesets in the Plastic client as the agent works, merges and code reviews happen where the team already looks, and nothing copies a large Unity workspace into git.
 
-Beluga finds a Plastic-mode project with `isPlasticProject` (`src/workspaces/discovery.ts`): a `.plastic` folder, no `.git`, and not inside Beluga's own folders. The project's main folder is the owner's Plastic workspace. Beluga reads it (`cm status --header`) and updates it after a merge, and never checks in there.
+Beluga finds a Plastic-mode project with `isPlasticProject` (`src/workspaces/discovery.ts`): a `.plastic` folder, no `.git`, and not inside Beluga's own folders. The project's main folder is the owner's Plastic workspace. Beluga reads it (`cm status --header`) and updates it after a merge. It checks in there only when you ask, for a task in [pending changes mode](#pending-changes-mode).
 
 ## Adding a Plastic project
 
@@ -106,6 +107,55 @@ Update from Plastic on the project's home runs `cm update` in the main folder wi
 
 Archive deletes the task's workspace and keeps its branch; it is refused while files are pending. Restore makes the workspace again on the same branch. Delete removes the workspace, and the branch too when it has no changesets.
 
+### Pending changes mode
+
+A task can keep its work on this computer instead: nothing is checked in, no branch is made, and nothing reaches the Plastic server until you check in. The agent's work shows up in your main folder as pending changes, as if you had made them. The code is in `src/workspaces/plastic-pending.ts`; tests: `tests/plastic-pending.test.ts`.
+
+**Picking it.** The new task form's **Then** has three choices for a Plastic project: Its own branch, Straight to `P`, and **Pending changes** ("Put in your main folder as pending changes on `P` each time the agent finishes. Nothing is checked in until you check in"). Project Settings › General › **A task's work** sets the default for new tasks (`projects.setPendingChanges`, kept in your own settings). The default applies to a task started without a pick; it never applies to a plan's task, a task on a picked branch, or one that goes straight to `P`. Open tasks stay as they are.
+
+| Step | What happens |
+|---|---|
+| Making the task | A workspace of its own on `P` itself (`createTask` with `noBranch`): no `cm branch create`. The record has no `branch`, so rename, review, merge and delete can never reach `P`. Code only and instant copy work as for any task. |
+| The agent's turn | It works in its own folder and never checks in. Its prompt says so (`buildPlasticTaskAppend`), and its policy refuses `cm checkin` and `cm ci` with what to do instead (`PLASTIC_PENDING_REASON`). |
+| The turn ends | `landPending` copies the task folder's pending files into the main folder (changed and new files copied, deleted ones deleted, a move as both). `cm status` in the main folder then lists them. No cm command that writes to the server runs. |
+| A later turn | Files change again in the same way. A file the agent changed back is put back in the main folder too (`cm undo` of that file, or the new file deleted), while it is still as Beluga left it. |
+| You check in | In the Plastic client, or the branch control's **Check In…** (`workspaces.checkInPending`, with a comment): one changeset with only the files this task put in the main folder. Your other pending changes stay pending. |
+| Between turns | When you send a message, the task's folder catches up (`settlePending`): after a check-in it starts again from the newest changeset of `P`; else it updates when none of its own files meet incoming ones. |
+
+**Your own changes are never written over.** Beluga keeps, per task, the hash of each file it put in the main folder. Before a landing writes anything, it checks every file. The landing is refused whole, with the files named in the task's chat, when:
+
+| What Beluga finds | What the chat says to do |
+|---|---|
+| The main folder has other content in a file the task changed (your change, or another task's) | Check it in or undo it in Plastic, then Put in the Main Folder again |
+| The main folder is on another branch | Switch it to `P` in Plastic, then Put in the Main Folder again |
+| The file changed on `P` between the two folders' changesets, and the main folder is behind | Update the main folder from Plastic, then Put in the Main Folder again |
+| The same, and the task's folder is behind | Update the task's folder in the Plastic client (it merges them), then Put in the Main Folder again |
+
+**Two tasks in this mode** each have their own folder, so they can run at the same time. Landings into one main folder run one at a time. The second task to change a file the first one put there is refused as above, because Beluga cannot tell another task's change from yours.
+
+**Numbers and the Changes tab** show the task folder's own pending files: only the agent's work, never your other pending changes. The branch control says where that work is:
+
+| State | Means | Steps |
+|---|---|---|
+| N changes | Work in the task's folder that is not in the main folder yet | Put in the Main Folder |
+| Pending in main folder | All of it is in the main folder, not checked in | Check In…, Archive |
+| Checked in | Done | Archive, Delete |
+
+**Done rule.** The task is Done when every file it put in the main folder is no longer pending there and still has the content Beluga put there, and its folder has no other work. Check finds this on its timer, so a check-in in the Plastic client counts. A file you undid instead is not checked in: the task shows it as not in the main folder yet.
+
+| Action | In this mode |
+|---|---|
+| Fork | Works: a new task in the same mode on `P`'s newest changeset, with the pending files copied over |
+| Rewind Here | The conversation goes back; the files stay as they are, and the chat says so ("Beluga has no copy of them from then"). There are no changesets to go back to, and a shelve is kept on the server, so it is not used |
+| Fork from a message | A fork with the files as they are now, and the chat says so |
+| Archive | Works once all its work is in the main folder; else refused with the count. The folder goes, the pending changes stay in the main folder |
+| Delete | Works. The folder goes; what is in the main folder stays. No branch is deleted |
+| Hand off, Continue on another computer, a friend's fork | Refused: "…checks nothing in, so Plastic has nothing to send: check its work in first" |
+| Merge, Request Plastic Review, Straight to `P` | Refused: there is no branch. Start a new task for those |
+| Rename | Only the label changes |
+
+A code-only task works the same way: its folder has no art, the agent changes code, and only those files are copied. The cloak file is never copied.
+
 ## The board
 
 In Tasks › ⋯ › Pipeline… › **Finished tasks**, a Plastic project picks where its finished tasks go (`board.setFinish`):
@@ -171,6 +221,7 @@ Git for a Plastic workspace is kept outside it, in Beluga's folder (`src/workspa
 ## Limits
 
 - Hidden in Plastic mode: Turns in the main folder.
+- Pending changes mode: a file both you and the task changed is never merged by Beluga; it is refused and named. A task's "behind" count is always 0. A landing hashes every pending file, so a task with much pending art lands slowly. Files are matched by name as cm prints them, so a file renamed only by letter case counts as two files. A fork starts from the branch's newest changeset, not the changeset its source is on.
 - History lists changesets as a straight line per branch (no merge links), with no path search and no tags. Start a Worktree Here makes a task under the changeset's branch, at that changeset (`src/workspaces/history-plastic.ts`).
 - A plan leaves its branch and one per task in the Branch Explorer for good (Plastic keeps branches with changesets).
 - A plan's final merge into `P` that conflicts is refused with the files named: bring `P` into the plan's branch in the Plastic client, then merge again.

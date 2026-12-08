@@ -24,6 +24,8 @@ export interface PlasticLine {
   readonly native?: true;
   /** The branch new tasks start from and merge into, when one is set (Project Settings); unset: the main folder's. */
   readonly workedOn?: string;
+  /** New tasks keep their work as pending changes in the main folder, when that is set (Project Settings; plastic-pending.ts). */
+  readonly pendingChanges?: true;
 }
 
 /**
@@ -188,6 +190,13 @@ export interface WorkspaceRecord {
     readonly merged?: number;
     /** A friend's task's branch it started from (Run Here: your agent on their task finds it again). */
     readonly from?: string;
+    /**
+     * Pending changes mode (plastic-pending.ts): the task has no branch of its own (`branch` is unset,
+     * its folder is on `base`), nothing is checked in, and its work is copied into the main folder as
+     * pending changes when a turn ends. `laid`: what Beluga put there, per path, by hash. `checkedIn`:
+     * that work was checked in from the main folder and nothing new was done since.
+     */
+    readonly pendingMode?: { readonly laid: Readonly<Record<string, string>>; readonly checkedIn?: true };
   };
   /**
    * Straight to main: each time its agent's turn ends, its work lands on its base in the main folder

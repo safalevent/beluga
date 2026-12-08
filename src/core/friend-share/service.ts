@@ -956,6 +956,7 @@ export class FriendShares implements FriendSharing {
     // Only someone you let fork it (BLG-1019); secrets only with "Can fork with secrets".
     const fork = this.forkGrant(wsId, from);
     if (!fork) return fail(`${this.state.self?.name ?? 'Its owner'} hasn’t let you fork it: forking needs “Can fork” in their Share sheet`);
+    if (ws.plasticTask?.pendingMode) return fail('This task keeps its work as pending changes on its owner’s computer, with nothing checked in, so it can’t be forked from here');
     if (ws.kind !== 'worktree' || !ws.branch || ws.archived) return fail('Only a worktree can be forked');
     if (ws.plasticTask && (!shareableBranch(ws.branch) || !ws.base || !shareableBranch(ws.base))) return fail(branchWithSpace(ws.branch));
     const id = randomBytes(8).toString('hex');
