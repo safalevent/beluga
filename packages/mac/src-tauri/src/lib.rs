@@ -5,6 +5,7 @@
 //! the menu bar, the tray, notifications, `beluga://` (and the older `klaud://`) links, and
 //! keeping Beluga's daemon running. Everything Beluga does happens in the daemon.
 
+mod clipboard_image;
 mod daemon;
 #[cfg(target_os = "macos")]
 mod drag_inside;
@@ -345,6 +346,7 @@ pub fn run() {
             take_pending_links,
             focus_window,
             export::save_export,
+            clipboard_image::copy_image_data,
             sounds::sound_install,
             sounds::sound_prune,
             sounds::sound_play_system,

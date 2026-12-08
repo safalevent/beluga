@@ -106,7 +106,7 @@ function belugaTool(name: string, input: Readonly<Record<string, unknown>>): Hum
     case 'read_peer_file':
       return both(`Read ${base(str(input.path))} on ${possessive(who)} computer`, `Reading ${base(str(input.path))} on ${possessive(who)} computer`, person ? { person } : {});
     case 'send_chat':
-      return same(`Posted in the chat${str(input.text) ? `: ${firstLine(str(input.text), 60)}` : ''}`);
+      return same(`Posted in the chat${str(input.text ?? input.message) ? `: ${firstLine(str(input.text ?? input.message), 60)}` : ''}`);
     case 'write_report':
       return both(`Wrote the report${str(input.title) ? ` “${clip(str(input.title), 60)}”` : ''}`, 'Writing a report');
     case 'continue_in_worktree':

@@ -156,6 +156,6 @@ export function terminalHookAnswer(hook: Record<string, unknown>, input: Pick<Ag
   if (veto) return verdict('deny', veto);
   const decision = decideTool(tool, toolInput, policy);
   if (decision === 'deny') return verdict('deny', denyReason(tool, toolInput, policy));
-  if (decision === 'secret') return verdict('ask', 'Beluga: this touches a secrets file (.env). Allow it only if you mean to.');
+  if (decision === 'secret') return verdict('ask', 'Beluga: this touches a secrets file (a .env file or a credential store). Allow it only if you mean to.');
   return {};
 }

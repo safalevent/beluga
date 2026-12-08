@@ -198,7 +198,7 @@ function setup(opts: { readonly repo?: GitHubRepo | null; readonly ghReady?: boo
       return w;
     },
   } as unknown as WorkspaceController;
-  const newOpts: Array<{ quiet?: boolean }> = [];
+  const newOpts: Array<{ quiet?: boolean; failed?: (why: string) => void }> = [];
   const board = new Board({ store, dir: null, projectName: (id) => store.getState().projects.find((p) => p.id === id)?.name });
   const work = new BoardWork({
     store,
@@ -309,7 +309,7 @@ describe('handing an issue to Claude', () => {
     expect(task.brief.context).toContain('> Signing in with');
     expect(task.activity.map((a) => a.text)).toEqual(expect.arrayContaining(['made this task from GitHub issue #48', 'asked the agent to investigate #48']));
     expect(out.ws).toBe('w1');
-    expect(newOpts).toEqual([{ quiet: true }]);
+    expect(newOpts).toEqual([{ quiet: true, failed: expect.any(Function) }]);
     expect(asked).toHaveLength(1);
     const [prompt, channel] = asked[0]!;
     expect(channel).toBe('ws:w1');

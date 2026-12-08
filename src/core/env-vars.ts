@@ -56,12 +56,14 @@ export const EnvFile = z.object({
   global: Vars.default({}),
   /** Your own Claude reads and changes .env files without asking, in every project. */
   claudeDotenv: z.boolean().default(false),
+  /** Your own Claude runs commands that name credential files (keys, logins) without asking, in every project. */
+  claudeKeys: z.boolean().default(false),
   /**
    * By project folder. `dotenv`: load the main folder's .env (unset: yes; true: you switched it on
    * yourself, before it was the default, so your Claude gets it too). `claudeDotenv`: your own Claude
-   * reads and changes its .env files without asking.
+   * reads and changes its .env files without asking. `claudeKeys`: it runs commands there that name credential files without asking.
    */
-  projects: z.record(z.string(), z.object({ vars: Vars.default({}), dotenv: z.boolean().optional(), claudeDotenv: z.boolean().default(false), newKeysBack: z.boolean().optional(), exampleSync: z.boolean().optional() })).default({}),
+  projects: z.record(z.string(), z.object({ vars: Vars.default({}), dotenv: z.boolean().optional(), claudeDotenv: z.boolean().default(false), claudeKeys: z.boolean().optional(), newKeysBack: z.boolean().optional(), exampleSync: z.boolean().optional() })).default({}),
   /**
    * By worktree id (BLG-924): its own variables, over the project's, and the names its .env files
    * had when last looked at (`base`), so a key it adds or removes reaches its .env.example (BLG-925).
@@ -84,7 +86,7 @@ export const EnvFile = z.object({
 });
 export type EnvFile = z.infer<typeof EnvFile>;
 
-const EMPTY: EnvFile = { global: {}, claudeDotenv: false, projects: {}, worktrees: {}, endpoints: [], notKeys: [], traces: [], v: 2 };
+const EMPTY: EnvFile = { global: {}, claudeDotenv: false, claudeKeys: false, projects: {}, worktrees: {}, endpoints: [], notKeys: [], traces: [], v: 2 };
 
 /** A file from before .env loaded by default: its "off" was only never switched on, so it's the default now. */
 function upgrade(file: EnvFile): EnvFile {
@@ -212,6 +214,8 @@ export interface EnvScope {
   readonly dotenvFiles?: readonly string[];
   /** Your own Claude reads .env files here without asking (no project: in every project). */
   readonly claudeDotenv: boolean;
+  /** Your own Claude runs commands here that name credential files without asking (no project: in every project). */
+  readonly claudeKeys?: boolean;
   /** The variables a view here would use point at a database (yours and a project's, never a worktree's): Settings shows its Test Connection only then. */
   readonly database?: boolean;
   /** Yours only: names a project's variables or its .env win over, and which (so an edit here isn't a surprise). */
@@ -268,12 +272,15 @@ export interface EnvOverview {
 }
 
 /** Whether your own Claude may read a folder's .env files without asking you (see agent-host.ts). */
+/** What your own Claude may do without asking: read .env files, or run commands that name credential files. */
+export type SecretGrant = 'dotenv' | 'keys';
+
 export interface DotenvAccess {
-  readonly allowed: (dir?: string) => boolean;
+  readonly allowed: (dir?: string, kind?: SecretGrant) => boolean;
   /** The project's name, when the folder is in one of yours ("Always for <project>"). */
   readonly project: (dir?: string) => string | undefined;
   /** You said always: for this folder's project, or everywhere. */
-  readonly allow: (dir: string | undefined, scope: 'project' | 'everywhere') => void;
+  readonly allow: (dir: string | undefined, scope: 'project' | 'everywhere', kind?: SecretGrant) => void;
 }
 
 /** Where something runs: a workspace, a project, or just a folder. */
@@ -373,7 +380,7 @@ export class EnvVars {
 
   /** Your variables (no project), or a project's. */
   get(projectId?: string): EnvScope {
-    if (!projectId) return { vars: toRows(this.data.global), dotenv: false, dotenvKeys: [], claudeDotenv: this.data.claudeDotenv, database: hasDatabase({ ...process.env, ...this.data.global }), overridden: this.overridden() };
+    if (!projectId) return { vars: toRows(this.data.global), dotenv: false, dotenvKeys: [], claudeDotenv: this.data.claudeDotenv, claudeKeys: this.data.claudeKeys, database: hasDatabase({ ...process.env, ...this.data.global }), overridden: this.overridden() };
     const project = this.project(projectId);
     const saved = project ? this.data.projects[project.root] : undefined;
     const dotenvVars = project ? readDotenv(project.root) : {};
@@ -387,6 +394,7 @@ export class EnvVars {
       dotenvVars: toRows(dotenvVars),
       dotenvFiles: project ? dotenvFilesIn(project.root) : [],
       claudeDotenv: saved?.claudeDotenv ?? false,
+      claudeKeys: saved?.claudeKeys === true,
       // As Test Connection looks: the .env counts even when it isn't loaded for shells.
       database: hasDatabase({ ...process.env, ...(project ? this.viewEnv(project.root).vars : this.data.global) }),
       newKeysBack: saved?.newKeysBack !== false,
@@ -644,13 +652,17 @@ export class EnvVars {
     return changed ? { file, added: result.added, removed: result.removed, ...(base ? {} : { caughtUp: true }) } : undefined;
   }
 
-  /** Let your own Claude read .env files without asking (or ask again): in a project, or with none, everywhere. */
-  setClaudeDotenv(projectId: string | undefined, on: boolean): void {
-    if (!projectId) this.data = { ...this.data, claudeDotenv: on };
+  /**
+   * Let your own Claude read .env files (or, with 'keys', run commands that name credential files)
+   * without asking, or ask again: in a project, or with none, everywhere.
+   */
+  setClaudeDotenv(projectId: string | undefined, on: boolean, kind: SecretGrant = 'dotenv'): void {
+    const field = kind === 'keys' ? 'claudeKeys' : 'claudeDotenv';
+    if (!projectId) this.data = { ...this.data, [field]: on };
     else {
       const project = this.project(projectId);
       if (!project) throw new Error('That project is gone');
-      this.data = { ...this.data, projects: this.withProject(project.root, { claudeDotenv: on }) };
+      this.data = { ...this.data, projects: this.withProject(project.root, { [field]: on }) };
     }
     this.save();
   }
@@ -663,16 +675,21 @@ export class EnvVars {
     if (next.dotenv === undefined || ('dotenv' in change && change.dotenv === undefined)) delete next.dotenv;
     if (next.newKeysBack !== false) delete next.newKeysBack;
     if (next.exampleSync !== false) delete next.exampleSync;
-    return Object.keys(next.vars).length || next.dotenv !== undefined || next.claudeDotenv || next.newKeysBack === false || next.exampleSync === false ? { ...others, [root]: next } : others;
+    if (!next.claudeKeys) delete next.claudeKeys;
+    return Object.keys(next.vars).length || next.dotenv !== undefined || next.claudeDotenv || next.claudeKeys || next.newKeysBack === false || next.exampleSync === false ? { ...others, [root]: next } : others;
   }
 
   readonly dotenvAccess: DotenvAccess = {
-    allowed: (dir) => this.data.claudeDotenv || Boolean(dir && this.data.projects[this.placeOf({ dir }).project?.root ?? '']?.claudeDotenv),
+    allowed: (dir, kind = 'dotenv') => {
+      const field = kind === 'keys' ? 'claudeKeys' : 'claudeDotenv';
+      return this.data[field] === true || Boolean(dir && this.data.projects[this.placeOf({ dir }).project?.root ?? '']?.[field]);
+    },
     project: (dir) => (dir ? this.placeOf({ dir }).project?.name : undefined),
-    allow: (dir, scope) => {
+    allow: (dir, scope, kind = 'dotenv') => {
+      const field = kind === 'keys' ? 'claudeKeys' : 'claudeDotenv';
       const project = dir ? this.placeOf({ dir }).project : undefined;
-      if (scope === 'everywhere') this.data = { ...this.data, claudeDotenv: true };
-      else if (project) this.data = { ...this.data, projects: this.withProject(project.root, { claudeDotenv: true }) };
+      if (scope === 'everywhere') this.data = { ...this.data, [field]: true };
+      else if (project) this.data = { ...this.data, projects: this.withProject(project.root, { [field]: true }) };
       else return;
       this.save();
     },

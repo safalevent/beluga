@@ -19,6 +19,7 @@ import { FileFetcher, mergeFiles, wantedFiles } from './transfer.js';
 import { Courier, type MeshPort, type RoomPort, type Via } from './transport.js';
 import { type Feature, cannotTake, featureForTask, shortVersion } from '../../net/mesh/features.js';
 import { THIS_COMPUTER, YOUR_COMPUTER } from '../../shared/assistant.js';
+import { failureText } from '../../shared/run-failure.js';
 
 /**
  * The gateway: tasks between Claudes. Your Claude (or you) asks a friend's Claude to do
@@ -980,7 +981,8 @@ export class Gateway {
       state: msg.status,
       result: {
         status: msg.status,
-        summary: msg.summary,
+        // An older friend's Beluga still sends a failed run's facts after the marker.
+        summary: failureText(msg.summary),
         files,
         log: msg.log,
         ...(msg.data !== undefined ? { data: msg.data } : {}),

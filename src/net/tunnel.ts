@@ -187,13 +187,22 @@ export function watchTunnel(publicUrl: string, onDead: () => void, opts: WatchOp
 }
 
 /**
+ * Where a downloaded cloudflared goes. Windows needs the .exe: spawn() can't run a file without
+ * it, so the relay never started there (ENOENT, BLG-1190).
+ */
+export function managedCloudflaredPath(home: string, platform: NodeJS.Platform = process.platform): string {
+  const join = platform === 'win32' ? path.win32.join : path.join;
+  return join(home, 'bin', platform === 'win32' ? 'cloudflared.exe' : 'cloudflared');
+}
+
+/**
  * The cloudflared binary npm installed, or else one downloaded on first use. The Mac app doesn't
  * bundle it (BLG-383) and can't write inside itself, so that one goes to ~/.beluga/bin.
  */
 async function managedCloudflared(onProgress: (msg: string) => void): Promise<string> {
   const pkg = await import('cloudflared');
   if (existsSync(pkg.bin)) return pkg.bin;
-  const bin = path.join(belugaHome(), 'bin', 'cloudflared');
+  const bin = managedCloudflaredPath(belugaHome());
   if (existsSync(bin)) return bin;
   onProgress('Downloading Cloudflare tunnel helper (one-time)…');
   mkdirSync(path.dirname(bin), { recursive: true });

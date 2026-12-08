@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { deriveKeys, generateSecret } from '../src/net/crypto.js';
 import { startHub, type Hub } from '../src/net/hub.js';
-import { CLOUDFLARE_URL, NGROK_URL, closeAllTunnels, openTunnel, waitUntilReachable, watchTunnel } from '../src/net/tunnel.js';
+import { CLOUDFLARE_URL, NGROK_URL, closeAllTunnels, managedCloudflaredPath, openTunnel, waitUntilReachable, watchTunnel } from '../src/net/tunnel.js';
 
 let hub: Hub | undefined;
 afterEach(async () => {
@@ -17,6 +17,12 @@ describe('tunnel helpers', () => {
 
   it('gives up on unreachable URLs', async () => {
     expect(await waitUntilReachable('http://127.0.0.1:1', 200, 50)).toBe(false);
+  });
+
+  it('saves a downloaded cloudflared as an .exe on Windows, so spawn() can run it (BLG-1190)', () => {
+    expect(managedCloudflaredPath('C:\\Users\\safal\\.beluga', 'win32')).toBe('C:\\Users\\safal\\.beluga\\bin\\cloudflared.exe');
+    expect(managedCloudflaredPath('/Users/kayra/.beluga', 'darwin')).toBe('/Users/kayra/.beluga/bin/cloudflared');
+    expect(managedCloudflaredPath('/home/kayra/.beluga', 'linux')).toBe('/home/kayra/.beluga/bin/cloudflared');
   });
 
   it('picks the quick-tunnel URL, not cloudflared API error hosts', () => {

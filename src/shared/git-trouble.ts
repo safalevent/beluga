@@ -25,15 +25,17 @@ export type GitTroubleKind =
   /** The project has no GitHub remote to push to. */
   | 'no_remote'
   /** GitHub couldn't be reached at all. */
-  | 'offline';
+  | 'offline'
+  /** Something Beluga has no card for (a hook in the project, a repository rule…): Claude can look at it (BLG-1222). */
+  | 'other';
 
 /**
  * A fix the card offers. `push_https`: this one push over HTTPS with gh's login (the remote stays
  * as it is). `use_https`: switch the project's origin to HTTPS for good (asked first). `install_gh`,
  * `gh_login`, `add_ssh_key`, `check_host`: run in Beluga's terminal, so you see it. `retry`: try again.
- * `link`: a page that explains it.
+ * `link`: a page that explains it. `ask_claude`: the worktree's Claude finds the cause, fixes it and does the step again.
  */
-export type GitFixId = 'push_https' | 'use_https' | 'install_gh' | 'gh_login' | 'add_ssh_key' | 'check_host' | 'retry' | 'link';
+export type GitFixId = 'push_https' | 'use_https' | 'install_gh' | 'gh_login' | 'add_ssh_key' | 'check_host' | 'retry' | 'link' | 'ask_claude';
 
 export interface GitFix {
   readonly id: GitFixId;
@@ -238,6 +240,37 @@ export function explainGitTrouble(raw: string, setup: GitSetup = { gh: 'unknown'
     case 'offline':
       return out(`Couldn’t reach ${host === 'github.com' ? 'GitHub' : host}`, ssh ? `${upFirst(THIS_COMPUTER)} couldn’t connect. Check your internet connection. Some networks also block SSH: HTTPS usually still works there.` : `${upFirst(THIS_COMPUTER)} couldn’t connect. Check your internet connection, then try again.`, [retry, setup.gh === 'ok' ? pushHttps : undefined]);
   }
+}
+
+/** How much of the reason the card's sentence quotes (all of it is under Details). */
+const REASON_CHARS = 240;
+
+/** A hook in the project (pre-commit, pre-push…) stopped it, in git's or the hook's own words. */
+const HOOK = /\bhook\b|Push blocked|husky|lefthook|pre-commit|pre-push/i;
+
+/**
+ * Any other error from a GitHub step as a card (BLG-1222): `what` failed, the reason in its own
+ * words, and the main action hands it to the worktree's Claude, which finds the cause, fixes it
+ * and does the step again. Undefined when there are no words to go on.
+ */
+export function otherGitTrouble(raw: string, what: string, agent: string): GitTrouble | undefined {
+  const text = raw.trim();
+  if (!text) return undefined;
+  const line = (text.split('\n').find((l) => l.trim()) ?? text).trim().replace(/^(fatal|error|remote): /i, '').replace(/[.!]+$/, '');
+  const said = line.length > REASON_CHARS ? `${line.slice(0, REASON_CHARS - 1)}…` : line;
+  const explain = HOOK.test(text)
+    ? `A check in this project (a git hook) stopped it: “${said}”. ${agent} can find out what the check needs, fix it and try again.`
+    : `It said: “${said}”. ${agent} can find out what went wrong, fix it and try again.`;
+  return {
+    kind: 'other',
+    title: what,
+    explain,
+    fixes: [
+      { id: 'ask_claude', label: `Ask ${agent} to Fix It`, detail: `${agent} reads the error in this worktree, fixes what it can and tries again. It asks you before anything it can’t undo.` },
+      retry,
+    ],
+    raw: text,
+  };
 }
 
 /** The card in one line, for a toast or the phone: "GitHub didn’t accept this Mac’s SSH key. Fix it on your Mac." */

@@ -4,6 +4,7 @@ import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { confineSearch, decideTool, isYourRun, limitSearchScanForTest, scanSearch, writesCode } from '../src/agent/policy.js';
 import { attachmentsDir } from '../src/core/attachments.js';
+import { belugaHome } from '../src/core/home.js';
 
 const ctx = { cwd: '/work/proj', roots: ['/work/proj', '/work/docs'], autoEdit: false };
 const rw = { ...ctx, autoEdit: true };
@@ -120,7 +121,7 @@ describe('decideTool', () => {
     expect(decideTool('Grep', { pattern: 'KEY', glob: '.env*' }, ctx)).toBe('deny');
   });
 
-  it("asks you about a .env file when it's your own Claude, and still refuses other credentials", () => {
+  it("asks you about a .env file or a command naming credentials when it's your own Claude, and still refuses key files", () => {
     const own = { ...rw, dotenv: true };
     for (const [tool, input] of [
       ['Read', { file_path: '.env' }],
@@ -138,7 +139,16 @@ describe('decideTool', () => {
     expect(decideTool('Read', { file_path: '/Users/me/.ssh/id_rsa' }, own)).toBe('deny');
     expect(decideTool('Read', { file_path: '/Users/me/.aws/.env' }, own)).toBe('deny');
     expect(decideTool('Grep', { path: '/Users/me/.ssh', glob: '.env' }, own)).toBe('deny');
-    expect(decideTool('Bash', { command: 'cat .env ~/.ssh/id_rsa' }, own)).toBe('deny');
+    // A command that reads a credential store asks you too; a friend's is refused.
+    expect(decideTool('Bash', { command: 'cat .env ~/.ssh/id_rsa' }, own)).toBe('secret');
+    expect(decideTool('Bash', { command: 'cat ~/.npmrc' }, own)).toBe('secret');
+    expect(decideTool('Bash', { command: 'cat ~/.npmrc' }, rw)).toBe('deny');
+    // A search whose pattern only names one reads no secret: it's an ordinary command, for anyone.
+    expect(decideTool('Bash', { command: 'git grep -n -iE "known_hosts|\\.npmrc|config/gh" -- src' }, own)).toBe('ask');
+    expect(decideTool('Bash', { command: 'git grep -n -iE "known_hosts|\\.npmrc|config/gh" -- src' }, rw)).toBe('ask');
+    // Beluga's own files stay refused, to your own Claude too.
+    expect(decideTool('Bash', { command: 'cat ~/.beluga/daemon.json' }, own)).toBe('deny');
+    expect(decideTool('Bash', { command: 'cat ~/.ssh/id_rsa ~/.beluga/daemon.json' }, own)).toBe('deny');
     // Edits outside your folders are still refused, .env or not.
     expect(decideTool('Write', { file_path: '/tmp/.env' }, own)).toBe('deny');
     // Sending one, or running it on a friend's computer, never.
@@ -377,5 +387,35 @@ describe('an image you attached (an answer to a question links it)', () => {
     expect(decideTool('Write', { file_path: path.join(dir, 'shot.png') }, own)).toBe('deny');
     expect(decideTool('Write', { file_path: path.join(dir, 'room', 'new.png') }, own)).toBe('deny');
     expect(decideTool('mcp__beluga__send_file', { path: path.join(dir, 'shot.png') }, own)).toBe('deny');
+  });
+});
+
+/** Ratel B1: plan runs read the screenshots attached to their tasks (~/.beluga/proof/<task>/…). */
+describe("a task's proof image (Beluga keeps a copy in ~/.beluga/proof)", () => {
+  const dir = path.join(belugaHome(), 'proof', 'i_task1');
+  mkdirSync(path.join(dir, 'deeper'), { recursive: true });
+  for (const f of ['p1-shot.png', 'p2-log.txt', path.join('deeper', 'x.png')]) writeFileSync(path.join(dir, f), 'x');
+  const own = { cwd: '/work/proj', roots: ['/work/proj'], autoEdit: false, scope: 'full' as const, dotenv: true, yourRun: true };
+  const friend = { cwd: '/work/proj', roots: ['/work/proj'], autoEdit: false, scope: 'full' as const };
+
+  it('your own run (a plan, a task) reads it', () => {
+    expect(decideTool('Read', { file_path: path.join(dir, 'p1-shot.png') }, own)).toBe('allow');
+  });
+
+  it("only an image in one task's folder, only for your run", () => {
+    expect(decideTool('Read', { file_path: path.join(dir, 'p1-shot.png') }, friend)).toBe('deny');
+    expect(decideTool('Read', { file_path: path.join(dir, 'p2-log.txt') }, own)).toBe('deny');
+    expect(decideTool('Read', { file_path: path.join(dir, 'deeper', 'x.png') }, own)).toBe('deny');
+    expect(decideTool('Read', { file_path: `${dir}/../../identity.png` }, own)).toBe('deny');
+    expect(decideTool('LS', { path: dir }, own)).toBe('deny');
+    expect(decideTool('Write', { file_path: path.join(dir, 'p1-shot.png') }, own)).toBe('deny');
+  });
+
+  it.skipIf(process.platform === 'win32')('a link named like an image is judged where it really points', () => {
+    const out = path.join(dir, 'p3-linked.png');
+    rmSync(out, { force: true });
+    writeFileSync(path.join(belugaHome(), 'daemon.json'), '{}');
+    symlinkSync(path.join(belugaHome(), 'daemon.json'), out);
+    expect(decideTool('Read', { file_path: out }, own)).toBe('deny');
   });
 });

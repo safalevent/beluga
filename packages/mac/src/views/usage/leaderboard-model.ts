@@ -2,7 +2,8 @@ import { BOARD_METRICS, type BoardMetric, type BoardPerson, type BoardRange, typ
 
 /**
  * The leaderboard's sums (BLG-904): each person's three numbers over a range, who leads each one
- * and by how much, and points for the podium: up to 100 a number, against whoever did the most.
+ * and by how much, and points for the podium: fixed points per unit of work (BLG-1220), so your
+ * points come from your work only.
  */
 
 /** How each number is said: its name, and the words for "bob wrote 2× as much as you". */
@@ -20,8 +21,23 @@ export const BOARD_WORDS: Readonly<Record<BoardMetric, BoardWords>> = {
   agentMs: { label: 'Agent hours', verb: 'kept agents working', as: 'as long as' },
 };
 
-/** Points a number gives at most (the leader's). */
-export const POINTS_EACH = 100;
+/** `points` for every `per` of a number. */
+export interface PointRule {
+  readonly per: number;
+  readonly points: number;
+}
+
+/**
+ * Points for work, the same for everyone and with no limit, so a friend doing more never lowers
+ * your points: it can only pass you. Set so each number gives about a third of all points across
+ * a real board: 1 point per 250 prompt characters, 10 per merged pull request, 1 per 20 minutes
+ * of agent time.
+ */
+export const POINT_RULES: Readonly<Record<BoardMetric, PointRule>> = {
+  chars: { per: 250, points: 1 },
+  prs: { per: 1, points: 10 },
+  agentMs: { per: 20 * 60_000, points: 1 },
+};
 
 export interface BoardRow {
   readonly person: BoardPerson;
@@ -67,13 +83,18 @@ function placed<T extends { readonly points: number }>(rows: readonly T[]): Arra
   return sorted.map((r) => ({ ...r, place: sorted.findIndex((x) => Math.round(x.points) === Math.round(r.points)) + 1 }));
 }
 
-/** Everyone on the board over `range`, with points and places. */
+/** Points per number for someone's totals, at POINT_RULES. */
+export function pointsOf(totals: BoardTotals): BoardTotals {
+  const of = (m: BoardMetric): number => (totals[m] * POINT_RULES[m].points) / POINT_RULES[m].per;
+  return { chars: of('chars'), prs: of('prs'), agentMs: of('agentMs') };
+}
+
+/** Everyone on the board over `range`, with points and places. Your points depend on your work only. */
 export function boardRows(view: LeaderboardView, range: BoardRange, now: number): BoardRow[] {
-  const sums = view.people.map((person) => ({ person, totals: boardTotals(person.days, range, now), waiting: !person.days }));
-  const max = Object.fromEntries(BOARD_METRICS.map((m) => [m, Math.max(0, ...sums.map((s) => s.totals[m]))])) as Record<BoardMetric, number>;
-  const scored = sums.map((s) => {
-    const parts = Object.fromEntries(BOARD_METRICS.map((m) => [m, max[m] ? (s.totals[m] / max[m]) * POINTS_EACH : 0])) as Record<BoardMetric, number>;
-    return { ...s, parts, points: parts.chars + parts.prs + parts.agentMs };
+  const scored = view.people.map((person) => {
+    const totals = boardTotals(person.days, range, now);
+    const parts = pointsOf(totals);
+    return { person, totals, waiting: !person.days, parts, points: parts.chars + parts.prs + parts.agentMs };
   });
   return placed(scored);
 }

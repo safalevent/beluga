@@ -54,7 +54,7 @@ export function createDashboardToolDefs(d: DashboardTools) {
           tool(
             'sentinel_measure',
             'Keep a number this sentinel run found ("the channel has 1,204 subscribers"): its name (subscribers), the value, and its unit (count, currency:USD, percent, ms, bytes, plain). The run’s Keep the numbers step keeps it with the run’s time; it shows on the sentinel’s page and dashboards, compared with the past. Only real numbers you looked up, never a guess.',
-            { name: z.string().min(1).max(60), value: z.union([z.number(), z.string().max(40)]), unit: z.string().max(20).optional(), label: z.string().max(80).optional() },
+            { name: z.string().min(1).max(60), value: z.union([z.number(), z.string().max(40, 'value is one number (a JSON number, or text up to 40 characters like "1,204" or "$3.20"); put words in label')]), unit: z.string().max(20).optional(), label: z.string().max(80).optional() },
             (a) => guarded(() => measure(a.name, a.value, a.unit, a.label)),
           ),
         ]

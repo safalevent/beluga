@@ -382,7 +382,7 @@ export const HANDLERS = {
   // The values go back only to the screen that asked (Settings), never into the shared state.
   'env.get': (s, projectId) => s.env.get(projectId),
   'env.set': (s, projectId, rows, dotenv) => s.env.set(projectId, rows, dotenv),
-  'env.claudeDotenv': (s, projectId, on) => s.env.setClaudeDotenv(projectId, on),
+  'env.claudeDotenv': (s, projectId, on, kind) => s.env.setClaudeDotenv(projectId, on, kind),
   'env.testDatabase': (s, projectId) => testDatabase(s.env.viewEnvOf(projectId)),
   'env.importDotenv': (s, projectId) => s.env.importDotenv(projectId),
   'env.newKeysBack': (s, projectId, on) => s.env.setNewKeysBack(projectId, on),
