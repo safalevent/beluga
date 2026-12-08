@@ -265,6 +265,67 @@ describe('a Plastic task in pending changes mode', () => {
     expect((await t.mgr.createWorktree(t.id, 'Two', undefined, { pendingMode: false })).branch).toBe('/main/beluga-two');
     expect((await t.mgr.createWorktree(t.id, 'Three', undefined, { landOnBase: true })).branch).toBe('/main/beluga-three');
   });
+
+  it('starts with the main folder’s pending changes, which stay the owner’s: never counted, landed or taken back as the task’s work', async () => {
+    const t = await project();
+    const mine = 'class Main { /* mine */ }\n';
+    writeFileSync(path.join(t.root, 'Main.cs'), mine);
+    writeFileSync(path.join(t.root, 'Notes.txt'), 'mine\n');
+    writeFileSync(path.join(t.root, '.env'), 'KEY=1\n');
+    t.pending.set(t.root, [['CH', 'Main.cs'], ['PR', 'Notes.txt'], ['PR', '.env']]);
+    const ws = await t.mgr.createWorktree(t.id, 'Jump higher', undefined, { pendingMode: true });
+    expect(readFileSync(path.join(ws.path, 'Main.cs'), 'utf8')).toBe(mine);
+    expect(readFileSync(path.join(ws.path, 'Notes.txt'), 'utf8')).toBe('mine\n');
+    // Never a secret.
+    expect(existsSync(path.join(ws.path, '.env'))).toBe(false);
+
+    // cm status in the task's folder lists them, and they are not the task's work.
+    t.pending.set(ws.path, [['CH', 'Main.cs'], ['PR', 'Notes.txt']]);
+    await t.mgr.checkPlastic(t.id);
+    await t.mgr.refresh();
+    expect(t.live(ws.id).status).toMatchObject({ changed: 0, pendingMode: { waiting: 0, inMain: 0 } });
+    expect((await t.mgr.review(ws.id)).files).toEqual([]);
+
+    // The agent builds on the owner's version: that goes over it, and is the task's work from there on.
+    writeFileSync(path.join(ws.path, 'Enemy.cs'), readFileSync(path.join(t.root, 'Enemy.cs')));
+    t.agentWrites(ws.path, 'Main.cs', 'class Main { /* mine */ void Jump() {} }\n');
+    expect(await t.mgr.land(ws.id, 'unused')).toEqual({ ok: true, landed: 1, pending: true });
+    expect(readFileSync(path.join(t.root, 'Main.cs'), 'utf8')).toContain('Jump');
+    expect(Object.keys(t.live(ws.id).plasticTask!.pendingMode!.laid)).toEqual(['Main.cs']);
+
+    // The agent takes its change back: the main folder has the owner's version again, never Plastic's.
+    t.agentWrites(ws.path, 'Main.cs', mine);
+    expect(await t.mgr.land(ws.id, 'unused')).toMatchObject({ ok: true, landed: 1 });
+    expect(readFileSync(path.join(t.root, 'Main.cs'), 'utf8')).toBe(mine);
+    expect(t.live(ws.id).plasticTask!.pendingMode!.laid).toEqual({});
+    expect(t.calls.some((c) => c.cwd === t.root && c.args[0] === 'undo')).toBe(false);
+    expect(toServer(t.calls)).toEqual([]);
+  });
+
+  it('leaves behind a pending file that changed on the branch since the main folder’s changeset, and gets them again after a check-in', async () => {
+    const t = await project();
+    writeFileSync(path.join(t.root, 'Main.cs'), 'class Main { /* mine */ }\n');
+    writeFileSync(path.join(t.root, 'Notes.txt'), 'mine\n');
+    t.pending.set(t.root, [['CH', 'Main.cs'], ['PR', 'Notes.txt']]);
+    // The main folder is behind: a teammate changed Main.cs since.
+    t.server.head = 9;
+    t.at.set(t.root, 7);
+    t.diffs.set('cs:7 cs:9', ['/Main.cs']);
+    const ws = await t.mgr.createWorktree(t.id, 'Jump higher', undefined, { pendingMode: true });
+    expect(Object.keys(ws.plasticTask!.pendingMode!.came!)).toEqual(['Notes.txt']);
+    expect(existsSync(path.join(ws.path, 'Main.cs'))).toBe(false);
+
+    // Its own work is checked in: the folder starts again, with what is pending in the main folder now.
+    t.at.set(t.root, 9);
+    t.pending.set(t.root, [['PR', 'Notes.txt']]);
+    writeFileSync(path.join(t.root, 'Notes.txt'), 'mine, later\n');
+    t.agentWrites(ws.path, 'Enemy.cs', 'class Enemy { int hp; }\n');
+    await t.mgr.land(ws.id, 'unused');
+    t.pending.set(t.root, [['PR', 'Notes.txt'], ['CH', 'Enemy.cs']]);
+    expect(await t.mgr.checkInPending(ws.id, 'Enemy hp')).toMatchObject({ checkedIn: ['Enemy.cs'] });
+    expect(readFileSync(path.join(ws.path, 'Notes.txt'), 'utf8')).toBe('mine, later\n');
+    expect(Object.keys(t.live(ws.id).plasticTask!.pendingMode!.came!)).toEqual(['Notes.txt']);
+  });
 });
 
 describe('the agent in pending changes mode', () => {
