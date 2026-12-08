@@ -12,6 +12,7 @@ import type { ExternalToolDef, Resolved } from '../mcp-tools.js';
 import { type Run, adapt, call } from './adapt.js';
 import { PICK_SHAPE, pickOf } from './control.js';
 import { DATA_NOTICE, chatInScope, untrusted } from './read.js';
+import { plasticTools } from './plastic.js';
 import { THIS_COMPUTER } from '../../../shared/assistant.js';
 import { MAIN_CHECKIN_MAX } from '../../../workspaces/plastic-tasks.js';
 
@@ -68,7 +69,7 @@ export function workspaceTools(reads: ChatRead, port: WorkspacePort, control: Ch
   return [
     {
       name: 'list_work',
-      description: 'The projects this agent reaches, with their worktrees and chats: id, title, branch, status (idle, running or archived).',
+      description: 'The projects this agent reaches, with their worktrees and chats: id, title, branch, status (idle, running or archived). scm says plastic for a Plastic project: its tasks are Plastic workspaces, and its tools start with plastic_.',
       inputSchema: {},
       resolve: () => nothing,
       run: (_args, grant) => ({
@@ -76,13 +77,14 @@ export function workspaceTools(reads: ChatRead, port: WorkspacePort, control: Ch
         projects: reads.projects().filter((p) => has(grant, p.id)).map((p) => ({
           id: p.id,
           name: p.name,
+          ...(port.plastic.projectOf(p.id) ? { scm: 'plastic' } : {}),
           work: reads.chats().filter((c) => c.projectId === p.id && chatInScope(c, grant)).map((c) => ({ id: c.id, title: untrusted(c.title, NAME_MAX), status: c.status, ...(c.branch ? { branch: c.branch } : {}) })),
         })),
       }),
     },
     {
       name: 'start_worktree',
-      description: 'Start a new worktree in a project, a branch and folder of its own, with an agent working on your message as this agent. The result acknowledges the start: use beluga_chat_wait for how it ends.',
+      description: 'Start a new worktree in a project, a branch and folder of its own, with an agent working on your message as this agent. In a Plastic project it is a task: its own Plastic branch and workspace, checked in each turn, and baseRef is a Plastic branch. The result acknowledges the start: use beluga_chat_wait for how it ends.',
       inputSchema: {
         project: z.string().max(200),
         message: z.string().min(1).max(MESSAGE_MAX).describe('The first message: the task, complete and self-contained.'),
@@ -104,7 +106,7 @@ export function workspaceTools(reads: ChatRead, port: WorkspacePort, control: Ch
     },
     {
       name: 'start_task',
-      description: 'Start a task from the board: a worktree of its own, with an agent carrying it through as this agent. The result acknowledges the start: use beluga_chat_wait for how it ends.',
+      description: 'Start a task from the board: a worktree of its own (in a Plastic project: its own Plastic branch and workspace), with an agent carrying it through as this agent. The result acknowledges the start: use beluga_chat_wait for how it ends.',
       inputSchema: {
         key: z.string().min(2).max(40).describe('The task\'s key, like BOB-12.'),
         checkinPaths: z.array(z.string().min(1).max(500)).max(MAIN_CHECKIN_MAX).optional().describe('Plastic projects only: paths in the main folder (relative to it, like a board\'s card files) to check in first, only those, so the task\'s branch starts from them and the update after its merge doesn\'t stop on them. Other changes there stay as they are.'),
@@ -138,7 +140,7 @@ export function workspaceTools(reads: ChatRead, port: WorkspacePort, control: Ch
     },
     {
       name: 'archive_worktree',
-      description: 'Archive a worktree or a chat: its branch, conversation and uncommitted work are kept, and restore_worktree brings it back. A main folder is never archived. A person is asked, at Full once per project if they choose Always. An agent working there stops.',
+      description: 'Archive a worktree or a chat: its branch, conversation and work not yet committed (in a git project) are kept, and restore_worktree brings it back. A main folder is never archived. A person is asked, at Full once per project if they choose Always. An agent working there stops.',
       inputSchema: { worktree: z.string().max(300).describe('Its id, from list_work.') },
       resolve: (args, grant) => worktreeTarget(args.worktree, grant, 'open'),
       run: async (args) => {
@@ -158,15 +160,21 @@ export function workspaceTools(reads: ChatRead, port: WorkspacePort, control: Ch
     },
     {
       name: 'merge_worktree',
-      description: 'Merge a worktree\'s branch into its project\'s main folder. A person is asked, at Full once per project if they choose Always. The result says merged, or why not: dirty, conflict or wrong_branch. On Plastic, mainFolder says what the main folder did after the merge: updated, up_to_date, skipped or failed, with a message.',
+      description: 'Merge a worktree\'s branch into its project\'s main folder. A Plastic task merges on the Plastic server, into the branch it began from, and is refused while it has pending files: plastic_checkin or plastic_land first. A person is asked, at Full once per project if they choose Always. The result says merged, or why not: dirty, conflict or wrong_branch. On Plastic, mainFolder says what the main folder did after the merge: updated, up_to_date, skipped or failed, with a message.',
       inputSchema: { worktree: z.string().max(300).describe('Its id, from list_work.') },
       resolve: (args, grant) => worktreeTarget(args.worktree, grant, 'open', true),
       run: async (args) => {
+        // A Plastic task with pending files: said here, with the tools that check them in (the app says it in a toast).
+        if (port.plastic.projectOf(String(args.worktree))) {
+          const { pendingCount } = (await port.plastic.status(String(args.worktree))) as { pendingCount: number };
+          if (pendingCount) throw new ToolRefusal('invalid_request', `This task has ${pendingCount === 1 ? 'a pending file' : `${pendingCount} pending files`}, not checked in. Use plastic_checkin for them, or plastic_land to check in everything and merge.`);
+        }
         const result = await port.merge(String(args.worktree));
         if (!result) throw new Error('Beluga could not merge it.');
         return result;
       },
     },
+    ...plasticTools(reads, port),
     ...adapt(macDefs, runMac, [
       { name: 'screenshot', resolve: () => ({ ...nothing, detail: `It can show other apps on ${THIS_COMPUTER}.` }) },
       { name: 'device_info', resolve: () => nothing },

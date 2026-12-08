@@ -1738,7 +1738,8 @@ export class WorkspaceManager {
    */
   async markMerged(id: string): Promise<void> {
     const ws = this.find(id);
-    const head = ws ? (await g.tryGit(ws.path, ['rev-parse', 'HEAD']))?.trim() : undefined;
+    // A Plastic task has no git: its merged changeset is on its own record (plasticTask.merged).
+    const head = ws && !ws.plasticTask ? (await g.tryGit(ws.path, ['rev-parse', 'HEAD']))?.trim() : undefined;
     if (head) this.setMergedHead(id, head);
   }
 

@@ -234,6 +234,53 @@ What the app keeps for you also has a tool, with a card each time at every level
 
 These stay refused at every level: answering an approval, reading or changing a grant, and secret values. An agent at Full has what you have on this Mac. Give Full only to an agent that you trust as you trust yourself.
 
+## Plastic projects
+
+A Plastic project is a folder with `.plastic` and no `.git`, whose tasks use Plastic ([plastic.md](plastic.md)). `list_work` marks it with `scm: "plastic"`. An agent does a task's whole flow there with the tools below. None of them runs git or needs a `.git` folder, and each answers in Plastic's words: branch, changeset, check in, pending.
+
+| Tool | What it does in a Plastic project |
+| --- | --- |
+| `list_work` | Lists the project with `scm: "plastic"`, and its tasks with their Plastic branch. |
+| `start_task` | Starts a board task: a Plastic workspace on a child branch of the branch tasks start from, with an agent that checks in each turn. `checkinPaths` checks in main-folder files first (see above). |
+| `start_worktree` | The same for a message of yours. `baseRef` is a Plastic branch. |
+| `plastic_task_at` | Makes a task at a changeset, under that changeset's branch. No agent runs. |
+| `plastic_status` | Asks Plastic now. A project: the branch and changeset of its main folder, whether newer changesets wait (`behind`), the branch tasks start from, and the pending files. A task: its branch, the branch it merges into, `changesetsAhead`, `changesetsBehind`, `merged`, and the pending files. |
+| `plastic_changes` | A task's changesets and its files, checked in and pending. With `file`: that file's diff. |
+| `plastic_changesets` | A page of changesets of a project or a task: number, owner, date, comment. |
+| `plastic_changeset` | One changeset with its files and diffs. |
+| `plastic_merge_preview` | Before a merge: the branch it goes into, its changesets and files, the pending count, and the files that would conflict. |
+| `plastic_checkin` | Checks in only the pending paths you name. A task: on its own branch. A project: in its main folder. |
+| `merge_worktree` | Merges the task's branch into the branch it began from, on the Plastic server. `mainFolder` says if the main folder then updated. It is refused while the task has pending files. |
+| `plastic_land` | Checks in everything pending in the task, then merges its branch on the server. |
+| `plastic_update_main` | Updates the main folder to the newest changeset of its branch. Your pending changes stay. |
+| `archive_worktree` | Deletes the task's workspace and keeps its branch on the server. |
+| `restore_worktree` | Makes the workspace again on the same branch. |
+
+The other tools work as in any project: the chat tools, the board tools, the file tools, `chat_fork`, `project_branches` (the server's branches) and `worktree_info`.
+
+**Cards.** A check-in and a merge reach the Plastic server, so teammates see them. `plastic_checkin`, `plastic_land` and `merge_worktree` ask you with a card at every level, Full too. The card of `plastic_checkin` lists the paths, and only those paths go in. An Always on these cards holds for that project until Beluga quits. The read tools and `plastic_update_main` follow the level, as the git tools do.
+
+**The tools named for git are refused in a Plastic project.** The refusal is `invalid_request`, and its message names the tool to use:
+
+| Refused | Use |
+| --- | --- |
+| `worktree_commit` | `plastic_checkin` |
+| `git_fetch`, `git_fetch_if_stale` | `plastic_status` |
+| `git_update_main`, `git_stash_and_update`, `git_move_and_update`, `git_switch_to_default`, `git_ask_agent` | `plastic_update_main` (check in a file that is in the way with `plastic_checkin`) |
+| `git_push_main` | Nothing to push: a check-in is on the server. `plastic_checkin` for what is pending |
+| `git_log`, `git_commit_show` | `plastic_changesets`, `plastic_changeset` |
+| `git_merge_preview` | `plastic_merge_preview` |
+| `git_filters` | `project_branches` |
+| `git_worktree_at` | `plastic_task_at` |
+| `pr_merge_to_base`, `pr_quick` | `plastic_land` |
+| The other `pr_*`, `git_*`, `ci_*` and `issue_*` tools | `merge_worktree` and `plastic_status`: the project is not on GitHub |
+
+A `plastic_*` tool on a git project is refused the same way, with the git tool's name. No tool was removed or renamed: in a git project each one works as before. A Plastic project that uses Git worktrees (Project Settings › Tasks use) is a git project here, and takes the git tools.
+
+**Why two sets.** A tool with a neutral name (`start_task`, `merge_worktree`, `list_work`) answers for both kinds of project. A tool whose name or result is git's (`git_log` answers in commits and hashes) has a `plastic_*` twin. One tool that changes its words by project would still be named for git.
+
+**Pending changes mode** (work lands in the main folder and nothing is checked in, B2-55) is in the app ([plastic.md](plastic.md#pending-changes-mode)), and the tools do not reach it yet (B2-59). A `plastic_*` tool on a task in that mode is refused and says so. When they do, `start_task` and `start_worktree` take the mode as an input, `plastic_status` lists the task's pending work in the main folder, and `plastic_checkin` checks it in with the same card.
+
 ## When a call waits for you
 
 A call that needs your card waits at most 50 seconds. A client gives up sooner than a card ends (claude.ai after about 2 minutes, a card after 5), so Beluga then answers `waiting_for_owner`: nothing ran, and the client can tell its user. Your card stays open. When the client calls again with the same arguments, it gets your answer. One answer runs one call, and an answer that no call comes back for is dropped after 10 minutes. A tool never runs for a client that has left.
