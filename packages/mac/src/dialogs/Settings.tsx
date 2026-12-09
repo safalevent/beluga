@@ -204,7 +204,18 @@ function General() {
             ]}
           />
         </Row>
-        <Row label="Surface check" detail="Ask before a file or link you click in the chat opens, with Open or Copy.">
+        <Row label="Open files from the chat in">
+          <Select
+            label="Open files from the chat in"
+            value={prefs.chatFiles}
+            onChange={(v) => setPrefs({ chatFiles: v })}
+            options={[
+              { value: 'viewer', label: 'Beluga' },
+              { value: 'app', label: 'Their own app' },
+            ]}
+          />
+        </Row>
+        <Row label="Surface check" detail="Ask before a program you click in the chat is shown in its folder.">
           <Switch label="Surface check" on={prefs.linkCheck} onChange={(v) => setPrefs({ linkCheck: v })} />
         </Row>
         <Row label="Show times next to messages">

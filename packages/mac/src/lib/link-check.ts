@@ -1,6 +1,6 @@
 /**
- * Surface check: a file or link clicked in the chat asks first, with Open or Copy, unless you turned
- * it off (its "Don't ask again", or Settings › General). No DOM (tests/link-check.test.ts).
+ * Surface check: a program (.exe, .msi, .app…) clicked in the chat asks first, with Show in its folder
+ * or Copy Path, unless you turned it off. Other files and web links open on the click. Off: (its "Don't ask again", or Settings › General). No DOM (tests/link-check.test.ts).
  */
 import { revealLabel } from './os-words.js';
 import { getPrefs } from './prefs.js';
@@ -8,6 +8,7 @@ import { openSheet } from './sheets.js';
 import { type KeyPlatform, keyPlatform } from './shortcuts-model.js';
 
 export interface SurfaceCheck {
+  /** Only paths ask today; a 'url' would get Copy URL. */
   readonly what: 'path' | 'url';
   /** The path or address, as it's shown and copied. */
   readonly target: string;

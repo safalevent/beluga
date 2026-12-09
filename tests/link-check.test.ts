@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { openLabelOf, showsInFolder, surfaceCheck } from '../packages/mac/src/lib/link-check.js';
 import { closeSheet, currentSheet } from '../packages/mac/src/lib/sheets.js';
 
-/** A file or link clicked in the chat asks first (Surface check), unless that's off (B2-63). */
+/** A program clicked in the chat asks first (Surface check), unless that's off; anything else opens on the click (B2-63). */
 describe('the surface check', () => {
   afterEach(closeSheet);
 

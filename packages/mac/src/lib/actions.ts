@@ -23,7 +23,7 @@ import { mergeNeedsWarning } from './plan-merge.js';
 import { isPlanAction, runPlanAction } from './plan-task.js';
 import { openFolderThere } from './remote-open.js';
 import { folderRoute } from './folder-route.js';
-import { openFolderInFinder, revealInFinder } from './files.js';
+import { openFolderInFinder, openWithDefaultApp, revealInFinder } from './files.js';
 import { openLabelOf, showsInFolder, surfaceCheck } from './link-check.js';
 import { filesWsOf, showPanelTab } from './panel.js';
 
@@ -60,10 +60,9 @@ export function makeActions(client: SocketClient, ui: UiStore): Actions {
     document.dispatchEvent(new CustomEvent('beluga:focus-composer'));
   };
   const openLink = (link: LinkTarget, confirmed = false): void => {
-    // A web page or a file of this computer a message names asks first (Surface check), unless that's off.
-    if (!confirmed && (link.kind === 'url' || link.kind === 'local')) {
-      const target = link.kind === 'url' ? link.url : link.path;
-      return surfaceCheck({ what: link.kind === 'url' ? 'url' : 'path', target, openLabel: link.kind === 'url' ? 'Open' : openLabelOf(link.path, link.dir), open: () => openLink(link, true) });
+    // A program a message names asks first (Surface check), unless that's off. Everything else opens on the click.
+    if (!confirmed && link.kind === 'local' && showsInFolder(link.path, link.dir)) {
+      return surfaceCheck({ what: 'path', target: link.path, openLabel: openLabelOf(link.path, link.dir), open: () => openLink(link, true) });
     }
     const go = (at: Location, dir: boolean): void => {
       const view = client.store.getState().view;
@@ -106,6 +105,8 @@ export function makeActions(client: SocketClient, ui: UiStore): Actions {
       case 'local':
         // A program: shown in its folder (the viewer has nothing to show of it, and a click never runs it).
         if (showsInFolder(link.path, link.dir)) return void revealInFinder(client, link.path);
+        // Beluga's viewer, unless Settings says files open with their own app.
+        if (!link.dir && getPrefs().chatFiles === 'app') return void openWithDefaultApp(client, link.path);
         void client.api.session.localLocation(link.path, link.dir).then((at) => (link.dir ? openLocalFolder(at, link.path) : go(at, false)));
         return;
       case 'peer':

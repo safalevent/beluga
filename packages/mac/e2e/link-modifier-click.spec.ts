@@ -42,13 +42,9 @@ test('a link in a message opens on a plain click and on a Ctrl/⌘-click', async
   await composer(page).fill('[plain one](https://example.com/plain) and [modified one](https://example.com/modified)');
   await composer(page).press('Enter');
 
-  // A link in a message asks first (the Surface check): Open or Copy URL.
   await page.getByRole('link', { name: 'plain one' }).first().click();
-  await expect(page.getByRole('alertdialog', { name: 'Surface check' }).getByRole('button', { name: 'Copy URL' })).toBeVisible();
-  await page.getByRole('alertdialog', { name: 'Surface check' }).getByRole('button', { name: 'Open', exact: true }).click();
   await expect.poll(() => opened(page)).toEqual(['https://example.com/plain']);
   await page.getByRole('link', { name: 'modified one' }).first().click({ modifiers: ['ControlOrMeta'] });
-  await page.getByRole('alertdialog', { name: 'Surface check' }).getByRole('button', { name: 'Open', exact: true }).click();
   await expect.poll(() => opened(page)).toEqual(['https://example.com/plain', 'https://example.com/modified']);
 });
 
@@ -72,10 +68,8 @@ test('a link in a task’s text opens on a plain click and on a Ctrl/⌘-click',
   await goal.getByRole('button', { name: 'Save' }).click();
 
   await goal.getByRole('link', { name: 'the notes' }).click();
-  await page.getByRole('alertdialog', { name: 'Surface check' }).getByRole('button', { name: 'Open', exact: true }).click();
   await expect.poll(() => opened(page)).toEqual(['https://example.com/notes']);
   await goal.getByRole('link', { name: 'the plan' }).click({ modifiers: ['ControlOrMeta'] });
-  await page.getByRole('alertdialog', { name: 'Surface check' }).getByRole('button', { name: 'Open', exact: true }).click();
   await expect.poll(() => opened(page)).toEqual(['https://example.com/notes', 'https://example.com/plan']);
 });
 

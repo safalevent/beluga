@@ -69,7 +69,8 @@ export const SETTINGS: readonly Entry[] = [
   ...rows('general', 'Writing', [
     ['Send with', 'Return or Command-Return sends a message.', 'enter return send message newline new line keyboard'],
     ['Send during a turn', 'Queue waits for the turn to finish. Steer sends to the current turn.', 'queue steer enter return send message running busy interrupt default'],
-    ['Surface check', 'Ask before a file or link you click in the chat opens, with Open or Copy.', 'link url path file open copy confirm ask prompt exe'],
+    ['Open files from the chat in', undefined, 'file viewer path click open default app editor external'],
+    ['Surface check', 'Ask before a program you click in the chat is shown in its folder.', 'program exe installer path file open copy confirm ask prompt'],
     ['Show times next to messages', undefined, 'timestamps time clock'],
     ["The agent's steps once it answers", 'Fold them away, or keep them showing.', 'fold steps tools collapse expand show steps'],
   ]),

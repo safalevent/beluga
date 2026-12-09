@@ -5,7 +5,7 @@ import { copyText } from '../../lib/copy.js';
 import { setPrefs } from '../../lib/prefs.js';
 import type { NativeSheet } from '../../lib/sheets.js';
 
-/** Surface check (lib/link-check.ts): a file or link clicked in the chat, before it opens. Open, or copy it instead. */
+/** Surface check (lib/link-check.ts): a program clicked in the chat, before it's shown in its folder. Or copy its path instead. */
 export function SurfaceCheckAlert({ sheet, close }: { sheet: Extract<NativeSheet, { kind: 'surface_check' }>; close: () => void }) {
   const { client } = useBeluga();
   const [skip, setSkip] = useState(false);

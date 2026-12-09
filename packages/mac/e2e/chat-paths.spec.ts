@@ -5,8 +5,7 @@ import { expect, test, type Page } from './fixtures.js';
 
 /**
  * Files and folders a message names (BLG-752) are links: in the words or in backticks, a click
- * opens the file or the folder, and a right-click shows it in Finder or copies its path. A click asks
- * first (the Surface check, B2-63): Open or Copy Path, until "Don't ask again".
+ * opens the file or the folder, and a right-click shows it in Finder or copies its path.
  */
 
 const sidebar = (page: Page) => page.getByRole('navigation', { name: 'Sidebar' });
@@ -38,18 +37,11 @@ test('paths in a message open the file or the folder', async ({ page }) => {
   await page.screenshot({ path: '../../.beluga/scratch/02-chat-path-menu.png' });
   await page.keyboard.press('Escape');
 
-  // A click asks first: Open or Copy Path. "Don't ask again" turns the check off, as its switch in Settings does.
   await file.click();
-  const check = page.getByRole('alertdialog', { name: 'Surface check' });
-  await expect(check.getByRole('button', { name: 'Copy Path' })).toBeVisible();
-  await expect(page.getByText('Hello from the scratch folder.')).toBeHidden();
-  await page.screenshot({ path: '../../.beluga/scratch/03a-surface-check.png' });
-  await check.getByRole('checkbox', { name: 'Don’t ask again' }).check();
-  await check.getByRole('button', { name: 'Open', exact: true }).click();
   await expect(page.getByText('Hello from the scratch folder.')).toBeVisible();
   await page.screenshot({ path: '../../.beluga/scratch/03-chat-path-opened.png' });
 
-  // The folder opens in Files, at that folder: nothing asks any more.
+  // The folder opens in Files, at that folder.
   await sidebar(page).getByRole('button', { name: 'Group chat' }).click();
   await page.getByRole('link', { name: `${dir}/scratch/` }).last().click();
   await expect(page.getByText('stays words.')).toBeHidden();
@@ -75,7 +67,6 @@ test('in a worktree, paths relative to it open its files, and a missing one says
 
   // A file of the worktree takes the center, at its line; Esc goes back to the chat.
   await file.click();
-  await page.getByRole('alertdialog', { name: 'Surface check' }).getByRole('button', { name: 'Open', exact: true }).click();
   await expect(composer(page)).toBeHidden();
   await expect(page.getByText("throw new Error('unauthorized')").first()).toBeVisible();
   await page.screenshot({ path: '../../.beluga/scratch/06-worktree-file.png' });

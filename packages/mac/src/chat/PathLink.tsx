@@ -12,10 +12,11 @@ import { useBeluga } from '../lib/beluga.js';
 import { copyText } from '../lib/copy.js';
 import { localPathOf, revealInFinder } from '../lib/files.js';
 import { goToCode } from '../lib/go-to-code.js';
-import { openLabelOf, surfaceCheck } from '../lib/link-check.js';
+import { openLabelOf, showsInFolder, surfaceCheck } from '../lib/link-check.js';
 import { revealLabel, thisComputer } from '../lib/os-words.js';
 import s from './chat.module.css';
 import { useRevealFileLabel, useRevealLabel } from '../lib/remote-open.js';
+import { getPrefs } from '../lib/prefs.js';
 
 /** The worktree a relative path is in: the one on screen. */
 const worktreeOf = (state: AppState): string | undefined => (state.view.kind === 'workspace' ? state.view.id : undefined);
@@ -87,14 +88,14 @@ export function PathLink({ pathRef: ref, children }: { pathRef: PathRef; childre
   // A relative path is only looked for in the worktree on screen, so say so, not "on this Mac" (BLG-956).
   const missing = (): void =>
     client.store.dispatch({ type: 'toast', text: ref.relative ? `Can’t find ${ref.path} in this worktree` : `Can’t find ${ref.path} on ${thisComputer()}`, level: 'warn' });
-  /** `ask`: a click asks first (Surface check); Open in the right-click menu already chose. */
+  /** `ask`: a click on a program asks first (Surface check); Open in the right-click menu already chose. */
   const open = async (ask: boolean): Promise<void> => {
     const found = await lookUp(client, ref);
     if (!found) return missing();
     const dir = found.kind === 'folder';
-    if (ask) return surfaceCheck({ what: 'path', target: found.path, openLabel: openLabelOf(found.path, dir), open: () => void open(false) });
+    if (ask && showsInFolder(found.path, dir)) return surfaceCheck({ what: 'path', target: found.path, openLabel: openLabelOf(found.path, dir), open: () => void open(false) });
     // A file of this worktree (however it was written): straight to it, at its line (Esc goes back to the chat).
-    const inside = found.kind === 'file' ? inWorktree(client.store.getState(), found.path) : undefined;
+    const inside = found.kind === 'file' && getPrefs().chatFiles === 'viewer' ? inWorktree(client.store.getState(), found.path) : undefined;
     if (inside) return goToCode(client, inside.ws, inside.path, ref.line);
     actions.openLink({ kind: 'local', path: found.path, dir, ...(ref.line ? { line: ref.line } : {}) }, true);
   };
