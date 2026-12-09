@@ -16,10 +16,11 @@ test('paths in a message open the file or the folder', async ({ page }) => {
   const dir = mkdtempSync(path.join(os.tmpdir(), 'beluga-e2e-paths-'));
   mkdirSync(path.join(dir, 'scratch'));
   writeFileSync(path.join(dir, 'scratch', 'notes.md'), '# Notes\n\nHello from the scratch folder.\n');
+  writeFileSync(path.join(dir, 'scratch', 'setup.exe'), '');
   await page.goto('/');
   await expect(sidebar(page)).toBeVisible();
   await sidebar(page).getByRole('button', { name: 'Group chat' }).click();
-  await composer(page).fill(`Notes are in \`${dir}/scratch/notes.md\`, the folder is ${dir}/scratch/ and /api/login stays words.`);
+  await composer(page).fill(`Notes are in \`${dir}/scratch/notes.md\`, the folder is ${dir}/scratch/ and /api/login stays words. Run \`${dir}/scratch/setup.exe\` too.`);
   await composer(page).press('Enter');
 
   const file = page.getByRole('link', { name: `${dir}/scratch/notes.md` }).last();
@@ -37,7 +38,17 @@ test('paths in a message open the file or the folder', async ({ page }) => {
   await page.screenshot({ path: '../../.beluga/scratch/02-chat-path-menu.png' });
   await page.keyboard.press('Escape');
 
+  // A program asks first (the Surface check, B2-63): Show in its folder or Copy Path. Cancel does nothing.
+  await page.getByRole('link', { name: `${dir}/scratch/setup.exe` }).last().click();
+  const check = page.getByRole('alertdialog', { name: 'Surface check' });
+  await expect(check.getByRole('button', { name: 'Copy Path' })).toBeVisible();
+  await expect(check.getByRole('checkbox', { name: 'Don’t ask again' })).toBeVisible();
+  await page.screenshot({ path: '../../.beluga/scratch/03a-surface-check.png' });
+  await check.getByRole('button', { name: 'Cancel' }).click();
+
+  // Any other file opens on the click.
   await file.click();
+  await expect(check).toBeHidden();
   await expect(page.getByText('Hello from the scratch folder.')).toBeVisible();
   await page.screenshot({ path: '../../.beluga/scratch/03-chat-path-opened.png' });
 
