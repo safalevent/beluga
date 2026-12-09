@@ -138,7 +138,11 @@ fn set_menu_keys(app: tauri::AppHandle, keys: HashMap<String, Option<String>>) {
 
 /// Windows: the menu bar's menus as one menu, opened at a place in the window (the beluga button,
 /// layout/AppMenu.tsx). Its items run as the menu bar's do.
-#[tauri::command]
+///
+/// Async, so the menu opens from the event loop: a plain command runs inside WebView2's handler
+/// for the page's call, and a menu held open in there ends every later call from the page (the
+/// window's buttons and its drag among them).
+#[tauri::command(async)]
 fn popup_app_menu(window: tauri::Window, x: f64, y: f64) {
     if let Some(m) = window.app_handle().menu() {
         if let Err(e) = window.popup_menu_at(&m, tauri::LogicalPosition::new(x, y)) {

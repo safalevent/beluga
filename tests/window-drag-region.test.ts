@@ -20,4 +20,11 @@ describe('the window title areas', () => {
     const offenders = files(SRC).filter((f) => /app-region|AppRegion/.test(readFileSync(f, 'utf8')));
     expect(offenders).toEqual([]);
   });
+
+  // A menu opened by a plain (main-thread) command stays open inside WebView2's handler for the
+  // page's call; after that the page's calls stop arriving, so the window's buttons and drag die.
+  it('opens the app menu from an async command', () => {
+    const lib = readFileSync(path.join('packages', 'mac', 'src-tauri', 'src', 'lib.rs'), 'utf8');
+    expect(lib).toMatch(/#\[tauri::command\(async\)\]\s*fn popup_app_menu\(/);
+  });
 });
