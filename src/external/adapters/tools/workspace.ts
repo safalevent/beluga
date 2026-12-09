@@ -12,7 +12,7 @@ import type { ExternalToolDef, Resolved } from '../mcp-tools.js';
 import { type Run, adapt, call } from './adapt.js';
 import { PICK_SHAPE, pickOf } from './control.js';
 import { DATA_NOTICE, chatInScope, untrusted } from './read.js';
-import { pendingModeRefusal, plasticTools } from './plastic.js';
+import { BUSY, busyAt, pendingModeRefusal, plasticTools } from './plastic.js';
 import { THIS_COMPUTER } from '../../../shared/assistant.js';
 import { MAIN_CHECKIN_MAX } from '../../../workspaces/plastic-tasks.js';
 
@@ -183,14 +183,19 @@ export function workspaceTools(reads: ChatRead, port: WorkspacePort, control: Ch
     },
     {
       name: 'merge_worktree',
-      description: 'Merge a worktree\'s branch into its project\'s main folder. A Plastic task merges on the Plastic server, into the branch it began from, and is refused while it has pending files: plastic_checkin or plastic_land first. A task in pending changes mode has no branch and is refused: plastic_checkin checks its work in. A person is asked, at Full once per project if they choose Always. The result says merged, or why not: dirty, conflict or wrong_branch. On Plastic, mainFolder says what the main folder did after the merge: updated, up_to_date, skipped or failed, with a message.',
+      description: 'Merge a worktree\'s branch into its project\'s main folder. Never while its agent works: with a turn queued or running there, a card or a question waiting, or a thread under it at work, the result is merged: false with reason busy, nothing is merged and no person is asked. That is not a failure: wait (beluga_chat_wait) and call again. A Plastic task merges on the Plastic server, into the branch it began from, and is refused while it has pending files: plastic_checkin or plastic_land first. A task in pending changes mode has no branch and is refused: plastic_checkin checks its work in. A person is asked, at Full once per project if they choose Always. The result says merged, or why not: busy, dirty, conflict or wrong_branch. On Plastic, mainFolder says what the main folder did after the merge: updated, up_to_date, skipped or failed, with a message.',
       inputSchema: { worktree: z.string().max(300).describe('Its id, from list_work.') },
       resolve: (args, grant) => {
         const at = worktreeTarget(args.worktree, grant, 'open', true);
+        if ('denial' in at || !at.inScope) return at;
         // No branch to merge: said before the card.
-        return 'denial' in at || !at.inScope || !port.plastic.pendingTask(String(args.worktree)) ? at : pendingModeRefusal(untrusted(port.worktree(String(args.worktree))?.name ?? '', NAME_MAX).text, 'merge_worktree');
+        if (port.plastic.pendingTask(String(args.worktree))) return pendingModeRefusal(untrusted(port.worktree(String(args.worktree))?.name ?? '', NAME_MAX).text, 'merge_worktree');
+        // Said before the card: a caller that tries again each minute shows you none.
+        return busyAt(reads, args.worktree) ? { ...at, settled: { merged: false, ...BUSY } } : at;
       },
       run: async (args) => {
+        // Again, now: a card can wait for minutes, and the agent may have gone on since the caller looked.
+        if (busyAt(reads, args.worktree)) return { merged: false, ...BUSY };
         // A Plastic task with pending files: said here, with the tools that check them in (the app says it in a toast).
         if (port.plastic.projectOf(String(args.worktree))) {
           const { pendingCount } = (await port.plastic.status(String(args.worktree))) as { pendingCount: number };

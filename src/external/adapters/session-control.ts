@@ -8,6 +8,7 @@ import { externalRequester } from '../../core/trust.js';
 import { ToolRefusal } from '../domain/decide.js';
 import { STANDALONE_CHATS } from '../domain/grant.js';
 import { needAllowedRuntime } from './runs.js';
+import { chatBusy } from './session-reads.js';
 import { runtimeStatuses } from '../../agent/runtime/registry.js';
 import type { AgentId, AgentPick, ChatControl, QuestionRef, RunReceipt, RunSnapshot } from '../ports/chat-control.js';
 
@@ -129,12 +130,17 @@ function snapshot(session: Session, channel: string, runId?: string): RunSnapsho
   const state = session.store.getState();
   const runs = state.log.filter((l): l is Extract<LogItem, { type: 'agent' }> => l.type === 'agent' && l.channel === channel);
   const run = runId ? runs.find((r) => r.requestId === runId) : runs.at(-1);
-  const status = run ? statusOf(run) : 'idle';
+  const own = run ? statusOf(run) : 'idle';
+  // Work goes on for the chat after this run ended (a thread under it, a later turn).
+  const stillBusy = own !== 'queued' && own !== 'running' && chatBusy(state, channel);
+  // Asked about the chat, not one run: a chat with work going is running, never a value that reads as an end.
+  const status = stillBusy && !runId ? 'running' : own;
   const final = status !== 'queued' && status !== 'running';
   const approval = final ? undefined : state.approvals.find((a) => a.channel === channel);
   return {
     ...(run ? { runId: run.requestId } : {}),
     status,
+    ...(stillBusy ? { chatBusy: true } : {}),
     ...(run && final ? { text: run.text } : {}),
     hasPendingQuestion: !final && state.questions.some((q) => q.channel === channel && (!run || q.requestId === run.requestId)),
     ...(approval ? { pendingApproval: { id: approval.id, kind: approval.kind, ...(run ? { runId: run.requestId } : {}) } } : {}),

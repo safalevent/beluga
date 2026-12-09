@@ -605,6 +605,20 @@ describe('approvals stay a person\'s', () => {
     expect(port.run('c')).toMatchObject({ status: 'interrupted', hasPendingQuestion: false });
     expect(port.run('c').pendingApproval).toBeUndefined();
   });
+
+  it('a chat whose turn ended is still running while a thread under it works, and a wait on that turn says the chat is busy', () => {
+    const store = new Store(initialState('room', 'ask'));
+    const event = (requestId: string, event: 'started' | 'done', channel: string) => store.dispatch({ type: 'agent_event', owner: ME, requestId, requester: EXT, event, text: 'the answer', ts: 1, channel });
+    event('r1', 'started', 'ws:c');
+    event('r1', 'done', 'ws:c');
+    event('t1', 'started', 'ws:t');
+    const projects = [{ id: 'p1', workspaces: [{ id: 'c' }, { id: 't', thread: { parent: 'ws:c', root: 'ws:c', depth: 1 } }] }];
+    const port = sessionControl({ store: { getState: () => ({ ...store.getState(), projects }) } } as unknown as Session);
+    expect(port.run('c')).toEqual({ runId: 'r1', status: 'running', chatBusy: true, hasPendingQuestion: false });
+    expect(port.run('c', 'r1')).toMatchObject({ status: 'completed', chatBusy: true, text: 'the answer' });
+    event('t1', 'done', 'ws:t');
+    expect(port.run('c')).toEqual({ runId: 'r1', status: 'completed', hasPendingQuestion: false, text: 'the answer' });
+  });
 });
 
 describe('a sidebar chat, with no project', () => {

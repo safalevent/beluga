@@ -38,10 +38,13 @@ describe('worktree, merge and phone look tools', () => {
   let worktrees: Record<string, WorktreeRef>;
   let phoneOff: boolean;
   let phoneUse: 'off' | 'ask' | 'use' | 'full';
+  /** The worktrees an agent works in now. */
+  let working: Set<string>;
+  let onCard: (() => void) | undefined;
   const tapped = vi.fn(async () => 'Tapped');
   const reads = {
     projects: () => [{ id: 'p1', name: 'api' }, { id: 'p2', name: 'other' }],
-    chats: () => [chat('w1', 'p1', 'running'), chat('w2', 'p1'), chat('t1', 'p2')],
+    chats: () => [chat('w1', 'p1', working.has('w1') ? 'running' : 'idle'), chat('w2', 'p1'), ...(working.has('w3') ? [chat('w3', 'p1', 'running')] : []), chat('t1', 'p2')],
     runtimes: async () => [],
   } as unknown as ChatRead;
   const port = {
@@ -71,6 +74,8 @@ describe('worktree, merge and phone look tools', () => {
     answer = 'yes';
     phoneOff = false;
     phoneUse = 'use';
+    working = new Set(['w1']);
+    onCard = undefined;
     worktrees = {
       w1: { id: 'w1', projectId: 'p1', name: 'one', archived: false, kind: 'worktree' },
       w2: { id: 'w2', projectId: 'p1', name: 'two', archived: true, kind: 'worktree' },
@@ -88,6 +93,7 @@ describe('worktree, merge and phone look tools', () => {
       tools: workspaceTools(reads, port, control),
       ask: async (title, detail, once) => {
         cards.push({ title, detail, once });
+        onCard?.();
         return answer;
       },
     });
@@ -149,20 +155,37 @@ describe('worktree, merge and phone look tools', () => {
   it.each(['ask', 'trusted'] as const)('at %s, merge asks once, with no Always', async (level) => {
     const c = await connect(level);
     answer = 'no';
-    expect(await call(c, 'merge_worktree', { worktree: 'w1' })).toMatchObject({ error: 'declined' });
+    expect(await call(c, 'merge_worktree', { worktree: 'w3' })).toMatchObject({ error: 'declined' });
     expect(port.merge).not.toHaveBeenCalled();
     expect(cards).toHaveLength(1);
     expect(cards[0]!.once).toBe(true);
-    expect(cards[0]!.detail).toContain('an agent works there now');
     answer = 'always';
-    expect(await call(c, 'merge_worktree', { worktree: 'w1' })).toEqual({ merged: true });
-    await call(c, 'merge_worktree', { worktree: 'w1' });
+    expect(await call(c, 'merge_worktree', { worktree: 'w3' })).toEqual({ merged: true });
+    await call(c, 'merge_worktree', { worktree: 'w3' });
     expect(cards).toHaveLength(3);
   });
 
   it('a merge that cannot go says why', async () => {
     vi.mocked(port.merge).mockResolvedValueOnce({ merged: false, reason: 'conflict', files: ['a.ts'] });
-    expect(await call(await connect(), 'merge_worktree', { worktree: 'w1' })).toEqual({ merged: false, reason: 'conflict', files: ['a.ts'] });
+    expect(await call(await connect(), 'merge_worktree', { worktree: 'w3' })).toEqual({ merged: false, reason: 'conflict', files: ['a.ts'] });
+  });
+
+  it('a merge does not go while an agent works there: busy, with no card, and it is no refusal', async () => {
+    const c = await connect('trusted');
+    const busy = await call(c, 'merge_worktree', { worktree: 'w1' });
+    expect(busy).toMatchObject({ merged: false, reason: 'busy' });
+    expect(busy.error).toBeUndefined();
+    expect(cards).toEqual([]);
+    // The agent goes on while the card waits: what the caller saw before no longer counts.
+    onCard = () => working.add('w3');
+    expect(await call(c, 'merge_worktree', { worktree: 'w3' })).toMatchObject({ merged: false, reason: 'busy' });
+    expect(cards).toHaveLength(1);
+    expect(port.merge).not.toHaveBeenCalled();
+    // Its turn ended with nothing going: it merges.
+    onCard = undefined;
+    working.clear();
+    expect(await call(c, 'merge_worktree', { worktree: 'w3' })).toEqual({ merged: true });
+    expect(await call(c, 'merge_worktree', { worktree: 'w1' })).toEqual({ merged: true });
   });
 
   it.each(['ask', 'trusted'] as const)('at %s, archive asks once', async (level) => {
@@ -171,6 +194,7 @@ describe('worktree, merge and phone look tools', () => {
     await call(c, 'archive_worktree', { worktree: 'w1' });
     await call(c, 'archive_worktree', { worktree: 'w1' });
     expect(cards.map((x) => x.once)).toEqual([true, true]);
+    expect(cards[0]!.detail).toContain('an agent works there now');
     expect(port.archive).toHaveBeenCalledTimes(2);
   });
 
@@ -188,9 +212,10 @@ describe('worktree, merge and phone look tools', () => {
     await call(c, tool, { worktree: 't1' });
     expect(cards).toHaveLength(4);
     expect(cards[3]!.title).toContain('Always: for other');
-    // Where an agent works now, each call still gets its own card.
+    // Where an agent works now, each archive still gets its own card. A merge there gets none: it is busy.
     await call(c, tool, { worktree: 'w1' });
-    expect(cards[4]).toMatchObject({ once: true });
+    if (tool === 'archive_worktree') expect(cards[4]).toMatchObject({ once: true });
+    else expect(cards).toHaveLength(4);
   });
 
   it('at local full, an Always does not cover every standalone chat', async () => {
@@ -205,7 +230,7 @@ describe('worktree, merge and phone look tools', () => {
   it('at remote full, merge and archive ask once, with no Always', async () => {
     const c = await connect('full', ['p1'], 'remote');
     answer = 'always';
-    for (const tool of ['merge_worktree', 'archive_worktree', 'merge_worktree']) await call(c, tool, { worktree: 'w1' });
+    for (const tool of ['merge_worktree', 'archive_worktree', 'merge_worktree']) await call(c, tool, { worktree: 'w3' });
     expect(cards.map((x) => x.once)).toEqual([true, true, true]);
   });
 

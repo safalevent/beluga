@@ -178,6 +178,32 @@ With `checkinPaths` it also has `checkedIn`, and with `localChanges` it has `car
 - `runId` is the first run. `beluga_chat_wait` with it tells you how that run ends.
 - `delivery` is how the message went in: `started`, `queued`, `steered` or `restarted`. It says nothing about how the run ends.
 
+## When the work is done
+
+A task is done when its agent has stopped working, not when a chat looks quiet. Use these rules before you merge.
+
+**One status word.** `beluga_chat_list` and `list_work` give each chat a `status`:
+
+| `status` | Meaning |
+| --- | --- |
+| `running` | An agent works for the chat: a turn is queued or running, it waits on a card or a question, or a thread it started still works after its own turn ended. |
+| `idle` | No agent works there now. This does not say that the work was finished, or how a run ended. |
+| `archived` | The chat is archived. |
+
+**How a run ended.** Only `beluga_chat_wait` says it. Read `terminal`, not only `status`:
+
+| Result | Meaning |
+| --- | --- |
+| `terminal: true`, no `chatBusy` | The run ended and nothing works for the chat. `status` says how: `completed`, `failed`, `cancelled` or `interrupted`. Only `completed` means the agent finished with an answer. |
+| `terminal: true`, `chatBusy: true` | You gave a `runId`. That run ended, but the chat still has work going. Wait again with no `runId`. |
+| `terminal: false`, `timedOut: true` | The work goes on. `status` is `queued` or `running`. `timeoutMs: 0` gives this at once for a chat that works. |
+| `terminal: false`, `pendingApproval` or `hasPendingQuestion` | The run waits for a person, or for an answer. It has not ended. |
+| `status: idle` | The chat has no run at all. |
+
+With no `runId`, `beluga_chat_wait` answers for the chat, so it stays `running` while a thread under the chat works.
+
+**A merge is refused while the agent works.** `merge_worktree` returns `{ "merged": false, "reason": "busy" }`, and `plastic_land` returns `{ "landed": false, "reason": "busy" }`. Beluga checks this when the merge runs, also after a card waited, so there is no gap between your check and the merge. `busy` is not an error: nothing is merged, no card is shown, and it does not count toward a suspension. Treat it as "still running", wait, and call again.
+
 ## See and stop
 
 ```sh
@@ -270,7 +296,7 @@ A Plastic project is a folder with `.plastic` and no `.git`, whose tasks use Pla
 | `plastic_changeset` | One changeset with its files and diffs. |
 | `plastic_merge_preview` | Before a merge: the branch it goes into, its changesets and files, the pending count, and the files that would conflict. |
 | `plastic_checkin` | Checks in only the pending paths you name. A task: on its own branch. A project: in its main folder. |
-| `merge_worktree` | Merges the task's branch into the branch it began from, on the Plastic server. `mainFolder` says if the main folder then updated. It is refused while the task has pending files. |
+| `merge_worktree` | Merges the task's branch into the branch it began from, on the Plastic server. `mainFolder` says if the main folder then updated. It is refused while the task has pending files, and it answers `busy` while the task's agent works. |
 | `plastic_land` | Checks in everything pending in the task, then merges its branch on the server. |
 | `plastic_update_main` | Updates the main folder to the newest changeset of its branch. Your pending changes stay. |
 | `archive_worktree` | Deletes the task's workspace and keeps its branch on the server. |

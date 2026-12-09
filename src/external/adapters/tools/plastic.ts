@@ -49,6 +49,10 @@ export const pendingModeRefusal = (task: string, tool: string): { readonly denia
   denial: 'invalid_request',
   message: `Task ${task} keeps its work as pending changes in the main folder and has no branch, so ${tool} has nothing to merge. Use plastic_status to see that work, and plastic_checkin with the task and no paths to check it in.`,
 });
+/** Why a merge does not go while the task's agent works: half of its work would land. A result, not a refusal. */
+export const BUSY = { reason: 'busy', message: 'An agent still works in this worktree: a turn is queued or running, it waits on a card or a question, or a thread under it works. Nothing was merged. Wait with beluga_chat_wait until terminal is true and chatBusy is absent, then call again.' } as const;
+/** Asked when the call comes in, and again when it runs: the agent may have gone on in between. */
+export const busyAt = (reads: ChatRead, ref: unknown): boolean => reads.chats().find((c) => c.id === ref)?.status === 'running';
 /** The most paths a check-in card lists: the line after says how many more. */
 const CARD_PATHS = 200;
 
@@ -175,13 +179,15 @@ export function plasticTools(reads: ChatRead, port: WorkspacePort): ExternalTool
     },
     {
       name: 'plastic_land',
-      description: 'Land a Plastic task: check in everything pending in its folder, then merge its branch into the branch it began from, on the Plastic server. A person is asked at every level. The result says landed with the number of changesets, or why not: conflict, with the files.',
+      description: 'Land a Plastic task: check in everything pending in its folder, then merge its branch into the branch it began from, on the Plastic server. A person is asked at every level. The result says landed with the number of changesets, or why not: conflict, with the files, or busy while the task\'s agent still works (nothing is checked in or merged, and no person is asked: wait, then call again).',
       inputSchema: { task },
       resolve: (args, grant) => {
         const at = branchedTask(args.task, grant, 'plastic_land', 'merge_worktree');
-        return 'denial' in at || !at.inScope ? at : { ...at, askProject: true, wants: `check in everything pending in task ${at.name} and merge it on the Plastic server`, detail: `Task ${at.name} in ${at.project!.name}. Everything pending in its folder is checked in, then its branch merges into the branch it began from.` };
+        if ('denial' in at || !at.inScope) return at;
+        if (busyAt(reads, args.task)) return { ...at, settled: { landed: false, ...BUSY } };
+        return { ...at, askProject: true, wants: `check in everything pending in task ${at.name} and merge it on the Plastic server`, detail: `Task ${at.name} in ${at.project!.name}. Everything pending in its folder is checked in, then its branch merges into the branch it began from.` };
       },
-      run: (args) => plastic().land(String(args.task)),
+      run: (args) => (busyAt(reads, args.task) ? { landed: false, ...BUSY } : plastic().land(String(args.task))),
     },
     {
       name: 'plastic_update_main',
