@@ -34,6 +34,7 @@ import { CleanUpWorktreesAlert } from './CleanUpWorktrees.js';
 import { DeleteProjectAlert } from './DeleteProjectAlert.js';
 import { WorkConfirm } from './WorkConfirm.js';
 import { GitTroubleSheet } from './GitTroubleSheet.js';
+import { SurfaceCheckAlert } from './SurfaceCheckAlert.js';
 import { DevDriveSheet } from './DevDriveSheet.js';
 
 /** The folder and branch name Beluga makes from a name (as the core's `slug` does). */
@@ -243,6 +244,8 @@ export function NativeSheets() {
       return <PlanSettingsSheet key={sheet.planId} planId={sheet.planId} close={close} />;
     case 'git_trouble':
       return <GitTroubleSheet key={`${sheet.wsId}:${sheet.trouble.kind}`} wsId={sheet.wsId} trouble={sheet.trouble} retry={sheet.retry} close={close} />;
+    case 'surface_check':
+      return <SurfaceCheckAlert key={sheet.target} sheet={sheet} close={close} />;
     case 'share_copy':
       return <ShareCopyAlert sheet={sheet} close={close} />;
     case 'confirm':

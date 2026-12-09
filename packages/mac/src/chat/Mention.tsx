@@ -92,7 +92,7 @@ function Pill({ mention }: { mention: MentionRef }) {
     if (mention.kind === 'friend' && mention.id) go({ type: 'view', view: { kind: 'conversation', id: `dm:${mention.id}` } });
     else if (mention.kind === 'project' && mention.id) go({ type: 'view', view: { kind: 'project', id: mention.id } });
     else if (mention.kind === 'workspace' && mention.id) go({ type: 'view', view: { kind: 'workspace', id: mention.id, tab: 'chat' } });
-    else if (mention.path) actions.openLink({ kind: 'local', path: mention.path, dir: mention.kind === 'folder' });
+    else if (mention.path) actions.openLink({ kind: 'local', path: mention.path, dir: mention.kind === 'folder' }, true);
   };
   const clickable = mention.kind !== 'claude';
   return (

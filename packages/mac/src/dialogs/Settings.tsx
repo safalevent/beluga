@@ -204,6 +204,9 @@ function General() {
             ]}
           />
         </Row>
+        <Row label="Surface check" detail="Ask before a file or link you click in the chat opens, with Open or Copy.">
+          <Switch label="Surface check" on={prefs.linkCheck} onChange={(v) => setPrefs({ linkCheck: v })} />
+        </Row>
         <Row label="Show times next to messages">
           <Switch label="Times" on={prefs.timestamps} onChange={(v) => setPrefs({ timestamps: v })} />
         </Row>

@@ -82,7 +82,7 @@ function PathLink({ path, line }: { path: string; line?: number }) {
   const actions = useActions();
   if (!path) return null;
   return (
-    <button type="button" className={s.path} title={`Open ${path}`} onClick={() => actions.openLink({ kind: 'local', path, dir: false, ...(line ? { line } : {}) })}>
+    <button type="button" className={s.path} title={`Open ${path}`} onClick={() => actions.openLink({ kind: 'local', path, dir: false, ...(line ? { line } : {}) }, true)}>
       <Icon name="file" size={11} />
       <span>{path}</span>
     </button>
@@ -277,7 +277,7 @@ function WebDetail({ record }: { record: StepRecord }) {
     <>
       <div className={s.pathRow}>
         {url ? (
-          <button type="button" className={s.path} onClick={() => actions.openLink({ kind: 'url', url })}>
+          <button type="button" className={s.path} onClick={() => actions.openLink({ kind: 'url', url }, true)}>
             <Icon name="globe" size={11} />
             <span>{url}</span>
           </button>

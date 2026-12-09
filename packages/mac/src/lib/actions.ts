@@ -23,7 +23,8 @@ import { mergeNeedsWarning } from './plan-merge.js';
 import { isPlanAction, runPlanAction } from './plan-task.js';
 import { openFolderThere } from './remote-open.js';
 import { folderRoute } from './folder-route.js';
-import { openFolderInFinder } from './files.js';
+import { openFolderInFinder, revealInFinder } from './files.js';
+import { openLabelOf, showsInFolder, surfaceCheck } from './link-check.js';
 import { filesWsOf, showPanelTab } from './panel.js';
 
 export interface Actions {
@@ -40,7 +41,8 @@ export interface Actions {
   /** Put text in the composer and focus it (a /command opens its sheet instead). */
   typeInto(text: string): void;
   /** Open a link from the chat. */
-  openLink(link: LinkTarget): void;
+  /** `confirmed`: the Surface check was already answered (or the click was an explicit Open). */
+  openLink(link: LinkTarget, confirmed?: boolean): void;
 }
 
 /** Wire the shared action runners to this window. */
@@ -57,7 +59,12 @@ export function makeActions(client: SocketClient, ui: UiStore): Actions {
     ui.patch({ focus: 'chat', buffer, cursor: buffer.length, suggestHidden: false, selected: 0 });
     document.dispatchEvent(new CustomEvent('beluga:focus-composer'));
   };
-  const openLink = (link: LinkTarget): void => {
+  const openLink = (link: LinkTarget, confirmed = false): void => {
+    // A web page or a file of this computer a message names asks first (Surface check), unless that's off.
+    if (!confirmed && (link.kind === 'url' || link.kind === 'local')) {
+      const target = link.kind === 'url' ? link.url : link.path;
+      return surfaceCheck({ what: link.kind === 'url' ? 'url' : 'path', target, openLabel: link.kind === 'url' ? 'Open' : openLabelOf(link.path, link.dir), open: () => openLink(link, true) });
+    }
     const go = (at: Location, dir: boolean): void => {
       const view = client.store.getState().view;
       if (dir) {
@@ -97,6 +104,8 @@ export function makeActions(client: SocketClient, ui: UiStore): Actions {
         void openExternal(link.url);
         return;
       case 'local':
+        // A program: shown in its folder (the viewer has nothing to show of it, and a click never runs it).
+        if (showsInFolder(link.path, link.dir)) return void revealInFinder(client, link.path);
         void client.api.session.localLocation(link.path, link.dir).then((at) => (link.dir ? openLocalFolder(at, link.path) : go(at, false)));
         return;
       case 'peer':
@@ -142,7 +151,8 @@ export function makeActions(client: SocketClient, ui: UiStore): Actions {
     typeInto,
     menuCtx: () => menuCtx,
     runMenu: (m, i) => actions.pick(m, i),
-    openLink,
+    // A row's or a card's own link: no Surface check (that's for what a message's words name).
+    openLink: (link) => openLink(link, true),
     pasteImage: () => client.store.dispatch({ type: 'toast', text: `Paste an image with ${chordLabel('Cmd+V')} in the message box` }),
   };
   const actions: Actions = {
