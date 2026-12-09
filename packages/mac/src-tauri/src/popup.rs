@@ -200,6 +200,19 @@ fn refresh<R: Runtime>(app: &AppHandle<R>) {
         }
         return;
     }
+    // WebView2 never finishes a window started from inside a command (they run on the main
+    // thread): the card stayed half-built and hidden. Build it on another thread, then show
+    // what there is to show by then.
+    #[cfg(windows)]
+    if app.get_webview_window(LABEL).is_none() {
+        let app = app.clone();
+        std::thread::spawn(move || {
+            if ensure(&app).is_ok() {
+                refresh(&app);
+            }
+        });
+        return;
+    }
     if ensure(app).is_err() {
         return;
     }
