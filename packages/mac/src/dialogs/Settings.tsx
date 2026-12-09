@@ -215,9 +215,6 @@ function General() {
             ]}
           />
         </Row>
-        <Row label="Surface check" detail="Ask before a program you click in the chat is shown in its folder.">
-          <Switch label="Surface check" on={prefs.linkCheck} onChange={(v) => setPrefs({ linkCheck: v })} />
-        </Row>
         <Row label="Show times next to messages">
           <Switch label="Times" on={prefs.timestamps} onChange={(v) => setPrefs({ timestamps: v })} />
         </Row>

@@ -245,7 +245,7 @@ export function NativeSheets() {
     case 'git_trouble':
       return <GitTroubleSheet key={`${sheet.wsId}:${sheet.trouble.kind}`} wsId={sheet.wsId} trouble={sheet.trouble} retry={sheet.retry} close={close} />;
     case 'surface_check':
-      return <SurfaceCheckAlert key={sheet.target} sheet={sheet} close={close} />;
+      return <SurfaceCheckAlert key={sheet.path} path={sheet.path} close={close} />;
     case 'share_copy':
       return <ShareCopyAlert sheet={sheet} close={close} />;
     case 'confirm':

@@ -23,8 +23,8 @@ import { mergeNeedsWarning } from './plan-merge.js';
 import { isPlanAction, runPlanAction } from './plan-task.js';
 import { openFolderThere } from './remote-open.js';
 import { folderRoute } from './folder-route.js';
-import { openFolderInFinder, openWithDefaultApp, revealInFinder } from './files.js';
-import { openLabelOf, showsInFolder, surfaceCheck } from './link-check.js';
+import { openFolderInFinder, openWithDefaultApp } from './files.js';
+import { isProgram } from './link-check.js';
 import { filesWsOf, showPanelTab } from './panel.js';
 
 export interface Actions {
@@ -41,8 +41,7 @@ export interface Actions {
   /** Put text in the composer and focus it (a /command opens its sheet instead). */
   typeInto(text: string): void;
   /** Open a link from the chat. */
-  /** `confirmed`: the Surface check was already answered (or the click was an explicit Open). */
-  openLink(link: LinkTarget, confirmed?: boolean): void;
+  openLink(link: LinkTarget): void;
 }
 
 /** Wire the shared action runners to this window. */
@@ -59,11 +58,7 @@ export function makeActions(client: SocketClient, ui: UiStore): Actions {
     ui.patch({ focus: 'chat', buffer, cursor: buffer.length, suggestHidden: false, selected: 0 });
     document.dispatchEvent(new CustomEvent('beluga:focus-composer'));
   };
-  const openLink = (link: LinkTarget, confirmed = false): void => {
-    // A program a message names asks first (Surface check), unless that's off. Everything else opens on the click.
-    if (!confirmed && link.kind === 'local' && showsInFolder(link.path, link.dir)) {
-      return surfaceCheck({ what: 'path', target: link.path, openLabel: openLabelOf(link.path, link.dir), open: () => openLink(link, true) });
-    }
+  const openLink = (link: LinkTarget): void => {
     const go = (at: Location, dir: boolean): void => {
       const view = client.store.getState().view;
       if (dir) {
@@ -103,8 +98,8 @@ export function makeActions(client: SocketClient, ui: UiStore): Actions {
         void openExternal(link.url);
         return;
       case 'local':
-        // A program: shown in its folder (the viewer has nothing to show of it, and a click never runs it).
-        if (showsInFolder(link.path, link.dir)) return void revealInFinder(client, link.path);
+        // A program always asks first (Surface check): Run, Show in its folder, or Copy Path.
+        if (isProgram(link.path)) return openSheet({ kind: 'surface_check', path: link.path });
         // Beluga's viewer, unless Settings says files open with their own app.
         if (!link.dir && getPrefs().chatFiles === 'app') return void openWithDefaultApp(client, link.path);
         void client.api.session.localLocation(link.path, link.dir).then((at) => (link.dir ? openLocalFolder(at, link.path) : go(at, false)));
@@ -152,8 +147,7 @@ export function makeActions(client: SocketClient, ui: UiStore): Actions {
     typeInto,
     menuCtx: () => menuCtx,
     runMenu: (m, i) => actions.pick(m, i),
-    // A row's or a card's own link: no Surface check (that's for what a message's words name).
-    openLink: (link) => openLink(link, true),
+    openLink,
     pasteImage: () => client.store.dispatch({ type: 'toast', text: `Paste an image with ${chordLabel('Cmd+V')} in the message box` }),
   };
   const actions: Actions = {

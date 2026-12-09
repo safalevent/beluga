@@ -1,37 +1,35 @@
-import { useState } from 'react';
-import { Alert, Checkbox } from '../../components/Alert.js';
+import { Alert } from '../../components/Alert.js';
+import { Button } from '../../components/ui.js';
 import { useBeluga } from '../../lib/beluga.js';
 import { copyText } from '../../lib/copy.js';
-import { setPrefs } from '../../lib/prefs.js';
-import type { NativeSheet } from '../../lib/sheets.js';
+import { revealInFinder, runProgram } from '../../lib/files.js';
+import { revealLabel } from '../../lib/os-words.js';
 
-/** Surface check (lib/link-check.ts): a program clicked in the chat, before it's shown in its folder. Or copy its path instead. */
-export function SurfaceCheckAlert({ sheet, close }: { sheet: Extract<NativeSheet, { kind: 'surface_check' }>; close: () => void }) {
+/** Surface check (lib/link-check.ts): a program clicked in the chat. Run it, show it in its folder, or copy its path. */
+export function SurfaceCheckAlert({ path, close }: { path: string; close: () => void }) {
   const { client } = useBeluga();
-  const [skip, setSkip] = useState(false);
-  const url = sheet.what === 'url';
-  // Either choice answers the check, so either one keeps "Don't ask again" (the same switch as Settings › General).
-  const done = (): void => {
-    if (skip) setPrefs({ linkCheck: false });
-    close();
-  };
   return (
     <Alert
       icon="external"
-      tone="info"
+      tone="caution"
       title="Surface check"
-      message={<code>{sheet.target}</code>}
-      confirm={{ label: sheet.openLabel, onClick: () => (done(), sheet.open()) }}
-      alternative={{
-        label: url ? 'Copy URL' : 'Copy Path',
-        onClick: () => {
-          done();
-          void copyText(sheet.target).then(() => client.store.dispatch({ type: 'toast', text: url ? 'Copied the link' : 'Copied the path', level: 'success' }));
-        },
-      }}
+      message={<code>{path}</code>}
+      // Return shows it: running is always a deliberate click.
+      confirm={{ label: revealLabel(), onClick: () => (close(), void revealInFinder(client, path)) }}
+      alternative={{ label: 'Run', onClick: () => (close(), void runProgram(client, path)) }}
       onCancel={close}
     >
-      <Checkbox checked={skip} onChange={setSkip} label="Don’t ask again" />
+      <Button
+        size="small"
+        variant="quiet"
+        icon="copy"
+        onClick={() => {
+          close();
+          void copyText(path).then(() => client.store.dispatch({ type: 'toast', text: 'Copied the path', level: 'success' }));
+        }}
+      >
+        Copy Path
+      </Button>
     </Alert>
   );
 }

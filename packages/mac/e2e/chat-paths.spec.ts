@@ -38,11 +38,12 @@ test('paths in a message open the file or the folder', async ({ page }) => {
   await page.screenshot({ path: '../../.beluga/scratch/02-chat-path-menu.png' });
   await page.keyboard.press('Escape');
 
-  // A program asks first (the Surface check, B2-63): Show in its folder or Copy Path. Cancel does nothing.
+  // A program asks first (the Surface check, B2-63): Run, Show in its folder or Copy Path. Cancel does nothing.
   await page.getByRole('link', { name: `${dir}/scratch/setup.exe` }).last().click();
   const check = page.getByRole('alertdialog', { name: 'Surface check' });
   await expect(check.getByRole('button', { name: 'Copy Path' })).toBeVisible();
-  await expect(check.getByRole('checkbox', { name: 'Don’t ask again' })).toBeVisible();
+  await expect(check.getByRole('button', { name: 'Run', exact: true })).toBeVisible();
+  await expect(check.getByRole('button', { name: /^Show in / })).toBeVisible();
   await page.screenshot({ path: '../../.beluga/scratch/03a-surface-check.png' });
   await check.getByRole('button', { name: 'Cancel' }).click();
 
