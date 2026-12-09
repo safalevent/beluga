@@ -242,6 +242,9 @@ export function plasticSyncPrompt(ctx: { branch: string; plastic: string; situat
   ].join('\n');
 }
 
+/** A conflict whose other side is another task's work: that task's agent knows what it meant. */
+const ASK_ITS_AGENT = "When you can't tell what the other side of a conflict meant and it came from another task here, ask that task's agent (list_chats finds its chat, send_to_chat asks it, wait_for_chat waits for its answer), when you have those tools.";
+
 /**
  * "Solve merge conflict": the worktree's agent merges its branch into the main folder. Where git is
  * outside that folder plain git finds nothing there, and a Plastic workspace is checked in by the owner.
@@ -250,6 +253,7 @@ export function mergeIntoMainPrompt(ctx: { branch: string; mainFolder: string; c
   const list = ctx.conflicts.length ? ` Conflicting files: ${ctx.conflicts.join(', ')}.` : '';
   return [
     `Merge branch ${ctx.branch} into the main checkout at ${ctx.mainFolder}. Resolve any conflicts carefully, keeping both sides' intent, then run the tests and commit the merge.${list}`,
+    ASK_ITS_AGENT,
     ...(ctx.sideGit ? [`Beluga keeps this project's git outside that folder, so plain git there finds no repository. Write every git command for it as git --git-dir=${slashed(ctx.sideGit.gitDir)} --work-tree=${slashed(ctx.sideGit.workTree)} <command>.`] : []),
     ...(ctx.plastic ? ['The main checkout is also a Plastic SCM workspace: never run cm there and never check in; the owner checks main in to Plastic from Beluga.'] : []),
   ].join('\n');
@@ -264,10 +268,10 @@ export function plasticSolvePrompt(ctx: { branch: string; into: string; conflict
   return [
     `Beluga brought ${ctx.into} into this task's Plastic workspace (on ${ctx.branch}), so it can merge back cleanly.`,
     ctx.conflicts.length
-      ? `Both branches changed the same lines in: ${ctx.conflicts.join(', ')}. Each place is marked with <<<<<<< ${ctx.branch}, =======, >>>>>>> ${ctx.into}. Resolve each one keeping both sides' intent, remove every marker, and ask me with a question if one needs a decision only I can make.`
+      ? `Both branches changed the same lines in: ${ctx.conflicts.join(', ')}. Each place is marked with <<<<<<< ${ctx.branch}, =======, >>>>>>> ${ctx.into}. Resolve each one keeping both sides' intent, remove every marker, and ask me with a question if one needs a decision only I can make. ${ASK_ITS_AGENT}`
       : 'Nothing conflicted: check that it still builds and its tests pass.',
     `Then run the tests, and check in everything (the merge included): cm checkin --all --private -c="Merge ${ctx.into} into ${ctx.branch}". Never run cm undo, cm switch or cm update, and never git.`,
-    `Finish by saying it's ready to merge into ${ctx.into}.`,
+    `Then end your turn: Beluga merges ${ctx.branch} into ${ctx.into} when it ends. If something is left unresolved, don't check in, and say what is left.`,
   ].join('\n');
 }
 

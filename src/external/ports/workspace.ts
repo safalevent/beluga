@@ -16,7 +16,7 @@ export interface WorktreeRef {
   readonly kind: 'worktree' | 'chat';
 }
 
-export type MergeOutcome = { readonly merged: true; readonly mainFolder?: { readonly kind: string; readonly message: string } } | { readonly merged: false; readonly reason: string; readonly files: readonly string[] };
+export type MergeOutcome = { readonly merged: true; readonly mainFolder?: { readonly kind: string; readonly message: string } } | { readonly merged: false; readonly reason: string; readonly files: readonly string[]; /** handleConflicts: its agent was asked to resolve them (the merge follows), or why it wasn't. */ readonly resolving?: boolean; readonly note?: string };
 
 /** What came along with a new task: where from, how many files, their paths (the first 200), and what stayed behind. */
 export interface CarriedResult {
@@ -50,7 +50,8 @@ export interface WorkspacePort {
   startPlan(projectId: string, goal: string, by: AgentId): Promise<{ readonly id: string }>;
   archive(id: string): Promise<boolean>;
   restore(id: string): Promise<boolean>;
-  merge(id: string): Promise<MergeOutcome | undefined>;
+  /** `handleConflicts`: on a conflict, the worktree's agent is asked to resolve it, and the merge follows. */
+  merge(id: string, handleConflicts?: boolean): Promise<MergeOutcome | undefined>;
   /** A Plastic project's own steps (its tasks are Plastic workspaces, no git). */
   readonly plastic: PlasticPort;
   mac(): MacTools;

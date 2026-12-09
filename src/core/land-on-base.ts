@@ -76,6 +76,8 @@ export interface LanderDeps {
   readonly ensureLoaded: (id: string) => void;
   /** It landed: the screens refresh (and listeners hear of it, like a merge). */
   readonly landed: (id: string) => void;
+  /** A turn of yours ended well in this worktree (whether or not anything lands). */
+  readonly turnEnded?: (id: string) => void;
 }
 
 export class Lander {
@@ -100,6 +102,7 @@ export class Lander {
     this.lastLog = state.log;
     for (const channel of turnsEnded(prev, state.log, state.selfId)) {
       const ws = this.deps.find(channel.slice(WS.length));
+      if (ws) this.deps.turnEnded?.(ws.id);
       if ((ws?.landOnBase || ws?.plasticTask?.pendingMode) && ws.kind === 'worktree' && !ws.archived && !this.deps.hasPr(ws.id)) void this.land(ws.id);
     }
   }

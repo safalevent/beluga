@@ -236,6 +236,37 @@ describe('WorkspaceController', () => {
     expect(asked[1]?.prompt).toContain('ready to merge');
   });
 
+  it('a Plastic task: its agent solves the conflict, and the merge follows when that turn ends', async () => {
+    const ws = (await ctl.newWorktree(projectId(), 'jump'))!;
+    const mgr = ctl.manager;
+    const find = mgr.find.bind(mgr);
+    vi.spyOn(mgr, 'find').mockImplementation((id) => (id === ws.id ? { ...find(id)!, base: '/main', plasticTask: { rep: 'game@example.com:8087' } } : find(id)) as ReturnType<typeof find>);
+    vi.spyOn(mgr, 'bringParentIn').mockResolvedValue(['a.txt']);
+    const merge = vi.spyOn(mgr, 'merge').mockRejectedValueOnce(new Error('changes not checked in')).mockResolvedValue({ ok: true });
+    vi.spyOn(mgr, 'markMerged').mockResolvedValue(undefined as never);
+    store.dispatch({ type: 'identity', selfId: 'me', isHost: true });
+    const turn = (requestId: string): void => {
+      const ev = { type: 'agent_event' as const, owner: 'me', requestId, requester: 'me', text: '', ts: 1, channel: `ws:${ws.id}` };
+      store.dispatch({ ...ev, event: 'started' });
+      store.dispatch({ ...ev, event: 'done' });
+    };
+    // A turn that ends before anyone asked merges nothing.
+    turn('r0');
+    expect(await ctl.askClaudeToMerge(ws.id)).toBeUndefined();
+    expect(asked[0]?.prompt).toMatch(/a\.txt[\s\S]*send_to_chat[\s\S]*Beluga merges/);
+    expect(merge).not.toHaveBeenCalled();
+    // The agent stopped with a question, its files not checked in: the merge is tried again after its next turn.
+    turn('r1');
+    await waitFor(() => merge.mock.calls.length === 1);
+    turn('r2');
+    await waitFor(() => toasts.some((t) => t.includes('on Plastic')));
+    // Once merged, later turns merge nothing.
+    turn('r3');
+    await new Promise((r) => setImmediate(r));
+    expect(merge).toHaveBeenCalledTimes(2);
+    vi.restoreAllMocks();
+  });
+
   it('merges cleanly, refuses a dirty main folder, forks, archives, restores and deletes', async () => {
     const ws = (await ctl.newWorktree(projectId(), 'clean'))!;
     writeFileSync(path.join(ws.path, 'b.txt'), 'b\n');
