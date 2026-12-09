@@ -39,6 +39,27 @@ export interface DevDriveMoved {
   readonly leftover?: string;
 }
 
+/** What has the project's folder in use: a Beluga agent at work (`name`: its worktree, or the main folder), or a program (`pid`). */
+export interface DevDriveUser {
+  readonly kind: 'agent' | 'program';
+  readonly name: string;
+  readonly pid?: number;
+}
+
+/** A move's answer: done, or held by what uses the folder (nothing was changed; the move can stop them and go on). */
+export type DevDriveMove = DevDriveMoved | { readonly inUse: readonly DevDriveUser[] };
+
+/** A line for what uses the folder: "An agent in fix-ui, Code.exe, node.exe (3)". */
+export function usersLine(users: readonly DevDriveUser[]): string {
+  const counts = new Map<string, number>();
+  for (const u of users) {
+    const label = u.kind === 'agent' ? `an agent in ${u.name}` : u.name;
+    counts.set(label, (counts.get(label) ?? 0) + 1);
+  }
+  const line = [...counts].map(([label, n]) => (n > 1 ? `${label} (${n})` : label)).join(', ');
+  return line.charAt(0).toUpperCase() + line.slice(1);
+}
+
 export const DECLINED = 'Windows didn’t get an administrator’s approval, so nothing was changed.';
 
 export interface DevDriveFacts {

@@ -598,8 +598,8 @@ export const API = {
   'projects.devDrivePlan': args(id),
   /** Make the Dev Drive: Windows asks for an administrator’s approval once. → the drive, or why not (declined: nothing was changed). */
   'projects.makeDevDrive': args(id),
-  /** Move the project onto the Dev Drive, keeping its path. → where its files are now. */
-  'projects.moveToDevDrive': args(id),
+  /** Move the project onto the Dev Drive, keeping its path. → where its files are now, or `inUse`: the agents and programs that hold its folder (nothing was changed). `stop`: go on anyway: stop those agents, and close these programs (by pid). */
+  'projects.moveToDevDrive': args(id, opt(z.array(z.number().int().positive()).max(500))),
   // A project's naming rules (BLG-1033): its branch prefix, pull request title rule and task worktree name (null clears one), yours or, team: in its beluga.json → 'yours' or the file's name.
   'projects.setNaming': args(id, z.object({ branchPrefix: z.string().regex(BRANCH_PREFIX_RE, 'Use letters, digits and . _ - / only').nullable().optional(), prTitle: z.string().trim().max(PR_TITLE_RULE_MAX).nullable().optional(), taskName: TaskNameRule.nullable().optional() }).strict(), opt(bool)),
   // What the project's plans do once every milestone passed, in its beluga.json; null: back to the default (a PR on GitHub, else merge here) → the file's name.
