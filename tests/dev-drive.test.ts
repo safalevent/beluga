@@ -1,10 +1,10 @@
-import { cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { hasDevDrives } from '../src/shared/copy-choice.js';
 import { type DevDriveFacts, type DevDrivePlan, type Volume, planDevDrive } from '../src/shared/dev-drive.js';
-import { type Ps, makeDevDrive, makeScript, moveOnto, movedAside, readVolumes, runningIn } from '../src/workspaces/dev-drive.js';
+import { type Ps, makeDevDrive, makeScript, FolderInUse, moveOnto, movedAside, readVolumes, runningIn, usersOf } from '../src/workspaces/dev-drive.js';
 
 /** Beluga makes a Dev Drive itself and moves a project onto it. No disk work here: PowerShell, the copy and the Recycle Bin are stood in for. */
 
@@ -242,14 +242,35 @@ describe('moving a project onto the Dev Drive', () => {
     expect(trashed).toBe(false);
   });
 
+  it('a project written to while it copies (a worktree’s commit) is brought up to date, and moves', async () => {
+    const s = setup();
+    let passes = 0;
+    const churn = async (from: string, to: string): Promise<void> => {
+      await copy(from, to);
+      if (++passes === 1) writeFileSync(path.join(from, 'committed-meanwhile.txt'), 'object');
+    };
+    expect(await moveOnto(s.root, s.drive, { ...deps, copy: churn })).toEqual({ to: s.to });
+    expect(readFileSync(path.join(s.to, 'committed-meanwhile.txt'), 'utf8')).toBe('object');
+  });
+
+  it('a folder something has open is found before anything is copied, and nothing is changed', async () => {
+    const s = setup();
+    let copied = false;
+    const held = async (): Promise<void> => Promise.reject(new Error('EBUSY'));
+    await expect(moveOnto(s.root, s.drive, { ...deps, rename: held, copy: async () => void (copied = true) })).rejects.toBeInstanceOf(FolderInUse);
+    expect(copied).toBe(false);
+    untouched(s);
+  });
+
   it('a file written to the project after the copy keeps the old copy', async () => {
     const s = setup();
     let trashed = false;
+    // Saved between the check and the swap: the copy is there already.
     const late = async (from: string, to: string): Promise<void> => {
-      await copy(from, to);
-      writeFileSync(path.join(from, 'saved-late.txt'), 'mine');
+      if (existsSync(s.to)) writeFileSync(path.join(from, 'saved-late.txt'), 'mine');
+      renameSync(from, to);
     };
-    const moved = await moveOnto(s.root, s.drive, { ...deps, copy: late, trash: async () => void (trashed = true) });
+    const moved = await moveOnto(s.root, s.drive, { ...deps, rename: late, trash: async () => void (trashed = true) });
     expect(moved).toEqual({ to: s.to, leftover: movedAside(s.root) });
     expect(trashed).toBe(false);
     expect(readFileSync(path.join(movedAside(s.root), 'saved-late.txt'), 'utf8')).toBe('mine');
@@ -257,10 +278,31 @@ describe('moving a project onto the Dev Drive', () => {
 });
 
 describe('before a project moves', () => {
-  it('a run in its main folder holds the move; one in a worktree elsewhere doesn’t', () => {
-    const project = { root: 'C:\\code\\game', workspaces: [{ id: 'm', name: 'game', path: 'C:\\code\\game' }, { id: 'w', name: 'fix-ui', path: 'C:\\code\\.beluga\\fix-ui' }] } as never;
-    expect(runningIn(project, new Set(['ws:w']))).toBeUndefined();
-    expect(runningIn(project, new Set(['ws:w', 'ws:m']))).toBe('game');
+  const names = (ws: ReadonlyArray<{ name: string }>): string[] => ws.map((w) => w.name);
+  const workspaces = [{ id: 'm', name: 'game', path: 'C:\\code\\game' }, { id: 'w', name: 'fix-ui', path: 'C:\\code\\.beluga\\fix-ui' }];
+
+  it('a run in its main folder or in a git worktree of it holds the move (its commits land in the project); an idle one doesn’t', () => {
+    const project = { root: 'C:\\code\\game', workspaces } as never;
+    expect(names(runningIn(project, new Set(['ws:other'])))).toEqual([]);
+    expect(names(runningIn(project, new Set(['ws:w'])))).toEqual(['fix-ui']);
+    expect(names(runningIn(project, new Set(['ws:w', 'ws:m'])))).toEqual(['game', 'fix-ui']);
+  });
+
+  it('a Plastic project’s worktrees are workspaces of their own: only a run in the main folder holds the move', () => {
+    const project = { root: 'C:\\code\\game', plastic: { native: true }, workspaces } as never;
+    expect(names(runningIn(project, new Set(['ws:w', 'ws:m'])))).toEqual(['game']);
+  });
+
+  it('the programs that name the folder are found; never Beluga, what started it, or a folder whose name only starts the same', () => {
+    const procs = [
+      { pid: 1, parent: 0, name: 'explorer.exe', text: 'C:\\Windows\\explorer.exe' },
+      { pid: 2, parent: 1, name: 'npm.exe', text: 'npm run dev --prefix C:\\code\\game' },
+      { pid: 3, parent: 2, name: 'beluga.exe', text: 'node C:\\code\\game\\dist\\cli.js' },
+      { pid: 4, parent: 1, name: 'Code.exe', text: 'Code.exe "c:/code/GAME"' },
+      { pid: 5, parent: 1, name: 'node.exe', text: 'node C:\\code\\game\\node_modules\\vite\\bin\\vite.js' },
+      { pid: 6, parent: 1, name: 'Unity.exe', text: 'Unity.exe -projectPath C:\\code\\game-2' },
+    ];
+    expect(usersOf('C:\\code\\game', procs, 3)).toEqual([{ kind: 'program', name: 'Code.exe', pid: 4 }, { kind: 'program', name: 'node.exe', pid: 5 }]);
   });
 });
 

@@ -18,7 +18,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { assistantOf } from '../core/assistant/registry.js';
 import { devDriveBrief, devDriveLine } from '../core/assistant/dev-drive-brief.js';
-import { runningIn } from '../workspaces/dev-drive.js';
+import { FolderInUse, endPrograms, runningIn, usingFolder } from '../workspaces/dev-drive.js';
 import { busyChannels } from '../core/store.js';
 import { closePreviews } from '../preview/off.js';
 import { assistantChannel } from '../shared/assistant.js';
@@ -578,19 +578,33 @@ export const HANDLERS = {
     if (!c) throw new Error('No such project');
     return c.manager.makeDevDrive(projectId);
   },
-  'projects.moveToDevDrive': async (s, projectId) => {
+  'projects.moveToDevDrive': async (s, projectId, stop) => {
     const c = ctl(s);
     const project = c?.manager.list.find((p) => p.id === projectId && p.root);
     if (!c || !project) throw new Error('No such project');
-    // A run in the main folder is waited for; Beluga's own terminals and file watchers there let go, so the folder can be renamed.
+    // Agents that write in the folder (the main folder's, a git project's worktrees') hold the move until you say to stop them.
     const running = runningIn(project, busyChannels(s.store.getState().log));
-    if (running) throw new Error(`An agent is working in ${running}. Try again when it’s done. Nothing was changed.`);
+    if (running.length && !stop) return { inUse: running.map((w) => ({ kind: 'agent' as const, name: w.name })) };
+    for (const w of running) {
+      s.host.stopRun(`ws:${w.id}`, { quiet: true });
+      await s.host.idle(`ws:${w.id}`);
+    }
+    // Beluga's own terminals and file watchers in the main folder let go, so the folder can be renamed.
     for (const w of project.workspaces) if (w.path === project.root) bench(s)?.closeTerminals(w.id);
     s.shareService.unwatchUnder(project.root);
     await closePreviews();
-    const moved = await c.manager.moveToDevDrive(projectId);
-    await c.refresh();
-    return moved;
+    // Only programs that still name the folder are closed, whatever was asked.
+    if (stop?.length) await endPrograms((await usingFolder(project.root).catch(() => [])).flatMap((u) => (u.pid !== undefined && stop.includes(u.pid) ? [u.pid] : [])));
+    try {
+      const moved = await c.manager.moveToDevDrive(projectId);
+      await c.refresh();
+      return moved;
+    } catch (err) {
+      // Held by programs Beluga can name: the sheet lists them and offers to close them.
+      const programs = err instanceof FolderInUse ? await usingFolder(project.root).catch(() => []) : [];
+      if (!programs.length) throw err;
+      return { inUse: programs };
+    }
   },
   'projects.openDevDrive': (s, projectId) => {
     const c = ctl(s);
