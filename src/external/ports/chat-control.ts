@@ -65,6 +65,8 @@ export type RunStatus = 'idle' | 'queued' | 'running' | 'completed' | 'failed' |
 export interface RunSnapshot {
   readonly runId?: string;
   readonly status: RunStatus;
+  /** This run ended, but work goes on for its chat (a thread under it, a later turn): the chat is not done. */
+  readonly chatBusy?: true;
   readonly text?: string;
   readonly hasPendingQuestion: boolean;
   readonly pendingApproval?: PendingApproval;

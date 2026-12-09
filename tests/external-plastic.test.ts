@@ -152,10 +152,12 @@ async function setup() {
   const work = new BoardWork({ store, board, controller: ctl, selfId: () => 'p-me', selfName: () => 'Kay', askClaude: () => undefined, sweepMs: 0 });
   attachBoard(session, work);
 
+  /** The tasks an agent works in now. */
+  const working = new Set<string>();
   const reads = {
     // A git project beside it, to tell the two apart.
     projects: () => [{ id: project().id, name: 'game' }, { id: 'web', name: 'web' }],
-    chats: () => tasks().map((w) => ({ id: w.id, kind: 'project', title: w.name, projectId: w.projectId, projectName: 'game', status: 'idle', createdBy: 'you', creationSource: 'beluga' })),
+    chats: () => tasks().map((w) => ({ id: w.id, kind: 'project', title: w.name, projectId: w.projectId, projectName: 'game', status: working.has(w.id) ? 'running' : 'idle', createdBy: 'you', creationSource: 'beluga' })),
     runtimes: async () => [],
   } as unknown as ChatRead;
   const control = {
@@ -181,7 +183,7 @@ async function setup() {
     // A read's answer is data: its own JSON inside the wrapper.
     return said.result?.untrusted ? JSON.parse(said.result.text) : said;
   };
-  return { root, mgr, project, tasks, wrote, turnEnded, pending, board, work, call, cards, calls, worked, method };
+  return { root, mgr, project, tasks, wrote, turnEnded, pending, board, work, call, cards, calls, worked, method, working };
 }
 
 /** The tools the doc lists for a Plastic project: the first cell of each row of its table. */
@@ -241,6 +243,13 @@ describe('an external agent on a Plastic project', () => {
     // Land: what is pending is checked in, then the branch merges. A card at Full too.
     t.wrote(second, 'Run.cs');
     t.cards.length = 0;
+    // Not while its agent works: nothing is checked in or merged, and no card.
+    t.working.add(second);
+    const checkins = t.calls.filter((c) => c.args[0] === 'checkin').length;
+    expect(await t.call('plastic_land', { task: second })).toMatchObject({ landed: false, reason: 'busy' });
+    expect(t.cards).toEqual([]);
+    expect(t.calls.filter((c) => c.args[0] === 'checkin')).toHaveLength(checkins);
+    t.working.clear();
     expect(await t.call('plastic_land', { task: second })).toMatchObject({ landed: true, changesets: 1, into: '/main' });
     expect(t.cards).toEqual([{ title: expect.stringContaining('check in everything pending'), detail: expect.stringContaining('run-faster') }]);
 

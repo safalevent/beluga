@@ -293,6 +293,18 @@ describe('the read port over a daemon', () => {
     expect(reads2.history('dm:bob')).toEqual([{ id: 'd1', role: 'person', author: 'bob', text: 'hi', ts: 9 }]);
   });
 
+  it('a chat is running while an agent works for it, and idle only when nothing does', () => {
+    const run = (channel: string, status: string) => ({ id: `r-${channel}`, type: 'agent', channel, status, text: '', steps: [], ts: 1, ownerName: 'kay', subagents: [], requestId: `q-${channel}`, owner: 'o', requesterName: 'kay' });
+    const statusOf = (over: Record<string, unknown>) => sessionReads(deps(stateWith(over))).chats().find((c) => c.id === 'w1')?.status;
+    // A turn queued, running, or waiting on a card (a question is asked inside a running turn).
+    for (const status of ['queued', 'started', 'awaiting_approval']) expect(statusOf({ log: [run('ws:w1', status)] }), status).toBe('running');
+    // Its turn ended, and a thread it started still works.
+    const withThread = [{ id: 'p1', name: 'api', root: '/x', workspaces: [workspace('w1'), workspace('t1', { thread: { parent: 'ws:w1', root: 'ws:w1', depth: 1 } })] }];
+    expect(statusOf({ projects: withThread, log: [run('ws:w1', 'done'), run('ws:t1', 'started')] })).toBe('running');
+    expect(statusOf({ projects: withThread, log: [run('ws:w1', 'done'), run('ws:t1', 'done')] })).toBe('idle');
+    expect(statusOf({ log: [run('ws:w1', 'done')] })).toBe('idle');
+  });
+
   it('leaves a shell\'s output out of a chat', () => {
     const shell = { id: 's', type: 'shell', channel: 'ws:w1', ts: 1 } as unknown as LogItem;
     expect(sessionReads(deps(stateWith({ log: [shell] }))).history('w1')).toEqual([]);

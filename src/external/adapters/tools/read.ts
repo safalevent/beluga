@@ -74,7 +74,7 @@ export function readTools(reads: ChatRead, opts: { readonly alsoTools?: readonly
     },
     {
       name: 'beluga_chat_list',
-      description: 'List chats this agent reaches, newest first. Filter by project and status. Page with offset.',
+      description: 'List chats this agent reaches, newest first. Filter by project and status. Page with offset. status is idle, running or archived, the same words as list_work. running: an agent works for the chat (a turn queued or running, a card or a question waiting, or a thread under it at work). idle says no agent works there now. It does not say the work was finished or how a run ended: beluga_chat_wait says that.',
       inputSchema: {
         project: z.string().max(200).optional(),
         status: z.enum(['idle', 'running', 'archived']).optional(),

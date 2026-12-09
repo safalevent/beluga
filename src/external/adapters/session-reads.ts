@@ -1,5 +1,6 @@
 import { waitingNeeds } from '../../companion/needs-you.js';
 import type { DomainState, LogItem } from '../../core/store.js';
+import { chatsWithThreadsWorking } from '../../core/threads/model.js';
 import type { StepPage } from '../../shared/steps.js';
 import { agentLabel } from '../../shared/agent-label.js';
 import type { Workspace } from '../../workspaces/types.js';
@@ -89,9 +90,16 @@ function otherChats(state: DomainState): ChatRef[] {
 
 function statusOf(state: DomainState, w: Workspace): ChatRef['status'] {
   if (w.archived) return 'archived';
-  const running = state.log.some((l) => l.channel === `${WS_PREFIX}${w.id}` && l.type === 'agent' && !FINISHED.has(l.status));
-  return running ? 'running' : 'idle';
+  return chatBusy(state, `${WS_PREFIX}${w.id}`) ? 'running' : 'idle';
 }
+
+/**
+ * An agent works for this chat: a turn of its own is queued, runs, or waits on a card or a question
+ * (those are asked inside a turn), or a thread under it works after its own turn ended. The one
+ * rule behind `running` in every external tool, and behind a merge refused as busy.
+ */
+export const chatBusy = (state: Pick<DomainState, 'log' | 'projects'>, channel: string): boolean =>
+  state.log.some((l) => l.channel === channel && l.type === 'agent' && !FINISHED.has(l.status)) || chatsWithThreadsWorking(state).has(channel);
 
 function lastOf(state: DomainState, channel: string): { lastAt?: number } {
   const last = state.log.filter((l) => l.channel === channel).at(-1);
