@@ -180,6 +180,32 @@ pub(crate) fn never_activate<R: Runtime>(window: &tauri::WebviewWindow<R>) {
     }
 }
 
+/// Show a floating card without making it the active window. On Windows `show()` activates the
+/// window (tao shows with SW_SHOW), so the app you type in would lose the keyboard.
+pub(crate) fn show_quietly<R: Runtime>(window: &tauri::WebviewWindow<R>) {
+    #[cfg(windows)]
+    if let Ok(hwnd) = window.hwnd() {
+        use windows_sys::Win32::UI::WindowsAndMessaging::{ShowWindow, SW_SHOWNOACTIVATE};
+        // SAFETY: `hwnd` is this window's live handle.
+        unsafe { ShowWindow(hwnd.0 as _, SW_SHOWNOACTIVATE) };
+        return;
+    }
+    let _ = window.show();
+}
+
+/// Hide a card shown with `show_quietly`. On Windows tao never saw it shown, so its `hide()`
+/// does nothing.
+pub(crate) fn hide_quietly<R: Runtime>(window: &tauri::WebviewWindow<R>) {
+    #[cfg(windows)]
+    if let Ok(hwnd) = window.hwnd() {
+        use windows_sys::Win32::UI::WindowsAndMessaging::{ShowWindow, SW_HIDE};
+        // SAFETY: `hwnd` is this window's live handle.
+        unsafe { ShowWindow(hwnd.0 as _, SW_HIDE) };
+        return;
+    }
+    let _ = window.hide();
+}
+
 /// Show what's left to show (or hide the card when nothing is).
 fn refresh<R: Runtime>(app: &AppHandle<R>) {
     let Some(state) = app.try_state::<PopupState>() else {
@@ -196,7 +222,7 @@ fn refresh<R: Runtime>(app: &AppHandle<R>) {
         if let Some(w) = app.get_webview_window(LABEL) {
             // Empty first, so old cards never flash when it shows again.
             let _ = app.emit_to(LABEL, "request-popup", &shown);
-            let _ = w.hide();
+            hide_quietly(&w);
         }
         return;
     }
@@ -221,7 +247,7 @@ fn refresh<R: Runtime>(app: &AppHandle<R>) {
         if !w.is_visible().unwrap_or(false) {
             place(app, height);
             // Shown without taking the keyboard: whatever you were typing in keeps it.
-            let _ = w.show();
+            show_quietly(&w);
         }
     }
 }
