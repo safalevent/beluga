@@ -68,6 +68,8 @@ export interface UiPrefs {
   /** The main send action during a running turn. */
   readonly sendDuringTurn: DuringTurnAction;
   readonly timestamps: boolean;
+  /** Where a file clicked in the chat opens: Beluga's own viewer, or the app your computer opens it with. */
+  readonly chatFiles: 'viewer' | 'app';
   /** A finished answer's steps: folded away once Claude answers (one click shows them), or left showing. */
   readonly doneSteps: 'fold' | 'show';
   readonly reduceMotion: boolean;
@@ -208,6 +210,7 @@ export const DEFAULT_PREFS: UiPrefs = {
   sendWith: 'enter',
   sendDuringTurn: 'queue',
   timestamps: true,
+  chatFiles: 'viewer',
   doneSteps: 'fold',
   reduceMotion: false,
   reduceTransparency: false,
@@ -285,7 +288,7 @@ function load(): UiPrefs {
   try {
     // Older versions docked the terminal beside or under the chat: see migratePrefs.
     const saved = { ...DEFAULT_PREFS, ...(migratePrefs(JSON.parse(localStorage.getItem(KEY) ?? '{}') as Record<string, unknown>) as Partial<UiPrefs>) };
-    return { ...saved, sendDuringTurn: saved.sendDuringTurn === 'steer' ? 'steer' : 'queue', panelLayout: normalizeLayout(saved.panelLayout), panelShown: shownOf(saved.panelShown), dockLayouts: layoutsOf(saved.dockLayouts), centerTabs: centerOf(saved.centerTabs), sidebarWidth: widthOf(saved.sidebarWidth), maxFire: fireLookOf(saved.maxFire), menuBar: menuBarLookOf(saved.menuBar), termTheme: themeOf(saved.termTheme), shortcuts: overridesOf(saved.shortcuts), convoModes: saved.convoModes && typeof saved.convoModes === 'object' ? saved.convoModes : {}, chatWidth: chatWidthOf(saved), convoDefault: saved.convoDefaultPicked === true && isConvoMode(saved.convoDefault) ? saved.convoDefault : 'terminal', bothChat: clampBoth(saved.bothChat), termKeys: termKeysOf(saved.termKeys), termKeysFirst: saved.termKeysFirst !== false, termView: saved.termView === true, termAutoStart: saved.termAutoStart === true, lightTheme: themeIdOf(saved.lightTheme, 'light'), darkTheme: themeIdOf(saved.darkTheme, 'dark'), accent: saved.accent in ACCENTS ? saved.accent : 'system', look: saved.look === 'macos' ? 'macos' : 'beluga' };
+    return { ...saved, sendDuringTurn: saved.sendDuringTurn === 'steer' ? 'steer' : 'queue', panelLayout: normalizeLayout(saved.panelLayout), panelShown: shownOf(saved.panelShown), dockLayouts: layoutsOf(saved.dockLayouts), centerTabs: centerOf(saved.centerTabs), sidebarWidth: widthOf(saved.sidebarWidth), maxFire: fireLookOf(saved.maxFire), menuBar: menuBarLookOf(saved.menuBar), termTheme: themeOf(saved.termTheme), shortcuts: overridesOf(saved.shortcuts), convoModes: saved.convoModes && typeof saved.convoModes === 'object' ? saved.convoModes : {}, chatWidth: chatWidthOf(saved), convoDefault: saved.convoDefaultPicked === true && isConvoMode(saved.convoDefault) ? saved.convoDefault : 'terminal', bothChat: clampBoth(saved.bothChat), termKeys: termKeysOf(saved.termKeys), termKeysFirst: saved.termKeysFirst !== false, termView: saved.termView === true, termAutoStart: saved.termAutoStart === true, chatFiles: saved.chatFiles === 'app' ? 'app' : 'viewer', lightTheme: themeIdOf(saved.lightTheme, 'light'), darkTheme: themeIdOf(saved.darkTheme, 'dark'), accent: saved.accent in ACCENTS ? saved.accent : 'system', look: saved.look === 'macos' ? 'macos' : 'beluga' };
   } catch {
     return DEFAULT_PREFS;
   }

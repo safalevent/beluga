@@ -23,7 +23,8 @@ import { mergeNeedsWarning } from './plan-merge.js';
 import { isPlanAction, runPlanAction } from './plan-task.js';
 import { openFolderThere } from './remote-open.js';
 import { folderRoute } from './folder-route.js';
-import { openFolderInFinder } from './files.js';
+import { openFolderInFinder, openWithDefaultApp } from './files.js';
+import { isProgram } from './link-check.js';
 import { filesWsOf, showPanelTab } from './panel.js';
 
 export interface Actions {
@@ -97,6 +98,10 @@ export function makeActions(client: SocketClient, ui: UiStore): Actions {
         void openExternal(link.url);
         return;
       case 'local':
+        // A program always asks first (Surface check): Run, Show in its folder, or Copy Path.
+        if (isProgram(link.path)) return openSheet({ kind: 'surface_check', path: link.path });
+        // Beluga's viewer, unless Settings says files open with their own app.
+        if (!link.dir && getPrefs().chatFiles === 'app') return void openWithDefaultApp(client, link.path);
         void client.api.session.localLocation(link.path, link.dir).then((at) => (link.dir ? openLocalFolder(at, link.path) : go(at, false)));
         return;
       case 'peer':

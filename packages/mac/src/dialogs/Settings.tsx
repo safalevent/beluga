@@ -204,6 +204,17 @@ function General() {
             ]}
           />
         </Row>
+        <Row label="Open files from the chat in">
+          <Select
+            label="Open files from the chat in"
+            value={prefs.chatFiles}
+            onChange={(v) => setPrefs({ chatFiles: v })}
+            options={[
+              { value: 'viewer', label: 'Beluga' },
+              { value: 'app', label: 'Their own app' },
+            ]}
+          />
+        </Row>
         <Row label="Show times next to messages">
           <Switch label="Times" on={prefs.timestamps} onChange={(v) => setPrefs({ timestamps: v })} />
         </Row>
