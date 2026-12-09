@@ -202,7 +202,7 @@ pub fn set_call_overlay(
         *lock(&s.over) = None;
         if let Some(w) = app.get_webview_window(LABEL) {
             let _ = app.emit_to(LABEL, "call-overlay", serde_json::Value::Null);
-            let _ = w.hide();
+            crate::popup::hide_quietly(&w);
         }
         return;
     };
@@ -231,7 +231,7 @@ pub fn set_call_overlay(
     drop(was);
     let _ = app.emit_to(LABEL, "call-overlay", &state);
     if hidden {
-        let _ = w.show();
+        crate::popup::show_quietly(&w);
     }
 }
 
