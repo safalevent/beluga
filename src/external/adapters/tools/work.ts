@@ -13,6 +13,7 @@ const none: Scope = { on: 'none' };
 export const WORK_ROWS: readonly MethodRow[] = [
   // ---- a chat
   { name: 'chat_set_plan_mode', method: 'session.setPlanMode', params: ['channel', 'on'], scope: channel, writes: true, description: 'Turn plan mode on or off in a chat (channel: ws:<chat id>).' },
+  { name: 'chat_set_build_with', method: 'session.setBuildWith', params: ['channel', 'agent'], scope: channel, writes: true, description: 'Who builds what is planned in a chat once it is approved: an agent (runtime and label, from beluga_capabilities), or null for the same agent.' },
   { name: 'chat_clear', method: 'session.clearChat', params: ['channel', 'options'], scope: channel, writes: true, description: 'Clear a chat\'s messages. A person is asked each time.' },
   { name: 'chat_compact', method: 'session.compact', params: ['channel', 'instructions'], scope: channel, writes: true, description: 'Compact a chat\'s conversation now.' },
   { name: 'chat_btw', method: 'session.btw', params: ['channel', 'question'], scope: channel, writes: true, description: 'Ask a side question beside a chat. It does not become part of the conversation.' },

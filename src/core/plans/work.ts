@@ -97,6 +97,9 @@ export interface PlanStart {
   readonly fullAuto?: boolean;
 }
 
+/** What an external agent picks for a plan it starts: the sheet's picks, without Full Autopilot (only a person turns it on). */
+export type AgentPlanOptions = Omit<PlanStart, 'projectId' | 'goal' | 'fullAuto'>;
+
 /**
  * Whether a conversation already runs on `pick` (undefined: your default): its runtime, and its
  * model when the pick names one. A pick naming no model leaves the conversation's own model alone,
@@ -235,11 +238,7 @@ export class PlansWork {
     const home = `${WS}${chat.id}`;
     const { goal: _g, projectId: _p, ...rest } = input;
     const plan = this.plans.create({ projectId, home, goal, ...rest }, this.me());
-    // Its conversation plans on the planner picked, else the agent picked for its work (a new conversation: nothing to hand off).
-    // One this Mac can't run would fail the first turn, so your default plans it and the plan keeps the pick.
-    const planner = roleAgent(plan, 'planner');
-    if (planner && runsHere(this.deps.store.getState().runtimes, planner)) controller.manager.setAgent(chat.id, planner);
-    else if (planner) this.deps.store.dispatch({ type: 'system', channel: home, text: `${agentName(planner)} isn’t set up on ${THIS_COMPUTER}, so your default agent plans this.`, level: 'warn' });
+    this.setPlanner(plan, chat.id);
     if (!opts.quiet) this.deps.intend({ type: 'navigate', view: { kind: 'plan', id: plan.id } });
     this.deps.askClaude(goal, home, true);
     // Named in a moment by a quick model (your message is never its name); Claude's plan_write names it after that.
@@ -261,14 +260,30 @@ export class PlansWork {
   }
 
   /**
-   * A plan an external agent starts: a draft and its own conversation, and no run of your agent. The
-   * agent writes the draft with plan_write, and you approve it.
+   * Its conversation plans on the planner picked, else the agent picked for its work (a new conversation: nothing to hand off).
+   * One this Mac can't run would fail the first turn, so your default plans it and the plan keeps the pick.
    */
-  async createForAgent(projectId: string, goal: string, agent: ExternalActor): Promise<Plan> {
+  private setPlanner(plan: Plan, chatId: string): void {
+    const planner = roleAgent(plan, 'planner');
+    if (planner && runsHere(this.deps.store.getState().runtimes, planner)) this.deps.controller?.manager.setAgent(chatId, planner);
+    else if (planner) this.deps.store.dispatch({ type: 'system', channel: plan.home, text: `${agentName(planner)} isn’t set up on ${THIS_COMPUTER}, so your default agent plans this.`, level: 'warn' });
+  }
+
+  /**
+   * A plan an external agent starts: a draft and its own conversation, and no run of your agent. The
+   * agent writes the draft with plan_write, or sends the goal to the conversation (as itself) for the
+   * planner to cut, and you approve it. `options`: the New Plan sheet's picks, except Full Autopilot (a person's).
+   */
+  async createForAgent(projectId: string, goal: string, agent: ExternalActor, options: AgentPlanOptions = {}): Promise<Plan> {
     const chat = await this.deps.controller?.newChat(projectId, UNTITLED, undefined, { quiet: true });
     if (!chat) throw new Error('Couldn’t start the plan’s conversation');
     this.deps.controller?.manager.setStartedBy(chat.id, agent);
-    return this.plans.create({ projectId, home: `${WS}${chat.id}`, goal: goal.trim() }, this.deps.board.agentActor(agent));
+    // Named one by one: nothing else (Full Autopilot) rides in on the object.
+    const { autonomy, testsAt, agent: builder, planner, checker } = options;
+    const picks = { ...(autonomy ? { autonomy } : {}), ...(testsAt ? { testsAt } : {}), ...(builder ? { agent: builder } : {}), ...(planner ? { planner } : {}), ...(checker ? { checker } : {}) };
+    const plan = this.plans.create({ projectId, home: `${WS}${chat.id}`, goal: goal.trim(), ...picks }, this.deps.board.agentActor(agent));
+    this.setPlanner(plan, chat.id);
+    return plan;
   }
 
   /** A plan's own conversation goes by the plan's name (in the sidebar too), unless you renamed it. */
