@@ -278,7 +278,7 @@ A Plastic project is a folder with `.plastic` and no `.git`, whose tasks use Pla
 
 The other tools work as in any project: the chat tools, the board tools, the file tools, `chat_fork`, `project_branches` (the server's branches) and `worktree_info`.
 
-**Cards.** A check-in and a merge reach the Plastic server, so teammates see them. `plastic_checkin`, `plastic_land` and `merge_worktree` ask you with a card at every level, Full too. The card of `plastic_checkin` lists the paths, and only those paths go in. An Always on these cards holds for that project until Beluga quits. The card of `merge_worktree` has this Always at every level for an agent on this computer, in git projects too. A worktree where an agent works now still asks each time. The read tools and `plastic_update_main` follow the level, as the git tools do.
+**Cards.** A check-in and a merge reach the Plastic server, so teammates see them. `plastic_checkin`, `plastic_land` and `merge_worktree` ask you with a card at every level, Full too. The card of `plastic_checkin` lists the paths, and only those paths go in. An Always on these cards holds for that project until Beluga quits. The cards of `merge_worktree` and `archive_worktree` have this Always at every level for an agent on this computer, in git projects too. A worktree where an agent works now still asks each time. The read tools and `plastic_update_main` follow the level, as the git tools do.
 
 **The tools named for git are refused in a Plastic project.** The refusal is `invalid_request`, and its message names the tool to use:
 

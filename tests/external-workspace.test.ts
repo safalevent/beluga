@@ -163,9 +163,6 @@ describe('worktree, merge and phone look tools', () => {
     expect(cards[3]).toMatchObject({ once: false, title: expect.stringContaining('Always: for api') });
     await call(c, 'merge_worktree', { worktree: 'w3' });
     expect(cards).toHaveLength(4);
-    // It is the merge's own: an archive still asks.
-    await call(c, 'archive_worktree', { worktree: 'w3' });
-    expect(cards[4]).toMatchObject({ once: true });
   });
 
   it('a merge that cannot go says why', async () => {
@@ -181,13 +178,20 @@ describe('worktree, merge and phone look tools', () => {
     expect(cards[0]!.detail).toContain('its agent resolves it');
   });
 
-  it.each(['ask', 'trusted'] as const)('at %s, archive asks once', async (level) => {
+  it.each(['ask', 'trusted'] as const)('at %s, archive asks each time where an agent works, and elsewhere offers Always for the project', async (level) => {
     const c = await connect(level);
     answer = 'always';
     await call(c, 'archive_worktree', { worktree: 'w1' });
     await call(c, 'archive_worktree', { worktree: 'w1' });
     expect(cards.map((x) => x.once)).toEqual([true, true]);
-    expect(port.archive).toHaveBeenCalledTimes(2);
+    await call(c, 'archive_worktree', { worktree: 'w3' });
+    await call(c, 'archive_worktree', { worktree: 'w3' });
+    expect(cards).toHaveLength(3);
+    expect(cards[2]).toMatchObject({ once: false, title: expect.stringContaining('Always: for api') });
+    expect(port.archive).toHaveBeenCalledTimes(4);
+    // An archive's Always is its own: a merge there still gets its card.
+    await call(c, 'merge_worktree', { worktree: 'w3' });
+    expect(cards).toHaveLength(4);
   });
 
   it.each(['merge_worktree', 'archive_worktree'] as const)('at local full, %s offers Always for this project, and it holds only there', async (tool) => {

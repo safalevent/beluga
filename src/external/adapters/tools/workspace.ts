@@ -45,7 +45,9 @@ export function workspaceTools(reads: ChatRead, port: WorkspacePort, control: Ch
     // Standalone chats share one project id: an Always there would cover every one of them, so they ask once.
     const project = found.projectId === STANDALONE_CHATS ? {} : { project: { id: found.projectId, name: untrusted(projectName, NAME_MAX).text } };
     // An agent of yours at work there: each stop gets its own card.
-    return { target: `chat:${found.id}`, inScope: has(grant, found.projectId), ...project, ...(busy ? { mustAsk: true } : {}), detail: `${found.kind === 'chat' ? 'Chat' : 'Worktree'} ${untrusted(found.name, NAME_MAX).text}${busy ? ': an agent works there now, and this stops it.' : '.'}` };
+    // The owner asked for an Always on a merge and an archive at every level (a remote agent still asks each time, as decide has it).
+    const always = wants === 'open' && grant.route === 'local' ? { askProject: true } : {};
+    return { target: `chat:${found.id}`, inScope: has(grant, found.projectId), ...project, ...always, ...(busy ? { mustAsk: true } : {}), detail: `${found.kind === 'chat' ? 'Chat' : 'Worktree'} ${untrusted(found.name, NAME_MAX).text}${busy ? ': an agent works there now, and this stops it.' : '.'}` };
   };
 
   const macDefs = createMacToolDefs({} as MacTools); // Only names and schemas: each call makes its own.
@@ -163,7 +165,7 @@ export function workspaceTools(reads: ChatRead, port: WorkspacePort, control: Ch
     },
     {
       name: 'archive_worktree',
-      description: 'Archive a worktree or a chat: its conversation, its work not yet committed (in a git project) and a branch with work on it are kept, and restore_worktree brings it back. A branch with nothing on it (no commit or changeset of its own, nothing uncommitted, no pull request) is removed, in git and on the Plastic server, and restore_worktree makes it again where it started. A main folder is never archived. A person is asked, at Full once per project if they choose Always. An agent working there stops.',
+      description: 'Archive a worktree or a chat: its conversation, its work not yet committed (in a git project) and a branch with work on it are kept, and restore_worktree brings it back. A branch with nothing on it (no commit or changeset of its own, nothing uncommitted, no pull request) is removed, in git and on the Plastic server, and restore_worktree makes it again where it started. A main folder is never archived. A person is asked, once per project if they choose Always (an agent on this computer, at every level). An agent working there stops.',
       inputSchema: { worktree: z.string().max(300).describe('Its id, from list_work.') },
       resolve: (args, grant) => worktreeTarget(args.worktree, grant, 'open'),
       run: async (args) => {
@@ -193,8 +195,7 @@ export function workspaceTools(reads: ChatRead, port: WorkspacePort, control: Ch
         if ('denial' in at || !at.inScope) return at;
         // No branch to merge: said before the card.
         if (port.plastic.pendingTask(String(args.worktree))) return pendingModeRefusal(untrusted(port.worktree(String(args.worktree))?.name ?? '', NAME_MAX).text, 'merge_worktree');
-        // The owner asked for an Always on a merge at every level (a remote agent still asks each time, as decide has it).
-        return { ...at, ...(grant.route === 'local' ? { askProject: true } : {}), ...(args.handleConflicts ? { detail: `${at.detail} On a conflict, its agent resolves it and the merge follows.` } : {}) };
+        return { ...at, ...(args.handleConflicts ? { detail: `${at.detail} On a conflict, its agent resolves it and the merge follows.` } : {}) };
       },
       run: async (args) => {
         // A Plastic task with pending files: said here, with the tools that check them in (the app says it in a toast).
