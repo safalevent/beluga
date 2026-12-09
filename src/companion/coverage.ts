@@ -23,6 +23,7 @@ export const PHONE: Record<Method, Side> = {
   'session.copyInvite': 'mac',
   'session.copyLastAnswer': 'mac',
   'session.copyText': 'mac',
+  // Also what a notification's "Turn Off Notifications Like This…" leads to (B2-67): Mac only, the phone changes no settings.
   'session.setPrefs': 'mac',
   'session.heavyWork': 'mac',
   'session.setPlanMode': 'mac',
