@@ -280,6 +280,18 @@ What the app keeps for you also has a tool, with a card each time at every level
 
 These stay refused at every level: answering an approval, reading or changing a grant, and secret values. An agent at Full has what you have on this Mac. Give Full only to an agent that you trust as you trust yourself.
 
+## Plans
+
+An agent drives a plan the way the Mac app's buttons do (B2-68). `tests/external-planning.test.ts` checks that each planning method in the API has a tool, or a reason why not.
+
+1. `start_plan` starts a plan with the New Plan sheet's picks: `autonomy`, `testsAt`, `agent`, `planner` and `checker`. Without `plan: true`, you write the draft with `plan_write`. With `plan: true`, the goal goes to the plan's conversation as your message, and the planner cuts the plan. Follow that run with `beluga_chat_wait` on the `chatId` it returns.
+2. `plan_here` plans in a chat you are in (Advanced Planning). `chat_set_plan_mode` turns on Plan First. `chat_set_build_with` picks who builds what a chat plans.
+3. `plan_set_style` sets your planning style.
+4. `plans_verify` and `plans_approve` approve the draft. Each asks you with a card every time.
+5. The plan's conversation is its orchestrator: `beluga_chat_send` and `beluga_chat_read` reach it. `plan_start_task`, `plan_pass`, `plan_send_back`, `plan_recheck`, the `plan_set_*` tools and the pull request tools work as the plan page's buttons do.
+
+Full Autopilot (`plans.setFullAuto`, `session.setAutopilot`) stays refused: it answers approvals for you. Moving a plan to another computer and showing a conflict in Finder stay with you too.
+
 ## Plastic projects
 
 A Plastic project is a folder with `.plastic` and no `.git`, whose tasks use Plastic ([plastic.md](plastic.md)). `list_work` marks it with `scm: "plastic"`. An agent does a task's whole flow there with the tools below. None of them runs git or needs a `.git` folder, and each answers in Plastic's words: branch, changeset, check in, pending.

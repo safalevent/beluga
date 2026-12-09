@@ -51,7 +51,7 @@ describe('worktree, merge and phone look tools', () => {
     worktree: (ref: string) => worktrees[ref],
     task: (key: string) => ({ 'BOB-1': { key: 'BOB-1', projectId: 'p1' }, 'THEIR-1': { key: 'THEIR-1', projectId: 'p2' } })[key],
     startTask: vi.fn(async () => ({ chatId: 'w9', message: 'Work on BOB-1.' })),
-    startPlan: vi.fn(async () => ({ id: 'pl1' })),
+    startPlan: vi.fn(async () => ({ id: 'pl1', chatId: 'c7' })),
     archive: vi.fn(async () => true),
     restore: vi.fn(async () => true),
     merge: vi.fn(async () => ({ merged: true as const })),
@@ -378,6 +378,15 @@ describe('worktree, merge and phone look tools', () => {
     const c = await connect('trusted');
     expect(await call(c, 'start_plan', { project: 'api', goal: 'Ship' })).toEqual({ plan: 'pl1' });
     expect(cards).toHaveLength(1);
+    expect(control.send).not.toHaveBeenCalled();
+  });
+
+  it('start_plan takes the New Plan sheet\'s picks, and with plan: true the planner cuts it as the agent\'s run', async () => {
+    const c = await connect('full');
+    const claude = { runtime: 'claude', label: 'Claude' };
+    expect(await call(c, 'start_plan', { project: 'api', goal: 'Ship', autonomy: 'gated', testsAt: 'end', planner: claude, plan: true })).toEqual({ plan: 'pl1', chatId: 'c7', runId: 'r2', delivery: 'started' });
+    expect(port.startPlan).toHaveBeenCalledWith('p1', 'Ship', { id: expect.any(String), name: 'GrokBot' }, expect.objectContaining({ autonomy: 'gated', testsAt: 'end', planner: claude }));
+    expect(control.send).toHaveBeenCalledWith(expect.objectContaining({ chatId: 'c7', message: 'Ship', by: expect.objectContaining({ name: 'GrokBot' }) }));
   });
 
   it('list_work shows only what it reaches', async () => {
@@ -488,6 +497,17 @@ describe('what starts for an agent runs nothing as you', () => {
     expect(plan.body).toBeUndefined();
     expect(t.startedBy).toEqual([['c1', AGENT]]);
     expect(actorName(plan.activity.at(-1)!.by, 'p-me')).toBe('GrokBot (agent)');
+    t.plans.stop();
+    t.work.stop();
+  });
+
+  it('a plan started for an agent keeps its picks, and never Full Autopilot', async () => {
+    const t = setup();
+    const picks = { autonomy: 'autopilot', testsAt: 'end', fullAuto: true } as unknown as Parameters<typeof t.plans.createForAgent>[3];
+    const plan = await t.plans.createForAgent('api', 'Ship it', AGENT, picks);
+    expect(plan).toMatchObject({ autonomy: 'autopilot', testsAt: 'end' });
+    expect(plan.fullAuto).toBeUndefined();
+    expect(t.asked).toEqual([]);
     t.plans.stop();
     t.work.stop();
   });

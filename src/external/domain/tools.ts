@@ -133,6 +133,7 @@ export const PEER_TOOLS = [
 /** What the UI does in a chat or a worktree, on git, pull requests, CI and issues (adapters/tools/work.ts). */
 export const WORK_TOOLS = [
   'chat_set_plan_mode',
+  'chat_set_build_with',
   'chat_clear',
   'chat_compact',
   'chat_btw',
@@ -644,6 +645,7 @@ export const TOOL_ACCESS: ToolAccess<ExternalTool> = {
   answer_question: 'reach_people',
   set_project_setup: 'writes_code',
   chat_set_plan_mode: 'state_write',
+  chat_set_build_with: 'state_write',
   chat_clear: 'destructive',
   chat_compact: 'launch_or_send',
   chat_btw: 'launch_or_send',

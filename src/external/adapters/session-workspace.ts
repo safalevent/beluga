@@ -43,10 +43,10 @@ export function sessionWorkspace(session: Session): WorkspacePort {
       const carried = carry && files ? { carried: { from: carry.from, count: files.length, paths: files.slice(0, 200).map((f) => f.path), ...(carry.skipped.length ? { skipped: carry.skipped.slice(0, 50) } : {}) } } : {};
       return { chatId, message: startPrompt(work.board.need(key)), ...carried, ...(made ? { checkedIn: { paths: made.checkedIn, ...(made.changeset !== undefined ? { changeset: made.changeset } : {}) } } : {}) };
     },
-    startPlan: async (projectId, goal, by) => {
-      const plan = await (plansOf(session) ?? missing('Plans')).createForAgent(projectId, goal, by);
+    startPlan: async (projectId, goal, by, options) => {
+      const plan = await (plansOf(session) ?? missing('Plans')).createForAgent(projectId, goal, by, options);
       await controller().refresh();
-      return { id: plan.id };
+      return { id: plan.id, chatId: plan.home.slice('ws:'.length) };
     },
     archive: (id) => controller().archive(id, false, { quiet: true }),
     restore: async (id) => {

@@ -15,6 +15,9 @@ import { DATA_NOTICE, chatInScope, untrusted } from './read.js';
 import { BUSY, busyAt, pendingModeRefusal, plasticTools } from './plastic.js';
 import { THIS_COMPUTER } from '../../../shared/assistant.js';
 import { MAIN_CHECKIN_MAX } from '../../../workspaces/plastic-tasks.js';
+import { AUTONOMIES, TESTS_AT } from '../../../core/plans/model.js';
+import type { AgentPlanOptions } from '../../../core/plans/work.js';
+import { AgentRef } from '../../../protocol.js';
 
 /**
  * An agent runs the worktree life cycle, and looks at this Mac and the phone. Starting work runs as
@@ -158,10 +161,25 @@ export function workspaceTools(reads: ChatRead, port: WorkspacePort, control: Ch
     },
     {
       name: 'start_plan',
-      description: 'Start a plan in a project: a draft and a conversation of its own. No agent runs. Write its milestones and tasks with plan_write. A person approves it, and no tool can.',
-      inputSchema: { project: z.string().max(200), goal: z.string().min(1).max(8000) },
+      description: 'Start a plan in a project: a draft and a conversation of its own, with the New Plan sheet\'s picks. Without plan: true no agent runs, and you write its milestones and tasks with plan_write. With plan: true the goal goes to its conversation as your message, and the planner cuts it (follow it with beluga_chat_wait on chatId). Approve it with plans_approve: a person is asked. Full Autopilot stays a person\'s.',
+      inputSchema: {
+        project: z.string().max(200),
+        goal: z.string().min(1).max(8000),
+        autonomy: z.enum(AUTONOMIES).optional().describe('How far it runs on its own: step, gated or autopilot. Left out: the default.'),
+        testsAt: z.enum(TESTS_AT).optional().describe('When the long test suites run: at each milestone, or only at the end.'),
+        agent: AgentRef.optional().describe('Who builds it (runtime and label, from beluga_capabilities). Left out: the default agent.'),
+        planner: AgentRef.optional().describe('Who plans it, when not the builder.'),
+        checker: AgentRef.optional().describe('Who checks its milestones, when not the builder.'),
+        plan: z.boolean().optional().describe('true: the planner cuts the plan from the goal now.'),
+      },
       resolve: (args, grant) => projectTarget(args.project, grant),
-      run: async (args, grant) => ({ plan: (await port.startPlan(projectOf(args.project)!.id, args.goal as string, agent(grant))).id }),
+      run: async (args, grant) => {
+        const by = agent(grant);
+        // createForAgent takes only the sheet's picks from these.
+        const made = await port.startPlan(projectOf(args.project)!.id, args.goal as string, by, args as AgentPlanOptions);
+        if (!args.plan) return { plan: made.id };
+        return { plan: made.id, chatId: made.chatId, ...(await control.send({ by, chatId: made.chatId, message: args.goal as string, mode: 'auto' })) };
+      },
     },
     {
       name: 'archive_worktree',

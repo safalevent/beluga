@@ -1,4 +1,5 @@
 import type { MacTools, PhoneTools } from '../../agent/types.js';
+import type { AgentPlanOptions } from '../../core/plans/work.js';
 import type { AgentId } from './chat-control.js';
 import type { PlasticPort } from './plastic.js';
 
@@ -46,8 +47,8 @@ export interface WorkspacePort {
    * `then`: where the task's work goes, as the new task form's Then; unset, as the project is set.
    */
   startTask(key: string, by: AgentId, checkinPaths?: readonly string[], localChanges?: { readonly from?: string }, then?: TaskThen): Promise<{ readonly chatId: string; readonly message: string; readonly checkedIn?: { readonly paths: readonly string[]; readonly changeset?: number }; readonly carried?: CarriedResult }>;
-  /** A plan with no run: the agent writes its draft. */
-  startPlan(projectId: string, goal: string, by: AgentId): Promise<{ readonly id: string }>;
+  /** A plan with no run: the agent writes its draft, or sends the goal to its chat. `options`: the New Plan sheet's picks. → the plan and its chat. */
+  startPlan(projectId: string, goal: string, by: AgentId, options?: AgentPlanOptions): Promise<{ readonly id: string; readonly chatId: string }>;
   archive(id: string): Promise<boolean>;
   restore(id: string): Promise<boolean>;
   /** `handleConflicts`: on a conflict, the worktree's agent is asked to resolve it, and the merge follows. */
