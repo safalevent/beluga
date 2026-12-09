@@ -213,6 +213,22 @@ export function popupNeeds(state: NeedState, opts: { readonly quiet: boolean; re
   return out;
 }
 
+/**
+ * The needs the card shows now. One that a Beluga window in front already showed you stays off the
+ * card for good (`seen` remembers it between calls): it never comes back when that window stops
+ * being in front. Otherwise the card and the window's focus can chase each other (B2-64: on Windows
+ * the card showing or hiding moved the focus, so the card came and went about four times a second).
+ */
+export function unseenNeeds(state: NeedState, opts: Parameters<typeof popupNeeds>[1], seen: Set<string>): PopupNeed[] {
+  const waiting = new Set(popupNeeds(state, { quiet: opts.quiet }).map((n) => n.approval));
+  const notShowing = popupNeeds(state, opts);
+  const offScreen = new Set(notShowing.map((n) => n.approval));
+  for (const id of waiting) if (!offScreen.has(id)) seen.add(id);
+  // Answered ones are forgotten, so the set stays small.
+  for (const id of seen) if (!waiting.has(id)) seen.delete(id);
+  return notShowing.filter((n) => !seen.has(n.approval));
+}
+
 /** A pretend friend's request and a pretend decision, to see the card (⌘K › Preview Request Pop-up): their buttons do nothing. */
 export const PREVIEW_PREFIX = 'preview:';
 
