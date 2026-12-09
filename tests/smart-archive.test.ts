@@ -399,6 +399,18 @@ describe('a smart archive', () => {
     await expect(archiveWorktree({ repo, dir: wt, id: 'd1', archivesDir: archives })).rejects.toThrow(/already archived/);
   });
 
+  it('finishing an archive a quit cut short keeps what it saved and only removes the folder (B2-62)', async () => {
+    const before = files();
+    const m = await archiveWorktree({ repo, dir: wt, id: 'q1', archivesDir: archives });
+    // The quit came before the folder went: some of it is still there.
+    put(path.join(wt, 'node_modules/half/gone.js'), 'x');
+    const again = await archiveWorktree({ repo, dir: wt, id: 'q1', archivesDir: archives, resume: true });
+    expect(again.snapshot).toBe(m.snapshot);
+    expect(existsSync(wt)).toBe(false);
+    await restoreWorktree({ repo, dir: wt, id: 'q1', archivesDir: archives });
+    expect(files()).toEqual(before);
+  });
+
   it('won’t archive a submodule with files of its own git ignores, a stash, or a branch only here', async () => {
     const lib = path.join(base, 'lib2');
     mkdirSync(lib);

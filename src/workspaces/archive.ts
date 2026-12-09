@@ -224,6 +224,8 @@ export interface ArchiveOptions {
   readonly onPhase?: (phase: ArchivePhase) => void;
   /** An instant copy's: when its files were cloned (what's freed is only its own space, BLG-1058). */
   readonly since?: number;
+  /** Finishing an archive a quit cut short: what it already saved is kept, not saved again. */
+  readonly resume?: boolean;
 }
 
 /** What's saved of a folder: its snapshot, what's packed and how that was (the same twice in a row: nothing changed meanwhile). */
@@ -283,8 +285,14 @@ async function removeFolder(repo: string, dir: string): Promise<boolean> {
 export function archiveWorktree(o: ArchiveOptions): Promise<ArchiveManifest> {
   return exclusive(o.id, async () => {
     if (!existsSync(o.dir) || !lstatSync(o.dir).isDirectory()) throw new ArchiveError(`${o.dir} isn’t there`);
+    const kept = readManifest(o.archivesDir, o.id);
+    // A quit cut it short after everything was saved (B2-62): only the folder is left to go.
+    if (kept && o.resume) {
+      o.onPhase?.('removing');
+      return (await removeFolder(o.repo, o.dir)) ? { ...kept, leftover: true } : kept;
+    }
     // One archive per worktree: a second would replace what the first kept.
-    if (readManifest(o.archivesDir, o.id)) throw new ArchiveError('It’s already archived. Restore it first.');
+    if (kept) throw new ArchiveError('It’s already archived. Restore it first.');
     await assertSettled(o.dir);
     const { submodules, empty } = await checkKeepable(o.dir);
     const folder = folderOf(o.archivesDir, o.id);

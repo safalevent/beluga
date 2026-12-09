@@ -397,6 +397,34 @@ describe('WorkspaceController', () => {
     ctl.manager.archive = real;
   });
 
+  it('an archive a quit cut short is finished at the next start, and stays archived after another (B2-62)', async () => {
+    const home = path.join(repo, '..', '..', 'home');
+    const records = path.join(home, 'workspaces.json');
+    const restart = (): WorkspaceController =>
+      new WorkspaceController({ manager: new WorkspaceManager(new WorkspaceStore(home)), store: new Store(initialState('room')), shares: new ShareService([]), selfId: () => 'me', toast: () => undefined, intend: () => undefined, askClaude: () => undefined, claudeHome: claude });
+    const ws = (await ctl.newWorktree(projectId(), 'quit'))!;
+    writeFileSync(path.join(ws.path, 'mine.txt'), 'uncommitted\n');
+    // What was on disk while it was being archived: a quit then leaves exactly this.
+    let atQuit: string | undefined;
+    const off = store.subscribe(() => {
+      if (store.getState().archiving[ws.id]) atQuit ??= readFileSync(records, 'utf8');
+    });
+    expect(await ctl.archive(ws.id)).toBe(true);
+    off();
+    writeFileSync(records, atQuit!);
+
+    const next = restart();
+    await next.refresh();
+    // Shown as archived from the start, on its own; asking again joins the archive that's running.
+    expect(next.isLeaving(ws.id)).toBe(true);
+    expect(await next.archive(ws.id)).toBe(true);
+    expect(next.manager.find(ws.id)?.archived).toBe(true);
+    const after = restart();
+    await after.refresh();
+    expect(after.manager.find(ws.id)?.archived).toBe(true);
+    expect(after.manager.archivesLeft).toEqual([]);
+  });
+
   it('a Restore while it’s still being archived waits for the archive, then brings it back', async () => {
     const ws = (await ctl.newWorktree(projectId(), 'back'))!;
     writeFileSync(path.join(ws.path, 'mine.txt'), 'uncommitted\n');

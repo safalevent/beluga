@@ -793,6 +793,8 @@ export class WorkspaceManager {
           workspaces.push({ ...rec, ...(rec.turn ? { branch: rec.turn.branch, base: rec.turn.base } : {}), projectId: id, external: false, ...(at !== undefined ? { turnAt: at } : {}), ...((real(rec.path) === real(root) && !holds) || rec.thread?.readOnly ? { askOnly: true } : {}) });
         }
         else if (rec.archived && rec.kind === 'worktree') workspaces.push({ ...rec, projectId: id, external: false });
+        // Its folder went before a quit cut its archive short: still listed, so the archive can be finished.
+        else if (rec.archiving && rec.kind === 'worktree' && !workspaces.some((w) => w.id === rec.id)) workspaces.push({ ...rec, projectId: id, external: false });
       }
       await this.followPullHeads(root, workspaces);
       const withStatus = await Promise.all(
@@ -1506,6 +1508,24 @@ export class WorkspaceManager {
   async archive(id: string, onPhase?: (phase: ArchivePhase) => void, opts: { readonly pr?: boolean; readonly say?: (line: string) => void } = {}): Promise<ArchiveManifest | undefined> {
     const ws = this.require(id);
     if (ws.kind === 'main') throw new WorkspaceError("The main folder can't be archived");
+    const resume = Boolean(ws.archiving);
+    // Saved before the slow work (B2-62): a quit meanwhile leaves the mark, and the next start finishes it.
+    this.patchRecord(id, { archiving: true });
+    try {
+      return await this.archiveMarked(ws, resume, onPhase, opts);
+    } catch (err) {
+      this.patchRecord(id, { archiving: undefined });
+      throw err;
+    }
+  }
+
+  /** Archives a quit cut short: marked, and never finished. */
+  get archivesLeft(): string[] {
+    return this.records.filter((r) => r.archiving && !r.archived).map((r) => r.id);
+  }
+
+  private async archiveMarked(ws: Workspace, resume: boolean, onPhase?: (phase: ArchivePhase) => void, opts: { readonly pr?: boolean; readonly say?: (line: string) => void } = {}): Promise<ArchiveManifest | undefined> {
+    const id = ws.id;
     let manifest: ArchiveManifest | undefined;
     const keeps = this.keepsBranch(ws, opts.pr);
     /** Where its removed branch started. */
@@ -1534,12 +1554,14 @@ export class WorkspaceManager {
         );
     } else if (ws.kind === 'worktree') {
       // Deleted by hand already: nothing to keep; forget it in git.
-      if (!existsSync(ws.path)) await g.git(ws.projectRoot, ['worktree', 'prune']).catch(() => undefined);
-      else manifest = await archiveWorktree({ repo: ws.projectRoot, dir: ws.path, id, archivesDir: this.store.archivesDir, ...(onPhase ? { onPhase } : {}), ...(ws.copy && ws.copiedAt ? { since: ws.copiedAt } : {}) });
+      if (!existsSync(ws.path)) {
+        await g.git(ws.projectRoot, ['worktree', 'prune']).catch(() => undefined);
+        if (resume) manifest = readManifest(this.store.archivesDir, id);
+      } else manifest = await archiveWorktree({ repo: ws.projectRoot, dir: ws.path, id, archivesDir: this.store.archivesDir, resume, ...(onPhase ? { onPhase } : {}), ...(ws.copy && ws.copiedAt ? { since: ws.copiedAt } : {}) });
       if (manifest && !keeps && (await this.dropGitBranch(ws, manifest, opts).catch(() => false))) gone = manifest.head;
     }
     if (gone) opts.say?.(`Its branch ${ws.branch} had nothing on it, so it’s removed. Restore makes it again.`);
-    this.patchRecord(id, { archived: true, ...(gone ? { branchRemoved: { at: gone } } : {}), ...(dockerProjects.length ? { dockerProjects } : {}), ...(manifest ? { archive: { freedBytes: manifest.freedBytes, keptBytes: manifest.keptBytes, remake: manifest.remake, at: manifest.archivedAt } } : {}) });
+    this.patchRecord(id, { archived: true, archiving: undefined, ...(gone ? { branchRemoved: { at: gone } } : {}), ...(dockerProjects.length ? { dockerProjects } : {}), ...(manifest ? { archive: { freedBytes: manifest.freedBytes, keptBytes: manifest.keptBytes, remake: manifest.remake, at: manifest.archivedAt } } : {}) });
     await this.refresh();
     return manifest;
   }
