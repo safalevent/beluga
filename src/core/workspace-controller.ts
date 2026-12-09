@@ -363,6 +363,7 @@ export class WorkspaceController {
         void this.refresh();
         this.emit({ kind: 'merged', id });
       },
+      turnEnded: (id) => void this.mergeSolved(id),
     });
   }
 
@@ -1793,7 +1794,9 @@ export class WorkspaceController {
     return committed;
   }
 
-  /** Merge into the main folder; on conflicts, hand the job to Claude. */
+  /** Plastic tasks whose agent is solving a merge conflict: merged when that turn ends (mergeSolved). */
+  private readonly mergeWhenSolved = new Set<string>();
+
   /** Merge a worktree into its main folder. → how it went (undefined: it couldn't be tried; a toast says why). */
   async merge(id: string): Promise<MergeResult | undefined> {
     const ws = this.deps.manager.find(id);
@@ -1967,10 +1970,11 @@ export class WorkspaceController {
     return true;
   }
 
-  askClaudeToMerge(id: string, conflicts: readonly string[] = this.deps.store.getState().conflicts[id] ?? []): void {
+  /** Solve merge conflict: its agent resolves them and the merge follows. → undefined when it was asked, else why not (a toast said it). */
+  async askClaudeToMerge(id: string, conflicts: readonly string[] = this.deps.store.getState().conflicts[id] ?? []): Promise<string | undefined> {
     const ws = this.deps.manager.find(id);
-    if (!ws?.branch) return;
-    if (ws.plasticTask) return void this.solvePlastic(id);
+    if (!ws?.branch) return 'It has no branch to merge.';
+    if (ws.plasticTask) return this.solvePlastic(id);
     const project = this.deps.manager.list.find((p) => p.id === ws.projectId);
     const mainFolder = project?.root ?? ws.projectRoot;
     const side = gitEnv(mainFolder);
@@ -1985,22 +1989,38 @@ export class WorkspaceController {
       }),
       `${WS_PREFIX}${id}`,
     );
+    return undefined;
   }
 
   /**
    * Solve merge conflict for a Plastic task: Beluga brings the branch it merges into into its folder
-   * and writes the conflict markers (manager.bringParentIn); its agent resolves them and checks in.
+   * and writes the conflict markers (manager.bringParentIn); its agent resolves them and checks in,
+   * and Beluga merges when that turn ends (mergeSolved).
    */
-  private async solvePlastic(id: string): Promise<void> {
+  private async solvePlastic(id: string): Promise<string | undefined> {
     const ws = this.deps.manager.find(id);
-    if (!ws?.branch) return;
+    if (!ws?.branch) return 'It has no branch to merge.';
     // It checks in and rewrites files in the task's folder: never under a turn that's editing them.
-    if (this.working(id)) return void this.deps.toast(`Wait for ${ws.name}’s agent to finish its turn, then solve the conflicts`, 'warn');
-    const conflicts = await this.act('Couldn’t bring the changes in', () => this.deps.manager.bringParentIn(id));
-    if (!conflicts) return;
+    if (this.working(id)) {
+      const wait = `Wait for ${ws.name}’s agent to finish its turn, then solve the conflicts`;
+      this.deps.toast(wait, 'warn');
+      return wait;
+    }
+    let why: string | undefined;
+    const conflicts = await this.act('Couldn’t bring the changes in', () => this.deps.manager.bringParentIn(id), undefined, { failed: (w) => (why = w) });
+    if (!conflicts) return why ?? 'Couldn’t bring the changes in';
     this.deps.store.dispatch({ type: 'conflicts', id, files: [] });
     this.open(id);
+    this.mergeWhenSolved.add(id);
     this.deps.askClaude(plasticSolvePrompt({ branch: ws.branch, into: ws.base ?? 'main', conflicts }), `${WS_PREFIX}${id}`);
+    return undefined;
+  }
+
+  /** Its agent's turn ended after Solve merge conflict on a Plastic task: merge now. It stays asked for while the merge can't be tried (the agent left files pending, with a question). */
+  private async mergeSolved(id: string): Promise<void> {
+    if (!this.mergeWhenSolved.has(id)) return;
+    const ws = this.deps.manager.find(id);
+    if (!ws || ws.archived || (await this.merge(id))) this.mergeWhenSolved.delete(id);
   }
 
   /** Shared on Plastic, not on a git remote (branch-state.ts onPlastic). */

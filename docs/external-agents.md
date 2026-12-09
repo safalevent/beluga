@@ -296,7 +296,7 @@ A Plastic project is a folder with `.plastic` and no `.git`, whose tasks use Pla
 | `plastic_changeset` | One changeset with its files and diffs. |
 | `plastic_merge_preview` | Before a merge: the branch it goes into, its changesets and files, the pending count, and the files that would conflict. |
 | `plastic_checkin` | Checks in only the pending paths you name. A task: on its own branch. A project: in its main folder. |
-| `merge_worktree` | Merges the task's branch into the branch it began from, on the Plastic server. `mainFolder` says if the main folder then updated. It is refused while the task has pending files, and it answers `busy` while the task's agent works. |
+| `merge_worktree` | Merges the task's branch into the branch it began from, on the Plastic server. `mainFolder` says if the main folder then updated. It is refused while the task has pending files, and it answers `busy` while the task's agent works. With `handleConflicts: true`, a conflict goes to the task's agent: Beluga brings the other branch into the task's folder, the agent resolves the conflicts and checks in, and Beluga merges when that turn ends. The agent asks the other task's agent what a change meant where it can. The result says `resolving: true`, and `beluga_chat_wait` says how it ends. In a git project the worktree's agent does the merge in the main folder itself. |
 | `plastic_land` | Checks in everything pending in the task, then merges its branch on the server. |
 | `plastic_update_main` | Updates the main folder to the newest changeset of its branch. Your pending changes stay. |
 | `archive_worktree` | Deletes the task's workspace and keeps its branch on the server. |
@@ -304,7 +304,7 @@ A Plastic project is a folder with `.plastic` and no `.git`, whose tasks use Pla
 
 The other tools work as in any project: the chat tools, the board tools, the file tools, `chat_fork`, `project_branches` (the server's branches) and `worktree_info`.
 
-**Cards.** A check-in and a merge reach the Plastic server, so teammates see them. `plastic_checkin`, `plastic_land` and `merge_worktree` ask you with a card at every level, Full too. The card of `plastic_checkin` lists the paths, and only those paths go in. An Always on these cards holds for that project until Beluga quits. The read tools and `plastic_update_main` follow the level, as the git tools do.
+**Cards.** A check-in and a merge reach the Plastic server, so teammates see them. `plastic_checkin`, `plastic_land` and `merge_worktree` ask you with a card at every level, Full too. The card of `plastic_checkin` lists the paths, and only those paths go in. An Always on these cards holds for that project until Beluga quits. The cards of `merge_worktree` and `archive_worktree` have this Always at every level for an agent on this computer, in git projects too. A worktree where an agent works now still asks each time. The read tools and `plastic_update_main` follow the level, as the git tools do.
 
 **The tools named for git are refused in a Plastic project.** The refusal is `invalid_request`, and its message names the tool to use:
 

@@ -56,10 +56,14 @@ export function sessionWorkspace(session: Session): WorkspacePort {
       if (why) throw new Error(why);
       return !find(id)?.archived;
     },
-    merge: async (id) => {
+    merge: async (id, handleConflicts) => {
       const result = await controller().merge(id);
       if (!result) return undefined;
-      return result.ok ? { merged: true, ...(result.mainFolder ? { mainFolder: result.mainFolder } : {}) } : { merged: false, reason: result.reason, files: result.files };
+      if (result.ok) return { merged: true, ...(result.mainFolder ? { mainFolder: result.mainFolder } : {}) };
+      const out = { merged: false as const, reason: result.reason, files: result.files };
+      if (result.reason !== 'conflict' || !handleConflicts) return out;
+      const why = await controller().askClaudeToMerge(id, result.files);
+      return why ? { ...out, resolving: false, note: why } : { ...out, resolving: true, note: 'Its agent resolves the conflicts in its chat, and the merge follows when it finishes. Use beluga_chat_wait on it for how it ends.' };
     },
     plastic: sessionPlastic(session),
     mac: () => (assistantOf(session) ?? missing(ASSISTANT_TITLE)).tools(),

@@ -45,7 +45,9 @@ export function workspaceTools(reads: ChatRead, port: WorkspacePort, control: Ch
     // Standalone chats share one project id: an Always there would cover every one of them, so they ask once.
     const project = found.projectId === STANDALONE_CHATS ? {} : { project: { id: found.projectId, name: untrusted(projectName, NAME_MAX).text } };
     // An agent of yours at work there: each stop gets its own card.
-    return { target: `chat:${found.id}`, inScope: has(grant, found.projectId), ...project, ...(busy ? { mustAsk: true } : {}), detail: `${found.kind === 'chat' ? 'Chat' : 'Worktree'} ${untrusted(found.name, NAME_MAX).text}${busy ? ': an agent works there now, and this stops it.' : '.'}` };
+    // The owner asked for an Always on a merge and an archive at every level (a remote agent still asks each time, as decide has it).
+    const always = wants === 'open' && grant.route === 'local' ? { askProject: true } : {};
+    return { target: `chat:${found.id}`, inScope: has(grant, found.projectId), ...project, ...always, ...(busy ? { mustAsk: true } : {}), detail: `${found.kind === 'chat' ? 'Chat' : 'Worktree'} ${untrusted(found.name, NAME_MAX).text}${busy ? ': an agent works there now, and this stops it.' : '.'}` };
   };
 
   const macDefs = createMacToolDefs({} as MacTools); // Only names and schemas: each call makes its own.
@@ -163,7 +165,7 @@ export function workspaceTools(reads: ChatRead, port: WorkspacePort, control: Ch
     },
     {
       name: 'archive_worktree',
-      description: 'Archive a worktree or a chat: its conversation, its work not yet committed (in a git project) and a branch with work on it are kept, and restore_worktree brings it back. A branch with nothing on it (no commit or changeset of its own, nothing uncommitted, no pull request) is removed, in git and on the Plastic server, and restore_worktree makes it again where it started. A main folder is never archived. A person is asked, at Full once per project if they choose Always. An agent working there stops.',
+      description: 'Archive a worktree or a chat: its conversation, its work not yet committed (in a git project) and a branch with work on it are kept, and restore_worktree brings it back. A branch with nothing on it (no commit or changeset of its own, nothing uncommitted, no pull request) is removed, in git and on the Plastic server, and restore_worktree makes it again where it started. A main folder is never archived. A person is asked, once per project if they choose Always (an agent on this computer, at every level). An agent working there stops.',
       inputSchema: { worktree: z.string().max(300).describe('Its id, from list_work.') },
       resolve: (args, grant) => worktreeTarget(args.worktree, grant, 'open'),
       run: async (args) => {
@@ -183,15 +185,19 @@ export function workspaceTools(reads: ChatRead, port: WorkspacePort, control: Ch
     },
     {
       name: 'merge_worktree',
-      description: 'Merge a worktree\'s branch into its project\'s main folder. Never while its agent works: with a turn queued or running there, a card or a question waiting, or a thread under it at work, the result is merged: false with reason busy, nothing is merged and no person is asked. That is not a failure: wait (beluga_chat_wait) and call again. A Plastic task merges on the Plastic server, into the branch it began from, and is refused while it has pending files: plastic_checkin or plastic_land first. A task in pending changes mode has no branch and is refused: plastic_checkin checks its work in. A person is asked, at Full once per project if they choose Always. The result says merged, or why not: busy, dirty, conflict or wrong_branch. On Plastic, mainFolder says what the main folder did after the merge: updated, up_to_date, skipped or failed, with a message.',
-      inputSchema: { worktree: z.string().max(300).describe('Its id, from list_work.') },
+      description: 'Merge a worktree\'s branch into its project\'s main folder. Never while its agent works: with a turn queued or running there, a card or a question waiting, or a thread under it at work, the result is merged: false with reason busy, nothing is merged and no person is asked. That is not a failure: wait (beluga_chat_wait) and call again. A Plastic task merges on the Plastic server, into the branch it began from, and is refused while it has pending files: plastic_checkin or plastic_land first. A task in pending changes mode has no branch and is refused: plastic_checkin checks its work in. A person is asked, once per project if they choose Always (an agent on this computer, at every level). The result says merged, or why not: busy, dirty, conflict or wrong_branch. With handleConflicts, a conflict goes to the worktree\'s agent: it resolves it in its chat, asking the other task\'s agent where it can, and the merge follows; the result then says resolving, and beluga_chat_wait says how it ends. On Plastic, mainFolder says what the main folder did after the merge: updated, up_to_date, skipped or failed, with a message.',
+      inputSchema: {
+        worktree: z.string().max(300).describe('Its id, from list_work.'),
+        handleConflicts: z.boolean().optional().describe('On a conflict, ask the worktree\'s agent to resolve it and finish the merge, instead of only reporting it.'),
+      },
       resolve: (args, grant) => {
         const at = worktreeTarget(args.worktree, grant, 'open', true);
         if ('denial' in at || !at.inScope) return at;
         // No branch to merge: said before the card.
         if (port.plastic.pendingTask(String(args.worktree))) return pendingModeRefusal(untrusted(port.worktree(String(args.worktree))?.name ?? '', NAME_MAX).text, 'merge_worktree');
         // Said before the card: a caller that tries again each minute shows you none.
-        return busyAt(reads, args.worktree) ? { ...at, settled: { merged: false, ...BUSY } } : at;
+        if (busyAt(reads, args.worktree)) return { ...at, settled: { merged: false, ...BUSY } };
+        return { ...at, ...(args.handleConflicts ? { detail: `${at.detail} On a conflict, its agent resolves it and the merge follows.` } : {}) };
       },
       run: async (args) => {
         // Again, now: a card can wait for minutes, and the agent may have gone on since the caller looked.
@@ -201,7 +207,7 @@ export function workspaceTools(reads: ChatRead, port: WorkspacePort, control: Ch
           const { pendingCount } = (await port.plastic.status(String(args.worktree))) as { pendingCount: number };
           if (pendingCount) throw new ToolRefusal('invalid_request', `This task has ${pendingCount === 1 ? 'a pending file' : `${pendingCount} pending files`}, not checked in. Use plastic_checkin for them, or plastic_land to check in everything and merge.`);
         }
-        const result = await port.merge(String(args.worktree));
+        const result = await port.merge(String(args.worktree), args.handleConflicts === true);
         if (!result) throw new Error('Beluga could not merge it.');
         return result;
       },

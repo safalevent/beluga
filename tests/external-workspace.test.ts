@@ -152,22 +152,24 @@ describe('worktree, merge and phone look tools', () => {
     expect(cards).toHaveLength(before);
   });
 
-  it.each(['ask', 'trusted'] as const)('at %s, merge asks once, with no Always', async (level) => {
+  it.each(['ask', 'trusted'] as const)('at %s, merge offers Always for the project', async (level) => {
     const c = await connect(level);
     answer = 'no';
     expect(await call(c, 'merge_worktree', { worktree: 'w3' })).toMatchObject({ error: 'declined' });
     expect(port.merge).not.toHaveBeenCalled();
     expect(cards).toHaveLength(1);
-    expect(cards[0]!.once).toBe(true);
+    expect(cards[0]).toMatchObject({ once: false, title: expect.stringContaining('Always: for api') });
+    // An Always holds for the project: the next merge there has no card.
     answer = 'always';
     expect(await call(c, 'merge_worktree', { worktree: 'w3' })).toEqual({ merged: true });
     await call(c, 'merge_worktree', { worktree: 'w3' });
-    expect(cards).toHaveLength(3);
+    expect(cards).toHaveLength(2);
   });
 
   it('a merge that cannot go says why', async () => {
     vi.mocked(port.merge).mockResolvedValueOnce({ merged: false, reason: 'conflict', files: ['a.ts'] });
     expect(await call(await connect(), 'merge_worktree', { worktree: 'w3' })).toEqual({ merged: false, reason: 'conflict', files: ['a.ts'] });
+    expect(port.merge).toHaveBeenLastCalledWith('w3', false);
   });
 
   it('a merge does not go while an agent works there: busy, with no card, and it is no refusal', async () => {
@@ -188,14 +190,28 @@ describe('worktree, merge and phone look tools', () => {
     expect(await call(c, 'merge_worktree', { worktree: 'w1' })).toEqual({ merged: true });
   });
 
-  it.each(['ask', 'trusted'] as const)('at %s, archive asks once', async (level) => {
+  it('with handleConflicts, the card says so and the worktree\'s agent gets the conflict', async () => {
+    vi.mocked(port.merge).mockResolvedValueOnce({ merged: false, reason: 'conflict', files: ['a.ts'], resolving: true, note: 'Its agent resolves the conflicts.' });
+    expect(await call(await connect(), 'merge_worktree', { worktree: 'w3', handleConflicts: true })).toMatchObject({ merged: false, reason: 'conflict', resolving: true });
+    expect(port.merge).toHaveBeenLastCalledWith('w3', true);
+    expect(cards[0]!.detail).toContain('its agent resolves it');
+  });
+
+  it.each(['ask', 'trusted'] as const)('at %s, archive asks each time where an agent works, and elsewhere offers Always for the project', async (level) => {
     const c = await connect(level);
     answer = 'always';
     await call(c, 'archive_worktree', { worktree: 'w1' });
     await call(c, 'archive_worktree', { worktree: 'w1' });
     expect(cards.map((x) => x.once)).toEqual([true, true]);
     expect(cards[0]!.detail).toContain('an agent works there now');
-    expect(port.archive).toHaveBeenCalledTimes(2);
+    await call(c, 'archive_worktree', { worktree: 'w3' });
+    await call(c, 'archive_worktree', { worktree: 'w3' });
+    expect(cards).toHaveLength(3);
+    expect(cards[2]).toMatchObject({ once: false, title: expect.stringContaining('Always: for api') });
+    expect(port.archive).toHaveBeenCalledTimes(4);
+    // An archive's Always is its own: a merge there still gets its card.
+    await call(c, 'merge_worktree', { worktree: 'w3' });
+    expect(cards).toHaveLength(4);
   });
 
   it.each(['merge_worktree', 'archive_worktree'] as const)('at local full, %s offers Always for this project, and it holds only there', async (tool) => {

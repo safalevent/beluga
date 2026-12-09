@@ -39,7 +39,7 @@ function reviewPlasticMerge(p: MergePreview, mainOn: string | undefined): MergeR
     if (fixed !== p.into) checks.push({ id: 'branch', tone: 'info', text: `This task began from ${p.into}, and new tasks start from ${fixed} now. It merges into ${p.into}.` });
   } else if (mainOn === '') checks.push({ id: 'branch', tone: 'block', text: 'Switch the main folder to a branch in Plastic first.' });
   else if (mainOn && mainOn !== p.into) checks.push({ id: 'branch', tone: 'info', text: `This task began from ${p.into}, and your main folder is on ${mainOn} now. It merges into ${p.into}.` });
-  if (p.conflicts?.length) checks.push({ id: 'conflicts', tone: 'block', text: `${plural(p.conflicts.length, 'file')} would conflict: ${listed(p.conflicts)}. Your agent can bring ${p.into} in here and resolve them.`, fix: 'claude' });
+  if (p.conflicts?.length) checks.push({ id: 'conflicts', tone: 'block', text: `${plural(p.conflicts.length, 'file')} would conflict: ${listed(p.conflicts)}. Your agent can bring ${p.into} in here and resolve them, and the merge follows.`, fix: 'claude' });
   else if (p.conflicts && p.commitCount > 0) checks.push({ id: 'conflicts', tone: 'ok', text: 'No conflicts' });
   if (fixed && mainOn !== undefined) checks.push({ id: 'folder', tone: 'ok', text: `Merges on Plastic. Your main folder isn’t on ${p.into}, so it stays as it is` });
   else checks.push({ id: 'folder', tone: 'ok', text: `Merges on Plastic: your main folder updates too when it’s on ${p.into} with nothing pending` });
