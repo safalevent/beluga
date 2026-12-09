@@ -211,6 +211,17 @@ if it's the checksum that person announced, it hashes to it, and it is a small p
 checksum (`PersonView.avatar`, `NetworkSelf.avatar`) and screens get the bytes with `network.avatar.get`,
 so a picture crosses the network once per change and still shows while its owner is away.
 
+## Names (BLG-1229)
+
+Your name is kept as you type it in onboarding or Settings › General ("Safa Levent", `displayName` in
+settings.json), and that is the name `hello` carries. Rooms and @mentions keep a handle made from it
+(`name`: accents off, only letters, digits, `.`, `-` and `_`, so "AyseKaya"), because a room's protocol
+takes no spaces (`src/shared/own-name.ts`). A new name goes to linked friends at once (`Mesh.rename`
+sends `hello` again). A friend's record follows the name in their `hello` (`FriendBook.rename`), except
+a name that reads the same as another friend's (case, spaces and punctuation aside): that one is
+ignored, so nobody takes on a friend's name. Agents find a friend by name or by its handle
+("safalevent" finds "Safa Levent").
+
 ## The leaderboard (BLG-904)
 
 Being friends means sharing three numbers a day with each other, for Usage › Leaderboard: the

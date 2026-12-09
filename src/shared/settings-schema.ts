@@ -113,6 +113,8 @@ export const ThreadLimitsSchema = z.object({
 /** Choices that persist between runs in ~/.beluga/settings.json. */
 export const Settings = z.object({
   name: z.string().regex(/^[\w.-]{1,32}$/).optional(),
+  /** Your name as you typed it ("Safa Levent"): what friends on the network see; `name` is its handle for rooms (BLG-1229). */
+  displayName: z.string().trim().min(1).max(64).optional(),
   /** What your phone calls this computer (`beluga setup`); unset: its own name (Sharing name, else host name). */
   computerName: z.string().trim().min(1).max(64).optional(),
   /** Its icon, as your app shows it on every device (BLG-780). */

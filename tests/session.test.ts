@@ -724,14 +724,18 @@ describe('Session hardening', () => {
     await room(kay, bob);
     kay.session.submit('/name kayra');
     await waitFor(() => bob.state().peers.some((p) => p.name === 'kayra'));
+    // As typed for friends, its handle for the room (BLG-1229).
+    kay.session.submit('/name Ayşe Kaya');
+    await waitFor(() => bob.state().peers.some((p) => p.name === 'AyseKaya'));
+    expect(kay.toasts).toContain("You're now Ayşe Kaya");
     kay.session.submit('/name !!!');
-    expect(kay.toasts).toContain('Usage: /name <new name> (letters, numbers, . - _)');
+    expect(kay.toasts).toContain('Usage: /name <new name> (with at least one letter or number)');
     kay.session.submit('/theme mono');
     expect(kay.state().prefs.theme).toBe('mono');
     kay.session.submit('/theme neon');
     expect(kay.toasts).toContain('Themes: calm, light, contrast, mono');
     kay.session.setClaudeSharing('auto');
-    expect(saved).toEqual([{ name: 'kayra' }, { theme: 'mono' }, { policy: 'auto' }]);
+    expect(saved).toEqual([{ name: 'kayra', displayName: 'kayra' }, { name: 'AyseKaya', displayName: 'Ayşe Kaya' }, { theme: 'mono' }, { policy: 'auto' }]);
     kay.session.submit('/settings');
     expect(kay.screen.store.getState().overlay).toBe('settings');
   });

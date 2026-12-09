@@ -28,7 +28,8 @@ import { type UsageUpdate, withUsage } from '../agent/usage.js';
 import { dialoguesOf } from './dialogues/registry.js';
 import { agentName } from '../shared/agent-label.js';
 import { parseInput, parseWorkspaceMention, workspaceMentions } from './mentions.js';
-import { networkOf } from './network.js';
+import { networkOf, networkSwitchOf } from './network.js';
+import { displayNameOf, handleOf } from '../shared/own-name.js';
 import type { SharedWorkspace } from './collab-store.js';
 import { sharedAskTarget } from './shared-guest.js';
 import { type ShareService, parseShareSpec } from './shares.js';
@@ -1526,16 +1527,27 @@ export class Session {
     this.opts.saveSettings?.({ policy });
   }
 
-  /** Change your display name for this room and future ones. */
+  /**
+   * Change your name: as typed for friends on the network ("Safa Levent"), and its handle for this
+   * room and future ones ("SafaLevent"), since a room's name takes no spaces (BLG-1229).
+   */
   rename(raw: string | undefined): void {
-    const name = (raw ?? '').replace(/[^\w.-]/g, '').slice(0, 32);
+    const shown = displayNameOf(raw ?? '');
+    const name = handleOf(shown);
     if (!name) {
-      this.toast('Usage: /name <new name> (letters, numbers, . - _)', 'warn');
+      this.toast('Usage: /name <new name> (with at least one letter or number)', 'warn');
       return;
     }
     this.updateProfile({ name });
-    this.opts.saveSettings?.({ name });
-    this.toast(`You're now ${name}`, 'success');
+    this.opts.saveSettings?.({ name, displayName: shown });
+    // Friends hear it now; the next start of the network uses it too.
+    networkSwitchOf(this)?.rename(shown);
+    try {
+      this.meshIfOn()?.rename(shown);
+    } catch (err) {
+      this.toast(`Friends will see your new name next time Beluga connects: ${err instanceof Error ? err.message : String(err)}`, 'warn');
+    }
+    this.toast(`You're now ${shown}`, 'success');
   }
 
   /**

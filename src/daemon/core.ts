@@ -437,7 +437,7 @@ export async function buildCore(input: Config, hooks: CoreHooks, opts: { readonl
     session.start();
     // The Beluga network (friends, groups, presence): only the daemon runs it, and only when it's turned on.
     // It can be turned on and off later too (`network.setEnabled`).
-    if (opts.network) stopNetwork = networkSwitch({ session, store, identity: you.identity, name: config.name, dir: belugaHome(), demo: Boolean(demo), warn: (text) => session.system(text, 'warn') }, saved).stop;
+    if (opts.network) stopNetwork = networkSwitch({ session, store, identity: you.identity, name: saved.displayName ?? config.name, dir: belugaHome(), demo: Boolean(demo), warn: (text) => session.system(text, 'warn') }, saved).stop;
     // Earnings from Stripe per project (the Mac app shows them): the daemon counts them in the background.
     if (opts.network) stopEarnings = launchEarnings({ session, store, demo: Boolean(demo) });
     // Earnings from RevenueCat per project, added to Stripe's (its exchange rates come from launchEarnings).

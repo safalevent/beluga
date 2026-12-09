@@ -15,8 +15,8 @@ import { type AccessDecision, CAP_INFO, type Capabilities, Decision, type Reques
 import { REQUEST_MAX_AGE_MS, type TaskBook } from './book.js';
 import { type SystemPort, captureScreen, describeDevice, deviceInfo, realSystem } from './device.js';
 import { type TaskOutcome, type TaskView, approvalTitle, isFinal, requestGist, secretLabel, secretNoun } from './model.js';
-import { type FileGet, MAX_FILES, MAX_QUESTIONS, type Need, type ResultStatus, type TaskAnswer, type TaskCancel, type TaskRequest } from './protocol.js';
-import { oneLine, parseAnswer, readResultFiles, taskPrompt } from './result.js';
+import { type FileGet, MAX_FILES, MAX_QUESTIONS, MAX_RESULT_PROBLEMS, type Need, type ResultStatus, type TaskAnswer, type TaskCancel, type TaskRequest } from './protocol.js';
+import { SEND_FILE_IN_TASK, filesOutside, oneLine, parseAnswer, readResultFiles, taskPrompt } from './result.js';
 import { FileOffers } from './transfer.js';
 import type { Courier } from './transport.js';
 import { YOUR_COMPUTER } from '../../shared/assistant.js';
@@ -46,7 +46,12 @@ export interface ApproveOpts {
 export interface Pending {
   readonly answer: Promise<Answer>;
   readonly withdraw: () => void;
+  /** Whether its no came from nobody answering in time (BLG-1227). */
+  readonly expired?: () => boolean;
 }
+
+/** A no to a request, as the requester reads it: nobody answering is not a decline (BLG-1227). */
+type RequestNo = Decision & { readonly expired?: boolean };
 
 /** A command a task asks to run here, and what came of it (see PeerRun.serveTask). */
 export interface ShellAsk {
@@ -320,13 +325,13 @@ export class TaskServer {
     if (secret) {
       const answer = await this.ask(this.current(task), 'request', approvalTitle(this.current(task)), this.secretDetail(req, name, secret.label), { once: true });
       if (this.isOver(task.id)) return;
-      if (answer.answer === 'no') return this.finish(this.current(task), 'declined', `${me} declined${answer.reason?.trim() ? `: ${answer.reason.trim()}` : ''}`);
+      if (answer.answer === 'no') return this.refused(task, answer);
       // Beluga's screens offer no "Always" for it; one that comes anyway counts once and writes nothing.
       allowedBy = `you approved sending ${secretNoun(secret.label)}, this once`;
     } else if (decided.verdict === 'ask') {
       const answer = await this.ask(task, 'request', approvalTitle(task), this.detail(req, name, decided));
       if (this.isOver(task.id)) return;
-      if (answer.answer === 'no') return this.finish(this.current(task), 'declined', `${me} declined${answer.reason?.trim() ? `: ${answer.reason.trim()}` : ''}`);
+      if (answer.answer === 'no') return this.refused(task, answer);
       if (answer.answer === 'always') {
         try {
           ctx.access.remember(facts, name, answer);
@@ -452,7 +457,14 @@ export class TaskServer {
     return path.resolve(p === '~' ? this.home : p.startsWith('~/') ? path.join(this.home, p.slice(2)) : p);
   }
 
-  private async ask(task: TaskView, kind: 'request' | 'tool', title: string, detail: string, opts: ApproveOpts = {}): Promise<Decision> {
+  /** A request you said no to, or didn't answer in time: the requester hears which. */
+  private refused(task: TaskView, answer: RequestNo): void {
+    const me = this.ctx.selfName();
+    if (answer.expired) return this.finish(this.current(task), 'failed', `${me} didn't answer in time. Nobody declined it: ask again when ${me} is around`);
+    this.finish(this.current(task), 'declined', `${me} declined${answer.reason?.trim() ? `: ${answer.reason.trim()}` : ''}`);
+  }
+
+  private async ask(task: TaskView, kind: 'request' | 'tool', title: string, detail: string, opts: ApproveOpts = {}): Promise<RequestNo> {
     this.update(task.id, { state: 'awaiting_approval' }, kind === 'tool' ? title : undefined);
     const chat = this.current(task).chat;
     const pending = this.ctx.approve(kind, title, detail, task.peerId, kind === 'request' ? task.id : undefined, { ...opts, ...(chat ? { conversation: chat } : {}) });
@@ -461,7 +473,7 @@ export class TaskServer {
     const sheet = new Promise<Decision>((resolve) => (fromSheet = resolve));
     if (kind === 'request') this.deciders.set(task.id, fromSheet);
     try {
-      return await Promise.race([pending.answer.then((answer) => Decision.parse({ answer })), sheet]);
+      return await Promise.race([pending.answer.then((answer) => ({ ...Decision.parse({ answer }), ...(answer === 'no' && pending.expired?.() ? { expired: true } : {}) })), sheet]);
     } finally {
       this.approvals.delete(task.id);
       this.deciders.delete(task.id);
@@ -606,8 +618,13 @@ export class TaskServer {
       const shots = this.artifacts.get(task.id) ?? [];
       const wanted = [...shots, ...parsed.files.filter((f) => !shots.includes(f))].slice(0, MAX_FILES);
       const roots = [place.cwd, ...folders, ...(shots.length ? [path.dirname(shots[0]!)] : [])];
-      const { files, skipped } = await readResultFiles(wanted, { roots, anywhere: full, home: this.home, offer: (file) => this.offers.offer(task.id, task.peerId, file) });
-      const problems = [...parsed.problems, ...skipped.map((s) => `file not sent: ${s}`)];
+      const { approved, refused } = full ? { approved: [], refused: [] } : await this.approveOutside(task, wanted, roots);
+      if (this.isOver(task.id)) return;
+      const { files, skipped } = await readResultFiles(wanted, { roots, approved, anywhere: full, home: this.home, offer: (file) => this.offers.offer(task.id, task.peerId, file) });
+      // A file you said no to says so, not that it was outside the folder.
+      const refusedNames = new Set(refused.map((f) => path.basename(f)));
+      const why = (s: string): string => (refusedNames.has(s.split(' (')[0]!) ? `${s.split(' (')[0]} (${ctx.selfName()} didn't allow it)` : s);
+      const problems = [...parsed.problems, ...skipped.map((s) => `file not sent: ${why(s)}`)];
       this.finish(this.current(task), 'done', parsed.summary, {
         ...(parsed.data !== undefined ? { data: parsed.data } : {}),
         files,
@@ -675,8 +692,22 @@ export class TaskServer {
     return (this.shots.get(id) ?? 0) >= MAX_SCREENSHOTS ? `At most ${MAX_SCREENSHOTS} screenshots per request. Don't take more; answer with what you have.` : undefined;
   }
 
+  /**
+   * Files the answer sends from outside the task's folders (below full trust): you approve them
+   * once, all together, and they go back with the result (BLG-1225). A no leaves them out.
+   */
+  private async approveOutside(task: TaskView, wanted: readonly string[], roots: readonly string[]): Promise<{ approved: string[]; refused: string[] }> {
+    const outside = await filesOutside(wanted, { roots, home: this.home });
+    if (!outside.length || this.isOver(task.id)) return { approved: [], refused: [] };
+    const what = outside.length === 1 ? path.basename(outside[0]!) : `${outside.length} files`;
+    const answer = await this.ask(task, 'tool', `Send ${what} to ${task.peerName}?`, `${task.peerName}'s request is done. Your agent wants to send back:\n${outside.join('\n')}`, { once: true });
+    return answer.answer === 'no' ? { approved: [], refused: outside } : { approved: outside, refused: [] };
+  }
+
   /** Checked before every tool call of a friend's task: a capability that is Off, or a Decline rule, holds even with full trust. */
   private vetTool(task: TaskView, tool: string, input: Record<string, unknown>): string | undefined {
+    // Files go back with the answer: send_file can't reach the person who asked, and each call would ask you (BLG-1225).
+    if (tool === 'send_file' || tool === 'mcp__beluga__send_file') return SEND_FILE_IN_TASK;
     // A command that takes a screenshot is the screen: only for a request let in to see it, and it counts toward the cap.
     if (takesScreenshot(tool, input)) {
       if (!task.needs.includes('screen')) return `This request wasn't let in to see ${this.ctx.selfName()}'s screen. Don't try another way; say so in your answer.`;
@@ -867,6 +898,7 @@ export class TaskServer {
           ...(result.data !== undefined ? { data: result.data } : {}),
           ...(result.secret ? { secret: result.secret } : {}),
           ...(result.agent ? { agent: result.agent } : {}),
+          ...(result.problems?.length ? { problems: result.problems.slice(0, MAX_RESULT_PROBLEMS).map((p) => p.slice(0, 300)) } : {}),
         },
         true,
       );

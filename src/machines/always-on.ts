@@ -412,7 +412,8 @@ export class AlwaysOn {
     you.swap(identity);
     const sw = this.opts.network();
     if (!sw) return;
-    if (end.settings.name) sw.rename(end.settings.name);
+    const name = end.settings.displayName ?? end.settings.name;
+    if (name) sw.rename(name);
     if (how.start) await sw.set(true).catch((err: unknown) => this.opts.log?.(`always-on: the network didn't start here: ${words(err)}`));
   }
 

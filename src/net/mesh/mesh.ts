@@ -171,6 +171,9 @@ export class Mesh extends EventEmitter<MeshEvents> {
   /** Friend requests over the network: asking, finding friends of friends, passing on (BLG-1041, BLG-1042). */
   readonly asks: FriendAsks;
 
+  /** The name you go by on the network (rename changes it). */
+  private myName: string;
+
   private constructor(
     private readonly opts: MeshOptions,
     private readonly keys: MeshKeys,
@@ -178,6 +181,7 @@ export class Mesh extends EventEmitter<MeshEvents> {
     NoiseStream: LinkManagerOptions['NoiseStream'],
   ) {
     super();
+    this.myName = opts.name;
     this.timing = { ...DEFAULT_TIMING, ...opts.timing };
     this.inbound = new InboundBudget({
       ...opts.inbound,
@@ -201,7 +205,7 @@ export class Mesh extends EventEmitter<MeshEvents> {
     this.groups = new GroupHub({
       keys,
       dir: path.join(opts.dir, 'groups'),
-      myName: () => this.opts.name,
+      myName: () => this.myName,
       linkOf: (peerId) => this.links.get(peerId),
       linked: () => this.links.linked(),
       onChange: () => this.contactsChanged(),
@@ -225,7 +229,7 @@ export class Mesh extends EventEmitter<MeshEvents> {
       linkedFriendsWith: (feature) => this.linkedFriends().filter((id) => this.theirBeluga.get(id)?.can.includes(feature)),
       findable: (peerId) => this.theirBeluga.get(peerId)?.can.includes(FIND_FEATURES.findable) === true,
       nameOf: (peerId) => this.nameFor(peerId),
-      selfName: () => this.opts.name,
+      selfName: () => this.myName,
       self: keys.identity.peerId,
       invite: (peerId) => this.createInvite({ ttlMs: ASK_TTL_MS, for: peerId }),
       cancel: (id) => this.cancelInvite(id),
@@ -324,14 +328,14 @@ export class Mesh extends EventEmitter<MeshEvents> {
   }
 
   get profile(): Profile {
-    return { card: this.keys.card, name: this.opts.name };
+    return { card: this.keys.card, name: this.myName };
   }
 
   /** Everything screens show, without messages and without secrets. */
   summary(): NetworkSummary {
     return {
       enabled: true,
-      self: { peerId: this.peerId, name: this.opts.name, presence: current(this.presence), appearOffline: current(this.presence).state === 'offline', ...(this.avatars.mine ? { avatar: this.avatars.mine } : {}) },
+      self: { peerId: this.peerId, name: this.myName, presence: current(this.presence), appearOffline: current(this.presence).state === 'offline', ...(this.avatars.mine ? { avatar: this.avatars.mine } : {}) },
       friends: this.friendViews(),
       groups: this.groupViews(),
       invitations: this.invitations.all().map(invitationView),
@@ -942,8 +946,17 @@ export class Mesh extends EventEmitter<MeshEvents> {
     return this.theirBeluga.get(peerId);
   }
 
+  /** You go by another name now (BLG-1229): friends hear it at once, and their Beluga follows it. */
+  rename(raw: string): void {
+    const name = NameSchema.parse(raw);
+    if (name === this.myName) return;
+    this.myName = name;
+    if (!this.closed) for (const link of this.links.linked()) this.sendHello(link);
+    this.emit('change');
+  }
+
   private sendHello(link: MeshLink): void {
-    link.send({ t: 'hello', proto: PROTO, name: this.opts.name, presence: shown(this.presence), pat: this.presenceAt, app: this.opts.app ?? 'unknown', can: [...new Set([...MESH_FEATURES, ...this.offered])], ...(this.avatars.mine ? { avatar: this.avatars.mine } : {}) });
+    link.send({ t: 'hello', proto: PROTO, name: this.myName, presence: shown(this.presence), pat: this.presenceAt, app: this.opts.app ?? 'unknown', can: [...new Set([...MESH_FEATURES, ...this.offered])], ...(this.avatars.mine ? { avatar: this.avatars.mine } : {}) });
   }
 
   private linkUp(link: MeshLink): void {
@@ -972,8 +985,9 @@ export class Mesh extends EventEmitter<MeshEvents> {
         this.mismatched.delete(from);
         if (msg.app) this.theirBeluga.set(from, { version: msg.app, can: msg.can ?? [] });
         else this.theirBeluga.delete(from);
-        // The name they go by now (shown for people in your groups; friends keep the name you know them by).
+        // The name they go by now: people in your groups show it, and a friend's record follows it (BLG-1229).
         this.helloNames.set(from, msg.name);
+        if (this.friends.rename(from, msg.name)) this.contactsChanged();
         this.takePresence(from, msg.presence, msg.pat);
         this.avatars.announce(from, msg.avatar);
         // A friend request that waited for them goes now that their Mac said what it takes (BLG-1080).

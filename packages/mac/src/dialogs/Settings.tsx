@@ -147,7 +147,9 @@ function General() {
   const api = useApi();
   const state = useApp((st) => st);
   const prefs = usePrefs();
-  const [name, setName] = useState(state.self?.name ?? '');
+  // Your name as you typed it (friends see it so); the room uses its handle (BLG-1229).
+  const shown = state.network.self?.name ?? state.self?.name ?? '';
+  const [name, setName] = useState(shown);
   return (
     <>
       <Group>
@@ -158,7 +160,7 @@ function General() {
               void api.session.rename(name);
             }}
           >
-            <input id="settings-name" aria-label="Your name" className={s.text} value={name} onChange={(e) => setName(e.target.value)} onBlur={() => name !== state.self?.name && void api.session.rename(name)} />
+            <input id="settings-name" aria-label="Your name" className={s.text} value={name} onChange={(e) => setName(e.target.value)} onBlur={() => name.trim() !== shown && void api.session.rename(name)} />
           </form>
         </Row>
         <PictureRow />

@@ -69,10 +69,11 @@ export function approvals(session: Pick<Session, 'host' | 'store'>): (kind: 'req
   return (kind, title, detail, peer, task, opts = {}) => {
     const before = new Set(session.store.getState().approvals.map((a) => a.id));
     // A request from a chat points at that chat (its card is there); the rest at the room as before.
-    const answer = session.host.ask(kind, title, detail, peer, opts.conversation ?? 'room', { ...(task ? { task } : {}), ...(opts.once ? { once: true } : {}) });
+    let expired = false;
+    const answer = session.host.ask(kind, title, detail, peer, opts.conversation ?? 'room', { ...(task ? { task } : {}), ...(opts.once ? { once: true } : {}), onExpired: () => (expired = true) });
     // ask() shows its card right away: find it, so it can be withdrawn.
     const id = session.store.getState().approvals.find((a) => !before.has(a.id))?.id;
-    return { answer, withdraw: () => void (id && session.host.answerApproval('no', id)) };
+    return { answer, withdraw: () => void (id && session.host.answerApproval('no', id)), expired: () => expired };
   };
 }
 

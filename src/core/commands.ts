@@ -329,7 +329,7 @@ export function runCommand(session: Session, name: string, args: readonly string
       session.intend({ type: 'overlay', overlay: 'settings' });
       return;
     case 'name':
-      session.rename(args.join(''));
+      session.rename(args.join(' '));
       return;
     case 'zoom':
     case 'text': {

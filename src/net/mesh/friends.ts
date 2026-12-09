@@ -15,6 +15,9 @@ export const FriendRecord = z.object({
 });
 export type FriendRecord = z.infer<typeof FriendRecord>;
 
+/** Two names that read the same (case, spaces and punctuation aside). */
+const sameName = (name: string): string => name.normalize('NFKC').replace(/[^\p{L}\p{N}]+/gu, '').toLowerCase();
+
 const FriendsFile = z.object({ version: z.literal(1), friends: z.array(z.unknown()) });
 
 export class FriendBook {
@@ -45,6 +48,20 @@ export class FriendBook {
     const record: FriendRecord = { peerId: card.peerId, publicKey: card.publicKey, name, addedAt: existing?.addedAt ?? Date.now(), card };
     this.save(existing ? this.list.map((f) => (f.peerId === card.peerId ? record : f)) : [...this.list, record]);
     return record;
+  }
+
+  /**
+   * A friend now goes by another name (their hello says so; BLG-1229): their record follows it,
+   * unless another friend already goes by that name (nobody takes on a friend's name). → whether it changed.
+   */
+  rename(peerId: string, raw: string): boolean {
+    const name = NameSchema.safeParse(raw);
+    const friend = this.get(peerId);
+    if (!name.success || !friend || friend.name === name.data) return false;
+    const key = sameName(name.data);
+    if (this.list.some((f) => f.peerId !== peerId && sameName(f.name) === key)) return false;
+    this.save(this.list.map((f) => (f.peerId === peerId ? { ...f, name: name.data } : f)));
+    return true;
   }
 
   remove(peerId: string): boolean {

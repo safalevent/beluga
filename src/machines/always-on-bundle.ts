@@ -24,7 +24,7 @@ export const NETWORK_FILES = ['friends.json', 'invitations.json', 'outbox.json',
 export const NETWORK_DIRS = ['dms', 'groups', 'avatars'] as const;
 export { IDENTITY_FILE };
 /** The settings that are you to friends: they follow your identity, and leave with it. */
-export const CARRIED_SETTINGS = ['name', 'people', 'policy', 'askMeFor', 'askFreely', 'capabilities', 'mailbox', 'mailboxAfterMin'] as const;
+export const CARRIED_SETTINGS = ['name', 'displayName', 'people', 'policy', 'askMeFor', 'askFreely', 'capabilities', 'mailbox', 'mailboxAfterMin'] as const;
 
 const INCOMING = 'always-on-incoming';
 /** Your network as your Always On last sent it (BLG-799): what this Mac stands in with if it's down for long. */
@@ -42,7 +42,7 @@ const RelPath = z
   .max(400)
   .refine((p) => !p.includes('\\') && !p.split('/').some((s) => s === '' || s === '.' || s === '..') && ((NETWORK_FILES as readonly string[]).includes(p) || (NETWORK_DIRS as readonly string[]).some((d) => p.startsWith(`${d}/`))), 'Not a network file');
 
-export const CarriedSettings = Settings.pick({ name: true, people: true, policy: true, askMeFor: true, askFreely: true, capabilities: true, mailbox: true, mailboxAfterMin: true }).partial();
+export const CarriedSettings = Settings.pick({ name: true, displayName: true, people: true, policy: true, askMeFor: true, askFreely: true, capabilities: true, mailbox: true, mailboxAfterMin: true }).partial();
 export type CarriedSettings = z.infer<typeof CarriedSettings>;
 
 const FileEntry = z.object({ path: RelPath, size: z.number().int().min(0), sha256: z.string().regex(/^[0-9a-f]{64}$/) });

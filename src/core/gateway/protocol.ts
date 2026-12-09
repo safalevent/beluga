@@ -147,6 +147,9 @@ export const ResultFile = z.object({
 });
 export type ResultFile = z.infer<typeof ResultFile>;
 
+/** Lines of what went wrong a result carries at most. */
+export const MAX_RESULT_PROBLEMS = 20;
+
 export const TaskResult = z.object({
   t: z.literal('task_result'),
   id: TaskId,
@@ -160,6 +163,8 @@ export const TaskResult = z.object({
   secret: z.string().min(1).max(200).optional(),
   /** An ask: which of their agents answered (runtime and model; BLG-448). An older Mac leaves it out: Claude. */
   agent: AgentRef.optional(),
+  /** What didn't come back and why ("report.md (safal didn't allow it)"; BLG-1228). An older Mac leaves it out. */
+  problems: z.array(z.string().max(300)).max(MAX_RESULT_PROBLEMS).optional(),
   ts: z.number().int().min(0),
 });
 export type TaskResult = z.infer<typeof TaskResult>;

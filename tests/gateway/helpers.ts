@@ -51,6 +51,8 @@ export interface Pending {
   /** The chat the request's card is in (BLG-207). */
   readonly conversation?: string;
   answer(a: Answer): void;
+  /** Nobody answers in time: it ends as a no that says so (BLG-1227). */
+  expire(): void;
   withdrawn: boolean;
 }
 
@@ -98,10 +100,12 @@ export async function node(net: Crowd, name: string, extra: Partial<GatewayDeps>
     approve: (kind, title, detail, peer, taskId, opts) => {
       let resolve!: (a: Answer) => void;
       const answer = new Promise<Answer>((r) => (resolve = r));
-      const p: Pending = { kind, title, detail, peer, ...(taskId ? { task: taskId } : {}), ...(opts?.once ? { once: true } : {}), ...(opts?.conversation ? { conversation: opts.conversation } : {}), answer: (a) => resolve(a), withdrawn: false };
+      let expired = false;
+      const p: Pending = { kind, title, detail, peer, ...(taskId ? { task: taskId } : {}), ...(opts?.once ? { once: true } : {}), ...(opts?.conversation ? { conversation: opts.conversation } : {}), answer: (a) => resolve(a), expire: () => ((expired = true), resolve('no')), withdrawn: false };
       approvals.push(p);
       return {
         answer,
+        expired: () => expired,
         withdraw: () => {
           p.withdrawn = true;
           resolve('no');

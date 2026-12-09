@@ -361,7 +361,8 @@ export function Popups() {
 export function Setup() {
   const api = useApi();
   const prefs = usePrefs();
-  const self = useApp((st) => st.self?.name ?? '');
+  // Your name as you typed it (friends see it so); the room uses its handle (BLG-1229).
+  const self = useApp((st) => st.network.self?.name ?? st.self?.name ?? '');
   const policy = useApp((st) => st.policy);
   const core = useApp((st) => st.prefs);
   const [name, setName] = useState(self);

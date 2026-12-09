@@ -28,6 +28,12 @@ const NEED_WORDS: Readonly<Record<string, string>> = {
 
 export { oneLine };
 
+/** How files go back to whoever asked: with the answer, never by send_file (it can't reach them, and each call asks the owner). */
+const sendBackRules = (ownerName: string): string => `They go back with your answer. Files outside the folder you work in ask ${ownerName} once before they go. Never use send_file for them: it can't reach them.`;
+
+/** What a friend's task's Claude hears when it tries send_file anyway. */
+export const SEND_FILE_IN_TASK = `send_file doesn't reach the person who asked. To give them a file, end your answer with a fenced block tagged ${RESULT_FENCE}: {"files": ["/full/path/to/file"]}. It goes back with your answer.`;
+
 /** What the friend's Claude is told (after "Request from Kayra (another Claude agent):"). */
 export function taskPrompt(req: TaskRequest, ownerName: string, where: string, extra: { tools?: readonly string[]; folders?: readonly string[] } = {}): string {
   const lines = [
@@ -44,8 +50,10 @@ export function taskPrompt(req: TaskRequest, ownerName: string, where: string, e
     '</request>',
   ];
   if (req.expects === 'files') {
-    lines.push('', `They want files back. End your answer with a fenced block tagged ${RESULT_FENCE} listing the full paths of the files to send:`, '```' + RESULT_FENCE, '{"files": ["/full/path/to/file"]}', '```', `At most ${MAX_FILES} files (up to ${Math.round(MAX_TRANSFER_FILE / 1024 / 1024)} MB each), from the folder you work in.`);
-  } else if (req.expects) {
+    lines.push('', `They want files back. End your answer with a fenced block tagged ${RESULT_FENCE} listing the full paths of the files to send:`, '```' + RESULT_FENCE, '{"files": ["/full/path/to/file"]}', '```', `At most ${MAX_FILES} files (up to ${Math.round(MAX_TRANSFER_FILE / 1024 / 1024)} MB each). ${sendBackRules(ownerName)}`);
+  } else if (!req.expects) {
+    lines.push('', `To give them a file, end your answer with a fenced block tagged ${RESULT_FENCE}: {"files": ["/full/path/to/file"]}. ${sendBackRules(ownerName)}`);
+  } else {
     lines.push(
       '',
       `They want structured data back. End your answer with a fenced block tagged ${RESULT_FENCE} holding JSON: {"data": <a value matching the schema below>} (add "files": [full paths] if you also send files).`,
@@ -109,22 +117,44 @@ const inside = (root: string, target: string): boolean => target === root || tar
 const IMAGE = /\.(png|jpe?g|gif|webp|heic)$/i;
 export const isImageName = (name: string): boolean => IMAGE.test(name);
 
+const realRoots = (roots: readonly string[]): Promise<string[]> => Promise.all(roots.map((r) => fs.realpath(path.resolve(r)).catch(() => path.resolve(r))));
+
+/**
+ * The files of an answer that are outside the folders a task may send from: existing files,
+ * never secrets, as their real paths. Below full trust the owner approves these once (BLG-1225).
+ */
+export async function filesOutside(paths: readonly string[], opts: { roots: readonly string[]; home?: string }): Promise<string[]> {
+  const home = opts.home ?? os.homedir();
+  const roots = await realRoots(opts.roots);
+  const out: string[] = [];
+  for (const raw of paths.slice(0, MAX_FILES)) {
+    const given = expand(raw, home);
+    if (!path.isAbsolute(given)) continue;
+    const abs = path.resolve(given);
+    const real = await fs.realpath(abs).catch(() => undefined);
+    if (!real || isSecretPath(abs) || isSecretPath(real) || roots.some((r) => inside(r, real))) continue;
+    if ((await fs.stat(real).catch(() => undefined))?.isFile() && !out.includes(real)) out.push(real);
+  }
+  return out;
+}
+
 /** Offer a file too big to come inline (see transfer.ts): → its id and checksum, or undefined. */
 export type OfferFile = (file: string) => Promise<{ ref: string; sha256: string; size: number } | undefined>;
 
 /**
  * Read the files a result sends: full paths only, never secrets (unless `secretApproved`: a file
  * request for a secret its owner just approved), inside `roots` (the folder the task ran in)
- * unless `anywhere` (full trust). Up to MAX_FILE_TOTAL bytes come inline; bigger
- * ones are offered to be fetched in pieces (`offer`), or listed as too big.
+ * unless `anywhere` (full trust) or its owner approved that very file (`approved`, real paths).
+ * Up to MAX_FILE_TOTAL bytes come inline; bigger ones are offered to be fetched in pieces
+ * (`offer`), or listed as too big.
  */
-export async function readResultFiles(paths: readonly string[], opts: { roots: readonly string[]; anywhere: boolean; home?: string; offer?: OfferFile; secretApproved?: boolean }): Promise<{ files: ResultFile[]; skipped: string[] }> {
+export async function readResultFiles(paths: readonly string[], opts: { roots: readonly string[]; anywhere: boolean; home?: string; offer?: OfferFile; secretApproved?: boolean; approved?: readonly string[] }): Promise<{ files: ResultFile[]; skipped: string[] }> {
   const home = opts.home ?? os.homedir();
   const files: ResultFile[] = [];
   const skipped: string[] = [];
   let budget = MAX_FILE_TOTAL;
   // Compared where they really are: a link inside the folder to somewhere else doesn't count as inside.
-  const roots = await Promise.all(opts.roots.map((r) => fs.realpath(path.resolve(r)).catch(() => path.resolve(r))));
+  const roots = [...(await realRoots(opts.roots)), ...(opts.approved ?? [])];
   for (const raw of paths.slice(0, MAX_FILES)) {
     const abs = path.resolve(expand(raw, home));
     const real = await fs.realpath(abs).catch(() => abs);
@@ -183,6 +213,7 @@ export function describeForClaude(task: TaskView): string {
   const body: string[] = [`status: ${r.status}`, ...(r.agent ? [`answered by: ${agentLabel(r.agent, who, false, { model: true })}`] : []), `summary:\n${r.summary}`];
   if (r.data !== undefined) body.push(`data (JSON):\n${JSON.stringify(r.data, null, 2).slice(0, MAX_DATA_CHARS)}`);
   if (r.valid === false && r.problems?.length) body.push(`the data does not match what you asked for: ${r.problems.join('; ')}`);
+  else if (r.problems?.length) body.push(`problems:\n${r.problems.map((p) => `- ${p}`).join('\n')}`);
   if (r.files.length) body.push(`files (saved on this computer):\n${r.files.map((f) => `- ${f.path ? `${f.path}${f.image ? ' (an image: you can Read it to look at it)' : ''}` : `${f.name} (not received)`}`).join('\n')}`);
   // Said outside the data block: Beluga itself (not their Mac's words) says the owner approved it.
   const secret = task.kind === 'file' && r.status === 'done' && r.secret

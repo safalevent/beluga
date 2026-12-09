@@ -73,6 +73,7 @@ export type SyncedSetting = (typeof SYNCED_SETTINGS)[number];
  */
 export const LOCAL_SETTINGS = [
   'name',
+  'displayName',
   // The old main channel, read once on each computer to close it (BLG-1038): nothing to sync any more.
   'mainChannel',
   'computerName',
