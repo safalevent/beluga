@@ -231,6 +231,7 @@ export class WorkspaceController {
   private readonly lanes = new Map<string, Promise<unknown>>();
   /** Archives running now, by workspace id: it shows as archived already, so Restore can come before it's done. */
   private readonly archiving = new Map<string, Promise<boolean>>();
+  private archivesResumed = false;
   /** Conversations moving to a new worktree now, by id: the sheet doesn't wait, so a second Continue joins the first. */
   private readonly moving = new Map<string, Promise<Workspace | undefined>>();
   /** Pull requests being checked out in a worktree, by project and number (openPull). */
@@ -391,6 +392,11 @@ export class WorkspaceController {
   async refresh(): Promise<void> {
     try {
       const projects = await this.deps.manager.refresh();
+      // Archives a quit cut short (B2-62) are finished once, at the first listing: each shows as archived from the start.
+      if (!this.archivesResumed) {
+        this.archivesResumed = true;
+        for (const id of this.deps.manager.archivesLeft) void this.archive(id, false, { quiet: true }).catch(() => undefined);
+      }
       const members = this.deps.store.getState().members;
       for (const p of projects) {
         for (const w of p.workspaces) {

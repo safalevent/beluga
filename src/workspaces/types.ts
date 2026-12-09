@@ -111,6 +111,8 @@ export interface WorkspaceRecord {
   readonly base?: string;
   readonly createdAt: number;
   readonly archived?: boolean;
+  /** Being archived (B2-62): saved before the slow work, so an archive a quit cut short is finished at the next start. */
+  readonly archiving?: boolean;
   /** Archived smartly: how much space it freed, what it kept, and what makes the rest again. */
   readonly archive?: { readonly freedBytes: number; readonly keptBytes: number; readonly remake: readonly string[]; readonly at: number };
   /**
