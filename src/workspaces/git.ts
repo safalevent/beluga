@@ -622,7 +622,7 @@ export type MergeResult =
   | { readonly ok: false; readonly reason: 'wrong_branch'; readonly files: readonly string[]; readonly current: string; readonly expected: string };
 
 /** Merge `branch` into the main checkout, which must be on `target`. Aborts cleanly on conflicts. */
-export async function mergeInto(mainDir: string, branch: string, target?: string): Promise<MergeResult> {
+export async function mergeInto(mainDir: string, branch: string, target?: string, task?: string): Promise<MergeResult> {
   if (target) {
     const current = (await tryGit(mainDir, ['rev-parse', '--abbrev-ref', 'HEAD']))?.trim() ?? 'HEAD';
     if (current !== target) return { ok: false, reason: 'wrong_branch', files: [], current, expected: target };
@@ -631,7 +631,7 @@ export async function mergeInto(mainDir: string, branch: string, target?: string
   const dirty = (await git(mainDir, ['status', '--porcelain', '--untracked-files=no'])).split('\n').filter(Boolean);
   if (dirty.length) return { ok: false, reason: 'dirty', files: dirty.map((l) => l.slice(3)) };
   try {
-    await git(mainDir, ['merge', '--no-ff', '--no-edit', branch]);
+    await git(mainDir, ['merge', '--no-ff', ...(task ? ['-m', `Merge branch '${branch}': ${task}`] : ['--no-edit']), branch]);
     return { ok: true };
   } catch (err) {
     const conflicts = await conflictedFiles(mainDir);

@@ -2626,15 +2626,15 @@ export class WorkspaceManager {
   }
 
   /** Merge a worktree's branch into the project's main checkout. */
-  async merge(id: string): Promise<g.MergeResult> {
+  async merge(id: string, task?: string): Promise<g.MergeResult> {
     const ws = this.require(id);
     if (ws.plasticTask?.pendingMode) throw new WorkspaceError(`${NO_CHANGESETS}, so there is nothing to merge: check its work in from the main folder`);
     if (ws.kind !== 'worktree' || !ws.branch) throw new WorkspaceError('Only worktrees can be merged');
     // A Plastic task's numbers are cm's last answer: what's pending is asked now (hand edits since count).
     const changed = ws.carried ? (await this.carriedIn(ws)).own : ws.plasticTask ? (await pendingFiles(this.cm, ws.path)).length : (ws.status?.changed ?? 0);
     if (changed > 0) throw new WorkspaceError(`${ws.name} has ${ws.plasticTask ? 'changes not checked in. Check them in' : 'uncommitted changes. Commit them'} first.`);
-    if (ws.plasticTask) return this.mergePlasticTask(ws);
-    const result = await g.mergeInto(ws.projectRoot, ws.branch, this.mergeTarget(ws));
+    if (ws.plasticTask) return this.mergePlasticTask(ws, task);
+    const result = await g.mergeInto(ws.projectRoot, ws.branch, this.mergeTarget(ws), task);
     await this.refresh();
     return result;
   }
@@ -2651,12 +2651,12 @@ export class WorkspaceManager {
    * Land a worktree's work on its base in the main folder (Straight to main, workspaces/land.ts):
    * what's left uncommitted is committed first, as `message`.
    */
-  async land(id: string, message: string): Promise<LandResult> {
+  async land(id: string, message: string, task?: string): Promise<LandResult> {
     const ws = this.require(id);
     if (ws.plasticTask?.pendingMode && !ws.archived) return this.landPendingTask(ws);
     if (ws.kind !== 'worktree' || !ws.branch || ws.archived) throw new WorkspaceError('Only worktrees can land on main');
     // A task holds the main folder (turns): it's on that task's branch, so nothing lands until it's back.
-    if (ws.plasticTask) return this.landPlasticTask(ws, message);
+    if (ws.plasticTask) return this.landPlasticTask(ws, message, task);
     const holder = this.turns.of(ws.projectRoot).holder;
     if (holder) return { ok: false, reason: 'turn', files: [], holder: this.records.find((r) => r.id === holder)?.name ?? 'a task' };
     await g.commitAll(ws.path, message, { leave: (await this.carriedIn(ws)).left });
@@ -2939,8 +2939,8 @@ export class WorkspaceManager {
    * main folder is on a changeset). The main folder follows when it's on that branch and none of
    * its own changes meet incoming ones; `mainFolder` in the result says how that went.
    */
-  private async mergePlasticTask(ws: Workspace): Promise<g.MergeResult> {
-    const result = await this.mergeOnPlastic(ws.projectRoot, ws.branch ?? '', ws.base ?? this.projectOf(ws).base, ws.path);
+  private async mergePlasticTask(ws: Workspace, task?: string): Promise<g.MergeResult> {
+    const result = await this.mergeOnPlastic(ws.projectRoot, ws.branch ?? '', ws.base ?? this.projectOf(ws).base, ws.path, task);
     await this.readTaskStatus(ws);
     if (result.ok) {
       this.setPlastic(this.projectOf(ws).id, await this.askPlasticHead(ws.projectRoot));
@@ -2956,12 +2956,13 @@ export class WorkspaceManager {
   /**
    * Merge a Plastic branch into `into` on the server (refused while the main folder is on a
    * changeset, unless a worked-on branch is set); `dir`: a workspace cm runs in (else the main
-   * folder). The main folder follows (followBranch) and the result says how in `mainFolder`.
+   * folder); `task`: the board task it ships ("MP2-8 Its title"), added to the changeset comment.
+   * The main folder follows (followBranch) and the result says how in `mainFolder`.
    */
-  private async mergeOnPlastic(root: string, branch: string, into: string, dir = root): Promise<g.MergeResult> {
+  private async mergeOnPlastic(root: string, branch: string, into: string, dir = root, task?: string): Promise<g.MergeResult> {
     const head = await headOf(this.cm, root).catch(() => undefined);
     if (head && !head.branch && !this.fixedBranch(root)) throw new WorkspaceError(ON_CHANGESET);
-    const result = await mergeTask(this.cm, { dir, branch, into, comment: `Merge ${branch} into ${into}` }).catch((err: unknown) => {
+    const result = await mergeTask(this.cm, { dir, branch, into, comment: `Merge ${branch} into ${into}${task ? `: ${task}` : ''}` }).catch((err: unknown) => {
       throw new WorkspaceError(err instanceof Error ? err.message : String(err));
     });
     if (!result.ok) return result;
@@ -2979,14 +2980,14 @@ export class WorkspaceManager {
   }
 
   /** Straight to main for a Plastic task: what's left is checked in, then its branch merges on the server. */
-  private async landPlasticTask(ws: Workspace, message: string): Promise<LandResult> {
+  private async landPlasticTask(ws: Workspace, message: string, task?: string): Promise<LandResult> {
     await checkinTask(this.cm, ws.path, message, (await this.carriedIn(ws)).left);
     const status = await this.readTaskStatus(ws);
     if (!status?.ahead || status.landed) {
       await this.refresh();
       return { ok: true, landed: 0 };
     }
-    const merged = await this.mergePlasticTask(ws);
+    const merged = await this.mergePlasticTask(ws, task);
     return merged.ok ? { ok: true, landed: status.ahead } : { ok: false, reason: 'conflict', files: merged.files };
   }
 
