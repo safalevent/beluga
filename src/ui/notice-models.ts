@@ -126,6 +126,19 @@ export function noticeLook(n: Pick<Notice, 'kind' | 'tag'>): { readonly look: No
   }
 }
 
+/** The switch in Settings › Notifications that turns this kind of notice off. */
+export type NoticeSetting = Notice['kind'] | 'sentinels';
+
+/**
+ * Which switch stops notices like this one (see `enabled` in core/notify.ts), or null when none
+ * does: the test you asked for, and a friend's command that ran here (always kept, so nothing runs unseen).
+ */
+export function noticeSetting(n: Pick<Notice, 'kind' | 'tag'>): NoticeSetting | null {
+  if (n.tag === 'test' || n.tag === 'ran') return null;
+  if (n.tag === 'sentinel' && n.kind !== 'needsYou') return 'sentinels';
+  return n.kind;
+}
+
 /** Where opening a notice goes: the room, Your Mac, the Sentinel chat, one of your workspaces, or one shared with you. */
 export type NoticeTarget = { readonly kind: 'room' } | { readonly kind: 'assistant'; readonly chat?: string } | { readonly kind: 'sentinel_chat'; readonly chat: string } | { readonly kind: 'workspace'; readonly id: string } | { readonly kind: 'shared'; readonly owner: string; readonly id: string };
 

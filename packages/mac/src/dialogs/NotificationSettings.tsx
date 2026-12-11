@@ -26,6 +26,9 @@ const KINDS: ReadonlyArray<readonly [Toggle, string, string]> = [
   ['planMilestones', 'Plans: milestones only', 'A plan tells you when a milestone passes, fails or waits for you, and when its agent asks you something. Its tasks finishing go quietly into the bell'],
 ];
 
+/** The label of the row in Tell me when with this switch (where a notice's "turn off" lands). */
+export const notifyKindLabel = (key: string): string | undefined => KINDS.find(([k]) => k === key)?.[1];
+
 /**
  * Settings › Notifications: whether they reach you (and how to fix it when macOS is in the
  * way), the sound with a test right under it, and what reaches you when.
