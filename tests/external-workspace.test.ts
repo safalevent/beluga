@@ -169,7 +169,19 @@ describe('worktree, merge and phone look tools', () => {
   it('a merge that cannot go says why', async () => {
     vi.mocked(port.merge).mockResolvedValueOnce({ merged: false, reason: 'conflict', files: ['a.ts'] });
     expect(await call(await connect(), 'merge_worktree', { worktree: 'w3' })).toEqual({ merged: false, reason: 'conflict', files: ['a.ts'] });
-    expect(port.merge).toHaveBeenLastCalledWith('w3', false);
+    expect(port.merge).toHaveBeenLastCalledWith('w3', false, false);
+  });
+
+  it('with force, it merges while an agent works, with no second ask, and conflicts go to its agent', async () => {
+    const c = await connect('trusted');
+    expect(await call(c, 'merge_worktree', { worktree: 'w1', force: true })).toEqual({ merged: true });
+    expect(port.merge).toHaveBeenLastCalledWith('w1', true, true);
+    expect(cards).toHaveLength(1);
+    expect(cards[0]!.detail).toContain('Forced');
+    // The agent goes on while the card waits: forced, it still merges.
+    onCard = () => working.add('w3');
+    expect(await call(c, 'merge_worktree', { worktree: 'w3', force: true })).toEqual({ merged: true });
+    expect(port.merge).toHaveBeenCalledTimes(2);
   });
 
   it('a merge does not go while an agent works there: busy, with no card, and it is no refusal', async () => {
@@ -193,7 +205,7 @@ describe('worktree, merge and phone look tools', () => {
   it('with handleConflicts, the card says so and the worktree\'s agent gets the conflict', async () => {
     vi.mocked(port.merge).mockResolvedValueOnce({ merged: false, reason: 'conflict', files: ['a.ts'], resolving: true, note: 'Its agent resolves the conflicts.' });
     expect(await call(await connect(), 'merge_worktree', { worktree: 'w3', handleConflicts: true })).toMatchObject({ merged: false, reason: 'conflict', resolving: true });
-    expect(port.merge).toHaveBeenLastCalledWith('w3', true);
+    expect(port.merge).toHaveBeenLastCalledWith('w3', true, false);
     expect(cards[0]!.detail).toContain('its agent resolves it');
   });
 

@@ -257,6 +257,25 @@ describe('a Plastic task in pending changes mode', () => {
     expect(toServer(t.calls)).toEqual([]);
   });
 
+  it('archives once its work was put in the main folder, also when the owner changed it there since', async () => {
+    const t = await project();
+    const ws = await t.task('Jump higher');
+    t.agentWrites(ws.path, 'Main.cs', 'class Main { void Jump() {} }\n');
+    await t.mgr.land(ws.id, 'unused');
+    t.pending.set(t.root, [['CH', 'Main.cs']]);
+    writeFileSync(path.join(t.root, 'Main.cs'), 'class Main { void Jump() {} /* mine */ }\n');
+    await t.mgr.checkPlastic(t.id);
+    await t.mgr.refresh();
+    expect(t.live(ws.id).status).toMatchObject({ pendingMode: { waiting: 0 } });
+    // A later change of the task is waiting again.
+    t.agentWrites(ws.path, 'Main.cs', 'class Main { void Jump() {} void Run() {} }\n');
+    await expect(t.mgr.archive(ws.id)).rejects.toThrow(/isn’t in the main folder yet/);
+    t.agentWrites(ws.path, 'Main.cs', 'class Main { void Jump() {} }\n');
+    await t.mgr.archive(ws.id);
+    expect(existsSync(ws.path)).toBe(false);
+    expect(readFileSync(path.join(t.root, 'Main.cs'), 'utf8')).toContain('mine');
+  });
+
   it('is the project’s default when set, except for a task that names a branch or goes straight to main', async () => {
     const t = await project();
     t.mgr.setPendingChanges(t.id, true);

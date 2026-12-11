@@ -51,8 +51,11 @@ export interface WorkspacePort {
   startPlan(projectId: string, goal: string, by: AgentId, options?: AgentPlanOptions): Promise<{ readonly id: string; readonly chatId: string }>;
   archive(id: string): Promise<boolean>;
   restore(id: string): Promise<boolean>;
-  /** `handleConflicts`: on a conflict, the worktree's agent is asked to resolve it, and the merge follows. */
-  merge(id: string, handleConflicts?: boolean): Promise<MergeOutcome | undefined>;
+  /**
+   * `handleConflicts`: on a conflict, the worktree's agent is asked to resolve it, and the merge follows.
+   * `force`: the worktree's uncommitted changes are committed first, and the main folder's own don't stop it.
+   */
+  merge(id: string, handleConflicts?: boolean, force?: boolean): Promise<MergeOutcome | undefined>;
   /** A Plastic project's own steps (its tasks are Plastic workspaces, no git). */
   readonly plastic: PlasticPort;
   mac(): MacTools;

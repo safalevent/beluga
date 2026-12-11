@@ -207,25 +207,28 @@ export function workspaceTools(reads: ChatRead, port: WorkspacePort, control: Ch
       inputSchema: {
         worktree: z.string().max(300).describe('Its id, from list_work.'),
         handleConflicts: z.boolean().optional().describe('On a conflict, ask the worktree\'s agent to resolve it and finish the merge, instead of only reporting it.'),
+        force: z.boolean().optional().describe('Merge now, without asking again: also while its agent works, with its uncommitted changes committed first, with uncommitted changes in the main folder (git still stops if the merge would overwrite one), and with handleConflicts on. A main folder on another branch still stops it, and so do a Plastic task\'s pending files.'),
       },
       resolve: (args, grant) => {
         const at = worktreeTarget(args.worktree, grant, 'open', true);
         if ('denial' in at || !at.inScope) return at;
         // No branch to merge: said before the card.
         if (port.plastic.pendingTask(String(args.worktree))) return pendingModeRefusal(untrusted(port.worktree(String(args.worktree))?.name ?? '', NAME_MAX).text, 'merge_worktree');
+        if (args.force) return { ...at, detail: `${at.detail} Forced: it merges even while its agent works, commits what is left uncommitted first, and on a conflict its agent resolves it and the merge follows.` };
         // Said before the card: a caller that tries again each minute shows you none.
         if (busyAt(reads, args.worktree)) return { ...at, settled: { merged: false, ...BUSY } };
         return { ...at, ...(args.handleConflicts ? { detail: `${at.detail} On a conflict, its agent resolves it and the merge follows.` } : {}) };
       },
       run: async (args) => {
+        const force = args.force === true;
         // Again, now: a card can wait for minutes, and the agent may have gone on since the caller looked.
-        if (busyAt(reads, args.worktree)) return { merged: false, ...BUSY };
+        if (!force && busyAt(reads, args.worktree)) return { merged: false, ...BUSY };
         // A Plastic task with pending files: said here, with the tools that check them in (the app says it in a toast).
         if (port.plastic.projectOf(String(args.worktree))) {
           const { pendingCount } = (await port.plastic.status(String(args.worktree))) as { pendingCount: number };
           if (pendingCount) throw new ToolRefusal('invalid_request', `This task has ${pendingCount === 1 ? 'a pending file' : `${pendingCount} pending files`}, not checked in. Use plastic_checkin for them, or plastic_land to check in everything and merge.`);
         }
-        const result = await port.merge(String(args.worktree), args.handleConflicts === true);
+        const result = await port.merge(String(args.worktree), force || args.handleConflicts === true, force);
         if (!result) throw new Error('Beluga could not merge it.');
         return result;
       },

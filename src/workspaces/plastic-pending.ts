@@ -228,7 +228,7 @@ export async function landPending(cm: CmRunner, o: { readonly root: string; read
 export interface PendingState {
   /** The task's pending files. */
   readonly changed: number;
-  /** Of those, the ones the main folder doesn't have (as the task has them) yet. */
+  /** Of those, the ones not put in the main folder yet: one put there and changed there since is the owner's now, not waiting. */
   readonly waiting: number;
   /** Files Beluga put in the main folder that are still pending there. */
   readonly inMain: number;
@@ -240,7 +240,10 @@ export async function pendingState(cm: CmRunner, o: { readonly root: string; rea
   const [work, mainFiles] = await Promise.all([changedFiles(cm, o.dir).then((files) => workOf(o.dir, files).filter((w) => o.came?.[w.path] !== now(o.dir, w))), changedFiles(cm, o.root)]);
   const mine = new Set(mainFiles.map((f) => f.path));
   const laid = Object.entries(o.laid);
-  const waiting = work.filter((w) => sig(o.root, w.path) !== now(o.dir, w)).length;
+  const waiting = work.filter((w) => {
+    const want = now(o.dir, w);
+    return sig(o.root, w.path) !== want && o.laid[w.path] !== want;
+  }).length;
   const inMain = laid.filter(([rel]) => mine.has(rel)).length;
   const checkedIn = work.length > 0 && waiting === 0 && work.every((w) => w.path in o.laid) && laid.every(([rel, was]) => !mine.has(rel) && sig(o.root, rel) === was);
   return { changed: work.length, waiting, inMain, checkedIn };

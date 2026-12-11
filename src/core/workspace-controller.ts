@@ -30,6 +30,7 @@ import type { DeletePlan, Project, PullHead, RenameResult, Workspace } from '../
 import { type MergeResult, git, gitEnv } from '../workspaces/git.js';
 import { mergeIntoMainPrompt, plasticSolvePrompt } from '../agent/sync-main.js';
 import { onPlastic } from './branch-state.js';
+import { issueForWorkspace } from './board/model.js';
 import type { FoundConversation } from '../agent/runtime/claude/claude-sessions.js';
 import type { ShareService } from './shares.js';
 import { type LogItem, type Store, type WorkspaceTab, isRunning, mergedText, settleRun } from './store.js';
@@ -354,7 +355,7 @@ export class WorkspaceController {
       store: deps.store,
       find: (id) => deps.manager.find(id),
       // Pending changes mode lands nothing that is a merge: the screens still get its new numbers.
-      land: (id, message) => deps.manager.land(id, message).then((r) => (r.ok && r.pending && void this.refresh(), r)),
+      land: (id, message) => deps.manager.land(id, message, this.taskLabel(id)).then((r) => (r.ok && r.pending && void this.refresh(), r)),
       target: (ws) => deps.manager.mergeTarget(ws),
       hasPr: (id) => deps.store.getState().prs[id]?.state === 'OPEN',
       toast: deps.toast,
@@ -1803,11 +1804,17 @@ export class WorkspaceController {
   /** Plastic tasks whose agent is solving a merge conflict: merged when that turn ends (mergeSolved). */
   private readonly mergeWhenSolved = new Set<string>();
 
-  /** Merge a worktree into its main folder. → how it went (undefined: it couldn't be tried; a toast says why). */
-  async merge(id: string): Promise<MergeResult | undefined> {
+  /** The board task a worktree ships, for its merge message: "MP2-8 Its title". */
+  private taskLabel(id: string): string | undefined {
+    const issue = issueForWorkspace(this.deps.store.getState().board, id);
+    return issue && `${issue.key} ${issue.title}`;
+  }
+
+  /** Merge a worktree into its main folder (`force`: see WorkspaceManager.merge). → how it went (undefined: it couldn't be tried; a toast says why). */
+  async merge(id: string, force = false): Promise<MergeResult | undefined> {
     const ws = this.deps.manager.find(id);
     if (!ws) return undefined;
-    const result = await this.act("Couldn't merge", () => this.deps.manager.merge(id));
+    const result = await this.act("Couldn't merge", () => this.deps.manager.merge(id, this.taskLabel(id), force));
     if (!result) return undefined;
     this.deps.store.dispatch({ type: 'conflicts', id, files: !result.ok && result.reason === 'conflict' ? result.files : [] });
     if (result.ok) {
