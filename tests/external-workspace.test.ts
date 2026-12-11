@@ -268,21 +268,18 @@ describe('worktree, merge and phone look tools', () => {
     expect(port.merge).toHaveBeenLastCalledWith('w3', false, false);
   });
 
-  it.each(['ask', 'trusted'] as const)('at %s, archive asks each time where an agent works, and elsewhere offers Always for the project', async (level) => {
+  it.each(['ask', 'trusted'] as const)('at %s, archive offers Always for the project, also where an agent works, and the card says it stops it', async (level) => {
     const c = await connect(level);
     answer = 'always';
     await call(c, 'archive_worktree', { worktree: 'w1' });
+    expect(cards[0]).toMatchObject({ once: false, title: expect.stringContaining('Always: for api'), detail: expect.stringContaining('an agent works there now') });
     await call(c, 'archive_worktree', { worktree: 'w1' });
-    expect(cards.map((x) => x.once)).toEqual([true, true]);
-    expect(cards[0]!.detail).toContain('an agent works there now');
     await call(c, 'archive_worktree', { worktree: 'w3' });
-    await call(c, 'archive_worktree', { worktree: 'w3' });
-    expect(cards).toHaveLength(3);
-    expect(cards[2]).toMatchObject({ once: false, title: expect.stringContaining('Always: for api') });
-    expect(port.archive).toHaveBeenCalledTimes(4);
+    expect(cards).toHaveLength(1);
+    expect(port.archive).toHaveBeenCalledTimes(3);
     // An archive's Always is its own: a merge there still gets its card.
     await call(c, 'merge_worktree', { worktree: 'w3' });
-    expect(cards).toHaveLength(4);
+    expect(cards).toHaveLength(2);
   });
 
   it.each(['merge_worktree', 'archive_worktree'] as const)('at local full, %s offers Always for this project, and it holds only there', async (tool) => {
@@ -299,10 +296,9 @@ describe('worktree, merge and phone look tools', () => {
     await call(c, tool, { worktree: 't1' });
     expect(cards).toHaveLength(4);
     expect(cards[3]!.title).toContain('Always: for other');
-    // Where an agent works now, each archive still gets its own card. A merge there gets none: it is busy.
+    // Where an agent works now, the Always holds too. A merge there is busy.
     await call(c, tool, { worktree: 'w1' });
-    if (tool === 'archive_worktree') expect(cards[4]).toMatchObject({ once: true });
-    else expect(cards).toHaveLength(4);
+    expect(cards).toHaveLength(4);
   });
 
   it('at local full, an Always does not cover every standalone chat', async () => {
