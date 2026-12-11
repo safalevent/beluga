@@ -328,7 +328,8 @@ export function branchState(state: Pick<DomainState, 'projects' | 'gh' | 'prs' |
   }
   // Straight to main (no open PR): its work lands in the main folder as its agent finishes (core/land-on-base.ts).
   if (ws.landOnBase && pr?.state !== 'OPEN' && !planned) {
-    const ahead = st?.ahead ?? 0;
+    // Landed: a Plastic task still counts every changeset on its branch as ahead, though none is left to merge (B2-79).
+    const ahead = st?.landed ? 0 : (st?.ahead ?? 0);
     const off: BranchStep = { id: 'land_off', label: 'Keep on Its Branch', hint: `Stop landing on ${into}: what’s next stays on ${ws.branch}, for a PR or a merge` };
     const push = pushMainStep(project?.sync, into, project?.plastic);
     if (!changed && !ahead) {
