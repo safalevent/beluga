@@ -2625,14 +2625,18 @@ export class WorkspaceManager {
     return done;
   }
 
-  /** Merge a worktree's branch into the project's main checkout. */
-  async merge(id: string, task?: string): Promise<g.MergeResult> {
+  /**
+   * Merge a worktree's branch into the project's main checkout. `force` (git only): its uncommitted
+   * changes are committed first. The main folder's own uncommitted changes never stop it unless they clash (mergeInto).
+   */
+  async merge(id: string, task?: string, force = false): Promise<g.MergeResult> {
     const ws = this.require(id);
     if (ws.plasticTask?.pendingMode) throw new WorkspaceError(`${NO_CHANGESETS}, so there is nothing to merge: check its work in from the main folder`);
     if (ws.kind !== 'worktree' || !ws.branch) throw new WorkspaceError('Only worktrees can be merged');
     // A Plastic task's numbers are cm's last answer: what's pending is asked now (hand edits since count).
     const changed = ws.carried ? (await this.carriedIn(ws)).own : ws.plasticTask ? (await pendingFiles(this.cm, ws.path)).length : (ws.status?.changed ?? 0);
-    if (changed > 0) throw new WorkspaceError(`${ws.name} has ${ws.plasticTask ? 'changes not checked in. Check them in' : 'uncommitted changes. Commit them'} first.`);
+    if (changed > 0 && force && !ws.plasticTask) await g.commitAll(ws.path, task ?? `Work in ${ws.name}`, { leave: (await this.carriedIn(ws)).left });
+    else if (changed > 0) throw new WorkspaceError(`${ws.name} has ${ws.plasticTask ? 'changes not checked in. Check them in' : 'uncommitted changes. Commit them'} first.`);
     if (ws.plasticTask) return this.mergePlasticTask(ws, task);
     const result = await g.mergeInto(ws.projectRoot, ws.branch, this.mergeTarget(ws), task);
     await this.refresh();
