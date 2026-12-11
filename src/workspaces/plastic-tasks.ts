@@ -788,6 +788,12 @@ export async function writeTaskPatch(cm: CmRunner, dir: string, branch: string):
  */
 export async function mergeTask(cm: CmRunner, t: Pick<TaskRef, 'dir' | 'branch'> & { readonly into: string; readonly comment: string }): Promise<MergeResult & { readonly changeset?: number }> {
   if (await carriesCloak(cm, t.dir, t.branch)) throw new Error(cloakCarried(t.branch));
+  // Looked for first (B2-78): on a real conflict cm 11 on Windows opens its merge tool, hidden, and waits on it, whatever
+  // --nointeractiveresolution says. shortcut: only the first PREVIEW_FILES are read; a conflict past them waits MERGE_MS, then fails.
+  const both = bothChanged(await cm(t.dir, ['merge', `br:${t.branch}`, `--to=br:${t.into}`], undefined, { timeoutMs: MERGE_MS }));
+  const rep = both.length ? (await headOf(cm, t.dir).catch(() => undefined))?.rep : undefined;
+  const real = rep ? await realConflicts(cm, t.dir, rep, both) : [];
+  if (real.length) return { ok: false, reason: 'conflict', files: real };
   const out = await cm(t.dir, ['merge', `br:${t.branch}`, `--to=br:${t.into}`, '--merge', '--nointeractiveresolution', `-c=${t.comment}`], undefined, { stopOn: PENDING_CONFLICTS, timeoutMs: MERGE_MS });
   if (PENDING_CONFLICTS.test(out)) return { ok: false, reason: 'conflict', files: bothChanged(out).map((b) => b.file) };
   const changeset = checkedInAs(out.split(/\r?\n/).find((l) => /^Created changeset/.test(l)) ?? '');

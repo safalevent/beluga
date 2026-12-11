@@ -304,7 +304,7 @@ describe('a plan on a Plastic-mode project', () => {
     const res = await t.mgr.combineBase(t.project.id, 'GM-3', [a, b], planBranch);
     expect(res).toEqual({ ok: true, branch: `${planBranch}/beluga-gm-3-base` });
     expect(t.calls.find((c) => c.args[0] === 'branch' && c.args[2] === `br:${planBranch}/beluga-gm-3-base`)!.args).toContain(`--changeset=cs:${at}`);
-    expect(t.calls.filter((c) => c.args[0] === 'merge' && c.args.includes(`--to=br:${planBranch}/beluga-gm-3-base`)).map((c) => c.args[1])).toEqual([`br:${b}`]);
+    expect(t.calls.filter((c) => c.args[0] === 'merge' && c.args.includes('--merge') && c.args.includes(`--to=br:${planBranch}/beluga-gm-3-base`)).map((c) => c.args[1])).toEqual([`br:${b}`]);
     // Run again (a conflict fixed since): the branch is there, and what's in already brings nothing.
     expect(await t.mgr.combineBase(t.project.id, 'GM-3', [a, b], planBranch)).toEqual(res);
     // One branch: itself.

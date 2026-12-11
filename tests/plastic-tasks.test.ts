@@ -232,9 +232,20 @@ describe('merging a task', () => {
   it('lands on the server, or reads cm’s conflict line as a conflict with its files', async () => {
     const ok = fakeCm(() => "The file /m.txt#cs:4 was modified on source and will replace the destination version\nCreated changeset cs:5@/main@Cloud Repositories/game@team@unity (mount:'/')\n");
     expect(await mergeTask(ok.cm, t)).toEqual({ ok: true, changeset: 5 });
-    expect(ok.calls.find((c) => c.args[0] === 'merge')!.args).toEqual(['merge', 'br:/main/beluga-jump', '--to=br:/main', '--merge', '--nointeractiveresolution', '-c=Jump higher']);
+    expect(ok.calls.find((c) => c.args[0] === 'merge' && c.args.includes('--merge'))!.args).toEqual(['merge', 'br:/main/beluga-jump', '--to=br:/main', '--merge', '--nointeractiveresolution', '-c=Jump higher']);
     const stuck = fakeCm(() => 'The file /m.txt needs to be merged from cs:2 to cs:3 base cs:1. Changed by both contributors.\nThere are pending file conflicts that must be resolved before processing the merge-to.\n');
     expect(await mergeTask(stuck.cm, t)).toEqual({ ok: false, reason: 'conflict', files: ['m.txt'] });
+  });
+
+  it('finds a real conflict before merging, so cm never starts its merge tool and waits on it (B2-78)', async () => {
+    const texts: Record<string, string> = { 'm.txt#cs:1': 'l1\nl2\nl3\n', 'm.txt#cs:2': 'l1\nTASK\nl3\n', 'm.txt#cs:3': 'l1\nMAIN\nl3\n', 'n.txt#cs:1': 'a\nb\nc\nd\n', 'n.txt#cs:2': 'A\nb\nc\nd\n', 'n.txt#cs:3': 'a\nb\nc\nD\n' };
+    const { cm, calls } = fakeCm((args) => {
+      if (args[0] === 'cat') return texts[/serverpath:\/(.+)@/.exec(args[1]!)![1]!.replace(/@.*/, '')];
+      if (args[0] === 'status') return `/main/beluga-jump@${REP} (cs:2 - head)\n`;
+      return args[0] === 'merge' ? 'The file /m.txt needs to be merged from cs:2 to cs:3 base cs:1. Changed by both contributors.\nThe file /n.txt needs to be merged from cs:2 to cs:3 base cs:1. Changed by both contributors.\n' : '';
+    });
+    expect(await mergeTask(cm, t)).toEqual({ ok: false, reason: 'conflict', files: ['m.txt'] });
+    expect(calls.some((c) => c.args.includes('--merge'))).toBe(false);
   });
 
   it('the preview calls a file both sides changed a conflict only when the same lines changed', async () => {
@@ -348,7 +359,7 @@ describe('merging branches into a plan’s branch', () => {
     // The owner merged it in the Plastic client: the next try finds nothing to merge, and the workspace goes.
     const after = fakeCm((args) => (args[0] === 'merge' ? 'No merges detected\n' : args[0] === 'status' ? 'STATUS 9 game\n' : ''));
     expect(await combineOnPlastic(after.cm, o)).toEqual({ ok: true, branch: '/main/beluga-plan-x' });
-    expect(after.calls.map((c) => c.args.slice(0, 2).join(' '))).toEqual(['status --machinereadable', 'diff br:/main/beluga-plan-x/beluga-a', 'merge br:/main/beluga-plan-x/beluga-a', 'workspace delete']);
+    expect(after.calls.map((c) => c.args.slice(0, 2).join(' '))).toEqual(['status --machinereadable', 'diff br:/main/beluga-plan-x/beluga-a', 'merge br:/main/beluga-plan-x/beluga-a', 'merge br:/main/beluga-plan-x/beluga-a', 'workspace delete']);
     expect(existsSync(dir)).toBe(false);
   });
 });

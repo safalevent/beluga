@@ -65,22 +65,34 @@ export const cmRunner =
   new Promise((resolve, reject) => {
     let said = '';
     let stopped = false;
-    const child = execFile(bin, [...pre, ...args], { cwd, timeout: opts.timeoutMs ?? (CM_READS.has(args[0] ?? '') ? READ_MS : 10 * 60_000), maxBuffer: CM_OUTPUT_CAP, windowsHide: true }, (err, stdout, stderr) => {
+    const child = execFile(bin, [...pre, ...args], { cwd, maxBuffer: CM_OUTPUT_CAP, windowsHide: true }, (err, stdout, stderr) => {
+      clearTimeout(late);
       if (stopped) return;
       if (!err) return resolve(stdout);
       const code = (err as NodeJS.ErrnoException).code;
       // Past the buffer cm is stopped, and what it printed is dropped (it can be a patch's raw binaries).
       reject(new Error(code === 'ENOENT' ? CM_MISSING : code === 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER' ? CM_TOO_MUCH : (stderr || stdout || err.message).trim()));
     });
+    // On Windows cm can start its merge tool (plastic.exe xmerge, hidden) and wait on it: stopping cm alone leaves the tool holding
+    // cm's output open, so the call never ends (B2-78). Its whole tree is stopped.
+    const stop = (): void => {
+      if (process.platform === 'win32' && child.pid) execFile('taskkill', ['/PID', String(child.pid), '/T', '/F'], { windowsHide: true }, () => undefined);
+      else child.kill();
+    };
+    const late = setTimeout(stop, opts.timeoutMs ?? (CM_READS.has(args[0] ?? '') ? READ_MS : 10 * 60_000));
     if (opts.stopOn) {
       const stopOn = opts.stopOn;
-      child.stdout?.on('data', (chunk: Buffer | string) => {
+      const hear = (chunk: Buffer | string): void => {
         said += String(chunk);
         if (stopped || !stopOn.test(said)) return;
         stopped = true;
-        child.kill();
+        clearTimeout(late);
+        stop();
         resolve(said);
-      });
+      };
+      child.stdout?.on('data', hear);
+      // cm 11.0.16 says "There are pending file conflicts" on stderr, then waits (B2-78).
+      child.stderr?.on('data', hear);
     }
     child.stdin?.on('error', () => undefined);
     child.stdin?.end(input ?? '');
