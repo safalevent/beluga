@@ -64,6 +64,8 @@ export interface ToolDeps {
   readonly now: () => number;
   /** Tools the owner said Always to: `${grant id} ${tool}`, for this daemon's life. */
   readonly always: Set<string>;
+  /** The owner said Always on a card whose Always is saved (SAVED_ALWAYS): this key holds after a restart too. */
+  readonly saveAlways?: (key: string) => void;
   /** Whether this grant can still act: not revoked, expired or blocked. Read last, right before a tool runs. */
   readonly live: (grantId: string) => boolean;
   /** Cards still open or answered, by grant, tool and arguments: a call again finds its own. */
@@ -144,6 +146,9 @@ function handOver(def: ExternalToolDef, args: Record<string, unknown>, grant: Gr
   return gatedCall(named, parsed.data, grant, deps);
 }
 
+/** Tools whose Always for a project is saved, and holds after a restart (B2-75). Any other Always holds until Beluga quits. */
+const SAVED_ALWAYS: ReadonlySet<string> = new Set(['merge_worktree']);
+
 async function gatedCall(def: ExternalToolDef, args: Record<string, unknown>, grant: Grant, deps: ToolDeps): Promise<CallToolResult> {
   const started = deps.now();
   const operation: OperationClass = TOOL_ACCESS[def.name];
@@ -175,7 +180,7 @@ async function gatedCall(def: ExternalToolDef, args: Record<string, unknown>, gr
   const key = perProject ? `${grant.id} ${def.name} project:${perProject.id}` : `${grant.id} ${def.name}`;
   if (decision.outcome !== 'allow' && !((decision.outcome === 'ask' || perProject) && deps.always.has(key))) {
     const once = decision.outcome === 'ask-once';
-    const always = perProject ? ` (Always: for ${perProject.name}, until Beluga quits)` : '';
+    const always = perProject ? ` (Always: for ${perProject.name}${SAVED_ALWAYS.has(def.name) ? '' : ', until Beluga quits'})` : '';
     const ask = (signal: AbortSignal): Promise<AskAnswer> => deps.ask(`${grant.name} wants to ${resolved.wants ?? `use ${def.name}`}${always}`, resolved.detail ?? cardDetail(target, args), once, { agentId: grant.id, agent: grant.name, ...(target.startsWith(CHAT_TARGET) ? { chatId: target.slice(CHAT_TARGET.length) } : {}) }, signal).catch(() => 'no' as const);
     const answer = await cardAnswer(`${grant.id} ${def.name} ${argumentsKey(args)}`, target ? `${grant.id} ${def.name} ${target}` : '', ask, deps);
     if (answer === 'waiting') return refuse(target, 'waiting_for_owner', WAITING, 'rule', decision.outcome);
@@ -185,7 +190,10 @@ async function gatedCall(def: ExternalToolDef, args: Record<string, unknown>, gr
     // A revoke closes its open cards: that no is the grant's end, not a person's word.
     if (answer === 'no' && !deps.live(grant.id)) return refuse(target, 'grant_gone', "This agent's grant has ended.", 'person', decision.outcome);
     if (answer === 'no') return refuse(target, 'declined', 'The owner declined this, or did not answer in time.', 'person', decision.outcome);
-    if (answer === 'always' && !once) deps.always.add(key);
+    if (answer === 'always' && !once) {
+      deps.always.add(key);
+      if (perProject && SAVED_ALWAYS.has(def.name)) deps.saveAlways?.(key);
+    }
   }
 
   // A card can wait for minutes: what the grant was when the call came in no longer counts.

@@ -2728,9 +2728,21 @@ export class WorkspaceManager {
     const target = this.mergeTarget(ws);
     // Squashed (BLG-1234): one commit on main per worktree, as GitHub's Squash and Merge. A named task titles it (MP2-8).
     const squash = await squashMessage(ws.projectRoot, ws.branch, target ?? 'HEAD');
-    const result = await g.mergeInto(ws.projectRoot, ws.branch, target, { squash: task ? `${task}\n\n${squash}` : squash });
+    const result = await g.mergeInto(ws.projectRoot, ws.branch, target, { squash: task ? `${task}\n\n${squash}` : squash, taken: await this.takenInMain(ws, target) });
     await this.refresh();
     return result;
+  }
+
+  /**
+   * The files that came along which the branch changed, and which the main folder still has
+   * uncommitted exactly as they came (B2-74): the branch's version holds that change, so a merge
+   * replaces it and doesn't clash with it. One changed in the main folder since is a real clash.
+   */
+  private async takenInMain(ws: Workspace, target?: string): Promise<string[]> {
+    if (!ws.carried?.files.length || !ws.branch) return [];
+    const inBranch = new Set((await g.git(ws.projectRoot, ['diff', '--name-only', '-z', `${target ?? 'HEAD'}...${ws.branch}`])).split('\0'));
+    const dirty = new Set(changedFiles(await g.git(ws.projectRoot, ['--no-optional-locks', 'status', '--porcelain', '-z', '--untracked-files=all'])));
+    return carriedLeft(ws.projectRoot, ws.carried, dirty).filter((f) => inBranch.has(f));
   }
 
   /** Straight to main on or off for a worktree (see WorkspaceRecord.landOnBase). */

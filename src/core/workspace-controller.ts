@@ -2104,11 +2104,11 @@ export class WorkspaceController {
     return issue && `${issue.key} ${issue.title}`;
   }
 
-  /** Merge a worktree into its main folder (`force`: see WorkspaceManager.merge). → how it went (undefined: it couldn't be tried; a toast says why). */
-  async merge(id: string, force = false): Promise<MergeResult | undefined> {
+  /** Merge a worktree into its main folder (`force`: see WorkspaceManager.merge). → how it went (undefined: it couldn't be tried; a toast says why, and `failed` is told). */
+  async merge(id: string, force = false, failed?: (why: string) => void): Promise<MergeResult | undefined> {
     const ws = this.deps.manager.find(id);
     if (!ws) return undefined;
-    const result = await this.act("Couldn't merge", () => this.deps.manager.merge(id, this.taskLabel(id), force));
+    const result = await this.act("Couldn't merge", () => this.deps.manager.merge(id, this.taskLabel(id), force), undefined, failed ? { failed } : {});
     if (!result) return undefined;
     this.deps.store.dispatch({ type: 'conflicts', id, files: !result.ok && result.reason === 'conflict' ? result.files : [] });
     if (result.ok) {

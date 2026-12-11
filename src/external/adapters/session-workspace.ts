@@ -59,7 +59,10 @@ export function sessionWorkspace(session: Session): WorkspacePort {
       return !find(id)?.archived;
     },
     merge: async (id, handleConflicts, force) => {
-      const result = await controller().merge(id, force);
+      // Why it couldn't be tried goes to the agent as it goes to the toast (B2-74): uncommitted work in the worktree, git's own refusal.
+      let failed: string | undefined;
+      const result = await controller().merge(id, force, (w) => (failed = w));
+      if (failed) throw new Error(failed);
       if (!result) return undefined;
       if (result.ok) {
         if (!result.mainFolder) return { merged: true };

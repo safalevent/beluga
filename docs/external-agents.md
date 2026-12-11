@@ -263,6 +263,7 @@ Below Full, a run needs Claude or Codex. OpenCode, Copilot, Antigravity and othe
 - The changes arrive as local changes: no commit, no check-in, and the workspace they come from is not touched. Secrets, `.beluga/` and ignored files stay behind.
 - The result lists them: `carried: { from, count, paths, skipped }` (`paths`: the first 200; `skipped`: secrets left behind).
 - The task's agent is told the list. It commits or checks in only the files its task needs. Beluga's own commits and check-ins (end of turn, hand-off, Straight to main) leave the others out, so they never reach its branch, a pull request, the merge or the Plastic server. A carried file the task changes goes in whole, and the Changes tab marks it.
+- At the merge (git), a carried file the task changed replaces your uncommitted copy in the main folder while that copy is still as it came: the task's version has your change in it. If you changed that copy again since, `merge_worktree` answers `dirty` with that file, and nothing is merged.
 - It is refused before the task is made, with the reason: no such workspace, an archived one, more than 500 files or 200 MB, a rebase or merge in progress there, changes that do not apply where the task starts (git), or a Plastic main folder that is behind its branch or on another one.
 - A git task takes only the local changes of another task, never its commits.
 
@@ -318,7 +319,7 @@ A Plastic project is a folder with `.plastic` and no `.git`, whose tasks use Pla
 
 The other tools work as in any project: the chat tools, the board tools, the file tools, `chat_fork`, `project_branches` (the server's branches) and `worktree_info`.
 
-**Cards.** A check-in and a merge reach the Plastic server, so teammates see them. `plastic_checkin`, `plastic_land` and `merge_worktree` ask you with a card at every level, Full too. The card of `plastic_checkin` lists the paths, and only those paths go in. An Always on these cards holds for that project until Beluga quits. The cards of `merge_worktree` and `archive_worktree` have this Always at every level for an agent on this computer, in git projects too. A worktree where an agent works now still asks each time. The read tools and `plastic_update_main` follow the level, as the git tools do.
+**Cards.** A check-in and a merge reach the Plastic server, so teammates see them. `plastic_checkin`, `plastic_land` and `merge_worktree` ask you with a card at every level, Full too. The card of `plastic_checkin` lists the paths, and only those paths go in. An Always on these cards holds for that project until Beluga quits. The cards of `merge_worktree` and `archive_worktree` have this Always at every level for an agent on this computer, in git projects too. The Always of `merge_worktree` is saved (B2-75): it holds for that agent and that project after Beluga starts again, also for a merge with `force` where an agent works now. **Stop** or **Revoke** on the agent in Settings › External agents takes it back. An archive of a worktree where an agent works now still asks each time. The read tools and `plastic_update_main` follow the level, as the git tools do.
 
 **The tools named for git are refused in a Plastic project.** The refusal is `invalid_request`, and its message names the tool to use:
 
