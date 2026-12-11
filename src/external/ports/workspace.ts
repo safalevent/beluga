@@ -55,6 +55,7 @@ export interface WorkspacePort extends Pick<FamilyReads, 'family'> {
   /**
    * `handleConflicts`: on a conflict, the worktree's agent is asked to resolve it, and the merge follows.
    * `force`: the worktree's uncommitted changes are committed first, and the main folder's own don't stop it.
+   * Where the merge would overwrite one of those, the worktree's agent merges with them set aside and back (B2-71).
    */
   merge(id: string, handleConflicts?: boolean, force?: boolean): Promise<MergeOutcome | undefined>;
   /** A Plastic project's own steps (its tasks are Plastic workspaces, no git). */

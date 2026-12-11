@@ -383,7 +383,7 @@ Columns: **Core** is the API method or intent it uses; **Mac** is where you find
 | `workspaces.checkEnv` | ✓ when a project's page or a worktree opens |
 | `workspaces.ports` | – the ports a worktree's servers listen on, for forwarding a computer's to this Mac (the Ports tab is BLG-802) |
 | `workspaces.askClaudeToReview` | ✓ |
-| `workspaces.askClaudeToMerge` | ✓ a Plastic task merges by itself when the agent's turn ends; the MCP tool `merge_worktree` with `handleConflicts` does the same |
+| `workspaces.askClaudeToMerge` | ✓ a Plastic task merges by itself when the agent's turn ends; the MCP tool `merge_worktree` with `handleConflicts` does the same, and with `force` also for uncommitted files in the main folder that the merge would overwrite (kept) |
 | `workspaces.finish` | ✓ the branch control's lead step when Project Settings › When a plan is ready is Move its tasks (Move Task to In Review/Done) or Ask the agent (Ask Your Agent to Finish…); Merge into main here makes Merge into main Here… lead instead of Create PR; the phone's branch step `finish` |
 | `workspaces.compact` | ✓ |
 | `workspaces.openInFinder` | ✓ |

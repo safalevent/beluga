@@ -63,9 +63,11 @@ export function sessionWorkspace(session: Session): WorkspacePort {
       if (!result) return undefined;
       if (result.ok) return { merged: true, ...(result.mainFolder ? { mainFolder: result.mainFolder } : {}) };
       const out = { merged: false as const, reason: result.reason, files: result.files };
-      if (result.reason !== 'conflict' || !handleConflicts) return out;
-      const why = await controller().askClaudeToMerge(id, result.files);
-      return why ? { ...out, resolving: false, note: why } : { ...out, resolving: true, note: 'Its agent resolves the conflicts in its chat, and the merge follows when it finishes. Use beluga_chat_wait on it for how it ends.' };
+      // force (B2-71): your uncommitted files the merge would overwrite go to the agent too, which sets them aside and back (git only: a Plastic task merges on the server).
+      const dirty = force && result.reason === 'dirty' && !controller().manager.find(id)?.plasticTask;
+      if (!(result.reason === 'conflict' && (handleConflicts || force)) && !dirty) return out;
+      const why = await controller().askClaudeToMerge(id, dirty ? [] : result.files, dirty ? result.files : undefined);
+      return why ? { ...out, resolving: false, note: why } : { ...out, resolving: true, note: dirty ? 'Its agent merges it into the main folder in its chat, keeping your uncommitted changes there. Use beluga_chat_wait on it for how it ends.' : 'Its agent resolves the conflicts in its chat, and the merge follows when it finishes. Use beluga_chat_wait on it for how it ends.' };
     },
     plastic: sessionPlastic(session),
     mac: () => (assistantOf(session) ?? missing(ASSISTANT_TITLE)).tools(),

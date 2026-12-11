@@ -5,6 +5,7 @@ import path from 'node:path';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { mergeIntoMainPrompt } from '../src/agent/sync-main.js';
 import type { MacTools, PhoneTools } from '../src/agent/types.js';
 import { Board } from '../src/core/board/board.js';
 import { actorName } from '../src/core/board/model.js';
@@ -208,6 +209,14 @@ describe('worktree, merge and phone look tools', () => {
     expect(await call(await connect(), 'merge_worktree', { worktree: 'w3', handleConflicts: true })).toMatchObject({ merged: false, reason: 'conflict', resolving: true });
     expect(port.merge).toHaveBeenLastCalledWith('w3', true, false);
     expect(cards[0]!.detail).toContain('its agent resolves it');
+  });
+
+  it('force goes through to the port, off unless set', async () => {
+    const c = await connect();
+    await call(c, 'merge_worktree', { worktree: 'w3', force: true });
+    expect(port.merge).toHaveBeenLastCalledWith('w3', true, true);
+    await call(c, 'merge_worktree', { worktree: 'w3' });
+    expect(port.merge).toHaveBeenLastCalledWith('w3', false, false);
   });
 
   it.each(['ask', 'trusted'] as const)('at %s, archive asks each time where an agent works, and elsewhere offers Always for the project', async (level) => {
@@ -523,5 +532,41 @@ describe('what starts for an agent runs nothing as you', () => {
     expect(t.asked).toEqual([]);
     t.plans.stop();
     t.work.stop();
+  });
+});
+
+describe('merge_worktree force, in the session adapter (B2-71)', () => {
+  const setup = (result: { ok: false; reason: 'dirty' | 'conflict'; files: string[] }, plasticTask = false) => {
+    const askClaudeToMerge = vi.fn(async () => undefined);
+    const session = { workspaces: { merge: async () => result, askClaudeToMerge, manager: { find: () => ({ plasticTask }) } } } as unknown as Session;
+    return { port: sessionWorkspace(session), askClaudeToMerge };
+  };
+
+  it('off: a dirty main folder or a conflict is only reported', async () => {
+    for (const reason of ['dirty', 'conflict'] as const) {
+      const t = setup({ ok: false, reason, files: ['a.ts'] });
+      expect(await t.port.merge('w1')).toEqual({ merged: false, reason, files: ['a.ts'] });
+      expect(t.askClaudeToMerge).not.toHaveBeenCalled();
+    }
+  });
+
+  it('on: a conflict and a dirty main folder both go to the agent, which keeps the uncommitted changes', async () => {
+    const conflict = setup({ ok: false, reason: 'conflict', files: ['a.ts'] });
+    expect(await conflict.port.merge('w1', false, true)).toMatchObject({ resolving: true });
+    expect(conflict.askClaudeToMerge).toHaveBeenCalledWith('w1', ['a.ts'], undefined);
+    const dirty = setup({ ok: false, reason: 'dirty', files: ['mine.ts'] });
+    expect(await dirty.port.merge('w1', false, true)).toMatchObject({ resolving: true });
+    expect(dirty.askClaudeToMerge).toHaveBeenCalledWith('w1', [], ['mine.ts']);
+  });
+
+  it('on: a Plastic task with a dirty folder is only reported (it merges on the server)', async () => {
+    const t = setup({ ok: false, reason: 'dirty', files: ['a.cs'] }, true);
+    expect(await t.port.merge('w1', false, true)).toEqual({ merged: false, reason: 'dirty', files: ['a.cs'] });
+    expect(t.askClaudeToMerge).not.toHaveBeenCalled();
+  });
+
+  it('the agent is told which uncommitted files to keep', () => {
+    expect(mergeIntoMainPrompt({ branch: 'b', mainFolder: 'm', conflicts: [], dirty: ['mine.ts'] })).toContain('mine.ts');
+    expect(mergeIntoMainPrompt({ branch: 'b', mainFolder: 'm', conflicts: [] })).not.toContain('stash');
   });
 });

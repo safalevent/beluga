@@ -174,7 +174,7 @@ describe('worktree lifecycle', () => {
     expect(await mgr.merge(ws.id, undefined, true)).toEqual({ ok: true });
     expect(readFileSync(path.join(repo, 'new.txt'), 'utf8')).toBe('left uncommitted\n');
     expect(readFileSync(path.join(repo, 'README.md'), 'utf8')).toBe('mine, not committed\n');
-    // A change the merge would overwrite still stops it, and nothing of yours is lost.
+    // A change the merge would overwrite stops it as dirty, with only that file (its agent takes it from there, B2-71), and nothing of yours is lost.
     const two = await mgr.createWorktree(repos()[0]!.id, 'forced-2');
     commitIn(two.path, 'README.md', 'theirs\n', 'theirs');
     await mgr.refresh();

@@ -2320,7 +2320,7 @@ export class WorkspaceController {
   }
 
   /** Solve merge conflict: its agent resolves them and the merge follows. → undefined when it was asked, else why not (a toast said it). */
-  async askClaudeToMerge(id: string, conflicts: readonly string[] = this.deps.store.getState().conflicts[id] ?? []): Promise<string | undefined> {
+  async askClaudeToMerge(id: string, conflicts: readonly string[] = this.deps.store.getState().conflicts[id] ?? [], dirty?: readonly string[]): Promise<string | undefined> {
     const ws = this.deps.manager.find(id);
     if (!ws?.branch) return 'It has no branch to merge.';
     if (ws.plasticTask) return this.solvePlastic(id);
@@ -2333,6 +2333,7 @@ export class WorkspaceController {
         branch: ws.branch,
         mainFolder,
         conflicts,
+        ...(dirty?.length ? { dirty } : {}),
         ...(this.plasticOf(ws.projectId) ? { plastic: true } : {}),
         ...(side.GIT_DIR && side.GIT_WORK_TREE ? { sideGit: { gitDir: side.GIT_DIR, workTree: side.GIT_WORK_TREE } } : {}),
       }),
