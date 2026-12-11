@@ -565,6 +565,23 @@ describe('merge_worktree force, in the session adapter (B2-71)', () => {
     expect(t.askClaudeToMerge).not.toHaveBeenCalled();
   });
 
+  it('on Plastic: a main folder that couldn’t follow the merge for your own changes there goes to an agent, only when forced (B2-76)', async () => {
+    const plastic = (mainFolder: { kind: 'skipped'; message: string; clash?: true }) => {
+      const askClaude = vi.fn(async () => 'c9');
+      const session = { workspaces: { merge: async () => ({ ok: true, mainFolder }), mainSync: { askClaude }, manager: { find: () => ({ projectId: 'p1', plasticTask: {} }) } } } as unknown as Session;
+      return { port: sessionWorkspace(session), askClaude };
+    };
+    const clash = plastic({ kind: 'skipped', message: 'newer versions of a file you changed here (m.txt)', clash: true });
+    expect(await clash.port.merge('w1')).toEqual({ merged: true, mainFolder: { kind: 'skipped', message: expect.stringContaining('m.txt') } });
+    expect(clash.askClaude).not.toHaveBeenCalled();
+    expect(await clash.port.merge('w1', false, true)).toMatchObject({ merged: true, mainFolder: { kind: 'skipped' }, resolving: true, note: expect.stringContaining('c9') });
+    expect(clash.askClaude).toHaveBeenCalledWith('p1', expect.stringContaining('m.txt'));
+    // On an older changeset, or another branch: it stays, forced or not.
+    const behind = plastic({ kind: 'skipped', message: 'The main folder was on cs:7' });
+    expect(await behind.port.merge('w1', false, true)).toEqual({ merged: true, mainFolder: { kind: 'skipped', message: 'The main folder was on cs:7' } });
+    expect(behind.askClaude).not.toHaveBeenCalled();
+  });
+
   it('the agent is told which uncommitted files to keep', () => {
     expect(mergeIntoMainPrompt({ branch: 'b', mainFolder: 'm', conflicts: [], dirty: ['mine.ts'] })).toContain('mine.ts');
     expect(mergeIntoMainPrompt({ branch: 'b', mainFolder: 'm', conflicts: [] })).not.toContain('stash');

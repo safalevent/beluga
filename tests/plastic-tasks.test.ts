@@ -405,9 +405,12 @@ describe('updating the main folder', () => {
   it('after a merge: updates past your own changes, skips with a reason on overlap or another branch, and reports a failed update', async () => {
     expect(await followBranch(run(`CH ${path.join(root, 'b.txt')} False NO_MERGES`, '"/a.txt"\n').cm, root, '/main')).toMatchObject({ kind: 'updated' });
     const both = run(`CH ${path.join(root, 'm.txt')} False NO_MERGES`, '"/m.txt"\n');
-    expect(await followBranch(both.cm, root, '/main')).toMatchObject({ kind: 'skipped', message: expect.stringMatching(/m\.txt/) });
+    expect(await followBranch(both.cm, root, '/main')).toMatchObject({ kind: 'skipped', clash: true, message: expect.stringMatching(/m\.txt/) });
     expect(both.calls.some((c) => c.args[0] === 'update')).toBe(false);
-    expect(await followBranch(run('', '').cm, root, '/main/other')).toMatchObject({ kind: 'skipped', message: expect.stringMatching(/\/main/) });
+    // Another branch is not your changes in the way: nothing for an agent to get past.
+    const other = await followBranch(run('', '').cm, root, '/main/other');
+    expect(other).toMatchObject({ kind: 'skipped', message: expect.stringMatching(/\/main/) });
+    expect(other.clash).toBeUndefined();
     const broken = fakeCm((args) => {
       if (args[0] === 'status' && args[1] === '--header') return BEHIND;
       if (args[0] === 'update') throw new Error('The workspace is locked');
