@@ -56,8 +56,8 @@ export function sessionWorkspace(session: Session): WorkspacePort {
       if (why) throw new Error(why);
       return !find(id)?.archived;
     },
-    merge: async (id, handleConflicts) => {
-      const result = await controller().merge(id);
+    merge: async (id, handleConflicts, force) => {
+      const result = await controller().merge(id, force);
       if (!result) return undefined;
       if (result.ok) return { merged: true, ...(result.mainFolder ? { mainFolder: result.mainFolder } : {}) };
       const out = { merged: false as const, reason: result.reason, files: result.files };
