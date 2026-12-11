@@ -1,19 +1,19 @@
 import { useState } from 'react';
-import { AUTONOMY_INFO, type Autonomy, TESTS_AT, TESTS_AT_INFO, type TestsAt } from '@beluga/core/plans/model.js';
+import { AUTONOMY_INFO, type Autonomy, TESTS_AT, TESTS_AT_INFO, type TestsAt, planSubscriptionProject } from '@beluga/core/plans/model.js';
 import { FormSheet, Popup } from '../components/FormSheet.js';
 import { toast, useApp, useBeluga } from '../lib/beluga.js';
 import { useMyAgent } from '../lib/agent-words.js';
 import { RunsOnLabel } from '../chat/RunsOn.js';
 import { AgentRoles, type RoleChoice, rolesInput } from './AgentRoles.js';
 import { AutonomyCards, FullAutoBox, fullAutoChange } from './PlanSheets.js';
-import { modeChange } from './plans-model.js';
-import { usePlanActions, usePlanView, usePlans } from './use-plans.js';
+import { modeChange, projectsOf } from './plans-model.js';
+import { usePlanActions, usePlanView, usePlans, useProjectName } from './use-plans.js';
 import p from './plans.module.css';
 import { agentsAtWork } from '@beluga/core/plans/progress.js';
 import { keptAgentWords, picksOfPlan, roleChanges, runsChange } from './plan-settings-model.js';
 
 /**
- * Plan Settings: what New Plan asked, in one place once the plan exists. Its project, shown;
+ * Plan Settings: what New Plan asked, in one place once the plan exists. The projects its tasks run in, shown;
  * how it runs, who plans, builds and checks it (New Plan's own Agents row, Mix Agents and all:
  * any runtime, any model per part) and when its tests run, changed here and saved together.
  * Only what moved is sent, through the plan's own setters (plans.setAutonomy, setFullAuto,
@@ -25,7 +25,7 @@ export function PlanSettingsSheet({ planId, close }: { planId: string; close: ()
   const view = usePlanView(plan);
   const { api, act } = usePlanActions();
   const { client } = useBeluga();
-  const projectName = useApp((s) => s.projects.find((x) => x.id === plan?.projectId)?.name);
+  const projectName = useProjectName();
   const runtimes = useApp((s) => s.runtimes);
   const mine = useMyAgent();
   // What the plan had when the sheet opened: what Save compares with, so a change made elsewhere meanwhile isn't undone.
@@ -36,6 +36,7 @@ export function PlanSettingsSheet({ planId, close }: { planId: string; close: ()
   const [testsAt, setTestsAt] = useState<TestsAt | undefined>(was?.testsAt);
   if (!plan || !view || !was || !picks || !mode || !testsAt) return <FormSheet title="Plan Settings" intro="This plan is gone." submitLabel="OK" hideSubmit onSubmit={close} onCancel={close} />;
 
+  const projects = projectsOf(plan).map((id) => projectName(id) ?? 'another project');
   const runs = runsChange(was, { autonomy: mode, full });
   // What changes, in How It Runs' words: Never wait for me on or off alone, else the new way to run.
   const change = !runs ? undefined : 'fullAuto' in runs && mode === was.autonomy ? fullAutoChange(runs.fullAuto) : modeChange(view, mode);
@@ -77,10 +78,10 @@ export function PlanSettingsSheet({ planId, close }: { planId: string; close: ()
       onSubmit={save}
     >
       <div className={p.newPlan}>
-        {/* Its project, and where it runs (only with a computer paired): shown, never changed here (••• › Move To moves it). */}
+        {/* Where its tasks run, and on which computer (only with a computer paired): shown, never changed here (••• › Move To moves it). */}
         <div className={p.newPlanRow}>
-          <span className={p.newPlanLabel}>Project</span>
-          <span translate="no">{projectName ?? plan.projectId}</span>
+          <span className={p.newPlanLabel}>{projects.length > 1 ? 'Projects' : 'Project'}</span>
+          {projects.length ? <span translate="no">{projects.join(', ')}</span> : <span className={p.muted}>None yet</span>}
           <RunsOnLabel tip="It runs on the computer it was made on until you move it." />
         </div>
         <div className={p.newPlanLabel} id="plan-runs">
@@ -98,7 +99,7 @@ export function PlanSettingsSheet({ planId, close }: { planId: string; close: ()
           <p className={p.newPlanHint}>{AUTONOMY_INFO[mode].hint}.</p>
         )}
         <div className={p.newPlanLabel}>Agents</div>
-        <AgentRoles value={picks} onChange={setPicks} />
+        <AgentRoles project={planSubscriptionProject(plan)} value={picks} onChange={setPicks} />
         {kept ? (
           <p className={p.newPlanHint} role="status">
             {kept}

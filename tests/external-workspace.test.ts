@@ -48,6 +48,7 @@ describe('worktree, merge and phone look tools', () => {
     runtimes: async () => [],
   } as unknown as ChatRead;
   const port = {
+    family: () => [],
     worktree: (ref: string) => worktrees[ref],
     task: (key: string) => ({ 'BOB-1': { key: 'BOB-1', projectId: 'p1' }, 'THEIR-1': { key: 'THEIR-1', projectId: 'p2' } })[key],
     startTask: vi.fn(async () => ({ chatId: 'w9', message: 'Work on BOB-1.' })),
@@ -437,7 +438,7 @@ describe('the session adapter archives a chat, never a main folder', () => {
     const chatWs = await mgr.createChat(projectId, 'Notes');
     const main = mgr.list.flatMap((p) => p.workspaces).find((w) => w.kind === 'main')!;
     const session = {
-      store: { getState: () => ({ projects: mgr.list }) },
+      store: { getState: () => ({ ...initialState('room'), projects: mgr.list }) },
       workspaces: { archive: async (id: string) => (await mgr.archive(id), true) },
     } as unknown as Session;
     const reads = { projects: () => [{ id: projectId, name: 'app' }], chats: () => [], runtimes: async () => [] } as unknown as ChatRead;

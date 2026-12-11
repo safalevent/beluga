@@ -93,10 +93,10 @@ export interface UnpushedLoss {
 }
 
 /** The picked worktrees that would lose commits, from what each one's check said (unasked or nothing: none). */
-export function unpushedLosses(items: readonly OverviewItem[], plans: ReadonlyMap<string, DeletePlan | null>): UnpushedLoss[] {
+export function unpushedLosses(items: readonly OverviewItem[], plans: ReadonlyMap<string, DeletePlan | null | 'unknown'>): UnpushedLoss[] {
   return items.flatMap((i) => {
     const plan = plans.get(i.ws.id);
-    return plan && plan.unpushed > 0 ? [{ id: i.ws.id, name: i.ws.name, plan }] : [];
+    return plan && plan !== 'unknown' && plan.unpushed > 0 ? [{ id: i.ws.id, name: i.ws.name, plan }] : [];
   });
 }
 

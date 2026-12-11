@@ -62,6 +62,22 @@
   gap: 6px;
   margin-top: 10px;
 }
+/* What saying yes means, in plain words: read first, above the exact path or command. */
+.why {
+  margin: 6px 0 0;
+  color: var(--text-2);
+  font-size: 0.95rem;
+  line-height: 1.45;
+}
+.detailWrap {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+}
+.detailWrap .detail {
+  align-self: stretch;
+}
 .hint {
   margin-top: 6px;
   color: var(--text-3);
@@ -231,4 +247,41 @@
 .elsewhereText strong {
   color: var(--text);
   font-weight: 600;
+}
+
+/* Beluga's own question (core/thread-offer.ts): a solid card with a tinted header, so it never reads as an agent's. */
+.beluga {
+  padding: 0 0 10px;
+  overflow: hidden;
+}
+.beluga > :not(.belugaHead) {
+  margin-left: 12px;
+  margin-right: 12px;
+}
+.belugaHead {
+  padding: 7px 8px 7px 12px;
+  background: color-mix(in srgb, var(--accent) 10%, var(--bg-raised));
+  color: var(--accent);
+}
+.belugaHead .title {
+  color: var(--text);
+}
+.beluga .question {
+  margin-top: 10px;
+}
+.optionFirst {
+  box-shadow: 0 0 0 1px var(--hairline-strong);
+}
+.choiceIcon {
+  flex: none;
+  color: var(--text-2);
+}
+.suggested {
+  margin-left: 8px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-size: 0.78rem;
+  font-weight: 500;
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
 }

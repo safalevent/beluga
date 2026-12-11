@@ -19,7 +19,7 @@ type SideCalls = Required<Pick<AgentBackend, 'nameTask' | 'titlePlan' | 'titleCh
  */
 export function sideCalls(complete: Complete, cwd: string, model?: string): SideCalls {
   return {
-    nameTask: (prompt) => nameTask(prompt, { cwd, complete }),
+    nameTask: (prompt, rule) => nameTask(prompt, { cwd, complete, ...(rule ? { rule } : {}) }),
     titlePlan: (goal) => titlePlan(goal, { cwd, complete }),
     titleChat: (content) => titleChat(content, { cwd, complete }),
     answerChat: (req) => answerChat(req, { cwd, complete, ...(model ? { model } : {}) }),

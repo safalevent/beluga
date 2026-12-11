@@ -17,6 +17,8 @@
  * Later, No thanks). Who gets it and your rights: docs/privacy.md.
  */
 
+import { isPathInside } from '../shared/os-path.js';
+
 export const TELEMETRY_LEVELS = ['off', 'limited', 'on'] as const;
 export type TelemetryLevel = (typeof TELEMETRY_LEVELS)[number];
 
@@ -73,7 +75,7 @@ export function excludeProject(record: TelemetryRecord, root: string, excluded: 
 
 /** The project a folder belongs to: its main folder or one of its worktrees (longest match wins). */
 export function projectOfFolder(projects: ReadonlyArray<{ readonly root: string; readonly workspaces: ReadonlyArray<{ readonly path: string }> }>, dir: string): string | undefined {
-  const inside = (base: string): boolean => Boolean(base) && (dir === base || dir.startsWith(base.endsWith('/') ? base : `${base}/`));
+  const inside = (base: string): boolean => isPathInside(dir, base);
   let best: { root: string; len: number } | undefined;
   for (const p of projects) for (const base of [p.root, ...p.workspaces.map((w) => w.path)]) if (inside(base) && (!best || base.length > best.len)) best = { root: p.root, len: base.length };
   return best?.root;

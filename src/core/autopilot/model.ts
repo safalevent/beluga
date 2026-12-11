@@ -28,7 +28,8 @@ export function planWorkOf(state: Pick<DomainState, 'plans' | 'board'>, channel:
   if (!plans.length) return undefined;
   const ws = channel.startsWith(WS) ? channel.slice(WS.length) : undefined;
   for (const plan of plans) {
-    if (plan.home === channel) return { plan };
+    // A closed plan's chat is its next plan's, or a chat as any other; its work still at it finishes as it ran.
+    if (plan.home === channel && !plan.closedAt) return { plan };
     if (!ws) continue;
     if (plan.review?.chat === ws) return { plan };
     const run = Object.entries(plan.runs).find(([, r]) => r?.agent?.worktree === ws || r?.checker === ws);

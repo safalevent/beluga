@@ -27,6 +27,7 @@ import type { ObserveDeps } from './observe.js';
 import { type AttrValue, event } from './otlp.js';
 import { loadTelemetryRecord, saveTelemetryRecord } from './record.js';
 import { issueForWorkspace } from '../core/board/model.js';
+import { isPathInside } from '../shared/os-path.js';
 import { ModelIds, type RunContext, type TurnFacts, belugaToolSpans } from './turn.js';
 
 /**
@@ -170,7 +171,7 @@ export class TelemetryService {
     const cwd = input.place?.cwd;
     if (!cwd) return undefined;
     const state = this.deps.store.getState();
-    const inside = (base: string): boolean => Boolean(base) && (cwd === base || cwd.startsWith(base.endsWith('/') ? base : `${base}/`));
+    const inside = (base: string): boolean => isPathInside(cwd, base);
     const project = state.projects.find((p) => p.root === projectOfFolder(state.projects, cwd));
     if (!project) return undefined;
     const ws = project.workspaces.filter((w) => inside(w.path)).sort((a, b) => b.path.length - a.path.length)[0];

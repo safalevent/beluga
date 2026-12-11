@@ -34,7 +34,6 @@ function setup(opts: { state?: Record<string, unknown>; deliver?: (body: BodyOf<
       return opts.deliver ? opts.deliver(body) : { delivery: 'started' };
     },
     deliverTo: () => true,
-    permissionRank: () => 0,
     agentIn: () => ({ runtime: 'claude', label: 'Claude' }),
     terminalDriving: (channel) => channel === opts.driving,
     load: () => undefined,

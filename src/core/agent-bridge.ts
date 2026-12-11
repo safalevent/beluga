@@ -9,7 +9,8 @@ import { agentMessage, findFriend } from './agent-message.js';
 import { GRANT_INFO, externalRequester } from './trust.js';
 import type { MessageVia, PeerInfo } from '../protocol.js';
 import type { Session } from './session.js';
-import { peerName } from './store.js';
+import { type ResolvedPeer, noPeerMessage, resolvePeer, sharedOwnersOutsideRoom } from './peer-resolve.js';
+import { cannotTake } from '../net/mesh/features.js';
 import { PROJECT_DIR } from '../shared/scratch-dir.js';
 
 /** Where your Claude writes reports, and how they're announced to the room. */
@@ -35,20 +36,28 @@ export async function writeReport(session: Session, cwd: string, title: string, 
  */
 export function createRoomBridge(session: Session, cwd: () => string, channel?: string): RoomBridge {
   const conversation = (): string => channel ?? session.host.currentChannel;
-  const requirePeer = (name: string): PeerInfo => {
-    const peer = session.findPeer(name);
-    if (!peer) throw new Error(`No peer named "${name}". Call list_peers first.`);
-    return peer;
-  };
-  /** Whose folder: someone in the room, or a friend whose worktree with that share is shared with you (over the network too). */
-  const folderOwner = (name: string, share: string): string => {
-    const peer = session.findPeer(name);
-    if (peer) return peer.peerId;
+  const resolve = (name: string): ResolvedPeer => {
+    const room = session.findPeer(name);
+    if (room) return { peerId: room.peerId, name: room.name, where: 'room', room };
     const state = session.store.getState();
-    const lower = name.toLowerCase().replace(/^@/, '');
-    const ws = state.shared.find((w) => w.share === share && peerName(state, w.owner).toLowerCase() === lower);
-    if (!ws) throw new Error(`No peer named "${name}". Call list_peers first.`);
-    return ws.owner;
+    const found = resolvePeer(state, session.selfId, name);
+    if (!found) throw new Error(noPeerMessage(state, session.selfId, name));
+    return found;
+  };
+  /** Someone in the room: the tools that only go through the room say which tool reaches them otherwise. */
+  const requirePeer = (name: string, instead: string): PeerInfo => {
+    const found = resolve(name);
+    if (found.room) return found.room;
+    throw new Error(`${found.name} is not in this room, so this tool can't reach them. ${instead.replaceAll('{name}', found.name)}`);
+  };
+  /** Whose folder: someone in the room, or a friend whose worktree (or folder) with that share is shared with you (over the network too). */
+  const folderOwner = (name: string, share: string): string => {
+    const found = resolve(name);
+    if (found.room) return found.peerId;
+    const state = session.store.getState();
+    if (state.shared.some((w) => w.share === share && w.owner === found.peerId)) return found.peerId;
+    if ((state.friendFolders ?? []).some((f) => f.name === share && f.owner === found.peerId)) return found.peerId;
+    throw new Error(`${found.name} shares no folder or worktree "${share}" with you. Call list_peers to see what they share.`);
   };
   /** A file's frames have no label of their own: the words they show say who asked. */
   const viaWords = (words?: string): string | undefined => {
@@ -60,7 +69,15 @@ export function createRoomBridge(session: Session, cwd: () => string, channel?: 
     sendChat: (text) => session.sendChat(text, true, conversation(), undefined, false, false, session.host.viaIn(conversation())),
     listPeers: () => session.store.getState().peers,
     askAgent: (name, prompt, project) => {
-      const peer = requirePeer(name);
+      const found = resolve(name);
+      // The owner of a worktree shared with you over the network: their agent works there, over the link.
+      const there = !found.room && project ? session.store.getState().shared.find((w) => w.owner === found.peerId && w.role === 'contribute' && (w.name === project || w.project === project)) : undefined;
+      if (there) {
+        session.remote.expectFrom(found.peerId);
+        const via = session.host.viaIn(conversation());
+        return session.askPeerAgent(found.peerId, found.name, prompt, { project, mirror: conversation(), ...(via ? { via } : {}) });
+      }
+      const peer = requirePeer(name, 'Use ask_person with person "{name}" to ask their agent over the Beluga network.');
       if (!peer.agent) return Promise.reject(new Error(`${peer.name} has no agent online`));
       // Their Claude may send files back for you: accept them without asking.
       session.remote.expectFrom(peer.peerId);
@@ -68,8 +85,9 @@ export function createRoomBridge(session: Session, cwd: () => string, channel?: 
       return session.askPeerAgent(peer.peerId, peer.name, prompt, { ...(project ? { project } : {}), mirror: conversation(), ...(via ? { via } : {}) });
     },
     runOnPeer: (name, command, opts = {}) => {
+      const peer = requirePeer(name, 'Use run_on with person "{name}" to run it on their computer over the Beluga network.');
       const via = session.host.viaIn(conversation());
-      return session.runOnPeer(name, command, { ...opts, viaAgent: true, channel: conversation(), ...(via ? { via } : {}) });
+      return session.runOnPeer(peer.name, command, { ...opts, viaAgent: true, channel: conversation(), ...(via ? { via } : {}) });
     },
     describePeers: () => describePeers(session),
     listPeerFiles: (name, share, p) => session.files.listFiles({ owner: folderOwner(name, share), share, path: p }),
@@ -77,11 +95,38 @@ export function createRoomBridge(session: Session, cwd: () => string, channel?: 
     // In a workspace's conversation, its own folder: the room's may be "/" when the app starts the daemon.
     writeReport: (title, markdown) => writeReport(session, (channel && session.workspaces?.inChannel(channel)?.path) || cwd(), title, markdown),
     reportUsage: (usage, agent) => session.updateUsage(usage, agent),
-    getPeerFile: (name, file, saveTo, why) => session.remote.getFile(requirePeer(name).peerId, file, saveTo, viaWords(why)),
-    sendFile: (name, file, note) => session.remote.sendFile(requirePeer(name).peerId, file, viaWords(note)),
+    opusAtFableLimit: () => session.store.getState().prefs.opusAtFableLimit,
+    standIn: (model) => session.host.standIn(conversation(), model),
+    note: (text) => session.store.dispatch({ type: 'system', channel: conversation(), text, level: 'info' }),
+    getPeerFile: (name, file, saveTo, why) =>
+      session.remote.getFile(requirePeer(name, 'Use get_file with person "{name}" to get a file from their computer over the Beluga network.').peerId, file, saveTo, viaWords(why)),
+    sendFile: async (name, file, note) => {
+      const found = resolve(name);
+      if (found.room) return session.remote.sendFile(found.peerId, file, viaWords(note));
+      return sendToFriend(session, found, file, viaWords(note));
+    },
     gateway: gatewayBridge(session, channel),
     inChannel: (c) => createRoomBridge(session, cwd, c),
   };
+}
+
+/**
+ * send_file to a friend outside the room (the owner of a worktree they shared with you, BLG-1246):
+ * the offer goes over the Beluga network (core/friend-share). When it can't, the error says why.
+ */
+async function sendToFriend(session: Session, to: ResolvedPeer, file: string, note?: string): Promise<string> {
+  const friend = findFriend(to.peerId, session.store.getState().network.friends);
+  if (!friend || !session.meshRoute) throw new Error(`${to.name} is not in this room and not your friend on the Beluga network, so a file can't reach them. Ask your user to invite them to the room.`);
+  const old = cannotTake(friend.name, friend.beluga, 'share.file', friend.online);
+  if (old) throw new Error(`${old} Until then, ask_person can ask their agent to get it another way.`);
+  if (!friend.online) throw new Error(`${friend.name} is offline right now, and a file only goes while they're connected. Try again when they're back.`);
+  try {
+    return await session.remote.sendFile(to.peerId, file, note);
+  } catch (err) {
+    const text = err instanceof Error ? err.message : String(err);
+    if (text === 'Not connected') throw new Error(`Couldn't reach ${friend.name} over the Beluga network just now. Try again in a moment.`);
+    throw err;
+  }
 }
 
 /** Tasks between Claudes for your Claude's tools (agent/gateway-tools.ts), through the session's gateway. */
@@ -168,20 +213,46 @@ export function gatewayBridge(session: Session, channel?: string): GatewayBridge
   };
 }
 
-/** Everyone in the room as your Claude sees them: what they offer and what they let you do. */
+/**
+ * Everyone in the room as your Claude sees them: what they offer and what they let you do. Then the
+ * owners of worktrees shared with you who aren't in the room (BLG-1246), so their name is one it can use.
+ */
 export function describePeers(session: Session): PeerSummary[] {
   const state = session.store.getState();
-  return state.peers.map((p) => {
+  const lets = (peerId: string) => {
+    const grant = state.granted[peerId];
+    return grant ? { lets_you: { trust: grant.level, means: GRANT_INFO[grant.level].detail } } : {};
+  };
+  const workspaces = (peerId: string) =>
+    state.shared.filter((w) => w.owner === peerId).map((w) => ({ name: w.name, project: w.project, role: w.role === 'contribute' ? 'can ask their agent there' : 'follow only' }));
+  const room = state.peers.map((p): PeerSummary => {
     const you = p.peerId === session.selfId;
-    const grant = state.granted[p.peerId];
     return {
       name: p.name,
       you,
       agent: p.agent,
       shares: p.shares.map((s) => s.name),
       projects: p.projects ?? [],
-      workspaces: state.shared.filter((w) => w.owner === p.peerId).map((w) => ({ name: w.name, project: w.project, role: w.role === 'contribute' ? 'can ask their agent there' : 'follow only' })),
-      ...(!you && grant ? { lets_you: { trust: grant.level, means: GRANT_INFO[grant.level].detail } } : {}),
+      workspaces: workspaces(p.peerId),
+      ...(!you ? lets(p.peerId) : {}),
     };
   });
+  const away = sharedOwnersOutsideRoom(state, session.selfId).map(
+    (o): PeerSummary => ({
+      name: o.name,
+      you: false,
+      agent: false,
+      in_room: false,
+      reach: NOT_IN_ROOM,
+      shares: state.shared.filter((w) => w.owner === o.peerId).map((w) => w.share),
+      projects: [],
+      workspaces: workspaces(o.peerId),
+      ...lets(o.peerId),
+    }),
+  );
+  return [...room, ...away];
 }
+
+/** What reaches a friend outside the room, for list_peers. */
+const NOT_IN_ROOM =
+  'Not in the room: they shared a worktree with you over the Beluga network. send_file, list_peer_files and read_peer_file (with their worktree share), and ask_agent with project=<their worktree> work. For anything else use ask_person, run_on or get_file.';

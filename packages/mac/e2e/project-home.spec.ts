@@ -82,11 +82,13 @@ test('Continue in New Worktree carries the conversation to a new worktree', asyn
   await expect(home(page).getByText('Add idempotency keys to billing').first()).toBeVisible();
 });
 
-test('asking for a change in a questions-only chat moves to a new worktree on its own', async ({ page }) => {
+test('asking for a change in a questions-only chat asks how, and Move this chat moves it to a new worktree', async ({ page }) => {
   await openHome(page);
   await page.getByRole('tab', { name: 'Just Ask' }).click();
   await page.getByLabel('Question about bob-api').fill('Fix the typo in the README');
   await page.getByLabel('Question about bob-api').press('Enter');
+  // With Agent threads off, the first change asks: a thread, or move this chat (BLG-1252).
+  await page.getByRole('button', { name: /Move this chat/ }).click({ timeout: 20_000 });
   await expect(page.getByRole('note', { name: 'Questions only' })).toHaveCount(0, { timeout: 20_000 });
   await expect(home(page).getByText(/This chat is now the worktree/)).toBeVisible();
   await expect(sidebar(page).getByRole('button', { name: /fix-typo-readme/ }).first()).toBeVisible();

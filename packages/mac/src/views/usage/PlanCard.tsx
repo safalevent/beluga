@@ -1,7 +1,8 @@
 import { Fragment, useEffect, useState } from 'react';
 import { type AgentRef, CLAUDE_AGENT } from '@beluga/protocol.js';
 import type { AppState } from '@beluga/core/store.js';
-import { type CardWindow, type FriendRoom, type ProviderCard, friendRooms, providerCards, shortTokens, windowHeading } from '@beluga/ui/usage-cards.js';
+import { type SubscriptionView, subscriptionViews } from '../../lib/subscriptions.js';
+import { type CardWindow, type FriendRoom, type ProviderCard, friendRooms, providerCards, shortTokens, windowHeading, windowsOf } from '@beluga/ui/usage-cards.js';
 import { agentMark } from '@beluga/shared/agent-marks.js';
 import { isFixedRuntime } from '@beluga/shared/agent-runtimes.js';
 import type { StatsSnapshot } from '@beluga/shared/stats.js';
@@ -144,7 +145,32 @@ const runtimeName = (runtime: string): string => (runtime === 'claude' ? 'Claude
 /** Where an ACP agent came from, in the card's details. */
 const SOURCE: Readonly<Record<string, string>> = { builtin: 'built-in', registry: 'Registry', local: 'your command' };
 
-function ProviderBox({ card, now }: { card: ProviderCard; now: number }) {
+/** Another subscription of a provider on its card: its own name, plan and windows, never added to the default's. */
+function OtherSubscription({ sub, now }: { sub: SubscriptionView; now: number }) {
+  const windows = windowsOf(sub.state.usage);
+  return (
+    <div className={s.otherSub} data-testid={`usage-${sub.id}`}>
+      <div className={s.subName}>
+        <span translate="no">{sub.name}</span>
+        {sub.state.usage?.plan ? <span className={s.planBadge}>{sub.state.usage.plan}</span> : null}
+      </div>
+      {sub.state.signedIn === false ? (
+        <p className={s.quiet}>Not signed in.</p>
+      ) : windows.length ? (
+        <div className={s.windows}>
+          {windows.map((w) => (
+            <WindowMeter key={w.label} w={w} now={now} />
+          ))}
+        </div>
+      ) : (
+        <p className={s.quiet}>Its usage shows up here after its next run.</p>
+      )}
+    </div>
+  );
+}
+
+function ProviderBox({ card, now, subs = [] }: { card: ProviderCard; now: number; subs?: readonly SubscriptionView[] }) {
+  const mine = subs.find((sub) => sub.isDefault);
   const [details, setDetails] = useState(false);
   const api = useApi();
   const [source, setSource] = useState<string>();
@@ -179,6 +205,11 @@ function ProviderBox({ card, now }: { card: ProviderCard; now: number }) {
         </>
       }
     >
+      {subs.length > 1 && mine ? (
+        <div className={s.subName}>
+          <span translate="no">{mine.name}</span>
+        </div>
+      ) : null}
       {!card.signedIn ? (
         <p className={s.quiet}>Not signed in. Sign in to {card.agent.label} on {thisComputer()} to use it.</p>
       ) : card.shape === 'quota' ? (
@@ -200,6 +231,7 @@ function ProviderBox({ card, now }: { card: ProviderCard; now: number }) {
       ) : (
         <p className={s.quiet}>{card.agent.label}’s usage shows up here after its next run.</p>
       )}
+      {subs.length > 1 ? subs.filter((sub) => !sub.isDefault).map((sub) => <OtherSubscription key={sub.id} sub={sub} now={now} />) : null}
       {details ? (
         <dl className={s.providerDetails}>
           <dt>Runtime</dt>
@@ -275,7 +307,7 @@ export function PlanCard({ state, now, stats }: { state: AppState; now: number; 
   return (
     <>
       {cards.map((c) => (
-        <ProviderBox key={c.key} card={c} now={now} />
+        <ProviderBox key={c.key} card={c} now={now} subs={subscriptionViews(state, c.agent.runtime)} />
       ))}
       {rooms.length ? <FriendsCard rooms={rooms} /> : null}
     </>

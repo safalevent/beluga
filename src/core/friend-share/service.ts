@@ -98,6 +98,8 @@ const KEPT_EVENTS = new Set(['queued', 'awaiting_approval', 'started', 'done', '
 const INBOUND_KEPT = 500;
 /** How long a "do you have this repository?" before a handoff waits for its answer. */
 const CHECK_TTL_MS = 60_000;
+/** How long a file sent to a friend outside the room (send_file) may be fetched: as long as its outbox copy lives (core/remote-work.ts). */
+const FILE_TTL_MS = 15 * 60_000;
 /** A friend's worktree's conversation kept on your Mac (the pages you scrolled back to, and what's said since). */
 const HISTORY_KEPT = 2000;
 /** How long each message of a fork's conversation may be. */
@@ -473,6 +475,7 @@ export class FriendShares implements FriendSharing {
     if (body.kind === 'share_offer') return mesh.isFriend(to) && (this.folders[body.name]?.peers.includes(to) || !this.state.peers.some((p) => p.peerId === to)) ? true : undefined;
     if (body.kind === 'ws_handoff' || body.kind === 'ws_handoff_result') return this.routeHandoff(to, body);
     if (body.kind === 'ws_handoff_check' || body.kind === 'ws_handoff_check_result') return this.routeHandoffCheck(to, body);
+    if (body.kind === 'file_offer') return this.routeFileOffer(to, body);
     if (!KINDS.has(body.kind) || !mesh.isFriend(to)) return undefined;
     if (!this.about(to, body)) return undefined;
     // Who's in a shared worktree goes with the project's own message.
@@ -536,9 +539,30 @@ export class FriendShares implements FriendSharing {
   }
 
   /** Remember who a request went to (or came from) for a while, to match their answer. */
-  private remember(map: Map<string, string>, key: string, peerId: string): void {
+  private remember(map: Map<string, string>, key: string, peerId: string, ttl = CHECK_TTL_MS): void {
     map.set(key, peerId);
-    setTimeout(() => map.delete(key), CHECK_TTL_MS).unref();
+    setTimeout(() => map.delete(key), ttl).unref();
+  }
+
+  /**
+   * A file your Claude sends a friend outside your room (send_file, BLG-1246): the offer goes over
+   * their link and they fetch its one-file share like a pack. Someone in the room gets it through the room.
+   */
+  private routeFileOffer(to: string, body: Extract<BodyInput, { kind: 'file_offer' }>): boolean | undefined {
+    const { mesh } = this.opts;
+    if (this.state.peers.some((p) => p.peerId === to) || !mesh.isFriend(to)) return undefined;
+    if (cannotTake('', mesh.belugaOf(to), 'share.file', mesh.isLinked(to))) return false;
+    this.remember(this.outgoing, body.share, to, FILE_TTL_MS);
+    const went = this.courier.send(to, { k: 'body', b: body }, { reliable: false });
+    if (!went) this.outgoing.delete(body.share);
+    return went;
+  }
+
+  /** A friend outside your room sends you a file: its share is theirs to fetch from; Session asks you as for any file. */
+  private onFileOffer(from: string, body: Extract<Body, { kind: 'file_offer' }>, frameId: string): void {
+    if (this.state.peers.some((p) => p.peerId === from) || this.incoming.has(body.share)) return;
+    this.remember(this.incoming, body.share, from, FILE_TTL_MS);
+    void this.opts.session.receiveFromFriend(from, body, frameId);
   }
 
   /** Is this message about something shared between you and `peerId` over the network? */
@@ -633,6 +657,7 @@ export class FriendShares implements FriendSharing {
 
   private onBody(from: string, m: Extract<ShareMsg, { k: 'body' }>, frameId: string): void {
     const parsed = Body.safeParse(m.b);
+    if (parsed.success && parsed.data.kind === 'file_offer' && !m.as) return this.onFileOffer(from, parsed.data, frameId);
     if (!parsed.success || !KINDS.has(parsed.data.kind)) return;
     const body = parsed.data;
     const { session } = this.opts;

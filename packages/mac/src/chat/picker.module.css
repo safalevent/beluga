@@ -459,3 +459,42 @@
   flex: none;
   color: var(--text-2);
 }
+/* With the subscriptions under it, the models give way: the list would run over what's below. */
+.popover:has(.subs) {
+  max-height: min(460px, var(--radix-popover-content-available-height, 460px));
+}
+.popover:has(.subs) .scrollTall {
+  min-height: min(190px, 28vh);
+}
+/* Which subscription a conversation runs on: as many pills as you have, wrapping. */
+.subs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 0 4px 4px;
+}
+.sub {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  max-width: 100%;
+  padding: 3px 9px;
+  border-radius: 7px;
+  color: var(--text-2);
+  font-size: 0.86rem;
+}
+.sub:hover {
+  background: var(--bg-hover);
+}
+.subOn,
+.subOn:hover {
+  background: var(--bg-selected);
+  color: var(--text);
+  font-weight: 600;
+}
+.subOff {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--warn);
+}

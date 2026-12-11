@@ -12,6 +12,10 @@
   animation: drop var(--dur) var(--ease-out);
   outline: none;
 }
+/* Off a Mac the window doesn't blur behind it, so the chat showed through: a solid fill there. */
+:global(html:not([data-os='mac'])) .popover {
+  background: var(--bg-raised);
+}
 @keyframes drop {
   from {
     opacity: 0;

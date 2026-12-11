@@ -397,6 +397,43 @@ export async function savePastedText(text: string, dir = pastesDir()): Promise<P
   return { path: file, name: path.basename(file), kind: 'file', size: Buffer.byteLength(text, 'utf8'), image: false };
 }
 
+/** A paste's file name as savePastedText makes it. */
+const PASTE_NAME = /^pasted-[\w.-]+\.txt$/;
+
+/**
+ * A paste Beluga kept (BLG-1248): a `pasted-….txt` file right in the pastes folder, where it really
+ * is (links followed, nothing deeper or beside it). Beluga's own folder stays secret otherwise.
+ */
+export const isPasteFile = (target: string, dir = pastesDir()): boolean => realPaste(target, dir) !== undefined;
+
+/** Where a paste file really is, or undefined when `target` isn't one (see isPasteFile). */
+export function realPaste(target: string, dir = pastesDir()): string | undefined {
+  let real: string;
+  let realDir: string;
+  try {
+    real = realpathSync.native(target);
+    realDir = realpathSync.native(dir);
+  } catch {
+    return undefined;
+  }
+  const rel = path.relative(realDir, real);
+  return rel === path.basename(real) && PASTE_NAME.test(rel) && isFile(real) ? real : undefined;
+}
+
+/**
+ * The pastes a message names (each on a line of its own, in backticks, as pastedWords puts it),
+ * where they really are. Only these may be read by the run the message went to (policy.ts).
+ */
+export function pastesNamedIn(prompt: string, dir = pastesDir()): string[] {
+  const out: string[] = [];
+  for (const m of prompt.matchAll(/^`([^`\n]+)`$/gm)) {
+    const p = m[1]!;
+    const real = path.isAbsolute(p) ? realPaste(p, dir) : undefined;
+    if (real && !out.includes(real)) out.push(real);
+  }
+  return out;
+}
+
 /** Put a copy where friends can fetch it; returns the file name to link to. */
 export function publishForRoom(a: Attachment, dir = roomAttachmentsDir()): string {
   const name = path.basename(a.path);

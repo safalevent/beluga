@@ -31,7 +31,7 @@ describe('direct messages, groups and friends', () => {
   const setup = (answer: 'yes' | 'no' = 'yes') => {
     const posted = vi.fn(() => ({ id: 'm1' }));
     const called = vi.fn(() => ({ ok: true }));
-    const calls: MethodCalls = { call: called, postAs: posted, channelOfRequest: () => undefined, projectsOf: () => undefined, dashboardExists: () => false, changedPlan: () => false, personName: (id) => id };
+    const calls: MethodCalls = { call: called, postAs: posted, family: () => [], familyOfProject: () => [], chatsOf: () => [], channelOfRequest: () => undefined, projectsOf: () => undefined, dashboardExists: () => false, changedPlan: () => false, personName: (id) => id };
     const tools = [...peopleTools(calls), ...methodTools(ALL_METHOD_ROWS.filter((r) => /^network\./.test(r.method)), reads, calls, () => undefined)];
     const cards: Array<{ once: boolean }> = [];
     const deps = { audit, ask: async (_t: string, _d: string, once: boolean) => { cards.push({ once }); return answer; }, now: Date.now, always: new Set<string>(), live: () => true, cards: new Map() };

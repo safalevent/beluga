@@ -18,8 +18,8 @@ export interface PtyOptions {
   readonly shell?: string;
   /** Arguments. Default: `['-l']` (login shell; a PTY makes it interactive), none for PowerShell and cmd. */
   readonly args?: readonly string[];
-  /** Extra environment, applied over ours (TERM/COLORTERM are set already). */
-  readonly env?: Record<string, string>;
+  /** Extra environment, applied over ours (TERM/COLORTERM are set already); undefined takes one of ours out. */
+  readonly env?: Record<string, string | undefined>;
   readonly cols: number;
   readonly rows: number;
   /** Title until the program sets one. Default: the shell's name. */

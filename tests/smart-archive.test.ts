@@ -103,6 +103,27 @@ describe('a smart archive', () => {
     rmSync(base, { recursive: true, force: true });
   });
 
+  // Windows' own tar.exe often has no xz: the archive packs with gzip then, and restores it all the same.
+  it.skipIf(process.platform === 'win32')('packs with gzip when tar can’t write xz, and brings it all back', async () => {
+    const realTar = execFileSync('sh', ['-c', 'command -v tar'], { encoding: 'utf8' }).trim();
+    const bin = path.join(base, 'bin');
+    put(path.join(bin, 'tar'), `#!/bin/sh\nfor a in "$@"; do [ "$a" = "-J" ] && { echo "xz: not supported" >&2; exit 1; }; done\nexec "${realTar}" "$@"\n`);
+    execFileSync('chmod', ['+x', path.join(bin, 'tar')]);
+    const before = files();
+    const was = process.env.PATH;
+    process.env.PATH = `${bin}${path.delimiter}${was ?? ''}`;
+    try {
+      const m = await archiveWorktree({ repo, dir: wt, id: 'gz1', archivesDir: archives });
+      expect(m.keptFile).toBe('kept.tar.gz');
+      expect(existsSync(path.join(archives, 'gz1', 'kept.tar.gz'))).toBe(true);
+      expect(existsSync(path.join(archives, 'gz1', 'kept.tar.xz'))).toBe(false);
+      await restoreWorktree({ repo, dir: wt, id: 'gz1', archivesDir: archives });
+      expect(files()).toEqual(before);
+    } finally {
+      process.env.PATH = was;
+    }
+  });
+
   it('says what goes and what stays before doing anything', async () => {
     const plan = await planArchive(wt);
     expect(plan.drop.map((d) => d.path).sort()).toEqual(['.DS_Store', 'dist/', 'node_modules/']);

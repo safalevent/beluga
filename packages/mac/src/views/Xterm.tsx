@@ -12,6 +12,8 @@ import { importedTheme, terminalOptions } from '../lib/terminal-look.js';
 import { copyText } from '../lib/copy.js';
 import { keyPlatform } from '../lib/shortcuts-model.js';
 import { openExternal } from '../lib/system.js';
+import { worthABar } from '../lib/selection-bar.js';
+import { TERM_SELECTION_EVENT, selectionBox, type TermSelection } from '../lib/terminal-selection.js';
 import s from '../views/terminal.module.css';
 
 /** ⌘← start of line (^A), ⌘→ end of line (^E), ⌘⌫ delete to the start (^U). */
@@ -201,6 +203,31 @@ export function Xterm({ termKey, start, focus = true, gpu = true, extend, onKey,
       }
     };
     el.addEventListener('mousedown', grab);
+    // Text you select here gets the selection bar (Copy, Add to Chat): xterm's selection isn't the page's (BLG-1236).
+    let pickFrame = 0;
+    const report = (detail?: TermSelection): void => void document.dispatchEvent(new CustomEvent(TERM_SELECTION_EVENT, { detail }));
+    // A drag that started here may let go anywhere in the window.
+    let pressed = false;
+    const press = (e: MouseEvent): void => void (pressed = e.button === 0);
+    const picked = (e: MouseEvent): void => {
+      if (e.button !== 0 || !pressed) return;
+      pressed = false;
+      cancelAnimationFrame(pickFrame);
+      // The selection settles after mouseup (a double-click's word).
+      pickFrame = requestAnimationFrame(() => {
+        const text = term.getSelection();
+        const range = term.getSelectionPosition();
+        const screen = term.element?.querySelector('.xterm-screen')?.getBoundingClientRect();
+        if (!range || !screen || !worthABar(text)) return;
+        const box = selectionBox(range, { box: screen, cols: term.cols, rows: term.rows, viewportY: term.buffer.active.viewportY });
+        report({ text, box, x: e.clientX });
+      });
+    };
+    el.addEventListener('mousedown', press, true);
+    window.addEventListener('mouseup', picked);
+    const unpicked = term.onSelectionChange(() => {
+      if (!term.hasSelection()) report();
+    });
     const refit = (): void => {
       // Not on screen (its tab is behind another one, its dock is folded): it keeps the size it had.
       if (!el.offsetWidth || !el.offsetHeight) return;
@@ -255,6 +282,10 @@ export function Xterm({ termKey, start, focus = true, gpu = true, extend, onKey,
       document.removeEventListener('visibilitychange', hidden);
       anchored?.dispose();
       el.removeEventListener('mousedown', grab);
+      cancelAnimationFrame(pickFrame);
+      el.removeEventListener('mousedown', press, true);
+      window.removeEventListener('mouseup', picked);
+      unpicked.dispose();
       resize.disconnect();
       restyle.disconnect();
       extra?.();

@@ -5,6 +5,7 @@ import { categoryOf, settleRefusal, triageKey } from '@beluga/core/triage/model.
 import type { Workspace } from '@beluga/workspaces/types.js';
 import { type ActionItem } from '../components/SpecMenu.js';
 import { toast, useBeluga } from '../lib/beluga.js';
+import { batchCalls } from '../lib/thread-family.js';
 import { openSheet } from '../lib/sheets.js';
 import { type PickedTriage, bulkTriage, chatBulkActions, chatCount, chatJoins, chatSelectionStore, joinValue, retainVisibleChats, visibleChatIds } from './chat-selection.js';
 import { laterTimes } from './row-triage-actions.js';
@@ -108,12 +109,10 @@ export function SidebarChatSelection({ children }: { children: ReactNode }) {
         openSheet({ kind: 'confirm', title: `${chatCount(result.failed.length)} failed`, message, confirm: 'OK', run: () => undefined });
       } else toast(client, `${what.done} ${chatCount(total)}.`, 'success');
     };
-    const remove = async (action: (typeof chatBulkActions)[number], chat: Workspace): Promise<boolean> => {
+    const remove = async (action: (typeof chatBulkActions)[number], chat: Workspace, told: readonly string[]): Promise<boolean> => {
       // Quiet: one message for the whole batch, not one per chat.
       if (action.id === 'archive') return await client.api.workspaces.archive(chat.id, false, { quiet: true }) === true;
-      await client.api.workspaces.remove(chat.id, { quiet: true });
-      // Remove returns no result, including when the daemon reports a failure. Check its published state.
-      return !client.store.getState().projects.some((p) => p.workspaces.some((w) => w.id === chat.id));
+      return (await client.api.workspaces.remove(chat.id, { quiet: true, told })) === true;
     };
     // As on one chat's menu: nothing to confirm, a name is easy to change again.
     const regenerate: ActionItem = {
@@ -150,7 +149,9 @@ export function SidebarChatSelection({ children }: { children: ReactNode }) {
         message: action.message,
         confirm: `${action.label} ${chatCount(count, 'Chat')}`,
         destructive: action.id === 'delete',
-        run: () => void run(action, (chat) => remove(action, chat)),
+        family: { ids: chats.map((chat) => chat.id), action: action.id },
+        // A picked thread under a picked chat goes with it.
+        run: (told) => void run(action, (chat) => remove(action, chat, told), chats.filter((chat) => batchCalls(client.store.getState(), chats.map((c) => c.id)).includes(chat.id))),
       }),
     }))];
   }, [client, store, visible]);

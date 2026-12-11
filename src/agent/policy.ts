@@ -1,7 +1,7 @@
 import { readdirSync, statSync } from 'node:fs';
 import path from 'node:path';
-import { isOwnImageFile, isProofImageFile } from '../core/attachments.js';
-import { isDotenvPath, isOnlyBelugaPrivate, isReceivedTaskFile, isSecretPath, realOf } from '../core/shares.js';
+import { isOwnImageFile, isProofImageFile, realPaste } from '../core/attachments.js';
+import { isDotenvPath, isNeverSent, isOnlyBelugaPrivate, isReceivedTaskFile, isSecretPath, realOf } from '../core/shares.js';
 import { expandHome } from '../core/home-path.js';
 import { isReadOnlyCommand } from './read-only.js';
 import { withoutSearchPatterns } from './search-pattern.js';
@@ -19,7 +19,7 @@ const READ_TOOLS: Readonly<Record<string, string>> = {
 };
 
 /** File-editing tools and the input field that names the file they change. */
-const WRITE_TOOLS: Readonly<Record<string, string>> = {
+export const WRITE_TOOLS: Readonly<Record<string, string>> = {
   Write: 'file_path',
   Edit: 'file_path',
   MultiEdit: 'file_path',
@@ -57,7 +57,7 @@ const ALWAYS_OK = new Set([
   // and guard.ts limits sends. A message approves nothing in the chat that reads it.
   ...['list_chats', 'read_chat', 'send_to_chat', 'wait_for_chat'].map((n) => `mcp__beluga_chats__${n}`),
   // A plan's tools: only its home conversation has them (core/plans); changes to an approved plan wait for you.
-  ...['plan_get', 'plan_write', 'plan_update', 'plan_gate', 'plan_review', 'plan_start_task', 'plan_message_task', 'plan_stop_task', 'plan_pause'].map((n) => `mcp__beluga_plan__${n}`),
+  ...['plan_get', 'plan_write', 'plan_update', 'plan_gate', 'plan_review', 'plan_start_task', 'plan_message_task', 'plan_stop_task', 'plan_pause', 'plan_open', 'plan_close'].map((n) => `mcp__beluga_plan__${n}`),
   // Child threads (core/threads): only your own runs have them, with the flag on. They start and follow your own chats, under limits; no tool archives or deletes one.
   ...['thread_start', 'thread_status', 'thread_message', 'thread_stop'].map((n) => `mcp__beluga_threads__${n}`),
   // A friend's task only has these when its owner allowed them for that request (core/gateway/serve.ts).
@@ -90,23 +90,39 @@ export const ALWAYS_ASK_YOU: ReadonlySet<string> = new Set(['mcp__beluga_sentine
  * A project's .env asks you instead, when it's your own Claude (see Decision 'secret'); its
  * templates (.env.example…) hold no secrets and are just files.
  */
-const DOTENV_IN_COMMAND = /(?<![\w.-])\.env(?!\.(?:example|sample|template|dist|defaults)(?![\w-]))(\.[\w-]+)?(?![\w-])/;
-const CREDENTIAL_IN_COMMAND = /(?<![\w.-])(id_(rsa|ed25519|ecdsa|dsa)|\.ssh|\.aws|\.gnupg|\.kube|\.docker|\.npmrc|\.netrc|\.git-credentials|credentials(\.json)?)(?![\w-])/;
+const DOTENV_NAME = /(?<![\w.-])\.env(?!\.(?:example|sample|template|dist|defaults)(?![\w-]))(\.[\w-]+)?(?![\w-])/;
+/**
+ * The word before the dot in `process\.env`, a pattern's `process.env` (sed, awk, node -e): no .env
+ * file. A variable (`$DIR\.env`) or an escape of its own (`\t\.env`) isn't such a word. On Windows
+ * `web\.env` is a path, so there it still counts as the file.
+ */
+const ESCAPED_WORD = /(?:(?<![\w$\\])|\\[bBsSwWnrt])\w+\\+/;
+const DOTENV_IN_COMMAND = process.platform === 'win32' ? DOTENV_NAME : new RegExp(`(?=\\.env)(?<!${ESCAPED_WORD.source})${DOTENV_NAME.source}`);
+const CREDENTIAL_NAME = /(?<![\w.-])(id_(rsa|ed25519|ecdsa|dsa)|\.ssh|\.aws|\.gnupg|\.kube|\.docker|\.npmrc|\.netrc|\.git-credentials|credentials(\.json)?)(?![\w-])/;
+/** The same for a store's dot: `console\.aws` is a pattern's `console.aws` (see ESCAPED_WORD). */
+const CREDENTIAL_IN_COMMAND = process.platform === 'win32' ? CREDENTIAL_NAME : new RegExp(`(?!\\.(?<=${ESCAPED_WORD.source}\\.))${CREDENTIAL_NAME.source}`);
 export const SECRET_IN_COMMAND = new RegExp(`${DOTENV_IN_COMMAND.source}|${CREDENTIAL_IN_COMMAND.source}`);
 /**
  * Beluga's private files by name, right under its home folder (daemon.json holds the token to the
  * whole API). Only there: a project's .beluga holds reports and scratch, and worktrees live under
  * ~/.beluga/workspaces. In any case, as the Mac's file system ignores it. Not a fence: see docs/security.md.
  */
-const BELUGA_FILE_IN_COMMAND = /(?<![\w.-])\.(beluga|klaude?)[\\/]+(\.[\\/]+)*(daemon|identity|env|devices|web-sessions|cli-grant)\.json(?![\w-])/i;
+const BELUGA_FILE_IN_COMMAND = /(?<![\w.-])\.(beluga|klaude?)[\\/]+(\.[\\/]+)*(?:(daemon|identity|env|devices|web-sessions|cli-grant)\.json|subscriptions[\\/][\w./\\-]*(auth|\.claude)\.json)(?![\w-])/i;
 
-const mentions = (re: RegExp, command: string): boolean => re.test(command) || re.test(command.replace(/['"\\]/g, ''));
+/** The name `re` finds in a command, as written or with its quotes and backslashes out. */
+const nameIn = (re: RegExp, command: string): string | undefined => (re.exec(command) ?? re.exec(command.replace(/['"\\]/g, '')))?.[0];
+const mentions = (re: RegExp, command: string): boolean => nameIn(re, command) !== undefined;
 const mentionsCredential = (command: string): boolean => mentions(CREDENTIAL_IN_COMMAND, command) || mentions(BELUGA_FILE_IN_COMMAND, command);
 const mentionsAny = (command: string): boolean => mentions(DOTENV_IN_COMMAND, command) || mentionsCredential(command);
 /** What a command reads: a search's pattern (`git grep npmrc`) is text it looks for, not a file (search-pattern.ts). */
 const readText = (command: string): string => (mentionsAny(command) ? (withoutSearchPatterns(command) ?? command) : command);
 /** True when a shell command touches secrets, also through quoting tricks like `".e"nv` or `\.env`. */
 export const mentionsSecret = (command: string): boolean => mentionsAny(readText(command));
+/** The secret's name a shell command is judged by (see mentionsSecret), for the words of its refusal or its ask. */
+export const secretNameIn = (command: string): string | undefined => {
+  const text = readText(command);
+  return nameIn(BELUGA_FILE_IN_COMMAND, text) ?? nameIn(CREDENTIAL_IN_COMMAND, text) ?? nameIn(DOTENV_IN_COMMAND, text);
+};
 /** The only secret a shell command touches is a .env file. */
 export const mentionsOnlyDotenv = (command: string): boolean => {
   const text = readText(command);
@@ -172,6 +188,17 @@ export interface PolicyContext {
    * 'pending': pending changes mode (workspaces/plastic-pending.ts), where a check-in is refused too.
    */
   readonly plasticTask?: boolean | 'pending';
+  /**
+   * Someone else's run (scope 'folder'): an edit outside the shared folders asks the owner instead
+   * of being refused (Settings › People & access, "Edits outside shared folders"). Never for a guest.
+   */
+  readonly outsideAsks?: boolean;
+  /**
+   * With yourRun: the pastes Beluga kept for the messages of this run (where they really are,
+   * core/attachments.ts pastesNamedIn). It grows as your follow-ups join the run. Only these may be
+   * Read; other files in Beluga's folder stay secret (BLG-1248).
+   */
+  readonly pastes?: ReadonlySet<string>;
 }
 
 /** The only cm commands a Plastic task's agent may run: looking, and adding to its own check-in. Beluga switches, updates, undoes, merges and makes branches. */
@@ -221,6 +248,25 @@ const within = (root: string, target: string): boolean => inside(realOf(path.res
 /** A secret by its name or by where it really is (a harmless-looking link to a key is still the key). */
 const secretAt = (target: string): boolean => isSecretPath(target) || isSecretPath(realOf(target));
 const resolveTarget = (cwd: string, raw: unknown): string => path.resolve(cwd, typeof raw === 'string' && raw ? raw : '.');
+
+/** File tools that open or change one file they name (never a folder search, which may open many). */
+const ONE_FILE_TOOLS = new Set(['Read', 'NotebookRead', 'Write', 'Edit', 'MultiEdit', 'NotebookEdit']);
+
+/**
+ * Your own Claude's file tool on one credential file (a key, a cloud login, a token file): the file,
+ * so you're asked about it once, every time (Decision 'secret', no Always). A .env file has its own ask
+ * (touchesDotenv). Beluga's own files and the keychains are never asked about: they stay refused.
+ */
+export function credentialFileOf(toolName: string, input: Record<string, unknown>, ctx: Pick<PolicyContext, 'cwd' | 'dotenv'>): string | undefined {
+  if (!ctx.dotenv || !ONE_FILE_TOOLS.has(toolName)) return undefined;
+  const raw = input[READ_TOOLS[toolName] ?? WRITE_TOOLS[toolName] ?? ''];
+  if (typeof raw !== 'string' || !raw) return undefined;
+  const target = resolveTarget(ctx.cwd, raw);
+  const both = [target, realOf(target)];
+  // A secret a friend sent you (isReceivedTaskFile) has its own ask below.
+  if (both.some(isNeverSent) || both.every(isDotenvPath) || isReceivedTaskFile(target)) return undefined;
+  return both.some(isSecretPath) ? target : undefined;
+}
 
 /**
  * Files that make something run later, as you: git hooks and config, Claude Code's settings and MCP
@@ -586,7 +632,8 @@ export function confineSearch(toolName: string, input: Record<string, unknown>, 
  *  - credential files (by path or in a shell command) are always denied
  *  - a directory search that would open one is too, including a link whose name hides it
  *  - except a .env file for your own Claude: that asks you ('secret'), and is never sent anywhere;
- *    so does your own Claude's shell command that names a credential store (not Beluga's own files)
+ *    so does your own Claude's shell command that names a credential store (not Beluga's own files),
+ *    and its file tool on one credential file (credentialFileOf: Allow once only, every time)
  *  - read-only tools inside the shared folders are allowed; outside them the owner is asked
  *  - edits inside a :rw share are allowed
  *  - everything else (Bash, web, other edits, reads outside shares, ask_agent) asks the owner
@@ -628,6 +675,8 @@ function decideToolPlain(toolName: string, input: Record<string, unknown>, ctx: 
   if (ctx.askOnly && changesMain(toolName, input, ctx)) return 'deny';
   // Claude Code's own plan, in its plan folder: no project's file, so it never needs anyone's yes (#607).
   if (planFileOf(toolName, input, ctx)) return 'allow';
+  // Your own Claude on one credential file: you're asked, once (a main folder's run changes nothing, there too).
+  if (credentialFileOf(toolName, input, ctx)) return ctx.askOnly && WRITE_TOOLS[toolName] ? 'deny' : 'secret';
   if (ctx.guest && toolName.startsWith('mcp__beluga__')) return 'deny';
   if (ctx.boardAsks && asksForBoard(toolName, ctx.boardAsks)) return 'ask';
   if (ALWAYS_OK.has(toolName)) return 'allow';
@@ -654,6 +703,8 @@ function decideToolPlain(toolName: string, input: Record<string, unknown>, ctx: 
     if (toolName === 'Read' && ctx.yourRun && isOwnImageFile(target)) return 'allow';
     // A task's proof screenshot, as Beluga keeps it (~/.beluga/proof): your own runs (a plan checking a task) read it.
     if (toolName === 'Read' && ctx.yourRun && isProofImageFile(target)) return 'allow';
+    // A long paste Beluga kept and named in a message of this run (BLG-1248): your own run reads it.
+    if (toolName === 'Read' && ctx.yourRun && namedPaste(target, ctx)) return 'allow';
     // A secret a friend approved sending you (BLG-209) is your user's file now: your own Claude may read it, once you say so.
     if (ctx.dotenv && isReceivedTaskFile(target) && !namesOf(toolName, input).some(isSecretPath)) return 'ask';
     const real = realOf(target);
@@ -672,7 +723,8 @@ function decideToolPlain(toolName: string, input: Record<string, unknown>, ctx: 
     const target = resolveTarget(ctx.cwd, input[writeField]);
     if (secretAt(target) && !dotenv) return 'deny';
     const others = ctx.scope !== 'full';
-    if (others && !ctx.roots.some((r) => within(r, target))) return 'deny';
+    // Outside the shared folders: the owner decides when they let chats ask (not a guest's), else refused.
+    if (others && !ctx.roots.some((r) => within(r, target))) return ctx.outsideAsks && !ctx.guest ? 'ask' : 'deny';
     // Someone else's request: a file that makes code run later (a git hook, npm scripts…) asks you.
     if (others && runsCode(target)) return 'ask';
     if (ctx.autoEdit && [ctx.cwd, ...(ctx.alsoEdit ?? [])].some((d) => within(d, target))) return 'allow';
@@ -681,6 +733,13 @@ function decideToolPlain(toolName: string, input: Record<string, unknown>, ctx: 
   }
   return 'ask';
 }
+
+/** A paste file named in this run's messages, where it really is (a link named there to elsewhere isn't it). */
+const namedPaste = (target: string, ctx: PolicyContext): boolean => {
+  if (!ctx.pastes?.size) return false;
+  const real = realPaste(target);
+  return real !== undefined && ctx.pastes.has(real);
+};
 
 /**
  * Showing a view runs its source once: a command asks like Bash; a file, folder or SQLite file is
@@ -735,11 +794,23 @@ function changesMain(toolName: string, input: Record<string, unknown>, ctx: Poli
   return false;
 }
 
-export const DENY_REASON = 'Beluga blocked this: credential files are off-limits, and this request may only use the shared folders.';
+/** A file tool on a credential file: the file is the cause, never the folder it is in. */
+export const DENY_REASON =
+  'Beluga blocked this: it would open, change or send a credential file, and no request may do that. ' +
+  'The folder is not the cause, so do not ask for access to a folder. Do not try another way to reach the file.';
 
-/** The owner said no to a .env file: what Claude can do instead. */
+/** A command refused for a secret's name in it (`secretNameIn`): the name, and that a search pattern can hold it by chance. */
+export const secretCommandReason = (name: string): string =>
+  `Beluga blocked this command because it names a credential file or store: "${name}". The folder is not the cause, so do not ask for access to a folder. ` +
+  'If the command reads or changes that file, do not try another way. Tell the machine owner in chat what you need. ' +
+  'Beluga checks only the words of a command, so a search pattern can also cause this. If the name is only in a search pattern, remove it from the pattern and run the command again.';
+
+/** A guest's request for one of Beluga's own tools. */
+export const GUEST_TOOL_REASON = "Beluga blocked this: a guest's request cannot use this tool.";
+
+/** The owner said no to a .env file, or to a command that names a credential file: what Claude can do instead. */
 export const SECRET_DECLINED =
-  "The machine owner didn't allow this .env file. Don't try another way to read it. If you need a value from it, ask them in chat: " +
+  'The machine owner did not allow this. It names a .env file or a credential file. Do not try another way to read that file. If you need a value from a .env file, ask them in chat: ' +
   'they can add it in Settings › Environment (your commands and database views get it without you seeing it).';
 
 /** Why a Plastic task's agent can't run that cm command. */
@@ -754,23 +825,50 @@ export const PLASTIC_TASK_REASON =
 /** Why an ask-only run can't do it, and what to do instead. */
 export const ASK_ONLY_REASON =
   "Beluga blocked this: you're in the project's main folder, which is read-only (questions only; work happens in worktrees). " +
-  "Don't try another way to change it here. If a change is wanted, call mcp__beluga__continue_in_worktree with the task.";
+  "Don't try another way to change it here. " +
+  // The runs differ in their tools, and a refusal must not name one as there when it is not: hence the conditions.
+  'If you are a read-only thread, start nothing: say in your report what change is necessary, and end your turn. The chat that started you gets the report. If you are not: ' +
+  'If you have mcp__beluga_threads__thread_start, start a thread for the change, with `project` and where=worktree. This chat stays open. ' +
+  'If you do not have mcp__beluga_threads__thread_start, or the user wants this conversation itself to move, call mcp__beluga__continue_in_worktree with the task. ' +
+  'If you have neither tool, tell the user what change is necessary and ask them to continue in a new worktree.';
 
 /** A write outside the folders this request may change (not a credential file): say so, and what to do (BLG-348). */
 export const OUTSIDE_REASON =
-  'Beluga blocked this: that file is outside the shared folders this request may write to. ' +
-  "Don't try another way to write it. Write inside the working folder (or the scratch folder), or ask the machine owner in chat to save it where they want it.";
+  'Beluga blocked this: that file is outside the shared folders this request may change, and the machine owner lets no request edit there. ' +
+  "Don't try another way to write it. Tell the asker in one or two short lines, and give them these ways on: " +
+  'the owner shares that folder with this chat, or the asker asks again from a chat open on that project. ' +
+  'Write inside the working folder (or the scratch folder) if that is enough.';
+
+/** The owner said no to an edit outside the shared folders (they were asked): what Claude can do instead. */
+export const OUTSIDE_DECLINED =
+  "The machine owner didn't allow this edit outside the shared folders. Don't try another way to write it. " +
+  'Tell the asker in one or two short lines: the owner can share that folder with this chat, or they can ask again from a chat open on that project.';
 
 /** A read of Beluga's own folder that holds no credential (Ratel B1): say where it is, not "credential files". */
 export const BELUGA_FOLDER_REASON =
   "Beluga blocked this: that file is in Beluga's own folder (~/.beluga), outside the shared folders this request may read. " +
   "Don't try another way to read it. A task's proof images there can be read by your own runs; for anything else, ask the machine owner in chat.";
 
+/** Someone else's edit outside the shared folders (scope 'folder'): the file, where it is meant to go. */
+export function outsideEditOf(toolName: string, input: Record<string, unknown>, ctx: Pick<PolicyContext, 'cwd' | 'roots' | 'scope'>): string | undefined {
+  const field = WRITE_TOOLS[toolName];
+  if (!field || ctx.scope === 'full') return undefined;
+  const target = resolveTarget(ctx.cwd, input[field]);
+  return ctx.roots.some((r) => within(r, target)) ? undefined : target;
+}
+
+/** What Claude hears when the owner said no to a step it asked about. */
+export const OWNER_DECLINED = 'The machine owner declined this action.';
+export const declinedReason = (toolName: string, input: Record<string, unknown>, ctx: PolicyContext): string => (outsideEditOf(toolName, input, ctx) ? OUTSIDE_DECLINED : OWNER_DECLINED);
+
 /** The reason to give Claude for a denied tool call. */
 export function denyReason(toolName: string, input: Record<string, unknown>, ctx: PolicyContext): string {
   if (ctx.plasticTask === 'pending' && toolName === 'Bash' && typeof input.command === 'string' && runsTaskCm(input.command, true)) return PLASTIC_PENDING_REASON;
   if (ctx.plasticTask && toolName === 'Bash' && typeof input.command === 'string' && runsTaskCm(input.command)) return PLASTIC_TASK_REASON;
   if (ctx.askOnly && changesMain(toolName, input, ctx)) return ctx.syncMain ? (ctx.syncMain.native ? PLASTIC_MAIN_REASON : SYNC_MAIN_REASON) : ASK_ONLY_REASON;
+  if (ctx.guest && toolName.startsWith('mcp__beluga__')) return GUEST_TOOL_REASON;
+  const named = secretNameIn(commandOf(toolName, input, ctx.cwd) ?? '');
+  if (named) return secretCommandReason(named);
   const writeField = WRITE_TOOLS[toolName];
   if (writeField) {
     const target = resolveTarget(ctx.cwd, input[writeField]);
@@ -784,4 +882,13 @@ export function denyReason(toolName: string, input: Record<string, unknown>, ctx
     if (!names.some(isSecretPath) && [target, real].some(isOnlyBelugaPrivate) && ![target, real].some((p) => isSecretPath(p) && !isOnlyBelugaPrivate(p))) return BELUGA_FOLDER_REASON;
   }
   return DENY_REASON;
+}
+
+/** The command or script a tool call runs, here, on a friend's computer or for a view. */
+function commandOf(toolName: string, input: Record<string, unknown>, cwd: string): string | undefined {
+  if (toolName === 'Bash' || toolName === 'mcp__beluga__run_on' || toolName === 'mcp__beluga__run_on_peer') return typeof input.command === 'string' ? input.command : undefined;
+  if (toolName !== 'mcp__beluga_view__show' || !input.view || typeof input.view !== 'object') return undefined;
+  const { source } = input.view as Record<string, unknown>;
+  const parsed = SourceSchema.safeParse(source);
+  return scriptIn(source, cwd)?.code ?? (parsed.success && parsed.data.kind === 'command' ? parsed.data.command : undefined);
 }

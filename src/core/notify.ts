@@ -94,7 +94,7 @@ export function remindLaterNotice(state: DomainState, e: Pick<NoticeEvent, 'kind
 const WAITING = ['approvals', 'questions', 'gateway', 'plans', 'board', 'knocks', 'network', 'team', 'sentinel'] as const satisfies ReadonlyArray<keyof DomainState>;
 
 /** Runs that end like this were your own doing, so they're not worth a notification. */
-const QUIET_ERRORS = /^(Interrupted by a newer message|Cancelled by owner|Stopped by owner)/;
+const QUIET_ERRORS = /^(Interrupted by a newer message|Cancelled by owner|Stopped by owner|Stopped: its worktree was (archived|deleted))/;
 const RECENT_LOG = 200;
 /** A run of yours this long is one you stopped watching: its end is announced even in the conversation on screen. */
 export const WATCHED_RUN_MS = 20_000;
@@ -420,7 +420,7 @@ export function detectNotices(prev: DomainState, next: DomainState, now = Date.n
       // It opens the conversation it holds up, where its card is (a plan's task opens the plan there,
       // a friends' chat that chat): never answered from another chat (BLG-966).
       const where = a.channel !== undefined ? { channel: a.channel } : {};
-      out.push({ kind: 'needsYou', tag: 'approval', ref: a.id, title: a.title, body: firstLine(a.detail), ...where, ...(a.task ? { task: a.task } : {}), ...(a.once ? { once: true } : {}), ...(a.peer && quiet ? { quiet: true } : {}) });
+      out.push({ kind: 'needsYou', tag: 'approval', ref: a.id, title: a.title, body: a.why ? firstLine(a.why, 240) : firstLine(a.detail), ...where, ...(a.task ? { task: a.task } : {}), ...(a.once ? { once: true } : {}), ...(a.peer && quiet ? { quiet: true } : {}) });
     }
   }
   if (prev.questions !== next.questions) {

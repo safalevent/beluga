@@ -1,5 +1,7 @@
 import type { PrComment, PrConversation, PrReview, PrThread } from '../core/work-store.js';
 import { runGh } from './pr.js';
+import { azureRepoOf } from './azure.js';
+import { azurePostOnPr, azurePrConversation } from './azure-review.js';
 
 /**
  * A pull request's conversation through the GitHub CLI: its comments, its reviews and its threads
@@ -90,6 +92,8 @@ export function parseConversation(json: string): PrConversation | undefined {
 
 /** Everything said on the PR. Throws gh's error. */
 export async function prConversation(dir: string, number: number): Promise<PrConversation> {
+  const azure = azureRepoOf(dir);
+  if (azure) return azurePrConversation(dir, azure, number);
   const out = await runGh(['api', 'graphql', '-F', 'owner={owner}', '-F', 'repo={repo}', '-F', `number=${number}`, '-f', `query=${CONVERSATION_QUERY}`], dir);
   const conversation = parseConversation(out);
   if (!conversation) throw new Error('GitHub gave something unexpected for the pull request’s comments');
@@ -116,11 +120,32 @@ export function postArgs(number: number, post: PrPost): string[] {
 
 /** Post it on GitHub as you. Throws gh's error. */
 export async function postOnPr(dir: string, number: number, post: PrPost): Promise<void> {
+  const azure = azureRepoOf(dir);
+  if (azure) return azurePostOnPr(dir, azure, number, post);
   await runGh(postArgs(number, post), dir, 60_000);
 }
 
-/** Ask Claude to work through what reviewers said (all open threads, or one). */
-export function addressCommentsPrompt(pr: { readonly number: number; readonly url: string }, thread?: PrThread): string {
+/**
+ * Ask Claude to work through what reviewers said (all open threads, or one). `said`: the
+ * conversation itself, for a host gh can't read (Azure DevOps): it goes in the prompt instead.
+ */
+export function addressCommentsPrompt(pr: { readonly number: number; readonly url: string }, thread?: PrThread, said?: PrConversation, host = 'GitHub'): string {
+  if (said && !thread) {
+    const where = (t: PrThread): string => `${t.path}${t.line ? `:${t.startLine ? `${t.startLine}-` : ''}${t.line}` : ''}`;
+    const open = said.threads.filter((t) => !t.resolved);
+    const parts = [
+      ...said.comments.map((c) => `- @${c.author}: ${c.body.trim()}`),
+      ...open.map((t) => `- On ${where(t)}:\n${t.comments.map((c) => `  @${c.author}: ${c.body.trim()}`).join('\n')}`),
+    ];
+    return [
+      `Pull request #${pr.number} (${pr.url}) has review comments:`,
+      '',
+      parts.length ? parts.join('\n\n') : '(none open right now)',
+      '',
+      `Address each one that is still open: change the code where they are right, or say why not. Run the tests that cover what changed and commit. Don’t push or reply on ${host}.`,
+      'Then list each comment and what you did about it, showing the lines you changed in ```beluga-code blocks.',
+    ].join('\n');
+  }
   if (thread) {
     const where = `${thread.path}${thread.line ? `:${thread.startLine ? `${thread.startLine}-` : ''}${thread.line}` : ''}`;
     const said = thread.comments.map((c) => `@${c.author}: ${c.body.trim()}`).join('\n\n');
@@ -129,7 +154,7 @@ export function addressCommentsPrompt(pr: { readonly number: number; readonly ur
       '',
       said,
       '',
-      'Read the code there and address it: change the code if they are right, or explain why not. Run the tests that cover it and commit. Don’t push or reply on GitHub; say in a few lines what you did, and show the lines you changed in a ```beluga-code block.',
+      `Read the code there and address it: change the code if they are right, or explain why not. Run the tests that cover it and commit. Don’t push or reply on ${host}; say in a few lines what you did, and show the lines you changed in a \`\`\`beluga-code block.`,
     ].join('\n');
   }
   return [

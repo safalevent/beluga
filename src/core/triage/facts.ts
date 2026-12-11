@@ -3,15 +3,16 @@ import { autoContinueFor, limitResumeAt } from '../../shared/auto-continue.js';
 import { decodeFailure } from '../../shared/run-failure.js';
 import { planById } from '../plans/model.js';
 import { planConversations } from '../plans/owner.js';
+import { type HolderSource, heldIn } from '../threads/holder.js';
 import { chatsWithThreadsWorking } from '../threads/model.js';
 import { type ChatTriage, type HandSource, type TriageFacts, type TriageSource, handRaisedOf, triageKey } from './model.js';
 
 /**
  * What the state says about a chat, for the pure rules in model.ts. `key` is a triage record's:
- * `ws:<id>`, or `plan:<id>`, which stands for all the plan's conversations. Browser-safe.
+ * `ws:<id>`, which stands for the chat and its threads, or `plan:<id>`, for all the plan's conversations. Browser-safe.
  */
 
-export type FactSource = Pick<DomainState, 'log' | 'projects' | 'approvals' | 'questions' | 'claudeCode' | 'plans' | 'board' | 'prefs'>;
+export type FactSource = Pick<DomainState, 'log' | 'projects' | 'approvals' | 'questions' | 'claudeCode' | 'plans' | 'board' | 'prefs' | 'sentinel'>;
 
 interface RunFacts {
   readonly running: boolean;
@@ -27,8 +28,8 @@ interface RunFacts {
 const runIndex = new WeakMap<readonly LogItem[], ReadonlyMap<string, RunFacts>>();
 
 /** The conversations a record stands for. A plan that's done folds nothing any more, but its home still talks while its PR waits. */
-export function channelsOf(state: Pick<DomainState, 'plans' | 'board'>, key: string): readonly string[] {
-  if (!key.startsWith('plan:')) return [key];
+export function channelsOf(state: HolderSource, key: string): readonly string[] {
+  if (!key.startsWith('plan:')) return [key, ...heldIn(state, key.slice(3)).map((id) => `ws:${id}`)];
   const id = key.slice(5);
   const home = planById(state.plans, id)?.home;
   return [...new Set([...planConversations(state, id).map((ws) => `ws:${ws}`), ...(home?.startsWith('ws:') ? [home] : [])])];

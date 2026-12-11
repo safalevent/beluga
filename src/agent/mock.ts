@@ -313,6 +313,44 @@ async function mockPlan(input: AgentRunInput, pace: number): Promise<string> {
   return 'Done. `requireUser()` protects `/api/payments/*` and all **27 tests** pass.';
 }
 
+/** The projects the planning brief lists, when the conversation is in none (then the planner says where each task runs). */
+function projectsToPlanIn(brief: string | undefined): readonly string[] {
+  if (!brief?.includes('This conversation is in no project')) return [];
+  return [...(brief.split("The user's projects:\n")[1] ?? '').matchAll(/^- (.+?): .*$/gm)].map((m) => m[1]!);
+}
+
+/** What asks a chat's agent to open a plan of the chat's own (chatPlans). */
+const OPENS_PLAN = /\b(?:into a plan|(?:open|start) a (?:new )?plan|new plan)\b/i;
+
+/** chatPlans: the chat's agent closes its current plan when asked, then opens a new one (Beluga's next turn writes it). */
+async function mockOpenPlan(input: AgentRunInput, plan: NonNullable<AgentRunInput['planTools']>, pace: number): Promise<string> {
+  await sleep(300 * pace, input.signal);
+  if (plan.close && /\bclose\b/i.test(input.prompt)) {
+    input.onEvent('tool', 'plan_close');
+    plan.close();
+  }
+  input.onEvent('tool', 'plan_open');
+  plan.open!();
+  return 'Opened a new plan in this chat: I’m writing it now.';
+}
+
+/** "Ask me a few questions": a group on one card (one option, several, your own words), then what it was told. */
+async function mockQuestions(input: AgentRunInput, pace: number): Promise<string> {
+  await sleep(450 * pace, input.signal);
+  input.onEvent('tool', 'Read src/server.ts');
+  const options = (...labels: ReadonlyArray<readonly [string, string]>) => labels.map(([label, description]) => ({ label, description }));
+  const questions = [
+    { question: 'Which session store should auth use?', header: 'Sessions', multiSelect: false, options: options(['Signed cookies', 'no server state, simplest'], ['Redis', 'shared across servers'], ['Postgres', 'reuses the existing database']) },
+    { question: 'Which checks run before a merge?', header: 'Checks', multiSelect: true, options: options(['Lint', 'a few seconds'], ['Types', 'half a minute'], ['End-to-end tests', 'four minutes']) },
+    { question: 'What should the login page say?', header: 'Copy', multiSelect: false, options: options(['Welcome back', 'short and plain'], ['Sign in to Landing', 'names the product']) },
+  ];
+  const answer = await input.askUser!({ kind: 'question', questions });
+  input.onEvent('tool', 'Grep session');
+  await sleep(900 * pace, input.signal);
+  if (answer.kind !== 'answers') return "You skipped all of them, so I'll use my best judgment: **signed cookies**, lint and types, and “Welcome back”.";
+  return `Here's what I have:\n\n${questions.map((q) => `- ${q.header}: ${answer.answers[q.question] ?? '(no answer)'}`).join('\n')}`;
+}
+
 /** The demo's planner: a first plan from what you asked, a revision for what you say next, and milestone checks. */
 async function mockPlanning(input: AgentRunInput, plan: NonNullable<AgentRunInput['planTools']>, pace: number): Promise<string> {
   // Verifying a draft (BLG-772): it reads the plan and finds one thing to fix (an empty plan: nothing).
@@ -355,7 +393,11 @@ async function mockPlanning(input: AgentRunInput, plan: NonNullable<AgentRunInpu
   }
   const empty = /The plan is empty|no milestones/i.test(plan.get()) || !/## 1\./.test(plan.get());
   if (empty) {
-    const what = input.prompt.replace(/\s+/g, ' ').trim().replace(/[.!?]$/, '');
+    // A chat's own plan (chatPlans): Beluga's follow-up turn asks for it; the chat was about deploys.
+    const what = /^You opened a new plan/.test(input.prompt) ? 'Make deploys one command' : input.prompt.replace(/\s+/g, ' ').trim().replace(/[.!?]$/, '');
+    // In no project: the screens in the second one, the rest in the first, and the docs left to you.
+    const [first, second = first] = projectsToPlanIn(input.planBrief);
+    const at = (project: string | undefined) => (project ? { project } : {});
     input.onEvent('tool', 'plan_write');
     plan.write({
       // A name, as Claude would give it: never your message cut off.
@@ -368,8 +410,8 @@ async function mockPlanning(input: AgentRunInput, plan: NonNullable<AgentRunInpu
           goal: 'The pieces everything else builds on.',
           criteria: ['The new data model is migrated and tested', 'CI is green'],
           tasks: [
-            { id: 'model', title: 'Data model and migration', goal: 'Store what the feature needs.', context: 'Postgres via `src/db.ts`.', acceptance: ['Migration runs up and down', 'Model has tests'], estimate: 2, touches: ['src/db', 'migrations'] },
-            { id: 'api-shape', title: 'API shape', goal: 'Agree the endpoints and their errors.', acceptance: ['Routes and payloads written down in docs/api.md'], estimate: 1, touches: ['docs/api.md'] },
+            { id: 'model', ...at(first), title: 'Data model and migration', goal: 'Store what the feature needs.', context: 'Postgres via `src/db.ts`.', acceptance: ['Migration runs up and down', 'Model has tests'], estimate: 2, touches: ['src/db', 'migrations'] },
+            { id: 'api-shape', ...at(first), title: 'API shape', goal: 'Agree the endpoints and their errors.', acceptance: ['Routes and payloads written down in docs/api.md'], estimate: 1, touches: ['docs/api.md'] },
           ],
         },
         {
@@ -378,9 +420,9 @@ async function mockPlanning(input: AgentRunInput, plan: NonNullable<AgentRunInpu
           goal: 'The feature works end to end.',
           criteria: ['The happy path works end to end in the demo', 'Errors are handled and tested'],
           tasks: [
-            { id: 'endpoints', title: 'Endpoints', goal: 'The API from the agreed shape.', acceptance: ['Every route has tests', 'Errors match docs/api.md'], blockedBy: ['model', 'api-shape'], estimate: 3, touches: ['src/routes'] },
-            { id: 'ui', title: 'Screens', goal: 'The admin screens for it.', acceptance: ['Works on narrow windows', 'Empty and error states'], blockedBy: ['api-shape'], estimate: 3, touches: ['admin'] },
-            { id: 'e2e', title: 'End-to-end test', acceptance: ['One test walks the whole flow'], blockedBy: ['endpoints', 'ui'], estimate: 2, touches: ['e2e'] },
+            { id: 'endpoints', ...at(first), title: 'Endpoints', goal: 'The API from the agreed shape.', acceptance: ['Every route has tests', 'Errors match docs/api.md'], blockedBy: ['model', 'api-shape'], estimate: 3, touches: ['src/routes'] },
+            { id: 'ui', ...at(second), title: 'Screens', goal: 'The admin screens for it.', acceptance: ['Works on narrow windows', 'Empty and error states'], blockedBy: ['api-shape'], estimate: 3, touches: ['admin'] },
+            { id: 'e2e', ...at(first), title: 'End-to-end test', acceptance: ['One test walks the whole flow'], blockedBy: ['endpoints', 'ui'], estimate: 2, touches: ['e2e'] },
           ],
         },
         {
@@ -390,7 +432,7 @@ async function mockPlanning(input: AgentRunInput, plan: NonNullable<AgentRunInpu
           criteria: ['Docs updated', 'Released behind no flag'],
           tasks: [
             { id: 'docs', title: 'Docs and changelog', acceptance: ['README and CHANGELOG say what changed'], estimate: 1, touches: ['README.md', 'CHANGELOG.md'] },
-            { id: 'release', title: 'Release', goal: 'Tag and deploy.', acceptance: ['Deployed', 'Smoke test passes'], assignee: 'me', estimate: 1 },
+            { id: 'release', ...at(first), title: 'Release', goal: 'Tag and deploy.', acceptance: ['Deployed', 'Smoke test passes'], assignee: 'me', estimate: 1 },
           ],
         },
       ],
@@ -403,6 +445,7 @@ async function mockPlanning(input: AgentRunInput, plan: NonNullable<AgentRunInpu
       '3. **Ship** — docs, then the release (yours).',
       '',
       '**Risk:** the migration touches a busy table; it runs before anything else. Approve it, or tell me what to change.',
+      ...(first ? ['', `It runs in **${[...new Set([first, second])].join('** and **')}**. I couldn’t tell where the docs live: pick a project for “Docs and changelog” before you approve.`] : []),
     ].join('\n');
   }
   input.onEvent('tool', 'plan_update');
@@ -847,15 +890,15 @@ export function mockBtw(question: string): string {
   return `Short answer: yes. For “${q.slice(0, 80)}”, what I’ve done so far keeps the change inside \`src/core\`, and the tests I ran passed. I haven’t touched the phone app yet, so nothing there depends on it.`;
 }
 
-/** The demo's agent starting child threads through the real tools: `title=runtime:task`, split by semicolons. */
+/** The demo's agent starting child threads through the real tools: `title=runtime:task` (`runtime@project` for another project), split by semicolons. */
 async function mockStartThreads(input: AgentRunInput, tools: ThreadTools, list: string, pace: number): Promise<string> {
   const answers: string[] = [];
   for (const item of list.split(';')) {
-    const m = /^\s*(.+?)=(\w+):(.+?)\s*$/.exec(item);
+    const m = /^\s*(.+?)=(\w+)(?:@([\w-]+))?:(.+?)\s*$/.exec(item);
     if (!m) continue;
     await sleep(200 * pace, input.signal);
     input.onEvent('tool', 'thread_start');
-    answers.push(await tools.start({ title: m[1]!, agent: { runtime: m[2]! }, task: m[3]! }));
+    answers.push(await tools.start({ title: m[1]!, agent: { runtime: m[2]! }, ...(m[3] ? { project: m[3] } : {}), task: m[4]! }));
   }
   return answers.join('\n');
 }
@@ -960,8 +1003,10 @@ export function createMockBackend(bridge: RoomBridge, pace = 1): AgentBackend {
     if (input.sentinelTools && /You are the Sentinel chat/.test(input.sentinelBrief ?? '')) return mockSentinelChat(input, input.sentinelTools, input.dashboardTools, pace);
     // Changing a sentinel (sentinel.ask): it reads the words, fills the sentinel in with its tools.
     if (input.sentinelTools?.asking) return mockSentinelAsk(input, input.sentinelTools, input.sentinelTools.asking, pace);
-    // A plan's conversation: Claude writes, revises and checks the plan with its tools.
-    if (input.planTools && !/^\/compact/.test(input.prompt.trim())) return mockPlanning(input, input.planTools, pace);
+    // chatPlans: "turn this into a plan" (or "close the plan and open a new one") in a project chat.
+    if (input.planTools?.open && OPENS_PLAN.test(input.prompt) && !/^You opened a new plan/.test(input.prompt)) return mockOpenPlan(input, input.planTools, pace);
+    // A plan's conversation: Claude writes, revises and checks the plan with its tools. A chat that can only open one talks as usual.
+    if (input.planTools && !input.planTools.only?.includes('plan_open') && !/^\/compact/.test(input.prompt.trim())) return mockPlanning(input, input.planTools, pace);
     // A message that names another chat (see explainChatMentions): it reads that chat, as real Claude may.
     if (input.chatTools && CHAT_NOTE.test(input.prompt)) return mockReadChat(input, input.chatTools, pace);
     if (HOLD_CHAT.test(input.prompt.trim())) {
@@ -969,17 +1014,19 @@ export function createMockBackend(bridge: RoomBridge, pace = 1): AgentBackend {
       await sleep(3_600_000, input.signal);
     }
     if (input.chatTools && CHAT_SEND.test(input.prompt)) return mockSendChat(input, input.chatTools, pace);
-    // A main folder is questions only: a change request moves to a new worktree, as real Claude is told to.
+    // The demo's agent as a parent: "start threads: Login tests=codex:finish; Docs=claude@landing-page:keep working".
+    const kids = /^start threads: (.+)$/im.exec(input.prompt);
+    if (kids && input.threadTools) return mockStartThreads(input, input.threadTools, kids[1]!, pace);
+    // A main folder is questions only: a change request goes to a thread, or without the thread tools to a new worktree, as real Claude is told to.
+    if (input.place?.askOnly && !input.place.askOnly.stays && input.threadTools && WANTS_CHANGE.test(input.prompt)) return mockStartThreads(input, input.threadTools, `${input.prompt.trim().split('\n')[0]!.slice(0, 40).replace(/[=;:]/g, ' ')}=claude:${input.prompt.trim().replace(/;/g, ',')}`, pace);
     if (input.place?.askOnly && WANTS_CHANGE.test(input.prompt)) {
       if (!input.continueInWorktree) return "This is the project's main folder, which is read-only. Ask the owner to continue in a new worktree.";
       await sleep(300 * pace, input.signal);
       input.onEvent('tool', 'continue_in_worktree');
-      await input.continueInWorktree(input.prompt.trim());
-      return 'Moving this to a new worktree; I’ll continue there.';
+      const told = await input.continueInWorktree(input.prompt.trim());
+      // As real Claude reads the tool's answer: you may have picked a thread on the offer (core/thread-offer.ts).
+      return told.startsWith('The user chose a thread') ? 'Started a thread for this. It works in a new worktree and reports back here.' : 'Moving this to a new worktree; I’ll continue there.';
     }
-    // The demo's agent as a parent: "start threads: Login tests=codex:finish; Docs=claude:keep working".
-    const kids = /^start threads: (.+)$/im.exec(input.prompt);
-    if (kids && input.threadTools) return mockStartThreads(input, input.threadTools, kids[1]!, pace);
     // A child told to keep working (a run with thread tools): it works until someone stops it.
     if (input.threadTools && /\bkeep working$/i.test(input.prompt.trim())) await sleep(3_600_000, input.signal);
     // Plan mode, and questions back to you, work in the demo too.
@@ -996,6 +1043,21 @@ export function createMockBackend(bridge: RoomBridge, pace = 1): AgentBackend {
     if (gwTarget) return mockAsk(input, bridge, gwTarget, pace);
     const remote = peerRunTarget(input.prompt, input.requesterName);
     if (remote && bridge.runOnPeer) return mockPeerRun(input, bridge, remote, pace);
+    // A credential file (BLG-1251): your own agent asks you, Allow once, before it opens your key. Nothing is read.
+    if (/^read my ssh key$/i.test(input.prompt.trim()) && input.canUseSecret) {
+      await sleep(400 * pace, input.signal);
+      input.onEvent('tool', 'Read ~/.ssh/id_ed25519');
+      const allowed = await input.canUseSecret('Read', { file_path: '/Users/demo/.ssh/id_ed25519' });
+      return allowed ? 'You allowed it once. The key is an ed25519 key; next time I ask again.' : 'You said no, so I left your key alone.';
+    }
+    if (/^check my npm login$/i.test(input.prompt.trim()) && input.canUseSecret) {
+      await sleep(400 * pace, input.signal);
+      const command = 'grep -c _authToken ~/.npmrc && npm whoami --registry https://registry.npmjs.org';
+      input.onEvent('tool', `Bash ${command}`);
+      const allowed = await input.canUseSecret('Bash', { command });
+      return allowed ? 'You are signed in to npm.' : 'You said no, so I did not look at your npm login.';
+    }
+    if (/\ba few questions\b/i.test(input.prompt) && input.askUser) return mockQuestions(input, pace);
     if (/\b(which|choose|pick)\b/i.test(input.prompt) && input.askUser) {
       await sleep(450 * pace, input.signal);
       input.onEvent('tool', 'Read src/server.ts');

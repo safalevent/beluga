@@ -188,7 +188,7 @@ export function pickPrimary(state: AppState, ws: Workspace, all: readonly ToolAc
   const merge = by('merge');
   if (merge) {
     const into = mergeTargetOf(state, ws);
-    return { ...merge, label: `Merge Locally into ${into}`, hint: `Shows what would merge into ${into} on ${thisComputer()} and checks it first; nothing changes until you confirm` };
+    return { ...merge, label: `Merge Locally into ${into}`, hint: `Its commits become one commit on ${into} on ${thisComputer()}: shows what would merge and checks it first; nothing changes until you confirm` };
   }
   const run = all.find((x) => x.action === 'run' || x.action === 'stop_run');
   return run;

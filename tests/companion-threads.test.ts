@@ -1,6 +1,7 @@
+import { threadFamilyOf } from '../src/companion/thread-family.js';
 import { describe, expect, it, vi } from 'vitest';
 import { calls } from '../packages/companion/lib/link/calls.js';
-import { branchChildren, familyRows, familyRunning, nestRows, threadsQuestion } from '../packages/companion/lib/thread-rows.js';
+import { branchChildren, familyRows, familyRunning, nestRows, threadsNotice } from '../packages/companion/lib/thread-rows.js';
 import { branchStep } from '../src/companion/branch-steps.js';
 import { phoneMay } from '../src/companion/coverage.js';
 import { COMPANION_PROTO, ConvView, type ConvSummary, HomeView, SINCE, type Topic, WorkView } from '../src/companion/protocol.js';
@@ -53,35 +54,37 @@ describe('the phone’s Threads sheet', () => {
 });
 
 describe('Work', () => {
-  it('gives each chat its harness and a child its parent', () => {
+  it('lists a chat and not its threads, with the chat’s harness and what its threads need', () => {
     const st = state(family());
-    expect(row(st, 'top')).toMatchObject({ harness: { runtime: 'codex', label: 'Codex' } });
-    expect(row(st, 'top').parent).toBeUndefined();
-    expect(row(st, 'kid').parent).toBe('conv:ws:top');
-    expect(row(st, 'grand').parent).toBe('conv:ws:kid');
-    expect(row(st, 'kid').harness?.runtime).toBeTruthy();
+    expect(work(st).map((c) => c.topic)).toEqual(['conv:ws:top']);
+    expect(row(st, 'top')).toMatchObject({ harness: { runtime: 'codex', label: 'Codex' }, status: 'idle' });
+    expect(row(state(family(), true, { log: [running('ws:grand')] as never }), 'top').status).toBe('working');
+    const asks = state(family(), true, { approvals: [{ id: 'a1', channel: 'ws:grand', title: 'Run the tests', ts: 3 }] as never });
+    expect(row(asks, 'top')).toMatchObject({ status: 'waiting', needsYou: true });
+    // Its own page opens as before: the notification and the Threads sheet go there.
+    expect(conv(st, 'grand').title).toBe('grand chat');
+  });
+
+  it('a thread that failed is news on its chat’s row', () => {
+    const failed = { outcome: { state: 'failed' as const, summary: 's', at: 2, delivered: true } };
+    const st = state([ws('top'), ws('kid', { thread: thread('ws:top', 1, failed) })], true, { log: [{ ...running('ws:kid'), status: 'error' }] as never, unread: { 'ws:kid': 1 } });
+    expect(row(st, 'top').unread).toBe(1);
+    expect(HomeView.parse(viewOf(st, ctx, 'home')).unread.work).toBe(1);
   });
 
   it('BLG-345: shows no harness when the listed chats use one harness, and says so to the sheet', () => {
     const one = state([ws('top'), ws('kid', { thread: thread('ws:top', 2) })]);
     expect(row(one, 'top').harness).toBeUndefined();
-    expect(row(one, 'kid').harness).toBeUndefined();
     expect(conv(one, 'top').threadFamily).toMatchObject({ marks: false });
     expect(conv(state(family()), 'top').threadFamily).toMatchObject({ marks: true });
   });
 
-  it('keeps a child with a gone parent at the top level', () => {
+  it('a thread with a gone parent, or any with threads off, has its row', () => {
     const st = state([ws('kid', { thread: thread('ws:top', 1, { parentGone: true }) })]);
-    expect(row(st, 'kid').parent).toBeUndefined();
     expect(row(st, 'kid').title).toBe('kid chat');
-  });
-
-  it('says nothing with threads off, and nothing about a row on Home', () => {
     const off = state(family(), false);
-    expect(row(off, 'kid').parent).toBeUndefined();
+    expect(work(off)).toHaveLength(3);
     expect(row(off, 'kid').harness).toBeUndefined();
-    const home = HomeView.parse(viewOf(state(family(), true, { log: [running('ws:kid')] as never }), ctx, 'home'));
-    expect(home.running[0]?.parent).toBeUndefined();
   });
 });
 
@@ -157,29 +160,49 @@ describe('Stop from the phone', () => {
   });
 });
 
+it('a big family reads each thread’s state once, however the list is sorted', () => {
+  let reads = 0;
+  const many = Array.from({ length: 60 }, (_, i) => ws(`t${i}`, { thread: thread('ws:top') }));
+  const base = state([ws('top'), ...many]);
+  const counted = new Proxy(base, { get: (t, k) => (k === 'projects' && reads++, Reflect.get(t, k)) });
+  expect(threadFamilyOf(counted, 'ws:top').threadFamily!.children).toHaveLength(60);
+  expect(reads).toBeLessThan(60 * 2 + 10);
+});
+
 describe('archive and delete from the phone', () => {
   const topic = 'conv:ws:top';
-  const session = () => {
+  const session = (workspaces: Workspace[]) => {
     const archive = vi.fn(async () => true);
-    const remove = vi.fn(async () => undefined);
-    return { archive, remove, s: { store: { getState: () => ({ conflicts: {} }) }, workspaces: { archive, remove, manager: { find: () => ws('top', { kind: 'worktree', branch: 'b' }) } } } };
+    const remove = vi.fn(async () => true);
+    return { archive, remove, s: { store: { getState: () => state(workspaces) }, workspaces: { archive, remove, manager: { find: () => ws('top', { kind: 'worktree', branch: 'b' }) } } } };
   };
 
-  it('sends the answer on to the Mac’s own archive and delete', async () => {
-    const { s, archive, remove } = session();
-    await branchStep(s as never, topic, 'archive', 'with');
-    expect(archive).toHaveBeenCalledWith('top', false, { children: 'with' });
-    await branchStep(s as never, topic, 'delete', 'keep');
-    expect(remove).toHaveBeenCalledWith('top', { children: 'keep' });
+  it('take the chat’s threads along, and say so', async () => {
+    const { s, archive, remove } = session(family());
+    expect((await branchStep(s as never, topic, 'archive', 'with')).message).toContain('and its threads are archived');
+    expect((await branchStep(s as never, topic, 'delete', 'with')).message).toContain('and its threads are deleted');
+    expect(archive).toHaveBeenCalledWith('top');
+    expect(remove).toHaveBeenCalledWith('top');
   });
 
-  it('an older phone sends no answer: the children stay', async () => {
-    const { s, archive, remove } = session();
-    expect(parseArgs('companion.branchStep', [topic, 'archive'])).toEqual([topic, 'archive']);
-    await branchStep(s as never, topic, 'archive');
-    expect(archive).toHaveBeenCalledWith('top');
-    await branchStep(s as never, topic, 'delete');
-    expect(remove).toHaveBeenCalledWith('top');
+  it('a delete that Beluga refused is not called a delete', async () => {
+    const { s, remove } = session(family());
+    remove.mockResolvedValueOnce(false);
+    const res = await branchStep(s as never, topic, 'delete', 'with');
+    expect(res).toMatchObject({ ok: false, message: expect.stringContaining('was not deleted') });
+  });
+
+  it('an older phone that asks to keep them, or says nothing of them before a delete, changes nothing', async () => {
+    const { s, archive, remove } = session(family());
+    expect(parseArgs('companion.branchStep', [topic, 'archive', 'keep'])).toEqual([topic, 'archive', 'keep']);
+    await expect(branchStep(s as never, topic, 'archive', 'keep')).rejects.toThrow('Beluga did nothing');
+    await expect(branchStep(s as never, topic, 'delete', 'keep')).rejects.toThrow('Beluga did nothing');
+    await expect(branchStep(s as never, topic, 'delete')).rejects.toThrow('Beluga did nothing');
+    expect(archive).not.toHaveBeenCalled();
+    expect(remove).not.toHaveBeenCalled();
+    const alone = session([ws('top')]);
+    await branchStep(alone.s as never, topic, 'delete');
+    expect(alone.remove).toHaveBeenCalledWith('top');
   });
 
   it('the view says what each would touch, with the Mac’s counts', () => {
@@ -188,22 +211,14 @@ describe('archive and delete from the phone', () => {
     expect(conv(state([ws('top', { kind: 'worktree', branch: 'b' })]), 'top').branch?.threads).toBeUndefined();
   });
 
-  it('the phone’s answer: the Mac’s defaults, and none to an older Mac', () => {
-    const asked = { count: 2, running: 0 };
-    expect(branchChildren(true, asked, true)).toBe('with');
-    expect(branchChildren(true, asked, false)).toBe('keep');
-    expect(branchChildren(true, undefined, true)).toBeUndefined();
-    expect(branchChildren(true, { count: 0, running: 0 }, true)).toBeUndefined();
-    expect(branchChildren(false, asked, true)).toBeUndefined();
-    expect(calls.branchStep(topic, 'archive', 'Archive').args).toEqual([topic, 'archive']);
-    expect(calls.branchStep(topic, 'archive', 'Archive', 'keep').args).toEqual([topic, 'archive', 'keep']);
-  });
-
-  it('asks in the Mac’s words', () => {
-    expect(threadsQuestion('archive', { count: 1, running: 0 }).label).toBe('Also archive its 1 thread');
-    expect(threadsQuestion('delete', { count: 2, running: 1 })).toMatchObject({ label: 'Also delete its 2 threads' });
-    expect(threadsQuestion('delete', { count: 2, running: 1 }).detail).toContain('1 is working now and would stop.');
-    expect(threadsQuestion('archive', { count: 3, running: 2 }).detail).toContain('2 are working now');
+  it('the phone says that the threads go, to a Mac that knows the word', () => {
+    const family = { count: 2, running: 1 };
+    expect(branchChildren(true, family)).toBe('with');
+    expect(branchChildren(true, undefined)).toBeUndefined();
+    expect(branchChildren(true, { count: 0, running: 0 })).toBeUndefined();
+    expect(branchChildren(false, family)).toBeUndefined();
+    expect(calls.branchStep(topic, 'archive', 'Archive', 'with').args).toEqual([topic, 'archive', 'with']);
+    expect(threadsNotice('delete', family)).toMatch(/2 threads.*1 .*nothing is deleted/);
   });
 });
 

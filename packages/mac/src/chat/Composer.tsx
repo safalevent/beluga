@@ -35,6 +35,7 @@ import { McpChip } from './McpChip.js';
 import { boxChats, plainWords } from './chat-box.js';
 import { RunsOnLabel, RunsOnPicker } from './RunsOn.js';
 import { sendToComputer, useStartDeps } from '../machines/start-there.js';
+import { EDIT_ANSWER_EVENT } from './QuestionGroup.js';
 import { QueueTray } from './QueueTray.js';
 import { BtwCard, askBtw } from './BtwCard.js';
 import { expectClaude, launchFlight } from './flight.js';
@@ -67,6 +68,7 @@ import { effectsOn, fireVars } from './fire-look.js';
 import { handleInvite } from '../lib/invite-command.js';
 import { canSchedule, scheduleCommand } from './schedule-model.js';
 import { useScheduleMode } from './schedule-mode.js';
+import { usePlanBeside } from '../lib/panel.js';
 import s from './composer.module.css';
 import m from './max.module.css';
 import d from './draft.module.css';
@@ -260,6 +262,8 @@ export function Composer({ autoFocus = true }: { autoFocus?: boolean }) {
   const buildWith = useBuildWith(channel);
   // Plan with Tasks: this conversation is a plan's home (milestones and tasks, approved onto the board).
   const homePlan = planForHome(state.plans, channel);
+  // Beside its Plan tab, the plan (and the way to its page) is already on screen.
+  const planBeside = usePlanBeside();
   // Picked but nothing sent yet: only the box knows. The plan is made with the first message, so
   // until then the conversation stays an ordinary one everywhere else (sidebar, Overview, its page).
   // A new worktree's page is picked for by its project (new chats and worktrees all share "draft"):
@@ -267,7 +271,8 @@ export function Composer({ autoFocus = true }: { autoFocus?: boolean }) {
   const newWorktree = state.view.kind === 'draft_worktree';
   const tasksKey = newWorktree ? boxKey : scopedKey(machine, channel);
   const [, redraw] = useState(0);
-  const canPlanTasks = state.plans.enabled && (newWorktree || (channel.startsWith('ws:') && state.projects.some((p) => p.root && p.workspaces.some((w) => `ws:${w.id}` === channel))));
+  // In a chat with no project, with Chat plans on (its plan's tasks say where they run).
+  const canPlanTasks = state.plans.enabled && (newWorktree || (channel.startsWith('ws:') && state.projects.some((p) => (p.root || state.prefs.chatPlans) && p.workspaces.some((w) => `ws:${w.id}` === channel && (p.root || !w.thread)))));
   // A new worktree's page starts as Settings says; a pick there is for that worktree alone.
   const armed = !homePlan && (tasksPicked.get(tasksKey) ?? (newWorktree && canPlanTasks && state.prefs.startMode === 'tasks'));
   // Sent in Advanced Planning, its plan not here yet: the box stays in Advanced Planning (never Act for a moment).
@@ -711,6 +716,13 @@ export function Composer({ autoFocus = true }: { autoFocus?: boolean }) {
     set(current ? `${toClaude}\n${current}` : toClaude);
     ref.current?.focus();
   };
+  const editAnswer = useRef(editQueued);
+  editAnswer.current = editQueued;
+  useEffect(() => {
+    const edit = (e: Event): void => void editAnswer.current((e as CustomEvent<string>).detail);
+    document.addEventListener(EDIT_ANSWER_EVENT, edit);
+    return () => document.removeEventListener(EDIT_ANSWER_EVENT, edit);
+  }, []);
   const sendKeys = prefs.sendWith === 'enter' ? '↩' : chordLabel('Cmd+Enter');
   /** The box as a schedule, with these words in it (what came after a sent '/schedule'). */
   function scheduleWith(words: string): void {
@@ -861,7 +873,7 @@ export function Composer({ autoFocus = true }: { autoFocus?: boolean }) {
               {buildWith.builder ? `; then ${agentName(buildWith.builder)} builds it` : ''}
             </span>
             <span className={s.flex} />
-            {mode === 'tasks' && homePlan ? (
+            {mode === 'tasks' && homePlan ? planBeside ? null : (
               <button type="button" className={s.planLink} onClick={() => actions.run({ type: 'view', view: { kind: 'plan', id: homePlan.id } })}>
                 Open Plan
               </button>
@@ -929,7 +941,7 @@ export function Composer({ autoFocus = true }: { autoFocus?: boolean }) {
             >
               <button type="button" className={cx(s.chip, s.chipOn)} title="This conversation is the plan’s own: its agent plans and runs it here" aria-label={`Mode: ${MODE_INFO.tasks.label}`}>
                 <Icon name="graph" size={12} />
-                {tasksMode ? MODE_INFO.tasks.label : 'Plan'}
+                <span className={s.chipLabel}>{tasksMode ? MODE_INFO.tasks.label : 'Plan'}</span>
                 <Icon name="chevronDown" size={9} />
               </button>
             </ActionsDropdown>
@@ -968,7 +980,7 @@ export function Composer({ autoFocus = true }: { autoFocus?: boolean }) {
           {builds && buildWith.builder ? <BuildWithChip builder={buildWith.builder} clear={buildWith.clear} /> : null}
           {!shared ? <AutopilotChip channel={channel} /> : null}
           {canRunHere && sharedWs ? <RunOnChip wsId={sharedWs.id} ownerName={state.sharedProjects.find((p) => p.owner === sharedWs.owner)?.ownerName ?? 'Their'} value={runOn} onChange={setRunOn} /> : null}
-          {!shared ? <ModelPicker channel={channel} {...draftPicker} /> : null}
+          {!shared ? <ModelPicker channel={channel} {...draftPicker} {...(newWork?.project ? { project: newWork.project } : {})} /> : null}
           {/* Where new work runs (BLG-786); a chat that runs somewhere already says where. Only with a computer paired. */}
           {shared ? null : newWork ? <RunsOnPicker {...(newWork.project ? { project: newWork.project } : {})} {...(worktree.agent?.runtime && draftProject ? { runtime: worktree.agent.runtime } : {})} {...(newWork.folder ? { folder: newWork.folder } : {})} /> : <RunsOnLabel />}
           {burning && effortHere === 'max' ? (

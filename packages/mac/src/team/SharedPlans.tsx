@@ -39,13 +39,13 @@ function useSay(): <T>(p: Promise<T>, done?: string) => Promise<T | undefined> {
   };
 }
 
-/** The plan's ••• items: Share Plan with Team / Stop Sharing with Team (only when the project is a team's). */
-export function usePlanTeamItems(planId: string, projectId: string): readonly ActionItem[] {
-  const mates = useApp((st) => teammatesOf(st.team, projectId), sameDeep);
+/** The plan's ••• items: Share Plan with Team / Stop Sharing with Team (only when a project of it is a team's). */
+export function usePlanTeamItems(planId: string, projects: readonly string[]): readonly ActionItem[] {
+  const mates = useApp((st) => projects.some((p) => teammatesOf(st.team, p).length > 0));
   const shared = useApp((st) => Boolean(st.team.planShares[planId]));
   const api = useApi();
   const say = useSay();
-  if (!mates.length && !shared) return [];
+  if (!mates && !shared) return [];
   return [shared ? { label: 'Stop Sharing with Team', icon: 'people', separate: true, onSelect: () => void say(api.team.sharePlan(planId, false)) } : { label: 'Share Plan with Team', icon: 'people', separate: true, onSelect: () => void say(api.team.sharePlan(planId, true)) }];
 }
 
@@ -228,7 +228,7 @@ export function SharedPlanPage({ owner, id }: { owner: string; id: string }) {
       </header>
       <div className={s.split}>
         <div className={p.stage}>
-          <div className={p.stageTools}>
+          <div className={p.stageTools} data-list={display === 'outline' || undefined}>
             <Segmented<Display>
               size="small"
               label="Show"

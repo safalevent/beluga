@@ -58,7 +58,7 @@ const issue = (id: string, key: string, status: Issue['status'], times: { create
 const board = (issues: Issue[]): BoardState => ({ enabled: true, issues, projects: {}, autoTasks: false });
 const plan = (over: Partial<Plan> = {}): Plan => ({
   id: 'p',
-  projectId: 'x',
+  defaultProject: 'x', perRepo: true,
   home: 'ws:h',
   status: 'active',
   body: withIssues(body),

@@ -21,6 +21,7 @@ import { Courier, type MeshPort, type RoomPort, type Via } from './transport.js'
 import { type Feature, cannotTake, featureForTask, shortVersion } from '../../net/mesh/features.js';
 import { THIS_COMPUTER, YOUR_COMPUTER } from '../../shared/assistant.js';
 import { failureText } from '../../shared/run-failure.js';
+import { SKIPPED_ANSWER } from '../../shared/question-group.js';
 
 /**
  * The gateway: tasks between Claudes. Your Claude (or you) asks a friend's Claude to do
@@ -255,6 +256,7 @@ export class Gateway {
       ...(deps.system ? { system: deps.system } : {}),
       ...(deps.questionWaitMs ? { questionWaitMs: deps.questionWaitMs } : {}),
       ...(deps.runLimitMs ? { runLimitMs: deps.runLimitMs } : {}),
+      outsideEdits: () => deps.store.getState().prefs.outsideEdits,
       ...(deps.runFolder ? { runFolder: deps.runFolder } : {}),
       dialogues: { turn: (t) => this.dialogues?.turn(t), stopped: (...a) => this.dialogues?.stopped(...a), isStopped: (id) => this.dialogues?.isStopped(id) ?? false },
       chatOf: (from, chat) => {
@@ -605,12 +607,12 @@ export class Gateway {
       this.deps.notify?.({ kind: 'needsYou', tag: 'question', title: `Your agent wants to answer ${task.peerName}'s agent`, body: oneLine(answers.join(' · '), 140), need: `gwq:${task.id}`, ...(task.conversation ? { channel: task.conversation } : {}) });
       return this.put({ ...task, answerDraft: { qid: q.qid, answers: answers.map((a) => a.slice(0, 4000)) }, updatedAt: this.now() });
     }
-    const record = skip ? undefined : Object.fromEntries(q.questions.map((item, i) => [item.question, (answers[i] ?? '').trim().slice(0, 4000)]).filter(([, a]) => a));
+    const record = skip ? undefined : Object.fromEntries(q.questions.map((item, i) => [item.question, (answers[i] ?? '').trim().slice(0, 4000) || SKIPPED_ANSWER]));
     this.courier.send(task.peerId, { t: 'task_answer', id, qid: q.qid, ...(record ? { answers: record } : { skip: true }), ts: this.now() }, true);
     this.toAsk.delete(id);
     const who = by === 'agent' ? 'Your agent' : 'You';
     const { question: _done, answerDraft: _draft, ...rest } = task;
-    return this.put({ ...rest, steps: [...task.steps, skip ? `${who} let them decide` : `${who} answered: ${oneLine(Object.values(record ?? {}).join(' · '), 120)}`].slice(-MAX_STEPS), updatedAt: this.now() });
+    return this.put({ ...rest, steps: [...task.steps, skip ? `${who} let them decide` : `${who} answered: ${oneLine(Object.values(record ?? {}).map((a) => (a === SKIPPED_ANSWER ? 'skipped' : a)).join(' · '), 120)}`].slice(-MAX_STEPS), updatedAt: this.now() });
   }
 
   // ------------------------------------------------------------------ approvals and rules

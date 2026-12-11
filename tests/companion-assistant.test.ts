@@ -138,15 +138,15 @@ describe('Advanced Planning on the phone (BLG-69)', () => {
     const store = state();
     const plan = {
       id: 'pl_pk',
-      projectId: 'p1',
+      defaultProject: 'p1',
       home: 'ws:w1',
       status: 'draft',
       draft: {
         title: 'Passkeys',
         goal: 'Sign in with a passkey',
         milestones: [
-          { id: 'm1', title: 'Server', criteria: ['End to end'], tasks: [{ id: 'api', title: 'Registration API', goal: 'Endpoints', acceptance: ['Challenges expire'], blockedBy: [] }, { id: 'signin', title: 'Sign-in', acceptance: [], blockedBy: ['api'] }] },
-          { id: 'm2', title: 'App', criteria: [], dependsOn: ['m1'], tasks: [{ id: 'btn', title: 'The button', acceptance: [], blockedBy: ['signin'] }] },
+          { id: 'm1', title: 'Server', criteria: ['End to end'], tasks: [{ id: 'api', title: 'Registration API', goal: 'Endpoints', project: 'p1', acceptance: ['Challenges expire'], blockedBy: [] }, { id: 'signin', title: 'Sign-in', project: 'p1', acceptance: [], blockedBy: ['api'] }] },
+          { id: 'm2', title: 'App', criteria: [], dependsOn: ['m1'], tasks: [{ id: 'btn', title: 'The button', project: 'p1', acceptance: [], blockedBy: ['signin'] }] },
         ],
       },
       draftRev: 1,

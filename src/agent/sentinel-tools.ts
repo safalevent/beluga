@@ -75,7 +75,7 @@ export function createSentinelToolDefs(sentinel: SentinelTools) {
     tool('sentinel_runs', 'A sentinel’s runs, newest first: id, when, how it ended (done, failed, skipped, stopped…), its line, and whether its agent’s chat is still kept. To show the user what ran, or before offering to clear some away.', { id: ref }, (a) => guarded(() => sentinel.runs(a.id))),
     tool(
       'sentinel_delete_runs',
-      'Delete some of a sentinel’s runs, only when the user asks (or agrees to your offer): what "chat" deletes is their agent’s conversations for good, the reports and outputs staying on each run’s page; "run" deletes the runs themselves (chats, reports, outputs, their folders). Pick them by ids (sentinel_runs), by how they ended (state) and/or started before a time (before: a date or "7d", "2 weeks"). A run still going is never deleted; worktrees and kept numbers stay. The user approves it first, every time.',
+      'Delete some of a sentinel’s runs, only when the user asks (or agrees to your offer): what "chat" deletes is their agent’s conversations for good, the reports and outputs staying on each run’s page; "run" deletes the runs themselves (chats, reports, outputs, their folders). Pick them by ids (sentinel_runs), by how they ended (state) and/or started before a time (before: a date or "7d", "2 weeks"). A run still going is never deleted. Worktrees and kept numbers stay. If a chat has threads, Beluga archives that chat with its threads and deletes nothing of that run. The user approves it first, every time.',
       {
         id: ref,
         what: z.enum(['chat', 'run']),

@@ -25,7 +25,8 @@ const AUTONOMY_ICON: Record<Autonomy, IconName> = { step: 'hand', gated: 'flag',
  * A new plan: what it's for (Claude plans from it, reading the code), how far it runs on its own
  * (Autopilot can go all the way: Full Autopilot, BLG-981), and who plans, builds and checks it, as
  * one sentence (BLG-982; your default agent for all three unless you pick others). Opened from a
- * project it's that project's (no picker). No project (BLG-37): Beluga makes the plan a folder of its own.
+ * project it's for that project (no picker). With no project, each task says where it runs; for a new
+ * project (BLG-37), Beluga makes a folder.
  */
 export function NewPlanSheet(props: { projectId?: string; close: () => void }) {
   // Opened while Beluga is still finding your projects: wait for them, so the form starts from the ones you have.
@@ -42,8 +43,9 @@ function NewPlanForm({ projectId, close }: { projectId?: string; close: () => vo
   const { api, act } = usePlanActions();
   const [goal, setGoal] = useState('');
   const known = projectId !== undefined && projects.some((p) => p.id === projectId);
-  // '' is no project (BLG-37): the plan gets a new folder of its own. With no projects yet, that's where it starts.
-  const [project, setProject] = useState((known ? projectId : projects.some((p) => p.id === prefs.project) ? prefs.project : projects[0]?.id) ?? NO_PROJECT);
+  // With no projects yet, the plan is for a new one.
+  const [project, setProject] = useState((known ? projectId : projects.some((p) => p.id === prefs.project) ? prefs.project : projects[0]?.id) ?? NEW_PROJECT);
+  const real = project !== NO_PROJECT && project !== NEW_PROJECT;
   const [autonomy, setAutonomy] = useState<Autonomy>(DEFAULT_AUTONOMY);
   const [full, setFull] = useState(false);
   const [testsAt, setTestsAt] = useState<TestsAt>('milestone');
@@ -62,13 +64,13 @@ function NewPlanForm({ projectId, close }: { projectId?: string; close: () => vo
       onCancel={close}
       onSubmit={async () => {
         const agents = rolesInput(roles, runtimes, mine);
-        const input = { goal: goal.trim(), autonomy, testsAt, ...agents, ...(autonomy === 'autopilot' && full ? { fullAuto: true } : {}) };
+        const input = { goal: goal.trim(), autonomy, testsAt, ...agents, ...(autonomy === 'autopilot' && full ? { fullAuto: true } : {}), ...(project === NEW_PROJECT ? { newProject: true } : {}) };
         // Runs on one of your computers (BLG-788): the plan is made there and opens at once; held, the sheet stays.
-        const sent = sendToComputer(startDeps, project || undefined, (agents.planner ?? agents.agent)?.runtime ?? myRuntime(prefsNow()), { kind: 'plan', input });
+        const sent = sendToComputer(startDeps, real ? project : undefined, (agents.planner ?? agents.agent)?.runtime ?? myRuntime(prefsNow()), { kind: 'plan', input });
         if (sent === 'held') return;
         close();
         if (sent === 'sent') return;
-        await act(() => api.create({ ...(project ? { projectId: project } : {}), ...input }));
+        await act(() => api.create({ ...(real ? { projectId: project } : {}), ...input }));
       }}
     >
       <div className={p.newPlan}>
@@ -83,16 +85,16 @@ function NewPlanForm({ projectId, close }: { projectId?: string; close: () => vo
             <Popup label="Project" value={project} options={projectChoices(projects)} onChange={setProject} />
           </div>
         )}
-        {project === NO_PROJECT ? <div className={p.newPlanHint}>{NO_PROJECT_HINT}</div> : null}
+        {HINTS[project] ? <div className={p.newPlanHint}>{HINTS[project]}</div> : null}
         {/* Where it runs (BLG-786): the plan and its worktrees. Only with a computer paired. */}
-        <RunsOnRow {...(project ? { project } : {})} className={p.newPlanRow} labelClassName={p.newPlanLabel} />
+        <RunsOnRow {...(real ? { project } : {})} className={p.newPlanRow} labelClassName={p.newPlanLabel} />
         <div className={p.newPlanLabel} id="plan-runs">
           How it runs
         </div>
         <AutonomyCards value={autonomy} onChange={setAutonomy} />
         {autonomy === 'autopilot' ? <FullAutoBox checked={full} onChange={setFull} /> : null}
         <div className={p.newPlanLabel}>Agents</div>
-        <AgentRoles value={roles} onChange={setRoles} />
+        <AgentRoles project={project || undefined} value={roles} onChange={setRoles} />
         <div className={p.newPlanRow}>
           <span className={p.newPlanLabel}>When to run tests</span>
           <Popup label="When to run tests" value={testsAt} options={TESTS_AT.map((t) => ({ value: t, label: TESTS_AT_INFO[t].label }))} onChange={setTestsAt} />
@@ -103,14 +105,19 @@ function NewPlanForm({ projectId, close }: { projectId?: string; close: () => vo
   );
 }
 
-/** The project picker's value for no project (BLG-37). */
+/** The project picker's values for no project, and for a new one (BLG-37). */
 const NO_PROJECT = '';
+const NEW_PROJECT = 'new';
 export const NO_PROJECT_LABEL = 'No project';
-export const NO_PROJECT_HINT = 'Beluga makes a new folder for it in your code folder, named from the goal, and adds it to your projects.';
+export const NEW_PROJECT_LABEL = 'New project';
+const HINTS: Readonly<Record<string, string>> = {
+  [NO_PROJECT]: 'For work in several projects, or when you’re not sure yet. Your agent proposes a project for each task, and you can change it before you approve.',
+  [NEW_PROJECT]: 'Beluga makes a new folder for it in your code folder, named from the goal, and adds it to your projects.',
+};
 
-/** The plan's project, or none (it gets a folder of its own): your projects first. */
+/** Where the plan's tasks run unless they say: one of your projects, none (each task says), or a new one. */
 export function projectChoices(projects: readonly { readonly id: string; readonly name: string }[]): { value: string; label: string }[] {
-  return [...projects.map((x) => ({ value: x.id, label: x.name })), { value: NO_PROJECT, label: NO_PROJECT_LABEL }];
+  return [...projects.map((x) => ({ value: x.id, label: x.name })), { value: NO_PROJECT, label: NO_PROJECT_LABEL }, { value: NEW_PROJECT, label: NEW_PROJECT_LABEL }];
 }
 
 /** Autopilot, all the way: nothing waits for you (BLG-981). Under the cards, only with Autopilot picked. */

@@ -59,6 +59,7 @@ function snapshotOf(local: AppState): PanelSnapshot {
     sidebar: prefs.sidebar,
     inspector: panelChosenOpen(prefs),
     bottomOpen: prefs.bottomOpen,
+    planDockOpen: prefs.planDockOpen,
     drawer: prefs.drawer,
     ...(shown.length ? { shown } : {}),
   };

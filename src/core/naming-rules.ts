@@ -7,6 +7,7 @@ export interface NamingPatch {
   readonly branchPrefix?: string | null;
   readonly prTitle?: string | null;
   readonly taskName?: string | null;
+  readonly worktreeName?: string | null;
 }
 
 export interface NamingDeps {

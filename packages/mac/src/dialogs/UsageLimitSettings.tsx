@@ -7,7 +7,8 @@ import { Group, Row, Switch } from './settings-controls.js';
  * Settings › Agent › Usage limits (BLG-757): an agent that stopped on your plan's usage limit is
  * told to continue once it resets. On by default; the limit card turns it off for one chat or for
  * this session, and the rows here undo that. Turned back on here, it starts from now: runs whose
- * reset already passed while it was off aren't sent on all at once.
+ * reset already passed while it was off aren't sent on all at once. Opus at Fable's own limit
+ * (shared/fable-limit.ts) is off by default.
  */
 export function UsageLimitSettings() {
   const api = useApi();
@@ -24,6 +25,12 @@ export function UsageLimitSettings() {
         detail={p.autoContinue ? 'Beluga sends “Continue where you left off.” to an agent that stopped on your limit, a minute after it resets. Never in chats with people.' : 'An agent that stops on your limit waits for you to press Continue.'}
       >
         <Switch label="Continue when your usage limit resets" on={p.autoContinue} onChange={(v) => set(v ? { autoContinue: true, autoContinueSkip: Date.now() } : { autoContinue: false })} />
+      </Row>
+      <Row
+        label="Continue on Opus when Fable hits its limit"
+        detail={p.opusAtFableLimit ? 'Only for Fable’s own limit: Opus goes on in the same chat, on the same plan, until that limit resets. A limit for every model still waits. With usage credits on, Claude Code keeps Fable going on those instead.' : 'An agent on Fable stops at Fable’s own limit, even when your plan has room for Opus. With usage credits on, Claude Code keeps Fable going on those instead.'}
+      >
+        <Switch label="Continue on Opus when Fable hits its limit" on={p.opusAtFableLimit} onChange={(v) => set({ opusAtFableLimit: v })} />
       </Row>
       {skipping ? (
         <Row label="Skipped this session" detail={`Nothing continues on its own until ${resetWords(p.autoContinueSkip, now)}.`}>

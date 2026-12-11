@@ -12,13 +12,19 @@
 
 /** A figure space: as wide as a digit, and it never breaks a line. */
 const GAP = '\u2007';
+/**
+ * A word joiner between each character of the name: no width, and no line breaks there. Without it
+ * a line could break after the "…" or a "-", and the chip went to pieces over two lines.
+ */
+const JOIN = '\u2060';
+const unbroken = (name: string): string => [...name].join(JOIN);
 
 /** "[image 1]", or "[1\u2007name]" (and the older "[image 1 · name]") in the box. */
-export const IMAGE_REF = /\[(?:image[ \u00a0](\d+)(?:\u00a0·\u00a0([^\]\n]{1,24}))?|(\d+)\u2007([^\]\n]{1,24}))\]/g;
+export const IMAGE_REF = /\[(?:image[ \u00a0](\d+)(?:\u00a0·\u00a0([^\]\n]{1,24}))?|(\d+)\u2007([^\]\n]{1,48}))\]/g;
 
 /** A match of IMAGE_REF: its image's number and, when it shows one, its name. */
 export const refOf = (m: readonly (string | undefined)[]): { n: number; name?: string } => {
-  const name = m[2] ?? m[4];
+  const name = (m[2] ?? m[4])?.replaceAll(JOIN, '');
   return { n: Number(m[1] ?? m[3]), ...(name ? { name } : {}) };
 };
 
@@ -34,7 +40,7 @@ export const nameTail = (file: string): string => {
 /** The reference to image `n` in the box: with the end of its name when it has one. */
 export const boxRef = (n: number, name?: string): string => {
   const tail = name ? nameTail(name) : '';
-  return tail ? `[${n}${GAP}${tail}]` : `[image ${n}]`;
+  return tail ? `[${n}${GAP}${unbroken(tail)}]` : `[image ${n}]`;
 };
 
 interface Ref {

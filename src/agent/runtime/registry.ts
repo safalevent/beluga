@@ -1,7 +1,8 @@
 import { claudeRuntime } from './claude/index.js';
 import { claudeSignInCommand, claudeStatus } from './claude/status.js';
+import { settingsArgs } from './claude/settings-over.js';
 import { codexRuntime } from './codex/index.js';
-import { findCodex } from './codex/app-server.js';
+import { AT_OPENAI, findCodex } from './codex/app-server.js';
 import { openCodeRuntime } from './opencode/index.js';
 import { findOpenCode } from './opencode/connection.js';
 import { copilotRuntime } from './copilot/index.js';
@@ -12,7 +13,7 @@ import { findAcpCommand } from './acp/connection.js';
 import { ACP_CAPABILITIES, type AcpAgentEntry, specOf } from './acp/entry.js';
 import { genericExtension } from './acp/generic.js';
 import { createAcpRuntime } from './acp/runtime.js';
-import type { AgentRuntime, RuntimeId, RuntimeStatus } from './types.js';
+import type { AgentRuntime, RuntimeId, RuntimeStatus, SignInEnv } from './types.js';
 
 /** The runtime an agent runs on when none is named. */
 export const DEFAULT_RUNTIME: RuntimeId = 'claude';
@@ -51,25 +52,28 @@ export function runtimeFor(id: RuntimeId = DEFAULT_RUNTIME): AgentRuntime | unde
   return entry ? acpRuntimeOf(entry) : undefined;
 }
 
+/** The sign-in each runtime is asked about: your default subscription of it (core/subscriptions.ts). */
+export type SignInEnvOf = (id: RuntimeId) => SignInEnv | undefined;
+
 /** Every runtime but the default one (your ACP agents too), with whether it's ready here (Codex: installed, signed in) and its models. */
-export async function otherRuntimes(): Promise<Array<{ readonly id: RuntimeId; readonly label: string } & RuntimeStatus>> {
+export async function otherRuntimes(signInEnv: SignInEnvOf = () => undefined): Promise<Array<{ readonly id: RuntimeId; readonly label: string } & RuntimeStatus>> {
   const others = [...RUNTIMES.values(), ...acpRuntimes()].filter((rt) => rt.id !== DEFAULT_RUNTIME && rt.status);
-  return Promise.all(others.map(async (rt) => ({ id: rt.id, label: rt.label, ...(await rt.status!()) })));
+  return Promise.all(others.map(async (rt) => ({ id: rt.id, label: rt.label, ...(await rt.status!(signInEnv(rt.id))) })));
 }
 
 /**
  * Every runtime that can say whether it's ready here, Claude Code included (BLG-507: signed in?),
  * asked all at once. One that fails to answer is left out (it keeps what it said before).
  */
-export async function runtimeStatuses(deps: { readonly claude?: () => Promise<RuntimeStatus>; readonly others?: typeof otherRuntimes } = {}): Promise<Array<{ readonly id: RuntimeId } & RuntimeStatus>> {
-  const [claude, others] = await Promise.all([(deps.claude ?? (() => claudeStatus()))().catch(() => undefined), (deps.others ?? otherRuntimes)().catch(() => [])]);
+export async function runtimeStatuses(deps: { readonly claude?: () => Promise<RuntimeStatus>; readonly others?: typeof otherRuntimes; readonly signInEnv?: SignInEnvOf } = {}): Promise<Array<{ readonly id: RuntimeId } & RuntimeStatus>> {
+  const [claude, others] = await Promise.all([(deps.claude ?? (() => claudeStatus({ signInEnv: deps.signInEnv?.(claudeRuntime.id) })))().catch(() => undefined), (deps.others ?? otherRuntimes)(deps.signInEnv).catch(() => [])]);
   return [...(claude ? [{ id: claudeRuntime.id, ...claude }] : []), ...others];
 }
 
-/** How to sign in to a runtime, as a command for Terminal (Claude Code: `claude auth login`; Codex: `codex login`; OpenCode: `opencode auth login`, a model provider; Copilot: `copilot login`, your GitHub account; an ACP agent: its own, as its entry says (Antigravity: `agy`, which signs in with your Google account on its first start)); undefined for one with no sign-in. */
-export function signInCommand(id: RuntimeId): readonly string[] | undefined {
-  if (id === claudeRuntime.id) return claudeSignInCommand();
-  if (id === codexRuntime.id) return [findCodex() ?? 'codex', 'login'];
+/** How to sign in to a runtime, as a command for Terminal (Claude Code: `claude auth login`; Codex: `codex login`; OpenCode: `opencode auth login`, a model provider; Copilot: `copilot login`, your GitHub account; an ACP agent: its own, as its entry says (Antigravity: `agy`, which signs in with your Google account on its first start)); undefined for one with no sign-in. `its`: another subscription's variables. */
+export function signInCommand(id: RuntimeId, its?: Readonly<Record<string, string>>): readonly string[] | undefined {
+  if (id === claudeRuntime.id) return its ? [claudeSignInCommand()[0]!, ...settingsArgs(its, 'claudeai'), 'auth', 'login'] : claudeSignInCommand();
+  if (id === codexRuntime.id) return [findCodex() ?? 'codex', ...(its ? AT_OPENAI : []), 'login'];
   if (id === openCodeRuntime.id) return [findOpenCode() ?? 'opencode', 'auth', 'login'];
   if (id === copilotRuntime.id) return [findCopilot() ?? 'copilot', 'login'];
   const entry = acpAgents.get(id);
@@ -77,4 +81,11 @@ export function signInCommand(id: RuntimeId): readonly string[] | undefined {
   if (!entry || !cmd?.length) return undefined;
   // Its own command found where the agent is (an installer's folder the Mac app's PATH lacks).
   return cmd[0] === entry.command ? [findAcpCommand(specOf(entry)) ?? cmd[0]!, ...cmd.slice(1)] : [...cmd];
+}
+
+/** How to sign out of a runtime that can hold several subscriptions (its own command; run on an added one only); undefined for the others. */
+export function signOutCommand(id: RuntimeId, its: Readonly<Record<string, string>>): readonly string[] | undefined {
+  if (id === claudeRuntime.id) return [claudeSignInCommand()[0]!, ...settingsArgs(its), 'auth', 'logout'];
+  if (id === codexRuntime.id) return [findCodex() ?? 'codex', ...AT_OPENAI, 'logout'];
+  return undefined;
 }

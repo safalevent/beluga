@@ -1,5 +1,4 @@
 import type { PhoneArgs, PhoneMethod } from '../../../../src/companion/calls';
-import type { ThreadChildren } from '../../../../src/shared/threads';
 import type { NeedsYou, PhoneBranchStep, Topic, VoiceModelId } from './protocol';
 
 /**
@@ -69,6 +68,8 @@ export const calls = {
   createPlan: (project: string, goal: string): Call => make('plans.create', [{ projectId: project, goal }], `Plan "${short(goal)}"`),
   /** How a plan runs (1.5): Step by Step, Check-ins or Autopilot. */
   setAutonomy: (plan: string, autonomy: 'step' | 'gated' | 'autopilot', label: string): Call => make('plans.setAutonomy', [plan, autonomy], `Run as ${label}`),
+  /** 1.65: a chat's plans, newest first (its current one, then the closed or done ones). */
+  plansOfHome: (topic: Topic): Call => make('plans.ofHome', [channelOf(topic)], 'The chat’s plans'),
   /** 1.32 (BLG-446): a model of this conversation's runtime, or another runtime's agent (null: your default again). */
   setModel: (topic: Topic, value: string, label: string): Call => make('workbench.setModel', [channelOf(topic), value], `Use ${label}`),
   setAgent: (topic: Topic, agent: { runtime: string; label: string; model?: string } | null, label: string): Call => make('workbench.setAgent', [channelOf(topic), agent], `Use ${label}`),
@@ -131,7 +132,7 @@ export const calls = {
   merge: (topic: Topic): Call => make('companion.merge', [topic], 'Merge'),
   resolve: (topic: Topic): Call => make('companion.resolve', [topic], 'Ask your agent to resolve'),
   /** 1.8: one of a worktree's branch steps (Archive, Squash and Merge, Fix with Claude…), as the Mac's toolbar does it. */
-  branchStep: (topic: Topic, step: PhoneBranchStep, label: string, children?: ThreadChildren): Call => make('companion.branchStep', children ? [topic, step, children] : [topic, step], label),
+  branchStep: (topic: Topic, step: PhoneBranchStep, label: string, children?: 'with'): Call => make('companion.branchStep', children ? [topic, step, children] : [topic, step], label),
   /** 1.47: one child thread and those under it stop, as the Mac's Threads panel does it. */
   stopThread: (id: string): Call => make('threads.stop', [id], 'Stop the thread'),
   stopThreads: (id: string): Call => make('threads.stopAll', [id], 'Stop the threads'),

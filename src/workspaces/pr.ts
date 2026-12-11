@@ -8,6 +8,9 @@ import { belugaEnv } from '../core/beluga-env.js';
 import { type GitSetup, type GitTroubleKind, classifyGitError, httpsRemoteOf } from '../shared/git-trouble.js';
 import { rememberSshRoute, sshArgsFor, withSshRoutes } from './ssh-routes.js';
 import { type GitHubRepo, PR_TARGET_KEY, ghRepoEnv, gitCommonDir, originRepo, originRepoEnv, prTargetOf, pullOfBranch, repoSlug } from './github.js';
+import { cnbCreatePr, cnbFindPr, cnbListPrs, cnbMergePr, cnbRepoOf } from './cnb.js';
+import { azureRepoOf } from './azure.js';
+import { azureCreatePr, azureDisableAutoComplete, azureFindPr, azureListPrs, azureMarkReady, azureMergePr, azurePrBranches } from './azure-api.js';
 export { describePr } from '../shared/format.js';
 import { prTitleRuleText } from '../shared/naming.js';
 
@@ -607,6 +610,12 @@ export async function setPrTarget(dir: string, branch: string, to: Pick<GitHubRe
 
 /** The pull request for a branch, if there is one. Throws when gh couldn't tell (offline, rate limit…). */
 export async function findPr(dir: string, branch: string): Promise<PullRequest | undefined> {
+  // On cnb.cool: its OpenAPI, not gh.
+  const cnb = cnbRepoOf(dir);
+  if (cnb) return cnbFindPr(dir, cnb, branch);
+  // On Azure DevOps: its REST API, not gh.
+  const azure = azureRepoOf(dir);
+  if (azure) return azureFindPr(dir, azure, branch);
   // No GitHub origin (none at all, or a Plastic project's git beside it): gh isn't asked.
   if (!originRepo(dir) || !(await hasGh())) return undefined;
   try {
@@ -624,6 +633,10 @@ export async function findPr(dir: string, branch: string): Promise<PullRequest |
  * `gh pr view` per worktree. Throws when gh couldn't tell.
  */
 export async function listPrs(dir: string): Promise<{ prs: Map<string, PullRequest>; full: boolean }> {
+  const cnb = cnbRepoOf(dir);
+  if (cnb) return cnbListPrs(dir, cnb, PR_LIST_LIMIT);
+  const azure = azureRepoOf(dir);
+  if (azure) return azureListPrs(dir, azure, PR_LIST_LIMIT);
   if (!originRepo(dir) || !(await hasGh())) return { prs: new Map(), full: false };
   // Origin's, whatever the branch checked out in `dir` sends its own PR to (a PR on the original is looked up by itself).
   const out = await run(gh(), ['pr', 'list', '--state', 'all', '--limit', String(PR_LIST_LIMIT), '--json', `${PR_FIELDS},headRefName`], dir, 30_000, originRepoEnv(dir));
@@ -656,7 +669,9 @@ const METHOD_NAME: Record<MergeMethod, string> = { squash: 'Squash merging', mer
 /** gh's error from `gh pr merge`, as what went wrong and what to do about it. */
 export function explainMergeError(error: string, method: MergeMethod = 'squash'): { reason: MergeProblem; message: string } {
   const text = error.trim();
-  const say = (reason: MergeProblem, message: string) => ({ reason, message });
+  // Azure DevOps's words (azure-api.ts): the same reasons, said with its name.
+  const host = /^Azure DevOps/.test(text) ? 'Azure DevOps' : undefined;
+  const say = (reason: MergeProblem, message: string) => ({ reason, message: host ? message.replace(/\bGitHub\b/g, host) : message });
   // --match-head-commit (BLG-840): the PR's head moved since Beluga looked, so GitHub merged nothing.
   if (/head branch was modified|head (commit|sha|ref).*(match|changed|modified)/i.test(text)) return say('other', 'The pull request changed on GitHub since Beluga looked (a new push), so nothing merged. Look at it again, then merge.');
   if (/conflict|cannot be cleanly created|mergeable state is dirty/i.test(text)) return say('conflicts', 'This branch conflicts with the base branch. Solve the conflict (or ask Claude to), push, then merge.');
@@ -673,6 +688,16 @@ export function explainMergeError(error: string, method: MergeMethod = 'squash')
 
 /** Merge a pull request on GitHub (`gh pr merge`), or ask GitHub to once its requirements pass (`auto`), or now past them (`admin`). Throws gh's error. */
 export async function mergePr(dir: string, number: number, opts: MergeOptions): Promise<void> {
+  const cnb = cnbRepoOf(dir);
+  if (cnb) {
+    // cnb.cool merges now or not at all: no "once checks pass".
+    if (opts.auto) throw new Error('cnb.cool can’t merge once checks pass: merge it when they have');
+    return cnbMergePr(dir, cnb, number, { method: opts.method, ...(opts.admin ? { force: true } : {}) });
+  }
+  // Azure DevOps: now, or its auto-complete once the branch's policies pass.
+  const azure = azureRepoOf(dir);
+  // The branch is deleted after, by git (deleteRemoteBranch), as on GitHub: Azure doing it too would make that fail.
+  if (azure) return azureMergePr(dir, azure, number, { ...opts, deleteBranch: false });
   await runGh(mergeArgs(number, opts), dir, 60_000);
 }
 
@@ -683,6 +708,8 @@ export function mergeArgs(number: number, opts: MergeOptions): string[] {
 
 /** Turn off GitHub's auto-merge on a pull request (`gh pr merge --disable-auto`). Throws gh's error. */
 export async function disableAutoMerge(dir: string, number: number): Promise<void> {
+  const azure = azureRepoOf(dir);
+  if (azure) return azureDisableAutoComplete(dir, azure, number);
   await runGh(['pr', 'merge', String(number), '--disable-auto'], dir, 60_000);
 }
 
@@ -699,8 +726,31 @@ export async function cancelRun(dir: string, runId: number): Promise<void> {
 
 export type PrStepKind = 'update_branch' | 'ready';
 
+/**
+ * Update Branch where the host has none (Azure DevOps): the pull request's base merged into its
+ * branch in this worktree, then pushed. A conflict is undone and said, so nothing is left half-merged.
+ */
+async function updateBranchHere(dir: string, pr: { readonly head: string; readonly base: string }): Promise<void> {
+  const current = (await run('git', ['rev-parse', '--abbrev-ref', 'HEAD'], dir, 5000)).trim();
+  if (current !== pr.head) throw new Error(`This worktree is on ${current}, not the pull request’s ${pr.head}`);
+  await orOverSsh(dir, (pre) => run('git', [...pre, 'fetch', 'origin', pr.base], dir, 60_000));
+  try {
+    await run('git', ['merge', '--no-edit', 'FETCH_HEAD'], dir, 60_000);
+  } catch (err) {
+    await run('git', ['merge', '--abort'], dir, 15_000).catch(() => undefined);
+    throw new Error(`Merging ${pr.base} in gives a merge conflict: solve it here (or ask Claude to), then push. ${err instanceof Error ? err.message.split('\n')[0] : ''}`.trim());
+  }
+  await pushForPr(dir, pr.head);
+}
+
 /** Take one of those steps. Throws gh's error. */
 export async function prStep(dir: string, number: number, step: PrStepKind): Promise<void> {
+  const azure = azureRepoOf(dir);
+  if (azure) {
+    // Azure DevOps has no "update branch": the base is merged in here, then pushed.
+    if (step === 'update_branch') return updateBranchHere(dir, await azurePrBranches(dir, azure, number));
+    return azureMarkReady(dir, azure, number);
+  }
   await runGh(step === 'ready' ? ['pr', 'ready', String(number)] : ['pr', 'update-branch', String(number)], dir, 60_000);
 }
 
@@ -808,16 +858,53 @@ export async function headCarries(dir: string, prHead: string | undefined): Prom
  * without it the branch's PR goes to origin again.
  */
 export async function createPr(dir: string, pr: { readonly base: string; readonly head: string; readonly title: string; readonly body: string; readonly draft?: boolean; readonly https?: boolean; readonly to?: Pick<GitHubRepo, 'host' | 'owner' | 'repo'> }): Promise<PullRequest> {
+  const cnb = cnbRepoOf(dir);
+  if (cnb) {
+    await pushForPr(dir, pr.head, pr.https ? { https: true } : {});
+    const existing = await cnbFindPr(dir, cnb, pr.head).catch(() => undefined);
+    if (existing?.state === 'OPEN') return existing;
+    return cnbCreatePr(dir, cnb, { base: pr.base, head: pr.head, title: pr.title, body: pr.body });
+  }
+  const azure = azureRepoOf(dir);
+  if (azure) {
+    await pushForPr(dir, pr.head, pr.https ? { https: true } : {});
+    const existing = await azureFindPr(dir, azure, pr.head).catch(() => undefined);
+    if (existing?.state === 'OPEN') return existing;
+    return azureCreatePr(dir, azure, { base: pr.base, head: pr.head, title: pr.title, body: pr.body, ...(pr.draft ? { draft: true } : {}) });
+  }
   const state = await ghState();
   if (state === 'missing') throw new Error('The GitHub CLI (gh) isn’t installed');
   if (state === 'logged_out') throw new Error('The GitHub CLI isn’t logged in: gh auth login');
   if (pr.to && !originRepo(dir)) throw new Error('origin isn’t on GitHub, so there’s no fork to open it from');
   await pushForPr(dir, pr.head, pr.https ? { https: true } : {});
   await setPrTarget(dir, pr.head, pr.to);
-  const existing = await findPr(dir, pr.head).catch(() => undefined);
-  if (existing?.state === 'OPEN') return existing;
-  await runGh(['pr', 'create', '--base', pr.base, '--head', prHead(dir, pr.head), '--title', pr.title, '--body', pr.body, ...(pr.draft ? ['--draft'] : [])], dir, 60_000);
-  const made = await findPr(dir, pr.head);
-  if (!made) throw new Error('GitHub didn’t show the new pull request');
-  return made;
+  // Each call to GitHub takes seconds: no look first (gh says when one is open already), and the new one is read from gh's answer.
+  let out: string;
+  try {
+    out = await runGh(['pr', 'create', '--base', pr.base, '--head', prHead(dir, pr.head), '--title', pr.title, '--body', pr.body, ...(pr.draft ? ['--draft'] : [])], dir, 60_000);
+  } catch (err) {
+    if (!PR_EXISTS.test(err instanceof Error ? err.message : String(err))) throw err;
+    const existing = await findPr(dir, pr.head);
+    if (existing?.state === 'OPEN') return existing;
+    throw err;
+  }
+  const made = newPrOf(out, pr, await run('git', ['rev-parse', '--verify', '--quiet', `${pr.head}^{commit}`], dir, 5000).catch(() => ''));
+  if (made) return made;
+  const found = await findPr(dir, pr.head);
+  if (!found) throw new Error('GitHub didn’t show the new pull request');
+  return found;
+}
+
+/** What `gh pr create` says when the branch has an open pull request already. */
+const PR_EXISTS = /pull request for branch .* already exists/i;
+
+/**
+ * The pull request `gh pr create` just opened, from the URL it prints: open, its checks not known
+ * yet (the next look fills them in). Undefined when there's no URL in what it said.
+ */
+export function newPrOf(out: string, pr: { readonly title: string; readonly draft?: boolean }, head = ''): PullRequest | undefined {
+  const url = /https?:\/\/\S+\/pull\/(\d+)/.exec(out);
+  if (!url) return undefined;
+  const sha = head.trim();
+  return { number: Number(url[1]), url: url[0], state: 'OPEN', title: pr.title, draft: Boolean(pr.draft), checks: 'none', ...(/^[0-9a-f]{40,64}$/.test(sha) ? { head: sha } : {}) };
 }

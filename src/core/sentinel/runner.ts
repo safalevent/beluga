@@ -90,13 +90,17 @@ export interface SentinelPlaces {
   /**
    * Put a run's chat away, as its sentinel keeps them (BLG-566): a project chat is archived (it can be
    * restored), a Your Mac one deleted (its report and outputs stay with the run). Never a worktree.
+   * → whether it is away now: not while you have it open, or while a thread of it works or needs you.
    */
-  putAway?(channel: string): Promise<unknown>;
+  putAway?(channel: string): Promise<boolean>;
   /**
    * Delete a run's chat for good, as you asked (BLG-577): a project chat and its conversation, a Your
-   * Mac chat; its agent stops first. Never a worktree.
+   * Mac chat; its agent stops first. Never a worktree. A chat with threads is archived with them
+   * instead: their branches and worktrees are work, and the run's dialog does not name it.
    */
-  deleteChat?(channel: string): Promise<unknown>;
+  deleteChat?(channel: string): Promise<'deleted' | 'archived'>;
+  /** Whether a run's project chat has threads, archived ones too: then deleting the run deletes nothing. */
+  hasThreads?(channel: string): boolean;
   /** Whether a worktree has commits or changes of its own (undefined: can't tell, so it stays). */
   madeChanges(workspaceId: string): Promise<boolean | undefined>;
   /** Archive a worktree quietly (nothing of yours is lost). */
@@ -244,7 +248,7 @@ export interface RunnerDeps {
   /** Variables only Call a service steps get, from Beluga's own connections (the project's Earnings key as $STRIPE_EARNINGS_KEY). */
   readonly serviceEnv?: (projectId: string | undefined) => Record<string, string>;
   /** The effort levels an agent's model takes (undefined agent: your default), when they're known. */
-  readonly efforts?: (agent: AgentRef | undefined) => readonly string[] | undefined;
+  readonly efforts?: (agent: AgentRef | undefined, project: string | undefined) => readonly string[] | undefined;
   /** Keep a run's numbers (the files, the state, the first dashboard) → their names as kept. */
   readonly keep?: (active: ActiveRun, measured: readonly Measured[]) => void;
 }
@@ -328,7 +332,7 @@ type StepEnd =
   /** The run ends here as you said (Not Now, nobody answered): stopped, with its own line. */
   | { readonly kind: 'end'; readonly headline: string; readonly why: string; readonly output?: string; readonly channel?: string };
 
-/** What a step may change on its run while it goes (the merge's needs-you, the pull request). */
+/** What a step may change on its run while it goes (its agent's chat, the merge's needs-you, the pull request). */
 interface Live {
   readonly run: (patch: Partial<Run>) => void;
   readonly step: (patch: Partial<StepRun>) => void;
@@ -482,7 +486,7 @@ export class SentinelRunner {
   private step(active: ActiveRun, step: Step, index: number, outputs: Outputs, reports: boolean, live: Live): Promise<StepEnd> {
     switch (step.kind) {
       case 'claude':
-        return this.claudeStep(active, step, outputs, reports);
+        return this.claudeStep(active, step, outputs, reports, live);
       case 'script':
         return this.scriptStep(active, step, outputs);
       case 'notify':
@@ -726,8 +730,8 @@ export class SentinelRunner {
     let archived = false;
     if (where.workspaceId && this.deps.places) {
       try {
-        await this.deps.places.archive(where.workspaceId);
-        archived = true;
+        // Refused while a thread of it works: it stays.
+        archived = (await this.deps.places.archive(where.workspaceId)) !== false;
       } catch {
         // It stays; nothing is lost.
       }
@@ -940,7 +944,7 @@ export class SentinelRunner {
     return place;
   }
 
-  private async claudeStep(active: ActiveRun, step: ClaudeStep, outputs: Outputs, reports: boolean): Promise<StepEnd> {
+  private async claudeStep(active: ActiveRun, step: ClaudeStep, outputs: Outputs, reports: boolean, live: Live): Promise<StepEnd> {
     const claude = this.deps.claude;
     if (!claude) return { kind: 'failed', why: 'your agent isn’t on' };
     const place = await this.place(active, step);
@@ -951,7 +955,7 @@ export class SentinelRunner {
     // Its effort too, when its model takes it (else Settings' effort).
     if (place.workspaceId) {
       const agent = stepAgent(step);
-      this.deps.places?.setAgent?.(place.workspaceId, agent, stepEffort(step, this.deps.efforts?.(agent)));
+      this.deps.places?.setAgent?.(place.workspaceId, agent, stepEffort(step, this.deps.efforts?.(agent, active.sentinel.projectId)));
     }
     // Earlier outputs filled in are material in tags, never instructions; a big one is its file and a preview.
     const prompt = render(step.prompt, { ...this.context(active, outputs), material: stepMaterial }).trim();
@@ -971,6 +975,9 @@ export class SentinelRunner {
       const brief = sentinelRunPrompt({ sentinel: active.sentinel, trigger: active.run.trigger, steps: outputs, minutesLeft: remaining() / 60_000, reports });
       // Known before the run starts, so the run is told what it is (Sentinels.forRun).
       active.claude = { stepId: step.id, channel, brief };
+      // On the run from now, not from the step's end: what its agent causes while it works is the run's
+      // too (the loop guard), and so is its chat (the run's page and the phone show it live).
+      live.step({ channel });
       const requestId = claude.ask(prompt, channel, prompt);
       if (!requestId) return { kind: 'failed', why: 'your agent couldn’t be asked there', channel };
       active.claude.requestId = requestId;

@@ -1,11 +1,13 @@
 import { type ChildProcess, spawn } from 'node:child_process';
-import { accessSync, constants, realpathSync } from 'node:fs';
+import { accessSync, constants, existsSync, realpathSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import type { RunProcess } from '../../types.js';
 import { endProcess, keepLines, niceForWorktree } from '../claude/claude-process.js';
 import { type FolderReader, isMiseBinary, miseWhich, nodeGlobalBinDirs } from '../version-managers.js';
 import { CodexRpc } from './rpc.js';
+import type { SignInEnv } from '../types.js';
+import { onSignIn } from '../routing-env.js';
 import { THIS_COMPUTER } from '../../../shared/assistant.js';
 
 /** `codex app-server` for one run (or one side call): its JSON-RPC and its process. */
@@ -14,6 +16,8 @@ export interface CodexConnection {
   readonly proc: RunProcess;
   /** Its last stderr lines, for a failure's details. */
   readonly stderr: () => readonly string[];
+  /** On another subscription: the environment it would have had on your first one, and the one it has (command-env.ts). */
+  readonly moved?: { readonly from: Readonly<Record<string, string | undefined>>; readonly to: Readonly<Record<string, string | undefined>> };
 }
 
 export interface ConnectOptions {
@@ -28,6 +32,44 @@ export interface ConnectOptions {
 
 /** How a Codex run reaches its app-server: spawn it (tests hand a scripted one instead). */
 export type CodexConnect = (opts: ConnectOptions) => Promise<CodexConnection>;
+
+/**
+ * The same, on another subscription of yours (RuntimeOptions.signInEnv): no app-server gets a
+ * variable that signs in or routes your first one (routing-env.ts). Its folder's arguments go before
+ * yours; the ones that keep its login at OpenAI go after, so nothing else wins.
+ */
+export const connectOn = (connect: CodexConnect, signInEnv: SignInEnv | undefined): CodexConnect => {
+  if (!signInEnv) return connect;
+  return async (opts) => {
+    const its = signInEnv();
+    const from = opts.env ?? process.env;
+    const to = onSignIn('codex', from, its);
+    const conn = await connect({ ...opts, env: to, args: [...homeArgs(its), ...(opts.args ?? []), ...AT_OPENAI] });
+    return { ...conn, moved: { from, to } };
+  };
+};
+
+/**
+ * Your config.toml is shared, and may send Codex to a gateway or to a provider of your own: that is
+ * your first sign-in's. Another subscription's login only ever goes to OpenAI (an empty value reads
+ * as not set; none is TOML, which Codex takes as the text it is).
+ */
+export const OPENAI_PROVIDER = 'openai';
+export const AT_OPENAI = [`model_provider=${OPENAI_PROVIDER}`, 'openai_base_url=', 'chatgpt_base_url=https://chatgpt.com/backend-api/', 'forced_chatgpt_workspace_id='].flatMap((setting) => ['-c', setting]);
+
+/** The marketplaces the Codex app puts in your home itself. */
+const BUNDLED_MARKETPLACES = ['openai-bundled', 'openai-bundled-alpha'];
+
+/**
+ * What Codex needs told on a home that isn't yours: your config says where the Codex app's plugins
+ * are, and Codex takes those names only from under its own (real) home, so they'd be left out.
+ * The value is no TOML, which Codex reads as the plain text it is: nothing to quote.
+ */
+export function homeArgs(env: Readonly<Record<string, string | undefined>>): string[] {
+  if (!env.CODEX_HOME) return [];
+  const bundled = path.join(realPathOf(env.CODEX_HOME), '.tmp', 'bundled-marketplaces');
+  return BUNDLED_MARKETPLACES.filter((name) => existsSync(path.join(bundled, name))).flatMap((name) => ['-c', `marketplaces.${name}.source=${path.join(bundled, name)}`]);
+}
 
 const STDERR_KEEP = 40;
 const INIT_TIMEOUT_MS = 20_000;

@@ -8,7 +8,7 @@ describe('the merge checks', () => {
   it('lets a clean merge go, naming how many commits', () => {
     const r = reviewMerge(ready);
     expect(r.canMerge).toBe(true);
-    expect(r.confirm).toBe('Merge 2 Commits');
+    expect(r.confirm).toBe('Squash and Merge');
     expect(r.checks.map((c) => [c.id, c.tone])).toEqual([
       ['conflicts', 'ok'],
       ['folder', 'ok'],

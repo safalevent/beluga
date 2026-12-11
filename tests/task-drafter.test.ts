@@ -95,7 +95,7 @@ describe('board.create with a description', () => {
     const issue = work.createDescribed({ projectId: 'api', status: 'in_progress', labels: ['api'] }, 'please cache the exchange rates\nthey are slow');
     expect(issue).toMatchObject({ title: 'please cache the exchange rates', status: 'in_progress', drafting: true });
     // It picks from the project's set: the built-in labels (and the project's own).
-    expect(asked[0]![1]).toEqual({ project: 'bob-api', labels: ['bug', 'important', 'feature', 'design', 'docs', 'chore'] });
+    expect(asked[0]![1]).toEqual({ project: 'bob-api', projectId: 'api', labels: ['bug', 'important', 'feature', 'design', 'docs', 'chore'] });
     finish({ title: 'Cache the exchange rates', goal: 'Fetch once an hour.', acceptance: ['Rates at most an hour old'], labels: ['feature', 'made-up'], priority: 'high' });
     await settle();
     const done = board.need(issue.id);

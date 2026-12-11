@@ -4,11 +4,13 @@ import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { CLAUDE_SIGN_IN, claudeStatus, readAuthStatus, signedInWithoutBinary } from '../src/agent/runtime/claude/status.js';
 import { runtimeStatuses } from '../src/agent/runtime/registry.js';
-import { CODEX_MISSING, CODEX_SIGN_IN } from '../src/agent/runtime/codex/status.js';
+import { CODEX_MISSING, CODEX_SIGN_IN, codexStatus } from '../src/agent/runtime/codex/status.js';
 import type { RuntimeStatus } from '../src/agent/runtime/types.js';
 import { Store, initialState } from '../src/core/store.js';
 import { Workbench, withRuntimeStatus } from '../src/core/workbench.js';
 import type { WorkspaceController } from '../src/core/workspace-controller.js';
+import type { Session } from '../src/core/session.js';
+import { HANDLERS } from '../src/ipc/handlers.js';
 import { type RuntimeChoice, runtimeChoices } from '../src/shared/agent-runtimes.js';
 import { agentRows, awaitingAgent, pickDefault } from '../packages/mac/src/onboarding/agent-setup.js';
 import { STEPS, groupOf, inTour, stepBy } from '../packages/mac/src/onboarding/onboarding-model.js';
@@ -142,6 +144,11 @@ describe('the runtimes as the pickers have them', () => {
   it('Sign In on Windows opens a .cmd the console runs, not a macOS .command (#692)', async () => {
     const { wb, opened } = signInBench('win32');
     expect(await wb.agentSignIn('codex')).toBe(true);
+    // Two subscriptions signed in one after the other: each its own script, or one would sign in to the other's folder.
+    await wb.agentSignIn('codex', { name: 'codex-sub-1', env: { CODEX_HOME: '/1' } });
+    await wb.agentSignIn('codex', { name: 'codex-sub-2', env: { CODEX_HOME: '/2' } });
+    expect(new Set(opened).size).toBe(3);
+    opened.splice(1);
     expect(opened[0]).toMatch(/beluga-sign-in-codex\.cmd$/);
     const script = readFileSync(opened[0]!, 'utf8');
     expect(script).toContain('call C:\\Users\\me\\AppData\\Roaming\\npm\\codex.cmd login\r\n');
@@ -232,5 +239,32 @@ describe("onboarding's Your agents step", () => {
     expect(awaitingAgent(agentRows(choices(), true))).toBe(false);
     // Not asked yet: the first look is already on its way.
     expect(awaitingAgent(agentRows(choices({ codex: { available: false } }), false))).toBe(false);
+  });
+});
+
+describe('Sign In in Your agents', () => {
+  it('signs in the subscription whose status is shown: the default one', async () => {
+    const opened: string[] = [];
+    let chosen = 'sub-aaaaaaaa';
+    const session = {
+      subscriptions: { chosen: () => chosen, signIn: async (runtime: string, id: string) => (opened.push(`${runtime} ${id}`), true) },
+      workbench: { agentSignIn: async (runtime: string) => (opened.push(runtime), true) },
+    } as unknown as Session;
+    await HANDLERS['workbench.agentSignIn'](session, 'codex');
+    chosen = 'main';
+    await HANDLERS['workbench.agentSignIn'](session, 'codex');
+    await HANDLERS['workbench.agentSignIn'](session, 'opencode');
+    expect(opened).toEqual(['codex sub-aaaaaaaa', 'codex', 'opencode']);
+  });
+
+  it('and what it says to do is never a command that would sign in your first one', async () => {
+    const env = () => ({ CODEX_HOME: '/its' });
+    const codex = await codexStatus({ connect: async () => ({ rpc: { request: async () => ({ account: null, requiresOpenaiAuth: true }) }, proc: { kill: async () => undefined } }) as never, signInEnv: env });
+    const claude = await claudeStatus({ bin: '/bin/claude', run: async () => ({ code: 0, stdout: '{"loggedIn":false}' }), signInEnv: env });
+    for (const status of [codex, claude]) {
+      expect(status.state).toBe('signed_out');
+      expect(status.fix).toContain('Subscriptions');
+      expect(status.fix).not.toMatch(/login/);
+    }
   });
 });

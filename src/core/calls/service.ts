@@ -3,6 +3,7 @@ import { z } from 'zod';
 import type { Mesh } from '../../net/mesh/mesh.js';
 import { dmConversation, groupConversation } from '../../net/mesh/views.js';
 import { type CallPersonView, type CallView, type CallsView, GONE_MS, HEARTBEAT_MS, type MissedCallView, RING_CONFIRM_MS, RING_MS, SIGNAL_MAX, keeps } from '../../shared/calls.js';
+import { CallBridge, PACKET_MAX, bridgeKey } from './bridge.js';
 
 /**
  * Calls in your conversations with friends (BLG-706). The daemon doesn't carry any media: it rings,
@@ -34,6 +35,8 @@ export const CallFrame = z.discriminatedUnion('k', [
   z.object({ k: z.literal('sig'), call: callId, g: groupId.optional(), d: z.string().max(SIGNAL_MAX) }),
   /** What someone said in a call, written down on their own Mac (BLG-715): sent to the others who were in it, as they leave. */
   z.object({ k: z.literal('notes'), call: callId, g: groupId.optional(), startedAt: z.number().int().min(0), phrases: NotePhrases }),
+  /** One packet of a line going through the friends' link (BLG-1237, bridge.ts), base64. Macs before it ignore this. */
+  z.object({ k: z.literal('pkt'), call: callId, g: groupId.optional(), d: z.string().min(1).max(Math.ceil(PACKET_MAX / 3) * 4) }),
 ]);
 export type CallFrame = z.infer<typeof CallFrame>;
 
@@ -67,6 +70,8 @@ interface Call {
 
 /** Call frames one person may send a second (setup is a burst of candidates; more is a flood). */
 const FRAMES_PER_SECOND = 60;
+/** Bytes of line packets one person may send a second through the link (a shared screen is about 600 KB/s). */
+const PACKET_BYTES_PER_SECOND = 1_500_000;
 /** How far ahead of this Mac's clock a "joined at" may say (clocks differ a little, not by days). */
 const CLOCK_SLACK_MS = 60_000;
 
@@ -88,6 +93,10 @@ export interface CallLinks {
   groupOf(conversation: string): string | undefined;
   /** Their Beluga says when a ring arrives (`rang`, BLG-1207). None: nobody is expected to. */
   confirmsRing?(peerId: string): boolean;
+  /** Their Beluga takes a line's packets through the link (`pkt`, BLG-1237). None: assume it does. */
+  bridges?(peerId: string): boolean;
+  /** Bytes waiting to go to them on the link now. */
+  backlog?(peerId: string): number;
   onCall(fn: (from: string, payload: unknown) => void): () => void;
   /** People or conversations changed (someone left a group, the room). */
   onChange(fn: () => void): () => void;
@@ -107,6 +116,8 @@ export function meshLinks(mesh: Mesh): CallLinks {
     conversationOf: (from, g) => (g ? groupConversation(g) : dmConversation(from)),
     groupOf: (c) => (c.startsWith('group:') ? c.slice(6) : undefined),
     confirmsRing: (p) => mesh.belugaOf(p)?.can.includes('call.rang') === true,
+    bridges: (p) => mesh.belugaOf(p)?.can.includes('call.bridge') === true,
+    backlog: (p) => mesh.backlogOf(p),
     onCall: (fn) => {
       mesh.on('call', fn);
       return () => void mesh.off('call', fn);
@@ -159,8 +170,18 @@ export class CallService {
   private readonly offs: Array<() => void> = [];
   private readonly frames = new Map<string, { second: number; count: number }>();
   private readonly past = new Map<string, PastCall>();
+  private readonly packets = new Map<string, { second: number; bytes: number }>();
+  private readonly bridge: CallBridge;
 
   constructor(private readonly host: CallHost) {
+    this.bridge = new CallBridge({
+      send: (id, peerId, packet) => {
+        const call = [...this.calls.values()].find((c) => c.id === id);
+        return call?.me !== undefined && this.send(peerId, call, { k: 'pkt', call: id, d: packet.toString('base64') });
+      },
+      backlog: (peerId) => host.links.backlog?.(peerId) ?? 0,
+      now: () => this.now(),
+    });
     const onCall = (from: string, p: unknown): void => this.receive(from, p);
     const onChange = (): void => this.prune();
     this.offs.push(host.links.onCall(onCall), host.links.onChange(onChange));
@@ -176,6 +197,7 @@ export class CallService {
 
   stop(): void {
     for (const c of this.calls.values()) if (c.me) this.broadcast(c, { k: 'bye', call: c.id });
+    this.bridge.closeAll();
     this.calls.clear();
     clearInterval(this.timer);
     for (const off of this.offs) off();
@@ -266,6 +288,16 @@ export class CallService {
     return this.send(to, call, { k: 'sig', call: call.id, d: data });
   }
 
+  /**
+   * The port on 127.0.0.1 your window adds to its line to this person, as the path of last resort
+   * through the friends' link (BLG-1237, bridge.ts); null when their Beluga can't take it.
+   */
+  async bridgeTo(conversation: string, peerId: string): Promise<number | null> {
+    const call = this.need(conversation);
+    if (!call.me || !call.people.has(peerId) || this.host.links.bridges?.(peerId) === false) return null;
+    return this.bridge.open(call.id, peerId).catch(() => null);
+  }
+
   list(): CallsView {
     return Object.fromEntries([...this.calls.values()].map((c) => [c.conversation, this.view(c)]));
   }
@@ -277,6 +309,7 @@ export class CallService {
     if (!parsed.success) return;
     const now = this.now();
     if (parsed.data.k === 'notes') return this.receiveNotes(from, parsed.data);
+    if (parsed.data.k === 'pkt') return this.receivePacket(from, parsed.data, now);
     if (this.flooding(from, now)) return;
     const f = parsed.data.k === 'ring' || parsed.data.k === 'here' ? { ...parsed.data, state: { ...parsed.data.state, joinedAt: Math.min(parsed.data.state.joinedAt, now + CLOCK_SLACK_MS) } } : parsed.data;
     const conversation = this.host.links.conversationOf(from, f.g);
@@ -389,7 +422,15 @@ export class CallService {
       if (call.me) this.sayHere(call);
       if (this.endIfEmpty(call)) changed = true;
     }
+    this.keepBridges();
     if (changed) this.publish();
+  }
+
+  /** Lines through the link stay open only for people in a call you're in. */
+  private keepBridges(): void {
+    const wanted = new Set<string>();
+    for (const call of this.calls.values()) if (call.me) for (const peerId of call.people.keys()) wanted.add(bridgeKey(call.id, peerId));
+    this.bridge.keepOnly(wanted);
   }
 
   /** You, as the others in these calls know you. */
@@ -413,6 +454,21 @@ export class CallService {
       if (this.host.links.sendCall(peerId, { k: 'notes', call: id, startedAt: call.startedAt, phrases, ...(g ? { g } : {}) })) sent++;
     }
     return sent;
+  }
+
+  /** A packet of your line to them, through the link: only for a call you're both in, within their share. */
+  private receivePacket(from: string, f: Extract<CallFrame, { k: 'pkt' }>, now: number): void {
+    const conversation = this.host.links.conversationOf(from, f.g);
+    const call = this.calls.get(conversation);
+    if (call?.id !== f.call || !call.me || !call.people.has(from) || !this.host.links.shares(conversation, from)) return;
+    const packet = Buffer.from(f.d, 'base64');
+    const second = Math.floor(now / 1000);
+    const was = this.packets.get(from);
+    const bytes = (was?.second === second ? was.bytes : 0) + packet.length;
+    this.packets.set(from, { second, bytes });
+    if (this.packets.size > 500) this.packets.clear();
+    if (bytes > PACKET_BYTES_PER_SECOND) return;
+    this.bridge.deliver(call.id, from, packet);
   }
 
   private receiveNotes(from: string, f: Extract<CallFrame, { k: 'notes' }>): void {

@@ -8,6 +8,7 @@ import { type PlanBranches } from './plans/move.js';
 import { dropBranches, sendBranches, takeBranches } from './plans/move-git.js';
 import { liveFrom } from './plans/progress.js';
 import type { LogItem, Store } from './store.js';
+import { familyHolds } from './threads/family.js';
 import type { WorkspaceController } from './workspace-controller.js';
 
 /**
@@ -87,7 +88,7 @@ export class WorktreeMover {
   /** Packed to go: its branch sent where the other side can fetch it, its conversation. Changes not committed are committed only with `commit`. */
   async packOut(id: string, opts: { readonly commit?: boolean; readonly to: string }): Promise<{ readonly token: string; readonly chunks: number }> {
     const ws = this.need(id);
-    if (this.busy(id)) throw new Error(`Its agent is at work: let it finish its turn, then continue it on ${opts.to}`);
+    if (this.busy(id)) throw new Error(`Its agent, or a thread of it, is at work: let it finish its turn, then continue it on ${opts.to}`);
     const plastic = ws.plasticTask ? this.deps.controller.manager.cm : undefined;
     if (plastic && !shareableBranch(ws.branch!)) throw new Error(branchWithSpace(ws.branch!));
     const c = await this.check(id);
@@ -158,7 +159,8 @@ export class WorktreeMover {
 
   private busy(id: string): boolean {
     const live = liveFrom(this.deps.store.getState());
-    return live.busy(`${WS}${id}`) || live.asking(`${WS}${id}`);
+    // Its threads are archived with it here, so one at work holds it too.
+    return live.busy(`${WS}${id}`) || live.asking(`${WS}${id}`) || familyHolds(this.deps.store.getState(), id);
   }
 
   private history(id: string): LogItem[] {

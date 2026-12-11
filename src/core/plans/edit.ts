@@ -31,7 +31,7 @@ export interface TaskInput {
   readonly labels?: readonly string[];
   readonly touches?: readonly string[];
   readonly assignee?: 'claude' | 'me';
-  /** The project it runs in (an id; the tools resolve names), when not the plan's own. null: back to the plan's. */
+  /** The project it runs in (an id; the tools resolve names). Left out, it keeps the one it has, else takes the plan's default one; null: the default one. */
   readonly project?: string | null;
   /** A task for you: what you're asked when it's ready (see PlanDecision). */
   readonly decision?: PlanDecision;
@@ -185,7 +185,8 @@ function decisionsOf(input: readonly DecisionInput[]): Decided[] {
   return list;
 }
 
-function task(input: TaskInput, id: string, keep?: PlanTask): PlanTask {
+/** `keep`: the task as it was; `project`: the plan's default one, for a task that names none. */
+function task(input: TaskInput, id: string, keep?: PlanTask, project?: string): PlanTask {
   const title = oneLine(input.title ?? '', MAX_TITLE);
   if (!title) throw new PlanError('Every task needs a title');
   const priority = input.priority && PRIORITIES.includes(input.priority) ? input.priority : undefined;
@@ -195,6 +196,7 @@ function task(input: TaskInput, id: string, keep?: PlanTask): PlanTask {
   const goal = block(input.goal, MAX_GOAL);
   const context = block(input.context, MAX_CONTEXT);
   const decision = input.assignee === 'me' ? decisionOf(input.decision) : undefined;
+  const runsIn = (input.project === undefined ? keep?.project : input.project) || project;
   return {
     id,
     title,
@@ -208,7 +210,7 @@ function task(input: TaskInput, id: string, keep?: PlanTask): PlanTask {
     ...(labels.length ? { labels } : {}),
     ...(touches.length ? { touches } : {}),
     ...(input.assignee === 'me' ? { assignee: 'me' as const } : {}),
-    ...(input.project ? { project: oneLine(input.project, 200) } : {}),
+    ...(runsIn ? { project: oneLine(runsIn, 200) } : {}),
     ...(decision ? { decision } : {}),
     ...((input.issueId ?? keep?.issueId) ? { issueId: (input.issueId ?? keep?.issueId)! } : {}),
   };
@@ -231,9 +233,10 @@ function milestone(input: MilestoneInput, id: string, tasks: readonly PlanTask[]
 
 /**
  * A whole plan from Claude: ids made where missing (from titles), and tasks Claude named before
- * keep the board task they have (`previous`: the plan as it was, approved or drafted).
+ * keep the board task and the project they have (`previous`: the plan as it was, approved or drafted).
+ * `project`: the one a new task that names none runs in (none: it has none yet).
  */
-export function normalizeBody(input: BodyInput, previous?: readonly (PlanBody | undefined)[]): PlanBody {
+export function normalizeBody(input: BodyInput, previous?: readonly (PlanBody | undefined)[], project?: string): PlanBody {
   const title = oneLine(input.title ?? '', MAX_TITLE);
   if (!title) throw new PlanError('The plan needs a title');
   const known = new Map<string, PlanTask>();
@@ -249,7 +252,7 @@ export function normalizeBody(input: BodyInput, previous?: readonly (PlanBody | 
     const tasks = (m.tasks ?? []).map((t) => {
       const tid = newId(t.id, t.title, taskIds, 'task', (x) => held.get(`t:${x}`));
       held.set(`t:${tid}`, `“${oneLine(t.title ?? '', 120)}”, in milestone “${oneLine(m.title ?? '', 120)}”`);
-      return task(t, tid, known.get(tid));
+      return task(t, tid, known.get(tid), project);
     });
     return milestone(m, id, tasks);
   });
@@ -259,14 +262,14 @@ export function normalizeBody(input: BodyInput, previous?: readonly (PlanBody | 
   return checkBody({ title, goal, milestones, ...(decisions.length ? { decisions } : {}) });
 }
 
-/** Changes, one after another; the result is checked as a whole. */
-export function applyOps(body: PlanBody, ops: readonly PlanOp[]): PlanBody {
+/** Changes, one after another; the result is checked as a whole. `project`: as in normalizeBody. */
+export function applyOps(body: PlanBody, ops: readonly PlanOp[], project?: string): PlanBody {
   let next = body;
-  for (const op of ops) next = applyOp(next, op);
+  for (const op of ops) next = applyOp(next, op, project);
   return checkBody(next);
 }
 
-function applyOp(body: PlanBody, op: PlanOp): PlanBody {
+function applyOp(body: PlanBody, op: PlanOp, project: string | undefined): PlanBody {
   const milestoneIds = new Set(body.milestones.map((m) => m.id));
   const taskIds = new Set(allTasks(body).map((t) => t.task.id));
   const needMilestone = (id: string): PlanMilestone => {
@@ -291,7 +294,7 @@ function applyOp(body: PlanBody, op: PlanOp): PlanBody {
     }
     case 'add_milestone': {
       const id = newId(op.milestone.id, op.milestone.title, milestoneIds, 'milestone', milestoneHolder(body));
-      const tasks = (op.milestone.tasks ?? []).map((t) => task(t, newId(t.id, t.title, taskIds, 'task', taskHolder(body))));
+      const tasks = (op.milestone.tasks ?? []).map((t) => task(t, newId(t.id, t.title, taskIds, 'task', taskHolder(body)), undefined, project));
       const made = milestone(op.milestone, id, tasks);
       const at = op.after ? body.milestones.findIndex((m) => m.id === op.after) : -2;
       if (op.after && at < 0) needMilestone(op.after);
@@ -322,7 +325,7 @@ function applyOp(body: PlanBody, op: PlanOp): PlanBody {
     }
     case 'add_task': {
       const m = needMilestone(op.milestone);
-      const made = task(op.task, newId(op.task.id, op.task.title, taskIds, 'task', taskHolder(body)));
+      const made = task(op.task, newId(op.task.id, op.task.title, taskIds, 'task', taskHolder(body)), undefined, project);
       const at = op.after ? m.tasks.findIndex((t) => t.id === op.after) : -1;
       const tasks = [...m.tasks];
       tasks.splice(at >= 0 ? at + 1 : tasks.length, 0, made);
@@ -343,11 +346,11 @@ function applyOp(body: PlanBody, op: PlanOp): PlanBody {
         ...((p.labels ?? t.labels) ? { labels: (p.labels ?? t.labels)! } : {}),
         ...((p.touches ?? t.touches) ? { touches: (p.touches ?? t.touches)! } : {}),
         ...((p.assignee ?? t.assignee) ? { assignee: (p.assignee ?? t.assignee)! } : {}),
-        ...(p.project === null ? {} : (p.project ?? t.project) ? { project: (p.project ?? t.project)! } : {}),
+        ...(p.project !== undefined ? { project: p.project } : {}),
         ...((p.decision ?? t.decision) ? { decision: (p.decision ?? t.decision)! } : {}),
         ...(p.issueId ? { issueId: p.issueId } : {}),
       };
-      return mapTasks((x) => (x.id === t.id ? task(merged, t.id, t) : x));
+      return mapTasks((x) => (x.id === t.id ? task(merged, t.id, t, p.project === null ? project : undefined) : x));
     }
     case 'remove_task': {
       needTask(op.id);

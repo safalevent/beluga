@@ -67,8 +67,8 @@ export function PlanChat({
   channel: string;
   draft: boolean;
   drafting: boolean;
-  /** The plan's project: its tasks are what "@" offers first. */
-  project?: string;
+  /** A project the plan works in: its tasks are what "@" offers first. */
+  project?: string | undefined;
   onClose: () => void;
 }) {
   const api = useApi();

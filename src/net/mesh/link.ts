@@ -108,6 +108,11 @@ export class MeshLink extends EventEmitter<LinkEvents> {
     this.socket.send(text);
   }
 
+  /** Bytes waiting to go out now (a call's packets through the link are dropped past a limit, BLG-1237). */
+  backlogBytes(): number {
+    return this.socket.backlog?.().bytes ?? 0;
+  }
+
   /**
    * How the link is doing (BLG-1207): what waits to go out, the round trip, and what was sent since
    * the last time this was asked, by kind of frame (most first). Pongs only say the other side is

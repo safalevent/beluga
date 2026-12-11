@@ -508,6 +508,8 @@ export interface Run {
   readonly putAway?: true;
   /** You deleted its conversations (BLG-577): put away too, and its page says you did. */
   readonly chatDeleted?: true;
+  /** You asked to delete it, and a conversation of it has threads: those were archived, and the run stays. */
+  readonly chatArchived?: true;
 }
 
 /** A run in the index and the state: no outputs, no trigger payload. */

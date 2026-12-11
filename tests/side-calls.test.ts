@@ -42,6 +42,12 @@ describe('side calls on any runtime (a fake one here)', () => {
     ]);
   });
 
+  it('names a worktree by your rule, and still keeps only a valid name (BLG-1230)', async () => {
+    const { asked, calls } = fakeRuntime(() => 'feat: Login Redirect');
+    expect(await calls.nameTask('please fix the login redirect', 'Start with feat or fix')).toBe('feat-login-redirect');
+    expect(asked[0]?.system).toContain('Start with feat or fix');
+  });
+
   it('falls back to the local name when the runtime fails', async () => {
     const { calls } = fakeRuntime(() => new CompletionError('failed'));
     expect(await calls.nameTask('please fix the login redirect')).toBe('fix-login-redirect');

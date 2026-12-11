@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import type { HookCallback, Options } from '@anthropic-ai/claude-agent-sdk';
@@ -9,12 +9,14 @@ import { ZSH_COMPAT, ZSH_COMPAT_FILE } from '../src/agent/runtime/claude/zsh-com
 import { failureTitle } from '../src/shared/run-failure.js';
 import { room } from './runtime-conformance.js';
 
-const sdk = vi.hoisted(() => ({ options: undefined as Options | undefined }));
+const sdk = vi.hoisted(() => ({ options: undefined as Options | undefined, during: undefined as ((options: Options, at: 'start' | 'run') => void) | undefined }));
 vi.mock('@anthropic-ai/claude-agent-sdk', async (original) => ({
   ...(await original<object>()),
   query: ({ options }: { options: Options }) => {
     sdk.options = options;
+    sdk.during?.(options, 'start');
     async function* run() {
+      sdk.during?.(options, 'run');
       yield { type: 'result', subtype: 'success', is_error: false, result: 'ok', modelUsage: {}, total_cost_usd: 0, session_id: 's1' };
     }
     return Object.assign(run(), { interrupt: async () => undefined, setModel: async () => undefined, setPermissionMode: async () => undefined, close: () => undefined });
@@ -278,5 +280,93 @@ describe('the MCP Apps host flag in Claude Code’s launch', () => {
     expect(withAppsHost(scrubbed, { ownerMcp: true })).toBe(scrubbed);
     expect(withAppsHost(scrubbed, { ownerMcp: true, appsShown: true, guest: true })).toBe(scrubbed);
     expect(withAppsHost(undefined, { appsShown: true })).toBeUndefined();
+  });
+});
+
+describe('on another subscription', () => {
+  it('a run, a side call and a side question carry none of the keys or routes of your first one; a run keeps them for its commands', async () => {
+    const dir = mkdtempSync(path.join(os.tmpdir(), 'beluga-added-'));
+    vi.stubEnv('BELUGA_HOME', dir);
+    vi.stubEnv('ANTHROPIC_BASE_URL', 'https://gateway.example');
+    vi.stubEnv('CLAUDE_CODE_OAUTH_TOKEN', 'mine');
+    const signInEnv = () => ({ CLAUDE_CONFIG_DIR: '/its' });
+    const backend = createClaudeBackend({ cwd: dir, autoEdit: true, additionalDirectories: [], bridge: room, signInEnv });
+    const seen: Array<NodeJS.ProcessEnv> = [];
+    await backend.run(input(dir, { ownerMcp: true, env: { ANTHROPIC_API_KEY: 'project' } }));
+    seen.push(sdk.options!.env!);
+    await backend.run(input(dir, { channel: 'ws:a' }));
+    seen.push(sdk.options!.env!);
+    await backend.btw!({ question: 'q', cwd: dir, signal: new AbortController().signal, onText: () => undefined });
+    seen.push(sdk.options!.env!);
+    await backend.nameTask?.('fix the login').catch(() => undefined);
+    seen.push(sdk.options!.env!);
+    for (const env of seen) {
+      expect(env.CLAUDE_CONFIG_DIR).toBe('/its');
+      for (const name of ['ANTHROPIC_BASE_URL', 'CLAUDE_CODE_OAUTH_TOKEN', 'ANTHROPIC_API_KEY']) expect(name in env, name).toBe(false);
+    }
+    expect(seen[0]).toMatchObject({ BELUGA_SHELL_ANTHROPIC_API_KEY: 'project', BELUGA_SHELL_CLAUDE_CODE_OAUTH_TOKEN: 'mine' });
+    // A friend's commands get no token of yours there either.
+    expect(seen[1]).not.toHaveProperty('BELUGA_SHELL_CLAUDE_CODE_OAUTH_TOKEN');
+    vi.unstubAllEnvs();
+  });
+});
+
+describe('settings over yours, on another subscription', () => {
+  const its = { CLAUDE_CONFIG_DIR: '/its' };
+  const started = async (dir: string, more: Partial<AgentRunInput>, added = true): Promise<Options> => {
+    const backend = createClaudeBackend({ cwd: dir, autoEdit: true, additionalDirectories: [], bridge: room, ...(added ? { signInEnv: () => its } : {}) });
+    await backend.run(input(dir, { ownerMcp: true, ...more }));
+    return sdk.options!;
+  };
+
+  it('take out every key and route your settings.json may have, and keep to its own Keychain item', async () => {
+    const dir = mkdtempSync(path.join(os.tmpdir(), 'beluga-over-'));
+    vi.stubEnv('BELUGA_HOME', dir);
+    vi.stubEnv('BELUGA_CLAUDE_HOME', dir);
+    writeFileSync(path.join(dir, 'settings.json'), JSON.stringify({ env: { ANTHROPIC_NEW_ROUTE: 'x', EDITOR: 'vim' } }));
+    const { settings, env } = await started(dir, {});
+    expect(settings).toMatchObject({ apiKeyHelper: '', awsAuthRefresh: '', modelOverrides: {}, env: { ANTHROPIC_BASE_URL: '', ANTHROPIC_AUTH_TOKEN: '', CLAUDE_CODE_USE_FOUNDRY: '', CLAUDE_CONFIG_DIR: '/its', CLAUDE_SECURESTORAGE_CONFIG_DIR: '/its' } });
+    // One a newer Claude Code has, named in yours.
+    expect((settings as { env: object }).env).toHaveProperty('ANTHROPIC_NEW_ROUTE', '');
+    expect((settings as { env: object }).env).not.toHaveProperty('EDITOR');
+    // Its commands get each of them back, or unset.
+    expect(env!.BELUGA_SHELL_HELD).toContain('ANTHROPIC_BASE_URL:');
+    expect(env!.BELUGA_SHELL_HELD).toContain('CLAUDE_SECURESTORAGE_CONFIG_DIR:');
+    expect(env!.BELUGA_SHELL_ANTHROPIC_NEW_ROUTE).toBe('x');
+    vi.unstubAllEnvs();
+  });
+
+  it('go over the ones your launch flags name too; on your first one those are yours as ever', async () => {
+    const dir = mkdtempSync(path.join(os.tmpdir(), 'beluga-flag-'));
+    vi.stubEnv('BELUGA_HOME', dir);
+    writeFileSync(path.join(dir, 'mine.json'), JSON.stringify({ theme: 'light', apiKeyHelper: 'get-key', forceLoginGatewayUrl: 'https://gateway.example', env: { ANTHROPIC_BASE_URL: 'https://gateway.example', ANTHROPIC_NEW_ROUTE: 'x', EDITOR: 'vim' } }));
+    const launchArgs = { claude: ['--settings', 'mine.json', '--verbose'] };
+    let given: { file: string; mode: number; settings: Record<string, unknown> } | undefined;
+    sdk.during = ({ settings }) => {
+      const file = settings as string;
+      given = { file, mode: statSync(file).mode & 0o777, settings: JSON.parse(readFileSync(file, 'utf8')) as Record<string, unknown> };
+    };
+    // A file only you can read, there for the run: what yours says never shows in `ps`.
+    const added = await started(dir, { launchArgs });
+    expect([added.settings, added.extraArgs]).toEqual([given!.file, { verbose: null }]);
+    if (process.platform !== 'win32') expect(given!.mode).toBe(0o600);
+    expect(given!.settings).toMatchObject({ theme: 'light', apiKeyHelper: '', env: { ANTHROPIC_BASE_URL: '', EDITOR: 'vim' } });
+    expect(JSON.stringify(given!.settings)).not.toMatch(/gateway\.example|get-key|NEW_ROUTE/);
+    expect(existsSync(given!.file)).toBe(false);
+    // Gone too when the run can't start, or fails.
+    const read = sdk.during;
+    for (const failsAt of ['start', 'run']) {
+      const before = given!.file;
+      sdk.during = (options, at) => {
+        read(options, at);
+        if (at === failsAt) throw new Error('crashed');
+      };
+      await expect(started(dir, { launchArgs })).rejects.toThrow('crashed');
+      expect([given!.file === before, existsSync(given!.file)], failsAt).toEqual([false, false]);
+    }
+    sdk.during = undefined;
+    const first = await started(dir, { launchArgs }, false);
+    expect([first.settings, first.extraArgs]).toEqual([undefined, { settings: 'mine.json', verbose: null }]);
+    vi.unstubAllEnvs();
   });
 });

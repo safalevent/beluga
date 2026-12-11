@@ -4,7 +4,7 @@ import { kv } from './kv';
 import { BareTransport } from './link/bare';
 import { ComputerLinks, type ComputerLinkState, type KeptComputers } from './link/computers';
 import { ComputerWork, type ComputerView } from './link/computer-work';
-import { type HiddenNeeds, isNeedHidden, needRoute, placeNeeds } from './link/needs';
+import { type HiddenNeeds, type ShownNeed, isNeedHidden, needAt, needRoute, placeNeeds } from './link/needs';
 import { type Call, calls } from './link/calls';
 import { DemoTransport } from './link/demo/transport';
 import { BACKGROUND_GRACE_MS, COMPANION_PIECE, COMPANION_PROTO, compatible, SINCE, MAX_UPLOAD_BYTES, isMacTopic, type MacFrame, type NeedsYou, type OutputView, type HomeView, type PhoneComputer, type PhoneOp, type Topic, viewSchema } from './link/protocol';
@@ -123,6 +123,8 @@ class Store {
   private deferred = new Map<string, { ref: string; variant: 'thumb' | 'full' | 'text'; more: boolean }>();
   private outbox: OutboxItem[] = kv.get<OutboxItem[]>('outbox') ?? [];
   private hidden: HiddenNeeds = new Map();
+  /** The question you went back to in a group, by need; none: where the group stands. */
+  private readonly askAt = new Map<string, number>();
   private latest = new Map<string, OutputView>();
   private toasts: Toast[] = [];
   private seq = 1;
@@ -962,6 +964,17 @@ class Store {
     this.emit('hidden');
   }
 
+  /** A need as its card shows it: at the question you went back to. */
+  shownNeed(n: NeedsYou): ShownNeed {
+    return needAt(n, this.askAt.get(n.id));
+  }
+  /** Go to a question of a group (`at`, see ShownNeed; undefined: where the group stands). Nothing is sent. */
+  goToQuestion(id: string, at: number | undefined): void {
+    if (at === undefined) this.askAt.delete(id);
+    else this.askAt.set(id, at);
+    this.emit('hidden');
+  }
+
   // ---- calls and the outbox
 
   /** Make a call; while your Mac is away it waits in the outbox (and resolves `undefined`). */
@@ -1046,6 +1059,8 @@ class Store {
 
   /** Answer a needs-you item: hide it now, show it again if the Mac says no. */
   async answer(item: NeedsYou, c: Call, done: string): Promise<void> {
+    // Answered where you went back to: on to where the group stands.
+    this.askAt.delete(item.id);
     this.hide(item.id, true, item.title);
     const on = needRoute(item.id)?.on;
     try {

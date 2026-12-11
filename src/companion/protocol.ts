@@ -9,7 +9,7 @@ import { z } from 'zod';
  * ignores what it doesn't know. A breaking change bumps the major, and the Mac keeps answering the
  * previous major for a release.
  */
-export const COMPANION_PROTO = { major: 1, minor: 63 } as const;
+export const COMPANION_PROTO = { major: 1, minor: 66 } as const;
 
 /**
  * What came in which minor, for a phone talking to an older Mac: it subscribes to a topic (and
@@ -121,8 +121,8 @@ export const COMPANION_PROTO = { major: 1, minor: 63 } as const;
  * (`plans.fixReview`). An older Mac leaves them out: Approve as before.
  * 1.47 (BLG-172): child threads: each chat's harness and parent in Work (`ConvSummary.harness` /
  * `parent`), a chat's family (`ConvView.threadFamily`, Stop with `threads.stop`), which thread a need
- * belongs to (`NeedsYou.thread`), and what archive and delete would take with them
- * (`BranchView.threads`, answered in `companion.branchStep`'s third argument). An older Mac leaves them
+ * belongs to (`NeedsYou.thread`), and what archive and delete take with them
+ * (`BranchView.threads`, acknowledged in `companion.branchStep`'s third argument). An older Mac leaves them
  * out: flat rows, no Threads sheet, no question. The phone sends the third argument only to a Mac with
  * SINCE.threads: an older Mac refuses an argument it doesn't know, so its children stay.
  * SINCE.threadAgents: a family also lists the chat's native sub-agents (`ThreadFamilyView.agents`),
@@ -163,13 +163,22 @@ export const COMPANION_PROTO = { major: 1, minor: 63 } as const;
  * 1.61: a plan's task says who works it (`PlanTaskView.agent`, `agentAtWork`), as the Mac's task
  * cards do: its worktree's agent once it's at work, else who will. An older Mac sends neither; an
  * older phone shows neither.
- * 1.62 (BLG-1185): a plan across projects: the project a task runs in when it isn't the plan's own
+ * 1.62 (BLG-1185): a plan across projects: the project a task runs in (until 1.66, when it wasn't the plan's own)
  * (`PlanTaskView.project`, its name only), and each project's pull request (`PlanView.prs`). An older
  * Mac sends neither; an older phone shows neither.
  * 1.63 (BLG-1191): whose agent is answering in a chat and what it's doing now, in a few words made
  * from its tool's name only (`ChatView.answering`). An older Mac leaves it out; an older phone drops it.
+ * 1.64: going back in a group of questions (`NeedsYou.group`): the ones you answered or skipped,
+ * each with your answer, to change until you send the group. An older phone takes them one by one
+ * and sends; an older Mac leaves it out: no Back.
+ * 1.65 (BLG-416): a chat's own plans (the chatPlans pref): `plans.close`, `plans.ofHome` (the chat's
+ * plans, newest first), `ConvView.plan.earlier`, how many earlier plans the chat has, and a closed
+ * plan's `PlanView.closedAt` (its state reads `closed`). An older Mac sends none and refuses both methods.
+ * 1.66: a plan has no project of its own: in one across projects every task says where it runs, and a
+ * draft's task with no project yet says that (`PlanTaskView.noProject`). An older Mac leaves it out; an
+ * older phone drops it, and the Mac still says no when you approve such a draft.
  */
-export const SINCE = { tasks: 4, openOnMac: 4, icon: 4, merge: 4, draftTask: 4, viewFetch: 4, assistant: 5, askModes: 5, files: 7, terminal: 7, branchSteps: 8, subAgent: 10, gone: 11, worktreePhotos: 12, keepAwake: 13, awayBeat: 13, macChats: 14, voice: 16, control: 17, video: 18, proof: 19, sentinel: 21, dashboard: 22, sentinelChat: 23, severalTasks: 24, documents: 25, widgets: 26, forget: 27, dismiss: 27, editPrompt: 28, docRefs: 29, keptData: 29, chatEdits: 30, agentPicker: 32, providers: 33, dialogues: 34, workAgents: 35, terminalView: 36, reactions: 41, cancelSteer: 43, triage: 44, draftReview: 45, threads: 47, threadAgents: 47, seen: 48, computers: 49, externalAgents: 50, chatLinks: 51, chatOrigin: 52, queuedOrigin: 53, telemetry: 54, sharedMark: 55, chatSchedules: 57, autopilot: 58, planRoles: 58 } as const;
+export const SINCE = { tasks: 4, openOnMac: 4, icon: 4, merge: 4, draftTask: 4, viewFetch: 4, assistant: 5, askModes: 5, files: 7, terminal: 7, branchSteps: 8, subAgent: 10, gone: 11, worktreePhotos: 12, keepAwake: 13, awayBeat: 13, macChats: 14, voice: 16, control: 17, video: 18, proof: 19, sentinel: 21, dashboard: 22, sentinelChat: 23, severalTasks: 24, documents: 25, widgets: 26, forget: 27, dismiss: 27, editPrompt: 28, docRefs: 29, keptData: 29, chatEdits: 30, agentPicker: 32, providers: 33, dialogues: 34, workAgents: 35, terminalView: 36, reactions: 41, cancelSteer: 43, triage: 44, draftReview: 45, threads: 47, threadAgents: 47, seen: 48, computers: 49, externalAgents: 50, chatLinks: 51, chatOrigin: 52, queuedOrigin: 53, telemetry: 54, sharedMark: 55, chatSchedules: 57, autopilot: 58, planRoles: 58, chatPlans: 65 } as const;
 
 /** One frame's biggest payload, and a file piece. */
 export const MAX_COMPANION_FRAME = 1024 * 1024;
@@ -292,6 +301,46 @@ export type UsageView = z.infer<typeof UsageView>;
 
 export const Choice = z.object({ label: z.string().max(200), description: z.string().max(1000).optional() });
 
+/** A button: what it says and the call it makes. */
+const NeedAction = z.object({ label: z.string().max(40), tone: z.enum(['main', 'danger', 'plain']), method: z.string().max(80), args: z.array(z.unknown()).max(8) });
+/**
+ * How to send an answer of your own (picked options, or words): call `method` with `args`, after
+ * putting the answer at `slot` (a path into args: [1, 'answers', 'Which store?'] is
+ * args[1].answers['Which store?']). Several picks go in as one string joined by `join`
+ * (Claude's questions), or as a list when `list` is set. `text` says whether words are taken,
+ * `picks` whether options are (one, or several with `multi`). No `answer`: only the buttons.
+ */
+const NeedAnswer = z.object({
+  method: z.string().max(80),
+  args: z.array(z.unknown()).max(8),
+  slot: z.array(z.union([z.number().int().min(0), z.string().max(1000)])).min(1).max(6),
+  join: z.string().max(10).optional(),
+  list: z.boolean().optional(),
+  text: z.boolean(),
+  picks: z.boolean(),
+  /** What the send button says ("Send", "Send back"). */
+  label: z.string().max(40).optional(),
+});
+
+/** 1.64: one question of a group (or, last, sending them all): what the card shows there, and your answer so far. */
+export const NeedStep = z.object({
+  title: z.string().max(500),
+  detail: text.optional(),
+  choices: z.array(Choice).max(12).optional(),
+  multi: z.boolean().optional(),
+  freeText: z.boolean().optional(),
+  actions: z.array(NeedAction).max(4),
+  answer: NeedAnswer.optional(),
+  /** The options that are your answer now. */
+  picked: z.array(z.string().max(200)).max(12).optional(),
+  /** Your answer in your own words; `images`: it has pictures, which stay on the Mac (a new answer replaces them). */
+  given: z.string().max(4000).optional(),
+  images: z.boolean().optional(),
+  /** You skipped it. */
+  skipped: z.boolean().optional(),
+});
+export type NeedStep = z.infer<typeof NeedStep>;
+
 /**
  * Something waiting for you. `kind` tells the phone which buttons to draw; one it doesn't know is
  * drawn as a plain card with "Open on your Mac". `actions` are API calls the phone makes as they are.
@@ -315,29 +364,14 @@ export const NeedsYou = z.object({
   /** Free words are taken too. */
   freeText: z.boolean().optional(),
   /** Buttons: what they say and the call they make. `tone` main is the swipe-right one, danger the swipe-left. */
-  actions: z
-    .array(z.object({ label: z.string().max(40), tone: z.enum(['main', 'danger', 'plain']), method: z.string().max(80), args: z.array(z.unknown()).max(8) }))
-    .max(4),
+  actions: z.array(NeedAction).max(4),
+  /** How to send an answer of your own (see NeedAnswer). */
+  answer: NeedAnswer.optional(),
   /**
-   * How to send an answer of your own (picked options, or words): call `method` with `args`, after
-   * putting the answer at `slot` (a path into args: [1, 'answers', 'Which store?'] is
-   * args[1].answers['Which store?']). Several picks go in as one string joined by `join`
-   * (Claude's questions), or as a list when `list` is set. `text` says whether words are taken,
-   * `picks` whether options are (one, or several with `multi`). No `answer`: only the buttons.
+   * 1.64: one of several questions asked together: how many, and the ones you can be at, in order.
+   * The last of `steps` is this item as it stands; the others are the questions you can go back to.
    */
-  answer: z
-    .object({
-      method: z.string().max(80),
-      args: z.array(z.unknown()).max(8),
-      slot: z.array(z.union([z.number().int().min(0), z.string().max(1000)])).min(1).max(6),
-      join: z.string().max(10).optional(),
-      list: z.boolean().optional(),
-      text: z.boolean(),
-      picks: z.boolean(),
-      /** What the send button says ("Send", "Send back"). */
-      label: z.string().max(40).optional(),
-    })
-    .optional(),
+  group: z.object({ of: z.number().int().min(2), steps: z.array(NeedStep).min(1).max(5) }).optional(),
 });
 export type NeedsYou = z.infer<typeof NeedsYou>;
 
@@ -548,7 +582,7 @@ export const ConvSummary = z.object({
   notOnPr: z.object({ count: z.number().int().min(1).max(100_000), pr: z.number().int().positive() }).optional(),
   /** 1.47, with threads on: the agent this chat runs, for its mark. */
   harness: AgentRefView.optional(),
-  /** 1.47: the chat it sits under in Work. Only a live parent in the same project; a kept child has none. */
+  /** 1.47: the chat it sits under in Work. Only from an older Mac: a newer one lists no threads, and their chat's row stands for them. */
   parent: Topic.optional(),
   /** 1.55 (BLG-940): a worktree of yours shared with this many people (friends, or your room), the Mac row's green dot. */
   shared: z.number().int().min(1).max(1000).optional(),
@@ -746,7 +780,7 @@ export const ConvView = z.object({
   /** 1.6: a worktree's branch: merged, ready to merge, conflicts, checks… (BranchView). */
   branch: BranchView.optional(),
   /** 1.15: the plan this conversation writes and runs (its home): its page, name, state and progress. */
-  plan: z.object({ topic: Topic, title: z.string().max(300), state: z.string().max(20), done: z.number().int(), total: z.number().int(), milestones: z.number().int() }).optional(),
+  plan: z.object({ topic: Topic, title: z.string().max(300), state: z.string().max(20), done: z.number().int(), total: z.number().int(), milestones: z.number().int(), /** 1.65: the chat's earlier plans (closed or done), besides this one. */ earlier: z.number().int().optional() }).optional(),
   /** A friend's worktree shared over the network whose owner's Mac is offline: what the message box says (what you send waits for it). */
   waiting: z.string().max(200).optional(),
   /** 1.32: your conversation's agent picker (src/ui/agent-picker.ts): the chip's words, and runtimes as groups with their models. */
@@ -792,8 +826,10 @@ export const PlanTaskView = z.object({
   agent: AgentRefView.optional(),
   /** 1.61: `agent` is at work on it now (its worktree's), not only the one it will start on. */
   agentAtWork: z.boolean().optional(),
-  /** 1.62: the project it runs in, by name, when it isn't the plan's own (a plan across projects). */
+  /** 1.62: the project it runs in, by name, in a plan across projects (or one whose chat is in none). */
   project: z.string().max(80).optional(),
+  /** 1.66: a draft's task with no project to run in yet: the plan can't be approved until each has one. */
+  noProject: z.boolean().optional(),
 });
 export type PlanTaskView = z.infer<typeof PlanTaskView>;
 /** How a plan runs (1.5): Step by Step (you start each task), Check-ins (waits at each milestone), Autopilot. */
@@ -803,6 +839,8 @@ export const PlanView = z.object({
   title: z.string().max(300),
   goal: z.string().max(4000).optional(),
   state: z.string().max(40),
+  /** 1.65 (BLG-419): when it was closed in its chat (its state is then `closed`): read-only. */
+  closedAt: z.number().optional(),
   topic: Topic.optional(),
   milestones: z
     .array(

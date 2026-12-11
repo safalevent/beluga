@@ -33,7 +33,7 @@ export function useTaskStart(issue: Issue): TaskStart {
   const planAgent = useApp((s) => (issue.plan ? s.plans.plans.find((p) => p.id === issue.plan!.id)?.agent : undefined));
   const plansOn = useApp((s) => s.plans.enabled);
   const mine = useMyAgent();
-  const startWith = useStartWith();
+  const startWith = useStartWith(issue.projectId);
   const own = issue.agent ?? planAgent;
   const start = (agent?: AgentRef, mode?: StartMode): Promise<unknown> => {
     const who = agent ?? own;

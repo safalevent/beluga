@@ -22,13 +22,15 @@ import {
 } from '../protocol';
 import type { DeviceSecret, LinkPhase } from '../rpc';
 import { Emitter, type PairInput, type PairStep, type Transport } from '../transport';
-import { CLAUDE_AGENT, MY_AGENT_LABEL, MY_AGENT_NAME, type DemoWorld, agentOf, demoAgent, e2eLine, makeWorld, ref, turn } from './data';
+import { CLAUDE_AGENT, DEMO_GROUP, MY_AGENT_LABEL, MY_AGENT_NAME, type DemoWorld, agentOf, demoAgent, e2eLine, makeWorld, ref, turn } from './data';
 import { demoRows } from './render-demo';
 import type { ViewQuery } from '../../render';
 import { DEMO_IMAGES } from './images.generated';
 import { DemoShell, demoAttach, demoFind, demoFolder, demoRead } from './worktree';
 import { makeSentinels, runOf, sentinelNeeds, sentinelOf, sentinelPage, sentinelsView } from './sentinel';
 import { dashboardSentinels, dashboardView, widgetsView } from './dashboard';
+import { questionSteps } from '../../../../../src/companion/question-steps';
+import { askedMark, askedText, completeAnswer } from '../../../../../src/shared/question-group';
 
 
 /** What the demo Mac "hears", phrase by phrase (it has no model; the phone's voice UI shows it arriving). */
@@ -73,6 +75,7 @@ export class DemoTransport implements Transport {
   private ticker: ReturnType<typeof setInterval> | undefined;
   private readonly timers = new Set<ReturnType<typeof setTimeout>>();
   private e2e = 137;
+  private groupPicked: Record<string, string> = {};
   private readonly uploads = new Map<string, OutputView>();
   private readonly puts = new Map<number, { name: string; mime: string; parts: string[] }>();
   private convSeq = 0;
@@ -233,9 +236,10 @@ export class DemoTransport implements Transport {
       const merge = w.merges.get(topic);
       const outputs = c.turns.flatMap(allOutputs).sort((a, b) => (b.ts ?? 0) - (a.ts ?? 0));
       // 1.15: the plan this chat writes and runs, and its decisions asked here too (views.ts).
-      const plan = w.plans.find((p) => p.topic === topic);
+      const plan = w.plans.find((p) => p.topic === topic && p.state !== 'closed');
+      const earlier = w.plans.filter((p) => p.topic === topic && p !== plan).length;
       const planT = plan ? (`plan:${plan.id}` as Topic) : undefined;
-      return { ...c, needsYou: w.needs.filter((n) => n.topic === topic || (planT && n.topic === planT)), ...this.projectOf(c), outputs, ...(plan && planT ? { plan: { topic: planT, title: plan.title, state: plan.state, ...count(plan), milestones: plan.milestones.length } } : {}), ...(c.topic.startsWith('conv:beluga.') ? { mergeable: true, agent: c.agent ?? demoPicker(c.topic === 'conv:beluga.push' ? 'codex' : 'claude', c.topic === 'conv:beluga.push' ? 'gpt-5-codex' : '') } : {}), ...(merge ? { merge } : {}) };
+      return { ...c, needsYou: w.needs.filter((n) => n.topic === topic || (planT && n.topic === planT)), ...this.projectOf(c), outputs, ...(plan && planT ? { plan: { topic: planT, title: plan.title, state: plan.state, ...count(plan), milestones: plan.milestones.length, ...(earlier ? { earlier } : {}) } } : {}), ...(c.topic.startsWith('conv:beluga.') ? { mergeable: true, agent: c.agent ?? demoPicker(c.topic === 'conv:beluga.push' ? 'codex' : 'claude', c.topic === 'conv:beluga.push' ? 'gpt-5-codex' : '') } : {}), ...(merge ? { merge } : {}) };
     }
     if (topic.startsWith('plan:')) {
       const p = w.plans.find((x) => x.id === topic.slice(5));
@@ -260,7 +264,7 @@ export class DemoTransport implements Transport {
       macChats: [...w.convs.values()].filter((c) => isMacTopic(c.topic)).map((c) => ({ ...this.summary(c), title: c.turns.find((t) => t.who === 'you')?.prose.text.split('\n')[0]?.slice(0, 60) || 'New chat' })),
       usage: w.usage,
       needsYou: w.needs,
-      running: [...w.convs.values()].filter((c) => c.working || w.needs.some((n) => n.topic === c.topic)).map((c) => this.summary(c)),
+      running: [...w.convs.values()].filter((c) => !c.threadFamily?.parent).filter((c) => c.working || w.needs.some((n) => n.topic === c.topic)).map((c) => this.summary(c)),
       // Outputs live with their conversation (1.3); Home hints at new ones per worktree.
       outputs: [],
       unread: { work: 1, chats: [...w.chats.values()].reduce((n, c) => n + c.unread, 0) },
@@ -475,6 +479,27 @@ export class DemoTransport implements Transport {
         this.touch(`plan:${str(0)}` as Topic, 'plans');
         return ok();
       }
+      // 1.65: close a chat's plan (kept, read-only), and list a chat's plans: its current one first.
+      case 'plans.close': {
+        const p = w.plans.find((x) => x.id === str(0));
+        if (!p) return this.frames.emit({ t: 'result', id, ok: false, error: 'No such plan' });
+        if (p.state === 'closed') return this.frames.emit({ t: 'result', id, ok: false, error: 'This plan is already closed' });
+        Object.assign(p, { state: 'closed', closedAt: Date.now(), needsYou: [], agents: undefined, running: 0 });
+        w.needs = w.needs.filter((n) => n.topic !== `plan:${p.id}`);
+        this.touch(`plan:${p.id}` as Topic, 'plans', ...(p.topic ? [p.topic] : []));
+        return ok();
+      }
+      case 'plans.ofHome': {
+        const home = `conv:${str(0)}`;
+        const mine = w.plans.filter((p) => p.topic === home);
+        const current = mine.find((p) => p.state !== 'closed');
+        const at = (p: PlanView): number => p.closedAt ?? Date.now();
+        return ok(
+          mine
+            .sort((a, b) => Number(b === current) - Number(a === current) || at(b) - at(a))
+            .map((p) => ({ id: p.id, title: p.title, status: p.state, createdAt: at(p) - 2 * 86_400_000, current: p === current, ...(p.closedAt ? { closedAt: p.closedAt } : {}) })),
+        );
+      }
       case 'plans.recheck':
         this.resolve(item);
         return ok();
@@ -489,10 +514,21 @@ export class DemoTransport implements Transport {
         return ok();
       }
       case 'questions.pick':
+        // One of several: kept, and the card goes on to the next (the real steps, src/companion/question-steps.ts).
+        this.groupPicked = { ...this.groupPicked, [str(1)]: str(2) };
+        w.needs = w.needs.map((n) => (n.id === 'n-release' ? { id: n.id, kind: n.kind, from: n.from, topic: n.topic, askedAt: n.askedAt, ...questionSteps({ ...DEMO_GROUP, picked: this.groupPicked }) } : n));
+        this.touch('home', 'conv:beluga.push');
+        return ok();
       case 'questions.answer': {
         this.resolve(item);
         const a = args[1] as { kind?: string; answers?: Record<string, string> } | undefined;
         const picked = a?.answers ? Object.values(a.answers).filter(Boolean).join(', ') : '';
+        if (item?.id === 'n-release') {
+          const told = completeAnswer(DEMO_GROUP.questions, a?.kind === 'skip' ? {} : this.groupPicked, {});
+          const c = w.convs.get('conv:beluga.push');
+          if (c) c.turns = [...c.turns, turn({ id: `asked${Date.now()}`, who: 'system', name: 'Beluga' }, askedText(askedMark(DEMO_GROUP.questions, told)))];
+          this.claudeSays('conv:beluga.push', told.kind === 'skip' ? 'Skipped: I’ll release on Monday, to you first.' : 'Got it. I’ll set the release up that way.');
+        }
         if (item?.id === 'n-empty') this.claudeSays('conv:beluga.onboarding', picked ? `Going with "${picked}". I'll draw it next.` : "Skipped: I'll keep the current empty state.");
         if (item?.id === 'n-checks') this.claudeSays('conv:beluga.onboarding', picked ? `Before the build ships I'll run: ${picked}.` : "Skipped: I'll run the usual checks.");
         if (item?.id === 'n-plan' && a?.kind === 'answers') {

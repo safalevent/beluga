@@ -40,7 +40,7 @@ async function openAddAuth(page: Page): Promise<void> {
   if (await known.waitFor({ timeout: 3000 }).then(() => true, () => false)) await known.click();
   else {
     await toolbar.getByRole('button', { name: 'Other steps for this branch' }).click();
-    await page.getByRole('menuitem', { name: /Create PR with Instructions/ }).click();
+    await page.getByRole('menuitem', { name: /Create PR with Your Agent/ }).click();
   }
   await expect(page.getByRole('dialog', { name: /Pull Request/ })).toContainText('#7');
 }

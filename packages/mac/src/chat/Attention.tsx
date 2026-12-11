@@ -2,7 +2,7 @@ import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { channelOf } from '@beluga/core/store.js';
 import { placeName } from '@beluga/core/notify.js';
 import { currentQuestion } from '@beluga/ui/collab-actions.js';
-import { isDecisionQid } from '@beluga/core/plans/decisions.js';
+import { chosenOf } from '@beluga/shared/question-group.js';
 import { TRUST_INFO } from '@beluga/core/trust.js';
 import { defaultAgentOf } from '@beluga/protocol.js';
 import { Icon } from '../components/Icon.js';
@@ -16,6 +16,7 @@ import { sameDeep, sameFields } from '../lib/stable.js';
 import { hostToBefriend } from '../network/net-model.js';
 import { befriend } from '../network/use-net.js';
 import { Markdown } from './Markdown.js';
+import { EDIT_ANSWER_EVENT, GivenAnswer, QuestionHeadActions, SendGroup, useAskAt } from './QuestionGroup.js';
 import { useNow } from './Items.js';
 import { approvalsHere, waitingElsewhere } from './waiting-here.js';
 import s from './attention.module.css';
@@ -69,8 +70,20 @@ function Approvals({ channel }: { channel?: string }) {
         ) : null}
         {left !== undefined ? <span className={s.countdown}>{Math.ceil(left / 60_000)} min left</span> : null}
       </div>
-      {first.detail ? <pre className={`${s.detail} selectable`}>{first.detail}</pre> : null}
-      {first.kind === 'secret' ? (
+      {first.why ? <p className={s.why}>{first.why}</p> : null}
+      {first.detail ? <Detail key={first.id} text={first.detail} /> : null}
+      {first.kind === 'secret' && !first.once ? <div className={s.hint}>Beluga asks this even when your agent skips permissions. Change it in Settings › Environment.</div> : null}
+      {first.kind === 'secret' && first.once ? (
+        // A credential file itself (a key, a cloud login): once or not, every time. Nothing makes it Always.
+        <div className={s.actions}>
+          <Button size="small" variant="primary" onClick={() => void api.host.answerApproval('yes', first.id)}>
+            Allow once
+          </Button>
+          <Button size="small" variant="quiet" onClick={() => void api.host.answerApproval('no', first.id)}>
+            Don’t allow
+          </Button>
+        </div>
+      ) : first.kind === 'secret' ? (
         // A .env file, or a command naming a credential file: once, always for this project, or always (Settings › Environment takes it back).
         <div className={s.actions}>
           <Button size="small" variant="primary" onClick={() => void api.host.answerApproval('yes', first.id)}>
@@ -148,6 +161,28 @@ function Approvals({ channel }: { channel?: string }) {
   );
 }
 
+/** Longer than this, an approval's command shows its first line, and "Show all" opens the rest. */
+const SHORT_DETAIL = 160;
+
+/** Exactly what the approval would touch (a path, a command): short, so the words above it are what you read first. */
+function Detail({ text }: { text: string }) {
+  const [open, setOpen] = useState(false);
+  const firstLine = text.split('\n')[0] ?? '';
+  const long = text.length > SHORT_DETAIL || text.includes('\n');
+  const shown = open || !long ? text : `${firstLine.slice(0, SHORT_DETAIL)}…`;
+  return (
+    <div className={s.detailWrap}>
+      <pre className={`${s.detail} selectable`}>{shown}</pre>
+      {long ? (
+        <button type="button" className={s.moreButton} aria-expanded={open} onClick={() => setOpen(!open)}>
+          {open ? 'Show less' : 'Show all'}
+          <Icon name={open ? 'chevronUp' : 'chevronDown'} size={10} />
+        </button>
+      ) : null}
+    </div>
+  );
+}
+
 /**
  * `planInChat`: the chat above shows the plan itself (ChatLog's plan block), so the card is only
  * who asked and Approve. Elsewhere (a page with no chat of it) the card carries the plan.
@@ -168,6 +203,7 @@ function Question({ channel, planInChat }: { channel?: string; planInChat: boole
   }, sameFields);
   // Read in full: the card grows up over the chat, the plan from its first line (no sheet on top of it).
   const full = useUi((u) => Boolean(q && u.planFull === q.qid));
+  const at = useAskAt(q?.qid);
   const planRef = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     if (planRef.current) planRef.current.scrollTop = 0;
@@ -216,30 +252,23 @@ function Question({ channel, planInChat }: { channel?: string; planInChat: boole
       </div>
     );
   }
-  const current = currentQuestion(q);
+  const current = currentQuestion(q, at);
   if (!current) return null;
-  const chosen = new Set((q.picked[`${current.question}#multi`] ?? '').split('\u0000').filter(Boolean));
-  const total = q.question.questions.length;
-  const index = q.question.questions.indexOf(current);
+  if (q.beluga) return <BelugaChoice qid={q.qid} question={current} />;
+  const chosen = chosenOf(q.picked, current);
   return (
     <div className={s.card}>
       <div className={s.head}>
         <Icon name="claude" size={13} className={s.claude} />
         <span className={s.title}>{current.header || `${agent} asks`}</span>
-        {total > 1 ? <span className={s.more}>{index + 1} of {total}</span> : null}
-        {/* A decision of yours in a plan waits until you answer it (core/plans/decisions.ts). */}
-        {isDecisionQid(q.qid) ? null : (
-          <Button size="small" variant="quiet" onClick={() => actions.run({ type: 'answer', qid: q.qid, pick: 'skip' })}>
-            Skip
-          </Button>
-        )}
+        <QuestionHeadActions q={q} at={at} />
       </div>
       <div className={`${s.question} selectable`}>
         <Markdown text={current.question} />
       </div>
       <div className={s.options}>
         {current.options.map((o, i) => (
-          <button key={o.label} type="button" className={`${s.option} ${chosen.has(o.label) ? s.optionOn : ''}`} onClick={() => actions.run({ type: 'answer', qid: q.qid, pick: 'option', label: o.label, question: current.question })}>
+          <button key={o.label} type="button" aria-pressed={chosen.has(o.label)} className={`${s.option} ${chosen.has(o.label) ? s.optionOn : ''}`} onClick={() => actions.run({ type: 'answer', qid: q.qid, pick: 'option', label: o.label, question: current.question })}>
             <span className={s.optionKey}>{i + 1}</span>
             <span className={s.optionText}>
               <span className={s.optionLabel}>{o.label}</span>
@@ -249,7 +278,8 @@ function Question({ channel, planInChat }: { channel?: string; planInChat: boole
           </button>
         ))}
       </div>
-      {current.multiSelect ? (
+      <GivenAnswer q={q} question={current} onEdit={(answer) => document.dispatchEvent(new CustomEvent(EDIT_ANSWER_EVENT, { detail: answer }))} />
+      {q.picked[current.question] !== undefined ? null : current.multiSelect ? (
         <div className={s.actions}>
           <Button size="small" variant="primary" onClick={() => actions.run({ type: 'answer', qid: q.qid, pick: 'done', question: current.question })}>
             Done
@@ -258,6 +288,46 @@ function Question({ channel, planInChat }: { channel?: string; planInChat: boole
       ) : (
         <div className={s.hint}>Pick one, or type your own answer below.</div>
       )}
+      <SendGroup q={q} />
+    </div>
+  );
+}
+
+/** The icon for each of Beluga's own choices (core/thread-offer.ts): a new agent, or this chat moving. */
+const CHOICE_ICONS: Readonly<Record<string, 'bot' | 'branch'>> = { 'Start a thread': 'bot', 'Move this chat': 'branch' };
+
+/**
+ * A question Beluga asks itself, not an agent (core/thread-offer.ts): its own card, with Beluga's
+ * name in a tinted header, the choices as rows with icons (the first is the one we suggest), and
+ * Not now. No "type your own answer": it is a choice of Beluga's, not a conversation.
+ */
+function BelugaChoice({ qid, question }: { qid: string; question: { readonly question: string; readonly options: readonly { readonly label: string; readonly description: string }[] } }) {
+  const actions = useActions();
+  return (
+    <div className={cx(s.card, s.beluga)} role="alertdialog" aria-label="Beluga asks">
+      <div className={cx(s.head, s.belugaHead)}>
+        <Icon name="sparkles" size={13} />
+        <span className={s.title}>Beluga</span>
+        <Button size="small" variant="quiet" onClick={() => actions.run({ type: 'answer', qid, pick: 'skip' })}>
+          Not now
+        </Button>
+      </div>
+      <div className={`${s.question} selectable`}>{question.question}</div>
+      <div className={s.options}>
+        {question.options.map((o, i) => (
+          <button key={o.label} type="button" className={cx(s.option, i === 0 && s.optionFirst)} onClick={() => actions.run({ type: 'answer', qid, pick: 'option', label: o.label, question: question.question })}>
+            <Icon name={CHOICE_ICONS[o.label] ?? 'chevronRight'} size={14} className={s.choiceIcon} />
+            <span className={s.optionText}>
+              <span className={s.optionLabel}>
+                {o.label}
+                {i === 0 ? <span className={s.suggested}>Suggested</span> : null}
+              </span>
+              {o.description ? <span className={s.optionDesc}>{o.description}</span> : null}
+            </span>
+          </button>
+        ))}
+      </div>
+      <div className={s.hint}>Change this any time in Settings › Agent.</div>
     </div>
   );
 }

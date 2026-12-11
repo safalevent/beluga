@@ -18,6 +18,10 @@
   animation: appear var(--dur-fast) var(--ease-out);
   transform-origin: var(--radix-dropdown-menu-content-transform-origin, var(--radix-context-menu-content-transform-origin));
 }
+/* Off a Mac the window doesn't blur behind it, so the chat showed through: a solid fill there. */
+:global(html:not([data-os='mac'])) .menu {
+  background: var(--bg-raised);
+}
 .menu::-webkit-scrollbar {
   display: none;
 }

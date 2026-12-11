@@ -4,7 +4,7 @@ import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { addressCommentsPrompt, parseConversation, postArgs } from '../src/workspaces/pr-review.js';
 import { readExcerpt } from '../src/workspaces/excerpt.js';
-import { editorCommand } from '../src/workspaces/open-code.js';
+import { editorCommand, editorSpawn } from '../src/workspaces/open-code.js';
 import { langOf, parseCodeRef, parseHunk, parseLineList, refWindow } from '../src/shared/code-ref.js';
 
 const answer = {
@@ -149,5 +149,12 @@ describe('opening code at a line', () => {
     expect(editorCommand('/w/a.ts', 12, (n) => (n === 'code' ? '/usr/local/bin/code' : undefined))).toEqual({ cmd: '/usr/local/bin/code', args: ['-g', '/w/a.ts:12'] });
     expect(editorCommand('/w/a.ts', undefined, (n) => (n === 'zed' ? 'zed' : undefined))).toEqual({ cmd: 'zed', args: ['/w/a.ts'] });
     expect(editorCommand('/w/a.ts', 3, () => undefined)).toBeUndefined();
+  });
+
+  it('starts a Windows .cmd editor through cmd, each path quoted (code.cmd needs a shell)', () => {
+    const code = { cmd: 'C:\\Program Files\\VS Code\\bin\\code.cmd', args: ['-g', 'C:\\My Work\\a.ts:12'] };
+    expect(editorSpawn(code, 'win32')).toEqual({ cmd: '"C:\\Program Files\\VS Code\\bin\\code.cmd"', args: ['-g', '"C:\\My Work\\a.ts:12"'], shell: true });
+    expect(editorSpawn({ cmd: 'C:\\Zed\\zed.exe', args: ['a.ts'] }, 'win32').shell).toBe(false);
+    expect(editorSpawn({ cmd: '/usr/local/bin/code', args: ['-g', '/w/a.ts:12'] }, 'darwin').shell).toBe(false);
   });
 });

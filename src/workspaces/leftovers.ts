@@ -1,5 +1,5 @@
 import path from 'node:path';
-import { runBounded } from './bounded-run.js';
+import { runBounded, within } from './bounded-run.js';
 import { type OpenContainer, removeWorktreeContainers, worktreeContainers } from './docker.js';
 import { type PortScan, belongsTo, nameOf, scanPorts } from './ports.js';
 import { CLAUDE, type ProcRow, processRows, stopTestProcesses, testProcessesIn } from './test-procs.js';
@@ -44,6 +44,9 @@ export interface LeavePreview {
   /** The look took too long (a stuck ps, lsof or Docker): what runs is unknown, and it all stops anyway. */
   readonly unknown?: boolean;
 }
+
+/** How long inUse looks before it takes the folder for one that is used. */
+const IN_USE_MS = 15_000;
 
 export const NOTHING_OPEN: LeavePreview = { servers: [], processes: [], containers: [], terminals: [] };
 
@@ -180,6 +183,23 @@ export async function openIn(dir: string): Promise<LeavePreview> {
     .filter((pid) => !subtree(pid).some((p) => servers.has(p)))
     .map((pid) => ({ pid, name: nameFor(pid), command: commandFor(pid), under: subtree(pid).length }));
   return { servers: serverList, processes, containers, terminals: [] };
+}
+
+/**
+ * Whether anything works in a folder now: what openIn finds, or any process whose own folder is in it
+ * (a shell you typed in too). For a folder that only goes when nobody uses it, so no answer reads as yes.
+ */
+export async function inUse(dir: string): Promise<boolean> {
+  const root = path.resolve(dir);
+  const look = async (): Promise<boolean> => {
+    const [open, rows] = await Promise.all([openIn(root), processRows()]);
+    if (open.servers.length || open.processes.length || open.containers.length) return true;
+    const cwds = await cwdsOf([process.pid, ...rows.map((r) => r.pid)]);
+    // It always knows this very process: a list without it is no answer. (Windows has no such list, and does not rename a folder in use.)
+    if (process.platform !== 'win32' && !cwds.has(process.pid)) return true;
+    return [...cwds].some(([pid, cwd]) => !own().has(pid) && (cwd === root || cwd.startsWith(root + path.sep)));
+  };
+  return within(look().catch(() => true), IN_USE_MS, () => true);
 }
 
 /** Commands without their environment (ps -E's lines carry it), for the pids asked. */

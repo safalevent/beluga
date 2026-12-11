@@ -105,6 +105,16 @@ export function git(cwd: string, args: readonly string[], timeoutMs = 60_000, en
   });
 }
 
+/** git push (or any git whose remote says something): both of what it printed, as the host's own words ("remote: …") go to stderr. */
+export function gitTalk(cwd: string, args: readonly string[], timeoutMs = 120_000): Promise<{ readonly out: string; readonly said: string }> {
+  return new Promise((resolve, reject) => {
+    execFile('git', [...withSshRoutes(args)], { cwd, timeout: timeoutMs, maxBuffer: 8 * 1024 * 1024, env: GIT_ENV }, (err, stdout, stderr) => {
+      if (err) reject(new GitError((stderr || err.message).trim()));
+      else resolve({ out: stdout, said: stderr });
+    });
+  });
+}
+
 export const tryGit = (cwd: string, args: readonly string[]): Promise<string | undefined> => git(cwd, args).then((s) => s, () => undefined);
 
 /** git with `input` on its stdin (a long list of paths, for --stdin); otherwise as git(). */
@@ -381,7 +391,8 @@ export async function unpushedCommits(repo: string, branch: string, base: string
   const tip = `refs/heads/${branch}`;
   if (!branch || branch.startsWith('-') || !(await tryGit(repo, ['rev-parse', '--verify', '--quiet', `${tip}^{commit}`]))) return { count: 0, subjects: [] };
   const heads = await shippedHeads(repo, shipped);
-  const count = await countUnpushed(repo, tip, base, heads);
+  // Asked for a delete: a git that cannot answer throws, as a 0 would say that nothing is lost.
+  const count = Number((await git(repo, ['rev-list', '--count', tip, '--not', base, ...ON_A_REMOTE, ...heads])).trim());
   if (!count || (await hasLanded(repo, base, tip))) return { count: 0, subjects: [] };
   const log = await tryGit(repo, ['log', '--format=%s', '-n', '5', tip, '--not', base, ...ON_A_REMOTE, ...heads]);
   return { count, subjects: log?.split('\n').filter(Boolean) ?? [] };
@@ -616,6 +627,11 @@ export async function commitAll(dir: string, message: string, opts: { readonly o
   return true;
 }
 
+export interface MergeOpts {
+  readonly squash?: string;
+  readonly task?: string;
+}
+
 export type MergeResult =
   /** `mainFolder`: a Plastic merge happens on the server; this says what the main folder did after it. */
   | { readonly ok: true; readonly mainFolder?: { readonly kind: 'updated' | 'up_to_date' | 'skipped' | 'failed'; readonly message: string } }
@@ -628,21 +644,23 @@ export type MergeResult =
  * back on top; git merges them file by file, so edits to other lines of the same file are fine.
  * When they clash with the merged work, nothing is merged and they are exactly as they were
  * (`dirty`, with the files that clash).
+ * `squash`: its commits become one commit with this message (as GitHub's Squash and Merge), not a merge commit.
+ * `task`: without squash, the merge commit's message names the task.
  */
-export async function mergeInto(mainDir: string, branch: string, target?: string, task?: string): Promise<MergeResult> {
+export async function mergeInto(mainDir: string, branch: string, target?: string, opts: MergeOpts = {}): Promise<MergeResult> {
   if (target) {
     const current = (await tryGit(mainDir, ['rev-parse', '--abbrev-ref', 'HEAD']))?.trim() ?? 'HEAD';
     if (current !== target) return { ok: false, reason: 'wrong_branch', files: [], current, expected: target };
   }
   // Untracked files alone don't need setting aside (git says so itself if the merge would overwrite one).
   const dirty = (await git(mainDir, ['status', '--porcelain', '--untracked-files=no'])).split('\n').filter(Boolean);
-  if (!dirty.length) return mergeClean(mainDir, branch, task);
+  if (!dirty.length) return mergeClean(mainDir, branch, opts);
   const before = (await git(mainDir, ['rev-parse', 'HEAD'])).trim();
   const kept = await stashPush(mainDir, `merging ${branch}`);
-  if (!kept) return mergeClean(mainDir, branch, task);
+  if (!kept) return mergeClean(mainDir, branch, opts);
   let merged: MergeResult;
   try {
-    merged = await mergeClean(mainDir, branch, task);
+    merged = await mergeClean(mainDir, branch, opts);
   } catch (err) {
     await putBack(mainDir, before, kept);
     throw err;
@@ -673,13 +691,19 @@ async function putBack(mainDir: string, before: string, kept: Stashed): Promise<
   await stashDrop(mainDir, kept.sha);
 }
 
-async function mergeClean(mainDir: string, branch: string, task?: string): Promise<MergeResult> {
+async function mergeClean(mainDir: string, branch: string, opts: MergeOpts): Promise<MergeResult> {
   try {
-    await git(mainDir, ['merge', '--no-ff', ...(task ? ['-m', `Merge branch '${branch}': ${task}`] : ['--no-edit']), branch]);
+    if (opts.squash === undefined) await git(mainDir, ['merge', '--no-ff', ...(opts.task ? ['-m', `Merge branch '${branch}': ${opts.task}`] : ['--no-edit']), branch]);
+    else {
+      await git(mainDir, ['merge', '--squash', branch]);
+      // Already all there: --squash stages nothing, and there's nothing to commit.
+      if ((await tryGit(mainDir, ['diff', '--cached', '--quiet'])) === undefined) await git(mainDir, ['commit', '-m', opts.squash]);
+    }
     return { ok: true };
   } catch (err) {
     const conflicts = await conflictedFiles(mainDir);
-    await tryGit(mainDir, ['merge', '--abort']);
+    // A squash leaves no MERGE_HEAD to abort: reset --merge puts back what it staged (the folder was clean).
+    await tryGit(mainDir, opts.squash === undefined ? ['merge', '--abort'] : ['reset', '--merge']);
     // Not a conflict (missing branch, no git identity, a hook said no): show git's own reason.
     if (!conflicts.length) throw err;
     return { ok: false, reason: 'conflict', files: conflicts };

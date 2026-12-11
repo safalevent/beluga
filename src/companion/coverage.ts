@@ -150,6 +150,7 @@ export const PHONE: Record<Method, Side> = {
   'workspaces.archivePlan': 'mac',
   // The phone's Delete step carries the same warning in its hint (core/branch-state.ts, from status.unpushed).
   'workspaces.deletePlan': 'mac',
+  'workspaces.deleteLoss': 'mac',
   'workspaces.leavePreview': 'mac',
   'workspaces.freeSpace': 'mac',
   'workspaces.fillIn': 'mac',
@@ -382,6 +383,15 @@ export const PHONE: Record<Method, Side> = {
   'chrome.access': 'mac',
   'chrome.revoke': 'mac',
   'chrome.clearLog': 'mac',
+  // Your subscriptions: a setting, and their names stay on this computer. The phone shows the default's usage.
+  'subscriptions.add': 'mac',
+  'subscriptions.rename': 'mac',
+  'subscriptions.signIn': 'mac',
+  'subscriptions.setDefault': 'mac',
+  'subscriptions.setProject': 'mac',
+  'subscriptions.remove': 'mac',
+  'subscriptions.pick': 'mac',
+  'subscriptions.check': 'mac',
   'telemetry.answer': 'mac',
   // A project's Settings sheet is the Mac's.
   'telemetry.exclude': 'mac',
@@ -513,6 +523,8 @@ export const PHONE: Record<Method, Side> = {
   'plans.edit': 'mac',
   'plans.setAutonomy': 'phone',
   'plans.setPaused': 'mac',
+  'plans.close': 'phone',
+  'plans.ofHome': 'phone',
   'plans.setParallel': 'mac',
   'plans.setTestsAt': 'mac',
   // Who works the plan's milestones and tasks from here on (BLG-498): a pick from a list.
@@ -735,6 +747,8 @@ export const PHONE: Record<Method, Side> = {
   'calls.decline': 'phone',
   'calls.set': 'mac',
   'calls.signal': 'mac',
+  'calls.ice': 'mac',
+  'calls.bridge': 'mac',
   'calls.list': 'mac',
   // Call notes (BLG-715): written down by the Mac's window, kept and read on the Mac.
   'calls.notes': 'mac',

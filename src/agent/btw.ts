@@ -8,6 +8,8 @@ export interface BtwRequest {
   readonly model?: string;
   /** The runtime the conversation runs on (unset: your default agent's): its session is that runtime's. */
   readonly runtime?: string;
+  /** The conversation: its answer comes from that one's subscription. */
+  readonly channel?: string;
   readonly signal: AbortSignal;
   /** The answer so far, as Claude writes it. */
   readonly onText: (soFar: string) => void;

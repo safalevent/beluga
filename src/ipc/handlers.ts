@@ -20,6 +20,7 @@ import { assistantOf } from '../core/assistant/registry.js';
 import { devDriveBrief, devDriveLine } from '../core/assistant/dev-drive-brief.js';
 import { FolderInUse, endPrograms, runningIn, usingFolder } from '../workspaces/dev-drive.js';
 import { busyChannels } from '../core/store.js';
+import { refuseKeeping } from '../core/threads/family.js';
 import { closePreviews } from '../preview/off.js';
 import { assistantChannel } from '../shared/assistant.js';
 import { findProjects, isMainCheckout, isPlasticProject } from '../workspaces/discovery.js';
@@ -37,6 +38,8 @@ import { REVENUECAT_HANDLERS } from './revenuecat-handlers.js';
 import { SUPPORT_HANDLERS } from './support-handlers.js';
 import { TELEMETRY_HANDLERS } from './telemetry-handlers.js';
 import { CHROME_ACCESS_HANDLERS } from './chrome-access-handlers.js';
+import { MAIN_SUBSCRIPTION, hasSubscriptions } from '../shared/subscriptions.js';
+import { SUBSCRIPTIONS_HANDLERS } from './subscriptions-handlers.js';
 import { ACP_HANDLERS } from './acp-handlers.js';
 import { TRACES_HANDLERS } from './traces-handlers.js';
 import { STATS_HANDLERS } from './stats-handlers.js';
@@ -251,7 +254,7 @@ export const HANDLERS = {
     const vars = opts?.vars?.filter((v) => v.key) ?? [];
     const preset = vars.length > 0 && Boolean(opts?.id) && s.env.presetWorktree(opts!.id!, vars);
     try {
-      const id = (maybeStatsOf(s)?.prompt(`new-worktree:${projectId}`, text, opts?.agent?.runtime), await byYourHand(text, () => ctl(s)?.startWorktree(projectId, text, (prompt) => s.nameTask(prompt), { ...(opts?.base ? { base: opts.base } : {}), ...(opts?.name ? { name: opts.name } : {}), ...(opts?.plan ? { plan: true } : {}), ...(opts?.tasks ? { tasks: true } : {}), ...(opts?.quiet ? { quiet: true } : {}), ...(opts?.agent ? { agent: opts.agent } : {}), ...(opts?.terminal ? { terminal: true } : {}), ...(opts?.id ? { id: opts.id } : {}), ...(opts?.land ? { land: true } : {}), ...(opts?.pending !== undefined ? { pending: opts.pending } : {}), ...(opts?.copy ? { copy: opts.copy } : {}), ...ownPick(opts), nameLater: true })))?.id;
+      const id = (maybeStatsOf(s)?.prompt(`new-worktree:${projectId}`, text, opts?.agent?.runtime), await byYourHand(text, () => ctl(s)?.startWorktree(projectId, text, (prompt, rule, project) => s.nameTask(prompt, rule, project), { ...(opts?.base ? { base: opts.base } : {}), ...(opts?.name ? { name: opts.name } : {}), ...(opts?.plan ? { plan: true } : {}), ...(opts?.tasks ? { tasks: true } : {}), ...(opts?.quiet ? { quiet: true } : {}), ...(opts?.agent ? { agent: opts.agent } : {}), ...(opts?.terminal ? { terminal: true } : {}), ...(opts?.id ? { id: opts.id } : {}), ...(opts?.land ? { land: true } : {}), ...(opts?.pending !== undefined ? { pending: opts.pending } : {}), ...(opts?.copy ? { copy: opts.copy } : {}), ...ownPick(opts), nameLater: true })))?.id;
       if (id && preset && opts?.id === id) s.env.listInExample(id, vars);
       else if (id && vars.length) s.env.keepPasted({ workspaceId: id }, vars);
       // Made under another id (or not at all): the preset goes.
@@ -267,7 +270,7 @@ export const HANDLERS = {
   'workspaces.editPrompt': (s, id, line, text, mode) => ctl(s)?.editPrompt(id, line, text, mode),
   'workspaces.continueInWorktree': async (s, id, opts) =>
     // Claude starts there once whatever runs in the conversation now has finished (its session is complete then).
-    (await ctl(s)?.continueInWorktree(id, (prompt) => s.nameTask(prompt), { ...(opts?.task ? { task: opts.task } : {}), ...(opts?.base ? { base: opts.base } : {}), ...(opts?.name ? { name: opts.name } : {}), ...(opts?.agent ? { agent: opts.agent } : {}), after: s.host.idle(`ws:${id}`) }))?.id,
+    (await ctl(s)?.continueInWorktree(id, (prompt, rule, project) => s.nameTask(prompt, rule, project), { ...(opts?.task ? { task: opts.task } : {}), ...(opts?.base ? { base: opts.base } : {}), ...(opts?.name ? { name: opts.name } : {}), ...(opts?.agent ? { agent: opts.agent } : {}), after: s.host.idle(`ws:${id}`) }))?.id,
   'workspaces.moveCheck': (s, id) => moverIn(s).check(id),
   'workspaces.movePack': (s, id, opts) => moverIn(s).packOut(id, opts),
   'workspaces.moveChunk': (s, token, n) => moverIn(s).chunk(token, n),
@@ -275,16 +278,17 @@ export const HANDLERS = {
   'workspaces.moveLand': (s, token, projectId, from) => moverIn(s).landIn(token, projectId, from),
   'workspaces.moveDone': (s, id, to) => moverIn(s).done(id, to),
   'workspaces.moveUndo': (s, id) => moverIn(s).undo(id),
-  'workspaces.archive': (s, id, force, opts) => ctl(s)?.archive(id, force, opts),
+  'workspaces.archive': (s, id, force, opts) => (refuseKeeping(opts?.children), ctl(s)?.archive(id, force, { quiet: opts?.quiet })),
   'workspaces.restore': (s, id) => ctl(s)?.restore(id),
   'workspaces.archivePlan': (s, id) => ctl(s)?.archivePlan(id),
   'workspaces.deletePlan': (s, id) => ctl(s)?.deletePlan(id),
+  'workspaces.deleteLoss': (s, id) => ctl(s)?.deleteLoss(id),
   'workspaces.leavePreview': (s, id) => ctl(s)?.leavePreview(id),
   'workspaces.freeSpace': (s, id) => ctl(s)?.freeSpace(id),
   'workspaces.fillIn': (s, id) => ctl(s)?.fillIn(id),
   'workspaces.takeTurn': (s, id) => ctl(s)?.takeTurn(id),
   'workspaces.giveTurnBack': (s, id) => ctl(s)?.giveTurnBack(id),
-  'workspaces.remove': (s, id, opts) => ctl(s)?.remove(id, opts),
+  'workspaces.remove': (s, id, opts) => (refuseKeeping(opts?.children), ctl(s)?.remove(id, { quiet: opts?.quiet, ...(opts?.told ? { told: opts.told } : {}) })),
   'workspaces.commit': (s, id, message) => ctl(s)?.commit(id, message),
   'workspaces.merge': (s, id) => ctl(s)?.merge(id),
   'workspaces.land': (s, id) => ctl(s)?.land(id),
@@ -367,7 +371,11 @@ export const HANDLERS = {
   'workbench.resetPrPrompt': (s) => bench(s)?.resetPrPrompt(),
   'workbench.measureDisk': (s) => bench(s)?.measureDisk(),
   'workbench.checkAgents': async (s) => (await bench(s)?.checkAgents()) ?? s.store.getState().runtimes,
-  'workbench.agentSignIn': (s, runtime) => bench(s)?.agentSignIn(runtime) ?? false,
+  // The default subscription's, whose status its rows show.
+  'workbench.agentSignIn': (s, runtime) => {
+    const id = hasSubscriptions(runtime) ? s.subscriptions.chosen(runtime) : MAIN_SUBSCRIPTION;
+    return hasSubscriptions(runtime) && id !== MAIN_SUBSCRIPTION ? s.subscriptions.signIn(runtime, id) : (bench(s)?.agentSignIn(runtime) ?? false);
+  },
   'workbench.search': (s, query) => bench(s)?.search(query),
   'workbench.openHit': (s, index) => bench(s)?.openHit(index),
   'workbench.saveTemplate': (s, text, plan) => bench(s)?.saveTemplate(text, plan),
@@ -665,6 +673,7 @@ export const HANDLERS = {
   ...SUPPORT_HANDLERS,
   ...TELEMETRY_HANDLERS,
   ...CHROME_ACCESS_HANDLERS,
+  ...SUBSCRIPTIONS_HANDLERS,
   ...ACP_HANDLERS,
   ...TRACES_HANDLERS,
   ...STATS_HANDLERS,

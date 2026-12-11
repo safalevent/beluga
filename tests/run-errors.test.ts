@@ -1,3 +1,5 @@
+import { execFileSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
 import { describe, expect, it, vi } from 'vitest';
 import type { AgentBackend } from '../src/agent/types.js';
 import { keepLines, trackedSpawn } from '../src/agent/runtime/claude/claude-process.js';
@@ -38,6 +40,8 @@ describe('how a run ended, in words', () => {
     expect(resetFromText('5-hour limit reached ∙ resets 9:30pm', now)).toBe(at(21, 30, now));
     // Earlier than now: tomorrow.
     expect(resetFromText('resets at 11:00', now)).toBe(at(11, 0, now) + 24 * 60 * MIN);
+    // A date and a time (z.ai's GLM), on this Mac's clock: that time, never read as "20 o'clock".
+    expect(resetFromText('API Error: 429 [1308] Usage limit reached for 5 hour. Your limit will reset at 2026-12-10 14:45:06', now)).toBe(new Date(2026, 11, 10, 14, 45, 6).getTime());
   });
 
   it('a crash: its exit code and the last stderr lines, never a bare "exit code 1"', () => {
@@ -115,6 +119,27 @@ describe('how a run ended, in words', () => {
     await wb.signInClaude('shell:1', 'room');
     await wb.signInClaude('shell:1', 'room', 'console');
     expect(open.mock.calls.map((c) => String(c[2]).replace(/^.* auth login/, 'auth login'))).toEqual(['auth login --claudeai', 'auth login --console']);
+  });
+
+  it.skipIf(process.platform === 'win32')('a chat on another subscription signs that one in, with nothing your shell sets for your first one', async () => {
+    const wb = new Workbench({ store: new Store(initialState('t', 'ask')), controller: { manager: { list: [], find: () => undefined } } as unknown as WorkspaceController, notify: () => undefined, toast: () => undefined, intend: () => undefined, askClaude: () => undefined, setPrefs: () => undefined, remoteRef: () => undefined, signInEnvOf: () => () => ({ CLAUDE_CONFIG_DIR: "/it's" }) });
+    const open = vi.spyOn(wb as unknown as { openSession: (...a: unknown[]) => unknown }, 'openSession').mockReturnValue(undefined);
+    await wb.signInClaude('shell:1', 'room');
+    const line = String(open.mock.calls[0]![2]);
+    // Never run as it is: its last line is the real `claude auth login`, which opens your browser and signs you in.
+    // Only its lines about the environment run here, then what that program would be given is printed.
+    const lines = readFileSync(/^sh '(.+)'$/.exec(line)![1]!.replaceAll("'\\''", "'"), 'utf8').trimEnd().split('\n');
+    const given = /^exec '[^']+' ((?:'[^']*'|\\'| )+)$/.exec(lines.pop()!)?.[1];
+    if (!given || !lines.every((l) => /^(for v in \$\(env \| grep |export CLAUDE_CONFIG_DIR=)/.test(l))) throw new Error('Not a sign-in script this test knows: nothing was run');
+    const safe = [...lines, 'env', `for a in ${given}; do echo "said:$a"; done`].join('\n');
+    const out = execFileSync('/bin/sh', ['-c', safe], { env: { PATH: '/usr/bin:/bin', ANTHROPIC_BASE_URL: 'https://gateway.example', KEPT: '1' }, encoding: 'utf8' });
+    expect(out).not.toContain('gateway');
+    expect(out).toContain("CLAUDE_CONFIG_DIR=/it's\n");
+    expect(out).toContain('KEPT=1');
+    // Over your settings too: no gateway of yours, the kind of sign-in you picked, in its own place.
+    const over = JSON.parse(/^said:--settings\nsaid:(.*)$/m.exec(out)![1]!) as Record<string, unknown>;
+    expect(over).toMatchObject({ forceLoginMethod: 'claudeai', forceLoginOrgUUID: '', env: { ANTHROPIC_BASE_URL: '', CLAUDE_SECURESTORAGE_CONFIG_DIR: "/it's" } });
+    expect(out).toContain('said:auth\nsaid:login\nsaid:--claudeai\n');
   });
 
   it("the card's words carry it: a readable line first, the facts after", () => {

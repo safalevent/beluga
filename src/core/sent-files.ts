@@ -1,6 +1,6 @@
 import { constants, copyFileSync, lstatSync, mkdirSync, statSync } from 'node:fs';
 import path from 'node:path';
-import { ATTACHMENT_SCHEME, attachmentsDir, ownAttachment } from './attachments.js';
+import { ATTACHMENT_SCHEME, attachmentsDir, isPasteFile, ownAttachment } from './attachments.js';
 import { isSecretPath } from './shares.js';
 
 /**
@@ -25,7 +25,7 @@ export interface SentFile {
 }
 
 /** The images (yours, on this computer) and attached files a message names, in order, each once. */
-export function sentFiles(prompt: string, selfId: string, dir = attachmentsDir()): SentFile[] {
+export function sentFiles(prompt: string, selfId: string, dir = attachmentsDir(), pastes = path.join(dir, 'pastes')): SentFile[] {
   const out: SentFile[] = [];
   const add = (label: string, src: string): void => {
     if (!out.some((f) => f.src === src)) out.push({ label, src });
@@ -39,7 +39,8 @@ export function sentFiles(prompt: string, selfId: string, dir = attachmentsDir()
   }
   for (const m of prompt.matchAll(/^`([^`\n]+)`$/gm)) {
     const p = m[1]!;
-    if (!path.isAbsolute(p) || isSecretPath(p)) continue;
+    // A paste Beluga kept lives in its own folder (secret by place, not by what it holds): it's copied too (BLG-1248).
+    if (!path.isAbsolute(p) || (isSecretPath(p) && !isPasteFile(p, pastes))) continue;
     const st = statSync(p, { throwIfNoEntry: false });
     if (st?.isFile() && st.size <= MAX_SENT_BYTES) add(path.basename(p), p);
   }

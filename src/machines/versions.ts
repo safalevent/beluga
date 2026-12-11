@@ -149,7 +149,7 @@ export class ComputerUpdater {
 export function updateRunner(): (() => void) | undefined {
   const cli = process.argv[1];
   if (!belugaEnv('SERVER_ROOT') || !cli) return undefined;
-  return () => spawn(process.execPath, [cli, 'update'], { detached: true, stdio: 'ignore' }).unref();
+  return () => spawn(process.execPath, [cli, 'update'], { detached: true, stdio: 'ignore', windowsHide: true }).unref();
 }
 
 /**

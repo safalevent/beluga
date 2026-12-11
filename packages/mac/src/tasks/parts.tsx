@@ -23,7 +23,7 @@ import { sameDeep } from '../lib/stable.js';
 import { askAboutTask } from '../network/chat-model.js';
 import { draftIn } from '../network/NetComposer.js';
 import { IssueMark } from '../issues/task-bits.js';
-import { useStartWith } from '../components/agent-options.js';
+import { useStartWithIn } from '../components/agent-options.js';
 import { type StartMode, canPlanTasks, startModes } from './use-task-start.js';
 import { useMyAgent } from '../lib/agent-words.js';
 import { agentName } from '@beluga/shared/agent-label.js';
@@ -138,7 +138,8 @@ export function IssueMeta({ issue, compact, labels = true, labelIcons = false, p
       ) : null}
       <IssueMark issue={issue} compact={compact} />
       {from ? <OnBoardChip boardId={from} compact={compact} /> : null}
-      {several && !from ? <RepoChip projectId={issue.projectId} compact={compact} /> : null}
+      {/* A plan's epics run nowhere: their tasks say where. */}
+      {several && !from && !epic ? <RepoChip projectId={issue.projectId} compact={compact} /> : null}
       {labels ? issue.labels.slice(0, compact ? 3 : 4).map((l) => <LabelChip key={l} label={l} projectId={boardOf(issue)} iconOnly={compact || labelIcons} />) : null}
       {due ? (
         <span className={cx(t.due, due.late && STATUS_INFO[issue.status].open && t.dueLate)}>
@@ -301,7 +302,7 @@ export function useIssueMenu(): (issue: Issue) => ActionItem[] {
   const projects = useApp((s) => s.projects);
   const team = useApp((s) => s.team);
   const friends = useApp((s) => s.network.friends);
-  const startWith = useStartWith();
+  const startWith = useStartWithIn();
   const mine = useMyAgent();
   const plans = useApp((s) => s.plans.plans);
   /** Its own agent, else its plan's (BLG-497); none: yours. */
@@ -311,7 +312,7 @@ export function useIssueMenu(): (issue: Issue) => ActionItem[] {
   /** Start with ▸ (BLG-506): every agent and model, this start only; "your agent" over its own is yours by name. */
   const startWithMenu = (issue: Issue): ActionItem => {
     const own = ownAgent(issue);
-    return { label: 'Start with', icon: 'play', submenu: startWith(own, (a) => startIt(issue, a ?? (own ? mine : undefined)), ''), onSelect: () => undefined };
+    return { label: 'Start with', icon: 'play', submenu: startWith(issue.projectId)(own, (a) => startIt(issue, a ?? (own ? mine : undefined)), ''), onSelect: () => undefined };
   };
   const sharedWith = useSharedWith();
   /** Your chat with a teammate, the task in the box (BLG-263: you ask, nothing is given to their Claude). */

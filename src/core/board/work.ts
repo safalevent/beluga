@@ -262,6 +262,7 @@ export class BoardWork {
     const named = this.named(projectId, text);
     return {
       labels,
+      projectId,
       ...(project ? { project } : {}),
       ...(about ? { about } : {}),
       ...(look ? { look } : {}),

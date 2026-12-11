@@ -8,7 +8,7 @@ import type { Project, Workspace } from '../src/workspaces/types.js';
 
 const ws = (id: string, name: string, extra: Partial<Workspace> = {}): Workspace => ({ id, name, kind: 'worktree', projectId: 'p', external: false, path: `/w/${id}`, branch: `feat/${id}`, ...extra }) as unknown as Workspace;
 const project = (name: string, workspaces: Workspace[], extra: Partial<Project> = {}): Project => ({ id: 'p', name, root: '/r', workspaces, ...extra }) as unknown as Project;
-const plan = (id: string, title: string, home: string): Plan => ({ id, projectId: 'p', home, status: 'active', body: { title } }) as unknown as Plan;
+const plan = (id: string, title: string, home: string): Plan => ({ id, defaultProject: 'p', perRepo: true, home, status: 'active', body: { title } }) as unknown as Plan;
 
 const base = initialState('r');
 const sources = (projects: Project[], extra: Partial<SidebarSearchSources> = {}): SidebarSearchSources => ({ projects, plans: base.plans, shared: [], prs: {}, ...extra });

@@ -163,7 +163,9 @@ already cut down for the phone (code stripped, steps in words, paths as opaque r
   phone stands (`merge`), its pending question or approval.
 - `plans` and `plan:<id>`: milestones, tasks and their status, decisions waiting. Since 1.5 a plan
   carries how it runs (`autonomy`, `paused`, `parallel`, `running`), each milestone what it waits on
-  (`dependsOn`), each task its goal, acceptance, the tasks it waits on (`blockedBy`) and why.
+  (`dependsOn`), each task its goal, acceptance, the tasks it waits on (`blockedBy`) and why. In a plan
+  across projects each task names the one it runs in (`project`), and a draft's task that has none yet says so
+  (`noProject`, 1.66): the draft can't be approved until it does, so its card offers only Discard.
 - `tasks` and `task:<id>` (1.3): the board by project and status (key, title, priority, who has
   it); a task's goal, acceptance with ticks, activity, worktree and pull request, and where it may
   be moved. `tasks.others` (optional, BLG-109): the tasks the lists leave out (older done,
@@ -282,20 +284,22 @@ back, a long-press says who), and long-press on a message opens its sheet with y
 chats do the same on a person's turn (`TurnView.reactions`, `reactable`, `ConvView.quick`,
 `session.react`). An older Mac sends neither, and long-press stays as it was.
 1.44 (BLG-172) brings child threads to the phone (`SINCE.threads`). With Agent threads on, each row of
-Work shows its chat's harness mark and a child sits under its parent (`ConvSummary.harness`, `parent`;
-a kept child, or one whose parent is gone, is a row of its own). A chat's ••• › Threads opens its parent
+Work shows its chat's harness mark (`ConvSummary.harness`). A thread has no row in Work or Home, as in the Mac's
+sidebar: its chat's row stands for it, works while it works and needs you when it does. A kept thread is a row of its
+own. (An older Mac listed threads under their parent, with `ConvSummary.parent`; the phone still reads that.) A chat's ••• › Threads opens its parent
 and children with their live state, and Stop on each one at work (`ConvView.threadFamily`, `threads.stop`, `threads.stopAll`):
 the Mac's own stop, so those under it stop too. The sheet carries titles and states only, never a
 thread's task or result. Its native sub-agents share the list as read-only rows (`ThreadFamilyView.agents`,
 `SINCE.threadAgents`): the chat's harness mark, a quiet "sub-agent" word, no Stop and no page of their own
 (their steps stay on the conversation's strip); one "N running" counts both kinds. An older Mac leaves them
 out: the sheet lists threads only. A need in a child names
-it (`NeedsYou.thread`). Archive and Delete ask once about a chat's threads, with the Mac's defaults:
-archive takes them, delete keeps them (`BranchView.threads`, and the third argument of
-`companion.branchStep`, `with` or `keep`). The phone sends that argument only to a Mac with
-`SINCE.threads`, because an older Mac refuses an argument it doesn't know. An older Mac sends none of the
-fields: flat rows, no Threads sheet, no question, and its children stay. An older phone sends no answer to a
-newer Mac: children stay there too.
+it (`NeedsYou.thread`) and opens it. Archive and Delete take a chat's threads along, and their sheet says how many go and
+how many work and would stop (`BranchView.threads`). The phone sends `with` as the third argument of
+`companion.branchStep` to a Mac with `SINCE.threads`, so an older one takes them too. An older Mac sends none of the
+fields: flat rows, no Threads sheet, no statement, and its children stay. An older phone may ask a newer Mac to `keep`
+them, or delete without a word about them: the Mac refuses, says why and changes nothing.
+A delete that would take uncommitted files, or commits pushed nowhere, from a thread is refused too: only the Mac's dialog
+names that work.
 - `chats` and `chat:<conversation>`: friends' DMs and channels.
 - `people`: friends, presence, their usage and what they let your agent do.
 
@@ -356,8 +360,10 @@ through `companion.files.*` and `companion.terminals` / `termOpen` / `termClose`
 **Answering.** Every needs-you item carries its buttons as calls (`actions`), and, when it takes
 picks or words, an `answer` template: call `method` with `args` after putting the answer at
 `slot` (a path into the args; several picks joined with `join`). Your agent's questions use
-`questions.pick` for the earlier questions of a prompt and `questions.answer` for the last; a
-friend's agent's question `gateway.answer`; a milestone sent back `plans.sendBack`. Someone at the
+`questions.answer` for one asked alone. Several asked at once (1.64) are each kept with
+`questions.pick` (Skip too: it picks the words that tell the agent so), then one last item sends
+them all. `NeedsYou.group` carries the questions you can go back to, each with your answer; an
+older phone goes through them in order and sends. A friend's agent's question `gateway.answer`; a milestone sent back `plans.sendBack`. Someone at the
 door with your link: `invites.letIn` / `invites.decline`; someone asking to join a channel you
 run: `network.groups.approve` / `decline`. Nothing appears without a way to answer it.
 

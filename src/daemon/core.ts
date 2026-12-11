@@ -43,6 +43,7 @@ import { launchEarnings } from '../core/stripe-launch.js';
 import { launchRevenueCat } from '../core/revenuecat-launch.js';
 import { launchSupport } from '../core/merge-counter.js';
 import { launchAttachmentSweep } from '../core/attachment-sweep.js';
+import { sweepRunFiles } from '../agent/runtime/claude/run-file.js';
 import { launchTelemetry } from '../telemetry/launch.js';
 import { launchStats } from '../core/stats/counter.js';
 import { launchLeaderboard } from '../core/leaderboard/launch.js';
@@ -129,7 +130,7 @@ function usedRuntime(saved: Pick<Settings, 'defaultAgent' | 'projectAgents'>, wo
 function withClaudeStatus(id?: RuntimeId): AgentRuntime | undefined {
   const rt = runtimeFor(id);
   if (!rt || rt.id !== 'claude' || rt.status) return rt;
-  return (claudeWithStatus ??= { ...rt, status: () => claudeStatus() });
+  return (claudeWithStatus ??= { ...rt, status: (signInEnv) => claudeStatus({ ...(signInEnv ? { signInEnv } : {}) }) });
 }
 
 function lanAddress(): string | undefined {
@@ -461,7 +462,7 @@ export async function buildCore(input: Config, hooks: CoreHooks, opts: { readonl
     // Friend requests over the network: from people you share a channel with, and friends of friends (BLG-1041/1042).
     if (opts.network) stopFriendAsks = launchFriendAsks({ session, store, notify: (e) => session.notifier.notify(e) });
     // Calls in a conversation with friends: ringing, who's in, and WebRTC setup between windows (core/calls).
-    if (opts.network) stopCalls = launchCalls({ session, store, demo: Boolean(demo) });
+    if (opts.network) stopCalls = launchCalls({ session, store, demo: Boolean(demo), identity: you.identity });
     // Projects, worktrees and folders shared with friends over the network, nobody hosting.
     if (opts.network) stopFriendShares = launchFriendShares({ session, store, demo: Boolean(demo) });
     // Tasks (the board): opened by worktrees, moved by pull requests, kept true by Claude.
@@ -493,6 +494,7 @@ export async function buildCore(input: Config, hooks: CoreHooks, opts: { readonl
     if (opts.network) stopCompanion = launchCompanion({ session, store, identity: you.identity, you, terminals, demo: Boolean(demo), log: (line) => console.warn(line) });
     // External agents (GrokBot, a Claude Code in your terminal): their own port, off until you turn it on.
     if (opts.network) stopExternal = launchExternal({ session, log: (line) => console.warn(line) });
+    sweepRunFiles();
     // Pasted images no conversation links any more (its worktree or chat deleted) are cleaned up (core/attachment-sweep).
     // Never in the demo: its pretend chats link images of their own.
     if (!demo) {

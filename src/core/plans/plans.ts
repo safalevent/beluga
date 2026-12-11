@@ -8,6 +8,7 @@ import { JsonFile, readJson, writeJson } from '../../net/mesh/files.js';
 import { type Actor, renamedActors } from '../board/model.js';
 import type { Store } from '../store.js';
 import { type BodyInput, type PlanOp, PlanError, applyOps, normalizeBody } from './edit.js';
+import { fromLegacy, withLegacy } from './legacy.js';
 import {
   AUTONOMIES,
   AUTONOMY_INFO,
@@ -63,6 +64,14 @@ const MAX_STYLE = 8000;
 export const UNTITLED = 'New plan';
 /** A run of drafting by one author this close together is one line in the activity. */
 const DRAFT_NOTE_MS = 3 * 60 * 1000;
+/**
+ * What still changes on a closed plan: its close, and the tend of what was under way (its branch,
+ * merges, pull request in each project, stalls, notes). All else is its course, and a closed plan's course is kept.
+ */
+const CLOSED_KEEPS: ReadonlySet<string> = new Set(['closedAt', 'closedBy', 'merging', 'shipped', 'along', 'caughtUp', 'rescue', 'watch', 'combining', 'review', 'epics', 'branch', 'movedTo']);
+/** A milestone's run on a closed plan: its agent and checker go, and a merge says how it went. Nothing passes or is checked. */
+const CLOSED_RUN_KEEPS: ReadonlySet<string> = new Set(['agent', 'checker', 'mergeFailed', 'resumeFrom']);
+export const CLOSED = 'This plan is closed: it can’t change. Open a new plan in its chat';
 
 const PlansFile = z.object({ version: z.literal(1), plans: z.array(z.unknown()).default([]) });
 
@@ -84,11 +93,11 @@ const Body = z
   })
   .passthrough();
 
-/** A plan as saved: loosely checked (it's our own file), the rest filled in. */
+/** A plan as saved, by this Beluga or an older one (legacy.ts): loosely checked (it's our own file), the rest filled in. */
 const SavedPlan = z
   .object({
     id: z.string(),
-    projectId: z.string(),
+    projectId: z.string().optional(),
     home: z.string(),
     status: z.enum(['draft', 'active', 'done']),
     draftRev: z.number().default(0),
@@ -109,6 +118,7 @@ const SavedPlan = z
     activity: z.array(z.unknown()).default([]),
     createdAt: z.number(),
     updatedAt: z.number(),
+    closedAt: z.number().optional().catch(undefined),
   })
   .passthrough();
 
@@ -143,20 +153,28 @@ export class Plans {
     return plan;
   }
 
+  /** A plan that can still change: here, and not closed (a closed plan is read-only). */
+  open(id: string): Plan {
+    const plan = this.need(id);
+    if (plan.closedAt) throw new PlanError(CLOSED);
+    return plan;
+  }
+
   get planningStyle(): string {
     return this.style;
   }
 
   // ------------------------------------------------------------------ drafting
 
-  /** A new plan: an empty draft in its conversation (Claude writes it there). Your goal is never its title: a quick model names it (autoTitle), and Claude's plan_write after that. */
-  create(input: { readonly projectId: string; readonly home: string; readonly title?: string; readonly goal?: string; readonly autonomy?: Autonomy; readonly testsAt?: TestsAt; readonly agent?: AgentRef; readonly planner?: AgentRef; readonly checker?: AgentRef; readonly fullAuto?: boolean }, by: Actor): Plan {
+  /** `projectId`: the project its conversation is in (none: a chat in no project), only the default for its tasks. A new plan: an empty draft in its conversation (Claude writes it there). Your goal is never its title: a quick model names it (autoTitle), and Claude's plan_write after that. */
+  create(input: { readonly projectId?: string; readonly home: string; readonly title?: string; readonly goal?: string; readonly autonomy?: Autonomy; readonly testsAt?: TestsAt; readonly agent?: AgentRef; readonly planner?: AgentRef; readonly checker?: AgentRef; readonly fullAuto?: boolean }, by: Actor): Plan {
     const at = this.now();
     const title = (input.title ?? '').replace(/\s+/g, ' ').trim().slice(0, 80) || UNTITLED;
-    const plan: Plan = {
+    const plan = withLegacy({
       id: short('pl'),
-      projectId: input.projectId,
       home: input.home,
+      ...(input.projectId ? { defaultProject: input.projectId } : {}),
+      perRepo: true,
       status: 'draft',
       draft: { title, goal: input.goal?.trim().slice(0, 4000) ?? '', milestones: [] },
       draftRev: 1,
@@ -172,7 +190,7 @@ export class Plans {
       activity: [event(by, 'created', 'started this plan', at)],
       createdAt: at,
       updatedAt: at,
-    };
+    });
     this.plans = [...this.plans, plan];
     this.publish(plan);
     return plan;
@@ -180,17 +198,17 @@ export class Plans {
 
   /** Claude's whole plan (the draft). Tasks it named before keep their board tasks. */
   writeDraft(id: string, input: BodyInput, by: Actor): Plan {
-    const plan = this.need(id);
-    const draft = normalizeBody(input, [plan.draft, plan.body]);
+    const plan = this.open(id);
+    const draft = normalizeBody(input, [plan.draft, plan.body], plan.defaultProject);
     return this.setDraft(plan, draft, by, plan.body ? 'proposed changes to the plan' : 'wrote the plan');
   }
 
   /** Changes to the draft (one is made from what was approved when there's none). */
   editDraft(id: string, ops: readonly PlanOp[], by: Actor, reason?: string): Plan {
-    const plan = this.need(id);
+    const plan = this.open(id);
     const base = plan.draft ?? plan.body;
     if (!base) throw new PlanError('This plan has nothing in it yet: write it whole first (plan_write)');
-    const draft = applyOps(base, ops);
+    const draft = applyOps(base, ops, plan.defaultProject);
     const why = reason?.replace(/\s+/g, ' ').trim().slice(0, 200);
     return this.setDraft(plan, draft, by, why ? `changed the plan — ${why}` : plan.body ? 'proposed changes to the plan' : 'changed the plan');
   }
@@ -206,7 +224,7 @@ export class Plans {
 
   /** The title (and goal) change at once, approved plan or not (nothing to approve in a name). */
   retitle(id: string, title: string, by: Actor): Plan {
-    const plan = this.need(id);
+    const plan = this.open(id);
     const clean = title.replace(/\s+/g, ' ').trim().slice(0, 200);
     if (!clean) throw new PlanError('A plan needs a title');
     return this.change(plan, { ...(plan.draft ? { draft: { ...plan.draft, title: clean } } : {}), ...(plan.body ? { body: { ...plan.body, title: clean } } : {}) }, [event(by, 'note', `renamed the plan to “${clean}”`, this.now())]);
@@ -222,7 +240,7 @@ export class Plans {
 
   /** Throw the draft away (a plan never approved goes with it). */
   discard(id: string, by: Actor): Plan | undefined {
-    const plan = this.need(id);
+    const plan = this.open(id);
     if (!plan.body) {
       this.remove(id);
       return undefined;
@@ -238,13 +256,13 @@ export class Plans {
     return this.change(plan, { draft }, []);
   }
 
-  /** The draft is on the board now (`body`: it, with each task's board task). */
-  approved(id: string, body: PlanBody, by: Actor, summary: string): Plan {
-    const plan = this.need(id);
+  /** The draft is on the board now (`body`: it, with each task's board task; `board`: the one they're on). */
+  approved(id: string, body: PlanBody, by: Actor, summary: string, board?: string): Plan {
+    const plan = this.open(id);
     const first = !plan.body;
     const at = this.now();
     const open = body.milestones.some((m) => !plan.runs[m.id]?.passedAt);
-    return this.change(plan, { body, draft: undefined, draftRev: plan.draftRev + 1, status: open ? 'active' : 'done', ...(first ? { approvedAt: at } : {}), ...(open ? { doneAt: undefined } : {}) }, [event(by, first ? 'approved' : 'changed', first ? `approved the plan: ${summary}` : `applied changes: ${summary}`, at)]);
+    return this.change(plan, { body, draft: undefined, ...(board ? { board } : {}), draftRev: plan.draftRev + 1, status: open ? 'active' : 'done', ...(first ? { approvedAt: at } : {}), ...(open ? { doneAt: undefined } : {}) }, [event(by, first ? 'approved' : 'changed', first ? `approved the plan: ${summary}` : `applied changes: ${summary}`, at)]);
   }
 
   // ------------------------------------------------------------------ running
@@ -295,9 +313,21 @@ export class Plans {
   }
 
   setPaused(id: string, paused: boolean, by: Actor, why?: string): Plan {
-    const plan = this.need(id);
+    const plan = paused ? this.need(id) : this.open(id);
     if (plan.paused === paused) return plan;
     return this.change(plan, { paused }, [event(by, paused ? 'paused' : 'resumed', paused ? `paused the plan${why ? ` — ${why}` : ''}` : 'resumed the plan', this.now())]);
+  }
+
+  /**
+   * Close the plan: its record stays (read-only) and its chat can open a new one. An active plan is
+   * paused first, so nothing new starts; tasks at work finish their turn, and board tasks stay.
+   */
+  close(id: string, by: Actor): Plan {
+    const plan = this.need(id);
+    if (plan.closedAt) throw new PlanError('This plan is already closed');
+    const at = this.now();
+    const pause = plan.status === 'active' && !plan.paused;
+    return this.change(plan, { closedAt: at, closedBy: by, ...(pause ? { paused: true } : {}) }, [event(by, 'closed', 'closed the plan', at)]);
   }
 
   setMaxParallel(id: string, n: number, by: Actor): Plan {
@@ -354,14 +384,16 @@ export class Plans {
     return this.change(plan, { runs: withRun(plan, milestone, { check: { ...check, notes, at }, checkAsked: asked }) }, [event(check.by, check.verdict === 'pass' ? 'checked' : 'failed', `${check.verdict === 'pass' ? 'checked' : 'didn’t pass'} ${milestoneName(plan, milestone)}${notes ? `: ${notes.split('\n')[0]!.slice(0, 160)}` : ''}`, at)]);
   }
 
-  pass(id: string, milestone: string, by: Actor): Plan {
+  /** `merged`: its merge was under way when the plan closed, and it finishes (a closed plan is tended). */
+  pass(id: string, milestone: string, by: Actor, opts: { readonly merged?: boolean } = {}): Plan {
     const plan = this.need(id);
     if (plan.runs[milestone]?.passedAt) return plan;
     const at = this.now();
     const { mergeFailed: _failed, ...run } = plan.runs[milestone] ?? {};
-    const next = this.change(plan, { runs: { ...plan.runs, [milestone]: { ...run, passedAt: at, passedBy: by } } }, [event(by, 'passed', `passed ${milestoneName(plan, milestone)}`, at)]);
+    const closedOk = Boolean(opts.merged);
+    const next = this.change(plan, { runs: { ...plan.runs, [milestone]: { ...run, passedAt: at, passedBy: by } } }, [event(by, 'passed', `passed ${milestoneName(plan, milestone)}`, at)], false, closedOk);
     const left = (next.body?.milestones ?? []).filter((m) => !next.runs[m.id]?.passedAt);
-    return left.length ? next : this.change(next, { status: 'done', doneAt: at }, [event({ kind: 'beluga' }, 'done', 'every milestone passed: the plan is done', at)]);
+    return left.length ? next : this.change(next, { status: 'done', doneAt: at }, [event({ kind: 'beluga' }, 'done', 'every milestone passed: the plan is done', at)], false, closedOk);
   }
 
   /** Back to a milestone that passed (more work turned up). */
@@ -433,11 +465,11 @@ export class Plans {
     return this.change(plan, { watch: Object.keys(next).length ? next : undefined }, []);
   }
 
-  /** The plan's branch is there (made from main, or one that was there already). */
-  setBranch(id: string, branch: string, made: boolean): Plan {
+  /** The plan's branch is there (made from main, or one that was there already). `where`: in which repos, in words. */
+  setBranch(id: string, branch: string, made: boolean, where = ''): Plan {
     const plan = this.need(id);
     if (plan.branch === branch) return plan;
-    return this.change(plan, { branch }, [event({ kind: 'beluga' }, 'note', made ? `made the plan’s branch ${branch} from main` : `collects the plan’s work on ${branch}`, this.now())]);
+    return this.change(plan, { branch }, [event({ kind: 'beluga' }, 'note', made ? `made the plan’s branch ${branch} from main${where}` : `collects the plan’s work on ${branch}${where}`, this.now())]);
   }
 
   /** A passed milestone being merged into the plan's branch (undefined: no longer). */
@@ -448,57 +480,69 @@ export class Plans {
     return this.change(plan, { merging: Object.keys(next).length ? next : undefined }, []);
   }
 
-  /** Main being merged into the plan's branch (undefined: it's in, or nothing's under way). */
-  setMainMerge(id: string, mainMerge: PlanMainMerge | undefined): Plan {
+  /**
+   * How the plan's work stands in one of its repos (BLG-1184): what changed there, kept beside the rest
+   * (undefined: gone). `notes` go in the plan's activity.
+   */
+  setAlong(id: string, project: string, patch: PlanAlong, notes: readonly PlanEvent[] = []): Plan {
     const plan = this.need(id);
-    if (!mainMerge && !plan.mainMerge) return plan;
-    return this.change(plan, { mainMerge }, []);
+    const was = plan.along?.[project];
+    const next = Object.fromEntries(Object.entries({ ...was, ...patch }).filter(([, v]) => v !== undefined)) as PlanAlong;
+    if (was && JSON.stringify(next) === JSON.stringify(was)) return plan;
+    return this.change(plan, { along: { ...(plan.along ?? {}), [project]: next } }, notes);
   }
 
-  /** The branch's pull request as last seen (what changed goes in the activity). */
-  setPr(id: string, found: PlanPr): Plan {
+  /** Main being merged into the plan's branch in one repo (undefined: it's in, or nothing's under way). */
+  setMainMerge(id: string, project: string, mainMerge: PlanMainMerge | undefined): Plan {
     const plan = this.need(id);
-    const before = plan.pr;
+    return mainMerge || plan.along?.[project]?.mainMerge ? this.setAlong(id, project, { mainMerge }) : plan;
+  }
+
+  /** The branch's pull request in one repo, as last seen (what changed goes in the activity). `where`: " in bob-web", for a plan in several. */
+  setPr(id: string, project: string, found: PlanPr, where = ''): Plan {
+    const plan = this.need(id);
+    const before = plan.along?.[project]?.pr;
     // Only what the plan shows (GitHub's answer carries more, like each check run).
     const { number, url, state, title, draft, checks, review, conflicts, autoMerge, mergeState } = found;
     const pr: PlanPr = { number, url, state, title, draft, checks, ...(review ? { review } : {}), ...(conflicts ? { conflicts } : {}), ...(autoMerge ? { autoMerge } : {}), ...(mergeState ? { mergeState } : {}) };
-    if (before && before.number === pr.number && before.state === pr.state && before.checks === pr.checks && before.review === pr.review && before.title === pr.title && before.draft === pr.draft && before.conflicts === pr.conflicts && before.autoMerge === pr.autoMerge && before.mergeState === pr.mergeState) return plan;
     const notes: PlanEvent[] = [];
     const at = this.now();
-    if (!before || before.number !== pr.number) notes.push(event({ kind: 'beluga' }, 'note', `opened pull request #${pr.number}: ${plan.branch ?? 'the plan’s branch'} → main`, at));
-    if (pr.state === 'CLOSED' && before?.state !== 'CLOSED') notes.push(event({ kind: 'beluga' }, 'problem', `pull request #${pr.number} was closed without merging: its tasks stay merged into the plan`, at));
-    return this.change(plan, { pr }, notes);
+    if (!before || before.number !== pr.number) notes.push(event({ kind: 'beluga' }, 'note', `opened pull request #${pr.number}${where}: ${plan.branch ?? 'the plan’s branch'} → main`, at));
+    if (pr.state === 'CLOSED' && before?.state !== 'CLOSED') notes.push(event({ kind: 'beluga' }, 'problem', `pull request #${pr.number}${where} was closed without merging: its tasks stay merged into the plan`, at));
+    return this.setAlong(id, project, { pr }, notes);
   }
 
-  setShipped(id: string, shipped: PlanShipped): Plan {
+  /** Its branch pushed to a repo's origin that isn't GitHub: when, and where its merge request opens (quiet: no note each push). */
+  setPublished(id: string, project: string, url: string | undefined, where = ''): Plan {
     const plan = this.need(id);
-    if (plan.shipped) return plan;
-    return this.change(plan, { shipped }, [event({ kind: 'beluga' }, 'done', shipped.how === 'pr' ? `merged into main via #${shipped.number}` : 'merged into main here', shipped.at)]);
+    const first = !plan.along?.[project]?.published;
+    return this.setAlong(id, project, { published: { at: this.now(), ...(url ? { url } : {}) } }, first ? [event({ kind: 'beluga' }, 'note', `pushed ${plan.branch ?? 'the plan’s branch'} to origin${where}${url ? `: open its merge request at ${url}` : ''}`, this.now())] : []);
   }
 
-  /** A plan across projects (BLG-1184): how its work stands in one project (its pull request, or that it reached main). */
-  setAlong(id: string, project: string, patch: PlanAlong, note?: string): Plan {
+  /**
+   * The plan's work reached main in one repo (`where`: which, for a plan in several). `all`: in every
+   * one of them now, so the plan is shipped.
+   */
+  setShipped(id: string, project: string, shipped: PlanShipped, opts: { readonly all: boolean; readonly where?: string }): Plan {
     const plan = this.need(id);
-    const was = plan.along?.[project] ?? {};
-    const next: PlanAlong = { ...was, ...patch };
-    if (JSON.stringify(next) === JSON.stringify(was)) return plan;
-    return this.change(plan, { along: { ...(plan.along ?? {}), [project]: next } }, note ? [event({ kind: 'beluga' }, 'note', note, this.now())] : []);
+    const there = this.setAlong(id, project, { shipped }, [event({ kind: 'beluga' }, opts.all ? 'done' : 'note', `${shipped.how === 'pr' ? `merged into main via #${shipped.number}` : 'merged into main here'}${opts.where ?? ''}`, shipped.at)]);
+    return opts.all && !plan.shipped ? this.change(there, { shipped }, []) : there;
   }
 
   /**
    * Work was merged into its branch after the plan reached main (milestones added since): a new
-   * round to main, in a new pull request. The merged one is kept by number, so it ships nothing again.
+   * round to main, in new pull requests. The merged ones are kept by number, so they ship nothing again.
    */
   shipAgain(id: string): Plan {
     const plan = this.need(id);
     if (!plan.shipped) return plan;
-    const merged = [plan.shipped.number, plan.pr?.number].filter((n): n is number => n !== undefined);
-    const shippedBefore = [...new Set([...(plan.shippedBefore ?? []), ...merged])];
-    // Across projects: each one's last round is kept the same way (its PR number), and starts over.
-    const along = plan.along ? Object.fromEntries(Object.entries(plan.along).map(([p, a]): [string, PlanAlong] => [p, { shippedBefore: [...new Set([...(a.shippedBefore ?? []), ...[a.shipped?.number, a.pr?.number].filter((n): n is number => n !== undefined)])] }])) : undefined;
-    return this.change(plan, { shipped: undefined, pr: undefined, ...(along ? { along } : {}), ...(shippedBefore.length ? { shippedBefore } : {}) }, [
-      event({ kind: 'beluga' }, 'note', `has work merged into ${plan.branch ?? 'its branch'} that isn’t in main yet: it goes in a new pull request`, this.now()),
-    ]);
+    const along = Object.fromEntries(
+      Object.entries(plan.along ?? {}).map(([p, a]): [string, PlanAlong] => {
+        const shippedBefore = [...new Set([...(a.shippedBefore ?? []), ...[a.shipped?.number, a.pr?.number].filter((n): n is number => n !== undefined)])];
+        return [p, { ...(a.published ? { published: a.published } : {}), ...(shippedBefore.length ? { shippedBefore } : {}) }];
+      }),
+    );
+    return this.change(plan, { shipped: undefined, along }, [event({ kind: 'beluga' }, 'note', `has work merged into ${plan.branch ?? 'its branch'} that isn’t in main yet: it goes in a new pull request`, this.now())]);
   }
 
   setCaughtUp(id: string): Plan {
@@ -515,7 +559,7 @@ export class Plans {
   adopt(plan: Plan): Plan {
     const there = this.get(plan.id);
     if (there && !there.movedTo) throw new PlanError('A plan with that id is here already');
-    const next = { ...plan, updatedAt: this.now() };
+    const next = withLegacy({ ...plan, updatedAt: this.now() });
     this.plans = [...this.plans.filter((p) => p.id !== plan.id), next];
     this.publish(next);
     return next;
@@ -530,8 +574,8 @@ export class Plans {
   /** A moved milestone's next agent started from its branch: it isn't resumed from there again. */
   resumed(id: string, milestone: string): Plan {
     const plan = this.need(id);
-    const { resumeFrom: was, ...rest } = plan.runs[milestone] ?? {};
-    return was ? this.change(plan, { runs: { ...plan.runs, [milestone]: rest } }, []) : plan;
+    const { resumeFrom, resumeIn, ...rest } = plan.runs[milestone] ?? {};
+    return resumeFrom || resumeIn ? this.change(plan, { runs: { ...plan.runs, [milestone]: rest } }, []) : plan;
   }
 
   remove(id: string): void {
@@ -561,11 +605,12 @@ export class Plans {
 
   // ------------------------------------------------------------------ inside
 
-  private change(plan: Plan, patch: Partial<{ -readonly [K in keyof Plan]: Plan[K] }>, activity: readonly PlanEvent[], replaceLast = false): Plan {
+  private change(plan: Plan, patch: Partial<{ -readonly [K in keyof Plan]: Plan[K] }>, activity: readonly PlanEvent[], replaceLast = false, closedOk = false): Plan {
+    if (plan.closedAt && !closedOk && !keptWhenClosed(plan, patch)) throw new PlanError(CLOSED);
     const merged: Record<string, unknown> = { ...plan, ...patch };
     for (const [k, v] of Object.entries(patch)) if (v === undefined) delete merged[k];
     const kept = replaceLast ? plan.activity.slice(0, -1) : plan.activity;
-    const next = { ...(merged as unknown as Plan), activity: [...kept, ...activity].slice(-KEEP_PLAN_ACTIVITY), updatedAt: this.now() };
+    const next = withLegacy({ ...(merged as unknown as Plan), activity: [...kept, ...activity].slice(-KEEP_PLAN_ACTIVITY), updatedAt: this.now() });
     this.plans = this.plans.map((p) => (p.id === plan.id ? next : p));
     this.publish(next);
     return next;
@@ -599,7 +644,7 @@ export class Plans {
     this.plans = parsed.data.plans.flatMap((item) => {
       const r = SavedPlan.safeParse(item);
       if (!r.success) dropped.push(item);
-      return r.success ? [r.data as unknown as Plan] : [];
+      return r.success ? [withLegacy(fromLegacy(r.data as unknown as Plan))] : [];
     });
     // Plans that don't read any more are kept beside it, not lost.
     if (dropped.length) {
@@ -646,3 +691,23 @@ function milestoneName(plan: Plan, id: string): string {
 }
 
 const sameActor = (a: Actor, b: Actor): boolean => a.kind === b.kind && (a.kind === 'person' ? a.id === (b as typeof a).id : a.kind === 'claude' ? a.owner === (b as typeof a).owner && a.external?.id === (b as typeof a).external?.id : true);
+
+/** A change a closed plan takes: only its tend (CLOSED_KEEPS), a pause, and run fields in CLOSED_RUN_KEEPS. */
+function keptWhenClosed(plan: Plan, patch: Partial<Plan>): boolean {
+  for (const [key, value] of Object.entries(patch)) {
+    if (CLOSED_KEEPS.has(key)) continue;
+    if (key === 'paused' && value === true) continue;
+    if (key === 'runs' && runsKeptWhenClosed(plan.runs, value as Plan['runs'])) continue;
+    return false;
+  }
+  return true;
+}
+
+function runsKeptWhenClosed(was: Plan['runs'], now: Plan['runs']): boolean {
+  for (const id of new Set([...Object.keys(was), ...Object.keys(now)])) {
+    const a = (was[id] ?? {}) as Readonly<Record<string, unknown>>;
+    const b = (now[id] ?? {}) as Readonly<Record<string, unknown>>;
+    for (const field of new Set([...Object.keys(a), ...Object.keys(b)])) if (!CLOSED_RUN_KEEPS.has(field) && JSON.stringify(a[field]) !== JSON.stringify(b[field])) return false;
+  }
+  return true;
+}

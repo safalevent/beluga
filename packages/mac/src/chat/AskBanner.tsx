@@ -7,6 +7,14 @@ import s from './ask.module.css';
 
 const HINT = 'This chat becomes a worktree from the latest origin; your agent goes on in it';
 
+/**
+ * What asking for a change does in a main folder's chat, as it is now: a thread with Agent threads
+ * on, the thread offer while you haven't picked (core/thread-offer.ts), else the chat moves.
+ */
+export function useChangeWords(): string {
+  return useApp((st) => (st.prefs.agentThreads ? 'Ask for a change and a thread makes it in a worktree. This chat stays.' : st.prefs.threadOffer === 'move' ? 'Ask for a change and this chat becomes a worktree.' : 'Ask for a change and Beluga asks you how.'));
+}
+
 /** "Continue in New Worktree…": the way out of a questions-only chat (opens its sheet). */
 export function ContinueButton({ wsId, className, variant = 'primary' }: { wsId: string; className?: string; variant?: 'primary' | 'plain' }) {
   return (
@@ -26,13 +34,14 @@ export function ContinueButton({ wsId, className, variant = 'primary' }: { wsId:
 export function AskBanner({ wsId }: { wsId: string }) {
   const sync = useApp((st) => findWorkspace(st.projects, wsId)?.purpose === 'sync_main');
   const running = useApp((st) => activityOf(st.log, `ws:${wsId}`).running);
+  const change = useChangeWords();
   if (sync) return <SyncBanner running={running} />;
   return (
     <div className={s.wrap}>
       <div className={s.banner} role="note" aria-label="Questions only">
         <Icon name="eye" size={13} className={s.icon} />
         <span className={s.text}>
-          <span className={s.lead}>Questions only</span> — your agent won’t change anything in main. Ask for a change and this chat becomes a worktree.
+          <span className={s.lead}>Questions only</span> — your agent won’t change anything in main. {change}
         </span>
         <ContinueButton wsId={wsId} variant="plain" className={s.button} />
       </div>

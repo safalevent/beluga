@@ -6,8 +6,9 @@ export type PanelState = Pick<AppState, 'view' | 'projects'>;
 import { findWorkspace } from '@beluga/ui/workspace-models.js';
 import type { Workspace } from '@beluga/workspaces/types.js';
 import type { SocketClient } from '@beluga/ipc/socket-client.js';
-import { DEFAULT_LAYOUT, type DockTab, MAIN, PANES_DEFAULT, type PanelTab, panelFits, panelKey, panelTabsFor, rememberShown, shownIn, slotOf, terminalUnderChat, viewsOf } from './panel-model.js';
-import { type UiPrefs, getPrefs, setPrefs } from './prefs.js';
+import { DEFAULT_LAYOUT, type DockTab, MAIN, PANES_DEFAULT, type PanelTab, dockOpenFor, dockOpenPatch, panelFits, panelKey, panelTabsFor, rememberShown, SLOTS, shownIn, slotOf, startGroups, terminalUnderChat, viewsOf } from './panel-model.js';
+import { useApp } from './beluga.js';
+import { type UiPrefs, getPrefs, setPrefs, usePrefs } from './prefs.js';
 
 /**
  * The right panel and the terminal drawer, as the window uses them: which tabs show, showing a
@@ -39,6 +40,12 @@ interface Runtime {
   readonly panelBack?: boolean;
   /** An Android phone is paired: the panel has its Phone tab (BLG-186). */
   readonly phone?: boolean;
+  /** The chat workspace on screen has plans of its own (chatPlans on): the panel has its Plan tab. */
+  readonly planChat?: string | undefined;
+  /** The chat workspace on screen with a terminal you started: its dock stays open under the Plan tab. */
+  readonly started?: string | undefined;
+  /** The Plan tab shows an earlier plan, not the chat's current one. */
+  readonly planReading?: boolean;
   /** Both docks' groups (each one's tabs, in order; the chat is 'main'), while they're on screen. */
   readonly groups: ReadonlyArray<readonly DockTab[]>;
   /** The center's groups among them (those show whether the panel is open or not). */
@@ -84,11 +91,26 @@ export const focusWsOf = (state: PanelState): string | undefined => filesWsOf(st
 /** Uncommitted files or commits ahead of its base. */
 export const hasChanges = (ws: Workspace | undefined): boolean => (ws?.status?.changed ?? 0) + (ws?.status?.ahead ?? 0) > 0;
 
-export const tabsOf = (state: PanelState): PanelTab[] => panelTabsFor(state.view, workspaceOf(state)?.kind, runtime.phone).filter((t) => t !== 'scratch' || getPrefs().scratchTab);
+export const tabsOf = (state: PanelState): PanelTab[] => panelTabsFor(state.view, workspaceOf(state)?.kind, runtime.phone, state.view.kind === 'workspace' && runtime.planChat === state.view.id).filter((t) => t !== 'scratch' || getPrefs().scratchTab);
 
 /** Whether a phone is paired, so the panel offers its Phone tab (set from the shared state as it changes). */
 export const setPhoneTab = (on: boolean): void => {
   if (Boolean(runtime.phone) !== on) patch({ phone: on });
+};
+
+/** The chat workspace with plans of its own, on screen (none: no Plan tab). */
+export const setPlanTab = (wsId: string | undefined): void => {
+  if (runtime.planChat !== wsId) patch({ planChat: wsId });
+};
+
+/** The Plan tab shows an earlier plan (so what's beside it still says what the current one is at). */
+export const setPlanReading = (on: boolean): void => {
+  if (Boolean(runtime.planReading) !== on) patch({ planReading: on });
+};
+
+/** The workspace on screen where you started a terminal (see dockOpenFor). */
+export const setStarted = (wsId: string | undefined): void => {
+  if (runtime.started !== wsId) patch({ started: wsId });
 };
 
 const sameGroups = (a: ReadonlyArray<readonly DockTab[]>, b: ReadonlyArray<readonly DockTab[]>): boolean => a.length === b.length && a.every((g, i) => g.join() === b[i]!.join());
@@ -118,8 +140,18 @@ export function groupTab(state: PanelState, group: readonly DockTab[], prefs: Ui
 /** The dock's group this tab is in, while its dock is on screen. */
 const groupOf = (tab: DockTab): readonly DockTab[] | undefined => runtime.groups.find((g) => g.includes(slotOf(tab)));
 
+/** The chat's Plan tab is what the panel's top shows here (or would, while the panel is hidden). */
+function planLeads(view: View, prefs: UiPrefs): boolean {
+  if (view.kind !== 'workspace' || runtime.planChat !== view.id || inCenter('plan') || runtime.docked.includes('plan')) return false;
+  const group = groupOf('plan') ?? startGroups(SLOTS, prefs.panelLayout).top;
+  return shownIn(group, recentTabs(view, prefs), SLOTS, false) === 'plan';
+}
+
+/** The groups under the panel's top one (the terminal's dock) are open here: the Plan tab has a choice of its own. */
+export const dockOpen = (view: View, prefs: UiPrefs = getPrefs()): boolean => dockOpenFor(planLeads(view, prefs), prefs, view.kind === 'workspace' && runtime.started === view.id);
+
 /** Folded: the panel's groups under the top one are just their tabs. */
-const isFolded = (tab: DockTab, prefs: UiPrefs): boolean => !prefs.bottomOpen && runtime.docked.includes(slotOf(tab) as PanelTab);
+const isFolded = (view: View, tab: DockTab, prefs: UiPrefs): boolean => runtime.docked.includes(slotOf(tab) as PanelTab) && !dockOpen(view, prefs);
 
 /** This tab is on screen right now. */
 export function tabShowing(state: PanelState, tab: PanelTab, prefs: UiPrefs = getPrefs()): boolean {
@@ -128,14 +160,33 @@ export function tabShowing(state: PanelState, tab: PanelTab, prefs: UiPrefs = ge
   if (inCenter(tab)) {
     // Beside the chat it shows whether the panel is open or not. The terminal with a group to itself there is put away with ⌘J.
     if (tab === 'terminal' && group.length === 1 && !prefs.drawer) return false;
-  } else if (!panelFits(state.view) || !prefs.inspector || isFolded(tab, prefs)) return false;
+  } else if (!panelFits(state.view) || !prefs.inspector || isFolded(state.view, tab, prefs)) return false;
   return groupTab(state, group, prefs) === tab;
+}
+
+/**
+ * The Plan tab shows in the panel (not beside the chat), which then has a width of its own. While
+ * the panel opens its dock isn't on screen yet: then it's the tab you showed last here.
+ */
+export function planInPanel(state: PanelState, inPanel: readonly PanelTab[], prefs: UiPrefs = getPrefs()): boolean {
+  if (!inPanel.includes('plan')) return false;
+  return groupOf('plan') ? tabShowing(state, 'plan', prefs) : groupTab(state, inPanel, prefs) === 'plan';
+}
+
+/** The chat's current plan is on screen in its Plan tab: what's beside it needn't repeat it. */
+export function usePlanBeside(): boolean {
+  const view = useApp((st) => st.view);
+  const projects = useApp((st) => st.projects);
+  const prefs = usePrefs();
+  usePanelRuntime((r) => r.groups);
+  usePanelRuntime((r) => r.planChat);
+  return !usePanelRuntime((r) => Boolean(r.planReading)) && tabShowing({ view, projects }, 'plan', prefs);
 }
 
 /** What showing this tab changes: it's the latest in this place, and its group unfolds. */
 const shows = (view: View, tab: DockTab, prefs: UiPrefs): Partial<UiPrefs> => ({
   panelShown: rememberShown(prefs.panelShown, panelKey(view), tab),
-  ...(runtime.docked.includes(slotOf(tab) as PanelTab) && !prefs.bottomOpen ? { bottomOpen: true } : {}),
+  ...(isFolded(view, tab, prefs) ? dockOpenPatch(planLeads(view, prefs), true) : {}),
 });
 
 /** Pick a tab (remembered for this workspace). */
@@ -161,7 +212,7 @@ export function showPanelTab(state: PanelState, tab: PanelTab): boolean {
 }
 
 /** Fold or unfold the groups under the top one (the terminal's dock). */
-export const setDockOpen = (open: boolean): void => setPrefs({ bottomOpen: open });
+export const setDockOpen = (view: View, open: boolean): void => setPrefs(dockOpenPatch(planLeads(view, getPrefs()), open));
 
 /** You picked a tab in the dock yourself: ⌘J no longer has something to go back to. */
 export const tabPicked = (): void => {
@@ -171,7 +222,7 @@ export const tabPicked = (): void => {
 /** Back to how the docks start, everywhere: the chat alone in the center; in the panel, what Claude made on top and what runs below. */
 export function resetPanelLayout(): void {
   // The terminal too: back in the panel, wherever you had dragged it.
-  setPrefs({ dockLayouts: {}, centerTabs: {}, termIn: 'panel', panelLayout: DEFAULT_LAYOUT, paneSplit: PANES_DEFAULT, bottomOpen: true });
+  setPrefs({ dockLayouts: {}, centerTabs: {}, termIn: 'panel', panelLayout: DEFAULT_LAYOUT, paneSplit: PANES_DEFAULT, bottomOpen: true, planDockOpen: undefined });
   patch({ reset: runtime.reset + 1 });
 }
 
@@ -233,9 +284,10 @@ export function revealTerminal(state: PanelState, focus: boolean): boolean {
       const group = groupOf('terminal');
       const tab = (group && groupTab(state, group, prefs)) ?? 'terminal';
       const central = inCenter('terminal');
-      const before = { key: panelKey(state.view), tab, closed: !central && !prefs.inspector, bottomClosed: !prefs.bottomOpen };
+      const open = dockOpen(state.view, prefs);
+      const before = { key: panelKey(state.view), tab, closed: !central && !prefs.inspector, bottomClosed: !open };
       if (!central) panelChosen();
-      setPrefs({ ...(central ? {} : { inspector: true }), panelShown: rememberShown(prefs.panelShown, panelKey(state.view), 'terminal'), ...(prefs.bottomOpen || central ? {} : { bottomOpen: true }) });
+      setPrefs({ ...(central ? {} : { inspector: true }), panelShown: rememberShown(prefs.panelShown, panelKey(state.view), 'terminal'), ...(open || central ? {} : dockOpenPatch(planLeads(state.view, prefs), true)) });
       patch({ before });
     }
   } else return false;
@@ -269,12 +321,13 @@ export function hideTerminal(state: PanelState): void {
   // The tab ⌘J took the terminal's group from, if it's still beside it.
   const back = before && slotOf(before.tab) !== 'terminal' && group.includes(slotOf(before.tab)) ? before.tab : undefined;
   const showBack = back ? { panelShown: rememberShown(prefs.panelShown, key, back) } : {};
-  const foldBack = before?.bottomClosed ? { bottomOpen: false } : {};
+  const fold = dockOpenPatch(planLeads(state.view, prefs), false);
+  const foldBack = before?.bottomClosed ? fold : {};
   // The panel was hidden before ⌘J: hidden again.
   if (before?.closed) return setPrefs({ inspector: false, ...showBack, ...foldBack });
   if (back) return setPrefs({ ...showBack, ...foldBack });
   // Under the rest: its dock folds to its tabs.
-  if (runtime.docked.includes('terminal')) return setPrefs({ bottomOpen: false });
+  if (runtime.docked.includes('terminal')) return setPrefs(fold);
   // Beside other tabs: the next one shows. Alone in its group: the panel hides.
   const other = group.find((t) => t !== 'terminal');
   const next = other ? (viewsOf(other, tabsOf(state))[0] ?? other) : undefined;
@@ -304,7 +357,7 @@ export function toggleTerminal(state: PanelState): string | undefined {
 export function moveTerminal(state: PanelState, to: 'drawer' | 'panel'): void {
   const prefs = getPrefs();
   patch({ before: undefined });
-  setPrefs({ termIn: to, drawer: true, ...(to === 'panel' ? { inspector: true, bottomOpen: true } : {}), panelShown: rememberShown(prefs.panelShown, panelKey(state.view), 'terminal') });
+  setPrefs({ termIn: to, drawer: true, ...(to === 'panel' ? { inspector: true, ...dockOpenPatch(planLeads(state.view, prefs), true) } : {}), panelShown: rememberShown(prefs.panelShown, panelKey(state.view), 'terminal') });
 }
 
 /**

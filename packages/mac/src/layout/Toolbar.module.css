@@ -7,6 +7,29 @@
   padding: 0 10px 0 18px;
   border-bottom: 0.5px solid var(--hairline);
   background: var(--bg);
+  container: toolbar / inline-size;
+}
+/* A narrow center (a chat beside its Plan tab): its name comes first. The project steps aside, and the main button is its icon (its name in the tooltip). */
+@container toolbar (max-width: 420px) {
+  .titles .crumb {
+    display: none;
+  }
+  .primaryWrap {
+    margin-right: 0;
+  }
+  .primaryWrap .primary {
+    padding: 0 10px;
+  }
+  .primaryWrap .primary > span {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .toolbar .divider {
+    display: none;
+  }
 }
 /* The panel closed, the toolbar reaches the window's right end: clear of the window's buttons there (Windows). */
 :global([data-panel='closed']) .toolbar {

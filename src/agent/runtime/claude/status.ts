@@ -5,7 +5,10 @@ import os from 'node:os';
 import path from 'node:path';
 import { claudeCodePath } from '../../claude-code.js';
 import { belugaEnv } from '../../../core/beluga-env.js';
-import type { RuntimeStatus } from '../types.js';
+import type { RuntimeStatus, SignInEnv } from '../types.js';
+import { SUBSCRIPTION_SIGN_IN } from '../../../shared/subscriptions.js';
+import { settingsArgs } from './settings-over.js';
+import { onSubscription } from './sign-in-env.js';
 
 /**
  * Claude Code on this Mac (BLG-507): signed in or not. Beluga brings Claude Code itself (the SDK's
@@ -42,11 +45,11 @@ export function claudeBinary(): string | undefined {
   return [belugaEnv('CLAUDE_PATH'), claudeCodePath(), sdkBinary()].find((bin): bin is string => Boolean(bin) && executable(bin!));
 }
 
-type Run = (bin: string, args: readonly string[]) => Promise<{ readonly code: number; readonly stdout: string }>;
+type Run = (bin: string, args: readonly string[], env?: NodeJS.ProcessEnv) => Promise<{ readonly code: number; readonly stdout: string }>;
 
-const run: Run = (bin, args) =>
+const run: Run = (bin, args, env) =>
   new Promise((resolve) => {
-    execFile(bin, [...args], { timeout: STATUS_TIMEOUT_MS, maxBuffer: 256 * 1024 }, (err, stdout) => {
+    execFile(bin, [...args], { timeout: STATUS_TIMEOUT_MS, maxBuffer: 256 * 1024, ...(env ? { env } : {}) }, (err, stdout) => {
       const code = err ? (typeof (err as { code?: unknown }).code === 'number' ? ((err as { code: number }).code) : -1) : 0;
       resolve({ code, stdout: String(stdout ?? '') });
     });
@@ -80,13 +83,16 @@ export async function signedInWithoutBinary(deps: { readonly env?: NodeJS.Proces
 }
 
 /** Claude Code here: ready (its models come from Claude Code itself: the state's `models`), or not signed in. */
-export async function claudeStatus(deps: { readonly bin?: string | null; readonly run?: Run; readonly signedIn?: () => Promise<boolean> } = {}): Promise<RuntimeStatus> {
+export async function claudeStatus(deps: { readonly bin?: string | null; readonly run?: Run; readonly signedIn?: () => Promise<boolean>; readonly signInEnv?: SignInEnv } = {}): Promise<RuntimeStatus> {
   const bin = deps.bin === null ? undefined : (deps.bin ?? claudeBinary());
+  const its = deps.signInEnv?.();
+  const env = onSubscription(undefined, its);
   let loggedIn: boolean | undefined;
-  if (bin) loggedIn = readAuthStatus((await (deps.run ?? run)(bin, ['auth', 'status', '--json'])).stdout);
+  if (bin) loggedIn = readAuthStatus((await (deps.run ?? run)(bin, [...(its ? settingsArgs(its) : []), 'auth', 'status', '--json'], ...(env ? [env] : []))).stdout);
   // An older binary without `auth status`, or not downloaded yet.
-  loggedIn ??= await (deps.signedIn ?? (() => signedInWithoutBinary()))();
-  return loggedIn ? { state: 'ready', models: [] } : { state: 'signed_out', fix: CLAUDE_SIGN_IN, models: [] };
+  // Another subscription's Keychain item is named after its folder: only Claude Code itself knows that one.
+  loggedIn ??= its ? await signedInWithoutBinary({ env, keychain: async () => false }) : await (deps.signedIn ?? (() => signedInWithoutBinary()))();
+  return loggedIn ? { state: 'ready', models: [] } : { state: 'signed_out', fix: its ? SUBSCRIPTION_SIGN_IN : CLAUDE_SIGN_IN, models: [] };
 }
 
 /** How to sign in, as a command for Terminal: Beluga's own Claude Code (it may not be on PATH), else `claude`. */

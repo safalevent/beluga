@@ -1,10 +1,11 @@
 import type { BoardState } from '../../../../src/core/board/model.js';
 import type { Actor } from '../../../../src/core/board/model.js';
-import { AUTONOMY_INFO, type Autonomy, type Plan, type PlanBody, type PlanEvent, type PlanPr, type PlansState, diffBodies, milestoneDeps, planProjects, planTitle, reviewState, shownBody, startsByItself } from '../../../../src/core/plans/model.js';
+import { AUTONOMY_INFO, type Autonomy, type Plan, type PlanBody, type PlanEvent, type PlanPr, type PlansState, allTasks, diffBodies, milestoneDeps, planPlaces, planProjects, planPrs, planTitle, reviewState, shownBody, startsByItself, tasksWithoutProject } from '../../../../src/core/plans/model.js';
 import { type MilestoneState, type MilestoneView, type NextStep, type PlanView, type TaskState, type TaskView, agentNowWords } from '../../../../src/core/plans/progress.js';
 import { pulseWords } from '../../../../src/core/plans/watchdog.js';
 import { taskTimes } from '../../../../src/core/plans/times.js';
-import { type PlanDone, lastStepRan } from '../../../../src/shared/plan-done.js';
+import { type ShipAction, type ShipRepo, shipLead, shipRepos } from '../../../../src/core/plans/ship.js';
+import type { PlanDone } from '../../../../src/shared/plan-done.js';
 import { t as tr } from '../i18n/index.js';
 import { ago } from '../tasks/tasks-model.js';
 
@@ -62,8 +63,14 @@ export function milestoneLabel(view: Pick<PlanView, 'milestones' | 'open'>, m: M
 /** How a plan is, in one word, for lists and the page's header. */
 export function planStatus(view: Pick<PlanView, 'plan' | 'next'>): { readonly label: string; readonly tone: Tone } {
   const { plan, next } = view;
+  if (plan.closedAt) return { label: 'Closed', tone: 'muted' };
   if (!plan.body) return { label: 'Draft', tone: 'muted' };
-  if (plan.status === 'done' && !plan.draft) return next.kind === 'ship' ? { label: plan.pr?.state === 'CLOSED' ? 'PR closed' : plan.pr ? 'PR open' : 'Ready to ship', tone: plan.pr?.state === 'CLOSED' ? 'warn' : 'accent' } : { label: 'Done', tone: 'ok' };
+  if (plan.status === 'done' && !plan.draft) {
+    if (next.kind !== 'ship') return { label: 'Done', tone: 'ok' };
+    const prs = planPrs(plan);
+    if (prs.some(({ pr }) => pr.state === 'CLOSED')) return { label: prs.length > 1 ? 'A PR was closed' : 'PR closed', tone: 'warn' };
+    return { label: prs.length > 1 ? 'PRs open' : prs.length ? 'PR open' : 'Ready to ship', tone: 'accent' };
+  }
   if (plan.draft) return { label: 'Changes proposed', tone: 'accent' };
   if (plan.paused) return { label: 'Paused', tone: 'muted' };
   switch (next.kind) {
@@ -113,8 +120,28 @@ export function milestoneNowWords(m: Pick<MilestoneView, 'agentNow' | 'agent' | 
   return w ? { label: w.label, tone: w.asking ? 'warn' : 'claude', ...(w.sub ? { sub: w.sub } : {}), onCard: w.onCard } : undefined;
 }
 
-/** The one thing to do next, in words (the page's main button and its line). */
-export function nextWords(next: NextStep): { readonly title: string; readonly detail?: string } {
+/** The milestones that wait for you (a question, a task of yours or with no project yet, a gate to pass), first to last: what the canvas opens on. */
+export function waitingMilestones({ next, plan }: Pick<PlanView, 'next' | 'plan'>): string[] {
+  switch (next.kind) {
+    case 'approve':
+    case 'review_changes':
+      return (plan.draft?.milestones ?? []).filter((m) => m.tasks.some((t) => !t.project)).map((m) => m.id);
+    case 'answer':
+    case 'stalled':
+    case 'start':
+      return [...new Set(next.tasks.map((t) => t.milestoneId))];
+    case 'pass':
+    case 'failed':
+      return [next.milestone.milestone.id];
+    case 'merging':
+      return next.milestone.merging?.conflict?.stuck ? [next.milestone.milestone.id] : [];
+    default:
+      return [];
+  }
+}
+
+/** The one thing to do next, in words (the page's main button and its line). `plan`: the step to main names its pull requests. */
+export function nextWords(next: NextStep, plan?: Pick<Plan, 'along'>): { readonly title: string; readonly detail?: string } {
   switch (next.kind) {
     case 'approve':
       return { title: 'Approve Plan', detail: 'Its tasks go on the board and the plan starts' };
@@ -152,20 +179,34 @@ export function nextWords(next: NextStep): { readonly title: string; readonly de
       return { title: 'Waiting', detail: next.why };
     case 'merging':
       return { title: next.text, detail: `“${next.milestone.milestone.title}” passes once its work is merged into the plan’s branch` };
-    case 'ship':
-      if (next.pr?.state === 'OPEN') return { title: `Pull request #${next.pr.number} is open`, detail: `${next.branch} → main: ${prWords(next.pr)}` };
-      if (next.pr?.state === 'CLOSED') return { title: `Pull request #${next.pr.number} was closed`, detail: 'Closed without merging: the plan’s tasks stay merged into the plan' };
+    case 'ship': {
+      const prs = plan ? planPrs(plan).map((x) => x.pr) : [];
+      const closed = prs.find((pr) => pr.state === 'CLOSED');
+      const open = prs.filter((pr) => pr.state === 'OPEN');
+      if (closed) return { title: `Pull request #${closed.number} was closed`, detail: 'Closed without merging: the plan’s tasks stay merged into the plan' };
+      if (open.length > 1) return { title: `${open.length} pull requests are open`, detail: `${next.branch} → main in each repo` };
+      if (open[0]) return { title: `Pull request #${open[0].number} is open`, detail: `${next.branch} → main: ${prWords(open[0])}` };
       return { title: 'Ready for Main', detail: `Every milestone passed: ${next.branch} has all the plan’s work` };
+    }
     case 'done':
       return { title: 'Done', detail: 'Every milestone passed' };
   }
 }
 
-/** A project's plans: running first, then drafts, then finished; newest first in each. */
+/** The projects a plan's tasks run in, as shown (a draft's as proposed); none named yet: the one its chat is in. */
+export function projectsOf(plan: Plan): readonly string[] {
+  const named = [...new Set(allTasks(shownBody(plan)).flatMap(({ task }) => (task.project ? [task.project] : [])))];
+  return named.length ? named : plan.defaultProject ? [plan.defaultProject] : [];
+}
+
+/** Whether each task says which project it runs in: the plan is in several, or a task has none yet. In one repo, nothing to say. */
+export const tasksSayProject = (plan: Plan): boolean => projectsOf(plan).length > 1 || tasksWithoutProject(shownBody(plan)).length > 0;
+
+/** The plans with work in a project (undefined: those with no project yet): running first, then drafts, then finished; newest first in each. */
 export function plansOf(state: PlansState, projectId: string | undefined): Plan[] {
-  const rank = (p: Plan): number => (p.status === 'active' ? 0 : p.status === 'draft' ? 1 : 2);
+  const rank = (p: Plan): number => (p.closedAt ? 2 : p.status === 'active' ? 0 : p.status === 'draft' ? 1 : 2);
   // One that moved to another computer runs there: its record here stays off the lists (its page still opens).
-  return state.plans.filter((p) => p.projectId === projectId && !p.movedTo).sort((a, b) => rank(a) - rank(b) || b.updatedAt - a.updatedAt);
+  return state.plans.filter((p) => (projectId ? planPlaces(p).includes(projectId) : !planPlaces(p).length) && !p.movedTo).sort((a, b) => rank(a) - rank(b) || b.updatedAt - a.updatedAt);
 }
 
 export const titleOf = planTitle;
@@ -241,19 +282,23 @@ function mergingLine(view: PlanView): Headline | undefined {
 /**
  * The plan in one sentence, with who it's about: what waits for you (“You: pass “API” — Claude
  * checked all 4 criteria”), else what Claude or Beluga is doing (“Claude is checking “API””, “3
- * tasks running in 2 milestones”).
+ * tasks running in 2 milestones”). `doneIn`: what each repo's plans do at the end (see usePlanDone).
  */
-export function headline(view: PlanView, done: PlanDone = PR_DONE): Headline {
+export function headline(view: PlanView, doneIn?: (project: string) => PlanDone, projectName: ProjectName = () => undefined): Headline {
   const { plan, next } = view;
   const running = view.active.filter((t) => t.state === 'running' || t.state === 'idle');
   const inMilestones = new Set(running.map((t) => t.milestoneId)).size;
   const alsoRunning = running.length ? ` · ${count(running.length, 'task')} running` : '';
+  // Closed in its chat: a record (a merge that was under way still finishes).
+  if (plan.closedAt) return mergingLine(view) ?? { who: 'beluga', text: 'Closed: you can read it, but it no longer runs or changes' };
   if (!plan.body && view.milestones.length) {
     // The draft's review before approval (BLG-772).
     const review = reviewState(plan);
     if (review === 'reviewing') return { who: 'claude', text: plan.review?.thenApprove ? 'A fresh agent is verifying the plan; it’s approved once nothing needs fixing' : 'A fresh agent is verifying the plan' };
     if (review === 'findings' && !plan.review?.fixAsked) return { who: 'you', text: `Verifying found ${count(plan.review!.findings.length, 'thing')} to fix in the plan: Fix, or approve anyway` };
   }
+  const unplaced = tasksWithoutProject(plan.draft);
+  if (unplaced.length) return { who: 'you', text: `Pick a project for ${unplaced.length === 1 ? `“${unplaced[0]!.title}”` : count(unplaced.length, 'task')}, then approve the ${plan.body ? 'changes' : 'plan'}` };
   if (!plan.body) return view.milestones.length ? { who: 'you', text: `Approve the plan: ${count(view.milestones.length, 'milestone')} · ${count(view.total, 'task')} · a draft, not on the board yet` } : { who: 'claude', text: 'Your agent is writing the plan' };
   if (plan.draft) return { who: 'you', text: `Review your agent’s changes: ${changeWords(plan)}` };
   if (next.kind !== 'done' && next.kind !== 'answer' && next.kind !== 'failed') {
@@ -298,7 +343,7 @@ export function headline(view: PlanView, done: PlanDone = PR_DONE): Headline {
       return { who: 'you', text: said ? `Resume ${keys} once you’ve done what it asks: “${said}”` : `Resume ${keys}: its agent stopped again without finishing` };
     }
     case 'ship':
-      return shipHeadline(plan, next.branch, next.pr, done);
+      return shipHeadline(plan, next.branch, doneIn, projectName);
     case 'done':
       return { who: 'beluga', text: 'Done: every milestone passed' };
   }
@@ -621,75 +666,54 @@ export function prWords(pr: PlanPr): string {
   return bits.length ? bits.join(' · ') : 'ready to merge';
 }
 
-/**
- * What the plan's last step is now, once every milestone passed: open its pull request, bring main
- * in (it conflicts), wait on Claude fixing that, merge it now or once its checks pass, or nothing (queued).
- */
-export type ShipAction =
-  | { readonly kind: 'open'; readonly again: boolean }
-  | { readonly kind: 'local' }
-  | { readonly kind: 'status'; readonly status: 'in_review' | 'done' }
-  | { readonly kind: 'agent' }
-  | { readonly kind: 'ran' }
-  | { readonly kind: 'catching_up'; readonly main: string }
-  | { readonly kind: 'fixing'; readonly files: readonly string[] }
-  | { readonly kind: 'stuck'; readonly files: readonly string[] }
-  | { readonly kind: 'resolve' }
-  | { readonly kind: 'draft' }
-  | { readonly kind: 'queued' }
-  | { readonly kind: 'wait' }
-  | { readonly kind: 'merge' }
-  | { readonly kind: 'merged' };
-
-const PR_DONE: PlanDone = { do: 'pr' };
-
-/** `done`: what the project's plans do at the end (beluga.json "planDone", see usePlanDone); a PR it has already is still followed. */
-export function shipAction(plan: Plan, pr: PlanPr | undefined, done: PlanDone = PR_DONE): ShipAction {
-  const main = plan.mainMerge;
-  if (main?.conflict) return { kind: main.conflict.stuck ? 'stuck' : 'fixing', files: main.conflict.files };
-  if (main) return { kind: 'catching_up', main: main.main };
-  if (done.do !== 'pr' && (!pr || pr.state === 'CLOSED')) return done.do !== 'merge' && lastStepRan(plan.activity) ? { kind: 'ran' } : done.do === 'merge' ? { kind: 'local' } : done.do === 'status' ? { kind: 'status', status: done.status } : { kind: 'agent' };
-  if (!pr || pr.state === 'CLOSED') return { kind: 'open', again: pr?.state === 'CLOSED' };
-  if (pr.state === 'MERGED') return { kind: 'merged' };
-  if (pr.conflicts) return { kind: 'resolve' };
-  if (pr.draft) return { kind: 'draft' };
-  if (pr.autoMerge) return { kind: 'queued' };
-  if (pr.checks === 'pending' || pr.checks === 'failing' || pr.review === 'REVIEW_REQUIRED' || pr.review === 'CHANGES_REQUESTED' || pr.mergeState === 'blocked' || pr.mergeState === 'checking') return { kind: 'wait' };
-  return { kind: 'merge' };
-}
-
 const fileList = (files: readonly string[]): string => files.slice(0, 2).join(', ') + (files.length > 2 ? ` and ${files.length - 2} more` : '');
 
-function shipHeadline(plan: Plan, branch: string, pr: PlanPr | undefined, done: PlanDone): Headline {
-  const a = shipAction(plan, pr, done);
-  const n = pr ? `#${pr.number}` : 'the pull request';
+/** A project's name, for a plan's words (undefined: one that isn't here). */
+type ProjectName = (id: string) => string | undefined;
+const named = (projectName: ProjectName, id: string): string => projectName(id) ?? 'another project';
+const listed = (names: readonly string[]): string => (names.length > 2 ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)}` : names.join(' and '));
+
+/** The plan's way to main: the step for every repo that's at it. A plan in one repo never says which. */
+function shipHeadline(plan: Plan, branch: string, doneIn: ((project: string) => PlanDone) | undefined, projectName: ProjectName): Headline {
+  const lead = shipLead(shipRepos(plan, doneIn));
+  if (!lead) return { who: 'beluga', text: 'Done: every milestone passed' };
+  const a: ShipAction = lead.action;
+  const pr = lead.at[0]!.pr;
+  const several = planProjects(plan).length > 1;
+  const at = (r: ShipRepo): string => (several ? ` in ${named(projectName, r.project)}` : '');
+  const where = several ? ` in ${listed(lead.at.map((r) => named(projectName, r.project)))}` : '';
+  const n = pr ? listed(lead.at.map((r) => `#${r.pr?.number}${at(r)}`)) : 'the pull request';
+  const more = lead.at.length > 1;
   switch (a.kind) {
     case 'local':
-      return { who: 'you', text: `Every milestone passed: merge ${branch} into main here` };
+      return { who: 'you', text: `Every milestone passed: merge ${branch} into main here${where}` };
     case 'status':
-      return { who: 'you', text: `Every milestone passed: move the plan’s tasks to ${a.status === 'done' ? 'Done' : 'In Review'}` };
+      return { who: 'you', text: `Every milestone passed: move the plan’s tasks${where} to ${a.status === 'done' ? 'Done' : 'In Review'}` };
     case 'agent':
-      return { who: 'you', text: `Every milestone passed: ask your agent to do this project’s next steps for ${branch}` };
-    case 'ran':
-      return { who: 'beluga', text: `T${plan.activity.at(-1)!.text.slice(1)}` };
+      return { who: 'you', text: several ? `Every milestone passed: ask your agent to do the next steps for ${branch}${where}` : `Every milestone passed: ask your agent to do this project’s next steps for ${branch}` };
+    case 'ran': {
+      const said = [...plan.activity].reverse().find((e) => e.kind === 'ran')?.text;
+      return { who: 'beluga', text: said ? `T${said.slice(1)}` : 'The project’s last step ran' };
+    }
     case 'open':
-      return a.again ? { who: 'you', text: `${n} was closed without merging: open it again, or merge locally` } : { who: 'you', text: `Open the plan’s pull request: ${branch} → main` };
+      if (a.again) return { who: 'you', text: `${n} was closed without merging: open it again, or merge locally` };
+      return { who: 'you', text: more ? `Open the plan’s pull requests${where}: ${branch} → main` : `Open the plan’s pull request${where}: ${branch} → main` };
     case 'catching_up':
-      return { who: 'beluga', text: `Merging ${a.main} into ${branch}, so ${n} merges cleanly` };
+      return { who: 'beluga', text: `Merging ${a.main} into ${branch}${where}, so ${pr ? `#${pr.number}` : 'the pull request'} merges cleanly` };
     case 'fixing':
-      return { who: 'claude', text: `Your agent is fixing the conflict with main in ${fileList(a.files)}` };
+      return { who: 'claude', text: `Your agent is fixing the conflict with main in ${fileList(a.files)}${several ? ` (${named(projectName, lead.at[0]!.project)})` : ''}` };
     case 'stuck':
-      return { who: 'you', text: `The conflict with main in ${fileList(a.files)} is still there: ask your agent again, or fix it in its folder` };
+      return { who: 'you', text: `The conflict with main in ${fileList(a.files)}${several ? ` (${named(projectName, lead.at[0]!.project)})` : ''} is still there: ask your agent again, or fix it in its folder` };
     case 'resolve':
-      return { who: 'you', text: `${n} conflicts with main: Resolve Conflicts brings main into ${branch}` };
+      return { who: 'you', text: `${n} ${more ? 'conflict' : 'conflicts'} with main: Resolve Conflicts brings main into ${branch}` };
     case 'draft':
-      return { who: 'you', text: `${n} is a draft: mark it ready and merge it here` };
+      return { who: 'you', text: more ? `${n} are drafts: mark them ready and merge them here` : `${n} is a draft: mark it ready and merge it here` };
     case 'queued':
-      return { who: 'beluga', text: `${n} merges by itself once its checks pass` };
+      return { who: 'beluga', text: more ? `${n} merge by themselves once their checks pass` : `${n} merges by itself once its checks pass` };
     case 'wait':
-      return { who: 'you', text: `${n}: ${prWords(pr!)} — merge it once they pass` };
+      return { who: 'you', text: more ? `${n} aren’t ready to merge yet — merge them once their checks pass` : `${n}: ${prWords(pr!)} — merge it once they pass` };
     case 'merge':
-      return { who: 'you', text: `Merge ${n} on GitHub: every milestone passed, ${prWords(pr!)}` };
+      return { who: 'you', text: more ? `Merge ${n} on GitHub: every milestone passed` : `Merge ${n} on GitHub: every milestone passed, ${prWords(pr!)}` };
     case 'merged':
       return { who: 'beluga', text: `${n} merged into main` };
   }
@@ -705,31 +729,30 @@ export interface FlowStep {
 }
 
 /**
- * Where the plan's work goes, from main back: main, the pull request into it, the plan's branch,
- * and each milestone merged into that branch (or merging, stopped at a conflict, couldn't, not yet).
+ * Where the plan's work goes, from main back: main, the pull request into it (one in each of its
+ * repos), the plan's branch, and each milestone merged into that branch (or merging, stopped at a
+ * conflict, couldn't, not yet).
  */
-export function branchFlow(view: PlanView, projectName: (id: string) => string | undefined = () => undefined, done: PlanDone = PR_DONE): readonly FlowStep[] {
+export function branchFlow(view: PlanView, projectName: ProjectName = () => undefined, doneIn: (project: string) => PlanDone = () => ({ do: 'pr' })): readonly FlowStep[] {
   const { plan } = view;
   const branch = plan.branch;
-  const pr = plan.pr;
   const steps: FlowStep[] = [];
   const shipped = plan.shipped;
   steps.push({ id: 'main', kind: 'main', label: 'main', detail: shipped ? (shipped.how === 'pr' ? `the plan’s work is in, via #${shipped.number}` : 'the plan’s work is in, merged here') : 'the plan’s work goes here at the end', state: shipped ? 'done' : 'waiting' });
   if (branch) {
-    const ship = shipAction(plan, pr, done);
-    const prState: FlowStep['state'] = shipped || pr?.state === 'MERGED' ? 'done' : ship.kind === 'stuck' || ship.kind === 'resolve' || pr?.state === 'CLOSED' || pr?.checks === 'failing' ? 'problem' : pr ? 'active' : 'waiting';
-    const prDetail = plan.mainMerge?.conflict ? `conflicts with main in ${fileList(plan.mainMerge.conflict.files)}${plan.mainMerge.conflict.stuck ? ': needs you' : ': your agent is fixing it'}` : pr ? prWords(pr) : shipped?.how === 'local' ? 'merged here instead' : 'opened once every milestone passed';
-    // Across projects (BLG-1185): the plan's own project's pull request is named for it, and each other project has its own.
-    const others = planProjects(plan).slice(1);
-    const named = (id: string): string => projectName(id) ?? 'another project';
-    const homeDone = plan.along?.[plan.projectId]?.shipped;
-    // Plans of this project don't open one (beluga.json "planDone"): no pull request step.
-    if (done.do === 'pr' || pr) steps.push({ id: 'pr', kind: 'pr', label: `${pr ? `Pull request #${pr.number}` : 'Pull request'}${others.length ? ` in ${named(plan.projectId)}` : ''}`, detail: `${branch} → main · ${homeDone && !pr ? 'merged here instead' : prDetail}`, state: shipped?.how === 'local' || homeDone ? 'done' : prState });
-    for (const id of others) {
-      const a = plan.along?.[id];
-      const state: FlowStep['state'] = a?.shipped || a?.pr?.state === 'MERGED' ? 'done' : a?.pr?.state === 'CLOSED' || a?.pr?.checks === 'failing' ? 'problem' : a?.pr ? 'active' : 'waiting';
-      const detail = a?.shipped?.how === 'local' ? 'merged here instead' : a?.pr ? prWords(a.pr) : 'opened with the plan’s other pull requests';
-      steps.push({ id: `pr:${id}`, kind: 'pr', label: `${a?.pr ? `Pull request #${a.pr.number}` : 'Pull request'} in ${named(id)}`, detail: `${branch} → main · ${detail}`, state });
+    const repos = planProjects(plan);
+    const todo = new Map(shipRepos(plan, doneIn).map((r) => [r.project, r.action.kind]));
+    for (const id of repos) {
+      const there = plan.along?.[id];
+      const pr = there?.pr;
+      // Plans of this project don't open one (beluga.json "planDone"): no pull request step.
+      if (doneIn(id).do !== 'pr' && !pr) continue;
+      const step = todo.get(id);
+      const conflict = there?.mainMerge?.conflict;
+      const shippedHere = there?.shipped ?? (repos.length === 1 ? shipped : undefined);
+      const state: FlowStep['state'] = shippedHere || pr?.state === 'MERGED' ? 'done' : step === 'stuck' || step === 'resolve' || pr?.state === 'CLOSED' || pr?.checks === 'failing' ? 'problem' : pr ? 'active' : 'waiting';
+      const detail = conflict ? `conflicts with main in ${fileList(conflict.files)}${conflict.stuck ? ': needs you' : ': your agent is fixing it'}` : pr ? prWords(pr) : shippedHere?.how === 'local' ? 'merged here instead' : 'opened once every milestone passed';
+      steps.push({ id: `pr:${id}`, kind: 'pr', label: `${pr ? `Pull request #${pr.number}` : 'Pull request'}${repos.length > 1 ? ` in ${named(projectName, id)}` : ''}`, detail: `${branch} → main · ${detail}`, state });
     }
     steps.push({ id: 'branch', kind: 'branch', label: branch, detail: 'made from main: every task starts from it, each milestone merges into it', state: shipped ? 'done' : 'active' });
   } else if (plan.body && plan.status !== 'done') {

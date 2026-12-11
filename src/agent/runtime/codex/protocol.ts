@@ -64,6 +64,8 @@ export interface SubAgentActivity {
 export interface ThreadStartResponse {
   readonly thread: Thread;
   readonly model: string;
+  /** Where its requests go: 'openai', or one your config.toml describes. */
+  readonly modelProvider?: string;
 }
 
 export type TurnStatus = 'completed' | 'interrupted' | 'failed' | 'inProgress';

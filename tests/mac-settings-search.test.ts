@@ -144,7 +144,7 @@ const s = (...names: string[]) => names.map((n) => fn(SETTINGS_TSX, n)).join('\n
 const PANE_SOURCES: Record<string, string> = {
   general: [s('General', 'PictureRow'), fn(read('dialogs/UpdateSettings.tsx'), 'UpdateSettingsGroup'), read('dialogs/TelemetrySettings.tsx'), read('dialogs/EarningsSettings.tsx')].join('\n'),
   appearance: [s('Appearance'), read('dialogs/ThemePicker.tsx'), read('dialogs/ArchiveSettledRow.tsx')].join('\n'),
-  claude: [s('AgentPane', 'AgentsGroup'), ...['LaunchFlagsSettings', 'McpSettings', 'LocalModelsSettings', 'AcpAgentsSettings', 'ContextSettings', 'UsageLimitSettings', 'ParallelSettings', 'ChatLimitSettings', 'AutopilotWaitSettings', 'HeavyWorkSettings'].map((f) => read(`dialogs/${f}.tsx`)), fn(read('dialogs/AgentThreadsSettings.tsx'), 'ThreadLimitsSettings'), ...THREAD_LIMIT_ROWS.map(({ label }) => `'${label}'`), `'${takeTurnsLabel()}'`].join('\n'),
+  claude: [s('AgentPane', 'AgentsGroup'), ...['LaunchFlagsSettings', 'McpSettings', 'LocalModelsSettings', 'AcpAgentsSettings', 'ContextSettings', 'UsageLimitSettings', 'SubscriptionsSettings', 'ParallelSettings', 'ChatLimitSettings', 'AutopilotWaitSettings', 'HeavyWorkSettings'].map((f) => read(`dialogs/${f}.tsx`)), fn(read('dialogs/AgentThreadsSettings.tsx'), 'AgentThreadsSettings'), fn(read('dialogs/AgentThreadsSettings.tsx'), 'ThreadLimitsSettings'), ...THREAD_LIMIT_ROWS.map(({ label }) => `'${label}'`), `'${takeTurnsLabel()}'`].join('\n'),
   // Its rows are made from shared/trace-destinations.ts, and so are their entries.
   traces: [read('dialogs/TracesSettings.tsx'), ...TRACE_PROVIDERS.map((p) => `'${p.name}'`)].join('\n'),
   notifications: ['dialogs/NotificationSettings.tsx', 'dialogs/sound/SoundSettings.tsx', 'dialogs/sound/TestNotification.tsx'].map(read).join('\n'),
@@ -160,7 +160,7 @@ const PANE_SOURCES: Record<string, string> = {
   computers: read('dialogs/MachinesSettings.tsx'),
   voice: read('dialogs/VoiceSettings.tsx'),
   keyboard: read('dialogs/KeyboardSettings.tsx'),
-  advanced: [read('dialogs/WebAccessSettings.tsx'), fn(read('dialogs/AgentThreadsSettings.tsx'), 'AgentThreadsSettings')].join('\n'),
+  advanced: [read('dialogs/WebAccessSettings.tsx')].join('\n'),
   // Its rows are made from shared/experiments.ts, and so are their entries.
   experimental: [read('dialogs/ExperimentalSettings.tsx'), ...EXPERIMENTS.map((id) => `'${EXPERIMENT_INFO[id].title}'`)].join('\n'),
   about: [s('About'), fn(read('dialogs/UpdateSettings.tsx'), 'UpdateAboutRow'), read('dialogs/ReportProblemRow.tsx')].join('\n'),

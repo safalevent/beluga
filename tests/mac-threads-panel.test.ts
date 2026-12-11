@@ -5,7 +5,7 @@ import type { Workspace } from '../src/workspaces/types.js';
 import type { CcAgent, CcSession } from '../src/core/claude-code/model.js';
 import type { SubAgent } from '../packages/mac/src/claude-code/subagents-model.js';
 import { HANDLERS } from '../src/ipc/handlers.js';
-import { type FoldRow, type ThreadFamilyRow, type ThreadFamilySource, capFold, familyRowOf, foldNoun, foldRows, foldRunning, foldSummary, rowEnd, harnessOf, mixedHarnesses, threadFamilyView, openPath, orderRows, panelRows, startedBy, threadNesting, threadSender, threadStarts, threadStateOf } from '../packages/mac/src/threads/threads-model.js';
+import { type ThreadFamilyRow, type ThreadFamilySource, agentFamilyRow, rowEnd, harnessOf, mixedHarnesses, threadFamilyRow, threadFamilyView, orderRows, panelRows, startedBy, threadSender, threadStarts, threadStateOf } from '../packages/mac/src/threads/threads-model.js';
 
 const thread = (parent: string, startedAt = 1, extra: Partial<ThreadRecord> = {}): ThreadRecord => ({ parent, parentTitle: 'parent', root: parent, depth: 1, task: 't', startedAt, owed: [], ...extra });
 const ws = (id: string, extra: Partial<Workspace> = {}): Workspace => ({ id, name: id, kind: 'chat', projectId: 'p', external: false, path: `/${id}`, projectRoot: '/p', createdAt: 1, ...extra }) as Workspace;
@@ -13,17 +13,14 @@ const source = (workspaces: Workspace[], on = true, homes: string[] = []): Threa
   ({ assistant: { chats: [], active: 'one' }, prefs: { agentThreads: on }, projects: [{ id: 'p', name: 'p', root: '/p', workspaces }], log: [], approvals: [], questions: [], plans: { plans: homes.map((home, i) => ({ id: `plan${i}`, home })) }, board: { issues: [] } }) as unknown as ThreadFamilySource;
 const done = (state: 'done' | 'failed' = 'done') => ({ state, summary: 's', at: 2, delivered: true });
 const sub = (id: string, startedAt: number): SubAgent => ({ agent: { id, startedAt, status: 'finished' } as CcAgent, session: { id: 's' } as CcSession });
-const row = (id: string, startedAt: number, state: 'running' | 'done'): FoldRow => ({ kind: 'thread', ws: ws(id, { thread: thread('ws:top', startedAt) }), state, startedAt });
-const ids = (rows: readonly FoldRow[]): string[] => rows.map((r) => (r.kind === 'thread' ? r.ws.id : r.sub.agent.id));
 
 describe('a parent that went', () => {
   const mac = 'mac:assistant:one';
   const withMac = (workspaces: Workspace[], chats: Array<{ channel: string }>): ThreadFamilySource => ({ ...source(workspaces), assistant: { chats, active: 'one' } }) as unknown as ThreadFamilySource;
 
-  it('a thread marked parentGone has no link and no nesting, also when a chat with that id is there', () => {
+  it('a thread marked parentGone has no link, also when a chat with that id is there', () => {
     const list = [ws('top'), ws('kid', { thread: thread('ws:top', 1, { parentGone: true }) })];
     expect(startedBy(source(list), 'ws:kid')).toEqual({ title: 'parent', gone: true });
-    expect(threadNesting(source(list)).nested.has('kid')).toBe(false);
   });
 
   it('a Your Mac parent is there while its chat is, and gone after', () => {
@@ -33,29 +30,10 @@ describe('a parent that went', () => {
   });
 });
 
-describe('child threads in the sidebar', () => {
-  it('nests a child under a live parent in start order, and takes it off the top level', () => {
-    const n = threadNesting(source([ws('top'), ws('b', { thread: thread('ws:top', 5) }), ws('a', { thread: thread('ws:top', 2) })]));
-    expect([...n.nested].sort()).toEqual(['a', 'b']);
-    expect(n.under.get('top')?.map((w) => w.id)).toEqual(['a', 'b']);
-  });
-
-  it('keeps a child at the top level when its parent has no row', () => {
-    const cases: Workspace[][] = [
-      [ws('kid', { thread: thread('ws:gone') })],
-      [ws('top', { archived: true } as Partial<Workspace>), ws('kid', { thread: thread('ws:top') })],
-      [ws('top', { kind: 'main' }), ws('kid', { thread: thread('ws:top') })],
-      [ws('top', { projectId: 'other' }), ws('kid', { thread: thread('ws:top') })],
-      [ws('kid', { thread: thread('assistant:1') })],
-    ];
-    for (const list of cases) expect(threadNesting(source(list)).nested.size).toBe(0);
-    expect(threadNesting(source([ws('top'), ws('kid', { thread: thread('ws:top') })], true, ['ws:top'])).nested.size).toBe(0);
-  });
-
-  it('changes no row with the flag off', () => {
+describe('a thread’s mark and state', () => {
+  it('has no mark with the flag off', () => {
     const list = [ws('top'), ws('kid', { thread: thread('ws:top') })];
     const off = source(list, false);
-    expect(threadNesting(off).nested.size).toBe(0);
     expect(harnessOf({ prefs: off.prefs, self: {}, projects: [] } as never, list[0]!)).toBeUndefined();
   });
 
@@ -81,45 +59,17 @@ describe('child threads in the sidebar', () => {
     expect(harnessOf(state, ws('x', { kind: 'main' }))).toBeUndefined();
   });
 
-  it('caps five children: finished ones collapse, working ones and the open one stay', () => {
-    const rows = [row('a', 1, 'done'), row('b', 2, 'running'), row('c', 3, 'done'), row('d', 4, 'done'), row('e', 5, 'running')];
-    expect(capFold(rows, 3, () => false)).toMatchObject({ hidden: 2 });
-    expect(ids(capFold(rows, 3, () => false).shown)).toEqual(['b', 'd', 'e']);
-    const open = capFold(rows, 3, (r) => r.kind === 'thread' && r.ws.id === 'a');
-    expect(ids(open.shown)).toEqual(['a', 'b', 'd', 'e']);
-    expect(open.hidden).toBe(1);
-  });
-
-  it('caps a list of sub-agents only as it did before', () => {
-    const rows = foldRows(['a', 'b', 'c', 'd', 'e'].map((id, i) => sub(id, i)), []);
-    const open = capFold(rows, 3, (r) => r.kind === 'agent' && r.sub.agent.id === 'a');
-    expect(ids(open.shown)).toEqual(['a', 'c', 'd', 'e']);
-    expect(open.hidden).toBe(1);
-    expect(foldNoun(rows)).toBe('sub-agents');
-    expect(foldSummary(rows)).toBe('5 sub-agents');
-  });
-
-  it('merges sub-agents and threads into one fold, by start', () => {
-    const rows = foldRows([sub('agent', 2)], [{ ws: ws('kid', { thread: thread('ws:top', 1) }), state: 'running' }]);
-    expect(ids(rows)).toEqual(['kid', 'agent']);
-    expect(foldNoun(rows)).toBe('threads and sub-agents');
-    expect(foldSummary(rows)).toBe('1 thread · 1 sub-agent · 1 running');
-  });
-
-  it('gives a native sub-agent and a thread the same row: harness mark, state and kind, in start order, with one running count', () => {
+  it('gives a native sub-agent and a thread the same row: harness mark, state and kind', () => {
     const top = ws('top', { agent: { runtime: 'codex', label: 'Codex' } as Workspace['agent'] });
     const kid = ws('kid', { thread: thread('ws:top', 1), agent: { runtime: 'opencode', label: 'OpenCode' } as Workspace['agent'] });
     const state = { ...source([top, kid]), self: {}, log: [{ type: 'agent', channel: 'ws:kid', status: 'started', steps: [], subagents: [], text: '', ts: 4 }] } as unknown as ThreadFamilySource;
     const native: SubAgent = { agent: { id: 'native', startedAt: 2, status: 'running', model: 'gpt-5' } as CcAgent, session: { id: 's' } as CcSession };
-    const rows = foldRows([native], [{ ws: kid, state: 'running' }]);
-    const family = rows.map((r) => familyRowOf(state, top, r));
+    const family = [threadFamilyRow(state, kid), agentFamilyRow(state, top, native)];
     expect(family.map((r) => [r.kind, r.id, r.mark, r.runtime, r.state])).toEqual([
       ['thread', 'kid', 'opencode', 'opencode', 'running'],
       ['agent', 'native', 'codex', 'codex', 'running'],
     ]);
     expect(family[1]?.model).toBe('gpt-5');
-    expect(foldRunning(rows)).toBe(2);
-    expect(foldSummary(rows)).toBe('1 thread · 1 sub-agent · 2 running');
   });
 
   it('ends a row with its timer while it works, else its word', () => {
@@ -132,15 +82,9 @@ describe('child threads in the sidebar', () => {
   it('BLG-344: a thread waiting on the usage limit says so, with the time it goes on', () => {
     const at = new Date(2026, 10, 8, 14, 5).getTime();
     const kid = ws('kid', { thread: thread('ws:top', 1, { limit: { at, summary: 'You hit your Claude plan usage limit' } }) });
-    const row = familyRowOf(source([ws('top'), kid]), ws('top'), { kind: 'thread', ws: kid, state: 'waiting_limit', startedAt: 1 });
+    const row = threadFamilyRow(source([ws('top'), kid]), kid);
     expect(row).toMatchObject({ state: 'waiting_limit', resumesAt: at });
     expect(rowEnd(row, at - 3_600_000)).toBe('Waiting · 14:05');
-  });
-
-  it('keeps the way down to an open grandchild', () => {
-    const n = threadNesting(source([ws('top'), ws('kid', { thread: thread('ws:top') }), ws('grand', { thread: thread('ws:kid') })]));
-    expect([...openPath(n, 'grand')].sort()).toEqual(['grand', 'kid']);
-    expect(openPath(n, 'top').size).toBe(0);
   });
 
   it('reads a thread’s state from the log and its record', () => {

@@ -7,7 +7,6 @@ import { oneLine } from '../gateway/model.js';
 import type { Store } from '../store.js';
 import { peerSendAccess } from './access.js';
 import { chatMessageAsker, chatMessagePrompt, withoutSkillMentions } from './message-prompt.js';
-import { permissionRank } from './permission.js';
 import { type SourceReaders, originSeenBy, originSeenByAll } from './private-title.js';
 import { resolveChat } from './resolve.js';
 import { ChatSendService, type ChatSendDeps, refusalText } from './service.js';
@@ -44,8 +43,6 @@ export interface HostChatLinksDeps {
   };
   readonly agentRef?: (channel?: string) => AgentRef;
   readonly terminalDriving?: (channel: string) => boolean;
-  /** Where a chat of yours runs, for how far its run can act (see permission.ts). */
-  readonly placeOf: (channel: string) => { readonly askOnly?: unknown; readonly autoEdit?: boolean } | undefined;
   /** Load a chat's saved conversation. */
   readonly load: (channel: string) => void;
   /** How many messages from chats wait at this chat. */
@@ -81,7 +78,6 @@ export class HostChatLinks {
       queuedFromChats: deps.queuedFromChats,
       deliver: deps.deliver,
       deliverTo: (owner, body) => deps.send(body, owner),
-      permissionRank: (channel) => this.permissionRank(channel),
       agentIn: (channel) => this.agentIn(channel),
       terminalDriving: (channel) => deps.terminalDriving?.(channel) ?? false,
       load: deps.load,
@@ -119,17 +115,18 @@ export class HostChatLinks {
     return { chatLink: { owner: this.self, channel } };
   }
 
-  /** Other chats for this run to find, read and message; undefined when it may not. `external`: an external agent asked for it (see agentOf). */
-  toolsFor(run: { readonly from: string; readonly external: boolean; readonly channel: string; readonly chain: () => RunChain; readonly signal: AbortSignal }): ChatTools | undefined {
+  /** Other chats for this run to find, read and message (only when it `sends`); undefined when it may not. `external`: an external agent asked for it (see agentOf). */
+  toolsFor(run: { readonly from: string; readonly external: boolean; readonly channel: string; readonly chain: () => RunChain; readonly signal: AbortSignal; readonly sends: boolean }): ChatTools | undefined {
     if (!this.readsChats(run.from, run.external, run.channel)) return undefined;
     const chain = (): RunChain => ({ ...run.chain() });
-    const tools = chatToolsOf({ state: () => this.deps.store.getState(), requester: run.from, chain, load: this.deps.load, messages: this.sends.forRun({ channel: run.channel, requester: run.from, chain, signal: run.signal }) });
+    const tools = chatToolsOf({ state: () => this.deps.store.getState(), requester: run.from, chain, load: this.deps.load, ...(run.sends ? { messages: this.sends.forRun({ channel: run.channel, requester: run.from, chain, signal: run.signal }) } : {}) });
     // The rule at the run's start holds at each call: a chat shared since then reads and sends nothing.
     const still = (): void => {
       if (!this.readsChats(run.from, run.external, run.channel)) throw new Error(NOT_ANY_MORE);
     };
     return {
       chain: tools.chain,
+      ...(tools.readsOnly ? { readsOnly: true } : {}),
       send: async (ref, text, opts) => (still(), tools.send(ref, text, opts)),
       wait: async (id, timeoutSec) => (still(), tools.wait(id, timeoutSec)),
       list: (opts) => (still(), tools.list(opts)),
@@ -237,12 +234,6 @@ export class HostChatLinks {
     // Not in a place other people see (the room, friends' chats, a worktree you share): their words could ask it to quote your chats there.
     // Not an external agent's run: the tools reach every chat of yours, outside its grant.
     return from === this.self && !external && isAddressableChannel(channel) && this.deps.sharing.recipients(channel).length === 0;
-  }
-
-  /** How far a chat's run can act on its own, your launch flags included (permission.ts). */
-  private permissionRank(channel: string): number {
-    const state = this.deps.store.getState();
-    return permissionRank({ planMode: state.planMode[channel] === true, place: this.deps.placeOf(channel), runtime: this.agentIn(channel).runtime, flags: { claude: state.prefs.claudeArgs, codex: state.prefs.codexArgs } });
   }
 
   /** Who reads which of your chats, for a private chat's title (private-title.ts). */

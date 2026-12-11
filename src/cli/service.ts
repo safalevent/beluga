@@ -5,6 +5,7 @@ import path from 'node:path';
 import { belugaEnv } from '../core/beluga-env.js';
 import { belugaHome } from '../core/home.js';
 import { runningDaemon } from '../daemon/files.js';
+import { homebrewInstall } from './homebrew.js';
 import { type Exit, type Io, errorText } from './io.js';
 import { tilde } from './paths.js';
 
@@ -43,7 +44,8 @@ export function serviceEnv(): ServiceEnv {
     home: os.homedir(),
     uid: process.getuid?.() ?? 0,
     user: os.userInfo().username,
-    command: root ? [path.join(root, 'bin', 'beluga')] : [process.execPath, ...process.execArgv, realpathSync(process.argv[1]!)],
+    // From Homebrew: through opt/, so the service still starts after `brew upgrade` drops this keg.
+    command: root ? [path.join(homebrewInstall(root)?.stableRoot ?? root, 'bin', 'beluga')] : [process.execPath, ...process.execArgv, realpathSync(process.argv[1]!)],
     env: { PATH: process.env.PATH ?? '/usr/local/bin:/usr/bin:/bin', ...(home ? { BELUGA_HOME: home } : {}) },
     exec,
   };

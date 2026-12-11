@@ -37,6 +37,8 @@ export interface AgentRunInput {
   readonly context: readonly string[];
   /** 'folder': only the shared folders. 'full': the whole computer (secrets still blocked). */
   readonly scope: AccessScope;
+  /** With scope 'folder': 'ask' lets an edit outside the shared folders ask the owner (else it is refused). */
+  readonly outsideEdits?: 'ask' | 'never';
   /**
    * The runtime can't gate each tool call (agent/runtime/types.ts, safety rule): run sandboxed, so
    * nothing outside the run's folders, secrets included, is reachable. Never set for Claude.
@@ -97,6 +99,8 @@ export interface AgentRunInput {
   readonly place?: AgentPlace;
   /** The conversation this run answers in: its room tools (send_chat, asks) post there. */
   readonly channel?: string;
+  /** Compacting: the conversation it's for, so it runs on that one's subscription. Nothing else of a conversation's run is its. */
+  readonly compacts?: string;
   /** Called with absolute paths the agent wrote to, so the room can follow along. */
   readonly onFileTouched: (absPath: string) => void;
   /**
@@ -128,6 +132,11 @@ export interface AgentRunInput {
    * Without it (a friend's request, a task from outside) .env files are refused like every secret.
    */
   readonly canUseSecret?: (toolName: string, input: Record<string, unknown>) => Promise<boolean>;
+  /**
+   * Your own run: the long pastes Beluga kept for its messages (policy.ts PolicyContext.pastes). The host
+   * adds to it as your follow-ups join the run, so the policy reads it live.
+   */
+  readonly pastes?: ReadonlySet<string>;
   /** Ask the person who made the request: Claude's questions, or a plan to approve. */
   readonly askUser?: (question: ClaudeQuestion) => Promise<ClaudeAnswer>;
   /** Plan first (read-only investigation, then a plan to approve) instead of acting right away. */
@@ -305,6 +314,12 @@ export interface PlanTools {
   stop?(task: string): string;
   /** Pause the plan (nothing new starts) or resume it. */
   pause?(paused: boolean): string;
+  /** Make a new, empty project for work that is one (its folder named from `name`) → what it's called and where it is. */
+  newProject?(name: string): Promise<string>;
+  /** chatPlans: make this chat the home of a new draft plan (a follow-up turn writes it). */
+  open?(): string;
+  /** chatPlans: close this chat's current plan (kept, read-only). */
+  close?(): string;
 }
 
 /** Child threads as an agent's tools (agent/thread-tools.ts, server `beluga_threads`). Bound to the calling chat: no argument names it. */
@@ -623,8 +638,8 @@ export interface TerminalSink {
 export interface TerminalLaunch {
   readonly file: string;
   readonly args: readonly string[];
-  /** Over the terminal's own (your variables, the worktree's tag, a local model's endpoint). */
-  readonly env: Readonly<Record<string, string>>;
+  /** Over the terminal's own (your variables, the worktree's tag, a local model's endpoint); undefined: not there at all. */
+  readonly env: Readonly<Record<string, string | undefined>>;
   /** Where its transcripts are kept, when not the agent's usual folder (the demo's stand-in). */
   readonly transcriptHome?: string;
   /** The conversation it writes to (Claude Code's session: resumed, or a new id it was given up front). */
@@ -635,14 +650,26 @@ export interface TerminalLaunch {
   close(): void;
 }
 
+/** What a call that isn't a conversation's turn is made for: it runs on that one's subscription (none: the provider's default). */
+export interface CallFor {
+  /** A conversation: its own pick, else its project's default. */
+  readonly channel?: string;
+  /** A project's id. */
+  readonly project?: string;
+  /** A folder: the project it is in. */
+  readonly dir?: string;
+}
+
 export interface AgentBackend {
   run(input: AgentRunInput): Promise<string>;
   /** The agent's own terminal app on `input.place`'s conversation, with Beluga's tools and rules (BLG-534). */
   terminal?(input: AgentRunInput, sink: TerminalSink): Promise<TerminalLaunch>;
   /** Fetch current plan usage without running a turn, when supported. */
   refreshUsage?(): Promise<PlanUsage | undefined>;
-  /** A short worktree name for a task (a small model names it). */
-  nameTask?(prompt: string): Promise<string>;
+  /** The backend for calls made for a conversation or a project, where a provider has several subscriptions (runtime/subscribed.ts). */
+  forCall?(at: CallFor): AgentBackend;
+  /** A short worktree name for a task (a small model names it), following your rule for names when given. */
+  nameTask?(prompt: string, rule?: string): Promise<string>;
   /** A short name for a new plan from its goal (a small model names it; undefined when it couldn't). */
   titlePlan?(goal: string): Promise<string | undefined>;
   /** A title from recent chat content. The call does not use the chat session. */
@@ -702,6 +729,10 @@ export interface PeerSummary {
   readonly workspaces: ReadonlyArray<{ name: string; project: string; role: string }>;
   /** What they let you do on their computer (as they told you; unknown for older Beluga). */
   readonly lets_you?: { trust: string; means: string };
+  /** False for the owner of a worktree shared with you who isn't in the room (BLG-1246). */
+  readonly in_room?: boolean;
+  /** How to reach someone who isn't in the room. */
+  readonly reach?: string;
 }
 
 /** What an agent may do to the room, exposed to it as MCP tools. */
@@ -720,6 +751,12 @@ export interface RoomBridge {
   writeReport(title: string, markdown: string): Promise<string>;
   /** Usage observed while running (rate-limit events, tokens), for that provider (Claude's unless named). */
   reportUsage(usage: UsageUpdate, agent?: AgentRef): void;
+  /** Settings: a run that Fable's own limit stops goes on with Opus (shared/fable-limit.ts). */
+  opusAtFableLimit?(): boolean;
+  /** The model that answers here for the one picked (unset: the one picked), for this conversation's cards. */
+  standIn?(model?: string): void;
+  /** A line of Beluga's own in this conversation. */
+  note?(text: string): void;
   /** Get a file from anywhere on a peer's computer (they approve); returns where it was saved here. */
   getPeerFile(peerName: string, path: string, saveTo?: string, why?: string): Promise<string>;
   /** Send a file from this computer to a peer; it's saved on their side. */
@@ -756,6 +793,8 @@ export interface ChatChain {
 }
 
 export interface ChatTools {
+  /** This run only lists and reads chats: it gets no send_to_chat and no wait_for_chat, and no words about them. */
+  readonly readsOnly?: boolean;
   /** The chain of this run now. */
   chain(): ChatChain;
   /** Deliver a message to a chat. Its answer is a receipt, or it throws with a refusal code. */

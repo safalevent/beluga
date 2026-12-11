@@ -32,7 +32,7 @@ const TASK = z.object({
   labels: z.array(z.string().max(32)).max(6).optional().describe(`From the board's set only: ${DEFAULT_LABELS.map((l) => l.name).join(', ')}, and any the project added`),
   touches: z.array(z.string().max(200)).max(20).optional().describe('Files or folders it changes (parallel tasks shouldn’t share them)'),
   assignee: z.enum(['claude', 'me']).optional().describe('claude (default), or me: only the user can do it'),
-  project: z.string().min(1).max(80).optional().describe('The project it runs in, by name, when not the plan’s own: a plan can span several of the user’s projects. Leave out for the plan’s project'),
+  project: z.string().min(1).max(80).optional().describe('The project it runs in, by name: its worktree is made there. A plan’s tasks can run in several of the user’s projects. Left out, the task runs in the project this chat is in; in a chat in no project, name one for every task (the plan can’t be approved until each has one)'),
   decision: z
     .object({
       question: z.string().min(1).max(1000).describe('What the user decides, as a question'),
@@ -255,6 +255,38 @@ export function createPlanToolDefs(plan: PlanTools) {
       { paused: z.boolean().describe('true: pause; false: resume') },
       (a) => guarded(() => (plan.pause ? plan.pause(a.paused) : 'Pausing isn’t available here')),
     ),
+    // For work that is a new project. The user is asked (it isn't among the calls that run by themselves).
+    ...(plan.newProject
+      ? [
+          tool(
+            'plan_new_project',
+            'Make a new, empty project for the plan’s work: a git project in the user’s code folder, added to their projects. Use this tool only when the goal is a brand new project that none of the user’s projects is for. Then name the project in the tasks that run there. Never use it for work on code that exists.',
+            { name: z.string().min(1).max(80).describe('What the project is called, in a few words: its folder is named from it') },
+            (a) => guarded(() => plan.newProject!(a.name)),
+          ),
+        ]
+      : []),
+    // A chat's own plans (the chatPlans pref): only when the run has them.
+    ...(plan.open
+      ? [
+          tool(
+            'plan_open',
+            'Make this chat the home of a new plan. Use this tool only when the user asks to turn the conversation into a plan, or to open a new plan. Beluga makes an empty draft. Then Beluga starts a new turn in this chat. In that turn, you write the plan from the conversation with plan_write.',
+            {},
+            () => guarded(() => plan.open!()),
+          ),
+        ]
+      : []),
+    ...(plan.close
+      ? [
+          tool(
+            'plan_close',
+            'Close the current plan of this chat. Use this tool only when the user asks to close the plan. Beluga keeps the plan as a record that you can read but not change. No new task of the plan starts. Tasks that run now finish their turn. To start a new plan after this, use plan_open.',
+            {},
+            () => guarded(() => plan.close!()),
+          ),
+        ]
+      : []),
   ];
   // plan_review is the draft's reviewer's alone.
   const mine = defs.filter((d) => d.name !== 'plan_review' || plan.review);

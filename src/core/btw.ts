@@ -62,6 +62,7 @@ export class BtwDesk {
       const answer = await agent.btw({
         question: text,
         cwd: place.cwd,
+        channel,
         ...(place.resume ? { resume: place.resume } : {}),
         ...(place.model ? { model: place.model } : {}),
         ...(place.runtime ? { runtime: place.runtime } : {}),

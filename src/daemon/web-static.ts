@@ -59,11 +59,12 @@ type Encoding = 'br' | 'gzip' | 'identity';
 
 /**
  * Where the built UI is: BELUGA_WEB_ROOT, the server install's web/ (scripts/build-server.mjs, its
- * root from the launcher), a packaged build's web/ beside the engine, or the repo's packages/mac/dist.
+ * root from the launcher), the desktop app's web/ beside the engine's dist/ (scripts/build-sidecar.mjs:
+ * Resources/daemon/web), or the repo's packages/mac/dist. `here` is the engine's dist/daemon.
  */
 export function defaultWebRoot(env: NodeJS.ProcessEnv = process.env, here = path.dirname(fileURLToPath(import.meta.url))): string | undefined {
   const server = belugaEnv('SERVER_ROOT', env);
-  const candidates = [env.BELUGA_WEB_ROOT, server && path.join(server, 'web'), path.resolve(here, '../web'), path.resolve(here, '../../packages/mac/dist')];
+  const candidates = [env.BELUGA_WEB_ROOT, server && path.join(server, 'web'), path.resolve(here, '../../web'), path.resolve(here, '../../packages/mac/dist')];
   return candidates.find((dir): dir is string => !!dir && existsSync(path.join(dir, 'index.html')));
 }
 

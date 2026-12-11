@@ -1,4 +1,4 @@
-import type { Plan } from '@beluga/core/plans/model.js';
+import { type Plan, filedUnder } from '@beluga/core/plans/model.js';
 import { planOfPlace } from '@beluga/core/plans/owner.js';
 import { Icon } from '../components/Icon.js';
 import { ActionsContext, type ActionItem } from '../components/SpecMenu.js';
@@ -10,6 +10,7 @@ import { sameDeep } from '../lib/stable.js';
 import { ProgressRing } from '../plans/PlansNav.js';
 import { nextWords, planStatus, titleOf } from '../plans/plans-model.js';
 import { usePlanActions, usePlanView } from '../plans/use-plans.js';
+import { planPlace } from '../plans/use-plan-place.js';
 import { planRowSignal } from './attention-model.js';
 import { usePrefs } from '../lib/prefs.js';
 import { taskChatsItem } from './plan-task-chats.js';
@@ -29,10 +30,12 @@ import m from './signal.module.css';
  */
 export function PlanRow({ plan, indent, extras }: { plan: Plan; indent: number; extras?: RowExtras }) {
   const view = usePlanView(plan)!;
-  const { open, openList } = usePlanActions();
+  const { open, openList, openWorktree } = usePlanActions();
+  // Back where you left it: its page, or its whole conversation (the head Claude's chat, full size).
+  const reopen = (): void => (planPlace(plan.id) === 'chat' && plan.home.startsWith('ws:') ? openWorktree(plan.home.slice(3)) : open(plan.id));
   const uiPrefs = usePrefs();
-  // Its project's colour, so the project's rows line up as one rail.
-  const color = useProjectColor(plan.projectId);
+  // The colour of the project it's listed in, so that project's rows line up as one rail.
+  const color = useProjectColor(plan.defaultProject);
   // Only what the row shows (not the whole state): drawn again when that changes (KLD-48).
   const selected = useApp((st) => planOfPlace(st.plans, st.board, st.view) === plan.id);
   // What's new at the plan's level (its own conversation); its tasks' worktrees only add a quiet dot (BLG-12).
@@ -43,7 +46,7 @@ export function PlanRow({ plan, indent, extras }: { plan: Plan; indent: number; 
   const planNeeds = status.tone === 'accent' || status.tone === 'error';
   const needs = planNeeds || inside.level === 'needs';
   const working = view.active.some((t) => t.state === 'running') || inside.working;
-  const next = nextWords(view.next);
+  const next = nextWords(view.next, plan);
   const why = planNeeds ? (next.detail ? `${next.title}: ${next.detail}` : next.title) : inside.level === 'needs' ? inside.tip : status.label;
   const tip = [`${title}: ${why}`, view.total ? `${view.done} of ${view.total} tasks done` : '', unread ? `${unread} new message${unread === 1 ? '' : 's'}` : inside.inside && !needs ? 'New in its tasks' : ''].filter(Boolean).join(' · ');
   const signal = { level: needs ? 'needs' : unread ? 'unread' : working ? 'working' : 'idle', unread, working, tip } as const;
@@ -55,7 +58,7 @@ export function PlanRow({ plan, indent, extras }: { plan: Plan; indent: number; 
     ...chatLinkItems(client.store.getState(), client, plan.home),
     ...triageItems(client.store.getState(), `plan:${plan.id}`, actions.run, client),
     ...(plan.status === 'active' ? [taskChatsItem(plan.id, uiPrefs)] : []),
-    { label: 'All Plans', separate: true, onSelect: () => openList(plan.projectId) },
+    { label: 'All Plans', separate: true, onSelect: () => openList(filedUnder(plan)) },
   ];
   return (
     <ActionsContext items={items}>
@@ -72,7 +75,7 @@ export function PlanRow({ plan, indent, extras }: { plan: Plan; indent: number; 
         icon={<Icon name="flag" size={14} />}
         label={<ExtrasName name={title} extras={extras} className={nameClass(signal)} />}
         detail={extras ? `${extras.where} › ${tip}` : tip}
-        onClick={() => (extras ? extras.open() : open(plan.id))}
+        onClick={() => (extras ? extras.open() : reopen())}
         trailing={
           <>
             {extras?.trailing}

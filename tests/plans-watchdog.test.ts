@@ -191,6 +191,33 @@ describe('a stalled task is woken once, then it asks you', () => {
     expect(t.task().watch?.needsYou).toBeUndefined();
   });
 
+  it('a turn that ends on your answer to its question (“Not now”): it waits for you at once, and nothing wakes it', async () => {
+    const t = await running({ rescueMs: 3 * MIN });
+    const r = t.newRun();
+    t.event(r, 'started');
+    t.event(r, 'tool', 'Bash npm run e2e');
+    t.event(r, 'tool', 'AskUserQuestion');
+    t.event(r, 'done', 'It stays in progress, as you chose (“Not now”).');
+    await t.later(1000);
+    expect(t.wakes()).toHaveLength(0);
+    expect(t.task().state).toBe('stalled');
+    expect(t.task().watch).toMatchObject({ needsYou: true, answered: true, said: 'It stays in progress, as you chose (“Not now”).' });
+    expect(needsYou(t.store.getState()).find((n) => n.id.includes(':stalled:'))?.actions).toEqual([{ label: 'Resume', tone: 'main', method: 'plans.resumeTask', args: [t.plan.id, 'auth'] }]);
+    // The plan's rescue leaves it alone too: no wake, no start over, no head Claude, however long it waits.
+    for (let i = 0; i < 6; i++) await t.later(3 * MIN);
+    expect(t.wakes()).toHaveLength(0);
+    expect(t.tookOver).toEqual([]);
+    expect(t.asked.filter((a) => a.channel === 'ws:main' && a.prompt.includes('The plan has gone quiet'))).toEqual([]);
+    expect(t.plans.need(t.plan.id).activity.filter((a) => a.text.includes(' went quiet: '))).toEqual([]);
+    // Said once, not on every look.
+    expect(t.plans.need(t.plan.id).activity.filter((a) => a.kind === 'problem')).toHaveLength(1);
+    // Resume: it goes on.
+    expect(t.work.resumeTask(t.plan.id, 'auth')).toContain('Resumed');
+    await tick(2);
+    expect(t.wakes()).toHaveLength(1);
+    expect(t.task().watch?.needsYou).toBeUndefined();
+  });
+
   it('a stall long after the last wake is woken again (not Needs you)', async () => {
     const t = await running();
     const r = t.newRun();

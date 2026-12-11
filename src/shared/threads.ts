@@ -50,12 +50,58 @@ export interface ThreadRecord {
   readonly stopped?: { readonly by: 'person' | 'agent'; readonly at: number };
   /** Its owed turn stopped on your usage limit: Beluga's auto-continue sends it on at `at`. `summary`: the limit's words, the result if it does not. */
   readonly limit?: { readonly at: number; readonly summary: string };
-  /** A person archived or deleted the parent and kept this thread: it stands on its own, with parentTitle as words and no link. */
+  /**
+   * The parent went and this thread stayed (it could not go with it, or a person kept it, before
+   * threads followed their chat): it stands on its own, with parentTitle as words and no link.
+   */
   readonly parentGone?: true;
 }
 
-/** What archiving or deleting a chat does to its threads. `keep` is the default of every call. */
-export type ThreadChildren = 'with' | 'keep';
+/**
+ * What an archive or a delete says about the chat's threads, which always go with it (core/threads/family.ts).
+ * A statement, not a question: both screens use these words. `one`: one chat is picked.
+ */
+export function threadsGo(action: 'archive' | 'delete', family: { readonly count: number; readonly running: number }, one = true): readonly string[] {
+  if (!family.count) return [];
+  const it = one ? 'it' : 'them';
+  const many = family.count > 1;
+  const who = `${one ? 'Its' : 'Their'} ${many ? `${family.count} threads are` : 'thread is'}`;
+  const working = family.running ? [`${family.running} ${family.running === 1 ? 'is' : 'are'} working now and will stop.`] : [];
+  if (action === 'delete') return [`${who} deleted with ${it}: folders, branches and conversations.`, ...working];
+  // Archive: one line for what goes and comes back, one for what stops. Short enough to read at a glance.
+  const go = `${one ? 'Its' : 'Their'} ${many ? `${family.count} threads go` : 'thread goes'} with ${it}, and ${many ? 'come' : 'comes'} back with ${it}.`;
+  return [go, ...working];
+}
+
+/** The work a delete drops, in words: "2 uncommitted files, 1 commit pushed nowhere". */
+export function lossWords(loss: { readonly files: number; readonly unpushed: number }): string {
+  const n = (k: number, one: string): string => `${k} ${one}${k === 1 ? '' : 's'}`;
+  return [loss.files ? n(loss.files, 'uncommitted file') : '', loss.unpushed ? `${n(loss.unpushed, 'commit')} pushed nowhere` : ''].filter(Boolean).join(', ');
+}
+
+interface Tally {
+  readonly count: number;
+  readonly running: number;
+}
+
+/**
+ * What deleting a project says about threads (core/threads/family.ts, projectFamily), one paragraph of
+ * sentences each: `away`, those its chats started in other projects, and `guests`, those in it that
+ * chats elsewhere started.
+ */
+export function projectThreadsGo(away: Tally, guests: Tally): ReadonlyArray<readonly string[]> {
+  const working = (n: number): string[] => (n ? [`${n} ${n === 1 ? 'is' : 'are'} working now and will stop.`] : []);
+  const out: string[][] = [];
+  if (away.count)
+    out.push([
+      away.count === 1 ? 'Its chats have 1 thread in another project.' : `Its chats have ${away.count} threads in other projects.`,
+      ...(away.count === 1 ? ['It is archived with its chat: its branch and uncommitted work are kept.'] : ['They are archived with their chats: their branches and uncommitted work are kept.']),
+      ...working(away.running),
+      'To bring threads back, add the project again and restore their chat.',
+    ]);
+  if (guests.count) out.push([guests.count === 1 ? '1 thread in this project was started by a chat outside it. The thread is archived, and that chat stays.' : `${guests.count} threads in this project were started by chats outside it. The threads are archived, and those chats stay.`, ...working(guests.running)]);
+  return out;
+}
 
 export interface ThreadLimits {
   /** How deep a tree goes. */

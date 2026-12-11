@@ -132,6 +132,7 @@ const KNOWN = {
   roster: true,
   runs_interrupted: true,
   runtimes: true,
+  subscription_state: true,
   search: true,
   sentinel_ask: true,
   sentinel_chats: true,

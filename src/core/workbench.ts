@@ -8,7 +8,10 @@ import { type PtyProcess, type TerminalManager, defaultShell, installedMonoFonts
 import { type ShellChoice, commandArgs, shellArgs } from '../shared/shells.js';
 import type { EnvPlace } from './env-vars.js';
 import { type OsCommand, spawnOptions, systemOpen } from './os-open.js';
-import { shQuote as shWord, signInScript } from './sign-in-script.js';
+import { shPlace, shQuote as shWord, signInScript } from './sign-in-script.js';
+import { settingsArgs } from '../agent/runtime/claude/settings-over.js';
+import { ROUTING_NAMES } from '../agent/runtime/routing-env.js';
+import { hasSubscriptions } from '../shared/subscriptions.js';
 import { editorCommand } from './editor-command.js';
 import { tilde } from './paths.js';
 import type { WorkspaceManager } from '../workspaces/manager.js';
@@ -19,7 +22,9 @@ import { contentIn, resetTo } from '../workspaces/git.js';
 import { type UpdateOutcome, fetchRemote } from '../workspaces/sync.js';
 import { type MergeOptions, type MergeProblem, type PrStepKind, buildPrPrompt, catchUpPrompt, commitSubjects, createPr, disableAutoMerge, prFromCommits, titleOfBranch, resolvePrConflictsPrompt, customPrPrompt, deleteRemoteBranch, ensurePrPromptFile, explainMergeError, findPr, fixChecksPrompt, forgetGh, ghState, gitSetup, hasGh, headCarries, listPrs, mergedInCommits, useHttpsRemote, mergePr, mergeToBase, prStep, pushForPr, pushToFork, remoteRef, rerunFailed, cancelRun, resetPrPrompt, setPrTarget, unpushedCommits } from '../workspaces/pr.js';
 import { prTargetOf, pullOfBranch } from '../workspaces/github.js';
-import { failedRunIds, prOnOriginal, runningRunIds } from './branch-state.js';
+import { failedRunIds, prOnOriginal, prsWithoutGh, runningRunIds } from './branch-state.js';
+import { azureRepoOf } from '../workspaces/azure.js';
+import { azureRequeueFailed } from '../workspaces/azure-api.js';
 import { PROJECT_FILES, type ProjectScripts, checkSetup, projectFileName, sameLockfiles, scriptEnv } from '../workspaces/scripts.js';
 import { isVenv, leaveOut } from '../workspaces/clone-tree.js';
 import { reuseBanner, setupAfterReuse } from '../workspaces/setup-clone.js';
@@ -49,7 +54,7 @@ import { ASSISTANT_TITLE, assistantChatOf, assistantChatTitle, isAssistant, THE_
 import { type AgentRef, defaultAgentOf } from '../protocol.js';
 import type { RuntimeChoice } from '../shared/agent-runtimes.js';
 import type { HandoffMode } from '../shared/agent-handoff.js';
-import { type GitFixId, type GitSetup, type GitTrouble, explainGitTrouble, httpsRemoteOf, otherGitTrouble, troubleLine } from '../shared/git-trouble.js';
+import { type GitFixId, type GitSetup, type GitTrouble, REMOTE_AHEAD, explainGitTrouble, httpsRemoteOf, otherGitTrouble, troubleLine } from '../shared/git-trouble.js';
 
 export interface WorkbenchDeps {
   readonly store: Store;
@@ -83,7 +88,9 @@ export interface WorkbenchDeps {
   /** Whether each runtime that can say so is ready here (Codex: installed, signed in) and its models (BLG-455). */
   readonly runtimeStatus?: () => Promise<ReadonlyArray<{ readonly id: string } & RuntimeStatus>>;
   /** How to sign in to a runtime, as a command for Terminal (BLG-507); undefined: it has none. */
-  readonly signInCommand?: (id: string) => Promise<readonly string[] | undefined>;
+  readonly signInCommand?: (id: string, its?: Readonly<Record<string, string>>) => Promise<readonly string[] | undefined>;
+  /** What signs a chat's own subscription in (core/subscriptions.ts); undefined: the agent's usual sign-in. */
+  readonly signInEnvOf?: (runtime: string, channel: string) => (() => Readonly<Record<string, string>>) | undefined;
   /** The system Sign In writes its script for (injected in tests; default: this one). */
   readonly platform?: NodeJS.Platform;
   /** Whether a program is on PATH (injected in tests: which Linux terminal there is). */
@@ -119,6 +126,8 @@ export interface WorkbenchDeps {
   /** Cancel a workflow run still going (tests stand in for gh). */
   readonly cancelRun?: typeof cancelRun;
   readonly disableAutoMerge?: (dir: string, number: number) => Promise<void>;
+  /** Run an Azure DevOps pull request's failed build policies again → how many (injected in tests). */
+  readonly requeueAzureChecks?: (dir: string, number: number) => Promise<number>;
   /** Where a branch was last pushed to (its remote-tracking ref), to notice pushes. */
   readonly remoteRef?: (dir: string, branch: string) => string | undefined;
   /** The clock (injected in tests). */
@@ -236,6 +245,14 @@ const GIT_RETRY_STEP: Record<GitRetry, string> = {
  */
 export function fixGitStepPrompt(what: string, raw: string, retry: GitRetry): string {
   const tail = raw.replace(ANSI, '').trim().slice(-FIX_GIT_CHARS);
+  if (REMOTE_AHEAD.test(tail)) {
+    return [
+      `Beluga tried to push this worktree’s branch and GitHub refused: ${what}.`,
+      `What git said:\n\n\`\`\`\n${tail}\n\`\`\``,
+      'GitHub’s copy of this branch has commits this worktree doesn’t. Commit any changes here first, then `git fetch origin` and merge `origin/<this branch>` into it (a merge: never rebase, never force-push). Settle any conflicts so both sides’ work stays; when a conflict is unclear, ask me first. Run the tests the merge touched.',
+      `Once it is merged, push this branch (\`git push origin HEAD\`)${retry === 'none' ? '' : `, then ${GIT_RETRY_STEP[retry]}`}.`,
+    ].join('\n\n');
+  }
   return [
     `Beluga tried a GitHub step for this worktree and it failed: ${what}.`,
     `What git or gh said:\n\n\`\`\`\n${tail}\n\`\`\``,
@@ -258,7 +275,8 @@ const EDITOR_MISSING_MS = 3000;
 export function prNews(name: string, channel: string, before: PullRequest | undefined, pr: PullRequest, asked = false): NoticeEvent[] {
   if (!before) return asked && pr.state === 'OPEN' ? [{ kind: 'pr', title: `Pull request #${pr.number} is open for ${name}`, body: pr.title, channel }] : [];
   const out: NoticeEvent[] = [];
-  if (before.checks !== pr.checks && (pr.checks === 'passing' || pr.checks === 'failing')) out.push({ kind: pr.checks === 'failing' ? 'problems' : 'pr', title: `Checks ${pr.checks} on PR #${pr.number}`, body: `${name} · ${pr.title}`, channel });
+  // A PR already merged or closed (Merge Now, Skipping Checks shows it merged at once) has no checks news left to tell.
+  if (before.state === 'OPEN' && before.checks !== pr.checks && (pr.checks === 'passing' || pr.checks === 'failing')) out.push({ kind: pr.checks === 'failing' ? 'problems' : 'pr', title: `Checks ${pr.checks} on PR #${pr.number}`, body: `${name} · ${pr.title}`, channel });
   if (before.state !== 'MERGED' && pr.state === 'MERGED') out.push({ kind: 'pr', title: `PR #${pr.number} was merged`, body: name, channel });
   if (before.state === 'OPEN' && pr.state === 'CLOSED') out.push({ kind: 'pr', title: `PR #${pr.number} was closed without merging`, body: name, channel });
   if (before.review !== pr.review && pr.review === 'CHANGES_REQUESTED') out.push({ kind: 'pr', title: `Changes requested on PR #${pr.number}`, body: name, channel });
@@ -418,7 +436,8 @@ export class Workbench {
     this.unwatchFonts = (this.deps.watchFonts ?? watchFontDirs)(() => this.refreshFonts(true));
     void (this.deps.hasGh ?? hasGh)().then((ok) => {
       this.deps.store.dispatch({ type: 'gh', ok });
-      if (ok) void this.refreshPrs();
+      // Without gh, cnb.cool and Azure DevOps projects' pull requests are still looked at (the host's API, not gh).
+      void this.refreshPrs();
     });
     const runtimes = this.deps.listRuntimes?.();
     if (runtimes) this.deps.store.dispatch({ type: 'runtimes', runtimes });
@@ -529,6 +548,11 @@ export class Workbench {
   createPr(id: string, extra = '', opts: { readonly auto?: boolean } = {}): void {
     const ws = this.worktree(id);
     if (!ws?.branch) return;
+    // cnb.cool and Azure DevOps: Beluga opens it through the host's API, titled from the commits (the agent's way uses gh).
+    if (this.onCnb(ws)) {
+      void this.quickPr(id);
+      return;
+    }
     if (this.deps.store.getState().gh === false) {
       this.deps.toast('Install the GitHub CLI first: brew install gh, then gh auth login', 'warn');
       return;
@@ -556,7 +580,7 @@ export class Workbench {
     };
     const ws = this.worktree(id);
     if (!ws?.branch) return { ok: false, message: 'Pull requests are for worktrees (a branch of their own)' };
-    if (this.deps.store.getState().gh === false) {
+    if (this.deps.store.getState().gh === false && !this.onCnb(ws)) {
       // Maybe it was installed or logged in to since: ask again before saying it isn't.
       forgetGh();
       const state = this.deps.hasGh ? ((await this.deps.hasGh()) ? 'ok' : 'logged_out') : await ghState();
@@ -818,7 +842,16 @@ export class Workbench {
     if (!isGlobalShell(key)) return { ok: false, message: 'That isn’t one of your shells' };
     const ws = channel.startsWith('ws:') ? this.manager.find(channel.slice(3)) : undefined;
     this.closeTerminal(key);
-    const session = this.openSession(key, { path: ws?.path ?? os.homedir() }, `${shQuote(claudeCodeCommand())} auth login --${how}`);
+    const its = this.deps.signInEnvOf?.('claude', channel)?.();
+    const login = [claudeCodeCommand(), ...(its ? settingsArgs(its, how) : []), 'auth', 'login', `--${how}`];
+    let line = `${shQuote(login[0]!)} auth login --${how}`;
+    if (its) {
+      // In a file, as it's long, and for `sh`, whatever your shell is (fish too): what your shell sets for your first subscription goes out there.
+      const file = path.join(os.tmpdir(), `beluga-sign-in-claude-${path.basename(its.CLAUDE_CONFIG_DIR ?? '')}.sh`);
+      await writeFile(file, [...shPlace({ env: its, without: ROUTING_NAMES.claude }), `exec ${login.map(shQuote).join(' ')}`, ''].join('\n'), { mode: 0o700 });
+      line = `sh ${shQuote(file)}`;
+    }
+    const session = this.openSession(key, { path: ws?.path ?? os.homedir() }, line);
     if (!session) return { ok: false, message: 'There’s no terminal here to run it in' };
     this.deps.store.dispatch({ type: 'terminal_name', id: key, name: 'Claude sign-in' });
     this.deps.toast('Sign in to Claude in your browser…');
@@ -946,9 +979,8 @@ export class Workbench {
         this.deps.toast(`PR #${pr.number} brings in ${fork.owner}/${fork.repo}’s commits, so it merges with a merge commit, not squashed`);
       }
       // GitHub merges what it has: commits made here since the last push would be left behind, and lost with the worktree. Push them first.
-      const unpushed = await (this.deps.unpushedCommits ?? unpushedCommits)(ws.path, ws.branch);
       // The PR's own head too: origin/<branch> can be stale, or not the PR's branch at all.
-      const here = await (this.deps.headCarries ?? headCarries)(ws.path, pr.head);
+      const [unpushed, here] = await Promise.all([(this.deps.unpushedCommits ?? unpushedCommits)(ws.path, ws.branch), (this.deps.headCarries ?? headCarries)(ws.path, pr.head)]);
       // GitHub merges exactly the head that was checked here, or nothing if it moved since.
       let matchHead = here.carries ? pr.head : undefined;
       if (unpushed > 0 || here.carries === false) {
@@ -1008,14 +1040,21 @@ export class Workbench {
       }
       // You merged it: no "was merged" notification on top.
       this.prEnded.add(`${id}#${pr.number}:MERGED`);
+      // Past its checks, `gh pr merge --admin` only succeeds by merging (no queue to wait in): it shows
+      // Merged at once, and looking again, deleting the branch and stopping its checks happen after.
+      if (opts.admin) {
+        this.gotPr(ws, { ...pr, state: 'MERGED', draft: false, mergedAt: this.now(), ...(matchHead ? { head: matchHead } : {}) }, false);
+        void this.afterAdminMerge(ws, pr, opts);
+        const message = `Merged PR #${pr.number}`;
+        this.deps.toast(message, 'success');
+        return { ok: true, result: 'merged', message };
+      }
       await this.refreshPrs(id);
       const merged = this.deps.store.getState().prs[id]?.state === 'MERGED';
       if (merged && opts.deleteBranch) {
         await (this.deps.deleteRemoteBranch ?? deleteRemoteBranch)(ws.path, ws.branch).catch((err: unknown) => this.deps.toast(`Merged, but the branch on GitHub wasn’t deleted: ${err instanceof Error ? err.message : String(err)}`, 'warn'));
       }
-      // Merged past its checks: the ones still running check nothing anymore, so they stop (no CI minutes spent on them).
-      const stopped = merged && opts.admin ? await this.cancelRunning(ws, pr) : 0;
-      const message = merged ? `Merged PR #${pr.number}${stopped ? `, and stopped its ${stopped === 1 ? 'running check' : `${stopped} running checks`}` : ''}` : opts.auto ? `PR #${pr.number} merges when its checks pass` : `PR #${pr.number} is queued to merge`;
+      const message = merged ? `Merged PR #${pr.number}` : opts.auto ? `PR #${pr.number} merges when its checks pass` : `PR #${pr.number} is queued to merge`;
       this.deps.toast(message, 'success');
       return { ok: true, result: merged ? 'merged' : 'queued', message };
     } finally {
@@ -1029,11 +1068,23 @@ export class Workbench {
    * that finished meanwhile can't be cancelled: that's fine, the merge stands either way.
    */
   private async cancelRunning(ws: Workspace, before: PullRequest): Promise<number> {
-    const after = this.deps.store.getState().prs[ws.id];
-    const runs = [...new Set([...runningRunIds(before), ...(after ? runningRunIds(after) : [])])];
     const cancel = this.deps.cancelRun ?? cancelRun;
-    const done = await Promise.all(runs.map((run) => cancel(ws.path, run).then(() => true, () => false)));
-    return done.filter(Boolean).length;
+    const stop = (runs: readonly number[]): Promise<number> => Promise.all(runs.map((run) => cancel(ws.path, run).then(() => true, () => false))).then((done) => done.filter(Boolean).length);
+    // The runs seen before are stopped while GitHub is asked again (each call takes seconds), then any that started in between.
+    const first = runningRunIds(before);
+    const [stopped] = await Promise.all([stop(first), this.refreshPrs(ws.id)]);
+    const after = this.deps.store.getState().prs[ws.id];
+    const late = after ? runningRunIds(after).filter((run) => !first.includes(run)) : [];
+    return stopped + (late.length ? await stop(late) : 0);
+  }
+
+  /** What follows Merge Now, Skipping Checks, once it already shows Merged: GitHub's own state, the branch deleted, its checks stopped. */
+  private async afterAdminMerge(ws: Workspace, before: PullRequest, opts: MergeOptions): Promise<void> {
+    const stopped = await this.cancelRunning(ws, before).catch(() => 0);
+    if (stopped) this.deps.toast(`Stopped ${stopped === 1 ? 'the running check' : `${stopped} running checks`} on PR #${before.number}`, 'success');
+    if (opts.deleteBranch && this.deps.store.getState().prs[ws.id]?.state === 'MERGED') {
+      await (this.deps.deleteRemoteBranch ?? deleteRemoteBranch)(ws.path, ws.branch!).catch((err: unknown) => this.deps.toast(`Merged, but the branch on GitHub wasn’t deleted: ${err instanceof Error ? err.message : String(err)}`, 'warn'));
+    }
   }
 
   /**
@@ -1221,6 +1272,9 @@ export class Workbench {
     const ws = this.worktree(id);
     const pr = this.deps.store.getState().prs[id];
     if (!ws || !pr || pr.state !== 'OPEN') return { ok: false, message: 'This worktree has no open pull request' };
+    // Azure DevOps: its failed build policies are queued again (Azure Pipelines, not GitHub Actions).
+    const azure = azureRepoOf(ws.path);
+    if (azure) return this.requeueAzure(ws, pr, (dir, n) => (this.deps.requeueAzureChecks ? this.deps.requeueAzureChecks(dir, n) : azureRequeueFailed(dir, azure, n)));
     const runs = failedRunIds(pr);
     if (!runs.length) {
       const message = `None of PR #${pr.number}’s failed checks are GitHub Actions runs Beluga can start again: open the PR to re-run them`;
@@ -1236,6 +1290,25 @@ export class Workbench {
     this.pushedAt.set(id, this.now());
     await this.refreshPrs(id);
     const message = `PR #${pr.number}’s failed checks are running again`;
+    this.deps.toast(message, 'success');
+    return { ok: true, message };
+  }
+
+  private async requeueAzure(ws: Workspace, pr: PullRequest, requeue: (dir: string, number: number) => Promise<number>): Promise<GitHubOutcome> {
+    let n: number;
+    try {
+      n = await requeue(ws.path, pr.number);
+    } catch (err) {
+      return this.troubleOr(ws, err, 'Azure DevOps didn’t run the checks again');
+    }
+    if (!n) {
+      const message = `None of PR #${pr.number}’s failed checks are build policies Beluga can queue again: open the PR to re-run them`;
+      this.deps.toast(message, 'info');
+      return { ok: false, message };
+    }
+    this.pushedAt.set(ws.id, this.now());
+    await this.refreshPrs(ws.id);
+    const message = `PR #${pr.number}’s failed ${n === 1 ? 'build is' : 'builds are'} running again`;
     this.deps.toast(message, 'success');
     return { ok: true, message };
   }
@@ -1277,6 +1350,19 @@ export class Workbench {
     const pr = this.deps.store.getState().prs[id];
     if (!pr) return;
     let thread: PrThread | undefined;
+    // Azure DevOps: gh can't read it, so what was said goes in the prompt itself.
+    const ws = this.manager.find(id);
+    const azure = ws ? azureRepoOf(ws.path) : undefined;
+    if (azure && !threadId) {
+      const got = await this.prConversation(id);
+      if (!got.ok) {
+        this.deps.toast(got.message, 'warn');
+        return;
+      }
+      this.deps.controller.open(id);
+      this.deps.askClaude(addressCommentsPrompt(pr, undefined, got.conversation, 'Azure DevOps'), `ws:${id}`);
+      return;
+    }
     if (threadId) {
       const got = await this.prConversation(id);
       thread = got.ok ? got.conversation.threads.find((t) => t.id === threadId) : undefined;
@@ -1286,7 +1372,7 @@ export class Workbench {
       }
     }
     this.deps.controller.open(id);
-    this.deps.askClaude(addressCommentsPrompt(pr, thread), `ws:${id}`);
+    this.deps.askClaude(addressCommentsPrompt(pr, thread, undefined, azure ? 'Azure DevOps' : 'GitHub'), `ws:${id}`);
   }
 
   /** A workspace's file in your editor at a line. */
@@ -1334,17 +1420,18 @@ export class Workbench {
   }
 
   async refreshPrs(only?: string, recheckGh = false): Promise<void> {
-    if (this.deps.store.getState().gh === false) {
+    if (this.deps.store.getState().gh === false && recheckGh) {
       // "Check Again" (the Mac's Connect GitHub sheet): maybe gh was installed or signed in to since.
-      if (!recheckGh) return;
       forgetGh();
-      if (!(await (this.deps.hasGh ?? hasGh)())) return;
-      this.deps.store.dispatch({ type: 'gh', ok: true });
+      if (await (this.deps.hasGh ?? hasGh)()) this.deps.store.dispatch({ type: 'gh', ok: true });
     }
+    // Without gh: only cnb.cool's and Azure DevOps's pull requests (the host's API) are looked at.
+    const list = this.prWorktrees(only).filter((ws) => this.deps.store.getState().gh !== false || this.onCnb(ws));
+    if (!list.length && this.deps.store.getState().gh === false) return;
     // The first look after starting only learns what exists; news is what changes after that.
     const quiet = !this.prsSeeded && !only;
-    for (const ws of this.prWorktrees(only)) this.pushed(ws);
-    await this.lookUpPrs(this.prWorktrees(only), quiet);
+    for (const ws of list) this.pushed(ws);
+    await this.lookUpPrs(list, quiet);
     if (!only) {
       this.prsSeeded = true;
       await this.runQueuedPolls();
@@ -1357,9 +1444,10 @@ export class Workbench {
    * at in the last few seconds is; `push`: a branch was pushed (`id`, or any).
    */
   async pollPrs(reason: 'tick' | 'focus' | 'push' = 'tick', id?: string): Promise<void> {
-    const gh = this.deps.store.getState().gh;
-    if (gh === false) return this.recheckGh(reason === 'focus');
-    if (gh !== true) return;
+    if (this.deps.store.getState().gh === false) await this.recheckGh(reason === 'focus');
+    // Without gh (missing, or not known yet): only cnb.cool's and Azure DevOps's pull requests, through the host's API.
+    const cnbOnly = this.deps.store.getState().gh !== true;
+    if (cnbOnly && !this.manager.list.some((p) => prsWithoutGh(p))) return;
     if (!this.prsSeeded || this.polling) {
       // Another tick comes in a few seconds; focus and push are asked once, so they wait their turn.
       if (reason !== 'tick' && !this.pollQueue.some((q) => q.reason === reason && q.id === id)) this.pollQueue.push({ reason, ...(id ? { id } : {}) });
@@ -1370,6 +1458,7 @@ export class Workbench {
       const now = this.now();
       const prs = this.deps.store.getState().prs;
       const due = this.prWorktrees().filter((ws) => {
+        if (cnbOnly && !this.onCnb(ws)) return false;
         const pushed = this.pushed(ws) || (reason === 'push' && ws.id === id);
         if (pushed) this.pushedAt.set(ws.id, now);
         // Merge When Ready waits on it: looked at often, so it merges soon after its checks pass.
@@ -1392,6 +1481,11 @@ export class Workbench {
 
   private now(): number {
     return (this.deps.now ?? Date.now)();
+  }
+
+  /** Its project is on cnb.cool or Azure DevOps: its pull requests go through the host's API, so gh isn't needed. */
+  private onCnb(ws: Workspace): boolean {
+    return prsWithoutGh(this.manager.list.find((p) => p.id === ws.projectId));
   }
 
   /** Your worktrees whose PRs are watched: with commits, or a PR already (or just `only`). Other tools' worktrees are theirs to watch. */
@@ -1588,7 +1682,7 @@ export class Workbench {
    * terminal app (BLG-534). Your variables and the worktree's, the program's own over them. One
    * already there under `key` is closed first.
    */
-  openProgram(key: string, ws: Workspace, program: { readonly file: string; readonly args: readonly string[]; readonly env: Readonly<Record<string, string>>; readonly title: string }, size = START_SIZE): PtyProcess | undefined {
+  openProgram(key: string, ws: Workspace, program: { readonly file: string; readonly args: readonly string[]; readonly env: Readonly<Record<string, string | undefined>>; readonly title: string }, size = START_SIZE): PtyProcess | undefined {
     const terminals = this.deps.terminals;
     if (!terminals) return undefined;
     if (terminals.get(key)) this.closeTerminal(key);
@@ -2149,17 +2243,19 @@ export class Workbench {
    * Sign in to a runtime (Claude Code, Codex): its own sign-in, in a console window, since it asks
    * there (a browser page, then back). A script for this system (core/sign-in-script.ts): a `.command`
    * Terminal runs on a Mac, a `.cmd` on Windows, a `.sh` in a terminal found on Linux (#692).
-   * Check Again sees the result.
+   * Check Again sees the result. `as`: another subscription's (core/subscriptions.ts), its script under a
+   * name of its own: two opened one after the other must not run the same one.
    */
-  async agentSignIn(id: string): Promise<boolean> {
-    const command = await this.deps.signInCommand?.(id);
+  async agentSignIn(id: string, as?: { readonly name: string; readonly env: Readonly<Record<string, string>> }): Promise<boolean> {
+    const command = await this.deps.signInCommand?.(id, as?.env);
     if (!command || !this.deps.open) {
       this.deps.toast('Signing in from here isn’t available. Run its sign-in in a terminal.', 'warn');
       return false;
     }
-    const script = signInScript(id, command, this.deps.platform ?? process.platform, this.deps.hasProgram);
+    const its = as && { env: as.env, without: hasSubscriptions(id) ? ROUTING_NAMES[id] : [] };
+    const script = signInScript(as?.name ?? id, command, this.deps.platform ?? process.platform, this.deps.hasProgram, its);
     if (!script) {
-      this.deps.toast(`No terminal app found. Run this in a terminal, then press Check Again: ${command.map(shWord).join(' ')}`, 'warn');
+      this.deps.toast(`No terminal app found. Run this in a terminal, then press Check Again: ${[...(its ? shPlace(its).map((line) => `${line};`) : []), ...command.map(shWord)].join(' ')}`, 'warn');
       return false;
     }
     const file = path.join(os.tmpdir(), script.name);

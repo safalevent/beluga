@@ -20,6 +20,10 @@ import { CONTINUE_PROMPT, CRASH_RETRY_MS, type RunFailure, decodeFailure, failur
  * for you, with the reason. A turn with no new step for 20 minutes counts as stopped, unless it's
  * inside a command that runs long (tests, a build, waiting on someone).
  *
+ * A turn that ended right on your answer to its question (often "Not now") isn't a stall either:
+ * the answer stopped it, so it waits for you from that first stop, and the plan's rescue leaves it
+ * alone (waking it only got the same answer back, over and over).
+ *
  * A run that ended on your usage limit isn't a stall: the task shows "Paused · usage limit", and
  * once the limit resets Beluga resumes the head Claude, then each such task, one at a time within
  * the plan's task limit. A run that crashed is retried once after 30s; crashing again, it waits
@@ -53,6 +57,10 @@ const LONG_STEP = /^(Bash|BashOutput|Monitor|KillShell|wait_for|ask_agent|ask_pe
 /** Runs you stopped yourself: shown as stopped, never woken behind your back. */
 const BY_YOU = /stopped by owner|cancelled by owner|taken out of the queue/i;
 const TURN = new Set(['queued', 'awaiting_approval', 'started', 'answered']);
+/** Asking you, with a card (ASK_YOU in prompt.ts): a turn ending on it ended on your answer. */
+const ASKED = /^AskUserQuestion\b/;
+/** Why a task that stopped on your answer waits for you. */
+export const ON_ANSWER = 'it stopped on your answer to its question';
 
 /** A conversation's latest run of Claude's, as the shared log has it. */
 export interface RunInfo {
@@ -117,7 +125,7 @@ export type TaskPulse =
   | { readonly kind: 'stopped'; readonly reason: string; readonly crashed?: boolean }
   | { readonly kind: 'paused'; readonly until: number }
   | { readonly kind: 'waiting' }
-  | { readonly kind: 'needs_you'; readonly reason: string };
+  | { readonly kind: 'needs_you'; readonly reason: string; readonly answered?: boolean };
 
 const isTurn = (run: RunInfo | undefined): boolean => Boolean(run && TURN.has(run.status));
 const isLongStep = (step: string | undefined): boolean => Boolean(step && LONG_STEP.test(step));
@@ -127,6 +135,27 @@ const failureOf = (run: RunInfo | undefined): RunFailure | undefined => (run?.st
 
 /** When a run stopped by your usage limit may go on (the reset, or a guess when it's unknown). */
 const limitUntil = (run: RunInfo, f: RunFailure): number => f.resetsAt ?? run.lastAt + LIMIT_UNKNOWN_MS;
+
+/** Whether a run stopped by your usage limit at `until` goes on by itself: Settings, the chat and this session say (shared/auto-continue.ts). */
+export function limitResumesFor(prefs: Parameters<typeof autoContinueFor>[0], channel: string, until: number): boolean {
+  return autoContinueFor(prefs, channel, until + LIMIT_MARGIN_MS).kind === 'scheduled';
+}
+
+/**
+ * A conversation whose last run stopped on your usage limit, still held by it: when the limit
+ * resets (undefined: not held). Held until a moment after the reset, or for good while going on by
+ * itself is off (`resumes`). Nothing is sent there meanwhile: it would be refused, and count as
+ * not answering.
+ */
+export function limitHolds(run: RunInfo | undefined, now: number, resumes: (until: number) => boolean): number | undefined {
+  const failure = failureOf(run);
+  if (failure?.kind !== 'usage_limit') return undefined;
+  const until = limitUntil(run!, failure);
+  return now < until + LIMIT_MARGIN_MS || !resumes(until) ? until : undefined;
+}
+
+/** Whether a conversation's last run stopped on your usage limit (held or not any more). */
+export const stoppedByLimit = (run: RunInfo | undefined): boolean => failureOf(run)?.kind === 'usage_limit';
 
 /** Why a run that's over ended, in words. */
 function endedWhy(run: RunInfo | undefined): string {
@@ -155,7 +184,7 @@ export function pulseOf(run: RunInfo | undefined, asking: boolean, watch: TaskWa
     if (isLongStep(r.step)) return { kind: 'command', step, since: r.stepAt, ...progress };
     return { kind: 'working', step, since: r.stepAt, ...progress };
   }
-  if (watch?.needsYou) return { kind: 'needs_you', reason: watch.reason };
+  if (watch?.needsYou) return { kind: 'needs_you', reason: watch.reason, ...(watch.answered ? { answered: true } : {}) };
   // Stopped by your usage limit or a crash: never "working", and said as such.
   const failure = failureOf(run);
   if (failure?.kind === 'usage_limit') return { kind: 'paused', until: limitUntil(run!, failure) };
@@ -180,7 +209,7 @@ export function pulseWords(p: TaskPulse, now: number): { readonly label: string;
     case 'waiting':
       return { label: 'Waiting for you', sub: 'The agent asked you something', tone: 'warn' };
     case 'needs_you':
-      return { label: 'Needs you', sub: `Stopped twice: ${p.reason}`, tone: 'warn' };
+      return { label: 'Needs you', sub: p.answered ? p.reason : `Stopped twice: ${p.reason}`, tone: 'warn' };
   }
 }
 
@@ -190,7 +219,7 @@ export function pulseWords(p: TaskPulse, now: number): { readonly label: string;
  * no run at all. `talkedAt`: when you last wrote in its chat (a turn ending then is you talking
  * with it: shown as stopped, not woken).
  */
-export function assess(input: { readonly run?: RunInfo; readonly asking: boolean; readonly alive?: boolean; readonly now: number; readonly seenAt?: number; readonly talkedAt?: number }): { readonly stall?: string; readonly woken: boolean; readonly limitUntil?: number } {
+export function assess(input: { readonly run?: RunInfo; readonly asking: boolean; readonly alive?: boolean; readonly now: number; readonly seenAt?: number; readonly talkedAt?: number }): { readonly stall?: string; readonly woken: boolean; readonly limitUntil?: number; readonly answered?: boolean } {
   const { run, asking, alive, now } = input;
   // Asking you: it waits for you, that's not a stall.
   if (asking) return { woken: false };
@@ -214,6 +243,9 @@ export function assess(input: { readonly run?: RunInfo; readonly asking: boolean
   if (failure?.kind === 'usage_limit') return { stall: why, woken: false, limitUntil: limitUntil(run, failure) };
   // Claude Code crashed: retried once, 30s after.
   if (failure?.kind === 'crash') return now - run.lastAt >= CRASH_RETRY_MS ? { stall: why, woken: true } : { woken: false };
+  // It asked you, had its answer (often "Not now", one of the choices it's told to offer) and ended there: the answer
+  // stopped it. Waking it only gets that answer again, so it waits for you from this first stop.
+  if (run.status === 'done' && run.step && ASKED.test(run.step)) return { stall: ON_ANSWER, woken: false, answered: true };
   // You stopped it, or you're talking with it: shown as stopped, and yours to go on with.
   const yours = why === 'you stopped it' || (input.talkedAt !== undefined && now - input.talkedAt < REPEAT_MS);
   return { stall: why, woken: !yours };
@@ -416,7 +448,7 @@ export class TaskWatchdog {
       else if (!this.noRun.has(channel)) this.noRun.set(channel, now);
       const alive = this.deps.alive?.(channel);
       const talkedAt = this.talkedAt(channel);
-      const { stall, woken, limitUntil: until } = assess({ run, asking: t.state === 'asking', ...(alive !== undefined ? { alive } : {}), now, ...(this.noRun.has(channel) ? { seenAt: this.noRun.get(channel)! } : {}), ...(talkedAt !== undefined ? { talkedAt } : {}) });
+      const { stall, woken, limitUntil: until, answered } = assess({ run, asking: t.state === 'asking', ...(alive !== undefined ? { alive } : {}), now, ...(this.noRun.has(channel) ? { seenAt: this.noRun.get(channel)! } : {}), ...(talkedAt !== undefined ? { talkedAt } : {}) });
       if (until !== undefined && run) {
         if (w?.resumed === run.requestId) continue; // resumed already; its run is on its way
         // Continuing on its own is off (Settings, this chat, or this session): it waits for you. Its line follows the switch.
@@ -428,6 +460,16 @@ export class TaskWatchdog {
         }
         room--;
         this.wake(plan, t, t.issue, channel, stall!, run, `Usage is back: resumed ${t.issue.key} at ${hhmm(now)}`, { counts: false });
+        continue;
+      }
+      // Stopped on your answer: yours from the first stop (said once per run), never woken or rescued behind your back.
+      if (answered && stall && run) {
+        // Said already, or you resumed it from this run (its new run is on its way).
+        if (w?.run === run.requestId && (w.needsYou || w.wokeAt !== undefined)) continue;
+        const line = `${t.issue.key} stopped on your answer. It waits for you`;
+        const said = saidLast(run);
+        this.deps.plans.setWatch(plan.id, t.task.id, { at: now, reason: stall, run: run.requestId, needsYou: true, answered: true, line, ...(said ? { said } : {}) });
+        this.deps.plans.note(plan.id, 'problem', said ? waitsNote(line, said) : `${line}: Resume it when it should go on, or open its chat.`, { kind: 'beluga' });
         continue;
       }
       if (!stall || !woken || w?.needsYou) continue;
@@ -488,7 +530,7 @@ export class TaskWatchdog {
 
   /** Whether a run stopped by your usage limit (reset at `until`) goes on by itself: Settings, the chat and this session say (shared/auto-continue.ts). */
   private limitResumes(channel: string, until: number): boolean {
-    return autoContinueFor(this.deps.store.getState().prefs, channel, until + LIMIT_MARGIN_MS).kind === 'scheduled';
+    return limitResumesFor(this.deps.store.getState().prefs, channel, until);
   }
 
   private wake(plan: Plan, t: TaskView, issue: Issue, channel: string, reason: string, run: RunInfo | undefined, line: string, { counts = true }: { counts?: boolean } = {}): void {

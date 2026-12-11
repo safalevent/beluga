@@ -13,6 +13,8 @@ import { companionOf } from '../companion/registry.js';
 import type { MirrorStatus, PhoneTouch, VideoPiece } from '../companion/phone-control.js';
 import type { MessageSocket } from '../net/transport.js';
 import { MACHINE_REFUSED, machineRefuses } from '../machines/coverage.js';
+import { actionForMachine, stateForMachine } from '../machines/private-state.js';
+import type { DomainState } from '../core/store.js';
 
 export interface DaemonServerOptions {
   readonly session: Session;
@@ -99,6 +101,11 @@ export class DaemonServer {
     return this.opts.session;
   }
 
+  private stateFor(client: ConnectedClient): DomainState {
+    const state = this.session.store.getState();
+    return client.kind === 'machine' ? stateForMachine(state) : state;
+  }
+
   async listen(): Promise<number> {
     const allowed = new Set(this.opts.allowedOrigins ?? APP_ORIGINS);
     const wss = new WebSocketServer({
@@ -121,7 +128,8 @@ export class DaemonServer {
     this.offs.push(
       this.session.store.onAction((action) => {
         this.seq++;
-        this.clients.send({ t: 'action', seq: this.seq, action });
+        this.clients.send({ t: 'action', seq: this.seq, action }, (kind) => kind !== 'machine');
+        if (this.clients.some('machine')) this.clients.send({ t: 'action', seq: this.seq, action: actionForMachine(action) }, (kind) => kind === 'machine');
       }),
       this.session.intents.subscribe((intent, target) => {
         // Caused by one screen: only it hears. Otherwise everyone does.
@@ -281,7 +289,7 @@ export class DaemonServer {
         // A browser from the web port is a web screen, and your app over a computer's link a machine
         // screen, whatever their hello says (neither may manage access).
         client = this.clients.add({ kind: preauthorized ?? frame.kind, version: frame.version, ...(frame.launchDir ? { launchDir: frame.launchDir } : {}), caps: frame.caps, send });
-        send({ t: 'welcome', clientId: client.id, version: this.opts.version, ipc: IPC_VERSION, snapshot: this.session.store.getState(), seq: this.seq, clients: this.clients.size });
+        send({ t: 'welcome', clientId: client.id, version: this.opts.version, ipc: IPC_VERSION, snapshot: this.stateFor(client), seq: this.seq, clients: this.clients.size });
         return;
       }
       const me = client;
@@ -291,7 +299,7 @@ export class DaemonServer {
         case 'ping':
           return send({ t: 'pong' });
         case 'resync':
-          return send({ t: 'snapshot', snapshot: this.session.store.getState(), seq: this.seq });
+          return send({ t: 'snapshot', snapshot: this.stateFor(me), seq: this.seq });
         case 'attention':
           // The `beluga` command in a terminal shows no conversations: it doesn't count as looking.
           if (me.kind === 'cli') return;

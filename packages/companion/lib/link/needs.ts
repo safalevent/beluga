@@ -1,4 +1,4 @@
-import type { NeedsYou } from './protocol';
+import type { NeedStep, NeedsYou } from './protocol';
 
 /**
  * Needs You across your Mac and your computers (BLG-810, BLG-857). A computer's item is listed
@@ -46,4 +46,16 @@ export function isNeedHidden(hidden: HiddenNeeds, n: Pick<NeedsYou, 'id' | 'titl
   if (!hidden.has(n.id)) return false;
   const title = hidden.get(n.id);
   return title === null || title === n.title;
+}
+
+/** A needs-you item as its card shows it: at one question of its group (`at`), with your answer there. */
+export type ShownNeed = NeedsYou & Omit<NeedStep, keyof NeedsYou> & { readonly at?: number };
+
+/** A group's item at the question you went back to; none, or further than the group is: where it stands on the Mac. */
+export function needAt(n: NeedsYou, at: number | undefined): ShownNeed {
+  const last = (n.group?.steps.length ?? 0) - 1;
+  if (last < 0) return n;
+  const here = at === undefined ? last : Math.min(at, last);
+  const { title: _title, detail: _detail, choices: _choices, multi: _multi, freeText: _freeText, actions: _actions, answer: _answer, ...rest } = n;
+  return { ...rest, ...n.group!.steps[here]!, at: here };
 }

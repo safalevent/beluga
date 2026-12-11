@@ -193,9 +193,13 @@ export function observeReviews(file: StatsFile, projects: readonly Project[], ag
     // A GitHub project's plan PRs come from gh (withPrs); a Plastic-mode one's "PR" is its review.
     if (!onPlastic(p)) continue;
     for (const plan of plans) {
-      if (plan.projectId !== p.id || !plan.pr) continue;
-      const merged = plan.shipped?.how === 'pr' && plan.shipped.number === plan.pr.number ? plan.shipped.at : plan.pr.state === 'MERGED' ? now : undefined;
-      seen.push({ p, id: plan.pr.number, by: plan, title: plan.pr.title || plan.body?.title || plan.branch || '', ...(merged !== undefined ? { merged } : {}) });
+      // Its review in this project (BLG-1184: a plan's PRs are kept per project).
+      const along = plan.along?.[p.id];
+      const pr = along?.pr;
+      if (!pr) continue;
+      const shipped = along.shipped ?? plan.shipped;
+      const merged = shipped?.how === 'pr' && shipped.number === pr.number ? shipped.at : pr.state === 'MERGED' ? now : undefined;
+      seen.push({ p, id: pr.number, by: plan, title: pr.title || plan.body?.title || plan.branch || '', ...(merged !== undefined ? { merged } : {}) });
     }
   }
   let prs = file.prs;

@@ -12,7 +12,7 @@ import { ASSISTANT_TITLE, isAssistant, THIS_COMPUTER } from '../shared/assistant
 import { assistantOf } from './assistant/registry.js';
 import os from 'node:os';
 import path from 'node:path';
-import type { AgentBackend, ChatChain, RoomBridge } from '../agent/types.js';
+import type { AgentBackend, CallFor, ChatChain, RoomBridge } from '../agent/types.js';
 import type { AgentRuntime, RuntimeCapabilities, RuntimeId, RuntimeOptions } from '../agent/runtime/types.js';
 import { guardedBackend } from '../agent/runtime/guard.js';
 import { type SideRoute, routeSideCall, routedBackend } from '../agent/runtime/router.js';
@@ -20,6 +20,8 @@ import { observeRuntime } from '../telemetry/hook.js';
 import { sideCalls } from '../agent/side-calls.js';
 import type { ChatAnswerRequest } from './chat/claude-prompt.js';
 import { localRuntime } from '../agent/runtime/local.js';
+import { subscribedRuntime } from '../agent/runtime/subscribed.js';
+import type { Subscriptions } from './subscriptions.js';
 import { LOCAL_RUNTIME } from '../shared/local-endpoints.js';
 import type { LocalEndpoints } from './local-endpoints.js';
 import type { IncomingMessage, PeerClient } from '../net/peer-client.js';
@@ -63,6 +65,7 @@ import { ATTACHMENT_SHARE } from './attachments.js';
 import { Notifier } from './notify.js';
 import { Workbench } from './workbench.js';
 import { RemoteWork } from './remote-work.js';
+import { matches as matchesPeer } from './peer-resolve.js';
 import type { TerminalManager } from '../terminal/index.js';
 import { type PeerRun, type ShellRunner, describeShellResult } from './peer-run.js';
 import type { GuestControl, ProjectInvites } from './project-invites.js';
@@ -250,6 +253,8 @@ export class Session {
   readonly env: EnvVars;
   /** Your local and bring-your-own endpoints (BLG-449), as they answer now. */
   readonly local: LocalEndpoints;
+  /** Several sign-ins per agent provider, and which one each conversation runs on. */
+  readonly subscriptions: Subscriptions;
   /** The agent's own terminal on a conversation (BLG-534). */
   readonly agentTerms?: import('./agent-term.js').AgentTerminals;
   private projectsTimer?: NodeJS.Timeout;
@@ -289,8 +294,9 @@ export class Session {
     this.diff = parts.diff;
     this.env = parts.env;
     this.local = parts.local;
+    this.subscriptions = parts.subscriptions;
     this.agentTerms = parts.agentTerms;
-    this.runtime = opts.createAgent ? undefined : opts.runtime?.runtimes(opts.runtime.agent);
+    this.runtime = opts.createAgent ? undefined : this.runtimeOf(opts.runtime?.agent);
     // The session layer runs a runtime only as its capabilities allow (the safety rule: see guard.ts).
     this.agent = opts.createAgent ? this.beside(opts.createAgent(this.bridge), opts.alsoRuntimes ?? []) : this.runtime && opts.runtime ? this.routed(this.runtime, opts.runtime) : undefined;
     this.attention = new AttentionRegistry(opts.store);
@@ -315,18 +321,24 @@ export class Session {
    */
   private readonly ownEnv = (cwd: string): Record<string, string> => this.env.envFor({ dir: cwd }, { claude: true });
 
+  /** A runtime of this Beluga, each conversation on its own subscription of that provider (agent/runtime/subscribed.ts). */
+  private runtimeOf(id?: RuntimeId): AgentRuntime | undefined {
+    const rt = this.opts.runtime?.runtimes(id);
+    return rt && subscribedRuntime(rt, this.subscriptions);
+  }
+
   /** Your default agent's backend, sending each turn whose place picked another runtime to that one's (agent/runtime/router.ts). */
   private routed(main: AgentRuntime, rt: NonNullable<SessionOptions['runtime']>): AgentBackend {
     // Each runtime's turns also reach usage statistics, when you chose to send them (src/telemetry/hook.ts).
     const make = (r: AgentRuntime): AgentBackend => observeRuntime(guardedBackend(r.create({ ...rt.options, bridge: this.bridge, ownEnv: this.ownEnv }), r.capabilities), r.id);
     // Every other runtime that has plan usage reports it too (Codex's windows on the usage tab).
-    const withUsage = [...KNOWN_RUNTIMES.map((r) => r.id), ...(rt.extra?.() ?? []).map((r) => r.id)].filter((id) => id !== main.id && rt.runtimes(id)?.capabilities.hasUsage);
+    const withUsage = [...KNOWN_RUNTIMES.map((r) => r.id), ...(rt.extra?.() ?? []).map((r) => r.id)].filter((id) => id !== main.id && this.runtimeOf(id)?.capabilities.hasUsage);
     return routedBackend(
       make(main),
       main.id,
       (id) => {
         // A local endpoint is Claude Code pointed elsewhere (BLG-449): it runs wherever Claude does.
-        const other = id === LOCAL_RUNTIME ? (rt.runtimes('claude') ? localRuntime((v) => this.local.resolve(v)) : undefined) : rt.runtimes(id);
+        const other = id === LOCAL_RUNTIME ? (rt.runtimes('claude') ? localRuntime((v) => this.local.resolve(v)) : undefined) : this.runtimeOf(id);
         return other ? make(other) : undefined;
       },
       withUsage,
@@ -346,7 +358,7 @@ export class Session {
     const made = this.otherBackends.get(runtime);
     if (made) return made;
     // A local endpoint is Claude Code pointed elsewhere (BLG-449), as in routed(): it runs wherever Claude does.
-    const rt = runtime === LOCAL_RUNTIME ? (this.opts.runtime?.runtimes('claude') ? localRuntime((v) => this.local.resolve(v)) : undefined) : this.opts.runtime?.runtimes(runtime);
+    const rt = runtime === LOCAL_RUNTIME ? (this.opts.runtime?.runtimes('claude') ? localRuntime((v) => this.local.resolve(v)) : undefined) : this.runtimeOf(runtime);
     if (!rt || !this.opts.runtime) return undefined;
     const backend = observeRuntime(guardedBackend(rt.create({ ...this.opts.runtime.options, bridge: this.bridge, ownEnv: this.ownEnv }), rt.capabilities), rt.id);
     this.otherBackends.set(runtime, backend);
@@ -363,6 +375,13 @@ export class Session {
   /** The runtimes this Beluga runs beside its own (the demo's scripted Codex, OpenCode, Copilot and Antigravity). */
   besideRuntimes(): readonly string[] {
     return (this.opts.alsoRuntimes ?? []).map((r) => r.id);
+  }
+
+  /** Whether a runtime can be given Beluga's own tools (board, plans…), in any of the ways it takes them. */
+  takesTools(runtime: string): boolean {
+    // Claude, and a local model on it (the demo's agent too).
+    if (runtime === CLAUDE_AGENT.runtime || runtime === LOCAL_RUNTIME) return true;
+    return Boolean((this.opts.runtime?.runtimes(runtime) ?? this.opts.alsoRuntimes?.find((r) => r.id === runtime))?.capabilities.toolMounts.length);
   }
 
   /** Whether this Mac can run that agent now: its runtime is here (a local model: its endpoint is set up). */
@@ -414,6 +433,8 @@ export class Session {
     this.usageTimer = setInterval(() => void this.refreshUsage(), USAGE_REFRESH_MS);
     this.usageTimer.unref();
     this.workbench?.start();
+    // With several subscriptions: what each one's account has, for the pickers.
+    void this.subscriptions.check().catch(() => undefined);
     if (this.workspaces) {
       void this.workspaces.refresh().then(() => this.offerProjects());
       const saving = (): boolean => this.store.getState().powerSaving;
@@ -436,6 +457,7 @@ export class Session {
     await this.opts.shares.close();
     clearInterval(this.usageTimer);
     this.usageCheck.stop();
+    this.subscriptions.stop();
     this.powerSaver?.stop();
     clearInterval(this.workspaceTimer);
     this.workspaces?.stop();
@@ -938,31 +960,34 @@ export class Session {
   private claudeReadyAt?: { readonly at: number; readonly ready: Promise<boolean> };
 
   /**
-   * Where a side call goes now (BLG-503): your default agent (the project's own, when one is named)
-   * decides each time, so a change in Settings counts at once. Codex: its own one-shot call, then
+   * Where a side call goes now (BLG-503): your default agent decides each time, so a change in
+   * Settings counts at once. `at`: what it is for, so whose subscription it runs on. Codex: its own one-shot call, then
    * Claude's when it fails. A local model: Claude's only when Claude is signed in here (its side calls
    * can't run on the endpoint yet), never quietly to Anthropic otherwise. Claude, the demo, tests: the backend's.
    */
-  private sideRoute(project?: string): SideRoute {
-    return this.sideRouteOn(this.agentFor(project));
+  private sideRoute(at?: CallFor): SideRoute {
+    return this.sideRouteOn(this.agentFor(), at);
   }
 
-  /** Where a side call on `agent` goes: its runtime's one-shot call, else Claude's (as sideRoute). */
-  private sideRouteOn(agent: AgentRef): SideRoute {
+  /** Where a side call on `agent` goes: its runtime's one-shot call, else Claude's (as sideRoute), each on the subscription of what it is for. */
+  private sideRouteOn(agent: AgentRef, at: CallFor = {}): SideRoute {
     const rt = this.opts.runtime;
     if (!this.runtime || !rt) return { claude: () => this.agent };
-    const claude = (): AgentBackend | undefined => (this.runtime?.id === CLAUDE_AGENT.runtime ? this.agent : this.backendFor(CLAUDE_AGENT.runtime));
+    const claude = (): AgentBackend | undefined => {
+      const backend = this.runtime?.id === CLAUDE_AGENT.runtime ? this.agent : this.backendFor(CLAUDE_AGENT.runtime);
+      return backend?.forCall?.(at) ?? backend;
+    };
     if (agent.runtime === CLAUDE_AGENT.runtime) return { claude };
     if (agent.runtime === LOCAL_RUNTIME) return { claude: async () => ((await this.claudeSignedIn()) ? claude() : undefined) };
-    const own = rt.runtimes(agent.runtime);
+    const own = this.runtimeOf(agent.runtime);
     if (!own) return { claude };
     // Claude's aliases ('haiku': quick) are the runtime's to map (Codex: its small model, else its default).
-    return { own: { complete: own.complete, cwd: this.opts.agentCwd, ...(agent.model ? { model: agent.model } : {}) }, claude };
+    return { own: { complete: (req) => own.complete({ ...req, for: at }), cwd: this.opts.agentCwd, ...(agent.model ? { model: agent.model } : {}) }, claude };
   }
 
   /** Claude's runtime is here and, when it can say, signed in (asked again after a minute). */
   private claudeSignedIn(): Promise<boolean> {
-    const claude = this.opts.runtime?.runtimes(CLAUDE_AGENT.runtime);
+    const claude = this.runtimeOf(CLAUDE_AGENT.runtime);
     if (!claude) return Promise.resolve(false);
     if (!claude.status) return Promise.resolve(true);
     if (!this.claudeReadyAt || Date.now() - this.claudeReadyAt.at > 60_000) {
@@ -972,28 +997,28 @@ export class Session {
   }
 
   /** A worktree name for a task: from a small model on your agent (Claude when it can't), else from its words. */
-  async nameTask(prompt: string): Promise<string> {
-    return routeSideCall(this.sideRoute(), (on) => on.nameTask?.(prompt), slugify(prompt));
+  async nameTask(prompt: string, rule?: string, project?: string): Promise<string> {
+    return routeSideCall(this.sideRoute({ project }), (on) => on.nameTask?.(prompt, rule), slugify(prompt));
   }
 
   /** A short name for a new plan (undefined without an agent to ask, or when the model couldn't). */
-  async titlePlan(goal: string): Promise<string | undefined> {
-    return routeSideCall(this.sideRoute(), (on) => on.titlePlan?.(goal), undefined);
+  async titlePlan(goal: string, project?: string): Promise<string | undefined> {
+    return routeSideCall(this.sideRoute({ project }), (on) => on.titlePlan?.(goal), undefined);
   }
 
   /** Name a chat from its recent content with a separate side call. */
-  async titleChat(content: string): Promise<string | undefined> {
-    return routeSideCall(this.sideRoute(), (on) => on.titleChat?.(content), undefined);
+  async titleChat(content: string, channel?: string): Promise<string | undefined> {
+    return routeSideCall(this.sideRoute({ channel }), (on) => on.titleChat?.(content), undefined);
   }
 
   /** What a project's setup should be after it failed in a worktree (undefined without an agent to ask). */
   async fixSetup(dir: string, failed: string, output: string): Promise<SetupFix | undefined> {
-    return routeSideCall(this.sideRoute(), (on) => on.fixSetup?.(dir, failed, output), undefined);
+    return routeSideCall(this.sideRoute({ dir }), (on) => on.fixSetup?.(dir, failed, output), undefined);
   }
 
   /** What a project's run command should be after it failed in a worktree (undefined without an agent to ask). */
   async fixRun(dir: string, failed: string, output: string): Promise<ScriptFix | undefined> {
-    return routeSideCall(this.sideRoute(), (on) => on.fixRun?.(dir, failed, output), undefined);
+    return routeSideCall(this.sideRoute({ dir }), (on) => on.fixRun?.(dir, failed, output), undefined);
   }
 
   /** Some agent here can answer in a friends' chat. */
@@ -1035,7 +1060,7 @@ export class Session {
 
   /** A project's setup and/or run command from its files (undefined without an agent to ask, or on trouble). */
   async workOutScripts(dir: string, want: { setup: boolean; run: boolean; system?: string }): Promise<WorkedOutScripts | undefined> {
-    return routeSideCall(this.sideRoute(), (on) => on.workOutScripts?.(dir, want), undefined);
+    return routeSideCall(this.sideRoute({ dir }), (on) => on.workOutScripts?.(dir, want), undefined);
   }
 
   /** An agent here can write a task from a description (Tasks' New Task). */
@@ -1045,7 +1070,7 @@ export class Session {
 
   /** A task written from a description by the project's agent (undefined on any trouble, or without one). */
   async draftTask(text: string, ctx: DraftContext): Promise<TaskDraft | undefined> {
-    return routeSideCall(this.sideRoute(), (on) => on.draftTask?.(text, ctx), undefined);
+    return routeSideCall(this.sideRoute({ project: ctx.projectId }), (on) => on.draftTask?.(text, ctx), undefined);
   }
 
   /** An agent here can write what a project is about (About This Project). */
@@ -1055,20 +1080,20 @@ export class Session {
 
   /** What a project is about, from a quick look at its folder by its agent (undefined on any trouble, or without one). */
   async describeProject(dir: string, project: string): Promise<string | undefined> {
-    return routeSideCall(this.sideRoute(), (on) => on.describeProject?.(dir, project), undefined);
+    return routeSideCall(this.sideRoute({ dir }), (on) => on.describeProject?.(dir, project), undefined);
   }
 
   /** A pull request reviewed before a sentinel merges it (undefined without an agent to ask, or on trouble). */
   async reviewPr(input: import('../agent/pr-reviewer.js').PrReviewInput): Promise<import('../agent/pr-reviewer.js').PrReview | undefined> {
-    return routeSideCall(this.sideRoute(), (on) => on.reviewPr?.(input), undefined);
+    return routeSideCall(this.sideRoute({ dir: input.dir }), (on) => on.reviewPr?.(input), undefined);
   }
 
   /**
    * Full Autopilot's stand-in (BLG-981): what your agent asked, answered for you by `agent` (a plan's
    * planner), else your default agent, with Claude when that one can't. Throws when none could answer.
    */
-  async standIn(req: StandInRequest, agent?: AgentRef): Promise<string> {
-    const out = await routeSideCall(agent ? this.sideRouteOn(agent) : this.sideRoute(), (on) => on.standIn?.(req), undefined);
+  async standIn(req: StandInRequest, agent?: AgentRef, at?: CallFor): Promise<string> {
+    const out = await routeSideCall(agent ? this.sideRouteOn(agent, at) : this.sideRoute(at), (on) => on.standIn?.(req), undefined);
     if (out === undefined) throw new Error('no agent here could answer');
     return out;
   }
@@ -1263,9 +1288,10 @@ export class Session {
     this.toast(channel.startsWith('ws:') || isAssistant(channel) ? 'Messages cleared. Your agent still remembers the conversation' : 'Cleared on your screen', 'success');
   }
 
+  /** Someone in the room by name, "@name" or peer id (core/peer-resolve.ts). */
   findPeer(name: string): PeerInfo | undefined {
-    const lower = name.toLowerCase().replace(/^@/, '');
-    return this.store.getState().peers.find((p) => p.name.toLowerCase() === lower);
+    const raw = name.trim();
+    return raw ? this.store.getState().peers.find((p) => matchesPeer(raw, p)) : undefined;
   }
 
   // -------------------------------------------------------------------------

@@ -314,6 +314,7 @@ export const MORE_STATE_TOOLS = [
   'plan_bring_in_main',
   'plan_retry_conflicts',
   'plan_resume_task',
+  'plans_close',
   'plan_remove',
   'plan_set_style',
   'sentinel_duplicate',
@@ -823,6 +824,7 @@ export const TOOL_ACCESS: ToolAccess<ExternalTool> = {
   plan_bring_in_main: 'state_write',
   plan_retry_conflicts: 'launch_or_send',
   plan_resume_task: 'launch_or_send',
+  plans_close: 'state_write',
   plan_remove: 'destructive',
   plan_set_style: 'state_write',
   sentinel_duplicate: 'state_write',
@@ -1062,6 +1064,11 @@ export const NOT_EXPOSED: Readonly<Record<string, 'chat_only' | 'checker_only'>>
   // Your own MCP servers, and a sign-in to one opened in your browser (BLG-353): for your own agent's runs only.
   mcp_servers: 'chat_only',
   mcp_sign_in: 'chat_only',
+  // A chat opens and closes its own plan (the chatPlans pref): an external agent has no chat of its own.
+  plan_open: 'chat_only',
+  plan_close: 'chat_only',
+  // A new project on this computer, for a plan's work: beyond any grant.
+  plan_new_project: 'chat_only',
   // A milestone's checker records its verdict. An outside agent never passes its own work.
   plan_gate: 'checker_only',
   // A draft's reviewer records what it found (BLG-772): a fresh agent, not the one that wrote it.

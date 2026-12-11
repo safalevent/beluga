@@ -426,7 +426,7 @@ function Outcome({ issue, ws, live }: { issue: Issue; ws: Workspace | undefined;
       : issue.status === 'in_plan'
         ? 'Merged into the plan · ships with the plan’s pull request'
         : plan ? 'Done · shipped with the plan' : 'Done';
-  const pr = issue.status === 'in_plan' ? (plan?.pr ?? issue.pr) : issue.pr;
+  const pr = issue.status === 'in_plan' ? (plan?.along?.[issue.projectId]?.pr ?? issue.pr) : issue.pr;
   return (
     <div className={t.nextStep} data-testid="task-outcome">
       <span className={t.outcome}>

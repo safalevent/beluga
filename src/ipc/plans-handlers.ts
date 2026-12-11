@@ -18,6 +18,8 @@ export const PLANS_HANDLERS = {
   'plans.edit': (s, id, ops) => needPlans(s).edit(id, ops),
   'plans.setAutonomy': (s, id, autonomy, milestone) => needPlans(s).setAutonomy(id, autonomy, milestone),
   'plans.setPaused': (s, id, paused) => needPlans(s).setPaused(id, paused),
+  'plans.close': (s, id) => needPlans(s).close(id),
+  'plans.ofHome': (s, channel) => needPlans(s).ofHome(channel),
   'plans.setParallel': (s, id, n) => needPlans(s).setParallel(id, n),
   'plans.setTestsAt': (s, id, when) => needPlans(s).setTestsAt(id, when),
   'plans.setWorkAgent': (s, id, agent) => needPlans(s).setWorkAgent(id, agent ?? null),
@@ -47,7 +49,7 @@ export const PLANS_HANDLERS = {
   'plans.movePack': (s, id, opts) => needPlans(s).mover.packOut(id, opts),
   'plans.moveChunk': (s, token, n) => needPlans(s).mover.chunk(token, n),
   'plans.moveReceive': (s, token, n, total, data) => needPlans(s).mover.receive(token, n, total, data),
-  'plans.moveLand': (s, token, projectId, from) => needPlans(s).mover.landIn(token, projectId, from),
+  'plans.moveLand': (s, token, projectId, from, projects) => needPlans(s).mover.landIn(token, projectId, from, projects),
   'plans.moveDone': (s, id, to) => needPlans(s).mover.done(id, to),
   'plans.moveUndo': (s, id) => needPlans(s).mover.undo(id),
 } satisfies PlansHandlers;

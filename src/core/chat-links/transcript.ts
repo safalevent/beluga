@@ -74,6 +74,7 @@ export const REFUSAL_WORDS: Readonly<Record<ChatRefusal, string>> = {
 export function chatToolsOf(deps: ChatToolsDeps): ChatTools {
   return {
     chain: deps.chain,
+    ...(deps.messages ? {} : { readsOnly: true }),
     send: (ref, text, opts) => deps.messages?.send(ref, text, opts) ?? Promise.reject(new Error(NO_SENDS_HERE)),
     wait: (id, timeoutSec) => deps.messages?.wait(id, timeoutSec) ?? Promise.reject(new Error(NO_SENDS_HERE)),
     list: (opts) => listChats(deps, opts),

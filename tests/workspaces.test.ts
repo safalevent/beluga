@@ -101,6 +101,19 @@ describe('worktree lifecycle', () => {
 
     expect(await mgr.merge(ws.id)).toEqual({ ok: true });
     expect(readFileSync(path.join(repo, 'README.md'), 'utf8')).toContain('more');
+    // Squashed (BLG-1234): one new commit on main, no merge commit, named for its commits.
+    expect(sh(repo, 'rev-list', '--merges', '--count', 'HEAD').trim()).toBe('0');
+    expect(sh(repo, 'log', '-1', '--format=%B').trim()).toBe('Fix auth\n\n- add new\n- edit readme');
+    await mgr.refresh();
+    expect(mgr.find(ws.id)?.status?.landed).toBe(true);
+  });
+
+  it('a one-commit squash keeps that commit’s message', async () => {
+    const ws = await mgr.createWorktree(repos()[0]!.id, 'single');
+    commitIn(ws.path, 'one.txt', '1\n', 'Add one\n\nWhy it matters');
+    await mgr.refresh();
+    expect(await mgr.merge(ws.id)).toEqual({ ok: true });
+    expect(sh(repo, 'log', '-1', '--format=%B').trim()).toBe('Add one\n\nWhy it matters');
   });
 
   it('merges around the main folder’s own changes and keeps them', async () => {
@@ -118,7 +131,9 @@ describe('worktree lifecycle', () => {
     writeFileSync(path.join(repo, 'new.txt'), 'n\n');
     await mgr.refresh();
     expect(await mgr.merge(ws.id)).toEqual({ ok: true });
-    expect(sh(repo, 'log', '-1', '--format=%P').trim().split(' ')).toHaveLength(2);
+    // Squashed (BLG-1234): one commit on main, with only the worktree's work in it.
+    expect(sh(repo, 'log', '-1', '--format=%P').trim().split(' ')).toHaveLength(1);
+    expect(sh(repo, 'show', '--format=', '--name-only', 'HEAD').trim().split('\n').sort()).toEqual(['a.txt', 'b.txt']);
     expect(readFileSync(path.join(repo, 'a.txt'), 'utf8')).toBe(lines('one', 'eight'));
     expect(readFileSync(path.join(repo, 'b.txt'), 'utf8')).toBe('b\n');
     expect(readFileSync(path.join(repo, 'README.md'), 'utf8')).toBe('# mine\n');

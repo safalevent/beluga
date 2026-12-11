@@ -5,6 +5,7 @@ import { startPrompt } from '../../core/board/work.js';
 import { plansOf } from '../../core/plans/registry.js';
 import type { Session } from '../../core/session.js';
 import { companionOf } from '../../companion/registry.js';
+import { familyReads } from './chat-family.js';
 import type { WorkspacePort } from '../ports/workspace.js';
 import { sessionPlastic } from './session-plastic.js';
 
@@ -15,6 +16,7 @@ export function sessionWorkspace(session: Session): WorkspacePort {
   const find = (id: string) => session.store.getState().projects.flatMap((p) => p.workspaces).find((w) => w.id === id);
 
   return {
+    family: familyReads(() => session.store.getState()).family,
     worktree: (ref) => {
       const found = find(ref);
       return (found?.kind === 'worktree' || found?.kind === 'chat') && !found.pending ? { id: found.id, projectId: found.projectId, name: found.name, archived: Boolean(found.archived), kind: found.kind } : undefined;

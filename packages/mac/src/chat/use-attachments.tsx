@@ -17,6 +17,8 @@ import { toBox, worktreeNamesOf } from './worktree-box.js';
 import { boxChats, plainWords } from './chat-box.js';
 import { type ImageInText, type PathInfo, insertText, usePastePaths } from './paste-paths.js';
 import s from './composer.module.css';
+import { ChipPeek } from './ChipPeek.js';
+import { listenForSnippets, snippetLabel, snippetWords, takeSnippets } from '../lib/terminal-selection.js';
 import img from './images.module.css';
 import { thisComputer } from '../lib/os-words.js';
 import { MAX_PASTE_CHARS, byteSize, isLongPaste, lineCount, pastedInline, pastedLabel, pastedWords, sizeWords } from './pasted-text.js';
@@ -41,7 +43,7 @@ const waitingImages = new Map<string, readonly number[]>();
  * Other files (their paths were pasted) waiting to go with the message, per conversation. A copy
  * of a chat (`copy`, BLG-152) goes as its words: the computer it goes to can't read a path here.
  */
-type WaitingFile = PathInfo & { readonly copy?: string; readonly pasted?: string };
+type WaitingFile = PathInfo & { readonly copy?: string; readonly pasted?: string; readonly snippet?: string };
 const waitingFiles = new Map<string, readonly WaitingFile[]>();
 
 /**
@@ -57,8 +59,10 @@ const isTempPaste = (p: string): boolean => p.startsWith('paste:');
 const folderPath = (p: string): string => (/[\\/]$/.test(p) ? p : `${p}${p.includes('\\') && !p.includes('/') ? '\\' : '/'}`);
 
 /** A file chip's tooltip: its path, or for a paste what happens to it. */
-const chipTitle = (f: WaitingFile): string =>
-  f.kind === 'folder'
+const chipTitle = (f: WaitingFile): string | undefined =>
+  f.snippet !== undefined
+    ? undefined
+    : f.kind === 'folder'
     ? `Goes as its location: ${folderPath(f.path)}`
     : f.pasted === undefined
       ? f.path
@@ -68,9 +72,14 @@ const chipTitle = (f: WaitingFile): string =>
           ? 'Goes as text'
           : `Goes as its first lines and ${f.path}`;
 
+/** The text a chip shows on hover (a terminal selection, a long paste); others show their path. */
+const chipText = (f: WaitingFile): string | undefined => f.snippet ?? f.pasted;
+let nextSnippet = 1;
+
 /** A waiting file as the message says it: its path (a folder's with a slash), a chat's copy as its words, a paste as its first lines and its file. */
 const fileWords = (f: WaitingFile): string => {
   if (f.copy) return f.copy;
+  if (f.snippet !== undefined) return snippetWords(f.snippet);
   if (f.pasted !== undefined) return isTempPaste(f.path) ? pastedInline(f.pasted) : pastedWords(f.pasted, f.path);
   return `\`${f.kind === 'folder' ? folderPath(f.path) : f.path}\``;
 };
@@ -259,10 +268,10 @@ export function useAttachments({ channel, box, text, setText, chipLinks, finderD
    * A very long paste: a chip at once (nothing goes in the words), kept as a .txt behind it by the
    * computer the chat runs on. Not kept (an older Beluga there, no room): it goes as its words.
    */
-  const addPasted = (pasted: string): void => {
+  const addPasted = (pasted: string, name = pastedLabel(lineCount(pasted))): void => {
     const temp = `paste:${nextPaste++}`;
     const key = memo;
-    const chip: WaitingFile = { path: temp, name: pastedLabel(lineCount(pasted)), kind: 'file', size: byteSize(pasted), image: false, pasted };
+    const chip: WaitingFile = { path: temp, name, kind: 'file', size: byteSize(pasted), image: false, pasted };
     setFiles([...(waitingFiles.get(memo) ?? []), chip]);
     const done = api.attachments.addText(pasted).then(
       (saved) => {
@@ -277,6 +286,32 @@ export function useAttachments({ channel, box, text, setText, chipLinks, finderD
     );
     savingPastes.set(temp, done);
   };
+
+  /**
+   * Text selected in a terminal (Add to Chat, BLG-1236): a chip, its lines going with the message
+   * as a code block. One long enough goes as a file, as a long paste does.
+   */
+  const addSnippet = (text: string): void => {
+    if (isLongPaste(text) && text.length <= MAX_PASTE_CHARS) return addPasted(text, snippetLabel(text));
+    const chip: WaitingFile = { path: `snippet:${nextSnippet++}`, name: snippetLabel(text), kind: 'file', size: byteSize(text), image: false, snippet: text };
+    setFiles([...(waitingFiles.get(memo) ?? []), chip]);
+  };
+  const addSnippetNow = useRef(addSnippet);
+  addSnippetNow.current = addSnippet;
+  // The box on screen takes terminal selections sent to the chat, now and as they come.
+  useEffect(() => {
+    const give = (): boolean => {
+      const got = takeSnippets(() => {
+        const el = box.current;
+        return Boolean(el && !el.disabled && el.getClientRects().length);
+      });
+      for (const text of got) addSnippetNow.current(text);
+      if (got.length) requestAnimationFrame(() => box.current?.focus());
+      return got.length > 0;
+    };
+    give();
+    return listenForSnippets(give);
+  }, [memo]);
 
   // A Send waiting on a paste being kept (one at a time).
   const held = useRef(false);
@@ -602,7 +637,7 @@ export function useAttachments({ channel, box, text, setText, chipLinks, finderD
     // The chips' names stay in the box: out they go as "[image N]".
     const words = plainRefs(typed);
     // Paths first (one per line), then copies and pastes (each its own block).
-    const isPath = (f: WaitingFile): boolean => !f.copy && f.pasted === undefined;
+    const isPath = (f: WaitingFile): boolean => !f.copy && f.pasted === undefined && f.snippet === undefined;
     const fileBlock = [others.filter(isPath).map(fileWords).join('\n'), ...others.filter((f) => !isPath(f)).map(fileWords)].filter(Boolean).join('\n\n');
     const out = pictures.length || others.length ? [words, unplaced.map((n) => boxRef(shownOf(n))).join(' '), fileBlock].filter(Boolean).join('\n\n') : words;
     if (pictures.length) setImages([]);
@@ -646,16 +681,24 @@ export function useAttachments({ channel, box, text, setText, chipLinks, finderD
       ) : null}
       {files.length ? (
         <div className={s.fileChips} role="list" aria-label="Files to send">
-          {files.map((f) => (
-            <span key={f.path} role="listitem" className={cx(s.fileChip, savingPastes.has(f.path) && s.fileSaving)} title={chipTitle(f)} aria-busy={savingPastes.has(f.path)}>
-              <Icon name={f.kind === 'folder' ? 'folder' : f.pasted !== undefined ? 'fileText' : 'file'} size={11} />
-              <span className={s.fileName}>{f.name}</span>
-              {f.pasted !== undefined ? <span className={s.fileProgress}>{sizeWords(f.size)}</span> : null}
-              <button type="button" aria-label={`Remove ${f.name}`} onClick={() => setFiles(files.filter((x) => x.path !== f.path))}>
-                <Icon name="x" size={9} />
-              </button>
-            </span>
-          ))}
+          {files.map((f) => {
+            const peek = chipText(f);
+            const chip = (hover?: { readonly onMouseEnter: () => void; readonly onMouseLeave: () => void }) => (
+              <span key={f.path} role="listitem" className={cx(s.fileChip, savingPastes.has(f.path) && s.fileSaving)} title={peek === undefined ? chipTitle(f) : undefined} aria-busy={savingPastes.has(f.path)} {...hover}>
+                <Icon name={f.kind === 'folder' ? 'folder' : f.snippet !== undefined || f.name.startsWith('Terminal ·') ? 'terminal' : f.pasted !== undefined ? 'fileText' : 'file'} size={11} />
+                <span className={s.fileName}>{f.name}</span>
+                {f.pasted !== undefined ? <span className={s.fileProgress}>{sizeWords(f.size)}</span> : null}
+                <button type="button" aria-label={`Remove ${f.name}`} onClick={() => setFiles(files.filter((x) => x.path !== f.path))}>
+                  <Icon name="x" size={9} />
+                </button>
+              </span>
+            );
+            return peek === undefined ? chip() : (
+              <ChipPeek key={f.path} text={peek} label={f.name}>
+                {chip}
+              </ChipPeek>
+            );
+          })}
         </div>
       ) : null}
     </>

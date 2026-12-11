@@ -14,7 +14,8 @@ const NO_BOARD: BoardState = { enabled: false, issues: [], projects: {}, autoTas
 export function sharedPlanView(shared: SharedPlan): PlanView {
   const plan: Plan = {
     id: shared.id,
-    projectId: shared.projectId,
+    defaultProject: shared.projectId,
+    perRepo: true,
     home: '',
     status: shared.status,
     draft: shared.body,

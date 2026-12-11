@@ -18,7 +18,7 @@ export const isPhoneWidth = (width: number): boolean => width <= PHONE_MAX_WIDTH
  * diff gets the room, the terminal is a tap away).
  */
 export function phoneEntryPrefs(prefs: UiPrefs): Partial<UiPrefs> {
-  return { ...(prefs.sidebar ? { sidebar: false } : {}), ...(prefs.inspector ? { inspector: false } : {}), ...(prefs.bottomOpen ? { bottomOpen: false } : {}) };
+  return { ...(prefs.sidebar ? { sidebar: false } : {}), ...(prefs.inspector ? { inspector: false } : {}), ...(prefs.bottomOpen ? { bottomOpen: false } : {}), ...(prefs.planDockOpen ? { planDockOpen: false } : {}) };
 }
 
 /** Back to a wider window: its sidebar shows again (the panel stays as you left it). */

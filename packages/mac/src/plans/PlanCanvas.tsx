@@ -10,8 +10,8 @@ import { type ElkInput, type ElkOutput, type Placed, type Point, type Route, pla
 import { layout } from '../components/graph/layout.js';
 import { useSharpZoom } from '../components/graph/sharp-zoom.js';
 import { breath, turn, useLive } from '../lib/live-motion.js';
-import { MILESTONE_STATE, type MilestoneJoin, type PlanGraphShape, TASK_STATE, changeMarks, gateId, graphShape, groupId, lockWords, milestoneJoin, milestoneLink, milestoneNowWords, startingMilestones, taskNodeId, taskWords } from './plans-model.js';
-import { COMPACT_STATES, FOLDS_KEY, type Folds, MILESTONE, type MilestoneFrame, PLAN_GAPS, arrowHead, isFolded, joinAt, labelAt, milestoneAnchors, milestoneFrame, milestoneHeadWidth, milestoneRoute, placeMilestones, readFolds, taskSize, taskWidth, withFold } from './plan-layout.js';
+import { MILESTONE_STATE, type MilestoneJoin, type PlanGraphShape, TASK_STATE, changeMarks, gateId, graphShape, groupId, lockWords, milestoneJoin, milestoneLink, milestoneNowWords, startingMilestones, taskNodeId, taskWords, tasksSayProject, waitingMilestones } from './plans-model.js';
+import { type Box, COMPACT_STATES, FOLDS_KEY, type Folds, GLIDE_MS, MILESTONE, type MilestoneFrame, PLAN_GAPS, acrossShown, arrowHead, firstFraming, framing, isFolded, joinAt, labelAt, milestoneAnchors, milestoneFrame, milestoneHeadWidth, milestoneRoute, placeMilestones, readFolds, taskSize, taskWidth, withFold } from './plan-layout.js';
 import { measureText } from './measure-text.js';
 import { useCardClock, useCheckerChat, useClock, usePlanActions } from './use-plans.js';
 import { useGlide } from './use-glide.js';
@@ -33,11 +33,6 @@ import { t as tr } from '../i18n/index.js';
  * the plan only when a card's size changes (a task finishing, a milestone folding), and it glides.
  */
 
-/** Empty room left around the plan when it's framed: above it the view switch sits over the canvas. */
-const MARGIN = { top: 48, side: 24 };
-/** Opened, the plan is framed whole when it reads at this zoom; smaller, its current milestones are. */
-const READABLE = 0.55;
-
 interface TaskData extends Record<string, unknown> {
   readonly view: TaskView;
   readonly key?: string;
@@ -49,6 +44,8 @@ interface TaskData extends Record<string, unknown> {
   readonly linked: boolean;
   /** Every task is on the planning chat's agent: no card names it. */
   readonly quietAgent?: boolean;
+  /** Each card says its project (see tasksSayProject). */
+  readonly sayProject?: boolean;
 }
 interface MilestoneData extends Record<string, unknown> {
   readonly view: MilestoneView;
@@ -102,6 +99,8 @@ export interface PlanCanvasProps {
   readonly onSelect: (id: string | undefined) => void;
   readonly onStart: (taskId: string) => void;
   readonly startable: ReadonlySet<string>;
+  /** A plan you only read (closed, or another computer's): its gates offer no pass. */
+  readonly readOnly?: boolean;
 }
 
 export default function PlanCanvas(props: PlanCanvasProps) {
@@ -118,6 +117,8 @@ interface Inner {
   readonly outs: ReadonlyMap<string, ElkOutput>;
 }
 interface Laid {
+  /** The milestones' own boxes, by milestone. */
+  readonly boxes: ReadonlyMap<string, Box>;
   readonly places: ReadonlyMap<string, Placed>;
   readonly frames: ReadonlyMap<string, MilestoneFrame>;
   readonly routes: ReadonlyMap<string, Route>;
@@ -152,7 +153,7 @@ function loadFolds(): Folds {
 
 const passedOf = (m: MilestoneView): boolean => m.state === 'passed' || (!!m.run.passedAt && m.state !== 'merging');
 
-function Canvas({ view, keys, selected, onSelect, onStart, startable }: PlanCanvasProps) {
+function Canvas({ view, keys, selected, onSelect, onStart, startable, readOnly = false }: PlanCanvasProps) {
   const theme = useDocTheme();
   const flow = useReactFlow<PlanNode, PlanEdge>();
   useSharpZoom();
@@ -161,6 +162,8 @@ function Canvas({ view, keys, selected, onSelect, onStart, startable }: PlanCanv
   const [folds, setFolds] = useState<Folds>(loadFolds);
   const [hot, setHot] = useState<string>();
   const framed = useRef(false);
+  // You panned, zoomed or folded: a resize keeps your view. Fit to View hands framing back to the canvas.
+  const moved = useRef(false);
   const marks = useMemo(() => changeMarks(view.plan), [view.plan]);
   const planId = view.plan.id;
 
@@ -168,7 +171,9 @@ function Canvas({ view, keys, selected, onSelect, onStart, startable }: PlanCanv
   const byMs = useMemo(() => new Map(view.milestones.map((m) => [m.milestone.id, m] as const)), [view]);
   const folded = useMemo(() => new Set(view.milestones.filter((m) => passedOf(m) && isFolded(folds, planId, m.milestone.id, true)).map((m) => m.milestone.id)), [view, folds, planId]);
   const onFold = useCallback(
-    (milestoneId: string, fold: boolean) =>
+    (milestoneId: string, fold: boolean) => {
+      // You're arranging it: the view stays where it is.
+      moved.current = true;
       setFolds((now) => {
         const next = withFold(now, planId, milestoneId, fold);
         try {
@@ -177,7 +182,8 @@ function Canvas({ view, keys, selected, onSelect, onStart, startable }: PlanCanv
           // No storage: kept until the window closes.
         }
         return next;
-      }),
+      });
+    },
     [planId],
   );
 
@@ -189,6 +195,7 @@ function Canvas({ view, keys, selected, onSelect, onStart, startable }: PlanCanv
   // window's language: ELK sizes them.
   const quietAgents = usePlanAgentsQuiet(view);
   const agentWords = useTaskAgentWords(quietAgents);
+  const sayProject = tasksSayProject(view.plan);
   const widthKey = useMemo(
     () =>
       JSON.stringify(
@@ -312,7 +319,7 @@ function Canvas({ view, keys, selected, onSelect, onStart, startable }: PlanCanv
       routes.set(e.id, { points: milestoneRoute(milestoneAnchors(a, fa.gate).out, milestoneAnchors(b).in, exitY, enterY, obstacles) });
       meets.set(e.id, enterY);
     }
-    return { places, frames, routes, meets };
+    return { boxes, places, frames, routes, meets };
   }, [inner, foldKey, headKey]);
 
   const lane = useMemo(() => new Map(shape.milestones.flatMap((m) => m.tasks.map((t) => [taskNodeId(t), m.id] as const))), [shape]);
@@ -366,16 +373,16 @@ function Canvas({ view, keys, selected, onSelect, onStart, startable }: PlanCanv
           measured: { width: at.width, height: at.height },
           draggable: false,
           ...hidden,
-          data: { view: t, ...(key ? { key } : {}), ...(mark ? { mark } : {}), canStart: startable.has(t.task.id), onStart, selected: selected === t.task.id, linked: linked.has(taskNodeId(t.task.id)), ...(quietAgents ? { quietAgent: true } : {}) },
+          data: { view: t, ...(key ? { key } : {}), ...(mark ? { mark } : {}), canStart: startable.has(t.task.id), onStart, selected: selected === t.task.id, linked: linked.has(taskNodeId(t.task.id)), ...(quietAgents ? { quietAgent: true } : {}), ...(sayProject ? { sayProject: true } : {}) },
         });
       }
       const gate = laid.places.get(gateId(id));
       if (gate) {
-        out.push({ id: gateId(id), type: 'gate', parentId: groupId(id), position: { x: gate.x, y: gate.y }, width: gate.width, height: gate.height, measured: { width: gate.width, height: gate.height }, draggable: false, ...hidden, data: { view: m, current, folded: away, selected: selected === gateId(id), planId: view.plan.id, canPass: Boolean(view.plan.body) && !view.plan.draft } });
+        out.push({ id: gateId(id), type: 'gate', parentId: groupId(id), position: { x: gate.x, y: gate.y }, width: gate.width, height: gate.height, measured: { width: gate.width, height: gate.height }, draggable: false, ...hidden, data: { view: m, current, folded: away, selected: selected === gateId(id), planId: view.plan.id, canPass: !readOnly && Boolean(view.plan.body) && !view.plan.draft } });
       }
     }
     return out;
-  }, [laid, view, byMs, folded, keys, marks, selected, linked, startable, onStart, onFold, starting, quietAgents]);
+  }, [laid, view, byMs, folded, keys, marks, selected, linked, startable, onStart, onFold, starting, quietAgents, sayProject, readOnly]);
 
   const edges = useMemo<PlanEdge[]>(() => {
     if (!laid) return [];
@@ -430,43 +437,33 @@ function Canvas({ view, keys, selected, onSelect, onStart, startable }: PlanCanv
     });
   }, [laid, shape, lane, byTask, byMs, view, folded, hot, selected]);
 
-  // Framed once laid out: the whole plan if it reads, else the milestones being worked on (else the current one).
+  // Framed once laid out, always big enough to read (firstFraming); Fit to View shows all of it, however small.
   const wrap = useRef<HTMLDivElement>(null);
-  /** The viewport that shows these milestones as large as fits (never past 1:1), from the top, centred across. */
-  const framing = (ids: readonly string[], least = 0): { x: number; y: number; zoom: number } | undefined => {
-    const box = wrap.current;
-    const groups = ids.map((id) => laid?.places.get(groupId(id))).filter((g): g is Placed => !!g);
-    if (!box || !groups.length) return undefined;
-    const x0 = Math.min(...groups.map((g) => g.x));
-    const y0 = Math.min(...groups.map((g) => g.y));
-    const width = Math.max(...groups.map((g) => g.x + g.width)) - x0;
-    const height = Math.max(...groups.map((g) => g.y + g.height)) - y0;
-    const zoom = Math.min(1, (box.clientWidth - 2 * MARGIN.side) / width, (box.clientHeight - MARGIN.top - MARGIN.side) / height);
-    if (zoom < least) return undefined;
-    return { x: (box.clientWidth - width * zoom) / 2 - x0 * zoom, y: MARGIN.top - y0 * zoom, zoom };
-  };
-  // You panned or zoomed: a resize keeps your view. Fit to View hands framing back to the canvas.
-  const moved = useRef(false);
+  const size = (): { width: number; height: number } => ({ width: wrap.current?.clientWidth ?? 0, height: wrap.current?.clientHeight ?? 0 });
   const fit = (ms: number): void => {
     moved.current = false;
-    const at = framing(shape.milestones.map((m) => m.id));
+    const at = laid && framing(size(), [...laid.boxes.values()]);
     if (at) void flow.setViewport(at, { duration: ms });
   };
   const frameFirst = (ms: number): void => {
-    const open = view.open.map((m) => m.milestone.id);
-    const at =
-      framing(shape.milestones.map((m) => m.id), READABLE) ??
-      framing(open, READABLE) ??
-      framing(view.current ? [view.current.milestone.id] : open.slice(0, 1)) ??
-      framing(shape.milestones.map((m) => m.id));
+    const at = laid && firstFraming(size(), { places: laid.boxes, all: shape.milestones.map((m) => m.id), open: view.open.map((m) => m.milestone.id), waiting: waitingMilestones(view) });
     if (at) void flow.setViewport(at, { duration: ms });
   };
   const reframe = useRef(frameFirst);
   reframe.current = frameFirst;
+  const shown = useRef<readonly Box[]>([]);
   useEffect(() => {
-    if (!laid || framed.current) return;
-    framed.current = true;
-    requestAnimationFrame(() => reframe.current(0));
+    if (!laid) return;
+    const was = shown.current;
+    shown.current = [...laid.boxes.values()];
+    if (!framed.current) {
+      framed.current = true;
+      requestAnimationFrame(() => reframe.current(0));
+      return;
+    }
+    // It grew past a side (approved, its boxes say more; a milestone was added): framed again, gliding with the cards.
+    const at = flow.getViewport();
+    if (!moved.current && acrossShown(size(), at, was) && !acrossShown(size(), at, shown.current)) reframe.current(GLIDE_MS);
   }, [laid]);
   // The canvas got narrower or wider (the chat opened beside it, or the window changed): framed again,
   // so no milestone is cut off at the edge, unless you moved the view yourself.
@@ -513,8 +510,8 @@ function Canvas({ view, keys, selected, onSelect, onStart, startable }: PlanCanv
         onNodeMouseEnter={(_e, n) => (n.type === 'task' ? setHot(n.id) : undefined)}
         onNodeMouseLeave={(_e, n) => (n.type === 'task' ? setHot((h) => (h === n.id ? undefined : h)) : undefined)}
         onPaneClick={() => onSelect(undefined)}
-        // Only a move you made (a code move has no event) keeps the view through a resize.
-        onMoveStart={(e) => {
+        // Only a move you made (a code move has no event, a click moves nothing) keeps the view through a resize.
+        onMove={(e) => {
           if (e) moved.current = true;
         }}
         proOptions={{ hideAttribution: false }}
@@ -582,7 +579,7 @@ const TaskNode = memo(function TaskNode({ data }: NodeProps<Node<TaskData, 'task
         <span className={p.taskKey}>{data.key ?? t.task.id}</span>
         {data.mark ? <span className={p.markChip}>{data.mark === 'added' ? 'New' : 'Changed'}</span> : null}
         <span className={p.grow} />
-        <TaskProjectChip project={t.task.project} />
+        <TaskProjectChip project={t.task.project} show={Boolean(data.sayProject)} />
         <TaskAgentChip t={t} quiet={Boolean(data.quietAgent)} />
         <TaskChatMark {...(t.worktree ? { worktree: t.worktree } : {})} />
         {t.task.estimate ? <span className={p.points}>{t.task.estimate}</span> : null}

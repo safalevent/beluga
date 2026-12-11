@@ -1,4 +1,4 @@
-import type { Plan } from './model.js';
+import { type Plan, planMainMerge, planPrs } from './model.js';
 
 /**
  * How often a plan's pull request is looked at on GitHub: often while something on it is about to
@@ -17,10 +17,9 @@ export const PLAN_PR_PUSHED_FOR_MS = 2 * 60_000;
 export const PLAN_PR_FOCUS_FRESH_MS = 5_000;
 
 /** How long until a plan's PR is looked at again (undefined: never, it's merged or there's nothing to ship). */
-export function planPrCadence(plan: Pick<Plan, 'branch' | 'shipped' | 'pr' | 'mainMerge'>, pushedAt: number | undefined, now: number): number | undefined {
-  if (!plan.branch || plan.shipped || plan.pr?.state === 'MERGED') return undefined;
+export function planPrCadence(plan: Pick<Plan, 'branch' | 'shipped' | 'along'>, pushedAt: number | undefined, now: number): number | undefined {
+  if (!plan.branch || plan.shipped) return undefined;
   if (pushedAt !== undefined && now - pushedAt < PLAN_PR_PUSHED_FOR_MS) return PLAN_PR_FAST_MS;
-  const pr = plan.pr;
-  if (plan.mainMerge || (pr?.state === 'OPEN' && (pr.conflicts || pr.checks === 'pending' || pr.mergeState === 'checking' || pr.autoMerge))) return PLAN_PR_FAST_MS;
+  if (planMainMerge(plan) || planPrs(plan).some(({ pr }) => pr.state === 'OPEN' && (pr.conflicts || pr.checks === 'pending' || pr.mergeState === 'checking' || pr.autoMerge))) return PLAN_PR_FAST_MS;
   return PLAN_PR_SLOW_MS;
 }

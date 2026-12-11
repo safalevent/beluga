@@ -75,9 +75,9 @@ describe('the requester’s side', () => {
     expect(text.indexOf('approved sending')).toBeLessThan(text.indexOf('<task_result'));
     const ctx = { cwd: '/tmp', roots: [], autoEdit: false, dotenv: true };
     expect(decideTool('Read', { file_path: saved }, ctx)).toBe('ask');
-    // Without it (someone else's Claude), and anywhere else, a key is still refused.
+    // Without it (someone else's Claude) a key is still refused; your own key elsewhere asks you, once (credentialFileOf).
     expect(decideTool('Read', { file_path: saved }, { ...ctx, dotenv: false })).toBe('deny');
-    expect(decideTool('Read', { file_path: path.join(home, '.ssh', 'id_ed25519') }, ctx)).toBe('deny');
+    expect(decideTool('Read', { file_path: path.join(home, '.ssh', 'id_ed25519') }, ctx)).toBe('secret');
   });
 });
 

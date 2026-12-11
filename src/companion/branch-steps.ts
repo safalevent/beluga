@@ -3,7 +3,8 @@ import { pushWords } from '../workspaces/push-main.js';
 import { updateWords } from '../shared/update-words.js';
 import { worktreeOf } from './merge.js';
 import { finishWorktree } from '../core/worktree-finish.js';
-import type { ThreadChildren } from '../shared/threads.js';
+import { refuseKeeping } from '../core/threads/family.js';
+import { threadFamily } from '../ui/thread-tree.js';
 import type { PhoneBranchStep } from './protocol.js';
 import { YOUR_COMPUTER } from '../shared/assistant.js';
 
@@ -12,8 +13,8 @@ import { YOUR_COMPUTER } from '../shared/assistant.js';
  * (core/branch-state.ts), done the Mac's own way. One-click ones (archive, merge the PR, update
  * it) say how they went; the ones Claude does start in the worktree's conversation, where the
  * phone follows them. Merging into the main folder keeps its own sheet (companion.mergeCheck /
- * merge), and opening the PR is the phone's browser: neither comes here. `children` (1.47) answers
- * the question about a chat's threads, for archive and delete only; left out, they stay, as on the Mac.
+ * merge), and opening the PR is the phone's browser: neither comes here. `children` (1.47) is for
+ * archive and delete only: "with" says that the phone told you the chat's threads go too.
  */
 
 export interface BranchStepResult {
@@ -22,11 +23,12 @@ export interface BranchStepResult {
   readonly message: string;
 }
 
-export async function branchStep(s: Session, topic: string, step: PhoneBranchStep, children?: ThreadChildren): Promise<BranchStepResult> {
+export async function branchStep(s: Session, topic: string, step: PhoneBranchStep, children?: 'with' | 'keep'): Promise<BranchStepResult> {
   const id = worktreeOf(s, topic);
   const ws = s.workspaces!;
   const bench = s.workbench;
   const name = ws.manager.find(id)?.name ?? 'The worktree';
+  const withThreads = (step === 'archive' || step === 'delete') && threadFamily(s.store.getState(), id, step).count > 0;
   const claude = (what: string): BranchStepResult => ({ ok: true, message: `Your agent is ${what} in this conversation` });
   const needBench = (): NonNullable<typeof bench> => {
     if (!bench) throw new Error(`Pull requests aren’t ready on ${YOUR_COMPUTER} yet`);
@@ -116,11 +118,15 @@ export async function branchStep(s: Session, topic: string, step: PhoneBranchSte
       await needBench().continueAfterMerge(id);
       return { ok: true, message: 'This branch starts again from the latest base: the next change gets a new PR' };
     case 'archive': {
-      const done = await (children ? ws.archive(id, false, { children }) : ws.archive(id));
-      return done ? { ok: true, message: `${name}${children === 'with' ? ' and its threads are' : ' is'} archived: ${children === 'with' ? 'their work and conversations are' : 'its work and conversation are'} kept` } : { ok: false, message: `Couldn’t archive ${name}: see ${YOUR_COMPUTER}` };
+      refuseKeeping(children);
+      const done = await ws.archive(id);
+      return done ? { ok: true, message: `${name}${withThreads ? ' and its threads are' : ' is'} archived: ${withThreads ? 'their work and conversations are' : 'its work and conversation are'} kept` } : { ok: false, message: `Couldn’t archive ${name}: see ${YOUR_COMPUTER}` };
     }
     case 'delete':
-      await (children ? ws.remove(id, { children }) : ws.remove(id));
-      return { ok: true, message: `${name}${children === 'with' ? ' and its threads are' : ' is'} deleted` };
+      // A phone from before this rule never said that the threads go: it must not delete them.
+      refuseKeeping(withThreads && children !== 'with' ? 'keep' : children);
+      return (await ws.remove(id))
+        ? { ok: true, message: `${name}${withThreads ? ' and its threads are' : ' is'} deleted` }
+        : { ok: false, message: withThreads ? `${name} was not deleted: a thread of it has work that would be lost, or Beluga could not check it. Archive it, or delete it on ${YOUR_COMPUTER}` : `Couldn’t delete ${name}: see ${YOUR_COMPUTER}` };
   }
 }

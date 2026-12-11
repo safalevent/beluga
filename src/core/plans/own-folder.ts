@@ -1,10 +1,11 @@
 /**
- * A plan with no project (BLG-37) gets a folder of its own: a new git project Beluga makes for it,
- * named from its goal, so its worktrees, milestone merges and Merge Here work as in any project.
+ * A new project for a plan's work (BLG-37), when you or the planning agent ask for one: a new git
+ * project Beluga makes, named from the plan's goal (or by the agent), so its worktrees, milestone
+ * merges and Merge Here work as in any project. A plan never gets one by itself.
  */
 
 /** What `projectId` means "no project" (the sidebar's Chats; see workspaces/manager.ts CHATS_PROJECT). */
-const NO_PROJECT = 'chats';
+export const NO_PROJECT = 'chats';
 
 const MAX_WORDS = 5;
 /** Small words a folder name is better without ("plan a trip to Rome": plan-trip-rome). */

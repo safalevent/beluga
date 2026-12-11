@@ -327,7 +327,7 @@ function HomeComposer({ project }: { project: Project }) {
   const mainId = project.workspaces.find((w) => w.kind === "main")?.id;
   const box = useBoxSuggestions({ text, setText, filesOf: mainId, skillsIn: project.root || undefined });
   // Create Worktree's ▾ (BLG-506): the same worktree, worked by another agent.
-  const startWith = useStartWith();
+  const startWith = useStartWith(project.id);
   const startDeps = useStartDeps();
 
   /** `agent`: who works the new worktree (Start with…); none: your default. */

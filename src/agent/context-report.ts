@@ -27,6 +27,8 @@ export class ContextReport {
   private used = 0;
   private sent = -1;
   private model: string | undefined;
+  /** Opus answers for Fable, until then (shared/fable-limit.ts): sent with the numbers, for the screens. */
+  standIn: number | undefined;
   private window: number;
   private compacting = false;
   /** The last compaction, so a summary that comes after it is paired with it. */
@@ -125,7 +127,7 @@ export class ContextReport {
   private send(breakdown?: ContextBreakdown): void {
     if (this.used === this.sent && !breakdown) return;
     this.sent = this.used;
-    this.emit('context', JSON.stringify({ used: this.used, window: this.window, ...(this.model ? { model: this.model } : {}), ...(breakdown ? { breakdown } : {}) }));
+    this.emit('context', JSON.stringify({ used: this.used, window: this.window, ...(this.model ? { model: this.model } : {}), ...(this.standIn ? { standIn: this.standIn } : {}), ...(breakdown ? { breakdown } : {}) }));
   }
 }
 

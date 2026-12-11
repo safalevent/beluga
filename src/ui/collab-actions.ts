@@ -1,65 +1,73 @@
 import type { PendingQuestion } from '../core/collab-store.js';
 import type { BelugaClient } from '../ipc/client.js';
 import type { SharedTab } from '../core/store.js';
+import { SKIPPED_ANSWER, chosenOf, isSettled, joinTicks, multiKey, questionAt, ticksAnswer } from '../shared/question-group.js';
 import { runInviteUiAction } from './invite-actions.js';
 import type { MenuContext } from './menu-actions.js';
 import type { MenuKind } from './menus.js';
 import type { UiAction } from './workspace-models.js';
 
-const MULTI = '#multi';
-const SEP = '\u0000';
-
-/** The question a card is showing now (the first one not answered yet). */
-export function currentQuestion(q: PendingQuestion) {
-  return q.question.kind === 'question' ? (q.question.questions.find((x) => q.picked[x.question] === undefined) ?? q.question.questions[0]) : undefined;
+/** The question a card is showing now: the one you went to (`at`), else the first not answered yet. */
+export function currentQuestion(q: PendingQuestion, at?: number) {
+  return q.question.kind === 'question' ? q.question.questions[questionAt(q.question.questions, q.picked, at)] : undefined;
 }
 
-/** Record one answer; when every question has one, send them all to Claude. */
+/** Record one answer. A question asked alone goes to Claude with it; a group waits for Send, so you can still go back. */
 function record(client: BelugaClient, q: PendingQuestion, question: string, answer: string): void {
-  // Work out the answers from what's picked so far plus this one, so it doesn't depend on when the pick arrives.
-  const picked = { ...q.picked, [question]: answer };
   void client.api.questions.pick(q.qid, question, answer);
-  if (q.question.kind !== 'question') return;
-  const done = q.question.questions.every((x) => picked[x.question] !== undefined);
-  if (!done) return;
-  const answers = Object.fromEntries(Object.entries(picked).filter(([k]) => !k.endsWith(MULTI)));
-  void client.api.questions.answer(q.qid, { kind: 'answers', answers });
+  if (q.question.kind === 'question' && q.question.questions.length === 1) void client.api.questions.answer(q.qid, { kind: 'answers', answers: { [question]: answer } });
 }
 
-/** A click (or number key) on a question card. */
-export function answerQuestion(client: BelugaClient, action: Extract<UiAction, { type: 'answer' }>): void {
+/** A click (or number key) on a question card. → whether you're done with the question on it: the card moves on. */
+export function answerQuestion(client: BelugaClient, action: Extract<UiAction, { type: 'answer' }>): boolean {
   const q = client.store.getState().questions.find((x) => x.qid === action.qid);
-  if (!q) return;
+  if (!q) return false;
   const answer = client.api.questions.answer;
+  const questions = q.question.kind === 'question' ? q.question.questions : [];
+  const current = questions.find((x) => x.question === action.question) ?? currentQuestion(q);
   switch (action.pick) {
     case 'skip':
-      return void answer(q.qid, { kind: 'skip' });
+      void answer(q.qid, { kind: 'skip' });
+      return true;
     case 'approve':
-      return void answer(q.qid, { kind: 'plan', approve: true, feedback: '' });
+      void answer(q.qid, { kind: 'plan', approve: true, feedback: '' });
+      return true;
     case 'revise':
-      return void answer(q.qid, { kind: 'plan', approve: false, feedback: '' });
-    case 'done': {
-      if (!action.question) return;
-      const chosen = (q.picked[action.question + MULTI] ?? '').split(SEP).filter(Boolean);
-      return record(client, q, action.question, chosen.join(', ') || '(none)');
-    }
+      void answer(q.qid, { kind: 'plan', approve: false, feedback: '' });
+      return true;
+    case 'send':
+      if (!isSettled(questions, q.picked)) return false;
+      void answer(q.qid, { kind: 'answers', answers: Object.fromEntries(questions.map((x) => [x.question, q.picked[x.question]!])) });
+      return true;
+    case 'skip_one':
+      if (!current) return false;
+      record(client, q, current.question, SKIPPED_ANSWER);
+      return true;
+    case 'done':
+      if (!current) return false;
+      record(client, q, current.question, ticksAnswer(chosenOf(q.picked, current)));
+      return true;
     case 'option': {
-      const current = currentQuestion(q);
-      if (!current || !action.label) return;
-      if (!current.multiSelect) return record(client, q, current.question, action.label);
-      // Multi-select: toggle, then "Done" sends.
-      const chosen = new Set((q.picked[current.question + MULTI] ?? '').split(SEP).filter(Boolean));
+      if (!current || !action.label) return false;
+      if (!current.multiSelect) {
+        record(client, q, current.question, action.label);
+        return true;
+      }
+      // Multi-select: toggle, then "Done" goes on. Back on one already answered, each toggle changes its answer.
+      const chosen = new Set(chosenOf(q.picked, current));
       if (chosen.has(action.label)) chosen.delete(action.label);
       else chosen.add(action.label);
-      void client.api.questions.pick(q.qid, current.question + MULTI, [...chosen].join(SEP));
+      void client.api.questions.pick(q.qid, multiKey(current.question), joinTicks(chosen));
+      if (q.picked[current.question] !== undefined) void client.api.questions.pick(q.qid, current.question, ticksAnswer(chosen));
+      return false;
     }
   }
 }
 
-/** Typed text while a card is waiting: your own answer, or what to change in the plan. */
-export function answerTyped(client: BelugaClient, q: PendingQuestion, text: string): void {
+/** Typed text while a card is waiting: your own answer (to the question you went to), or what to change in the plan. */
+export function answerTyped(client: BelugaClient, q: PendingQuestion, text: string, at?: number): void {
   if (q.question.kind === 'plan') return void client.api.questions.answer(q.qid, { kind: 'plan', approve: false, feedback: text });
-  const current = currentQuestion(q);
+  const current = currentQuestion(q, at);
   if (current) record(client, q, current.question, text);
 }
 
@@ -173,8 +181,11 @@ export function runCollabUiAction(ctx: MenuContext, action: UiAction): boolean {
   if (runInviteUiAction(client, action)) return true;
   switch (action.type) {
     case 'answer':
-      answerQuestion(client, action);
+      if (answerQuestion(client, action)) patchUi({ askAt: undefined });
       if (action.pick === 'approve' || action.pick === 'revise') patchUi({ planFull: undefined, planScroll: 0 });
+      return true;
+    case 'question_at':
+      patchUi({ askAt: action.at === undefined ? undefined : { qid: action.qid, at: action.at } });
       return true;
     case 'plan_full':
       patchUi({ planFull: action.qid, planScroll: 0, focus: 'chat' });

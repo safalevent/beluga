@@ -13,11 +13,12 @@ import { wakeRefusal } from '../sentinel/wake.js';
 
 /**
  * Agents sending to your own chats: who may send (access.ts), what the target's state means, the
- * limits (guard.ts), and what became of a message. The chat log is the truth about a message: a
- * message's request id is its message id, and its card says how it is.
+ * limits (guard.ts), and what became of a message. Your own chats have no permission levels between
+ * them: any of them may message any other, and the target runs with its own permissions. The chat log
+ * is the truth about a message: a message's request id is its message id, and its card says how it is.
  */
 
-export type SendRefusal = GuardRefusal | 'chat_archived' | 'not_found' | 'chat_loading' | 'terminal_driving' | 'source_not_addressable' | 'offline' | 'mode_wider' | 'not_delivered' | 'chain_stopped' | 'requester_refused' | 'not_addressable' | 'view_only' | 'not_yours' | 'shared_contributor';
+export type SendRefusal = GuardRefusal | 'chat_archived' | 'not_found' | 'chat_loading' | 'terminal_driving' | 'source_not_addressable' | 'offline' | 'not_delivered' | 'chain_stopped' | 'requester_refused' | 'not_addressable' | 'view_only' | 'not_yours' | 'shared_contributor';
 
 /** How a message reached its chat. `readBy`: a steered message's answer comes from that run. */
 export interface Delivered {
@@ -55,8 +56,6 @@ export interface ChatSendDeps {
   readonly deliver: (body: BodyOf<'agent_request'>, steer: boolean) => Promise<Delivered | undefined>;
   /** A message for a chat another person shared with you, to their computer. False: it did not go. */
   readonly deliverTo: (owner: string, body: BodyOf<'agent_request'>) => boolean;
-  /** Higher can do more on its own. */
-  readonly permissionRank: (channel: string) => number;
   readonly agentIn: (channel: string) => AgentRef;
   readonly terminalDriving: (channel: string) => boolean;
   readonly load: (channel: string) => void;
@@ -110,7 +109,6 @@ const WORDS: Readonly<Record<SendRefusal, string>> = {
   terminal_driving: 'its terminal is driving that chat, so it takes no message now.',
   source_not_addressable: 'this chat has no ref, so it cannot send. The room, DMs, groups and drafts have no ref.',
   offline: 'the person who shared that chat is not online. Nothing was queued. Try again later.',
-  mode_wider: 'this chat runs with less permission than that chat, so it cannot ask that chat to act. Tell your user.',
   not_delivered: 'that chat did not take the message.',
   chain_stopped: `your user stopped this chain. ${STOP}`,
   self: 'that is this chat. Do the work here.',
@@ -169,7 +167,6 @@ export class ChatSendService {
     const self = this.deps.selfId();
     const { parsed, chat, remote, target } = this.targetOf(state, run.requester, refText);
     if (!parseChatRef(`${self}/${run.channel}`)) throw refused('source_not_addressable');
-    if (!remote && this.deps.permissionRank(run.channel) < this.deps.permissionRank(target)) throw refused('mode_wider');
 
     const chain = run.chain();
     if (this.stopped.has(chain.chainId)) throw refused('chain_stopped');

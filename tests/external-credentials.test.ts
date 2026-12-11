@@ -53,7 +53,7 @@ describe('a credential a method makes', () => {
   afterAll(() => rmSync(dir, { recursive: true, force: true }));
 
   const tools = (): readonly ExternalToolDef[] => {
-    const calls: MethodCalls = { call: vi.fn((m: Method) => MINTS[m] ?? { ok: true }), channelOfRequest: () => 'ws:c1', projectsOf: () => ['p1'], dashboardExists: () => true, changedPlan: () => false, postAs: vi.fn(() => ({ id: 'm1' })), personName: (id: string) => id };
+    const calls: MethodCalls = { call: vi.fn((m: Method) => MINTS[m] ?? { ok: true }), family: () => [], familyOfProject: () => [], chatsOf: () => [], channelOfRequest: () => 'ws:c1', projectsOf: () => ['p1'], dashboardExists: () => true, changedPlan: () => false, postAs: vi.fn(() => ({ id: 'm1' })), personName: (id: string) => id };
     return [...methodTools(ALL_METHOD_ROWS, reads, calls, () => 'g'), ...fileTools(reads, {} as FilesPort, calls), ...peopleTools(calls)];
   };
 

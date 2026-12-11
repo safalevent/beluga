@@ -20,7 +20,8 @@ const st = (opts: { worktree?: AgentRef; projectAgent?: AgentRef } = {}) => ({
   ],
   prefs: opts.projectAgent ? { projectAgents: { 'bob-api': opts.projectAgent } } : {},
 });
-const plan = (agent?: AgentRef) => ({ projectId: 'api', ...(agent ? { agent } : {}) });
+const plan = (agent?: AgentRef) => (agent ? { agent } : {});
+const task = { task: { project: 'api' } };
 
 describe('a task card’s model', () => {
   it('at work: its worktree’s agent and model, whatever the plan says', () => {
@@ -31,9 +32,9 @@ describe('a task card’s model', () => {
 
   it('not yet: the task’s own agent, else the plan’s builder, else the project’s agent, else nothing', () => {
     expect(taskAgentSeen(plan(CODEX), { issue: { agent: OPUS } }, st({ projectAgent: CLAUDE }))).toEqual({ agent: OPUS, ran: false });
-    expect(taskAgentSeen(plan(CODEX), {}, st({ projectAgent: CLAUDE }))).toEqual({ agent: CODEX, ran: false });
-    expect(taskAgentSeen(plan(), {}, st({ projectAgent: HAIKU }))).toEqual({ agent: HAIKU, ran: false });
-    expect(taskAgentSeen(plan(), {}, st())).toEqual({ ran: false });
+    expect(taskAgentSeen(plan(CODEX), task, st({ projectAgent: CLAUDE }))).toEqual({ agent: CODEX, ran: false });
+    expect(taskAgentSeen(plan(), task, st({ projectAgent: HAIKU }))).toEqual({ agent: HAIKU, ran: false });
+    expect(taskAgentSeen(plan(), task, st())).toEqual({ ran: false });
   });
 
   it('a task that’s yours to do names no agent', () => {

@@ -87,7 +87,6 @@ function CategoryRow({ e, at, list, now }: { e: CategoryEntry; at: number; list:
       e={e}
       at={at}
       list={list}
-      threads
       category={e.category}
       bold={e.bold}
       // A DM, a group, a friend's chat: nothing to do from here.

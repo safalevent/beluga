@@ -76,6 +76,11 @@ export class ScriptedCodex {
    */
   unelevatedWindows = false;
 
+  /** Its config.toml besides the MCP servers, as config/read gives it. */
+  config: Readonly<Record<string, unknown>> = {};
+  /** The model provider each conversation began with: Codex goes on with that one and never changes it, a copy (thread/fork) can have another. */
+  modelProvider = 'openai';
+
   readonly connect: CodexConnect = async () => {
     this.connections++;
     const toServer = new PassThrough();
@@ -251,7 +256,14 @@ export class ScriptedCodex {
           if (!this.threads.has(String(params.threadId))) throw new Error('no rollout found');
           if (this.unelevatedWindows && deniesReads(params)) throw new Error(UNELEVATED_WINDOWS);
           this.threadSettings.set(String(params.threadId), { config: (params.config ?? {}) as Record<string, unknown>, approvalPolicy: params.approvalPolicy });
-          return { thread: { id: params.threadId }, model: 'gpt-fake' };
+          return { thread: { id: params.threadId }, model: 'gpt-fake', modelProvider: this.modelProvider };
+        case 'thread/fork': {
+          if (!this.threads.has(String(params.threadId))) throw new Error('no rollout found');
+          const id = randomUUID();
+          this.threads.add(id);
+          this.threadSettings.set(id, { config: (params.config ?? {}) as Record<string, unknown>, approvalPolicy: params.approvalPolicy });
+          return { thread: { id }, model: 'gpt-fake', modelProvider: params.modelProvider };
+        }
         case 'turn/start': {
           const settings = this.threadSettings.get(String(params.threadId));
           if (settings && params.approvalPolicy !== undefined) settings.approvalPolicy = params.approvalPolicy;
@@ -285,7 +297,7 @@ export class ScriptedCodex {
         case 'config/read': {
           const file = '/home/.codex/config.toml';
           const origins = Object.fromEntries(Object.entries(this.mcpServers).map(([name, s]) => [`mcp_servers.${name}.${s.url ? 'url' : 'command'}`, { name: { type: 'user', file, profile: null }, version: 'sha256:0' }]));
-          return { config: { mcp_servers: this.mcpServers }, origins, layers: null };
+          return { config: { ...this.config, mcp_servers: this.mcpServers }, origins, layers: null };
         }
         case 'config/value/write': {
           const m = /^mcp_servers\.([\w-]+)\.enabled$/.exec(String(params.keyPath));

@@ -12,7 +12,10 @@ export interface Frame {
    */
   readonly onPanelOpen: (open: boolean) => void;
   readonly panelOpen: boolean;
+  /** The panel shows a chat's Plan tab or not (it says so itself, as it does that it's open): the panel then has a width of its own. */
+  readonly onPlanShowing: (on: boolean) => void;
+  readonly planShowing: boolean;
   /** The most the center can be given: the window, less the sidebar and (open) the narrowest panel. */
   readonly centerRoom: number;
 }
-export const FrameContext = createContext<Frame>({ onPanelMin: () => undefined, onCenterMin: () => undefined, onPanelOpen: () => undefined, panelOpen: false, centerRoom: Number.MAX_SAFE_INTEGER });
+export const FrameContext = createContext<Frame>({ onPanelMin: () => undefined, onCenterMin: () => undefined, onPanelOpen: () => undefined, panelOpen: false, onPlanShowing: () => undefined, planShowing: false, centerRoom: Number.MAX_SAFE_INTEGER });

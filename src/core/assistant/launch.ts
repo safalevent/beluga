@@ -25,7 +25,7 @@ export function launchAssistant(host: { readonly session: Session; readonly stor
     ...(host.demo ? { system: pretendSystem() } : {}),
     // Started from a chat: the worktree reports back there (BLG-1172).
     startWorktree: async (projectId, message, { chat, ...opts }) => {
-      const ws = await session.workspaces?.startWorktree(projectId, message, (p) => session.nameTask(p), { ...opts, quiet: true });
+      const ws = await session.workspaces?.startWorktree(projectId, message, (p, rule, project) => session.nameTask(p, rule, project), { ...opts, quiet: true });
       if (ws && chat) reportBackOf(session)?.started(ws.id, { chat });
       return ws;
     },

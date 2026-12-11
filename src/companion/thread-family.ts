@@ -2,7 +2,7 @@ import { stopOrder } from '../core/threads/model.js';
 import type { DomainState } from '../core/store.js';
 import { defaultAgentOf } from '../protocol.js';
 import { isThreadWorking } from '../shared/threads.js';
-import { type ThreadNesting, mixedHarnesses, threadFamily, threadNodes, threadParent, threadRank, threadStateOf } from '../ui/thread-tree.js';
+import { mixedHarnesses, threadFamily, threadNodes, threadParent, threadRank, threadStateOf, threadStateWithin } from '../ui/thread-tree.js';
 import type { Workspace } from '../workspaces/types.js';
 import { agentRefView, clip, convTopic } from './needs-you.js';
 import { plainLine } from './strip.js';
@@ -16,12 +16,11 @@ import type { BranchView, ConvSummary, ConvView, ThreadFamilyView, Topic } from 
 
 const WS = 'ws:';
 
-/** A row of Work: the mark it shows and the chat it sits under. */
-export function threadRowOf(state: DomainState, channel: string, nesting: ThreadNesting): Pick<ConvSummary, 'harness' | 'parent'> {
+/** A row of Work: the mark it shows. A thread has no row (`parent` is an older Mac's, which sent one). */
+export function threadRowOf(state: DomainState, channel: string): Pick<ConvSummary, 'harness'> {
   const ws = own(state, channel);
   if (!ws || !state.prefs.agentThreads) return {};
-  const parent = nesting.nested.has(ws.id) ? convTopic(ws.thread!.parent) : undefined;
-  return { ...(mixedHarnesses(state) ? { harness: agentRefView(ws.agent ?? defaultAgentOf(state.self)) } : {}), ...(parent ? { parent } : {}) };
+  return mixedHarnesses(state) ? { harness: agentRefView(ws.agent ?? defaultAgentOf(state.self)) } : {};
 }
 
 /** A chat's family, for its Threads sheet. */
@@ -33,7 +32,9 @@ export function threadFamilyOf(state: DomainState, channel: string): Pick<ConvVi
   const agents = nativeAgents(state, channel, ws);
   if (!ws.thread && !found.length && !agents.length) return {};
   const byId = new Map(live.map((w) => [w.id, w]));
-  const stateOf = (w: Workspace) => threadStateOf(state, w) ?? 'queued';
+  // Each once: a state walks the whole tree, and the sort asks for it at every comparison.
+  const states = new Map(found.map((w) => [w.id, threadStateWithin(state, w) ?? 'queued']));
+  const stateOf = (w: Workspace) => states.get(w.id)!;
   const children = found.sort((a, b) => threadRank(stateOf(a)) - threadRank(stateOf(b)) || a.thread!.startedAt - b.thread!.startedAt).slice(0, 100);
   const family: ThreadFamilyView = {
     ...(ws.thread ? { parent: parentOf(state, ws, byId) } : {}),
@@ -45,17 +46,18 @@ export function threadFamilyOf(state: DomainState, channel: string): Pick<ConvVi
     chat: clip(ws.id, 200),
     marks: mixedHarnesses(state),
     stoppable: stopOrder(threadNodes(live), channel)
-      .filter((n) => isThreadWorking(stateOf(byId.get(n.id)!)))
+      .filter((n) => isThreadWorking(threadStateOf(state, byId.get(n.id)!) ?? 'queued'))
       .slice(0, 200)
       .map((n) => n.id),
   };
   return { threadFamily: family };
 }
 
-/** What archiving or deleting this chat would ask about. Same counts as the Mac's dialogs. */
+/** The threads that archiving or deleting this chat takes along. Same counts as the Mac's dialogs. */
 export function familyOf(state: DomainState, id: string): Pick<BranchView, 'threads'> {
-  const del = threadFamily(state, id, 'delete');
-  return del.count ? { threads: { archive: threadFamily(state, id, 'archive'), delete: del } } : {};
+  const of = (action: 'archive' | 'delete') => (({ count, running }) => ({ count, running }))(threadFamily(state, id, action));
+  const del = of('delete');
+  return del.count ? { threads: { archive: of('archive'), delete: del } } : {};
 }
 
 /** The chat's native sub-agents (no background work), the newest 40, as its runs list them: read-only rows with the chat's harness. */

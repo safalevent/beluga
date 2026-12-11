@@ -1,0 +1,50 @@
+/* A group of questions: going back and on in its card, and how the chat keeps it once sent. */
+.nav {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+.nav button:disabled {
+  opacity: 0.35;
+}
+.given {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin-top: 8px;
+  padding: 6px 9px;
+  border-radius: var(--radius);
+  background: var(--bg-selected);
+  box-shadow: 0 0 0 1.5px var(--accent);
+}
+.givenText {
+  flex: 1;
+  min-width: 0;
+  max-height: 10rem;
+  overflow: auto;
+}
+.skipped {
+  margin-top: 8px;
+  color: var(--text-3);
+  font-size: 0.88rem;
+}
+.list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.asked {
+  padding: 8px 14px 10px;
+}
+.asked + .asked {
+  border-top: 0.5px solid var(--hairline);
+}
+.askedQuestion {
+  margin-bottom: 2px;
+  color: var(--text-2);
+  font-size: 0.92rem;
+}
+.skippedMark {
+  color: var(--text-3);
+  font-style: italic;
+}

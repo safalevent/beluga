@@ -1,6 +1,7 @@
 import type { Intent } from '../core/intents.js';
 import { planById } from '../core/plans/model.js';
 import { planConversations } from '../core/plans/owner.js';
+import { type HolderSource, heldIn } from '../core/threads/holder.js';
 import {
   type Action,
   type AppState,
@@ -156,11 +157,11 @@ export function screenOf(state: AppState): ScreenState {
   };
 }
 
-/** At most this many conversations a plan's page counts as shown (the link takes 50). */
-const PLAN_SHOWN = 40;
+/** At most this many conversations a plan's or a chat's page counts as shown (the link takes 50). */
+const PAGE_SHOWN = 40;
 
 /** What this screen is looking at, for unread counts and notifications. */
-export function attentionOf(screen: ScreenState, domain?: Pick<DomainState, 'plans' | 'board'>): Attention {
+export function attentionOf(screen: ScreenState, domain?: HolderSource): Attention {
   const view = screen.view;
   // A plan's page shows the whole plan: its own conversation and what each task's says (their cards),
   // so what's new in any of them is seen, and the plan's count clears when you open it. Only its own
@@ -168,11 +169,13 @@ export function attentionOf(screen: ScreenState, domain?: Pick<DomainState, 'pla
   const plan = view.kind === 'plan' && domain ? planById(domain.plans, view.id) : undefined;
   if (plan) {
     const tasks = planConversations(domain!, plan.id).map((ws) => `ws:${ws}`).filter((c) => c !== plan.home);
-    return { shown: [plan.home, ...tasks].slice(0, PLAN_SHOWN), visible: screen.away ? [] : [plan.home], files: false, front: !screen.away };
+    return { shown: [plan.home, ...tasks].slice(0, PAGE_SHOWN), visible: screen.away ? [] : [plan.home], files: false, front: !screen.away };
   }
   const shown = shownChannel(view);
+  // A chat's page lists its threads with how each is doing, so what's new in them is seen. A thread's need still notifies.
+  const threads = view.kind === 'workspace' && domain ? heldIn(domain, view.id).map((id) => `ws:${id}`) : [];
   // Overview, Search, Terminal… show no conversation: nothing is visible there, but the window is in front.
-  return { shown: shown ? [shown] : [], visible: screen.away || !shown ? [] : [shown], files: view.kind === 'files', front: !screen.away };
+  return { shown: shown ? [shown, ...threads].slice(0, PAGE_SHOWN) : [], visible: screen.away || !shown ? [] : [shown], files: view.kind === 'files', front: !screen.away };
 }
 
 /** The screen action that shows an intent from the core. */
@@ -212,8 +215,8 @@ export function reduceApp(state: AppState, input: Action | ScreenAction): AppSta
   const after = reduceDomain(domain, action);
   if (after === domain) return state;
   const next = reconcileScreen(domain, after, screen);
-  // On a plan's page, its tasks' conversations come and go with the plan.
-  return compose(next.view.kind === 'plan' ? withAttention(after, next) : after, next);
+  // On a plan's page its tasks' conversations come and go with the plan, on a chat's page its threads with the chat.
+  return compose(next.view.kind === 'plan' || next.view.kind === 'workspace' ? withAttention(after, next) : after, next);
 }
 
 /** Tell the domain what this (only) screen looks at. */

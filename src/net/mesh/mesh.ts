@@ -704,6 +704,11 @@ export class Mesh extends EventEmitter<MeshEvents> {
     return true;
   }
 
+  /** Bytes waiting to go to someone on their link now (0 when not linked). */
+  backlogOf(peerId: string): number {
+    return this.links.get(peerId)?.backlogBytes() ?? 0;
+  }
+
   // ---- status and reading
 
   setPresence(next: Presence): Presence {

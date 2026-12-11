@@ -1,10 +1,13 @@
 import path from 'node:path';
 import { currentClient } from '../client-context.js';
 import { belugaHome } from '../home.js';
-import { watchNetwork } from '../network.js';
+import { mailboxOptions, watchNetwork } from '../network.js';
+import { loadSettings } from '../settings.js';
+import type { Identity } from '../../net/crypto.js';
 import type { Session } from '../session.js';
 import type { Store } from '../store.js';
-import { type CallView, type CallsView, type MissedCallView, missedCallText } from '../../shared/calls.js';
+import { type CallView, type CallsView, type IceView, type MissedCallView, missedCallText } from '../../shared/calls.js';
+import { IceSource } from './ice.js';
 import { MissedCalls } from './missed.js';
 import { CallNotes } from './notes.js';
 import { type NotesSource, callNotesTools, notesHint } from './notes-tools.js';
@@ -25,6 +28,8 @@ interface Calls {
   readonly roomInbox: (from: string, payload: unknown) => void;
   friends?: CallService;
   readonly notes: CallNotes;
+  /** TURN for the window's lines (BLG-1232). */
+  readonly ice: IceSource | undefined;
 }
 
 const sessions = new WeakMap<object, Calls>();
@@ -53,6 +58,11 @@ export function chatNotesOf(session: object, conversation: string): { readonly h
   const src = sources.get(session);
   const hint = src && notesHint(src, conversation);
   return src && hint ? { hint, tools: callNotesTools(src, conversation) } : undefined;
+}
+
+/** How this computer's call lines may connect (BLG-1232): the relay's servers when there is one, else none. */
+export function iceOf(session: object): Promise<IceView> {
+  return sessions.get(session)?.ice?.get() ?? Promise.resolve({ iceServers: [], relay: false });
 }
 
 /** A call frame that came through the room (session.ts hands it over). */
@@ -85,6 +95,8 @@ export interface CallsHost {
   readonly session: Session;
   readonly store: Store;
   readonly demo: boolean;
+  /** Your identity (it signs the ask for TURN servers); none: no relay. */
+  readonly identity?: Identity;
 }
 
 /** Where a call rang, in a notification's words ("in #design"); none for a DM. */
@@ -148,7 +160,9 @@ export function launchCalls(host: CallsHost): () => void {
     },
     notes: (from, call, phrases) => notes.theirs(from, call, phrases),
   });
-  const calls: Calls = { room: roomCalls, roomInbox: room.receive, notes };
+  // The demo's lines never leave this computer: no relay to ask.
+  const ice = host.identity && !host.demo ? new IceSource({ identity: host.identity, url: () => mailboxOptions(loadSettings())?.url, log: (line) => console.warn(line) }) : undefined;
+  const calls: Calls = { room: roomCalls, roomInbox: room.receive, notes, ice };
   sessions.set(session, calls);
   const off = watchNetwork(session, (service) => {
     calls.friends?.stop();

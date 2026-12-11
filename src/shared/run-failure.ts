@@ -101,13 +101,21 @@ const firstLine = (s: string): string => s.trim().split('\n')[0]?.trim() ?? '';
 
 /**
  * When a limit notice says it resets: "…|1760000000" (epoch seconds), "resets 3pm", "resets at
- * 15:00", "resets 9:30pm (Europe/Istanbul)", "resets Oct 24". The next such time after `now`.
+ * 15:00", "resets 9:30pm (Europe/Istanbul)", "resets Oct 24", "reset at 2026-12-10 14:45:06". The
+ * next such time after `now` (a full date: that time).
  */
 export function resetFromText(text: string, now = Date.now()): number | undefined {
   const epoch = /limit reached\|(\d{9,13})/i.exec(text);
   if (epoch) return epoch[1]!.length > 10 ? Number(epoch[1]) : Number(epoch[1]) * 1000;
   const codex = codexRetryAt(text, now);
   if (codex) return codex;
+  // A date and a time, on this Mac's clock: "Your limit will reset at 2026-12-10 14:45:06" (z.ai's GLM).
+  const stamp = /resets?\s+(?:at\s+)?(\d{4})-(\d{2})-(\d{2})[ T](\d{1,2}):(\d{2})(?::(\d{2}))?/i.exec(text);
+  if (stamp) {
+    const [y, mo, d, h, mi, sec] = stamp.slice(1).map((x) => Number(x ?? 0));
+    const t = new Date(y!, mo! - 1, d, h, mi, sec).getTime();
+    return Number.isNaN(t) ? undefined : t;
+  }
   const clock = /resets?\s+(?:at\s+)?(\d{1,2})(?::(\d{2}))?\s*(am|pm)?\b/i.exec(text);
   if (clock && (clock[2] || clock[3])) {
     let h = Number(clock[1]);

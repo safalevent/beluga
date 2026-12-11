@@ -193,6 +193,12 @@ async function plasticPlan() {
       publish();
       return true;
     },
+    // A checker's conversation put away once its milestone passed (WorkspaceController.retire).
+    retire: async (id: string) => {
+      if (mgr.find(id)) await mgr.archive(id);
+      publish();
+      return true;
+    },
   } as unknown as WorkspaceController;
   const board = new Board({ store, dir: null, projectName: (id) => store.getState().projects.find((p) => p.id === id)?.name });
   const boardWork = new BoardWork({ store, board, controller, selfId: () => 'p-me', selfName: () => 'Kay', askClaude: () => undefined });
@@ -274,7 +280,7 @@ describe('a plan on a Plastic-mode project', () => {
     t.board.setFinish(t.project.id, 'review');
     await t.work.mergeLocal(t.plan.id);
     expect(t.calls.find((c) => c.args[0] === 'codereview')!.args.slice(0, 2)).toEqual(['codereview', `br:${planBranch}`]);
-    expect(t.plans.need(t.plan.id).pr).toMatchObject({ number: 29, state: 'OPEN', review: 'REVIEW_REQUIRED' });
+    expect(t.plans.need(t.plan.id).along?.[t.project.id]?.pr).toMatchObject({ number: 29, state: 'OPEN', review: 'REVIEW_REQUIRED' });
     expect(t.plans.need(t.plan.id).shipped).toBeUndefined();
     expect(t.at('/main')).toBe(BASE);
     await expect(t.work.mergePr(t.plan.id)).rejects.toThrow(/merged in Plastic/);

@@ -7,6 +7,7 @@ import path from 'node:path';
 import { isUtf8 } from 'node:buffer';
 import { MAX_FILE_BYTES } from '../protocol.js';
 import { gitEnv } from '../workspaces/git.js';
+import { windowsFileName } from '../shared/os-path.js';
 
 /**
  * Your own workspace's files, from the Mac app's Files tab: searching their contents (ripgrep
@@ -431,7 +432,7 @@ export function resolveInWorkspace(root: string, rel: string): string {
   const parts = cleaned.split('/').filter((p) => p && p !== '.');
   if (!parts.length) throw new FileEditError('No file given');
   if (parts.includes('..')) throw new FileEditError('Only files inside the workspace can be changed');
-  if (parts[0]?.toLowerCase() === '.git') throw new FileEditError('Git’s own files can’t be changed here');
+  if (windowsFileName(parts[0] ?? '').toLowerCase() === '.git') throw new FileEditError('Git’s own files can’t be changed here');
   let realRoot: string;
   try {
     realRoot = realpathSync(root);

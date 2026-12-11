@@ -1,9 +1,9 @@
-import { type Dirent, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { type Dirent, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { readdir, rm } from 'node:fs/promises';
 import path from 'node:path';
 import { folderSize, ownSize } from './disk.js';
 import { parseWorktreeList } from './git.js';
-import { deleteFolderInBackground, removeWorktreeKeepingBranch } from './others.js';
+import { deleteFolderInBackground, removeWorktreeKeepingBranch, renameFolder } from './others.js';
 import { ArchiveError, LONG_MS, RAW_ARGS, RAW_ENV, assertSettled, fingerprint, git, gitLiteral, ignoredByProject, ignoredIn, pack, run, snapshot, submoduleOnlyHere, submodulesIn, tryGit, unpackKeeping, untrackedDirs } from './archive-git.js';
 import { type RegenRule, regenRule, remakeSteps } from './regenerable.js';
 import { LEGACY_PROJECT_DIR, PROJECT_DIR, SENT_DIR } from '../shared/scratch-dir.js';
@@ -15,7 +15,7 @@ import { LEGACY_PROJECT_DIR, PROJECT_DIR, SENT_DIR } from '../shared/scratch-dir
  * it already has. Of what git ignores, dependencies, build output and caches (see
  * regenerable.ts, and only what the project's own .gitignore ignores) are thrown away;
  * everything else (.env, local databases, git repos of yours inside it…) is packed into one
- * xz-compressed file. Then the folder goes; its branch stays (one with nothing on it: see the manager's archive). Restoring brings the folder back
+ * xz-compressed file (gzip where tar has no xz, as Windows' own often hasn't). Then the folder goes; its branch stays (one with nothing on it: see the manager's archive). Restoring brings the folder back
  * exactly as it was, staging included; the thrown-away parts come back from `remake`.
  *
  * It refuses rather than lose anything git keeps in the worktree's own folder: a merge or rebase
@@ -72,7 +72,8 @@ export const previewOf = (p: ArchivePlan): ArchivePreview => ({ drop: p.drop.map
 
 const REF = (id: string): string => `refs/klaud/archive/${id}`;
 const SAFE_ID = /^[\w.-]{1,128}$/;
-const KEPT = 'kept.tar.xz';
+/** What's kept, packed: xz where tar can, else gzip (Windows' own tar often has no xz). */
+const KEPT = 'kept.tar';
 const MANIFEST = 'manifest.json';
 /** A folder that keeps changing while it's archived: tries this many times, then gives up. */
 const ATTEMPTS = 2;
@@ -199,6 +200,12 @@ export async function planArchive(dir: string, opts: { readonly archiving?: bool
   return { drop: sized, keep, dropBytes: sized.reduce((n, d) => n + d.bytes, 0), remake: remakeSteps(sized.map((d) => d.rule)) };
 }
 
+/** One folder, however it's written (Windows: either slash, any letter case). */
+export const samePath = (a: string, b: string, platform: NodeJS.Platform = process.platform): boolean => {
+  const norm = (p: string): string => (platform === 'win32' ? path.win32.resolve(p).toLowerCase() : path.resolve(p));
+  return norm(a) === norm(b);
+};
+
 /** The archive's folder (one per worktree id). */
 const folderOf = (archivesDir: string, id: string): string => {
   if (!SAFE_ID.test(id)) throw new ArchiveError('Not an archive id');
@@ -212,6 +219,13 @@ export function readManifest(archivesDir: string, id: string): ArchiveManifest |
   } catch {
     return undefined;
   }
+}
+
+/** How many uncommitted files an archive keeps (a delete of it drops them). It throws when the archive cannot be read. */
+export async function archivedChanges(repo: string, archivesDir: string, id: string): Promise<number> {
+  const m = readManifest(archivesDir, id);
+  if (!m?.head) throw new ArchiveError('Its archive can’t be read');
+  return (await git(repo, ['diff-tree', '-r', '--name-only', '--no-commit-id', m.head, m.snapshot])).split('\n').filter(Boolean).length;
 }
 
 export interface ArchiveOptions {
@@ -311,9 +325,10 @@ export function archiveWorktree(o: ArchiveOptions): Promise<ArchiveManifest> {
         const print = fingerprint(o.dir, keep);
         o.onPhase?.('compressing');
         let keptBytes = 0;
+        let keptFile: string | undefined;
         if (keep.length) {
-          await pack(o.dir, keep, path.join(work, KEPT));
-          keptBytes = lstatSync(path.join(work, KEPT)).size;
+          keptFile = path.basename(await pack(o.dir, keep, path.join(work, KEPT)));
+          keptBytes = lstatSync(path.join(work, keptFile)).size;
         }
         // Written to meanwhile (an agent, a dev server, you): save it again, so nothing new is lost.
         const again = await snapshot(o.dir, 'check');
@@ -331,7 +346,7 @@ export function archiveWorktree(o: ArchiveOptions): Promise<ArchiveManifest> {
           ...(snap.head ? { head: snap.head } : {}),
           ...(snap.clean && again.clean ? { clean: true as const } : {}),
           snapshot: snap.commit,
-          ...(keep.length ? { keptFile: KEPT } : {}),
+          ...(keptFile ? { keptFile } : {}),
           keptBytes,
           dropped: plan.drop.map((d) => ({ path: d.path, what: d.rule.what, bytes: d.bytes })),
           freedBytes: plan.dropBytes,
@@ -340,7 +355,8 @@ export function archiveWorktree(o: ArchiveOptions): Promise<ArchiveManifest> {
         };
         await git(o.repo, ['update-ref', REF(o.id), snap.commit]);
         writeFileSync(path.join(work, MANIFEST), `${JSON.stringify(manifest, null, 2)}\n`);
-        renameSync(work, folder);
+        // Windows holds a folder of files just written a moment (Defender reads them): tried again, not failed.
+        await renameFolder(work, folder);
         saved = true;
         o.onPhase?.('removing');
         if (!(await removeFolder(o.repo, o.dir))) return manifest;
@@ -377,9 +393,10 @@ export function restoreWorktree(o: Omit<ArchiveOptions, 'onPhase'> & { /** Its b
     const folder = folderOf(o.archivesDir, o.id);
     if (existsSync(o.dir)) {
       // What an archive couldn't remove (or something put there since): set aside, never deleted.
-      const registered = parseWorktreeList(await git(o.repo, ['worktree', 'list', '--porcelain'])).some((w) => w.path === o.dir);
+      // Compared resolved: git on Windows writes C:/…, the record C:\….
+      const registered = parseWorktreeList(await git(o.repo, ['worktree', 'list', '--porcelain'])).some((w) => samePath(w.path, o.dir));
       if (registered) throw new ArchiveError(`${o.dir} is already there`);
-      renameSync(o.dir, `${o.dir}.left-${Date.now()}`);
+      await renameFolder(o.dir, `${o.dir}.left-${Date.now()}`);
     }
     mkdirSync(path.dirname(o.dir), { recursive: true });
     const tip = m.branch ? await tryGit(o.repo, ['rev-parse', '--verify', '--quiet', `refs/heads/${m.branch}`]) : undefined;

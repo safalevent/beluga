@@ -46,6 +46,8 @@ export interface UiState {
   /** Claude's plan open full screen (question id), and how far it's scrolled. */
   readonly planFull?: string;
   readonly planScroll: number;
+  /** The question of a group you went back to (its card's id, and which one); unset: the first with no answer yet. */
+  readonly askAt?: { readonly qid: string; readonly at: number };
   /** Keyboard cursor in the Projects tree (index into its clickable rows). */
   readonly projectsCursor: number;
   /** Keyboard cursor over the workspace's action buttons (Chat/Files/Diff, Review, Merge…). */

@@ -4,7 +4,8 @@ import path from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import type { AgentRunInput, FollowUp } from '../src/agent/types.js';
 import { endpointEnv, missedWords, onEndpoint, usageMeter } from '../src/agent/runtime/local.js';
-import { cleanSettings, endpointClaudeHome, prepareEndpointHome } from '../src/agent/runtime/endpoint-home.js';
+import { endpointClaudeHome, prepareEndpointHome } from '../src/agent/runtime/endpoint-home.js';
+import { settingsWithoutRouting } from '../src/agent/runtime/routing-env.js';
 import { WorkspaceManager } from '../src/workspaces/manager.js';
 import { WorkspaceStore } from '../src/workspaces/store.js';
 import { EnvVars } from '../src/core/env-vars.js';
@@ -200,7 +201,7 @@ describe('local endpoints: a run', () => {
     expect(JSON.parse(readFileSync(path.join(into, 'settings.json'), 'utf8'))).toEqual({ model: 'opus', env: { EDITOR: 'vim' }, hooks: { Stop: [] } });
     // Yours stays as you wrote it.
     expect(JSON.parse(readFileSync(path.join(mine, 'settings.json'), 'utf8'))).toEqual(yours);
-    expect(cleanSettings({ env: 'odd', apiKeyHelper: 'x' })).toEqual({ env: 'odd' });
+    expect(settingsWithoutRouting({ env: 'odd', apiKeyHelper: 'x' })).toEqual({ env: 'odd' });
   });
 
   it('what of yours could not come along is named, and the rest still comes', () => {

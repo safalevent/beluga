@@ -29,7 +29,7 @@ export interface AgentTermDeps {
   readonly ensureLoaded: (wsId: string) => void;
   /** The launch, as AgentHost.terminalLaunch makes it. */
   readonly launch: (channel: string, sink: TerminalSink, prompt?: string) => Promise<TerminalLaunch>;
-  readonly openProgram: (key: string, ws: Workspace, program: { readonly file: string; readonly args: readonly string[]; readonly env: Readonly<Record<string, string>>; readonly title: string }, size?: { cols: number; rows: number }) => PtyProcess | undefined;
+  readonly openProgram: (key: string, ws: Workspace, program: { readonly file: string; readonly args: readonly string[]; readonly env: Readonly<Record<string, string | undefined>>; readonly title: string }, size?: { cols: number; rows: number }) => PtyProcess | undefined;
   readonly closeTerminal: (key: string) => void;
   /** The pty under a key now (gone when it was closed some other way: archiving). */
   readonly pty: (key: string) => PtyProcess | undefined;

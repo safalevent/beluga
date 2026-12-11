@@ -22,7 +22,6 @@ function world() {
     store,
     selfId: () => ME,
     sharing: { recipients: () => [FRIEND], canSee: () => true, canPost: (f) => f === FRIEND || f === ME },
-    placeOf: () => undefined,
     load: () => undefined,
     queuedFromChats: () => 0,
     deliver: async () => ({ delivery: 'started' }),

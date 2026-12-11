@@ -69,8 +69,10 @@ export type UiAction =
   | { readonly type: 'shell_open'; readonly id: string; readonly rel: string; readonly dir: boolean }
   | { readonly type: 'shell_run'; readonly id: string; readonly cmd: string }
   | { readonly type: 'shared_menu'; readonly owner: string; readonly id: string }
-  /** Answer a question card: pick an option, skip, approve or revise a plan, or finish a multi-select. */
-  | { readonly type: 'answer'; readonly qid: string; readonly pick: 'option' | 'skip' | 'approve' | 'revise' | 'done'; readonly label?: string; readonly question?: string }
+  /** Answer a question card: pick an option, finish a multi-select, skip one question or all of them, send the group, approve or revise a plan. */
+  | { readonly type: 'answer'; readonly qid: string; readonly pick: 'option' | 'skip' | 'skip_one' | 'send' | 'approve' | 'revise' | 'done'; readonly label?: string; readonly question?: string }
+  /** Go to a question of a group: back to one you answered or skipped, or on again (no `at`: where the group stands). */
+  | { readonly type: 'question_at'; readonly qid: string; readonly at?: number }
   | { readonly type: 'inbox' }
   | { readonly type: 'model_menu'; readonly channel: string }
   | { readonly type: 'template'; readonly id: string }

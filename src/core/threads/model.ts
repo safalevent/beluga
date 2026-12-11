@@ -130,7 +130,7 @@ export function capSummary(summary: string): { readonly text: string; readonly c
 export function threadEndOf(event: string, text: string): { readonly state: ThreadEnd; readonly summary: string } | undefined {
   if (event === 'done') return { state: 'done', summary: text };
   if (event !== 'error' && event !== 'denied') return undefined;
-  const stopped = decodeFailure(text)?.kind === 'stopped' || /^(Stopped by|Taken out of the queue|Interrupted)/.test(text);
+  const stopped = decodeFailure(text)?.kind === 'stopped' || /^(Stopped( by|:)|Taken out of the queue|Interrupted)/.test(text);
   return { state: stopped ? 'stopped' : 'failed', summary: failureText(text) };
 }
 

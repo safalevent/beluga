@@ -1,6 +1,7 @@
 // Relative, not @beluga: the root's tests and typecheck read this file too.
 import type { DomainState } from '../../../../src/core/store.js';
-import { planTitle } from '../../../../src/core/plans/model.js';
+import { type HolderSource, rowHolders } from '../../../../src/core/threads/holder.js';
+import { filedUnder, planTitle } from '../../../../src/core/plans/model.js';
 import type { MachineView } from '../../../../src/machines/machines.js';
 
 /**
@@ -36,11 +37,12 @@ export interface RemoteSource {
 
 const LIMIT = 200;
 
-/** What the lists need of a computer's state (nothing else is kept). */
-export function snapshotOf(state: Pick<DomainState, 'projects' | 'plans' | 'sentinel' | 'board'>): RemoteSnapshot {
+/** What the lists need of a computer's state (nothing else is kept). A chat's threads stay off them, as on that computer. */
+export function snapshotOf(state: HolderSource & Pick<DomainState, 'sentinel'>): RemoteSnapshot {
+  const holders = rowHolders(state);
   return {
-    projects: state.projects.slice(0, LIMIT).map((p) => ({ id: p.id, name: p.name, workspaces: p.workspaces.filter((w) => !w.archived).slice(0, LIMIT).map((w) => ({ id: w.id, name: w.name, kind: w.kind })) })),
-    plans: state.plans.plans.slice(0, LIMIT).map((p) => ({ id: p.id, title: planTitle(p), projectId: p.projectId, status: p.status })),
+    projects: state.projects.slice(0, LIMIT).map((p) => ({ id: p.id, name: p.name, workspaces: p.workspaces.filter((w) => !w.archived && !holders.has(w.id)).slice(0, LIMIT).map((w) => ({ id: w.id, name: w.name, kind: w.kind })) })),
+    plans: state.plans.plans.slice(0, LIMIT).map((p) => ({ id: p.id, title: planTitle(p), projectId: filedUnder(p) ?? 'chats', status: p.status })),
     sentinels: state.sentinel.items.slice(0, LIMIT).map((x) => ({ id: x.id, name: x.name, ...(x.projectId ? { projectId: x.projectId } : {}), ...(x.paused ? { paused: true } : {}) })),
     tasks: state.board.enabled ? state.board.issues.slice(0, LIMIT).map((i) => ({ id: i.id, key: i.key, title: i.title, status: i.status, projectId: i.projectId })) : [],
     dashboards: (state.sentinel.dashboards ?? []).slice(0, 50).map((d) => ({ id: d.id, name: d.name })),

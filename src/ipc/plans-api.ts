@@ -24,7 +24,7 @@ const task = z.object({
   labels: z.array(z.string().max(32)).max(8).optional(),
   touches: z.array(z.string().max(200)).max(20).optional(),
   assignee: z.enum(['claude', 'me']).optional(),
-  // The project it runs in (id or name), when not the plan's own (BLG-1183); null: back to the plan's.
+  // The project it runs in (id or name, BLG-1183); null: the plan's default one.
   project: z.string().min(1).max(200).nullable().optional(),
 });
 const autonomy = z.enum(AUTONOMIES);
@@ -45,11 +45,12 @@ export const PlanOpSchema = z.discriminatedUnion('op', [
 ]);
 
 export const PLANS_API = {
-  // A new plan with Claude: its own conversation (in the project's main folder) and its page → the plan.
+  // A new plan with Claude: its own conversation (in the project's main folder, or in no project) and its page → the plan.
   // `agent`: who works its milestones and tasks (BLG-497); none: your default. `planner` / `checker`: who plans it
   // and who checks it when not that agent (BLG-982). `fullAuto`: Full Autopilot, a stand-in answers for you (BLG-981).
-  // No `projectId` (or `chats`): no project; the plan gets a new folder of its own, added as a project (BLG-37).
-  'plans.create': { args: z.tuple([z.object({ projectId: z.string().min(1).max(200).optional(), goal: z.string().min(1).max(8000), autonomy: autonomy.optional(), testsAt: z.enum(TESTS_AT).optional(), agent: AgentRef.optional(), planner: AgentRef.optional(), checker: AgentRef.optional(), fullAuto: z.boolean().optional() })]) },
+  // `projectId`: the default project of its tasks; none (or `chats`): each task says where it runs. `newProject`: the goal
+  // is a brand new project: its folder is made, named from the goal, added to your projects and taken as that default (BLG-37).
+  'plans.create': { args: z.tuple([z.object({ projectId: z.string().min(1).max(200).optional(), goal: z.string().min(1).max(8000), autonomy: autonomy.optional(), testsAt: z.enum(TESTS_AT).optional(), agent: AgentRef.optional(), planner: AgentRef.optional(), checker: AgentRef.optional(), fullAuto: z.boolean().optional(), newProject: z.boolean().optional() })]) },
   // Plan in this conversation (the composer's Plan with Tasks) → the plan.
   'plans.here': { args: z.tuple([z.string().min(1).max(200), autonomy.optional()]) },
   // The draft goes on the board (a new plan, or changes to one).
@@ -64,6 +65,10 @@ export const PLANS_API = {
   // The plan's autonomy, or one milestone's.
   'plans.setAutonomy': { args: z.tuple([id, autonomy, ref.optional()]) },
   'plans.setPaused': { args: z.tuple([id, z.boolean()]) },
+  // Close a plan: kept, read-only; its chat can open a new one (chatPlans).
+  'plans.close': { args: z.tuple([id]) },
+  // Every plan of a chat (its channel), closed and done ones too, newest first.
+  'plans.ofHome': { args: z.tuple([z.string().min(1).max(200)]) },
   'plans.setParallel': { args: z.tuple([id, z.number().int().min(1).max(MAX_PARALLEL)]) },
   // When the e2e and full suites run: once per milestone (at its check), or only in the final step.
   'plans.setTestsAt': { args: z.tuple([id, z.enum(TESTS_AT)]) },
@@ -109,8 +114,9 @@ export const PLANS_API = {
   'plans.moveChunk': { args: z.tuple([z.string().uuid(), z.number().int().min(0).max(200)]) },
   // There: one piece of it coming in (its number, how many in all, the piece).
   'plans.moveReceive': { args: z.tuple([z.string().uuid(), z.number().int().min(0).max(200), z.number().int().min(1).max(201), z.string().max(2 * 1024 * 1024)]) },
-  // There: every piece is in, landed in that project, paused → the plan (or nothing is left there).
-  'plans.moveLand': { args: z.tuple([z.string().uuid(), z.string().min(1).max(200), move]) },
+  // There: every piece is in, landed in that project (`chats`: a plan in no project), paused → the plan (or nothing is left there).
+  // A plan in several projects: each one's id on the old computer → its id there.
+  'plans.moveLand': { args: z.tuple([z.string().uuid(), z.string().min(1).max(200), move, z.record(z.string().max(200), z.string().min(1).max(200)).optional()]) },
   // Here: the copy runs there; this one becomes its record (its tasks archived, its conversations put away) → the plan.
   'plans.moveDone': { args: z.tuple([id, move.extend({ planId: id.optional() }).strict()]) },
   // There: a landed copy whose move didn't finish, taken back off.

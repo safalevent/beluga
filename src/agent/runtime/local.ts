@@ -108,7 +108,7 @@ export function localRuntime(resolve: (value: string | undefined) => LocalTarget
         btw: async (req: BtwRequest) => {
           const target = resolve(req.model);
           if (!target) throw new Error(GONE);
-          return askBtw({ ...req, model: target.model }, { ...claudePath, env: endpointEnv(target, endpointClaudeHome(), await wireFor(target)) });
+          return askBtw({ ...req, model: target.model }, { ...claudePath, env: { ...process.env, ...endpointEnv(target, endpointClaudeHome(), await wireFor(target)) } });
         },
       });
     },

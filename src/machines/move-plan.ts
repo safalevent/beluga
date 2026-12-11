@@ -33,7 +33,7 @@ export interface MovePlanInput {
   readonly planId: string;
   readonly fromPlace: MovePlace;
   readonly toPlace: MovePlace;
-  /** The project's id there: there already, or got ready there (each step shown by the caller). */
+  /** One of its projects' id there: there already, or got ready there (each step shown by the caller). Asked for each of them. */
   readonly projectThere: (project: MoveCheck['project']) => Promise<string>;
   /** Pause and Move: pause it and wait for what's at work to finish its turn. */
   readonly pause?: boolean;
@@ -118,13 +118,19 @@ export async function movePlan(input: MovePlanInput): Promise<Moved> {
       if (check.blocked) throw new Error(check.blocked);
     }
     if (check.dirty.length && !input.commit) throw moveQuestion(check, { pause: true })!;
-    step('getting-ready', `Finding ${check.project.name} on ${toPlace.name}…`);
-    const projectId = await input.projectThere(check.project);
+    // Each project it has to do with (an older Beluga says only the first); none: its chat is in no project.
+    const projects = check.projects ?? [{ id: '', ...check.project }];
+    const there: Record<string, string> = {};
+    for (const { id, ...project } of projects) {
+      step('getting-ready', `Finding ${project.name} on ${toPlace.name}…`);
+      there[id] = await input.projectThere(project);
+    }
+    const projectId = projects[0] ? there[projects[0].id]! : 'chats';
     step('packing', 'Packing the plan, its tasks and its branches…');
     const packed = (await from.call('plans.movePack', planId, { ...(input.commit ? { commit: true } : {}), to: toPlace.name })) as { token: string; chunks: number };
     await sendOver(from, to, 'plans', packed, (words) => step('sending', words), toPlace.name);
     step('landing', `Setting it up on ${toPlace.name}…`);
-    landed = (await to.call('plans.moveLand', packed.token, projectId, { ...(fromPlace.id ? { id: fromPlace.id } : {}), name: fromPlace.name, at: now() })) as Plan;
+    landed = (await to.call('plans.moveLand', packed.token, projectId, { ...(fromPlace.id ? { id: fromPlace.id } : {}), name: fromPlace.name, at: now() }, ...(projects.length > 1 ? [there] : []))) as Plan;
   } catch (err) {
     await resumeHere();
     throw err;

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { type Criterion, criteria } from '@beluga/core/board/criteria.js';
-import { type Plan, shownBody, taskById } from '@beluga/core/plans/model.js';
+import { type Plan, planProjects, shownBody, taskById } from '@beluga/core/plans/model.js';
 import { staleTasks } from '@beluga/core/plans/coherence.js';
 import { taskProof } from '@beluga/core/board/model.js';
 import { FINISHED, type MilestoneView, type PlanView, type TaskView, taskOrder } from '@beluga/core/plans/progress.js';
@@ -8,12 +8,14 @@ import { Markdown } from '../chat/Markdown.js';
 import { Icon, type IconName } from '../components/Icon.js';
 import { Button, IconButton, cx } from '../components/ui.js';
 import { openSheet } from '../lib/sheets.js';
+import { PickProjectChip, TaskProjectChip, useRunsIn } from './TaskProjectChip.js';
+import { useReadOnly } from './read-only.js';
 import { ProofItems } from '../tasks/TaskSections.js';
-import { type FlowStep, MILESTONE_STATE, branchFlow, milestoneNowWords, taskWords } from './plans-model.js';
+import { type FlowStep, MILESTONE_STATE, branchFlow, milestoneNowWords, taskWords, tasksSayProject } from './plans-model.js';
 import { LiveDot, TaskChatMark, TaskStateIcon, TonePill } from './marks.js';
 import { openDecision } from './plan-ask-model.js';
 import { PlanFeed } from './PlanFeed.js';
-import { useCardClock, useCheckerChat, useClock, usePlanActions, usePlanDone } from './use-plans.js';
+import { useCardClock, useCheckerChat, useClock, usePlanActions, usePlanDone, useProjectName } from './use-plans.js';
 import { useStartWith } from '../components/agent-options.js';
 import { SplitButton } from '../components/SplitButton.js';
 import { useMyAgent } from '../lib/agent-words.js';
@@ -60,7 +62,7 @@ export function PlanDetails({ view, picked, canStart, onPick, onClose }: { view:
   return (
     <aside className={p.details} aria-label={feed ? 'What happened' : branch ? 'Where the work goes' : decided ? 'Decisions' : 'Details'}>
       <header className={p.detailsHead} data-scrolled={scrolled ? 'true' : 'false'}>
-        <div className={p.detailsHeadText}>{feed ? <FeedHead /> : branch ? <BranchHead view={view} /> : decided ? <DecisionsHead /> : gate ? <GateHead m={gate} /> : <TaskHead t={task!} />}</div>
+        <div className={p.detailsHeadText}>{feed ? <FeedHead /> : branch ? <BranchHead view={view} /> : decided ? <DecisionsHead /> : gate ? <GateHead m={gate} /> : <TaskHead plan={view.plan} t={task!} />}</div>
         <IconButton size="small" icon="x" label="Close" className={p.detailsClose} onClick={onClose} />
       </header>
       <div key={picked} className={p.detailsBody} onScroll={(e) => setScrolled(e.currentTarget.scrollTop > 0)}>
@@ -128,7 +130,7 @@ function BranchHead({ view }: { view: PlanView }) {
         Plan
       </div>
       <h3 className={p.detailsTitle}>Where the work goes</h3>
-      <p className={p.muted}>{view.plan.branch ? `Each milestone merges into ${view.plan.branch} when it passes; at the end, one pull request takes it into main.` : 'Without a branch of its own, each task’s work goes to main on its own.'}</p>
+      <p className={p.muted}>{view.plan.branch ? `Each milestone merges into ${view.plan.branch} when it passes; at the end, ${planProjects(view.plan).length > 1 ? 'one pull request per project takes' : 'one pull request takes'} it into main.` : 'Without a branch of its own, each task’s work goes to main on its own.'}</p>
     </>
   );
 }
@@ -138,8 +140,7 @@ const FLOW_STATE: Record<FlowStep['state'], string> = { done: 'Done', active: 'N
 
 /** main ← the pull request ← the plan's branch ← each milestone, with where each stands. */
 function BranchFlow({ view }: { view: PlanView }) {
-  const projects = useApp((s) => s.projects);
-  const steps = branchFlow(view, (id) => projects.find((x) => x.id === id)?.name, usePlanDone(view.plan.projectId));
+  const steps = branchFlow(view, useProjectName(), usePlanDone(view.plan));
   return (
     <ol className={p.flow} aria-label="Where the work goes">
       {steps.map((s) => (
@@ -160,7 +161,9 @@ function BranchFlow({ view }: { view: PlanView }) {
   );
 }
 
-function TaskHead({ t }: { t: TaskView }) {
+function TaskHead({ plan, t }: { plan: Plan; t: TaskView }) {
+  const readOnly = useReadOnly();
+  const runsIn = useRunsIn(plan, t);
   // Its state in words, with what it's doing now (the step and its time, a stall, a usage limit).
   const now = useCardClock(t.pulse?.kind === 'working' || t.pulse?.kind === 'command');
   const info = taskWords(t, now);
@@ -177,6 +180,7 @@ function TaskHead({ t }: { t: TaskView }) {
           {info.label}
         </TonePill>
         {t.forYou ? <span className={p.muted}>For you</span> : null}
+        {!t.task.project && !readOnly && runsIn.length ? <PickProjectChip items={runsIn} /> : <TaskProjectChip project={t.task.project} show={tasksSayProject(plan)} />}
       </div>
       {info.sub && t.pulse ? <p className={p.detailsStep}>{t.pulse.kind === 'working' || t.pulse.kind === 'command' ? `Now: ${info.sub}` : info.sub}</p> : t.step && t.state === 'running' ? <p className={p.detailsStep}>Now: {t.step}</p> : null}
       {t.waiting?.length ? (
@@ -193,10 +197,11 @@ function TaskDetails({ view, t, canStart }: { view: PlanView; t: TaskView; canSt
   const all = view.milestones.flatMap((m) => m.tasks);
   // Its Claude stopped without finishing: one click wakes it with what it missed.
   const canResume = Boolean(t.worktree) && (t.state === 'idle' || t.state === 'stalled');
+  const readOnly = useReadOnly();
   // The board's checklist when it has one (ticked, or explained with its reason: deferred, not done), else the plan's.
   const onBoard = criteria(t.issue?.brief.acceptance);
   const checks: readonly Criterion[] = onBoard.length ? onBoard : t.task.acceptance.map((text) => ({ text, state: 'open' as const }));
-  const startWith = useStartWith();
+  const startWith = useStartWith(t.task.project);
   const mine = useMyAgent();
   // Its own agent, else the plan's: who Start uses. The ▾ (BLG-506): another, this start only.
   const own = t.issue?.agent ?? view.plan.agent;
@@ -216,7 +221,7 @@ function TaskDetails({ view, t, canStart }: { view: PlanView; t: TaskView; canSt
             </Button>
           </SplitButton>
         ) : null}
-        {canResume ? (
+        {canResume && !readOnly ? (
           <Button size="small" variant="primary" icon="play" onClick={() => void act(() => api.resumeTask(view.plan.id, t.task.id))}>
             Resume
           </Button>
@@ -328,7 +333,8 @@ function GateHead({ m }: { m: MilestoneView }) {
 function GateDetails({ plan, m, onPick }: { plan: Plan; m: MilestoneView; onPick: (id: string) => void }) {
   const { api, act, openWorktree } = usePlanActions();
   const check = m.run.check;
-  const yours = plan.body && !plan.draft && (m.state === 'gate' || m.state === 'checking' || m.state === 'failed');
+  const readOnly = useReadOnly();
+  const yours = !readOnly && plan.body && !plan.draft && (m.state === 'gate' || m.state === 'checking' || m.state === 'failed');
   // Its checker's conversation (folded into the plan, off the sidebar): watched live, or read once it said.
   const checker = useCheckerChat(m);
   const openChecker = checker ? (
@@ -357,7 +363,7 @@ function GateDetails({ plan, m, onPick }: { plan: Plan; m: MilestoneView; onPick
                 ))}
               </ul>
               <div className={p.detailsActions}>
-                {conflict.stuck ? (
+                {conflict.stuck && !readOnly ? (
                   <Button size="small" variant="primary" icon="claude" onClick={() => void act(() => api.retryConflicts(plan.id), 'Your agent is on the conflict again')}>
                     Ask Claude Again
                   </Button>

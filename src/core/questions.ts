@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { BodyInput, BodyOf, ClaudeAnswer, ClaudeQuestion } from '../protocol.js';
 import { autopilotWaitWords } from '../shared/autopilot-wait.js';
+import { askedMark, askedText, completeAnswer } from '../shared/question-group.js';
 import { type PlanMark, type Store, clean, planLineText } from './store.js';
 
 export interface QuestionDeps {
@@ -79,7 +80,7 @@ export class QuestionBroker {
   }
 
   /** On the computer running Claude: ask `requester` and wait for their answer. */
-  ask(requester: string, requestId: string, channel: string, question: ClaudeQuestion): Promise<ClaudeAnswer> {
+  ask(requester: string, requestId: string, channel: string, question: ClaudeQuestion, opts: { readonly beluga?: boolean } = {}): Promise<ClaudeAnswer> {
     if (this.waiting.size >= MAX_WAITING) return Promise.resolve(SKIP);
     const qid = randomUUID();
     const mine = requester === this.deps.selfId();
@@ -101,7 +102,7 @@ export class QuestionBroker {
       timer?.unref();
       this.waiting.set(qid, { peer: requester, channel, resolve, ...(timer ? { timer } : {}) });
       if (mine) {
-        this.deps.store.dispatch({ type: 'question_add', question: { qid, requestId, owner: requester, channel, question, picked: {} } });
+        this.deps.store.dispatch({ type: 'question_add', question: { qid, requestId, owner: requester, channel, question, picked: {}, ...(opts.beluga ? { beluga: true as const } : {}) } });
       } else if (!this.deps.send({ kind: 'agent_question', requestId, qid, channel, question }, { to: requester })) {
         this.settle(qid, requester, SKIP);
       }
@@ -126,19 +127,21 @@ export class QuestionBroker {
   }
 
   /** You answered a card on your screen. */
-  answer(qid: string, answer: ClaudeAnswer): void {
+  answer(qid: string, sent: ClaudeAnswer): void {
     const q = this.deps.store.getState().questions.find((x) => x.qid === qid);
     if (!q) return;
     const posed = this.posed.get(qid);
     if (posed) {
       // Skipping one of Beluga's own cards leaves it waiting: it's yours to answer.
-      if (answer.kind === 'skip') return;
+      if (sent.kind === 'skip') return;
       this.posed.delete(qid);
       this.deps.store.dispatch({ type: 'question_remove', qid });
-      return posed(answer);
+      return posed(sent);
     }
+    const answer = q.question.kind === 'question' && sent.kind === 'answers' ? completeAnswer(q.question.questions, q.picked, sent.answers) : sent;
     this.deps.store.dispatch({ type: 'question_remove', qid });
     this.keepPlan(q.channel, q.question, answer);
+    this.keepQuestions(q.channel, q.question, answer);
     // Approving Claude's plan ends planning in that conversation: what you send next is acted on.
     if (answer.kind === 'plan' && answer.approve && this.deps.store.getState().planMode[q.channel]) this.deps.store.dispatch({ type: 'plan_mode', channel: q.channel, on: false });
     const self = this.deps.selfId();
@@ -166,6 +169,13 @@ export class QuestionBroker {
     const feedback = answer.approve ? '' : answer.feedback.trim();
     const plan: PlanMark = { plan: question.plan, outcome: answer.approve ? 'approved' : 'changes', ...(feedback ? { feedback } : {}) };
     this.deps.store.dispatch({ type: 'system', channel, text: planLineText(plan), plan });
+  }
+
+  /** Questions you answered (or skipped) stay in their conversation the same way, each with its answer. */
+  private keepQuestions(channel: string, question: ClaudeQuestion, answer: ClaudeAnswer): void {
+    if (question.kind !== 'question') return;
+    const asked = askedMark(question.questions, answer);
+    this.deps.store.dispatch({ type: 'system', channel, text: askedText(asked), asked });
   }
 
   private settle(qid: string, from: string, answer: ClaudeAnswer): void {

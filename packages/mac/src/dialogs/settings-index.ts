@@ -25,7 +25,7 @@ export const PANES: ReadonlyArray<PaneInfo<SettingsPane> & { icon: IconName; key
   { id: 'computers', label: 'Your Computers', icon: 'server', keywords: 'machines servers mac mini aws cloud ssh remote linux pair' },
   { id: 'voice', label: 'Voice', icon: 'mic', keywords: 'dictation speech microphone talk transcribe' },
   { id: 'keyboard', label: 'Keyboard', icon: 'command', keywords: 'shortcuts keys hotkeys bindings' },
-  { id: 'advanced', label: 'Advanced', icon: 'wrench', keywords: 'web access browser agent threads' },
+  { id: 'advanced', label: 'Advanced', icon: 'wrench', keywords: 'web access browser' },
   { id: 'experimental', label: 'Experimental', icon: 'flask', keywords: 'labs beta early preview features try' },
   { id: 'about', label: 'About', icon: 'globe', keywords: 'version logs support' },
 ];
@@ -109,6 +109,8 @@ export const SETTINGS: readonly Entry[] = [
   ...rows('claude', 'Autopilot', [['Wait for your answer', 'How long Autopilot waits for your answer to a question or plan before your agent carries on without it.', 'autopilot question plan timeout unanswered skip wait minutes step by step check-ins']]),
   group('claude', 'Your agents', 'Each agent Beluga can run, and how to set it up.', 'sign in install login claude code codex'),
   ...rows('claude', 'Your agents', [['Signed in or installed one just now?', 'Check Again looks for your agents now.', 'check again refresh']]),
+  // agent-wording: claude (the providers that can hold several accounts, by name)
+  group('claude', 'Subscriptions', 'Several Claude or Codex accounts, and which one is the default.', 'subscription account accounts sign in login work personal multiple second switch default claude codex'),
   group('claude', 'Launch flags', 'Your own flags for claude and codex.', 'args arguments cli flags dangerously skip permissions'),
   ...rows('claude', 'Launch flags', [
     ['Claude Code', 'Your own flags for claude.', 'flags arguments cli'],
@@ -131,6 +133,7 @@ export const SETTINGS: readonly Entry[] = [
   ]),
   ...rows('claude', 'Usage limits', [
     ['Continue when your usage limit resets', 'Beluga tells your agent to continue once your limit resets.', 'usage limit rate limit reset resume continue automatically auto quota session'],
+    ['Continue on Opus when Fable hits its limit', 'Only for Fable’s own limit, until it resets.', 'usage limit fable opus model switch fallback weekly'],
     ['Skipped this session', 'Nothing continues on its own until the limit resets.', 'usage limit skip session resume continue'],
     ['Chats it’s off in', 'Chats that wait for you to press Continue.', 'usage limit chats off resume continue'],
   ]),
@@ -152,6 +155,7 @@ export const SETTINGS: readonly Entry[] = [
     ['Give your agent a scratch folder', 'Screenshots, logs and notes go to .beluga/scratch/.', 'scratch screenshots logs notes'],
     ['Show the Scratch tab', 'Watch that folder live in the right panel.', 'scratch tab panel'],
   ]),
+  ...rows('claude', 'Chat plans', [['A chat can run its own plan', 'The chat writes and runs a plan in its Plan tab.', 'plan chat close earlier plans tab']]),
   ...rows('claude', 'Pull requests and templates', [
     ['Pull request instructions', 'How your agent writes pull requests.', 'pr prompt github'],
     ['Templates', 'Ways to start a task.', 'task templates start'],
@@ -286,6 +290,7 @@ export const SETTINGS: readonly Entry[] = [
   group('people', 'What your friends’ agents can do here', 'What each trust level allows.', 'trust capabilities permissions access folders ask me for'),
   group('people', 'Rules for people’s requests', 'Answers you gave once and for all.', 'rules allow always decline'),
   group('people', 'Your Chrome', 'Projects your agent uses Chrome in without asking, and your answers.', 'chrome browser claude in chrome always allow decline answers privacy'),
+  ...rows('people', 'Edits outside shared folders', [['When a request wants to edit outside your shared folders', 'Ask me, or never.', 'edit write outside shared folders permission allow always ask refuse blocked']]),
   group('people', 'In the room', 'Who’s here and how much you trust them.', 'peers trust room people'),
   group('people', 'Remembered from before', 'People you set a trust level for.', 'forget trust remembered'),
   ...rows('people', 'Remote access', [
@@ -358,7 +363,10 @@ export const SETTINGS: readonly Entry[] = [
     ['Address', 'Where the browser opens Beluga.', 'url address link'],
     ['Let a browser in', 'A link that works once, for 10 minutes.', 'link browser login'],
   ]),
-  ...rows('advanced', 'Agent threads', [['Let your agents start threads', 'Child chats, each with its own agent.', 'threads child sub-agent family orchestrate']]),
+  ...rows('claude', 'Agent threads', [
+    ['Let your agents start threads', 'Child chats, each with its own agent.', 'threads child sub-agent family orchestrate'],
+    ['When a chat in a main folder needs a change', 'Ask me offers a thread; Move takes the chat to a worktree.', 'thread offer move worktree main folder change'],
+  ]),
 
   // Experimental: one group per experiment, its switch the row (made from shared/experiments.ts).
   ...EXPERIMENTS.flatMap((id) => rows('experimental', EXPERIMENT_INFO[id].title, [[EXPERIMENT_INFO[id].title, EXPERIMENT_INFO[id].summary, `${id} experimental early ${EXPERIMENT_INFO[id].keywords}`]])),

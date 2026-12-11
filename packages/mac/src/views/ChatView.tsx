@@ -18,7 +18,7 @@ import { DrivenStrip } from '../chat/DrivenStrip.js';
 import { PrStrip } from '../chat/PrStrip.js';
 import { PlanStrip } from '../plans/PlanStrip.js';
 import { useWorktreeFlag } from './worktree-info-state.js';
-import { AskBanner } from '../chat/AskBanner.js';
+import { AskBanner, useChangeWords } from '../chat/AskBanner.js';
 import { TurnBanner } from '../chat/TurnBanner.js';
 import { TriageLine } from '../chat/TriageLine.js';
 import { ConnectionStatus } from './room/ConnectionStatus.js';
@@ -111,15 +111,16 @@ export function ChatView() {
   const channel = channelOf(view);
   const ws = useApp((st) => (view.kind === 'workspace' ? st.projects.flatMap((p) => p.workspaces).find((w) => w.id === view.id) : undefined));
   const projectName = useApp((st) => st.projects.find((p) => p.root && (view.kind === 'draft' ? p.id === view.projectId : p.workspaces.some((w) => w.id === ws?.id)))?.name);
+  const change = useChangeWords();
   const empty =
     view.kind === 'draft' ? (
       projectName ? (
-        <Empty icon="eye" title={`Ask about ${projectName}`} detail="Questions only: your agent reads the main folder and changes nothing there. Ask for a change and this chat becomes a worktree." />
+        <Empty icon="eye" title={`Ask about ${projectName}`} detail={`Questions only: your agent reads the main folder and changes nothing there. ${change}`} />
       ) : (
         <Empty icon="chat" title="A new chat with your agent" detail="Nothing is created until you send your first message." />
       )
     ) : ws?.askOnly ? (
-      <Empty icon="eye" title={`Ask about ${projectName ?? 'this project'}`} detail="Your agent reads the main folder and answers; it won’t change anything here. Ask for a change and this chat becomes a worktree." action={<Starters />} />
+      <Empty icon="eye" title={`Ask about ${projectName ?? 'this project'}`} detail={`Your agent reads the main folder and answers; it won’t change anything here. ${change}`} action={<Starters />} />
     ) : view.kind === 'draft_worktree' ? (
       <Empty icon="branch" title="A new worktree" detail="Describe the task below. Beluga makes a branch and a folder for it from the branch you pick, and your agent starts right away." />
     ) : view.kind === 'assistant' ? (

@@ -565,11 +565,21 @@ Then protect \`/api/payments\`.",
           {
             "args": [
               "q2",
+              "Which checks?",
+              "(Skipped: the user chose not to answer this question. Use your best judgment for it, and say what you assumed.)",
+            ],
+            "label": "Skip",
+            "method": "questions.pick",
+            "tone": "danger",
+          },
+          {
+            "args": [
+              "q2",
               {
                 "kind": "skip",
               },
             ],
-            "label": "Skip",
+            "label": "Skip all",
             "method": "questions.answer",
             "tone": "danger",
           },
@@ -577,22 +587,15 @@ Then protect \`/api/payments\`.",
         "answer": {
           "args": [
             "q2",
-            {
-              "answers": {
-                "Which browsers?": "Chrome",
-                "Which checks?": "",
-              },
-              "kind": "answers",
-            },
+            "Which checks?",
+            "",
           ],
           "join": ", ",
-          "label": "Send",
-          "method": "questions.answer",
+          "label": "Next",
+          "method": "questions.pick",
           "picks": true,
           "slot": [
-            1,
-            "answers",
-            "Which checks?",
+            2,
           ],
           "text": true,
         },
@@ -606,6 +609,114 @@ Then protect \`/api/payments\`.",
         ],
         "freeText": true,
         "from": "your Claude",
+        "group": {
+          "of": 2,
+          "steps": [
+            {
+              "actions": [
+                {
+                  "args": [
+                    "q2",
+                    "Which browsers?",
+                    "(Skipped: the user chose not to answer this question. Use your best judgment for it, and say what you assumed.)",
+                  ],
+                  "label": "Skip",
+                  "method": "questions.pick",
+                  "tone": "danger",
+                },
+                {
+                  "args": [
+                    "q2",
+                    {
+                      "kind": "skip",
+                    },
+                  ],
+                  "label": "Skip all",
+                  "method": "questions.answer",
+                  "tone": "danger",
+                },
+              ],
+              "answer": {
+                "args": [
+                  "q2",
+                  "Which browsers?",
+                  "",
+                ],
+                "join": ", ",
+                "label": "Next",
+                "method": "questions.pick",
+                "picks": true,
+                "slot": [
+                  2,
+                ],
+                "text": true,
+              },
+              "choices": [
+                {
+                  "label": "Chrome",
+                },
+              ],
+              "detail": "Which checks?",
+              "freeText": true,
+              "multi": false,
+              "picked": [
+                "Chrome",
+              ],
+              "title": "Which browsers?",
+            },
+            {
+              "actions": [
+                {
+                  "args": [
+                    "q2",
+                    "Which checks?",
+                    "(Skipped: the user chose not to answer this question. Use your best judgment for it, and say what you assumed.)",
+                  ],
+                  "label": "Skip",
+                  "method": "questions.pick",
+                  "tone": "danger",
+                },
+                {
+                  "args": [
+                    "q2",
+                    {
+                      "kind": "skip",
+                    },
+                  ],
+                  "label": "Skip all",
+                  "method": "questions.answer",
+                  "tone": "danger",
+                },
+              ],
+              "answer": {
+                "args": [
+                  "q2",
+                  "Which checks?",
+                  "",
+                ],
+                "join": ", ",
+                "label": "Next",
+                "method": "questions.pick",
+                "picks": true,
+                "slot": [
+                  2,
+                ],
+                "text": true,
+              },
+              "choices": [
+                {
+                  "label": "Lint",
+                },
+                {
+                  "label": "Types",
+                },
+              ],
+              "freeText": true,
+              "multi": true,
+              "title": "Which checks?",
+            },
+          ],
+        },
         "id": "question:q2",
         "kind": "question",
         "multi": true,
@@ -1250,11 +1361,21 @@ Pull request #53",
           {
             "args": [
               "q2",
+              "Which checks?",
+              "(Skipped: the user chose not to answer this question. Use your best judgment for it, and say what you assumed.)",
+            ],
+            "label": "Skip",
+            "method": "questions.pick",
+            "tone": "danger",
+          },
+          {
+            "args": [
+              "q2",
               {
                 "kind": "skip",
               },
             ],
-            "label": "Skip",
+            "label": "Skip all",
             "method": "questions.answer",
             "tone": "danger",
           },
@@ -1262,22 +1383,15 @@ Pull request #53",
         "answer": {
           "args": [
             "q2",
-            {
-              "answers": {
-                "Which browsers?": "Chrome",
-                "Which checks?": "",
-              },
-              "kind": "answers",
-            },
+            "Which checks?",
+            "",
           ],
           "join": ", ",
-          "label": "Send",
-          "method": "questions.answer",
+          "label": "Next",
+          "method": "questions.pick",
           "picks": true,
           "slot": [
-            1,
-            "answers",
-            "Which checks?",
+            2,
           ],
           "text": true,
         },
@@ -1291,6 +1405,114 @@ Pull request #53",
         ],
         "freeText": true,
         "from": "your Claude",
+        "group": {
+          "of": 2,
+          "steps": [
+            {
+              "actions": [
+                {
+                  "args": [
+                    "q2",
+                    "Which browsers?",
+                    "(Skipped: the user chose not to answer this question. Use your best judgment for it, and say what you assumed.)",
+                  ],
+                  "label": "Skip",
+                  "method": "questions.pick",
+                  "tone": "danger",
+                },
+                {
+                  "args": [
+                    "q2",
+                    {
+                      "kind": "skip",
+                    },
+                  ],
+                  "label": "Skip all",
+                  "method": "questions.answer",
+                  "tone": "danger",
+                },
+              ],
+              "answer": {
+                "args": [
+                  "q2",
+                  "Which browsers?",
+                  "",
+                ],
+                "join": ", ",
+                "label": "Next",
+                "method": "questions.pick",
+                "picks": true,
+                "slot": [
+                  2,
+                ],
+                "text": true,
+              },
+              "choices": [
+                {
+                  "label": "Chrome",
+                },
+              ],
+              "detail": "Which checks?",
+              "freeText": true,
+              "multi": false,
+              "picked": [
+                "Chrome",
+              ],
+              "title": "Which browsers?",
+            },
+            {
+              "actions": [
+                {
+                  "args": [
+                    "q2",
+                    "Which checks?",
+                    "(Skipped: the user chose not to answer this question. Use your best judgment for it, and say what you assumed.)",
+                  ],
+                  "label": "Skip",
+                  "method": "questions.pick",
+                  "tone": "danger",
+                },
+                {
+                  "args": [
+                    "q2",
+                    {
+                      "kind": "skip",
+                    },
+                  ],
+                  "label": "Skip all",
+                  "method": "questions.answer",
+                  "tone": "danger",
+                },
+              ],
+              "answer": {
+                "args": [
+                  "q2",
+                  "Which checks?",
+                  "",
+                ],
+                "join": ", ",
+                "label": "Next",
+                "method": "questions.pick",
+                "picks": true,
+                "slot": [
+                  2,
+                ],
+                "text": true,
+              },
+              "choices": [
+                {
+                  "label": "Lint",
+                },
+                {
+                  "label": "Types",
+                },
+              ],
+              "freeText": true,
+              "multi": true,
+              "title": "Which checks?",
+            },
+          ],
+        },
         "id": "question:q2",
         "kind": "question",
         "multi": true,

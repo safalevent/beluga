@@ -47,7 +47,10 @@ describe('an image\'s chip carries the end of its name', () => {
     expect(nameTail('/Users/me/shot.jpeg')).toBe('shot');
     expect(nameTail('0123456789.png')).toBe('0123456789');
     // Short: the brackets, the number and a figure space (it never breaks) pay for the chip's icon and padding.
-    expect(ref).toBe('[1\u2007…42525-fpxw]');
+    // A word joiner between each character keeps the line from breaking inside it (after "…" or "-").
+    expect(ref).toBe(`[1\u2007${[...'…42525-fpxw'].join('\u2060')}]`);
+    expect(referencedImages(`a ${ref} b`)).toEqual([1]);
+    expect(plainRefs(`a ${ref} b`)).toBe('a [image 1] b');
     expect(boxRef(3)).toBe('[image 3]');
   });
 

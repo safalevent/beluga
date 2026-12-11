@@ -61,7 +61,6 @@ function world(end: (prompt: string) => TurnEnd = () => ({ kind: 'done', text: '
       return { delivery: 'started' };
     },
     deliverTo: () => false,
-    permissionRank: () => 0,
     agentIn: () => ({ runtime: 'claude', label: 'Claude' }),
     terminalDriving: () => false,
     load: () => undefined,

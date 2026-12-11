@@ -2,7 +2,7 @@ import { useEffect, useState, useSyncExternalStore } from 'react';
 import type { NeedsYou, OutputView, Topic } from './link/protocol';
 import { kv } from './kv';
 import type { ComputerLinkState } from './link/computers';
-import { mergeNeeds } from './link/needs';
+import { type ShownNeed, mergeNeeds } from './link/needs';
 import type { ComputerWords } from './computer-words';
 import { useOn } from './scope';
 import { type CachedView, type FileState, type LinkState, type OutboxItem, store, type Toast } from './store';
@@ -65,7 +65,7 @@ export function useComputer(id: string | undefined): ComputerLinkState | undefin
  * followed on its own link while this is shown, its items say which computer, and answering one
  * goes back to it.
  */
-export function useAllNeeds(mac: readonly NeedsYou[] | undefined): NeedsYou[] {
+export function useAllNeeds(mac: readonly NeedsYou[] | undefined): ShownNeed[] {
   const computers = useComputers();
   const ids = computers.map((c) => c.computer.id).join(',');
   useEffect(() => {
@@ -82,12 +82,12 @@ export function useAllNeeds(mac: readonly NeedsYou[] | undefined): NeedsYou[] {
 }
 
 /** Needs-you items minus the ones you've just answered (until the Mac drops them). */
-export function useVisibleNeeds(items: readonly NeedsYou[] | undefined): NeedsYou[] {
+export function useVisibleNeeds(items: readonly NeedsYou[] | undefined): ShownNeed[] {
   useSyncExternalStore(
     (fn) => store.subscribe('hidden', fn),
     () => store.snapshot('hidden', () => ({})),
   );
-  return (items ?? []).filter((n) => !store.isHidden(n));
+  return (items ?? []).filter((n) => !store.isHidden(n)).map((n) => store.shownNeed(n));
 }
 
 export function useFile(ref: string | undefined, variant: 'thumb' | 'full' | 'text'): FileState | undefined {

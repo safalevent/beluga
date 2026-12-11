@@ -1,4 +1,4 @@
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { mkdir, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -21,7 +21,33 @@ export function writeJson(file: string, value: unknown): void {
   mkdirSync(path.dirname(file), { recursive: true });
   const tmp = `${file}.${process.pid}.tmp`;
   writeFileSync(tmp, `${JSON.stringify(value, null, 2)}\n`, { mode: 0o600 });
-  renameSync(tmp, file);
+  try {
+    replaceFileSync(tmp, file);
+  } catch (err) {
+    rmSync(tmp, { force: true });
+    throw err;
+  }
+}
+
+/** Windows refuses to replace a file for a moment while another process reads it (Defender, the indexer, another reader). */
+const HELD = new Set(['EPERM', 'EACCES', 'EBUSY']);
+const REPLACE_WAITS_MS = [20, 50, 100, 200, 400, 800];
+const pause = (ms: number): void => void Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+
+/**
+ * Put `from` in place of `to`. On Windows, a held file is tried again a few times (as graceful-fs
+ * does): without this, a save (an archive's `archived: true`) could be lost and come back on restart.
+ */
+export function replaceFileSync(from: string, to: string, { platform = process.platform, move = renameSync, wait = pause }: { platform?: NodeJS.Platform; move?: (a: string, b: string) => void; wait?: (ms: number) => void } = {}): void {
+  for (const ms of platform === 'win32' ? REPLACE_WAITS_MS : []) {
+    try {
+      return move(from, to);
+    } catch (err) {
+      if (!HELD.has((err as NodeJS.ErrnoException).code ?? '')) throw err;
+      wait(ms);
+    }
+  }
+  move(from, to);
 }
 
 /** Small JSON-file persistence for projects, workspaces and per-workspace chat history. */
@@ -76,7 +102,7 @@ export class WorkspaceStore {
     const tmp = `${file}.${process.pid}.${++asyncWrites}.tmp`;
     await writeFile(tmp, `${JSON.stringify(items, null, 2)}\n`, { mode: 0o600 });
     if (!current()) return void (await rm(tmp, { force: true }));
-    renameSync(tmp, file);
+    replaceFileSync(tmp, file);
   }
 }
 

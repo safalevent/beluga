@@ -1,15 +1,16 @@
 import { useRef, useState } from 'react';
 import type { PendingQuestion } from '@beluga/core/collab-store.js';
 import { isDecisionQid } from '@beluga/core/plans/decisions.js';
+import { chosenOf } from '@beluga/shared/question-group.js';
 import { answerTyped, currentQuestion } from '@beluga/ui/collab-actions.js';
 import { Markdown } from '../chat/Markdown.js';
 import { MentionHighlighter } from '../chat/MentionHighlighter.js';
+import { GivenAnswer, QuestionHeadActions, SendGroup, useAskAt } from '../chat/QuestionGroup.js';
 import { useAttachments } from '../chat/use-attachments.js';
 import { Icon } from '../components/Icon.js';
 import { Button, cx } from '../components/ui.js';
 import { useActions } from '../lib/actions.js';
 import { toast, useApi, useBeluga } from '../lib/beluga.js';
-import { chosenOf } from './plan-ask-model.js';
 import a from '../chat/attention.module.css';
 import c from '../chat/composer.module.css';
 import s from './plan-ask.module.css';
@@ -22,7 +23,7 @@ import s from './plan-ask.module.css';
  */
 export function PlanAsk({ q }: { q: PendingQuestion }) {
   const actions = useActions();
-  const { client } = useBeluga();
+  const { client, ui } = useBeluga();
   const api = useApi();
   const [own, setOwnState] = useState('');
   const words = useRef('');
@@ -41,25 +42,35 @@ export function PlanAsk({ q }: { q: PendingQuestion }) {
     },
     finderDrops: false,
   });
-  const current = currentQuestion(q);
+  const at = useAskAt(q.qid);
+  const current = currentQuestion(q, at);
   if (!current) return null;
   const decision = isDecisionQid(q.qid);
-  const chosen = chosenOf(q, current.question);
-  const total = q.question.kind === 'question' ? q.question.questions.length : 1;
-  const index = q.question.kind === 'question' ? q.question.questions.indexOf(current) : 0;
+  const chosen = chosenOf(q.picked, current);
+  const answered = q.picked[current.question] !== undefined;
+  // The question you went back to has its new answer: on to where the group stands.
+  const sendTyped = (text: string): void => {
+    answerTyped(client, q, text, at);
+    ui.patch({ askAt: undefined });
+  };
+  const edit = (answer: string): void =>
+    void att.restore(answer).then((text) => {
+      setOwn([text, words.current.trim()].filter(Boolean).join('\n'));
+      box.current?.focus();
+    });
   const write = (): void => {
     // A long paste still being kept as a file (BLG-988): this goes once it is.
     if (att.whenSaved(write)) return;
     const { text, images, shown, putBack } = att.take(own.trim());
     if (!text) return;
     setOwn('');
-    if (!images.length) return answerTyped(client, q, text);
+    if (!images.length) return sendTyped(text);
     // An image still being saved is waited for (it showed in the box at once), as the composer does.
     att
       .saved(images)
       .then((real) => api.attachments.expand(text, q.channel, [...real], [...shown]))
       .then(
-        (expanded) => answerTyped(client, q, expanded),
+        sendTyped,
         (err: unknown) => {
           setOwn(own);
           putBack();
@@ -73,17 +84,7 @@ export function PlanAsk({ q }: { q: PendingQuestion }) {
       <div className={a.head}>
         <Icon name={decision ? 'hand' : 'claude'} size={13} className={a.claude} />
         <span className={a.title}>{current.header || (decision ? 'Your call' : 'Your agent asks')}</span>
-        {total > 1 ? (
-          <span className={a.more}>
-            {index + 1} of {total}
-          </span>
-        ) : null}
-        {/* A decision of yours waits until you answer it; Claude's question can be skipped. */}
-        {decision ? null : (
-          <Button size="small" variant="quiet" onClick={() => actions.run({ type: 'answer', qid: q.qid, pick: 'skip' })}>
-            Skip
-          </Button>
-        )}
+        <QuestionHeadActions q={q} at={at} />
       </div>
       <div className={cx(a.question, s.question, 'selectable')}>
         <Markdown text={current.question} />
@@ -111,6 +112,7 @@ export function PlanAsk({ q }: { q: PendingQuestion }) {
           })}
         </div>
       ) : null}
+      <GivenAnswer q={q} question={current} onEdit={edit} />
       {att.waiting}
       <form
         className={s.own}
@@ -144,12 +146,13 @@ export function PlanAsk({ q }: { q: PendingQuestion }) {
           <Button size="small" variant="primary" type="submit">
             Answer
           </Button>
-        ) : current.multiSelect ? (
+        ) : current.multiSelect && !answered ? (
           <Button size="small" variant="primary" disabled={!chosen.size} onClick={() => actions.run({ type: 'answer', qid: q.qid, pick: 'done', question: current.question })}>
             Done{chosen.size ? ` (${chosen.size})` : ''}
           </Button>
         ) : null}
       </form>
+      <SendGroup q={q} />
       {decision ? <div className={a.hint}>Your answer goes on the task, and the plan carries on with what waited on it.</div> : null}
     </div>
   );

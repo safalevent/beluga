@@ -77,7 +77,7 @@ export interface PlanTask {
   readonly touches?: readonly string[];
   /** Who works on it: your Claude (the default) or you. */
   readonly assignee?: 'claude' | 'me';
-  /** The project it runs in (its id), when not the plan's own (BLG-1183): a plan across several projects. */
+  /** The project (repo) it runs in, by id. Only a draft's task may have none yet: the plan can't be approved until each has one. */
   readonly project?: string;
   /** Yours (assignee "me"): what you're asked when it's ready, in the plan's conversation (see decisions.ts). */
   readonly decision?: PlanDecision;
@@ -193,6 +193,8 @@ export interface MilestoneRun {
    * agent starts from the branch its agent there left (its work so far), not from the plan's.
    */
   readonly resumeFrom?: string;
+  /** The same, for each repo the milestone was at work in (by project id). */
+  readonly resumeIn?: Readonly<Record<string, string>>;
 }
 
 /** Where a plan went, or came from, when it moved between your computers (BLG-806). */
@@ -217,23 +219,41 @@ export interface MilestoneAgent {
   readonly at: number;
   /** Plan task ids handed to it so far (more come when a check adds fix tasks). */
   readonly tasks: readonly string[];
-  /** Its worktrees in the plan's other projects (BLG-1184): the same agent works in them too. */
+  /** Its worktrees in the milestone's other repos (BLG-1184): the same agent works in them too. */
   readonly along?: readonly MilestoneAlong[];
 }
 
-/** A milestone's worktree in another project of the plan (BLG-1184). */
+/** A milestone's worktree in another repo than its agent's own one (BLG-1184). */
 export interface MilestoneAlong {
   readonly project: string;
   readonly worktree: string;
   readonly branch?: string;
 }
 
-/** How the plan's work stands in one of its projects (BLG-1184): its pull request there, and whether it reached main. */
+/** How the plan's work stands in one of its repos (BLG-1184): each repo has its own pull request, merge of main and way into main. */
 export interface PlanAlong {
+  /** The pull request of the plan's branch into main there, as last seen. */
   readonly pr?: PlanPr;
+  /** The plan's work reached main there. */
   readonly shipped?: PlanShipped;
-  /** Its earlier rounds' pull requests in that project (merged already): finding one again ships nothing. */
+  /**
+   * Its earlier rounds' pull requests there (merged already): work merged into the plan's branch after
+   * it reached main goes in a new one, and finding one of these again ships none of it.
+   */
   readonly shippedBefore?: readonly number[];
+  /** Main being merged into the plan's branch there (its PR conflicted with main), or stopped at a conflict for the agent to fix. */
+  readonly mainMerge?: PlanMainMerge;
+  /** The plan's branch pushed to an origin that isn't GitHub (cnb.cool, GitLab…), and where its merge request is opened. */
+  readonly published?: PlanPublished;
+  /** The project's own last step ran there (beluga.json "planDone"), and nothing was merged into the branch there since. */
+  readonly lastStepAt?: number;
+}
+
+/** The plan's branch as last pushed to an origin that isn't GitHub. */
+export interface PlanPublished {
+  readonly at: number;
+  /** Where its merge request is opened: the page the host named while it was pushed, else a well-known host's, else the repository's. */
+  readonly url?: string;
 }
 
 /** A task that builds on several unmerged tasks: their branches are being combined into its start. */
@@ -289,6 +309,8 @@ export interface PlanMerge {
   readonly conflict?: {
     readonly at: number;
     readonly dir: string;
+    /** The repo it's in (none: from before this was kept). */
+    readonly project?: string;
     /** The branch that conflicted, and its task's key. */
     readonly merging: string;
     readonly key?: string;
@@ -314,6 +336,8 @@ export interface TaskWatch {
   readonly wokeAt?: number;
   /** It stalled again soon after a wake: it waits for you (Resume, or Open Chat). */
   readonly needsYou?: boolean;
+  /** It stopped on the answer to its own question (often "Not now"): it waits for you from the first stop, never woken (see watchdog.ts). */
+  readonly answered?: boolean;
   /** What it said last when it came to wait for you (often what it needs from you), clipped. */
   readonly said?: string;
   /** The one line it's shown with: “KLD-36 stopped, woke it at 11:13”. */
@@ -336,7 +360,7 @@ export interface PlanShipped {
  * `gate`: Claude was asked to check a milestone, `checked`: its check passed (`failed`: it didn't);
  * `merged`: a milestone's work went into the plan's branch; `autonomy`: the run mode changed.
  */
-export type PlanEventKind = 'created' | 'drafted' | 'approved' | 'changed' | 'started' | 'finished' | 'gate' | 'checked' | 'merged' | 'passed' | 'failed' | 'autonomy' | 'paused' | 'resumed' | 'done' | 'note' | 'problem' | 'ran';
+export type PlanEventKind = 'created' | 'drafted' | 'approved' | 'changed' | 'started' | 'finished' | 'gate' | 'checked' | 'merged' | 'passed' | 'failed' | 'autonomy' | 'paused' | 'resumed' | 'done' | 'closed' | 'note' | 'problem' | 'ran';
 
 /** 'ran': the project's own last step ran (beluga.json "planDone"). */
 export interface PlanEvent {
@@ -351,9 +375,17 @@ export type PlanStatus = 'draft' | 'active' | 'done';
 
 export interface Plan {
   readonly id: string;
-  readonly projectId: string;
-  /** The conversation it's planned and run from (`ws:<id>`): its head Claude. */
+  /** The conversation it belongs to, planned and run from there (`ws:<id>`): its head Claude. */
   readonly home: string;
+  /**
+   * The project its conversation is in (none: a chat in no project): what a task that names no
+   * project is given. A suggestion only: the plan's repos are the repos of its tasks (planProjects).
+   */
+  readonly defaultProject?: string;
+  /** Kept the way this Beluga keeps it, each repo's state in `along` (see legacy.ts for how older ones did). */
+  readonly perRepo?: true;
+  /** The board its tasks and epics are on, chosen when it's first approved: they stay together there when it gains a repo. */
+  readonly board?: string;
   readonly status: PlanStatus;
   /** What was approved (its tasks are on the board). */
   readonly body?: PlanBody;
@@ -389,21 +421,10 @@ export interface Plan {
   readonly branch?: string;
   /** Passed milestones being merged into the branch (by milestone id). */
   readonly merging?: Readonly<Record<string, PlanMerge>>;
-  /** Main being merged into the plan's branch (its PR conflicted with main), or stopped at a conflict for Claude to fix. */
-  readonly mainMerge?: PlanMainMerge;
-  /** The branch's pull request into main, as last seen. */
-  readonly pr?: PlanPr;
+  /** It's in main, in every one of its repos. */
   readonly shipped?: PlanShipped;
-  /**
-   * A plan across projects (BLG-1184): each project's pull request and shipping, by project id (its
-   * own project too, until every one is in main; then `shipped` is set).
-   */
+  /** How its work stands in each of its repos, by project id. */
   readonly along?: Readonly<Record<string, PlanAlong>>;
-  /**
-   * The pull requests of its earlier rounds to main (merged already): work merged into its branch
-   * after it reached main goes in a new one, and finding one of these again ships none of it.
-   */
-  readonly shippedBefore?: readonly number[];
   /** Plans that ran before they had a branch were caught up once (passed milestones merged into one). */
   readonly caughtUp?: boolean;
   /** Its shape on the board: an epic for the plan, one under it per milestone (see epics.ts). */
@@ -421,6 +442,9 @@ export interface Plan {
   readonly updatedAt: number;
   readonly approvedAt?: number;
   readonly doneAt?: number;
+  /** Closed in its chat (`plan_close`, or Close on a screen): kept, read-only, never run again. Its chat can open a new one. */
+  readonly closedAt?: number;
+  readonly closedBy?: Actor;
 }
 
 /**
@@ -504,8 +528,11 @@ export function reducePlans(state: PlansSlice, action: PlansAction): PlansSlice 
 
 export const planById = (state: PlansState, id: string): Plan | undefined => state.plans.find((p) => p.id === id);
 
-/** The plan a conversation is the home of (the newest, when several were). A plan that moved away has no home here any more. */
-export const planForHome = (state: PlansState, channel: string): Plan | undefined => [...state.plans].reverse().find((p) => p.home === channel && !p.movedTo);
+/** The plan a conversation is the home of now (the newest that isn't closed). A plan that moved away has no home here any more. */
+export const planForHome = (state: PlansState, channel: string): Plan | undefined => [...state.plans].reverse().find((p) => p.home === channel && !p.closedAt && !p.movedTo);
+
+/** Every plan a conversation was the home of, closed ones too: newest first. */
+export const plansOfHome = (state: PlansState, channel: string): readonly Plan[] => state.plans.filter((p) => p.home === channel).reverse().sort((a, b) => b.createdAt - a.createdAt);
 
 /** The plans that run here (one that moved to another computer is only its record). */
 export const plansHere = (state: PlansState): readonly Plan[] => state.plans.filter((p) => !p.movedTo);
@@ -704,8 +731,48 @@ export function taskSignature(t: PlanTask): string {
 
 export const isEmptyDiff = (d: PlanDiff): boolean => !d.added.length && !d.changed.length && !d.removed.length && !d.milestones;
 
-/** The projects a plan's work runs in (BLG-1184): its own first, then each other one its tasks name. */
-export function planProjects(plan: Pick<Plan, 'projectId' | 'body'>): string[] {
-  const others = allTasks(plan.body).flatMap((t) => (t.task.project && t.task.project !== plan.projectId ? [t.task.project] : []));
-  return [plan.projectId, ...[...new Set(others)].sort()];
+/** The tasks a worktree is made for: not yours (a decision), unless the plan has nothing else. */
+const workOf = (body: PlanBody | undefined): readonly PlanTask[] => {
+  const all = allTasks(body).map((t) => t.task);
+  const work = all.filter((t) => t.assignee !== 'me');
+  return work.length ? work : all;
+};
+
+const unique = (ids: ReadonlyArray<string | undefined>): string[] => [...new Set(ids.filter((x): x is string => Boolean(x)))];
+
+/**
+ * A plan's repos (project ids): the repos its approved tasks run in, in the plan's order, and any
+ * other its work was merged in already. None is the plan's main one.
+ */
+export const planProjects = (plan: Pick<Plan, 'body' | 'along'>): string[] => unique([...workOf(plan.body).map((t) => t.project), ...Object.keys(plan.along ?? {})]);
+
+/** Every project a plan has to do with, for lists and scopes: the one its chat is in, and those its tasks name (a draft's too). */
+export const planPlaces = (plan: Pick<Plan, 'body' | 'draft' | 'along' | 'defaultProject'>): string[] =>
+  unique([plan.defaultProject, ...planProjects(plan), ...[...allTasks(plan.draft), ...allTasks(plan.body)].map((t) => t.task.project)]);
+
+/** The project whose default subscription a plan-wide agent pick starts from: the one it has to do with, none when there are several. */
+export function planSubscriptionProject(plan: Pick<Plan, 'body' | 'draft' | 'along' | 'defaultProject'> | undefined): string | undefined {
+  const projects = plan ? planPlaces(plan) : [];
+  return projects.length === 1 ? projects[0] : undefined;
+}
+
+/**
+ * One project to file something under that is the whole plan's and no repo's (its epics, a
+ * conversation that reviews it): its chat's when the plan works there, else the first it works in.
+ */
+export function filedUnder(plan: Pick<Plan, 'body' | 'draft' | 'along' | 'defaultProject'>): string | undefined {
+  const repos = planProjects(plan);
+  return plan.defaultProject && (!repos.length || repos.includes(plan.defaultProject)) ? plan.defaultProject : (repos[0] ?? planPlaces(plan)[0]);
+}
+
+/** A body's tasks with no repo yet: the plan can't be approved until there are none. */
+export const tasksWithoutProject = (body: PlanBody | undefined): readonly PlanTask[] => allTasks(body).flatMap(({ task }) => (task.project ? [] : [task]));
+
+/** A plan's pull requests, one per repo that has one. */
+export const planPrs = (plan: Pick<Plan, 'along'>): ReadonlyArray<{ readonly project: string; readonly pr: PlanPr }> => Object.entries(plan.along ?? {}).flatMap(([project, a]) => (a.pr ? [{ project, pr: a.pr }] : []));
+
+/** A merge of main into the plan's branch under way in one of its repos (one stopped at a conflict first). */
+export function planMainMerge(plan: Pick<Plan, 'along'>): { readonly project: string; readonly merge: PlanMainMerge } | undefined {
+  const all = Object.entries(plan.along ?? {}).flatMap(([project, a]) => (a.mainMerge ? [{ project, merge: a.mainMerge }] : []));
+  return all.find((m) => m.merge.conflict?.stuck) ?? all.find((m) => m.merge.conflict) ?? all[0];
 }

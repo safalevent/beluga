@@ -204,6 +204,13 @@ describe('leaving a project out', () => {
     expect(projectOfFolder(projects, '/Users/k/.beluga/workspaces/app-1/fix-login')).toBe('/code/app');
     expect(projectOfFolder(projects, '/code/app-admin')).toBe('/code/app-admin');
     expect(projectOfFolder(projects, '/elsewhere')).toBeUndefined();
+    // On Windows, whatever slashes and letter case a path comes with.
+    const windows = [{ root: 'C:\\code\\app', workspaces: [{ path: 'C:\\Users\\k\\.beluga\\workspaces\\app-1\\fix' }] }, { root: 'C:\\code\\app-admin', workspaces: [] }];
+    expect(projectOfFolder(windows, 'C:\\code\\app\\src')).toBe('C:\\code\\app');
+    expect(projectOfFolder(windows, 'c:/code/app/src')).toBe('C:\\code\\app');
+    expect(projectOfFolder(windows, 'C:\\Users\\k\\.beluga\\workspaces\\app-1\\fix\\src')).toBe('C:\\code\\app');
+    expect(projectOfFolder(windows, 'C:\\code\\app-admin')).toBe('C:\\code\\app-admin');
+    expect(projectOfFolder(projects, '/code/app\\x')).toBeUndefined();
   });
 
   it('keeps the list as you change it, and keeps it when the level changes', () => {

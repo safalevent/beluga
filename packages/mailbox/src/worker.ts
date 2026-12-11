@@ -1,15 +1,31 @@
 import { DurableObject } from 'cloudflare:workers';
 import { MAIL_TTL_MS, type MailItem, type MailStore, handleMailbox } from '../../../src/net/mailbox/handler.js';
+import { handleIce } from '../../../src/net/mailbox/ice.js';
 
 /**
  * Beluga's mailbox on Cloudflare: one Durable Object per mailbox (by the owner's peer id), its mail
  * in that object's SQLite. Everything the requests mean is in src/net/mailbox/handler.ts; this only
  * stores rows and wakes once a day to drop mail older than 7 days.
+ *
+ * It also hands out short-lived TURN credentials for calls (`/v1/ice`, src/net/mailbox/ice.ts,
+ * BLG-1232). The TURN key is a secret of this Worker (see README.md), never in the repo.
  */
 
 interface Env {
   readonly BOX: DurableObjectNamespace<Mailbox>;
+  /** Cloudflare Realtime TURN key (Worker secrets): without them `/v1/ice` says there's no relay. */
+  readonly TURN_KEY_ID?: string;
+  readonly TURN_KEY_API_TOKEN?: string;
+  /** How often one Beluga (or one address) may ask for TURN credentials (wrangler.toml). */
+  readonly ICE_LIMIT?: RateLimit;
+  readonly ICE_IP_LIMIT?: RateLimit;
 }
+
+interface RateLimit {
+  limit(o: { key: string }): Promise<{ success: boolean }>;
+}
+
+const allowed = (limiter: RateLimit | undefined) => (limiter ? async (key: string) => (await limiter.limit({ key })).success : undefined);
 
 const DAY_MS = 86_400_000;
 
@@ -68,6 +84,16 @@ export default {
     const url = new URL(req.url);
     const parts = url.pathname.split('/');
     if (url.pathname === '/' || url.pathname === '/v1/health') return new Response('Beluga mailbox: sealed frames for friends who are offline. Nothing here is readable but by its recipient.\n');
+    if (url.pathname === '/v1/ice') {
+      const allow = allowed(env.ICE_LIMIT);
+      const allowAddress = allowed(env.ICE_IP_LIMIT);
+      return handleIce(req, {
+        ...(env.TURN_KEY_ID ? { keyId: env.TURN_KEY_ID } : {}),
+        ...(env.TURN_KEY_API_TOKEN ? { token: env.TURN_KEY_API_TOKEN } : {}),
+        ...(allow ? { allow } : {}),
+        ...(allowAddress ? { allowAddress } : {}),
+      });
+    }
     if (parts[1] !== 'v1' || parts[2] !== 'mail' || !/^[\w-]{32}$/.test(parts[3] ?? '')) return new Response('Not found', { status: 404 });
     return env.BOX.get(env.BOX.idFromName(parts[3]!)).fetch(req);
   },

@@ -32,7 +32,7 @@ export interface Mac {
   close(): Promise<void>;
 }
 
-export async function mac(net: Crowd, name: string, opts: { workspaces?: WorkspaceManager } = {}): Promise<Mac> {
+export async function mac(net: Crowd, name: string, opts: { workspaces?: WorkspaceManager; downloadDir?: string } = {}): Promise<Mac> {
   const person = await net.add(name);
   const root = realpathSync(mkdtempSync(path.join(os.tmpdir(), `beluga-fs-${name}-`)));
   const shares = new ShareService([]);
@@ -49,7 +49,7 @@ export async function mac(net: Crowd, name: string, opts: { workspaces?: Workspa
       return `echo: ${input.prompt.slice(-200)}`;
     },
   };
-  const session = new Session({ client, store, shares, agentCwd: root, requestTimeoutMs: 3000, copy: async () => undefined, zoom: async () => ({ ok: true, message: '' }), ...(opts.workspaces ? { workspaces: opts.workspaces } : {}), createAgent: () => agent });
+  const session = new Session({ client, store, shares, agentCwd: root, requestTimeoutMs: 3000, copy: async () => undefined, zoom: async () => ({ ok: true, message: '' }), ...(opts.workspaces ? { workspaces: opts.workspaces } : {}), ...(opts.downloadDir ? { downloadDir: opts.downloadDir } : {}), createAgent: () => agent });
   session.start();
   if (opts.workspaces) await session.workspaces?.refresh();
   // Network summaries reach the store as the daemon's network service does it.

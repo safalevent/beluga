@@ -10,6 +10,7 @@ import { Xterm } from '../views/Xterm.js';
 import { usePrefs } from '../lib/prefs.js';
 import { importedTheme } from '../lib/terminal-look.js';
 import { attachTermLinks } from './term-links.js';
+import { setAgentInput } from '../lib/terminal-selection.js';
 import { type TermAction, type TermKey, termKeyFor, termKeysOf } from '../lib/term-keys.js';
 import { belugaHas, setTerminalChords } from '../lib/shortcuts.js';
 import { chordLabel } from '../lib/shortcuts-model.js';
@@ -265,7 +266,14 @@ export function TermPane({ wsId, termKey, kind, cwd, split, focusOnMount, onSpli
       openImage: (path) => linkOpts.current.openImage(path),
     }));
     refreshLinks.current = links.refresh;
+    // Add to Chat from a terminal goes here: terminal mode has no message box (BLG-1236).
+    const paste = (text: string): void => {
+      t.paste(text);
+      t.focus();
+    };
+    const unpaste = setAgentInput(wsId, paste);
     return () => {
+      unpaste();
       refreshLinks.current = undefined;
       titled.dispose();
       links.dispose();

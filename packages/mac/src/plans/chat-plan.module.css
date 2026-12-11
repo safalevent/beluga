@@ -1,0 +1,53 @@
+/* A chat's Plan tab with no current plan (ChatPlanPanel.tsx): New Plan, then its earlier plans. With one, the tab is the Plan page's stage. */
+.none {
+  height: 100%;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  justify-content: safe center;
+  align-items: center;
+  padding-bottom: 24px;
+}
+.none > :first-child {
+  flex: none;
+  margin: 0;
+}
+.earlier {
+  width: min(360px, calc(100% - 32px));
+  display: flex;
+  flex-direction: column;
+}
+.earlier h4 {
+  margin: 0 8px 4px;
+  color: var(--text-3);
+  font-size: 12px;
+  font-weight: 600;
+}
+.earlier button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  border-radius: var(--radius);
+  color: var(--text-2);
+  text-align: left;
+}
+.earlier button:hover {
+  background: var(--bg-hover);
+  color: var(--text);
+}
+.earlier svg {
+  flex: none;
+}
+.name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.when {
+  flex: none;
+  color: var(--text-3);
+  font-size: 12px;
+}

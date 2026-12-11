@@ -11,7 +11,7 @@ import type { Project, Workspace } from '../src/workspaces/types.js';
 import { NotifySettings } from '../src/shared/settings-schema.js';
 import { combine } from '../src/core/notify.js';
 import { isNeed, isNeedId, isPreviewId, popupNeeds, popupRequests, previewItems, unseenNeeds } from '../packages/mac/src/gateway/popup-model.js';
-import { chosenOf, planAskOf } from '../packages/mac/src/plans/plan-ask-model.js';
+import { planAskOf } from '../packages/mac/src/plans/plan-ask-model.js';
 import { nextWords } from '../packages/mac/src/plans/plans-model.js';
 
 /** BLG-9: the request pop-up also says when your own Claude, or a plan, needs you. */
@@ -151,11 +151,6 @@ describe('answering in the plan’s conversation', () => {
     expect(planAskOf(qs, 'ws:home')?.qid).toBe('decide:p:t');
     expect(planAskOf(qs.slice(0, 1), 'ws:home')?.qid).toBe('q1');
     expect(planAskOf(qs.slice(2), 'ws:home')).toBeUndefined();
-  });
-
-  it('reads a multi-select’s ticks so far', () => {
-    expect([...chosenOf({ picked: { 'Q#multi': 'a\u0000b' } }, 'Q')]).toEqual(['a', 'b']);
-    expect(chosenOf({ picked: {} }, 'Q').size).toBe(0);
   });
 
   it('the plan’s main button asks you to answer what’s yours, and starts only Claude’s', () => {

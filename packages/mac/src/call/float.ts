@@ -35,15 +35,22 @@ async function send(): Promise<void> {
 async function wire(client: SocketClient, engine: CallEngine): Promise<void> {
   if (wired || !inApp()) return;
   wired = true;
-  window.addEventListener('focus', () => {
-    focused = true;
-    hidden = false;
+  const setFocused = (next: boolean): void => {
+    if (next === focused) return;
+    focused = next;
+    if (next) hidden = false;
     void send();
+  };
+  window.addEventListener('focus', () => setFocused(true));
+  window.addEventListener('blur', () => setFocused(false));
+  // A window closed with ⌘W or minimized can't show you a ring: the card shows, even if WebKit never said blur.
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') setFocused(false);
   });
-  window.addEventListener('blur', () => {
-    focused = false;
-    void send();
-  });
+  // The window's own focus, from macOS: the web view's focus events can be late or missing (KLD-64).
+  void import('@tauri-apps/api/window')
+    .then(({ getCurrentWindow }) => getCurrentWindow().onFocusChanged(({ payload }) => setFocused(payload)))
+    .catch(() => undefined);
   const { listen } = await import('@tauri-apps/api/event');
   await listen<{ action: FloatAction; conversation: string }>('call-float-action', ({ payload }) => {
     const { action, conversation } = payload;

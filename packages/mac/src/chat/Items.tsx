@@ -11,6 +11,7 @@ import { Icon } from '../components/Icon.js';
 import { Avatar, Button, Dot, Tip, claudeColor, cx, personColor } from '../components/ui.js';
 import { ActionsContext, ActionsDropdown, type ActionItem } from '../components/SpecMenu.js';
 import { openExternal } from '../lib/system.js';
+import { cantRun, subscriptionViews } from '../lib/subscriptions.js';
 import { type SignInHow, signInChoices } from './sign-in-choices.js';
 import { cancelSteer, sendSteerNow, stopClaude } from '../lib/commands.js';
 import { copyText } from '../lib/copy.js';
@@ -22,9 +23,10 @@ import { countRender } from '../lib/render-count.js';
 import { ImageGrid } from './ChatImages.js';
 import { openLightbox } from './images.js';
 import { agentBadge, agentName, useMyAgentName } from '../lib/agent-words.js';
-import type { AgentRef, ChatOrigin } from '@beluga/protocol.js';
+import { type AgentRef, CLAUDE_AGENT, type ChatOrigin } from '@beluga/protocol.js';
 import { InlineCode } from '../components/views/Inline.js';
 import { agentMark } from '@beluga/shared/agent-marks.js';
+import { hasSubscriptions, subscriptionIn } from '@beluga/shared/subscriptions.js';
 import { brandText } from '../lib/brand.js';
 import { messageItems } from './message-menu.js';
 import { Markdown } from './Markdown.js';
@@ -672,6 +674,7 @@ function LimitResume({ channel, failure, stoppedAt, agent, onContinue }: { chann
             Continue Now
           </Button>
         ) : null}
+        {sentinelRun ? null : <SwitchSubscription channel={channel} agent={agent} now={now} onContinue={onContinue} />}
         <ActionsDropdown items={dontSend} align="start">
           <Button size="small" variant="quiet" title="Keep it from continuing on its own">
             Don’t Send
@@ -697,7 +700,28 @@ function LimitResume({ channel, failure, stoppedAt, agent, onContinue }: { chann
           Send at {when}
         </Button>
       ) : null}
+      {sentinelRun ? null : <SwitchSubscription channel={channel} agent={agent} now={now} onContinue={onContinue} />}
     </div>
+  );
+}
+
+/** Go on with another subscription of yours instead of waiting for the reset: your click, this chat only. */
+function SwitchSubscription({ channel, agent, now, onContinue }: { channel: string; agent: AgentRef | undefined; now: number; onContinue: () => void }) {
+  const { client } = useBeluga();
+  const runtime = agent?.runtime ?? CLAUDE_AGENT.runtime;
+  const prefs = useApp((st) => st.prefs);
+  const states = useApp((st) => st.subscriptionState);
+  const current = useApp((st) => subscriptionIn(st, channel, runtime).id);
+  const others = subscriptionViews({ prefs, subscriptionState: states }, runtime).filter((sub) => sub.id !== current && !cantRun(sub, now));
+  if (!others.length || !hasSubscriptions(runtime)) return null;
+  const go = (id: string): void =>
+    void client.api.subscriptions.pick(channel, runtime, id).then(onContinue, (err: unknown) => toast(client, err instanceof Error ? err.message : String(err), 'error'));
+  return (
+    <ActionsDropdown items={others.map((sub) => ({ label: sub.name, icon: 'person' as const, onSelect: () => go(sub.id) }))} align="start">
+      <Button size="small" variant="quiet" icon="person" title={`Continue here now with another ${agentName(agent)} subscription of yours`}>
+        Switch Subscription
+      </Button>
+    </ActionsDropdown>
   );
 }
 

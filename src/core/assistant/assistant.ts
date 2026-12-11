@@ -1,3 +1,4 @@
+import { familyAtWork } from '../threads/family.js';
 import { randomBytes } from 'node:crypto';
 import { isReportChat } from '../../shared/chat-work.js';
 import { existsSync, mkdirSync, promises as fs, readFileSync, renameSync, writeFileSync } from 'node:fs';
@@ -476,8 +477,11 @@ export class MacAssistant {
       archiveWorktree: async ({ worktree, confirmed }) => {
         if (!this.deps.archiveWorktree) throw new Error('Archiving needs the Beluga app');
         const { ws, project } = this.worktree(worktree);
-        if (!confirmed && busyChannels(this.deps.store.getState().log).has(`ws:${ws.id}`)) {
-          throw new Error(`Claude is still working in "${ws.name}". Archiving stops it: ask the owner first, and call again with confirmed: true only if they say yes.`);
+        const state = this.deps.store.getState();
+        const threads = familyAtWork(state, ws.id);
+        if (!confirmed && (busyChannels(state.log).has(`ws:${ws.id}`) || threads.length)) {
+          const who = [...(busyChannels(state.log).has(`ws:${ws.id}`) ? [`Claude is still working in "${ws.name}".`] : []), ...(threads.length ? [`These threads of "${ws.name}" work or wait for the owner: ${threads.map((w) => `"${w.name}"`).join(', ')}.`] : [])];
+          throw new Error(`${who.join(' ')} Archiving stops that: ask the owner first, and call again with confirmed: true only if they say yes.`);
         }
         if (!(await this.deps.archiveWorktree(ws.id))) throw new Error(`Couldn't archive "${ws.name}" (Beluga showed the owner why); it's back in the sidebar as it was.`);
         return `Archived the worktree "${ws.name}" in ${project}: its branch, conversation and uncommitted work are kept, and it can be restored any time from the project's archived worktrees. Say so in a line, naming it by its name.`;
@@ -583,7 +587,7 @@ export function listWork(store: Store): string {
   const repoName = (id: string): string => state.projects.find((p) => p.id === id)?.name ?? id;
   const shared = Object.keys(state.board.projects).filter((id) => reposOf(state.board, id).length > 1);
   if (shared.length) lines.push('', 'Boards covering several repos:', ...shared.map((id) => `  - "${boardName(state.board, id, (r) => state.projects.find((p) => p.id === r)?.name)}" (keys ${state.board.projects[id]!.prefix}-…): ${reposOf(state.board, id).map(repoName).join(', ')}`));
-  const plans = state.plans.plans.filter((p) => p.status !== 'done' && !p.movedTo);
+  const plans = state.plans.plans.filter((p) => p.status !== 'done' && !p.movedTo && !p.closedAt);
   if (plans.length) lines.push('', 'Plans:', ...plans.slice(0, 20).map((p) => `  - "${planTitle(p)}" · id ${p.id} · ${p.status}${p.paused ? ', paused' : ''}`));
   const running = [...busy].filter((c) => c.startsWith('ws:')).length;
   lines.push('', running ? `${running} conversation${running === 1 ? '' : 's'} with an agent working now.` : 'Nothing is running right now.');

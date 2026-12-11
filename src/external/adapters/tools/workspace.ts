@@ -3,6 +3,7 @@ import { createMacToolDefs } from '../../../agent/mac-tools.js';
 import { createPhoneToolDefs } from '../../../agent/phone-tools.js';
 import type { MacTools, PhoneTools } from '../../../agent/types.js';
 import { isSecretPath } from '../../../core/shares.js';
+import { withFamily } from '../chat-family.js';
 import { ToolRefusal } from '../../domain/decide.js';
 import { STANDALONE_CHATS, reachesProject, type Grant } from '../../domain/grant.js';
 import type { AgentId, ChatControl } from '../../ports/chat-control.js';
@@ -50,7 +51,14 @@ export function workspaceTools(reads: ChatRead, port: WorkspacePort, control: Ch
     // An agent of yours at work there: each stop gets its own card.
     // The owner asked for an Always on a merge and an archive at every level (a remote agent still asks each time, as decide has it).
     const always = wants === 'open' && grant.route === 'local' ? { askProject: true } : {};
-    return { target: `chat:${found.id}`, inScope: has(grant, found.projectId), ...project, ...always, ...(busy ? { mustAsk: true } : {}), detail: `${found.kind === 'chat' ? 'Chat' : 'Worktree'} ${untrusted(found.name, NAME_MAX).text}${busy ? ': an agent works there now, and this stops it.' : '.'}` };
+    const own: Resolved = { target: `chat:${found.id}`, inScope: has(grant, found.projectId), ...project, ...always, ...(busy ? { mustAsk: true } : {}), detail: `${found.kind === 'chat' ? 'Chat' : 'Worktree'} ${untrusted(found.name, NAME_MAX).text}${busy ? ': an agent works there now, and this stops it.' : '.'}` };
+    return merging ? own : withFamily(own, port.family([found.id], wants === 'archived' ? 'restore' : 'archive'), grant);
+  };
+
+  /** A card can wait for minutes, and a chat can start a thread in another project meanwhile. */
+  const stillIn = (now: Resolved): void => {
+    if ('denial' in now) throw new ToolRefusal(now.denial, now.message);
+    if (!now.inScope) throw new ToolRefusal('project_denied', 'This grant does not reach that project.');
   };
 
   const macDefs = createMacToolDefs({} as MacTools); // Only names and schemas: each call makes its own.
@@ -154,7 +162,8 @@ export function workspaceTools(reads: ChatRead, port: WorkspacePort, control: Ch
         const by = agent(grant);
         const pick = pickOf(args);
         // Before the worktree is made, on the agent the task names: a wrong model leaves nothing behind.
-        if (Object.keys(pick).length) await control.checkPick(pick, port.task(String(args.key))?.runtime);
+        const task = port.task(String(args.key));
+        if (Object.keys(pick).length) await control.checkPick(pick, task?.runtime, { project: task?.projectId });
         const { chatId, message, checkedIn, carried } = await port.startTask(String(args.key), by, args.checkinPaths as string[] | undefined, args.localChanges ? { ...(args.from !== undefined ? { from: String(args.from) } : {}) } : undefined, args.then as TaskThen | undefined);
         return saysPending({ chatId, ...(checkedIn ? { checkedIn } : {}), ...(carried ? { carried } : {}), ...(await control.send({ ...pick, by, chatId, message, mode: 'auto' })) });
       },
@@ -183,20 +192,22 @@ export function workspaceTools(reads: ChatRead, port: WorkspacePort, control: Ch
     },
     {
       name: 'archive_worktree',
-      description: 'Archive a worktree or a chat: its conversation, its work not yet committed (in a git project) and a branch with work on it are kept, and restore_worktree brings it back. A branch with nothing on it (no commit or changeset of its own, nothing uncommitted, no pull request) is removed, in git and on the Plastic server, and restore_worktree makes it again where it started. A main folder is never archived. A person is asked, once per project if they choose Always (an agent on this computer, at every level). An agent working there stops.',
+      description: 'Archive a worktree or a chat: its conversation, its work not yet committed (in a git project) and a branch with work on it are kept, and restore_worktree brings it back. A branch with nothing on it (no commit or changeset of its own, nothing uncommitted, no pull request) is removed, in git and on the Plastic server, and restore_worktree makes it again where it started. A main folder is never archived. A person is asked, once per project if they choose Always (an agent on this computer, at every level). The threads that it started are archived and restored with it, and one at work stops. An agent working there stops.',
       inputSchema: { worktree: z.string().max(300).describe('Its id, from list_work.') },
       resolve: (args, grant) => worktreeTarget(args.worktree, grant, 'open'),
-      run: async (args) => {
+      run: async (args, grant) => {
+        stillIn(worktreeTarget(args.worktree, grant, 'open'));
         if (!(await port.archive(String(args.worktree)))) throw new Error('Beluga could not archive it. It stays as it was.');
         return { archived: true };
       },
     },
     {
       name: 'restore_worktree',
-      description: 'Bring back an archived worktree or chat, with its branch and conversation. A branch the archive removed because nothing was on it is made again where it started, under its name, or with -2 at the end when the name was taken.',
+      description: 'Bring back an archived worktree or chat, with its branch and conversation, and the threads that were archived with it. A branch the archive removed because nothing was on it is made again where it started, under its name, or with -2 at the end when the name was taken.',
       inputSchema: { worktree: z.string().max(300).describe('Its id, from list_work.') },
       resolve: (args, grant) => worktreeTarget(args.worktree, grant, 'archived'),
-      run: async (args) => {
+      run: async (args, grant) => {
+        stillIn(worktreeTarget(args.worktree, grant, 'archived'));
         if (!(await port.restore(String(args.worktree)))) throw new Error('Beluga could not restore it.');
         return { restored: true };
       },

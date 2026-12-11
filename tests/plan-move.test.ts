@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { boardOf } from '../src/core/board/model.js';
 import { Board } from '../src/core/board/board.js';
 import { BoardWork } from '../src/core/board/work.js';
 import type { BodyInput } from '../src/core/plans/edit.js';
@@ -21,9 +22,9 @@ const ws = (id: string, projectId: string, name: string, kind: Workspace['kind']
 const project = (id: string, name: string): Project => ({ id, name, root: `/tmp/nowhere-${name}`, base: 'main', workspaces: [] });
 
 /** One computer: its store, board, plans and a fake controller (chats and their saved history). */
-function computer(projectId: string, projectName: string) {
+function computer(projectId: string, projectName: string, more: readonly Project[] = []) {
   const store = new Store(initialState('room'));
-  store.dispatch({ type: 'projects', projects: [project(projectId, projectName)] });
+  store.dispatch({ type: 'projects', projects: [project(projectId, projectName), ...more] });
   const histories = new Map<string, readonly unknown[]>();
   const archived: string[] = [];
   let n = 0;
@@ -45,9 +46,10 @@ function computer(projectId: string, projectName: string) {
       return w;
     },
     archive: async (id: string) => (archived.push(id), true),
+    retire: async (id: string) => (archived.push(id), true),
     manager: { find, loadHistory: (id: string) => histories.get(id) ?? [], saveHistory: (id: string, items: readonly unknown[]) => void histories.set(id, items), setAgent: () => undefined },
   } as unknown as WorkspaceController;
-  const board = new Board({ store, dir: null, projectName: () => projectName });
+  const board = new Board({ store, dir: null, projectName: (id) => store.getState().projects.find((p) => p.id === id)?.name });
   const work = new BoardWork({ store, board, controller, selfId: () => 'p-me', selfName: () => 'Kay', askClaude: () => undefined });
   const plans = new Plans({ store, dir: null });
   const plansWork = new PlansWork({ store, plans, board: work, controller, git: null, askClaude: () => 'ask', intend: () => undefined, delayMs: 0 });
@@ -113,7 +115,7 @@ describe('Move To another computer (BLG-806)', () => {
 
     // There: the same plan, running (not paused), in that project, with the same progress and task keys.
     const there = b.plans.need(plan.id);
-    expect(there.projectId).toBe('api2');
+    expect(there.defaultProject).toBe('api2');
     expect(there.paused).toBe(false);
     expect(there.movedFrom?.name).toBe('This Mac');
     expect(there.body?.title).toBe('Parser');
@@ -205,6 +207,29 @@ describe('Move To another computer (BLG-806)', () => {
   });
 });
 
+describe('a plan across projects moves with all of them', () => {
+  it('each task lands in its own project there, each project’s state too, and they stay on one board', async () => {
+    const a = computer('api', 'bob-api', [project('web', 'bob-web')]);
+    const b = computer('api2', 'bob-api', [project('web2', 'bob-web')]);
+    // Its chat is in no project: both come from its tasks.
+    const chat = await a.controller.newChat('api', 'Plan');
+    const plan = a.plans.create({ home: `ws:${chat!.id}` }, { kind: 'beluga' });
+    a.plans.writeDraft(plan.id, { title: 'P', goal: 'g', milestones: [{ id: 'm1', title: 'M', criteria: ['c'], tasks: [{ id: 'x', title: 'Server', project: 'api' }, { id: 'y', title: 'Client', project: 'web' }] }] }, { kind: 'beluga' });
+    a.plansWork.approve(plan.id);
+    a.plansWork.setPaused(plan.id, true);
+    a.plans.setAlong(plan.id, 'web', { shipped: { at: 1, how: 'pr', number: 8 } });
+    const asked: string[] = [];
+    await move(a, b, plan.id, { projectThere: async (p) => (asked.push(p.name), b.store.getState().projects.find((x) => x.name === p.name)!.id) });
+    expect(asked.sort()).toEqual(['bob-api', 'bob-web']);
+    const there = b.plans.need(plan.id);
+    expect(there.body!.milestones[0]!.tasks.map((t) => t.project)).toEqual(['api2', 'web2']);
+    expect(there.along).toEqual({ web2: { shipped: { at: 1, how: 'pr', number: 8 } } });
+    const issues = there.body!.milestones[0]!.tasks.map((t) => b.board.need(t.issueId!));
+    expect(issues.map((i) => i.projectId)).toEqual(['api2', 'web2']);
+    expect(new Set(issues.map(boardOf)).size).toBe(1);
+  });
+});
+
 describe('what Move To asks first (BLG-806)', () => {
   const check = (over: object = {}) => ({ running: [], dirty: [], paused: false, project: { name: 'bob-api' }, ...over });
   const fake = (answers: Array<Record<string, unknown>>) => {
@@ -270,7 +295,7 @@ describe('landing a plan (BLG-806)', () => {
     // As it lands: its first milestone was under way on beluga/old over there.
     const p = b.plans.need(plan.id);
     b.plans.movedAway(plan.id, { name: 'elsewhere', at: 1 }, { kind: 'beluga' });
-    b.plans.adopt({ ...landPlan(p, { projectId: 'api2', home: p.home, ids: new Map(), branches: [], from: { name: 'This Mac', at: 2 }, by: { kind: 'beluga' } }), runs: { m1: { resumeFrom: 'beluga/old' } } });
+    b.plans.adopt({ ...landPlan(p, { projectId: 'api2', projects: new Map(), home: p.home, ids: new Map(), branches: new Map(), from: { name: 'This Mac', at: 2 }, by: { kind: 'beluga' } }), runs: { m1: { resumeFrom: 'beluga/old' } } });
     b.plansWork.setPaused(plan.id, false);
     for (let i = 0; i < 20 && !b.made.length; i++) await new Promise((r) => setTimeout(r, 5));
     expect(b.made[0]).toMatchObject({ base: 'beluga/old' });
@@ -281,7 +306,7 @@ describe('landing a plan (BLG-806)', () => {
   it('an open milestone’s next agent starts from the branch its agent left; checks not answered are asked again', () => {
     const plan = {
       id: 'pl_1',
-      projectId: 'api',
+      defaultProject: 'api',
       home: 'ws:old',
       status: 'active',
       draftRev: 1,
@@ -289,15 +314,15 @@ describe('landing a plan (BLG-806)', () => {
       maxParallel: 3,
       testsAt: 'milestone',
       paused: false,
-      body: { title: 'P', goal: '', milestones: [{ id: 'm1', title: 'A', criteria: [], tasks: [{ id: 'a', title: 'x', acceptance: [], blockedBy: [], issueId: 'i_old' }] }] },
+      body: { title: 'P', goal: '', milestones: [{ id: 'm1', title: 'A', criteria: [], tasks: [{ id: 'a', title: 'x', acceptance: [], blockedBy: [], issueId: 'i_old', project: 'api' }] }] },
       runs: { m1: { agent: { worktree: 'w9', branch: 'beluga/a-thing', at: 1, tasks: ['a'] }, checker: 'c9', checkAsked: 5 } },
       watch: { a: { at: 1, reason: 'x', line: 'x' } },
       activity: [],
       createdAt: 0,
       updatedAt: 0,
     } as unknown as Plan;
-    const landed = landPlan(plan, { projectId: 'api2', home: 'ws:new', ids: new Map([['i_old', 'i_new']]), branches: ['beluga/a-thing'], from: { name: 'This Mac', at: 9 }, by: { kind: 'beluga' } });
-    expect(landed.runs.m1).toEqual({ resumeFrom: 'beluga/a-thing' });
+    const landed = landPlan(plan, { projectId: 'api2', projects: new Map([['api', 'api2']]), home: 'ws:new', ids: new Map([['i_old', 'i_new']]), branches: new Map([['api2', ['beluga/a-thing']]]), from: { name: 'This Mac', at: 9 }, by: { kind: 'beluga' } });
+    expect(landed.runs.m1).toEqual({ resumeIn: { api2: 'beluga/a-thing' } });
     expect(landed.body!.milestones[0]!.tasks[0]!.issueId).toBe('i_new');
     expect(landed.watch).toBeUndefined();
     expect(landed.paused).toBe(true);

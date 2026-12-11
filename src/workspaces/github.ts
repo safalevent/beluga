@@ -124,7 +124,7 @@ export function currentBranch(dir: string): string | undefined {
   return readText(path.join(gitDirOf(dir), 'HEAD'))?.match(/^ref:\s*refs\/heads\/(.+)$/m)?.[1]?.trim();
 }
 
-const configOf = (dir: string): string | undefined => readText(path.join(gitCommonDir(dir), 'config'));
+export const configOf = (dir: string): string | undefined => readText(path.join(gitCommonDir(dir), 'config'));
 
 /** Where origin is on GitHub for the checkout in `dir`, read from its git config (no git run, no network). */
 export function originRepo(dir: string, knownHosts: readonly string[] = ghHosts()): GitHubRepo | undefined {

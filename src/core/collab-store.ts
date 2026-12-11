@@ -10,6 +10,8 @@ export interface PendingQuestion {
   readonly question: ClaudeQuestion;
   /** Answers picked so far, for multi-question prompts (question text → answer). */
   readonly picked: Readonly<Record<string, string>>;
+  /** Beluga asks this itself (core/thread-offer.ts), not an agent: the card says so. Only set on this computer, never from a friend's message. */
+  readonly beluga?: true;
 }
 
 /** A workspace someone shared with you. */

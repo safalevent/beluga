@@ -345,7 +345,109 @@
   align-items: center;
   gap: 8px;
   flex: none;
+  /* Several pull requests (a plan across projects) take a second line, before the main button leaves the window. */
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  max-width: calc(100% - 140px);
   padding-top: 4px;
+}
+/* The header's parts (what it says now; how it runs; what you can do): on the page they're laid out by the two columns above. */
+.headNow,
+.headHow,
+.headDo {
+  display: contents;
+}
+
+/* In a chat's Plan tab: the name and what you can do, then what it says and how it runs. Two short rows at any width. */
+.tabPage {
+  container: plan-tab / inline-size;
+}
+.tabPage .pageHead {
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 1px 10px;
+  padding: 6px 12px 7px;
+}
+/* The end of the first row. */
+.tabPage .pageHead::after {
+  content: '';
+  order: 2;
+  flex-basis: 100%;
+}
+.tabPage .headMain,
+.tabPage .headActions {
+  display: contents;
+}
+.tabPage .titleRow {
+  order: 1;
+  flex: 1 1 0;
+}
+.tabPage .title {
+  font-size: 16px;
+  max-height: calc(2.6em + 8px);
+}
+.tabPage .title:focus {
+  max-height: none;
+}
+.tabPage .headDo {
+  order: 1;
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.tabPage .headNow {
+  order: 3;
+  flex: 1 1 0;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+.tabPage .headNow > :not(.saidButton) {
+  flex: none;
+}
+.tabPage .progress {
+  width: 96px;
+  margin: 0;
+}
+.tabPage .saidButton {
+  align-self: auto;
+  margin: 0 0 0 -4px;
+}
+.tabPage .headHow {
+  order: 3;
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+/* With pull requests to show, the rest of how it runs steps down first; where it runs is on the page and in Plan Settings. */
+@container plan-tab (max-width: 960px) {
+  .tabPage .headHow:has(.prChip) [data-runs-on] {
+    display: none;
+  }
+  .tabPage .headHow:has(.prChip) > button:not(.prChip) > span {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+}
+/* A narrow tab: how it runs steps down to its icons (their names stay for VoiceOver and the tooltips). */
+@container plan-tab (max-width: 620px) {
+  .tabPage .headHow [data-runs-on],
+  .tabPage .progress {
+    display: none;
+  }
+  .tabPage .headHow button > span {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
 }
 
 .changes {
@@ -384,15 +486,43 @@
   display: flex;
   flex-direction: column;
   background: var(--bg-sunken);
+  container: plan-stage / inline-size;
 }
+/* Over the canvas, on a patch of its own colour, so a card that's moved under them never shows through. */
 .stageTools {
   position: absolute;
   z-index: 5;
-  top: 12px;
-  left: 14px;
+  top: 10px;
+  left: 12px;
+  max-width: calc(100% - 24px);
   display: flex;
   align-items: center;
   gap: 8px;
+  padding: 2px;
+  border-radius: var(--radius);
+  background: color-mix(in srgb, var(--bg-sunken) 90%, transparent);
+}
+/* Above the list, which scrolls under nothing: a row of its own. */
+.stageTools[data-list] {
+  position: static;
+  flex: none;
+  max-width: none;
+  padding: 12px 14px 8px;
+  border-radius: 0;
+  border-bottom: 1px solid var(--hairline);
+}
+.stageTools[data-list] + .outline {
+  padding-top: 16px;
+}
+/* A narrow stage: what's beside the switch steps down to its icons. */
+@container plan-stage (max-width: 440px) {
+  .stageTools > button > span {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
 }
 .writing {
   flex: 1;
@@ -947,6 +1077,13 @@
   box-shadow: var(--shadow-pop);
   animation: slideIn 260ms var(--ease-out);
 }
+/* A narrow stage: the whole of it, not a slice over a sliver of canvas. */
+@container plan-stage (max-width: 520px) {
+  .details {
+    width: auto;
+    left: 12px;
+  }
+}
 @keyframes slideIn {
   from {
     opacity: 0;
@@ -1150,6 +1287,8 @@
   gap: 1px;
 }
 .oTask {
+  /* Its chat's mark (the lit edge of a chat that needs you) is the row's, not the whole list's. */
+  position: relative;
   display: flex;
   align-items: center;
   gap: 10px;
@@ -1471,6 +1610,13 @@
   text-overflow: ellipsis;
   white-space: nowrap;
   color: var(--text-3);
+}
+/* The plan's name keeps its room: its sentence gives way first. */
+.strip .stripTitle {
+  flex: 0 1 auto;
+}
+.strip .stripNext {
+  flex: 0 9999 auto;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -2378,7 +2524,22 @@ textarea.goalBox {
   overflow: hidden;
   text-overflow: ellipsis;
 }
+.projectChip[data-missing] {
+  padding-left: 6px;
+  color: var(--warn);
+}
+button.projectChip {
+  cursor: pointer;
+}
 .projectChip > span {
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+/* Plans with no project yet, under a project's own. */
+.unplacedHead {
+  margin: 4px 20px 0;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-2);
 }

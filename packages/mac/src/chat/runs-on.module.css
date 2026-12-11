@@ -21,6 +21,12 @@
   background: none;
   color: var(--text-2);
 }
+/* Narrower still (a chat beside its Plan tab): the buttons need the room. */
+@container composer (max-width: 360px) {
+  .label {
+    display: none;
+  }
+}
 .menu {
   min-width: 260px;
 }

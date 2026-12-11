@@ -43,6 +43,16 @@ describe('an older daemon’s state gets every part this version has', () => {
     expect(withDefaults(theirs).team).toMatchObject({ enabled: true, planShares: {} });
   });
 
+  it('an older daemon’s plans, which had a main project: its tasks and pull request are that repo’s', () => {
+    const old = { id: 'pl', projectId: 'api', home: 'ws:a', status: 'active', pr: { number: 7, state: 'OPEN' }, body: { title: 'P', goal: '', milestones: [{ id: 'm', title: 'M', criteria: [], tasks: [{ id: 't', title: 'T', acceptance: [], blockedBy: [] }] }] }, runs: {}, activity: [] };
+    const theirs = { ...initialState('peer'), plans: { enabled: true, style: '', plans: [old] } } as unknown as DomainState;
+    const [plan] = withDefaults(theirs).plans.plans;
+    expect(plan).toMatchObject({ defaultProject: 'api', along: { api: { pr: { number: 7 } } }, body: { milestones: [{ tasks: [{ project: 'api' }] }] } });
+    // And as it changes: one plan at a time.
+    const after = replay(initialState('peer'), { type: 'plan_put', plan: old } as unknown as Action);
+    expect(after.state.plans.plans[0]).toMatchObject({ defaultProject: 'api' });
+  });
+
   it('a complete state is passed through as it is', () => {
     const full = initialState('mac');
     expect(withDefaults(full)).toBe(full);

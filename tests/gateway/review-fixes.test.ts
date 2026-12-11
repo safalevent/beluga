@@ -12,6 +12,7 @@ import type { NoticeEvent } from '../../src/core/notify.js';
 import { isSecretPath } from '../../src/core/shares.js';
 import { type Crowd, befriend, crowd, settle } from '../mesh/helpers.js';
 import { type Node, node, task } from './helpers.js';
+import { SKIPPED_ANSWER } from '../../src/shared/question-group.js';
 
 /**
  * Fixes from the review of approvals, rules and capabilities: each test here fails without its fix.
@@ -145,20 +146,21 @@ describe('questions: once each, a few per task, and your answer seen first', () 
   it('your Claude’s answer goes straight out only for a task you saw (Ask on the card)', async () => {
     const [kay, bob] = await pair('fixC1', 'fixC2');
     bob.trust(kay.id, 'trusted');
-    let answer = '';
+    let answer: string[] = [];
     bob.claude.answer = async (input) => {
-      const a = await input.askUser!({ kind: 'question', questions: [{ question: 'Which branch?', header: '', options: [], multiSelect: false }] });
-      answer = a.kind === 'answers' ? Object.values(a.answers)[0]! : 'skip';
+      const a = await input.askUser!({ kind: 'question', questions: ['Which branch?', 'Which tag?'].map((question) => ({ question, header: '', options: [], multiSelect: false })) });
+      answer = a.kind === 'answers' ? Object.values(a.answers) : ['skip'];
       return 'done';
     };
     // kay doesn't trust bob: the card asks first, and kay says Ask.
     const t = kay.gw.ask({ person: 'fixC2', ask: 'check the build', by: 'agent', conversation: 'ws:x' });
     kay.gw.confirm(t.id, true);
     await settle(() => task(kay, t.id)?.question);
-    const sent = kay.gw.answer(t.id, ['main'], 'agent');
+    const sent = kay.gw.answer(t.id, ['main', ''], 'agent');
     expect(sent.answerDraft).toBeUndefined();
     await settle(() => task(kay, t.id)?.state === 'done');
-    expect(answer).toBe('main');
+    // One left blank: their agent is told it was skipped.
+    expect(answer).toEqual(['main', SKIPPED_ANSWER]);
   }, 60_000);
 });
 

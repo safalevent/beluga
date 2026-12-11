@@ -68,10 +68,15 @@ export class ClientRegistry {
     return recent('mac') ?? recent('machine') ?? able.sort((a, b) => b.lastActive - a.lastActive)[0];
   }
 
-  /** Send to one screen, or every screen. */
-  send(frame: DaemonFrame, to?: string): void {
-    if (to !== undefined) return void this.deliver(this.clients.get(to), frame);
-    for (const c of this.clients.values()) this.deliver(c, frame);
+  /** Whether a screen of that kind is connected. */
+  some(kind: ClientKind): boolean {
+    return [...this.clients.values()].some((c) => c.kind === kind);
+  }
+
+  /** Send to one screen, to those of some kinds, or to every screen. */
+  send(frame: DaemonFrame, to?: string | ((kind: ClientKind) => boolean)): void {
+    if (typeof to === 'string') return void this.deliver(this.clients.get(to), frame);
+    for (const c of this.clients.values()) if (!to || to(c.kind)) this.deliver(c, frame);
   }
 
   /** One screen failing (a socket closing mid-send) mustn't stop the others getting it. */

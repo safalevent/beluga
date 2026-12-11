@@ -165,7 +165,7 @@ describe('nothing opens a main checkout as a conversation (BLG-70)', () => {
 
   it('New Chat (⌘N) in a project starts a chat on its main folder; elsewhere a chat of its own', () => {
     const projects = [chats, project()];
-    const plans = { plans: [{ id: 'pl', projectId: 'p' }] } as never;
+    const plans = { plans: [{ id: 'pl', defaultProject: 'p' }] } as never;
     const at = (view: View) => newChatProject({ projects, view, plans });
     expect(at({ kind: 'project', id: 'p' })).toBe('p');
     expect(at({ kind: 'workspace', id: 'wt', tab: 'chat' })).toBe('p');

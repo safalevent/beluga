@@ -2,7 +2,7 @@ import { accessSync, constants, mkdirSync, readFileSync, renameSync, writeFileSy
 import path from 'node:path';
 import { belugaHome } from '../../../core/home.js';
 import type { ShellSetup } from '../../prompt.js';
-import { SHELL_RESTORE } from './sign-in-env.js';
+import { HELD_RESTORE, SHELL_RESTORE } from './sign-in-env.js';
 
 /**
  * Claude Code runs its Bash tool in zsh on most Macs, and the model writes bash. In zsh that stops
@@ -23,13 +23,25 @@ export const ZSH_COMPAT = `if [ -n "$ZSH_VERSION" ]; then setopt NO_NOMATCH NO_B
 
 export const ZSH_COMPAT_FILE = 'zsh-compat.sh';
 
-const current = (file: string): boolean => {
+/** A script in Beluga's folder for Claude Code to run ahead of each Bash command: its path, or undefined when it can't be written. */
+function shellFile(home: string, name: string, text: string): string | undefined {
+  const file = path.join(home, name);
   try {
-    return readFileSync(file, 'utf8') === ZSH_COMPAT;
+    if (readFileSync(file, 'utf8') === text) return file;
   } catch {
-    return false;
+    // Not there yet.
   }
-};
+  try {
+    mkdirSync(home, { recursive: true });
+    // Whole or not at all: a run starting meanwhile never sources half a file.
+    const tmp = `${file}.${process.pid}.tmp`;
+    writeFileSync(tmp, text);
+    renameSync(tmp, file);
+    return file;
+  } catch {
+    return undefined;
+  }
+}
 
 /**
  * CLAUDE_ENV_FILE for a Claude run: a script Claude Code runs ahead of every Bash command. Left alone
@@ -38,19 +50,12 @@ const current = (file: string): boolean => {
 export function zshCompatEnv(env: Readonly<Record<string, string | undefined>>, home: string = belugaHome(), platform: NodeJS.Platform = process.platform): Record<string, string> {
   // Windows runs Claude Code's commands in Git Bash, never zsh.
   if (env.CLAUDE_ENV_FILE || platform === 'win32') return {};
-  const file = path.join(home, ZSH_COMPAT_FILE);
-  if (current(file)) return { CLAUDE_ENV_FILE: file };
-  try {
-    mkdirSync(home, { recursive: true });
-    // Whole or not at all: a run starting meanwhile never sources half a file.
-    const tmp = `${file}.${process.pid}.tmp`;
-    writeFileSync(tmp, ZSH_COMPAT);
-    renameSync(tmp, file);
-    return { CLAUDE_ENV_FILE: file };
-  } catch {
-    return {};
-  }
+  const file = shellFile(home, ZSH_COMPAT_FILE, ZSH_COMPAT);
+  return file ? { CLAUDE_ENV_FILE: file } : {};
 }
+
+/** CLAUDE_ENV_FILE for a run on another subscription, on every system: the variables it holds back, given to its commands (sign-in-env.ts). */
+export const heldEnvFile = (home: string = belugaHome()): string | undefined => shellFile(home, 'held-env.sh', HELD_RESTORE);
 
 const runnable = (file: string): boolean => {
   try {

@@ -13,6 +13,10 @@
   animation: drop var(--dur) var(--ease-out);
   outline: none;
 }
+/* Off a Mac the window doesn't blur behind it, so the chat showed through: a solid fill there. */
+:global(html:not([data-os='mac'])) .panel {
+  background: var(--bg-raised);
+}
 .overlay {
   position: fixed;
   inset: 0;

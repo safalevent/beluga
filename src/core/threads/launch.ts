@@ -8,9 +8,9 @@ const all = new WeakMap<object, ThreadService>();
 export const threadsOf = (session: object): ThreadService | undefined => all.get(session);
 
 /**
- * A person's Stop in a chat, from the Mac or the phone: the threads under it stop too. Only this
- * entry cascades. A steer, the watchdog, archive and Your Mac stop a run on the host, and the
- * children go on.
+ * A person's Stop in a chat, from the Mac or the phone: the threads under it stop too. A steer, the
+ * watchdog and Your Mac stop a run on the host, and the children go on. An archive or a delete takes
+ * the threads along by its own rule (family.ts).
  */
 export function stopChat(session: Session, channel: string): ReturnType<Session['host']['stopRun']> {
   const threads = threadsOf(session)?.stopTree(channel) ?? 0;
@@ -39,6 +39,7 @@ export function launchThreads(session: Session, opts: { readonly wakeMs?: number
     newWorktree: (projectId, name, o) => controller.newWorktree(projectId, name, { quiet: true, ...o }),
     newChat: (projectId, title, o) => controller.newChat(projectId, title, undefined, { quiet: true, ...o }),
     setAgent: (id, agent) => manager.setAgent(id, agent),
+    followPick: (id, parent) => session.subscriptions.followPick(`ws:${id}`, parent),
     setEffort: (id, effort) => manager.setEffort(id, effort),
     ask: (prompt, channel, requestId, o) => {
       controller.ensureLoaded(channel.slice(3));
@@ -56,6 +57,7 @@ export function launchThreads(session: Session, opts: { readonly wakeMs?: number
       session.host.runFor(session.selfId, channel, prompt, session.store.getState().planMode[channel] === true, requestId);
     },
     leaving: (id) => controller.isLeaving(id),
+    goWith: (child, parent) => controller.goWith(child, parent),
     terminalDriving: (channel) => session.agentTerms?.driving(channel) ?? false,
     hasMacChat: (channel) => Boolean(assistantOf(session)?.chats().chats.some((c) => c.channel === channel)),
     ...(opts.wakeMs !== undefined ? { wakeMs: opts.wakeMs } : {}),

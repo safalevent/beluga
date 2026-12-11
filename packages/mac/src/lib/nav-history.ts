@@ -16,6 +16,8 @@ export interface PanelSnapshot {
   readonly inspector: boolean;
   /** The right panel's groups under the top one (the terminal's dock: Terminal, Background) are open. */
   readonly bottomOpen: boolean;
+  /** The same while a chat's Plan tab shows (not chosen yet: none). */
+  readonly planDockOpen?: boolean | undefined;
   /** The terminal under the chat is showing. */
   readonly drawer: boolean;
   /** The tabs the page's docks showed, oldest first (Changes, Files, Scratch, Info…; each group shows the latest of its own). */
@@ -69,7 +71,7 @@ export const samePage = (a: View, b: View): boolean => pageKey(a) === pageKey(b)
 export const recordable = (view: View): boolean => (view.kind === 'machine' ? recordable(view.view) : view.kind !== 'draft' && view.kind !== 'draft_worktree');
 
 const sameSnapshot = (a: PanelSnapshot, b: PanelSnapshot): boolean =>
-  a.sidebar === b.sidebar && a.inspector === b.inspector && a.bottomOpen === b.bottomOpen && a.drawer === b.drawer && (a.shown ?? []).join() === (b.shown ?? []).join();
+  a.sidebar === b.sidebar && a.inspector === b.inspector && a.bottomOpen === b.bottomOpen && a.planDockOpen === b.planDockOpen && a.drawer === b.drawer && (a.shown ?? []).join() === (b.shown ?? []).join();
 
 /** The newest `HISTORY_LIMIT` behind you. */
 const capBack = (list: readonly NavEntry[]): readonly NavEntry[] => (list.length > HISTORY_LIMIT ? list.slice(list.length - HISTORY_LIMIT) : list);

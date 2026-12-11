@@ -69,11 +69,16 @@ export function useSentinelActions() {
           title: what === 'chat' ? 'Delete this run’s chat?' : 'Delete this run?',
           message:
             what === 'chat'
-              ? 'Its agent’s conversation goes for good. The run, its report and its steps’ outputs stay here.'
-              : 'Its agent’s conversation, its report, its steps’ outputs and its folder go for good. A worktree it made and numbers it kept stay.',
+              ? 'Its agent’s conversation goes for good. The run, its report and its steps’ outputs stay here. If the conversation has threads, it is archived with them instead, and nothing is deleted.'
+              : 'Its agent’s conversation, its report, its steps’ outputs and its folder go for good. A worktree it made and numbers it kept stay. If the conversation has threads, it is archived with them instead, and nothing is deleted.',
           confirm: what === 'chat' ? 'Delete Chat' : 'Delete Run',
           destructive: true,
-          run: () => void act(async () => (await api.sentinel.runDelete(run.id, what), true), what === 'chat' ? 'Deleted the run’s chat' : 'Deleted the run').then((done) => done && what === 'run' && after?.()),
+          run: () =>
+            void act(async () => {
+              const archived = (await api.sentinel.runDelete(run.id, what)) === 'archived';
+              toast(client, archived ? 'Archived the run’s chat with its threads. Nothing was deleted' : what === 'chat' ? 'Deleted the run’s chat' : 'Deleted the run', 'success');
+              return !archived;
+            }).then((done) => done && what === 'run' && after?.()),
         }),
       copyJson: (s: Sentinel): void => void copyText(JSON.stringify(s, null, 2)).then(() => toast(client, `Copied ${s.name} as JSON`, 'success')),
       // A sentinel on a computer: its runs folder over Remote-SSH, else its path copied; never opened over there (BLG-852).

@@ -2,7 +2,8 @@
 // Everything the desktop app needs to run Beluga by itself (no Node or Beluga installed):
 //   packages/mac/src-tauri/resources/daemon/   Beluga compiled (dist/) + its production node_modules
 //   packages/mac/src-tauri/binaries/node-<target>   an official Node binary (pinned below; beluga-node-<target> on Linux)
-// Usage: node scripts/build-sidecar.mjs [--os darwin|linux|win32] [--arch arm64|x64] [--out <dir>] [--node-out <file>]
+//   packages/mac/src-tauri/resources/daemon/web/   the UI built for a browser (the web port serves it)
+// Usage: node scripts/build-sidecar.mjs [--os darwin|linux|win32] [--arch arm64|x64] [--out <dir>] [--node-out <file>] [--no-web]
 // (os and arch default to this computer's; native modules come prebuilt for the one asked for;
 // --out and --node-out put the engine and Node elsewhere: scripts/build-server.mjs's bundle)
 import { execFileSync } from 'node:child_process';
@@ -40,6 +41,13 @@ mkdirSync(out, { recursive: true });
 cpSync(path.join(root, 'dist'), path.join(out, 'dist'), { recursive: true });
 copyFileSync(path.join(root, 'package.json'), path.join(out, 'package.json'));
 copyFileSync(path.join(root, 'package-lock.json'), path.join(out, 'package-lock.json'));
+// The UI for a browser, beside the engine (dist/../web, where src/daemon/web-static.ts looks): the
+// app's web port serves it. Source maps stay out (most of the build's size, never needed to run).
+// --no-web: scripts/build-server.mjs ships its own copy.
+if (!process.argv.includes('--no-web')) {
+  run('npm', ['run', 'build'], { cwd: path.join(root, 'packages/mac') });
+  cpSync(path.join(root, 'packages/mac/dist'), path.join(out, 'web'), { recursive: true, filter: (src) => !src.endsWith('.map') });
+}
 
 // 2. Its production dependencies, installed for this architecture (prebuilt native modules).
 // Linux builds are for glibc (Ubuntu, Debian, Fedora): said outright, so a build made on a Mac (whose

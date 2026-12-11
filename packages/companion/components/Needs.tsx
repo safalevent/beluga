@@ -1,5 +1,5 @@
 import { router } from 'expo-router';
-import { Check, CircleCheck, Flag, Hand, Monitor, MessageCircleQuestion, PenLine, PhoneIncoming, SquareTerminal, X } from 'lucide-react-native';
+import { Check, ChevronLeft, ChevronRight, CircleCheck, Flag, Hand, Monitor, MessageCircleQuestion, PenLine, PhoneIncoming, SquareTerminal, X } from 'lucide-react-native';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Pressable, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { GestureDetector, usePanGesture } from 'react-native-gesture-handler';
@@ -7,6 +7,7 @@ import Animated, { FadeIn, interpolate, type SharedValue, useAnimatedStyle, useS
 import { scheduleOnRN } from 'react-native-worklets';
 import { ago, useComputerWords } from '../lib/hooks';
 import { calls } from '../lib/link/calls';
+import type { ShownNeed } from '../lib/link/needs';
 import type { NeedsYou } from '../lib/link/protocol';
 import { store } from '../lib/store';
 import { color, elevation, ink, spring, tint } from '../lib/theme';
@@ -44,6 +45,8 @@ export const kindOf = (kind: string): { label: string; tone: Tone; Icon: typeof 
 
 export const mainOf = (n: NeedsYou) => n.actions.find((a) => a.tone === 'main');
 export const dangerOf = (n: NeedsYou) => n.actions.find((a) => a.tone === 'danger');
+/** A group of questions' Skip all, beside Skip (1.64). */
+export const skipAllOf = (n: NeedsYou) => (n.group ? n.actions.filter((a) => a.tone === 'danger')[1] : undefined);
 /** The action a choice makes: the Mac sends one `plain` action per option (labelled as it), or none. */
 const choiceAction = (n: NeedsYou, label: string) => n.actions.find((a) => a.tone === 'plain' && (a.label === label || label.startsWith(a.label.replace(/…$/, ''))));
 const isChoice = (n: NeedsYou, a: NeedsYou['actions'][number]) => !!n.choices?.some((c) => choiceAction(n, c.label) === a);
@@ -88,17 +91,19 @@ export function answer(n: NeedsYou, tone: 'main' | 'danger' | 'plain'): void {
 const openDetail = (n: NeedsYou) => router.push(`/need/${encodeURIComponent(n.id)}`);
 
 /** The card's face (also used whole on the need/[id] sheet). */
-export function NeedFace({ item, full = false, onAnswered, more }: { readonly item: NeedsYou; readonly full?: boolean; /** After a choice was sent (the card can leave). */ readonly onAnswered?: () => void; readonly more?: boolean }) {
+export function NeedFace({ item, full = false, onAnswered, more }: { readonly item: ShownNeed; readonly full?: boolean; /** After a choice was sent (the card can leave). */ readonly onAnswered?: () => void; readonly more?: boolean }) {
   const w = useComputerWords();
   const k = kindOf(item.kind);
   // Known kinds, and anything the Mac gave buttons or an answer template for, can be answered here.
   const known = KNOWN.has(item.kind) || item.actions.length > 0 || !!item.answer;
   const multi = multiPick(item);
-  const [picked, setPicked] = useState<string[]>([]);
+  // Your ticks on this question: the ones it has already, until you change them.
+  const [ticks, setTicks] = useState<{ readonly on: string; readonly picked: string[] }>();
+  const picked = ticks?.on === item.title ? ticks.picked : [...(item.picked ?? [])];
   const tap = (label: string) => {
     if (multi) {
       haptic.tap();
-      setPicked((p) => (p.includes(label) ? p.filter((x) => x !== label) : [...p, label]));
+      setTicks({ on: item.title, picked: picked.includes(label) ? picked.filter((x) => x !== label) : [...picked, label] });
       return;
     }
     if (choose(item, label)) onAnswered?.();
@@ -126,6 +131,7 @@ export function NeedFace({ item, full = false, onAnswered, more }: { readonly it
           </>
         ) : null}
       </View>
+      <GroupNav item={item} />
       <T v="heading" numberOfLines={full ? undefined : 3} style={{ fontSize: 18, lineHeight: 24 }}>
         {item.title}
       </T>
@@ -133,6 +139,15 @@ export function NeedFace({ item, full = false, onAnswered, more }: { readonly it
         <T v="callout" numberOfLines={full ? undefined : 2}>
           {full ? item.detail : item.detail.replace(/\s*\n+\s*/g, ' · ')}
         </T>
+      ) : null}
+      {item.skipped ? <T v="caption">You skipped this one. Answer it here if you change your mind.</T> : null}
+      {item.given !== undefined ? (
+        <View style={{ padding: 12, borderRadius: 14, backgroundColor: color.sunken }}>
+          <T v="caption">Your answer</T>
+          <T v="callout" c={color.text} numberOfLines={full ? undefined : 3}>
+            {item.given}
+          </T>
+        </View>
       ) : null}
       {!full && (item.title.length > 110 || (item.detail?.length ?? 0) > 120) ? (
         <Press onPress={() => openDetail(item)} hitSlop={8} style={{ alignSelf: 'flex-start', marginTop: -4 }}>
@@ -148,7 +163,7 @@ export function NeedFace({ item, full = false, onAnswered, more }: { readonly it
           {item.choices.slice(0, full ? 12 : 3).map((c) => {
             const on = picked.includes(c.label);
             return (
-              <Press key={c.label} onPress={() => tap(c.label)} accessibilityLabel={c.label} accessibilityState={multi ? { checked: on } : undefined} style={{ flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 11, paddingHorizontal: 14, borderRadius: 14, backgroundColor: toneBg(k.tone) }}>
+              <Press key={c.label} onPress={() => tap(c.label)} accessibilityLabel={c.label} accessibilityState={multi ? { checked: on } : on ? { selected: true } : undefined} style={{ flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 11, paddingHorizontal: 14, borderRadius: 14, backgroundColor: toneBg(k.tone) }}>
                 {multi ? (
                   <View style={{ width: 20, height: 20, borderRadius: 6, alignItems: 'center', justifyContent: 'center', backgroundColor: on ? toneInk(k.tone) : 'transparent', borderWidth: on ? 0 : 1.5, borderColor: toneInk(k.tone) }}>
                     {on ? <Check color={color.card} size={14} strokeWidth={2.2} /> : null}
@@ -164,6 +179,7 @@ export function NeedFace({ item, full = false, onAnswered, more }: { readonly it
                     </T>
                   ) : null}
                 </View>
+                {on && !multi ? <Check color={toneInk(k.tone)} size={16} strokeWidth={2.2} /> : null}
               </Press>
             );
           })}
@@ -177,6 +193,27 @@ export function NeedFace({ item, full = false, onAnswered, more }: { readonly it
           {multi ? <Button label={`${item.answer?.label ?? 'Send'}${picked.length ? ` · ${picked.length}` : ''}`} Icon={Check} disabled={!picked.length} onPress={() => sendOwn(item, picked) && onAnswered?.()} /> : null}
         </View>
       ) : null}
+    </View>
+  );
+}
+
+/** ‹ 2 of 3 › over a question of a group: back to the ones you answered or skipped, and on again. */
+function GroupNav({ item }: { readonly item: ShownNeed }) {
+  const { group, at } = item;
+  if (!group || at === undefined) return null;
+  const step = (to: number, label: string, Icon: typeof ChevronLeft) => {
+    const off = to < 0 || to >= group.steps.length;
+    return (
+      <Press disabled={off} onPress={() => (haptic.tap(), store.goToQuestion(item.id, to === group.steps.length - 1 ? undefined : to))} accessibilityLabel={label} hitSlop={8} style={{ width: 32, height: 32, borderRadius: 16, alignItems: 'center', justifyContent: 'center', backgroundColor: off ? 'transparent' : color.sunken }}>
+        <Icon color={off ? color.hairlineStrong : color.text2} size={18} />
+      </Press>
+    );
+  };
+  return (
+    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+      {step(at - 1, 'Previous question', ChevronLeft)}
+      <T v="caption">{at < group.of ? `${at + 1} of ${group.of}` : 'Ready to send'}</T>
+      {step(at + 1, 'Next question', ChevronRight)}
     </View>
   );
 }

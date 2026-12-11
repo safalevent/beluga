@@ -17,6 +17,8 @@ const DRAFT_PRIORITIES = ['urgent', 'high', 'medium', 'low'] as const;
 /** What a task's describer knows besides the words: the project, and its labels (the set it picks from). */
 export interface DraftContext {
   readonly project?: string;
+  /** The project's id: the draft is written on its subscription. Not in the prompt. */
+  readonly projectId?: string;
   /** What the project is about, as its people wrote it (BLG-298): what the app is, how it's laid out. */
   readonly about?: string;
   readonly labels: readonly string[];

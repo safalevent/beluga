@@ -28,7 +28,7 @@ export function ContinueSheet({ wsId, close }: { wsId: string; close: () => void
   const [name, setName] = useState('');
   const [branches, setBranches] = useState<{ base: string; branches: readonly string[] }>();
   const [base, setBase] = useState('');
-  const agents = useAgentEntries();
+  const agents = useAgentEntries({ channel: `ws:${wsId}` });
   const runtimes = useApp((st) => st.runtimes);
   const mine = useMyAgent();
   const own = ws?.agent ? choiceForAgent(ws.agent) : YOUR_AGENT;

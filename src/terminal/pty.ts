@@ -136,9 +136,10 @@ const DROPPED_ENV = [
   'CLAUDE_AGENT_SDK_VERSION',
 ];
 
-/** Environment for the child: ours, minus outer-terminal hints, plus TERM/COLORTERM and overrides. */
-export function childEnv(overrides: Record<string, string> = {}, base: NodeJS.ProcessEnv = process.env): Record<string, string> {
+/** Environment for the child: ours, minus outer-terminal hints, plus TERM/COLORTERM and overrides (undefined: not there). */
+export function childEnv(overrides: Record<string, string | undefined> = {}, base: NodeJS.ProcessEnv = process.env): Record<string, string> {
   const env: Record<string, string> = {};
   for (const [k, v] of Object.entries(base)) if (v !== undefined && !DROPPED_ENV.includes(k)) env[k] = v;
-  return { ...env, TERM: 'xterm-256color', COLORTERM: 'truecolor', TERM_PROGRAM: 'beluga', ...overrides };
+  const all: Record<string, string | undefined> = { ...env, TERM: 'xterm-256color', COLORTERM: 'truecolor', TERM_PROGRAM: 'beluga', ...overrides };
+  return Object.fromEntries(Object.entries(all).filter((e): e is [string, string] => e[1] !== undefined));
 }

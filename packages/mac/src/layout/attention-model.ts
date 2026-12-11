@@ -1,14 +1,15 @@
 import { type AppState, type LogItem, isRunning } from '../../../../src/core/store.js';
-import { type Plan, planTitle } from '../../../../src/core/plans/model.js';
-import { isLivePlan, isPlanOwned, planConversations, planOwnerOf } from '../../../../src/core/plans/owner.js';
+import { type Plan, planPrs, planTitle } from '../../../../src/core/plans/model.js';
+import { isLivePlan, isPlanOwned, planConversations, planOwnerOf, planShelf } from '../../../../src/core/plans/owner.js';
 import { type Sentinel, sentinelChannels, sentinelOfChannel } from '../../../../src/core/sentinel/model.js';
+import { heldNews } from '../../../../src/core/threads/family.js';
+import { heldIn, rowHolders } from '../../../../src/core/threads/holder.js';
 import { chatsWithThreadsWorking } from '../../../../src/core/threads/model.js';
 import { channelsOf, laterUntil, triageFacts } from '../../../../src/core/triage/facts.js';
 import { type ChatCategory, type ChatTriage, categoryOf, triageKey } from '../../../../src/core/triage/model.js';
 import { hhmm, span } from '../../../../src/shared/clock.js';
 import { dateLocale } from '../i18n/index.js';
 import { remindLabel } from '../../../../src/shared/remind.js';
-import { threadNesting } from '../../../../src/ui/thread-tree.js';
 import { activityOf } from '../../../../src/ui/workspace-models.js';
 import type { Project, Workspace } from '../../../../src/workspaces/types.js';
 
@@ -109,11 +110,34 @@ export function laterSignal(signal: Signal, at: number, now = Date.now()): Signa
 /** What Remind Me Later reads: each person's records (core/triage), with the categories on or off. */
 type LaterSource = Pick<AppState, 'projects' | 'shared' | 'plans' | 'board' | 'sentinel' | 'prefs'> & { readonly triage?: AppState['triage'] };
 
+/** What a chat's or worktree's row shows: its own signal and that of its threads, which have no row (core/threads/holder.ts). */
 export function workspaceSignal(state: Source & LaterSource, ws: Workspace, now = Date.now()): Signal {
   if (ws.archived) return IDLE_SIGNAL;
-  const signal = signalOf(state, `ws:${ws.id}`, ws.id);
+  const signal = withHeld(state, ws.id, signalOf(state, `ws:${ws.id}`, ws.id));
   const until = laterUntil(state, `ws:${ws.id}`, now);
   return until === undefined ? signal : laterSignal(signal, until, now);
+}
+
+/**
+ * A chat's signal with what its threads need, at any depth, by name ("“Fix login” asks a question").
+ * One that failed, or where a person wrote, is news; one that finished is its parent agent's.
+ */
+function withHeld(state: Source & LaterSource, id: string, own: Signal): Signal {
+  const ids = heldIn(state, id);
+  if (!ids.length) return own;
+  const byId = new Map(state.projects.flatMap((p) => p.workspaces).map((w) => [w.id, w]));
+  const held = ids.map((x) => ({ ws: byId.get(x)!, signal: signalOf(state, `ws:${x}`, x) }));
+  const working = own.working || held.some((x) => x.signal.working);
+  const news = held.flatMap((x) => {
+    const kind = heldNews(state, x.ws);
+    return kind ? [`“${x.ws.name}” ${kind === 'failed' ? 'failed' : 'has a new message'}`] : [];
+  });
+  const asks = held.find((x) => x.signal.need);
+  const need = own.need ?? asks?.signal.need;
+  const unread = own.unread + news.length;
+  const tips = [own.level === 'working' ? '' : own.tip, ...(own.need || !asks ? [] : [`“${asks.ws.name}” ${NEED_WORDS[asks.signal.need!]}`]), ...news];
+  const tip = tips.filter(Boolean).join(' · ') || (working ? own.tip || 'Your agent is working' : '');
+  return { level: need ? 'needs' : unread ? 'unread' : working ? 'working' : 'idle', unread, ...(need ? { need } : {}), working, tip };
 }
 
 /** The channels of conversations you put off till later (a plan's: all of them). */
@@ -146,12 +170,12 @@ export function tally(signals: readonly Signal[]): Tally {
  */
 export const isSentinelOwned = (state: Pick<Source, 'sentinel'>, channel: string | undefined): boolean => sentinelOfChannel(state.sentinel, channel) !== undefined;
 
-/** The conversations a project's row stands for: its live worktrees and chats (the main folder isn't listed), a plan's own and a sentinel run's not on their own. */
-const projectConversations = (state: Pick<Source, 'plans' | 'board' | 'sentinel'>, p: Project): readonly Workspace[] =>
-  p.workspaces.filter((w) => !w.archived && w.kind !== 'main' && !isPlanOwned(state, w.id) && !isSentinelOwned(state, `ws:${w.id}`));
+/** The conversations a project's row stands for: its live worktrees and chats (the main folder isn't listed), a plan's own, a chat's threads and a sentinel run's not on their own. */
+const projectConversations = (state: Pick<LaterSource, 'projects' | 'plans' | 'board' | 'sentinel' | 'prefs'>, p: Project): readonly Workspace[] =>
+  p.workspaces.filter((w) => !w.archived && w.kind !== 'main' && !isPlanOwned(state, w.id) && !rowHolders(state).has(w.id) && !isSentinelOwned(state, `ws:${w.id}`));
 
-/** A project's live plans (each one item, however many tasks it runs). */
-export const projectPlans = (state: Pick<Source, 'plans'>, p: Project): readonly Plan[] => state.plans.plans.filter((x) => x.projectId === p.id && isLivePlan(x));
+/** The live plans whose chats are in a project, or in your chats (each one item, however many tasks and projects it runs in). */
+export const projectPlans = (state: Pick<Source, 'plans'>, p: Project): readonly Plan[] => state.plans.plans.filter((x) => planShelf(x) === p.id && isLivePlan(x));
 
 /** A chat put off till later adds nothing, with the categories on or off: not to a project's tally, not to the Dock. */
 type QuietSource = Source & Pick<AppState, 'triage' | 'prefs' | 'projects' | 'shared'>;
@@ -255,8 +279,9 @@ export function planRowSignal(state: Source, plan: Plan): PlanRowSignal {
 /**
  * Claude is at work somewhere in a project: a Beluga run or a Claude Code session, in any of its
  * live workspaces (its main folder and worktrees made outside Beluga too). Folded, its row shows it.
+ * A thread's work shows on its chat's row, wherever that is.
  */
-export const projectWorking = (state: Source & LaterSource, p: Project): boolean => p.workspaces.some((w) => !w.archived && workspaceSignal(state, w).working);
+export const projectWorking = (state: Source & LaterSource, p: Project): boolean => p.workspaces.some((w) => !w.archived && !rowHolders(state).has(w.id) && workspaceSignal(state, w).working);
 
 export const groupWorking = (state: Source & LaterSource, projects: readonly Project[]): boolean => projects.some((p) => projectWorking(state, p));
 
@@ -321,7 +346,7 @@ export function sentinelEntries(state: ListSource): UnreadEntry[] {
 
 /**
  * Every conversation the sidebar can list: your chats, worktrees and plans (a plan is one entry, never
- * its conversations one by one) and those friends share with you, whatever they wait on. Friends,
+ * its conversations one by one, and a chat's threads are the chat's) and those friends share with you, whatever they wait on. Friends,
  * groups and sentinels have no list of their own here: an entry only while there's news or a need.
  */
 export function conversationEntries(state: ListSource): UnreadEntry[] {
@@ -395,15 +420,12 @@ type CategorySource = ListSource & Pick<AppState, 'triage' | 'selfId' | 'prefs' 
 
 /**
  * Every conversation by category, each list in its order: Inbox by when it came back to you (hand raised first), Working by your last message, Later by soonest reminder, Settled by newest.
- * With threads on, a child thread shows under its parent's row (threadsShownUnder), as in the project list: only one put off till later has a row of its own, in Later.
  */
 export function categoriesOf(state: CategorySource): Readonly<Record<ChatCategory, readonly CategoryEntry[]>> {
   const out: Record<ChatCategory, CategoryEntry[]> = { active: [], working: [], snoozed: [], settled: [] };
-  const { nested } = threadNesting(state);
   for (const e of conversationEntries(state)) {
     if (isQuietOutside(e)) continue;
     const entry = categoryEntry(state, e);
-    if (e.kind === 'workspace' && nested.has(e.ws.id) && entry.category !== 'snoozed') continue;
     out[entry.category].push(entry);
   }
   out.active.sort((a, b) => Number(b.handRaised) - Number(a.handRaised) || b.sortAt - a.sortAt);
@@ -504,7 +526,9 @@ function categoryEntry(state: CategorySource, e: UnreadEntry): CategoryEntry {
   const facts = triageFacts(state, key);
   const category = categoryOf(record, facts);
   const channels = e.kind === 'plan' ? e.channels : [e.channel];
-  const log = channels.map((c) => runIndexOf(state)(c));
+  // Its threads' runs count as its work; one that stopped is in its signal, until you saw it.
+  const held = e.kind === 'workspace' ? heldIn(state, e.ws.id).map((id) => ({ ...runIndexOf(state)(`ws:${id}`), stopped: false })) : [];
+  const log = [...channels.map((c) => runIndexOf(state)(c)), ...held];
   // What Remind Me Later keeps quiet stays quiet on its row (a worktree's signal is quiet already).
   const signal = category === 'snoozed' && record?.snoozed && e.signal.remindAt === undefined ? laterSignal(e.signal, record.snoozed.until) : e.signal;
   const bold = signal.unread > 0 || (category === 'active' && record?.backAt !== undefined);
@@ -533,7 +557,7 @@ function sortAtOf(category: ChatCategory, record: ChatTriage | undefined, e: Unr
 
 function prOf(state: Pick<AppState, 'prs'>, e: UnreadEntry): number | undefined {
   if (e.kind === 'workspace') return state.prs[e.ws.id]?.number;
-  return e.kind === 'plan' ? e.plan.pr?.number : undefined;
+  return e.kind === 'plan' ? planPrs(e.plan)[0]?.pr.number : undefined;
 }
 
 /** What the log says of one channel for its category row. */
@@ -594,7 +618,7 @@ export function workingCount(state: Pick<AppState, 'log' | 'selfId'>): number {
  */
 export function dockCount(state: ListSource & QuietSource & Pick<AppState, 'inbox' | 'knocks'>): number {
   const { entries, quiet } = dockEntries(state);
-  const channelsOf = (e: UnreadEntry): readonly string[] => (e.kind === 'plan' || e.kind === 'sentinel' ? e.channels : [e.channel]);
+  const channelsOf = (e: UnreadEntry): readonly string[] => (e.kind === 'plan' || e.kind === 'sentinel' ? e.channels : e.kind === 'workspace' ? [e.channel, ...heldIn(state, e.ws.id).map((id) => `ws:${id}`)] : [e.channel]);
   const listed = new Set([...entries.flatMap(channelsOf), ...quiet.flatMap(channelsOf)]);
   const inListed = (channel: string | undefined): boolean => channel !== undefined && listed.has(channel);
   const covered = new Set([...state.approvals.filter((a) => inListed(a.channel)).map((a) => a.id), ...state.questions.filter((q) => inListed(q.channel)).map((q) => q.qid)]);

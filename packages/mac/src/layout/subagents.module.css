@@ -64,3 +64,11 @@
 .leftSome {
   color: var(--text-2);
 }
+
+/* A thread waiting on you, under its chat: the same quiet amber word as the row's own signal. */
+.needs {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--warn, #b7791f);
+  white-space: nowrap;
+}

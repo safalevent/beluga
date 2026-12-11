@@ -1,6 +1,7 @@
 import type { Board } from '../board/board.js';
-import { type Actor, type Issue, type IssueStatus, isOpen } from '../board/model.js';
-import { type Plan, type PlanEpics, type PlanMilestone, allTasks, milestoneDeps, planTitle } from './model.js';
+import { type Actor, type Issue, type IssueStatus, boardOf, isOpen } from '../board/model.js';
+import { planBoard } from './apply.js';
+import { type Plan, type PlanEpics, type PlanMilestone, allTasks, filedUnder, milestoneDeps, planTitle } from './model.js';
 
 /**
  * A plan's shape on the board: one epic for the plan, one epic under it for each milestone, and the
@@ -24,10 +25,10 @@ const milestoneBrief = (m: PlanMilestone): { goal?: string; context?: string } =
   ...(m.criteria.length ? { context: ['A milestone of its plan: it passes when its checker finds these true.', '', 'Pass criteria:', ...m.criteria.map((c) => `- ${c}`)].join('\n') } : {}),
 });
 
-/** An epic still there to use (not deleted, not canceled, in the plan's project). */
-const usable = (board: Board, id: string | undefined, projectId: string): Issue | undefined => {
+/** An epic still there to use (not deleted, not canceled, on the plan's board). */
+const usable = (board: Board, id: string | undefined, boardId: string): Issue | undefined => {
   const issue = id ? board.get(id) : undefined;
-  return issue && issue.status !== 'canceled' && issue.projectId === projectId ? issue : undefined;
+  return issue && issue.status !== 'canceled' && boardOf(issue) === boardId ? issue : undefined;
 };
 
 /**
@@ -38,11 +39,15 @@ export function syncEpics(plan: Plan, board: Board, by: Actor): PlanEpics | unde
   const body = plan.body;
   if (!body || !allTasks(body).some((t) => t.task.issueId)) return undefined;
   const title = planTitle(plan).slice(0, MAX_TITLE);
+  // An epic runs nowhere, but a board files every task under a repo: one of the plan's (a milestone's: of its own tasks).
+  const boardId = planBoard(plan, board);
+  const placed = (project: string): { projectId: string; board?: string } => ({ projectId: project, ...(boardId !== project ? { board: boardId } : {}) });
+  const filed = filedUnder(plan)!;
 
   // The plan's own epic.
-  let top = usable(board, plan.epics?.plan, plan.projectId);
+  let top = usable(board, plan.epics?.plan, boardId);
   if (!top) {
-    top = board.create({ projectId: plan.projectId, title, status: 'todo', brief: body.goal ? { goal: body.goal } : {} }, by, 'plan');
+    top = board.create({ ...placed(filed), title, status: 'todo', brief: body.goal ? { goal: body.goal } : {} }, by, 'plan');
   } else if (top.title !== title) {
     top = board.update(top.id, { title }, by);
   }
@@ -51,9 +56,9 @@ export function syncEpics(plan: Plan, board: Board, by: Actor): PlanEpics | unde
   const milestones: Record<string, string> = {};
   for (const m of body.milestones) {
     const brief = milestoneBrief(m);
-    let epic = usable(board, plan.epics?.milestones[m.id], plan.projectId);
+    let epic = usable(board, plan.epics?.milestones[m.id], boardId);
     if (!epic) {
-      epic = board.create({ projectId: plan.projectId, title: m.title.slice(0, MAX_TITLE), status: startsAt(plan, m), parent: top.id, brief }, by, 'plan');
+      epic = board.create({ ...placed(m.tasks.find((t) => t.project)?.project ?? filed), title: m.title.slice(0, MAX_TITLE), status: startsAt(plan, m), parent: top.id, brief }, by, 'plan');
     } else {
       if (epic.title !== m.title || epic.parent !== top.id) epic = board.update(epic.id, { ...(epic.title !== m.title ? { title: m.title.slice(0, MAX_TITLE) } : {}), ...(epic.parent !== top.id ? { parent: top.id } : {}) }, by);
       for (const section of ['goal', 'context'] as const) {
@@ -81,7 +86,8 @@ export function syncEpics(plan: Plan, board: Board, by: Actor): PlanEpics | unde
     const issue = task.issueId ? board.get(task.issueId) : undefined;
     if (!issue) continue;
     const want = (task.parent ? issueOfTask.get(task.parent) : undefined) ?? milestones[milestone.id]!;
-    if (issue.parent !== want && fromPlan(issue.parent)) board.update(issue.id, { parent: want }, by);
+    // One taken in from another board stays there, so it can't be under an epic of this one.
+    if (issue.parent !== want && boardOf(board.need(want)) === boardOf(issue) && fromPlan(issue.parent)) board.update(issue.id, { parent: want }, by);
   }
   // Tasks taken out of the plan don't stay under its epics.
   for (const issue of board.list()) {

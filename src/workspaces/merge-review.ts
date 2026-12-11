@@ -20,7 +20,7 @@ export interface MergeCheck {
 export interface MergeReview {
   readonly checks: readonly MergeCheck[];
   readonly canMerge: boolean;
-  /** The button: "Merge 3 Commits". */
+  /** The button: "Squash and Merge" (several commits become one, BLG-1234), or "Merge 1 Commit". */
   readonly confirm: string;
 }
 
@@ -61,7 +61,7 @@ export function reviewMerge(p: MergePreview): MergeReview {
   if (onTarget && !p.folderChanges.length) checks.push({ id: 'folder', tone: 'ok', text: `Your main folder is on ${p.into}, with no uncommitted changes` });
   if (p.newOnTarget > 0) checks.push({ id: 'newer', tone: 'info', text: `${p.into} has ${plural(p.newOnTarget, 'newer commit')} that ${p.from} doesn’t. The merge keeps both.` });
   const canMerge = !checks.some((c) => c.tone === 'block');
-  return { checks, canMerge, confirm: canMerge ? `Merge ${plural(p.commitCount, 'Commit')}` : 'Merge' };
+  return { checks, canMerge, confirm: !canMerge ? 'Merge' : p.commitCount > 1 ? 'Squash and Merge' : `Merge ${plural(p.commitCount, 'Commit')}` };
 }
 
 /** The branch a worktree merges into, as the toolbar names it before asking ("main"). */

@@ -44,7 +44,7 @@ function setup(dir: string | null = null, askClaude: (prompt: string, channel: s
       return w;
     },
     renameChat: async () => undefined,
-    archive: async () => true,
+    archive: async () => true, retire: async () => true,
     manager: {
       setAgent: (id: string, agent: AgentRef) => {
         setAgent.push({ id, agent });

@@ -75,7 +75,11 @@ describe('an id that is taken is refused, never renamed (BLG-772)', () => {
 
 describe('warnings next to "Saved" (BLG-772)', () => {
   it('a clean plan has none', () => {
-    expect(coherenceWarnings(normalizeBody(machines))).toEqual([]);
+    expect(coherenceWarnings(normalizeBody(machines, undefined, 'app'))).toEqual([]);
+  });
+
+  it('tasks with no project are named, as the plan can’t be approved with them', () => {
+    expect(coherenceWarnings(normalizeBody(machines)).join()).toMatch(/pair-machine.*open-window.*phone-machines/);
   });
 
   it('tasks with near-identical titles or goals', () => {
@@ -184,7 +188,7 @@ function setup(homeTask = false) {
       return w;
     },
     renameChat: async () => undefined,
-    archive: async (id: string) => {
+    retire: async (id: string) => {
       archived.push(id);
       store.dispatch({ type: 'projects', projects: store.getState().projects.map((p) => ({ ...p, workspaces: p.workspaces.map((w) => (w.id === id ? { ...w, archived: true } : w)) })) });
       return true;

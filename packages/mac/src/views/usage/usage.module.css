@@ -1157,3 +1157,18 @@
 .weekLabel {
   color: var(--text-2);
 }
+/* Another subscription of the same provider, under the default one on its card. */
+.otherSub {
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 0.5px solid var(--hairline);
+}
+.subName {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 8px;
+  color: var(--text-2);
+  font-weight: 600;
+  font-size: 0.88rem;
+}

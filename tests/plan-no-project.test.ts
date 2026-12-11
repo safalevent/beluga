@@ -14,7 +14,7 @@ import { plansView } from '../src/companion/views.js';
 import { PLANS_API } from '../src/ipc/plans-api.js';
 import type { Project, Workspace } from '../src/workspaces/types.js';
 
-/** BLG-37: an advanced plan with no project gets a new folder of its own, and runs like any plan. */
+/** A plan with no project is in your chats, like its conversation; one for a new project gets a folder of its own (BLG-37). */
 
 const ws = (id: string, projectId: string, name: string, kind: 'chat' | 'worktree'): Workspace =>
   ({ id, projectId, name, path: `/secret/${name}`, kind, projectRoot: '/secret/p', branch: `b/${name}`, createdAt: 0, external: false, askOnly: kind === 'chat' }) as unknown as Workspace;
@@ -32,7 +32,7 @@ const tick = async (n = 5): Promise<void> => {
 
 function setup(opts: { dir?: string | null; newProject?: boolean } = {}) {
   const store = new Store(initialState('room'));
-  store.dispatch({ type: 'projects', projects: [project('api', 'bob-api')] });
+  store.dispatch({ type: 'projects', projects: [project('api', 'bob-api'), { ...project('chats', 'Chats'), root: '' }] });
   const made: Array<{ projectId: string; name: string }> = [];
   const folders: string[] = [];
   let n = 0;
@@ -52,7 +52,7 @@ function setup(opts: { dir?: string | null; newProject?: boolean } = {}) {
       return w;
     },
     renameChat: async () => undefined,
-    archive: async () => true,
+    archive: async () => true, retire: async () => true,
     manager: { setAgent: () => undefined, find: (id: string) => store.getState().projects.flatMap((p) => p.workspaces).find((w) => w.id === id) },
   } as unknown as WorkspaceController;
   // What launch.ts does: a new git project from the name, added to your projects.
@@ -103,39 +103,48 @@ describe('plans.create with no project (BLG-37)', () => {
     expect(PLANS_API['plans.create'].args.safeParse([{ projectId: 'api', goal: 'Plan my trip' }]).success).toBe(true);
   });
 
-  it.each([undefined, 'chats'])('projectId %s: a new folder of its own, named from the goal; the plan and its conversation are there', async (projectId) => {
+  it.each([undefined, 'chats'])('projectId %s: its conversation is one of your chats, and nothing is made', async (projectId) => {
     const t = setup();
     const plan = await t.work.create({ goal: 'Plan my trip to Kyoto', ...(projectId ? { projectId } : {}) });
-    expect(t.folders).toEqual(['plan-trip-kyoto']);
-    expect(plan.projectId).toBe('own-plan-trip-kyoto');
+    expect(t.folders).toEqual([]);
+    expect(plan.defaultProject).toBeUndefined();
     const home = t.store.getState().projects.flatMap((p) => p.workspaces).find((w) => `ws:${w.id}` === plan.home);
-    expect(home?.projectId).toBe(plan.projectId);
+    expect(home?.projectId).toBe('chats');
+  });
+
+  it('for a new project: a folder named from the goal, with the plan and its conversation there', async () => {
+    const t = setup();
+    const plan = await t.work.create({ goal: 'Plan my trip to Kyoto', newProject: true });
+    expect(t.folders).toEqual(['plan-trip-kyoto']);
+    expect(plan.defaultProject).toBe('own-plan-trip-kyoto');
+    const home = t.store.getState().projects.flatMap((p) => p.workspaces).find((w) => `ws:${w.id}` === plan.home);
+    expect(home?.projectId).toBe('own-plan-trip-kyoto');
   });
 
   it('a plan with a project keeps it: no new folder', async () => {
     const t = setup();
     const plan = await t.work.create({ projectId: 'api', goal: 'Take payments' });
-    expect(plan.projectId).toBe('api');
+    expect(plan.defaultProject).toBe('api');
     expect(t.folders).toEqual([]);
   });
 
   it('without the app to make a folder, it says to pick a project', async () => {
     const t = setup({ newProject: false });
-    await expect(t.work.create({ goal: 'Plan my trip' })).rejects.toThrow(/Pick a project/);
+    await expect(t.work.create({ goal: 'Plan my trip', newProject: true })).rejects.toThrow(/pick one you have/);
   });
 
   it('is saved and reopened with its own project', async () => {
     dir = mkdtempSync(path.join(os.tmpdir(), 'beluga-plan-own-'));
     const t = setup({ dir });
-    const plan = await t.work.create({ goal: 'Plan my trip' });
+    const plan = await t.work.create({ goal: 'Plan my trip', newProject: true });
     t.plans.flush();
     const again = new Plans({ store: new Store(initialState('room')), dir, saveDelayMs: 0 });
-    expect(again.get(plan.id)).toMatchObject({ id: plan.id, projectId: 'own-plan-trip', home: plan.home, status: 'draft' });
+    expect(again.get(plan.id)).toMatchObject({ id: plan.id, defaultProject: 'own-plan-trip', home: plan.home, status: 'draft' });
   });
 
   it('runs: approved, its milestone’s worktree is made in the plan’s own project', async () => {
     const t = setup();
-    const plan = await t.work.create({ goal: 'Plan my trip' });
+    const plan = await t.work.create({ goal: 'Plan my trip', newProject: true });
     t.work.forRun(plan.home, 'p-me')!.tools!.write(BODY);
     t.work.approve(plan.id);
     await tick();
@@ -146,7 +155,7 @@ describe('plans.create with no project (BLG-37)', () => {
 
   it('shows on the phone like any plan, with no folder path', async () => {
     const t = setup();
-    const plan = await t.work.create({ goal: 'Plan my trip' });
+    const plan = await t.work.create({ goal: 'Plan my trip', newProject: true });
     const view = plansView(t.store.getState());
     expect(view.plans.map((p) => p.id)).toContain(plan.id);
     expect(JSON.stringify(view)).not.toContain('/secret');

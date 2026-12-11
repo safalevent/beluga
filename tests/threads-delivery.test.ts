@@ -40,6 +40,7 @@ function setup(chats = new Map<string, Workspace>(), store = freshStore()) {
     newWorktree: async (_p, name, o) => add(`t${++n}`, { name, thread: o.thread }),
     newChat: async (_p, title, o) => add(`t${++n}`, { name: title, kind: 'chat', thread: o.thread }),
     setAgent: () => undefined,
+    followPick: () => undefined,
     setEffort: () => undefined,
     ask: (_prompt, channel, id) => void asks.push({ channel, id }),
     stopRun: () => undefined,

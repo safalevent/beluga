@@ -18,6 +18,7 @@ import { isMergedItem, isShippedItem, withoutDoubleMerge } from './merged-model.
 import { DialogueCard, isDialogueItem } from './DialogueCard.js';
 import { AnsweredPlan, PlanBlock } from './PlanBlock.js';
 import { isPlanItem } from './plan-model.js';
+import { AnsweredQuestions, isAskedItem } from './QuestionGroup.js';
 import { useClaudeStarting } from './flight.js';
 import { lastMineIn } from './starting-model.js';
 import { type Shown, withLiveTails } from './live-tail.js';
@@ -352,6 +353,8 @@ export function ChatLog({ channel, empty, ahead, starting: startingHere = false 
                   <MergedDivider item={item} />
                 ) : isPlanItem(item) ? (
                   <AnsweredPlan item={item} />
+                ) : isAskedItem(item) ? (
+                  <AnsweredQuestions item={item} />
                 ) : isDialogueItem(item) ? (
                   <DialogueCard item={item} />
                 ) : (

@@ -54,7 +54,7 @@ export function WorkNav() {
   const board = useApp((s) => s.board.enabled);
   const plans = useApp((s) => s.plans.enabled);
   const page = useApp((s) => workPageOf(s.view));
-  const running = useApp((s) => s.plans.plans.filter((x) => x.status === 'active').length);
+  const running = useApp((s) => s.plans.plans.filter((x) => x.status === 'active' && !x.closedAt).length);
   if (!board && !plans) return null;
   const pick = (): WorkPage => {
     const last = lastPage();

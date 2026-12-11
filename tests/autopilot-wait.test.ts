@@ -12,7 +12,7 @@ import { Settings } from '../src/shared/settings-schema.js';
 const MIN = 60_000;
 const body = (autonomy?: 'step' | 'gated' | 'autopilot'): PlanBody => ({ title: 'T', goal: 'G', milestones: [{ id: 'm1', title: 'M1', tasks: [], ...(autonomy ? { autonomy } : {}) }], decisions: [] }) as unknown as PlanBody;
 const plan = (patch: Partial<Plan> = {}): Plan =>
-  ({ id: 'p', projectId: 'x', home: 'ws:home', status: 'active', draftRev: 1, autonomy: 'autopilot', maxParallel: 2, testsAt: 'milestone', paused: false, body: body(), runs: { m1: { agent: { worktree: 'w1', at: 0, tasks: [] }, checker: 'chk' } }, review: { rev: 1, at: 0, state: 'done', findings: [], chat: 'rev' }, activity: [], createdAt: 0, updatedAt: 0, ...patch }) as Plan;
+  ({ id: 'p', defaultProject: 'x', home: 'ws:home', status: 'active', draftRev: 1, autonomy: 'autopilot', maxParallel: 2, testsAt: 'milestone', paused: false, body: body(), runs: { m1: { agent: { worktree: 'w1', at: 0, tasks: [] }, checker: 'chk' } }, review: { rev: 1, at: 0, state: 'done', findings: [], chat: 'rev' }, activity: [], createdAt: 0, updatedAt: 0, ...patch }) as Plan;
 const state = (plans: Plan[], autopilotWait = AUTOPILOT_WAIT_DEFAULT, autopilot: Record<string, boolean> = {}) =>
   ({ plans: { enabled: true, plans, style: '' }, board: { enabled: true, issues: [{ id: 'i1', plan: { id: 'p', milestone: 'm1', task: 't' }, worktrees: ['tw'] }], projects: {}, autoTasks: false }, autopilot, prefs: { autopilotWait } }) as never;
 const CHANNELS = ['ws:home', 'ws:w1', 'ws:chk', 'ws:rev', 'ws:tw'];

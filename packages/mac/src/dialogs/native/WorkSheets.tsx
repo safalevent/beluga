@@ -33,6 +33,7 @@ import { ImportConversationSheet } from './ImportConversationSheet.js';
 import { CleanUpWorktreesAlert } from './CleanUpWorktrees.js';
 import { DeleteProjectAlert } from './DeleteProjectAlert.js';
 import { WorkConfirm } from './WorkConfirm.js';
+import { useFamilyNotice } from './FamilyNotice.js';
 import { GitTroubleSheet } from './GitTroubleSheet.js';
 import { SurfaceCheckAlert } from './SurfaceCheckAlert.js';
 import { DevDriveSheet } from './DevDriveSheet.js';
@@ -249,24 +250,34 @@ export function NativeSheets() {
     case 'share_copy':
       return <ShareCopyAlert sheet={sheet} close={close} />;
     case 'confirm':
-      return (
-        <Alert
-          title={sheet.title}
-          message={sheet.message}
-          tone={sheet.destructive ? 'danger' : 'caution'}
-          confirm={{
-            label: sheet.confirm,
-            destructive: sheet.destructive ?? false,
-            onClick: () => {
-              close();
-              sheet.run();
-            },
-          }}
-          {...(sheet.cancel ? { cancel: sheet.cancel } : {})}
-          onCancel={close}
-        />
-      );
+      return <ConfirmSheet sheet={sheet} close={close} />;
   }
+}
+const NO_CHATS: readonly string[] = [];
+
+/** "Are you sure?" for anything; about chats, with what goes with them. */
+function ConfirmSheet({ sheet, close }: { sheet: Extract<NativeSheet, { kind: 'confirm' }>; close: () => void }) {
+  const family = useFamilyNotice(sheet.family?.ids ?? NO_CHATS, sheet.family?.action ?? 'archive');
+  return (
+    <Alert
+      title={sheet.title}
+      message={sheet.message}
+      tone={sheet.destructive ? 'danger' : 'caution'}
+      confirm={{
+        label: family.loses ? `${sheet.confirm} Anyway` : sheet.confirm,
+        destructive: sheet.destructive ?? false,
+        disabled: !family.checked,
+        onClick: () => {
+          close();
+          sheet.run(family.told);
+        },
+      }}
+      {...(sheet.cancel ? { cancel: sheet.cancel } : {})}
+      onCancel={close}
+    >
+      {family.box}
+    </Alert>
+  );
 }
 
 /**

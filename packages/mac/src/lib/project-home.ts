@@ -26,7 +26,7 @@ export function newChatProject(state: Pick<AppState, 'projects' | 'view' | 'plan
         : v.kind === 'workspace'
           ? state.projects.find((p) => p.workspaces.some((w) => w.id === v.id))?.id
           : v.kind === 'plan'
-            ? state.plans.plans.find((p) => p.id === v.id)?.projectId
+            ? state.plans.plans.find((p) => p.id === v.id)?.defaultProject
             : undefined;
   return id && state.projects.some((p) => p.id === id && p.root) ? id : 'chats';
 }

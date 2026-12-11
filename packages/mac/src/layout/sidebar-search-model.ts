@@ -1,6 +1,6 @@
 import type { AppState } from '../../../../src/core/store.js';
 import { isLivePlan } from '../../../../src/core/plans/owner.js';
-import { planTitle } from '../../../../src/core/plans/model.js';
+import { planPlaces, planPrs, planTitle } from '../../../../src/core/plans/model.js';
 import type { SearchHit } from '../../../../src/core/work-store.js';
 
 /** Sent to focus the field (⌥⌘F). */
@@ -106,9 +106,10 @@ function candidates({ projects, plans, shared, prs }: SidebarSearchSources): Can
       });
   });
   const livePlans = plans.plans.filter(isLivePlan).map((plan): Candidate => {
-    const projectName = projects.find((p) => p.id === plan.projectId)?.name ?? '';
-    const number = plan.pr ? `#${plan.pr.number}` : '';
-    return { key: `plan:${plan.id}`, target: { kind: 'plan', id: plan.id }, label: planTitle(plan), detail: joined(projectName, plan.branch, number), others: [plan.branch ?? '', number, plan.pr?.title ?? '', projectName] };
+    const projectName = planPlaces(plan).flatMap((id) => projects.find((p) => p.id === id)?.name ?? []).join(', ');
+    const prs = planPrs(plan).map((x) => x.pr);
+    const number = prs.map((pr) => `#${pr.number}`).join(' ');
+    return { key: `plan:${plan.id}`, target: { kind: 'plan', id: plan.id }, label: planTitle(plan), detail: joined(projectName, plan.branch, number), others: [plan.branch ?? '', number, prs.map((pr) => pr.title).join(' '), projectName] };
   });
   const sharedChats = shared.map((w): Candidate => ({ key: `shared:${w.owner}:${w.id}`, target: { kind: 'shared', owner: w.owner, id: w.id }, label: w.name, detail: joined(w.project, w.branch), others: [w.branch ?? '', w.project] }));
   return [...workspaces, ...livePlans, ...sharedChats];

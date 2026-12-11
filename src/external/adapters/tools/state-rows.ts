@@ -1,4 +1,5 @@
 import type { MethodRow, Scope } from './method-tool.js';
+import { ofPlan } from './method-tool.js';
 
 /** The rest of the board, plans, sentinels and dashboards. A remove, a merge and a pass ask once at every level. */
 
@@ -36,15 +37,15 @@ export const STATE_ROWS: readonly MethodRow[] = [
   { name: 'board_sync_auto', method: 'board.syncAuto', params: ['project', 'on'], scope: project, description: 'Turn automatic sync on or off.' },
   // ---- plans
   { name: 'plan_here', method: 'plans.here', params: ['channel', 'autonomy'], scope: { on: 'channel', arg: 'channel' }, writes: true, description: 'Plan in this chat.' },
-  { name: 'plan_discard', method: 'plans.discard', params: ['plan'], scope: plan, description: 'Throw a plan\'s draft away. A person is asked each time.' },
+  { name: 'plan_discard', method: 'plans.discard', params: ['plan'], scope: plan, takes: ofPlan, description: 'Throw a plan\'s draft away. A person is asked each time.' },
   { name: 'plan_set_autonomy', method: 'plans.setAutonomy', params: ['plan', 'autonomy', 'milestone'], scope: plan, description: 'Set the autonomy of a plan, or of one milestone.' },
   { name: 'plan_set_paused', method: 'plans.setPaused', params: ['plan', 'paused'], scope: { on: 'plan_pause_only', arg: 'plan', paused: 'paused' }, description: 'Pause a plan. Only a person resumes one: paused false is refused.' },
   { name: 'plan_set_parallel', method: 'plans.setParallel', params: ['plan', 'count'], scope: plan, description: 'How many of a plan\'s tasks run at once.' },
   { name: 'plan_set_tests_at', method: 'plans.setTestsAt', params: ['plan', 'when'], scope: plan, description: 'When a plan\'s long test suites run.' },
   { name: 'plan_set_work_agent', method: 'plans.setWorkAgent', params: ['plan', 'agent'], scope: plan, description: 'Who works a plan from here on.' },
   { name: 'plan_set_role_agent', method: 'plans.setRoleAgent', params: ['plan', 'role', 'agent'], scope: plan, description: 'Who plans, builds or checks a plan from here on (role: planner, builder or checker).' },
-  { name: 'plan_tidy_up', method: 'plans.tidyUp', params: ['plan', 'on'], scope: plan, description: 'Turn a plan\'s tidying up on or off.' },
-  { name: 'plan_pass', method: 'plans.pass', params: ['plan', 'milestone'], scope: { on: 'plan_not_its_own', arg: 'plan' }, description: 'Pass a milestone, so the next one opens. A person is asked each time. Refused on a plan that this agent changed: a checker stays separate.' },
+  { name: 'plan_tidy_up', method: 'plans.tidyUp', params: ['plan', 'on'], scope: plan, takes: ofPlan, description: 'Turn a plan\'s tidying up on or off.' },
+  { name: 'plan_pass', method: 'plans.pass', params: ['plan', 'milestone'], scope: { on: 'plan_not_its_own', arg: 'plan' }, takes: ofPlan, description: 'Pass a milestone, so the next one opens. A person is asked each time. Refused on a plan that this agent changed: a checker stays separate.' },
   { name: 'plan_recheck', method: 'plans.recheck', params: ['plan', 'milestone'], scope: plan, description: 'Ask the plan\'s agent to check a milestone again.' },
   { name: 'plan_fix_review', method: 'plans.fixReview', params: ['plan'], scope: plan, description: 'Send what the review of a plan\'s draft found to the plan\'s agent, to fix.' },
   { name: 'plan_send_back', method: 'plans.sendBack', params: ['plan', 'milestone', 'why'], scope: plan, description: 'Send a milestone back, with what is missing.' },
@@ -63,11 +64,12 @@ export const STATE_ROWS: readonly MethodRow[] = [
   { name: 'plan_bring_in_main', method: 'plans.bringInMain', params: ['plan'], scope: plan, description: 'Merge main into a plan\'s branch.' },
   { name: 'plan_retry_conflicts', method: 'plans.retryConflicts', params: ['plan'], scope: plan, description: 'Ask the plan\'s agent again to fix a conflict.' },
   { name: 'plan_resume_task', method: 'plans.resumeTask', params: ['plan', 'task'], scope: plan, description: 'Wake a started task whose agent stopped without finishing.' },
-  { name: 'plan_remove', method: 'plans.remove', params: ['plan'], scope: plan, description: 'Delete a plan. A person is asked each time.' },
+  { name: 'plans_close', method: 'plans.close', params: ['plan'], scope: plan, takes: ofPlan, description: 'Close a plan: it is kept, read-only, and its chat can open a new one. An active plan is paused first; tasks at work finish their turn.' },
+  { name: 'plan_remove', method: 'plans.remove', params: ['plan'], scope: plan, takes: ofPlan, description: 'Delete a plan. A person is asked each time.' },
   { name: 'plan_set_style', method: 'plans.setStyle', params: ['style'], scope: none, description: 'Set how you like plans cut.' },
   // ---- sentinels
   { name: 'sentinel_duplicate', method: 'sentinel.duplicate', params: ['sentinel'], scope: sentinel, description: 'Copy a sentinel. The copy starts paused.' },
-  { name: 'sentinel_run_delete', method: 'sentinel.runDelete', params: ['run', 'what'], scope: none, description: 'Delete one run of a sentinel, or only its chat. A person is asked each time.' },
+  { name: 'sentinel_run_delete', method: 'sentinel.runDelete', params: ['run', 'what'], scope: none, takes: (a, calls) => calls.family(calls.chatsOf('run', String(a.run)), 'archive'), description: 'Delete one run of a sentinel, or only its chat. A person is asked each time.' },
   { name: 'sentinel_stop_run', method: 'sentinel.stop', params: ['run'], scope: none, description: 'Stop a sentinel\'s run.' },
   { name: 'sentinel_runs', method: 'sentinel.runs', params: ['sentinel'], scope: sentinel, description: 'A sentinel\'s last runs, newest first.' },
   { name: 'sentinel_run_get', method: 'sentinel.runGet', params: ['run'], scope: none, description: 'One run: its steps\' outputs and its report.' },

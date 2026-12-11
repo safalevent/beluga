@@ -112,6 +112,29 @@ describe('Create PR stopped by a hook (Workbench)', () => {
   });
 });
 
+describe('a push GitHub refuses because it has newer commits (BLG-1243)', () => {
+  const AHEAD = 'GitHub has commits on beluga/release-to-homebrew that this worktree doesn’t: bring them in first (git pull), or check who pushed there';
+  const GIT_SAID = ' ! [rejected]        beluga/x -> beluga/x (fetch first)\nerror: failed to push some refs\nhint: Updates were rejected because the remote contains work that you do not';
+
+  it('names the case and offers the agent to bring the commits in', () => {
+    for (const raw of [AHEAD, GIT_SAID]) {
+      const t = otherGitTrouble(raw, 'Couldn’t push beluga/x', 'Claude')!;
+      expect(t.title).toBe('GitHub has newer commits on this branch');
+      expect(t.fixes.map((f) => f.id)).toEqual(['ask_claude', 'retry']);
+      expect(t.fixes[0]?.label).toBe('Bring Them In with Claude');
+    }
+  });
+
+  it('tells the agent to merge, never rebase or force-push, and to push again', () => {
+    const p = fixGitStepPrompt('Couldn’t push beluga/x', AHEAD, 'none');
+    expect(p).toContain('git fetch origin');
+    expect(p).toContain('never force-push');
+    expect(p).toContain('git push origin HEAD');
+    expect(p).not.toContain('press the button again');
+    expect(fixGitStepPrompt('GitHub didn’t open the pull request', AHEAD, 'pr')).toContain('gh pr create');
+  });
+});
+
 describe('the quoted reason', () => {
   it('drops its own full stop, so the sentence has one', () => {
     expect(otherGitTrouble('Push blocked: the clone is gone (/a/.git).', 'It failed', 'Claude')!.explain).toContain('(/a/.git)”. Claude');

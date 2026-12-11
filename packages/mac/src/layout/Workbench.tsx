@@ -1,7 +1,7 @@
 import { type GridviewApi, type GridviewPanelApi, GridviewReact, type IGridviewPanelProps, LayoutPriority, Orientation } from 'dockview-react';
 import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { cx } from '../components/ui.js';
-import { CENTER_FLOOR, PANEL_DEFAULT, PANEL_MIN, SIDEBAR_DEFAULT, SIDEBAR_MAX, SIDEBAR_MIN, clampPanelWidth } from '../lib/panel-model.js';
+import { CENTER_FLOOR, PANEL_DEFAULT, PANEL_MIN, PLAN_CENTER_MIN, SIDEBAR_DEFAULT, SIDEBAR_MAX, SIDEBAR_MIN, panelWidthFor, panelWidthPatch } from '../lib/panel-model.js';
 import { getPrefs, setPrefs, usePrefs } from '../lib/prefs.js';
 import { usePhoneLayout } from '../lib/phone-layout.js';
 import { FrameContext } from './frame.js';
@@ -45,7 +45,7 @@ function CenterRegion() {
 }
 
 function PanelRegion({ api }: IGridviewPanelProps) {
-  const { onPanelMin, panelOpen: open } = useContext(FrameContext);
+  const { onPanelMin, panelOpen: open, planShowing } = useContext(FrameContext);
   const prefs = usePrefs();
   const sidebarWidth = prefs.sidebar ? prefs.sidebarWidth : 0;
   return (
@@ -56,14 +56,17 @@ function PanelRegion({ api }: IGridviewPanelProps) {
           label="Resize the panel"
           className={cx(s.edgeKeys, s.edgeLeft)}
           onMove={() => undefined}
-          onReset={() => setPrefs({ panelWidth: PANEL_DEFAULT })}
-          onStep={(dir) => setPrefs({ panelWidth: clampPanelWidth(api.width + dir * STEP, window.innerWidth, sidebarWidth) })}
+          onReset={() => setPrefs(usualWidth(planShowing))}
+          onStep={(dir) => setPrefs(panelWidthPatch(planShowing, api.width + dir * STEP, window.innerWidth, sidebarWidth))}
         />
       ) : null}
       <PanelPane onMinWidth={onPanelMin} />
     </div>
   );
 }
+
+/** The panel back to its usual width: the Plan tab's own, or the one every other tab shares. */
+const usualWidth = (planShowing: boolean) => (planShowing ? { planPanelWidth: undefined } : { panelWidth: PANEL_DEFAULT });
 
 const REGIONS = { sidebar: SidebarRegion, center: CenterRegion, panel: PanelRegion };
 
@@ -83,16 +86,18 @@ export function Workbench() {
 function DesktopFrame() {
   const prefs = usePrefs();
   const [panelOpen, setPanelOpen] = useState(false);
+  const [planShowing, setPlanShowing] = useState(false);
   const windowWidth = useWindowWidth();
   const [frame, setFrame] = useState<GridviewApi>();
   const [panelMin, setPanelMin] = useState(PANEL_MIN);
   const [centerMin, setCenterMin] = useState(CENTER_FLOOR);
   const root = useRef<HTMLDivElement>(null);
+  const afterPlan = useRef(false);
   const sidebarWidth = prefs.sidebar ? prefs.sidebarWidth : 0;
-  // The panel never covers the center's room (nor gets narrower than the groups in its dock).
+  // The panel never covers the center's room (nor gets narrower than the groups in its dock). A chat's Plan tab has a width of its own.
   const panelFloor = Math.max(PANEL_MIN, panelMin);
-  const panelMax = Math.max(panelFloor, clampPanelWidth(Number.MAX_SAFE_INTEGER, windowWidth, sidebarWidth));
-  const panelWidth = Math.min(panelMax, Math.max(panelFloor, prefs.panelWidth));
+  const panelMax = Math.max(panelFloor, panelWidthFor(planShowing, { panelWidth: Number.MAX_SAFE_INTEGER, planPanelWidth: Number.MAX_SAFE_INTEGER }, windowWidth, sidebarWidth));
+  const panelWidth = Math.min(panelMax, Math.max(panelFloor, planShowing ? panelWidthFor(true, prefs, windowWidth, sidebarWidth) : prefs.panelWidth));
 
   useLayoutEffect(() => {
     if (!frame) return;
@@ -102,23 +107,36 @@ function DesktopFrame() {
     if (prefs.sidebar && sidebar.width !== prefs.sidebarWidth) sidebar.setSize({ width: prefs.sidebarWidth });
   }, [frame, prefs.sidebar, prefs.sidebarWidth]);
 
+  // The center never gets narrower than the groups in its dock (the chat, and what's beside it),
+  // nor asks for more than the window has (its dock's groups give way first: centerRoom).
+  const leastCenter = planShowing ? PLAN_CENTER_MIN : CENTER_FLOOR;
+  const centerRoom = Math.max(leastCenter, windowWidth - sidebarWidth - (panelOpen ? PANEL_MIN : 0) - ROOM_SLACK);
+  const centerFloor = Math.min(centerRoom, Math.max(leastCenter, centerMin));
+  useLayoutEffect(() => {
+    if (frame) regionApi(frame, 'center')?.setConstraints({ minimumWidth: centerFloor });
+  }, [frame, centerFloor]);
+
   useLayoutEffect(() => {
     if (!frame) return;
     const panel = regionApi(frame, 'panel');
     if (!panel) return;
+    // The Plan tab's width follows the window: the frame takes the window's new size first, or it has no room to give yet.
+    const box = root.current;
+    if (planShowing && box && frame.width !== box.clientWidth) frame.layout(box.clientWidth, box.clientHeight);
     panel.setConstraints({ minimumWidth: panelFloor, maximumWidth: panelMax });
     if (panel.isVisible !== panelOpen) panel.setVisible(panelOpen);
-    if (panelOpen && panel.width !== panelWidth) panel.setSize({ width: panelWidth });
-  }, [frame, panelOpen, panelWidth, panelFloor, panelMax]);
+    // Never out of the sidebar: the chat gives way to the Plan tab a moment after it shows (its dock says its new minimum).
+    const width = planShowing ? Math.max(panelFloor, Math.min(panelWidth, windowWidth - sidebarWidth - centerFloor)) : panelWidth;
+    if (panelOpen && panel.width !== width) panel.setSize({ width });
+    // What the Plan tab (or the chat, growing back once it goes) took from the sidebar, the sidebar gets back.
+    const sidebar = prefs.sidebar && (planShowing || afterPlan.current) ? regionApi(frame, 'sidebar') : undefined;
+    if (sidebar && sidebar.width !== sidebarWidth) sidebar.setSize({ width: sidebarWidth });
+    afterPlan.current = planShowing || (afterPlan.current && sidebar?.width !== sidebarWidth);
+  }, [frame, panelOpen, planShowing, panelWidth, panelFloor, panelMax, centerFloor, windowWidth, sidebarWidth]);
+  const shared = useMemo(() => ({ onPanelMin: setPanelMin, onCenterMin: setCenterMin, onPanelOpen: setPanelOpen, panelOpen, onPlanShowing: setPlanShowing, planShowing, centerRoom }), [panelOpen, planShowing, centerRoom]);
 
-  // The center never gets narrower than the groups in its dock (the chat, and what's beside it),
-  // nor asks for more than the window has (its dock's groups give way first: centerRoom).
-  const centerRoom = Math.max(CENTER_FLOOR, windowWidth - sidebarWidth - (panelOpen ? PANEL_MIN : 0) - ROOM_SLACK);
-  const centerFloor = Math.min(centerRoom, Math.max(CENTER_FLOOR, centerMin));
-  useLayoutEffect(() => {
-    if (frame) regionApi(frame, 'center')?.setConstraints({ minimumWidth: centerFloor });
-  }, [frame, centerFloor]);
-  const shared = useMemo(() => ({ onPanelMin: setPanelMin, onCenterMin: setCenterMin, onPanelOpen: setPanelOpen, panelOpen, centerRoom }), [panelOpen, centerRoom]);
+  const plan = useRef(planShowing);
+  plan.current = planShowing;
 
   // A divider you dragged: the width is kept when you let go (a window that got narrower changes nothing you chose).
   useEffect(() => {
@@ -131,19 +149,24 @@ function DesktopFrame() {
       return sash ? own.indexOf(sash) : -1;
     };
     let dragging = false;
+    let panelWas: number | undefined;
     const keep = (): void => {
       const now = getPrefs();
       const sidebar = regionApi(frame, 'sidebar');
       const panel = regionApi(frame, 'panel');
       const next = {
         ...(sidebar?.isVisible && sidebar.width !== now.sidebarWidth ? { sidebarWidth: Math.round(sidebar.width) } : {}),
-        ...(panel?.isVisible && panel.width !== now.panelWidth ? { panelWidth: Math.round(panel.width) } : {}),
+        ...(panel?.isVisible && !plan.current && panel.width !== now.panelWidth ? { panelWidth: Math.round(panel.width) } : {}),
+        // The Plan tab's own width, only when you dragged its divider (its usual one follows the window and the sidebar).
+        ...(panel?.isVisible && plan.current && panel.width !== panelWas ? panelWidthPatch(true, panel.width, window.innerWidth, now.sidebar ? now.sidebarWidth : 0) : {}),
       };
       if (Object.keys(next).length) setPrefs(next);
     };
     const down = (e: PointerEvent): void => {
       dragging = ownSash(e.target) >= 0;
-      if (dragging) document.documentElement.dataset.resizing = 'x';
+      if (!dragging) return;
+      panelWas = regionApi(frame, 'panel')?.width;
+      document.documentElement.dataset.resizing = 'x';
     };
     const up = (): void => {
       if (!dragging) return;
@@ -157,7 +180,7 @@ function DesktopFrame() {
       if (ownSash(e.target) < 0) return;
       const center = el.querySelector('[data-region="center"]')?.getBoundingClientRect();
       const sidebarSash = center ? e.clientX < center.left + center.width / 2 : false;
-      setPrefs(sidebarSash ? { sidebarWidth: SIDEBAR_DEFAULT } : { panelWidth: PANEL_DEFAULT });
+      setPrefs(sidebarSash ? { sidebarWidth: SIDEBAR_DEFAULT } : usualWidth(plan.current));
     };
     el.addEventListener('pointerdown', down, true);
     window.addEventListener('pointerup', up, true);

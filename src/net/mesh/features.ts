@@ -27,6 +27,8 @@ export const FEATURE_NAMES = {
   'share.fork': 'forks of worktrees',
   /** Takes a worktree handed over by a friend outside the room: its note, branch bundle and chat (core/friend-share, BLG-341). */
   'share.handoff': 'handoffs',
+  /** Takes a file a friend outside the room sends (send_file): its offer comes over the link, its bytes are fetched like a pack's (BLG-1246). */
+  'share.file': 'files sent to them',
   /** Team boards (core/team): friends on the same GitHub repo find each other and keep one board. */
   'team.board': 'team boards',
   /** Plan drafts shared with teammates to review (core/team). */
@@ -43,6 +45,8 @@ export const FEATURE_NAMES = {
   'call.voice': 'calls',
   /** Says when a call rings here (`rang`), so a caller whose ring didn't get through hears so (BLG-1207). */
   'call.rang': 'call confirmations',
+  /** Carries a call line's packets through the link when the computers can't connect directly (`pkt`, core/calls/bridge.ts, BLG-1237). */
+  'call.bridge': 'calls through the link',
   /** Friends swap their prompt characters, merged PRs and agent time a day for the leaderboard (core/leaderboard, BLG-904). */
   'stats.board': 'the leaderboard',
   /** Takes friend requests over the network, from people you share a channel with or passed on by a friend (net/mesh/friend-asks.ts, BLG-1041). */
@@ -56,13 +60,13 @@ export const FEATURE_NAMES = {
 export type Feature = keyof typeof FEATURE_NAMES;
 
 /** What a Mac takes while it shares projects and folders with friends (core/friend-share). */
-export const SHARE_FEATURES: readonly Feature[] = ['share.project', 'share.folder', 'share.copy', 'share.history', 'share.history.long', 'share.fork', 'share.handoff'];
+export const SHARE_FEATURES: readonly Feature[] = ['share.project', 'share.folder', 'share.copy', 'share.history', 'share.history.long', 'share.fork', 'share.handoff', 'share.file'];
 
 /** What a Mac takes while its team boards run (core/team). */
 export const TEAM_FEATURES: readonly Feature[] = ['team.board', 'team.plans', 'team.context', 'team.knock', 'team.env'];
 
 /** What the network itself always does. */
-export const MESH_FEATURES: readonly Feature[] = ['chat.files', 'chat.claude', 'profile.avatar', 'call.voice', 'call.rang', 'stats.board', 'friend.ask'];
+export const MESH_FEATURES: readonly Feature[] = ['chat.files', 'chat.claude', 'profile.avatar', 'call.voice', 'call.rang', 'call.bridge', 'stats.board', 'friend.ask'];
 
 /** What a Mac says while its friend search settings are on (BLG-1042): both are, unless you turn them off. */
 export const FIND_FEATURES = { answer: 'friend.search', findable: 'friend.findable' } as const satisfies Record<string, Feature>;

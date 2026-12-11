@@ -2,7 +2,7 @@ import path from 'node:path';
 import { expect, test } from './fixtures.js';
 
 /**
- * Agent threads (BLG-171): the switch in Settings › Advanced and the 4 limits in Settings › Agent,
+ * Agent threads (BLG-171): the switch and the 4 limits in Settings › Agent,
  * next to Open chats. Both save through session.setPrefs.
  */
 

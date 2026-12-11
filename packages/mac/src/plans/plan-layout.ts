@@ -355,6 +355,69 @@ export function labelAt(points: readonly Point[]): Point | undefined {
   return a && b ? { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 } : undefined;
 }
 
+// ---- framing: what the canvas shows when it opens
+
+/** Empty room left around the plan when it's framed: above it the view switch sits over the canvas. */
+export const FRAME_MARGIN = { top: 48, side: 24 } as const;
+/** The canvas never frames itself smaller than this: its cards stop reading. Only Fit to View (and you) go under it. */
+export const READABLE = 0.55;
+
+export interface Framing extends Point {
+  readonly zoom: number;
+}
+
+/** What a canvas is framed for: where its milestones are, and which of them matter now. */
+export interface FrameAsk {
+  readonly places: ReadonlyMap<string, Box>;
+  /** Every milestone, first to last. */
+  readonly all: readonly string[];
+  /** The ones being worked on. */
+  readonly open: readonly string[];
+  /** The ones that wait for you. */
+  readonly waiting: readonly string[];
+}
+
+/** The viewport that shows these boxes as large as fits (never past 1:1), from the top, centred across; none under `least`. */
+export function framing(view: Size, boxes: readonly Box[], least = 0): Framing | undefined {
+  if (!boxes.length) return undefined;
+  const around = boundsOf(boxes);
+  const zoom = Math.min(1, acrossFit(view, around), downFit(view, around));
+  return zoom < least ? undefined : { ...topOf(view, around, zoom), zoom };
+}
+
+/**
+ * How a canvas opens: the whole plan if it reads, else the milestones being worked on, else the one
+ * that waits for you (or the first at work). When none of them fits and reads, as wide as the plan
+ * (else that milestone's row, else the milestone alone), from its top: the rest is a scroll away.
+ */
+export function firstFraming(view: Size, { places, all, open, waiting }: FrameAsk): Framing | undefined {
+  const boxes = (ids: readonly string[]): Box[] => ids.flatMap((id) => places.get(id) ?? []);
+  const [start] = boxes([...waiting, ...open, ...all]);
+  if (!start) return undefined;
+  const whole = framing(view, boxes(all), READABLE) ?? framing(view, boxes(open), READABLE) ?? (waiting.length || open.length ? framing(view, [start], READABLE) : undefined);
+  if (whole) return whole;
+  const row = boxes(all).filter((b) => b.y === start.y);
+  const across = [boxes(all), row].map(boundsOf).find((b) => acrossFit(view, b) >= READABLE) ?? start;
+  // The milestone alone stays a little smaller than it could, so what's around it shows there's more.
+  const zoom = Math.max(READABLE, Math.min(across === start ? 0.8 : 1, acrossFit(view, across), downFit(view, start)));
+  return { x: topOf(view, across, zoom).x, y: topOf(view, start, zoom).y, zoom };
+}
+
+/** Every box is inside the view from side to side (up and down is a scroll). */
+export const acrossShown = (view: Size, at: Framing, boxes: readonly Box[]): boolean => boxes.every((b) => at.x + b.x * at.zoom >= 0 && at.x + (b.x + b.width) * at.zoom <= view.width);
+
+function boundsOf(boxes: readonly Box[]): Box {
+  const x = Math.min(...boxes.map((b) => b.x));
+  const y = Math.min(...boxes.map((b) => b.y));
+  return { x, y, width: Math.max(...boxes.map((b) => b.x + b.width)) - x, height: Math.max(...boxes.map((b) => b.y + b.height)) - y };
+}
+
+const acrossFit = (view: Size, b: Box): number => (view.width - 2 * FRAME_MARGIN.side) / b.width;
+const downFit = (view: Size, b: Box): number => (view.height - FRAME_MARGIN.top - FRAME_MARGIN.side) / b.height;
+
+/** The box under the top margin, centred across; wider than the view, from its left edge. */
+const topOf = (view: Size, b: Box, zoom: number): Point => ({ x: Math.max(FRAME_MARGIN.side, (view.width - b.width * zoom) / 2) - b.x * zoom, y: FRAME_MARGIN.top - b.y * zoom });
+
 // ---- gliding: lines move with the cards
 
 /** How long a re-laid plan glides (the cards' transform in PlanCanvas.module.css: the same ms, the same curve). */

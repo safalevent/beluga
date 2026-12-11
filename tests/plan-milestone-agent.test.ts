@@ -7,6 +7,8 @@ import { Plans } from '../src/core/plans/plans.js';
 import { taskOrder } from '../src/core/plans/progress.js';
 import { PlansWork, type PlansWorkDeps } from '../src/core/plans/work.js';
 import { Store, initialState } from '../src/core/store.js';
+import { LIMIT_MARGIN_MS } from '../src/shared/auto-continue.js';
+import { encodeFailure } from '../src/shared/run-failure.js';
 import type { WorkspaceController, WorktreeEvent } from '../src/core/workspace-controller.js';
 import type { Project, Workspace } from '../src/workspaces/types.js';
 
@@ -36,7 +38,7 @@ const BODY: BodyInput = {
   ],
 };
 
-function setup(opts: { workers?: 'milestone' | 'task'; git?: PlanGit; delayMs?: number; forYou?: PlansWorkDeps['forYou']; cancel?: PlansWorkDeps['cancel'] } = {}) {
+function setup(opts: { workers?: 'milestone' | 'task'; git?: PlanGit; delayMs?: number; forYou?: PlansWorkDeps['forYou']; cancel?: PlansWorkDeps['cancel']; now?: () => number } = {}) {
   const store = new Store(initialState('room'));
   store.dispatch({ type: 'projects', projects: [project('api', 'bob-api', [ws('main', 'api', 'bob-api', 'chat', { askOnly: true } as Partial<Workspace>)])] });
   const listeners: Array<(e: WorktreeEvent) => void> = [];
@@ -79,10 +81,11 @@ function setup(opts: { workers?: 'milestone' | 'task'; git?: PlanGit; delayMs?: 
     ...(opts.workers ? { workers: opts.workers } : {}),
     ...(opts.forYou ? { forYou: opts.forYou } : {}),
     ...(opts.cancel ? { cancel: opts.cancel } : {}),
+    ...(opts.now ? { now: opts.now } : {}),
   });
   const claude = boardWork.myClaude();
   const me = boardWork.me();
-  const run = (channel: string, status: 'started' | 'done', id = `r-${Math.random()}`): void => store.dispatch({ type: 'agent_event', owner: 'p-me', requestId: id, requester: 'p-me', event: status, text: '', ts: Date.now(), channel });
+  const run = (channel: string, status: 'started' | 'done' | 'error', id = `r-${Math.random()}`, text = ''): void => store.dispatch({ type: 'agent_event', owner: 'p-me', requestId: id, requester: 'p-me', event: status, text, ts: opts.now?.() ?? Date.now(), channel });
   const issue = (title: string) => store.getState().board.issues.find((i) => i.title === title)!;
   return { store, board, boardWork, plans, work, asked, made, claude, me, run, issue };
 }
@@ -206,6 +209,41 @@ describe('one Claude per milestone (BLG-7)', () => {
     expect(t.plans.need(t.plan.id).activity.filter((a) => a.kind === 'problem').map((a) => a.text)).toEqual([expect.stringContaining('the agent doing “Safe payments” stopped again')]);
   });
 
+  it('stopped on your usage limit: not sent on until it resets, never called stuck, then sent on afresh', async () => {
+    let clock = Date.now();
+    const t = await running({ now: () => clock });
+    const w = `ws:${t.agent('safe')!.worktree}`;
+    const run = t.tools('safe');
+    t.run(w, 'started', 'm-1');
+    run.tools!.editBrief(t.issue('Auth on payment routes').key, 'acceptance', '- [x] 401 without session');
+    run.tools!.update(t.issue('Auth on payment routes').key, { status: 'in_review' });
+    t.run(w, 'done', 'm-1');
+    await tick(10);
+    expect(t.toAgent('safe')).toHaveLength(2);
+    // Sent on, its run is refused at once: the usage limit, resetting in an hour.
+    const resets = clock + 60 * 60_000;
+    t.run(w, 'started', 'm-2');
+    t.run(w, 'error', 'm-2', `You hit your usage limit ${encodeFailure({ kind: 'usage_limit', resetsAt: resets, detail: '429' }, clock)}`);
+    for (const later of [5, 20, 30]) {
+      clock += later * 60_000;
+      t.work.pilot.tick();
+      await tick(10);
+    }
+    // Nothing sent into a limit that still holds, and nothing called stuck.
+    expect(t.toAgent('safe')).toHaveLength(2);
+    const activity = () => t.plans.need(t.plan.id).activity;
+    const safeKeys = ['Auth on payment routes', 'Idempotent webhooks', 'Receipts once'].map((x) => t.issue(x).key);
+    expect(activity().filter((a) => a.kind === 'problem' && (a.text.includes('Safe payments') || safeKeys.some((k) => a.text.includes(k))))).toEqual([]);
+    expect(activity().filter((a) => a.text.includes('stopped on your usage limit'))).toHaveLength(1);
+    // Past the reset: sent on to the same task, as a first send (stopping after that still gets its one more go).
+    clock = resets + LIMIT_MARGIN_MS + 1000;
+    t.work.pilot.tick();
+    await tick(10);
+    expect(t.toAgent('safe')).toHaveLength(3);
+    expect(t.toAgent('safe')[2]!.prompt).toContain(t.issue('Idempotent webhooks').key);
+    expect(activity().some((a) => /^Usage is back: sent the agent doing “Safe payments” on/.test(a.text))).toBe(true);
+  });
+
   it('tasks for you are never its: they wait for you, the hook hears of them once, and its brief says to skip them', async () => {
     const told: string[][] = [];
     const t = await running({ forYou: (_plan, tasks) => void told.push(tasks.map((x) => x.task.id)) });
@@ -245,6 +283,30 @@ describe('one Claude per milestone (BLG-7)', () => {
     expect(t.agent('safe')!.tasks).toContain('fix');
     expect(t.toAgent('safe').at(-1)!.prompt).toContain('More tasks for “Safe payments”');
     expect(t.made).toHaveLength(2);
+  });
+
+  it('a task under way that the plan now has wait on new work goes back to Ready, and the agent moves on to that work', async () => {
+    const t = await running({ autonomy: 'autopilot' });
+    const w = `ws:${t.agent('safe')!.worktree}`;
+    expect(t.issue('Auth on payment routes').status).toBe('in_progress');
+    // Split: the rest of auth now waits on a new part, done first.
+    t.work.forRun('ws:main', 'p-me')!.tools!.update([
+      { op: 'add_task', milestone: 'safe', task: { id: 'auth-part', title: 'Auth part one' } },
+      { op: 'update_task', id: 'auth', patch: { blockedBy: ['auth-part'] } },
+    ]);
+    await tick(10);
+    expect(t.issue('Auth on payment routes').status).toBe('todo');
+    // The agent's turn ends: it's sent on to the new part, not left on auth.
+    t.run(w, 'started', 'm-1');
+    t.run(w, 'done', 'm-1');
+    await tick(10);
+    expect(t.toAgent('safe').at(-1)!.prompt).toContain(t.issue('Auth part one').key);
+    // A blocker already finished doesn't send a task under way back.
+    t.board.update(t.issue('Idempotent webhooks').id, { status: 'in_progress' }, t.claude);
+    t.board.update(t.issue('Auth part one').id, { status: 'in_review' }, t.claude);
+    t.work.forRun('ws:main', 'p-me')!.tools!.update([{ op: 'update_task', id: 'retries', patch: { blockedBy: ['auth-part'] } }]);
+    await tick(10);
+    expect(t.issue('Idempotent webhooks').status).toBe('in_progress');
   });
 
   it('step by step: nothing starts by itself; Start gives that one task to the milestone’s Claude (started for it the first time)', async () => {

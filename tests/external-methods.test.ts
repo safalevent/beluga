@@ -44,7 +44,7 @@ describe('a method that leaves its answer in the state', () => {
 describe('what a method tool lets out', () => {
   const COMMIT = { commit: { hash: 'abc' }, files: [{ path: '.env', state: 'modified', added: 1, removed: 0, diff: '+PG_PASS=hunter2\n' }, { path: 'config.ts', state: 'modified', added: 1, removed: 0, diff: '+SOME_KEY=hunter3\n+const a = 1;\n' }] };
   const run = async (name: string, args: Record<string, unknown>, result: unknown, level: Level = 'full') => {
-    const tools = methodTools(ALL_METHOD_ROWS, reads, { call: vi.fn(() => result), channelOfRequest: () => 'ws:c1', projectsOf: () => ['p1'], dashboardExists: () => true, changedPlan: () => false, postAs: vi.fn(), personName: (id: string) => id }, () => 'g');
+    const tools = methodTools(ALL_METHOD_ROWS, reads, { call: vi.fn(() => result), family: () => [], familyOfProject: () => [], chatsOf: () => [], channelOfRequest: () => 'ws:c1', projectsOf: () => ['p1'], dashboardExists: () => true, changedPlan: () => false, postAs: vi.fn(), personName: (id: string) => id }, () => 'g');
     const cards: Array<{ title: string; detail: string }> = [];
     const deps = { audit: { append: vi.fn(), recent: () => [] }, ask: async (title: string, detail: string) => { cards.push({ title, detail }); return 'yes' as const; }, now: Date.now, always: new Set<string>(), live: () => true, cards: new Map() };
     const out = await callTool(tools.find((t) => t.name === name)!, args, grant(level), deps as never);
@@ -78,7 +78,7 @@ describe('each method tool', () => {
 
   const setup = (answer: 'yes' | 'no', changed = false) => {
     const called = vi.fn(() => ({ ok: true }));
-    const tools = methodTools(ALL_METHOD_ROWS, reads, { call: called, channelOfRequest: () => 'ws:c1', projectsOf: () => ['p1'], dashboardExists: () => true, changedPlan: () => changed, postAs: vi.fn(), personName: (id: string) => (id === 'bob' ? 'kay' : id) }, () => 'g');
+    const tools = methodTools(ALL_METHOD_ROWS, reads, { call: called, family: () => [], familyOfProject: () => [], chatsOf: () => [], channelOfRequest: () => 'ws:c1', projectsOf: () => ['p1'], dashboardExists: () => true, changedPlan: () => changed, postAs: vi.fn(), personName: (id: string) => (id === 'bob' ? 'kay' : id) }, () => 'g');
     const cards: Array<{ title: string; once: boolean }> = [];
     const deps = { audit, ask: async (title: string, _d: string, once: boolean) => { cards.push({ title, once }); return answer; }, now: Date.now, always: new Set<string>(), live: () => true, cards: new Map() };
     const use = (def: ExternalToolDef, g: Grant, args: Record<string, unknown> = ARGS) => callTool(def, args, g, deps);

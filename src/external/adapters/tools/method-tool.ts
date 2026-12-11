@@ -4,6 +4,9 @@ import { isExternalRequester } from '../../../core/trust.js';
 import { API, type Method } from '../../../ipc/api.js';
 import { reachesProject, type Grant } from '../../domain/grant.js';
 import type { ExternalTool } from '../../domain/tools.js';
+import type { FamilyMember } from '../../ports/family.js';
+import { ToolRefusal } from '../../domain/decide.js';
+import { withFamily } from '../chat-family.js';
 import type { ChatRead } from '../../ports/chat-read.js';
 import type { MethodCalls } from '../../ports/methods.js';
 import type { ExternalToolDef, Resolved } from '../mcp-tools.js';
@@ -42,9 +45,18 @@ export interface MethodRow {
   readonly scope: Scope;
   /** It changes something: a chat this agent didn't start asks at level ask. */
   readonly writes?: boolean;
+  /** What goes besides its target: the threads of the chats it archives or deletes. The grant and the card cover them too (adapters/chat-family.ts). */
+  readonly takes?: (args: Record<string, unknown>, calls: MethodCalls) => readonly FamilyMember[];
+  /** It answers false when it did nothing: what the agent is told then. */
+  readonly refused?: string;
   /** What its card says after the agent's name ("set {peer} to {level} trust"). */
   readonly wants?: string;
 }
+
+/** Beluga archives a plan's and a sentinel run's own chats as they end, never with a thread at work: only where those threads are counts. */
+const idle = (family: readonly FamilyMember[]): readonly FamilyMember[] => family.map((m) => ({ ...m, working: false }));
+export const ofPlan: MethodRow['takes'] = (args, calls) => idle(calls.family(calls.chatsOf('plan', String(args.plan)), 'archive'));
+export const ofRun: MethodRow['takes'] = (args, calls) => idle(calls.family(calls.chatsOf('run', String(args.run)), 'archive'));
 
 /** The tuple's items: a row's params must name each of them. */
 export const methodArgs = (method: Method): readonly z.ZodType[] => (API[method].args as unknown as { def: { items: readonly z.ZodType[] } }).def.items;
@@ -132,14 +144,20 @@ export function methodTools(rows: readonly MethodRow[], reads: ChatRead, calls: 
         // A grant is no person: no tool sets trust on it, or names it anywhere.
         if (Object.values(args).some((v) => typeof v === 'string' && isExternalRequester(v))) return { denial: 'capability_denied', message: 'An agent never changes a grant.' };
         if ([args.file, args.target, args.path, ...(Array.isArray(args.paths) ? args.paths : [])].some((p) => typeof p === 'string' && isSecretPath(p))) return { denial: 'capability_denied', message: 'That file holds secrets.' };
-        const resolved = target(row, args, grant);
+        // What a dialog showed a person is for that dialog to say.
+        if ((args.options as { told?: unknown } | undefined)?.told !== undefined) return { denial: 'capability_denied', message: 'Only Beluga’s own dialog can say what a person was told. Leave options.told out.' };
+        const resolved = row.takes ? withFamily(target(row, args, grant), row.takes(args, calls), grant) : target(row, args, grant);
         return 'denial' in resolved || !row.wants ? resolved : { ...resolved, wants: fill(row.wants, args, calls) };
       },
-      run: async (args) => {
+      run: async (args, grant) => {
+        // A card can wait for minutes: what goes along is looked at again.
+        const now = row.takes ? withFamily({ target: '', inScope: true }, row.takes(args, calls), grant) : undefined;
+        if (now && 'denial' in now) throw new ToolRefusal(now.denial, now.message);
         // A project goes by its name or id here, and always by its id to the method.
         const values = row.params.map((param) => (param === idParam ? (reads.projects().find((p) => p.name === args[param])?.id ?? args[param]) : args[param]));
         while (values.length && values.at(-1) === undefined) values.pop();
         const result = await calls.call(row.method, values);
+        if (result === false && row.refused) throw new Error(row.refused);
         return result === undefined ? { done: true } : { notice: DATA_NOTICE, result: untrusted(typeof result === 'string' ? result : JSON.stringify(withoutSecrets(result)), RESULT_MAX) };
       },
     };

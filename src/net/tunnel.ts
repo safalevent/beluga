@@ -191,7 +191,7 @@ export function watchTunnel(publicUrl: string, onDead: () => void, opts: WatchOp
  * it, so the relay never started there (ENOENT, BLG-1190).
  */
 export function managedCloudflaredPath(home: string, platform: NodeJS.Platform = process.platform): string {
-  const join = platform === 'win32' ? path.win32.join : path.join;
+  const join = platform === 'win32' ? path.win32.join : path.posix.join;
   return join(home, 'bin', platform === 'win32' ? 'cloudflared.exe' : 'cloudflared');
 }
 

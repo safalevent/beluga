@@ -7,6 +7,7 @@ import { type Action, type DomainState, Store, initialState } from '../src/core/
 import type { Plan } from '../src/core/plans/model.js';
 import { createDialogue } from '../src/core/dialogues/model.js';
 import type { Issue } from '../src/core/board/model.js';
+import { SKIPPED_ANSWER } from '../src/shared/question-group.js';
 
 /**
  * What the phone sees of a Mac in a known state: every view checked against its zod schema, and
@@ -27,13 +28,14 @@ function workspace(id: string, name: string, root: string) {
 
 const plan: Plan = {
   id: 'pl_auth',
-  projectId: 'p1',
+  defaultProject: 'p1',
+  perRepo: true,
   home: 'ws:w1',
   status: 'draft',
   draft: {
     title: 'Add auth',
     goal: 'Protect the payment routes',
-    milestones: [{ id: 'm1', title: 'Sessions', criteria: ['Logged-out users get 401'], tasks: [{ id: 't1', title: 'requireUser middleware', acceptance: ['tests pass'], blockedBy: [] }] }],
+    milestones: [{ id: 'm1', title: 'Sessions', criteria: ['Logged-out users get 401'], tasks: [{ id: 't1', title: 'requireUser middleware', project: 'p1', acceptance: ['tests pass'], blockedBy: [] }] }],
   },
   draftRev: 3,
   autonomy: 'gated',
@@ -336,8 +338,14 @@ describe('the views of a known Mac', () => {
       ['network.groups.approve', [GROUP, ZOE]],
       ['network.groups.decline', [GROUP, ZOE]],
     ]);
-    // The second question of a prompt: several picks joined, sent with every answer so far.
-    expect(home.needsYou.find((n) => n.id === 'question:q2')!.answer).toEqual({ method: 'questions.answer', args: ['q2', { kind: 'answers', answers: { 'Which browsers?': 'Chrome', 'Which checks?': '' } }], slot: [1, 'answers', 'Which checks?'], join: ', ', text: true, picks: true, label: 'Send' });
+    // The second question of a prompt: several picks joined, kept until the group is sent. The first can be gone back to.
+    const group = home.needsYou.find((n) => n.id === 'question:q2')!;
+    expect(group.answer).toEqual({ method: 'questions.pick', args: ['q2', 'Which checks?', ''], slot: [2], join: ', ', text: true, picks: true, label: 'Next' });
+    expect(group.actions.map((a) => [a.label, a.method, a.args])).toEqual([
+      ['Skip', 'questions.pick', ['q2', 'Which checks?', SKIPPED_ANSWER]],
+      ['Skip all', 'questions.answer', ['q2', { kind: 'skip' }]],
+    ]);
+    expect(group.group).toMatchObject({ of: 2, steps: [{ title: 'Which browsers?', picked: ['Chrome'] }, { title: 'Which checks?' }] });
     const question = home.needsYou.find((n) => n.kind === 'question')!;
     expect(question.actions).toEqual([
       { label: 'Redis', tone: 'plain', method: 'questions.answer', args: ['q1', { kind: 'answers', answers: { 'Which session store?': 'Redis' } }] },
@@ -354,6 +362,29 @@ describe('the views of a known Mac', () => {
     expect(home.running.find((r) => r.topic === 'conv:ws:w2')).toMatchObject({ fresh: 2, projectId: 'p1', icon: ICON });
     expect(home.review).toEqual({ count: 1, first: { topic: 'task:i1', key: 'LND-1', title: 'Protect the payment routes' } });
     expect(home.unread).toEqual({ work: expect.any(Number), chats: 2 });
+  });
+
+  it('a group with every question answered or skipped waits for Send', () => {
+    const store = new Store(state);
+    store.dispatch({ type: 'question_pick', qid: 'q2', question: 'Which checks?', answer: SKIPPED_ANSWER });
+    const n = HomeView.parse(homeView(store.getState(), ctx)).needsYou.find((x) => x.id === 'question:q2')!;
+    expect(n.actions).toEqual([{ label: 'Send', tone: 'main', method: 'questions.answer', args: ['q2', { kind: 'answers', answers: { 'Which browsers?': 'Chrome', 'Which checks?': SKIPPED_ANSWER } }] }]);
+    expect(n.group!.steps.map((x) => [x.title, x.skipped])).toEqual([['Which browsers?', undefined], ['Which checks?', true], [n.title, undefined]]);
+    expect(n.choices).toBeUndefined();
+  });
+
+  it('its models are its own subscription’s, with nothing that says which one that is', () => {
+    const on = { ...state, prefs: { ...state.prefs, subscriptions: { claude: { extra: [{ id: 'sub-aaaaaaaa', name: 'Secret Client' }] } } }, projects: state.projects.map((p) => ({ ...p, workspaces: p.workspaces.map((w) => (w.id === 'w1' ? { ...w, subscription: 'claude:sub-aaaaaaaa' } : w)) })), subscriptionState: { 'claude:sub-aaaaaaaa': { usage: { plan: 'Max 20x', updatedAt: 1 }, models: [{ value: '', label: 'Only Theirs', description: '' }] } } };
+    const view = ConvView.parse(viewOf(on, ctx, 'conv:ws:w1'));
+    expect(view.agent?.groups[0]?.models.map((m) => m.label)).toEqual(['Only Theirs']);
+    expect(JSON.stringify([view, viewOf(on, ctx, 'home')])).not.toMatch(/Secret Client|sub-aaaaaaaa|Max 20x/);
+  });
+
+  it('a plan’s and a task’s agents are picked from what its project’s subscription has', () => {
+    const on = { ...state, prefs: { ...state.prefs, subscriptions: { claude: { extra: [{ id: 'sub-aaaaaaaa', name: 'Secret Client' }], projects: { p1: 'sub-aaaaaaaa' } } } }, subscriptionState: { 'claude:sub-aaaaaaaa': { models: [{ value: '', label: 'Only Theirs', description: '' }] } } };
+    const agents = [PlanView.parse(viewOf(on, ctx, 'plan:pl_auth')).agents, TaskPageView.parse(viewOf(on, ctx, 'task:i1')).agents].filter((a) => a !== undefined);
+    expect(agents.length).toBeGreaterThan(0);
+    for (const a of agents) expect(a.groups[0]?.models.map((m) => m.label)).toEqual(['Only Theirs']);
   });
 
   it("a conversation of yours carries its agent picker (1.32), runtimes as groups", () => {
@@ -558,6 +589,12 @@ describe('the views of a known Mac', () => {
     expect(turns.find((t) => t.id === 'nf')).toBeUndefined();
   });
 
+  it('the questions you answered show in the conversation, each with its answer or skipped', () => {
+    const store = new Store(state);
+    store.dispatch({ type: 'system', id: 'qs', channel: 'ws:w1', text: '1 of 2 questions answered\n\n**Which store?**\n\nRedis', ts: T0 + 39, asked: { questions: [{ question: 'Which store?', answer: 'Redis' }, { question: 'What name?' }] } });
+    expect(ConvView.parse(viewOf(store.getState(), ctx, 'conv:ws:w1')).turns.find((t) => t.id === 'qs')).toMatchObject({ who: 'system', prose: { text: expect.stringContaining('Redis') } });
+  });
+
   it('a plan you answered shows in the conversation, with what was approved', () => {
     const store = new Store(state);
     store.dispatch({ type: 'system', id: 'pl', channel: 'ws:w1', text: 'Plan approved\n\n1. Do it', ts: T0 + 38, plan: { plan: '1. Do it', outcome: 'approved' } });
@@ -603,7 +640,24 @@ describe('the views of a known Mac', () => {
     const writing = { ...state, plans: { ...state.plans, plans: [{ ...plan, draft: { title: 'Add auth', goal: '', milestones: [] } } as unknown as Plan] } };
     expect(PlanView.parse(viewOf(writing, ctx, 'plan:pl_auth')).needsYou.filter((n) => n.kind === 'decision')).toEqual([]);
     expect(needsYou(writing).some((n) => n.id.startsWith('plan:pl_auth:approve'))).toBe(false);
-    const chat = ChatView.parse(viewOf(state, ctx, `chat:dm:${BOB}`));
+    // 1.66: a task with no project yet says so, and the plan can't be approved from here until it has one.
+    const unplaced = { ...state, plans: { ...state.plans, plans: [{ ...plan, draft: { ...plan.draft!, milestones: plan.draft!.milestones.map((m) => ({ ...m, tasks: m.tasks.map(({ project: _p, ...t }) => t) })) } }] } };
+    const open = PlanView.parse(viewOf(unplaced, ctx, 'plan:pl_auth'));
+    expect(open.milestones[0]?.tasks[0]).toMatchObject({ noProject: true });
+    expect(open.needsYou.find((n) => n.kind === 'decision')?.actions.map((a) => a.method)).toEqual(['plans.discard']);
+    // 1.65 (BLG-416): the chat's plan band counts its earlier plans (closed or done).
+    expect(ConvView.parse(viewOf(state, ctx, 'conv:ws:w1')).plan?.earlier).toBeUndefined();
+    const closed = { ...plan, id: 'pl_old', createdAt: 1, closedAt: 2 } as unknown as Plan;
+    const again = { ...state, plans: { ...state.plans, plans: [closed, ...state.plans.plans] } };
+    expect(ConvView.parse(viewOf(again, ctx, 'conv:ws:w1')).plan).toMatchObject({ topic: 'plan:pl_auth', earlier: 1 });
+    // 1.65 (BLG-419): a closed plan reads as closed, says when, and offers no agent to pick.
+    const old = PlanView.parse(viewOf(again, ctx, 'plan:pl_old'));
+    expect(old).toMatchObject({ state: 'closed', closedAt: 2 });
+    expect(old.agents).toBeUndefined();
+    expect(old.needsYou.filter((n) => n.kind === 'decision')).toEqual([]);
+    expect(needsYou(again).filter((n) => n.id.startsWith('plan:')).map((n) => n.id)).toEqual(needsYou(state).filter((n) => n.id.startsWith('plan:')).map((n) => n.id));
+    expect(PlanView.parse(viewOf(again, ctx, 'plan:pl_auth')).closedAt).toBeUndefined();
+    const chat =ChatView.parse(viewOf(state, ctx, `chat:dm:${BOB}`));
     // Whose Claude a message can ask: you, then them.
     expect(chat.members?.map((m) => ({ peerId: m.peerId, name: m.name, me: m.me }))).toEqual([
       { peerId: ME, name: 'kayra', me: true },

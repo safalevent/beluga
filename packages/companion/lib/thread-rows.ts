@@ -1,4 +1,4 @@
-import { type ThreadChildren, type ThreadState, isThreadWorking, threadRank } from '../../../src/shared/threads';
+import { type ThreadState, isThreadWorking, threadRank, threadsGo } from '../../../src/shared/threads';
 import type { ConvSummary, ThreadCountView, ThreadFamilyView } from './link/protocol';
 
 /** Child threads as the phone lists them and asks about them (1.47). Pure: no React. */
@@ -10,7 +10,8 @@ export interface ConvRow {
 }
 
 /**
- * The rows of a project: each child after its parent, the rest in the order they came. A child whose
+ * The rows of a project from a Mac that still lists threads (a newer one keeps them in their chat's
+ * Threads sheet): each child after its parent, the rest in the order they came. A child whose
  * parent isn't in the list is a row of its own, so nothing the Mac sends drops out.
  */
 export function nestRows(convs: readonly ConvSummary[]): ConvRow[] {
@@ -32,22 +33,16 @@ export function nestRows(convs: readonly ConvSummary[]): ConvRow[] {
 }
 
 /**
- * The answer an archive or a delete sends. Undefined: nothing was asked, and the call stays as it
- * was. An older Mac refuses an argument it doesn't know, and keeps the children anyway.
+ * What an archive or a delete sends: "with", so an older Mac takes the threads along too, and a newer
+ * one knows that you were told. Undefined: there are none, or the Mac refuses an argument it doesn't know.
  */
-export function branchChildren(supported: boolean, family: ThreadCountView | undefined, too: boolean): ThreadChildren | undefined {
-  if (!supported || !family?.count) return undefined;
-  return too ? 'with' : 'keep';
+export function branchChildren(supported: boolean, family: ThreadCountView | undefined): 'with' | undefined {
+  return supported && family?.count ? 'with' : undefined;
 }
 
-/** The one question about a chat's threads, in the Mac's words (ThreadsChoice.tsx). */
-export function threadsQuestion(action: 'archive' | 'delete', family: ThreadCountView): { readonly label: string; readonly detail: string } {
-  const them = `its ${family.count} ${family.count === 1 ? 'thread' : 'threads'}`;
-  const working = family.running ? ` ${family.running} ${family.running === 1 ? 'is' : 'are'} working now and would stop.` : '';
-  const keep = 'Unticked, they stay as chats of their own and keep working.';
-  return action === 'archive'
-    ? { label: `Also archive ${them}`, detail: `Restoring links them again.${working} ${keep}` }
-    : { label: `Also delete ${them}`, detail: `Deleting a thread loses its folder, its branch and its conversation for good.${working} ${keep}` };
+/** What happens to a chat's threads, in the Mac's words. A delete that would lose work in one is refused: only the Mac can name that work. */
+export function threadsNotice(action: 'archive' | 'delete', family: ThreadCountView): string {
+  return [...threadsGo(action, family), ...(action === 'delete' ? ['If one has uncommitted files, or commits pushed nowhere, nothing is deleted.'] : [])].join(' ');
 }
 
 /** One row of a chat's Threads sheet: a child thread, or a native sub-agent (read-only: no Stop, no page). */

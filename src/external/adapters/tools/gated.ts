@@ -1,4 +1,5 @@
 import type { MethodRow, Scope } from './method-tool.js';
+import { ofPlan, ofRun } from './method-tool.js';
 import { THE_COMPUTER, THIS_COMPUTER } from '../../../shared/assistant.js';
 
 /**
@@ -112,10 +113,10 @@ export const GATED_ROWS: readonly MethodRow[] = [
   { name: 'gateway_set_capabilities', method: 'gateway.setCapabilities', params: ['capabilities'], scope: none, wants: 'change what friends\' agents may do here: {capabilities}', description: 'Change what friends\' agents may do here: capabilities. A person is asked each time.' },
   { name: 'sentinel_set_paused', method: 'sentinel.pause', params: ['sentinel', 'paused'], scope: { on: 'sentinel', arg: 'sentinel' }, wants: 'turn sentinel {sentinel} on or off (paused: {paused})', description: 'Turn sentinel sentinel on or off (paused: paused). A person is asked each time.' },
   { name: 'sentinel_sign_storage', method: 'sentinel.signStorage', params: ['sentinel', 'metric', 'column', 'cell'], scope: { on: 'sentinel', arg: 'sentinel' }, wants: 'make a signed link to a stored object of sentinel {sentinel}', description: 'Make a signed link to a stored object of sentinel sentinel. A person is asked each time.' },
-  { name: 'sentinel_decide', method: 'sentinel.decide', params: ['run', 'choice'], scope: none, wants: 'answer sentinel run {run}: {choice}', description: 'Answer sentinel run run: choice. A person is asked each time.' },
+  { name: 'sentinel_decide', method: 'sentinel.decide', params: ['run', 'choice'], scope: none, takes: ofRun, wants: 'answer sentinel run {run}: {choice}', description: 'Answer sentinel run run: choice. A person is asked each time.' },
   { name: 'sentinel_set_run_at_once', method: 'sentinel.setRunAtOnce', params: ['count'], scope: none, wants: 'set how many sentinel steps run at once to {count}', description: 'Set how many sentinel steps run at once to count. A person is asked each time.' },
   { name: 'plans_verify', method: 'plans.verify', params: ['plan', 'options'], scope: { on: 'plan', arg: 'plan' }, wants: 'have a fresh agent verify the draft of plan {plan}, and approve it if it reads well: {options}', description: 'Have a fresh agent verify a plan\'s draft, and approve it once it reads well (thenApprove). A person is asked each time.' },
-  { name: 'plans_approve', method: 'plans.approve', params: ['plan'], scope: { on: 'plan', arg: 'plan' }, wants: 'approve plan {plan}, so it goes on the board', description: 'Approve plan plan, so it goes on the board. A person is asked each time.' },
+  { name: 'plans_approve', method: 'plans.approve', params: ['plan'], scope: { on: 'plan', arg: 'plan' }, takes: ofPlan, wants: 'approve plan {plan}, so it goes on the board', description: 'Approve plan plan, so it goes on the board. A person is asked each time.' },
   { name: 'team_answer', method: 'team.answer', params: ['peer', 'project', 'yes'], scope: { on: 'project', arg: 'project' }, wants: 'answer {peer}\'s offer to team up on {project}: {yes}', description: 'Answer peer\'s offer to team up on project: yes. A person is asked each time.' },
   { name: 'team_leave', method: 'team.leave', params: ['project', 'peer'], scope: { on: 'project', arg: 'project' }, wants: 'leave the team of {project}', description: 'Leave the team of project. A person is asked each time.' },
   { name: 'team_befriend', method: 'team.befriend', params: ['project', 'peer'], scope: { on: 'project', arg: 'project' }, wants: 'ask {peer} on {project}\'s team to be friends', description: 'Ask peer on project\'s team to be friends. A person is asked each time.' },

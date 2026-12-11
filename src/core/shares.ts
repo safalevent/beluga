@@ -3,6 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { watch, type FSWatcher } from 'chokidar';
 import { type FsEntry, MAX_DOWNLOAD_BYTES, MAX_FILE_BYTES, type ShareInfo } from '../protocol.js';
+import { windowsFileName } from '../shared/os-path.js';
 import { MAX_RANGE, type TextRange, textEnd } from '../shared/text-range.js';
 import { belugaEnv } from './beluga-env.js';
 import type { SecretKind } from './gateway/model.js';
@@ -39,7 +40,8 @@ export class ShareError extends Error {}
 
 const MAX_WATCHED = 200;
 
-const segmentsOf = (p: string): string[] => p.split(/[\\/]/).filter(Boolean).map((s) => s.toLowerCase());
+/** A path's names, lowercased and as Windows opens them (a trailing "." or a ":stream" is the same file there). */
+const segmentsOf = (p: string): string[] => p.split(/[\\/]/).filter(Boolean).map((s) => windowsFileName(s).toLowerCase());
 
 /** Your home folder: $HOME where it's set (tests set it), else the system's (Windows has no $HOME). */
 const userHome = (): string => process.env.HOME || os.homedir();
@@ -78,7 +80,21 @@ function belugaHomes(): string[] {
  */
 const OPEN_IN_HOME = [['workspaces'], ['chats'], ['outbox'], ['tasks', 'work'], ['tasks', 'files'], ['assistant', 'work']];
 
+/**
+ * Through a link of another subscription's folder (agent/runtime/subscription-home.ts) to what's
+ * yours in ~/.claude or ~/.codex (a skill's files, say), where the link leads is what counts. What
+ * that folder holds itself (its sign-in) is no link, and stays secret.
+ */
+function throughSubscription(abs: string): boolean {
+  const homes = belugaHomes();
+  const here = fold(abs);
+  if (!homes.some((home) => here.startsWith(path.join(home, 'subscriptions') + path.sep))) return false;
+  const real = fold(realOf(abs));
+  return !homes.some((home) => real === home || real.startsWith(home + path.sep));
+}
+
 function secretInHome(abs: string): boolean {
+  if (throughSubscription(abs)) return false;
   for (const candidate of new Set([fold(abs), fold(realOf(abs))])) {
     for (const home of belugaHomes()) {
       if (candidate === home) return true;

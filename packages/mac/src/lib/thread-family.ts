@@ -1,16 +1,11 @@
 import type { AppState } from '../../../../src/core/store.js';
-import { isDescendant } from '../../../../src/core/threads/model.js';
-import type { ThreadChildren } from '../../../../src/shared/threads.js';
-import { threadNodes } from '../../../../src/ui/thread-tree.js';
+import { familyIds } from '../../../../src/core/threads/family.js';
 
-export { threadFamily } from '../../../../src/ui/thread-tree.js';
+export { type ThreadFamily, threadFamily } from '../../../../src/ui/thread-tree.js';
 
-/**
- * Which picked chats get their own call. With `with`, a chat under another picked chat goes in that
- * chat's cascade, so it gets no second call. With `keep`, or with no question asked, each one is its own.
- */
-export function batchCalls(st: Pick<AppState, 'projects'>, ids: readonly string[], children: ThreadChildren | undefined): readonly string[] {
-  if (children !== 'with') return ids;
-  const nodes = threadNodes(st.projects.flatMap((p) => p.workspaces));
-  return ids.filter((id) => !ids.some((other) => other !== id && isDescendant(nodes, `ws:${other}`, id)));
+/** Which picked chats get their own call: a thread under another picked chat goes with that chat, so it gets none. */
+export function batchCalls(st: Pick<AppState, 'projects'>, ids: readonly string[]): readonly string[] {
+  const all = st.projects.flatMap((p) => p.workspaces);
+  const covered = new Set(ids.flatMap((id) => familyIds(all, id)));
+  return ids.filter((id) => !covered.has(id));
 }

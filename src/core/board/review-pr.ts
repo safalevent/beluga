@@ -1,6 +1,7 @@
 import { onPlastic } from '../branch-state.js';
 import type { Action, AppState, Store } from '../store.js';
 import type { Issue, IssueStatus } from './model.js';
+import { prsWithoutGh } from '../branch-state.js';
 
 /**
  * Open a PR when the work is ready (BLG-927): a worktree's task moving to In Review is the sign its
@@ -25,7 +26,7 @@ export const reviewPrNote = (issue: Pick<Issue, 'key'>): string =>
  * the setting is on, the task just reached In Review, and its worktree here has no pull request yet.
  */
 export function reviewPrFor(state: Pick<AppState, 'prefs' | 'projects' | 'prs' | 'gh'>, issue: Issue, before: IssueStatus | undefined): string | undefined {
-  if (!state.prefs.prOnReview || state.gh === false) return undefined;
+  if (!state.prefs.prOnReview) return undefined;
   if (issue.status !== 'in_review' || before === 'in_review') return undefined;
   // A plan's task ships with its plan's pull request; a task with a PR already has one to review.
   if (issue.plan || issue.pr || issue.worktreeGone) return undefined;
@@ -35,6 +36,8 @@ export function reviewPrFor(state: Pick<AppState, 'prefs' | 'projects' | 'prs' |
   // A project shared on Plastic has no pull requests: Request Plastic Review is its way.
   const project = state.projects.find((p) => p.id === ws.projectId);
   if (project && onPlastic(project)) return undefined;
+  // Without gh, only a cnb.cool or Azure DevOps project's (Beluga opens it through the host's API).
+  if (state.gh === false && !prsWithoutGh(state.projects.find((p) => p.id === ws.projectId))) return undefined;
   // Its open PR is kept current by pushing; one closed by hand stays closed. After a merge (Continue After Merge) the next one is new.
   const pr = state.prs[ws.id];
   if (pr && pr.state !== 'MERGED') return undefined;

@@ -30,7 +30,7 @@
 
 1. **[Download Beluga](https://github.com/beluga-labs/beluga/releases/latest)** for your computer.
 2. Open it:
-   - **Mac:** open the `.dmg` and drag Beluga into Applications. The first time you open it, macOS blocks it because Beluga isn't notarized by Apple yet: click **Done**, then go to **System Settings › Privacy & Security** and click **Open Anyway**.
+   - **Mac:** open the `.dmg` and drag Beluga into Applications. Or, with [Homebrew](https://brew.sh) on an Apple silicon Mac: `brew install --cask beluga-labs/beluga/beluga`. The first time you open it, macOS blocks it because Beluga isn't notarized by Apple yet: click **Done**, then go to **System Settings › Privacy & Security** and click **Open Anyway**.
      If macOS says Beluga **"is damaged"** (older downloads), run this once in Terminal and open it again:
      ```sh
      xattr -dr com.apple.quarantine /Applications/Beluga.app
@@ -296,6 +296,8 @@ On the server (Linux or macOS, x64 or arm64, with git; no sudo, Node comes with 
 curl -fsSL https://github.com/beluga-labs/beluga/releases/latest/download/install.sh | sh
 beluga setup
 ```
+
+Or with [Homebrew](https://brew.sh): `brew install beluga-labs/beluga/beluga-server`, then `beluga setup`. Update it with `brew upgrade` (`beluga update` runs it for you).
 
 `beluga setup` signs Claude in, names the computer, adds a first project (a folder or a git URL), pairs your phone with a QR code, and keeps Beluga running from boot. If the install says `~/.local/bin` isn't on your PATH, run the line it prints, then open a new terminal.
 

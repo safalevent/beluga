@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
-import type { Plan, PlansState } from '@beluga/core/plans/model.js';
+import { type Plan, type PlansState, planProjects } from '@beluga/core/plans/model.js';
 import { type MilestoneView, type PlanView, liveFrom, planView } from '@beluga/core/plans/progress.js';
 import { findWorkspace } from '@beluga/ui/workspace-models.js';
-import { onGitHub } from '@beluga/core/branch-state.js';
-import { type PlanDone, planDoneOr } from '@beluga/shared/plan-done.js';
+import { planDoneIn } from '@beluga/core/plans/ship.js';
+import type { PlanDone } from '@beluga/shared/plan-done.js';
 import { toast, useApi, useApp, useBeluga } from '../lib/beluga.js';
 import { useActions } from '../lib/actions.js';
 import { onWindowActive, windowActive } from '../lib/window-active.js';
@@ -14,9 +14,17 @@ import { beat, onPowerSaving, powerSaving } from '../lib/power.js';
 
 export const usePlans = (): PlansState => useApp((s) => s.plans);
 
-/** What a plan's project does once every milestone passed: its beluga.json "planDone", else a PR on GitHub, else merge here. */
-export const usePlanDone = (projectId: string | undefined): PlanDone =>
-  useApp((s) => planDoneOr(s.projects.find((p) => p.id === projectId)?.scripts?.planDone, !projectId || onGitHub(s, { projectId })));
+/** What each of a plan's repos does once every milestone passed: its beluga.json "planDone", else a PR on GitHub, else merge here. */
+export function usePlanDone(plan: Plan | undefined): (project: string) => PlanDone {
+  const done = useApp((s): Readonly<Record<string, PlanDone>> => Object.fromEntries((plan ? planProjects(plan) : []).map((p) => [p, planDoneIn(s, p)])), sameDeep);
+  return useCallback((project: string) => done[project] ?? { do: 'pr' }, [done]);
+}
+
+/** A project's name by its id (undefined: one that isn't here). */
+export function useProjectName(): (id: string) => string | undefined {
+  const names = useApp((s): Readonly<Record<string, string>> => Object.fromEntries(s.projects.map((p) => [p.id, p.name])), sameDeep);
+  return useCallback((id: string) => names[id], [names]);
+}
 
 /** A plan where it stands now: from the board and what Claude is doing in each worktree. */
 export function usePlanView(plan: Plan | undefined): PlanView | undefined {

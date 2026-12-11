@@ -75,6 +75,13 @@ describe('shared plan drafts', () => {
     await settle(() => ata.store.getState().team.planShares[plan.id]?.reviews.some((r) => r.kind === 'approve' && r.by === kay.id));
     expect(ata.notices.some((n) => n.title === 'kay approved “Rate limits”')).toBe(true);
 
+    // A plan whose tasks are in several repositories reaches the teammates of any of them.
+    const across = plans.create({ home: 'ws:other', title: 'Everywhere' }, personOf(ata));
+    plans.writeDraft(across.id, { title: 'Everywhere', goal: 'g', milestones: [{ id: 'm1', title: 'M', criteria: ['c'], tasks: [{ id: 'a', title: 'Elsewhere', project: 'p-elsewhere' }, { id: 'b', title: 'Here', project: 'pa' }] }] }, personOf(ata));
+    ata.team.part(TeamPlans).share(across.id, true);
+    expect(await settle(() => kay.store.getState().team.plans.find((p) => p.id === across.id))).toMatchObject({ projectId: 'pk' });
+    ata.team.part(TeamPlans).share(across.id, false);
+
     // Stop Sharing: gone from kay's Mac.
     ata.team.part(TeamPlans).share(plan.id, false);
     await settle(() => kay.store.getState().team.plans.length === 0);

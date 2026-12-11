@@ -32,7 +32,8 @@ export function WindowControls() {
   if (!shown) return null;
   const run = (act: 'minimize' | 'toggleMaximize' | 'close') => (): void => void win().then((w) => w[act]()).catch(() => undefined);
   return (
-    <div className={s.controls}>
+    // A press here is not an outside click for an open menu or dialog: Minimize keeps it as it was.
+    <div className={s.controls} onPointerDown={(e) => e.stopPropagation()}>
       <button type="button" className={s.button} aria-label="Minimize" onClick={run('minimize')}>
         <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true">
           <path d="M0 5h10" />

@@ -248,6 +248,9 @@ const REASON_CHARS = 240;
 /** A hook in the project (pre-commit, pre-push…) stopped it, in git's or the hook's own words. */
 const HOOK = /\bhook\b|Push blocked|husky|lefthook|pre-commit|pre-push/i;
 
+/** GitHub refused the push because its copy of the branch has commits this worktree doesn't (pushOnce's words, or git's). */
+export const REMOTE_AHEAD = /has commits on \S+ that this worktree doesn.t|Updates were rejected because the (tip of your current branch is behind|remote contains work)|\[rejected\].*\((fetch first|non-fast-forward)\)/i;
+
 /**
  * Any other error from a GitHub step as a card (BLG-1222): `what` failed, the reason in its own
  * words, and the main action hands it to the worktree's Claude, which finds the cause, fixes it
@@ -256,6 +259,18 @@ const HOOK = /\bhook\b|Push blocked|husky|lefthook|pre-commit|pre-push/i;
 export function otherGitTrouble(raw: string, what: string, agent: string): GitTrouble | undefined {
   const text = raw.trim();
   if (!text) return undefined;
+  if (REMOTE_AHEAD.test(text)) {
+    return {
+      kind: 'other',
+      title: 'GitHub has newer commits on this branch',
+      explain: `Someone pushed to this branch since this worktree last did (a teammate, another ${agent}, or GitHub’s Update Branch). ${agent} can bring those commits in, settle any conflicts and push again.`,
+      fixes: [
+        { id: 'ask_claude', label: `Bring Them In with ${agent}`, detail: `${agent} merges GitHub’s commits into this worktree, keeps both sides’ work and pushes. It never force-pushes, and asks you when a conflict is unclear.` },
+        retry,
+      ],
+      raw: text,
+    };
+  }
   const line = (text.split('\n').find((l) => l.trim()) ?? text).trim().replace(/^(fatal|error|remote): /i, '').replace(/[.!]+$/, '');
   const said = line.length > REASON_CHARS ? `${line.slice(0, REASON_CHARS - 1)}…` : line;
   const explain = HOOK.test(text)

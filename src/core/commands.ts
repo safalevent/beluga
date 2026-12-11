@@ -1,11 +1,13 @@
 import type { Session } from './session.js';
 import type { Policy } from './store.js';
+import { familyIds } from './threads/family.js';
 import { THEMES, type ThemeName } from '../shared/settings-schema.js';
 import { runEnvCommand, runShellCommand } from './terminal-commands.js';
 import { type InvitePlace, friendNamed, inviteRoute, namesLine, parseInvite } from '../shared/invite-route.js';
 import { defaultAgentOf } from '../protocol.js';
 import { agentLabel, agentName } from '../shared/agent-label.js';
 import { builtInInstead } from '../shared/skills.js';
+import { subscribedModels } from '../shared/subscriptions.js';
 import { ASSISTANT_TITLE, FILE_MANAGER } from '../shared/assistant.js';
 
 /**
@@ -196,7 +198,7 @@ export function runCommand(session: Session, name: string, args: readonly string
         session.workbench.setAgent(conversation, { runtime: runtime.id, label: runtime.label, ...(model ? { model } : {}) });
         return;
       }
-      const pick = state.models.find((m) => m.value === arg || m.label.toLowerCase() === (arg ?? '').toLowerCase());
+      const pick = (subscribedModels(state, { channel }, 'claude') ?? state.models).find((m) => m.value === arg || m.label.toLowerCase() === (arg ?? '').toLowerCase());
       if (!arg || !pick) return session.intend({ type: 'overlay', overlay: 'model' });
       if (session.workbench) session.workbench.setModel(channel === 'room' || channel === 'draft' ? undefined : channel, pick.value);
       else session.setPrefs({ model: pick.value || undefined });
@@ -445,6 +447,8 @@ function runWorkspaceCommand(session: Session, name: string, args: readonly stri
       void ctl.restore(ws.id);
       return;
     case 'delete':
+      // Its threads go too, with their branches: the dialog says what that loses, a typed command cannot.
+      if (familyIds(session.store.getState().projects.flatMap((p) => p.workspaces), ws.id).length) return session.toast(`${ws.name} has threads that are deleted with it. Use Delete… in its menu: it says what is lost.`, 'warn');
       void ctl.remove(ws.id);
       return;
   }

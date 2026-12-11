@@ -4,45 +4,85 @@ import type { ChatTriage } from '../src/core/triage/model.js';
 import { initialAppState, reduceApp } from '../src/client/screen.js';
 import type { ThreadRecord } from '../src/shared/threads.js';
 import type { Project, Workspace } from '../src/workspaces/types.js';
-import { categoriesOf } from '../packages/mac/src/layout/attention-model.js';
-import { harnessOf, threadsShownUnder } from '../packages/mac/src/threads/threads-model.js';
+import { categoriesOf, conversationEntries, dockCount, projectTally, projectWorking, unreadEntries, workspaceSignal } from '../packages/mac/src/layout/attention-model.js';
+import { hasRowsInside } from '../packages/mac/src/layout/project-rows.js';
+import { snapshotOf } from '../packages/mac/src/machines/remote-work.js';
+import { threadStateWithin } from '../src/ui/thread-tree.js';
 
-/** Child threads in the sidebar's categories (BLG-332) and under a parent put off till later (BLG-333). */
+/** A thread has no row in the sidebar: its chat's row stands for it, whatever project it works in. */
 
-const ws = (over: Partial<Workspace>): Workspace => ({ id: 'w', projectRoot: '/p', name: 'w', path: '/wt/w', kind: 'worktree', createdAt: 1, projectId: 'p1', external: false, ...over });
-const thread = (parent: string, startedAt = 1): ThreadRecord => ({ parent, parentTitle: 'lead', root: parent, depth: 1, task: 't', startedAt, owed: [] });
-const api: Project = {
-  id: 'p1', name: 'api', root: '/p', base: 'origin/main',
-  workspaces: [ws({ id: 'lead', name: 'lead' }), ws({ id: 'kid', name: 'kid', thread: thread('ws:lead', 2) }), ws({ id: 'kid2', name: 'kid2', thread: thread('ws:lead', 3), agent: { runtime: 'codex', label: 'Codex' } })],
-};
+const ws = (over: Partial<Workspace>): Workspace => ({ id: 'w', projectRoot: '/p', name: 'w', path: '/wt/w', kind: 'worktree', createdAt: 1, projectId: 'api', external: false, ...over });
+const thread = (parent: string, over: Partial<ThreadRecord> = {}): ThreadRecord => ({ parent: `ws:${parent}`, parentTitle: parent, root: `ws:${parent}`, depth: 1, task: 't', startedAt: 1, owed: [], ...over });
+const lead = ws({ id: 'lead', name: 'lead', kind: 'chat', projectId: 'chats', projectRoot: '' });
+const kid = ws({ id: 'kid', name: 'kid', thread: thread('lead') });
+const grand = ws({ id: 'grand', name: 'grand', thread: thread('kid') });
+const hand = ws({ id: 'hand', name: 'hand', external: true, inChat: 'lead' });
+const projects = (over: Partial<Workspace> = {}): Project[] => [
+  { id: 'chats', name: 'Chats', root: '', base: '', workspaces: [lead] },
+  { id: 'api', name: 'api', root: '/p', base: 'origin/main', workspaces: [{ ...kid, ...over }, grand, hand] },
+];
 const apply = (s: AppState, ...actions: Action[]): AppState => actions.reduce<AppState>((st, a) => reduceApp(st, a), s);
-const state = (threads: boolean): AppState =>
-  apply(initialAppState('room'), { type: 'welcome', self: { peerId: 'me', name: 'kay', agent: true, shares: [] } }, { type: 'projects', projects: [api] }, { type: 'prefs', prefs: { chatCategories: true, agentThreads: threads } });
-const later = (channel: string, until: number): Action => ({ type: 'triage_set', channel, record: { snoozed: { at: 1, until, seen: [] } } as ChatTriage });
+const state = (threads = true, list = projects()): AppState =>
+  apply(initialAppState('room'), { type: 'welcome', self: { peerId: 'me', name: 'kay', agent: true, shares: [] } }, { type: 'projects', projects: list }, { type: 'prefs', prefs: { chatCategories: true, agentThreads: threads } });
+const asks = (channel: string): Action => ({ type: 'question_add', question: { qid: 'q', channel, question: { kind: 'choice' } } }) as never;
+const run = (channel: string, event: string): Action => ({ type: 'agent_event', owner: 'me', requestId: `r-${channel}`, requester: 'me', event, text: 'x', ts: 5, channel }) as never;
 const names = (s: AppState): string[] => Object.values(categoriesOf(s)).flat().map((e) => e.name).sort();
+const api = (s: AppState): Project => s.projects[1]!;
 
-describe('BLG-332: category rows nest child threads and show the harness mark, as the project list does', () => {
-  it('shows a child under its parent, not as its own category row, and the parent has a mark', () => {
-    const s = state(true);
+describe('what the sidebar lists', () => {
+  it('a thread in another project, one under it and a worktree in the chat’s folder are no rows', () => {
+    const s = state();
+    expect(conversationEntries(s).map((e) => e.name)).toEqual(['lead']);
     expect(names(s)).toEqual(['lead']);
-    expect(threadsShownUnder(s, 'lead').map((w) => w.id)).toEqual(['kid', 'kid2']);
-    expect(harnessOf(s, api.workspaces[0]!)).toBeDefined();
+    expect(hasRowsInside(s, api(s), [])).toBe(false);
+    expect(snapshotOf(s).projects.flatMap((p) => p.workspaces.map((w) => w.id))).toEqual(['lead']);
   });
 
-  it('changes no category row with agentThreads off', () => {
-    const s = state(false);
-    expect(names(s)).toEqual(['kid', 'kid2', 'lead']);
-    expect(threadsShownUnder(s, 'lead')).toEqual([]);
-    expect(harnessOf(s, api.workspaces[0]!)).toBeUndefined();
+  it('a thread kept on its own, or one with Agent threads off, has its row', () => {
+    const kept = state(true, projects({ thread: thread('lead', { parentGone: true }) }));
+    expect(names(kept)).toEqual(['kid', 'lead']);
+    expect(hasRowsInside(kept, api(kept), [])).toBe(true);
+    expect(names(state(false))).toEqual(['grand', 'kid', 'lead']);
+  });
+
+  it('putting the chat off till later takes its threads along, until one of them asks', () => {
+    const later: Action = { type: 'triage_set', channel: 'ws:lead', record: { snoozed: { at: 1, until: Date.now() + 3_600_000, seen: [] } } as ChatTriage };
+    const s = apply(state(), later);
+    expect(categoriesOf(s).snoozed.map((e) => e.name)).toEqual(['lead']);
+    expect(categoriesOf(apply(s, asks('ws:grand'))).active.map((e) => e.name)).toEqual(['lead']);
   });
 });
 
-describe('BLG-333: Remind Me Later hides a nested child thread too', () => {
-  it('hides a child put off till later from under its parent, keeps it in Later, and shows it again when the time ends', () => {
-    const until = Date.now() + 3_600_000;
-    const s = apply(state(true), later('ws:kid', until));
-    expect(threadsShownUnder(s, 'lead').map((w) => w.id)).toEqual(['kid2']);
-    expect(categoriesOf(s).snoozed.map((e) => e.name)).toEqual(['kid']);
-    expect(threadsShownUnder(s, 'lead', until + 1).map((w) => w.id)).toEqual(['kid', 'kid2']);
+describe('what the chat’s row tells of them', () => {
+  it('a thread at any depth that asks: the row needs you, and the project it works in does not', () => {
+    const s = apply(state(), asks('ws:grand'));
+    expect(workspaceSignal(s, lead)).toMatchObject({ level: 'needs', need: 'question' });
+    expect(workspaceSignal(s, lead).tip).toContain('grand');
+    expect(projectTally(s, api(s))).toMatchObject({ needs: 0, unread: 0 });
+    expect(unreadEntries(s).map((e) => e.name)).toEqual(['lead']);
+    expect(dockCount(s)).toBe(1);
+  });
+
+  it('a thread at work: the row works, and the project it works in does not', () => {
+    const s = apply(state(), run('ws:kid', 'started'));
+    expect(workspaceSignal(s, lead)).toMatchObject({ level: 'working', working: true });
+    expect(projectWorking(s, api(s))).toBe(false);
+  });
+
+  it('a thread that failed is news there, gone once you open the chat; one that finished is not', () => {
+    const outcome = (state: 'failed' | 'done') => projects({ thread: thread('lead', { outcome: { state, summary: 's', at: 5, delivered: true } }) });
+    const failed = apply(state(true, outcome('failed')), run('ws:kid', 'started'), run('ws:kid', 'error'));
+    expect(workspaceSignal(failed, lead)).toMatchObject({ level: 'unread', unread: 1 });
+    const opened = reduceApp(failed, { type: 'view', view: { kind: 'workspace', id: 'lead', tab: 'chat' } });
+    expect(workspaceSignal(opened, lead).level).toBe('idle');
+    const done = apply(state(true, outcome('done')), run('ws:kid', 'started'), run('ws:kid', 'done'));
+    expect(workspaceSignal(done, lead).level).toBe('idle');
+  });
+
+  it('in the chat’s list of threads, one with a thread under it that asks needs you', () => {
+    const ended = { outcome: { state: 'done' as const, summary: 's', at: 5, delivered: true } };
+    const s = state(true, projects({ thread: thread('lead', ended) }));
+    expect(threadStateWithin(apply(s, run('ws:grand', 'started')), api(s).workspaces[0]!)).toBe('running');
+    expect(threadStateWithin(apply(s, run('ws:grand', 'started'), asks('ws:grand')), api(s).workspaces[0]!)).toBe('needs_you');
   });
 });

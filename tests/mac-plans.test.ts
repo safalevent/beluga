@@ -4,7 +4,8 @@ import type { Plan } from '../src/core/plans/model.js';
 import { planView } from '../src/core/plans/progress.js';
 import { NO_BOARD } from '../src/core/board/model.js';
 import { planDoneOr } from '../src/shared/plan-done.js';
-import { barColumns, branchFlow, changeMarks, changeWords, feedOf, gateId, graphShape, groupId, headline, milestoneRows, modeChange, nextWords, planStatus, plansOf, prWords, shipAction, taskHeadline, taskNodeId } from '../packages/mac/src/plans/plans-model.js';
+import { barColumns, branchFlow, changeMarks, changeWords, feedOf, gateId, graphShape, groupId, headline, milestoneRows, modeChange, nextWords, planStatus, plansOf, prWords, taskHeadline, taskNodeId, waitingMilestones } from '../packages/mac/src/plans/plans-model.js';
+import { shipAction } from '../src/core/plans/ship.js';
 import type { PlanPr } from '../src/core/plans/model.js';
 import type { PlanEvent } from '../src/core/plans/model.js';
 import type { PlanView } from '../src/core/plans/progress.js';
@@ -20,8 +21,8 @@ const body = normalizeBody({
     { id: 'one', title: 'One', criteria: ['works'], tasks: [{ id: 'a', title: 'A' }, { id: 'b', title: 'B', blockedBy: ['a'] }, { id: 'c', title: 'C' }] },
     { id: 'two', title: 'Two', tasks: [{ id: 'd', title: 'D', blockedBy: ['b'] }, { id: 'e', title: 'E', blockedBy: ['d'] }] },
   ],
-});
-const plan = (over: Partial<Plan> = {}): Plan => ({ id: 'p', projectId: 'x', home: 'ws:h', status: 'draft', draft: body, draftRev: 1, autonomy: 'gated', maxParallel: 3, testsAt: 'milestone', paused: false, runs: {}, activity: [], createdAt: 0, updatedAt: 0, ...over });
+}, undefined, 'x');
+const plan = (over: Partial<Plan> = {}): Plan => ({ id: 'p', defaultProject: 'x', perRepo: true, home: 'ws:h', status: 'draft', draft: body, draftRev: 1, autonomy: 'gated', maxParallel: 3, testsAt: 'milestone', paused: false, runs: {}, activity: [], createdAt: 0, updatedAt: 0, ...over });
 
 describe('the plan graph’s shape', () => {
   it('lines: blockers, the last tasks to the gate, the gate to the next milestone', () => {
@@ -86,9 +87,29 @@ describe('words for a plan', () => {
     expect(planStatus(planView(p, NO_BOARD)).label).toBe('Changes proposed');
   });
 
-  it('a project’s plans: running, then drafts, then done', () => {
-    const list = plansOf({ enabled: true, style: '', plans: [plan({ id: 'd', status: 'done', updatedAt: 9 }), plan({ id: 'r', status: 'draft', updatedAt: 5 }), plan({ id: 'a', status: 'active', updatedAt: 1 }), plan({ id: 'o', projectId: 'other' })] }, 'x');
-    expect(list.map((p) => p.id)).toEqual(['a', 'r', 'd']);
+  it('the canvas opens on the milestone that waits for you, if one does', () => {
+    const running = (over: Partial<Plan>) => waitingMilestones(planView(plan({ status: 'active', body, draft: undefined, ...over }), NO_BOARD));
+    const [first] = body.milestones;
+    expect(running({ runs: { [first!.id]: { check: { at: 1, by: { kind: 'claude', owner: 'p-me', ownerName: 'Kay' }, verdict: 'pass', notes: '' } } } })).toEqual([first!.id]);
+    expect(running({ paused: true })).toEqual([]);
+    // A draft whose task has no project yet: that's yours to pick before you approve.
+    const placed = { ...body, milestones: body.milestones.map((m) => ({ ...m, tasks: m.tasks.map(({ project, ...t }) => (t.id === 'e' || !project ? t : { ...t, project })) })) };
+    expect(waitingMilestones(planView(plan({ draft: placed }), NO_BOARD))).toEqual(['two']);
+    expect(waitingMilestones(planView(plan(), NO_BOARD))).toEqual([]);
+  });
+
+  it('a closed plan reads as closed, not as one to approve or resume', () => {
+    const draft = planView(plan({ closedAt: 5 }), NO_BOARD);
+    const paused = planView(plan({ status: 'active', body, draft: undefined, paused: true, closedAt: 5 }), NO_BOARD);
+    for (const v of [draft, paused]) {
+      expect(planStatus(v)).toEqual({ label: 'Closed', tone: 'muted' });
+      expect(headline(v).who).toBe('beluga');
+    }
+  });
+
+  it('a project’s plans: running, then drafts, then done and closed', () => {
+    const list = plansOf({ enabled: true, style: '', plans: [plan({ id: 'd', status: 'done', updatedAt: 9 }), plan({ id: 'r', status: 'draft', updatedAt: 5 }), plan({ id: 'a', status: 'active', updatedAt: 1 }), plan({ id: 'c', status: 'active', closedAt: 4, updatedAt: 4 }), plan({ id: 'o', defaultProject: 'other', draft: undefined })] }, 'x');
+    expect(list.map((p) => p.id)).toEqual(['a', 'r', 'd', 'c']);
   });
 });
 
@@ -220,18 +241,18 @@ describe('shipping the plan: its pull request, conflicts with main, and where th
   const active = (over: Partial<Plan> = {}): Plan => plan({ status: 'active', body, draft: undefined, branch: 'plan/p', ...over });
 
   it('the last step follows the PR: open it, bring main in when it conflicts, wait on Claude, merge now or once checks pass', () => {
-    expect(shipAction(active(), undefined)).toEqual({ kind: 'open', again: false });
-    expect(shipAction(active(), pr({ state: 'CLOSED' }))).toEqual({ kind: 'open', again: true });
-    expect(shipAction(active(), pr({ conflicts: true }))).toEqual({ kind: 'resolve' });
-    expect(shipAction(active({ mainMerge: { at: 1, main: 'origin/main' } }), pr({ conflicts: true }))).toEqual({ kind: 'catching_up', main: 'origin/main' });
-    expect(shipAction(active({ mainMerge: { at: 1, main: 'origin/main', conflict: { at: 1, dir: '/d', files: ['a.ts'] } } }), pr())).toEqual({ kind: 'fixing', files: ['a.ts'] });
-    expect(shipAction(active({ mainMerge: { at: 1, main: 'origin/main', conflict: { at: 1, dir: '/d', files: ['a.ts'], stuck: true } } }), pr()).kind).toBe('stuck');
-    expect(shipAction(active(), pr({ draft: true })).kind).toBe('draft');
-    expect(shipAction(active(), pr({ checks: 'pending' })).kind).toBe('wait');
-    expect(shipAction(active(), pr({ review: 'REVIEW_REQUIRED' })).kind).toBe('wait');
-    expect(shipAction(active(), pr({ checks: 'pending', autoMerge: true })).kind).toBe('queued');
-    expect(shipAction(active(), pr()).kind).toBe('merge');
-    expect(shipAction(active(), pr({ state: 'MERGED' })).kind).toBe('merged');
+    expect(shipAction(undefined)).toEqual({ kind: 'open', again: false });
+    expect(shipAction({ pr: pr({ state: 'CLOSED' }) })).toEqual({ kind: 'open', again: true });
+    expect(shipAction({ pr: pr({ conflicts: true }) })).toEqual({ kind: 'resolve' });
+    expect(shipAction({ mainMerge: { at: 1, main: 'origin/main' }, pr: pr({ conflicts: true }) })).toEqual({ kind: 'catching_up', main: 'origin/main' });
+    expect(shipAction({ mainMerge: { at: 1, main: 'origin/main', conflict: { at: 1, dir: '/d', files: ['a.ts'] } }, pr: pr() })).toEqual({ kind: 'fixing', files: ['a.ts'] });
+    expect(shipAction({ mainMerge: { at: 1, main: 'origin/main', conflict: { at: 1, dir: '/d', files: ['a.ts'], stuck: true } }, pr: pr() }).kind).toBe('stuck');
+    expect(shipAction({ pr: pr({ draft: true }) }).kind).toBe('draft');
+    expect(shipAction({ pr: pr({ checks: 'pending' }) }).kind).toBe('wait');
+    expect(shipAction({ pr: pr({ review: 'REVIEW_REQUIRED' }) }).kind).toBe('wait');
+    expect(shipAction({ pr: pr({ checks: 'pending', autoMerge: true }) }).kind).toBe('queued');
+    expect(shipAction({ pr: pr() }).kind).toBe('merge');
+    expect(shipAction({ pr: pr({ state: 'MERGED' }) }).kind).toBe('merged');
   });
 
   it('the last step is the project’s own (beluga.json planDone): a PR on GitHub, else merge here, or tasks to a status, or the agent', () => {
@@ -239,19 +260,18 @@ describe('shipping the plan: its pull request, conflicts with main, and where th
     expect(planDoneOr(undefined, false)).toEqual({ do: 'merge' });
     expect(planDoneOr({ do: 'pr' }, false)).toEqual({ do: 'pr' });
     const merge = planDoneOr(undefined, false);
-    expect(shipAction(active(), undefined, merge)).toEqual({ kind: 'local' });
-    expect(shipAction(active(), pr({ state: 'CLOSED' }), merge)).toEqual({ kind: 'local' });
-    expect(shipAction(active(), undefined, { do: 'status', status: 'in_review' })).toEqual({ kind: 'status', status: 'in_review' });
-    expect(shipAction(active(), undefined, { do: 'agent', prompt: 'Move the Jira epic to QA' })).toEqual({ kind: 'agent' });
+    expect(shipAction(undefined, merge)).toEqual({ kind: 'local' });
+    expect(shipAction({ pr: pr({ state: 'CLOSED' }) }, merge)).toEqual({ kind: 'local' });
+    expect(shipAction(undefined, { do: 'status', status: 'in_review' })).toEqual({ kind: 'status', status: 'in_review' });
+    expect(shipAction(undefined, { do: 'agent', prompt: 'Move the Jira epic to QA' })).toEqual({ kind: 'agent' });
     // Once it ran, it isn't offered again until something else happens on the plan.
-    const ran = (kind: 'ran' | 'note'): Plan => ({ ...active(), activity: [...active().activity, { id: 'r', at: 1, by: { kind: 'beluga' }, kind, text: 'the project’s last step ran: its tasks moved to In Review' }] });
     const step = { do: 'status', status: 'in_review' } as const;
-    expect(shipAction(ran('ran'), undefined, step)).toEqual({ kind: 'ran' });
-    expect(shipAction(ran('note'), undefined, step).kind).toBe('status');
+    expect(shipAction(undefined, step, true)).toEqual({ kind: 'ran' });
+    expect(shipAction(undefined, step).kind).toBe('status');
     // A PR it has already is still followed.
-    expect(shipAction(active(), pr(), merge).kind).toBe('merge');
+    expect(shipAction({ pr: pr() }, merge).kind).toBe('merge');
     const v = planView(active(), NO_BOARD);
-    expect(branchFlow(v, undefined, merge).map((s) => s.kind)).not.toContain('pr');
+    expect(branchFlow(v, undefined, () => merge).map((s) => s.kind)).not.toContain('pr');
     expect(branchFlow(v).map((s) => s.kind)).toContain('pr');
   });
 
@@ -266,7 +286,7 @@ describe('shipping the plan: its pull request, conflicts with main, and where th
     const p = active({
       runs: { one: { passedAt: 1 } },
       merging: { two: { at: 2, by: { kind: 'beluga' }, conflict: { at: 2, dir: '/d', merging: 'beluga/kld-9', key: 'KLD-9', files: ['src/a.ts', 'src/b.ts', 'src/c.ts'], stuck: true } } },
-      pr: pr({ checks: 'pending' }),
+      along: { x: { pr: pr({ checks: 'pending' }) } },
     });
     const flow = branchFlow(planView(p, NO_BOARD));
     expect(flow.map((s) => [s.kind, s.label, s.state])).toEqual([

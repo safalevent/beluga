@@ -25,7 +25,7 @@ const api: Project = {
 const issue = (id: string, key: string, wt: string): Issue =>
   ({ id, key, number: 1, projectId: 'p1', title: id, status: 'in_progress', priority: 'medium', labels: [], blockedBy: [], related: [], rank: 0, brief: {}, revisions: [], worktrees: [wt] }) as unknown as Issue;
 const body = normalizeBody({ title: 'Checkout', goal: 'g', milestones: [{ id: 'm', title: 'M', tasks: [{ id: 'a', title: 'A', issueId: 'ia' }, { id: 'b', title: 'B', issueId: 'ib' }, { id: 'c', title: 'C', issueId: 'ic' }] }] });
-const plan: Plan = { id: 'pl', projectId: 'p1', home: 'ws:home', status: 'active', body, draftRev: 1, autonomy: 'gated', maxParallel: 3, paused: false, testsAt: 'end', runs: {}, activity: [], createdAt: 0, updatedAt: 0 };
+const plan: Plan = { id: 'pl', defaultProject: 'p1', perRepo: true, home: 'ws:home', status: 'active', body, draftRev: 1, autonomy: 'gated', maxParallel: 3, paused: false, testsAt: 'end', runs: {}, activity: [], createdAt: 0, updatedAt: 0 };
 
 const apply = (s: AppState, ...actions: Array<Action | ScreenAction>): AppState => actions.reduce<AppState>((st, a) => reduceApp(st, a), s);
 const done = (channel: string, requestId: string): Action => ({ type: 'agent_event', owner: 'me', requestId, requester: 'me', event: 'done', text: 'All set.', ts: 5, channel });
@@ -98,7 +98,7 @@ describe('merging a plan task’s worktree locally always warns first (⌘K, ⇧
     const sheet = currentSheet();
     expect(sheet).toMatchObject({ kind: 'confirm', confirm: 'Merge Anyway' });
     if (sheet?.kind !== 'confirm') throw new Error('no sheet');
-    sheet.run();
+    sheet.run([]);
     closeSheet();
     expect(ran).toEqual([{ type: 'ws', id: 't1', action: 'merge_claude' }]);
     // The solve you confirmed goes through once.

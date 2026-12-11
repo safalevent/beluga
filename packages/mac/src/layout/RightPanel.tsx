@@ -1,6 +1,7 @@
 import { type DockviewApi, type DockviewGroupPanel, DockviewReact, type DockviewTheme, type IDockviewHeaderActionsProps, type IDockviewPanelHeaderProps, type IDockviewPanelProps, type SerializedDockview, positionToDirection } from 'dockview-react';
 import { type FunctionComponent, createContext, memo, Suspense, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import type { View } from '@beluga/core/store.js';
+import { type View, channelOf } from '@beluga/core/store.js';
+import { planForHome } from '@beluga/core/plans/model.js';
 import { shareNameOf } from '@beluga/shared/share-names.js';
 import { runId, setupId } from '@beluga/shared/terminal-keys.js';
 import { findWorkspace } from '@beluga/ui/workspace-models.js';
@@ -9,10 +10,11 @@ import { ActionsContext, type ActionItem } from '../components/SpecMenu.js';
 import { IconButton, Segmented, cx } from '../components/ui.js';
 import { useApp, useBeluga } from '../lib/beluga.js';
 import { ViewBoundary, lazyView } from '../lib/lazy-view.js';
-import { type DockPlace, filesWsOf, focusFor, groupTab, recentTabs, resetPanelLayout, setDock, setDockOpen, setPanelTab, setPhoneTab, showPanelTab, tabPicked, tabShowing, tabsOf, usePanelRuntime, useWorkspaceTabBridge } from '../lib/panel.js';
-import { DEFAULT_LAYOUT, DOCK_HEAD, DRAWER_MAX, DRAWER_MIN, type DockTab, MAIN, PANEL_LABELS, PANES_DEFAULT, type PanelTab, SPLIT_MAX, SPLIT_MIN, centerKey, centerSlots, clampShare, homeGroup, layoutKey, panelFits, placeInCenter, rememberLayout, slotOf, slotsFor, startGroups, terminalUnderChat, usableLayout, viewsOf } from '../lib/panel-model.js';
+import { type DockPlace, dockOpen, filesWsOf, focusFor, groupTab, planInPanel, recentTabs, resetPanelLayout, setDock, setDockOpen, setPanelTab, setPhoneTab, setPlanTab, setStarted, showPanelTab, tabPicked, tabShowing, tabsOf, usePanelRuntime, useWorkspaceTabBridge } from '../lib/panel.js';
+import { DEFAULT_LAYOUT, DOCK_HEAD, DRAWER_MAX, DRAWER_MIN, type DockTab, MAIN, PANEL_LABELS, PANES_DEFAULT, PLAN_CENTER_MIN, type PanelTab, SPLIT_MAX, SPLIT_MIN, centerKey, centerSlots, clampShare, homeGroup, layoutKey, panelFits, placeInCenter, rememberLayout, slotOf, slotsFor, startGroups, terminalUnderChat, usableLayout, viewsOf } from '../lib/panel-model.js';
 import { getPrefs, setPrefs, usePrefs } from '../lib/prefs.js';
 import { useMaking } from '../lib/making.js';
+import { startedIn, useShellOwners } from '../lib/ws-shells.js';
 import { Inspector } from './Inspector.js';
 import { ChangesTab } from './panel/ChangesTab.js';
 import { FilesTab } from './panel/FilesTab.js';
@@ -27,6 +29,8 @@ import { shortcutKeys } from '../lib/shortcuts.js';
 /** Your Mac's scratch folder (one, whichever of its chats is open). */
 const MAC_SCRATCH: ScratchOf = { assistant: true };
 
+// The Plan tab (chatPlans, off by default): not fetched early, so nothing loads while the setting is off.
+const ChatPlanPanel = lazyView('plans/ChatPlanPanel', () => import('../plans/ChatPlanPanel.js').then((m) => m.ChatPlanPanel), false);
 const PhonePanel = lazyView('phone/PhonePanel', () => import('../phone/PhoneView.js').then((m) => m.PhonePanel), false);
 
 const ICONS: Record<PanelTab, IconName> = {
@@ -38,6 +42,7 @@ const ICONS: Record<PanelTab, IconName> = {
   scratch: 'pulse',
   background: 'play',
   phone: 'phone',
+  plan: 'flag',
 };
 const SLIDE_MS = 200;
 /** A drag of a divider is saved once it stops, not at every step. */
@@ -175,6 +180,7 @@ function useTabOf(slot: PanelTab): PanelTab | undefined {
   const view = useApp((st) => st.view);
   const projects = useApp((st) => st.projects);
   usePanelRuntime((r) => r.phone);
+  usePanelRuntime((r) => r.planChat);
   usePrefs();
   return groupTab({ view, projects }, [slot]);
 }
@@ -269,7 +275,7 @@ function SlotHead({ api, containerApi }: IDockviewPanelHeaderProps) {
         title={`${label}${shortcutKeys(`panel-${named}`) ? ` (${shortcutKeys(`panel-${named}`)})` : ''} · drag it to another group, an edge, or beside the chat; right-click to move it`}
         onClick={() => {
           // A folded dock opens from any of its tabs (the one it already shows, too).
-          if (place === 'panel' && folded && !isLead(api.group)) setDockOpen(true);
+          if (place === 'panel' && folded && !isLead(api.group)) setDockOpen(view, true);
         }}
       >
         <Icon name={ICONS[named]} size={13} />
@@ -289,8 +295,9 @@ function TabHead(props: IDockviewPanelHeaderProps) {
 /** At the end of a dock's strip (a group under another one, in the panel): fold it to its tabs, or open it again. */
 function GroupActions({ group }: IDockviewHeaderActionsProps) {
   const { place, folded } = useContext(DockContext);
+  const view = useApp((st) => st.view);
   if (place !== 'panel' || isLead(group)) return null;
-  return <IconButton icon={folded ? 'chevronUp' : 'chevronDown'} label={folded ? 'Show the terminal dock' : 'Hide the terminal dock'} keys={shortcutKeys('toggle-dock')} className={s.paneToggle} onClick={() => setDockOpen(folded)} />;
+  return <IconButton icon={folded ? 'chevronUp' : 'chevronDown'} label={folded ? 'Show the terminal dock' : 'Hide the terminal dock'} keys={shortcutKeys('toggle-dock')} className={s.paneToggle} onClick={() => setDockOpen(view, folded)} />;
 }
 
 /** Changes' second view, switched at its top: what changed, or the branch's History. */
@@ -388,8 +395,35 @@ const Body = memo(function Body({ tab, wsId, projectId, mainId, sharedWs, mac, u
     }
     case 'phone':
       return <PhonePanel />;
+    case 'plan':
+      return wsId ? <ChatPlanPanel key={wsId} channel={channelOf({ kind: 'workspace', id: wsId, tab: 'chat' })} /> : null;
   }
 });
+
+/**
+ * The Plan tab (chatPlans) is there while the chat on screen has plans of its own, and opens by
+ * itself when the chat becomes a plan home (its agent's plan_open, Plan with Tasks).
+ */
+function usePlanTabBridge(): void {
+  const { client } = useBeluga();
+  const view = useApp((st) => st.view);
+  const on = useApp((st) => st.prefs.chatPlans);
+  const channel = view.kind === 'workspace' ? channelOf(view) : undefined;
+  const has = useApp((st) => Boolean(on && channel && st.plans.plans.some((p) => p.home === channel) && view.kind === 'workspace' && findWorkspace(st.projects, view.id)?.kind === 'chat'));
+  const current = useApp((st) => (on && channel ? planForHome(st.plans, channel)?.id : undefined));
+  const wsId = view.kind === 'workspace' ? view.id : undefined;
+  useEffect(() => setPlanTab(has ? wsId : undefined), [has, wsId]);
+  const owners = useShellOwners();
+  const { termAutoStart } = usePrefs();
+  const started = useApp((st) => Boolean(has && wsId && startedIn(wsId, st.terminals, owners, termAutoStart)));
+  useLayoutEffect(() => setStarted(started ? wsId : undefined), [started, wsId]);
+  const seen = useRef<{ channel?: string | undefined; plan?: string | undefined }>({});
+  useEffect(() => {
+    const was = seen.current;
+    seen.current = { channel, plan: current };
+    if (current && was.channel === channel && was.plan !== current) showPanelTab(client.store.getState(), 'plan');
+  }, [client, channel, current]);
+}
 
 /** The Phone tab is there while an Android phone is paired (BLG-186). */
 function usePhoneTabBridge(): void {
@@ -420,6 +454,7 @@ export function usePanelBridges(): void {
   const { client } = useBeluga();
   useWorkspaceTabBridge(client);
   usePhoneTabBridge();
+  usePlanTabBridge();
   useFileFollow();
 }
 
@@ -429,6 +464,7 @@ function useDockTabs(): { tabs: PanelTab[]; key: string; central: PanelTab[]; in
   const view = useApp((st) => st.view);
   const projects = useApp((st) => st.projects);
   usePanelRuntime((r) => r.phone);
+  usePanelRuntime((r) => r.planChat);
   const tabs = tabsOf({ view, projects });
   const key = layoutKey(tabs);
   // The terminal is under the chat where you keep it there, and wherever the panel has no Terminal tab (⌘J opens one all the same).
@@ -508,12 +544,18 @@ function TabDock({ place, settled = true, onMinWidth, main }: { place: DockPlace
   /** Changing the dock ourselves (not you): nothing to remember from it. */
   const applying = useRef(0);
   const live = useRef({ key: saveKey, reset, heights: new Map<string, number>(), leads: '', save: undefined as ReturnType<typeof setTimeout> | undefined });
-  const folded = place === 'panel' && !prefs.bottomOpen;
+  usePanelRuntime((r) => r.groups);
+  usePanelRuntime((r) => r.planChat);
+  usePanelRuntime((r) => r.started);
+  const folded = place === 'panel' && !dockOpen(view, prefs);
   const components = useMemo(() => ({ tab: TabBody, ...(main ? { main } : {}) }), [main]);
   // The most the center can be given (the window, less the sidebar and the narrowest panel): the chat's minimum gives way to it.
-  const { centerRoom } = useContext(FrameContext);
+  const { centerRoom, planShowing } = useContext(FrameContext);
   const room = useRef(centerRoom);
   room.current = centerRoom;
+  // Beside a chat's Plan tab, the chat is as narrow as on the Plan page.
+  const besidePlan = useRef(planShowing);
+  besidePlan.current = planShowing;
 
   const ours = (run: () => void): void => {
     applying.current++;
@@ -532,7 +574,7 @@ function TabDock({ place, settled = true, onMinWidth, main }: { place: DockPlace
     const rightmost = Math.max(...dock.groups.map((g) => g.element.getBoundingClientRect().right));
     // Beside the chat: the groups that share its width (not the terminal under it).
     const beside = place === 'center' ? dock.groups.filter((g) => !hasMain(g) && !(g.panels.length === 1 && g.panels[0]!.id === 'terminal')).length : 0;
-    const chatMin = Math.max(CHAT_FLOOR_W, Math.min(CHAT_MIN_W, room.current - beside * GROUP_MIN_W));
+    const chatMin = besidePlan.current ? PLAN_CENTER_MIN : Math.max(CHAT_FLOOR_W, Math.min(CHAT_MIN_W, room.current - beside * GROUP_MIN_W));
     for (const group of dock.groups) {
       // Dockview names each group a region after its tab: the tab's content is the region here (the Terminal, a file's preview), and its strip the tab list.
       group.element.removeAttribute('role');
@@ -623,7 +665,7 @@ function TabDock({ place, settled = true, onMinWidth, main }: { place: DockPlace
     clearTimeout(live.current.save);
     live.current.save = undefined;
     // Folded, the docks' heights are their tabs': the arrangement from before the fold stays saved.
-    if (!dock.panels.length || (place === 'panel' && !getPrefs().bottomOpen && dock.groups.some((g) => !isLead(g)))) return;
+    if (!dock.panels.length || (place === 'panel' && !dockOpen(client.store.getState().view) && dock.groups.some((g) => !isLead(g)))) return;
     setPrefs({ dockLayouts: rememberLayout(getPrefs().dockLayouts, at, dock.toJSON()) });
   };
 
@@ -654,7 +696,7 @@ function TabDock({ place, settled = true, onMinWidth, main }: { place: DockPlace
       }
       fitDock(api, place, slots);
       mark(api);
-      if (place === 'panel') fold(api, !getPrefs().bottomOpen);
+      if (place === 'panel') fold(api, !dockOpen(client.store.getState().view));
     });
     show(api);
   }, [api, saveKey, reset]);
@@ -775,10 +817,10 @@ function TabDock({ place, settled = true, onMinWidth, main }: { place: DockPlace
     };
   }, [api]);
 
-  // A window with less room for the center: the chat's minimum gives way.
+  // A window with less room for the center, or the Plan tab beside it: the chat's minimum gives way.
   useLayoutEffect(() => {
     if (api && place === 'center') mark(api);
-  }, [api, centerRoom]);
+  }, [api, centerRoom, planShowing]);
 
   const shared = useMemo<DockShared>(() => ({ place, badges, settled, folded, tick }), [place, JSON.stringify(badges), settled, folded, tick]);
   // A badge came or went (a count, a dot): the tabs fit again.
@@ -810,9 +852,17 @@ export function CenterDock({ main, onMinWidth }: { main: FunctionComponent<IDock
  */
 export function RightPanel({ onMinWidth }: { onMinWidth: (px: number) => void }) {
   const open = usePanelOpen();
-  const { onPanelOpen } = useContext(FrameContext);
+  const { onPanelOpen, onPlanShowing } = useContext(FrameContext);
   // The frame gives the panel its room (or takes it back) when this says so.
   useLayoutEffect(() => onPanelOpen(open), [open]);
+  // The Plan tab has a width of its own; every other tab shares the panel's.
+  const prefs = usePrefs();
+  const view = useApp((st) => st.view);
+  const projects = useApp((st) => st.projects);
+  const { inPanel } = useDockTabs();
+  usePanelRuntime((r) => r.groups);
+  const plan = open && planInPanel({ view, projects }, inPanel, prefs);
+  useLayoutEffect(() => onPlanShowing(plan), [plan]);
   // The tabs' content is drawn once the panel has slid in (open at launch: at once).
   const [settled, setSettled] = useState(open);
   useEffect(() => {

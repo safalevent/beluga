@@ -7,7 +7,8 @@ import { promises as fs } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import type { AgentBackend, AgentPlace, BoardTools, TaskTools } from '../../agent/types.js';
-import { mentionsSecret, writesCode } from '../../agent/policy.js';
+import { mentionsSecret, outsideEditOf, writesCode } from '../../agent/policy.js';
+import { OutsideGrants, editFolderOf, outsideEditTitle } from '../outside-edits.js';
 import type { ClaudeAnswer, ClaudeQuestion } from '../../protocol.js';
 import { isNeverSent, isSecretPath, secretKindOf } from '../shares.js';
 import type { TrustLevel } from '../trust.js';
@@ -119,6 +120,8 @@ export interface ServeContext {
   readonly questionWaitMs?: number;
   /** How long a friend's task may run in all (default 20 minutes; sooner if its deadline is). */
   readonly runLimitMs?: number;
+  /** Settings' "Edits outside shared folders": 'ask' you, or 'never' (refused, as before). */
+  readonly outsideEdits?: () => 'ask' | 'never';
   /** Chaired dialogues (BLG-468): a turn came in or ended, and whether one was stopped here. */
   readonly dialogues?: import('./gateway.js').GatewayDialogues;
   /** The chat its card is in here (BLG-208): the channel it names if you're both in it, else your DM with them (friends only). */
@@ -195,6 +198,8 @@ export class TaskServer {
   private readonly deciders = new Map<string, (d: Decision) => void>();
   /** "person:tool" pairs you said Always to (until Beluga quits). */
   private readonly alwaysTools = new Set<string>();
+  /** Always on an edit outside the shared folders: one person, one folder (BLG-1244). */
+  private readonly outsideGrants = new OutsideGrants();
   /** Screenshots a task took (they go back with its result). */
   private readonly artifacts = new Map<string, string[]>();
   private readonly questions = new Map<string, QuestionWaiter>();
@@ -597,6 +602,7 @@ export class TaskServer {
         // None of your conversations is this task's: what its Claude posts goes to the group chat.
         channel: 'room',
         scope: full ? 'full' : 'folder',
+        ...(this.ctx.outsideEdits ? { outsideEdits: this.ctx.outsideEdits() } : {}),
         signal: controller.signal,
         onEvent: (kind, text) => {
           if (kind === 'tool' && text) step(text.slice(0, 300));
@@ -604,7 +610,7 @@ export class TaskServer {
         onFileTouched: () => undefined,
         // A talk (or cross-reference) dialogue's turn only looks, here too; then their limits as for any task.
         vetTool: (tool, input) => (talking ? talkReadOnly(tool, input) : undefined) ?? vetChatRun(tool, input, Boolean(board?.tools), { clones: !inProject }) ?? this.vetTool(this.current(task), tool, input),
-        canUseTool: (tool, input) => this.authorizeTool(task, tool, input, full, place.cwd),
+        canUseTool: (tool, input) => this.authorizeTool(task, tool, input, full, place.cwd, [place.cwd, ...folders]),
         askUser: (question) => this.askRequester(task, question, controller.signal),
         ...(toolNames.length ? { taskTools: tools } : {}),
         ...(orchestrate ? { orchestrateBrief: orchestrate } : {}),
@@ -720,8 +726,8 @@ export class TaskServer {
     return `${this.ctx.selfName()} doesn't let friends' agents ${off.map((n) => CAP_INFO[n].doing).join(' or ')} here${access.decided.by === 'rule' ? ' (a rule for this person)' : ''}. Don't try another way; say so in your answer.`;
   }
 
-  private async authorizeTool(task: TaskView, tool: string, input: Record<string, unknown>, full: boolean, cwd: string): Promise<boolean> {
-    const ok = await this.allowTool(task, tool, input, full, cwd);
+  private async authorizeTool(task: TaskView, tool: string, input: Record<string, unknown>, full: boolean, cwd: string, roots: readonly string[] = [cwd]): Promise<boolean> {
+    const ok = await this.allowTool(task, tool, input, full, cwd, roots);
     // A screenshot by command, let through: it counts like the screenshot tool's.
     if (ok && takesScreenshot(tool, input)) {
       if (this.shotLimit(task.id)) return false;
@@ -731,7 +737,7 @@ export class TaskServer {
     return ok;
   }
 
-  private async allowTool(task: TaskView, tool: string, input: Record<string, unknown>, full: boolean, cwd: string): Promise<boolean> {
+  private async allowTool(task: TaskView, tool: string, input: Record<string, unknown>, full: boolean, cwd: string, roots: readonly string[]): Promise<boolean> {
     const access = this.toolAccess(task, tool, input);
     if (access?.decided.verdict === 'decline') return false;
     if (full) return true;
@@ -741,6 +747,16 @@ export class TaskServer {
     if (writesCode(tool, input, cwd)) {
       const file = String(input.file_path ?? input.notebook_path);
       return (await this.askTool(task, `Your agent (working on ${task.peerName}'s request) wants to change ${path.basename(file)}, a file that can run commands on ${YOUR_COMPUTER}`, file, { once: true })) !== 'no';
+    }
+    // An edit outside the shared folders (BLG-1244): its own card, and an Always for that folder alone,
+    // asked before the Always for the tool (that one was given for edits inside the shared folders).
+    const outside = outsideEditOf(tool, input, { cwd, roots, scope: 'folder' });
+    if (outside) {
+      if (this.outsideGrants.allows(task.peerId, outside)) return true;
+      const folder = editFolderOf(outside);
+      const answer = await this.askTool(task, outsideEditTitle(`Your agent (working on ${task.peerName}'s request) wants to`, outside, folder), outside);
+      if (answer === 'always') this.outsideGrants.grant(task.peerId, folder);
+      return answer !== 'no';
     }
     const scope = `${task.peerId}:${tool}`;
     if (this.alwaysTools.has(scope)) return true;

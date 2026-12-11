@@ -37,6 +37,7 @@ import { shareWithTeamItems } from '../team/Team.js';
 import { copyLinkItems } from './worktree-link.js';
 import s from './Toolbar.module.css';
 import { shortcutKeys } from '../lib/shortcuts.js';
+import { projectsOf } from '../plans/plans-model.js';
 import { sentinelSubtitle } from '../sentinel/sentinel-model.js';
 import { CallButton } from '../call/CallStrip.js';
 import { useProjectIcon } from '../lib/projects.js';
@@ -461,8 +462,9 @@ export function Toolbar() {
 
   if (view.kind === 'plan') {
     const plan = state.plans.plans.find((x) => x.id === view.id);
-    const project = plan ? state.projects.find((p) => p.id === plan.projectId) : undefined;
-    // Where it runs: its project, and the branch its work comes together on (the panel's Info used to say).
+    // Where it runs: its project (in several, the page says which task runs where), and the branch its work comes together on (the panel's Info used to say).
+    const places = plan ? projectsOf(plan) : [];
+    const project = places.length === 1 ? state.projects.find((p) => p.id === places[0]) : undefined;
     const branch = plan?.branch ?? (plan?.home.startsWith('ws:') ? findWorkspace(state.projects, plan.home.slice(3))?.branch : undefined) ?? project?.base;
     return (
       <Shell

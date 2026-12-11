@@ -5,12 +5,14 @@ import type { ChatTools } from './types.js';
 
 /**
  * Other chats as tools (server `beluga_chats`): a run finds a chat and reads it a page at a time,
- * with no copy of its transcript in the prompt, or sends it a message. Only your own runs have them
- * (core/agent-host.ts). core/chat-links/access.ts decides each read and send, and guard.ts limits sends.
+ * with no copy of its transcript in the prompt, or sends it a message. Only your own runs have them,
+ * and some of those only read (ChatTools.readsOnly; core/agent-host.ts). core/chat-links/access.ts decides each read and send, and guard.ts limits sends.
  */
 
 const MAX_MESSAGE = MAX_TEXT;
 const limit = z.number().int().min(1).max(200).optional();
+/** What a run that only reads gets. */
+const READS = new Set(['list_chats', 'read_chat']);
 /** An own Codex run asks about each MCP tool that does not say it only reads, and Beluga rejects that question. */
 const READ_ONLY = { readOnlyHint: true, destructiveHint: false, openWorldHint: false };
 
@@ -23,7 +25,7 @@ async function guarded(fn: () => string | Promise<string>): Promise<{ content: A
 }
 
 export function createChatTools(chats: ChatTools) {
-  return toolSuite({
+  const suite = toolSuite({
     name: 'beluga_chats',
     version: '0.1.0',
     tools: [
@@ -70,4 +72,5 @@ export function createChatTools(chats: ChatTools) {
       ),
     ],
   });
+  return chats.readsOnly ? { ...suite, tools: suite.tools.filter((t) => READS.has(t.name)) } : suite;
 }

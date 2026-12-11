@@ -74,7 +74,7 @@ describe('Plastic reviews', () => {
   it('a Plastic-mode task’s review and a plan’s review count too; a GitHub plan’s PR is left to gh', () => {
     const task = ws('t', { plasticTask: { rep: 'game@cloud', baseCs: 7, workspace: 'game-t' }, plasticReview: { id: 30, branch: '/main/beluga-t', head: '' } });
     const plastic = (): Project => ({ ...project([task]), plastic: { toCheckIn: 0, branch: '/main' } });
-    const plan = (over: Partial<Plan> = {}): Plan => ({ id: 'pl', projectId: 'p1', branch: '/main/beluga-plan-x', agent: { runtime: 'codex', label: 'Codex' }, pr: { number: 31, url: '', state: 'OPEN', title: 'Jump higher', draft: false, checks: 'none' }, ...over }) as Plan;
+    const plan = (over: Partial<Plan> = {}): Plan => ({ id: 'pl', branch: '/main/beluga-plan-x', agent: { runtime: 'codex', label: 'Codex' }, along: { p1: { pr: { number: 31, url: '', state: 'OPEN', title: 'Jump higher', draft: false, checks: 'none' } } }, ...over }) as Plan;
     let file = observeReviews(emptyStats(NOW), [plastic()], agentOf, NOW, [plan()]);
     expect(Object.keys(file.prs).sort()).toEqual([`${ROOT}#r30`, `${ROOT}#r31`]);
     expect(file.prs[`${ROOT}#r31`]).toMatchObject({ agent: 'codex', title: 'Jump higher', review: true });

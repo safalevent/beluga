@@ -43,22 +43,30 @@ test('one harness shows no mark; a second harness shows a quiet mark on each row
   await page.goto('/');
   await expect(sidebar(page)).toBeVisible();
 
-  // Every chat runs Claude: no marks, and the thread's row shows an agent's shape.
+  // Every chat runs Claude: no marks.
   await startParent(page, 'e2e-solo', 'solo=claude:keep working');
   await unfold(page);
-  const fold = sidebar(page).getByRole('group', { name: 'Threads of e2e-solo' });
-  await expect(fold.getByRole('button', { name: 'solo', exact: true })).toBeVisible({ timeout: 40_000 });
+  await expect(page.locator('[data-thread-start]').filter({ hasText: 'solo' })).toBeVisible({ timeout: 40_000 });
   await expect(sidebar(page).locator('[data-harness]')).toHaveCount(0);
   await shot(page, 'marks-01-one-harness-light');
 
   // A Codex thread: two harnesses, so each row shows its mark, in the quiet tone.
   await startParent(page, 'e2e-mixed', 'mixed=codex:keep working');
   const marks = sidebar(page).locator('[data-harness]');
-  await expect(sidebar(page).locator('[data-harness="codex"]').first()).toBeVisible({ timeout: 40_000 });
-  await expect(sidebar(page).locator('[data-harness="claude"]').first()).toBeVisible();
+  await expect(sidebar(page).locator('[data-harness="claude"]').first()).toBeVisible({ timeout: 40_000 });
+  // Its mark is in its chat's panel (and on its row under the chat).
+  const codex = page.getByRole('complementary', { name: 'Inspector' }).locator('[data-thread-row] [data-harness="codex"]');
+  // The panel turns to Changes by itself when the new worktree's setup leaves a file: Info again then.
+  await expect(async () => {
+    await page.getByRole('tab', { name: 'Info', exact: true }).click();
+    await expect(codex).toBeVisible({ timeout: 1000 });
+  }).toPass({ timeout: 20_000 });
   for (const svg of await marks.locator('svg').all()) await expect(svg).toHaveAttribute('fill', 'currentColor');
   await shot(page, 'marks-02-mixed-light');
   await page.emulateMedia({ colorScheme: 'dark' });
-  await expect(sidebar(page).locator('[data-harness="codex"]').first()).toBeVisible();
+  await expect(async () => {
+    await page.getByRole('tab', { name: 'Info', exact: true }).click();
+    await expect(codex).toBeVisible({ timeout: 1000 });
+  }).toPass({ timeout: 20_000 });
   await shot(page, 'marks-03-mixed-dark');
 });

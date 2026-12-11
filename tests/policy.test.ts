@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { confineSearch, decideTool, isYourRun, limitSearchScanForTest, scanSearch, writesCode } from '../src/agent/policy.js';
+import { OUTSIDE_DECLINED, OWNER_DECLINED, confineSearch, declinedReason, decideTool, isYourRun, limitSearchScanForTest, mentionsSecret, outsideEditOf, scanSearch, writesCode } from '../src/agent/policy.js';
 import { attachmentsDir } from '../src/core/attachments.js';
 import { belugaHome } from '../src/core/home.js';
 
@@ -27,6 +27,26 @@ describe('decideTool', () => {
     expect(decideTool('Read', { file_path: '../other/x' }, ctx)).toBe('ask');
     expect(decideTool('LS', { path: '/work/proj-evil' }, ctx)).toBe('ask');
     expect(decideTool('Write', { file_path: '/tmp/x' }, rw)).toBe('deny');
+  });
+
+  describe('edits outside the shared folders (BLG-1244)', () => {
+    const asks = { ...rw, outsideAsks: true };
+    it('ask the owner when they let requests ask, and are refused otherwise', () => {
+      expect(decideTool('Write', { file_path: '/tmp/x' }, asks)).toBe('ask');
+      expect(decideTool('Edit', { file_path: '../other/README.md' }, asks)).toBe('ask');
+      expect(decideTool('Write', { file_path: '/tmp/x' }, { ...asks, outsideAsks: false })).toBe('deny');
+    });
+    it('stay refused for a guest, a credential file and a main folder', () => {
+      expect(decideTool('Write', { file_path: '/tmp/x' }, { ...asks, guest: true })).toBe('deny');
+      expect(decideTool('Write', { file_path: '/Users/me/.ssh/id_rsa' }, asks)).toBe('deny');
+      expect(decideTool('Write', { file_path: '/tmp/x' }, { ...asks, askOnly: true })).toBe('deny');
+    });
+    it('tell Claude what to do instead when declined', () => {
+      expect(declinedReason('Write', { file_path: '/tmp/x' }, asks)).toBe(OUTSIDE_DECLINED);
+      expect(declinedReason('Write', { file_path: '/work/proj/a.md' }, asks)).toBe(OWNER_DECLINED);
+      expect(declinedReason('Bash', { command: 'ls' }, asks)).toBe(OWNER_DECLINED);
+      expect(outsideEditOf('Write', { file_path: '/tmp/x' }, { ...asks, scope: 'full' })).toBeUndefined();
+    });
   });
 
   it('treats sending a file like reading it', () => {
@@ -135,9 +155,10 @@ describe('decideTool', () => {
     ] as const) {
       expect(decideTool(tool, input, own), `${tool} ${JSON.stringify(input)}`).toBe('secret');
     }
-    // Never more than a .env: keys, ~/.ssh, Beluga's own files, or a .env inside a credential store.
-    expect(decideTool('Read', { file_path: '/Users/me/.ssh/id_rsa' }, own)).toBe('deny');
-    expect(decideTool('Read', { file_path: '/Users/me/.aws/.env' }, own)).toBe('deny');
+    // One credential file asks you too, once (credentialFileOf); a folder search that would open keys stays refused.
+    expect(decideTool('Read', { file_path: '/Users/me/.ssh/id_rsa' }, own)).toBe('secret');
+    expect(decideTool('Read', { file_path: '/Users/me/.aws/.env' }, own)).toBe('secret');
+    expect(decideTool('Read', { file_path: '/Users/me/.ssh/id_rsa' }, rw)).toBe('deny');
     expect(decideTool('Grep', { path: '/Users/me/.ssh', glob: '.env' }, own)).toBe('deny');
     // A command that reads a credential store asks you too; a friend's is refused.
     expect(decideTool('Bash', { command: 'cat .env ~/.ssh/id_rsa' }, own)).toBe('secret');
@@ -163,6 +184,99 @@ describe('decideTool', () => {
     expect(decideTool('Read', { file_path: 'apps/web/.env.sample' }, ctx)).toBe('allow');
     expect(decideTool('Bash', { command: 'cp .env.example .env.examples' }, ctx)).toBe('deny');
     expect(decideTool('Bash', { command: 'cat .env.example' }, ctx)).toBe('ask');
+  });
+
+  // On Windows `\` is a path separator, so `web\.env` is a file there: judged as before.
+  it.skipIf(process.platform === 'win32')('reads an escaped `process\\.env` in any program as `process.env`, not as a .env file', () => {
+    const own = { ...rw, dotenv: true };
+    for (const command of [
+      String.raw`sed -n '/process\.env/p' src/config.ts`,
+      String.raw`awk '/process\.env\.PORT/ { print }' src/config.ts`,
+      String.raw`perl -ne 'print if /\bprocess\.env\b/' src/config.ts`,
+      String.raw`node -e "console.log(/process\\.env/.test('x'))"`,
+      String.raw`sed 's/import\.meta\.env/process.env/' src/config.ts`,
+      String.raw`cat foo\.env`, // foo.env, as without the backslash
+    ]) {
+      expect(mentionsSecret(command), command).toBe(false);
+      expect(decideTool('Bash', { command }, own), command).toBe('ask');
+    }
+  });
+
+  it('still asks about a .env file however it is written, also beside an escaped `process\\.env`', () => {
+    const own = { ...rw, dotenv: true };
+    for (const command of [
+      'cat .env',
+      String.raw`cat \.env`,
+      'cat ".e"nv',
+      "cat '.env'",
+      'cat ./.env',
+      String.raw`cat web/\.env`,
+      'cat dir/.env.local',
+      'cat "$DIR".env',
+      String.raw`cat "$DIR"\.env`,
+      String.raw`cat $DIR\.env`,
+      String.raw`cat$IFS\.env`,
+      '(cat .env)',
+      'cat .env|base64',
+      'cat \\\n.env',
+      String.raw`bash -c $'cat\t\.env'`,
+      String.raw`find . -regex '.*/\.env'`,
+      String.raw`sed -n '/process\.env/p' .env`,
+      String.raw`sed -n '/process\.env/p' src/config.ts; cat \.env`,
+    ]) {
+      expect(mentionsSecret(command), command).toBe(true);
+      expect(decideTool('Bash', { command }, own), command).toBe('secret');
+      expect(decideTool('Bash', { command }, rw), command).toBe('deny');
+    }
+  });
+
+  it.runIf(process.platform === 'win32')('still asks about a .env file by its Windows path', () => {
+    expect(mentionsSecret(String.raw`type C:\work\proj\.env`)).toBe(true);
+    expect(mentionsSecret(String.raw`type web\.env.local`)).toBe(true);
+  });
+
+  it.skipIf(process.platform === 'win32')('reads an escaped `console\\.aws` in any program as `console.aws`, not as a credential store', () => {
+    for (const command of [
+      String.raw`cd ~/Dev/app; git status -sb | head; grep -n -i 'github app\|api.slack\|console\.aws' README.md | cut -c1-250; cat CLAUDE.md 2>/dev/null | head -80`,
+      String.raw`sed -n '/console\.aws/p' README.md`,
+      String.raw`awk '/foo\.ssh/ { print }' notes.md`,
+      String.raw`perl -ne 'print if /\bregistry\.docker\b/' README.md`,
+      String.raw`node -e "console.log(/console\\.aws/.test('x'))"`,
+      String.raw`cat foo\.ssh`, // foo.ssh, as without the backslash
+    ]) {
+      expect(mentionsSecret(command), command).toBe(false);
+      expect(decideTool('Bash', { command }, { ...rw, dotenv: true }), command).toBe('ask');
+      expect(decideTool('Bash', { command }, rw), command).toBe('ask');
+    }
+  });
+
+  it('still catches a credential store however it is written, also beside an escaped `console\\.aws`', () => {
+    for (const command of [
+      'cat ~/.aws/credentials',
+      String.raw`cat \.aws/config`,
+      String.raw`cat ~/\.ssh/config`,
+      String.raw`cat "$HOME"\.aws/config`,
+      String.raw`cat $DIR\.ssh/config`,
+      'cat ${DIR}\\.ssh/config',
+      String.raw`cat$IFS\.netrc`,
+      'cat ".a"ws/config',
+      "cat ~/'.ssh'/config",
+      String.raw`cat ~/.\aws/config`,
+      'cat \\\n.npmrc',
+      String.raw`bash -c $'cat\t\.netrc'`,
+      String.raw`find ~ -regex '.*/\.kube/config'`,
+      String.raw`type C:\Users\me\.aws\config`,
+      String.raw`cat foo\.ssh ~/.ssh/config`,
+      String.raw`sed -n '/console\.aws/p' README.md; cat \.aws/config`,
+    ]) {
+      expect(mentionsSecret(command), command).toBe(true);
+      expect(decideTool('Bash', { command }, { ...rw, dotenv: true }), command).toBe('secret');
+      expect(decideTool('Bash', { command }, rw), command).toBe('deny');
+    }
+  });
+
+  it.runIf(process.platform === 'win32')('still catches a credential store by its Windows path', () => {
+    expect(mentionsSecret(String.raw`type me\.aws\config`)).toBe(true);
   });
 
   it('asks before a friend changes a file that runs code later, even in a :rw share (BLG-413)', () => {

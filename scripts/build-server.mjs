@@ -26,7 +26,7 @@ const top = path.join(stage, 'beluga');
 mkdirSync(path.join(top, 'bin'), { recursive: true });
 
 // 1. The engine and Node, as the desktop app bundles them.
-run(process.execPath, [path.join(root, 'scripts/build-sidecar.mjs'), '--os', platform, '--arch', arch, '--out', path.join(top, 'daemon'), '--node-out', path.join(top, 'node', 'node')]);
+run(process.execPath, [path.join(root, 'scripts/build-sidecar.mjs'), '--os', platform, '--arch', arch, '--out', path.join(top, 'daemon'), '--node-out', path.join(top, 'node', 'node'), '--no-web']);
 
 // 2. The UI for a browser (the web access milestone serves it).
 if (!process.argv.includes('--no-web')) {

@@ -1,5 +1,6 @@
 import type { ShareMode } from '@beluga/shared/calls.js';
 import { type CameraSize, cameraEncoding } from './camera-size.js';
+import { type IceConfig, type IceStat, type LinePath, bridgeCandidate, iceConfig, linePath } from './ice.js';
 
 export type { CameraSize };
 
@@ -7,16 +8,14 @@ export type { CameraSize };
  * One person's line in a call (BLG-706): a WebRTC connection between your window and theirs, set
  * up with "perfect negotiation" (either side may change what it sends at any time; when both offer
  * at once, the polite side gives way). Setup travels through the daemons (`calls.signal`), the
- * media straight between the two Macs, encrypted (DTLS-SRTP).
+ * media straight between the two computers, encrypted (DTLS-SRTP), or through the TURN relay when
+ * no direct path works (BLG-1232, ice.ts): still end-to-end encrypted, the relay sees only packets.
  *
  * It carries your voice, your camera, the screen share when the tree says this person gets it
  * from you (`setVideo`), and a data channel for the stage (pointers, marks, ink), negotiated up
  * front so it costs no extra round trip. WebRTC only says which stream a picture belongs to, so
  * each line says once which of its streams is the camera and which the screen (`streams`).
  */
-
-/** Public STUN only finds each Mac's address; the call itself never goes through it. */
-export const ICE_SERVERS: RTCIceServer[] = [{ urls: ['stun:stun.cloudflare.com:3478', 'stun:stun.l.google.com:19302'] }];
 
 /** Voice: Opus with in-band error correction, at a rate that sounds like being in the room. */
 const VOICE_BITRATE = 64_000;
@@ -78,9 +77,11 @@ export class Peer {
   private queue: Promise<void> = Promise.resolve();
   /** Candidates that came before their offer or answer: added once it's set. */
   private early: RTCIceCandidateInit[] = [];
+  /** The daemon's port for this line through the friends' link (BLG-1237), once it gave one. */
+  private bridge: number | undefined;
 
-  constructor(private readonly host: PeerHost, mic: MediaStreamTrack | undefined) {
-    this.pc = new RTCPeerConnection({ iceServers: ICE_SERVERS, bundlePolicy: 'max-bundle' });
+  constructor(private readonly host: PeerHost, mic: MediaStreamTrack | undefined, ice: IceConfig = iceConfig(undefined)) {
+    this.pc = new RTCPeerConnection({ ...ice, bundlePolicy: 'max-bundle' });
     // Reliable and in order: a stroke's end, Clear and an ask must arrive (they're tiny).
     this.stage = this.pc.createDataChannel('stage', { negotiated: true, id: 0 });
     this.stage.onmessage = (e) => typeof e.data === 'string' && e.data.length <= 64_000 && host.onStage(e.data);
@@ -158,6 +159,8 @@ export class Peer {
         if (this.ignoring) return;
         await this.pc.setRemoteDescription(s.desc);
         for (const c of this.early.splice(0)) await this.pc.addIceCandidate(c).catch(() => undefined);
+        // Every description may start a new round of checks (an ICE restart): the link's path joins each.
+        await this.addBridge();
         if (s.desc.type === 'offer') {
           await this.pc.setLocalDescription();
           if (this.pc.localDescription) this.send({ desc: this.pc.localDescription.toJSON() });
@@ -176,6 +179,23 @@ export class Peer {
     } catch {
       // A bad or stale message: negotiation goes on with the next one.
     }
+  }
+
+  /**
+   * The path through the friends' link (BLG-1237): your daemon's port on this computer, added as one
+   * more of their candidates. Its priority is the lowest there is, so ICE takes it only when no
+   * direct or relayed path works; then the daemons carry the line's packets, still encrypted end to end.
+   */
+  setBridge(port: number): Promise<void> {
+    if (this.closed || this.bridge === port) return Promise.resolve();
+    this.bridge = port;
+    this.queue = this.queue.then(() => this.addBridge());
+    return this.queue;
+  }
+
+  private async addBridge(): Promise<void> {
+    if (this.closed || this.bridge === undefined || !this.pc.remoteDescription) return;
+    await this.pc.addIceCandidate(bridgeCandidate(this.bridge)).catch(() => undefined);
   }
 
   /** The screen this person should get from you now (yours, or one you pass on), or none. */
@@ -226,17 +246,40 @@ export class Peer {
     if (this.pointers.readyState === 'open' && this.pointers.bufferedAmount < 8_192) this.pointers.send(text);
   }
 
-  /** How long a round trip to them takes (ms), and how much this line can send now (kbit/s, WebRTC's own estimate), if known. */
-  async health(): Promise<{ readonly rtt?: number; readonly send?: number }> {
+  /**
+   * New servers for this line (the relay came, or its logins were renewed). A line that isn't
+   * connected looks for paths again with them; one that goes through the relay does too, so its
+   * relay is held with the new logins before the old ones expire. A direct line stays as it is.
+   */
+  async setIce(ice: IceConfig): Promise<void> {
+    if (this.closed) return;
+    try {
+      this.pc.setConfiguration({ ...this.pc.getConfiguration(), ...ice });
+    } catch {
+      // This engine can't change them on a live line: the next restart uses what it has.
+      return;
+    }
+    // Mid-handshake, the offer being made already takes the new servers (or a failed line's own
+    // restart does): a restart now would only collide with it.
+    if (this.pc.signalingState !== 'stable' || !this.pc.remoteDescription || this.making) return;
+    const relayed = (await this.health()).path === 'relayed';
+    if (!this.closed && (this.pc.connectionState !== 'connected' || relayed)) this.pc.restartIce();
+  }
+
+  /** How long a round trip to them takes (ms), how much this line can send now (kbit/s, WebRTC's own estimate), and whether it's direct or relayed, if known. */
+  async health(): Promise<{ readonly rtt?: number; readonly send?: number; readonly path?: LinePath }> {
     const stats = await this.pc.getStats().catch(() => undefined);
     let rtt: number | undefined;
     let send: number | undefined;
-    stats?.forEach((r: { type?: string; state?: string; nominated?: boolean; currentRoundTripTime?: number; availableOutgoingBitrate?: number }) => {
+    const reports: IceStat[] = [];
+    stats?.forEach((r: IceStat & { currentRoundTripTime?: number; availableOutgoingBitrate?: number }) => {
+      reports.push(r);
       if (r.type !== 'candidate-pair' || r.state !== 'succeeded' || !r.nominated) return;
       if (r.currentRoundTripTime !== undefined) rtt = Math.round(r.currentRoundTripTime * 1000);
       if (r.availableOutgoingBitrate !== undefined) send = Math.round(r.availableOutgoingBitrate / 1000);
     });
-    return { ...(rtt !== undefined ? { rtt } : {}), ...(send !== undefined ? { send } : {}) };
+    const path = linePath(reports);
+    return { ...(rtt !== undefined ? { rtt } : {}), ...(send !== undefined ? { send } : {}), ...(path ? { path } : {}) };
   }
 
   close(): void {

@@ -110,3 +110,7 @@
 .mainMerged {
   --tone: var(--merged);
 }
+/* Dark mode's --merged is a light lavender: white words on it are hard to read, so the fill goes deeper. */
+:global(:root[data-theme='dark']) .mainMerged {
+  --tone: color-mix(in srgb, var(--merged) 70%, black);
+}

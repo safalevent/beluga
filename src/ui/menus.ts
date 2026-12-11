@@ -1,10 +1,9 @@
 import type { AppState } from '../core/store.js';
-import type { ThreadChildren } from '../shared/threads.js';
 import { worktreeOrigin } from '../workspaces/origin.js';
 import { clearMenu, invitePersonMenu, sharedMenu, wsShareMenu } from './collab-menus.js';
 import { shareFolderMenu, shareWhoMenu } from './share-menus.js';
 import { type InviteMenuKind, guestAddMenu, guestPersonMenu, inviteMenu } from './invite-menus.js';
-import { type InboxView, type SettingsSection, inboxMenu, modelMenu, modelLabel, settingsMenu } from './settings-menus.js';
+import { type InboxView, type SettingsSection, inboxMenu, modelMenu, modelLabel, myAgentPicker, settingsMenu } from './settings-menus.js';
 import { GRANT_INFO, TRUST_INFO, canRunOn, trustOf } from '../core/trust.js';
 import { TRUST_LEVELS } from '../shared/settings-schema.js';
 import { workMenuSpec, type WorkMenuKind } from './work-menus.js';
@@ -12,6 +11,7 @@ import { describeWindow } from '../agent/runtime/claude/usage.js';
 import { type Usage, defaultAgentOf } from '../protocol.js';
 import { agentLabel, agentName } from '../shared/agent-label.js';
 import { FILE_MANAGER } from '../shared/assistant.js';
+import { subscribedModels } from '../shared/subscriptions.js';
 
 function usageLines(usage: Usage | undefined): string[] {
   if (!usage) return [];
@@ -39,7 +39,7 @@ export type MenuKind =
   | WorkMenuKind
   | InviteMenuKind
   | { readonly kind: 'person'; readonly index: number }
-  | { readonly kind: 'confirm'; readonly action: 'archive' | 'delete'; readonly id: string; readonly children?: ThreadChildren }
+  | { readonly kind: 'confirm'; readonly action: 'archive' | 'delete'; readonly id: string; /** A delete: the threads whose losses the dialog named. */ readonly told?: readonly string[] }
   | { readonly kind: 'project'; readonly id: string }
   | { readonly kind: 'archived'; readonly id: string }
   | { readonly kind: 'agents'; readonly projectId: string }
@@ -262,7 +262,13 @@ export function modelOf(state: AppState, channel: string): string | undefined {
   return ws?.model ?? state.prefs.model;
 }
 
-export { modelLabel };
+/** That model's name: on Codex with several subscriptions, the one that runs on the conversation's. */
+export function modelNameIn(state: AppState, channel: string): string {
+  const picked = modelOf(state, channel);
+  const { runtime, groups } = myAgentPicker(state, channel);
+  const own = runtime === 'codex' && subscribedModels(state, { channel }, runtime) ? groups.find((g) => g.current)?.models.find((m) => m.on) : undefined;
+  return own?.label ?? modelLabel(state, picked);
+}
 
 export function menuSpec(state: AppState, menu: MenuKind): MenuSpec | undefined {
   if (menu.kind === 'welcome') return welcomeMenu(state);

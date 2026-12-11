@@ -28,6 +28,12 @@ export const CALLS_API = {
   'calls.notes': { args: z.tuple([z.string().regex(/^[0-9a-f]{16}$/), z.array(z.object({ at: z.number().int().min(0), text: z.string().min(1).max(2_000) })).max(3_000)]) },
   // Forget a call's notes on this Mac (the others keep theirs).
   'calls.forgetNotes': { args: z.tuple([z.string().regex(/^[0-9a-f]{16}$/)]) },
+  // How the window's call lines may connect (BLG-1232) → IceView: TURN servers with short-lived
+  // logins from the mailbox Worker when there's a relay (used only when a direct path fails).
+  'calls.ice': { args: z.tuple([]) },
+  // The port on 127.0.0.1 the window adds to its line to this person, the path of last resort through
+  // the friends' link when no direct or relayed one works (BLG-1237) → number, or null when it can't be.
+  'calls.bridge': { args: z.tuple([conversation, peerId]) },
   // The calls in your conversations → CallsView.
   'calls.list': { args: z.tuple([]) },
 } as const;

@@ -5,8 +5,8 @@ import { expect, test, type Page } from './fixtures.js';
 import { pick } from './helpers.js';
 
 /**
- * Create PR leads, and its chevron merges with no pull request (BLG-1201): into main on GitHub and on
- * this Mac at once, or on this Mac only. Then the button is whatever half is missing (Push main, or
+ * Create PR leads, and its chevron has one merge with no pull request (BLG-1201, BLG-1234): into main
+ * in the main folder, checked first. Then the button is whatever half is missing (Push main, or
  * Update main after a merge on GitHub), and once both have it, Merged with Archive stays.
  * The demo's projects are real git folders with a local origin, so every merge here really happens.
  */
@@ -55,7 +55,7 @@ async function open(page: Page, project: string, name: string): Promise<void> {
   await expect(toolbar(page)).toContainText(name);
 }
 
-test('merge into main here and on GitHub, or here only, then the missing half leads', async ({ page }) => {
+test('merge into main here, then the missing half leads', async ({ page }) => {
   mkdirSync(SHOTS, { recursive: true });
   await page.setViewportSize({ width: 1680, height: 900 });
   await page.goto('/');
@@ -68,7 +68,7 @@ test('merge into main here and on GitHub, or here only, then the missing half le
   await onGitHub(page, 'bob-api', 'bob/api');
   await onGitHub(page, 'landing', 'you/landing');
 
-  // 1. Committed work, no PR: Create PR leads; its chevron has both merges.
+  // 1. Committed work, no PR: Create PR leads; its chevron has one merge.
   await open(page, 'bob-api', 'webhook-retries');
   const hooks = await lookAgain(page, 'webhook-retries');
   git(hooks, 'add', 'src/webhooks.ts');
@@ -76,13 +76,13 @@ test('merge into main here and on GitHub, or here only, then the missing half le
   await lookAgain(page, 'webhook-retries');
   await expect(mainStep(page)).toHaveAttribute('data-branch-step', 'pr', { timeout: 20_000 });
   await toolbar(page).getByRole('button', { name: 'Other steps for this branch' }).click();
-  await expect(page.getByRole('menuitem', { name: /^Merge into main…/ })).toBeVisible();
-  const hereOnly = page.getByRole('menuitem', { name: /^Merge into main on This Mac Only…/ });
-  await expect(hereOnly).toBeVisible();
+  const hereOnly = page.getByRole('menuitem', { name: /^Squash and Merge into main…/ });
+  await expect(hereOnly).toHaveCount(1);
+  await expect(page.getByRole('menuitem', { name: /^Create PR with Your Agent…/ })).toHaveCount(1);
   await hereOnly.hover();
   await shot(page, '01-create-pr-menu.png');
 
-  // 2. On this Mac only: the merge sheet, then Merged on this Mac with Push main leading.
+  // 2. The merge sheet, then Merged on this Mac with Push main leading.
   await hereOnly.click();
   const panel = page.getByRole('dialog', { name: /^Merge/ });
   await expect(panel).toBeVisible();
@@ -100,22 +100,7 @@ test('merge into main here and on GitHub, or here only, then the missing half le
   await expect(branchGroup(page)).toHaveAttribute('aria-label', 'Branch: Merged');
   await shot(page, '03-merged-both-archive.png');
 
-  // 4. Here and on GitHub in one go: it says what it does first.
-  await open(page, 'bob-api', 'add-auth');
-  await lookAgain(page, 'add-auth');
-  await expect(mainStep(page)).toHaveAttribute('data-branch-step', 'pr', { timeout: 20_000 });
-  await toolbar(page).getByRole('button', { name: 'Other steps for this branch' }).click();
-  await page.getByRole('menuitem', { name: /^Merge into main…/ }).click();
-  const confirm = page.getByRole('alertdialog', { name: /^Merge .*add-auth into main\?/ });
-  await expect(confirm).toBeVisible();
-  await shot(page, '04-merge-everywhere-confirm.png');
-  await confirm.getByRole('button', { name: 'Merge into main' }).click();
-  await expect(page.getByText(/Merged .*add-auth into main on GitHub and on this Mac/).first()).toBeVisible({ timeout: 20_000 });
-  await lookAgain(page, 'add-auth');
-  await expect(mainStep(page)).toHaveAttribute('data-branch-step', 'archive', { timeout: 20_000 });
-  await shot(page, '05-merged-everywhere.png');
-
-  // 5. Its PR merged on GitHub, main here is behind: Update main on This Mac leads.
+  // 4. Its PR merged on GitHub, main here is behind: Update main on This Mac leads.
   await open(page, 'landing', 'new-hero');
   const hero = await lookAgain(page, 'new-hero');
   git(hero, 'add', '-A', 'content');
@@ -128,9 +113,9 @@ test('merge into main here and on GitHub, or here only, then the missing half le
   await lookAgain(page, 'new-hero');
   await expect(mainStep(page)).toHaveAttribute('data-branch-step', 'update_main', { timeout: 20_000 });
   await expect(branchGroup(page)).toHaveAttribute('aria-label', 'Branch: Merged on GitHub');
-  await shot(page, '06-merged-github-update-main.png');
+  await shot(page, '04-merged-github-update-main.png');
   await mainStep(page).click();
   await lookAgain(page, 'new-hero');
   await expect(mainStep(page)).toHaveAttribute('data-branch-step', 'archive', { timeout: 20_000 });
-  await shot(page, '07-updated-archive.png');
+  await shot(page, '05-updated-archive.png');
 });

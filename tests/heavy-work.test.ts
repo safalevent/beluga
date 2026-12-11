@@ -181,8 +181,10 @@ describe.skipIf(process.platform === 'win32')('the gate script', () => {
     const g = setup();
     const gate: Gate = { node: process.execPath, script: g.script, slots: g.slots, budget: { runs: 1, workers: 5, lowMemory: 0 } };
     const wrapped = String(gatedBashInput('Bash', { command: 'npm test' }, gate, 'run', 'w: npm test')?.command).replace('{\nnpm test\n}', `{\necho "workers=$VITEST_MAX_WORKERS"; sh -c 'echo "inherited=$TEST_CONCURRENCY"'; (exit 3)\n}`);
+    // The gate keeps a count already set, so a suite run under a gate (Beluga's own) must not pass its counts on.
+    const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => k !== 'VITEST_MAX_WORKERS' && k !== 'TEST_CONCURRENCY'));
     for (const shell of ['/bin/sh', '/bin/bash', '/bin/zsh'].filter((sh) => existsSync(sh))) {
-      const run = spawnSync(shell, ['-c', wrapped], { encoding: 'utf8', timeout: 20_000 });
+      const run = spawnSync(shell, ['-c', wrapped], { encoding: 'utf8', timeout: 20_000, env });
       expect(run.stdout.trim(), shell).toBe('workers=5\ninherited=5');
       expect(run.status, shell).toBe(3);
       expect(readdirSync(g.slots), shell).toEqual([]);

@@ -27,6 +27,8 @@ export interface ContextInfo {
   readonly breakdown?: ContextBreakdown;
   /** The model the window is for. */
   readonly model?: string;
+  /** Opus answers here for Fable, until then (epoch ms; shared/fable-limit.ts). */
+  readonly standIn?: number;
 }
 
 /** The slice of a system log item this module writes. */
@@ -47,6 +49,7 @@ export interface ContextEventData {
   readonly compacting?: boolean;
   readonly breakdown?: ContextBreakdown;
   readonly model?: string;
+  readonly standIn?: number;
   readonly pre?: number;
   readonly post?: number;
   readonly trigger?: string;
@@ -83,6 +86,7 @@ export function parseContextEvent(text: string): ContextEventData | undefined {
     ...(typeof d.compacting === 'boolean' ? { compacting: d.compacting } : {}),
     ...(breakdown ? { breakdown } : {}),
     ...(str(d.model, 120) ? { model: str(d.model, 120) } : {}),
+    ...(num(d.standIn) ? { standIn: num(d.standIn) } : {}),
     ...(num(d.pre) !== undefined ? { pre: num(d.pre) } : {}),
     ...(num(d.post) !== undefined ? { post: num(d.post) } : {}),
     ...(d.trigger === 'auto' || d.trigger === 'manual' ? { trigger: d.trigger } : {}),
@@ -141,6 +145,8 @@ export function applyContextEvent<L extends { readonly id: string; readonly type
       ...(data.compacting ? { compacting: true } : {}),
       ...((data.breakdown ?? (data.used === undefined ? prev?.breakdown : undefined)) ? { breakdown: data.breakdown ?? prev?.breakdown } : {}),
       ...((data.model ?? prev?.model) ? { model: data.model ?? prev?.model } : {}),
+      // Numbers with no word of it: the model picked answers again.
+      ...((data.standIn ?? (data.used === undefined ? prev?.standIn : undefined)) ? { standIn: data.standIn ?? prev?.standIn } : {}),
     };
     // "Compacting" before any numbers came: the meter shows it (and the divider), with nothing used yet.
     const context = data.used === undefined && !prev && !data.compacting ? state.context : { ...state.context, [channel]: info };

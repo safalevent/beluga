@@ -1,4 +1,5 @@
 import { isKnownAction } from '../core/known-actions.js';
+import { fromLegacy } from '../core/plans/legacy.js';
 import { type Action, type DomainState, initialState, reduceDomain } from '../core/store.js';
 
 /**
@@ -41,7 +42,13 @@ export function withDefaults(state: DomainState, keys?: readonly string[]): Doma
     const filled = v === undefined ? d : isRecord(v) && isRecord(d) ? fillIn(v, d) : v;
     if (filled !== v) (out ??= { ...sent })[k] = filled;
   }
-  return (out ?? state) as DomainState;
+  return withPlans((out ?? state) as DomainState);
+}
+
+/** An older daemon's plans each have a project of their own: read as this version keeps them (plans/legacy.ts). */
+function withPlans(state: DomainState): DomainState {
+  const { plans } = state.plans;
+  return plans.every((p) => p.perRepo) ? state : { ...state, plans: { ...state.plans, plans: plans.map((p) => (p.perRepo ? p : fromLegacy(p))) } };
 }
 
 /**

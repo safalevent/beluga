@@ -159,7 +159,7 @@ describe('what the stand-in answers', () => {
         },
       ],
     };
-    const plan = { id: 'p', projectId: 'x', home: 'ws:home', status: 'active', body, draftRev: 1, autonomy: 'autopilot', fullAuto: true, maxParallel: 2, testsAt: 'milestone', paused: false, runs: {}, activity: [], createdAt: 0, updatedAt: 0 } as Plan;
+    const plan = { id: 'p', defaultProject: 'x', home: 'ws:home', status: 'active', body, draftRev: 1, autonomy: 'autopilot', fullAuto: true, maxParallel: 2, testsAt: 'milestone', paused: false, runs: {}, activity: [], createdAt: 0, updatedAt: 0 } as Plan;
     t.store.dispatch({ type: 'plans_init', state: { enabled: true, plans: [plan], style: '' } });
     const card = (task: string, label: string): Extract<ClaudeQuestion, { kind: 'question' }> => ({ kind: 'question', questions: [{ question: task, header: 'Your call', multiSelect: false, options: [{ label, description: '' }, { label: 'Not needed', description: '' }] }] });
     t.ask('ws:home', card('Add the live Stripe keys', 'Done'), 'me', 'decide:p:keys');
@@ -183,7 +183,7 @@ describe('what the stand-in answers', () => {
 });
 
 describe('which conversations are on Full Autopilot', () => {
-  const plan = (patch: Partial<Plan> = {}): Plan => ({ id: 'p', projectId: 'x', home: 'ws:home', status: 'active', draftRev: 1, autonomy: 'autopilot', fullAuto: true, maxParallel: 2, testsAt: 'milestone', paused: false, runs: { m1: { agent: { worktree: 'w1', at: 0, tasks: [] }, checker: 'chk' } }, review: { rev: 1, at: 0, state: 'done', findings: [], chat: 'rev' }, activity: [], createdAt: 0, updatedAt: 0, ...patch }) as Plan;
+  const plan = (patch: Partial<Plan> = {}): Plan => ({ id: 'p', defaultProject: 'x', home: 'ws:home', status: 'active', draftRev: 1, autonomy: 'autopilot', fullAuto: true, maxParallel: 2, testsAt: 'milestone', paused: false, runs: { m1: { agent: { worktree: 'w1', at: 0, tasks: [] }, checker: 'chk' } }, review: { rev: 1, at: 0, state: 'done', findings: [], chat: 'rev' }, activity: [], createdAt: 0, updatedAt: 0, ...patch }) as Plan;
   const state = (plans: Plan[], autopilot: Record<string, boolean> = {}) => ({ plans: { enabled: true, plans, style: '' }, board: { enabled: true, issues: [{ id: 'i1', plan: { id: 'p', milestone: 'm1', task: 't' }, worktrees: ['tw'] }], projects: {}, autoTasks: false }, autopilot }) as never;
 
   it('a plan’s own conversation, its milestone worktrees, its checkers, its review and its tasks’ worktrees', () => {
@@ -194,6 +194,14 @@ describe('which conversations are on Full Autopilot', () => {
 
   it('not a plan off Full Autopilot, a finished one, or one that moved away', () => {
     for (const p of [plan({ fullAuto: undefined }), plan({ status: 'done' }), plan({ movedTo: { name: 'Mini', at: 0 } })]) expect(autopilotIn(state([p]), 'ws:home')).toBeUndefined();
+  });
+
+  it('a closed plan leaves its chat (the next plan’s own choice counts there); its worktrees still at work keep it', () => {
+    const closed = plan({ closedAt: 5, paused: true });
+    expect(autopilotIn(state([closed]), 'ws:home')).toBeUndefined();
+    expect(autopilotIn(state([closed, plan({ id: 'p2', fullAuto: undefined })]), 'ws:home')).toBeUndefined();
+    expect(autopilotIn(state([closed, plan({ id: 'p2' })]), 'ws:home')?.plan?.id).toBe('p2');
+    expect(autopilotIn(state([closed]), 'ws:w1')?.plan?.id).toBe('p');
   });
 
   it('a chat turned on by itself', () => {

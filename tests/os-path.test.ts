@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { baseName, dirName, endsWithSep, fileUrlToPath, gitBashToWindows, isAbsolutePath, isWindowsPath, joinPath, pathParts, sepIn, sepOf } from '../src/shared/os-path.js';
+import { baseName, dirName, endsWithSep, fileUrlToPath, gitBashToWindows, isAbsolutePath, isPathInside, isWindowsPath, joinPath, pathParts, sepIn, sepOf } from '../src/shared/os-path.js';
 
 /** Paths on the user's machine as the screens handle them, Mac, Linux and Windows alike (BLG-629). */
 describe('a path on any system', () => {
@@ -91,5 +91,16 @@ describe('a path on any system', () => {
     expect(endsWithSep('C:\\a\\')).toBe(true);
     expect(endsWithSep('/a')).toBe(false);
     expect(endsWithSep('')).toBe(false);
+  });
+});
+
+describe('isPathInside', () => {
+  it('reads a Windows folder with either separator and in any letter case', () => {
+    expect(isPathInside('C:\\Work\\app\\src', 'C:\\Work\\app')).toBe(true);
+    expect(isPathInside('c:/work/app/src', 'C:\\Work\\app\\')).toBe(true);
+    expect(isPathInside('C:\\Work\\app2', 'C:\\Work\\app')).toBe(false);
+    expect(isPathInside('/Users/me/app/src', '/Users/me/app')).toBe(true);
+    expect(isPathInside('/Users/me/App', '/Users/me/app')).toBe(false);
+    expect(isPathInside('/Users/me/app', '')).toBe(false);
   });
 });

@@ -60,9 +60,9 @@ describe('branchState', () => {
 
   it('no PR: on GitHub Create PR opens one straight away (Claude’s ways under it); without GitHub it merges here', () => {
     const b = at(ws())!;
-    expect(b.steps.map((s) => s.id)).toEqual(['pr', 'pr_claude', 'pr_custom', 'pr_draft', 'merge_base', 'merge', 'land_on']);
+    expect(b.steps.map((s) => s.id)).toEqual(['pr', 'pr_claude', 'pr_draft', 'merge', 'land_on']);
     expect([b.steps[0]?.label, b.steps[0]?.claude]).toEqual(['Create PR', undefined]);
-    expect(at(ws({ status: { changed: 2, ahead: 0, behind: 0 } }))?.steps.map((s) => s.id)).toEqual(['pr', 'pr_claude', 'pr_custom', 'pr_draft', 'merge_base', 'merge', 'commit', 'land_on']);
+    expect(at(ws({ status: { changed: 2, ahead: 0, behind: 0 } }))?.steps.map((s) => s.id)).toEqual(['pr', 'pr_claude', 'pr_draft', 'merge', 'commit', 'land_on']);
     const local = at(ws(), undefined, { gh: false })!;
     expect([local.label, local.steps[0]?.id]).toEqual(['Ready to merge', 'merge']);
   });
@@ -126,14 +126,12 @@ describe('merging into main here and on GitHub (BLG-1201)', () => {
   const sync = (over: Partial<NonNullable<Project['sync']>> = {}): NonNullable<Project['sync']> => ({ branch: 'main', upstream: 'origin/main', remote: 'origin', local: true, ahead: 0, behind: 0, current: 'main', onDefault: true, dirty: 0, ...over });
   const atSync = (w: Workspace, s: NonNullable<Project['sync']>, p?: PullRequest) => branchState({ projects: [project(w, s)], gh: true, prs: p ? { [w.id]: p } : {}, conflicts: {} }, w);
 
-  it('Create PR’s menu merges into main everywhere, or on this computer only', () => {
+  it('Create PR’s menu has one way per thing: one agent PR, one merge into main (BLG-1234)', () => {
     const steps = at(ws({ base: 'origin/main' }))!.steps;
     expect(steps[0]?.id).toBe('pr');
-    const both = steps.find((s) => s.id === 'merge_base')!;
-    const here = steps.find((s) => s.id === 'merge')!;
-    expect(both.hint).toContain('on GitHub, then updates main');
-    expect(here.label).toMatch(/^Merge into main on This \w+ Only…$/);
-    expect(steps.indexOf(both)).toBeLessThan(steps.indexOf(here));
+    expect(steps.filter((s) => s.claude).map((s) => s.label)).toEqual(['Create PR with Your Agent…']);
+    expect(steps.filter((s) => /Merge into/.test(s.label)).map((s) => [s.id, s.label])).toEqual([['merge', 'Squash and Merge into main…']]);
+    expect(steps.find((s) => s.id === 'merge')?.hint).toContain('in your main folder');
   });
 
   it('merged on GitHub and main here is behind: Update main leads, Archive next', () => {

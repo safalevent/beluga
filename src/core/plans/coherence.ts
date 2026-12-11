@@ -1,4 +1,4 @@
-import { type Decided, type PlanBody, type PlanMilestone, type PlanTask, allTasks, milestoneDeps } from './model.js';
+import { type Decided, type PlanBody, type PlanMilestone, type PlanTask, allTasks, milestoneDeps, tasksWithoutProject } from './model.js';
 
 /**
  * Cheap checks of a plan after every change (BLG-772): what plan_write and plan_update answer next
@@ -133,6 +133,8 @@ function sharedTouches(body: PlanBody): string[] {
       const b = all[j]!;
       // One milestone's tasks are done one after another by its one agent.
       if (a.milestone.id === b.milestone.id) continue;
+      // The same path in two repos is two files.
+      if (a.task.project !== b.task.project) continue;
       if (deps.get(a.milestone.id)?.has(b.milestone.id) || deps.get(b.milestone.id)?.has(a.milestone.id)) continue;
       if (waits.get(a.task.id)?.has(b.task.id) || waits.get(b.task.id)?.has(a.task.id)) continue;
       const shared = sharedPaths(a.task.touches, b.task.touches);
@@ -215,7 +217,13 @@ const clip = (text: string, n = 90): string => {
 
 /** Every warning for a plan as it is now (`previous`: as it was before this change). */
 export function coherenceWarnings(body: PlanBody, previous?: PlanBody): string[] {
-  return [...staleDecisions(body, previous), ...danglingRefs(body, previous), ...duplicates(body), ...sharedTouches(body), ...emptyMilestones(body)];
+  return [...withoutProject(body), ...staleDecisions(body, previous), ...danglingRefs(body, previous), ...duplicates(body), ...sharedTouches(body), ...emptyMilestones(body)];
+}
+
+/** Tasks with no project to run in yet: the plan can't be approved until each has one. */
+function withoutProject(body: PlanBody): string[] {
+  const ids = tasksWithoutProject(body).map((t) => `"${t.id}"`);
+  return ids.length ? [`No project to run in: ${ids.slice(0, 20).join(', ')}${ids.length > 20 ? ` and ${ids.length - 20} more` : ''}. Set \`project\` on each task: the user can't approve the plan until every one has it.`] : [];
 }
 
 /** Tasks whose text still uses a superseded decision's terms (ids): for screens and tests. */

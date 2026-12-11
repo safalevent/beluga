@@ -101,3 +101,29 @@ export function gitBashToWindows(p: string): string | undefined {
 
 /** Whether a separator ends the path ("a/" or "C:\a\"): a folder, as written. */
 export const endsWithSep = (p: string): boolean => SEP.test(p.at(-1) ?? '');
+
+/**
+ * Whether `p` is `dir` or inside it. A Windows path matches with either separator and in any letter
+ * case ("c:/work/app/src" is inside "C:\Work\app"), as Windows itself reads it.
+ */
+export function isPathInside(p: string, dir: string): boolean {
+  if (!p || !dir) return false;
+  const win = isWindowsPath(dir) || isWindowsPath(p);
+  const norm = (s: string): string => {
+    const one = win ? s.replace(/\//g, '\\').toLowerCase() : s;
+    return one.length > 1 ? one.replace(TRAILING_SEPS, '') || one : one;
+  };
+  const a = norm(p);
+  const b = norm(dir);
+  const sep = win ? '\\' : '/';
+  return a === b || a.startsWith(b.endsWith(sep) ? b : `${b}${sep}`);
+}
+
+/**
+ * A file or folder name as Windows opens it: without a stream (":$DATA", ":x") and without the
+ * trailing dots and spaces Windows drops ("key.pem." opens "key.pem"). Checks by name (secrets,
+ * .git) read names this way on every system, so no other spelling of a name slips past them.
+ */
+export function windowsFileName(name: string): string {
+  return name.replace(/:.*$/, '').replace(/[. ]+$/, '') || name;
+}

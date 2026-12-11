@@ -183,3 +183,55 @@ describe('the chain guard', () => {
     s.sentinels.stopAll();
   });
 });
+
+describe('the chain guard while the agent step still runs', () => {
+  const SELF = 'me-me-me-me-me-me-me-me-me-me-me0';
+  /** A claude-finished sentinel at work: its agent's step runs until the test answers it. */
+  async function working(where: 'project' | 'worktree') {
+    const s = setup({ selfId: () => SELF, triggers: { warmupMs: 0 } });
+    // w1 is the first worktree a run makes here (fakePlaces).
+    s.store.dispatch({ type: 'projects', projects: [{ ...project('api', 'bob-api'), workspaces: ['w1', 'tgt', 'second'].map((id) => ({ id, name: id, kind: 'worktree', path: `/code/${id}`, branch: id, projectId: 'api' })) as never }] });
+    const made = s.sentinels.create({ name: 'Check tests', projectId: 'api', access: 'work', trigger: { kind: 'beluga', what: 'claude-finished', projectId: 'api' }, steps: [{ kind: 'claude', name: 'Check', where, prompt: 'Check the tests' }] });
+    s.sentinels.pause(made.id, false);
+    s.sentinels.start(made.id, 'you');
+    await until(() => s.asked.length === 1);
+    const runs = () => s.store.getState().sentinel.runs.filter((r) => r.sentinelId === made.id);
+    /** A turn in `channel`, from its start to its end (`from`: a message of chat `from` in chain c1 started it). */
+    const turn = async (requestId: string, channel: string, from?: string): Promise<void> => {
+      const event = { type: 'agent_event' as const, owner: SELF, requestId, requester: SELF, ts: Date.now(), channel };
+      const origin = { ref: `${SELF}/${from}`, title: 'x', agent: { runtime: 'claude', label: 'Claude' }, chainId: 'c1', hop: 1, messageId: requestId };
+      s.store.dispatch({ ...event, event: 'started', text: '', ...(from ? { fromChat: { origin, text: 'Run the tests' } } : {}) });
+      s.store.dispatch({ ...event, event: 'done', text: 'Done.' });
+      // The trigger looks in a microtask, and starts or queues a run there.
+      await new Promise((r) => setImmediate(r));
+    };
+    return { s, runs, turn, asked: s.asked[0]! };
+  }
+
+  it('a chat that answers its message before the step ends is no news, nor one it passed the message on to', async () => {
+    const { s, runs, turn, asked } = await working('project');
+    expect(runs()[0]!.steps[0]).toMatchObject({ state: 'running', channel: asked.channel });
+    await turn('m1', 'ws:tgt', asked.channel);
+    expect(runs()).toHaveLength(1);
+    await turn('m2', 'ws:second', 'ws:tgt');
+    expect(runs()).toHaveLength(1);
+    asked.answer('Told it.');
+    await until(() => runs()[0]!.state === 'done');
+    expect(runs()).toHaveLength(1);
+    // Your own turn there is news.
+    await turn('yours', 'ws:tgt');
+    expect(runs()).toHaveLength(2);
+    s.sentinels.stopAll();
+  });
+
+  it('its own turn in the worktree it made is no news, with no message at all', async () => {
+    const { s, runs, turn, asked } = await working('worktree');
+    expect(asked.channel).toBe('ws:w1');
+    await turn(asked.requestId, asked.channel);
+    expect(runs()).toHaveLength(1);
+    asked.answer('Nothing to do.');
+    await until(() => runs()[0]!.state === 'done');
+    expect(runs()).toHaveLength(1);
+    s.sentinels.stopAll();
+  });
+});

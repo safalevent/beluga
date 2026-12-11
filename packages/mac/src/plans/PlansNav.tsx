@@ -13,7 +13,7 @@ import n from './PlansNav.module.css';
  */
 export function PlanSideRows() {
   const plans = useApp((s) => s.plans.plans);
-  const running = plans.filter((x) => x.status === 'active' && !x.movedTo).sort((a, b) => (b.approvedAt ?? b.createdAt) - (a.approvedAt ?? a.createdAt));
+  const running = plans.filter((x) => x.status === 'active' && !x.movedTo && !x.closedAt).sort((a, b) => (b.approvedAt ?? b.createdAt) - (a.approvedAt ?? a.createdAt));
   return (
     <>
       {running.map((plan) => (
@@ -47,7 +47,7 @@ function PlanSideRow({ plan, indent = 0 }: { plan: Plan; indent?: number }) {
   const status = planStatus(view);
   const needs = status.tone === 'accent' || status.tone === 'error';
   const working = view.active.some((t) => t.state === 'running');
-  const next = nextWords(view.next);
+  const next = nextWords(view.next, plan);
   const why = next.detail ? `${next.title}: ${next.detail}` : next.title;
   const tip = `${title}: ${needs ? why : status.label} · ${view.done} of ${view.total} tasks done`;
   return (

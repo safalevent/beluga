@@ -5,12 +5,13 @@ import { HEAVY_WORK_DEFAULT, HeavyWork } from './heavy-work.js';
 import { PARALLEL_RUNS_DEFAULT, PARALLEL_RUNS_MAX, PARALLEL_RUNS_MIN } from './run-slots.js';
 import { CHAT_LIMIT_DEFAULT, CHAT_LIMIT_MAX } from './chat-limit.js';
 import { AUTO_CONTINUE_OFF_MAX } from './auto-continue.js';
+import { SubscriptionSettings, readPicks } from './subscriptions.js';
 import { MAX_AGENT_ARGS, MAX_AGENT_ARG_LENGTH } from './agent-args.js';
 import { THREAD_LIMITS_DEFAULT, THREAD_LIMITS_MAX } from './threads.js';
 import { FETCH_EVERY_DEFAULT, fetchEveryMinutes } from './background-fetch.js';
 import { AUTOPILOT_WAIT_DEFAULT, autopilotWaitMinutes } from './autopilot-wait.js';
 import { BRANCH_PREFIX_DEFAULT, BRANCH_PREFIX_RE } from './branch-prefix.js';
-import { NamingRules, PR_TITLE_RULE_MAX } from './naming.js';
+import { NamingRules, PR_TITLE_RULE_MAX, WORKTREE_NAME_RULE_MAX } from './naming.js';
 import { WRITING_STYLE_DEFAULT, WRITING_STYLES } from './writing-style.js';
 import { coercePerKind, coerceSound, DEFAULT_SOUND, DEFAULT_VOLUME, PerKindSounds, SoundChoice } from './notify-sound.js';
 
@@ -146,6 +147,8 @@ export const Settings = z.object({
   branchPrefix: z.string().regex(BRANCH_PREFIX_RE).catch(BRANCH_PREFIX_DEFAULT),
   /** How pull request titles are written, in your words (for every project without a rule of its own; BLG-1033). */
   prTitleRule: z.string().trim().max(PR_TITLE_RULE_MAX).optional().catch(undefined),
+  /** How a new worktree is named from its first message, in your words (its branch follows; BLG-1230). */
+  worktreeNameRule: z.string().trim().max(WORKTREE_NAME_RULE_MAX).optional().catch(undefined),
   /** A project's own naming rules (by project name), over the two above; a bad one is dropped. */
   projectNaming: z.record(z.string().min(1).max(80), NamingRules.catch({})).optional().catch(undefined),
   /** Run the project's setup script (e.g. npm install) in every new worktree. */
@@ -160,10 +163,18 @@ export const Settings = z.object({
   autoCompactAt: z.number().int().min(AUTO_COMPACT_MIN).max(AUTO_COMPACT_MAX).catch(AUTO_COMPACT_DEFAULT),
   /** After your usage limit resets, tell the agent that stopped on it to continue (shared/auto-continue.ts). On until you turn it off. */
   autoContinue: z.boolean().default(true),
+  /** A friend's (or an external agent's) request wants to edit outside your shared folders: ask you, or refuse it. */
+  outsideEdits: z.enum(['ask', 'never']).catch('ask').default('ask'),
   /** Chats it's off in (the limit card's "Not in this chat"). */
   autoContinueOff: z.array(z.string().max(200)).max(AUTO_CONTINUE_OFF_MAX).catch([]).default([]),
   /** "Not this session": limit resumes due at or before this time (epoch ms) aren't sent; 0: none. */
   autoContinueSkip: z.number().int().min(0).catch(0).default(0),
+  /** Your subscriptions per agent provider, beyond the sign-in it already has (shared/subscriptions.ts). */
+  subscriptions: SubscriptionSettings.catch({}).default({}),
+  /** Which one each chat without a record of its own runs on (a worktree's is on its record). */
+  subscriptionPicks: z.unknown().transform(readPicks).default({}),
+  /** When Fable's own limit stops a run, Opus goes on until it resets (shared/fable-limit.ts). Off until you turn it on. */
+  opusAtFableLimit: z.boolean().default(false),
   /** How many conversations your Claude works in at once; a message past it waits for one to finish (and says so). */
   parallelRuns: z.number().int().min(PARALLEL_RUNS_MIN).max(PARALLEL_RUNS_MAX).catch(PARALLEL_RUNS_DEFAULT),
   /** How your agents' tests, builds and type checks take turns on this computer (shared/heavy-work.ts, BLG-1212). */
@@ -172,6 +183,8 @@ export const Settings = z.object({
   chatLimit: z.number().int().min(0).max(CHAT_LIMIT_MAX).catch(CHAT_LIMIT_DEFAULT),
   /** Your agents may start child threads (core/threads). Off until you turn it on. */
   agentThreads: z.boolean().default(false),
+  /** With threads off: ask how to make a change in a main folder (core/thread-offer.ts), or move the chat as before. */
+  threadOffer: z.enum(['ask', 'move']).catch('ask'),
   /** How far those threads go (shared/threads.ts). */
   threadLimits: ThreadLimitsSchema.catch(THREAD_LIMITS_DEFAULT),
   /** Sort chats into Inbox, Working, Later and Settled (core/triage). Off: nothing settles, and triage.json only keeps Remind Me Later. */
@@ -194,6 +207,8 @@ export const Settings = z.object({
   autopilotWait: z.number().transform(autopilotWaitMinutes).catch(AUTOPILOT_WAIT_DEFAULT),
   /** Claude keeps screenshots and scratch output in the workspace's git-ignored `.beluga/scratch/` folder. */
   scratchFolder: z.boolean().default(true),
+  /** A project chat's agent can open and close plans of the chat's own (plan_open, plan_close). Off until you turn it on. */
+  chatPlans: z.boolean().default(false),
   /** How your agents write their prose (shared/writing-style.ts, BLG-1083): Plain English until you pick another. */
   writingStyle: z.enum(WRITING_STYLES).catch(WRITING_STYLE_DEFAULT),
   /** How much of Claude's sub-agent work the chat shows. */

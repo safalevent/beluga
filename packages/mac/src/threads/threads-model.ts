@@ -6,11 +6,10 @@ import { span } from '../../../../src/shared/clock.js';
 import { resetWords } from '../../../../src/shared/run-failure.js';
 import { agentName } from '../../../../src/shared/agent-label.js';
 import { THREAD_WORDS, type ThreadState, isThreadWorking } from '../../../../src/shared/threads.js';
-import { type ThreadFamilyParent, type ThreadNesting, mixedHarnesses, threadNesting, threadParent, threadRank, threadStateOf } from '../../../../src/ui/thread-tree.js';
+import { type ThreadFamilyParent, mixedHarnesses, threadParent, threadRank, threadStateOf, threadStateWithin } from '../../../../src/ui/thread-tree.js';
 import { activityOf } from '../../../../src/ui/workspace-models.js';
-import { laterUntil } from '../../../../src/core/triage/facts.js';
 import type { Workspace } from '../../../../src/workspaces/types.js';
-import { type SubAgent, agentTitle, cappedAgents, subAgentsSummary } from '../claude-code/subagents-model.js';
+import { type SubAgent, agentTitle } from '../claude-code/subagents-model.js';
 
 /**
  * Child threads in the Mac app: which chat holds which, and how each one is doing. A child is a
@@ -18,10 +17,9 @@ import { type SubAgent, agentTitle, cappedAgents, subAgentsSummary } from '../cl
  */
 
 export { THREAD_WORDS, isThreadWorking } from '../../../../src/shared/threads.js';
-export { type ThreadFamilyParent, type ThreadNesting, mixedHarnesses, parentIdOf, threadNesting, threadStateOf } from '../../../../src/ui/thread-tree.js';
+export { type ThreadFamilyParent, mixedHarnesses, threadStateOf } from '../../../../src/ui/thread-tree.js';
 
 const WS = 'ws:';
-const NO_THREADS: readonly Workspace[] = [];
 
 export type ThreadFamilySource = Pick<AppState, 'prefs' | 'self' | 'projects' | 'log' | 'approvals' | 'questions' | 'plans' | 'board' | 'assistant'>;
 
@@ -61,15 +59,6 @@ export interface ThreadFamilyView {
   /** Every working thread under this chat, each after its own children: the order Stop all goes in. */
   readonly stoppable: readonly string[];
 }
-
-/** A child under its parent's row, as it is now. */
-export interface ThreadChild {
-  readonly ws: Workspace;
-  readonly state: ThreadState;
-}
-
-/** One row in a chat's fold: a native sub-agent or a child thread, in the order they started. */
-export type FoldRow = { readonly kind: 'agent'; readonly sub: SubAgent; readonly startedAt: number } | ({ readonly kind: 'thread'; readonly startedAt: number } & ThreadChild);
 
 /** The panel of one chat: its parent, its children and sub-agents. Undefined: it has neither, or threads are off. */
 export function threadFamilyView(state: ThreadFamilySource, ws: Workspace, agents: readonly SubAgent[]): ThreadFamilyView | undefined {
@@ -133,69 +122,10 @@ export function panelRows(rows: readonly ThreadFamilyRow[], keepFinished: number
   return { shown: rows.filter((r) => !hide.has(r)), earlier: hide.size };
 }
 
-/** The child threads under a chat's row now: none with threads off, and none put off till later (Remind Me Later) until it reminds you. */
-export function threadsShownUnder(state: Parameters<typeof threadNesting>[0] & Parameters<typeof laterUntil>[0], id: string, now = Date.now()): readonly Workspace[] {
-  const list = threadNesting(state).under.get(id) ?? NO_THREADS;
-  const shown = list.filter((w) => laterUntil(state, `${WS}${w.id}`, now) === undefined);
-  return shown.length === list.length ? list : shown;
-}
-
-/** The chats on the way down to the open one: each stays visible under a folded parent. */
-export function openPath(nesting: ThreadNesting, open: string | undefined): ReadonlySet<string> {
-  const path = new Set<string>();
-  if (!open) return path;
-  const parents = new Map<string, string>();
-  for (const [parent, list] of nesting.under) for (const child of list) parents.set(child.id, parent);
-  for (let at: string | undefined = open; at !== undefined && nesting.nested.has(at) && !path.has(at); at = parents.get(at)) path.add(at);
-  return path;
-}
-
-/** Sub-agents and threads in one list, in start order: a row never moves when its work ends. */
-export function foldRows(agents: readonly SubAgent[], threads: readonly ThreadChild[]): FoldRow[] {
-  const rows: FoldRow[] = [...agents.map((sub): FoldRow => ({ kind: 'agent', sub, startedAt: sub.agent.startedAt })), ...threads.map((t): FoldRow => ({ kind: 'thread', ...t, startedAt: t.ws.thread!.startedAt }))];
-  return threads.length ? rows.sort((a, b) => a.startedAt - b.startedAt) : rows;
-}
-
-/**
- * The rows a fold shows before "N earlier": working threads and the open row always, then the newest
- * few of the rest. Finished threads collapse first. With no thread it is cappedAgents, as before.
- */
-export function capFold(rows: readonly FoldRow[], cap: number, isOn: (row: FoldRow) => boolean): { shown: FoldRow[]; hidden: number } {
-  const working = rows.filter(holdsItsPlace);
-  const { shown } = cappedAgents(rows.filter((r) => !holdsItsPlace(r)), Math.max(0, cap - working.length), isOn);
-  const keep = new Set<FoldRow>([...working, ...shown]);
-  return { shown: rows.filter((r) => keep.has(r)), hidden: rows.length - keep.size };
-}
-
-/** A fold in words: "2 threads · 1 sub-agent · 1 running". With no thread, the sub-agents' own words. */
-export function foldSummary(rows: readonly FoldRow[]): string {
-  const agents = rows.flatMap((r) => (r.kind === 'agent' ? [r.sub] : []));
-  const threads = rows.filter((r) => r.kind === 'thread');
-  if (!threads.length) return subAgentsSummary(agents);
-  const running = foldRunning(rows);
-  return [`${threads.length} thread${threads.length === 1 ? '' : 's'}`, agents.length ? `${agents.length} sub-agent${agents.length === 1 ? '' : 's'}` : '', running ? `${running} running` : ''].filter(Boolean).join(' · ');
-}
-
-/** A fold's row as the panel draws it: a thread, or a native sub-agent with its parent's harness. */
-export function familyRowOf(state: ThreadFamilySource, parent: Workspace, row: FoldRow): ThreadFamilyRow {
-  return row.kind === 'thread' ? threadFamilyRow(state, row.ws) : agentFamilyRow(state, parent, row.sub);
-}
-
 /** A row's last word: its timer while it works, else what it is now. */
 export function rowEnd(row: ThreadFamilyRow, now: number): string {
   if (row.state === 'waiting_limit' && row.resumesAt !== undefined) return `Waiting · ${resetWords(row.resumesAt, now)}`;
   return row.state === 'running' ? span(now - row.since) : THREAD_WORDS[row.state];
-}
-
-export function foldRunning(rows: readonly FoldRow[]): number {
-  return rows.filter((r) => (r.kind === 'agent' ? r.sub.agent.status === 'running' : isThreadWorking(r.state))).length;
-}
-
-/** What a fold holds, for its button's name. */
-export function foldNoun(rows: readonly FoldRow[]): string {
-  const threads = rows.some((r) => r.kind === 'thread');
-  const agents = rows.some((r) => r.kind === 'agent');
-  return threads && agents ? 'threads and sub-agents' : threads ? 'threads' : 'sub-agents';
 }
 
 /** The harness a row's mark shows, with threads on: the chat's own agent, else yours. A main folder has no mark. */
@@ -204,11 +134,11 @@ export function harnessOf(state: Pick<AppState, 'prefs' | 'self' | 'projects'>, 
   return ws.agent ?? defaultAgentOf(state.self);
 }
 
-/** A child thread's row. */
+/** A child thread's row: a thread under it that works or needs you counts as its own state, as the row is the way there. */
 export function threadFamilyRow(state: ThreadFamilySource, w: Workspace): ThreadFamilyRow {
   const harness = w.agent ?? defaultAgentOf(state.self);
   const thread = w.thread!;
-  const stateNow = threadStateOf(state, w) ?? 'queued';
+  const stateNow = threadStateWithin(state, w) ?? 'queued';
   const model = w.model ?? harness.model;
   const endedAt = !isThreadWorking(stateNow) ? thread.outcome?.at : undefined;
   return {
@@ -243,5 +173,3 @@ export function agentFamilyRow(state: Pick<ThreadFamilySource, 'self'>, ws: Pick
     ...(a.status !== 'running' ? { endedAt: a.endedAt ?? a.lastAt } : {}),
   };
 }
-
-const holdsItsPlace = (row: FoldRow): boolean => row.kind === 'thread' && isThreadWorking(row.state);

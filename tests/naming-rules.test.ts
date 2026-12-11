@@ -8,7 +8,7 @@ import type { AgentRunInput } from '../src/agent/types.js';
 import { setProjectNaming } from '../src/core/naming-rules.js';
 import { prefsFrom } from '../src/core/store.js';
 import { PrefsPatch } from '../src/ipc/api.js';
-import { slugify } from '../src/agent/namer.js';
+import { nameSystem, slugify } from '../src/agent/namer.js';
 import { NamingRules, namingFor, patchRules, TaskNameRule, taskNameText } from '../src/shared/naming.js';
 import { Settings } from '../src/shared/settings-schema.js';
 import { WorkspaceManager } from '../src/workspaces/manager.js';
@@ -30,6 +30,14 @@ describe('namingFor', () => {
     expect(namingFor({ ...prefs, projectNaming: {} }, project({ branchPrefix: 'feat/' })).branchPrefix).toEqual({ value: 'feat/', source: 'team' });
     expect(namingFor(prefs, { name: 'other' })).toEqual({ branchPrefix: { value: 'kayra/', source: 'settings' }, prTitle: { value: 'Imperative, under 70 characters', source: 'settings' } });
     expect(namingFor({})).toEqual({ branchPrefix: { value: 'beluga/', source: 'default' } });
+  });
+
+  it('takes a worktree name rule from yours, then beluga.json, then Settings (BLG-1230)', () => {
+    const prefs = { worktreeNameRule: 'Start with fix or feat', projectNaming: { app: { worktreeName: 'Mine: two words' } } };
+    expect(namingFor(prefs, project({ worktreeName: 'Team: ticket first' })).worktreeName).toEqual({ value: 'Mine: two words', source: 'yours' });
+    expect(namingFor({ ...prefs, projectNaming: {} }, project({ worktreeName: 'Team: ticket first' })).worktreeName).toEqual({ value: 'Team: ticket first', source: 'team' });
+    expect(namingFor(prefs, { name: 'other' }).worktreeName).toEqual({ value: 'Start with fix or feat', source: 'settings' });
+    expect(namingFor({ worktreeNameRule: '  ' }, project()).worktreeName).toBeUndefined();
   });
 
   it('keeps an empty prefix as "no prefix", but an empty title rule is no rule', () => {
@@ -149,5 +157,23 @@ describe('a project of its own prefix', () => {
     const site = mgr.list.find((p) => p.name === 'site')!;
     expect((await mgr.createWorktree(app.id, 'Fix login')).branch).toBe('feat/fix-login');
     expect((await mgr.createWorktree(site.id, 'Fix login')).branch).toBe('kayra/fix-login');
+  });
+});
+
+describe('worktree name rule (BLG-1230)', () => {
+  it('adds your rule to the namer, and leaves the built-in advice alone without one', () => {
+    expect(nameSystem()).not.toContain('rule');
+    expect(nameSystem('  ')).toBe(nameSystem());
+    expect(nameSystem('Start with fix, feat or chore')).toContain("The user's rule for names (follow it, but the reply must still be only lowercase letters, digits and hyphens, at most 40 characters): Start with fix, feat or chore");
+  });
+
+  it('is patched, saved and cleared like the other rules', () => {
+    expect(patchRules({ branchPrefix: 'a/' }, { worktreeName: ' feat first ' })).toEqual({ branchPrefix: 'a/', worktreeName: 'feat first' });
+    expect(patchRules({ worktreeName: 'x' }, { worktreeName: null })).toBeUndefined();
+    expect(prefsFrom(Settings.parse({ worktreeNameRule: 'feat first' }))).toMatchObject({ worktreeNameRule: 'feat first' });
+    expect(PrefsPatch.safeParse({ worktreeNameRule: null }).success).toBe(true);
+    expect(PrefsPatch.safeParse({ worktreeNameRule: 'x'.repeat(301) }).success).toBe(false);
+    // A bad one in a hand-written beluga.json drops alone.
+    expect(NamingRules.parse({ branchPrefix: 'f/', worktreeName: 'x'.repeat(301) })).toEqual({ branchPrefix: 'f/' });
   });
 });

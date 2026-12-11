@@ -14,10 +14,10 @@ export function emptyAnswer(sent: readonly string[], stop?: string | null): stri
 /**
  * Answer a side question (/btw): a fork of the conversation's session, so Claude knows the whole
  * conversation, with no tools, one turn, and nothing saved, so the conversation never sees it.
- * Runs beside a live run without touching it. `env`: over yours, for Claude Code (a local model's
- * endpoint, so a local conversation's side question goes there, never to Anthropic).
+ * Runs beside a live run without touching it. `env`: Claude Code's whole environment (a local model's
+ * endpoint, so a local conversation's side question goes there, never to Anthropic); unset: the daemon's.
  */
-export async function askBtw(req: BtwRequest, opts: { claudePath?: string; env?: Readonly<Record<string, string>> } = {}): Promise<string> {
+export async function askBtw(req: BtwRequest, opts: { claudePath?: string; env?: Readonly<Record<string, string | undefined>> } = {}): Promise<string> {
   const abortController = new AbortController();
   const stop = (): void => abortController.abort();
   req.signal.addEventListener('abort', stop, { once: true });
@@ -40,7 +40,7 @@ export async function askBtw(req: BtwRequest, opts: { claudePath?: string; env?:
         abortController,
         ...(req.model ? { model: req.model } : {}),
         ...claudeExecutable(opts.claudePath),
-        ...(opts.env ? { env: { ...process.env, ...opts.env } } : {}),
+        ...(opts.env ? { env: { ...opts.env } } : {}),
       },
     });
     for await (const msg of q) {

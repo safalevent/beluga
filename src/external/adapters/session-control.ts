@@ -10,6 +10,7 @@ import { STANDALONE_CHATS } from '../domain/grant.js';
 import { needAllowedRuntime } from './runs.js';
 import { chatBusy } from './session-reads.js';
 import { runtimeStatuses } from '../../agent/runtime/registry.js';
+import { subscribedModels } from '../../shared/subscriptions.js';
 import type { AgentId, AgentPick, ChatControl, QuestionRef, RunReceipt, RunSnapshot } from '../ports/chat-control.js';
 
 const WS_PREFIX = 'ws:';
@@ -31,9 +32,9 @@ export function sessionControl(session: Session, opts: { readonly runCap?: (agen
   const channelOf = (chatId: string): string => `${WS_PREFIX}${chatId}`;
   // Claude's models come from Claude Code (the state's); another runtime lists its own.
   const modelsOf = opts.modelsOf ?? (async (runtime: string) => (runtime === CLAUDE ? session.store.getState().models : (await runtimeStatuses()).find((r) => r.id === runtime)?.models));
-  const checkPick = async (pick: AgentPick, runtime: string = session.agentRef.runtime): Promise<void> => {
+  const checkPick = async (pick: AgentPick, runtime: string = session.agentRef.runtime, at: { readonly chatId?: string | undefined; readonly project?: string | undefined } = {}): Promise<void> => {
     if (!pick.model) return;
-    const known = (await modelsOf(runtime)) ?? [];
+    const known = subscribedModels(session.store.getState(), at.chatId === undefined ? { project: at.project } : { channel: channelOf(at.chatId) }, runtime) ?? (await modelsOf(runtime)) ?? [];
     if (modelFits(pick.model, runtime, known)) return;
     throw new ToolRefusal('invalid_request', `${runtime} has no model "${pick.model}". Use one of: ${known.slice(0, MODELS_SHOWN).map((m) => m.value).join(', ')} (beluga_capabilities lists them).`);
   };
@@ -86,7 +87,7 @@ export function sessionControl(session: Session, opts: { readonly runCap?: (agen
       if (strategy === 'existing_worktree' && !(chatId && ctl.manager.find(chatId))) throw new ToolRefusal('not_found', 'No such chat.');
       const pick = { ...(model ? { model } : {}), ...(effort ? { effort } : {}) };
       // Before anything is made: a wrong model leaves no worktree behind.
-      await checkPick(pick, strategy === 'existing_worktree' && chatId ? ctl.agentIn(channelOf(chatId))?.runtime : runtime);
+      await (strategy === 'existing_worktree' && chatId ? checkPick(pick, ctl.agentIn(channelOf(chatId))?.runtime, { chatId }) : checkPick(pick, runtime, { project: projectId }));
       // A chat that exists is checked in deliver, on the runtime it has.
       if (strategy !== 'existing_worktree') needAllowedRuntime(session.host.externalLevel(externalRequester(by.id)), runtime ?? session.agentRef.runtime);
       if (!usedProjects.has(`${by.id} ${projectId}`)) {

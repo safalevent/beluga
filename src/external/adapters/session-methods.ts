@@ -7,6 +7,7 @@ import { HANDLERS } from '../../ipc/handlers.js';
 import { post } from '../../ipc/network-handlers.js';
 import type { ChatFile } from '../../net/mesh/views.js';
 import type { MethodCalls } from '../ports/methods.js';
+import { familyReads, planChats, runChats } from './chat-family.js';
 import { planChangesOf } from './plan-changes.js';
 import { sessionState } from './session-state.js';
 
@@ -23,6 +24,8 @@ export function sessionMethods(session: Session): MethodCalls {
   const state = sessionState(session);
   const handlers = HANDLERS as unknown as Record<string, (s: Session, ...args: readonly unknown[]) => unknown>;
   return {
+    ...familyReads(() => session.store.getState()),
+    chatsOf: (kind, id) => (kind === 'plan' ? planChats(session.store.getState(), id) : runChats(session.store.getState(), id)),
     call: (method, args) => {
       const out = handlers[method]!(session, ...args);
       const read = ANSWER_IN_STATE[method];
@@ -40,7 +43,7 @@ export function sessionMethods(session: Session): MethodCalls {
       }
       if (kind === 'plan') {
         const plan = state.plans().find((p) => p.id === id);
-        return plan && [plan.projectId];
+        return plan && plan.projectIds;
       }
       if (kind === 'sentinel') {
         const found = state.sentinel(id);

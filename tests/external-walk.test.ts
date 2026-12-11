@@ -25,7 +25,7 @@ const ARGS = { peer: 'a'.repeat(32), group: 'b'.repeat(32), conversation: `dm:${
 const grant = (level: Level): Grant => ({ id: 'g', name: 'GrokBot', clientId: 'c', redirectHost: 'h', route: 'local', level, projects: ['p1'], chats: { dms: true, groups: true }, createdAt: 0, expiresAt: Date.now() + 60_000, lastSeen: 0 });
 
 const reads = { projects: () => [], chats: () => [], runtimes: async () => [] } as unknown as ChatRead;
-const noCalls: MethodCalls = { call: () => undefined, postAs: () => undefined, personName: (id) => id, channelOfRequest: () => undefined, projectsOf: () => undefined, dashboardExists: () => false, changedPlan: () => false };
+const noCalls: MethodCalls = { call: () => undefined, postAs: () => undefined, personName: (id) => id, family: () => [], familyOfProject: () => [], chatsOf: () => [], channelOfRequest: () => undefined, projectsOf: () => undefined, dashboardExists: () => false, changedPlan: () => false };
 
 /** Names in a walk, and those the milestone did not add: their tests are from when each came. */
 const WALKED: ReadonlySet<string> = new Set([

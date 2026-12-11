@@ -11,10 +11,23 @@ export interface SignInScript {
   readonly terminal?: OsCommand;
 }
 
+/** Another subscription, for its provider's own sign-in: the variables that say where, and the names (a start, or whole with `=`) that must not be there. */
+export interface SignInPlace {
+  readonly env: Readonly<Record<string, string>>;
+  readonly without: readonly string[];
+}
+const NO_PLACE: SignInPlace = { env: {}, without: [] };
+
 const DONE = 'Done? Go back to Beluga and press Check Again.';
 
 /** A word for `sh`: as is when it's safe, else in single quotes. */
 export const shQuote = (arg: string): string => (/^[\w./-]+$/.test(arg) ? arg : `'${arg.replace(/'/g, `'\\''`)}'`);
+
+/** The same for `sh`, a line each: what must not be there out, whatever set it, then its own in. */
+export function shPlace({ env, without }: SignInPlace): string[] {
+  const names = without.map((start) => (start.endsWith('=') ? start.slice(0, -1) : `${start}[A-Za-z0-9_]*`)).join('|');
+  return [...(names ? [`for v in $(env | grep -E '^(${names})=' | cut -d= -f1); do unset "$v"; done`] : []), ...Object.entries(env).map(([name, value]) => `export ${name}=${value ? shQuote(value) : "''"}`)];
+}
 
 /**
  * A word for a batch file: as is when it's safe, else in double quotes. `%` is doubled (a batch file
@@ -56,17 +69,23 @@ export function findLinuxTerminal(has: (name: string) => boolean = onPath): (typ
  *   agent that is itself a `.cmd` shim (codex.cmd) and comes back; `pause` keeps the window open.
  * - Linux: a `.sh` file run by a terminal that is found (opening it would show it in an editor);
  *   undefined when there is none, so Beluga says what to run instead.
+ * `its`: another subscription's (agent/runtime/subscription-home.ts): where it signs in, with
+ * nothing of your first one's that the shell may set (agent/runtime/routing-env.ts).
  */
-export function signInScript(id: string, command: readonly string[], platform: NodeJS.Platform = process.platform, has: (name: string) => boolean = onPath): SignInScript | undefined {
+export function signInScript(id: string, command: readonly string[], platform: NodeJS.Platform = process.platform, has: (name: string) => boolean = onPath, its: SignInPlace = NO_PLACE): SignInScript | undefined {
   const base = `beluga-sign-in-${id.replace(/[^\w-]/g, '')}`;
   if (platform === 'win32') {
     const [program, ...args] = command;
     const line = ['call', cmdQuote(program ?? ''), ...args.map(cmdQuote)].join(' ');
     // CRLF: cmd reads a batch file line by line, and some lines go wrong with LF only.
-    const content = ['@echo off', 'chcp 65001 >nul', 'cls', line, 'echo.', `echo ${DONE}`, 'pause', ''].join('\r\n');
+    const sets = [
+      ...(its.without.length ? [`for /f "delims==" %%v in ('set ^| findstr /i /b /l "${its.without.join(' ')}"') do set "%%v="`] : []),
+      ...Object.entries(its.env).map(([name, value]) => `set "${name}=${value.replace(/%/g, '%%')}"`),
+    ];
+    const content = ['@echo off', 'chcp 65001 >nul', 'cls', ...sets, line, 'echo.', `echo ${DONE}`, 'pause', ''].join('\r\n');
     return { name: `${base}.cmd`, content };
   }
-  const run = command.map(shQuote).join(' ');
+  const run = [...shPlace(its), command.map(shQuote).join(' ')].join('\n');
   if (platform === 'darwin') return { name: `${base}.command`, content: `#!/bin/sh\nclear\n${run}\necho\necho '${DONE}'\n` };
   const terminal = findLinuxTerminal(has);
   if (!terminal) return undefined;

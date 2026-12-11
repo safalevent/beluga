@@ -343,6 +343,13 @@ describe('putting a page’s panels back', () => {
     expect(restorePatch(prefs, { kind: 'terminal' }, { ...PANELS, drawer: true })).not.toHaveProperty('drawer');
   });
 
+  it('the dock under the Plan tab comes back as that page had it, not chosen yet too', () => {
+    const open = { sidebar: true, inspector: true, bottomOpen: true, drawer: false };
+    expect(restorePatch({ ...prefs, planDockOpen: true }, ws('w1'), { ...open, planDockOpen: false })).toEqual({ planDockOpen: false });
+    expect(restorePatch({ ...prefs, planDockOpen: true }, ws('w1'), open)).toEqual({ planDockOpen: undefined });
+    expect(restorePatch({ ...prefs, planDockOpen: true }, tasks, open)).toEqual({});
+  });
+
   it('nothing to change, nothing in the patch', () => {
     expect(restorePatch(prefs, overview, { sidebar: true, inspector: true, bottomOpen: true, drawer: false, shown: ['info'] })).toEqual({});
   });

@@ -334,7 +334,7 @@ export class MainSync {
     const project = this.project(projectId);
     this.deps.manager.setFetchState(projectId, { fetching: true });
     this.deps.publish();
-    const outcome = await (project.plastic?.native ? updateMainFolder(this.cm, project.root) : onPlastic(project) ? plasticUpdate(project.root, project.base, project.plastic?.branch, this.cm) : sync.updateDefault(project.root, project.base)).catch((err: unknown): sync.UpdateOutcome => ({ kind: 'failed', message: err instanceof Error ? err.message : String(err) }));
+    const outcome = await (project.plastic?.native ? updateMainFolder(this.cm, project.root) : onPlastic(project) ? plasticUpdate(project.root, project.base, project.plastic?.branch, this.cm) : sync.updateDefault(project.root, project.base, { carry: true })).catch((err: unknown): sync.UpdateOutcome => ({ kind: 'failed', message: err instanceof Error ? err.message : String(err) }));
     this.tried.set(projectId, this.now);
     this.deps.manager.setFetchState(projectId, outcome.kind === 'fetch_failed' ? { fetchError: { reason: outcome.reason, message: outcome.message, at: this.now } } : {});
     // Plastic: where main stands now (at head after an update, unless someone checked in meanwhile).
@@ -346,7 +346,7 @@ export class MainSync {
 
   /** Say how an update went, for the outcomes that need no decision. */
   private report(outcome: sync.UpdateOutcome, extra = ''): void {
-    if (outcome.kind === 'updated') this.deps.toast(`${outcome.branch} is up to date${outcome.commits ? ` (${plural(outcome.commits, 'new commit')})` : ''}${extra}`, 'success');
+    if (outcome.kind === 'updated') this.deps.toast(`${outcome.branch} is up to date${outcome.commits ? ` (${plural(outcome.commits, 'new commit')})` : ''}${outcome.carried?.length ? ' · your changes are back' : ''}${extra}`, 'success');
     else if (outcome.kind === 'up_to_date') this.deps.toast(`${outcome.branch} is already up to date with ${outcome.upstream}${outcome.ahead ? ` (and ${outcome.ahead} ahead)` : ''}${extra}`, 'info');
     else if (outcome.kind === 'fetch_failed') this.deps.toast(outcome.message, outcome.reason === 'auth' ? 'warn' : 'error');
     else if (outcome.kind === 'no_upstream') this.deps.toast(`${outcome.branch} doesn’t track a remote branch, so there’s nothing to update from`, 'info');

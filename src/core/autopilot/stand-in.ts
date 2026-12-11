@@ -27,7 +27,7 @@ export interface AutopilotDeps {
    * Ask the stand-in agent (a side call: the plan's planner, else your default agent) → its reply.
    * Throws on trouble: autopilot goes on with a safe answer of its own and says why.
    */
-  readonly ask: (req: { readonly prompt: string; readonly system: string; readonly plan?: Plan }) => Promise<string>;
+  readonly ask: (req: { readonly prompt: string; readonly system: string; readonly plan?: Plan; readonly channel: string }) => Promise<string>;
   /** Answer a card the way your click does (QuestionBroker.answer): Claude's questions, plans, a plan's decisions. */
   readonly answerQuestion: (qid: string, answer: ClaudeAnswer) => void;
   /** Allow or decline your own agent's approval (AgentHost.answerApproval). */
@@ -136,9 +136,9 @@ export class AutopilotStandIn {
   }
 
   /** The stand-in's reply, or why it couldn't give one. */
-  private async decide(prompt: string, plan: Plan | undefined): Promise<{ readonly raw?: string; readonly trouble?: string }> {
+  private async decide(prompt: string, channel: string, plan: Plan | undefined): Promise<{ readonly raw?: string; readonly trouble?: string }> {
     try {
-      return { raw: await this.deps.ask({ prompt, system: STAND_IN_SYSTEM, ...(plan ? { plan } : {}) }) };
+      return { raw: await this.deps.ask({ prompt, system: STAND_IN_SYSTEM, channel, ...(plan ? { plan } : {}) }) };
     } catch (err) {
       return { trouble: err instanceof Error ? err.message : String(err) };
     }
@@ -156,7 +156,7 @@ export class AutopilotStandIn {
   private async question(q: PendingQuestion, plan: Plan | undefined): Promise<void> {
     const context = standInContext(this.deps.store.getState(), q.channel, plan);
     const prompt = q.question.kind === 'plan' ? planPrompt(context, q.question.plan) : questionPrompt(context, q.question);
-    const { raw, trouble } = await this.decide(prompt, plan);
+    const { raw, trouble } = await this.decide(prompt, q.channel, plan);
     if (!this.still(q.channel, () => this.deps.store.getState().questions.some((x) => x.qid === q.qid))) return;
     const d = q.question.kind === 'plan' ? readPlan(raw) : readQuestion(raw, q.question);
     this.deps.answerQuestion(q.qid, d.answer);
@@ -165,7 +165,7 @@ export class AutopilotStandIn {
 
   private async approval(a: Approval, plan: Plan | undefined): Promise<void> {
     const channel = a.channel!;
-    const { raw, trouble } = await this.decide(approvalPrompt(standInContext(this.deps.store.getState(), channel, plan), a), plan);
+    const { raw, trouble } = await this.decide(approvalPrompt(standInContext(this.deps.store.getState(), channel, plan), a), channel, plan);
     if (!this.still(channel, () => this.deps.store.getState().approvals.some((x) => x.id === a.id))) return;
     const d = readApproval(raw, a);
     this.deps.answerApproval(a.id, d.answer);
@@ -191,7 +191,7 @@ export class AutopilotStandIn {
    * the stand-in approves it or tells the planner what to change. → whether to look again (a draft still settling).
    */
   private draft(plan: Plan): boolean {
-    if (!plan.fullAuto || plan.status !== 'draft' || plan.body || plan.movedTo || !this.deps.approvePlan) return false;
+    if (!plan.fullAuto || plan.status !== 'draft' || plan.body || plan.movedTo || plan.closedAt || !this.deps.approvePlan) return false;
     if (!plan.draft?.milestones.length) return false;
     const key = `d:${plan.id}:${plan.draftRev}`;
     if (this.done.has(key)) return false;
@@ -213,9 +213,9 @@ export class AutopilotStandIn {
     const at = (): Plan | undefined => this.deps.store.getState().plans.plans.find((p) => p.id === planId);
     const plan = at();
     if (!plan) return;
-    const { raw, trouble } = await this.decide(planPrompt(standInContext(this.deps.store.getState(), plan.home, plan), draftText(plan)), plan);
+    const { raw, trouble } = await this.decide(planPrompt(standInContext(this.deps.store.getState(), plan.home, plan), draftText(plan)), plan.home, plan);
     const now = at();
-    if (!now || now.draftRev !== rev || now.body || !this.still(now.home, () => Boolean(now.fullAuto))) return;
+    if (!now || now.draftRev !== rev || now.body || now.closedAt || !this.still(now.home, () => Boolean(now.fullAuto))) return;
     const d = readPlan(raw);
     if (d.answer.kind === 'plan' && !d.answer.approve) {
       this.deps.tell?.(now.home, `The user’s stand-in (Full Autopilot) read the draft and wants changes before approving it: ${d.answer.feedback}`);

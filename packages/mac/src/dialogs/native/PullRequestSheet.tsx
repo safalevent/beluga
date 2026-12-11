@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import type { PrCheck, PullRequest } from '@beluga/core/work-store.js';
-import { notOnPr } from '@beluga/core/branch-state.js';
+import { notOnPr, prsWithoutGh } from '@beluga/core/branch-state.js';
 import type { AppState } from '@beluga/core/store.js';
 import type { MergeMethod } from '@beluga/workspaces/pr.js';
 import { findWorkspace } from '@beluga/ui/workspace-models.js';
@@ -275,6 +275,11 @@ export function PullRequestSheet({ menu, close }: NativeMenuProps<'pr'>) {
   const ws = useApp((st) => findWorkspace(st.projects, menu.id));
   const pr = useApp((st) => st.prs[menu.id]);
   const gh = useApp((st) => st.gh);
+  // A cnb.cool or Azure DevOps project's pull requests go through the host's API: gh isn't needed.
+  const onCnb = useApp((st) => {
+    const w = findWorkspace(st.projects, menu.id);
+    return Boolean(w && prsWithoutGh(st.projects.find((p) => p.id === w.projectId)));
+  });
   const custom = useApp((st) => st.prCustom);
   const [note, setNote] = useState('');
   const [checking, setChecking] = useState(false);
@@ -285,7 +290,7 @@ export function PullRequestSheet({ menu, close }: NativeMenuProps<'pr'>) {
     </button>
   );
 
-  if (gh === false) {
+  if (gh === false && !onCnb) {
     const check = async (): Promise<string | void> => {
       setChecking(true);
       await api.workbench.refreshPrs(menu.id, true);

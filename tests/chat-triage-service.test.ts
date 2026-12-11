@@ -685,19 +685,19 @@ describe('auto-settle', () => {
     const KEY = 'plan:p';
     const HOME = 'ws:home';
     const body = normalizeBody({ title: 'P', goal: 'g', milestones: [{ id: 'one', title: 'One', tasks: [{ id: 'a', title: 'A', issueId: 'ia' }] }] });
-    const plan = (over: Partial<Plan> = {}): Plan => ({ id: 'p', projectId: 'p1', home: HOME, status: 'active', body, draftRev: 1, autonomy: 'gated', maxParallel: 3, paused: false, testsAt: 'end', runs: {}, activity: [], createdAt: 0, updatedAt: 0, ...over });
+    const plan = (over: Partial<Plan> = {}): Plan => ({ id: 'p', defaultProject: 'p1', perRepo: true, home: HOME, status: 'active', body, draftRev: 1, autonomy: 'gated', maxParallel: 3, paused: false, testsAt: 'end', runs: {}, activity: [], createdAt: 0, updatedAt: 0, ...over });
     const issue = { id: 'ia', key: 'X-1', number: 1, projectId: 'p1', title: 'A', status: 'in_progress', priority: 'medium', labels: [], blockedBy: [], related: [], rank: 0, brief: {}, revisions: [], worktrees: ['w1'] } as unknown as Issue;
     const planStore = (on = true, over: Partial<Plan> = {}): Store => {
       const base = makeStore(on, [project(ws('w1'), ws('home'))]).getState();
       return new Store({ ...base, board: { ...base.board, issues: [issue] }, plans: { ...base.plans, plans: [plan(over)] } });
     };
     /** Every milestone passed, so the plan is done, and its own PR merged: how it really looks when that PR merges. */
-    const merged = (store: Store, number = 9) => store.dispatch({ type: 'plan_put', plan: plan({ status: 'done', pr: pr(number, 'MERGED') }) });
+    const merged = (store: Store, number = 9) => store.dispatch({ type: 'plan_put', plan: plan({ status: 'done', along: { p1: { pr: pr(number, 'MERGED') } }, shipped: { at: 1, how: 'pr', number } }) });
 
     it('the plan’s own PR merging settles the row with its number', () => {
       const store = planStore();
       start(store);
-      store.dispatch({ type: 'plan_put', plan: plan({ pr: pr(9, 'OPEN') }) });
+      store.dispatch({ type: 'plan_put', plan: plan({ along: { p1: { pr: pr(9, 'OPEN') } } }) });
       expect(store.getState().triage[KEY]?.settled).toBeUndefined();
       merged(store);
       expect(store.getState().triage[KEY]?.settled).toEqual({ at: NOW, why: 'pr_merged', pr: 9 });
@@ -730,7 +730,7 @@ describe('auto-settle', () => {
       merged(store);
       service.unsettle(KEY);
       merged(store);
-      store.dispatch({ type: 'plan_put', plan: plan({ status: 'done', pr: pr(9, 'MERGED'), updatedAt: 1 }) });
+      store.dispatch({ type: 'plan_put', plan: plan({ status: 'done', along: { p1: { pr: pr(9, 'MERGED') } }, shipped: { at: 1, how: 'pr', number: 9 }, updatedAt: 1 }) });
       vi.advanceTimersByTime(2 * 60_000);
       expect(store.getState().triage[KEY]?.settled).toBeUndefined();
     });
@@ -1028,7 +1028,7 @@ describe('auto-settle', () => {
     it('a friend’s chat and a plan’s row are never archived', () => {
       writeFileSync(file, JSON.stringify({ chats: { 'ws:f1': { ...settledLongAgo, shared: true }, 'plan:p': settledLongAgo } }));
       const base = makeStore().getState();
-      const plan = { id: 'p', projectId: 'p1', home: 'ws:w1', status: 'done', body: normalizeBody({ title: 'P', goal: 'g', milestones: [] }), draftRev: 1, autonomy: 'gated', maxParallel: 3, paused: false, testsAt: 'end', runs: {}, activity: [], createdAt: 0, updatedAt: 0 } as Plan;
+      const plan = { id: 'p', defaultProject: 'p1', home: 'ws:w1', status: 'done', body: normalizeBody({ title: 'P', goal: 'g', milestones: [] }), draftRev: 1, autonomy: 'gated', maxParallel: 3, paused: false, testsAt: 'end', runs: {}, activity: [], createdAt: 0, updatedAt: 0 } as Plan;
       serve(new Store({ ...base, shared: [{ id: 'f1' }] as unknown as DomainState['shared'], plans: { ...base.plans, plans: [plan] } }));
       after(1);
       expect(archived).toEqual([]);

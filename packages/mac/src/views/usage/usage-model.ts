@@ -1,4 +1,5 @@
 import type { AppState } from '@beluga/core/store.js';
+import { familyHolds } from '@beluga/core/threads/family.js';
 import { activityOf } from '@beluga/ui/workspace-models.js';
 import { worktreeOrigin } from '@beluga/workspaces/origin.js';
 import type { Project, Workspace } from '@beluga/workspaces/types.js';
@@ -133,7 +134,8 @@ export function cleanups(state: AppState, rows: readonly ProjectRow[], now: numb
   for (const pr of rows) {
     for (const r of pr.rows) {
       const st = r.ws.status;
-      if (!r.archivable || !st || st.changed > 0) continue;
+      // A thread of it at work, or one that needs you: its archive would stop it.
+      if (!r.archivable || !st || st.changed > 0 || familyHolds(state, r.ws.id)) continue;
       const reason: CleanupReason | undefined = state.prs[r.ws.id]?.state === 'MERGED' ? 'merged' : st.ahead === 0 && now - r.lastActive > DAY ? 'nothing_new' : now - r.lastActive > IDLE_AFTER ? 'idle' : undefined;
       if (reason) out.push({ key: r.ws.id, reason, project: pr.project, slot: pr.slot, disk: r.disk ?? 0, ws: r.ws });
     }

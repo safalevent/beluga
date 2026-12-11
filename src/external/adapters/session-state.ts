@@ -1,7 +1,8 @@
+import { familyReads, runChats } from './chat-family.js';
 import { callNotesToolsOf } from '../../core/calls/launch.js';
 import { boardOf } from '../../core/board/registry.js';
 import { boardName, reposOf } from '../../core/board/model.js';
-import { planTitle } from '../../core/plans/model.js';
+import { planPlaces, planTitle } from '../../core/plans/model.js';
 import { plansOf } from '../../core/plans/registry.js';
 import { sentinelOf } from '../../core/sentinel/registry.js';
 import type { Session } from '../../core/session.js';
@@ -41,11 +42,17 @@ export function sessionState(session: Session): StatePort {
       const found = sentinels().get(ref);
       return found && { id: found.id, ...(found.projectId ? { projectId: found.projectId } : {}) };
     },
+    familyOfRuns: (ref, runs) => {
+      const state = session.store.getState();
+      const id = sentinels().get(ref)?.id;
+      const mine = state.sentinel.runs.filter((r) => r.sentinelId === id && (!runs || runs.includes(r.id)));
+      return familyReads(() => state).family(mine.flatMap((r) => runChats(state, r.id)), 'archive');
+    },
     dashboard: (ref) => {
       const found = sentinels().dashboards.get(ref);
       return found && { id: found.id };
     },
-    plans: () => plans().plans.list().map((p) => ({ id: p.id, projectId: p.projectId, title: planTitle(p), status: p.status })),
+    plans: () => plans().plans.list().map((p) => ({ id: p.id, projectIds: planPlaces(p), title: planTitle(p), status: p.status })),
     planTaskChat: (planId, task) => plans().taskChat(planId, task),
     board: (agent, visible) => board().toolsForAgent(agent, visible),
     sentinels: (visible) => sentinels().toolsForAgent((s) => visible(s.projectId)).tools,

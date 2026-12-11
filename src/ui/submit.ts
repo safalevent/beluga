@@ -22,7 +22,7 @@ export interface NewPick {
 export interface SubmitContext {
   readonly client: BelugaClient;
   /** The screen's latest UI state (what the box is asking for, a plan open full screen). */
-  readonly ui: () => Pick<UiState, 'pending' | 'planFull'>;
+  readonly ui: () => Pick<UiState, 'pending' | 'planFull' | 'askAt'>;
   readonly patchUi: (patch: Partial<UiState>) => void;
   readonly runUiAction: (action: UiAction) => void;
   /** Turn attachment chips into links before sending (each screen attaches its own way). */
@@ -56,8 +56,8 @@ export function submitTyped(c: SubmitContext, typed: string, urgent = false, pic
   // While Claude waits on a question in this conversation, what you type here is your answer.
   const question = latest.questions[0];
   if (question && (question.channel === channelOf(latest.view) || ui.planFull === question.qid) && !text.startsWith('/')) {
-    answerTyped(client, question, text);
-    patchUi({ planFull: undefined, planScroll: 0 });
+    answerTyped(client, question, text, ui.askAt?.qid === question.qid ? ui.askAt.at : undefined);
+    patchUi({ planFull: undefined, planScroll: 0, askAt: undefined });
     return;
   }
   // A shared workspace's Terminal tab: what you type is a command for its read-only shell.

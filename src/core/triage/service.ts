@@ -2,8 +2,9 @@ import { readFileSync } from 'node:fs';
 import { z } from 'zod';
 import { writeJson } from '../../workspaces/store.js';
 import { type NoticeEvent, mentionOf, placeName } from '../notify.js';
-import { planById, planTitle } from '../plans/model.js';
+import { planById, planPrs, planTitle } from '../plans/model.js';
 import type { Action, DomainState, LogItem, Store } from '../store.js';
+import { rowHolders } from '../threads/holder.js';
 import type { WorktreeEvent } from '../workspace-controller.js';
 import { autoArchive } from './auto-archive.js';
 import { autoSettle } from './auto-settle.js';
@@ -185,6 +186,8 @@ export class TriageService {
       this.archiving.delete(event.id);
       this.applyIn(`ws:${event.id}`, { kind: 'unsettle' });
     } else if (event.kind === 'merged') {
+      // A thread's merge is a step of its chat's work: the chat settles on its own.
+      if (rowHolders(this.state()).has(event.id)) return;
       this.applyIn(`ws:${event.id}`, { kind: 'merged_here' });
       this.settleWhatCan();
     } else return;
@@ -442,11 +445,11 @@ export class TriageService {
 }
 
 /** What a reminder says waits in a chat: a merge conflict, failing checks, news; or that you asked. */
-export function waitingWords(state: Pick<DomainState, 'plans' | 'board' | 'prs' | 'conflicts' | 'unread'>, key: string): string {
+export function waitingWords(state: Pick<DomainState, 'projects' | 'prefs' | 'plans' | 'board' | 'prs' | 'conflicts' | 'unread' | 'sentinel'>, key: string): string {
   const channels = channelsOf(state, key);
   const ids = channels.flatMap((c) => (c.startsWith('ws:') ? [c.slice(3)] : []));
   const plan = key.startsWith('plan:') ? planById(state.plans, key.slice(5)) : undefined;
-  const prs = [...ids.map((id) => state.prs[id]), plan?.pr];
+  const prs = [...ids.map((id) => state.prs[id]), ...(plan ? planPrs(plan).map((x) => x.pr) : [])];
   const unread = channels.reduce((n, c) => n + (state.unread[c] ?? 0), 0);
   const waiting = [
     ids.some((id) => state.conflicts[id]?.length) ? 'A merge conflict to resolve' : '',

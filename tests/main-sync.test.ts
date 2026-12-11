@@ -135,7 +135,7 @@ describe('Update main', () => {
     teammatePushes({ 0: 'from mate' }, 'mate 1');
     writeFileSync(path.join(repo, 'notes.txt'), fileWith({ 11: 'mine' }));
     writeFileSync(path.join(repo, 'new.txt'), 'new\n');
-    const blocked = await ctl.mainSync.update(pid());
+    const blocked = await updateDefault(repo, 'origin/main');
     expect(blocked).toMatchObject({ kind: 'dirty', files: ['notes.txt'], behind: 1 });
     expect(head(repo)).not.toBe(head(mate));
     const out = await ctl.mainSync.stashAndUpdate(pid());
@@ -144,6 +144,39 @@ describe('Update main', () => {
     expect(existsSync(path.join(repo, 'new.txt'))).toBe(true);
     expect(stashes(repo)).toBe('');
     expect(toasts.at(-1)).toBe('main is up to date (1 new commit) · your changes are back');
+  });
+
+  it('Update main carries changes in the way over by itself when they don’t clash', async () => {
+    teammatePushes({ 0: 'from mate' }, 'mate 1');
+    writeFileSync(path.join(repo, 'notes.txt'), fileWith({ 11: 'mine' }));
+    writeFileSync(path.join(repo, 'new.txt'), 'new\n');
+    const out = await ctl.mainSync.update(pid());
+    expect(out).toEqual({ kind: 'updated', branch: 'main', upstream: 'origin/main', commits: 1, carried: ['notes.txt'] });
+    expect(head(repo)).toBe(head(mate));
+    expect(readFileSync(path.join(repo, 'notes.txt'), 'utf8')).toBe(fileWith({ 0: 'from mate', 11: 'mine' }));
+    expect(existsSync(path.join(repo, 'new.txt'))).toBe(true);
+    expect(stashes(repo)).toBe('');
+    expect(toasts.at(-1)).toBe('main is up to date (1 new commit) · your changes are back');
+  });
+
+  it('Update main leaves the folder alone when the changes clash with the new commits', async () => {
+    teammatePushes({ 4: 'theirs' }, 'mate 1');
+    writeFileSync(path.join(repo, 'notes.txt'), fileWith({ 4: 'mine' }));
+    const before = head(repo);
+    const out = await ctl.mainSync.update(pid());
+    expect(out).toMatchObject({ kind: 'dirty', files: ['notes.txt'], clash: true });
+    expect(head(repo)).toBe(before);
+    expect(readFileSync(path.join(repo, 'notes.txt'), 'utf8')).toBe(fileWith({ 4: 'mine' }));
+    expect(stashes(repo)).toBe('');
+  });
+
+  it('Update main leaves an untracked file alone when the new commits add the same file', async () => {
+    teammatePushes({ 0: 'theirs' }, 'mate 1', 'added.txt');
+    writeFileSync(path.join(repo, 'added.txt'), 'mine\n');
+    const out = await ctl.mainSync.update(pid());
+    expect(out).toMatchObject({ kind: 'dirty', clash: true });
+    expect(readFileSync(path.join(repo, 'added.txt'), 'utf8')).toBe('mine\n');
+    expect(stashes(repo)).toBe('');
   });
 
   it('when putting them back conflicts, keeps the stash and says so', async () => {

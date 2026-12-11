@@ -7,6 +7,7 @@ import { limitStops } from '../auto-continue.js';
 import { LOCAL_RUNTIME } from '../../shared/local-endpoints.js';
 import { decodeFailure } from '../../shared/run-failure.js';
 import type { Effort } from '../../shared/settings-schema.js';
+import { type RunsFor, subscribedModels } from '../../shared/subscriptions.js';
 import { type ThreadRecord, type ThreadState } from '../../shared/threads.js';
 import { CHATS_PROJECT } from '../../workspaces/manager.js';
 import type { Project, Workspace } from '../../workspaces/types.js';
@@ -25,6 +26,8 @@ const WS = 'ws:';
 const STILL_WORKING: readonly ThreadState[] = ['queued', 'running', 'waiting_limit'];
 /** What a run that a person's Stop reached gets when it tries to do more. */
 const RUN_STOPPED = 'A person stopped this chat, so this run cannot start threads or message them. Beluga did nothing. End your turn.';
+/** The same, when the chat was archived or deleted before the new thread could begin. */
+const CHAT_WENT = 'This chat was archived or deleted, so its new thread did not start. Beluga put the thread away with the chat. End your turn.';
 
 export interface ThreadServiceDeps {
   readonly store: Store;
@@ -35,6 +38,8 @@ export interface ThreadServiceDeps {
   readonly newWorktree: (projectId: string, name: string, opts: { readonly base?: string; readonly agent?: AgentRef; readonly thread: ThreadRecord }) => Promise<Workspace | undefined>;
   readonly newChat: (projectId: string, title: string, opts: { readonly dir?: string; readonly thread: ThreadRecord }) => Promise<Workspace | undefined>;
   readonly setAgent: (id: string, agent: AgentRef) => void;
+  /** The subscription picked in the parent chat, for the thread too (a fork keeps its source's the same way). */
+  readonly followPick: (id: string, parent: string) => void;
   readonly setEffort: (id: string, effort: Effort) => void;
   /** Send a prompt under `requestId`. The chat shows `shown` as sent by an agent. */
   readonly ask: (prompt: string, channel: string, requestId: string, opts: { readonly urgent: boolean; readonly shown: string }) => void;
@@ -50,6 +55,8 @@ export interface ThreadServiceDeps {
   readonly terminalDriving: (channel: string) => boolean;
   /** A person's archive or delete of this chat is under way: results wait to see how it ends. */
   readonly leaving?: (id: string) => boolean;
+  /** A thread just made, whose chat may have gone meanwhile: it goes where the chat went. → whether it did (false: the chat is here). */
+  readonly goWith?: (child: string, parent: string) => Promise<boolean>;
   readonly wakeMs?: number;
 }
 
@@ -182,9 +189,9 @@ export class ThreadService {
 
   private async startNow(parent: string, input: ThreadStartInput, reached: () => boolean): Promise<string> {
     const from = this.parentOf(parent);
-    const agent = input.agent ? this.resolveAgent(input.agent.runtime, input.agent.model, input.agent.effort) : undefined;
     const plan = this.planFor(parent, input.plan);
     const where = this.resolveWhere(parent, from, input);
+    const agent = input.agent ? this.resolveAgent({ channel: parent, project: where.projectId }, input.agent.runtime, input.agent.model, input.agent.effort) : undefined;
     this.checkLimits(from.root, from.depth + 1);
     const requestId = randomUUID();
     const thread: ThreadRecord = {
@@ -213,7 +220,10 @@ export class ThreadService {
       this.deps.setThread(child.id, { ...thread, owed: [], stopped: { by: 'person', at: Date.now() }, outcome: { state: 'stopped', summary: 'A person stopped the parent before this thread began.', at: Date.now(), delivered: true } });
       throw new Error(RUN_STOPPED);
     }
+    // Its chat was archived or deleted while it was being made, so no family held it: it starts nothing, and goes too.
+    if (parent.startsWith(WS) && (await this.deps.goWith?.(child.id, parent.slice(WS.length)))) throw new Error(CHAT_WENT);
     if (agent && where.kind === 'read') this.deps.setAgent(child.id, agent);
+    this.deps.followPick(child.id, parent);
     if (input.agent?.effort) this.deps.setEffort(child.id, input.agent.effort);
     const channel = `${WS}${child.id}`;
     if (plan) this.deps.store.dispatch({ type: 'plan_mode', channel, on: true });
@@ -229,14 +239,14 @@ export class ThreadService {
     return { title: ws.name, root: ws.thread?.root ?? channel, depth: ws.thread?.depth ?? 0, ws };
   }
 
-  private resolveAgent(runtime: string, model?: string, effort?: Effort): AgentRef {
+  private resolveAgent(at: RunsFor, runtime: string, model?: string, effort?: Effort): AgentRef {
     const state = this.deps.store.getState();
     const available = state.runtimes.filter((r) => r.available).map((r) => r.id);
     const choice = state.runtimes.find((r) => r.id === runtime);
     if (!choice && state.runtimes.length) throw new Error(`There is no agent runtime "${runtime}". Use one of: ${available.join(', ')}.`);
     const agent: AgentRef = { runtime: runtime as AgentRef['runtime'], label: choice?.label ?? runtime, ...(model ? { model } : {}) };
     if (choice && !choice.available) throw new Error(`${choice.label} cannot run on ${THIS_COMPUTER}: ${choice.why ?? choice.fix ?? 'it is not set up'}. Use one of: ${available.join(', ')}.`);
-    const models = this.modelsOf(runtime);
+    const models = this.modelsOf(runtime, at);
     const picked = models.find((m) => m.value === model);
     const usable = (): string => models.filter((m) => !m.why).map((m) => m.value).join(', ') || 'none now';
     // A local model has no default: its value names the endpoint it runs on.
@@ -249,10 +259,10 @@ export class ThreadService {
     return agent;
   }
 
-  /** A runtime's models: its own list, or (Claude) the ones Claude Code gave. */
-  private modelsOf(runtime: string): ReadonlyArray<{ readonly value: string; readonly why?: string; readonly efforts?: readonly string[] }> {
+  /** A runtime's models: those of the subscription it runs on there (a thread follows its parent's pick, else its project's), its own list, or (Claude) the ones Claude Code gave. */
+  private modelsOf(runtime: string, at: RunsFor): ReadonlyArray<{ readonly value: string; readonly why?: string; readonly efforts?: readonly string[] }> {
     const state = this.deps.store.getState();
-    const own = state.runtimes.find((r) => r.id === runtime)?.models;
+    const own = subscribedModels(state, at, runtime) ?? state.runtimes.find((r) => r.id === runtime)?.models;
     return own ?? (runtime === 'claude' ? state.models : []);
   }
 
@@ -309,7 +319,7 @@ export class ThreadService {
     const live = this.liveMap();
     return JSON.stringify({
       threads: subtree(this.nodes(), caller).map((n) => this.view(n, claimed.has(n.id), live.get(n.channel))),
-      agents: this.deps.store.getState().runtimes.filter((r) => r.available).map((r) => ({ runtime: r.id, label: r.label, models: this.modelsOf(r.id).filter((m) => !m.why).map((m) => m.value), canSteer: this.deps.canSteer(r.id) })),
+      agents: this.deps.store.getState().runtimes.filter((r) => r.available).map((r) => ({ runtime: r.id, label: r.label, models: this.modelsOf(r.id, { channel: caller }).filter((m) => !m.why).map((m) => m.value), canSteer: this.deps.canSteer(r.id) })),
       ...(waited ? { waited } : {}),
     });
   }

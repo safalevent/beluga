@@ -2,6 +2,7 @@ import { type RuntimeChoice, runtimeChoices } from '../shared/agent-runtimes.js'
 import type { NoticeKind, NoticeTag } from './notify.js';
 import type { ArchivePhase } from '../workspaces/archive.js';
 import type { Settings } from './settings.js';
+import type { SubscriptionState } from '../shared/subscriptions.js';
 import { type EnvKeys, NO_ENV_KEYS } from '../shared/env-vars.js';
 import type { ShellChoice } from '../shared/shells.js';
 import type { TermVisual } from '../shared/term-visuals.js';
@@ -190,6 +191,8 @@ export interface WorkState {
   readonly models: readonly ModelChoice[];
   /** The agent picker's runtimes (BLG-446): which run on this Mac, and why the others don't. */
   readonly runtimes: readonly RuntimeChoice[];
+  /** What each of your subscriptions has used and whether it's signed in, by stateKey (shared/subscriptions.ts). */
+  readonly subscriptionState: Readonly<Record<string, SubscriptionState>>;
   /** Folder size in bytes per workspace (worktrees and chats). */
   readonly disk: Readonly<Record<string, number>>;
   /** Worktrees being archived now, and how far along (see workspaces/archive.ts). */
@@ -234,6 +237,7 @@ export type WorkAction =
   | { type: 'notice_clear'; id?: number }
   | { type: 'models'; models: readonly ModelChoice[] }
   | { type: 'runtimes'; runtimes: readonly RuntimeChoice[] }
+  | { type: 'subscription_state'; states: Readonly<Record<string, SubscriptionState>> }
   | { type: 'disk'; sizes: Readonly<Record<string, number>> }
   /** No phase: done (or it failed). */
   | { type: 'archiving'; id: string; phase?: ArchivePhase }
@@ -268,6 +272,7 @@ export const initialWork: WorkState = {
   inbox: [],
   models: FALLBACK_MODELS,
   runtimes: runtimeChoices((id) => (id === 'claude' ? {} : undefined)),
+  subscriptionState: {},
   disk: {},
   archiving: {},
   prs: {},
@@ -312,6 +317,8 @@ export function reduceWork(state: WorkState, action: WorkAction): WorkState {
       return state.inbox.some((n) => n.id === action.id) ? { ...state, inbox: state.inbox.filter((n) => n.id !== action.id) } : state;
     case 'models':
       return { ...state, models: action.models.length ? action.models : FALLBACK_MODELS };
+    case 'subscription_state':
+      return { ...state, subscriptionState: action.states };
     case 'runtimes':
       return { ...state, runtimes: action.runtimes };
     case 'disk':

@@ -1,7 +1,6 @@
 import { formatBytes } from '@beluga/shared/format.js';
-import type { ThreadChildren } from '@beluga/shared/threads.js';
 import { Alert } from '../../components/Alert.js';
-import { useThreadsChoice } from '../../dialogs/native/ThreadsChoice.js';
+import { useFamilyNotice } from '../../dialogs/native/FamilyNotice.js';
 import type { WorktreeRow } from './worktrees-model.js';
 
 /**
@@ -15,10 +14,9 @@ export type Batch = 'archive' | 'free' | 'delete';
 
 const plural = (n: number, word: string): string => `${n} ${word}${n === 1 ? '' : 's'}`;
 
-export function BatchAlert({ batch, rows, rebuildable, onConfirm, onCancel }: { batch: Batch; rows: readonly WorktreeRow[]; rebuildable: number; onConfirm: (children?: ThreadChildren) => void; onCancel: () => void }) {
+export function BatchAlert({ batch, rows, rebuildable, onConfirm, onCancel }: { batch: Batch; rows: readonly WorktreeRow[]; rebuildable: number; onConfirm: (told: readonly string[]) => void; onCancel: () => void }) {
   const n = rows.length;
-  const threads = useThreadsChoice(rows.map((r) => r.ws.id), batch === 'delete' ? 'delete' : 'archive');
-  const go = (): void => onConfirm(threads.children);
+  const family = useFamilyNotice(rows.map((r) => r.ws.id), batch === 'delete' ? 'delete' : 'archive');
   const freed = rebuildable ? `about ${formatBytes(rebuildable)}` : 'their space';
   const outside = rows.filter((r) => r.madeBy.kind === 'outside').length;
   if (batch === 'free') {
@@ -33,7 +31,7 @@ export function BatchAlert({ batch, rows, rebuildable, onConfirm, onCancel }: { 
             <p>Your work stays: files, commits, uncommitted changes, ignored files like .env, and the worktrees themselves. To work in one again, run its setup (npm install and the like).</p>
           </>
         }
-        confirm={{ label: 'Remove Build Files', onClick: () => onConfirm() }}
+        confirm={{ label: 'Remove Build Files', onClick: () => onConfirm([]) }}
         onCancel={onCancel}
       />
     );
@@ -61,10 +59,10 @@ export function BatchAlert({ batch, rows, rebuildable, onConfirm, onCancel }: { 
             <p>You can’t undo this. To keep the work, archive {n === 1 ? 'it' : 'them'} instead.</p>
           </>
         }
-        confirm={{ label: `Delete ${plural(n, 'Worktree')}`, destructive: true, onClick: go }}
+        confirm={{ label: family.loses ? 'Delete Anyway' : `Delete ${plural(n, 'Worktree')}`, destructive: true, disabled: !family.checked, onClick: () => onConfirm(family.told) }}
         onCancel={onCancel}
       >
-        {threads.box}
+        {family.box}
       </Alert>
     );
   }
@@ -87,10 +85,10 @@ export function BatchAlert({ batch, rows, rebuildable, onConfirm, onCancel }: { 
             <p>You can’t undo this.</p>
           </>
         }
-        confirm={{ label: `Delete ${plural(n, 'Worktree')}`, destructive: true, onClick: go }}
+        confirm={{ label: family.loses ? 'Delete Anyway' : `Delete ${plural(n, 'Worktree')}`, destructive: true, disabled: !family.checked, onClick: () => onConfirm(family.told) }}
         onCancel={onCancel}
       >
-        {threads.box}
+        {family.box}
       </Alert>
     );
   }
@@ -106,10 +104,10 @@ export function BatchAlert({ batch, rows, rebuildable, onConfirm, onCancel }: { 
           {outside ? <p>{outside === 1 ? 'One was' : `${outside} were`} made outside Beluga: the app that made {outside === 1 ? 'it' : 'them'} may still have {outside === 1 ? 'it' : 'them'} open.</p> : null}
         </>
       }
-      confirm={{ label: `Archive ${plural(n, 'Worktree')}`, onClick: go }}
+      confirm={{ label: `Archive ${plural(n, 'Worktree')}`, onClick: () => onConfirm([]) }}
       onCancel={onCancel}
     >
-      {threads.box}
+      {family.box}
     </Alert>
   );
 }

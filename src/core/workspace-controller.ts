@@ -23,17 +23,20 @@ import { placeAgent } from '../shared/agent-picker.js';
 import { agentName } from '../shared/agent-label.js';
 import { carriedPrompt, transcriptOf } from './agent-switch.js';
 import { type ArrangeTarget, type WorkspaceManager, real } from '../workspaces/manager.js';
-import type { ThreadChildren, ThreadRecord } from '../shared/threads.js';
-import { type ThreadNode, stopOrder } from './threads/model.js';
+import type { ThreadRecord } from '../shared/threads.js';
+import { familyHolds, familyIds, handmadeIn, projectFamily, restoreIds } from './threads/family.js';
+import { parentIdOf } from './threads/holder.js';
+import { lossWords } from '../shared/threads.js';
+import { within } from '../workspaces/bounded-run.js';
 import { type EnvChange, envNotCopiedWords, scanEnvFiles } from '../workspaces/env.js';
-import type { DeletePlan, Project, PullHead, RenameResult, Workspace } from '../workspaces/types.js';
+import type { DeleteLoss, DeletePlan, Project, PullHead, RenameResult, Workspace } from '../workspaces/types.js';
 import { type MergeResult, git, gitEnv } from '../workspaces/git.js';
 import { mergeIntoMainPrompt, plasticSolvePrompt } from '../agent/sync-main.js';
 import { onPlastic } from './branch-state.js';
 import { issueForWorkspace } from './board/model.js';
 import type { FoundConversation } from '../agent/runtime/claude/claude-sessions.js';
 import type { ShareService } from './shares.js';
-import { type LogItem, type Store, type WorkspaceTab, isRunning, mergedText, settleRun } from './store.js';
+import { type LogItem, type Store, type WorkspaceTab, busyChannels, isRunning, mergedText, settleRun } from './store.js';
 import { Lander } from './land-on-base.js';
 import type { LandResult } from '../workspaces/land.js';
 import { type Conversation, isImportedItem } from '../agent/transcript.js';
@@ -41,12 +44,17 @@ import type { Intent } from './intents.js';
 import { type OtherTools, OtherWorktrees } from './other-worktrees.js';
 import { MainSync } from './main-sync.js';
 import { agentWorktreesFrom, cleanupText, removeAgentWorktrees } from './agent-worktree-cleanup.js';
+import { chatCleanupText, holdsYours, removeChatWorktrees } from './chat-worktree-cleanup.js';
 import { claudeHome } from './claude-code/launch.js';
 import { HistorySaver } from './history-saver.js';
 import { forgetViews } from './views/forget.js';
 import { nothingAhead, pendingWorktree, withAhead } from './optimistic.js';
 
 /** What adding a folder did: the project it added, how many a watched folder holds, or why it couldn't. */
+/** Names a new worktree from what it's for, following your rule for names when there is one (BLG-1230). */
+/** `project`: its id, for its subscription. */
+export type NameTask = (prompt: string, rule?: string, project?: string) => Promise<string>;
+
 export interface AddResult {
   readonly project?: { readonly id: string; readonly name: string };
   readonly found?: number;
@@ -73,7 +81,7 @@ export interface ControllerDeps {
   /** `shown`: the message is in the conversation already under this request id (see showAsk). */
   readonly askClaude: (prompt: string, channel: string, opts?: { readonly echo?: boolean | string; readonly shown?: string; readonly terminal?: boolean }) => void;
   /** Generate a title from recent chat content with a separate side call. */
-  readonly titleChat?: (content: string) => Promise<string | undefined>;
+  readonly titleChat?: (content: string, channel?: string) => Promise<string | undefined>;
   /** Plan with Tasks in a conversation: an empty draft plan, written from what's said there next (throws where plans can't be made). */
   readonly planHere?: (channel: string) => void;
   /** Draw your first message in a conversation that isn't there yet (a worktree being made) → its request id. */
@@ -182,9 +190,37 @@ export type WorktreeEvent =
  * Connects projects and workspaces to the room: views, conversations (one Claude
  * session per workspace, history saved to disk), and every workspace action.
  */
-/** What the archive did, in words. */
-const threadsText = (did: string, n: number): string | undefined => (n ? `Also ${did} ${n} thread${n === 1 ? '' : 's'}.` : undefined);
+/** What went with a chat, in words. */
+const familyText = (did: string, n: number): string | undefined => (n ? `${n === 1 ? 'Its thread was' : `Its ${n} threads were`} ${did} too.` : undefined);
 
+/** How one archive goes. */
+export interface ArchiveOptions {
+  /** No toast of its own (a batch, a plan clearing away merged work). */
+  readonly quiet?: boolean;
+  /** Beluga archives it by itself, not a person: refused (false) while something under the chat works or needs you. */
+  readonly auto?: boolean;
+}
+
+/** How one delete goes. */
+export interface RemoveOptions {
+  /** No toast of its own when it went (a batch). */
+  readonly quiet?: boolean;
+  /** The threads whose losses a person saw by name before saying yes. */
+  readonly told?: readonly string[];
+}
+
+/** A thread that a delete would take work from. No `loss`: Beluga could not check it. */
+interface UntoldLoss {
+  readonly name: string;
+  readonly loss: DeleteLoss | undefined;
+}
+
+/** A check slower than this is no answer. */
+const DELETE_LOSS_MS = 20_000;
+
+const lossText = ({ name, loss }: UntoldLoss): string => `${name} (${loss ? lossWords(loss) : 'Beluga could not check it'})`;
+
+/** What the archive did, in words. */
 export function archivedText(m: ArchiveManifest | undefined): string {
   if (!m) return 'Archived. The conversation is kept; restore it any time.';
   const freed = m.freedBytes ? ` Freed ${formatBytes(m.freedBytes)} of dependencies, builds and caches (made again when you restore it).` : '';
@@ -230,9 +266,15 @@ export class WorkspaceController {
   private readonly ahead = nothingAhead();
   /** Archiving and deleting in one repo, one at a time (git locks its worktrees): the last job queued, by repo. */
   private readonly lanes = new Map<string, Promise<unknown>>();
+  /** Projects being deleted, by folder: adding one back waits for the whole of it (its chats go in lanes of their own first). */
+  private readonly removing = new Map<string, Promise<boolean>>();
   /** Archives running now, by workspace id: it shows as archived already, so Restore can come before it's done. */
   private readonly archiving = new Map<string, Promise<boolean>>();
   private archivesResumed = false;
+  /** As the manager starts (setOwnsHandmade). */
+  private threadsOn = false;
+  /** Deletes running now, by workspace id, their threads' too. */
+  private readonly deleting = new Map<string, Promise<boolean>>();
   /** Conversations moving to a new worktree now, by id: the sheet doesn't wait, so a second Continue joins the first. */
   private readonly moving = new Map<string, Promise<Workspace | undefined>>();
   /** Pull requests being checked out in a worktree, by project and number (openPull). */
@@ -333,7 +375,11 @@ export class WorkspaceController {
       writeSync: (id, items) => deps.manager.saveHistory(id, items),
     });
     this.lastLog = deps.store.getState().log;
-    this.unsubscribe = deps.store.subscribe(() => this.scheduleSave());
+    this.unsubscribe = deps.store.subscribe(() => {
+      this.scheduleSave();
+      this.followThreadsPref();
+    });
+    this.followThreadsPref();
     this.others = new OtherWorktrees({ manager: deps.manager, refresh: () => this.refresh(), toast: deps.toast, ...(deps.otherTools ? { tools: deps.otherTools } : {}) });
     this.mainSync = new MainSync({
       manager: deps.manager,
@@ -367,6 +413,15 @@ export class WorkspaceController {
       },
       turnEnded: (id) => void this.mergeSolved(id),
     });
+  }
+
+  /** A worktree made by hand in a chat's folder is the chat's only with Agent threads on: off, it is like any other. */
+  private followThreadsPref(): void {
+    const on = this.deps.store.getState().prefs.agentThreads === true;
+    if (on === this.threadsOn) return;
+    this.threadsOn = on;
+    this.deps.manager.setOwnsHandmade(on);
+    this.publish();
   }
 
   get manager(): WorkspaceManager {
@@ -829,7 +884,8 @@ export class WorkspaceController {
       ...(ws.kind === 'worktree' && ws.plasticTask && (ws.branch || ws.plasticTask.pendingMode) ? { plasticTask: { branch: ws.branch ?? ws.base ?? '', into: ws.base ?? 'main', ...(ws.plasticTask.pendingMode ? { pending: true as const } : {}), ...(ws.copy === 'lean' && ws.leftOut ? { leftOut: ws.leftOut } : {}) } } : {}),
       ...this.prTitleRuleOf(ws),
       ...(syncMain ? { syncMain } : {}),
-      ...(ws.askOnly && this.fixups.has(ws.id) ? { fixup: this.fixups.get(ws.id)! } : {}),
+      // A plan's conversation, wherever it is (a main folder, a worktree, a chat in no project).
+      ...(this.fixups.has(ws.id) ? { fixup: this.fixups.get(ws.id)! } : {}),
     };
   }
 
@@ -855,6 +911,11 @@ export class WorkspaceController {
   private landsOnOf(ws: Workspace): { landsOn?: string } {
     if (ws.kind !== 'worktree' || !ws.landOnBase || ws.askOnly || this.deps.store.getState().prs[ws.id]?.state === 'OPEN') return {};
     return { landsOn: this.deps.manager.mergeTarget(ws) ?? 'main' };
+  }
+
+  /** How a new worktree in this project is named, in your words (its rule, else Settings'; BLG-1230). */
+  worktreeNameRule(projectId: string): string | undefined {
+    return namingFor(this.deps.store.getState().prefs, this.deps.manager.list.find((p) => p.id === projectId)).worktreeName?.value;
   }
 
   /** A worktree's pull request title rule (its project's, else Settings'; BLG-1033), so a PR opened from chat follows it too. */
@@ -932,7 +993,7 @@ export class WorkspaceController {
     return ws ? placeAgent(ws, fallback) : undefined;
   }
 
-  /** Let a main-folder conversation's runs edit `dir` (a hidden worktree with a conflict to fix), until it's lifted (undefined). */
+  /** Let a plan conversation's runs edit `dir` (a hidden worktree with a conflict to fix), until it's lifted (undefined). */
   allowFixup(channel: string, dir: string | undefined): void {
     const id = workspaceIdOf(channel);
     if (!id) return;
@@ -959,15 +1020,29 @@ export class WorkspaceController {
   /**
    * A workspace leaves the sidebar now (archived, or gone) and its tab closes, before any of the
    * slow work. → `settle`, for when that work is over: done, the disk agrees; failed, it's back as it was.
+   * `family`: what goes with it leaves in the same moment, so none of it shows alone while the rest go.
    */
-  private leaveNow(id: string, how: 'archive' | 'delete'): () => void {
-    this.ahead.leaving.set(id, how);
-    this.publish();
+  private leaveNow(id: string, how: 'archive' | 'delete', family: readonly string[] = []): () => void {
+    const show = this.hide([id, ...family], how);
     this.deps.intend({ type: 'close_tab', id });
+    return show;
+  }
+
+  /** Out of the lists until the returned call. */
+  private hide(ids: readonly string[], how: 'archive' | 'delete'): () => void {
+    for (const x of ids) this.ahead.leaving.set(x, how);
+    this.publish();
     return () => {
-      if (this.ahead.leaving.get(id) === how) this.ahead.leaving.delete(id);
+      for (const x of ids) if (this.ahead.leaving.get(x) === how) this.ahead.leaving.delete(x);
       this.publish();
     };
+  }
+
+  /** The worktrees made by hand in a chat's folder: with the chat gone and these still to go, each would show as a row for a moment. One that stays shows at the end. */
+  private hideHandmade(chats: readonly string[]): () => void {
+    const all = this.deps.manager.list.flatMap((p) => p.workspaces);
+    const ids = chats.flatMap((id) => handmadeIn(all, id)).map((w) => w.id);
+    return ids.length ? this.hide(ids, 'delete') : () => undefined;
   }
 
   /**
@@ -1005,7 +1080,7 @@ export class WorkspaceController {
     const project = this.deps.manager.list.find((p) => p.root !== '' && (p.id === projectId || p.root === projectId));
     const id = opts.id ?? this.deps.manager.newWorktreeId();
     if (project) {
-      this.ahead.making.set(id, pendingWorktree({ id, project, name: slugify(name) || 'worktree', ...(opts.base ? { base: opts.base } : {}), ...(opts.copy ? { copying: opts.copy } : {}) }));
+      this.ahead.making.set(id, pendingWorktree({ id, project, name: slugify(name) || 'worktree', ...(opts.base ? { base: opts.base } : {}), ...(opts.copy ? { copying: opts.copy } : {}), ...(opts.thread ? { thread: opts.thread } : {}) }));
       this.publish();
       if (!opts.quiet) this.deps.intend({ type: 'navigate', view: { kind: 'workspace', id, tab: 'chat' } });
     }
@@ -1135,7 +1210,7 @@ export class WorkspaceController {
     if (fresh && !fresh.saved && !(await this.importSessionTranscript(ws)) && this.onlyImported(channel)) this.loaded.delete(channel);
     const content = recentChatContent(this.deps.store.getState().log, channel);
     if (!content) throw new Error('This chat has no content for a title');
-    const generated = await this.deps.titleChat?.(content);
+    const generated = await this.deps.titleChat?.(content, channel);
     const title = generated ? cleanPlanTitle(generated) : undefined;
     if (!title || !/[\p{L}\p{N}]/u.test(title)) throw new Error('Cannot generate a usable chat title. Try again.');
     return this.rename(id, title);
@@ -1189,14 +1264,14 @@ export class WorkspaceController {
    * name comes, so a caller that only wants the id needn't wait for the model). `land`: Straight to
    * main, its work lands on its base in the main folder each time its agent's turn ends.
    */
-  async startWorktree(projectId: string, firstMessage: string, nameTask: (prompt: string) => Promise<string>, opts: { base?: string; name?: string; plan?: boolean; tasks?: boolean; quiet?: boolean; nameLater?: boolean; agent?: AgentRef; terminal?: boolean; id?: string; land?: boolean; pending?: boolean; copy?: CopyKind } & OwnPick = {}): Promise<Workspace | undefined> {
+  async startWorktree(projectId: string, firstMessage: string, nameTask: NameTask, opts: { base?: string; name?: string; plan?: boolean; tasks?: boolean; quiet?: boolean; nameLater?: boolean; agent?: AgentRef; terminal?: boolean; id?: string; land?: boolean; pending?: boolean; copy?: CopyKind } & OwnPick = {}): Promise<Workspace | undefined> {
     // Turns in the main folder (BLG-1068): no worktree; the task takes its turn there.
     if (this.deps.manager.takesTurns(projectId)) return this.startTurnTask(projectId, firstMessage, nameTask, opts);
     const text = firstMessage.trim();
     // Started from a new worktree's page (not the phone, a tool or a plan): its mode was this one's alone.
     if (!opts.quiet) resetDraftMode(this.deps.store);
     const named = opts.name?.trim();
-    const proper = named || !text ? undefined : nameTask(firstMessage).catch(() => undefined);
+    const proper = named || !text ? undefined : nameTask(firstMessage, this.worktreeNameRule(projectId), projectId).catch(() => undefined);
     const id = this.freeId(opts.id);
     const channel = `${WS_PREFIX}${id}`;
     // Your message shows at once on its page while git makes the folder (BLG-531); Claude gets it when that's done.
@@ -1266,7 +1341,7 @@ export class WorkspaceController {
    * `agent` (BLG-506): who goes on there (unset: the conversation's own). One that can't resume the
    * conversation (another runtime, or a runtime whose forks start anew) starts fresh, handed it.
    */
-  async continueInWorktree(id: string, nameTask: (prompt: string) => Promise<string>, opts: ContinueOptions = {}): Promise<Workspace | undefined> {
+  async continueInWorktree(id: string, nameTask: NameTask, opts: ContinueOptions = {}): Promise<Workspace | undefined> {
     const running = this.moving.get(id);
     if (running) return running;
     const job = this.continueNow(id, nameTask, opts);
@@ -1278,7 +1353,7 @@ export class WorkspaceController {
     }
   }
 
-  private async continueNow(id: string, nameTask: (prompt: string) => Promise<string>, opts: ContinueOptions): Promise<Workspace | undefined> {
+  private async continueNow(id: string, nameTask: NameTask, opts: ContinueOptions): Promise<Workspace | undefined> {
     const source = this.deps.manager.find(id);
     const project = source && this.deps.manager.list.find((p) => p.id === source.projectId && p.root);
     if (!source || !project) {
@@ -1289,7 +1364,7 @@ export class WorkspaceController {
     const task = opts.task?.trim();
     const asked = [...this.deps.store.getState().log].reverse().find((l) => l.channel === from && l.type === 'chat' && l.from === this.deps.selfId());
     const about = task || (asked?.type === 'chat' ? asked.text : '') || source.name;
-    const proper = opts.name?.trim() ? undefined : nameTask(about).catch(() => undefined);
+    const proper = opts.name?.trim() ? undefined : nameTask(about, this.worktreeNameRule(source.projectId), source.projectId).catch(() => undefined);
     const name = opts.name?.trim() || slugify(about);
     // The task is often word-for-word what you asked last, already in the conversation: start
     // Claude with it without showing it a second time.
@@ -1507,33 +1582,97 @@ export class WorkspaceController {
   /**
    * Archive smartly (see workspaces/archive.ts): nothing of yours is lost, so uncommitted work
    * no longer stops it (`_force` is from when it did). How far along shows while it runs.
-   * `quiet`: a plan clearing away merged work (no toast). `children`: its threads go too (`with`),
-   * or stay as chats of their own (`keep`, the default).
+   * Its threads go too, whoever asks (see takeFamily), and the worktrees made by hand in its folder.
    */
-  async archive(id: string, _force = false, opts: { readonly quiet?: boolean; readonly children?: ThreadChildren } = {}): Promise<boolean> {
+  async archive(id: string, _force = false, opts: ArchiveOptions = {}): Promise<boolean> {
     const running = this.archiving.get(id);
-    if (running) return running;
-    const job = this.archiveNow(id, opts);
-    this.archiving.set(id, job);
+    // Going already, on its own or with the chat above it.
+    if (running) return running.then(() => Boolean(this.deps.manager.find(id)?.archived));
+    if (opts.auto && familyHolds(this.deps.store.getState(), id)) return false;
+    const ws = this.deps.manager.find(id);
+    const can = ws !== undefined && !ws.archived && ws.kind !== 'main';
+    // Taken once, here: what goes is known from the start, and links that go round in a circle end.
+    const family = can ? this.familyOf(id).filter((child) => !this.deps.manager.find(child)?.archived) : [];
+    // One of them may be on its way by a call of its own, that began before: this one waits for it.
+    const others = new Map(family.flatMap((child) => (this.archiving.has(child) ? [[child, this.archiving.get(child)!] as const] : [])));
+    const job = this.archiveNow(id, family, others, opts);
+    const mine = [id, ...family.filter((child) => !others.has(child))];
+    for (const x of mine) this.archiving.set(x, job);
     try {
       return await job;
     } finally {
-      this.archiving.delete(id);
+      for (const x of mine) this.archiving.delete(x);
     }
   }
 
-  private async archiveNow(id: string, opts: { readonly quiet?: boolean; readonly children?: ThreadChildren }): Promise<boolean> {
+  /**
+   * Beluga puts a conversation of its own away (a plan's, once it is done with). With a thread that
+   * works or needs you it stays, and you are told: nothing tries again later.
+   */
+  async retire(id: string): Promise<boolean> {
+    const ws = this.deps.manager.find(id);
+    if (!ws || ws.archived) return true;
+    if (await this.archive(id, false, { quiet: true, auto: true })) return true;
+    if (familyHolds(this.deps.store.getState(), id)) this.deps.toast(`“${ws.name}” stays open: a thread of it is at work or needs you. Archive it when the thread is done.`, 'info');
+    return false;
+  }
+
+  /**
+   * A thread made while its chat was going (core/threads/service.ts): it goes where the chat went, with
+   * nothing started in it. → whether it did; false: the chat is here, so the thread goes on.
+   */
+  async goWith(child: string, parent: string): Promise<boolean> {
+    await this.archiving.get(parent);
+    await this.deleting.get(parent);
+    const chat = this.deps.manager.find(parent);
+    if (chat && !chat.archived) return false;
+    const thread = this.deps.manager.find(child)?.thread;
+    if (thread) this.deps.manager.setThread(child, { ...thread, owed: [], stopped: { by: 'person', at: Date.now() }, outcome: { state: 'stopped', summary: 'Its chat was archived or deleted before this thread began.', at: Date.now(), delivered: true } });
+    // Just made, with no turn in it yet. The chat is gone for good, so it goes for good too, unless something is in it already (a setup's files).
+    const loss = chat ? undefined : await this.deleteLoss(child).catch(() => undefined);
+    if (loss && !loss.files && !loss.unpushed && (await this.remove(child, { quiet: true }))) return true;
+    if ((await this.archive(child, false, { quiet: true })) && chat) this.deps.manager.setArchivedWith(child, parent);
+    this.publish();
+    return true;
+  }
+
+  private async archiveNow(id: string, family: readonly string[], others: ReadonlyMap<string, Promise<boolean>>, opts: ArchiveOptions): Promise<boolean> {
+    const ws = this.deps.manager.find(id);
+    // Out of the sidebar now (it can't be archived: the manager says why); saving and removing the folders follow.
+    const showHandmade = this.hideHandmade([id, ...family]);
+    const settle = ws && !ws.archived && ws.kind !== 'main' ? this.leaveNow(id, 'archive', family) : () => undefined;
+    try {
+      // Its own run first: it could start another thread while the others go.
+      await this.endRunsIn(id, 'Stopped: its worktree was archived');
+      const went = await this.takeFamily(id, family, async (child) => {
+        const other = others.get(child);
+        if (!other) return Boolean(await this.archiveOne(child, true));
+        await other.catch(() => false);
+        return Boolean(this.deps.manager.find(child)?.archived);
+      });
+      const done = await this.archiveOne(id, opts.quiet === true);
+      if (done) {
+        for (const x of [...went, id]) this.keepThreads(x, this.deps.manager.find(x)?.name, (child) => !child.archived);
+        if (!opts.quiet) this.deps.toast([archivedText(done.manifest), familyText('archived', went.length), ...done.also].filter(Boolean).join(' '), 'success');
+      } else for (const child of [...went].reverse()) await this.bringBack(child); // It stays, so they do.
+      return Boolean(done);
+    } finally {
+      // What is still here shows again, however this ended.
+      settle();
+      showHandmade();
+    }
+  }
+
+  /** One workspace into the archive, with what is in its own folder; its threads are the caller's. Undefined: it could not go (and a toast says why). */
+  private async archiveOne(id: string, quiet: boolean): Promise<{ readonly manifest: ArchiveManifest | undefined; readonly also: ReadonlyArray<string | undefined> } | undefined> {
     const agents = this.agentWorktreesOf(id);
     const ws = this.deps.manager.find(id);
-    // Out of the sidebar now (it can't be archived: the manager says why); saving and removing the folder follow.
     this.going(id);
-    const settle = ws && !ws.archived && ws.kind !== 'main' ? this.leaveNow(id, 'archive') : () => undefined;
     const phase = (p?: ArchivePhase): void => void this.deps.store.dispatch({ type: 'archiving', id, ...(p ? { phase: p } : {}) });
     let manifest: ArchiveManifest | undefined;
     /** What became of its branch, when that's worth a line (removed, or couldn't be). */
     const said: string[] = [];
     const answers = this.answersIn(id);
-    const threads = opts.children === 'with' ? await this.takeThreads(id, async (child) => !this.deps.manager.find(child)?.archived && this.archive(child, false, { quiet: true })) : 0;
     await this.endRunsIn(id, 'Stopped: its worktree was archived');
     const done = await this.inLane(ws?.projectRoot || ws?.path || id, () =>
       this.act(
@@ -1551,19 +1690,15 @@ export class WorkspaceController {
         ws ? `${ws.name} is back in the sidebar, as it was.` : undefined,
       ),
     );
-    settle();
+    if (!done) return undefined;
     // A task that waited for its turn: what was written to it meanwhile won't go now.
-    if (done && ws?.turn) this.heldAsks.release(id, false);
-    if (done) {
-      this.deps.intend({ type: 'close_tab', id });
-      // The rows its views fetched go (they're fetched again if it comes back); their scripts stay.
-      forgetViews(answers, 'archived');
-      this.keepThreads(id, ws?.name, (child) => !child.archived);
-      const also = await this.removeAgentWorktrees(agents);
-      if (!opts.quiet) this.deps.toast([archivedText(manifest), ...said, threadsText('archived', threads), also].filter(Boolean).join(' '), 'success');
-      this.emit({ kind: 'archived', id });
-    }
-    return Boolean(done);
+    if (ws?.turn) this.heldAsks.release(id, false);
+    this.deps.intend({ type: 'close_tab', id });
+    // The rows its views fetched go (they're fetched again if it comes back); their scripts stay.
+    forgetViews(answers, 'archived');
+    const also = [...said, await this.removeAgentWorktrees(agents), await this.removeHandmade(id, quiet)];
+    this.emit({ kind: 'archived', id });
+    return { manifest, also };
   }
 
   /** Whether the sidebar has already let this one go, with its archive or delete still under way. */
@@ -1571,15 +1706,48 @@ export class WorkspaceController {
     return this.ahead.leaving.has(id);
   }
 
-  /** The threads under a chat go first, depth first, each through the same call. One that fails stays. → how many went. */
-  private async takeThreads(id: string, take: (child: string) => Promise<boolean>): Promise<number> {
-    const nodes = this.deps.manager.list.flatMap((p) => p.workspaces).flatMap((w): ThreadNode[] => (w.thread ? [{ id: w.id, channel: `${WS_PREFIX}${w.id}`, thread: w.thread }] : []));
-    let went = 0;
-    for (const n of stopOrder(nodes, `${WS_PREFIX}${id}`)) if (await take(n.id)) went++;
+  /** What goes with a chat, each after its own (threads/family.ts). */
+  private familyOf(id: string): string[] {
+    return familyIds(this.deps.manager.list.flatMap((p) => p.workspaces), id);
+  }
+
+  /**
+   * A chat's threads go before it, each through the same call. The chat is not told of those this
+   * stops: a person (or a rule of theirs) put it all away, so nothing starts again after a restore.
+   * One that fails stays. → those that went, in the order they did.
+   */
+  private async takeFamily(id: string, family: readonly string[], take: (child: string) => Promise<boolean>): Promise<string[]> {
+    const went: string[] = [];
+    for (const child of family) {
+      this.stoppedByPerson(child);
+      if (!(await take(child))) continue;
+      if (this.deps.manager.find(child)) this.deps.manager.setArchivedWith(child, id);
+      went.push(child);
+    }
     return went;
   }
 
-  /** The parent went: each thread still here stands on its own, and says who it was. A grandchild keeps its parent and its root. */
+  /** A thread that still works goes by a person's hand, so its chat is owed nothing for it. */
+  private stoppedByPerson(id: string): void {
+    const thread = this.deps.manager.find(id)?.thread;
+    if (thread && (thread.owed.length || thread.limit)) this.deps.manager.setThread(id, { ...thread, stopped: { by: 'person', at: Date.now() } });
+  }
+
+  /** The worktrees made by hand in its folder go too (chat-worktree-cleanup.ts). → what to say; kept ones are said on a quiet call as well. */
+  private async removeHandmade(id: string, quiet = false): Promise<string | undefined> {
+    const list = handmadeIn(this.deps.manager.list.flatMap((p) => p.workspaces), id);
+    if (!list.length) return undefined;
+    const { log, claudeCode } = this.deps.store.getState();
+    const runs = busyChannels(log);
+    for (const w of list) this.going(w.id, false);
+    const res = await removeChatWorktrees(list, (w) => runs.has(`${WS_PREFIX}${w.id}`) || claudeCode.sessions.some((x) => x.workspaceId === w.id && x.status === 'working'), (repo, job) => this.inLane(repo, job));
+    await this.refresh();
+    const text = chatCleanupText(res);
+    if (quiet && res.kept.length && text) this.deps.toast(text, 'info');
+    return text;
+  }
+
+  /** A thread that could not go with its chat stands on its own, and says whose it was. A grandchild keeps its parent and its root. */
   private keepThreads(id: string, name: string | undefined, stays: (child: Workspace) => boolean): void {
     for (const child of this.threadsOf(id)) if (stays(child)) this.deps.manager.setThread(child.id, { ...child.thread!, parentGone: true, ...(name ? { parentTitle: name } : {}) });
   }
@@ -1685,12 +1853,20 @@ export class WorkspaceController {
     return { ...open, terminals: live.map(([key, title]) => ({ id: key, title: termNames[key] ?? title })) };
   }
 
-  /** What Delete would lose that Archive keeps: commits pushed nowhere (the Delete dialog warns and leads with Archive). */
-  deletePlan(id: string): Promise<DeletePlan | undefined> {
-    // Its pull request merged on GitHub: what it merged at shipped, whatever main did to those files since (BLG-831).
+  /** What Delete would lose that Archive keeps: commits pushed nowhere (the Delete dialog warns and leads with Archive). It rejects when Beluga cannot tell: that is no "nothing". */
+  async deletePlan(id: string): Promise<DeletePlan | undefined> {
+    return this.deps.manager.deletePlan(id, this.mergedHeadsOf(id));
+  }
+
+  /** The work that deleting it drops, for a dialog to name: uncommitted files (an archived one's too) and commits pushed nowhere. It rejects when Beluga cannot tell. */
+  async deleteLoss(id: string): Promise<DeleteLoss> {
+    return this.deps.manager.deleteLoss(id, this.mergedHeadsOf(id));
+  }
+
+  /** Its pull request merged on GitHub: what it merged at shipped, whatever main did to those files since (BLG-831). */
+  private mergedHeadsOf(id: string): string[] {
     const pr = this.deps.store.getState().prs[id];
-    const merged = pr?.state === 'MERGED' && pr.head ? [pr.head] : [];
-    return this.deps.manager.deletePlan(id, merged).catch(() => undefined);
+    return pr?.state === 'MERGED' && pr.head ? [pr.head] : [];
   }
 
   /** Free space in a worktree you keep (its dependencies, builds and caches) → bytes freed. */
@@ -1713,14 +1889,36 @@ export class WorkspaceController {
     return true;
   }
 
-  /** Bring it back as it was; what was thrown away is made again by the project's setup. `failed`: told why it couldn't (the toast says it too). */
+  /**
+   * Bring it back as it was; what was thrown away is made again by the project's setup. The threads
+   * that were archived with it come back too, not those archived before. `failed`: told why it
+   * couldn't (the toast says it too).
+   */
   async restore(id: string, failed?: (why: string) => void): Promise<void> {
     // Still being archived (it shows as archived already): restoring now would find nothing to bring back.
     const archiving = this.archiving.get(id);
     if (archiving) {
       this.deps.toast(`Restoring ${this.deps.manager.find(id)?.name ?? 'it'} once it’s done archiving…`, 'info');
-      if (!(await archiving)) return; // it never went: nothing to restore
+      await archiving.catch(() => false);
+      if (!this.deps.manager.find(id)?.archived) return; // it never went: nothing to restore
     }
+    const restored = await this.bringBackFamily(id, failed);
+    if (restored === undefined) return;
+    this.open(id);
+    if (restored) this.deps.toast(`${restored === 1 ? 'Its thread is' : `Its ${restored} threads are`} back too.`, 'success');
+  }
+
+  /** One workspace out of the archive, and the threads that went with it. → how many of those are back; undefined: it stays archived. */
+  private async bringBackFamily(id: string, failed?: (why: string) => void): Promise<number | undefined> {
+    const back = restoreIds(this.deps.manager.list.flatMap((p) => p.workspaces), id);
+    if (!(await this.bringBack(id, failed))) return undefined;
+    let restored = 0;
+    for (const child of back) if (await this.bringBack(child)) restored++;
+    return restored;
+  }
+
+  /** One workspace out of the archive. → whether it is back. */
+  private async bringBack(id: string, failed?: (why: string) => void): Promise<boolean> {
     const ws = this.deps.manager.find(id);
     let manifest: ArchiveManifest | undefined;
     // In the repo's lane, like archiving and deleting (git locks its worktrees).
@@ -1729,13 +1927,14 @@ export class WorkspaceController {
         "Couldn't restore",
         async () => {
           manifest = await this.deps.manager.restore(id);
+          this.deps.manager.setArchivedWith(id, undefined);
           return true;
         },
         undefined,
         failed ? { failed } : {},
       ),
     );
-    if (!done) return;
+    if (!done) return false;
     const now = this.deps.manager.find(id)?.branch;
     if (ws?.branchRemoved && now && now !== ws.branch) this.deps.toast(`Its branch is ${now} now: ${ws.branch} was taken meanwhile.`, 'info');
     // Back: its threads link to it again, and what they saved for it follows (thread delivery).
@@ -1744,27 +1943,104 @@ export class WorkspaceController {
       const { parentGone: _gone, ...thread } = child.thread;
       this.deps.manager.setThread(child.id, thread);
     }
-    this.open(id);
+    this.publish();
     this.emit({ kind: 'restored', id });
     const back = this.deps.manager.find(id);
     if (back && manifest?.dropped.length) this.deps.onWorktreeRestored?.(back, manifest.remake);
+    return true;
   }
 
-  /** Delete for good. `quiet`: a sentinel clearing away a run's chat (no toast). `children`: as in archive. */
-  async remove(id: string, opts: { readonly quiet?: boolean; readonly children?: ThreadChildren } = {}): Promise<void> {
+  /**
+   * Delete for good, its threads with it (archived ones too). The rule, whoever asks:
+   *  - Work in a thread goes only when its name was said (`told`: the threads whose losses the dialog
+   *    named). Work nobody named, or that Beluga cannot check, stops the whole delete, and nothing goes.
+   *  - That is read from git now, and again for each thread just before it goes.
+   *  - The chat goes first. If it cannot, its threads stay as they are.
+   * → whether it went. `quiet`: no toast of its own when it did.
+   */
+  remove(id: string, opts: RemoveOptions = {}): Promise<boolean> {
+    const running = this.deleting.get(id);
+    if (running) return running.then(() => !this.deps.manager.find(id));
+    const ids = [id, ...this.familyOf(id).filter((child) => !this.deleting.has(child))];
+    const job = this.removeNow(id, opts).finally(() => {
+      for (const x of ids) this.deleting.delete(x);
+    });
+    for (const x of ids) this.deleting.set(x, job);
+    return job;
+  }
+
+  private async removeNow(id: string, opts: RemoveOptions): Promise<boolean> {
+    const ws = this.deps.manager.find(id);
+    const can = ws !== undefined && ws.kind !== 'main';
+    const told = new Set(opts.told ?? []);
+    // Gone from the sidebar now; the folder, its branch and the conversation follow.
+    const showHandmade = this.hideHandmade([id]);
+    const settle = can ? this.leaveNow(id, 'delete', this.familyOf(id)) : () => undefined;
+    try {
+      return await this.removeTree(id, ws, can, told, opts.quiet === true);
+    } catch (err) {
+      this.deps.toast(`Couldn’t delete ${ws?.name ?? 'it'}: ${errorText(err)}`, 'error');
+      return !this.deps.manager.find(id);
+    } finally {
+      // What is still here shows again, however this ended.
+      settle();
+      showHandmade();
+    }
+  }
+
+  private async removeTree(id: string, ws: Workspace | undefined, can: boolean, told: ReadonlySet<string>, quiet: boolean): Promise<boolean> {
+    // As it is now: a list can be half a minute old.
+    if (can) await this.refresh();
+    const under = this.childrenIn(can ? [id, ...this.familyOf(id)] : []);
+    const family = [...under.values()].flat();
+    const untold = await this.untoldLosses(family, told);
+    if (untold.length) {
+      this.deps.toast(`${untold.length === 1 ? 'A thread' : 'Threads'} of “${ws!.name}” would lose work that was not named: ${untold.map(lossText).join(', ')}. Beluga deleted nothing. Archive the chat, or use Delete… in the Mac app, which names this work first.`, 'warn');
+      return false;
+    }
+    const gone = await this.removeOne(id, quiet);
+    if (!gone) return false;
+    const went: string[] = [];
+    const stayed: string[] = [];
+    const seen = new Set([id]);
+    // From the top: one that stays keeps the threads under it.
+    const takeUnder = async (chat: string, name: string | undefined): Promise<void> => {
+      for (const child of under.get(chat) ?? []) {
+        const at = this.deps.manager.find(child);
+        if (seen.has(child) || !at) continue;
+        seen.add(child);
+        this.stoppedByPerson(child);
+        await this.endRunsIn(child, 'Stopped: its worktree was deleted');
+        const late = await this.untoldLosses([child], told);
+        // Made by hand in the chat's folder, with a conversation here: its ignored files are yours, and no dialog named them.
+        const yours = at.inChat !== undefined && !at.thread && !at.archived && (await holdsYours(at.path));
+        if (!late.length && !yours && (await this.removeOne(child, true))) {
+          went.push(child);
+          await takeUnder(child, at.name);
+        } else stayed.push(late.length ? lossText(late[0]!) : at.name);
+      }
+      // Those that could not go, and any made since: on their own, and they say whose they were.
+      this.keepThreads(chat, name, () => true);
+    };
+    await takeUnder(id, ws?.name);
+    // What was in there of a thread's is gone now too.
+    if (ws?.kind === 'chat' && !ws.projectRoot) this.deps.manager.clearChatFolder(ws.path);
+    const kept = stayed.length ? `Kept ${stayed.join(', ')}: ${stayed.length === 1 ? 'it has work that was not named, or it could not go' : 'they have work that was not named, or they could not go'}.` : undefined;
+    if (!quiet) this.deps.toast(['Deleted.', familyText('deleted', went.length), ...gone.also, kept].filter(Boolean).join(' '), 'success');
+    else if (kept) this.deps.toast(kept, 'info');
+    return true;
+  }
+
+  /** One workspace deleted, with what is in its own folder; its threads are the caller's. Undefined: it could not go (and a toast says why). */
+  private async removeOne(id: string, quiet: boolean): Promise<{ readonly also: ReadonlyArray<string | undefined> } | undefined> {
     const agents = this.agentWorktreesOf(id);
     const ws = this.deps.manager.find(id);
-    // Gone from the sidebar now; the folder, its branch and the conversation follow.
     this.going(id);
-    const settle = ws && ws.kind !== 'main' ? this.leaveNow(id, 'delete') : () => undefined;
     const answers = this.answersIn(id);
-    const threads = opts.children === 'with'
-      ? await this.takeThreads(id, async (child) => {
-          await this.remove(child, { quiet: true });
-          return !this.deps.manager.find(child);
-        })
-      : 0;
     await this.endRunsIn(id, 'Stopped: its worktree was deleted');
+    // Before its folder: what stays in there (work of yours, something at work) the manager leaves in place.
+    if (ws?.kind === 'chat' && !ws.projectRoot) await this.refresh();
+    const hand = await this.removeHandmade(id, quiet);
     const done = await this.inLane(ws?.projectRoot || ws?.path || id, () =>
       this.act(
         "Couldn't delete",
@@ -1776,22 +2052,40 @@ export class WorkspaceController {
         ws ? `${ws.name} is back in the sidebar, as it was.` : undefined,
       ),
     );
-    settle();
-    if (done && ws?.turn) this.heldAsks.release(id, false);
-    if (done) {
-      this.deps.env?.forgetWorktree?.(id);
-      this.loaded.delete(`${WS_PREFIX}${id}`);
-      // Its conversation went with it on disk; the copy loaded here goes too, or search still finds it.
-      this.deps.store.dispatch({ type: 'history', channel: `${WS_PREFIX}${id}`, items: [] });
-      this.deleted.add(`${WS_PREFIX}${id}`);
-      this.deps.intend({ type: 'close_tab', id });
-      // Its views' rows go, and their scripts and handed-over rows unless another conversation shows them.
-      forgetViews(answers, 'deleted', () => this.answersElsewhere(id));
-      this.keepThreads(id, ws?.name, () => true);
-      const also = await this.removeAgentWorktrees(agents);
-      if (!opts.quiet) this.deps.toast(['Deleted.', threadsText('deleted', threads), also].filter(Boolean).join(' '), 'success');
-      this.emit({ kind: 'removed', id });
+    if (!done) return undefined;
+    if (ws?.turn) this.heldAsks.release(id, false);
+    this.deps.env?.forgetWorktree?.(id);
+    this.loaded.delete(`${WS_PREFIX}${id}`);
+    // Its conversation went with it on disk; the copy loaded here goes too, or search still finds it.
+    this.deps.store.dispatch({ type: 'history', channel: `${WS_PREFIX}${id}`, items: [] });
+    this.deleted.add(`${WS_PREFIX}${id}`);
+    this.deps.intend({ type: 'close_tab', id });
+    // Its views' rows go, and their scripts and handed-over rows unless another conversation shows them.
+    forgetViews(answers, 'deleted', () => this.answersElsewhere(id));
+    const also = [await this.removeAgentWorktrees(agents), hand];
+    this.emit({ kind: 'removed', id });
+    return { also };
+  }
+
+  /** Who goes right after whom: each of `ids` by the one it belongs to. */
+  private childrenIn(ids: readonly string[]): Map<string, string[]> {
+    const under = new Map<string, string[]>();
+    for (const id of ids.slice(1)) {
+      const w = this.deps.manager.find(id);
+      const of = w && (parentIdOf(w) ?? w.inChat);
+      if (of) under.set(of, [...(under.get(of) ?? []), id]);
     }
+    return under;
+  }
+
+  /** The threads that would lose work which nobody was told of, read from git now. One that cannot be checked counts. */
+  private async untoldLosses(ids: readonly string[], told: ReadonlySet<string>): Promise<readonly UntoldLoss[]> {
+    const look = async (id: string): Promise<UntoldLoss[]> => {
+      const name = this.deps.manager.find(id)?.name ?? id;
+      const loss = await within(this.deleteLoss(id), DELETE_LOSS_MS, () => undefined).catch(() => undefined);
+      return !loss || loss.files || loss.unpushed ? [{ name, loss }] : [];
+    };
+    return (await Promise.all(ids.filter((id) => !told.has(id)).map(look))).flat();
   }
 
   /** → whether anything was committed; undefined when it failed (a toast says why). */
@@ -1952,19 +2246,59 @@ export class WorkspaceController {
 
   /**
    * Delete Project: it leaves Beluga (its worktrees archived first, losslessly); with `trash`, its
-   * folder goes to the Trash too. False: it couldn't (and says why).
+   * folder goes to the Trash too. A chat of it with threads is archived with them, wherever they
+   * work (threads/family.ts). False: it couldn't (and says why).
    */
   async removeProject(projectId: string, trash = false): Promise<boolean> {
     const project = this.deps.manager.list.find((p) => p.id === projectId);
-    // Stop what runs in its folders (shells, dev servers) and close their tabs first.
-    for (const w of project?.workspaces.filter((x) => !x.archived) ?? []) {
+    if (!project?.root) return this.removeProjectNow(project, projectId, trash);
+    const key = real(project.root);
+    const running = this.removing.get(key);
+    if (running) return running;
+    const job = this.removeProjectNow(project, projectId, trash);
+    this.removing.set(key, job);
+    try {
+      return await job;
+    } finally {
+      this.removing.delete(key);
+    }
+  }
+
+  private async removeProjectNow(project: Project | undefined, projectId: string, trash: boolean): Promise<boolean> {
+    const family = projectFamily(this.deps.manager.list.flatMap((p) => p.workspaces), projectId);
+    const tops = new Set(family.tops);
+    // Stop what runs in its folders (shells, dev servers) and close their tabs first (an archive does its own).
+    for (const w of project?.workspaces.filter((x) => !x.archived && !tops.has(x.id)) ?? []) {
       this.going(w.id);
       this.deps.intend({ type: 'close_tab', id: w.id });
     }
+    // With their chats' project out of the list, the threads elsewhere would each get a row until their turn comes.
+    const showAway = this.hide(family.away, 'archive');
     // Out of the sidebar now; archiving its worktrees follows (if that fails, it's back).
     if (project) {
       this.ahead.projects.add(projectId);
       this.publish();
+    }
+    const went: string[] = [];
+    const worktrees = project?.workspaces.filter((w) => w.kind === 'worktree' && !w.archived && worktreeOrigin(w) === 'beluga').length ?? 0;
+    const settle = (): void => {
+      this.ahead.projects.delete(projectId);
+      showAway();
+    };
+    const comeBack = async (): Promise<false> => {
+      for (const id of [...went].reverse()) await this.bringBackFamily(id);
+      settle();
+      return false;
+    };
+    for (const id of family.tops) {
+      // A chat elsewhere that stays is not told that its thread here went: a person put it away.
+      this.stoppedByPerson(id);
+      if (!(await this.archive(id, false, { quiet: true }))) {
+        await comeBack();
+        this.deps.toast(`Couldn’t delete ${project?.name ?? 'the project'}: not all of its chats could be archived. It is back in the sidebar.`, 'error');
+        return false;
+      }
+      went.push(id);
     }
     const phase = (id: string, p?: ArchivePhase): void => void this.deps.store.dispatch({ type: 'archiving', id, ...(p ? { phase: p } : {}) });
     const res = await this.inLane(project?.root || projectId, () =>
@@ -1974,11 +2308,13 @@ export class WorkspaceController {
         project ? `${project.name} is back in the sidebar.` : undefined,
       ),
     );
-    this.ahead.projects.delete(projectId);
-    this.publish();
-    if (!res) return false;
+    if (!res) return comeBack();
+    settle();
     if (project?.plastic) await this.mainSync.dropReviewWorkspace(project).catch(() => undefined);
-    const kept = res.archived ? ` ${res.archived} worktree${res.archived === 1 ? '' : 's'} archived (nothing lost).` : '';
+    const away = family.away.filter((id) => this.deps.manager.find(id)?.archived).length;
+    const kept =
+      (worktrees ? ` ${worktrees} worktree${worktrees === 1 ? '' : 's'} archived (nothing lost).` : '') +
+      (away === 1 ? ' 1 thread in another project was archived with its chat.' : away ? ` ${away} threads in other projects were archived with their chats.` : '');
     this.deps.toast(`Removed ${project?.name ?? 'the project'} from Beluga.${res.trashed ? ' Its folder is in the Trash.' : ''}${kept}`, 'success');
     return true;
   }
@@ -2090,6 +2426,7 @@ export class WorkspaceController {
    */
   async addProject(dir: string): Promise<AddResult> {
     try {
+      await this.removing.get(real(dir));
       const project = await this.inLane(real(dir), async () => {
         this.deps.manager.addProject(dir);
         return this.deps.manager.loadAdded(dir);
@@ -2225,10 +2562,10 @@ export class WorkspaceController {
    * message shown at once and held (with a card saying it waits) until it gets the main folder,
    * which is at once when you have it.
    */
-  private async startTurnTask(projectId: string, firstMessage: string, nameTask: (prompt: string) => Promise<string>, opts: { base?: string; name?: string; plan?: boolean; quiet?: boolean; nameLater?: boolean; agent?: AgentRef; id?: string } & OwnPick): Promise<Workspace | undefined> {
+  private async startTurnTask(projectId: string, firstMessage: string, nameTask: NameTask, opts: { base?: string; name?: string; plan?: boolean; quiet?: boolean; nameLater?: boolean; agent?: AgentRef; id?: string } & OwnPick): Promise<Workspace | undefined> {
     const text = firstMessage.trim();
     const named = opts.name?.trim();
-    const proper = named || !text ? undefined : nameTask(firstMessage).catch(() => undefined);
+    const proper = named || !text ? undefined : nameTask(firstMessage, this.worktreeNameRule(projectId), projectId).catch(() => undefined);
     const quick = named || (text ? slugify(text) : 'task');
     const ws = await this.act("Couldn't start the task", () => this.deps.manager.createTurnTask(projectId, quick, opts.base, { id: this.freeId(opts.id), ...(opts.agent ? { agent: opts.agent } : {}) }), undefined, { later: true });
     if (!ws) return undefined;

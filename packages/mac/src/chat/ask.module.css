@@ -4,6 +4,7 @@
   width: 100%;
   margin: 0 auto;
   padding: 0 24px 8px;
+  container: ask / inline-size;
 }
 .banner {
   display: flex;
@@ -31,4 +32,17 @@
 }
 .button {
   flex-shrink: 0;
+}
+/* A narrow chat (beside its Plan tab): the button goes under the words, which keep the width. */
+@container ask (max-width: 420px) {
+  .banner {
+    flex-wrap: wrap;
+    padding: 8px 10px;
+  }
+  .text {
+    flex-basis: calc(100% - 22px);
+  }
+  .button {
+    margin-left: 22px;
+  }
 }

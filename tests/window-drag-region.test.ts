@@ -27,4 +27,14 @@ describe('the window title areas', () => {
     const lib = readFileSync(path.join('packages', 'mac', 'src-tauri', 'src', 'lib.rs'), 'utf8');
     expect(lib).toMatch(/#\[tauri::command\(async\)\]\s*fn popup_app_menu\(/);
   });
+
+  // An open Radix menu or dialog sets pointer-events: none on <body>; the window's own buttons
+  // (Windows) inherited it, and Minimize and Close did nothing until the menu was gone.
+  it('keeps the window buttons clickable while a menu or dialog is open', () => {
+    const css = readFileSync(path.join(SRC, 'layout', 'WindowControls.module.css'), 'utf8');
+    const controls = /\.controls\s*\{([^}]*)\}/.exec(css)?.[1] ?? '';
+    expect(controls).toMatch(/pointer-events:\s*auto/);
+    const tsx = readFileSync(path.join(SRC, 'layout', 'WindowControls.tsx'), 'utf8');
+    expect(tsx).toMatch(/className=\{s\.controls\}\s+onPointerDown=\{\(e\) => e\.stopPropagation\(\)\}/);
+  });
 });

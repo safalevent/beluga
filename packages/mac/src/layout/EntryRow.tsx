@@ -11,7 +11,6 @@ import { IDLE_SIGNAL, type Signal, type UnreadEntry, planSignal, workspaceSignal
 import { SignalMark, nameClass, signalClass } from './signal-marks.js';
 import { hereOf, openEntry } from './entry-open.js';
 import { ExtrasName, Row, type RowExtras } from './sidebar-parts.js';
-import { WorkspaceWithAgents } from './SubAgents.js';
 import { WorkspaceRow } from './workspace-row.js';
 import { PlanRow } from './plan-row.js';
 import m from './signal.module.css';
@@ -40,8 +39,6 @@ type EntryRowProps = {
   trailing?: ReactNode;
   /** Bold for something other than news (a snooze that ended). */
   bold?: boolean;
-  /** With the threads it started under it, as in the Chats section (the categories). */
-  threads?: boolean;
   /** The category it is in, marked on the row (`data-category`). */
   category?: string;
   /** The right-click menu of a row with none of its own (a sentinel's chat); a chat's and a plan's row bring theirs. */
@@ -53,7 +50,7 @@ type EntryRowProps = {
  * list's extras added (so a drag, a rename or a menu works the same in both). The rest (a DM, a group,
  * a friend's chat, a sentinel's) have no row elsewhere to be: they get a plain one.
  */
-export function EntryRow({ e, list, at, trailing, bold, threads, category, menu }: EntryRowProps) {
+export function EntryRow({ e, list, at, trailing, bold, category, menu }: EntryRowProps) {
   const where = whereOf(e, list.ownerName);
   const { open } = list;
   // The same object while what it says is the same, so the row's memo skips it (KLD-48): `e` and `open` keep their identity (useEntryList).
@@ -69,7 +66,7 @@ export function EntryRow({ e, list, at, trailing, bold, threads, category, menu 
     }),
     [e, where, trailing, bold, open, at, category],
   );
-  if (e.kind === 'workspace') return threads ? <WorkspaceWithAgents ws={e.ws} indent={0} threadsOnly extras={extras} /> : <WorkspaceRow ws={e.ws} indent={0} extras={extras} />;
+  if (e.kind === 'workspace') return <WorkspaceRow ws={e.ws} indent={0} extras={extras} />;
   if (e.kind === 'plan') return <PlanRow plan={e.plan} indent={0} extras={extras} />;
   const row = <PlainEntryRow e={e} selected={e.channel === list.here} extras={extras} />;
   return menu ? <ActionsContext items={menu}>{row}</ActionsContext> : row;

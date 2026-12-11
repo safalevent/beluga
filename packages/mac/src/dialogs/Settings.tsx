@@ -4,7 +4,7 @@ import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import { TRUST_INFO, trustOf } from '@beluga/core/trust.js';
 import { BRANCH_PREFIX_RE, EFFORTS, type LowPower, START_MODES } from '@beluga/shared/settings-schema.js';
 import { MODE_INFO } from '../chat/compose-mode.js';
-import { PR_TITLE_RULE_MAX } from '@beluga/shared/naming.js';
+import { PR_TITLE_RULE_MAX, WORKTREE_NAME_RULE_MAX } from '@beluga/shared/naming.js';
 import { WRITING_STYLE_INFO, WRITING_STYLES } from '@beluga/shared/writing-style.js';
 import { FETCH_EVERY_CHOICES, FETCH_EVERY_DEFAULT, fetchEveryWords } from '@beluga/shared/background-fetch.js';
 import { agentChoices, agentForChoice, choiceForAgent } from '@beluga/ui/agent-choice.js';
@@ -29,6 +29,7 @@ import { EnvironmentSettings } from './EnvironmentSettings.js';
 import { ReportProblemRow } from './ReportProblemRow.js';
 import { ContextSettings } from './ContextSettings.js';
 import { UsageLimitSettings } from './UsageLimitSettings.js';
+import { SubscriptionsSettings } from './SubscriptionsSettings.js';
 import { ParallelSettings } from './ParallelSettings.js';
 import { HeavyWorkSettings } from './HeavyWorkSettings.js';
 import { AgentThreadsSettings, ThreadLimitsSettings } from './AgentThreadsSettings.js';
@@ -372,7 +373,13 @@ const TONE: Record<RuntimeState, 'ok' | 'warn' | 'muted'> = { ready: 'ok', signe
  * (Sign In, Get Codex, Set Up…); Check Again asks them all now. The same rows as onboarding's.
  */
 function AgentsGroup({ mine }: { mine: string }) {
+  const api = useApi();
   const { rows, checking, check, act } = useAgents();
+  // Your other subscriptions too (the group below): Terminal says to press it after signing in to one.
+  const checkAll = (): void => {
+    void check();
+    void api.subscriptions.check().catch(() => undefined);
+  };
   return (
     <Group title="Your agents">
       {rows.map((row) => (
@@ -405,7 +412,7 @@ function AgentsGroup({ mine }: { mine: string }) {
         </div>
       ))}
       <Row label="Signed in or installed one just now?" detail="Beluga looks again by itself when you come back to the window.">
-        <Button variant="quiet" icon="refresh" disabled={checking} onClick={() => void check()}>
+        <Button variant="quiet" icon="refresh" disabled={checking} onClick={checkAll}>
           {checking ? 'Checking…' : 'Check Again'}
         </Button>
       </Row>
@@ -469,6 +476,7 @@ function AgentPane() {
       </Group>
       <AutopilotWaitSettings />
       <AgentsGroup mine={runtime} />
+      <SubscriptionsSettings />
       <LaunchFlagsSettings />
       <McpSettings />
       <div id={LOCAL_MODELS_ID}>
@@ -494,6 +502,7 @@ function AgentPane() {
       <ParallelSettings />
       <HeavyWorkSettings />
       <ChatLimitSettings />
+      <AgentThreadsSettings />
       {p.agentThreads ? <ThreadLimitsSettings /> : null}
       <Group title="Scratch folder">
         <Row label="Give your agent a scratch folder" detail="Screenshots, JSON, logs and notes your agent makes while it works go to the workspace’s .beluga/scratch/ folder (kept out of git; never touches other tools’ .context/).">
@@ -501,6 +510,11 @@ function AgentPane() {
         </Row>
         <Row label="Show the Scratch tab" detail={`Watch that folder live in the right panel, newest first${shortcutKeys('panel-scratch') ? ` (${shortcutKeys('panel-scratch')})` : ''}.`}>
           <Switch label="Scratch tab" on={macPrefs.scratchTab} onChange={(v) => setPrefs({ scratchTab: v })} />
+        </Row>
+      </Group>
+      <Group title="Chat plans">
+        <Row label="A chat can run its own plan" detail="Ask any of your chats, in a project or in none, to turn the conversation into a plan: the chat writes and runs it, and shows it in the Plan tab of the right panel. Close it to open a new one; earlier plans stay there, read-only.">
+          <Switch label="Chat plans" on={p.chatPlans} onChange={(v) => void api.session.setPrefs({ chatPlans: v })} />
         </Row>
       </Group>
       <Group title="Pull requests and templates">
@@ -567,6 +581,30 @@ function BranchPrefixRow() {
   );
 }
 
+/** How new worktrees are named from their first message, in your words (BLG-1230): saved when you leave the field; empty: no rule. */
+function WorktreeNameRow() {
+  const api = useApi();
+  const saved = useApp((st) => st.prefs.worktreeNameRule) ?? '';
+  const [value, setValue] = useState(saved);
+  useEffect(() => setValue(saved), [saved]);
+  const save = (): void => {
+    const next = value.trim().slice(0, WORKTREE_NAME_RULE_MAX);
+    if (next !== saved) void api.session.setPrefs({ worktreeNameRule: next || null });
+  };
+  return (
+    <Row label="Worktree names" detail="A rule your agent follows when it names a new worktree from your message, for example “Start with fix, feat or chore”. The branch takes the same name, after the prefix. A project can have its own in Project Settings.">
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          save();
+        }}
+      >
+        <input aria-label="Worktree names" className={s.text} value={value} maxLength={WORKTREE_NAME_RULE_MAX} placeholder="No rule" spellCheck={false} onChange={(e) => setValue(e.target.value)} onBlur={save} />
+      </form>
+    </Row>
+  );
+}
+
 /** How your agent titles pull requests, in your words (BLG-1033): saved when you leave the field; empty: no rule. */
 function PrTitleRow() {
   const api = useApi();
@@ -619,6 +657,7 @@ function Workspaces() {
           <Switch label="Auto setup" on={p.autoSetup} onChange={(v) => void api.session.setPrefs({ autoSetup: v })} />
         </Row>
         <BranchPrefixRow />
+        <WorktreeNameRow />
         <PrTitleRow />
         <FetchEveryRow />
         <Row label="Update main on its own" detail="When a fetch finds new commits, Beluga fast-forwards each project’s main by itself. Only a clean fast-forward: if your commits or changes are in the way, Update main waits for you.">
@@ -657,6 +696,19 @@ function People() {
       <NetworkSettings />
       <AccessSettings />
       <ChromeAccessSettings />
+      <Group title="Edits outside shared folders">
+        <Row label="When a request wants to edit outside your shared folders" detail="A friend’s request, or an agent outside Beluga. Always on the card covers that one folder, for that person, until Beluga quits. Secrets stay blocked either way.">
+          <Select
+            label="Edits outside shared folders"
+            value={state.prefs.outsideEdits}
+            onChange={(v) => void api.session.setPrefs({ outsideEdits: v })}
+            options={[
+              { value: 'ask', label: 'Ask me', description: 'Allow once, Always for that folder, or Deny' },
+              { value: 'never', label: 'Never', description: 'Refused: share the folder to allow edits there' },
+            ]}
+          />
+        </Row>
+      </Group>
       {/* Trust is shown here and set on each friend's card (BLG-202). */}
       <Group title="In the room">
         {others.length ? (
@@ -784,7 +836,6 @@ function Advanced() {
   return (
     <>
       <WebAccessSettings />
-      <AgentThreadsSettings />
     </>
   );
 }

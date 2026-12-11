@@ -94,6 +94,7 @@ export class Compactor {
         context: [],
         scope: 'full',
         signal,
+        compacts: channel,
         ...(place ? { place } : {}),
         // Compacting only rewrites Claude's memory: the chat (text, steps) shows nothing of it but the divider.
         onEvent: (kind, text) => {

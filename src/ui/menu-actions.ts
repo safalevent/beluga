@@ -43,10 +43,6 @@ export function runMenu(ctx: MenuContext, menu: MenuKind, index: number): void {
   }
   const reopen = (): void => patchUi({ menu: { menu, selected: index } });
   const confirmId = menu.kind === 'confirm' ? menu.id : undefined;
-  // What the dialog's question about threads said. With none, the calls stay as they were.
-  const children = menu.kind === 'confirm' ? menu.children : undefined;
-  const archive = (id: string, force?: boolean) => (children ? api.workspaces.archive(id, force ?? false, { children }) : force === undefined ? api.workspaces.archive(id) : api.workspaces.archive(id, force));
-  const remove = (id: string) => (children ? api.workspaces.remove(id, { children }) : api.workspaces.remove(id));
   const project = menu.kind === 'project' ? latest.projects.find((p) => p.id === menu.id) : undefined;
   const archived = menu.kind === 'archived' ? findWorkspace(latest.projects, menu.id) : undefined;
   if (option.id.startsWith('p-group:') && project) {
@@ -92,13 +88,13 @@ export function runMenu(ctx: MenuContext, menu: MenuKind, index: number): void {
       return;
     case 'confirm-archive':
     case 'confirm-archive-force':
-      if (confirmId) void archive(confirmId, option.id === 'confirm-archive-force');
+      if (confirmId) void api.workspaces.archive(confirmId, option.id === 'confirm-archive-force');
       return;
     case 'confirm-commit-archive':
-      if (confirmId) void api.workspaces.commit(confirmId).then(() => void archive(confirmId));
+      if (confirmId) void api.workspaces.commit(confirmId).then(() => void api.workspaces.archive(confirmId));
       return;
     case 'confirm-delete':
-      if (confirmId) void remove(confirmId);
+      if (confirmId) void api.workspaces.remove(confirmId, { told: told(menu) });
       return;
     case 'confirm-archive-env':
     case 'confirm-delete-env':
@@ -106,7 +102,7 @@ export function runMenu(ctx: MenuContext, menu: MenuKind, index: number): void {
     case 'confirm-delete-env-all':
       if (confirmId) {
         // -all: keys removed in the worktree go from the main folder's file too.
-        void api.workspaces.applyEnvBack(confirmId, option.id.endsWith('-all')).then(() => void (option.id.startsWith('confirm-archive') ? archive(confirmId, true) : remove(confirmId)));
+        void api.workspaces.applyEnvBack(confirmId, option.id.endsWith('-all')).then(() => void (option.id.startsWith('confirm-archive') ? api.workspaces.archive(confirmId, true) : api.workspaces.remove(confirmId, { told: told(menu) })));
       }
       return;
     case 'set-name':
@@ -164,3 +160,6 @@ export function runMenu(ctx: MenuContext, menu: MenuKind, index: number): void {
       patchUi({ menu: { menu: { kind: 'settings', section: 'people' }, selected: 0 } });
       return;
   }}
+
+/** The threads whose losses the dialog named (none: a delete that takes work of a thread is refused). */
+const told = (menu: MenuKind): readonly string[] => (menu.kind === 'confirm' ? (menu.told ?? []) : []);

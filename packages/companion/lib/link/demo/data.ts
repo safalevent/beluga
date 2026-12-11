@@ -4,6 +4,7 @@ import type { AgentRefView, ChatMessageView, ConvSummary, ConvView, MergeView, N
 import { DEMO_IMAGES, type DemoImage } from './images.generated';
 import { stripCode } from '../../render';
 import { agentLabel, agentName } from '../../../../../src/shared/agent-label';
+import { questionSteps } from '../../../../../src/companion/question-steps';
 
 /** Your own agent in the demo: Claude, said the way the Mac says it ("Claude", "Your Claude"). */
 export const MY_AGENT_NAME = agentName(undefined);
@@ -30,13 +31,23 @@ export interface DemoFile {
   text?: string;
 }
 
+/** Several questions at once (1.64): what the demo's agent asks, and your answers until you send them. */
+export const DEMO_GROUP = {
+  qid: 'q-release',
+  questions: [
+    { question: 'When should the release go out?', header: 'When', multiSelect: false, options: [{ label: 'Today', description: 'Everything is green.' }, { label: 'Monday', description: 'A weekend on your own phone first.' }] },
+    { question: 'Who gets it first?', header: 'Who', multiSelect: true, options: [{ label: 'You', description: '' }, { label: 'Mia', description: '' }, { label: 'The whole team', description: '' }] },
+    { question: 'What should the release notes lead with?', header: 'Notes', multiSelect: false, options: [{ label: 'The new Home', description: '' }, { label: 'Faster pairing', description: '' }] },
+  ],
+};
+
 export interface DemoWorld {
   readonly t0: number;
   usage: UsageView[];
   needs: NeedsYou[];
   convs: Map<string, ConvView>;
   /** What a real Mac adds to Work's rows (1.47): each chat's mark, and the chat a child sits under. */
-  threadRows: Readonly<Record<string, Partial<Pick<ConvSummary, 'harness' | 'parent'>>>>;
+  threadRows: Readonly<Record<string, Pick<ConvSummary, 'harness'>>>;
   projects: { id: string; name: string; convs: string[] }[];
   files: Map<string, DemoFile>;
   plans: PlanView[];
@@ -488,7 +499,7 @@ export function makeWorld(now = Date.now()): DemoWorld {
     ],
   };
 
-  // ---- child threads of the onboarding work (1.47): one still at work with its own child, one done.
+  // ---- child threads of the onboarding work (1.47): one still at work with its own child, one done. Only its Threads sheet lists them.
   const child = (topic: Topic, title: string, working: boolean, text: string, threadFamily: ConvView['threadFamily']): ConvView => ({
     topic,
     title,
@@ -513,9 +524,6 @@ export function makeWorld(now = Date.now()): DemoWorld {
   ];
   const threadRows: DemoWorld['threadRows'] = {
     'conv:beluga.onboarding': { harness: { runtime: 'claude', label: 'Claude Code' } },
-    'conv:beluga.pair-android': { harness: { runtime: 'codex', label: 'Codex' }, parent: 'conv:beluga.onboarding' },
-    'conv:beluga.pair-fonts': { harness: { runtime: 'claude', label: 'Claude Code' }, parent: 'conv:beluga.pair-android' },
-    'conv:beluga.pair-e2e': { harness: { runtime: 'claude', label: 'Claude Code' }, parent: 'conv:beluga.onboarding' },
     'conv:beluga.push': { harness: { runtime: 'opencode', label: 'OpenCode' } },
   };
   const convs = new Map<string, ConvView>([...threads, onboarding, push, radar, flaky, dashboardConv(now), loginBug, widgetPlanning, assistant, forecast, sentinelChat].map((c) => [c.topic, c]));
@@ -579,6 +587,7 @@ export function makeWorld(now = Date.now()): DemoWorld {
       ],
       answer: { method: 'questions.answer', args: ['q-empty', { kind: 'answers', answers: { [EMPTY_Q]: '' } }], slot: [1, 'answers', EMPTY_Q], join: ', ', text: true, picks: true, label: 'Send' },
     },
+    { id: 'n-release', kind: 'question', from: MY_AGENT_LABEL, topic: 'conv:beluga.push', askedAt: now - 5 * MIN, ...questionSteps({ ...DEMO_GROUP, picked: {} }) },
     {
       // Several picks: no per-option buttons; the phone sends them joined through the template.
       id: 'n-checks',
@@ -735,6 +744,21 @@ export function makeWorld(now = Date.now()): DemoWorld {
     milestones: [{ id: 'd1', title: 'Write it up', state: 'done', criteria: [], tasks: [{ id: 'd1a', title: 'How it works', state: 'done' }, { id: 'd1b', title: 'Pictures', state: 'done' }] }],
     needsYou: [],
   };
+  // 1.65: the onboarding chat's first plan, closed when it opened "Beluga for phones": read-only now.
+  const spikePlan: PlanView = {
+    id: 'phones-spike',
+    title: 'Spike: a phone that talks to the Mac',
+    goal: 'Find out if a phone can reach the Mac over hyperdht, and what it should show first.',
+    state: 'closed',
+    closedAt: now - 72 * HOUR,
+    topic: 'conv:beluga.onboarding',
+    needsYou: [],
+    autonomy: 'step',
+    milestones: [
+      { id: 's1', title: 'Reach the Mac', state: 'done', criteria: ['A ping over hyperdht from Android'], tasks: [{ id: 's1a', title: 'Bare worklet hello', state: 'done' }, { id: 's1b', title: 'Noise handshake', state: 'done' }] },
+      { id: 's2', title: 'What to show first', state: 'todo', criteria: ['A list of screens'], tasks: [{ id: 's2a', title: 'Sketch Home', state: 'todo' }] },
+    ],
+  };
   const radarPlan: PlanView = {
     id: 'weather-v2',
     title: 'Pixel Weather v2',
@@ -827,13 +851,13 @@ export function makeWorld(now = Date.now()): DemoWorld {
     convs,
     threadRows,
     projects: [
-      { id: 'beluga', name: 'beluga', convs: ['conv:beluga.onboarding', 'conv:beluga.pair-android', 'conv:beluga.pair-fonts', 'conv:beluga.pair-e2e', 'conv:beluga.push'] },
+      { id: 'beluga', name: 'beluga', convs: ['conv:beluga.onboarding', 'conv:beluga.push'] },
       { id: 'pixel-weather', name: 'pixel-weather', convs: ['conv:ws:wt-login-bug', 'conv:weather.widget', 'conv:weather.radar', 'conv:weather.ci'] },
       { id: 'shop', name: 'shop', convs: ['conv:shop.forecast', 'conv:shop.dashboard'] },
       { id: 'asked', name: 'Asked of friends', convs: [] },
     ],
     files,
-    plans: [plan, widgetPlan, radarPlan, docsPlan],
+    plans: [plan, widgetPlan, radarPlan, docsPlan, spikePlan],
     chats,
     people,
     tasks: demoTasks(now),

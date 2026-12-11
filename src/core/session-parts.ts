@@ -1,3 +1,9 @@
+import { execFile } from 'node:child_process';
+import { removeSubscriptionHome, shareSignIns, subscriptionEnv } from '../agent/runtime/subscription-home.js';
+import { onSignIn } from '../agent/runtime/routing-env.js';
+import type { SignInEnv } from '../agent/runtime/types.js';
+import type { SubscriptionRuntime } from '../shared/subscriptions.js';
+import { Subscriptions } from './subscriptions.js';
 import { switchAgent } from './agent-switch.js';
 import { runtimeChoices } from '../shared/agent-runtimes.js';
 import type { SessionOptions, Session } from './session.js';
@@ -60,6 +66,7 @@ export interface SessionParts {
   /** Your environment variables (kept on this computer). */
   readonly env: EnvVars;
   readonly local: LocalEndpoints;
+  readonly subscriptions: Subscriptions;
   /** The agent's own terminal on a conversation (BLG-534). */
   readonly agentTerms?: AgentTerminals;
 }
@@ -78,6 +85,31 @@ export function createSessionParts(session: Session, opts: SessionOptions): Sess
   // Listed again with what each runtime last said about itself (BLG-507: a local endpoint answering never wipes Codex's sign-in state and models).
   const local = new LocalEndpoints({ endpoints: () => env.endpoints(), onChange: () => (workbench ? workbench.runtimesChanged() : opts.store.dispatch({ type: 'runtimes', runtimes: listRuntimes() })) });
   if (opts.runtime) local.start();
+  const subscriptions = new Subscriptions({
+    store: opts.store,
+    setPrefs: (prefs) => {
+      session.setPrefs(prefs);
+      // The pickers and Settings say what the default one is: signed in or not.
+      if (prefs.subscriptions) void workbench?.checkAgents();
+    },
+    record: (id) => opts.workspaces?.find(id),
+    setRecord: (id, subscription) => {
+      if (!opts.workspaces?.find(id)) return;
+      opts.workspaces.setSubscription(id, subscription);
+      workspaces?.show();
+    },
+    card: (agent, update) => session.updateUsage(update, agent),
+    // With no real runtimes (the demo), there's nothing to sign in to.
+    ...(opts.runtime
+      ? {
+          status: async (runtime: SubscriptionRuntime, env: SignInEnv | undefined) => opts.runtime?.runtimes(runtime)?.status?.(env),
+          relist: () => workbench?.refreshModels(),
+          signIn: async (runtime: SubscriptionRuntime, id: string, env: Readonly<Record<string, string>> | undefined) => (await workbench?.agentSignIn(runtime, env && { name: `${runtime}-${id}`, env })) ?? false,
+          signOut: async (runtime: SubscriptionRuntime, env: Readonly<Record<string, string>>) => runsWell((await import('../agent/runtime/registry.js')).signOutCommand(runtime, env), onSignIn(runtime, process.env, env)),
+        }
+      : { status: async () => ({ state: 'ready' as const, models: [] }), signIn: async () => true, signOut: async () => true }),
+    home: { env: subscriptionEnv, remove: removeSubscriptionHome, share: shareSignIns },
+  });
   // Database views find the project's connection string (its variables, its .env).
   useViewEnv({ database: (dir) => env.viewEnv(dir), commands: (dir) => env.envFor({ dir }) });
     const notifier = new Notifier({ store: opts.store, desktop: (n) => opts.desktopNotify?.(n), toast: (text, level) => session.toast(text, level) });
@@ -96,7 +128,7 @@ export function createSessionParts(session: Session, opts: SessionOptions): Sess
         showAsk: (prompt, channel) => session.showAsk(prompt, channel),
         beforeRun: (channel, requestId, prompt, step) => session.host.beforeRuns.start(channel, requestId, prompt, step),
         planHere: (channel) => void needPlans(session).here(channel),
-        titleChat: (content) => session.titleChat(content),
+        titleChat: (content, channel) => session.titleChat(content, channel),
         compact: (channel, instructions) => session.compact(channel, instructions),
         stopHere: async (channel) => {
           if (host.runningIn(channel)) host.stopRun(channel);
@@ -159,11 +191,13 @@ export function createSessionParts(session: Session, opts: SessionOptions): Sess
           ),
         // Your agent's runtime runs here; another, when this Beluga registers it (the demo's agent is Claude).
         listRuntimes,
+        // The Sign In of a chat's failed run is its own subscription's.
+        signInEnvOf: (runtime: string, channel: string) => subscriptions.envIn(runtime, channel),
         // Your agents (Claude Code signed in? Codex installed and signed in?): only with the real runtimes (never the demo's or a test's).
         ...(opts.runtime
           ? {
-              runtimeStatus: async () => (await import('../agent/runtime/registry.js')).runtimeStatuses(),
-              signInCommand: async (id: string) => (await import('../agent/runtime/registry.js')).signInCommand(id),
+              runtimeStatus: async () => (await import('../agent/runtime/registry.js')).runtimeStatuses({ signInEnv: (id) => subscriptions.defaultEnv(id) }),
+              signInCommand: async (id: string, its?: Readonly<Record<string, string>>) => (await import('../agent/runtime/registry.js')).signInCommand(id, its),
             }
           : opts.alsoRuntimes?.some((r) => r.status)
             ? { runtimeStatus: () => Promise.all(opts.alsoRuntimes!.filter((r) => r.status).map(async (r) => ({ id: r.id, ...(await r.status!()) }))) }
@@ -220,6 +254,7 @@ export function createSessionParts(session: Session, opts: SessionOptions): Sess
       send: (body, o) => session.send(body, o),
       agent: () => session.backend,
       ...(opts.openPage ? { openPage: opts.openPage } : opts.open ? { openPage: async (url: string) => opts.open?.(url) } : {}),
+      runsAs: (channel, agent) => subscriptions.runsAs(channel, agent),
       agentRef: (channel) => (channel ? workspaces?.agentOf(channel, session.agentRef) : undefined) ?? session.agentRef,
       // A room ask that names one of your agents (BLG-520): the ones your card lists, and whether each runs here.
       agents: () => opts.client.currentProfile.agents ?? [],
@@ -239,7 +274,7 @@ export function createSessionParts(session: Session, opts: SessionOptions): Sess
       envFor: (channel, dir) => ({ ...ghRepoEnv(dir), ...env.envFor(channel.startsWith('ws:') ? { workspaceId: channel.slice(3), dir } : { dir }, { claude: true }) }),
       dotenvAccess: env.dotenvAccess,
       stopTests: (dir) => stopTestProcesses(dir),
-      nameTask: (prompt) => session.nameTask(prompt),
+      nameTask: (prompt, rule, project) => session.nameTask(prompt, rule, project),
       steps: new StepBook(opts.stepsDir),
       isGuest: (peerId) => invites.isRestricted(peerId),
       board: (channel, from, o) => boardOf(session)?.forRun(channel, from, o),
@@ -248,6 +283,7 @@ export function createSessionParts(session: Session, opts: SessionOptions): Sess
       confirmTool: (toolName, input) => sentinelOf(session)?.confirmWords(toolName, input),
       plans: (channel, from, chain) => plansOf(session)?.forRun(channel, from, chain),
       threads: (channel) => threadsOf(session)?.forRun(channel),
+      threadChoice: (way) => session.setPrefs(way === 'thread' ? { agentThreads: true } : { threadOffer: 'move' }),
       appContext: (channel) => appContextsOf(session).take(channel),
       // "Your Mac"'s chats, and your own asks in friends' chats (BLG-207): both work in its folder.
       assistant: (channel, from) => assistantOf(session)?.forRun(channel, from) ?? assistantOf(session)?.forChat(channel, from),
@@ -304,7 +340,7 @@ export function createSessionParts(session: Session, opts: SessionOptions): Sess
       runFor: (from, channel, prompt, plan) => session.runFor(from, channel, prompt, plan),
       askAndWait: (prompt, channel, timeoutMs) => session.askAndWait(prompt, channel, timeoutMs),
       askOwnClaude: (prompt, channel) => session.askOwnClaude(prompt, channel),
-      nameTask: (prompt) => session.nameTask(prompt),
+      nameTask: (prompt, rule, project) => session.nameTask(prompt, rule, project),
       notify: (e) => notifier.notify(e),
       toast: (text, level) => session.toast(text, level),
       intend: (intent) => session.intend(intent),
@@ -339,5 +375,15 @@ export function createSessionParts(session: Session, opts: SessionOptions): Sess
       openLocation: (at) => files.openLocation(at),
       search: (at, mode, query) => diff.search(at, mode, query),
     });
-  return { workspaces, notifier, workbench, questions, sharing, replay, people, files, host, remote, peerRun, invites, shell, diff, env, local, ...(agentTerms ? { agentTerms } : {}) };
+  return { workspaces, notifier, workbench, questions, sharing, replay, people, files, host, remote, peerRun, invites, shell, diff, env, local, subscriptions, ...(agentTerms ? { agentTerms } : {}) };
 }
+
+/** How long a provider's CLI gets to sign out. */
+const SIGN_OUT_MS = 30_000;
+
+/** Whether a command ended well, with `env` over Beluga's. What it prints is neither shown nor kept. */
+const runsWell = (command: readonly string[] | undefined, env: Readonly<Record<string, string>>): Promise<boolean> =>
+  new Promise((resolve) => {
+    if (!command) return resolve(false);
+    execFile(command[0]!, command.slice(1), { env, timeout: SIGN_OUT_MS, shell: /\.(cmd|bat)$/i.test(command[0]!) }, (err) => resolve(!err));
+  });

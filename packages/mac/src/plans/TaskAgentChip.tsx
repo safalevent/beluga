@@ -12,7 +12,7 @@ import p from './plans.module.css';
  * its worktree's once it's at work, else who will work it (`plan`: the outline; the canvas passes
  * none and shows it once at work). Data: src/core/plans/task-agent.ts.
  */
-export function TaskAgentChip({ plan, t, quiet }: { plan?: { readonly agent?: AgentRef; readonly projectId: string }; t: TaskView; quiet?: boolean }) {
+export function TaskAgentChip({ plan, t, quiet }: { plan?: { readonly agent?: AgentRef }; t: TaskView; quiet?: boolean }) {
   const projects = useApp((s) => s.projects);
   const projectAgents = useApp((s) => s.prefs.projectAgents);
   if (quiet) return null;

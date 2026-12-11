@@ -688,15 +688,15 @@ const Card = memo(function Card({
   );
 });
 
-/** Merged into Plan waits for its plans' pull requests: a link to each once it's open. */
+/** Merged into Plan waits for its plans' pull requests (each task's in its own repo): a link to each once it's open. */
 function PlanPrs({ issues }: { issues: readonly Issue[] }) {
   const { plans } = usePlans();
-  const ids = new Set(issues.flatMap((i) => (i.plan ? [i.plan.id] : [])));
-  const prs = plans.filter((p) => ids.has(p.id) && p.pr).map((p) => p.pr!);
+  const found = issues.flatMap((i) => plans.find((p) => p.id === i.plan?.id)?.along?.[i.projectId]?.pr ?? []);
+  const prs = [...new Map(found.map((pr) => [pr.url, pr])).values()];
   return (
     <>
       {prs.map((pr) => (
-        <button key={pr.number} type="button" className={t.columnPr} title={`${pr.title} (${pr.state.toLowerCase()})`} onClick={() => void openExternal(pr.url)}>
+        <button key={pr.url} type="button" className={t.columnPr} title={`${pr.title} (${pr.state.toLowerCase()})`} onClick={() => void openExternal(pr.url)}>
           #{pr.number}
         </button>
       ))}

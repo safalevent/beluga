@@ -28,7 +28,7 @@ vi.mock('node:child_process', async (orig) => ({
   },
 }));
 
-const { explainMergeError, mergePr, deleteRemoteBranch, parsePr, prFromCommits, titleOfBranch } = await import('../src/workspaces/pr.js');
+const { createPr, explainMergeError, mergePr, newPrOf, deleteRemoteBranch, parsePr, prFromCommits, titleOfBranch } = await import('../src/workspaces/pr.js');
 const { planGitOf } = await import('../src/core/plans/plan-git.js');
 
 const pr = (more: Partial<PullRequest> = {}): PullRequest => ({ number: 42, url: 'https://github.com/o/r/pull/42', state: 'OPEN', title: 'Add auth', draft: false, checks: 'passing', ...more });
@@ -66,6 +66,22 @@ describe('mergePr / deleteRemoteBranch (gh stubbed)', () => {
     exec.impl = () => ({ stdout: '' });
     await deleteRemoteBranch('/code/auth', 'klaud/auth');
     expect(exec.calls).toEqual([{ cmd: 'git', args: ['push', 'origin', '--delete', 'klaud/auth'], cwd: '/code/auth' }]);
+  });
+});
+
+describe('createPr (gh stubbed)', () => {
+  it('pushes and opens it in two trips to GitHub: the new PR comes from what gh pr create prints', async () => {
+    exec.calls.length = 0;
+    const sha = 'a'.repeat(40);
+    exec.impl = (cmd, args) => (cmd === 'gh' && args[1] === 'create' ? { stdout: 'https://github.com/o/r/pull/77\n' } : args.includes('rev-parse') ? { stdout: `${sha}\n` } : { stdout: '' });
+    const made = await createPr('/code/auth', { base: 'main', head: 'klaud/auth', title: 'Add auth', body: '', draft: true });
+    expect(made).toEqual({ number: 77, url: 'https://github.com/o/r/pull/77', state: 'OPEN', title: 'Add auth', draft: true, checks: 'none', head: sha });
+    expect(exec.calls.filter((c) => c.args.includes('push') || (c.cmd === 'gh' && c.args[0] === 'pr')).map((c) => c.args.find((a) => a === 'push' || a === 'create' || a === 'view'))).toEqual(['push', 'create']);
+  });
+
+  it('newPrOf: nothing without a URL, and no head unless it is a commit', () => {
+    expect(newPrOf('', { title: 'x' })).toBeUndefined();
+    expect(newPrOf('https://github.com/o/r/pull/5', { title: 'x' }, '')).toEqual({ number: 5, url: 'https://github.com/o/r/pull/5', state: 'OPEN', title: 'x', draft: false, checks: 'none' });
   });
 });
 
@@ -109,7 +125,7 @@ function bench(start: PullRequest | undefined, answer: (opts: MergeOptions) => P
   const project: Record<string, unknown> = { id: 'p1', workspaces: [ws] };
   // Commits the branch merged in from a fork's original (pr.ts mergedInCommits).
   let mergedIn = 0;
-  const manager = { list: [project], find: (id: string) => (id === ws.id ? ws : undefined), setMergeWait: (_id: string, wait: unknown) => void (ws.mergeWhenReady = wait) };
+  const manager = { list: [project], find: (id: string) => (id === ws.id ? ws : undefined), setMergeWait: (_id: string, wait: unknown) => void (ws.mergeWhenReady = wait), setMergeSaid: () => undefined, setMergedHead: () => false };
   let clock = 1_000_000;
   let github = start;
   const merges: Array<{ dir: string; number: number; opts: MergeOptions }> = [];
@@ -122,7 +138,7 @@ function bench(start: PullRequest | undefined, answer: (opts: MergeOptions) => P
   const readied: number[] = [];
   const wb = new Workbench({
     store,
-    controller: { manager, refresh: async () => undefined } as unknown as WorkspaceController,
+    controller: { manager, refresh: async () => undefined, refreshWorkspace: async () => undefined, ensureLoaded: () => undefined } as unknown as WorkspaceController,
     now: () => clock,
     notify: (e) => void notices.push(e),
     toast: (text, level) => void toasts.push({ text, level }),
@@ -191,9 +207,17 @@ describe('Workbench.mergePr', () => {
     const running = pr({ checks: 'pending', checkRuns: [check('in_progress', 7), check('queued', 8), check('completed', 6, 'success'), check('in_progress', 99)] });
     // One started between Beluga's look and the merge: GitHub shows it after.
     const b = bench(running, () => pr({ state: 'MERGED', checkRuns: [check('in_progress', 7), check('queued', 9)] }));
-    const out = await b.wb.mergePr('auth', { method: 'squash', admin: true });
-    expect(out).toEqual({ ok: true, result: 'merged', message: 'Merged PR #42, and stopped its 3 running checks' });
+    const out = await b.wb.mergePr('auth', { method: 'squash', admin: true, deleteBranch: true });
+    // Merged shows at once: GitHub isn't asked again before the button lets go.
+    expect(out).toEqual({ ok: true, result: 'merged', message: 'Merged PR #42' });
+    expect(b.pr()?.state).toBe('MERGED');
+    expect(b.notices).toEqual([]);
+    await flush();
     expect(b.cancels.sort()).toEqual([7, 8, 9]);
+    expect(b.views).toEqual(['klaud/auth']);
+    expect(b.deleted).toEqual(['klaud/auth']);
+    expect(b.toasts.map((t) => t.text)).toContain('Stopped 3 running checks on PR #42');
+    expect(b.notices).toEqual([]);
     // A plain merge, or a refused skip, leaves them running.
     const plain = bench(running, () => pr({ state: 'MERGED' }));
     await plain.wb.mergePr('auth', { method: 'squash' });

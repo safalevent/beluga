@@ -15,6 +15,14 @@ export interface TaskAgentState {
   readonly prefs: { readonly projectAgents?: Readonly<Record<string, AgentRef>> };
 }
 
+/** A plan's task as it's read here: the repo it runs in, and who it's given to. */
+interface SeenTask {
+  readonly worktree?: string;
+  readonly forYou?: boolean;
+  readonly task?: { readonly project?: string };
+  readonly issue?: { readonly agent?: AgentRef; readonly projectId?: string };
+}
+
 export interface TaskAgentSeen {
   /** The agent and model; none: nothing to show (your default agent works it, or it's yours to do). */
   readonly agent?: AgentRef;
@@ -32,8 +40,8 @@ export const workspaceAgent = (w: SeenWorkspace | undefined): AgentRef | undefin
  * yours to do (`forYou`) names no agent. Without `plan` (the canvas), only one at work shows.
  */
 export function taskAgentSeen(
-  plan: { readonly agent?: AgentRef; readonly projectId: string } | undefined,
-  t: { readonly worktree?: string; readonly forYou?: boolean; readonly issue?: { readonly agent?: AgentRef } },
+  plan: { readonly agent?: AgentRef } | undefined,
+  t: SeenTask,
   st: TaskAgentState,
 ): TaskAgentSeen {
   if (t.forYou) return { ran: false };
@@ -45,7 +53,8 @@ export function taskAgentSeen(
     }
   }
   if (!plan) return { ran: false };
-  const project = st.projects.find((p) => p.id === plan.projectId)?.name;
+  const at = t.issue?.projectId ?? t.task?.project;
+  const project = at && st.projects.find((p) => p.id === at)?.name;
   const own = t.issue?.agent ?? plan.agent ?? (project ? st.prefs.projectAgents?.[project] : undefined);
   return { ...(own ? { agent: own } : {}), ran: false };
 }
@@ -64,8 +73,8 @@ const sameAgent = (a: AgentRef | undefined, b: AgentRef | undefined): boolean =>
  * and they all say theirs. Tasks that are yours don't count.
  */
 export function planAgentsQuiet(
-  plan: { readonly agent?: AgentRef; readonly projectId: string; readonly home?: string },
-  tasks: Iterable<{ readonly worktree?: string; readonly forYou?: boolean; readonly issue?: { readonly agent?: AgentRef } }>,
+  plan: { readonly agent?: AgentRef; readonly home?: string },
+  tasks: Iterable<SeenTask>,
   st: TaskAgentState,
 ): boolean {
   const home = homeAgent(plan, st);

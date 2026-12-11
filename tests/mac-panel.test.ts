@@ -59,7 +59,7 @@ describe('the right panel’s dock', () => {
 
   it('a saved start layout is made whole: every tab once, nothing unknown', () => {
     expect(normalizeLayout(undefined)).toEqual(DEFAULT_LAYOUT);
-    expect(normalizeLayout({ top: ['terminal', 'nope', 'terminal'], bottom: ['terminal', 'files'] })).toEqual({ top: ['terminal', 'changes', 'scratch', 'info', 'phone'], bottom: ['files', 'background'] });
+    expect(normalizeLayout({ top: ['terminal', 'nope', 'terminal'], bottom: ['terminal', 'files'] })).toEqual({ top: ['plan', 'terminal', 'changes', 'scratch', 'info', 'phone'], bottom: ['files', 'background'] });
   });
 
   it('views with the same tabs share one arrangement', () => {

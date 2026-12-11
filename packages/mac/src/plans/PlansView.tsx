@@ -37,6 +37,7 @@ export function PlansView() {
   const project = projectToShow(board, projects, view.kind === 'plans' ? view.projectId : undefined, prefs.project);
   const here = projects.find((x) => x.id === project);
   const plans = plansOf(state, project);
+  const unplaced = plansOf(state, undefined);
   const shared = useApp((s) => s.team.plans.some((x) => x.projectId === project));
 
   useEffect(() => {
@@ -54,8 +55,14 @@ export function PlansView() {
   }, [project]);
 
   if (!state.enabled) return <Empty icon="flag" title="Plans need the Beluga app" detail="Open the Beluga app to plan big work with your agent." />;
-  // No project yet: add one, or plan without one (BLG-37: Beluga makes the plan a folder of its own).
-  if (!here) return <NoProjects icon="flag" detail="Add a project to plan its work here, or start a plan with no project: Beluga makes it a new folder of its own." also={{ label: 'New Plan', onClick: () => openSheet({ kind: 'new_plan' }) }} />;
+  // No project yet: add one, or plan a new one (BLG-37: Beluga makes its folder).
+  if (!here)
+    return (
+      <>
+        <NoProjects icon="flag" detail="Add a project to plan its work here, or plan a new one: Beluga makes its folder." also={{ label: 'New Plan', onClick: () => openSheet({ kind: 'new_plan' }) }} />
+        <Unplaced plans={unplaced} />
+      </>
+    );
   return (
     <div className={p.list}>
       <div className={p.listBar}>
@@ -107,6 +114,7 @@ export function PlansView() {
             }
           />
         )}
+        <Unplaced plans={unplaced} />
         <SharedPlansList projectId={here.id} />
         {/* The same project's plans on your computers (BLG-785). */}
         <RemotePlans project={here.name} />
@@ -115,11 +123,26 @@ export function PlansView() {
   );
 }
 
+/** Plans with no project yet (opened from a chat in none, no task placed): on every project's page, or nothing would list them. */
+function Unplaced({ plans }: { plans: readonly Plan[] }) {
+  if (!plans.length) return null;
+  return (
+    <section aria-label="Plans with no project yet">
+      <h3 className={p.unplacedHead}>No project yet</h3>
+      <ul className={p.rows}>
+        {plans.map((plan) => (
+          <PlanRow key={plan.id} plan={plan} />
+        ))}
+      </ul>
+    </section>
+  );
+}
+
 function PlanRow({ plan }: { plan: Plan }) {
   const view = usePlanView(plan)!;
   const { open } = usePlanActions();
   const status = planStatus(view);
-  const next = nextWords(view.next);
+  const next = nextWords(view.next, plan);
   return (
     <li>
       <button type="button" className={p.row} onClick={() => open(plan.id)} aria-label={`${titleOf(plan)}, ${status.label}`}>

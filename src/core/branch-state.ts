@@ -57,7 +57,6 @@ export type BranchStepId =
   | 'pr_original'
   | 'pr_own'
   | 'merge'
-  | 'merge_base'
   | 'land'
   | 'land_on'
   | 'land_off'
@@ -114,12 +113,22 @@ export const worktreeTasks = <T extends { readonly status: string; readonly work
 /** "origin/main" → "main". */
 const short = (ref: string): string => ref.replace(/^(refs\/heads\/|refs\/remotes\/)?origin\//, '');
 
+/** The workflow name an Azure DevOps build policy's check carries (workspaces/azure.ts). */
+export const AZURE_PIPELINES = 'Azure Pipelines';
+
+/** Its pull requests go through the host's own API (cnb.cool, Azure DevOps), so gh isn't needed for them. */
+export function prsWithoutGh(project: { readonly cnb?: boolean; readonly azure?: boolean } | undefined): boolean {
+  return Boolean(project?.cnb || project?.azure);
+}
+
 /** Its project pushes to GitHub and the GitHub CLI isn't known to be missing: PRs are the way to merge. */
 export function onGitHub(state: Pick<DomainState, 'projects' | 'gh'>, ws: Pick<Workspace, 'projectId'>): boolean {
   const project = state.projects.find((p) => p.id === ws.projectId);
   const sync = project?.sync;
   // A Plastic project with no git remote merges into main here, then checks in to Plastic.
   if (project && onPlastic(project)) return false;
+  // On cnb.cool or Azure DevOps: its pull requests go through the host's API, so gh isn't needed.
+  if (prsWithoutGh(project)) return !sync || Boolean(sync.upstream);
   // github false: origin is elsewhere (GitLab, Bitbucket…), where gh can't open one.
   return state.gh !== false && project?.github !== false && (!sync || Boolean(sync.upstream));
 }
@@ -398,7 +407,9 @@ export function branchState(state: Pick<DomainState, 'projects' | 'gh' | 'prs' |
     }
     if (blocker === 'fix_checks') {
       // Nothing changed here since they ran: a flaky test may just need another go.
-      const rerun: BranchStep | false = failedRunIds(pr).length > 0 && { id: 'rerun_checks', label: 'Re-run Failed Checks', hint: `GitHub runs ${n}’s failed jobs again on the same commit: for a flaky test, nothing to fix` };
+      // An Azure DevOps build policy that failed is queued again the same way (Azure Pipelines, not Actions).
+      const azureBuild = runs.some((c) => checkFailed(c) && c.workflow === AZURE_PIPELINES);
+      const rerun: BranchStep | false = (failedRunIds(pr).length > 0 || azureBuild) && { id: 'rerun_checks', label: 'Re-run Failed Checks', hint: `${azureBuild ? 'Azure Pipelines' : 'GitHub'} runs ${n}’s failed ${azureBuild ? 'builds' : 'jobs'} again on the same commit: for a flaky test, nothing to fix` };
       const failed = runs.filter(checkFailed).map((c) => c.name);
       return at('checks_failing', 'Checks failed', 'error', `${n}’s checks failed on its latest commit${failed.length ? ` (${failed.slice(0, 3).join(', ')}${failed.length > 3 ? '…' : ''})` : ''}`, [fixChecks, rerun, openPr, admin]);
     }
@@ -450,18 +461,17 @@ export function branchState(state: Pick<DomainState, 'projects' | 'gh' | 'prs' |
   const ahead = st?.ahead ?? 0;
   const ship: BranchStep | false = !planned && (github
     ? { id: 'pr', label: 'Create PR', hint: `${changed ? 'Commits what’s left, pushes' : 'Pushes'} ${ws.branch} and opens a pull request into ${into}, titled from its commits` }
-    : { id: 'merge', label: `Merge into ${into}…`, hint: `Shows what would merge into ${into} on ${THIS_COMPUTER} and checks it first` });
+    : { id: 'merge', label: `Merge into ${into}…`, hint: `Its commits become one commit on ${into} on ${THIS_COMPUTER}: shows what would merge and checks it first` });
   // Create PR's other ways, under its chevron.
   const prWays: BranchStep[] =
     !planned && github
       ? [
-          { id: 'pr_claude', label: 'Create PR with Your Agent', hint: 'Your agent commits what belongs, then writes the title and description: what, why, how to test', claude: true },
-          { id: 'pr_custom', label: 'Create PR with Instructions…', hint: 'Tell your agent anything extra for this one (a draft, an issue to mention…)', claude: true },
+          // One agent way: the Mac opens its sheet (instructions optional), the phone runs it at once.
+          { id: 'pr_claude', label: 'Create PR with Your Agent…', hint: 'Your agent commits what belongs, then writes the title and description. Add anything extra for this one if you like', claude: true },
           { id: 'pr_draft', label: 'Create Draft PR', hint: `Like Create PR, as a draft: it can’t merge until it’s marked ready` },
           ...(project?.fork ? [{ id: 'pr_original' as const, label: `Create PR on ${originalName}`, hint: `Pushes ${ws.branch} to your fork and opens a pull request into ${originalName}’s ${project.fork.branch}, for its maintainers` }] : []),
-          // No pull request (BLG-1201): into main everywhere (GitHub, then the main folder), or on this computer only.
-          { id: 'merge_base', label: `Merge into ${into}…`, hint: `No pull request: ${changed ? 'commits what’s left, ' : ''}merges ${ws.branch} into ${into} on GitHub, then updates ${into} on ${THIS_COMPUTER}` },
-          { id: 'merge', label: `Merge into ${into} on This ${COMPUTER_WORD} Only…`, hint: `No pull request, nothing pushed: shows what would merge into ${into} in your main folder and checks it first. Push ${into} later from here` },
+          // No pull request: one merge, checked in the main folder first; Push main leads after it (BLG-1201, BLG-1234).
+          { id: 'merge', label: `Squash and Merge into ${into}…`, hint: `No pull request: its commits become one commit on ${into} in your main folder, checked first. Afterwards this button pushes ${into}` },
         ]
       : [];
   // The project's "When a plan is ready" (beluga.json planDone) picks the lead button; the other ways stay in its menu.

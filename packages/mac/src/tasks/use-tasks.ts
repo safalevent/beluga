@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useSyncExternalStore } from 'react';
+import { filedUnder } from '@beluga/core/plans/model.js';
 import { type BoardState, type Issue, type Stage, stagesOf } from '@beluga/core/board/model.js';
 import type { AppState, View } from '@beluga/core/store.js';
 import { findWorkspace } from '@beluga/ui/workspace-models.js';
@@ -53,7 +54,7 @@ export function projectOfView(state: AppState): string | undefined {
           : view.kind === 'tasks' || view.kind === 'plans' || view.kind === 'issues' || view.kind === 'gh_issue' || view.kind === 'pulls' || view.kind === 'actions' || view.kind === 'gh_run'
             ? view.projectId
             : view.kind === 'plan'
-              ? state.plans.plans.find((p) => p.id === view.id)?.projectId
+              ? state.plans.plans.filter((p) => p.id === view.id).map(filedUnder)[0]
               : view.kind === 'sentinel'
                 ? view.projectId
                 : view.kind === 'sentinel_page'

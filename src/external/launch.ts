@@ -22,6 +22,7 @@ import { sessionState } from './adapters/session-state.js';
 import { sessionPeers } from './adapters/session-peers.js';
 import { sessionWorkspace } from './adapters/session-workspace.js';
 import { REMOTE_FULL_WARNING } from '../shared/remote-full.js';
+import { subscribedModels } from '../shared/subscriptions.js';
 import { LIMITS } from './domain/limits.js';
 import { DISCOVERY_TOOLS } from './domain/tools.js';
 import { attachExternal, detachExternal } from './registry.js';
@@ -33,7 +34,7 @@ export function launchExternal(deps: { readonly session: Session; readonly log?:
     state: () => deps.session.store.getState(),
     loadHistory: (id) => deps.session.workspaces?.manager.loadHistory<LogItem>(id) ?? [],
     stepsFor: (channel, itemId) => deps.session.host.stepsFor(channel, itemId),
-    runtimes: async () => (await runtimeStatuses()).map((r) => ({ id: r.id, ready: r.state === 'ready', asksEachStep: asksEachStep(r.id), confined: confinesEachStep(r.id), models: (r.models.length ? r.models : r.id === CLAUDE ? deps.session.store.getState().models : []).map((m) => ({ value: m.value, label: m.label })) })),
+    runtimes: async () => (await runtimeStatuses()).map((r) => ({ id: r.id, ready: r.state === 'ready', asksEachStep: asksEachStep(r.id), confined: confinesEachStep(r.id), models: (subscribedModels(deps.session.store.getState(), {}, r.id) ?? (r.models.length ? r.models : r.id === CLAUDE ? deps.session.store.getState().models : [])).map((m) => ({ value: m.value, label: m.label })) })),
   });
   const chats = sessionControl(deps.session, { runCap: (id) => LIMITS[service.grants.list().find((g) => g.id === id)?.route ?? 'remote'].runs });
   const methods = sessionMethods(deps.session);

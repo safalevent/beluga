@@ -88,7 +88,7 @@ describe('a branch’s steps from the phone', () => {
     const mergePr = vi.fn(async () => ({ ok: false, reason: 'blocked', message: 'An approving review is required' }));
     const fixChecks = vi.fn();
     const s = {
-      store: { getState: () => ({ conflicts: {} }) },
+      store: { getState: () => ({ conflicts: {}, projects: [], log: [] }) },
       workspaces: { manager: { find: (id: string) => (id === 'w1' ? { id, name: 'auth', kind: 'worktree', branch: 'beluga/auth' } : undefined) }, archive },
       workbench: { mergePr, fixChecks },
     } as unknown as Session;

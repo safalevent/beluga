@@ -5,7 +5,9 @@ import { Alert } from '../../components/Alert.js';
 import { Icon } from '../../components/Icon.js';
 import { ProjectIcon } from '../../components/ProjectIcon.js';
 import { Button } from '../../components/ui.js';
+import { useFamilyNotice } from '../../dialogs/native/FamilyNotice.js';
 import { toast, useApi, useBeluga } from '../../lib/beluga.js';
+import { batchCalls } from '../../lib/thread-family.js';
 import { type Cleanup, REASON } from './usage-model.js';
 import s from './usage.module.css';
 
@@ -23,7 +25,9 @@ function useCleanUp(onDone: () => void): { busy: boolean; run: (items: readonly 
   const run = async (items: readonly Cleanup[]): Promise<void> => {
     setBusy(true);
     try {
+      const calls = batchCalls(client.store.getState(), items.flatMap((c) => c.ws?.id ?? []));
       for (const c of items) {
+        if (c.ws && !calls.includes(c.ws.id)) continue;
         if (c.ws) await api.workspaces.archive(c.ws.id);
         else await api.workspaces.cleanAgentWorktrees(c.project.id);
       }
@@ -43,6 +47,7 @@ function CleanupAlert({ items, state, onConfirm, onCancel }: { items: readonly C
   const go = items.filter((c) => !envOf(c));
   const frees = go.reduce((n, c) => n + c.disk, 0);
   const one = items.length === 1 ? items[0] : undefined;
+  const family = useFamilyNotice(go.flatMap((c) => c.ws?.id ?? []), 'archive');
   return (
     <Alert
       icon="archive"
@@ -70,7 +75,9 @@ function CleanupAlert({ items, state, onConfirm, onCancel }: { items: readonly C
       }}
       confirm={{ label: one ? (one.ws ? 'Archive' : 'Remove') : 'Clean Up', disabled: !go.length, onClick: () => onConfirm(go) }}
       onCancel={onCancel}
-    />
+    >
+      {family.box}
+    </Alert>
   );
 }
 

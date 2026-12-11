@@ -12,7 +12,6 @@ import { ProjectsLoading } from '../work/NoProjects.js';
 import { sameDeep } from '../lib/stable.js';
 import { EarningsCard } from './EarningsCard.js';
 import { ConversationPeek, DeleteArchivedAlert } from './overview/ConversationPeek.js';
-import type { ThreadChildren } from '@beluga/shared/threads.js';
 import { FilterBar } from './overview/FilterBar.js';
 import { ActiveRow, type ArchivedActions, ArchivedRow } from './overview/OverviewRows.js';
 import { DeleteManyAlert } from './overview/DeleteManyAlert.js';
@@ -127,26 +126,26 @@ export function OverviewView() {
     else if (item.plan) actions.run({ type: 'view', view: { kind: 'plan', id: item.plan.plan.id } });
     else actions.run({ type: 'open_ws', id: item.ws.id });
   };
-  const remove = (item: OverviewItem, children?: ThreadChildren): void => {
+  const remove = (item: OverviewItem, told: readonly string[]): void => {
     setDeleting(undefined);
     setPeek(undefined);
-    (children ? api.workspaces.remove(item.ws.id, { children }) : api.workspaces.remove(item.ws.id)).catch((err: unknown) => toast(client, `Couldn’t delete ${item.ws.name}: ${errorText(err)}`, 'error'));
+    api.workspaces.remove(item.ws.id, { told }).catch((err: unknown) => toast(client, `Couldn’t delete ${item.ws.name}: ${errorText(err)}`, 'error'));
   };
 
   /**
    * Delete the picked rows: asked all at once (Beluga does the disk work behind them), quietly,
    * then one message for the lot. What's still there afterwards failed: it stays picked, named.
    */
-  const removeMany = async (items: readonly OverviewItem[], children?: ThreadChildren): Promise<void> => {
+  const removeMany = async (items: readonly OverviewItem[], told: readonly string[]): Promise<void> => {
     setDeletingMany(undefined);
     setRemoving(true);
     try {
-      const calls = new Set(batchCalls(client.store.getState(), items.map((i) => i.ws.id), children));
+      const calls = new Set(batchCalls(client.store.getState(), items.map((i) => i.ws.id)));
       const why = new Map<string, string>();
       await Promise.all(
         items
           .filter((i) => calls.has(i.ws.id))
-          .map((i) => api.workspaces.remove(i.ws.id, { quiet: true, ...(children ? { children } : {}) }).catch((err: unknown) => void why.set(i.ws.id, errorText(err)))),
+          .map((i) => api.workspaces.remove(i.ws.id, { quiet: true, told }).catch((err: unknown) => void why.set(i.ws.id, errorText(err)))),
       );
       // Remove reports no result: what's still listed didn't go.
       const left = new Set(client.store.getState().projects.flatMap((p) => p.workspaces.map((w) => w.id)));
@@ -260,9 +259,9 @@ export function OverviewView() {
           </Button>
         </footer>
       ) : null}
-      {deleteManyItems.length ? <DeleteManyAlert items={deleteManyItems} onCancel={() => setDeletingMany(undefined)} onDelete={(children) => void removeMany(deleteManyItems, children)} /> : null}
+      {deleteManyItems.length ? <DeleteManyAlert items={deleteManyItems} onCancel={() => setDeletingMany(undefined)} onDelete={(told) => void removeMany(deleteManyItems, told)} /> : null}
       {peekItem ? <ConversationPeek item={peekItem} onClose={() => setPeek(undefined)} onRestore={() => act.restore(peekItem)} onDelete={() => act.remove(peekItem)} /> : null}
-      {deleteItem ? <DeleteArchivedAlert item={deleteItem} onCancel={() => setDeleting(undefined)} onDelete={(children) => remove(deleteItem, children)} /> : null}
+      {deleteItem ? <DeleteArchivedAlert item={deleteItem} onCancel={() => setDeleting(undefined)} onDelete={(told) => remove(deleteItem, told)} /> : null}
     </div>
   );
 }

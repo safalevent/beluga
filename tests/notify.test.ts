@@ -102,7 +102,7 @@ describe('detectNotices: runs', () => {
 
   it('ignores quiet errors you caused yourself', () => {
     const running = apply(base(), ev('me', 'me', 'started'));
-    for (const text of ['Interrupted by a newer message', 'Cancelled by owner', 'Stopped by owner.']) {
+    for (const text of ['Interrupted by a newer message', 'Cancelled by owner', 'Stopped by owner.', 'Stopped: its worktree was archived']) {
       expect(detectNotices(running, apply(running, ev('me', 'me', 'error', text)))).toEqual([]);
     }
   });
@@ -516,7 +516,7 @@ describe('plans: you hear from the plan, not each task', () => {
   };
   const plan = (over: Partial<Plan> = {}): Plan => ({
     id: 'pl1',
-    projectId: 'p1',
+    defaultProject: 'p1', perRepo: true,
     home: 'ws:home',
     status: 'active',
     body,

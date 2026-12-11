@@ -222,10 +222,14 @@ export async function dirtyFiles(dir: string): Promise<string[]> {
 }
 
 export type UpdateOutcome =
-  | { readonly kind: 'updated'; readonly branch: string; readonly upstream: string; readonly commits: number }
+  /** `carried`: uncommitted changes that were in the way, set aside and put back on top of the new commits. */
+  | { readonly kind: 'updated'; readonly branch: string; readonly upstream: string; readonly commits: number; readonly carried?: readonly string[] }
   | { readonly kind: 'up_to_date'; readonly branch: string; readonly upstream: string; readonly ahead: number }
-  /** Uncommitted changes the new commits touch: git won't fast-forward over them. */
-  | { readonly kind: 'dirty'; readonly branch: string; readonly upstream: string; readonly behind: number; readonly files: readonly string[] }
+  /**
+   * Uncommitted changes the new commits touch: git won't fast-forward over them. `clash`: they
+   * change the same lines (or add a file you have untracked), so carrying them over would conflict.
+   */
+  | { readonly kind: 'dirty'; readonly branch: string; readonly upstream: string; readonly behind: number; readonly files: readonly string[]; readonly clash?: boolean }
   /** Local commits not on the remote, and new ones there: a merge or rebase is needed. */
   | { readonly kind: 'diverged'; readonly branch: string; readonly upstream: string; readonly ahead: number; readonly behind: number }
   | { readonly kind: 'busy'; readonly operation: Operation }
@@ -243,12 +247,45 @@ export function filesInTheWay(message: string): string[] {
 
 const IN_THE_WAY = /would be overwritten|untracked working tree files would be|commit your changes or stash them/i;
 
+const nulList = (out: string | undefined): string[] => (out ?? '').split('\0').filter(Boolean);
+
+/**
+ * Would the main folder's uncommitted changes go back cleanly on top of `upstream`? Checked without
+ * touching the folder: the tracked changes as a stash commit (`stash create` stores nothing),
+ * merged in memory (`merge-tree`), and no untracked file the new commits add too. Any doubt
+ * (an older git without `merge-tree --write-tree`): no.
+ */
+export async function changesFitOn(repo: string, upstream: string): Promise<boolean> {
+  const [incoming, untracked, tracked] = await Promise.all([
+    tryGit(repo, ['diff', '--name-only', '-z', 'HEAD', upstream]).then(nulList),
+    tryGit(repo, ['ls-files', '--others', '--exclude-standard', '-z']).then(nulList),
+    tryGit(repo, ['stash', 'create']).then((s) => s?.trim()),
+  ]);
+  const arriving = new Set(incoming);
+  if (untracked.some((f) => arriving.has(f))) return false;
+  if (!tracked) return true;
+  return (await tryGit(repo, ['merge-tree', '--write-tree', '--no-messages', '--merge-base=HEAD', upstream, tracked])) !== undefined;
+}
+
 /**
  * Bring the default branch up to date with its upstream, fast-forward only: fetch, then (in the
  * main folder, when it's on that branch) `merge --ff-only`, else move the branch ref itself.
- * Anything that isn't a clean fast-forward comes back as an outcome to decide about.
+ * Anything that isn't a clean fast-forward comes back as an outcome to decide about. `carry`:
+ * uncommitted changes in the way that would go back without a conflict are set aside, and put
+ * back after the update (the same as Stash and Update, without asking, since nothing can clash).
  */
-export async function updateDefault(repo: string, base: string, opts: { fetch?: boolean } = {}): Promise<UpdateOutcome> {
+export async function updateDefault(repo: string, base: string, opts: { fetch?: boolean; carry?: boolean } = {}): Promise<UpdateOutcome> {
+  const outcome = await fastForwardDefault(repo, base, opts);
+  if (outcome.kind !== 'dirty' || !opts.carry) return outcome;
+  if (!(await changesFitOn(repo, outcome.upstream))) return { ...outcome, clash: true };
+  const carried = await stashAndUpdate(repo, base, { fetch: false });
+  if (carried.kind === 'updated' && carried.restored) return { kind: 'updated', branch: carried.branch, upstream: carried.upstream, commits: carried.commits, carried: outcome.files };
+  // Predicted clean, yet it wasn't: say so plainly (the stash, when kept, is named there).
+  if (!carried.restored) return { kind: 'failed', message: `putting your changes back after updating ${outcome.branch} conflicted in ${(carried.conflicts ?? []).join(', ')}. They’re safe in the stash “${carried.stash?.message}”.` };
+  return carried;
+}
+
+async function fastForwardDefault(repo: string, base: string, opts: { fetch?: boolean }): Promise<UpdateOutcome> {
   let line = await defaultBranch(repo, base);
   if (!line.upstream || !line.remote) return { kind: 'no_upstream', branch: line.branch };
   if (line.operation) return { kind: 'busy', operation: line.operation };
@@ -338,11 +375,11 @@ export type StashUpdateOutcome = UpdateOutcome & {
 };
 
 /** "Stash, update, and put them back": stash -u, fast-forward, apply. A conflicting apply keeps the stash. */
-export async function stashAndUpdate(repo: string, base: string): Promise<StashUpdateOutcome> {
+export async function stashAndUpdate(repo: string, base: string, opts: { fetch?: boolean } = {}): Promise<StashUpdateOutcome> {
   const line = await defaultBranch(repo, base);
   if (line.operation) return { kind: 'busy', operation: line.operation, restored: true };
   const stash = await stashPush(repo, `before updating ${line.branch}`);
-  const outcome = await updateDefault(repo, base);
+  const outcome = await fastForwardDefault(repo, base, opts);
   if (!stash) return { ...outcome, restored: true };
   const applied = await stashApply(repo, stash.sha);
   if (!applied.ok) return { ...outcome, restored: false, conflicts: applied.conflicts, stash };

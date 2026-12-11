@@ -83,7 +83,7 @@ function NewTaskForm({ boardId, projectId, status, stage, parent, close }: NewTa
   const choices = assigneeChoices(self, people);
   const [assignee, setAssignee] = useState('');
   const [start, setStart] = useState(false);
-  const agents = useAgentEntries();
+  const agents = useAgentEntries({ project });
   const runtimes = useApp((s) => s.runtimes);
   const [agent, setAgent] = useState(YOUR_AGENT);
   // Only you see it (BLG-501): words asking for it pick it, until you pick yourself.

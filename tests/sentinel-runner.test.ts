@@ -18,7 +18,7 @@ describe('Ask Claude, then Notify me', () => {
     expect(s.made).toEqual([{ kind: 'chat', projectId: 'api', name: expect.stringContaining('Morning brief') }]);
     // While it runs, the conversation's Claude is told it's a sentinel run (your own runs only).
     const told = s.sentinels.forRun(asked.channel, 'p-me')!;
-    expect(told.inRun).toBe(true);
+    expect(told).toMatchObject({ inRun: true, access: 'look' });
     expect(told.brief).toContain('This is a run of the sentinel “Morning brief”');
     expect(told.brief).toContain('<sentinel_trigger>\nYou pressed Run');
     expect(told.brief).toContain('label sentinel:morning-brief');

@@ -164,8 +164,8 @@ export class ClientStore {
     this.domain = next;
     this.shown = this.overlay(next);
     this.screen = reconcileScreen(prev, this.shown, this.screen);
-    // On a plan's page, what it shows follows the plan (its tasks' conversations come and go).
-    if (this.screen.view.kind === 'plan') this.tellAttention();
+    // What a plan's page shows follows the plan (its tasks' conversations come and go), and a chat's page its threads.
+    if (this.screen.view.kind === 'plan' || this.screen.view.kind === 'workspace') this.tellAttention();
     this.publish();
   }
 

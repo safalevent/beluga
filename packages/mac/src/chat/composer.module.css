@@ -44,6 +44,13 @@
 .input::placeholder {
   color: var(--text-3);
 }
+/* Empty, the box is one line tall: so are its words, ending in an ellipsis. */
+.input:placeholder-shown,
+.input:placeholder-shown::placeholder {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .askChip {
   display: inline-flex;
   align-self: flex-start;
@@ -454,6 +461,15 @@
 .splitMain {
   border-radius: 13px 0 0 13px;
 }
+/* The chat at its narrowest: the main action alone (⌥↩ is the other, said under the box). */
+@container composer (max-width: 310px) {
+  .split .splitAlt {
+    display: none;
+  }
+  .split .splitMain {
+    border-radius: 13px;
+  }
+}
 .splitAlt {
   position: relative;
   border-radius: 0 13px 13px 0;
@@ -603,6 +619,8 @@
   background: transparent;
 }
 .planLink {
+  flex: none;
+  white-space: nowrap;
   border: 0;
   background: none;
   padding: 0 2px;

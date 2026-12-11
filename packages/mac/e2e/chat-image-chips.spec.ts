@@ -47,14 +47,14 @@ test('an image at the very start: a hugging chip in the box, and still there in 
   await box.fill('');
   await box.focus();
   await pasteImage(box, 'Screenshot 2026-10-24 at 18.14.32@2x.png');
-  await expect(box).toHaveValue(/^\[\d+ …8\.14\.32@2x\] $/);
+  await expect(box).toHaveValue(/^\[\d+ …\u20608\u2060\.\u20601\u20604\u2060\.\u20603\u20602\u2060@\u20602\u2060x\] $/);
   // (The box puts its caret after the image once the image is in: type after that.)
   await page.waitForTimeout(300);
   await box.press('End');
   await box.pressSequentially('we have this visual problem connecting to phone. ');
-  await expect(box).toHaveValue(/^\[\d+ …8\.14\.32@2x\] we have this visual problem connecting to phone\. $/);
+  await expect(box).toHaveValue(/^\[\d+ …\u20608\u2060\.\u20601\u20604\u2060\.\u20603\u20602\u2060@\u20602\u2060x\] we have this visual problem connecting to phone\. $/);
   await pasteImage(box, 'image.png');
-  await expect(box).toHaveValue(/phone\. \[\d+ …[\w-]+\] $/);
+  await expect(box).toHaveValue(/phone\. \[\d+ …[\w\u2060-]+\] $/);
   await page.waitForTimeout(300);
   await box.press('End');
   await box.pressSequentially('I just realized');
@@ -117,5 +117,30 @@ test('a name too long for its chip loses its start, and reads left to right', as
     return { endShown: Math.abs(text.right - clip.right) < 2, startCut: text.left < clip.left - 2, dir: getComputedStyle(name).direction, text: name.textContent };
   });
   expect(cut).toEqual({ endShown: true, startCut: true, dir: 'ltr', text: '…8.14.32@2x' });
+  await box.fill('');
+});
+
+test('a chip at the end of a line stays whole: the line breaks before it, never inside it', async ({ page }) => {
+  await page.goto('/');
+  await sidebar(page).getByRole('button', { name: 'Group chat' }).click();
+  const box = composer(page);
+  await box.fill('');
+  await box.focus();
+  await pasteImage(box, 'Screenshot 2026-12-10 at 17.15.32@2x.png');
+  await expect(box).toHaveValue(/^\[\d+ …/);
+  const ref = (await box.inputValue()).trim();
+  const room = page.getByTestId('mention-highlighter').locator('[data-kind="image"] > span').first();
+  // Words before it, a character more each time, so the chip passes over the line's end.
+  let lines = 1;
+  for (let n = 0; n < 260; n += 2) {
+    await box.fill(`${'ab '.repeat(Math.floor(n / 3))}${'x'.repeat(n % 3)} ${ref} why is that?`);
+    const parts = await room.evaluate((el) => el.getClientRects().length);
+    expect(parts, `split with ${n} characters before it`).toBe(1);
+    lines = Math.max(lines, await box.evaluate((el) => Math.round(el.scrollHeight / 20)));
+  }
+  // It did reach the next line on the way.
+  expect(lines).toBeGreaterThan(1);
+  const at = (await box.boundingBox())!;
+  await page.screenshot({ path: path.join(SHOTS, '13-box-chip-line-end.png'), clip: { x: at.x - 16, y: at.y - 12, width: at.width + 32, height: at.height + 24 } });
   await box.fill('');
 });

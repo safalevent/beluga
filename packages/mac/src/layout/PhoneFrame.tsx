@@ -78,7 +78,7 @@ export function PhoneFrame() {
 
   useKeyboardRoom();
 
-  const shared = useMemo(() => ({ onPanelMin: noop, onCenterMin: noop, onPanelOpen: setPanelOpen, panelOpen, centerRoom: width }), [panelOpen, width]);
+  const shared = useMemo(() => ({ onPanelMin: noop, onCenterMin: noop, onPanelOpen: setPanelOpen, panelOpen, onPlanShowing: noop, planShowing: false, centerRoom: width }), [panelOpen, width]);
 
   return (
     <FrameContext.Provider value={shared}>

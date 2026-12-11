@@ -430,7 +430,7 @@ describe('the board, sentinel, dashboard and plan tools for an external agent', 
 
     it('plan_set_paused only pauses: only a person resumes', async () => {
       const plan = await activePlan();
-      const tool = methodTools(ALL_METHOD_ROWS, { projects: () => [], chats: () => [] } as never, { call: async () => undefined, projectsOf: () => ["api"] } as never, () => undefined).find((t) => t.name === 'plan_set_paused')!;
+      const tool = methodTools(ALL_METHOD_ROWS, { projects: () => [], chats: () => [] } as never, { call: async () => undefined, projectsOf: () => ["api"], family: () => [], chatsOf: () => [] } as never, () => undefined).find((t) => t.name === 'plan_set_paused')!;
       const grant = service.grants.create({ name: 'A', clientId: 'c', redirectHost: 'x', route: 'local', level: 'full', projects: 'all', expiresAt: Date.now() + 1000 }).grant;
       expect(tool.resolve({ plan: plan.id, paused: false }, grant)).toMatchObject({ denial: 'needs_person' });
       expect(tool.resolve({ plan: plan.id, paused: true }, grant)).toMatchObject({ inScope: true });
@@ -453,6 +453,20 @@ describe('the board, sentinel, dashboard and plan tools for an external agent', 
       const c = await connect();
       expect(await call(c, 'plan_get', { plan: theirs.id })).toMatchObject({ error: 'project_denied' });
       expect((await call(c, 'plan_list')).plans.map((p: { id: string }) => p.id)).toEqual([mine.id]);
+    });
+
+    it('a plan across projects is in reach only with every one of them granted, so a grant on one never reads another’s work', async () => {
+      const across = await plans.create({ goal: 'Both' });
+      const write = (project: string): unknown => plans.plans.writeDraft(across.id, { title: 'Both', goal: 'g', milestones: [{ title: 'One', criteria: ['c'], tasks: [{ title: 'A', project: 'api' }, { title: 'B', project }] }] }, me());
+      write('other');
+      const c = await connect();
+      expect(await call(c, 'plan_get', { plan: across.id })).toMatchObject({ error: 'project_denied' });
+      expect((await call(c, 'plan_list')).plans).toEqual([]);
+      write('api');
+      expect((await call(c, 'plan_list')).plans.map((p: { id: string }) => p.id)).toEqual([across.id]);
+      // Nor can it put work in a project it has no grant for.
+      expect(await call(c, 'plan_write', { plan: across.id, title: 'Both', goal: 'g', milestones: [{ title: 'One', criteria: ['c'], tasks: [{ title: 'B', project: 'other' }] }] })).toHaveProperty('error');
+      expect(plans.plans.need(across.id).draft?.milestones[0]?.tasks.map((t) => t.project)).toEqual(['api', 'api']);
     });
   });
 

@@ -197,6 +197,28 @@ jobs:
           merge-multiple: true
       - run: gh release upload "$TAG" artifacts/beluga-server-*.tar.gz artifacts/install.sh --clobber --repo "$GITHUB_REPOSITORY"
 
+  # The Homebrew tap (beluga-labs/homebrew-beluga) on this release: the cask (the Mac's dmg) and the
+  # formula (the server bundles), once both are on it. Needs HOMEBREW_TAP_TOKEN: a token that can
+  # push to the tap; without one this says so and does nothing.
+  homebrew-tap:
+    needs: server-publish
+    runs-on: ubuntu-latest
+    env:
+      TAG: ${{ github.event.release.tag_name || inputs.tag }}
+      GH_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Update the tap
+        run: |
+          if [ -z "$GH_TOKEN" ]; then
+            echo "::warning::No HOMEBREW_TAP_TOKEN secret: the Homebrew tap stays on its last version. Run node scripts/homebrew-tap.mjs --tag $TAG --push by hand."
+            exit 0
+          fi
+          node scripts/homebrew-tap.mjs --tag "$TAG" --push
+
   publish:
     needs: build
     runs-on: ubuntu-latest

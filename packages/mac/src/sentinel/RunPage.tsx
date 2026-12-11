@@ -68,7 +68,7 @@ function Run({ detail, summary }: { detail: RunDetail; summary: RunSummary | und
   const swipe = useSwipeBack(wrap, back);
   // Put away as its sentinel keeps chats (BLG-566): the report and outputs stay, the chat doesn't.
   const chat = run.putAway ? undefined : (run.channel ?? run.steps.find((x) => x.channel)?.channel);
-  const keptNote = run.chatDeleted ? 'You deleted its chat. The report and outputs stay here.' : run.putAway ? `Its chat was put away: ${sentinel ? `${sentinel.name} ${KEEP_CHATS_INFO[sentinel.keepChats ?? DEFAULT_KEEP_CHATS].keeps}` : 'its sentinel keeps fewer chats'}. The report and outputs stay here.` : undefined;
+  const keptNote = run.chatDeleted ? 'You deleted its chat. The report and outputs stay here.' : run.chatArchived ? 'Its chat has threads, so it was archived with them. Nothing was deleted.' : run.putAway ? `Its chat was put away: ${sentinel ? `${sentinel.name} ${KEEP_CHATS_INFO[sentinel.keepChats ?? DEFAULT_KEEP_CHATS].keeps}` : 'its sentinel keeps fewer chats'}. The report and outputs stay here.` : undefined;
   const waiting = run.state === 'needs-you';
   const ended = run.state !== 'queued' && run.state !== 'running' && !waiting;
   // Its own chats (a project or Your Mac chat), not its worktree's: what Delete Chat deletes.

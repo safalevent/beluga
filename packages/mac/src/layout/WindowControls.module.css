@@ -8,6 +8,9 @@
   width: var(--window-controls-w);
   /* As tall as the strip under them: the panel's tabs (--tab-h in styles/dock.css)… */
   height: 36px;
+  /* An open Radix menu or dialog sets pointer-events: none on <body> (sometimes it stays after one
+     closes): these would inherit it and take no clicks. The window's buttons always work. */
+  pointer-events: auto;
 }
 /* …or the toolbar, while the panel is closed. */
 :global(:root:has([data-panel='closed'])) .controls {

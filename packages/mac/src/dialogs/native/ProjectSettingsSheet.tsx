@@ -10,12 +10,14 @@ import { agentChoices, agentForChoice, choiceForAgent } from '@beluga/ui/agent-c
 import { agentEntries } from '../../chat/ModelPicker.js';
 import { Checkbox, Field, FormSheet, Popup, SourceTag, TextInput } from '../../components/FormSheet.js';
 import { agentName, useMyAgent } from '../../lib/agent-words.js';
+import { useRuntimesIn } from '../../components/agent-options.js';
 import { useApi, useApp } from '../../lib/beluga.js';
 import { thisComputer } from '../../lib/os-words.js';
 import type { NativeMenuProps } from './index.js';
 import { useNamingFields } from './ProjectNamingFields.js';
 import { useCopyField } from './ProjectCopyField.js';
 import { usePlanDoneField } from './ProjectPlanDoneField.js';
+import { useSubscriptionFields } from './ProjectSubscriptionFields.js';
 
 type Kind = 'setup' | 'run';
 type Source = NonNullable<ResolvedScripts['setup']>['source'];
@@ -32,7 +34,7 @@ const SOURCE: Record<Source, { label: string; tone: 'team' | 'mine' | 'guess'; d
 export type ProjectTab = 'general' | 'environment' | 'worktrees';
 
 const TABS: ReadonlyArray<{ value: ProjectTab; label: string; hint: string }> = [
-  { value: 'general', label: 'General', hint: 'Setup, Run, naming, new worktrees and its agent' },
+  { value: 'general', label: 'General', hint: 'Setup, Run, naming, new worktrees, its agent and subscriptions' },
   { value: 'environment', label: 'Environment', hint: 'Its variables and .env' },
   { value: 'worktrees', label: 'Worktrees', hint: 'How worktrees share env' },
 ];
@@ -54,8 +56,7 @@ export function ProjectSettings({ projectId, tab: first, close }: { projectId: s
   const project = useApp((st) => st.projects.find((p) => p.id === projectId));
   const autoSetup = useApp((st) => st.prefs.autoSetup);
   const projectAgents = useApp((st) => st.prefs.projectAgents);
-  const models = useApp((st) => st.models);
-  const runtimes = useApp((st) => st.runtimes);
+  const { runtimes, models } = useRuntimesIn({ project: projectId });
   const mine = useMyAgent();
   // Usage statistics (BLG-922): a project can be left out, whatever the level.
   const telemetry = useApp((st) => st.telemetry);
@@ -78,6 +79,7 @@ export function ProjectSettings({ projectId, tab: first, close }: { projectId: s
   const naming = useNamingFields(project, team);
   const copy = useCopyField(project, team);
   const planDone = usePlanDoneField(project);
+  const subscriptions = useSubscriptionFields(projectId);
   if (!project) return null;
 
   const saved = (kind: Kind): string => scripts[kind]?.command ?? '';
@@ -95,7 +97,7 @@ export function ProjectSettings({ projectId, tab: first, close }: { projectId: s
   };
   // Guessed values say so (once), so you check them.
   const hint = (kind: Kind, what: string) => (!edited(kind) && scripts[kind]?.source === 'detected' ? `${what} Guessed from the project: check it.` : !edited(kind) && scripts[kind]?.source === 'claude' ? `${what} Your agent worked it out from the project: check it.` : what);
-  const changed = edited('setup') || edited('run') || naming.changed || copy.changed || planDone.changed || team || auto !== autoSetup || agent !== agentNow || shares !== sharesNow;
+  const changed = edited('setup') || edited('run') || naming.changed || copy.changed || planDone.changed || subscriptions.changed || team || auto !== autoSetup || agent !== agentNow || shares !== sharesNow;
   // Only where there's something to leave out: a build that sends, at a level that sends.
   const offersShare = telemetry.available && Boolean(telemetry.level) && telemetry.level !== 'off';
 
@@ -109,6 +111,7 @@ export function ProjectSettings({ projectId, tab: first, close }: { projectId: s
     naming.save(team);
     copy.save(team);
     planDone.save();
+    subscriptions.save();
     if (auto !== autoSetup) void api.session.setPrefs({ autoSetup: auto });
     if (shares !== sharesNow) void api.telemetry.exclude(project.root, !shares);
     if (agent !== agentNow) {
@@ -163,6 +166,7 @@ export function ProjectSettings({ projectId, tab: first, close }: { projectId: s
       <Field label="Agent" htmlFor="project-agent" hint="Runs this project's new conversations and answers when friends write @you about it.">
         <Popup id="project-agent" value={agent} onChange={setAgent} options={[{ value: '~', label: `Same as yours (${agentName(mine)})`, icon: agentMark(mine) }, ...agentEntries(agentChoices(runtimes, models))]} />
       </Field>
+      {subscriptions.fields}
       {copy.fields}
       {planDone.fields}
       <Field label="">

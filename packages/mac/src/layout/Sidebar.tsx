@@ -1,6 +1,8 @@
+import { WorkspaceWithAgents } from './SubAgents.js';
 import { useEffect, useRef, useState } from 'react';
 import { overviewNews } from '@beluga/ui/workspace-models.js';
 import { macTabs } from '../lib/go.js';
+import { isPlanOwned } from '@beluga/core/plans/owner.js';
 import { newShares } from '@beluga/core/store.js';
 import { usageFor } from '@beluga/agent/usage.js';
 import { windowsOf } from '@beluga/ui/usage-cards.js';
@@ -18,13 +20,15 @@ import { ChatsMenu } from './ChatsMenu.js';
 import { Projects, ProjectsAddMenu } from './ProjectTree.js';
 import { SharedProjects } from './SharedProjects.js';
 import { useChatDrag } from './chat-drag.js';
-import { WorkspaceWithAgents } from './SubAgents.js';
-import { threadNesting } from '../threads/threads-model.js';
+import { rowHolders } from '@beluga/core/threads/holder.js';
+import { WorkspaceRow } from './workspace-row.js';
 import { ChatSelectionCount, SidebarChatSelection } from './chat-selection-view.js';
 import { UnreadSection } from './UnreadSection.js';
 import { CategorySections } from './CategorySections.js';
 import { SnoozeCustomSheet } from './row-triage-actions.js';
 import { Row, Section } from './sidebar-parts.js';
+import { PlanRow } from './plan-row.js';
+import { projectPlans } from './attention-model.js';
 import { SidebarSearch } from './SidebarSearch.js';
 import { ActivityRow } from '../claude-code/Live.js';
 import { FriendsSection, GroupsSection } from '../network/NetworkSidebar.js';
@@ -97,24 +101,25 @@ export function Sidebar() {
   // A chat's row picked up: what's carried, and the chat that would take it.
   const chatDrag = useChatDrag();
   // Only what the sidebar itself shows: drawn again when that changes, not on every streamed event (KLD-48).
-  const { tabs, liveChats, view, badges, categories } = useApp((state) => {
+  const { tabs, liveChats, chatPlans, view, badges, categories } = useApp((state) => {
     const news = overviewNews(state);
     const fresh = newShares(state);
+    const chats = state.projects.find((p) => !p.root);
     const badges: Partial<Record<string, { count: number; urgent?: boolean }>> = {
       files: { count: fresh },
       overview: { count: state.view.kind === 'overview' ? 0 : news.count, urgent: news.urgent },
     };
     return {
       tabs: macTabs(state),
-      liveChats: state.projects.find((p) => !p.root)?.workspaces.filter((w) => !w.archived) ?? [],
+      // A plan opened in a chat is that chat's row (as under a project). A thread has no row of its own here: it sits under its chat's row, which stands for it.
+      liveChats: chats?.workspaces.filter((w) => !w.archived && !isPlanOwned(state, w.id) && !rowHolders(state).has(w.id)) ?? [],
+      chatPlans: chats ? projectPlans(state, chats) : [],
       view: state.view,
       badges,
       categories: state.prefs.chatCategories,
     };
   }, sameDeep);
   const later = useLater();
-  // A child thread sits under its parent's row (SubAgents.tsx); put off till later, it is in Later.
-  const { nested } = useApp(threadNesting);
   const overview = tabs.find((t) => t.kind === 'overview');
   const files = tabs.find((t) => t.kind === 'files');
   return (
@@ -179,12 +184,14 @@ export function Sidebar() {
                 </>
               }
             >
-              {liveChats.filter((w) => !nested.has(w.id) && notLater(later, w)).map((w) => (
-                <WorkspaceWithAgents key={w.id} ws={w} indent={0} threadsOnly />
+              {chatPlans.map((plan) => <PlanRow key={plan.id} plan={plan} indent={0} />)}
+              {/* A chat's threads and sub-agents fold under it, as in a project. */}
+              {liveChats.filter((w) => notLater(later, w)).map((w) => (
+                <WorkspaceWithAgents key={w.id} ws={w} indent={0} />
               ))}
               {/* Put off till later (Remind Me Later): folded at the bottom. */}
               <LaterRows list={laterOf(later, liveChats)} indent={0} foldKey="later:chats" />
-              {liveChats.length ? null : <Row className={s.hintRow} icon={<Icon name="plus" size={13} />} label="Talk to your agent about anything" onClick={() => actions.run({ type: 'new_chat', projectId: 'chats' })} />}
+              {liveChats.length || chatPlans.length ? null : <Row className={s.hintRow} icon={<Icon name="plus" size={13} />} label="Talk to your agent about anything" onClick={() => actions.run({ type: 'new_chat', projectId: 'chats' })} />}
             </Section>
           </>
         )}

@@ -46,6 +46,7 @@ function setup(over: Partial<ThreadServiceDeps> = {}, chats = new Map<string, Wo
     newWorktree: async (_p, name, o) => add(`t${++n}`, { name, thread: o.thread }),
     newChat: async (_p, title, o) => add(`t${++n}`, { name: title, kind: 'chat', thread: o.thread }),
     setAgent: () => undefined,
+    followPick: () => undefined,
     setEffort: () => undefined,
     ask: (_prompt, channel, id) => void asks.push({ channel, id }),
     stopRun: (channel) => void stops.push(channel),
@@ -275,6 +276,7 @@ function real() {
   };
   let n = 0;
   const session = {
+    subscriptions: { followPick: () => undefined },
     store,
     selfId: ME,
     host,
@@ -283,6 +285,7 @@ function real() {
       setThread: manager.setThread,
       refresh: async () => undefined,
       isLeaving: () => false,
+      goWith: async () => false,
       ensureLoaded: () => undefined,
       newWorktree: async (_p: string, name: string, o: { thread: Workspace['thread'] }) => add(`t${++n}`, { name, thread: o.thread }),
       newChat: async () => undefined,

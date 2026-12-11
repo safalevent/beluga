@@ -44,7 +44,7 @@ describe('the file and terminal tools', () => {
     audit = new AuditFile({ file: auditFile });
     const reads = { projects: () => [{ id: 'p1', name: 'api' }, { id: 'p2', name: 'web' }], chats: () => [chat('c1', 'p1'), chat('c2', 'p2')] } as unknown as ChatRead;
     const folders: Record<string, string> = { p1: root, c1: root, p2: other, c2: other };
-    tools = fileTools(reads, { folder: (where) => (folders[where] ? { root: folders[where]!, more: [] } : undefined), terminal: () => ({ write: (d: string) => void typed.push(d), backlog: () => 'output' }) }, { call: called, channelOfRequest: () => undefined, projectsOf: () => undefined, dashboardExists: () => false, changedPlan: () => false, postAs: () => undefined, personName: (id: string) => id });
+    tools = fileTools(reads, { folder: (where) => (folders[where] ? { root: folders[where]!, more: [] } : undefined), terminal: () => ({ write: (d: string) => void typed.push(d), backlog: () => 'output' }) }, { call: called, family: () => [], familyOfProject: () => [], chatsOf: () => [], channelOfRequest: () => undefined, projectsOf: () => undefined, dashboardExists: () => false, changedPlan: () => false, postAs: () => undefined, personName: (id: string) => id });
   });
   afterEach(() => rmSync(dir, { recursive: true, force: true }));
 

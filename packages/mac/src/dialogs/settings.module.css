@@ -527,3 +527,7 @@
     max-width: 100%;
   }
 }
+/* Each provider's subscriptions, in one box. */
+.provider + .provider {
+  border-top: 0.5px solid var(--hairline);
+}

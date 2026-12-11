@@ -1,3 +1,4 @@
+import { rowHolders } from '@beluga/core/threads/holder.js';
 import type { Project } from '@beluga/workspaces/types.js';
 import { Icon } from '../components/Icon.js';
 import { useActions } from '../lib/actions.js';
@@ -13,7 +14,8 @@ import o from './other-worktrees.module.css';
 /**
  * A project's worktrees made outside Beluga, listed after Beluga's own as ordinary rows: each
  * with its name and, quietly, where it is; most recently active first. With many, the most
- * recent few show, then "Show N more". Cleaning them up is on the Worktrees page.
+ * recent few show, then "Show N more". One in a chat's own folder is that chat's, so it isn't here.
+ * Cleaning them up is on the Worktrees page.
  */
 export function OutsideWorktrees({ p, indent }: { p: Project; indent: number }) {
   const actions = useActions();
@@ -23,7 +25,8 @@ export function OutsideWorktrees({ p, indent }: { p: Project; indent: number }) 
   const expanded = useUi((u) => u.collapsed.includes(key));
   // Sub-agents' own worktrees aren't yours: they show as the agent (see SubAgents.tsx). Ones put off till later are under Later.
   const later = useLater();
-  const list = outsideOf(p).filter((w) => !isAgentWorktree(w) && notLater(later, w));
+  const holders = useApp(rowHolders);
+  const list = outsideOf(p).filter((w) => !isAgentWorktree(w) && !holders.has(w.id) && notLater(later, w));
   const activity = useOtherActivity(
     p.id,
     list.map((w) => w.id),

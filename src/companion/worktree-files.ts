@@ -5,6 +5,7 @@ import { isUtf8 } from 'node:buffer';
 import { isSecretPath } from '../core/shares.js';
 import { outputKind } from '../core/claude-code/outputs.js';
 import { redactSecrets } from '../shared/steps.js';
+import { windowsFileName } from '../shared/os-path.js';
 import { FILE_PAGE, type FilePageView, type FileEntryView, type FolderView, type FoundView, MAX_COMPANION_FRAME } from './protocol.js';
 import type { RefTable } from './files.js';
 import { YOUR_COMPUTER } from '../shared/assistant.js';
@@ -58,7 +59,7 @@ export function cleanRel(rel: string): string[] {
   if (cleaned.startsWith('/') || path.isAbsolute(cleaned) || /^[a-zA-Z]:/.test(cleaned)) throw new FileGateError('Only files inside the worktree can be opened');
   const parts = cleaned.split('/').filter((p) => p && p !== '.');
   if (parts.includes('..')) throw new FileGateError('Only files inside the worktree can be opened');
-  if (parts.some((p) => HIDDEN.has(p.toLowerCase()))) throw new FileGateError('Git’s own files aren’t shown');
+  if (parts.some((p) => HIDDEN.has(windowsFileName(p).toLowerCase()))) throw new FileGateError('Git’s own files aren’t shown');
   if (parts.length && isSecretPath(parts.join('/'))) throw new FileGateError(`That file is secret: it never leaves ${YOUR_COMPUTER}`);
   return parts;
 }

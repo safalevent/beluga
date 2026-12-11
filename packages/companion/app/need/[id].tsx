@@ -1,14 +1,15 @@
 import { router, useLocalSearchParams } from 'expo-router';
 import { openOnMac } from '../../lib/mac';
 import { KeyboardLift } from '../../components/KeyboardLift';
-import { Infinity as Always, EyeOff, MessageSquare, Monitor, Shield, Workflow } from 'lucide-react-native';
+import { Infinity as Always, CircleSlash, EyeOff, MessageSquare, Monitor, Shield, Workflow } from 'lucide-react-native';
 import { useState } from 'react';
 import { Platform, ScrollView, TextInput, View } from 'react-native';
 import { chatHref, convHref } from '../../components/Conv';
-import { answer, NeedButtons, NeedFace, plainOf, sendOwn } from '../../components/Needs';
+import { answer, NeedButtons, NeedFace, plainOf, sendOwn, skipAllOf } from '../../components/Needs';
 import { Sheet } from '../../components/Sheet';
 import { Card, Hairline, Press, Row, T } from '../../components/ui';
 import { useAllNeeds, useView, useComputerWords } from '../../lib/hooks';
+import { calls } from '../../lib/link/calls';
 import type { HomeView } from '../../lib/link/protocol';
 import { store } from '../../lib/store';
 import { color } from '../../lib/theme';
@@ -27,7 +28,10 @@ export default function Need() {
   const on = n ? store.needOn(n.id) : undefined;
   const opens = n?.topic && (!on || n.topic.startsWith('conv:')) ? n.topic : undefined;
   const [visible, setVisible] = useState(true);
-  const [words, setWords] = useState('');
+  // What you type on this question: the words you gave before, until you change them (not ones with images: a new answer replaces them).
+  const [typed, setTyped] = useState<{ readonly on: string; readonly text: string }>();
+  const words = n && typed?.on === n.title ? typed.text : n && !n.images ? (n.given ?? '') : '';
+  const setWords = (text: string) => n && setTyped({ on: n.title, text });
   const close = (then?: () => void) => {
     setVisible(false);
     setTimeout(() => {
@@ -41,6 +45,7 @@ export default function Need() {
     close();
   };
   const always = n ? plainOf(n) : undefined;
+  const skipAll = n ? skipAllOf(n) : undefined;
   return (
     <KeyboardLift>
       <Sheet visible={visible} onDismiss={() => close()} maxHeight={0.9}>
@@ -63,6 +68,7 @@ export default function Need() {
                 />
               ) : null}
               {on ? null : <Row first={!always && !opens} Icon={Monitor} tone="plain" label={`Open on ${w.your}`} onPress={() => (void openOnMac(n.topic ? { topic: n.topic } : { need: n.id }), close())} chevron={false} />}
+              {skipAll ? <Row Icon={CircleSlash} tone="plain" label={skipAll.label} sub="Your agent goes on with its best judgment" onPress={() => (void store.answer(n, calls.action(n, skipAll), `${skipAll.label} · ${n.title}`), close())} chevron={false} /> : null}
               <Row Icon={EyeOff} tone="plain" label="Dismiss" sub={`Off your lists, here and on ${w.your}, without answering`} onPress={() => (store.dismiss(n), close())} chevron={false} />
             </Card>
             {n.answer?.text ? (

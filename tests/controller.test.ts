@@ -182,6 +182,15 @@ describe('WorkspaceController', () => {
     expect(sh(ws.path, 'branch', '--show-current').trim()).toBe('beluga/login-redirect');
   });
 
+  it('asks the namer to follow the project’s worktree name rule (BLG-1230)', async () => {
+    const app = store.getState().projects.find((p) => p.root)!;
+    store.dispatch({ type: 'prefs', prefs: { worktreeNameRule: 'everywhere', projectNaming: { [app.name]: { worktreeName: 'feat first' } } } });
+    const rules: Array<string | undefined> = [];
+    await ctl.startWorktree(projectId(), 'add dark mode', async (_p, rule) => (rules.push(rule), 'feat-dark-mode'));
+    expect(rules).toEqual(['feat first']);
+    expect(store.getState().projects.find((p) => p.root)!.workspaces.find((w) => w.kind === 'worktree')).toMatchObject({ branch: 'beluga/feat-dark-mode' });
+  });
+
   it('keeps the quick name when naming fails', async () => {
     await ctl.startWorktree(projectId(), 'add dark mode', () => Promise.reject(new Error('offline')));
     const ws = store.getState().projects.find((p) => p.root)!.workspaces.find((w) => w.kind === 'worktree')!;

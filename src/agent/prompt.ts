@@ -395,16 +395,26 @@ export function buildAgentScratchNote(dir: string): string {
 
 /**
  * For runs in a project's main folder: questions only. A request to change anything moves the
- * conversation to a new worktree (continue_in_worktree) instead of being refused or attempted.
+ * conversation to a new worktree (continue_in_worktree) instead of being refused or attempted. With
+ * the thread tools, a thread does the change and this chat stays where it is, unless the person wants it moved.
  * With the board (BLG-626), its tasks are made and changed right here: they aren't files in the folder.
  */
-export function buildAskOnlyAppend(project: string, canMove: boolean, board = false): string {
+export function buildAskOnlyAppend(project: string, canMove: boolean, board = false, threads = false): string {
   return [
     '',
     `IMPORTANT: You're in the main folder of ${project}. It's read-only: you can read files, run read-only`,
     'commands and answer questions, but you must not change anything here: no edits or new files, no git',
     'commits, merges, resets, checkouts or pushes, no installs or builds that write. Beluga blocks those anyway.',
-    canMove
+    canMove && threads
+      ? [
+          'When the request asks for ANY change (edit, fix, implement, add, refactor, write tests, commit, run something',
+          'that writes), do not refuse and do not try it here. Start a thread for it with mcp__beluga_threads__thread_start',
+          '(where=worktree). This chat stays open, and the result of the thread comes back to it.',
+          'Call mcp__beluga__continue_in_worktree only when the user wants this conversation itself to move to a worktree.',
+          'Give it `task`: the request restated as a complete, self-contained instruction. Then end your turn with one short line.',
+          'Questions (explain, find, review, compare) you answer here as usual.',
+        ].join('\n')
+      : canMove
       ? [
           'When the request asks for ANY change (edit, fix, implement, add, refactor, write tests, commit, run something',
           'that writes), do not refuse and do not try it here: call mcp__beluga__continue_in_worktree right away, as your',
@@ -438,6 +448,26 @@ export function summarizeTool(name: string, input: Record<string, unknown>, cwd?
   // Show paths relative to the shared folder: "Read src/app.ts", not the full home path.
   const text = (cwd ? underPart(cwd, raw) : undefined) ?? raw;
   return text ? `${short} ${text.length > 80 ? `${text.slice(0, 77)}...` : text}` : short;
+}
+
+/**
+ * How a run with the thread tools changes a project that is not its own folder: through a thread,
+ * which Beluga shows, archives and restores with this chat. `worktree`: the run is in a worktree, so
+ * its own task stays there. `readOnly`: a read-only thread, which cannot start a worktree.
+ */
+export function buildThreadsAppend(opts: { readonly worktree?: boolean; readonly readOnly?: boolean } = {}): string {
+  if (opts.readOnly) return '';
+  return [
+    '',
+    'Threads: to change files in a project, start a thread with mcp__beluga_threads__thread_start. Beluga makes a git worktree',
+    'and a branch in that project, and another agent does the task there.',
+    ...(opts.worktree ? ['You are in a git worktree. Do the task of this chat here. Use a thread to change other projects, and for parallel work.'] : []),
+    '- Set `project` to the name of the project. A thread can work in each project that Beluga knows, not only in the project of this chat.',
+    '- Do not run `git worktree add` by hand, and do not clone a project to change it. Beluga does not follow the work there.',
+    '- When Beluga does not know the project, ask the user to add it to Beluga.',
+    '- A thread belongs to this chat. The user sees it under this chat in the sidebar, and in the Threads panel of this chat.',
+    '- When the user archives, restores or deletes this chat, Beluga does the same to its threads.',
+  ].join('\n');
 }
 
 /** How a run with send_to_chat uses it. It only reaches runs that have the tool. */

@@ -1063,7 +1063,7 @@ export class Board {
   }
 
   /**
-   * Tasks whose plan moved here, made ready by prepareMoved: put on their repo's board (over the
+   * Tasks whose plan moved here, made ready by prepareMoved: put on their board (over the
    * record of an earlier move away, moving back), their proof files written, the board's next
    * number past every key they keep.
    */
@@ -1072,8 +1072,9 @@ export class Board {
     for (const old of this.issues.filter((i) => ids.has(i.id) && i.movedTo)) this.remove(old.id);
     let projects = { ...this.projects };
     for (const i of issues) {
-      const board = projects[i.projectId] ?? this.projectFor(i.projectId);
-      projects = { ...projects, [i.projectId]: i.key.startsWith(`${board.prefix}-`) ? { ...board, next: Math.max(board.next, i.number + 1) } : board };
+      const on = boardOf(i);
+      const board = this.covering(projects[on] ?? this.projectFor(on), on, i.projectId);
+      projects = { ...projects, [on]: i.key.startsWith(`${board.prefix}-`) ? { ...board, next: Math.max(board.next, i.number + 1) } : board };
     }
     this.meta(projects);
     for (const i of issues) {

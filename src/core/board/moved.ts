@@ -43,8 +43,9 @@ export interface MovedTasks {
 }
 
 export interface MoveTarget {
-  /** The project here it runs in, and its board's prefix and next number. */
-  readonly projectId: string;
+  /** The project here a task runs in, the board they all go on, and that board's prefix and next number. */
+  readonly projectOf: (issue: Issue) => string;
+  readonly board: string;
   readonly prefix: string;
   readonly next: number;
   /** The computer it came from, in words. */
@@ -80,7 +81,8 @@ export function prepareMoved(board: BoardState, issues: readonly Issue[], target
       id: ids.get(i.id)!,
       key,
       number,
-      projectId: target.projectId,
+      projectId: target.projectOf(i),
+      ...(target.board !== target.projectOf(i) ? { board: target.board } : {}),
       status,
       ...(parent ? { parent } : {}),
       blockedBy: i.blockedBy.flatMap((b) => map(b) ?? []),

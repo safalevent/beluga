@@ -1,6 +1,6 @@
 import { type Criterion, criteria, criterionLine } from '../board/criteria.js';
 import { type BoardState, STATUS_INFO, filterIssues } from '../board/model.js';
-import { AUTONOMY_INFO, type Plan, type PlanBody, type ReviewFinding, TESTS_AT_INFO, diffBodies, planAutonomy, milestoneDeps, shownBody } from './model.js';
+import { AUTONOMY_INFO, type Plan, type PlanBody, type ReviewFinding, TESTS_AT_INFO, diffBodies, planAutonomy, planPlaces, planProjects, milestoneDeps, shownBody } from './model.js';
 import { coherenceWarnings } from './coherence.js';
 import { milestoneTimeFacts, planTimeLine, taskTimeFacts } from './times.js';
 import { type MilestoneView, type PlanView, type TaskView, agentTasks, overlaps } from './progress.js';
@@ -169,24 +169,32 @@ export interface PlanProject {
   readonly root: string;
 }
 
-/** Your other projects (BLG-1183): a plan's task can run in one of them; the planner reads them where it must. */
-function otherProjects(plan: Plan, projects: readonly PlanProject[]): string {
-  const others = projects.filter((p) => p.id !== plan.projectId && p.root).slice(0, 40);
-  if (!others.length) return '';
+/** Where a plan's tasks run: the project of this conversation (the default one), the user's others, and their folders to read. */
+function whereTasksRun(plan: Plan, projects: readonly PlanProject[], canMake: boolean): string {
+  const here = projects.find((p) => p.id === plan.defaultProject);
+  const others = projects.filter((p) => p !== here).slice(0, 40);
+  if (!others.length && !canMake && here) return '';
   return [
     '',
-    'A plan can span several of the user\'s projects (one API, one app…). A task that runs in another project names it in `project`',
-    '(by name): its worktree is made there. Leave `project` out for this project. Use another project only when the work is really there;',
-    'read its main folder first (read-only: never change files there). The user\'s other projects:',
-    ...others.map((p) => `- ${p.name}: ${p.root}`),
+    'Each task runs in one project of the user, named in its `project` (by name): its worktree is made there. A plan can span several',
+    '(one API, one app…). The user can\'t approve the plan while a task has no project.',
+    here
+      ? `This conversation is in the project ${here.name} (${here.root}): a task that names no project runs there. Name another one only when the work is really there.`
+      : 'This conversation is in no project: work out from the goal which project each task belongs in, and name it. Ask the user when you can\'t tell.',
+    'Read a project\'s main folder before you plan work in it (only read there: never change its files).',
+    ...(others.length ? [here ? 'The user\'s other projects:' : 'The user\'s projects:', ...others.map((p) => `- ${p.name}: ${p.root}`)] : ['The user has no projects yet.']),
+    ...(canMake ? ['When the goal is a brand new project that none of these is for, plan_new_project makes its folder: only then.'] : []),
   ].join('\n');
 }
 
-export function planningBrief(plan: Plan, board: BoardState, style: string, projects: readonly PlanProject[] = []): string {
-  const existing = filterIssues(board, { repos: [plan.projectId], scope: 'all' })
+/** `canMake`: plan_new_project is among its tools. */
+export function planningBrief(plan: Plan, board: BoardState, style: string, projects: readonly PlanProject[] = [], canMake = false): string {
+  const places = planPlaces(plan);
+  const existing = filterIssues(board, { repos: places, scope: 'all' })
     .filter((i) => i.status !== 'canceled' && i.plan?.id !== plan.id)
     .slice(0, 30)
     .map((i) => `- ${i.key} · ${STATUS_INFO[i.status].label} · ${i.title}`);
+  const placed = places.flatMap((id) => projects.find((p) => p.id === id)?.name ?? []).join(', ') || 'this project';
   const body = shownBody(plan);
   return [
     '',
@@ -209,8 +217,8 @@ export function planningBrief(plan: Plan, board: BoardState, style: string, proj
     'This conversation\'s own board task, if it has one, is kept in step with the plan\'s goal and decisions by Beluga: don\'t copy them there by hand.',
     decisionLines(body).length ? `\nThe plan's decisions so far (keep every task in line with the ones in force):\n${decisionLines(body).join('\n')}` : '',
     style.trim() ? `\nThe user's planning style (follow it):\n<planning_style>\n${style.replace(/<\/?planning_style>/gi, '').trim()}\n</planning_style>` : '',
-    otherProjects(plan, projects),
-    existing.length ? `\nTasks already on this project's board (don't duplicate them; a plan task can say it builds on one in its context):\n${existing.join('\n')}` : '',
+    whereTasksRun(plan, projects, canMake),
+    existing.length ? `\nTasks already on the board of ${placed} (don't duplicate them; a plan task can say it builds on one in its context):\n${existing.join('\n')}` : '',
     '</beluga_plan_mode>',
   ]
     .filter((l) => l !== undefined)
@@ -252,7 +260,7 @@ export function headBrief(view: PlanView): string {
     '- plan_pause: pause the whole plan (nothing new starts) or resume it, when the user asks.',
     '- plan_gate: record a milestone\'s check yourself (when the user asks you to check it), pass or fail with notes per criterion.',
     `  Check for real: read the tasks\' briefs, handoffs and proof, and their diffs (git diff ${plan.branch ?? 'main'}...branch).`,
-    plan.branch ? `- The plan's work collects on ${plan.branch}: tasks start from it, a passed milestone's branches merge into it, and it reaches main as one pull request at the end (no PR per task or milestone).` : '',
+    plan.branch ? `- The plan's work collects on ${plan.branch}: tasks start from it, a passed milestone's branches merge into it, and it reaches main as one pull request at the end${planProjects(plan).length > 1 ? ' in each repo it works in (the branch has the same name in every one)' : ''} (no PR per task or milestone).` : '',
     '- plan_update: change the plan (new tasks to fix what failed, a re-cut). The user approves changes',
     '  unless the plan runs on autopilot.',
     `Tests: ${TESTS_AT_INFO[plan.testsAt].hint.toLowerCase()}. Don't ask a task to run the full suite.`,
@@ -275,9 +283,10 @@ export function headBrief(view: PlanView): string {
 /**
  * A plan as plan_get shows it: milestones, tasks with ids and states, and what changed if a draft
  * waits; with when each thing happened (UTC, and how long ago from `now`), so a stuck task reads
- * differently from one that just started and two read-backs can be put in order.
+ * differently from one that just started and two read-backs can be put in order. `projects`: the
+ * user's, to name where each task runs.
  */
-export function describePlan(view: PlanView, now = Date.now()): string {
+export function describePlan(view: PlanView, now = Date.now(), projects: readonly PlanProject[] = []): string {
   const plan = view.plan;
   const body = shownBody(plan);
   if (!body) return 'The plan is empty.';
@@ -309,6 +318,7 @@ export function describePlan(view: PlanView, now = Date.now()): string {
         t.blockedBy.length ? `waits on ${t.blockedBy.join(', ')}` : undefined,
         t.parent ? `sub-task of ${t.parent}` : undefined,
         t.assignee === 'me' ? 'for the user' : undefined,
+        t.project ? (projects.some((p) => p.id === t.project) ? `runs in ${projects.find((p) => p.id === t.project)!.name}` : undefined) : 'no project to run in yet',
         tv?.step ? `now: ${tv.step}` : undefined,
       ].filter(Boolean);
       lines.push(`- [${t.id}] ${t.title}${facts.length ? ` (${facts.join(' · ')})` : ''}`);
@@ -633,7 +643,7 @@ export function milestoneNextPrompt(view: PlanView, m: MilestoneView, next: read
 const agentTasksLeft = (m: MilestoneView): readonly TaskView[] => agentTasks(m).filter((t) => !FINISHED_WORDS.has(t.state));
 
 /** A milestone worktree's instructions on every run (the first prompt has the briefs): where its tasks stand, and how to work. */
-/** A milestone's worktree in another project, as its agent and its checker are told it (BLG-1184). */
+/** A milestone's worktree in another repo than its agent's own, as its agent and its checker are told it (BLG-1184). */
 export interface AlongPlace {
   readonly project: string;
   readonly path: string;
@@ -727,4 +737,33 @@ export function sizeWords(body: PlanBody | undefined): string {
   const m = body?.milestones.length ?? 0;
   const t = body?.milestones.reduce((n, x) => n + x.tasks.length, 0) ?? 0;
   return `${m} ${m === 1 ? 'milestone' : 'milestones'}, ${t} ${t === 1 ? 'task' : 'tasks'}`;
+}
+
+/** chatPlans: a chat that is no plan home. Its agent can open a plan of the chat's own (plan_open). */
+export function chatPlanBrief(earlier: number): string {
+  return [
+    '',
+    '<beluga_chat_plans>',
+    'This chat can have its own plan in Beluga Plans. A plan has milestones and tasks. Each task runs in one project of the user, in its own worktree.',
+    'When the user asks to turn this conversation into a plan, or to open a new plan, call plan_open. Do not call it for other requests.',
+    'After plan_open, end your turn. Beluga then starts a new turn in this chat with the plan tools. In that turn, you write the plan.',
+    earlier ? `This chat has ${earlier} earlier ${earlier === 1 ? 'plan' : 'plans'} (closed or done). plan_get shows them. You cannot change them.` : '',
+    '</beluga_chat_plans>',
+  ]
+    .filter(Boolean)
+    .join('\n');
+}
+
+/** chatPlans: the turn after plan_open, in the same chat. */
+export const WRITE_CHAT_PLAN_PROMPT = [
+  'You opened a new plan in this chat with plan_open. The plan is an empty draft.',
+  'Write the plan now with plan_write. Use what the user and you said in this conversation: the goal, the decisions and the open questions.',
+  'Read the code that the plan changes before you write it. Give each task the project that it runs in. Ask the user only what you cannot find out.',
+].join('\n');
+
+/** chatPlans: what plan_get shows in a chat whose plans are all closed or done (read-only). */
+export function earlierPlansText(views: readonly PlanView[], projects: readonly PlanProject[] = []): string {
+  if (!views.length) return 'This chat has no plan yet. plan_open starts one.';
+  const list = views.map((v, i) => `${i + 1}. ${shownBody(v.plan)?.title || 'New plan'} (${v.plan.closedAt ? 'closed' : v.plan.status})`);
+  return [`This chat has no current plan. Its earlier plans (newest first, read-only): plan_open starts a new one.`, ...list, '', `The newest one, in full:`, '', describePlan(views[0]!, Date.now(), projects)].join('\n');
 }

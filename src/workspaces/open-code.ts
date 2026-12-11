@@ -19,6 +19,17 @@ export function editorCommand(file: string, line?: number, find: (name: string) 
   return undefined;
 }
 
+/**
+ * How to spawn an editor found on disk. Windows installs Cursor and VS Code as `cursor.cmd` and
+ * `code.cmd`, which Node only starts through cmd (without a shell it throws EINVAL). Through cmd each
+ * argument goes in double quotes, so a folder with a space stays one argument (a Windows path can't
+ * hold a `"`).
+ */
+export function editorSpawn(editor: { cmd: string; args: string[] }, platform: NodeJS.Platform = process.platform): { cmd: string; args: string[]; shell: boolean } {
+  if (platform !== 'win32' || !/\.(cmd|bat)$/i.test(editor.cmd)) return { ...editor, shell: false };
+  return { cmd: `"${editor.cmd}"`, args: editor.args.map((a) => (a.startsWith('-') ? a : `"${a}"`)), shell: true };
+}
+
 /** `file` in `root`, as a full path: never outside it. */
 export async function fileIn(root: string, file: string): Promise<string> {
   const base = await realpath(root);
@@ -35,7 +46,12 @@ export async function openCode(root: string, file: string, line: number | undefi
   const full = await fileIn(root, file);
   const editor = editorCommand(full, line);
   if (!editor) return fallback(full);
-  const child = spawn(editor.cmd, editor.args, { cwd: root, detached: true, stdio: 'ignore' });
-  child.on('error', () => fallback(full));
-  child.unref();
+  const how = editorSpawn(editor);
+  try {
+    const child = spawn(how.cmd, how.args, { cwd: root, detached: !how.shell, stdio: 'ignore', shell: how.shell, windowsHide: true });
+    child.on('error', () => fallback(full));
+    child.unref();
+  } catch {
+    fallback(full);
+  }
 }

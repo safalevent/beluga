@@ -7,17 +7,22 @@ import {
   CHAT_MIN,
   DEFAULT_PLAN_LAYOUT,
   FOLDED,
+  FRAME_MARGIN,
   GATE,
   MILESTONE,
   PLAN_GAPS,
+  READABLE,
   TASK_CARD,
   TASK_CARD_MAX,
   TASK_COMPACT,
+  acrossShown,
   arrowHead,
   between,
   chatOpen,
   clampChatWidth,
   easeOut,
+  firstFraming,
+  framing,
   gateHeight,
   glidable,
   isFolded,
@@ -281,6 +286,87 @@ describe('the plan graph’s geometry', () => {
     expect(isFolded(withFold(opened, 'p', 'n', true), 'p', 'm', true)).toBe(false);
     expect(readFolds({ p: { m: false, n: 'yes' }, q: 3, r: {} })).toEqual({ p: { m: false } });
     expect(readFolds(null)).toEqual({});
+  });
+});
+
+describe('how the canvas opens', () => {
+  // Groundwork and Ship side by side, Build it under them: the demo's draft, as the canvas lays it out.
+  const places = new Map([
+    ['ground', { x: 133, y: 0, width: 340, height: 400 }],
+    ['ship', { x: 529, y: 0, width: 340, height: 400 }],
+    ['build', { x: 0, y: 488, width: 608, height: 392 }],
+  ]);
+  const all = ['ground', 'build', 'ship'];
+  const page = { width: 812, height: 761 };
+  const ask = { places, all, open: [] as string[], waiting: [] as string[] };
+  /** Where a milestone lands in the box. */
+  const at = (v: { x: number; y: number; zoom: number }, id: string) => {
+    const b = places.get(id)!;
+    return { left: v.x + b.x * v.zoom, right: v.x + (b.x + b.width) * v.zoom, top: v.y + b.y * v.zoom, bottom: v.y + (b.y + b.height) * v.zoom };
+  };
+
+  it('shows the whole plan when it reads, as large as fits', () => {
+    const v = firstFraming(page, ask)!;
+    expect(v.zoom).toBeCloseTo((761 - FRAME_MARGIN.top - FRAME_MARGIN.side) / 880);
+    expect(at(v, 'ground').top).toBeCloseTo(FRAME_MARGIN.top);
+    expect(at(v, 'build').bottom).toBeLessThanOrEqual(761);
+  });
+
+  it('never opens a short box under the readable zoom: as wide as the plan, from its first milestone', () => {
+    const v = firstFraming({ width: 811, height: 367 }, ask)!;
+    expect(v.zoom).toBeGreaterThanOrEqual(READABLE);
+    expect(at(v, 'ground').top).toBeCloseTo(FRAME_MARGIN.top);
+    expect(at(v, 'build').left).toBeGreaterThanOrEqual(FRAME_MARGIN.side - 1);
+    expect(at(v, 'ship').right).toBeLessThanOrEqual(811 - FRAME_MARGIN.side + 1);
+  });
+
+  it('a narrow box: a row that reads across fills it, else the one milestone, from its left edge', () => {
+    const row = firstFraming({ width: 472, height: 700 }, ask)!;
+    expect(row.zoom).toBeGreaterThanOrEqual(READABLE);
+    expect(at(row, 'ground').left).toBeCloseTo(FRAME_MARGIN.side);
+    expect(at(row, 'ship').right).toBeCloseTo(472 - FRAME_MARGIN.side);
+    const one = firstFraming({ width: 320, height: 700 }, ask)!;
+    expect(one.zoom).toBeGreaterThanOrEqual(READABLE);
+    expect(at(one, 'ground').left).toBeCloseTo(FRAME_MARGIN.side);
+    const slim = firstFraming({ width: 200, height: 700 }, ask)!;
+    expect(slim.zoom).toBe(READABLE);
+    expect(at(slim, 'ground').left).toBeCloseTo(FRAME_MARGIN.side);
+  });
+
+  it('starts at what waits for you, else at the milestones at work', () => {
+    const box = { width: 620, height: 330 };
+    const waiting = firstFraming(box, { ...ask, open: ['ground', 'ship'], waiting: ['ship'] })!;
+    expect(at(waiting, 'ship').top).toBeCloseTo(FRAME_MARGIN.top);
+    expect(at(waiting, 'ship').left).toBeGreaterThanOrEqual(0);
+    expect(at(waiting, 'ship').right).toBeLessThanOrEqual(620);
+    const build = firstFraming(box, { ...ask, open: ['build'] })!;
+    expect(at(build, 'build').top).toBeCloseTo(FRAME_MARGIN.top);
+    for (const v of [waiting, build]) expect(v.zoom).toBeGreaterThanOrEqual(READABLE);
+  });
+
+  it('for any box, reads, and never past its own size', () => {
+    for (let width = 160; width <= 1400; width += 62)
+      for (let height = 120; height <= 900; height += 78)
+        for (const open of [[], ['ground', 'ship'], ['build']]) {
+          const v = firstFraming({ width, height }, { ...ask, open })!;
+          expect(v.zoom).toBeGreaterThanOrEqual(READABLE);
+          expect(v.zoom).toBeLessThanOrEqual(1);
+        }
+  });
+
+  it('knows when a plan that grew is cut off at a side', () => {
+    const boxes = [...places.values()];
+    const v = firstFraming(page, ask)!;
+    expect(acrossShown(page, v, boxes)).toBe(true);
+    expect(acrossShown(page, v, [...boxes, { x: 925, y: 0, width: 340, height: 400 }])).toBe(false);
+    expect(acrossShown({ width: 400, height: 761 }, v, boxes)).toBe(false);
+  });
+
+  it('Fit to View still shows everything, however small', () => {
+    const v = framing({ width: 811, height: 367 }, [...places.values()])!;
+    expect(v.zoom).toBeLessThan(READABLE);
+    expect(at(v, 'build').bottom).toBeLessThanOrEqual(367);
+    expect(framing({ width: 811, height: 367 }, [])).toBeUndefined();
   });
 });
 

@@ -48,6 +48,20 @@ export interface CallView {
   readonly reach?: 'calling' | 'ringing';
 }
 
+/**
+ * How a call's lines may connect (BLG-1232, `calls.ice`): TURN servers with short-lived credentials
+ * when the relay is there (a line goes through it only when a direct path fails), none when not.
+ */
+export interface IceView {
+  readonly iceServers: readonly { readonly urls: readonly string[]; readonly username?: string; readonly credential?: string }[];
+  /** When the credentials stop working (ms); the window asks again before then. */
+  readonly expiresAt?: number;
+  /** A TURN relay is in `iceServers`. */
+  readonly relay: boolean;
+  /** Cloudflare WARP is on on this computer (it can keep a direct path from working). */
+  readonly vpn?: 'warp';
+}
+
 /** The calls in your conversations, by conversation id (`dm:…` / `group:…`). */
 export type CallsView = Readonly<Record<string, CallView>>;
 

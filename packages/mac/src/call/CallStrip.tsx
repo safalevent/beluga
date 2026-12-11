@@ -11,6 +11,7 @@ import { CallAvatar } from './CallAvatar.js';
 import { useCallEngine, useCallLive, useCallUnreachable, useConversationCall, useSecond } from './use-call.js';
 import { osName, systemSettingsName } from '../lib/os-words.js';
 import { keyPlatform } from '../lib/shortcuts-model.js';
+import { lineWords } from './ice.js';
 import c from './call.module.css';
 
 /** "bob", "bob and mia", "bob, mia and 2 more". */
@@ -20,14 +21,6 @@ export function namesOf(people: readonly Pick<CallPersonView, 'name'>[]): string
   if (names.length === 2) return `${names[0]} and ${names[1]}`;
   if (names.length === 3) return `${names[0]}, ${names[1]} and ${names[2]}`;
   return `${names[0]}, ${names[1]} and ${names.length - 2} more`;
-}
-
-/** A line's quality in words for a tooltip ("24 ms", "connecting…"). */
-function lineWords(line: { state: string; rtt?: number } | undefined): string {
-  if (!line) return 'connecting…';
-  if (line.state === 'failed') return 'can’t reach them right now';
-  if (line.state === 'connecting') return 'connecting…';
-  return line.rtt !== undefined ? `${line.rtt} ms away` : 'connected';
 }
 
 function People({ call }: { call: CallView }) {

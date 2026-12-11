@@ -1,5 +1,6 @@
 import path from 'node:path';
 import { type McpServerStatus, type Options, query } from '@anthropic-ai/claude-agent-sdk';
+import type { SignInEnv } from '../types.js';
 import type { McpServerRow, McpSignIn } from '../../../shared/mcp.js';
 import type { AppReadResult, AppToolResult } from '../../../shared/mcp-apps.js';
 import { type ControlChannel, sdkMcpCall } from '../../../mcp-apps/adapters/sdk-mcp-call.js';
@@ -7,6 +8,7 @@ import type { CatalogTool } from '../../../mcp-apps/ports/tool-catalog.js';
 import { KeptSessions } from './kept-sessions.js';
 import { type OwnerMcpEntry, ownerMcpEntries } from './owner-mcp.js';
 import { claudeExecutable } from '../../claude-code.js';
+import { onSignIn } from '../routing-env.js';
 
 /** How long Claude Code gets to say how each server is (a local one may take a while to start). */
 const SETTLE_MS = 12_000;
@@ -39,12 +41,14 @@ export type OpenMcpSession = (cwd: string, servers: NonNullable<Options['mcpServ
 export const MCP_APPS_HOST_ENV: Readonly<Record<string, string>> = { CLAUDE_CODE_MCP_APPS_HOST: '1' };
 
 /** A Claude Code session that takes no prompt: only asked about its MCP servers (and an app's calls and reads). */
-export function claudeMcpSession(claudePath?: string): OpenMcpSession {
+export function claudeMcpSession(claudePath?: string, signInEnv?: SignInEnv): OpenMcpSession {
   return (cwd, mcpServers, env) => {
     const idle = (async function* () {
       await new Promise(() => undefined);
     })() as AsyncIterable<never>;
-    return query({ prompt: idle, options: { cwd, settingSources: [], mcpServers, env: { ...(env ?? process.env), ...MCP_APPS_HOST_ENV }, ...claudeExecutable(claudePath) } }) as unknown as McpSession;
+    const its = signInEnv?.();
+    const whole = env ?? process.env;
+    return query({ prompt: idle, options: { cwd, settingSources: [], mcpServers, env: { ...(its ? onSignIn('claude', whole, its) : whole), ...MCP_APPS_HOST_ENV }, ...claudeExecutable(claudePath) } }) as unknown as McpSession;
   };
 }
 

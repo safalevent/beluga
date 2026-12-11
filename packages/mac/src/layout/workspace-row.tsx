@@ -3,6 +3,7 @@ import type { Workspace } from '@beluga/workspaces/types.js';
 import { findWorkspace, stateOf } from '@beluga/ui/workspace-models.js';
 import { type SharedWithPerson, sharedWithWords, worktreeSharedWith } from '@beluga/ui/worktree-share.js';
 import { notOnPr, notOnPrLabel } from '@beluga/core/branch-state.js';
+import { heldIn, rowHolders } from '@beluga/core/threads/holder.js';
 import { Icon, type IconName } from '../components/Icon.js';
 import { ActionsContext, type ActionItem } from '../components/SpecMenu.js';
 import { cx } from '../components/ui.js';
@@ -29,9 +30,6 @@ import { outsideLocation } from './outside-model.js';
 import { useChatSelection } from './chat-selection-view.js';
 import { isAgentWorktree } from '../claude-code/subagents-model.js';
 import { HarnessMark } from '../threads/HarnessMark.js';
-import { FamilyEnd, FamilyMark } from '../threads/FamilyRow.js';
-import { threadFamilyRow } from '../threads/threads-model.js';
-import { useNow } from '../chat/Items.js';
 import { useWorkspaceColor } from './row-color-view.js';
 import s from './Sidebar.module.css';
 import o from './other-worktrees.module.css';
@@ -93,15 +91,15 @@ const ARCHIVING: Record<NonNullable<AppState['archiving'][string]>, string> = {
   removing: 'Archiving: removing the folder',
 };
 
-/** A row's sub-agents and child threads, folded under it or not (SubAgents.tsx): the arrow in its gutter turns them. */
+/** A row's sub-agents, folded under it or not (SubAgents.tsx): the arrow in its gutter turns them. */
 export interface WorkspaceFold {
   readonly open: boolean;
   readonly count: number;
   readonly running: number;
-  /** What it holds, for the arrow's name: "sub-agents", "threads". */
-  readonly noun: string;
   /** "2 sub-agents · 1 running". */
   readonly summary: string;
+  /** The threads that have a row under it while it's open: opening one selects that row, not this one. */
+  readonly shows?: readonly string[];
   readonly toggle: () => void;
 }
 
@@ -109,16 +107,19 @@ export interface WorkspaceFold {
  * A chat or worktree in the sidebar. What it waits on sits at the row's right edge: a hand
  * when it needs you (the row faintly tinted), a count and a bold name when Claude finished or
  * someone wrote while you were elsewhere, Claude's pulse while it works; otherwise its git state.
+ * Its threads have no row of their own elsewhere: what they need shows here, and it's the selected row while
+ * you're in one, unless that thread's row is open under it.
  * `extras`: what a list of conversations (the categories, Unread) adds to it; it stays this row.
  */
-export const WorkspaceRow = memo(function WorkspaceRow({ ws, indent, fold, inFamily, extras }: { ws: Workspace; indent: number; fold?: WorkspaceFold; inFamily?: boolean; extras?: RowExtras }) {
+export const WorkspaceRow = memo(function WorkspaceRow({ ws, indent, fold, extras }: { ws: Workspace; indent: number; fold?: WorkspaceFold; extras?: RowExtras }) {
   const actions = useActions();
   const { client } = useBeluga();
   const row = useWorkspaceRowActions(ws);
   // Only what the row shows: another conversation streaming doesn't draw it again (KLD-48).
-  const { selected, st, signal, where, archiving, gap, scheduled } = useApp(
+  const { selected, threads, st, signal, where, archiving, gap, scheduled } = useApp(
     (state) => ({
-      selected: state.view.kind === 'workspace' && state.view.id === ws.id,
+      selected: state.view.kind === 'workspace' && (state.view.id === ws.id || (rowHolders(state).get(state.view.id) === ws.id && !(fold?.open && fold.shows?.includes(state.view.id)))),
+      threads: heldIn(state, ws.id).filter((id) => findWorkspace(state.projects, id)?.thread).length,
       st: stateOf(state, ws, 0),
       signal: workspaceSignal(state, ws),
       // Made outside Beluga: where it is, quietly after its name (the full path in the tooltip).
@@ -132,15 +133,12 @@ export const WorkspaceRow = memo(function WorkspaceRow({ ws, indent, fold, inFam
     }),
     sameDeep,
   );
-  // A child thread in its parent's fold: the row a native sub-agent has too (threads/FamilyRow.tsx).
-  const family = useApp((state) => (inFamily && ws.thread ? threadFamilyRow(state, ws) : undefined), sameDeep);
-  const now = useNow(family?.state === 'running');
   // Shared with someone (a friend, or someone from your room): a small green dot on its icon says so.
   const shared = useApp((state) => (ws.kind === 'main' ? [] : worktreeSharedWith(state, ws.id)), sameDeep);
   // A task taking turns in the main folder (BLG-1068) has a branch of its own, like a worktree.
   const icon: IconName = ws.kind === 'chat' && !ws.turn ? 'chat' : ws.kind === 'main' ? 'folder' : 'branch';
   const mark = <HarnessMark ws={ws} />;
-  const kindIcon = family ? <FamilyMark row={family} /> : <SharedIcon icon={icon} people={shared} />;
+  const kindIcon = <SharedIcon icon={icon} people={shared} />;
   // Being made: its page opens here (the core has nothing to open yet), with nothing to do on it until it's there.
   if (ws.pending) {
     return (
@@ -188,7 +186,7 @@ export const WorkspaceRow = memo(function WorkspaceRow({ ws, indent, fold, inFam
               <button
                 type="button"
                 className={s.agentFold}
-                aria-label={fold.open ? `Fold the ${fold.noun} of ${ws.name}` : `Show the ${fold.noun} of ${ws.name}`}
+                aria-label={fold.open ? `Fold the sub-agents of ${ws.name}` : `Show the sub-agents of ${ws.name}`}
                 title={fold.open ? `Fold away ${fold.summary}` : `Show ${fold.summary}`}
                 onClick={(e) => (e.stopPropagation(), fold.toggle())}
               >
@@ -214,7 +212,7 @@ export const WorkspaceRow = memo(function WorkspaceRow({ ws, indent, fold, inFam
             {where ? <span className={o.where}>{where.folder}</span> : null}
           </>,
         )}
-        detail={`${extras ? `${extras.where} › ` : ''}${archiving ? `${ws.name}: ${ARCHIVING[archiving]}` : `${ws.name}: ${signal.tip || st.label}${fold ? ` · ${fold.summary}` : ''}${where ? `\n${where.path}` : ''}`}`}
+        detail={`${extras ? `${extras.where} › ` : ''}${archiving ? `${ws.name}: ${ARCHIVING[archiving]}` : `${ws.name}: ${signal.tip || st.label}${fold ? ` · ${fold.summary}` : ''}${threads ? ` · ${threads} thread${threads === 1 ? '' : 's'}` : ''}${where ? `\n${where.path}` : ''}`}`}
         onClick={(event) => {
           if (row.pick(event)) return;
           if (extras) extras.open();
@@ -247,15 +245,9 @@ export const WorkspaceRow = memo(function WorkspaceRow({ ws, indent, fold, inFam
                 </span>
               ) : null}
               {extras?.trailing}
-              {family ? (
-                <FamilyEnd row={family} now={now} />
-              ) : (
-                <>
-                  {scheduled ? <ScheduledMark count={scheduled.count} paused={scheduled.paused} /> : null}
-                  <SignalMark signal={signal} fallback={gap ? null : quiet} working={ws.kind === 'worktree' ? 'worktree' : 'claude'} />
-                  {mark}
-                </>
-              )}
+              {scheduled ? <ScheduledMark count={scheduled.count} paused={scheduled.paused} /> : null}
+              <SignalMark signal={signal} fallback={gap ? null : quiet} working={ws.kind === 'worktree' ? 'worktree' : 'claude'} />
+              {mark}
             </>
           )
         }

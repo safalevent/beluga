@@ -2,7 +2,7 @@ import { baseName } from '@beluga/shared/os-path.js';
 import { Fragment, memo, useEffect, useMemo, useRef } from 'react';
 import type { Project } from '@beluga/workspaces/types.js';
 import { worktreeOrigin } from '@beluga/workspaces/origin.js';
-import { isPlanOwned, planConversations, planOfPlace } from '@beluga/core/plans/owner.js';
+import { isPlanOwned, planConversations, planOfPlace, planShelf } from '@beluga/core/plans/owner.js';
 import type { UiAction } from '@beluga/ui/workspace-models.js';
 import { setOverviewView } from '../views/overview/use-overview-prefs.js';
 import { Icon } from '../components/Icon.js';
@@ -29,7 +29,7 @@ import { type Entry, type Place, type Target, keyOfEntry, stepOf, useArrange, us
 import { OutsideWorktrees } from './OtherWorktrees.js';
 import { ProjectAgents, WorkspaceWithAgents, useAgentOrigins, useCcSessions } from './SubAgents.js';
 import { hasRowsInside } from './project-rows.js';
-import { threadNesting } from '../threads/threads-model.js';
+import { rowHolders } from '@beluga/core/threads/holder.js';
 import { type Tally, groupTally, groupWorking, projectPlans, projectTally, projectWorking, tallyTip } from './attention-model.js';
 import { TallyMark } from './signal-marks.js';
 import { Row } from './sidebar-parts.js';
@@ -118,7 +118,7 @@ function useProjectFold(projectId: string): { folded: boolean; toggle: (all: boo
   const folded = !open && !peeked;
   const projects = useApp((st) => st.projects);
   const view = useApp((st) => st.view);
-  const planHere = useApp(({ view: v, plans }) => v.kind === 'plan' && plans.plans.some((x) => x.id === v.id && x.projectId === projectId));
+  const planHere = useApp(({ view: v, plans }) => v.kind === 'plan' && plans.plans.some((x) => x.id === v.id && planShelf(x) === projectId));
   const project = projects.find((x) => x.id === projectId);
   const setOpen = (on: boolean, ids = [projectId]): void => {
     const rest = getPrefs().openProjects.filter((k) => !ids.includes(k));
@@ -171,7 +171,9 @@ const ProjectBlock = memo(function ProjectBlock({ p, depth, entries, arrange }: 
     return { unread: unread ?? 0, needs: needs ?? 0, working: working === 1 };
   }, [tallyKey]);
   const fold = useProjectFold(p.id);
-  const here = view.kind === 'workspace' ? view.id : undefined;
+  // A chat's threads (and the worktrees in its folder) have no row: in one, you're at the chat's.
+  const holders = useApp(rowHolders);
+  const here = view.kind === 'workspace' ? (holders.get(view.id) ?? view.id) : undefined;
   const onHome = view.kind === 'project' && view.id === p.id;
   const hide = useHide();
   const iconItems = useIconItems(p);
@@ -179,7 +181,7 @@ const ProjectBlock = memo(function ProjectBlock({ p, depth, entries, arrange }: 
   const color = useProjectColor(p.root ? p.id : undefined);
   const colorItems: ActionItem[] = p.root ? [projectColorItem(p.id, color)] : [];
   const insideTip = tallyTip(inside);
-  const live = p.workspaces.filter((w) => !w.archived);
+  const live = p.workspaces.filter((w) => !w.archived && !holders.has(w.id));
   // Not the main checkout (work happens in worktrees); questions asked in its folder stay, as chats.
   // A plan is one row: its conversation and its tasks' worktrees stay off the tree (they're reached
   // from the plan). A finished plan's conversation shows only while you're in it.
@@ -188,10 +190,8 @@ const ProjectBlock = memo(function ProjectBlock({ p, depth, entries, arrange }: 
   // A plan you asked to show its tasks' chats: they sit under its row (its home is the plan's page).
   const showTasks = usePrefs().planTaskChats;
   const taskChats = (planId: string) => (showTasks.includes(planId) ? live.filter((w) => !planHomes.has(`ws:${w.id}`) && planConversations(state, planId).includes(w.id)) : []);
-  // A child thread sits under its parent's row (SubAgents.tsx), not here.
-  const { nested } = useApp(threadNesting);
-  const mine = live.filter((w) => w.kind !== 'main' && worktreeOrigin(w) === 'beluga' && !isPlanOwned(state, w.id) && (!planHomes.has(`ws:${w.id}`) || w.id === here) && !nested.has(w.id) && notLater(putOff, w));
-  // Put off till later (Remind Me Later): folded at the bottom, back in place once it reminds you. A child thread too: back under its parent then.
+  const mine = live.filter((w) => w.kind !== 'main' && worktreeOrigin(w) === 'beluga' && !isPlanOwned(state, w.id) && (!planHomes.has(`ws:${w.id}`) || w.id === here) && notLater(putOff, w));
+  // Put off till later (Remind Me Later): folded at the bottom, back in place once it reminds you.
   const later = laterOf(putOff, live.filter((w) => w.kind !== 'main' && !isPlanOwned(state, w.id) && !planHomes.has(`ws:${w.id}`)));
   const inPlan = planOfPlace(plansState, board, view);
   // You're in this project: on its home page, in one of its worktrees or chats, or in one of its plans.
@@ -224,7 +224,7 @@ const ProjectBlock = memo(function ProjectBlock({ p, depth, entries, arrange }: 
   const origins = useAgentOrigins();
   const remote = useRemoteSources();
   const elsewhere = useMemo(() => remoteWorkIn(p.name, remote).length > 0, [p.name, remote]);
-  const foldable = useMemo(() => plans.length > 0 || elsewhere || hasRowsInside(p, sessions, origins), [plans.length, elsewhere, p, sessions, origins]);
+  const foldable = useApp((st) => plans.length > 0 || elsewhere || hasRowsInside(st, p, sessions, origins));
   return (
     <div data-chats-folded={fold.folded || undefined}>
       <SpecContext menu={{ kind: 'project', id: p.id }} extra={extra} hide={ownWay}>

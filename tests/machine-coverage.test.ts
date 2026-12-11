@@ -58,6 +58,8 @@ describe('the table of what your app may do on a computer', () => {
         'external.localToken',
         'external.setEnabled',
         'external.setRoute',
+        // Your subscriptions are their computer's own, and not even their names reach yours.
+        ...METHODS.filter((m) => m.startsWith('subscriptions.')),
         'session.quit',
         'daemon.stop',
       ].sort(),

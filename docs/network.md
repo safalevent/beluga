@@ -536,11 +536,32 @@ conversation, and it's the same chat.
   `~/.beluga/missed-calls.json` for a month, so it's still there when you open Beluga again).
 - **Media goes Mac to Mac.** The window makes the call with WebRTC (packages/mac/src/call): Opus
   voice with echo cancellation and noise suppression to everyone in it (a mesh), DTLS-SRTP
-  encrypted. Public STUN only finds each Mac's address; there's no TURN yet, so two networks that
-  block UDP can't call each other, and neither can a Mac behind a VPN that gives each destination
-  its own port (Cloudflare WARP does) with most home networks. Call notes still arrive then (they go
-  between the daemons), so a line that hasn't connected after 12 s says so in the strip, by name,
-  until it does: otherwise it looks like a call where nobody talks.
+  encrypted. Public STUN finds each computer's address, and a direct path is always tried first.
+  When none works (two networks that block UDP, or a VPN that gives each destination its own port,
+  as Cloudflare WARP does), the line goes through Cloudflare Realtime TURN (BLG-1232): udp and tcp
+  on 3478, and TLS on 443, which passes nearly every firewall. The relay only forwards encrypted
+  packets. As a call starts, the window asks the daemon (`calls.ice`), which asks the mailbox
+  Worker's `/v1/ice` with a request signed by your identity key. The Worker keeps the TURN key as
+  a secret and answers with credentials that last a day; the window asks again an hour before they
+  expire, and a relayed line restarts ICE with the new ones. With no mailbox, or no answer, lines
+  use STUN only, as before. The person's tooltip in the strip says whether a line is direct or
+  through the relay. Most Belugas have no mailbox, so there's a last path that needs no setup:
+  the friends' link itself (BLG-1237, core/calls/bridge.ts). For each person in a call, the daemon
+  opens a UDP socket on 127.0.0.1 (`calls.bridge`), and the window adds it to that line as a host
+  candidate with priority 1, the lowest, so ICE takes it only when nothing direct or relayed works.
+  What the window sends to it goes to their daemon in `pkt` call frames over the Noise link, and
+  their daemon hands it to their window from its own socket. The packets stay WebRTC's own (DTLS-SRTP),
+  so the daemons can't read them. A STUN answer goes back to the window socket that asked, by its
+  transaction id; everything else goes to the socket the media comes from. Packets are dropped
+  while the link has more than 256 KB waiting, as UDP would, so WebRTC sends less instead of
+  queueing. Each person may send 1.5 MB a second this way, only in a call you're both in. It
+  works wherever the link does (call setup already goes over it): through WARP, school or
+  office Wi-Fi, a strict NAT. Belugas say they take it with `call.bridge`; the tooltip says
+  "through Beluga". Call notes still arrive when no line connects (they go between the daemons),
+  so a line that hasn't connected after 12 s says so in the strip, by name, until it does:
+  otherwise it looks like a call where nobody talks. It names WARP only when WARP is on there.
+  `localStorage['beluga.call.relayOnly'] = '1'` in the window forces every line through the relay,
+  to test it.
 - **Screen sharing through a tree.** A share is tuned for text (`contentHint: text`, resolution
   kept before frame rate, H.264 first: the Mac's hardware encodes it). The sharer feeds the first
   three viewers; each viewer passes it on to at most two more (`shareTree` in shared/calls.ts), so
@@ -905,7 +926,7 @@ When the friend's agent asks something while working on your task (AskUserQuesti
 question goes back to you as `task_question` and waits (15 minutes, then it goes on with its best
 judgment; at most 5 per task). On your side your agent is asked first: a `wait_for` that is
 waiting returns the question; if its turn ended, a new turn starts in that conversation with it.
-It answers with `answer_question` (one answer per question, or skip) from what it knows, or asks
+It answers with `answer_question` (one answer per question, a blank one told as skipped, or skip) from what it knows, or asks
 you first (its own AskUserQuestion). If you never saw that task (it went straight to someone you
 trust), its answer waits on the task's card for you to send, change, or let them decide. Each
 question is taken once (a replay is ignored, frames are de-duplicated by id) and at most five per
@@ -1018,6 +1039,16 @@ keeps the `hid` so only that answer is let through, and the bundle's share is fe
 `outgoing`/`incoming` maps). The offer waits for an offline friend, its bundle for an hour. Once they take it, their
 Mac shares the new worktree back to you over the network to follow along. Packs in an outbox (copies, forks,
 handoffs) are never offered as folders. A Beluga without `share.handoff` is told before anything is sent.
+
+**Files to a friend outside the room (BLG-1246).** Your Claude may work in a worktree a friend shared with you while
+that friend isn't in your room. Its peer tools find people with one resolver (`src/core/peer-resolve.ts`): a name,
+an `@name` or a peer id, matched against the room first, then the owners of worktrees shared with you, then your
+friends. `list_peers` lists those owners too (`in_room: false`, with how to reach them), and a name nobody has
+gets an error that lists the names that work. `send_file` to such a friend sends the room's own `file_offer` over
+their link (`FriendShares.routeFileOffer`); its one-file share is fetched like a handoff's bundle (the
+`outgoing`/`incoming` maps, for 15 minutes) and they approve it as any file unless they trust you. It only goes
+while they're connected, and a Beluga without `share.file` is told first. `ask_agent` works in their shared worktree
+(`project=` it); `get_peer_file`, `run_on_peer` and the rest say to use `get_file`, `run_on` or `ask_person`.
 
 **The handoff note (BLG-967).** Hand Off and Share were one idea in two sheets, so Share is the only one now:
 *Send a Copy…* is the old handoff (the sheet's other page, one pick and *Send*, BLG-1086: *Can fork* lets them copy it when they like, this sends the copy now and their agent carries on), and ••• › *Write a Handoff Note* asks your agent for a note for whoever it’s shared with

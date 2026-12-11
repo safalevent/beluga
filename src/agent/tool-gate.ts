@@ -1,7 +1,7 @@
-import { type PolicyContext, SECRET_DECLINED, decideTool, denyReason } from './policy.js';
+import { OWNER_DECLINED, type PolicyContext, SECRET_DECLINED, declinedReason, decideTool, denyReason } from './policy.js';
 import type { AgentRunInput } from './types.js';
 
-export const OWNER_DECLINED = 'The machine owner declined this action.';
+export { OWNER_DECLINED };
 
 /**
  * Whether one tool call may run, the way every runtime asks it: the run's vetTool first (a
@@ -16,5 +16,5 @@ export async function gateTool(toolName: string, toolInput: Record<string, unkno
   if (decision === 'deny') return denyReason(toolName, toolInput, policy);
   if (decision === 'secret') return (await input.canUseSecret?.(toolName, toolInput)) ? undefined : SECRET_DECLINED;
   if ((decision === 'allow' && !input.asksFirst?.(toolName)) || (await input.canUseTool(toolName, toolInput))) return undefined;
-  return OWNER_DECLINED;
+  return declinedReason(toolName, toolInput, policy);
 }

@@ -12,8 +12,8 @@ import { type Method, METHODS } from '../src/ipc/api.js';
 
 const PLANNING = METHODS.filter((m) => m.startsWith('plans.') || ['session.setPlanMode', 'session.setBuildWith', 'session.setAutopilot'].includes(m));
 
-/** Not for an agent, on purpose. Full Autopilot answers approvals for the person; Finder and moving between computers are a person's. */
-const NOT_FOR_AGENTS: readonly Method[] = ['plans.setFullAuto', 'session.setAutopilot', 'plans.showConflict', 'plans.moveCheck', 'plans.movePack', 'plans.moveChunk', 'plans.moveReceive', 'plans.moveLand', 'plans.moveDone', 'plans.moveUndo'];
+/** Not for an agent, on purpose. Full Autopilot answers approvals for the person; Finder and moving between computers are a person's; a chat's plan list is the app's (plan_list reads plans). */
+const NOT_FOR_AGENTS: readonly Method[] = ['plans.setFullAuto', 'session.setAutopilot', 'plans.showConflict', 'plans.moveCheck', 'plans.movePack', 'plans.moveChunk', 'plans.moveReceive', 'plans.moveLand', 'plans.moveDone', 'plans.moveUndo', 'plans.ofHome'];
 
 /** Planning methods a hand-written tool reaches (the others have a method row of their own). */
 const TOOL_OF: Partial<Record<Method, string>> = { 'plans.create': 'start_plan', 'plans.edit': 'plan_update', 'plans.startTask': 'plan_start_task' };

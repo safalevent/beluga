@@ -26,6 +26,17 @@ describe('where the web port finds the built UI', () => {
     expect(defaultWebRoot({ BELUGA_SERVER_ROOT: root }, here)).toBe(path.join(root, 'web'));
   });
 
+  it('finds the desktop app’s web/ beside the engine (scripts/build-sidecar.mjs)', () => {
+    // Beluga.app/Contents/Resources/daemon/{dist/daemon, web}
+    const daemon = mkdtempSync(path.join(os.tmpdir(), 'beluga-app-daemon-'));
+    made.push(daemon);
+    const here = path.join(daemon, 'dist', 'daemon');
+    mkdirSync(here, { recursive: true });
+    mkdirSync(path.join(daemon, 'web'));
+    writeFileSync(path.join(daemon, 'web', 'index.html'), '<title>Beluga</title>');
+    expect(defaultWebRoot({}, here)).toBe(path.join(daemon, 'web'));
+  });
+
   it('prefers BELUGA_WEB_ROOT, and finds nothing where there is no build', () => {
     const { root, here } = serverInstall();
     made.push(root);

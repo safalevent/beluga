@@ -61,7 +61,7 @@ test('with threads off, no row has a mark', async ({ page }) => {
   await shot(page, 'flag-off');
 });
 
-test('a row shows its harness, and children fold under their parent', async ({ page, demo }) => {
+test('a row shows its harness, and its threads are in the panel and under its row in the sidebar', async ({ page, demo }) => {
   test.setTimeout(120_000);
   const client = await SocketClient.connect({ url: demo.endpoint.url, token: demo.endpoint.token, kind: 'test', version: 'e2e' });
   await client.api.session.setPrefs({ agentThreads: true });
@@ -70,44 +70,34 @@ test('a row shows its harness, and children fold under their parent', async ({ p
   await startParent(page, 'e2e-parent', 'one=codex:finish now; two=opencode:finish now; three=claude:finish now; four=claude:keep working; five=claude:keep working');
 
   await unfold(page);
-  const group = sidebar(page).getByRole('group', { name: 'Threads of e2e-parent' });
-  await expect(group.getByRole('button', { name: 'five', exact: true })).toBeVisible({ timeout: 40_000 });
+  const inspector = page.getByRole('complementary', { name: 'Inspector' });
+  const row = (title: string) => inspector.locator('[data-thread-row]').filter({ has: page.getByRole('button', { name: new RegExp(`^Open ${title},`) }) });
+  // The panel turns to Changes when the new worktree's setup leaves a file: back to Info then.
+  await expect(async () => {
+    await page.getByRole('tab', { name: 'Info', exact: true }).click();
+    await expect(inspector.getByRole('heading', { name: 'Threads · 2 running' })).toBeVisible({ timeout: 2_000 });
+    for (const [title, harness] of [['one', 'codex'], ['two', 'opencode'], ['three', 'claude']] as const) {
+      await expect(row(title)).toHaveAttribute('data-state', 'done', { timeout: 2_000 });
+      await expect(row(title).locator(`[data-harness="${harness}"]`)).toBeVisible({ timeout: 2_000 });
+    }
+  }).toPass({ timeout: 60_000 });
+
+  // The parent's row speaks for them: it works while they do. They sit under it (the working ones, then the
+  // last two finished), and nowhere else: not as rows of their own in the project.
   const parent = sidebar(page).getByRole('button', { name: 'e2e-parent', exact: true });
   await expect(parent.locator('[data-harness="claude"]')).toBeVisible();
-  // The children have no row of their own at the top level.
-  await expect(sidebar(page).getByRole('button', { name: 'five', exact: true })).toHaveCount(1);
+  const family = sidebar(page).getByRole('group', { name: 'Threads of e2e-parent' }).last();
+  await expect(family.locator('[data-thread-row="thread"][data-state="running"]')).toHaveCount(2);
+  await expect(family.locator('[data-thread-row="thread"][data-state="done"]')).toHaveCount(2);
+  for (const name of ['one', 'two', 'three', 'four', 'five']) await expect(sidebar(page).getByRole('button', { name: new RegExp(`^${name}( ·|$)`) })).toHaveCount(0);
+  await shot(page, 'sidebar-threads-under-chat');
 
-  // Finished ones collapse behind "N earlier"; the two that work stay.
-  await expect(group.getByRole('button', { name: /^2 earlier$/ })).toBeVisible({ timeout: 40_000 });
-  await expect(group.getByRole('button', { name: 'four', exact: true })).toBeVisible();
-  await expect(group.getByRole('button', { name: 'three', exact: true }).locator('[data-harness="claude"]')).toBeVisible();
-  await shot(page, 'sidebar-fold');
-
-  // Unread stays a flat list, each row with the same mark as in the project.
-  const unread = sidebar(page).getByRole('region', { name: 'Unread' });
-  await expect(unread.getByRole('button', { name: /^one · / }).locator('[data-harness="codex"]')).toBeVisible();
-  await expect(unread.getByRole('button', { name: /^two · / }).locator('[data-harness="opencode"]')).toBeVisible();
-  await expect(unread.getByRole('button', { name: /^three · / }).locator('[data-harness="claude"]')).toBeVisible();
-  await expect(unread.locator('[role="group"]')).toHaveCount(0);
-  await expect(unread.getByRole('button', { name: /^bob · / }).locator('[data-harness]')).toHaveCount(0);
-  await shot(page, 'unread-marks');
-
-  await group.getByRole('button', { name: /^2 earlier$/ }).click();
-  await expect(group.getByRole('button', { name: 'one', exact: true }).locator('[data-harness="codex"]')).toBeVisible();
-  await expect(group.getByRole('button', { name: 'two', exact: true }).locator('[data-harness="opencode"]')).toBeVisible();
-  await shot(page, 'sidebar-marks');
-
-  // Open a finished child: it stays visible once the rest fold.
-  await group.getByRole('button', { name: 'one', exact: true }).click();
-  await group.getByRole('button', { name: 'Show Fewer' }).click();
-  await expect(group.getByRole('button', { name: 'one', exact: true })).toBeVisible();
-  await expect(group.getByRole('button', { name: /^1 earlier$/ })).toBeVisible();
-
-  // Fold the parent: only the open child stays under it.
-  await sidebar(page).getByRole('button', { name: 'Fold the threads of e2e-parent' }).click();
-  await expect(group.getByRole('button', { name: 'one', exact: true })).toBeVisible();
-  await expect(group.getByRole('button', { name: 'four', exact: true })).toHaveCount(0);
-  await shot(page, 'sidebar-folded');
+  // In a thread, its own row under the parent is the selected one, even a finished one the list had tucked away.
+  await row('one').getByRole('button', { name: /^Open one/ }).click();
+  await expect(page.locator('[data-started-by]')).toContainText('Started by e2e-parent');
+  await expect(family.getByRole('button', { name: /^Thread one,/ })).toHaveClass(/selected/);
+  await expect(parent).not.toHaveClass(/selected/);
+  await shot(page, 'sidebar-in-a-thread');
 });
 
 test('the panel lists the children, Stop stops one, and Stop All the rest', async ({ page }) => {
@@ -130,7 +120,7 @@ test('the panel lists the children, Stop stops one, and Stop All the rest', asyn
   await expect(row('four').getByRole('button', { name: 'Stop four' })).toHaveCSS('opacity', '1');
   await shot(page, 'panel-stop-focus');
 
-  // Stop one: its sibling and the parent's fold go on, and the parent hears of it.
+  // Stop one: its sibling goes on, and the parent hears of it.
   await page.keyboard.press('Enter');
   await expect(row('four')).toHaveAttribute('data-state', 'stopped', { timeout: 20_000 });
   await expect(row('five')).toHaveAttribute('data-state', 'running');
@@ -198,8 +188,9 @@ test('a child says who started it, and its first message is not yours', async ({
   await expect(page.locator('[data-thread-start]').filter({ hasText: 'five' })).toBeVisible();
 });
 
-test('a child whose parent was deleted stands on its own: Removed, with no way to open it', async ({ page }) => {
+test('deleting the parent takes its threads, and says so', async ({ page, demo }) => {
   test.setTimeout(60_000);
+  const client = await SocketClient.connect({ url: demo.endpoint.url, token: demo.endpoint.token, kind: 'test', version: 'e2e' });
   await page.goto('/');
   await expect(sidebar(page)).toBeVisible();
   await unfold(page);
@@ -207,15 +198,15 @@ test('a child whose parent was deleted stands on its own: Removed, with no way t
   await parent.click({ button: 'right' });
   await page.getByRole('menuitem', { name: /Delete…/ }).click();
   const ask = page.getByRole('alertdialog');
-  // Delete's default keeps the threads.
-  await expect(ask.getByRole('checkbox', { name: /Also delete its/ })).not.toBeChecked();
-  await ask.getByRole('button', { name: /^Delete/ }).first().click();
+  await expect(ask.locator('[data-family-notice]')).toContainText('Its 5 threads are deleted with it');
+  await expect(ask.getByRole('checkbox', { name: /thread/ })).toHaveCount(0);
+  // The demo's setup leaves a file of its own in each, so the dialog names them and leads with Archive.
+  await expect(ask.locator('[data-family-notice]')).toContainText('Work you would lose in these threads', { timeout: 20_000 });
+  await ask.getByRole('button', { name: 'Delete Anyway' }).click();
+  await expect(ask).toHaveCount(0);
   await expect(parent).toHaveCount(0, { timeout: 20_000 });
-  await sidebar(page).getByRole('button', { name: 'five', exact: true }).click();
-  await page.getByRole('tab', { name: 'Info', exact: true }).click();
-  const up = page.getByRole('complementary', { name: 'Inspector' }).locator('[data-thread-row="parent"]');
-  await expect(up).toContainText('Removed');
-  await expect(up.getByRole('button')).toHaveCount(0);
+  await expect.poll(() => client.store.getState().projects.flatMap((p) => p.workspaces).filter((w) => w.thread?.parentTitle === 'e2e-parent').length, { timeout: 30_000 }).toBe(0);
+  client.close();
 });
 
 test('a native sub-agent and the threads share one row and one running count; the sub-agent has no Stop', async ({ page, demo }) => {
@@ -226,10 +217,10 @@ test('a native sub-agent and the threads share one row and one running count; th
   await startParent(page, 'e2e-family', 'scout=claude:keep working; notes=codex:finish now');
   await unfold(page);
   const group = sidebar(page).getByRole('group', { name: 'Threads of e2e-family' });
-  await expect(group.getByRole('button', { name: 'scout', exact: true })).toBeVisible({ timeout: 40_000 });
 
   // A Claude Code session in the parent's folder starts a native sub-agent (as e2e/subagents.spec.ts does).
-  await expect.poll(() => client.store.getState().projects.flatMap((p) => p.workspaces).some((w) => w.name === 'e2e-family')).toBe(true);
+  // Made, not only on its way (no folder yet).
+  await expect.poll(() => client.store.getState().projects.flatMap((p) => p.workspaces).some((w) => w.name === 'e2e-family' && !w.pending), { timeout: 20_000 }).toBe(true);
   const cwd = client.store.getState().projects.flatMap((p) => p.workspaces).find((w) => w.name === 'e2e-family')!.path;
   client.close();
   const sid = '7b1c2d3e-4f50-4a6b-9c7d-8e9f00a1b2c4';
@@ -251,12 +242,12 @@ test('a native sub-agent and the threads share one row and one running count; th
       line({ type: 'assistant', timestamp: iso(now - 2000), sessionId: sid, agentId: agent, isSidechain: true, cwd, message: { role: 'assistant', model: 'claude-sonnet-5-5', stop_reason: 'tool_use', content: [{ type: 'tool_use', id: 'g1', name: 'Grep', input: { pattern: 'Pairing' } }] } }),
   );
 
-  // The fold: one kind of row, each with its harness mark and state; the sub-agent says so, quietly.
+  // The fold holds the sub-agent, with its harness mark and state, and no thread.
   const native = group.getByRole('button', { name: /^Sub-agent Find the pairing screens, Running/ });
   await expect(native).toBeVisible({ timeout: 25_000 });
   await expect(native.locator('[data-family-kind="agent"][data-harness]')).toBeVisible();
   await expect(native).toContainText('sub-agent');
-  await expect(group.getByRole('button', { name: 'scout', exact: true }).locator('[data-family-kind="thread"][data-harness="claude"]')).toBeVisible();
+  await expect(group.getByRole('button', { name: 'scout', exact: true })).toHaveCount(0);
   await shot(page, 'unified-fold');
 
   // The panel: the same rows, one count for both, and Stop only on the thread.

@@ -1,6 +1,7 @@
 import type { MacTools, PhoneTools } from '../../agent/types.js';
 import type { AgentPlanOptions } from '../../core/plans/work.js';
 import type { AgentId } from './chat-control.js';
+import type { FamilyReads } from './family.js';
 import type { PlasticPort } from './plastic.js';
 
 /**
@@ -30,7 +31,7 @@ export interface CarriedResult {
 /** Where a new task's work goes, as the new task form's Then: its own branch, Straight to main, or (Plastic) pending changes in the main folder. */
 export type TaskThen = 'branch' | 'land' | 'pending';
 
-export interface WorkspacePort {
+export interface WorkspacePort extends Pick<FamilyReads, 'family'> {
   /** A worktree or a chat, archived or not. Never a main folder. */
   worktree(ref: string): WorktreeRef | undefined;
   /** A task an agent can see, by its key. */
