@@ -630,6 +630,8 @@ export async function commitAll(dir: string, message: string, opts: { readonly o
 export interface MergeOpts {
   readonly squash?: string;
   readonly task?: string;
+  /** Uncommitted files of the main folder that `branch` was built on and changed (a carried file its task took): the branch's version takes their place. */
+  readonly taken?: readonly string[];
 }
 
 export type MergeResult =
@@ -646,12 +648,30 @@ export type MergeResult =
  * (`dirty`, with the files that clash).
  * `squash`: its commits become one commit with this message (as GitHub's Squash and Merge), not a merge commit.
  * `task`: without squash, the merge commit's message names the task.
+ * `taken` (B2-74): those changes are in the branch already, so they never clash: they are set aside, and are back only if nothing is merged.
  */
 export async function mergeInto(mainDir: string, branch: string, target?: string, opts: MergeOpts = {}): Promise<MergeResult> {
   if (target) {
     const current = (await tryGit(mainDir, ['rev-parse', '--abbrev-ref', 'HEAD']))?.trim() ?? 'HEAD';
     if (current !== target) return { ok: false, reason: 'wrong_branch', files: [], current, expected: target };
   }
+  const taken = opts.taken?.length ? await stashPush(mainDir, `in ${branch} already`, opts.taken) : undefined;
+  if (!taken) return mergeAround(mainDir, branch, opts);
+  let merged: MergeResult;
+  try {
+    merged = await mergeAround(mainDir, branch, opts);
+  } catch (err) {
+    // If they can't go back either, the stash keeps them: the merge's own reason is the one to say.
+    await reapply(mainDir, taken).catch(() => undefined);
+    throw err;
+  }
+  if (merged.ok) await stashDrop(mainDir, taken.sha);
+  else await reapply(mainDir, taken);
+  return merged;
+}
+
+/** The merge, around the main folder's own uncommitted changes. */
+async function mergeAround(mainDir: string, branch: string, opts: MergeOpts): Promise<MergeResult> {
   // Untracked files alone don't need setting aside (git says so itself if the merge would overwrite one).
   const dirty = (await git(mainDir, ['status', '--porcelain', '--untracked-files=no'])).split('\n').filter(Boolean);
   if (!dirty.length) return mergeClean(mainDir, branch, opts);
@@ -675,16 +695,26 @@ export async function mergeInto(mainDir: string, branch: string, target?: string
     return merged;
   }
   // They clash with the merged work: the merge is undone and the changes go back where they were.
+  // A new file of yours that the merged work has too stops the apply with no conflict to list: those are named.
+  const brought = new Set(back.conflicts.length ? [] : ((await tryGit(mainDir, ['diff', '--name-only', '-z', before, 'HEAD'])) ?? '').split('\0'));
+  const clash = back.conflicts.length ? back.conflicts : (await newFilesIn(mainDir, kept)).filter((f) => brought.has(f));
   await putBack(mainDir, before, kept);
-  return { ok: false, reason: 'dirty', files: back.conflicts.length ? back.conflicts : dirty.map((l) => l.slice(3)) };
+  return { ok: false, reason: 'dirty', files: clash.length ? clash : dirty.map((l) => l.slice(3)) };
 }
+
+/** The untracked files a stash holds. */
+const newFilesIn = async (mainDir: string, kept: Stashed): Promise<string[]> => ((await tryGit(mainDir, ['ls-tree', '-r', '-z', '--name-only', `${kept.sha}^3`])) ?? '').split('\0').filter(Boolean);
 
 /** The main folder back on `before` with the stashed changes `kept` on it, staged as they were. Throws (naming the stash) if they can't go back. */
 async function putBack(mainDir: string, before: string, kept: Stashed): Promise<void> {
   await git(mainDir, ['reset', '--hard', '--quiet', before]);
   // A failed apply may have written the stash's new files already; the stash still has them.
-  const fresh = ((await tryGit(mainDir, ['ls-tree', '-r', '-z', '--name-only', `${kept.sha}^3`])) ?? '').split('\0').filter(Boolean);
-  await Promise.all(fresh.map((f) => rm(path.join(mainDir, f), { force: true })));
+  await Promise.all((await newFilesIn(mainDir, kept)).map((f) => rm(path.join(mainDir, f), { force: true })));
+  await reapply(mainDir, kept);
+}
+
+/** A stash back on the folder it was taken from, staged as it was, and dropped. Throws (naming the stash) if it can't go back. */
+async function reapply(mainDir: string, kept: Stashed): Promise<void> {
   const exact = await tryGit(mainDir, ['stash', 'apply', '--index', kept.sha]);
   const back = exact !== undefined ? { ok: true as const } : await stashApply(mainDir, kept.sha);
   if (!back.ok) throw new GitError(`Couldn’t put your main folder’s changes back (${back.message}). They’re safe in the stash “${kept.message}”.`);
