@@ -203,10 +203,11 @@ export function workspaceTools(reads: ChatRead, port: WorkspacePort, control: Ch
     },
     {
       name: 'merge_worktree',
-      description: 'Merge a worktree\'s branch into its project\'s main folder. Never while its agent works: with a turn queued or running there, a card or a question waiting, or a thread under it at work, the result is merged: false with reason busy, nothing is merged and no person is asked. That is not a failure: wait (beluga_chat_wait) and call again. A Plastic task merges on the Plastic server, into the branch it began from, and is refused while it has pending files: plastic_checkin or plastic_land first. A task in pending changes mode has no branch and is refused: plastic_checkin checks its work in. A person is asked, once per project if they choose Always (an agent on this computer, at every level). The result says merged, or why not: busy, dirty, conflict or wrong_branch. With handleConflicts, a conflict goes to the worktree\'s agent: it resolves it in its chat, asking the other task\'s agent where it can, and the merge follows; the result then says resolving, and beluga_chat_wait says how it ends. On Plastic, mainFolder says what the main folder did after the merge: updated, up_to_date, skipped or failed, with a message.',
+      description: 'Merge a worktree\'s branch into its project\'s main folder. Never while its agent works: with a turn queued or running there, a card or a question waiting, or a thread under it at work, the result is merged: false with reason busy, nothing is merged and no person is asked. That is not a failure: wait (beluga_chat_wait) and call again. A Plastic task merges on the Plastic server, into the branch it began from, and is refused while it has pending files: plastic_checkin or plastic_land first. A task in pending changes mode has no branch and is refused: plastic_checkin checks its work in. A person is asked, once per project if they choose Always (an agent on this computer, at every level). The result says merged, or why not: busy, dirty, conflict or wrong_branch. With handleConflicts, a conflict goes to the worktree\'s agent: it resolves it in its chat, asking the other task\'s agent where it can, and the merge follows; the result then says resolving, and beluga_chat_wait says how it ends. With force (off unless set), it always ends up in the main folder: a conflict of any size, and a git main folder with uncommitted changes (dirty), go to that agent the same way, and it keeps those changes. On Plastic, mainFolder says what the main folder did after the merge: updated, up_to_date, skipped or failed, with a message.',
       inputSchema: {
         worktree: z.string().max(300).describe('Its id, from list_work.'),
         handleConflicts: z.boolean().optional().describe('On a conflict, ask the worktree\'s agent to resolve it and finish the merge, instead of only reporting it.'),
+        force: z.boolean().optional().describe('Always place it in the main folder: any conflict, and uncommitted changes there, go to the worktree\'s agent, which merges and keeps those changes. Off by default.'),
       },
       resolve: (args, grant) => {
         const at = worktreeTarget(args.worktree, grant, 'open', true);
@@ -215,6 +216,7 @@ export function workspaceTools(reads: ChatRead, port: WorkspacePort, control: Ch
         if (port.plastic.pendingTask(String(args.worktree))) return pendingModeRefusal(untrusted(port.worktree(String(args.worktree))?.name ?? '', NAME_MAX).text, 'merge_worktree');
         // Said before the card: a caller that tries again each minute shows you none.
         if (busyAt(reads, args.worktree)) return { ...at, settled: { merged: false, ...BUSY } };
+        if (args.force) return { ...at, detail: `${at.detail} Forced: on a conflict, or your own uncommitted changes in the main folder, its agent merges it there anyway and keeps your changes.` };
         return { ...at, ...(args.handleConflicts ? { detail: `${at.detail} On a conflict, its agent resolves it and the merge follows.` } : {}) };
       },
       run: async (args) => {
@@ -225,7 +227,7 @@ export function workspaceTools(reads: ChatRead, port: WorkspacePort, control: Ch
           const { pendingCount } = (await port.plastic.status(String(args.worktree))) as { pendingCount: number };
           if (pendingCount) throw new ToolRefusal('invalid_request', `This task has ${pendingCount === 1 ? 'a pending file' : `${pendingCount} pending files`}, not checked in. Use plastic_checkin for them, or plastic_land to check in everything and merge.`);
         }
-        const result = await port.merge(String(args.worktree), args.handleConflicts === true);
+        const result = await port.merge(String(args.worktree), args.handleConflicts === true, args.force === true);
         if (!result) throw new Error('Beluga could not merge it.');
         return result;
       },

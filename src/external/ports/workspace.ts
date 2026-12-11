@@ -52,7 +52,8 @@ export interface WorkspacePort {
   archive(id: string): Promise<boolean>;
   restore(id: string): Promise<boolean>;
   /** `handleConflicts`: on a conflict, the worktree's agent is asked to resolve it, and the merge follows. */
-  merge(id: string, handleConflicts?: boolean): Promise<MergeOutcome | undefined>;
+  /** `force`: also a conflict too hard for Beluga, or a main folder with uncommitted changes, goes to that agent: it merges into the main folder, keeping those changes. */
+  merge(id: string, handleConflicts?: boolean, force?: boolean): Promise<MergeOutcome | undefined>;
   /** A Plastic project's own steps (its tasks are Plastic workspaces, no git). */
   readonly plastic: PlasticPort;
   mac(): MacTools;
