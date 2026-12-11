@@ -103,12 +103,49 @@ describe('worktree lifecycle', () => {
     expect(readFileSync(path.join(repo, 'README.md'), 'utf8')).toContain('more');
   });
 
-  it('refuses to merge into a dirty main folder and aborts conflicts cleanly', async () => {
+  it('merges around the main folder’s own changes and keeps them', async () => {
+    const lines = (first: string, last: string) => `${first}\n2\n3\n4\n5\n6\n7\n${last}\n`;
+    commitIn(repo, 'a.txt', lines('1', '8'), 'a');
+    sh(repo, 'push', 'origin', 'main');
+    await mgr.refresh();
+    const ws = await mgr.createWorktree(repos()[0]!.id, 'around');
+    commitIn(ws.path, 'a.txt', lines('1', 'eight'), 'end of a');
+    commitIn(ws.path, 'b.txt', 'b\n', 'b');
+    // The main folder: another file staged, other lines of the same file, a new file.
+    writeFileSync(path.join(repo, 'README.md'), '# mine\n');
+    sh(repo, 'add', 'README.md');
+    writeFileSync(path.join(repo, 'a.txt'), lines('one', '8'));
+    writeFileSync(path.join(repo, 'new.txt'), 'n\n');
+    await mgr.refresh();
+    expect(await mgr.merge(ws.id)).toEqual({ ok: true });
+    expect(sh(repo, 'log', '-1', '--format=%P').trim().split(' ')).toHaveLength(2);
+    expect(readFileSync(path.join(repo, 'a.txt'), 'utf8')).toBe(lines('one', 'eight'));
+    expect(readFileSync(path.join(repo, 'b.txt'), 'utf8')).toBe('b\n');
+    expect(readFileSync(path.join(repo, 'README.md'), 'utf8')).toBe('# mine\n');
+    expect(readFileSync(path.join(repo, 'new.txt'), 'utf8')).toBe('n\n');
+    expect(sh(repo, 'stash', 'list')).toBe('');
+  });
+
+  it('merges nothing when the main folder’s changes clash, leaving them as they were, and aborts conflicts cleanly', async () => {
     const ws = await mgr.createWorktree(repos()[0]!.id, 'conflict');
     commitIn(ws.path, 'README.md', 'theirs\n', 'theirs');
+    commitIn(ws.path, 'other.txt', 'o\n', 'other');
     writeFileSync(path.join(repo, 'README.md'), 'dirty\n');
+    writeFileSync(path.join(repo, 'staged.txt'), 's\n');
+    sh(repo, 'add', 'staged.txt');
+    writeFileSync(path.join(repo, 'loose.txt'), 'l\n');
+    const head = sh(repo, 'rev-parse', 'HEAD');
+    const status = sh(repo, 'status', '--porcelain');
     await mgr.refresh();
     expect(await mgr.merge(ws.id)).toEqual({ ok: false, reason: 'dirty', files: ['README.md'] });
+    expect(sh(repo, 'rev-parse', 'HEAD')).toBe(head);
+    expect(sh(repo, 'status', '--porcelain')).toBe(status);
+    expect(readFileSync(path.join(repo, 'README.md'), 'utf8')).toBe('dirty\n');
+    expect(existsSync(path.join(repo, 'other.txt'))).toBe(false);
+    expect(sh(repo, 'stash', 'list')).toBe('');
+    sh(repo, 'reset', '-q', '--hard');
+    rmSync(path.join(repo, 'loose.txt'), { force: true });
+    rmSync(path.join(repo, 'staged.txt'), { force: true });
     commitIn(repo, 'README.md', 'ours\n', 'ours');
     expect(await mgr.merge(ws.id)).toEqual({ ok: false, reason: 'conflict', files: ['README.md'] });
     expect(sh(repo, 'status', '--porcelain')).toBe(''); // merge was aborted

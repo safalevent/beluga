@@ -7,6 +7,7 @@ import { dropGitLocalEnv } from '../core/git-env.js';
 import { PROJECT_DIR } from '../shared/scratch-dir.js';
 import { limiter } from './limit.js';
 import { withSshRoutes } from './ssh-routes.js';
+import { type Stashed, stashApply, stashDrop, stashPush } from './sync.js';
 
 export class GitError extends Error {}
 
@@ -623,23 +624,56 @@ export type MergeResult =
 
 /**
  * Merge `branch` into the main checkout, which must be on `target`. Aborts cleanly on conflicts.
- * `force`: its uncommitted changes don't stop it (git still refuses a merge that would overwrite one).
+ * The main folder's own uncommitted changes (B2-70) are set aside, the merge happens, and they go
+ * back on top; git merges them file by file, so edits to other lines of the same file are fine.
+ * When they clash with the merged work, nothing is merged and they are exactly as they were
+ * (`dirty`, with the files that clash).
  */
-export async function mergeInto(mainDir: string, branch: string, target?: string, task?: string, force = false): Promise<MergeResult> {
+export async function mergeInto(mainDir: string, branch: string, target?: string, task?: string): Promise<MergeResult> {
   if (target) {
     const current = (await tryGit(mainDir, ['rev-parse', '--abbrev-ref', 'HEAD']))?.trim() ?? 'HEAD';
     if (current !== target) return { ok: false, reason: 'wrong_branch', files: [], current, expected: target };
   }
-  // Untracked files don't stop a merge (git says so itself if the merge would overwrite one).
-  const dirty = force ? [] : (await git(mainDir, ['status', '--porcelain', '--untracked-files=no'])).split('\n').filter(Boolean);
-  if (dirty.length) return { ok: false, reason: 'dirty', files: dirty.map((l) => l.slice(3)) };
-  if (force) {
-    // Forced, git would still refuse to overwrite these: said as dirty, with only them, so the worktree's agent can set them aside (B2-71).
-    const names = async (args: string[]) => ((await tryGit(mainDir, ['diff', '--name-only', '-z', ...args])) ?? '').split('\0').filter(Boolean);
-    const incoming = new Set(await names([`HEAD...${branch}`]));
-    const inTheWay = (await names(['HEAD'])).filter((f) => incoming.has(f));
-    if (inTheWay.length) return { ok: false, reason: 'dirty', files: inTheWay };
+  // Untracked files alone don't need setting aside (git says so itself if the merge would overwrite one).
+  const dirty = (await git(mainDir, ['status', '--porcelain', '--untracked-files=no'])).split('\n').filter(Boolean);
+  if (!dirty.length) return mergeClean(mainDir, branch, task);
+  const before = (await git(mainDir, ['rev-parse', 'HEAD'])).trim();
+  const kept = await stashPush(mainDir, `merging ${branch}`);
+  if (!kept) return mergeClean(mainDir, branch, task);
+  let merged: MergeResult;
+  try {
+    merged = await mergeClean(mainDir, branch, task);
+  } catch (err) {
+    await putBack(mainDir, before, kept);
+    throw err;
   }
+  if (!merged.ok) {
+    await putBack(mainDir, before, kept);
+    return merged;
+  }
+  const back = await stashApply(mainDir, kept.sha);
+  if (back.ok) {
+    await stashDrop(mainDir, kept.sha);
+    return merged;
+  }
+  // They clash with the merged work: the merge is undone and the changes go back where they were.
+  await putBack(mainDir, before, kept);
+  return { ok: false, reason: 'dirty', files: back.conflicts.length ? back.conflicts : dirty.map((l) => l.slice(3)) };
+}
+
+/** The main folder back on `before` with the stashed changes `kept` on it, staged as they were. Throws (naming the stash) if they can't go back. */
+async function putBack(mainDir: string, before: string, kept: Stashed): Promise<void> {
+  await git(mainDir, ['reset', '--hard', '--quiet', before]);
+  // A failed apply may have written the stash's new files already; the stash still has them.
+  const fresh = ((await tryGit(mainDir, ['ls-tree', '-r', '-z', '--name-only', `${kept.sha}^3`])) ?? '').split('\0').filter(Boolean);
+  await Promise.all(fresh.map((f) => rm(path.join(mainDir, f), { force: true })));
+  const exact = await tryGit(mainDir, ['stash', 'apply', '--index', kept.sha]);
+  const back = exact !== undefined ? { ok: true as const } : await stashApply(mainDir, kept.sha);
+  if (!back.ok) throw new GitError(`Couldn’t put your main folder’s changes back (${back.message}). They’re safe in the stash “${kept.message}”.`);
+  await stashDrop(mainDir, kept.sha);
+}
+
+async function mergeClean(mainDir: string, branch: string, task?: string): Promise<MergeResult> {
   try {
     await git(mainDir, ['merge', '--no-ff', ...(task ? ['-m', `Merge branch '${branch}': ${task}`] : ['--no-edit']), branch]);
     return { ok: true };

@@ -1790,7 +1790,7 @@ export class PlanPilot {
       const res = await git.mergeLocal(project, branch);
       if (!res.ok) {
         if (res.reason === 'wrong_branch') throw new Error(`The main folder${where} is on ${res.current}, not ${res.expected}: switch it to ${res.expected} first`);
-        if (res.reason === 'dirty') throw new Error(`The main folder${where} has uncommitted changes (${res.files.slice(0, 3).join(', ')}): commit or stash them first`);
+        if (res.reason === 'dirty') throw new Error(`The main folder${where} has uncommitted changes that clash with the plan's work (${res.files.slice(0, 3).join(', ')}): nothing was merged and they are as they were; commit or stash them first`);
         throw new Error(`Merging ${branch} into main${where} conflicts in ${res.files.slice(0, 3).join(', ')}: nothing was changed there`);
       }
       this.ship(this.deps.plans.need(planId), 'local', undefined, project);
