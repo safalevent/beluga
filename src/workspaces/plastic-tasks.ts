@@ -915,6 +915,8 @@ export async function updateMainFolder(cm: CmRunner, root: string): Promise<Upda
 export interface MainFolderUpdate {
   readonly kind: 'updated' | 'up_to_date' | 'skipped' | 'failed';
   readonly message: string;
+  /** It stopped at files you changed that also changed on the server: an agent's update gets past them (MainSync.askClaude). */
+  readonly clash?: true;
 }
 
 /**
@@ -935,12 +937,12 @@ export async function followBranch(cm: CmRunner, root: string, into?: string): P
         (await cm(root, ['diff', `cs:${head.changeset ?? 0}`, `br:${head.branch}`, '--format={path}'])).split(/\r?\n/).map((l) => l.trim().replace(/^"|"$/g, '').replace(/\\/g, '/').replace(/^\//, '')).filter(Boolean),
       );
       const both = mine.filter((f) => incoming.has(f.path));
-      if (both.length) return { kind: 'skipped', branch: head.branch, message: `Plastic has newer versions of ${both.length === 1 ? 'a file' : `${both.length} files`} you changed here (${both.slice(0, 3).map((f) => f.path).join(', ')}${both.length > 3 ? '…' : ''}). Check in or undo ${both.length === 1 ? 'it' : 'them'} in Plastic, or let your agent handle it` };
+      if (both.length) return { kind: 'skipped', clash: true, branch: head.branch, message: `Plastic has newer versions of ${both.length === 1 ? 'a file' : `${both.length} files`} you changed here (${both.slice(0, 3).map((f) => f.path).join(', ')}${both.length > 3 ? '…' : ''}). Check in or undo ${both.length === 1 ? 'it' : 'them'} in Plastic, or let your agent handle it` };
     }
     const out = await cm(root, ['update'], undefined, { stopOn: NOT_MERGED, timeoutMs: MERGE_MS });
     if (NOT_MERGED.test(out)) {
       const file = /^Not merged file[^:]*:\s*(.+)$/m.exec(out)?.[1]?.trim();
-      return { kind: 'failed', branch: head.branch, message: `Plastic stopped at ${file ? path.basename(file) : 'a file'}, changed here and on the server: finish the update in the Plastic client` };
+      return { kind: 'failed', clash: true, branch: head.branch, message: `Plastic stopped at ${file ? path.basename(file) : 'a file'}, changed here and on the server: finish the update in the Plastic client` };
     }
     return { kind: 'updated', branch: head.branch, message: `The main folder now has the latest ${head.branch}` };
   } catch (err) {

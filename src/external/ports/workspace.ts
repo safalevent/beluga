@@ -18,7 +18,7 @@ export interface WorktreeRef {
   readonly kind: 'worktree' | 'chat';
 }
 
-export type MergeOutcome = { readonly merged: true; readonly mainFolder?: { readonly kind: string; readonly message: string } } | { readonly merged: false; readonly reason: string; readonly files: readonly string[]; /** handleConflicts: its agent was asked to resolve them (the merge follows), or why it wasn't. */ readonly resolving?: boolean; readonly note?: string };
+export type MergeOutcome = { readonly merged: true; readonly mainFolder?: { readonly kind: string; readonly message: string }; /** force, on Plastic: an agent was asked to update the main folder around your changes there. */ readonly resolving?: boolean; readonly note?: string } | { readonly merged: false; readonly reason: string; readonly files: readonly string[]; /** handleConflicts: its agent was asked to resolve them (the merge follows), or why it wasn't. */ readonly resolving?: boolean; readonly note?: string };
 
 /** What came along with a new task: where from, how many files, their paths (the first 200), and what stayed behind. */
 export interface CarriedResult {

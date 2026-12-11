@@ -268,21 +268,18 @@ describe('worktree, merge and phone look tools', () => {
     expect(port.merge).toHaveBeenLastCalledWith('w3', false, false);
   });
 
-  it.each(['ask', 'trusted'] as const)('at %s, archive asks each time where an agent works, and elsewhere offers Always for the project', async (level) => {
+  it.each(['ask', 'trusted'] as const)('at %s, archive offers Always for the project, also where an agent works, and the card says it stops it', async (level) => {
     const c = await connect(level);
     answer = 'always';
     await call(c, 'archive_worktree', { worktree: 'w1' });
+    expect(cards[0]).toMatchObject({ once: false, title: expect.stringContaining('Always: for api'), detail: expect.stringContaining('an agent works there now') });
     await call(c, 'archive_worktree', { worktree: 'w1' });
-    expect(cards.map((x) => x.once)).toEqual([true, true]);
-    expect(cards[0]!.detail).toContain('an agent works there now');
     await call(c, 'archive_worktree', { worktree: 'w3' });
-    await call(c, 'archive_worktree', { worktree: 'w3' });
-    expect(cards).toHaveLength(3);
-    expect(cards[2]).toMatchObject({ once: false, title: expect.stringContaining('Always: for api') });
-    expect(port.archive).toHaveBeenCalledTimes(4);
+    expect(cards).toHaveLength(1);
+    expect(port.archive).toHaveBeenCalledTimes(3);
     // An archive's Always is its own: a merge there still gets its card.
     await call(c, 'merge_worktree', { worktree: 'w3' });
-    expect(cards).toHaveLength(4);
+    expect(cards).toHaveLength(2);
   });
 
   it.each(['merge_worktree', 'archive_worktree'] as const)('at local full, %s offers Always for this project, and it holds only there', async (tool) => {
@@ -299,10 +296,9 @@ describe('worktree, merge and phone look tools', () => {
     await call(c, tool, { worktree: 't1' });
     expect(cards).toHaveLength(4);
     expect(cards[3]!.title).toContain('Always: for other');
-    // Where an agent works now, each archive still gets its own card. A merge there gets none: it is busy.
+    // Where an agent works now, the Always holds too. A merge there is busy.
     await call(c, tool, { worktree: 'w1' });
-    if (tool === 'archive_worktree') expect(cards[4]).toMatchObject({ once: true });
-    else expect(cards).toHaveLength(4);
+    expect(cards).toHaveLength(4);
   });
 
   it('at local full, an Always does not cover every standalone chat', async () => {
@@ -612,6 +608,23 @@ describe('merge_worktree force, in the session adapter (B2-71)', () => {
     const t = setup({ ok: false, reason: 'dirty', files: ['a.cs'] }, true);
     expect(await t.port.merge('w1', false, true)).toEqual({ merged: false, reason: 'dirty', files: ['a.cs'] });
     expect(t.askClaudeToMerge).not.toHaveBeenCalled();
+  });
+
+  it('on Plastic: a main folder that couldn’t follow the merge for your own changes there goes to an agent, only when forced (B2-76)', async () => {
+    const plastic = (mainFolder: { kind: 'skipped'; message: string; clash?: true }) => {
+      const askClaude = vi.fn(async () => 'c9');
+      const session = { workspaces: { merge: async () => ({ ok: true, mainFolder }), mainSync: { askClaude }, manager: { find: () => ({ projectId: 'p1', plasticTask: {} }) } } } as unknown as Session;
+      return { port: sessionWorkspace(session), askClaude };
+    };
+    const clash = plastic({ kind: 'skipped', message: 'newer versions of a file you changed here (m.txt)', clash: true });
+    expect(await clash.port.merge('w1')).toEqual({ merged: true, mainFolder: { kind: 'skipped', message: expect.stringContaining('m.txt') } });
+    expect(clash.askClaude).not.toHaveBeenCalled();
+    expect(await clash.port.merge('w1', false, true)).toMatchObject({ merged: true, mainFolder: { kind: 'skipped' }, resolving: true, note: expect.stringContaining('c9') });
+    expect(clash.askClaude).toHaveBeenCalledWith('p1', expect.stringContaining('m.txt'));
+    // On an older changeset, or another branch: it stays, forced or not.
+    const behind = plastic({ kind: 'skipped', message: 'The main folder was on cs:7' });
+    expect(await behind.port.merge('w1', false, true)).toEqual({ merged: true, mainFolder: { kind: 'skipped', message: 'The main folder was on cs:7' } });
+    expect(behind.askClaude).not.toHaveBeenCalled();
   });
 
   it('the agent is told which uncommitted files to keep', () => {

@@ -3067,17 +3067,28 @@ export class WorkspaceManager {
    * Merge a Plastic branch into `into` on the server (refused while the main folder is on a
    * changeset, unless a worked-on branch is set); `dir`: a workspace cm runs in (else the main
    * folder); `task`: the board task it ships ("MP2-8 Its title"), added to the changeset comment.
-   * The main folder follows (followBranch) and the result says how in `mainFolder`.
+   * The main folder follows (followBranch) when it was on `into`'s newest changeset, and the result says how in `mainFolder`.
    */
-  private async mergeOnPlastic(root: string, branch: string, into: string, dir = root, task?: string): Promise<g.MergeResult> {
+  private mergeOnPlastic(root: string, branch: string, into: string, dir = root, task?: string): Promise<g.MergeResult> {
+    // One at a time per main folder (B2-76): each merge reads where the main folder is only after the one before moved it,
+    // so ten tasks merged at once leave it on the newest changeset.
+    const run = (): Promise<g.MergeResult> => this.mergeOnPlasticNow(root, branch, into, dir, task);
+    const next = (this.landings.get(root) ?? Promise.resolve()).then(run, run);
+    this.landings.set(root, next.catch(() => undefined));
+    return next;
+  }
+
+  private async mergeOnPlasticNow(root: string, branch: string, into: string, dir: string, task?: string): Promise<g.MergeResult> {
     const head = await headOf(this.cm, root).catch(() => undefined);
     if (head && !head.branch && !this.fixedBranch(root)) throw new WorkspaceError(ON_CHANGESET);
     const result = await mergeTask(this.cm, { dir, branch, into, comment: `Merge ${branch} into ${into}${task ? `: ${task}` : ''}` }).catch((err: unknown) => {
       throw new WorkspaceError(err instanceof Error ? err.message : String(err));
     });
     if (!result.ok) return result;
-    const { kind, message } = await followBranch(this.cm, root, into);
-    return { ...result, mainFolder: { kind, message } };
+    // It follows only from the branch's newest changeset: on an older one (your choice in Plastic) it stays there (B2-76).
+    if (head?.branch === into && head.atHead === false) return { ...result, mainFolder: { kind: 'skipped', message: `The main folder was on cs:${head.changeset}, not the newest changeset of ${into}, so it stays there` } };
+    const { kind, message, clash } = await followBranch(this.cm, root, into);
+    return { ...result, mainFolder: { kind, message, ...(clash ? { clash } : {}) } };
   }
 
   /** A plan's branch into the branch it was made under, on Plastic: the plan's last step. */

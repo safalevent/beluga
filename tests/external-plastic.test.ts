@@ -183,7 +183,9 @@ async function setup() {
     // A read's answer is data: its own JSON inside the wrapper.
     return said.result?.untrusted ? JSON.parse(said.result.text) : said;
   };
-  return { root, mgr, project, tasks, wrote, turnEnded, pending, board, work, call, cards, calls, worked, method, working };
+  /** A teammate checked in on /main: the main folder is behind it now. */
+  const teammate = (): number => add('/main', 'Teammate');
+  return { root, mgr, project, tasks, wrote, turnEnded, teammate, pending, board, work, call, cards, calls, worked, method, working };
 }
 
 /** The tools the doc lists for a Plastic project: the first cell of each row of its table. */
@@ -265,6 +267,41 @@ describe('an external agent on a Plastic project', () => {
     expect(ran).toEqual([]);
     expect([t.root, ...t.tasks().map((w) => w.path)].filter((dir) => existsSync(path.join(dir, '.git')))).toEqual([]);
     t.work.stop();
+  });
+
+  it('a merge moves the main folder to the branch’s new changeset only when it was on the newest one (B2-76)', async () => {
+    const t = await setup();
+    const checkedIn = async (name: string): Promise<string> => {
+      const id = (await t.call('start_worktree', { project: 'game', message: name, name })).chatId as string;
+      t.wrote(id, `${name}.cs`);
+      await t.call('plastic_checkin', { where: id, paths: [`${name}.cs`], comment: name });
+      return id;
+    };
+    const updates = (): number => t.calls.filter((c) => c.cwd === t.root && c.args[0] === 'update').length;
+    const main = async () => (await t.call('plastic_status', { where: 'game' })).mainFolder;
+
+    // On the newest changeset of /main: it follows the merge.
+    const first = await checkedIn('jump');
+    expect(await t.call('merge_worktree', { worktree: first })).toMatchObject({ merged: true, mainFolder: { kind: 'updated' } });
+    expect(updates()).toBe(1);
+    expect(await main()).toMatchObject({ branch: '/main', behind: false });
+
+    // Several merged at once go one at a time: each finds the main folder where the last one left it, so it ends on the newest.
+    const many = await Promise.all(['a', 'b', 'c', 'd'].map(checkedIn));
+    const results = await Promise.all(many.map((id) => t.mgr.merge(id)));
+    expect(results.map((r) => r.ok && r.mainFolder?.kind)).toEqual(['updated', 'updated', 'updated', 'updated']);
+    // No merge starts before the main folder followed the one before it.
+    expect(t.calls.filter((c) => c.args.includes('--merge') || (c.cwd === t.root && c.args[0] === 'update')).slice(-8).map((c) => c.args[0])).toEqual(['merge', 'update', 'merge', 'update', 'merge', 'update', 'merge', 'update']);
+    expect(await main()).toMatchObject({ behind: false });
+    const before = updates();
+
+    // On an older one (a teammate checked in since): it stays where it is, and the result says so.
+    const at = (await main()).changeset as number;
+    const second = await checkedIn('run');
+    t.teammate();
+    expect(await t.call('merge_worktree', { worktree: second })).toMatchObject({ merged: true, mainFolder: { kind: 'skipped', message: expect.stringContaining(`cs:${at}`) } });
+    expect(updates()).toBe(before);
+    expect(await main()).toMatchObject({ changeset: at, behind: true });
   });
 
   it('a tool named for git is refused there with the tool to use, and a Plastic tool is refused on a git project', async () => {

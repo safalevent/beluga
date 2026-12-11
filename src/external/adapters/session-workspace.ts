@@ -64,7 +64,14 @@ export function sessionWorkspace(session: Session): WorkspacePort {
       const result = await controller().merge(id, force, (w) => (failed = w));
       if (failed) throw new Error(failed);
       if (!result) return undefined;
-      if (result.ok) return { merged: true, ...(result.mainFolder ? { mainFolder: result.mainFolder } : {}) };
+      if (result.ok) {
+        if (!result.mainFolder) return { merged: true };
+        const { kind, message, clash } = result.mainFolder;
+        // force (B2-76): a Plastic main folder that couldn't follow for your own changes there goes to an agent, which updates around them and keeps them.
+        const project = force && clash ? controller().manager.find(id)?.projectId : undefined;
+        const chat = project ? await controller().mainSync.askClaude(project, message) : undefined;
+        return { merged: true, mainFolder: { kind, message }, ...(chat ? { resolving: true, note: `An agent updates the main folder in its own chat (${chat}), keeping your changes there. Use beluga_chat_wait on it for how it ends.` } : {}) };
+      }
       const out = { merged: false as const, reason: result.reason, files: result.files };
       // force (B2-71): your uncommitted files the merge would overwrite go to the agent too, which sets them aside and back (git only: a Plastic task merges on the server).
       const dirty = force && result.reason === 'dirty' && !controller().manager.find(id)?.plasticTask;

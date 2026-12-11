@@ -48,11 +48,15 @@ export function workspaceTools(reads: ChatRead, port: WorkspacePort, control: Ch
     const projectName = reads.projects().find((p) => p.id === found.projectId)?.name ?? 'this project';
     // Standalone chats share one project id: an Always there would cover every one of them, so they ask once.
     const project = found.projectId === STANDALONE_CHATS ? {} : { project: { id: found.projectId, name: untrusted(projectName, NAME_MAX).text } };
-    // An agent of yours at work there: each stop gets its own card. A merge stops nobody (it is busy, or forced), so its Always holds there too.
     // The owner asked for an Always on a merge and an archive at every level (a remote agent still asks each time, as decide has it).
     const always = wants === 'open' && grant.route === 'local' ? { askProject: true } : {};
-    const own: Resolved = { target: `chat:${found.id}`, inScope: has(grant, found.projectId), ...project, ...always, ...(busy && !merging ? { mustAsk: true } : {}), detail: `${found.kind === 'chat' ? 'Chat' : 'Worktree'} ${untrusted(found.name, NAME_MAX).text}${busy && !merging ? ': an agent works there now, and this stops it.' : '.'}` };
-    return merging ? own : withFamily(own, port.family([found.id], wants === 'archived' ? 'restore' : 'archive'), grant);
+    const own: Resolved = { target: `chat:${found.id}`, inScope: has(grant, found.projectId), ...project, ...always, detail: `${found.kind === 'chat' ? 'Chat' : 'Worktree'} ${untrusted(found.name, NAME_MAX).text}${busy && !merging ? ': an agent works there now, and this stops it.' : '.'}` };
+    if (merging) return own;
+    const all = withFamily(own, port.family([found.id], wants === 'archived' ? 'restore' : 'archive'), grant);
+    if (wants !== 'open' || 'denial' in all) return all;
+    // The owner asked for an Always on an archive where an agent works too (B2-75). The card still says what it stops.
+    const { mustAsk: _each, ...archive } = all;
+    return archive;
   };
 
   /** A card can wait for minutes, and a chat can start a thread in another project meanwhile. */
@@ -214,11 +218,11 @@ export function workspaceTools(reads: ChatRead, port: WorkspacePort, control: Ch
     },
     {
       name: 'merge_worktree',
-      description: 'Merge a worktree\'s branch into its project\'s main folder. Never while its agent works: with a turn queued or running there, a card or a question waiting, or a thread under it at work, the result is merged: false with reason busy, nothing is merged and no person is asked. That is not a failure: wait (beluga_chat_wait) and call again. A Plastic task merges on the Plastic server, into the branch it began from, and is refused while it has pending files: plastic_checkin or plastic_land first. A task in pending changes mode has no branch and is refused: plastic_checkin checks its work in. A person is asked, once per project if they choose Always (an agent on this computer, at every level). The result says merged, or why not: busy, dirty, conflict or wrong_branch. With handleConflicts, a conflict goes to the worktree\'s agent: it resolves it in its chat, asking the other task\'s agent where it can, and the merge follows; the result then says resolving, and beluga_chat_wait says how it ends. With force (off unless set), it always ends up in the main folder: a conflict of any size, and a git main folder with uncommitted changes (dirty), go to that agent the same way, and it keeps those changes. On Plastic, mainFolder says what the main folder did after the merge: updated, up_to_date, skipped or failed, with a message.',
+      description: 'Merge a worktree\'s branch into its project\'s main folder. Never while its agent works: with a turn queued or running there, a card or a question waiting, or a thread under it at work, the result is merged: false with reason busy, nothing is merged and no person is asked. That is not a failure: wait (beluga_chat_wait) and call again. A Plastic task merges on the Plastic server, into the branch it began from, and is refused while it has pending files: plastic_checkin or plastic_land first. A task in pending changes mode has no branch and is refused: plastic_checkin checks its work in. A person is asked, once per project if they choose Always (an agent on this computer, at every level). The result says merged, or why not: busy, dirty, conflict or wrong_branch. With handleConflicts, a conflict goes to the worktree\'s agent: it resolves it in its chat, asking the other task\'s agent where it can, and the merge follows; the result then says resolving, and beluga_chat_wait says how it ends. With force (off unless set), it always ends up in the main folder: a conflict of any size, and a git main folder with uncommitted changes (dirty), go to that agent the same way, and it keeps those changes. On Plastic, mainFolder says what the main folder did after the merge: updated, up_to_date, skipped or failed, with a message. It follows only when it was on that branch\'s newest changeset before the merge; on an older one it stays there. When files changed there also changed in the merge it stays too, and with force an agent updates it around those changes in a chat of its own: the result then says resolving, with that chat in note.',
       inputSchema: {
         worktree: z.string().max(300).describe('Its id, from list_work.'),
         handleConflicts: z.boolean().optional().describe('On a conflict, ask the worktree\'s agent to resolve it and finish the merge, instead of only reporting it.'),
-        force: z.boolean().optional().describe('Merge now, without asking again: also while its agent works, with its uncommitted changes committed first, with uncommitted changes in the main folder (git still stops if the merge would overwrite one), and with handleConflicts on. A main folder on another branch still stops it, and so do a Plastic task\'s pending files.'),
+        force: z.boolean().optional().describe('Merge now, without asking again: also while its agent works, with its uncommitted changes committed first, with uncommitted changes in the main folder (git still stops if the merge would overwrite one), and with handleConflicts on. A main folder on another branch still stops it, and so do a Plastic task\'s pending files. On Plastic, a main folder that cannot follow the merge for its own changed files is updated by an agent, which keeps them.'),
       },
       resolve: (args, grant) => {
         const at = worktreeTarget(args.worktree, grant, 'open', true);

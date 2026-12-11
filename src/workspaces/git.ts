@@ -635,8 +635,8 @@ export interface MergeOpts {
 }
 
 export type MergeResult =
-  /** `mainFolder`: a Plastic merge happens on the server; this says what the main folder did after it. */
-  | { readonly ok: true; readonly mainFolder?: { readonly kind: 'updated' | 'up_to_date' | 'skipped' | 'failed'; readonly message: string } }
+  /** `mainFolder`: a Plastic merge happens on the server; this says what the main folder did after it (`clash`: your own changes there stopped it). */
+  | { readonly ok: true; readonly mainFolder?: { readonly kind: 'updated' | 'up_to_date' | 'skipped' | 'failed'; readonly message: string; readonly clash?: true } }
   | { readonly ok: false; readonly reason: 'dirty' | 'conflict'; readonly files: readonly string[] }
   | { readonly ok: false; readonly reason: 'wrong_branch'; readonly files: readonly string[]; readonly current: string; readonly expected: string };
 
