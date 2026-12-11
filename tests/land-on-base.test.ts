@@ -197,6 +197,14 @@ describe('where it stands', () => {
     expect(b.steps.map((s) => s.id)).toEqual(['archive', 'land_off']);
   });
 
+  it('a landed Plastic task, its changesets still on its branch: no Land Now (B2-79)', () => {
+    const plasticTask = { rep: 'r', workspace: 'w', baseCs: 1 };
+    const landed = at(ws({ landOnBase: true, plasticTask, status: { changed: 0, ahead: 2, behind: 0, landed: true } }));
+    expect(landed.label).toBe('On main');
+    expect(landed.steps.map((s) => s.id)).toEqual(['archive', 'land_off']);
+    expect(at(ws({ landOnBase: true, plasticTask, status: { changed: 0, ahead: 2, behind: 0 } })).steps[0]?.id).toBe('land');
+  });
+
   describe('main with commits origin doesn’t have', () => {
     const sync = (over: Partial<ProjectSync> = {}): ProjectSync => ({ branch: 'main', upstream: 'origin/main', remote: 'origin', local: true, ahead: 3, behind: 0, current: 'main', onDefault: true, dirty: 0, ...over });
     const pushing = (w: Workspace, s?: ProjectSync) => {
