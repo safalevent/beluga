@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
@@ -87,7 +87,11 @@ describe('worktree, merge and phone look tools', () => {
       t1: { id: 't1', projectId: 'p2', name: 'theirs', archived: false, kind: 'worktree' },
       c1: { id: 'c1', projectId: 'p1', name: 'a chat', archived: false, kind: 'chat' },
     };
-    service = new ExternalService({
+    service = await open();
+  });
+  /** Also Beluga started again: the same files, and nothing of what the last one held in memory. */
+  const open = async (): Promise<ExternalService> => {
+    const made = new ExternalService({
       configFile: path.join(dir, 'c.json'),
       grantFile: path.join(dir, 'g.json'),
       auditFile: path.join(dir, 'a.jsonl'),
@@ -99,8 +103,9 @@ describe('worktree, merge and phone look tools', () => {
         return answer;
       },
     });
-    await service.setEnabled(true);
-  });
+    await made.setEnabled(true);
+    return made;
+  };
   afterEach(async () => {
     await client?.close();
     client = undefined;
@@ -108,8 +113,16 @@ describe('worktree, merge and phone look tools', () => {
     rmSync(dir, { recursive: true, force: true });
   });
 
+  let token: string;
+  let grantId: string;
   const connect = async (level: Level = 'full', projects = ['p1'], route: 'local' | 'remote' = 'local'): Promise<Client> => {
-    const { token } = service.grants.create({ name: 'GrokBot', clientId: 'c', redirectHost: '127.0.0.1', route, level, projects, expiresAt: Date.now() + 60_000, ...(route === 'remote' ? { allowRemoteFull: true } : {}) });
+    const made = service.grants.create({ name: 'GrokBot', clientId: 'c', redirectHost: '127.0.0.1', route, level, projects, expiresAt: Date.now() + 60_000, ...(route === 'remote' ? { allowRemoteFull: true } : {}) });
+    token = made.token;
+    grantId = made.grant.id;
+    return attach();
+  };
+  /** The agent that connected last, again: as after Beluga started again. */
+  const attach = async (): Promise<Client> => {
     await client?.close();
     client = new Client({ name: 'workspace-test', version: '1' });
     await client.connect(new StreamableHTTPClientTransport(new URL(service.status().url!), { requestInit: { headers: { authorization: `Bearer ${token}` } } }));
@@ -166,6 +179,42 @@ describe('worktree, merge and phone look tools', () => {
     expect(await call(c, 'merge_worktree', { worktree: 'w3' })).toEqual({ merged: true });
     await call(c, 'merge_worktree', { worktree: 'w3' });
     expect(cards).toHaveLength(2);
+  });
+
+  it('an Always on a merge is saved: it holds after Beluga starts again, until the agent is revoked', async () => {
+    let c = await connect('trusted');
+    answer = 'always';
+    await call(c, 'merge_worktree', { worktree: 'w3' });
+    await call(c, 'archive_worktree', { worktree: 'w3' });
+    expect(cards).toHaveLength(2);
+    const restart = async (): Promise<Client> => {
+      await client?.close();
+      client = undefined;
+      await service.stop();
+      service = await open();
+      return attach();
+    };
+    c = await restart();
+    expect(await call(c, 'merge_worktree', { worktree: 'w3' })).toEqual({ merged: true });
+    expect(cards).toHaveLength(2);
+    // Only the merge's: an archive's Always held until Beluga quit.
+    await call(c, 'archive_worktree', { worktree: 'w3' });
+    expect(cards).toHaveLength(3);
+    expect(cards[0]!.title).not.toContain('until Beluga quits');
+    expect(cards[2]!.title).toContain('until Beluga quits');
+    // Revoked, it is gone from the file too: an agent that comes later starts with a card.
+    service.revoke(grantId);
+    expect(readFileSync(path.join(dir, 'c.json'), 'utf8')).not.toContain(grantId);
+  });
+
+  it('an Always on a merge covers a forced merge where an agent works', async () => {
+    const c = await connect('trusted');
+    answer = 'always';
+    await call(c, 'merge_worktree', { worktree: 'w1', force: true });
+    expect(cards[0]).toMatchObject({ once: false });
+    expect(cards[0]!.detail).not.toContain('stops it');
+    expect(await call(c, 'merge_worktree', { worktree: 'w1', force: true })).toEqual({ merged: true });
+    expect(cards).toHaveLength(1);
   });
 
   it('a merge that cannot go says why', async () => {

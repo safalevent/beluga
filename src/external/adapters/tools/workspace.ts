@@ -48,10 +48,10 @@ export function workspaceTools(reads: ChatRead, port: WorkspacePort, control: Ch
     const projectName = reads.projects().find((p) => p.id === found.projectId)?.name ?? 'this project';
     // Standalone chats share one project id: an Always there would cover every one of them, so they ask once.
     const project = found.projectId === STANDALONE_CHATS ? {} : { project: { id: found.projectId, name: untrusted(projectName, NAME_MAX).text } };
-    // An agent of yours at work there: each stop gets its own card.
+    // An agent of yours at work there: each stop gets its own card. A merge stops nobody (it is busy, or forced), so its Always holds there too.
     // The owner asked for an Always on a merge and an archive at every level (a remote agent still asks each time, as decide has it).
     const always = wants === 'open' && grant.route === 'local' ? { askProject: true } : {};
-    const own: Resolved = { target: `chat:${found.id}`, inScope: has(grant, found.projectId), ...project, ...always, ...(busy ? { mustAsk: true } : {}), detail: `${found.kind === 'chat' ? 'Chat' : 'Worktree'} ${untrusted(found.name, NAME_MAX).text}${busy ? ': an agent works there now, and this stops it.' : '.'}` };
+    const own: Resolved = { target: `chat:${found.id}`, inScope: has(grant, found.projectId), ...project, ...always, ...(busy && !merging ? { mustAsk: true } : {}), detail: `${found.kind === 'chat' ? 'Chat' : 'Worktree'} ${untrusted(found.name, NAME_MAX).text}${busy && !merging ? ': an agent works there now, and this stops it.' : '.'}` };
     return merging ? own : withFamily(own, port.family([found.id], wants === 'archived' ? 'restore' : 'archive'), grant);
   };
 

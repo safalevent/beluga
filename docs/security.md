@@ -81,7 +81,7 @@ On Codex an agent's run at Full trust has the row "Your own run". Below Full tru
 - **A hosted agent's service holds the access.** Whoever runs that service, or steals from it, can do what you gave it. The sign-in page says so. Limits, suspension and the audit log bound the damage. They do not prevent it.
 - **Cloudflare carries the traffic of a public address** and can see it. Tailscale Serve stays on your tailnet.
 
-**What each level allows.** A person answers `ask`. `ask-once` is the same, with no Always. `ask-project` is the same, and its Always holds for that one project until Beluga quits. Everything also needs the project or chat to be in the grant. The table is the same on every route, but `ask-project` is `ask-once` on a remote grant, for a chat with no project, and where an agent works now.
+**What each level allows.** A person answers `ask`. `ask-once` is the same, with no Always. `ask-project` is the same, and its Always holds for that one project until Beluga quits (the Always of `merge_worktree` is saved, and holds until you stop or revoke the agent). Everything also needs the project or chat to be in the grant. The table is the same on every route, but `ask-project` is `ask-once` on a remote grant, for a chat with no project, and for an archive where an agent works now.
 
 <!-- external-decision-table -->
 | Operation | Blocked | Ask each time | Trusted | Full trust |
