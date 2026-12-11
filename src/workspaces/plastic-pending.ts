@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, rmdirSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { type CmRunner, cmPaths, parseStatusHeader, within } from './plastic.js';
-import { CLOAK, MERGE_MS, type PendingFile, checkinMainPaths, cloakArt, headOf, pendingFiles } from './plastic-tasks.js';
+import { CLOAK, MERGE_MS, type PendingFile, type PlasticHead, checkinMainPaths, cloakArt, headOf, pendingFiles } from './plastic-tasks.js';
 import { carriable, checkCarrySize } from './carried.js';
 
 /**
@@ -111,20 +111,33 @@ async function movedBetween(cm: CmRunner, root: string, a = 0, b = 0): Promise<S
 /** A file as the task's folder has it now, as `Laid` and `came` keep it. */
 const now = (dir: string, w: Work): string => (w.gone ? GONE : sig(dir, w.path));
 
+/** The main folder's head and pending files, as bringPending reads them. */
+export interface MainPending {
+  readonly head: PlasticHead;
+  readonly files: readonly PendingFile[];
+}
+
+/** Read the main folder for bringPending; `head`: its head, when already being read. Started as a task opens, it runs while the task's workspace is made. */
+export async function readMainPending(cm: CmRunner, root: string, head: Promise<PlasticHead> = headOf(cm, root)): Promise<MainPending> {
+  const [h, files] = await Promise.all([head, changedFiles(cm, root)]);
+  return { head: h, files };
+}
+
 /**
  * A task's folder gets what is pending in the main folder (`root`), as the task starts (or starts
  * again after a check-in): changed and new files copied, deleted ones deleted. Only ever into a
  * folder with no work of its own. The main folder is not touched. → each file as it came.
+ * `main`: the main folder as already read (readMainPending); `task`: the task folder's head, when known.
  *
  * Left behind: secrets and `.beluga`, art a code-only folder leaves out (`leftOut`, "*.png"), and a
  * file that changed on the branch between the two folders' changesets (it would go over a newer
  * revision). Nothing comes when the main folder is on another branch.
  * Throws when it is too much to copy (carried.ts checkCarrySize).
  */
-export async function bringPending(cm: CmRunner, o: { readonly root: string; readonly dir: string; readonly leftOut?: readonly string[] | undefined }): Promise<Laid> {
-  const [main, task] = await Promise.all([headOf(cm, o.root), headOf(cm, o.dir)]);
+export async function bringPending(cm: CmRunner, o: { readonly root: string; readonly dir: string; readonly leftOut?: readonly string[] | undefined; readonly main?: Promise<MainPending> | undefined; readonly task?: PlasticHead | undefined }): Promise<Laid> {
+  const [{ head: main, files }, task] = await Promise.all([o.main ?? readMainPending(cm, o.root), o.task ?? headOf(cm, o.dir)]);
   if (!task.branch || main.branch !== task.branch) return {};
-  const [files, moved] = await Promise.all([changedFiles(cm, o.root), movedBetween(cm, o.root, main.changeset, task.changeset)]);
+  const moved = await movedBetween(cm, o.root, main.changeset, task.changeset);
   const art = new Set((o.leftOut ?? []).map((t) => t.slice(1)));
   const work = workOf(o.root, files).filter((w) => carriable(w.path) && !moved.has(w.path) && !art.has(path.extname(w.path).toLowerCase()));
   checkCarrySize(o.root, work.map((w) => w.path));

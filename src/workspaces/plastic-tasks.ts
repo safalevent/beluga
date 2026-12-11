@@ -264,10 +264,10 @@ export interface ForkPoint {
  * fails takes back the ones before it. `instant`: its folder is a copy-on-write copy of the main
  * folder (cloneWorkspace); when that can't be made it is a normal workspace, `codeOnly` or not.
  * `noBranch`: no branch is made (plastic-pending.ts): the workspace is on that branch itself, and
- * nothing of the task ever reaches the server.
+ * nothing of the task ever reaches the server. `head`: the main folder's, when already read.
  */
-export async function createTask(cm: CmRunner, o: { readonly root: string; readonly dir: string; readonly name: string; readonly title: string; readonly workspace: string; readonly codeOnly: boolean; readonly from?: ForkPoint; readonly on?: string; readonly instant?: FolderCloner; readonly timeoutMs?: number; readonly noBranch?: boolean }): Promise<MadeTask> {
-  const head: PlasticHead = o.from ? { branch: o.from.base, changeset: o.from.baseCs, rep: o.from.rep } : o.on ? { ...(await headOf(cm, o.root)), branch: o.on } : await headOf(cm, o.root);
+export async function createTask(cm: CmRunner, o: { readonly root: string; readonly dir: string; readonly name: string; readonly title: string; readonly workspace: string; readonly codeOnly: boolean; readonly from?: ForkPoint; readonly on?: string; readonly instant?: FolderCloner; readonly timeoutMs?: number; readonly noBranch?: boolean; readonly head?: Promise<PlasticHead> }): Promise<MadeTask> {
+  const head: PlasticHead = o.from ? { branch: o.from.base, changeset: o.from.baseCs, rep: o.from.rep } : o.on ? { ...(await (o.head ?? headOf(cm, o.root))), branch: o.on } : await (o.head ?? headOf(cm, o.root));
   if (!head.branch) throw new Error(ON_CHANGESET);
   if (!head.rep) throw new Error('Couldn’t read the Plastic repository from cm status');
   const want = reviewBranchName(head.branch, o.name);

@@ -321,6 +321,21 @@ describe('a Plastic task in pending changes mode', () => {
     expect(toServer(t.calls)).toEqual([]);
   });
 
+  it('opens reading the main folder once, while its workspace is made (B2-69)', async () => {
+    const t = await project();
+    writeFileSync(path.join(t.root, 'Notes.txt'), 'mine\n');
+    t.pending.set(t.root, [['PR', 'Notes.txt']]);
+    const from = t.calls.length;
+    const ws = await t.mgr.createWorktree(t.id, 'Jump higher', undefined, { pendingMode: true });
+    expect(Object.keys(ws.plasticTask!.pendingMode!.came!)).toEqual(['Notes.txt']);
+    const calls = t.calls.slice(from);
+    const main = (args: string): number => calls.filter((c) => c.cwd === t.root && c.args.join(' ').startsWith(args)).length;
+    expect([main('status --header'), main('status --machinereadable')]).toEqual([1, 1]);
+    // The task folder's changeset is the one read after its switch, not asked again.
+    expect(calls.filter((c) => c.cwd === ws.path && verb(c) === 'status --header')).toHaveLength(1);
+    expect(calls.findIndex((c) => c.cwd === t.root && verb(c) === 'status --machinereadable')).toBeLessThan(calls.findIndex((c) => verb(c) === 'switch br:/main'));
+  });
+
   it('leaves behind a pending file that changed on the branch since the main folder’s changeset, and gets them again after a check-in', async () => {
     const t = await project();
     writeFileSync(path.join(t.root, 'Main.cs'), 'class Main { /* mine */ }\n');
