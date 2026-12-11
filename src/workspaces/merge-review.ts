@@ -55,7 +55,7 @@ export function reviewMerge(p: MergePreview): MergeReview {
   if (p.uncommitted > 0) checks.push({ id: 'uncommitted', tone: 'block', text: `${plural(p.uncommitted, 'uncommitted file')} in this worktree wouldn’t come along. Commit first.`, fix: 'commit' });
   if (p.commitCount === 0) checks.push({ id: 'nothing', tone: 'block', text: `Nothing to merge: ${p.into} already has everything in ${p.from}.` });
   if (!onTarget) checks.push({ id: 'branch', tone: 'block', text: `Your main folder is on ${p.folderOn}, not ${p.into}. Switch it back to ${p.into} first.` });
-  if (p.folderChanges.length) checks.push({ id: 'dirty', tone: 'block', text: `Your main folder has uncommitted changes (${listed(p.folderChanges)}). Commit or stash them there first.` });
+  if (p.folderChanges.length) checks.push({ id: 'dirty', tone: 'info', text: `Your main folder has uncommitted changes (${listed(p.folderChanges)}). They stay as they are. If they clash with this work, nothing is merged.` });
   if (p.conflicts?.length) checks.push({ id: 'conflicts', tone: 'block', text: `${plural(p.conflicts.length, 'file')} would conflict: ${listed(p.conflicts)}. Claude can merge it and resolve them.`, fix: 'claude' });
   else if (p.conflicts && p.commitCount > 0) checks.push({ id: 'conflicts', tone: 'ok', text: 'No conflicts' });
   if (onTarget && !p.folderChanges.length) checks.push({ id: 'folder', tone: 'ok', text: `Your main folder is on ${p.into}, with no uncommitted changes` });

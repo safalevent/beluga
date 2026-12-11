@@ -16,7 +16,13 @@ describe('the merge checks', () => {
     expect(reviewMerge({ ...ready, commitCount: 1 }).confirm).toBe('Merge 1 Commit');
   });
 
-  it('stops for uncommitted work here, a busy main folder, the wrong branch, conflicts or nothing to merge', () => {
+  it('lets a merge go with uncommitted changes in the main folder, naming them', () => {
+    const r = reviewMerge({ ...ready, folderChanges: ['a', 'b', 'c', 'd'] });
+    expect(r.canMerge).toBe(true);
+    expect(r.checks.find((c) => c.id === 'dirty')).toMatchObject({ tone: 'info' });
+  });
+
+  it('stops for uncommitted work here, the wrong branch, conflicts or nothing to merge', () => {
     const blocked = (p: Partial<MergePreview>) => {
       const r = reviewMerge({ ...ready, ...p });
       expect(r.canMerge).toBe(false);
@@ -24,7 +30,6 @@ describe('the merge checks', () => {
       return r.checks.filter((c) => c.tone === 'block');
     };
     expect(blocked({ uncommitted: 2 })[0]).toMatchObject({ id: 'uncommitted', fix: 'commit' });
-    expect(blocked({ folderChanges: ['a', 'b', 'c', 'd'] })[0]!.text).toContain('a, b, c and 1 more');
     expect(blocked({ folderOn: 'experiment' })[0]!.text).toContain('on experiment, not main');
     expect(blocked({ conflicts: ['x.ts'] })[0]).toMatchObject({ id: 'conflicts', fix: 'claude' });
     expect(blocked({ commitCount: 0 })[0]!.id).toBe('nothing');

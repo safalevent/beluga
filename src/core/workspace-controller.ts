@@ -1835,7 +1835,7 @@ export class WorkspaceController {
       return result;
     }
     if (result.reason === 'dirty') {
-      this.deps.toast(`The main folder has uncommitted changes (${result.files.slice(0, 3).join(', ')}). Commit or stash them first.`, 'warn');
+      this.deps.toast(`Not merged: your uncommitted changes in the main folder clash with this work (${result.files.slice(0, 3).join(', ')}). Your changes are as they were. Commit or stash them, then merge again.`, 'warn');
       return result;
     }
     this.deps.toast(`Merge conflict in ${result.files.length} file(s). Click "Solve merge conflict" to let your agent handle it.`, 'warn');
