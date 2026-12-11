@@ -23,6 +23,7 @@ export const PHONE: Record<Method, Side> = {
   'session.copyInvite': 'mac',
   'session.copyLastAnswer': 'mac',
   'session.copyText': 'mac',
+  // Also what a notification's "Turn Off Notifications Like This…" leads to (B2-67): Mac only, the phone changes no settings.
   'session.setPrefs': 'mac',
   'session.heavyWork': 'mac',
   'session.setPlanMode': 'mac',
@@ -169,7 +170,7 @@ export const PHONE: Record<Method, Side> = {
   'workspaces.checkEnv': 'mac',
   'workspaces.ports': 'mac',
   'workspaces.askClaudeToReview': 'mac',
-  // The MCP tool merge_worktree's `force` (B2-71) uses it too, also for a main folder with uncommitted changes: no new method, and the phone sees its card in Needs you.
+  // The MCP tool merge_worktree's `force` (B2-71) uses it too, also for uncommitted main-folder files the merge would overwrite: no new method, and the phone sees its card in Needs you.
   'workspaces.askClaudeToMerge': 'mac',
   // The phone does it through its branch step `finish` (companion.branchStep).
   'workspaces.finish': 'mac',

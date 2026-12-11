@@ -173,6 +173,18 @@ describe('worktree, merge and phone look tools', () => {
     expect(port.merge).toHaveBeenLastCalledWith('w3', false, false);
   });
 
+  it('with force, it merges while an agent works, with no second ask, and conflicts go to its agent', async () => {
+    const c = await connect('trusted');
+    expect(await call(c, 'merge_worktree', { worktree: 'w1', force: true })).toEqual({ merged: true });
+    expect(port.merge).toHaveBeenLastCalledWith('w1', true, true);
+    expect(cards).toHaveLength(1);
+    expect(cards[0]!.detail).toContain('Forced');
+    // The agent goes on while the card waits: forced, it still merges.
+    onCard = () => working.add('w3');
+    expect(await call(c, 'merge_worktree', { worktree: 'w3', force: true })).toEqual({ merged: true });
+    expect(port.merge).toHaveBeenCalledTimes(2);
+  });
+
   it('a merge does not go while an agent works there: busy, with no card, and it is no refusal', async () => {
     const c = await connect('trusted');
     const busy = await call(c, 'merge_worktree', { worktree: 'w1' });
@@ -201,7 +213,7 @@ describe('worktree, merge and phone look tools', () => {
   it('force goes through to the port, off unless set', async () => {
     const c = await connect();
     await call(c, 'merge_worktree', { worktree: 'w3', force: true });
-    expect(port.merge).toHaveBeenLastCalledWith('w3', false, true);
+    expect(port.merge).toHaveBeenLastCalledWith('w3', true, true);
     await call(c, 'merge_worktree', { worktree: 'w3' });
     expect(port.merge).toHaveBeenLastCalledWith('w3', false, false);
   });

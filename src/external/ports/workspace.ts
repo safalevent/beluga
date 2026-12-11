@@ -51,8 +51,11 @@ export interface WorkspacePort {
   startPlan(projectId: string, goal: string, by: AgentId, options?: AgentPlanOptions): Promise<{ readonly id: string; readonly chatId: string }>;
   archive(id: string): Promise<boolean>;
   restore(id: string): Promise<boolean>;
-  /** `handleConflicts`: on a conflict, the worktree's agent is asked to resolve it, and the merge follows. */
-  /** `force`: also a conflict too hard for Beluga, or a main folder with uncommitted changes, goes to that agent: it merges into the main folder, keeping those changes. */
+  /**
+   * `handleConflicts`: on a conflict, the worktree's agent is asked to resolve it, and the merge follows.
+   * `force`: the worktree's uncommitted changes are committed first, and the main folder's own don't stop it.
+   * Where the merge would overwrite one of those, the worktree's agent merges with them set aside and back (B2-71).
+   */
   merge(id: string, handleConflicts?: boolean, force?: boolean): Promise<MergeOutcome | undefined>;
   /** A Plastic project's own steps (its tasks are Plastic workspaces, no git). */
   readonly plastic: PlasticPort;

@@ -114,6 +114,22 @@ describe('worktree lifecycle', () => {
     expect(sh(repo, 'status', '--porcelain')).toBe(''); // merge was aborted
   });
 
+  it('a forced merge commits the worktree\'s leftovers and goes past the main folder\'s own changes, keeping them', async () => {
+    const ws = await mgr.createWorktree(repos()[0]!.id, 'forced');
+    writeFileSync(path.join(ws.path, 'new.txt'), 'left uncommitted\n');
+    writeFileSync(path.join(repo, 'README.md'), 'mine, not committed\n');
+    await mgr.refresh();
+    expect(await mgr.merge(ws.id, undefined, true)).toEqual({ ok: true });
+    expect(readFileSync(path.join(repo, 'new.txt'), 'utf8')).toBe('left uncommitted\n');
+    expect(readFileSync(path.join(repo, 'README.md'), 'utf8')).toBe('mine, not committed\n');
+    // A change the merge would overwrite stops it as dirty, with only that file (its agent takes it from there, B2-71), and nothing of yours is lost.
+    const two = await mgr.createWorktree(repos()[0]!.id, 'forced-2');
+    commitIn(two.path, 'README.md', 'theirs\n', 'theirs');
+    await mgr.refresh();
+    expect(await mgr.merge(two.id, undefined, true)).toEqual({ ok: false, reason: 'dirty', files: ['README.md'] });
+    expect(readFileSync(path.join(repo, 'README.md'), 'utf8')).toBe('mine, not committed\n');
+  });
+
   it('forks with history, archives, restores and deletes', async () => {
     const ws = await mgr.createWorktree(repos()[0]!.id, 'idea');
     mgr.rememberSession(ws.id, 'session-1');

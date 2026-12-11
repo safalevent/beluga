@@ -57,11 +57,11 @@ export function sessionWorkspace(session: Session): WorkspacePort {
       return !find(id)?.archived;
     },
     merge: async (id, handleConflicts, force) => {
-      const result = await controller().merge(id);
+      const result = await controller().merge(id, force);
       if (!result) return undefined;
       if (result.ok) return { merged: true, ...(result.mainFolder ? { mainFolder: result.mainFolder } : {}) };
       const out = { merged: false as const, reason: result.reason, files: result.files };
-      // force (B2-71): what the merge could not place by itself goes to the agent, also a main folder with your own changes (git only: a Plastic task merges on the server).
+      // force (B2-71): your uncommitted files the merge would overwrite go to the agent too, which sets them aside and back (git only: a Plastic task merges on the server).
       const dirty = force && result.reason === 'dirty' && !controller().manager.find(id)?.plasticTask;
       if (!(result.reason === 'conflict' && (handleConflicts || force)) && !dirty) return out;
       const why = await controller().askClaudeToMerge(id, dirty ? [] : result.files, dirty ? result.files : undefined);

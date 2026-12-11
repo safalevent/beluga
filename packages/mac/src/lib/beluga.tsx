@@ -29,6 +29,8 @@ export interface MacUi extends UiState {
   /** The notification centre (the bell in the toolbar) is open. */
   readonly notices: boolean;
   readonly settings?: SettingsPane;
+  /** A row of that pane to land on as Settings opens (its label), e.g. a notice's own switch. */
+  readonly settingAt?: string;
   /** A sheet asking for one line of text (a name for a new group…). */
   readonly ask?: { readonly title: string; readonly placeholder: string; readonly onSubmit: (text: string) => void };
   /** Who the next message is for (a chip in the composer): a person, their Claude, or yours. */
