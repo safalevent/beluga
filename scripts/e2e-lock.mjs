@@ -173,6 +173,7 @@ export async function waitForLock(run, { file = lockFile(), onStale, log = conso
 
 /** Every process: pid, parent and group (one `ps`). */
 export function processTable() {
+  if (process.platform === 'win32') return []; // no ps there (Git Bash's ps takes none of these options)
   try {
     return execFileSync('ps', ['-axo', 'pid=,ppid=,pgid='], { encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 })
       .split('\n')
@@ -206,6 +207,7 @@ export function groupsUnder(root, table) {
 
 /** Processes whose environment carries `KEY=value` (ps -E: only the user's own processes). */
 export function processesTagged(key, value) {
+  if (process.platform === 'win32') return []; // no ps there (Git Bash's ps takes none of these options)
   const needle = ` ${key}=${value}`;
   try {
     return execFileSync('ps', ['-axwwE', '-o', 'pid=,pgid=,command='], { encoding: 'utf8', maxBuffer: 256 * 1024 * 1024 })
@@ -287,6 +289,7 @@ export async function stopGroups({ groups = [], pids = [] }, { graceMs = 3000 } 
 
 /** Every process with its command line and (ps -E) environment: yours only. */
 function psEnv() {
+  if (process.platform === 'win32') return []; // no ps there (Git Bash's ps takes none of these options)
   try {
     return execFileSync('ps', ['-axwwE', '-o', 'pid=,pgid=,command='], { encoding: 'utf8', maxBuffer: 256 * 1024 * 1024 })
       .split('\n')
@@ -351,6 +354,7 @@ export function cpuSeconds(time) {
 
 /** Every process: pid, parent, CPU seconds used so far, memory (bytes) and its program's name. */
 function usageTable() {
+  if (process.platform === 'win32') return []; // no ps there (Git Bash's ps takes none of these options)
   try {
     return execFileSync('ps', ['-axo', 'pid=,ppid=,time=,rss=,comm='], { encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 })
       .split('\n')
@@ -427,7 +431,18 @@ let current;
 function runOnce(cmd, args, env, run, meter) {
   return new Promise((resolve) => {
     // At a lower priority (it and all it starts: vite, the browsers, the demo daemons): the Mac stays yours.
-    const child = spawn('nice', ['-n', '10', cmd, ...args], { stdio: 'inherit', env, detached: true });
+    // Windows has no nice and no process groups (detached would open a console window): the command runs
+    // through the shell (playwright is a .cmd there), and the class below normal is handed down to what it starts.
+    const child = process.platform === 'win32'
+      ? spawn([cmd, ...args].map((a) => (/[\s"&|<>^]/.test(a) ? `"${a.replaceAll('"', '\\"')}"` : a)).join(' '), { stdio: 'inherit', env, shell: true, windowsHide: true })
+      : spawn('nice', ['-n', '10', cmd, ...args], { stdio: 'inherit', env, detached: true });
+    if (process.platform === 'win32') {
+      try {
+        os.setPriority(child.pid, os.constants.priority.PRIORITY_BELOW_NORMAL);
+      } catch {
+        // Not allowed: it runs at normal priority.
+      }
+    }
     current = child;
     run.groups = [child.pid];
     let peak = loadPerCore();
