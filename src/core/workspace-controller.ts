@@ -2322,7 +2322,11 @@ export class WorkspaceController {
   /** Solve merge conflict: its agent resolves them and the merge follows. → undefined when it was asked, else why not (a toast said it). */
   async askClaudeToMerge(id: string, conflicts: readonly string[] = this.deps.store.getState().conflicts[id] ?? [], dirty?: readonly string[]): Promise<string | undefined> {
     const ws = this.deps.manager.find(id);
-    if (!ws?.branch) return 'It has no branch to merge.';
+    if (!ws?.branch) {
+      const why = 'It has no branch to merge.';
+      this.deps.toast(`Couldn’t ask your agent: ${why}`, 'warn');
+      return why;
+    }
     if (ws.plasticTask) return this.solvePlastic(id);
     const project = this.deps.manager.list.find((p) => p.id === ws.projectId);
     const mainFolder = project?.root ?? ws.projectRoot;

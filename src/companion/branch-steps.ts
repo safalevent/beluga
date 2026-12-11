@@ -61,8 +61,10 @@ export async function branchStep(s: Session, topic: string, step: PhoneBranchSte
       needBench().fixChecks(id);
       return claude('fixing the checks');
     case 'merge_claude':
-      ws.askClaudeToMerge(id, s.store.getState().conflicts[id] ?? []);
-      return claude('finishing the merge');
+    {
+      const why = await ws.askClaudeToMerge(id, s.store.getState().conflicts[id] ?? []);
+      return why ? { ok: false, message: `Your agent wasn’t asked: ${why}` } : claude('finishing the merge');
+    }
     case 'review_claude':
       ws.askClaudeToReview(id);
       return claude('reviewing the branch');
