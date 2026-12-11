@@ -222,6 +222,11 @@ export function processesTagged(key, value) {
 /** Who listens on a TCP port (pids). */
 export function listeners(port) {
   try {
+    if (process.platform === 'win32') {
+      // No lsof: netstat's "TCP 127.0.0.1:14321 0.0.0.0:0 LISTENING 1234" rows.
+      const rows = execFileSync('netstat', ['-ano', '-p', 'tcp'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).split('\n');
+      return [...new Set(rows.map((l) => l.trim().split(/\s+/)).filter((c) => c[3] === 'LISTENING' && c[1]?.endsWith(`:${port}`)).map((c) => Number(c[4])))].filter((n) => n > 0);
+    }
     return execFileSync('lsof', ['-nP', `-iTCP:${port}`, '-sTCP:LISTEN', '-t'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] })
       .split('\n')
       .map(Number)
@@ -231,9 +236,14 @@ export function listeners(port) {
   }
 }
 
-/** A command line, for saying who holds a port ("node …/vite --port 14321"). */
-function commandOf(pid) {
+/** A command line, for saying who holds a port ("node …/vite --port 14321"), or whether a pid is still a daemon. */
+export function commandOf(pid) {
   try {
+    if (process.platform === 'win32') {
+      // No ps: Windows keeps a process's command line in WMI.
+      const ask = `(Get-CimInstance Win32_Process -Filter 'ProcessId=${Number(pid)}').CommandLine`;
+      return execFileSync('powershell', ['-NoProfile', '-NonInteractive', '-Command', ask], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true }).trim().slice(0, 160);
+    }
     return execFileSync('ps', ['-o', 'command=', '-p', String(pid)], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim().slice(0, 160);
   } catch {
     return '';

@@ -1,24 +1,15 @@
-import { spawn, execFileSync } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import { existsSync, mkdirSync, openSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { SocketClient } from '../../../src/ipc/socket-client.js';
-import { alive, stopGroups } from '../../../scripts/e2e-lock.mjs';
+import { alive, commandOf, stopGroups } from '../../../scripts/e2e-lock.mjs';
 
 // The port is checked by the lock before playwright starts (its web server is up by the time a worker starts).
 export { portProblem } from '../../../scripts/e2e-lock.mjs';
 
 /** Marks a folder as an e2e demo home: only such a folder is ever wiped. */
 export const MARK = '.klaud-e2e';
-
-/** A command line, for saying who holds a port ("node …/vite --port 14321"). */
-function commandOf(pid: number): string {
-  try {
-    return execFileSync('ps', ['-o', 'command=', '-p', String(pid)], { encoding: 'utf8' }).trim().slice(0, 160);
-  } catch {
-    return '';
-  }
-}
 
 const pidIn = (file: string): number | undefined => {
   try {

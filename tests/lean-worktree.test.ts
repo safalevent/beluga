@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -103,7 +103,7 @@ describe('a code-only worktree', () => {
 
 function readdirOrEmpty(dir: string): string[] {
   try {
-    return execFileSync('ls', [dir], { encoding: 'utf8' }).split('\n').filter(Boolean);
+    return readdirSync(dir);
   } catch {
     return [];
   }

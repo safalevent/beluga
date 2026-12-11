@@ -20,6 +20,9 @@ syncBuiltinESMExports();
 // agent: a populated home makes unrelated tests time out (and exposes real data to fixtures).
 // Every home a test file gets sits in one folder, removed once the file's tests are done, so a run
 // doesn't leave a folder per test file behind.
+// Nothing of the Beluga a run was started from either (an agent's task worktree sets BELUGA_WORKTREE,
+// BELUGA_STOP_ON_INPUT_END…): a daemon a test spawns would take them as its own and stop or misplace itself.
+for (const name of Object.keys(process.env)) if (/^(BELUGA|KLAUD)_/.test(name)) delete process.env[name];
 const homes = realpathSync(mkdtempSync(path.join(os.tmpdir(), 'beluga-test-')));
 const made = (name: string): string => {
   const dir = path.join(homes, name);

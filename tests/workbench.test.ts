@@ -1,5 +1,5 @@
-import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -287,7 +287,8 @@ describe('setup and run scripts', () => {
     expect(projectOf(kay.workspaces).scripts?.setup?.source).toBe('claude');
   }, 90_000);
 
-  it("uses the project's own tooling (a Makefile) without asking Claude", async () => {
+  // Skipped where `make` isn't installed (Windows has none by default): the setup runs `make setup`.
+  it.skipIf(spawnSync('make', ['--version']).error !== undefined)("uses the project's own tooling (a Makefile) without asking Claude", async () => {
     hub = await startHub({ keys });
     const dir = repo({ Makefile: '.PHONY: setup dev\nsetup:\n\ttouch .ready\ndev:\n\techo dev\n' });
     const looked: unknown[] = [];
@@ -366,7 +367,7 @@ describe('setup and run scripts', () => {
     await waitFor(() => projectOf(kay.workspaces).scripts?.setup?.source === 'yours', 4000);
     kay.bench.shareScripts(id);
     await waitFor(() => projectOf(kay.workspaces).scripts?.setup?.command === 'npm ci', 4000);
-    expect(JSON.parse(execFileSync('cat', [path.join(dir, 'beluga.json')]).toString())).toEqual({ scripts: { setup: 'npm ci', run: 'npm run dev' } });
+    expect(JSON.parse(readFileSync(path.join(dir, 'beluga.json'), 'utf8'))).toEqual({ scripts: { setup: 'npm ci', run: 'npm run dev' } });
   });
 
   it('saves one command straight to beluga.json, dropping your own one for it', async () => {
@@ -379,10 +380,10 @@ describe('setup and run scripts', () => {
     kay.bench.setScript(id, 'run', 'npm run serve', true);
     await waitFor(() => projectOf(kay.workspaces).scripts?.run?.source === 'beluga.json', 4000);
     expect(projectOf(kay.workspaces).scripts?.run?.command).toBe('npm run serve');
-    expect(JSON.parse(execFileSync('cat', [path.join(dir, 'beluga.json')]).toString())).toEqual({ scripts: { run: 'npm run serve' } });
+    expect(JSON.parse(readFileSync(path.join(dir, 'beluga.json'), 'utf8'))).toEqual({ scripts: { run: 'npm run serve' } });
     kay.bench.setScript(id, 'run', '', true);
     await waitFor(() => projectOf(kay.workspaces).scripts?.run?.source !== 'beluga.json', 4000);
-    expect(JSON.parse(execFileSync('cat', [path.join(dir, 'beluga.json')]).toString())).toEqual({ scripts: {} });
+    expect(JSON.parse(readFileSync(path.join(dir, 'beluga.json'), 'utf8'))).toEqual({ scripts: {} });
   });
 });
 
