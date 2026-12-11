@@ -263,6 +263,7 @@ Below Full, a run needs Claude or Codex. OpenCode, Copilot, Antigravity and othe
 - The changes arrive as local changes: no commit, no check-in, and the workspace they come from is not touched. Secrets, `.beluga/` and ignored files stay behind.
 - The result lists them: `carried: { from, count, paths, skipped }` (`paths`: the first 200; `skipped`: secrets left behind).
 - The task's agent is told the list. It commits or checks in only the files its task needs. Beluga's own commits and check-ins (end of turn, hand-off, Straight to main) leave the others out, so they never reach its branch, a pull request, the merge or the Plastic server. A carried file the task changes goes in whole, and the Changes tab marks it.
+- At the merge (git), a carried file the task changed replaces your uncommitted copy in the main folder while that copy is still as it came: the task's version has your change in it. If you changed that copy again since, `merge_worktree` answers `dirty` with that file, and nothing is merged.
 - It is refused before the task is made, with the reason: no such workspace, an archived one, more than 500 files or 200 MB, a rebase or merge in progress there, changes that do not apply where the task starts (git), or a Plastic main folder that is behind its branch or on another one.
 - A git task takes only the local changes of another task, never its commits.
 
