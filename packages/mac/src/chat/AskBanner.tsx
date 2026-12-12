@@ -5,7 +5,7 @@ import { useApp } from '../lib/beluga.js';
 import { openSheet } from '../lib/sheets.js';
 import s from './ask.module.css';
 
-const HINT = 'This chat becomes a worktree from the latest origin; your agent goes on in it';
+const HINT = 'This chat becomes a worktree of its own; your agent goes on in it';
 
 /**
  * What asking for a change does in a main folder's chat, as it is now: a thread with Agent threads

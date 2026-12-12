@@ -13,6 +13,7 @@ import path from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { cleanPlanTitle, slugify } from '../agent/namer.js';
 import { buildCommitAppend } from '../agent/prompt.js';
+import { watchFolder } from './folder-watch.js';
 import { SESSION_RUNTIME_DEFAULT, carrySession, resumeFor } from '../agent/session-carry.js';
 import { sessionBefore } from '../agent/runtime/claude/session-rewind.js';
 import { promptRef, restoreSnapshot, snapshot, snapshotAt } from '../workspaces/snapshots.js';
@@ -430,7 +431,16 @@ export class WorkspaceController {
     return this.deps.manager;
   }
 
+  /** The Plastic task on screen: its folder is watched, so a hand edit there shows as a pending change in seconds, with no cm call while nothing changes (B2-107). */
+  private watching?: { readonly id: string; readonly stop: () => void };
+  private watchOpened(ws: Workspace): void {
+    if (this.watching?.id === ws.id) return;
+    this.watching?.stop();
+    this.watching = ws.plasticTask && !ws.archived ? { id: ws.id, stop: watchFolder(ws.path, () => void this.refreshWorkspace(ws.path).catch(() => undefined)) } : undefined;
+  }
+
   stop(): void {
+    this.watching?.stop();
     if (this.envTimer) clearTimeout(this.envTimer);
     this.unsubscribe();
     this.mainSync.stop();
@@ -652,6 +662,7 @@ export class WorkspaceController {
       if (chat && !chat.archived) return this.open(chat.id, tab, req);
       return this.deps.intend({ type: 'navigate', view: { kind: 'project', id: ws.projectId } });
     }
+    this.watchOpened(ws);
     const fresh = this.ensureLoaded(id);
     // A worktree from another tool re-reads its conversation each time (it may have gone on there) until you talk in it here.
     if (fresh && !ws.sessionId && (!fresh.saved || (ws.external && this.onlyImported(`${WS_PREFIX}${id}`)))) void this.importConversation(ws.id, ws.path, `${WS_PREFIX}${id}`);

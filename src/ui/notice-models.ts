@@ -168,3 +168,13 @@ export function badgeCount(state: Pick<DomainState, 'inbox' | 'approvals' | 'que
   const waiting = [...state.approvals.map((a) => a.id), ...state.questions.map((q) => q.qid)].filter((id) => !noted.has(id)).length;
   return unread.length + waiting + state.knocks.length;
 }
+
+/**
+ * How long a toast stays (B2-107). A refusal that says what to do instead ("…: check its work in
+ * first") was gone before it could be read: a long warning or error stays until it is closed, or
+ * the next toast takes its place. The others stay as long as reading them takes.
+ */
+export function toastStaysMs(toast: { readonly text: string; readonly level?: string }): number | 'until_closed' {
+  if ((toast.level === 'warn' || toast.level === 'error') && toast.text.length > 90) return 'until_closed';
+  return Math.min(12_000, Math.max(3_500, toast.text.length * 60));
+}

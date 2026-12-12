@@ -1341,6 +1341,15 @@ export class WorkspaceManager {
     return Boolean(drive) && at.toLowerCase().startsWith(path.win32.join(drive, '.beluga', 'workspaces').toLowerCase() + '\\');
   }
 
+  /** A task name no other task of the project shows ("fix-hud", then "fix-hud-2"), as its branch gets (B2-107); `mine`: the task being renamed. */
+  private freeName(root: string | undefined, name: string, mine?: string): string {
+    const taken = new Set(this.records.filter((r) => r.projectRoot === root && r.kind === 'worktree' && r.id !== mine).map((r) => r.name));
+    for (let i = 1; ; i++) {
+      const free = i === 1 ? name : `${name.slice(0, 37)}-${i}`;
+      if (!taken.has(free)) return free;
+    }
+  }
+
   private freeDir(project: Project, name: string): string {
     const parent = path.join(this.worktreesBase(project.root), `${slug(project.name)}-${project.id.slice(0, 4)}`);
     mkdirSync(parent, { recursive: true });
@@ -2547,7 +2556,7 @@ export class WorkspaceManager {
    */
   private async renamePlasticTask(ws: Workspace, label: string, byUser: boolean): Promise<RenameResult> {
     if (!/[a-z0-9]/i.test(label)) throw new WorkspaceError('A worktree needs a name with a letter or a digit in it');
-    const s = slug(label);
+    const s = this.freeName(ws.projectRoot, slug(label), ws.id);
     const old = ws.branch;
     let branch = old;
     let kept = false;
@@ -3079,7 +3088,7 @@ export class WorkspaceManager {
 
   /** Where a new Plastic task goes: its folder, id (`want.id` when free), workspace name and whether code only (`want.kind`, else this project's choice). */
   private async plasticSlot(project: Project, name: string, want: { readonly id?: string; readonly kind?: CopyKind } = {}): Promise<{ readonly s: string; readonly dir: string; readonly id: string; readonly workspace: string; readonly codeOnly: boolean }> {
-    const s = slug(name);
+    const s = this.freeName(project.root, slug(name));
     const id = want.id && !this.records.some((r) => r.id === want.id) ? want.id : freshId();
     const codeOnly = await this.plasticCodeOnly(project, want.kind ?? (await this.copyChoice(project.id)).use);
     try {

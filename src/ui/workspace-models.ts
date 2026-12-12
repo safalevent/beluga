@@ -2,7 +2,7 @@ import type { LinkTarget } from './links.js';
 import { type AppState, type LogItem, type ReviewState, type SharedTab, type WorkspaceTab, newShares } from '../core/store.js';
 import type { TrustLevel } from '../core/settings.js';
 import { notOnPr, notOnPrLabel } from '../core/branch-state.js';
-import { extraWhy } from '../shared/copy-choice.js';
+import { extraWhy, startsFrom } from '../shared/copy-choice.js';
 import { describePr } from '../shared/format.js';
 import { COMPUTER, type ComputerKind, FILE_MANAGER } from '../shared/assistant.js';
 import { formatBytes } from '../shared/format.js';
@@ -349,7 +349,7 @@ export function projectsModel(state: AppState, toggled: ReadonlySet<string>, fra
         ...(busy ? [{ text: ` ${SPINNER[frame % SPINNER.length]}`, color: theme.claude }] : worktrees && !open ? [{ text: ` ${worktrees}`, color: theme.muted }] : []),
       ],
       [
-        { label: `+${BRANCH}`, color: theme.info, action: { type: 'new_worktree', projectId: p.id }, hint: `New worktree in ${p.name} from the latest origin` },
+        { label: `+${BRANCH}`, color: theme.info, action: { type: 'new_worktree', projectId: p.id }, hint: `New worktree in ${p.name} ${startsFrom(p)}` },
         { label: '+◇', color: theme.claude, action: { type: 'new_chat', projectId: p.id }, hint: `New agent chat in ${p.name}'s main folder` },
         { label: '⋯', color: theme.muted, action: { type: 'project_menu', id: p.id }, hint: `More for ${p.name}: groups, hide, ${FILE_MANAGER}` },
       ],

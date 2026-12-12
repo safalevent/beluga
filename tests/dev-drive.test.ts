@@ -258,6 +258,8 @@ describe('moving a project onto the Dev Drive', () => {
     let copied = false;
     const held = async (): Promise<void> => Promise.reject(new Error('EBUSY'));
     await expect(moveOnto(s.root, s.drive, { ...deps, rename: held, copy: async () => void (copied = true) })).rejects.toBeInstanceOf(FolderInUse);
+    // With no program to name, the refusal names the folder and where to look for the program (B2-107).
+    await expect(moveOnto(s.root, s.drive, { ...deps, rename: held })).rejects.toThrow(new RegExp(`${path.basename(s.root)}[\\s\\S]*Resource Monitor[\\s\\S]*Nothing was changed`));
     expect(copied).toBe(false);
     untouched(s);
   });

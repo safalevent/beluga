@@ -1,3 +1,4 @@
+import { startsFrom } from '@beluga/shared/copy-choice.js';
 import { Command } from 'cmdk';
 import * as Dialog from '@radix-ui/react-dialog';
 import { findWorkspace, workspaceButtons } from '@beluga/ui/workspace-models.js';
@@ -79,7 +80,7 @@ export function Palette() {
   const create: Item[] = [
     { id: 'new-chat', label: 'New chat', hint: chatHere === 'chats' ? 'Talk to your agent about anything' : `in ${state.projects.find((p) => p.id === chatHere)?.name ?? 'this project'}`, ...keysOf('new-chat'), icon: 'chat', run: () => actions.run({ type: 'new_chat', projectId: chatHere }) },
     ...state.projects.filter((p) => p.root).flatMap((p) => [
-      { id: `new-wt:${p.id}`, label: `New worktree in ${p.name}`, hint: 'from the latest origin', icon: 'branch' as IconName, run: () => actions.run({ type: 'new_worktree', projectId: p.id }) },
+      { id: `new-wt:${p.id}`, label: `New worktree in ${p.name}`, hint: startsFrom(p), icon: 'branch' as IconName, run: () => actions.run({ type: 'new_worktree', projectId: p.id }) },
       { id: `new-chat:${p.id}`, label: `New chat in ${p.name}`, hint: 'a new one, in its main folder', icon: 'chat' as IconName, run: () => actions.run({ type: 'new_chat', projectId: p.id }) },
     ]),
     { id: 'add-project', label: 'Add a project…', icon: 'plus', run: () => actions.run({ type: 'add_project' }) },

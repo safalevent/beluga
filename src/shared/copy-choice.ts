@@ -122,6 +122,13 @@ export const plasticWhy = (why: string, pending: boolean): string => (pending ? 
 export const PLASTIC_INSTANT = 'Copied from the main folder in seconds, sharing its space, with what Plastic ignores';
 
 /** What a Plastic-mode project can't do, said where each would be (Turns, rewind, fork, sharing). */
+/** Where a new worktree starts, in the project's own words: a Plastic project has no origin (B2-107). */
+export const startsFrom = (project?: { readonly base?: string; readonly plastic?: { readonly native?: boolean } }): string =>
+  project?.plastic?.native ? `from ${project.base ?? 'the worked-on branch'}` : 'from the latest origin';
+/** What a branch is ahead by, and what is not saved to it yet: Plastic has changesets and pending changes. */
+export const aheadWord = (plastic: unknown): 'changeset' | 'commit' => (plastic ? 'changeset' : 'commit');
+export const unsavedWord = (plastic: unknown): string => (plastic ? 'pending change' : 'uncommitted file');
+
 export const NEEDS_GIT_WORKTREES = 'Needs git worktrees (Project Settings)';
 
 /** Pull requests, Actions and Issues: GitHub's, which a project kept on Plastic has none of. */

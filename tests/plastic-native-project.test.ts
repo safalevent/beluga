@@ -276,6 +276,12 @@ describe('a Plastic-mode project (no git)', () => {
     expect(plain.copy).toBeUndefined();
     expect(existsSync(path.join(plain.path, 'Main.cs'))).toBe(false);
     expect(copies).toBe(1);
+
+    // Two tasks never show the same name (B2-107): started alike, or named alike afterwards.
+    const again = await mgr.createWorktree(project().id, 'Run');
+    expect([plain.name, again.name]).toEqual(['run', 'run-2']);
+    await mgr.renameWorktree(again.id, 'Jump');
+    expect(mgr.find(again.id)?.name).toBe('jump-2');
   });
 
   it('a worked-on branch: tasks start from it and merge into it wherever the main folder is; one task can start from another branch', async () => {
@@ -414,7 +420,8 @@ describe('a Plastic-mode project (no git)', () => {
     const parent = await mgr.createWorktree(project().id, 'parent');
     await mgr.createWorktree(project().id, 'child', parent.branch);
     const before = renames().length;
-    for (const ws of [mine, theirs, parent]) expect(await mgr.renameByUser(ws.id, 'Other')).toMatchObject({ name: 'other', branch: ws.branch, branchKept: 'plastic' });
+    // The same name asked for three tasks: each shows its own (B2-107).
+    for (const [n, ws] of [mine, theirs, parent].entries()) expect(await mgr.renameByUser(ws.id, 'Other')).toMatchObject({ name: n ? `other-${n + 1}` : 'other', branch: ws.branch, branchKept: 'plastic' });
     expect(renames().length).toBe(before);
     expect(ran).toEqual([]);
   });
