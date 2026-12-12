@@ -2,7 +2,7 @@ import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statS
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { type FolderCloner, bringIntoTask, bringIntoPendingTask, combineOnPlastic, createTask, followBranch, ignoreScratch, layPending, mergeTask, patchCounts, pendingFiles, putAwayTask, removeTask, rewindTask, serverBranches, taskMergePreview, taskReview, taskStatus, updateMainFolder } from '../src/workspaces/plastic-tasks.js';
+import { type FolderCloner, bringIntoTask, bringIntoPendingTask, combineOnPlastic, createTask, followBranch, ignoreScratch, layPending, mergeTask, patchCounts, pendingFiles, putAwayTask, removeTask, rewindTask, serverBranches, taskMergePreview, taskReview, taskStatus, updateMainFolder, withoutBinaries } from '../src/workspaces/plastic-tasks.js';
 import { plasticCopy, plasticPick, plasticWhy } from '../src/shared/copy-choice.js';
 import { toastsFailure } from '../src/ipc/client.js';
 import { fakeCm, verb } from './fake-cm.js';
@@ -545,5 +545,7 @@ describe('a cm patch with paths outside ASCII (B2-102)', () => {
       ['assets/oyun dosyaları/yeni şey.gd', { added: 1, removed: 0 }],
       ['odd names/a b.gd', { added: 1, removed: 1 }],
     ]);
+    // A binary's bytes are never counted as lines.
+    expect([...patchCounts(withoutBinaries('diff -rauN --binary a/bin/w.bin b/bin/w.bin\n-\0old\n+\0new\n'))]).toEqual([['bin/w.bin', { added: 0, removed: 0 }]]);
   });
 });

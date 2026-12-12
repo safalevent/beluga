@@ -219,7 +219,8 @@ export function StepsCard({ item, save }: { item: Sentinel; save: Save }) {
   latest.current = item;
   const setSteps = (steps: Parameters<Save>[0]['steps']): void => save({ steps });
   const change = (id: string, patch: Partial<Step>): void => setSteps(patchStep(latest.current.steps, id, patch));
-  const add: ActionItem[] = stepChoices(item.access).map((c) => ({
+  const plasticNative = useApp((st) => Boolean(st.projects.find((p) => p.id === item.projectId)?.plastic?.native));
+  const add: ActionItem[] = stepChoices(item.access, plasticNative).map((c) => ({
     label: c.label,
     icon: STEP_ICON[c.kind],
     hint: c.hint,

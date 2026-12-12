@@ -529,7 +529,8 @@ export async function taskReview(cm: CmRunner, t: Pick<TaskRef, 'dir' | 'branch'
     cm(t.dir, ['patch', `br:${t.branch}`]).catch(() => ''),
     pendingFiles(cm, t.dir),
   ]);
-  const counts = patchCounts(patch);
+  // A binary's raw bytes are no lines: it counts as 0 (B2-83).
+  const counts = patchCounts(withoutBinaries(patch));
   const files = new Map<string, ChangedFile>();
   for (const line of listed.split(/\r?\n/)) {
     const m = /^([ACDM])\|"?(.+?)"?$/.exec(line.trim());
@@ -762,7 +763,7 @@ export async function taskMergePreview(cm: CmRunner, t: TaskRef & { readonly int
     changesetsOn(cm, t.dir, t.into, t.baseCs).catch(() => []),
   ]);
   const items = out.split(/\r?\n/).filter((l) => /^The (file|item|directory) /.test(l)).length;
-  const counts = [...patchCounts(patch).values()];
+  const counts = [...patchCounts(withoutBinaries(patch)).values()];
   return {
     from: t.branch,
     into: t.into,

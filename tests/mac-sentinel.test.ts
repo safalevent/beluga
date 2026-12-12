@@ -246,6 +246,9 @@ describe('Sentinel on the Mac', () => {
     expect(steps.find((c) => c.kind === 'pr')!.hint).toBe('Needs Work access');
     expect(steps.find((c) => c.kind === 'merge')!.hint).toBe('Needs Ship access');
     expect(stepChoices('ship').every((c) => !c.disabled)).toBe(true);
+    // A project kept on Plastic: the two pull request steps are off, with a reason; the rest stay (B2-83).
+    expect(stepChoices('ship', true).filter((c) => c.disabled).map((c) => c.kind).sort()).toEqual(['merge', 'pr']);
+    expect(stepChoices('ship', true).find((c) => c.kind === 'pr')?.hint).not.toBe(stepChoices('ship').find((c) => c.kind === 'pr')?.hint);
     // Every new step is one the daemon takes as it is.
     for (const c of stepChoices('ship')) expect(StepInputSchema.safeParse(newStep(c.kind)).success).toBe(true);
   });

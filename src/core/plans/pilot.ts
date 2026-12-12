@@ -1,3 +1,4 @@
+import { planInto } from '../../shared/plan-done.js';
 import { outsideActingAgent } from '../acting-agent.js';
 import type { AgentRef } from '../../protocol.js';
 import type { CombineResult } from '../../workspaces/git.js';
@@ -576,7 +577,7 @@ export class PlanPilot {
     } else if (!this.recapped.has(after.id)) {
       // The last one: the head Claude writes the recap (and the plan offers its pull request).
       this.recapped.add(after.id);
-      if (after.branch) this.deps.system(after.home, `Every milestone passed: ${after.branch} has all the plan’s work. Open its pull request into main, or merge it here, from the plan’s page.`);
+      if (after.branch) this.deps.system(after.home, after.branch.startsWith('/') ? `Every milestone passed: ${after.branch} has all the plan’s work. Merge it ${planInto(after.branch)} from the plan’s page.` : `Every milestone passed: ${after.branch} has all the plan’s work. Open its pull request into main, or merge it here, from the plan’s page.`);
       this.deps.askClaude(recapPrompt(this.view(after)), after.home, false);
     }
     this.schedule();
@@ -1817,7 +1818,7 @@ export class PlanPilot {
     if (plan.along?.[project]?.shipped) return;
     // Merged branches get tidied away: one needed again (more milestones) is made again.
     this.branched.delete(`${project}:${plan.branch}`);
-    const text = how === 'pr' ? `merged into main via #${number}` : 'merged into main here, with the plan';
+    const text = how === 'pr' ? `merged into main via #${number}` : `merged ${planInto(plan.branch)}, with the plan`;
     const alone = repos.every((p) => p === project);
     for (const i of this.deps.store.getState().board.issues) if (i.plan?.id === plan.id && i.status === 'in_plan' && (alone || i.projectId === project)) this.deps.work.board.planMoved(i.id, 'done', text);
     const left = repos.filter((p) => p !== project && !plan.along?.[p]?.shipped);
@@ -1826,7 +1827,7 @@ export class PlanPilot {
     this.deps.system(
       plan.home,
       alone
-        ? how === 'pr' ? `The plan’s pull request #${number} was merged: its tasks are Done.` : `${plan.branch} was merged into main here: the plan’s tasks are Done.`
+        ? how === 'pr' ? `The plan’s pull request #${number} was merged: its tasks are Done.` : `${plan.branch} was merged ${planInto(plan.branch)}: the plan’s tasks are Done.`
         : `${how === 'pr' ? `Pull request #${number} in ${name} was merged` : `${plan.branch} was merged into main in ${name}`}: its tasks there are Done.${left.length ? ` Still to merge: ${left.map((p) => this.projectName(p)).join(', ')}.` : ' The plan is in main in every project.'}`,
     );
   }

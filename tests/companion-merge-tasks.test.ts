@@ -61,6 +61,12 @@ describe('merging from the phone', () => {
     await expect(merge(session({ ok: true }).s, b, 'conv:ws:main')).rejects.toThrow(/worktree/);
   });
 
+  it('says why a merge was refused, in the PC’s words, when it throws (a Plastic merge) (B2-83)', async () => {
+    const { s } = session({ ok: true });
+    s.workspaces!.merge = async () => { throw new Error('world.bin is locked by another user\nat cm'); };
+    expect(await merge(s, book(), 'conv:ws:w1')).toMatchObject({ phase: 'blocked', why: 'It couldn’t merge: world.bin is locked by another user' });
+  });
+
   it('asks Claude to resolve the conflicts in that worktree', async () => {
     const b = book();
     const { s, ask } = session({ ok: true }, { w1: ['src/a.ts'] });

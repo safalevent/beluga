@@ -60,10 +60,12 @@ export async function mergeCheck(s: Session, topic: string): Promise<MergeCheckV
 export async function merge(s: Session, book: MergeBook, topic: string): Promise<MergeView> {
   const id = worktreeOf(s, topic);
   book.set(id, { phase: 'merging', at: Date.now() });
-  const result = await s.workspaces!.merge(id).catch(() => undefined);
+  // What stopped it is told as the PC tells it (a Plastic merge refuses in words: a file locked, a binary changed on both sides) (B2-83).
+  let threw = '';
+  const result = await s.workspaces!.merge(id).catch((err: unknown) => void (threw = (err instanceof Error ? err.message : String(err)).split('\n')[0]!.trim()));
   const at = Date.now();
   const done: MergeView = !result
-    ? { phase: 'blocked', at, why: `It couldn’t merge: check it on ${YOUR_COMPUTER}` }
+    ? { phase: 'blocked', at, why: threw ? clip(`It couldn’t merge: ${threw}`, 500) : `It couldn’t merge: check it on ${YOUR_COMPUTER}` }
     : result.ok
       ? { phase: 'merged', at }
       : result.reason === 'conflict'

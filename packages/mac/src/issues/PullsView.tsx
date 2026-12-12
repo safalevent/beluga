@@ -76,7 +76,7 @@ export function PullsView() {
         ) : !list ? (
           <Empty icon="pr" title="Asking GitHub…" detail={`For ${here.name}’s pull requests`} />
         ) : list.kind === 'none' ? (
-          <Empty icon="pr" title="This project isn’t on GitHub" detail={onPlastic(here) ? 'Pull requests come from a GitHub repository, and this project has none. Its worktrees merge into main on this computer.' : 'Pull requests come from the GitHub repository a project’s origin remote points to. Push it to GitHub, or pick another project.'} />
+          <Empty icon="pr" title="This project isn’t on GitHub" detail={onPlastic(here) ? (here.plastic?.native ? `Pull requests come from a GitHub repository, and this project has none. Its worktrees merge into ${here.base ?? 'their branch'} on Plastic, where a code review can be asked for.` : 'Pull requests come from a GitHub repository, and this project has none. Its worktrees merge into main on this computer.') : 'Pull requests come from the GitHub repository a project’s origin remote points to. Push it to GitHub, or pick another project.'} />
         ) : list.kind === 'no_gh' ? (
           <Empty
             icon="pr"

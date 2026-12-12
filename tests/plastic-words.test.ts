@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { branchState } from '../src/core/branch-state.js';
 import { type AppState, initialState } from '../src/core/store.js';
 import { aheadWord, startsFrom, unsavedWord } from '../src/shared/copy-choice.js';
+import { planInto } from '../src/shared/plan-done.js';
 import { projectMenu } from '../src/ui/menus.js';
 import { stateOf, workspaceButtons } from '../src/ui/workspace-models.js';
 import type { Workspace } from '../src/workspaces/types.js';
@@ -41,6 +42,11 @@ describe('the words a Plastic project shows (B2-107)', () => {
     said.push(startsFrom({ base: '/main', plastic: { native: true } }), aheadWord(true), unsavedWord(true));
     expect(said.filter((t) => GIT_WORDS.test(t))).toEqual([]);
     expect(said.length).toBeGreaterThan(40);
+  });
+
+  it('a plan on Plastic merges into its parent branch on Plastic, never into main here (B2-83)', () => {
+    expect(planInto('/main/art pass/beluga-plan-hud')).toBe('into /main/art pass on Plastic');
+    expect([planInto('plan/hud'), planInto(undefined)]).toEqual(['into main here', 'into main here']);
   });
 
   it('a git project keeps its own words', () => {
