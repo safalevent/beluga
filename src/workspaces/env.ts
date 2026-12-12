@@ -150,7 +150,9 @@ export interface PlasticEnv {
 
 /** What a new Plastic task's chat says about the env files it wasn't given. */
 export const envNotCopiedWords = (files: readonly string[]): string =>
-  files.length === 1 ? `${files[0]} isn’t in Plastic’s ignore list, so it wasn’t copied.` : `${files.join(', ')} aren’t in Plastic’s ignore list, so they weren’t copied.`;
+  files.length === 1
+    ? `${files[0]} isn’t in Plastic’s ignore list, so it wasn’t copied: the task would check it in. Add it to ignore.conf and new tasks get it.`
+    : `${files.join(', ')} aren’t in Plastic’s ignore list, so they weren’t copied: the task would check them in. Add them to ignore.conf and new tasks get them.`;
 
 /** How long cm may take to list what a big workspace ignores. */
 const IGNORED_MS = 60_000;
@@ -214,6 +216,23 @@ export async function plasticEnvFiles(root: string, cm: CmRunner): Promise<Plast
   for (const rel of rules.literal) if (isIgnored(rel) && existsSync(path.join(root, rel))) found.add(rel);
   const all = [...found].sort();
   return { files: all.filter(isIgnored), notIgnored: all.filter((rel) => !isIgnored(rel)) };
+}
+
+/**
+ * Whether two folders of one Plastic repository ignore the same files: their root `ignore.conf` says
+ * the same (the user's own list is one for both). The file is versioned, so a task on an older
+ * changeset, or a main folder with an edit not checked in, can differ: a file one ignores is then a
+ * private file in the other, which the agent's `cm checkin --all --private` would check in (B2-81).
+ */
+export function sameIgnoreList(a: string, b: string): boolean {
+  const read = (dir: string): string => {
+    try {
+      return readFileSync(path.join(dir, 'ignore.conf'), 'utf8').replace(/\r\n/g, '\n').trim();
+    } catch {
+      return '';
+    }
+  };
+  return read(a) === read(b);
 }
 
 /** Copy env files from the main folder into a new worktree (only ones the worktree doesn't have). `files`: the list, when git isn't what says. */

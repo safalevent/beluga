@@ -497,7 +497,7 @@ function HomeComposer({ project }: { project: Project }) {
               value: "worktree",
               label: turns ? "New Task" : "New Worktree",
               icon: "branch",
-              hint: turns ? "Your agent works on its own branch, taking its turn in the main folder" : "Your agent works on its own branch and folder, made from the latest origin",
+              hint: turns ? "Your agent works on its own branch, taking its turn in the main folder" : project.plastic?.native ? `Your agent works on its own branch and folder, made from ${fallback ?? "the worked-on branch"}` : "Your agent works on its own branch and folder, made from the latest origin",
             },
             {
               value: "ask",
@@ -690,8 +690,8 @@ function Lists({ model }: { model: HomeModel }) {
           worktrees.map((w) => <Row key={w.id} ws={w} />)
         ) : (
           <p className={s.none}>
-            No worktrees yet. Describe a task above and your agent starts one from
-            the latest origin.
+            No worktrees yet. Describe a task above and your agent starts one from{" "}
+            {project.plastic?.native ? (project.base ?? "the worked-on branch") : "the latest origin"}.
           </p>
         )}
       </Section>

@@ -7,7 +7,7 @@ import { buildCommitAppend } from '../src/agent/prompt.js';
 import { isSyncMainCommand, mergeIntoMainPrompt } from '../src/agent/sync-main.js';
 import { addedLine, pickCopy } from '../src/shared/copy-choice.js';
 import { isMainCheckout } from '../src/workspaces/discovery.js';
-import { git, gitEnv, mainCheckout, setSideGits } from '../src/workspaces/git.js';
+import { git, gitEnv, listWorktrees, mainCheckout, setSideGits } from '../src/workspaces/git.js';
 import { gitIgnoresOf, moveGitOut, setUpSideGit } from '../src/workspaces/side-git.js';
 
 /** Git kept outside a Plastic workspace: nothing is written into it, and git still works there. */
@@ -89,6 +89,8 @@ describe('side git', () => {
     expect(run(proj, 'status', '--porcelain')).toBe('');
     expect(run(wt, 'rev-parse', '--abbrev-ref', 'HEAD').trim()).toBe('task');
     expect(await mainCheckout(wt)).toBe(proj);
+    // git lists the main checkout by its git folder now: Beluga reads it as the project's folder, never as one more worktree (B2-81).
+    expect((await listWorktrees(proj)).map((w) => path.resolve(w.path))).toEqual([proj, wt].map((p) => path.resolve(realpathSync.native(p))));
     setSideGits({ [root]: gitDir });
   });
 

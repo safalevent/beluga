@@ -114,8 +114,9 @@ export async function branchHasReview(cm: CmRunner, dir: string, branch: string)
 }
 
 /**
- * Give a branch a new last level (`cm branch rename`; a workspace on it follows the new name, and
- * so does a later review). "-2", "-3" when the name is taken. → its full name now.
+ * Give a branch a new last level (`cm branch rename`; the workspace it runs in, `dir`, follows the
+ * new name when it is on that branch, no other does; a later review follows too). "-2", "-3" when
+ * the name is taken. → its full name now.
  */
 export async function renameTaskBranch(cm: CmRunner, dir: string, branch: string, last: string): Promise<string> {
   for (let n = 1; ; n++) {

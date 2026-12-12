@@ -228,6 +228,7 @@ export function buildPlasticTaskAppend(task: PlasticTaskPlace, landsOn?: string,
   return [
     '',
     `You work in a Plastic SCM workspace on a branch of your own, ${task.branch}. There is no git here: never run git.`,
+    'Beluga renames this branch when it names the task: a new last part in `cm status` is the same branch, so say its name as cm prints it and never report the change.',
     ...(carried
       ? [
           'When your turn changed files, check in the files your task needed before you end it, in one changeset with a short comment,',

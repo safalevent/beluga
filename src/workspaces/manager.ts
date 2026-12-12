@@ -15,7 +15,7 @@ import * as g from './git.js';
 import { moveGitOut, setUpSideGit } from './side-git.js';
 import { prFromCommits } from './pr.js';
 import * as sync from './sync.js';
-import { type EnvChange, type PlasticEnv, applyEnvChanges, copyEnvFiles, envChanges, envChangesAsync, envHashes, envSnapshot, followMainEnv, followMainEnvAsync, plasticEnvFiles } from './env.js';
+import { type EnvChange, type PlasticEnv, applyEnvChanges, copyEnvFiles, envChanges, envChangesAsync, envHashes, envSnapshot, followMainEnv, followMainEnvAsync, sameIgnoreList, plasticEnvFiles } from './env.js';
 import { WorkspaceStore } from './store.js';
 import { migrateMainConversations, repairChatTitles } from './main-migration.js';
 import { within } from './bounded-run.js';
@@ -90,12 +90,32 @@ export function pullName(pull: { readonly number: number; readonly title?: strin
  * Canonical path: resolves symlinks (macOS /var → /private/var) and, via the native call,
  * the on-disk letter case, so ~/projects and ~/Projects on a case-insensitive disk are one folder.
  */
-export const real = (p: string): string => {
+export const real = (p: string): string => kept(physical(p));
+
+/** Where a folder really is: through every link, a moved project's own too (its drive, for what must be on the same disk). */
+export const physical = (p: string): string => {
   try {
     return realpathSync.native(p);
   } catch {
     return path.resolve(p);
   }
+};
+
+/**
+ * Projects moved onto a Dev Drive, where they really are → the path they keep (a link there, B2-81).
+ * `real` answers with the kept path, so a moved project is the same project: its id, its open
+ * tasks, its settings and everything else kept by its root still find it.
+ */
+let keptPaths: ReadonlyArray<readonly [at: string, keeps: string]> = [];
+export const setKeptPaths = (movedTo: Readonly<Record<string, string>>): void => {
+  keptPaths = Object.entries(movedTo).map(([keeps, at]) => [at, keeps] as const);
+};
+const kept = (at: string): string => {
+  for (const [to, keeps] of keptPaths) {
+    if (at === to) return keeps;
+    if (at.startsWith(to + path.sep)) return keeps + at.slice(to.length);
+  }
+  return at;
 };
 
 /** Whether git still has `dir` as one of `repo`'s worktrees (when it can't tell, assume it does). */
@@ -239,6 +259,7 @@ export class WorkspaceManager {
     this.records = repairChatTitles(store, this.records);
     this.config = store.loadConfig();
     g.setSideGits(this.config.gitDirs ?? {});
+    setKeptPaths(this.config.movedTo ?? {});
     this.weights = new RepoWeights(path.join(store.home, 'repo-weights.json'), (root) => this.worktreesBase(root));
     this.turns = new Turns(path.join(store.home, 'turns.json'));
   }
@@ -338,7 +359,9 @@ export class WorkspaceManager {
     if (use === 'plastic' && (!onPlastic(project) || project.github || (await g.hasRemote(root)))) throw new WorkspaceError(`${project.name} is shared through its git remote, so its tasks stay git worktrees`);
     const tasks = project.workspaces.filter((w) => w.kind === 'worktree');
     if (use === 'git') {
-      if (tasks.length) throw new WorkspaceError(`Merge, then delete its Plastic task${tasks.length === 1 ? '' : 's'} first (${names(tasks)}): ${tasks.length === 1 ? 'it’s a Plastic workspace' : 'they’re Plastic workspaces'}, not git worktrees`);
+      // Archived ones count too (Restore would make a Plastic workspace again): said, or "0 active" on the project's page makes the refusal a riddle.
+      const away = tasks.filter((w) => w.archived).length;
+      if (tasks.length) throw new WorkspaceError(`Merge, then delete its Plastic task${tasks.length === 1 ? '' : 's'} first (${names(tasks)}${away ? `; ${away === tasks.length ? (away === 1 ? 'it is' : 'they are') : `${away} of them ${away === 1 ? 'is' : 'are'}`} in the Archive` : ''}): ${tasks.length === 1 ? 'it’s a Plastic workspace' : 'they’re Plastic workspaces'}, not git worktrees`);
       await this.setUpSideGit(root);
       this.plasticState.delete(root);
       return;
@@ -410,7 +433,7 @@ export class WorkspaceManager {
     const project = this.repoProject(projectId);
     if (!project.plastic?.native) throw new WorkspaceError(`${project.name}’s tasks aren’t Plastic workspaces`);
     if (branch !== null) {
-      if (!shareableBranch(branch)) throw new WorkspaceError(`Beluga can’t use Plastic branch ${branch}: its name has a space or a sign Beluga can’t read back`);
+      if (!shareableBranch(branch)) throw new WorkspaceError(`Beluga can’t use Plastic branch ${branch}: its name has a space or a sign Beluga can’t read back. Rename it in Plastic, or pick another branch`);
       if (!(await branchOnServer(this.cm, project.root, branch))) throw new WorkspaceError(`Plastic has no branch ${branch}`);
     }
     const { workedOn: _old, ...rest } = this.config.scripts?.[project.root] ?? {};
@@ -1293,7 +1316,7 @@ export class WorkspaceManager {
   private worktreesBase(root: string): string {
     if (this.platform !== 'win32') return this.store.workspacesDir;
     // Its real folder's drive: a project moved onto a Dev Drive is still known by its old path (a junction there, BLG-1069).
-    const drive = path.win32.parse(path.win32.resolve(real(root))).root;
+    const drive = path.win32.parse(path.win32.resolve(physical(root))).root;
     if (!drive || drive.toLowerCase() === path.win32.parse(path.win32.resolve(this.store.workspacesDir)).root.toLowerCase()) return this.store.workspacesDir;
     const dir = path.win32.join(drive, '.beluga', 'workspaces');
     try {
@@ -2121,7 +2144,7 @@ export class WorkspaceManager {
   async devDrivePlan(projectId: string): Promise<DevDrivePlan> {
     const project = this.projects.find((p) => p.id === projectId);
     if (!project?.root) throw new WorkspaceError('Project not found');
-    const facts = { platform: this.platform, release: os.release(), projectDrive: path.win32.parse(path.win32.resolve(real(project.root))).root.slice(0, 1) };
+    const facts = { platform: this.platform, release: os.release(), projectDrive: path.win32.parse(path.win32.resolve(physical(project.root))).root.slice(0, 1) };
     if (this.platform !== 'win32') return planDevDrive({ ...facts, volumes: [], letters: [], projectBytes: 0 });
     const weight = project.plastic?.native ? undefined : await this.weights.weigh(project.root).catch(() => undefined);
     const projectBytes = project.plastic?.native ? (await this.artWeightOf(project.root)).bytes : (weight?.trackedBytes ?? 0) + (weight?.ignoredBytes ?? 0);
@@ -2141,7 +2164,14 @@ export class WorkspaceManager {
     if (!project?.root) throw new WorkspaceError('Project not found');
     const plan = await this.devDrivePlan(projectId);
     if (plan.kind !== 'use') throw new WorkspaceError(plan.kind === 'cant' ? plan.why : 'Make the Dev Drive first.');
-    return this.devDrive.move(project.root, plan.drive);
+    const moved = await this.devDrive.move(project.root, plan.drive);
+    // From now on its files are at `to`, and it is still the project at its old path: `real` says so (see setKeptPaths).
+    if ('to' in moved) {
+      this.config = { ...this.config, movedTo: { ...(this.config.movedTo ?? {}), [project.root]: physical(moved.to) } };
+      this.store.saveConfig(this.config);
+      setKeptPaths(this.config.movedTo ?? {});
+    }
+    return moved;
   }
 
   /** Open Windows Settings where a Dev Drive is made (Disks & volumes; BLG-1062). */
@@ -2494,8 +2524,11 @@ export class WorkspaceManager {
       const moved = Boolean(ws.plasticReview || ws.handedFrom || ws.handedTo || ws.continuedFrom || ws.continuedOn);
       const parentOf = this.records.some((r) => r.id !== ws.id && r.projectRoot === ws.projectRoot && (r.base === old || r.branch?.startsWith(`${old}/`)));
       if (own && !moved && !parentOf && !old.endsWith(`/${prefix}${s}`)) {
+        // In the task's own folder: cm then moves that workspace to the new name. Run anywhere else, the
+        // folder stays on a name the server no longer has, and its next check-in fails (cm 11: "No checkout branch found").
+        const at = existsSync(path.join(ws.path, '.plastic')) ? ws.path : ws.projectRoot;
         branch = await branchHasReview(this.cm, ws.projectRoot, old)
-          .then((reviewed) => (reviewed ? old : renameTaskBranch(this.cm, ws.projectRoot, old, `${prefix}${s}`)))
+          .then((reviewed) => (reviewed ? old : renameTaskBranch(this.cm, at, old, `${prefix}${s}`)))
           .catch(() => old);
       }
       kept = branch === old && !old.endsWith(`/${prefix}${s}`);
@@ -2962,9 +2995,13 @@ export class WorkspaceManager {
   private async copyPlasticEnv(root: string, id: string, dir: string): Promise<Pick<WorkspaceRecord, 'envSnapshot'>> {
     const env = await plasticEnvFiles(root, this.cm).catch(() => undefined);
     if (!env) return {};
-    if (env.notIgnored.length) this.envNotCopied.set(id, env.notIgnored);
-    await copyEnvFiles(root, dir, env.files);
-    return env.files.length ? { envSnapshot: envHashes(dir, env.files) } : {};
+    // The task's folder has its branch's ignore.conf: when the main folder's says something else, what it ignores isn't ignored there.
+    const files = sameIgnoreList(root, dir) ? env.files : [];
+    // One Plastic has (checked in) is in the task's folder already, from its branch: nothing to say about it.
+    const left = [...env.notIgnored, ...env.files.filter((rel) => !files.includes(rel))].filter((rel) => !existsSync(path.join(dir, rel)));
+    if (left.length) this.envNotCopied.set(id, left);
+    await copyEnvFiles(root, dir, files);
+    return files.length ? { envSnapshot: envHashes(dir, files) } : {};
   }
 
   /** A Plastic task's record, saved and in its project. Its env files are its callers' (copyPlasticEnv). */
@@ -3348,11 +3385,21 @@ export class WorkspaceManager {
     return files.length;
   }
 
+  /**
+   * The main folder's env files an open worktree may follow. A Plastic task whose ignore.conf differs
+   * from the main folder's (an older changeset, or an edit not checked in) gets no new file: there it
+   * would be a private file, and the agent's check-in would take it. Files it has still follow.
+   */
+  private envFilesFor(ws: Workspace, mainFiles: readonly string[]): readonly string[] {
+    if (!isPlasticWorkspace(ws.path) || sameIgnoreList(ws.projectRoot, ws.path)) return mainFiles;
+    return mainFiles.filter((rel) => existsSync(path.join(ws.path, rel)));
+  }
+
   /** Bring the main folder's env changes into a worktree's untouched copies → the files updated. */
   followMainEnv(id: string, mainFiles?: readonly string[]): string[] {
     const ws = this.find(id);
     if (!ws || ws.kind !== 'worktree' || ws.archived || ws.external || !existsSync(ws.path) || !existsSync(ws.projectRoot)) return [];
-    const { updated, snapshot } = followMainEnv(ws.path, ws.projectRoot, ws.envSnapshot, mainFiles);
+    const { updated, snapshot } = followMainEnv(ws.path, ws.projectRoot, ws.envSnapshot, mainFiles && this.envFilesFor(ws, mainFiles));
     if (!isDeepStrictEqual(snapshot, ws.envSnapshot ?? {})) this.patchRecord(id, { envSnapshot: snapshot });
     return updated;
   }
@@ -3362,7 +3409,7 @@ export class WorkspaceManager {
     const ws = this.find(id);
     if (!ws || ws.kind !== 'worktree' || ws.archived || ws.external || !existsSync(ws.path) || !existsSync(ws.projectRoot)) return [];
     const before = ws.envSnapshot ?? {};
-    const { updated, snapshot } = await followMainEnvAsync(ws.path, ws.projectRoot, before, mainFiles);
+    const { updated, snapshot } = await followMainEnvAsync(ws.path, ws.projectRoot, before, this.envFilesFor(ws, mainFiles));
     if (isDeepStrictEqual(snapshot, before)) return updated;
     // Only what this changed, onto the record as it is now (a keep or a copy back may have landed meanwhile).
     const now = (this.find(id) ?? this.records.find((r) => r.id === id))?.envSnapshot ?? {};

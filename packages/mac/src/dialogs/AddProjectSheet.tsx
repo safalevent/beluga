@@ -217,7 +217,7 @@ export function AddProjectSheet() {
                 <Icon name="folder" size={22} />
                 <div className={s.dropText}>
                   <strong>{webServed() ? 'Choose a project folder where Beluga runs' : 'Drop project folders here'}</strong>
-                  <span>A git project, or a folder full of them (new ones in it show up too).</span>
+                  <span>A git or Plastic project, or a folder full of them (new ones in it show up too).</span>
                 </div>
                 {canPickFolders() ? (
                   <Button variant="primary" onClick={() => void choose()}>
@@ -232,7 +232,7 @@ export function AddProjectSheet() {
               </div>
               <div className={s.list} role="list">
                 {shown.length === 0 ? (
-                  <div className={s.note}>{found === undefined ? 'Looking in your code folders…' : filter ? `Nothing called “${filter}”.` : 'No other git projects in ~/Projects, ~/Developer, ~/code and the like.'}</div>
+                  <div className={s.note}>{found === undefined ? 'Looking in your code folders…' : filter ? `Nothing called “${filter}”.` : 'No other projects in ~/Projects, ~/Developer, ~/code and the like.'}</div>
                 ) : (
                   shown.map((f) => {
                     const row = rows.get(f.path);
@@ -333,8 +333,11 @@ const PLASTIC_READ = 'Asking Unity Version Control about the workspace.';
 
 /** How an added project's tasks work, on its row; a Plastic project's names the branch they start from, as it is now. */
 function AddedLine({ tasks, projectId }: { tasks: Tasks; projectId: string | undefined }) {
-  const base = useApp((st) => st.projects.find((p) => p.id === projectId)?.base);
-  return <span className={s.itemPath}>{addedLine(tasks.use, tasks.via, tasks.via === 'plastic' ? (base ?? tasks.branch) : undefined).text}</span>;
+  const live = useApp((st) => st.projects.find((p) => p.id === projectId));
+  // As it is now: Change How Tasks Work… on this row may have changed the way, or moved its tasks to git worktrees or back.
+  const choice = useCopyChoice(projectId);
+  const via = !live ? tasks.via : live.plastic?.native ? 'plastic' : live.gitOutside ? 'side_git' : tasks.via === 'plastic' ? undefined : tasks.via;
+  return <span className={s.itemPath}>{addedLine(choice?.use ?? tasks.use, via, via === 'plastic' ? (live?.base ?? tasks.branch) : undefined).text}</span>;
 }
 
 /** An added project's •••: how its tasks work, a Plastic project's worked-on branch, and a Dev Drive where one would make them instant. */
@@ -362,7 +365,7 @@ function AddedMenu({ project, open }: { project: { readonly id: string; readonly
   const items: ActionItem[] = [
     { label: 'Change How Tasks Work…', icon: 'branch', onSelect: () => open({ kind: 'tasks', projectId: project.id }) },
     ...(native ? [{ label: 'Worked on Branch', icon: 'branch' as const, onSelect: () => undefined, submenu: pickable.map((o) => ({ label: o.label, checked: o.value === workedOn, onSelect: () => setWorkedOn(o.value) })) }] : []),
-    ...(choice?.devDriveHelps ? [{ label: 'Make a Dev Drive…', icon: 'bolt' as const, onSelect: () => open({ kind: 'dev_drive', projectId: project.id }) }] : []),
+    ...(choice?.devDriveHelps ? [{ label: 'Set Up a Dev Drive…', icon: 'bolt' as const, onSelect: () => open({ kind: 'dev_drive', projectId: project.id }) }] : []),
   ];
   return (
     <ActionsDropdown items={items}>

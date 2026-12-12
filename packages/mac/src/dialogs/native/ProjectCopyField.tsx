@@ -1,5 +1,5 @@
 import { type ReactNode, useEffect, useState } from 'react';
-import { PLASTIC_INSTANT, pickCopy, plasticWhy } from '@beluga/shared/copy-choice.js';
+import { PLASTIC_INSTANT, pickCopy, plasticPick, plasticWhy } from '@beluga/shared/copy-choice.js';
 import { formatBytes } from '@beluga/shared/format.js';
 import { COPY_MODES, COPY_MODE_LABEL, type CopyChoice, type CopyMode, type CopySource } from '@beluga/shared/worktree-copy.js';
 import { Field, Popup, SourceTag } from '../../components/FormSheet.js';
@@ -82,7 +82,7 @@ export function useCopyField(project: { readonly id: string; readonly plastic?: 
   const picked = mode ?? choice?.mode ?? 'auto';
   const edited = Boolean(choice && picked !== choice.mode);
   // What the pick does here, said before it's saved.
-  const preview = choice ? (edited && !choice.plastic ? pickCopy(picked, team ? 'beluga.json' : 'yours', choice.weight, { gitOutside: Boolean(choice.gitOutside) }) : choice) : undefined;
+  const preview = choice ? (!edited ? choice : choice.plastic ? plasticPick(choice, picked) : pickCopy(picked, team ? 'beluga.json' : 'yours', choice.weight, { gitOutside: Boolean(choice.gitOutside) })) : undefined;
   const tag = (): ReactNode => {
     if (edited) return <SourceTag tone={team ? 'team' : 'mine'}>{team ? 'Will go in beluga.json' : 'Will be yours'}</SourceTag>;
     if (!choice) return null;
@@ -111,7 +111,7 @@ export function useCopyField(project: { readonly id: string; readonly plastic?: 
           <br />
           {'A Dev Drive would make them instant. '}
           <button type="button" className={r.link} onClick={() => openSheet({ kind: 'dev_drive', projectId: id, fromSettings: true })}>
-            Make a Dev Drive…
+            Set Up a Dev Drive…
           </button>
         </>
       ) : null}

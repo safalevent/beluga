@@ -311,7 +311,8 @@ describe('a Plastic-mode project (no git)', () => {
 
     // Only a branch the server has, with a name Beluga reads back.
     await expect(mgr.setWorkedOn(project().id, '/main/gone')).rejects.toThrow(/no branch \/main\/gone/);
-    await expect(mgr.setWorkedOn(project().id, '/main/has space')).rejects.toThrow(/space/);
+    // The refusal says what to do next (B2-81).
+    await expect(mgr.setWorkedOn(project().id, '/main/has space')).rejects.toThrow(/space.*Rename it in Plastic, or pick another branch/);
     await mgr.setWorkedOn(project().id, '/main/dev');
     await mgr.refresh();
     expect(project()).toMatchObject({ base: '/main/dev', sync: { branch: '/main/art' }, plastic: { workedOn: '/main/dev', branch: '/main/art' } });
@@ -394,6 +395,8 @@ describe('a Plastic-mode project (no git)', () => {
     expect(await mgr.renameByUser(task.id, 'Taken')).toEqual({ name: 'taken', branch: '/main/beluga-taken-2' });
     expect(renames()).toEqual([['br:/main/beluga-quick', 'beluga-jump-higher'], ['br:/main/beluga-jump-higher', 'beluga-taken'], ['br:/main/beluga-jump-higher', 'beluga-taken-2']]);
     expect(project().workspaces.find((w) => w.id === task.id)).toMatchObject({ branch: '/main/beluga-taken-2', status: { branch: '/main/beluga-taken-2' } });
+    // cm moves a workspace to the new name only when the rename runs in it (B2-81): from the main folder, the task's next check-in finds no branch.
+    expect(calls.filter((c) => c.args[0] === 'branch' && c.args[1] === 'rename').map((c) => c.cwd)).toEqual([task.path, task.path, task.path]);
 
     // A teammate opened a review on it in Plastic: asked each time, so the branch stays.
     reviewed.add('/main/beluga-taken-2');
@@ -411,6 +414,16 @@ describe('a Plastic-mode project (no git)', () => {
     expect(ran).toEqual([]);
   });
 
+  it('Tasks use › Git worktrees is refused while a Plastic task is left, and says when it is in the Archive (B2-81)', async () => {
+    const { mgr, project } = await plasticProject(() => undefined);
+    const open = await mgr.createWorktree(project().id, 'open one');
+    await expect(mgr.setTasksUse(project().id, 'git')).rejects.toThrow(/delete its Plastic task first \(open-one\)/);
+    await mgr.archive(open.id);
+    // The project's page says "0 active" then: the refusal says where the task is.
+    await expect(mgr.setTasksUse(project().id, 'git')).rejects.toThrow(/open-one; it is in the Archive/);
+    expect(project().plastic?.native).toBe(true);
+  });
+
   /** A controller on a manager, as the daemon makes one; what it posts is in `store`. */
   const controllerOn = async (manager: InstanceType<typeof WorkspaceManager>, base: string) => {
     const store = new Store(initialState('room'));
@@ -424,6 +437,8 @@ describe('a Plastic-mode project (no git)', () => {
     const ignored = ['Library', '.env', 'secrets.json', path.join('tools', 'local.cfg')];
     const { base, root, mgr, calls, project } = await plasticProject((args, cwd) => {
       if (args[0] === 'status' && args.includes('--ignored')) return ignored.map((rel) => `IG ${path.join(cwd, rel)} ${rel === 'Library' ? 'True' : 'False'}`).join('\n');
+      // Plastic has .env.shared (checked in): the task's folder gets it from its branch.
+      if (args[0] === 'switch') writeFileSync(path.join(cwd, '.env.shared'), 'SHARED=1\n');
       return undefined;
     });
     const put = (rel: string, text: string): void => {
@@ -432,6 +447,7 @@ describe('a Plastic-mode project (no git)', () => {
     };
     put('.env', 'API=1\n');
     put('.env.local', 'LOCAL=1\n');
+    put('.env.shared', 'SHARED=1\n');
     put(path.join('Library', 'cache', 'big.bin'), 'cached\n');
     put('secrets.json', '{}\n');
     put(path.join('tools', 'local.cfg'), 'a=1\n');
@@ -443,6 +459,8 @@ describe('a Plastic-mode project (no git)', () => {
     expect(['.env', 'secrets.json', path.join('tools', 'local.cfg')].map(has)).toEqual([true, true, true]);
     expect([has('.env.local'), has('Library')]).toEqual([false, false]);
     expect(said(task.id).filter((t) => t.includes('.env.local'))).toHaveLength(1);
+    // A checked-in env file is there, so the chat never says it wasn't copied (B2-81).
+    expect([has('.env.shared'), said(task.id).some((t) => t.includes('.env.shared'))]).toEqual([true, false]);
     // Asked with the folders cut, so an ignored Library is one line.
     expect(calls.find((c) => c.args.includes('--ignored'))).toMatchObject({ cwd: root, args: ['status', '--ignored', '--cutignored', '--machinereadable'] });
     // The new task's copy and the check right after it walk the main folder once.
@@ -458,6 +476,23 @@ describe('a Plastic-mode project (no git)', () => {
     await ctl.checkEnv(project().id).finally(() => vi.restoreAllMocks());
     expect(walks()).toBe(2);
     expect([has('.envrc'), has('.env.local')]).toEqual([true, false]);
+
+    // The main folder's ignore.conf moved on (B2-81): the task's branch doesn't ignore that file yet, so there it
+    // would be a private file its check-in takes. It comes once both folders say the same.
+    ignored.push('.env.late');
+    put('.env.late', 'LATE=1\n');
+    put('ignore.conf', '.env.late\n');
+    vi.spyOn(Date, 'now').mockReturnValue(later + 120_000);
+    await ctl.checkEnv(project().id).finally(() => vi.restoreAllMocks());
+    expect(has('.env.late')).toBe(false);
+    // A task made while they differ gets none of the ignored files, and its chat names them.
+    const apart = (await ctl.newWorktree(project().id, 'Apart', { quiet: true }))!;
+    expect(existsSync(path.join(apart.path, '.env'))).toBe(false);
+    expect(said(apart.id).some((t) => t.includes('.env.late') && t.includes('ignore.conf'))).toBe(true);
+    writeFileSync(path.join(task.path, 'ignore.conf'), '.env.late\r\n');
+    vi.spyOn(Date, 'now').mockReturnValue(later + 240_000);
+    await ctl.checkEnv(project().id).finally(() => vi.restoreAllMocks());
+    expect(has('.env.late')).toBe(true);
 
     // Nothing to check: cm isn't asked at all.
     const plain = await plasticProject(() => undefined);

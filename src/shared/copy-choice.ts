@@ -147,12 +147,18 @@ export function plasticCopy(mode: CopyMode, source: CopySource, w: { readonly by
     fullSeconds: 0,
     fullBytes: w.bytes,
     fullFits: true,
+    plasticWeight: { bytes: w.bytes, art: w.art, files: w.files },
     why: instant
       ? `${PLASTIC_TASKS}, copied from the main folder in seconds (${size}). It shares the main folder’s space and brings what Plastic ignores along.`
       : lean
         ? `${PLASTIC_TASKS}, code only: art files are left out (${size}), so Unity can’t open a task folder.`
         : `${PLASTIC_TASKS}, with every file (${size}).`,
   };
+}
+
+/** What picking `mode` would give a Plastic project, before it's saved: the same weights as `choice`, read back from its numbers. */
+export function plasticPick(choice: CopyChoice, mode: CopyMode): CopyChoice {
+  return { ...plasticCopy(mode, choice.source, choice.plasticWeight ?? { bytes: choice.fullBytes, art: 0, files: 0 }, choice.instantPossible), ...(choice.devDriveHelps ? { devDriveHelps: true } : {}) };
 }
 
 /** Why Turns isn't used for a project with its git outside its folder: a task's turn commits in the main folder. */

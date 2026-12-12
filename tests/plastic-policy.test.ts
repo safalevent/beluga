@@ -81,5 +81,8 @@ describe('a Plastic task’s agent', () => {
     expect(text).not.toMatch(/leave out/i);
     expect(text).toMatch(/--all --private/);
     expect(text).toMatch(/no worktree isolation/i);
+    // Its branch gets the task's name once Beluga names the task (B2-81): the agent must not report that as a surprise.
+    expect(text).toMatch(/renames this branch/);
+    expect(buildPlasticTaskAppend({ branch: '/main', into: '/main', pending: true })).not.toMatch(/renames this branch/);
   });
 });

@@ -358,4 +358,6 @@ export interface ProjectsConfig {
   readonly approvedScripts?: Readonly<Record<string, readonly string[]>>;
   /** Projects whose git folder Beluga keeps outside them (side-git.ts): root → git folder. */
   readonly gitDirs?: Readonly<Record<string, string>>;
+  /** Projects moved onto a Dev Drive: the path each keeps (a link there) → where its files are now (manager.ts setKeptPaths). */
+  readonly movedTo?: Readonly<Record<string, string>>;
 }

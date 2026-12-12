@@ -77,6 +77,8 @@ export interface CopyChoice {
   /** A full copy fits in the space that's free. */
   readonly fullFits: boolean;
   readonly weight?: RepoWeight;
+  /** A Plastic project's files: all of them, how much is art, how many (the numbers in `why`). */
+  readonly plasticWeight?: { readonly bytes: number; readonly art: number; readonly files: number };
 }
 
 /** A per-task override: what this one worktree is made as (unset: the project's choice). */

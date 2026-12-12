@@ -157,7 +157,12 @@ export function parseWorktreeList(porcelain: string): WorktreeEntry[] {
 }
 
 export async function listWorktrees(repo: string): Promise<WorktreeEntry[]> {
-  return parseWorktreeList(await git(repo, ['worktree', 'list', '--porcelain']));
+  // A project with its git kept outside it: git names the main checkout by that git folder (it isn't called .git).
+  // Said by the project's own folder, or the git folder shows as a worktree of its own (B2-81).
+  return parseWorktreeList(await git(repo, ['worktree', 'list', '--porcelain'])).map((w) => {
+    const root = sideGitRoot(w.path);
+    return root ? { ...w, path: root } : w;
+  });
 }
 
 export async function isGitRepo(dir: string): Promise<boolean> {

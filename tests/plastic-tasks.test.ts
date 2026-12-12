@@ -3,7 +3,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { type FolderCloner, bringIntoTask, combineOnPlastic, createTask, followBranch, ignoreScratch, layPending, mergeTask, pendingFiles, putAwayTask, removeTask, rewindTask, serverBranches, taskMergePreview, taskReview, taskStatus, updateMainFolder } from '../src/workspaces/plastic-tasks.js';
-import { plasticCopy, plasticWhy } from '../src/shared/copy-choice.js';
+import { plasticCopy, plasticPick, plasticWhy } from '../src/shared/copy-choice.js';
+import { toastsFailure } from '../src/ipc/client.js';
 import { fakeCm, verb } from './fake-cm.js';
 
 /** Plastic-mode tasks against a fake cm that answers with real cm 11 output. */
@@ -159,6 +160,22 @@ describe('a task made as an instant copy of the main folder', () => {
     expect(uses(true)).toEqual(['instant', 'instant', 'instant', 'full', 'lean']);
     expect(uses(false)).toEqual(['full', 'lean', 'lean', 'full', 'lean']);
     expect(plasticCopy('auto', 'default', heavy, false).instantPossible).toBe(false);
+  });
+
+  it('a mode picked in Project Settings is previewed as what it would give, before it is saved (B2-81)', () => {
+    const saved = plasticCopy('auto', 'default', { bytes: 8e9, art: 7e9, files: 9000 }, true);
+    // The saved choice said "copied in seconds" under every pick.
+    for (const mode of ['auto', 'instant', 'full', 'lean'] as const) {
+      const picked = plasticPick({ ...saved, devDriveHelps: true }, mode);
+      expect(picked).toMatchObject({ mode, use: plasticCopy(mode, 'default', { bytes: 8e9, art: 7e9, files: 9000 }, true).use, devDriveHelps: true });
+      expect(picked.why).toBe(plasticCopy(mode, 'default', { bytes: 8e9, art: 7e9, files: 9000 }, true).why);
+    }
+    expect(new Set((['auto', 'full', 'lean'] as const).map((m) => plasticPick(saved, m).why)).size).toBe(3);
+  });
+
+  it('only a failed read the screen answers itself raises no error toast (B2-81)', () => {
+    // The Add projects row adds a Plastic folder on its current branch when the server's branches can't be read.
+    expect([toastsFailure('projects.plasticBranches'), toastsFailure('workspaces.branches'), toastsFailure('projects.moveToDevDrive'), toastsFailure('projects.add')]).toEqual([false, false, false, true]);
   });
 
   it('promises no branch where tasks keep their work as pending changes, whichever way they are made', () => {
