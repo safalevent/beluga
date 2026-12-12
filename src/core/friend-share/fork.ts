@@ -14,6 +14,7 @@ import { isDenied } from '../shares.js';
 import { layPack, packPending } from './plastic-pack.js';
 import { CarryNote, type CarryPicks, FORK_NOTE, type ForkNote, NO_PICKS, plainLine } from '../../shared/fork-carry.js';
 import { packCarry, placeCarry } from './carry.js';
+import { tarCommand } from '../../shared/tar.js';
 
 /**
  * Forking a friend's worktree to your own Mac (BLG-312): a worktree of yours that starts where
@@ -234,7 +235,7 @@ async function finishPack(input: PackInput, stage: string, start: ForkMeta): Pro
   await fs.writeFile(path.join(stage, 'history.json'), JSON.stringify(input.history));
   await fs.writeFile(path.join(stage, 'meta.json'), JSON.stringify(meta));
   const file = path.join(out, 'fork.tgz');
-  await run('tar', ['-czf', file, '-C', stage, '.'], out);
+  await run(tarCommand(), ['-czf', file, '-C', stage, '.'], out);
   await fs.rm(stage, { recursive: true, force: true });
   const size = (await fs.stat(file)).size;
   if (size > MAX_DOWNLOAD_BYTES) throw new Error('the worktree is too large to send this way');
@@ -262,7 +263,7 @@ export async function unpackFork(bytes: Buffer, tmp: string): Promise<Unpacked> 
   const file = path.join(tmp, 'fork.tgz');
   await fs.writeFile(file, bytes, { mode: 0o600 });
   // tar keeps every name inside `dir` (no absolute paths, no ".."); links in it are never followed below.
-  await run('tar', ['-xzf', file, '-C', dir], tmp);
+  await run(tarCommand(), ['-xzf', file, '-C', dir], tmp);
   const parsed = ForkMeta.safeParse(JSON.parse(await fs.readFile(path.join(dir, 'meta.json'), 'utf8')));
   // A pack this Beluga can't read (a Plastic task's, from a newer one): said in words, not as a schema error.
   if (!parsed.success) throw new Error(FORK_UNREADABLE);

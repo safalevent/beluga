@@ -5,6 +5,7 @@ import { autopilotIn, jsonOf, readApproval, readPlan, readQuestion, standsInFor 
 import type { Plan } from '../src/core/plans/model.js';
 import { type Approval, Store, initialState } from '../src/core/store.js';
 import { createMockBackend } from '../src/agent/mock.js';
+import { waitFor } from './helpers.js';
 
 /** BLG-981: Full Autopilot — a stand-in agent answers what your agent would ask you, so nothing waits on you. */
 
@@ -176,8 +177,8 @@ describe('what the stand-in answers', () => {
     const t = setup(async (prompt) => agent.standIn!({ prompt, system: '' }));
     t.store.dispatch({ type: 'autopilot', channel: 'ws:a', on: true });
     t.ask('ws:a');
-    await tick(20);
-    expect(t.answered[0]!.answer).toEqual({ kind: 'answers', answers: { 'Which database?': 'Postgres (Recommended)' } });
+    const first = await waitFor(() => t.answered[0]);
+    expect(first.answer).toEqual({ kind: 'answers', answers: { 'Which database?': 'Postgres (Recommended)' } });
     t.standIn.stop();
   });
 });
