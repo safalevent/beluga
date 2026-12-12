@@ -153,7 +153,7 @@ describe('a Plastic-mode project (no git)', () => {
     expect(await mgr.merge(task.id, `${issue.key} ${issue.title}`)).toMatchObject({ ok: true, mainFolder: { kind: 'updated' } });
     const merge = calls.find((c) => c.args.includes('--merge'))!.args;
     expect(merge.slice(0, 3)).toEqual(['merge', 'br:/main/beluga-jump-higher', '--to=br:/main']);
-    expect(merge).toContain(`-c=Merge /main/beluga-jump-higher into /main: ${issue.key} Jump higher`);
+    expect(merge).toContain(`-c=Merge beluga-jump-higher into main: ${issue.key} Jump higher`);
     // The main folder was on /main with nothing pending: it follows.
     expect(calls.some((c) => c.cwd === root && c.args[0] === 'update')).toBe(true);
     expect(live().status?.landed).toBe(true);

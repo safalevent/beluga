@@ -654,6 +654,10 @@ export function layPending(files: readonly PendingFile[], from: string, to: stri
   }
 }
 
+/** A merge's changeset comment: branches by their own names ("task-1", not "/main/task-1"). */
+export const mergeComment = (from: string, into: string): string => `Merge ${leaf(from)} into ${leaf(into)}`;
+const leaf = (branch: string): string => branch.split('/').filter(Boolean).pop() ?? branch;
+
 /** cm's line when merge-to stops on a conflict: it never exits after it. */
 export const PENDING_CONFLICTS = /There are pending file conflicts/i;
 /** "The file /m.txt needs to be merged from cs:2 to cs:3 base cs:1. Changed by both contributors." */
@@ -874,11 +878,11 @@ export async function combineOnPlastic(cm: CmRunner, o: { readonly root: string;
     const pending = await pendingFiles(cm, o.dir);
     const marked = pending.filter((f) => f.state !== 'deleted' && MARKER.test(existsSync(path.join(o.dir, f.path)) ? readFileSync(path.join(o.dir, f.path), 'utf8') : '')).map((f) => f.path);
     if (marked.length) return { ok: false, branch: o.branch, dir: o.dir, merging, files: marked, plastic: true };
-    if (pending.length) await checkinTask(cm, o.dir, `Merge ${merging} into ${o.branch}`);
+    if (pending.length) await checkinTask(cm, o.dir, mergeComment(merging, o.branch));
   }
   let rep: string | undefined;
   for (const b of o.branches) {
-    if ((await mergeTask(cm, { dir: o.root, branch: b, into: o.branch, comment: `Merge ${b} into ${o.branch}` })).ok) continue;
+    if ((await mergeTask(cm, { dir: o.root, branch: b, into: o.branch, comment: mergeComment(b, o.branch) })).ok) continue;
     rep ??= (await headOf(cm, o.root)).rep;
     if (!rep) throw new Error('Couldn’t read the Plastic repository from cm status');
     if (open()) await cm(o.dir, ['update']);
@@ -888,7 +892,7 @@ export async function combineOnPlastic(cm: CmRunner, o: { readonly root: string;
       writeFileSync(note, b);
       return { ok: false, branch: o.branch, dir: o.dir, merging: b, files: out.conflicts, plastic: true };
     }
-    await checkinTask(cm, o.dir, `Merge ${b} into ${o.branch}`);
+    await checkinTask(cm, o.dir, mergeComment(b, o.branch));
   }
   if (open()) await closeWorkspace(cm, o.dir);
   rmSync(note, { force: true });

@@ -2,6 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { gitEnv } from '../workspaces/git.js';
+import { mergeComment } from '../workspaces/plastic-tasks.js';
 import { HARMLESS_REDIRECT, isReadOnlyCommand, segments, words } from './read-only.js';
 import { THIS_COMPUTER } from '../shared/assistant.js';
 
@@ -277,7 +278,7 @@ export function plasticSolvePrompt(ctx: { branch: string; into: string; conflict
     ctx.conflicts.length
       ? `Both branches changed the same lines in: ${ctx.conflicts.join(', ')}. Each place is marked with <<<<<<< ${ctx.branch}, =======, >>>>>>> ${ctx.into}. Resolve each one keeping both sides' intent, remove every marker, and ask me with a question if one needs a decision only I can make. ${ASK_ITS_AGENT}`
       : 'Nothing conflicted: check that it still builds and its tests pass.',
-    `Then run the tests, and check in everything (the merge included): cm checkin --all --private -c="Merge ${ctx.into} into ${ctx.branch}". Never run cm undo, cm switch or cm update, and never git.`,
+    `Then run the tests, and check in everything (the merge included): cm checkin --all --private -c="${mergeComment(ctx.into, ctx.branch)}". Never run cm undo, cm switch or cm update, and never git.`,
     `Then end your turn: Beluga merges ${ctx.branch} into ${ctx.into} when it ends. If something is left unresolved, don't check in, and say what is left.`,
   ].join('\n');
 }
