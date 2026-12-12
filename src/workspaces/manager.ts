@@ -1594,6 +1594,8 @@ export class WorkspaceManager {
       // What came along and is still local goes to the archive as plain files, and comes back with Restore.
       const { left } = await this.carriedIn(ws);
       if (left.length) layPending(left.filter((p) => existsSync(path.join(ws.path, p))).map((p) => ({ path: p, added: 0, removed: 0, state: 'modified' as const })), ws.path, this.carriedPack(id));
+      // What the owner changed by hand since the last turn is checked in on the task's branch first, so Archive keeps it (the dialog says so).
+      if (existsSync(ws.path)) await checkinTask(this.cm, ws.path, `Work in progress: ${ws.name} archived`, left);
       await putAwayTask(this.cm, ws.path, left);
       if (at !== undefined)
         gone = await dropEmptyBranch(this.cm, ws.projectRoot, ws.branch!).then(
@@ -1693,6 +1695,8 @@ export class WorkspaceManager {
   async deleteLoss(id: string, mergedHeads: readonly string[] = []): Promise<DeleteLoss> {
     const ws = this.require(id);
     if (ws.kind !== 'worktree') return { files: 0, unpushed: 0 };
+    // A Plastic task: no git to ask. What's checked in is on the server; only what's pending in its folder goes.
+    if (ws.plasticTask) return { files: ws.archived || !existsSync(ws.path) ? 0 : (await pendingFiles(this.cm, ws.path)).length, unpushed: 0 };
     // No answer from the repository is no "nothing to lose" either.
     await g.git(ws.projectRoot, ['rev-parse', '--git-dir']);
     const unpushed = (await this.deletePlan(id, mergedHeads))?.unpushed ?? 0;
@@ -2757,7 +2761,11 @@ export class WorkspaceManager {
     const changed = ws.carried ? (await this.carriedIn(ws)).own : ws.plasticTask ? (await pendingFiles(this.cm, ws.path)).length : (ws.status?.changed ?? 0);
     if (changed > 0 && force && !ws.plasticTask) await g.commitAll(ws.path, task ?? `Work in ${ws.name}`, { leave: (await this.carriedIn(ws)).left });
     else if (changed > 0) throw new WorkspaceError(`${ws.name} has ${ws.plasticTask ? 'changes not checked in. Check them in' : 'uncommitted changes. Commit them'} first.`);
-    if (ws.plasticTask) return this.mergePlasticTask(ws, task);
+    if (ws.plasticTask) {
+      const marked = this.stillMarked(ws);
+      if (marked.length) throw new WorkspaceError(`${marked.slice(0, 3).join(', ')} still ${marked.length === 1 ? 'has' : 'have'} conflict markers. Solve them and check in, then merge.`);
+      return this.mergePlasticTask(ws, task);
+    }
     const target = this.mergeTarget(ws);
     // Squashed (BLG-1234): one commit on main per worktree, as GitHub's Squash and Merge. A named task titles it (MP2-8).
     const squash = await squashMessage(ws.projectRoot, ws.branch, target ?? 'HEAD');
@@ -3139,6 +3147,9 @@ export class WorkspaceManager {
 
   /** Straight to main for a Plastic task: what's left is checked in, then its branch merges on the server. */
   private async landPlasticTask(ws: Workspace, message: string, task?: string): Promise<LandResult> {
+    // A conflict half solved (its agent stopped with a question): a check-in now would put the markers on the branch it lands on.
+    const marked = this.stillMarked(ws);
+    if (marked.length) return { ok: false, reason: 'unsolved', files: marked };
     await checkinTask(this.cm, ws.path, message, (await this.carriedIn(ws)).left);
     const status = await this.readTaskStatus(ws);
     if (!status?.ahead || status.landed) {
@@ -3147,6 +3158,20 @@ export class WorkspaceManager {
     }
     const merged = await this.mergePlasticTask(ws, task);
     return merged.ok ? { ok: true, landed: status.ahead } : { ok: false, reason: 'conflict', files: merged.files };
+  }
+
+  /** Of the files Beluga wrote conflict markers in for this task (bringParentIn), the ones that still have them. None left: the note is dropped. */
+  private stillMarked(ws: Workspace): string[] {
+    const noted = ws.plasticTask?.unsolved ?? [];
+    const marked = noted.filter((rel) => {
+      try {
+        return /^<<<<<<< /m.test(readFileSync(path.join(ws.path, ...rel.split('/')), 'utf8'));
+      } catch {
+        return false;
+      }
+    });
+    if (noted.length && !marked.length && ws.plasticTask) this.patchRecord(ws.id, { plasticTask: { ...ws.plasticTask, unsolved: undefined } as Workspace['plasticTask'] });
+    return marked;
   }
 
   /** Landings in a Plastic project's main folder, one at a time per project: two tasks never write there at once. */
@@ -3189,7 +3214,7 @@ export class WorkspaceManager {
     if (!landed.ok) throw new WorkspaceError(`Its work isn’t all in the main folder (${landed.files.slice(0, 3).join(', ') || landed.reason}): put it there first`);
     const laid = this.require(id).plasticTask?.pendingMode?.laid ?? {};
     const out = await checkinLaid(this.cm, ws.projectRoot, laid, comment.trim()).catch((err: unknown) => {
-      throw new WorkspaceError(`Couldn’t check in: ${err instanceof Error ? err.message : String(err)}`);
+      throw new WorkspaceError(err instanceof Error ? err.message : String(err));
     });
     await this.settlePending(id);
     this.setPlastic(ws.projectId, await this.askPlasticHead(ws.projectRoot));
@@ -3298,7 +3323,8 @@ export class WorkspaceManager {
     const out = await bringIntoTask(this.cm, { dir: ws.path, branch: ws.branch, rep: ws.plasticTask.rep, from: into }).catch((err: unknown) => {
       throw new WorkspaceError(err instanceof Error ? err.message : String(err));
     });
-    const plasticTask = { ...ws.plasticTask, ...(out.baseCs !== undefined ? { baseCs: out.baseCs } : {}) };
+    const { unsolved: _before, ...kept } = ws.plasticTask;
+    const plasticTask = { ...kept, ...(out.baseCs !== undefined ? { baseCs: out.baseCs } : {}), ...(out.conflicts.length ? { unsolved: out.conflicts } : {}) };
     this.patchRecord(id, { plasticTask });
     await this.readTaskStatus({ ...ws, plasticTask });
     await this.refresh();

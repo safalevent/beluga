@@ -639,9 +639,9 @@ export class EnvVars {
       return undefined;
     }
     const template = readExample(ws.path);
-    // A new Plastic task with no template gets none made: its agent's `cm checkin --all --private` would check in
-    // a file nobody asked for (B2-81). One the project has, and keys the task adds itself later, are kept in step.
-    if (!template && !base && project.plastic?.native) {
+    // A Plastic task with no template gets none made: its agent's `cm checkin --all --private` would check in a file
+    // nobody asked for, and a pending changes task would put it in the main folder (B2-81, B2-82). One the project has is kept in step.
+    if (!template && project.plastic?.native) {
       note();
       return undefined;
     }

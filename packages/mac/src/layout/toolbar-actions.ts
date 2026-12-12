@@ -105,9 +105,9 @@ function labelOf(b: WorkspaceButton, pr: boolean): string {
     case 'review_claude':
       return 'Ask Your Agent to Review…';
     case 'commit':
-      return 'Commit…';
+      return `${b.label}…`;
     case 'merge':
-      return 'Merge Locally…';
+      return `${b.label}…`;
     case 'compact':
       return 'Compact…';
     case 'finder':

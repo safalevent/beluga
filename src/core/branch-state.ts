@@ -504,9 +504,13 @@ export function branchState(state: Pick<DomainState, 'projects' | 'gh' | 'prs' |
     }
     const said = review.status ?? 'Under review';
     const why = `Plastic review #${review.id} on ${ws.branch}: ${said}${review.error ? ` (couldn’t check it just now: ${review.error})` : ''}`;
-    if (/rework/i.test(said)) return at('changes_requested', 'Rework required', 'warn', why, [checkIn, { id: 'review_claude', label: 'Ask Your Agent to Review…', hint: 'Your agent reviews the branch and suggests what to change', claude: true }, merge]);
-    if (/^reviewed$/i.test(said.trim())) return at('ready', 'Reviewed', 'ok', `${why}: merge it into ${into} (here, or in Plastic)`, [merge, checkIn]);
-    return at('review', 'In review', 'wait', why, [merge, checkIn]);
+    // Rewound to its start (or nothing checked in since): the review stays on Plastic, and there is nothing to merge.
+    if (!ahead && !changed) return at('clean', 'No changes', 'muted', `Nothing on ${ws.branch} that isn’t in ${into}. ${why}`, []);
+    // What's pending is checked in before a merge is offered first, and a branch with no changeset has nothing to merge.
+    const next = changed ? [checkIn, ahead > 0 && merge] : [merge];
+    if (/rework/i.test(said)) return at('changes_requested', 'Rework required', 'warn', why, [checkIn, { id: 'review_claude', label: 'Ask Your Agent to Review…', hint: 'Your agent reviews the branch and suggests what to change', claude: true }, ahead > 0 && merge]);
+    if (/^reviewed$/i.test(said.trim())) return at('ready', 'Reviewed', 'ok', `${why}: merge it into ${into} (here, or in Plastic)`, next);
+    return at('review', 'In review', 'wait', why, next);
   }
   // A Plastic project: a Plastic code review on its own child branch is its pull request.
   if (project && onPlastic(project) && !planned && ahead > 0) {

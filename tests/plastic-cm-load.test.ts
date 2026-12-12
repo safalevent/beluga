@@ -189,6 +189,29 @@ describe('a code-only task keeps its art cloaked', () => {
 });
 
 describe('checking in named main-folder paths', () => {
+  it('brings the newer changesets first when cm wants them, and never past a file changed on both sides', async () => {
+    const root = tmp();
+    const behind = (incoming: string) => {
+      let tries = 0;
+      return fakeCm((args) => {
+        if (args[0] === 'status') return args.includes('--header') ? '/main@game@example.com (cs:58 - head:59)' : `CH ${path.join(root, 'board', 'c1.md')} False NO_MERGES`;
+        if (args[0] === 'find') return '59\n';
+        if (args[0] === 'diff') return incoming;
+        if (args[0] === 'checkin') {
+          if (tries++ === 0) throw new Error("A merge is needed from changeset 'cs:59' to changeset 'cs:58' in order to checkin.");
+          return "Created changeset cs:60@br:/main@game@example.com (mount:'/')";
+        }
+        return '';
+      });
+    };
+    const clear = behind('src/Game.cs\n');
+    expect((await checkinMainPaths(clear.cm, root, ['board/c1.md'], 'x')).changeset).toBe(60);
+    expect(clear.calls.map((c) => c.args[0]).filter((a) => a === 'checkin' || a === 'update')).toEqual(['checkin', 'update', 'checkin']);
+    const clash = behind('board/c1.md\n');
+    await expect(checkinMainPaths(clash.cm, root, ['board/c1.md'], 'x')).rejects.toThrow(/before this check-in.*board\/c1\.md/s);
+    expect(clash.calls.some((c) => c.args[0] === 'update')).toBe(false);
+  });
+
   it('checks in only the named paths that are pending, and leaves the rest', async () => {
     const root = tmp();
     const { cm, calls } = fakeCm((args) =>

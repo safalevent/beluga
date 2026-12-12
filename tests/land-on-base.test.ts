@@ -280,6 +280,7 @@ describe('the lander', () => {
     const said: string[] = [];
     const asked: string[] = [];
     const lands: string[] = [];
+    const solved: string[] = [];
     const store = {
       getState: () => state,
       subscribe: (l: () => void) => (listeners.push(l), () => undefined),
@@ -295,13 +296,14 @@ describe('the lander', () => {
       askClaude: (prompt) => void asked.push(prompt),
       ensureLoaded: () => undefined,
       landed: () => undefined,
+      solvePlastic: async (id) => void solved.push(id),
     });
     const step = async (log: LogItem[]): Promise<void> => {
       state = { ...state, log };
       for (const l of listeners) l();
       await new Promise((r) => setTimeout(r, 0));
     };
-    return { step, said, asked, lands };
+    return { step, said, asked, lands, solved };
   }
 
   it('lands when the turn ends, with a merged line in the chat', async () => {
@@ -320,6 +322,18 @@ describe('the lander', () => {
     await t.step([card('done'), card('done', 'r2')]);
     expect(t.asked).toHaveLength(1);
     expect(t.said.at(-1)).toContain('Didn’t land on main');
+  });
+
+  it('a Plastic task’s conflict is never a git rebase: Beluga brings the branch in for its agent to solve, once in a row (B2-82)', async () => {
+    const conflict: LandResult = { ok: false, reason: 'conflict', files: ['main.tscn'] };
+    const t = setup([conflict, conflict], { ...worktree, branch: '/main/fix', plasticTask: { rep: 'game@example.com' } } as Workspace);
+    await t.step([card('done')]);
+    expect(t.solved).toEqual(['w1']);
+    expect(t.asked).toEqual([]);
+    await t.step([card('done'), card('started', 'r2')]);
+    await t.step([card('done'), card('done', 'r2')]);
+    expect(t.solved).toEqual(['w1']);
+    expect(landingWords({ ok: true, landed: 1 }, '/main', false, true)?.text).not.toMatch(/push|Commit/i);
   });
 
   it('a worktree that isn’t Straight to main is left alone', async () => {

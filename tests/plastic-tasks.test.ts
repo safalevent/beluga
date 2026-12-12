@@ -412,13 +412,14 @@ describe('updating the main folder', () => {
       if (args[0] === 'status' && args[1] === '--header') return BEHIND;
       if (args[0] === 'status') return mine;
       if (args[0] === 'diff') return incoming;
+      if (args[0] === 'find') return '9\n';
       return args[0] === 'update' ? update : '';
     });
 
   it('keeps your changes in place when the update doesn’t touch them', async () => {
     const { cm, calls } = run(`CH ${path.join(root, 'b.txt')} False NO_MERGES`, '"/a.txt"\n');
     expect(await updateMainFolder(cm, root)).toMatchObject({ kind: 'updated', branch: '/main' });
-    expect(calls.find((c) => c.args[0] === 'diff')!.args).toEqual(['diff', 'cs:7', 'br:/main', '--format={path}']);
+    expect(calls.find((c) => c.args[0] === 'diff')!.args).toEqual(['diff', 'cs:7', 'cs:9', '--format={path}']);
     expect(calls.at(-1)!.args).toEqual(['update']);
   });
 

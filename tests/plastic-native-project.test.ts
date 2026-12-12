@@ -136,6 +136,11 @@ describe('a Plastic-mode project (no git)', () => {
     expect(branchState(state, live())!.steps.map((s) => s.id)).toEqual(['merge', 'plastic_review', 'land_on']);
     const review = boardOptions({ projects: { [project().id]: { plasticFinish: 'review' } } }, live());
     expect(branchState(state, live(), review)!.steps.map((s) => s.id)).toEqual(['plastic_review', 'merge', 'land_on']);
+    // Under review with nothing on its branch (rewound to its start): no Merge is offered.
+    const rewound = { ...live(), plasticReview: { id: 12, branch: live().branch!, head: 'x' }, status: { ...live().status!, ahead: 0, changed: 0 } };
+    expect(branchState(state, rewound)).toMatchObject({ kind: 'clean', steps: [] });
+    expect(branchState(state, { ...rewound, status: { ...rewound.status, ahead: 1 } })!.steps[0]!.id).toBe('merge');
+    expect(branchState(state, { ...rewound, status: { ...rewound.status, changed: 1 } })!.steps.map((s) => s.id)).toEqual(['commit']);
 
     // The merge sheet: on Plastic, into the branch it began from.
     const sheet = reviewMerge(await mgr.mergePreview(task.id));
@@ -422,6 +427,46 @@ describe('a Plastic-mode project (no git)', () => {
     // The project's page says "0 active" then: the refusal says where the task is.
     await expect(mgr.setTasksUse(project().id, 'git')).rejects.toThrow(/open-one; it is in the Archive/);
     expect(project().plastic?.native).toBe(true);
+  });
+
+  it('nothing lands or merges while a file still has the conflict markers Beluga wrote; once they are gone it does (B2-82)', async () => {
+    const { mgr, project, calls } = await plasticProject(() => undefined);
+    const ws = await mgr.createWorktree(project().id, 'same scene');
+    const scene = path.join(ws.path, 'main.tscn');
+    writeFileSync(scene, '<<<<<<< /main/same-scene\ntext = "A"\n=======\ntext = "B"\n>>>>>>> /main\n');
+    // As bringParentIn leaves it: the files it wrote markers in are noted on the task.
+    (mgr as unknown as { patchRecord(id: string, patch: object): void }).patchRecord(ws.id, { plasticTask: { ...mgr.find(ws.id)!.plasticTask, unsolved: ['main.tscn'] } });
+    const before = calls.length;
+    expect(await mgr.land(ws.id, 'Same scene')).toEqual({ ok: false, reason: 'unsolved', files: ['main.tscn'] });
+    await expect(mgr.merge(ws.id)).rejects.toThrow(/main\.tscn still has conflict markers/);
+    expect(calls.slice(before).some((c) => c.args[0] === 'checkin' || c.args[0] === 'merge')).toBe(false);
+    writeFileSync(scene, 'text = "A and B"\n');
+    expect(await mgr.land(ws.id, 'Same scene')).toMatchObject({ ok: true });
+    expect(mgr.find(ws.id)!.plasticTask?.unsolved).toBeUndefined();
+  });
+
+  it('what a delete would lose is read from Plastic, never from git: the pending files in the task’s folder (B2-82)', async () => {
+    let dir = '';
+    const { mgr, project } = await plasticProject((args, cwd) => (args[0] === 'status' && args[1] !== '--header' && cwd === dir ? `CH ${path.join(dir, 'player.gd')} False NO_MERGES\nPR ${path.join(dir, 'new.png')} False NO_MERGES\n` : undefined));
+    const ws = await mgr.createWorktree(project().id, 'two pending');
+    dir = ws.path;
+    expect(await mgr.deleteLoss(ws.id)).toEqual({ files: 2, unpushed: 0 });
+  });
+
+  it('Archive checks in what is pending in the task’s folder first, then the folder goes: nothing of the owner’s is left behind (B2-82)', async () => {
+    let dir = '';
+    let pending = true;
+    const { mgr, project, calls } = await plasticProject((args, cwd) => {
+      if (args[0] === 'checkin' && cwd === dir) pending = false;
+      return args[0] === 'status' && args[1] !== '--header' && cwd === dir && pending ? `CH ${path.join(dir, 'player.gd')} False NO_MERGES\n` : undefined;
+    });
+    const ws = await mgr.createWorktree(project().id, 'hand edit');
+    dir = ws.path;
+    await mgr.archive(ws.id);
+    expect(mgr.find(ws.id)?.archived).toBe(true);
+    const mine = calls.filter((c) => c.cwd === dir).map((c) => c.args[0]);
+    expect(mine).toContain('checkin');
+    expect(calls.find((c) => c.args[0] === 'checkin' && c.cwd === dir)!.args.join(' ')).toContain('Work in progress');
   });
 
   /** A controller on a manager, as the daemon makes one; what it posts is in `store`. */

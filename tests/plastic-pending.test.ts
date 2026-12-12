@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -31,13 +31,15 @@ function plastic() {
   const at = new Map<string, number>();
   const pending = new Map<string, Array<readonly [code: string, rel: string]>>();
   const diffs = new Map<string, string[]>();
+  /** Whole cm status lines for a folder, for the ones `pending` can't say (a move). */
+  const status = new Map<string, string[]>();
   const server = { head: 7 };
   /** What Plastic has for a file (its full path): cm ls gives its MD5. */
   const kept = new Map<string, string>();
   const fake = fakeCm((args, cwd) => {
     const cs = at.get(cwd) ?? 7;
     if (args[0] === 'status' && args[1] === '--header') return `/main@${REP} (cs:${cs} - ${cs === server.head ? 'head' : `head:${server.head}`})\n`;
-    if (args[0] === 'status') return (pending.get(cwd) ?? []).map(([code, rel]) => `${code} ${path.join(cwd, rel)} False NO_MERGES`).join('\n');
+    if (args[0] === 'status') return [...(pending.get(cwd) ?? []).map(([code, rel]) => `${code} ${path.join(cwd, rel)} False NO_MERGES`), ...(status.get(cwd) ?? [])].join('\n');
     if (args[0] === 'workspace' && args[1] === 'create') {
       mkdirSync(path.join(args[3]!, '.plastic'), { recursive: true });
       at.set(args[3]!, server.head);
@@ -49,6 +51,8 @@ function plastic() {
     if (args[0] === 'diff') return (diffs.get(`${args[1]} ${args[2]}`) ?? []).join('\n');
     if (args[0] === 'update') at.set(cwd, server.head);
     if (args[0] === 'undo') pending.set(cwd, []);
+    // cm remove deletes the file and keeps the delete as a pending change.
+    if (args[0] === 'remove') for (const f of (fake.calls.at(-1)?.input ?? '').split('\n')) rmSync(f, { force: true });
     if (args[0] === 'checkin') {
       const sent = (fake.calls.at(-1)?.input ?? '').split('\n');
       pending.set(cwd, (pending.get(cwd) ?? []).filter(([, rel]) => !sent.includes(path.join(cwd, rel))));
@@ -57,7 +61,7 @@ function plastic() {
     }
     return '';
   });
-  return { ...fake, at, pending, diffs, server, kept };
+  return { ...fake, at, pending, diffs, status, server, kept };
 }
 
 async function project() {
@@ -119,6 +123,14 @@ describe('a Plastic task in pending changes mode', () => {
     await t.mgr.refresh();
     expect(t.live(ws.id).status).toMatchObject({ changed: 2, pendingMode: { waiting: 0, inMain: 2 } });
     expect(t.steps(ws.id)).toEqual(['checkin_pending', 'archive', 'delete']);
+
+    // The owner undoes one of them in the main folder: it waits in the task again, and Put in the Main Folder is back.
+    writeFileSync(path.join(t.root, 'Main.cs'), 'class Main {}\n');
+    t.pending.set(t.root, [['PR', 'Jump.cs']]);
+    await t.mgr.checkPlastic(t.id);
+    await t.mgr.refresh();
+    expect(t.live(ws.id).status).toMatchObject({ changed: 2, pendingMode: { waiting: 1, inMain: 1 } });
+    expect(t.steps(ws.id)[0]).toBe('land');
   });
 
   it('never writes over the owner’s own change: the landing is refused whole and names the file', async () => {
@@ -205,6 +217,23 @@ describe('a Plastic task in pending changes mode', () => {
     const second = await landPending(t.cm, { root: t.root, dir: ws.path, laid: first.ok ? first.laid : {} });
     expect(second).toEqual({ ok: true, written: 1, total: 0, laid: {} });
     expect(t.calls.some((c) => c.cwd === t.root && c.args[0] === 'undo' && c.input === path.join(t.root, 'Main.cs'))).toBe(true);
+  });
+
+  // Checked with cm 11 (B2-82): a file only deleted on disk ("LD") comes back with the next cm update to a newer
+  // changeset, so the delete was lost. A file removed through cm ("DE") stays removed.
+  it('removes a file the task deleted through cm, a move’s old path too, and only deletes a file Plastic never had', async () => {
+    const t = await project();
+    const ws = await t.task('Drop the enemy');
+    rmSync(path.join(ws.path, 'Enemy.cs'));
+    mkdirSync(path.join(ws.path, 'Core'));
+    renameSync(path.join(ws.path, 'Main.cs'), path.join(ws.path, 'Core', 'Main.cs'));
+    t.pending.set(ws.path, [['DE', 'Enemy.cs']]);
+    t.status.set(ws.path, [`CH+MV 100% ${path.join(ws.path, 'Main.cs')} ${path.join(ws.path, 'Core', 'Main.cs')} False NO_MERGES`]);
+    const landed = await landPending(t.cm, { root: t.root, dir: ws.path, laid: {} });
+    expect(landed).toMatchObject({ ok: true, laid: { 'Enemy.cs': 'gone', 'Main.cs': 'gone' } });
+    const removed = t.calls.filter((c) => c.cwd === t.root && c.args[0] === 'remove').flatMap((c) => (c.input ?? '').split('\n'));
+    expect(removed.sort()).toEqual([path.join(t.root, 'Enemy.cs'), path.join(t.root, 'Main.cs')].sort());
+    expect(existsSync(path.join(t.root, 'Core', 'Main.cs'))).toBe(true);
   });
 
   // Checked with cm 11: a file written back to its old content stays "CH" in cm status, and a new folder is a line of its own.

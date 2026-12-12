@@ -381,7 +381,8 @@ export type PendingFile = ChangedFile & { readonly from?: string };
 
 /**
  * What's not checked in, in a workspace. Lines are "CH <path> False NO_MERGES" (a move: "MV 100%
- * <from> <to> …"), paths absolute and with spaces: split on the known tail, never on spaces.
+ * <from> <to> …", and "CH+MV 100% …" when it also changed), paths absolute and with spaces: split on
+ * the known tail, never on spaces.
  */
 export async function pendingFiles(cm: CmRunner, dir: string): Promise<PendingFile[]> {
   // A code-only task's own cloak file is Beluga's, never the task's work.
@@ -398,8 +399,10 @@ async function statusFiles(cm: CmRunner, dir: string): Promise<PendingFile[]> {
     return rel ? slash(rel) : undefined;
   };
   for (const line of out.split(/\r?\n/)) {
-    const m = /^([A-Z]{2}) (.+) (?:True|False) .+$/.exec(line);
-    const state = m && STATE[m[1]!];
+    // A file can be two things at once ("CH+MV": changed and moved): a move wins, it says where the file came from.
+    const m = /^([A-Z]{2}(?:\+[A-Z]{2})*) (.+) (?:True|False) .+$/.exec(line);
+    const states = m ? m[1]!.split('+').map((code) => STATE[code]).filter((s) => s !== undefined) : [];
+    const state = states.includes('renamed') ? 'renamed' : states[0];
     if (!m || !state) continue;
     let abs = m[2]!;
     let from: string | undefined;
@@ -565,6 +568,9 @@ export async function checkinTask(cm: CmRunner, dir: string, message: string, le
 /** The most paths an agent names to check in at once in the main folder. */
 export const MAIN_CHECKIN_MAX = 50;
 
+/** cm 11's check-in from a folder that is behind its branch, when it won't bring the newer changesets by itself. */
+const MERGE_NEEDED = /A merge is needed from changeset/i;
+
 /**
  * Check in only the named paths (relative to the main folder; a folder takes what is pending under
  * it) on the main folder's branch: files a board wrote there, so a task made next starts from them
@@ -587,7 +593,14 @@ export async function checkinMainPaths(cm: CmRunner, root: string, paths: readon
   if (!pending.length) return { checkedIn: [] };
   const list = cmPaths(pending.map((f) => path.join(root, f)));
   // --dependencies: a new file's new folder goes in with it (cm refuses the file alone).
-  const out = await cm(root, ['checkin', ...list.args, '--all', '--private', '--dependencies', `-c=${comment}`], list.input);
+  const checkin = (): Promise<string> => cm(root, ['checkin', ...list.args, '--all', '--private', '--dependencies', `-c=${comment}`], list.input);
+  // The main folder is behind its branch and cm wants the newer changesets first: bring them, then check in. Never past a file changed on both sides.
+  const out = await checkin().catch(async (err: unknown) => {
+    if (!MERGE_NEEDED.test(errText(err))) throw err;
+    const up = await followBranch(cm, root);
+    if (up.kind !== 'updated') throw new Error(`The main folder needs the newer changesets of ${up.branch ?? 'its branch'} before this check-in. ${up.message}`);
+    return checkin();
+  });
   const at = checkedInAs(out);
   return { checkedIn: pending, ...(at !== undefined ? { changeset: at } : {}) };
 }
@@ -934,8 +947,11 @@ export async function followBranch(cm: CmRunner, root: string, into?: string): P
     // Files Plastic never had can't overlap; the rest only matter when the update brings them too.
     const mine = (await pendingFiles(cm, root)).filter((f) => f.state !== 'untracked');
     if (mine.length) {
+      // cm diff takes two changesets: a branch as the second one is read as a path ("was not found in the set of diffs").
+      const newest = await branchHead(cm, root, head.branch);
+      if (newest === undefined) return { kind: 'failed', branch: head.branch, message: `Couldn’t update from Plastic: it didn’t say what is new on ${head.branch}. Check that Plastic can be reached, then update again` };
       const incoming = new Set(
-        (await cm(root, ['diff', `cs:${head.changeset ?? 0}`, `br:${head.branch}`, '--format={path}'])).split(/\r?\n/).map((l) => l.trim().replace(/^"|"$/g, '').replace(/\\/g, '/').replace(/^\//, '')).filter(Boolean),
+        (await cm(root, ['diff', `cs:${head.changeset ?? 0}`, `cs:${newest}`, '--format={path}'])).split(/\r?\n/).map((l) => l.trim().replace(/^"|"$/g, '').replace(/\\/g, '/').replace(/^\//, '')).filter(Boolean),
       );
       const both = mine.filter((f) => incoming.has(f.path));
       if (both.length) return { kind: 'skipped', clash: true, branch: head.branch, message: `Plastic has newer versions of ${both.length === 1 ? 'a file' : `${both.length} files`} you changed here (${both.slice(0, 3).map((f) => f.path).join(', ')}${both.length > 3 ? '…' : ''}). Check in or undo ${both.length === 1 ? 'it' : 'them'} in Plastic, or let your agent handle it` };

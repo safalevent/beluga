@@ -804,3 +804,18 @@ describe('turns in the main folder (BLG-1068)', () => {
     expect(ctl.holdAsk(`ws:${first!.id}`, { go: () => undefined, drop: () => undefined })).toBe(true);
   });
 });
+
+describe('Check In… in pending changes mode', () => {
+  it('says why the work can’t be put in the main folder, and checks nothing in', async () => {
+    const m = ctl.manager as unknown as Record<string, unknown>;
+    const real = { find: m.find, land: m.land, checkInPending: m.checkInPending };
+    let checkedIn = false;
+    m.find = () => ({ id: 'w1', name: 'task', base: '/main', plasticTask: { pendingMode: { laid: {} } } });
+    m.land = async () => ({ ok: false, reason: 'dirty', files: ['ignore.conf'] });
+    m.checkInPending = async () => ((checkedIn = true), { checkedIn: [] });
+    expect(await ctl.checkInPending('w1', 'Ignore exports')).toBe(false);
+    expect(checkedIn).toBe(false);
+    expect(toasts.at(-1)).toContain('ignore.conf');
+    Object.assign(m, real);
+  });
+});

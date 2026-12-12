@@ -37,7 +37,7 @@ import { issueForWorkspace } from './board/model.js';
 import type { FoundConversation } from '../agent/runtime/claude/claude-sessions.js';
 import type { ShareService } from './shares.js';
 import { type LogItem, type Store, type WorkspaceTab, busyChannels, isRunning, mergedText, settleRun } from './store.js';
-import { Lander } from './land-on-base.js';
+import { Lander, landingWords } from './land-on-base.js';
 import type { LandResult } from '../workspaces/land.js';
 import { type Conversation, isImportedItem } from '../agent/transcript.js';
 import type { Intent } from './intents.js';
@@ -412,6 +412,7 @@ export class WorkspaceController {
         this.emit({ kind: 'merged', id });
       },
       turnEnded: (id) => void this.mergeSolved(id),
+      solvePlastic: (id) => this.solvePlastic(id, true),
     });
   }
 
@@ -2144,6 +2145,13 @@ export class WorkspaceController {
 
   /** Pending changes mode: check in, from the main folder, what this task put there (WorkspaceManager.checkInPending). → whether it was. */
   async checkInPending(id: string, comment: string): Promise<boolean> {
+    // What can't be put in the main folder says why in the landing's own words (the check-in would only say "put it there first").
+    const ws = this.deps.manager.find(id);
+    const put = ws?.plasticTask?.pendingMode && comment.trim() ? await this.act("Couldn't check in", () => this.deps.manager.land(id, comment)) : undefined;
+    if (put && !put.ok) {
+      const words = landingWords(put, ws?.base ?? 'main', true, true);
+      if (words) return (this.deps.toast(words.text, words.level), false);
+    }
     const out = await this.act("Couldn't check in", () => this.deps.manager.checkInPending(id, comment));
     if (!out) return false;
     await this.refresh();
@@ -2352,7 +2360,7 @@ export class WorkspaceController {
    * and writes the conflict markers (manager.bringParentIn); its agent resolves them and checks in,
    * and Beluga merges when that turn ends (mergeSolved).
    */
-  private async solvePlastic(id: string): Promise<string | undefined> {
+  private async solvePlastic(id: string, landsItself = false): Promise<string | undefined> {
     const ws = this.deps.manager.find(id);
     if (!ws?.branch) return 'It has no branch to merge.';
     // It checks in and rewrites files in the task's folder: never under a turn that's editing them.
@@ -2366,7 +2374,8 @@ export class WorkspaceController {
     if (!conflicts) return why ?? 'Couldn’t bring the changes in';
     this.deps.store.dispatch({ type: 'conflicts', id, files: [] });
     this.open(id);
-    this.mergeWhenSolved.add(id);
+    // Straight to main: its landing merges when the turn ends (land-on-base.ts), so no second merge is asked for.
+    if (!landsItself) this.mergeWhenSolved.add(id);
     this.deps.askClaude(plasticSolvePrompt({ branch: ws.branch, into: ws.base ?? 'main', conflicts }), `${WS_PREFIX}${id}`);
     return undefined;
   }

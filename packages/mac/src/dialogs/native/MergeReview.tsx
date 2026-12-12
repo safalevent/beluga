@@ -103,7 +103,7 @@ function Commits({ preview }: { preview: MergePreview }) {
   return (
     <section className={s.section} aria-label="What merges">
       <div className={s.summary}>
-        <strong>{plural(preview.commitCount, 'commit')}</strong>
+        <strong>{plural(preview.commitCount, preview.plastic ? 'changeset' : 'commit')}</strong>
         {preview.files ? (
           <>
             <span className={s.dot}>·</span>
@@ -167,7 +167,7 @@ function Body({ ws, close, children }: { ws: Workspace; close: () => void; child
             <span className={s.checkText}>{c.text}</span>
             {c.fix ? (
               <Button size="small" onClick={() => fix(c.fix!)}>
-                {c.fix === 'commit' ? 'Commit…' : 'Ask Your Agent…'}
+                {c.fix === 'commit' ? (preview.plastic ? 'Check In…' : 'Commit…') : 'Ask Your Agent…'}
               </Button>
             ) : null}
           </li>

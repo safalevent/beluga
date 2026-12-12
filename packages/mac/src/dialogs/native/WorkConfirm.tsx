@@ -33,6 +33,8 @@ export function wordsFor(state: AppState, ws: Workspace, action: AskedWork): Wor
   const branch = ws.branch ?? ws.name;
   const changed = ws.status?.changed ?? 0;
   const ahead = ws.status?.ahead ?? 0;
+  // A Plastic task checks in and merges on Plastic: no commit, nothing to push.
+  const plastic = !!ws.plasticTask;
   switch (action) {
     case 'review_claude':
       return {
@@ -48,13 +50,17 @@ export function wordsFor(state: AppState, ws: Workspace, action: AskedWork): Wor
       };
     case 'commit':
       return {
-        title: 'Commit all changes?',
-        message: (
+        title: plastic ? 'Check in all changes?' : 'Commit all changes?',
+        message: plastic ? (
+          <p>
+            Checks in {plural(changed, 'changed file')} on <strong>{branch}</strong> with the comment “Work from Beluga”.
+          </p>
+        ) : (
           <p>
             Commits {plural(changed, 'changed file')} on <strong>{branch}</strong> with the message “Work from Beluga”. Nothing is pushed.
           </p>
         ),
-        confirm: 'Commit',
+        confirm: plastic ? 'Check In' : 'Commit',
         icon: 'commit',
       };
     case 'merge':
@@ -62,7 +68,9 @@ export function wordsFor(state: AppState, ws: Workspace, action: AskedWork): Wor
         title: `Merge into ${project?.name ?? 'the project'}’s main folder?`,
         message: (
           <p>
-            Merges {plural(ahead, 'commit')} from <strong>{branch}</strong> into the main folder, so its files change. Nothing is pushed.
+            {plastic
+              ? <>Merges {plural(ahead, 'changeset')} from <strong>{branch}</strong> on Plastic, then updates the main folder, so its files change.</>
+              : <>Merges {plural(ahead, 'commit')} from <strong>{branch}</strong> into the main folder, so its files change. Nothing is pushed.</>}
           </p>
         ),
         confirm: 'Merge',
@@ -72,7 +80,11 @@ export function wordsFor(state: AppState, ws: Workspace, action: AskedWork): Wor
       const files = state.conflicts[ws.id]?.length ?? 0;
       return {
         title: 'Ask your agent to solve the conflict?',
-        message: <p>Your agent merges {branch} into the main folder, resolves the conflict{files ? ` in ${plural(files, 'file')}` : ''} keeping both sides’ intent, runs the tests and commits the merge.</p>,
+        message: plastic ? (
+          <p>Beluga brings the newest changes into {branch}. Your agent resolves the conflict{files ? ` in ${plural(files, 'file')}` : ''} keeping both sides’ intent, runs the tests and checks in. Then the merge follows.</p>
+        ) : (
+          <p>Your agent merges {branch} into the main folder, resolves the conflict{files ? ` in ${plural(files, 'file')}` : ''} keeping both sides’ intent, runs the tests and commits the merge.</p>
+        ),
         confirm: 'Solve Conflict',
         icon: 'merge',
       };

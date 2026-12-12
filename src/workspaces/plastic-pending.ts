@@ -226,13 +226,22 @@ export async function landPending(cm: CmRunner, o: { readonly root: string; read
     const list = cmPaths(undo);
     await cm(o.root, ['undo', ...list.args], list.input);
   }
+  // A file Plastic has is removed through cm: a file only deleted on disk comes back with the next `cm update`
+  // to a newer changeset, and the task's delete would be lost without a word.
+  const remove: string[] = [];
   for (const w of write) {
     const to = path.join(o.root, ...w.path.split('/'));
-    if (w.gone) rmSync(to, { recursive: true, force: true });
+    const state = mine.get(w.path)?.state;
+    if (w.gone && existsSync(to) && state !== 'untracked' && state !== 'added') remove.push(to);
+    else if (w.gone) rmSync(to, { recursive: true, force: true });
     else {
       mkdirSync(path.dirname(to), { recursive: true });
       copyFileSync(path.join(o.dir, ...w.path.split('/')), to);
     }
+  }
+  if (remove.length) {
+    const list = cmPaths(remove);
+    await cm(o.root, ['remove', ...list.args], list.input);
   }
   return { ok: true, written, total: Object.keys(next).length, laid: next };
 }
@@ -255,7 +264,8 @@ export async function pendingState(cm: CmRunner, o: { readonly root: string; rea
   const laid = Object.entries(o.laid);
   const waiting = work.filter((w) => {
     const want = now(o.dir, w);
-    return sig(o.root, w.path) !== want && o.laid[w.path] !== want;
+    // Put there before and no longer pending there (undone in the main folder): it waits again, never shown as in the main folder.
+    return sig(o.root, w.path) !== want && (o.laid[w.path] !== want || !mine.has(w.path));
   }).length;
   const inMain = laid.filter(([rel]) => mine.has(rel)).length;
   const checkedIn = work.length > 0 && waiting === 0 && work.every((w) => w.path in o.laid) && laid.every(([rel, was]) => !mine.has(rel) && sig(o.root, rel) === was);

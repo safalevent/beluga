@@ -203,6 +203,8 @@ export interface WorkspaceRecord {
     readonly points?: Readonly<Record<string, number>>;
     /** Its branch's changeset Beluga last merged: a rewind can't go back past it. */
     readonly merged?: number;
+    /** Files Beluga wrote conflict markers in (bringParentIn): nothing lands or merges while one still has them. */
+    readonly unsolved?: readonly string[];
     /** A friend's task's branch it started from (Run Here: your agent on their task finds it again). */
     readonly from?: string;
     /**

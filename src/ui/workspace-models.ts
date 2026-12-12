@@ -236,12 +236,12 @@ export function stateOf(state: AppState, ws: Workspace, frame: number, now = Dat
   const gap = ws.kind === 'worktree' ? notOnPr(state.prs[ws.id], ws) : undefined;
   if (gap) return { label: `${notOnPrLabel(gap)}${st?.changed ? ` · ${st.changed} uncommitted change${st.changed > 1 ? 's' : ''}` : ''}`, color: theme.info, icon: glyph.dot, tone: 'info' };
   // Work in progress, not a problem: quiet, like the branch pill (no warning dot on the row).
-  if (st?.changed) return { label: `${st.changed} uncommitted change${st.changed > 1 ? 's' : ''}`, color: theme.muted, icon: glyph.dot, tone: 'muted' };
+  if (st?.changed) return { label: `${st.changed} ${ws.plasticTask ? 'pending' : 'uncommitted'} change${st.changed > 1 ? 's' : ''}`, color: theme.muted, icon: glyph.dot, tone: 'muted' };
   if (ws.kind === 'worktree' && state.prs[ws.id]?.state === 'MERGED') return { label: 'Merged on GitHub', color: theme.ok, icon: glyph.dot, tone: 'ok' };
   // Continued after a merged PR (prDone): what's landed is that PR's work, so nothing new yet (not Merged again).
   if (ws.kind === 'worktree' && st?.landed && ws.prDone !== undefined && !state.prs[ws.id]) return { label: 'Up to date', color: theme.ok, icon: glyph.dot, tone: 'ok' };
   if (ws.kind === 'worktree' && st?.landed && state.prs[ws.id]?.state !== 'OPEN') return { label: 'Merged', color: theme.ok, icon: glyph.dot, tone: 'ok' };
-  if (ws.kind === 'worktree' && st?.ahead) return { label: `Ready to merge · ${st.ahead} commit${st.ahead > 1 ? 's' : ''}`, color: theme.info, icon: glyph.dot, tone: 'info' };
+  if (ws.kind === 'worktree' && st?.ahead) return { label: `Ready to merge · ${st.ahead} ${ws.plasticTask ? 'changeset' : 'commit'}${st.ahead > 1 ? 's' : ''}`, color: theme.info, icon: glyph.dot, tone: 'info' };
   return { label: ws.kind === 'main' ? 'Main folder' : 'Up to date', color: theme.ok, icon: glyph.dot, tone: 'ok' };
 }
 
@@ -511,7 +511,7 @@ function rowActions(state: AppState, p: Project, w: Workspace): Array<{ label: s
   const ahead = w.kind === 'worktree' ? (w.status?.ahead ?? 0) : 0;
   return [
     ...(conflict ? [{ label: 'Solve conflict', action: { type: 'ws', id: w.id, action: 'merge_claude' } as UiAction, hint: 'Ask your agent to resolve the merge conflict' }] : []),
-    ...(ahead > 0 && !(w.status?.changed ?? 0) && !conflict ? [{ label: 'Merge Locally', action: { type: 'ws', id: w.id, action: 'merge' } as UiAction, hint: `Merge ${w.branch} into ${p.name}'s main folder on this computer (nothing on GitHub)` }] : []),
+    ...(ahead > 0 && !(w.status?.changed ?? 0) && !conflict ? [w.plasticTask ? { label: 'Merge', action: { type: 'ws', id: w.id, action: 'merge' } as UiAction, hint: `Merge ${w.branch} into ${w.base ?? 'its branch'} on Plastic` } : { label: 'Merge Locally', action: { type: 'ws', id: w.id, action: 'merge' } as UiAction, hint: `Merge ${w.branch} into ${p.name}'s main folder on this computer (nothing on GitHub)` }] : []),
     ...(w.kind === 'worktree' && (ahead > 0 || pr) && !extraWhy(p, 'pr') ? [{ label: pr ? 'View PR' : 'Open PR', action: { type: 'ws', id: w.id, action: 'pr' } as UiAction, hint: pr ? describePr(pr) : 'Your agent opens a pull request with a short description' }] : []),
   ];
 }
@@ -636,7 +636,10 @@ export function workspaceButtons(state: AppState, ws: Workspace): WorkspaceButto
         ...(ws.askOnly ? [] : ([{ label: 'Review', action: 'review_claude', hint: 'Ask your agent to check everything: bugs, security, tests and quality' }] as WorkspaceButton[])),
         ...(ws.kind === 'worktree'
           ? ([
-              { label: 'Commit', action: 'commit', hint: changed ? `Commit ${changed} changed file(s)` : 'Nothing to commit', disabled: !changed },
+              // A Plastic task checks in: the same action, in Plastic's words.
+              ws.plasticTask
+                ? { label: 'Check In', action: 'commit', hint: changed ? `Check in ${changed} changed file(s)` : 'Nothing to check in', disabled: !changed }
+                : { label: 'Commit', action: 'commit', hint: changed ? `Commit ${changed} changed file(s)` : 'Nothing to commit', disabled: !changed },
               noPr
                 ? { label: 'PR', action: 'pr', hint: noPr, disabled: true }
                 : pr
@@ -644,6 +647,8 @@ export function workspaceButtons(state: AppState, ws: Workspace): WorkspaceButto
                 : { label: 'PR', action: 'pr', hint: ahead || changed ? 'Your agent pushes and opens a pull request with a short description' : 'Nothing to put in a pull request yet', disabled: !ahead && !changed },
               conflict
                 ? { label: 'Solve conflict', action: 'merge_claude', hint: 'Ask your agent to resolve the merge conflict and finish the merge', tone: 'error' }
+                : ws.plasticTask
+                ? { label: 'Merge', action: 'merge', hint: changed ? 'Check in your changes first' : ahead ? `Merge ${ahead} changeset(s) into ${ws.base ?? 'its branch'} on Plastic` : 'Nothing to merge yet', disabled: !ahead || changed > 0 }
                 : {
                     label: 'Merge Locally',
                     action: 'merge',

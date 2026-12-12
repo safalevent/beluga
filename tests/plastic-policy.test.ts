@@ -9,6 +9,7 @@ import { type AppState, initialState } from '../src/core/store.js';
 import { EXTRAS, type Extra, extraWhy, NEEDS_GITHUB } from '../src/shared/copy-choice.js';
 import { workspaceButtons } from '../src/ui/workspace-models.js';
 import type { Workspace } from '../src/workspaces/types.js';
+import { isReady } from '../packages/mac/src/views/project/home-model.js';
 
 describe('a Plastic sync run in a git-worktrees project', () => {
   const scope = { branch: 'main', upstream: 'Plastic /main', plastic: true, midOperation: () => false };
@@ -109,5 +110,18 @@ describe('extras on a project kept on Plastic (B2-101)', () => {
   it('the PR button stays, greyed, with the reason; a git project keeps it on', () => {
     expect(pr(plastic)).toMatchObject({ disabled: true, hint: NEEDS_GITHUB });
     expect(pr({ id: 'p', name: 'web' })?.disabled).toBeFalsy();
+  });
+});
+
+describe('a Plastic task, in Plastic’s words', () => {
+  const state = initialState('test', 'ask') as unknown as AppState;
+  const ws = (over: object): Workspace => ({ id: 'w', projectId: 'p', kind: 'worktree', name: 't', path: '/t', branch: '/main/t', plasticTask: {}, ...over }) as unknown as Workspace;
+  it('checks in where a git worktree commits, and a merged task is not counted as ready to merge', () => {
+    const commit = workspaceButtons({ ...state, projects: [{ id: 'p', name: 'game', plastic: { native: true }, workspaces: [] }] } as unknown as AppState, ws({ status: { changed: 2, ahead: 0, behind: 0 } })).find((b) => b.action === 'commit');
+    expect(commit?.label).toBe('Check In');
+    const plasticState = { ...state, projects: [{ id: 'p', name: 'game', plastic: { native: true }, workspaces: [] }] } as unknown as AppState;
+    expect(workspaceButtons(plasticState, ws({ status: { changed: 0, ahead: 1, behind: 0 } })).find((b) => b.action === 'merge')).toMatchObject({ label: 'Merge', disabled: false });
+    expect(isReady(state, ws({ status: { changed: 0, ahead: 2, behind: 0 } }))).toBe(true);
+    expect(isReady(state, ws({ status: { changed: 0, ahead: 2, behind: 0, landed: true } }))).toBe(false);
   });
 });
