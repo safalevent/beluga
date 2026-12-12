@@ -3,6 +3,7 @@ import { constants as fsConstants, promises as fs } from 'node:fs';
 import path from 'node:path';
 import { promisify } from 'node:util';
 import { SCRATCH_DIR, SHOWN_SCRATCH_DIRS } from '../shared/scratch-dir.js';
+import { inGit } from './git.js';
 
 /**
  * A workspace's scratch folder: where Claude keeps the screenshots, logs and intermediate output it
@@ -30,6 +31,7 @@ export interface ScratchFile {
 
 /** The repo's exclude file (a worktree shares its main checkout's), or undefined outside git. */
 async function excludeFile(dir: string): Promise<string | undefined> {
+  if (!inGit(dir)) return undefined;
   try {
     const { stdout } = await run('git', ['rev-parse', '--git-common-dir'], { cwd: dir, timeout: 5000 });
     return path.join(path.resolve(dir, stdout.trim()), 'info', 'exclude');

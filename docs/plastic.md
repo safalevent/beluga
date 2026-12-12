@@ -17,6 +17,7 @@ How Beluga works with a project shared on Plastic SCM instead of GitHub (updated
 - [Sharing](#sharing)
 - [External agents](#external-agents)
 - [Git worktrees (the opt-in)](#git-worktrees-the-opt-in)
+- [On a computer with no git](#on-a-computer-with-no-git)
 - [Limits](#limits)
 
 ## Which mode, and why
@@ -254,6 +255,21 @@ Git for a Plastic workspace is kept outside it, in Beluga's folder (`src/workspa
 
 > [!IMPORTANT]
 > The git opt-in does not bring back Turns in the main folder (a turn commits there, and the main folder has no git) or sending a task to a friend or another computer (git needs an origin remote there; Plastic mode sends tasks through the server, see [Sharing](#sharing)). Rewind, fork and plans do work with it.
+
+## On a computer with no git
+
+Plastic mode starts no `git` process for a Plastic project: adding it, tasks, status, check-ins, merges, conflicts, archive and restore, History, Stats, plans and sentinels all go through `cm` (`tests/plastic-no-git.test.ts` traps every start of git and fails if one happens). Beluga asks "is this folder in git?" (`inGit`, `src/workspaces/git.ts`) before it would run git, so a missing git never shows as an error.
+
+What still needs something from **Git for Windows** on a Windows computer:
+
+| What | Needs | When it is missing |
+|---|---|---|
+| A Claude Code agent's turn | Git Bash (its `bash.exe`): Claude Code runs its shell commands there | This is Claude Code's own requirement on Windows (not tested here with Git for Windows removed). Install Git for Windows, or set `CLAUDE_CODE_GIT_BASH_PATH` |
+| Ask Your Agent to Review, and line counts in Changes | A `diff.exe` on PATH: `cm patch` has no diff of its own | The review says "Plastic's cm needs a diff tool…" and writes no patch; counts show 0 |
+| A project's setup command, and a sentinel's script step | Git Bash | "Getting ready needs Git for Windows (its bash)", "Scripts need Git for Windows (its bash)" |
+| Tasks use › Git worktrees | git itself | "Git worktrees need git, and git isn't installed on this computer…"; the project stays on Plastic |
+
+The agent's own program may still ask git about a folder when a turn starts (Claude Code does). That fails quietly and changes nothing.
 
 ## Limits
 

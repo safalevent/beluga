@@ -203,6 +203,9 @@ interface StatusRound {
 }
 const newRound = (): StatusRound => ({ base: new Map(), main: new Map() });
 
+/** Tasks use › Git worktrees, on a computer with no git. */
+export const NO_GIT_FOR_WORKTREES = 'Git worktrees need git, and git isn’t installed on this computer. Install git, then choose Git worktrees again. Tasks keep using Plastic.';
+
 export const TASKS_AT_ONCE = 2;
 
 /** A base a caller asked for, when it names a Plastic branch ("/main/art"); a git one (the project's default) is no choice on Plastic. */
@@ -377,6 +380,8 @@ export class WorkspaceManager {
       // Archived ones count too (Restore would make a Plastic workspace again): said, or "0 active" on the project's page makes the refusal a riddle.
       const away = tasks.filter((w) => w.archived).length;
       if (tasks.length) throw new WorkspaceError(`Merge, then delete its Plastic task${tasks.length === 1 ? '' : 's'} first (${names(tasks)}${away ? `; ${away === tasks.length ? (away === 1 ? 'it is' : 'they are') : `${away} of them ${away === 1 ? 'is' : 'are'}`} in the Archive` : ''}): ${tasks.length === 1 ? 'it’s a Plastic workspace' : 'they’re Plastic workspaces'}, not git worktrees`);
+      // Asked before anything is made: with no git, the choice says so and the project stays as it is (B2-98).
+      if (!(await g.gitRuns())) throw new WorkspaceError(NO_GIT_FOR_WORKTREES);
       await this.setUpSideGit(root);
       this.plasticState.delete(root);
       return;

@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import { cp, mkdir, readFile, readdir, stat } from 'node:fs/promises';
 import path from 'node:path';
-import { gitEnv } from './git.js';
+import { gitEnv, inGit } from './git.js';
 import { type CmRunner, within } from './plastic.js';
 
 /**
@@ -24,8 +24,12 @@ const LS_OPTS = { encoding: 'utf8', timeout: 15_000, maxBuffer: 32 * 1024 * 1024
 const lsArgs = (args: readonly string[]): string[] => ['ls-files', '--others', '-z', ...args];
 const listedFiles = (out: string): string[] => out.split('\0').filter((f) => f && !f.endsWith('/'));
 
+/** A folder git knows (a checkout or a worktree). A Plastic folder isn't one: git is never started for it, so a computer without git runs no failing process (B2-98). */
+const isCheckout = inGit;
+
 /** Untracked files git lists in a checkout (none when it isn't one, or git can't say). */
 function untracked(root: string, args: readonly string[]): string[] {
+  if (!isCheckout(root)) return [];
   try {
     return listedFiles(execFileSync('git', lsArgs(args), { ...LS_OPTS, cwd: root, env: { ...process.env, ...gitEnv(root) }, stdio: ['ignore', 'pipe', 'ignore'] }));
   } catch {
@@ -35,6 +39,7 @@ function untracked(root: string, args: readonly string[]): string[] {
 
 /** The same, without holding up the daemon while git looks. */
 function untrackedAsync(root: string, args: readonly string[]): Promise<string[]> {
+  if (!isCheckout(root)) return Promise.resolve([]);
   return new Promise((resolve) => {
     const child = execFile('git', lsArgs(args), { ...LS_OPTS, cwd: root, env: { ...process.env, ...gitEnv(root) } }, (err, out) => resolve(err ? [] : listedFiles(out)));
     child.stdin?.end();

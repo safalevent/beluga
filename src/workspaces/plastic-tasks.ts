@@ -813,6 +813,9 @@ export function withoutBinaries(patch: string): string {
     .join('');
 }
 
+/** `cm patch` with no diff.exe on PATH (a Windows computer without Git for Windows). */
+export const NO_DIFF_TOOL = 'Plastic’s cm needs a diff tool to write a task’s changes as a patch, and found none. Install Git for Windows (it brings diff.exe), or put a diff.exe on PATH, then ask again.';
+
 /**
  * The task branch's own change (`cm patch --integration`: what merging it brings, like a pull
  * request's diff) written to REVIEW_PATCH in its folder, binaries left out. → the file, or
@@ -826,6 +829,8 @@ export async function writeTaskPatch(cm: CmRunner, dir: string, branch: string):
     if (err instanceof Error && err.message === CM_TOO_MUCH) return undefined;
     throw err;
   });
+  // cm has no diff of its own: with none on PATH it prints where to get one and exits 0. That is no patch to review (B2-98).
+  if (raw !== undefined && /^\s*Diff not found/i.test(raw)) throw new Error(NO_DIFF_TOOL);
   const text = raw === undefined ? undefined : withoutBinaries(raw);
   if (text === undefined || Buffer.byteLength(text) > PATCH_CAP) return (rmSync(file, { force: true }), { tooBig: true });
   mkdirSync(path.dirname(file), { recursive: true });
