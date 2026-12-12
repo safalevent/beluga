@@ -39,7 +39,7 @@ const sig = (root: string, rel: string): string => {
  * back to what Plastic has stays "CH" in `cm status` (cm 11 compares time and size, never content).
  * `cm ls` gives the MD5 Plastic keeps for each; one whose content has that hash is not a change.
  */
-async function changedFiles(cm: CmRunner, dir: string): Promise<PendingFile[]> {
+export async function changedFiles(cm: CmRunner, dir: string): Promise<PendingFile[]> {
   const files = await pendingFiles(cm, dir);
   const maybe = files.filter((f) => f.state === 'modified').map((f) => path.join(dir, ...f.path.split('/')));
   if (!maybe.length) return files;
@@ -258,8 +258,8 @@ export interface PendingState {
   readonly checkedIn: boolean;
 }
 
-export async function pendingState(cm: CmRunner, o: { readonly root: string; readonly dir: string; readonly laid: Laid; readonly came?: Laid | undefined }): Promise<PendingState> {
-  const [work, mainFiles] = await Promise.all([changedFiles(cm, o.dir).then((files) => workOf(o.dir, files).filter((w) => o.came?.[w.path] !== now(o.dir, w))), changedFiles(cm, o.root)]);
+export async function pendingState(cm: CmRunner, o: { readonly root: string; readonly dir: string; readonly laid: Laid; readonly came?: Laid | undefined; /** The main folder's pending files, read once for a round of tasks (mainChanged). */ readonly main?: Promise<PendingFile[]> | undefined }): Promise<PendingState> {
+  const [work, mainFiles] = await Promise.all([changedFiles(cm, o.dir).then((files) => workOf(o.dir, files).filter((w) => o.came?.[w.path] !== now(o.dir, w))), o.main ?? changedFiles(cm, o.root)]);
   const mine = new Set(mainFiles.map((f) => f.path));
   const laid = Object.entries(o.laid);
   const waiting = work.filter((w) => {

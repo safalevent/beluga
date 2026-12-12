@@ -239,6 +239,10 @@ export interface OwnPick {
   readonly effort?: Effort | 'auto';
 }
 
+/** A merge that met a conflict: the files, and the button that is there for it (B2-99: it named one that isn't). */
+export const mergeConflictWords = (files: readonly string[]): string =>
+  `Merge conflict in ${files.length === 1 ? files[0] : `${files.length} files (${files.slice(0, 3).join(', ')}${files.length > 3 ? ', …' : ''})`}. Click Resolve Conflicts… to let your agent solve it.`;
+
 export class WorkspaceController {
   private readonly worktreeListeners = new Set<(event: WorktreeEvent) => void>();
   private readonly goingListeners = new Set<(ws: Workspace) => void>();
@@ -2151,7 +2155,7 @@ export class WorkspaceController {
       this.deps.toast(`Not merged: your uncommitted changes in the main folder clash with this work (${result.files.slice(0, 3).join(', ')}). Your changes are as they were. Commit or stash them, then merge again.`, 'warn');
       return result;
     }
-    this.deps.toast(`Merge conflict in ${result.files.length} file(s). Click "Solve merge conflict" to let your agent handle it.`, 'warn');
+    this.deps.toast(mergeConflictWords(result.files), 'warn');
     return result;
   }
 

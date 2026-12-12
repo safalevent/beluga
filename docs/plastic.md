@@ -73,7 +73,7 @@ A Claude Code conversation from outside Beluga (`workspaces.importOutside`) come
 
 ### Renaming a task
 
-Renaming a task renames its branch too (`cm branch rename br:<task> <new last level>`, run in the task's own folder: cm 11 moves only the workspace it runs in to the new name, and a folder left on the old name fails its next check-in with "No checkout branch found"; the workspace follows the new name, and so does the board task it does, so a plan merges the branch by its new name), with `-2`, `-3`… when the name is taken. The branch keeps its name, and only the label changes, when any of these is true:
+Renaming a task renames its branch too (`cm branch rename br:<task> <new last level>`, run in the task's own folder: cm 11 moves only the workspace it runs in to the new name, and a folder left on the old name fails its next check-in with "No checkout branch found"; the workspace follows the new name, and so does the board task it does, so a plan merges the branch by its new name), with `-2`, `-3`… when the name is taken. The branch keeps its name, and only the label changes, when any of these is true: A rename and a landing of the same task run one after the other, so a task renamed while its turn ends still lands (its branch is read after the rename). Tasks started at the same moment each get a name and a folder of their own, and a round of status reads asks the server about the branch the tasks merge into once, and the main folder's pending files once.
 
 - Beluga didn't name the branch after the task, or a task was started under it.
 - The task was handed over, or continued on another computer.

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { branchState } from '../src/core/branch-state.js';
 import { type AppState, initialState } from '../src/core/store.js';
+import { mergeConflictWords } from '../src/core/workspace-controller.js';
 import { aheadWord, startsFrom, unsavedWord } from '../src/shared/copy-choice.js';
 import { planInto } from '../src/shared/plan-done.js';
 import { projectMenu } from '../src/ui/menus.js';
@@ -26,6 +27,16 @@ describe('the words a Plastic project shows (B2-107)', () => {
     task({ branch: undefined, plasticTask: { rep: 'r', baseCs: 1, pendingMode: { laid: {} } }, status: { changed: 2, ahead: 0, behind: 0, pendingMode: { waiting: 2, inMain: 0 } } }),
     task({ branch: undefined, plasticTask: { rep: 'r', baseCs: 1, pendingMode: { laid: {} } }, status: { changed: 2, ahead: 0, behind: 0, pendingMode: { waiting: 0, inMain: 2 } } }),
   ];
+
+  it('a merge conflict’s toast names the file and the button the task then shows (B2-99)', () => {
+    const ws = task({ status: { changed: 0, ahead: 1, behind: 1 } });
+    const branch = branchState({ ...stateWith(ws), conflicts: { w: ['scenes/main.tscn'] } } as AppState, ws);
+    const step = branch?.steps.find((s) => s.id === 'merge_claude');
+    expect(step).toBeDefined();
+    expect(mergeConflictWords(['scenes/main.tscn'])).toContain(step!.label);
+    expect(mergeConflictWords(['scenes/main.tscn'])).toContain('scenes/main.tscn');
+    expect(mergeConflictWords(['a', 'b', 'c', 'd'])).toMatch(/4 files \(a, b, c, …\)/);
+  });
 
   it('no label, hint or step of a task says a word of git', () => {
     const said: string[] = [];

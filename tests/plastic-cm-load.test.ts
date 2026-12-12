@@ -4,8 +4,9 @@ import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { FORK_UNREADABLE, unpackFork } from '../src/core/friend-share/fork.js';
 import { type CmRunner, cmRunner, dropReviewWorkspace, reviewIdOf, utf8ConsoleLine, inRealFolder } from '../src/workspaces/plastic.js';
-import { PENDING_CONFLICTS, PREVIEW_FILES, branchHead, checkinMainPaths, checkinTask, createTask, mapLimit, mergeTask, pendingFiles, rewindTask, taskFileDiff, taskMergePreview, weighArt } from '../src/workspaces/plastic-tasks.js';
+import { PENDING_CONFLICTS, PREVIEW_FILES, branchHead, checkinMainPaths, checkinTask, createTask, mapLimit, mergeTask, pendingFiles, rewindTask, taskFileDiff, taskMergePreview, taskStatus, weighArt, type BaseReads } from '../src/workspaces/plastic-tasks.js';
 import { TASKS_AT_ONCE } from '../src/workspaces/manager.js';
+import { changedFiles, pendingState } from '../src/workspaces/plastic-pending.js';
 import { fakeCm } from './fake-cm.js';
 import { waitFor } from './helpers.js';
 import { tarCommand } from '../src/shared/tar.js';
@@ -80,6 +81,31 @@ describe('load on cm', () => {
     await taskMergePreview(cm, { dir: '/p/t', branch: '/main/x', base: '/main', baseCs: 1, rep: REP, into: '/main', root: '/p/game', uncommitted: 0 });
     expect(new Set(cats.map((c) => /\/(f\d+)\.txt/.exec(c)![1])).size).toBe(PREVIEW_FILES);
     expect(most).toBe(3);
+  });
+
+  it('tasks of one round ask the branch they merge into once (B2-99)', async () => {
+    const asked: string[] = [];
+    const cm: CmRunner = async (_dir, args) => {
+      if (args[0] === 'find' && /branch='\/main'/.test(args[2]!)) return asked.push(args[2]!), '61\n70\n84\n';
+      return '';
+    };
+    const round: BaseReads = new Map();
+    const behind = [];
+    for (const baseCs of [60, 83, 70]) behind.push((await taskStatus(cm, { dir: path.join(os.tmpdir(), 'none'), branch: `/main/t${baseCs}`, base: '/main', baseCs }, round)).behind);
+    expect(behind).toEqual([3, 1, 1]);
+    expect(asked).toHaveLength(1);
+    // Without a round, each task asks for itself, as before.
+    await taskStatus(cm, { dir: path.join(os.tmpdir(), 'none'), branch: '/main/t', base: '/main', baseCs: 60 });
+    expect(asked).toHaveLength(2);
+  });
+
+  it('pending changes tasks of one round read the main folder once (B2-99)', async () => {
+    const root = path.join(os.tmpdir(), 'main-none');
+    const asked: string[] = [];
+    const cm: CmRunner = async (dir) => (asked.push(dir), '');
+    const main = changedFiles(cm, root);
+    for (const task of ['a', 'b', 'c']) await pendingState(cm, { root, dir: path.join(os.tmpdir(), task), laid: {}, main });
+    expect(asked.filter((d) => d === root)).toHaveLength(1);
   });
 
   it('Check asks two tasks at a time', async () => {

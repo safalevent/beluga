@@ -4,6 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterAll, afterEach, describe, expect, it, vi } from 'vitest';
 import { fakeCm } from './fake-cm.js';
+import { waitFor } from './helpers.js';
 
 /**
  * A Plastic project with no git (Plastic mode), from add to Done: each task a Plastic workspace on
@@ -424,6 +425,49 @@ describe('a Plastic-mode project (no git)', () => {
     for (const [n, ws] of [mine, theirs, parent].entries()) expect(await mgr.renameByUser(ws.id, 'Other')).toMatchObject({ name: n ? `other-${n + 1}` : 'other', branch: ws.branch, branchKept: 'plastic' });
     expect(renames().length).toBe(before);
     expect(ran).toEqual([]);
+  });
+
+  it('tasks started at the same moment with the same words each get a name and a folder of their own (B2-99)', async () => {
+    const { mgr, project } = await plasticProject(() => undefined);
+    const made = await Promise.all(['Same words', 'Same words', 'Same words', 'Same words'].map((name) => mgr.createWorktree(project().id, name)));
+    expect(new Set(made.map((w) => w.name)).size).toBe(4);
+    expect(new Set(made.map((w) => w.path)).size).toBe(4);
+    expect(new Set(made.map((w) => w.branch)).size).toBe(4);
+    // A start that failed gives its name back.
+    const one = await mgr.createWorktree(project().id, 'after');
+    expect(one.name).toBe('after');
+  });
+
+  it('a landing that meets a rename of the task’s branch waits for it, and merges the branch under its new name (B2-99)', async () => {
+    const renamed = '/main/beluga-better-name';
+    const { mgr, project, calls } = await plasticProject((args) => {
+      if (args[0] === 'find' && args[1] === 'changeset') return args[2]!.includes(`branch='${renamed}'`) ? '9\n' : '';
+      if (args[0] === 'diff' && args.includes('--integration')) return 'a.gd\n';
+      return undefined;
+    });
+    const ws = await mgr.createWorktree(project().id, 'first words');
+    let release = (): void => undefined;
+    const gate = new Promise<void>((done) => (release = done));
+    const cm = mgr.cm;
+    mgr.cm = async (dir, args, ...rest) => {
+      if (args[0] === 'branch' && args[1] === 'rename') await gate;
+      return cm(dir, args, ...rest);
+    };
+    const rename = mgr.renameByUser(ws.id, 'Better name');
+    await waitFor(() => calls.some((c) => c.args[0] === 'find' && c.args[1] === 'review'));
+    const land = mgr.land(ws.id, 'First words');
+    release();
+    expect(await rename).toMatchObject({ branch: renamed });
+    expect(await land).toMatchObject({ ok: true, landed: 1 });
+    expect(calls.filter((c) => c.args[0] === 'merge').every((c) => c.args[1] === `br:${renamed}`)).toBe(true);
+    expect(calls.some((c) => c.args[0] === 'merge')).toBe(true);
+  });
+
+  it('a plan’s branch asked for again by its own name is that branch, not a second one (B2-99)', async () => {
+    const { mgr, project, calls } = await plasticProject(() => undefined);
+    const first = await mgr.planBranchOnPlastic(project().id, 'plan/hud');
+    expect((await mgr.planBranchOnPlastic(project().id, first.branch)).branch).toBe(first.branch);
+    expect(new Set(calls.filter((c) => c.args[0] === 'branch' && c.args[1] === 'create').map((c) => c.args[2]))).toEqual(new Set([`br:${first.branch}`]));
   });
 
   it('Tasks use › Git worktrees is refused while a Plastic task is left, and says when it is in the Archive (B2-81)', async () => {

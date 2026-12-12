@@ -339,7 +339,8 @@ function statusOf(item: AgentItem): { label: string; tone: 'claude' | 'ok' | 'er
       return { label: 'Declined', tone: 'warn' };
     case 'interrupted':
       // Beluga stopped while it ran (quit, a crash): not a problem to flag, just where it was left.
-      return { label: 'Interrupted', tone: 'muted' };
+      // It says how to go on too: after a restart under load, several tasks show it at once (B2-99).
+      return { label: 'Interrupted when Beluga stopped: send a message to go on', tone: 'muted' };
     default:
       return { label: '', tone: 'claude' };
   }

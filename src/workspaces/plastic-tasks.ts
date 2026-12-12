@@ -444,13 +444,25 @@ export interface TaskRef {
   readonly rep: string;
 }
 
+/** One round of status reads over a project's tasks: what the branch they merge into has, asked once (B2-99). */
+export type BaseReads = Map<string, { readonly after: number; readonly ids: Promise<number[]> }>;
+
+/** Changesets on the task's base since it started. Tasks of one round share the read: the answer is the server's, the same for each. */
+function behindOf(cm: CmRunner, t: Omit<TaskRef, 'rep'>, round?: BaseReads): Promise<number[]> {
+  const had = round?.get(t.base);
+  if (had && had.after <= t.baseCs) return had.ids.then((ids) => ids.filter((id) => id > t.baseCs));
+  const ids = changesetsOn(cm, t.dir, t.base, t.baseCs);
+  round?.set(t.base, { after: t.baseCs, ids });
+  return ids;
+}
+
 /**
  * A task's numbers: changed (not checked in), ahead (changesets on its branch), behind (on the
  * branch it merges into, since it started), landed (it has changesets and nothing of them is left
  * to merge). Nothing is ever only local, so unpushed is always 0.
  */
-export async function taskStatus(cm: CmRunner, t: Omit<TaskRef, 'rep'>): Promise<Status> {
-  const [pending, mine, theirs] = await Promise.all([pendingFiles(cm, t.dir), changesetsOn(cm, t.dir, t.branch), changesetsOn(cm, t.dir, t.base, t.baseCs)]);
+export async function taskStatus(cm: CmRunner, t: Omit<TaskRef, 'rep'>, round?: BaseReads): Promise<Status> {
+  const [pending, mine, theirs] = await Promise.all([pendingFiles(cm, t.dir), changesetsOn(cm, t.dir, t.branch), behindOf(cm, t, round)]);
   const landed = mine.length > 0 && (await mergedUp(cm, t.dir, t.branch));
   return { branch: t.branch, changed: pending.length, ahead: mine.length, behind: theirs.length, ...(landed ? { landed: true as const } : {}) };
 }
