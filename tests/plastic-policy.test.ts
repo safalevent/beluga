@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { decideTool, denyReason, PLASTIC_TASK_REASON } from '../src/agent/policy.js';
+import { decideTool, denyReason, PLASTIC_DIFF_REASON, PLASTIC_TASK_REASON } from '../src/agent/policy.js';
 import { buildPlasticTaskAppend } from '../src/agent/prompt.js';
 import { isSyncMainCommand, PLASTIC_MAIN_REASON, syncProbes } from '../src/agent/sync-main.js';
 import { type AppState, initialState } from '../src/core/store.js';
@@ -75,10 +75,26 @@ describe('a Plastic task’s agent', () => {
     expect(bash('"C:\\Program Files\\PlasticSCM5\\client\\cm.exe" update')).toBe('deny');
     expect(bash('/opt/plasticscm5/client/cm update')).toBe('deny');
     expect(bash('c\\m update')).toBe('deny');
-    for (const ok of ['cm status', 'cm diff a.cs', 'cm add a.cs', 'cm find changeset', 'cm cat a.cs', 'cm ls']) expect(bash(ok)).not.toBe('deny');
+    for (const ok of ['cm status', 'cm diff cs:3 cs:4', 'cm add a.cs', 'cm find changeset', 'cm cat a.cs', 'cm ls']) expect(bash(ok)).not.toBe('deny');
     expect(denyReason('Bash', { command: 'cm update' }, ctx)).toBe(PLASTIC_TASK_REASON);
     expect(bash('cm checkin --all --private -c="update the docs"')).not.toBe('deny');
     expect(bash('cm update', { ...ctx, plasticTask: false })).not.toBe('deny');
+  });
+
+  it('never opens Plastic’s diff window: cm diff on a file is refused with the text ways, and the prompt says them (B2-106)', () => {
+    // A file, a revision, or nothing to compare: cm starts its diff tool and the turn would wait on it.
+    for (const window of ['cm diff ignore.conf', 'cm diff "scenes/main level.tscn"', 'cm diff rev:a.cs#cs:3 rev:a.cs#cs:4', 'cm diff cs:3 cs:4 a.cs', 'cm status && cm diff a.cs', '"C:\\Program Files\\PlasticSCM5\\client\\cm.exe" diff a.cs', 'cm diff']) {
+      expect(bash(window), window).toBe('deny');
+      expect(denyReason('Bash', { command: window }, ctx), window).toBe(PLASTIC_DIFF_REASON);
+      expect(bash(window, { ...ctx, plasticTask: 'pending' }), window).toBe('deny');
+    }
+    // Changesets, branches, labels and shelves print text.
+    for (const text of ['cm diff cs:3 cs:4', 'cm diff cs:3 cs:4 --format="{status} {path}"', 'cm diff br:/main/dev --repositorypaths', 'cm diff lb:v1 cs:4', 'cm diff sh:2', 'cm cat a.cs | diff - a.cs', 'cm cat a.cs#cs:3', 'echo x; cm diff br:/main']) expect(bash(text), text).not.toBe('deny');
+    // The refusal and the prompt give the same commands to use instead.
+    expect(PLASTIC_DIFF_REASON).toContain('cm cat <file> | diff - <file>');
+    for (const prompt of [buildPlasticTaskAppend({ branch: '/main/t', into: '/main' }), buildPlasticTaskAppend({ branch: '/main', into: '/main', pending: true })]) expect(prompt).toContain('cm cat <file> | diff - <file>');
+    // A git task is not Plastic's business.
+    expect(bash('cm diff a.cs', { ...ctx, plasticTask: false })).not.toBe('deny');
   });
 
   it('is told the truth about check-ins and sub-agents', () => {

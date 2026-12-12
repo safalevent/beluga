@@ -83,7 +83,7 @@ Renaming a task renames its branch too (`cm branch rename br:<task> <new last le
 
 ### Working, checking in, numbers
 
-- The agent checks in to the task's branch at the end of every turn that changed files (`cm checkin --all --private`). It may run `cm status`, `diff`, `add`, `mv`, `rm` and `find`; Beluga runs switch, update, merge and branch commands. It never runs git.
+- The agent checks in to the task's branch at the end of every turn that changed files (`cm checkin --all --private`). It may run `cm status`, `diff`, `add`, `mv`, `rm` and `find`; Beluga runs switch, update, merge and branch commands. `cm diff` is allowed only between changesets, branches, labels or shelves, which prints text. `cm diff <file>` opens Plastic's diff window and the turn would wait on it, so Beluga refuses it and names the text ways: `cm cat <file> | diff - <file>` and `cm cat <file>#cs:<n>` (`opensCmWindow` in `src/agent/policy.ts`). It never runs git.
 - The task's numbers come from cm: pending files (`cm status`), changesets on its branch (ahead), changesets on `P` since it started (behind). It counts as merged when its branch has changesets and `cm diff --integration` lists nothing, so a teammate's merge in Plastic shows here too. Check asks two tasks at a time (four cm calls each), and a branch's head is one `cm find changeset … order by changesetid desc limit 1`.
 - The Changes tab joins what is checked in (`cm diff br:<task>` with counts from `cm patch`) and what is pending.
 
