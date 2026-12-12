@@ -1,3 +1,4 @@
+import { shortBranch } from '@beluga/shared/branch-label.js';
 import * as Dialog from '@radix-ui/react-dialog';
 import * as Popover from '@radix-ui/react-popover';
 import { type ReactNode, useEffect, useState } from 'react';
@@ -151,7 +152,7 @@ function Body({ ws, close, children }: { ws: Workspace; close: () => void; child
     else void api.workspaces.askClaudeToMerge(ws.id);
   };
   const into = preview?.into ?? 'main';
-  const title = `Merge into ${into}`;
+  const title = `Merge into ${shortBranch(into)}`;
   const body = error ? (
     <p className={s.error}>Couldn’t look at this branch: {error}</p>
   ) : !preview || !review ? (

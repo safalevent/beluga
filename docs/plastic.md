@@ -134,6 +134,8 @@ A task can keep its work on this computer instead: nothing is checked in, no bra
 
 **Picking it.** The new task form's **Then** has three choices for a Plastic project: Its own branch, Straight to `P`, and **Pending changes** ("Put in your main folder as pending changes on `P` each time the agent finishes. Nothing is checked in until you check in"). Project Settings › General › **A task's work** sets the default for new tasks (`projects.setPendingChanges`, kept in your own settings). The default applies to a task started without a pick; it never applies to a plan's task, a task on a picked branch, or one that goes straight to `P`. Open tasks stay as they are.
 
+**How a branch is written.** A label names a Plastic branch by its own name with its slash: "Straight to /dev" and "Merge into /dev…" for `/main/dev`, never the full path and never a bare "main". The full path is in the text under the label or in its hover text, and in every cm call, the agent's prompt and the MCP replies. In a branch picker each row shows the short name with the full path under it, and two branches with the same own name show a parent too (`/a/fix`, `/b/fix`). The new task form asks Plastic for `P` when it opens, so its Then names the branch the task starts from at that moment, also right after the main folder switched branch.
+
 | Step | What happens |
 |---|---|
 | Making the task | A workspace of its own on `P` itself (`createTask` with `noBranch`): no `cm branch create`. The record has no `branch`, so rename, review, merge and delete can never reach `P`. Code only and instant copy work as for any task. |

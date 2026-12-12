@@ -1,3 +1,4 @@
+import { branchRows, shortBranch } from '@beluga/shared/branch-label.js';
 import { Select, type SelectEntry } from '../../components/Select.js';
 
 /** "" stands for Current branch: new tasks follow the main folder's branch. */
@@ -7,8 +8,8 @@ export const CURRENT = '';
 export function workedOnOptions(current: string | undefined, branches: readonly string[], value: string): SelectEntry<string>[] {
   const listed = value && !branches.includes(value) ? [value, ...branches] : branches;
   return [
-    { value: CURRENT, label: 'Current branch', description: current ? `The branch the main folder is on, now ${current}` : 'The branch the main folder is on', icon: 'branch' },
-    { section: 'Always this branch', options: listed.map((b) => ({ value: b, label: b })) },
+    { value: CURRENT, label: 'Current branch', description: current ? `The branch the main folder is on, now ${shortBranch(current)}` : 'The branch the main folder is on', icon: 'branch' },
+    { section: 'Always this branch', options: branchRows(listed) },
   ];
 }
 

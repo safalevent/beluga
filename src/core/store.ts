@@ -1,3 +1,4 @@
+import { shortBranch } from '../shared/branch-label.js';
 import type { AgentEventKind, AgentRef, ChatOrigin, FsEntry, MessageVia, PeerInfo } from '../protocol.js';
 import { agentName } from '../shared/agent-label.js';
 import { isExternalRequester } from './trust.js';
@@ -178,7 +179,7 @@ export interface MergedMark {
 }
 
 /** A merged divider's words, where it's drawn as plain text (the phone, a log). */
-export const mergedText = (m: MergedMark): string => `Above this line was merged into ${m.into}${m.number !== undefined ? ` in PR #${m.number}` : ''}.`;
+export const mergedText = (m: MergedMark): string => `Above this line was merged into ${shortBranch(m.into)}${m.number !== undefined ? ` in PR #${m.number}` : ''}.`;
 
 /**
  * An agent's plan, as it was answered (core/questions.ts): kept in the chat so you can read back

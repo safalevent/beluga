@@ -1,3 +1,4 @@
+import { shortBranch } from '../shared/branch-label.js';
 import type { LandResult } from '../workspaces/land.js';
 import type { Workspace } from '../workspaces/types.js';
 import { titleOfBranch } from '../workspaces/pr.js';
@@ -41,14 +42,14 @@ export function landingWords(result: LandResult, into: string, pendingMode = fal
   // A Plastic task in pending changes mode (workspaces/plastic-pending.ts): nothing is committed or checked in.
   if (pendingMode || (result.ok && result.pending)) {
     const again = `then ${PUT_IN_MAIN} again.`;
-    if (result.ok) return result.landed ? { text: `${result.landed} pending change${result.landed === 1 ? '' : 's'} in the main folder on ${into} · not checked in`, level: 'success' } : undefined;
+    if (result.ok) return result.landed ? { text: `${result.landed} pending change${result.landed === 1 ? '' : 's'} in the main folder on ${shortBranch(into)} · not checked in`, level: 'success' } : undefined;
     if (result.reason === 'wrong_branch') return { text: `Not put in the main folder: it is on ${result.current}, and this task works on ${into}. Switch the main folder to ${into} in Plastic, ${again}`, level: 'warn' };
     if (result.reason === 'moved' && result.newer === 'task') return { text: `Not put in the main folder: it is behind ${into} in ${some(result.files)}. Update the main folder from Plastic, ${again}`, level: 'warn' };
     if (result.reason === 'moved') return { text: `Not put in the main folder: ${some(result.files)} changed on ${into} since this task’s folder was updated, and this task changed ${result.files.length === 1 ? 'it' : 'them'} too. Update the task’s folder in the Plastic client (it merges them), ${again}`, level: 'warn' };
     return { text: `Not put in the main folder: it has other changes in ${some(result.files)}. Check them in or undo them in Plastic, ${again}`, level: 'warn' };
   }
   // A Plastic task lands on the server: nothing is committed in the main folder, and nothing waits to be pushed.
-  if (result.ok && plastic) return result.landed ? { text: `Checked in and merged into ${into} on Plastic`, level: 'success' } : undefined;
+  if (result.ok && plastic) return result.landed ? { text: `Checked in and merged into ${shortBranch(into)} on Plastic`, level: 'success' } : undefined;
   if (result.ok) return result.landed ? { text: `Committed to ${into} in the main folder · not pushed yet`, level: 'success' } : undefined;
   if (result.reason === 'moved') return undefined;
   if (result.reason === 'unsolved') return { text: `Not on ${into} yet: ${some(result.files)} still ${result.files.length === 1 ? 'has' : 'have'} conflict markers. It lands when they are solved and checked in.`, level: 'warn' };

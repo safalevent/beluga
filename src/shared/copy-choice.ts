@@ -1,3 +1,4 @@
+import { shortBranch } from './branch-label.js';
 import { formatBytes } from './format.js';
 import { type CopyChoice, type CopyKind, type CopyMode, type CopySource, type RepoWeight, TURNS_WHY } from './worktree-copy.js';
 
@@ -109,7 +110,7 @@ export function worthAsking(choice: Pick<CopyChoice, 'fullSeconds' | 'weight'>):
 export function addedLine(use: CopyKind, via?: 'plastic' | 'side_git' | 'folder_git', branch?: string): { readonly way: 'instant' | 'full' | 'lean'; readonly text: string } {
   const way = use === 'cached' ? 'instant' : use;
   if (via === 'folder_git') return { way, text: 'Tasks use this folder’s git. To use Plastic instead, open Project Settings.' };
-  const tasks = branch ? `${PLASTIC_TASKS}, from ${branch}` : PLASTIC_TASKS;
+  const tasks = branch ? `${PLASTIC_TASKS}, from ${shortBranch(branch)}` : PLASTIC_TASKS;
   if (via === 'plastic') return { way, text: way === 'lean' ? `${tasks}, code only: art files are left out, so Unity can’t open a task folder. Full copies: Project Settings.` : way === 'instant' ? `${tasks}, copied in seconds.` : `${tasks}.` };
   const text = { instant: 'Each task works in an instant copy. It takes seconds and almost no space.', full: 'Each task works in its own copy on a new branch.', lean: 'Each task works in a copy of the code. The big asset folders are left out.' }[way];
   return { way, text: via === 'side_git' ? `${text} The first add takes a while.` : text };

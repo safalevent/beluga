@@ -1,3 +1,4 @@
+import { shortBranch } from '../shared/branch-label.js';
 import { cnbRepoOf } from './cnb.js';
 import { azureRepoOf } from './azure.js';
 import { type LandResult, changedFiles, landOnto } from './land.js';
@@ -1053,7 +1054,7 @@ export class WorkspaceManager {
     const project = this.projects.find((p) => p.id === projectId && p.root);
     if (!project?.plastic) return;
     this.plasticState.set(project.root, state);
-    this.projects = this.projects.map((p) => (p === project ? { ...p, plastic: { ...state, toCheckIn: p.plastic!.toCheckIn, ...(p.plastic!.native ? { native: true as const } : {}), ...(p.plastic!.workedOn ? { workedOn: p.plastic!.workedOn } : {}), ...(p.plastic!.pendingChanges ? { pendingChanges: true as const } : {}) } } : p));
+    this.projects = this.projects.map((p) => (p === project ? { ...p, ...(p.plastic!.native && !p.plastic!.workedOn && state.branch ? { base: state.branch } : {}), plastic: { ...state, toCheckIn: p.plastic!.toCheckIn, ...(p.plastic!.native ? { native: true as const } : {}), ...(p.plastic!.workedOn ? { workedOn: p.plastic!.workedOn } : {}), ...(p.plastic!.pendingChanges ? { pendingChanges: true as const } : {}) } } : p));
   }
 
   /** Mark a project as fetching (or record how its last fetch went), shown right away. */
@@ -1325,7 +1326,10 @@ export class WorkspaceManager {
     const project = this.projects.find((p) => p.id === projectId);
     if (!project?.root) throw new WorkspaceError('Project not found');
     const all = project.plastic?.native ? await serverBranches(this.cm, project.root) : await g.listBranches(project.root);
-    return { base: project.base, branches: [project.base, ...all.filter((b) => b !== project.base)] };
+    // A Plastic project: the branch a task would start from now, asked fresh. The main folder may have
+    // switched since the project was read, and the draft must name where the work really goes (B2-110).
+    const base = project.plastic?.native ? await this.workedOn(project).catch(() => project.base) : project.base;
+    return { base, branches: [base, ...all.filter((x) => x !== base)] };
   }
 
   /** A folder for a new worktree that no live or archived workspace uses (adds -2, -3…). */
@@ -2873,7 +2877,7 @@ export class WorkspaceManager {
   /** Straight to main on or off for a worktree (see WorkspaceRecord.landOnBase). */
   setLandOnBase(id: string, on: boolean): void {
     const ws = this.require(id);
-    if (ws.plasticTask?.pendingMode) throw new WorkspaceError(`${NO_CHANGESETS}: it has no branch to merge. Start a new task for Straight to main`);
+    if (ws.plasticTask?.pendingMode) throw new WorkspaceError(`${NO_CHANGESETS}: it has no branch to merge. Start a new task for Straight to ${shortBranch(ws.base ?? '/main')}`);
     if (ws.kind !== 'worktree' || !ws.branch) throw new WorkspaceError('Only worktrees can go straight to main');
     this.patchRecord(id, { landOnBase: on || undefined });
   }

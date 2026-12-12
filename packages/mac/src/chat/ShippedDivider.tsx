@@ -1,3 +1,4 @@
+import { shortBranch } from '@beluga/shared/branch-label.js';
 import { memo } from 'react';
 import { Icon } from '../components/Icon.js';
 import { cx } from '../components/ui.js';
@@ -49,7 +50,7 @@ export const MergedDivider = memo(function MergedDivider({ item }: { item: Merge
         <span className={s.label}>
           <Icon name="merge" size={11} />
           <span>
-            Above was merged into {m.into}
+            Above was merged into <span title={m.into}>{shortBranch(m.into)}</span>
             {m.number !== undefined ? (
               <>
                 {' '}

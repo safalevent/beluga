@@ -1,3 +1,4 @@
+import { shortBranch } from '../shared/branch-label.js';
 import path from 'node:path';
 import type { Session } from '../core/session.js';
 import { reviewMerge } from '../workspaces/merge-review.js';
@@ -34,7 +35,7 @@ export function mergeCheckOf(p: MergePreview): MergeCheckView {
   const review = reviewMerge(plain);
   return {
     from: clip(p.from, 200),
-    into: clip(p.into, 200),
+    into: clip(shortBranch(p.into), 200),
     commits: p.commitCount,
     files: p.files,
     subjects: p.commits.slice(0, 5).map((c) => clip(plainLine(c.subject, 300), 300)),

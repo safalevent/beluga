@@ -1,3 +1,4 @@
+import { shortBranch } from '@beluga/shared/branch-label.js';
 import { NewLabelSheet } from '../../tasks/NewLabelSheet.js';
 import { ProjectContextSheet } from '../../tasks/ProjectContextSheet.js';
 import { PipelineSheet } from '../../tasks/PipelineSheet.js';
@@ -291,7 +292,7 @@ function CheckInPendingSheet({ wsId, into, close }: { wsId: string; into: string
   const [comment, setComment] = useState(name);
   return (
     <FormSheet
-      title={`Check In to ${into}`}
+      title={`Check In to ${shortBranch(into)}`}
       icon="commit"
       intro="Checks in the files this task put in your main folder, in one changeset. Your other pending changes stay pending."
       submitLabel="Check In"

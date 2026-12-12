@@ -1,3 +1,4 @@
+import { shortBranch } from '../shared/branch-label.js';
 import type { DomainState } from './store.js';
 import type { PrCheck, PullRequest } from './work-store.js';
 import type { ForkOf } from '../workspaces/github.js';
@@ -273,6 +274,8 @@ export function branchState(state: Pick<DomainState, 'projects' | 'gh' | 'prs' |
   if (ws.kind !== 'worktree' || ws.archived || ws.pending || !ws.branch) return undefined;
   const project = state.projects.find((p) => p.id === ws.projectId);
   const into = short(ws.base ?? project?.base ?? 'main');
+  // In a label: a Plastic branch by its own name ("/dev"); hints keep the full path (B2-110).
+  const name = shortBranch(into);
   const pr = state.prs[ws.id];
   const st = ws.status;
   const changed = st?.changed ?? 0;
@@ -334,11 +337,11 @@ export function branchState(state: Pick<DomainState, 'projects' | 'gh' | 'prs' |
     const push = pushMainStep(project?.sync, into, project?.plastic);
     if (!changed && !ahead) {
       if (push) return at('not_pushed', `${plural(push.count, 'commit')} not ${project && onPlastic(project) ? 'checked in' : 'pushed'}`, 'info', `Everything here is on ${into} in the main folder, and ${plural(push.count, 'commit')} on ${into} ${push.count === 1 ? 'isn’t' : 'aren’t'} on ${push.upstream} yet`, [push.step, archive, off]);
-      return at('clean', `On ${into}`, 'ok', `Everything here is on ${into} in the main folder: what your agent does next lands there too`, [archive, off]);
+      return at('clean', `On ${name}`, 'ok', `Everything here is on ${into} in the main folder: what your agent does next lands there too`, [archive, off]);
     }
     const what = [changed && plural(changed, 'change'), ahead && plural(ahead, 'commit')].filter(Boolean).join(' and ');
-    return at('unshipped', `Lands on ${into}`, 'info', `${what} land${changed + ahead === 1 ? 's' : ''} on ${into} in the main folder when your agent finishes`, [
-      { id: 'land', label: `Land on ${into} Now`, hint: `${changed ? 'Commits what’s left and puts' : 'Puts'} it on ${into} in the main folder (no PR, not pushed yet)` },
+    return at('unshipped', `Lands on ${name}`, 'info', `${what} land${changed + ahead === 1 ? 's' : ''} on ${into} in the main folder when your agent finishes`, [
+      { id: 'land', label: `Land on ${name} Now`, hint: `${changed ? 'Commits what’s left and puts' : 'Puts'} it on ${into} in the main folder (no PR, not pushed yet)` },
       push && push.step,
       off,
     ]);
@@ -394,7 +397,7 @@ export function branchState(state: Pick<DomainState, 'projects' | 'gh' | 'prs' |
       ]);
     }
     if (blocker === 'resolve_pr') {
-      return at('conflicts', `Conflicts with ${into}`, 'error', `${n} conflicts with ${into}, which moved on since: GitHub can’t merge it until they’re resolved`, [
+      return at('conflicts', `Conflicts with ${name}`, 'error', `${n} conflicts with ${into}, which moved on since: GitHub can’t merge it until they’re resolved`, [
         { id: 'resolve_pr', label: 'Resolve Conflicts…', hint: `Your agent merges the latest ${into} in here, resolves the conflicts and pushes`, claude: true },
         openPr,
       ]);
@@ -428,7 +431,7 @@ export function branchState(state: Pick<DomainState, 'projects' | 'gh' | 'prs' |
       ]);
     }
     if (pr.mergeState === 'behind') {
-      return at('behind', `Behind ${into}`, 'warn', `${n} needs the latest ${into} before it can merge`, [
+      return at('behind', `Behind ${name}`, 'warn', `${n} needs the latest ${into} before it can merge`, [
         { id: 'update_branch', label: 'Update Branch', hint: `GitHub merges the latest ${into} into ${ws.branch}` },
         { id: 'resolve_pr', label: 'Update with Your Agent…', hint: `Your agent merges ${into} in here, resolving anything in the way, and pushes`, claude: true },
         openPr,
@@ -462,7 +465,7 @@ export function branchState(state: Pick<DomainState, 'projects' | 'gh' | 'prs' |
   const ahead = st?.ahead ?? 0;
   const ship: BranchStep | false = !planned && (github
     ? { id: 'pr', label: 'Create PR', hint: `${changed ? 'Commits what’s left, pushes' : 'Pushes'} ${ws.branch} and opens a pull request into ${into}, titled from its commits` }
-    : { id: 'merge', label: `Merge into ${into}…`, hint: `Its commits become one commit on ${into} on ${THIS_COMPUTER}: shows what would merge and checks it first` });
+    : { id: 'merge', label: `Merge into ${name}…`, hint: `Its commits become one commit on ${into} on ${THIS_COMPUTER}: shows what would merge and checks it first` });
   // Create PR's other ways, under its chevron.
   const prWays: BranchStep[] =
     !planned && github
@@ -472,7 +475,7 @@ export function branchState(state: Pick<DomainState, 'projects' | 'gh' | 'prs' |
           { id: 'pr_draft', label: 'Create Draft PR', hint: `Like Create PR, as a draft: it can’t merge until it’s marked ready` },
           ...(project?.fork ? [{ id: 'pr_original' as const, label: `Create PR on ${originalName}`, hint: `Pushes ${ws.branch} to your fork and opens a pull request into ${originalName}’s ${project.fork.branch}, for its maintainers` }] : []),
           // No pull request: one merge, checked in the main folder first; Push main leads after it (BLG-1201, BLG-1234).
-          { id: 'merge', label: `Squash and Merge into ${into}…`, hint: `No pull request: its commits become one commit on ${into} in your main folder, checked first. Afterwards this button pushes ${into}` },
+          { id: 'merge', label: `Squash and Merge into ${name}…`, hint: `No pull request: its commits become one commit on ${into} in your main folder, checked first. Afterwards this button pushes ${into}` },
         ]
       : [];
   // The project's "When a plan is ready" (beluga.json planDone) picks the lead button; the other ways stay in its menu.
@@ -480,20 +483,20 @@ export function branchState(state: Pick<DomainState, 'projects' | 'gh' | 'prs' |
   const lead: BranchStep | false =
     !planned &&
     (done?.do === 'merge' && github
-      ? { id: 'merge', label: `Merge into ${into} Here…`, hint: `No pull request: shows what would merge into ${into} on ${THIS_COMPUTER} and checks it first` }
+      ? { id: 'merge', label: `Merge into ${name} Here…`, hint: `No pull request: shows what would merge into ${into} on ${THIS_COMPUTER} and checks it first` }
       : done?.do === 'status' && opts.task
         ? { id: 'finish', label: `Move Task to ${done.status === 'done' ? 'Done' : 'In Review'}`, hint: `Its task goes to ${done.status === 'done' ? 'Done' : 'In Review'} on the board (a synced tracker such as Jira follows); nothing is merged` }
         : done?.do === 'agent'
           ? { id: 'finish', label: 'Ask Your Agent to Finish…', hint: `Your agent does this project’s steps: ${clipped(done.prompt)}`, claude: true }
           : false);
   // The small-change path (core/land-on-base.ts), last in the menu: on from now, and what's here lands at once.
-  const landOn: BranchStep | false = !planned && { id: 'land_on', label: `Straight to ${into}`, hint: `Commits its work to ${into} in your main folder now and each time your agent finishes. No PR; you push when you’re ready` };
+  const landOn: BranchStep | false = !planned && { id: 'land_on', label: `Straight to ${name}`, hint: `Commits its work to ${into} in your main folder now and each time your agent finishes. No PR; you push when you’re ready` };
   // A Plastic-mode task (no git): Merge runs on the Plastic server, or its own branch goes to a Plastic
   // code review when its board says so. Its agent checks in every turn, so its changesets are what's "ahead".
   if (ws.plasticTask && !planned) {
-    const merge: BranchStep = { id: 'merge', label: `Merge into ${into}…`, hint: `Shows what would merge into ${into} on Plastic and checks it first` };
+    const merge: BranchStep = { id: 'merge', label: `Merge into ${name}…`, hint: `Shows what would merge into ${into} on Plastic and checks it first` };
     const checkIn: BranchStep | false = changed > 0 && { id: 'commit', label: 'Check In…', hint: `Your agent checks in the ${plural(changed, 'pending change')} to ${ws.branch} with a comment`, claude: true };
-    const land: BranchStep = { id: 'land_on', label: `Straight to ${into}`, hint: `Checks in its work and merges it into ${into} on Plastic now and each time your agent finishes` };
+    const land: BranchStep = { id: 'land_on', label: `Straight to ${name}`, hint: `Checks in its work and merges it into ${into} on Plastic now and each time your agent finishes` };
     const review = ws.plasticReview;
     if (!review) {
       const ask: BranchStep = { id: 'plastic_review', label: 'Request Plastic Review', hint: `Opens a Plastic code review on ${ws.branch}: every check-in there is in it, now and later` };

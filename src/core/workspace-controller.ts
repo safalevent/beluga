@@ -1,3 +1,4 @@
+import { shortBranch } from '../shared/branch-label.js';
 import { chatTitleFrom, imageLinksAsWords } from '../shared/attachment-links.js';
 import { namingFor } from '../shared/naming.js';
 import type { CopyKind } from '../shared/worktree-copy.js';
@@ -2191,7 +2192,7 @@ export class WorkspaceController {
     if (!done) return;
     const ws = this.deps.manager.find(id);
     const into = (ws && this.deps.manager.mergeTarget(ws)) ?? 'main';
-    this.deps.toast(on ? `Straight to ${into}: its work lands on ${into} in the main folder when its agent finishes` : 'Its work stays on its branch', 'success');
+    this.deps.toast(on ? (ws?.plasticTask ? `Straight to ${shortBranch(into)}: its work is checked in and merged into ${into} on Plastic when its agent finishes` : `Straight to ${into}: its work lands on ${into} in the main folder when its agent finishes`) : 'Its work stays on its branch', 'success');
     const working = this.deps.store.getState().log.some((l) => l.type === 'agent' && l.channel === `${WS_PREFIX}${id}` && isRunning(l.status));
     if (on && !working) void this.lander.land(id);
   }

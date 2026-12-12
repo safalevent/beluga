@@ -342,7 +342,7 @@ describe('a Plastic-mode project (no git)', () => {
     await mgr.refresh();
     expect(mgr.find(task.id)?.base).toBe('/main/dev');
     const sheet = reviewMerge(await mgr.mergePreview(task.id));
-    expect(sheet.confirm).toBe('Merge into /main/dev');
+    expect(sheet.confirm).toBe('Merge into /dev');
     expect(sheet.checks.find((c) => c.id === 'branch')?.text).toMatch(/\/main\/dev.*\/main\/release/);
 
     // Merge goes into the branch it began from; the main folder isn't on it, so it isn't updated.
@@ -357,6 +357,11 @@ describe('a Plastic-mode project (no git)', () => {
     // Current branch again: the main folder on a changeset refuses, as before.
     await mgr.setWorkedOn(project().id, null);
     await expect(mgr.createWorktree(project().id, 'Z')).rejects.toThrow(/Switch the main folder/);
+    // The main folder switched since the project was read: the draft's default is the branch a task would start from now (B2-110).
+    const onChangeset = header;
+    header = `/main/release@${REP} (cs:7 - head)\n`;
+    expect((await mgr.branches(project().id)).base).toBe('/main/release');
+    header = onChangeset;
 
     // A fixed branch gone from the server: a new task says so.
     await mgr.setWorkedOn(project().id, '/main/release');
