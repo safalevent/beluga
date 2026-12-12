@@ -4,6 +4,7 @@ import { existsSync, lstatSync, mkdtempSync, readdirSync, rmSync, writeFileSync 
 import os from 'node:os';
 import path from 'node:path';
 import { GIT_IN_ENGLISH, gitEnv } from './git.js';
+import { tarCommand } from '../shared/tar.js';
 
 /**
  * The git side of a smart archive (archive.ts): running git and tar, the checks that keep it
@@ -188,7 +189,7 @@ export async function snapshot(dir: string, message: string): Promise<Snapshot> 
  */
 let flavor: Promise<'bsd' | 'gnu'> | undefined;
 export function tarFlavor(): Promise<'bsd' | 'gnu'> {
-  flavor ??= run('tar', ['--version'], { cwd: os.tmpdir() }).then(
+  flavor ??= run(tarCommand(), ['--version'], { cwd: os.tmpdir() }).then(
     (v) => (/GNU tar/i.test(v) ? 'gnu' : 'bsd'),
     () => 'bsd',
   );
@@ -198,7 +199,7 @@ export function tarFlavor(): Promise<'bsd' | 'gnu'> {
 /** Unpack `file` into `dir`, keeping every file that's already there (both tars, the same way). */
 export async function unpackKeeping(file: string, dir: string): Promise<void> {
   const keep = (await tarFlavor()) === 'gnu' ? '--skip-old-files' : '-k';
-  await run('tar', ['-x', keep, '-p', '-f', file, '-C', dir], { cwd: dir, timeoutMs: TAR_TIMEOUT_MS });
+  await run(tarCommand(), ['-x', keep, '-p', '-f', file, '-C', dir], { cwd: dir, timeoutMs: TAR_TIMEOUT_MS });
 }
 
 /**
@@ -220,7 +221,7 @@ export async function pack(dir: string, rels: readonly string[], base: string): 
     const gnu = (await tarFlavor()) === 'gnu';
     const xz = `${base}.xz`;
     const gz = `${base}.gz`;
-    const create = (file: string, args: readonly string[], env?: Record<string, string>): Promise<string> => run('tar', ['-c', ...args, '-f', file, '-C', dir, '--null', '-T', list], { cwd: dir, timeoutMs: TAR_TIMEOUT_MS, ...(env ? { env } : {}) });
+    const create = (file: string, args: readonly string[], env?: Record<string, string>): Promise<string> => run(tarCommand(), ['-c', ...args, '-f', file, '-C', dir, '--null', '-T', list], { cwd: dir, timeoutMs: TAR_TIMEOUT_MS, ...(env ? { env } : {}) });
     let file = xz;
     try {
       // bsdtar takes xz's level as an option; GNU tar runs xz, which reads it from XZ_OPT.
@@ -230,7 +231,7 @@ export async function pack(dir: string, rels: readonly string[], base: string): 
       file = gz;
       await create(gz, ['-z']);
     }
-    const listed = new Set((await run('tar', ['-t', '-f', file], { cwd: dir, timeoutMs: TAR_TIMEOUT_MS })).split(/\r?\n/).map((l) => l.replace(/\/$/, '')));
+    const listed = new Set((await run(tarCommand(), ['-t', '-f', file], { cwd: dir, timeoutMs: TAR_TIMEOUT_MS })).split(/\r?\n/).map((l) => l.replace(/\/$/, '')));
     const missing = names.find((n) => !listed.has(n));
     if (missing) throw new ArchiveError(`Couldn’t pack ${missing}`);
     return file;

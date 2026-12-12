@@ -8,6 +8,7 @@ import { PENDING_CONFLICTS, PREVIEW_FILES, branchHead, checkinMainPaths, checkin
 import { TASKS_AT_ONCE } from '../src/workspaces/manager.js';
 import { fakeCm } from './fake-cm.js';
 import { waitFor } from './helpers.js';
+import { tarCommand } from '../src/shared/tar.js';
 
 /** Plastic tasks go easy on cm, read its output strictly, and keep a code-only task's art cloaked. */
 
@@ -241,7 +242,7 @@ describe('leftovers and older Beluga', () => {
     // A newer Beluga's pack: no commit, and a start this one doesn't know.
     writeFileSync(path.join(src, 'meta.json'), JSON.stringify({ v: 1, id: 'f1', name: 'x', branch: '/main/x', changed: 0, scratch: 0, perforce: { cl: 3 } }));
     const { execFileSync } = await import('node:child_process');
-    execFileSync('tar', ['-czf', path.join(base, 'fork.tgz'), '-C', src, 'meta.json']);
+    execFileSync(tarCommand(), ['-czf', path.join(base, 'fork.tgz'), '-C', src, 'meta.json']);
     await expect(unpackFork(readFileSync(path.join(base, 'fork.tgz')), path.join(base, 'out'))).rejects.toThrow(FORK_UNREADABLE);
   });
 });
