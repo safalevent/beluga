@@ -39,7 +39,8 @@ export async function freshHome(home: string): Promise<string[]> {
       cleaned.push(`stopped the demo daemon pid ${pid} an earlier run left (${name})`);
     } else if (existsSync(path.join(home, name))) cleaned.push(`removed a stale ${name}`);
   }
-  rmSync(home, { recursive: true, force: true });
+  // What a killed run left (its demo folders are in home/tmp). Windows may hold a folder for a moment after its daemon exits.
+  rmSync(home, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
   mkdirSync(home, { recursive: true });
   writeFileSync(path.join(home, MARK), 'A demo home for Beluga e2e runs: emptied at the start of each run.\n');
   return cleaned;
@@ -101,6 +102,9 @@ export async function startDemo({ home, claude, port, linkMs = 0 }: { home: stri
     env: {
       ...process.env,
       TMPDIR: `${tmp}/`,
+      // Windows reads these two, not TMPDIR: without them every demo folder went to the user's temp folder and stayed (B2-112).
+      TEMP: tmp,
+      TMP: tmp,
       // The daemon stops when its input ends; a parent that passes this setting on would stop it at once, so it is cleared.
       BELUGA_STOP_ON_INPUT_END: '',
       ...both({ HOME: home, CLAUDE_HOME: claude, GH: path.join(import.meta.dirname, 'fake-gh.mjs'), TAILSCALE: path.join(import.meta.dirname, 'fake-tailscale.mjs'), WEB_PORT: '0', FAKE_GH: path.join(home, 'fake-gh.json'), DEMO_PACE: process.env.E2E_DEMO_PACE ?? '0.3', ALLOW_ORIGINS: `http://localhost:${port}`, NETWORK: '', DEMO_LINK_MS: String(linkMs), EXTERNAL_PORT: '0' }),
