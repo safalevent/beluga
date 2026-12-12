@@ -271,7 +271,15 @@ export function mergeIntoMainPrompt(ctx: { branch: string; mainFolder: string; c
  * (Plastic recorded the merge) and wrote conflict markers in `conflicts`. The agent resolves them
  * and checks in on the task's branch; Merge then has nothing left to conflict on.
  */
-export function plasticSolvePrompt(ctx: { branch: string; into: string; conflicts: readonly string[] }): string {
+export function plasticSolvePrompt(ctx: { branch: string; into: string; conflicts: readonly string[]; pending?: boolean }): string {
+  // Pending changes mode: no branch and no check-in. The files stay pending, and Beluga puts them in the main folder.
+  if (ctx.pending)
+    return [
+      `Beluga updated this task's folder to the newest ${ctx.into} and kept your pending changes.`,
+      `Your changes and ${ctx.into} changed the same lines in: ${ctx.conflicts.join(', ')}. Each place is marked with <<<<<<< (this task), =======, >>>>>>> ${ctx.into}. Resolve each one keeping both sides' intent, remove every marker, and ask me with a question if one needs a decision only I can make. ${ASK_ITS_AGENT}`,
+      'Then run the tests. Check nothing in, and never run cm undo, cm switch or cm update, and never git.',
+      `Then end your turn: Beluga puts the work in the main folder as pending changes when it ends. If something is left unresolved, say what is left.`,
+    ].join('\n');
   return [
     `Beluga brought ${ctx.into} into this task's Plastic workspace (on ${ctx.branch}), so it can merge back cleanly.`,
     ctx.conflicts.length

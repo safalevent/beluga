@@ -37,7 +37,7 @@ import type { DeleteLoss, DeletePlan, MergeWait, Project, ProjectGroup, PullHead
 import { type ForkOf, ghHosts, originRepo } from './github.js';
 import { type PlasticPlace, changesetBranch } from './history-plastic.js';
 import { ALREADY_EXISTS, CM_MISSING, type CmRunner, type PlasticLine, type PlasticReview, isPlasticWorkspace, reviewBranchName, runCm, toCheckIn } from './plastic.js';
-import { ART_TYPES, type ArtWeight, CLOAK, downloadMs, followBranch, ON_CHANGESET, type TaskRef, branchHasReview, branchHead, renameTaskBranch, branchOnServer, mapLimit, branchWithSpace, serverBranches, bringIntoTask, checkinMainPaths, checkinTask, closeWorkspace, updateMainFolder, combineOnPlastic, createTask, type FolderCloner, headOf, type PlasticHead, ignoreScratch, layPending, mergeTask, openOnBranch, parentBranch, pendingFiles, plasticIdentity, putAwayTask, dropEmptyBranch, remakeBranch, StartGone, removeTask, reopenTask, repOfIdentity, repoGuid, reviewTask, rewindTask, shareableBranch, taskFileDiff, taskMergePreview, taskPoint, taskReview, taskStatus, userIgnoreConf, weighArt } from './plastic-tasks.js';
+import { ART_TYPES, type ArtWeight, CLOAK, diffPaths, downloadMs, followBranch, ON_CHANGESET, type TaskRef, branchHasReview, branchHead, renameTaskBranch, branchOnServer, mapLimit, branchWithSpace, serverBranches, bringIntoTask, bringIntoPendingTask, checkinMainPaths, checkinTask, closeWorkspace, updateMainFolder, combineOnPlastic, createTask, type FolderCloner, headOf, type PlasticHead, ignoreScratch, layPending, mergeTask, openOnBranch, parentBranch, pendingFiles, plasticIdentity, putAwayTask, dropEmptyBranch, remakeBranch, StartGone, removeTask, reopenTask, repOfIdentity, repoGuid, reviewTask, rewindTask, shareableBranch, taskFileDiff, taskMergePreview, taskPoint, taskReview, taskStatus, userIgnoreConf, weighArt } from './plastic-tasks.js';
 import { type MainPending, NO_CHANGESETS, bringPending, checkinLaid, landPending, ownChanges, pendingState, readMainPending, startAgain } from './plastic-pending.js';
 import { plasticPrefix } from '../shared/naming.js';
 import { repoKey, sameRepo } from '../shared/repo-key.js';
@@ -69,9 +69,11 @@ export const LEAVE_PREVIEW_MS = 8_000;
 /** How long Delete and Archive wait for what a worktree runs to stop before going on anyway. */
 export const CLOSE_LEFTOVERS_MS = 20_000;
 
+/** Letters with their marks taken off ("çatal ığdır" → "catal igdir"), so a name in another language keeps its letters in a slug. */
+export const plainLetters = (s: string): string => s.toLowerCase().normalize('NFKD').replace(/\p{M}/gu, '').replace(/ı/g, 'i');
+
 export const slug = (s: string): string =>
-  s
-    .toLowerCase()
+  plainLetters(s)
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-+|-+$/g, '')
     .slice(0, 40) || 'workspace';
@@ -195,6 +197,9 @@ export class WorkspaceError extends Error {}
  */
 /** Plastic tasks whose numbers are asked of cm at once (each one is four cm calls). */
 export const TASKS_AT_ONCE = 2;
+
+/** A base a caller asked for, when it names a Plastic branch ("/main/art"); a git one (the project's default) is no choice on Plastic. */
+const plasticBase = (base?: string): { base?: string } => (base?.startsWith('/') ? { base } : {});
 
 export class WorkspaceManager {
   private records: WorkspaceRecord[];
@@ -433,7 +438,7 @@ export class WorkspaceManager {
     const project = this.repoProject(projectId);
     if (!project.plastic?.native) throw new WorkspaceError(`${project.name}’s tasks aren’t Plastic workspaces`);
     if (branch !== null) {
-      if (!shareableBranch(branch)) throw new WorkspaceError(`Beluga can’t use Plastic branch ${branch}: its name has a space or a sign Beluga can’t read back. Rename it in Plastic, or pick another branch`);
+      if (!shareableBranch(branch)) throw new WorkspaceError(`${branchWithSpace(branch).replace(/ first$/, '')}, or pick another branch`);
       if (!(await branchOnServer(this.cm, project.root, branch))) throw new WorkspaceError(`Plastic has no branch ${branch}`);
     }
     const { workedOn: _old, ...rest } = this.config.scripts?.[project.root] ?? {};
@@ -1426,6 +1431,15 @@ export class WorkspaceManager {
     const source = this.require(id);
     if (source.plasticTask) return this.forkPlasticTask(source, name, opts);
     const project = this.projectOf(source);
+    // A chat (or the main folder's) in a Plastic project forks into a normal new Plastic task, with the conversation.
+    if (project.plastic?.native) {
+      const made = await this.createPlasticTask(project, name, { ...(opts.id ? { id: opts.id } : {}), ...(opts.copy ? { copy: opts.copy } : {}), ...plasticBase(opts.base === project.base ? undefined : opts.base) });
+      this.patchRecord(made.id, { forkedFrom: source.id, ...forkSessionOf(source, opts.session) });
+      if (opts.history) this.store.saveHistory(made.id, opts.history);
+      else if (existsSync(this.store.historyFile(source.id))) copyFileSync(this.store.historyFile(source.id), this.store.historyFile(made.id));
+      await this.refresh();
+      return this.require(made.id);
+    }
     const s = slug(name);
     const dir = this.freeDir(project, s);
     const newId = opts.id && !this.records.some((r) => r.id === opts.id) ? opts.id : freshId();
@@ -1531,6 +1545,21 @@ export class WorkspaceManager {
     const source = this.require(id);
     if (source.kind !== 'chat' || !source.projectRoot) throw new WorkspaceError('Only a chat in a project can become a worktree');
     const project = this.projectOf(source);
+    if (project.plastic?.native) {
+      // A Plastic task made the normal way; the chat's record then becomes it, so its id, history and session stay.
+      const made = await this.createPlasticTask(project, name, plasticBase(opts.base === project.base ? undefined : opts.base));
+      const { id: madeId, createdAt: _made, ...task } = this.records.find((r) => r.id === made.id)!;
+      this.records = this.records.filter((r) => r.id !== madeId);
+      this.patchRecord(id, task);
+      const status = this.taskStatuses.get(madeId);
+      if (status) this.taskStatuses.set(id, status);
+      this.taskStatuses.delete(madeId);
+      const left = this.envNotCopied.get(madeId);
+      if (left) this.envNotCopied.set(id, left);
+      this.envNotCopied.delete(madeId);
+      await this.refresh();
+      return { ws: this.require(id), was: source.path };
+    }
     const s = slug(name);
     const dir = this.freeDir(project, s);
     const from = opts.base ?? project.base;
@@ -2621,20 +2650,32 @@ export class WorkspaceManager {
     const prints = (dir: string, paths: readonly string[]): CarriedFile[] => paths.map((p) => ({ path: p, hash: fingerprint(dir, p) }));
 
     if (project.plastic?.native) {
-      if (source.kind !== 'main') throw new WorkspaceError('In a Plastic project, local changes come from the main folder only');
       // Pending changes mode (B2-55) starts with the main folder's pending changes by itself (bringPending): there is nothing to ask for.
       // `pendingMode`: asked for this task; unset, the project's default for new tasks (as createPlasticTask reads it).
       if (pendingMode ?? this.config.scripts?.[project.root]?.pendingChanges === true) throw new WorkspaceError('A task that keeps its work as pending changes in the main folder starts with the main folder’s pending changes already: leave localChanges out');
       const [head, on] = await Promise.all([headOf(this.cm, project.root), this.workedOn(project)]).catch((err: unknown) => {
         throw new WorkspaceError(`Couldn’t read the main folder: ${err instanceof Error ? err.message : String(err)}`);
       });
-      if (head.branch !== on) throw new WorkspaceError(`The main folder is on ${head.branch ?? 'a changeset'}, but tasks start from ${on}: its pending changes can’t come along`);
-      if (head.atHead === false) throw new WorkspaceError(`The main folder is behind ${on}: update it first, so its pending changes are laid over the same files`);
+      if (source.kind === 'main') {
+        if (head.branch !== on) throw new WorkspaceError(`The main folder is on ${head.branch ?? 'a changeset'}, but tasks start from ${on}: its pending changes can’t come along`);
+        if (head.atHead === false) throw new WorkspaceError(`The main folder is behind ${on}: update it first, so its pending changes are laid over the same files`);
+      }
       const all = (await pendingFiles(this.cm, source.path).catch((err: unknown) => {
-        throw new WorkspaceError(`Couldn’t read what is pending in the main folder: ${err instanceof Error ? err.message : String(err)}`);
+        throw new WorkspaceError(`Couldn’t read what is pending in ${from}: ${err instanceof Error ? err.message : String(err)}`);
       })).filter((f) => f.path !== CLOAK);
       const pending = all.filter((f) => carriable(f.path));
       const paths = [...new Set(pending.flatMap((f) => [f.path, ...(f.from && carriable(f.from) ? [f.from] : [])]))];
+      // From another task (B2-102): its files are whole files over its own changeset. One that differs
+      // between there and where the new task starts would bring, or undo, a change that isn't pending.
+      if (source.kind === 'worktree' && paths.length) {
+        const differ = await Promise.all([headOf(this.cm, source.path), branchHead(this.cm, project.root, on)])
+          .then(async ([at, start]) => (at.changeset === undefined || start === undefined || at.changeset === start ? [] : diffPaths(await this.cm(project.root, ['diff', `cs:${at.changeset}`, `cs:${start}`, '--format={path}']))))
+          .catch((err: unknown) => {
+            throw new WorkspaceError(`Couldn’t compare ${from} with ${on}: ${err instanceof Error ? err.message : String(err)}`);
+          });
+        const off = paths.filter((p) => differ.includes(p));
+        if (off.length) throw new WorkspaceError(`${off.slice(0, 3).join(', ')}${off.length > 3 ? ` and ${off.length - 3} more` : ''} ${off.length === 1 ? 'is' : 'are'} not the same in ${from} and on ${on}, so ${from}’s pending changes can’t be laid over ${on}: fork ${from} instead, or check its work in and merge it first`);
+      }
       try {
         checkCarrySize(source.path, paths);
       } catch (err) {
@@ -2800,7 +2841,11 @@ export class WorkspaceManager {
    */
   async land(id: string, message: string, task?: string): Promise<LandResult> {
     const ws = this.require(id);
-    if (ws.plasticTask?.pendingMode && !ws.archived) return this.landPendingTask(ws);
+    if (ws.plasticTask?.pendingMode && !ws.archived) {
+      // A file that still has the markers Beluga wrote is never put in the main folder.
+      const marked = this.stillMarked(ws);
+      return marked.length ? { ok: false, reason: 'unsolved', files: marked } : this.landPendingTask(this.require(id));
+    }
     if (ws.kind !== 'worktree' || !ws.branch || ws.archived) throw new WorkspaceError('Only worktrees can land on main');
     // A task holds the main folder (turns): it's on that task's branch, so nothing lands until it's back.
     if (ws.plasticTask) return this.landPlasticTask(ws, message, task);
@@ -3174,6 +3219,12 @@ export class WorkspaceManager {
     return marked;
   }
 
+  /** The main folder's pending files changed (a landing, a check-in): the other pending changes tasks' numbers are counted against it, so they are read again. */
+  private async rereadPending(root: string, except: string): Promise<void> {
+    const others = this.records.filter((r) => r.projectRoot === root && r.id !== except && r.plasticTask?.pendingMode && !r.archived);
+    await mapLimit(others, TASKS_AT_ONCE, (r) => this.readTaskStatus(r));
+  }
+
   /** Landings in a Plastic project's main folder, one at a time per project: two tasks never write there at once. */
   private readonly landings = new Map<string, Promise<unknown>>();
 
@@ -3193,6 +3244,7 @@ export class WorkspaceManager {
       // New work since a check-in: the task isn't done any more.
       this.patchRecord(ws.id, { plasticTask: { ...task, pendingMode: { laid: out.laid, ...(task.pendingMode.came ? { came: task.pendingMode.came } : {}), ...(task.pendingMode.checkedIn && !out.total ? { checkedIn: true as const } : {}) } } });
       await this.readTaskStatus(this.require(ws.id));
+      await this.rereadPending(ws.projectRoot, ws.id);
       await this.refresh();
       return { ok: true, landed: out.written, pending: true };
     };
@@ -3218,6 +3270,7 @@ export class WorkspaceManager {
     });
     await this.settlePending(id);
     this.setPlastic(ws.projectId, await this.askPlasticHead(ws.projectRoot));
+    await this.rereadPending(ws.projectRoot, id);
     await this.refresh();
     return out;
   }
@@ -3314,7 +3367,18 @@ export class WorkspaceManager {
    */
   async bringParentIn(id: string): Promise<readonly string[]> {
     const ws = this.require(id);
-    if (ws.plasticTask?.pendingMode) throw new WorkspaceError(`${NO_CHANGESETS}: update its folder in the Plastic client`);
+    if (ws.plasticTask?.pendingMode) {
+      // No branch of its own: its folder comes up to the worked-on branch, its pending work merged over it (nothing checked in).
+      const out = await bringIntoPendingTask(this.cm, { dir: ws.path, rep: ws.plasticTask.rep, name: ws.name }).catch((err: unknown) => {
+        throw new WorkspaceError(err instanceof Error ? err.message : String(err));
+      });
+      const { unsolved: _was, ...rest } = ws.plasticTask;
+      const task = { ...rest, ...(out.baseCs !== undefined ? { baseCs: out.baseCs } : {}), ...(out.conflicts.length ? { unsolved: out.conflicts } : {}) };
+      this.patchRecord(id, { plasticTask: task });
+      await this.readTaskStatus({ ...ws, plasticTask: task });
+      await this.refresh();
+      return out.conflicts;
+    }
     if (!ws.plasticTask || !ws.branch) throw new WorkspaceError('Only a Plastic task can bring its branch’s changes in');
     const into = ws.base ?? this.projectOf(ws).base;
     // shortcut: bringIntoTask undoes every pending change when it can't merge, so it never runs over carried files. Upgrade: set them aside (carriedPack) and lay them back.

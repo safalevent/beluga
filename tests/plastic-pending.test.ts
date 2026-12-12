@@ -174,6 +174,25 @@ describe('a Plastic task in pending changes mode', () => {
     expect(readFileSync(path.join(t.root, 'Main.cs'), 'utf8')).toContain('Land');
   });
 
+  it('a check-in from one task reads the other pending tasks again: their numbers are counted against the main folder (B2-102)', async () => {
+    const t = await project();
+    const a = await t.task('Jump higher');
+    const b = await t.task('Run faster');
+    t.agentWrites(a.path, 'Main.cs', 'class Main { void Jump() {} }\n');
+    t.agentWrites(b.path, 'Run.cs', 'class Run {}\n', 'PR');
+    await t.mgr.land(a.id, 'unused');
+    await t.mgr.land(b.id, 'unused');
+    t.pending.set(t.root, [['CH', 'Main.cs'], ['PR', 'Run.cs']]);
+    await t.mgr.checkPlastic(t.id);
+    await t.mgr.refresh();
+    expect(t.live(b.id).status).toMatchObject({ pendingMode: { waiting: 0, inMain: 1 } });
+    // The owner throws B's file away in the main folder, then checks A in: B waits again, with no check asked for.
+    rmSync(path.join(t.root, 'Run.cs'));
+    t.pending.set(t.root, [['CH', 'Main.cs']]);
+    await t.mgr.checkInPending(a.id, 'Jump higher');
+    expect(t.live(b.id).status).toMatchObject({ pendingMode: { waiting: 1, inMain: 0 } });
+  });
+
   it('is done once the owner checks its files in from Beluga, and its folder starts again from the newest changeset', async () => {
     const t = await project();
     const ws = await t.task('Jump higher');

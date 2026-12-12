@@ -88,7 +88,7 @@ Renaming a task renames its branch too (`cm branch rename br:<task> <new last le
 
 ### Pending changes that come along (B2-57)
 
-An external agent's `start_task` with `localChanges` starts the task with what is pending in the main folder (`prepareCarry` in `src/workspaces/manager.ts`, the rules in `src/workspaces/carried.ts`). No git is involved.
+An external agent's `start_task` with `localChanges` starts the task with what is pending in the main folder, or in another task with `from` (`prepareCarry` in `src/workspaces/manager.ts`, the rules in `src/workspaces/carried.ts`). No git is involved. Another task's pending files come along only while each of them is the same file where the new task starts (`cm diff` between the two changesets); else it is refused with the files named, and the answer says to fork that task.
 
 - The task is made as usual. The main folder's pending files are then copied over its workspace with `layPending`, as a fork does: new and changed files copied, a delete deleted, a move as "delete the old path, copy the new one". They are pending in the task. Nothing is checked in for them, and the main folder is not touched.
 - Never a secret (`isDenied`), `.beluga/`, the cloak file, or what Plastic ignores. The result lists the secrets it left behind.
@@ -179,7 +179,8 @@ A task can keep its work on this computer instead: nothing is checked in, no bra
 | Archive | Works once all its work is in the main folder; else refused with the count. The folder goes, the pending changes stay in the main folder |
 | Delete | Works. The folder goes; what is in the main folder stays. No branch is deleted |
 | Hand off, Continue on another computer, a friend's fork | Refused: "…checks nothing in, so Plastic has nothing to send: check its work in first" |
-| Merge, Request Plastic Review, Straight to `P` | Refused: there is no branch. Start a new task for those |
+| Merge, Request Plastic Review, Straight to `P` | Not offered: there is no branch. The task's menu has no Check In… by the agent and no Merge…; the branch control has **Put in the Main Folder** and **Check In…** in their place |
+| `P` moved on (the main folder is on a newer changeset than the task's folder) | Beluga updates the task's folder (`bringIntoPendingTask`: `cm undo` of the files both sides changed, `cm update`, then a text merge written back). With markers left, the agent is asked to solve them and checks nothing in; then the work goes in the main folder. A file that isn't text, or was moved or deleted in the task, is refused before anything changes |
 | Rename | Only the label changes |
 
 A code-only task works the same way: its folder has no art, the agent changes code, and only those files are copied. The cloak file is never copied.
@@ -265,7 +266,11 @@ Git for a Plastic workspace is kept outside it, in Beluga's folder (`src/workspa
 - A plan's final merge into `P` that conflicts is refused with the files named: bring `P` into the plan's branch in the Plastic client, then merge again.
 - A task built on several unfinished tasks takes all of them, even one already in another (each merge-to of that one brings nothing).
 - A friend who can't read the repository gets no copy: "Ask <owner> for access to <repository>". Sending them the code itself (a code-only pack) isn't built.
-- A branch name with a space (or a sign `cm status --header` can't be read back with) can't be handed off, continued or forked: rename it in Plastic first.
+- A branch name may have letters of any language, digits, `_`, `.`, `-` and single spaces (`/main/art pass`, `/main/sanat işi`). One with a quote, `@`, `#` or `:` is refused as the worked-on branch, and can't be handed off, continued or forked: those signs end a name in cm's queries and specs. Rename it in Plastic first.
+- On Windows, cm talks in the console's code page. Beluga runs it through `cmd` with `chcp 65001`, so file and branch names with letters outside ASCII are read and sent as they are (`utf8ConsoleLine` in `src/workspaces/plastic.ts`). `cm patch` names such a file in quotes with octal bytes; `patchFileOf` reads it back.
+- In a main folder reached through a junction or a symlink (what a move to a Dev Drive leaves behind), cm can't resolve `br:` names. Beluga runs such a call again from the real folder (`inRealFolder`).
+- A chat made a task (**Continue in New Worktree…**) keeps its conversation, so its agent still has the main folder's instructions (questions only). The first message there carries the task's own rules (check in, the cm commands allowed) after your text, unseen. After a compaction the agent may need to be told again.
+- A binary file changed in the task and on `P` can't be solved in Beluga: the conflict sheet says to merge in the Plastic client. A pending changes task can't be handed off to another computer, and Rewind Here leaves its files as they are.
 - A fork carries no ignored files (What Forks Bring lists none): only the pending files, Scratch and the conversation.
 - Env files deeper than three folders are copied into a task only when `.worktreeinclude` names them, and `.worktreeinclude` reads `*`, `**` and `?` only (no `!` lines).
 - Changeset numbers are sent as numbers: fine on one Unity Cloud repository, not across replicated servers.

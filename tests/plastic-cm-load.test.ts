@@ -3,7 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { FORK_UNREADABLE, unpackFork } from '../src/core/friend-share/fork.js';
-import { type CmRunner, cmRunner, dropReviewWorkspace, reviewIdOf } from '../src/workspaces/plastic.js';
+import { type CmRunner, cmRunner, dropReviewWorkspace, reviewIdOf, utf8ConsoleLine, inRealFolder } from '../src/workspaces/plastic.js';
 import { PENDING_CONFLICTS, PREVIEW_FILES, branchHead, checkinMainPaths, checkinTask, createTask, mapLimit, mergeTask, pendingFiles, rewindTask, taskFileDiff, taskMergePreview, weighArt } from '../src/workspaces/plastic-tasks.js';
 import { TASKS_AT_ONCE } from '../src/workspaces/manager.js';
 import { fakeCm } from './fake-cm.js';
@@ -267,5 +267,38 @@ describe('leftovers and older Beluga', () => {
     const { execFileSync } = await import('node:child_process');
     execFileSync(tarCommand(), ['-czf', path.join(base, 'fork.tgz'), '-C', src, 'meta.json']);
     await expect(unpackFork(readFileSync(path.join(base, 'fork.tgz')), path.join(base, 'out'))).rejects.toThrow(FORK_UNREADABLE);
+  });
+});
+
+describe('cm on a Windows console that is not UTF-8 (B2-102)', () => {
+  it('an argument with a line break goes to cm directly: cmd cannot carry one', () => {
+    expect(utf8ConsoleLine('cm', ['checkin', '-c=one\ntwo'])).toBeUndefined();
+    expect(utf8ConsoleLine('cm', ['status'])).toContain('chcp 65001');
+  });
+
+  it.runIf(process.platform === 'win32')('carries every argument as it is through the UTF-8 console: spaces, quotes, %, & and letters outside ASCII, and stdin too', async () => {
+    const args = ['hash#at@percent%.gd', 'a "q" b', 'ağaç şekli çöl.gd', '100%PATH%', 'x&y|z^w<v>', 'ends\\', '(paren) !bang; star* q?'];
+    const echo = "let i='';process.stdin.on('data',d=>i+=d).on('end',()=>process.stdout.write(JSON.stringify({a:process.argv.slice(1),i})))";
+    const out = JSON.parse(await cmRunner(process.execPath, ['-e', echo], true)(process.cwd(), args, 'yeni şey.gd\n'));
+    expect(out).toEqual({ a: args, i: 'yeni şey.gd\n' });
+  });
+});
+
+describe('cm in a folder reached through a junction (B2-102)', () => {
+  it('runs the call again from the real folder when cm says it is not inside a workspace, and only then', async () => {
+    const seen: string[] = [];
+    const cm = inRealFolder(
+      async (cwd, args) => {
+        seen.push(`${cwd} ${args[0]}`);
+        if (cwd === 'link' && args[0] === 'branch') throw new Error("Can't find repository for object 'br:/main/x'. The command has to either include a full object specification or be run inside a workspace.");
+        if (args[0] === 'checkin') throw new Error('A merge is needed');
+        return `ok in ${cwd}`;
+      },
+      (dir) => (dir === 'link' ? 'real' : dir),
+    );
+    expect(await cm('link', ['status'])).toBe('ok in link');
+    expect(await cm('link', ['branch', 'create', 'br:/main/x'])).toBe('ok in real');
+    await expect(cm('link', ['checkin'])).rejects.toThrow('A merge is needed');
+    expect(seen).toEqual(['link status', 'link branch', 'real branch', 'link checkin']);
   });
 });

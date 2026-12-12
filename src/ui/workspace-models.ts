@@ -665,7 +665,10 @@ export function workspaceButtons(state: AppState, ws: Workspace): WorkspaceButto
       ];
   // You choose which buttons show (Settings → Workspaces → Top bar buttons); hidden ones still work as /commands.
   // "Solve conflict" is never hidden: it's the way out of a conflict.
-  return all.filter((b) => b.action === 'merge_claude' || !state.prefs.hiddenButtons.includes(b.action));
+  // A pending changes task (Plastic) has no branch: its branch control has Put in the Main Folder and Check In…,
+  // and an agent check-in or a merge has nothing to work on (no dead button, B2-102).
+  const none = (b: WorkspaceButton): boolean => Boolean(ws.plasticTask?.pendingMode) && (b.action === 'commit' || b.action === 'merge');
+  return all.filter((b) => !none(b) && (b.action === 'merge_claude' || !state.prefs.hiddenButtons.includes(b.action)));
 }
 
 export function workspaceHeaderModel(state: AppState, ws: Workspace, width: number, frame = 0): Model {

@@ -121,6 +121,10 @@ describe('a Plastic task, in Plastic’s words', () => {
     expect(commit?.label).toBe('Check In');
     const plasticState = { ...state, projects: [{ id: 'p', name: 'game', plastic: { native: true }, workspaces: [] }] } as unknown as AppState;
     expect(workspaceButtons(plasticState, ws({ status: { changed: 0, ahead: 1, behind: 0 } })).find((b) => b.action === 'merge')).toMatchObject({ label: 'Merge', disabled: false });
+    // A pending changes task has no branch: no agent check-in and no merge, live or greyed (B2-102).
+    const pending = workspaceButtons(plasticState, ws({ branch: undefined, plasticTask: { pendingMode: { laid: {} } }, status: { changed: 2, ahead: 0, behind: 0 } })).map((b) => b.action);
+    expect(pending.filter((x) => x === 'commit' || x === 'merge')).toEqual([]);
+    expect(pending).toContain('fork');
     expect(isReady(state, ws({ status: { changed: 0, ahead: 2, behind: 0 } }))).toBe(true);
     expect(isReady(state, ws({ status: { changed: 0, ahead: 2, behind: 0, landed: true } }))).toBe(false);
   });

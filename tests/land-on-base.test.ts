@@ -336,6 +336,18 @@ describe('the lander', () => {
     expect(landingWords({ ok: true, landed: 1 }, '/main', false, true)?.text).not.toMatch(/push|Commit/i);
   });
 
+  it('a pending changes task that is behind in a file it changed is brought up to date by Beluga, once; a second refusal is said (B2-102)', async () => {
+    const behind: LandResult = { ok: false, reason: 'moved', files: ['player.gd'], newer: 'main' };
+    const t = setup([behind, behind], { ...worktree, name: 'speed', branch: undefined, base: '/main', plasticTask: { rep: 'game@example.com', pendingMode: { laid: {} } } } as unknown as Workspace);
+    await t.step([card('done')]);
+    expect(t.solved).toEqual(['w1']);
+    expect(t.said).toEqual([]);
+    await t.step([card('done'), card('started', 'r2')]);
+    await t.step([card('done'), card('done', 'r2')]);
+    expect(t.solved).toEqual(['w1']);
+    expect(t.said.at(-1)).toMatch(/player\.gd/);
+  });
+
   it('a worktree that isn’t Straight to main is left alone', async () => {
     const t = setup([], { ...worktree, landOnBase: undefined });
     await t.step([card('done')]);

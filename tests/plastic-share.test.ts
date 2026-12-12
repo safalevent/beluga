@@ -91,7 +91,8 @@ describe('the same Plastic project on another computer', () => {
     // A friend's Beluga reads it in a shared project's message, with the branch its main folder is on.
     const msg = { k: 'project', id: 'p1', name: 'game', role: 'contribute', worktrees: [], members: [], repo: ID, plastic: { base: '/main' } };
     expect(ShareMsg.safeParse(msg).success).toBe(true);
-    expect(ShareMsg.safeParse({ ...msg, plastic: { base: '/main/with space' } }).success).toBe(false);
+    expect(ShareMsg.safeParse({ ...msg, plastic: { base: "/main/with'quote" } }).success).toBe(false);
+    expect(ShareMsg.safeParse({ ...msg, plastic: { base: '/main/with space' } }).success).toBe(true);
   });
 });
 

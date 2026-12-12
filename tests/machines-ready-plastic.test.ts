@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { type ReadyDeps, Readying } from '../src/machines/ready.js';
 import { type ReadyRun, plasticTrouble, readyLine } from '../src/machines/ready-model.js';
 import { CM_MISSING } from '../src/workspaces/plastic.js';
+import { shareableBranch } from '../src/workspaces/plastic-tasks.js';
 import { type CmCall, fakeCm, verb } from './fake-cm.js';
 import { waitFor } from './helpers.js';
 
@@ -108,7 +109,10 @@ describe('Get Ready for a Plastic project', () => {
   });
 
   it('a branch name Beluga can’t read back is refused at once', () => {
-    expect(() => new Readying(computer().deps).start(ID, 'game', { branch: '/main/my branch' })).toThrow(/has a space/);
+    expect(() => new Readying(computer().deps).start(ID, 'game', { branch: "/main/my'branch" })).toThrow(/ends a name/);
+    // A space, and letters of any language, are fine (B2-102).
+    for (const ok of ['/main/my branch', '/main/sanat işi', '/main/beluga-x']) expect(shareableBranch(ok)).toBe(true);
+    for (const bad of ['/main/ lead', '/main/trail ', '/main/two  spaces', '/main/a@b', '/main/a#1', 'main']) expect(shareableBranch(bad)).toBe(false);
   });
 
   it('cm’s trouble in plain words', () => {

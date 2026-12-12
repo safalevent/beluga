@@ -12,6 +12,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { cleanPlanTitle, slugify } from '../agent/namer.js';
+import { buildCommitAppend } from '../agent/prompt.js';
 import { SESSION_RUNTIME_DEFAULT, carrySession, resumeFor } from '../agent/session-carry.js';
 import { sessionBefore } from '../agent/runtime/claude/session-rewind.js';
 import { promptRef, restoreSnapshot, snapshot, snapshotAt } from '../workspaces/snapshots.js';
@@ -1433,7 +1434,12 @@ export class WorkspaceController {
       const sessionId = this.deps.manager.find(source.id)?.sessionId;
       if (sessionId) carrySession(sessionId, made.was, ws.path);
       const prompt = opts.task || CONTINUE_PROMPT;
-      await this.startWhen(undefined, goesOn ? prompt : () => this.handedOff(fromName, channel, prompt), channel, !opts.repeat && (goesOn || prompt));
+      // A conversation that goes on keeps the instructions it began with (the main folder's: questions only, never
+      // commit), so the worktree's own rules go with this message, unseen: a Plastic task's check-in above all (B2-102).
+      const place = goesOn ? this.place(channel) : undefined;
+      const rules = place && !place.askOnly ? buildCommitAppend(place.openPr, place.landsOn, place.plastic, place.plasticTask, place.carried).trim() : '';
+      const first = rules ? `${prompt}\n\n<note>\nThis conversation is in a worktree of its own now, not in the main folder: you can change files here. These rules replace the main folder’s.\n${rules}\n</note>` : prompt;
+      await this.startWhen(undefined, goesOn ? first : () => this.handedOff(fromName, channel, prompt), channel, !opts.repeat && (rules ? prompt : goesOn || prompt));
     })();
     return ws;
   }
@@ -2362,7 +2368,8 @@ export class WorkspaceController {
    */
   private async solvePlastic(id: string, landsItself = false): Promise<string | undefined> {
     const ws = this.deps.manager.find(id);
-    if (!ws?.branch) return 'It has no branch to merge.';
+    const pending = Boolean(ws?.plasticTask?.pendingMode);
+    if (!ws || (!ws.branch && !pending)) return 'It has no branch to merge.';
     // It checks in and rewrites files in the task's folder: never under a turn that's editing them.
     if (this.working(id)) {
       const wait = `Wait for ${ws.name}’s agent to finish its turn, then solve the conflicts`;
@@ -2373,10 +2380,16 @@ export class WorkspaceController {
     const conflicts = await this.act('Couldn’t bring the changes in', () => this.deps.manager.bringParentIn(id), undefined, { failed: (w) => (why = w) });
     if (!conflicts) return why ?? 'Couldn’t bring the changes in';
     this.deps.store.dispatch({ type: 'conflicts', id, files: [] });
+    if (pending) {
+      // Nothing met: its work goes to the main folder now. Else its agent solves the markers, and the work goes there when that turn ends.
+      if (conflicts.length) (this.open(id), this.deps.askClaude(plasticSolvePrompt({ branch: ws.name, into: ws.base ?? 'main', conflicts, pending: true }), `${WS_PREFIX}${id}`));
+      else void this.lander.land(id);
+      return undefined;
+    }
     this.open(id);
     // Straight to main: its landing merges when the turn ends (land-on-base.ts), so no second merge is asked for.
     if (!landsItself) this.mergeWhenSolved.add(id);
-    this.deps.askClaude(plasticSolvePrompt({ branch: ws.branch, into: ws.base ?? 'main', conflicts }), `${WS_PREFIX}${id}`);
+    this.deps.askClaude(plasticSolvePrompt({ branch: ws.branch!, into: ws.base ?? 'main', conflicts }), `${WS_PREFIX}${id}`);
     return undefined;
   }
 

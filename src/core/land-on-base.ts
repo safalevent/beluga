@@ -137,7 +137,13 @@ export class Lander {
     const channel = `${WS}${ws.id}`;
     const words = landingWords(result, into, Boolean(ws.plasticTask?.pendingMode), Boolean(ws.plasticTask));
     // Pending changes mode: in the main folder, not checked in, so nothing merged and the task isn't done.
-    if (result.ok && result.pending) return void (words && this.deps.toast(words.text, words.level));
+    if (result.ok && result.pending) return void (this.askedToRebase.delete(ws.id), words && this.deps.toast(words.text, words.level));
+    // Pending changes mode, its folder behind the branch in a file it changed: Beluga updates the folder and merges the file (its agent solves what both changed), then puts the work in the main folder. Once per landing, so a second refusal is said.
+    if (!result.ok && result.reason === 'moved' && result.newer !== 'task' && ws.plasticTask?.pendingMode && this.deps.solvePlastic && !this.askedToRebase.has(ws.id)) {
+      this.askedToRebase.add(ws.id);
+      void this.deps.solvePlastic(ws.id);
+      return;
+    }
     if (result.ok) {
       this.askedToRebase.delete(ws.id);
       if (!result.landed) return;

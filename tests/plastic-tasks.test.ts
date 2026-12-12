@@ -2,7 +2,7 @@ import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statS
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { type FolderCloner, bringIntoTask, combineOnPlastic, createTask, followBranch, ignoreScratch, layPending, mergeTask, pendingFiles, putAwayTask, removeTask, rewindTask, serverBranches, taskMergePreview, taskReview, taskStatus, updateMainFolder } from '../src/workspaces/plastic-tasks.js';
+import { type FolderCloner, bringIntoTask, bringIntoPendingTask, combineOnPlastic, createTask, followBranch, ignoreScratch, layPending, mergeTask, patchCounts, pendingFiles, putAwayTask, removeTask, rewindTask, serverBranches, taskMergePreview, taskReview, taskStatus, updateMainFolder } from '../src/workspaces/plastic-tasks.js';
 import { plasticCopy, plasticPick, plasticWhy } from '../src/shared/copy-choice.js';
 import { toastsFailure } from '../src/ipc/client.js';
 import { fakeCm, verb } from './fake-cm.js';
@@ -293,6 +293,30 @@ describe('merging a task', () => {
     expect(calls.find((c) => c.args.includes('--merge'))!.args).toEqual(['merge', 'br:/main', '--merge', '--keepdestination', '--nointeractiveresolution']);
   });
 
+  it('a pending changes task comes up to its branch with its work kept: a file both changed is merged with markers, and nothing is checked in (B2-102)', async () => {
+    const dir = tmp();
+    writeFileSync(path.join(dir, 'm.txt'), 'l1\nTASK\nl3\n');
+    writeFileSync(path.join(dir, 'own.txt'), 'only here\n');
+    const { cm, calls } = fakeCm((args) => {
+      if (args[0] === 'status') return args.includes('--header') ? `/main@${REP} (cs:7 - head:9)\n` : `CH ${path.join(dir, 'm.txt')} False NO_MERGES\nCH ${path.join(dir, 'own.txt')} False NO_MERGES\n`;
+      if (args[0] === 'find') return '9\n';
+      if (args[0] === 'diff') return 'm.txt\nother.txt\n';
+      if (args[0] === 'cat') return args[1]!.includes('#cs:7@') ? 'l1\nl2\nl3\n' : 'l1\nMAIN\nl3\n';
+      return '';
+    });
+    const out = await bringIntoPendingTask(cm, { dir, rep: REP, name: 'jump' });
+    expect(out).toEqual({ conflicts: ['m.txt'], baseCs: 9 });
+    expect(readFileSync(path.join(dir, 'm.txt'), 'utf8')).toBe('l1\n<<<<<<< jump\nTASK\n=======\nMAIN\n>>>>>>> /main\nl3\n');
+    // Only the file both changed steps out for the update; nothing goes to the server.
+    expect(calls.map((c) => c.args[0]).filter((a) => ['undo', 'update', 'checkin', 'merge'].includes(a!))).toEqual(['undo', 'update']);
+    expect(calls.find((c) => c.args[0] === 'undo')!.input).toBe(path.join(dir, 'm.txt'));
+    // A file that isn't text is refused before anything changes.
+    writeFileSync(path.join(dir, 'm.txt'), 'PNG\0');
+    const before = calls.length;
+    await expect(bringIntoPendingTask(cm, { dir, rep: REP, name: 'jump' })).rejects.toThrow(/m\.txt .*can’t be merged as text/);
+    expect(calls.slice(before).some((c) => c.args[0] === 'undo' || c.args[0] === 'update')).toBe(false);
+  });
+
   it('a file that isn’t text, changed on both sides, stops it before anything changes', async () => {
     const dir = tmp();
     writeFileSync(path.join(dir, 'pic.png'), '\x89PNG\0');
@@ -501,5 +525,25 @@ describe('forking and rewinding a task', () => {
     expect(quiet.calls).toHaveLength(0);
     expect(await rewindTask(quiet.cm, { dir: '/p/t', branch: '/main/x', to: 8, merged: 8 })).toBeUndefined();
     expect(quiet.calls.some((c) => c.args[0] === 'changeset')).toBe(false);
+  });
+});
+
+describe('a cm patch with paths outside ASCII (B2-102)', () => {
+  it('counts the lines of a file cm names in quotes with octal bytes, and of one with a space', () => {
+    const patch = [
+      'diff -rauN --binary "a/assets/oyun dosyalar\\304\\261/yeni \\305\\237ey.gd" "b/assets/oyun dosyalar\\304\\261/yeni \\305\\237ey.gd"',
+      '--- "a/assets/oyun dosyalar\\304\\261/yeni \\305\\237ey.gd"\t2026-12-12',
+      '+++ "b/assets/oyun dosyalar\\304\\261/yeni \\305\\237ey.gd"\t2026-12-12',
+      '@@ -1,2 +1,3 @@',
+      ' extends Node',
+      '+# one',
+      'diff -rauN --binary a/odd names/a b.gd b/odd names/a b.gd',
+      '-gone',
+      '+here',
+    ].join('\n');
+    expect([...patchCounts(patch)]).toEqual([
+      ['assets/oyun dosyaları/yeni şey.gd', { added: 1, removed: 0 }],
+      ['odd names/a b.gd', { added: 1, removed: 1 }],
+    ]);
   });
 });

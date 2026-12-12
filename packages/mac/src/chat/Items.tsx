@@ -182,6 +182,8 @@ export const ChatRow = memo(function ChatRow({ item, continued, ends = true, min
   // Your own message in one of your conversations can be edited (BLG-385): rewound to, or forked from.
   const wsId = own && item.channel.startsWith('ws:') ? item.channel.slice(3) : undefined;
   const kind = useApp((st) => (wsId ? findWorkspace(st.projects, wsId)?.kind : undefined));
+  // A pending changes task (Plastic) has no changeset to go back to: the files stay.
+  const filesStay = useApp((st) => Boolean(wsId && findWorkspace(st.projects, wsId)?.plasticTask?.pendingMode));
   const editable = Boolean(wsId) && (kind === 'worktree' || kind === 'chat') && !steer && !item.via && !item.fromApp;
   const [editing, setEditing] = useState(false);
   // Emoji reactions (BLG-702): the button a hover shows, and the chips under the message.
@@ -198,7 +200,7 @@ export const ChatRow = memo(function ChatRow({ item, continued, ends = true, min
             {item.via ? <div className={s.sentBy} data-sent-by={item.via.id}>Sent by {item.via.name}</div> : null}
             {item.fromApp ? <div className={s.sentBy} data-sent-by-app={item.fromApp}>Sent by the {item.fromApp} app</div> : null}
             {editing && wsId ? (
-              <EditPrompt wsId={wsId} lineId={item.id} text={item.text} worktree={kind === 'worktree'} onClose={() => setEditing(false)} />
+              <EditPrompt wsId={wsId} lineId={item.id} text={item.text} worktree={kind === 'worktree'} filesStay={filesStay} onClose={() => setEditing(false)} />
             ) : text ? (
               <div className={s.bubbleRow}>
                 {editable ? (

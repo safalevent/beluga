@@ -81,11 +81,15 @@ export async function repoGuid(cm: CmRunner, dir: string, rep: string): Promise<
 export const repOfIdentity = (remote: string | undefined): string | undefined => (remote?.startsWith(IDENTITY) ? remote.slice(IDENTITY.length) || undefined : undefined);
 
 /**
- * A Plastic branch name that can travel to another computer: "/main/beluga-x". cm takes names with
- * spaces, but `cm status --header` can't be read back for them.
+ * A Plastic branch name Beluga can use and send to another computer: "/main/beluga-x", "/main/art
+ * pass", "/main/sanat işi". Letters of any language, digits, `_`, `.`, `-`, and single spaces inside
+ * a part. A quote, `@`, `#` or `:` is refused: the name goes into cm's queries and specs
+ * (`where branch='…'`, `br:…@rep`), where those end it.
  */
-export const shareableBranch = (name: string): boolean => /^\/[\p{L}\p{N}_.-]+(?:\/[\p{L}\p{N}_.-]+)*$/u.test(name) && !name.includes('..') && name.length <= 250;
-export const branchWithSpace = (name: string): string => `Plastic branch ${name} can’t go to another computer: its name has a space or a sign Beluga can’t read back. Rename it in Plastic first`;
+const BRANCH_PART = String.raw`[\p{L}\p{N}_.-]+(?: [\p{L}\p{N}_.-]+)*`;
+const BRANCH_NAME = new RegExp(String.raw`^\/${BRANCH_PART}(?:\/${BRANCH_PART})*$`, 'u');
+export const shareableBranch = (name: string): boolean => BRANCH_NAME.test(name) && !name.includes('..') && name.length <= 250;
+export const branchWithSpace = (name: string): string => `Beluga can’t use Plastic branch ${name}: its name has a sign that ends a name in Plastic’s commands (a quote, @, # or :). Rename it in Plastic first`;
 
 /** The branch a Plastic branch was made under ("/main/beluga-x" → "/main"); undefined for a top-level one. */
 export const parentBranch = (branch: string): string | undefined => {
@@ -469,15 +473,35 @@ async function carriesCloak(cm: CmRunner, dir: string, branch: string): Promise<
   return out.split(/\r?\n/).some((l) => l.trim().replace(/^"|"$/g, '').replace(/\\/g, '/').replace(/^\//, '') === CLOAK);
 }
 
+/**
+ * The file a `cm patch` part is about, from its "diff -rauN --binary a/x b/x" line. A path with a
+ * letter outside ASCII comes quoted, its bytes as octal ("a/yeni \305\237ey.gd"): read back as UTF-8.
+ */
+export function patchFileOf(line: string): string | undefined {
+  const head = /^diff -\S* (?:--binary )?(?:"a\/(?:[^"\\]|\\.)+"|a\/.+?) (?:"b\/((?:[^"\\]|\\.)+)"|b\/(.+))$/.exec(line);
+  if (!head) return undefined;
+  if (head[1] === undefined) return head[2];
+  const bytes: number[] = [];
+  for (let i = 0; i < head[1].length; i++) {
+    const octal = /^\\([0-7]{3})/.exec(head[1].slice(i));
+    if (octal) {
+      bytes.push(Number.parseInt(octal[1]!, 8));
+      i += 3;
+    } else if (head[1][i] === '\\' && i + 1 < head[1].length) bytes.push(...Buffer.from(head[1][++i] === 't' ? '\t' : head[1][i]!, 'utf8'));
+    else bytes.push(...Buffer.from(head[1][i]!, 'utf8'));
+  }
+  return Buffer.from(bytes).toString('utf8');
+}
+
 /** Per file of `cm patch`'s git-style diff: lines added and removed. */
 export function patchCounts(patch: string): Map<string, { added: number; removed: number }> {
   const counts = new Map<string, { added: number; removed: number }>();
   let at: { added: number; removed: number } | undefined;
   for (const line of patch.split(/\r?\n/)) {
-    const head = /^diff -\S* (?:--binary )?a\/(.+) b\/(.+)$/.exec(line);
-    if (head) {
+    const file = patchFileOf(line);
+    if (file !== undefined) {
       at = { added: 0, removed: 0 };
-      counts.set(head[2]!, at);
+      counts.set(file, at);
     } else if (at && line.startsWith('+') && !line.startsWith('+++ ')) at.added++;
     else if (at && line.startsWith('-') && !line.startsWith('--- ')) at.removed++;
   }
@@ -870,6 +894,60 @@ export async function bringIntoTask(cm: CmRunner, t: Pick<TaskRef, 'dir' | 'bran
   const head = await branchHead(cm, t.dir, t.from).catch(() => undefined);
   const baseCs = bothChanged(out).reduce((top, b) => Math.max(top, b.src), head ?? -1);
   return { conflicts, ...(baseCs >= 0 ? { baseCs } : {}) };
+}
+
+/** The paths `cm diff cs:a cs:b --format={path}` lists, as the workspace names them ("assets/a b.png"). */
+export const diffPaths = (out: string): string[] => out.split(/\r?\n/).map((l) => l.trim().replace(/^"|"$/g, '').replace(/\\/g, '/').replace(/^\//, '')).filter(Boolean);
+
+/**
+ * A pending changes task's folder up to its branch's newest changeset, its pending work kept: a
+ * file changed here and on the branch is merged as text, with Beluga's markers where both changed
+ * the same lines (the task's side first). Nothing is checked in. A file that isn't text, or that
+ * was moved or deleted here, is refused before anything changes. → the files with markers, and
+ * the changeset the folder is on now.
+ */
+export async function bringIntoPendingTask(cm: CmRunner, t: { readonly dir: string; readonly rep: string; readonly name: string }): Promise<{ readonly conflicts: readonly string[]; readonly baseCs?: number }> {
+  const head = await headOf(cm, t.dir);
+  if (!head.branch || head.changeset === undefined) throw new Error(`${t.name}’s folder is on a changeset, not a branch: switch it to its branch in the Plastic client`);
+  const newest = await branchHead(cm, t.dir, head.branch);
+  if (newest === undefined || newest <= head.changeset) return { conflicts: [], baseCs: head.changeset };
+  const mine = (await pendingFiles(cm, t.dir)).filter((f) => f.state !== 'untracked');
+  const incoming = new Set(diffPaths(await cm(t.dir, ['diff', `cs:${head.changeset}`, `cs:${newest}`, '--format={path}'])));
+  const both = mine.filter((f) => incoming.has(f.path) || (f.from !== undefined && incoming.has(f.from)));
+  const names = (files: readonly string[]): string => `${files.slice(0, 3).join(', ')}${files.length > 3 ? ` and ${files.length - 3} more` : ''}`;
+  const odd = both.filter((f) => f.state !== 'modified').map((f) => f.path);
+  if (odd.length) throw new Error(`${names(odd)} changed on ${head.branch} and ${odd.length === 1 ? 'was' : 'were'} moved, added or deleted in ${t.name}: update its folder in the Plastic client`);
+  const sides = await mapLimit(both, AT_ONCE, async (f) => {
+    const file = path.join(t.dir, f.path);
+    const bytes = readFileSync(file);
+    const ours = bytes.toString('utf8');
+    const [base, theirs] = await Promise.all([catAt(cm, t.dir, t.rep, f.path, head.changeset!), catAt(cm, t.dir, t.rep, f.path, newest)]);
+    const text = base !== undefined && theirs !== undefined && Buffer.from(ours, 'utf8').equals(bytes) && ![base, ours, theirs].some((s) => isBinary(s) || s.includes('\uFFFD'));
+    return { rel: f.path, file, bytes, ours, base, theirs, text };
+  });
+  const cant = sides.filter((s) => !s.text).map((s) => s.rel);
+  if (cant.length) throw new Error(`${names(cant)} changed in ${t.name} and on ${head.branch} and can’t be merged as text: update its folder in the Plastic client`);
+  // The task's side steps out for the update (cm stops at a file changed on both sides), then comes back merged.
+  if (sides.length) {
+    const list = cmPaths(sides.map((s) => s.file));
+    await cm(t.dir, ['undo', ...list.args], list.input);
+  }
+  const back = (): void => sides.forEach((s) => writeFileSync(s.file, s.bytes));
+  const out = await cm(t.dir, ['update'], undefined, { stopOn: NOT_MERGED, timeoutMs: MERGE_MS }).catch((err: unknown) => {
+    back();
+    throw err;
+  });
+  if (NOT_MERGED.test(out)) {
+    back();
+    throw new Error(`Plastic stopped at a file changed in ${t.name} and on ${head.branch}: update its folder in the Plastic client`);
+  }
+  const conflicts: string[] = [];
+  for (const s of sides) {
+    const merged = mergeThree(s.base!, s.ours, s.theirs!, { ours: t.name, theirs: head.branch });
+    writeFileSync(s.file, merged.text);
+    if (merged.conflicts) conflicts.push(s.rel);
+  }
+  return { conflicts, baseCs: newest };
 }
 
 /**

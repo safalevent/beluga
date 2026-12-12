@@ -54,18 +54,54 @@ export function patchDiffTool(): string | undefined {
 export const withPatchTool = (args: readonly string[], tool: string | undefined): readonly string[] =>
   tool && args[0] === 'patch' && !args.includes('--apply') && !args.some((a) => a.startsWith('--tool')) ? [...args, `--tool=${tool}`] : args;
 
-export const runCm: CmRunner = (cwd, args, input, opts) => cmRunner(cmPath())(cwd, withPatchTool(args, args[0] === 'patch' ? patchDiffTool() : undefined), input, opts);
+/**
+ * cm in a folder reached through a junction or a symlink (a project moved to a Dev Drive leaves one) reads
+ * the workspace, but can't resolve an object named without its repository (`br:/main/x`): "Can't find
+ * repository for object … or be run inside a workspace" (B2-102). That call runs again from the real folder.
+ */
+export const inRealFolder =
+  (cm: CmRunner, realOf: (dir: string) => string = realpathSync.native): CmRunner =>
+  (cwd, args, input, opts) =>
+    cm(cwd, args, input, opts).catch((err: unknown) => {
+      let real = cwd;
+      try {
+        real = realOf(cwd);
+      } catch {
+        // gone: the first error stands
+      }
+      if (real === cwd || !/be run inside a workspace/i.test(err instanceof Error ? err.message : String(err))) throw err;
+      return cm(real, args, input, opts);
+    });
+
+export const runCm: CmRunner = inRealFolder((cwd, args, input, opts) => cmRunner(cmPath(), [], process.platform === 'win32' && hasCm())(cwd, withPatchTool(args, args[0] === 'patch' ? patchDiffTool() : undefined), input, opts));
+
+/**
+ * Windows: cm writes and reads in the console's code page (857 on a Turkish system, 437, 932…), so a
+ * path with letters outside ASCII came back broken and a path sent on stdin was not found. Run
+ * through cmd with the console on UTF-8 (`chcp 65001`), cm's output and input are UTF-8 as Node
+ * reads and writes them. Each argument is quoted for the C runtime, then every cmd metacharacter
+ * gets a caret (as cross-spawn does), so `%`, `&`, `"` and spaces in a file name stay as they are.
+ * → undefined when an argument has a line break (cmd can't carry one): cm is then started directly.
+ */
+export function utf8ConsoleLine(bin: string, args: readonly string[]): string | undefined {
+  if (args.some((a) => /[\r\n]/.test(a))) return undefined;
+  const quoted = (a: string): string => `"${a.replace(/(\\*)"/g, '$1$1\\"').replace(/(\\*)$/, '$1$1')}"`;
+  const careted = (s: string): string => s.replace(/[()\][%!^"`<>&|;, *?]/g, '^$&');
+  return `"chcp 65001>nul&${[bin, ...args].map((a) => careted(quoted(a))).join(' ')}"`;
+}
 /** Whether cm is installed here (not whether it's signed in). */
 export const hasCm = (): boolean => cmPath() !== 'cm';
 
 /** A cm runner for the program `bin`, `pre` before cm's own arguments (tests: node and a script standing in for cm). */
 export const cmRunner =
-  (bin: string, pre: readonly string[] = []): CmRunner =>
+  (bin: string, pre: readonly string[] = [], utf8Console = false): CmRunner =>
   (cwd, args, input, opts = {}) =>
   new Promise((resolve, reject) => {
     let said = '';
     let stopped = false;
-    const child = execFile(bin, [...pre, ...args], { cwd, maxBuffer: CM_OUTPUT_CAP, windowsHide: true }, (err, stdout, stderr) => {
+    const line = utf8Console ? utf8ConsoleLine(bin, [...pre, ...args]) : undefined;
+    const [program, programArgs] = line ? [process.env.ComSpec ?? 'cmd.exe', ['/d', '/s', '/c', line]] : [bin, [...pre, ...args]];
+    const child = execFile(program, programArgs, { cwd, maxBuffer: CM_OUTPUT_CAP, windowsHide: true, ...(line ? { windowsVerbatimArguments: true } : {}) }, (err, stdout, stderr) => {
       clearTimeout(late);
       if (stopped) return;
       if (!err) return resolve(stdout);

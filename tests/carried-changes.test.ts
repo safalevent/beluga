@@ -153,6 +153,7 @@ describe('a Plastic task started with the main folder’s pending changes (no gi
     write(root, '.env', 'KEY=abc\n');
     let taskDir = '';
     let atHead = true;
+    let mainMoved = false;
     const line = (dir: string, code: string, rel: string): string => `${code} ${path.join(dir, rel)} False NO_MERGES`;
     // What cm lists as pending in a folder: the main folder's own, and in the task whatever differs from its branch.
     const pendingIn = (cwd: string): string[] => {
@@ -167,6 +168,9 @@ describe('a Plastic task started with the main folder’s pending changes (no gi
     const { cm, calls } = fakeCm((args, cwd) => {
       if (args[0] === 'status' && args[1] === '--header') return cwd === root ? `/main@${REP} (cs:7 - ${atHead ? 'head' : 'head:9'})\n` : `/main/beluga-the-task@${REP} (cs:7 - head)\n`;
       if (args[0] === 'status') return ['STATUS 7 game', ...pendingIn(cwd)].join('\n');
+      // /main went on to cs:9, where Main.cs changed.
+      if (mainMoved && args[0] === 'find' && / limit 1$/.test(args[2] ?? '') && args[2]!.includes("branch='/main'")) return '9\n';
+      if (mainMoved && args[0] === 'diff' && args[1] === 'cs:7' && args[2] === 'cs:9') return '"/Main.cs"\n';
       if (args[0] === 'workspace' && args[1] === 'create') {
         taskDir = args[3]!;
         mkdirSync(path.join(taskDir, '.plastic'), { recursive: true });
@@ -235,6 +239,11 @@ describe('a Plastic task started with the main folder’s pending changes (no gi
     expect(await mgr.commitAll(task.id, 'Main for the task')).toBe(true);
     expect(checkins()[1]!.input?.split('\n')).toEqual([path.join(task.path, 'Main.cs')]);
     expect((await mgr.review(task.id)).files.map((f) => [f.path, f.carried]).sort()).toEqual([['Assets/New.cs', 'local'], ['Gone.cs', 'local'], ['Main.cs', 'taken']]);
+
+    // Another task's pending changes start a task too (B2-102), while their files are the same where the new task starts.
+    expect((await mgr.prepareCarry(id, task.id)).paths).toContain('Main.cs');
+    mainMoved = true;
+    await expect(mgr.prepareCarry(id, task.id)).rejects.toThrow(/Main\.cs is not the same in the-task and on \/main.*fork the-task instead/);
   });
 });
 

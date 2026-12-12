@@ -317,7 +317,7 @@ describe('a Plastic-mode project (no git)', () => {
     // Only a branch the server has, with a name Beluga reads back.
     await expect(mgr.setWorkedOn(project().id, '/main/gone')).rejects.toThrow(/no branch \/main\/gone/);
     // The refusal says what to do next (B2-81).
-    await expect(mgr.setWorkedOn(project().id, '/main/has space')).rejects.toThrow(/space.*Rename it in Plastic, or pick another branch/);
+    await expect(mgr.setWorkedOn(project().id, "/main/has'quote")).rejects.toThrow(/Rename it in Plastic, or pick another branch/);
     await mgr.setWorkedOn(project().id, '/main/dev');
     await mgr.refresh();
     expect(project()).toMatchObject({ base: '/main/dev', sync: { branch: '/main/art' }, plastic: { workedOn: '/main/dev', branch: '/main/art' } });
@@ -467,6 +467,19 @@ describe('a Plastic-mode project (no git)', () => {
     const mine = calls.filter((c) => c.cwd === dir).map((c) => c.args[0]);
     expect(mine).toContain('checkin');
     expect(calls.find((c) => c.args[0] === 'checkin' && c.cwd === dir)!.args.join(' ')).toContain('Work in progress');
+  });
+
+  it('a chat in a Plastic project becomes a Plastic task in place, and forks into one, with no git (B2-102)', async () => {
+    const { mgr, project, calls } = await plasticProject(() => undefined);
+    const chat = await mgr.createChat(project().id, 'talk first');
+    const { ws } = await mgr.chatToWorktree(chat.id, 'now build it', { base: project().base });
+    expect(ws).toMatchObject({ id: chat.id, kind: 'worktree', branch: '/main/beluga-now-build-it', plasticTask: { rep: REP } });
+    expect(mgr.list.flatMap((p) => p.workspaces).filter((w) => w.name === 'now-build-it')).toHaveLength(1);
+    const other = await mgr.createChat(project().id, 'second talk');
+    const fork = await mgr.fork(other.id, 'try it', { base: project().base });
+    expect(fork).toMatchObject({ kind: 'worktree', branch: '/main/beluga-try-it', forkedFrom: other.id, plasticTask: { rep: REP } });
+    expect(calls.filter((c) => c.args[0] === 'workspace' && c.args[1] === 'create')).toHaveLength(2);
+    expect(ran).toEqual([]);
   });
 
   /** A controller on a manager, as the daemon makes one; what it posts is in `store`. */
