@@ -440,7 +440,7 @@ test('the plan stays sharp zoomed in, and its name never clips (KLD-25)', async 
 test('New Plan with no project known (⌘K) asks which project, and the title follows it', async ({ page }) => {
   await page.goto('/');
   await expect(sidebar(page)).toBeVisible();
-  await page.keyboard.press('Meta+K');
+  await page.keyboard.press('ControlOrMeta+K');
   await page.getByPlaceholder('Go to, do, or start anything…').fill('New Plan');
   await page.getByRole('option', { name: /^New Plan/ }).first().click();
   const sheet = page.getByRole('dialog', { name: /^Plan in / });
