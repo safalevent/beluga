@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { PullRequest } from "@beluga/core/work-store.js";
 import { describePr } from "@beluga/shared/format.js";
+import { extraWhy } from "@beluga/shared/copy-choice.js";
 import { isPlanOwned } from "@beluga/core/plans/owner.js";
 import { activityOf, stateOf } from "@beluga/ui/workspace-models.js";
 import type { Project, Workspace } from "@beluga/workspaces/types.js";
@@ -201,7 +202,7 @@ function Header({ model }: { model: HomeModel }) {
           </button>
           <EarningsPill key={project.id} root={project.root} projectId={project.id} />
           {project.root ? <EnvPill projectId={project.id} root={project.root} /> : null}
-          <GitHubRow projectId={project.id} />
+          <GitHubRow projectId={project.id} why={extraWhy(project, "github")} />
         </div>
       </div>
       {/* Its settings (General, Environment, Worktrees), in one sheet (BLG-926). */}

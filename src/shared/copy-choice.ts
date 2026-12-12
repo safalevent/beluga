@@ -124,6 +124,30 @@ export const PLASTIC_INSTANT = 'Copied from the main folder in seconds, sharing 
 /** What a Plastic-mode project can't do, said where each would be (Turns, rewind, fork, sharing). */
 export const NEEDS_GIT_WORKTREES = 'Needs git worktrees (Project Settings)';
 
+/** Pull requests, Actions and Issues: GitHub's, which a project kept on Plastic has none of. */
+export const NEEDS_GITHUB = 'Needs a project on GitHub';
+
+/**
+ * The extras: what a project on Plastic can't have by nature, each with its reason. They are shown
+ * disabled with it, never hidden. Everything else must work there (docs/plastic.md › Limits).
+ */
+export const EXTRAS = {
+  /** A worktree's pull request: Create PR, PR #12, a worktree made from a pull request. */
+  pr: NEEDS_GITHUB,
+  /** Open on GitHub, and the project page's GitHub line. */
+  github: NEEDS_GITHUB,
+  /** The rule your agent titles pull requests by. */
+  prTitle: NEEDS_GITHUB,
+  /** A plan that ends with one pull request. */
+  planPr: NEEDS_GITHUB,
+} as const;
+export type Extra = keyof typeof EXTRAS;
+
+/** Why this project can't use an extra; undefined when it can. On Plastic with no git remote, it can't. */
+export function extraWhy(project: { readonly plastic?: unknown; readonly sync?: { readonly upstream?: unknown } } | undefined, extra: Extra): string | undefined {
+  return project?.plastic && !project.sync?.upstream ? EXTRAS[extra] : undefined;
+}
+
 /**
  * A Plastic-mode project's task folders (plastic-tasks.ts). Where the disk clones (`canClone`: a Dev
  * Drive, APFS), an instant copy of the main folder made into its own workspace, with every file and

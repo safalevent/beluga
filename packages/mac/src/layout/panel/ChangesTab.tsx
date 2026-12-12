@@ -1,7 +1,7 @@
 import { type KeyboardEvent, useEffect, useMemo, useRef, useState } from 'react';
 import type { Review } from '@beluga/workspaces/git.js';
 import { parseDiff } from '@beluga/shared/diff-lines.js';
-import { onPlastic } from '@beluga/core/branch-state.js';
+import { extraWhy } from '@beluga/shared/copy-choice.js';
 import { findWorkspace } from '@beluga/ui/workspace-models.js';
 import { Icon } from '../../components/Icon.js';
 import { ActionsContext, ActionsDropdown } from '../../components/SpecMenu.js';
@@ -116,8 +116,8 @@ function Actions({ wsId }: { wsId: string }) {
   const opening = useWsBusy(wsId);
   const ws = useApp((st) => findWorkspace(st.projects, wsId));
   const pr = useApp((st) => st.prs[wsId]);
-  // A project shared on Plastic has no Create PR: its branch control merges or asks for a Plastic review.
-  const plastic = useApp((st) => { const p = ws && st.projects.find((x) => x.id === ws.projectId); return Boolean(p && onPlastic(p)); });
+  // A project kept on Plastic has no pull requests: Create PR stays, greyed, and says why. Its branch control merges or asks for a Plastic review.
+  const noPr = useApp((st) => extraWhy(ws && st.projects.find((x) => x.id === ws.projectId), 'pr'));
   if (!ws) return null;
   const changed = ws.status?.changed ?? 0;
   const ahead = ws.status?.ahead ?? 0;
@@ -139,7 +139,13 @@ function Actions({ wsId }: { wsId: string }) {
             {`PR #${pr.number}`}
           </Button>
         </Tip>
-      ) : worktree && !plastic && (ahead || changed) ? (
+      ) : worktree && noPr && (ahead || changed) ? (
+        <Tip label={noPr}>
+          <Button size="small" icon="pr" aria-disabled aria-label={`Create PR: ${noPr}`}>
+            Create PR
+          </Button>
+        </Tip>
+      ) : worktree && (ahead || changed) ? (
         <>
           <Tip label="Pushes and opens a pull request, titled from its commits">
             <Button size="small" icon="pr" disabled={opening} onClick={() => quick()}>

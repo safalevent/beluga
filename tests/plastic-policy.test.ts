@@ -5,6 +5,10 @@ import { describe, expect, it } from 'vitest';
 import { decideTool, denyReason, PLASTIC_TASK_REASON } from '../src/agent/policy.js';
 import { buildPlasticTaskAppend } from '../src/agent/prompt.js';
 import { isSyncMainCommand, PLASTIC_MAIN_REASON, syncProbes } from '../src/agent/sync-main.js';
+import { type AppState, initialState } from '../src/core/store.js';
+import { EXTRAS, type Extra, extraWhy, NEEDS_GITHUB } from '../src/shared/copy-choice.js';
+import { workspaceButtons } from '../src/ui/workspace-models.js';
+import type { Workspace } from '../src/workspaces/types.js';
 
 describe('a Plastic sync run in a git-worktrees project', () => {
   const scope = { branch: 'main', upstream: 'Plastic /main', plastic: true, midOperation: () => false };
@@ -84,5 +88,26 @@ describe('a Plastic task’s agent', () => {
     // Its branch gets the task's name once Beluga names the task (B2-81): the agent must not report that as a surprise.
     expect(text).toMatch(/renames this branch/);
     expect(buildPlasticTaskAppend({ branch: '/main', into: '/main', pending: true })).not.toMatch(/renames this branch/);
+  });
+});
+
+describe('extras on a project kept on Plastic (B2-101)', () => {
+  const plastic = { id: 'p', name: 'game', plastic: { native: true } };
+  const task = { id: 'wt-1', projectId: 'p', name: 'thing', path: process.cwd(), kind: 'worktree', branch: '/main/thing', status: { ahead: 1, changed: 0 } } as unknown as Workspace;
+  const stateOf = (project: object): AppState => ({ ...(initialState('test', 'ask') as unknown as AppState), projects: [{ workspaces: [], ...project }] }) as unknown as AppState;
+  const pr = (project: object) => workspaceButtons(stateOf(project), task).find((b) => b.action === 'pr');
+
+  it('every extra has its reason there, and none on a git project or a Plastic one with a git remote', () => {
+    for (const extra of Object.keys(EXTRAS) as Extra[]) {
+      expect(extraWhy(plastic, extra)).toBe(EXTRAS[extra]);
+      expect(extraWhy({ plastic: {}, gitOutside: true } as object, extra)).toBe(EXTRAS[extra]);
+      expect(extraWhy({}, extra)).toBeUndefined();
+      expect(extraWhy({ plastic: {}, sync: { upstream: 'origin/main' } }, extra)).toBeUndefined();
+    }
+  });
+
+  it('the PR button stays, greyed, with the reason; a git project keeps it on', () => {
+    expect(pr(plastic)).toMatchObject({ disabled: true, hint: NEEDS_GITHUB });
+    expect(pr({ id: 'p', name: 'web' })?.disabled).toBeFalsy();
   });
 });

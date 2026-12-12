@@ -256,7 +256,9 @@ Git for a Plastic workspace is kept outside it, in Beluga's folder (`src/workspa
 
 ## Limits
 
-- Hidden in Plastic mode: Turns in the main folder.
+- Not compatible with a project kept on Plastic (no git remote): pull requests, and what goes with them on GitHub. Each control is shown greyed with the reason "Needs a project on GitHub", never hidden: **Create PR** (the task's ••• menu, its right-click menu and the Changes tab), **Open on GitHub** (the project's menu), the **GitHub** button on the project page, **PR titles** and **Open a pull request** (When a plan is ready) in Project Settings. The reasons live in one place, `EXTRAS` and `extraWhy` in `src/shared/copy-choice.ts`; the engine refuses a pull request there with the same words (`src/core/workbench.ts`), and so does an external agent's `pr_*`, `ci_*` or `issue_*` tool. Everything else is meant to work on Plastic.
+- Instant copy with caches is not a separate choice in Plastic mode: Instant copy already brings what Plastic ignores.
+- Turns in the main folder is not offered in Plastic mode yet. Plastic can do it (`cm switch`, a shelve for your pending changes), so it is a gap to close, not a limit of Plastic.
 - Pending changes mode: a file both you and the task changed is never merged by Beluga; it is refused and named. A task's "behind" count is always 0. A landing hashes every pending file, so a task with much pending art lands slowly. Files are matched by name as cm prints them, so a file renamed only by letter case counts as two files. A fork starts from the branch's newest changeset, not the changeset its source is on.
 - History lists changesets as a straight line per branch (no merge links), with no path search and no tags. Start a Worktree Here makes a task under the changeset's branch, at that changeset (`src/workspaces/history-plastic.ts`).
 - A plan leaves its branch and one per task in the Branch Explorer for good (Plastic keeps branches with changesets).

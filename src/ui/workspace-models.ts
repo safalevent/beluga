@@ -2,6 +2,7 @@ import type { LinkTarget } from './links.js';
 import { type AppState, type LogItem, type ReviewState, type SharedTab, type WorkspaceTab, newShares } from '../core/store.js';
 import type { TrustLevel } from '../core/settings.js';
 import { notOnPr, notOnPrLabel } from '../core/branch-state.js';
+import { extraWhy } from '../shared/copy-choice.js';
 import { describePr } from '../shared/format.js';
 import { COMPUTER, type ComputerKind, FILE_MANAGER } from '../shared/assistant.js';
 import { formatBytes } from '../shared/format.js';
@@ -511,7 +512,7 @@ function rowActions(state: AppState, p: Project, w: Workspace): Array<{ label: s
   return [
     ...(conflict ? [{ label: 'Solve conflict', action: { type: 'ws', id: w.id, action: 'merge_claude' } as UiAction, hint: 'Ask your agent to resolve the merge conflict' }] : []),
     ...(ahead > 0 && !(w.status?.changed ?? 0) && !conflict ? [{ label: 'Merge Locally', action: { type: 'ws', id: w.id, action: 'merge' } as UiAction, hint: `Merge ${w.branch} into ${p.name}'s main folder on this computer (nothing on GitHub)` }] : []),
-    ...(w.kind === 'worktree' && (ahead > 0 || pr) ? [{ label: pr ? 'View PR' : 'Open PR', action: { type: 'ws', id: w.id, action: 'pr' } as UiAction, hint: pr ? describePr(pr) : 'Your agent opens a pull request with a short description' }] : []),
+    ...(w.kind === 'worktree' && (ahead > 0 || pr) && !extraWhy(p, 'pr') ? [{ label: pr ? 'View PR' : 'Open PR', action: { type: 'ws', id: w.id, action: 'pr' } as UiAction, hint: pr ? describePr(pr) : 'Your agent opens a pull request with a short description' }] : []),
   ];
 }
 
@@ -621,6 +622,8 @@ export function workspaceButtons(state: AppState, ws: Workspace): WorkspaceButto
   // What its runtime does instead (BLG-461): Compact greyed with why, Fork saying what comes along.
   const runtime = runtimeHere(ws.agent, state.self);
   const noCompact = fallbackFor(runtime, 'compact');
+  // On Plastic with no git remote there are no pull requests: the button stays, greyed, and says so.
+  const noPr = extraWhy(project, 'pr');
   const all: WorkspaceButton[] = ws.archived
     ? [
         { label: 'Restore', action: 'restore', hint: 'Bring this workspace back' },
@@ -634,7 +637,9 @@ export function workspaceButtons(state: AppState, ws: Workspace): WorkspaceButto
         ...(ws.kind === 'worktree'
           ? ([
               { label: 'Commit', action: 'commit', hint: changed ? `Commit ${changed} changed file(s)` : 'Nothing to commit', disabled: !changed },
-              pr
+              noPr
+                ? { label: 'PR', action: 'pr', hint: noPr, disabled: true }
+                : pr
                 ? { label: `PR #${pr.number}${pr.checks === 'passing' ? ' ✓' : pr.checks === 'failing' ? ' ✗' : pr.checks === 'pending' ? ' …' : ''}`, action: 'pr', hint: `${describePr(pr)}: open it, fix checks, or update it`, tone: pr.checks === 'failing' ? 'error' : pr.state === 'MERGED' ? 'ok' : 'info' }
                 : { label: 'PR', action: 'pr', hint: ahead || changed ? 'Your agent pushes and opens a pull request with a short description' : 'Nothing to put in a pull request yet', disabled: !ahead && !changed },
               conflict
