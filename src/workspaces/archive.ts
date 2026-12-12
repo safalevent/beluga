@@ -3,7 +3,7 @@ import { readdir } from 'node:fs/promises';
 import path from 'node:path';
 import { folderSize, ownSize } from './disk.js';
 import { parseWorktreeList } from './git.js';
-import { deleteFolderInBackground, deleteOrKeepTrying, movedLeftover, removeWorktreeKeepingBranch, renameFolder } from './others.js';
+import { deleteFolderInBackground, deleteOrKeepTrying, isCheckout, movedLeftover, removeWorktreeKeepingBranch, renameFolder } from './others.js';
 import { ArchiveError, LONG_MS, RAW_ARGS, RAW_ENV, assertSettled, fingerprint, git, gitLiteral, ignoredByProject, ignoredIn, pack, snapshot, submoduleOnlyHere, submodulesIn, tryGit, unpackKeeping, untrackedDirs } from './archive-git.js';
 import { type RegenRule, regenRule, remakeSteps } from './regenerable.js';
 import { LEGACY_PROJECT_DIR, PROJECT_DIR, SENT_DIR } from '../shared/scratch-dir.js';
@@ -461,7 +461,7 @@ export async function sweepArchivedLeftovers(archivesDir: string, inUse: (dir: s
   for (const id of await readdir(archivesDir).catch(() => [] as string[])) {
     if (busy.has(id)) continue;
     const m = readManifest(archivesDir, id);
-    if (!m?.dir || !path.isAbsolute(m.dir) || !existsSync(m.dir) || existsSync(path.join(m.dir, '.git')) || inUse(m.dir)) continue;
+    if (!m?.dir || !path.isAbsolute(m.dir) || !existsSync(m.dir) || isCheckout(m.dir) || inUse(m.dir)) continue;
     out.push(m.dir);
     await deleteOrKeepTrying(m.dir);
   }

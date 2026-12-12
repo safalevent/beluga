@@ -77,10 +77,15 @@ describe('what an archive could not remove', () => {
     const left = path.join(base, 'left');
     put(path.join(left, 'packages', 'big.bin'), 'x');
     const back = worktree('back');
-    writeFileSync(list, JSON.stringify([left, back]));
+    // A Plastic task's workspace made where a leftover was: it has .plastic, no .git.
+    const plastic = path.join(base, 'plastic-task');
+    put(path.join(plastic, '.plastic', 'plastic.workspace'), 'x');
+    put(path.join(plastic, 'player.gd'), 'x');
+    writeFileSync(list, JSON.stringify([left, back, plastic]));
     expect(await trackLeftovers(list)).toEqual([]);
     expect(existsSync(left)).toBe(false);
     expect(existsSync(path.join(back, 'package.json'))).toBe(true);
+    expect(existsSync(path.join(plastic, 'player.gd'))).toBe(true);
     expect(JSON.parse(readFileSync(list, 'utf8'))).toEqual([]);
   });
 

@@ -216,11 +216,14 @@ export function movedLeftover(from: string, to: string): void {
   saveLeftovers();
 }
 
+/** A git worktree or a Plastic task's workspace is there (again): never a leftover to delete. */
+export const isCheckout = (dir: string): boolean => existsSync(path.join(dir, '.git')) || existsSync(path.join(dir, '.plastic'));
+
 /** Try every recorded folder again. → those still there. */
 export async function retryLeftovers(): Promise<string[]> {
   for (const dir of [...leftovers]) {
     // A worktree there again (restored): never Beluga's to delete.
-    if (!SET_ASIDE.test(path.basename(dir)) && existsSync(path.join(dir, '.git'))) leftovers.delete(dir);
+    if (!SET_ASIDE.test(path.basename(dir)) && isCheckout(dir)) leftovers.delete(dir);
     else if (existsSync(dir)) await deleteNow(dir).catch((err: unknown) => console.warn(`[worktrees] ${dir} still can't be deleted:`, (err as Error)?.message ?? err));
     if (!existsSync(dir)) leftovers.delete(dir);
   }
