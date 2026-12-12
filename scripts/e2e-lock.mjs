@@ -497,11 +497,19 @@ async function main(argv) {
     KLAUD_E2E_RUN: run.id,
   };
 
+  let runTmp;
+  /** Never fails the run: Windows may hold a folder for a moment after its process ended, and the next run clears it again. */
+  const clearRunTmp = () => {
+    try {
+      if (runTmp) rmSync(runTmp, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+    } catch {}
+  };
   let ending = false;
   const finish = async (code) => {
     if (ending) return;
     ending = true;
     await stopRun(run);
+    clearRunTmp();
     releaseLock(run.pid);
     process.exit(code);
   };
@@ -534,6 +542,15 @@ async function main(argv) {
     process.exit(1);
   }
   console.log(`e2e for ${run.name} on port ${port} (demo home ${run.home})`);
+  // On Windows the run gets a temp folder of its own (B2-112): what its specs, playwright and the browser
+  // make there goes when the run ends, and what a killed run left goes now. Nothing there is ever cleaned by the system.
+  // shortcut: Windows only, where the leak filled a drive; other systems clean their temp folder (untested there: socket paths are short).
+  if (process.platform === 'win32') {
+    runTmp = path.join(path.dirname(homes.home), 'tmp');
+    clearRunTmp();
+    mkdirSync(runTmp, { recursive: true });
+    Object.assign(env, { TEMP: runTmp, TMP: runTmp, TMPDIR: runTmp });
+  }
   const busy = portProblem(port);
   if (busy) {
     console.error(`The e2e can't start: ${busy}`);
