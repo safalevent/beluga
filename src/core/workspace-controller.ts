@@ -1,3 +1,4 @@
+import type { BinarySides, KeepSides } from '../workspaces/plastic-tasks.js';
 import { shortBranch } from '../shared/branch-label.js';
 import { chatTitleFrom, imageLinksAsWords } from '../shared/attachment-links.js';
 import { namingFor } from '../shared/naming.js';
@@ -2351,14 +2352,16 @@ export class WorkspaceController {
   }
 
   /** Solve merge conflict: its agent resolves them and the merge follows. → undefined when it was asked, else why not (a toast said it). */
-  async askClaudeToMerge(id: string, conflicts: readonly string[] = this.deps.store.getState().conflicts[id] ?? [], dirty?: readonly string[]): Promise<string | undefined> {
+  async askClaudeToMerge(id: string, conflicts: readonly string[] = this.deps.store.getState().conflicts[id] ?? [], dirty?: readonly string[], keep?: KeepSides): Promise<string | undefined> {
     const ws = this.deps.manager.find(id);
+    // A pending changes task has no branch: its folder comes up to the worked-on branch (solvePlastic).
+    if (ws?.plasticTask?.pendingMode) return this.solvePlastic(id, false, keep);
     if (!ws?.branch) {
       const why = 'It has no branch to merge.';
       this.deps.toast(`Couldn’t ask your agent: ${why}`, 'warn');
       return why;
     }
-    if (ws.plasticTask) return this.solvePlastic(id);
+    if (ws.plasticTask) return this.solvePlastic(id, false, keep);
     const project = this.deps.manager.list.find((p) => p.id === ws.projectId);
     const mainFolder = project?.root ?? ws.projectRoot;
     const side = gitEnv(mainFolder);
@@ -2377,12 +2380,17 @@ export class WorkspaceController {
     return undefined;
   }
 
+  /** A Plastic task's files that aren't text and changed on both sides, for the conflict sheet to ask which side to keep (B2-108). */
+  async binarySides(id: string): Promise<readonly BinarySides[]> {
+    return (await this.act('Couldn’t read the conflict', () => this.deps.manager.binarySides(id))) ?? [];
+  }
+
   /**
    * Solve merge conflict for a Plastic task: Beluga brings the branch it merges into into its folder
    * and writes the conflict markers (manager.bringParentIn); its agent resolves them and checks in,
    * and Beluga merges when that turn ends (mergeSolved).
    */
-  private async solvePlastic(id: string, landsItself = false): Promise<string | undefined> {
+  private async solvePlastic(id: string, landsItself = false, keep?: KeepSides): Promise<string | undefined> {
     const ws = this.deps.manager.find(id);
     const pending = Boolean(ws?.plasticTask?.pendingMode);
     if (!ws || (!ws.branch && !pending)) return 'It has no branch to merge.';
@@ -2393,19 +2401,24 @@ export class WorkspaceController {
       return wait;
     }
     let why: string | undefined;
-    const conflicts = await this.act('Couldn’t bring the changes in', () => this.deps.manager.bringParentIn(id), undefined, { failed: (w) => (why = w) });
-    if (!conflicts) return why ?? 'Couldn’t bring the changes in';
+    const conflicts = await this.act('Couldn’t bring the changes in', () => this.deps.manager.bringParentIn(id, keep), undefined, { failed: (w) => (why = w) });
+    if (!conflicts) {
+      // Files that aren't text stopped it: the task shows Resolve Conflicts…, where the owner picks a side of each (B2-108).
+      const sides = keep ? [] : await this.deps.manager.binarySides(id).catch(() => []);
+      if (sides.length) this.deps.store.dispatch({ type: 'conflicts', id, files: sides.map((f) => f.file) });
+      return why ?? 'Couldn’t bring the changes in';
+    }
     this.deps.store.dispatch({ type: 'conflicts', id, files: [] });
     if (pending) {
       // Nothing met: its work goes to the main folder now. Else its agent solves the markers, and the work goes there when that turn ends.
-      if (conflicts.length) (this.open(id), this.deps.askClaude(plasticSolvePrompt({ branch: ws.name, into: ws.base ?? 'main', conflicts, pending: true }), `${WS_PREFIX}${id}`));
+      if (conflicts.length) (this.open(id), this.deps.askClaude(plasticSolvePrompt({ branch: ws.name, into: ws.base ?? 'main', conflicts, pending: true, ...(keep ? { kept: keep } : {}) }), `${WS_PREFIX}${id}`));
       else void this.lander.land(id);
       return undefined;
     }
     this.open(id);
     // Straight to main: its landing merges when the turn ends (land-on-base.ts), so no second merge is asked for.
     if (!landsItself) this.mergeWhenSolved.add(id);
-    this.deps.askClaude(plasticSolvePrompt({ branch: ws.branch!, into: ws.base ?? 'main', conflicts }), `${WS_PREFIX}${id}`);
+    this.deps.askClaude(plasticSolvePrompt({ branch: ws.branch!, into: ws.base ?? 'main', conflicts, ...(keep ? { kept: keep } : {}) }), `${WS_PREFIX}${id}`);
     return undefined;
   }
 

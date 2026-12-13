@@ -170,6 +170,7 @@ export const MACHINE: Record<Method, MachineSide> = {
   'workspaces.ports': 'drive',
   'workspaces.askClaudeToReview': 'drive',
   'workspaces.askClaudeToMerge': 'drive',
+  'workspaces.binarySides': 'drive',
   'workspaces.finish': 'drive',
   'workspaces.compact': 'drive',
   'workspaces.openInFinder': 'drive',

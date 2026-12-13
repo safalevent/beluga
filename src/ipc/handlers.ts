@@ -304,7 +304,8 @@ export const HANDLERS = {
     return ws ? worktreePorts(ws.path) : [];
   },
   'workspaces.askClaudeToReview': (s, id) => ctl(s)?.askClaudeToReview(id),
-  'workspaces.askClaudeToMerge': (s, id) => ctl(s)?.askClaudeToMerge(id),
+  'workspaces.askClaudeToMerge': (s, id, keep) => ctl(s)?.askClaudeToMerge(id, undefined, undefined, keep),
+  'workspaces.binarySides': (s, id) => ctl(s)?.binarySides(id) ?? [],
   'workspaces.finish': (s, id) => finishWorktree(s, id),
   'workspaces.compact': (s, id, instructions) => ctl(s)?.compact(id, instructions),
   'workspaces.openInFinder': (s, id) => ctl(s)?.openInFinder(id),

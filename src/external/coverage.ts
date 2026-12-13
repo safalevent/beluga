@@ -158,6 +158,7 @@ export const EXTERNAL_ACCESS: Record<Method, ExternalAccess> = {
   'workspaces.checkEnv': 'gated',
   'workspaces.askClaudeToReview': 'covered',
   'workspaces.askClaudeToMerge': 'covered',
+  'workspaces.binarySides': 'ui_only',
   'workspaces.finish': { refused: NO_TOOL },
   'workspaces.compact': 'covered',
   'workspaces.openInFinder': 'ui_only',

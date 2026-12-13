@@ -248,7 +248,7 @@ export const PUT_IN_MAIN = 'Put in the Main Folder';
  * nothing in. Its work waits in its folder, then is pending in the main folder, until the owner
  * checks in (here or in the Plastic client): then it is done.
  */
-function pendingModeState(ws: Workspace): BranchState {
+function pendingModeState(ws: Workspace, conflicts: readonly string[] = []): BranchState {
   const into = ws.base ?? '';
   const st = ws.status;
   const changed = st?.changed ?? 0;
@@ -258,6 +258,12 @@ function pendingModeState(ws: Workspace): BranchState {
   const archive: BranchStep = { id: 'archive', label: 'Archive Task', hint: 'Puts its folder away. What it put in the main folder stays there, and the conversation is kept' };
   const remove: BranchStep = { id: 'delete', label: 'Delete Task…', hint: waiting ? `Its folder and conversation go for good, with the ${plural(waiting, 'change')} that ${waiting === 1 ? 'isn’t' : 'aren’t'} in the main folder yet. What is in the main folder stays there` : 'Its folder and conversation go for good. What it put in the main folder stays there', danger: true };
   const checkIn: BranchStep | false = inMain > 0 && { id: 'checkin_pending', label: 'Check In…', hint: `Checks in the ${plural(inMain, 'file')} this task put in the main folder to ${into} on Plastic, with your comment. Your other pending changes stay pending` };
+  // Its folder is behind the branch in a file that can't be merged (not text): the owner picks a side of each (B2-108).
+  if (conflicts.length)
+    return at('merge_conflict', 'Conflict', 'error', `${plural(conflicts.length, 'file')} changed here and on ${into} and can’t be merged: pick which one to keep`, [
+      { id: 'merge_claude', label: 'Resolve Conflicts…', hint: `Shows both sides of ${conflicts.length === 1 ? 'the file' : 'each file'}. You pick one, then the work goes to the main folder as pending changes` },
+      remove,
+    ]);
   if (st?.landed) return at('merged', 'Checked in', 'merged', `Its work is checked in on ${into}, so this task is done: archive it, or carry on here`, [archive, remove]);
   if (!changed) return at('clean', 'No changes', 'muted', 'Nothing pending from this task', []);
   if (waiting)
@@ -270,7 +276,7 @@ function pendingModeState(ws: Workspace): BranchState {
 
 /** A worktree's branch, or undefined for what has none (chats, the main folder, archived ones, a detached HEAD). */
 export function branchState(state: Pick<DomainState, 'projects' | 'gh' | 'prs' | 'conflicts'>, ws: Workspace, opts: BranchOptions = {}): BranchState | undefined {
-  if (ws.kind === 'worktree' && !ws.archived && !ws.pending && ws.plasticTask?.pendingMode) return pendingModeState(ws);
+  if (ws.kind === 'worktree' && !ws.archived && !ws.pending && ws.plasticTask?.pendingMode) return pendingModeState(ws, state.conflicts[ws.id]);
   if (ws.kind !== 'worktree' || ws.archived || ws.pending || !ws.branch) return undefined;
   const project = state.projects.find((p) => p.id === ws.projectId);
   const into = short(ws.base ?? project?.base ?? 'main');

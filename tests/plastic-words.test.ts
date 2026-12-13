@@ -28,6 +28,13 @@ describe('the words a Plastic project shows (B2-107)', () => {
     task({ branch: undefined, plasticTask: { rep: 'r', baseCs: 1, pendingMode: { laid: {} } }, status: { changed: 2, ahead: 0, behind: 0, pendingMode: { waiting: 0, inMain: 2 } } }),
   ];
 
+  it('a pending changes task stopped by a file that can’t be merged offers Resolve Conflicts… (B2-108)', () => {
+    const ws = task({ branch: undefined, plasticTask: { rep: 'r', baseCs: 1, pendingMode: { laid: {} } }, status: { changed: 1, ahead: 0, behind: 0, pendingMode: { waiting: 1, inMain: 0 } } });
+    const stuck = branchState({ ...stateWith(ws), conflicts: { w: ['bin/world.bin'] } } as AppState, ws);
+    expect(stuck?.steps.map((s) => s.id)).toContain('merge_claude');
+    expect(branchState(stateWith(ws), ws)?.steps.map((s) => s.id)).not.toContain('merge_claude');
+  });
+
   it('a merge conflict’s toast names the file and the button the task then shows (B2-99)', () => {
     const ws = task({ status: { changed: 0, ahead: 1, behind: 1 } });
     const branch = branchState({ ...stateWith(ws), conflicts: { w: ['scenes/main.tscn'] } } as AppState, ws);

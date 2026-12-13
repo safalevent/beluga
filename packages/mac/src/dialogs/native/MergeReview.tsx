@@ -149,6 +149,8 @@ function Body({ ws, close, children }: { ws: Workspace; close: () => void; child
   const fix = (kind: 'commit' | 'claude'): void => {
     close();
     if (kind === 'commit') askBeforeWork(ws.id, 'commit');
+    // A Plastic task is asked first: a file that isn't text needs a side picked there (B2-108).
+    else if (ws.plasticTask) askBeforeWork(ws.id, 'merge_claude');
     else void api.workspaces.askClaudeToMerge(ws.id);
   };
   const into = preview?.into ?? 'main';
