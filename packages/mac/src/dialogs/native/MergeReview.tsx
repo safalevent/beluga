@@ -203,7 +203,7 @@ function Body({ ws, push, close, children }: { ws: Workspace; push: boolean; clo
         </div>
       ) : null}
       {preview.plastic ? (
-        <p className={s.note}>A merge changeset is made on {preview.into} on the Plastic server, where your teammates see it.</p>
+        <p className={s.note}>Your teammates see the merge on {preview.into} in Plastic.</p>
       ) : push && sync?.upstream ? (
         <p className={s.note} data-merge-push>
           Merges into {into} on {THIS_COMPUTER}, then pushes {into} to {sync.upstream}.

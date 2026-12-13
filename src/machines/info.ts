@@ -177,7 +177,7 @@ function kept<T>(fn: (key: string) => Promise<T>, ms: number, now: () => number)
 /** `gh auth status`: signed in, signed out, or no gh at all. */
 export function ghStatus(): Promise<MachineInfo['gh']> {
   return new Promise((resolve) => {
-    execFile('gh', ['auth', 'status'], { timeout: 10_000 }, (err) => {
+    execFile('gh', ['auth', 'status'], { windowsHide: true, timeout: 10_000 }, (err) => {
       if (!err) return resolve('signed_in');
       resolve((err as NodeJS.ErrnoException).code === 'ENOENT' ? 'missing' : 'signed_out');
     });

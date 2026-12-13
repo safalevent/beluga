@@ -81,7 +81,7 @@ function fixture(opts: { wedged?: boolean } = {}) {
   });
   const answer: { value: 'yes' | 'no' } = { value: 'yes' };
   attachExternal(session, service);
-  host.setExternalAgents(grantLookup(service.grants, Date.now));
+  host.setExternalAgents(grantLookup(service.grants, Date.now, () => service.status().paused === true));
   const grant = (level: 'ask' | 'trusted' = 'trusted') => service.grants.create({ name: 'GrokBot', clientId: 'c', redirectHost: '127.0.0.1', route: 'local', level, projects: ['p1'], expiresAt: Date.now() + 60_000 });
   const status = () => store.getState().log.find((l) => l.type === 'agent' && l.channel === CHANNEL) as { status: string; text: string; requesterName: string } | undefined;
   const started = async (id: string): Promise<AgentRunInput> => {
@@ -319,6 +319,17 @@ describe('stopping an external agent', () => {
     const again = await connect(token);
     await expect(again.callTool({ name: 'beluga_chat_read', arguments: {} })).resolves.toBeTruthy();
   });
+
+  it('a call let in before a pause starts no run after it (B2-131)', async () => {
+    const { grant } = f.grant();
+    // A launch passed the pause check, then made its chat while the pause stopped everything.
+    f.service.setPaused(true);
+    expect(f.host.runExternal(externalRequester(grant.id), CHANNEL, 'work')).toBe('denied');
+    await waitFor(() => f.status() !== undefined);
+    expect(f.status()?.status).not.toBe('working');
+    f.service.setPaused(false);
+    await f.started(grant.id);
+  });
 });
 
 describe('tool-call cards, through the real launch wiring', () => {
@@ -331,7 +342,7 @@ describe('tool-call cards, through the real launch wiring', () => {
     dir = mkdtempSync(path.join(os.tmpdir(), 'external-cards-'));
     vi.stubEnv('BELUGA_HOME', dir);
     vi.stubEnv('BELUGA_EXTERNAL_PORT', '0');
-    const store = new Store({ ...initialState('room', 'ask'), projects: [{ id: 'p1', name: 'api', root: '/tmp/p', workspaces: [WS] }] } as never);
+    const store = new Store({ ...initialState('room', 'ask'), projectsLoaded: true, projects: [{ id: 'p1', name: 'api', root: '/tmp/p', workspaces: [WS] }] } as never);
     const setTrust = vi.fn();
     const runs: AgentRunInput[] = [];
     const host = new AgentHost({

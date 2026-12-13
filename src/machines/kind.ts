@@ -244,7 +244,7 @@ export const realKindReaders: KindReaders = {
   env: process.env,
   sysctl: (name) =>
     new Promise((resolve) => {
-      execFile('sysctl', ['-n', name], { timeout: 2_000 }, (err, out) => resolve(err ? undefined : String(out).trim() || undefined));
+      execFile('sysctl', ['-n', name], { windowsHide: true, timeout: 2_000 }, (err, out) => resolve(err ? undefined : String(out).trim() || undefined));
     }),
   fetch: (url, init) => fetch(url, init),
 };

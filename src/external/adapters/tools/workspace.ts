@@ -252,7 +252,11 @@ export function workspaceTools(reads: ChatRead, port: WorkspacePort, control: Ch
           const { pendingCount } = (await port.plastic.status(String(args.worktree))) as { pendingCount: number };
           if (pendingCount) throw new ToolRefusal('invalid_request', `This task has ${pendingCount === 1 ? 'a pending file' : `${pendingCount} pending files`}, not checked in. Use plastic_checkin for them, or plastic_land to check in everything and merge.`);
         }
-        const result = await port.merge(String(args.worktree), force || args.handleConflicts === true, force);
+        const result = await port.merge(String(args.worktree), force || args.handleConflicts === true, force).catch((err: unknown) => {
+          // The app's words say what is wrong; an agent also needs the tool that fixes it (B2-131).
+          const why = err instanceof Error ? err.message : String(err);
+          throw /uncommitted changes/.test(why) ? new ToolRefusal('invalid_request', `${why} worktree_commit commits them, or merge_worktree with force: true commits them and merges.`) : err;
+        });
         if (!result) throw new Error('Beluga could not merge it.');
         return result;
       },

@@ -50,6 +50,8 @@ export interface ExternalServiceOptions {
   readonly tools?: readonly ExternalToolDef[];
   /** Ends what this agent has going (adapters/stop.ts). True when there was any. */
   readonly stopWork?: (grantId: string) => boolean;
+  /** Beluga is still loading its projects: what a tool would find is not there yet. */
+  readonly starting?: () => boolean;
 }
 
 export interface ExternalStatus {
@@ -85,8 +87,6 @@ export class ExternalService {
   private readonly codes: PairingCodes;
   private readonly routes: ReturnType<typeof oauthRoutes>;
   private readonly always = new Set<string>();
-  /** The part of `always` that is saved in the config file: it holds after a restart. */
-  private readonly savedAlways = new Set<string>();
   private readonly cards = new Map<string, HeldCard>();
   private readonly reach: ExternalReach;
   private readonly requests: WindowCounter;
@@ -110,13 +110,6 @@ export class ExternalService {
     this.denials = new WindowCounter(now, SUSPEND_AFTER.windowMs);
     this.reach = new ExternalReach({ ...(opts.log ? { log: opts.log } : {}), ...opts.reach });
     this.codes = new PairingCodes(now);
-    // A saved Always of a grant that is gone means nothing: it is left out, and the next save drops it.
-    const held = new Set(this.grants.list().map((g) => g.id));
-    for (const key of readExternalConfig(opts.configFile).always ?? []) {
-      if (!held.has(key.slice(0, key.indexOf(' ')))) continue;
-      this.savedAlways.add(key);
-      this.always.add(key);
-    }
     this.routes = oauthRoutes({
       grants: this.grants,
       codes: this.codes,
@@ -277,11 +270,8 @@ export class ExternalService {
           ask: this.opts.ask ?? (async () => 'no'),
           now: this.opts.now ?? Date.now,
           always: this.always,
-          saveAlways: (key) => {
-            this.savedAlways.add(key);
-            writeExternalConfig({ always: [...this.savedAlways] }, this.opts.configFile);
-          },
           cards: this.cards,
+          ...(this.opts.starting ? { starting: this.opts.starting } : {}),
           ...(this.opts.cardWaitMs !== undefined ? { cardWaitMs: this.opts.cardWaitMs } : {}),
           ...(this.opts.cardKeepMs !== undefined ? { cardKeepMs: this.opts.cardKeepMs } : {}),
           live: (id) => {
@@ -306,9 +296,6 @@ export class ExternalService {
 
   private forgetAnswers(id: string): void {
     for (const key of this.always) if (key.startsWith(`${id} `)) this.always.delete(key);
-    const saved = [...this.savedAlways].filter((key) => key.startsWith(`${id} `));
-    for (const key of saved) this.savedAlways.delete(key);
-    if (saved.length) writeExternalConfig({ always: [...this.savedAlways] }, this.opts.configFile);
     dropHeldCards(this.cards, id);
   }
 

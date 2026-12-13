@@ -192,7 +192,7 @@ export const pendingBackWords = (back: PendingRewind): string =>
     ? `${pendingBackWords({ kind: 'done', left: back.left })} Your main folder still has the later files: click Put in the Main Folder to see why.`
     : back.kind === 'done'
     ? back.left.length
-      ? ` The files are as they were then, except ${namesOf(back.left)}: the branch changed ${back.left.length === 1 ? 'it' : 'them'} since, so ${back.left.length === 1 ? 'it stays as it is' : 'they stay as they are'}.`
+      ? ` The files are as they were then, except ${namesOf(back.left)}: the branch changed ${back.left.length === 1 ? 'it' : 'them'} since.`
       : ' The files are as they were then.'
     : back.kind === 'too_big'
       ? ' The files stay as they are: they were too big for Beluga to keep a copy of them then.'
@@ -298,6 +298,8 @@ export class WorkspaceController {
   private readonly removing = new Map<string, Promise<boolean>>();
   /** Archives running now, by workspace id: it shows as archived already, so Restore can come before it's done. */
   private readonly archiving = new Map<string, Promise<boolean>>();
+  /** Merges going, by worktree: an archive waits for one, and a merge waits for no archive (B2-131). */
+  private readonly merging = new Map<string, Promise<unknown>>();
   private archivesResumed = false;
   /** As the manager starts (setOwnsHandmade). */
   private threadsOn = false;
@@ -1669,6 +1671,9 @@ export class WorkspaceController {
    * Its threads go too, whoever asks (see takeFamily), and the worktrees made by hand in its folder.
    */
   async archive(id: string, _force = false, opts: ArchiveOptions = {}): Promise<boolean> {
+    // A merge of it is going: the archive follows it, so the merge's git never meets a folder going away.
+    const merge = this.merging.get(id);
+    if (merge) return merge.catch(() => undefined).then(() => this.archive(id, _force, opts));
     const running = this.archiving.get(id);
     // Going already, on its own or with the chat above it.
     if (running) return running.then(() => Boolean(this.deps.manager.find(id)?.archived));
@@ -2194,8 +2199,29 @@ export class WorkspaceController {
    * `force`: see WorkspaceManager.merge.
    */
   async merge(id: string, opts: { readonly push?: boolean; readonly force?: boolean; readonly failed?: (why: string) => void } = {}): Promise<MergeResult | undefined> {
+    // A merge of it going from somewhere else (the UI and an agent at once): one that merges is this one's answer too; one that didn't leaves this one to try.
+    for (let going; (going = this.merging.get(id) as Promise<MergeResult | undefined> | undefined); ) {
+      const done = await going.catch(() => undefined);
+      if (done?.ok) return done;
+      if (this.merging.get(id) === going) this.merging.delete(id);
+    }
     const ws = this.deps.manager.find(id);
     if (!ws) return undefined;
+    if (this.archiving.has(id)) {
+      const why = `${ws.name} is being archived, so it was not merged`;
+      opts.failed ? opts.failed(`${why}.`) : this.deps.toast(why, 'warn');
+      return undefined;
+    }
+    const job = this.mergeNow(id, ws, opts);
+    this.merging.set(id, job);
+    try {
+      return await job;
+    } finally {
+      if (this.merging.get(id) === job) this.merging.delete(id);
+    }
+  }
+
+  private async mergeNow(id: string, ws: Workspace, opts: { readonly push?: boolean; readonly force?: boolean; readonly failed?: (why: string) => void }): Promise<MergeResult | undefined> {
     const result = await this.act("Couldn't merge", () => this.deps.manager.merge(id, this.taskLabel(id), opts.force), undefined, opts.failed ? { failed: opts.failed } : {});
     if (!result) return undefined;
     this.deps.store.dispatch({ type: 'conflicts', id, files: !result.ok && result.reason === 'conflict' ? result.files : [] });

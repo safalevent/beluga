@@ -183,8 +183,16 @@ describe('response size', () => {
     const answer = await raw(port, { headers: bearer(access), body: call('beluga_chat_read') });
     const out = JSON.parse(toolText(answer)) as { truncated: boolean; partial: string; note: string };
     expect(out.truncated).toBe(true);
-    expect(out.partial.length).toBe(LIMITS.remote.responseChars);
+    expect(out.partial.length).toBeGreaterThan(LIMITS.remote.responseChars * 0.9);
     expect(out.note).toMatch(/narrower/);
+  });
+
+  it('a cut result full of quotes still fits the limit (B2-131)', async () => {
+    const { service, port } = await started({ tools: [tool('beluga_chat_read', { run: () => ({ text: '"\\'.repeat(LIMITS.remote.responseChars) }) })] });
+    const { access } = remoteGrant(service);
+    const text = toolText(await raw(port, { headers: bearer(access), body: call('beluga_chat_read') }));
+    expect(text.length).toBeLessThanOrEqual(LIMITS.remote.responseChars);
+    expect(JSON.parse(text)).toMatchObject({ truncated: true });
   });
 
   it('leaves a short result as it was', async () => {

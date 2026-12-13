@@ -97,7 +97,7 @@ export async function runMcp(args: readonly string[], out: (text: string) => voi
     case 'unpause': {
       flags(args[0], args.slice(1), {});
       const status = (await callDaemon('external.setPaused', args[0] === 'pause')) as ExternalStatus;
-      out(status.paused ? 'Paused: every agent is refused and what they had going stopped. Their grants stay. Undo it with beluga mcp unpause.\n' : 'Agents may connect again.\n');
+      out(status.paused ? 'Paused: every agent is refused and their work stopped. Their grants stay. beluga mcp unpause lets them in.\n' : 'Agents may connect again.\n');
       return 0;
     }
     case 'activity':
@@ -190,7 +190,7 @@ async function statusText(args: readonly string[]): Promise<string> {
 }
 
 function describe(status: ExternalStatus): string {
-  const paused = status.paused ? 'Paused: every agent is refused, and their grants stay. beluga mcp unpause lets them in.\n' : '';
+  const paused = status.paused ? 'Paused: every agent is refused. Their grants stay. beluga mcp unpause lets them in.\n' : '';
   if (status.on) return `External agents: on, at ${status.url}\n${(status.routes ?? []).map(routeLine).join('')}${paused}`;
   return status.error ? `External agents: not listening: ${status.error}\n` : 'External agents: off\n';
 }

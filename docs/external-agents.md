@@ -170,7 +170,14 @@ Each reply is one text item that holds JSON. A refusal or a failure sets `isErro
 
 **The `beluga_*` tools do not use this wrapper.** Their reply is the object itself, with its own fields at the top. A field that holds what people or agents wrote is marked in place as `{"untrusted": true, "text", "truncated"}`, and a `notice` goes with it.
 
-**`start_task`** replies without the wrapper too, when the task's worktree is made and its first message has gone in:
+**`start_task`** starts a task from a board by its `key`, like `BOB-12`. `task_list` with `project` lists a project's tasks. To make a new one, call `task_create` with `project`, `title` and `goal`: its reply names the key. Reach both through `beluga_call`. A first task looks like this:
+
+```json
+{ "tool": "task_create", "arguments": { "project": "my-project", "title": "Say hello", "goal": "Reply with the word hello." } }
+{ "tool": "start_task", "arguments": { "key": "BOB-12" } }
+```
+
+`start_task` replies without the wrapper too, when the task's worktree is made and its first message has gone in:
 
 ```json
 { "chatId": "<chat id>", "runId": "<run id>", "delivery": "started" }
@@ -337,7 +344,7 @@ A Plastic project is a folder with `.plastic` and no `.git`, whose tasks use Pla
 
 The other tools work as in any project: the chat tools, the board tools, the file tools, `chat_fork`, `project_branches` (the server's branches) and `worktree_info`.
 
-**Cards.** A check-in and a merge reach the Plastic server, so teammates see them. `plastic_checkin`, `plastic_land` and `merge_worktree` ask you with a card at every level, Full too. The card of `plastic_checkin` lists the paths, and only those paths go in. An Always on these cards holds for that project until Beluga quits. The cards of `merge_worktree` and `archive_worktree` have this Always at every level for an agent on this computer, in git projects too. The Always of `merge_worktree` is saved (B2-75): it holds for that agent and that project after Beluga starts again, also for a merge with `force` where an agent works now. **Stop** or **Revoke** on the agent in Settings › External agents takes it back. The card of an archive where an agent works now says that it stops that agent, and has the Always too. The read tools and `plastic_update_main` follow the level, as the git tools do.
+**Cards.** A check-in and a merge reach the Plastic server, so teammates see them. `plastic_checkin`, `plastic_land` and `merge_worktree` ask you with a card at every level, Full too. The card of `plastic_checkin` lists the paths, and only those paths go in. An Always on these cards holds for that project until Beluga quits. The cards of `merge_worktree` and `archive_worktree` have this Always at every level for an agent on this computer, in git projects too. The Always of `merge_worktree` also covers a merge with `force` where an agent works now. Like every Always, it holds until Beluga quits. **Stop** or **Revoke** on the agent in Settings › External agents takes it back. The card of an archive where an agent works now says that it stops that agent, and has the Always too. The read tools and `plastic_update_main` follow the level, as the git tools do.
 
 **The tools named for git are refused in a Plastic project.** The refusal is `invalid_request`, and its message names the tool to use:
 

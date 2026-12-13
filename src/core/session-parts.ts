@@ -399,5 +399,5 @@ const SIGN_OUT_MS = 30_000;
 const runsWell = (command: readonly string[] | undefined, env: Readonly<Record<string, string>>): Promise<boolean> =>
   new Promise((resolve) => {
     if (!command) return resolve(false);
-    execFile(command[0]!, command.slice(1), { env, timeout: SIGN_OUT_MS, shell: /\.(cmd|bat)$/i.test(command[0]!) }, (err) => resolve(!err));
+    execFile(command[0]!, command.slice(1), { windowsHide: true, env, timeout: SIGN_OUT_MS, shell: /\.(cmd|bat)$/i.test(command[0]!) }, (err) => resolve(!err));
   });

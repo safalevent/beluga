@@ -54,7 +54,7 @@ export const SETTINGS: readonly Entry[] = [
     ['Your name', 'What friends see in the room.', 'profile display name'],
     ['Your picture', 'Friends and people in your groups see it.', 'avatar photo profile image'],
     ['Language', 'The language of Beluga’s windows and menus. Beluga reloads to switch.', 'language locale chinese english translation 语言 中文 简体'],
-    ['Start Beluga when I sign in', 'Beluga starts without its window, so your plans go on after the computer restarts.', 'login startup autostart boot restart launch background'],
+    ['Start Beluga when I sign in', 'Beluga starts without its window, so plans go on after a restart.', 'login startup autostart boot restart launch background'],
     ["Friends' requests for your agent", "For people you haven't picked a trust level for.", 'default policy trust sharing allow private'],
   ]),
   group('general', 'Updates', 'Update automatically, check for updates.', 'update upgrade version new release'),
@@ -86,7 +86,7 @@ export const SETTINGS: readonly Entry[] = [
   group('appearance', 'Dark theme', 'The window’s colours at night.', 'theme night colors colours palette oled black'),
   ...rows('appearance', 'Low Power', [
     ['Low Power mode', 'Beluga does less and shows less to save the battery.', 'battery energy save power performance slow'],
-    ['Stay awake while agents work', 'The computer doesn’t go to sleep while an agent is working.', 'sleep awake caffeinate lid power idle'],
+    ['Stay awake while agents work', 'The display still turns off.', 'sleep awake caffeinate lid power idle'],
   ]),
   ...rows('appearance', 'Layout', [
     ['Text size', 'Bigger and smaller text, everywhere.', 'font size zoom bigger smaller scale'],

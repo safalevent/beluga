@@ -9,7 +9,7 @@ import { defaultAgentOf } from '@beluga/protocol.js';
 import { Icon } from '../components/Icon.js';
 import { Button, Dot, Tip, cx } from '../components/ui.js';
 import { useActions } from '../lib/actions.js';
-import { useApi, useApp, useBeluga, useUi } from '../lib/beluga.js';
+import { useApp, useBeluga, useUi } from '../lib/beluga.js';
 import { agentName } from '../lib/agent-words.js';
 import { brandText } from '../lib/brand.js';
 import { macNoticeTarget, openNoticeTarget } from '../lib/notices.js';
@@ -21,7 +21,7 @@ import { EDIT_ANSWER_EVENT, GivenAnswer, QuestionHeadActions, SendGroup, useAskA
 import { useNow } from './Items.js';
 import { approvalsHere, waitingElsewhere } from './waiting-here.js';
 import { TransferAsk } from './TransferAsk.js';
-import { transmitLabel } from '@beluga/shared/transfer-policy.js';
+import { ApprovalActions } from './ApprovalActions.js';
 import s from './attention.module.css';
 
 /**
@@ -50,7 +50,6 @@ export function Attention({ channel, planInChat = false }: { channel?: string; p
  * one approval, with `lead` above it (a parent chat's card for its thread's, threads/ThreadAsks.tsx).
  */
 export function Approvals({ channel, only, lead }: { channel?: string; only?: string; lead?: ReactNode }) {
-  const api = useApi();
   const all = useApp((st) => st.approvals);
   const view = useApp((st) => st.view);
   const opens = useOpens();
@@ -81,70 +80,9 @@ export function Approvals({ channel, only, lead }: { channel?: string; only?: st
       {first.kind === 'transfer' ? (
         // A big file (BLG-1294): its own card, keyed so a typed confirm never carries over to the next one.
         <TransferAsk key={first.id} approval={first} />
-      ) : first.kind === 'secret' && first.once ? (
-        // A credential file itself (a key, a cloud login): once or not, every time. Nothing makes it Always.
-        <div className={s.actions}>
-          <Button size="small" variant="primary" onClick={() => void api.host.answerApproval('yes', first.id)}>
-            Allow once
-          </Button>
-          <Button size="small" variant="quiet" onClick={() => void api.host.answerApproval('no', first.id)}>
-            Don’t allow
-          </Button>
-        </div>
-      ) : first.kind === 'secret' ? (
-        // A .env file, or a command naming a credential file: once, always for this project, or always (Settings › Environment takes it back).
-        <div className={s.actions}>
-          <Button size="small" variant="primary" onClick={() => void api.host.answerApproval('yes', first.id)}>
-            Allow once
-          </Button>
-          {first.project ? (
-            <Tip label="Your agent does this in this project without asking. Change it in Settings › Environment.">
-              <Button size="small" onClick={() => void api.host.answerApproval('project', first.id)}>Always for {first.project}</Button>
-            </Tip>
-          ) : null}
-          <Tip label="In every project. Change it in Settings › Environment.">
-            <Button size="small" variant="quiet" onClick={() => void api.host.answerApproval('always', first.id)}>
-              Always
-            </Button>
-          </Tip>
-          <Button size="small" variant="quiet" onClick={() => void api.host.answerApproval('no', first.id)}>
-            Don’t allow
-          </Button>
-        </div>
-      ) : first.kind === 'chain' ? (
-        // Agents hit a limit on messages to each other: go on with a new budget, or stop the chain.
-        <div className={s.actions}>
-          <Button size="small" variant="primary" onClick={() => void api.host.answerApproval('yes', first.id)}>
-            Continue
-          </Button>
-          <Button size="small" variant="quiet" onClick={() => void api.host.answerApproval('no', first.id)}>
-            Stop
-          </Button>
-        </div>
-      ) : first.once ? (
-        // Asked each time (a friend's request for a secret): no Always. Your agent's Chrome in a project offers Always for it.
-        <div className={s.actions}>
-          <Button size="small" variant="primary" onClick={() => void api.host.answerApproval('yes', first.id)}>
-            Allow once
-          </Button>
-          {first.project ? (
-            <Tip label="Your agent uses Chrome in this project without asking. Change it in Settings › People & access.">
-              <Button size="small" onClick={() => void api.host.answerApproval('project', first.id)}>Always for {first.project}</Button>
-            </Tip>
-          ) : null}
-          <Button size="small" variant="quiet" onClick={() => void api.host.answerApproval('no', first.id)}>
-            Decline
-          </Button>
-        </div>
       ) : (
         <div className={s.actions}>
-          <Button size="small" variant="primary" onClick={() => void api.host.answerApproval('yes', first.id)}>
-            Allow
-          </Button>
-          <Button size="small" onClick={() => void api.host.answerApproval('always', first.id)}>Always allow</Button>
-          <Button size="small" variant="quiet" onClick={() => void api.host.answerApproval('no', first.id)}>
-            Deny
-          </Button>
+          <ApprovalActions approval={first} />
         </div>
       )}
       {showAll && others.length ? (
@@ -155,15 +93,7 @@ export function Approvals({ channel, only, lead }: { channel?: string; only?: st
                 <span className={s.otherTitle}>{brandText(a.title)}</span>
                 {a.detail ? <code className={s.otherDetail}>{a.detail}</code> : null}
               </span>
-              {/* A big file over 2 GB is confirmed on its own card (typed), never from this list. */}
-              {a.transfer && a.transfer.tier !== 'ask' ? null : (
-                <Button size="small" onClick={() => void api.host.answerApproval('yes', a.id)}>
-                  {a.kind === 'chain' ? 'Continue' : a.transfer ? transmitLabel(a.transfer.size, a.transfer.files) : 'Allow'}
-                </Button>
-              )}
-              <Button size="small" variant="quiet" onClick={() => void api.host.answerApproval('no', a.id)}>
-                {a.kind === 'chain' ? 'Stop' : a.transfer ? 'Decline' : 'Deny'}
-              </Button>
+              <ApprovalActions approval={a} primary={false} />
             </li>
           ))}
         </ul>

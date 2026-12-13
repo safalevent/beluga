@@ -1,4 +1,5 @@
 import { branchRows, shortBranch } from '@beluga/shared/branch-label.js';
+import { PLASTIC_OWN_BRANCH, PLASTIC_PENDING } from '@beluga/shared/copy-choice.js';
 import type { AgentRef } from '@beluga/protocol.js';
 import type { Effort } from '@beluga/shared/settings-schema.js';
 import { useEffect, useState } from 'react';
@@ -70,9 +71,9 @@ export const WHEN_DONE = 'When done';
 export function thenOptions(into: string, plastic = false): Array<SelectOption<Then>> {
   if (plastic)
     return [
-      { value: 'branch', label: 'Stay on its branch', icon: 'branch', description: 'Checked in to a branch of its own on Plastic. Merge it when you like' },
-      { value: 'land', label: `Straight to ${shortBranch(into)}`, icon: 'merge', description: `Checked in and merged into ${into} on Plastic each time the agent finishes` },
-      { value: 'pending', label: 'Pending changes', icon: 'commit', description: `Put in your main folder as pending changes on ${into} each time the agent finishes. Nothing is checked in until you check in` },
+      { value: 'branch', label: 'Stay on its branch', icon: 'branch', description: `${PLASTIC_OWN_BRANCH}. Nothing reaches ${into} until you merge it` },
+      { value: 'land', label: `Straight to ${shortBranch(into)}`, icon: 'merge', description: `Checked in and merged into ${into}` },
+      { value: 'pending', label: 'Pending changes', icon: 'commit', description: `${PLASTIC_PENDING} on ${into}. You check them in` },
     ];
   return [
     { value: 'branch', label: 'Stay on its branch', icon: 'branch', description: `Nothing reaches ${into} until you open a PR or merge it from the branch button` },
@@ -81,9 +82,9 @@ export function thenOptions(into: string, plastic = false): Array<SelectOption<T
 }
 
 /** The When done field's hover tip, in the words of what the project's tasks are on (git or Plastic). */
-export const thenTip = (into: string, plastic = false): string =>
+export const thenTip = (plastic = false): string =>
   plastic
-    ? `What happens each time the agent finishes. Straight to ${shortBranch(into)}: the agent still works in a workspace of its own, and its work is checked in and merged into ${into} on Plastic. Pending changes: its work goes in your main folder as pending changes on ${into}, and nothing is checked in until you check in`
+    ? 'What happens each time the agent finishes. It always works in a workspace of its own'
     : 'What happens each time the agent finishes. Either way it works in a worktree of its own, never in your main folder. You can change this later from the branch button';
 
 /**
@@ -157,7 +158,7 @@ export function ThenField({ projectId, base, land, onChange }: { projectId: stri
   return (
     <label className={s.field}>
       <span className={s.fieldLabel}>{WHEN_DONE}</span>
-      <Tip label={thenTip(into, plastic)}>
+      <Tip label={thenTip(plastic)}>
         <Select
           className={s.select}
           size="small"

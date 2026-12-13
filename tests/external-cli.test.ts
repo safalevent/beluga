@@ -115,7 +115,7 @@ describe('beluga mcp, with Beluga running', () => {
       expect(await output('stop', grant.id)).toEqual({ code: 0, text: `${grant.id} had nothing going.\n` });
       expect(await output('stop', 'nope')).toEqual({ code: 1, text: 'No agent nope. beluga mcp agents lists the ids.\n' });
       expect((await output('stop', '--all')).text).toBe('No agent had anything going.\n');
-      expect((await output('pause')).text).toContain('Undo it with beluga mcp unpause');
+      expect((await output('pause')).text).toContain('beluga mcp unpause lets them in');
       expect(readExternalConfig().paused).toBe(true);
       expect((await output('status')).text).toMatch(/^External agents: on, at .*\nPaused: every agent is refused/);
       expect((await output('unpause')).text).toBe('Agents may connect again.\n');

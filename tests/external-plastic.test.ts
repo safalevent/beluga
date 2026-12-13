@@ -254,8 +254,13 @@ describe('an external agent on a Plastic project', () => {
     t.working.clear();
     // A conflict says what to call next.
     const land = t.port.plastic.land;
+    // Handed to the task's agent: the land follows, and no other solve is offered (B2-131).
+    (t.port.plastic as { land: unknown }).land = async () => ({ landed: false, reason: 'conflict', files: ['Run.cs'], solving: true });
+    expect(await t.call('plastic_land', { task: second })).toMatchObject({ landed: false, reason: 'conflict', resolving: true, next: expect.stringContaining('beluga_chat_wait') });
     (t.port.plastic as { land: unknown }).land = async () => ({ landed: false, reason: 'conflict', files: ['Run.cs'] });
-    expect(await t.call('plastic_land', { task: second })).toMatchObject({ landed: false, reason: 'conflict', next: expect.stringContaining('handleConflicts') });
+    const again = await t.call('plastic_land', { task: second });
+    expect(again).toMatchObject({ landed: false, reason: 'conflict', next: expect.stringContaining('beluga_chat_send') });
+    expect(JSON.stringify(again)).not.toContain('handleConflicts');
     (t.port.plastic as { land: unknown }).land = land;
     t.cards.length = 0;
     expect(await t.call('plastic_land', { task: second })).toMatchObject({ landed: true, changesets: 1, into: '/main' });

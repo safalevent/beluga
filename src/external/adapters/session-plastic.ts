@@ -154,7 +154,7 @@ export function sessionPlastic(session: Session): PlasticPort {
       const result = await ctl().land(id);
       if (!result) throw new Error(`Beluga could not land ${ws.name}. It stays as it was.`);
       if (result.ok) return { landed: true, changesets: result.landed, into: ws.base ?? need(id).base };
-      return { landed: false, reason: result.reason, files: result.files };
+      return { landed: false, reason: result.reason, files: result.files, ...('solving' in result && result.solving ? { solving: true } : {}) };
     },
     updateMain: async (projectId) => {
       const project = need(projectId);

@@ -111,6 +111,9 @@ export function sessionControl(session: Session, opts: { readonly runCap?: (agen
       questions: q.question.questions.map((x) => ({ question: x.question, header: x.header, options: x.options.map((o) => o.label), multiSelect: x.multiSelect })),
     }] : []));
 
+  // Its run: one it sent, or one Beluga runs for it (a merge's conflict solve after its merge_worktree), as its cards already say (B2-131).
+  const asks = (q: QuestionRef, agentId: string): boolean => runsBy.get(q.runId) === agentId || session.host.externalRunChannels(externalRequester(agentId)).includes(channelOf(q.chatId));
+
   return {
     launch: async ({ by, projectId = STANDALONE_CHATS, message, strategy, baseRef, name, chatId, model, effort, runtime, pending }) => {
       const ctl = session.workspaces;
@@ -153,11 +156,11 @@ export function sessionControl(session: Session, opts: { readonly runCap?: (agen
     interrupt: (by, chatId) => session.host.interruptExternal(externalRequester(by.id), channelOf(chatId)),
     rename: (chatId, name) => session.workspaces?.renameChat(chatId, name) ?? Promise.resolve(),
     startedBy: (chatId) => session.workspaces?.manager.find(chatId)?.startedByAgent?.id,
-    questions: (agentId) => open().filter((q) => runsBy.get(q.runId) === agentId),
+    questions: (agentId) => open().filter((q) => asks(q, agentId)),
     checkPick,
     checkReady,
     answerQuestion: (agentId, questionId, answers) => {
-      const question = open().find((q) => q.id === questionId && runsBy.get(q.runId) === agentId);
+      const question = open().find((q) => q.id === questionId && asks(q, agentId));
       if (!question) return false;
       session.questions.answer(question.id, { kind: 'answers', answers: { ...answers } });
       return true;

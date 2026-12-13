@@ -246,7 +246,7 @@ const isUnauthorized = (err: unknown): boolean => /\b401\b|unauthorized/i.test(e
 /** The repo's main folder names the project, also from one of its worktrees. */
 function hereProject(): string {
   try {
-    const common = execFileSync('git', ['rev-parse', '--path-format=absolute', '--git-common-dir'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
+    const common = execFileSync('git', ['rev-parse', '--path-format=absolute', '--git-common-dir'], { windowsHide: true, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
     return path.basename(path.dirname(common));
   } catch {
     return path.basename(process.cwd());

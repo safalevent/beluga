@@ -1,5 +1,4 @@
 import type { ReactNode } from 'react';
-import { transmitLabel } from '@beluga/shared/transfer-policy.js';
 import { findWorkspace, stateOf } from '@beluga/ui/workspace-models.js';
 import { formatTokens } from '@beluga/ui/work-models.js';
 import { formatBytes } from '@beluga/shared/format.js';
@@ -30,6 +29,7 @@ import { fileManager } from '../lib/os-words.js';
 import { ThreadsSection } from '../threads/ThreadsSection.js';
 import { Panel } from './inspector-parts.js';
 import { ChatSchedules, useAssistantChannel } from '../chat/ChatSchedules.js';
+import { ApprovalActions } from '../chat/ApprovalActions.js';
 
 function Field({ label, children }: { label: string; children: ReactNode }) {
   return (
@@ -42,7 +42,6 @@ function Field({ label, children }: { label: string; children: ReactNode }) {
 
 /** Everything waiting on you, in one place, wherever you are. */
 function NeedsYou() {
-  const api = useApi();
   const actions = useActions();
   const state = useApp((st) => ({ approvals: st.approvals, questions: st.questions, projects: st.projects, shared: st.shared }), sameFields);
   const { approvals, questions } = state;
@@ -61,15 +60,7 @@ function NeedsYou() {
             {a.title}
           </div>
           <div className={s.needActions}>
-            {/* A big file over 2 GB (BLG-1294) is confirmed on its card, with the size typed. */}
-            {a.transfer && a.transfer.tier !== 'ask' ? null : (
-              <Button size="small" variant="primary" onClick={() => void api.host.answerApproval('yes', a.id)}>
-                {a.transfer ? transmitLabel(a.transfer.size, a.transfer.files) : 'Allow'}
-              </Button>
-            )}
-            <Button size="small" variant="quiet" onClick={() => void api.host.answerApproval('no', a.id)}>
-              {a.transfer ? 'Decline' : 'Deny'}
-            </Button>
+            <ApprovalActions approval={a} />
           </div>
         </div>
       ))}

@@ -114,7 +114,7 @@ export function DeleteArchivedAlert({ item, onCancel, onDelete }: { item: Overvi
             {plastic ? (
               lose ? (
                 <>
-                  <strong>{count(lose.unpushed, 'changeset')}</strong> on <code>{lose.branch}</code> {lose.unpushed === 1 ? 'isn’t' : 'aren’t'} merged into <code>{lose.into}</code>. {lose.unpushed === 1 ? 'It stays' : 'They stay'} on the branch in Plastic, but deleting loses the task and the conversation, so Beluga can’t merge {lose.unpushed === 1 ? 'it' : 'them'} anymore.
+                  <strong>{count(lose.unpushed, 'changeset')}</strong> on <code>{lose.branch}</code> {lose.unpushed === 1 ? 'isn’t' : 'aren’t'} merged into <code>{lose.into}</code>. {lose.unpushed === 1 ? 'It stays' : 'They stay'} on the branch in Plastic. Deleting loses the task and the conversation.
                 </>
               ) : (
                 <>

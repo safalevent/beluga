@@ -1,6 +1,7 @@
 import { isExternalRequester } from '../core/trust.js';
 import type { Approval, DomainState, TransferAsk } from '../core/store.js';
 import { transmitLabel } from '../shared/transfer-policy.js';
+import { alwaysChoices } from '../core/approval-choices.js';
 import { OFFER_DETAIL, knockWords, offerWords } from '../core/team/model.js';
 import { teamEnvDetail, teamEnvWords, teamShareDetail, teamShareWords } from '../shared/team-env.js';
 import type { PendingQuestion } from '../core/collab-store.js';
@@ -72,10 +73,10 @@ function approvalItem(state: DomainState, a: Approval): NeedsYou {
     actions: a.transfer ? transferActions(a, a.transfer) : [
       { label: a.kind === 'chain' ? 'Continue' : a.once ? 'Allow once' : 'Approve', tone: 'main', method: 'host.answerApproval', args: ['yes', a.id] },
       { label: a.kind === 'chain' ? 'Stop' : 'Decline', tone: 'danger', method: 'host.answerApproval', args: ['no', a.id] },
-      // A friend's request for a secret is asked each time: no Always.
-      ...(a.once ? [] : [{ label: 'Always', tone: 'plain' as const, method: 'host.answerApproval', args: ['always', a.id] }]),
-      // Your agent's Chrome in a project: Always for that project (a .env card keeps its Always on the Mac).
-      ...(a.once && a.project && a.kind === 'tool' ? [{ label: `Always for ${clip(a.project, 60)}`, tone: 'plain' as const, method: 'host.answerApproval', args: ['project', a.id] }] : []),
+      // The Mac's Always (B2-137), in the phone's words; a .env card keeps its Always for the project on the Mac.
+      ...alwaysChoices({ ...a, ...(a.project ? { project: clip(a.project, 60) } : {}) })
+        .filter((c) => a.kind !== 'secret' || c.answer === 'always')
+        .map((c) => ({ label: c.answer === 'always' ? 'Always' : c.label, tone: 'plain' as const, method: 'host.answerApproval', args: [c.answer, a.id] })),
     ],
   };
 }

@@ -205,7 +205,7 @@ interface StatusRound {
 const newRound = (): StatusRound => ({ base: new Map(), main: new Map() });
 
 /** Tasks use › Git worktrees, on a computer with no git. */
-export const NO_GIT_FOR_WORKTREES = 'Git worktrees need git, and git isn’t installed on this computer. Install git, then choose Git worktrees again. Tasks keep using Plastic.';
+export const NO_GIT_FOR_WORKTREES = 'Git isn’t installed on this computer. Install it, then choose Git worktrees again. Tasks keep using Plastic.';
 
 export const TASKS_AT_ONCE = 2;
 /** Rewind Here keeps Beluga's copy of a pending changes task's files for this many of its latest messages. */

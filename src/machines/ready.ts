@@ -304,7 +304,7 @@ function shAt(home: string): ReadyDeps['sh'] {
   return (command, opts = {}) =>
     new Promise((resolve) => {
       if (!bash) return resolve({ code: 127, out: 'Getting ready needs Git for Windows (its bash): install it from git-scm.com, or set CLAUDE_CODE_GIT_BASH_PATH' });
-      execFile(bash, ['-lc', `${PATHS} ${command}`], { cwd: opts.cwd ?? home, timeout: opts.timeoutMs ?? 60_000, maxBuffer: 4 * 1024 * 1024, env: userEnv(process.env, home) }, (err, stdout, stderr) => {
+      execFile(bash, ['-lc', `${PATHS} ${command}`], { windowsHide: true, cwd: opts.cwd ?? home, timeout: opts.timeoutMs ?? 60_000, maxBuffer: 4 * 1024 * 1024, env: userEnv(process.env, home) }, (err, stdout, stderr) => {
         const code = err ? (typeof (err as { code?: unknown }).code === 'number' ? ((err as { code: number }).code) : 1) : 0;
         resolve({ code, out: `${stdout}${stderr}`.slice(-20_000) });
       });

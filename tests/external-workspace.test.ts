@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
@@ -181,30 +181,32 @@ describe('worktree, merge and phone look tools', () => {
     expect(cards).toHaveLength(2);
   });
 
-  it('an Always on a merge is saved: it holds after Beluga starts again, until the agent is revoked', async () => {
+  it('an Always on a merge holds until Beluga quits: not after a start, and an older saved list is not used (B2-137)', async () => {
     let c = await connect('trusted');
     answer = 'always';
     await call(c, 'merge_worktree', { worktree: 'w3' });
-    await call(c, 'archive_worktree', { worktree: 'w3' });
-    expect(cards).toHaveLength(2);
-    const restart = async (): Promise<Client> => {
-      await client?.close();
-      client = undefined;
-      await service.stop();
-      service = await open();
-      return attach();
-    };
-    c = await restart();
     expect(await call(c, 'merge_worktree', { worktree: 'w3' })).toEqual({ merged: true });
+    expect(cards).toHaveLength(1);
+    expect(cards[0]!.title).toContain('(Always: for api, until Beluga quits)');
+    expect(readFileSync(path.join(dir, 'c.json'), 'utf8')).not.toContain('always');
+    // A list an older Beluga saved: the file still loads, and the list means nothing now.
+    const file = path.join(dir, 'c.json');
+    writeFileSync(file, JSON.stringify({ ...JSON.parse(readFileSync(file, 'utf8')), always: [`${grantId} merge_worktree project:p1`] }));
+    await client?.close();
+    client = undefined;
+    await service.stop();
+    service = await open();
+    expect(service.status().url).toBeDefined();
+    c = await attach();
+    await call(c, 'merge_worktree', { worktree: 'w3' });
     expect(cards).toHaveLength(2);
-    // Only the merge's: an archive's Always held until Beluga quit.
-    await call(c, 'archive_worktree', { worktree: 'w3' });
-    expect(cards).toHaveLength(3);
-    expect(cards[0]!.title).not.toContain('until Beluga quits');
-    expect(cards[2]!.title).toContain('until Beluga quits');
-    // Revoked, it is gone from the file too: an agent that comes later starts with a card.
-    service.revoke(grantId);
-    expect(readFileSync(path.join(dir, 'c.json'), 'utf8')).not.toContain(grantId);
+    expect(readFileSync(file, 'utf8')).not.toContain('"always"');
+  });
+
+  it('a merge refused for uncommitted changes names the tools that fix it (B2-131)', async () => {
+    const c = await connect('full');
+    vi.mocked(port.merge).mockRejectedValueOnce(new Error('w3 has uncommitted changes. Commit them first.'));
+    expect(await call(c, 'merge_worktree', { worktree: 'w3' })).toMatchObject({ error: 'invalid_request', message: expect.stringMatching(/worktree_commit.*force: true/) });
   });
 
   it('an Always on a merge covers a forced merge where an agent works', async () => {
