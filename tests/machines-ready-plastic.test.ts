@@ -109,7 +109,7 @@ describe('Get Ready for a Plastic project', () => {
   });
 
   it('a branch name Beluga can’t read back is refused at once', () => {
-    expect(() => new Readying(computer().deps).start(ID, 'game', { branch: "/main/my'branch" })).toThrow(/ends a name/);
+    expect(() => new Readying(computer().deps).start(ID, 'game', { branch: "/main/my'branch" })).toThrow(/Rename it in Plastic/);
     // A space, and letters of any language, are fine (B2-102).
     for (const ok of ['/main/my branch', '/main/sanat işi', '/main/beluga-x']) expect(shareableBranch(ok)).toBe(true);
     for (const bad of ['/main/ lead', '/main/trail ', '/main/two  spaces', '/main/a@b', '/main/a#1', 'main']) expect(shareableBranch(bad)).toBe(false);

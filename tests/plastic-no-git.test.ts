@@ -99,7 +99,7 @@ describe('a Plastic project on a computer with no git (B2-98)', () => {
     await mgr.createWorktree(project().id, 'Jump');
     await expect(mgr.setTasksUse(project().id, 'git')).rejects.toThrow(NO_GIT_FOR_WORKTREES);
     expect(project().plastic?.native).toBe(true);
-    expect(NO_GIT_FOR_WORKTREES).toMatch(/Install git/);
+    expect(NO_GIT_FOR_WORKTREES).toMatch(/Install it/);
     // The one start of git is the question "is there a git?".
     expect(gitCalls).toEqual([['--version']]);
   });
