@@ -23,6 +23,14 @@ interface RunFacts {
   readonly lastAt?: number;
 }
 
+/** One thing a thread under a chat waits for you on: its question, its plan or its approval. `at`: when it was asked, if known. */
+export interface ThreadAsk {
+  readonly id: string;
+  readonly kind: 'question' | 'plan' | 'approval';
+  readonly channel: string;
+  readonly at?: number;
+}
+
 // The log is replaced, never changed, so one pass per log serves every chat.
 const runIndex = new WeakMap<readonly LogItem[], ReadonlyMap<string, RunFacts>>();
 
@@ -41,10 +49,22 @@ export function handSourceOf(state: FactSource, key: string): HandSource {
   const failed = runs.flatMap(([c, r]) => [...(r?.failedAt !== undefined ? [r.failedAt] : []), ...(r?.limit && autoContinueFor(state.prefs, c, r.limit.resumeAt).kind !== 'scheduled' ? [r.limit.at] : [])]);
   return {
     // What waits for your answer: an approval or a question. A run that says it waits on an approval only counts with the approval itself (it may be someone else's).
-    openIds: [...state.approvals.filter((a) => a.channel !== undefined && channels.includes(a.channel)).map((a) => a.id), ...state.questions.filter((q) => q.channel !== undefined && channels.includes(q.channel)).map((q) => q.qid)],
+    openIds: asksIn(state, channels).map((x) => x.id),
     planStuck: key.startsWith('plan:') && planStuck(state, key.slice(5)),
     ...(failed.length ? { failedAt: Math.max(...failed) } : {}),
   };
+}
+
+/**
+ * What the threads under a chat (`ws:<id>`) wait for you on, oldest first: the asks that raise its
+ * hand (handSourceOf), less its own. Its chat answers them in a card above the box; one with no
+ * time keeps its place after the rest.
+ */
+export function threadAsksOf(state: Pick<FactSource, 'projects' | 'plans' | 'board' | 'prefs' | 'sentinel' | 'approvals' | 'questions'>, id: string): readonly ThreadAsk[] {
+  const own = `ws:${id}`;
+  const asks = asksIn(state, channelsOf(state, own).filter((c) => c !== own));
+  const at = (x: ThreadAsk): number => x.at ?? Number.MAX_SAFE_INTEGER;
+  return asks.sort((a, b) => at(a) - at(b));
 }
 
 /** A chat works while its own turn runs, a thread under it works, or a Claude Code session there does. */
@@ -88,6 +108,15 @@ function planStuck(state: Pick<DomainState, 'plans'>, planId: string): boolean {
   const plan = planById(state.plans, planId);
   if (plan?.status !== 'active') return false;
   return Object.values(plan.watch ?? {}).some((w) => w.needsYou) || Object.values(plan.rescue ?? {}).some((r) => r.yours);
+}
+
+/** The approvals and questions asked in these conversations, approvals first. */
+function asksIn(state: Pick<FactSource, 'approvals' | 'questions'>, channels: readonly string[]): ThreadAsk[] {
+  const here = (channel: string | undefined): channel is string => channel !== undefined && channels.includes(channel);
+  return [
+    ...state.approvals.flatMap((a) => (here(a.channel) ? [{ id: a.id, kind: 'approval' as const, channel: a.channel, ...(a.askedAt !== undefined ? { at: a.askedAt } : {}) }] : [])),
+    ...state.questions.flatMap((q) => (here(q.channel) ? [{ id: q.qid, kind: q.question.kind === 'plan' ? ('plan' as const) : ('question' as const), channel: q.channel, ...(q.askedAt !== undefined ? { at: q.askedAt } : {}) }] : [])),
+  ];
 }
 
 function runsOf(log: readonly LogItem[]): ReadonlyMap<string, RunFacts> {

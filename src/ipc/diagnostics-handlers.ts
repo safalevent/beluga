@@ -18,4 +18,10 @@ export const DIAGNOSTICS_HANDLERS = {
   'diagnostics.windowCrash': (_s, p) => {
     blackbox.record('error', `window: ${p.part} crashed: ${p.message}${p.stack ? `\n${p.stack}` : ''}`);
   },
+  'diagnostics.windowMedia': (_s, p) => {
+    const line = `window: ${p.kind} failed after ${Math.round(p.ms)} ms: ${p.name}${p.message ? `: ${p.message.replace(/\s+/g, ' ')}` : ''}`;
+    blackbox.record('error', line);
+    // stderr is daemon.log in the app: the line a tester can find without Report a Problem.
+    console.warn(`[call] ${line}`);
+  },
 } satisfies DiagnosticsHandlers;

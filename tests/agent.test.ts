@@ -15,7 +15,7 @@ const bridge: RoomBridge = {
   },
   writeReport: async (title) => `proj/.beluga/reports/${title}.md`,
   reportUsage: () => undefined,
-  getPeerFile: async (peer, file, saveTo) => `${saveTo ?? '~/Downloads/klaud'}/${peer}/${file}`,
+  getPeerFile: async (peer, file, saveTo) => `Saved to ${saveTo ?? '~/Downloads/klaud'}/${peer}/${file}`,
   sendFile: async (peer, file) => `Offered ${file} to ${peer}`,
 };
 

@@ -1,7 +1,7 @@
-import { useRef, useState } from 'react';
+import { type ReactNode, useRef, useState } from 'react';
 import type { PendingQuestion } from '@beluga/core/collab-store.js';
 import { isDecisionQid } from '@beluga/core/plans/decisions.js';
-import { chosenOf } from '@beluga/shared/question-group.js';
+import { chosenOf, optionMark } from '@beluga/shared/question-group.js';
 import { answerTyped, currentQuestion } from '@beluga/ui/collab-actions.js';
 import { Markdown } from '../chat/Markdown.js';
 import { MentionHighlighter } from '../chat/MentionHighlighter.js';
@@ -19,9 +19,10 @@ import s from './plan-ask.module.css';
  * In the plan's conversation, above its box: what's asked of you here, answered right here. A
  * task of yours in the plan (a decision: no worktree for it) or the plan's Claude asking: the
  * question, its options (pick one, or several and Done), and your own words instead, with
- * images pasted or dropped in as in any message box.
+ * images pasted or dropped in as in any message box. A parent chat asks for its thread's question
+ * with it too (threads/ThreadAsks.tsx): `lead` says whose it is, above the question.
  */
-export function PlanAsk({ q }: { q: PendingQuestion }) {
+export function PlanAsk({ q, lead, className = s.card }: { q: PendingQuestion; lead?: ReactNode; className?: string }) {
   const actions = useActions();
   const { client, ui } = useBeluga();
   const api = useApi();
@@ -80,7 +81,8 @@ export function PlanAsk({ q }: { q: PendingQuestion }) {
   };
   const writing = Boolean(own.trim()) || att.images.length > 0 || att.files.length > 0;
   return (
-    <div className={cx(a.card, s.card)} role="group" aria-label={decision ? 'Your call' : 'Your agent asks'} data-testid="plan-ask">
+    <div className={cx(a.card, className)} role="group" aria-label={decision ? 'Your call' : 'Your agent asks'} data-testid="plan-ask">
+      {lead}
       <div className={a.head}>
         <Icon name={decision ? 'hand' : 'claude'} size={13} className={a.claude} />
         <span className={a.title}>{current.header || (decision ? 'Your call' : 'Your agent asks')}</span>
@@ -93,6 +95,7 @@ export function PlanAsk({ q }: { q: PendingQuestion }) {
         <div className={a.options} role={current.multiSelect ? 'group' : 'radiogroup'} aria-label={current.multiSelect ? 'Pick any' : 'Pick one'}>
           {current.options.map((o, i) => {
             const on = chosen.has(o.label);
+            const mark = optionMark(o.label);
             return (
               <button
                 key={o.label}
@@ -104,7 +107,10 @@ export function PlanAsk({ q }: { q: PendingQuestion }) {
               >
                 <span className={a.optionKey}>{current.multiSelect ? <Icon name={on ? 'check' : 'plus'} size={10} /> : i + 1}</span>
                 <span className={a.optionText}>
-                  <span className={a.optionLabel}>{o.label}</span>
+                  <span className={a.optionLabel}>
+                    {mark.label}
+                    {mark.recommended ? <span className={a.suggested}>Recommended</span> : null}
+                  </span>
                   {o.description ? <span className={a.optionDesc}>{o.description}</span> : null}
                 </span>
               </button>

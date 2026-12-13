@@ -92,7 +92,7 @@ interface FolderGrant {
 }
 
 /** Room messages that may travel over a friend's link, and only about what you share. */
-const KINDS = new Set<Body['kind']>(['chat', 'chat_react', 'agent_request', 'agent_event', 'agent_question', 'agent_answer', 'fs_list', 'fs_read', 'fs_fetch', 'fs_search', 'ws_diff', 'fs_list_result', 'fs_read_result', 'fs_chunk', 'fs_search_result', 'ws_diff_result', 'fs_changed', 'ws_roster', 'ws_leave', 'ws_handoff', 'ws_handoff_result', 'ws_handoff_check', 'ws_handoff_check_result']);
+const KINDS = new Set<Body['kind']>(['chat', 'chat_react', 'agent_request', 'agent_event', 'agent_question', 'agent_answer', 'fs_list', 'fs_read', 'fs_fetch', 'fs_search', 'ws_diff', 'fs_list_result', 'fs_read_result', 'fs_chunk', 'fs_search_result', 'ws_diff_result', 'fs_changed', 'ws_roster', 'ws_leave', 'ws_handoff', 'ws_handoff_result', 'ws_handoff_check', 'ws_handoff_check_result', 'file_cancel']);
 const RESULTS = new Set<Body['kind']>(['fs_list_result', 'fs_read_result', 'fs_chunk', 'fs_search_result', 'ws_diff_result']);
 /** A Claude's steps as they stream only go to who's linked now; these wait for an offline Mac. */
 const KEPT_EVENTS = new Set(['queued', 'awaiting_approval', 'started', 'done', 'error', 'denied', 'answered']);
@@ -100,7 +100,8 @@ const INBOUND_KEPT = 500;
 /** How long a "do you have this repository?" before a handoff waits for its answer. */
 const CHECK_TTL_MS = 60_000;
 /** How long a file sent to a friend outside the room (send_file) may be fetched: as long as its outbox copy lives (core/remote-work.ts). */
-const FILE_TTL_MS = 15 * 60_000;
+/** A file sent to a friend: fetched in pieces for up to a day (a big one resumes after a drop, BLG-1294). */
+const FILE_TTL_MS = 24 * 60 * 60_000;
 /** A friend's worktree's conversation kept on your Mac (the pages you scrolled back to, and what's said since). */
 const HISTORY_KEPT = 2000;
 /** How long each message of a fork's conversation may be. */
@@ -576,6 +577,9 @@ export class FriendShares implements FriendSharing {
     if (RESULTS.has(body.kind)) return 'reqId' in body && this.inbound.has(`${peerId}:${body.reqId}`);
     // An image pasted in a worktree shared between you: fetched from whoever pasted it.
     if ('share' in body && body.share === ATTACHMENT_SHARE) return this.related(peerId);
+    // A file sent between you (send_file's one-file share): its pieces and its cancel go over the link,
+    // also after a restart forgot the offer (the sender's share still lets only them in).
+    if ((body.kind === 'fs_fetch' || body.kind === 'file_cancel') && body.share.startsWith('out-') && !this.state.peers.some((p) => p.peerId === peerId)) return true;
     if ('share' in body && typeof body.share === 'string') return this.shareBetween(body.share, peerId);
     if (body.kind === 'agent_answer') return !this.state.peers.some((p) => p.peerId === peerId) && this.related(peerId);
     return false;
@@ -602,6 +606,7 @@ export class FriendShares implements FriendSharing {
   /** May they open this share over the network: one shared between you, or the images you pasted where they read them. */
   private sharedWith(share: string, peerId: string): boolean {
     if (share === ATTACHMENT_SHARE) return this.related(peerId) && this.opts.session.shareService.canAccess(share, peerId, this.opts.mesh.peerId);
+    if (share.startsWith('out-') && this.opts.session.shareService.canAccess(share, peerId, this.opts.mesh.peerId)) return true;
     return this.shareBetween(share, peerId);
   }
 
@@ -695,6 +700,8 @@ export class FriendShares implements FriendSharing {
       author = m.as;
     }
     if (body.kind === 'agent_request' && (!mine || body.project)) return;
+    // Only about a file sent between you (the transfers check whose it is).
+    if (body.kind === 'file_cancel' && !body.share.startsWith('out-')) return;
     if (body.kind === 'agent_question' && !theirs) return;
     // A contributor's own agent answering them in your worktree (their "@claude" there) writes in it too.
     const guestAgent = body.kind === 'agent_event' && mine && !m.as && session.sharing.agentMayWrite(from, body.channel, body.requester);

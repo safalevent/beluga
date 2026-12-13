@@ -301,8 +301,41 @@ export class TeamBoards {
 
   /** Leave a project's team (one teammate, or all of them). Your tasks stay on your board. */
   leave(projectId: string, peerId?: string): void {
-    const gone = this.linksOf(projectId).filter((l) => !peerId || l.peerId === peerId);
+    const gone = this.leaveLinks(projectId, peerId);
     if (!gone.length) return;
+    const repo = this.repos.get(projectId)?.label ?? this.projectName(projectId);
+    this.deps.toast?.(gone.length === 1 ? `You left the team with ${this.nameOf(gone[0]!.peerId)} on ${repo}` : `You left the team on ${repo}`, 'success');
+  }
+
+  /**
+   * Take one teammate off a project's team, for everyone (BLG-1292). Anyone on the team can: the
+   * roster says they're off, each teammate linked with them drops that link and tells them, and
+   * they leave the team on their own Mac. Their tasks stay on their board; nothing else is undone.
+   */
+  remove(projectId: string, peerId: string): void {
+    if (peerId === this.self) throw new Error('To take yourself off, use Leave Team');
+    if (!this.teamed(projectId)) throw new Error('This project has no team');
+    const was = this.rosters.of(projectId)[peerId];
+    const linked = this.linksOf(projectId).find((l) => l.peerId === peerId);
+    if (!was?.on && !linked) throw new Error('They aren’t on this project’s team');
+    const name = this.nameOf(peerId);
+    this.rosters.put(projectId, { peerId, name: was?.name || name, since: was?.since ?? linked?.since ?? this.now(), on: false, at: Math.max(this.now(), (was?.at ?? 0) + 1), by: this.selfName().slice(0, 80) });
+    this.shareRoster(projectId, peerId);
+    if (linked) this.cutOff(linked, this.selfName());
+    const repo = this.repos.get(projectId)?.label ?? this.projectName(projectId);
+    this.deps.toast?.(`${name} is off the ${repo} team`, 'success');
+  }
+
+  /** Tell someone taken off the team so, and drop the link with them. */
+  private cutOff(link: TeamLink, by: string): void {
+    this.send(link.peerId, { k: 'removed', link: link.id, by: by.slice(0, 80) });
+    this.drop(link);
+  }
+
+  /** Drop a project's links (one teammate's, or all) and tell them. → the links that went. */
+  private leaveLinks(projectId: string, peerId?: string): readonly TeamLink[] {
+    const gone = this.linksOf(projectId).filter((l) => !peerId || l.peerId === peerId);
+    if (!gone.length) return gone;
     // All of them (or the last ones you had): you're off the team for everyone, not only off these links (BLG-510).
     const all = gone.length === this.linksOf(projectId).length;
     for (const link of gone) {
@@ -312,8 +345,7 @@ export class TeamBoards {
     // A teammate's link still on its way (asked, not yet accepted) goes too: its late accept gets a
     // leave back instead of putting you on the team you just left.
     if (all) this.withdrawAsked(projectId);
-    const repo = this.repos.get(projectId)?.label ?? this.projectName(projectId);
-    this.deps.toast?.(gone.length === 1 ? `You left the team with ${this.nameOf(gone[0]!.peerId)} on ${repo}` : `You left the team on ${repo}`, 'success');
+    return gone;
   }
 
   /**
@@ -409,6 +441,11 @@ export class TeamBoards {
       this.deps.notify?.({ kind: 'people', tag: 'joined', title: `${m.name} joined the ${repo} team`, body: `${this.nameOf(link.peerId)} passed it on: their tasks for it stay in step with yours.`, key: `team-member:${link.projectId}:${m.peerId}:${m.since}` });
     }
     this.shareRoster(link.projectId, link.peerId);
+    // Someone taken off the team (BLG-1292): my link with them goes too, and they hear it.
+    for (const m of won) {
+      const theirs = m.on ? undefined : this.linksOf(link.projectId).find((l) => l.peerId === m.peerId);
+      if (theirs) this.cutOff(theirs, m.by || this.nameOf(link.peerId));
+    }
   }
 
   /** Invites of mine to a project's team that wait for an answer: not offered again by themselves. */
@@ -500,6 +537,15 @@ export class TeamBoards {
           if (this.rosters.put(link.projectId, { peerId: from, name, since: was?.since ?? link.since, on: false, at: Math.max(this.now(), (was?.at ?? 0) + 1) })) this.shareRoster(link.projectId);
         }
         this.deps.toast?.(`${name} left the team on ${this.repos.get(link.projectId)?.label ?? this.projectName(link.projectId)}`, 'info');
+        return;
+      }
+      case 'removed': {
+        const link = this.links[m.link];
+        if (!link || link.peerId !== from) return;
+        const repo = this.repos.get(link.projectId)?.label ?? this.projectName(link.projectId);
+        // Off the whole team: the rest hear it from us too (a teammate on an older Beluga only knows "leave").
+        this.leaveLinks(link.projectId);
+        this.deps.notify?.({ kind: 'people', tag: 'left', title: `${m.by || this.nameOf(from)} took you off the ${repo} team`, body: 'Your tasks for it stay on your board. They no longer stay in step with the team.', key: `team-removed:${link.id}` });
         return;
       }
       case 'roster': {

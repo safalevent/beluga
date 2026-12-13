@@ -2,7 +2,7 @@ import { promises as fs, realpathSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { watch, type FSWatcher } from 'chokidar';
-import { type FsEntry, MAX_DOWNLOAD_BYTES, MAX_FILE_BYTES, type ShareInfo } from '../protocol.js';
+import { type FsEntry, MAX_FILE_BYTES, type ShareInfo } from '../protocol.js';
 import { windowsFileName } from '../shared/os-path.js';
 import { MAX_RANGE, type TextRange, textEnd } from '../shared/text-range.js';
 import { belugaEnv } from './beluga-env.js';
@@ -372,7 +372,7 @@ export class ShareService {
     const file = resolveInShare(this.find(shareName), relPath, owner);
     const stat = await fs.stat(file);
     if (stat.isDirectory()) throw new ShareError('That is a folder; pick a file');
-    if (stat.size > MAX_DOWNLOAD_BYTES) throw new ShareError(`File is too large to send (max ${MAX_DOWNLOAD_BYTES / 1024 / 1024} MB)`);
+    // No size limit (BLG-1294): it goes a piece at a time, and the receiver is asked about a big one.
     const handle = await fs.open(file, 'r');
     try {
       const size = Math.max(0, Math.min(length, stat.size - offset));

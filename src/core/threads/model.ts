@@ -1,6 +1,7 @@
 import { decodeFailure, failureText } from '../../shared/run-failure.js';
 import { THREAD_LIMITS_WHERE, THREAD_LIMIT_ROWS, type ThreadEnd, type ThreadLimits, type ThreadRecord, type ThreadState } from '../../shared/threads.js';
 import { THIS_COMPUTER } from '../../shared/assistant.js';
+import { questionAt } from '../../shared/question-group.js';
 import { type DomainState, type LogItem, busyChannels } from '../store.js';
 
 /** The rules of one thread tree: pure, no I/O (core/threads/service.ts acts on them). */
@@ -13,6 +14,15 @@ export interface ThreadNode {
   readonly channel: string;
   readonly thread: ThreadRecord;
 }
+
+/** One thing a thread waits for the person on, as its parent agent reads it. */
+export interface ThreadAskView {
+  readonly kind: 'question' | 'plan' | 'approval';
+  readonly text: string;
+}
+
+/** What thread_status shows of a question, a plan or an approval; the rest is in the thread's chat. */
+const ASK_CAP = 400;
 
 /** What the log says about a thread's turn now. */
 export interface ThreadLive {
@@ -104,6 +114,15 @@ export function chatsWithThreadsWorking(state: Pick<DomainState, 'log' | 'projec
   const value = nodes.length ? threadsWorkingUnder(nodes, busyChannels(state.log)) : new Set<string>();
   workingUnder.set(state.log, { projects: state.projects, value });
   return value;
+}
+
+/** What a thread that needs you asks, for its parent agent (thread_status): approvals first, then questions and plans. */
+export function threadAsks(state: Pick<DomainState, 'approvals' | 'questions'>, channel: string): readonly ThreadAskView[] {
+  const cut = (text: string): string => (text.length > ASK_CAP ? `${text.slice(0, ASK_CAP)}…` : text);
+  return [
+    ...state.approvals.filter((a) => a.channel === channel).map((a) => ({ kind: 'approval' as const, text: cut(a.detail ? `${a.title}: ${a.detail}` : a.title) })),
+    ...state.questions.filter((q) => q.channel === channel).map((q) => (q.question.kind === 'plan' ? { kind: 'plan' as const, text: cut(q.question.plan) } : { kind: 'question' as const, text: cut(q.question.questions[questionAt(q.question.questions, q.picked)]?.question ?? '') })),
+  ];
 }
 
 /** A result that still has to reach the parent. A thread with another owed turn reports when that turn ends. */

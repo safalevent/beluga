@@ -55,6 +55,8 @@ export const PHONE: Record<Method, Side> = {
 
   // ---- your Claude's queue and approvals
   'host.answerApproval': 'phone',
+  // A file's progress and its Cancel live in the Mac's transfers stack; the phone answers the prompt (host.answerApproval).
+  'host.cancelTransfer': 'mac',
   'host.promote': 'phone',
   'host.sendNext': 'phone',
   // Your steered message Claude hasn't read yet, answered now: like Stop, phone-sized.
@@ -414,6 +416,7 @@ export const PHONE: Record<Method, Side> = {
   'diagnostics.report': 'mac',
   'diagnostics.windowProblem': 'mac',
   'diagnostics.windowCrash': 'mac',
+  'diagnostics.windowMedia': 'mac',
 
   // ---- browsers on the web port (BLG-650): let in and revoked from the Mac's Settings or `beluga web`
   'web.link': 'mac',
@@ -587,6 +590,7 @@ export const PHONE: Record<Method, Side> = {
   // Team boards: answering an offer is the phone's (a NeedsYou card); leaving a team is the Mac's.
   'team.answer': 'phone',
   'team.leave': 'mac',
+  'team.remove': 'mac',
   'team.befriend': 'mac',
   'team.ackAssignment': 'phone',
   // Shared plans: sharing one is the Mac's (its menu); reviewing one and settling suggestions are answers, the phone's too.

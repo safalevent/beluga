@@ -11,6 +11,7 @@ import { deriveKeys, generateSecret } from '../src/net/crypto.js';
 import { startHub, type Hub } from '../src/net/hub.js';
 import { PeerClient } from '../src/net/peer-client.js';
 import { expandPath, handoffNotePrompt, handoffProblem } from '../src/core/remote-work.js';
+import { needsYou } from '../src/companion/needs-you.js';
 import { HANDOFF_FILE } from '../src/core/handoff-note.js';
 import { WorkspaceManager } from '../src/workspaces/manager.js';
 import { WorkspaceStore } from '../src/workspaces/store.js';
@@ -190,7 +191,10 @@ describe('files between computers', () => {
     writeFileSync(out, 'a,b\n1,2\n');
     // Without asking for it, kay approves what bob sends.
     await bob.session.remote.sendFile(kay.id(), out, 'here you go');
-    expect(await approve(kay)).toMatch(/^bob \(#[\w-]{6}\) sends you a file$/);
+    await waitFor(() => kay.state().approvals.length > 0, 4000);
+    // The Transmit card (BLG-1294): it names the file and its size.
+    expect(kay.state().approvals[0]).toMatchObject({ kind: 'transfer', transfer: { name: 'result.csv', tier: 'ask', files: 1, peerName: 'bob' } });
+    expect(await approve(kay)).toMatch(/^bob wants to send you result\.csv \(\d+ KB\)\. Allow\?$/);
     const first = path.join(base, 'kay', 'Downloads', 'bob', 'result.csv');
     await waitFor(() => existsSync(first), 4000);
     // While kay's Claude works with bob's, what bob sends just arrives.
@@ -199,6 +203,53 @@ describe('files between computers', () => {
     await waitFor(() => existsSync(path.join(base, 'kay', 'Downloads', 'bob', 'result (1).csv')), 4000);
     expect(kay.state().approvals).toHaveLength(0);
     expect(kay.state().inbox.some((n) => n.title.startsWith('bob sent you'))).toBe(true);
+  });
+
+  it('a file someone declines: the sender hears it, and nothing lands (BLG-1294)', async () => {
+    hub = await startHub({ keys });
+    const kay = await person('kay');
+    const bob = await person('bob');
+    await together(kay, bob);
+    const out = path.join(base, 'build.zip');
+    writeFileSync(out, 'zip bytes');
+    const said = await bob.session.remote.sendFile(kay.id(), out);
+    const id = /transfer (x_[\w-]+)/.exec(said)![1]!;
+    await approve(kay, 'no');
+    await waitFor(() => bob.state().transfers.some((t) => t.id === id && t.status === 'failed'), 4000);
+    expect(bob.state().transfers.find((t) => t.id === id)?.error).toBe('kay declined it');
+    expect(existsSync(path.join(base, 'kay', 'Downloads', 'bob', 'build.zip'))).toBe(false);
+  });
+
+  it('a file over 2 GB is only sent with its size typed: no shortcut, no Always (BLG-1294)', async () => {
+    hub = await startHub({ keys });
+    const kay = await person('kay');
+    const GB = 1024 ** 3;
+    const answer = kay.session.host.askTransfer({ name: 'huge.zip', size: 3 * GB, files: 1, tier: 'strong', peerName: 'bob', dest: base, free: 10 * GB, freeAfter: 7 * GB, etaSec: 600 }, 'bob wants to send you huge.zip (3.0 GB). Allow?', '', 'bob-peer-00001');
+    await waitFor(() => kay.state().approvals.length === 1, 4000);
+    const card = kay.state().approvals[0]!;
+    expect(card).toMatchObject({ kind: 'transfer', once: true, transfer: { tier: 'strong' } });
+    // "/yes", ⌃Y or a notification's Allow: no typed size, no yes.
+    expect(kay.session.answerApproval('yes')).toBe(false);
+    expect(kay.session.answerApproval('always', card.id, '3')).toBe(false);
+    expect(kay.state().approvals).toHaveLength(1);
+    // The phone's card only offers Decline for it.
+    const phone = needsYou(kay.state()).find((n) => n.id === `approval:${card.id}`)!;
+    expect(phone.actions.map((a) => a.label)).toEqual(['Decline']);
+    // Typed on the Mac: it goes, once (an Always never sticks on this tier).
+    expect(kay.session.answerApproval('always', card.id, '3.0 gb')).toBe(true);
+    expect(await answer).toBe('yes');
+  });
+
+  it('a big file up to 2 GB: the phone shows the Transmit button and Always (BLG-1294)', async () => {
+    hub = await startHub({ keys });
+    const kay = await person('kay');
+    const MB = 1024 ** 2;
+    void kay.session.host.askTransfer({ name: 'build.zip', size: 71 * MB, files: 1, tier: 'ask', peerName: 'bob', dest: base, free: 1e11, freeAfter: 1e11, etaSec: 14 }, 'bob wants to send you build.zip (71 MB). Allow?', '', 'bob-peer-00001');
+    await waitFor(() => kay.state().approvals.length === 1, 4000);
+    const card = kay.state().approvals[0]!;
+    const phone = needsYou(kay.state()).find((n) => n.id === `approval:${card.id}`)!;
+    expect(phone.actions.map((a) => a.label)).toEqual(['Transmit 71 MB file', 'Always from bob', 'Decline']);
+    kay.session.answerApproval('no', card.id);
   });
 
   // Not on Windows: POSIX paths in the fixtures.

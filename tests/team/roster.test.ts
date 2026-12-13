@@ -95,6 +95,35 @@ describe('a team of three', () => {
     expect(mates(mia, 'pm')).toEqual([]);
   }, 120_000);
 
+  it('a teammate takes another off the team for everyone; the one taken off hears who did it (BLG-1292)', async () => {
+    net = await crowd();
+    const ata = await teamMac(net, 'ata', [{ id: 'pa', name: 'api', repo: 'acme/api' }], withSync);
+    const kay = await teamMac(net, 'kay', [{ id: 'pk', name: 'api', repo: 'acme/api' }], withSync);
+    const mia = await teamMac(net, 'mia', [{ id: 'pm', name: 'api', repo: 'acme/api' }], withSync);
+    macs.push(ata, kay, mia);
+    await befriend(ata.person, kay.person);
+    await befriend(ata.person, mia.person);
+    await teamUp(ata, 'pa', kay, 'pk');
+    await teamUp(ata, 'pa', mia, 'pm');
+    await settle(() => names(kay, 'pk').length === 2 && names(mia, 'pm').length === 2);
+
+    // Not yourself, and not someone who isn't on it.
+    expect(() => kay.team.remove('pk', kay.id)).toThrow('Leave Team');
+    expect(() => kay.team.remove('pk', 'z'.repeat(32))).toThrow('aren’t on');
+
+    // Kay isn't linked with mia: the word reaches her through ata, who drops his link with her.
+    kay.team.remove('pk', mia.id);
+    await settle(() => names(ata, 'pa').length === 1 && mates(mia, 'pm').length === 0);
+    expect(names(kay, 'pk')).toEqual(['ata']);
+    expect(names(ata, 'pa')).toEqual(['kay']);
+    expect(mia.team.teamed('pm')).toBe(false);
+    expect(mia.notices.some((n) => n.title === 'kay took you off the acme/api team')).toBe(true);
+    // Kay and ata are still a team, and their tasks still stay in step.
+    const t = kay.board.create({ projectId: 'pk', title: 'Still a team' }, personOf(kay));
+    await settle(() => ata.board.get(t.id));
+    expect(mia.board.get(t.id)).toBeUndefined();
+  }, 120_000);
+
   it.skipIf(LOSES_A_MESSAGE_ON_WINDOWS)('leaving while two friends on the team are still linking up: the late answer doesn’t put you back on it', async () => {
     net = await crowd();
     const ata = await teamMac(net, 'ata', [{ id: 'pa', name: 'api', repo: 'acme/api' }], withSync);
