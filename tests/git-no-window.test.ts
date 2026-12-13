@@ -15,7 +15,20 @@ const sources = (dir: string): string[] => readdirSync(dir).flatMap((name) => {
   return statSync(p).isDirectory() ? sources(p) : p.endsWith('.ts') ? [p] : [];
 });
 
-const START = /(?<![.\w])(execFile|execFileSync|spawn|spawnSync)\(/g;
+const STARTERS = ['execFile', 'execFileSync', 'spawn', 'spawnSync', 'exec', 'execSync', 'fork'];
+
+/** The names that start a program in this file: child_process's own, renamed on import, or wrapped by promisify (B2-134). */
+function starters(text: string): RegExp {
+  const imported = text.match(/import\s*\{([^}]*)\}\s*from\s*'(?:node:)?child_process'/)?.[1] ?? '';
+  const names = new Set(['execFile', 'execFileSync', 'spawn', 'spawnSync']);
+  for (const part of imported.split(',')) {
+    const [name, as] = part.trim().split(/\s+as\s+/);
+    if (name && STARTERS.includes(name)) names.add(as ?? name);
+  }
+  for (const m of text.matchAll(/(?:const|let)\s+(\w+)\s*=\s*promisify\((\w+)\)/g)) if (names.has(m[2]!)) names.add(m[1]!);
+  const any = [...names].join('|');
+  return new RegExp(`(?<![.\\w])(promisify\\((?:${any})\\)|${any})\\(`, 'g');
+}
 
 /** The call's own text, up to its closing parenthesis. */
 function callText(text: string, from: number): string {
@@ -35,17 +48,22 @@ describe('no console window for what the engine starts', () => {
       if (file.startsWith(path.join('src', 'cli') + path.sep)) continue;
       const text = readFileSync(file, 'utf8');
       if (!text.includes('child_process')) continue;
-      for (const m of text.matchAll(START)) {
+      for (const m of text.matchAll(starters(text))) {
         // Words about spawn in a comment start nothing.
         const line = text.slice(text.lastIndexOf('\n', m.index) + 1, m.index);
         if (/^\s*(\*|\/\/)/.test(line)) continue;
         const call = callText(text, m.index! + m[1]!.length);
-        if (call.startsWith("('git'")) gitStarts++;
+        if (/^\(\s*'git'/.test(call)) gitStarts++;
         if (call.includes('spawnOptions(')) continue;
         if (!/windowsHide:\s*true/.test(call)) missing.push(`${file}:${text.slice(0, m.index).split('\n').length}`);
       }
     }
     expect(gitStarts).toBeGreaterThan(20);
     expect(missing).toEqual([]);
+  });
+
+  it('a start through a promisified or renamed wrapper is found too (B2-134)', () => {
+    const text = "import { execFile as ef, exec } from 'node:child_process';\nconst run = promisify(ef);\nrun('git', ['status'], { cwd });\nexec('dir');\npromisify(ef)('tar', []);\n";
+    expect([...text.matchAll(starters(text))].map((m) => m[1])).toEqual(['run', 'exec', 'promisify(ef)']);
   });
 });
