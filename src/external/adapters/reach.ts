@@ -211,7 +211,7 @@ const defaultRetry = (attempt: number): number => Math.min(60_000, 2000 * 2 ** M
 
 const runProgram: TailscaleRun = (bin, args) =>
   new Promise((resolve, reject) => {
-    execFile(bin, [...args], { timeout: 30_000, maxBuffer: 8 * 1024 * 1024 }, (err, out, errOut) => {
+    execFile(bin, [...args], { windowsHide: true, timeout: 30_000, maxBuffer: 8 * 1024 * 1024 }, (err, out, errOut) => {
       if ((err as NodeJS.ErrnoException | null)?.code === 'ENOENT') return reject(Object.assign(new Error('not found'), { code: 'ENOENT' }));
       const code = err ? (typeof (err as { code?: unknown }).code === 'number' ? (err as unknown as { code: number }).code : 1) : 0;
       resolve({ code, out: String(out), err: String(errOut) });

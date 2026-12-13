@@ -183,7 +183,7 @@ const statSafe = (file) => {
 /** Free memory, in percent: macOS's memory level, Linux's MemAvailable; unknown: 100. */
 const freeMemory = () => {
   try {
-    if (process.platform === 'darwin') return Number(execFileSync('sysctl', ['-n', 'kern.memorystatus_level'], { encoding: 'utf8', timeout: 2000 }).trim()) || 100;
+    if (process.platform === 'darwin') return Number(execFileSync('sysctl', ['-n', 'kern.memorystatus_level'], { windowsHide: true, encoding: 'utf8', timeout: 2000 }).trim()) || 100;
     if (process.platform === 'linux') {
       const info = readFileSync('/proc/meminfo', 'utf8');
       const kb = (key) => Number((new RegExp('^' + key + ':\\\\s+(\\\\d+)', 'm').exec(info) || [])[1]);
@@ -330,7 +330,7 @@ export function heavyBashInput(tool: string, input: Readonly<Record<string, unkn
 export function freeMemoryPercent(): number | undefined {
   try {
     if (process.platform === 'darwin') {
-      const n = Number(execFileSync('sysctl', ['-n', 'kern.memorystatus_level'], { encoding: 'utf8', timeout: 2000 }).trim());
+      const n = Number(execFileSync('sysctl', ['-n', 'kern.memorystatus_level'], { windowsHide: true, encoding: 'utf8', timeout: 2000 }).trim());
       return Number.isFinite(n) && n > 0 ? n : undefined;
     }
     if (process.platform === 'linux') {

@@ -73,7 +73,7 @@ export function busyTerminals(procs: readonly Proc[], shells: readonly number[])
 export function psHere(): Promise<Proc[] | undefined> {
   if (process.platform === 'win32') return Promise.resolve(undefined);
   return new Promise((resolve) => {
-    execFile('ps', ['-A', '-o', 'pid=,ppid=,pgid=,tpgid='], { timeout: 5_000 }, (err, out) => resolve(err ? undefined : parsePs(String(out))));
+    execFile('ps', ['-A', '-o', 'pid=,ppid=,pgid=,tpgid='], { windowsHide: true, timeout: 5_000 }, (err, out) => resolve(err ? undefined : parsePs(String(out))));
   });
 }
 

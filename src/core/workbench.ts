@@ -1613,7 +1613,7 @@ export class Workbench {
       }
       child.unref();
     } else if (process.platform === 'darwin') {
-      spawn('open', ['-t', file], { stdio: 'ignore', detached: true })
+      spawn('open', ['-t', file], { windowsHide: true, stdio: 'ignore', detached: true })
         .once('spawn', opened)
         .once('error', openHere)
         .unref();

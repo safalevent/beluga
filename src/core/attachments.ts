@@ -159,7 +159,7 @@ const stamp = (): string => new Date().toISOString().replace(/[-:]/g, '').replac
 
 const run = (cmd: string, args: readonly string[]): Promise<Buffer> =>
   new Promise((resolve, reject) => {
-    execFile(cmd, [...args], { encoding: 'buffer', timeout: 15_000, maxBuffer: 64 * 1024 * 1024 }, (err, stdout) => (err ? reject(err) : resolve(stdout)));
+    execFile(cmd, [...args], { windowsHide: true, encoding: 'buffer', timeout: 15_000, maxBuffer: 64 * 1024 * 1024 }, (err, stdout) => (err ? reject(err) : resolve(stdout)));
   });
 
 const isPng = (b: Buffer): boolean => b.length > 8 && b[0] === 0x89 && b[1] === 0x50 && b[2] === 0x4e && b[3] === 0x47;

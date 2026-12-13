@@ -117,7 +117,7 @@ const deleting = new Set<Promise<void>>();
 export const deletesSettled = (): Promise<void> => Promise.all([...deleting]).then(() => undefined);
 
 const run = (cmd: string, args: readonly string[]): Promise<void> =>
-  new Promise((resolve, reject) => execFile(cmd, [...args], (err) => (err ? reject(err) : resolve())));
+  new Promise((resolve, reject) => execFile(cmd, [...args], { windowsHide: true }, (err) => (err ? reject(err) : resolve())));
 
 /**
  * Delete a folder nobody uses any more, at the lowest disk priority (macOS's background QoS,

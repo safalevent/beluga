@@ -31,7 +31,7 @@ const isCheckout = inGit;
 function untracked(root: string, args: readonly string[]): string[] {
   if (!isCheckout(root)) return [];
   try {
-    return listedFiles(execFileSync('git', lsArgs(args), { ...LS_OPTS, cwd: root, env: { ...process.env, ...gitEnv(root) }, stdio: ['ignore', 'pipe', 'ignore'] }));
+    return listedFiles(execFileSync('git', lsArgs(args), { windowsHide: true, ...LS_OPTS, cwd: root, env: { ...process.env, ...gitEnv(root) }, stdio: ['ignore', 'pipe', 'ignore'] }));
   } catch {
     return [];
   }
@@ -41,7 +41,7 @@ function untracked(root: string, args: readonly string[]): string[] {
 function untrackedAsync(root: string, args: readonly string[]): Promise<string[]> {
   if (!isCheckout(root)) return Promise.resolve([]);
   return new Promise((resolve) => {
-    const child = execFile('git', lsArgs(args), { ...LS_OPTS, cwd: root, env: { ...process.env, ...gitEnv(root) } }, (err, out) => resolve(err ? [] : listedFiles(out)));
+    const child = execFile('git', lsArgs(args), { windowsHide: true, ...LS_OPTS, cwd: root, env: { ...process.env, ...gitEnv(root) } }, (err, out) => resolve(err ? [] : listedFiles(out)));
     child.stdin?.end();
   });
 }

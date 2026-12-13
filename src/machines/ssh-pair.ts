@@ -68,7 +68,7 @@ export interface SshPairDeps {
 /** Run one ssh command to its end. */
 export function runSsh(ssh: string, args: readonly string[], signal?: AbortSignal): Promise<Ran> {
   return new Promise((resolve, reject) => {
-    const child = spawn(ssh, [...args], { stdio: ['ignore', 'pipe', 'pipe'], ...(signal ? { signal } : {}) });
+    const child = spawn(ssh, [...args], { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'], ...(signal ? { signal } : {}) });
     let out = '';
     let err = '';
     child.stdout.on('data', (d: Buffer) => void (out += d.toString()));
@@ -121,7 +121,7 @@ export async function openSshPairing(hostTyped: string, deps: SshPairDeps): Prom
 
 /** `beluga pair --computer --json` on the computer, kept running while the pairing is open. */
 function pairOver(deps: SshPairDeps, base: readonly string[], host: string): Promise<SshPairing> {
-  const child: ChildProcess = spawn(deps.ssh, [...base, remoteBeluga('pair --computer --json')], { stdio: ['ignore', 'pipe', 'pipe'] });
+  const child: ChildProcess = spawn(deps.ssh, [...base, remoteBeluga('pair --computer --json')], { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
   const stop = (): void => void child.kill('SIGTERM');
   deps.signal?.addEventListener('abort', stop, { once: true });
   let err = '';

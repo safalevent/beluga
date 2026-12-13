@@ -236,20 +236,20 @@ export function startDemoGuest(url: string, keys: RoomKeys, name = 'zoe'): Sessi
 
 
 const gitIn = (cwd: string, ...args: string[]): void => {
-  execFileSync('git', ['-c', 'user.email=demo@beluga.dev', '-c', 'user.name=Beluga demo', ...args], { cwd, stdio: 'ignore' });
+  execFileSync('git', ['-c', 'user.email=demo@beluga.dev', '-c', 'user.name=Beluga demo', ...args], { windowsHide: true, cwd, stdio: 'ignore' });
 };
 
 function demoRepo(base: string, name: string, files: Record<string, string>): string {
   const origin = path.join(base, 'remotes', `${name}.git`);
   mkdirSync(path.dirname(origin), { recursive: true });
-  execFileSync('git', ['init', '--bare', '-b', 'main', origin], { stdio: 'ignore' });
+  execFileSync('git', ['init', '--bare', '-b', 'main', origin], { windowsHide: true, stdio: 'ignore' });
   const dir = path.join(base, 'Projects', name);
   writeTree(dir, files);
   gitIn(dir, 'init', '-b', 'main');
   gitIn(dir, 'add', '.');
   // Two weeks back, so the demo's history reads like a real project's.
   const start = new Date(Date.now() - 14 * 86_400_000).toISOString();
-  execFileSync('git', ['-c', 'user.email=demo@beluga.dev', '-c', 'user.name=Beluga demo', 'commit', '-q', '-m', 'Initial commit'], { cwd: dir, stdio: 'ignore', env: { ...process.env, GIT_AUTHOR_DATE: start, GIT_COMMITTER_DATE: start } });
+  execFileSync('git', ['-c', 'user.email=demo@beluga.dev', '-c', 'user.name=Beluga demo', 'commit', '-q', '-m', 'Initial commit'], { windowsHide: true, cwd: dir, stdio: 'ignore', env: { ...process.env, GIT_AUTHOR_DATE: start, GIT_COMMITTER_DATE: start } });
   gitIn(dir, 'remote', 'add', 'origin', origin);
   gitIn(dir, 'push', '-u', 'origin', 'main');
   gitIn(dir, 'remote', 'set-head', 'origin', 'main');

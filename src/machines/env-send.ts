@@ -155,7 +155,7 @@ export async function originOf(root: string, cm: CmRunner = runCm): Promise<stri
   const plastic = await identityAt(cm, root);
   if (plastic) return plastic;
   return new Promise((resolve) => {
-    const child = execFile('git', ['config', '--get', 'remote.origin.url'], { cwd: root, env: { ...process.env, ...gitEnv(root) }, timeout: 5_000, encoding: 'utf8' }, (err, out) => resolve(err ? undefined : out.trim() || undefined));
+    const child = execFile('git', ['config', '--get', 'remote.origin.url'], { windowsHide: true, cwd: root, env: { ...process.env, ...gitEnv(root) }, timeout: 5_000, encoding: 'utf8' }, (err, out) => resolve(err ? undefined : out.trim() || undefined));
     child.stdin?.end();
   });
 }
