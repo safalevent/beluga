@@ -2199,6 +2199,12 @@ export class WorkspaceController {
    * `force`: see WorkspaceManager.merge.
    */
   async merge(id: string, opts: { readonly push?: boolean; readonly force?: boolean; readonly failed?: (why: string) => void } = {}): Promise<MergeResult | undefined> {
+    // A merge of it going from somewhere else (the UI and an agent at once): one that merges is this one's answer too; one that didn't leaves this one to try.
+    for (let going; (going = this.merging.get(id) as Promise<MergeResult | undefined> | undefined); ) {
+      const done = await going.catch(() => undefined);
+      if (done?.ok) return done;
+      if (this.merging.get(id) === going) this.merging.delete(id);
+    }
     const ws = this.deps.manager.find(id);
     if (!ws) return undefined;
     if (this.archiving.has(id)) {
@@ -2206,9 +2212,6 @@ export class WorkspaceController {
       opts.failed ? opts.failed(`${why}.`) : this.deps.toast(why, 'warn');
       return undefined;
     }
-    // Merged already from somewhere else (the UI and an agent at once): this one hears how that merge went.
-    const going = this.merging.get(id) as Promise<MergeResult | undefined> | undefined;
-    if (going) return going;
     const job = this.mergeNow(id, ws, opts);
     this.merging.set(id, job);
     try {
