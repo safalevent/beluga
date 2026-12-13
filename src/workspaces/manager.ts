@@ -382,11 +382,11 @@ export class WorkspaceManager {
     if (use === 'plastic' && (!onPlastic(project) || project.github || (await g.hasRemote(root)))) throw new WorkspaceError(`${project.name} is shared through its git remote, so its tasks stay git worktrees`);
     const tasks = project.workspaces.filter((w) => w.kind === 'worktree');
     if (use === 'git') {
+      // Asked first, before "delete its tasks first": with no git, the choice says so and the project stays as it is (B2-98, B2-116).
+      if (!(await g.gitRuns())) throw new WorkspaceError(NO_GIT_FOR_WORKTREES);
       // Archived ones count too (Restore would make a Plastic workspace again): said, or "0 active" on the project's page makes the refusal a riddle.
       const away = tasks.filter((w) => w.archived).length;
       if (tasks.length) throw new WorkspaceError(`Merge, then delete its Plastic task${tasks.length === 1 ? '' : 's'} first (${names(tasks)}${away ? `; ${away === tasks.length ? (away === 1 ? 'it is' : 'they are') : `${away} of them ${away === 1 ? 'is' : 'are'}`} in the Archive` : ''}): ${tasks.length === 1 ? 'it’s a Plastic workspace' : 'they’re Plastic workspaces'}, not git worktrees`);
-      // Asked before anything is made: with no git, the choice says so and the project stays as it is (B2-98).
-      if (!(await g.gitRuns())) throw new WorkspaceError(NO_GIT_FOR_WORKTREES);
       await this.setUpSideGit(root);
       this.plasticState.delete(root);
       return;

@@ -153,7 +153,7 @@ function Body({ ws, close, children }: { ws: Workspace; close: () => void; child
     else if (ws.plasticTask) askBeforeWork(ws.id, 'merge_claude');
     else void api.workspaces.askClaudeToMerge(ws.id);
   };
-  const into = preview?.into ?? 'main';
+  const into = preview?.into ?? ws.base ?? 'main';
   const title = `Merge into ${shortBranch(into)}`;
   const body = error ? (
     <p className={s.error}>Couldn’t look at this branch: {error}</p>

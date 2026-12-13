@@ -273,7 +273,7 @@ What still needs something from **Git for Windows** on a Windows computer:
 | A project's setup command, and a sentinel's script step | Git Bash | "Getting ready needs Git for Windows (its bash)", "Scripts need Git for Windows (its bash)" |
 | Tasks use › Git worktrees | git itself | "Git worktrees need git, and git isn't installed on this computer…"; the project stays on Plastic |
 
-The agent's own program may still ask git about a folder when a turn starts (Claude Code does). That fails quietly and changes nothing.
+The agent's own program may still ask git about a folder (Claude Code does, as a session starts and when it searches: `git remote`, `git remote get-url origin`, `git ls-files` for its own settings file, `git grep`). That fails quietly and changes nothing. Beluga's own code starts git once, and only when you choose Tasks use › Git worktrees: `git --version`, to ask if there is a git. It asks that before anything else, so with no git the answer is always the line above, also when the project still has tasks.
 
 ## Limits
 

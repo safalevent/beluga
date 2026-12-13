@@ -95,6 +95,8 @@ describe('a Plastic project on a computer with no git (B2-98)', () => {
 
   it('Tasks use › Git worktrees says git is needed, and the project stays on Plastic', async () => {
     const { mgr, project } = await lab();
+    // With a task open too: "git isn't installed" comes first, never "delete its tasks first" (seen on the lab, B2-116).
+    await mgr.createWorktree(project().id, 'Jump');
     await expect(mgr.setTasksUse(project().id, 'git')).rejects.toThrow(NO_GIT_FOR_WORKTREES);
     expect(project().plastic?.native).toBe(true);
     expect(NO_GIT_FOR_WORKTREES).toMatch(/Install git/);
