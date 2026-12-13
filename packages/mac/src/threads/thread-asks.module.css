@@ -1,0 +1,65 @@
+/* What a thread asks of you, in its parent chat above the box (ThreadAsks.tsx): the chat's question and approval cards, with whose it is on top. */
+.card {
+  max-height: 46vh;
+  overflow: auto;
+}
+
+/* "A thread needs you · fix-login · 30m · Open thread ›": a tinted strip, as a card that isn't this chat's own. */
+.from {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: -10px -12px 8px;
+  padding: 6px 8px 6px 12px;
+  border-radius: var(--radius-l) var(--radius-l) 0 0;
+  background: color-mix(in srgb, var(--warn) 10%, var(--bg-raised));
+  font-size: 0.88rem;
+}
+.hand {
+  flex: none;
+  color: var(--warn);
+}
+.lead {
+  flex: none;
+  font-weight: 600;
+  color: var(--warn);
+}
+.title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 500;
+}
+.title::before {
+  content: '·';
+  margin-right: 6px;
+  color: var(--text-3);
+}
+.age {
+  flex: none;
+  color: var(--text-3);
+  font-variant-numeric: tabular-nums;
+}
+.open {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  flex: none;
+  margin-left: auto;
+  padding: 2px 6px;
+  border: 0;
+  border-radius: var(--radius);
+  background: none;
+  color: var(--text-2);
+  font: inherit;
+  cursor: pointer;
+}
+.open:hover {
+  background: var(--bg-hover);
+  color: var(--text);
+}
+.open:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}

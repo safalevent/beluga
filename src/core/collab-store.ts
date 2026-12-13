@@ -10,6 +10,8 @@ export interface PendingQuestion {
   readonly question: ClaudeQuestion;
   /** Answers picked so far, for multi-question prompts (question text → answer). */
   readonly picked: Readonly<Record<string, string>>;
+  /** When it reached this computer (epoch ms): a parent chat lists its threads' asks oldest first, with their age. */
+  readonly askedAt?: number;
   /** Beluga asks this itself (core/thread-offer.ts), not an agent: the card says so. Only set on this computer, never from a friend's message. */
   readonly beluga?: true;
 }

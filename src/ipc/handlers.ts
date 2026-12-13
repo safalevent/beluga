@@ -149,7 +149,8 @@ export const HANDLERS = {
     s.toast('Sent a test notification', 'success');
   },
 
-  'host.answerApproval': (s, answer, id) => s.answerApproval(answer, id),
+  'host.answerApproval': (s, answer, id, typed) => s.answerApproval(answer, id, typed),
+  'host.cancelTransfer': (s, id) => s.remote.transfers.cancel(id, 'you'),
   'host.promote': (s, requestId, opts) => s.host.promote(requestId, opts),
   'host.sendNext': (s, requestId) => s.host.sendNext(requestId),
   'host.steerNow': (s, requestId) => s.host.steerNow(requestId),

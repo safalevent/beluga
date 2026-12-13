@@ -915,13 +915,39 @@ of its own. That worktree has no time limit, and it reports back into the chat t
 ### Big files
 
 Files a result can't carry inline (over 512 KB in all) are offered under a random id, to the
-requester only, for 24 hours (in memory: a restart of the sender drops them). The requester pulls
-each one in 192 KB pieces (`file_get` → `file_chunk`) over the same link (a friend's Noise link,
-or the room), one piece at a time, asking again after 20 s (six tries), checks the size it was
-told and the SHA-256, and only then keeps it under `files/<task>/`. At most 32 MB a file and 64 MB
-a task. Meanwhile the task stays *working* ("Receiving files…", with progress); the result is
-kept on disk, so a restart carries on fetching. A file that can't be had is listed as not
-received.
+requester only, for 24 hours (kept in `tasks/offers.json`, so a restart of the sender doesn't drop
+them). There is no size limit (BLG-1294). The requester pulls each one in 192 KB pieces
+(`file_get` → `file_chunk`, each piece with its SHA-256) over the same link (a friend's Noise link,
+or the room), four pieces in flight, written in order. Over 32 MB the requester is asked first,
+one card for the whole result (see *Big file transfers* below). Meanwhile the task stays *working*
+("Receiving files…", with progress); the result is kept on disk, so a restart carries on fetching.
+A file that can't be had, or one you declined, is listed as not received.
+
+### Big file transfers (BLG-1294)
+
+`get_file`, `get_peer_file` and `send_file` share one path (`src/core/transfer/`):
+
+- **No size limit.** The only limit is the receiving disk: free space must hold the file plus a margin
+  (64 MB and 1%), or it is blocked before anyone is asked ("needs X, Y free").
+- **Tiers** (`src/shared/transfer-policy.ts`). Under the path's old limit (get_file 32 MB, send_file
+  50 MB from people you trust, get_peer_file 200 MB) nothing is asked. Above it, up to 2 GB: one card,
+  "<name> wants to send you <file> (71 MB). Allow?", with the file, size, sender, destination, disk after
+  and a time estimate, and the buttons **Transmit 71 MB file** · **Always from <name>** · **Decline**.
+  Over 2 GB you type the size to confirm; nothing is focused, Enter never confirms, there is no Always,
+  and the daemon refuses a yes without the typed size (so `/yes`, ⌃Y and the phone can only decline).
+  Over 5 GB a second warning line is added. Your own latest message naming the file and asking to
+  fetch it ("get me the build zip") skips the card below 2 GB.
+- **Resumable.** The bytes go to a hidden `.<name>.<id>.beluga-part` next to the destination and a
+  journal in `~/.beluga/transfers/`. A piece that doesn't come is asked again after a pause that grows to
+  30 s, for up to a day; after a restart the pull carries on from the last good piece. The file gets its
+  name only once its SHA-256 matches. Partial files older than 24 hours are removed at start.
+- **Cancel** from either side or from the agent (`cancel` with the `x_…` id): the partial file is
+  deleted and the other side is told (`file_cancel`, in the gateway and in the room).
+- **Progress** on both sides (bytes, speed, time left) in the Mac's transfers stack, bottom right.
+  `get_peer_file` waits a minute, then returns a transfer id; `send_file` returns one at once; both work
+  with `wait_for`, `check` and `cancel`.
+- **Room files** (`send_file`, `get_peer_file`) are copied into a private one-person share (an APFS clone,
+  no extra disk), kept a day across restarts (`outbox/<id>.offer.json`).
 
 ### Questions from their agent
 

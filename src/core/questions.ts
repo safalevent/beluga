@@ -59,7 +59,7 @@ export class QuestionBroker {
     this.posed.set(qid, onAnswer);
     if (this.deps.store.getState().questions.some((q) => q.qid === qid)) return;
     const self = this.deps.selfId();
-    this.deps.store.dispatch({ type: 'question_add', question: { qid, requestId: qid, owner: self, channel, question, picked: {} } });
+    this.deps.store.dispatch({ type: 'question_add', question: { qid, requestId: qid, owner: self, channel, question, picked: {}, askedAt: Date.now() } });
   }
 
   /** Take back a card `pose` put up (it isn't needed any more). */
@@ -102,7 +102,7 @@ export class QuestionBroker {
       timer?.unref();
       this.waiting.set(qid, { peer: requester, channel, resolve, ...(timer ? { timer } : {}) });
       if (mine) {
-        this.deps.store.dispatch({ type: 'question_add', question: { qid, requestId, owner: requester, channel, question, picked: {}, ...(opts.beluga ? { beluga: true as const } : {}) } });
+        this.deps.store.dispatch({ type: 'question_add', question: { qid, requestId, owner: requester, channel, question, picked: {}, askedAt: Date.now(), ...(opts.beluga ? { beluga: true as const } : {}) } });
       } else if (!this.deps.send({ kind: 'agent_question', requestId, qid, channel, question }, { to: requester })) {
         this.settle(qid, requester, SKIP);
       }
@@ -113,7 +113,7 @@ export class QuestionBroker {
   onQuestion(from: string, body: BodyOf<'agent_question'>): void {
     const sent = this.mine.get(body.requestId);
     if (!sent || sent.target !== from || sent.channel !== body.channel) return;
-    this.deps.store.dispatch({ type: 'question_add', question: { qid: body.qid, requestId: body.requestId, owner: from, channel: body.channel, question: cleanQuestion(body.question), picked: {} } });
+    this.deps.store.dispatch({ type: 'question_add', question: { qid: body.qid, requestId: body.requestId, owner: from, channel: body.channel, question: cleanQuestion(body.question), picked: {}, askedAt: Date.now() } });
   }
 
   /** Someone left: stop waiting on questions only they could answer. */

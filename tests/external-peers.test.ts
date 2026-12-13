@@ -300,7 +300,7 @@ describe('the bridge bound to an agent\'s own place', () => {
     findPeer: () => ({ peerId: 'bob', name: 'bob', agent: true }),
     askPeerAgent,
     runOnPeer,
-    remote: { expectFrom: () => undefined, getFile, sendFile },
+    remote: { expectFrom: () => undefined, getFileForAgent: getFile, sendFile },
   } as unknown as Session;
 
   it('names the agent on a request, a command and a file', async () => {

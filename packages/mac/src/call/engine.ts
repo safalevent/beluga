@@ -2,7 +2,7 @@ import type { SocketClient } from '@beluga/ipc/socket-client.js';
 import type { Intent } from '@beluga/core/intents.js';
 import type { IceView } from '@beluga/shared/calls.js';
 import { type CallView, type ShareMode, type StageMessage, CLIP_PART, HEARTBEAT_MS, SHARE_KBPS, parseStage, shareChildren, shareTreeBy, sharerOf } from '@beluga/shared/calls.js';
-import { inApp } from '../lib/boot.js';
+import { inApp, windowsApp } from '../lib/boot.js';
 import { Levels } from './levels.js';
 import { type CameraSize, type LineState, Peer } from './peer.js';
 import { type IceConfig, type LinePath, RELAY_ONLY_PREF, iceConfig, renewIn, unreachableWords } from './ice.js';
@@ -14,7 +14,10 @@ import { type NotePhrase, Scribe, type Words, demoPhrases, scribeModels } from '
 import { type ScribeStatus, bestModel, pickScribe } from '@beluga/shared/scribe-plan.js';
 import type { LanguageCount } from '@beluga/shared/call-language.js';
 import type { VoiceModelId } from '@beluga/shared/voice-models.js';
-import { cameraSettings, microphoneSettings, screenShareProblem } from '../lib/os-words.js';
+import { screenShareProblem } from '../lib/os-words.js';
+import { keyPlatform } from '../lib/shortcuts-model.js';
+import { type MediaFailure, type MediaKind, cameraProblem, mediaFailure, microphoneProblem, retryAnyCamera } from './media-errors.js';
+import { callDevice } from './system-device.js';
 
 /**
  * Your side of a call, made in this window (BLG-706). The daemon says who's in the call
@@ -150,7 +153,7 @@ export class CallEngine {
 
   constructor(private readonly client: SocketClient) {
     // The ringback and the bells come out of the speaker you picked, with the voices.
-    setCallSpeaker(this.speakerId);
+    setCallSpeaker(this.speakerOut);
     this.offs.push(
       client.store.subscribe(() => this.follow()),
       client.onIntent((i) => this.onIntent(i)),
@@ -170,6 +173,23 @@ export class CallEngine {
   /** How loud someone is (0…1), for the speaking ring. */
   level(peerId: string): number {
     return this.levels.level(peerId);
+  }
+
+  /** The speaker voices play on: the one you picked, else on Windows its communications speaker (system-device.ts). */
+  private get speakerOut(): string | undefined {
+    return callDevice(this.speakerId, keyPlatform());
+  }
+
+  /** The microphone a call opens: the one you picked, else on Windows its communications microphone. */
+  private get micIn(): string | undefined {
+    return callDevice(this.micId, keyPlatform());
+  }
+
+  /** Every voice and call sound to the call's speaker again: WebView2 refuses a speaker until the microphone is allowed. */
+  private resink(): void {
+    const out = this.speakerOut;
+    setCallSpeaker(out);
+    if (out) for (const el of this.audio.values()) sink(el, out);
   }
 
   private get me(): string {
@@ -266,7 +286,7 @@ export class CallEngine {
     if (!this.mic) return void this.openMic();
     const token = this.micToken;
     try {
-      const raw = await navigator.mediaDevices.getUserMedia({ audio: micConstraints(id) });
+      const raw = await navigator.mediaDevices.getUserMedia({ audio: micConstraints(this.micIn) });
       const filter = await this.startFilter(raw);
       if (token !== this.micToken || !this.view) {
         filter?.stop();
@@ -279,7 +299,8 @@ export class CallEngine {
       this.useVoice(filter?.stream ?? raw);
       oldFilter?.stop();
       oldRaw?.getTracks().forEach((t) => t.stop());
-    } catch {
+    } catch (err) {
+      this.reportMedia('microphone', err, Date.now());
       this.patch({ problem: 'Couldn’t switch to that microphone. Check it’s plugged in, then pick it again.' });
     }
   }
@@ -288,15 +309,17 @@ export class CallEngine {
   pickSpeaker(id: string | undefined): void {
     this.speakerId = id;
     writePref(SPEAKER_PREF, id);
-    setCallSpeaker(id);
+    const out = this.speakerOut;
+    setCallSpeaker(out);
     // Back to macOS's own is the only time the default is asked for by name.
-    for (const el of this.audio.values()) sink(el, id ?? '');
+    for (const el of this.audio.values()) sink(el, out ?? '');
   }
 
   /** Start a call here, leaving any other one first. */
   async start(conversation: string): Promise<void> {
     // Still inside the click: the sound wakes now, so the ringback is heard.
     wakeSound();
+    nameCallSound();
     await this.leaveOthers(conversation);
     void this.openMic();
     await this.client.api.calls.start(conversation).catch((err: unknown) => this.failed(err));
@@ -344,7 +367,8 @@ export class CallEngine {
       this.stageSend({ k: 'mode', by: this.me, mode: this.live.mode });
       this.reconcile();
     } catch (err) {
-      const problem = screenShareProblem(err instanceof Error ? err.name : '', Date.now() - asked);
+      const failure = this.reportMedia('screen', err, asked);
+      const problem = screenShareProblem(failure.name, failure.ms);
       if (problem) this.patch({ problem });
     }
   }
@@ -528,15 +552,24 @@ export class CallEngine {
       this.reconcile();
       return;
     }
+    const asked = Date.now();
     try {
-      this.cam = this.view?.demo ? demoCamera('You') : await navigator.mediaDevices.getUserMedia({ video: { width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 30 }, facingMode: 'user' } });
+      this.cam = this.view?.demo ? demoCamera('You') : await openCamera();
       for (const t of this.cam.getVideoTracks()) t.contentHint = 'motion';
       await this.client.api.calls.set(c, { camera: true });
       this.reconcile();
-    } catch {
+    } catch (err) {
+      this.cam?.getTracks().forEach((t) => t.stop());
       this.cam = undefined;
-      this.patch({ problem: `Beluga can’t use your camera. Allow it in ${cameraSettings()}.` });
+      this.patch({ problem: cameraProblem(this.reportMedia('camera', err, asked).name) });
     }
+  }
+
+  /** A camera, microphone or screen didn't open: its error goes to daemon.log (diagnostics.windowMedia), so the next failure is visible. */
+  private reportMedia(kind: MediaKind, err: unknown, asked: number): MediaFailure {
+    const failure = mediaFailure(kind, err, Date.now() - asked);
+    void this.client.api.diagnostics.windowMedia(failure).catch(() => undefined);
+    return failure;
   }
 
   /** Something on the stage everyone in the call sees (ink, the laser, an ask). */
@@ -583,8 +616,9 @@ export class CallEngine {
 
   private openMic(): Promise<MediaStream | undefined> {
     const token = this.micToken;
+    const asked = Date.now();
     this.micAsked ??= navigator.mediaDevices
-      .getUserMedia({ audio: micConstraints(this.micId) })
+      .getUserMedia({ audio: micConstraints(this.micIn) })
       .then(async (raw) => {
         const filter = await this.startFilter(raw);
         // The call ended while macOS asked: this microphone isn't wanted any more.
@@ -601,11 +635,12 @@ export class CallEngine {
         // Lines made while it opened carry it from now on.
         const track = s.getAudioTracks()[0];
         for (const p of this.peers.values()) void p.setMic(track);
+        this.resink();
         return s;
       })
-      .catch(() => {
+      .catch((err: unknown) => {
         this.micAsked = undefined;
-        this.patch({ problem: `Beluga can’t hear your microphone. Allow it in ${microphoneSettings()}.` });
+        this.patch({ problem: microphoneProblem(this.reportMedia('microphone', err, asked).name) });
         return undefined;
       });
     return this.micAsked;
@@ -987,10 +1022,12 @@ export class CallEngine {
       el.style.display = 'none';
       document.body.append(el);
       this.audio.set(peerId, el);
+      nameCallSound();
     }
     el.srcObject = stream;
     // A voice plays where macOS plays sound, as before speakers could be picked (BLG-737), unless you picked one.
-    if (this.speakerId) sink(el, this.speakerId);
+    const out = this.speakerOut;
+    if (out) sink(el, out);
     const voice = el;
     void voice.play().catch(() => {
       // Refused without a click: it plays on your next click or key in this window.
@@ -1156,6 +1193,18 @@ function sink(el: HTMLMediaElement, id: string): void {
   if (typeof media.setSinkId === 'function') void media.setSinkId(id).catch(() => undefined);
 }
 
+let named = 0;
+/**
+ * On Windows, the volume mixer shows Beluga's sounds as "Beluga", not as WebView2 (BLG-1293,
+ * src-tauri/src/audio_name.rs). Asked when a call's sound starts: that's when Windows makes the
+ * session to name. At most every 10 seconds.
+ */
+export function nameCallSound(): void {
+  if (!windowsApp() || Date.now() - named < 10_000) return;
+  named = Date.now();
+  void import('@tauri-apps/api/core').then(({ invoke }) => invoke('name_audio_sessions')).catch(() => undefined);
+}
+
 let engine: CallEngine | undefined;
 
 /** This window's call engine (made once, by the call layer). */
@@ -1165,3 +1214,13 @@ export function callEngine(client: SocketClient): CallEngine {
 }
 
 export const existingEngine = (): CallEngine | undefined => engine;
+
+/** Your camera, sharp when it can be; one that can't do that size or rate opens as it can rather than not at all. */
+async function openCamera(): Promise<MediaStream> {
+  try {
+    return await navigator.mediaDevices.getUserMedia({ video: { width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 30 }, facingMode: 'user' } });
+  } catch (err) {
+    if (!retryAnyCamera(err instanceof Error ? err.name : '')) throw err;
+    return navigator.mediaDevices.getUserMedia({ video: true });
+  }
+}

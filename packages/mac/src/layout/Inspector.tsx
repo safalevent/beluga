@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import { transmitLabel } from '@beluga/shared/transfer-policy.js';
 import { findWorkspace, stateOf } from '@beluga/ui/workspace-models.js';
 import { formatTokens } from '@beluga/ui/work-models.js';
 import { formatBytes } from '@beluga/shared/format.js';
@@ -60,11 +61,14 @@ function NeedsYou() {
             {a.title}
           </div>
           <div className={s.needActions}>
-            <Button size="small" variant="primary" onClick={() => void api.host.answerApproval('yes', a.id)}>
-              Allow
-            </Button>
+            {/* A big file over 2 GB (BLG-1294) is confirmed on its card, with the size typed. */}
+            {a.transfer && a.transfer.tier !== 'ask' ? null : (
+              <Button size="small" variant="primary" onClick={() => void api.host.answerApproval('yes', a.id)}>
+                {a.transfer ? transmitLabel(a.transfer.size, a.transfer.files) : 'Allow'}
+              </Button>
+            )}
             <Button size="small" variant="quiet" onClick={() => void api.host.answerApproval('no', a.id)}>
-              Deny
+              {a.transfer ? 'Decline' : 'Deny'}
             </Button>
           </div>
         </div>

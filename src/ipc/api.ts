@@ -241,7 +241,10 @@ export const API = {
   'session.testNotification': args(),
 
   // ---- your Claude's queue and approvals
-  'host.answerApproval': args(Answer, id),
+  // `typed`: a big file's prompt over 2 GB (BLG-1294) is only a yes with its size typed in.
+  'host.answerApproval': args(Answer, id, opt(z.string().max(40))),
+  // Cancel a file coming or going (BLG-1294): its partial file is deleted, the other side is told.
+  'host.cancelTransfer': args(id),
   // Steer a waiting message now: read at the agent's next step. `interrupt` (a plan's Steer Now): a long command or a stuck turn is stopped for it.
   'host.promote': args(id, opt(z.object({ interrupt: opt(bool) }))),
   // Send a waiting message next, never interrupting (Send Now).

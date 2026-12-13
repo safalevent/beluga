@@ -87,6 +87,8 @@ fn screen_for<R: Runtime>(app: &AppHandle<R>, width: f64, height: f64) -> Option
     let monitors = app.available_monitors().ok()?;
     monitors
         .into_iter()
+        // Windows lists virtual displays that come and go, some with no size: never one of those.
+        .filter(|m| m.size().width > 0 && m.size().height > 0)
         .min_by(|a, b| {
             let d = |m: &tauri::Monitor| {
                 let s = m.size();
@@ -104,11 +106,22 @@ fn place<R: Runtime>(app: &AppHandle<R>, width: f64, height: f64) {
     ) else {
         return;
     };
-    let scale = m.scale_factor();
-    let pos = m.position().to_logical::<f64>(scale);
-    let size = m.size().to_logical::<f64>(scale);
-    let _ = window.set_position(LogicalPosition::new(pos.x, pos.y));
-    let _ = window.set_size(LogicalSize::new(size.width, size.height));
+    // Windows: in pixels as the screen gives them. A logical place is turned back into pixels with
+    // the scale of the screen the window is on now, not the one it goes to, so on a 150% screen at
+    // a negative offset beside a 100% one the overlay landed in the wrong place and size.
+    #[cfg(windows)]
+    {
+        let _ = window.set_position(*m.position());
+        let _ = window.set_size(*m.size());
+    }
+    #[cfg(not(windows))]
+    {
+        let scale = m.scale_factor();
+        let pos = m.position().to_logical::<f64>(scale);
+        let size = m.size().to_logical::<f64>(scale);
+        let _ = window.set_position(LogicalPosition::new(pos.x, pos.y));
+        let _ = window.set_size(LogicalSize::new(size.width, size.height));
+    }
 }
 
 fn ensure<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<bool> {

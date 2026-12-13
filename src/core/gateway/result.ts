@@ -4,7 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { isNeverSent, isSecretPath } from '../shares.js';
 import { type TaskView, oneLine } from './model.js';
-import { MAX_DATA_CHARS, MAX_FILES, MAX_FILE_TOTAL, MAX_SUMMARY, MAX_TRANSFER_FILE, type ResultFile, type TaskRequest } from './protocol.js';
+import { MAX_DATA_CHARS, MAX_FILES, MAX_FILE_TOTAL, MAX_SUMMARY, type ResultFile, type TaskRequest } from './protocol.js';
 import { validate } from './schema.js';
 import { THIS_COMPUTER } from '../../shared/assistant.js';
 
@@ -50,7 +50,7 @@ export function taskPrompt(req: TaskRequest, ownerName: string, where: string, e
     '</request>',
   ];
   if (req.expects === 'files') {
-    lines.push('', `They want files back. End your answer with a fenced block tagged ${RESULT_FENCE} listing the full paths of the files to send:`, '```' + RESULT_FENCE, '{"files": ["/full/path/to/file"]}', '```', `At most ${MAX_FILES} files (up to ${Math.round(MAX_TRANSFER_FILE / 1024 / 1024)} MB each). ${sendBackRules(ownerName)}`);
+    lines.push('', `They want files back. End your answer with a fenced block tagged ${RESULT_FENCE} listing the full paths of the files to send:`, '```' + RESULT_FENCE, '{"files": ["/full/path/to/file"]}', '```', `At most ${MAX_FILES} files, of any size: big ones go in pieces, and the requester is asked before a big one comes. Send each file whole, never split into parts. ${sendBackRules(ownerName)}`);
   } else if (!req.expects) {
     lines.push('', `To give them a file, end your answer with a fenced block tagged ${RESULT_FENCE}: {"files": ["/full/path/to/file"]}. ${sendBackRules(ownerName)}`);
   } else {

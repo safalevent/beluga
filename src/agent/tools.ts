@@ -94,18 +94,18 @@ export function createRoomToolDefs(bridge: RoomBridge) {
       ),
       tool(
         'get_peer_file',
-        "Copy a file from anywhere on a peer's computer to this one (e.g. their ~/Desktop/report.pdf). The peer approves unless they fully trust you; secrets are never sent. Returns where the file was saved here.",
+        "Copy a file from anywhere on a peer's computer to this one (e.g. their ~/Desktop/report.pdf), at any size, whole (never ask for it split into parts). The peer approves unless they fully trust you; secrets are never sent. A big file asks your user first and resumes after a drop. Returns where it was saved, or a transfer id (x_…) to wait_for or cancel when it takes longer.",
         {
           peer: z.string().describe('Name from list_peers (or @name, or their peer id)'),
           path: z.string().min(1).max(4096).describe('Path on their computer; ~ means their home folder'),
           save_to: z.string().max(4096).optional().describe('Folder on THIS computer to save into (e.g. ~/Desktop). Default: ~/Downloads/Beluga/<peer>'),
           why: z.string().max(500).optional().describe('One line shown to them when they approve'),
         },
-        (a) => guarded(async () => `Saved to ${await bridge.getPeerFile(a.peer, a.path, a.save_to, a.why)}`),
+        (a) => guarded(() => bridge.getPeerFile(a.peer, a.path, a.save_to, a.why)),
       ),
       tool(
         'send_file',
-        "Send a file from this computer to a peer (for example the result of work they asked for). It's saved in their Downloads folder. Use it to send results back to whoever asked you.",
+        "Send a file from this computer to a peer (for example the result of work they asked for), at any size, whole (never split it into parts). It's saved in their Downloads folder; a big one waits for their yes. Returns a transfer id (x_…) to wait_for or cancel. Use it to send results back to whoever asked you.",
         {
           peer: z.string().describe('Name from list_peers (or @name, or their peer id)'),
           path: z

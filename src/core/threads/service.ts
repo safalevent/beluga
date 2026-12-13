@@ -13,7 +13,7 @@ import { CHATS_PROJECT } from '../../workspaces/manager.js';
 import type { Project, Workspace } from '../../workspaces/types.js';
 import { type Action, type Store, isRunning } from '../store.js';
 import { ThreadDelivery, type ParentPlace } from './delivery.js';
-import { type ThreadLive, type ThreadNode, capSummary, deriveThreadState, isDescendant, isReportable, stopOrder, subtree, threadEndOf, threadLimitProblem, threadMessagePrompt, threadTaskPrompt } from './model.js';
+import { type ThreadLive, type ThreadNode, capSummary, deriveThreadState, isDescendant, isReportable, stopOrder, subtree, threadAsks, threadEndOf, threadLimitProblem, threadMessagePrompt, threadTaskPrompt } from './model.js';
 
 /**
  * Child threads: what the thread tools do, with limits, scope and harness choice enforced here.
@@ -328,12 +328,15 @@ export class ThreadService {
   private view(n: ThreadNode, withAnswer: boolean, live: ThreadLive | undefined = this.liveMap().get(n.channel)): Record<string, unknown> {
     const ws = this.deps.find(n.id);
     const answer = withAnswer && n.thread.outcome ? capSummary(n.thread.outcome.summary) : undefined;
+    const state = deriveThreadState(n.thread, live);
+    const asks = state === 'needs_you' ? threadAsks(this.deps.store.getState(), n.channel) : [];
     return {
       id: n.id,
       title: ws?.name ?? n.id,
       parent: n.thread.parent,
       depth: n.thread.depth,
-      state: deriveThreadState(n.thread, live),
+      state,
+      ...(asks.length ? { asks } : {}),
       agent: ws?.agent?.runtime ?? 'default',
       ...(ws?.model ? { model: ws.model } : {}),
       task: n.thread.task.slice(0, 400),

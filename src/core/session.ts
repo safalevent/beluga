@@ -202,6 +202,7 @@ const GUARDED = new Set([
   'ws_handoff',
   'ws_handoff_result',
   'file_offer',
+  'file_cancel',
   'fs_fetch',
   'fs_read',
   'fs_list',
@@ -865,8 +866,8 @@ export class Session {
     this.host.runOnBehalf(from, channel, prompt);
   }
 
-  answerApproval(answer: ApprovalAnswer, id?: string): boolean {
-    return this.host.answerApproval(answer, id);
+  answerApproval(answer: ApprovalAnswer, id?: string, typed?: string): boolean {
+    return this.host.answerApproval(answer, id, typed);
   }
 
   stopAgent(): void {
@@ -1522,6 +1523,8 @@ export class Session {
         return this.remote.onFileRequestResult(from, body);
       case 'file_offer':
         return this.remote.onFileOffer(from, body);
+      case 'file_cancel':
+        return this.remote.onFileCancel(from, body);
       case 'shell_request':
         return this.peerRun.onShellRequest(from, body);
       case 'shell_result':

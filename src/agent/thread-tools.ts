@@ -47,7 +47,7 @@ export function createThreadToolDefs(threads: ThreadTools) {
     ),
     tool(
       'thread_status',
-      'Show threads under this chat. With no id: all threads under this chat, and the installed harnesses with their models and steer support. With an id: the state, harness, times and last answer of that thread. States: queued, running, needs_you, done, failed, stopped, interrupted. With wait_sec, the call waits until a thread reaches a final state or needs_you. A timeout does not stop the work. A result that a wait returns does not come back again.',
+      'Show threads under this chat. With no id: all threads under this chat, and the installed harnesses with their models and steer support. With an id: the state, harness, times and last answer of that thread. States: queued, running, needs_you, done, failed, stopped, interrupted. needs_you: the thread waits for the person. Its asks field shows each question, plan or approval. Tell the person what the thread asks. Do not say that the thread still works. The person answers in this chat or in the chat of the thread. With wait_sec, the call waits until a thread reaches a final state or needs_you. A timeout does not stop the work. A result that a wait returns does not come back again.',
       {
         id: THREAD_ID.optional(),
         wait_sec: z.number().int().min(1).max(600).optional().describe('How many seconds to wait. Do not set this to get the state now'),

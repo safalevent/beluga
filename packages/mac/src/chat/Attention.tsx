@@ -1,6 +1,7 @@
-import { useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { type ReactNode, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { channelOf } from '@beluga/core/store.js';
 import { placeName } from '@beluga/core/notify.js';
+import { threadAsksOf } from '@beluga/core/triage/facts.js';
 import { currentQuestion } from '@beluga/ui/collab-actions.js';
 import { chosenOf } from '@beluga/shared/question-group.js';
 import { TRUST_INFO } from '@beluga/core/trust.js';
@@ -19,6 +20,8 @@ import { Markdown } from './Markdown.js';
 import { EDIT_ANSWER_EVENT, GivenAnswer, QuestionHeadActions, SendGroup, useAskAt } from './QuestionGroup.js';
 import { useNow } from './Items.js';
 import { approvalsHere, waitingElsewhere } from './waiting-here.js';
+import { TransferAsk } from './TransferAsk.js';
+import { transmitLabel } from '@beluga/shared/transfer-policy.js';
 import s from './attention.module.css';
 
 /**
@@ -43,14 +46,15 @@ export function Attention({ channel, planInChat = false }: { channel?: string; p
 /**
  * Only what this conversation asked (BLG-966): another chat's approval is answered in that chat
  * (Elsewhere below takes you there). `channel`: in a friends' chat (BLG-207), only what holds up
- * your Claude there; a friend's request is answered on its card in the chat instead.
+ * your Claude there; a friend's request is answered on its card in the chat instead. `only`: that
+ * one approval, with `lead` above it (a parent chat's card for its thread's, threads/ThreadAsks.tsx).
  */
-function Approvals({ channel }: { channel?: string }) {
+export function Approvals({ channel, only, lead }: { channel?: string; only?: string; lead?: ReactNode }) {
   const api = useApi();
   const all = useApp((st) => st.approvals);
   const view = useApp((st) => st.view);
   const opens = useOpens();
-  const approvals = useMemo(() => (channel ? all.filter((a) => a.channel === channel && !a.task) : approvalsHere(all, channelOf(view), opens)), [all, channel, view, opens]);
+  const approvals = useMemo(() => (only ? all.filter((a) => a.id === only) : channel ? all.filter((a) => a.channel === channel && !a.task) : approvalsHere(all, channelOf(view), opens)), [all, only, channel, view, opens]);
   const first = approvals[0];
   const now = useNow(Boolean(first?.askedAt));
   const [showAll, setShowAll] = useState(false);
@@ -59,6 +63,7 @@ function Approvals({ channel }: { channel?: string }) {
   const left = first.askedAt && first.timeoutMs ? Math.max(0, first.askedAt + first.timeoutMs - now) : undefined;
   return (
     <div className={`${s.card} ${s.urgent}`} role="alertdialog" aria-label="Approval needed">
+      {lead}
       <div className={s.head}>
         <Dot tone="warn" />
         <span className={s.title}>{brandText(first.title)}</span>
@@ -71,9 +76,12 @@ function Approvals({ channel }: { channel?: string }) {
         {left !== undefined ? <span className={s.countdown}>{Math.ceil(left / 60_000)} min left</span> : null}
       </div>
       {first.why ? <p className={s.why}>{first.why}</p> : null}
-      {first.detail ? <Detail key={first.id} text={first.detail} /> : null}
+      {first.detail && first.kind !== 'transfer' ? <Detail key={first.id} text={first.detail} /> : null}
       {first.kind === 'secret' && !first.once ? <div className={s.hint}>Beluga asks this even when your agent skips permissions. Change it in Settings › Environment.</div> : null}
-      {first.kind === 'secret' && first.once ? (
+      {first.kind === 'transfer' ? (
+        // A big file (BLG-1294): its own card, keyed so a typed confirm never carries over to the next one.
+        <TransferAsk key={first.id} approval={first} />
+      ) : first.kind === 'secret' && first.once ? (
         // A credential file itself (a key, a cloud login): once or not, every time. Nothing makes it Always.
         <div className={s.actions}>
           <Button size="small" variant="primary" onClick={() => void api.host.answerApproval('yes', first.id)}>
@@ -147,11 +155,14 @@ function Approvals({ channel }: { channel?: string }) {
                 <span className={s.otherTitle}>{brandText(a.title)}</span>
                 {a.detail ? <code className={s.otherDetail}>{a.detail}</code> : null}
               </span>
-              <Button size="small" onClick={() => void api.host.answerApproval('yes', a.id)}>
-                {a.kind === 'chain' ? 'Continue' : 'Allow'}
-              </Button>
+              {/* A big file over 2 GB is confirmed on its own card (typed), never from this list. */}
+              {a.transfer && a.transfer.tier !== 'ask' ? null : (
+                <Button size="small" onClick={() => void api.host.answerApproval('yes', a.id)}>
+                  {a.kind === 'chain' ? 'Continue' : a.transfer ? transmitLabel(a.transfer.size, a.transfer.files) : 'Allow'}
+                </Button>
+              )}
               <Button size="small" variant="quiet" onClick={() => void api.host.answerApproval('no', a.id)}>
-                {a.kind === 'chain' ? 'Stop' : 'Deny'}
+                {a.kind === 'chain' ? 'Stop' : a.transfer ? 'Decline' : 'Deny'}
               </Button>
             </li>
           ))}
@@ -361,13 +372,15 @@ function useOpens(): (channel: string) => boolean {
 /**
  * Another chat waits for you (an approval, a question, a plan): one line that names it and takes
  * you there, where you answer it. Never its Allow / Deny here, in a conversation it isn't about.
+ * A thread of this chat is not another chat: its card here answers it (threads/ThreadAsks.tsx).
  */
 function Elsewhere() {
   const { client } = useBeluga();
   const actions = useActions();
   const opens = useOpens();
   const { first, place, more } = useApp((st) => {
-    const chats = waitingElsewhere(st.approvals, st.questions, channelOf(st.view), opens);
+    const threads = new Set(st.view.kind === 'workspace' ? threadAsksOf(st, st.view.id).map((x) => x.channel) : []);
+    const chats = waitingElsewhere(st.approvals, st.questions, channelOf(st.view), (c) => opens(c) && !threads.has(c));
     const first = chats[0];
     return { first, place: first ? placeName(st, first) : undefined, more: Math.max(0, chats.length - 1) };
   }, sameFields);

@@ -24,6 +24,8 @@ export interface Member {
   readonly on: boolean;
   /** When this line was last true (the newer line wins). */
   readonly at: number;
+  /** Off because a teammate took them off: that teammate's name (BLG-1292). */
+  readonly by?: string;
 }
 
 export type Roster = Readonly<Record<string, Member>>;

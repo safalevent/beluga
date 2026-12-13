@@ -20,6 +20,8 @@ export const TEAM_API = {
   'team.answer': { args: z.tuple([peerId, projectId, z.boolean()]) },
   // Leave a project's team (one teammate, or everyone): your tasks stay on your board, they stop staying in step.
   'team.leave': { args: z.tuple([projectId, peerId.optional()]) },
+  // Take one teammate off a project's team, for everyone (BLG-1292): anyone on the team can; their tasks stay theirs.
+  'team.remove': { args: z.tuple([projectId, peerId]) },
   // Ask someone on a project's team who isn't your friend to be friends (BLG-510): it reaches them through the team; added only if they accept → their name.
   'team.befriend': { args: z.tuple([projectId, peerId]) },
   // A task a teammate gave you: you've seen it (it leaves your inbox; it stays yours).

@@ -9,7 +9,10 @@ import { git } from '../workspaces/git.js';
 import { cannotTake } from '../net/mesh/features.js';
 import { belugaHome } from '../workspaces/store.js';
 import { formatBytes } from '../workspaces/disk.js';
-import { type Requester, downloadFile, fetchBytes, safeFileName, uniquePath } from './downloads.js';
+import { DEFAULT_DOWNLOAD_DIR, type Requester, fetchBytes, safeFileName } from './downloads.js';
+import { TransferRegistry } from './transfer/registry.js';
+import { RoomTransfers } from './transfer/room.js';
+import { userAskedFor } from './transfer/explicit.js';
 import type { NoticeEvent } from './notify.js';
 import { type ShareService, isSecretPath } from './shares.js';
 import { type LogItem, type Store, clean, peerName } from './store.js';
@@ -53,6 +56,10 @@ export interface RemoteWorkDeps {
   readonly waitMs?: number;
   /** How long "do you have this repository?" waits before a handoff goes ahead anyway (default 8 seconds). */
   readonly checkWaitMs?: number;
+  /** Big files coming and going (BLG-1294): the session's one list. Unset: its own, asking with `approve`. */
+  readonly transfers?: TransferRegistry;
+  /** How long get_peer_file waits for a file before it hands the agent its transfer id (default 1 minute). */
+  readonly agentWaitMs?: number;
 }
 
 type Waiter = { peer: string; resolve: (v: unknown) => void; reject: (e: Error) => void; timer: NodeJS.Timeout };
@@ -61,7 +68,6 @@ const OUTBOX_TTL_MS = 15 * 60_000;
 const NO_REMOTE = 'This project has no origin remote, so the other computer could not find the same repository';
 /** A handoff's branch waits longer: a friend outside the room may be offline when it's offered (BLG-341). */
 const HANDOFF_TTL_MS = 60 * 60_000;
-const AUTO_ACCEPT_BYTES = 50 * 1024 * 1024;
 const AUTO_ACCEPT_PER_10_MIN = 10;
 
 /** Files waiting to be fetched by someone. Private to you; old ones are swept, yours removed on quit. */
@@ -84,6 +90,8 @@ export async function sweepOutbox(now = Date.now()): Promise<number> {
   let removed = 0;
   for (const name of entries) {
     const dir = path.join(outboxDir(), name);
+    // A file offered with send_file / get_peer_file keeps a day, across restarts (core/transfer/room.ts).
+    if (name.endsWith('.offer.json') || entries.includes(`${name}.offer.json`)) continue;
     const stat = await fs.stat(dir).catch(() => undefined);
     if (stat && now - stat.mtimeMs > OUTBOX_TTL_MS) {
       await fs.rm(dir, { recursive: true, force: true });
@@ -163,13 +171,26 @@ export class RemoteWork {
   private readonly received = new Map<string, number[]>();
   private readonly unsubscribe: () => void;
 
+  readonly transfers: TransferRegistry;
+  readonly files: RoomTransfers;
+
   constructor(private readonly deps: RemoteWorkDeps) {
     this.unsubscribe = deps.store.subscribe(() => this.openRequested());
-    void sweepOutbox();
+    this.transfers =
+      deps.transfers ??
+      new TransferRegistry({
+        store: deps.store,
+        dir: path.join(belugaHome(), 'transfers'),
+        askUser: (_info, title, detail, peer) => deps.approve(title, detail, peer).then((ok) => (ok ? 'yes' : 'no')),
+      });
+    this.files = new RoomTransfers({ selfId: deps.selfId, send: deps.send, request: deps.request, shares: deps.shares, transfers: this.transfers, name: (id) => this.name(id), outbox: outboxDir() });
+    void sweepOutbox().then(() => this.files.start());
   }
 
   stop(): void {
     this.unsubscribe();
+    // What's coming stays on disk, to carry on at the next start.
+    this.transfers.stop();
     for (const w of this.waiters.values()) {
       clearTimeout(w.timer);
       w.reject(new Error('Session closed'));
@@ -252,36 +273,24 @@ export class RemoteWork {
 
   // ------------------------------------------------------------ outbox
 
-  /** Copy one file into a private, one-person share (so nothing else in its folder is exposed). */
-  private async offerFile(abs: string, to: string): Promise<{ share: string; path: string; name: string; size: number }> {
+  /** Copy one file into a private, one-person share (so nothing else in its folder is exposed). Any size (BLG-1294). */
+  private async offerFile(abs: string, to: string, conversation?: string): Promise<{ share: string; path: string; name: string; size: number; sha256: string; transferId: string }> {
     const real = await fs.realpath(abs).catch(() => abs);
     if (isSecretPath(abs) || isSecretPath(real)) throw new Error('That file holds secrets, so Beluga never sends it');
     const stat = await fs.stat(real).catch(() => undefined);
     if (!stat?.isFile()) throw new Error(`${abs} is not a file`);
-    if (stat.size > MAX_DOWNLOAD_BYTES) throw new Error(`${path.basename(abs)} is larger than ${formatBytes(MAX_DOWNLOAD_BYTES)}`);
-    const id = randomUUID().slice(0, 12);
-    const dir = path.join(outboxDir(), id);
-    const name = safeFileName(path.basename(abs));
-    await fs.mkdir(dir, { recursive: true, mode: 0o700 });
-    mine.add(dir);
-    await fs.copyFile(real, path.join(dir, name));
-    await fs.chmod(path.join(dir, name), 0o600);
-    const share = `out-${id}`;
-    this.deps.shares.upsert({ name: share, root: dir, writable: false, private: true, allowed: [to] });
-    setTimeout(() => {
-      this.deps.shares.remove(share);
-      void fs.rm(dir, { recursive: true, force: true });
-    }, OUTBOX_TTL_MS).unref?.();
-    return { share, path: name, name, size: stat.size };
+    return this.files.offer(real, to, stat.size, conversation);
   }
 
   // --------------------------------------------------------- files: ask for one
 
   /**
    * Get a file from anywhere on a friend's computer (they approve unless they fully trust you).
-   * Saved to `saveTo` (a folder) or ~/Downloads/Beluga/<friend>/. Returns where it was saved.
+   * Saved to `saveTo` (a folder) or ~/Downloads/Beluga/<friend>/. Any size: a big one asks you first
+   * (unless your own message there asked for it, below 2 GB), and resumes after a drop.
+   * → the transfer's id, and where it lands once it's all there.
    */
-  async getFile(peerId: string, remotePath: string, saveTo?: string, why = ''): Promise<string> {
+  async startGetFile(peerId: string, remotePath: string, saveTo?: string, why = '', conversation?: string): Promise<{ id: string; done: Promise<string> }> {
     const reqId = randomUUID();
     const answer = this.wait<BodyOf<'file_request_result'>>(reqId, peerId);
     if (!this.deps.send({ kind: 'file_request', reqId, path: remotePath, why: why.slice(0, 500) }, { to: peerId })) {
@@ -291,14 +300,29 @@ export class RemoteWork {
     const res = await answer;
     if (!res.ok || !res.share || !res.path) throw new Error(res.error ?? 'They declined');
     const from = this.name(peerId);
-    if (!saveTo) return downloadFile({ owner: peerId, share: res.share, path: res.path }, from, this.deps.request, this.deps.store, this.deps.downloadDir);
-    const bytes = await fetchBytes({ owner: peerId, share: res.share, path: res.path }, this.deps.request, MAX_DOWNLOAD_BYTES);
-    const dir = expandPath(saveTo);
-    await fs.mkdir(dir, { recursive: true });
-    const target = await uniquePath(dir, safeFileName(res.name ?? res.path));
-    await fs.writeFile(target, bytes);
-    this.deps.toast(`Saved ${path.basename(target)} from ${from}`, 'success');
-    return target;
+    const name = safeFileName(res.name ?? res.path);
+    const dir = saveTo ? expandPath(saveTo) : path.join(this.deps.downloadDir ?? DEFAULT_DOWNLOAD_DIR, safeFileName(from));
+    const explicitAsk = userAskedFor(this.deps.store.getState().log, conversation, this.deps.selfId(), name);
+    const pulled = this.files.pull({ from: peerId, share: res.share, path: res.path, name, size: res.size ?? 0, ...(res.sha256 ? { sha256: res.sha256 } : {}), kind: 'get_peer_file', explicitAsk, dir, ...(conversation ? { conversation } : {}) });
+    const done = pulled.done.then((target) => {
+      this.deps.toast(`Saved ${path.basename(target)} from ${from}`, 'success');
+      return target;
+    });
+    done.catch(() => undefined);
+    return { id: pulled.id, done };
+  }
+
+  /** get_file's room twin, waited for to the end. → where it was saved. */
+  async getFile(peerId: string, remotePath: string, saveTo?: string, why = '', conversation?: string): Promise<string> {
+    return (await this.startGetFile(peerId, remotePath, saveTo, why, conversation)).done;
+  }
+
+  /** For an agent: waits a while, then hands back the transfer id to wait_for (a big file takes time, or waits for your yes). */
+  async getFileForAgent(peerId: string, remotePath: string, saveTo?: string, why = '', conversation?: string): Promise<string> {
+    const { id, done } = await this.startGetFile(peerId, remotePath, saveTo, why, conversation);
+    const outcome = await this.transfers.wait(id, this.deps.agentWaitMs ?? 60_000);
+    if (!outcome) return this.transfers.describe(id);
+    return `Saved to ${await done}`;
   }
 
   async onFileRequest(from: string, body: BodyOf<'file_request'>): Promise<void> {
@@ -323,7 +347,7 @@ export class RemoteWork {
     const stat = await fs.stat(abs).catch(() => undefined);
     if (!stat?.isFile()) return void reply({ ok: false, error: `There is no file at ${body.path}` });
     const who = this.name(from);
-    const offer = await this.offerFile(abs, from);
+    const { transferId: _id, ...offer } = await this.offerFile(abs, from);
     reply({ ok: true, ...offer });
     this.deps.toast(`Sending ${offer.name} to ${who}`, 'success');
   }
@@ -334,29 +358,36 @@ export class RemoteWork {
 
   // ---------------------------------------------------------- files: send one
 
-  /** Send a file from this computer to someone (they save it; automatically if they trust you). */
-  async sendFile(peerId: string, localPath: string, note = ''): Promise<string> {
+  /** Send a file from this computer to someone (they save it; automatically if they trust you and it isn't big). */
+  async sendFile(peerId: string, localPath: string, note = '', conversation?: string): Promise<string> {
     const trimmed = localPath.trim();
     if (!path.isAbsolute(trimmed) && !/^~[\\/]/.test(trimmed)) throw new Error(process.platform === 'win32' ? 'Use a full path (C:\\… or ~\\…)' : 'Use a full path (/… or ~/…)');
-    const offer = await this.offerFile(expandPath(trimmed), peerId);
-    if (!this.deps.send({ kind: 'file_offer', fid: randomUUID(), ...offer, note: note.slice(0, 1000) }, { to: peerId })) throw new Error('Not connected');
-    return `Offered ${offer.name} (${formatBytes(offer.size)}) to ${this.name(peerId)}. It downloads on their side.`;
+    const { transferId, ...offer } = await this.offerFile(expandPath(trimmed), peerId, conversation);
+    if (!this.deps.send({ kind: 'file_offer', fid: randomUUID(), ...offer, note: note.slice(0, 1000) }, { to: peerId })) {
+      this.transfers.cancel(transferId);
+      throw new Error('Not connected');
+    }
+    return `Offered ${offer.name} (${formatBytes(offer.size)}) to ${this.name(peerId)}, as transfer ${transferId}. It downloads on their side (a big one waits for their yes). Call wait_for with "${transferId}" to know when they have it, or cancel it.`;
   }
 
   async onFileOffer(from: string, body: BodyOf<'file_offer'>): Promise<void> {
     const who = this.name(from);
     const level = trustOf(this.state, from);
     if (level === 'blocked') return;
-    // Saved without asking only from people you trust (or are working with), and not too much at once.
-    const auto = (level === 'trusted' || level === 'full' || this.expected(from)) && body.size <= AUTO_ACCEPT_BYTES && this.withinQuota(from);
-    const ok = auto || (await this.deps.approve(`${this.who(from)} sends you a file`, `${clean(body.name)} (${formatBytes(body.size)})${body.note ? `\n${clean(body.note)}` : ''}`, from));
-    if (!ok) return;
+    // From people you trust (or are working with), up to the usual size, it just comes; anything else asks you.
+    const trusted = (level === 'trusted' || level === 'full' || this.expected(from)) && this.withinQuota(from);
+    const pulled = this.files.pull({ from, share: body.share, path: body.path, name: safeFileName(body.name), size: body.size, ...(body.sha256 ? { sha256: body.sha256 } : {}), kind: 'send_file', alwaysAsk: !trusted, dir: path.join(this.deps.downloadDir ?? DEFAULT_DOWNLOAD_DIR, safeFileName(who)) });
     try {
-      const saved = await downloadFile({ owner: from, share: body.share, path: body.path }, who, this.deps.request, this.deps.store, this.deps.downloadDir);
+      const saved = await pulled.done;
       this.deps.notify({ kind: 'people', title: `${who} sent you ${path.basename(saved)}`, body: tilde(saved) });
     } catch (err) {
-      this.deps.toast(`Couldn't get ${clean(body.name)} from ${who}: ${err instanceof Error ? err.message : String(err)}`, 'error');
+      const text = err instanceof Error ? err.message : String(err);
+      if (!/^Declined/.test(text)) this.deps.toast(`Couldn't get ${clean(body.name)} from ${who}: ${text}`, 'error');
     }
+  }
+
+  onFileCancel(from: string, body: BodyOf<'file_cancel'>): void {
+    this.files.onCancel(from, body);
   }
 
   // ----------------------------------------------- worktrees on a friend's computer

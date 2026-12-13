@@ -262,6 +262,33 @@ describe('the sidebar categories', () => {
     }
   });
 
+  it("a thread's question, plan or approval shows on its chat's row in the Inbox, and the chat goes back to Working once answered", () => {
+    const kid = ws({ id: 'kid', name: 'kid', kind: 'chat', projectId: 'chats', thread: { parent: 'ws:q', parentTitle: 'How do deploys work?', root: 'ws:q', depth: 1, task: 't', startedAt: 1, owed: [] } });
+    const s = apply(on(), { type: 'prefs', prefs: { agentThreads: true } }, { type: 'projects', projects: [{ ...chats, workspaces: [...chats.workspaces, kid] }, api, site] }, overview, run('started', 'ws:kid'));
+    expect(names(categoriesOf(s).working)).toEqual(['How do deploys work?']);
+    const asks: Array<[Action, string]> = [
+      [question('q1', 'ws:kid'), 'Input'],
+      [question('q1', 'ws:kid', 'plan'), 'Plan'],
+      [{ type: 'approval_add', approval: { id: 'q1', kind: 'tool', title: 'Bash', detail: '', channel: 'ws:kid' } }, 'Approval'],
+    ];
+    for (const [ask, words] of asks) {
+      const row = categoriesOf(apply(s, ask)).active.find((e) => e.channel === 'ws:q')!;
+      expect(statusWords(row.status, 10)).toBe(words);
+    }
+    const answered = apply(s, question('q1', 'ws:kid'), { type: 'question_remove', qid: 'q1' });
+    expect(names(categoriesOf(answered).working)).toEqual(['How do deploys work?']);
+    // The chat's own failing checks say nothing on the row: the thread's question still does.
+    const pr = { number: 1, url: 'u', state: 'OPEN' as const, title: 't', draft: false, checks: 'failing' as const };
+    const checks = categoriesOf(apply(s, run('done', 'ws:kid'), { type: 'pr', id: 'q', pr }, question('q1', 'ws:kid'))).active.find((e) => e.channel === 'ws:q')!;
+    expect(statusWords(checks.status, 10)).toBe('Input');
+    // One thread's failing checks don't hide another thread's question.
+    const kid2 = ws({ id: 'kid2', name: 'kid2', kind: 'chat', projectId: 'chats', thread: { parent: 'ws:q', parentTitle: 'How do deploys work?', root: 'ws:q', depth: 1, task: 't', startedAt: 1, owed: [] } });
+    const two = apply(s, run('done', 'ws:kid'), { type: 'projects', projects: [{ ...chats, workspaces: [...chats.workspaces, kid, kid2] }, api, site] }, { type: 'pr', id: 'kid', pr }, question('q2', 'ws:kid2'));
+    const row = categoriesOf(two).active.find((e) => e.channel === 'ws:q')!;
+    expect(statusWords(row.status, 10)).toBe('Input');
+    expect(row.signal.tip).toContain('“kid2” asks a question');
+  });
+
   it('a snoozed question stays quiet on its row, and a new one wakes it', () => {
     let s = apply(on(), question('q1', 'ws:auth'), triage('ws:auth', { snoozed: { at: 1, until: 3_600_001, seen: ['q1'] } }));
     const row = categoriesOf(s).snoozed[0]!;

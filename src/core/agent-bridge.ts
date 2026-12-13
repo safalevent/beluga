@@ -99,11 +99,11 @@ export function createRoomBridge(session: Session, cwd: () => string, channel?: 
     standIn: (model) => session.host.standIn(conversation(), model),
     note: (text) => session.store.dispatch({ type: 'system', channel: conversation(), text, level: 'info' }),
     getPeerFile: (name, file, saveTo, why) =>
-      session.remote.getFile(requirePeer(name, 'Use get_file with person "{name}" to get a file from their computer over the Beluga network.').peerId, file, saveTo, viaWords(why)),
+      session.remote.getFileForAgent(requirePeer(name, 'Use get_file with person "{name}" to get a file from their computer over the Beluga network.').peerId, file, saveTo, viaWords(why), conversation()),
     sendFile: async (name, file, note) => {
       const found = resolve(name);
-      if (found.room) return session.remote.sendFile(found.peerId, file, viaWords(note));
-      return sendToFriend(session, found, file, viaWords(note));
+      if (found.room) return session.remote.sendFile(found.peerId, file, viaWords(note), conversation());
+      return sendToFriend(session, found, file, viaWords(note), conversation());
     },
     gateway: gatewayBridge(session, channel),
     inChannel: (c) => createRoomBridge(session, cwd, c),
@@ -114,20 +114,22 @@ export function createRoomBridge(session: Session, cwd: () => string, channel?: 
  * send_file to a friend outside the room (the owner of a worktree they shared with you, BLG-1246):
  * the offer goes over the Beluga network (core/friend-share). When it can't, the error says why.
  */
-async function sendToFriend(session: Session, to: ResolvedPeer, file: string, note?: string): Promise<string> {
+async function sendToFriend(session: Session, to: ResolvedPeer, file: string, note?: string, conversation?: string): Promise<string> {
   const friend = findFriend(to.peerId, session.store.getState().network.friends);
   if (!friend || !session.meshRoute) throw new Error(`${to.name} is not in this room and not your friend on the Beluga network, so a file can't reach them. Ask your user to invite them to the room.`);
   const old = cannotTake(friend.name, friend.beluga, 'share.file', friend.online);
   if (old) throw new Error(`${old} Until then, ask_person can ask their agent to get it another way.`);
   if (!friend.online) throw new Error(`${friend.name} is offline right now, and a file only goes while they're connected. Try again when they're back.`);
   try {
-    return await session.remote.sendFile(to.peerId, file, note);
+    return await session.remote.sendFile(to.peerId, file, note, conversation);
   } catch (err) {
     const text = err instanceof Error ? err.message : String(err);
     if (text === 'Not connected') throw new Error(`Couldn't reach ${friend.name} over the Beluga network just now. Try again in a moment.`);
     throw err;
   }
 }
+
+const isTransferId = (id: string): boolean => id.startsWith('x_');
 
 /** Tasks between Claudes for your Claude's tools (agent/gateway-tools.ts), through the session's gateway. */
 export function gatewayBridge(session: Session, channel?: string): GatewayBridge {
@@ -201,12 +203,18 @@ export function gatewayBridge(session: Session, channel?: string): GatewayBridge
       if (t.answerDraft) return `Your user hadn't seen task ${t.id}, so they see your answer before it goes to ${t.peerName}'s agent (they can send it, change it, or let them decide). End your turn or call wait_for: the result comes back here.`;
       return `Answer sent to ${t.peerName}'s agent for task ${t.id}. Call wait_for to wait for the result (or end your turn: it comes back here).`;
     },
+    // A transfer's id (x_…, from get_peer_file or send_file) is waited for, checked and cancelled the same way.
     waitFor: async (task, timeoutSec) => {
+      if (isTransferId(task)) {
+        await session.remote.transfers.wait(task, timeoutSec * 1000);
+        return session.remote.transfers.describe(task);
+      }
       await gw().wait(task, timeoutSec * 1000);
       return gw().describe(task);
     },
-    check: (task) => gw().describe(task),
+    check: (task) => (isTransferId(task) ? session.remote.transfers.describe(task) : gw().describe(task)),
     cancel: (task) => {
+      if (isTransferId(task)) return session.remote.transfers.cancel(task, 'agent') ? `Transfer ${task} is cancelled: its partial file is deleted, and the other side is told.` : session.remote.transfers.describe(task);
       const t = gw().cancel(task);
       return `Task ${t.id} is ${t.state === 'cancelled' ? 'cancelled' : `already ${t.state}`}.`;
     },
