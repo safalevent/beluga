@@ -1,13 +1,16 @@
 import { type Row, type View, readView } from '../view-spec.js';
+import { TASK_LINK_SCHEME } from '../task-refs.js';
 
 /**
  * A plain Markdown table Claude wrote (the kind Claude Code prints in a terminal), read as a view:
  * its headings and cells as rows, so it sorts, searches and turns into a chart like any other.
- * Only plain cells (text, bold, code): a table with links or pictures in it stays as written.
+ * Only plain cells (text, bold, code): a table with links or pictures in it stays as written. A
+ * board key the words linked ("BLG-72") is no link here: it reads as `task:BLG-72`, and the cell
+ * draws it as its chip (cell-refs.ts).
  * Pure (tested in tests/mac-views.test.ts).
  */
 
-type Hast = { type: string; tagName?: string; value?: string; children?: Hast[] };
+type Hast = { type: string; tagName?: string; value?: string; properties?: { href?: unknown }; children?: Hast[] };
 
 const PLAIN = new Set(['strong', 'em', 'b', 'i', 'code', 'del', 's', 'span', 'br', 'sup', 'sub']);
 
@@ -24,6 +27,8 @@ export function tableRows(node: Hast | undefined): { columns: string[]; rows: st
   let rich = false;
   const text = (n: Hast): string => {
     if (n.type === 'text') return n.value ?? '';
+    const href = n.tagName === 'a' ? n.properties?.href : undefined;
+    if (typeof href === 'string' && href.startsWith(TASK_LINK_SCHEME)) return `task:${href.slice(TASK_LINK_SCHEME.length)}`;
     if (n.type === 'element' && n.tagName && !PLAIN.has(n.tagName) && n.tagName !== 'td' && n.tagName !== 'th') rich = true;
     if (n.tagName === 'br') return ' ';
     return (n.children ?? []).map(text).join('');

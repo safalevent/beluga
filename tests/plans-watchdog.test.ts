@@ -218,6 +218,25 @@ describe('a stalled task is woken once, then it asks you', () => {
     expect(t.task().watch?.needsYou).toBeUndefined();
   });
 
+  it('waiting for you ends when you answer in its chat (a new turn), without Resume', async () => {
+    const t = await running();
+    const r = t.newRun();
+    t.event(r, 'started');
+    t.event(r, 'tool', 'AskUserQuestion');
+    t.event(r, 'done', 'Which port should it use?');
+    await t.later(1000);
+    expect(t.task().watch?.needsYou).toBe(true);
+    expect(t.view().next.kind).toBe('stalled');
+    // You answer in the task's own chat: its new turn runs, and it no longer waits for you.
+    t.setAlive(true);
+    const r2 = t.newRun();
+    t.event(r2, 'started');
+    await t.later(1000);
+    expect(t.task().watch).toBeUndefined();
+    expect(t.view().next.kind).not.toBe('stalled');
+    expect(t.wakes()).toHaveLength(0);
+  });
+
   it('a stall long after the last wake is woken again (not Needs you)', async () => {
     const t = await running();
     const r = t.newRun();

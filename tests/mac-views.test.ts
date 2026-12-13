@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { contrast, formatBytes, formatCell, headingOf, inkOn, parseColor, toCsv, toHex, toHtmlTable, toMarkdownTable, toneOf } from '../packages/mac/src/components/views/format.js';
 import { readInline } from '../packages/mac/src/components/views/inline-model.js';
 import { tableRows, tableView } from '../packages/mac/src/components/views/md-table.js';
+import { hasCellRefs, splitCellRefs } from '../src/shared/render/cell-refs.js';
 import { planChart } from '../packages/mac/src/components/views/chart-model.js';
 import type { Column } from '../src/shared/view-spec.js';
 import { MAX_TASK_CARDS, readTaskKeys } from '../src/shared/task-refs.js';
@@ -123,6 +124,11 @@ describe('a plain Markdown table', () => {
     expect(tableRows(el('table', [el('thead', [tr('th', ['a', 'b'])]), el('tbody', [tr('td', ['1', '2'])])]) as never)).toBeUndefined();
   });
 
+  it('a board key the words linked stays a view: it reads as a task ref', () => {
+    const keyed = el('table', [el('thead', [tr('th', ['Task', 'State'])]), el('tbody', [tr('td', ['x', 'done']), el('tr', [el('td', [{ type: 'element', tagName: 'a', properties: { href: 'beluga-task:BLG-72' }, children: [txt('BLG-72')] }]), el('td', [txt('working')])])])]);
+    expect(tableRows(keyed as never)?.rows[1]).toEqual(['task:BLG-72', 'working']);
+  });
+
   // A comparison as Claude wrote it in wt-voice-dictation: the phone showed its pipes, as no view took the empty corner.
   it('a comparison with an empty corner is a view, its corner left blank', () => {
     const view = tableView({
@@ -138,5 +144,27 @@ describe('a plain Markdown table', () => {
     // Two blank headings stay apart; a heading never given still reads from its key.
     expect(tableView({ columns: ['', '', 'n'], rows: [['a', 'b', '1']] })!.columns.map((c) => c.key)).toEqual(['Column 1', 'Column 2', 'n']);
     expect(headingOf({ key: 'created_at' })).toBe('Created at');
+  });
+});
+
+describe('refs in a table cell', () => {
+  it('cuts a task ref from the words after it', () => {
+    expect(splitCellRefs('task:RAT-2204: link agents to their traces')).toEqual([{ ref: { kind: 'task', key: 'RAT-2204' }, raw: 'task:RAT-2204' }, { text: ': link agents to their traces' }]);
+  });
+
+  it('finds a worktree and a plan among words', () => {
+    expect(splitCellRefs('in worktree:wt-12fa812d-4ef, then plan:pl_0123456789ab.')).toEqual([
+      { text: 'in ' },
+      { ref: { kind: 'worktree', id: 'wt-12fa812d-4ef' }, raw: 'worktree:wt-12fa812d-4ef' },
+      { text: ', then ' },
+      { ref: { kind: 'plan', id: 'pl_0123456789ab' }, raw: 'plan:pl_0123456789ab' },
+      { text: '.' },
+    ]);
+  });
+
+  it('leaves words, bad keys, other prefixes and refs inside words alone', () => {
+    for (const t of ['working again: page wiring', 'task:not a key', 'badge:done', 'subtask:BLG-1', 'https://x.dev/task:BLG-1']) expect(splitCellRefs(t)).toEqual([{ text: t }]);
+    expect(hasCellRefs('task:BLG-1')).toBe(true);
+    expect(hasCellRefs('no refs: here')).toBe(false);
   });
 });

@@ -589,6 +589,18 @@ describe('the views of a known Mac', () => {
     expect(turns.find((t) => t.id === 'nf')).toBeUndefined();
   });
 
+  it('a started task’s run notice is Beluga’s line, and an old one saved as your message is too (BLG-1258)', () => {
+    const store = new Store(state);
+    store.dispatch({ type: 'system', id: 'tr', channel: 'ws:w1', text: 'BLG-7 finished its run', ts: T0 + 40, taskRun: { key: 'BLG-7', worktree: 'w2', outcome: 'done' } });
+    store.dispatch({ type: 'chat', id: 'old', from: ME, text: 'RAT-2204 ended with an error', ts: T0 + 41, byAgent: false, channel: 'ws:w1' });
+    store.dispatch({ type: 'chat', id: 'bob', from: BOB, text: 'RAT-2204 ended with an error', ts: T0 + 42, byAgent: false, channel: 'ws:w1' });
+    const turns = ConvView.parse(viewOf(store.getState(), ctx, 'conv:ws:w1')).turns;
+    expect(turns.find((t) => t.id === 'tr')).toMatchObject({ who: 'system', name: 'Beluga', prose: { text: 'BLG-7 finished its run' } });
+    expect(turns.find((t) => t.id === 'old')).toMatchObject({ who: 'system', name: 'Beluga', prose: { text: 'RAT-2204 ended with an error' } });
+    // A friend writing the same words is still the friend.
+    expect(turns.find((t) => t.id === 'bob')).toMatchObject({ who: 'friend' });
+  });
+
   it('the questions you answered show in the conversation, each with its answer or skipped', () => {
     const store = new Store(state);
     store.dispatch({ type: 'system', id: 'qs', channel: 'ws:w1', text: '1 of 2 questions answered\n\n**Which store?**\n\nRedis', ts: T0 + 39, asked: { questions: [{ question: 'Which store?', answer: 'Redis' }, { question: 'What name?' }] } });

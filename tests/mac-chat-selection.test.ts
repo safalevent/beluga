@@ -1,37 +1,37 @@
 import { describe, expect, it, vi } from 'vitest';
-import { bulkTriage, chatCount, chatJoins, chatSelectionStore, joinValue, clearChatSelection, clickChat, emptyChatSelection, retainVisibleChats, runChatBatch, visibleChatIds } from '../packages/mac/src/layout/chat-selection.js';
+import { bulkMessage, bulkTriage, chatCount, clickHow, pickedWords, chatJoins, chatSelectionStore, joinValue, clearChatSelection, clickChat, emptyChatSelection, retainVisibleChats, runChatBatch, visibleChatIds } from '../packages/mac/src/layout/chat-selection.js';
 
 describe('sidebar chat selection', () => {
   it('selects downward in visible sidebar order', () => {
     const order = ['a', 'b', 'c', 'd'];
-    const clicked = clickChat(emptyChatSelection, order, 'b', false);
+    const clicked = clickChat(emptyChatSelection, order, 'b', 'open');
     expect(clicked.ids).toEqual([]);
-    expect(clickChat(clicked, order, 'd', true).ids).toEqual(['b', 'c', 'd']);
+    expect(clickChat(clicked, order, 'd', 'range').ids).toEqual(['b', 'c', 'd']);
   });
 
   it('selects upward and keeps the anchor when the range changes', () => {
     const order = ['a', 'b', 'c', 'd'];
-    const clicked = clickChat(emptyChatSelection, order, 'd', false);
-    const range = clickChat(clicked, order, 'b', true);
+    const clicked = clickChat(emptyChatSelection, order, 'd', 'open');
+    const range = clickChat(clicked, order, 'b', 'range');
     expect(range.ids).toEqual(['b', 'c', 'd']);
-    expect(clickChat(range, order, 'c', true).ids).toEqual(['c', 'd']);
+    expect(clickChat(range, order, 'c', 'range').ids).toEqual(['c', 'd']);
   });
 
   it('clears on a plain click and starts a new anchor', () => {
     const range = { anchor: 'a', ids: ['a', 'b', 'c'] };
-    expect(clickChat(range, ['a', 'b', 'c'], 'b', false)).toEqual({ anchor: 'b', ids: [] });
+    expect(clickChat(range, ['a', 'b', 'c'], 'b', 'open')).toEqual({ anchor: 'b', ids: [] });
     expect(emptyChatSelection).toEqual({ ids: [] });
   });
 
   it('a click elsewhere clears the chats but keeps the anchor for the next Shift+click', () => {
     const order = ['a', 'b', 'c', 'd'];
-    const range = clickChat(clickChat(emptyChatSelection, order, 'a', false), order, 'b', true);
+    const range = clickChat(clickChat(emptyChatSelection, order, 'a', 'open'), order, 'b', 'range');
     const cleared = clearChatSelection(range);
     expect(cleared).toEqual({ anchor: 'a', ids: [] });
-    expect(clickChat(cleared, order, 'd', true).ids).toEqual(['a', 'b', 'c', 'd']);
+    expect(clickChat(cleared, order, 'd', 'range').ids).toEqual(['a', 'b', 'c', 'd']);
     // Nothing selected: the same selection, so the rows don't draw again.
     expect(clearChatSelection(cleared)).toBe(cleared);
-    expect(clickChat(cleared, order, 'c', false).ids).toBe(emptyChatSelection.ids);
+    expect(clickChat(cleared, order, 'c', 'open').ids).toBe(emptyChatSelection.ids);
   });
 
   it('counts one chat and many chats', () => {
@@ -49,21 +49,21 @@ describe('sidebar chat selection', () => {
       { id: 'folded-group', folded: true },
       { id: 'c' },
     ]);
-    expect(clickChat({ anchor: 'a', ids: [] }, order, 'c', true).ids).toEqual(['a', 'b', 'c']);
-    expect(clickChat({ anchor: 'c', ids: [] }, order, 'a', true).ids).toEqual(['a', 'b', 'c']);
-    expect(clickChat({ anchor: 'a', ids: [] }, order, 'folded-project', true)).toEqual(emptyChatSelection);
+    expect(clickChat({ anchor: 'a', ids: [] }, order, 'c', 'range').ids).toEqual(['a', 'b', 'c']);
+    expect(clickChat({ anchor: 'c', ids: [] }, order, 'a', 'range').ids).toEqual(['a', 'b', 'c']);
+    expect(clickChat({ anchor: 'a', ids: [] }, order, 'folded-project', 'range')).toEqual(emptyChatSelection);
   });
 
   it('counts a chat drawn twice once, where it first shows (its category, then Projects)', () => {
     const order = visibleChatIds([{ id: 'a' }, { id: 'b' }, { id: 'c' }, { id: 'b' }]);
     expect(order).toEqual(['a', 'b', 'c']);
-    expect(clickChat({ anchor: 'a', ids: [] }, order, 'c', true).ids).toEqual(['a', 'b', 'c']);
+    expect(clickChat({ anchor: 'a', ids: [] }, order, 'c', 'range').ids).toEqual(['a', 'b', 'c']);
   });
 
   it('removes folded or deleted chats from an existing selection and its anchor', () => {
     expect(retainVisibleChats({ anchor: 'a', ids: ['a', 'b', 'c'] }, ['b', 'c'])).toEqual({ ids: ['b', 'c'] });
-    expect(clickChat({ anchor: 'gone', ids: [] }, ['a', 'b'], 'b', true)).toEqual({ anchor: 'b', ids: ['b'] });
-    expect(clickChat(emptyChatSelection, ['a', 'b'], 'a', true)).toEqual({ anchor: 'a', ids: ['a'] });
+    expect(clickChat({ anchor: 'gone', ids: [] }, ['a', 'b'], 'b', 'range')).toEqual({ anchor: 'b', ids: ['b'] });
+    expect(clickChat(emptyChatSelection, ['a', 'b'], 'a', 'range')).toEqual({ anchor: 'a', ids: ['a'] });
   });
 });
 
@@ -91,8 +91,8 @@ describe('the sidebar selection during a batch', () => {
 
   it('keeps the batch selected while it runs, follows the anchor, and leaves the failed chats selected', async () => {
     const store = chatSelectionStore();
-    store.click(order, 'a', false);
-    store.click(order, 'c', true);
+    store.click(order, 'a', 'open');
+    store.click(order, 'c', 'range');
     expect(store.get().selection.ids).toEqual(['a', 'b', 'c']);
 
     const answers = new Map<string, (ok: boolean) => void>();
@@ -100,8 +100,8 @@ describe('the sidebar selection during a batch', () => {
     expect(store.get().busy).toBe(true);
 
     // A new range, a click elsewhere and Escape all wait: the batch's chats stay the selection.
-    store.click(order, 'e', false);
-    store.click(order, 'f', true);
+    store.click(order, 'e', 'open');
+    store.click(order, 'f', 'range');
     store.clear();
     expect(store.get().selection).toEqual({ anchor: 'e', ids: ['a', 'b', 'c'] });
     // A second batch can't start over the first.
@@ -121,7 +121,7 @@ describe('the sidebar selection during a batch', () => {
     expect(result?.failed.map((chat) => chat.id)).toEqual(['b']);
     expect(store.get()).toEqual({ busy: false, selection: { anchor: 'e', ids: ['b'] } });
     // After it, the anchor the user clicked during the batch starts the next range.
-    store.click(order, 'f', true);
+    store.click(order, 'f', 'range');
     expect(store.get().selection.ids).toEqual(['e', 'f']);
   });
 
@@ -132,8 +132,8 @@ describe('the sidebar selection during a batch', () => {
     store.clear();
     store.retain(order);
     expect(calls).toBe(0);
-    store.click(order, 'a', false);
-    store.click(order, 'b', true);
+    store.click(order, 'a', 'open');
+    store.click(order, 'b', 'range');
     expect(calls).toBe(2);
     store.retain(['b']);
     expect(store.get().selection).toEqual({ ids: ['b'] });
@@ -185,6 +185,57 @@ describe('selected rows as one box', () => {
 
     it('offers only Remind Me Later and Show Again Now with the categories off', () => {
       expect(bulkTriage(picked, false)).toEqual({ later: ['ws:inbox', 'ws:busy', 'ws:asks', 'ws:done'], showAgain: ['ws:later'], settle: [], unsettle: [] });
+    });
+  });
+
+  describe('Cmd+click and mixed rows', () => {
+    const order = ['chat-a', 'wt-b', 'chat-c', 'wt-d'];
+
+    it('reads Cmd (or Ctrl) before Shift, as Finder does', () => {
+      expect(clickHow({ shiftKey: false })).toBe('open');
+      expect(clickHow({ shiftKey: true })).toBe('range');
+      expect(clickHow({ shiftKey: false, metaKey: true })).toBe('toggle');
+      expect(clickHow({ shiftKey: true, ctrlKey: true })).toBe('toggle');
+    });
+
+    it('adds and drops one row with Cmd+click, kept in screen order', () => {
+      const one = clickChat(emptyChatSelection, order, 'wt-d', 'toggle');
+      expect(one).toEqual({ anchor: 'wt-d', ids: ['wt-d'] });
+      const two = clickChat(one, order, 'chat-a', 'toggle');
+      expect(two.ids).toEqual(['chat-a', 'wt-d']);
+      expect(clickChat(two, order, 'wt-d', 'toggle').ids).toEqual(['chat-a']);
+    });
+
+    it('extends a range from the last Cmd+click', () => {
+      const picked = clickChat(clickChat(emptyChatSelection, order, 'chat-a', 'open'), order, 'wt-b', 'toggle');
+      expect(clickChat(picked, order, 'wt-d', 'range').ids).toEqual(['wt-b', 'chat-c', 'wt-d']);
+    });
+
+    it('a store keeps a Cmd+click pick and a plain click clears it', () => {
+      const store = chatSelectionStore();
+      store.click(order, 'chat-a', 'toggle');
+      store.click(order, 'wt-b', 'toggle');
+      expect(store.get().selection.ids).toEqual(['chat-a', 'wt-b']);
+      store.click(order, 'chat-c', 'open');
+      expect(store.get().selection.ids).toEqual([]);
+    });
+
+    it('names chats, worktrees and a mix', () => {
+      expect(pickedWords({ chats: 2, worktrees: 0 })).toBe('2 chats');
+      expect(pickedWords({ chats: 0, worktrees: 1 })).toBe('1 worktree');
+      expect(pickedWords({ chats: 1, worktrees: 2 })).toBe('1 chat and 2 worktrees');
+      expect(pickedWords({ chats: 3, worktrees: 0 }, true)).toBe('3 Chats');
+      expect(pickedWords({ chats: 0, worktrees: 2 }, true)).toBe('2 Worktrees');
+      expect(pickedWords({ chats: 1, worktrees: 2 }, true)).toBe('3 Items');
+    });
+
+    it('says what an archive or a delete does to each kind', () => {
+      expect(bulkMessage('archive', { chats: 2, worktrees: 0 })).toBe('The chats’ conversations stay in Archived.');
+      expect(bulkMessage('archive', { chats: 0, worktrees: 1 })).toContain('Restore it from Worktrees › Archived.');
+      const both = bulkMessage('delete', { chats: 1, worktrees: 2 });
+      expect(both).toContain('The chat goes with its conversation.');
+      expect(both).toContain('The worktrees go with their folders, the branches Beluga made and their conversations.');
+      expect(both.endsWith('You can’t undo this.')).toBe(true);
     });
   });
 });

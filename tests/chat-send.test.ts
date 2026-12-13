@@ -15,8 +15,10 @@ import type { AgentBackend, AgentPlace, AgentRunInput, ChatTools, FollowUp, Live
 import { AgentHost } from '../src/core/agent-host.js';
 import { MAX_CHAIN_MESSAGES, MAX_HOPS, MAX_PAIR_MESSAGES, MAX_QUEUED_PER_TARGET } from '../src/core/chat-links/guard.js';
 import { type DomainState, Store, initialState } from '../src/core/store.js';
+import { TriageService } from '../src/core/triage/service.js';
 import type { BodyOf, ChatOrigin } from '../src/protocol.js';
 import { humanizeTool } from '../src/shared/step-titles.js';
+import { BELUGA_ASKER } from '../src/shared/task-run-notice.js';
 import { waitFor } from './helpers.js';
 
 const ME = 'me-me-me-me-me-me-me-me-me-me-me0';
@@ -27,8 +29,8 @@ const refOf = (channel: string, owner = ME): string => `${owner}/${channel}`;
 
 const ws = (id: string, extra: Record<string, unknown> = {}) => ({ id, name: `chat ${id}`, projectId: 'p1', projectRoot: '/p', path: `/p/${id}`, kind: 'worktree', createdAt: 1000, ...extra });
 
-function setup(opts: { sentinel?: (channel: string) => { inRun: boolean; access?: 'look' | 'work' | 'ship' } | undefined; lateEvents?: boolean; recipients?: (channel: string) => string[]; canSee?: (peer: string, channel: string) => boolean; runtimeOf?: (channel: string) => 'claude' | 'codex' } = {}) {
-  const base = initialState('room', 'auto');
+function setup(opts: { sentinel?: (channel: string) => { inRun: boolean; access?: 'look' | 'work' | 'ship' } | undefined; lateEvents?: boolean; recipients?: (channel: string) => string[]; canSee?: (peer: string, channel: string) => boolean; runtimeOf?: (channel: string) => 'claude' | 'codex'; categories?: boolean } = {}) {
+  const base = initialState('room', 'auto', opts.categories ? { chatCategories: true, settleIdleDays: 0 } : {});
   const store = new Store({
     ...base,
     selfId: ME,
@@ -89,8 +91,10 @@ function setup(opts: { sentinel?: (channel: string) => { inRun: boolean; access?
   // A friends' chat runs in Your Mac's folder (assistant.forChat).
   const place = (channel: string): AgentPlace | undefined => (/^(ws|dm):/.test(channel) ? ({ cwd: `/p/${channel}`, additionalDirectories: [], autoEdit: true, onSession: () => undefined, ...places.get(channel) } as AgentPlace) : undefined);
   const driving = new Set<string>();
+  const triage = opts.categories ? new TriageService({ store, file: path.join(mkdtempSync(path.join(os.tmpdir(), 'chat-send-')), 'triage.json'), notify: () => undefined, history: () => [] }) : undefined;
   const h = new AgentHost({
     store,
+    ...(triage ? { settleAfterRun: (channel, ids) => triage.settleAfterRun(channel, ids) } : {}),
     selfId: () => ME,
     send: send as never,
     agent: () => agent,
@@ -127,7 +131,7 @@ function setup(opts: { sentinel?: (channel: string) => { inRun: boolean; access?
       if (h.runningIn(channel)) await end(channel);
     }
   };
-  return { h, store, say, working, card, runsIn, finish, steered, live, places, driving, end, tools, requesters, inputs, plans, sent };
+  return { h, store, say, working, card, runsIn, finish, steered, live, places, driving, end, tools, requesters, inputs, plans, sent, triage };
 }
 
 const parsed = (text: string): { message_id: string; state: string; delivery: string; note?: string; answer?: string } => JSON.parse(text);
@@ -360,7 +364,7 @@ describe('a run that only looks, with nobody there, lists and reads chats and se
   const chatToolNames = (t: ReturnType<typeof setup>) => createChatTools(t.inputs.get(SOURCE)!.chatTools!).tools.map((x) => x.name);
   const readsOnly = async (t: ReturnType<typeof setup>): Promise<void> => {
     const from = await t.working(SOURCE);
-    expect(chatToolNames(t)).toEqual(['list_chats', 'read_chat']);
+    expect(chatToolNames(t)).toEqual(['list_chats', 'read_chat', 'search_chats']);
     expect(runInstructions(t.inputs.get(SOURCE)!, 'kay')).not.toContain('send_to_chat');
     expect(from.list({})).toContain(refOf(TARGET));
     await expect(from.send(refOf(TARGET), 'hi', {})).rejects.toThrow(/^requester_refused:/);
@@ -571,7 +575,7 @@ describe('the tools', () => {
     await t.end('room', 'dm:friend');
   });
 
-  const chats: ChatTools = { chain: () => ({ chainId: 'c', hop: 0 }), list: () => '', read: () => '', send: async (ref, text, opts) => JSON.stringify({ ref, text, opts }), wait: async (id, sec) => JSON.stringify({ id, sec }) };
+  const chats: ChatTools = { chain: () => ({ chainId: 'c', hop: 0 }), list: () => '', read: () => '', search: () => '', send: async (ref, text, opts) => JSON.stringify({ ref, text, opts }), wait: async (id, sec) => JSON.stringify({ id, sec }), settle: () => '' };
 
   it('have no way to set the chain or the source', () => {
     const suite = createChatTools(chats);
@@ -847,5 +851,60 @@ describe('a message from a chat in the queue (BLG-277)', () => {
     await waitFor(() => t.runsIn(TARGET).some((p) => p.includes('agent words')));
     expect(t.card(id)?.status).toBe('started');
     await t.end(SOURCE, TARGET);
+  });
+});
+
+describe('settle_chat: the run settles its own chat when it ends', () => {
+  const settledIn = (store: Store, channel: string) => store.getState().triage[channel]?.settled;
+
+  it('only after the final answer', async () => {
+    const t = setup({ categories: true });
+    const chats = await t.working(SOURCE);
+    expect(chats.settle()).toMatch(/not settled yet/);
+    expect(settledIn(t.store, SOURCE)).toBeUndefined();
+    await t.end(SOURCE);
+    expect(t.card(`r-${SOURCE}`)?.text).toBe('done');
+    expect(settledIn(t.store, SOURCE)?.why).toBe('you');
+    expect(settledIn(t.store, TARGET)).toBeUndefined();
+    t.triage!.stop();
+  });
+
+  it('asked in the turn of a message steered into the run', async () => {
+    const t = setup({ categories: true });
+    const chats = await t.working(SOURCE);
+    await t.say(SOURCE, 'r2', 'now settle this chat', { urgent: true });
+    await waitFor(() => t.steered.length === 1);
+    expect(() => chats.settle()).toThrow(/waits|works/);
+    t.steered[0]!.onStart?.();
+    chats.settle();
+    t.steered[0]!.onDone('Settling it.');
+    expect(settledIn(t.store, SOURCE)).toBeUndefined();
+    await t.end(SOURCE);
+    expect(settledIn(t.store, SOURCE)?.why).toBe('you');
+    t.triage!.stop();
+  });
+});
+
+describe('a task-run notice is from Beluga, not the user (BLG-1258)', () => {
+  it('its prompt names Beluga on the Request from line; your own message still names you', async () => {
+    const t = setup();
+    t.h.markFromBeluga('r-notice');
+    await t.say('ws:src', 'r-notice', '[Beluga: an automatic notice] BLG-1 finished its run');
+    await waitFor(() => t.requesters.has('ws:src'));
+    expect(t.requesters.get('ws:src')).toBe(BELUGA_ASKER);
+    await t.say('ws:tgt', 'r-mine', 'hello');
+    await waitFor(() => t.requesters.has('ws:tgt'));
+    expect(t.requesters.get('ws:tgt')).not.toBe(BELUGA_ASKER);
+  });
+
+  it('an old notice saved as your message reads as Beluga’s line in the recent chat', async () => {
+    const t = setup();
+    t.store.dispatch({ type: 'chat', id: 'c-old', from: ME, text: 'RAT-2204 finished its run', ts: 1, byAgent: false, channel: 'ws:src' });
+    t.store.dispatch({ type: 'chat', id: 'c-mine', from: ME, text: 'ship it', ts: 2, byAgent: false, channel: 'ws:src' });
+    await t.say('ws:src', 'r1', 'go');
+    await waitFor(() => t.inputs.has('ws:src'));
+    const context = t.inputs.get('ws:src')!.context;
+    expect(context).toContain('Beluga: RAT-2204 finished its run');
+    expect(context.some((l) => l.endsWith(': ship it') && !l.startsWith('Beluga'))).toBe(true);
   });
 });

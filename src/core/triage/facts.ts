@@ -16,7 +16,6 @@ export type FactSource = Pick<DomainState, 'log' | 'projects' | 'approvals' | 'q
 
 interface RunFacts {
   readonly running: boolean;
-  readonly waiting: readonly string[];
   /** When its latest failed run ended, a usage-limit stop left out. */
   readonly failedAt?: number;
   /** Its latest usage-limit stop: when it ended, and when Beluga sends it on (shared/auto-continue.ts). */
@@ -41,7 +40,8 @@ export function handSourceOf(state: FactSource, key: string): HandSource {
   // A usage-limit stop that Beluga continues by itself doesn't need you; one it won't continue does.
   const failed = runs.flatMap(([c, r]) => [...(r?.failedAt !== undefined ? [r.failedAt] : []), ...(r?.limit && autoContinueFor(state.prefs, c, r.limit.resumeAt).kind !== 'scheduled' ? [r.limit.at] : [])]);
   return {
-    openIds: [...state.approvals.filter((a) => a.channel !== undefined && channels.includes(a.channel)).map((a) => a.id), ...state.questions.filter((q) => q.channel !== undefined && channels.includes(q.channel)).map((q) => q.qid), ...runs.flatMap(([, r]) => r?.waiting ?? [])],
+    // What waits for your answer: an approval or a question. A run that says it waits on an approval only counts with the approval itself (it may be someone else's).
+    openIds: [...state.approvals.filter((a) => a.channel !== undefined && channels.includes(a.channel)).map((a) => a.id), ...state.questions.filter((q) => q.channel !== undefined && channels.includes(q.channel)).map((q) => q.qid)],
     planStuck: key.startsWith('plan:') && planStuck(state, key.slice(5)),
     ...(failed.length ? { failedAt: Math.max(...failed) } : {}),
   };
@@ -95,7 +95,7 @@ function runsOf(log: readonly LogItem[]): ReadonlyMap<string, RunFacts> {
   if (hit) return hit;
   const out = new Map<string, RunFacts>();
   for (const item of log) {
-    const was = out.get(item.channel) ?? { running: false, waiting: [] };
+    const was = out.get(item.channel) ?? { running: false };
     if (item.type !== 'agent') {
       out.set(item.channel, { ...was, lastAt: item.ts });
       continue;
@@ -106,7 +106,6 @@ function runsOf(log: readonly LogItem[]): ReadonlyMap<string, RunFacts> {
     const failedAt = item.status === 'error' && failure?.kind !== 'usage_limit' ? ended : was.failedAt;
     out.set(item.channel, {
       running: was.running || isRunning(item.status),
-      waiting: item.status === 'awaiting_approval' ? [...was.waiting, item.id] : was.waiting,
       lastAt: item.ts,
       ...(failedAt !== undefined ? { failedAt } : {}),
       ...(limit ? { limit } : {}),

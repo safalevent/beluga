@@ -13,12 +13,27 @@ export const TRUST_INFO: Readonly<Record<TrustLevel, { label: string; short: str
 }, (v) => ({ label: v, short: v, detail: '' }));
 
 /** The same levels seen from the other side: what a friend's trust lets you (and your Claude) do there. */
-export const GRANT_INFO: Readonly<Record<TrustLevel, { short: string; detail: string }>> = knownOr({
-  blocked: { short: 'nothing', detail: 'requests to their agent and their computer are declined' },
-  ask: { short: 'ask each time', detail: 'they approve every request and every command' },
-  trusted: { short: 'use their agent without asking', detail: 'requests run right away; commands and files outside shared folders ask them' },
-  full: { short: 'anything, without asking', detail: 'requests and commands run right away, anywhere on their computer (Beluga refuses anything naming secrets)' },
-}, (v) => ({ short: v, detail: '' }));
+export const GRANT_INFO: Readonly<Record<TrustLevel, { short: string; line: string; detail: string }>> = knownOr({
+  blocked: { short: 'nothing', line: 'Doesn’t let you use their agent', detail: 'requests to their agent and their computer are declined' },
+  ask: { short: 'ask each time', line: 'Approves each of your requests', detail: 'they approve every request and every command' },
+  trusted: { short: 'use their agent without asking', line: 'Lets you use their agent without asking', detail: 'requests run right away; commands and files outside shared folders ask them' },
+  full: { short: 'anything, without asking', line: 'Fully trusts you', detail: 'requests and commands run right away, anywhere on their computer (Beluga refuses anything naming secrets)' },
+}, (v) => ({ short: v, line: v, detail: '' }));
+
+/** What theirTrustIn reads: the cards friends' Belugas sent, and the room's grants. */
+interface TheirTrustState {
+  readonly gateway: { readonly cards: Readonly<Record<string, { readonly trust: TrustLevel }>> };
+  readonly granted: Readonly<Record<string, { readonly level: TrustLevel }>>;
+}
+
+/**
+ * How much this person trusts you, as their Beluga told yours: their card (friends network), else
+ * their grant in the room. Undefined: they haven't said yet (offline since you became friends, or
+ * an older Beluga).
+ */
+export function theirTrustIn(state: TheirTrustState, peerId: string): TrustLevel | undefined {
+  return state.gateway.cards[peerId]?.trust ?? state.granted[peerId]?.level;
+}
 
 /** May you ask this friend's computer to run commands? (they still approve unless they fully trust you) */
 export const canRunOn = (level: TrustLevel | undefined): boolean => level !== undefined && level !== 'blocked';

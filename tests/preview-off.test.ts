@@ -38,7 +38,7 @@ describe('off, nothing of previews loads', () => {
     const notice = read('packages/mac/src/components/preview/PreviewNotice.tsx');
     expect(notice).not.toMatch(/from '\.\/(PreviewBlock|use-preview|PropControls|PreviewParts|kept-props|preview-model)\.js'/);
     expect(notice).not.toMatch(/shared\/preview\/(props|samples|opened|components)/);
-    expect(read('packages/mac/src/chat/Markdown.tsx')).toMatch(/if \(!usePreviewHere\(local\)\.draws\) return <PreviewNotice/);
+    expect(read('packages/mac/src/chat/Markdown.tsx')).toMatch(/if \(!usePreviewHere\(local, ref\)\.draws\) return <PreviewNotice/);
   });
 
   it('your agent is told nothing while it’s off', () => {

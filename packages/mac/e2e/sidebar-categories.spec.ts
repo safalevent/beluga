@@ -81,6 +81,21 @@ test.describe('with the setting on', () => {
     await expect(inList(page, 'Inbox', 'add-auth')).toBeVisible({ timeout: 45_000 });
   });
 
+  test('told to settle its chat, the agent answers first, and the chat settles when the turn ends', async ({ page }) => {
+    test.setTimeout(90_000);
+    await openFromInbox(page, 'add-auth');
+    await composer(page).fill('Settle this chat, please');
+    await composer(page).press('Enter');
+    await expect(inList(page, 'Working', 'add-auth')).toBeVisible({ timeout: 10_000 });
+    await expect(page.getByText('All done. This chat settles now that my turn ends.').first()).toBeVisible({ timeout: 30_000 });
+    await unfold(page, 'Settled');
+    await expect(inList(page, 'Settled', 'add-auth')).toBeVisible();
+    await expect(inList(page, 'Inbox', 'add-auth')).toHaveCount(0);
+    // As it was, for the tests after this one.
+    await page.getByRole('button', { name: 'Un-settle', exact: true }).click();
+    await expect(inList(page, 'Inbox', 'add-auth')).toBeVisible();
+  });
+
   test("a question moves a chat to Inbox with 'Input', from Working and from Later", async ({ page }) => {
     test.setTimeout(120_000);
     await openFromInbox(page, 'new-hero');
@@ -159,8 +174,17 @@ test.describe('with the setting on', () => {
     await inList(page, 'Inbox', 'add-auth').hover();
     await page.getByRole('button', { name: 'Remind me later about add-auth' }).click();
     await page.getByRole('menuitem', { name: /^Custom/ }).click();
-    await page.getByRole('textbox', { name: 'Date and time' }).fill('2099-01-05T09:00');
-    await page.getByRole('button', { name: 'Remind Me', exact: true }).click();
+    const sheet = page.getByRole('dialog', { name: 'Remind Me Later' });
+    const remind = sheet.getByRole('button', { name: 'Remind Me', exact: true });
+    // It opens on a time that's ready to use; one gone by can't be, by Return either.
+    await expect(sheet.getByRole('textbox', { name: 'Date and time' })).toHaveValue(/^\d{4}-\d\d-\d\dT\d\d:\d\d$/);
+    await expect(remind).toBeEnabled();
+    await sheet.getByRole('textbox', { name: 'Date and time' }).fill('2020-01-05T09:00');
+    await expect(remind).toBeDisabled();
+    await sheet.getByRole('textbox', { name: 'Date and time' }).press('Enter');
+    await expect(sheet).toBeVisible();
+    await sheet.getByRole('textbox', { name: 'Date and time' }).fill('2099-01-05T09:00');
+    await remind.click();
     await unfold(page, 'Later');
     await inList(page, 'Later', 'add-auth').click();
     await expect(page.getByRole('status', { name: 'Chat category' })).toContainText('Reminds you');

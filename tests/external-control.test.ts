@@ -730,7 +730,7 @@ describe('a sidebar chat, with no project', () => {
     const call = await connect();
     const elsewhere = path.join(dir, 'elsewhere');
     const out = await call('beluga_chat_launch', { message: 'go', workspaceStrategy: 'root', inDir: elsewhere, cwd: elsewhere, path: elsewhere, dir: elsewhere });
-    expect(newChat.mock.calls).toEqual([[CHATS_PROJECT, 'go', undefined, { quiet: true }]]);
+    expect(newChat.mock.calls).toEqual([[CHATS_PROJECT, 'go', undefined, { quiet: true, titleFrom: 'go' }]]);
     expect(manager.find(out.chatId)!.path).not.toContain('elsewhere');
     const launch = (await clients[0]!.listTools()).tools.find((t) => t.name === 'beluga_chat_launch')!;
     expect(launch.inputSchema.required).toEqual(['message']);

@@ -8,6 +8,7 @@ import { setPlanReading } from '../lib/panel.js';
 import { openSheet } from '../lib/sheets.js';
 import { OPEN_DECISION } from './plan-ask-model.js';
 import { PlanStage } from './PlanStage.js';
+import { rememberPlanPlace } from './use-plan-place.js';
 import { titleOf } from './plans-model.js';
 import { usePlanActions, usePlans } from './use-plans.js';
 import c from './chat-plan.module.css';
@@ -46,7 +47,7 @@ export function ChatPlanPanel({ channel }: { channel: string }) {
   if (!plan) return <NoPlan channel={channel} earlier={earlier} onRead={setReading} />;
   const menu: ActionItem[] = [...(older.length ? [{ label: 'Earlier Plans', submenu: older, onSelect: () => undefined }] : []), ...(shown || !closeItem ? [] : [closeItem])];
   const reads = shown ? { back: current ? 'Current Plan' : 'Back', onBack: () => setReading(undefined) } : undefined;
-  return <PlanStage key={plan.id} planId={plan.id} readOnly={other} back={false} decide={focusChat} tab={{ menu, open: () => open(plan.id), ...(reads ? { reading: reads } : {}) }} />;
+  return <PlanStage key={plan.id} planId={plan.id} readOnly={other} back={false} decide={focusChat} tab={{ menu, open: () => (rememberPlanPlace(plan.id, 'plan'), open(plan.id)), ...(reads ? { reading: reads } : {}) }} />;
 }
 
 /** Close the current plan, after a confirm: kept, read-only, among the earlier plans. */

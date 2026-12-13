@@ -9,8 +9,8 @@ import { type TaskMention, taskByKey } from '../../../../src/shared/task-refs.js
  * conversation) and does something when clicked; anything else stays text. Plain data.
  */
 
-/** 'image' only marks "[image N]" in the message box (an image waiting to be sent), 'worktree' a pasted "worktree:wt-…" (BLG-878), 'key' a `$NAME` this chat keeps (BLG-965), 'command' a / command or skill picked at the start (BLG-1187). */
-export type MentionKind = 'friend' | 'claude' | 'project' | 'workspace' | 'folder' | 'file' | 'task' | 'chat' | 'image' | 'worktree' | 'key' | 'command';
+/** 'image' only marks "[image N]" in the message box (an image waiting to be sent), 'worktree' a pasted "worktree:wt-…" (BLG-878), 'key' a `$NAME` this chat keeps (BLG-965), 'command' a / command or skill picked at the start (BLG-1187), 'time' the words that say when a schedule sends. */
+export type MentionKind = 'friend' | 'claude' | 'project' | 'workspace' | 'folder' | 'file' | 'task' | 'chat' | 'image' | 'worktree' | 'key' | 'command' | 'time';
 
 export interface MentionRef {
   readonly kind: MentionKind;
@@ -121,6 +121,19 @@ export function tasksIn(text: string, world: MentionWorld): string[] {
   if (!world.tasks?.length || !text.includes('@')) return [];
   const keys = splitMentions(text, world).flatMap((p) => ('ref' in p && p.ref.kind === 'task' ? [p.ref.label] : []));
   return [...new Set(keys)];
+}
+
+/** The words at `span` of the text (the pieces, laid end to end) marked as a time; as they were when a mention has them. */
+export function markTime(pieces: readonly MentionPiece[], span: { readonly start: number; readonly end: number }): MentionPiece[] {
+  let at = 0;
+  return pieces.flatMap((p): MentionPiece[] => {
+    const start = span.start - at;
+    const end = span.end - at;
+    at += 'ref' in p ? p.raw.length : p.text.length;
+    if ('ref' in p || start < 0 || end > p.text.length) return [p];
+    const raw = p.text.slice(start, end);
+    return [{ text: p.text.slice(0, start) }, { raw, ref: { kind: 'time' as const, label: raw } }, { text: p.text.slice(end) }].filter((q) => 'ref' in q || q.text);
+  });
 }
 
 /** The link a mention becomes in a message's Markdown (the renderer draws it as a pill). */

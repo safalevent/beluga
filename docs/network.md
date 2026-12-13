@@ -226,9 +226,12 @@ ignored, so nobody takes on a friend's name. Agents find a friend by name or by 
 
 Being friends means sharing three numbers a day with each other, for Usage › Leaderboard: the
 characters you wrote to your agents, the pull requests merged, and your agents' working time (the
-run's whole time, tests and waits included). Nothing else goes: no projects, prompts or agents.
+run's whole time, tests and waits included). Beside them goes the tokens your agents spent a day
+(BLG-1257): a race of its own, and points on a slow scale (12 a day for each 10× more tokens, from
+1 million), so someone spending billions doesn't drown the other numbers. Nothing else goes: no projects, prompts or agents.
 `src/core/leaderboard/` sends your last 400 days as a `stats` frame (`{ v: 1, at, days: { "2026-11-09":
-[chars, prs, agentMs] } }`, checked in `protocol.ts`) when a friend's link comes up and again when
+[chars, prs, agentMs] }, tokens: { "2026-11-09": 2400000 } }`, checked in `protocol.ts`; `tokens` is
+optional, and Macs before it drop it and take the rest) when a friend's link comes up and again when
 your numbers changed (looked at every 5 minutes); only friends' frames are taken. What each friend sent
 last is kept in `~/.beluga/leaderboard.json` so they still show while away, and dropped once they're no
 longer a friend. Macs that do it say `stats.board`; a friend's Beluga without it shows as needing an
@@ -1076,7 +1079,7 @@ needed: a `folder` message, again when you change it, `active: false` when you s
 and checked as the room checks them (`ShareService`: inside the folder, links followed, `isDenied` secrets never),
 read-only unless you shared it read and write; a share you give the whole room never answers a friend this way. The
 "Shared with me" sidebar section is gone: shared projects are in Projects (a room's shared worktrees too, grouped by
-their project), folders in Files, which has a row of its own at the top of the sidebar. Room shares still work for the
+their project), folders in Files, one of the places in the sidebar's bottom card. Room shares still work for the
 room's people, in the same places.
 
 **Never dropped** (`courier.ts`). Messages, requests to an agent, its questions and answers, the project's state and the

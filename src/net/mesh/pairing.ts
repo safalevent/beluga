@@ -20,7 +20,7 @@ import { PROTO, type PairMessage, parsePair } from './wire.js';
 
 const MAX_PAIR_BYTES = 64 * 1024;
 
-const NOT_FOUND = 'Nobody is waiting for that invitation. Check the code, or ask for a new one (codes work for an hour, links for a day).';
+export const NOBODY_WAITING = 'Nobody is waiting for that invitation. Check the code, or ask for a new one (codes work for an hour, links for a day).';
 
 /**
  * Why using an invitation failed, from hyperdht's error code on the dial. A hole-punch only starts
@@ -34,7 +34,7 @@ export function pairFailure(code: string | undefined): string {
   if (code && /HOLEPUNCH/.test(code)) {
     return `Found whoever made that invitation, but your two networks couldn't connect directly (${code}). The invitation still works: try again from another network (a phone's hotspot), or turn off a VPN (such as Cloudflare WARP) or a firewall that blocks UDP on either side.`;
   }
-  return NOT_FOUND;
+  return NOBODY_WAITING;
 }
 
 export type PairingDecision =
@@ -206,7 +206,7 @@ export async function pairWith(node: DHT, keyPair: KeyPair, me: Profile, ticket:
     timer.unref();
     socket.once('open', () => {
       const hh = stream.handshakeHash;
-      if (!hh || !stream.remotePublicKey?.equals(target)) return settle(() => reject(new Error(NOT_FOUND)));
+      if (!hh || !stream.remotePublicKey?.equals(target)) return settle(() => reject(new Error(NOBODY_WAITING)));
       send(socket, { t: 'pair_hello', proto: PROTO, mac: pairProof(secrets.auth, 'invitee', hh, canonical(me)), profile: me });
     });
     socket.on('message', (text) => {

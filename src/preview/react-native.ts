@@ -1,5 +1,6 @@
 import { builtinModules, createRequire } from 'node:module';
 import path from 'node:path';
+import { SERVER_MOCK_JS } from './server-mock.js';
 import type { OnResolveArgs, Plugin, PluginBuild } from 'esbuild';
 
 /**
@@ -54,7 +55,86 @@ EventEmitter.defaultMaxListeners = 10;
 EventEmitter.once = (em, name) => new Promise((resolve) => em.once(name, (...a) => resolve(a)));
 module.exports = EventEmitter;`;
 
-const STUBS: Readonly<Record<string, string>> = { events: EVENTS };
+/** Node's util, the parts packages call at load (deprecate, inherits, promisify, format). */
+const UTIL = `const inherits = (c, p) => { c.super_ = p; if (p && p.prototype && typeof p.prototype === 'object') Object.setPrototypeOf(c.prototype, p.prototype); };
+const format = (f, ...a) => String(f).replace(/%[sdifjoO%]/g, (m) => (m === '%%' ? '%' : a.length ? (m === '%j' ? JSON.stringify(a.shift()) : String(a.shift())) : m)) + (a.length ? ' ' + a.join(' ') : '');
+const promisify = (fn) => (...a) => new Promise((ok, no) => fn(...a, (e, v) => (e ? no(e) : ok(v))));
+module.exports = { inherits, format, promisify, deprecate: (fn) => fn, inspect: (v) => { try { return JSON.stringify(v); } catch { return String(v); } }, debuglog: () => () => undefined, isDeepStrictEqual: (a, b) => JSON.stringify(a) === JSON.stringify(b), types: { isDate: (v) => v instanceof Date, isRegExp: (v) => v instanceof RegExp, isPromise: (v) => v instanceof Promise }, TextEncoder, TextDecoder };`;
+
+/** Node's path, POSIX, for packages that join or name paths in a browser. */
+const PATH = `const norm = (p) => { const abs = p.startsWith('/'); const out = []; for (const s of p.split('/')) { if (!s || s === '.') continue; if (s === '..') out.pop(); else out.push(s); } return (abs ? '/' : '') + out.join('/') || (abs ? '/' : '.'); };
+const p = { sep: '/', delimiter: ':', normalize: norm, join: (...a) => norm(a.filter(Boolean).join('/')), resolve: (...a) => norm(a.reduce((acc, s) => (s.startsWith('/') ? s : acc + '/' + s), '/')), dirname: (s) => s.replace(/\\/[^/]*$/, '') || '/', basename: (s, ext) => { const b = s.split('/').pop() || ''; return ext && b.endsWith(ext) ? b.slice(0, -ext.length) : b; }, extname: (s) => { const m = /\\.[^./]*$/.exec(s.split('/').pop() || ''); return m ? m[0] : ''; }, isAbsolute: (s) => s.startsWith('/'), relative: (a, b) => b };
+p.posix = p;
+module.exports = p;`;
+
+/** Node's fs, as a browser has it: nothing is there (a component that looks finds nothing, never a crash). */
+const FS = `const none = () => { const e = new Error('Not in a browser'); e.code = 'ENOENT'; throw e; };
+const fs = { existsSync: () => false, readdirSync: () => [], readFileSync: none, statSync: none, lstatSync: none, writeFileSync: () => undefined, mkdirSync: () => undefined, createReadStream: none };
+fs.promises = { readFile: async () => none(), readdir: async () => [], stat: async () => none(), access: async () => none(), writeFile: async () => undefined, mkdir: async () => undefined };
+module.exports = fs;`;
+/** fs/promises on its own (the same answers as fs.promises). */
+const FS_PROMISES = FS.replace('module.exports = fs;', 'module.exports = fs.promises;');
+
+/** Node's async_hooks: one context, as a browser has (AsyncLocalStorage runs what it's given). */
+const ASYNC_HOOKS = `class AsyncLocalStorage { constructor() { this.store = undefined; } run(store, fn, ...a) { const was = this.store; this.store = store; try { return fn(...a); } finally { this.store = was; } } getStore() { return this.store; } enterWith(s) { this.store = s; } disable() {} exit(fn, ...a) { return fn(...a); } static bind(fn) { return fn; } static snapshot() { return (fn, ...a) => fn(...a); } }
+class AsyncResource { constructor() {} runInAsyncScope(fn, self, ...a) { return fn.apply(self, a); } bind(fn) { return fn; } static bind(fn) { return fn; } }
+module.exports = { AsyncLocalStorage, AsyncResource, createHook: () => ({ enable() {}, disable() {} }), executionAsyncId: () => 0, triggerAsyncId: () => 0 };`;
+
+/** Node's buffer module (imported, never the global): a small Buffer, for what UI code does with one. */
+const BUFFER = `const enc = (s) => new TextEncoder().encode(s);
+class Buffer extends Uint8Array {
+  static from(v, e) {
+    if (typeof v === 'string') {
+      if (e === 'base64') return new Buffer(Uint8Array.from(atob(v), (c) => c.charCodeAt(0)));
+      if (e === 'hex') return new Buffer((v.match(/../g) || []).map((h) => parseInt(h, 16)));
+      return new Buffer(enc(v));
+    }
+    return new Buffer(v instanceof ArrayBuffer ? new Uint8Array(v) : v || []);
+  }
+  static alloc(n, fill = 0) { return new Buffer(n).fill(fill); }
+  static allocUnsafe(n) { return new Buffer(n); }
+  static isBuffer(v) { return v instanceof Buffer; }
+  static byteLength(v) { return typeof v === 'string' ? enc(v).length : v.byteLength; }
+  static concat(list) { const out = new Buffer(list.reduce((n, b) => n + b.length, 0)); let at = 0; for (const b of list) { out.set(b, at); at += b.length; } return out; }
+  toString(e) {
+    if (e === 'base64') { let s = ''; for (let i = 0; i < this.length; i += 8192) s += String.fromCharCode.apply(null, this.subarray(i, i + 8192)); return btoa(s); }
+    if (e === 'hex') return Array.from(this, (b) => b.toString(16).padStart(2, '0')).join('');
+    return new TextDecoder().decode(this);
+  }
+}
+module.exports = { Buffer, constants: { MAX_LENGTH: 2 ** 31 - 1 }, kMaxLength: 2 ** 31 - 1 };`;
+
+/** Node's stream: classes to extend and pipe between (nothing flows), on the events stand-in. */
+const STREAM = `const EE = require('events');
+const EventEmitter = EE.EventEmitter || EE;
+function Stream(o) { EventEmitter.call(this); this.readable = true; this.writable = true; }
+Stream.prototype = Object.create(EventEmitter.prototype);
+Stream.prototype.constructor = Stream;
+Stream.prototype.pipe = function (dest) { return dest; };
+Stream.prototype.write = function () { return true; };
+Stream.prototype.end = function () { this.emit && this.emit('finish'); return this; };
+Stream.prototype.destroy = function () { return this; };
+Stream.prototype.push = function () { return true; };
+Stream.prototype.resume = Stream.prototype.pause = function () { return this; };
+const sub = () => { function S(o) { Stream.call(this, o); } S.prototype = Object.create(Stream.prototype); S.prototype.constructor = S; return S; };
+const Readable = sub(), Writable = sub(), Duplex = sub(), Transform = sub(), PassThrough = sub();
+Readable.from = () => new Readable();
+Stream.Stream = Stream; Stream.Readable = Readable; Stream.Writable = Writable; Stream.Duplex = Duplex; Stream.Transform = Transform; Stream.PassThrough = PassThrough;
+Stream.pipeline = (...a) => { const cb = a[a.length - 1]; if (typeof cb === 'function') queueMicrotask(() => cb()); return a[a.length - 2]; };
+Stream.finished = (s, cb) => { if (typeof cb === 'function') queueMicrotask(() => cb()); };
+module.exports = Stream;`;
+
+/** Node's url, os and crypto, as far as a browser has them. */
+const URL_MOD = `const fileURLToPath = (u) => decodeURIComponent(String(u && u.href ? u.href : u).replace(/^file:\\/\\//, ''));
+const pathToFileURL = (p) => new URL('file://' + encodeURI(String(p)));
+module.exports = { URL, URLSearchParams, fileURLToPath, pathToFileURL, parse: (s) => new URL(s, 'http://localhost'), format: (u) => String(u) };`;
+const OS = `module.exports = { tmpdir: () => '/tmp', homedir: () => '/home/preview', platform: () => 'browser', type: () => 'Browser', arch: () => 'web', cpus: () => [], totalmem: () => 0, freemem: () => 0, hostname: () => 'preview', EOL: '\\n', release: () => '', userInfo: () => ({ username: 'preview' }) };`;
+const CRYPTO = `const c = globalThis.crypto;
+const randomBytes = (n) => { const b = new Uint8Array(n); c.getRandomValues(b); b.toString = function (e) { return e === 'hex' ? Array.from(this, (x) => x.toString(16).padStart(2, '0')).join('') : String.fromCharCode.apply(null, this); }; return b; };
+const createHash = () => { let text = ''; const h = { update(d) { text += String(d); return h; }, digest() { let x = 0; for (let i = 0; i < text.length; i++) x = (x * 31 + text.charCodeAt(i)) >>> 0; return x.toString(16).padStart(8, '0').repeat(8); } }; return h; };
+module.exports = { randomUUID: () => c.randomUUID(), getRandomValues: (a) => c.getRandomValues(a), randomBytes, createHash, createHmac: createHash, webcrypto: c, subtle: c.subtle };`;
+
+const STUBS: Readonly<Record<string, string>> = { events: EVENTS, util: UTIL, path: PATH, fs: FS, 'fs/promises': FS_PROMISES, async_hooks: ASYNC_HOOKS, url: URL_MOD, os: OS, crypto: CRYPTO, process: 'module.exports = globalThis.process || { env: {} };', buffer: BUFFER, stream: STREAM };
 
 const escape = (s: string): string => s.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&');
 const BUILTINS = builtinModules.filter((m) => !m.startsWith('_'));
@@ -68,7 +148,9 @@ const stub = (name: string): { path: string; namespace: string } => ({ path: nam
 /** What resolving it the usual way finds, or undefined when nothing is there. */
 async function resolveAsUsual(build: PluginBuild, args: OnResolveArgs, spec = args.path): Promise<{ path: string; namespace: string; sideEffects?: boolean } | undefined> {
   const found = await build.resolve(spec, { kind: args.kind, importer: args.importer, resolveDir: args.resolveDir, namespace: args.namespace === STUB ? 'file' : args.namespace, pluginData: { [AGAIN]: true } });
-  return found.errors.length ? undefined : { path: found.path, namespace: found.namespace, ...(found.sideEffects === false ? { sideEffects: false } : {}) };
+  // A file's path must be absolute; a bare name back (a built-in the platform leaves alone) is no answer.
+  if (found.errors.length || ((!found.namespace || found.namespace === 'file') && !path.isAbsolute(found.path))) return undefined;
+  return { path: found.path, namespace: found.namespace, ...(found.sideEffects === false ? { sideEffects: false } : {}) };
 }
 
 const again = (args: OnResolveArgs): boolean => Boolean((args.pluginData as Record<string, unknown> | undefined)?.[AGAIN]);
@@ -88,7 +170,9 @@ export function browserPlugin(): Plugin {
         // Named so its extension (.mjs) doesn't make the empty module strict ESM, with no default.
         return (await resolveAsUsual(build, args)) ?? stub(`${path.resolve(args.resolveDir, args.path)} (not built yet)`);
       });
-      build.onLoad({ filter: /.*/, namespace: STUB }, (args) => ({ contents: STUBS[args.path] ?? EMPTY, loader: 'js' }));
+      // A built-in with no stand-in of its own (net, http, zlib…): the catch-all (server-mock.ts), so
+      // a server library that reaches one at load is accepted, never a crash. A file not built yet: empty.
+      build.onLoad({ filter: /.*/, namespace: STUB }, (args) => ({ contents: STUBS[args.path] ?? (args.path.endsWith('(not built yet)') ? EMPTY : SERVER_MOCK_JS), loader: 'js' }));
     },
   };
 }

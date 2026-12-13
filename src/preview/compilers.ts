@@ -17,6 +17,8 @@ export interface CompileRequest {
   readonly file: string;
   /** Tailwind's or Svelte's major version. */
   readonly major?: number;
+  /** The component's app folder in the worktree (Tailwind is found and scans from there). */
+  readonly app?: string;
 }
 export interface CompileAnswer {
   readonly contents?: string;
@@ -99,6 +101,12 @@ export function compileIn(worktree: string, request: CompileRequest): Promise<Co
   } catch {
     /* a virtual one (Svelte's host): as it is */
   }
+  let app = request.app ?? root;
+  try {
+    app = realpathSync(app);
+  } catch {
+    app = root;
+  }
   const child = children.get(root) ?? start(root);
   const id = ++next;
   return new Promise<CompileAnswer>((resolve) => {
@@ -112,7 +120,7 @@ export function compileIn(worktree: string, request: CompileRequest): Promise<Co
       resolve(a);
     });
     try {
-      child.proc.send({ id, root, ...request, file });
+      child.proc.send({ id, root, ...request, file, app });
     } catch {
       child.pending.delete(id);
       clearTimeout(timer);

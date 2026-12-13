@@ -17,8 +17,9 @@ const PreviewTargetSchema = z.discriminatedUnion('kind', [
 
 export const PREVIEW_API = {
   // Build (or find built) a preview in workspace `id` → PreviewResult (shared/preview/opened.ts): where the
-  // frame loads it and its props, or why it can't be drawn, in plain words.
-  'preview.open': { args: z.tuple([z.string().min(1).max(200), z.object({ target: PreviewTargetSchema, props: z.record(z.string().max(200), z.unknown()).optional(), css: file.optional(), wrap: file.optional() })]) },
+  // frame loads it and its props, or why it can't be drawn, in plain words. `scene`: a React module drawn
+  // in the component's place, its imports from the file's folder (shared/preview/ref.ts).
+  'preview.open': { args: z.tuple([z.string().min(1).max(200), z.object({ target: PreviewTargetSchema, props: z.record(z.string().max(200), z.unknown()).optional(), css: file.optional(), wrap: file.optional(), scene: z.string().min(1).max(20_000).optional() })]) },
   // A picture of a preview (a PNG data URL, drawn in its frame) saved in the worktree's scratch folder →
   // { ok, path } or a problem. `still`: the newest picture of that preview, kept for the phone (one per file).
   'preview.snapshot': { args: z.tuple([z.string().min(1).max(200), z.object({ target: PreviewTargetSchema, name: z.string().max(200), png: z.string().max(MAX_PICTURE), still: z.boolean().optional() })]) },

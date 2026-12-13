@@ -41,6 +41,8 @@ export interface StepSummary {
   readonly parent?: string;
   /** Its tool has an MCP App (shared/mcp-apps.ts): `apps.get` gives its frame. */
   readonly hasApp?: true;
+  /** Its app opens only on your click (see appWaits below): the result has no data for it, or tells the host to close it. */
+  readonly appWaits?: 'noData' | 'close';
 }
 
 /** One step with what's worth opening it for. */
@@ -231,7 +233,22 @@ export function summaryOf(r: StepRecord): StepSummary {
     ...(r.hidden ? { hidden: true } : {}),
     ...(r.parent ? { parent: r.parent } : {}),
     ...(r.app ? { hasApp: true as const } : {}),
+    ...appWaits(r),
   };
+}
+
+/**
+ * Why a step's app waits for your click, once its tool came back. `close`: the result's `_meta` has
+ * ChatGPT's `openai/closeWidget`, which "instructs the host to hide the widget when that response
+ * arrives" (OpenAI's Apps SDK, developers.openai.com/apps-sdk/build/chatgpt-ui, "Close the widget",
+ * as of July 2026; the page no longer lists it, servers still send it). It comes from the server, so
+ * only a plain `true` counts. `noData`: neither structuredContent nor a `_meta` (or none
+ * that fit). Neither proves the app has nothing to show.
+ */
+function appWaits({ app, status }: StepRecord): Pick<StepSummary, 'appWaits'> {
+  if (!app || status === 'running') return {};
+  if (app.resultMeta?.['openai/closeWidget'] === true) return { appWaits: 'close' };
+  return app.structuredContent === undefined && !app.resultMeta ? { appWaits: 'noData' } : {};
 }
 
 /** Rough size of a record in memory or on disk (characters). */

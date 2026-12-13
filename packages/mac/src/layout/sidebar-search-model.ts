@@ -2,14 +2,29 @@ import type { AppState } from '../../../../src/core/store.js';
 import { isLivePlan } from '../../../../src/core/plans/owner.js';
 import { planPlaces, planPrs, planTitle } from '../../../../src/core/plans/model.js';
 import type { SearchHit } from '../../../../src/core/work-store.js';
+import { isSearchWord } from '../../../../src/shared/text-search.js';
 
 /** Sent to focus the field (⌥⌘F). */
 export const FOCUS_SIDEBAR_SEARCH = 'beluga:sidebar-search';
 /** A message search reads every history file, so it waits for a pause and for a real word. */
 export const MESSAGE_SEARCH_DEBOUNCE_MS = 200;
-const MESSAGE_WORD_MIN = 3;
 /** The rest are on the Search page. */
 const MAX_MESSAGES = 30;
+/** How much of an older computer's message to keep around its match. */
+const OLD_HIT_LEAD = 40;
+const OLD_HIT_WIDTH = 160;
+
+/** What a computer with an older Beluga sends for each message found. */
+export interface OldSearchHit {
+  readonly channel: string;
+  readonly place: string;
+  readonly who: string;
+  readonly text: string;
+  readonly at: number;
+  readonly ts: number;
+  readonly id?: string;
+  readonly archived?: boolean;
+}
 
 export type SidebarSearchSources = Pick<AppState, 'projects' | 'plans' | 'shared' | 'prs'>;
 
@@ -21,6 +36,7 @@ export interface ChatMatch {
   readonly label: string;
   /** "api · feat/auth · #412" */
   readonly detail: string;
+  readonly archived?: boolean;
 }
 
 /** A conversation or a message on one of your computers (BLG-785): which computer, and its page there. */
@@ -36,16 +52,18 @@ export interface RemoteMatch {
 export type SidebarResult =
   | { readonly type: 'chat'; readonly key: string; readonly chat: ChatMatch }
   | { readonly type: 'remote'; readonly key: string; readonly match: RemoteMatch }
-  /** `index`: the hit's place in `state.search.hits`, which opening it names. */
+  /** A chat found by what was said in it. `index`: the hit's place in `state.search.hits`, which opening it names. */
   | { readonly type: 'message'; readonly key: string; readonly hit: SearchHit; readonly index: number }
-  | { readonly type: 'all'; readonly key: string };
+  | { readonly type: 'all'; readonly key: string }
+  /** The last row (BLG-63): ask about the query in a new Ask chat. */
+  | { readonly type: 'ask'; readonly key: string; readonly question: string };
 
 /** What can be found by name: its label comes first, the other fields only have to contain a word. */
 interface Candidate extends ChatMatch {
   readonly others: readonly string[];
 }
 
-/** The conversations whose name, branch, PR or project has every word; the best names first. */
+/** The conversations whose name, branch, PR or project has every word; the best names first, archived ones last. */
 export function matchChats(query: string, sources: SidebarSearchSources): ChatMatch[] {
   const words = wordsOf(query);
   if (!words.length) return [];
@@ -53,25 +71,29 @@ export function matchChats(query: string, sources: SidebarSearchSources): ChatMa
     const name = c.label.toLowerCase();
     const fields = [name, ...c.others.map((o) => o.toLowerCase())];
     if (!words.every((w) => fields.some((f) => f.includes(w)))) return [];
-    return [{ chat: c, rank: name.startsWith(words[0]!) ? 0 : words.every((w) => name.includes(w)) ? 1 : 2 }];
+    return [{ chat: c, rank: (c.archived ? 3 : 0) + (name.startsWith(words[0]!) ? 0 : words.every((w) => name.includes(w)) ? 1 : 2) }];
   });
-  return ranked.sort((a, b) => a.rank - b.rank).map(({ chat: { key, target, label, detail } }) => ({ key, target, label, detail }));
+  return ranked.sort((a, b) => a.rank - b.rank).map(({ chat: { others: _others, ...match } }) => match);
 }
 
-/** Whether a query is worth a message search: one of its words has 3 letters or more. */
-export const searchesMessages = (query: string): boolean => wordsOf(query).some((w) => w.length >= MESSAGE_WORD_MIN);
+/** Whether a query is worth a message search: one of its words has 3 letters or more (2 characters of Chinese or Japanese). */
+export const searchesMessages = (query: string): boolean => wordsOf(query).some(isSearchWord);
 
-/** What the sidebar lists for a query: the chats, the messages found for this very query, the way to all of them. */
+/**
+ * What the sidebar lists for a query: the chats by name, the chats found by what was said in them (ranked)
+ * for this very query, the way to all of them. A chat can be in both: by name it opens, by its words it jumps there.
+ */
 export function sidebarResults(query: string, chats: readonly ChatMatch[], search: Pick<AppState['search'], 'query' | 'hits'>, remote: { readonly chats: readonly RemoteMatch[]; readonly messages: readonly RemoteMatch[] } = { chats: [], messages: [] }): SidebarResult[] {
-  const hits = searchesMessages(query) && search.query === query ? search.hits.slice(0, MAX_MESSAGES) : [];
+  const hits = searchesMessages(query) && search.query === query ? search.hits.slice(0, MAX_MESSAGES).map((hit, index) => ({ hit, index })) : [];
   const tagged = (m: RemoteMatch, i: number): SidebarResult => ({ type: 'remote', key: `${m.machine.id}:${m.id}:${m.hit ? `${m.hit.ts}:${i}` : 'chat'}`, match: m });
   return [
     ...chats.map((chat): SidebarResult => ({ type: 'chat', key: chat.key, chat })),
     // Your computers' conversations after this Mac's, each tagged; their messages after this Mac's too.
     ...remote.chats.map(tagged),
-    ...hits.map((hit, index): SidebarResult => ({ type: 'message', key: `${hit.channel}:${hit.ts}:${index}`, hit, index })),
+    ...hits.map(({ hit, index }): SidebarResult => ({ type: 'message', key: `${hit.channel}:${index}`, hit, index })),
     ...remote.messages.slice(0, MAX_MESSAGES).map(tagged),
     { type: 'all', key: 'all' },
+    { type: 'ask', key: 'ask', question: query.trim() },
   ];
 }
 
@@ -88,6 +110,17 @@ export function matchRemoteChats(query: string, sources: ReadonlyArray<{ readonl
   );
 }
 
+/** A hit from one of your computers in this version's shape: one that runs an older Beluga sends one per message. */
+export function chatHitOf(raw: SearchHit | OldSearchHit): SearchHit {
+  if ('excerpts' in raw) return raw;
+  const word = raw.text.slice(raw.at).match(/^[\p{L}\p{N}]+/u)?.[0].length ?? 0;
+  const start = Math.max(0, raw.at - OLD_HIT_LEAD);
+  const text = raw.text.slice(start, raw.at + OLD_HIT_WIDTH);
+  const lead = start > 0 ? 1 : 0;
+  const excerpt = { ...(raw.id ? { id: raw.id } : {}), ts: raw.ts, who: raw.who, text: (lead ? '…' : '') + text, ranges: word ? [[raw.at - start + lead, raw.at - start + lead + word] as const] : [] };
+  return { channel: raw.channel, place: raw.place, ...(raw.archived ? { archived: true } : {}), ts: raw.ts, count: 1, titleRanges: [], excerpts: [excerpt] };
+}
+
 /** The next selected row, going round at the ends. */
 export const moveSelection = (selected: number, count: number, by: 1 | -1): number => (count ? (selected + by + count) % count : 0);
 
@@ -98,11 +131,11 @@ function candidates({ projects, plans, shared, prs }: SidebarSearchSources): Can
   const workspaces = projects.flatMap((project) => {
     const projectName = project.root ? project.name : '';
     return project.workspaces
-      .filter((w) => !w.archived && w.kind !== 'main' && !homes.has(`ws:${w.id}`))
+      .filter((w) => w.kind !== 'main' && !homes.has(`ws:${w.id}`))
       .map((w): Candidate => {
         const pr = prs[w.id];
         const number = pr ? `#${pr.number}` : '';
-        return { key: `ws:${w.id}`, target: { kind: 'workspace', id: w.id }, label: w.name, detail: joined(projectName, w.branch, number), others: [w.branch ?? '', number, pr?.title ?? '', projectName] };
+        return { key: `ws:${w.id}`, target: { kind: 'workspace', id: w.id }, label: w.name, detail: joined(projectName, w.branch, number), others: [w.branch ?? '', number, pr?.title ?? '', projectName], ...(w.archived ? { archived: true } : {}) };
       });
   });
   const livePlans = plans.plans.filter(isLivePlan).map((plan): Candidate => {

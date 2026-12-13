@@ -212,8 +212,10 @@ export class MockStepper {
   step(line: string, parent?: string, more: Record<string, unknown> = {}): void {
     if (!this.thought && !parent) this.think();
     this.close(parent ?? '');
+    // `$tool` and `$output` in a line's extra input name the real call and what came back (an Ask chat's chat reads).
+    const { $tool, $output, ...extra } = more;
     const made = mockTool(line);
-    const t = { ...made, input: { ...made.input, ...more } };
+    const t = { ...made, ...(typeof $tool === 'string' ? { tool: $tool } : {}), ...(typeof $output === 'string' ? { output: $output } : {}), input: typeof $tool === 'string' ? extra : { ...made.input, ...extra } };
     const id = `toolu_demo_${++this.n}`;
     const record: StepRecord = { id, kind: 'tool', tool: t.tool, title: line, ...wordsOf(t.tool, t.input, '/Users/kay/demo-api'), status: 'running', startedAt: Date.now(), input: t.input, ...(parent ? { parent } : {}) };
     this.open.set(parent ?? '', record);

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { type SidebarSearchSources, matchChats, moveSelection, searchesMessages, sidebarResults } from '../packages/mac/src/layout/sidebar-search-model.js';
+import { type SidebarSearchSources, chatHitOf, matchChats, moveSelection, searchesMessages, sidebarResults } from '../packages/mac/src/layout/sidebar-search-model.js';
 import { refusal, shortcutDef, bindingsOf, menuKeys } from '../packages/mac/src/lib/shortcuts-model.js';
 import { initialState } from '../src/core/store.js';
 import type { SearchHit } from '../src/core/work-store.js';
@@ -51,9 +51,10 @@ describe('matchChats', () => {
     expect(ids('pay', s)).toEqual(['ws:e', 'ws:d', 'ws:c']);
   });
 
-  it('leaves out archived worktrees and a project’s main folder', () => {
-    const s = sources([project('api', [ws('a', 'old', { archived: true }), ws('m', 'old main', { kind: 'main' })])]);
-    expect(ids('old', s)).toEqual([]);
+  it('finds archived worktrees, marked and after the others, and leaves out a project’s main folder', () => {
+    const s = sources([project('api', [ws('a', 'old', { archived: true }), ws('m', 'old main', { kind: 'main' }), ws('b', 'bold')])]);
+    expect(ids('old', s)).toEqual(['ws:b', 'ws:a']);
+    expect(matchChats('old', s)[1]).toMatchObject({ archived: true });
   });
 
   it('finds a chat with no project, and its project’s name is not a match', () => {
@@ -76,6 +77,11 @@ describe('matchChats', () => {
 });
 
 describe('searchesMessages', () => {
+  it('searches a two-character Chinese word, which is a whole word', () => {
+    expect(searchesMessages('通知')).toBe(true);
+    expect(searchesMessages('通')).toBe(false);
+  });
+
   it('asks only when a word has 3 letters or more', () => {
     expect(searchesMessages('')).toBe(false);
     expect(searchesMessages('ab')).toBe(false);
@@ -86,28 +92,45 @@ describe('searchesMessages', () => {
 });
 
 describe('sidebarResults', () => {
-  const hit = (ts: number): SearchHit => ({ channel: 'ws:a', place: 'api › a', who: 'k', text: `auth ${ts}`, at: 0, ts });
+  const hit = (ts: number): SearchHit => ({ channel: `ws:h${ts}`, place: 'api › a', ts, count: 1, titleRanges: [], excerpts: [] });
   const chats = matchChats('auth', sources([project('api', [ws('a', 'auth')])]));
 
-  it('lists the chats, then the messages (keeping each hit’s index), then a way to all of them', () => {
+  it('lists the chats, then the chats found by their words (keeping each hit’s index), then a way to all of them', () => {
     const rows = sidebarResults('auth', chats, { query: 'auth', hits: [hit(2), hit(1)] });
-    expect(rows.map((r) => r.type)).toEqual(['chat', 'message', 'message', 'all']);
+    expect(rows.map((r) => r.type)).toEqual(['chat', 'message', 'message', 'all', 'ask']);
     expect(rows.flatMap((r) => (r.type === 'message' ? [r.index] : []))).toEqual([0, 1]);
   });
 
   it('shows no messages from an earlier search', () => {
     const rows = sidebarResults('auth', chats, { query: 'aut', hits: [hit(2)] });
-    expect(rows.map((r) => r.type)).toEqual(['chat', 'all']);
+    expect(rows.map((r) => r.type)).toEqual(['chat', 'all', 'ask']);
   });
 
   it('shows no messages for a query too short to search them, whatever was searched before', () => {
-    expect(sidebarResults('au', [], { query: 'au', hits: [hit(2)] }).map((r) => r.type)).toEqual(['all']);
+    expect(sidebarResults('au', [], { query: 'au', hits: [hit(2)] }).map((r) => r.type)).toEqual(['all', 'ask']);
+  });
+
+  it('ends with a row to ask about the query in a new Ask chat (BLG-63)', () => {
+    expect(sidebarResults('  flaky tests ', [], { query: '', hits: [] }).at(-1)).toEqual({ type: 'ask', key: 'ask', question: 'flaky tests' });
   });
 
   it('caps the messages it shows here', () => {
     const many = Array.from({ length: 200 }, (_, i) => hit(i));
     const rows = sidebarResults('auth', [], { query: 'auth', hits: many });
     expect(rows.filter((r) => r.type === 'message').length).toBeLessThan(50);
+  });
+});
+
+describe('chatHitOf', () => {
+  it('turns an older computer’s message hit into a chat hit with its word marked', () => {
+    const old = { channel: 'ws:a', place: 'api › a', who: 'k', text: 'we notify the user', at: 3, ts: 9, id: 'i1' };
+    const hit = chatHitOf(old);
+    expect(hit).toMatchObject({ channel: 'ws:a', place: 'api › a', ts: 9, count: 1, titleRanges: [] });
+    const [e] = hit.excerpts;
+    expect(e).toMatchObject({ id: 'i1', ts: 9, who: 'k' });
+    expect(e!.ranges.map(([a, b]) => e!.text.slice(a, b))).toEqual(['notify']);
+    const same = chatHitOf(hit);
+    expect(same).toBe(hit);
   });
 });
 

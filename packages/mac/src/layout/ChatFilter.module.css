@@ -1,0 +1,297 @@
+/* The sidebar's chat filter (ChatFilter.tsx): its button beside the search field, its two-pane menu, its chips. */
+.button {
+  position: relative;
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  width: var(--control-h-large);
+  height: var(--control-h-large);
+  border: 0;
+  border-radius: var(--control-radius-large);
+  background: var(--bg-raised);
+  box-shadow: 0 0 0 0.5px var(--hairline-strong);
+  color: var(--text-3);
+  cursor: default;
+}
+.button:hover {
+  color: var(--text-2);
+}
+.button:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 1.5px color-mix(in srgb, var(--accent) 60%, transparent);
+}
+.buttonOn,
+.buttonOn:hover {
+  color: var(--accent);
+  background: var(--bg-selected);
+  box-shadow: none;
+}
+.count {
+  position: absolute;
+  top: -5px;
+  right: -5px;
+  min-width: 15px;
+  height: 15px;
+  padding: 0 4px;
+  border-radius: 999px;
+  background: var(--accent);
+  color: #fff;
+  font-size: 10px;
+  font-weight: 650;
+  line-height: 15px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+.card {
+  z-index: 50;
+  width: 330px;
+  max-width: calc(100vw - 16px);
+  border-radius: 12px;
+  background: var(--bg-raised);
+  box-shadow: var(--shadow-pop);
+  color: var(--text);
+  overflow: hidden;
+}
+.menu {
+  display: flex;
+  height: 300px;
+}
+/* The groups. */
+.groups {
+  flex: none;
+  width: 122px;
+  padding: 6px;
+  border-right: 0.5px solid var(--hairline-strong);
+  background: color-mix(in srgb, var(--bg-sidebar-solid) 60%, var(--bg-raised));
+  outline: none;
+}
+.groupRow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 30px;
+  padding: 0 8px;
+  border-radius: 7px;
+  color: var(--text-2);
+  outline: none;
+}
+.groupRow:hover {
+  background: var(--bg-hover);
+}
+.groupOn,
+.groupOn:hover {
+  background: var(--bg-selected);
+  color: var(--text);
+}
+.groupRow:focus-visible {
+  box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--accent) 60%, transparent);
+}
+.groupName {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pill {
+  flex: none;
+  min-width: 17px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--accent);
+  color: #fff;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 17px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+/* A group's options. */
+.pane {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  padding: 6px;
+}
+.search {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  margin-bottom: 4px;
+  padding: 0 8px;
+  border-radius: 7px;
+  box-shadow: inset 0 0 0 0.5px var(--hairline-strong);
+  color: var(--text-3);
+}
+.search:focus-within {
+  box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--accent) 60%, transparent);
+}
+.searchInput {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 0.92rem;
+}
+.searchInput::placeholder {
+  color: var(--text-3);
+}
+.options {
+  flex: 1;
+  overflow-y: auto;
+  outline: none;
+}
+.option {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 32px;
+  padding: 0 8px;
+  border-radius: 7px;
+  outline: none;
+  font-size: 0.96rem;
+}
+.option:hover {
+  background: var(--bg-hover);
+}
+.option:focus-visible {
+  background: var(--bg-hover);
+  box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--accent) 60%, transparent);
+}
+.optionOn {
+  font-weight: 500;
+}
+.inner {
+  height: 28px;
+  padding-left: 32px;
+  color: var(--text-2);
+}
+.check {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  border-radius: 5px;
+  box-shadow: inset 0 0 0 1.5px var(--text-3);
+  color: #fff;
+}
+.optionOn .check {
+  background: var(--accent);
+  box-shadow: none;
+}
+.typeIcon {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--tone) 15%, transparent);
+  color: var(--tone);
+}
+.plainIcon {
+  flex: none;
+  width: 16px;
+  color: var(--text-2);
+}
+.noIcon {
+  display: none;
+}
+.optionLabel {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.optionCount {
+  flex: none;
+  color: var(--text-3);
+  font-size: 0.86rem;
+  font-variant-numeric: tabular-nums;
+}
+.empty {
+  padding: 8px;
+  color: var(--text-3);
+}
+/* The chips: each group that has options on, as a sentence. */
+.chips {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+  margin: -2px 8px 8px;
+}
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 100%;
+  height: 24px;
+  padding: 0 4px 0 8px;
+  border: 0.5px solid var(--hairline-strong);
+  border-radius: 12px;
+  background: var(--bg-raised);
+  color: var(--text-2);
+  font: inherit;
+  font-size: 0.86rem;
+}
+.chipLabel {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.chipLabel b {
+  color: var(--text);
+  font-weight: 500;
+}
+.chipX {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 16px;
+  height: 16px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  color: var(--text-3);
+  cursor: default;
+}
+.chipX:hover {
+  background: var(--bg-hover);
+}
+.addChip {
+  padding-right: 8px;
+  border-style: dashed;
+  color: var(--text-3);
+  cursor: default;
+}
+.addChip:hover {
+  color: var(--text-2);
+}
+.chipX:focus-visible,
+.addChip:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--accent) 60%, transparent);
+}
+/* A phone: the menu is a sheet as wide as the screen. */
+@media (max-width: 700px) {
+  .card {
+    width: calc(100vw - 16px);
+  }
+  .menu {
+    height: min(60vh, 420px);
+  }
+  .groups {
+    width: 40%;
+  }
+}

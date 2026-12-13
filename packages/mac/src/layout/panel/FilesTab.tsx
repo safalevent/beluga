@@ -16,7 +16,8 @@ import { focusFor, openFocus, showChange, usePanelRuntime } from '../../lib/pane
 import { chordLabel } from '../../lib/shortcuts-model.js';
 import { STATE } from '../../views/DiffView.js';
 import { useRowItems } from '../../views/FilesView.js';
-import { type ReaderMode, hasRenderedLook, initialMode, isPdfFile } from '../../views/reader/reader-model.js';
+import { type ReaderMode, hasRenderedLook, hasText, initialMode, isPdfFile } from '../../views/reader/reader-model.js';
+import { WrapToggle, usePanelWrap } from '../../views/reader/WrapToggle.js';
 import { EditTools } from '../../views/reader/EditTools.js';
 import { ComponentPreview, PreviewToggle, useComponentPreview, usePreviewing } from '../../views/reader/component-preview.js';
 import { pendingLine, revealLine } from '../../views/reader/reveal.js';
@@ -85,6 +86,9 @@ function Preview({ viewer, wsId, local, changed }: { viewer: ViewerState; wsId: 
   const component = useComponentPreview(viewer, wsId);
   const [previewing, setPreviewing] = usePreviewing(viewer.path);
   const drawing = Boolean(component && previewing && !editing);
+  const wrap = usePanelWrap();
+  // Only text drawn as lines wraps: not a picture, a web page or formatted Markdown.
+  const asLines = hasText(viewer) && !editing && !drawing && (!hasRenderedLook(viewer.path) || mode === 'source');
   return (
     <section className={s.preview} aria-label={name}>
       <div className={s.previewHead}>
@@ -98,15 +102,17 @@ function Preview({ viewer, wsId, local, changed }: { viewer: ViewerState; wsId: 
         {markdown ? (
           <Segmented size="small"
             label="Show as"
+            iconOnly
             value={mode}
             onChange={setMode}
             options={[
-              { value: 'rendered', label: 'Preview' },
-              { value: 'source', label: 'Source' },
+              { value: 'rendered', label: 'Preview', icon: 'eye' },
+              { value: 'source', label: 'Source', icon: 'fileText' },
             ]}
           />
         ) : null}
-        {component && !editing ? <PreviewToggle previewing={previewing} onChange={setPreviewing} /> : null}
+        {component && !editing ? <PreviewToggle previewing={previewing} onChange={setPreviewing} iconOnly /> : null}
+        {asLines ? <WrapToggle wrap={wrap} /> : null}
         {changed ? <IconButton size="small" icon="diff" label="Show Changes" onClick={() => showChange(client.store.getState(), viewer.path)} /> : null}
         {local ? <IconButton size="small" icon="external" label={isPdfFile(viewer.path) ? 'Open in Preview' : 'Open in Editor'} onClick={() => void openWithDefaultApp(client, local)} /> : null}
         <IconButton size="small" icon="expand" label="Open in full" keys={chordLabel('Cmd+Enter')} onClick={() => openFocus('file', wsId)} />
@@ -115,7 +121,7 @@ function Preview({ viewer, wsId, local, changed }: { viewer: ViewerState; wsId: 
       <div ref={body} className={cx(s.previewBody, s.previewFile, 'selectable')} tabIndex={0} {...{ [SCROLL_ROOT]: '' }}>
         <ViewBoundary at={viewer.path}>
           <Suspense fallback={<div className={s.dimPad}>Opening…</div>}>
-            {drawing && component ? <ComponentPreview previewRef={component} wsId={wsId} /> : <FileContent viewer={viewer} variant="panel" mode={mode} onMode={setMode} wrap editable onOpenInEditor={local ? () => void openWithDefaultApp(client, local) : undefined} />}
+            {drawing && component ? <ComponentPreview previewRef={component} wsId={wsId} /> : <FileContent viewer={viewer} variant="panel" mode={mode} onMode={setMode} wrap={wrap} editable onOpenInEditor={local ? () => void openWithDefaultApp(client, local) : undefined} />}
           </Suspense>
         </ViewBoundary>
       </div>

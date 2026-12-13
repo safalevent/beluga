@@ -1,0 +1,89 @@
+/*
+ * A task-run notice (BLG-1258): Beluga's event, set in the message column as one sentence with a
+ * quiet caption under it. A soft tinted mark in the avatar's place says how it went; no card, no chips.
+ */
+
+.notice {
+  display: grid;
+  grid-template-columns: 34px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  max-width: var(--chat-max);
+  margin: 6px auto;
+  padding: 0 24px;
+}
+
+.mark {
+  justify-self: center;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+}
+.tone_ok {
+  color: var(--ok);
+  background: color-mix(in srgb, var(--ok) 14%, transparent);
+}
+.tone_error {
+  color: var(--error);
+  background: color-mix(in srgb, var(--error) 13%, transparent);
+}
+.tone_warn {
+  color: var(--warn);
+  background: color-mix(in srgb, var(--warn) 15%, transparent);
+}
+.tone_muted {
+  color: var(--text-3);
+  background: color-mix(in srgb, var(--text-3) 12%, transparent);
+}
+
+.words {
+  min-width: 0;
+}
+
+.what {
+  color: var(--text-2);
+  font-size: 0.92rem;
+  line-height: 1.35;
+}
+
+.task {
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-weight: 600;
+  color: var(--text);
+  cursor: pointer;
+}
+button.task:hover {
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.by {
+  margin-top: 1px;
+  color: var(--text-3);
+  font-size: 0.8rem;
+}
+
+.go {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 26px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text-2);
+  font: inherit;
+  font-size: 0.84rem;
+  cursor: pointer;
+}
+.go:hover {
+  background: var(--bg-hover, color-mix(in srgb, var(--text-3) 10%, transparent));
+  color: var(--text);
+}

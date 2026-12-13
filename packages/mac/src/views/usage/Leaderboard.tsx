@@ -1,12 +1,12 @@
 import { Fragment, useCallback, useEffect, useMemo, useState } from 'react';
-import { BOARD_METRICS, type BoardMetric, type BoardRange, type LeaderboardView } from '@beluga/shared/leaderboard.js';
+import type { BoardRange, LeaderboardView } from '@beluga/shared/leaderboard.js';
 import { Icon, type IconName } from '../../components/Icon.js';
 import { Button, Segmented, cx } from '../../components/ui.js';
 import { useApi } from '../../lib/beluga.js';
 import { useClock } from '../../lib/window-active.js';
 import { PersonAvatar } from '../../network/Avatars.js';
 import { openNet } from '../../network/net-sheets.js';
-import { BOARD_WORDS, type BoardRow, type BoardWords, FIGURES_SHOWN, POINT_RULES, type Race, STANDINGS_SHOWN, boardRows, hasFriends, markKinds, racesOf, shortList, times } from './leaderboard-model.js';
+import { BOARD_WORDS, type BoardRow, type BoardWords, FIGURES_SHOWN, POINT_RULES, RACE_METRICS, type Race, type RaceMetric, STANDINGS_SHOWN, TOKEN_POINTS, boardRows, hasFriends, markKinds, racesOf, shortList, times } from './leaderboard-model.js';
 import { Card, Chapter } from './parts.js';
 import { duration } from './stats-model.js';
 import { usePicked } from './use-stats.js';
@@ -22,10 +22,11 @@ interface BoardMetricDef extends BoardWords {
   readonly format: (n: number) => string;
 }
 
-const BOARD_DEFS: Readonly<Record<BoardMetric, BoardMetricDef>> = {
+const BOARD_DEFS: Readonly<Record<RaceMetric, BoardMetricDef>> = {
   chars: { ...BOARD_WORDS.chars, icon: 'pencil', color: 'var(--b-chars)', format: compact },
   prs: { ...BOARD_WORDS.prs, icon: 'merge', color: 'var(--b-prs)', format: (n) => n.toLocaleString() },
   agentMs: { ...BOARD_WORDS.agentMs, icon: 'clock', color: 'var(--b-time)', format: duration },
+  tokens: { ...BOARD_WORDS.tokens, icon: 'coin', color: 'var(--b-tokens)', format: compact },
 };
 
 const RANGES: ReadonlyArray<{ value: BoardRange; label: string; hint: string }> = [
@@ -77,7 +78,7 @@ function StandingRow({ r, top, delay, grown }: { r: BoardRow; top: number; delay
       </span>
       <span className={s.bar} aria-hidden>
         <span className={s.barFill} style={{ width: `${(r.points / top) * 100}%`, transform: grown ? 'scaleX(1)' : 'scaleX(0)', transitionDelay: `${delay}ms` }}>
-          {BOARD_METRICS.map((m) =>
+          {RACE_METRICS.map((m) =>
             r.parts[m] > 0 ? <span key={m} className={s.part} style={{ flexGrow: r.parts[m], background: BOARD_DEFS[m].color }} title={`${BOARD_DEFS[m].label}: ${Math.round(r.parts[m])} points`} /> : null,
           )}
         </span>
@@ -141,14 +142,14 @@ function Standings({ rows }: { rows: readonly BoardRow[] }) {
 function Legend() {
   return (
     <p className={s.legend}>
-      {BOARD_METRICS.map((m) => (
+      {RACE_METRICS.map((m) => (
         <span key={m} className={s.key}>
           <span className={s.swatch} style={{ background: BOARD_DEFS[m].color }} />
           {BOARD_DEFS[m].label}
         </span>
       ))}
       <span className={s.legendNote}>
-        1 point per {POINT_RULES.chars.per} characters or per {POINT_RULES.agentMs.per / 60_000} agent minutes · {POINT_RULES.prs.points} points per pull request
+        1 point per {POINT_RULES.chars.per} characters or per {POINT_RULES.agentMs.per / 60_000} agent minutes · {POINT_RULES.prs.points} points per pull request · tokens: {TOKEN_POINTS.per10x} points a day for each 10× more
       </span>
     </p>
   );
@@ -224,7 +225,7 @@ function NoFriends() {
 
 /**
  * The leaderboard (BLG-904): you and your friends on prompt characters, merged pull requests and
- * agent hours. Standings by points (fixed points per unit of work, so only your own work moves yours), then each
+ * agent hours, and tokens spent (BLG-1257: points that grow slowly, so a big spender doesn't drown the rest). Standings by points (fixed points per unit of work, so only your own work moves yours), then each
  * number head to head, with how many times more each one did than you. Friends swap these
  * numbers on their own (core/leaderboard); with none, it only says to add some.
  */
@@ -238,7 +239,7 @@ export function Leaderboard() {
     <Chapter
       title="Leaderboard"
       label="Leaderboard"
-      sub={friends ? 'You and your friends. Friends share these three numbers with each other, and nothing about their projects.' : undefined}
+      sub={friends ? 'You and your friends. Friends share these numbers with each other, and nothing about their projects.' : undefined}
       aside={friends ? <Segmented size="small" label="Range" value={range} options={RANGES} onChange={setRange} /> : undefined}
     >
       {!view ? (

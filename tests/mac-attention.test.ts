@@ -100,7 +100,8 @@ describe('a conversation’s signal: needs you > unread > working > idle', () =>
 
   it('needs you for an approval, a question, a plan, a conflict or failed checks, until it is resolved', () => {
     const s = base();
-    expect(needOf(apply(s, run('awaiting_approval')), 'ws:auth', 'auth')).toBe('approval');
+    // A run that only says it waits for an approval (a friend's owner's, or one that's gone) is not yours to answer: nothing in the chat to act on.
+    expect(needOf(apply(s, run('awaiting_approval')), 'ws:auth', 'auth')).toBeUndefined();
     expect(needOf(apply(s, { type: 'approval_add', approval: { id: 'a1', kind: 'tool', title: 'Bash', detail: '', channel: 'ws:auth' } }), 'ws:auth', 'auth')).toBe('approval');
     expect(needOf(apply(s, question('q1', 'ws:auth')), 'ws:auth', 'auth')).toBe('question');
     expect(needOf(apply(s, question('q1', 'ws:auth', 'plan')), 'ws:auth', 'auth')).toBe('plan');
@@ -301,6 +302,39 @@ describe('the sidebar categories', () => {
     expect(names(categoriesOf(s).snoozed)).toEqual(['new-hero', 'add-auth']);
     expect(names(categoriesOf(s).settled)).toEqual(['How do deploys work?', 'webhooks']);
     expect(statusWords(categoriesOf(s).settled[0]!.status, 20 + 49 * 60_000)).toBe('49m');
+  });
+
+  describe('where a chat that comes to the Inbox goes', () => {
+    const waiting = (inboxNewChats?: 'top' | 'bottom'): AppState =>
+      apply(on(), ...(inboxNewChats ? [{ type: 'prefs' as const, prefs: { inboxNewChats } }] : []), triage('ws:hero', { lastAt: 100 }), triage('ws:hooks', { lastAt: 200 }), triage('ws:auth', { lastAt: 300 }), triage('ws:q', { lastAt: 400 }));
+    const inbox = (s: AppState): string[] => categoriesOf(s).active.map((e) => e.channel);
+
+    it('the top by default, the end with `bottom`', () => {
+      expect(inbox(waiting())).toEqual(['ws:q', 'ws:auth', 'ws:hooks', 'ws:hero']);
+      expect(inbox(waiting('top'))).toEqual(inbox(waiting()));
+      expect(inbox(waiting('bottom'))).toEqual(['ws:hero', 'ws:hooks', 'ws:auth', 'ws:q']);
+      // The one that waited longest comes back: now it's the newest.
+      const back = triage('ws:hero', { lastAt: 500, backAt: 500 });
+      expect(inbox(apply(waiting(), back))[0]).toBe('ws:hero');
+      expect(inbox(apply(waiting('bottom'), back)).at(-1)).toBe('ws:hero');
+    });
+
+    it('what needs you stays above the rest, in the same order among themselves', () => {
+      const asks = [question('q1', 'ws:hooks'), question('q2', 'ws:q')];
+      expect(inbox(apply(waiting('top'), ...asks))).toEqual(['ws:q', 'ws:hooks', 'ws:auth', 'ws:hero']);
+      expect(inbox(apply(waiting('bottom'), ...asks))).toEqual(['ws:hooks', 'ws:q', 'ws:hero', 'ws:auth']);
+    });
+
+    it("a friend's chat where nothing was said yet has waited for nothing: last either way", () => {
+      const quiet: Action = { type: 'shared_add', ws: { owner: 'b'.repeat(32), id: 'f1', name: 'refunds', project: 'shop', role: 'view', share: 'ws-f1' } };
+      for (const way of ['top', 'bottom'] as const) expect(inbox(apply(waiting(way), quiet)).at(-1)).toBe('ws:f1');
+    });
+
+    it('the other lists keep their order, and settling a chat opens the one after it', () => {
+      const others = [triage('ws:auth', { settled: { at: 10, why: 'you' } }), triage('ws:q', { settled: { at: 20, why: 'you' } })];
+      expect(names(categoriesOf(apply(waiting('bottom'), ...others)).settled)).toEqual(names(categoriesOf(apply(waiting('top'), ...others)).settled));
+      expect(nextActive(waiting('bottom'), 'ws:hero')?.channel).toBe('ws:hooks');
+    });
   });
 
   it('shows Back in bold until you open the chat', () => {

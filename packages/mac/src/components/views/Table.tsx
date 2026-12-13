@@ -8,6 +8,7 @@ import { useBeluga } from '../../lib/beluga.js';
 import { loadImage } from '../../chat/images.js';
 import type { ViewData } from './use-view-data.js';
 import { alignOf, formatCell, formatNumber, headingOf, isNumeric, parseColor, toneOf } from './format.js';
+import { CellText } from './CellRefs.js';
 import v from './views.module.css';
 
 /**
@@ -198,8 +199,11 @@ export function CellView({ cell, col, local, full = false }: { cell: Cell; col: 
       return <Thumb src={String(cell)} local={local} />;
     case 'code':
       return <code className={v.inlineCode}>{text}</code>;
-    default:
-      return full || text.length <= 120 ? <span className={cx(full && v.wrapText)}>{text}</span> : <span title={text}>{text.slice(0, 119)}…</span>;
+    default: {
+      const plain = full || text.length <= 120 ? <span className={cx(full && v.wrapText)}>{text}</span> : <span title={text}>{text.slice(0, 119)}…</span>;
+      // A task, worktree, plan or chat named in it: its chip (CellRefs.tsx).
+      return text.includes(':') ? <CellText text={text} full={full} fallback={plain} /> : plain;
+    }
   }
 }
 

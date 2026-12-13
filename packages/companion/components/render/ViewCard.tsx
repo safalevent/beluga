@@ -5,7 +5,7 @@ import { ArrowDown, ArrowUp, BarChart3, ChevronLeft, ChevronRight, Copy, MoveHor
 import { useMemo, useState } from 'react';
 import { ActivityIndicator, Linking, Platform, ScrollView, Switch, Text, TextInput, View } from 'react-native';
 import Animated, { FadeIn } from 'react-native-reanimated';
-import { type Column, type Control, type Row, type Stat, type View as ViewSpec, alignOf, columnChoices, contrast, formatCell, headingOf, inkOn, parseColor, toHex, toMarkdownTable } from '../../lib/render';
+import { type Column, type Control, type Row, type Stat, type View as ViewSpec, alignOf, columnChoices, contrast, formatCell, headingOf, inkOn, parseColor, splitCellRefs, toHex, toMarkdownTable } from '../../lib/render';
 import { store } from '../../lib/store';
 import { openFull } from '../../lib/fullscreen';
 import { color, elevation, ink, radius, tint, type } from '../../lib/theme';
@@ -13,7 +13,7 @@ import { haptic, Pill, Press, T, toneBg, toneInk } from '../ui';
 import { ChartView } from './Chart';
 import { CalendarView, GanttView, HeatmapView } from './Grids';
 import { type BlockAt, useViewData, type ViewData } from './data';
-import { Spark, badgeTone } from './Inline';
+import { InlineThing, Spark, badgeTone } from './Inline';
 import { copy, SmallChip } from './parts';
 
 /**
@@ -163,6 +163,15 @@ function CellView({ c, col, whole }: { readonly c: Row[string] | undefined; read
     );
   }
   const text = formatCell(v, col);
+  // A task, worktree, plan or chat named in it: its chip, as in a sentence (cell-refs.ts).
+  const pieces = col.type === 'text' ? splitCellRefs(text) : undefined;
+  if (pieces?.some((p) => 'ref' in p)) {
+    return (
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 2 }}>
+        {pieces.map((p, i) => ('ref' in p ? <InlineThing key={i} el={p.ref} /> : <Text key={i} style={[type.callout, { color: color.text }]}>{p.text}</Text>))}
+      </View>
+    );
+  }
   return (
     <Text numberOfLines={whole ? undefined : 2} style={[col.type === 'code' || col.type === 'path' ? type.mono : type.callout, { color: color.text, textAlign: alignOf(col), fontVariant: ['tabular-nums'] }]}>
       {text}

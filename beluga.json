@@ -1,0 +1,5 @@
+{
+  "naming": {
+    "prTitle": "Conventional commit: type(scope)!: description. Scope and ! are optional. Types: feat, fix, perf, refactor, docs, test, build, ci, chore, revert. Lower-case imperative description, e.g. fix(web): move release helpers to contracts. Put a task key in the scope or PR body, never as the prefix."
+  }
+}

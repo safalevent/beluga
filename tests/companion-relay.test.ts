@@ -1,5 +1,5 @@
 import { mkdtempSync, rmSync } from 'node:fs';
-import type { AddressInfo } from 'node:net';
+import net, { type AddressInfo } from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import DHT from 'hyperdht';
@@ -68,7 +68,7 @@ async function tappingTunnel(seen: Buffer[]): Promise<(port: number) => Promise<
   };
 }
 
-async function mac(seen: Buffer[]) {
+async function mac(seen: Buffer[], opts: { relay?: 'off'; lan?: () => readonly string[] } = {}) {
   const dir = mkdtempSync(path.join(os.tmpdir(), 'beluga-relay-'));
   const identity = generateIdentity();
   const store = new Store(initialState('test room'));
@@ -89,7 +89,8 @@ async function mac(seen: Buffer[]) {
     thumbsDir: path.join(dir, 'thumbs'),
     uploadsDir: path.join(dir, 'uploads'),
     dht: { bootstrap: testnet.bootstrap, host: '127.0.0.1', refuseDirect: true },
-    relay: await tappingTunnel(seen),
+    relay: opts.relay ?? (await tappingTunnel(seen)),
+    ...(opts.lan ? { lan: opts.lan } : {}),
     coalesceMs: 50,
   });
   cleanup.push(async () => {
@@ -110,7 +111,15 @@ function phone() {
     return wsPipe(ws, false);
   };
   cleanup.push(() => sockets.forEach((s) => s.terminate()));
-  return { node, keys, openRelay, device: { keys, name: 'Pixel 9', platform: 'android' as const, app: '1.1.0' } };
+  // The LAN way: a plain TCP socket to the Mac's private address; what it carries is kept, as the relay's is.
+  const lanSeen: Buffer[] = [];
+  const openLan = (host: string, port: number) => {
+    const s = net.connect(port, host);
+    s.on('data', (d: Buffer) => lanSeen.push(Buffer.from(d)));
+    cleanup.push(() => void s.destroy());
+    return s;
+  };
+  return { node, keys, openRelay, openLan, lanSeen, device: { keys, name: 'Pixel 9', platform: 'android' as const, app: '1.1.0' } };
 }
 
 /** Nothing readable crossed the relay: no frame, no name, no proof, no certificate. */
@@ -196,5 +205,41 @@ describe('the relay, when a direct connection can’t be made', () => {
     const d = diagnose({ stage: 'pair', report: (err as DialError).report, online: true });
     expect(d.problem).toBe('pairing-gone');
     expect(d.title).not.toMatch(/[A-Z_]{6,}/);
+  }, 60_000);
+});
+
+describe('the LAN way, when hyperdht won’t try the Mac’s private address', () => {
+  // An iPhone's Personal Hotspot: the Mac is behind the phone, with another public IP, so hyperdht
+  // never tries its LAN address and the hole-punch fails. The phone dials the private addresses the
+  // Mac's record names, with the same Noise inside.
+  it('links over the Mac’s private address, with the paired keys, and turns an unpaired phone away', async () => {
+    const { host, store } = await mac([], { relay: 'off', lan: () => ['127.0.0.1'] });
+    await host.start();
+    await host.pairStart();
+    const link = await waitFor(() => store.getState().companion.pairing?.link, 10_000);
+    const p = phone();
+    const paired = pairDevice(p.node, link, p.device, { timeoutMs: 20_000, openLan: p.openLan, staggerMs: 200 });
+    await waitFor(() => store.getState().companion.pairing?.waiting, 15_000);
+    host.pairApprove();
+    const result = await paired;
+    expect(result.path).toBe('lan');
+
+    const client = new CompanionClient({ node: p.node, address: result.address, link: p.keys.link, app: '1.1.0', platform: 'android', topics: ['home'], hints: { openLan: p.openLan, staggerMs: 200 } });
+    cleanup.push(() => client.close());
+    await client.connect();
+    expect(client.path).toBe('lan');
+    expect(client.tried).toContainEqual(expect.objectContaining({ way: 'lan', outcome: 'ok' }));
+    await waitFor(() => store.getState().companion.devices[0]?.path === 'lan', 5_000);
+    onlyCiphertext(p.lanSeen);
+
+    // Another phone, never paired: the LAN way opens no door the others don't.
+    const stranger = phone();
+    const closes: number[] = [];
+    const other = new CompanionClient({ node: stranger.node, address: result.address, link: stranger.keys.link, app: '1.1.0', platform: 'android', topics: ['home'], hints: { openLan: stranger.openLan, staggerMs: 200, dialTimeoutMs: 8_000 } });
+    other.on('close', (code) => closes.push(code));
+    cleanup.push(() => other.close());
+    await expect(other.connect()).rejects.toThrow();
+    expect(closes).toEqual([4010]);
+    expect(other.welcome).toBeUndefined();
   }, 60_000);
 });

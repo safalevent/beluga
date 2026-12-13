@@ -1,5 +1,5 @@
 import type { DomainState } from '../core/store.js';
-import { FIRST_CHAT, assistantChatOf } from '../shared/assistant.js';
+import { FIRST_CHAT, assistantChatOf, macChatTarget } from '../shared/assistant.js';
 
 /**
  * Which of the phone's conversations are no longer on the Mac (BLG-124), so the files the phone
@@ -15,7 +15,12 @@ export function goneTopics(state: DomainState, topics: readonly string[]): strin
     if (!topic.startsWith('conv:')) return false;
     const channel = topic.slice(5);
     const chat = assistantChatOf(channel);
-    if (chat) return chat !== FIRST_CHAT && !state.assistant.chats.some((c) => c.id === chat);
+    if (chat) {
+      // Moved into Chats (`yourMacInChats`): there while its plain chat is; Ask your Mac always is.
+      const to = macChatTarget(state, channel);
+      if (to) return to === 'new' && chat !== FIRST_CHAT;
+      return chat !== FIRST_CHAT && !state.assistant.chats.some((c) => c.id === chat);
+    }
     if (!channel.startsWith('ws:')) return false;
     const id = channel.slice(3);
     const own = state.projects.flatMap((p) => p.workspaces).find((w) => w.id === id);

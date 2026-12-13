@@ -1,7 +1,8 @@
 /**
  * The leaderboard in the Usage tab (BLG-904): you and your friends, side by side, on three numbers
  * a day: the characters you wrote to your agents, the pull requests merged, and the time your
- * agents worked (tests and waits included: it's the run's whole time). Friends' Macs swap these
+ * agents worked (tests and waits included: it's the run's whole time). Beside them, the tokens your
+ * agents spent a day: a race of its own, not points (BLG-1257). Friends' Macs swap these
  * day sums over their link (core/leaderboard), and nothing else: no projects, no prompts, no
  * agents. Browser-safe: no imports at runtime.
  */
@@ -11,6 +12,8 @@ import { type StatsSnapshot, statDay } from './stats.js';
 export type BoardDay = readonly [chars: number, prs: number, agentMs: number];
 /** "2026-10-18" → that day (only days with something in them). */
 export type BoardDays = Readonly<Record<string, BoardDay>>;
+/** "2026-10-18" → tokens spent that day (only days with some). Kept beside the days: older Macs send none. */
+export type BoardTokens = Readonly<Record<string, number>>;
 
 /** How far back a Mac sends its days: a year and a bit, so "this year" is whole. */
 export const BOARD_DAYS = 400;
@@ -34,6 +37,8 @@ export interface BoardPerson {
   readonly me?: true;
   /** Their days; left out while nothing has come from them yet. */
   readonly days?: BoardDays;
+  /** Their tokens a day; left out when their Beluga doesn't send them (older Macs). */
+  readonly tokens?: BoardTokens;
   /** When their numbers came (epoch ms). */
   readonly at?: number;
   readonly online?: boolean;
@@ -82,6 +87,30 @@ export function boardDaysOf(stats: StatsSnapshot, now: number): BoardDays {
     if (chars || prs || ms) out[key] = [Math.round(chars), prs, Math.round(ms)];
   }
   return out;
+}
+
+/** Your tokens a day: the last BOARD_DAYS days up to `now`, summed over projects and agents. */
+export function boardTokensOf(stats: StatsSnapshot, now: number): BoardTokens {
+  const t = new Date(now);
+  const from = statDay(new Date(t.getFullYear(), t.getMonth(), t.getDate() - (BOARD_DAYS - 1)).getTime());
+  const out: Record<string, number> = {};
+  for (const key of Object.keys(stats.days).sort()) {
+    if (key < from) continue;
+    let sum = 0;
+    for (const agents of Object.values(stats.days[key]!)) for (const c of Object.values(agents)) sum += c.tokens ?? 0;
+    if (sum > 0) out[key] = Math.round(sum);
+  }
+  return out;
+}
+
+/** Someone's tokens over `range`. */
+export function boardTokenTotal(tokens: BoardTokens | undefined, range: BoardRange, now: number): number {
+  if (!tokens) return 0;
+  const from = boardStart(range, now);
+  const to = statDay(now);
+  let sum = 0;
+  for (const [key, n] of Object.entries(tokens)) if (key >= from && key <= to) sum += n;
+  return sum;
 }
 
 /** The first day key of `range` up to `now` (inclusive). */

@@ -118,6 +118,8 @@ export const WORK_ROWS: readonly MethodRow[] = [
   { name: 'ci_log', method: 'ci.log', params: ['project', 'job'], scope: project, description: 'The end of a job\'s log.' },
   { name: 'ci_rerun', method: 'ci.rerun', params: ['project', 'run', 'options'], scope: project, description: 'Run a workflow again: all of it, or only the failed jobs.' },
   { name: 'ci_cancel', method: 'ci.cancel', params: ['project', 'run'], scope: project, description: 'Stop a workflow run.' },
+  { name: 'ci_deploy', method: 'ci.deploy', params: ['project', 'sha', 'options'], scope: project, description: 'The deploy checks after a merge, for one commit sha (force: look again now).' },
+  { name: 'ci_investigate_deploy', method: 'ci.investigateDeploy', params: ['chat'], scope: chat, writes: true, description: 'Ask the agent in a worktree to find why the deploy after its merge failed.' },
   // ---- issues
   { name: 'issue_pulls', method: 'issues.pulls', params: ['project', 'options'], scope: project, description: 'A project\'s open pull requests.' },
   { name: 'issue_list', method: 'issues.list', params: ['project', 'options'], scope: project, description: 'A project\'s GitHub issues.' },

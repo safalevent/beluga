@@ -90,7 +90,8 @@ describe('chatJumpState', () => {
 describe('the search_hit action', () => {
   it('opens the hit and asks the chat to jump to its message', () => {
     const store = new Store(initialState('r'));
-    const hit = { channel: 'mac:assistant', place: 'p', who: 'k', text: 'x', at: 0, ts: 42, id: 'i7' };
+    const excerpt = (id: string, ts: number) => ({ id, ts, who: 'k', text: 'x', ranges: [] });
+    const hit = { channel: 'mac:assistant', place: 'p', ts: 50, count: 2, titleRanges: [], excerpts: [excerpt('i7', 42), excerpt('i9', 44)] };
     store.dispatch({ type: 'search', search: { query: 'x', hits: [hit], searched: 1 } });
     const openHit = vi.fn(async () => undefined);
     const patchUi = vi.fn();
@@ -99,5 +100,8 @@ describe('the search_hit action', () => {
     vi.restoreAllMocks();
     expect(openHit).toHaveBeenCalledWith(0);
     expect(patchUi).toHaveBeenCalledWith({ focus: 'chat', chatJump: { channel: 'mac:assistant', id: 'i7', ts: 42, at: 77 } });
+    // an excerpt opens the chat at its own message
+    runUiActionWith({ client: { store, api: { workbench: { openHit } } }, patchUi, menuCtx: () => ({ client: { store, api: {} } }) } as unknown as UiActionContext, { type: 'search_hit', index: 0, excerpt: 1 });
+    expect(patchUi).toHaveBeenLastCalledWith({ focus: 'chat', chatJump: { channel: 'mac:assistant', id: 'i9', ts: 44, at: expect.any(Number) } });
   });
 });

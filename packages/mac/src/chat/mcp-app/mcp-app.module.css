@@ -19,6 +19,25 @@
   transition: height 160ms ease;
 }
 
+/* An app without its frame (see live-apps.ts): as tall as it was drawn last, or a line. */
+.placeholder {
+  box-sizing: border-box;
+  min-height: 36px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 4px 6px 4px 12px;
+  font-size: 12px;
+  color: var(--text-muted, inherit);
+}
+
+.name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .note {
   margin: 6px 0;
   font-size: 12px;
@@ -46,6 +65,11 @@
 .exit {
   align-self: flex-end;
   margin: 8px 10px;
+}
+
+.exit,
+.show {
+  flex: none;
   padding: 4px 10px;
   font: inherit;
   font-size: 12px;

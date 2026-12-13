@@ -107,6 +107,14 @@ describe('words for a plan', () => {
     }
   });
 
+  it('a done plan with its PR open waits on GitHub, not on you; with nothing opened yet, Ship is yours', () => {
+    const next = { kind: 'ship', branch: 'beluga/plan' } as const;
+    const done = (along: Plan['along']): Plan => plan({ status: 'done', body, draft: undefined, along });
+    const open = { number: 7, url: 'u', state: 'OPEN', title: 't', draft: false } as never;
+    expect(planStatus({ plan: done({ app: { pr: open } } as never), next })).toEqual({ label: 'PR open', tone: 'info' });
+    expect(planStatus({ plan: done(undefined), next })).toEqual({ label: 'Ready to ship', tone: 'accent' });
+  });
+
   it('a project’s plans: running, then drafts, then done and closed', () => {
     const list = plansOf({ enabled: true, style: '', plans: [plan({ id: 'd', status: 'done', updatedAt: 9 }), plan({ id: 'r', status: 'draft', updatedAt: 5 }), plan({ id: 'a', status: 'active', updatedAt: 1 }), plan({ id: 'c', status: 'active', closedAt: 4, updatedAt: 4 }), plan({ id: 'o', defaultProject: 'other', draft: undefined })] }, 'x');
     expect(list.map((p) => p.id)).toEqual(['a', 'r', 'd', 'c']);

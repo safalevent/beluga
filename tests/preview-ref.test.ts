@@ -50,6 +50,13 @@ describe('a build that failed, in plain words', () => {
     expect(buildProblem([at('Could not resolve "clsx"')], 'src/Card.tsx', false).kind).toBe('not-installed');
   });
 
+  it('says a sub-package isn’t installed when its own package.json lists what can’t be found', () => {
+    // An Expo app inside a monorepo: the root has node_modules, the app's own install hasn't run.
+    const declared = (pkg: string) => pkg === 'expo-router';
+    expect(buildProblem([at('Could not resolve "expo-router"')], 'packages/companion/app/x.tsx', true, declared).kind).toBe('not-installed');
+    expect(buildProblem([at('Could not resolve "clsx"')], 'packages/companion/app/x.tsx', true, declared).kind).toBe('missing-package');
+  });
+
   it('names a missing package, a missing file, or the line that doesn’t read', () => {
     const pkg = buildProblem([at('Could not resolve "@radix-ui/react-dialog/dist/index"')], 'src/Card.tsx', true);
     expect(pkg.title).toBe('Card.tsx uses @radix-ui/react-dialog, which isn’t installed');

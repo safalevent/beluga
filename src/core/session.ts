@@ -2,13 +2,15 @@ import { namingFor } from '../shared/naming.js';
 import { configureHeavyWork } from '../workspaces/heavy-work.js';
 import { actingVia, asActingAgent } from './acting-agent.js';
 import { takeYourHand } from './by-hand.js';
+import { type TaskRunMark, taskRunText } from '../shared/task-run-notice.js';
+import { ROOM_CHANNEL } from './gateway/model.js';
 import { closePreviews } from '../preview/off.js';
 import { experimentOn } from '../shared/experiments.js';
 import { createHash, randomUUID } from 'node:crypto';
 import { isTermBusy } from '../shared/terminal-keys.js';
 import { agentLabel } from '../shared/agent-label.js';
 import { KNOWN_RUNTIMES } from '../shared/agent-runtimes.js';
-import { ASSISTANT_TITLE, isAssistant, THIS_COMPUTER } from '../shared/assistant.js';
+import { ASSISTANT_TITLE, isAssistant, macChatTarget, THIS_COMPUTER } from '../shared/assistant.js';
 import { assistantOf } from './assistant/registry.js';
 import os from 'node:os';
 import path from 'node:path';
@@ -37,7 +39,7 @@ import { sharedAskTarget } from './shared-guest.js';
 import { type ShareService, parseShareSpec } from './shares.js';
 import { existsSync } from 'node:fs';
 import { gitBashToWindows } from '../shared/os-path.js';
-import { type Attention, type Location, type MyShare, type Prefs, type Store, peerName } from './store.js';
+import { type Attention, type Location, type LogItem, type MyShare, type Prefs, type Store, peerName } from './store.js';
 import { resetDraftMode } from './draft-mode.js';
 import { WorkspaceController } from './workspace-controller.js';
 import { QuestionBroker } from './questions.js';
@@ -136,6 +138,8 @@ export interface SessionOptions {
   readonly open?: (target: string) => void;
   /** Open a web page on the screen in use (its `openExternal` capability), else with the system: an MCP sign-in's page. */
   readonly openPage?: (url: string) => Promise<void>;
+  /** Draw a live preview off screen in the Mac window (its `drawPreview` capability), so your agent checks it first (preview/check.ts). */
+  readonly drawPreview?: (frame: import('../preview/check.js').DrawRequest) => Promise<unknown>;
   /** Keep Claude Code current in the background (the Mac app's daemon; never in tests or the demo). */
   readonly updateAgent?: () => Promise<boolean>;
   /** Injected in tests: pull request lookups and the GitHub CLI check. */
@@ -176,6 +180,8 @@ export interface RoomControl {
 type AgentWaiter = { peer: string; resolve: (text: string) => void; reject: (e: Error) => void; timer: NodeJS.Timeout; mirror?: string };
 
 const USAGE_REFRESH_MS = 10 * 60_000;
+/** A drop this soon after the last connection line (nothing said since) says itself on that line. */
+const CONNECTION_FOLD_MS = 30 * 60_000;
 /** Reading usage starts a whole Claude Code: never two at once, at most once a minute (BLG-620). */
 const USAGE_MIN_GAP_MS = 60_000;
 /** While saving power (BLG-621): at most every half hour. */
@@ -230,6 +236,8 @@ export class Session {
   private powerSaver?: PowerSaver;
   /** The room welcomed you at least once (a later outage is "lost", not "can’t reach yet"). */
   private everConnected = false;
+  /** The room chat's last connection line, when nothing was said after it: a quick next drop or return says itself there (see wire). */
+  private connectionLine?: { readonly id: string; readonly at: number; readonly folded: boolean };
   readonly questions: QuestionBroker;
   readonly sharing: WorkspaceSharing;
   readonly people: People;
@@ -507,8 +515,16 @@ export class Session {
    * conversation's Claude couldn't go (why is said in a toast), so the box can keep it. `id`: the
    * same for every Retry of one message, so it's said in the chat and asked of Claude once.
    */
-  submit(raw: string, { channel = 'room', urgent = false, id, terminal = false }: { channel?: string; urgent?: boolean; id?: string; terminal?: boolean } = {}): boolean {
+  submit(raw: string, { channel: to = 'room', urgent = false, id, terminal = false }: { channel?: string; urgent?: boolean; id?: string; terminal?: boolean } = {}): boolean {
     const state = this.store.getState();
+    // Your Mac's chats are in Chats (the `yourMacInChats` proposal): a moved one's channel is its plain chat; any other starts one.
+    const moved = macChatTarget(state, to);
+    if (moved === 'new') {
+      if (!this.workspaces) return false;
+      void this.workspaces.startChat('chats', raw);
+      return true;
+    }
+    const channel = moved ?? to;
     // "/run @bob <command>": the command exactly as typed (spacing and quotes kept).
     const peerRun = /^\/run\s+@([\w.-]+)\s+([\s\S]+)$/.exec(raw.trim());
     if (peerRun) {
@@ -761,6 +777,20 @@ export class Session {
     if (!shared && (echo || shown)) void this.workspaces?.snapshotPrompt(channel, requestId, { running });
     if (echo && !shown) this.sendChat(typeof echo === 'string' ? echo : prompt, false, channel, requestId, urgent && running, !urgent && running);
     return this.requestAgent(shared ? shared.owner : this.selfId, prompt, false, channel, urgent, undefined, requestId, undefined, actingVia(), shared ? undefined : chain);
+  }
+
+  /**
+   * Beluga tells your agent in `channel` that a task it started ended its run or asks something
+   * (BLG-1258): a notice line in the chat, Beluga's and never yours, then a turn whose prompt says
+   * Beluga sent it. Returns the request's id (undefined when the chat isn't yours to ask in).
+   */
+  noticeToOwnClaude(prompt: string, channel: string, mark: TaskRunMark): string | undefined {
+    if (this.sharing.sharedFor(channel)) return undefined;
+    if (channel.startsWith('ws:')) this.workspaces?.ensureLoaded(channel.slice(3));
+    const requestId = randomUUID();
+    this.store.dispatch({ type: 'system', id: `task-run-${requestId}`, ts: Date.now(), channel, text: taskRunText(mark), taskRun: mark });
+    this.host.markFromBeluga(requestId);
+    return this.requestAgent(this.selfId, prompt, false, channel, false, undefined, requestId);
   }
 
   /**
@@ -1344,13 +1374,32 @@ export class Session {
     return true;
   }
 
+  /**
+   * A connection line in the room chat. A flapping link (down, back, down again) doesn't stack up a
+   * pair of lines each time: while the last line there is the previous connection line, and it is
+   * recent, the new one takes its place. The first drop and its return still keep a line each.
+   */
+  private connectionSays(text: string, level: 'info' | 'warn'): void {
+    const now = Date.now();
+    const last = this.connectionLine;
+    const log = this.store.getState().log;
+    let lastInRoom: LogItem | undefined;
+    for (let i = log.length - 1; i >= 0 && !lastInRoom; i--) if (log[i]!.channel === ROOM_CHANNEL) lastInRoom = log[i];
+    const quiet = last !== undefined && lastInRoom?.id === last.id && now - last.at < CONNECTION_FOLD_MS;
+    // A drop takes over the "Back online" before it; a return takes over only a drop that did so.
+    const fold = quiet && (level === 'warn' ? lastInRoom?.type === 'system' && lastInRoom.text === 'Back online' : last.folded);
+    const id = fold ? last.id : randomUUID();
+    this.store.dispatch({ type: 'system', text, level, id, ts: now });
+    this.connectionLine = { id, at: now, folded: fold };
+  }
+
   private wire(): void {
     const { client, store } = this.opts;
     client.on('status', (status) => {
       store.dispatch({ type: 'status', status });
       if (status !== 'connected' || !store.getState().connection) return;
       store.dispatch({ type: 'connection' });
-      this.system('Back online');
+      this.connectionSays('Back online', 'info');
     });
     // Failed dials update one status (see ConnectionTrouble); the chat gets one line per outage.
     // The same goes for what the room says when it turns you away (a version mismatch, "already
@@ -1359,7 +1408,7 @@ export class Session {
       const before = store.getState().connection;
       store.dispatch({ type: 'connection', connection: { state: 'reconnecting', attempt, retryAt, reason, since: before?.since ?? Date.now() } });
       if (before) return;
-      this.system(said ? `${reason}. Retrying in the background` : this.everConnected ? 'Lost connection to the room. Retrying in the background' : 'Can’t reach the room yet. Retrying in the background', 'warn');
+      this.connectionSays(said ? `${reason}. Retrying in the background` : this.everConnected ? 'Lost connection to the room. Retrying in the background' : 'Can’t reach the room yet. Retrying in the background', 'warn');
     });
     client.on('welcome', (self, room) => {
       this.everConnected = true;

@@ -132,7 +132,7 @@ pub fn build<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
             &item(
                 app,
                 "palette",
-                "Everything You Can Do…",
+                "Find or Do Anything…",
                 Some("CmdOrCtrl+K"),
             )?,
             &PredefinedMenuItem::separator(app)?,

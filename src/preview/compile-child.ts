@@ -45,24 +45,37 @@ async function need(root, name, from) {
   if (mod) return mod;
   throw new Error('Tailwind couldn’t start for the preview: ' + name + ' didn’t load (' + (error?.message ?? String(error)) + ')');
 }
+// A package's folder: from its package.json, or (when its exports hide that) up from its main file.
 const dirOf = (root, pkg) => {
-  try { return path.dirname(createRequire(path.join(root, 'package.json')).resolve(pkg + '/package.json')); } catch { return undefined; }
+  const req = createRequire(path.join(root, 'package.json'));
+  try { return path.dirname(req.resolve(pkg + '/package.json')); } catch { /* hidden by its exports */ }
+  try {
+    for (let dir = path.dirname(req.resolve(pkg)); dir !== path.dirname(dir); dir = path.dirname(dir)) {
+      const file = path.join(dir, 'package.json');
+      if (existsSync(file) && JSON.parse(readFileSync(file, 'utf8')).name === pkg) return dir;
+    }
+  } catch { /* not installed */ }
+  return undefined;
 };
 
-async function tailwind(root, file, major) {
+// app: the component's app folder (a monorepo's web/): Tailwind is found there first, and scans
+// from there when the stylesheet doesn't say, as the app's own build does (its working folder).
+async function tailwind(root, file, major, app) {
   const css = readFileSync(file, 'utf8');
+  const home = app || root;
   if (major >= 4) {
-    const via = dirOf(root, '@tailwindcss/vite') ?? dirOf(root, '@tailwindcss/postcss');
-    const node = await need(root, '@tailwindcss/node', via);
-    const oxide = await need(root, '@tailwindcss/oxide', via);
-    const compiler = await node.compile(css, { base: path.dirname(file), from: file, onDependency: () => undefined });
-    const start = compiler.root === 'none' ? [] : compiler.root === null ? [{ base: root, pattern: '**/*', negated: false }] : [{ ...compiler.root, negated: false }];
+    const via = dirOf(home, '@tailwindcss/vite') ?? dirOf(home, '@tailwindcss/postcss') ?? dirOf(root, '@tailwindcss/vite') ?? dirOf(root, '@tailwindcss/postcss');
+    const node = await need(home, '@tailwindcss/node', via);
+    const oxide = await need(home, '@tailwindcss/oxide', via);
+    // URLs in stylesheets it inlines (a package's fonts) are rewritten to stay right from this file.
+    const compiler = await node.compile(css, { base: path.dirname(file), from: file, shouldRewriteUrls: true, onDependency: () => undefined });
+    const start = compiler.root === 'none' ? [] : compiler.root === null ? [{ base: home, pattern: '**/*', negated: false }] : [{ ...compiler.root, negated: false }];
     const scanner = new oxide.Scanner({ sources: [...start, ...compiler.sources] });
     return compiler.build(scanner.scan());
   }
-  const postcss = await need(root, 'postcss');
-  const tw = await need(root, 'tailwindcss');
-  const config = ['tailwind.config.ts', 'tailwind.config.js', 'tailwind.config.cjs', 'tailwind.config.mjs'].map((n) => path.join(root, n)).find((p) => existsSync(p));
+  const postcss = await need(home, 'postcss', root);
+  const tw = await need(home, 'tailwindcss', root);
+  const config = ['tailwind.config.ts', 'tailwind.config.js', 'tailwind.config.cjs', 'tailwind.config.mjs'].flatMap((n) => [path.join(home, n), path.join(root, n)]).find((p) => existsSync(p));
   const run = postcss.default ?? postcss;
   const plugin = tw.default ?? tw;
   return (await run([plugin(config ? { config } : {})]).process(css, { from: file })).css;
@@ -118,7 +131,7 @@ process.on('message', async (msg) => {
   let answer;
   try {
     if (msg.kind === 'tailwind') {
-      const out = await tailwind(msg.root, msg.file, msg.major);
+      const out = await tailwind(msg.root, msg.file, msg.major, msg.app);
       answer = out === undefined ? { skip: true } : { contents: out, loader: 'css' };
     } else if (msg.kind === 'vue') answer = await vue(msg.root, msg.file);
     else if (msg.kind === 'svelte') answer = await svelte(msg.root, msg.file, msg.major);

@@ -25,8 +25,8 @@ const AUTONOMY_ICON: Record<Autonomy, IconName> = { step: 'hand', gated: 'flag',
  * A new plan: what it's for (Claude plans from it, reading the code), how far it runs on its own
  * (Autopilot can go all the way: Full Autopilot, BLG-981), and who plans, builds and checks it, as
  * one sentence (BLG-982; your default agent for all three unless you pick others). Opened from a
- * project it's for that project (no picker). With no project, each task says where it runs; for a new
- * project (BLG-37), Beluga makes a folder.
+ * project, that project is picked first; the picker always shows, so No project or a new one is a
+ * pick away. With no project, each task says where it runs; for a new project (BLG-37), Beluga makes a folder.
  */
 export function NewPlanSheet(props: { projectId?: string; close: () => void }) {
   // Opened while Beluga is still finding your projects: wait for them, so the form starts from the ones you have.
@@ -42,8 +42,8 @@ function NewPlanForm({ projectId, close }: { projectId?: string; close: () => vo
   const projects = useMemo(() => all.filter((p) => p.root && !p.error), [all]);
   const { api, act } = usePlanActions();
   const [goal, setGoal] = useState('');
+  // The project it was opened from first; with no projects yet, the plan is for a new one.
   const known = projectId !== undefined && projects.some((p) => p.id === projectId);
-  // With no projects yet, the plan is for a new one.
   const [project, setProject] = useState((known ? projectId : projects.some((p) => p.id === prefs.project) ? prefs.project : projects[0]?.id) ?? NEW_PROJECT);
   const real = project !== NO_PROJECT && project !== NEW_PROJECT;
   const [autonomy, setAutonomy] = useState<Autonomy>(DEFAULT_AUTONOMY);
@@ -79,12 +79,10 @@ function NewPlanForm({ projectId, close }: { projectId?: string; close: () => vo
         </label>
         <GoalBox value={goal} onChange={setGoal} />
         <div className={p.newPlanHint}>What it’s for and what done looks like. {chordLabel('Cmd+Enter')} starts planning.</div>
-        {known ? null : (
-          <div className={p.newPlanRow}>
-            <span className={p.newPlanLabel}>Project</span>
-            <Popup label="Project" value={project} options={projectChoices(projects)} onChange={setProject} />
-          </div>
-        )}
+        <div className={p.newPlanRow}>
+          <span className={p.newPlanLabel}>Project</span>
+          <Popup label="Project" value={project} options={projectChoices(projects)} onChange={setProject} />
+        </div>
         {HINTS[project] ? <div className={p.newPlanHint}>{HINTS[project]}</div> : null}
         {/* Where it runs (BLG-786): the plan and its worktrees. Only with a computer paired. */}
         <RunsOnRow {...(real ? { project } : {})} className={p.newPlanRow} labelClassName={p.newPlanLabel} />

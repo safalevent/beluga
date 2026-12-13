@@ -38,7 +38,7 @@ export function PlanPage({ id, task }: { id: string; task?: string }) {
   const beside = useCallback(
     (stage: ReactElement) => (
       <ChatSplit open={open} chatWidth={layout.chatWidth} stage={stage}>
-        {home ? <PlanChat channel={home} draft={draft} drafting={drafting} project={filedUnder(plan!)} onClose={() => show(false)} /> : null}
+        {home ? <PlanChat channel={home} planId={id} draft={draft} drafting={drafting} project={filedUnder(plan!)} onClose={() => show(false)} /> : null}
       </ChatSplit>
     ),
     [open, layout.chatWidth, home, draft, drafting, plan, show],

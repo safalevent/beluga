@@ -278,7 +278,8 @@ function github(session: Session, store: Store): SentinelGitHub {
   const gh: SentinelGitHub = {
     openPr: async (workspaceId, opts) => {
       if (!bench) return 'pull requests need the Beluga app';
-      const out = await bench.quickPr(workspaceId, opts.draft ? { draft: true } : {});
+      // Instant: the sentinel needs the PR's number now, not after an agent's turn.
+      const out = await bench.quickPr(workspaceId, { instant: true, ...(opts.draft ? { draft: true } : {}) });
       const pr = store.getState().prs[workspaceId];
       if (!out.ok || !pr) return out.message || 'GitHub didn’t open the pull request';
       return { number: pr.number, url: pr.url };

@@ -132,6 +132,40 @@ function regenUnder(dir: string, folder: string, also?: (name: string) => RegenR
   return found;
 }
 
+/** Git checkouts inside a kept folder, the folder itself included (relative, ending in "/"); never inside one, a link or node_modules. */
+function checkoutsIn(dir: string, folder: string): string[] {
+  const found: string[] = [];
+  const walk = (rel: string, depth: number): void => {
+    if (depth > NESTED_DEPTH) return;
+    if (existsSync(path.join(dir, rel, '.git'))) return void found.push(rel);
+    let entries: Dirent[];
+    try {
+      entries = readdirSync(path.join(dir, rel), { withFileTypes: true });
+    } catch {
+      return;
+    }
+    for (const e of entries) if (e.isDirectory() && e.name !== 'node_modules') walk(`${rel}${e.name}/`, depth + 1);
+  };
+  walk(folder, 0);
+  return found;
+}
+
+/**
+ * What's made again inside other checkouts the archive keeps (a Claude Code sub-agent's worktree
+ * in `.claude/worktrees`, one in `.worktrees`, a repo of yours): each one's own plan, so its
+ * node_modules and builds go and its uncommitted work stays. One git can't read is kept whole.
+ */
+async function dropsInCheckouts(dir: string, kept: readonly string[], since?: number): Promise<ArchivePlan['drop']> {
+  const checkouts = kept.filter((rel) => rel.endsWith('/')).flatMap((rel) => checkoutsIn(dir, rel));
+  const plans = await Promise.all(
+    checkouts.map(async (rel) => {
+      const plan = await planArchive(path.join(dir, rel), since ? { since } : {}).catch(() => undefined);
+      return (plan?.drop ?? []).map((d) => ({ ...d, path: `${rel}${d.path}` }));
+    }),
+  );
+  return plans.flat();
+}
+
 /** A folder as the fewest paths that leave out these folders inside it. */
 function without(dir: string, folder: string, out: ReadonlySet<string>): string[] {
   if (![...out].some((o) => o.startsWith(folder))) return [folder];
@@ -195,15 +229,19 @@ export async function planArchive(dir: string, opts: { readonly archiving?: bool
   const sentGoes = opts.archiving === true;
   const inside = [...ignoredFolders].flatMap((folder) => regenUnder(dir, folder, sentGoes && isOwn(folder) ? testResults : undefined)).filter((d) => !(sentGoes && (d.rel.startsWith(SENT) || SENT.startsWith(d.rel))));
   const drop = [...candidates.filter((c) => theirs.has(c.rel)), ...inside];
-  const nestedDrops = new Set(inside.map((d) => d.rel));
-  const listed = kept.flatMap((rel) => (ignoredFolders.has(rel) ? without(dir, rel, nestedDrops) : [rel]));
+  // Archiving only: freeing space must not pull node_modules out from under an agent working in its checkout.
+  const inCheckouts = sentGoes ? await dropsInCheckouts(dir, kept, opts.since) : [];
+  const nestedDrops = new Set([...inside.map((d) => d.rel), ...inCheckouts.map((d) => d.path)]);
+  const listed = kept.flatMap((rel) => (rel.endsWith('/') ? without(dir, rel, nestedDrops) : [rel]));
   // Copies of what you sent Claude (the originals are yours elsewhere): they go with the worktree.
   const sent = opts.archiving === true && sentIn(dir, listed);
   const keep = sent ? listed.flatMap((rel) => (rel.startsWith(SENT) ? [] : SENT.startsWith(rel) ? without(dir, rel, new Set([SENT])) : [rel])) : listed;
   if (sent) drop.push({ rel: SENT, rule: SENT_RULE });
   const size = (at: string): Promise<number | undefined> => (opts.since ? ownSize(at, opts.since) : folderSize(at));
   const sized = await Promise.all(drop.map(async (d) => ({ path: d.rel, rule: d.rule, bytes: (await size(path.join(dir, d.rel))) ?? 0 })));
-  return { drop: sized, keep, dropBytes: sized.reduce((n, d) => n + d.bytes, 0), remake: remakeSteps(sized.map((d) => d.rule)) };
+  // Their remake steps run in those checkouts, not here: not listed as this worktree's.
+  const all = [...sized, ...inCheckouts];
+  return { drop: all, keep, dropBytes: all.reduce((n, d) => n + d.bytes, 0), remake: remakeSteps(sized.map((d) => d.rule)) };
 }
 
 /** One folder, however it's written (Windows: either slash, any letter case). */

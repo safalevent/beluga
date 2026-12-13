@@ -116,7 +116,7 @@ describe('topBarModel', () => {
 });
 
 describe('searchModel', () => {
-  const hit = (over: Partial<SearchHit> = {}): SearchHit => ({ channel: 'ws:w1', place: 'app › fix-auth', who: 'kayra', text: 'the login token expires early', at: 10, ts: 1_700_000_000_000, ...over });
+  const hit = (over: Partial<SearchHit> = {}): SearchHit => ({ channel: 'ws:w1', place: 'app › fix-auth', ts: 1_700_000_000_000, count: 1, titleRanges: [], excerpts: [{ who: 'kayra', ts: 1, text: 'the login token expires early', ranges: [[10, 15]] }], ...over });
 
   it('explains how to search when the query is empty (or blank)', () => {
     const s = reduce(initialState('r'), { type: 'search', search: { query: '   ' } });
@@ -129,18 +129,18 @@ describe('searchModel', () => {
   it('says nothing was found', () => {
     const s = reduce(initialState('r'), { type: 'search', search: { query: 'zzz', hits: [], searched: 1 } });
     const lines = text(searchModel(s, 80).lines);
-    expect(lines[0]).toBe('0 results for "zzz" in 1 conversation');
+    expect(lines[0]).toBe('0 chats for "zzz" in 1 conversation');
     expect(lines).toContain('Nothing found. Try fewer or different words.');
     expect(searchModel(s, 80).zones).toEqual([]);
   });
 
   it('draws two rows per hit with zones for both, marks the cursor and archived places', () => {
-    const hits = [hit(), hit({ place: 'old-chat', archived: true, who: '' })];
+    const hits = [hit(), hit({ place: 'old-chat', archived: true, title: 'old-chat', titleRanges: [[0, 3]], count: 0, excerpts: [] })];
     const s = reduce(reduce(initialState('r'), { type: 'search', search: { query: 'token', hits, searched: 5 } }), { type: 'search_cursor', cursor: 1 });
     const m = searchModel(s, 80);
     const lines = text(m.lines);
-    expect(lines[0]).toBe('2 results for "token" in 5 conversations');
-    expect(lines[2]).toMatch(/^ {2}app › fix-auth {2}kayra/);
+    expect(lines[0]).toBe('2 chats for "token" in 5 conversations');
+    expect(lines[2]).toMatch(/^ {2}app › fix-auth/);
     expect(lines[3]).toContain('token');
     expect(lines[4]).toMatch(/^▸ old-chat \(archived\)/);
     expect(m.zones.map((z) => [z.y, z.action])).toEqual([
@@ -153,16 +153,15 @@ describe('searchModel', () => {
     expect(m.zones[0]!.hint).toBe('Open app › fix-auth');
     // the matched word is underlined
     expect(m.lines[3]!.find((seg) => seg.underline)?.text).toBe('token');
+    // a chat found by its name alone shows its name, marked
+    expect(m.lines[5]!.find((seg) => seg.underline)?.text).toBe('old');
     expect(searchCursorRow(s)).toBe(4);
     expect(lines[4]!.length).toBe(80);
   });
 
-  it('shows "+" when the hit list is capped and singular wording for one', () => {
-    const many = Array.from({ length: 200 }, (_, i) => hit({ place: `p${i}` }));
-    const s = reduce(initialState('r'), { type: 'search', search: { query: 'x', hits: many, searched: 300 } });
-    expect(text(searchModel(s, 60).lines)[0]).toBe('200+ results for "x" in 300 conversations');
+  it('uses singular wording for one', () => {
     const one = reduce(initialState('r'), { type: 'search', search: { query: 'x', hits: [hit()], searched: 1 } });
-    expect(text(searchModel(one, 60).lines)[0]).toBe('1 result for "x" in 1 conversation');
+    expect(text(searchModel(one, 60).lines)[0]).toBe('1 chat for "x" in 1 conversation');
   });
 });
 
@@ -514,7 +513,7 @@ describe('workMenuSpec', () => {
     const passing = reduce(base(), { type: 'pr', id: 'w1', pr: pr() });
     expect(ids(spec(passing, { kind: 'pr', id: 'w1' }))).toEqual(['pr-open', 'pr-update', 'pr-refresh', 'pr-edit-prompt', 'close']);
     const merged = reduce(base(), { type: 'pr', id: 'w1', pr: pr({ state: 'MERGED', checks: 'failing' }) });
-    expect(ids(spec(merged, { kind: 'pr', id: 'w1' }))).toEqual(['pr-open', 'pr-fix', 'pr-refresh', 'pr-edit-prompt', 'close']);
+    expect(ids(spec(merged, { kind: 'pr', id: 'w1' }))).toEqual(['pr-open', 'pr-refresh', 'pr-edit-prompt', 'close']);
   });
 
   it('pr: unknown workspace is undefined; branchless falls back', () => {

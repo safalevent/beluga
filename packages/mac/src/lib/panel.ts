@@ -2,7 +2,7 @@ import { useEffect, useSyncExternalStore } from 'react';
 import type { AppState, View } from '@beluga/core/store.js';
 
 /** What the panel needs to know about the window: what's on screen and the projects. */
-export type PanelState = Pick<AppState, 'view' | 'projects'>;
+export type PanelState = Pick<AppState, 'view' | 'projects'> & { readonly assistant?: AppState['assistant'] };
 import { findWorkspace } from '@beluga/ui/workspace-models.js';
 import type { Workspace } from '@beluga/workspaces/types.js';
 import type { SocketClient } from '@beluga/ipc/socket-client.js';
@@ -91,7 +91,14 @@ export const focusWsOf = (state: PanelState): string | undefined => filesWsOf(st
 /** Uncommitted files or commits ahead of its base. */
 export const hasChanges = (ws: Workspace | undefined): boolean => (ws?.status?.changed ?? 0) + (ws?.status?.ahead ?? 0) > 0;
 
-export const tabsOf = (state: PanelState): PanelTab[] => panelTabsFor(state.view, workspaceOf(state)?.kind, runtime.phone, state.view.kind === 'workspace' && runtime.planChat === state.view.id).filter((t) => t !== 'scratch' || getPrefs().scratchTab);
+export const tabsOf = (state: PanelState): PanelTab[] => panelTabsFor(state.view, workspaceOf(state)?.kind, runtime.phone, state.view.kind === 'workspace' && runtime.planChat === state.view.id, isAskChat(state)).filter((t) => t !== 'scratch' || getPrefs().scratchTab);
+
+/** Your Mac's chat on screen is an Ask chat (BLG-63): it has a Sources tab. */
+const isAskChat = (state: PanelState): boolean => {
+  if (state.view.kind !== 'assistant' || !state.assistant) return false;
+  const id = state.view.chat ?? state.assistant.active;
+  return Boolean(state.assistant.chats.find((c) => c.id === id)?.ask);
+};
 
 /** Whether a phone is paired, so the panel offers its Phone tab (set from the shared state as it changes). */
 export const setPhoneTab = (on: boolean): void => {

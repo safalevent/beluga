@@ -1,4 +1,4 @@
-import { memo, useMemo } from 'react';
+import { memo } from 'react';
 import type { LogItem } from '@beluga/core/store.js';
 import { mayHaveApps } from '@beluga/shared/mcp-apps.js';
 import { useApp } from '../../lib/beluga.js';
@@ -22,15 +22,17 @@ export function McpApps({ item, running }: { item: AgentItem; running: boolean }
 const AppList = memo(function AppList({ item, running }: { item: AgentItem; running: boolean }) {
   const change = `${item.status}:${item.steps.length}:${item.steps.at(-1) ?? ''}`;
   const { steps } = useAgentSteps(item.channel, item.id, running, change);
-  // "id:done id:done": the same string while no app step starts or ends, so the frames aren't drawn again.
-  const apps = (steps ?? []).filter((x) => x.hasApp).map((x) => `${x.id}:${x.status === 'running' ? 0 : 1}`).join(' ');
-  const list = useMemo(() => (apps ? apps.split(' ').map((x) => ({ id: x.slice(0, x.lastIndexOf(':')), done: x.endsWith(':1') })) : []), [apps]);
-  if (!list.length) return null;
+  const apps = (steps ?? []).filter((x) => x.hasApp);
+  if (!apps.length) return null;
   return (
     <>
-      {list.map((a) => (
-        <AppFrame key={a.id} channel={item.channel} itemId={item.id} stepId={a.id} done={a.done} />
+      {/* Only plain values: a frame isn't drawn again while its own step stays as it was. */}
+      {apps.map((x) => (
+        <AppFrame key={x.id} channel={item.channel} itemId={item.id} stepId={x.id} tool={toolName(x.tool)} done={x.status !== 'running'} waits={x.appWaits} />
       ))}
     </>
   );
 });
+
+/** The tool's own name, of Claude Code's `mcp__<server>__<tool>`. */
+const toolName = (name = ''): string => name.replace(/^mcp__.+?__/, '');

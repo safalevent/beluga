@@ -26,6 +26,7 @@ export function AssistantTabs() {
   const all = useApp((st) => st.assistant.chats, sameDeep);
   const active = useApp((st) => st.assistant.active);
   const shown = useApp((st) => (st.view.kind === 'assistant' ? st.view.chat : undefined));
+  const macInChats = useApp((st) => st.prefs.yourMacInChats);
   // A chat this window went to (a tab, a notification) is the one open everywhere.
   useEffect(() => {
     if (shown && shown !== active && all.some((c) => c.id === shown)) api.assistant.openChat(shown).catch(() => undefined);
@@ -42,7 +43,8 @@ export function AssistantTabs() {
           <ChatTab key={c.id} chat={c} open={c.id === open} only={chats.length === 1} onOpen={() => actions.run({ type: 'view', view: { kind: 'assistant', chat: c.id } })} onDelete={(title, last) => confirmDelete(title, last, () => api.assistant.deleteChat(c.id).catch(fail))} />
         ))}
       </div>
-      <IconButton size="small" icon="plus" label={`New chat with ${ASSISTANT_TITLE}`} className={s.add} onClick={() => api.assistant.newChat().catch(fail)} />
+      {/* Your chats are in Chats (the `yourMacInChats` proposal): a new one starts there, not here. */}
+      {macInChats ? null : <IconButton size="small" icon="plus" label={`New chat with ${ASSISTANT_TITLE}`} className={s.add} onClick={() => api.assistant.newChat().catch(fail)} />}
     </div>
   );
 }

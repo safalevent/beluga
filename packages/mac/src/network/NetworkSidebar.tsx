@@ -281,27 +281,50 @@ function OfferRow({ o }: { o: FriendOfferView }) {
   const { client } = useBeluga();
   const inRoom = useApp((st) => st.peers.some((p) => p.peerId === o.peerId));
   const words = offerWords(o, inRoom);
-  return (
+  // Accept can take a while (pairing looks for their Mac): show it working, and why it failed.
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string>();
+  const answer = async (accept: boolean): Promise<void> => {
+    if (busy) return;
+    setBusy(true);
+    setError(undefined);
+    const done = await answerOffer(client, o.peerId, o.name, accept);
+    setBusy(false);
+    if (!done.ok) setError(done.text);
+  };
+  const row = (
     <ActionsContext
       items={() => [
-        { label: 'Accept', icon: 'check', onSelect: () => void answerOffer(client, o.peerId, o.name, true) },
-        { label: 'Not Now', icon: 'x', separate: true, onSelect: () => void answerOffer(client, o.peerId, o.name, false) },
+        { label: 'Accept', icon: 'check', disabled: busy, onSelect: () => void answer(true) },
+        { label: 'Not Now', icon: 'x', separate: true, disabled: busy, onSelect: () => void answer(false) },
       ]}
     >
       <Row
         data-offer-row={o.peerId}
+        aria-busy={busy}
         icon={<Avatar name={o.name} id={o.peerId} size={18} />}
         aria-label={words.label}
         label={<span className={s.whoName}>{o.name} wants to add you</span>}
-        detail={words.detail}
-        onClick={() => void answerOffer(client, o.peerId, o.name, true)}
+        detail={busy ? `Connecting to ${o.name}’s Beluga…` : (error ?? words.detail)}
+        onClick={() => void answer(true)}
         trailing={
-          <Button size="small" variant="primary" onClick={(e) => (e.stopPropagation(), void answerOffer(client, o.peerId, o.name, true))}>
-            Accept
+          <Button size="small" variant="primary" disabled={busy} onClick={(e) => (e.stopPropagation(), void answer(true))}>
+            {busy ? 'Accepting…' : 'Accept'}
           </Button>
         }
       />
     </ActionsContext>
+  );
+  return error ? (
+    <>
+      {row}
+      <div className={cx(s.acceptError, s.offerError)} role="alert" data-offer-error={o.peerId}>
+        <Icon name="alert" size={12} />
+        <span>{error}</span>
+      </div>
+    </>
+  ) : (
+    row
   );
 }
 

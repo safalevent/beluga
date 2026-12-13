@@ -58,7 +58,7 @@ async function person(name: string, room: Person[]): Promise<Person> {
       const to = room.find((p) => p.peerId === o.to);
       if (!to) return false;
       const parsed = Body.parse(body);
-      if (parsed.kind === 'friend_offer') receiveFriendOffer(to.session as unknown as Parameters<typeof receiveFriendOffer>[0], me.peerId, parsed);
+      if (parsed.kind === 'friend_offer') receiveFriendOffer(to.session as unknown as Parameters<typeof receiveFriendOffer>[0], me.peerId, parsed, to.service.mesh);
       return true;
     },
   } as unknown as Session;
@@ -123,7 +123,9 @@ describe('friends from your room', () => {
     expect(bea.store.getState().network.offers).toHaveLength(1);
     await call(bea.session, 'network.friends.answerOffer', kay.peerId, false);
     expect(bea.store.getState().network.offers).toBeUndefined();
-    await expect(call(bea.session, 'network.friends.answerOffer', kay.peerId, true)).rejects.toThrow(/gone/);
+    // Accept on one that's gone still means yes: bea's own request goes to kay (BLG-1290).
+    expect(await call(bea.session, 'network.friends.answerOffer', kay.peerId, true)).toMatchObject({ kind: 'asked_back', peerId: kay.peerId, name: 'kay' });
+    expect(bea.sent.at(-1)).toMatchObject({ to: kay.peerId, body: { kind: 'friend_offer' } });
 
     await expect(call(kay.session, 'network.friends.addFromRoom', gus.peerId)).rejects.toThrow(/project link/);
     await expect(call(kay.session, 'network.friends.addFromRoom', kay.peerId)).rejects.toThrow(/That’s you/);
@@ -149,6 +151,53 @@ describe('friends from your room', () => {
     // ata can still use kay's own one.
     await call(ata.session, 'network.friends.answerOffer', kay.peerId, true);
     await settle(() => kay.store.getState().network.friends.some((f) => f.peerId === ata.peerId));
+  }, 60_000);
+
+  const friendsBoth = (a: Person, b: Person): boolean => a.store.getState().network.friends.some((f) => f.peerId === b.peerId) && b.store.getState().network.friends.some((f) => f.peerId === a.peerId);
+
+  it('Accept on a request whose invitation nobody waits for any more asks back, and the friendship finishes on both sides (BLG-1290)', async () => {
+    const room: Person[] = [];
+    const kay = await person('kay', room);
+    const ata = await person('ata', room);
+    seat(room);
+
+    await call(kay.session, 'network.friends.addFromRoom', ata.peerId);
+    // kay's Mac stops waiting for it (it restarted, or the request came from an earlier Beluga of kay's).
+    await settle(() => kay.store.getState().network.invitations.some((i) => i.for === ata.peerId));
+    const invite = kay.store.getState().network.invitations.find((i) => i.for === ata.peerId)!;
+    await kay.service.mesh.cancelInvite(invite.id);
+    expect(ata.store.getState().network.offers).toEqual([expect.objectContaining({ peerId: kay.peerId, dir: 'in' })]);
+
+    // Before: Nobody is waiting for that invitation, and the request stayed. Now ata's own request
+    // goes to kay, whose Mac asked ata already, so it takes it without a click.
+    expect(await call(ata.session, 'network.friends.answerOffer', kay.peerId, true)).toMatchObject({ kind: 'asked_back', peerId: kay.peerId, name: 'kay' });
+    expect(ata.store.getState().network.offers?.some((o) => o.dir === 'in')).toBeFalsy();
+    await settle(() => friendsBoth(kay, ata));
+    await settle(() => !kay.store.getState().network.offers && !ata.store.getState().network.offers);
+    expect(kay.notices.some((n) => n.kind === 'needsYou' && n.title?.includes('ata wants to add you'))).toBe(false);
+  }, 60_000);
+
+  it('a request in doesn’t block asking them yourself: asking back finishes it at once', async () => {
+    const room: Person[] = [];
+    const kay = await person('kay', room);
+    const ata = await person('ata', room);
+    seat(room);
+
+    await call(kay.session, 'network.friends.addFromRoom', ata.peerId);
+    expect(await call(ata.session, 'network.friends.addFromRoom', kay.peerId)).toEqual({ name: 'kay' });
+    await settle(() => friendsBoth(kay, ata));
+  }, 60_000);
+
+  it('a request from someone you never asked is shown, not taken by itself', async () => {
+    const room: Person[] = [];
+    const kay = await person('kay', room);
+    const ata = await person('ata', room);
+    seat(room);
+
+    await call(kay.session, 'network.friends.addFromRoom', ata.peerId);
+    expect(ata.store.getState().network.offers).toEqual([expect.objectContaining({ peerId: kay.peerId, dir: 'in' })]);
+    expect(kay.store.getState().network.friends).toEqual([]);
+    expect(ata.store.getState().network.friends).toEqual([]);
   }, 60_000);
 });
 

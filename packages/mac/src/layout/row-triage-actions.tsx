@@ -5,6 +5,8 @@ import { laterUntil, triageFacts } from '@beluga/core/triage/facts.js';
 import { type ChatCategory, categoryOf, settleRefusal, triageKey } from '@beluga/core/triage/model.js';
 import { remindLabel, remindPresets } from '@beluga/shared/remind.js';
 import { Sheet } from '../dialogs/native/parts.js';
+import { customMoment, customTime, momentAt } from '../chat/schedule-model.js';
+import { CustomTimeFields } from '../components/CustomTime.js';
 import { ActionsDropdown, type ActionItem } from '../components/SpecMenu.js';
 import { Button, IconButton } from '../components/ui.js';
 import { useActions } from '../lib/actions.js';
@@ -73,14 +75,14 @@ export function RowTriageTools({ e }: { e: CategoryEntry }) {
   );
 }
 
-/** Custom…: a date and a time, from any menu that offers it. */
+/** Custom…: at a date and time, or in an amount of time (an hour from when it opens, until you change it), from any menu that offers it. */
 export function SnoozeCustomSheet() {
   // What the time you pick is for: one chat's reminder, or the picked chats'.
   const [pick, setPick] = useState<(until: number) => void>();
-  const [value, setValue] = useState('');
+  const [time, setTime] = useState(() => customTime(Date.now()));
   useEffect(() => {
     const show = (e: Event): void => {
-      setValue('');
+      setTime(customTime(Date.now()));
       const detail = (e as CustomEvent<LaterPick>).detail;
       setPick(() => detail);
     };
@@ -88,34 +90,38 @@ export function SnoozeCustomSheet() {
     return () => document.removeEventListener(CUSTOM_SNOOZE, show);
   }, []);
   if (!pick) return null;
-  const until = value ? new Date(value).getTime() : 0;
-  const ok = until > Date.now();
+  const until = (): number | undefined => {
+    const moment = customMoment(time);
+    return moment && momentAt(moment, Date.now());
+  };
   const confirm = (): void => {
-    if (!ok) return;
-    pick(until);
+    const at = until();
+    // Gone by since the sheet last drew: it draws again, and says so.
+    if (at === undefined) return setTime({ ...time });
+    pick(at);
     setPick(undefined);
   };
   return (
     <Sheet
-      title="Remind me at"
+      title="Remind Me Later"
       icon="clock"
       close={() => setPick(undefined)}
       onReturn={confirm}
       footer={
         <>
           <Button size="small" onClick={() => setPick(undefined)}>Cancel</Button>
-          <Button size="small" variant="primary" disabled={!ok} onClick={confirm}>
+          <Button size="small" variant="primary" disabled={until() === undefined} onClick={confirm}>
             Remind Me
           </Button>
         </>
       }
     >
-      <input type="datetime-local" aria-label="Date and time" autoFocus value={value} onChange={(e) => setValue(e.target.value)} />
+      <CustomTimeFields autoFocus value={time} onChange={setTime} />
     </Sheet>
   );
 }
 
-/** Remind Me Later's times, for `pick`: the presets, and Custom… (a date and a time, in the sheet). */
+/** Remind Me Later's times, for `pick`: the presets, and Custom… (a time of your own, in the sheet). */
 export function laterTimes(pick: LaterPick): ActionItem[] {
   const now = Date.now();
   return [

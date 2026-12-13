@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { type BoardPerson, type LeaderboardView, boardDaysOf, boardTotals } from '../src/shared/leaderboard.js';
+import { type BoardPerson, type LeaderboardView, boardDaysOf, boardTokenTotal, boardTokensOf, boardTotals } from '../src/shared/leaderboard.js';
 import { EMPTY_STATS, type StatsSnapshot, statDay } from '../src/shared/stats.js';
-import { boardRows, hasFriends, headlineOf, markKinds, pointsOf, racesOf, shortList, times } from '../packages/mac/src/views/usage/leaderboard-model.js';
+import { boardRows, dayTokenPoints, hasFriends, headlineOf, markKinds, pointsOf, racesOf, shortList, times, tokenPointsOf } from '../packages/mac/src/views/usage/leaderboard-model.js';
+import { compact } from '../packages/mac/src/views/usage/usage-model.js';
 
 const NOW = new Date(2026, 10, 10, 15).getTime();
 const day = (ago: number): string => statDay(new Date(2026, 10, 10 - ago, 12).getTime());
@@ -27,6 +28,23 @@ describe('your days for the board', () => {
     expect(boardTotals({ [day(10)]: [5, 0, 0] }, 'week', NOW).chars).toBe(0);
     expect(boardTotals({ [day(10)]: [5, 0, 0] }, 'month', NOW).chars).toBe(5);
   });
+
+  it('sums tokens a day over projects and agents, the last 400 days only', () => {
+    const stats: StatsSnapshot = {
+      ...EMPTY_STATS,
+      days: {
+        [day(0)]: { '/a': { claude: { tokens: 1_000, chars: 5 }, codex: { tokens: 500 } }, '/b': { claude: { tokens: 250 } } },
+        [day(1)]: { '/a': { claude: { chars: 9 } } },
+        [day(20)]: { '/a': { claude: { tokens: 4_000 } } },
+        [day(500)]: { '/a': { claude: { tokens: 7 } } },
+      },
+    };
+    const tokens = boardTokensOf(stats, NOW);
+    expect(tokens).toEqual({ [day(20)]: 4_000, [day(0)]: 1_750 });
+    expect(boardTokenTotal(tokens, 'week', NOW)).toBe(1_750);
+    expect(boardTokenTotal(tokens, 'month', NOW)).toBe(5_750);
+    expect(boardTokenTotal(undefined, 'year', NOW)).toBe(0);
+  });
 });
 
 const person = (name: string, d: [number, number, number] | undefined, me = false): BoardPerson => ({
@@ -50,12 +68,12 @@ describe('the board', () => {
   it('gives fixed points per unit of work, and places people by them', () => {
     const rows = boardRows(view, 'week', NOW);
     const by = Object.fromEntries(rows.map((r) => [r.person.name, r]));
-    // 1 point per 250 characters, 10 per PR, 1 per 20 agent minutes.
-    // bob: 9.6 + 40 + 1.5; kay: 4 + 20 + 3; mia: 2 + 0 + 6.
-    expect(by.bob!.points).toBeCloseTo(51.1);
-    expect(by.kay!.points).toBeCloseTo(27);
+    // 1 point per 250 characters, 5 per PR, 1 per 20 agent minutes.
+    // bob: 9.6 + 20 + 1.5; kay: 4 + 10 + 3; mia: 2 + 0 + 6.
+    expect(by.bob!.points).toBeCloseTo(31.1);
+    expect(by.kay!.points).toBeCloseTo(17);
     expect(by.mia!.points).toBeCloseTo(8);
-    expect(by.bob!.parts).toEqual({ chars: 9.6, prs: 40, agentMs: 1.5 });
+    expect(by.bob!.parts).toEqual({ chars: 9.6, prs: 20, agentMs: 1.5, tokens: 0 });
     expect(rows.map((r) => r.person.name)).toEqual(['bob', 'kay', 'mia', 'ata']);
     expect(rows.map((r) => r.place)).toEqual([1, 2, 3, 4]);
     expect(by.ata!.waiting).toBe(true);
@@ -70,7 +88,7 @@ describe('the board', () => {
   });
 
   it('has no limit: more work is always more points', () => {
-    expect(pointsOf({ chars: 1_000_000, prs: 100, agentMs: 86_400_000 })).toEqual({ chars: 4000, prs: 1000, agentMs: 72 });
+    expect(pointsOf({ chars: 1_000_000, prs: 100, agentMs: 86_400_000 })).toEqual({ chars: 4000, prs: 500, agentMs: 72 });
     expect(pointsOf({ chars: 0, prs: 0, agentMs: 0 })).toEqual({ chars: 0, prs: 0, agentMs: 0 });
   });
 
@@ -91,6 +109,48 @@ describe('the board', () => {
     expect(time.headline).toBe('mia kept agents working 2× as long as you');
     const prs = races.find((r) => r.metric === 'prs')!;
     expect(prs.headline).toBe('bob merged 2× as many as you');
+  });
+
+  it('races tokens spent too, and leaves out friends whose Beluga sends none', () => {
+    const withTokens = (p: BoardPerson, n: number): BoardPerson => ({ ...p, tokens: { [day(1)]: n } });
+    const tv: LeaderboardView = {
+      network: true,
+      people: [withTokens(person('kay', [1000, 2, 3_600_000], true), 2_000_000), withTokens(person('bob', [2400, 4, 1_800_000]), 6_000_000), person('mia', [500, 0, 7_200_000])],
+    };
+    const tokens = racesOf(tv, 'week', NOW).find((r) => r.metric === 'tokens')!;
+    expect(tokens.lanes.map((l) => [l.person.name, l.value])).toEqual([
+      ['bob', 6_000_000],
+      ['kay', 2_000_000],
+    ]);
+    expect(tokens.headline).toBe('bob spent 3× as many tokens as you');
+    expect(racesOf(tv, 'week', NOW).find((r) => r.metric === 'chars')!.lanes).toHaveLength(3);
+    const rows = boardRows(tv, 'week', NOW);
+    expect(rows.find((r) => r.person.name === 'mia')!.parts.tokens).toBe(0);
+    expect(rows.find((r) => r.person.name === 'bob')!.parts.tokens).toBeCloseTo(dayTokenPoints(6_000_000));
+  });
+
+  it('gives tokens points that grow slowly: each 10× more adds about 12 a day, so billions never drown the rest', () => {
+    expect(dayTokenPoints(0)).toBe(0);
+    expect(dayTokenPoints(5_000_000)).toBeCloseTo(9.3, 1);
+    expect(dayTokenPoints(100_000_000)).toBeCloseTo(24, 0);
+    expect(dayTokenPoints(2_000_000_000)).toBeCloseTo(39.6, 1);
+    // 400× the tokens is about 4× the points; a working day's other numbers (10k characters, 6 agent hours, 3 PRs) give 73.
+    expect(dayTokenPoints(2_000_000_000) / dayTokenPoints(5_000_000)).toBeLessThan(4.5);
+    const work = pointsOf({ chars: 10_000, prs: 3, agentMs: 6 * 3_600_000 });
+    expect(work.chars + work.prs + work.agentMs).toBe(73);
+    // Counted a day at a time: a week of billions is a week of ~40.
+    const week = Object.fromEntries([0, 1, 2, 3, 4, 5, 6].map((ago) => [day(ago), 2_000_000_000]));
+    expect(tokenPointsOf(week, 'week', NOW)).toBeCloseTo(7 * dayTokenPoints(2_000_000_000));
+    expect(tokenPointsOf(undefined, 'week', NOW)).toBe(0);
+  });
+
+  it('writes billions and trillions short', () => {
+    expect(compact(2_000_000_000)).toBe('2B');
+    expect(compact(2_430_000_000)).toBe('2.4B');
+    expect(compact(999_600_000)).toBe('1B');
+    expect(compact(12_400_000_000)).toBe('12B');
+    expect(compact(1_100_000_000_000)).toBe('1.1T');
+    expect(compact(45_000_000)).toBe('45M');
   });
 
   it('says it plainly when you lead, nobody did anything, or only one did', () => {

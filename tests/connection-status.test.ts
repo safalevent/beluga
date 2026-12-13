@@ -89,6 +89,30 @@ describe('connection trouble is one status, not a log line per try', () => {
   }, 20_000);
 });
 
+describe('a link that keeps dropping', () => {
+  it('keeps the first drop and its return, then says each quick drop on the last line', async () => {
+    const { session: s, store, client } = session(await freePort(), undefined, { reconnect: false });
+    // Drive the session as the link would: down, back, down, back…
+    const drop = (): void => void client.emit('retrying', { attempt: 1, retryAt: Date.now() + 1000, reason: 'ECONNRESET', said: false });
+    const back = (): void => void client.emit('status', 'connected');
+    for (let i = 0; i < 5; i++) {
+      drop();
+      back();
+    }
+    expect(roomLines(store)).toEqual(['Can’t reach the room yet. Retrying in the background', 'Back online']);
+    drop();
+    expect(roomLines(store)).toEqual(['Can’t reach the room yet. Retrying in the background', 'Can’t reach the room yet. Retrying in the background']);
+    expect(store.getState().log.filter((l) => l.channel === 'room').at(-1)).toMatchObject({ type: 'system', level: 'warn' });
+
+    // Something said in between: the next drop gets lines of its own again.
+    back();
+    s.system('Someone joined');
+    drop();
+    back();
+    expect(roomLines(store).slice(-3)).toEqual(['Someone joined', 'Can’t reach the room yet. Retrying in the background', 'Back online']);
+  });
+});
+
 describe('a room that turns you away says so once, in the status (KLD-72)', () => {
   it('a version mismatch over 20 tries gives one chat line and an updating status', async () => {
     // A host on a newer klaud: it answers every dial with a challenge from a later protocol.

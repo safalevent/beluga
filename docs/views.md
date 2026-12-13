@@ -10,7 +10,7 @@ Your agent can show you data, not just tell you about it. Tables, charts, stat t
 
 Most answers are words. The agent reaches for a view without being asked whenever what it's saying has that shape: rows (a table), a trend (a chart), work over time (a gantt), a grid of counts (a heatmap), activity by day (a calendar). It adds at most one or two per answer, and never one just for decoration.
 
-**Plain Markdown tables already look like this.** Claude Code writes tables all the time. Any plain one in an answer (text, numbers, bold, code: no links or pictures) is drawn as a table view without the agent doing anything: sort by a heading, search a long one, switch it to a chart (`97.7%`, `$0.30` and `412 ms` read as numbers). Its tools show on hover.
+**Plain Markdown tables already look like this.** Claude Code writes tables all the time. Any plain one in an answer (text, numbers, bold, code: no links or pictures) is drawn as a table view without the agent doing anything: sort by a heading, search a long one, switch it to a chart (`97.7%`, `$0.30` and `412 ms` read as numbers). Its tools show on hover. A cell that names a task, a worktree, a plan or a chat (`task:BLG-12`, `worktree:wt-…`, `plan:…`, `chat:…`, or a board key the words linked) shows its chip, on the Mac and the phone, and the table still sorts and searches by its text. A ref to nothing here stays as written (`src/shared/render/cell-refs.ts`).
 
 ### Drawn from what the agent already writes (BLG-87)
 
