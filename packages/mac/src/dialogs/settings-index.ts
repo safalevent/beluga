@@ -83,7 +83,10 @@ export const SETTINGS: readonly Entry[] = [
   ]),
   group('appearance', 'Light theme', 'The window’s colours by day.', 'theme day colors colours palette latte'),
   group('appearance', 'Dark theme', 'The window’s colours at night.', 'theme night colors colours palette oled black'),
-  ...rows('appearance', 'Low Power', [['Low Power mode', 'Beluga does less and shows less to save the battery.', 'battery energy save power performance slow']]),
+  ...rows('appearance', 'Low Power', [
+    ['Low Power mode', 'Beluga does less and shows less to save the battery.', 'battery energy save power performance slow'],
+    ['Stay awake while agents work', 'The computer doesn’t go to sleep while an agent is working.', 'sleep awake caffeinate lid power idle'],
+  ]),
   ...rows('appearance', 'Layout', [
     ['Text size', 'Bigger and smaller text, everywhere.', 'font size zoom bigger smaller scale'],
     ['Density', 'Comfortable or compact.', 'compact comfortable spacing'],
