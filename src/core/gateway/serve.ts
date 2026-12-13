@@ -8,7 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 import type { AgentBackend, AgentPlace, BoardTools, TaskTools } from '../../agent/types.js';
 import { mentionsSecret, outsideEditOf, writesCode } from '../../agent/policy.js';
-import { OutsideGrants, editFolderOf, outsideEditTitle } from '../outside-edits.js';
+import { OutsideGrants, editFolderOf, folderName, outsideEditTitle } from '../outside-edits.js';
 import type { ClaudeAnswer, ClaudeQuestion } from '../../protocol.js';
 import { isNeverSent, isSecretPath, secretKindOf } from '../shares.js';
 import type { TrustLevel } from '../trust.js';
@@ -41,6 +41,8 @@ export interface ApproveOpts {
   readonly once?: boolean;
   /** The chat the request is in (its card is there, BLG-207): the approval and its notification point at it. */
   readonly conversation?: string;
+  /** The one folder or project its Always holds for (the button names it). */
+  readonly project?: string;
 }
 
 /** A question for you (an approval card) that can be withdrawn. */
@@ -334,7 +336,7 @@ export class TaskServer {
       // Beluga's screens offer no "Always" for it; one that comes anyway counts once and writes nothing.
       allowedBy = `you approved sending ${secretNoun(secret.label)}, this once`;
     } else if (decided.verdict === 'ask') {
-      const answer = await this.ask(task, 'request', approvalTitle(task), this.detail(req, name, decided));
+      const answer = await this.ask(task, 'request', approvalTitle(task), this.detail(req, decided));
       if (this.isOver(task.id)) return;
       if (answer.answer === 'no') return this.refused(task, answer);
       if (answer.answer === 'always') {
@@ -434,7 +436,7 @@ export class TaskServer {
     this.offers.drop(task.id);
   }
 
-  private detail(req: TaskRequest, name: string, decided: AccessDecision): string {
+  private detail(req: TaskRequest, decided: AccessDecision): string {
     const where = req.kind === 'file' ? `from ${req.path}` : req.project ? `in your project ${req.project}` : req.kind === 'run' ? `in ${req.cwd ?? 'your shared folder'}` : 'in a new scratch folder (~/.beluga/tasks/work)';
     const needs = req.needs.length ? req.needs.map((n) => NEED_WORDS[n]).join(', ') : 'nothing special';
     const back = req.kind === 'run' ? 'the output' : req.kind === 'file' ? 'the file' : req.expects === 'files' ? 'files' : req.expects ? 'structured data (JSON)' : 'a summary';
@@ -443,7 +445,6 @@ export class TaskServer {
       req.kind === 'run' ? `$ ${req.command ?? ''}${req.ask !== req.command ? `\nwhy: ${req.ask.slice(0, 500)}` : ''}` : req.ask.slice(0, 2000),
       '',
       `Needs: ${needs} · runs ${where} · sends back ${back}${req.deadline ? ` · by ${new Date(req.deadline).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}` : ''}${why}`,
-      `Always = allow requests like this from ${name} (same kind and needs${req.project ? `, in ${req.project}` : ''}); it becomes a rule you can change in Settings › People & access`,
     ].join('\n');
   }
 
@@ -754,7 +755,7 @@ export class TaskServer {
     if (outside) {
       if (this.outsideGrants.allows(task.peerId, outside)) return true;
       const folder = editFolderOf(outside);
-      const answer = await this.askTool(task, outsideEditTitle(`Your agent (working on ${task.peerName}'s request) wants to`, outside, folder), outside);
+      const answer = await this.askTool(task, outsideEditTitle(`Your agent (working on ${task.peerName}'s request) wants to`, outside, folder), outside, { project: folderName(folder) });
       if (answer === 'always') this.outsideGrants.grant(task.peerId, folder);
       return answer !== 'no';
     }

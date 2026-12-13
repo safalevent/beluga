@@ -428,7 +428,7 @@ export class PeerRun {
       hooks.asking?.();
       const answer = await this.deps.approve(
         `${name} (#${from.slice(0, 6)})${body.viaAgent ? "'s agent" : ''}${body.via ? ` (via ${viaName(body.via)})` : ''} wants to run a command on your computer`,
-        `in ${tilde(cwd, this.home)}\n$ ${clean(body.command)}\nstops after ${formatDuration(body.timeoutSec * 1000)} · no input${body.why ? `\nwhy: ${clean(body.why)}` : ''}\n${this.access ? `Always = run this command from ${name} in this folder without asking (a rule you can change in Settings › People & access)` : `Always = run ${name}'s commands without asking until Beluga quits`}`,
+        `in ${tilde(cwd, this.home)}\n$ ${clean(body.command)}\nstops after ${formatDuration(body.timeoutSec * 1000)} · no input${body.why ? `\nwhy: ${clean(body.why)}` : ''}`,
         from,
       );
       if (answer === 'no') return reply({ ok: false, error: `${owner} declined` });

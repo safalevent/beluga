@@ -29,6 +29,7 @@ import { fileManager } from '../lib/os-words.js';
 import { ThreadsSection } from '../threads/ThreadsSection.js';
 import { Panel } from './inspector-parts.js';
 import { ChatSchedules, useAssistantChannel } from '../chat/ChatSchedules.js';
+import { ApprovalActions } from '../chat/ApprovalActions.js';
 
 function Field({ label, children }: { label: string; children: ReactNode }) {
   return (
@@ -41,7 +42,6 @@ function Field({ label, children }: { label: string; children: ReactNode }) {
 
 /** Everything waiting on you, in one place, wherever you are. */
 function NeedsYou() {
-  const api = useApi();
   const actions = useActions();
   const state = useApp((st) => ({ approvals: st.approvals, questions: st.questions, projects: st.projects, shared: st.shared }), sameFields);
   const { approvals, questions } = state;
@@ -60,12 +60,7 @@ function NeedsYou() {
             {a.title}
           </div>
           <div className={s.needActions}>
-            <Button size="small" variant="primary" onClick={() => void api.host.answerApproval('yes', a.id)}>
-              Allow
-            </Button>
-            <Button size="small" variant="quiet" onClick={() => void api.host.answerApproval('no', a.id)}>
-              Deny
-            </Button>
+            <ApprovalActions approval={a} />
           </div>
         </div>
       ))}

@@ -8,7 +8,7 @@ import { defaultAgentOf } from '@beluga/protocol.js';
 import { Icon } from '../components/Icon.js';
 import { Button, Dot, Tip, cx } from '../components/ui.js';
 import { useActions } from '../lib/actions.js';
-import { useApi, useApp, useBeluga, useUi } from '../lib/beluga.js';
+import { useApp, useBeluga, useUi } from '../lib/beluga.js';
 import { agentName } from '../lib/agent-words.js';
 import { brandText } from '../lib/brand.js';
 import { macNoticeTarget, openNoticeTarget } from '../lib/notices.js';
@@ -19,6 +19,7 @@ import { Markdown } from './Markdown.js';
 import { EDIT_ANSWER_EVENT, GivenAnswer, QuestionHeadActions, SendGroup, useAskAt } from './QuestionGroup.js';
 import { useNow } from './Items.js';
 import { approvalsHere, waitingElsewhere } from './waiting-here.js';
+import { ApprovalActions } from './ApprovalActions.js';
 import s from './attention.module.css';
 
 /**
@@ -46,8 +47,7 @@ export function Attention({ channel, planInChat = false }: { channel?: string; p
  * your Claude there; a friend's request is answered on its card in the chat instead.
  */
 function Approvals({ channel }: { channel?: string }) {
-  const api = useApi();
-  const all = useApp((st) => st.approvals);
+  const all =useApp((st) => st.approvals);
   const view = useApp((st) => st.view);
   const opens = useOpens();
   const approvals = useMemo(() => (channel ? all.filter((a) => a.channel === channel && !a.task) : approvalsHere(all, channelOf(view), opens)), [all, channel, view, opens]);
@@ -73,72 +73,9 @@ function Approvals({ channel }: { channel?: string }) {
       {first.why ? <p className={s.why}>{first.why}</p> : null}
       {first.detail ? <Detail key={first.id} text={first.detail} /> : null}
       {first.kind === 'secret' && !first.once ? <div className={s.hint}>Beluga asks this even when your agent skips permissions. Change it in Settings › Environment.</div> : null}
-      {first.kind === 'secret' && first.once ? (
-        // A credential file itself (a key, a cloud login): once or not, every time. Nothing makes it Always.
-        <div className={s.actions}>
-          <Button size="small" variant="primary" onClick={() => void api.host.answerApproval('yes', first.id)}>
-            Allow once
-          </Button>
-          <Button size="small" variant="quiet" onClick={() => void api.host.answerApproval('no', first.id)}>
-            Don’t allow
-          </Button>
-        </div>
-      ) : first.kind === 'secret' ? (
-        // A .env file, or a command naming a credential file: once, always for this project, or always (Settings › Environment takes it back).
-        <div className={s.actions}>
-          <Button size="small" variant="primary" onClick={() => void api.host.answerApproval('yes', first.id)}>
-            Allow once
-          </Button>
-          {first.project ? (
-            <Tip label="Your agent does this in this project without asking. Change it in Settings › Environment.">
-              <Button size="small" onClick={() => void api.host.answerApproval('project', first.id)}>Always for {first.project}</Button>
-            </Tip>
-          ) : null}
-          <Tip label="In every project. Change it in Settings › Environment.">
-            <Button size="small" variant="quiet" onClick={() => void api.host.answerApproval('always', first.id)}>
-              Always
-            </Button>
-          </Tip>
-          <Button size="small" variant="quiet" onClick={() => void api.host.answerApproval('no', first.id)}>
-            Don’t allow
-          </Button>
-        </div>
-      ) : first.kind === 'chain' ? (
-        // Agents hit a limit on messages to each other: go on with a new budget, or stop the chain.
-        <div className={s.actions}>
-          <Button size="small" variant="primary" onClick={() => void api.host.answerApproval('yes', first.id)}>
-            Continue
-          </Button>
-          <Button size="small" variant="quiet" onClick={() => void api.host.answerApproval('no', first.id)}>
-            Stop
-          </Button>
-        </div>
-      ) : first.once ? (
-        // Asked each time (a friend's request for a secret): no Always. Your agent's Chrome in a project offers Always for it.
-        <div className={s.actions}>
-          <Button size="small" variant="primary" onClick={() => void api.host.answerApproval('yes', first.id)}>
-            Allow once
-          </Button>
-          {first.project ? (
-            <Tip label="Your agent uses Chrome in this project without asking. Change it in Settings › People & access.">
-              <Button size="small" onClick={() => void api.host.answerApproval('project', first.id)}>Always for {first.project}</Button>
-            </Tip>
-          ) : null}
-          <Button size="small" variant="quiet" onClick={() => void api.host.answerApproval('no', first.id)}>
-            Decline
-          </Button>
-        </div>
-      ) : (
-        <div className={s.actions}>
-          <Button size="small" variant="primary" onClick={() => void api.host.answerApproval('yes', first.id)}>
-            Allow
-          </Button>
-          <Button size="small" onClick={() => void api.host.answerApproval('always', first.id)}>Always allow</Button>
-          <Button size="small" variant="quiet" onClick={() => void api.host.answerApproval('no', first.id)}>
-            Deny
-          </Button>
-        </div>
-      )}
+      <div className={s.actions}>
+        <ApprovalActions approval={first} />
+      </div>
       {showAll && others.length ? (
         <ul className={s.others} aria-label="Also waiting for you">
           {others.map((a) => (
@@ -147,12 +84,7 @@ function Approvals({ channel }: { channel?: string }) {
                 <span className={s.otherTitle}>{brandText(a.title)}</span>
                 {a.detail ? <code className={s.otherDetail}>{a.detail}</code> : null}
               </span>
-              <Button size="small" onClick={() => void api.host.answerApproval('yes', a.id)}>
-                {a.kind === 'chain' ? 'Continue' : 'Allow'}
-              </Button>
-              <Button size="small" variant="quiet" onClick={() => void api.host.answerApproval('no', a.id)}>
-                {a.kind === 'chain' ? 'Stop' : 'Deny'}
-              </Button>
+              <ApprovalActions approval={a} primary={false} />
             </li>
           ))}
         </ul>

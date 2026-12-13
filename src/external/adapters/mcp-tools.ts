@@ -54,6 +54,8 @@ export interface CardFor {
   readonly agentId: string;
   readonly agent: string;
   readonly chatId?: string;
+  /** The one project its Always holds for (the button names it). */
+  readonly project?: string;
 }
 
 /** The owner's card for this call. `once`: no Always on it. `signal`: it stops being asked, and the card goes as a no. */
@@ -185,8 +187,7 @@ async function gatedCall(def: ExternalToolDef, args: Record<string, unknown>, gr
   const key = perProject ? `${grant.id} ${def.name} project:${perProject.id}` : `${grant.id} ${def.name}`;
   if (decision.outcome !== 'allow' && !((decision.outcome === 'ask' || perProject) && deps.always.has(key))) {
     const once = decision.outcome === 'ask-once';
-    const always = perProject ? ` (Always: for ${perProject.name}${SAVED_ALWAYS.has(def.name) ? '' : ', until Beluga quits'})` : '';
-    const ask = (signal: AbortSignal): Promise<AskAnswer> => deps.ask(`${grant.name} wants to ${resolved.wants ?? `use ${def.name}`}${always}`, resolved.detail ?? cardDetail(target, args), once, { agentId: grant.id, agent: grant.name, ...(target.startsWith(CHAT_TARGET) ? { chatId: target.slice(CHAT_TARGET.length) } : {}) }, signal).catch(() => 'no' as const);
+    const ask = (signal: AbortSignal): Promise<AskAnswer> => deps.ask(`${grant.name} wants to ${resolved.wants ?? `use ${def.name}`}`, resolved.detail ?? cardDetail(target, args), once, { agentId: grant.id, agent: grant.name, ...(target.startsWith(CHAT_TARGET) ? { chatId: target.slice(CHAT_TARGET.length) } : {}), ...(perProject ? { project: perProject.name } : {}) }, signal).catch(() => 'no' as const);
     const answer = await cardAnswer(`${grant.id} ${def.name} ${argumentsKey(args)}`, target ? `${grant.id} ${def.name} ${target}` : '', ask, deps);
     if (answer === 'waiting') return refuse(target, 'waiting_for_owner', WAITING, 'rule', decision.outcome);
     // No person's no: it doesn't count toward a suspension.

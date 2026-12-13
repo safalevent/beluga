@@ -1827,7 +1827,7 @@ export class Workbench {
       const key = `${project.id}\n${command}`;
       let asking = this.askingSetup.get(key);
       if (!asking) {
-        asking = this.deps.confirm(title, `${command}\n\n${from}. Allow it if you trust what's in it. "Always" remembers this exact command.`, `ws:${ws.id}`).finally(() => this.askingSetup.delete(key));
+        asking = this.deps.confirm(title, `${command}\n\n${from}. Allow it if you trust what's in it.`, `ws:${ws.id}`).finally(() => this.askingSetup.delete(key));
         this.askingSetup.set(key, asking);
       }
       void asking.then((answer) => {

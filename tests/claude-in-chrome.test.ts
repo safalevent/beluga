@@ -232,7 +232,7 @@ describe('Always for a project (your agent’s Chrome)', () => {
     const first = (await ask()).chrome!.ask!(NAVIGATE, { url: 'https://github.com' });
     const shown = await card(store);
     expect(shown.project).toBe('shop');
-    expect(shown.detail).toContain('Always for the project');
+    expect(shown.detail).not.toContain('Always');
     host.answerApproval('project', shown.id);
     expect(await first).toBe(true);
     expect(chromeAccess.allowed(dir)).toBe(true);

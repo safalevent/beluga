@@ -19,11 +19,13 @@ export function editFolderOf(file: string, exists: (p: string) => boolean = exis
   }
 }
 
-/** The card's title: who wants it, which file, where, and what Always means. */
+/** The card's title: who wants it, which file, and where. */
 export function outsideEditTitle(wants: string, file: string, folder: string): string {
-  const name = path.basename(folder) || folder;
-  return `${wants} edit ${path.basename(file)} in ${name}, outside your shared folders (Always: in ${name}, for them, until Beluga quits)`;
+  return `${wants} edit ${path.basename(file)} in ${folderName(folder)}, outside your shared folders`;
 }
+
+/** The folder as the card names it, and its Always button: "Always allow for <name>". */
+export const folderName = (folder: string): string => path.basename(folder) || folder;
 
 /** The folders each requester may edit in without asking again (this run of Beluga only). */
 export class OutsideGrants {

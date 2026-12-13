@@ -43,7 +43,7 @@ function actDeps(s: Session): AppActDeps {
       call: (server, tool, args) => (backend?.mcpAppCall ? backend.mcpAppCall(projectRoots(s), server, tool, args) : missing()),
       read: (server, uri) => (backend?.mcpAppRead ? backend.mcpAppRead(projectRoots(s), server, uri) : missing()),
     },
-    ask: (server, tool, channel) => s.host.ask('tool', `The ${server} app wants to run ${tool} (Always: this tool of ${server}, until Beluga quits)`, `An MCP App in your chat asked to call ${tool} on its server, ${server}.`, undefined, channel),
+    ask: (server, tool, channel) => s.host.ask('tool', `The ${server} app wants to run ${tool}`, `An MCP App in your chat asked to call ${tool} on its server, ${server}.`, undefined, channel),
     always: answersOf(s).tools,
   };
 }
@@ -55,7 +55,7 @@ function talkDeps(s: Session): AppTalkDeps {
     post: (text, channel, app) => s.askFromApp(text, channel, app),
     busy: (channel) => s.host.runningIn(channel),
     ask: (server, tool, channel, text) =>
-      s.host.ask('tool', `The ${server} app wants to send a message for you, and start a turn (Always: messages from ${tool}, until Beluga quits)`, text, undefined, channel),
+      s.host.ask('tool', `The ${server} app wants to send a message for you, and start a turn`, text, undefined, channel),
     always: answersOf(s).messages,
     waiting: answersOf(s).waiting,
     contexts: appContextsOf(s),

@@ -257,7 +257,7 @@ export interface Approval {
   readonly detail: string;
   /** In plain words, what saying yes means (a secret: what the file is, what your agent would see); shown above `detail`. */
   readonly why?: string;
-  /** A secret's project, or the project your agent wants your Chrome in, by name: "Always for <project>" is offered. */
+  /** The one project (or folder) its Always holds for, by name: the button reads "Always allow for <project>" (core/approval-choices.ts). */
   readonly project?: string;
   /** When it was asked, and how long it waits before it's declined (screens show a countdown). */
   readonly askedAt?: number;

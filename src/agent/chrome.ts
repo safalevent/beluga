@@ -63,7 +63,7 @@ export function chromeStep(toolName: string, input: Record<string, unknown>): st
 /** The card a run that asks shows you: who it works for, and what it wants first. `always`: it offers Always for the project. */
 export function chromeCard(who: string, toolName: string, input: Record<string, unknown>, always = false): { title: string; detail: string } {
   const title = `${who} wants to use your Chrome: ${chromeStep(toolName, input)}`;
-  const next = always ? 'Always for the project lets your agent use it there without asking (Settings › People & access takes it back).' : "You'll be asked again next time.";
-  const detail = `Allow once lets it use Chrome, where you're signed in, for the rest of this request. ${next}\n\n${short(JSON.stringify(input), 1500)}`;
+  const next = always ? '' : " You'll be asked again next time.";
+  const detail = `Allow once lets it use Chrome, where you're signed in, for the rest of this request.${next}\n\n${short(JSON.stringify(input), 1500)}`;
   return { title, detail };
 }

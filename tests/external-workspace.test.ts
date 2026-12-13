@@ -34,7 +34,7 @@ describe('worktree, merge and phone look tools', () => {
   let dir: string;
   let service: ExternalService;
   let client: Client | undefined;
-  let cards: Array<{ title: string; detail: string; once: boolean }>;
+  let cards: Array<{ title: string; detail: string; once: boolean; project?: string | undefined }>;
   let answer: 'yes' | 'no' | 'always';
   let worktrees: Record<string, WorktreeRef>;
   let phoneOff: boolean;
@@ -97,8 +97,8 @@ describe('worktree, merge and phone look tools', () => {
       auditFile: path.join(dir, 'a.jsonl'),
       port: 0,
       tools: workspaceTools(reads, port, control),
-      ask: async (title, detail, once) => {
-        cards.push({ title, detail, once });
+      ask: async (title, detail, once, card) => {
+        cards.push({ title, detail, once, project: card?.project });
         onCard?.();
         return answer;
       },
@@ -173,7 +173,7 @@ describe('worktree, merge and phone look tools', () => {
     expect(await call(c, 'merge_worktree', { worktree: 'w3' })).toMatchObject({ error: 'declined' });
     expect(port.merge).not.toHaveBeenCalled();
     expect(cards).toHaveLength(1);
-    expect(cards[0]).toMatchObject({ once: false, title: expect.stringContaining('Always: for api') });
+    expect(cards[0]).toMatchObject({ once: false, project: 'api' });
     // An Always holds for the project: the next merge there has no card.
     answer = 'always';
     expect(await call(c, 'merge_worktree', { worktree: 'w3' })).toEqual({ merged: true });
@@ -200,8 +200,6 @@ describe('worktree, merge and phone look tools', () => {
     // Only the merge's: an archive's Always held until Beluga quit.
     await call(c, 'archive_worktree', { worktree: 'w3' });
     expect(cards).toHaveLength(3);
-    expect(cards[0]!.title).not.toContain('until Beluga quits');
-    expect(cards[2]!.title).toContain('until Beluga quits');
     // Revoked, it is gone from the file too: an agent that comes later starts with a card.
     service.revoke(grantId);
     expect(readFileSync(path.join(dir, 'c.json'), 'utf8')).not.toContain(grantId);
@@ -278,7 +276,7 @@ describe('worktree, merge and phone look tools', () => {
     const c = await connect(level);
     answer = 'always';
     await call(c, 'archive_worktree', { worktree: 'w1' });
-    expect(cards[0]).toMatchObject({ once: false, title: expect.stringContaining('Always: for api'), detail: expect.stringContaining('an agent works there now') });
+    expect(cards[0]).toMatchObject({ once: false, project: 'api', detail: expect.stringContaining('an agent works there now') });
     await call(c, 'archive_worktree', { worktree: 'w1' });
     await call(c, 'archive_worktree', { worktree: 'w3' });
     expect(cards).toHaveLength(1);
@@ -294,14 +292,14 @@ describe('worktree, merge and phone look tools', () => {
     await call(c, tool, { worktree: 'w3' });
     await call(c, tool, { worktree: 'w3' });
     expect(cards).toHaveLength(2);
-    expect(cards[0]).toMatchObject({ once: false, title: expect.stringContaining('Always: for api') });
+    expect(cards[0]).toMatchObject({ once: false, project: 'api' });
     answer = 'always';
     await call(c, tool, { worktree: 'w3' });
     await call(c, tool, { worktree: 'w3' });
     expect(cards).toHaveLength(3);
     await call(c, tool, { worktree: 't1' });
     expect(cards).toHaveLength(4);
-    expect(cards[3]!.title).toContain('Always: for other');
+    expect(cards[3]!.project).toBe('other');
     // Where an agent works now, the Always holds too. A merge there is busy.
     await call(c, tool, { worktree: 'w1' });
     expect(cards).toHaveLength(4);
@@ -426,7 +424,7 @@ describe('worktree, merge and phone look tools', () => {
     expect(await call(c, 'start_task', { key: 'BOB-1', checkinPaths: ['board/c1.md'] })).toMatchObject({ error: 'declined' });
     expect(port.startTask).toHaveBeenCalledTimes(1);
     expect(cards[0]).toMatchObject({ once: false, detail: 'board/c1.md' });
-    expect(cards[0]!.title).toMatch(/main folder.*Always: for api/);
+    expect(cards[0]).toMatchObject({ title: expect.stringContaining('main folder'), project: 'api' });
     answer = 'always';
     expect(await call(c, 'start_task', { key: 'BOB-1', checkinPaths: ['board/c1.md'] })).toMatchObject({ chatId: 'w9', checkedIn: { paths: ['board/c1.md'], changeset: 42 } });
     expect(port.startTask).toHaveBeenLastCalledWith('BOB-1', expect.anything(), ['board/c1.md'], undefined, undefined);
