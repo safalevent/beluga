@@ -50,6 +50,8 @@ export interface ExternalServiceOptions {
   readonly tools?: readonly ExternalToolDef[];
   /** Ends what this agent has going (adapters/stop.ts). True when there was any. */
   readonly stopWork?: (grantId: string) => boolean;
+  /** Beluga is still loading its projects: what a tool would find is not there yet. */
+  readonly starting?: () => boolean;
 }
 
 export interface ExternalStatus {
@@ -282,6 +284,7 @@ export class ExternalService {
             writeExternalConfig({ always: [...this.savedAlways] }, this.opts.configFile);
           },
           cards: this.cards,
+          ...(this.opts.starting ? { starting: this.opts.starting } : {}),
           ...(this.opts.cardWaitMs !== undefined ? { cardWaitMs: this.opts.cardWaitMs } : {}),
           ...(this.opts.cardKeepMs !== undefined ? { cardKeepMs: this.opts.cardKeepMs } : {}),
           live: (id) => {

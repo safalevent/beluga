@@ -12,7 +12,7 @@ export type LandResult =
   /** Pending changes mode: these files changed on the branch between the task's folder and the main folder; `newer` is ahead. */
   | { readonly ok: false; readonly reason: 'moved'; readonly files: readonly string[]; readonly newer: 'main' | 'task' }
   /** `dirty`: the main folder's own changes are in files the work changes (or would be overwritten by it). */
-  | { readonly ok: false; readonly reason: 'dirty' | 'conflict'; readonly files: readonly string[] }
+  | { readonly ok: false; readonly reason: 'dirty' | 'conflict'; readonly files: readonly string[]; /** The conflict went to the task's agent, and it lands again when that turn ends. */ readonly solving?: true }
   /** A Plastic task whose conflict is being solved: these files still have the conflict markers Beluga wrote, so nothing is checked in or merged. */
   | { readonly ok: false; readonly reason: 'unsolved'; readonly files: readonly string[] }
   | { readonly ok: false; readonly reason: 'wrong_branch'; readonly files: readonly string[]; readonly current: string; readonly expected: string }

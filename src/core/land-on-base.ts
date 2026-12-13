@@ -124,8 +124,8 @@ export class Lander {
     this.landing.add(id);
     try {
       const result = await this.deps.land(id, titleOfBranch(ws.branch ?? ws.name));
-      this.say(ws, result, into);
-      return result;
+      // Said to the caller too: an agent that landed it must not start the same solve again (B2-131).
+      return this.say(ws, result, into) && !result.ok && result.reason === 'conflict' ? { ...result, solving: true } : result;
     } catch (err) {
       this.deps.toast(`Couldn’t land on ${into}: ${err instanceof Error ? err.message : String(err)}`, 'error');
       return undefined;
@@ -134,20 +134,21 @@ export class Lander {
     }
   }
 
-  private say(ws: Workspace, result: LandResult, into: string): void {
+  /** → whether a conflict went to the task's agent. */
+  private say(ws: Workspace, result: LandResult, into: string): boolean {
     const channel = `${WS}${ws.id}`;
     const words = landingWords(result, into, Boolean(ws.plasticTask?.pendingMode), Boolean(ws.plasticTask));
     // Pending changes mode: in the main folder, not checked in, so nothing merged and the task isn't done.
-    if (result.ok && result.pending) return void (this.askedToRebase.delete(ws.id), words && this.deps.toast(words.text, words.level));
+    if (result.ok && result.pending) return (this.askedToRebase.delete(ws.id), words && this.deps.toast(words.text, words.level), false);
     // Pending changes mode, its folder behind the branch in a file it changed: Beluga updates the folder and merges the file (its agent solves what both changed), then puts the work in the main folder. Once per landing, so a second refusal is said.
     if (!result.ok && result.reason === 'moved' && result.newer !== 'task' && ws.plasticTask?.pendingMode && this.deps.solvePlastic && !this.askedToRebase.has(ws.id)) {
       this.askedToRebase.add(ws.id);
       void this.deps.solvePlastic(ws.id);
-      return;
+      return false;
     }
     if (result.ok) {
       this.askedToRebase.delete(ws.id);
-      if (!result.landed) return;
+      if (!result.landed) return false;
       this.deps.ensureLoaded(ws.id);
       const mark = { into };
       this.deps.store.dispatch({ type: 'system', channel, text: mergedText(mark), merged: mark });
@@ -155,16 +156,17 @@ export class Lander {
     }
     if (words) this.deps.toast(words.text, words.level);
     // Its agent is still solving the conflict (it asked you something): said, and nothing more to do until that turn ends.
-    if (result.ok || result.reason === 'unsolved') return;
+    if (result.ok || result.reason === 'unsolved') return false;
     // A conflict is the agent's to solve, in its own worktree: it lands again when that turn ends.
     if (result.reason === 'conflict' && !this.askedToRebase.has(ws.id)) {
       this.askedToRebase.add(ws.id);
       // A Plastic task has no git to rebase with: Beluga brings the branch in, with conflict markers, and its agent solves them.
       if (ws.plasticTask && this.deps.solvePlastic) void this.deps.solvePlastic(ws.id);
       else this.deps.askClaude(rebasePrompt(into, result.files), channel);
-      return;
+      return true;
     }
     this.deps.ensureLoaded(ws.id);
     this.deps.store.dispatch({ type: 'system', channel, text: words?.text ?? `Didn’t land on ${into}`, level: 'warn' });
+    return false;
   }
 }

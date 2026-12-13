@@ -517,7 +517,7 @@ describe('approvals stay a person\'s', () => {
     const session = {
       store,
       toast: () => undefined,
-      host: { answerApproval: trap, runExternal: () => 'started', interruptExternal: () => 'no_active_run', runningIn: () => false, externalLevel: () => 'trusted' },
+      host: { answerApproval: trap, runExternal: () => 'started', interruptExternal: () => 'no_active_run', runningIn: () => false, externalLevel: () => 'trusted', externalRunChannels: () => [] },
       questions: { answer: vi.fn() },
       workspaces: { ensureLoaded: () => undefined, agentIn: () => undefined, renameChat: async () => undefined, refresh: async () => undefined, show: () => undefined, newChat: async () => ({ id: 'n' }), startWorktree: async () => ({ id: 'n' }), manager: { find: () => undefined, setStartedBy: () => undefined, setModel: () => undefined, setAgent: () => undefined } },
       sendChat: () => undefined,
@@ -534,6 +534,22 @@ describe('approvals stay a person\'s', () => {
     port.questions('g');
     port.answerQuestion('g', 'q', { a: 'b' });
     expect(trap).not.toHaveBeenCalled();
+  });
+
+  it('a question in a run Beluga started for the agent (a merge\'s conflict solve) is its to answer, and no other agent\'s (B2-131)', () => {
+    const question = { qid: 'q9', channel: 'ws:w1', requestId: 'solve-run', question: { kind: 'question', questions: [{ question: 'Which title?', header: 'Title', options: [{ label: 'C' }, { label: 'B' }], multiSelect: false }] } };
+    const answer = vi.fn();
+    const session = {
+      store: { getState: () => ({ questions: [question] }) },
+      host: { externalRunChannels: (requester: string) => (requester === externalRequester('g') ? ['ws:w1'] : []) },
+      questions: { answer },
+    } as unknown as Session;
+    const port = sessionControl(session);
+    expect(port.questions('g').map((q) => q.id)).toEqual(['q9']);
+    expect(port.questions('h')).toEqual([]);
+    expect(port.answerQuestion('h', 'q9', { 'Which title?': 'C' })).toBe(false);
+    expect(port.answerQuestion('g', 'q9', { 'Which title?': 'C' })).toBe(true);
+    expect(answer).toHaveBeenCalledWith('q9', { kind: 'answers', answers: { 'Which title?': 'C' } });
   });
 
   it('a model the runtime does not list is refused before anything is made; a listed one goes on the chat', async () => {

@@ -293,6 +293,8 @@ export class WorkspaceController {
   private readonly removing = new Map<string, Promise<boolean>>();
   /** Archives running now, by workspace id: it shows as archived already, so Restore can come before it's done. */
   private readonly archiving = new Map<string, Promise<boolean>>();
+  /** Merges going, by worktree: an archive waits for one, and a merge waits for no archive (B2-131). */
+  private readonly merging = new Map<string, Promise<unknown>>();
   private archivesResumed = false;
   /** As the manager starts (setOwnsHandmade). */
   private threadsOn = false;
@@ -1639,6 +1641,9 @@ export class WorkspaceController {
    * Its threads go too, whoever asks (see takeFamily), and the worktrees made by hand in its folder.
    */
   async archive(id: string, _force = false, opts: ArchiveOptions = {}): Promise<boolean> {
+    // A merge of it is going: the archive follows it, so the merge's git never meets a folder going away.
+    const merge = this.merging.get(id);
+    if (merge) return merge.catch(() => undefined).then(() => this.archive(id, _force, opts));
     const running = this.archiving.get(id);
     // Going already, on its own or with the chat above it.
     if (running) return running.then(() => Boolean(this.deps.manager.find(id)?.archived));
@@ -2162,6 +2167,24 @@ export class WorkspaceController {
   async merge(id: string, force = false, failed?: (why: string) => void): Promise<MergeResult | undefined> {
     const ws = this.deps.manager.find(id);
     if (!ws) return undefined;
+    if (this.archiving.has(id)) {
+      const why = `${ws.name} is being archived, so it was not merged`;
+      failed ? failed(`${why}.`) : this.deps.toast(why, 'warn');
+      return undefined;
+    }
+    // Merged already from somewhere else (the UI and an agent at once): this one hears how that merge went.
+    const going = this.merging.get(id) as Promise<MergeResult | undefined> | undefined;
+    if (going) return going;
+    const job = this.mergeNow(id, ws, force, failed);
+    this.merging.set(id, job);
+    try {
+      return await job;
+    } finally {
+      if (this.merging.get(id) === job) this.merging.delete(id);
+    }
+  }
+
+  private async mergeNow(id: string, ws: Workspace, force: boolean, failed?: (why: string) => void): Promise<MergeResult | undefined> {
     const result = await this.act("Couldn't merge", () => this.deps.manager.merge(id, this.taskLabel(id), force), undefined, failed ? { failed } : {});
     if (!result) return undefined;
     this.deps.store.dispatch({ type: 'conflicts', id, files: !result.ok && result.reason === 'conflict' ? result.files : [] });

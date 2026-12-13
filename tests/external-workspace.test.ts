@@ -207,6 +207,12 @@ describe('worktree, merge and phone look tools', () => {
     expect(readFileSync(path.join(dir, 'c.json'), 'utf8')).not.toContain(grantId);
   });
 
+  it('a merge refused for uncommitted changes names the tools that fix it (B2-131)', async () => {
+    const c = await connect('full');
+    vi.mocked(port.merge).mockRejectedValueOnce(new Error('w3 has uncommitted changes. Commit them first.'));
+    expect(await call(c, 'merge_worktree', { worktree: 'w3' })).toMatchObject({ error: 'invalid_request', message: expect.stringMatching(/worktree_commit.*force: true/) });
+  });
+
   it('an Always on a merge covers a forced merge where an agent works', async () => {
     const c = await connect('trusted');
     answer = 'always';

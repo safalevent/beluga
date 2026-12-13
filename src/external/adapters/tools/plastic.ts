@@ -195,8 +195,12 @@ export function plasticTools(reads: ChatRead, port: WorkspacePort): ExternalTool
       },
       run: async (args) => {
         if (busyAt(reads, args.task)) return { landed: false, ...BUSY };
-        const done = (await plastic().land(String(args.task))) as { readonly reason?: string };
-        return done.reason === 'conflict' ? { ...done, next: 'Nothing was merged. merge_worktree with handleConflicts: true has the task\'s agent resolve the conflict, and the merge follows.' } : done;
+        const { solving, ...done } = (await plastic().land(String(args.task))) as { readonly reason?: string; readonly solving?: boolean };
+        if (done.reason !== 'conflict') return done;
+        // Beluga hands a first conflict to the task's agent itself (B2-131): another solve would only be refused for the files it marks.
+        return solving
+          ? { ...done, resolving: true, next: 'Nothing was merged yet. Beluga brought the other side into the task, with conflict markers in those files, and its agent solves them; the task lands when that turn ends. beluga_chat_wait on the task says how it ends.' }
+          : { ...done, next: 'Nothing was merged. Its agent was already asked to solve a conflict here: send it what to do (beluga_chat_send), then plastic_land again.' };
       },
     },
     {

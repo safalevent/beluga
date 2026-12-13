@@ -77,6 +77,8 @@ export interface ToolDeps {
   readonly cardKeepMs?: number;
   /** A call of this grant was refused, for this reason. */
   readonly denied?: (grant: Grant, denial: Denial) => void;
+  /** Beluga is still loading its projects: every tool would answer from an empty list. */
+  readonly starting?: () => boolean;
 }
 
 /** One card, whether or not a call is waiting on it now. */
@@ -165,6 +167,8 @@ async function gatedCall(def: ExternalToolDef, args: Record<string, unknown>, gr
   const byLevel = decide({ operation, level: grant.level, inScope: true });
   if (byLevel.outcome === 'deny') return refuse('', byLevel.denial, `This agent's level doesn't allow ${def.name}.`);
 
+  // Before its projects load, "No such worktree" or an empty list would read as gone (B2-131).
+  if (deps.starting?.()) return refuse('', 'rate_limited', 'Beluga is starting and still loads its projects, so nothing can be found yet. Wait a minute, then call again.');
   const resolved = safeResolve(def, args, grant);
   if ('denial' in resolved) return refuse('', resolved.denial, resolved.message);
   const { target } = resolved;
