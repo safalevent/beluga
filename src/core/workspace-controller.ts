@@ -43,6 +43,7 @@ import type { ShareService } from './shares.js';
 import { type LogItem, type Store, type WorkspaceTab, busyChannels, isRunning, mergedText, settleRun } from './store.js';
 import { Lander, landingWords } from './land-on-base.js';
 import type { LandResult } from '../workspaces/land.js';
+import type { PendingRewind } from '../workspaces/plastic-pending.js';
 import { type Conversation, isImportedItem } from '../agent/transcript.js';
 import type { Intent } from './intents.js';
 import { type OtherTools, OtherWorktrees } from './other-worktrees.js';
@@ -178,6 +179,19 @@ import type { BeforeStep, Preparing } from './before-run.js';
 import { type ForkNote, forkNoteOf } from './friend-share/carry.js';
 
 const errorText = (err: unknown): string => (err instanceof Error ? err.message : String(err));
+/** A few file names for a chat line: "a.cs, b.cs and 2 more". */
+const namesOf = (files: readonly string[]): string => `${files.slice(0, 3).join(', ')}${files.length > 3 ? ` and ${files.length - 3} more` : ''}`;
+/** What Rewind Here did to a pending changes task's files, for its chat line. */
+export const pendingBackWords = (back: PendingRewind): string =>
+  back.kind === 'done' && back.mainKept
+    ? `${pendingBackWords({ kind: 'done', left: back.left })} Your main folder still has the later files: click Put in the Main Folder to see why.`
+    : back.kind === 'done'
+    ? back.left.length
+      ? ` The files are as they were then, except ${namesOf(back.left)}: the branch changed ${back.left.length === 1 ? 'it' : 'them'} since, so ${back.left.length === 1 ? 'it stays as it is' : 'they stay as they are'}.`
+      : ' The files are as they were then.'
+    : back.kind === 'too_big'
+      ? ' The files stay as they are: they were too big for Beluga to keep a copy of them then.'
+      : ' The files stay as they are: Beluga has no copy of them from then.';
 
 /**
  * What happened to a worktree, for whoever follows along (the board opens and closes tasks by
@@ -1558,14 +1572,17 @@ export class WorkspaceController {
     // Only Claude Code's conversations can be cut at a message; another runtime's starts afresh, saying why (BLG-461).
     const noRewind = fallbackFor(ws.sessionRuntime, 'rewind');
     const cut = noRewind ? undefined : session ? await sessionBefore(session, ws.path, { id: line.request, text: line.text }) : { sessionId: undefined };
-    // A Plastic task goes back to a changeset; any other worktree to its git snapshot.
-    const point = ws.plasticTask && line.request ? this.deps.manager.plasticPoint(id, line.request) : undefined;
+    // A Plastic task goes back to a changeset, one in pending changes mode to Beluga's copy of its files; any other worktree to its git snapshot.
+    const pending = ws.plasticTask?.pendingMode && line.request ? line.request : undefined;
+    const point = ws.plasticTask && !pending && line.request ? this.deps.manager.plasticPoint(id, line.request) : undefined;
     const snap = ws.kind === 'worktree' && !ws.plasticTask && line.request ? await snapshotAt(ws.path, promptRef(id, line.request)) : undefined;
     const fresh = noRewind ? ` ${noRewind}` : cut ? '' : ' Your agent couldn’t go back to exactly that point, so it starts afresh from here.';
     if (mode === 'here') {
       if (snap && !(await this.act("Couldn't put the files back", () => restoreSnapshot(ws.path, id, snap)))) return undefined;
       const rewound = point !== undefined ? await this.act("Couldn't put the files back", async () => ({ undone: await this.deps.manager.rewindPlasticTask(id, point) })) : undefined;
       if (point !== undefined && !rewound) return undefined;
+      const back = pending ? await this.act("Couldn't put the files back", () => this.deps.manager.rewindPendingTask(id, pending)) : undefined;
+      if (pending && !back) return undefined;
       this.deps.manager.rewindSession(id, cut?.sessionId ?? null);
       this.deps.forgetContext?.(channel);
       this.deps.store.dispatch({ type: 'history', channel, items: kept });
@@ -1576,7 +1593,9 @@ export class WorkspaceController {
             ? ' The files are as they were then (how they were just now is kept in git).'
             : rewound
               ? ` The files are as they were then${rewound.undone ? ` (what came after is kept in Plastic, on ${rewound.undone})` : ''}.`
-              : ' The files stay as they are: Beluga has no copy of them from then.';
+              : back
+                ? pendingBackWords(back)
+                : ' The files stay as they are: Beluga has no copy of them from then.';
       this.deps.store.dispatch({ type: 'system', channel, text: `Went back to before your edited message.${files}${fresh}` });
       this.saver.changed();
       this.deps.askClaude(prompt, channel);
@@ -1587,7 +1606,7 @@ export class WorkspaceController {
     const made = await this.act("Couldn't fork", () =>
       ws.kind === 'chat'
         ? this.deps.manager.forkChat(id, name, { session: cut?.sessionId ?? null, history })
-        : this.deps.manager.fork(id, name, { ...(snap ? { at: snap } : {}), ...(point !== undefined ? { atCs: point } : {}), session: cut?.sessionId ?? null, history }),
+        : this.deps.manager.fork(id, name, { ...(snap ? { at: snap } : {}), ...(point !== undefined ? { atCs: point } : {}), ...(pending ? { atPoint: pending } : {}), session: cut?.sessionId ?? null, history }),
     );
     if (!made) return undefined;
     // Claude Code looks for a conversation under the folder it runs in: bring the cut one along.
@@ -1595,7 +1614,17 @@ export class WorkspaceController {
     const to = `${WS_PREFIX}${made.id}`;
     this.loaded.delete(to);
     this.open(made.id);
-    const files = made.kind !== 'worktree' ? '' : snap || point !== undefined ? ', with the files as they were then' : ', with its committed files as they are now (Beluga has no copy of them from then)';
+    const laid = pending ? this.deps.manager.takeForkPoint(made.id) : undefined;
+    const files =
+      made.kind !== 'worktree'
+        ? ''
+        : snap || point !== undefined
+          ? ', with the files as they were then'
+          : laid?.kind === 'done'
+            ? `, with the files as they were then${laid.left.length ? `, except ${namesOf(laid.left)}: the branch changed ${laid.left.length === 1 ? 'it' : 'them'} since` : ''}`
+            : pending
+              ? ', with its pending files as they are now (Beluga has no copy of them from then)'
+              : ', with its committed files as they are now (Beluga has no copy of them from then)';
     this.deps.store.dispatch({ type: 'system', channel: to, text: `Forked from “${ws.name}” at your edited message${files}. “${ws.name}” stays as it was.${fresh}` });
     this.deps.toast(`Forked into ${made.name}`, 'success');
     if (made.kind === 'worktree') this.created(made, { from: id, about: prompt });

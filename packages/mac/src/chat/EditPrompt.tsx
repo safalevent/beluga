@@ -16,7 +16,7 @@ let lastMode: Mode = 'here';
  * Claude forgets it, a worktree's files are as they were then) or New Fork (a new worktree or chat
  * from that point; this one stays as it is). One box, the choice in its bar, one ↩.
  */
-export function EditPrompt({ wsId, lineId, text, worktree, filesStay = false, onClose }: { wsId: string; lineId: string; text: string; worktree: boolean; filesStay?: boolean; onClose: () => void }) {
+export function EditPrompt({ wsId, lineId, text, worktree, onClose }: { wsId: string; lineId: string; text: string; worktree: boolean; onClose: () => void }) {
   const { client } = useBeluga();
   const prefs = usePrefs();
   const [draft, setDraft] = useState(text);
@@ -63,14 +63,10 @@ export function EditPrompt({ wsId, lineId, text, worktree, filesStay = false, on
   };
   const note =
     mode === 'here'
-      ? filesStay
-        ? 'What came after this goes. The files stay as they are now.'
-        : worktree
+      ? worktree
         ? 'What came after this goes, and the files go back to how they were then.'
         : 'What came after this goes, and your agent forgets it.'
-      : filesStay
-        ? 'Goes on in a new worktree with the files as they are now. This one stays as it is.'
-        : worktree
+      : worktree
         ? 'Goes on in a new worktree from this point. This one stays as it is.'
         : 'Goes on in a new chat from this point. This one stays as it is.';
   const keys = prefs.sendWith === 'enter' ? '↩' : chordLabel('Cmd+Enter');
@@ -96,8 +92,8 @@ export function EditPrompt({ wsId, lineId, text, worktree, filesStay = false, on
             box.current?.focus();
           }}
           options={[
-            { value: 'here', label: 'Rewind Here', icon: 'back', hint: worktree && !filesStay ? 'This conversation goes back to this message, and its files too' : 'This conversation goes back to this message' },
-            { value: 'fork', label: 'New Fork', icon: 'branch', hint: filesStay ? 'A new worktree from this point, files as they are now' : worktree ? 'A new worktree from this point, files as they were then' : 'A new chat from this point' },
+            { value: 'here', label: 'Rewind Here', icon: 'back', hint: worktree ? 'This conversation goes back to this message, and its files too' : 'This conversation goes back to this message' },
+            { value: 'fork', label: 'New Fork', icon: 'branch', hint: worktree ? 'A new worktree from this point, files as they were then' : 'A new chat from this point' },
           ]}
         />
         <span className={s.note}>{note}</span>

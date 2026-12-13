@@ -1,6 +1,10 @@
+import { readFileSync, statSync } from 'node:fs';
+import path from 'node:path';
 import { z } from 'zod';
 import type { AgentRef } from '../protocol.js';
 import { commitAll, tryGit } from '../workspaces/git.js';
+import { carriable } from '../workspaces/carried.js';
+import { readPoint } from '../workspaces/plastic-pending.js';
 import { branchWithSpace, pendingFiles, shareableBranch } from '../workspaces/plastic-tasks.js';
 import type { Workspace } from '../workspaces/types.js';
 import { MoveTransfers } from './move-transfer.js';
@@ -17,6 +21,10 @@ import type { WorkspaceController } from './workspace-controller.js';
  * (nothing committed unless you said so) → a new worktree there on that branch, its conversation
  * saved and handed to its agent with your next message, its .env asked about as for any new one →
  * the old one archived here, only once the new one is there.
+ *
+ * A Plastic task in pending changes mode has no branch of its own: its pending files go in the
+ * package themselves (version 2), with the changeset its folder is on, and a task in the same mode
+ * is made there with them. Nothing is checked in, and nothing goes to the Plastic server.
  */
 
 export interface WorktreeCheck {
@@ -30,13 +38,19 @@ export interface WorktreeCheck {
 }
 
 export interface WorktreePackage {
-  readonly version: 1;
+  /** 2: a pending changes task's, with `pending` (an older Beluga refuses it rather than make a task on the branch itself). */
+  readonly version: 1 | 2;
   /** `baseCs`: a Plastic task's, the changeset of its base it began at (for "behind"). */
   readonly ws: { readonly name: string; readonly branch: string; readonly agent?: AgentRef; readonly model?: string; readonly baseCs?: number };
   readonly history: readonly LogItem[];
   readonly git: PlanBranches;
   readonly project: { readonly name: string; readonly origin?: string };
+  /** A pending changes task's: the changeset its folder is on, and its own pending files (`data`: base64; none for a deleted one). `ws.branch` is the branch it works on. */
+  readonly pending?: { readonly cs: number; readonly files: readonly { readonly path: string; readonly gone: boolean; readonly data?: string }[] };
 }
+
+/** A pending changes task's files go along whole, at most this much in all (the package is at most MAX_MOVE, and base64 adds a third). */
+export const PENDING_MOVE_MAX = 100 * 1024 * 1024;
 
 /** A git branch name, or a Plastic one ("/main/beluga-çiz"). */
 const Branch = z
@@ -46,11 +60,12 @@ const Branch = z
 
 const Package = z
   .object({
-    version: z.literal(1),
+    version: z.union([z.literal(1), z.literal(2)]),
     ws: z.object({ name: z.string().min(1).max(200), branch: Branch, agent: z.unknown().optional(), model: z.string().max(100).optional(), baseCs: z.number().int().min(0).optional() }),
     history: z.array(z.object({ id: z.string(), channel: z.string(), type: z.string() }).passthrough()).max(50_000),
     git: z.union([z.object({ branches: z.array(Branch).max(1), via: z.literal('origin') }), z.object({ branches: z.array(Branch).max(1), via: z.literal('bundle'), bundle: z.string() })]),
     project: z.object({ name: z.string(), origin: z.string().optional() }),
+    pending: z.object({ cs: z.number().int().min(0), files: z.array(z.object({ path: z.string().min(1).max(1000), gone: z.boolean(), data: z.string().optional() })).max(100_000) }).optional(),
   })
   .passthrough();
 
@@ -61,6 +76,8 @@ export interface WorktreeMoverDeps {
   readonly store: Store;
   readonly controller: WorkspaceController;
   readonly now?: () => number;
+  /** PENDING_MOVE_MAX (a test makes it small). */
+  readonly pendingMax?: number;
 }
 
 export class WorktreeMover {
@@ -73,16 +90,16 @@ export class WorktreeMover {
   private need(id: string): Workspace {
     const ws = this.deps.controller.manager.find(id);
     if (!ws || ws.archived) throw new Error('That worktree isn’t here any more');
-    if (ws.plasticTask?.pendingMode) throw new Error('This task keeps its work as pending changes on this computer and checks nothing in, so Plastic has nothing to send: check its work in first');
+    if (ws.plasticTask?.pendingMode && ws.base) return ws;
     if (ws.kind !== 'worktree' || !ws.branch) throw new Error('Only a worktree (its own branch) continues on another computer');
     return ws;
   }
 
   async check(id: string): Promise<WorktreeCheck> {
     const ws = this.need(id);
-    // A Plastic task: what isn't checked in yet.
-    const dirty = ws.plasticTask ? (await pendingFiles(this.deps.controller.manager.cm, ws.path)).map((f) => f.path) : ((await tryGit(ws.path, ['status', '--porcelain'])) ?? '').split('\n').filter(Boolean).map((l) => l.slice(3));
-    return { name: ws.name, branch: ws.branch!, dirty: dirty.slice(0, DIRTY_SHOWN).concat(dirty.length > DIRTY_SHOWN ? [`${dirty.length - DIRTY_SHOWN} more`] : []), busy: this.busy(id), project: await this.project(ws) };
+    // A Plastic task: what isn't checked in yet. A pending changes task's pending files go along as they are.
+    const dirty = ws.plasticTask?.pendingMode ? [] : ws.plasticTask ? (await pendingFiles(this.deps.controller.manager.cm, ws.path)).map((f) => f.path) : ((await tryGit(ws.path, ['status', '--porcelain'])) ?? '').split('\n').filter(Boolean).map((l) => l.slice(3));
+    return { name: ws.name, branch: ws.branch ?? ws.base!, dirty: dirty.slice(0, DIRTY_SHOWN).concat(dirty.length > DIRTY_SHOWN ? [`${dirty.length - DIRTY_SHOWN} more`] : []), busy: this.busy(id), project: await this.project(ws) };
   }
 
   /** Packed to go: its branch sent where the other side can fetch it, its conversation. Changes not committed are committed only with `commit`. */
@@ -90,8 +107,9 @@ export class WorktreeMover {
     const ws = this.need(id);
     if (this.busy(id)) throw new Error(`Its agent, or a thread of it, is at work: let it finish its turn, then continue it on ${opts.to}`);
     const plastic = ws.plasticTask ? this.deps.controller.manager.cm : undefined;
-    if (plastic && !shareableBranch(ws.branch!)) throw new Error(branchWithSpace(ws.branch!));
+    if (plastic && !shareableBranch(ws.branch ?? ws.base!)) throw new Error(branchWithSpace(ws.branch ?? ws.base!));
     const c = await this.check(id);
+    if (ws.plasticTask?.pendingMode) return this.transfers.send(await this.pendingPackage(ws, c.project), 'This task');
     if (c.dirty.length && !opts.commit) throw new Error(`It has changes not committed (${c.dirty.join(', ')})`);
     const wip = `Work in progress, before continuing on ${opts.to}`;
     // A Plastic task's are checked in to its branch: the other computer takes them from the server.
@@ -110,6 +128,24 @@ export class WorktreeMover {
     return this.transfers.send(pkg, 'This worktree');
   }
 
+  /** A pending changes task's package: its own pending files themselves (not what still is as it came from the main folder, nor a secret), read once whole. */
+  private async pendingPackage(ws: Workspace, project: WorktreeCheck['project']): Promise<WorktreePackage> {
+    const point = await readPoint(this.deps.controller.manager.cm, ws.path, ws.plasticTask!.pendingMode!.came);
+    const files = point.files.filter((f) => carriable(f.path));
+    const at = (rel: string): string => path.join(ws.path, ...rel.split('/'));
+    const bytes = files.reduce((n, f) => (f.gone ? n : n + statSync(at(f.path)).size), 0);
+    const max = this.deps.pendingMax ?? PENDING_MOVE_MAX;
+    if (bytes > max) throw new Error(`Its pending files are ${Math.ceil(bytes / (1024 * 1024))} MB, and at most ${Math.floor(max / (1024 * 1024))} MB go to another computer: put its work in the main folder and check some of it in first`);
+    return {
+      version: 2,
+      ws: { name: ws.name, branch: ws.base!, ...(ws.agent ? { agent: ws.agent } : {}), ...(ws.model ? { model: ws.model } : {}) },
+      history: this.history(ws.id),
+      git: { branches: [], via: 'origin' },
+      project,
+      pending: { cs: point.cs, files: files.map((f) => (f.gone ? f : { ...f, data: readFileSync(at(f.path)).toString('base64') })) },
+    };
+  }
+
   chunk = (token: string, n: number): string => this.transfers.chunk(token, n);
   receive = (token: string, n: number, total: number, data: string): void => this.transfers.receive(token, n, total, data);
 
@@ -124,15 +160,20 @@ export class WorktreeMover {
     const m = this.deps.controller.manager;
     const project = this.deps.store.getState().projects.find((p) => p.id === projectId && p.root);
     if (!project) throw new Error('That project isn’t here');
-    // A Plastic project's branch is on its server: only checked, and the folder made here takes it over.
-    const made = await takeBranches(project.root, pkg.git, project.plastic?.native ? m.cm : undefined);
+    // A Plastic project's branch is on its server: only checked, and the folder made here takes it over. A pending changes task has none.
+    const made = pkg.pending ? [] : await takeBranches(project.root, pkg.git, project.plastic?.native ? m.cm : undefined);
     try {
-      const ws = await m.createWorktreeOn(projectId, pkg.ws.name, pkg.ws.branch, { continuedFrom: from, carryFrom: `your agent on ${from}`, ...(pkg.ws.agent ? { agent: pkg.ws.agent } : {}), ...(pkg.ws.model ? { model: pkg.ws.model } : {}) }, pkg.ws.baseCs !== undefined ? { baseCs: pkg.ws.baseCs } : {});
+      const extra = { continuedFrom: from, carryFrom: `your agent on ${from}`, ...(pkg.ws.agent ? { agent: pkg.ws.agent as AgentRef } : {}), ...(pkg.ws.model ? { model: pkg.ws.model } : {}) };
+      const sent = pkg.pending ? new Map(pkg.pending.files.map((f) => [f.path, f.data ?? ''])) : undefined;
+      const ws =
+        pkg.pending && sent
+          ? await m.takePendingTask(projectId, pkg.ws.name, { base: pkg.ws.branch, cs: pkg.pending.cs, files: pkg.pending.files.map((f) => ({ path: f.path, gone: f.gone })), read: (rel) => Buffer.from(sent.get(rel) ?? '', 'base64') }, extra)
+          : await m.createWorktreeOn(projectId, pkg.ws.name, pkg.ws.branch, extra, pkg.ws.baseCs !== undefined ? { baseCs: pkg.ws.baseCs } : {});
       const channel = `${WS}${ws.id}`;
       const at = (this.deps.now ?? Date.now)();
       m.saveHistory(ws.id, [
         ...pkg.history.map((l) => ({ ...l, channel }) as LogItem),
-        { id: `continued-${at}`, type: 'system', channel, text: `Continued here from ${from} on ${pkg.ws.branch}. Its agent here starts fresh: your next message takes this conversation along.`, ts: at, level: 'info' } as LogItem,
+        { id: `continued-${at}`, type: 'system', channel, text: `Continued here from ${from} ${pkg.pending ? `with its pending changes, on ${pkg.ws.branch}` : `on ${pkg.ws.branch}`}. Its agent here starts fresh: your next message takes this conversation along.`, ts: at, level: 'info' } as LogItem,
       ]);
       await this.deps.controller.refresh();
       return ws.id;
@@ -154,6 +195,8 @@ export class WorktreeMover {
   async undo(id: string): Promise<void> {
     const ws = this.deps.controller.manager.find(id);
     if (!ws?.continuedFrom) throw new Error('That worktree didn’t come from another computer');
+    // A pending changes task's work is still on the computer it came from: archived here without it.
+    if (!ws.archived && ws.plasticTask?.pendingMode) this.deps.controller.manager.markContinuedOn(id, ws.continuedFrom);
     if (!ws.archived) await this.deps.controller.archive(id, true, { quiet: true });
   }
 

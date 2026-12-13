@@ -565,7 +565,7 @@ export async function taskFileDiff(cm: CmRunner, t: Pick<TaskRef, 'dir' | 'baseC
 }
 
 /** `rel` under `root` as an absolute path; undefined when it leads out (`..`, another drive's "D:/x"). */
-const inside = (root: string, rel: string): string | undefined => {
+export const inside = (root: string, rel: string): string | undefined => {
   if (/^[A-Za-z]:/.test(rel)) return undefined;
   const target = path.resolve(root, rel);
   return target.startsWith(path.resolve(root) + path.sep) ? target : undefined;
@@ -968,7 +968,7 @@ export const diffPaths = (out: string): string[] => out.split(/\r?\n/).map((l) =
  * time and the size first, and a write in the same second with the same size (a binary kept whole)
  * would look unchanged and never reach the main folder (B2-108).
  */
-function writeSeen(file: string, bytes: string | Buffer): void {
+export function writeSeen(file: string, bytes: string | Buffer): void {
   writeFileSync(file, bytes);
   const later = new Date(Date.now() + 2000);
   utimesSync(file, later, later);

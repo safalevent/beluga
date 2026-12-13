@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -7,7 +7,12 @@ import { PLASTIC_PENDING_REASON, denyReason, runsTaskCm } from '../src/agent/pol
 import { buildPlasticTaskAppend } from '../src/agent/prompt.js';
 import { branchState } from '../src/core/branch-state.js';
 import { landingWords } from '../src/core/land-on-base.js';
-import { WorkspaceManager } from '../src/workspaces/manager.js';
+import { Store, initialState } from '../src/core/store.js';
+import { type WorkspaceController, pendingBackWords } from '../src/core/workspace-controller.js';
+import { WorktreeMover } from '../src/core/worktree-move.js';
+import { API } from '../src/ipc/api.js';
+import { continueOn } from '../src/machines/move.js';
+import { POINTS_KEPT, WorkspaceManager } from '../src/workspaces/manager.js';
 import { landPending } from '../src/workspaces/plastic-pending.js';
 import { WorkspaceStore } from '../src/workspaces/store.js';
 import { fakeCm, verb } from './fake-cm.js';
@@ -49,8 +54,14 @@ function plastic() {
       return asked.filter((f) => kept.has(f)).map((f) => `${createHash('md5').update(kept.get(f)!).digest('base64')}|${f}`).join('\n');
     }
     if (args[0] === 'diff') return (diffs.get(`${args[1]} ${args[2]}`) ?? []).join('\n');
+    if (args[0] === 'find' && args[1] === 'changeset') return `${server.head}\n`;
     if (args[0] === 'update') at.set(cwd, server.head);
-    if (args[0] === 'undo') pending.set(cwd, []);
+    // cm undo of some files: each back to what Plastic has (`kept`), no longer pending; of everything: nothing pending.
+    if (args[0] === 'undo' && args.includes('-')) {
+      const undone = (fake.calls.at(-1)?.input ?? '').split('\n');
+      for (const f of undone) if (kept.has(f)) writeFileSync(f, kept.get(f)!);
+      pending.set(cwd, (pending.get(cwd) ?? []).filter(([, rel]) => !undone.includes(path.join(cwd, rel))));
+    } else if (args[0] === 'undo') pending.set(cwd, []);
     // cm remove deletes the file and keeps the delete as a pending change.
     if (args[0] === 'remove') for (const f of (fake.calls.at(-1)?.input ?? '').split('\n')) rmSync(f, { force: true });
     if (args[0] === 'checkin') {
@@ -93,10 +104,21 @@ async function project() {
   };
   const live = (wsId: string) => mgr.list.find((x) => x.id === id)!.workspaces.find((w) => w.id === wsId)!;
   const steps = (wsId: string): string[] => branchState({ projects: mgr.list, gh: true, prs: {}, conflicts: {} }, live(wsId))!.steps.map((s) => s.id);
-  return { ...p, mgr, root, id, task, agentWrites, live, steps };
+  return { ...p, mgr, root, id, task, agentWrites, live, steps, home: path.join(base, 'home') };
 }
 
-const toServer = (calls: ReturnType<typeof plastic>['calls']): string[] => calls.map((c) => verb(c)).filter((v) => /^(checkin|ci|branch|merge|shelveset|codereview)\b/.test(v));
+const toServer = (calls: ReturnType<typeof plastic>['calls']): string[] => calls.map((c) => verb(c)).filter((v) => /^(checkin|ci|branch|merge|shelve|shelveset|codereview)\b/.test(v));
+
+/** Continue On between two managers, each with its own Beluga home, as the app runs it (machines/move.ts). */
+function mover(m: WorkspaceManager, pendingMax?: number) {
+  const s = new Store(initialState('room'));
+  const publish = (): void => void s.dispatch({ type: 'projects', projects: m.list });
+  publish();
+  const controller = { manager: m, refresh: async () => (await m.refresh(), publish()), archive: async (id: string) => (await m.archive(id), publish(), true) } as unknown as WorkspaceController;
+  const w = new WorktreeMover({ store: s, controller, ...(pendingMax !== undefined ? { pendingMax } : {}) });
+  const fns: Record<string, (...a: unknown[]) => unknown> = { 'workspaces.moveCheck': w.check, 'workspaces.movePack': w.packOut, 'workspaces.moveChunk': w.chunk, 'workspaces.moveReceive': w.receive, 'workspaces.moveLand': w.landIn, 'workspaces.moveDone': w.done, 'workspaces.moveUndo': w.undo } as never;
+  return { call: async (method: string, ...args: unknown[]) => fns[method]!.apply(w, API[method as keyof typeof API].args.parse(args) as unknown[]) };
+}
 
 describe('a Plastic task in pending changes mode', () => {
   it('has no branch, and its work lands in the main folder as pending changes with nothing sent to the server', async () => {
@@ -407,6 +429,160 @@ describe('a Plastic task in pending changes mode', () => {
     expect(await t.mgr.checkInPending(ws.id, 'Enemy hp')).toMatchObject({ checkedIn: ['Enemy.cs'] });
     expect(readFileSync(path.join(ws.path, 'Notes.txt'), 'utf8')).toBe('mine, later\n');
     expect(Object.keys(t.live(ws.id).plasticTask!.pendingMode!.came!)).toEqual(['Notes.txt']);
+  });
+});
+
+describe('Rewind Here on a task in pending changes mode', () => {
+  it('puts its folder back to Beluga’s copy from that message, and its next landing makes the main folder follow, with nothing sent to the server', async () => {
+    const t = await project();
+    const ws = await t.task('Jump higher');
+    // What Plastic has for each file, in both folders (cm undo writes it back).
+    for (const dir of [t.root, ws.path]) {
+      t.kept.set(path.join(dir, 'Main.cs'), 'class Main {}\n');
+      t.kept.set(path.join(dir, 'Enemy.cs'), 'class Enemy {}\n');
+    }
+    const read = (dir: string, rel: string): string | undefined => (existsSync(path.join(dir, rel)) ? readFileSync(path.join(dir, rel), 'utf8') : undefined);
+    t.agentWrites(ws.path, 'Main.cs', 'class Main { void Jump() {} }\n');
+    t.agentWrites(ws.path, 'Notes.cs', 'class Notes {}\n', 'PR');
+    await t.mgr.land(ws.id, 'unused');
+    t.pending.set(t.root, [['CH', 'Main.cs'], ['PR', 'Notes.cs']]);
+    await t.mgr.markPoint(ws.id, 'req-1');
+
+    // After that message: Main.cs taken back, Notes.cs changed again, Late.cs new, Enemy.cs deleted; and landed.
+    writeFileSync(path.join(ws.path, 'Main.cs'), 'class Main {}\n');
+    writeFileSync(path.join(ws.path, 'Notes.cs'), 'class Notes { int n; }\n');
+    writeFileSync(path.join(ws.path, 'Late.cs'), 'class Late {}\n');
+    rmSync(path.join(ws.path, 'Enemy.cs'));
+    t.pending.set(ws.path, [['PR', 'Notes.cs'], ['PR', 'Late.cs'], ['DE', 'Enemy.cs']]);
+    expect(await t.mgr.land(ws.id, 'unused')).toMatchObject({ ok: true });
+    t.pending.set(t.root, [['PR', 'Notes.cs'], ['PR', 'Late.cs'], ['DE', 'Enemy.cs']]);
+    expect([read(t.root, 'Main.cs'), read(t.root, 'Late.cs'), read(t.root, 'Enemy.cs')]).toEqual(['class Main {}\n', 'class Late {}\n', undefined]);
+
+    const before = t.calls.length;
+    expect(await t.mgr.rewindPendingTask(ws.id, 'req-1')).toMatchObject({ kind: 'done', left: [] });
+    // The rewind lands again by itself, so the main folder follows the task back (B2-109, seen on the lab).
+    expect(t.calls.slice(before).some((c) => c.cwd === t.root && c.args[0] === 'status')).toBe(true);
+    expect(pendingBackWords({ kind: 'done', left: [], mainKept: true })).toMatch(/main folder/);
+    const asThen = ['class Main { void Jump() {} }\n', 'class Notes {}\n', undefined, 'class Enemy {}\n'];
+    expect(['Main.cs', 'Notes.cs', 'Late.cs', 'Enemy.cs'].map((f) => read(ws.path, f))).toEqual(asThen);
+    // The deleted file came back through cm undo; the new ones were never undone, only deleted.
+    expect(t.calls.filter((c) => c.cwd === ws.path && c.args[0] === 'undo').map((c) => c.input)).toEqual([path.join(ws.path, 'Enemy.cs')]);
+    expect(pendingBackWords({ kind: 'done', left: [] })).toBe(' The files are as they were then.');
+
+    // The next landing: the main folder has the task's work as it was then, and Late.cs, which Beluga put there, is gone.
+    t.pending.set(ws.path, [['CH', 'Main.cs'], ['PR', 'Notes.cs']]);
+    expect(await t.mgr.land(ws.id, 'unused')).toMatchObject({ ok: true });
+    expect(['Main.cs', 'Notes.cs', 'Late.cs', 'Enemy.cs'].map((f) => read(t.root, f))).toEqual(asThen);
+    expect(t.live(ws.id).plasticTask!.pendingMode!.laid).toMatchObject({ 'Main.cs': expect.any(String), 'Notes.cs': expect.any(String) });
+    expect(Object.keys(t.live(ws.id).plasticTask!.pendingMode!.laid).sort()).toEqual(['Main.cs', 'Notes.cs']);
+    expect(toServer(t.calls)).toEqual([]);
+    expect(t.calls.some((c) => /shelve/.test(c.args.join(' ')))).toBe(false);
+  });
+
+  it('leaves a file the branch changed since that message as it is, and names it; a fork from there gets the copy too', async () => {
+    const t = await project();
+    const ws = await t.task('Jump higher');
+    t.agentWrites(ws.path, 'Main.cs', 'class Main { int v1; }\n');
+    t.agentWrites(ws.path, 'Enemy.cs', 'class Enemy { int v1; }\n');
+    await t.mgr.markPoint(ws.id, 'req-1');
+    t.agentWrites(ws.path, 'Main.cs', 'class Main { int v2; }\n');
+    t.agentWrites(ws.path, 'Enemy.cs', 'class Enemy { int v2; }\n');
+    // Its folder was updated since to cs:9, where a teammate changed Enemy.cs.
+    t.server.head = 9;
+    t.at.set(ws.path, 9);
+    t.diffs.set('cs:7 cs:9', ['/Enemy.cs']);
+
+    const back = await t.mgr.rewindPendingTask(ws.id, 'req-1');
+    expect(back).toEqual({ kind: 'done', left: ['Enemy.cs'] });
+    expect(readFileSync(path.join(ws.path, 'Main.cs'), 'utf8')).toBe('class Main { int v1; }\n');
+    expect(readFileSync(path.join(ws.path, 'Enemy.cs'), 'utf8')).toBe('class Enemy { int v2; }\n');
+    expect(t.calls.find((c) => c.cwd === ws.path && c.args[0] === 'undo')!.input).toBe(path.join(ws.path, 'Main.cs'));
+    expect(pendingBackWords(back)).toBe(' The files are as they were then, except Enemy.cs: the branch changed it since, so it stays as it is.');
+
+    const fork = await t.mgr.fork(ws.id, 'Again', { atPoint: 'req-1' });
+    expect(fork.plasticTask?.pendingMode).toBeDefined();
+    expect(readFileSync(path.join(fork.path, 'Main.cs'), 'utf8')).toBe('class Main { int v1; }\n');
+    expect(existsSync(path.join(fork.path, 'Enemy.cs'))).toBe(false);
+    expect(t.mgr.takeForkPoint(fork.id)).toEqual({ kind: 'done', left: ['Enemy.cs'] });
+    expect(toServer(t.calls)).toEqual([]);
+  });
+
+  it('leaves the files as they are with no copy, or one that was too big, and says so', async () => {
+    const t = await project();
+    const ws = await t.task('Jump higher');
+    t.agentWrites(ws.path, 'Main.cs', 'class Main { int v1; }\n');
+    expect(await t.mgr.rewindPendingTask(ws.id, 'never-sent')).toEqual({ kind: 'none' });
+    t.mgr.pendingPointMax = 4;
+    await t.mgr.markPoint(ws.id, 'big');
+    t.agentWrites(ws.path, 'Main.cs', 'class Main { int v2; }\n');
+    const back = await t.mgr.rewindPendingTask(ws.id, 'big');
+    expect(back).toEqual({ kind: 'too_big' });
+    expect(readFileSync(path.join(ws.path, 'Main.cs'), 'utf8')).toBe('class Main { int v2; }\n');
+    expect(t.calls.some((c) => c.cwd === ws.path && c.args[0] === 'undo')).toBe(false);
+    expect(pendingBackWords(back)).toMatch(/stay as they are: they were too big/);
+    expect(pendingBackWords({ kind: 'none' })).toMatch(/stay as they are: Beluga has no copy/);
+  });
+
+  it('keeps the latest copies only, in Beluga’s own folder, and drops them with the task', async () => {
+    const t = await project();
+    const ws = await t.task('Jump higher');
+    t.agentWrites(ws.path, 'Main.cs', 'class Main { int v1; }\n');
+    for (let n = 1; n <= POINTS_KEPT + 2; n++) await t.mgr.markPoint(ws.id, `req-${n}`);
+    const kept = path.join(t.home, 'pending-points', ws.id);
+    const points = readdirSync(kept).filter((f) => f !== 'order.json');
+    expect(points).toHaveLength(POINTS_KEPT);
+    expect(points).not.toContain('req-1');
+    expect(points).not.toContain('req-2');
+    expect(points).toContain(`req-${POINTS_KEPT + 2}`);
+    expect(existsSync(path.join(ws.path, '.beluga', 'pending-points'))).toBe(false);
+    await t.mgr.remove(ws.id);
+    expect(existsSync(kept)).toBe(false);
+  });
+});
+
+describe('a task in pending changes mode continued on another computer', () => {
+  it('goes with its pending files, byte for byte, to a task in the same mode at the same changeset; nothing is checked in on either side', async () => {
+    const desk = await project();
+    const laptop = await project();
+    const ws = await desk.task('Jump higher');
+    const art = Buffer.from([0, 1, 2, 255, 254, 13, 10, 0]);
+    desk.agentWrites(ws.path, 'Main.cs', 'class Main { void Jump() {} }\n');
+    mkdirSync(path.join(ws.path, 'Art'));
+    writeFileSync(path.join(ws.path, 'Art', 'jump.png'), art);
+    rmSync(path.join(ws.path, 'Enemy.cs'));
+    desk.pending.set(ws.path, [...desk.pending.get(ws.path)!, ['PR', path.join('Art', 'jump.png')], ['DE', 'Enemy.cs']]);
+    writeFileSync(path.join(laptop.root, 'Notes.txt'), 'the laptop’s own\n');
+    laptop.pending.set(laptop.root, [['PR', 'Notes.txt']]);
+
+    const moved = await continueOn({ from: mover(desk.mgr), to: mover(laptop.mgr), workspaceId: ws.id, fromPlace: { name: 'desk' }, toPlace: { name: 'laptop' }, projectThere: async () => laptop.id, sleep: async () => undefined });
+    const there = laptop.mgr.find(moved)!;
+    expect(there).toMatchObject({ base: '/main', continuedFrom: 'desk', plasticTask: { rep: REP, baseCs: 7, pendingMode: { laid: {} } } });
+    expect(there.branch).toBeUndefined();
+    expect(readFileSync(path.join(there.path, 'Main.cs'), 'utf8')).toBe('class Main { void Jump() {} }\n');
+    expect(readFileSync(path.join(there.path, 'Art', 'jump.png')).equals(art)).toBe(true);
+    expect(existsSync(path.join(there.path, 'Enemy.cs'))).toBe(false);
+    // The laptop's main folder's own pending file came into the task as the owner's, as for any new task.
+    expect(Object.keys(there.plasticTask!.pendingMode!.came ?? {})).toEqual(['Notes.txt']);
+    expect(laptop.mgr.loadHistory<{ text?: string }>(moved).at(-1)!.text).toMatch(/^Continued here from desk with its pending changes, on \/main\./);
+    expect(desk.mgr.find(ws.id)).toMatchObject({ archived: true, continuedOn: 'laptop' });
+    for (const side of [desk, laptop]) {
+      expect(toServer(side.calls)).toEqual([]);
+      expect(side.calls.some((c) => /shelve/.test(c.args.join(' ')))).toBe(false);
+    }
+  });
+
+  it('is refused above the size limit, and when Plastic there doesn’t have its changeset; nothing moves', async () => {
+    const desk = await project();
+    const laptop = await project();
+    const ws = await desk.task('Jump higher');
+    desk.agentWrites(ws.path, 'Main.cs', 'class Main { void Jump() {} }\n');
+    const go = (pendingMax?: number) => continueOn({ from: mover(desk.mgr, pendingMax), to: mover(laptop.mgr), workspaceId: ws.id, fromPlace: { name: 'desk' }, toPlace: { name: 'laptop' }, projectThere: async () => laptop.id, sleep: async () => undefined });
+    await expect(go(8)).rejects.toThrow(/go to another computer: put its work in the main folder/);
+
+    laptop.server.head = 5;
+    await expect(go()).rejects.toThrow(/Plastic here has no changeset 7 on \/main/);
+    expect(desk.mgr.find(ws.id)?.archived).toBeUndefined();
+    expect(laptop.mgr.list.find((p) => p.id === laptop.id)!.workspaces.filter((w) => w.kind === 'worktree')).toEqual([]);
   });
 });
 

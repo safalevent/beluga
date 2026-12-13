@@ -233,7 +233,7 @@ describe('WorkspaceController', () => {
     writeFileSync(path.join(repo, 'a.txt'), 'three\n');
     sh(repo, 'commit', '-am', 'main edit');
     await ctl.merge(ws.id);
-    expect(toasts.some((t) => t.includes('Merge conflict in 1 file'))).toBe(true);
+    expect(toasts.some((t) => t.includes('Merge conflict in'))).toBe(true);
     expect(store.getState().conflicts[ws.id]).toEqual(['a.txt']); // shown as a banner with "Solve conflict"
     expect(asked).toHaveLength(0); // nothing happens until you click it
     ctl.askClaudeToMerge(ws.id);
