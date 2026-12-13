@@ -2892,12 +2892,12 @@ export class WorkspaceManager {
    * Land a worktree's work on its base in the main folder (Straight to main, workspaces/land.ts):
    * what's left uncommitted is committed first, as `message`.
    */
-  async land(id: string, message: string, task?: string): Promise<LandResult> {
+  async land(id: string, message: string, task?: string, quiet = false): Promise<LandResult> {
     const ws = this.require(id);
     if (ws.plasticTask?.pendingMode && !ws.archived) {
       // A file that still has the markers Beluga wrote is never put in the main folder.
       const marked = this.stillMarked(ws);
-      return marked.length ? { ok: false, reason: 'unsolved', files: marked } : this.landPendingTask(this.require(id));
+      return marked.length ? { ok: false, reason: 'unsolved', files: marked } : this.landPendingTask(this.require(id), quiet);
     }
     if (ws.kind !== 'worktree' || !ws.branch || ws.archived) throw new WorkspaceError('Only worktrees can land on main');
     // A task holds the main folder (turns): it's on that task's branch, so nothing lands until it's back.
@@ -2941,14 +2941,16 @@ export class WorkspaceManager {
   }
 
   /** A Plastic task's numbers, asked of cm now and kept for the refreshes until the next ask (cm failing: the last ones). */
-  private async readTaskStatus(ws: WorkspaceRecord, round?: StatusRound): Promise<g.Status | undefined> {
+  private async readTaskStatus(ws: WorkspaceRecord, round?: StatusRound, sameFolder = false): Promise<g.Status | undefined> {
     if (ws.plasticTask?.pendingMode && ws.base && !ws.archived && existsSync(ws.path)) {
       const mode = ws.plasticTask.pendingMode;
       // shortcut: "behind" isn't counted here (always 0); a message sent brings the folder up to date anyway (settlePending).
       // The main folder's pending files are the same for each pending changes task of a round: read once (B2-99).
       let main = round?.main.get(ws.projectRoot);
       if (round && !main) round.main.set(ws.projectRoot, (main = mainChanged(this.cm, ws.projectRoot)));
-      const pending = await pendingState(this.cm, { root: ws.projectRoot, dir: ws.path, laid: mode.laid, came: mode.came, main }).then(
+      const known = sameFolder ? this.ownPending.get(ws.id) : undefined;
+      const own = known ? Promise.resolve(known) : mainChanged(this.cm, ws.path).then((files) => (this.ownPending.set(ws.id, files), files));
+      const pending = await pendingState(this.cm, { root: ws.projectRoot, dir: ws.path, laid: mode.laid, came: mode.came, main, own }).then(
         (s): g.Status => ({ branch: ws.base!, changed: s.changed, ahead: 0, behind: 0, pendingMode: { waiting: s.waiting, inMain: s.inMain }, ...(s.checkedIn || (mode.checkedIn && !s.changed) ? { landed: true as const } : {}) }),
         () => this.taskStatuses.get(ws.id),
       );
@@ -3298,11 +3300,18 @@ export class WorkspaceManager {
   }
 
   /** The main folder's pending files changed (a landing, a check-in): the other pending changes tasks' numbers are counted against it, so they are read again. */
-  private async rereadPending(root: string, except: string): Promise<void> {
+  private async rereadPending(root: string, except: string, round = newRound()): Promise<void> {
     const others = this.records.filter((r) => r.projectRoot === root && r.id !== except && r.plasticTask?.pendingMode && !r.archived);
-    const round = newRound();
-    await mapLimit(others, TASKS_AT_ONCE, (r) => this.readTaskStatus(r, round));
+    // Their own folders didn't change: the list of each one's files is the one read last (B2-111).
+    await mapLimit(others, TASKS_AT_ONCE, (r) => this.readTaskStatus(r, round, true));
   }
+
+  /**
+   * Each pending changes task's own pending files, as `cm status` last listed them in its folder.
+   * A read of the other tasks after a landing or a check-in uses it: only the main folder changed
+   * then, and a `cm status` in each of twenty task folders took 18 s (B2-111).
+   */
+  private readonly ownPending = new Map<string, Awaited<ReturnType<typeof mainChanged>>>();
 
   /** Landings in a Plastic project's main folder, one at a time per project: two tasks never write there at once. */
   private readonly landings = new Map<string, Promise<unknown>>();
@@ -3312,7 +3321,7 @@ export class WorkspaceManager {
    * are pending changes. Nothing is checked in. Refused, with the files named, when the main folder
    * has other changes in a file (the owner's, or another task's) or the branch moved in one.
    */
-  private landPendingTask(ws: Workspace): Promise<LandResult> {
+  private landPendingTask(ws: Workspace, quiet = false): Promise<LandResult> {
     const run = async (): Promise<LandResult> => {
       const task = this.find(ws.id)?.plasticTask;
       if (!task?.pendingMode || !existsSync(ws.path)) return { ok: true, landed: 0, pending: true };
@@ -3322,8 +3331,11 @@ export class WorkspaceManager {
       if (!out.ok) return out;
       // New work since a check-in: the task isn't done any more.
       this.patchRecord(ws.id, { plasticTask: { ...task, pendingMode: { laid: out.laid, ...(task.pendingMode.came ? { came: task.pendingMode.came } : {}), ...(task.pendingMode.checkedIn && !out.total ? { checkedIn: true as const } : {}) } } });
-      await this.readTaskStatus(this.require(ws.id));
-      await this.rereadPending(ws.projectRoot, ws.id);
+      // `quiet`: a check-in comes next and reads the numbers after it, once.
+      if (quiet) return { ok: true, landed: out.written, pending: true };
+      const round = newRound();
+      await this.readTaskStatus(this.require(ws.id), round);
+      await this.rereadPending(ws.projectRoot, ws.id, round);
       await this.refresh();
       return { ok: true, landed: out.written, pending: true };
     };
@@ -3336,20 +3348,22 @@ export class WorkspaceManager {
    * Pending changes mode: check in, from the main folder, the files this task put there (one
    * changeset, `comment`). What isn't there yet is put there first. The task's folder then starts
    * again from the branch's newest changeset. → the files checked in and the changeset.
+   * `landed`: the caller put the work there just now (land with `quiet`), so it isn't done twice.
    */
-  async checkInPending(id: string, comment: string): Promise<{ readonly checkedIn: readonly string[]; readonly changeset?: number }> {
+  async checkInPending(id: string, comment: string, landed = false): Promise<{ readonly checkedIn: readonly string[]; readonly changeset?: number }> {
     const ws = this.require(id);
     if (!ws.plasticTask?.pendingMode || ws.archived) throw new WorkspaceError('Only a task that keeps its work as pending changes is checked in from the main folder');
     if (!comment.trim()) throw new WorkspaceError('A check-in needs a comment');
-    const landed = await this.landPendingTask(ws);
-    if (!landed.ok) throw new WorkspaceError(`Its work isn’t all in the main folder (${landed.files.slice(0, 3).join(', ') || landed.reason}): put it there first`);
+    const put: LandResult = landed ? { ok: true, landed: 0, pending: true } : await this.landPendingTask(ws, true);
+    if (!put.ok) throw new WorkspaceError(`Its work isn’t all in the main folder (${put.files.slice(0, 3).join(', ') || put.reason}): put it there first`);
     const laid = this.require(id).plasticTask?.pendingMode?.laid ?? {};
     const out = await checkinLaid(this.cm, ws.projectRoot, laid, comment.trim()).catch((err: unknown) => {
       throw new WorkspaceError(err instanceof Error ? err.message : String(err));
     });
-    await this.settlePending(id);
+    const round = newRound();
+    await this.settlePending(id, round);
     this.setPlastic(ws.projectId, await this.askPlasticHead(ws.projectRoot));
-    await this.rereadPending(ws.projectRoot, id);
+    await this.rereadPending(ws.projectRoot, id, round);
     await this.refresh();
     return out;
   }
@@ -3359,11 +3373,14 @@ export class WorkspaceManager {
    * (here or in the Plastic client), its folder starts again from the branch's newest changeset
    * (startAgain). Otherwise it follows the branch when none of its own changes meet incoming ones.
    */
-  private async settlePending(id: string): Promise<void> {
+  private async settlePending(id: string, round?: StatusRound): Promise<void> {
     const ws = this.find(id);
     const task = ws?.plasticTask;
     if (!ws || !task?.pendingMode || ws.archived || !existsSync(ws.path)) return;
-    const state = await pendingState(this.cm, { root: ws.projectRoot, dir: ws.path, laid: task.pendingMode.laid, came: task.pendingMode.came });
+    // Nothing below changes the main folder's pending files: the round's later reads share this one.
+    let main = round?.main.get(ws.projectRoot);
+    if (round && !main) round.main.set(ws.projectRoot, (main = mainChanged(this.cm, ws.projectRoot)));
+    const state = await pendingState(this.cm, { root: ws.projectRoot, dir: ws.path, laid: task.pendingMode.laid, came: task.pendingMode.came, main });
     if (state.checkedIn) {
       const cs = await startAgain(this.cm, { dir: ws.path, codeOnly: ws.copy === 'lean' });
       // Its folder is clean again: it gets what is pending in the main folder now, as a new task does.
@@ -3374,7 +3391,7 @@ export class WorkspaceManager {
       const cs = moved.kind === 'updated' ? (await headOf(this.cm, ws.path).catch(() => undefined))?.changeset : undefined;
       if (cs !== undefined) this.patchRecord(id, { plasticTask: { ...task, baseCs: cs } });
     }
-    await this.readTaskStatus(this.require(id));
+    await this.readTaskStatus(this.require(id), round);
   }
 
   /**

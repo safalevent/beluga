@@ -2199,12 +2199,12 @@ export class WorkspaceController {
   async checkInPending(id: string, comment: string): Promise<boolean> {
     // What can't be put in the main folder says why in the landing's own words (the check-in would only say "put it there first").
     const ws = this.deps.manager.find(id);
-    const put = ws?.plasticTask?.pendingMode && comment.trim() ? await this.act("Couldn't check in", () => this.deps.manager.land(id, comment)) : undefined;
+    const put = ws?.plasticTask?.pendingMode && comment.trim() ? await this.act("Couldn't check in", () => this.deps.manager.land(id, comment, undefined, true)) : undefined;
     if (put && !put.ok) {
       const words = landingWords(put, ws?.base ?? 'main', true, true);
       if (words) return (this.deps.toast(words.text, words.level), false);
     }
-    const out = await this.act("Couldn't check in", () => this.deps.manager.checkInPending(id, comment));
+    const out = await this.act("Couldn't check in", () => this.deps.manager.checkInPending(id, comment, put?.ok === true));
     if (!out) return false;
     await this.refresh();
     if (!out.checkedIn.length) return (this.deps.toast('Nothing of this task is pending in the main folder', 'info'), false);

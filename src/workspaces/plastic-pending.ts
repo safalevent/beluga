@@ -258,8 +258,8 @@ export interface PendingState {
   readonly checkedIn: boolean;
 }
 
-export async function pendingState(cm: CmRunner, o: { readonly root: string; readonly dir: string; readonly laid: Laid; readonly came?: Laid | undefined; /** The main folder's pending files, read once for a round of tasks (mainChanged). */ readonly main?: Promise<PendingFile[]> | undefined }): Promise<PendingState> {
-  const [work, mainFiles] = await Promise.all([changedFiles(cm, o.dir).then((files) => workOf(o.dir, files).filter((w) => o.came?.[w.path] !== now(o.dir, w))), o.main ?? changedFiles(cm, o.root)]);
+export async function pendingState(cm: CmRunner, o: { readonly root: string; readonly dir: string; readonly laid: Laid; readonly came?: Laid | undefined; /** The main folder's pending files, read once for a round of tasks (mainChanged). */ readonly main?: Promise<PendingFile[]> | undefined; /** The task folder's pending files, when the caller has them. */ readonly own?: Promise<PendingFile[]> | undefined }): Promise<PendingState> {
+  const [work, mainFiles] = await Promise.all([(o.own ?? changedFiles(cm, o.dir)).then((files) => workOf(o.dir, files).filter((w) => o.came?.[w.path] !== now(o.dir, w))), o.main ?? changedFiles(cm, o.root)]);
   const mine = new Set(mainFiles.map((f) => f.path));
   const laid = Object.entries(o.laid);
   const waiting = work.filter((w) => {

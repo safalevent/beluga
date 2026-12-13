@@ -215,6 +215,28 @@ describe('a Plastic task in pending changes mode', () => {
     expect(t.live(b.id).status).toMatchObject({ pendingMode: { waiting: 1, inMain: 0 } });
   });
 
+  it('one check-in runs no cm in another task’s folder, and lists the main folder’s pending files a few times, however many tasks there are (B2-111)', async () => {
+    const t = await project();
+    const a = await t.task('Jump higher');
+    const others = [await t.task('Run faster'), await t.task('Swim'), await t.task('Climb')];
+    t.agentWrites(a.path, 'Main.cs', 'class Main { void Jump() {} }\n');
+    others.forEach((o, i) => t.agentWrites(o.path, `Other${i}.cs`, 'class Other {}\n', 'PR'));
+    await t.mgr.land(a.id, 'unused');
+    for (const o of others) await t.mgr.land(o.id, 'unused');
+    t.pending.set(t.root, [['CH', 'Main.cs'], ...others.map((_, i): [string, string] => ['PR', `Other${i}.cs`])]);
+    await t.mgr.refresh();
+
+    const before = t.calls.length;
+    expect(await t.mgr.checkInPending(a.id, 'Jump higher')).toMatchObject({ checkedIn: ['Main.cs'] });
+    const run = t.calls.slice(before);
+    expect(run.filter((c) => others.some((o) => c.cwd === o.path))).toEqual([]);
+    const lists = run.filter((c) => c.cwd === t.root && c.args[0] === 'status' && !c.args.includes('--header')).length;
+    // Before the check-in, by the check-in, after it, and for what comes into the task's fresh folder.
+    expect(lists).toBeLessThanOrEqual(4);
+    // The others still count against the main folder as it is now.
+    for (const o of others) expect(t.live(o.id).status).toMatchObject({ pendingMode: { waiting: 0, inMain: 1 } });
+  });
+
   it('is done once the owner checks its files in from Beluga, and its folder starts again from the newest changeset', async () => {
     const t = await project();
     const ws = await t.task('Jump higher');
