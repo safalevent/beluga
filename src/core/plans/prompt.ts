@@ -609,9 +609,9 @@ export function checkerBrief(view: PlanView, m: MilestoneView, along: readonly A
 }
 
 /** A check's turn ended without a verdict: asked once more for it. */
-export function checkNudgePrompt(title: string): string {
+export function checkNudgePrompt(title: string, cutOff = false): string {
   return [
-    `Your turn ended without a verdict on milestone “${title}”, so the plan is waiting on it.`,
+    cutOff ? `Beluga stopped while you were checking milestone “${title}”. Go on with the check from where you were.` : `Your turn ended without a verdict on milestone “${title}”, so the plan is waiting on it.`,
     'Record it now with plan_gate: pass, or fail with what is missing per criterion. Whatever you couldn\'t check',
     'goes in the notes. Don\'t wait for the user.',
   ].join('\n');

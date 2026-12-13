@@ -352,6 +352,8 @@ export interface TaskWatch {
   readonly limitUntil?: number;
   /** The run it was resumed from after the limit reset (so it's resumed once). */
   readonly resumed?: string;
+  /** Times in a row Beluga stopped while it ran (a restart, a crash of the computer): see watchdog.ts. */
+  readonly cutOff?: number;
 }
 
 /** The plan reached main: through its pull request, or merged here. */

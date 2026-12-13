@@ -197,6 +197,7 @@ export class PlansWork {
       ...(deps.alive ? { alive: deps.alive } : {}),
       ...(deps.takeOver ? { takeOver: deps.takeOver } : {}),
       ...(deps.promote ? { promote: deps.promote } : {}),
+      ...(deps.controller ? { load: (channel: string) => void (channel.startsWith('ws:') && deps.controller!.ensureLoaded?.(channel.slice(3))) } : {}),
       ...(deps.now ? { now: deps.now } : {}),
       ...(deps.delayMs !== undefined ? { delayMs: deps.delayMs } : {}),
       ...(deps.workers ? { workers: deps.workers } : {}),
