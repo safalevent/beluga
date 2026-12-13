@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { decideTool, denyReason, PLASTIC_DIFF_REASON, PLASTIC_TASK_REASON } from '../src/agent/policy.js';
+import { decideTool, denyReason, PLASTIC_DIFF_REASON, PLASTIC_PENDING_REASON, PLASTIC_TASK_REASON } from '../src/agent/policy.js';
 import { buildPlasticTaskAppend } from '../src/agent/prompt.js';
 import { isSyncMainCommand, PLASTIC_MAIN_REASON, syncProbes } from '../src/agent/sync-main.js';
 import { type AppState, initialState } from '../src/core/store.js';
@@ -70,8 +70,8 @@ describe('a Plastic task’s agent', () => {
   const bash = (command: string, c: object = ctx) => decideTool('Bash', { command }, c as typeof ctx);
 
   it('is refused the cm commands Beluga runs itself', () => {
-    for (const verb of ['switch', 'update', 'undo', 'merge', 'branch', 'changeset', 'fu', 'fast-update', 'partial update', 'workspace delete', 'wk delete', 'rmrep', 'label', 'shelve', 'lock']) expect(bash(`cm ${verb} x`)).toBe('deny');
-    expect(bash('cm status && "cm" undo a.cs')).toBe('deny');
+    for (const verb of ['switch', 'update', 'undo /elsewhere', 'merge', 'branch', 'changeset', 'fu', 'fast-update', 'partial update', 'workspace delete', 'wk delete', 'rmrep', 'label', 'shelve', 'lock']) expect(bash(`cm ${verb} x`)).toBe('deny');
+    expect(bash('cm status && "cm" switch br:/main')).toBe('deny');
     expect(bash('"C:\\Program Files\\PlasticSCM5\\client\\cm.exe" update')).toBe('deny');
     expect(bash('/opt/plasticscm5/client/cm update')).toBe('deny');
     expect(bash('c\\m update')).toBe('deny');
@@ -79,6 +79,55 @@ describe('a Plastic task’s agent', () => {
     expect(denyReason('Bash', { command: 'cm update' }, ctx)).toBe(PLASTIC_TASK_REASON);
     expect(bash('cm checkin --all --private -c="update the docs"')).not.toBe('deny');
     expect(bash('cm update', { ...ctx, plasticTask: false })).not.toBe('deny');
+  });
+
+  it('may annotate, see locks and file info, diff changesets and undo its own changes, only in its folder (B2-84)', () => {
+    const pending = { ...ctx, plasticTask: 'pending' as const };
+    for (const look of ['cm annotate a.cs', 'cm blame "scenes/main level.tscn"', 'cm fileinfo a.cs', 'cm lock list', 'cm lock ls', 'cm diff cs:3 cs:4', 'cm diff br:/main br:/main/t']) {
+      expect(bash(look), look).not.toBe('deny');
+      expect(bash(look, pending), look).not.toBe('deny');
+    }
+    for (const undo of ['cm undo a.cs', 'cm undo -r .', 'cm unco "scenes/main level.tscn"', 'cm undo', 'cm undo /w/task/a.cs', 'cm status && cm undo scenes/a.tscn']) expect(bash(undo), undo).not.toBe('deny');
+    for (const out of ['cm undo ../other/a.cs', 'cm undo /w/other/a.cs', 'cm undo a.cs ../b.cs', 'c\\m undo /w/other', '"cm" unco ".."']) {
+      expect(bash(out), out).toBe('deny');
+      expect(denyReason('Bash', { command: out }, ctx), out).toBe(PLASTIC_TASK_REASON);
+    }
+    // Locks are Beluga's and the owner's: only the list.
+    for (const lock of ['cm lock unlock a.png', 'cm lock a.png']) expect(bash(lock), lock).toBe('deny');
+    // Pending changes mode keeps its extra refusals: no check-in, and no undo (the owner's pending work is in this folder too).
+    for (const no of ['cm checkin --all -c="x"', 'cm ci a.cs', 'cm undo a.cs']) {
+      expect(bash(no, pending), no).toBe('deny');
+      expect(denyReason('Bash', { command: no }, pending), no).toBe(PLASTIC_PENDING_REASON);
+    }
+  });
+
+  it('judges Claude Code’s PowerShell tool as it judges Bash (B2-84: `cm switch` ran through it on Windows)', () => {
+    const ps = (command: string, c: object = ctx) => decideTool('PowerShell', { command }, c as typeof ctx);
+    for (const no of ['cm switch /main; "EXIT=$LASTEXITCODE"', 'cm merge br:/main/x', 'cm shelveset create -c=x', 'cm undo ../other/a.cs']) {
+      expect(ps(no), no).toBe('deny');
+      expect(denyReason('PowerShell', { command: no }, ctx), no).toBe(PLASTIC_TASK_REASON);
+    }
+    for (const ok of ['cm annotate scripts/player.gd | Select-Object -First 5', 'cm undo scripts\\player.gd; "EXIT=$LASTEXITCODE"', 'cm lock list']) expect(ps(ok), ok).not.toBe('deny');
+    // The read-only main folder too: a PowerShell write there is refused as a Bash one is.
+    const main = { cwd: '/w/main', roots: ['/w/main'], autoEdit: true, scope: 'full' as const, askOnly: true };
+    expect(ps('Remove-Item a.cs', main)).toBe('deny');
+    expect(bash('rm a.cs', main)).toBe('deny');
+  });
+
+  it('says what to do instead of switch, merge, shelve and label, and the prompt names the new commands', () => {
+    for (const verb of ['switch br:/main', 'merge br:/main/x', 'shelveset create', 'label create lb:v1']) {
+      expect(bash(`cm ${verb}`)).toBe('deny');
+      expect(denyReason('Bash', { command: `cm ${verb}` }, ctx)).toBe(PLASTIC_TASK_REASON);
+    }
+    expect(PLASTIC_TASK_REASON).toMatch(/Instead/);
+    expect(PLASTIC_TASK_REASON).toMatch(/lands/);
+    expect(PLASTIC_TASK_REASON).toMatch(/owner labels it/);
+    for (const prompt of [buildPlasticTaskAppend({ branch: '/main/t', into: '/main' }), buildPlasticTaskAppend({ branch: '/main', into: '/main', pending: true })]) {
+      expect(prompt).toMatch(/cm annotate/);
+      expect(prompt).toMatch(/cm lock list` \(run it before you edit a binary/);
+    }
+    expect(buildPlasticTaskAppend({ branch: '/main/t', into: '/main' })).toMatch(/cm undo <path>/);
+    expect(buildPlasticTaskAppend({ branch: '/main', into: '/main', pending: true })).not.toMatch(/cm undo/);
   });
 
   it('never opens Plastic’s diff window: cm diff on a file is refused with the text ways, and the prompt says them (B2-106)', () => {
