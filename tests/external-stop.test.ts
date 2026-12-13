@@ -279,7 +279,8 @@ describe('stopping an external agent', () => {
     const c = await connect(token);
     await expect(c.callTool({ name: 'beluga_chat_read', arguments: {} })).resolves.toBeTruthy();
     expect(f.service.setPaused(true).paused).toBe(true);
-    await expect(c.callTool({ name: 'beluga_chat_read', arguments: {} })).rejects.toThrow();
+    // 403 `paused`, not 401: an OAuth client must not start a new sign-in for a grant that stays.
+    await expect(c.callTool({ name: 'beluga_chat_read', arguments: {} })).rejects.toMatchObject({ code: 403, message: expect.stringContaining('"error":"paused"') });
     expect(f.service.grants.list()).toHaveLength(1);
     expect(f.service.setPaused(false).paused).toBeUndefined();
     await client?.close();

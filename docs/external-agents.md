@@ -13,7 +13,9 @@ beluga mcp on
 beluga mcp url
 ```
 
-This gives the local URL, `http://127.0.0.1:7778/mcp`. Only programs on this computer reach it.
+This gives the local URL, `http://127.0.0.1:7778/mcp`. Only programs on this computer reach it. `BELUGA_EXTERNAL_PORT` in Beluga's environment moves it to another port: then use the URL that `beluga mcp url` prints.
+
+When Beluga is not running, `beluga mcp on` and `off` (with or without a route) save the choice for the next start. The other commands need Beluga running: open the app, or run `beluga up`.
 
 For an agent on another computer, open an HTTPS route. Plain http off this computer is refused.
 
@@ -46,7 +48,7 @@ For an agent outside this computer, add `--remote`:
 beluga mcp pair --remote --level trusted --project my-project
 ```
 
-The code works once, for 10 minutes. It sets what the agent may do and what it reaches. With no flags, a code gives what you reach in the app: level `full`, all projects (also later ones), your chats with no project, direct messages and groups. With `--remote` and no level, the level is `trusted`. Each flag restricts it: `--level ask` or `trusted`, `--project <name>` (repeat; only these, and `--project chats` adds your chats with no project), `--no-dms` and `--no-groups`. The sign-in page cannot raise them. An agent that signs in through a route, or with a `--remote` code, is remote.
+You can also make a code in **Settings › External agents › Make a Code**. The code works once, for 10 minutes. It sets what the agent may do and what it reaches. With no flags, a code gives what you reach in the app: level `full`, all projects (also later ones), your chats with no project, direct messages and groups. With `--remote` and no level, the level is `trusted`. Each flag restricts it: `--level ask` or `trusted`, `--project <name>` (repeat; only these, and `--project chats` adds your chats with no project), `--no-dms` and `--no-groups`. The sign-in page cannot raise them. An agent that signs in through a route, or with a `--remote` code, is remote.
 
 A remote agent gets `full` only by your explicit choice for that one code:
 
@@ -128,6 +130,8 @@ A client that only speaks stdio runs the bridge. It takes the token from its env
 ```sh
 claude mcp add beluga -e BELUGA_MCP_TOKEN=<token> -- beluga mcp stdio
 ```
+
+The bridge uses the local URL. Set `BELUGA_MCP_URL` to the URL that `beluga mcp url` prints when Beluga's port is not 7778. A script may write its requests and close stdin: the bridge answers them before it stops. A refused call says why and what to do: a wrong or revoked token, a pause, or Beluga not running.
 
 A script calls the URL with the token in its environment:
 
@@ -215,7 +219,17 @@ beluga mcp agents
 **Settings › External agents** lists each agent with its level and when it was last seen, and **Activity** shows what it did and who decided. A chat that an agent drives shows a strip with its name and **Stop**, and each of its messages says who sent it. The phone can also list, stop and revoke agents.
 
 - **Stop** ends what the agent has going. Its grant stays.
-- **Pause all agents** refuses every agent and keeps their grants.
+- **Pause all agents** refuses every agent and keeps their grants. Each call then gets 403 (`paused`), so a client does not sign in again.
+
+The command line does the same:
+
+```sh
+beluga mcp stop <id>      # or --all
+beluga mcp pause          # beluga mcp unpause lets them in again
+beluga mcp activity --agent <id> --kind refused --limit 50
+```
+
+`activity` shows the newest 20 records unless you give `--limit` (1 to 500). `--kind` is `allowed`, `asked` or `refused`. `beluga mcp --help` lists every command and flag.
 
 ## Limits
 

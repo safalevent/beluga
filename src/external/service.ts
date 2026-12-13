@@ -256,11 +256,8 @@ export class ExternalService {
       port: this.opts.port ?? externalPort(),
       host: this.opts.listenHost ?? externalHost(),
       remoteOrigins: () => this.reach.origins(),
-      authenticate: (token, audience) => {
-        // The lookup is a hash and a map read. The paused flag is a file read, only for a token that holds.
-        const grant = this.grants.lookup(token, audience);
-        return grant && !this.paused() ? grant : undefined;
-      },
+      // A paused agent's token still holds: admit() turns it away with `paused`, so its client does not sign in again.
+      authenticate: (token, audience) => this.grants.lookup(token, audience),
       admit: (grant, inFlight) => this.admit(grant, inFlight),
       admitVisitor: (visitor) => this.admitVisitor(visitor),
       refusal: (token, audience) => (!this.paused() && this.grants.heldElsewhere(token, audience) ? OTHER_ADDRESS : undefined),
@@ -307,6 +304,8 @@ export class ExternalService {
   }
 
   private admit(grant: Grant, inFlight: number): Turned | undefined {
+    // A file read, only for a token that holds.
+    if (this.paused()) return { status: 403, error: 'paused', message: 'Its owner paused all external agents in Beluga. The grant is kept: try again later.' };
     if (grant.suspendedAt !== undefined) return { status: 403, error: 'grant_suspended', message: 'This agent is suspended after repeated refusals. Its owner can resume it in Beluga.' };
     const limits = LIMITS[grant.route];
     if (this.requests.take(grant.id, limits.perMinute) && inFlight < limits.inFlight) return undefined;

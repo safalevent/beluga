@@ -156,7 +156,7 @@ describe('beluga web --tailscale (BLG-656)', () => {
   it.skipIf(WINDOWS)('says how to install Tailscale, log in, or let Serve run, in one line each', async () => {
     const missing = new TailscaleReach({ bin: path.join(dir, 'nowhere', 'tailscale') });
     await expect(missing.start(7777)).rejects.toThrow(/Tailscale isn’t installed here\. (Install it with `curl -fsSL https:\/\/tailscale\.com\/install\.sh \| sh`|Install Tailscale from)/);
-    await expect(new TailscaleReach({ bin: fakeTailscale(mkdtempSync(path.join(dir, 'a-')), 'needs-login').bin }).start(7777)).rejects.toThrow('Log in with `sudo tailscale up`');
+    await expect(new TailscaleReach({ bin: fakeTailscale(mkdtempSync(path.join(dir, 'a-')), 'needs-login').bin }).start(7777)).rejects.toThrow(/Log in with `(sudo )?tailscale up`/);
     await expect(new TailscaleReach({ bin: fakeTailscale(mkdtempSync(path.join(dir, 'b-')), 'denied').bin }).start(7777)).rejects.toThrow('sudo tailscale set --operator=$USER');
     await expect(new TailscaleReach({ bin: fakeTailscale(mkdtempSync(path.join(dir, 'c-')), 'no-https').bin }).start(7777)).rejects.toThrow('HTTPS Certificates');
   });

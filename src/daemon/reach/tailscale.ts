@@ -2,6 +2,7 @@ import { execFile } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import type { IncomingMessage } from 'node:http';
 import { belugaEnv } from '../../core/beluga-env.js';
+import { TAILSCALE_UP } from '../../external/adapters/reach.js';
 import { hostName, isLoopbackAddress } from '../web.js';
 
 /**
@@ -15,7 +16,7 @@ import { hostName, isLoopbackAddress } from '../web.js';
  * tailscaled itself (loopback), under the ts.net name, and only while Serve is on.
  */
 
-export const INSTALL_TAILSCALE = process.platform === 'darwin' ? 'Install Tailscale from https://tailscale.com/download/mac (or `brew install tailscale`) and log in.' : 'Install it with `curl -fsSL https://tailscale.com/install.sh | sh`, then `sudo tailscale up`.';
+export const INSTALL_TAILSCALE = process.platform === 'win32' ? 'Install Tailscale from https://tailscale.com/download/windows and log in.' : process.platform === 'darwin' ? 'Install Tailscale from https://tailscale.com/download/mac (or `brew install tailscale`) and log in.' : 'Install it with `curl -fsSL https://tailscale.com/install.sh | sh`, then `sudo tailscale up`.';
 
 /** The Mac app's own command line, when `tailscale` isn't on PATH. */
 const MAC_APP_CLI = '/Applications/Tailscale.app/Contents/MacOS/Tailscale';
@@ -52,7 +53,7 @@ export function readSelf(json: string): TailscaleSelf {
   } catch {
     throw new Error('Tailscale said something this Beluga can’t read. Is it up to date?');
   }
-  if (status.BackendState !== 'Running') throw new Error(`Tailscale isn’t connected here (${status.BackendState ?? 'not running'}). Log in with \`sudo tailscale up\` (or the Tailscale app), then try again.`);
+  if (status.BackendState !== 'Running') throw new Error(`Tailscale isn’t connected here (${status.BackendState ?? 'not running'}). Log in with ${TAILSCALE_UP} (or the Tailscale app), then try again.`);
   const name = (status.Self?.DNSName ?? '').replace(/\.$/, '').toLowerCase();
   if (!/^[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(name)) throw new Error('Tailscale gave this machine no name: turn on MagicDNS in the admin console (DNS), then try again.');
   const login = status.User?.[String(status.Self?.UserID)]?.LoginName;
