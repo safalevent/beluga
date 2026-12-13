@@ -159,7 +159,7 @@ function SignInRow() {
     void import('@tauri-apps/api/core').then(({ invoke }) => invoke('set_start_at_sign_in', { on: v })).catch(() => setOn(!v));
   };
   return (
-    <Row label="Start Beluga when I sign in" detail="Beluga starts without its window, so your plans go on after the computer restarts.">
+    <Row label="Start Beluga when I sign in" detail="Beluga starts without its window, so plans go on after a restart.">
       <Switch label="Start Beluga when I sign in" on={on} onChange={change} />
     </Row>
   );
@@ -326,7 +326,7 @@ function Appearance() {
         >
           <Select label="Low Power mode" value={lowPower} onChange={(v) => void api.session.setPrefs({ lowPower: v })} options={LOW_POWER_OPTIONS.map((o) => ({ ...o }))} />
         </Row>
-        <Row label="Stay awake while agents work" detail={`${yourComputer()} doesn’t go to sleep while an agent is working. The display still turns off.`}>
+        <Row label="Stay awake while agents work" detail="The display still turns off.">
           <Switch label="Stay awake while agents work" on={daemonPrefs.awakeWhileWorking ?? true} onChange={(v) => void api.session.setPrefs({ awakeWhileWorking: v })} />
         </Row>
       </Group>

@@ -192,7 +192,7 @@ export const pendingBackWords = (back: PendingRewind): string =>
     ? `${pendingBackWords({ kind: 'done', left: back.left })} Your main folder still has the later files: click Put in the Main Folder to see why.`
     : back.kind === 'done'
     ? back.left.length
-      ? ` The files are as they were then, except ${namesOf(back.left)}: the branch changed ${back.left.length === 1 ? 'it' : 'them'} since, so ${back.left.length === 1 ? 'it stays as it is' : 'they stay as they are'}.`
+      ? ` The files are as they were then, except ${namesOf(back.left)}: the branch changed ${back.left.length === 1 ? 'it' : 'them'} since.`
       : ' The files are as they were then.'
     : back.kind === 'too_big'
       ? ' The files stay as they are: they were too big for Beluga to keep a copy of them then.'

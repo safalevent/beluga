@@ -120,7 +120,10 @@ const PLASTIC_TASKS = 'Each task gets its own Plastic workspace and branch';
 /** A Plastic project's `why`, for one whose tasks keep their work as pending changes: those have no branch. */
 export const plasticWhy = (why: string, pending: boolean): string => (pending ? why.replace(PLASTIC_TASKS, 'Each task gets its own Plastic workspace') : why);
 /** A Plastic task's instant copy, said where it's picked. */
-export const PLASTIC_INSTANT = 'Copied from the main folder in seconds, sharing its space, with what Plastic ignores';
+/** A Plastic task's work, said in the task draft and in Project Settings: its own branch, or pending changes. */
+export const PLASTIC_OWN_BRANCH = 'Checked in to its own branch';
+export const PLASTIC_PENDING = 'Its changes go in your main folder as pending changes';
+export const PLASTIC_INSTANT ='Copied from the main folder in seconds, sharing its space, with what Plastic ignores';
 
 /** What a Plastic-mode project can't do, said where each would be (Turns, rewind, fork, sharing). */
 /** Where a new worktree starts, in the project's own words: a Plastic project has no origin (B2-107). */

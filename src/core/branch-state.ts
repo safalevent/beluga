@@ -257,7 +257,7 @@ export function pushMainStep(sync: ProjectSync | undefined, into: string, plasti
     if (!sync || sync.branch !== into || plastic.toCheckIn <= 0) return undefined;
     const count = plastic.toCheckIn;
     const upstream = `Plastic ${plastic.branch ?? ''}`.trim();
-    return { count, upstream, step: { id: 'push_main', label: `Check In ${into} to Plastic`, hint: `Checks in to ${upstream} the files the ${plural(count, 'commit')} on ${into} changed, with their subjects as the comment` } };
+    return { count, upstream, step: { id: 'push_main', label: `Check In ${into} to Plastic`, hint: `Checks in what the ${plural(count, 'commit')} on ${into} changed to ${upstream}` } };
   }
   if (!sync?.upstream || !sync.local || sync.branch !== into || sync.ahead <= 0) return undefined;
   const remote = sync.remote ?? 'origin';

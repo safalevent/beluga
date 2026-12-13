@@ -96,7 +96,7 @@ export function wordsFor(state: AppState, ws: Workspace, action: AskedWork): Wor
       if (ws.plasticTask?.pendingMode)
         return {
           title: 'Bring the newest changes into this task?',
-          message: <p>Beluga updates this task’s folder to the newest {ws.base ?? 'branch'} and keeps its work. Then the work goes to your main folder as pending changes. Nothing is checked in.</p>,
+          message: <p>This task’s folder gets the newest {ws.base ?? 'branch'} and keeps its work. Then its work goes to your main folder as pending changes.</p>,
           confirm: 'Solve Conflict',
           icon: 'merge',
         };

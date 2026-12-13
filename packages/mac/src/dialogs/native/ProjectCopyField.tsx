@@ -1,5 +1,5 @@
 import { type ReactNode, useEffect, useState } from 'react';
-import { PLASTIC_INSTANT, pickCopy, plasticPick, plasticWhy } from '@beluga/shared/copy-choice.js';
+import { PLASTIC_INSTANT, PLASTIC_OWN_BRANCH, PLASTIC_PENDING, pickCopy, plasticPick, plasticWhy } from '@beluga/shared/copy-choice.js';
 import { formatBytes } from '@beluga/shared/format.js';
 import { COPY_MODES, COPY_MODE_LABEL, type CopyChoice, type CopyMode, type CopySource } from '@beluga/shared/worktree-copy.js';
 import { Field, Popup, SourceTag } from '../../components/FormSheet.js';
@@ -28,7 +28,7 @@ const DETAIL: Record<CopyMode, string> = {
 type TasksUse = 'plastic' | 'git';
 const TASKS_USE: ReadonlyArray<{ value: TasksUse; label: string; description: string; icon: 'branch' | 'archive' }> = [
   { value: 'plastic', label: 'Plastic', description: 'Each task gets its own Plastic workspace.', icon: 'branch' },
-  { value: 'git', label: 'Git worktrees', description: 'Each task is a git worktree. The first switch takes a while. Turns and sending a task to a friend still aren’t available.', icon: 'archive' },
+  { value: 'git', label: 'Git worktrees', description: 'Each task is a git worktree. Turns and sending a task to a friend aren’t available.', icon: 'archive' },
 ];
 /** What a Plastic project's tasks can be made as (an instant copy where the disk makes them): the rest need git. */
 const PLASTIC_MODES: readonly CopyMode[] = ['auto', 'instant', 'full', 'lean'];
@@ -131,12 +131,12 @@ export function useCopyField(project: { readonly id: string; readonly plastic?: 
         </Field>
       ) : null}
       {native ? (
-        <Field label="Worked on branch" htmlFor="worked-on" hint="New tasks start from this branch and merge into it. Open tasks keep the branch they began from.">
+        <Field label="Worked on branch" htmlFor="worked-on" hint="New tasks start from this branch and merge into it. Open tasks keep theirs.">
           <WorkedOnSelect id="worked-on" current={project?.sync?.branch} branches={serverBranches} value={workedOn} onChange={setWorkedOn} />
         </Field>
       ) : null}
       {native ? (
-        <Field label="A task’s work" htmlFor="task-then" hint={pending ? 'Each time the agent finishes, its changes go in your main folder as pending changes. Nothing is checked in until you check in. Open tasks stay as they are.' : 'Each task checks in to a branch of its own on Plastic. Open tasks stay as they are.'}>
+        <Field label="A task’s work" htmlFor="task-then" hint={`${pending ? PLASTIC_PENDING : PLASTIC_OWN_BRANCH}. Open tasks stay as they are.`}>
           <Popup<'branch' | 'pending'>
             id="task-then"
             value={pending ? 'pending' : 'branch'}

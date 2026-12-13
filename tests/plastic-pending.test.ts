@@ -519,7 +519,7 @@ describe('Rewind Here on a task in pending changes mode', () => {
     expect(readFileSync(path.join(ws.path, 'Main.cs'), 'utf8')).toBe('class Main { int v1; }\n');
     expect(readFileSync(path.join(ws.path, 'Enemy.cs'), 'utf8')).toBe('class Enemy { int v2; }\n');
     expect(t.calls.find((c) => c.cwd === ws.path && c.args[0] === 'undo')!.input).toBe(path.join(ws.path, 'Main.cs'));
-    expect(pendingBackWords(back)).toBe(' The files are as they were then, except Enemy.cs: the branch changed it since, so it stays as it is.');
+    expect(pendingBackWords(back)).toBe(' The files are as they were then, except Enemy.cs: the branch changed it since.');
 
     const fork = await t.mgr.fork(ws.id, 'Again', { atPoint: 'req-1' });
     expect(fork.plasticTask?.pendingMode).toBeDefined();

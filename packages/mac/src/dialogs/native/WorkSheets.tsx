@@ -294,7 +294,7 @@ function CheckInPendingSheet({ wsId, into, close }: { wsId: string; into: string
     <FormSheet
       title={`Check In to ${shortBranch(into)}`}
       icon="commit"
-      intro="Checks in the files this task put in your main folder, in one changeset. Your other pending changes stay pending."
+      intro="Checks in the files this task put in your main folder. Your other pending changes stay pending."
       submitLabel="Check In"
       canSubmit={Boolean(comment.trim())}
       onCancel={close}

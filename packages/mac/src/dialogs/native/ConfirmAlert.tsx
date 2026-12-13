@@ -180,7 +180,7 @@ export function ConfirmAlert({ menu, close }: NativeMenuProps<'confirm'>) {
                 {lose.plastic ? (
                   // Plastic keeps a branch with changesets: what goes is the task that would merge them (B2-85).
                   <>
-                    <strong>{count(lose.unpushed, 'changeset')}</strong> on <code>{lose.branch}</code> {lose.unpushed === 1 ? 'isn’t' : 'aren’t'} merged into <code>{lose.into}</code>. {lose.unpushed === 1 ? 'It stays' : 'They stay'} on the branch in Plastic, but deleting loses the task, its folder and the conversation, so Beluga can’t merge {it} anymore. You can’t undo it.
+                    <strong>{count(lose.unpushed, 'changeset')}</strong> on <code>{lose.branch}</code> {lose.unpushed === 1 ? 'isn’t' : 'aren’t'} merged into <code>{lose.into}</code>. {lose.unpushed === 1 ? 'It stays' : 'They stay'} on the branch in Plastic. Deleting loses the task, its folder and the conversation, and you can’t undo it.
                   </>
                 ) : (
                   <>
