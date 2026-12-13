@@ -265,6 +265,8 @@ export interface DeletePlan {
   readonly unpushed: number;
   /** The newest of them (subjects, at most 5). */
   readonly subjects: readonly string[];
+  /** A Plastic task (B2-85): `unpushed` counts changesets not merged into `into`. They stay on its branch in Plastic; the task goes. */
+  readonly plastic?: true;
 }
 
 /** The work that goes for good with a worktree, read now: an archived one's is in its archive. */

@@ -471,6 +471,30 @@ export async function taskStatus(cm: CmRunner, t: Omit<TaskRef, 'rep'>, round?: 
 /** Whether nothing on `branch` is left to merge into the branch it was made under (cm's integration diff is empty). */
 const mergedUp = async (cm: CmRunner, dir: string, branch: string): Promise<boolean> => !(await cm(dir, ['diff', `br:${branch}`, '--integration', '--format={path}'])).trim();
 
+/** A changeset of a task's branch that is not merged yet: its number and its comment's first line. */
+export interface Unlanded {
+  readonly id: number;
+  readonly comment: string;
+}
+
+const CS_END = '~~cs-end~~';
+
+/**
+ * A task branch's changesets that aren't merged into the branch it was made under, newest first (B2-85): after `merged` (the
+ * last one Beluga merged), and none when cm's integration diff is empty (someone merged it in Plastic). Two cm calls, the second
+ * only when the branch has changesets. `dir`: any workspace of the repository (the main folder once the task's is gone).
+ */
+export async function unlandedChangesets(cm: CmRunner, dir: string, branch: string, merged?: number): Promise<Unlanded[]> {
+  if (!shareableBranch(branch)) return [];
+  const out = await cm(dir, ['find', 'changeset', `where branch='${branch}'${merged !== undefined ? ` and changesetid > ${merged}` : ''} order by changesetid desc`, `--format={changesetid}#{comment}${CS_END}`, '--nototal']);
+  const list = out
+    .split(CS_END)
+    .map((record) => /^(\d+)#([\s\S]*)$/.exec(record.replace(/^[\r\n]+/, '')))
+    .filter((m): m is RegExpExecArray => m !== null)
+    .map((m) => ({ id: Number(m[1]), comment: m[2]!.trim().split(/\r?\n/)[0] ?? '' }));
+  return list.length && !(await mergedUp(cm, dir, branch)) ? list : [];
+}
+
 /** Whether `branch` has changesets and all of them are in the branch it was made under. */
 export const landedUp = async (cm: CmRunner, dir: string, branch: string): Promise<boolean> => (await changesetsOn(cm, dir, branch)).length > 0 && (await mergedUp(cm, dir, branch));
 

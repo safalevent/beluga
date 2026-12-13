@@ -38,7 +38,7 @@ import type { DeleteLoss, DeletePlan, MergeWait, Project, ProjectGroup, PullHead
 import { type ForkOf, ghHosts, originRepo } from './github.js';
 import { type PlasticPlace, changesetBranch } from './history-plastic.js';
 import { ALREADY_EXISTS, CM_MISSING, type CmRunner, type PlasticLine, type PlasticReview, isPlasticWorkspace, reviewBranchName, runCm, toCheckIn } from './plastic.js';
-import { ART_TYPES, type ArtWeight, type BaseReads, type BinarySides, type KeepSides, pendingBinarySides, taskBinarySides, CLOAK, diffPaths, downloadMs, followBranch, ON_CHANGESET, type TaskRef, branchHasReview, branchHead, renameTaskBranch, branchOnServer, mapLimit, branchWithSpace, serverBranches, bringIntoTask, bringIntoPendingTask, checkinMainPaths, checkinTask, closeWorkspace, updateMainFolder, combineOnPlastic, createTask, type FolderCloner, headOf, type PlasticHead, ignoreScratch, layPending, mergeComment, mergeTask, openOnBranch, parentBranch, pendingFiles, plasticIdentity, putAwayTask, dropEmptyBranch, remakeBranch, StartGone, removeTask, reopenTask, repOfIdentity, repoGuid, reviewTask, rewindTask, shareableBranch, taskFileDiff, taskMergePreview, taskPoint, taskReview, taskStatus, userIgnoreConf, weighArt } from './plastic-tasks.js';
+import { ART_TYPES, type ArtWeight, type BaseReads, type BinarySides, type KeepSides, pendingBinarySides, taskBinarySides, unlandedChangesets, CLOAK, diffPaths, downloadMs, followBranch, ON_CHANGESET, type TaskRef, branchHasReview, branchHead, renameTaskBranch, branchOnServer, mapLimit, branchWithSpace, serverBranches, bringIntoTask, bringIntoPendingTask, checkinMainPaths, checkinTask, closeWorkspace, updateMainFolder, combineOnPlastic, createTask, type FolderCloner, headOf, type PlasticHead, ignoreScratch, layPending, mergeComment, mergeTask, openOnBranch, parentBranch, pendingFiles, plasticIdentity, putAwayTask, dropEmptyBranch, remakeBranch, StartGone, removeTask, reopenTask, repOfIdentity, repoGuid, reviewTask, rewindTask, shareableBranch, taskFileDiff, taskMergePreview, taskPoint, taskReview, taskStatus, userIgnoreConf, weighArt } from './plastic-tasks.js';
 import { type MainPending, NO_CHANGESETS, POINT_MAX_BYTES, type PendingPoint, type PendingRewind, bringPending, changedFiles as mainChanged, checkinLaid, keepPoints, landPending, layPoint, loadPoint, movedBetween, ownChanges, pendingState, pointFile, readMainPending, rewindPending, savePoint, startAgain } from './plastic-pending.js';
 import { plasticPrefix } from '../shared/naming.js';
 import { repoKey, sameRepo } from '../shared/repo-key.js';
@@ -215,6 +215,9 @@ const folderName = (id: string): string => id.replace(/[^\w-]/g, '_');
 
 /** A base a caller asked for, when it names a Plastic branch ("/main/art"); a git one (the project's default) is no choice on Plastic. */
 const plasticBase = (base?: string): { base?: string } => (base?.startsWith('/') ? { base } : {});
+
+/** How many files or changesets a Plastic task's archive preview names. */
+const PLAN_LIST = 10;
 
 export class WorkspaceManager {
   private records: WorkspaceRecord[];
@@ -1729,8 +1732,38 @@ export class WorkspaceManager {
   /** What archiving (or freeing space in) a worktree would throw away and keep. */
   async archivePlan(id: string): Promise<ArchivePreview | undefined> {
     const ws = this.require(id);
-    if (ws.kind !== 'worktree' || ws.archived || ws.plasticTask || !existsSync(ws.path)) return undefined;
+    if (ws.kind !== 'worktree' || ws.archived || !existsSync(ws.path)) return undefined;
+    if (ws.plasticTask) return ws.plasticTask.pendingMode ? undefined : this.plasticArchivePlan(ws);
     return previewOf(await planArchive(ws.path, ws.copy && ws.copiedAt ? { since: ws.copiedAt } : {}));
+  }
+
+  /** Plastic previews by task, kept while its numbers (pending, changesets, landed) stay the same. */
+  private readonly plasticPlans = new Map<string, { readonly key: string; readonly plan: Promise<ArchivePreview> }>();
+
+  /**
+   * What archiving a Plastic task does with its work (B2-85): its pending files are checked in on its branch first, and its
+   * changesets not merged yet stay there. From its numbers (no cm call when both are none), else one cm call for each.
+   */
+  private plasticArchivePlan(ws: Workspace): Promise<ArchivePreview> {
+    const st = ws.status;
+    const unlanded = Boolean(ws.branch && st?.ahead && !st.landed);
+    const key = `${st?.changed ?? 0}:${st?.ahead ?? 0}:${unlanded}`;
+    const had = this.plasticPlans.get(ws.id);
+    if (had?.key === key) return had.plan;
+    const into = this.taskRef(ws).base;
+    const plan = Promise.all([st?.changed ? pendingFiles(this.cm, ws.path) : [], unlanded ? unlandedChangesets(this.cm, ws.path, ws.branch!, ws.plasticTask?.merged) : []]).then(([files, sets]) => ({
+      drop: [],
+      dropBytes: 0,
+      keep: [],
+      keepCount: 0,
+      remake: [],
+      ...(files.length ? { pending: { files: files.slice(0, PLAN_LIST).map((f) => f.path), count: files.length } } : {}),
+      ...(sets.length ? { unlanded: { into, comments: sets.slice(0, PLAN_LIST).map((c) => c.comment || `cs:${c.id}`), count: sets.length } } : {}),
+    }));
+    this.plasticPlans.set(ws.id, { key, plan });
+    // A failed read is asked again next time.
+    plan.catch(() => this.plasticPlans.delete(ws.id));
+    return plan;
   }
 
   /**
@@ -1742,8 +1775,14 @@ export class WorkspaceManager {
   async deletePlan(id: string, mergedHeads: readonly string[] = []): Promise<DeletePlan | undefined> {
     const ws = this.require(id);
     // Another tool's worktree keeps its branch when deleted (see remove): nothing of it is lost.
-    // A Plastic task's changesets are on the server: deleting its folder loses nothing checked in.
-    if (ws.kind !== 'worktree' || !ws.branch || ws.external || ws.plasticTask || !this.inOwnFolder(ws.path)) return undefined;
+    if (ws.kind !== 'worktree' || !ws.branch || ws.external || !this.inOwnFolder(ws.path)) return undefined;
+    // A Plastic task's changesets stay on its branch, but the task that would merge them goes (B2-85): say which aren't merged.
+    if (ws.plasticTask) {
+      if (ws.plasticTask.pendingMode) return undefined;
+      const into = this.taskRef(ws).base;
+      const sets = await unlandedChangesets(this.cm, existsSync(ws.path) && !ws.archived ? ws.path : ws.projectRoot, ws.branch, ws.plasticTask.merged);
+      return sets.length ? { branch: ws.branch, into, unpushed: sets.length, subjects: sets.slice(0, 5).map((c) => c.comment || `cs:${c.id}`), plastic: true } : undefined;
+    }
     const into = ws.base ?? (await this.baseOf(ws.projectRoot));
     const shipped = [...new Set([...mergedHeads, ...shippedOf(ws)])];
     let lost = await g.unpushedCommits(ws.projectRoot, ws.branch, into, shipped);

@@ -309,7 +309,11 @@ export function branchState(state: Pick<DomainState, 'projects' | 'gh' | 'prs' |
   const remove: BranchStep = {
     id: 'delete',
     label: 'Delete Worktree…',
-    hint: unpushed ? `${plural(unpushed, 'commit')} on ${ws.branch} ${unpushed === 1 ? 'was' : 'were'} never pushed or merged into ${into}: deleting loses ${unpushed === 1 ? 'it' : 'them'} and the conversation. Archive keeps both.` : 'Remove the folder and its branch for good',
+    // A Plastic task's branch keeps what is checked in (B2-85); the phone offers Delete only once it is merged.
+    hint: ws.plasticTask
+      ? 'Remove the folder and the conversation for good (what is checked in stays on Plastic)'
+      : unpushed
+        ? `${plural(unpushed, 'commit')} on ${ws.branch} ${unpushed === 1 ? 'was' : 'were'} never pushed or merged into ${into}: deleting loses ${unpushed === 1 ? 'it' : 'them'} and the conversation. Archive keeps both.` : 'Remove the folder and its branch for good',
     danger: true,
   };
   // A Plastic task carries on after a merge with a new task (it has no git to start its branch again).
