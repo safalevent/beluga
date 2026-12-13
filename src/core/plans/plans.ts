@@ -370,8 +370,9 @@ export class Plans {
     const plan = this.need(id);
     const run = plan.runs[milestone] ?? {};
     if (run.checkAsked === undefined && !run.mergeFailed) return plan;
-    const { checkAsked: _c, check: _k, mergeFailed: _f, ...rest } = run;
-    return this.change(plan, { runs: { ...plan.runs, [milestone]: rest } }, [], false);
+    const { checkAsked: _c, check, mergeFailed: _f, ...rest } = run;
+    // Its check is kept as the earlier one: the next check re-checks only what failed, wasn't checked, or changed since.
+    return this.change(plan, { runs: { ...plan.runs, [milestone]: check ? { ...rest, earlier: check } : rest } }, [], false);
   }
 
   recordCheck(id: string, milestone: string, check: Omit<GateCheck, 'at'>): Plan {

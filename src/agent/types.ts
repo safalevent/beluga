@@ -304,7 +304,8 @@ export interface PlanTools {
   get(): string;
   write(body: import('../core/plans/edit.js').BodyInput): string;
   update(ops: readonly import('../core/plans/edit.js').PlanOp[], reason?: string): string;
-  gate(milestone: string, verdict: 'pass' | 'fail', notes: string): string;
+  /** `checked`: the commit it checked and the worktree it checked in (kept for a re-check after a fail). */
+  gate(milestone: string, verdict: 'pass' | 'fail', notes: string, checked?: { readonly commit?: string; readonly worktree?: string }): string;
   /** The draft's reviewer records what it found (see core/plans/draft-review.ts). */
   review?(findings: readonly import('../core/plans/model.js').ReviewFinding[]): string;
   start(task: string): Promise<string>;

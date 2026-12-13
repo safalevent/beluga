@@ -11,7 +11,7 @@ import { type MilestoneAlong, type Plan, type PlanMerge, type PlanPr, planMainMe
 import type { PlanGit } from './plan-git.js';
 import { CLOSED, type Plans } from './plans.js';
 import { FINISHED, type MilestoneView, type PlanView, type TaskState, type TaskView, agentTasks, agentsAtWork, liveFrom, planView, startable, tidyOffer, waitingOnYou } from './progress.js';
-import { checkFailedPrompt, checkNudgePrompt, checkPrompt, criteriaNeedCheck, fixupPrompt, mainFixupPrompt, mergeFixupPrompt, milestoneNextPrompt, milestonePrompt, recapPrompt, stuckPrompt } from './prompt.js';
+import { checkFailedPrompt, checkNudgePrompt, checkPrompt, checkedBranch, criteriaNeedCheck, fixupPrompt, mainFixupPrompt, mergeFixupPrompt, milestoneNextPrompt, milestonePrompt, recapPrompt, stuckPrompt } from './prompt.js';
 import { hhmm } from '../../shared/clock.js';
 import { TaskWatchdog, limitHolds, limitResumesFor, stoppedByLimit, type RunInfo } from './watchdog.js';
 import { PLAN_PR_FAST_MS, PLAN_PR_FOCUS_FRESH_MS, planPrCadence } from './pr-cadence.js';
@@ -1122,10 +1122,23 @@ export class PlanPilot {
     const m = view.milestones.find((x) => x.milestone.id === milestone.id);
     if (!m) return;
     const own = channel !== plan.home;
-    const id = this.deps.askClaude(checkPrompt(view, m, { checker: own }), channel, false);
+    const commit = await this.checkedCommit(m);
+    // Passed (or asked) while the commit was read.
+    const now = this.deps.plans.need(planId).runs[milestone.id];
+    if (now?.passedAt || now?.checkAsked !== undefined) return;
+    const id = this.deps.askClaude(checkPrompt(view, m, { checker: own, ...(commit ? { commit } : {}) }), channel, false);
     if (id) this.checkRuns.set(`${plan.id}:${milestone.id}`, id);
     this.deps.plans.checkAsked(plan.id, milestone.id);
     this.deps.system(plan.home, own ? `Every task of “${milestone.title}” is finished: a Claude of its own is checking its pass criteria. You can keep talking here.` : `Every task of “${milestone.title}” is finished: Claude is checking its pass criteria.`);
+  }
+
+  /**
+   * The commit a check is of: where the milestone's work is, when that is one branch (its agent's, or
+   * its only task's). Several branches are combined by the checker, so no one commit is known.
+   */
+  private async checkedCommit(m: MilestoneView): Promise<string | undefined> {
+    const at = checkedBranch(m);
+    return at ? this.deps.git?.headOf?.(at.projectId, at.branch).catch(() => undefined) : undefined;
   }
 
   /** The conversation that checks a milestone: the one it had (still there), or a new one. */
