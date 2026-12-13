@@ -331,6 +331,10 @@ A Plastic project is a folder with `.plastic` and no `.git`, whose tasks use Pla
 | `archive_worktree` | Deletes the task's workspace and keeps its branch on the server. |
 | `restore_worktree` | Makes the workspace again on the same branch. |
 
+**Reviews and files that are not text.** `plastic_review` requests or updates a Plastic code review: the task is checked in to its own child branch, with a review on it. `plastic_agent_review` asks an agent whether the task's branch should ship: `ship` or `hold`, with one line. `plastic_binary_sides` lists the task's files that are not text and changed on both sides, with each side's size and time.
+
+**Setting up a Plastic project.** Each step that the Add Projects sheet and Project Settings take has its tool. `plastic_workspace_info` says whether a folder is a Plastic workspace with no git. `plastic_branches_at` lists its branch now and the server's branches. `project_add` adds it. `project_set_worked_on` picks the branch that tasks start from and merge into. `project_set_tasks_use` switches tasks between Plastic and git worktrees. `project_set_pending_changes` sets the default for new tasks, with a card at every level. `project_dev_drive_plan` says what Beluga would do to put the project on a Dev Drive. `project_make_dev_drive`, `project_move_to_dev_drive` and `project_dev_drive_chat` do it, each with a card.
+
 The other tools work as in any project: the chat tools, the board tools, the file tools, `chat_fork`, `project_branches` (the server's branches) and `worktree_info`.
 
 **Cards.** A check-in and a merge reach the Plastic server, so teammates see them. `plastic_checkin`, `plastic_land` and `merge_worktree` ask you with a card at every level, Full too. The card of `plastic_checkin` lists the paths, and only those paths go in. An Always on these cards holds for that project until Beluga quits. The cards of `merge_worktree` and `archive_worktree` have this Always at every level for an agent on this computer, in git projects too. The Always of `merge_worktree` is saved (B2-75): it holds for that agent and that project after Beluga starts again, also for a merge with `force` where an agent works now. **Stop** or **Revoke** on the agent in Settings › External agents takes it back. The card of an archive where an agent works now says that it stops that agent, and has the Always too. The read tools and `plastic_update_main` follow the level, as the git tools do.
@@ -368,7 +372,7 @@ A task in pending changes mode ([plastic.md](plastic.md#pending-changes-mode)) h
 
 **The card.** `plastic_checkin` on such a task asks you at every level, Full too. The card lists the paths (the first 200, then how many more). Only what the card listed goes in: the call is refused, and nothing is checked in, when some of the task's work is not in the main folder yet, or when the task's work there changed after the call came in. The agent then calls again and you get a new card.
 
-**Refused, with the tool to use.** The task has no branch, so `merge_worktree`, `plastic_land` and `plastic_merge_preview` are refused before any card. The message names `plastic_status` and `plastic_checkin`. `plastic_checkin` with `paths` is refused too: all of the task's work goes in together. An agent cannot change the project's setting (`projects.setPendingChanges`): it is yours.
+**Refused, with the tool to use.** The task has no branch, so `merge_worktree`, `plastic_land` and `plastic_merge_preview` are refused before any card. The message names `plastic_status` and `plastic_checkin`. `plastic_checkin` with `paths` is refused too: all of the task's work goes in together. An agent changes the project's default (`project_set_pending_changes`) only after your card, at every level.
 
 ## When a call waits for you
 

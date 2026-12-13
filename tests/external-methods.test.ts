@@ -109,7 +109,9 @@ describe('each method tool', () => {
       const f = setup('no');
       for (const def of f.tools) {
         const before = { called: f.called.mock.calls.length, cards: f.cards.length };
-        const rule = decide({ operation: TOOL_ACCESS[def.name], level, inScope: true });
+        // A tool about the whole computer reaches nothing for a grant of one project (B2-94).
+        const resolved = def.resolve(ARGS, grant(level)) as { inScope?: boolean };
+        const rule = decide({ operation: TOOL_ACCESS[def.name], level, inScope: resolved.inScope !== false });
         const out = text(await f.use(def, grant(level)));
         const ran = f.called.mock.calls.length > before.called;
         if (rule.outcome === 'deny') expect(out.error, def.name).toBe(rule.denial);
