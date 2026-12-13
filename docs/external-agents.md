@@ -170,7 +170,14 @@ Each reply is one text item that holds JSON. A refusal or a failure sets `isErro
 
 **The `beluga_*` tools do not use this wrapper.** Their reply is the object itself, with its own fields at the top. A field that holds what people or agents wrote is marked in place as `{"untrusted": true, "text", "truncated"}`, and a `notice` goes with it.
 
-**`start_task`** replies without the wrapper too, when the task's worktree is made and its first message has gone in:
+**`start_task`** starts a task from a board by its `key`, like `BOB-12`. `task_list` with `project` lists a project's tasks. To make a new one, call `task_create` with `project`, `title` and `goal`: its reply names the key. Reach both through `beluga_call`. A first task looks like this:
+
+```json
+{ "tool": "task_create", "arguments": { "project": "my-project", "title": "Say hello", "goal": "Reply with the word hello." } }
+{ "tool": "start_task", "arguments": { "key": "BOB-12" } }
+```
+
+`start_task` replies without the wrapper too, when the task's worktree is made and its first message has gone in:
 
 ```json
 { "chatId": "<chat id>", "runId": "<run id>", "delivery": "started" }
