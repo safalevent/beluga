@@ -596,6 +596,11 @@ export class Board {
     return this.change(issue, { plan: link }, text ? [this.entry(by, 'plan', text)] : [], Boolean(text));
   }
 
+  /** An agent working a plan's task opened this one (B2-127): it's that task's proposal for the plan. */
+  setProposedBy(ref: string, from: IssuePlan, by: Actor, text: string): Issue {
+    return this.change(this.need(ref), { proposedBy: from }, [this.entry(by, 'plan', text)], true);
+  }
+
   /**
    * The agent (and model) that works the task from its next start (BLG-498); undefined: your
    * default agent. A worktree already working it keeps the agent it opened with.

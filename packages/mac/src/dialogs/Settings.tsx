@@ -16,7 +16,7 @@ import { runtimeMark } from '@beluga/shared/agent-marks.js';
 import type { RuntimeState } from '@beluga/shared/agent-runtimes.js';
 import { CopyCommand, LOCAL_MODELS_ID, useAgents } from '../onboarding/AgentsStep.js';
 import { fixLabel } from '../onboarding/agent-setup.js';
-import { APP_VERSION, webServed } from '../lib/boot.js';
+import { APP_VERSION, inApp, webServed } from '../lib/boot.js';
 import { revealInFinder } from '../lib/files.js';
 import { type SettingsPane, useApi, useApp, useBeluga, useUi } from '../lib/beluga.js';
 import { ACCENTS, type Accent, setPrefs, useChosenPrefs, usePrefs } from '../lib/prefs.js';
@@ -144,6 +144,25 @@ async function squarePicture(file: File): Promise<string> {
   throw new Error('That picture is too big to send, even shrunk');
 }
 
+/** Start Beluga when you sign in: the app's own switch (packages/mac/src-tauri/src/sign_in.rs), shown only in the app. */
+function SignInRow() {
+  const [on, setOn] = useState<boolean>();
+  useEffect(() => {
+    if (!inApp()) return;
+    void import('@tauri-apps/api/core').then(({ invoke }) => invoke<boolean>('start_at_sign_in').then(setOn)).catch(() => undefined);
+  }, []);
+  if (on === undefined) return null;
+  const change = (v: boolean): void => {
+    setOn(v);
+    void import('@tauri-apps/api/core').then(({ invoke }) => invoke('set_start_at_sign_in', { on: v })).catch(() => setOn(!v));
+  };
+  return (
+    <Row label="Start Beluga when I sign in" detail="Beluga starts without its window, so your plans go on after the computer restarts.">
+      <Switch label="Start Beluga when I sign in" on={on} onChange={change} />
+    </Row>
+  );
+}
+
 function General() {
   const api = useApi();
   const state = useApp((st) => st);
@@ -168,6 +187,7 @@ function General() {
         <Row label="Language" detail="The language of Beluga’s windows and menus. Beluga reloads to switch.">
           <Select<LanguagePref> label="Language" value={languagePref()} options={LOCALES} onChange={setLanguage} />
         </Row>
+        <SignInRow />
         <Row label="Friends' requests for your agent" detail="For people you haven't picked a trust level for.">
           <Select
             label="Default policy"

@@ -85,6 +85,8 @@ export class BoardWork {
   /** A run's own instructions (a plan milestone's worktree): see setRunBrief. */
   private alsoInExtra: (workspaceId: string) => readonly string[] = () => [];
   private runBrief: (channel: string) => { readonly brief: string; readonly current?: Issue } | undefined = () => undefined;
+  /** A task an agent working a plan's task opened (see setProposed). */
+  private proposed: (issue: Issue) => void = () => undefined;
   /** Tasks Claude is writing from a description (by id): starting one waits for its words. */
   /** Drafts still being written, by task → the tasks the draft added after it (under it: an epic). */
   private readonly drafts = new Map<string, Promise<{ readonly epic: boolean; readonly made: readonly Issue[] }>>();
@@ -570,6 +572,11 @@ export class BoardWork {
     this.runBrief = fn;
   }
 
+  /** Told of each task an agent working a plan's task opens (B2-127): the plan's chat hears of it. */
+  setProposed(fn: (issue: Issue) => void): void {
+    this.proposed = fn;
+  }
+
   /**
    * What one of Claude's runs gets: the task it's doing (in its prompt) and the task tools (your
    * own runs, and a friend's you let use the board: `friend`). Planning (plan mode), Claude defines
@@ -1043,6 +1050,12 @@ export class BoardWork {
           by(),
           'claude',
         );
+        // Opened while working a plan's task (B2-127): it's that task's proposal, and the plan's chat hears of it now.
+        const from = !home ? current?.plan : undefined;
+        if (from) {
+          this.proposed(board.setProposedBy(issue.id, from, by(), `proposed this for the plan, from ${current!.key}`));
+          return `Created ${issue.key}: ${issue.title}, proposed to the plan: its agent adds it to the plan (or says why not), and the milestone counts it as open until then. Go on with your own task; don't do this one.`;
+        }
         const repos = reposOf(state(), boardOf(issue));
         const where = repos.length > 1 ? ` on ${boardName(state(), boardOf(issue), this.repoName)}, running in ${named(issue.projectId)}${covered ? '' : ` (the board covers ${named(issue.projectId)} from now on)`}` : '';
         const whose = input.assign ? `, for ${forWhom(issue)}` : '';

@@ -54,6 +54,6 @@ describe('when to run tests', () => {
 
   it("'only at the end' skips them at milestone checks and runs everything in the final step", () => {
     expect(checkTestsNote({ testsAt: 'end' }, false)).toMatch(/don't run them for this check/);
-    expect(checkTestsNote({ testsAt: 'end' }, true)).toMatch(/final step: run every test now/);
+    expect(checkTestsNote({ testsAt: 'end' }, true)).toMatch(/final step: the whole suites run now/);
   });
 });

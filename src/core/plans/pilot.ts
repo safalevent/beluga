@@ -11,7 +11,7 @@ import { type MilestoneAlong, type Plan, type PlanMerge, type PlanPr, planMainMe
 import type { PlanGit } from './plan-git.js';
 import { CLOSED, type Plans } from './plans.js';
 import { FINISHED, type MilestoneView, type PlanView, type TaskState, type TaskView, agentTasks, agentsAtWork, liveFrom, planView, startable, tidyOffer, waitingOnYou } from './progress.js';
-import { checkFailedPrompt, checkNudgePrompt, checkPrompt, criteriaNeedCheck, fixupPrompt, mainFixupPrompt, mergeFixupPrompt, milestoneNextPrompt, milestonePrompt, recapPrompt, stuckPrompt } from './prompt.js';
+import { checkFailedPrompt, checkNudgePrompt, checkPrompt, checkedBranch, criteriaNeedCheck, fixupPrompt, mainFixupPrompt, mergeFixupPrompt, milestoneNextPrompt, milestonePrompt, recapPrompt, stuckPrompt } from './prompt.js';
 import { hhmm } from '../../shared/clock.js';
 import { TaskWatchdog, limitHolds, limitResumesFor, stoppedByLimit, type RunInfo } from './watchdog.js';
 import { PLAN_PR_FAST_MS, PLAN_PR_FOCUS_FRESH_MS, planPrCadence } from './pr-cadence.js';
@@ -66,6 +66,8 @@ export interface PilotDeps {
   readonly alive?: (channel: string) => boolean;
   /** Stop what runs in a conversation; resolves once nothing does, with the messages that waited there. */
   readonly takeOver?: (channel: string) => Promise<readonly string[]>;
+  /** Load a conversation's saved history (once): after a restart its runs show as cut off, not missing. */
+  readonly load?: (channel: string) => void;
   readonly now?: () => number;
   readonly delayMs?: number;
   /** A run's events re-check its plans at most this often (they stream all the time): default 1 s, or delayMs when that's given. */
@@ -402,6 +404,7 @@ export class PlanPilot {
           this.structured.add(plan.id);
           this.deps.structure?.(plan);
         }
+        if (plan.body && plan.status === 'active' && !plan.closedAt) this.loadChats(plan);
         // Its branch, catching up, merges: paused or done, they go on (nothing new starts).
         if (plan.body && plan.status !== 'draft') this.tend(plan);
         // Started tasks that stopped without finishing: woken once, then they wait for you.
@@ -1119,10 +1122,23 @@ export class PlanPilot {
     const m = view.milestones.find((x) => x.milestone.id === milestone.id);
     if (!m) return;
     const own = channel !== plan.home;
-    const id = this.deps.askClaude(checkPrompt(view, m, { checker: own }), channel, false);
+    const commit = await this.checkedCommit(m);
+    // Passed (or asked) while the commit was read.
+    const now = this.deps.plans.need(planId).runs[milestone.id];
+    if (now?.passedAt || now?.checkAsked !== undefined) return;
+    const id = this.deps.askClaude(checkPrompt(view, m, { checker: own, ...(commit ? { commit } : {}) }), channel, false);
     if (id) this.checkRuns.set(`${plan.id}:${milestone.id}`, id);
     this.deps.plans.checkAsked(plan.id, milestone.id);
     this.deps.system(plan.home, own ? `Every task of “${milestone.title}” is finished: a Claude of its own is checking its pass criteria. You can keep talking here.` : `Every task of “${milestone.title}” is finished: Claude is checking its pass criteria.`);
+  }
+
+  /**
+   * The commit a check is of: where the milestone's work is, when that is one branch (its agent's, or
+   * its only task's). Several branches are combined by the checker, so no one commit is known.
+   */
+  private async checkedCommit(m: MilestoneView): Promise<string | undefined> {
+    const at = checkedBranch(m);
+    return at ? this.deps.git?.headOf?.(at.projectId, at.branch).catch(() => undefined) : undefined;
   }
 
   /** The conversation that checks a milestone: the one it had (still there), or a new one. */
@@ -1175,10 +1191,12 @@ export class PlanPilot {
       return;
     }
     this.checkNudged.set(round, 'asked');
-    const again = this.deps.askClaude(checkNudgePrompt(m.milestone.title), channel, false);
+    // Cut off when Beluga stopped (a restart): it goes on from where it was.
+    const cutOff = liveFrom(state).run?.(channel)?.status === 'interrupted';
+    const again = this.deps.askClaude(checkNudgePrompt(m.milestone.title, cutOff), channel, false);
     if (again) this.checkRuns.set(key, again);
     else this.checkRuns.delete(key);
-    this.deps.plans.note(plan.id, 'note', `the check of “${m.milestone.title}” ended without a verdict: asked for it again`, { kind: 'beluga' });
+    this.deps.plans.note(plan.id, 'note', cutOff ? `the check of “${m.milestone.title}” was cut off when Beluga stopped: it goes on` : `the check of “${m.milestone.title}” ended without a verdict: asked for it again`, { kind: 'beluga' });
   }
 
   /** Autopilot's pass: a task still being worked on (see stillWorking) leaves it for the next look. */
@@ -2013,6 +2031,14 @@ export class PlanPilot {
     if (!this.deps.git || !plan.branch) throw new Error('This plan has no branch of its own');
     if (plan.shipped) throw new Error('The plan is in main already');
     return { git: this.deps.git, plan, branch: plan.branch };
+  }
+
+  /** A plan's conversations with their history (once each): after a restart, a run cut off mid-turn shows as such. */
+  private loadChats(plan: Plan): void {
+    if (!this.deps.load) return;
+    this.deps.load(plan.home);
+    for (const r of Object.values(plan.runs)) if (r?.checker) this.deps.load(`${WS_PREFIX}${r.checker}`);
+    for (const i of this.deps.store.getState().board.issues) if (i.plan?.id === plan.id && i.worktrees.length) this.deps.load(`${WS_PREFIX}${i.worktrees.at(-1)}`);
   }
 
   /** Look at a plan's started tasks: wake what stopped without finishing, or ask you. */

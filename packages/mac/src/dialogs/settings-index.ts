@@ -54,6 +54,7 @@ export const SETTINGS: readonly Entry[] = [
     ['Your name', 'What friends see in the room.', 'profile display name'],
     ['Your picture', 'Friends and people in your groups see it.', 'avatar photo profile image'],
     ['Language', 'The language of Beluga’s windows and menus. Beluga reloads to switch.', 'language locale chinese english translation 语言 中文 简体'],
+    ['Start Beluga when I sign in', 'Beluga starts without its window, so your plans go on after the computer restarts.', 'login startup autostart boot restart launch background'],
     ["Friends' requests for your agent", "For people you haven't picked a trust level for.", 'default policy trust sharing allow private'],
   ]),
   group('general', 'Updates', 'Update automatically, check for updates.', 'update upgrade version new release'),

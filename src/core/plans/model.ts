@@ -169,6 +169,10 @@ export interface GateCheck {
   readonly by: Actor;
   readonly verdict: 'pass' | 'fail';
   readonly notes: string;
+  /** The commit it checked (the checker says, with plan_gate): a re-check runs only what changed since. */
+  readonly commit?: string;
+  /** Its temporary worktree, kept after a failed check: a re-check reuses it and its installed packages. */
+  readonly worktree?: string;
 }
 
 /** How a milestone is going (by milestone id). */
@@ -177,6 +181,8 @@ export interface MilestoneRun {
   readonly passedBy?: Actor;
   /** Claude's latest check of its criteria. */
   readonly check?: GateCheck;
+  /** The check of the round before (work came back after it): the next check starts from what it found. */
+  readonly earlier?: GateCheck;
   /** When the head Claude was asked to check it (asked once per round). */
   readonly checkAsked?: number;
   /** The one Claude doing its tasks, in one worktree (see pilot.ts). */
@@ -346,6 +352,8 @@ export interface TaskWatch {
   readonly limitUntil?: number;
   /** The run it was resumed from after the limit reset (so it's resumed once). */
   readonly resumed?: string;
+  /** Times in a row Beluga stopped while it ran (a restart, a crash of the computer): see watchdog.ts. */
+  readonly cutOff?: number;
 }
 
 /** The plan reached main: through its pull request, or merged here. */
