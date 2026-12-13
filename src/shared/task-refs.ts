@@ -218,6 +218,18 @@ export function taskByKey(token: string, tasks: readonly TaskMention[]): TaskMen
   return tasks.find((t) => t.key.toUpperCase() === k) ?? tasks.find((t) => t.aliases?.some((a) => a.toUpperCase() === k));
 }
 
+/**
+ * A paste that is only task keys ("RAT-2201", "RAT-2201, rat-2202"), as a task card's copy button
+ * gives: each as "@KEY" (the task it names, so the box shows its chip), split by a space. Undefined
+ * when the paste is anything else, or names a key `find` doesn't have.
+ */
+export function taskKeysAsMentions(text: string, find: (key: string) => string | undefined): string | undefined {
+  const words = text.trim().split(/[\s,]+/).filter(Boolean);
+  if (!words.length || words.length > MAX_TASK_CARDS) return undefined;
+  const keys = words.map((w) => (isTaskKey(w.replace(/^@/, '')) ? find(w.replace(/^@/, '')) : undefined));
+  return keys.every((k): k is string => !!k) ? keys.map((k) => `@${k}`).join(' ') : undefined;
+}
+
 /** "@BLG-24" standing on its own in a prompt (not inside an e-mail address, not already explained). */
 const MENTIONED = /(^|[\s({"'“])@([A-Za-z][A-Za-z0-9]{0,11}-\d{1,6})(?=$|[\s.,;:!?)\]}"'”])(?! \(task: )/g;
 

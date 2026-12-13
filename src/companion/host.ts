@@ -64,7 +64,7 @@ import { type SystemPort, realSystem } from '../core/gateway/device.js';
 import { chatTopic } from './needs-you.js';
 import { type Delivery, NO_PUSH, type Nudge, type Pusher, atMac, deliver, newMessages } from './push.js';
 import { type ConvOutput, type ViewContext, channelOf, chatMessages, convTopic, convTurns, needsYou, phoneChannel, sentinelDone, viewOf } from './views.js';
-import { THE_COMPUTER, THIS_COMPUTER, upFirst, YOUR_COMPUTER } from '../shared/assistant.js';
+import { macChatTarget, THE_COMPUTER, THIS_COMPUTER, upFirst, YOUR_COMPUTER } from '../shared/assistant.js';
 
 /**
  * Your Mac's side of the phone link (docs/companion.md, "The link"). Its own DHT node listens at
@@ -126,6 +126,8 @@ export interface CompanionHostOptions {
   readonly dht?: { readonly bootstrap?: readonly BootstrapNode[]; readonly host?: string; /** Tests: turn away every direct connection (as a network with client isolation does). */ readonly refuseDirect?: boolean };
   /** The relay's tunnel (reach.ts): 'cloudflared' (the daemon's), a function (tests), or 'off' (the default). */
   readonly relay?: RelayTunnel;
+  /** The LAN way (reach.ts, 1.68): a TCP port phones on the same network dial, named in the DHT record. Off by default; tests name loopback. */
+  readonly lan?: boolean | (() => readonly string[]);
   /** Keeps the Mac awake while a phone is paired and Settings says so (awake.ts); tests pass their own. */
   readonly awake?: Awake;
   readonly coalesceMs?: number;
@@ -534,6 +536,7 @@ export class CompanionHost {
     this.awake = opts.awake ?? new Awake(opts.log ? { log: opts.log } : {});
     this.reach = new Reach({
       tunnel: opts.relay ?? 'off',
+      ...(opts.lan ? { lan: opts.lan } : {}),
       ...(opts.log ? { log: opts.log } : {}),
       // The relay's URL goes in the pairing link (its QR redraws) and in each welcome.
       onChange: () => this.publish(),
@@ -759,14 +762,21 @@ export class CompanionHost {
     let channel: string;
     if ('project' in a.target) {
       const title = chatTitleFrom(a.text, 'From my phone');
-      const id = await this.must(caller, 'workspaces.newChat', [a.target.project, title]);
+      const id = await this.must(caller, 'workspaces.newChat', [a.target.project, title, null, { titleFrom: a.text }]);
       if (typeof id !== 'string') throw new Error('Couldn’t start a chat in that project');
       channel = `ws:${id}`;
     } else {
       // An older phone's Your Mac (`conv:mac:assistant`) is the chat open on the Mac once the first is deleted.
       channel = phoneChannel(this.state(), a.target.topic.slice('conv:'.length));
-      const conv = viewOf(this.state(), this.ctx, a.target.topic as Topic) as { canSend?: boolean } | undefined;
-      if (!conv?.canSend) throw new Error('You can’t write in that conversation');
+      if (macChatTarget(this.state(), channel, { newest: true }) === 'new') {
+        // Your chats are in Chats (`yourMacInChats`) and there is none yet: Ask your Mac starts one.
+        const id = await this.must(caller, 'workspaces.newChat', ['chats', chatTitleFrom(a.text, 'From my phone'), null, { titleFrom: a.text }]);
+        if (typeof id !== 'string') throw new Error('Couldn’t start a chat');
+        channel = `ws:${id}`;
+      } else {
+        const conv = viewOf(this.state(), this.ctx, a.target.topic as Topic) as { canSend?: boolean } | undefined;
+        if (!conv?.canSend) throw new Error('You can’t write in that conversation');
+      }
     }
     const text = await this.withFiles(caller, a.text, a.files, channel);
     await this.must(caller, 'session.submit', [text, { channel }]);

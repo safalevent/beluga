@@ -659,26 +659,87 @@
   text-decoration: underline;
 }
 
-/* A message you steered in that Claude hasn't read yet (BLG-54): dimmed, a quiet line under it saying so, and Send now. */
+/*
+ * A message you steered in that Claude hasn't read yet (BLG-54): the chat's last row, below the
+ * working line. Its bubble is an outline (sent, not read), with dots that wait, Send now and Take back.
+ */
 .unread .meta,
 .unread .body > :not(.steerWaiting) {
-  opacity: 0.6;
+  opacity: 0.7;
   transition: opacity var(--dur-fast);
+}
+.unread .bubble {
+  background: color-mix(in srgb, var(--accent) 5%, var(--bg-raised));
+  outline: 1.5px dashed color-mix(in srgb, var(--accent) 45%, transparent);
+  outline-offset: -1.5px;
 }
 .steerWaiting {
   display: flex;
   align-items: center;
-  gap: 6px;
-  margin-top: 4px;
+  justify-content: flex-end;
+  gap: 4px;
+  margin-top: 5px;
   color: var(--text-3);
   font-size: 0.86rem;
+}
+.theirs .steerWaiting,
+.message:not(.own) .steerWaiting {
+  justify-content: flex-start;
+}
+/* Three dots that rise in turn: it waits for the agent's next step. */
+.steerPulse {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  height: 20px;
+  min-width: 34px;
+  padding: 0 8px;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
+  color: var(--accent);
+}
+.steerPulse i {
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: currentColor;
+  animation: steer-dot 1.2s ease-in-out infinite;
+}
+.steerPulse i:nth-child(2) {
+  animation-delay: 0.15s;
+}
+.steerPulse i:nth-child(3) {
+  animation-delay: 0.3s;
+}
+@keyframes steer-dot {
+  0%,
+  60%,
+  100% {
+    opacity: 0.35;
+    transform: translateY(0);
+  }
+  30% {
+    opacity: 1;
+    transform: translateY(-2px);
+  }
+}
+/* Its step is being stopped for it: a stop mark that breathes. */
+.steerStopping {
+  color: var(--warn, var(--accent));
+  background: color-mix(in srgb, var(--warn, var(--accent)) 12%, transparent);
+  animation: steer-breathe 1s ease-in-out infinite;
+}
+@keyframes steer-breathe {
+  50% {
+    opacity: 0.55;
+  }
 }
 .steerNow {
   display: inline-flex;
   align-items: center;
   gap: 4px;
   height: 20px;
-  margin-left: 2px;
   padding: 0 8px;
   border: 0;
   border-radius: 10px;
@@ -687,10 +748,108 @@
   font: inherit;
   font-size: 0.82rem;
   cursor: pointer;
+  transition: background var(--dur-fast), color var(--dur-fast);
 }
 .steerNow:hover {
   background: color-mix(in srgb, var(--claude) 15%, transparent);
   color: var(--text);
+}
+/* Send now: the one main action here. */
+.steerForce {
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+  color: var(--accent);
+}
+.steerForce:hover {
+  background: color-mix(in srgb, var(--accent) 24%, transparent);
+  color: var(--accent);
+}
+.steerBack {
+  width: 20px;
+  padding: 0;
+  justify-content: center;
+  background: transparent;
+}
+/* Read mid-turn: two small checks under it, where the agent read it. */
+.steerRead {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 3px;
+  color: var(--accent);
+  opacity: 0.8;
+}
+.steerRead > svg + svg {
+  margin-left: -6px;
+}
+
+/*
+ * The moment the agent reads it (steer-absorb.ts, BLG-1262): its bubble glides up from the bottom
+ * to where it was read, dashed turning solid; then the checks draw in one after the other and the
+ * working line below sweeps once (the agent goes on with it).
+ */
+[data-steer-absorbing] {
+  will-change: transform;
+}
+[data-steer-absorbing] .steerRead {
+  visibility: hidden;
+}
+.absorbBubble {
+  animation: absorb-bubble 620ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+@keyframes absorb-bubble {
+  from {
+    background: color-mix(in srgb, var(--accent) 5%, var(--bg-raised));
+    outline: 1.5px dashed color-mix(in srgb, var(--accent) 45%, transparent);
+    outline-offset: -1.5px;
+    box-shadow: 0 8px 22px -12px color-mix(in srgb, var(--text) 30%, transparent);
+  }
+  60% {
+    outline-color: color-mix(in srgb, var(--accent) 20%, transparent);
+    box-shadow: 0 6px 18px -12px color-mix(in srgb, var(--text) 24%, transparent);
+  }
+  to {
+    outline: 1.5px dashed transparent;
+    outline-offset: -1.5px;
+    box-shadow: 0 0 0 0 transparent;
+  }
+}
+[data-steer-absorbed] .steerRead > svg {
+  animation: absorb-check 360ms cubic-bezier(0.34, 1.4, 0.64, 1) both;
+}
+[data-steer-absorbed] .steerRead > svg + svg {
+  animation-delay: 120ms;
+}
+@keyframes absorb-check {
+  from {
+    opacity: 0;
+    transform: translateY(2px) scale(0.4);
+  }
+}
+.working[data-picked-up] {
+  position: relative;
+  overflow: hidden;
+}
+.working[data-picked-up]::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(100deg, transparent 0%, color-mix(in srgb, var(--accent) 16%, transparent) 50%, transparent 100%);
+  transform: translateX(-100%);
+  animation: picked-up 900ms cubic-bezier(0.4, 0, 0.2, 1) 80ms both;
+  pointer-events: none;
+}
+@keyframes picked-up {
+  to {
+    transform: translateX(100%);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .steerPulse i,
+  .steerStopping,
+  .absorbBubble,
+  [data-steer-absorbed] .steerRead > svg,
+  .working[data-picked-up]::after {
+    animation: none;
+  }
 }
 /* What a taken-over turn left running (sub-agents, background jobs), with the working line: the chat's last row (BLG-54). */
 .livePart {

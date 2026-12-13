@@ -58,7 +58,7 @@ test("Review (under ⋯) says what it does and starts only when you say so", asy
 test('the palette asks too, and a right-click on another workspace asks with an alert', async ({ page }) => {
   await openWorkspace(page, 'landing', 'new-hero');
   await page.keyboard.press('Meta+K');
-  const search = page.getByPlaceholder('Go to, do, or start anything…');
+  const search = page.getByPlaceholder('Find a chat, or go to, do or start anything…');
   await search.fill('Review');
   await page.getByRole('option', { name: /^Review…/ }).first().click();
   await expect(search).toBeHidden();

@@ -229,7 +229,7 @@ export function toolbarActions(state: AppState, ws: Workspace): ToolbarActions {
   }), ...(withDelete ? [ws.kind === 'worktree' ? DELETE : { ...DELETE, hint: 'Remove it from Beluga and delete the conversation' }] : [])];
   const owner = ws.archived ? undefined : planOwnerOf(state.plans, state.board, ws.id);
   const all = owner ? asPlanTask(own, owner, pr) : own;
-  const branch = branchState(state, ws, { planned: Boolean(owner), task: worktreeTasks(state.board.issues, ws.id).length > 0, ...boardOptions(state.board, ws) });
+  const branch = branchState(state, ws, { planned: Boolean(owner), task: worktreeTasks(state.board.issues, ws.id).length > 0, ...boardOptions(state.board, ws), pins: state.prefs.branchPins });
   // The branch's own steps lead (Squash and Merge, Resolve with Claude, Continue After Merge…); a plan's task keeps Open Plan.
   const primary = branch?.steps.length ? undefined : pickPrimary(state, ws, all);
   const shown = (a: ToolAction): boolean => a.action !== primary?.action || isPrStep(primary.action);

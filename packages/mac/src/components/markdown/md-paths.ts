@@ -103,6 +103,9 @@ export function resolveImage(src: string, docPath: string): DocImage {
   return target && isImageFile(target) ? { kind: 'local', path: target } : { kind: 'blocked' };
 }
 
+/** The first picture a `srcset` names (`a.png 1x, b.png 2x` → `a.png`): the one a <picture> source shows. */
+export const srcsetUrl = (srcset: string): string => srcset.trim().split(',')[0]!.trim().split(/\s+/)[0] ?? '';
+
 /** The element ids a `#hash` can mean: the heading's own id, or a footnote's (sanitized ids carry a prefix). */
 export const anchorIds = (hash: string): string[] => {
   const h = hash.replace(/^#/, '');

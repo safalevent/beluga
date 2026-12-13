@@ -35,15 +35,18 @@ export function detailsOf(messages: readonly BuildMessage[]): string {
 /**
  * `file`: the component's path in the worktree (for "around line 12 of PriceCard.tsx").
  * `installed`: the worktree has its packages (node_modules) at all.
+ * `declared`: the component's own package.json lists this package. One it lists that can't be
+ * found means its packages aren't installed (a sub-package of a monorepo whose own install hasn't
+ * run), not that it's missing from the project.
  */
-export function buildProblem(messages: readonly BuildMessage[], file: string, installed: boolean): PreviewProblem {
+export function buildProblem(messages: readonly BuildMessage[], file: string, installed: boolean, declared: (pkg: string) => boolean = () => false): PreviewProblem {
   const details = detailsOf(messages);
   const name = file.split('/').pop() ?? file;
   const outside = messages.find((m) => m.text.startsWith(OUTSIDE));
   if (outside) return problem('build', `${name} reads a file from outside this worktree`, 'Previews only read the worktree’s own files and its packages.', `The preview of ${file} imports a file outside the worktree, or one that may hold secrets, which previews never read.\n${details}`);
   const unresolved = messages.map((m) => /Could not resolve "([^"]+)"/.exec(m.text)?.[1]).filter((s): s is string => Boolean(s));
   const missing = unresolved.find((s) => !isRelative(s));
-  if (missing && (!installed || REACT.test(missing))) {
+  if (missing && (!installed || REACT.test(missing) || declared(packageOf(missing)))) {
     return problem('not-installed', 'This project’s packages aren’t installed here yet', 'Once they are, the preview draws itself. Your agent can set that up.', `The preview of ${file} couldn't be built because packages aren't installed in this worktree (npm install or the project's setup has not run).\n${details}`);
   }
   if (missing) return problem('missing-package', `${name} uses ${packageOf(missing)}, which isn’t installed`, 'Add it to the project, and the preview draws itself.', `The preview of ${file} needs the package ${packageOf(missing)}, which isn't installed.\n${details}`);

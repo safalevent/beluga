@@ -9,7 +9,7 @@ import { z } from 'zod';
  * ignores what it doesn't know. A breaking change bumps the major, and the Mac keeps answering the
  * previous major for a release.
  */
-export const COMPANION_PROTO = { major: 1, minor: 66 } as const;
+export const COMPANION_PROTO = { major: 1, minor: 68 } as const;
 
 /**
  * What came in which minor, for a phone talking to an older Mac: it subscribes to a topic (and
@@ -177,6 +177,12 @@ export const COMPANION_PROTO = { major: 1, minor: 66 } as const;
  * 1.66: a plan has no project of its own: in one across projects every task says where it runs, and a
  * draft's task with no project yet says that (`PlanTaskView.noProject`). An older Mac leaves it out; an
  * older phone drops it, and the Mac still says no when you approve such a draft.
+ * 1.67: the Inbox with the chat that waited longest first (`WorkView.inboxNewChats`, `ConvSummary.inboxAt`), only while
+ * `inboxNewChats` is `bottom`. An older Mac sends neither; an older phone drops them: newest first, as before.
+ * 1.68: the LAN way. The Mac's DHT record names its private IPv4 addresses and a TCP port
+ * (`RelayRecord.lan`), and the phone dials them beside hyperdht (`DialAttempt.way` `lan`), with the
+ * same Noise inside. An older phone ignores the field; a hello never names the `lan` way, since an
+ * older Mac refuses a hello with a way it doesn't know.
  */
 export const SINCE = { tasks: 4, openOnMac: 4, icon: 4, merge: 4, draftTask: 4, viewFetch: 4, assistant: 5, askModes: 5, files: 7, terminal: 7, branchSteps: 8, subAgent: 10, gone: 11, worktreePhotos: 12, keepAwake: 13, awayBeat: 13, macChats: 14, voice: 16, control: 17, video: 18, proof: 19, sentinel: 21, dashboard: 22, sentinelChat: 23, severalTasks: 24, documents: 25, widgets: 26, forget: 27, dismiss: 27, editPrompt: 28, docRefs: 29, keptData: 29, chatEdits: 30, agentPicker: 32, providers: 33, dialogues: 34, workAgents: 35, terminalView: 36, reactions: 41, cancelSteer: 43, triage: 44, draftReview: 45, threads: 47, threadAgents: 47, seen: 48, computers: 49, externalAgents: 50, chatLinks: 51, chatOrigin: 52, queuedOrigin: 53, telemetry: 54, sharedMark: 55, chatSchedules: 57, autopilot: 58, planRoles: 58, chatPlans: 65 } as const;
 
@@ -578,6 +584,8 @@ export const ConvSummary = z.object({
   settledWhy: z.enum(['you', 'pr_merged', 'merged_here', 'idle']).optional(),
   /** 1.44: a snooze ended, and it shows Back until you open it. */
   back: z.literal(true).optional(),
+  /** 1.67: with `WorkView.inboxNewChats`: when this chat came to the Inbox, or last had news there. None: it's in another list, or nothing in it waits for you. */
+  inboxAt: ts.optional(),
   /** 1.46 (BLG-840): commits in its worktree that its open PR doesn't have, the Mac row's ↑N chip: merging now would leave them out. */
   notOnPr: z.object({ count: z.number().int().min(1).max(100_000), pr: z.number().int().positive() }).optional(),
   /** 1.47, with threads on: the agent this chat runs, for its mark. */
@@ -619,6 +627,8 @@ export const WorkView = z.object({
   projects: z.array(z.object({ id, name: z.string().max(200), conversations: z.array(ConvSummary).max(200), /** 1.3: its icon's checksum (companion.icon). */ icon: z.string().regex(/^[0-9a-f]{16,64}$/).optional() })).max(200),
   /** 1.44: `chatCategories` is on: the phone sorts by `ConvSummary.category`. */
   categories: z.literal(true).optional(),
+  /** 1.67: new chats go to the Inbox's bottom: the phone lists the smallest `ConvSummary.inboxAt` first (shared/inbox-order.ts). Left out: newest first. */
+  inboxNewChats: z.literal('bottom').optional(),
 });
 export type WorkView = z.infer<typeof WorkView>;
 
@@ -1533,9 +1543,9 @@ const tunB64 = z.string().max(Math.ceil(TUN_PIECE / 3) * 4 + 4);
 export const LinkPath = z.enum(['lan', 'direct', 'relay']);
 export type LinkPath = z.infer<typeof LinkPath>;
 
-/** One way the phone tried (`p2p`: hyperdht, LAN first then hole-punching; `relay`: the tunnel). */
+/** One way the phone tried (`p2p`: hyperdht, LAN first then hole-punching; `relay`: the tunnel; `lan`, 1.68: the Mac's private addresses over TCP). */
 export const DialAttempt = z.object({
-  way: z.enum(['p2p', 'relay']),
+  way: z.enum(['p2p', 'relay', 'lan']),
   outcome: z.enum(['ok', 'timeout', 'refused', 'unreachable', 'not-found', 'failed', 'skipped', 'lost']),
   /** `lost`: still trying when another way connected (it was dropped). `code`: hyperdht's error code (HOLEPUNCH_ABORTED, PEER_NOT_FOUND…), or the relay's close code. */
   code: z.string().max(60).optional(),
@@ -1555,7 +1565,10 @@ export const relayUrlFor = (base: string, keyHex: string): string => `${base.rep
  */
 // `phones` (BLG-126, under the companion key only): the first 16 hex of each paired phone's link key, so
 // a phone the Mac no longer knows hears it (and is told to pair again) instead of "Mac offline" forever.
-export const RelayRecord = z.object({ v: z.literal(1), relay: RelayUrl.optional(), at: ts, phones: z.array(z.string().regex(/^[0-9a-f]{16}$/)).max(8).optional() });
+// `lan` (1.68): the Mac's private IPv4 addresses with its LAN port (`172.20.10.3:52011`), so a phone on
+// the same network dials them even when hyperdht won't (another public IP: an iPhone's hotspot).
+export const LanAddress = z.string().regex(/^\d{1,3}(\.\d{1,3}){3}:\d{1,5}$/);
+export const RelayRecord = z.object({ v: z.literal(1), relay: RelayUrl.optional(), at: ts, phones: z.array(z.string().regex(/^[0-9a-f]{16}$/)).max(8).optional(), lan: z.array(LanAddress).max(4).optional() });
 export type RelayRecord = z.infer<typeof RelayRecord>;
 
 /**

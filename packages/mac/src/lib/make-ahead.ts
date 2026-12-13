@@ -1,6 +1,7 @@
 import { slugify } from '@beluga/agent/namer.js';
 import { pendingWorktree } from '@beluga/core/optimistic.js';
 import type { SocketClient } from '@beluga/ipc/socket-client.js';
+import type { AgentRef } from '@beluga/protocol.js';
 
 /**
  * A new worktree shows the moment you ask for it (BLG-942): its row under its project and its
@@ -28,14 +29,15 @@ export const newWorktreeId = (): string => `wt-${crypto.randomUUID().slice(0, 12
 /**
  * Show a worktree of `projectId` as being made, at once. `name`: what its row says until it's made
  * (the daemon's name for it, or the first words of what you asked). Undefined when the project
- * isn't one this screen can show (the daemon's answer shows it then, as before).
+ * isn't one this screen can show (the daemon's answer shows it then, as before). `agent`: the one
+ * picked for it, so its page shows that agent from the start, not your default until the daemon answers.
  */
-export function makeAhead(client: SocketClient, projectId: string, name: string, opts: { readonly base?: string; readonly asked?: string } = {}): MadeAhead | undefined {
+export function makeAhead(client: SocketClient, projectId: string, name: string, opts: { readonly base?: string; readonly asked?: string; readonly agent?: AgentRef } = {}): MadeAhead | undefined {
   const project = client.store.getState().projects.find((p) => p.id === projectId && p.root);
   if (!project) return undefined;
   const id = newWorktreeId();
   if (opts.asked?.trim()) asked.set(id, opts.asked.trim());
-  const shown = client.store.makeAhead(pendingWorktree({ id, project, name: slugify(name) || 'worktree', ...(opts.base ? { base: opts.base } : {}) }));
+  const shown = client.store.makeAhead(pendingWorktree({ id, project, name: slugify(name) || 'worktree', ...(opts.base ? { base: opts.base } : {}), ...(opts.agent ? { agent: opts.agent } : {}) }));
   return {
     id,
     drop: () => {

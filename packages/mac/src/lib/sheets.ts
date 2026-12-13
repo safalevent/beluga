@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from 'react';
 import type { MenuKind } from '../../../../src/ui/menus.js';
+import type { Moment } from '../chat/schedule-model.js';
 import type { AskedWork } from './work-asked.js';
 
 /**
@@ -25,7 +26,7 @@ export type NativeSheet =
   /** "Are you sure?" before a menu option that removes something; Confirm picks it. */
   | { readonly kind: 'confirm_option'; readonly menu: MenuKind; readonly index: number; readonly id: string }
   /** "Are you sure?" for something that isn't a menu option (from the palette). */
-  | { readonly kind: 'confirm'; readonly title: string; readonly message: string; readonly confirm: string; readonly cancel?: string; readonly destructive?: boolean; /** The chats an archive or a delete is about: it says what goes with them (FamilyNotice.tsx). */ readonly family?: { readonly ids: readonly string[]; readonly action: 'archive' | 'delete' }; /** `told`: the threads whose losses the dialog named. */ readonly run: (told: readonly string[]) => void }
+  | { readonly kind: 'confirm'; readonly title: string; readonly message: string; readonly confirm: string; readonly cancel?: string; readonly destructive?: boolean; /** The chats an archive or a delete is about: it says what goes with them (FamilyNotice.tsx). */ readonly family?: { readonly ids: readonly string[]; readonly action: 'archive' | 'delete'; /** The picked worktrees' own losses are named too (a sidebar batch). */ readonly own?: boolean }; /** `told`: the threads whose losses the dialog named. */ readonly run: (told: readonly string[]) => void }
   /** Surface check: a program clicked in the chat, with Run, Show in its folder and Copy Path (lib/link-check.ts). */
   | { readonly kind: 'surface_check'; readonly path: string }
   /** At Send, in a chat another person owns, when the words name chats of yours: give their agent a copy, or not (BLG-152). */
@@ -62,8 +63,8 @@ export type NativeSheet =
   | { readonly kind: 'new_plan'; readonly projectId?: string }
   /** A new sentinel (docs/sentinel.md §3): from a recipe, or built yourself; `projectId` 'mac' is Your Mac. */
   | { readonly kind: 'new_sentinel'; readonly projectId?: string; readonly way?: 'describe' | 'recipe' | 'build' }
-  /** Make a schedule that wakes this chat (BLG-400): the message box's Schedule mode › When › Custom…. `onMade`: once it's made. */
-  | { readonly kind: 'schedule'; readonly channel: string; readonly prompt?: string; readonly onMade?: () => void }
+  /** Make a schedule that wakes this chat (BLG-400): the message box's Schedule mode › When › Custom…. `moment`: where its time starts (an hour from now when unset). `onMade`: once it's made. */
+  | { readonly kind: 'schedule'; readonly channel: string; readonly prompt?: string; readonly moment?: Moment; readonly onMade?: () => void }
   /** Add a Tile to a dashboard (docs/sentinel.md §10). */
   | { readonly kind: 'add_tile'; readonly dashboardId: string }
   /** A kept table's document or storage object, or a run's file, in Beluga's viewer (BLG-381); `name` is the storage cell for one from Storage; for a run's file (BLG-392), `metric` is the run and `name` its file. */

@@ -462,6 +462,11 @@ export class TaskWatchdog {
       if (looked.has(channel)) continue;
       looked.add(channel);
       const run = runOf(channel);
+      // It waited for you, and a new turn began since (you answered in its chat, or resumed it): it no longer does.
+      if (w?.needsYou && run && w.run !== run.requestId) {
+        this.deps.plans.setWatch(plan.id, t.task.id, undefined);
+        continue;
+      }
       if (run) this.noRun.delete(channel);
       else if (!this.noRun.has(channel)) this.noRun.set(channel, now);
       const alive = this.deps.alive?.(channel);

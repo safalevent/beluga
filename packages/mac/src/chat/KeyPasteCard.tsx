@@ -342,7 +342,7 @@ function holdHeight(el: HTMLTextAreaElement | null, ms: number): void {
  * The card's way in and out: it grows to the size of what it shows (asking, then the shorter kept
  * line, smoothly), and folds away to nothing instead of vanishing, so the chat above never jumps.
  */
-function Fold({ folding, onGone, children }: { folding: boolean; onGone: () => void; children: ReactNode }) {
+export function Fold({ folding, onGone, children }: { folding: boolean; onGone: () => void; children: ReactNode }) {
   const outer = useRef<HTMLDivElement>(null);
   const inner = useRef<HTMLDivElement>(null);
   const last = useRef<number | undefined>(undefined);

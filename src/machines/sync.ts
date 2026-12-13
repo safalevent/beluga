@@ -26,6 +26,7 @@ export const SYNCED_SETTINGS = [
   // How you work, and which experimental features you turned on (a computer then runs them too).
   'pushToPr',
   'prOnReview',
+  'branchPins',
   'autopilotWait',
   'experiments',
   'agentThreads',
@@ -42,7 +43,9 @@ export const SYNCED_SETTINGS = [
   'branchPrefix',
   'prTitleRule',
   'worktreeNameRule',
+  'generateChatTitles',
   'projectNaming',
+  'uncountedChecks',
   'contextMeter',
   'autoCompact',
   'autoCompactAt',
@@ -50,6 +53,7 @@ export const SYNCED_SETTINGS = [
   'opusAtFableLimit',
   'chatLimit',
   'chatCategories',
+  'inboxNewChats',
   'settleOnMerge',
   'settleIdleDays',
   'archiveSettledDays',
@@ -98,6 +102,8 @@ export const LOCAL_SETTINGS = [
   'parallelRuns',
   // How many threads run at once here is this computer's capacity, like parallelRuns.
   'threadLimits',
+  // A proposal tried on one computer: it moves that computer's Your Mac chats (core/assistant).
+  'yourMacInChats',
   'autoContinueOff',
   'autoContinueSkip',
   // A sign-in is made on one computer and stays there; its name is nobody else's business.
@@ -114,6 +120,8 @@ export const LOCAL_SETTINGS = [
   'askMeFor',
   'askFreely',
   'capabilities',
+  // How this computer's app shows files: line wrap in the panel's previews.
+  'panelWrap',
 ] as const satisfies ReadonlyArray<keyof Settings>;
 
 /** What Settings calls each synced setting, for a conflict said in words. */
@@ -121,6 +129,7 @@ export const SETTING_LABELS: Readonly<Record<SyncedSetting, string>> = {
   theme: 'Theme',
   pushToPr: 'Keep open pull requests current',
   prOnReview: 'Open a pull request when work is ready',
+  branchPins: 'Pinned buttons',
   experiments: 'Experimental features',
   agentThreads: 'Agent threads',
   threadOffer: 'How a chat makes a change',
@@ -137,7 +146,9 @@ export const SETTING_LABELS: Readonly<Record<SyncedSetting, string>> = {
   branchPrefix: 'Branch prefix',
   prTitleRule: 'Pull request titles',
   worktreeNameRule: 'Worktree names',
+  generateChatTitles: 'Generate chat titles',
   projectNaming: 'Project naming rules',
+  uncountedChecks: 'Checks not counted',
   contextMeter: 'Context meter',
   autoCompact: 'Auto-compact',
   autoCompactAt: 'Auto-compact at',
@@ -145,6 +156,7 @@ export const SETTING_LABELS: Readonly<Record<SyncedSetting, string>> = {
   opusAtFableLimit: 'Opus at Fable’s limit',
   chatLimit: 'Open chats',
   chatCategories: 'Chat categories',
+  inboxNewChats: 'New chats in the Inbox',
   settleOnMerge: 'Settle on merge',
   settleIdleDays: 'Settle after',
   archiveSettledDays: 'Archive settled chats after',

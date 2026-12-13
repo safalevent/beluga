@@ -51,7 +51,7 @@ export default function Work() {
   const tasks = useView<TasksView>(useSupports('tasks') ? 'tasks' : undefined);
   const inReview = tasks?.data.projects.reduce((n, p) => n + (p.groups.find((g) => g.status === 'in_review')?.tasks.length ?? 0), 0) ?? 0;
   const canSort = useSupports('triage');
-  const sections = canSort && work?.data.categories ? categorySections(work.data.projects) : undefined;
+  const sections = canSort && work?.data.categories ? categorySections(work.data.projects, work.data.inboxNewChats) : undefined;
 
   const rows = (list: readonly ConvSummary[], flat = false) => (
     <Card style={{ marginHorizontal: 16, marginTop: 6 }}>

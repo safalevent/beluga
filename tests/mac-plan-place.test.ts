@@ -1,32 +1,57 @@
 import { describe, expect, it } from 'vitest';
-import type { Plan, PlansState } from '../src/core/plans/model.js';
-import { placeOf, placeOfView, readPlaces, withPlace } from '../packages/mac/src/plans/plan-place.js';
+import type { PlansState } from '../src/core/plans/model.js';
+import { panelOf, placeOf, planChatOf, readPlaces, reopenOf, withPanel, withPlace } from '../packages/mac/src/plans/plan-place.js';
 
-const plans = (...list: Array<Pick<Plan, 'id' | 'home'>>): PlansState => ({ enabled: true, style: '', plans: list as unknown as Plan[] });
+const plan = (id: string, home: string) => ({ id, home });
 
-describe('where a plan was left (its page or its whole conversation)', () => {
-  const state = plans({ id: 'p1', home: 'ws:home1' });
-
-  it('reads the plan page as the page, and the plan’s own worktree as its whole conversation', () => {
-    expect(placeOfView(state, { kind: 'plan', id: 'p1' })).toEqual({ planId: 'p1', place: 'plan' });
-    expect(placeOfView(state, { kind: 'workspace', id: 'home1' })).toEqual({ planId: 'p1', place: 'chat' });
-  });
-
-  it('ignores other worktrees and views', () => {
-    expect(placeOfView(state, { kind: 'workspace', id: 'other' })).toBeUndefined();
-    expect(placeOfView(state, { kind: 'tasks' })).toBeUndefined();
-  });
-
-  it('opens on the page by default, and in the conversation once left there, and back', () => {
+describe('how a plan was last seen in the chats (its page or its whole conversation)', () => {
+  it('opens on the page by default, in the conversation once seen there, and back', () => {
     expect(placeOf([], 'p1')).toBe('plan');
     const left = withPlace([], 'p1', 'chat');
     expect(placeOf(left, 'p1')).toBe('chat');
     expect(placeOf(withPlace(left, 'p1', 'plan'), 'p1')).toBe('plan');
-    expect(withPlace(left, 'p1', 'chat')).toEqual(['p1']);
+    expect(withPlace(left, 'p1', 'chat')).toBe(left);
   });
 
-  it('reads only plan ids from what was saved', () => {
-    expect(readPlaces(['p1', 3, null, 'p2'])).toEqual(['p1', 'p2']);
+  it('keeps the right panel of the conversation apart from the place', () => {
+    expect(panelOf([], 'p1')).toBeUndefined();
+    const closed = withPanel(withPlace([], 'p1', 'chat'), 'p1', false);
+    expect(panelOf(closed, 'p1')).toBe(false);
+    expect(placeOf(closed, 'p1')).toBe('chat');
+    // Seeing the page keeps how the conversation's panel was.
+    expect(panelOf(withPlace(closed, 'p1', 'plan'), 'p1')).toBe(false);
+    expect(withPanel(closed, 'p1', false)).toBe(closed);
+  });
+
+  it('reopens the conversation with its panel, or the page', () => {
+    const places = withPanel(withPlace([], 'p1', 'chat'), 'p1', false);
+    expect(reopenOf(places, plan('p1', 'ws:w1'))).toEqual({ kind: 'chat', ws: 'w1', panel: false });
+    expect(reopenOf(withPlace(places, 'p1', 'plan'), plan('p1', 'ws:w1'))).toEqual({ kind: 'plan' });
+    expect(reopenOf(withPlace([], 'p2', 'chat'), plan('p2', 'ws:w2'))).toEqual({ kind: 'chat', ws: 'w2' });
+    // A conversation that isn't a worktree's has no chat to reopen.
+    expect(reopenOf(withPlace([], 'p3', 'chat'), plan('p3', 'assistant'))).toEqual({ kind: 'plan' });
+  });
+
+  it('knows the plan whose conversation is on screen', () => {
+    const plans = { plans: [{ id: 'p1', home: 'ws:w1' }] } as unknown as PlansState;
+    expect(planChatOf(plans, { kind: 'workspace', id: 'w1', tab: 'chat' })).toBe('p1');
+    expect(planChatOf(plans, { kind: 'workspace', id: 'w2', tab: 'chat' })).toBeUndefined();
+    expect(planChatOf(plans, { kind: 'plan', id: 'p1' })).toBeUndefined();
+  });
+
+  it('reads what was saved, the old list of plan ids too', () => {
+    expect(readPlaces(['p1', 3, null, 'p2'])).toEqual([
+      { id: 'p1', place: 'chat' },
+      { id: 'p2', place: 'chat' },
+    ]);
+    expect(readPlaces([{ id: 'p1', place: 'plan', panel: true }, { id: 'p2', place: 'x' }, { place: 'chat' }])).toEqual([{ id: 'p1', place: 'plan', panel: true }]);
     expect(readPlaces({})).toEqual([]);
+  });
+
+  it('forgets the oldest past 200', () => {
+    let places = withPlace([], 'first', 'chat');
+    for (let i = 0; i < 200; i++) places = withPlace(places, `p${i}`, 'chat');
+    expect(places).toHaveLength(200);
+    expect(placeOf(places, 'first')).toBe('plan');
   });
 });

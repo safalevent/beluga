@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { LogItem, SubAgent } from '../src/core/store.js';
 import type { StepSummary } from '../src/shared/steps.js';
-import { READS_AFTER_STEP, STEERED_IN, STOPPING_FOR, TAKEN_BACK, steeredMessages } from '../src/shared/claude-notices.js';
+import { READS_AFTER_STEP, STEERED_IN, STOPPING_FOR, TAKEN_BACK, placeSteered, steeredMessages } from '../src/shared/claude-notices.js';
 import { Store, initialState } from '../src/core/store.js';
 import { inHead, isLiveTurn, withLiveTails, workingPhase } from '../packages/mac/src/chat/live-tail.js';
 
@@ -184,6 +184,43 @@ describe('a steered message: sent, then read (BLG-54)', () => {
     expect(card().text).toBe('');
     ev('text', 'Looking at the retries');
     expect(card().text).toBe('Looking at the retries');
+  });
+});
+
+describe('placeSteered', () => {
+  const said = (id: string, ts: number, request: string): LogItem => ({ ...(chat(id, ts) as Extract<LogItem, { type: 'chat' }>), request });
+  /** The chat's order as ChatLog builds it: notes out, steers placed, turns split, waiting steers last. */
+  const drawn = (items: readonly LogItem[]) => {
+    const steered = steeredMessages(items);
+    const { rows, pending } = placeSteered(items.filter((l) => !steered.notes.has(l.id)), steered);
+    return [...withLiveTails(rows).map((x) => (x.part ? `${x.row.id}:${x.part.side}` : x.row.id)), ...pending.map((l) => `${l.id}:pending`)];
+  };
+
+  it('waits below the working line, the turn drawn whole, until Claude reads it', () => {
+    const items = [chat('ask', 1), turn('c', 2), said('m', 5, 'r2'), turn('n', 5, { requestId: 'r2', status: 'started', text: READS_AFTER_STEP })];
+    expect(drawn(items)).toEqual(['ask', 'c', 'm:pending']);
+    // Its step being stopped for it: still last.
+    expect(drawn([items[0]!, items[1]!, items[2]!, turn('n', 5, { requestId: 'r2', status: 'started', text: STOPPING_FOR })])).toEqual(['ask', 'c', 'm:pending']);
+  });
+
+  it('read mid-turn: drawn where Claude read it, the turn going on below', () => {
+    const items = [chat('ask', 1), turn('c', 2), said('m', 5, 'r2'), turn('n', 5, { requestId: 'r2', status: 'done', text: STEERED_IN, endTs: 9 })];
+    expect(drawn(items)).toEqual(['ask', 'c:head', 'm', 'c:tail']);
+    const { rows } = placeSteered(items.filter((l) => l.id !== 'n'), steeredMessages(items));
+    expect(rows.find((l) => l.id === 'm')?.ts).toBe(9);
+    // After what was said before it was read.
+    const more = [...items.slice(0, 3), chat('later', 7), items[3]!];
+    expect(drawn(more)).toEqual(['ask', 'c:head', 'later', 'm', 'c:tail']);
+  });
+
+  it('several waiting: in the order sent, all last', () => {
+    const items = [chat('ask', 1), turn('c', 2), said('a', 5, 'r2'), turn('n2', 5, { requestId: 'r2', status: 'started', text: READS_AFTER_STEP }), said('b', 6, 'r3'), turn('n3', 6, { requestId: 'r3', status: 'started', text: READS_AFTER_STEP })];
+    expect(drawn(items)).toEqual(['ask', 'c', 'a:pending', 'b:pending']);
+  });
+
+  it('leaves the chat as it is when nothing was steered', () => {
+    const items = [chat('ask', 1), turn('c', 2)];
+    expect(placeSteered(items, steeredMessages(items)).rows).toBe(items);
   });
 });
 

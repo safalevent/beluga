@@ -1,5 +1,5 @@
 import type { DomainState, View } from '../core/store.js';
-import { FIRST_CHAT, assistantChatOf } from '../shared/assistant.js';
+import { FIRST_CHAT, assistantChatOf, macChatTarget } from '../shared/assistant.js';
 import { viewFor } from '../client/screen.js';
 import { sentinelChatOf } from '../core/sentinel/model.js';
 
@@ -26,6 +26,9 @@ export function macViewFor(state: DomainState, target: OpenTarget): View | undef
       if (channel === 'room') return { kind: 'room' };
       const chat = assistantChatOf(channel);
       if (chat) {
+        // Moved into Chats (`yourMacInChats`): the plain chat it went to, else a new chat.
+        const to = macChatTarget(state, channel, { newest: true });
+        if (to) return to === 'new' ? { kind: 'draft', projectId: 'chats', back: { kind: 'overview' } } : viewFor({ kind: 'workspace', id: to.slice(3), tab: 'chat' }, state);
         // One of Your Mac's chats (BLG-102); the first after it was deleted is the one open.
         if (state.assistant.chats.some((c) => c.id === chat)) return { kind: 'assistant', chat };
         return chat === FIRST_CHAT ? { kind: 'assistant' } : undefined;

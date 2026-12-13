@@ -14,6 +14,26 @@ import type { SourceLoader } from '../shared/preview/props.js';
 const EXTENSIONS = ['', '.ts', '.tsx', '.d.ts', '.js', '.jsx', '.mjs', '/index.ts', '/index.tsx', '/index.js', '/index.jsx'];
 const MAX_TYPES_FILE = 512 * 1024;
 
+/**
+ * Whether a preview's build may read `file`: a file of the worktree or of an installed package (a
+ * node_modules folder anywhere, for monorepos and linked installs), by its real place, never a
+ * secret. `base`: the worktree's real path. Every way a build reads a file asks this (bundle.ts
+ * fencePlugin, vite.ts's ?raw and ?url).
+ */
+export function previewMayRead(base: string, file: string): boolean {
+  let real: string;
+  try {
+    real = realpathSync(file);
+  } catch {
+    // Not there: nothing to read (the bundler says it's missing).
+    return true;
+  }
+  const rel = path.relative(base, real);
+  const inside = Boolean(rel) && !rel.startsWith('..') && !path.isAbsolute(rel);
+  const installed = real.split(path.sep).includes('node_modules');
+  return (inside || installed) && !isSecretPath(inside ? rel : path.basename(real));
+}
+
 /** A file of the worktree, checked: inside it (links too), not a secret, a file. */
 export function insideFile(root: string, file: string): string | undefined {
   try {
@@ -165,29 +185,34 @@ export function packageMajor(root: string, name: string): number | undefined {
 /** Where the wrapper a project gives its previews is (its providers): the one named, else a preview-wrapper file. */
 export const WRAPPERS = ['preview-wrapper.tsx', 'preview-wrapper.jsx', 'src/preview-wrapper.tsx', 'src/preview-wrapper.jsx', '.beluga/preview-wrapper.tsx', '.beluga/preview-wrapper.jsx'];
 
-export function findWrapper(root: string, named?: string): string | undefined {
+/** `app`: the component's app folder (app.ts appDirOf), looked in before the worktree's root. */
+export function findWrapper(root: string, named?: string, app = root): string | undefined {
   if (named) return insideFile(root, path.resolve(root, named));
-  for (const rel of WRAPPERS) {
-    const found = insideFile(root, path.join(root, rel));
-    if (found) return found;
+  for (const dir of app === root ? [root] : [app, root]) {
+    for (const rel of WRAPPERS) {
+      const found = insideFile(root, path.join(dir, rel));
+      if (found) return found;
+    }
   }
   return undefined;
 }
 
 /** Storybook's preview file, whose decorators (and parameters) every story is drawn inside. */
-export function findStorybookPreview(root: string): string | undefined {
-  for (const ext of ['tsx', 'ts', 'jsx', 'js']) {
-    const found = insideFile(root, path.join(root, '.storybook', `preview.${ext}`));
-    if (found) return found;
+export function findStorybookPreview(root: string, app = root): string | undefined {
+  for (const dir of app === root ? [root] : [app, root]) {
+    for (const ext of ['tsx', 'ts', 'jsx', 'js']) {
+      const found = insideFile(root, path.join(dir, '.storybook', `preview.${ext}`));
+      if (found) return found;
+    }
   }
   return undefined;
 }
 
 /** Stylesheets apps keep their global styles in, by convention. */
-const GLOBAL_CSS = ['src/index.css', 'src/app/globals.css', 'app/globals.css', 'src/styles/globals.css', 'styles/globals.css', 'src/globals.css', 'src/main.css', 'src/styles.css', 'src/style.css', 'src/App.css', 'src/assets/main.css', 'src/app.css', 'app/app.css', 'assets/css/main.css'];
+export const GLOBAL_CSS = ['src/index.css', 'src/app/globals.css', 'app/globals.css', 'src/styles/globals.css', 'styles/globals.css', 'src/globals.css', 'src/main.css', 'src/styles.css', 'src/style.css', 'src/App.css', 'src/assets/main.css', 'src/app.css', 'app/app.css', 'assets/css/main.css'];
 
 /** Whether a stylesheet is where Tailwind is set up (v4's import, v3's directives). */
-export const isTailwindEntry = (css: string): boolean => /@import\s+["']tailwindcss(\/[\w-]+)?["']|@tailwind\s+(base|components|utilities)/.test(css);
+export const isTailwindEntry = (css: string): boolean => /@import\s+["']tailwindcss(\/[\w-]+)?["']|@tailwind\s+(base|components|utilities)/.test(css.replace(/\/\*[\s\S]*?\*\//g, ''));
 
 /** The project's Tailwind stylesheet, when it uses Tailwind: added to every preview so its classes are styled. */
 export function tailwindEntry(root: string): string | undefined {

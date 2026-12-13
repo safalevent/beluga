@@ -1,0 +1,490 @@
+/*
+ * The deploy after a merge: a pill beside the worktree's name and its pipeline in a popover. Soft
+ * tints of the theme's own colours (blue going, green deployed, red failed); what moves eases from
+ * one stage to the next, never a glow, and holds still with reduced motion.
+ */
+
+/* ---------- The pill ---------- */
+
+.pill {
+  gap: 5px;
+  transition: background-color 320ms var(--ease-out), color 320ms var(--ease-out);
+}
+.detail {
+  font-weight: 500;
+  opacity: 0.82;
+  max-width: 220px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.detail::before {
+  content: '·';
+  margin-right: 5px;
+  opacity: 0.6;
+}
+.count {
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  opacity: 0.75;
+}
+/* A new phase or job eases in from just below. */
+.swap {
+  display: inline-block;
+  animation: swapIn 300ms var(--ease-out);
+}
+@keyframes swapIn {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+}
+
+/* ---------- The ring, then its end mark ---------- */
+
+.ring {
+  flex: none;
+  overflow: visible;
+}
+.ringTrack {
+  fill: none;
+  stroke: currentColor;
+  stroke-opacity: 0.22;
+  stroke-width: 1.8;
+}
+.ringFill {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  transition: stroke-dashoffset 700ms var(--ease-out);
+}
+.ringDot {
+  fill: currentColor;
+  animation: breathe 1.6s ease-in-out infinite;
+}
+@keyframes breathe {
+  50% {
+    opacity: 0.25;
+  }
+}
+.markDone {
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  border-radius: 50%;
+  color: var(--mark-c);
+  background: color-mix(in srgb, var(--mark-c) 20%, transparent);
+  animation: popIn 380ms cubic-bezier(0.34, 1.4, 0.64, 1);
+}
+.mark_deployed {
+  --mark-c: var(--ok);
+}
+.mark_failed {
+  --mark-c: var(--error);
+}
+.mark_cancelled {
+  --mark-c: var(--text-3);
+}
+@keyframes popIn {
+  from {
+    transform: scale(0.4);
+    opacity: 0;
+  }
+}
+
+/* ---------- The popover ---------- */
+
+.popover {
+  z-index: 60;
+  width: 380px;
+  max-height: min(560px, calc(100vh - 90px));
+  overflow-y: auto;
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--bg-raised) 96%, transparent);
+  backdrop-filter: blur(30px) saturate(1.7);
+  -webkit-backdrop-filter: blur(30px) saturate(1.7);
+  box-shadow: var(--shadow-pop), 0 18px 50px rgba(0, 0, 0, 0.18);
+  transform-origin: var(--radix-popover-content-transform-origin);
+  animation: drop var(--dur) var(--ease-out);
+  outline: none;
+}
+:global(html:not([data-os='mac'])) .popover {
+  background: var(--bg-raised);
+}
+@keyframes drop {
+  from {
+    opacity: 0;
+    transform: translateY(-4px) scale(0.98);
+  }
+}
+.panel {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 14px 14px 12px;
+}
+.head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.headMark {
+  flex: none;
+  display: inline-grid;
+  color: var(--info);
+}
+.panel[data-deploy-panel='waiting'] .headMark {
+  color: var(--warn);
+}
+.headText {
+  flex: 1;
+  min-width: 0;
+}
+.title {
+  font-size: 0.95rem;
+  font-weight: 650;
+  color: var(--text);
+}
+.sub {
+  margin-top: 2px;
+  font-size: 0.74rem;
+  color: var(--text-3);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-variant-numeric: tabular-nums;
+}
+.mono {
+  font-family: var(--font-mono);
+  font-size: 0.7rem;
+}
+.tallyWrap {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 1px;
+}
+.left {
+  font-size: 0.7rem;
+  color: var(--text-3);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.leftOver {
+  color: var(--warn);
+}
+.tally {
+  flex: none;
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: var(--text-2);
+  font-variant-numeric: tabular-nums;
+}
+
+/* How far along: eases job by job; a soft sheen moves across while it goes. */
+.bar {
+  position: relative;
+  height: 4px;
+  border-radius: 999px;
+  overflow: hidden;
+  background: color-mix(in srgb, var(--bar) 16%, transparent);
+  --bar: var(--info);
+}
+.bar_ok {
+  --bar: var(--ok);
+}
+.bar_error {
+  --bar: var(--error);
+}
+.bar_wait {
+  --bar: var(--warn);
+}
+.bar_muted {
+  --bar: var(--text-3);
+}
+.barFill {
+  position: absolute;
+  inset: 0 auto 0 0;
+  border-radius: inherit;
+  background: var(--bar);
+  transition: width 700ms var(--ease-out), background-color 320ms var(--ease-out);
+}
+.barLive::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, transparent, color-mix(in srgb, white 45%, transparent), transparent);
+  transform: translateX(-100%);
+  animation: sheen 1.8s ease-in-out infinite;
+}
+@keyframes sheen {
+  to {
+    transform: translateX(100%);
+  }
+}
+
+/* The task this worktree did: one quiet line (it left the strip above the chat once merged). */
+.task {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: 8px;
+  background: var(--bg-hover, color-mix(in srgb, var(--text) 5%, transparent));
+  color: var(--text-2);
+  font: inherit;
+  font-size: 0.76rem;
+  text-align: left;
+  cursor: pointer;
+}
+.task:hover {
+  color: var(--text);
+}
+.taskKey {
+  flex: none;
+  color: var(--text-3);
+  font-variant-numeric: tabular-nums;
+}
+.taskTitle {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ---------- The stages, down a rail ---------- */
+
+.stages {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.stage {
+  position: relative;
+}
+/* The rail to the next stage: filled in once this one passed. */
+.stage::before {
+  content: '';
+  position: absolute;
+  left: 15px;
+  top: 25px;
+  bottom: -3px;
+  width: 2px;
+  border-radius: 2px;
+  background: var(--border, color-mix(in srgb, var(--text) 12%, transparent));
+}
+.stage::after {
+  content: '';
+  position: absolute;
+  left: 15px;
+  top: 25px;
+  width: 2px;
+  height: 0;
+  border-radius: 2px;
+  background: var(--ok);
+  transition: height 600ms var(--ease-out);
+}
+.stagePassed::after {
+  height: calc(100% - 22px);
+}
+.stageLast::before,
+.stageLast::after {
+  display: none;
+}
+.stageRow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 30px;
+  padding: 4px 8px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: var(--text-2);
+  font: inherit;
+  font-size: 0.8rem;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 160ms var(--ease-out);
+}
+.stageRow:hover {
+  background: color-mix(in srgb, var(--text) 5%, transparent);
+}
+.stageMark {
+  position: relative;
+  z-index: 1;
+  display: inline-grid;
+  border-radius: 50%;
+  background: var(--bg-raised);
+}
+.stageName {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.stage_running .stageName,
+.stage_failed .stageName,
+.stage_waiting .stageName,
+.stageOpen .stageName {
+  color: var(--text);
+  font-weight: 600;
+}
+.stage_queued .stageName,
+.stage_skipped .stageName {
+  color: var(--text-3);
+}
+.stageFlow {
+  font-size: 0.7rem;
+  font-weight: 400;
+  color: var(--text-3);
+}
+.stageCount,
+.stageTime {
+  flex: none;
+  font-size: 0.72rem;
+  color: var(--text-3);
+  font-variant-numeric: tabular-nums;
+}
+.jobs {
+  list-style: none;
+  margin: 0 0 4px;
+  padding: 0 0 0 32px;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  animation: swapIn 240ms var(--ease-out);
+}
+.job {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  width: 100%;
+  padding: 3px 6px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--text-2);
+  font: inherit;
+  font-size: 0.75rem;
+  text-align: left;
+  cursor: pointer;
+}
+.job:hover {
+  background: color-mix(in srgb, var(--text) 5%, transparent);
+}
+.jobName {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.jobStep {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 0.72rem;
+  color: var(--text-3);
+}
+
+/* ---------- Where it runs now, and what to do ---------- */
+
+.live {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 7px 9px;
+  border: 0;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--ok) 11%, transparent);
+  color: var(--text-2);
+  font: inherit;
+  font-size: 0.78rem;
+  text-align: left;
+  cursor: pointer;
+}
+.live:hover {
+  background: color-mix(in srgb, var(--ok) 17%, transparent);
+}
+.liveDot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--ok);
+}
+.liveUrl {
+  color: var(--text);
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.foot {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-top: 2px;
+}
+.footGap {
+  flex: 1;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .swap,
+  .ringDot,
+  .markDone,
+  .barLive::after,
+  .popover,
+  .jobs {
+    animation: none;
+  }
+  .ringFill,
+  .barFill,
+  .stage::after {
+    transition: none;
+  }
+}
+:root[data-motion='reduce'] .swap,
+:root[data-motion='reduce'] .ringDot,
+:root[data-motion='reduce'] .markDone,
+:root[data-motion='reduce'] .barLive::after,
+:root[data-motion='reduce'] .popover,
+:root[data-motion='reduce'] .jobs {
+  animation: none;
+}
+
+/* ---------- A check that doesn't count: its failure doesn't fail the deploy ---------- */
+
+.stageUncounted .stageName {
+  color: var(--text-3);
+  font-weight: 400;
+}
+.stageUncounted .stageMark {
+  opacity: 0.55;
+}
+.countToggle {
+  padding: 3px 6px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--text-3);
+  font: inherit;
+  font-size: 0.72rem;
+  text-align: left;
+  cursor: pointer;
+  transition: color 160ms var(--ease-out), background-color 160ms var(--ease-out);
+}
+.countToggle:hover {
+  color: var(--text-2);
+  background: color-mix(in srgb, var(--text) 5%, transparent);
+}

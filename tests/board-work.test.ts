@@ -2,13 +2,14 @@ import { describe, expect, it } from 'vitest';
 import { Board } from '../src/core/board/board.js';
 import { isOwnBoard, isStartable, issueForWorkspace, reposOf, worktreeDoing } from '../src/core/board/model.js';
 import { boardNote, briefPrompt, describeIssue, describeList } from '../src/core/board/prompt.js';
-import { BoardWork, startPrompt } from '../src/core/board/work.js';
+import { BoardWork, startPrompt, withNote } from '../src/core/board/work.js';
 import { type Approval, Store, initialState } from '../src/core/store.js';
 import type { WorkspaceController, WorktreeEvent } from '../src/core/workspace-controller.js';
 import type { Project, Workspace } from '../src/workspaces/types.js';
 import { createBoardToolDefs, BOARD_TOOL_NAMES } from '../src/agent/board-tools.js';
 import { decideTool } from '../src/agent/policy.js';
 import type { AskedFrom } from '../src/shared/chat-work.js';
+import type { TaskRunMark } from '../src/shared/task-run-notice.js';
 
 /** The board at work: worktrees open tasks, pull requests move them, Claude keeps them true. */
 
@@ -50,7 +51,7 @@ function setup(opts: { readonly autoTasks?: boolean; readonly describeProject?: 
     },
   } as unknown as WorkspaceController;
   const board = new Board({ store, dir: null, projectName: (id) => store.getState().projects.find((p) => p.id === id)?.name });
-  const work = new BoardWork({ store, board, controller, selfId: () => 'p-me', selfName: () => 'Kay', askClaude: (prompt, channel) => void (asked.push([prompt, channel]), planningAtAsk.push(store.getState().planMode[channel] === true)), ...(opts.describeProject ? { describeProject: opts.describeProject } : {}), ...(opts.toast ? { toast: opts.toast } : {}), ...(opts.startedFrom ? { startedFrom: opts.startedFrom } : {}), ...(opts.planHere ? { planHere: opts.planHere } : {}) });
+  const work = new BoardWork({ store, board, controller, selfId: () => 'p-me', selfName: () => 'Kay', askClaude: (prompt, channel) => void (asked.push([prompt, channel]), planningAtAsk.push(store.getState().planMode[channel] === true)), notifyStarter: (prompt, channel) => void (asked.push([prompt, channel]), planningAtAsk.push(false)), ...(opts.describeProject ? { describeProject: opts.describeProject } : {}), ...(opts.toast ? { toast: opts.toast } : {}), ...(opts.startedFrom ? { startedFrom: opts.startedFrom } : {}), ...(opts.planHere ? { planHere: opts.planHere } : {}) });
   if (opts.autoTasks) board.setAutoTasks(true);
   /** A worktree opened doing a task (as Start or Claude's task_define leave it). */
   const doing = (w: Workspace, title = w.name): void => {
@@ -212,6 +213,14 @@ describe('starting a task planning first, from its page', () => {
     expect(planningAtAsk).toEqual([true]);
     expect(asked.at(-1)![0]).toContain('propose your plan first');
     expect(board.need(t.key).status).toBe('in_progress');
+  });
+
+  it('your words from the new worktree box go after its brief; blank words add nothing', async () => {
+    const { board, work, asked } = setup();
+    const t = board.create(task, work.me());
+    const id = await work.start(t.key, { claude: true, note: '  Keep the old endpoint too.  ' });
+    expect(asked.at(-1)).toEqual([`${startPrompt(board.need(t.key))}\n\nFrom me:\nKeep the old endpoint too.`, `ws:${id}`]);
+    expect(withNote('brief', '   ')).toBe('brief');
   });
 
   it('Advanced Planning: its worktree is a draft plan’s home before the brief goes, with no plan mode', async () => {
@@ -645,8 +654,9 @@ describe('a chat that starts tasks hears when each one ends or asks', () => {
 
     // Beluga restarts (and the coordinating chat with it, under a new session): only the record is left.
     work.stop();
-    const told: Array<[string, string, string | undefined]> = [];
-    const again = new BoardWork({ store, board, controller, selfId: () => 'p-me', selfName: () => 'Kay', askClaude: (prompt, channel, shown) => void told.push([prompt, channel, shown]) });
+    const told: Array<[string, string, TaskRunMark]> = [];
+    const asked: string[] = [];
+    const again = new BoardWork({ store, board, controller, selfId: () => 'p-me', selfName: () => 'Kay', askClaude: (prompt) => void asked.push(prompt), notifyStarter: (prompt, channel, mark) => void told.push([prompt, channel, mark]) });
 
     const event = (channel: string, ev: 'done' | 'error', text: string, owner = 'p-me'): void => store.dispatch({ type: 'agent_event', owner, requestId: `r-${channel}-${ev}`, requester: owner, event: ev, text, ts: 1, channel });
     event(`ws:${wa}`, 'done', 'Alpha is built and tested.');
@@ -658,11 +668,15 @@ describe('a chat that starts tasks hears when each one ends or asks', () => {
     store.dispatch({ type: 'agent_event', owner: 'p-me', requestId: 'r-x', requester: 'p-me', event: 'started', text: '', ts: 1, channel: `ws:${wa}` } as never);
     await tick();
 
-    expect(told.map(([, channel, shown]) => [channel, shown])).toEqual([
-      ['ws:wc', `${a.key} finished its run`],
-      ['ws:wc', `${b.key} asks a question`],
-      ['ws:wc', `${b.key} was stopped`],
+    // Beluga's notices, each with its task, worktree and outcome: never a message in your name (BLG-1258).
+    expect(told.map(([, channel, mark]) => [channel, mark])).toEqual([
+      ['ws:wc', { key: a.key, worktree: wa, outcome: 'done' }],
+      ['ws:wc', { key: b.key, worktree: wb, outcome: 'question' }],
+      ['ws:wc', { key: b.key, worktree: wb, outcome: 'stopped' }],
     ]);
+    expect(asked).toEqual([]);
+    expect(told[0]![0]).toMatch(/^\[Beluga: an automatic notice about a task this chat started\. Beluga wrote it, not your user\.\]/);
+    expect(told[0]![0]).toContain(`${a.key}, a task you started (worktree:${wa}), finished its run.`);
     expect(told[0]![0]).toContain('Alpha is built and tested.');
     expect(told[1]![0]).toContain('Which colour?');
     again.stop();

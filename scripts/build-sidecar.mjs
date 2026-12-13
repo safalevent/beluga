@@ -41,6 +41,9 @@ mkdirSync(out, { recursive: true });
 cpSync(path.join(root, 'dist'), path.join(out, 'dist'), { recursive: true });
 copyFileSync(path.join(root, 'package.json'), path.join(out, 'package.json'));
 copyFileSync(path.join(root, 'package-lock.json'), path.join(out, 'package-lock.json'));
+// package.json's postinstall runs it: npm ci below fails without it (and it patches the bundle's hyperdht).
+mkdirSync(path.join(out, 'scripts'), { recursive: true });
+copyFileSync(path.join(root, 'scripts/patch-hyperdht.mjs'), path.join(out, 'scripts/patch-hyperdht.mjs'));
 // The UI for a browser, beside the engine (dist/../web, where src/daemon/web-static.ts looks): the
 // app's web port serves it. Source maps stay out (most of the build's size, never needed to run).
 // --no-web: scripts/build-server.mjs ships its own copy.
@@ -64,6 +67,7 @@ run('npm', ['ci', '--omit=dev', '--no-audit', '--no-fund', `--cpu=${arch}`, `--o
   rmSync(path.join(out, 'node_modules', name), { recursive: true, force: true });
 }
 rmSync(path.join(out, 'package-lock.json'), { force: true });
+rmSync(path.join(out, 'scripts'), { recursive: true, force: true });
 // Usage statistics: only a release built with BELUGA_TELEMETRY_URL and BELUGA_TELEMETRY_KEY set can
 // send them (ingest-only Ratel keys: each adds data to one project and reads nothing). KEY is the
 // agents project (sessions, at On), BELUGA_TELEMETRY_PRODUCT_KEY Beluga's own project (at Limited and

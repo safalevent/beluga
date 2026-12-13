@@ -1,5 +1,6 @@
+import { useEffect, useMemo, useState } from 'react';
 import { startsFrom } from '@beluga/shared/copy-choice.js';
-import { Command } from 'cmdk';
+import { Command, defaultFilter } from 'cmdk';
 import * as Dialog from '@radix-ui/react-dialog';
 import { findWorkspace, workspaceButtons } from '@beluga/ui/workspace-models.js';
 import { macTabs } from '../lib/go.js';
@@ -7,8 +8,12 @@ import { groupChatOpen } from '../lib/group-chat.js';
 import { worktreeOrigin } from '@beluga/workspaces/origin.js';
 import { Icon, type IconName } from '../components/Icon.js';
 import { useActions } from '../lib/actions.js';
+import { useAskChats } from '../lib/ask-chats.js';
 import { asksBeforeWork } from '../lib/work-confirm.js';
-import { useApp, useBeluga, useUi } from '../lib/beluga.js';
+import { useApi, useApp, useBeluga, useUi } from '../lib/beluga.js';
+import { sameDeep } from '../lib/stable.js';
+import { Marked, MarkedPlace } from '../components/Marked.js';
+import { type ChatTarget, type SidebarResult, MESSAGE_SEARCH_DEBOUNCE_MS, matchChats, searchesMessages, sidebarResults } from '../layout/sidebar-search-model.js';
 import { pickTheme, setPrefs, usePrefs, zoom } from '../lib/prefs.js';
 import { THEMES } from '../lib/themes.js';
 import { shortcutKeys } from '../lib/shortcuts.js';
@@ -35,20 +40,35 @@ const keysOf = (id: string): { keys?: string } => {
   return keys ? { keys } : {};
 };
 
+/** How many chats the overlay lists for a query. */
+const MAX_CHATS = 8;
+/** cmdk's fuzzy score under which a command is noise: letters scattered far apart ("tamarind" in "Connect Earnings"). */
+const MIN_SCORE = 0.05;
+
+type ChatRow = Extract<SidebarResult, { type: 'chat' | 'message' }>;
+
 const VIEW_ICONS: Record<string, IconName> = { files: 'folder', overview: 'grid', search: 'search', usage: 'gauge', terminal: 'terminal', tasks: 'task' };
 
 /**
- * Everything you can do, one keystroke away: go anywhere, act on what's open, start something
- * new, any /command, people, and this window's settings. Type to filter.
+ * ⌘K: find a chat by its name or by what was said in it (ranked by the daemon's search, as you type),
+ * and everything you can do, one keystroke away: go anywhere, act on what's open, start something
+ * new, any /command, people, and this window's settings.
  */
 export function Palette() {
+  const open = useUi((u) => u.palette);
+  return open ? <Overlay /> : null;
+}
+
+function Overlay() {
   const { ui, client } = useBeluga();
   const actions = useActions();
-  const open = useUi((u) => u.palette);
   const state = useApp((st) => st);
   const prefs = usePrefs();
-  if (!open) return null;
-  const close = (): void => ui.patch({ palette: false });
+  const [query, setQuery] = useState(() => ui.get().paletteQuery ?? '');
+  const [selected, setSelected] = useState('');
+  const q = query.trim();
+  const chats = useFoundChats(q);
+  const close = (): void => ui.patch({ palette: false, paletteQuery: undefined });
   const go = (fn: () => void) => () => {
     close();
     fn();
@@ -70,7 +90,7 @@ export function Palette() {
   const here: Item[] = ws
     ? [
         // The right panel's tabs (the center stays on the conversation).
-        ...tabsOf(state).map((tab) => ({ id: `panel:${tab}`, label: `Show ${PANEL_LABELS[tab]}`, hint: 'in the panel', ...keysOf(`panel-${tab}`), icon: (tab === 'changes' ? 'diff' : tab === 'files' ? 'folder' : tab === 'terminal' ? 'terminal' : tab === 'history' ? 'clock' : tab === 'scratch' ? 'pulse' : tab === 'background' ? 'play' : tab === 'phone' ? 'phone' : 'inspector') as IconName, run: () => void showPanelTab(state, tab) })),
+        ...tabsOf(state).map((tab) => ({ id: `panel:${tab}`, label: `Show ${PANEL_LABELS[tab]}`, hint: 'in the panel', ...keysOf(`panel-${tab}`), icon: (tab === 'changes' ? 'diff' : tab === 'files' ? 'folder' : tab === 'terminal' ? 'terminal' : tab === 'history' ? 'clock' : tab === 'scratch' ? 'pulse' : tab === 'background' ? 'play' : tab === 'phone' ? 'phone' : tab === 'sources' ? 'link' : 'inspector') as IconName, run: () => void showPanelTab(state, tab) })),
         ...workspaceButtons(state, ws)
           .filter((b) => !b.disabled)
           .map((b) => ({ id: `ws-action:${b.action}`, label: asksBeforeWork(b.action) ? `${b.label}…` : b.label, hint: b.hint, icon: (b.action === 'merge' ? 'merge' : b.action === 'pr' ? 'pr' : b.action === 'run' ? 'play' : b.action === 'archive' ? 'archive' : b.action === 'share' ? 'share' : b.action === 'review_claude' ? 'review' : b.action === 'commit' ? 'commit' : 'claude') as IconName, run: () => actions.run({ type: 'ws', id: ws.id, action: b.action }) })),
@@ -120,47 +140,191 @@ export function Palette() {
     { id: 'copy-answer', label: "Copy the agent's last answer", ...keysOf('conv-copy'), icon: 'copy', run: () => void client.api.session.copyLastAnswer() },
     { id: 'stop', label: 'Stop your agent everywhere', icon: 'stop', run: () => void client.api.session.stopAgent() },
   ];
+  const openChat = (row: ChatRow): void => {
+    if (row.type === 'message') return actions.run({ type: 'search_hit', index: row.index });
+    const t: ChatTarget = row.chat.target;
+    if (t.kind === 'workspace') actions.run({ type: 'open_ws', id: t.id });
+    else if (t.kind === 'shared') actions.run({ type: 'open_shared', owner: t.owner, id: t.id, tab: 'chat' });
+    else actions.run({ type: 'view', view: { kind: 'plan', id: t.id } });
+  };
   const groups: Array<[string, Item[]]> = [
     ['Here', here],
     ['Go to', nav],
-    ['Workspaces', places],
+    // While you type, the chats are in Chats above (ranked); the project homes stay here.
+    ['Workspaces', q ? places.filter((it) => it.id.startsWith('project:')) : places],
     ['New', [...create, ...net.create]],
     ['Friends and groups', net.friends],
     ['In this room', people],
     ['Window', window],
     ['Commands', commands],
   ];
+  // The commands that match, best first in each group (cmdk's own score); the chats keep the search's order.
+  const shown = groups.map(([heading, items]) => [heading, q ? filtered(items, q) : items] as const).filter(([, items]) => items.length);
+  const values = [...chats.rows.map((r) => r.key), ...shown.flatMap(([, items]) => items.map((it) => it.id))];
+  const first = values[0] ?? '';
+  // A new query, or chats that came in, select the first row again.
+  useEffect(() => setSelected(first), [q, first]);
+  // Ask (BLG-63): a new Ask chat answers the query from your chats; it opens at once.
+  const askChats = useAskChats();
+  const ask = (): void => {
+    close();
+    askChats(q);
+  };
+  const none = q && !values.length && !chats.looking;
   return (
     <Dialog.Root open onOpenChange={(v) => (v ? undefined : close())}>
       <Dialog.Portal>
         <Dialog.Overlay className={s.overlay} />
         <Dialog.Content className={s.palette} aria-describedby={undefined}>
-          <Dialog.Title className="visually-hidden">Everything you can do</Dialog.Title>
-          <Command label="Everything you can do" loop>
+          <Dialog.Title className="visually-hidden">Find or do anything</Dialog.Title>
+          <Command label="Find or do anything" loop shouldFilter={false} value={selected} onValueChange={setSelected}>
             <div className={s.inputRow}>
-              <Icon name="search" size={15} />
-              <Command.Input className={s.input} placeholder="Go to, do, or start anything…" autoFocus />
+              <Icon name="search" size={16} />
+              <Command.Input
+                className={s.input}
+                value={query}
+                onValueChange={setQuery}
+                placeholder="Find a chat, or go to, do or start anything…"
+                autoFocus
+                onKeyDown={(e) => {
+                  // Tab with a query asks about it; Enter does too when nothing matches.
+                  if ((e.key === 'Tab' && q && !e.shiftKey && !e.metaKey && !e.altKey && !e.ctrlKey) || (e.key === 'Enter' && none)) {
+                    e.preventDefault();
+                    ask();
+                  }
+                }}
+              />
             </div>
             <Command.List className={s.list}>
-              <Command.Empty className={s.empty}>Nothing matches.</Command.Empty>
-              {groups.map(([heading, items]) =>
-                items.length ? (
-                  <Command.Group key={heading} heading={heading} className={s.group}>
-                    {items.map((it) => (
-                      <Command.Item key={it.id} value={`${it.label} ${it.hint ?? ''} ${it.id}`} keywords={it.keywords} className={s.item} onSelect={go(it.run)}>
-                        <Icon name={it.icon} size={14} className={s.itemIcon} />
-                        <span className={s.label}>{it.label}</span>
-                        {it.hint ? <span className={s.hint}>{it.hint}</span> : null}
-                        {it.keys ? <kbd className={s.keys}>{it.keys}</kbd> : null}
-                      </Command.Item>
-                    ))}
-                  </Command.Group>
-                ) : null,
-              )}
+              {none ? (
+                <div className={s.none}>
+                  <Icon name="search" size={26} />
+                  <h3>No chat says “{q}”</h3>
+                  <p>Your agent can try other words and read the chats that come close.</p>
+                  <button type="button" className={s.ask} onClick={ask}>
+                    Ask <kbd>↩</kbd>
+                  </button>
+                </div>
+              ) : null}
+              {chats.rows.length ? (
+                <Command.Group heading="Chats" className={s.group}>
+                  {chats.rows.map((row) => (
+                    <Command.Item key={row.key} value={row.key} className={s.chat} onSelect={go(() => openChat(row))}>
+                      <Icon name={row.type === 'message' ? (row.hit.channel.startsWith('ws:') ? 'branch' : 'chat') : row.chat.target.kind === 'workspace' ? 'branch' : 'chat'} size={15} className={s.itemIcon} />
+                      <FoundRow row={row} />
+                    </Command.Item>
+                  ))}
+                </Command.Group>
+              ) : chats.looking && q ? (
+                <div className={s.looking}>Looking in your chats…</div>
+              ) : null}
+              {shown.map(([heading, items]) => (
+                <Command.Group key={heading} heading={heading} className={s.group}>
+                  {items.map((it) => (
+                    <Command.Item key={it.id} value={it.id} className={s.item} onSelect={go(it.run)}>
+                      <Icon name={it.icon} size={14} className={s.itemIcon} />
+                      <span className={s.label}>{it.label}</span>
+                      {it.hint ? <span className={s.hint}>{it.hint}</span> : null}
+                      {it.keys ? <kbd className={s.keys}>{it.keys}</kbd> : null}
+                    </Command.Item>
+                  ))}
+                </Command.Group>
+              ))}
             </Command.List>
+            <div className={s.foot}>
+              <span>
+                <b>↑↓</b>Select
+              </span>
+              <span>
+                <b>↩</b>Open
+              </span>
+              {q ? (
+                <span>
+                  <b>tab</b>Ask your agent
+                </span>
+              ) : null}
+              <span>
+                <b>esc</b>Close
+              </span>
+            </div>
           </Command>
         </Dialog.Content>
       </Dialog.Portal>
     </Dialog.Root>
   );
+}
+
+/** One chat found for the query: its place (the words its title matched marked), when, and its best excerpt. */
+function FoundRow({ row }: { row: ChatRow }) {
+  if (row.type === 'chat') {
+    return (
+      <span className={s.chatText}>
+        <span className={s.chatHead}>
+          <b className={s.chatTitle}>{row.chat.label}</b>
+          {row.chat.archived ? <span className={s.tag}>archived</span> : null}
+          <span className={s.when}>{row.chat.detail}</span>
+        </span>
+      </span>
+    );
+  }
+  const { hit } = row;
+  const best = hit.excerpts[0];
+  return (
+    <span className={s.chatText}>
+      <span className={s.chatHead}>
+        <b className={s.chatTitle}>
+          <MarkedPlace place={hit.place} title={hit.title} ranges={hit.titleRanges} />
+        </b>
+        {hit.archived ? <span className={s.tag}>archived</span> : null}
+        <span className={s.when}>{dayOf(hit.ts)}</span>
+      </span>
+      {best ? (
+        <span className={s.excerpt}>
+          <Marked text={best.text} ranges={best.ranges} />
+          {hit.count > 1 ? ` · +${hit.count - 1} more` : ''}
+        </span>
+      ) : null}
+    </span>
+  );
+}
+
+/**
+ * The chats for a query, as the sidebar's field finds them: by name at once, then (after a pause) by
+ * what was said in them, ranked by the daemon's search. `looking`: that search hasn't answered yet.
+ */
+function useFoundChats(q: string): { rows: readonly ChatRow[]; looking: boolean } {
+  const api = useApi();
+  const sources = useApp((st) => (q ? { projects: st.projects, plans: st.plans, shared: st.shared, prs: st.prs } : undefined), sameDeep);
+  const search = useApp((st) => (q ? st.search : undefined));
+  useEffect(() => {
+    if (!searchesMessages(q)) return;
+    const t = setTimeout(() => void api.workbench.search(q), MESSAGE_SEARCH_DEBOUNCE_MS);
+    return () => clearTimeout(t);
+  }, [q, api]);
+  const rows = useMemo(() => {
+    if (!sources || !search) return [];
+    const all = sidebarResults(q, matchChats(q, sources), search).filter((r): r is ChatRow => r.type === 'chat' || r.type === 'message');
+    // A chat found by its words opens at them: the same chat by name alone is left out.
+    const said = new Set(all.flatMap((r) => (r.type === 'message' ? [r.hit.channel] : [])));
+    return all.filter((r) => r.type === 'message' || !said.has(r.chat.key)).slice(0, MAX_CHATS);
+  }, [q, sources, search]);
+  return { rows, looking: searchesMessages(q) && search?.query !== q };
+}
+
+/** The items whose label, hint or keywords match the query well enough, best first (cmdk's own score). */
+function filtered(items: readonly Item[], q: string): Item[] {
+  return items
+    .map((it) => ({ it, score: defaultFilter(`${it.label} ${it.hint ?? ''} ${it.id}`, q, it.keywords) }))
+    .filter((x) => x.score >= MIN_SCORE)
+    .sort((a, b) => b.score - a.score)
+    .map((x) => x.it);
+}
+
+/** "Today", "Yesterday", "Dec 3": when a chat last spoke. */
+function dayOf(ts: number): string {
+  const day = new Date(ts).setHours(0, 0, 0, 0);
+  const today = new Date().setHours(0, 0, 0, 0);
+  if (day === today) return 'Today';
+  if (today - day <= 86_400_000) return 'Yesterday';
+  return new Date(ts).toLocaleDateString([], { month: 'short', day: 'numeric' });
 }

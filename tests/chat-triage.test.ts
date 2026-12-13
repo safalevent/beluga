@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { type ChatTriage, type TriageEvent, type TriageFacts, SETTLE_WORKING_MESSAGE, applyTriage, categoryOf, handRaisedOf, settleRefusal } from '../src/core/triage/model.js';
 import { DEFAULT_PREFS, Store, initialState, prefsFrom, reduceDomain } from '../src/core/store.js';
 import { Settings } from '../src/shared/settings-schema.js';
+import { SYNCED_SETTINGS } from '../src/machines/sync.js';
 import { PrefsPatch } from '../src/ipc/api.js';
 
 const AT = 1_000;
@@ -282,6 +283,16 @@ describe('settings', () => {
     expect(PrefsPatch.parse({ archiveSettledDays: 0 })).toEqual({ archiveSettledDays: 0 });
     expect(() => PrefsPatch.parse({ archiveSettledDays: 1.5 })).toThrow();
     expect(() => PrefsPatch.parse({ archiveSettledDays: -1 })).toThrow();
+  });
+
+  it('inboxNewChats: the top unless you chose the bottom, and it follows you to your other computers', () => {
+    expect(DEFAULT_PREFS.inboxNewChats).toBe('top');
+    expect(Settings.parse({}).inboxNewChats).toBe('top');
+    expect(Settings.parse({ inboxNewChats: 'middle' }).inboxNewChats).toBe('top');
+    expect(prefsFrom(Settings.parse({ inboxNewChats: 'bottom' })).inboxNewChats).toBe('bottom');
+    expect(PrefsPatch.parse({ inboxNewChats: 'bottom' })).toEqual({ inboxNewChats: 'bottom' });
+    expect(() => PrefsPatch.parse({ inboxNewChats: 'middle' })).toThrow();
+    expect(SYNCED_SETTINGS).toContain('inboxNewChats');
   });
 });
 

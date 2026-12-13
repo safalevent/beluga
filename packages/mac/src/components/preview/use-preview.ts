@@ -1,11 +1,12 @@
 import { type RefObject, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { type PreviewProblem, type PreviewResult, renderProblem } from '@beluga/shared/preview/opened.js';
 import { type PreviewRef, previewTitle } from '@beluga/shared/preview/ref.js';
-import { useApi, useApp, useBeluga } from '../../lib/beluga.js';
+import { useApi, useBeluga } from '../../lib/beluga.js';
 import { forwardedUrl } from '../../machines/forwarded-url.js';
 import { useClock } from '../../lib/window-active.js';
 import { keptKey, readKept, withKept, writeKept } from './kept-props.js';
-import { type FiredEvent, RETRYING, RETRY_MS, addEvent, mergeProps, variantField } from './preview-model.js';
+import { type FiredEvent, type Measured, RETRYING, RETRY_MS, addEvent, mergeProps, variantField } from './preview-model.js';
+import { heightOf, memoryKey, rememberHeight, rememberPicture } from './preview-memory.js';
 
 /**
  * A live preview's state and its talk with the daemon (preview.open, preview.snapshot) and its
@@ -36,6 +37,8 @@ export interface UsePreview {
   readonly src: { readonly id: string; readonly url: string } | undefined;
   readonly drawn: boolean;
   readonly height: number | undefined;
+  /** Its size as it last drew (height, natural width, overflow): how it sits in the chat (preview-model.ts fitOf). */
+  readonly measured: Measured;
   readonly problem: PreviewProblem | undefined;
   readonly stale: PreviewProblem | undefined;
   readonly values: Readonly<Record<string, unknown>>;
@@ -58,6 +61,8 @@ export interface UsePreview {
   setGallery(on: boolean): void;
   setCanvas(c: Canvas): void;
   setPinned(states: readonly PinState[]): void;
+  /** A small part drawn centred at its own size (or not). */
+  setCenter(on: boolean): void;
   check(): void;
   closeAudit(): void;
   highlight(id: string): void;
@@ -66,18 +71,25 @@ export interface UsePreview {
 }
 
 export function usePreview({ wsId, ref, pick, seen, framed }: { wsId: string; ref: PreviewRef; pick: string | undefined; seen: boolean; framed: boolean }): UsePreview {
+  // How tall it was and its newest picture, kept for when it comes back into view (preview-memory.ts).
+  const memory = memoryKey(wsId, ref, pick);
   const api = useApi();
   // A worktree on one of your computers: its preview is served there, reached here through the app's forward.
   const { home, machine } = useBeluga();
   const frame = useRef<HTMLIFrameElement>(null);
   const page = ref.target.kind !== 'component';
   const title = previewTitle(ref);
-  const phone = useApp((st) => st.companion.devices.length > 0);
 
   const [result, setResult] = useState<PreviewResult>();
   const [src, setSrc] = useState<{ id: string; url: string }>();
   const [drawn, setDrawn] = useState(false);
-  const [height, setHeight] = useState<number>();
+  const [height, setHeightNow] = useState<number | undefined>(() => heightOf(memory));
+  const [measured, setMeasured] = useState<Measured>({});
+  const [center, setCenter] = useState(false);
+  const setHeight = useCallback((h: number) => {
+    rememberHeight(memory, h);
+    setHeightNow(h);
+  }, [memory]);
   const [failure, setFailure] = useState<PreviewProblem>();
   const [stale, setStale] = useState<PreviewProblem>();
   const [values, setValues] = useState<Record<string, unknown>>({});
@@ -110,7 +122,7 @@ export function usePreview({ wsId, ref, pick, seen, framed }: { wsId: string; re
   // What to ask the daemon for (the same request is the same preview: it's built once).
   const spec = useMemo(() => {
     const target = ref.target.kind === 'component' && pick ? { ...ref.target, export: pick } : ref.target;
-    return { target, ...(ref.props ? { props: ref.props as Record<string, unknown> } : {}), ...(ref.css ? { css: ref.css } : {}), ...(ref.wrap ? { wrap: ref.wrap } : {}) };
+    return { target, ...(ref.props ? { props: ref.props as Record<string, unknown> } : {}), ...(ref.css ? { css: ref.css } : {}), ...(ref.wrap ? { wrap: ref.wrap } : {}), ...(ref.scene ? { scene: ref.scene } : {}) };
   }, [JSON.stringify(ref), pick]);
   const kept = useMemo(() => keptKey(wsId, spec), [wsId, spec]);
 
@@ -214,16 +226,21 @@ export function usePreview({ wsId, ref, pick, seen, framed }: { wsId: string; re
   useEffect(() => {
     const onMessage = (e: MessageEvent): void => {
       if (!frame.current || e.source !== frame.current.contentWindow || !e.data || typeof e.data !== 'object') return;
-      const msg = e.data as { beluga?: string; height?: number; name?: string; detail?: string; message?: string; stack?: string; problem?: PreviewProblem; issues?: AuditIssue[]; png?: string; failed?: string };
+      const msg = e.data as { beluga?: string; height?: number; width?: number; scrollWidth?: number; name?: string; detail?: string; message?: string; stack?: string; problem?: PreviewProblem; issues?: AuditIssue[]; png?: string; failed?: string };
       switch (msg.beluga) {
         case 'ready':
           ready.current = true;
           send();
           post({ beluga: 'canvas', dark: canvas === 'dark' });
+          if (center) post({ beluga: 'layout', center: true });
           if (pinned.length) post({ beluga: 'pin', states: pinned });
           break;
         case 'size':
           if (typeof msg.height === 'number') setHeight(msg.height);
+          setMeasured((was) => {
+            const next = { height: msg.height ?? was.height, width: msg.width ?? was.width, scrollWidth: msg.scrollWidth ?? was.scrollWidth };
+            return next.height === was.height && next.width === was.width && next.scrollWidth === was.scrollWidth ? was : next;
+          });
           break;
         case 'drawn':
           setDrawn(true);
@@ -267,12 +284,13 @@ export function usePreview({ wsId, ref, pick, seen, framed }: { wsId: string; re
     };
     window.addEventListener('message', onMessage);
     return () => window.removeEventListener('message', onMessage);
-  }, [send, post, open, ok, title, canvas, pinned]);
+  }, [send, post, open, ok, title, canvas, pinned, center]);
 
   // Every change of props goes straight to the frame.
   useEffect(() => send(), [send]);
   useEffect(() => void post({ beluga: 'canvas', dark: canvas === 'dark' }), [canvas, post]);
   useEffect(() => void post({ beluga: 'pin', states: pinned }), [pinned, post]);
+  useEffect(() => void post({ beluga: 'layout', center }), [center, post]);
 
   /** A picture from the frame, as a PNG data URL. */
   const shoot = useCallback(
@@ -299,21 +317,26 @@ export function usePreview({ wsId, ref, pick, seen, framed }: { wsId: string; re
     }
   }, [shoot, api, wsId, spec, ok, title]);
 
-  // With a phone paired, each drawing's newest picture is kept for it (once it rests, never while hidden).
+  // Each drawing's newest picture, once it rests (never while hidden): kept in memory for when the
+  // block starts paused in an earlier turn, and in the worktree's scratch folder for the next time
+  // Beluga opens (and for the phone, which shows it).
   const stillFor = useRef<string | undefined>(undefined);
   useEffect(() => {
-    if (!phone || !drawn || problem || !src || !ok || !framed) return;
+    if (!drawn || problem || !src || !ok || !framed) return;
     const which = `${src.id}:${ok.version}:${JSON.stringify(values)}:${canvas}`;
     if (stillFor.current === which) return;
     const t = setTimeout(() => {
       if (document.visibilityState !== 'visible') return;
       stillFor.current = which;
       void shoot().then((shot) => {
-        if (shot.png) api.preview.snapshot(wsId, { target: spec.target, name: title, png: shot.png, still: true }).catch(() => undefined);
+        if (!shot.png) return;
+        rememberPicture(memory, shot.png);
+        // A scene's picture stays in memory: on disk it would stand for the file's own component.
+        if (!ref.scene) api.preview.snapshot(wsId, { target: spec.target, name: title, png: shot.png, still: true }).catch(() => undefined);
       });
     }, STILL_AFTER_MS);
     return () => clearTimeout(t);
-  }, [phone, drawn, problem, src, ok, framed, values, canvas, shoot, api, wsId, spec, title]);
+  }, [drawn, problem, src, ok, framed, values, canvas, shoot, api, wsId, spec, title, memory]);
 
   return {
     frame,
@@ -323,6 +346,7 @@ export function usePreview({ wsId, ref, pick, seen, framed }: { wsId: string; re
     src,
     drawn,
     height,
+    measured,
     problem,
     stale,
     values,
@@ -367,6 +391,7 @@ export function usePreview({ wsId, ref, pick, seen, framed }: { wsId: string; re
     },
     setCanvas,
     setPinned,
+    setCenter,
     check: () => void post({ beluga: 'audit' }),
     closeAudit: () => setAudit(undefined),
     highlight: (id) => void post({ beluga: 'highlight', id }),

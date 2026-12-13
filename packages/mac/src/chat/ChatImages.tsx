@@ -29,9 +29,18 @@ export function Thumb({ image, all, index, tiled }: { image: ChatImage; all: rea
   }
   return (
     <button type="button" className={cx(s.thumb, tiled && s.tile, state.status === 'loading' && s.loading)} aria-label={`Open ${name}`} onClick={() => openLightbox(all, index)} disabled={state.status !== 'ready'}>
-      {state.status === 'ready' ? <img src={state.url} alt={name} draggable={false} /> : null}
+      {state.status === 'ready' ? <img src={state.url} alt={name} draggable={false} onLoad={(e) => atDensity(e.currentTarget, image.local ?? name)} /> : null}
     </button>
   );
+}
+
+/**
+ * A picture named for its density (`card@2x.png`, as macOS names Retina pictures, and as a
+ * preview's check saves its picture) is shown at its own size: half its pixels for @2x.
+ */
+export function atDensity(img: HTMLImageElement, name: string): void {
+  const m = /@([23])x\.\w+$/i.exec(name);
+  if (m && img.naturalWidth) img.style.width = `${Math.round(img.naturalWidth / Number(m[1]))}px`;
 }
 
 /** The images a message links to: one keeps its shape, several sit in a neat grid. */

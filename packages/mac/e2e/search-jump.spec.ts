@@ -173,9 +173,10 @@ test('a hit in a group chat opens that chat, as the sidebar does', async ({ page
   await sidebar(page).getByText('Your Mac', { exact: true }).click();
   await expect(log).toBeHidden();
 
-  // Newest first: the answer just given.
+  // Ranked, not newest first: other chats say it too (bob's payments chat ranks above), so the hit is
+  // picked by where it was said. A group chat's place is its channel, "group:<id>".
   await field(page).fill('double-charge');
-  const hit = results(page).getByRole('option').first();
+  const hit = results(page).getByRole('option').filter({ hasText: /^group:/ }).first();
   await expect(hit).toContainText('double-charge', { timeout: 15_000 });
   await shot(page, 'group-hit');
   await hit.click();

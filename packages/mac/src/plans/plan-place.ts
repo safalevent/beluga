@@ -1,35 +1,72 @@
 /**
- * Where you left each plan: on its page (the plan, its chat beside it) or in its whole conversation
- * (the head Claude's chat, full size). Its sidebar row opens it there again. Plain data here; the
- * hook that keeps it is in use-plan-place.ts.
+ * How you last saw each plan in the chats: its page (the plan, its chat beside it) or its whole
+ * conversation (the chat, the plan in its Plan tab), and for the conversation whether the right
+ * panel was open. Its sidebar row opens it that way again. What records it is in use-plan-place.ts:
+ * the conversation on screen (not by Back or Forward), or the page opened from the chats (never from Work).
+ * Plain data here.
  */
 import { type PlansState, planForHome } from '@beluga/core/plans/model.js';
+import type { View } from '@beluga/core/store.js';
 
 export type PlanPlace = 'plan' | 'chat';
 
-/** The plans left in their whole conversation (the page is the default, so only these are kept). */
-export type PlanPlaces = readonly string[];
+/** One plan's last view; `panel`: the right panel was open in its conversation (unset: never seen there). */
+export interface PlanSpot {
+  readonly id: string;
+  readonly place: PlanPlace;
+  readonly panel?: boolean;
+}
+
+/** The plans seen in the chats, the most recent last. */
+export type PlanPlaces = readonly PlanSpot[];
+
+/** What a plan's row opens: its page, or its worktree's chat (with the right panel as it was). */
+export type PlanReopen = { readonly kind: 'plan' } | { readonly kind: 'chat'; readonly ws: string; readonly panel?: boolean };
 
 export const PLAN_PLACE_KEY = 'beluga.plan.place.v1';
 /** How many are remembered (the oldest are forgotten). */
 const REMEMBERED = 200;
 
-/** Which plan this view is, and how it's shown: its page, or its own worktree (its whole conversation). */
-export function placeOfView(plans: PlansState, view: { readonly kind: string; readonly id?: string }): { readonly planId: string; readonly place: PlanPlace } | undefined {
-  if (view.kind === 'plan' && view.id) return { planId: view.id, place: 'plan' };
-  if (view.kind !== 'workspace' || !view.id) return undefined;
-  const plan = planForHome(plans, `ws:${view.id}`);
-  return plan ? { planId: plan.id, place: 'chat' } : undefined;
+export const placeOf = (places: PlanPlaces, planId: string): PlanPlace => spotOf(places, planId)?.place ?? 'plan';
+
+export const panelOf = (places: PlanPlaces, planId: string): boolean | undefined => spotOf(places, planId)?.panel;
+
+/** What the row of this plan opens. */
+export function reopenOf(places: PlanPlaces, plan: { readonly id: string; readonly home: string }): PlanReopen {
+  if (placeOf(places, plan.id) !== 'chat' || !plan.home.startsWith('ws:')) return { kind: 'plan' };
+  const panel = panelOf(places, plan.id);
+  return { kind: 'chat', ws: plan.home.slice(3), ...(panel === undefined ? {} : { panel }) };
 }
 
-export const placeOf = (places: PlanPlaces, planId: string): PlanPlace => (places.includes(planId) ? 'chat' : 'plan');
-
-export function withPlace(places: PlanPlaces, planId: string, place: PlanPlace): PlanPlaces {
-  const rest = places.filter((x) => x !== planId);
-  return place === 'chat' ? [...rest, planId].slice(-REMEMBERED) : rest;
+/** The plan whose whole conversation is on screen (its worktree's chat). */
+export function planChatOf(plans: PlansState, view: View): string | undefined {
+  return view.kind === 'workspace' ? planForHome(plans, `ws:${view.id}`)?.id : undefined;
 }
 
-/** Saved places made whole (anything that isn't a plan id is forgotten). */
+export const withPlace = (places: PlanPlaces, planId: string, place: PlanPlace): PlanPlaces => withSpot(places, planId, { place });
+
+export const withPanel = (places: PlanPlaces, planId: string, panel: boolean): PlanPlaces => withSpot(places, planId, { panel });
+
+/** Saved places made whole: the old list of plan ids (each left in its conversation) too. */
 export function readPlaces(raw: unknown): PlanPlaces {
-  return Array.isArray(raw) ? raw.filter((x): x is string => typeof x === 'string').slice(-REMEMBERED) : [];
+  if (!Array.isArray(raw)) return [];
+  return raw.flatMap((x): PlanSpot[] => (typeof x === 'string' ? [{ id: x, place: 'chat' }] : isSpot(x) ? [spotFrom(x)] : [])).slice(-REMEMBERED);
 }
+
+const spotOf = (places: PlanPlaces, planId: string): PlanSpot | undefined => places.find((x) => x.id === planId);
+
+/** The plan's spot changed: it moves to the end (the most recent). Unchanged: the same list. */
+function withSpot(places: PlanPlaces, planId: string, change: Partial<Omit<PlanSpot, 'id'>>): PlanPlaces {
+  const before = spotOf(places, planId);
+  const next: PlanSpot = { id: planId, place: 'plan', ...before, ...change };
+  if (before && before.place === next.place && before.panel === next.panel) return places;
+  return [...places.filter((x) => x.id !== planId), next].slice(-REMEMBERED);
+}
+
+function isSpot(x: unknown): x is PlanSpot {
+  if (!x || typeof x !== 'object') return false;
+  const s = x as Record<string, unknown>;
+  return typeof s.id === 'string' && (s.place === 'plan' || s.place === 'chat') && (s.panel === undefined || typeof s.panel === 'boolean');
+}
+
+const spotFrom = (s: PlanSpot): PlanSpot => ({ id: s.id, place: s.place, ...(s.panel === undefined ? {} : { panel: s.panel }) });

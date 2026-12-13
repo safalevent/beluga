@@ -129,6 +129,8 @@ export async function startDaemon(config: Config, opts: DaemonOptions): Promise<
     openPage: async (url) => {
       await server.callCap('openExternal', [url], currentClient()).catch(() => openWithSystem(url));
     },
+    // A preview your agent checks before it shows it: drawn off screen in the Mac window (a first build may take a while).
+    drawPreview: (frame) => server.callMacCap('drawPreview', [frame], 25_000),
     shutdown: () => void stop('Quit from a screen'),
   }, { network: true });
   server = new DaemonServer({ session: core.session, token, version: opts.version, terminals: core.terminals, log, ...(opts.port ? { port: opts.port } : {}), ...(opts.allowedOrigins ? { allowedOrigins: opts.allowedOrigins } : {}) });

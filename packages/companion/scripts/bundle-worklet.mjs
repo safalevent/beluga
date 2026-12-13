@@ -14,6 +14,8 @@ const pkg = join(dirname(fileURLToPath(import.meta.url)), '..');
 const run = (cmd, args) => execFileSync(cmd, args, { cwd: pkg, stdio: 'inherit' });
 const ios = process.argv.includes('--ios');
 
+// 0. Patch hyperdht so the phone reaches a computer on its own hotspot (scripts/patch-hyperdht.mjs).
+run('node', [join(pkg, '../../scripts/patch-hyperdht.mjs')]);
 rmSync(join(pkg, 'worklet/build'), { recursive: true, force: true });
 run('npx', ['tsc', '-p', 'worklet/tsconfig.build.json']);
 // The compiled files are ES modules.

@@ -1,10 +1,12 @@
 import { shortBranch } from '../shared/branch-label.js';
 import type { AgentEventKind, AgentRef, ChatOrigin, FsEntry, MessageVia, PeerInfo } from '../protocol.js';
 import { agentName } from '../shared/agent-label.js';
+import { type TaskRunMark, cleanTaskRunMark } from '../shared/task-run-notice.js';
 import { isExternalRequester } from './trust.js';
 import { type AssistantChats, NO_ASSISTANT_CHATS, activeAssistantChannel, assistantChannel } from '../shared/assistant.js';
 import type { ConnectionStatus } from '../net/peer-client.js';
 import type { Effort, NotifySettings, Settings, ThemeName, TrustLevel } from './settings.js';
+import type { BranchPins } from './branch-state.js';
 import { ARCHIVE_SETTLED_DAYS_DEFAULT, BRANCH_PREFIX_DEFAULT, NotifySettings as NotifySchema, SETTLE_IDLE_DAYS_DEFAULT } from '../shared/settings-schema.js';
 import { FETCH_EVERY_DEFAULT } from '../shared/background-fetch.js';
 import type { NamingRules } from '../shared/naming.js';
@@ -41,6 +43,7 @@ import { type ChatTriage, triageKey } from './triage/model.js';
 import type { CompanionSlice } from '../companion/protocol.js';
 import type { AskedMark } from '../shared/question-group.js';
 import type { ReactionEvent } from '../shared/reactions.js';
+import { INBOX_NEW_CHATS_DEFAULT, type InboxNewChats } from '../shared/inbox-order.js';
 import { WRITING_STYLE_DEFAULT } from '../shared/writing-style.js';
 import { type ChatReactAction, reactOnLog } from './chat-reactions.js';
 
@@ -102,7 +105,7 @@ export type LogItem =
       /** Emoji reactions on it (BLG-702): each person's latest change per emoji (core/chat-reactions.ts draws the chips). */
       readonly reacts?: readonly ReactionEvent[];
     }
-  | { readonly id: string; readonly type: 'system'; readonly channel: string; readonly text: string; readonly ts: number; readonly level: 'info' | 'warn' | 'error'; readonly said?: SaidBy; readonly compact?: CompactMark; readonly shipped?: ShippedMark; readonly merged?: MergedMark; readonly plan?: PlanMark; readonly asked?: AskedMark; readonly dialogue?: DialogueMark }
+  | { readonly id: string; readonly type: 'system'; readonly channel: string; readonly text: string; readonly ts: number; readonly level: 'info' | 'warn' | 'error'; readonly said?: SaidBy; readonly compact?: CompactMark; readonly shipped?: ShippedMark; readonly merged?: MergedMark; readonly plan?: PlanMark; readonly asked?: AskedMark; readonly dialogue?: DialogueMark; readonly taskRun?: TaskRunMark }
   | {
       readonly id: string;
       readonly type: 'agent';
@@ -164,6 +167,12 @@ export interface ShippedMark {
   readonly url?: string;
   readonly into: string;
 }
+
+/** A task-run notice's mark (BLG-1258), kept only when sane. */
+const taskRunOf = (raw: unknown): { taskRun?: TaskRunMark } => {
+  const taskRun = cleanTaskRunMark(raw);
+  return taskRun ? { taskRun } : {};
+};
 
 /** A shipped divider's words, where it's drawn as plain text (the phone, a log). */
 export const shippedText = (number: number, into: string): string => `Above this line went to PR #${number}, merged into ${into}. New work starts here, for a new pull request.`;
@@ -364,8 +373,12 @@ export interface Prefs {
   readonly prTitleRule?: string;
   /** How a new worktree is named from its first message, for projects without a rule of their own. */
   readonly worktreeNameRule?: string;
-  /** Your naming rules per project (by project name), over the two above and the project's beluga.json. */
+  /** A small model titles a new chat from its first message (core/workspace-controller.ts); off: the title is that message's start. */
+  readonly generateChatTitles: boolean;
+  /** Your naming rules per project (by project name), over the rules above and the project's beluga.json. */
   readonly projectNaming?: Readonly<Record<string, NamingRules>>;
+  /** Checks after a merge whose failure doesn't fail the deploy, per project (by project name; core/ci/deploy.ts checkKey). */
+  readonly uncountedChecks?: Readonly<Record<string, readonly string[]>>;
   readonly contextMeter: boolean;
   /** Compact a conversation on its own when its context passes `autoCompactAt` percent. */
   readonly autoCompact: boolean;
@@ -395,6 +408,10 @@ export interface Prefs {
   readonly threadLimits: ThreadLimits;
   /** Sort chats into Inbox, Working, Later and Settled (core/triage). Off: nothing settles, and triage.json only keeps Remind Me Later. */
   readonly chatCategories: boolean;
+  /** A proposal (core/assistant): every chat with no project can use this computer's tools, and Your Mac's chats move into Chats. */
+  readonly yourMacInChats: boolean;
+  /** Where a chat that newly comes to the Inbox goes, with the categories on (shared/inbox-order.ts). */
+  readonly inboxNewChats: InboxNewChats;
   /** A merged PR settles its chat. */
   readonly settleOnMerge: boolean;
   /** Days without activity before a chat settles; 0: never. */
@@ -409,10 +426,14 @@ export interface Prefs {
   readonly autoUpdateMain: boolean;
   /** A worktree's task moving to In Review has its agent open a draft pull request there (BLG-927). */
   readonly prOnReview: boolean;
+  /** Your pinned main button per state of a branch (core/branch-state.ts): state → step id. */
+  readonly branchPins: BranchPins;
   /** Minutes work on Autopilot waits for your answer before your agent carries on without it; 0: until you answer (BLG-998). */
   readonly autopilotWait: number;
   /** Claude keeps screenshots and scratch output in the workspace's git-ignored `.beluga/scratch/` folder (watched live in the Mac app). */
   readonly scratchFolder: boolean;
+  /** A file previewed in the Mac app's panel (Files, Scratch) wraps its long lines; off, they scroll sideways. Kept per computer. */
+  readonly panelWrap: boolean;
   /** A project chat's agent can turn the conversation into a plan of the chat's own, and close it (plan_open, plan_close). Off by default. */
   readonly chatPlans: boolean;
   /** How your agents write their prose (shared/writing-style.ts): what each run is told. */
@@ -741,7 +762,7 @@ export type Action =
   | { type: 'chat'; id: string; from: string; text: string; ts: number; byAgent: boolean; channel?: string; request?: string; steer?: true; queued?: true; agent?: AgentRef; via?: MessageVia; dialogue?: DialogueMark; fromApp?: string }
   | ChatReactAction
   /** `id`/`ts` are stamped before reducing (see stampAction). */
-  | { type: 'system'; text: string; level?: 'info' | 'warn' | 'error'; channel?: string; id?: string; ts?: number; said?: SaidBy; shipped?: ShippedMark; merged?: MergedMark; plan?: PlanMark; asked?: AskedMark; dialogue?: DialogueMark }
+  | { type: 'system'; text: string; level?: 'info' | 'warn' | 'error'; channel?: string; id?: string; ts?: number; said?: SaidBy; shipped?: ShippedMark; merged?: MergedMark; plan?: PlanMark; asked?: AskedMark; dialogue?: DialogueMark; taskRun?: TaskRunMark }
   | { type: 'shell'; item: ShellItem }
   /** `itemId` (stamped before reducing) names the chat item a new run creates. */
   | { type: 'agent_event'; owner: string; requestId: string; requester: string; event: AgentEventKind; text: string; ts: number; channel?: string; itemId?: string; slotWait?: SlotWait; agent?: AgentRef; via?: MessageVia; fromChat?: { origin: ChatOrigin; text: string } }
@@ -846,6 +867,7 @@ export const DEFAULT_PREFS: Prefs = {
   startMode: 'act',
   autoSetup: true,
   branchPrefix: BRANCH_PREFIX_DEFAULT,
+  generateChatTitles: false,
   contextMeter: true,
   autoCompact: false,
   autoCompactAt: AUTO_COMPACT_DEFAULT,
@@ -863,6 +885,8 @@ export const DEFAULT_PREFS: Prefs = {
   threadOffer: 'ask',
   threadLimits: THREAD_LIMITS_DEFAULT,
   chatCategories: false,
+  yourMacInChats: false,
+  inboxNewChats: INBOX_NEW_CHATS_DEFAULT,
   settleOnMerge: true,
   settleIdleDays: SETTLE_IDLE_DAYS_DEFAULT,
   archiveSettledDays: ARCHIVE_SETTLED_DAYS_DEFAULT,
@@ -870,8 +894,10 @@ export const DEFAULT_PREFS: Prefs = {
   fetchEvery: FETCH_EVERY_DEFAULT,
   autoUpdateMain: false,
   prOnReview: false,
+  branchPins: {},
   autopilotWait: AUTOPILOT_WAIT_DEFAULT,
   scratchFolder: true,
+  panelWrap: true,
   chatPlans: false,
   writingStyle: WRITING_STYLE_DEFAULT,
   experiments: [],
@@ -891,7 +917,7 @@ export const DEFAULT_PREFS: Prefs = {
 
 /** The preference fields out of saved settings. */
 export function prefsFrom(settings: Partial<Settings>): Prefs {
-  const picked = Object.fromEntries(Object.keys(DEFAULT_PREFS).concat(['model', 'effort', 'defaultAgent', 'projectAgents', 'prTitleRule', 'worktreeNameRule', 'projectNaming', 'shell', 'earningsCurrency']).filter((k) => settings[k as keyof Settings] !== undefined).map((k) => [k, settings[k as keyof Settings]]));
+  const picked = Object.fromEntries(Object.keys(DEFAULT_PREFS).concat(['model', 'effort', 'defaultAgent', 'projectAgents', 'prTitleRule', 'worktreeNameRule', 'projectNaming', 'uncountedChecks', 'shell', 'earningsCurrency']).filter((k) => settings[k as keyof Settings] !== undefined).map((k) => [k, settings[k as keyof Settings]]));
   return { ...DEFAULT_PREFS, ...picked };
 }
 
@@ -1248,11 +1274,12 @@ export function reduceDomain(state: DomainState, action: Action): DomainState {
       const log = reactOnLog(state.log, action);
       return log === state.log ? state : { ...state, log };
     }
-    case 'system':
-      return {
-        ...state,
-        log: appendLog(state.log, { id: action.id ?? '', type: 'system', channel: action.channel ?? 'room', text: clean(action.text), ts: action.ts ?? 0, level: action.level ?? 'info', ...(action.said ? { said: action.said } : {}), ...(action.shipped ? { shipped: action.shipped } : {}), ...(action.merged ? { merged: action.merged } : {}), ...(action.plan ? { plan: { ...action.plan, plan: clean(action.plan.plan), ...(action.plan.feedback ? { feedback: clean(action.plan.feedback) } : {}) } } : {}), ...(action.asked ? { asked: { questions: action.asked.questions.map((q) => ({ question: clean(q.question), ...(q.header ? { header: clean(q.header) } : {}), ...(q.answer !== undefined ? { answer: clean(q.answer) } : {}) })) } } : {}), ...(action.dialogue ? { dialogue: action.dialogue } : {}) }),
-      };
+    case 'system': {
+      const item: LogItem = { id: action.id ?? '', type: 'system', channel: action.channel ?? 'room', text: clean(action.text), ts: action.ts ?? 0, level: action.level ?? 'info', ...(action.said ? { said: action.said } : {}), ...(action.shipped ? { shipped: action.shipped } : {}), ...(action.merged ? { merged: action.merged } : {}), ...(action.plan ? { plan: { ...action.plan, plan: clean(action.plan.plan), ...(action.plan.feedback ? { feedback: clean(action.plan.feedback) } : {}) } } : {}), ...(action.asked ? { asked: { questions: action.asked.questions.map((q) => ({ question: clean(q.question), ...(q.header ? { header: clean(q.header) } : {}), ...(q.answer !== undefined ? { answer: clean(q.answer) } : {}) })) } } : {}), ...(action.dialogue ? { dialogue: action.dialogue } : {}), ...taskRunOf(action.taskRun) };
+      // A line said again with its id (a connection line that changes, see Session.wire) takes its old place.
+      const at = item.id ? state.log.findIndex((l) => l.id === item.id && l.type === 'system' && l.channel === item.channel) : -1;
+      return { ...state, log: at >= 0 ? state.log.map((l, i) => (i === at ? item : l)) : appendLog(state.log, item) };
+    }
     case 'conflicts': {
       const { [action.id]: _old, ...rest } = state.conflicts;
       return { ...state, conflicts: action.files.length ? { ...rest, [action.id]: action.files } : rest };

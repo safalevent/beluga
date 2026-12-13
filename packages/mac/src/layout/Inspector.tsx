@@ -242,17 +242,20 @@ function WorkspaceDetails({ id }: { id: string }) {
       {pr ? (
         <Panel title={`Pull request #${pr.number}`} action={<Button size="small" variant="quiet" icon="refresh" onClick={() => void api.workbench.refreshPrs(ws.id)} />}>
           <div className={s.prTitle}>{pr.title}</div>
-          <Field label="Checks">
-            <Dot tone={pr.checks === 'passing' ? 'ok' : pr.checks === 'failing' ? 'error' : pr.checks === 'pending' ? 'warn' : 'muted'} />
-            {pr.checks}
-          </Field>
+          {/* Checks only matter while the PR is open: a merged or closed one keeps the last result GitHub had, which may be stale. */}
+          {pr.state === 'OPEN' ? (
+            <Field label="Checks">
+              <Dot tone={pr.checks === 'passing' ? 'ok' : pr.checks === 'failing' ? 'error' : pr.checks === 'pending' ? 'warn' : 'muted'} />
+              {pr.checks}
+            </Field>
+          ) : null}
           <Field label="State">{pr.state === 'OPEN' ? (pr.draft ? 'Draft' : 'Open') : pr.state === 'MERGED' ? 'Merged' : 'Closed'}</Field>
           {pr.review ? <Field label="Review">{pr.review === 'APPROVED' ? 'Approved' : pr.review === 'CHANGES_REQUESTED' ? 'Changes requested' : 'Waiting for review'}</Field> : null}
           <div className={s.buttons}>
             <Button size="small" onClick={() => void openExternal(pr.url)}>
               Open on GitHub
             </Button>
-            {pr.checks === 'failing' ? (
+            {pr.state === 'OPEN' && pr.checks === 'failing' ? (
               <Button size="small" variant="primary" onClick={() => void api.workbench.fixChecks(ws.id)}>
                 Fix checks
               </Button>

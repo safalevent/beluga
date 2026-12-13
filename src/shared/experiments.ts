@@ -34,12 +34,14 @@ export const EXPERIMENT_INFO: Readonly<Record<Experiment, ExperimentInfo>> = {
     changes: [
       'Your agent can show a component it made or changed as a live preview in its answer: React, Vue or Svelte, a web page, or your own dev server.',
       'Props are filled in from the component’s own types, and you can change each one beside it. What you change is kept.',
-      'Tailwind, Next.js and your app’s providers work as in the app; your agent can add a small preview wrapper file for the providers.',
+      'Components look as in your app: its global styles, fonts and Tailwind come along, in a monorepo’s app too. Next.js, Vite, common providers (a router, React Query) and your app’s own providers, with sample data, work by themselves.',
+      'Whole pages draw too: server components, with their database and backend answered by sample data. Nothing is reached.',
+      'Your agent can show a component in use, with state and sample data, written in the answer itself; nothing is added to your project.',
       'Each preview can pin hover and focus, switch to a dark canvas or a phone’s width, check accessibility and save a picture.',
       'Component files in Files get a Preview view. The preview follows the file: save it and the drawing updates in place.',
     ],
     keywords: 'preview component react render storybook page html props live',
-    cost: 'Each preview is built on this computer when it scrolls into view, which takes a moment of CPU and some memory. Beluga lets it go when you look away, and while this is off nothing of it runs at all.',
+    cost: 'Each preview is built on this computer when it scrolls into view, which takes a moment of CPU and some memory. Previews from earlier in a chat rest as their last picture (kept in the worktree’s scratch folder) until you show them live. Beluga lets them go when you look away, and while this is off nothing of it runs at all.',
   },
 };
 

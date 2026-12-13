@@ -115,7 +115,7 @@ describe('a conversation put off till later', () => {
     const s = apply(stateWith(later), overview, run('started'));
     expect(workspaceSignal(s, later, NOW)).toMatchObject({ level: 'working', tip: 'Your agent is working · Reminds you at 12:00' });
     // Asking you something new ends the wait (the daemon wakes it): it shows as usual.
-    const asks = apply(s, run('awaiting_approval'));
+    const asks = apply(s, run('awaiting_approval'), { type: 'approval_add', approval: { id: 'a1', kind: 'tool', title: 'Bash', detail: '', channel: `ws:${later.id}` } });
     expect(workspaceSignal(asks, later, NOW)).toMatchObject({ level: 'needs', need: 'approval' });
     expect(workspaceSignal(asks, later, NOW).remindAt).toBeUndefined();
     expect(unreadEntries(asks)).toHaveLength(1);

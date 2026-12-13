@@ -26,7 +26,7 @@ export const PREVIEW_PORT = 47791;
 export const FRAME_ANCESTORS = "tauri://localhost http://tauri.localhost https://tauri.localhost http://localhost:* http://127.0.0.1:*";
 
 /** A component's frame: only what this server serves, so nothing in it can be sent off this computer. */
-export const COMPONENT_CSP = `default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; media-src 'self' data: blob:; connect-src 'self'; worker-src 'self' blob:; base-uri 'none'; form-action 'none'; frame-ancestors ${FRAME_ANCESTORS}`;
+export const COMPONENT_CSP = `default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; media-src 'self' data: blob:; connect-src 'self'; worker-src 'self' blob:; base-uri 'none'; form-action 'none'; frame-ancestors ${FRAME_ANCESTORS}`;
 
 /** An HTML file's frame: a page you made, so its inline scripts and CDNs run too, but it connects only here. */
 export const PAGE_CSP = `default-src 'self' data: blob: https:; script-src 'self' 'unsafe-inline' https:; style-src 'self' 'unsafe-inline' https:; connect-src 'self'; base-uri 'self'; form-action 'none'; frame-ancestors ${FRAME_ANCESTORS}`;
@@ -63,11 +63,19 @@ export const typeOf = (file: string): string => TYPES[path.extname(file).toLower
 export interface PreviewSite {
   /** `rest`: the path after /p/<id>/ ('' for the page). True when it answered. */
   serve(rest: string, req: IncomingMessage, res: ServerResponse): boolean | Promise<boolean>;
+  /**
+   * A file asked for from the server's root by this preview's page (`/logo.svg`, as an app asks
+   * its own server): its public/ folder. Known by the page's address, which only this server sees.
+   */
+  servePublic?(file: string, res: ServerResponse): Promise<boolean>;
 }
 
-/** The common headers: never cached, never sniffed, framed only by Beluga. */
+/**
+ * The common headers: never cached, never sniffed, framed only by Beluga. A page says where it is
+ * only to this server (same-origin), so `/logo.svg` it asks for is found in its own app's folder.
+ */
 export function send(res: ServerResponse, status: number, type: string, body: string | Buffer, csp = COMPONENT_CSP): void {
-  res.writeHead(status, { 'content-type': type, 'cache-control': 'no-store', 'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer', 'content-security-policy': csp });
+  res.writeHead(status, { 'content-type': type, 'cache-control': 'no-store', 'x-content-type-options': 'nosniff', 'referrer-policy': 'same-origin', 'content-security-policy': csp });
   res.end(body);
 }
 
@@ -169,6 +177,7 @@ export class PreviewServer {
     }
     const m = /^\/p\/([0-9a-f]{32})\/(.*)$/.exec(url.pathname);
     const site = m ? this.sites.get(m[1]!) : undefined;
+    if (!m) return this.fromRoot(url.pathname, req, res);
     if (!site) return send(res, 404, 'text/plain', 'This preview has closed');
     try {
       if (!(await site.serve(`${m![2]!}${url.search}`, req, res))) send(res, 404, 'text/plain', 'Not part of this preview');
@@ -176,6 +185,20 @@ export class PreviewServer {
       if (!res.headersSent) send(res, 500, 'text/plain', 'The preview stumbled');
       else res.destroy();
     }
+  }
+
+  /** `/logo.svg` asked for by a preview's page: that preview's public/ folder (by its page's address). */
+  private async fromRoot(pathname: string, req: IncomingMessage, res: ServerResponse): Promise<void> {
+    let from: URL | undefined;
+    try {
+      from = req.headers.referer ? new URL(req.headers.referer) : undefined;
+    } catch {
+      from = undefined;
+    }
+    const id = from && hostName(from.host) === hostName(req.headers.host) ? /^\/p\/([0-9a-f]{32})\//.exec(from.pathname)?.[1] : undefined;
+    const site = id ? this.sites.get(id) : undefined;
+    if (site?.servePublic && (await site.servePublic(pathname.replace(/^\/+/, ''), res))) return;
+    send(res, 404, 'text/plain', 'Not part of a preview');
   }
 
   close(): void {

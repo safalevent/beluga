@@ -1,4 +1,5 @@
 import type { GhRunner, GitHubRepo } from '../../workspaces/github.js';
+import type { GhDeployment } from './deploy.js';
 import type { GhConclusion, GhJob, GhRun, GhRunStatus, GhStep, GhWorkflow } from './model.js';
 
 /**
@@ -25,6 +26,36 @@ export interface CiSource {
   log(repo: GitHubRepo, jobId: number): Promise<string>;
   rerun(repo: GitHubRepo, id: number, failedOnly: boolean): Promise<void>;
   cancel(repo: GitHubRepo, id: number): Promise<void>;
+  /** Every run on one commit (a merge commit: what ran after the merge). */
+  runsAt(repo: GitHubRepo, sha: string): Promise<readonly GhRun[]>;
+  /** The deployments GitHub knows of for one commit, each with its latest status. */
+  deployments(repo: GitHubRepo, sha: string): Promise<readonly GhDeployment[]>;
+}
+
+/** How many deployments of one commit are read (each costs one more call for its status). */
+export const DEPLOYMENTS_PAGE = 10;
+
+/** One deployment and its statuses (newest first, as GitHub lists them), in Beluga's words. */
+export function parseDeployment(raw: unknown, statuses: unknown): GhDeployment | undefined {
+  if (!raw || typeof raw !== 'object') return undefined;
+  const d = raw as Record<string, unknown>;
+  if (typeof d.id !== 'number') return undefined;
+  const latest = Array.isArray(statuses) && statuses[0] && typeof statuses[0] === 'object' ? (statuses[0] as Record<string, unknown>) : undefined;
+  const url = (v: unknown): string | undefined => (typeof v === 'string' && /^https?:\/\//.test(v) ? v : undefined);
+  const envUrl = url(latest?.environment_url);
+  const logUrl = url(latest?.log_url) ?? url(latest?.target_url);
+  const creator = login(d.creator);
+  const createdAt = at(d.created_at);
+  return {
+    id: d.id,
+    environment: typeof d.environment === 'string' && d.environment ? d.environment : 'deployment',
+    ...(creator ? { creator } : {}),
+    state: typeof latest?.state === 'string' ? latest.state : 'pending',
+    ...(envUrl ? { envUrl } : {}),
+    ...(logUrl ? { logUrl } : {}),
+    createdAt,
+    updatedAt: at(latest?.updated_at) || at(latest?.created_at) || createdAt,
+  };
 }
 
 const hostArgs = (repo: GitHubRepo): string[] => (repo.host === 'github.com' ? [] : ['--hostname', repo.host]);
@@ -178,6 +209,22 @@ export function ghCiSource(run: GhRunner): CiSource {
     },
     async cancel(repo, id) {
       await run(['api', ...hostArgs(repo), '-X', 'POST', `${base(repo)}/runs/${id}/cancel`]);
+    },
+    async runsAt(repo, sha) {
+      return parseRuns(await run(['api', ...hostArgs(repo), '-X', 'GET', `${base(repo)}/runs`, '-f', `head_sha=${sha}`, '-f', `per_page=${RUNS_PAGE}`])).runs;
+    },
+    async deployments(repo, sha) {
+      const list = JSON.parse(await run(['api', ...hostArgs(repo), '-X', 'GET', `repos/${repo.owner}/${repo.repo}/deployments`, '-f', `sha=${sha}`, '-f', `per_page=${DEPLOYMENTS_PAGE}`])) as unknown;
+      if (!Array.isArray(list)) return [];
+      const read = await Promise.all(
+        list.map(async (d: unknown) => {
+          const id = d && typeof d === 'object' ? (d as { id?: unknown }).id : undefined;
+          if (typeof id !== 'number') return undefined;
+          const statuses = await run(['api', ...hostArgs(repo), '-X', 'GET', `repos/${repo.owner}/${repo.repo}/deployments/${id}/statuses`, '-f', 'per_page=1']).then((o) => JSON.parse(o) as unknown).catch(() => []);
+          return parseDeployment(d, statuses);
+        }),
+      );
+      return read.filter((d): d is GhDeployment => Boolean(d));
     },
   };
 }

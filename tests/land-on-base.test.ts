@@ -184,14 +184,14 @@ describe('where it stands', () => {
     return branchState({ projects: [project], gh: true, prs: pr ? { [w.id]: { number: 3, url: 'u', state: pr, title: 't', draft: false, checks: 'passing' } } : {}, conflicts: {} }, w)!;
   };
 
-  it('work waiting lands on main, with Land Now first and Keep on Its Branch', () => {
+  it('work waiting lands on main, with Land Now first and Stay on Its Branch', () => {
     const b = at(ws({ landOnBase: true, status: { changed: 2, ahead: 1, behind: 0 } }));
     expect([b.label, b.tone]).toEqual(['Lands on main', 'info']);
     expect(b.detail).toContain('2 changes and 1 commit land on main');
     expect(b.steps.map((s) => s.id)).toEqual(['land', 'land_off']);
   });
 
-  it('everything landed: On main, and archive or keep it on its branch', () => {
+  it('everything landed: On main, and archive or stay on its branch', () => {
     const b = at(ws({ landOnBase: true }));
     expect([b.label, b.tone]).toEqual(['On main', 'ok']);
     expect(b.steps.map((s) => s.id)).toEqual(['archive', 'land_off']);

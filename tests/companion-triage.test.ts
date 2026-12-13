@@ -158,6 +158,58 @@ describe('an older phone', () => {
   });
 });
 
+describe('where a chat that comes to the Inbox goes (`inboxNewChats`)', () => {
+  const inbox = (store: Store): string[] => {
+    const view = workView(store.getState(), ctx);
+    return categorySections(view.projects, view.inboxNewChats).active.flatMap((p) => p.conversations.map((c) => c.title));
+  };
+  const touch = (store: Store, id: string, lastAt: number) => store.dispatch({ type: 'triage_set', channel: `ws:${id}`, record: { lastAt } });
+  const choose = (store: Store, inboxNewChats: 'top' | 'bottom') => store.dispatch({ type: 'prefs', prefs: { inboxNewChats } });
+  const withChats = (chats: readonly Workspace[]): Store => {
+    const { store } = setup();
+    store.dispatch({ type: 'projects', projects: [{ ...project, workspaces: [...chats] }] });
+    return store;
+  };
+
+  it('with the top, Work says nothing of it: an older phone and this one see what they saw', () => {
+    const { store } = setup();
+    expect(workView(store.getState(), ctx)).not.toHaveProperty('inboxNewChats');
+    expect(summary(store)).not.toHaveProperty('inboxAt');
+  });
+
+  it('with the bottom, the one that waited longest is first, after what needs you, as on the Mac', () => {
+    const store = withChats(['w1', 'w2', 'w3'].map(ws));
+    choose(store, 'bottom');
+    ['w2', 'w3', 'w1'].forEach((id, i) => touch(store, id, 1000 + i));
+    expect(WorkView.safeParse(workView(store.getState(), ctx)).success).toBe(true);
+    expect(inbox(store)).toEqual(['w2', 'w3', 'w1']);
+    // Back from Later, with no new message: at the end.
+    touch(store, 'w2', 2000);
+    expect(inbox(store)).toEqual(['w3', 'w1', 'w2']);
+    store.dispatch({ type: 'question_add', question });
+    expect(inbox(store)).toEqual(['w1', 'w3', 'w2']);
+  });
+
+  it('a worktree made outside Beluga has waited for nothing: it stays after your chats', () => {
+    const store = withChats([{ ...ws('outside'), external: true, createdAt: 0 }, ws('w1')]);
+    choose(store, 'bottom');
+    expect(inbox(store)).toEqual(['w1', 'outside']);
+  });
+
+  it('a project with more chats than Work carries keeps the ones that waited longest', () => {
+    const store = withChats(Array.from({ length: 250 }, (_, i) => ws(`c${i}`)));
+    // c0 waited longest; the odd ones are settled.
+    const now = Date.now();
+    for (let i = 0; i < 250; i++) store.dispatch({ type: 'chat', id: `m${i}`, from: 'bob', text: 'hi', ts: now + i, byAgent: false, channel: `ws:c${i}` });
+    for (let i = 1; i < 250; i += 2) store.dispatch({ type: 'triage_set', channel: `ws:c${i}`, record: { settled: { at: 5000, why: 'you' } } });
+    expect(inbox(store)).not.toContain('c0');
+    choose(store, 'bottom');
+    expect(workView(store.getState(), ctx).projects[0]!.conversations).toHaveLength(200);
+    expect(inbox(store)).toHaveLength(125);
+    expect(inbox(store)[0]).toBe('c0');
+  });
+});
+
 describe('the phone’s calls', () => {
   it('Settle calls triage.settle on the channel, and the chat moves to Settled for both screens', () => {
     const { store, service } = setup();

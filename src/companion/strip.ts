@@ -119,7 +119,8 @@ export function stripCode(markdown: string): ProseView {
     if (lang === PREVIEW_FENCE) {
       const ref = parsePreviewRef(lines.slice(i + 1, i + 1 + n).join('\n'));
       // Its newest picture where the Mac drew one (views.ts withPictures), else these words.
-      out.push(ref ? `![A live preview of ${previewTitle(ref)}, on ${YOUR_COMPUTER}](${STILL_SCHEME}${stillName(ref.target)})` : `_A live preview, on ${YOUR_COMPUTER}._`);
+      // A scene (code in the message) is said in words only: its code never travels, and the file's own picture isn't it.
+      out.push(ref && !ref.scene ? `![A live preview of ${previewTitle(ref)}, on ${YOUR_COMPUTER}](${STILL_SCHEME}${stillName(ref.target)})` : ref ? `_A live preview of ${previewTitle(ref)}, on ${YOUR_COMPUTER}._` : `_A live preview, on ${YOUR_COMPUTER}._`);
       i = j;
       continue;
     }

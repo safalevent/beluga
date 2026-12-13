@@ -1,23 +1,74 @@
 import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import type { AppActResult, AppReadResult, AppStepRef, AppToolResult, McpAppView } from '@beluga/shared/mcp-apps.js';
+import type { StepSummary } from '@beluga/shared/steps.js';
 import type { DisplayMode } from '@beluga/mcp-apps/domain/app-requests.js';
-import { useApi, useApp } from '../../lib/beluga.js';
+import { useApi, useApp, useScopedKey } from '../../lib/beluga.js';
 import { openExternal } from '../../lib/system.js';
 import { AppBridge, type HostContext, MAX_APP_HEIGHT, toolInfoOf, toolResultOf } from './bridge.js';
 import { liftForFullscreen } from './fullscreen.js';
+import { useLiveApp, useSteadyScroll } from './use-live-app.js';
 import s from './mcp-app.module.css';
 
 /** How tall an app is drawn until it says its size. */
 const FIRST_HEIGHT = 160;
 
+/** How tall each app was drawn last, so its place in the chat stays the same without its frame. */
+const heights = new Map<string, number>();
+const HEIGHTS_MAX = 500;
+
 type OkView = Extract<McpAppView, { ok: true }>;
 
+interface AppFrameProps {
+  readonly channel: string;
+  readonly itemId: string;
+  readonly stepId: string;
+  readonly tool: string;
+  /** The tool came back. */
+  readonly done: boolean;
+  /** Why the app opens only when you ask, if it does. */
+  readonly waits: StepSummary['appWaits'];
+}
+
 /**
- * One MCP App under its Claude card: the server's page in a sealed frame on this computer's app
- * host (its own origin, no referrer), fed the tool's input and result over the bridge. `done`: the
- * tool came back, so the view is asked again for its result.
+ * One MCP App under its Claude card: its frame while it is live, else a placeholder that opens it
+ * (see live-apps.ts).
  */
-export const AppFrame = memo(function AppFrame({ channel, itemId, stepId, done }: { channel: string; itemId: string; stepId: string; done: boolean }) {
+export const AppFrame = memo(function AppFrame({ channel, itemId, stepId, tool, done, waits }: AppFrameProps) {
+  const box = useRef<HTMLDivElement>(null);
+  const { live, open } = useLiveApp(box, waits);
+  useSteadyScroll(box);
+  const sizeKey = useScopedKey(`${channel}/${itemId}/${stepId}`);
+  return (
+    <div ref={box} data-app-step={stepId}>
+      {live ? (
+        <LiveApp channel={channel} itemId={itemId} stepId={stepId} done={done} sizeKey={sizeKey} />
+      ) : (
+        // One never drawn that waits for your click is a line; the others keep the room they take.
+        <Placeholder tool={tool} height={heights.get(sizeKey) ?? (waits ? undefined : FIRST_HEIGHT)} onOpen={open} />
+      )}
+    </div>
+  );
+});
+
+function Placeholder({ tool, height, onOpen }: { tool: string; height: number | undefined; onOpen: () => void }) {
+  return (
+    <div className={s.app} data-mcp-app="placeholder">
+      <div className={s.placeholder} style={{ height }}>
+        <span className={s.name}>{tool}</span>
+        <button type="button" className={s.show} onClick={onOpen}>
+          Show app
+        </button>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * The server's page in a sealed frame on this computer's app host (its own origin, no referrer),
+ * fed the tool's input and result over the bridge. `done`: the tool came back, so the view is
+ * asked again for its result.
+ */
+function LiveApp({ channel, itemId, stepId, done, sizeKey }: AppStepRef & { done: boolean; sizeKey: string }) {
   const api = useApi();
   const [view, setView] = useState<McpAppView | undefined>();
   useEffect(() => {
@@ -29,17 +80,23 @@ export const AppFrame = memo(function AppFrame({ channel, itemId, stepId, done }
       live = false;
     };
   }, [api, channel, itemId, stepId, done]);
-  if (!view) return <div className={s.app} data-mcp-app="loading" style={{ height: FIRST_HEIGHT }} />;
+  if (!view) {
+    return (
+      <div className={s.app} data-mcp-app="loading">
+        <div style={{ height: heights.get(sizeKey) ?? FIRST_HEIGHT }} />
+      </div>
+    );
+  }
   if (!view.ok) return <div className={s.note}>This app can’t be shown: {view.message}</div>;
-  return <Frame view={view} at={{ channel, itemId, stepId }} />;
-});
+  return <Frame view={view} at={{ channel, itemId, stepId }} sizeKey={sizeKey} />;
+}
 
-function Frame({ view, at }: { view: OkView; at: AppStepRef }) {
+function Frame({ view, at, sizeKey }: { view: OkView; at: AppStepRef; sizeKey: string }) {
   const api = useApi();
   const frame = useRef<HTMLIFrameElement>(null);
   const box = useRef<HTMLDivElement>(null);
   const bridge = useRef<AppBridge | undefined>(undefined);
-  const [height, setHeight] = useState(FIRST_HEIGHT);
+  const [height, setHeight] = useState(() => heights.get(sizeKey) ?? FIRST_HEIGHT);
   const [mode, setMode] = useState<DisplayMode>('inline');
   // An approval waiting in this chat is drawn under the app: fullscreen gives way to it.
   const asking = useApp((st) => st.approvals.some((a) => a.channel === at.channel));
@@ -50,12 +107,17 @@ function Frame({ view, at }: { view: OkView; at: AppStepRef }) {
   useEffect(() => {
     const el = frame.current;
     if (!el) return;
+    // Drawn: from now on its place keeps this height, also if it never says its size.
+    keepHeight(sizeKey, height);
     const origin = new URL(view.url).origin;
     const b = new AppBridge(
       { hostContext: hostContext(el, view.tool), input: view.input, result },
       {
         post: (m) => el.contentWindow?.postMessage(m, origin),
-        size: setHeight,
+        size: (h) => {
+          keepHeight(sizeKey, h);
+          setHeight(h);
+        },
         // Beluga gates both (own server, 'app' visibility, readOnly or your Allow).
         call: (name, args) => api.apps.call(at.channel, at.itemId, at.stepId, name, args) as Promise<AppActResult<AppToolResult>>,
         read: (uri) => api.apps.read(at.channel, at.itemId, at.stepId, uri) as Promise<AppActResult<AppReadResult>>,
@@ -133,6 +195,12 @@ function Frame({ view, at }: { view: OkView; at: AppStepRef }) {
       />
     </div>
   );
+}
+
+function keepHeight(key: string, height: number): void {
+  heights.delete(key);
+  heights.set(key, height);
+  if (heights.size > HEIGHTS_MAX) heights.delete(heights.keys().next().value!);
 }
 
 /** What the app sent, as the IPC's object (the bridge forwards only objects; anything else is an empty one, refused there). */

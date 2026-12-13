@@ -227,6 +227,9 @@ export type RunSafety =
   /** It can't: the run needs a sandbox, and refuses what only per-tool gating made safe. */
   | { readonly kind: 'sandbox'; readonly refuse?: string };
 
+/** Why an Ask chat does not run on an agent that Beluga can't check at each step. */
+export const ASK_NEEDS_GATING = "This agent can't check each step, so it can't answer an Ask chat: what other people wrote in your chats could make it run a command. Switch this chat to Claude and ask again.";
+
 /**
  * The safety rule as code: no per-tool gating ⇒ sandbox required (its secrets, .env files
  * included, kept out by the sandbox, not by asking). A guest can't run at all without gating; a
@@ -235,9 +238,12 @@ export type RunSafety =
  * agent's run below Full trust (asOwner, scope 'folder') holds to its folders only by gating or that
  * sandbox: on any other runtime it reads your home and secrets unasked, so it's refused.
  */
-export function safetyFor(caps: RuntimeCapabilities, input?: Pick<AgentRunInput, 'vetTool' | 'guest' | 'asOwner'> & Partial<Pick<AgentRunInput, 'scope'>>): RunSafety {
+export function safetyFor(caps: RuntimeCapabilities, input?: Pick<AgentRunInput, 'vetTool' | 'guest' | 'asOwner'> & Partial<Pick<AgentRunInput, 'scope' | 'askChats'>>): RunSafety {
   if (caps.canGateEveryTool) return { kind: 'gated' };
-  const refuse = input?.vetTool && !input.asOwner && !caps.hasSandbox
+  // An Ask chat (BLG-63) reads what other people wrote: only per-tool gating keeps it from running a command that text asks for.
+  const refuse = input?.askChats
+    ? ASK_NEEDS_GATING
+    : input?.vetTool && !input.asOwner && !caps.hasSandbox
     ? "This agent can't check each step against a friend's limits, so it can't take friends' tasks."
     : input?.guest
       ? "This agent can't check each step, so it can't answer guests."

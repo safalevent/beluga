@@ -1,5 +1,5 @@
 /**
- * Straight to main, per project (BLG-973): what you picked last in the new-worktree box's "Then",
+ * Straight to main, per project (BLG-973): what you picked last in the new-worktree box's "When done",
  * so a project you only make small changes in starts that way next time. Only the projects you
  * turned it on for are kept (in localStorage); off is the default.
  */

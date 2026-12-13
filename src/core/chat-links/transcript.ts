@@ -4,6 +4,7 @@ import { STEERED_IN } from '../../shared/claude-notices.js';
 import { redactSecrets } from '../../shared/steps.js';
 import { chatLink, chatLinkOf, formatChatRef, parseChatRef } from '../../shared/chat-ref.js';
 import { fenced } from '../gateway/result.js';
+import { rankChats, type SearchSource } from '../search.js';
 import { isSecretPath } from '../shares.js';
 import type { DomainState, LogItem } from '../store.js';
 import { type ChatRefusal, chatAccessOf } from './access.js';
@@ -22,8 +23,14 @@ export interface ChatToolsDeps {
   readonly chain: () => ChatChain;
   /** Load the saved history of one of your chats, if it isn't in the log yet. */
   readonly load?: (channel: string) => void;
+  /** The saved history of one of your chats that isn't in the log, read without loading it: what search_chats searches. */
+  readonly history?: (channel: string) => readonly LogItem[] | undefined;
+  /** The run's own chat (yours): search_chats leaves it out, as what it says is the run's question, not an answer. */
+  readonly here?: string;
   /** Sending from this run (service.ts): the run's own chat decides who sends. Unset: this run can't send. */
   readonly messages?: Pick<ChatTools, 'send' | 'wait'>;
+  /** Settles the run's own chat when the run ends (core/triage); throws why it can't. */
+  readonly settle?: () => void;
 }
 
 type ChatItem = {
@@ -40,6 +47,8 @@ type ChatItem = {
 
 const NO_SENDS_HERE = 'requester_refused: this run cannot send to chats.';
 const DEFAULT_CHATS = 50;
+const DEFAULT_FOUND = 10;
+const MAX_FOUND = 50;
 const DEFAULT_ITEMS = 50;
 const MAX_ITEMS = 200;
 const MAX_ITEM_CHARS = 4000;
@@ -77,8 +86,14 @@ export function chatToolsOf(deps: ChatToolsDeps): ChatTools {
     ...(deps.messages ? {} : { readsOnly: true }),
     send: (ref, text, opts) => deps.messages?.send(ref, text, opts) ?? Promise.reject(new Error(NO_SENDS_HERE)),
     wait: (id, timeoutSec) => deps.messages?.wait(id, timeoutSec) ?? Promise.reject(new Error(NO_SENDS_HERE)),
+    settle: () => {
+      if (!deps.settle) throw new Error('This chat cannot settle here. The user can settle it in the Beluga app.');
+      deps.settle();
+      return 'The chat settles when this turn ends with success. It is not settled yet. A new message in the chat cancels this.';
+    },
     list: (opts) => listChats(deps, opts),
     read: (ref, opts) => readChat(deps, ref, opts),
+    search: (query, opts) => searchChats(deps, query, opts),
   };
 }
 
@@ -109,6 +124,42 @@ function readChat(deps: ChatToolsDeps, text: string, opts: Parameters<ChatTools[
   if (from === 0 && opts.after !== undefined) throw new Error('bad_position: this position is not in this chat. Read again with no "after".');
   const { page, next } = pageOf(items.slice(from), Math.min(opts.limit ?? DEFAULT_ITEMS, MAX_ITEMS));
   return dataBlock({ ref, title: resolveChat(state, parsed).title, view: opts.view ?? 'messages', source: access.source, total: items.length, items: page, ...(next ? { next } : {}) });
+}
+
+/**
+ * The chats this run may read that say what `query` says, ranked as the Search page ranks them (core/search.ts).
+ * It searches what read_chat shows (messages and final answers, secret paths hidden), and each excerpt names
+ * the position read_chat starts at to read from that message on.
+ */
+function searchChats(deps: ChatToolsDeps, query: string, opts: Parameters<ChatTools['search']>[1]): string {
+  const state = deps.state();
+  // Ask chats (BLG-63) only repeat what other chats said: a search finds where the work was done.
+  const asks = new Set(state.assistant.chats.filter((c) => c.ask).map((c) => c.channel));
+  const byChannel = new Map<string, LogItem[]>();
+  for (const l of state.log) (byChannel.get(l.channel) ?? byChannel.set(l.channel, []).get(l.channel)!).push(l);
+  const chats = addressableChats(state)
+    .filter((c) => !(c.owner === state.selfId && (c.channel === deps.here || asks.has(c.channel))) && chatAccessOf(state, { requester: deps.requester, ref: c.ref, action: 'read' }).allow)
+    .map((c) => ({ ...c, chat: resolveChat(state, { owner: c.owner, channel: c.channel }) }))
+    .filter(({ chat }) => chat.state !== 'removed' && (!opts.state || chat.state === opts.state));
+  /** Per chat, the positions in read order: an excerpt's "after" is the one before it. */
+  const order = new Map<string, readonly string[]>();
+  const sources = chats.map(({ ref, owner, channel, chat }): SearchSource => {
+    const log = byChannel.get(channel) ?? (owner === state.selfId ? deps.history?.(channel) : undefined) ?? [];
+    const items = log.flatMap((l) => itemsFrom(l, 'messages', (t) => t, Infinity));
+    order.set(ref, items.map((i) => i.pos));
+    const said: LogItem[] = items.map((i) => ({ id: i.pos, type: 'chat', channel, from: '', name: i.author, text: i.text, ts: Date.parse(i.ts), byAgent: i.provenance === 'agent' }));
+    return { channel: ref, place: chat.title ?? channel, items: said, ...(chat.title ? { title: chat.title } : {}), ...(chat.state === 'archived' ? { archived: true } : {}) };
+  });
+  const found = rankChats(query, sources, Date.now(), Math.min(opts.limit ?? DEFAULT_FOUND, MAX_FOUND)).map((hit) => {
+    const { owner, channel, chat } = chats.find((c) => c.ref === hit.channel)!;
+    const positions = order.get(hit.channel) ?? [];
+    const excerpts = hit.excerpts.map((e) => {
+      const before = positions[positions.indexOf(e.id!) - 1];
+      return { pos: e.id, ...(before ? { after: before } : {}), ts: new Date(e.ts).toISOString(), author: e.who, text: e.text };
+    });
+    return { ref: hit.channel, link: chatLink({ owner, channel }), title: chat.title, kind: chat.kind, state: chat.state, lastActivity: new Date(hit.ts).toISOString(), matches: hit.count, excerpts };
+  });
+  return dataBlock({ query, chats: found });
 }
 
 /**
@@ -148,8 +199,9 @@ function itemsOf(log: readonly LogItem[], channel: string, view: 'messages' | 'a
   return log.filter((l) => l.channel === channel).flatMap((l) => itemsFrom(l, view, clean));
 }
 
-function itemsFrom(l: LogItem, view: 'messages' | 'activity', clean: (text: string) => string): ChatItem[] {
-  const item = (pos: string, ts: number, author: string, provenance: ChatItem['provenance'], kind: ChatItem['kind'], raw: string): ChatItem => itemOf(pos, ts, author, provenance, kind, clean(raw));
+/** `max`: the most characters an item keeps (search reads them whole). */
+function itemsFrom(l: LogItem, view: 'messages' | 'activity', clean: (text: string) => string, max = MAX_ITEM_CHARS): ChatItem[] {
+  const item = (pos: string, ts: number, author: string, provenance: ChatItem['provenance'], kind: ChatItem['kind'], raw: string): ChatItem => itemOf(pos, ts, author, provenance, kind, clean(raw), max);
   if (l.type === 'chat') return [item(l.id, l.ts, l.name, l.byAgent ? 'agent' : 'person', 'message', l.text)];
   if (l.type === 'system') return l.said ? [item(l.id, l.said.ts, l.said.name, 'history', 'message', l.said.text)] : [];
   if (l.type !== 'agent') return [];
@@ -159,11 +211,11 @@ function itemsFrom(l: LogItem, view: 'messages' | 'activity', clean: (text: stri
   return final ? [...steps, item(l.id, l.endTs ?? l.ts, author, 'agent', 'answer', l.text)] : steps;
 }
 
-function itemOf(pos: string, ts: number, author: string, provenance: ChatItem['provenance'], kind: ChatItem['kind'], raw: string): ChatItem {
+function itemOf(pos: string, ts: number, author: string, provenance: ChatItem['provenance'], kind: ChatItem['kind'], raw: string, max: number): ChatItem {
   const text = hideSecretPaths(raw);
   const base = { pos, ts: new Date(ts).toISOString(), author, provenance, kind };
-  if (text.length <= MAX_ITEM_CHARS) return { ...base, text };
-  return { ...base, text: `${text.slice(0, MAX_ITEM_CHARS)}… [truncated: ${text.length - MAX_ITEM_CHARS} more characters]`, truncated: true };
+  if (text.length <= max) return { ...base, text };
+  return { ...base, text: `${text.slice(0, max)}… [truncated: ${text.length - max} more characters]`, truncated: true };
 }
 
 /** Only what reads as a path: a plain word in a sentence stays, even when a file can have that name. */

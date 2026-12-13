@@ -5,7 +5,7 @@ import { Icon } from '../Icon.js';
 import { imageGone } from '../../chat/images.js';
 import { useBeluga } from '../../lib/beluga.js';
 import { sourceTag } from '../../machines/pane-model.js';
-import { resolveImage } from './md-paths.js';
+import { resolveImage, srcsetUrl } from './md-paths.js';
 import m from './markdown.module.css';
 
 /**
@@ -96,14 +96,45 @@ function Missing({ alt, why }: { alt: string; why: string }) {
   );
 }
 
-export function MdImage({ src, alt = '', title, doc }: { src: string; alt?: string; title?: string; doc: Location }) {
+/** The size the document asks for (`<img width="720">`), as GitHub keeps it; CSS still caps it at the page width. */
+export interface ImageSize {
+  readonly width?: string | number;
+  readonly height?: string | number;
+}
+
+/** A local image's object URL (read through Beluga, like opening the file); remote and blocked ones read nothing. */
+function useDocImage(src: string, doc: Location) {
   const target = resolveImage(src, doc.path);
   const local = target.kind === 'local' ? { ...doc, path: target.path } : undefined;
   const version = useFileVersion(local);
-  const { url, error } = useImageUrl(version === undefined ? undefined : local, version || undefined);
-  if (target.kind === 'remote') return <img className={m.image} src={target.url} alt={alt} title={title} loading="lazy" decoding="async" referrerPolicy="no-referrer" />;
+  return { target, ...useImageUrl(version === undefined ? undefined : local, version || undefined) };
+}
+
+interface MdImageProps extends ImageSize {
+  readonly src: string;
+  readonly alt?: string;
+  readonly title?: string;
+  readonly doc: Location;
+}
+
+export function MdImage({ src, alt = '', title, doc, width, height }: MdImageProps) {
+  const { target, url, error } = useDocImage(src, doc);
+  const size = { ...(width !== undefined ? { width } : {}), ...(height !== undefined ? { height } : {}) };
+  if (target.kind === 'remote') return <img className={m.image} src={target.url} alt={alt} title={title} loading="lazy" decoding="async" referrerPolicy="no-referrer" {...size} />;
   if (target.kind === 'blocked') return <Missing alt={alt} why="Only images next to this file, or on the web over https, are shown" />;
   if (error) return <Missing alt={alt} why={imageGone(error) ? `${target.path} was moved or deleted` : `Can’t show ${target.path}: ${error}`} />;
   if (!url) return <span className={m.imageLoading} role="img" aria-label={alt || 'Loading image'} />;
-  return <img className={m.image} src={url} alt={alt} title={title ?? target.path} decoding="async" />;
+  return <img className={m.image} src={url} alt={alt} title={title ?? target.path} decoding="async" {...size} />;
+}
+
+/**
+ * A `<source>` in a `<picture>` (a README's GIF for wide screens, its still for narrow ones). Its
+ * `srcset` is read the same way as an image's `src`. Until it's read, or when it can't be shown,
+ * it's left out, so the picture's own <img> shows instead of a broken one.
+ */
+export function MdSource({ srcSet, media, type, doc }: { srcSet: string; media?: string; type?: string; doc: Location }) {
+  const { target, url } = useDocImage(srcsetUrl(srcSet), doc);
+  const shown = target.kind === 'remote' ? target.url : target.kind === 'local' ? url : undefined;
+  if (!shown) return null;
+  return <source srcSet={shown} {...(media ? { media } : {})} {...(type ? { type } : {})} />;
 }

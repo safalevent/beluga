@@ -330,6 +330,9 @@ export function launchCompanion(opts: CompanionLaunch): () => Promise<void> {
     // The relay through Cloudflare, unless Remote access is set to direct only (or the network only),
     // or it's the demo (nothing leaves the computer).
     relay: opts.demo || ['p2p', 'none'].includes(opts.store.getState().prefs.tunnel) ? 'off' : 'cloudflared',
+    // The LAN way: phones on the same network dial this Mac's private addresses (a phone's hotspot,
+    // where hyperdht won't). Not in the demo: nothing leaves the computer.
+    lan: !opts.demo,
     ...(opts.log ? { log: opts.log } : {}),
     machines,
     // Your Always On runs your friends network: it tells your phones what comes in, not this Mac too (BLG-850).

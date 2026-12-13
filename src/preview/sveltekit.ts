@@ -1,7 +1,7 @@
 import { existsSync } from 'node:fs';
 import path from 'node:path';
 import type { Plugin } from 'esbuild';
-import { namedImports } from './plugins.js';
+import { namedImports } from './next.js';
 import { SVELTE_CONFIGS } from './project.js';
 
 /**

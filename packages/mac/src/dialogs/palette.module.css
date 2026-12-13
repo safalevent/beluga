@@ -13,12 +13,12 @@
 .palette {
   position: fixed;
   z-index: 51;
-  top: 12vh;
+  top: 11vh;
   left: 50%;
   transform: translateX(-50%);
-  width: min(640px, calc(100vw - 48px));
+  width: min(700px, calc(100vw - 48px));
   border-radius: 14px;
-  background: color-mix(in srgb, var(--bg-raised) 94%, transparent);
+  background: color-mix(in srgb, var(--bg-raised) 96%, transparent);
   backdrop-filter: blur(30px) saturate(1.7);
   -webkit-backdrop-filter: blur(30px) saturate(1.7);
   box-shadow: var(--shadow-pop), 0 30px 80px rgba(0, 0, 0, 0.22);
@@ -110,4 +110,130 @@
   color: var(--text-3);
   font-family: var(--font);
   font-size: 0.86rem;
+}
+/* Chats found for the query (mock-up B, Find): title, where, when; the best excerpt under it. */
+.chat {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 7px 10px;
+  border-radius: 7px;
+}
+.chat .itemIcon {
+  margin-top: 2px;
+}
+.chatText {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+.chatHead {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+}
+.chatTitle {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 500;
+}
+.when {
+  margin-left: auto;
+  color: var(--text-3);
+  font-size: 0.9rem;
+  white-space: nowrap;
+}
+.tag {
+  flex: none;
+  padding: 0 5px;
+  border-radius: 4px;
+  background: var(--bg-press);
+  color: var(--text-2);
+  font-size: 0.8rem;
+}
+.excerpt {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-2);
+  font-size: 0.94rem;
+}
+.chat mark {
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--accent) 30%, transparent);
+  color: inherit;
+}
+.chat[data-selected='true'] {
+  background: var(--accent);
+  color: white;
+}
+.chat[data-selected='true'] .itemIcon,
+.chat[data-selected='true'] .when,
+.chat[data-selected='true'] .excerpt {
+  color: rgba(255, 255, 255, 0.85);
+}
+.chat[data-selected='true'] mark {
+  background: rgba(255, 255, 255, 0.28);
+}
+.chat[data-selected='true'] .tag {
+  background: rgba(255, 255, 255, 0.22);
+  color: white;
+}
+.looking {
+  padding: 10px 12px;
+  color: var(--text-3);
+}
+/* Nothing found: your agent can read the chats that come close (Ask). */
+.none {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 28px 22px 22px;
+  color: var(--text-3);
+  text-align: center;
+}
+.none h3 {
+  margin: 4px 0 0;
+  color: var(--text);
+  font-size: 1.05rem;
+  font-weight: 600;
+}
+.none p {
+  margin: 0 0 8px;
+}
+.ask {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 26px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 6px;
+  background: var(--accent);
+  color: white;
+  font: inherit;
+  font-weight: 500;
+}
+.ask kbd {
+  color: rgba(255, 255, 255, 0.85);
+  font-family: var(--font);
+}
+.foot {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  height: 34px;
+  padding: 0 14px;
+  border-top: 0.5px solid var(--hairline);
+  color: var(--text-3);
+  font-size: 0.9rem;
+}
+.foot b {
+  margin-right: 4px;
+  color: var(--text-2);
+  font-weight: 500;
 }

@@ -137,7 +137,7 @@ describe('merge_worktree on a git task started with the main folder’s uncommit
     await ctl.refresh();
     let why = '';
     const gone = ctl.archive(next.id);
-    expect(await ctl.merge(next.id, false, (w) => (why = w))).toBeUndefined();
+    expect(await ctl.merge(next.id, { failed: (w) => (why = w) })).toBeUndefined();
     expect(why).toMatch(/being archived/);
     expect(await gone).toBe(true);
   });
@@ -147,7 +147,7 @@ describe('merge_worktree on a git task started with the main folder’s uncommit
     write(ws.path, 'card.json', '{"status":"both"}\n');
     await mgr.commitAll(ws.id, 'The task’s work');
     const before = sh(root, 'rev-list', '--count', 'HEAD');
-    const [a, b] = await Promise.all([ctl.merge(ws.id), ctl.merge(ws.id, true)]);
+    const [a, b] = await Promise.all([ctl.merge(ws.id), ctl.merge(ws.id, { force: true })]);
     expect(a).toMatchObject({ ok: true });
     expect(b).toMatchObject({ ok: true });
     expect(sh(root, 'show', 'HEAD:card.json')).toBe('{"status":"both"}');

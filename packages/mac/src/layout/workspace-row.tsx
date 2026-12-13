@@ -7,12 +7,14 @@ import { heldIn, rowHolders } from '@beluga/core/threads/holder.js';
 import { Icon, type IconName } from '../components/Icon.js';
 import { ActionsContext, type ActionItem } from '../components/SpecMenu.js';
 import { cx } from '../components/ui.js';
+import { t } from '../i18n/index.js';
 import { useActions } from '../lib/actions.js';
 import { openSheet } from '../lib/sheets.js';
 import { type ReactNode, memo, useEffect, useRef, useState } from 'react';
 import { toast, useApp, useBeluga } from '../lib/beluga.js';
 import { sameDeep } from '../lib/stable.js';
-import { workspaceSignal } from './attention-model.js';
+import { type Signal, workspaceSignal } from './attention-model.js';
+import { secondLine } from './second-line.js';
 import { DotMark, LaterMark, ScheduledMark, SignalMark, nameClass, signalClass } from './signal-marks.js';
 import { chatSchedules } from '@beluga/core/sentinel/model.js';
 import { scheduleMark } from '../chat/schedule-model.js';
@@ -27,7 +29,8 @@ import { makingAs } from '../chat/CopyField.js';
 import { isInstant } from '@beluga/shared/worktree-copy.js';
 import { copyLinkItems } from './worktree-link.js';
 import { outsideLocation } from './outside-model.js';
-import { useChatSelection } from './chat-selection-view.js';
+import { pickable, useChatSelection } from './chat-selection-view.js';
+import { clickHow } from './chat-selection.js';
 import { isAgentWorktree } from '../claude-code/subagents-model.js';
 import { HarnessMark } from '../threads/HarnessMark.js';
 import { useWorkspaceColor } from './row-color-view.js';
@@ -110,18 +113,20 @@ export interface WorkspaceFold {
  * Its threads have no row of their own elsewhere: what they need shows here, and it's the selected row while
  * you're in one, unless that thread's row is open under it.
  * `extras`: what a list of conversations (the categories, Unread) adds to it; it stays this row.
+ * `tall`: in two lines without them, as in Chats.
  */
-export const WorkspaceRow = memo(function WorkspaceRow({ ws, indent, fold, extras }: { ws: Workspace; indent: number; fold?: WorkspaceFold; extras?: RowExtras }) {
+export const WorkspaceRow = memo(function WorkspaceRow({ ws, indent, fold, extras, tall }: { ws: Workspace; indent: number; fold?: WorkspaceFold; extras?: RowExtras; tall?: boolean | undefined }) {
   const actions = useActions();
   const { client } = useBeluga();
   const row = useWorkspaceRowActions(ws);
   // Only what the row shows: another conversation streaming doesn't draw it again (KLD-48).
-  const { selected, threads, st, signal, where, archiving, gap, scheduled } = useApp(
+  const twoLines = Boolean(extras || tall);
+  const { selected, threads, st, signal, line, where, archiving, gap, scheduled } = useApp(
     (state) => ({
       selected: state.view.kind === 'workspace' && (state.view.id === ws.id || (rowHolders(state).get(state.view.id) === ws.id && !(fold?.open && fold.shows?.includes(state.view.id)))),
       threads: heldIn(state, ws.id).filter((id) => findWorkspace(state.projects, id)?.thread).length,
       st: stateOf(state, ws, 0),
-      signal: workspaceSignal(state, ws),
+      ...signalAndLine(state, ws, twoLines),
       // Made outside Beluga: where it is, quietly after its name (the full path in the tooltip).
       where: outsideLocation(state, ws),
       // Being archived: how far along (it leaves the sidebar when done).
@@ -139,6 +144,8 @@ export const WorkspaceRow = memo(function WorkspaceRow({ ws, indent, fold, extra
   const icon: IconName = ws.kind === 'chat' && !ws.turn ? 'chat' : ws.kind === 'main' ? 'folder' : 'branch';
   const mark = <HarnessMark ws={ws} />;
   const kindIcon = <SharedIcon icon={icon} people={shared} />;
+  // Nothing said yet: how it stands ("New chat", "Up to date").
+  const second = twoLines ? { where: extras?.where, line: line || t(st.label) } : undefined;
   // Being made: its page opens here (the core has nothing to open yet), with nothing to do on it until it's there.
   if (ws.pending) {
     return (
@@ -151,6 +158,7 @@ export const WorkspaceRow = memo(function WorkspaceRow({ ws, indent, fold, extra
         aria-busy
         icon={<Icon name={icon} size={14} />}
         label={ws.name}
+        second={twoLines ? { where: extras?.where, line: t('Being made') } : undefined}
         detail={ws.forkedFrom ? `${ws.name}: forking ${findWorkspace(client.store.getState().projects, ws.forkedFrom)?.name ?? 'its parent'}…` : isInstant(makingAs(ws)) ? `${ws.name}: copying the main folder instantly, from ${ws.base ?? 'the latest origin'}…` : makingAs(ws) === 'lean' ? `${ws.name}: making a code-only worktree from ${ws.base ?? 'the latest origin'}…` : `${ws.name}: making the worktree from ${ws.base ?? 'the latest origin'}…`}
         onClick={() => client.store.dispatch({ type: 'view', view: { kind: 'workspace', id: ws.id, tab: 'chat' } })}
         trailing={
@@ -212,6 +220,7 @@ export const WorkspaceRow = memo(function WorkspaceRow({ ws, indent, fold, extra
             {where ? <span className={o.where}>{where.folder}</span> : null}
           </>,
         )}
+        second={second}
         detail={`${extras ? `${extras.where} › ` : ''}${archiving ? `${ws.name}: ${ARCHIVING[archiving]}` : `${ws.name}: ${signal.tip || st.label}${fold ? ` · ${fold.summary}` : ''}${threads ? ` · ${threads} thread${threads === 1 ? '' : 's'}` : ''}${where ? `\n${where.path}` : ''}`}`}
         onClick={(event) => {
           if (row.pick(event)) return;
@@ -256,6 +265,12 @@ export const WorkspaceRow = memo(function WorkspaceRow({ ws, indent, fold, extra
   );
 });
 
+/** What it waits on, and (in a row of two lines) what was last said or done there. */
+function signalAndLine(state: AppState, ws: Workspace, twoLines: boolean): { readonly signal: Signal; readonly line: string } {
+  const signal = workspaceSignal(state, ws);
+  return { signal, line: twoLines ? secondLine(state, `ws:${ws.id}`, signal.need) : '' };
+}
+
 /** A row's kind icon, with a small green dot at its corner when it's shared with someone (who, on hover). */
 function SharedIcon({ icon, people }: { readonly icon: IconName; readonly people: readonly SharedWithPerson[] }) {
   if (!people.length) return <Icon name={icon} size={14} />;
@@ -268,20 +283,20 @@ function SharedIcon({ icon, people }: { readonly icon: IconName; readonly people
   );
 }
 
-/** What a workspace's row does wherever the sidebar draws it (a project's list, the categories): the same menu, Rename…, Regenerate title and shift-click picking. */
+/** What a workspace's row does wherever the sidebar draws it (a project's list, the categories): the same menu, Rename…, Regenerate title and Shift/Cmd+click picking. */
 export interface WorkspaceRowActions {
-  /** One of the chats picked with shift-click. */
+  /** One of the chats and worktrees picked with Shift+click or Cmd+click. */
   readonly inSelection: boolean;
-  /** For its Row: what the shift-click picking finds it by, and whether it's picked. */
+  /** For its Row: what the picking finds it by, and whether it's picked. */
   readonly props: { readonly 'data-chat-id'?: string; readonly 'data-chat-selected'?: true; readonly 'aria-pressed'?: boolean };
   /** For its Row, picked: drawn with the others picked next to it as one box. */
   readonly className: string | undefined;
-  /** Its right-click menu: the picked chats' when it's one of them. */
+  /** Its right-click menu: the picked rows' shared actions when it's one of them. */
   readonly items: () => readonly ActionItem[];
   /** Its name, or the field that edits it while you rename it. */
   readonly label: (name: ReactNode) => ReactNode;
-  /** A click on its row: true when shift-click picking took it, so it doesn't open. */
-  readonly pick: (event: { readonly shiftKey: boolean; preventDefault: () => void }) => boolean;
+  /** A click on its row: true when Shift+click or Cmd+click picked it, so it doesn't open. */
+  readonly pick: (event: { readonly shiftKey: boolean; readonly metaKey?: boolean; readonly ctrlKey?: boolean; preventDefault: () => void }) => boolean;
   /** The colour you gave it, or its project (unset: plain). */
   readonly color: RowColor | undefined;
 }
@@ -297,8 +312,8 @@ export function useWorkspaceRowActions(ws: Workspace | undefined): WorkspaceRowA
   const selection = useChatSelection();
   const color = useWorkspaceColor(ws);
   if (!ws) return undefined;
-  const chat = ws.kind === 'chat';
-  const inSelection = chat && Boolean(selection?.ids.includes(ws.id));
+  const canPick = pickable(ws);
+  const inSelection = canPick && Boolean(selection?.ids.includes(ws.id));
   const regenerateTitle = async (): Promise<void> => {
     if (regenerating) return;
     setRegenerating(true);
@@ -314,7 +329,7 @@ export function useWorkspaceRowActions(ws: Workspace | undefined): WorkspaceRowA
   return {
     inSelection,
     color: color.color,
-    props: chat ? { 'data-chat-id': ws.id, ...(inSelection ? { 'data-chat-selected': true as const } : {}), 'aria-pressed': inSelection } : {},
+    props: canPick ? { 'data-chat-id': ws.id, ...(inSelection ? { 'data-chat-selected': true as const } : {}), 'aria-pressed': inSelection } : {},
     className: inSelection ? s.chatSelected : undefined,
     items: () => (inSelection && selection ? selection.items() : workspaceItems(client.store.getState(), ws, actions.run, client, () => setRenaming(true), { run: () => void regenerateTitle(), pending: regenerating }, color.item)),
     label: (name) =>
@@ -331,7 +346,7 @@ export function useWorkspaceRowActions(ws: Workspace | undefined): WorkspaceRowA
         name
       ),
     pick: (event) => {
-      if (!chat || !selection?.click(ws.id, event.shiftKey)) return false;
+      if (!canPick || !selection?.click(ws.id, clickHow(event))) return false;
       event.preventDefault();
       return true;
     },

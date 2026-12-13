@@ -8,6 +8,7 @@ import { IMAGE_REF, refOf } from "./image-refs.js";
 import {
   type MentionPiece,
   type MentionWorld,
+  markTime,
   splitMentions,
 } from "./mentions.js";
 import m from "./mention.module.css";
@@ -155,7 +156,7 @@ function chipSpans(pieces: readonly MentionPiece[]): { all: ChipSpan[]; whole: C
  *
  * An image's reference is drawn as a chip (an icon and the end of its file name) over the room
  * its words take, and so is a pasted worktree link (its branch icon and name): while there is one, the words show from here and the box's own go see-through
- * (its caret and selection stay). The words under a chip are one piece: the caret steps over them
+ * (its caret and selection stay). So are the words that say when a schedule sends, in blue. The words under a chip are one piece: the caret steps over them
  * and Backspace takes them whole (use-chip-caret.ts).
  */
 /** A box with no mentions to mark (only its images). */
@@ -175,6 +176,7 @@ export function MentionHighlighter({
   keys = NO_KEYS,
   entering = NO_KEYS,
   commands = NO_KEYS,
+  time,
 }: {
   text: string;
   world?: MentionWorld;
@@ -186,23 +188,29 @@ export function MentionHighlighter({
   entering?: readonly string[];
   /** Commands and skills the / list offers here: one picked at the start shows as a chip (BLG-1187). */
   commands?: readonly string[];
+  /** The time words at the start that are when a schedule sends (schedule-mode.tsx): a blue chip with a clock. */
+  time?: { readonly start: number; readonly end: number; readonly pop?: number } | undefined;
 }) {
   const layer = useRef<HTMLDivElement>(null);
   const { client } = useBeluga();
   const known = useApp((st) => (text.includes("worktree:") || text.includes("\u2007") ? worktreeNames(st.projects) : "[]"));
   // Chats' titles too: a short mention whose chat was renamed or removed is found again (or not).
   const chatTitles = useApp((st) => (text.includes("[@\u2007") ? st.projects : undefined));
+  const { start, end } = time ?? {};
   const pieces = useMemo(() => {
     const names = new Map(JSON.parse(known) as [string, string][]);
     const refOf = chatTitles ? chatRefOf(client.store.getState()) : undefined;
     const keyNames = new Set(keys);
-    return withCommand(splitMentions(text, world), new Set(commands))
+    const drawn = withCommand(splitMentions(text, world), new Set(commands))
       .flatMap((p) => withKeys(p, keyNames))
       .flatMap((p) => withChats(p, refOf))
       .flatMap(withImages)
       .flatMap((p) => withWorktrees(p, names));
-  }, [text, world, known, chatTitles, client, keys, commands]);
-  const chips = pieces.some(isChip);
+    return start === undefined || end === undefined ? drawn : markTime(drawn, { start, end });
+    // Its pop too: a chip grown in again is a new layout, for the chips to fit again.
+  }, [text, world, known, chatTitles, client, keys, commands, start, end, time?.pop]);
+  // A chip covers its words and a time is in its own colour: the words are drawn here, not by the box.
+  const inked = pieces.some((p) => isChip(p) || ("ref" in p && p.ref.kind === "time"));
   const spans = useMemo(() => chipSpans(pieces), [pieces]);
   useChipCaret(input, text, spans.all, spans.whole);
   useKeyChipFit(layer, pieces);
@@ -210,9 +218,9 @@ export function MentionHighlighter({
   useEffect(() => {
     const el = input.current;
     if (!el) return;
-    el.classList.toggle(m.inkBehind!, chips);
+    el.classList.toggle(m.inkBehind!, inked);
     return () => el.classList.remove(m.inkBehind!);
-  }, [input, chips]);
+  }, [input, inked]);
   useEffect(() => {
     const el = input.current;
     if (!el) return;
@@ -230,7 +238,7 @@ export function MentionHighlighter({
       className={`${className} ${m.highlighter}`}
       aria-hidden="true"
       data-testid="mention-highlighter"
-      data-ink={chips || undefined}
+      data-ink={inked || undefined}
     >
       {pieces.map((p, i) =>
         "ref" in p && p.ref.kind === "key" ? (
@@ -252,6 +260,15 @@ export function MentionHighlighter({
           <mark key={i} className={m.imageChip} data-mention={p.raw} data-kind={p.ref.kind}>
             <span className={m.chipRoom}>{p.raw}</span>
             <ImageChip className={isBare(p) ? `${m.chipFace} ${m.chipHug}` : p.ref.kind === "image" ? m.chipFace : `${m.chipFace} ${m.chipSnug}`} label={p.ref.label} icon={p.ref.kind === "worktree" ? "branch" : p.ref.kind === "chat" ? "chat" : "image"} />
+          </mark>
+        ) : "ref" in p && p.ref.kind === "time" && time ? (
+          // The time it sends at: a chip with a clock over the room its words take (the words stay editable under it).
+          <mark key={`t${time.pop ?? 0}`} className={m.imageChip} data-kind="time" data-time="set" data-mention={p.raw}>
+            <span className={m.chipRoom}>{p.raw}</span>
+            <span className={`${m.chipFace} ${m.timeChip}`} data-time-chip={p.raw} data-enter={time.pop ? true : undefined}>
+              <Icon name="clock" size={10} />
+              <span className={m.timeChipName}>{p.raw}</span>
+            </span>
           </mark>
         ) : "ref" in p ? (
           <mark

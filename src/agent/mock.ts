@@ -1,4 +1,4 @@
-import type { AgentBackend, AgentRunInput, FollowUp, RoomBridge, ThreadTools } from './types.js';
+import type { AgentBackend, AgentRunInput, FollowUp, MacTools, RoomBridge, ThreadTools } from './types.js';
 import type { McpServerRow } from '../shared/mcp.js';
 import { demoAnswerFromPrompt } from '../core/chat/demo-answers.js';
 import { cleanPlanTitle, slugify } from './namer.js';
@@ -153,6 +153,40 @@ const SCRIPTS: readonly Script[] = [
     match: /\bbadges?\b/i,
     steps: ['Read src/components/Badges.tsx'],
     answer: ['Badges.tsx has two small pieces, a Badge and a Stat:', '', '```beluga-preview', 'src/components/Badges.tsx', '```'].join('\n'),
+  },
+  {
+    // From a plain chat (one that works in worktrees through threads): a preview of a worktree's component, named.
+    match: /\bhero from (the|a) chat\b/i,
+    steps: ['Read src/components/Hero.tsx'],
+    answer: ['The hero in the new-hero worktree, live:', '', '```beluga-preview', 'src/components/Hero.tsx', 'in: new-hero', 'props: {"title": "Build together", "subtitle": "You, your friends, and everyone’s Claude.", "cta": "Start free"}', '```'].join('\n'),
+  },
+  {
+    // A scene: the component in use, written in the block (its state, two tones side by side).
+    match: /\bscene\b|hero in use/i,
+    steps: ['Read src/components/Hero.tsx'],
+    answer: [
+      'Here is the hero in use: the button counts sign-ups, and both tones sit side by side.',
+      '',
+      '```beluga-preview',
+      'src/components/Hero.tsx',
+      'note: Click Start free to count',
+      'scene:',
+      // Split so the core's no-React check (tests/boundaries.test.ts) reads it as the text it is.
+      "import { useState } from " + "'react';",
+      "import Hero from './Hero';",
+      '',
+      'export default function Scene() {',
+      '  const [count, setCount] = useState(0);',
+      "  const people = [{ name: 'Mia Chen', avatarUrl: 'picture/0-MC.svg' }, { name: 'Leo Park', avatarUrl: 'picture/1-LP.svg' }];",
+      '  return (',
+      "    <div style={{ display: 'grid', gap: 16 }}>",
+      '      <Hero title={`Started ${count} times`} subtitle="Click the button." cta="Start free" tone="mint" people={people} signups={[3, 5, 8, count]} onStart={() => setCount((n) => n + 1)} />',
+      '      <Hero title="Build together" subtitle="The peach tone." cta="Join" tone="peach" people={people} signups={[2, 4, 6]} onStart={() => undefined} />',
+      '    </div>',
+      '  );',
+      '}',
+      '```',
+    ].join('\n'),
   },
   {
     // A component drawn live in the answer (Settings › Experimental › Live previews).
@@ -596,6 +630,42 @@ async function mockReadChat(input: AgentRunInput, tools: NonNullable<AgentRunInp
   }
 }
 
+/** Words a search does better without. */
+const ASK_STOP = new Set(['how', 'did', 'do', 'does', 'we', 'i', 'you', 'the', 'a', 'an', 'what', 'when', 'why', 'where', 'who', 'was', 'were', 'is', 'are', 'it', 'of', 'to', 'in', 'on', 'for', 'our', 'my']);
+const dataOf = <T>(block: string): T => JSON.parse(block.slice(block.indexOf('{'), block.lastIndexOf('}') + 1)) as T;
+type AskHit = { ref: string; title?: string; excerpts: Array<{ after?: string; text: string }> };
+
+/**
+ * The demo's agent in an Ask chat: it searches with the question's key words (fewer words when that
+ * finds nothing), reads each of the two best chats from the hit on, and answers with what their
+ * agents said, each line with its chat's chip. Nothing found: it says so, and what it searched for.
+ */
+async function mockAskChats(input: AgentRunInput, tools: NonNullable<AgentRunInput['chatTools']>, pace: number): Promise<string> {
+  const words = input.prompt.toLowerCase().replace(/[^\p{L}\p{N}\s-]/gu, ' ').split(/\s+/).filter((w) => w && !ASK_STOP.has(w));
+  const tries = [words.join(' '), words.slice(-1).join(' ')].filter((q, i, all) => q && all.indexOf(q) === i);
+  let hits: AskHit[] = [];
+  for (const query of tries) {
+    await sleep(300 * pace, input.signal);
+    const found = await tools.search(query, { limit: 5 });
+    input.onEvent('tool', `search_chats ${query}${MORE}${JSON.stringify({ $tool: 'mcp__beluga_chats__search_chats', $output: found, query, limit: 5 })}`);
+    hits = dataOf<{ chats: AskHit[] }>(found).chats;
+    if (hits.length) break;
+  }
+  if (!hits.length) return `I found nothing about that in your chats. I searched for: ${tries.map((q) => `“${q}”`).join(', ') || 'nothing (the question had no key words)'}.`;
+  const lines: string[] = [];
+  for (const hit of hits.slice(0, 2)) {
+    await sleep(300 * pace, input.signal);
+    const at = hit.excerpts[0]?.after;
+    const read = await tools.read(hit.ref, { ...(at ? { after: at } : {}), limit: 4 });
+    input.onEvent('tool', `read_chat ${hit.title ?? hit.ref}${MORE}${JSON.stringify({ $tool: 'mcp__beluga_chats__read_chat', $output: read, ref: hit.ref, ...(at ? { after: at } : {}), limit: 4 })}`);
+    const page = dataOf<{ items: Array<{ provenance: string; text: string }> }>(read);
+    const said = page.items.find((i) => i.provenance === 'agent')?.text ?? hit.excerpts[0]?.text ?? '';
+    const first = said.split(/(?<=\.)\s/).slice(0, 2).join(' ');
+    lines.push(`- **${hit.title ?? 'A chat'}**: ${first} \`chat:${hit.ref}\``);
+  }
+  return [`I found ${lines.length === 1 ? 'one chat' : `${lines.length} chats`} about it:`, '', ...lines].join('\n');
+}
+
 /** Works until it's stopped: holds a chat busy for as long as a test needs (e2e/chat-send.spec.ts). */
 const HOLD_CHAT = /^hold this chat$/i;
 const CHAT_SEND = /^send to (\S+): (.+)$/m;
@@ -618,6 +688,21 @@ async function mockSendChat(input: AgentRunInput, tools: NonNullable<AgentRunInp
   } catch (err) {
     return `I could not send that message (${err instanceof Error ? err.message : String(err)}).`;
   }
+}
+
+/** Asks to settle its chat, then gives its final answer: the order real agents work in. */
+const SETTLE_CHAT = /\bsettle this chat\b/i;
+
+async function mockSettleChat(input: AgentRunInput, tools: NonNullable<AgentRunInput['chatTools']>, pace: number): Promise<string> {
+  await sleep(600 * pace, input.signal);
+  input.onEvent('tool', 'settle_chat');
+  try {
+    tools.settle();
+  } catch (err) {
+    return `I can't settle this chat: ${err instanceof Error ? err.message : String(err)}`;
+  }
+  await sleep(3_000 * pace, input.signal);
+  return 'All done. This chat settles now that my turn ends.';
 }
 
 async function mockMeasure(input: AgentRunInput, tools: NonNullable<AgentRunInput['dashboardTools']>, pace: number): Promise<string> {
@@ -903,6 +988,23 @@ async function mockStartThreads(input: AgentRunInput, tools: ThreadTools, list: 
   return answers.join('\n');
 }
 
+/** What the demo's agent answers with this computer's tools. */
+const MAC_ASK = /\b(screenshot|what('s| is) running|list (my )?work)\b/i;
+
+async function mockMacAsk(input: AgentRunInput, mac: MacTools, pace: number): Promise<string> {
+  await sleep(500 * pace, input.signal);
+  if (/screenshot/i.test(input.prompt)) {
+    input.onEvent('tool', 'mcp__beluga_mac__screenshot');
+    const shot = await mac.screenshot();
+    await sleep(500 * pace, input.signal);
+    return `Here is your screen. ${shot.text.split(':')[0]}.`;
+  }
+  input.onEvent('tool', 'mcp__beluga_mac__list_work');
+  const work = mac.listWork();
+  await sleep(500 * pace, input.signal);
+  return `Here is what's on this computer:\n\n${work.split('\n').slice(0, 12).join('\n')}`;
+}
+
 export function createMockBackend(bridge: RoomBridge, pace = 1): AgentBackend {
   const context = new MockContext();
   let mcp = DEMO_MCP;
@@ -991,6 +1093,8 @@ export function createMockBackend(bridge: RoomBridge, pace = 1): AgentBackend {
     if (/^\/compact/.test(input.prompt.trim())) return context.compact(input, (ms) => sleep(ms * pace, input.signal));
     // Claude Code's sign-in ran out mid-run (BLG-589): the failed card offers Sign In's choices.
     if (/^sign-in expired$/i.test(input.prompt.trim())) throw new RunFailedError(classifyRun({ result: 'Failed to authenticate: Auth session expired and could not be refreshed', apiError: 'authentication_failed' }));
+    // The connection to Anthropic dropped (BLG-1273): told in several chats, the card offers Continue All.
+    if (/^connection lost$/i.test(input.prompt.trim())) throw new RunFailedError(classifyRun({ error: 'Claude Code process exited with code 1', stderr: ['API Error: Connection error.', 'TypeError: fetch failed', 'cause: ECONNRESET'] }));
     // Your plan's usage limit (BLG-757): the card says when Beluga continues it, two hours from now. Also a child thread's task (its last line).
     if (/(^|\n)usage limit$/i.test(input.prompt.trim())) throw new RunFailedError({ kind: 'usage_limit', resetsAt: Date.now() + 2 * 60 * 60_000, detail: 'You’ve hit your limit' });
     // Updating main (the one thing a main-folder run may change): what real Claude would report.
@@ -1007,6 +1111,8 @@ export function createMockBackend(bridge: RoomBridge, pace = 1): AgentBackend {
     if (input.planTools?.open && OPENS_PLAN.test(input.prompt) && !/^You opened a new plan/.test(input.prompt)) return mockOpenPlan(input, input.planTools, pace);
     // A plan's conversation: Claude writes, revises and checks the plan with its tools. A chat that can only open one talks as usual.
     if (input.planTools && !input.planTools.only?.includes('plan_open') && !/^\/compact/.test(input.prompt.trim())) return mockPlanning(input, input.planTools, pace);
+    // An Ask chat (BLG-63): it searches your chats, reads around the hits and answers with their chips.
+    if (input.askChats && input.chatTools) return mockAskChats(input, input.chatTools, pace);
     // A message that names another chat (see explainChatMentions): it reads that chat, as real Claude may.
     if (input.chatTools && CHAT_NOTE.test(input.prompt)) return mockReadChat(input, input.chatTools, pace);
     if (HOLD_CHAT.test(input.prompt.trim())) {
@@ -1014,6 +1120,7 @@ export function createMockBackend(bridge: RoomBridge, pace = 1): AgentBackend {
       await sleep(3_600_000, input.signal);
     }
     if (input.chatTools && CHAT_SEND.test(input.prompt)) return mockSendChat(input, input.chatTools, pace);
+    if (input.chatTools && SETTLE_CHAT.test(input.prompt)) return mockSettleChat(input, input.chatTools, pace);
     // The demo's agent as a parent: "start threads: Login tests=codex:finish; Docs=claude@landing-page:keep working".
     const kids = /^start threads: (.+)$/im.exec(input.prompt);
     if (kids && input.threadTools) return mockStartThreads(input, input.threadTools, kids[1]!, pace);
@@ -1031,6 +1138,8 @@ export function createMockBackend(bridge: RoomBridge, pace = 1): AgentBackend {
     if (input.threadTools && /\bkeep working$/i.test(input.prompt.trim())) await sleep(3_600_000, input.signal);
     // Plan mode, and questions back to you, work in the demo too.
     if (input.plan) return mockPlan(input, pace);
+    // This computer's tools (Your Mac, and a chat with no project with `yourMacInChats` on): a screenshot, what runs.
+    if (input.macTools && MAC_ASK.test(input.prompt)) return mockMacAsk(input, input.macTools, pace);
     // A friend's Claude answered after this conversation's turn ended: carry on with it.
     if (/^\[(?:beluga|klaud)\] /.test(input.prompt)) {
       await sleep(500 * pace, input.signal);

@@ -219,7 +219,7 @@ export function App() {
   // Speaking instead of typing: the talk shortcut, ↩ and esc while listening (Settings › Voice).
   useDictationSetup(client);
   useRememberProject();
-  useRememberPlanPlace();
+  useRememberPlanPlace(client);
   useSettingsWindow();
   // The views fetched early, and any that don't load noted in the black box (#370).
   useChunkCare();

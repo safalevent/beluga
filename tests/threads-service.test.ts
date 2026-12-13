@@ -37,6 +37,7 @@ function setup(over: Partial<ThreadServiceDeps> = {}) {
   const chats = new Map<string, Workspace>();
   let n = 0;
   const made: string[] = [];
+  const titledFrom: string[] = [];
   const asks: Array<{ prompt: string; channel: string; id: string; urgent: boolean; shown: string }> = [];
   const stops: string[] = [];
   const add = (id: string, fields: Partial<Workspace> = {}): Workspace => {
@@ -58,6 +59,7 @@ function setup(over: Partial<ThreadServiceDeps> = {}) {
     },
     newChat: async (projectId, title, o) => {
       made.push(`chat:${projectId}:${o.dir ?? ''}`);
+      if (o.titleFrom) titledFrom.push(o.titleFrom);
       return add(`t${++n}`, { name: title, kind: 'chat', path: o.dir ?? PROJECT.root, thread: o.thread, askOnly: true });
     },
     followPick: (id, parent) => {
@@ -79,7 +81,7 @@ function setup(over: Partial<ThreadServiceDeps> = {}) {
   const finish = (channel: string, requestId: string, event: 'done' | 'error' = 'done', text = 'All green.') => store.dispatch({ type: 'agent_event', owner: ME, requestId, requester: ME, event, text, ts: Date.now(), channel });
   const event = (channel: string, requestId: string, kind: 'started' | 'queued' | 'awaiting_approval') => store.dispatch({ type: 'agent_event', owner: ME, requestId, requester: ME, event: kind, text: '', ts: Date.now(), channel });
   const tools = (channel = 'ws:root') => service.forRun(channel)!;
-  return { store, service, chats, made, asks, stops, tools, add, finish, event };
+  return { store, service, chats, made, titledFrom, asks, stops, tools, add, finish, event };
 }
 
 const idOf = (answer: string): string => /thread "([^"]+)"/.exec(answer)![1]!;
@@ -124,6 +126,9 @@ describe('thread_start', () => {
     const id = idOf(await t.tools().start({ task: 'Read the code', where: 'read' }));
     expect(t.made).toEqual(['chat:p1:/code/app/root']);
     expect(t.chats.get(id)!.thread!.readOnly).toBe(true);
+    // Titled from its task, unless the agent gave it a title.
+    await t.tools().start({ task: 'Read the tests', title: 'Test reader', where: 'read' });
+    expect(t.titledFrom).toEqual(['Read the code']);
   });
 
   it('BLG-221: a read-only thread cannot start a worktree thread, and where=read still works', async () => {

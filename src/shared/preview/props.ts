@@ -1,3 +1,4 @@
+import { schemaAt, zodShapeAt } from './zod.js';
 import { Lexer, type Token } from './lexer.js';
 import type { ComponentInfo, Field, Shape } from './shape.js';
 
@@ -11,9 +12,15 @@ import type { ComponentInfo, Field, Shape } from './shape.js';
  */
 
 const UNKNOWN: Shape = { kind: 'unknown' };
+/** Zod's names for the type a schema gives (z.infer, z.input, z.output, z.TypeOf). */
+const ZOD_TYPES = new Set(['infer', 'input', 'output', 'TypeOf']);
+/** Node types that must be an element (a trigger to clone, an icon), never text. */
+const ELEMENT_TYPES = new Set(['ReactElement', 'Element', 'JSXElement', 'ReactPortal']);
 const NODE_TYPES = new Set(['ReactNode', 'ReactElement', 'ReactChild', 'ReactChildren', 'ReactFragment', 'ReactPortal', 'Element', 'JSXElement']);
-const ARRAY_TYPES = new Set(['Array', 'ReadonlyArray', 'Set', 'ReadonlySet', 'Iterable']);
-const RECORD_TYPES = new Set(['Record', 'Map', 'ReadonlyMap']);
+const ARRAY_TYPES = new Set(['Array', 'ReadonlyArray', 'Iterable']);
+/** Kept by name: their samples are a real (empty) Set or Map in the preview (samples.ts). */
+const COLLECTION_TYPES = new Set(['Set', 'ReadonlySet', 'Map', 'ReadonlyMap', 'WeakMap']);
+const RECORD_TYPES = new Set(['Record']);
 const SAME_TYPES = new Set(['Readonly', 'NonNullable', 'Awaited', 'Promise', 'DeepReadonly']);
 const FUNCTION_TYPE = /(Handler|Callback|Listener|Function|Dispatch|Fn|Action)$/;
 const COMPONENT_TYPES = /^(FC|FunctionComponent|VFC|VoidFunctionComponent|ComponentType|NamedExoticComponent|MemoExoticComponent)$/;
@@ -110,7 +117,7 @@ const plainDoc = (doc: string | undefined): string | undefined => doc?.split(/\n
 export type SourceLoader = (spec: string) => { readonly src: string; readonly load: SourceLoader } | undefined;
 
 /** How many files a type is followed through. */
-const MAX_FILES = 4;
+const MAX_FILES = 8;
 
 interface Imported {
   /** Where from ('./types', '@/lib/user'). */
@@ -172,6 +179,30 @@ class TypeReader {
       }
     }
     return { kind: 'unknown', name };
+  }
+
+  /** A Zod schema of this file (or one it imports), read as the shape of what it gives. */
+  schema(name: string, depth: number): Shape {
+    const key = `schema\0${name}`;
+    if (depth > MAX_DEPTH || this.resolving.has(key)) return { kind: 'unknown', name };
+    const kept = this.cache.get(key);
+    if (kept) return kept;
+    this.resolving.add(key);
+    try {
+      const at = schemaAt(this.src, name);
+      let shape: Shape | undefined = at === undefined ? undefined : zodShapeAt(this.src, at, (other) => this.schema(other, depth + 1));
+      if (!shape && this.load && this.files < MAX_FILES) {
+        this.imports ??= importsOf(this.src);
+        const imported = this.imports.names.get(name);
+        const other = imported && this.load(imported.from);
+        if (imported && other) shape = readerOf(other, this.files + 1).schema(imported.name, depth + 1);
+      }
+      const out = shape ?? { kind: 'unknown', name };
+      this.cache.set(key, out);
+      return out;
+    } finally {
+      this.resolving.delete(key);
+    }
   }
 
   /** The type that starts at `at`. */
@@ -242,6 +273,12 @@ class TypeReader {
         if (t.text === '[') depthNow++;
         else if (t.text === ']') depthNow--;
       }
+      // (typeof STATUSES)[number], STATUSES a const array of this file: one of its values.
+      if (shape.kind === 'unknown' && shape.name?.startsWith('typeof ') && key.text === 'number') {
+        const values = arrayValuesOf(this.src, shape.name.slice(7));
+        shape = values.length ? union(values.map((v) => ({ kind: 'literal', value: v }))) : UNKNOWN;
+        continue;
+      }
       const field = shape.kind === 'object' && key.kind === 'string' ? shape.fields.find((f) => f.name === key.text) : undefined;
       shape = field?.shape ?? UNKNOWN;
     }
@@ -294,10 +331,18 @@ class TypeReader {
         if (lx.peek().text === '<') lx.skipGroup();
         return { kind: 'unknown', name: `typeof ${name}` };
       }
-      case 'keyof':
+      case 'keyof': {
         lx.next();
-        this.postfix(lx, depth);
+        const of = this.postfix(lx, depth);
+        // keyof typeof STATUS (a const object of this file): its keys, so STATUS[status] finds one.
+        if (of.kind === 'unknown' && of.name?.startsWith('typeof ')) {
+          const keys = objectKeysOf(this.src, of.name.slice(7));
+          if (keys.length) return union(keys.map((k) => ({ kind: 'literal', value: k })));
+        }
+        // keyof Props: its fields' names.
+        if (of.kind === 'object' && of.fields.length) return union(of.fields.map((f) => ({ kind: 'literal', value: f.name })));
         return { kind: 'string' };
+      }
       case 'readonly':
         lx.next();
         return this.postfix(lx, depth);
@@ -350,7 +395,8 @@ class TypeReader {
     if (last === 'number' || last === 'Number' || last === 'bigint' || last === 'BigInt') return { kind: 'number' };
     if (last === 'boolean' || last === 'Boolean') return { kind: 'boolean' };
     if (last === 'Date') return { kind: 'date' };
-    if (NODE_TYPES.has(last)) return { kind: 'node' };
+    if (NODE_TYPES.has(last)) return ELEMENT_TYPES.has(last) ? { kind: 'node', element: true } : { kind: 'node' };
+    if (COLLECTION_TYPES.has(last)) return { kind: 'unknown', name: last };
     if (ARRAY_TYPES.has(last)) return { kind: 'array', of: first ?? UNKNOWN };
     if (RECORD_TYPES.has(last)) {
       const keys = literalKeys(first);
@@ -375,6 +421,8 @@ class TypeReader {
     if (last === 'PropsWithChildren') return mergeObjects([first ?? { kind: 'object', fields: [] }, { kind: 'object', fields: [{ name: 'children', optional: true, shape: { kind: 'node' } }] }]);
     if (last === 'VariantProps' && first?.kind === 'unknown' && first.name?.startsWith('typeof ')) return variantsOf(this.src, first.name.slice(7));
     if (last === 'Function' || last === 'VoidFunction' || FUNCTION_TYPE.test(last)) return { kind: 'function' };
+    // A type a Zod schema gives (z.infer<typeof ProjectSchema>): the schema read as a shape (zod.ts).
+    if (ZOD_TYPES.has(last) && first?.kind === 'unknown' && first.name?.startsWith('typeof ')) return this.schema(first.name.slice(7).split('.').pop()!, depth + 1);
     if (this.decls.has(name)) return this.named(name, depth + 1);
     return this.foreign(name, depth) ?? { kind: 'unknown', name };
   }
@@ -454,6 +502,40 @@ class TypeReader {
     lx.eat(']');
     return { kind: 'tuple', of };
   }
+}
+
+/** The values of a const array literal of `src` (`const STATUSES = ['draft', 'live'] as const`). */
+function arrayValuesOf(src: string, name: string): Array<string | number> {
+  const at = schemaAt(src, name);
+  if (at === undefined) return [];
+  const lx = new Lexer(src, at);
+  if (!lx.eat('[')) return [];
+  const values: Array<string | number> = [];
+  while (lx.peek().kind !== 'eof' && lx.peek().text !== ']') {
+    const t = lx.next();
+    if (t.kind === 'string') values.push(t.text);
+    else if (t.kind === 'number') values.push(Number(t.text));
+    else if (t.text !== ',') return [];
+  }
+  return values;
+}
+
+/** The keys of a const object literal of `src` (`const STATUS = { draft: …, live: … }`), in order. */
+function objectKeysOf(src: string, name: string): string[] {
+  const at = schemaAt(src, name);
+  if (at === undefined) return [];
+  const lx = new Lexer(src, at);
+  if (!lx.eat('{')) return [];
+  const keys: string[] = [];
+  while (lx.peek().kind !== 'eof' && lx.peek().text !== '}') {
+    const key = lx.next();
+    if ((key.kind === 'ident' || key.kind === 'string' || key.kind === 'number') && lx.eat(':')) {
+      keys.push(key.text);
+      skipValue(lx);
+    }
+    lx.eat(',');
+  }
+  return keys;
 }
 
 /** One reader per file a loader read (the loader gives the same answer for the same file): each parsed once. */
@@ -761,9 +843,15 @@ export function findComponents(src: string, load?: SourceLoader): ComponentInfo[
 }
 
 /** The component a preview draws: the one asked for, else the default export, else the first. */
-export function pickComponent(components: readonly ComponentInfo[], wanted?: string): ComponentInfo | undefined {
+/**
+ * The component to draw: the one asked for; else the file's default export; else the one named
+ * like the file (`tooltip.tsx` draws Tooltip, not TooltipContent, which needs it around it); else
+ * the first.
+ */
+export function pickComponent(components: readonly ComponentInfo[], wanted?: string, fileName?: string): ComponentInfo | undefined {
   if (wanted) return components.find((c) => c.name === wanted || (wanted === 'default' && c.isDefault));
-  return components[0];
+  const named = fileName?.replace(/\.[^.]+$/, '').replace(/(^|[-_.\s]+)(\w)/g, (_m, _sep, ch: string) => ch.toUpperCase()).toLowerCase();
+  return components.find((c) => c.isDefault) ?? (named ? components.find((c) => c.name.toLowerCase() === named) : undefined) ?? components[0];
 }
 
 /** A file that looks like it holds React components (worth a Preview view in Files). */

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { TRUST_INFO, defaultTrust, reachOf, requesterTrust, trustOf } from '../src/core/trust.js';
+import { TRUST_INFO, defaultTrust, reachOf, requesterTrust, theirTrustIn, trustOf } from '../src/core/trust.js';
 import { People, type PeopleDeps } from '../src/core/people.js';
 import { Store, initialState, reduce, type DomainState, type Policy } from '../src/core/store.js';
 import type { Settings } from '../src/core/settings.js';
@@ -13,6 +13,14 @@ const ANN = 'ann-peer-id';
 const withSelf = (policy: Policy = 'ask'): DomainState => reduce(initialState('r', policy), { type: 'welcome', self: peer(SELF, 'kay') });
 
 describe('trust', () => {
+  it('theirTrustIn reads their card first, then their room grant, else unknown', () => {
+    const card = { trust: 'full' as const };
+    const grant = { level: 'ask' as const };
+    expect(theirTrustIn({ gateway: { cards: { [BOB]: card } }, granted: { [BOB]: grant } }, BOB)).toBe('full');
+    expect(theirTrustIn({ gateway: { cards: {} }, granted: { [BOB]: grant } }, BOB)).toBe('ask');
+    expect(theirTrustIn({ gateway: { cards: {} }, granted: {} }, BOB)).toBeUndefined();
+  });
+
   it('defaultTrust maps policy to a level', () => {
     expect(defaultTrust({ policy: 'deny' })).toBe('blocked');
     expect(defaultTrust({ policy: 'auto' })).toBe('trusted');

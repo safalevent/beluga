@@ -10,7 +10,7 @@ import { openExternal } from '../../lib/system.js';
 import { CodeBlock } from './CodeBlock.js';
 import { Diagram } from './Diagram.js';
 import { MathTex } from './MathTex.js';
-import { MdImage } from './MdImage.js';
+import { MdImage, MdSource } from './MdImage.js';
 import { Outline } from './Outline.js';
 import { ALERT_KINDS, ALERT_TITLES, type AlertKind } from './md-alerts.js';
 import { REHYPE_PLUGINS, REMARK_PLUGINS, TO_HTML } from './md-pipeline.js';
@@ -158,7 +158,19 @@ function makeComponents(ctx: { current: Ctx }): Components {
         {children}
       </a>
     ),
-    img: ({ src, alt, title }) => <MdImage src={typeof src === 'string' ? src : ''} alt={alt ?? ''} {...(title ? { title } : {})} doc={ctx.current.at} />,
+    img: ({ src, alt, title, width, height }) => (
+      <MdImage
+        src={typeof src === 'string' ? src : ''}
+        alt={alt ?? ''}
+        {...(title ? { title } : {})}
+        {...(width !== undefined ? { width } : {})}
+        {...(height !== undefined ? { height } : {})}
+        doc={ctx.current.at}
+      />
+    ),
+    source: ({ srcSet, media, type }) => (
+      <MdSource srcSet={typeof srcSet === 'string' ? srcSet : ''} {...(media ? { media } : {})} {...(type ? { type } : {})} doc={ctx.current.at} />
+    ),
     pre: ({ node }) => {
       const code = node?.children.find((c): c is Element => c.type === 'element' && c.tagName === 'code');
       const text = textOf(code).replace(/\n$/, '');

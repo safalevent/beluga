@@ -43,15 +43,17 @@ export function usePreviewing(path: string): [boolean, (on: boolean) => void] {
   return [previewing, setPreviewing];
 }
 
-export function PreviewToggle({ previewing, onChange }: { previewing: boolean; onChange: (on: boolean) => void }) {
+/** `iconOnly`: a narrow header (the side panel), where the words would be cut to "P…" and "S…". */
+export function PreviewToggle({ previewing, onChange, iconOnly }: { previewing: boolean; onChange: (on: boolean) => void; iconOnly?: boolean }) {
   return (
     <Segmented size="small"
       label="Show as"
+      iconOnly={iconOnly}
       value={previewing ? 'preview' : 'source'}
       onChange={(v) => onChange(v === 'preview')}
       options={[
-        { value: 'preview', label: 'Preview' },
-        { value: 'source', label: 'Source' },
+        { value: 'preview', label: 'Preview', icon: 'eye' },
+        { value: 'source', label: 'Source', icon: 'fileText' },
       ]}
     />
   );
