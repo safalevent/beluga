@@ -211,6 +211,20 @@ const CM_CALL = /(?:^|[\s;&|(`'"\\/])cm(?:\.exe)?['"]?\s+['"]?([^\s'";&|()`]+)/g
  */
 export const runsTaskCm = (command: string, noCheckin = false): boolean =>
   [command, command.replace(/['"]/g, ''), command.replace(/['"\\]/g, '')].some((c) => [...c.matchAll(CM_CALL)].some((m) => !TASK_CM_OK.has(m[1]!.toLowerCase()) || (noCheckin && CM_CHECKIN.has(m[1]!.toLowerCase()))));
+/** What `cm diff` compares and prints as text: changesets, branches, labels and shelves. A file or a revision opens Plastic's diff window. */
+const CM_DIFF_TEXT = /^(cs|changeset|br|branch|lb|label|sh|shelve):/i;
+const CM_DIFF = /(?:^|[\s;&|(`'"\\/])cm(?:\.exe)?['"]?\s+diff\b((?:[^;&|\n)`'"]|"[^"]*"|'[^']*')*)/gi;
+/** A shell word, with its quoted parts kept whole (`--format="{status} {path}"` is one word). */
+const SHELL_WORD = /(?:[^\s"']+|"[^"]*"|'[^']*')+/g;
+/**
+ * True when a shell command runs `cm diff` in a form that opens Plastic's diff window, where the turn
+ * would wait until someone closes it (B2-106): anything but changesets, branches, labels or shelves.
+ */
+export const opensCmWindow = (command: string): boolean =>
+  [...command.matchAll(CM_DIFF)].some((m) => {
+    const what = (m[1]!.match(SHELL_WORD) ?? []).map((word) => word.replace(/['"]/g, '')).filter((word) => !word.startsWith('-'));
+    return !what.length || what.some((word) => !CM_DIFF_TEXT.test(word));
+  });
 /** What sends work to the Plastic server: refused in pending changes mode, where only the owner checks in. */
 const CM_CHECKIN = new Set(['checkin', 'ci']);
 
@@ -671,7 +685,7 @@ const namesOf = (toolName: string, input: Record<string, unknown>): string[] =>
 function decideToolPlain(toolName: string, input: Record<string, unknown>, ctx: PolicyContext, opened: OpenedSecrets | undefined): Decision {
   // Your own Claude's .env: judged as any file there, then it asks you (decideTool).
   const dotenv = ctx.dotenv === true && touchesDotenv(toolName, input, ctx, opened);
-  if (ctx.plasticTask && toolName === 'Bash' && typeof input.command === 'string' && runsTaskCm(input.command, ctx.plasticTask === 'pending')) return 'deny';
+  if (ctx.plasticTask && toolName === 'Bash' && typeof input.command === 'string' && (runsTaskCm(input.command, ctx.plasticTask === 'pending') || opensCmWindow(input.command))) return 'deny';
   if (ctx.askOnly && changesMain(toolName, input, ctx)) return 'deny';
   // Claude Code's own plan, in its plan folder: no project's file, so it never needs anyone's yes (#607).
   if (planFileOf(toolName, input, ctx)) return 'allow';
@@ -818,6 +832,11 @@ export const PLASTIC_PENDING_REASON =
   'Beluga blocked this: this task checks nothing in. Leave your changes as they are in this folder and end your turn: Beluga puts them in the ' +
   'owner’s main folder as pending changes, and the owner checks in. You may run cm status, diff, add, mv, rm, find, cat, log, history and ls.';
 
+/** How a Plastic task's agent sees a file's difference as text (the prompt says the same). */
+export const CM_TEXT_DIFF = '`cm cat <file> | diff - <file>` (what is checked in against the file now), `cm diff cs:<a> cs:<b>` (the files two changesets differ in) and `cm cat <file>#cs:<n>` (the file at a changeset)';
+
+export const PLASTIC_DIFF_REASON = `Beluga blocked this: \`cm diff\` with a file or a revision opens Plastic’s diff window, and nobody is there to close it. As text: ${CM_TEXT_DIFF}.`;
+
 export const PLASTIC_TASK_REASON =
   'Beluga blocked this: in a Plastic task, Beluga switches, updates, undoes, merges and makes branches and changesets itself. ' +
   'You may run cm status, diff, add, mv, rm, find, checkin, cat, log, history and ls. If you need one of the others, stop and say why.';
@@ -863,6 +882,7 @@ export const declinedReason = (toolName: string, input: Record<string, unknown>,
 
 /** The reason to give Claude for a denied tool call. */
 export function denyReason(toolName: string, input: Record<string, unknown>, ctx: PolicyContext): string {
+  if (ctx.plasticTask && toolName === 'Bash' && typeof input.command === 'string' && !runsTaskCm(input.command, ctx.plasticTask === 'pending') && opensCmWindow(input.command)) return PLASTIC_DIFF_REASON;
   if (ctx.plasticTask === 'pending' && toolName === 'Bash' && typeof input.command === 'string' && runsTaskCm(input.command, true)) return PLASTIC_PENDING_REASON;
   if (ctx.plasticTask && toolName === 'Bash' && typeof input.command === 'string' && runsTaskCm(input.command)) return PLASTIC_TASK_REASON;
   if (ctx.askOnly && changesMain(toolName, input, ctx)) return ctx.syncMain ? (ctx.syncMain.native ? PLASTIC_MAIN_REASON : SYNC_MAIN_REASON) : ASK_ONLY_REASON;

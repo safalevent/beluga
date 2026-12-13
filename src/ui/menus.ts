@@ -1,3 +1,4 @@
+import { startsFrom } from '../shared/copy-choice.js';
 import type { AppState } from '../core/store.js';
 import { worktreeOrigin } from '../workspaces/origin.js';
 import { clearMenu, invitePersonMenu, sharedMenu, wsShareMenu } from './collab-menus.js';
@@ -62,7 +63,7 @@ export function projectMenu(state: AppState, id: string): MenuSpec | undefined {
     title: p.name,
     intro: [p.root, group ? `In group: ${group.name}` : 'Not in a group'],
     options: [
-      { id: 'p-worktree', label: 'New worktree', hint: 'from the latest origin' },
+      { id: 'p-worktree', label: 'New worktree', hint: startsFrom(p) },
       { id: 'p-chat', label: 'New chat', hint: "a new one each time, in the project's main folder" },
       ...(p.root ? [{ id: 'p-invite', label: 'Invite someone to this project…', hint: 'a link: they watch, prompt or edit here' }] : []),
       { id: 'p-scripts', label: 'Project Settings…', hint: p.scripts?.setup ? `setup: ${p.scripts.setup.command}` : 'none yet' },

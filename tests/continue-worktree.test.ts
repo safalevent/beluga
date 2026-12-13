@@ -141,7 +141,7 @@ describe('a chat in the main folder', () => {
     expect(all.filter((w) => w.kind === 'chat')).toEqual([]);
     const moved = kay.runs[2]!;
     // In the worktree: may edit, starts on the task, and resumes the very same session there.
-    expect(moved.prompt).toBe('Make the button blue');
+    expect(moved.prompt.startsWith('Make the button blue\n\n<note>')).toBe(true);
     expect(moved.place).toMatchObject({ cwd: worktree.path, autoEdit: true, resume: 'session-1', forkSession: false });
     expect(moved.place?.askOnly).toBeUndefined();
     expect(moved.continueInWorktree).toBeUndefined();
@@ -224,7 +224,7 @@ describe('a chat in the main folder', () => {
     expect(await again).toBe(id);
     expect(id?.name).toBe('named-where');
     await waitFor(() => kay.runs.length === 2, 4000);
-    expect(kay.runs[1]!.prompt).toBe(CONTINUE_PROMPT);
+    expect(kay.runs[1]!.prompt.startsWith(`${CONTINUE_PROMPT}\n\n<note>`)).toBe(true);
     expect(kay.runs[1]!.place?.cwd).toBe(id!.path);
   });
 
@@ -240,7 +240,8 @@ describe('a chat in the main folder', () => {
     const ws = await kay.session.workspaces!.continueInWorktree(chat.id, async () => 'blue-login', { task: 'Make the login button blue' });
     await waitFor(() => kay.runs.length === 2, 4000);
     // Claude still starts on it, there…
-    expect(kay.runs[1]!.prompt).toBe('Make the login button blue');
+    // …with the worktree's own rules after it: the conversation began under the main folder's (questions only, never commit).
+    expect(kay.runs[1]!.prompt).toMatch(/^Make the login button blue\n\n<note>\n[\s\S]*not in the main folder[\s\S]*commit[\s\S]*<\/note>$/);
     expect(kay.runs[1]!.place?.cwd).toBe(ws!.path);
     await waitFor(() => said(kay.state, `ws:${ws!.id}`).filter((t) => t === 'Answered.').length === 2, 4000);
     // …but the conversation shows your message once (the one carried over).

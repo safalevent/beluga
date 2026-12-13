@@ -3,9 +3,10 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { FORK_UNREADABLE, unpackFork } from '../src/core/friend-share/fork.js';
-import { type CmRunner, cmRunner, dropReviewWorkspace, reviewIdOf } from '../src/workspaces/plastic.js';
-import { PENDING_CONFLICTS, PREVIEW_FILES, branchHead, checkinMainPaths, checkinTask, createTask, mapLimit, mergeTask, pendingFiles, rewindTask, taskFileDiff, taskMergePreview, weighArt } from '../src/workspaces/plastic-tasks.js';
+import { type CmRunner, cmRunner, dropReviewWorkspace, reviewIdOf, utf8ConsoleLine, inRealFolder } from '../src/workspaces/plastic.js';
+import { PENDING_CONFLICTS, PREVIEW_FILES, branchHead, checkinMainPaths, checkinTask, createTask, mapLimit, mergeTask, pendingFiles, rewindTask, taskFileDiff, taskMergePreview, taskStatus, weighArt, type BaseReads } from '../src/workspaces/plastic-tasks.js';
 import { TASKS_AT_ONCE } from '../src/workspaces/manager.js';
+import { changedFiles, pendingState } from '../src/workspaces/plastic-pending.js';
 import { fakeCm } from './fake-cm.js';
 import { waitFor } from './helpers.js';
 import { tarCommand } from '../src/shared/tar.js';
@@ -80,6 +81,31 @@ describe('load on cm', () => {
     await taskMergePreview(cm, { dir: '/p/t', branch: '/main/x', base: '/main', baseCs: 1, rep: REP, into: '/main', root: '/p/game', uncommitted: 0 });
     expect(new Set(cats.map((c) => /\/(f\d+)\.txt/.exec(c)![1])).size).toBe(PREVIEW_FILES);
     expect(most).toBe(3);
+  });
+
+  it('tasks of one round ask the branch they merge into once (B2-99)', async () => {
+    const asked: string[] = [];
+    const cm: CmRunner = async (_dir, args) => {
+      if (args[0] === 'find' && /branch='\/main'/.test(args[2]!)) return asked.push(args[2]!), '61\n70\n84\n';
+      return '';
+    };
+    const round: BaseReads = new Map();
+    const behind = [];
+    for (const baseCs of [60, 83, 70]) behind.push((await taskStatus(cm, { dir: path.join(os.tmpdir(), 'none'), branch: `/main/t${baseCs}`, base: '/main', baseCs }, round)).behind);
+    expect(behind).toEqual([3, 1, 1]);
+    expect(asked).toHaveLength(1);
+    // Without a round, each task asks for itself, as before.
+    await taskStatus(cm, { dir: path.join(os.tmpdir(), 'none'), branch: '/main/t', base: '/main', baseCs: 60 });
+    expect(asked).toHaveLength(2);
+  });
+
+  it('pending changes tasks of one round read the main folder once (B2-99)', async () => {
+    const root = path.join(os.tmpdir(), 'main-none');
+    const asked: string[] = [];
+    const cm: CmRunner = async (dir) => (asked.push(dir), '');
+    const main = changedFiles(cm, root);
+    for (const task of ['a', 'b', 'c']) await pendingState(cm, { root, dir: path.join(os.tmpdir(), task), laid: {}, main });
+    expect(asked.filter((d) => d === root)).toHaveLength(1);
   });
 
   it('Check asks two tasks at a time', async () => {
@@ -189,6 +215,29 @@ describe('a code-only task keeps its art cloaked', () => {
 });
 
 describe('checking in named main-folder paths', () => {
+  it('brings the newer changesets first when cm wants them, and never past a file changed on both sides', async () => {
+    const root = tmp();
+    const behind = (incoming: string) => {
+      let tries = 0;
+      return fakeCm((args) => {
+        if (args[0] === 'status') return args.includes('--header') ? '/main@game@example.com (cs:58 - head:59)' : `CH ${path.join(root, 'board', 'c1.md')} False NO_MERGES`;
+        if (args[0] === 'find') return '59\n';
+        if (args[0] === 'diff') return incoming;
+        if (args[0] === 'checkin') {
+          if (tries++ === 0) throw new Error("A merge is needed from changeset 'cs:59' to changeset 'cs:58' in order to checkin.");
+          return "Created changeset cs:60@br:/main@game@example.com (mount:'/')";
+        }
+        return '';
+      });
+    };
+    const clear = behind('src/Game.cs\n');
+    expect((await checkinMainPaths(clear.cm, root, ['board/c1.md'], 'x')).changeset).toBe(60);
+    expect(clear.calls.map((c) => c.args[0]).filter((a) => a === 'checkin' || a === 'update')).toEqual(['checkin', 'update', 'checkin']);
+    const clash = behind('board/c1.md\n');
+    await expect(checkinMainPaths(clash.cm, root, ['board/c1.md'], 'x')).rejects.toThrow(/before this check-in.*board\/c1\.md/s);
+    expect(clash.calls.some((c) => c.args[0] === 'update')).toBe(false);
+  });
+
   it('checks in only the named paths that are pending, and leaves the rest', async () => {
     const root = tmp();
     const { cm, calls } = fakeCm((args) =>
@@ -244,5 +293,38 @@ describe('leftovers and older Beluga', () => {
     const { execFileSync } = await import('node:child_process');
     execFileSync(tarCommand(), ['-czf', path.join(base, 'fork.tgz'), '-C', src, 'meta.json']);
     await expect(unpackFork(readFileSync(path.join(base, 'fork.tgz')), path.join(base, 'out'))).rejects.toThrow(FORK_UNREADABLE);
+  });
+});
+
+describe('cm on a Windows console that is not UTF-8 (B2-102)', () => {
+  it('an argument with a line break goes to cm directly: cmd cannot carry one', () => {
+    expect(utf8ConsoleLine('cm', ['checkin', '-c=one\ntwo'])).toBeUndefined();
+    expect(utf8ConsoleLine('cm', ['status'])).toContain('chcp 65001');
+  });
+
+  it.runIf(process.platform === 'win32')('carries every argument as it is through the UTF-8 console: spaces, quotes, %, & and letters outside ASCII, and stdin too', async () => {
+    const args = ['hash#at@percent%.gd', 'a "q" b', 'ağaç şekli çöl.gd', '100%PATH%', 'x&y|z^w<v>', 'ends\\', '(paren) !bang; star* q?'];
+    const echo = "let i='';process.stdin.on('data',d=>i+=d).on('end',()=>process.stdout.write(JSON.stringify({a:process.argv.slice(1),i})))";
+    const out = JSON.parse(await cmRunner(process.execPath, ['-e', echo], true)(process.cwd(), args, 'yeni şey.gd\n'));
+    expect(out).toEqual({ a: args, i: 'yeni şey.gd\n' });
+  });
+});
+
+describe('cm in a folder reached through a junction (B2-102)', () => {
+  it('runs the call again from the real folder when cm says it is not inside a workspace, and only then', async () => {
+    const seen: string[] = [];
+    const cm = inRealFolder(
+      async (cwd, args) => {
+        seen.push(`${cwd} ${args[0]}`);
+        if (cwd === 'link' && args[0] === 'branch') throw new Error("Can't find repository for object 'br:/main/x'. The command has to either include a full object specification or be run inside a workspace.");
+        if (args[0] === 'checkin') throw new Error('A merge is needed');
+        return `ok in ${cwd}`;
+      },
+      (dir) => (dir === 'link' ? 'real' : dir),
+    );
+    expect(await cm('link', ['status'])).toBe('ok in link');
+    expect(await cm('link', ['branch', 'create', 'br:/main/x'])).toBe('ok in real');
+    await expect(cm('link', ['checkin'])).rejects.toThrow('A merge is needed');
+    expect(seen).toEqual(['link status', 'link branch', 'real branch', 'link checkin']);
   });
 });

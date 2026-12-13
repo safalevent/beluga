@@ -1,3 +1,4 @@
+import { planInto } from '../../../../src/shared/plan-done.js';
 import type { BoardState } from '../../../../src/core/board/model.js';
 import type { Actor } from '../../../../src/core/board/model.js';
 import { AUTONOMY_INFO, type Autonomy, type Plan, type PlanBody, type PlanEvent, type PlanPr, type PlansState, allTasks, diffBodies, milestoneDeps, planPlaces, planProjects, planPrs, planTitle, reviewState, shownBody, startsByItself, tasksWithoutProject } from '../../../../src/core/plans/model.js';
@@ -686,7 +687,7 @@ function shipHeadline(plan: Plan, branch: string, doneIn: ((project: string) => 
   const more = lead.at.length > 1;
   switch (a.kind) {
     case 'local':
-      return { who: 'you', text: `Every milestone passed: merge ${branch} into main here${where}` };
+      return { who: 'you', text: `Every milestone passed: merge ${branch} ${planInto(branch)}${where}` };
     case 'status':
       return { who: 'you', text: `Every milestone passed: move the plan’s tasks${where} to ${a.status === 'done' ? 'Done' : 'In Review'}` };
     case 'agent':

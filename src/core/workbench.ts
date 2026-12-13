@@ -1,4 +1,5 @@
 import { namingFor } from '../shared/naming.js';
+import { extraWhy } from '../shared/copy-choice.js';
 import { existsSync } from 'node:fs';
 import { chmod, writeFile } from 'node:fs/promises';
 import os from 'node:os';
@@ -548,6 +549,8 @@ export class Workbench {
   createPr(id: string, extra = '', opts: { readonly auto?: boolean } = {}): void {
     const ws = this.worktree(id);
     if (!ws?.branch) return;
+    const noPr = extraWhy(this.manager.list.find((p) => p.id === ws.projectId), 'pr');
+    if (noPr) return this.deps.toast(`Pull request: ${noPr[0]!.toLowerCase()}${noPr.slice(1)}`, 'warn');
     // cnb.cool and Azure DevOps: Beluga opens it through the host's API, titled from the commits (the agent's way uses gh).
     if (this.onCnb(ws)) {
       void this.quickPr(id);
@@ -580,6 +583,8 @@ export class Workbench {
     };
     const ws = this.worktree(id);
     if (!ws?.branch) return { ok: false, message: 'Pull requests are for worktrees (a branch of their own)' };
+    const noPr = extraWhy(this.manager.list.find((p) => p.id === ws.projectId), 'pr');
+    if (noPr) return fail(`Pull request: ${noPr[0]!.toLowerCase()}${noPr.slice(1)}`);
     if (this.deps.store.getState().gh === false && !this.onCnb(ws)) {
       // Maybe it was installed or logged in to since: ask again before saying it isn't.
       forgetGh();

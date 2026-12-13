@@ -2,9 +2,14 @@ import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { decideTool, denyReason, PLASTIC_TASK_REASON } from '../src/agent/policy.js';
+import { decideTool, denyReason, PLASTIC_DIFF_REASON, PLASTIC_TASK_REASON } from '../src/agent/policy.js';
 import { buildPlasticTaskAppend } from '../src/agent/prompt.js';
 import { isSyncMainCommand, PLASTIC_MAIN_REASON, syncProbes } from '../src/agent/sync-main.js';
+import { type AppState, initialState } from '../src/core/store.js';
+import { EXTRAS, type Extra, extraWhy, NEEDS_GITHUB } from '../src/shared/copy-choice.js';
+import { workspaceButtons } from '../src/ui/workspace-models.js';
+import type { Workspace } from '../src/workspaces/types.js';
+import { isReady } from '../packages/mac/src/views/project/home-model.js';
 
 describe('a Plastic sync run in a git-worktrees project', () => {
   const scope = { branch: 'main', upstream: 'Plastic /main', plastic: true, midOperation: () => false };
@@ -70,10 +75,26 @@ describe('a Plastic task’s agent', () => {
     expect(bash('"C:\\Program Files\\PlasticSCM5\\client\\cm.exe" update')).toBe('deny');
     expect(bash('/opt/plasticscm5/client/cm update')).toBe('deny');
     expect(bash('c\\m update')).toBe('deny');
-    for (const ok of ['cm status', 'cm diff a.cs', 'cm add a.cs', 'cm find changeset', 'cm cat a.cs', 'cm ls']) expect(bash(ok)).not.toBe('deny');
+    for (const ok of ['cm status', 'cm diff cs:3 cs:4', 'cm add a.cs', 'cm find changeset', 'cm cat a.cs', 'cm ls']) expect(bash(ok)).not.toBe('deny');
     expect(denyReason('Bash', { command: 'cm update' }, ctx)).toBe(PLASTIC_TASK_REASON);
     expect(bash('cm checkin --all --private -c="update the docs"')).not.toBe('deny');
     expect(bash('cm update', { ...ctx, plasticTask: false })).not.toBe('deny');
+  });
+
+  it('never opens Plastic’s diff window: cm diff on a file is refused with the text ways, and the prompt says them (B2-106)', () => {
+    // A file, a revision, or nothing to compare: cm starts its diff tool and the turn would wait on it.
+    for (const window of ['cm diff ignore.conf', 'cm diff "scenes/main level.tscn"', 'cm diff rev:a.cs#cs:3 rev:a.cs#cs:4', 'cm diff cs:3 cs:4 a.cs', 'cm status && cm diff a.cs', '"C:\\Program Files\\PlasticSCM5\\client\\cm.exe" diff a.cs', 'cm diff']) {
+      expect(bash(window), window).toBe('deny');
+      expect(denyReason('Bash', { command: window }, ctx), window).toBe(PLASTIC_DIFF_REASON);
+      expect(bash(window, { ...ctx, plasticTask: 'pending' }), window).toBe('deny');
+    }
+    // Changesets, branches, labels and shelves print text.
+    for (const text of ['cm diff cs:3 cs:4', 'cm diff cs:3 cs:4 --format="{status} {path}"', 'cm diff br:/main/dev --repositorypaths', 'cm diff lb:v1 cs:4', 'cm diff sh:2', 'cm cat a.cs | diff - a.cs', 'cm cat a.cs#cs:3', 'echo x; cm diff br:/main']) expect(bash(text), text).not.toBe('deny');
+    // The refusal and the prompt give the same commands to use instead.
+    expect(PLASTIC_DIFF_REASON).toContain('cm cat <file> | diff - <file>');
+    for (const prompt of [buildPlasticTaskAppend({ branch: '/main/t', into: '/main' }), buildPlasticTaskAppend({ branch: '/main', into: '/main', pending: true })]) expect(prompt).toContain('cm cat <file> | diff - <file>');
+    // A git task is not Plastic's business.
+    expect(bash('cm diff a.cs', { ...ctx, plasticTask: false })).not.toBe('deny');
   });
 
   it('is told the truth about check-ins and sub-agents', () => {
@@ -81,5 +102,46 @@ describe('a Plastic task’s agent', () => {
     expect(text).not.toMatch(/leave out/i);
     expect(text).toMatch(/--all --private/);
     expect(text).toMatch(/no worktree isolation/i);
+    // Its branch gets the task's name once Beluga names the task (B2-81): the agent must not report that as a surprise.
+    expect(text).toMatch(/renames this branch/);
+    expect(buildPlasticTaskAppend({ branch: '/main', into: '/main', pending: true })).not.toMatch(/renames this branch/);
+  });
+});
+
+describe('extras on a project kept on Plastic (B2-101)', () => {
+  const plastic = { id: 'p', name: 'game', plastic: { native: true } };
+  const task = { id: 'wt-1', projectId: 'p', name: 'thing', path: process.cwd(), kind: 'worktree', branch: '/main/thing', status: { ahead: 1, changed: 0 } } as unknown as Workspace;
+  const stateOf = (project: object): AppState => ({ ...(initialState('test', 'ask') as unknown as AppState), projects: [{ workspaces: [], ...project }] }) as unknown as AppState;
+  const pr = (project: object) => workspaceButtons(stateOf(project), task).find((b) => b.action === 'pr');
+
+  it('every extra has its reason there, and none on a git project or a Plastic one with a git remote', () => {
+    for (const extra of Object.keys(EXTRAS) as Extra[]) {
+      expect(extraWhy(plastic, extra)).toBe(EXTRAS[extra]);
+      expect(extraWhy({ plastic: {}, gitOutside: true } as object, extra)).toBe(EXTRAS[extra]);
+      expect(extraWhy({}, extra)).toBeUndefined();
+      expect(extraWhy({ plastic: {}, sync: { upstream: 'origin/main' } }, extra)).toBeUndefined();
+    }
+  });
+
+  it('the PR button stays, greyed, with the reason; a git project keeps it on', () => {
+    expect(pr(plastic)).toMatchObject({ disabled: true, hint: NEEDS_GITHUB });
+    expect(pr({ id: 'p', name: 'web' })?.disabled).toBeFalsy();
+  });
+});
+
+describe('a Plastic task, in Plastic’s words', () => {
+  const state = initialState('test', 'ask') as unknown as AppState;
+  const ws = (over: object): Workspace => ({ id: 'w', projectId: 'p', kind: 'worktree', name: 't', path: '/t', branch: '/main/t', plasticTask: {}, ...over }) as unknown as Workspace;
+  it('checks in where a git worktree commits, and a merged task is not counted as ready to merge', () => {
+    const commit = workspaceButtons({ ...state, projects: [{ id: 'p', name: 'game', plastic: { native: true }, workspaces: [] }] } as unknown as AppState, ws({ status: { changed: 2, ahead: 0, behind: 0 } })).find((b) => b.action === 'commit');
+    expect(commit?.label).toBe('Check In');
+    const plasticState = { ...state, projects: [{ id: 'p', name: 'game', plastic: { native: true }, workspaces: [] }] } as unknown as AppState;
+    expect(workspaceButtons(plasticState, ws({ status: { changed: 0, ahead: 1, behind: 0 } })).find((b) => b.action === 'merge')).toMatchObject({ label: 'Merge', disabled: false });
+    // A pending changes task has no branch: no agent check-in and no merge, live or greyed (B2-102).
+    const pending = workspaceButtons(plasticState, ws({ branch: undefined, plasticTask: { pendingMode: { laid: {} } }, status: { changed: 2, ahead: 0, behind: 0 } })).map((b) => b.action);
+    expect(pending.filter((x) => x === 'commit' || x === 'merge')).toEqual([]);
+    expect(pending).toContain('fork');
+    expect(isReady(state, ws({ status: { changed: 0, ahead: 2, behind: 0 } }))).toBe(true);
+    expect(isReady(state, ws({ status: { changed: 0, ahead: 2, behind: 0, landed: true } }))).toBe(false);
   });
 });

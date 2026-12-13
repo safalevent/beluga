@@ -41,6 +41,7 @@ import type { TaskView } from '@beluga/core/gateway/model.js';
 import { TaskCard } from '../gateway/TaskCard.js';
 import { SlotWaitNotice } from './SlotWait.js';
 import { EditPrompt } from './EditPrompt.js';
+import { statusOf } from './item-status.js';
 import { findWorkspace } from '@beluga/ui/workspace-models.js';
 import { PersonButton } from '../network/PersonProfile.js';
 import { KnockCard } from '../team/Team.js';
@@ -182,6 +183,7 @@ export const ChatRow = memo(function ChatRow({ item, continued, ends = true, min
   // Your own message in one of your conversations can be edited (BLG-385): rewound to, or forked from.
   const wsId = own && item.channel.startsWith('ws:') ? item.channel.slice(3) : undefined;
   const kind = useApp((st) => (wsId ? findWorkspace(st.projects, wsId)?.kind : undefined));
+  // A pending changes task (Plastic) has no changeset to go back to: the files stay.
   const editable = Boolean(wsId) && (kind === 'worktree' || kind === 'chat') && !steer && !item.via && !item.fromApp;
   const [editing, setEditing] = useState(false);
   // Emoji reactions (BLG-702): the button a hover shows, and the chips under the message.
@@ -316,32 +318,6 @@ export const SystemRow = memo(function SystemRow({ item }: { item: SystemItem })
 
 /** What a steered message's card says once Claude read it: the turn's answer comes after it (see live-tail.ts). */
 const STEERED_BELOW = 'The agent read this while it worked; the answer below covers it.';
-
-/** The card's header status, when there's one to say (working is said by the working line at the bottom). */
-function statusOf(item: AgentItem): { label: string; tone: 'claude' | 'ok' | 'error' | 'warn' | 'muted' } {
-  switch (item.status) {
-    case 'awaiting_approval':
-      return { label: `Waiting for ${item.ownerName} to approve`, tone: 'warn' };
-    case 'queued':
-      return { label: item.slotWait ? `Waiting for a free ${agentName(item.agent)}` : 'Queued', tone: 'muted' };
-    case 'done':
-      // The answer itself says it's done: no "Done in 3m" on every message.
-      return { label: '', tone: 'ok' };
-    case 'error':
-      if (decodeFailure(item.text)?.kind === 'usage_limit') return { label: 'Paused', tone: 'warn' };
-      // Stopping or taking a message back is something you did, not a problem.
-      if (/^(Taken out of the queue|Cancelled before it started)/.test(item.text)) return { label: 'Not sent', tone: 'muted' };
-      if (/^(Stopped by you|Interrupted by a newer message|Stopped by owner)/.test(item.text)) return { label: 'Stopped', tone: 'muted' };
-      return { label: 'Stopped', tone: 'error' };
-    case 'denied':
-      return { label: 'Declined', tone: 'warn' };
-    case 'interrupted':
-      // Beluga stopped while it ran (quit, a crash): not a problem to flag, just where it was left.
-      return { label: 'Interrupted', tone: 'muted' };
-    default:
-      return { label: '', tone: 'claude' };
-  }
-}
 
 /**
  * The working line, the last thing in a turn Claude is on: what it's doing in a few words and

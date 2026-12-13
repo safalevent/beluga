@@ -1,6 +1,6 @@
 import { type CommitDetail, type CommitFile, type CommitInfo, type HistoryFilters, type LogOptions, type LogPage, MAX_DIFF_BYTES, MAX_FILE_DIFF_BYTES, MAX_LOG_PAGE } from './history.js';
 import type { CmRunner } from './plastic.js';
-import { DIFF_STATE, branchWithSpace, headOf, patchCounts, serverBranches, shareableBranch, withoutBinaries } from './plastic-tasks.js';
+import { DIFF_STATE, patchFileOf, branchWithSpace, headOf, patchCounts, serverBranches, shareableBranch, withoutBinaries } from './plastic-tasks.js';
 
 /**
  * History for a Plastic project or task, in the shapes the History tab reads (history.ts): a
@@ -80,7 +80,7 @@ async function changeset(cm: CmRunner, dir: string, hash: string): Promise<Commi
 function splitPatch(patch: string): Map<string, string> {
   const out = new Map<string, string>();
   for (const part of patch.split(/^(?=diff -)/m)) {
-    const file = /^diff -\S* (?:--binary )?a\/(.+) b\/(.+)$/m.exec(part)?.[2];
+    const file = patchFileOf(part.split(/\r?\n/, 1)[0] ?? '');
     if (file) out.set(file.trim(), part);
   }
   return out;

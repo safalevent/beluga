@@ -18,8 +18,10 @@ export function useCopyChoice(projectId: string | undefined): CopyChoice | undef
   const [choice, setChoice] = useState<CopyChoice | undefined>(projectId ? known.get(projectId) : undefined);
   // Asked again when the project's setting changes (Project Settings, Work in the Main Folder…).
   const set = useApp((st) => {
-    const copy = st.projects.find((p) => p.id === projectId)?.scripts?.copy;
-    return copy ? `${copy.mode}:${copy.source}` : 'auto';
+    const project = st.projects.find((p) => p.id === projectId);
+    const copy = project?.scripts?.copy;
+    // And when its tasks change between Plastic and git worktrees: what a new one is made as changes with it.
+    return `${project?.plastic?.native ? 'plastic' : 'git'}:${copy ? `${copy.mode}:${copy.source}` : 'auto'}`;
   });
   useEffect(() => {
     if (!projectId) return;

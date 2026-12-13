@@ -1,3 +1,4 @@
+import { NEEDS_GITHUB } from '@beluga/shared/copy-choice.js';
 import {
   type Access,
   type AfterTrigger,
@@ -658,12 +659,13 @@ export interface StepChoice {
 }
 
 /** Add a step: the ten kinds, each with why it can't be added when it can't (a later update, or the access). */
-export function stepChoices(access: Access): StepChoice[] {
+export function stepChoices(access: Access, plasticNative = false): StepChoice[] {
   // Wake one of your chats is made by /schedule in that chat (BLG-400) or by your agent (sentinel_create): no Add step for it.
   return (Object.keys(STEP_INFO) as StepKind[]).filter((kind) => kind !== 'chat').map((kind) => {
     const info = STEP_INFO[kind];
     const later = !stepAvailable(kind);
-    const refused = later ? undefined : stepRefusal(access, kind);
+    // A project kept on Plastic has no pull requests: those two steps say so (B2-83).
+    const refused = later ? undefined : plasticNative && (kind === 'pr' || kind === 'merge') ? NEEDS_GITHUB : stepRefusal(access, kind);
     return { kind, label: info.label, hint: later ? LATER : (refused ?? info.hint), disabled: later || Boolean(refused) };
   });
 }

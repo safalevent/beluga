@@ -9,6 +9,8 @@ import { useRememberPlanPlace } from './plans/use-plan-place.js';
 import { inviteChoice } from '@beluga/ui/invite-menus.js';
 import { projectInView } from '@beluga/ui/invite-actions.js';
 import { Icon } from './components/Icon.js';
+import { IconButton } from './components/ui.js';
+import { toastStaysMs } from '@beluga/ui/notice-models.js';
 import { MenuSheet } from './dialogs/MenuSheet.js';
 import { Palette } from './dialogs/Palette.js';
 import { Settings } from './dialogs/Settings.js';
@@ -48,14 +50,14 @@ import { SelectionBar } from './components/SelectionBar.js';
 import s from './layout/Shell.module.css';
 import { CallLayer } from './call/CallLayer.js';
 
-const TOAST_MS = 3500;
-
 function Toasts() {
   const { client } = useBeluga();
   const toast = useApp((st) => st.toast);
   useEffect(() => {
     if (!toast) return;
-    const t = setTimeout(() => client.store.dispatch({ type: 'toast_clear', id: toast.id }), TOAST_MS);
+    const ms = toastStaysMs(toast);
+    if (ms === 'until_closed') return;
+    const t = setTimeout(() => client.store.dispatch({ type: 'toast_clear', id: toast.id }), ms);
     return () => clearTimeout(t);
   }, [toast, client]);
   if (!toast) return null;
@@ -67,6 +69,11 @@ function Toasts() {
         <span className={s.toastText} style={{ color: 'var(--text)' }}>
           {brandText(toast.text)}
         </span>
+        {toastStaysMs(toast) === 'until_closed' ? (
+          <span style={{ pointerEvents: 'auto', flex: 'none' }}>
+            <IconButton size="small" icon="x" label="Close" onClick={() => client.store.dispatch({ type: 'toast_clear', id: toast.id })} />
+          </span>
+        ) : null}
       </div>
     </div>
   );

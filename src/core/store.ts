@@ -1,3 +1,4 @@
+import { shortBranch } from '../shared/branch-label.js';
 import type { AgentEventKind, AgentRef, ChatOrigin, FsEntry, MessageVia, PeerInfo } from '../protocol.js';
 import { agentName } from '../shared/agent-label.js';
 import { isExternalRequester } from './trust.js';
@@ -178,7 +179,7 @@ export interface MergedMark {
 }
 
 /** A merged divider's words, where it's drawn as plain text (the phone, a log). */
-export const mergedText = (m: MergedMark): string => `Above this line was merged into ${m.into}${m.number !== undefined ? ` in PR #${m.number}` : ''}.`;
+export const mergedText = (m: MergedMark): string => `Above this line was merged into ${shortBranch(m.into)}${m.number !== undefined ? ` in PR #${m.number}` : ''}.`;
 
 /**
  * An agent's plan, as it was answered (core/questions.ts): kept in the chat so you can read back
@@ -338,6 +339,8 @@ export interface Prefs {
   readonly tunnel: Settings['tunnel'];
   /** Keep the Mac awake while a phone is paired (companion/awake.ts). */
   readonly keepAwake: Settings['keepAwake'];
+  /** Keep the computer awake while an agent works (core/awake-while-working.ts). */
+  readonly awakeWhileWorking: boolean;
   /** Run New Work On (BLG-780): `here`, `best`, or one of your computers by id (src/machines/placement.ts). */
   readonly runOn: Settings['runOn'];
   /** Low Power mode: when Beluga saves power (core/power-saver.ts). */
@@ -835,6 +838,7 @@ export const DEFAULT_PREFS: Prefs = {
   mouse: true,
   tunnel: 'auto',
   keepAwake: 'off',
+  awakeWhileWorking: true,
   runOn: 'here',
   lowPower: 'off',
   selfApproval: 'never',

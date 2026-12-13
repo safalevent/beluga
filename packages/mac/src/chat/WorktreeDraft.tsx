@@ -1,3 +1,4 @@
+import { branchRows, shortBranch } from '@beluga/shared/branch-label.js';
 import type { AgentRef } from '@beluga/protocol.js';
 import type { Effort } from '@beluga/shared/settings-schema.js';
 import { useEffect, useState } from 'react';
@@ -60,7 +61,7 @@ export function thenOptions(into: string, plastic = false): Array<SelectOption<T
   if (plastic)
     return [
       { value: 'branch', label: 'Its own branch', icon: 'branch', description: 'Checked in to a branch of its own on Plastic. Merge it when you like' },
-      { value: 'land', label: `Straight to ${into}`, icon: 'merge', description: `Checked in and merged into ${into} on Plastic each time the agent finishes` },
+      { value: 'land', label: `Straight to ${shortBranch(into)}`, icon: 'merge', description: `Checked in and merged into ${into} on Plastic each time the agent finishes` },
       { value: 'pending', label: 'Pending changes', icon: 'commit', description: `Put in your main folder as pending changes on ${into} each time the agent finishes. Nothing is checked in until you check in` },
     ];
   return [
@@ -72,7 +73,7 @@ export function thenOptions(into: string, plastic = false): Array<SelectOption<T
 /** The Then field's hover tip, in the words of what the project's tasks are on (git or Plastic). */
 export const thenTip = (into: string, plastic = false): string =>
   plastic
-    ? `Where its work goes. Straight to ${into}: the agent still works in a workspace of its own, and each time it finishes, its work is checked in and merged into ${into} on Plastic. Pending changes: its work goes in your main folder as pending changes on ${into}, and nothing is checked in until you check in`
+    ? `Where its work goes. Straight to ${shortBranch(into)}: the agent still works in a workspace of its own, and each time it finishes, its work is checked in and merged into ${into} on Plastic. Pending changes: its work goes in your main folder as pending changes on ${into}, and nothing is checked in until you check in`
     : `Where its work goes. Straight to ${into}: the agent still works in a worktree of its own, and each time it finishes, its work is committed to ${into} in your main folder (your own changes there are never touched). Push ${into} when you’re ready`;
 
 /**
@@ -108,7 +109,7 @@ export function WorktreeDraft({ projectId, choice, onChange }: { projectId: stri
       </span>
       <label className={s.field}>
         <span className={s.fieldLabel}>Based on</span>
-        <Tip label="The branch the new one starts from (origin branches are fetched first, so it's the latest)">
+        <Tip label={base.startsWith('/') ? `The branch the new one starts from: ${base}` : "The branch the new one starts from (origin branches are fetched first, so it's the latest)"}>
           <Select className={s.select} size="small" mono label="Based on" value={base} onChange={(b) => {
               rememberBase(projectId, b, fallback);
               onChange({ ...choice, base: b });
@@ -173,5 +174,5 @@ export function ThenField({ projectId, base, land, onChange }: { projectId: stri
 
 /** The branches a worktree can start from, for the Based on pop-up: the default one says so. */
 export function branchOptions(branches: readonly string[], base: string | undefined): Array<SelectOption<string>> {
-  return branches.map((b) => ({ value: b, label: b, ...(b === base ? { badge: 'default' } : {}) }));
+  return branchRows(branches).map((row) => ({ ...row, ...(row.value === base ? { badge: 'default' } : {}) }));
 }

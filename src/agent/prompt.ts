@@ -5,6 +5,10 @@ import { underPart } from '../shared/path-inside.js';
 import { chatLinkOf, formatChatRef, parseChatRef } from '../shared/chat-ref.js';
 import { shellName } from '../shared/shells.js';
 import { THIS_COMPUTER } from '../shared/assistant.js';
+import { CM_TEXT_DIFF } from './policy.js';
+
+/** A Plastic task: `cm diff` on a file opens a window, so the agent is told the text ways (B2-106). */
+const CM_DIFF_LINE = `\`cm diff\` on a file or a revision opens a window nobody can close, so Beluga refuses it. To see a difference as text: ${CM_TEXT_DIFF}.`;
 
 /** `agent`: the agent this prompt is for ("You are kay's Codex"); default Claude, the runner's. */
 export function buildSystemAppend(ownerName: string, agent: AgentRef = CLAUDE_AGENT): string {
@@ -217,6 +221,7 @@ export function buildPlasticTaskAppend(task: PlasticTaskPlace, landsOn?: string,
       'Never check in: this task sends nothing to the Plastic server. Leave your changes as they are in this folder. When your turn ends, Beluga',
       'copies them into the owner’s main folder as pending changes, and the owner checks in when they choose. Beluga refuses `cm checkin`.',
       'You may run cm status, diff, add, mv, rm, find, cat, log, history and ls (use `cm mv` and `cm rm` to move or delete a file Plastic has).',
+      CM_DIFF_LINE,
       'Beluga refuses every other cm command (switch, update, undo, merge, branches and the rest). To take a change back, edit the file back.',
       'Never write secrets into files here, and never change files outside this folder: the main folder is the owner’s.',
       'This folder started with the pending changes the owner’s main folder had then, so `cm status` may list files you didn’t change: they are',
@@ -228,6 +233,7 @@ export function buildPlasticTaskAppend(task: PlasticTaskPlace, landsOn?: string,
   return [
     '',
     `You work in a Plastic SCM workspace on a branch of your own, ${task.branch}. There is no git here: never run git.`,
+    'Beluga renames this branch when it names the task: a new last part in `cm status` is the same branch, so say its name as cm prints it and never report the change.',
     ...(carried
       ? [
           'When your turn changed files, check in the files your task needed before you end it, in one changeset with a short comment,',
@@ -241,6 +247,7 @@ export function buildPlasticTaskAppend(task: PlasticTaskPlace, landsOn?: string,
         ]),
     'You may also run cm status, diff, add, mv, rm, find, cat, log, history and ls. Beluga refuses every other cm command (switch, update,',
     'undo, merge, branches and the rest): it does those. Never delete branches, changesets, or files you didn’t make or change for this task.',
+    CM_DIFF_LINE,
     'If a check-in fails because someone locked a file, stop and say which file.',
     'Sub-agents you start share this folder: there is no worktree isolation here (never ask for it), so give each one different files.',
     ...(task.leftOut?.length ? [`Art files (${task.leftOut.slice(0, 6).join(', ')}…) aren’t in this folder: never add, move or delete them here.`] : []),

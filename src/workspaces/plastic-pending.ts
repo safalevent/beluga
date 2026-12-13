@@ -1,8 +1,8 @@
 import { createHash } from 'node:crypto';
-import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, rmdirSync, statSync } from 'node:fs';
+import { constants, copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, rmdirSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { type CmRunner, cmPaths, parseStatusHeader, within } from './plastic.js';
-import { CLOAK, MERGE_MS, type PendingFile, type PlasticHead, checkinMainPaths, cloakArt, headOf, pendingFiles } from './plastic-tasks.js';
+import { CLOAK, MERGE_MS, type PendingFile, type PlasticHead, checkinMainPaths, cloakArt, headOf, inside, pendingFiles, writeSeen } from './plastic-tasks.js';
 import { carriable, checkCarrySize } from './carried.js';
 
 /**
@@ -39,7 +39,7 @@ const sig = (root: string, rel: string): string => {
  * back to what Plastic has stays "CH" in `cm status` (cm 11 compares time and size, never content).
  * `cm ls` gives the MD5 Plastic keeps for each; one whose content has that hash is not a change.
  */
-async function changedFiles(cm: CmRunner, dir: string): Promise<PendingFile[]> {
+export async function changedFiles(cm: CmRunner, dir: string): Promise<PendingFile[]> {
   const files = await pendingFiles(cm, dir);
   const maybe = files.filter((f) => f.state === 'modified').map((f) => path.join(dir, ...f.path.split('/')));
   if (!maybe.length) return files;
@@ -103,7 +103,7 @@ export type PendingLanding =
 const cleanPath = (l: string): string => l.trim().replace(/^"|"$/g, '').replace(/\\/g, '/').replace(/^\//, '');
 
 /** The files that changed on the branch between two changesets (none when they are the same one). */
-async function movedBetween(cm: CmRunner, root: string, a = 0, b = 0): Promise<Set<string>> {
+export async function movedBetween(cm: CmRunner, root: string, a = 0, b = 0): Promise<Set<string>> {
   const [lo, hi] = [a, b].sort((x, y) => x - y);
   return new Set(lo === hi ? [] : (await cm(root, ['diff', `cs:${lo}`, `cs:${hi}`, '--format={path}'])).split(/\r?\n/).map(cleanPath).filter(Boolean));
 }
@@ -226,13 +226,22 @@ export async function landPending(cm: CmRunner, o: { readonly root: string; read
     const list = cmPaths(undo);
     await cm(o.root, ['undo', ...list.args], list.input);
   }
+  // A file Plastic has is removed through cm: a file only deleted on disk comes back with the next `cm update`
+  // to a newer changeset, and the task's delete would be lost without a word.
+  const remove: string[] = [];
   for (const w of write) {
     const to = path.join(o.root, ...w.path.split('/'));
-    if (w.gone) rmSync(to, { recursive: true, force: true });
+    const state = mine.get(w.path)?.state;
+    if (w.gone && existsSync(to) && state !== 'untracked' && state !== 'added') remove.push(to);
+    else if (w.gone) rmSync(to, { recursive: true, force: true });
     else {
       mkdirSync(path.dirname(to), { recursive: true });
       copyFileSync(path.join(o.dir, ...w.path.split('/')), to);
     }
+  }
+  if (remove.length) {
+    const list = cmPaths(remove);
+    await cm(o.root, ['remove', ...list.args], list.input);
   }
   return { ok: true, written, total: Object.keys(next).length, laid: next };
 }
@@ -249,13 +258,14 @@ export interface PendingState {
   readonly checkedIn: boolean;
 }
 
-export async function pendingState(cm: CmRunner, o: { readonly root: string; readonly dir: string; readonly laid: Laid; readonly came?: Laid | undefined }): Promise<PendingState> {
-  const [work, mainFiles] = await Promise.all([changedFiles(cm, o.dir).then((files) => workOf(o.dir, files).filter((w) => o.came?.[w.path] !== now(o.dir, w))), changedFiles(cm, o.root)]);
+export async function pendingState(cm: CmRunner, o: { readonly root: string; readonly dir: string; readonly laid: Laid; readonly came?: Laid | undefined; /** The main folder's pending files, read once for a round of tasks (mainChanged). */ readonly main?: Promise<PendingFile[]> | undefined; /** The task folder's pending files, when the caller has them. */ readonly own?: Promise<PendingFile[]> | undefined }): Promise<PendingState> {
+  const [work, mainFiles] = await Promise.all([(o.own ?? changedFiles(cm, o.dir)).then((files) => workOf(o.dir, files).filter((w) => o.came?.[w.path] !== now(o.dir, w))), o.main ?? changedFiles(cm, o.root)]);
   const mine = new Set(mainFiles.map((f) => f.path));
   const laid = Object.entries(o.laid);
   const waiting = work.filter((w) => {
     const want = now(o.dir, w);
-    return sig(o.root, w.path) !== want && o.laid[w.path] !== want;
+    // Put there before and no longer pending there (undone in the main folder): it waits again, never shown as in the main folder.
+    return sig(o.root, w.path) !== want && (o.laid[w.path] !== want || !mine.has(w.path));
   }).length;
   const inMain = laid.filter(([rel]) => mine.has(rel)).length;
   const checkedIn = work.length > 0 && waiting === 0 && work.every((w) => w.path in o.laid) && laid.every(([rel, was]) => !mine.has(rel) && sig(o.root, rel) === was);
@@ -283,5 +293,131 @@ export async function startAgain(cm: CmRunner, o: { readonly dir: string; readon
   return parseStatusHeader(await cm(o.dir, ['status', '--header'])).changeset;
 }
 
-/** Why a task in this mode has no rewind, hand-off or merge, said where each is asked for. */
+/** One file of a task's pending work: its path, and whether the task deleted it (else its bytes go along). */
+export interface PointFile {
+  readonly path: string;
+  readonly gone: boolean;
+}
+
+/** What was pending in a task's folder at one moment: the changeset the folder was on, and its files. */
+export interface PendingPoint {
+  readonly cs: number;
+  readonly files: readonly PointFile[];
+}
+
+/**
+ * What is pending in a task's folder now, one entry per file (a new folder as its files, a move as a
+ * delete and a new file), `.beluga` left out; `came`: without the files still as they came (the owner's).
+ */
+export async function readPoint(cm: CmRunner, dir: string, came?: Laid): Promise<PendingPoint & { readonly branch?: string }> {
+  const [head, files] = await Promise.all([headOf(cm, dir), pendingFiles(cm, dir)]);
+  if (head.changeset === undefined) throw new Error('Couldn’t read which changeset the task’s folder is on');
+  const work = workOf(dir, files).filter((w) => !came || came[w.path] !== now(dir, w));
+  return { cs: head.changeset, ...(head.branch ? { branch: head.branch } : {}), files: work.map((w) => ({ path: w.path, gone: w.gone })) };
+}
+
+/** The bytes of a point's files that aren't deleted. */
+export const pointBytes = (dir: string, files: readonly PointFile[]): number => files.reduce((n, f) => (f.gone ? n : n + statSync(path.join(dir, ...f.path.split('/'))).size), 0);
+
+/** Pending files bigger than this in all get no copy at a message: Rewind Here then says so. */
+export const POINT_MAX_BYTES = 2 * 1024 ** 3;
+const POINT = 'point.json';
+
+/**
+ * Beluga's own copy of what is pending in a task's folder (Rewind Here), in `to` (Beluga's data
+ * folder, never the task's): the list, each file that isn't deleted, and the changeset. Nothing
+ * goes to Plastic. Over `max` bytes only the fact that it was too big is kept.
+ */
+export async function savePoint(cm: CmRunner, dir: string, to: string, max = POINT_MAX_BYTES): Promise<void> {
+  const point = await readPoint(cm, dir);
+  rmSync(to, { recursive: true, force: true });
+  mkdirSync(to, { recursive: true });
+  const big = pointBytes(dir, point.files) > max;
+  for (const f of big ? [] : point.files.filter((x) => !x.gone)) {
+    const copy = path.join(to, 'files', ...f.path.split('/'));
+    mkdirSync(path.dirname(copy), { recursive: true });
+    // A disk that clones (APFS, ReFS) makes this copy at no cost.
+    copyFileSync(path.join(dir, ...f.path.split('/')), copy, constants.COPYFILE_FICLONE);
+  }
+  // Written last: a copy cut short has none and is never used.
+  writeFileSync(path.join(to, POINT), JSON.stringify({ cs: point.cs, files: big ? [] : point.files, ...(big ? { tooBig: true } : {}) }));
+}
+
+/** A copy savePoint made; undefined when there is none. */
+export function loadPoint(from: string): (PendingPoint & { readonly tooBig?: true }) | undefined {
+  try {
+    return JSON.parse(readFileSync(path.join(from, POINT), 'utf8')) as PendingPoint & { readonly tooBig?: true };
+  } catch {
+    return undefined;
+  }
+}
+
+/** A copy's file, as savePoint kept it. */
+export const pointFile = (from: string) => (rel: string): Buffer => readFileSync(path.join(from, 'files', ...rel.split('/')));
+
+/** Of a task's copies in `all` (one folder each, by message), `id`'s is the newest: past the newest `keep`, the oldest go. */
+export function keepPoints(all: string, id: string, keep: number): void {
+  const file = path.join(all, 'order.json');
+  let order: string[] = [];
+  try {
+    const was: unknown = JSON.parse(readFileSync(file, 'utf8'));
+    if (Array.isArray(was)) order = was.filter((x): x is string => typeof x === 'string');
+  } catch {
+    // None yet.
+  }
+  order = [...order.filter((x) => x !== id), id];
+  for (const old of order.slice(0, -keep)) rmSync(path.join(all, old), { recursive: true, force: true });
+  writeFileSync(file, JSON.stringify(order.slice(-keep)));
+}
+
+/**
+ * A point's files laid on a task's folder: deleted ones deleted, the others written so cm sees them
+ * (writeSeen). Nothing lands outside `dir` or in its `.beluga`.
+ */
+export function layPoint(dir: string, files: readonly PointFile[], read: (rel: string) => Buffer): void {
+  const at = (rel: string): string | undefined => (rel.split('/')[0] !== '.beluga' ? inside(dir, rel) : undefined);
+  for (const f of files.filter((x) => x.gone)) {
+    const to = at(f.path);
+    if (to) rmSync(to, { recursive: true, force: true });
+  }
+  for (const f of files.filter((x) => !x.gone)) {
+    const to = at(f.path);
+    if (!to) continue;
+    mkdirSync(path.dirname(to), { recursive: true });
+    writeSeen(to, read(f.path));
+  }
+}
+
+/** Rewind Here on a pending changes task: `left`, files the branch changed since, which stay as they are. */
+export type PendingRewind = { readonly kind: 'done'; readonly left: readonly string[]; /** The main folder still has the later files (the landing was refused). */ readonly mainKept?: true } | { readonly kind: 'none' } | { readonly kind: 'too_big' };
+
+/**
+ * A task's folder back to a copy savePoint made (`from`): what is pending now and wasn't then goes
+ * back to what Plastic has (cm undo; a new file is deleted), then the copy's files are laid. When the
+ * folder is on another changeset now, a file of the copy the branch changed in between stays as it
+ * is (it would go over a newer revision). Nothing is checked in or shelved.
+ */
+export async function rewindPending(cm: CmRunner, dir: string, from: string): Promise<PendingRewind> {
+  const point = loadPoint(from);
+  if (!point) return { kind: 'none' };
+  if (point.tooBig) return { kind: 'too_big' };
+  const [head, files] = await Promise.all([headOf(cm, dir), pendingFiles(cm, dir)]);
+  const moved = await movedBetween(cm, dir, point.cs, head.changeset ?? point.cs);
+  const left = new Set(point.files.filter((f) => moved.has(f.path)).map((f) => f.path));
+  const back = files.filter((f) => f.path.split('/')[0] !== '.beluga' && !left.has(f.path) && !(f.from && left.has(f.from)));
+  const fresh = (f: PendingFile): boolean => f.state === 'untracked' || f.state === 'added';
+  const undo = back.filter((f) => f.state !== 'untracked').map((f) => path.join(dir, ...f.path.split('/')));
+  if (undo.length) {
+    const list = cmPaths(undo);
+    await cm(dir, ['undo', ...list.args], list.input);
+  }
+  for (const f of back.filter(fresh)) {
+    const at = inside(dir, f.path);
+    if (at) rmSync(at, { recursive: true, force: true });
+  }
+  layPoint(dir, point.files.filter((f) => !left.has(f.path)), pointFile(from));
+  return { kind: 'done', left: [...left] };
+}
+
+/** Why a task in this mode has no changeset to go back to, nothing to check in and no merge, said where each is asked for. */
 export const NO_CHANGESETS = 'This task keeps its work as pending changes and checks nothing in';

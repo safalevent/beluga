@@ -1,3 +1,4 @@
+import { shortBranch } from '@beluga/shared/branch-label.js';
 import * as Dialog from '@radix-ui/react-dialog';
 import * as Popover from '@radix-ui/react-popover';
 import { type ReactNode, useEffect, useState } from 'react';
@@ -103,7 +104,7 @@ function Commits({ preview }: { preview: MergePreview }) {
   return (
     <section className={s.section} aria-label="What merges">
       <div className={s.summary}>
-        <strong>{plural(preview.commitCount, 'commit')}</strong>
+        <strong>{plural(preview.commitCount, preview.plastic ? 'changeset' : 'commit')}</strong>
         {preview.files ? (
           <>
             <span className={s.dot}>·</span>
@@ -148,10 +149,12 @@ function Body({ ws, close, children }: { ws: Workspace; close: () => void; child
   const fix = (kind: 'commit' | 'claude'): void => {
     close();
     if (kind === 'commit') askBeforeWork(ws.id, 'commit');
+    // A Plastic task is asked first: a file that isn't text needs a side picked there (B2-108).
+    else if (ws.plasticTask) askBeforeWork(ws.id, 'merge_claude');
     else void api.workspaces.askClaudeToMerge(ws.id);
   };
-  const into = preview?.into ?? 'main';
-  const title = `Merge into ${into}`;
+  const into = preview?.into ?? ws.base ?? 'main';
+  const title = `Merge into ${shortBranch(into)}`;
   const body = error ? (
     <p className={s.error}>Couldn’t look at this branch: {error}</p>
   ) : !preview || !review ? (
@@ -167,7 +170,7 @@ function Body({ ws, close, children }: { ws: Workspace; close: () => void; child
             <span className={s.checkText}>{c.text}</span>
             {c.fix ? (
               <Button size="small" onClick={() => fix(c.fix!)}>
-                {c.fix === 'commit' ? 'Commit…' : 'Ask Your Agent…'}
+                {c.fix === 'commit' ? (preview.plastic ? 'Check In…' : 'Commit…') : 'Ask Your Agent…'}
               </Button>
             ) : null}
           </li>

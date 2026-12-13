@@ -1,3 +1,4 @@
+import { shortBranch } from '../shared/branch-label.js';
 import type { AppState } from '../core/store.js';
 import type { MergePreview } from './merge-preview.js';
 import type { Workspace } from './types.js';
@@ -45,7 +46,7 @@ function reviewPlasticMerge(p: MergePreview, mainOn: string | undefined): MergeR
   else checks.push({ id: 'folder', tone: 'ok', text: `Merges on Plastic: your main folder updates too when it’s on ${p.into} with nothing pending` });
   if (p.newOnTarget > 0) checks.push({ id: 'newer', tone: 'info', text: `${p.into} has ${plural(p.newOnTarget, 'newer changeset')} that ${p.from} doesn’t. The merge keeps both.` });
   const canMerge = !checks.some((c) => c.tone === 'block');
-  return { checks, canMerge, confirm: canMerge ? `Merge into ${p.into}` : 'Merge' };
+  return { checks, canMerge, confirm: canMerge ? `Merge into ${shortBranch(p.into)}` : 'Merge' };
 }
 
 export function reviewMerge(p: MergePreview): MergeReview {

@@ -1,3 +1,4 @@
+import { shortBranch } from './branch-label.js';
 import { formatBytes } from './format.js';
 import { type CopyChoice, type CopyKind, type CopyMode, type CopySource, type RepoWeight, TURNS_WHY } from './worktree-copy.js';
 
@@ -109,7 +110,7 @@ export function worthAsking(choice: Pick<CopyChoice, 'fullSeconds' | 'weight'>):
 export function addedLine(use: CopyKind, via?: 'plastic' | 'side_git' | 'folder_git', branch?: string): { readonly way: 'instant' | 'full' | 'lean'; readonly text: string } {
   const way = use === 'cached' ? 'instant' : use;
   if (via === 'folder_git') return { way, text: 'Tasks use this folder’s git. To use Plastic instead, open Project Settings.' };
-  const tasks = branch ? `${PLASTIC_TASKS}, from ${branch}` : PLASTIC_TASKS;
+  const tasks = branch ? `${PLASTIC_TASKS}, from ${shortBranch(branch)}` : PLASTIC_TASKS;
   if (via === 'plastic') return { way, text: way === 'lean' ? `${tasks}, code only: art files are left out, so Unity can’t open a task folder. Full copies: Project Settings.` : way === 'instant' ? `${tasks}, copied in seconds.` : `${tasks}.` };
   const text = { instant: 'Each task works in an instant copy. It takes seconds and almost no space.', full: 'Each task works in its own copy on a new branch.', lean: 'Each task works in a copy of the code. The big asset folders are left out.' }[way];
   return { way, text: via === 'side_git' ? `${text} The first add takes a while.` : text };
@@ -122,7 +123,38 @@ export const plasticWhy = (why: string, pending: boolean): string => (pending ? 
 export const PLASTIC_INSTANT = 'Copied from the main folder in seconds, sharing its space, with what Plastic ignores';
 
 /** What a Plastic-mode project can't do, said where each would be (Turns, rewind, fork, sharing). */
+/** Where a new worktree starts, in the project's own words: a Plastic project has no origin (B2-107). */
+export const startsFrom = (project?: { readonly base?: string; readonly plastic?: { readonly native?: boolean } }): string =>
+  project?.plastic?.native ? `from ${project.base ?? 'the worked-on branch'}` : 'from the latest origin';
+/** What a branch is ahead by, and what is not saved to it yet: Plastic has changesets and pending changes. */
+export const aheadWord = (plastic: unknown): 'changeset' | 'commit' => (plastic ? 'changeset' : 'commit');
+export const unsavedWord = (plastic: unknown): string => (plastic ? 'pending change' : 'uncommitted file');
+
 export const NEEDS_GIT_WORKTREES = 'Needs git worktrees (Project Settings)';
+
+/** Pull requests, Actions and Issues: GitHub's, which a project kept on Plastic has none of. */
+export const NEEDS_GITHUB = 'Needs a project on GitHub';
+
+/**
+ * The extras: what a project on Plastic can't have by nature, each with its reason. They are shown
+ * disabled with it, never hidden. Everything else must work there (docs/plastic.md › Limits).
+ */
+export const EXTRAS = {
+  /** A worktree's pull request: Create PR, PR #12, a worktree made from a pull request. */
+  pr: NEEDS_GITHUB,
+  /** Open on GitHub, and the project page's GitHub line. */
+  github: NEEDS_GITHUB,
+  /** The rule your agent titles pull requests by. */
+  prTitle: NEEDS_GITHUB,
+  /** A plan that ends with one pull request. */
+  planPr: NEEDS_GITHUB,
+} as const;
+export type Extra = keyof typeof EXTRAS;
+
+/** Why this project can't use an extra; undefined when it can. On Plastic with no git remote, it can't. */
+export function extraWhy(project: { readonly plastic?: unknown; readonly sync?: { readonly upstream?: unknown } } | undefined, extra: Extra): string | undefined {
+  return project?.plastic && !project.sync?.upstream ? EXTRAS[extra] : undefined;
+}
 
 /**
  * A Plastic-mode project's task folders (plastic-tasks.ts). Where the disk clones (`canClone`: a Dev
@@ -147,12 +179,18 @@ export function plasticCopy(mode: CopyMode, source: CopySource, w: { readonly by
     fullSeconds: 0,
     fullBytes: w.bytes,
     fullFits: true,
+    plasticWeight: { bytes: w.bytes, art: w.art, files: w.files },
     why: instant
       ? `${PLASTIC_TASKS}, copied from the main folder in seconds (${size}). It shares the main folder’s space and brings what Plastic ignores along.`
       : lean
         ? `${PLASTIC_TASKS}, code only: art files are left out (${size}), so Unity can’t open a task folder.`
         : `${PLASTIC_TASKS}, with every file (${size}).`,
   };
+}
+
+/** What picking `mode` would give a Plastic project, before it's saved: the same weights as `choice`, read back from its numbers. */
+export function plasticPick(choice: CopyChoice, mode: CopyMode): CopyChoice {
+  return { ...plasticCopy(mode, choice.source, choice.plasticWeight ?? { bytes: choice.fullBytes, art: 0, files: 0 }, choice.instantPossible), ...(choice.devDriveHelps ? { devDriveHelps: true } : {}) };
 }
 
 /** Why Turns isn't used for a project with its git outside its folder: a task's turn commits in the main folder. */

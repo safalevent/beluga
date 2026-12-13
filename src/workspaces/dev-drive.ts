@@ -232,6 +232,14 @@ export async function endPrograms(pids: readonly number[], ps: Ps = powershell):
   await ps(`foreach ($id in @(${pids.map((n) => Math.trunc(n)).join(', ')})) { $p = Get-Process -Id $id -ErrorAction SilentlyContinue; if ($p) { if ($p.MainWindowHandle -ne 0) { [void]$p.CloseMainWindow() } else { Stop-Process -Id $id -Force -ErrorAction SilentlyContinue } } }; Start-Sleep -Seconds 2`);
 }
 
+/**
+ * The refusal when a program holds the folder and Windows names none (usingFolder finds those that
+ * name the folder on their command line; a terminal or an editor that only stands in it is not
+ * listed anywhere a quick call can read). It says where the user can look (B2-107).
+ */
+export const inUseWords = (name: string): string =>
+  `A program has ${name} open: often its editor, the game engine, or a terminal standing in the folder. To see which one, open Resource Monitor (Start, type resmon), go to CPU, and type ${name} in Associated Handles. Close that program and try again. Nothing was changed.`;
+
 /** Where a project's old folder waits until the move has worked. */
 export const movedAside = (root: string): string => `${root}.beluga-moved`;
 
@@ -251,7 +259,7 @@ export async function moveOnto(root: string, drive: string, deps: MoveDeps = {})
   if (existsSync(aside)) throw new Error(`${aside} is left from an earlier move. Delete it, then try again.`);
   const undoCopy = (): void => rmSync(to, { recursive: true, force: true });
   const rename = deps.rename ?? renameHeld;
-  const inUse = (): FolderInUse => new FolderInUse(`Something has ${path.basename(root)} open (its editor, the engine, a terminal or an agent). Close it and try again. Nothing was changed.`);
+  const inUse = (): FolderInUse => new FolderInUse(inUseWords(path.basename(root)));
   // Asked first, before minutes of copying: a folder that can be renamed (and is, straight back) has nothing open in it.
   await rename(root, aside).catch(() => Promise.reject(inUse()));
   await rename(aside, root).catch(() => Promise.reject(new Error(`${path.basename(root)} couldn’t be put back at its place. It is at ${aside}: close what has it open, then rename it back.`)));

@@ -207,7 +207,12 @@ export function ConfirmAlert({ menu, close }: NativeMenuProps<'confirm'>) {
         message={
           <>
             <p>
-              {worktree ? (
+              {worktree && ws.plasticTask ? (
+                <>
+                  This deletes the task’s folder and the conversation. {ws.plasticTask.pendingMode ? 'What it put in the main folder stays there.' : <>What is checked in on <code>{ws.branch ?? ''}</code> stays on Plastic.</>}
+                  {changed ? <> <strong>{count(changed, 'pending file')}</strong> not checked in (see Changes) {changed === 1 ? 'goes' : 'go'} with the folder.</> : null}
+                </>
+              ) : worktree ? (
                 <>
                   This deletes the worktree folder, its branch <code>{ws.branch ?? ''}</code> and the conversation.
                 </>
@@ -245,7 +250,11 @@ export function ConfirmAlert({ menu, close }: NativeMenuProps<'confirm'>) {
       <p>
         {worktree ? (
           <>
-            Everything of yours is kept: {changed ? <strong>{count(changed, 'uncommitted file')}</strong> : 'uncommitted changes'}, new files, and ignored files like <code>.env</code>. Its dependencies, builds and caches are cleared to save space{freed}, and the folder goes.
+            {ws.plasticTask && !ws.plasticTask.pendingMode ? (
+              <>Everything of yours is kept: {changed ? <><strong>{count(changed, 'pending file')}</strong> {changed === 1 ? 'is' : 'are'} checked in on its branch first</> : 'what is checked in stays on Plastic'}, and ignored files like <code>.env</code> are kept here.</>
+            ) : (
+              <>Everything of yours is kept: {changed ? <strong>{count(changed, 'uncommitted file')}</strong> : 'uncommitted changes'}, new files, and ignored files like <code>.env</code>.</>
+            )} Its dependencies, builds and caches are cleared to save space{freed}, and the folder goes.
           </>
         ) : (
           'The chat leaves the sidebar. You can restore it from Overview.'
@@ -272,7 +281,7 @@ export function ConfirmAlert({ menu, close }: NativeMenuProps<'confirm'>) {
       message={message}
       table={table}
       confirm={{ label: 'Archive', onClick: archive }}
-      {...(changed ? { alternative: { label: 'Commit & Archive', onClick: commitAndArchive } } : {})}
+      {...(changed && !ws.plasticTask ? { alternative: { label: 'Commit & Archive', onClick: commitAndArchive } } : {})}
       onCancel={close}
       wide={wide}
     >

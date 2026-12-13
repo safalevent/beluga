@@ -203,6 +203,8 @@ export interface WorkspaceRecord {
     readonly points?: Readonly<Record<string, number>>;
     /** Its branch's changeset Beluga last merged: a rewind can't go back past it. */
     readonly merged?: number;
+    /** Files Beluga wrote conflict markers in (bringParentIn): nothing lands or merges while one still has them. */
+    readonly unsolved?: readonly string[];
     /** A friend's task's branch it started from (Run Here: your agent on their task finds it again). */
     readonly from?: string;
     /**
@@ -358,4 +360,6 @@ export interface ProjectsConfig {
   readonly approvedScripts?: Readonly<Record<string, readonly string[]>>;
   /** Projects whose git folder Beluga keeps outside them (side-git.ts): root → git folder. */
   readonly gitDirs?: Readonly<Record<string, string>>;
+  /** Projects moved onto a Dev Drive: the path each keeps (a link there) → where its files are now (manager.ts setKeptPaths). */
+  readonly movedTo?: Readonly<Record<string, string>>;
 }

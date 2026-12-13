@@ -2,6 +2,7 @@ import type { LinkTarget } from './links.js';
 import { type AppState, type LogItem, type ReviewState, type SharedTab, type WorkspaceTab, newShares } from '../core/store.js';
 import type { TrustLevel } from '../core/settings.js';
 import { notOnPr, notOnPrLabel } from '../core/branch-state.js';
+import { extraWhy, startsFrom } from '../shared/copy-choice.js';
 import { describePr } from '../shared/format.js';
 import { COMPUTER, type ComputerKind, FILE_MANAGER } from '../shared/assistant.js';
 import { formatBytes } from '../shared/format.js';
@@ -235,12 +236,12 @@ export function stateOf(state: AppState, ws: Workspace, frame: number, now = Dat
   const gap = ws.kind === 'worktree' ? notOnPr(state.prs[ws.id], ws) : undefined;
   if (gap) return { label: `${notOnPrLabel(gap)}${st?.changed ? ` · ${st.changed} uncommitted change${st.changed > 1 ? 's' : ''}` : ''}`, color: theme.info, icon: glyph.dot, tone: 'info' };
   // Work in progress, not a problem: quiet, like the branch pill (no warning dot on the row).
-  if (st?.changed) return { label: `${st.changed} uncommitted change${st.changed > 1 ? 's' : ''}`, color: theme.muted, icon: glyph.dot, tone: 'muted' };
+  if (st?.changed) return { label: `${st.changed} ${ws.plasticTask ? 'pending' : 'uncommitted'} change${st.changed > 1 ? 's' : ''}`, color: theme.muted, icon: glyph.dot, tone: 'muted' };
   if (ws.kind === 'worktree' && state.prs[ws.id]?.state === 'MERGED') return { label: 'Merged on GitHub', color: theme.ok, icon: glyph.dot, tone: 'ok' };
   // Continued after a merged PR (prDone): what's landed is that PR's work, so nothing new yet (not Merged again).
   if (ws.kind === 'worktree' && st?.landed && ws.prDone !== undefined && !state.prs[ws.id]) return { label: 'Up to date', color: theme.ok, icon: glyph.dot, tone: 'ok' };
   if (ws.kind === 'worktree' && st?.landed && state.prs[ws.id]?.state !== 'OPEN') return { label: 'Merged', color: theme.ok, icon: glyph.dot, tone: 'ok' };
-  if (ws.kind === 'worktree' && st?.ahead) return { label: `Ready to merge · ${st.ahead} commit${st.ahead > 1 ? 's' : ''}`, color: theme.info, icon: glyph.dot, tone: 'info' };
+  if (ws.kind === 'worktree' && st?.ahead) return { label: `Ready to merge · ${st.ahead} ${ws.plasticTask ? 'changeset' : 'commit'}${st.ahead > 1 ? 's' : ''}`, color: theme.info, icon: glyph.dot, tone: 'info' };
   return { label: ws.kind === 'main' ? 'Main folder' : 'Up to date', color: theme.ok, icon: glyph.dot, tone: 'ok' };
 }
 
@@ -348,7 +349,7 @@ export function projectsModel(state: AppState, toggled: ReadonlySet<string>, fra
         ...(busy ? [{ text: ` ${SPINNER[frame % SPINNER.length]}`, color: theme.claude }] : worktrees && !open ? [{ text: ` ${worktrees}`, color: theme.muted }] : []),
       ],
       [
-        { label: `+${BRANCH}`, color: theme.info, action: { type: 'new_worktree', projectId: p.id }, hint: `New worktree in ${p.name} from the latest origin` },
+        { label: `+${BRANCH}`, color: theme.info, action: { type: 'new_worktree', projectId: p.id }, hint: `New worktree in ${p.name} ${startsFrom(p)}` },
         { label: '+◇', color: theme.claude, action: { type: 'new_chat', projectId: p.id }, hint: `New agent chat in ${p.name}'s main folder` },
         { label: '⋯', color: theme.muted, action: { type: 'project_menu', id: p.id }, hint: `More for ${p.name}: groups, hide, ${FILE_MANAGER}` },
       ],
@@ -510,8 +511,8 @@ function rowActions(state: AppState, p: Project, w: Workspace): Array<{ label: s
   const ahead = w.kind === 'worktree' ? (w.status?.ahead ?? 0) : 0;
   return [
     ...(conflict ? [{ label: 'Solve conflict', action: { type: 'ws', id: w.id, action: 'merge_claude' } as UiAction, hint: 'Ask your agent to resolve the merge conflict' }] : []),
-    ...(ahead > 0 && !(w.status?.changed ?? 0) && !conflict ? [{ label: 'Merge Locally', action: { type: 'ws', id: w.id, action: 'merge' } as UiAction, hint: `Merge ${w.branch} into ${p.name}'s main folder on this computer (nothing on GitHub)` }] : []),
-    ...(w.kind === 'worktree' && (ahead > 0 || pr) ? [{ label: pr ? 'View PR' : 'Open PR', action: { type: 'ws', id: w.id, action: 'pr' } as UiAction, hint: pr ? describePr(pr) : 'Your agent opens a pull request with a short description' }] : []),
+    ...(ahead > 0 && !(w.status?.changed ?? 0) && !conflict ? [w.plasticTask ? { label: 'Merge', action: { type: 'ws', id: w.id, action: 'merge' } as UiAction, hint: `Merge ${w.branch} into ${w.base ?? 'its branch'} on Plastic` } : { label: 'Merge Locally', action: { type: 'ws', id: w.id, action: 'merge' } as UiAction, hint: `Merge ${w.branch} into ${p.name}'s main folder on this computer (nothing on GitHub)` }] : []),
+    ...(w.kind === 'worktree' && (ahead > 0 || pr) && !extraWhy(p, 'pr') ? [{ label: pr ? 'View PR' : 'Open PR', action: { type: 'ws', id: w.id, action: 'pr' } as UiAction, hint: pr ? describePr(pr) : 'Your agent opens a pull request with a short description' }] : []),
   ];
 }
 
@@ -621,6 +622,8 @@ export function workspaceButtons(state: AppState, ws: Workspace): WorkspaceButto
   // What its runtime does instead (BLG-461): Compact greyed with why, Fork saying what comes along.
   const runtime = runtimeHere(ws.agent, state.self);
   const noCompact = fallbackFor(runtime, 'compact');
+  // On Plastic with no git remote there are no pull requests: the button stays, greyed, and says so.
+  const noPr = extraWhy(project, 'pr');
   const all: WorkspaceButton[] = ws.archived
     ? [
         { label: 'Restore', action: 'restore', hint: 'Bring this workspace back' },
@@ -633,12 +636,19 @@ export function workspaceButtons(state: AppState, ws: Workspace): WorkspaceButto
         ...(ws.askOnly ? [] : ([{ label: 'Review', action: 'review_claude', hint: 'Ask your agent to check everything: bugs, security, tests and quality' }] as WorkspaceButton[])),
         ...(ws.kind === 'worktree'
           ? ([
-              { label: 'Commit', action: 'commit', hint: changed ? `Commit ${changed} changed file(s)` : 'Nothing to commit', disabled: !changed },
-              pr
+              // A Plastic task checks in: the same action, in Plastic's words.
+              ws.plasticTask
+                ? { label: 'Check In', action: 'commit', hint: changed ? `Check in ${changed} changed file(s)` : 'Nothing to check in', disabled: !changed }
+                : { label: 'Commit', action: 'commit', hint: changed ? `Commit ${changed} changed file(s)` : 'Nothing to commit', disabled: !changed },
+              noPr
+                ? { label: 'PR', action: 'pr', hint: noPr, disabled: true }
+                : pr
                 ? { label: `PR #${pr.number}${pr.checks === 'passing' ? ' ✓' : pr.checks === 'failing' ? ' ✗' : pr.checks === 'pending' ? ' …' : ''}`, action: 'pr', hint: `${describePr(pr)}: open it, fix checks, or update it`, tone: pr.checks === 'failing' ? 'error' : pr.state === 'MERGED' ? 'ok' : 'info' }
                 : { label: 'PR', action: 'pr', hint: ahead || changed ? 'Your agent pushes and opens a pull request with a short description' : 'Nothing to put in a pull request yet', disabled: !ahead && !changed },
               conflict
                 ? { label: 'Solve conflict', action: 'merge_claude', hint: 'Ask your agent to resolve the merge conflict and finish the merge', tone: 'error' }
+                : ws.plasticTask
+                ? { label: 'Merge', action: 'merge', hint: changed ? 'Check in your changes first' : ahead ? `Merge ${ahead} changeset(s) into ${ws.base ?? 'its branch'} on Plastic` : 'Nothing to merge yet', disabled: !ahead || changed > 0 }
                 : {
                     label: 'Merge Locally',
                     action: 'merge',
@@ -655,7 +665,10 @@ export function workspaceButtons(state: AppState, ws: Workspace): WorkspaceButto
       ];
   // You choose which buttons show (Settings → Workspaces → Top bar buttons); hidden ones still work as /commands.
   // "Solve conflict" is never hidden: it's the way out of a conflict.
-  return all.filter((b) => b.action === 'merge_claude' || !state.prefs.hiddenButtons.includes(b.action));
+  // A pending changes task (Plastic) has no branch: its branch control has Put in the Main Folder and Check In…,
+  // and an agent check-in or a merge has nothing to work on (no dead button, B2-102).
+  const none = (b: WorkspaceButton): boolean => Boolean(ws.plasticTask?.pendingMode) && (b.action === 'commit' || b.action === 'merge');
+  return all.filter((b) => !none(b) && (b.action === 'merge_claude' || !state.prefs.hiddenButtons.includes(b.action)));
 }
 
 export function workspaceHeaderModel(state: AppState, ws: Workspace, width: number, frame = 0): Model {

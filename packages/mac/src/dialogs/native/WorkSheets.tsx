@@ -1,3 +1,4 @@
+import { shortBranch } from '@beluga/shared/branch-label.js';
 import { NewLabelSheet } from '../../tasks/NewLabelSheet.js';
 import { ProjectContextSheet } from '../../tasks/ProjectContextSheet.js';
 import { PipelineSheet } from '../../tasks/PipelineSheet.js';
@@ -58,7 +59,7 @@ function ForkSheet({ wsId, close }: { wsId: string; close: () => void }) {
     <FormSheet
       title={`Fork “${ws.name}”`}
       icon="branch"
-      intro="A new worktree that starts exactly where this one is: its commits, uncommitted changes, Scratch and conversation, so you can try another direction. This one stays as it is."
+      intro={`A new worktree that starts exactly where this one is: its ${ws.plasticTask ? 'changesets, pending changes' : 'commits, uncommitted changes'}, Scratch and conversation, so you can try another direction. This one stays as it is.`}
       submitLabel="Fork"
       canSubmit={Boolean(slug(name)) && !taken}
       onSubmit={() => {
@@ -68,7 +69,7 @@ function ForkSheet({ wsId, close }: { wsId: string; close: () => void }) {
       onCancel={close}
       width={500}
     >
-      <Field label="Name" htmlFor="fork-name" error={taken ? 'A workspace in this project has this name.' : undefined} hint={slug(name) ? <>Branch <code>beluga/{slug(name)}</code></> : undefined}>
+      <Field label="Name" htmlFor="fork-name" error={taken ? 'A workspace in this project has this name.' : undefined} hint={slug(name) && !ws.plasticTask ? <>Branch <code>beluga/{slug(name)}</code></> : undefined}>
         <TextInput id="fork-name" value={name} onChange={setName} maxLength={120} invalid={taken} />
       </Field>
     </FormSheet>
@@ -291,7 +292,7 @@ function CheckInPendingSheet({ wsId, into, close }: { wsId: string; into: string
   const [comment, setComment] = useState(name);
   return (
     <FormSheet
-      title={`Check In to ${into}`}
+      title={`Check In to ${shortBranch(into)}`}
       icon="commit"
       intro="Checks in the files this task put in your main folder, in one changeset. Your other pending changes stay pending."
       submitLabel="Check In"

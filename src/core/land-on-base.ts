@@ -1,3 +1,4 @@
+import { shortBranch } from '../shared/branch-label.js';
 import type { LandResult } from '../workspaces/land.js';
 import type { Workspace } from '../workspaces/types.js';
 import { titleOfBranch } from '../workspaces/pr.js';
@@ -36,19 +37,22 @@ export function turnsEnded(prev: readonly LogItem[], next: readonly LogItem[], s
 }
 
 /** What landing says (a toast, and a line in the chat when it couldn't). */
-export function landingWords(result: LandResult, into: string, pendingMode = false): { readonly text: string; readonly level: 'success' | 'warn' } | undefined {
+export function landingWords(result: LandResult, into: string, pendingMode = false, plastic = false): { readonly text: string; readonly level: 'success' | 'warn' } | undefined {
   const some = (files: readonly string[]): string => files.slice(0, 3).join(', ') + (files.length > 3 ? '…' : '');
   // A Plastic task in pending changes mode (workspaces/plastic-pending.ts): nothing is committed or checked in.
   if (pendingMode || (result.ok && result.pending)) {
     const again = `then ${PUT_IN_MAIN} again.`;
-    if (result.ok) return result.landed ? { text: `${result.landed} pending change${result.landed === 1 ? '' : 's'} in the main folder on ${into} · not checked in`, level: 'success' } : undefined;
+    if (result.ok) return result.landed ? { text: `${result.landed} pending change${result.landed === 1 ? '' : 's'} in the main folder on ${shortBranch(into)} · not checked in`, level: 'success' } : undefined;
     if (result.reason === 'wrong_branch') return { text: `Not put in the main folder: it is on ${result.current}, and this task works on ${into}. Switch the main folder to ${into} in Plastic, ${again}`, level: 'warn' };
     if (result.reason === 'moved' && result.newer === 'task') return { text: `Not put in the main folder: it is behind ${into} in ${some(result.files)}. Update the main folder from Plastic, ${again}`, level: 'warn' };
     if (result.reason === 'moved') return { text: `Not put in the main folder: ${some(result.files)} changed on ${into} since this task’s folder was updated, and this task changed ${result.files.length === 1 ? 'it' : 'them'} too. Update the task’s folder in the Plastic client (it merges them), ${again}`, level: 'warn' };
     return { text: `Not put in the main folder: it has other changes in ${some(result.files)}. Check them in or undo them in Plastic, ${again}`, level: 'warn' };
   }
+  // A Plastic task lands on the server: nothing is committed in the main folder, and nothing waits to be pushed.
+  if (result.ok && plastic) return result.landed ? { text: `Checked in and merged into ${shortBranch(into)} on Plastic`, level: 'success' } : undefined;
   if (result.ok) return result.landed ? { text: `Committed to ${into} in the main folder · not pushed yet`, level: 'success' } : undefined;
   if (result.reason === 'moved') return undefined;
+  if (result.reason === 'unsolved') return { text: `Not on ${into} yet: ${some(result.files)} still ${result.files.length === 1 ? 'has' : 'have'} conflict markers. It lands when they are solved and checked in.`, level: 'warn' };
   if (result.reason === 'turn') return { text: `Didn’t land on ${into}: ${result.holder} has the main folder now (turns). Land on ${into} again once it’s given back.`, level: 'warn' };
   if (result.reason === 'wrong_branch') return { text: `Didn’t land on ${into}: the main folder is on ${result.current}. Switch it to ${into}, then Land on ${into} again.`, level: 'warn' };
   if (result.reason === 'dirty') return { text: `Didn’t land on ${into}: you have your own changes in the main folder in ${some(result.files)}. Commit or stash them, then Land on ${into} again.`, level: 'warn' };
@@ -76,6 +80,8 @@ export interface LanderDeps {
   readonly ensureLoaded: (id: string) => void;
   /** It landed: the screens refresh (and listeners hear of it, like a merge). */
   readonly landed: (id: string) => void;
+  /** A Plastic task's conflict: bring the branch it lands on into its folder and ask its agent to solve it (it lands again when that turn ends). */
+  readonly solvePlastic?: (id: string) => Promise<unknown>;
   /** A turn of yours ended well in this worktree (whether or not anything lands). */
   readonly turnEnded?: (id: string) => void;
 }
@@ -130,9 +136,15 @@ export class Lander {
 
   private say(ws: Workspace, result: LandResult, into: string): void {
     const channel = `${WS}${ws.id}`;
-    const words = landingWords(result, into, Boolean(ws.plasticTask?.pendingMode));
+    const words = landingWords(result, into, Boolean(ws.plasticTask?.pendingMode), Boolean(ws.plasticTask));
     // Pending changes mode: in the main folder, not checked in, so nothing merged and the task isn't done.
-    if (result.ok && result.pending) return void (words && this.deps.toast(words.text, words.level));
+    if (result.ok && result.pending) return void (this.askedToRebase.delete(ws.id), words && this.deps.toast(words.text, words.level));
+    // Pending changes mode, its folder behind the branch in a file it changed: Beluga updates the folder and merges the file (its agent solves what both changed), then puts the work in the main folder. Once per landing, so a second refusal is said.
+    if (!result.ok && result.reason === 'moved' && result.newer !== 'task' && ws.plasticTask?.pendingMode && this.deps.solvePlastic && !this.askedToRebase.has(ws.id)) {
+      this.askedToRebase.add(ws.id);
+      void this.deps.solvePlastic(ws.id);
+      return;
+    }
     if (result.ok) {
       this.askedToRebase.delete(ws.id);
       if (!result.landed) return;
@@ -142,11 +154,14 @@ export class Lander {
       this.deps.landed(ws.id);
     }
     if (words) this.deps.toast(words.text, words.level);
-    if (result.ok) return;
+    // Its agent is still solving the conflict (it asked you something): said, and nothing more to do until that turn ends.
+    if (result.ok || result.reason === 'unsolved') return;
     // A conflict is the agent's to solve, in its own worktree: it lands again when that turn ends.
     if (result.reason === 'conflict' && !this.askedToRebase.has(ws.id)) {
       this.askedToRebase.add(ws.id);
-      this.deps.askClaude(rebasePrompt(into, result.files), channel);
+      // A Plastic task has no git to rebase with: Beluga brings the branch in, with conflict markers, and its agent solves them.
+      if (ws.plasticTask && this.deps.solvePlastic) void this.deps.solvePlastic(ws.id);
+      else this.deps.askClaude(rebasePrompt(into, result.files), channel);
       return;
     }
     this.deps.ensureLoaded(ws.id);

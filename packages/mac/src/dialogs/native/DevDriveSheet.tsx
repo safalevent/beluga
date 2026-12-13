@@ -44,9 +44,12 @@ export function DevDriveSheet({ projectId, close, back }: { projectId: string; c
   if (!project) return null;
   const drive = plan?.kind === 'use' ? plan.drive.slice(0, 2) : undefined;
   const w = choice?.weight;
-  const size = w ? formatBytes(w.trackedBytes) : 'the whole project';
+  // A Plastic project has no Turns in the main folder (docs/plastic.md, Limits), so that way isn't offered.
+  const plastic = Boolean(project.plastic?.native);
+  const bytes = w?.trackedBytes ?? choice?.plasticWeight?.bytes;
+  const size = bytes !== undefined ? formatBytes(bytes) : 'the whole project';
   const each = w ? duration(choice.fullSeconds) : 'a while';
-  const totalToday = w ? formatBytes(w.trackedBytes * (SHOWN + 1)) : undefined;
+  const totalToday = bytes !== undefined ? formatBytes(bytes * (SHOWN + 1)) : undefined;
   const rows = ['Worktree 1', 'Worktree 2', 'Worktree 3'];
   const steps: ReadonlyArray<readonly [string, string]> = [
     drive
@@ -82,7 +85,7 @@ export function DevDriveSheet({ projectId, close, back }: { projectId: string; c
         toast(client, `${project.name} is on your Dev Drive now. It opens from the same place as before. New worktrees are instant${moved.leftover ? `. Its old copy is at ${moved.leftover}. Delete it once you’ve checked nothing is missing` : ''}`, 'success');
       }}
       footer={
-        <span className={s.others}>
+        plastic ? undefined : <span className={s.others}>
           <Button
             size="small"
             variant="plain"
@@ -142,7 +145,7 @@ export function DevDriveSheet({ projectId, close, back }: { projectId: string; c
             </div>
           ))}
           <span className={s.total}>
-            <strong>{w ? formatBytes(w.trackedBytes) : 'One copy'}</strong> on disk, plus each worktree’s own changes · seconds for each new one
+            <strong>{bytes !== undefined ? formatBytes(bytes) : 'One copy'}</strong> on disk, plus each worktree’s own changes · seconds for each new one
           </span>
         </div>
       </div>
@@ -179,9 +182,9 @@ export function DevDriveSheet({ projectId, close, back }: { projectId: string; c
       </p>
       <div className={s.otherWays}>
         <span className={s.stepTitle}>Or, without a Dev Drive</span>
-        <span>
+        {plastic ? null : <span>
           <strong>Work in the Main Folder:</strong> no copies at all. Tasks take turns in {project.name}’s own folder, one at a time, each on its own branch; your own unsaved work there is put aside while a task has it.
-        </span>
+        </span>}
         <span>
           <strong>Keep Separate Copies:</strong> nothing changes. Each worktree is its own copy{w && choice?.leanPossible ? ', without the heavy asset folders' : ''}, and several can work at once.
         </span>
@@ -195,10 +198,12 @@ export function DevDriveSheet({ projectId, close, back }: { projectId: string; c
           </span>
         </p>
       ) : null}
-      <p className={s.needs}>
-        <Icon name="info" size={12} />
-        <span>{plan?.kind === 'cant' ? plan.why : 'It needs Windows 11, an administrator’s approval once, and 60 GB or more free on a drive (the Dev Drive only fills up as files go on it).'}</span>
-      </p>
+      {plan?.kind === 'use' ? null : (
+        <p className={s.needs}>
+          <Icon name="info" size={12} />
+          <span>{plan?.kind === 'cant' ? plan.why : 'It needs Windows 11, an administrator’s approval once, and 60 GB or more free on a drive (the Dev Drive only fills up as files go on it).'}</span>
+        </p>
+      )}
       </div>
     </FormSheet>
   );

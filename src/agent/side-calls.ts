@@ -1,3 +1,4 @@
+import os from 'node:os';
 import { answerChat } from './chat-answer.js';
 import { nameTask, titleChat, titlePlan } from './namer.js';
 import { reviewPr } from './pr-reviewer.js';
@@ -19,9 +20,10 @@ type SideCalls = Required<Pick<AgentBackend, 'nameTask' | 'titlePlan' | 'titleCh
  */
 export function sideCalls(complete: Complete, cwd: string, model?: string): SideCalls {
   return {
-    nameTask: (prompt, rule) => nameTask(prompt, { cwd, complete, ...(rule ? { rule } : {}) }),
-    titlePlan: (goal) => titlePlan(goal, { cwd, complete }),
-    titleChat: (content) => titleChat(content, { cwd, complete }),
+    // Names and titles come from the text alone: run in the room's folder, the model borrows words from that folder's name.
+    nameTask: (prompt, rule) => nameTask(prompt, { cwd: os.tmpdir(), complete, ...(rule ? { rule } : {}) }),
+    titlePlan: (goal) => titlePlan(goal, { cwd: os.tmpdir(), complete }),
+    titleChat: (content) => titleChat(content, { cwd: os.tmpdir(), complete }),
     answerChat: (req) => answerChat(req, { cwd, complete, ...(model ? { model } : {}) }),
     fixSetup: (dir, failed, output) => fixSetup(dir, failed, output, { complete }),
     fixRun: (dir, failed, output) => fixRun(dir, failed, output, { complete }),

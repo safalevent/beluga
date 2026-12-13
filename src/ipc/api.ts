@@ -107,6 +107,7 @@ export const PrefsPatch = z
     mouse: bool,
     tunnel: z.enum(['auto', 'p2p', 'cloudflared', 'ngrok', 'none']),
     keepAwake: z.enum(KEEP_AWAKE),
+    awakeWhileWorking: bool,
     runOn: z.string().regex(RUN_ON),
     lowPower: z.enum(LOW_POWER),
     selfApproval: z.enum(['never', 'ask']),
@@ -418,7 +419,10 @@ export const API = {
   // The ports a worktree's processes listen on now (BLG-801): [{ port, pid, name (vite, next…), host }].
   'workspaces.ports': args(id),
   'workspaces.askClaudeToReview': args(id),
-  'workspaces.askClaudeToMerge': args(id),
+  // `keep`: a Plastic task's files that aren't text and changed on both sides, each with the side to keep (workspaces.binarySides lists them).
+  'workspaces.askClaudeToMerge': { args: z.tuple([id]).rest(z.record(z.string().min(1).max(2000), z.enum(['task', 'branch']))) },
+  // A Plastic task's files that aren't text, changed in it and on the branch it merges into: → [{ file, task: { size, at }, branch: { size, at } }].
+  'workspaces.binarySides': args(id),
   // The project's own last step for this worktree (beluga.json planDone): move its tasks, or ask its agent.
   'workspaces.finish': args(id),
   'workspaces.compact': args(id, opt(z.string().max(2000))),

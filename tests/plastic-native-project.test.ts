@@ -4,6 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterAll, afterEach, describe, expect, it, vi } from 'vitest';
 import { fakeCm } from './fake-cm.js';
+import { waitFor } from './helpers.js';
 
 /**
  * A Plastic project with no git (Plastic mode), from add to Done: each task a Plastic workspace on
@@ -123,7 +124,10 @@ describe('a Plastic-mode project (no git)', () => {
     const task = await mgr.createWorktree(project().id, 'Jump higher');
     expect(task).toMatchObject({ branch: '/main/beluga-jump-higher', base: '/main', plasticTask: { rep: REP, baseCs: 7 } });
     expect(existsSync(path.join(task.path, '.plastic'))).toBe(true);
+    const gitBefore = ran.length;
     await expect(mgr.setTasksUse(project().id, 'git')).rejects.toThrow();
+    // Choosing Git worktrees asks once if there is a git, before anything else (B2-116): the only start of git here.
+    expect(ran.splice(gitBefore)).toEqual(['git']);
 
     // Its agent checked in once: one changeset ahead, Merge leads (a Plastic review when its board says so).
     writeFileSync(path.join(task.path, 'Jump.cs'), 'class Jump {}\n');
@@ -136,6 +140,11 @@ describe('a Plastic-mode project (no git)', () => {
     expect(branchState(state, live())!.steps.map((s) => s.id)).toEqual(['merge', 'plastic_review', 'land_on']);
     const review = boardOptions({ projects: { [project().id]: { plasticFinish: 'review' } } }, live());
     expect(branchState(state, live(), review)!.steps.map((s) => s.id)).toEqual(['plastic_review', 'merge', 'land_on']);
+    // Under review with nothing on its branch (rewound to its start): no Merge is offered.
+    const rewound = { ...live(), plasticReview: { id: 12, branch: live().branch!, head: 'x' }, status: { ...live().status!, ahead: 0, changed: 0 } };
+    expect(branchState(state, rewound)).toMatchObject({ kind: 'clean', steps: [] });
+    expect(branchState(state, { ...rewound, status: { ...rewound.status, ahead: 1 } })!.steps[0]!.id).toBe('merge');
+    expect(branchState(state, { ...rewound, status: { ...rewound.status, changed: 1 } })!.steps.map((s) => s.id)).toEqual(['commit']);
 
     // The merge sheet: on Plastic, into the branch it began from.
     const sheet = reviewMerge(await mgr.mergePreview(task.id));
@@ -153,7 +162,7 @@ describe('a Plastic-mode project (no git)', () => {
     expect(await mgr.merge(task.id, `${issue.key} ${issue.title}`)).toMatchObject({ ok: true, mainFolder: { kind: 'updated' } });
     const merge = calls.find((c) => c.args.includes('--merge'))!.args;
     expect(merge.slice(0, 3)).toEqual(['merge', 'br:/main/beluga-jump-higher', '--to=br:/main']);
-    expect(merge).toContain(`-c=Merge /main/beluga-jump-higher into /main: ${issue.key} Jump higher`);
+    expect(merge).toContain(`-c=Merge /beluga-jump-higher into /main: ${issue.key} Jump higher`);
     // The main folder was on /main with nothing pending: it follows.
     expect(calls.some((c) => c.cwd === root && c.args[0] === 'update')).toBe(true);
     expect(live().status?.landed).toBe(true);
@@ -271,6 +280,12 @@ describe('a Plastic-mode project (no git)', () => {
     expect(plain.copy).toBeUndefined();
     expect(existsSync(path.join(plain.path, 'Main.cs'))).toBe(false);
     expect(copies).toBe(1);
+
+    // Two tasks never show the same name (B2-107): started alike, or named alike afterwards.
+    const again = await mgr.createWorktree(project().id, 'Run');
+    expect([plain.name, again.name]).toEqual(['run', 'run-2']);
+    await mgr.renameWorktree(again.id, 'Jump');
+    expect(mgr.find(again.id)?.name).toBe('jump-2');
   });
 
   it('a worked-on branch: tasks start from it and merge into it wherever the main folder is; one task can start from another branch', async () => {
@@ -311,7 +326,8 @@ describe('a Plastic-mode project (no git)', () => {
 
     // Only a branch the server has, with a name Beluga reads back.
     await expect(mgr.setWorkedOn(project().id, '/main/gone')).rejects.toThrow(/no branch \/main\/gone/);
-    await expect(mgr.setWorkedOn(project().id, '/main/has space')).rejects.toThrow(/space/);
+    // The refusal says what to do next (B2-81).
+    await expect(mgr.setWorkedOn(project().id, "/main/has'quote")).rejects.toThrow(/Rename it in Plastic, or pick another branch/);
     await mgr.setWorkedOn(project().id, '/main/dev');
     await mgr.refresh();
     expect(project()).toMatchObject({ base: '/main/dev', sync: { branch: '/main/art' }, plastic: { workedOn: '/main/dev', branch: '/main/art' } });
@@ -329,7 +345,7 @@ describe('a Plastic-mode project (no git)', () => {
     await mgr.refresh();
     expect(mgr.find(task.id)?.base).toBe('/main/dev');
     const sheet = reviewMerge(await mgr.mergePreview(task.id));
-    expect(sheet.confirm).toBe('Merge into /main/dev');
+    expect(sheet.confirm).toBe('Merge into /dev');
     expect(sheet.checks.find((c) => c.id === 'branch')?.text).toMatch(/\/main\/dev.*\/main\/release/);
 
     // Merge goes into the branch it began from; the main folder isn't on it, so it isn't updated.
@@ -344,6 +360,11 @@ describe('a Plastic-mode project (no git)', () => {
     // Current branch again: the main folder on a changeset refuses, as before.
     await mgr.setWorkedOn(project().id, null);
     await expect(mgr.createWorktree(project().id, 'Z')).rejects.toThrow(/Switch the main folder/);
+    // The main folder switched since the project was read: the draft's default is the branch a task would start from now (B2-110).
+    const onChangeset = header;
+    header = `/main/release@${REP} (cs:7 - head)\n`;
+    expect((await mgr.branches(project().id)).base).toBe('/main/release');
+    header = onChangeset;
 
     // A fixed branch gone from the server: a new task says so.
     await mgr.setWorkedOn(project().id, '/main/release');
@@ -394,6 +415,8 @@ describe('a Plastic-mode project (no git)', () => {
     expect(await mgr.renameByUser(task.id, 'Taken')).toEqual({ name: 'taken', branch: '/main/beluga-taken-2' });
     expect(renames()).toEqual([['br:/main/beluga-quick', 'beluga-jump-higher'], ['br:/main/beluga-jump-higher', 'beluga-taken'], ['br:/main/beluga-jump-higher', 'beluga-taken-2']]);
     expect(project().workspaces.find((w) => w.id === task.id)).toMatchObject({ branch: '/main/beluga-taken-2', status: { branch: '/main/beluga-taken-2' } });
+    // cm moves a workspace to the new name only when the rename runs in it (B2-81): from the main folder, the task's next check-in finds no branch.
+    expect(calls.filter((c) => c.args[0] === 'branch' && c.args[1] === 'rename').map((c) => c.cwd)).toEqual([task.path, task.path, task.path]);
 
     // A teammate opened a review on it in Plastic: asked each time, so the branch stays.
     reviewed.add('/main/beluga-taken-2');
@@ -406,8 +429,115 @@ describe('a Plastic-mode project (no git)', () => {
     const parent = await mgr.createWorktree(project().id, 'parent');
     await mgr.createWorktree(project().id, 'child', parent.branch);
     const before = renames().length;
-    for (const ws of [mine, theirs, parent]) expect(await mgr.renameByUser(ws.id, 'Other')).toMatchObject({ name: 'other', branch: ws.branch, branchKept: 'plastic' });
+    // The same name asked for three tasks: each shows its own (B2-107).
+    for (const [n, ws] of [mine, theirs, parent].entries()) expect(await mgr.renameByUser(ws.id, 'Other')).toMatchObject({ name: n ? `other-${n + 1}` : 'other', branch: ws.branch, branchKept: 'plastic' });
     expect(renames().length).toBe(before);
+    expect(ran).toEqual([]);
+  });
+
+  it('tasks started at the same moment with the same words each get a name and a folder of their own (B2-99)', async () => {
+    const { mgr, project } = await plasticProject(() => undefined);
+    const made = await Promise.all(['Same words', 'Same words', 'Same words', 'Same words'].map((name) => mgr.createWorktree(project().id, name)));
+    expect(new Set(made.map((w) => w.name)).size).toBe(4);
+    expect(new Set(made.map((w) => w.path)).size).toBe(4);
+    expect(new Set(made.map((w) => w.branch)).size).toBe(4);
+    // A start that failed gives its name back.
+    const one = await mgr.createWorktree(project().id, 'after');
+    expect(one.name).toBe('after');
+  });
+
+  it('a landing that meets a rename of the task’s branch waits for it, and merges the branch under its new name (B2-99)', async () => {
+    const renamed = '/main/beluga-better-name';
+    const { mgr, project, calls } = await plasticProject((args) => {
+      if (args[0] === 'find' && args[1] === 'changeset') return args[2]!.includes(`branch='${renamed}'`) ? '9\n' : '';
+      if (args[0] === 'diff' && args.includes('--integration')) return 'a.gd\n';
+      return undefined;
+    });
+    const ws = await mgr.createWorktree(project().id, 'first words');
+    let release = (): void => undefined;
+    const gate = new Promise<void>((done) => (release = done));
+    const cm = mgr.cm;
+    mgr.cm = async (dir, args, ...rest) => {
+      if (args[0] === 'branch' && args[1] === 'rename') await gate;
+      return cm(dir, args, ...rest);
+    };
+    const rename = mgr.renameByUser(ws.id, 'Better name');
+    await waitFor(() => calls.some((c) => c.args[0] === 'find' && c.args[1] === 'review'));
+    const land = mgr.land(ws.id, 'First words');
+    release();
+    expect(await rename).toMatchObject({ branch: renamed });
+    expect(await land).toMatchObject({ ok: true, landed: 1 });
+    expect(calls.filter((c) => c.args[0] === 'merge').every((c) => c.args[1] === `br:${renamed}`)).toBe(true);
+    expect(calls.some((c) => c.args[0] === 'merge')).toBe(true);
+  });
+
+  it('a plan’s branch asked for again by its own name is that branch, not a second one (B2-99)', async () => {
+    const { mgr, project, calls } = await plasticProject(() => undefined);
+    const first = await mgr.planBranchOnPlastic(project().id, 'plan/hud');
+    expect((await mgr.planBranchOnPlastic(project().id, first.branch)).branch).toBe(first.branch);
+    expect(new Set(calls.filter((c) => c.args[0] === 'branch' && c.args[1] === 'create').map((c) => c.args[2]))).toEqual(new Set([`br:${first.branch}`]));
+  });
+
+  it('Tasks use › Git worktrees is refused while a Plastic task is left, and says when it is in the Archive (B2-81)', async () => {
+    const { mgr, project } = await plasticProject(() => undefined);
+    const open = await mgr.createWorktree(project().id, 'open one');
+    await expect(mgr.setTasksUse(project().id, 'git')).rejects.toThrow(/delete its Plastic task first \(open-one\)/);
+    await mgr.archive(open.id);
+    // The project's page says "0 active" then: the refusal says where the task is.
+    await expect(mgr.setTasksUse(project().id, 'git')).rejects.toThrow(/open-one; it is in the Archive/);
+    expect(project().plastic?.native).toBe(true);
+  });
+
+  it('nothing lands or merges while a file still has the conflict markers Beluga wrote; once they are gone it does (B2-82)', async () => {
+    const { mgr, project, calls } = await plasticProject(() => undefined);
+    const ws = await mgr.createWorktree(project().id, 'same scene');
+    const scene = path.join(ws.path, 'main.tscn');
+    writeFileSync(scene, '<<<<<<< /main/same-scene\ntext = "A"\n=======\ntext = "B"\n>>>>>>> /main\n');
+    // As bringParentIn leaves it: the files it wrote markers in are noted on the task.
+    (mgr as unknown as { patchRecord(id: string, patch: object): void }).patchRecord(ws.id, { plasticTask: { ...mgr.find(ws.id)!.plasticTask, unsolved: ['main.tscn'] } });
+    const before = calls.length;
+    expect(await mgr.land(ws.id, 'Same scene')).toEqual({ ok: false, reason: 'unsolved', files: ['main.tscn'] });
+    await expect(mgr.merge(ws.id)).rejects.toThrow(/main\.tscn still has conflict markers/);
+    expect(calls.slice(before).some((c) => c.args[0] === 'checkin' || c.args[0] === 'merge')).toBe(false);
+    writeFileSync(scene, 'text = "A and B"\n');
+    expect(await mgr.land(ws.id, 'Same scene')).toMatchObject({ ok: true });
+    expect(mgr.find(ws.id)!.plasticTask?.unsolved).toBeUndefined();
+  });
+
+  it('what a delete would lose is read from Plastic, never from git: the pending files in the task’s folder (B2-82)', async () => {
+    let dir = '';
+    const { mgr, project } = await plasticProject((args, cwd) => (args[0] === 'status' && args[1] !== '--header' && cwd === dir ? `CH ${path.join(dir, 'player.gd')} False NO_MERGES\nPR ${path.join(dir, 'new.png')} False NO_MERGES\n` : undefined));
+    const ws = await mgr.createWorktree(project().id, 'two pending');
+    dir = ws.path;
+    expect(await mgr.deleteLoss(ws.id)).toEqual({ files: 2, unpushed: 0 });
+  });
+
+  it('Archive checks in what is pending in the task’s folder first, then the folder goes: nothing of the owner’s is left behind (B2-82)', async () => {
+    let dir = '';
+    let pending = true;
+    const { mgr, project, calls } = await plasticProject((args, cwd) => {
+      if (args[0] === 'checkin' && cwd === dir) pending = false;
+      return args[0] === 'status' && args[1] !== '--header' && cwd === dir && pending ? `CH ${path.join(dir, 'player.gd')} False NO_MERGES\n` : undefined;
+    });
+    const ws = await mgr.createWorktree(project().id, 'hand edit');
+    dir = ws.path;
+    await mgr.archive(ws.id);
+    expect(mgr.find(ws.id)?.archived).toBe(true);
+    const mine = calls.filter((c) => c.cwd === dir).map((c) => c.args[0]);
+    expect(mine).toContain('checkin');
+    expect(calls.find((c) => c.args[0] === 'checkin' && c.cwd === dir)!.args.join(' ')).toContain('Work in progress');
+  });
+
+  it('a chat in a Plastic project becomes a Plastic task in place, and forks into one, with no git (B2-102)', async () => {
+    const { mgr, project, calls } = await plasticProject(() => undefined);
+    const chat = await mgr.createChat(project().id, 'talk first');
+    const { ws } = await mgr.chatToWorktree(chat.id, 'now build it', { base: project().base });
+    expect(ws).toMatchObject({ id: chat.id, kind: 'worktree', branch: '/main/beluga-now-build-it', plasticTask: { rep: REP } });
+    expect(mgr.list.flatMap((p) => p.workspaces).filter((w) => w.name === 'now-build-it')).toHaveLength(1);
+    const other = await mgr.createChat(project().id, 'second talk');
+    const fork = await mgr.fork(other.id, 'try it', { base: project().base });
+    expect(fork).toMatchObject({ kind: 'worktree', branch: '/main/beluga-try-it', forkedFrom: other.id, plasticTask: { rep: REP } });
+    expect(calls.filter((c) => c.args[0] === 'workspace' && c.args[1] === 'create')).toHaveLength(2);
     expect(ran).toEqual([]);
   });
 
@@ -424,6 +554,8 @@ describe('a Plastic-mode project (no git)', () => {
     const ignored = ['Library', '.env', 'secrets.json', path.join('tools', 'local.cfg')];
     const { base, root, mgr, calls, project } = await plasticProject((args, cwd) => {
       if (args[0] === 'status' && args.includes('--ignored')) return ignored.map((rel) => `IG ${path.join(cwd, rel)} ${rel === 'Library' ? 'True' : 'False'}`).join('\n');
+      // Plastic has .env.shared (checked in): the task's folder gets it from its branch.
+      if (args[0] === 'switch') writeFileSync(path.join(cwd, '.env.shared'), 'SHARED=1\n');
       return undefined;
     });
     const put = (rel: string, text: string): void => {
@@ -432,6 +564,7 @@ describe('a Plastic-mode project (no git)', () => {
     };
     put('.env', 'API=1\n');
     put('.env.local', 'LOCAL=1\n');
+    put('.env.shared', 'SHARED=1\n');
     put(path.join('Library', 'cache', 'big.bin'), 'cached\n');
     put('secrets.json', '{}\n');
     put(path.join('tools', 'local.cfg'), 'a=1\n');
@@ -443,6 +576,8 @@ describe('a Plastic-mode project (no git)', () => {
     expect(['.env', 'secrets.json', path.join('tools', 'local.cfg')].map(has)).toEqual([true, true, true]);
     expect([has('.env.local'), has('Library')]).toEqual([false, false]);
     expect(said(task.id).filter((t) => t.includes('.env.local'))).toHaveLength(1);
+    // A checked-in env file is there, so the chat never says it wasn't copied (B2-81).
+    expect([has('.env.shared'), said(task.id).some((t) => t.includes('.env.shared'))]).toEqual([true, false]);
     // Asked with the folders cut, so an ignored Library is one line.
     expect(calls.find((c) => c.args.includes('--ignored'))).toMatchObject({ cwd: root, args: ['status', '--ignored', '--cutignored', '--machinereadable'] });
     // The new task's copy and the check right after it walk the main folder once.
@@ -458,6 +593,23 @@ describe('a Plastic-mode project (no git)', () => {
     await ctl.checkEnv(project().id).finally(() => vi.restoreAllMocks());
     expect(walks()).toBe(2);
     expect([has('.envrc'), has('.env.local')]).toEqual([true, false]);
+
+    // The main folder's ignore.conf moved on (B2-81): the task's branch doesn't ignore that file yet, so there it
+    // would be a private file its check-in takes. It comes once both folders say the same.
+    ignored.push('.env.late');
+    put('.env.late', 'LATE=1\n');
+    put('ignore.conf', '.env.late\n');
+    vi.spyOn(Date, 'now').mockReturnValue(later + 120_000);
+    await ctl.checkEnv(project().id).finally(() => vi.restoreAllMocks());
+    expect(has('.env.late')).toBe(false);
+    // A task made while they differ gets none of the ignored files, and its chat names them.
+    const apart = (await ctl.newWorktree(project().id, 'Apart', { quiet: true }))!;
+    expect(existsSync(path.join(apart.path, '.env'))).toBe(false);
+    expect(said(apart.id).some((t) => t.includes('.env.late') && t.includes('ignore.conf'))).toBe(true);
+    writeFileSync(path.join(task.path, 'ignore.conf'), '.env.late\r\n');
+    vi.spyOn(Date, 'now').mockReturnValue(later + 240_000);
+    await ctl.checkEnv(project().id).finally(() => vi.restoreAllMocks());
+    expect(has('.env.late')).toBe(true);
 
     // Nothing to check: cm isn't asked at all.
     const plain = await plasticProject(() => undefined);

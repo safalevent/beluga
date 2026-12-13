@@ -44,6 +44,13 @@ function book(): MergeBook & { seen: MergeView[] } {
 }
 
 describe('merging from the phone', () => {
+  it('names a Plastic branch by its own name on the phone’s merge card, never by its full path (B2-110)', () => {
+    const card = MergeCheckView.parse(mergeCheckOf({ ...preview, from: '/main/dev/jump', into: '/main/dev', folderOn: '/main/dev' }));
+    expect(card.into).toBe('/dev');
+    // A git branch is left as it is.
+    expect(MergeCheckView.parse(mergeCheckOf({ ...preview, conflicts: [] })).into).toBe('main');
+  });
+
   it('says what the Mac’s Merge sheet says, with files by name and no folders', () => {
     const check = MergeCheckView.parse(mergeCheckOf(preview));
     expect(check).toMatchObject({ from: 'beluga/auth', into: 'main', commits: 1, files: 3, canMerge: false, conflicts: ['store.ts', 'Home.tsx'], subjects: ['Protect the payment routes'] });
@@ -59,6 +66,12 @@ describe('merging from the phone', () => {
     expect(await merge(session({ ok: false, reason: 'conflict', files: ['src/a.ts'] }).s, b, 'conv:ws:w1')).toMatchObject({ phase: 'conflicts', conflicts: ['a.ts'] });
     expect(await merge(session({ ok: false, reason: 'wrong_branch', files: [], current: 'dev', expected: 'main' }).s, b, 'conv:ws:w1')).toMatchObject({ phase: 'blocked', why: expect.stringContaining('on dev, not main') });
     await expect(merge(session({ ok: true }).s, b, 'conv:ws:main')).rejects.toThrow(/worktree/);
+  });
+
+  it('says why a merge was refused, in the PC’s words, when it throws (a Plastic merge) (B2-83)', async () => {
+    const { s } = session({ ok: true });
+    s.workspaces!.merge = async () => { throw new Error('world.bin is locked by another user\nat cm'); };
+    expect(await merge(s, book(), 'conv:ws:w1')).toMatchObject({ phase: 'blocked', why: 'It couldn’t merge: world.bin is locked by another user' });
   });
 
   it('asks Claude to resolve the conflicts in that worktree', async () => {

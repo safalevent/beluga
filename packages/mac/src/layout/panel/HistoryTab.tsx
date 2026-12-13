@@ -38,7 +38,7 @@ export function HistoryTab({ target }: { target: string }) {
         {log.error && !log.commits.length ? (
           <Empty icon="alert" title="Couldn’t read the history" detail={log.error} />
         ) : !log.commits.length && !log.loading ? (
-          <Empty icon="search" title="No commits match" detail="Try another branch, author or path." />
+          <Empty icon="search" title={project.plastic?.native ? 'No changesets match' : 'No commits match'} detail="Try another branch, author or path." />
         ) : !log.commits.length ? (
           <div className={h.dimPad}>Reading the history…</div>
         ) : (

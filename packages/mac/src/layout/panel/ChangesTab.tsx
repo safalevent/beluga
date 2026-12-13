@@ -1,7 +1,7 @@
 import { type KeyboardEvent, useEffect, useMemo, useRef, useState } from 'react';
 import type { Review } from '@beluga/workspaces/git.js';
 import { parseDiff } from '@beluga/shared/diff-lines.js';
-import { onPlastic } from '@beluga/core/branch-state.js';
+import { extraWhy } from '@beluga/shared/copy-choice.js';
 import { findWorkspace } from '@beluga/ui/workspace-models.js';
 import { Icon } from '../../components/Icon.js';
 import { ActionsContext, ActionsDropdown } from '../../components/SpecMenu.js';
@@ -59,7 +59,7 @@ function useChanges(wsId: string): { data: Review | undefined; loading: boolean;
   return { data: mine?.data ?? last.current, loading: !!mine?.loading, error: mine?.error, reload };
 }
 
-function Summary({ data, loading, grouped, onReload }: { data: Review; loading: boolean; grouped: boolean; onReload: () => void }) {
+function Summary({ data, loading, grouped, plastic, onReload }: { data: Review; loading: boolean; grouped: boolean; plastic: boolean; onReload: () => void }) {
   const totals = data.files.reduce((t, f) => ({ add: t.add + f.added, del: t.del + f.removed }), { add: 0, del: 0 });
   const commitItems = useCommitItems();
   const [showCommits, setShowCommits] = useState(false);
@@ -82,7 +82,7 @@ function Summary({ data, loading, grouped, onReload }: { data: Review; loading: 
         {data.commits.length ? (
           <button type="button" className={s.disclose} aria-expanded={showCommits} onClick={() => setShowCommits(!showCommits)}>
             <Icon name={showCommits ? 'chevronDown' : 'chevronRight'} size={9} />
-            {data.commits.length} commit{data.commits.length === 1 ? '' : 's'} ahead
+            {data.commits.length} {plastic ? 'changeset' : 'commit'}{data.commits.length === 1 ? '' : 's'} ahead
           </button>
         ) : null}
       </div>
@@ -116,8 +116,8 @@ function Actions({ wsId }: { wsId: string }) {
   const opening = useWsBusy(wsId);
   const ws = useApp((st) => findWorkspace(st.projects, wsId));
   const pr = useApp((st) => st.prs[wsId]);
-  // A project shared on Plastic has no Create PR: its branch control merges or asks for a Plastic review.
-  const plastic = useApp((st) => { const p = ws && st.projects.find((x) => x.id === ws.projectId); return Boolean(p && onPlastic(p)); });
+  // A project kept on Plastic has no pull requests: Create PR stays, greyed, and says why. Its branch control merges or asks for a Plastic review.
+  const noPr = useApp((st) => extraWhy(ws && st.projects.find((x) => x.id === ws.projectId), 'pr'));
   if (!ws) return null;
   const changed = ws.status?.changed ?? 0;
   const ahead = ws.status?.ahead ?? 0;
@@ -127,9 +127,9 @@ function Actions({ wsId }: { wsId: string }) {
   return (
     <div className={s.actions}>
       {worktree && changed ? (
-        <Tip label={`Commit ${changed} changed file${changed === 1 ? '' : 's'}`} keys={shortcutKeys('ws-commit')}>
+        <Tip label={`${ws.plasticTask ? 'Check in' : 'Commit'} ${changed} changed file${changed === 1 ? '' : 's'}`} keys={shortcutKeys('ws-commit')}>
           <Button size="small" variant="primary" icon="check" onClick={() => run('commit')}>
-            Commit
+            {ws.plasticTask ? 'Check In' : 'Commit'}
           </Button>
         </Tip>
       ) : null}
@@ -139,7 +139,13 @@ function Actions({ wsId }: { wsId: string }) {
             {`PR #${pr.number}`}
           </Button>
         </Tip>
-      ) : worktree && !plastic && (ahead || changed) ? (
+      ) : worktree && noPr && (ahead || changed) ? (
+        <Tip label={noPr}>
+          <Button size="small" icon="pr" aria-disabled aria-label={`Create PR: ${noPr}`}>
+            Create PR
+          </Button>
+        </Tip>
+      ) : worktree && (ahead || changed) ? (
         <>
           <Tip label="Pushes and opens a pull request, titled from its commits">
             <Button size="small" icon="pr" disabled={opening} onClick={() => quick()}>
@@ -268,6 +274,7 @@ function FileDiff({ wsId, path, onClose }: { wsId: string; path: string; onClose
 const openFiles = new Map<string, string>();
 
 export function ChangesTab({ wsId }: { wsId: string }) {
+  const plastic = useApp((st) => !!findWorkspace(st.projects, wsId)?.plasticTask);
   const api = useApi();
   const { client } = useBeluga();
   const prefs = usePrefs();
@@ -412,7 +419,7 @@ export function ChangesTab({ wsId }: { wsId: string }) {
   return (
     <div ref={split.ref} className={cx(s.stack, split.side && s.stackSide)}>
       <div className={s.top} style={split.listStyle}>
-        <Summary data={data} loading={loading} grouped={grouped} onReload={reload} />
+        <Summary data={data} loading={loading} grouped={grouped} plastic={plastic} onReload={reload} />
         <div ref={listRef} className={s.list} role="listbox" aria-label="Changed files" tabIndex={0} onKeyDown={onKey}>
           {grouped
             ? groups.map((g) => {

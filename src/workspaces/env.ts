@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import { cp, mkdir, readFile, readdir, stat } from 'node:fs/promises';
 import path from 'node:path';
-import { gitEnv } from './git.js';
+import { gitEnv, inGit } from './git.js';
 import { type CmRunner, within } from './plastic.js';
 
 /**
@@ -24,8 +24,12 @@ const LS_OPTS = { encoding: 'utf8', timeout: 15_000, maxBuffer: 32 * 1024 * 1024
 const lsArgs = (args: readonly string[]): string[] => ['ls-files', '--others', '-z', ...args];
 const listedFiles = (out: string): string[] => out.split('\0').filter((f) => f && !f.endsWith('/'));
 
+/** A folder git knows (a checkout or a worktree). A Plastic folder isn't one: git is never started for it, so a computer without git runs no failing process (B2-98). */
+const isCheckout = inGit;
+
 /** Untracked files git lists in a checkout (none when it isn't one, or git can't say). */
 function untracked(root: string, args: readonly string[]): string[] {
+  if (!isCheckout(root)) return [];
   try {
     return listedFiles(execFileSync('git', lsArgs(args), { ...LS_OPTS, cwd: root, env: { ...process.env, ...gitEnv(root) }, stdio: ['ignore', 'pipe', 'ignore'] }));
   } catch {
@@ -35,6 +39,7 @@ function untracked(root: string, args: readonly string[]): string[] {
 
 /** The same, without holding up the daemon while git looks. */
 function untrackedAsync(root: string, args: readonly string[]): Promise<string[]> {
+  if (!isCheckout(root)) return Promise.resolve([]);
   return new Promise((resolve) => {
     const child = execFile('git', lsArgs(args), { ...LS_OPTS, cwd: root, env: { ...process.env, ...gitEnv(root) } }, (err, out) => resolve(err ? [] : listedFiles(out)));
     child.stdin?.end();
@@ -150,7 +155,9 @@ export interface PlasticEnv {
 
 /** What a new Plastic task's chat says about the env files it wasn't given. */
 export const envNotCopiedWords = (files: readonly string[]): string =>
-  files.length === 1 ? `${files[0]} isn’t in Plastic’s ignore list, so it wasn’t copied.` : `${files.join(', ')} aren’t in Plastic’s ignore list, so they weren’t copied.`;
+  files.length === 1
+    ? `${files[0]} isn’t in Plastic’s ignore list, so it wasn’t copied: the task would check it in. Add it to ignore.conf and new tasks get it.`
+    : `${files.join(', ')} aren’t in Plastic’s ignore list, so they weren’t copied: the task would check them in. Add them to ignore.conf and new tasks get them.`;
 
 /** How long cm may take to list what a big workspace ignores. */
 const IGNORED_MS = 60_000;
@@ -214,6 +221,23 @@ export async function plasticEnvFiles(root: string, cm: CmRunner): Promise<Plast
   for (const rel of rules.literal) if (isIgnored(rel) && existsSync(path.join(root, rel))) found.add(rel);
   const all = [...found].sort();
   return { files: all.filter(isIgnored), notIgnored: all.filter((rel) => !isIgnored(rel)) };
+}
+
+/**
+ * Whether two folders of one Plastic repository ignore the same files: their root `ignore.conf` says
+ * the same (the user's own list is one for both). The file is versioned, so a task on an older
+ * changeset, or a main folder with an edit not checked in, can differ: a file one ignores is then a
+ * private file in the other, which the agent's `cm checkin --all --private` would check in (B2-81).
+ */
+export function sameIgnoreList(a: string, b: string): boolean {
+  const read = (dir: string): string => {
+    try {
+      return readFileSync(path.join(dir, 'ignore.conf'), 'utf8').replace(/\r\n/g, '\n').trim();
+    } catch {
+      return '';
+    }
+  };
+  return read(a) === read(b);
 }
 
 /** Copy env files from the main folder into a new worktree (only ones the worktree doesn't have). `files`: the list, when git isn't what says. */

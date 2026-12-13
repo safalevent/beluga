@@ -1,4 +1,5 @@
 import { baseName } from '@beluga/shared/os-path.js';
+import { extraWhy } from '@beluga/shared/copy-choice.js';
 import { Fragment, memo, useEffect, useMemo, useRef } from 'react';
 import type { Project } from '@beluga/workspaces/types.js';
 import { worktreeOrigin } from '@beluga/workspaces/origin.js';
@@ -199,7 +200,7 @@ const ProjectBlock = memo(function ProjectBlock({ p, depth, entries, arrange }: 
   const main = live.find((w) => w.kind === 'main');
   const archived = p.workspaces.filter((w) => w.archived);
   const item: Target = { project: p.id };
-  const githubItems = useGitHubMenuItems(p.id, Boolean(p.root));
+  const githubItems = useGitHubMenuItems(p.id, Boolean(p.root), extraWhy(p, 'github'));
   // Friends on the same GitHub repository you teamed up with (core/team).
   const teamItems = useTeamMenuItems(p.id);
   // Archived work stays out of the sidebar: the Overview's Archived list has it.

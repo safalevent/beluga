@@ -115,6 +115,25 @@ export function gitTalk(cwd: string, args: readonly string[], timeoutMs = 120_00
   });
 }
 
+/**
+ * Whether a folder is in something git keeps (a `.git` here or above). Asked before git is started
+ * for a folder that may be a Plastic one: there git is never run, so a computer without git starts
+ * no failing process (B2-98).
+ */
+export function inGit(dir: string): boolean {
+  // A Plastic project whose tasks use git worktrees keeps its git folder beside it (side git).
+  if (sideGitOf(dir)) return true;
+  for (let at = path.resolve(dir); ; ) {
+    if (existsSync(path.join(at, '.git'))) return true;
+    const up = path.dirname(at);
+    if (up === at) return false;
+    at = up;
+  }
+}
+
+/** Whether git can be started here at all (a computer of a team that only uses Plastic may have none). */
+export const gitRuns = (): Promise<boolean> => git(process.cwd(), ['--version'], 10_000).then(() => true, () => false);
+
 export const tryGit = (cwd: string, args: readonly string[]): Promise<string | undefined> => git(cwd, args).then((s) => s, () => undefined);
 
 /** git with `input` on its stdin (a long list of paths, for --stdin); otherwise as git(). */
@@ -157,7 +176,12 @@ export function parseWorktreeList(porcelain: string): WorktreeEntry[] {
 }
 
 export async function listWorktrees(repo: string): Promise<WorktreeEntry[]> {
-  return parseWorktreeList(await git(repo, ['worktree', 'list', '--porcelain']));
+  // A project with its git kept outside it: git names the main checkout by that git folder (it isn't called .git).
+  // Said by the project's own folder, or the git folder shows as a worktree of its own (B2-81).
+  return parseWorktreeList(await git(repo, ['worktree', 'list', '--porcelain'])).map((w) => {
+    const root = sideGitRoot(w.path);
+    return root ? { ...w, path: root } : w;
+  });
 }
 
 export async function isGitRepo(dir: string): Promise<boolean> {
@@ -530,6 +554,7 @@ async function countAgainst(dir: string, base: string, shipped: readonly string[
 async function readStatus(dir: string, base?: string, shipped: readonly string[] = []): Promise<Status> {
   // Never take the index lock just to look: a commit (yours or Claude's) may be running.
   // Always asked: files you edit, and new ones, change nothing git's refs or index would show.
+  if (!inGit(dir)) throw new GitError('not a git repository');
   const out = await git(dir, ['--no-optional-locks', 'status', '--porcelain=v1', '-b']);
   const [head = '', ...files] = out.split('\n').filter(Boolean);
   const branch = /^## (?:No commits yet on )?([^.\s]+)/.exec(head)?.[1];

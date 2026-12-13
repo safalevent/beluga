@@ -1,4 +1,4 @@
-import { appendFileSync, copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { appendFileSync, copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
 import { readdir, stat } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -7,6 +7,7 @@ import { type ChangedFile, type CombineResult, MARKER, type MergeResult, type Re
 import { type CloneResult, leaveOut } from './clone-tree.js';
 import { isPlasticProject } from './discovery.js';
 import type { MergeCommit, MergePreview } from './merge-preview.js';
+import { shortBranch } from '../shared/branch-label.js';
 import type { UpdateOutcome } from './sync.js';
 import { ALREADY_EXISTS, CM_TOO_MUCH, type CmRunner, checkedInAs, cmPaths, parseStatusHeader, repSpecOf, reviewBranchName, reviewIdOf, within } from './plastic.js';
 
@@ -81,11 +82,15 @@ export async function repoGuid(cm: CmRunner, dir: string, rep: string): Promise<
 export const repOfIdentity = (remote: string | undefined): string | undefined => (remote?.startsWith(IDENTITY) ? remote.slice(IDENTITY.length) || undefined : undefined);
 
 /**
- * A Plastic branch name that can travel to another computer: "/main/beluga-x". cm takes names with
- * spaces, but `cm status --header` can't be read back for them.
+ * A Plastic branch name Beluga can use and send to another computer: "/main/beluga-x", "/main/art
+ * pass", "/main/sanat işi". Letters of any language, digits, `_`, `.`, `-`, and single spaces inside
+ * a part. A quote, `@`, `#` or `:` is refused: the name goes into cm's queries and specs
+ * (`where branch='…'`, `br:…@rep`), where those end it.
  */
-export const shareableBranch = (name: string): boolean => /^\/[\p{L}\p{N}_.-]+(?:\/[\p{L}\p{N}_.-]+)*$/u.test(name) && !name.includes('..') && name.length <= 250;
-export const branchWithSpace = (name: string): string => `Plastic branch ${name} can’t go to another computer: its name has a space or a sign Beluga can’t read back. Rename it in Plastic first`;
+const BRANCH_PART = String.raw`[\p{L}\p{N}_.-]+(?: [\p{L}\p{N}_.-]+)*`;
+const BRANCH_NAME = new RegExp(String.raw`^\/${BRANCH_PART}(?:\/${BRANCH_PART})*$`, 'u');
+export const shareableBranch = (name: string): boolean => BRANCH_NAME.test(name) && !name.includes('..') && name.length <= 250;
+export const branchWithSpace = (name: string): string => `Beluga can’t use Plastic branch ${name}: its name has a sign that ends a name in Plastic’s commands (a quote, @, # or :). Rename it in Plastic first`;
 
 /** The branch a Plastic branch was made under ("/main/beluga-x" → "/main"); undefined for a top-level one. */
 export const parentBranch = (branch: string): string | undefined => {
@@ -114,8 +119,9 @@ export async function branchHasReview(cm: CmRunner, dir: string, branch: string)
 }
 
 /**
- * Give a branch a new last level (`cm branch rename`; a workspace on it follows the new name, and
- * so does a later review). "-2", "-3" when the name is taken. → its full name now.
+ * Give a branch a new last level (`cm branch rename`; the workspace it runs in, `dir`, follows the
+ * new name when it is on that branch, no other does; a later review follows too). "-2", "-3" when
+ * the name is taken. → its full name now.
  */
 export async function renameTaskBranch(cm: CmRunner, dir: string, branch: string, last: string): Promise<string> {
   for (let n = 1; ; n++) {
@@ -380,7 +386,8 @@ export type PendingFile = ChangedFile & { readonly from?: string };
 
 /**
  * What's not checked in, in a workspace. Lines are "CH <path> False NO_MERGES" (a move: "MV 100%
- * <from> <to> …"), paths absolute and with spaces: split on the known tail, never on spaces.
+ * <from> <to> …", and "CH+MV 100% …" when it also changed), paths absolute and with spaces: split on
+ * the known tail, never on spaces.
  */
 export async function pendingFiles(cm: CmRunner, dir: string): Promise<PendingFile[]> {
   // A code-only task's own cloak file is Beluga's, never the task's work.
@@ -397,8 +404,10 @@ async function statusFiles(cm: CmRunner, dir: string): Promise<PendingFile[]> {
     return rel ? slash(rel) : undefined;
   };
   for (const line of out.split(/\r?\n/)) {
-    const m = /^([A-Z]{2}) (.+) (?:True|False) .+$/.exec(line);
-    const state = m && STATE[m[1]!];
+    // A file can be two things at once ("CH+MV": changed and moved): a move wins, it says where the file came from.
+    const m = /^([A-Z]{2}(?:\+[A-Z]{2})*) (.+) (?:True|False) .+$/.exec(line);
+    const states = m ? m[1]!.split('+').map((code) => STATE[code]).filter((s) => s !== undefined) : [];
+    const state = states.includes('renamed') ? 'renamed' : states[0];
     if (!m || !state) continue;
     let abs = m[2]!;
     let from: string | undefined;
@@ -436,13 +445,25 @@ export interface TaskRef {
   readonly rep: string;
 }
 
+/** One round of status reads over a project's tasks: what the branch they merge into has, asked once (B2-99). */
+export type BaseReads = Map<string, { readonly after: number; readonly ids: Promise<number[]> }>;
+
+/** Changesets on the task's base since it started. Tasks of one round share the read: the answer is the server's, the same for each. */
+function behindOf(cm: CmRunner, t: Omit<TaskRef, 'rep'>, round?: BaseReads): Promise<number[]> {
+  const had = round?.get(t.base);
+  if (had && had.after <= t.baseCs) return had.ids.then((ids) => ids.filter((id) => id > t.baseCs));
+  const ids = changesetsOn(cm, t.dir, t.base, t.baseCs);
+  round?.set(t.base, { after: t.baseCs, ids });
+  return ids;
+}
+
 /**
  * A task's numbers: changed (not checked in), ahead (changesets on its branch), behind (on the
  * branch it merges into, since it started), landed (it has changesets and nothing of them is left
  * to merge). Nothing is ever only local, so unpushed is always 0.
  */
-export async function taskStatus(cm: CmRunner, t: Omit<TaskRef, 'rep'>): Promise<Status> {
-  const [pending, mine, theirs] = await Promise.all([pendingFiles(cm, t.dir), changesetsOn(cm, t.dir, t.branch), changesetsOn(cm, t.dir, t.base, t.baseCs)]);
+export async function taskStatus(cm: CmRunner, t: Omit<TaskRef, 'rep'>, round?: BaseReads): Promise<Status> {
+  const [pending, mine, theirs] = await Promise.all([pendingFiles(cm, t.dir), changesetsOn(cm, t.dir, t.branch), behindOf(cm, t, round)]);
   const landed = mine.length > 0 && (await mergedUp(cm, t.dir, t.branch));
   return { branch: t.branch, changed: pending.length, ahead: mine.length, behind: theirs.length, ...(landed ? { landed: true as const } : {}) };
 }
@@ -465,15 +486,35 @@ async function carriesCloak(cm: CmRunner, dir: string, branch: string): Promise<
   return out.split(/\r?\n/).some((l) => l.trim().replace(/^"|"$/g, '').replace(/\\/g, '/').replace(/^\//, '') === CLOAK);
 }
 
+/**
+ * The file a `cm patch` part is about, from its "diff -rauN --binary a/x b/x" line. A path with a
+ * letter outside ASCII comes quoted, its bytes as octal ("a/yeni \305\237ey.gd"): read back as UTF-8.
+ */
+export function patchFileOf(line: string): string | undefined {
+  const head = /^diff -\S* (?:--binary )?(?:"a\/(?:[^"\\]|\\.)+"|a\/.+?) (?:"b\/((?:[^"\\]|\\.)+)"|b\/(.+))$/.exec(line);
+  if (!head) return undefined;
+  if (head[1] === undefined) return head[2];
+  const bytes: number[] = [];
+  for (let i = 0; i < head[1].length; i++) {
+    const octal = /^\\([0-7]{3})/.exec(head[1].slice(i));
+    if (octal) {
+      bytes.push(Number.parseInt(octal[1]!, 8));
+      i += 3;
+    } else if (head[1][i] === '\\' && i + 1 < head[1].length) bytes.push(...Buffer.from(head[1][++i] === 't' ? '\t' : head[1][i]!, 'utf8'));
+    else bytes.push(...Buffer.from(head[1][i]!, 'utf8'));
+  }
+  return Buffer.from(bytes).toString('utf8');
+}
+
 /** Per file of `cm patch`'s git-style diff: lines added and removed. */
 export function patchCounts(patch: string): Map<string, { added: number; removed: number }> {
   const counts = new Map<string, { added: number; removed: number }>();
   let at: { added: number; removed: number } | undefined;
   for (const line of patch.split(/\r?\n/)) {
-    const head = /^diff -\S* (?:--binary )?a\/(.+) b\/(.+)$/.exec(line);
-    if (head) {
+    const file = patchFileOf(line);
+    if (file !== undefined) {
       at = { added: 0, removed: 0 };
-      counts.set(head[2]!, at);
+      counts.set(file, at);
     } else if (at && line.startsWith('+') && !line.startsWith('+++ ')) at.added++;
     else if (at && line.startsWith('-') && !line.startsWith('--- ')) at.removed++;
   }
@@ -501,7 +542,8 @@ export async function taskReview(cm: CmRunner, t: Pick<TaskRef, 'dir' | 'branch'
     cm(t.dir, ['patch', `br:${t.branch}`]).catch(() => ''),
     pendingFiles(cm, t.dir),
   ]);
-  const counts = patchCounts(patch);
+  // A binary's raw bytes are no lines: it counts as 0 (B2-83).
+  const counts = patchCounts(withoutBinaries(patch));
   const files = new Map<string, ChangedFile>();
   for (const line of listed.split(/\r?\n/)) {
     const m = /^([ACDM])\|"?(.+?)"?$/.exec(line.trim());
@@ -524,7 +566,7 @@ export async function taskFileDiff(cm: CmRunner, t: Pick<TaskRef, 'dir' | 'baseC
 }
 
 /** `rel` under `root` as an absolute path; undefined when it leads out (`..`, another drive's "D:/x"). */
-const inside = (root: string, rel: string): string | undefined => {
+export const inside = (root: string, rel: string): string | undefined => {
   if (/^[A-Za-z]:/.test(rel)) return undefined;
   const target = path.resolve(root, rel);
   return target.startsWith(path.resolve(root) + path.sep) ? target : undefined;
@@ -564,6 +606,9 @@ export async function checkinTask(cm: CmRunner, dir: string, message: string, le
 /** The most paths an agent names to check in at once in the main folder. */
 export const MAIN_CHECKIN_MAX = 50;
 
+/** cm 11's check-in from a folder that is behind its branch, when it won't bring the newer changesets by itself. */
+const MERGE_NEEDED = /A merge is needed from changeset/i;
+
 /**
  * Check in only the named paths (relative to the main folder; a folder takes what is pending under
  * it) on the main folder's branch: files a board wrote there, so a task made next starts from them
@@ -586,7 +631,14 @@ export async function checkinMainPaths(cm: CmRunner, root: string, paths: readon
   if (!pending.length) return { checkedIn: [] };
   const list = cmPaths(pending.map((f) => path.join(root, f)));
   // --dependencies: a new file's new folder goes in with it (cm refuses the file alone).
-  const out = await cm(root, ['checkin', ...list.args, '--all', '--private', '--dependencies', `-c=${comment}`], list.input);
+  const checkin = (): Promise<string> => cm(root, ['checkin', ...list.args, '--all', '--private', '--dependencies', `-c=${comment}`], list.input);
+  // The main folder is behind its branch and cm wants the newer changesets first: bring them, then check in. Never past a file changed on both sides.
+  const out = await checkin().catch(async (err: unknown) => {
+    if (!MERGE_NEEDED.test(errText(err))) throw err;
+    const up = await followBranch(cm, root);
+    if (up.kind !== 'updated') throw new Error(`The main folder needs the newer changesets of ${up.branch ?? 'its branch'} before this check-in. ${up.message}`);
+    return checkin();
+  });
   const at = checkedInAs(out);
   return { checkedIn: pending, ...(at !== undefined ? { changeset: at } : {}) };
 }
@@ -653,6 +705,9 @@ export function layPending(files: readonly PendingFile[], from: string, to: stri
     }
   }
 }
+
+/** A merge's changeset comment: branches by their own names ("/task-1", not "/main/task-1"), as every label writes them (shortBranch). */
+export const mergeComment = (from: string, into: string): string => `Merge ${shortBranch(from)} into ${shortBranch(into)}`;
 
 /** cm's line when merge-to stops on a conflict: it never exits after it. */
 export const PENDING_CONFLICTS = /There are pending file conflicts/i;
@@ -724,7 +779,7 @@ export async function taskMergePreview(cm: CmRunner, t: TaskRef & { readonly int
     changesetsOn(cm, t.dir, t.into, t.baseCs).catch(() => []),
   ]);
   const items = out.split(/\r?\n/).filter((l) => /^The (file|item|directory) /.test(l)).length;
-  const counts = [...patchCounts(patch).values()];
+  const counts = [...patchCounts(withoutBinaries(patch)).values()];
   return {
     from: t.branch,
     into: t.into,
@@ -762,6 +817,9 @@ export function withoutBinaries(patch: string): string {
     .join('');
 }
 
+/** `cm patch` with no diff.exe on PATH (a Windows computer without Git for Windows). */
+export const NO_DIFF_TOOL = 'Plastic’s cm needs a diff tool to write a task’s changes as a patch, and found none. Install Git for Windows (it brings diff.exe), or put a diff.exe on PATH, then ask again.';
+
 /**
  * The task branch's own change (`cm patch --integration`: what merging it brings, like a pull
  * request's diff) written to REVIEW_PATCH in its folder, binaries left out. → the file, or
@@ -775,6 +833,8 @@ export async function writeTaskPatch(cm: CmRunner, dir: string, branch: string):
     if (err instanceof Error && err.message === CM_TOO_MUCH) return undefined;
     throw err;
   });
+  // cm has no diff of its own: with none on PATH it prints where to get one and exits 0. That is no patch to review (B2-98).
+  if (raw !== undefined && /^\s*Diff not found/i.test(raw)) throw new Error(NO_DIFF_TOOL);
   const text = raw === undefined ? undefined : withoutBinaries(raw);
   if (text === undefined || Buffer.byteLength(text) > PATCH_CAP) return (rmSync(file, { force: true }), { tooBig: true });
   mkdirSync(path.dirname(file), { recursive: true });
@@ -800,6 +860,52 @@ export async function mergeTask(cm: CmRunner, t: Pick<TaskRef, 'dir' | 'branch'>
   return { ok: true, ...(changeset !== undefined ? { changeset } : {}) };
 }
 
+/** Which side of a file both changed is kept when it can't be merged as text (B2-108). */
+export type KeepSide = 'task' | 'branch';
+export type KeepSides = Readonly<Record<string, KeepSide>>;
+
+/** A file that isn't text, changed in the task and on the branch it merges into: what each side has, to pick one. */
+export interface BinarySides {
+  readonly file: string;
+  readonly task: { readonly size?: number; readonly at?: number };
+  readonly branch: { readonly size?: number; readonly at?: number };
+}
+
+/** A file's size at a changeset, and when that revision was checked in. */
+async function revisionAt(cm: CmRunner, dir: string, rep: string, file: string, cs: number): Promise<{ readonly size?: number; readonly at?: number }> {
+  const line = (await cm(dir, ['ls', file, `--tree=cs:${cs}@${rep}`, '--format={size}|{changeset}']).catch(() => '')).split(/\r?\n/)[0] ?? '';
+  const [size, made] = line.split('|').map((n) => Number.parseInt(n, 10));
+  const date = Number.isFinite(made) ? (await cm(dir, ['find', 'changeset', `where changesetid=${made}`, '--format={date}', "--dateformat=yyyy-MM-dd'T'HH:mm:ss", '--nototal']).catch(() => '')).trim() : '';
+  const at = Date.parse(date);
+  return { ...(Number.isFinite(size) ? { size } : {}), ...(Number.isFinite(at) ? { at } : {}) };
+}
+
+/** The file as it is in the task's folder now. */
+function fileNow(file: string): { readonly size?: number; readonly at?: number } {
+  try {
+    const st = statSync(file);
+    return { size: st.size, at: Math.round(st.mtimeMs) };
+  } catch {
+    return {};
+  }
+}
+
+/** Of the files both sides changed, those that aren't text on either side. */
+async function binaryOf(cm: CmRunner, t: { readonly dir: string; readonly rep: string }, both: readonly { readonly file: string; readonly src: number }[]): Promise<Array<{ readonly file: string; readonly src: number }>> {
+  const found = await mapLimit(both, AT_ONCE, async (b) => {
+    const mine = existsSync(path.join(t.dir, b.file)) ? readFileSync(path.join(t.dir, b.file), 'utf8') : undefined;
+    return isBinary(mine) || isBinary(await catAt(cm, t.dir, t.rep, b.file, b.src)) ? b : undefined;
+  });
+  return found.filter((b): b is { readonly file: string; readonly src: number } => b !== undefined);
+}
+
+/** The binary files a task and the branch it merges into both changed, with both sides, for the owner to pick one each (B2-108). Changes nothing. */
+export async function taskBinarySides(cm: CmRunner, t: Pick<TaskRef, 'dir' | 'rep'> & { readonly from: string }): Promise<BinarySides[]> {
+  const preview = await cm(t.dir, ['merge', `br:${t.from}`], undefined, { timeoutMs: MERGE_MS });
+  const binary = await binaryOf(cm, t, bothChanged(preview));
+  return mapLimit(binary, AT_ONCE, async (b) => ({ file: b.file, task: fileNow(path.join(t.dir, b.file)), branch: await revisionAt(cm, t.dir, t.rep, b.file, b.src) }));
+}
+
 /**
  * Bring `from` (the branch a task merges into) into the task's folder, ready to check in on its
  * branch: Plastic records the merge (so merging back has nothing left to conflict on), keeping the
@@ -808,19 +914,17 @@ export async function mergeTask(cm: CmRunner, t: Pick<TaskRef, 'dir' | 'branch'>
  * changed on both sides stops it first: the Plastic client merges those. Whatever wasn't checked in
  * is checked in before. → the files with markers, and the changeset of `from` it now has.
  */
-export async function bringIntoTask(cm: CmRunner, t: Pick<TaskRef, 'dir' | 'branch' | 'rep'> & { readonly from: string }): Promise<{ readonly conflicts: readonly string[]; readonly baseCs?: number }> {
+export async function bringIntoTask(cm: CmRunner, t: Pick<TaskRef, 'dir' | 'branch' | 'rep'> & { readonly from: string }, keep: KeepSides = {}): Promise<{ readonly conflicts: readonly string[]; readonly baseCs?: number }> {
   const preview = await cm(t.dir, ['merge', `br:${t.from}`], undefined, { timeoutMs: MERGE_MS });
   const cantSettle = (odd: readonly string[]): Error => new Error(`${odd.slice(0, 3).join(', ')}${odd.length > 3 ? ` and ${odd.length - 3} more` : ''} changed on one of ${t.branch} and ${t.from} and moved or deleted on the other: merge ${t.from} into ${t.branch} in the Plastic client`);
   if (unsettled(preview).length) throw cantSettle(unsettled(preview));
   // A code-only folder takes part too: cm loads the cloaked art it merges, and the check-in carries it (checked with cm 11).
   const both = bothChanged(preview);
-  const binary = (
-    await mapLimit(both, AT_ONCE, async (b) => {
-      const mine = existsSync(path.join(t.dir, b.file)) ? readFileSync(path.join(t.dir, b.file), 'utf8') : undefined;
-      return isBinary(mine) || isBinary(await catAt(cm, t.dir, t.rep, b.file, b.src)) ? b.file : undefined;
-    })
-  ).filter((f): f is string => f !== undefined);
-  if (binary.length) throw new Error(`${binary.slice(0, 3).join(', ')}${binary.length > 3 ? ` and ${binary.length - 3} more` : ''} changed on both ${t.branch} and ${t.from} and can’t be merged as text: merge ${t.from} into ${t.branch} in the Plastic client`);
+  const binary = await binaryOf(cm, t, both);
+  // A file that isn't text is never merged: the owner picks a side for each (Resolve Conflicts…), and it is kept whole.
+  const unpicked = binary.filter((b) => !keep[b.file]).map((b) => b.file);
+  if (unpicked.length) throw new Error(`${unpicked.slice(0, 3).join(', ')}${unpicked.length > 3 ? ` and ${unpicked.length - 3} more` : ''} changed on both ${t.branch} and ${t.from} and can’t be merged as text: pick which side to keep for each (Resolve Conflicts…), or merge ${t.from} into ${t.branch} in the Plastic client`);
+  const whole = new Set(binary.map((b) => b.file));
   await checkinTask(cm, t.dir, `Before merging ${t.from}`);
   const out = await cm(t.dir, ['merge', `br:${t.from}`, '--merge', '--keepdestination', '--nointeractiveresolution'], undefined, { stopOn: PENDING_CONFLICTS, timeoutMs: MERGE_MS });
   if (PENDING_CONFLICTS.test(out)) {
@@ -835,7 +939,7 @@ export async function bringIntoTask(cm: CmRunner, t: Pick<TaskRef, 'dir' | 'bran
   // Every side read first: a file Beluga can't merge as text (deleted here, unreadable, not text) is never kept as one side only.
   const sides: Array<{ readonly rel: string; readonly file: string; readonly base: string; readonly ours: string; readonly theirs: string }> = [];
   const cant: string[] = [];
-  const read = await mapLimit(bothChanged(out), AT_ONCE, async (b) => ({ b, base: await catAt(cm, t.dir, t.rep, b.file, b.base), theirs: await catAt(cm, t.dir, t.rep, b.file, b.src) }));
+  const read = await mapLimit(bothChanged(out).filter((b) => !whole.has(b.file)), AT_ONCE, async (b) => ({ b, base: await catAt(cm, t.dir, t.rep, b.file, b.base), theirs: await catAt(cm, t.dir, t.rep, b.file, b.src) }));
   for (const { b, base, theirs } of read) {
     const file = path.join(t.dir, b.file);
     const bytes = existsSync(file) ? readFileSync(file) : undefined;
@@ -847,6 +951,8 @@ export async function bringIntoTask(cm: CmRunner, t: Pick<TaskRef, 'dir' | 'bran
     await cm(t.dir, ['undo', '.', '-r']).catch(() => undefined);
     throw new Error(`${cant.slice(0, 3).join(', ')}${cant.length > 3 ? ` and ${cant.length - 3} more` : ''} changed on both ${t.branch} and ${t.from} and can’t be merged as text here: merge ${t.from} into ${t.branch} in the Plastic client`);
   }
+  // The merge kept the task's side of each (--keepdestination). The branch's side, where picked, is laid over it whole; the check-in records the merge either way.
+  for (const b of binary) if (keep[b.file] === 'branch') await cm(t.dir, ['cat', `serverpath:/${b.file}#cs:${b.src}@${t.rep}`, `--file=${path.join(t.dir, b.file)}`]);
   const conflicts: string[] = [];
   for (const s of sides) {
     const merged = mergeThree(s.base, s.ours, s.theirs, { ours: t.branch, theirs: t.from });
@@ -856,6 +962,88 @@ export async function bringIntoTask(cm: CmRunner, t: Pick<TaskRef, 'dir' | 'bran
   const head = await branchHead(cm, t.dir, t.from).catch(() => undefined);
   const baseCs = bothChanged(out).reduce((top, b) => Math.max(top, b.src), head ?? -1);
   return { conflicts, ...(baseCs >= 0 ? { baseCs } : {}) };
+}
+
+/** The paths `cm diff cs:a cs:b --format={path}` lists, as the workspace names them ("assets/a b.png"). */
+export const diffPaths = (out: string): string[] => out.split(/\r?\n/).map((l) => l.trim().replace(/^"|"$/g, '').replace(/\\/g, '/').replace(/^\//, '')).filter(Boolean);
+
+/**
+ * Write a file cm just wrote (an undo, an update) so that cm sees it as changed: cm compares the
+ * time and the size first, and a write in the same second with the same size (a binary kept whole)
+ * would look unchanged and never reach the main folder (B2-108).
+ */
+export function writeSeen(file: string, bytes: string | Buffer): void {
+  writeFileSync(file, bytes);
+  const later = new Date(Date.now() + 2000);
+  utimesSync(file, later, later);
+}
+
+/**
+ * A pending changes task's folder up to its branch's newest changeset, its pending work kept: a
+ * file changed here and on the branch is merged as text, with Beluga's markers where both changed
+ * the same lines (the task's side first). Nothing is checked in. A file that isn't text, or that
+ * was moved or deleted here, is refused before anything changes. → the files with markers, and
+ * the changeset the folder is on now.
+ */
+export async function bringIntoPendingTask(cm: CmRunner, t: { readonly dir: string; readonly rep: string; readonly name: string }, keep: KeepSides = {}): Promise<{ readonly conflicts: readonly string[]; readonly baseCs?: number }> {
+  const head = await headOf(cm, t.dir);
+  if (!head.branch || head.changeset === undefined) throw new Error(`${t.name}’s folder is on a changeset, not a branch: switch it to its branch in the Plastic client`);
+  const newest = await branchHead(cm, t.dir, head.branch);
+  if (newest === undefined || newest <= head.changeset) return { conflicts: [], baseCs: head.changeset };
+  const mine = (await pendingFiles(cm, t.dir)).filter((f) => f.state !== 'untracked');
+  const incoming = new Set(diffPaths(await cm(t.dir, ['diff', `cs:${head.changeset}`, `cs:${newest}`, '--format={path}'])));
+  const both = mine.filter((f) => incoming.has(f.path) || (f.from !== undefined && incoming.has(f.from)));
+  const names = (files: readonly string[]): string => `${files.slice(0, 3).join(', ')}${files.length > 3 ? ` and ${files.length - 3} more` : ''}`;
+  const odd = both.filter((f) => f.state !== 'modified').map((f) => f.path);
+  if (odd.length) throw new Error(`${names(odd)} changed on ${head.branch} and ${odd.length === 1 ? 'was' : 'were'} moved, added or deleted in ${t.name}: update its folder in the Plastic client`);
+  const sides = await mapLimit(both, AT_ONCE, async (f) => {
+    const file = path.join(t.dir, f.path);
+    const bytes = readFileSync(file);
+    const ours = bytes.toString('utf8');
+    const [base, theirs] = await Promise.all([catAt(cm, t.dir, t.rep, f.path, head.changeset!), catAt(cm, t.dir, t.rep, f.path, newest)]);
+    const text = base !== undefined && theirs !== undefined && Buffer.from(ours, 'utf8').equals(bytes) && ![base, ours, theirs].some((s) => isBinary(s) || s.includes('\uFFFD'));
+    return { rel: f.path, file, bytes, ours, base, theirs, text };
+  });
+  const cant = sides.filter((s) => !s.text && !keep[s.rel]).map((s) => s.rel);
+  if (cant.length) throw new Error(`${names(cant)} changed in ${t.name} and on ${head.branch} and can’t be merged as text: click Resolve Conflicts… to pick which side to keep`);
+  // The task's side steps out for the update (cm stops at a file changed on both sides), then comes back merged.
+  if (sides.length) {
+    const list = cmPaths(sides.map((s) => s.file));
+    await cm(t.dir, ['undo', ...list.args], list.input);
+  }
+  const back = (): void => sides.forEach((s) => writeSeen(s.file, s.bytes));
+  const out = await cm(t.dir, ['update'], undefined, { stopOn: NOT_MERGED, timeoutMs: MERGE_MS }).catch((err: unknown) => {
+    back();
+    throw err;
+  });
+  if (NOT_MERGED.test(out)) {
+    back();
+    throw new Error(`Plastic stopped at a file changed in ${t.name} and on ${head.branch}: update its folder in the Plastic client`);
+  }
+  const conflicts: string[] = [];
+  for (const s of sides) {
+    // Not text: one side whole. The update left the branch's; the task's is put back when that was picked.
+    if (!s.text) {
+      if (keep[s.rel] === 'task') writeSeen(s.file, s.bytes);
+      continue;
+    }
+    const merged = mergeThree(s.base!, s.ours, s.theirs!, { ours: t.name, theirs: head.branch });
+    writeSeen(s.file, merged.text);
+    if (merged.conflicts) conflicts.push(s.rel);
+  }
+  return { conflicts, baseCs: newest };
+}
+
+/** The same for a pending changes task: the files that aren't text, pending here and changed on its branch since (B2-108). Changes nothing. */
+export async function pendingBinarySides(cm: CmRunner, t: { readonly dir: string; readonly rep: string }): Promise<BinarySides[]> {
+  const head = await headOf(cm, t.dir);
+  if (!head.branch || head.changeset === undefined) return [];
+  const newest = await branchHead(cm, t.dir, head.branch);
+  if (newest === undefined || newest <= head.changeset) return [];
+  const incoming = new Set(diffPaths(await cm(t.dir, ['diff', `cs:${head.changeset}`, `cs:${newest}`, '--format={path}'])));
+  const both = (await pendingFiles(cm, t.dir)).filter((f) => f.state === 'modified' && incoming.has(f.path)).map((f) => ({ file: f.path, src: newest }));
+  const binary = await binaryOf(cm, t, both);
+  return mapLimit(binary, AT_ONCE, async (b) => ({ file: b.file, task: fileNow(path.join(t.dir, b.file)), branch: await revisionAt(cm, t.dir, t.rep, b.file, b.src) }));
 }
 
 /**
@@ -874,11 +1062,11 @@ export async function combineOnPlastic(cm: CmRunner, o: { readonly root: string;
     const pending = await pendingFiles(cm, o.dir);
     const marked = pending.filter((f) => f.state !== 'deleted' && MARKER.test(existsSync(path.join(o.dir, f.path)) ? readFileSync(path.join(o.dir, f.path), 'utf8') : '')).map((f) => f.path);
     if (marked.length) return { ok: false, branch: o.branch, dir: o.dir, merging, files: marked, plastic: true };
-    if (pending.length) await checkinTask(cm, o.dir, `Merge ${merging} into ${o.branch}`);
+    if (pending.length) await checkinTask(cm, o.dir, mergeComment(merging, o.branch));
   }
   let rep: string | undefined;
   for (const b of o.branches) {
-    if ((await mergeTask(cm, { dir: o.root, branch: b, into: o.branch, comment: `Merge ${b} into ${o.branch}` })).ok) continue;
+    if ((await mergeTask(cm, { dir: o.root, branch: b, into: o.branch, comment: mergeComment(b, o.branch) })).ok) continue;
     rep ??= (await headOf(cm, o.root)).rep;
     if (!rep) throw new Error('Couldn’t read the Plastic repository from cm status');
     if (open()) await cm(o.dir, ['update']);
@@ -888,7 +1076,7 @@ export async function combineOnPlastic(cm: CmRunner, o: { readonly root: string;
       writeFileSync(note, b);
       return { ok: false, branch: o.branch, dir: o.dir, merging: b, files: out.conflicts, plastic: true };
     }
-    await checkinTask(cm, o.dir, `Merge ${b} into ${o.branch}`);
+    await checkinTask(cm, o.dir, mergeComment(b, o.branch));
   }
   if (open()) await closeWorkspace(cm, o.dir);
   rmSync(note, { force: true });
@@ -933,8 +1121,11 @@ export async function followBranch(cm: CmRunner, root: string, into?: string): P
     // Files Plastic never had can't overlap; the rest only matter when the update brings them too.
     const mine = (await pendingFiles(cm, root)).filter((f) => f.state !== 'untracked');
     if (mine.length) {
+      // cm diff takes two changesets: a branch as the second one is read as a path ("was not found in the set of diffs").
+      const newest = await branchHead(cm, root, head.branch);
+      if (newest === undefined) return { kind: 'failed', branch: head.branch, message: `Couldn’t update from Plastic: it didn’t say what is new on ${head.branch}. Check that Plastic can be reached, then update again` };
       const incoming = new Set(
-        (await cm(root, ['diff', `cs:${head.changeset ?? 0}`, `br:${head.branch}`, '--format={path}'])).split(/\r?\n/).map((l) => l.trim().replace(/^"|"$/g, '').replace(/\\/g, '/').replace(/^\//, '')).filter(Boolean),
+        (await cm(root, ['diff', `cs:${head.changeset ?? 0}`, `cs:${newest}`, '--format={path}'])).split(/\r?\n/).map((l) => l.trim().replace(/^"|"$/g, '').replace(/\\/g, '/').replace(/^\//, '')).filter(Boolean),
       );
       const both = mine.filter((f) => incoming.has(f.path));
       if (both.length) return { kind: 'skipped', clash: true, branch: head.branch, message: `Plastic has newer versions of ${both.length === 1 ? 'a file' : `${both.length} files`} you changed here (${both.slice(0, 3).map((f) => f.path).join(', ')}${both.length > 3 ? '…' : ''}). Check in or undo ${both.length === 1 ? 'it' : 'them'} in Plastic, or let your agent handle it` };

@@ -2,6 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { gitEnv } from '../workspaces/git.js';
+import { mergeComment } from '../workspaces/plastic-tasks.js';
 import { HARMLESS_REDIRECT, isReadOnlyCommand, segments, words } from './read-only.js';
 import { THIS_COMPUTER } from '../shared/assistant.js';
 
@@ -271,13 +272,28 @@ export function mergeIntoMainPrompt(ctx: { branch: string; mainFolder: string; c
  * (Plastic recorded the merge) and wrote conflict markers in `conflicts`. The agent resolves them
  * and checks in on the task's branch; Merge then has nothing left to conflict on.
  */
-export function plasticSolvePrompt(ctx: { branch: string; into: string; conflicts: readonly string[] }): string {
+export function plasticSolvePrompt(ctx: { branch: string; into: string; conflicts: readonly string[]; pending?: boolean; kept?: Readonly<Record<string, 'task' | 'branch'>> }): string {
+  // Files that aren't text: the owner picked a side of each, and Beluga laid it in place (B2-108). The agent must not undo that pick.
+  const picked = Object.entries(ctx.kept ?? {});
+  const kept = picked.length
+    ? [`The owner picked which version to keep of ${picked.length === 1 ? 'a file' : 'files'} that can’t be merged: ${picked.map(([file, side]) => `${file} (${side === 'task' ? 'this task’s version' : `${ctx.into}’s version`})`).join(', ')}. Beluga already put ${picked.length === 1 ? 'that version' : 'those versions'} in place: leave ${picked.length === 1 ? 'it' : 'them'} exactly as ${picked.length === 1 ? 'it is' : 'they are'}, also when it replaces this task’s own change.`]
+    : [];
+  // Pending changes mode: no branch and no check-in. The files stay pending, and Beluga puts them in the main folder.
+  if (ctx.pending)
+    return [
+      `Beluga updated this task's folder to the newest ${ctx.into} and kept your pending changes.`,
+      ...kept,
+      `Your changes and ${ctx.into} changed the same lines in: ${ctx.conflicts.join(', ')}. Each place is marked with <<<<<<< (this task), =======, >>>>>>> ${ctx.into}. Resolve each one keeping both sides' intent, remove every marker, and ask me with a question if one needs a decision only I can make. ${ASK_ITS_AGENT}`,
+      'Then run the tests. Check nothing in, and never run cm undo, cm switch or cm update, and never git.',
+      `Then end your turn: Beluga puts the work in the main folder as pending changes when it ends. If something is left unresolved, say what is left.`,
+    ].join('\n');
   return [
     `Beluga brought ${ctx.into} into this task's Plastic workspace (on ${ctx.branch}), so it can merge back cleanly.`,
     ctx.conflicts.length
       ? `Both branches changed the same lines in: ${ctx.conflicts.join(', ')}. Each place is marked with <<<<<<< ${ctx.branch}, =======, >>>>>>> ${ctx.into}. Resolve each one keeping both sides' intent, remove every marker, and ask me with a question if one needs a decision only I can make. ${ASK_ITS_AGENT}`
       : 'Nothing conflicted: check that it still builds and its tests pass.',
-    `Then run the tests, and check in everything (the merge included): cm checkin --all --private -c="Merge ${ctx.into} into ${ctx.branch}". Never run cm undo, cm switch or cm update, and never git.`,
+    ...kept,
+    `Then run the tests, and check in everything (the merge included): cm checkin --all --private -c="${mergeComment(ctx.into, ctx.branch)}". Never run cm undo, cm switch or cm update, and never git.`,
     `Then end your turn: Beluga merges ${ctx.branch} into ${ctx.into} when it ends. If something is left unresolved, don't check in, and say what is left.`,
   ].join('\n');
 }

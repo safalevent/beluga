@@ -195,6 +195,22 @@ export function groupOf(key: string, by: GroupBy, projects: AppState['projects']
   return { name, color: `var(--series-${p ? slotOf(projects, p) : key ? 'other' : 'chats'})`, ...(p ? { projectId: p.id } : {}) };
 }
 
+/**
+ * The metrics in the words of the projects here (B2-83). When every project is kept on Plastic there
+ * are no pull requests: the same count is Plastic code reviews, and Plastic gives no line counts.
+ */
+export function metricsFor(projects: AppState['projects']): readonly MetricDef[] {
+  const real = projects.filter((p) => p.root);
+  if (!real.length || !real.every((p) => onPlastic(p))) return METRICS;
+  return METRICS.map((m) =>
+    m.id === 'prsMerged'
+      ? { ...m, label: 'Reviews merged', empty: (t) => (t.prsOpened ? undefined : 'No Plastic code review from Beluga’s tasks yet') }
+      : m.id === 'lines'
+        ? { ...m, aside: () => 'in merged reviews', empty: () => 'Plastic gives no line counts' }
+        : m,
+  );
+}
+
 /** Each project's (or agent's) number for a metric over a range, biggest first, with its name and colour. */
 export function groupRows(stats: StatsSnapshot, projects: AppState['projects'], by: GroupBy, metric: MetricDef, range: StatRange, now: number): GroupRow[] {
   const rows: GroupRow[] = [];

@@ -194,7 +194,7 @@ function WorkspaceDetails({ id }: { id: string }) {
         {ws.base ? <Field label="From">{ws.base}</Field> : null}
         {ws.status ? (
           <Field label="Changes">
-            {ws.status.changed} uncommitted{ws.status.carried ? ` · ${ws.status.carried} came along` : ''} · {ws.status.ahead} ahead{ws.status.behind ? ` · ${ws.status.behind} behind` : ''}
+            {ws.status.changed} {ws.plasticTask ? 'pending' : 'uncommitted'}{ws.status.carried ? ` · ${ws.status.carried} came along` : ''} · {ws.status.ahead} ahead{ws.status.behind ? ` · ${ws.status.behind} behind` : ''}
           </Field>
         ) : null}
         {ctx && state.contextMeter ? (
@@ -210,7 +210,7 @@ function WorkspaceDetails({ id }: { id: string }) {
         {ws.copy === 'lean' ? (
           <Field label="Copy">
             Code only · without {(ws.leftOut ?? []).join(', ')}{' '}
-            <Tip label="Bring the left-out folders in: the engine can open it then (Git LFS files are fetched)">
+            <Tip label={ws.plasticTask ? "Bring the art files in: the engine can open the folder then" : "Bring the left-out folders in: the engine can open it then (Git LFS files are fetched)"}>
               <button type="button" className={r.link} onClick={() => void api.workspaces.fillIn(ws.id).catch(() => undefined)}>
                 Bring Them In
               </button>

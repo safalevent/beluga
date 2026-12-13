@@ -1,3 +1,4 @@
+import { planInto } from '../../shared/plan-done.js';
 import { randomUUID } from 'node:crypto';
 import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
@@ -525,7 +526,7 @@ export class Plans {
    */
   setShipped(id: string, project: string, shipped: PlanShipped, opts: { readonly all: boolean; readonly where?: string }): Plan {
     const plan = this.need(id);
-    const there = this.setAlong(id, project, { shipped }, [event({ kind: 'beluga' }, opts.all ? 'done' : 'note', `${shipped.how === 'pr' ? `merged into main via #${shipped.number}` : 'merged into main here'}${opts.where ?? ''}`, shipped.at)]);
+    const there = this.setAlong(id, project, { shipped }, [event({ kind: 'beluga' }, opts.all ? 'done' : 'note', `${shipped.how === 'pr' ? `merged into main via #${shipped.number}` : `merged ${planInto(plan.branch)}`}${opts.where ?? ''}`, shipped.at)]);
     return opts.all && !plan.shipped ? this.change(there, { shipped }, []) : there;
   }
 

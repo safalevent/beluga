@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { isSecretPath } from '../../../core/shares.js';
+import { NEEDS_GITHUB } from '../../../shared/copy-choice.js';
 import { MAIN_CHECKIN_MAX } from '../../../workspaces/plastic-tasks.js';
 import { reachesProject, type Grant } from '../../domain/grant.js';
 import type { ExternalTool } from '../../domain/tools.js';
@@ -21,7 +22,7 @@ const RESULT_MAX = 60_000;
 const NAME_MAX = 200;
 
 /** The tools named for git or GitHub, and what a Plastic project has in their place. */
-const NO_GITHUB = 'It is not on GitHub: merge_worktree merges a task’s branch on the Plastic server, and plastic_status reads its state.';
+const NO_GITHUB = `${NEEDS_GITHUB}: merge_worktree merges a task’s branch on the Plastic server, and plastic_status reads its state.`;
 const UPDATE = 'Use plastic_update_main: it keeps your pending changes. When one of them is in the way, check it in with plastic_checkin first.';
 export const GIT_ONLY: Partial<Readonly<Record<ExternalTool, string>>> = {
   worktree_commit: 'Use plastic_checkin.',

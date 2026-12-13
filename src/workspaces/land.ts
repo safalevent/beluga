@@ -13,6 +13,8 @@ export type LandResult =
   | { readonly ok: false; readonly reason: 'moved'; readonly files: readonly string[]; readonly newer: 'main' | 'task' }
   /** `dirty`: the main folder's own changes are in files the work changes (or would be overwritten by it). */
   | { readonly ok: false; readonly reason: 'dirty' | 'conflict'; readonly files: readonly string[] }
+  /** A Plastic task whose conflict is being solved: these files still have the conflict markers Beluga wrote, so nothing is checked in or merged. */
+  | { readonly ok: false; readonly reason: 'unsolved'; readonly files: readonly string[] }
   | { readonly ok: false; readonly reason: 'wrong_branch'; readonly files: readonly string[]; readonly current: string; readonly expected: string }
   /** A task holds the main folder (turns, BLG-1068): nothing lands until it's given back. */
   | { readonly ok: false; readonly reason: 'turn'; readonly files: readonly string[]; readonly holder: string };

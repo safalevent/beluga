@@ -67,7 +67,7 @@ export function ContinueSheet({ wsId, close }: { wsId: string; close: () => void
       <Field label="Task" htmlFor="continue-task" hint={`Empty: your agent goes ahead with what you discussed. ${cmdReturn()} continues.`}>
         <TextArea id="continue-task" value={task} onChange={setTask} rows={4} placeholder="What should your agent change?" data-autofocus />
       </Field>
-      <Field label="Based on" htmlFor="continue-base" hint="Origin branches are fetched first, so it starts from the latest.">
+      <Field label="Based on" htmlFor="continue-base" hint={project.plastic?.native ? 'It starts from the newest changeset of this branch on Plastic.' : 'Origin branches are fetched first, so it starts from the latest.'}>
         <Popup id="continue-base" label="Based on" value={chosen} options={options} onChange={setBase} />
       </Field>
       <Field label="Agent" htmlFor="continue-agent" hint={fresh ? `${agentName(picked)} can’t pick up this conversation, so it starts fresh there, handed the conversation so far.` : 'Who goes on there. It keeps the conversation.'}>

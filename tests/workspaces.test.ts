@@ -612,6 +612,8 @@ describe('helpers', () => {
   it.skipIf(process.platform === 'win32')('slugs names and parses worktree lists', () => {
     expect(slug('  Fix: Auth / Login!! ')).toBe('fix-auth-login');
     expect(slug('!!!')).toBe('workspace');
+    // Letters of another language keep their place (B2-102): "çatal" was "atal".
+    expect(slug('Çatal deneme: IĞDIR İşi')).toBe('catal-deneme-igdir-isi');
     expect(parseWorktreeList('worktree /a\nHEAD 1\nbranch refs/heads/main\n\nworktree /b\nHEAD 2\ndetached\n')).toEqual([
       { path: '/a', head: '1', branch: 'main', detached: false, bare: false },
       { path: '/b', head: '2', branch: undefined, detached: true, bare: false },
