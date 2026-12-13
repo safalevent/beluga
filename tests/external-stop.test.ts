@@ -249,6 +249,20 @@ describe('stopping an external agent', () => {
     ]);
   });
 
+  it('a run of an agent that waits for a free slot counts toward its cap, and a full queue takes no new run', async () => {
+    f.store.dispatch({ type: 'prefs', prefs: { parallelRuns: 1 } });
+    const { grant } = f.grant();
+    const ext = externalRequester(grant.id);
+    await f.started(grant.id);
+    expect(f.host.runExternal(ext, 'ws:second', 'more')).toBe('queued');
+    expect(f.host.externalRunChannels(ext)).toEqual([CHANNEL, 'ws:second']);
+    expect(f.host.takesNewRun()).toBe(true);
+    for (let i = 0; i < 9; i++) f.host.runExternal(ext, `ws:q${i}`, 'more');
+    expect(f.host.takesNewRun()).toBe(false);
+    expect(f.host.runExternal(ext, 'ws:last', 'more')).toBe('denied');
+    f.service.stopAgent(grant.id);
+  });
+
   it('stop all reaches every agent', async () => {
     const one = f.grant().grant;
     f.grant();

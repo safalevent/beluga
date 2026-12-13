@@ -951,4 +951,36 @@ describe('concurrent runs', () => {
     const control = sessionControl(session(['ws:a']), { runCap: () => 2 });
     await expect(control.send({ by, chatId: 'c', message: 'm', mode: 'auto' })).resolves.toMatchObject({ delivery: 'started' });
   });
+
+  it('calls at once cannot pass the cap together, and one past it makes no worktree', async () => {
+    const running: string[] = [];
+    let made = 0;
+    const startWorktree = vi.fn(async () => {
+      await new Promise((r) => setTimeout(r, 20));
+      return { id: `w${++made}` };
+    });
+    const s = {
+      host: { externalLevel: () => 'full', externalRunChannels: () => running, mayRestartExternal: () => true, runningIn: () => false, runExternal: (_r: string, channel: string) => (running.push(channel), 'started') },
+      agentRef: { runtime: 'claude' },
+      sendChat: () => undefined,
+      toast: () => undefined,
+      runsAgent: () => true,
+      workspaces: { agentIn: () => undefined, ensureLoaded: () => undefined, refresh: async () => undefined, show: () => undefined, startWorktree, manager: { setStartedBy: () => undefined } },
+      store: { getState: () => ({ questions: [], projects: [] }) },
+    } as unknown as Session;
+    const control = sessionControl(s, { runCap: () => 2 });
+    const calls = await Promise.allSettled([1, 2, 3].map(() => control.launch({ by, projectId: 'p', message: 'm', strategy: 'worktree' })));
+    expect(calls.filter((c) => c.status === 'fulfilled')).toHaveLength(2);
+    expect(calls.find((c) => c.status === 'rejected')).toMatchObject({ reason: { denial: 'rate_limited', message: expect.stringMatching(/2 runs at once.*Nothing was made/) } });
+    expect(startWorktree).toHaveBeenCalledTimes(2);
+    // A full scan of every workspace can take minutes: the launch does not wait for it.
+    (s.workspaces as unknown as { refresh: () => Promise<void> }).refresh = () => new Promise(() => undefined);
+    running.length = 0;
+    await expect(control.launch({ by, projectId: 'p', message: 'm', strategy: 'worktree' })).resolves.toMatchObject({ delivery: 'started' });
+    // Beluga's own runs and queue are full: nothing is made either.
+    running.length = 0;
+    (s.host as { takesNewRun?: () => boolean }).takesNewRun = () => false;
+    await expect(control.launch({ by, projectId: 'p', message: 'm', strategy: 'worktree' })).rejects.toMatchObject({ denial: 'rate_limited', message: expect.stringContaining('nothing was made') });
+    expect(startWorktree).toHaveBeenCalledTimes(3);
+  });
 });

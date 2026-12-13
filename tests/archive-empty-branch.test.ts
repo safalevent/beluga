@@ -57,6 +57,14 @@ describe('a git worktree', () => {
     return { repo, origin, mgr, id, has };
   }
 
+  it('made at the same time with one name, each gets a folder and branch of its own (B2-100)', async () => {
+    const { mgr, id, has } = await project();
+    const made = await Promise.all([1, 2, 3].map(() => mgr.createWorktree(id, 'same', 'main')));
+    expect(new Set(made.map((w) => w.branch)).size).toBe(3);
+    expect(new Set(made.map((w) => w.path)).size).toBe(3);
+    for (const w of made) expect(has(w.branch!)).toBe(true);
+  });
+
   it('that did nothing loses its branch on archive, and Restore makes it again at the commit it started from', async () => {
     const { repo, mgr, id, has } = await project();
     const ws = await mgr.createWorktree(id, 'idle');

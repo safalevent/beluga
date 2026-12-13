@@ -1124,8 +1124,16 @@ export class AgentHost {
   }
 
   /** Where this external agent has a run going now. */
+  /** Whether a new run for an external agent would be taken now: a free slot, or room in your queue. */
+  takesNewRun(): boolean {
+    const queued = [...this.lanes.values()].reduce((n, l) => n + l.waiting.filter((w) => w.from === this.selfId).length, 0);
+    return Boolean(this.agent) && (this.running < this.slotLimit() || queued < MAX_QUEUED_PER_PERSON);
+  }
+
   externalRunChannels(requester: string): readonly string[] {
-    return [...this.lanes.values()].filter((l) => l.runAgent === requester && l.current && !l.current.signal.aborted).map((l) => l.channel);
+    // A run of its that waits for a free slot counts too: it is a run the agent has going.
+    const id = requester.slice(requester.indexOf(':') + 1);
+    return [...this.lanes.values()].filter((l) => (l.runAgent === requester && l.current && !l.current.signal.aborted) || l.waiting.some((w) => w.body.kind === 'agent_request' && w.body.via?.id === id)).map((l) => l.channel);
   }
 
   /**

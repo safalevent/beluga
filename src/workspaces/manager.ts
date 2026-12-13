@@ -321,6 +321,9 @@ export class WorkspaceManager {
   private saveRecord(record: WorkspaceRecord): void {
     this.records = [...this.records.filter((r) => r.id !== record.id), record];
     this.store.saveRecords(this.records);
+    // Its folder and branch are taken for real now: the holds that kept them free for it go.
+    this.claimed.delete(record.path);
+    if (record.branch) this.claimed.delete(`branch\n${record.projectRoot}\n${record.branch}`);
   }
 
   private patchRecord(id: string, patch: Partial<WorkspaceRecord>): void {
@@ -1387,7 +1390,11 @@ export class WorkspaceManager {
     const base = real(parent);
     for (let i = 1; ; i++) {
       const dir = path.join(base, i === 1 ? name : `${name}-${i}`);
-      if (!existsSync(dir) && !this.claimed.has(dir) && !this.records.some((r) => real(r.path) === dir)) return dir;
+      if (existsSync(dir) || this.claimed.has(dir) || this.records.some((r) => real(r.path) === dir)) continue;
+      // Held at once: worktrees made at the same time with one name get dir and dir-2, not one dir twice.
+      // shortcut: a start that fails keeps the folder and branch names until Beluga restarts (the next try gets -2), as plasticSlot does.
+      this.claimed.add(dir);
+      return dir;
     }
   }
 
@@ -1396,9 +1403,15 @@ export class WorkspaceManager {
     for (let i = 1; ; i++) {
       const name = i === 1 ? wanted : `${wanted}-${i}`;
       if (name === mine) return name;
+      // A rename (mine) holds nothing: only new worktrees race for a name.
+      const claim = mine === undefined ? `branch\n${repo}\n${name}` : '';
+      if (claim && this.claimed.has(claim)) continue;
       try {
         await g.git(repo, ['rev-parse', '--verify', '--quiet', `refs/heads/${name}`]);
       } catch {
+        // Checked again after the await: another start may have taken it meanwhile.
+        if (claim && this.claimed.has(claim)) continue;
+        if (claim) this.claimed.add(claim);
         return name;
       }
     }

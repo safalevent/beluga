@@ -51,19 +51,43 @@ export function sessionControl(session: Session, opts: { readonly runCap?: (agen
     if (pick.effort) manager?.setEffort(chatId, pick.effort === 'auto' ? null : pick.effort);
   };
 
+  /** Runs being made now (a worktree or a task on its way), by agent: they count toward the cap before they run. */
+  const starting = new Map<string, number>();
+  /** Room for one more run: a message into a chat where its run goes already needs none. */
+  const needRoom = (by: AgentId, channel?: string): void => {
+    const cap = opts.runCap?.(by.id);
+    if (cap === undefined) return;
+    const running = session.host.externalRunChannels(externalRequester(by.id));
+    if (channel && running.includes(channel)) return;
+    const going = running.length + (starting.get(by.id) ?? 0);
+    if (going >= cap) throw new ToolRefusal('rate_limited', `This agent has ${going} runs going or starting, and ${cap} runs at once is its limit. Nothing was made. Wait for one to end (beluga_chat_wait), then call again.`);
+  };
+  /** Holds a place under the cap while its run is made, so calls at once cannot pass it together. */
+  const withRoom = async <T>(by: AgentId, make: () => Promise<T>): Promise<T> => {
+    needRoom(by);
+    if (session.host.takesNewRun?.() === false) throw new ToolRefusal('rate_limited', `Beluga runs as many agents as it may at once, and as many messages wait as it takes, so nothing was made. Wait for runs to end (beluga_chat_wait), then call again.`);
+    starting.set(by.id, (starting.get(by.id) ?? 0) + 1);
+    try {
+      return await make();
+    } finally {
+      const left = (starting.get(by.id) ?? 1) - 1;
+      if (left) starting.set(by.id, left);
+      else starting.delete(by.id);
+    }
+  };
+
   /** Nothing is made or posted for a grant that has ended, card or no card. */
   const needLive = (by: AgentId): void => {
     if (session.host.externalLevel(externalRequester(by.id)) === 'blocked') throw new ToolRefusal('grant_gone', "This agent's grant has ended.");
   };
 
-  const deliver = (by: AgentId, chatId: string, message: string, mode: ExternalSendMode, pick: AgentPick = {}): RunReceipt => {
+  /** fresh: a run whose place under the cap was held while it was made. */
+  const deliver = (by: AgentId, chatId: string, message: string, mode: ExternalSendMode, pick: AgentPick = {}, fresh = false): RunReceipt => {
     needLive(by);
     const channel = channelOf(chatId);
     needAllowedRuntime(session.host.externalLevel(externalRequester(by.id)), session.workspaces?.agentIn(channel)?.runtime ?? session.agentRef.runtime);
     // A new run past the cap. A message into a chat where its run goes already starts none.
-    const cap = opts.runCap?.(by.id);
-    const running = cap === undefined ? [] : session.host.externalRunChannels(externalRequester(by.id));
-    if (cap !== undefined && running.length >= cap && !running.includes(channel)) throw new ToolRefusal('rate_limited', `This agent has ${running.length} runs going, and that is its limit. Wait for one to end.`);
+    if (!fresh) needRoom(by, channel);
     // Before anything is posted: a refused restart leaves no message behind.
     if (mode === 'restart' && !session.host.mayRestartExternal(externalRequester(by.id), channel)) throw new ToolRefusal('not_interruptible', NOT_YOURS);
     const runId = randomUUID();
@@ -71,7 +95,8 @@ export function sessionControl(session: Session, opts: { readonly runCap?: (agen
     session.workspaces?.ensureLoaded(chatId);
     session.sendChat(message, false, channel, runId, mode === 'steer' && session.host.runningIn(channel), false, { id: by.id, name: by.name, creationSource: 'mcp' });
     const delivery = session.host.runExternal(externalRequester(by.id), channel, message, { requestId: runId, mode });
-    if (delivery === 'denied') throw new Error('Beluga could not take this message now.');
+    // The owner's queue is shared, and full: a limit, not a failure.
+    if (delivery === 'denied') throw new ToolRefusal('rate_limited', 'Beluga has as many messages waiting for a free run as it takes, so nothing was posted. Wait for runs to end (beluga_chat_wait), then call again.');
     if (delivery === 'not_interruptible') throw new ToolRefusal('not_interruptible', NOT_YOURS);
     runsBy.set(runId, by.id);
     if (runsBy.size > RUNS_KEPT) runsBy.delete(runsBy.keys().next().value!);
@@ -106,21 +131,24 @@ export function sessionControl(session: Session, opts: { readonly runCap?: (agen
       // Before anything is made: an agent that is not installed or signed in leaves no worktree or chat behind.
       if (runtime && strategy !== 'existing_worktree') await checkReady(runtime);
       const agent = runtime ? { runtime, label: runtime } : undefined;
-      const made = strategy === 'existing_worktree'
-        ? undefined
-        : strategy === 'root'
+      if (strategy === 'existing_worktree') return { chatId: chatId!, ...deliver(by, chatId!, message, 'auto', pick) };
+      // Past the cap nothing is made: the place is held until the run is in.
+      return withRoom(by, async () => {
+        const made = strategy === 'root'
           ? await ctl.newChat(projectId, chatTitleFrom(message), undefined, { quiet: true })
           : await ctl.startWorktree(projectId, '', async () => 'worktree', { name: slugify(name ?? message), quiet: true, ...(baseRef ? { base: baseRef } : {}), ...(agent ? { agent } : {}), ...(pending !== undefined ? { pending } : {}) });
-      const id = made?.id ?? (strategy === 'existing_worktree' ? chatId : undefined);
-      if (!id) throw baseRef ? new ToolRefusal('invalid_request', `Beluga could not start a worktree from "${baseRef}". Use a branch of this project, or leave baseRef out to start from its current branch.`) : new Error('Beluga could not start this chat.');
-      if (made) {
+        const id = made?.id;
+        if (!id) throw baseRef ? new ToolRefusal('invalid_request', `Beluga could not start a worktree from "${baseRef}". Use a branch of this project, or leave baseRef out to start from its current branch.`) : new Error('Beluga could not start this chat.');
         ctl.manager.setStartedBy(id, { id: by.id, name: by.name });
         if (agent && strategy === 'root') ctl.manager.setAgent(id, agent);
-      }
-      if (made) await ctl.refresh();
-      return { chatId: id, ...deliver(by, id, message, 'auto', pick) };
+        // Shown now; the full scan waits on every worktree's status (minutes with many), so the launch does not wait for it.
+        ctl.show();
+        void ctl.refresh().catch(() => undefined);
+        return { chatId: id, ...deliver(by, id, message, 'auto', pick, true) };
+      });
     },
-    send: async ({ by, chatId, message, mode, model, effort }) => deliver(by, chatId, message, mode, { ...(model ? { model } : {}), ...(effort ? { effort } : {}) }),
+    withRoom,
+    send: async ({ by, chatId, message, mode, model, effort, held }) => deliver(by, chatId, message, mode, { ...(model ? { model } : {}), ...(effort ? { effort } : {}) }, held === true),
     run: (chatId, runId) => snapshot(session, channelOf(chatId), runId),
     interrupt: (by, chatId) => session.host.interruptExternal(externalRequester(by.id), channelOf(chatId)),
     rename: (chatId, name) => session.workspaces?.renameChat(chatId, name) ?? Promise.resolve(),

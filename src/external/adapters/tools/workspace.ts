@@ -171,8 +171,12 @@ export function workspaceTools(reads: ChatRead, port: WorkspacePort, control: Ch
         // Before the worktree is made, on the agent the task names: a wrong model leaves nothing behind.
         const task = port.task(String(args.key));
         if (Object.keys(pick).length) await control.checkPick(pick, task?.runtime, { project: task?.projectId });
-        const { chatId, message, checkedIn, carried } = await port.startTask(String(args.key), by, args.checkinPaths as string[] | undefined, args.localChanges ? { ...(args.from !== undefined ? { from: String(args.from) } : {}) } : undefined, args.then as TaskThen | undefined);
-        return saysPending({ chatId, ...(checkedIn ? { checkedIn } : {}), ...(carried ? { carried } : {}), ...(await control.send({ ...pick, by, chatId, message, mode: 'auto' })) });
+        // Past the agent's cap of runs at once, no worktree is made: its place is held until the run is in.
+        const start = async () => {
+          const { chatId, message, checkedIn, carried } = await port.startTask(String(args.key), by, args.checkinPaths as string[] | undefined, args.localChanges ? { ...(args.from !== undefined ? { from: String(args.from) } : {}) } : undefined, args.then as TaskThen | undefined);
+          return saysPending({ chatId, ...(checkedIn ? { checkedIn } : {}), ...(carried ? { carried } : {}), ...(await control.send({ ...pick, by, chatId, message, mode: 'auto', ...(control.withRoom ? { held: true } : {}) })) });
+        };
+        return control.withRoom ? control.withRoom(by, start) : start();
       },
     },
     {

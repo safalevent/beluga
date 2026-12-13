@@ -45,6 +45,8 @@ export interface SendRequest extends AgentPick {
   readonly chatId: string;
   readonly message: string;
   readonly mode: ExternalSendMode;
+  /** Sent inside withRoom: its place under the cap is held already. */
+  readonly held?: boolean;
 }
 
 export interface RunReceipt {
@@ -96,4 +98,6 @@ export interface ChatControl {
   checkPick(pick: AgentPick, runtime?: string, at?: { readonly chatId?: string | undefined; readonly project?: string | undefined }): Promise<void>;
   /** Refuses (invalid_request) an agent that is not installed or not signed in here, before anything is made. */
   checkReady?(runtime: string): Promise<void>;
+  /** Makes a run's place (a task's worktree) only under the agent's cap of runs at once, and holds it until the run is in. */
+  withRoom?<T>(by: AgentId, make: () => Promise<T>): Promise<T>;
 }

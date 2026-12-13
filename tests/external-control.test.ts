@@ -404,7 +404,7 @@ describe('approvals stay a person\'s, through every tool', () => {
     const session = {
       store, host, toast: () => undefined, sendChat: vi.fn(), runsAgent: () => true, agentRef: { runtime: 'claude', label: 'Claude' },
       questions: { answer: vi.fn() },
-      workspaces: { ensureLoaded: () => undefined, agentIn: () => undefined, renameChat: async () => undefined, refresh: async () => undefined, newChat: async () => ({ id: 'n' }), startWorktree: async () => ({ id: 'n' }), manager: { find: () => undefined, setStartedBy: () => undefined, setModel: () => undefined, setAgent: () => undefined } },
+      workspaces: { ensureLoaded: () => undefined, agentIn: () => undefined, renameChat: async () => undefined, refresh: async () => undefined, show: () => undefined, newChat: async () => ({ id: 'n' }), startWorktree: async () => ({ id: 'n' }), manager: { find: () => undefined, setStartedBy: () => undefined, setModel: () => undefined, setAgent: () => undefined } },
     } as unknown as Session;
     service = new ExternalService({ configFile: path.join(dir, 'c.json'), grantFile: path.join(dir, 'g.json'), auditFile: path.join(dir, 'a.jsonl'), port: 0, tools: [...readTools(reads), ...controlTools(reads, sessionControl(session))] });
     host.setExternalAgents(grantLookup(service.grants, Date.now));
@@ -519,7 +519,7 @@ describe('approvals stay a person\'s', () => {
       toast: () => undefined,
       host: { answerApproval: trap, runExternal: () => 'started', interruptExternal: () => 'no_active_run', runningIn: () => false, externalLevel: () => 'trusted' },
       questions: { answer: vi.fn() },
-      workspaces: { ensureLoaded: () => undefined, agentIn: () => undefined, renameChat: async () => undefined, refresh: async () => undefined, newChat: async () => ({ id: 'n' }), startWorktree: async () => ({ id: 'n' }), manager: { find: () => undefined, setStartedBy: () => undefined, setModel: () => undefined, setAgent: () => undefined } },
+      workspaces: { ensureLoaded: () => undefined, agentIn: () => undefined, renameChat: async () => undefined, refresh: async () => undefined, show: () => undefined, newChat: async () => ({ id: 'n' }), startWorktree: async () => ({ id: 'n' }), manager: { find: () => undefined, setStartedBy: () => undefined, setModel: () => undefined, setAgent: () => undefined } },
       sendChat: () => undefined,
       runsAgent: () => true, agentRef: { runtime: 'claude', label: 'Claude' },
     } as unknown as Session;
@@ -545,7 +545,7 @@ describe('approvals stay a person\'s', () => {
       store,
       toast: () => undefined,
       host: { runExternal: () => 'started', runningIn: () => false, externalLevel: () => 'full' },
-      workspaces: { ensureLoaded: () => undefined, agentIn: () => undefined, refresh: async () => undefined, startWorktree, manager: { setStartedBy: () => undefined, setModel, setEffort } },
+      workspaces: { ensureLoaded: () => undefined, agentIn: () => undefined, refresh: async () => undefined, show: () => undefined, startWorktree, manager: { setStartedBy: () => undefined, setModel, setEffort } },
       sendChat: () => undefined,
       runsAgent: () => true, agentRef: { runtime: 'claude', label: 'Claude' },
     } as unknown as Session;
@@ -585,7 +585,7 @@ describe('approvals stay a person\'s', () => {
       store: new Store(initialState('room', 'ask')),
       toast: () => undefined,
       host: { runExternal: () => 'started', runningIn: () => false, externalLevel: () => 'full' },
-      workspaces: { ensureLoaded: () => undefined, agentIn: () => undefined, refresh: async () => undefined, startWorktree, manager: { setStartedBy: () => undefined } },
+      workspaces: { ensureLoaded: () => undefined, agentIn: () => undefined, refresh: async () => undefined, show: () => undefined, startWorktree, manager: { setStartedBy: () => undefined } },
       sendChat: () => undefined,
       runsAgent: () => true, agentRef: { runtime: 'claude', label: 'Claude' },
     } as unknown as Session;
@@ -676,7 +676,7 @@ describe('a sidebar chat, with no project', () => {
       store: { getState: state }, toast: (t: string) => void toasts.push(t), sendChat: posted, runsAgent: () => true, agentRef: { runtime: 'claude', label: 'Claude' },
       host: { externalLevel: () => 'trusted', runExternal: () => 'started', runningIn: () => false, mayRestartExternal: () => true, interruptExternal: () => 'no_active_run' },
       questions: { answer: vi.fn() },
-      workspaces: { ensureLoaded: () => undefined, agentIn: () => undefined, renameChat: async () => undefined, refresh: async () => undefined, newChat, startWorktree: vi.fn(), manager },
+      workspaces: { ensureLoaded: () => undefined, agentIn: () => undefined, renameChat: async () => undefined, refresh: async () => undefined, show: () => undefined, newChat, startWorktree: vi.fn(), manager },
     } as unknown as Session;
     const reads = sessionReads({ state: state as never, loadHistory: () => [], stepsFor: () => ({ steps: [], missing: true }) as never, runtimes: async () => [] });
     service = new ExternalService({ configFile: path.join(dir, 'c.json'), grantFile: path.join(dir, 'g.json'), auditFile: path.join(dir, 'a.jsonl'), port: 0, tools: [...readTools(reads), ...controlTools(reads, sessionControl(session))], ask: async (title) => { cards.push(title); return answer; } });
@@ -915,7 +915,7 @@ describe('a late yes', () => {
     const session = {
       store, host, toast: () => undefined, sendChat: made.sendChat, runsAgent: () => true, agentRef: { runtime: 'claude', label: 'Claude' },
       questions: { answer: made.answer },
-      workspaces: { ensureLoaded: () => undefined, agentIn: () => undefined, renameChat: made.renameChat, refresh: async () => undefined, newChat: made.newChat, startWorktree: made.startWorktree, manager: { find: (id: string) => (id === 'mine' ? { startedByAgent: { id: grantId() } } : id === 'c1' ? {} : undefined), setStartedBy: () => undefined, setModel: () => undefined, setAgent: () => undefined } },
+      workspaces: { ensureLoaded: () => undefined, agentIn: () => undefined, renameChat: made.renameChat, refresh: async () => undefined, show: () => undefined, newChat: made.newChat, startWorktree: made.startWorktree, manager: { find: (id: string) => (id === 'mine' ? { startedByAgent: { id: grantId() } } : id === 'c1' ? {} : undefined), setStartedBy: () => undefined, setModel: () => undefined, setAgent: () => undefined } },
     } as unknown as Session;
     const clock = { now: Date.now() };
     let held: ((a: 'yes') => void) | undefined;
