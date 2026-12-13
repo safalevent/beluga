@@ -19,6 +19,15 @@ A criterion neither ticked nor explained is a gap: fail the milestone on it, unl
 (task_brief_edit with the task's key). A "not done" one: say whether the milestone can pass without it.
 A "deferred" one is checked again at the end of the plan: don't fail on it now.
 
+Check in this order, cheap first and whole suites last:
+1. Where the work is: each task's branch or changeset there, merged (or pushed) where its criteria say, nothing left uncommitted.
+2. Files, reports and proof that must exist.
+3. Typecheck (or the project's build check).
+4. The test files the tasks named, added or changed.
+5. The UI proof: screenshots, the app doing it.
+Stop at the first criterion that fails: record the fail with plan_gate at once. Name what failed, and list each criterion you did not check.
+Never start a long suite once a failure is known.
+
 This plan runs its test suites only at the end: don't run them for this check. Check by reading the code, the diffs, the tests the tasks wrote and their typecheck.
 Then call plan_gate with pass or fail and notes that say,
 per criterion, what you checked and found. On pass, the plan moves on by itself.
@@ -44,9 +53,21 @@ This is the plan's final check: every criterion deferred along the way must be s
 For each one: true on the combined work, tick it ("- [x]", task_brief_edit with that key); not true, fail the
 check and add a fix task for it with plan_update (name the criterion in its goal). Don't pass while one is still deferred.
 
+Check in this order, cheap first and whole suites last:
+1. Where the work is: each task's branch or changeset there, merged (or pushed) where its criteria say, nothing left uncommitted.
+2. Files, reports and proof that must exist.
+3. Typecheck (or the project's build check).
+4. The test files the tasks named, added or changed.
+5. The UI proof: screenshots, the app doing it.
+6. Whole suites, last: the full unit suite, then the e2e.
+Stop at the first criterion that fails: record the fail with plan_gate at once. Name what failed, and list each criterion you did not check.
+Never start a long suite once a failure is known.
+
 Everything you start ends with your turn, and nothing wakes you afterwards (no ScheduleWakeup, no waiting for a notification): run each command to the end inside this turn. In the foreground (Bash timeout up to 600000 ms); a longer one in the background with a log, waited on in foreground steps of under 10 minutes until it is done.
-This is the final step: run every test now, once, on the plan's combined work: typecheck, the full unit suite and the e2e.
-Combine the tasks' branches in one temporary worktree (git worktree add --detach, then merge each branch), run there, and remove it after.
+This is the final step: the whole suites run now, once, on the plan's combined work: the full unit suite and the e2e.
+Combine the tasks' branches in one temporary worktree (git worktree add --detach, then merge each branch) and run there.
+Keep that worktree while the check fails, and give its path (worktree) and the commit you checked (commit) to plan_gate: a re-check reuses it and its installed packages. Remove it once the check passes.
+A background command is stopped after 2 hours. Run a long suite in shards that each end well under that (Playwright and vitest take --shard=1/4, 2/4…), and add their counts up.
 Use the project's own commands for these: find them in its CLAUDE.md (or AGENTS.md), README, package scripts (or Makefile, CI config), and follow what they say about running them. A suite the project doesn't have is skipped, not a failure: if it has no e2e, say so in the notes.
 A failure that looks like load (a timeout, "did not start", a flaky wait while the machine is busy) counts only if it fails again when re-run once, alone.
 Then call plan_gate with pass or fail and notes that say,

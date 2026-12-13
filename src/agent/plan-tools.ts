@@ -119,6 +119,8 @@ const GATE = {
   milestone: z.string().min(1).max(400).describe('The milestone’s id (or its title)'),
   verdict: z.preprocess(verdictOf, z.enum(['pass', 'fail'])),
   notes: z.preprocess(notesOf, z.string().trim().min(1).max(200_000)).describe('Per criterion: what you checked and what you found (one line each). Plain text'),
+  commit: z.string().trim().min(4).max(80).optional().describe('The commit (or changeset) you checked: a re-check runs only what changed since'),
+  worktree: z.string().trim().min(1).max(4096).optional().describe('The temporary worktree you checked in, kept after a fail: a re-check reuses it'),
 };
 
 /** A tool's decision → the plan's. */
@@ -219,7 +221,7 @@ export function createPlanToolDefs(plan: PlanTools) {
       'plan_gate',
       'Record your check of a milestone whose tasks are finished: pass or fail, with notes saying per criterion what you checked and found.',
       GATE,
-      (a) => guarded(() => plan.gate(a.milestone, a.verdict, a.notes.length > GATE_NOTES_MAX ? `${a.notes.slice(0, GATE_NOTES_MAX - 20).trimEnd()}\n[notes cut short]` : a.notes)),
+      (a) => guarded(() => plan.gate(a.milestone, a.verdict, a.notes.length > GATE_NOTES_MAX ? `${a.notes.slice(0, GATE_NOTES_MAX - 20).trimEnd()}\n[notes cut short]` : a.notes, { ...(a.commit ? { commit: a.commit } : {}), ...(a.worktree ? { worktree: a.worktree } : {}) })),
     ),
     tool(
       'plan_review',

@@ -807,12 +807,12 @@ export class PlansWork {
       update: refuse,
       start: async () => refuse(),
       message: refuse,
-      gate: (milestone, verdict, notes) => {
+      gate: (milestone, verdict, notes, checked) => {
         const plan = this.plans.need(planId);
         const m = plan.body?.milestones.find((x) => x.id === milestoneId);
         if (!m) throw new Error('That milestone isn’t in the approved plan any more: nothing to record');
         if (findMilestone([m], milestone) !== m) throw new Error(`milestone: you check “${m.title}” only: call plan_gate again with milestone "${m.id}"`);
-        const said = full.gate(m.id, verdict, notes);
+        const said = full.gate(m.id, verdict, notes, checked);
         if (!said.startsWith('Recorded')) return said;
         const first = notes.trim().split('\n')[0]!.slice(0, 200);
         const auto = autonomyOf(plan, m) === 'autopilot';
@@ -893,13 +893,13 @@ export class PlansWork {
             reason,
           ),
         ),
-      gate: (milestone, verdict, notes) => {
+      gate: (milestone, verdict, notes, checked) => {
         const plan = plans.need(planId);
         const m = findMilestone(plan.body?.milestones ?? [], milestone);
         if (!m) throw new Error(`milestone: there's no milestone "${milestone.slice(0, 80)}" in the approved plan: use one of its ids (${(plan.body?.milestones ?? []).map((x) => x.id).join(', ')})`);
         // The user passed it while you checked: your verdict isn't needed any more.
         if (plan.runs[m.id]?.passedAt || (plan.merging?.[m.id] && !plan.merging[m.id]!.catchUp)) return 'The user already passed this milestone: nothing to record. Stop checking it and end your turn.';
-        plans.recordCheck(planId, m.id, { by: actor ?? this.claude(), verdict, notes });
+        plans.recordCheck(planId, m.id, { by: actor ?? this.claude(), verdict, notes, ...(checked?.commit ? { commit: checked.commit } : {}), ...(checked?.worktree ? { worktree: checked.worktree } : {}) });
         this.pilot.schedule();
         const auto = autonomyOf(plan, m) === 'autopilot';
         return verdict === 'pass' ? (auto ? 'Recorded: the milestone passes and the plan moves on.' : 'Recorded: the user passes the milestone.') : 'Recorded as failed. Add the fix tasks with plan_update.';
