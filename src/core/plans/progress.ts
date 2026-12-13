@@ -1,4 +1,4 @@
-import { type BoardState, type Issue, issueById } from '../board/model.js';
+import { type BoardState, type Issue, isOpen, issueById } from '../board/model.js';
 import { type Autonomy, type Combining, type MilestoneAgent, type MilestoneRun, type Plan, type PlanBody, type PlanMerge, type PlanMilestone, type PlanTask, type TaskWatch, autonomyOf, milestoneDeps, openMilestones, shownBody, startsByItself } from './model.js';
 import { type RunInfo, type TaskPulse, type WaitingMessage, messageState, pulseOf, pulseWords } from './watchdog.js';
 
@@ -89,7 +89,13 @@ export interface MilestoneView {
    * tasks (wrapping one up, about to start the next), when no task card says so.
    */
   readonly agentNow?: TaskPulse;
+  /** Tasks its task agents proposed that aren't in the plan yet and are still open (B2-127): open work, so it isn't checked yet. */
+  readonly proposed?: readonly Issue[];
 }
+
+/** “KLD-40 “Fix the login”, proposed by KLD-12, waits to be added to the plan”: why a milestone holds for its proposals. */
+export const proposedWords = (proposed: readonly Issue[], keyOf: (task: string) => string): string =>
+  proposed.map((i) => `${i.key} “${i.title}”${i.proposedBy ? `, proposed by ${keyOf(i.proposedBy.task)},` : ''}`).join('; ') + ` ${proposed.length === 1 ? 'waits' : 'wait'} to be added to the plan (or closed)`;
 
 /** The one thing a plan waits for (the page's main button). */
 export type NextStep =
@@ -347,10 +353,15 @@ export function planView(plan: Plan, board: BoardState, live: Live = NOBODY_LIVE
     }
   });
 
+  // Proposed by its task agents, still open and not in the plan yet (B2-127): each holds its milestone open.
+  const inPlan = new Set(body.milestones.flatMap((m) => m.tasks.flatMap((t) => (t.issueId ? [t.issueId] : []))));
+  const proposals = board.issues.filter((i) => i.proposedBy?.id === plan.id && !i.plan && !inPlan.has(i.id) && !i.archivedAt && isOpen(i.status));
+
   const milestones: MilestoneView[] = body.milestones.map((m, index) => {
     const tasks = m.tasks.map((t) => views.get(t.id)!);
     const counted = tasks.filter((t) => t.state !== 'canceled' && t.state !== 'missing');
     const done = counted.filter((t) => FINISHED.has(t.state)).length;
+    const proposed = proposals.filter((i) => i.proposedBy!.milestone === m.id);
     const run = plan.runs[m.id] ?? {};
     const autonomy = autonomyOf(plan, m);
     const merging = plan.merging?.[m.id];
@@ -360,12 +371,13 @@ export function planView(plan: Plan, board: BoardState, live: Live = NOBODY_LIVE
     if (merging && !merging.catchUp) state = 'merging';
     else if (run.passedAt) state = 'passed';
     else if (!openIds.has(m.id)) state = 'later';
-    else if (done < counted.length) state = 'running';
+    else if (done < counted.length || proposed.length) state = 'running';
     else if (run.check && run.checkAsked !== undefined && run.check.at >= run.checkAsked) state = run.check.verdict === 'fail' ? 'failed' : 'gate';
     else if (run.checkAsked !== undefined) state = 'checking';
     else state = 'gate';
     const agentNow = agent && state !== 'passed' ? agentPulse(live, agent) : undefined;
-    return { milestone: m, index, state, tasks, finished: done, total: counted.length, autonomy, run, dependsOn: milestoneDeps(body, m), ...(merging ? { merging } : {}), ...(agent ? { agent } : {}), ...(agentNow ? { agentNow } : {}) };
+    const held = proposed.length && state === 'running' ? { proposed } : {};
+    return { milestone: m, index, state, tasks, finished: done, total: counted.length + (held.proposed?.length ?? 0), autonomy, run, dependsOn: milestoneDeps(body, m), ...(merging ? { merging } : {}), ...(agent ? { agent } : {}), ...(agentNow ? { agentNow } : {}), ...held };
   });
 
   const open = milestones.filter((m) => openIds.has(m.milestone.id));
@@ -413,7 +425,9 @@ function nextStep(plan: Plan, v: Omit<PlanView, 'next'>): NextStep {
   if (v.active.length) return { kind: 'working', tasks: running.length ? running : v.active, ...(note ? { note } : {}) };
   if (v.ready.length) return { kind: 'working', tasks: [] };
   const blocked = v.open.flatMap((m) => m.tasks).find((t) => t.state === 'blocked');
-  return { kind: 'waiting', why: blocked?.why ?? 'Waiting on its tasks' };
+  const proposed = v.open.flatMap((m) => m.proposed ?? []);
+  const keyOf = (task: string): string => v.milestones.flatMap((m) => m.tasks).find((t) => t.task.id === task)?.issue?.key ?? task;
+  return { kind: 'waiting', why: blocked?.why ?? (proposed.length ? proposedWords(proposed, keyOf) : 'Waiting on its tasks') };
 }
 
 /**

@@ -3,7 +3,7 @@ import { type BoardState, STATUS_INFO, filterIssues } from '../board/model.js';
 import { AUTONOMY_INFO, type Plan, type PlanBody, type ReviewFinding, TESTS_AT_INFO, diffBodies, planAutonomy, planPlaces, planProjects, milestoneDeps, shownBody } from './model.js';
 import { coherenceWarnings } from './coherence.js';
 import { milestoneTimeFacts, planTimeLine, taskTimeFacts } from './times.js';
-import { type MilestoneView, type PlanView, type TaskView, agentTasks, overlaps } from './progress.js';
+import { type MilestoneView, type PlanView, type TaskView, agentTasks, overlaps, proposedWords } from './progress.js';
 
 /**
  * Plans in Claude's words: how to plan (in the plan's conversation, with the user's planning
@@ -438,6 +438,7 @@ export function describePlan(view: PlanView, now = Date.now(), projects: readonl
       lines.push(`- [${t.id}] ${t.title}${facts.length ? ` (${facts.join(' · ')})` : ''}`);
       if (t.touches?.length) lines.push(`  touches: ${t.touches.join(', ')}`);
     }
+    if (mv?.proposed?.length) lines.push(`Proposed by its task agents, open until added (plan_update add_task with issue) or closed: ${proposedWords(mv.proposed, (id) => live.get(id)?.issue?.key ?? id)}.`);
   });
   // The cheap checks, here too: the draft as a whole (what a change just did is said by plan_update).
   const warnings = plan.draft ? coherenceWarnings(plan.draft) : [];
@@ -552,6 +553,27 @@ export function checkFailedPrompt(title: string, notes: string, autopilot: boole
     .filter((l, i, all) => l !== '' || all[i - 1] !== '')
     .join('\n');
 }
+
+/** An agent working a plan's task opened a task for something it found (B2-127): the head agent adds it to the plan, or says why not. */
+export function proposedPrompt(p: { readonly key: string; readonly title: string; readonly brief: Partial<Record<string, string>>; readonly by: string; readonly milestone?: { readonly id: string; readonly title: string }; readonly autopilot: boolean }): string {
+  const part = (name: string, text: string | undefined): string => (text?.trim() ? `${name}: ${clip(text.trim(), 1200)}` : '');
+  return [
+    `The agent working on ${p.by} proposed a new task for this plan${p.milestone ? `, in milestone “${p.milestone.title}” [id ${p.milestone.id}]` : ''}: ${p.key} “${p.title}”.`,
+    part('Goal', p.brief.goal),
+    part('Done means', p.brief.acceptance),
+    part('Context', p.brief.context),
+    '',
+    `Add it to the plan with plan_update: add_task with issue "${p.key}"${p.milestone ? ` in milestone "${p.milestone.id}"` : ''} (or a later milestone if it can wait), with blocked_by where it must come after another task.`,
+    p.autopilot ? 'The plan runs on Autopilot: it applies at once. Decide yourself; don\'t ask the user.' : 'The user approves it in the plan.',
+    `If it doesn't belong in this plan, say why in one line and take it off with task_update (key ${p.key}, status canceled or backlog): its milestone counts it as open until it is in the plan or closed.`,
+  ]
+    .filter((l, i, all) => l !== '' || all[i - 1] !== '')
+    .join('\n');
+}
+
+/** What a plan's task agent does with a fix too big for its own task (B2-127). */
+export const PROPOSE =
+  'Found something that needs a fix too big for your task (a bug elsewhere, a missing piece)? Open it with task_create (title, goal, acceptance): it goes to the plan\'s agent as your proposal, to add to the plan. Then go on with your own task; don\'t do that work or wait for it.';
 
 /** The plan went quiet with Claude's work left: the head Claude decides what moves it. */
 export function stuckPrompt(what: string, tried: readonly string[], autopilot: boolean): string {
@@ -670,6 +692,7 @@ export function workerNote(view: PlanView, taskId: string): string {
     'task_update with status in_review: that tells the plan this task is finished. One you can\'t make true here',
     'gets a short reason on its own line instead ("- [ ] … — deferred: suites run at the end of the plan", or',
     '"— not done: why"): task_update refuses in_review while one is neither. Ask the user only what you must.',
+    PROPOSE,
     ASK_YOU,
   ]
     .filter(Boolean)
@@ -720,6 +743,7 @@ function milestoneHow(plan: Plan, only: boolean): string[] {
     `- ${taskTestsNote(plan).split('\n').join(' ')}`,
     '- No pull requests, no merging: this branch is merged into the plan when the milestone passes.',
     '- A task only the user can do or decide: do the tasks that don\'t need it first, then ask for it. ' + ASK_YOU,
+    `- ${PROPOSE}`,
     only ? '- The user starts each task of this milestone: do only the task(s) you were given, then end your turn.' : '- When your last task is In Review, end your turn with one line per task.',
   ];
 }

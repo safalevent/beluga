@@ -322,6 +322,8 @@ export interface Issue {
   readonly origin: 'manual' | 'worktree' | 'claude' | 'plan' | 'sync' | 'github';
   /** The plan it's part of: the plan, its milestone and its task there (ids). */
   readonly plan?: IssuePlan;
+  /** Opened by an agent working a plan's task (B2-127): that plan, milestone and task. Outside the plan until it's added; this computer's own. */
+  readonly proposedBy?: IssuePlan;
   /** The same task in another tracker (Linear), kept in step by sync (core/board/sync). */
   readonly link?: IssueLink;
   /** The GitHub issue it's for (made from it in Issues): its pull request says "Fixes #n", so merging closes the issue. */

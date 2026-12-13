@@ -21,7 +21,7 @@ import { type PilotDeps, PlanPilot } from './pilot.js';
 import { type MilestoneView, liveFrom } from './progress.js';
 import { type PlanGit, planGitOf } from './plan-git.js';
 import { type Plans, UNTITLED } from './plans.js';
-import { type AlongPlace, type PlanProject, WRITE_CHAT_PLAN_PROMPT, chatPlanBrief, checkFailedPrompt, checkerBrief, describePlan, earlierPlansText, headBrief, milestoneNote, planningBrief, reviewerBrief, sizeWords, workerNote } from './prompt.js';
+import { type AlongPlace, type PlanProject, WRITE_CHAT_PLAN_PROMPT, chatPlanBrief, checkFailedPrompt, checkerBrief, describePlan, earlierPlansText, headBrief, milestoneNote, planningBrief, proposedPrompt, reviewerBrief, sizeWords, workerNote } from './prompt.js';
 import { THIS_COMPUTER } from '../../shared/assistant.js';
 import { NO_PROJECT, folderNameFor, isProjectless } from './own-folder.js';
 
@@ -225,6 +225,24 @@ export class PlansWork {
     deps.board.setRunBrief((channel) => this.milestoneBrief(channel));
     // A milestone across projects (BLG-1184): its one agent edits its worktrees there too.
     deps.board.setAlsoIn((id) => this.alongOf(id));
+    // A task a plan's task agent opened (B2-127): the plan's chat hears of it at once.
+    deps.board.setProposed((issue) => this.proposed(issue));
+  }
+
+  /**
+   * An agent working a plan's task opened a task for something it found (B2-127): the plan's chat is
+   * woken with it once, to add it to the plan with plan_update (applied at once on Autopilot, else the
+   * user approves it) or say why not. Until then its milestone counts it as open (see planView).
+   */
+  private proposed(issue: Issue): void {
+    const from = issue.proposedBy;
+    const plan = from && this.plans.get(from.id);
+    if (!from || !plan?.body || plan.closedAt || plan.movedTo || plan.status === 'done') return;
+    const m = plan.body.milestones.find((x) => x.id === from.milestone);
+    const proposer = allTasks(plan.body).find((t) => t.task.id === from.task)?.task;
+    const by = (proposer?.issueId && this.deps.board.board.get(proposer.issueId)?.key) ?? proposer?.title ?? from.task;
+    this.deps.store.dispatch({ type: 'system', channel: plan.home, text: `${by} proposed ${issue.key} “${issue.title}”${m ? ` for “${m.title}”` : ''}.`, level: 'info' });
+    this.deps.askClaude(proposedPrompt({ key: issue.key, title: issue.title, brief: issue.brief, by, ...(m ? { milestone: { id: m.id, title: m.title } } : {}), autopilot: planAutonomy(plan) === 'autopilot' }), plan.home, false);
   }
 
   stop(): void {
