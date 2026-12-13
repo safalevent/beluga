@@ -242,7 +242,8 @@ const lossText = ({ name, loss }: UntoldLoss): string => `${name} (${loss ? loss
 export function archivedText(m: ArchiveManifest | undefined): string {
   if (!m) return 'Archived. The conversation is kept; restore it any time.';
   const freed = m.freedBytes ? ` Freed ${formatBytes(m.freedBytes)} of dependencies, builds and caches (made again when you restore it).` : '';
-  const left = m.leftover ? ` Some of its folder couldn’t be removed (${m.dir}): it’s set aside when you restore it, and you can delete it.` : '';
+  const size = m.leftoverBytes ? `${formatBytes(m.leftoverBytes)} of its folder is` : 'Some of its folder is';
+  const left = m.leftover ? ` ${size} still on disk at ${m.dir}: a program is still using it. Beluga deletes it once that program closes.` : '';
   return `Archived: everything of yours is kept, uncommitted work included.${freed}${left}`;
 }
 

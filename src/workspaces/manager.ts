@@ -22,9 +22,9 @@ import { migrateMainConversations, repairChatTitles } from './main-migration.js'
 import { within } from './bounded-run.js';
 import { type LeavePreview, NOTHING_OPEN, closeLeftovers, openIn } from './leftovers.js';
 import { applySnapshot, dropSnapshots, forkRef, snapshot, snapshotBase } from './snapshots.js';
-import { archivedChanges, type ArchiveManifest, type ArchivePhase, type ArchivePreview, archiveWorktree, dropArchive, freeSpace, planArchive, previewOf, readManifest, restoreWorktree, sweepPartialArchives } from './archive.js';
+import { archivedChanges, type ArchiveManifest, type ArchivePhase, type ArchivePreview, archiveWorktree, dropArchive, freeSpace, planArchive, previewOf, readManifest, restoreWorktree, samePath, sweepArchivedLeftovers, sweepPartialArchives } from './archive.js';
 import { worktreeOrigin } from './origin.js';
-import { deleteFolderInBackground, removeWorktreeKeepingBranch, sweepSetAside } from './others.js';
+import { deleteFolderInBackground, removeWorktreeKeepingBranch, sweepSetAside, trackLeftovers } from './others.js';
 import { moveToTrash } from './trash.js';
 import { dropFolderSessions, dropSession, pathVariants, sessionFoldersUnder } from '../agent/runtime/claude/claude-sessions.js';
 import { dropCodexSessions } from '../agent/runtime/codex/codex-sessions.js';
@@ -38,7 +38,7 @@ import type { DeleteLoss, DeletePlan, MergeWait, Project, ProjectGroup, PullHead
 import { type ForkOf, ghHosts, originRepo } from './github.js';
 import { type PlasticPlace, changesetBranch } from './history-plastic.js';
 import { ALREADY_EXISTS, CM_MISSING, type CmRunner, type PlasticLine, type PlasticReview, isPlasticWorkspace, reviewBranchName, runCm, toCheckIn } from './plastic.js';
-import { ART_TYPES, type ArtWeight, type BaseReads, type BinarySides, type KeepSides, pendingBinarySides, taskBinarySides, CLOAK, diffPaths, downloadMs, followBranch, ON_CHANGESET, type TaskRef, branchHasReview, branchHead, renameTaskBranch, branchOnServer, mapLimit, branchWithSpace, serverBranches, bringIntoTask, bringIntoPendingTask, checkinMainPaths, checkinTask, closeWorkspace, updateMainFolder, combineOnPlastic, createTask, type FolderCloner, headOf, type PlasticHead, ignoreScratch, layPending, mergeTask, openOnBranch, parentBranch, pendingFiles, plasticIdentity, putAwayTask, dropEmptyBranch, remakeBranch, StartGone, removeTask, reopenTask, repOfIdentity, repoGuid, reviewTask, rewindTask, shareableBranch, taskFileDiff, taskMergePreview, taskPoint, taskReview, taskStatus, userIgnoreConf, weighArt } from './plastic-tasks.js';
+import { ART_TYPES, type ArtWeight, type BaseReads, type BinarySides, type KeepSides, pendingBinarySides, taskBinarySides, CLOAK, diffPaths, downloadMs, followBranch, ON_CHANGESET, type TaskRef, branchHasReview, branchHead, renameTaskBranch, branchOnServer, mapLimit, branchWithSpace, serverBranches, bringIntoTask, bringIntoPendingTask, checkinMainPaths, checkinTask, closeWorkspace, updateMainFolder, combineOnPlastic, createTask, type FolderCloner, headOf, type PlasticHead, ignoreScratch, layPending, mergeComment, mergeTask, openOnBranch, parentBranch, pendingFiles, plasticIdentity, putAwayTask, dropEmptyBranch, remakeBranch, StartGone, removeTask, reopenTask, repOfIdentity, repoGuid, reviewTask, rewindTask, shareableBranch, taskFileDiff, taskMergePreview, taskPoint, taskReview, taskStatus, userIgnoreConf, weighArt } from './plastic-tasks.js';
 import { type MainPending, NO_CHANGESETS, POINT_MAX_BYTES, type PendingPoint, type PendingRewind, bringPending, changedFiles as mainChanged, checkinLaid, keepPoints, landPending, layPoint, loadPoint, movedBetween, ownChanges, pendingState, pointFile, readMainPending, rewindPending, savePoint, startAgain } from './plastic-pending.js';
 import { plasticPrefix } from '../shared/naming.js';
 import { repoKey, sameRepo } from '../shared/repo-key.js';
@@ -733,6 +733,10 @@ export class WorkspaceManager {
         if (!this.archivesSwept) {
           this.archivesSwept = true;
           void sweepSetAside([this.store.archivesDir]).then(() => sweepPartialArchives(this.store.archivesDir));
+          // Folders an archive or delete couldn't remove yet (held on Windows): tried again now, and until they go.
+          void trackLeftovers(path.join(this.store.home, 'leftover-folders.json'))
+            .then(() => sweepArchivedLeftovers(this.store.archivesDir, (dir) => this.records.some((r) => !r.archived && samePath(r.path, dir))))
+            .catch((err: unknown) => console.warn('[workspaces] cleaning up leftover folders failed:', err));
         }
         if (!this.sessionsSwept) {
           this.sessionsSwept = true;
@@ -3246,7 +3250,7 @@ export class WorkspaceManager {
   private async mergeOnPlasticNow(root: string, branch: string, into: string, dir: string, task?: string): Promise<g.MergeResult> {
     const head = await headOf(this.cm, root).catch(() => undefined);
     if (head && !head.branch && !this.fixedBranch(root)) throw new WorkspaceError(ON_CHANGESET);
-    const result = await mergeTask(this.cm, { dir, branch, into, comment: `Merge ${branch} into ${into}${task ? `: ${task}` : ''}` }).catch((err: unknown) => {
+    const result = await mergeTask(this.cm, { dir, branch, into, comment: `${mergeComment(branch, into)}${task ? `: ${task}` : ''}` }).catch((err: unknown) => {
       throw new WorkspaceError(err instanceof Error ? err.message : String(err));
     });
     if (!result.ok) return result;

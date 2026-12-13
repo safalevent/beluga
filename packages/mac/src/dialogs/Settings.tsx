@@ -304,6 +304,9 @@ function Appearance() {
         >
           <Select label="Low Power mode" value={lowPower} onChange={(v) => void api.session.setPrefs({ lowPower: v })} options={LOW_POWER_OPTIONS.map((o) => ({ ...o }))} />
         </Row>
+        <Row label="Stay awake while agents work" detail={`${yourComputer()} doesn’t go to sleep while an agent is working. The display still turns off.`}>
+          <Switch label="Stay awake while agents work" on={daemonPrefs.awakeWhileWorking ?? true} onChange={(v) => void api.session.setPrefs({ awakeWhileWorking: v })} />
+        </Row>
       </Group>
       <Group title="Layout">
         <Row label="Text size" detail={`${prefs.textSize} pt · ${[shortcutKeys('zoom-in'), shortcutKeys('zoom-out')].filter(Boolean).join(' and ') || 'Bigger and Smaller Text in the View menu'} work anywhere`}>

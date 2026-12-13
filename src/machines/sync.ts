@@ -87,6 +87,7 @@ export const LOCAL_SETTINGS = [
   // How heavy work takes turns: sized to this computer's memory and cores (BLG-1212).
   'heavyWork',
   'keepAwake',
+  'awakeWhileWorking',
   'lowPower',
   // Whether a background fetch is welcome depends on this computer's git keys (#479: a vault that asks each time).
   'fetchEvery',
