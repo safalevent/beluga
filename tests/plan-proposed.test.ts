@@ -29,7 +29,7 @@ function setup(autonomy: Autonomy) {
   // The plan's task "a" at work in worktree w1, its agent with the board tools.
   const a = board.list().find((i) => i.plan?.task === 'a')!;
   board.linkWorktree(a.id, 'w1', {}, work.myClaude());
-  const agent = work.forRun('ws:w1', 'p-me')!.tools;
+  const agent = work.forRun('ws:w1', 'p-me')!.tools!;
   const view = () => planView(plans.need(plan.id), board.state());
   return { board, plans, plansWork, work, head, agent, asked, view, a, id: plan.id };
 }
@@ -37,7 +37,7 @@ function setup(autonomy: Autonomy) {
 describe('a task a plan’s task agent opens', () => {
   it('carries the plan, milestone and task that proposed it, and wakes the plan’s chat once with it', () => {
     const t = setup('gated');
-    t.agent.create({ title: 'Fix the login race', goal: 'Logins never fail twice', acceptance: ['two logins at once both pass'] });
+    t.agent.create({ title: 'Fix the login race', goal: 'Logins never fail twice', acceptance: 'two logins at once both pass' });
     const made = t.board.list().find((i) => i.title === 'Fix the login race')!;
     expect(made.proposedBy).toEqual({ id: t.id, milestone: 'm1', task: 'a' });
     expect(made.plan).toBeUndefined();
@@ -92,7 +92,7 @@ describe('a task a plan’s task agent opens', () => {
 
   it('opened outside a plan’s task, it is no proposal and wakes no plan', () => {
     const t = setup('gated');
-    const chat = t.work.forRun('ws:other', 'p-me')!.tools;
+    const chat = t.work.forRun('ws:other', 'p-me')!.tools!;
     chat.create({ title: 'Unrelated', project: 'api' });
     expect(t.board.list().find((i) => i.title === 'Unrelated')!.proposedBy).toBeUndefined();
     expect(t.asked.some((x) => x.prompt.includes('Unrelated'))).toBe(false);
