@@ -124,7 +124,10 @@ describe('a Plastic-mode project (no git)', () => {
     const task = await mgr.createWorktree(project().id, 'Jump higher');
     expect(task).toMatchObject({ branch: '/main/beluga-jump-higher', base: '/main', plasticTask: { rep: REP, baseCs: 7 } });
     expect(existsSync(path.join(task.path, '.plastic'))).toBe(true);
+    const gitBefore = ran.length;
     await expect(mgr.setTasksUse(project().id, 'git')).rejects.toThrow();
+    // Choosing Git worktrees asks once if there is a git, before anything else (B2-116): the only start of git here.
+    expect(ran.splice(gitBefore)).toEqual(['git']);
 
     // Its agent checked in once: one changeset ahead, Merge leads (a Plastic review when its board says so).
     writeFileSync(path.join(task.path, 'Jump.cs'), 'class Jump {}\n');
