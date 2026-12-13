@@ -8,7 +8,7 @@ import { boardOf } from '../board/registry.js';
 import { plansOf } from '../plans/registry.js';
 import type { Session } from '../session.js';
 import type { Store } from '../store.js';
-import { MacAssistant } from './assistant.js';
+import { MacAssistant, type MovedChat } from './assistant.js';
 import { attachAssistant, detachAssistant } from './registry.js';
 
 /**
@@ -47,8 +47,32 @@ export function launchAssistant(host: { readonly session: Session; readonly stor
     },
   });
   attachAssistant(session, assistant);
+  // The `yourMacInChats` proposal: once it's on and the projects are in, your chats move into Chats (once each).
+  let ready = false;
+  const moveWhenReady = (): void => {
+    const st = store.getState();
+    const now = st.prefs.yourMacInChats && st.projectsLoaded && Boolean(session.workspaces);
+    if (now && !ready) void assistant.moveToChats((c) => intoChats(session, c)).catch((err) => console.warn(`[assistant] moving chats into Chats: ${err instanceof Error ? err.message : String(err)}`));
+    ready = now;
+  };
+  const unwatch = store.subscribe(moveWhenReady);
+  moveWhenReady();
   return () => {
+    unwatch();
     detachAssistant(session);
     assistant.stop();
   };
+}
+
+/** One of Your Mac's chats as a plain chat in Chats: in its folder, with its history (under its new channel), session and agent → its id. */
+async function intoChats(session: Session, chat: MovedChat): Promise<string> {
+  const ctl = session.workspaces;
+  if (!ctl) throw new Error('Chats need the Beluga app');
+  const ws = await ctl.manager.createStandaloneChat(chat.title, chat.dir);
+  if (chat.agent) ctl.manager.setAgent(ws.id, chat.agent);
+  if (chat.sessionId) ctl.manager.rememberSession(ws.id, chat.sessionId, chat.runtime);
+  const channel = `ws:${ws.id}`;
+  ctl.manager.saveHistory(ws.id, chat.items.map((item) => ({ ...item, channel })));
+  await ctl.refresh();
+  return ws.id;
 }

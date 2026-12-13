@@ -14,7 +14,7 @@ import b4a from 'b4a';
 import tcp from 'bare-tcp';
 import DHT from 'hyperdht';
 import { CompanionClient, DialError, PairRefused, pairDevice } from '../../../src/companion/client';
-import { type MessagePipe, dhtHealth } from '../../../src/companion/dial';
+import { type LanSocket, type MessagePipe, dhtHealth } from '../../../src/companion/dial';
 import { type MediaSocket, PieceCache, serveMediaSocket, tokenOf } from '../../../src/companion/media-stream';
 import { deviceKeys, fromHex, hex, newSeed } from '../../../src/companion/device-crypto';
 import { KEEPALIVE_MS, type MacFrame, type PhoneFrame } from '../../../src/companion/protocol';
@@ -109,11 +109,14 @@ function network(n: DHT): string {
   }
 }
 
+/** A TCP socket to the Mac's private address (the LAN way): Bare has TCP, so no IPC is needed. */
+const openLan = (host: string, port: number): LanSocket => tcp.createConnection(port, host) as unknown as LanSocket;
+
 /** How to dial: the relays we know, and the way that worked on this network. */
 function dialHints(n: DHT, hints: LinkHints | undefined, extraRelay?: string) {
   const net = network(n);
   const prefer = hints?.prefer[net];
-  return { net, hints: { openRelay, relays: [...(extraRelay ? [extraRelay] : []), ...(hints?.relays ?? [])], ...(prefer ? { prefer } : {}), probeDht: () => dhtHealth(n) } };
+  return { net, hints: { openRelay, openLan, relays: [...(extraRelay ? [extraRelay] : []), ...(hints?.relays ?? [])], ...(prefer ? { prefer } : {}), probeDht: () => dhtHealth(n) } };
 }
 
 const wayOf = (path: 'lan' | 'direct' | 'relay'): Way => (path === 'relay' ? 'relay' : 'p2p');

@@ -192,8 +192,8 @@ export function makeWorld(now = Date.now()): DemoWorld {
       next: { id: 'pr', label: 'Create PR' },
       steps: [
         { id: 'pr', label: 'Create PR', hint: 'Pushes beluga/pairing-feel and opens a pull request into main, titled from its commits' },
-        { id: 'pr_claude', label: 'Create PR with Your Agent', hint: 'Your agent commits what belongs, then writes the title and description: what, why, how to test', claude: true },
-        { id: 'pr_draft', label: 'Create Draft PR', hint: 'Like Create PR, as a draft: it can’t merge until it’s marked ready' },
+        { id: 'pr_claude', label: 'Create PR with Your Agent', hint: 'Your agent writes the PR for you', claude: true },
+        { id: 'pr_draft', label: 'Create Draft PR', hint: 'A PR that can’t merge until you mark it ready' },
         { id: 'archive', label: 'Archive', hint: 'Keeps the branch and the conversation, frees the folder' },
         { id: 'delete', label: 'Delete…', hint: 'The branch and the conversation go for good', danger: true },
       ],

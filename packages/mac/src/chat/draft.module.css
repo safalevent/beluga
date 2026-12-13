@@ -1,11 +1,12 @@
 /* The top of the message box for a new worktree: project · Based on [branch ▾] · Name [ ]. */
 .draft {
+  container-type: inline-size;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 6px 14px;
   /* Room above as below: the fields sit centred between the box's top edge and their hairline. */
-  padding: 8px 4px 9px;
+  padding: 8px 6px 9px 12px;
   margin-bottom: 4px;
   border-bottom: 0.5px solid var(--hairline);
 }
@@ -16,8 +17,9 @@
   font-weight: 600;
   color: var(--text);
 }
-.project svg {
-  color: var(--accent);
+.projectIcon {
+  border-radius: 4px;
+  flex: none;
 }
 .field {
   display: inline-flex;
@@ -32,22 +34,152 @@
 .select {
   max-width: 240px;
 }
+.nameWrap {
+  position: relative;
+  display: inline-flex;
+  min-width: 40px;
+  max-width: 220px;
+  /* As wide as its words (measured in TaskNameField), springing to each new width. */
+  transition: width var(--dur-spring) var(--ease-spring);
+}
+@media (prefers-reduced-motion: reduce) {
+  .nameWrap {
+    transition: none;
+  }
+}
+/* The hidden copy of its words that the width is measured from. */
+.nameMirror,
 .name {
-  width: 170px;
-  height: 22px;
   padding: 0 8px;
+  font: inherit;
+  font-size: 0.92rem;
+}
+.nameMirror {
+  position: absolute;
+  top: 0;
+  left: 0;
+  visibility: hidden;
+  white-space: pre;
+  pointer-events: none;
+}
+.name {
+  width: 100%;
+  min-width: 0;
+  height: 22px;
   border: 0;
   border-radius: 6px;
   background: var(--bg-raised);
   box-shadow: 0 0 0 0.5px var(--hairline-strong);
-  font-size: 0.92rem;
 }
 .name::placeholder {
   color: var(--text-3);
 }
+/* Empty: a task icon in front, and while not in use it reads as a button, like the pickers beside it. */
+.nameIcon {
+  position: absolute;
+  left: 7px;
+  top: 50%;
+  z-index: 1;
+  display: inline-flex;
+  transform: translateY(-50%);
+  color: var(--text-2);
+  pointer-events: none;
+}
+.nameWrap[data-empty] .nameMirror,
+.nameWrap[data-empty] .name {
+  padding-left: 23px;
+}
+.nameWrap[data-empty] .name:not(:focus) {
+  cursor: pointer;
+}
+.nameWrap[data-empty] .name:not(:focus)::placeholder {
+  color: var(--text-2);
+}
+.nameWrap[data-empty] .name:not(:focus):hover {
+  background: var(--bg-hover, var(--bg-press));
+}
 .name:focus-visible {
   outline: none;
   box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 60%, transparent);
+}
+
+/* A narrow box: the empty Name field goes first (it's the least needed); one with words, or in use, stays. */
+@container (max-width: 640px) {
+  .nameWrap[data-empty]:not(:focus-within) {
+    display: none;
+  }
+}
+
+/* The tasks that match what's typed in the Name field: above it, as the box sits at the window's foot. */
+.taskList {
+  position: absolute;
+  bottom: calc(100% + 4px);
+  left: 0;
+  z-index: 20;
+  width: 300px;
+  margin: 0;
+  padding: 4px;
+  list-style: none;
+  border-radius: 8px;
+  background: var(--bg-raised);
+  box-shadow: 0 0 0 0.5px var(--hairline-strong), 0 6px 20px rgb(0 0 0 / 0.18);
+}
+.taskOption {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  height: 26px;
+  padding: 0 8px;
+  border-radius: 5px;
+  cursor: default;
+  font-size: 0.9rem;
+}
+.taskOption svg,
+.taskChip svg {
+  flex: none;
+  color: var(--text-3);
+}
+.taskOptionOn {
+  background: var(--bg-press);
+}
+.taskKey {
+  flex: none;
+  color: var(--text-2);
+  font-family: var(--font-mono);
+  font-size: 0.85rem;
+}
+.taskTitle {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text);
+}
+/* A picked task, in the Name field's place. */
+.taskChip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 260px;
+  height: 22px;
+  padding: 0 4px 0 8px;
+  border-radius: 6px;
+  background: var(--bg-raised);
+  box-shadow: 0 0 0 0.5px var(--hairline-strong);
+  font-size: 0.9rem;
+}
+.taskClear {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 16px;
+  height: 16px;
+  border-radius: 4px;
+  color: var(--text-3);
+}
+.taskClear:hover {
+  background: var(--bg-press);
+  color: var(--text);
 }
 
 /* "Create Worktree ↩": the box's button while drafting one. */

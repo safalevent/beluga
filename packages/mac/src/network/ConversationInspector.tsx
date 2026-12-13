@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import { Button, Tip } from '../components/ui.js';
-import { TRUST_INFO } from '@beluga/core/trust.js';
+import { TRUST_INFO, theirTrustIn } from '@beluga/core/trust.js';
+import { TrustChip } from './TrustChip.js';
 import { TRUST_LEVELS, type TrustLevel } from '@beluga/shared/settings-schema.js';
 import { PersonRules } from '../gateway/AccessSettings.js';
 import { Select } from '../dialogs/settings-controls.js';
@@ -127,6 +128,7 @@ const since = (ts: number): string => new Date(ts).toLocaleDateString([], { mont
 export function ConversationDetails({ id }: { id: string }) {
   const net = useApp((st) => st.network);
   const target = conversationOf(id);
+  const theirs = useApp((st) => (target?.kind === 'dm' ? theirTrustIn(st, target.peerId) : undefined));
   if (target?.kind === 'dm') {
     const f = net.friends.find((x) => x.peerId === target.peerId);
     if (!f) return null;
@@ -136,6 +138,9 @@ export function ConversationDetails({ id }: { id: string }) {
         <Panel title="Friend">
           <Field label="Name">{f.name}</Field>
           <Field label="Status">{presenceLine(f)}</Field>
+          <Field label="Trusts you">
+            <TrustChip level={theirs} name={f.name} />
+          </Field>
           <Field label="Connection">{!f.online ? 'Not connected' : f.via === 'relay' ? 'Through another member’s computer' : 'Direct'}</Field>
           <Field label="Beluga">{belugaLine(f)}</Field>
           <Field label="Added">{since(f.addedAt)}</Field>

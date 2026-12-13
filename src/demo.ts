@@ -7,6 +7,7 @@ import { seedMockContext } from './agent/mock-context.js';
 import { ATTACHMENT_SCHEME, ATTACHMENT_SHARE, formatBytes } from './core/attachments.js';
 import { DEMO_BADGES_TSX, DEMO_DOCS, DEMO_PRICE_TAG_TSX, DEMO_HERO_CSS, DEMO_HERO_TSX, DEMO_LANDING_SVG, DEMO_PAYMENTS_TS, DEMO_PLANS_JSON, DEMO_SERVER_WITH_AUTH } from './demo-docs.js';
 import { seedBobPulls, seedLandingHistory } from './demo-history.js';
+import { FLAKY_E2E_TEST, FLAKY_WEBHOOK_TESTS, historyOf } from './demo-chats.js';
 import { demoScreenshot } from './demo-image.js';
 import { demoPdf } from './demo-pdf.js';
 import { type ShellRunner, runShell } from './core/peer-run.js';
@@ -298,6 +299,10 @@ export async function createDemoWorkspaces(): Promise<WorkspaceManager> {
     const checkoutHooks = await mgr.createWorktree(api.id, 'checkout-events');
     writeTree(checkoutHooks.path, { 'src/webhooks.ts': '// handle each event once\nexport const MAX_RETRIES = 5;\n' });
     await mgr.createChat(api.id, 'How do deploys work?');
+    // Past work Ask finds (BLG-63), archived as done work is: how the flaky webhook retry tests were fixed.
+    const flaky = await mgr.createChat(api.id, 'Webhook tests fail on CI');
+    store.saveHistory(flaky.id, historyOf(`ws:${flaky.id}`, FLAKY_WEBHOOK_TESTS, 6));
+    await mgr.archive(flaky.id);
     // BELUGA_DEMO_SCENE=external (BLG-121): a chat an external agent started, with its label on the message.
     if (belugaEnv('DEMO_SCENE') === 'external') {
       const driven = await mgr.createWorktree(api.id, 'fix-rate-limit');
@@ -313,6 +318,10 @@ export async function createDemoWorkspaces(): Promise<WorkspaceManager> {
     for (const id of ['a3f9c1e07b2d', 'a8b24d6e91c0']) gitIn(api.root, 'worktree', 'add', '-q', '-b', `agent-${id}`, path.join(api.root, '.claude', 'worktrees', `agent-${id}`));
   }
   if (landing) {
+    // Past work Ask finds (BLG-63), archived: a flaky e2e test fixed in a chat of its own.
+    const ci = await mgr.createChat(landing.id, 'CI keeps going red');
+    store.saveHistory(ci.id, historyOf(`ws:${ci.id}`, FLAKY_E2E_TEST, 3));
+    await mgr.archive(ci.id);
     const hero = await mgr.createWorktree(landing.id, 'new-hero');
     // Uncommitted: a new hero line, a README edit, a picture and a PDF (the Changes tab shows them as themselves).
     writeTree(hero.path, {

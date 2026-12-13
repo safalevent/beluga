@@ -131,7 +131,52 @@ describe('merging into main here and on GitHub (BLG-1201)', () => {
     expect(steps[0]?.id).toBe('pr');
     expect(steps.filter((s) => s.claude).map((s) => s.label)).toEqual(['Create PR with Your Agent…']);
     expect(steps.filter((s) => /Merge into/.test(s.label)).map((s) => [s.id, s.label])).toEqual([['merge', 'Squash and Merge into main…']]);
-    expect(steps.find((s) => s.id === 'merge')?.hint).toContain('in your main folder');
+    expect(steps.find((s) => s.id === 'merge')?.hint).toMatch(/^Merges into main on this \w+\. You push it later$/);
+  });
+
+  it('main tracks origin: Squash, Merge and Push sits right after the local merge, and says what else goes', () => {
+    const w = ws({ base: 'origin/main' });
+    const ids = atSync(w, sync())!.steps.map((s) => s.id);
+    expect(ids.slice(ids.indexOf('merge'), ids.indexOf('merge') + 2)).toEqual(['merge', 'merge_push']);
+    const step = atSync(w, sync({ ahead: 2 }))!.steps.find((s) => s.id === 'merge_push')!;
+    expect(step.label).toBe('Squash, Merge and Push to origin/main…');
+    expect(step.hint).toBe('Merges into main and pushes it to origin/main');
+    // No remote branch, or the main folder tracks another branch: no push to offer.
+    expect(atSync(w, sync({ upstream: undefined }))!.steps.some((s) => s.id === 'merge_push')).toBe(false);
+    expect(atSync(w, sync({ branch: 'develop' }))!.steps.some((s) => s.id === 'merge_push')).toBe(false);
+  });
+
+  it('the Main button setting picks which step leads for work with no PR, when it can be done', () => {
+    const w = ws({ base: 'origin/main' });
+    const first = (ship: 'pr' | 'merge' | 'merge_push', s = sync()) => branchState({ projects: [project(w, s)], gh: true, prs: {}, conflicts: {} }, w, { pins: { unshipped: ship } })!.steps.map((x) => x.id);
+    expect(first('pr')[0]).toBe('pr');
+    expect(first('merge').slice(0, 2)).toEqual(['merge', 'pr']);
+    expect(first('merge_push').slice(0, 2)).toEqual(['merge_push', 'pr']);
+    // Nowhere to push: no Squash, Merge and Push, so what led before still leads.
+    expect(first('merge_push', sync({ upstream: undefined }))).not.toContain('merge_push');
+    // An open PR keeps its own steps.
+    expect(branchState({ projects: [project(w, sync())], gh: true, prs: { [w.id]: pr() }, conflicts: {} }, w, { pins: { unshipped: 'merge_push' } })!.steps[0]?.id).toBe('merge_pr');
+  });
+
+  it('the pin for a finished worktree picks Archive, Delete or Continue After Merge; Update main still leads when needed', () => {
+    const w = ws({ base: 'origin/main', status: { changed: 0, ahead: 2, behind: 0, landed: true } });
+    const ids = (done: 'archive' | 'delete' | 'continue_after_merge', s = sync()) => branchState({ projects: [project(w, s)], gh: true, prs: {}, conflicts: {} }, w, { pins: { merged: done } })!.steps.map((x) => x.id);
+    expect(ids('archive')).toEqual(['archive', 'continue_after_merge', 'delete']);
+    expect(ids('delete')).toEqual(['delete', 'archive', 'continue_after_merge']);
+    expect(ids('continue_after_merge')[0]).toBe('continue_after_merge');
+    // Your pin wins over the usual order; with none, Update main leads when main here is behind.
+    expect(ids('delete', sync({ behind: 2 }))[0]).toBe('delete');
+    expect(branchState({ projects: [project(w, sync({ behind: 2 }))], gh: true, prs: {}, conflicts: {} }, w)!.steps[0]?.id).toBe('update_main');
+  });
+
+  it('any state can pin any of its steps; the menu keeps the usual order', () => {
+    const w = ws({ base: 'origin/main' });
+    const open = branchState({ projects: [project(w, sync())], gh: true, prs: { [w.id]: pr({ checks: 'pending' }) }, conflicts: {} }, w, { pins: { checks_running: 'open_pr' } })!;
+    expect(open.steps[0]?.id).toBe('open_pr');
+    expect(open.menu[0]?.id).toBe('merge_auto');
+    expect([...open.steps].map((x) => x.id).sort()).toEqual([...open.menu].map((x) => x.id).sort());
+    // A pin for a step that isn't there changes nothing.
+    expect(branchState({ projects: [project(w, sync())], gh: true, prs: {}, conflicts: {} }, w, { pins: { unshipped: 'archive' } })!.steps[0]?.id).toBe('pr');
   });
 
   it('merged on GitHub and main here is behind: Update main leads, Archive next', () => {

@@ -103,6 +103,9 @@ function step(dir: -1 | 1): boolean {
   return true;
 }
 
+/** Back or Forward is showing its page now (a view change seen at this moment is theirs). */
+export const navRestoring = (): boolean => restoring;
+
 export const navBack = (): boolean => step(-1);
 export const navForward = (): boolean => step(1);
 

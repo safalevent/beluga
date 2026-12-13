@@ -3,14 +3,13 @@ import { nativeDropdown } from '../../lib/native-menu.js';
 import { FitContent } from '../../components/SpecMenu.js';
 import { type ReactNode, useState } from 'react';
 import type { Guest } from '@beluga/core/collab-store.js';
-import { TRUST_INFO, canRunOn, trustOf } from '@beluga/core/trust.js';
+import { GRANT_INFO, TRUST_INFO, canRunOn, trustOf } from '@beluga/core/trust.js';
 import { type GuestCan, type PeerInfo, type ProviderUsage, defaultAgentOf } from '@beluga/protocol.js';
 import { usagesOf } from '@beluga/agent/usage.js';
 import { windowsOf } from '@beluga/ui/usage-cards.js';
 import { agentName } from '@beluga/shared/agent-label.js';
 import { agentMark } from '@beluga/shared/agent-marks.js';
 import { CAN_INFO } from '@beluga/shared/invites.js';
-import type { TrustLevel } from '@beluga/shared/settings-schema.js';
 import { CAN_ORDER } from '@beluga/ui/invite-menus.js';
 import type { MenuKind } from '@beluga/ui/menus.js';
 import { Icon, type IconName } from '../../components/Icon.js';
@@ -37,14 +36,6 @@ interface CardProps {
   /** Show the Run a Command sheet (instead of the card). */
   readonly onRun?: () => void;
 }
-
-/** What a friend's trust lets you do on their side, in a line. */
-const GRANTED: Record<TrustLevel, string> = {
-  blocked: 'Doesn’t let you use their agent',
-  ask: 'Approves each of your requests',
-  trusted: 'Lets you use their agent without asking',
-  full: 'Fully trusts you',
-};
 
 /** Run a person-menu option by its id. */
 function usePick(menu: MenuKind) {
@@ -195,7 +186,7 @@ export function RoomPeerCard({ peer, menu, close, confirm, onRun }: CardProps & 
             {following ? <Tag>Following</Tag> : null}
           </>
         }
-        lines={[peer.shares.length ? `Shares ${peer.shares.map((x) => x.name).join(', ')}` : 'Shares nothing yet', grant ? GRANTED[grant.level] : undefined]}
+        lines={[peer.shares.length ? `Shares ${peer.shares.map((x) => x.name).join(', ')}` : 'Shares nothing yet', grant ? GRANT_INFO[grant.level].line : undefined]}
       />
       <UsageMeters peer={peer} />
       <div className={p.actions}>

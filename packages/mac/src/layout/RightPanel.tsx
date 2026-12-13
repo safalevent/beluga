@@ -29,6 +29,7 @@ import { shortcutKeys } from '../lib/shortcuts.js';
 /** Your Mac's scratch folder (one, whichever of its chats is open). */
 const MAC_SCRATCH: ScratchOf = { assistant: true };
 
+const SourcesTab = lazyView('layout/panel/SourcesTab', () => import('./panel/SourcesTab.js').then((m) => m.SourcesTab), false);
 // The Plan tab (chatPlans, off by default): not fetched early, so nothing loads while the setting is off.
 const ChatPlanPanel = lazyView('plans/ChatPlanPanel', () => import('../plans/ChatPlanPanel.js').then((m) => m.ChatPlanPanel), false);
 const PhonePanel = lazyView('phone/PhonePanel', () => import('../phone/PhoneView.js').then((m) => m.PhonePanel), false);
@@ -42,6 +43,7 @@ const ICONS: Record<PanelTab, IconName> = {
   scratch: 'pulse',
   background: 'play',
   phone: 'phone',
+  sources: 'link',
   plan: 'flag',
 };
 const SLIDE_MS = 200;
@@ -395,6 +397,8 @@ const Body = memo(function Body({ tab, wsId, projectId, mainId, sharedWs, mac, u
     }
     case 'phone':
       return <PhonePanel />;
+    case 'sources':
+      return <SourcesTab />;
     case 'plan':
       return wsId ? <ChatPlanPanel key={wsId} channel={channelOf({ kind: 'workspace', id: wsId, tab: 'chat' })} /> : null;
   }
@@ -463,9 +467,10 @@ function useDockTabs(): { tabs: PanelTab[]; key: string; central: PanelTab[]; in
   const prefs = usePrefs();
   const view = useApp((st) => st.view);
   const projects = useApp((st) => st.projects);
+  const assistant = useApp((st) => st.assistant);
   usePanelRuntime((r) => r.phone);
   usePanelRuntime((r) => r.planChat);
-  const tabs = tabsOf({ view, projects });
+  const tabs = tabsOf({ view, projects, assistant });
   const key = layoutKey(tabs);
   // The terminal is under the chat where you keep it there, and wherever the panel has no Terminal tab (⌘J opens one all the same).
   const under = terminalUnderChat(prefs.termIn, tabs, view);

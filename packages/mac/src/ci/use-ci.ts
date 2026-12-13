@@ -20,7 +20,7 @@ const message = (err: unknown): string => (err instanceof Error ? err.message.re
  * Ask again after `every(data)` ms, while the window shows; `poke` asks now. A new key starts over.
  * With `keep`, the last answer is kept (lib/last-seen.ts) and shown at once while the fresh one comes.
  */
-function usePolled<T>(key: string, ask: ((force: boolean) => Promise<T>) | undefined, every: (data: T) => number, keep?: string): { readonly data?: T; readonly error?: string; readonly loading: boolean; readonly poke: () => void } {
+export function usePolled<T>(key: string, ask: ((force: boolean) => Promise<T>) | undefined, every: (data: T) => number, keep?: string): { readonly data?: T; readonly error?: string; readonly loading: boolean; readonly poke: () => void } {
   const [got, setGot] = useState<{ readonly key: string; readonly data?: T; readonly error?: string }>();
   const [loading, setLoading] = useState(false);
   const [nudge, setNudge] = useState(0);

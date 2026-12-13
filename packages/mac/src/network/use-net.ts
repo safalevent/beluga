@@ -74,13 +74,32 @@ export async function askToBeFriends(client: SocketClient, peerId: string, name:
   }
 }
 
-/** Accept (or not now) a friend request from someone in your room. */
-export async function answerOffer(client: SocketClient, peerId: string, name: string, accept: boolean): Promise<void> {
+/** How answering a friend request went: the words said, and whether it failed. */
+export interface OfferAnswer {
+  readonly ok: boolean;
+  readonly text: string;
+}
+
+/** What Accept says once it worked: friends now, or (their request had gone stale, BLG-1290) yours went to them. */
+export function acceptedWords(result: unknown, name: string): string {
+  if (typeof result !== 'object' || result === null || !('kind' in result) || result.kind !== 'asked_back') return `You and ${name} are friends now`;
+  const waiting = 'waiting' in result && result.waiting === true;
+  return waiting
+    ? `${name}’s request had run out, so Beluga asked ${name} back. It goes the next time you’re both online`
+    : `${name}’s request had run out, so Beluga asked ${name} back. You’re friends once their Beluga accepts it`;
+}
+
+/** Accept (or not now) a friend request from someone in your room: says how it went, and returns it. */
+export async function answerOffer(client: SocketClient, peerId: string, name: string, accept: boolean): Promise<OfferAnswer> {
   try {
-    await quietly(client, client.api.network['friends.answerOffer'](peerId, accept));
-    if (accept) client.store.dispatch({ type: 'toast', text: `You and ${name} are friends now`, level: 'success' });
+    const result = await quietly(client, client.api.network['friends.answerOffer'](peerId, accept));
+    const text = accept ? acceptedWords(result, name) : '';
+    if (accept) client.store.dispatch({ type: 'toast', text, level: 'success' });
+    return { ok: true, text };
   } catch (err) {
-    client.store.dispatch({ type: 'toast', text: message(err).replace(/^Something went wrong: /, ''), level: 'error' });
+    const text = message(err).replace(/^Something went wrong: /, '');
+    client.store.dispatch({ type: 'toast', text, level: 'error' });
+    return { ok: false, text };
   }
 }
 

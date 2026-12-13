@@ -590,6 +590,8 @@ export const MACHINE: Record<Method, MachineSide> = {
   'ci.log': 'drive',
   'ci.rerun': 'drive',
   'ci.cancel': 'drive',
+  'ci.deploy': 'drive',
+  'ci.investigateDeploy': 'drive',
   // ---- team
   'team.answer': 'drive',
   'team.leave': 'drive',
@@ -734,6 +736,8 @@ export const MACHINE: Record<Method, MachineSide> = {
   'machines.alwaysOn.status': 'drive',
   // ---- assistant
   'assistant.newChat': 'drive',
+  'assistant.ask': 'drive',
+  'assistant.sources': 'drive',
   'assistant.openChat': 'drive',
   'assistant.deleteChat': 'drive',
   'assistant.scratch': 'drive',

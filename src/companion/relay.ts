@@ -1,11 +1,11 @@
 /// <reference path="../net/mesh/modules.d.ts" />
 import { type IncomingMessage, type Server as HttpServer, createServer } from 'node:http';
-import type { AddressInfo } from 'node:net';
+import { type AddressInfo, type Server as TcpServer, type Socket, createServer as createTcpServer } from 'node:net';
 import type { KeyPair, NoiseSocket } from 'hyperdht';
 import { type WebSocket, WebSocketServer } from 'ws';
 import type { Duplex } from 'node:stream';
 import { fromStream } from '../net/transport.js';
-import { type MessagePipe, noiseResponder } from './dial.js';
+import { LAN_KEY_BYTES, type MessagePipe, type NoiseStream, noiseResponder, socketPipe } from './dial.js';
 import { THIS_COMPUTER } from '../shared/assistant.js';
 
 /**
@@ -15,6 +15,9 @@ import { THIS_COMPUTER } from '../shared/assistant.js';
  * Noise handshake as over hyperdht, with this Mac as the responder holding the key the phone
  * dialed (the companion key, or an open pairing's), so Cloudflare carries only ciphertext and
  * both keys stay pinned. What comes out goes to the same handlers, behind the same firewall.
+ *
+ * The LAN way (1.68) answers here too: a TCP port on every interface, where a phone on the same
+ * network sends the key it dials, then runs the same Noise handshake. Same routes, same firewall.
  */
 
 /** What answers at one key: its key pair, who may come in (`true` turns them away), and where an open stream goes. */
@@ -70,6 +73,8 @@ export class RelayServer {
   private http?: HttpServer;
   private wss?: WebSocketServer;
   private port = 0;
+  private lan?: TcpServer;
+  private readonly lanSockets = new Set<Socket>();
 
   constructor(private readonly log?: (line: string) => void) {}
 
@@ -111,7 +116,30 @@ export class RelayServer {
     return this.port;
   }
 
+  /** The LAN port, once listenLan has run. */
+  get lanPort(): number | undefined {
+    const a = this.lan?.address();
+    return a && typeof a === 'object' ? a.port : undefined;
+  }
+
+  /** Take LAN sockets on every IPv4 interface (`host`: tests bind loopback). The port stays the same when the Mac changes networks. */
+  async listenLan(host = '0.0.0.0'): Promise<number> {
+    if (this.lan) return this.lanPort!;
+    const lan = createTcpServer((socket) => this.serveLan(socket));
+    await new Promise<void>((resolve, reject) => {
+      lan.once('error', reject);
+      lan.listen(0, host, () => resolve());
+    });
+    lan.on('error', (err) => this.log?.(`relay: LAN: ${err.message}`));
+    this.lan = lan;
+    return this.lanPort!;
+  }
+
   async close(): Promise<void> {
+    const lan = this.lan;
+    this.lan = undefined;
+    for (const s of this.lanSockets) s.destroy();
+    await new Promise<void>((resolve) => (lan ? lan.close(() => resolve()) : resolve()));
     const { http, wss } = this;
     this.http = undefined;
     this.wss = undefined;
@@ -130,9 +158,38 @@ export class RelayServer {
     if (!route) return ws.close(RELAY_CLOSE.notFound, 'nothing here');
     if ((this.wss?.clients.size ?? 0) > MAX_SOCKETS) return ws.close(1013, 'busy');
     const stream = noiseResponder(wsPipe(ws, true), route.keyPair);
-    stream.on('error', () => undefined);
     const timer = setTimeout(() => stream.destroy(), HANDSHAKE_MS);
     timer.unref();
+    this.admit(stream, route, timer);
+  }
+
+  /** A LAN socket: the key it dials first (nothing answers at an unknown key), then the Noise handshake. */
+  private serveLan(socket: Socket): void {
+    socket.on('error', () => undefined);
+    if (this.lanSockets.size >= MAX_SOCKETS) return void socket.destroy();
+    this.lanSockets.add(socket);
+    socket.once('close', () => this.lanSockets.delete(socket));
+    const timer = setTimeout(() => socket.destroy(), HANDSHAKE_MS);
+    timer.unref();
+    let head = Buffer.alloc(0);
+    const onData = (data: Buffer): void => {
+      head = Buffer.concat([head, data]);
+      if (head.length < LAN_KEY_BYTES) return;
+      // The pipe takes the socket's data from here, in the same tick: nothing is lost in between.
+      socket.off('data', onData);
+      const route = this.routes.get(head.subarray(0, LAN_KEY_BYTES).toString('hex'));
+      if (!route) {
+        clearTimeout(timer);
+        return void socket.destroy();
+      }
+      this.admit(noiseResponder(socketPipe(socket, head.subarray(LAN_KEY_BYTES)), route.keyPair), route, timer);
+    };
+    socket.on('data', onData);
+  }
+
+  /** Once the Noise handshake opens: the firewall says yes, or the phone hears no inside the link. */
+  private admit(stream: NoiseStream & { readonly opened: Promise<boolean> }, route: RelayRoute, timer: NodeJS.Timeout): void {
+    stream.on('error', () => undefined);
     void stream.opened.then((ok) => {
       clearTimeout(timer);
       if (!ok || !stream.remotePublicKey) return stream.destroy();

@@ -124,10 +124,14 @@ function belugaTool(name: string, input: Readonly<Record<string, unknown>>): Hum
       return both('Looked through your chats', 'Looking through your chats');
     case 'read_chat':
       return both('Read another chat', 'Reading another chat');
+    case 'search_chats':
+      return str(input.query) ? both(`Searched chats for “${clip(str(input.query), 60)}”`, `Searching chats for “${clip(str(input.query), 60)}”`) : both('Searched your chats', 'Searching your chats');
     case 'send_to_chat':
       return str(input.ref) ? both(`Sent a message to chat:${refWord(str(input.ref))}`, `Sending a message to chat:${refWord(str(input.ref))}`) : both('Sent a message to another chat', 'Sending a message to another chat');
     case 'wait_for_chat':
       return both('Waited for another chat', 'Waiting for another chat');
+    case 'settle_chat':
+      return same('Asked to settle this chat when the turn ends');
     default:
       return undefined;
   }

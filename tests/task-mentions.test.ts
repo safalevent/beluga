@@ -7,7 +7,7 @@ import { AgentHost } from '../src/core/agent-host.js';
 import type { Issue } from '../src/core/board/model.js';
 import { Store, initialState } from '../src/core/store.js';
 import { waitFor } from './helpers.js';
-import { TASK_LINK_SCHEME, type TaskMention, explainTaskMentions, linkTaskKeys, matchTasks, splitTaskKeys, taskByKey } from '../src/shared/task-refs.js';
+import { TASK_LINK_SCHEME, type TaskMention, explainTaskMentions, linkTaskKeys, matchTasks, splitTaskKeys, taskByKey, taskKeysAsMentions } from '../src/shared/task-refs.js';
 import { readInline } from '../src/shared/render/inline-model.js';
 import { stripCode } from '../src/companion/strip.js';
 import { suggest } from '../src/ui/suggest.js';
@@ -291,5 +291,25 @@ describe('splitTaskKeys', () => {
     // What the phone then links: the bare key, not the code's, not the inline element's.
     expect(linkTaskKeys(prose.text, has)).toContain(`and [BLG-12](${TASK_LINK_SCHEME}BLG-12).`);
     expect(linkTaskKeys(prose.text, has)).toContain('`task:BLG-98`');
+  });
+});
+
+describe('a pasted task key becomes its mention (BLG-1256)', () => {
+  const board = new Map([['RAT-2201', 'RAT-2201'], ['RAT-2202', 'RAT-2202']]);
+  const find = (k: string): string | undefined => board.get(k.toUpperCase());
+
+  it('turns a copied key, or a few, into "@KEY" mentions', () => {
+    expect(taskKeysAsMentions('RAT-2201', find)).toBe('@RAT-2201');
+    expect(taskKeysAsMentions('  rat-2201\n', find)).toBe('@RAT-2201');
+    expect(taskKeysAsMentions('RAT-2201, RAT-2202', find)).toBe('@RAT-2201 @RAT-2202');
+    expect(taskKeysAsMentions('@RAT-2202', find)).toBe('@RAT-2202');
+  });
+
+  it('leaves other pastes alone', () => {
+    expect(taskKeysAsMentions('', find)).toBeUndefined();
+    expect(taskKeysAsMentions('fix RAT-2201', find)).toBeUndefined();
+    expect(taskKeysAsMentions('RAT-9999', find)).toBeUndefined();
+    expect(taskKeysAsMentions('RAT-2201 RAT-9999', find)).toBeUndefined();
+    expect(taskKeysAsMentions('UTF-8', find)).toBeUndefined();
   });
 });

@@ -7,8 +7,8 @@ export type Shape =
   | { readonly kind: 'string' }
   | { readonly kind: 'number' }
   | { readonly kind: 'boolean' }
-  /** Something React draws: text, an element. */
-  | { readonly kind: 'node' }
+  /** Something React draws: text, an element. `element`: only an element will do (ReactElement, JSX.Element). */
+  | { readonly kind: 'node'; readonly element?: true }
   | { readonly kind: 'function' }
   | { readonly kind: 'date' }
   /** A type it couldn't read (an import, a generic): filled from the prop's name, if at all. */

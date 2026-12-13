@@ -269,6 +269,15 @@ test('Scratch: what you sent the agent is listed apart, behind Sent by You (BLG-
   await expect(panel(page).getByRole('region', { name: 'checkout-mockup.png' }).locator('img')).toBeVisible();
   await page.waitForTimeout(400); // the picture fades in
   await panel(page).screenshot({ path: path.join(SHOTS, 'scratch-sent-view.png') });
+  // A list as narrow as it gets beside the preview: the switch shortens its words, it never spills over.
+  await mine.evaluate((el) => {
+    (el.parentElement as HTMLElement).style.width = '180px';
+  });
+  const [switchBox, listBox] = await Promise.all([views.boundingBox(), mine.boundingBox()]);
+  expect(switchBox!.x + switchBox!.width).toBeLessThanOrEqual(listBox!.x + listBox!.width + 1);
+  await mine.evaluate((el) => {
+    (el.parentElement as HTMLElement).style.width = '';
+  });
 
   // Back: the agent's files, without yours.
   await views.getByRole('tab', { name: /From Your Agent/ }).click();

@@ -86,7 +86,7 @@ export function Segmented<T extends string>({ value, options, onChange, label, i
           <Tip key={o.value} label={bare ? `${o.label}${o.hint ? ` · ${o.hint}` : ''}` : (o.hint ?? o.label)} {...(o.keys ? { keys: o.keys } : {})}>
             <button type="button" role={radio ? 'radio' : 'tab'} aria-label={bare ? o.label : o.count ? `${o.label} ${o.count}` : undefined} {...(radio ? { 'aria-checked': o.value === value } : { 'aria-selected': o.value === value })} className={cx(s.segment, o.value === value && s.segmentOn, bare && s.segmentIcon)} onClick={() => onChange(o.value)}>
               {o.mark ?? (o.icon ? <Icon name={o.icon} size={size === 'small' ? 12 : 13} /> : null)}
-              {bare ? null : o.label}
+              {bare ? null : <span className={s.segmentLabel}>{o.label}</span>}
               {bare || !o.count ? null : (
                 <span className={s.segmentCount} data-count="">
                   {o.count}

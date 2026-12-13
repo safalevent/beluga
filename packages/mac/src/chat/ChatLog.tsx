@@ -14,6 +14,8 @@ import { AgentCard, ChatRow, ShellCard, SystemRow } from './Items.js';
 import { CompactDivider } from './CompactDivider.js';
 import { isCompactItem } from './context-model.js';
 import { MergedDivider, ShippedDivider } from './ShippedDivider.js';
+import { TaskRunNotice } from './TaskRunNotice.js';
+import { noticesByRequest, taskRunNoticeOf } from './task-run-model.js';
 import { isMergedItem, isShippedItem, withoutDoubleMerge } from './merged-model.js';
 import { DialogueCard, isDialogueItem } from './DialogueCard.js';
 import { AnsweredPlan, PlanBlock } from './PlanBlock.js';
@@ -23,11 +25,12 @@ import { useClaudeStarting } from './flight.js';
 import { lastMineIn } from './starting-model.js';
 import { type Shown, withLiveTails } from './live-tail.js';
 import { JUMP_LOST_TEXT, JUMP_MARK_MS, JUMP_TTL_MS, chatJumpState } from '@beluga/ui/chat-jump.js';
-import { asSent, steeredMessages } from '@beluga/shared/claude-notices.js';
+import { asSent, placeSteered, steeredMessages } from '@beluga/shared/claude-notices.js';
 import { inYourQueue } from '@beluga/ui/compose.js';
 import { type ThreadStart, threadStarts } from '../threads/threads-model.js';
 import { StartedByLine, ThreadStartLine } from '../threads/ThreadLines.js';
 import { sameDeep } from '../lib/stable.js';
+import { PreviewRecency, recentFrom } from '../components/preview/preview-memory.js';
 import s from './chat.module.css';
 import f from './flight.module.css';
 
@@ -80,6 +83,11 @@ function withWaitingPlan(shown: readonly Shown<Row>[], waiting: WaitingPlan | un
   if (!waiting) return shown;
   const id = `plan:${waiting.qid}`;
   return [...shown, { row: { type: 'plan_wait', id, ts: shown.at(-1)?.row.ts ?? 0, plan: waiting.plan, title: waiting.title }, key: id }];
+}
+
+/** Steered messages Claude hasn't read yet: last, below the turn's working line (see placeSteered). */
+function withPending(shown: readonly Shown<Row>[], pending: readonly LogItem[]): readonly Shown<Row>[] {
+  return pending.length ? [...shown, ...pending.map((row) => ({ row, key: row.id }))] : shown;
 }
 
 function withThreadStarts(items: readonly Row[], starts: readonly ThreadStart[]): readonly Row[] {
@@ -167,13 +175,16 @@ export function ChatLog({ channel, empty, ahead, starting: startingHere = false 
   const agent = agentName(agentRef);
   // A shared workspace's earlier messages arrive as system lines; drawn here as normal messages.
   const items = useMemo(() => withoutDoubleMerge(mine.map(chatRowOf)), [mine]);
+  // Your agent's turns that answer a task-run notice say so on their card (BLG-1258).
+  const notices = useMemo(() => noticesByRequest(items, selfId), [items, selfId]);
   // What waits its turn is in the queue above the box; once it runs, it's drawn where it ran (BLG-317).
   const sent = useMemo(() => asSent(items, (card) => inYourQueue(card, selfId)), [items, selfId]);
   // A message you steered in shows itself whether Claude has read it (BLG-54): its note card isn't drawn.
   const steered = useMemo(() => steeredMessages(sent), [sent]);
-  const drawn = useMemo(() => (steered.notes.size ? sent.filter((l) => !steered.notes.has(l.id)) : sent), [sent, steered]);
+  // One Claude hasn't read yet waits at the very bottom, below the working line; once read, it's where Claude read it.
+  const around = useMemo(() => placeSteered(steered.notes.size ? sent.filter((l) => !steered.notes.has(l.id)) : sent, steered), [sent, steered]);
   const tasks = useApp((st) => tasksIn(st, channel), sameItems);
-  const placed = useMemo(() => placeTasks(drawn, tasks), [drawn, tasks]);
+  const placed = useMemo(() => placeTasks(around.rows, tasks), [around, tasks]);
   // A card's tasks stay the same list while they're the same tasks, so its memo holds.
   const turnTasks = useRef<ReadonlyMap<string, readonly TaskView[]>>(undefined);
   const inTurn = useMemo(() => (turnTasks.current = keepSameLists(turnTasks.current, placed.inTurn)), [placed]);
@@ -186,9 +197,11 @@ export function ChatLog({ channel, empty, ahead, starting: startingHere = false 
     const friend = q.owner !== st.selfId ? st.peers.find((p) => p.peerId === q.owner)?.name : undefined;
     return { qid: q.qid, plan: q.question.plan, title: friend ? `${friend}'s plan` : `${agent}'s plan` };
   }, sameDeep);
-  const shown = useMemo(() => withWaitingPlan(withLiveTails(withThreadStarts(placed.rows, starts)), waiting), [placed, starts, waiting]);
+  const shown = useMemo(() => withWaitingPlan(withPending(withLiveTails(withThreadStarts(placed.rows, starts)), around.pending), waiting), [placed, starts, around, waiting]);
   const rows = useMemo(() => shown.map((x) => x.row), [shown]);
   const latest = useMemo(() => latestCard(items), [items]);
+  // Live previews in earlier turns start paused, as their last picture (components/preview/preview-memory.ts).
+  const recent = useMemo(() => recentFrom(rows.length, (i) => (rows[i] as Row).type === 'chat' && (rows[i] as { from?: string }).from === selfId), [rows, selfId]);
   const parent = useRef<HTMLDivElement>(null);
   const askEarlier = useEarlier(channel, parent, rows[0]?.id);
   const [atBottom, setAtBottom] = useState(true);
@@ -325,24 +338,28 @@ export function ChatLog({ channel, empty, ahead, starting: startingHere = false 
     <div className={s.logWrap} data-flight-layer="">
       <FindBar items={items} logRef={parent} onGo={go} />
       <StartedByLine channel={channel} />
-      <div ref={parent} className={s.log} onScroll={onScroll} onWheel={markScroll} onTouchMove={markScroll} onPointerDown={markScroll} onKeyDown={markScroll}>
+      <div ref={parent} className={s.log} data-chat-scroll="" onScroll={onScroll} onWheel={markScroll} onTouchMove={markScroll} onPointerDown={markScroll} onKeyDown={markScroll}>
         {/* The virtualizer sets the list's height and each row's position itself (see above). */}
         <div ref={virtualizer.containerRef} className={s.logInner}>
           {virtualizer.getVirtualItems().map((v) => {
             const item = rows[v.index] as Row;
             const part = shown[v.index]?.part;
+            const taskRun = item.type === 'chat' || item.type === 'system' ? taskRunNoticeOf(item, selfId) : undefined;
             return (
               <div key={v.key} data-index={v.index} ref={virtualizer.measureElement} className={cx(s.logRow, v.key === marked && s.logRowMarked)} data-jumped={v.key === marked ? 'true' : undefined}>
+                <PreviewRecency.Provider value={v.index >= recent}>
                 {item.type === 'plan_wait' ? (
                   <PlanBlock plan={item.plan} state="waiting" title={item.title} />
                 ) : item.type === 'task' ? (
                   <LogTaskCard task={item.task} />
                 ) : item.type === 'thread_start' ? (
                   <ThreadStartLine thread={item.thread} />
+                ) : taskRun ? (
+                  <TaskRunNotice mark={taskRun} />
                 ) : item.type === 'chat' ? (
-                  <ChatRow item={item} continued={continued(v.index)} ends={!continued(v.index + 1)} mine={item.from === selfId} steer={steered.waiting.get(item.id)} />
+                  <ChatRow item={item} continued={continued(v.index)} ends={!continued(v.index + 1)} mine={item.from === selfId} steer={steered.waiting.get(item.id)} read={steered.read.has(item.id)} />
                 ) : item.type === 'agent' ? (
-                  <AgentCard item={item} tasks={part?.side === 'head' || part?.side === 'live' ? undefined : inTurn.get(item.id)} latest={item.id === latest} part={part} working={shown[v.index]?.working} subs={shown[v.index]?.subs} />
+                  <AgentCard item={item} answering={notices.get(item.requestId)} tasks={part?.side === 'head' || part?.side === 'live' ? undefined : inTurn.get(item.id)} latest={item.id === latest} part={part} working={shown[v.index]?.working} subs={shown[v.index]?.subs} />
                 ) : item.type === 'shell' ? (
                   <ShellCard item={item} />
                 ) : isCompactItem(item) ? (
@@ -360,6 +377,7 @@ export function ChatLog({ channel, empty, ahead, starting: startingHere = false 
                 ) : (
                   <SystemRow item={item} />
                 )}
+                </PreviewRecency.Provider>
               </div>
             );
           })}

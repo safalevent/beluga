@@ -29,6 +29,7 @@ import { type ForkHistory, type PackInput, fetchFork, haveOf, packFork, placeFor
 import { SCRATCH_DIR } from '../../shared/scratch-dir.js';
 import { HISTORY_TEXT, HISTORY_TEXT_LONG, type ShareMsg, historyPageOf } from './protocol.js';
 import { THIS_COMPUTER } from '../../shared/assistant.js';
+import { ATTACHMENT_SHARE } from '../attachment-share.js';
 import { type ForkGrant, levelOf, levelWords, mayFork } from '../../shared/share-levels.js';
 
 /**
@@ -573,6 +574,8 @@ export class FriendShares implements FriendSharing {
     }
     if (body.kind === 'ws_diff') return this.grantedTo(body.id, peerId) || this.receivedWs(body.id)?.owner === peerId;
     if (RESULTS.has(body.kind)) return 'reqId' in body && this.inbound.has(`${peerId}:${body.reqId}`);
+    // An image pasted in a worktree shared between you: fetched from whoever pasted it.
+    if ('share' in body && body.share === ATTACHMENT_SHARE) return this.related(peerId);
     if ('share' in body && typeof body.share === 'string') return this.shareBetween(body.share, peerId);
     if (body.kind === 'agent_answer') return !this.state.peers.some((p) => p.peerId === peerId) && this.related(peerId);
     return false;
@@ -594,6 +597,12 @@ export class FriendShares implements FriendSharing {
     if (this.friendFolders[keyOf(peerId, share)]) return true;
     const ws = share.startsWith('ws-') ? Object.values(this.sent[peerId] ?? {}).some((s) => s.ws.some((id) => shareNameOf(id) === share)) : false;
     return ws || Object.values(this.received).some((p) => p.owner === peerId && p.worktrees.some((w) => shareNameOf(w.id) === share));
+  }
+
+  /** May they open this share over the network: one shared between you, or the images you pasted where they read them. */
+  private sharedWith(share: string, peerId: string): boolean {
+    if (share === ATTACHMENT_SHARE) return this.related(peerId) && this.opts.session.shareService.canAccess(share, peerId, this.opts.mesh.peerId);
+    return this.shareBetween(share, peerId);
   }
 
   /** Is anything shared between you and them over the network (a project or a folder, either way)? */
@@ -693,7 +702,7 @@ export class FriendShares implements FriendSharing {
     if (body.kind === 'fs_list' || body.kind === 'fs_read' || body.kind === 'fs_fetch' || body.kind === 'fs_search' || body.kind === 'ws_diff') {
       if (body.kind === 'ws_diff') {
         if (!mine) return;
-      } else if (!this.shareBetween(body.share, from) || !session.shareService.isPrivate(body.share)) {
+      } else if (!this.sharedWith(body.share, from) || !session.shareService.isPrivate(body.share)) {
         // Only what's shared with them by name: never a folder you share with a room.
         return;
       }

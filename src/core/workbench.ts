@@ -36,7 +36,7 @@ import { buildSetupAppend } from '../agent/prompt.js';
 import { claudeCodeCommand } from '../agent/claude-code.js';
 import { CONTINUE_PROMPT } from '../shared/run-failure.js';
 import type { NoticeEvent } from './notify.js';
-import { type SearchSource, searchConversations } from './search.js';
+import { type SearchSource, rankChats } from './search.js';
 import { type LogItem, type MergedMark, type Prefs, type Store, mergedText, shippedText } from './store.js';
 import type { Effort } from '../shared/settings-schema.js';
 import { lastLogAt } from './triage/facts.js';
@@ -561,7 +561,7 @@ export class Workbench {
       return;
     }
     const project = this.manager.list.find((p) => p.id === ws.projectId);
-    const titleRule = namingFor(this.deps.store.getState().prefs, project).prTitle?.value;
+    const titleRule = this.titleRuleOf(ws);
     const prompt = buildPrPrompt({ branch: ws.branch, base: ws.base ?? project?.base ?? 'origin/main', project: project?.name ?? '', projectPrompt: project?.scripts?.prPrompt, extra, ...(titleRule ? { titleRule } : {}) });
     if (!this.deps.store.getState().prs[ws.id]) this.prAsked.add(ws.id);
     if (!opts.auto) this.deps.controller.open(ws.id);
@@ -572,11 +572,18 @@ export class Workbench {
     this.deps.toast(opts.auto ? `${ws.name} is ready for review: ${this.agent()} is opening a draft pull request…` : `${this.agent()} is preparing the pull request…`);
   }
 
+  /** The pull request title rule in force for a worktree (its project's, else Settings'; BLG-1033). */
+  private titleRuleOf(ws: { readonly projectId: string }): string | undefined {
+    return namingFor(this.deps.store.getState().prefs, this.manager.list.find((p) => p.id === ws.projectId)).prTitle?.value;
+  }
+
   /**
    * Create PR, straight away and without Claude: commits anything left (as the branch's name),
    * pushes, and opens a pull request titled from the commits (`gh pr create`).
+   * A project with a pull request title rule (BLG-1291) gets its agent instead: a title from the
+   * commits or the branch can't follow a rule written in words. `instant` keeps it without Claude.
    */
-  async quickPr(id: string, opts: { readonly draft?: boolean; readonly https?: boolean; readonly original?: boolean; readonly own?: boolean } = {}): Promise<GitHubOutcome> {
+  async quickPr(id: string, opts: { readonly draft?: boolean; readonly https?: boolean; readonly original?: boolean; readonly own?: boolean; readonly instant?: boolean } = {}): Promise<GitHubOutcome> {
     const fail = (message: string): { ok: false; message: string } => {
       this.deps.toast(message, 'error');
       return { ok: false, message };
@@ -591,6 +598,10 @@ export class Workbench {
       const state = this.deps.hasGh ? ((await this.deps.hasGh()) ? 'ok' : 'logged_out') : await ghState();
       if (state !== 'ok') return this.troubleOr(ws, new Error(state === 'missing' ? 'The GitHub CLI (gh) isn’t installed' : 'The GitHub CLI isn’t logged in: gh auth login'), 'GitHub didn’t open the pull request');
       this.deps.store.dispatch({ type: 'gh', ok: true });
+    }
+    if (!opts.instant && !opts.original && !opts.own && !this.onCnb(ws) && this.titleRuleOf(ws)) {
+      this.createPr(id, opts.draft ? 'Open it as a draft (gh pr create --draft).' : '');
+      return { ok: true, message: `${this.agent()} is opening the pull request, titled by the project’s rule` };
     }
     // Create PR on the original (BLG-727): into the repository the project's origin was forked from.
     const fork = opts.original ? this.manager.list.find((p) => p.id === ws.projectId)?.fork : undefined;
@@ -2319,18 +2330,21 @@ export class Workbench {
       // A workspace that's gone (deleted, its project removed): nothing to open, so nothing to find.
       if (channel.startsWith('ws:') && !ws && !shared) continue;
       const items = state.log.filter((l) => l.channel === channel);
-      sources.push({ channel, place: ws ? placeOf(ws) : shared ? shared.name : channel === 'room' ? 'Group chat' : isAssistant(channel) ? macChatPlace(channel, items) : channel, items, archived: ws?.archived });
+      const title = ws ? ws.name : shared ? shared.name : isAssistant(channel) ? assistantChatTitle(channel, items) : undefined;
+      sources.push({ channel, place: ws ? placeOf(ws) : shared ? shared.name : channel === 'room' ? 'Group chat' : isAssistant(channel) ? macChatPlace(channel, items) : channel, items, archived: ws?.archived, ...(title ? { title } : {}) });
     }
     for (const ws of this.manager.list.flatMap((p) => p.workspaces)) {
       const channel = `ws:${ws.id}`;
       if (loaded.has(channel)) continue;
       const items = this.manager.loadHistory<LogItem>(ws.id);
-      if (items.length) sources.push({ channel, place: placeOf(ws), items, archived: ws.archived });
+      // A worktree with no history yet is still found by its name.
+      sources.push({ channel, place: placeOf(ws), items, archived: ws.archived, title: ws.name });
     }
     for (const { channel, items } of this.deps.savedChats?.(loaded) ?? []) {
-      if (items.length) sources.push({ channel, place: macChatPlace(channel, items), items });
+      if (items.length) sources.push({ channel, place: macChatPlace(channel, items), items, title: assistantChatTitle(channel, items) });
     }
-    const hits = searchConversations(query, sources);
+    // The state keeps what the screens draw, not every match.
+    const hits = rankChats(query, sources, this.now()).map(({ score: _score, matches: _matches, ...hit }) => hit);
     this.deps.store.dispatch({ type: 'search', search: { query, hits, searched: sources.length } });
   }
 

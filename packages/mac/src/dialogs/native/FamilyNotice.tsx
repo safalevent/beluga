@@ -24,14 +24,17 @@ export interface FamilyNotice {
 /**
  * The part of an archive or delete dialog about the chats' threads and the worktrees in their
  * folders: how many go, how many work and would stop, and for a delete what each one would lose.
+ * `own`: a delete names what the picked worktrees themselves would lose too (a sidebar batch, which
+ * has no dialog of its own for each).
  */
-export function useFamilyNotice(picked: string | readonly string[], action: 'archive' | 'delete'): FamilyNotice {
+export function useFamilyNotice(picked: string | readonly string[], action: 'archive' | 'delete', own = false): FamilyNotice {
   const family = useApp((st) => {
     const f = threadFamily(st, picked, action);
-    return { ...f, threads: f.ids.flatMap((id) => findWorkspace(st.projects, id) ?? []).map((w) => ({ id: w.id, name: w.name, worktree: w.kind === 'worktree' })) };
+    const named = (ids: readonly string[]) => ids.flatMap((id) => findWorkspace(st.projects, id) ?? []).map((w) => ({ id: w.id, name: w.name, worktree: w.kind === 'worktree' }));
+    return { ...f, threads: named(f.ids), own: own ? named(typeof picked === 'string' ? [picked] : picked).filter((w) => w.worktree) : [] };
   }, sameDeep);
   const deleting = action === 'delete';
-  const asked = deleting ? family.threads.filter((t) => t.worktree) : [];
+  const asked = deleting ? [...family.own, ...family.threads.filter((t) => t.worktree && !family.own.some((o) => o.id === t.id))] : [];
   const { answers, done } = useChecks<DeleteLoss>(asked.map((t) => t.id), (api, id) => api.workspaces.deleteLoss(id));
   // No answer (late, or it failed) is named too: it is no "nothing to lose".
   const losses = asked.flatMap((t): Array<{ id: string; name: string; loss: DeleteLoss | undefined }> => {
@@ -40,7 +43,7 @@ export function useFamilyNotice(picked: string | readonly string[], action: 'arc
     return loss === 'unknown' ? [{ ...t, loss: undefined }] : loss.files || loss.unpushed ? [{ ...t, loss }] : [];
   });
   const one = typeof picked === 'string' || picked.length === 1;
-  if (!family.count && !family.handmade.length) return { box: null, loses: false, checked: true, told: [] };
+  if (!family.count && !family.handmade.length && !asked.length) return { box: null, loses: false, checked: true, told: [] };
   const hand = family.handmade.length;
   const box = (
     <div data-family-notice="">
@@ -48,7 +51,7 @@ export function useFamilyNotice(picked: string | readonly string[], action: 'arc
       {losses.length ? (
         <>
           <p>
-            <strong>Work you would lose in these threads:</strong>
+            <strong>{family.own.length ? 'Work you would lose:' : 'Work you would lose in these threads:'}</strong>
           </p>
           <ul className={s.subjects}>
             {losses.map((t) => (
@@ -59,7 +62,7 @@ export function useFamilyNotice(picked: string | readonly string[], action: 'arc
           </ul>
         </>
       ) : null}
-      {done ? null : <p className={s.muted}>Checking the threads for work that would be lost…</p>}
+      {done ? null : <p className={s.muted}>{family.own.length ? 'Checking the worktrees for work that would be lost…' : 'Checking the threads for work that would be lost…'}</p>}
       {hand ? (
         <p>{`${hand === 1 ? 'One worktree in the chat’s folder goes' : `${hand} worktrees in the chat’s folder go`} too. Branches stay, and one with work of yours in it is kept.`}</p>
       ) : null}

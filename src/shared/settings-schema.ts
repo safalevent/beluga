@@ -12,7 +12,12 @@ import { FETCH_EVERY_DEFAULT, fetchEveryMinutes } from './background-fetch.js';
 import { AUTOPILOT_WAIT_DEFAULT, autopilotWaitMinutes } from './autopilot-wait.js';
 import { BRANCH_PREFIX_DEFAULT, BRANCH_PREFIX_RE } from './branch-prefix.js';
 import { NamingRules, PR_TITLE_RULE_MAX, WORKTREE_NAME_RULE_MAX } from './naming.js';
+import { INBOX_NEW_CHATS, INBOX_NEW_CHATS_DEFAULT } from './inbox-order.js';
 import { WRITING_STYLE_DEFAULT, WRITING_STYLES } from './writing-style.js';
+/** How long one check's name may be, and how many a project may have not counted (core/ci/deploy.ts). */
+export const UNCOUNTED_CHECK_MAX = 300;
+export const UNCOUNTED_CHECKS_MAX = 50;
+
 import { coercePerKind, coerceSound, DEFAULT_SOUND, DEFAULT_VOLUME, PerKindSounds, SoundChoice } from './notify-sound.js';
 
 // Settings as data (no file access), so the reducer and the clients can use them anywhere.
@@ -151,8 +156,12 @@ export const Settings = z.object({
   prTitleRule: z.string().trim().max(PR_TITLE_RULE_MAX).optional().catch(undefined),
   /** How a new worktree is named from its first message, in your words (its branch follows; BLG-1230). */
   worktreeNameRule: z.string().trim().max(WORKTREE_NAME_RULE_MAX).optional().catch(undefined),
+  /** A small model titles a new chat from its first message. Off until you turn it on. */
+  generateChatTitles: z.boolean().catch(false),
   /** A project's own naming rules (by project name), over the two above; a bad one is dropped. */
   projectNaming: z.record(z.string().min(1).max(80), NamingRules.catch({})).optional().catch(undefined),
+  /** Checks after a merge you said not to count (by project name): their failure doesn't fail the deploy. */
+  uncountedChecks: z.record(z.string().min(1).max(80), z.array(z.string().max(UNCOUNTED_CHECK_MAX)).max(UNCOUNTED_CHECKS_MAX)).optional().catch(undefined),
   /** Run the project's setup script (e.g. npm install) in every new worktree. */
   autoSetup: z.boolean().default(true),
   /** Show how full each conversation's context is. */
@@ -191,6 +200,10 @@ export const Settings = z.object({
   threadLimits: ThreadLimitsSchema.catch(THREAD_LIMITS_DEFAULT),
   /** Sort chats into Inbox, Working, Later and Settled (core/triage). Off: nothing settles, and triage.json only keeps Remind Me Later. */
   chatCategories: z.boolean().catch(false),
+  /** A proposal (core/assistant): chats with no project use this computer's tools; Your Mac's chats move into Chats. */
+  yourMacInChats: z.boolean().catch(false),
+  /** Where a chat that newly comes to the Inbox goes, with the categories on (inbox-order.ts). */
+  inboxNewChats: z.enum(INBOX_NEW_CHATS).catch(INBOX_NEW_CHATS_DEFAULT),
   /** A merged PR settles its chat. */
   settleOnMerge: z.boolean().catch(true),
   /** Days without activity before a chat settles; 0: never. */
@@ -205,10 +218,14 @@ export const Settings = z.object({
   autoUpdateMain: z.boolean().catch(false),
   /** A worktree's task moving to In Review has its agent open a draft pull request there (BLG-927). */
   prOnReview: z.boolean().catch(false),
+  /** Your pinned main button per state of a branch (core/branch-state.ts BranchPins): state → step id. */
+  branchPins: z.record(z.string().max(40), z.string().max(40)).catch({}),
   /** Minutes work on Autopilot waits for your answer before your agent carries on without it; 0: until you answer (BLG-998). */
   autopilotWait: z.number().transform(autopilotWaitMinutes).catch(AUTOPILOT_WAIT_DEFAULT),
   /** Claude keeps screenshots and scratch output in the workspace's git-ignored `.beluga/scratch/` folder. */
   scratchFolder: z.boolean().default(true),
+  /** A file previewed in the Mac app's panel (Files, Scratch) wraps its long lines. This computer's own. */
+  panelWrap: z.boolean().catch(true).default(true),
   /** A project chat's agent can open and close plans of the chat's own (plan_open, plan_close). Off until you turn it on. */
   chatPlans: z.boolean().default(false),
   /** How your agents write their prose (shared/writing-style.ts, BLG-1083): Plain English until you pick another. */

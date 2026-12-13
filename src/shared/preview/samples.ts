@@ -7,7 +7,8 @@ import { type Field, type Shape, choicesOf, required } from './shape.js';
  * always gets the same values. Browser-safe.
  *
  * What can't travel as JSON is marked and made real in the preview (preview/runtime.ts): a function
- * is `{ "$beluga": "fn", "name": "onSelect" }`, a date `{ "$beluga": "date", "iso": "…" }`.
+ * is `{ "$beluga": "fn", "name": "onSelect" }`, a date `{ "$beluga": "date", "iso": "…" }`, an
+ * empty Set or Map `{ "$beluga": "set" }` or `{ "$beluga": "map" }`.
  */
 
 export const MARK = '$beluga';
@@ -15,6 +16,9 @@ export type FnMark = { readonly [MARK]: 'fn'; readonly name: string };
 export type DateMark = { readonly [MARK]: 'date'; readonly iso: string };
 
 export const fnMark = (name: string): FnMark => ({ [MARK]: 'fn', name });
+/** An empty Set or Map (`{ "$beluga": "set" }`), made real in the preview. */
+export const setMark = (): { readonly [MARK]: 'set' } => ({ [MARK]: 'set' });
+export const mapMark = (): { readonly [MARK]: 'map' } => ({ [MARK]: 'map' });
 export const dateMark = (iso: string): DateMark => ({ [MARK]: 'date', iso });
 export const isMark = (v: unknown, kind: 'fn' | 'date'): boolean => Boolean(v && typeof v === 'object' && (v as Record<string, unknown>)[MARK] === kind);
 
@@ -84,6 +88,10 @@ const initials = (name: string): string =>
 /** A string for a prop named `name` (the i-th of a list). */
 function sampleString(name: string, i: number, inList = false): string {
   const person = PEOPLE[i % PEOPLE.length]!;
+  // Styling hooks stay empty (a class named like a person would style nothing, and read oddly).
+  if (has(name, /^(class ?name|class|style|.* class ?name)$/)) return '';
+  // An item's value tells it from the others (tabs, options): never the same for two.
+  if (inList && has(name, /^(value|val)$/)) return WORDS[i % WORDS.length]!.toLowerCase() + (i >= WORDS.length ? `-${i}` : '');
   if (has(name, /\b(e ?mail)\b/)) return `${person.split(' ')[0]!.toLowerCase()}@example.com`;
   if (has(name, /\b(avatar|image|img|photo|picture|thumbnail|cover|logo|src|icon url)\b/)) return samplePicture(i, initials(person));
   if (has(name, /\b(url|href|link|website)\b/)) return 'https://example.com';
@@ -95,6 +103,8 @@ function sampleString(name: string, i: number, inList = false): string {
   if (has(name, /\b(colou?r|bg|background|tint|accent|fill|stroke)\b/)) return PASTELS[i % PASTELS.length]!;
   if (has(name, /\b(date|day|at|time|created|updated|due|deadline)\b/)) return new Date(BASE_DAY - i * 86_400_000).toISOString().slice(0, 10);
   if (has(name, /\b(phone|tel)\b/)) return '+1 415 555 0134';
+  if (has(name, /\b(time ?zone|tz|zone)\b/)) return 'UTC';
+  if (has(name, /\b(locale|lang|language)\b/)) return 'en';
   if (has(name, /\b(price|amount|cost|total)\b/)) return `$${[24, 12, 48][i % 3]}`;
   if (has(name, /\b(status|state)\b/)) return ['active', 'pending', 'done'][i % 3]!;
   if (has(name, /\b(placeholder|hint)\b/)) return 'Type here…';
@@ -102,7 +112,6 @@ function sampleString(name: string, i: number, inList = false): string {
   if (has(name, /\b(cta|button|action|submit|confirm|cancel)\b/) || has(name, /\b(button|cta) (text|label)\b/)) return ['Get started', 'Learn more', 'Continue'][i % 3]!;
   if (has(name, /\b(title|heading|header|headline)\b/)) return ['Quarterly report', 'Welcome back', 'Your plan'][i % 3]!;
   if (has(name, /\b(label|tab|tag|category|word|option)\b/)) return WORDS[i % WORDS.length]!;
-  if (has(name, /\b(class ?name|style|class)\b/)) return '';
   if (has(name, /\b(address|location|city)\b/)) return ['Lisbon', 'Istanbul', 'Seoul'][i % 3]!;
   if (has(name, /\b(currency)\b/)) return 'USD';
   return inList ? `${titleCase(name)} ${i + 1}` : titleCase(name);
@@ -175,10 +184,13 @@ export function sampleValue(shape: Shape, name: string, i = 0, depth = 0, inList
       if (s.of.every((item) => item.kind === 'number')) return s.of.map((_, k) => i * s.of.length + k + 1);
       return s.of.map((item, k) => sampleValue(item, name, k, depth + 1));
     case 'object':
-      return sampleObject(s.fields, i, depth + 1);
+      return sampleObject(s.fields, i, depth + 1, inList);
     case 'record':
       return Object.fromEntries(['first', 'second', 'third'].map((k, n) => [k, sampleValue(s.of, k, n, depth + 1)]));
     case 'unknown':
+      // A Set or Map can't travel as JSON: marked, and made real in the preview (empty, so nothing is assumed).
+      if (s.name && /^(Readonly)?Set$/.test(s.name)) return setMark();
+      if (s.name && /^(Readonly|Weak)?Map$/.test(s.name)) return mapMark();
       return sampleUnknown(name, i, depth, inList);
   }
 }
@@ -199,10 +211,12 @@ function sampleUnknown(name: string, i: number, depth: number, inList: boolean):
   return sampleString(name, i, inList);
 }
 
-function sampleObject(fields: readonly Field[], i: number, depth: number): Record<string, unknown> {
+/** `inList`: the object is one of a list (its value and label tell it from the others). */
+function sampleObject(fields: readonly Field[], i: number, depth: number, inList = false): Record<string, unknown> {
   const out: Record<string, unknown> = {};
   for (const f of fields) {
-    const v = f.fallback !== undefined ? f.fallback : sampleValue(f.shape, f.name, i, depth);
+    // An empty default ("" for an email not given yet) reads as nothing: a sample reads as the real thing.
+    const v = f.fallback !== undefined && f.fallback !== '' ? f.fallback : sampleValue(f.shape, f.name, i, depth, inList);
     if (v !== undefined) out[f.name] = v;
   }
   return out;
@@ -213,8 +227,14 @@ function sampleObject(fields: readonly Field[], i: number, depth: number): Recor
  * do (a list, a title, onClick, so the preview has something to draw and to report), switches and
  * slots don't (a `disabled?` stays off, an `icon?` stays empty) and its own defaults win.
  */
-function fillsOptional(f: Field): boolean {
+function fillsOptional(f: Field, all: readonly Field[]): boolean {
   if (f.fallback !== undefined) return false;
+  // Hooks for styling and wiring are the caller's, never sample data.
+  if (has(f.name, /^(class ?name|.* class ?name|style|id|key|ref|as|as child|test ?id|data test ?id|tab index)$/) || /^aria-/.test(f.name)) return false;
+  // A default of its own wins (defaultValue, defaultOpen): the component knows what makes sense.
+  if (/^default[A-Z]/.test(f.name)) return false;
+  // A value it can be handed or keep itself (value with onValueChange or defaultValue): it keeps it.
+  if (has(f.name, /^(value|checked|selected|open|active id|selected id)$/) && all.some((o) => o !== f && (/^on[A-Z]\w*Change$/.test(o.name) || /^default[A-Z]/.test(o.name)))) return false;
   const s = required(f.shape);
   if (s.kind === 'function') return true;
   if (s.kind === 'unknown') return /^on[A-Z]/.test(f.name) || has(f.name, LISTY) || has(f.name, /^(title|label|name|text|children|description|value)$/);
@@ -227,7 +247,7 @@ export function sampleProps(fields: readonly Field[], given: Readonly<Record<str
   const out: Record<string, unknown> = {};
   for (const f of fields) {
     if (f.name in given) continue;
-    if (f.optional && !fillsOptional(f)) continue;
+    if (f.optional && !fillsOptional(f, fields)) continue;
     // A required prop with a default of its own still gets it (the control shows it).
     const v = f.fallback !== undefined ? f.fallback : sampleValue(f.shape, f.name);
     if (v !== undefined) out[f.name] = v;

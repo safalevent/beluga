@@ -43,12 +43,20 @@ export interface SteeredMessage {
  * Only messages that know their request (`request`, said in a workspace) are linked; others keep
  * their note card.
  */
-export function steeredMessages(items: readonly LogItem[]): { readonly waiting: ReadonlyMap<string, SteeredMessage>; readonly notes: ReadonlySet<string> } {
+export interface Steered {
+  readonly waiting: ReadonlyMap<string, SteeredMessage>;
+  readonly notes: ReadonlySet<string>;
+  /** Steered messages Claude read mid-turn (by message id): when it read them. */
+  readonly read: ReadonlyMap<string, number>;
+}
+
+export function steeredMessages(items: readonly LogItem[]): Steered {
   const waiting = new Map<string, SteeredMessage>();
   const notes = new Set<string>();
+  const read = new Map<string, number>();
   const asked = new Map<string, string>();
   for (const l of items) if (l.type === 'chat' && l.request) asked.set(l.request, l.id);
-  if (!asked.size) return { waiting, notes };
+  if (!asked.size) return { waiting, notes, read };
   const cards = new Set<string>();
   for (const l of items) {
     if (l.type !== 'agent') continue;
@@ -57,7 +65,9 @@ export function steeredMessages(items: readonly LogItem[]): { readonly waiting: 
     cards.add(l.requestId);
     const how = steerWaiting(l);
     if (how) waiting.set(message, { request: l.requestId, waiting: how });
-    if (how || (l.status === 'done' && l.text === STEERED_IN)) notes.add(l.id);
+    const readIn = l.status === 'done' && l.text === STEERED_IN;
+    if (how || readIn) notes.add(l.id);
+    if (readIn && l.endTs !== undefined) read.set(message, l.endTs);
     if (l.status === 'error' && l.text === TAKEN_BACK) {
       notes.add(l.id);
       notes.add(message);
@@ -65,7 +75,30 @@ export function steeredMessages(items: readonly LogItem[]): { readonly waiting: 
   }
   // Sent to steer, its card not here yet: not read (so the line under it doesn't appear a moment later).
   for (const l of items) if (l.type === 'chat' && l.steer && l.request && !cards.has(l.request)) waiting.set(l.id, { request: l.request, waiting: 'next_step' });
-  return { waiting, notes };
+  return { waiting, notes, read };
+}
+
+/**
+ * Steered messages placed around the turn they steer: one Claude hasn't read yet is out of the
+ * chat's flow (`pending`, drawn last, below the working line), and one it read mid-turn is drawn
+ * where it read it (the turn's steps before then above it, the rest below).
+ */
+export function placeSteered(items: readonly LogItem[], steered: Steered): { readonly rows: readonly LogItem[]; readonly pending: readonly LogItem[] } {
+  if (!steered.waiting.size && !steered.read.size) return { rows: items, pending: [] };
+  const pending: LogItem[] = [];
+  const moved: LogItem[] = [];
+  const rows: LogItem[] = [];
+  for (const l of items) {
+    const readAt = steered.read.get(l.id);
+    if (steered.waiting.has(l.id)) pending.push(l);
+    else if (readAt !== undefined && readAt > l.ts) moved.push(at(l, readAt));
+    else rows.push(l);
+  }
+  for (const l of [...moved].sort((a, b) => a.ts - b.ts)) {
+    const i = rows.findIndex((r) => r.ts > l.ts);
+    rows.splice(i < 0 ? rows.length : i, 0, l);
+  }
+  return { rows, pending };
 }
 
 type AgentCard = Extract<LogItem, { type: 'agent' }>;

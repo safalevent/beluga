@@ -90,7 +90,7 @@ const PANEL_NAMES: Record<(typeof PANEL)[number], string> = { changes: 'Changes'
 export const TALK_ID = 'voice-talk';
 
 const MAC_SHORTCUTS: readonly ShortcutDef[] = [
-  def('palette', 'Everything You Can Do…', 'General', ['Cmd+K']),
+  def('palette', 'Find or Do Anything…', 'General', ['Cmd+K']),
   def('settings', 'Settings…', 'General', ['Cmd+,']),
   def('help-keys', 'Keyboard Shortcuts', 'General', ['Cmd+/']),
   def('new-chat', 'New Chat', 'General', ['Cmd+N']),

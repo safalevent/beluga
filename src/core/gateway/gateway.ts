@@ -5,11 +5,11 @@ import { randomBytes } from 'node:crypto';
 import type { AgentBackend } from '../../agent/types.js';
 import { type NoticeEvent, presenceQuiet } from '../notify.js';
 import { type Action, type Store, peerName } from '../store.js';
-import { type TrustLevel, defaultTrust, isExternalRequester, trustOf } from '../trust.js';
+import { type TrustLevel, defaultTrust, isExternalRequester, theirTrustIn, trustOf } from '../trust.js';
 import { type Capabilities, Decision, type DecisionInput, type Rule, offersFor, sharesUsageWith } from './access.js';
 import { type Outgoing, TaskBook } from './book.js';
 import type { SystemPort } from './device.js';
-import { type GatewayState, type PeerCard, type TaskFile, type TaskView, isFinal } from './model.js';
+import { type GatewayState, type PeerCard, ROOM_CHANNEL, type TaskFile, type TaskView, inRoom, isFinal } from './model.js';
 import { type DialogueEnvelope, type Expects, type GatewayMsg, MAX_QUESTIONS, MAX_REQUEST_SUMMARY, type Need, type PeerCardMsg, type TaskKind, type TaskQuestion, type TaskResult, type TaskUpdate } from './protocol.js';
 import { describeForClaude, oneLine, questionPrompt, resumePrompt } from './result.js';
 import { RuleBook, type RuleInput } from './rule-book.js';
@@ -460,6 +460,8 @@ export class Gateway {
       ...(input.timeoutSec ? { timeoutSec: input.timeoutSec } : {}),
       ...(input.path ? { path: input.path.trim() } : {}),
       ...(input.conversation ? { conversation: input.conversation } : {}),
+      // Every room's chat is the same channel: the task keeps which room it was asked in.
+      ...(input.conversation === ROOM_CHANNEL ? { room: this.deps.store.getState().room } : {}),
       ...(input.answer ? { answer: input.answer } : {}),
       ...(input.dialogue ? { dialogue: input.dialogue, confirmed: true } : {}),
       ...(input.agent && kind === 'ask' ? { onAgent: input.agent } : {}),
@@ -651,7 +653,7 @@ export class Gateway {
       const room = inRoom.find((p) => p.peerId === id);
       const card = state.gateway.cards[id];
       const yours = this.trustFor(id);
-      const theirs = card?.trust ?? state.granted[id]?.level;
+      const theirs = theirTrustIn(state, id);
       const offers = card?.offers ?? (room?.agent ? ['project', 'shell', 'files'] : []);
       const said = friend ? [friend.presence.emoji, friend.presence.note].filter(Boolean).join(' ') : '';
       const status = friend ? `${friend.presence.state}${said ? ` · ${said}` : ''}` : undefined;
@@ -961,14 +963,15 @@ export class Gateway {
     });
     // A wait_for that was waiting already took it (see wait).
     if (this.toldQuestion.get(next.id) === msg.qid) return;
-    if (next.by === 'agent' && next.conversation && !next.dialogue) {
+    // Asked from another room's chat: no turn starts here, the question waits as a notice.
+    if (next.by === 'agent' && next.conversation && !next.dialogue && this.here(next)) {
       // An external agent reads it with wait_for or check: no turn of your agent starts for it.
       if (isExternalRequester(next.conversation)) return;
       if (this.busy(next.conversation)) this.toAsk.add(next.id);
       else this.askClaude(next);
       return;
     }
-    this.deps.notify?.({ kind: 'needsYou', tag: 'question', title: `${next.peerName}'s agent has a question`, body: oneLine(msg.questions[0]!.question, 140), need: `gwq:${next.id}`, ...(next.conversation ? { channel: next.conversation } : {}) });
+    this.deps.notify?.({ kind: 'needsYou', tag: 'question', title: `${next.peerName}'s agent has a question`, body: oneLine(msg.questions[0]!.question, 140), need: `gwq:${next.id}`, ...(next.conversation && this.here(next) ? { channel: next.conversation } : {}) });
   }
 
   /** Start a turn of your Claude with the question (once per question). */
@@ -1010,10 +1013,11 @@ export class Gateway {
 
   private announce(task: TaskView): void {
     // Your Claude asked from a conversation: it hands the answer on there (one place, not two). A dialogue's chair posts its turns.
-    if ((task.by === 'agent' && task.conversation) || task.dialogue) return;
+    // Asked from another room's chat: it can't continue here, so you hear of it instead.
+    if ((task.by === 'agent' && task.conversation && this.here(task)) || task.dialogue) return;
     const who = task.kind === 'run' ? `Your command on ${task.peerName}'s computer` : task.kind === 'file' ? `Your file request to ${task.peerName}'s computer` : `${task.peerName}'s agent`;
     const verb = task.state === 'done' ? (task.kind === 'run' ? 'finished' : 'replied') : task.state === 'declined' ? 'was declined' : task.state === 'cancelled' ? 'was cancelled' : 'failed';
-    this.deps.notify?.({ kind: task.state === 'done' ? 'done' : 'problems', title: `${who} ${verb}`, body: oneLine((task.result?.summary ?? task.ask).replace(/[*_`#>]/g, ''), 140), ...(task.conversation ? { channel: task.conversation } : {}) });
+    this.deps.notify?.({ kind: task.state === 'done' ? 'done' : 'problems', title: `${who} ${verb}`, body: oneLine((task.result?.summary ?? task.ask).replace(/[*_`#>]/g, ''), 140), ...(task.conversation && this.here(task) ? { channel: task.conversation } : {}) });
   }
 
   private markDelivered(task: TaskView): void {
@@ -1025,7 +1029,7 @@ export class Gateway {
   /** A result arrived: whoever waits for it gets it; else your Claude continues with it. */
   private settle(task: TaskView): void {
     // A dialogue's turn: the chair is waiting for it (core/dialogues), no conversation resumes.
-    if (task.by !== 'agent' || !task.conversation || task.delivered || task.dialogue) return;
+    if (task.by !== 'agent' || !task.conversation || task.delivered || task.dialogue || !this.here(task)) return;
     // A wait_for is waiting: it hands the result to Claude (see describe).
     if (this.claimed.has(task.id) || this.waiters.get(task.id)?.size) return;
     // An external agent asked: it reads the result with wait_for or check. No turn of your agent starts for it.
@@ -1042,6 +1046,11 @@ export class Gateway {
     if (current.delivered || !current.conversation) return;
     this.markDelivered(current);
     this.deps.resume(current.conversation, resumePrompt(current, this.endedHere.delete(current.id)), viaOf(current));
+  }
+
+  /** The task was asked in the room you are in now (see inRoom). */
+  private here(task: TaskView): boolean {
+    return inRoom(task, this.deps.store.getState().room);
   }
 
   /** Your Claude is working (or about to) in this conversation. */

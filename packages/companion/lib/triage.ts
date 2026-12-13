@@ -1,3 +1,4 @@
+import { inInboxOrder } from '../../../src/shared/inbox-order';
 import type { ConvSummary, WorkView } from './link/protocol';
 
 /** Work's categories as the phone draws them (the daemon decides each chat's: src/core/triage). Pure. */
@@ -6,7 +7,7 @@ type Project = WorkView['projects'][number];
 export type TriageOption = 'settle' | 'snooze' | 'wake' | 'unsettle';
 
 export interface CategorySections {
-  /** Still by project, as Work is without categories. What has no category (the room) stays here. */
+  /** Still by project, as Work is without categories, each project's newest first or in the Mac's Inbox order (`inboxNewChats`). What has no category (the room) stays here. */
   readonly active: readonly Project[];
   readonly working: readonly ConvSummary[];
   readonly snoozed: readonly ConvSummary[];
@@ -28,13 +29,13 @@ const SETTLED_WORDS: Record<NonNullable<ConvSummary['settledWhy']>, string> = {
   idle: 'Idle for days',
 };
 
-export function categorySections(projects: readonly Project[]): CategorySections {
+export function categorySections(projects: readonly Project[], inboxNewChats?: WorkView['inboxNewChats']): CategorySections {
   const all = projects.flatMap((p) => p.conversations);
   const inCategory = (category: ConvSummary['category']) => all.filter((c) => c.category === category).sort((a, b) => (b.lastAt ?? 0) - (a.lastAt ?? 0));
   const isActive = (c: ConvSummary) => !c.category || c.category === 'active';
   return {
     // A project that only had others moves out; one with nothing in it yet stays, for its first worktree.
-    active: projects.filter((p) => !p.conversations.length || p.conversations.some(isActive)).map((p) => ({ ...p, conversations: p.conversations.filter(isActive) })),
+    active: projects.filter((p) => !p.conversations.length || p.conversations.some(isActive)).map((p) => ({ ...p, conversations: inInboxOrder(p.conversations.filter(isActive), inboxNewChats) })),
     working: inCategory('working'),
     snoozed: inCategory('snoozed'),
     settled: inCategory('settled'),

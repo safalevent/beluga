@@ -54,7 +54,7 @@ describe('a kept-alive daemon with no window', () => {
 describe('what needed a window, with none attached', () => {
   it("answers every screen capability at once instead of waiting: copy, zoom, raise, notify", async () => {
     const d = await startAlone();
-    for (const cap of ['copyText', 'zoom', 'raise', 'openExternal', 'readClipboardImage', 'notify'] as const) {
+    for (const cap of ['copyText', 'zoom', 'raise', 'openExternal', 'readClipboardImage', 'notify', 'drawPreview'] as const) {
       await expect(quickly(d.server.callCap(cap, []))).rejects.toThrow(/No screen can/);
     }
     expect(() => d.server.notify([{ title: 'Done', body: 'All tests pass', sound: false }])).not.toThrow();

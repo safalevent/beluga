@@ -76,10 +76,25 @@ test('a friend’s profile shows how much of their plans they have left, when th
   await expect(claude).toContainText('Resets');
   await expect(card.getByRole('group', { name: 'Codex plan usage' }).getByRole('meter', { name: 'Weekly: 60% left' })).toBeVisible();
   await shot(page, 'profile-usage');
+  // How much bob trusts you, as his card said (BLG-1272): a chip by his name.
+  await expect(card.getByLabel('bob’s trust in you: Trusted')).toBeVisible();
+  await shot(page, 'profile-their-trust');
   await page.keyboard.press('Escape');
   // mia has you on "Ask me each time": hers stays hers.
   await sidebar(page).locator('[data-friend-row]').getByRole('button', { name: 'mia’s profile' }).click();
   const mia = page.getByRole('dialog', { name: 'mia' });
   await expect(mia).toContainText('doesn’t share how much of their plans is left with you');
   await expect(mia.getByRole('meter')).toHaveCount(0);
+  await expect(mia.getByLabel('mia’s trust in you: Asks first')).toBeVisible();
+  await shot(page, 'profile-their-trust-ask');
+  await page.keyboard.press('Escape');
+  // Her chat's Info tab says it too, beside her status.
+  await sidebar(page).locator('[data-friend-row]').filter({ has: page.getByRole('button', { name: 'mia’s profile' }) }).click();
+  await page.getByRole('tab', { name: 'Info', exact: true }).click();
+  const chip = page.getByLabel('mia’s trust in you: Asks first');
+  await expect(chip).toBeVisible({ timeout: 20_000 });
+  await shot(page, 'dm-info-their-trust');
+  await chip.hover();
+  await expect(page.getByText('mia → you: They approve every request and every command')).toBeVisible();
+  await shot(page, 'dm-info-their-trust-tip');
 });

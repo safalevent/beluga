@@ -70,7 +70,9 @@ export function planStatus(view: Pick<PlanView, 'plan' | 'next'>): { readonly la
     if (next.kind !== 'ship') return { label: 'Done', tone: 'ok' };
     const prs = planPrs(plan);
     if (prs.some(({ pr }) => pr.state === 'CLOSED')) return { label: prs.length > 1 ? 'A PR was closed' : 'PR closed', tone: 'warn' };
-    return { label: prs.length > 1 ? 'PRs open' : prs.length ? 'PR open' : 'Ready to ship', tone: 'accent' };
+    // An open PR waits on GitHub (checks, review), not on you here: no dot. Nothing opened yet: Ship is yours.
+    if (prs.length) return { label: prs.length > 1 ? 'PRs open' : 'PR open', tone: 'info' };
+    return { label: 'Ready to ship', tone: 'accent' };
   }
   if (plan.draft) return { label: 'Changes proposed', tone: 'accent' };
   if (plan.paused) return { label: 'Paused', tone: 'muted' };

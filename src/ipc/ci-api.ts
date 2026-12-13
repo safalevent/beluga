@@ -23,4 +23,8 @@ export const CI_API = {
   'ci.rerun': { args: z.tuple([projectId, id, z.object({ failed: z.boolean().optional() }).strict().optional()]) },
   /** Stop a run that's going. */
   'ci.cancel': { args: z.tuple([projectId, id]) },
+  /** What ran after a merge: every run and deployment on its merge commit, as stages (core/ci/deploy.ts). */
+  'ci.deploy': { args: z.tuple([projectId, z.string().regex(/^[0-9a-f]{7,64}$/i), force]) },
+  /** A worktree whose merge's deploy failed: its agent finds out why and fixes it (it asks first, on the Mac). */
+  'ci.investigateDeploy': { args: z.tuple([z.string().min(1).max(200)]) },
 } as const;

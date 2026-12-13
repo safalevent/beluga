@@ -22,11 +22,48 @@ export interface ChatBatchResult {
 
 export const emptyChatSelection: ChatSelection = { ids: [] };
 
-/** Actions that apply independently to many chats. Each asks once for the whole batch. */
+/** Actions that apply independently to many chats and worktrees. Each asks once for the whole batch. */
 export const chatBulkActions = [
-  { id: 'archive', label: 'Archive', done: 'Archived', icon: 'archive', message: 'Archive these chats. Their conversations stay available in Archived.' },
-  { id: 'delete', label: 'Delete', done: 'Deleted', icon: 'x', message: 'Permanently delete these chats and their conversations. You cannot undo this action.' },
+  { id: 'archive', label: 'Archive', done: 'Archived', icon: 'archive' },
+  { id: 'delete', label: 'Delete', done: 'Deleted', icon: 'x' },
 ] as const;
+
+export type BulkActionId = (typeof chatBulkActions)[number]['id'];
+
+/** How many of each kind are picked: the sidebar picks chats and worktrees together. */
+export interface PickedKinds {
+  readonly chats: number;
+  readonly worktrees: number;
+}
+
+/** What the confirmation says an archive or a delete does to the picked chats and worktrees. */
+export function bulkMessage(action: BulkActionId, kinds: PickedKinds): string {
+  const parts: string[] = [];
+  if (action === 'archive') {
+    if (kinds.chats) parts.push(`${kinds.chats === 1 ? 'The chat’s conversation stays' : 'The chats’ conversations stay'} in Archived.`);
+    if (kinds.worktrees) parts.push(`${kinds.worktrees === 1 ? 'The worktree keeps' : 'The worktrees keep'} your uncommitted work, branches and conversations. Restore ${kinds.worktrees === 1 ? 'it' : 'them'} from Worktrees › Archived.`);
+    return parts.join(' ');
+  }
+  if (kinds.chats) parts.push(`${kinds.chats === 1 ? 'The chat goes' : 'The chats go'} with ${kinds.chats === 1 ? 'its conversation' : 'their conversations'}.`);
+  if (kinds.worktrees) parts.push(`${kinds.worktrees === 1 ? 'The worktree goes' : 'The worktrees go'} with ${kinds.worktrees === 1 ? 'its folder, the branch Beluga made and its conversation' : 'their folders, the branches Beluga made and their conversations'}.`);
+  return [...parts, 'You can’t undo this.'].join(' ');
+}
+
+/**
+ * "3 chats", "2 worktrees", or "1 chat and 2 worktrees" for the bar; `title` for menus: "3 Chats",
+ * "2 Worktrees", and "3 Items" for a mix, so a menu line stays short.
+ */
+export function pickedWords(kinds: PickedKinds, title = false): string {
+  const { chats, worktrees } = kinds;
+  if (title) {
+    if (!worktrees) return chatCount(chats, 'Chat');
+    if (!chats) return chatCount(worktrees, 'Worktree');
+    return chatCount(chats + worktrees, 'Item');
+  }
+  if (!worktrees) return chatCount(chats);
+  if (!chats) return chatCount(worktrees, 'worktree');
+  return `${chatCount(chats)} and ${chatCount(worktrees, 'worktree')}`;
+}
 
 /** A picked chat's place in the categories, and why Settle refuses it (a hand is up). */
 export interface PickedTriage {
@@ -59,12 +96,24 @@ export const chatCount = (n: number, word = 'chat'): string => `${n} ${word}${n 
 
 const selectionOf = (anchor: string | undefined, ids: readonly string[]): ChatSelection => (anchor === undefined ? { ids } : { anchor, ids });
 
-/** Only shift-click starts a selection. The anchor stays at the last plain click. */
-export function clickChat(selection: ChatSelection, visible: readonly string[], id: string, shift: boolean): ChatSelection {
+/** A plain click opens a row; Shift+click picks a range from the anchor; Cmd+click picks or drops one row. */
+export type ClickHow = 'open' | 'range' | 'toggle';
+
+/** The click's modifiers, as Finder reads them: Cmd (or Ctrl off the Mac) before Shift. */
+export const clickHow = (event: { readonly shiftKey: boolean; readonly metaKey?: boolean; readonly ctrlKey?: boolean }): ClickHow =>
+  event.metaKey || event.ctrlKey ? 'toggle' : event.shiftKey ? 'range' : 'open';
+
+/** Only Shift+click and Cmd+click make a selection. The anchor stays at the last plain click or Cmd+click. */
+export function clickChat(selection: ChatSelection, visible: readonly string[], id: string, how: ClickHow): ChatSelection {
   const end = visible.indexOf(id);
   if (end < 0) return emptyChatSelection;
   // The same empty list each time, so a plain click doesn't draw every row again.
-  if (!shift) return { anchor: id, ids: emptyChatSelection.ids };
+  if (how === 'open') return { anchor: id, ids: emptyChatSelection.ids };
+  if (how === 'toggle') {
+    const picked = selection.ids.includes(id) ? selection.ids.filter((x) => x !== id) : [...selection.ids, id];
+    // In screen order, as a range is.
+    return { anchor: id, ids: visible.filter((x) => picked.includes(x)) };
+  }
   const start = selection.anchor === undefined ? -1 : visible.indexOf(selection.anchor);
   if (start < 0) return { anchor: id, ids: [id] };
   return { anchor: selection.anchor, ids: visible.slice(Math.min(start, end), Math.max(start, end) + 1) };
@@ -130,7 +179,7 @@ export interface ChatSelectionState {
 export interface ChatSelectionStore {
   readonly get: () => ChatSelectionState;
   readonly subscribe: (listener: () => void) => () => void;
-  readonly click: (visible: readonly string[], id: string, shift: boolean) => void;
+  readonly click: (visible: readonly string[], id: string, how: ClickHow) => void;
   readonly clear: () => void;
   readonly retain: (visible: readonly string[]) => void;
   /** → how it went; undefined when another batch is still running. */
@@ -158,7 +207,7 @@ export function chatSelectionStore(): ChatSelectionStore {
       listeners.add(listener);
       return () => void listeners.delete(listener);
     },
-    click: (visible, id, shift) => edit(clickChat(state.selection, visible, id, shift)),
+    click: (visible, id, how) => edit(clickChat(state.selection, visible, id, how)),
     clear: () => edit(clearChatSelection(state.selection)),
     retain: (visible) => set({ ...state, selection: retainVisibleChats(state.selection, visible) }),
     run: async (chats, apply) => {

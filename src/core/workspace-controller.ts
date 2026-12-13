@@ -1,7 +1,8 @@
 import type { BinarySides, KeepSides } from '../workspaces/plastic-tasks.js';
 import { shortBranch } from '../shared/branch-label.js';
-import { chatTitleFrom, imageLinksAsWords } from '../shared/attachment-links.js';
+import { CHAT_TITLE_MAX, chatTitleFrom, imageLinksAsWords, withoutImageLinks } from '../shared/attachment-links.js';
 import { namingFor } from '../shared/naming.js';
+import { hasWords } from '../shared/words.js';
 import type { CopyKind } from '../shared/worktree-copy.js';
 import { existsSync } from 'node:fs';
 import type { ArchiveManifest, ArchivePhase, ArchivePreview } from '../workspaces/archive.js';
@@ -139,6 +140,10 @@ export const REVIEW_PROMPT = [
   'Then summarize: what changed, issues found ranked by severity with file:line, and what you fixed. Say clearly whether it is ready to merge.',
 ].join('\n');
 const WS_PREFIX = 'ws:';
+/** How much of a chat the model that titles it reads, in characters. */
+const TITLE_CONTENT_MAX = 12_000;
+/** A chat whose first message has fewer words than this keeps it as its title. */
+const TITLE_FROM_WORDS = 3;
 /** What Claude starts with in a worktree you continued into without saying what to do. */
 export const CONTINUE_PROMPT = 'We moved here from the main folder so you can make changes. Go ahead with what we discussed.';
 const CONTINUE_WAIT_MS = 60_000;
@@ -692,6 +697,11 @@ export class WorkspaceController {
     if (tab === 'review') void this.loadReview(id);
   }
 
+  /** A workspace's saved conversation, read from disk without loading it into the log (a search of every chat). */
+  savedHistory(id: string): LogItem[] {
+    return this.deps.manager.find(id) ? this.deps.manager.loadHistory<LogItem>(id) : [];
+  }
+
   /**
    * Load a workspace's saved conversation (once), keeping anything already said there this
    * session (e.g. "@add-auth …" from the main chat), so it's saved from then on.
@@ -1114,7 +1124,7 @@ export class WorkspaceController {
     const project = this.deps.manager.list.find((p) => p.root !== '' && (p.id === projectId || p.root === projectId));
     const id = opts.id ?? this.deps.manager.newWorktreeId();
     if (project) {
-      this.ahead.making.set(id, pendingWorktree({ id, project, name: slugify(name) || 'worktree', ...(opts.base ? { base: opts.base } : {}), ...(opts.copy ? { copying: opts.copy } : {}), ...(opts.thread ? { thread: opts.thread } : {}) }));
+      this.ahead.making.set(id, pendingWorktree({ id, project, name: slugify(name) || 'worktree', ...(opts.base ? { base: opts.base } : {}), ...(opts.copy ? { copying: opts.copy } : {}), ...(opts.thread ? { thread: opts.thread } : {}), ...(opts.agent ? { agent: opts.agent } : {}) }));
       this.publish();
       if (!opts.quiet) this.deps.intend({ type: 'navigate', view: { kind: 'workspace', id, tab: 'chat' } });
     }
@@ -1220,10 +1230,15 @@ export class WorkspaceController {
     return ws;
   }
 
-  /** `quiet`: made for something else's page (a plan's conversation), so it doesn't take you there. */
-  async newChat(projectId: string, title: string, inDir?: string, opts: { readonly quiet?: boolean; readonly dir?: string; readonly thread?: ThreadRecord } = {}): Promise<Workspace | undefined> {
+  /**
+   * `quiet`: made for something else's page (a plan's conversation), so it doesn't take you there.
+   * `titleFrom`: the first message, when `title` is only a quick one cut from it: a small model's
+   * title takes its place when it comes (Generate chat titles). Left out, `title` was given for itself and stays.
+   */
+  async newChat(projectId: string, title: string, inDir?: string, opts: { readonly quiet?: boolean; readonly dir?: string; readonly thread?: ThreadRecord; readonly titleFrom?: string } = {}): Promise<Workspace | undefined> {
     const ws = await this.act("Couldn't start the chat", () => this.deps.manager.createChat(projectId, title, inDir, { ...(opts.dir ? { dir: opts.dir } : {}), ...(opts.thread ? { thread: opts.thread } : {}) }), undefined, { later: true });
     if (ws && !opts.quiet) this.open(ws.id);
+    if (ws && opts.titleFrom) void this.titleFromMessage(ws, opts.titleFrom);
     return ws;
   }
 
@@ -1244,10 +1259,26 @@ export class WorkspaceController {
     if (fresh && !fresh.saved && !(await this.importSessionTranscript(ws)) && this.onlyImported(channel)) this.loaded.delete(channel);
     const content = recentChatContent(this.deps.store.getState().log, channel);
     if (!content) throw new Error('This chat has no content for a title');
+    const title = await this.modelTitle(content, channel);
+    if (!title) throw new Error('Cannot generate a usable chat title. Try again.');
+    return this.rename(id, title);
+  }
+
+  /**
+   * The model's title for a chat just made under a quick one (`made`), unless it was renamed meanwhile
+   * (never fails the start). Only with Generate chat titles on, and not for a word or two: they say it all.
+   */
+  private async titleFromMessage(made: Workspace, message: string): Promise<void> {
+    if (!this.deps.store.getState().prefs.generateChatTitles || !hasWords(withoutImageLinks(message), TITLE_FROM_WORDS)) return;
+    const title = await this.modelTitle(`User: ${imageLinksAsWords(message).trim()}`.slice(0, TITLE_CONTENT_MAX), `${WS_PREFIX}${made.id}`).catch(() => undefined);
+    if (title && this.deps.manager.find(made.id)?.name === made.name) await this.renameChat(made.id, cutAtWord(title, CHAT_TITLE_MAX));
+  }
+
+  /** A small model's title for what a chat says (undefined: none came, or nothing usable). */
+  private async modelTitle(content: string, channel: string): Promise<string | undefined> {
     const generated = await this.deps.titleChat?.(content, channel);
     const title = generated ? cleanPlanTitle(generated) : undefined;
-    if (!title || !/[\p{L}\p{N}]/u.test(title)) throw new Error('Cannot generate a usable chat title. Try again.');
-    return this.rename(id, title);
+    return title && hasWords(title, 1) ? title : undefined;
   }
 
   /** An automatic title follows the plan until the user sets a name. */
@@ -1265,8 +1296,7 @@ export class WorkspaceController {
    * one picked on its page (#686), else yours. Picking there never changes Settings.
    */
   async startChat(projectId: string, firstMessage: string, inDir?: string, opts: { terminal?: boolean; plan?: boolean; agent?: AgentRef } & OwnPick = {}): Promise<void> {
-    const title = chatTitleFrom(firstMessage);
-    const ws = await this.newChat(projectId, title, inDir);
+    const ws = await this.newChat(projectId, chatTitleFrom(firstMessage), inDir, { titleFrom: firstMessage });
     // Its page's mode was this chat's alone: the next new one starts as Settings says.
     resetDraftMode(this.deps.store);
     if (!ws) return;
@@ -2158,25 +2188,32 @@ export class WorkspaceController {
     return issue && `${issue.key} ${issue.title}`;
   }
 
-  /** Merge a worktree into its main folder (`force`: see WorkspaceManager.merge). → how it went (undefined: it couldn't be tried; a toast says why, and `failed` is told). */
-  async merge(id: string, force = false, failed?: (why: string) => void): Promise<MergeResult | undefined> {
+  /**
+   * Merge a worktree into its main folder. → how it went (undefined: it couldn't be tried; a toast says why, and `failed` is told).
+   * `push`: once merged, main goes to its remote too (Push main: never forced; its own toast says how it went).
+   * `force`: see WorkspaceManager.merge.
+   */
+  async merge(id: string, opts: { readonly push?: boolean; readonly force?: boolean; readonly failed?: (why: string) => void } = {}): Promise<MergeResult | undefined> {
     const ws = this.deps.manager.find(id);
     if (!ws) return undefined;
-    const result = await this.act("Couldn't merge", () => this.deps.manager.merge(id, this.taskLabel(id), force), undefined, failed ? { failed } : {});
+    const result = await this.act("Couldn't merge", () => this.deps.manager.merge(id, this.taskLabel(id), opts.force), undefined, opts.failed ? { failed: opts.failed } : {});
     if (!result) return undefined;
     this.deps.store.dispatch({ type: 'conflicts', id, files: !result.ok && result.reason === 'conflict' ? result.files : [] });
     if (result.ok) {
       await this.deps.manager.markMerged(id);
       const into = this.deps.manager.mergeTarget(ws) ?? 'main';
-      const remote = this.deps.manager.list.find((p) => p.id === ws.projectId)?.sync?.upstream ? ` Nothing is pushed: Push ${into} is on the branch button when you’re ready.` : '';
+      const upstream = this.deps.manager.list.find((p) => p.id === ws.projectId)?.sync?.upstream;
+      const push = Boolean(opts.push && upstream);
+      const remote = push ? ` Pushing it to ${upstream}…` : upstream ? ` Nothing is pushed: Push ${into} is on the branch button when you’re ready.` : '';
       // A Plastic task merges on the server: its branch's changes are on the branch it began from.
       const stayed = result.mainFolder && (result.mainFolder.kind === 'skipped' || result.mainFolder.kind === 'failed') ? `. ${result.mainFolder.message}` : '';
-      this.deps.toast(ws.plasticTask ? `Merged ${ws.branch} into ${ws.base} on Plastic${stayed}` :`Merged ${ws.branch} into ${into} in the main folder.${remote}`, 'success');
+      this.deps.toast(ws.plasticTask ? `Merged ${ws.branch} into ${ws.base} on Plastic${stayed}` : `Merged ${ws.branch} into ${into} in the main folder.${remote}`, 'success');
       // A line across its chat: what's above it is in the main folder now.
       this.ensureLoaded(id);
       const mark = { into };
       this.deps.store.dispatch({ type: 'system', channel: `${WS_PREFIX}${id}`, text: mergedText(mark), merged: mark });
       this.emit({ kind: 'merged', id });
+      if (push) await this.mainSync.push(ws.projectId);
       return result;
     }
     if (result.reason === 'wrong_branch') {
@@ -2760,10 +2797,15 @@ export class WorkspaceController {
   }
 }
 
-/** Keep at most 40 recent messages and 12,000 characters. Omit tools and system notices. */
+/** A title within `max` characters, cut between words (a single longer word is cut where it must be). */
+function cutAtWord(title: string, max: number): string {
+  return title.length <= max ? title : title.slice(0, max + 1).replace(/\s+\S*$/, '').slice(0, max);
+}
+
+/** Keep at most 40 recent messages and TITLE_CONTENT_MAX characters. Omit tools and system notices. */
 function recentChatContent(log: readonly LogItem[], channel: string): string {
   const parts: string[] = [];
-  let remaining = 12_000;
+  let remaining = TITLE_CONTENT_MAX;
   for (let i = log.length - 1; i >= 0 && remaining > 0 && parts.length < 40; i--) {
     const item = log[i]!;
     if (item.channel !== channel || (item.type !== 'chat' && item.type !== 'agent') || !item.text.trim()) continue;

@@ -247,7 +247,7 @@ export const HANDLERS = {
   'workspaces.load': (s, id) => void ctl(s)?.ensureLoaded(id),
   'workspaces.refresh': (s) => ctl(s)?.refresh(),
   'workspaces.newWorktree': async (s, projectId, name, opts) => (await ctl(s)?.newWorktree(projectId, name, { ...(opts?.base ? { base: opts.base } : {}), ...(opts?.agent ? { agent: opts.agent } : {}), ...(opts?.copy ? { copy: opts.copy } : {}) }))?.id,
-  'workspaces.newChat': async (s, projectId, title, dir) => (await ctl(s)?.newChat(projectId, title, dir))?.id,
+  'workspaces.newChat': async (s, projectId, title, dir, opts) => (await ctl(s)?.newChat(projectId, title, dir ?? undefined, opts?.titleFrom ? { titleFrom: opts.titleFrom } : {}))?.id,
   'workspaces.startChat': (s, projectId, text, dir, opts) => (maybeStatsOf(s)?.prompt(`new-chat:${projectId}`, text), byYourHand(text, () => ctl(s)?.startChat(projectId, text, dir ?? undefined, { ...(opts?.terminal ? { terminal: true } : {}), ...(opts?.plan ? { plan: true } : {}), ...(opts?.agent ? { agent: opts.agent } : {}), ...ownPick(opts) }))),
   // Keys pasted into its first message (BLG-965) are its own variables before it starts, so its first run has them.
   'workspaces.startWorktree': async (s, projectId, text, opts) => {
@@ -290,7 +290,7 @@ export const HANDLERS = {
   'workspaces.giveTurnBack': (s, id) => ctl(s)?.giveTurnBack(id),
   'workspaces.remove': (s, id, opts) => (refuseKeeping(opts?.children), ctl(s)?.remove(id, { quiet: opts?.quiet, ...(opts?.told ? { told: opts.told } : {}) })),
   'workspaces.commit': (s, id, message) => ctl(s)?.commit(id, message),
-  'workspaces.merge': (s, id) => ctl(s)?.merge(id),
+  'workspaces.merge': (s, id, opts) => ctl(s)?.merge(id, opts),
   'workspaces.land': (s, id) => ctl(s)?.land(id),
   'workspaces.setLandOnBase': (s, id, on) => ctl(s)?.setLandOnBase(id, on),
   'workspaces.checkInPending': (s, id, comment) => ctl(s)?.checkInPending(id, comment),
@@ -440,12 +440,11 @@ export const HANDLERS = {
   },
   'attachments.expand': (s, text, channel, only, shown) => {
     if (!text.includes('[image ') || text.startsWith('/')) return text;
-    const state = s.store.getState();
-    const friends = state.peers.filter((p) => p.peerId !== s.selfId).map((p) => p.peerId);
-    const toRoom = channel === 'room' && friends.length > 0;
-    // Sent to the room with friends there, a copy goes where they (and only they) can fetch it.
-    const out = expandChips(text, s.selfId, toRoom ? (a) => publishForRoom(a) : (a) => path.basename(a.path), only, shown);
-    if (toRoom && out.attachments.length) s.serveFolder(ATTACHMENT_SHARE, roomAttachmentsDir(), friends);
+    const friends = channel === 'room' ? s.store.getState().peers.map((p) => p.peerId).filter((p) => p !== s.selfId) : s.sharing.recipients(channel);
+    const shared = friends.length > 0;
+    // Sent where friends read it (the room, or a worktree shared with them), a copy goes where they (and only they) can fetch it.
+    const out = expandChips(text, s.selfId, shared ? (a) => publishForRoom(a) : (a) => path.basename(a.path), only, shown);
+    if (shared && out.attachments.length) s.serveFolder(ATTACHMENT_SHARE, roomAttachmentsDir(), friends);
     return out.text;
   },
 
@@ -572,6 +571,13 @@ export const HANDLERS = {
       drive: path.win32.parse(path.win32.resolve(project.root)).root,
       worktrees: project.workspaces.filter((x) => x.kind === 'worktree' && !x.archived).length,
     });
+    // Your chats are in Chats (the `yourMacInChats` proposal): a plain chat, named here so the sheet's link reaches it.
+    if (s.store.getState().prefs.yourMacInChats) {
+      const ws = await c.newChat('chats', `Dev Drive for ${project.name}`.slice(0, 40), undefined, { quiet: true });
+      if (!ws) throw new Error('Couldn’t start the chat');
+      s.askOwnClaude(brief, `ws:${ws.id}`, false, devDriveLine(project.name));
+      return assistant.alias(ws.id);
+    }
     // A chat of its own; you see one line, Your PC gets the whole brief.
     const chat = assistant.newChat();
     s.askOwnClaude(brief, assistantChannel(chat), false, devDriveLine(project.name));

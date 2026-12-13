@@ -32,7 +32,7 @@ function prMenu(state: AppState, id: string): MenuSpec | undefined {
   const options = pr
     ? [
         { id: 'pr-open', label: `Open PR #${pr.number} in the browser`, hint: pr.url },
-        ...(pr.checks === 'failing' ? [{ id: 'pr-fix', label: 'Fix the failing checks', hint: 'your agent reads the CI logs, fixes and pushes' }] : []),
+        ...(pr.state === 'OPEN' && pr.checks === 'failing' ? [{ id: 'pr-fix', label: 'Fix the failing checks', hint: 'your agent reads the CI logs, fixes and pushes' }] : []),
         ...(pr.state === 'OPEN' ? [{ id: 'pr-update', label: 'Push new work and update the description', hint: 'with your PR instructions' }] : []),
         { id: 'pr-refresh', label: 'Refresh status', hint: '' },
       ]

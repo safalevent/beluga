@@ -126,7 +126,7 @@ describe('reduceWork: other actions', () => {
   });
 
   it('search merges partial state', () => {
-    const hit = { channel: 'room', place: 'room', who: 'bob', text: 'hello', at: 0, ts: 1 };
+    const hit = { channel: 'room', place: 'room', ts: 1, count: 1, titleRanges: [], excerpts: [] };
     const s = reduceWork(initialWork, { type: 'search', search: { query: 'he', hits: [hit] } });
     expect(s.search).toEqual({ query: 'he', hits: [hit], searched: 0 });
     expect(reduceWork(s, { type: 'search', search: { searched: 3 } }).search).toMatchObject({ query: 'he', searched: 3 });

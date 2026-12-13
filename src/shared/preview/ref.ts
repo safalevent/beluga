@@ -10,7 +10,12 @@
  * The first line is what to draw: a component file in the worktree, an .html file there, or a
  * page on this computer's own dev server (http://localhost:5173/pricing). The rest is optional:
  * which export, props to start from (the others are filled in from the component's types), a CSS
- * file the app's styles live in, a width to show a page at, and a line about it. Browser-safe.
+ * file the app's styles live in, a width to show a page at, and a line about it.
+ *
+ * A `scene:` line ends the keys: what follows is a small React module, drawn instead of the
+ * file's component (its default export), whose imports resolve from the file's folder. It shows
+ * the component in use: with state, with the parts it's made of, inside a mocked provider. It
+ * lives in the message only; nothing is written to the worktree. Browser-safe.
  */
 
 export const PREVIEW_FENCE = 'beluga-preview';
@@ -36,7 +41,19 @@ export interface PreviewRef {
   readonly wrap?: string;
   readonly size?: PreviewSize;
   readonly note?: string;
+  /** A React module drawn instead of the file's component (its default export), from the file's folder. */
+  readonly scene?: string;
+  /**
+   * The worktree it's of, when it isn't this conversation's own: a thread's id or a worktree's name
+   * (shared/preview/where.ts). A chat that works through threads, and Your Mac, name one.
+   */
+  readonly in?: string;
 }
+
+/** The longest scene a block may carry (characters). */
+export const MAX_SCENE = 20_000;
+/** The line a scene starts after (`scene:` alone on its line). */
+const SCENE_LINE = /^[ \t]*scene[ \t]*:[ \t]*$/m;
 
 /** Files that can be drawn as a component. */
 export const COMPONENT_FILE = /\.(tsx|jsx|ts|js|mjs|vue|svelte)$/i;
@@ -86,7 +103,12 @@ function propsOf(text: string): Record<string, unknown> | undefined {
 
 /** A beluga-preview fence's text → what to draw (undefined when its first line isn't something it can). */
 export function parsePreviewRef(code: string): PreviewRef | undefined {
-  const lines = code.split('\n').map((l) => l.trim()).filter(Boolean);
+  // A scene is everything after its line, as written (its indentation kept).
+  const sceneAt = SCENE_LINE.exec(code);
+  const sceneText = sceneAt ? code.slice(sceneAt.index + sceneAt[0].length).replace(/^\n/, '').replace(/\s+$/, '') : undefined;
+  const scene = sceneText && sceneText.length <= MAX_SCENE && /\bexport\s+default\b/.test(sceneText) ? sceneText : undefined;
+  const head = sceneAt ? code.slice(0, sceneAt.index) : code;
+  const lines = head.split('\n').map((l) => l.trim()).filter(Boolean);
   const target = lines[0] ? targetOf(lines[0]) : undefined;
   if (!target) return undefined;
   let exported: string | undefined;
@@ -95,33 +117,47 @@ export function parsePreviewRef(code: string): PreviewRef | undefined {
   let wrap: string | undefined;
   let size: PreviewSize | undefined;
   let note: string | undefined;
+  let within: string | undefined;
   // props may run over several lines: the JSON is everything after "props:" up to the next key.
   const rest = lines.slice(1);
   for (let i = 0; i < rest.length; i++) {
-    const m = /^(export|props|css|wrap|size|note)\s*:\s*(.*)$/i.exec(rest[i]!);
+    const m = /^(export|props|css|wrap|size|note|in)\s*:\s*(.*)$/i.exec(rest[i]!);
     if (!m) continue;
     const key = m[1]!.toLowerCase();
     let value = m[2]!.trim();
     if (key === 'props') {
-      while (i + 1 < rest.length && !/^(export|css|wrap|size|note)\s*:/i.test(rest[i + 1]!)) value += `\n${rest[++i]!}`;
+      while (i + 1 < rest.length && !/^(export|css|wrap|size|note|in)\s*:/i.test(rest[i + 1]!)) value += `\n${rest[++i]!}`;
       props = propsOf(value);
     } else if (key === 'export' && /^[A-Za-z_$][\w$]*$/.test(value)) exported = value;
     else if (key === 'css') css = relativeFile(value);
     else if (key === 'wrap') wrap = relativeFile(value);
     else if (key === 'size') size = (PREVIEW_SIZES as readonly string[]).includes(value.toLowerCase()) ? (value.toLowerCase() as PreviewSize) : undefined;
     else if (key === 'note') note = value || undefined;
+    else if (key === 'in') within = /^[\w .#@/-]{1,120}$/.test(value) ? value.replace(/^`|`$/g, '').trim() : undefined;
   }
   const withExport: PreviewTarget = target.kind === 'component' && exported ? { ...target, export: exported } : target;
-  return { target: withExport, ...(props ? { props } : {}), ...(css ? { css } : {}), ...(wrap ? { wrap } : {}), ...(size ? { size } : {}), ...(note ? { note } : {}) };
+  // A scene draws in a component's place: only for a component file (its folder is where it runs).
+  const withScene = scene && target.kind === 'component' ? { scene } : {};
+  return { target: withExport, ...(props ? { props } : {}), ...(css ? { css } : {}), ...(wrap ? { wrap } : {}), ...(size ? { size } : {}), ...(note ? { note } : {}), ...withScene, ...(within && target.kind !== 'url' ? { in: within } : {}) };
 }
 
 /** Where a preview's newest picture is kept, under the worktree's scratch folder (the phone shows it). */
 export const STILLS_DIR = 'previews';
 
-/** A preview's picture's file name: one per file or page, the newest one kept. */
-export function stillName(target: PreviewTarget): string {
-  const what = target.kind === 'url' ? target.url.replace(/^https?:\/\//, '') : target.file;
-  return `${what.replace(/[^\w.-]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 120) || 'preview'}.png`;
+/** A short, stable tag for a text (a scene), for a file name. */
+function tagOf(text: string): string {
+  let h = 2166136261;
+  for (let i = 0; i < text.length; i++) h = Math.imul(h ^ text.charCodeAt(i), 16777619) >>> 0;
+  return h.toString(16).padStart(8, '0');
+}
+
+/**
+ * A preview's picture's file name: one per file or page (a scene's of its own: its code tagged in),
+ * the newest one kept. The check (preview/check.ts) writes it, the chat's picture shows it.
+ */
+export function stillName(target: PreviewTarget, scene?: string): string {
+  const what = target.kind === 'url' ? target.url.replace(/^https?:\/\//, '') : target.kind === 'component' && target.export ? `${target.file}#${target.export}` : target.file;
+  return `${what.replace(/[^\w.-]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 120) || 'preview'}${scene ? `.scene-${tagOf(scene)}` : ''}.png`;
 }
 
 /** How the phone's words point at a preview's picture (companion/views.ts resolves it, or says it in words). */
@@ -135,5 +171,19 @@ export function previewTitle(ref: PreviewRef): string {
     return `${url.host}${url.pathname === '/' ? '' : url.pathname}`;
   }
   const name = t.file.split('/').pop() ?? t.file;
+  if (ref.scene) return `${name.replace(/\.[^.]+$/, '')} in use`;
   return t.kind === 'component' && t.export ? `${t.export} · ${name}` : name;
+}
+
+/** The width a page is drawn at (shown smaller to fit the chat). */
+export const DESKTOP = 1280;
+
+/** A file or component made to fill a screen: a route's page or layout, a screen, a shell. */
+export function pageLike(file: string | undefined, name: string | undefined): boolean {
+  return Boolean((file && /(^|\/)(page|layout|template)\.[jt]sx?$/.test(file)) || (name && /(Page|Layout|Screen|Shell|Dashboard|View)$/.test(name)));
+}
+
+/** A small part (a badge, a button, a card): narrower than 60% of `box`, no taller than 280. Drawn centred, at its own size. */
+export function isSmall(width: number | undefined, height: number | undefined, box: number): boolean {
+  return width !== undefined && width > 0 && width <= box * 0.6 && (height ?? 0) <= 280;
 }

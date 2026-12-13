@@ -998,6 +998,11 @@
   color: var(--text-3);
   font-size: 0.84rem;
 }
+/* Why Accept on a friend request failed, under its row in the sidebar. */
+.acceptError.offerError {
+  padding: 2px 8px 6px 34px;
+  font-size: 0.82rem;
+}
 .acceptError {
   display: flex;
   align-items: flex-start;

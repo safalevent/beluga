@@ -107,8 +107,16 @@ test('use case 2: "Send XYZ in 5 hours" makes a once schedule five hours from no
   await page.clock.setFixedTime(new Date(2027, 0, 14, 8, 0));
   await openChat(page, chat);
   const sheet = await scheduleSheet(page, 'Send XYZ');
-  await sheet.getByRole('radio', { name: 'In a few hours' }).click();
-  await sheet.getByRole('textbox', { name: 'In how many hours' }).fill('5');
+  // It starts an hour from now; changing the amount picks "In".
+  await expect(sheet.getByRole('textbox', { name: 'Date and time' })).toHaveValue('2027-01-14T09:00');
+  const amount = sheet.getByRole('spinbutton', { name: 'How many' });
+  // No time to send at: Return doesn't make it.
+  await amount.fill('0');
+  await expect(sheet.getByRole('button', { name: 'Schedule', exact: true })).toBeDisabled();
+  await amount.press('Enter');
+  await expect(sheet).toBeVisible();
+  await amount.fill('5');
+  await expect(sheet.getByRole('radio', { name: 'In an amount of time' })).toBeChecked();
   await shoot(page, '2-sheet');
   await sheet.getByRole('button', { name: 'Schedule', exact: true }).click();
   await expect(sheet).toBeHidden();

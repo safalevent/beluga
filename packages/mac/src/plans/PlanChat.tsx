@@ -29,6 +29,7 @@ import { PlanAsk } from "./PlanAsk.js";
 import { planAskOf } from "./plan-ask-model.js";
 import { type PlanMessage, planMessage, sendPlanMessage } from "./plan-send.js";
 import { useConversationLoaded } from "./use-plans.js";
+import { rememberPlanPlace } from "./use-plan-place.js";
 import s from "../chat/composer.module.css";
 import k from "./plan-ask.module.css";
 import p from "./plans.module.css";
@@ -59,12 +60,15 @@ const unsent = new Map<string, { message: PlanMessage; error: string }>();
  */
 export function PlanChat({
   channel,
+  planId,
   draft,
   drafting,
   project,
   onClose,
 }: {
   channel: string;
+  /** The plan this is the conversation of: Open the Whole Conversation keeps that choice for its row. */
+  planId: string;
   draft: boolean;
   drafting: boolean;
   /** A project the plan works in: its tasks are what "@" offers first. */
@@ -260,9 +264,10 @@ export function PlanChat({
           <IconButton size="small"
             icon="expand"
             label="Open the Whole Conversation"
-            onClick={() =>
-              actions.run({ type: "open_ws", id: wsId, tab: "chat" })
-            }
+            onClick={() => {
+              rememberPlanPlace(planId, "chat");
+              actions.run({ type: "open_ws", id: wsId, tab: "chat" });
+            }}
           />
         ) : null}
         <IconButton size="small" icon="x" label="Hide the Conversation" onClick={onClose} />

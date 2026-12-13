@@ -269,6 +269,23 @@ describe('a smart archive', () => {
     expect(plan.keep).toContain('mine/');
   });
 
+  it('a checkout of another tool’s inside it keeps its work, not what it makes again', async () => {
+    put(path.join(repo, '.git/info/exclude'), '.claude/worktrees/\n');
+    const agent = path.join(wt, '.claude/worktrees/agent-1');
+    sh(repo, 'worktree', 'add', '-q', '-b', 'agent-1', agent);
+    put(path.join(agent, 'src/app.ts'), 'agent work\n');
+    put(path.join(agent, 'node_modules/left-pad/index.js'), 'x'.repeat(50_000));
+    // Freeing space leaves it alone: an agent may be working in it.
+    expect((await planArchive(wt)).drop.map((d) => d.path)).not.toContain('.claude/worktrees/agent-1/node_modules/');
+    const m = await archiveWorktree({ repo, dir: wt, id: 'c1', archivesDir: archives });
+    expect(m.dropped.map((d) => d.path)).toContain('.claude/worktrees/agent-1/node_modules/');
+    expect(m.remake).toEqual(['npm install', 'npm run build']);
+    await restoreWorktree({ repo, dir: wt, id: 'c1', archivesDir: archives });
+    expect(readFileSync(path.join(agent, 'src/app.ts'), 'utf8')).toBe('agent work\n');
+    expect(sh(agent, 'rev-parse', '--abbrev-ref', 'HEAD').trim()).toBe('agent-1');
+    expect(existsSync(path.join(agent, 'node_modules'))).toBe(false);
+  });
+
   it('a clean worktree with nothing ignored but dependencies keeps no file at all', async () => {
     rmSync(path.join(wt, '.env'));
     rmSync(path.join(wt, 'data'), { recursive: true });

@@ -591,6 +591,10 @@ describe('models, usage, space and search', () => {
     expect(kay.screen.getState().view).toMatchObject({ kind: 'workspace', id: b!.id });
     kay.bench.search('nothing like this');
     expect(kay.state().search.hits).toEqual([]);
+    // An archived worktree is found by its name too, and says so.
+    await kay.session.workspaces!.archive(b!.id);
+    kay.bench.search('docs');
+    expect(kay.state().search.hits[0]).toMatchObject({ channel: `ws:${b!.id}`, title: 'docs', archived: true, count: 0 });
   });
 
   it("doesn't find a deleted workspace's conversation, even one still open", async () => {
@@ -678,7 +682,7 @@ describe('models, usage, space and search', () => {
     expect(kay.state().log.some((l) => l.channel === channel)).toBe(false);
 
     kay.bench.search('kumquat');
-    expect(kay.state().search.hits).toEqual([{ channel, place: `${ASSISTANT_TITLE} › plan my trip`, who: 'kay', text: 'the kumquat invoice', at: 4, ts: 6, id: '2' }]);
+    expect(kay.state().search.hits).toEqual([{ channel, place: `${ASSISTANT_TITLE} › plan my trip`, title: 'plan my trip', ts: 6, count: 1, titleRanges: [], excerpts: [{ id: '2', ts: 6, who: 'kay', text: 'the kumquat invoice', ranges: [[4, 11]] }] }]);
     kay.bench.openHit(0);
     expect(kay.screen.getState().view).toEqual({ kind: 'assistant', chat });
     expect(kay.state().log.filter((l) => l.channel === channel).map((l) => l.id)).toEqual(['1', '2']);

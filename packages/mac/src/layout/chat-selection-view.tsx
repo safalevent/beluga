@@ -3,19 +3,22 @@ import type { AppState } from '@beluga/core/store.js';
 import { triageFacts } from '@beluga/core/triage/facts.js';
 import { categoryOf, settleRefusal, triageKey } from '@beluga/core/triage/model.js';
 import type { Workspace } from '@beluga/workspaces/types.js';
-import { type ActionItem } from '../components/SpecMenu.js';
 import { toast, useBeluga } from '../lib/beluga.js';
 import { batchCalls } from '../lib/thread-family.js';
 import { openSheet } from '../lib/sheets.js';
-import { type PickedTriage, bulkTriage, chatBulkActions, chatCount, chatJoins, chatSelectionStore, joinValue, retainVisibleChats, visibleChatIds } from './chat-selection.js';
+import { type ActionItem, ActionsDropdown } from '../components/SpecMenu.js';
+import { type BulkActionId, type ClickHow, type PickedKinds, type PickedTriage, bulkMessage, bulkTriage, chatBulkActions, chatCount, chatJoins, chatSelectionStore, joinValue, pickedWords, retainVisibleChats, visibleChatIds } from './chat-selection.js';
 import { laterTimes } from './row-triage-actions.js';
 import { toolbarActions } from './toolbar-actions.js';
 import s from './Sidebar.module.css';
 
 interface SidebarSelection {
   readonly ids: readonly string[];
+  /** How many picked rows are chats and how many worktrees. */
+  readonly kinds: PickedKinds;
   readonly busy: boolean;
-  readonly click: (id: string, shift: boolean) => boolean;
+  /** → true when the click picked (Shift or Cmd), so the row doesn't open. */
+  readonly click: (id: string, how: ClickHow) => boolean;
   readonly items: () => readonly ActionItem[];
   readonly clear: () => void;
 }
@@ -33,7 +36,18 @@ const TRIAGE = {
 
 const SelectionContext = createContext<SidebarSelection | undefined>(undefined);
 
-/** One selection for project chats and chats without a project. It stays in this window. */
+/** The rows the sidebar picks: your own chats and worktrees, not archived or still being made. */
+export const pickable = (ws: Workspace): boolean => (ws.kind === 'chat' || ws.kind === 'worktree') && !ws.archived && !ws.pending;
+
+const kindsOf = (list: readonly Workspace[]): PickedKinds => ({ chats: list.filter((w) => w.kind === 'chat').length, worktrees: list.filter((w) => w.kind === 'worktree').length });
+
+/** Whether the row's own menu has this action, and it is on. */
+function offers(state: AppState, ws: Workspace, action: BulkActionId): boolean {
+  const menu = toolbarActions(state, ws);
+  return [...(menu.primary ? [menu.primary] : []), ...menu.icons, ...menu.more.flat()].some((item) => item.action === action && !item.disabled);
+}
+
+/** One selection for chats and worktrees, in any section of the sidebar. It stays in this window. */
 export function SidebarChatSelection({ children }: { children: ReactNode }) {
   const { client } = useBeluga();
   const root = useRef<HTMLDivElement>(null);
@@ -66,9 +80,9 @@ export function SidebarChatSelection({ children }: { children: ReactNode }) {
   useEffect(() => {
     const click = (event: MouseEvent): void => {
       const target = event.target;
-      // Menu and alert clicks belong to the batch that opened them.
-      if (target instanceof Element && target.closest('[role="menu"], [role="alertdialog"]')) return;
-      if (!event.shiftKey) store.clear();
+      // Menu, alert and selection bar clicks belong to the batch.
+      if (target instanceof Element && target.closest('[role="menu"], [role="alertdialog"], [data-selection-bar]')) return;
+      if (!event.shiftKey && !event.metaKey && !event.ctrlKey) store.clear();
     };
     const key = (event: KeyboardEvent): void => {
       if (event.key === 'Escape') store.clear();
@@ -90,81 +104,93 @@ export function SidebarChatSelection({ children }: { children: ReactNode }) {
   const items = useCallback((): readonly ActionItem[] => {
     const current = retainVisibleChats(store.get().selection, visible());
     const state = client.store.getState();
-    const chats = current.ids.flatMap((id) => state.projects.flatMap((p) => p.workspaces).filter((w) => w.id === id && w.kind === 'chat' && !w.archived && !w.pending));
-    const count = chats.length;
-    // `targets`: the picked chats the action goes to (all of them, or those a triage action applies to).
-    const run = async (what: { readonly label: string; readonly done: string }, apply: (chat: Workspace) => Promise<boolean>, targets: readonly Workspace[] = chats): Promise<void> => {
-      const total = targets.length;
-      const result = await store.run(targets, async (chat) => {
-        // A chat can become a worktree while the confirmation is open.
-        const latest = client.store.getState().projects.flatMap((p) => p.workspaces).find((w) => w.id === chat.id);
-        if (!latest || latest.kind !== 'chat' || latest.archived || latest.pending) throw new Error('This chat is no longer available.');
-        return apply(chat);
+    const all = state.projects.flatMap((p) => p.workspaces);
+    const picked = current.ids.flatMap((id) => all.filter((w) => w.id === id && pickable(w)));
+    const kinds = kindsOf(picked);
+    const count = picked.length;
+    const busy = store.get().busy;
+    // `targets`: the picked rows the action goes to (all of them, or those a triage action applies to).
+    const run = async (what: { readonly label: string; readonly done: string }, apply: (ws: Workspace) => Promise<boolean>, targets: readonly Workspace[] = picked): Promise<void> => {
+      const result = await store.run(targets, async (ws) => {
+        // A chat can become a worktree while the confirmation is open: it is no longer what you picked.
+        const latest = client.store.getState().projects.flatMap((p) => p.workspaces).find((w) => w.id === ws.id);
+        if (!latest || latest.kind !== ws.kind || !pickable(latest)) throw new Error(`This ${ws.kind === 'worktree' ? 'worktree' : 'chat'} is no longer available.`);
+        return apply(ws);
       });
       if (!result) return;
       store.retain(visible());
+      const words = (list: readonly Workspace[]): string => pickedWords(kindsOf(list));
       if (result.failed.length) {
-        const message = result.failed.map((chat) => `${chat.name}: ${chat.reason}`).join('\n');
-        toast(client, `${what.label} failed for ${result.failed.length} of ${chatCount(total)}. ${message}`, 'error');
-        openSheet({ kind: 'confirm', title: `${chatCount(result.failed.length)} failed`, message, confirm: 'OK', run: () => undefined });
-      } else toast(client, `${what.done} ${chatCount(total)}.`, 'success');
+        const message = result.failed.map((ws) => `${ws.name}: ${ws.reason}`).join('\n');
+        toast(client, `${what.label} failed for ${result.failed.length} of ${words(targets)}. ${message}`, 'error');
+        openSheet({ kind: 'confirm', title: `${chatCount(result.failed.length, 'item')} failed`, message, confirm: 'OK', run: () => undefined });
+      } else toast(client, `${what.done} ${words(targets)}.`, 'success');
     };
-    const remove = async (action: (typeof chatBulkActions)[number], chat: Workspace, told: readonly string[]): Promise<boolean> => {
-      // Quiet: one message for the whole batch, not one per chat.
-      if (action.id === 'archive') return await client.api.workspaces.archive(chat.id, false, { quiet: true }) === true;
-      return (await client.api.workspaces.remove(chat.id, { quiet: true, told })) === true;
+    const remove = async (action: BulkActionId, ws: Workspace, told: readonly string[]): Promise<boolean> => {
+      // Quiet: one message for the whole batch, not one per row.
+      if (action === 'archive') return await client.api.workspaces.archive(ws.id, false, { quiet: true }) === true;
+      return (await client.api.workspaces.remove(ws.id, { quiet: true, told })) === true;
     };
-    // As on one chat's menu: nothing to confirm, a name is easy to change again.
-    const regenerate: ActionItem = {
-      label: `Regenerate ${chatCount(count, 'Title')}`,
-      icon: 'refresh',
-      disabled: store.get().busy || count === 0,
-      onSelect: () => void run(REGENERATE, async (chat) => (await client.api.workspaces.regenerateTitle(chat.id), true)),
-    };
-    // The row's Remind Me Later, Show Again Now, Settle and Un-settle, each for the picked chats it applies to.
-    const busy = store.get().busy;
-    const triage = bulkTriage(chats.map((chat) => pickedTriage(state, chat)), state.prefs.chatCategories);
-    const to = (channels: readonly string[]): Workspace[] => chats.filter((chat) => channels.includes(`ws:${chat.id}`));
-    const triageItem = (label: (chats: string) => string, icon: ActionItem['icon'], channels: readonly string[], what: (typeof TRIAGE)[keyof typeof TRIAGE], call: (channel: string) => Promise<unknown>): ActionItem[] =>
-      channels.length ? [{ label: label(chatCount(channels.length, 'Chat')), icon, disabled: busy, onSelect: () => void run(what, async (chat) => (await call(`ws:${chat.id}`), true), to(channels)) }] : [];
+    // Only what every picked row can do: a worktree has no Regenerate Title.
+    const regenerate: ActionItem[] = kinds.worktrees
+      ? []
+      : [{
+        label: `Regenerate ${chatCount(count, 'Title')}`,
+        icon: 'refresh',
+        disabled: busy || count === 0,
+        // As on one chat's menu: nothing to confirm, a name is easy to change again.
+        onSelect: () => void run(REGENERATE, async (ws) => (await client.api.workspaces.regenerateTitle(ws.id), true)),
+      }];
+    // The row's Remind Me Later, Show Again Now, Settle and Un-settle, each for the picked rows it applies to.
+    const triage = bulkTriage(picked.map((ws) => pickedTriage(state, ws)), state.prefs.chatCategories);
+    const to = (channels: readonly string[]): Workspace[] => picked.filter((ws) => channels.includes(`ws:${ws.id}`));
+    const triageWords = (channels: readonly string[]): string => pickedWords(kindsOf(to(channels)), true);
+    const triageItem = (label: (rows: string) => string, icon: ActionItem['icon'], channels: readonly string[], what: (typeof TRIAGE)[keyof typeof TRIAGE], call: (channel: string) => Promise<unknown>): ActionItem[] =>
+      channels.length ? [{ label: label(triageWords(channels)), icon, disabled: busy, onSelect: () => void run(what, async (ws) => (await call(`ws:${ws.id}`), true), to(channels)) }] : [];
     const triageItems: ActionItem[] = [
       ...(triage.later.length
-        ? [{ label: `Remind Me Later About ${chatCount(triage.later.length, 'Chat')}`, icon: 'clock' as const, disabled: busy, submenu: laterTimes((until) => void run(TRIAGE.later, async (chat) => (await client.api.triage.snooze(`ws:${chat.id}`, until), true), to(triage.later))), onSelect: () => undefined }]
+        ? [{ label: `Remind Me Later About ${triageWords(triage.later)}`, icon: 'clock' as const, disabled: busy, submenu: laterTimes((until) => void run(TRIAGE.later, async (ws) => (await client.api.triage.snooze(`ws:${ws.id}`, until), true), to(triage.later))), onSelect: () => undefined }]
         : []),
       ...triageItem((n) => `Show ${n} Again Now`, 'eye', triage.showAgain, TRIAGE.showAgain, (channel) => client.api.triage.wake(channel)),
       ...triageItem((n) => `Settle ${n}`, 'check', triage.settle, TRIAGE.settle, (channel) => client.api.triage.settle(channel)),
       ...triageItem((n) => `Un-settle ${n}`, 'inbox', triage.unsettle, TRIAGE.unsettle, (channel) => client.api.triage.unsettle(channel)),
-    ].map((item, i) => (i === 0 ? { ...item, separate: true } : item));
-    return [regenerate, ...triageItems, ...chatBulkActions.map((action) => ({
-      label: `${action.label} ${chatCount(count, 'Chat')}…`,
+    ].map((item, i) => (i === 0 && regenerate.length ? { ...item, separate: true } : item));
+    // Archive and Delete show only when every picked row has them on its own menu.
+    const bulk = chatBulkActions.filter((action) => count > 0 && picked.every((ws) => offers(state, ws, action.id))).map((action, i): ActionItem => ({
+      label: `${action.label} ${pickedWords(kinds, true)}…`,
       icon: action.icon,
       danger: true,
-      disabled: store.get().busy || count === 0 || chats.some((chat: Workspace) => {
-        const menu = toolbarActions(state, chat);
-        return ![...(menu.primary ? [menu.primary] : []), ...menu.icons, ...menu.more.flat()].some((item) => item.action === action.id && !item.disabled);
-      }),
+      ...(i === 0 && (regenerate.length || triageItems.length) ? { separate: true } : {}),
+      disabled: busy,
       onSelect: () => openSheet({
         kind: 'confirm',
-        title: `${action.label} ${chatCount(count)}?`,
-        message: action.message,
-        confirm: `${action.label} ${chatCount(count, 'Chat')}`,
+        title: `${action.label} ${pickedWords(kinds)}?`,
+        message: bulkMessage(action.id, kinds),
+        confirm: `${action.label} ${pickedWords(kinds, true)}`,
         destructive: action.id === 'delete',
-        family: { ids: chats.map((chat) => chat.id), action: action.id },
+        // `own`: the picked worktrees' own losses are named too, not only their threads'.
+        family: { ids: picked.map((ws) => ws.id), action: action.id, own: true },
         // A picked thread under a picked chat goes with it.
-        run: (told) => void run(action, (chat) => remove(action, chat, told), chats.filter((chat) => batchCalls(client.store.getState(), chats.map((c) => c.id)).includes(chat.id))),
+        run: (told) => void run(action, (ws) => remove(action.id, ws, told), picked.filter((ws) => batchCalls(client.store.getState(), picked.map((c) => c.id)).includes(ws.id))),
       }),
-    }))];
+    }));
+    return [...regenerate, ...triageItems, ...bulk];
   }, [client, store, visible]);
 
-  const click = useCallback((id: string, shift: boolean): boolean => {
+  const click = useCallback((id: string, how: ClickHow): boolean => {
     const order = visible();
     if (!order.includes(id)) return false;
-    store.click(order, id, shift);
-    return shift;
+    store.click(order, id, how);
+    return how !== 'open';
   }, [store, visible]);
 
+  const kinds = useMemo(() => {
+    const all = client.store.getState().projects.flatMap((p) => p.workspaces);
+    return kindsOf(selection.ids.flatMap((id) => all.find((w) => w.id === id) ?? []));
+  }, [client, selection.ids]);
+
   // Every chat row reads this: a new value only when what they show changes (KLD-48).
-  const value = useMemo<SidebarSelection>(() => ({ ids: selection.ids, busy, clear: store.clear, items, click }), [selection.ids, busy, store, items, click]);
+  const value = useMemo<SidebarSelection>(() => ({ ids: selection.ids, kinds, busy, clear: store.clear, items, click }), [selection.ids, kinds, busy, store, items, click]);
   return (
     <SelectionContext.Provider value={value}>
       <div ref={root} style={{ display: 'contents' }}>{children}</div>
@@ -187,16 +213,28 @@ export const useChatSelection = (): SidebarSelection | undefined => useContext(S
 export function ChatSelectionCount() {
   const selection = useChatSelection();
   const count = selection?.ids.length ?? 0;
-  // The last count stays while the bar folds away.
-  const [shown, setShown] = useState(count);
-  if (count && count !== shown) setShown(count);
+  // The last words stay while the bar folds away.
+  const [shown, setShown] = useState<PickedKinds>({ chats: 0, worktrees: 0 });
+  const kinds = selection?.kinds;
+  if (count && kinds && (kinds.chats !== shown.chats || kinds.worktrees !== shown.worktrees)) setShown(kinds);
   if (!selection) return null;
   return (
     <div className={s.chatSelection} data-open={count > 0} role="status" aria-live="polite" aria-hidden={!count}>
       <div className={s.chatSelectionFold}>
-        <div className={s.chatSelectionBar}>
-          <span>{chatCount(shown)} selected{selection.busy ? ' · Working…' : ''}</span>
-          <button type="button" onClick={selection.clear} disabled={selection.busy || !count} tabIndex={count ? 0 : -1} aria-label="Clear chat selection">Clear</button>
+        <div className={s.chatSelectionBar} data-selection-bar="">
+          {/* A mix says only the count, so Clear and Actions keep their room: the kinds are in the tooltip. */}
+          <span className={s.chatSelectionWords} title={`${pickedWords(shown)} selected`}>
+            {shown.chats && shown.worktrees ? `${shown.chats + shown.worktrees} selected` : `${pickedWords(shown)} selected`}
+            {selection.busy ? ' · Working…' : ''}
+          </span>
+          <span className={s.chatSelectionButtons}>
+            <button type="button" onClick={selection.clear} disabled={selection.busy || !count} tabIndex={count ? 0 : -1} aria-label="Clear selection">Clear</button>
+            {count ? (
+              <ActionsDropdown items={selection.items()}>
+                <button type="button" disabled={selection.busy} aria-label="Actions for the selection">Actions</button>
+              </ActionsDropdown>
+            ) : null}
+          </span>
         </div>
       </div>
     </div>

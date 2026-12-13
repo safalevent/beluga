@@ -2,7 +2,6 @@ import { branchRows, shortBranch } from '@beluga/shared/branch-label.js';
 import type { AgentRef } from '@beluga/protocol.js';
 import type { Effort } from '@beluga/shared/settings-schema.js';
 import { useEffect, useState } from 'react';
-import { Icon } from '../components/Icon.js';
 import { Select, type SelectOption } from '../components/Select.js';
 import { Tip } from '../components/ui.js';
 import { useApi, useApp } from '../lib/beluga.js';
@@ -10,6 +9,8 @@ import s from './draft.module.css';
 import { baseChoice, liveBaseChoice, pruneBaseChoice, rememberBase } from './base-choice.js';
 import { landChoice, rememberLand } from './land-choice.js';
 import { CopyField } from './CopyField.js';
+import { TaskNameField } from './TaskNameField.js';
+import { useProjectIcon } from '../lib/projects.js';
 import type { CopyKind } from '@beluga/shared/worktree-copy.js';
 
 /** What a new worktree starts from and is called (empty name: Beluga names it from the task). */
@@ -29,6 +30,8 @@ export interface WorktreeChoice {
   readonly land?: ThenPick;
   /** An instant or a full copy, picked for this one (BLG-1051). Unset: as the project's setting says. */
   readonly copy?: CopyKind;
+  /** A task on the board (its key), picked in the Name field: the worktree starts on it, named after it. */
+  readonly task?: string;
 }
 
 export type ThenPick = boolean | 'pending';
@@ -56,33 +59,42 @@ export const landTarget = (base: string): string => base.replace(/^origin\//, ''
 
 type Then = 'branch' | 'land' | 'pending';
 
-/** What happens to its work: its own branch (a PR or a merge when you like), or straight to the base. */
+/** The field's name: it picks what happens each time the agent finishes, not something now. */
+export const WHEN_DONE = 'When done';
+
+/**
+ * What happens to its work each time its agent finishes: it stays on its branch (you ship it), or it
+ * goes straight to the base. The same two names as the branch control's land_off / land_on.
+ * A Plastic project also offers Pending changes in the main folder.
+ */
 export function thenOptions(into: string, plastic = false): Array<SelectOption<Then>> {
   if (plastic)
     return [
-      { value: 'branch', label: 'Its own branch', icon: 'branch', description: 'Checked in to a branch of its own on Plastic. Merge it when you like' },
+      { value: 'branch', label: 'Stay on its branch', icon: 'branch', description: 'Checked in to a branch of its own on Plastic. Merge it when you like' },
       { value: 'land', label: `Straight to ${shortBranch(into)}`, icon: 'merge', description: `Checked in and merged into ${into} on Plastic each time the agent finishes` },
       { value: 'pending', label: 'Pending changes', icon: 'commit', description: `Put in your main folder as pending changes on ${into} each time the agent finishes. Nothing is checked in until you check in` },
     ];
   return [
-    { value: 'branch', label: 'Its own branch', icon: 'branch', description: 'Open a PR or merge it when you like' },
-    { value: 'land', label: `Straight to ${into}`, icon: 'merge', description: `Commits to ${into} in your main folder each time the agent finishes. No PR; you push when you’re ready` },
+    { value: 'branch', label: 'Stay on its branch', icon: 'branch', description: `Nothing reaches ${into} until you open a PR or merge it from the branch button` },
+    { value: 'land', label: `Straight to ${into}`, icon: 'merge', description: `It still works in its own worktree. Each time it finishes, Beluga commits its work to ${into} in your main folder. No PR. You push when you’re ready` },
   ];
 }
 
-/** The Then field's hover tip, in the words of what the project's tasks are on (git or Plastic). */
+/** The When done field's hover tip, in the words of what the project's tasks are on (git or Plastic). */
 export const thenTip = (into: string, plastic = false): string =>
   plastic
-    ? `Where its work goes. Straight to ${shortBranch(into)}: the agent still works in a workspace of its own, and each time it finishes, its work is checked in and merged into ${into} on Plastic. Pending changes: its work goes in your main folder as pending changes on ${into}, and nothing is checked in until you check in`
-    : `Where its work goes. Straight to ${into}: the agent still works in a worktree of its own, and each time it finishes, its work is committed to ${into} in your main folder (your own changes there are never touched). Push ${into} when you’re ready`;
+    ? `What happens each time the agent finishes. Straight to ${shortBranch(into)}: the agent still works in a workspace of its own, and its work is checked in and merged into ${into} on Plastic. Pending changes: its work goes in your main folder as pending changes on ${into}, and nothing is checked in until you check in`
+    : 'What happens each time the agent finishes. Either way it works in a worktree of its own, never in your main folder. You can change this later from the branch button';
 
 /**
  * The top of the message box for a new worktree: which project, the branch it starts from
- * (a pop-up, searchable when there are many) and an optional name. The task below is Claude's first message.
+ * (a pop-up, searchable when there are many) and an optional name or board task. The words below are Claude's first message.
  */
 export function WorktreeDraft({ projectId, choice, onChange }: { projectId: string; choice: WorktreeChoice; onChange: (c: WorktreeChoice) => void }) {
   const api = useApi();
   const project = useApp((st) => st.projects.find((p) => p.id === projectId));
+  // The project's own app icon or logo; none: no icon at all.
+  const icon = useProjectIcon(projectId);
   const [branches, setBranches] = useState<{ base: string; branches: readonly string[] }>();
   useEffect(() => {
     let alive = true;
@@ -104,7 +116,7 @@ export function WorktreeDraft({ projectId, choice, onChange }: { projectId: stri
   return (
     <div className={s.draft} role="group" aria-label="New worktree">
       <span className={s.project}>
-        <Icon name="branch" size={12} />
+        {icon ? <img className={s.projectIcon} src={icon} alt="" width={16} height={16} draggable={false} /> : null}
         {project?.name ?? 'Project'}
       </span>
       <label className={s.field}>
@@ -116,25 +128,16 @@ export function WorktreeDraft({ projectId, choice, onChange }: { projectId: stri
             }} options={branchOptions(options, branches?.base)} searchPlaceholder="Find a branch" />
         </Tip>
       </label>
-      <label className={s.field}>
-        <span className={s.fieldLabel}>Name</span>
-        <input
-          className={`${s.name} selectable`}
-          aria-label="Worktree name"
-          placeholder="from the task"
-          value={choice.name}
-          maxLength={60}
-          spellCheck={false}
-          onChange={(e) => onChange({ ...choice, name: e.target.value })}
-          onKeyDown={(e) => {
-            // Return in the name goes to the task (or creates it when there's no task).
-            if (e.key === 'Enter') {
-              e.preventDefault();
-              document.dispatchEvent(new CustomEvent('beluga:focus-composer'));
-            }
-          }}
-        />
-      </label>
+      <TaskNameField
+        projectId={projectId}
+        name={choice.name}
+        task={choice.task}
+        onName={(name) => onChange({ ...choice, name })}
+        onTask={(task) => {
+          const { task: _was, ...rest } = choice;
+          onChange(task ? { ...rest, task, name: '' } : rest);
+        }}
+      />
       <ThenField projectId={projectId} base={base} land={choice.land} onChange={(land) => onChange({ ...choice, land })} />
       <CopyField projectId={projectId} copy={choice.copy} onChange={(copy) => onChange({ ...choice, copy })} />
     </div>
@@ -142,8 +145,9 @@ export function WorktreeDraft({ projectId, choice, onChange }: { projectId: stri
 }
 
 /**
- * "Then": where a new worktree's work goes, its own branch or Straight to main (BLG-973). The pick
- * is remembered for the project. Both new-worktree boxes have it (this one and the project's home).
+ * "When done": where a new worktree's work goes each time its agent finishes, Stay on its branch or
+ * Straight to main (BLG-973). The pick is remembered for the project, and the branch control changes
+ * it later. Both new-worktree boxes have it (this one and the project's home).
  */
 export function ThenField({ projectId, base, land, onChange }: { projectId: string; base: string; land: ThenPick | undefined; onChange: (land: ThenPick) => void }) {
   const into = landTarget(base);
@@ -152,12 +156,12 @@ export function ThenField({ projectId, base, land, onChange }: { projectId: stri
   const then = thenOf(land, project);
   return (
     <label className={s.field}>
-      <span className={s.fieldLabel}>Then</span>
+      <span className={s.fieldLabel}>{WHEN_DONE}</span>
       <Tip label={thenTip(into, plastic)}>
         <Select
           className={s.select}
           size="small"
-          label="Then"
+          label={WHEN_DONE}
           value={then}
           onChange={(v) => {
             // Pending changes is the project's own setting (Project Settings): only the other two are remembered here.

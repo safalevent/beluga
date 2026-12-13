@@ -1,4 +1,6 @@
+import { ASSISTANT_TITLE, COMPUTER_WORD } from '@beluga/shared/assistant.js';
 import { baseName } from '@beluga/shared/os-path.js';
+import { DONE_BUTTON_CHOICES, SHIP_BUTTON_CHOICES, isDoneButton, isShipButton } from '../lib/ship-button.js';
 import * as Dialog from '@radix-ui/react-dialog';
 import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import { TRUST_INFO, trustOf } from '@beluga/core/trust.js';
@@ -355,11 +357,25 @@ function Appearance() {
             ]}
           />
         </Row>
+        <Row label={`${ASSISTANT_TITLE} in Chats`} detail={`A proposal: every chat with no project can take screenshots, look at this ${COMPUTER_WORD} and start work, and ${ASSISTANT_TITLE}’s chats move into Chats. Off shows them as before.`}>
+          <Switch label={`${ASSISTANT_TITLE} in Chats`} on={daemonPrefs.yourMacInChats} onChange={(on) => void api.session.setPrefs({ yourMacInChats: on })} />
+        </Row>
         <Row label="Sidebar categories" detail="Sort chats into Inbox, Working, Later and Settled, in place of Unread and Chats.">
           <Switch label="Sidebar categories" on={daemonPrefs.chatCategories} onChange={turnCategories} />
         </Row>
         {daemonPrefs.chatCategories ? (
           <>
+            <Row label="New chats in the Inbox" detail="At the bottom, the chat waiting longest is first. What needs you stays on top.">
+              <Select
+                label="New chats in the Inbox"
+                value={daemonPrefs.inboxNewChats}
+                onChange={(v) => void api.session.setPrefs({ inboxNewChats: v })}
+                options={[
+                  { value: 'top', label: 'Top' },
+                  { value: 'bottom', label: 'Bottom' },
+                ]}
+              />
+            </Row>
             <Row label="Settle when a pull request merges" detail="The chat moves to Settled when its pull request merges.">
               <Switch label="Settle when a pull request merges" on={daemonPrefs.settleOnMerge} onChange={(v) => void api.session.setPrefs({ settleOnMerge: v })} />
             </Row>
@@ -652,6 +668,44 @@ function PrTitleRow() {
   );
 }
 
+/** The branch button's main step for work with no PR yet (BLG-1260). Also in its chevron's Main Button ▸. */
+/** The branch button once a worktree's work is merged (BLG-1260). Also a pin in its menu. */
+function DoneButtonRow() {
+  const api = useApi();
+  const pins = useApp((st) => st.prefs.branchPins ?? {});
+  const merged: string = pins.merged ?? '';
+  const done = isDoneButton(merged) ? merged : 'archive';
+  const detail = DONE_BUTTON_CHOICES.find((c) => c.value === done)?.detail ?? '';
+  return (
+    <Row label="Button after merging" detail={`When a worktree’s work is merged. ${detail}`}>
+      <Select
+        label="Button after merging"
+        value={done}
+        onChange={(v) => (isDoneButton(v) ? void api.session.setPrefs({ branchPins: { ...pins, merged: v, closed: v } }) : undefined)}
+        options={DONE_BUTTON_CHOICES.map((c) => ({ value: c.value, label: c.value === 'archive' ? `${c.label} (default)` : c.label }))}
+      />
+    </Row>
+  );
+}
+
+function ShipButtonRow() {
+  const api = useApi();
+  const pins = useApp((st) => st.prefs.branchPins ?? {});
+  const unshipped: string = pins.unshipped ?? '';
+  const ship = isShipButton(unshipped) ? unshipped : 'pr';
+  const detail = SHIP_BUTTON_CHOICES.find((c) => c.value === ship)?.detail ?? '';
+  return (
+    <Row label="Main button" detail={`For work with no pull request yet. ${detail}`}>
+      <Select
+        label="Main button"
+        value={ship}
+        onChange={(v) => (isShipButton(v) ? void api.session.setPrefs({ branchPins: { ...pins, unshipped: v, uncommitted: v } }) : undefined)}
+        options={SHIP_BUTTON_CHOICES.map((c) => ({ value: c.value, label: c.value === 'pr' ? `${c.label} (default)` : c.label }))}
+      />
+    </Row>
+  );
+}
+
 /** How often Beluga fetches each project on its own (#479): presets, plus a pace set some other way. */
 function FetchEveryRow() {
   const api = useApi();
@@ -681,8 +735,13 @@ function Workspaces() {
         </Row>
         <BranchPrefixRow />
         <WorktreeNameRow />
+        <Row label="Generate chat titles" detail="A small, fast model of your default agent titles each new chat from your first message. A first message of one or two words stays the title. Off: the title is the start of your message.">
+          <Switch label="Generate chat titles" on={p.generateChatTitles} onChange={(v) => void api.session.setPrefs({ generateChatTitles: v })} />
+        </Row>
         <PrTitleRow />
         <FetchEveryRow />
+        <ShipButtonRow />
+        <DoneButtonRow />
         <Row label="Update main on its own" detail="When a fetch finds new commits, Beluga fast-forwards each project’s main by itself. Only a clean fast-forward: if your commits or changes are in the way, Update main waits for you.">
           <Switch label="Update main on its own" on={p.autoUpdateMain} onChange={(v) => void api.session.setPrefs({ autoUpdateMain: v })} />
         </Row>

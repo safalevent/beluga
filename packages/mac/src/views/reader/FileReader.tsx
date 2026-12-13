@@ -224,7 +224,7 @@ export function FileContent({ viewer, variant, mode, onMode, wrap, onOpenInEdito
         <MarkdownDoc text={content} at={viewer} variant={variant} {...(nav ? { nav } : {})} />
       ) : (
         <div className={cx(r.codeFile, 'selectable')}>
-          <CodeLines text={json ?? content} lang={markdown ? 'markdown' : langOf(viewer.path)} numbers wrap={wrap || variant === 'panel'} />
+          <CodeLines text={json ?? content} lang={markdown ? 'markdown' : langOf(viewer.path)} numbers wrap={wrap} />
         </div>
       )}
       {rest.more && !editing ? <MoreWhenNear onNear={rest.more} /> : null}

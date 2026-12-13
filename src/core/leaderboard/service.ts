@@ -1,5 +1,5 @@
 import { readJson, writeJson } from '../../net/mesh/files.js';
-import type { BoardDays } from '../../shared/leaderboard.js';
+import type { BoardDays, BoardTokens } from '../../shared/leaderboard.js';
 import { boardFrame, parseBoardFrame } from './protocol.js';
 
 /**
@@ -20,10 +20,16 @@ export interface BoardLinks {
   onLink(fn: (peerId: string) => void): () => void;
 }
 
+/** Your numbers to send: the day sums, and tokens a day. */
+export interface MyBoard {
+  readonly days: BoardDays;
+  readonly tokens?: BoardTokens;
+}
+
 export interface LeaderboardDeps {
   readonly links: BoardLinks;
-  /** Your days now (undefined while there's nothing counted yet: nothing is sent). */
-  readonly mine: () => BoardDays | undefined;
+  /** Your numbers now (undefined while there's nothing counted yet: nothing is sent). */
+  readonly mine: () => MyBoard | undefined;
   /** Where friends' numbers are kept; null: memory only (tests, the demo). */
   readonly file: string | null;
   /** How often to look whether your numbers changed. */
@@ -36,6 +42,8 @@ export interface LeaderboardDeps {
 export interface TheirBoard {
   readonly at: number;
   readonly days: BoardDays;
+  /** Left out when their Beluga sends none. */
+  readonly tokens?: BoardTokens;
 }
 
 const EVERY_MS = 5 * 60_000;
@@ -94,11 +102,11 @@ export class Leaderboard {
   }
 
   private sendTo(peerId: string): void {
-    const days = this.deps.mine();
-    if (!days) return;
-    const key = JSON.stringify(days);
+    const mine = this.deps.mine();
+    if (!mine) return;
+    const key = JSON.stringify(mine);
     if (this.sent.get(peerId) === key) return;
-    if (this.deps.links.send(peerId, boardFrame(days, this.now()))) this.sent.set(peerId, key);
+    if (this.deps.links.send(peerId, boardFrame(mine.days, this.now(), mine.tokens))) this.sent.set(peerId, key);
   }
 
   /** A friend's numbers came: keep them if they fit (and aren't older than what's here). */

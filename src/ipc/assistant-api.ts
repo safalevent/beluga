@@ -11,6 +11,10 @@ const chat = z.string().regex(CHAT_ID);
 export const ASSISTANT_API = {
   // A new, empty chat after the others, open now → its id.
   'assistant.newChat': { args: z.tuple([]) },
+  // Ask about past work (BLG-63): a new read-only chat, open now, whose agent answers the question from your chats with chips → its id.
+  'assistant.ask': { args: z.tuple([z.string().trim().min(1).max(2000)]) },
+  // An Ask chat's Sources (BLG-64): the chats its answers used, cited first → AskChatSource[] (core/assistant/ask-sources.ts). Read-only.
+  'assistant.sources': { args: z.tuple([chat]) },
   // Open one of them (which is open is kept across restarts).
   'assistant.openChat': { args: z.tuple([chat]) },
   // Delete one for good (its run stopped, its messages, its files and its Claude transcript gone; no archive). The last one leaves a fresh chat.

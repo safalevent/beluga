@@ -283,6 +283,10 @@ back, a long-press says who), and long-press on a message opens its sheet with y
 (`ChatView.quick`, the six you use most) on top (`network.messages.react`). The room's and workspaces'
 chats do the same on a person's turn (`TurnView.reactions`, `reactable`, `ConvView.quick`,
 `session.react`). An older Mac sends neither, and long-press stays as it was.
+1.67 brings the Mac's Inbox order to Work. With New chats in the Inbox at Bottom there, `WorkView.inboxNewChats` is `bottom`
+and each chat that waits in the Inbox says since when (`ConvSummary.inboxAt`), so the phone sorts as the Mac does
+(`src/shared/inbox-order.ts`); a project with over 200 chats sends the ones that waited longest, not only the newest. An older
+Mac sends neither, and an older phone drops both: newest first.
 1.44 (BLG-172) brings child threads to the phone (`SINCE.threads`). With Agent threads on, each row of
 Work shows its chat's harness mark (`ConvSummary.harness`). A thread has no row in Work or Home, as in the Mac's
 sidebar: its chat's row stands for it, works while it works and needs you when it does. A kept thread is a row of its
@@ -433,7 +437,14 @@ which one worked (`src/companion/dial.ts`):
 |---|---|---|
 | hyperdht | LAN address first when both share a public IP, then hole-punching | `lan` or `direct` |
 | Relay | A WebSocket to the Mac's Cloudflare quick tunnel, Noise inside | `relay` |
+| LAN (1.68) | A TCP socket to each private address the Mac's record names, Noise inside | `lan` |
 
+- **The phone's own hotspot.** When the computer gets its internet from the phone (Wi-Fi, USB or
+  Bluetooth tethering), the phone's traffic and the computer's often leave the carrier from different
+  public IPs. Stock hyperdht then never tries the LAN, and the hole punch through carrier NAT fails.
+  `scripts/patch-hyperdht.mjs` (run after `npm install` and before the worklet is bundled) also tries
+  the LAN when the computer sent a private address in one of the phone's own /24 subnets. The try
+  races the hole punch, so a wrong guess costs one ping (`tests/patch-hyperdht.test.ts`).
 - **Raced, not queued.** The way that worked last time on this network (kept per local subnet,
   `link-hints` in the app's storage) starts at once; the other starts 1.5 s later, or as soon as the
   first one fails. The first Noise handshake that opens with the Mac's key wins; the other is dropped.
@@ -455,6 +466,18 @@ which one worked (`src/companion/dial.ts`):
   Every tunnel's public URL is checked each minute and right after a wake (the clock jumped); two
   misses while Cloudflare itself answers kill it, and a fresh one (a new name, a new record) opens
   30 s later. Offline isn't counted. Rooms' fallback relays come back the same way.
+- **The LAN way (1.68).** hyperdht tries the Mac's LAN address only when both share a public IP.
+  On an iPhone's Personal Hotspot they don't: the phone uses cellular itself, the Mac sits behind
+  the phone's tether NAT, and the carrier often gives tethered traffic another public IP. The
+  hole-punch then fails, though the two are one hop apart. So the Mac also listens on a TCP port on
+  every interface (`RelayServer.listenLan`), and its DHT record names its private IPv4 addresses
+  with that port (`RelayRecord.lan`). The addresses are checked every 5 s, and the record is put
+  again when they change (the Mac changes networks often). The phone reads the record and dials
+  each address at once, beside hyperdht. A socket starts with the 32-byte key it dials, then runs
+  the relay's Noise handshake (the same keys pinned, the same firewall). An old Mac names no
+  addresses, so an old pair dials as before; a hello never names the `lan` way, since an older Mac
+  refuses a way it doesn't know. iOS asks for Local Network access the first time
+  (`NSLocalNetworkUsageDescription`). Off in the demo.
 - **On the phone**, Bare has no WebSocket, so the worklet asks the app's (React Native's, with the
   OS's TLS) through its IPC and passes ciphertext both ways in base64.
 - **Only while needed.** The relay server and its tunnel run only while a phone is paired or a
@@ -510,6 +533,27 @@ through the relay (end-to-end encrypted)". Raw codes never reach the surface.
 
 On the Mac, Settings › Phone › Reaching your Mac says whether phones on other networks get through
 (`companion.relay`: ready, starting, off), and the footer popover says so when it isn't ready.
+
+## Your Mac in Chats (a proposal)
+
+With the Mac's setting **Your Mac in Chats** on (`yourMacInChats`, off by default and never synced),
+every chat with no project can use the Mac's tools (screenshot, device info, list work, start a
+worktree, a task or a plan, archive a worktree), and Your Mac's own chats move into Chats once:
+each becomes a plain chat with its title, history and agent session, working on in
+`~/.beluga/assistant/work/`. Their old files stay where they were. Beluga's own chats (a sentinel's
+run) stay Your Mac's.
+
+The link's frames do not change, so no protocol bump: phones of every version keep working.
+
+- `conv:mac:assistant` and `conv:mac:assistant:<id>` still answer. A chat that moved is the plain
+  chat it became; any other is the plain chat you used last (`phoneChannel`, `macChatTarget`).
+  With no plain chat yet, asking there (`ask` with that topic) starts one, and its topic comes back.
+- Home's `assistant` (Ask your Mac) is that same chat, titled Your Mac. `macChats` is empty.
+- `assistant.newChat` (1.14) makes a plain chat and answers a Your Mac name for it, so an older
+  phone opens it. `assistant.deleteChat` on such a name does nothing: delete the chat on the Mac.
+- Open on your Mac for an old topic opens the plain chat, or a new chat when there is none.
+
+Off again, Your Mac shows the moved chats as before. The plain chats stay in Chats.
 
 ## Keeping your Mac awake
 
@@ -619,7 +663,8 @@ Advanced at the bottom. Learn it once and it works everywhere.
   ticking over, its sub-agents as dots and a small count of new outputs. Then tasks **for your
   review**.
 - **Work**: Conversations · Plans · Tasks. While Settings on the Mac has chat categories on, Conversations
-  shows the Inbox by project, then Working, Later and Settled, folded. Long-press a chat for Settle, Remind Me
+  shows the Inbox by project, then Working, Later and Settled, folded. Each project's Inbox chats are newest first;
+  with New chats in the Inbox set to Bottom on the Mac, what needs you, then the chat that has waited longest. Long-press a chat for Settle, Remind Me
   Later, Show Again Now or Un-settle. The phone never changes the setting, and a question in a chat put off
   till later stays in Needs you.
   A conversation reads as cards: your message, the agent's
