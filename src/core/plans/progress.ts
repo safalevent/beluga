@@ -513,6 +513,8 @@ export function liveFrom(state: {
       const list = waiting.get(l.channel) ?? [];
       list.push({ requestId: l.requestId ?? '', prompt: l.prompt ?? '', queued: m === 'queued' });
       waiting.set(l.channel, list);
+    } else if (l.status === 'interrupted' && !l.steps?.length && !l.text && runs.has(l.channel)) {
+      // A message cut off before it ran (Beluga stopped while it queued) isn't the run that was cut off.
     } else if (heard(l) >= heard(runs.get(l.channel) ?? l)) runs.set(l.channel, l);
   }
   const made = new Map<string, RunInfo | undefined>();
