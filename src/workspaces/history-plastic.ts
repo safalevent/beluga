@@ -58,11 +58,37 @@ async function whereBranch(cm: CmRunner, at: PlasticPlace, choice: string): Prom
   return `where branch='${branch}' `;
 }
 
+/** The most changesets a path search looks through, newest first. */
+export const PATH_CHANGESETS = 500;
+
+/**
+ * The changesets that touched a file or folder of the folder (`cm history`, a folder's lists what changed under it), newest first.
+ * shortcut: only a path as it is in the folder now, never part of a name (cm can't search names); the newest PATH_CHANGESETS.
+ */
+async function changesetsOfPath(cm: CmRunner, dir: string, raw: string): Promise<number[]> {
+  const rel = raw.trim().replace(/\\/g, '/').replace(/^\.?\/+/, '').replace(/\/+$/, '');
+  // A path starting with "-" would be read as an option.
+  if (!rel || rel.startsWith('-')) throw noPath(raw);
+  const out = await cm(dir, ['history', rel, '--format={changesetid}']).catch(() => {
+    throw noPath(raw);
+  });
+  const ids = [...new Set(out.split(/\r?\n/).map((l) => l.trim()).filter((l) => /^\d+$/.test(l)).map(Number))];
+  return ids.sort((a, b) => b - a).slice(0, PATH_CHANGESETS);
+}
+
+const noPath = (raw: string): Error => new Error(`There’s no file or folder ${raw.trim()} here. Type its path from the project’s folder, like scripts/player.gd`);
+
 /** A page of changesets, newest first. The author filter runs on the page (cm can't match part of an owner). */
 export async function plasticLog(cm: CmRunner, at: PlasticPlace, opts: LogOptions = {}): Promise<LogPage> {
   const limit = Math.max(1, Math.min(MAX_LOG_PAGE, Math.floor(opts.limit ?? 100)));
   const skip = Math.max(0, Number.parseInt(opts.before ?? '0', 10) || 0);
-  const where = await whereBranch(cm, at, opts.branch || 'all');
+  let where = await whereBranch(cm, at, opts.branch || 'all');
+  if (opts.path?.trim()) {
+    const ids = await changesetsOfPath(cm, at.dir, opts.path);
+    if (!ids.length) return { commits: [] };
+    const touched = `(${ids.map((id) => `changesetid=${id}`).join(' or ')})`;
+    where = where ? where.replace(/^where /, `where ${touched} and `) : `where ${touched} `;
+  }
   const out = await cm(at.dir, ['find', 'changeset', `${where}order by changesetid desc limit ${limit + 1} offset ${skip}`, FORMAT, DATE, '--nototal']);
   const all = parseChangesets(out);
   const author = opts.author?.trim().toLowerCase();
@@ -113,7 +139,7 @@ export async function plasticCommit(cm: CmRunner, dir: string, hash: string): Pr
   return { commit, files, ...(commit.parents[0] ? { against: commit.parents[0] } : {}), ...(truncated ? { truncated: true } : {}) };
 }
 
-/** History's filter choices on Plastic: the server's branches and recent owners; no tags, no path search. */
+/** History's filter choices on Plastic: the server's branches and recent owners; no tags. */
 export async function plasticFilters(cm: CmRunner, dir: string): Promise<HistoryFilters> {
   const [head, branches, owners] = await Promise.all([
     headOf(cm, dir).catch(() => undefined),

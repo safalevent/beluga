@@ -68,6 +68,10 @@ export interface ArchivePreview {
   readonly keep: readonly string[];
   readonly keepCount: number;
   readonly remake: readonly string[];
+  /** A Plastic task (B2-85): its files not checked in (the first few; they're checked in on its branch first), and how many. */
+  readonly pending?: { readonly files: readonly string[]; readonly count: number };
+  /** A Plastic task: its changesets not merged into `into` yet (the first few comments), and how many. They stay on its branch. */
+  readonly unlanded?: { readonly into: string; readonly comments: readonly string[]; readonly count: number };
 }
 
 export const previewOf = (p: ArchivePlan): ArchivePreview => ({ drop: p.drop.map((d) => ({ path: d.path, what: d.rule.what, bytes: d.bytes })), dropBytes: p.dropBytes, keep: p.keep.slice(0, 20), keepCount: p.keep.length, remake: p.remake });

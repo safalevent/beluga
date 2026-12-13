@@ -173,11 +173,20 @@ export function ConfirmAlert({ menu, close }: NativeMenuProps<'confirm'>) {
         <Alert
           icon="alert"
           tone="danger"
-          title={`Delete “${ws.name}” and its unpushed work?`}
+          title={lose.plastic ? `Delete “${ws.name}” and its unmerged work?` : `Delete “${ws.name}” and its unpushed work?`}
           message={
             <>
               <p>
-                <strong>{count(lose.unpushed, 'commit')}</strong> on <code>{lose.branch}</code> {lose.unpushed === 1 ? 'was' : 'were'} never pushed or merged into <code>{lose.into}</code>. Deleting loses {it}, with the folder and the conversation, and you can’t undo it.
+                {lose.plastic ? (
+                  // Plastic keeps a branch with changesets: what goes is the task that would merge them (B2-85).
+                  <>
+                    <strong>{count(lose.unpushed, 'changeset')}</strong> on <code>{lose.branch}</code> {lose.unpushed === 1 ? 'isn’t' : 'aren’t'} merged into <code>{lose.into}</code>. {lose.unpushed === 1 ? 'It stays' : 'They stay'} on the branch in Plastic, but deleting loses the task, its folder and the conversation, so Beluga can’t merge {it} anymore. You can’t undo it.
+                  </>
+                ) : (
+                  <>
+                    <strong>{count(lose.unpushed, 'commit')}</strong> on <code>{lose.branch}</code> {lose.unpushed === 1 ? 'was' : 'were'} never pushed or merged into <code>{lose.into}</code>. Deleting loses {it}, with the folder and the conversation, and you can’t undo it.
+                  </>
+                )}
               </p>
               {lose.subjects.length ? (
                 <ul className={s.subjects}>
@@ -186,7 +195,7 @@ export function ConfirmAlert({ menu, close }: NativeMenuProps<'confirm'>) {
                   ))}
                 </ul>
               ) : null}
-              <p>{ws.archived ? `It’s archived: the branch and the conversation are kept as long as it stays that way.` : `Archive keeps the branch and the conversation, and still frees the space.`}</p>
+              <p>{ws.archived ? `It’s archived: the ${lose.plastic ? 'task' : 'branch'} and the conversation are kept as long as it stays that way.` : `Archive keeps the ${lose.plastic ? 'task' : 'branch'} and the conversation, and still frees the space.`}</p>
             </>
           }
           table={table}
@@ -260,6 +269,29 @@ export function ConfirmAlert({ menu, close }: NativeMenuProps<'confirm'>) {
           'The chat leaves the sidebar. You can restore it from Overview.'
         )}
       </p>
+      {plan?.pending ? (
+        <ul className={s.subjects} data-archive-pending="">
+          {plan.pending.files.map((f) => (
+            <li key={f}>
+              <code>{f}</code>
+            </li>
+          ))}
+          {plan.pending.count > plan.pending.files.length ? <li>and {count(plan.pending.count - plan.pending.files.length, 'more file')}</li> : null}
+        </ul>
+      ) : null}
+      {plan?.unlanded ? (
+        <>
+          <p>
+            <strong>{count(plan.unlanded.count, 'changeset')}</strong> on <code>{ws.branch ?? ''}</code> {plan.unlanded.count === 1 ? 'isn’t' : 'aren’t'} merged into <code>{plan.unlanded.into}</code> yet. {plan.unlanded.count === 1 ? 'It stays' : 'They stay'} on the branch: restore the task to merge {plan.unlanded.count === 1 ? 'it' : 'them'}.
+          </p>
+          <ul className={s.subjects} data-archive-unlanded="">
+            {plan.unlanded.comments.map((c, i) => (
+              <li key={i}>{c}</li>
+            ))}
+            {plan.unlanded.count > plan.unlanded.comments.length ? <li>and {count(plan.unlanded.count - plan.unlanded.comments.length, 'more changeset')}</li> : null}
+          </ul>
+        </>
+      ) : null}
       {worktree ? (
         <p>
           Its branch <code>{ws.branch ?? ''}</code> and the conversation stay. Restoring brings the folder back as it was{plan?.remake.length ? <> and runs the project’s setup to make the rest again</> : null}.

@@ -9,6 +9,9 @@ import { SourceSchema } from '../shared/view-spec.js';
 import { type ScriptPlan, planScript } from '../core/views/scripts.js';
 import { PLASTIC_MAIN_REASON, SYNC_MAIN_REASON, type SyncScope, isSyncMainCommand } from './sync-main.js';
 
+/** Tools that run a shell command in `input.command`: Claude Code's PowerShell tool (CLAUDE_CODE_USE_POWERSHELL_TOOL, Windows) is judged as Bash is. */
+const SHELL_TOOLS: ReadonlySet<string> = new Set(['Bash', 'PowerShell']);
+
 /** Read-only tools and the input field that names their target path. */
 const READ_TOOLS: Readonly<Record<string, string>> = {
   Read: 'file_path',
@@ -201,16 +204,40 @@ export interface PolicyContext {
   readonly pastes?: ReadonlySet<string>;
 }
 
-/** The only cm commands a Plastic task's agent may run: looking, and adding to its own check-in. Beluga switches, updates, undoes, merges and makes branches. */
-const TASK_CM_OK = new Set(['status', 'diff', 'add', 'mv', 'rm', 'find', 'checkin', 'ci', 'cat', 'log', 'history', 'ls']);
-/** cm (also by its full path, cm.exe, quoted) and the word after it. */
-const CM_CALL = /(?:^|[\s;&|(`'"\\/])cm(?:\.exe)?['"]?\s+['"]?([^\s'";&|()`]+)/gi;
 /**
- * True when a shell command runs cm with any other command, also through quoting tricks like `"cm" undo`.
- * shortcut: a word match, also inside an echo; refusing too much here only costs a retry.
+ * The only cm commands a Plastic task's agent may run: looking, adding to its own check-in, and (CM_UNDO, `cm lock list`) taking back its own
+ * changes and seeing locks. Beluga switches, updates, merges and makes branches, labels and shelves.
  */
-export const runsTaskCm = (command: string, noCheckin = false): boolean =>
-  [command, command.replace(/['"]/g, ''), command.replace(/['"\\]/g, '')].some((c) => [...c.matchAll(CM_CALL)].some((m) => !TASK_CM_OK.has(m[1]!.toLowerCase()) || (noCheckin && CM_CHECKIN.has(m[1]!.toLowerCase()))));
+const TASK_CM_OK = new Set(['status', 'diff', 'add', 'mv', 'rm', 'find', 'checkin', 'ci', 'cat', 'log', 'history', 'ls', 'annotate', 'blame', 'fileinfo']);
+/** Undo pending changes: only for paths in the task's own folder, and never in pending changes mode (the owner's pending work is in that folder too). */
+const CM_UNDO = new Set(['undo', 'unco', 'undocheckout']);
+/** cm (also by its full path, cm.exe, quoted), the word after it, and the rest of that command. */
+const CM_CALL = /(?:^|[\s;&|(`'"\\/])cm(?:\.exe)?['"]?\s+['"]?([^\s'";&|()`]+)([^;&|\n)`]*)/gi;
+/** True when cm `verb` with `rest` is not the agent's to run. `cwd`: the task's folder, where undo may act; without it, undo is refused. */
+const cmRefused = (verb: string, rest: string, noCheckin: boolean, cwd: string | undefined): boolean => {
+  if (verb === 'lock') return !/^\s*(list|ls)\b/i.test(rest);
+  if (CM_UNDO.has(verb))
+    return noCheckin || !cwd || (rest.match(SHELL_WORD) ?? []).map((word) => word.replace(/['"]/g, '')).some((word) => !word.startsWith('-') && !within(cwd, path.resolve(cwd, word)));
+  return !TASK_CM_OK.has(verb) || (noCheckin && CM_CHECKIN.has(verb));
+};
+/**
+ * True when a shell command runs cm with a command that is not the agent's, also through quoting tricks like `"cm" switch`.
+ * shortcut: a word match, also inside an echo, and undo's paths are taken from the folder the run started in (a `cd` first is not followed);
+ * refusing too much here only costs a retry.
+ */
+export const runsTaskCm = (command: string, noCheckin = false, cwd?: string): boolean => {
+  const calls = (c: string) => [...c.matchAll(CM_CALL)].map((m) => ({ verb: m[1]!.toLowerCase(), rest: m[2] ?? '' }));
+  const undos = (cs: { verb: string }[]) => cs.filter((c) => CM_UNDO.has(c.verb)).length;
+  const unquoted = command.replace(/['"]/g, '');
+  const kept = [calls(command), calls(unquoted)];
+  // Without backslashes `c\m` shows as cm, but paths are no longer paths: undo's paths are checked in the forms above, and an undo only this form sees is refused.
+  const bare = calls(unquoted.replace(/\\/g, ''));
+  return (
+    kept.some((cs) => cs.some((c) => cmRefused(c.verb, c.rest, noCheckin, cwd))) ||
+    bare.some((c) => !CM_UNDO.has(c.verb) && cmRefused(c.verb, c.rest, noCheckin, cwd)) ||
+    undos(bare) > undos(kept[1]!)
+  );
+};
 /** What `cm diff` compares and prints as text: changesets, branches, labels and shelves. A file or a revision opens Plastic's diff window. */
 const CM_DIFF_TEXT = /^(cs|changeset|br|branch|lb|label|sh|shelve):/i;
 const CM_DIFF = /(?:^|[\s;&|(`'"\\/])cm(?:\.exe)?['"]?\s+diff\b((?:[^;&|\n)`'"]|"[^"]*"|'[^']*')*)/gi;
@@ -664,7 +691,7 @@ export function decideTool(toolName: string, input: Record<string, unknown>, ctx
  * command naming a secret other than Beluga's own files (file tools on a key stay refused).
  */
 function touchesDotenv(toolName: string, input: Record<string, unknown>, ctx: PolicyContext, opened: OpenedSecrets | undefined): boolean {
-  if (toolName === 'Bash') return typeof input.command === 'string' && mentionsAskableSecret(input.command);
+  if (SHELL_TOOLS.has(toolName)) return typeof input.command === 'string' && mentionsAskableSecret(input.command);
   const field = READ_TOOLS[toolName] ?? WRITE_TOOLS[toolName];
   if (field !== undefined && isDotenvPath(resolveTarget(ctx.cwd, input[field]))) return true;
   if (READ_TOOLS[toolName] !== undefined && namesOf(toolName, input).some(isDotenvPath)) return true;
@@ -685,7 +712,7 @@ const namesOf = (toolName: string, input: Record<string, unknown>): string[] =>
 function decideToolPlain(toolName: string, input: Record<string, unknown>, ctx: PolicyContext, opened: OpenedSecrets | undefined): Decision {
   // Your own Claude's .env: judged as any file there, then it asks you (decideTool).
   const dotenv = ctx.dotenv === true && touchesDotenv(toolName, input, ctx, opened);
-  if (ctx.plasticTask && toolName === 'Bash' && typeof input.command === 'string' && (runsTaskCm(input.command, ctx.plasticTask === 'pending') || opensCmWindow(input.command))) return 'deny';
+  if (ctx.plasticTask && SHELL_TOOLS.has(toolName) && typeof input.command === 'string' && (runsTaskCm(input.command, ctx.plasticTask === 'pending', ctx.cwd) || opensCmWindow(input.command))) return 'deny';
   if (ctx.askOnly && changesMain(toolName, input, ctx)) return 'deny';
   // Claude Code's own plan, in its plan folder: no project's file, so it never needs anyone's yes (#607).
   if (planFileOf(toolName, input, ctx)) return 'allow';
@@ -708,7 +735,7 @@ function decideToolPlain(toolName: string, input: Record<string, unknown>, ctx: 
   if (toolName === 'mcp__beluga__message_person') return ctx.yourRun ? 'allow' : 'ask';
   // Commands on a friend's computer: their Beluga decides; secrets are refused on both ends.
   if (toolName === 'mcp__beluga__run_on_peer' || toolName === 'mcp__beluga__run_on') return typeof input.command === 'string' && mentionsSecret(input.command) ? 'deny' : 'ask';
-  if (toolName === 'Bash') return typeof input.command === 'string' && mentionsSecret(input.command) && !dotenv ? 'deny' : 'ask';
+  if (SHELL_TOOLS.has(toolName)) return typeof input.command === 'string' && mentionsSecret(input.command) && !dotenv ? 'deny' : 'ask';
   if (toolName === 'mcp__beluga_view__show') return decideShow(input, ctx);
   const readField = READ_TOOLS[toolName];
   if (readField) {
@@ -794,7 +821,7 @@ function changesMain(toolName: string, input: Record<string, unknown>, ctx: Poli
     if (planFileOf(toolName, input, ctx)) return false;
     return !(ctx.fixup && inside(path.resolve(ctx.fixup), target)) && !ctx.syncMain?.conflicted?.(target) && !ctx.syncMain?.writable?.(target);
   }
-  if (toolName === 'Bash') return !(typeof input.command === 'string' && (isReadOnlyCommand(input.command) || (ctx.syncMain !== undefined && isSyncMainCommand(input.command, ctx.syncMain))));
+  if (SHELL_TOOLS.has(toolName)) return !(typeof input.command === 'string' && (isReadOnlyCommand(input.command) || (ctx.syncMain !== undefined && isSyncMainCommand(input.command, ctx.syncMain))));
   // A view whose command could change something (so the refusal says why, not "credential files").
   if (toolName === 'mcp__beluga_view__show') {
     const view = input.view && typeof input.view === 'object' ? (input.view as Record<string, unknown>) : {};
@@ -830,7 +857,8 @@ export const SECRET_DECLINED =
 /** Why a Plastic task's agent can't run that cm command. */
 export const PLASTIC_PENDING_REASON =
   'Beluga blocked this: this task checks nothing in. Leave your changes as they are in this folder and end your turn: Beluga puts them in the ' +
-  'owner’s main folder as pending changes, and the owner checks in. You may run cm status, diff, add, mv, rm, find, cat, log, history and ls.';
+  'owner’s main folder as pending changes, and the owner checks in. You may run cm status, diff, add, mv, rm, find, cat, log, history, ls, annotate, fileinfo and lock list. ' +
+  'To take a change back, edit the file back.';
 
 /** How a Plastic task's agent sees a file's difference as text (the prompt says the same). */
 export const CM_TEXT_DIFF = '`cm cat <file> | diff - <file>` (what is checked in against the file now), `cm diff cs:<a> cs:<b>` (the files two changesets differ in) and `cm cat <file>#cs:<n>` (the file at a changeset)';
@@ -838,8 +866,10 @@ export const CM_TEXT_DIFF = '`cm cat <file> | diff - <file>` (what is checked in
 export const PLASTIC_DIFF_REASON = `Beluga blocked this: \`cm diff\` with a file or a revision opens Plastic’s diff window, and nobody is there to close it. As text: ${CM_TEXT_DIFF}.`;
 
 export const PLASTIC_TASK_REASON =
-  'Beluga blocked this: in a Plastic task, Beluga switches, updates, undoes, merges and makes branches and changesets itself. ' +
-  'You may run cm status, diff, add, mv, rm, find, checkin, cat, log, history and ls. If you need one of the others, stop and say why.';
+  'Beluga blocked this: in a Plastic task, Beluga switches, updates, merges and makes branches, labels and shelves itself. Instead: ' +
+  'stay on your branch, and see another branch or changeset with `cm diff cs:<a> cs:<b>`, `cm cat <file>#cs:<n>` or `cm log`; ' +
+  'Beluga merges your branch when the task lands; to keep work, check it in on your branch; to name a changeset, say so in your last answer and the owner labels it. ' +
+  'You may run cm status, diff, add, mv, rm, find, checkin, cat, log, history, ls, annotate, fileinfo, lock list, and undo for paths in this folder. If you need one of the others, stop and say why.';
 
 /** Why an ask-only run can't do it, and what to do instead. */
 export const ASK_ONLY_REASON =
@@ -882,9 +912,9 @@ export const declinedReason = (toolName: string, input: Record<string, unknown>,
 
 /** The reason to give Claude for a denied tool call. */
 export function denyReason(toolName: string, input: Record<string, unknown>, ctx: PolicyContext): string {
-  if (ctx.plasticTask && toolName === 'Bash' && typeof input.command === 'string' && !runsTaskCm(input.command, ctx.plasticTask === 'pending') && opensCmWindow(input.command)) return PLASTIC_DIFF_REASON;
-  if (ctx.plasticTask === 'pending' && toolName === 'Bash' && typeof input.command === 'string' && runsTaskCm(input.command, true)) return PLASTIC_PENDING_REASON;
-  if (ctx.plasticTask && toolName === 'Bash' && typeof input.command === 'string' && runsTaskCm(input.command)) return PLASTIC_TASK_REASON;
+  if (ctx.plasticTask && SHELL_TOOLS.has(toolName) && typeof input.command === 'string' && !runsTaskCm(input.command, ctx.plasticTask === 'pending', ctx.cwd) && opensCmWindow(input.command)) return PLASTIC_DIFF_REASON;
+  if (ctx.plasticTask === 'pending' && SHELL_TOOLS.has(toolName) && typeof input.command === 'string' && runsTaskCm(input.command, true, ctx.cwd)) return PLASTIC_PENDING_REASON;
+  if (ctx.plasticTask && SHELL_TOOLS.has(toolName) && typeof input.command === 'string' && runsTaskCm(input.command, false, ctx.cwd)) return PLASTIC_TASK_REASON;
   if (ctx.askOnly && changesMain(toolName, input, ctx)) return ctx.syncMain ? (ctx.syncMain.native ? PLASTIC_MAIN_REASON : SYNC_MAIN_REASON) : ASK_ONLY_REASON;
   if (ctx.guest && toolName.startsWith('mcp__beluga__')) return GUEST_TOOL_REASON;
   const named = secretNameIn(commandOf(toolName, input, ctx.cwd) ?? '');
@@ -906,7 +936,7 @@ export function denyReason(toolName: string, input: Record<string, unknown>, ctx
 
 /** The command or script a tool call runs, here, on a friend's computer or for a view. */
 function commandOf(toolName: string, input: Record<string, unknown>, cwd: string): string | undefined {
-  if (toolName === 'Bash' || toolName === 'mcp__beluga__run_on' || toolName === 'mcp__beluga__run_on_peer') return typeof input.command === 'string' ? input.command : undefined;
+  if (SHELL_TOOLS.has(toolName) || toolName === 'mcp__beluga__run_on' || toolName === 'mcp__beluga__run_on_peer') return typeof input.command === 'string' ? input.command : undefined;
   if (toolName !== 'mcp__beluga_view__show' || !input.view || typeof input.view !== 'object') return undefined;
   const { source } = input.view as Record<string, unknown>;
   const parsed = SourceSchema.safeParse(source);

@@ -646,7 +646,7 @@ test('the header says who the plan waits for; the run mode says what changes; th
 test('a plan for a new project (BLG-37): Beluga makes its folder, and it drafts like any plan', async ({ page }) => {
   await page.goto('/');
   await expect(sidebar(page)).toBeVisible();
-  await page.keyboard.press('Meta+K');
+  await page.keyboard.press('ControlOrMeta+K');
   await page.getByPlaceholder('Go to, do, or start anything…').fill('New Plan');
   await page.getByRole('option', { name: /^New Plan/ }).first().click();
   const sheet = page.getByRole('dialog', { name: /^Plan in / });
@@ -667,7 +667,7 @@ test('a plan for a new project (BLG-37): Beluga makes its folder, and it drafts 
 test('a plan with no project: its conversation is one of your chats, no folder is made, and each task says where it runs', async ({ page }) => {
   await page.goto('/');
   await expect(sidebar(page)).toBeVisible();
-  await page.keyboard.press('Meta+K');
+  await page.keyboard.press('ControlOrMeta+K');
   await page.getByPlaceholder('Go to, do, or start anything…').fill('New Plan');
   await page.getByRole('option', { name: /^New Plan/ }).first().click();
   await page.getByRole('dialog').getByRole('combobox', { name: 'Project' }).click();
@@ -686,7 +686,7 @@ test('New Plan on a short window: the title and the buttons stay put, only the f
   await page.setViewportSize({ width: 1280, height: 640 });
   await page.goto('/');
   await expect(sidebar(page)).toBeVisible();
-  await page.keyboard.press('Meta+K');
+  await page.keyboard.press('ControlOrMeta+K');
   await page.getByPlaceholder('Go to, do, or start anything…').fill('New Plan');
   await page.getByRole('option', { name: /^New Plan/ }).first().click();
   const sheet = page.getByRole('dialog', { name: /^Plan in / });
