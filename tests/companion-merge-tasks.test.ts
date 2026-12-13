@@ -44,6 +44,13 @@ function book(): MergeBook & { seen: MergeView[] } {
 }
 
 describe('merging from the phone', () => {
+  it('names a Plastic branch by its own name on the phone’s merge card, never by its full path (B2-110)', () => {
+    const card = MergeCheckView.parse(mergeCheckOf({ ...preview, from: '/main/dev/jump', into: '/main/dev', folderOn: '/main/dev' }));
+    expect(card.into).toBe('/dev');
+    // A git branch is left as it is.
+    expect(MergeCheckView.parse(mergeCheckOf({ ...preview, conflicts: [] })).into).toBe('main');
+  });
+
   it('says what the Mac’s Merge sheet says, with files by name and no folders', () => {
     const check = MergeCheckView.parse(mergeCheckOf(preview));
     expect(check).toMatchObject({ from: 'beluga/auth', into: 'main', commits: 1, files: 3, canMerge: false, conflicts: ['store.ts', 'Home.tsx'], subjects: ['Protect the payment routes'] });
