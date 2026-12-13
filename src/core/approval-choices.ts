@@ -13,9 +13,9 @@ export interface AlwaysChoice {
  */
 export function alwaysChoices(a: Pick<Approval, 'kind' | 'once' | 'project'>): AlwaysChoice[] {
   if (a.kind === 'chain') return [];
-  const forProject = a.project ? `Always allow for ${a.project}` : undefined;
+  const forProject = a.project ? [{ answer: 'project' as const, label: `Always for ${a.project}` }] : [];
   // A .env file: Always for its project, or in every project.
-  if (a.kind === 'secret') return a.once ? [] : [...(forProject ? [{ answer: 'project' as const, label: forProject }] : []), { answer: 'always', label: 'Always' }];
-  if (a.once) return forProject && a.kind === 'tool' ? [{ answer: 'project', label: forProject }] : [];
-  return [{ answer: 'always', label: forProject ?? 'Always allow' }];
+  if (a.kind === 'secret') return a.once ? [] : [...forProject, { answer: 'always', label: 'Always' }];
+  if (a.once) return a.kind === 'tool' ? forProject : [];
+  return [{ answer: 'always', label: 'Always allow' }];
 }

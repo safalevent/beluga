@@ -37,6 +37,6 @@ describe('edits outside the shared folders (BLG-1244)', () => {
 
   it('the card names the file, its folder and what Always means', () => {
     const title = outsideEditTitle('Roberto wants to', '/Users/r/ratel-platform/README.md', '/Users/r/ratel-platform');
-    expect(title).toBe('Roberto wants to edit README.md in ratel-platform, outside your shared folders');
+    expect(title).toBe('Roberto wants to edit README.md in ratel-platform, outside your shared folders (Always: in ratel-platform, for them, until Beluga quits)');
   });
 });

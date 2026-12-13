@@ -546,7 +546,7 @@ export function makeWorld(now = Date.now()): DemoWorld {
       actions: [
         { label: 'Approve', tone: 'main', method: 'host.answerApproval', args: ['yes', 'ap-deploy'] },
         { label: 'Decline', tone: 'danger', method: 'host.answerApproval', args: ['no', 'ap-deploy'] },
-        { label: 'Always allow', tone: 'plain', method: 'host.answerApproval', args: ['always', 'ap-deploy'] },
+        { label: 'Always', tone: 'plain', method: 'host.answerApproval', args: ['always', 'ap-deploy'] },
       ],
     },
     {

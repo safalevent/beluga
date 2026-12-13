@@ -1,4 +1,4 @@
-import { readFileSync, readdirSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { alwaysChoices } from '../src/core/approval-choices.js';
@@ -7,7 +7,7 @@ import { type Approval, Store, initialState } from '../src/core/store.js';
 
 /**
  * B2-137: every place that answers an approval offers the same Always, drawn from the approval
- * itself, and no approval text the engine makes explains what Always means.
+ * itself, with the labels it had before.
  */
 
 const mac = (...parts: string[]): string => readFileSync(path.join('packages', 'mac', 'src', ...parts), 'utf8');
@@ -22,13 +22,13 @@ const phoneAlways = (a: Approval): unknown[][] => {
 };
 
 describe('an approval’s Always', () => {
-  it('is offered from the approval: for its project when it has one', () => {
-    expect(alwaysChoices(approval({ project: 'beluga-mcp-lab' }))).toEqual([{ answer: 'always', label: 'Always allow for beluga-mcp-lab' }]);
+  it('is offered from the approval, with the labels it had', () => {
     expect(alwaysChoices(approval({}))).toEqual([{ answer: 'always', label: 'Always allow' }]);
+    expect(alwaysChoices(approval({ kind: 'secret', project: 'shop' }))).toEqual([{ answer: 'project', label: 'Always for shop' }, { answer: 'always', label: 'Always' }]);
   });
 
   it('is not offered on a once card, a secret asked once, or a chain (only your agent’s Chrome in a project keeps its Always)', () => {
-    expect(alwaysChoices(approval({ once: true, project: 'shop' }))).toEqual([{ answer: 'project', label: 'Always allow for shop' }]);
+    expect(alwaysChoices(approval({ once: true, project: 'shop' }))).toEqual([{ answer: 'project', label: 'Always for shop' }]);
     expect(alwaysChoices(approval({ kind: 'request', once: true, project: 'p' }))).toEqual([]);
     expect(alwaysChoices(approval({ once: true }))).toEqual([]);
     expect(alwaysChoices(approval({ kind: 'secret', once: true, project: 'p' }))).toEqual([]);
@@ -47,20 +47,8 @@ describe('an approval’s Always', () => {
   });
 
   it('the phone offers the same Always, and none on a once card', () => {
-    expect(phoneAlways(approval({ project: 'beluga-mcp-lab' }))).toEqual([['Always allow for beluga-mcp-lab', 'always']]);
+    expect(phoneAlways(approval({}))).toEqual([['Always', 'always']]);
+    expect(phoneAlways(approval({ once: true, project: 'shop' }))).toEqual([['Always for shop', 'project']]);
     expect(phoneAlways(approval({ once: true }))).toEqual([]);
-  });
-
-  it('no approval text the engine makes explains Always', () => {
-    const found: string[] = [];
-    const walk = (dir: string): void => {
-      for (const e of readdirSync(dir, { withFileTypes: true })) {
-        const p = path.join(dir, e.name);
-        if (e.isDirectory()) walk(p);
-        else if (/\.tsx?$/.test(e.name) && /\(Always:|\bAlways = /.test(readFileSync(p, 'utf8'))) found.push(p);
-      }
-    };
-    walk('src');
-    expect(found).toEqual([]);
   });
 });

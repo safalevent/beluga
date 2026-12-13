@@ -240,7 +240,7 @@ describe('running a command on a friend', () => {
     });
     const first = kay.session.runOnPeer('bob', 'echo one');
     await waitFor(() => bob.state().approvals.length === 1);
-    expect(bob.state().approvals[0]!.detail).not.toContain('Always');
+    expect(bob.state().approvals[0]!.detail).toContain('Always = run this command from kay in this folder');
     bob.session.answerApproval('always');
     expect(await first).toContain('one');
     expect(rules).toEqual([expect.objectContaining({ kind: 'command', command: 'echo one', folder: bob.root, decision: 'allow' })]);

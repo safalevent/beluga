@@ -72,10 +72,10 @@ function approvalItem(state: DomainState, a: Approval): NeedsYou {
     actions: [
       { label: a.kind === 'chain' ? 'Continue' : a.once ? 'Allow once' : 'Approve', tone: 'main', method: 'host.answerApproval', args: ['yes', a.id] },
       { label: a.kind === 'chain' ? 'Stop' : 'Decline', tone: 'danger', method: 'host.answerApproval', args: ['no', a.id] },
-      // The Mac's Always (B2-137); a .env card keeps its Always for the project on the Mac.
+      // The Mac's Always (B2-137), in the phone's words; a .env card keeps its Always for the project on the Mac.
       ...alwaysChoices({ ...a, ...(a.project ? { project: clip(a.project, 60) } : {}) })
         .filter((c) => a.kind !== 'secret' || c.answer === 'always')
-        .map((c) => ({ label: c.label, tone: 'plain' as const, method: 'host.answerApproval', args: [c.answer, a.id] })),
+        .map((c) => ({ label: c.answer === 'always' ? 'Always' : c.label, tone: 'plain' as const, method: 'host.answerApproval', args: [c.answer, a.id] })),
     ],
   };
 }

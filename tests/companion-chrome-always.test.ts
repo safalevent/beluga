@@ -12,7 +12,7 @@ const labels = (approval: Record<string, unknown>): string[] => {
 
 describe('the Chrome card on the phone', () => {
   it('offers Always for the project the run works in', () => {
-    expect(labels({ once: true, project: 'shop' })).toEqual(['Allow once', 'Decline', 'Always allow for shop']);
+    expect(labels({ once: true, project: 'shop' })).toEqual(['Allow once', 'Decline', 'Always for shop']);
   });
 
   it('offers no Always outside a project', () => {

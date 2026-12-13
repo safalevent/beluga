@@ -588,7 +588,7 @@ Columns: **Core** is the API method or intent it uses; **Mac** is where you find
 | `traces.save` | ✓ Settings › Traces › Connect… / Edit… › Connect / Save, with Send what you and your agent wrote; a connected tool's switch turns it on or off (Mac only) |
 | `traces.remove` | ✓ Settings › Traces › Edit… › Disconnect: its keys are forgotten (Mac only) |
 | `traces.test` | ✓ Settings › Traces › Connect… / Edit… › Send Test: one small trace named Beluga test, with what's typed and nothing saved; says whether the tool took it (Mac only) |
-| `chrome.access` | ✓ Settings › People & access › Your Chrome: the projects where your agent uses Chrome without asking (Always allow for <project> on its Chrome card writes one), and your last 100 answers on Chrome cards: who, what, project, Allowed / Always / Allowed (project) / Declined, when (Mac only) |
+| `chrome.access` | ✓ Settings › People & access › Your Chrome: the projects where your agent uses Chrome without asking (Always for <project> on its Chrome card writes one), and your last 100 answers on Chrome cards: who, what, project, Allowed / Always / Allowed (project) / Declined, when (Mac only) |
 | `chrome.revoke` | ✓ Settings › People & access › Your Chrome › Ask Again beside a project (Mac only) |
 | `chrome.clearLog` | ✓ Settings › People & access › Your Chrome › Clear Answers (Mac only) |
 | `subscriptions.add` | ✓ Settings › Agent › Subscriptions › Add Subscription, under Claude and under Codex: a name, then the provider's own sign-in in a terminal (Mac only) |

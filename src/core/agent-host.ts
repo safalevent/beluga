@@ -16,7 +16,7 @@ import { type AgentRef, type BodyInput, type BodyOf, CLAUDE_AGENT, MAX_TEXT, typ
 import { mcpSignInTools } from './mcp-sign-in.js';
 import type { People } from './people.js';
 import type { QuestionBroker } from './questions.js';
-import { OutsideGrants, editFolderOf, folderName, outsideEditTitle } from './outside-edits.js';
+import { OutsideGrants, editFolderOf, outsideEditTitle } from './outside-edits.js';
 import { offersThread, threadOfferPick, threadOfferQuestion } from './thread-offer.js';
 import { type ShareService, realOf } from './shares.js';
 import type { DotenvAccess } from './env-vars.js';
@@ -1592,7 +1592,7 @@ export class AgentHost {
       const scope = `${from}:${body.project}`;
       if (level === 'full' || this.alwaysProjects.has(scope)) return true;
       this.emitAgent(body.requestId, from, 'awaiting_approval', `Waiting for ${state.self?.name ?? 'owner'} to approve`, body.channel);
-      const answer = await this.ask('request', `${name}${body.viaAgent ? "'s agent" : ''}${viaLabel(body.via)} wants your agent to work in ${body.project}`, body.prompt, from, 'room', { project: body.project });
+      const answer = await this.ask('request', `${name}${body.viaAgent ? "'s agent" : ''}${viaLabel(body.via)} wants your agent to work in ${body.project} (Always: for ${body.project}, until Beluga quits)`, body.prompt, from);
       if (answer === 'always') this.alwaysProjects.add(scope);
       return answer !== 'no';
     }
@@ -1607,7 +1607,7 @@ export class AgentHost {
   }
 
   /** Ask you to approve something; `peer` is who it's for (each person can have a few waiting at most). */
-  ask(kind: 'request' | 'tool', title: string, detail: string, peer?: string, channel = 'room', meta: { task?: string; project?: string; once?: boolean; asker?: string; call?: boolean; signal?: AbortSignal; onExpired?: () => void; onFull?: () => void } = {}): Promise<'yes' | 'no' | 'always'> {
+  ask(kind: 'request' | 'tool', title: string, detail: string, peer?: string, channel = 'room', meta: { task?: string; once?: boolean; asker?: string; call?: boolean; signal?: AbortSignal; onExpired?: () => void; onFull?: () => void } = {}): Promise<'yes' | 'no' | 'always'> {
     // Only a secret offers "for this project": anywhere else it's a plain yes. `once` offers no Always: one that comes anyway is a yes.
     return this.pose(kind, title, detail, peer, channel, meta).then((answer) => (answer === 'project' || (meta.once && answer === 'always') ? 'yes' : answer));
   }
@@ -2173,7 +2173,7 @@ export class AgentHost {
   }
 
   /** One step's card. An external agent's yes counts only if its grant still stands. */
-  private async askTool(requester: string, title: string, detail: string, channel: string, meta: { once?: boolean; project?: string } = {}): Promise<'yes' | 'no' | 'always'> {
+  private async askTool(requester: string, title: string, detail: string, channel: string, meta: { once?: boolean } = {}): Promise<'yes' | 'no' | 'always'> {
     if (!isExternalRequester(requester)) return this.ask('tool', title, detail, requester, channel, meta);
     const answer = await this.ask('tool', title, detail, requester, channel, { ...meta, asker: this.nameOf(requester) });
     return this.trustIn(requester).level === 'blocked' ? 'no' : answer;
@@ -2217,7 +2217,7 @@ export class AgentHost {
     if (outside) {
       if (this.outsideGrants.allows(requester, outside)) return true;
       const folder = editFolderOf(outside);
-      const answer = await this.askTool(requester, outsideEditTitle(wants, outside, folder), outside, channel, { project: folderName(folder) });
+      const answer = await this.askTool(requester, outsideEditTitle(wants, outside, folder), outside, channel);
       if (answer === 'always') this.outsideGrants.grant(requester, folder);
       return answer !== 'no';
     }
