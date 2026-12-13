@@ -94,4 +94,6 @@ export interface ChatControl {
   answerQuestion(agentId: string, questionId: string, answers: Readonly<Record<string, string>>): boolean;
   /** Refuses (invalid_request) a model the runtime doesn't list. Runtime left out: your default agent's. `at`: the chat it's for, or the project a new one is for. */
   checkPick(pick: AgentPick, runtime?: string, at?: { readonly chatId?: string | undefined; readonly project?: string | undefined }): Promise<void>;
+  /** Refuses (invalid_request) an agent that is not installed or not signed in here, before anything is made. */
+  checkReady?(runtime: string): Promise<void>;
 }

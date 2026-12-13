@@ -234,6 +234,21 @@ describe('stopping an external agent', () => {
     await waitFor(() => f.status()?.status === 'error');
   });
 
+  it('what its owner did to agents is in the activity log, as a person\'s decision', async () => {
+    const { grant } = f.grant();
+    await f.started(grant.id);
+    f.service.stopAgent(grant.id);
+    f.service.setPaused(true);
+    f.service.setPaused(false);
+    f.service.revoke(grant.id);
+    expect(f.service.activity().map((r) => [r.tool, r.decidedBy, r.agentId])).toEqual([
+      ['revoked', 'person', grant.id],
+      ['unpaused', 'person', undefined],
+      ['paused', 'person', undefined],
+      ['stopped', 'person', grant.id],
+    ]);
+  });
+
   it('stop all reaches every agent', async () => {
     const one = f.grant().grant;
     f.grant();
@@ -274,11 +289,14 @@ describe('stopping an external agent', () => {
     expect(f.asks[0]).toEqual({ title: 'GrokBot wants to use beluga_chat_send', agent: 'GrokBot' });
   });
 
-  it('pause refuses every agent and keeps the grants; it survives a restart of the listener', async () => {
-    const { token } = f.grant();
+  it('pause refuses every agent, stops their runs and keeps the grants; it survives a restart of the listener', async () => {
+    const { token, grant } = f.grant();
     const c = await connect(token);
     await expect(c.callTool({ name: 'beluga_chat_read', arguments: {} })).resolves.toBeTruthy();
+    await f.started(grant.id);
     expect(f.service.setPaused(true).paused).toBe(true);
+    // The run it started does not work on while paused.
+    await waitFor(() => f.status()?.status === 'error');
     // 403 `paused`, not 401: an OAuth client must not start a new sign-in for a grant that stays.
     await expect(c.callTool({ name: 'beluga_chat_read', arguments: {} })).rejects.toMatchObject({ code: 403, message: expect.stringContaining('"error":"paused"') });
     expect(f.service.grants.list()).toHaveLength(1);
@@ -404,7 +422,8 @@ describe('tool-call cards, through the real launch wiring', () => {
     const b = await w.connect('Other');
     for (let i = 0; i < 3; i++) void a.chats(i);
     await waitFor(() => w.cards().length === 3);
-    expect(JSON.parse((await a.chats(3)).content[0]!.text).error).toBe('declined');
+    // No card was shown, so no person said no: the caller hears it and may try again later.
+    expect(JSON.parse((await a.chats(3)).content[0]!.text)).toMatchObject({ error: 'rate_limited', message: expect.stringContaining('Too many cards') });
     expect(w.cards()).toHaveLength(3);
     void b.list();
     await waitFor(() => w.cards().length === 4);

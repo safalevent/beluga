@@ -216,10 +216,10 @@ With no `runId`, `beluga_chat_wait` answers for the chat, so it stays `running` 
 beluga mcp agents
 ```
 
-**Settings › External agents** lists each agent with its level and when it was last seen, and **Activity** shows what it did and who decided. A chat that an agent drives shows a strip with its name and **Stop**, and each of its messages says who sent it. The phone can also list, stop and revoke agents.
+**Settings › External agents** lists each agent with its level and when it was last seen, and **Activity** shows what it did and who decided, and also when you stopped, paused or revoked it. A chat that an agent drives shows a strip with its name and **Stop**, and each of its messages says who sent it. The phone can also list, stop and revoke agents.
 
 - **Stop** ends what the agent has going. Its grant stays.
-- **Pause all agents** refuses every agent and keeps their grants. Each call then gets 403 (`paused`), so a client does not sign in again.
+- **Pause all agents** refuses every agent, stops what they had going (as **Stop all**), and keeps their grants. Each call then gets 403 (`paused`), so a client does not sign in again.
 
 The command line does the same:
 
@@ -376,7 +376,7 @@ A task in pending changes mode ([plastic.md](plastic.md#pending-changes-mode)) h
 
 ## When a call waits for you
 
-A call that needs your card waits at most 50 seconds. A client gives up sooner than a card ends (claude.ai after about 2 minutes, a card after 5), so Beluga then answers `waiting_for_owner`: nothing ran, and the client can tell its user. Your card stays open. When the client calls again with the same arguments, it gets your answer. One answer runs one call, and an answer that no call comes back for is dropped after 10 minutes. A tool never runs for a client that has left.
+A call that needs your card waits at most 50 seconds. A client gives up sooner than a card ends (claude.ai after about 2 minutes, a card after 5), so Beluga then answers `waiting_for_owner`: nothing ran, and the client can tell its user. Your card stays open. When the client calls again with the same arguments, it gets your answer. One answer runs one call, and an answer that no call comes back for is dropped after 10 minutes. A tool never runs for a client that has left. An agent has at most 3 cards waiting at once: a call past that shows no card and gets `rate_limited`, so it waits for your answers and calls again.
 
 ## Remove an agent
 

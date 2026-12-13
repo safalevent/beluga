@@ -587,7 +587,7 @@ describe('refusals with no agent behind them, in the raw audit file', () => {
 describe('a call that waits for the owner', () => {
   const WAIT = 30;
   const toolOut = (a: Answer): { error?: string; message?: string; ok?: boolean } => JSON.parse(toolText(a)) as never;
-  const setup = async (answers: Promise<'yes' | 'no' | 'always'>[], keep = 5000) => {
+  const setup = async (answers: Promise<'yes' | 'no' | 'always' | 'full'>[], keep = 5000) => {
     const ran = vi.fn(() => ({ ok: true }));
     const cards: string[] = [];
     const { service, port } = await started({
@@ -636,6 +636,16 @@ describe('a call that waits for the owner', () => {
     const { go, ran, cards } = await setup([Promise.resolve('yes'), held().promise]);
     expect(toolOut(await go())).toEqual({ ok: true });
     expect(toolOut(await go()).error).toBe('waiting_for_owner');
+    expect(cards).toHaveLength(2);
+    expect(ran).toHaveBeenCalledTimes(1);
+  });
+
+  it('too many cards waiting is no person\'s no: the call hears it, and the next one asks again', async () => {
+    const { go, ran, cards, service, grant } = await setup([Promise.resolve('full'), Promise.resolve('yes')]);
+    const out = toolOut(await go());
+    expect(out).toMatchObject({ error: 'rate_limited', message: expect.stringMatching(/Too many cards.*Wait for those answers/) });
+    expect(service.activity({ agent: grant.id })[0]).toMatchObject({ result: 'rate_limited', decidedBy: 'rule' });
+    expect(toolOut(await go())).toEqual({ ok: true });
     expect(cards).toHaveLength(2);
     expect(ran).toHaveBeenCalledTimes(1);
   });

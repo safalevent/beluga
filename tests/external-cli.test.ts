@@ -120,7 +120,9 @@ describe('beluga mcp, with Beluga running', () => {
       expect((await output('status')).text).toMatch(/^External agents: on, at .*\nPaused: every agent is refused/);
       expect((await output('unpause')).text).toBe('Agents may connect again.\n');
       expect(readExternalConfig().paused).toBe(false);
-      expect(await output('activity')).toEqual({ code: 0, text: 'No activity.\n' });
+      // Your pause and unpause are in it, as a person's decisions.
+      expect((await output('activity')).text).toMatch(/unpaused.*by person[\s\S]*paused.*by person/);
+      expect(await output('activity', '--agent', grant.id)).toEqual({ code: 0, text: 'No activity.\n' });
     } finally {
       delete process.env.BELUGA_EXTERNAL_PORT;
     }

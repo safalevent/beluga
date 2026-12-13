@@ -24,7 +24,7 @@ interface ModelValue {
 }
 
 /** The control port over a daemon's session. Each run goes as `ext:<grant id>`: its own grant and name. */
-export function sessionControl(session: Session, opts: { readonly runCap?: (agentId: string) => number; readonly modelsOf?: (runtime: string) => Promise<readonly ModelValue[] | undefined> } = {}): ChatControl {
+export function sessionControl(session: Session, opts: { readonly runCap?: (agentId: string) => number; readonly modelsOf?: (runtime: string) => Promise<readonly ModelValue[] | undefined>; readonly stateOf?: (runtime: string) => Promise<{ readonly state: string; readonly fix?: string } | undefined> } = {}): ChatControl {
   /** Which agent started each run, for the questions it may answer. */
   const runsBy = new Map<string, string>();
   /** Where each agent has worked since Beluga started: its first time in a project is worth telling you. */
@@ -32,11 +32,18 @@ export function sessionControl(session: Session, opts: { readonly runCap?: (agen
   const channelOf = (chatId: string): string => `${WS_PREFIX}${chatId}`;
   // Claude's models come from Claude Code (the state's); another runtime lists its own.
   const modelsOf = opts.modelsOf ?? (async (runtime: string) => (runtime === CLAUDE ? session.store.getState().models : (await runtimeStatuses()).find((r) => r.id === runtime)?.models));
+  const stateOf = opts.stateOf ?? (async (runtime: string) => (await runtimeStatuses()).find((r) => r.id === runtime));
   const checkPick = async (pick: AgentPick, runtime: string = session.agentRef.runtime, at: { readonly chatId?: string | undefined; readonly project?: string | undefined } = {}): Promise<void> => {
     if (!pick.model) return;
     const known = subscribedModels(session.store.getState(), at.chatId === undefined ? { project: at.project } : { channel: channelOf(at.chatId) }, runtime) ?? (await modelsOf(runtime)) ?? [];
     if (modelFits(pick.model, runtime, known)) return;
-    throw new ToolRefusal('invalid_request', `${runtime} has no model "${pick.model}". Use one of: ${known.slice(0, MODELS_SHOWN).map((m) => m.value).join(', ')} (beluga_capabilities lists them).`);
+    // The empty value is the default: leaving model out picks it.
+    throw new ToolRefusal('invalid_request', `${runtime} has no model "${pick.model}". Use one of: ${known.filter((m) => m.value).slice(0, MODELS_SHOWN).map((m) => m.value).join(', ')}, or leave model out for the default (beluga_capabilities lists them).`);
+  };
+  const checkReady = async (runtime: string): Promise<void> => {
+    if (runtime === CLAUDE) return;
+    const status = await stateOf(runtime);
+    if (status && status.state !== 'ready') throw new ToolRefusal('invalid_request', `${runtime} is ${status.state === 'missing' ? 'not installed' : 'not signed in'} on this computer${status.fix ? `: ${status.fix}` : ''}. Pick a ready agent: beluga_capabilities lists them (ready: true).`);
   };
   const applyPick = (chatId: string, pick: AgentPick): void => {
     const manager = session.workspaces?.manager;
@@ -96,6 +103,8 @@ export function sessionControl(session: Session, opts: { readonly runCap?: (agen
         session.toast(projectId === STANDALONE_CHATS ? `${by.name} started a chat` : `${by.name} is working in ${project?.name ?? 'a project'} for the first time`, 'info');
       }
       if (runtime && !session.runsAgent({ runtime, label: runtime })) throw new Error('That agent does not run on this computer.');
+      // Before anything is made: an agent that is not installed or signed in leaves no worktree or chat behind.
+      if (runtime && strategy !== 'existing_worktree') await checkReady(runtime);
       const agent = runtime ? { runtime, label: runtime } : undefined;
       const made = strategy === 'existing_worktree'
         ? undefined
@@ -103,7 +112,7 @@ export function sessionControl(session: Session, opts: { readonly runCap?: (agen
           ? await ctl.newChat(projectId, chatTitleFrom(message), undefined, { quiet: true })
           : await ctl.startWorktree(projectId, '', async () => 'worktree', { name: slugify(name ?? message), quiet: true, ...(baseRef ? { base: baseRef } : {}), ...(agent ? { agent } : {}), ...(pending !== undefined ? { pending } : {}) });
       const id = made?.id ?? (strategy === 'existing_worktree' ? chatId : undefined);
-      if (!id) throw new Error('Beluga could not start this chat.');
+      if (!id) throw baseRef ? new ToolRefusal('invalid_request', `Beluga could not start a worktree from "${baseRef}". Use a branch of this project, or leave baseRef out to start from its current branch.`) : new Error('Beluga could not start this chat.');
       if (made) {
         ctl.manager.setStartedBy(id, { id: by.id, name: by.name });
         if (agent && strategy === 'root') ctl.manager.setAgent(id, agent);
@@ -118,6 +127,7 @@ export function sessionControl(session: Session, opts: { readonly runCap?: (agen
     startedBy: (chatId) => session.workspaces?.manager.find(chatId)?.startedByAgent?.id,
     questions: (agentId) => open().filter((q) => runsBy.get(q.runId) === agentId),
     checkPick,
+    checkReady,
     answerQuestion: (agentId, questionId, answers) => {
       const question = open().find((q) => q.id === questionId && runsBy.get(q.runId) === agentId);
       if (!question) return false;

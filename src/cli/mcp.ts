@@ -97,7 +97,7 @@ export async function runMcp(args: readonly string[], out: (text: string) => voi
     case 'unpause': {
       flags(args[0], args.slice(1), {});
       const status = (await callDaemon('external.setPaused', args[0] === 'pause')) as ExternalStatus;
-      out(status.paused ? 'Paused: every agent is refused, and their grants stay. Undo it with beluga mcp unpause.\n' : 'Agents may connect again.\n');
+      out(status.paused ? 'Paused: every agent is refused and what they had going stopped. Their grants stay. Undo it with beluga mcp unpause.\n' : 'Agents may connect again.\n');
       return 0;
     }
     case 'activity':

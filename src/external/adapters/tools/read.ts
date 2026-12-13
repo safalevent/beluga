@@ -37,7 +37,7 @@ export function readTools(reads: ChatRead, opts: { readonly alsoTools?: readonly
     const project = reads.projects().find((p) => p.id === id || p.name === id);
     // Chats with no project: each one is checked on its own, as an agent has those it started.
     if (!project && id === STANDALONE_CHATS) return { target: `project:${STANDALONE_CHATS}`, inScope: true };
-    if (!project) return { denial: 'not_found', message: 'No such project.' };
+    if (!project) return { denial: 'not_found', message: 'No such project. beluga_project_list lists the ones this agent reaches.' };
     return { target: `project:${project.id}`, inScope: reachesProject(grant, project.id) };
   };
   const inScopeChats = (grant: Grant): readonly ChatRef[] => reads.chats().filter((c) => chatInScope(c, grant));

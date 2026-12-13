@@ -77,7 +77,7 @@ export function controlTools(reads: ChatRead, control: ChatControl, opts: { read
           return { target: STANDALONE_TARGET, inScope: true, detail: 'A new chat with no project, in a folder of its own.' };
         }
         const project = reads.projects().find((p) => p.id === args.project || p.name === args.project);
-        if (!project) return { denial: 'not_found', message: 'No such project.' };
+        if (!project) return { denial: 'not_found', message: 'No such project. beluga_project_list lists the ones this agent reaches.' };
         if (!reachesProject(grant, project.id)) return { target: `project:${project.id}`, inScope: false };
         if (args.workspaceStrategy !== 'existing_worktree') return { target: `project:${project.id}`, inScope: true };
         const chat = reads.chats().find((c) => c.id === args.chat && c.projectId === project.id);

@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { isSecretPath } from '../../../core/shares.js';
 import { NEEDS_GITHUB } from '../../../shared/copy-choice.js';
 import { MAIN_CHECKIN_MAX } from '../../../workspaces/plastic-tasks.js';
+import { ToolRefusal } from '../../domain/decide.js';
 import { reachesProject, type Grant } from '../../domain/grant.js';
 import type { ExternalTool } from '../../domain/tools.js';
 import type { AgentId } from '../../ports/chat-control.js';
@@ -94,7 +95,7 @@ export function plasticTools(reads: ChatRead, port: WorkspacePort): ExternalTool
     const project = wants === 'task' ? undefined : projectOf(ref);
     const found = project ? undefined : wants === 'project' ? undefined : port.worktree(String(ref));
     const projectId = project?.id ?? (found?.kind === 'worktree' ? found.projectId : undefined);
-    if (!projectId) return { denial: 'not_found', message: wants === 'project' ? 'No such project.' : wants === 'task' ? 'No such task.' : 'No such project or task.' };
+    if (!projectId) return { denial: 'not_found', message: wants === 'project' ? 'No such project. beluga_project_list lists the ones this agent reaches.' : wants === 'task' ? 'No such task.' : 'No such project or task.' };
     const target = project ? `project:${project.id}` : `chat:${found!.id}`;
     if (!reachesProject(grant, projectId)) return { target, inScope: false };
     const name = untrusted(reads.projects().find((p) => p.id === projectId)?.name ?? 'this project', NAME_MAX).text;
@@ -176,7 +177,11 @@ export function plasticTools(reads: ChatRead, port: WorkspacePort): ExternalTool
         const folder = at.target.startsWith('project:') ? `${at.name}’s main folder` : `task ${at.name}`;
         return { ...at, askProject: true, wants: `check in ${paths.length === 1 ? 'a file' : `${paths.length} paths`} in ${folder}, to the Plastic server`, detail: paths.map((p) => untrusted(p, 500).text).join('\n') };
       },
-      run: (args) => plastic().checkin(idOf(args.where), (args.paths as string[] | undefined) ?? carded.get(args) ?? [], args.comment as string | undefined),
+      run: async (args) => {
+        const done = await plastic().checkin(idOf(args.where), (args.paths as string[] | undefined) ?? carded.get(args) ?? [], args.comment as string | undefined);
+        if (!done.checkedIn.length) throw new ToolRefusal('not_found', 'None of those paths is pending there, so nothing was checked in. plastic_status lists what is pending.');
+        return done;
+      },
     },
     {
       name: 'plastic_land',
@@ -188,11 +193,15 @@ export function plasticTools(reads: ChatRead, port: WorkspacePort): ExternalTool
         if (busyAt(reads, args.task)) return { ...at, settled: { landed: false, ...BUSY } };
         return { ...at, askProject: true, wants: `check in everything pending in task ${at.name} and merge it on the Plastic server`, detail: `Task ${at.name} in ${at.project!.name}. Everything pending in its folder is checked in, then its branch merges into the branch it began from.` };
       },
-      run: (args) => (busyAt(reads, args.task) ? { landed: false, ...BUSY } : plastic().land(String(args.task))),
+      run: async (args) => {
+        if (busyAt(reads, args.task)) return { landed: false, ...BUSY };
+        const done = (await plastic().land(String(args.task))) as { readonly reason?: string };
+        return done.reason === 'conflict' ? { ...done, next: 'Nothing was merged. merge_worktree with handleConflicts: true has the task\'s agent resolve the conflict, and the merge follows.' } : done;
+      },
     },
     {
       name: 'plastic_update_main',
-      description: 'Update a Plastic project’s main folder to the newest changeset of its branch, with your pending changes left in place. The result says updated, or why not: a file you changed also changed on the server (its name is in the message), so check it in or undo it first.',
+      description: 'Update a Plastic project’s main folder to the newest changeset of its branch, with your pending changes left in place. The result says updated, upToDate when there was nothing to bring, or why not: a file you changed also changed on the server (its name is in the message), so check it in or undo it first.',
       inputSchema: { project },
       resolve: (args, grant) => place(args.project, grant, 'project', 'git_update_main'),
       run: (args) => plastic().updateMain(idOf(args.project)),

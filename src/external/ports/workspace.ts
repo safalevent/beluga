@@ -36,7 +36,8 @@ export interface WorkspacePort extends Pick<FamilyReads, 'family'> {
   worktree(ref: string): WorktreeRef | undefined;
   /** A task an agent can see, by its key. */
   /** runtime: the agent the task names to work it, when it names one. */
-  task(key: string): { readonly key: string; readonly projectId: string; readonly runtime?: string } | undefined;
+  /** workingIn: the chat of the live worktree already on it, where its work goes on. */
+  task(key: string): { readonly key: string; readonly projectId: string; readonly runtime?: string; readonly workingIn?: string } | undefined;
   /**
    * Makes the task's worktree, marked as this agent's. `checkinPaths`: main-folder paths of a Plastic
    * project checked in first (only those), so the task's branch starts from them. → its chat, what its

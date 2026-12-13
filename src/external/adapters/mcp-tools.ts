@@ -46,7 +46,8 @@ export interface ExternalToolDef {
   handsOver?(args: Record<string, unknown>): ExternalToolDef | undefined;
 }
 
-export type AskAnswer = 'yes' | 'no' | 'always';
+/** full: no card was shown, because too many wait already. */
+export type AskAnswer = 'yes' | 'no' | 'always' | 'full';
 
 /** Who a card is for: the agent, and the chat it holds up when the call names one. */
 export interface CardFor {
@@ -186,6 +187,7 @@ async function gatedCall(def: ExternalToolDef, args: Record<string, unknown>, gr
     if (answer === 'waiting') return refuse(target, 'waiting_for_owner', WAITING, 'rule', decision.outcome);
     // No person's no: it doesn't count toward a suspension.
     if (answer === 'replaced') return refuse(target, 'invalid_request', 'A newer call took the place of this card. Nothing ran.', 'rule', decision.outcome);
+    if (answer === 'full') return refuse(target, 'rate_limited', 'Too many cards from this agent wait for its owner already, so no card was shown and nothing ran. Wait for those answers, then call again.', 'rule', decision.outcome);
     decidedBy = 'person';
     // A revoke closes its open cards: that no is the grant's end, not a person's word.
     if (answer === 'no' && !deps.live(grant.id)) return refuse(target, 'grant_gone', "This agent's grant has ended.", 'person', decision.outcome);
@@ -227,6 +229,8 @@ async function cardAnswer(key: string, slot: string, ask: (signal: AbortSignal) 
   if (answer === 'waiting' || held.taken) return 'waiting';
   held.taken = true;
   if (deps.cards.get(key) === held) deps.cards.delete(key);
+  // Nothing was asked: the next call asks again, not this answer.
+  if (answer === 'full') held.drop();
   return answer;
 }
 

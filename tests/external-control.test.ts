@@ -579,6 +579,25 @@ describe('approvals stay a person\'s', () => {
     expect(setModel).not.toHaveBeenCalled();
   });
 
+  it('an agent that is not ready, or a base that is no branch, leaves nothing made and says what to use', async () => {
+    const startWorktree = vi.fn(async () => undefined);
+    const session = {
+      store: new Store(initialState('room', 'ask')),
+      toast: () => undefined,
+      host: { runExternal: () => 'started', runningIn: () => false, externalLevel: () => 'full' },
+      workspaces: { ensureLoaded: () => undefined, agentIn: () => undefined, refresh: async () => undefined, startWorktree, manager: { setStartedBy: () => undefined } },
+      sendChat: () => undefined,
+      runsAgent: () => true, agentRef: { runtime: 'claude', label: 'Claude' },
+    } as unknown as Session;
+    const port = sessionControl(session, { modelsOf: async () => [{ value: '' }, { value: 'opus' }], stateOf: async (r) => (r === 'codex' ? { state: 'missing', fix: 'Install Codex.' } : { state: 'ready' }) });
+    const by = { id: 'g', name: 'GrokBot' };
+    await expect(port.launch({ by, projectId: 'p', message: 'm', strategy: 'worktree', runtime: 'codex' })).rejects.toMatchObject({ denial: 'invalid_request', message: expect.stringMatching(/codex is not installed.*Install Codex.*ready: true/) });
+    expect(startWorktree).not.toHaveBeenCalled();
+    await expect(port.launch({ by, projectId: 'p', message: 'm', strategy: 'worktree', baseRef: 'nope' })).rejects.toMatchObject({ denial: 'invalid_request', message: expect.stringContaining('leave baseRef out') });
+    // The default model is no value to type.
+    await expect(port.checkPick({ model: 'x' })).rejects.toMatchObject({ message: expect.stringMatching(/Use one of: opus, or leave model out/) });
+  });
+
   it('a pick for a chat that exists goes on it only once the run is taken', async () => {
     const setModel = vi.fn();
     const setEffort = vi.fn();

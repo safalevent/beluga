@@ -185,7 +185,7 @@ async function setup() {
   };
   /** A teammate checked in on /main: the main folder is behind it now. */
   const teammate = (): number => add('/main', 'Teammate');
-  return { root, mgr, project, tasks, wrote, turnEnded, teammate, pending, board, work, call, cards, calls, worked, method, working };
+  return { root, mgr, project, tasks, wrote, turnEnded, teammate, pending, board, work, call, cards, calls, worked, method, working, port };
 }
 
 /** The tools the doc lists for a Plastic project: the first cell of each row of its table. */
@@ -252,12 +252,18 @@ describe('an external agent on a Plastic project', () => {
     expect(t.cards).toEqual([]);
     expect(t.calls.filter((c) => c.args[0] === 'checkin')).toHaveLength(checkins);
     t.working.clear();
+    // A conflict says what to call next.
+    const land = t.port.plastic.land;
+    (t.port.plastic as { land: unknown }).land = async () => ({ landed: false, reason: 'conflict', files: ['Run.cs'] });
+    expect(await t.call('plastic_land', { task: second })).toMatchObject({ landed: false, reason: 'conflict', next: expect.stringContaining('handleConflicts') });
+    (t.port.plastic as { land: unknown }).land = land;
+    t.cards.length = 0;
     expect(await t.call('plastic_land', { task: second })).toMatchObject({ landed: true, changesets: 1, into: '/main' });
     expect(t.cards).toEqual([{ title: expect.stringContaining('check in everything pending'), detail: expect.stringContaining('run-faster') }]);
 
     // The main folder: where it is, and an update that has nothing to bring now.
     expect(await t.call('plastic_status', { where: 'game' })).toMatchObject({ project: 'game', mainFolder: { branch: '/main', behind: false }, tasksStartFrom: '/main', pendingCount: 0 });
-    expect(await t.call('plastic_update_main', { project: 'game' })).toEqual({ updated: false, branch: '/main' });
+    expect(await t.call('plastic_update_main', { project: 'game' })).toMatchObject({ updated: false, upToDate: true, branch: '/main', message: expect.stringContaining('newest') });
     expect(await t.call('archive_worktree', { worktree: second })).toEqual({ archived: true });
     expect(await t.call('restore_worktree', { worktree: second })).toEqual({ restored: true });
 
@@ -337,7 +343,8 @@ describe('an external agent on a Plastic project', () => {
     t.wrote(task, 'Jump.cs');
     for (const level of ['ask', 'trusted', 'full'] as const) {
       t.cards.length = 0;
-      await t.call('plastic_checkin', { where: task, paths: ['Missing.cs'] }, level);
+      // A path that is not pending: nothing goes in, and the refusal says where to look.
+      expect(await t.call('plastic_checkin', { where: task, paths: ['Missing.cs'] }, level)).toMatchObject({ error: 'not_found', message: expect.stringContaining('plastic_status') });
       expect(t.cards, level).toHaveLength(1);
     }
     expect(await t.call('plastic_checkin', { where: task, paths: ['.env'] })).toMatchObject({ error: 'capability_denied' });
