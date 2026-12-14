@@ -1152,7 +1152,12 @@ export async function followBranch(cm: CmRunner, root: string, into?: string): P
         (await cm(root, ['diff', `cs:${head.changeset ?? 0}`, `cs:${newest}`, '--format={path}'])).split(/\r?\n/).map((l) => l.trim().replace(/^"|"$/g, '').replace(/\\/g, '/').replace(/^\//, '')).filter(Boolean),
       );
       const both = mine.filter((f) => incoming.has(f.path));
-      if (both.length) return { kind: 'skipped', clash: true, branch: head.branch, message: `Plastic has newer versions of ${both.length === 1 ? 'a file' : `${both.length} files`} you changed here (${both.slice(0, 3).map((f) => f.path).join(', ')}${both.length > 3 ? '…' : ''}). Check in or undo ${both.length === 1 ? 'it' : 'them'} in Plastic, or let your agent handle it` };
+      if (both.length) {
+        // B2-146: overlaps that merge as text with no shared lines go through by themselves.
+        const merged = await mergeLocal(cm, root, { rep: head.rep, from: head.changeset, to: newest }, both);
+        if (!merged.ok) return { kind: 'skipped', clash: true, branch: head.branch, message: `Plastic has newer versions of ${merged.files.length === 1 ? 'a file' : `${merged.files.length} files`} you changed here (${merged.files.slice(0, 3).join(', ')}${merged.files.length > 3 ? '…' : ''}), and ${merged.files.length === 1 ? 'it doesn’t' : 'they don’t'} merge by themselves. Check in or undo ${merged.files.length === 1 ? 'it' : 'them'} in Plastic, or let your agent handle it` };
+        return updateAround(cm, root, head.branch, merged.files);
+      }
     }
     const out = await cm(root, ['update'], undefined, { stopOn: NOT_MERGED, timeoutMs: MERGE_MS });
     if (NOT_MERGED.test(out)) {
@@ -1163,6 +1168,66 @@ export async function followBranch(cm: CmRunner, root: string, into?: string): P
   } catch (err) {
     return { kind: 'failed', message: `Couldn’t update from Plastic: ${lastLine(errText(err))}` };
   }
+}
+
+interface MergedHere {
+  readonly rel: string;
+  readonly file: string;
+  /** The file as you left it, byte for byte. */
+  readonly ours: Buffer;
+  readonly text: string;
+}
+
+/**
+ * Your changed files that the server changed too, merged in memory against the changeset the main
+ * folder is on: each must be a modified text file whose changes and the server's touch different
+ * lines. Nothing on disk changes here. → the merged texts, or the files that don't merge that way.
+ */
+async function mergeLocal(cm: CmRunner, root: string, at: { readonly rep?: string; readonly from?: number; readonly to: number }, files: readonly PendingFile[]): Promise<{ readonly ok: true; readonly files: readonly MergedHere[] } | { readonly ok: false; readonly files: readonly string[] }> {
+  const { rep, from } = at;
+  if (!rep || from === undefined) return { ok: false, files: files.map((f) => f.path) };
+  const cant: string[] = [];
+  const done: MergedHere[] = [];
+  const read = await mapLimit(files, AT_ONCE, async (f) => (f.state === 'modified' ? { f, base: await catAt(cm, root, rep, f.path, from), theirs: await catAt(cm, root, rep, f.path, at.to) } : { f }));
+  for (const { f, base, theirs } of read) {
+    const file = path.join(root, f.path);
+    const bytes = existsSync(file) ? readFileSync(file) : undefined;
+    const ours = bytes?.toString('utf8');
+    if (base === undefined || theirs === undefined || ours === undefined || !Buffer.from(ours, 'utf8').equals(bytes!) || [base, ours, theirs].some((s) => isBinary(s) || s.includes('�'))) {
+      cant.push(f.path);
+      continue;
+    }
+    const merged = mergeThree(base, ours, theirs, { ours: 'yours', theirs: 'Plastic' });
+    if (merged.conflicts) cant.push(f.path);
+    else done.push({ rel: f.path, file, ours: bytes!, text: merged.text });
+  }
+  return cant.length ? { ok: false, files: cant } : { ok: true, files: done };
+}
+
+/**
+ * `cm update` past your own changes to files the server changed too: a copy of each set aside, the
+ * file undone, the update, then the merged text written in its place. If anything fails on the way,
+ * each file gets your version back (the copy stays, and the message names it).
+ */
+async function updateAround(cm: CmRunner, root: string, branch: string, merged: readonly MergedHere[]): Promise<MainFolderUpdate & { readonly branch?: string }> {
+  const keep = path.join(os.tmpdir(), `beluga-main-update-${process.pid}-${Date.now()}`);
+  for (const m of merged) {
+    mkdirSync(path.dirname(path.join(keep, m.rel)), { recursive: true });
+    writeFileSync(path.join(keep, m.rel), m.ours);
+  }
+  const names = `${merged.slice(0, 3).map((m) => m.rel).join(', ')}${merged.length > 3 ? '…' : ''}`;
+  try {
+    const list = cmPaths(merged.map((m) => m.file));
+    await cm(root, ['undo', ...list.args], list.input);
+    const out = await cm(root, ['update'], undefined, { stopOn: NOT_MERGED, timeoutMs: MERGE_MS });
+    if (NOT_MERGED.test(out)) throw new Error(lastLine(out));
+  } catch (err) {
+    for (const m of merged) writeFileSync(m.file, m.ours);
+    return { kind: 'failed', branch, message: `Couldn’t update from Plastic around your changes to ${names}: ${lastLine(errText(err))}. Your changes are back as they were (a copy is in ${keep})` };
+  }
+  for (const m of merged) writeFileSync(m.file, m.text);
+  rmSync(keep, { recursive: true, force: true });
+  return { kind: 'updated', branch, message: `The main folder now has the latest ${branch}, with your changes to ${names} merged in` };
 }
 
 /** A code review on the task's branch: every later check-in on it is in the review by itself. → its number. */

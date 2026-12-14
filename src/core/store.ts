@@ -661,6 +661,15 @@ export interface MyShare {
  * Everything Beluga knows that isn't about a screen: the room, people, projects, conversations,
  * approvals… The core (the daemon) owns it and every client sees the same.
  */
+/** Why a Plastic main folder didn't take a merged task's work by itself (B2-146). */
+export interface MainStuck {
+  readonly project: string;
+  /** The task whose merge it was. */
+  readonly task: string;
+  readonly why: string;
+  readonly at: number;
+}
+
 export interface DomainState extends CollabState, WorkState, NetworkSlice, EarningsSlice, RevenueCatSlice, SupportSlice, TelemetrySlice, ClaudeCodeSlice, GatewaySlice, BoardSlice, SentinelSlice, PlansSlice, DialoguesSlice, CompanionSlice, FriendShareSlice, TeamSlice {
   readonly room: string;
   readonly projects: readonly Project[];
@@ -673,6 +682,8 @@ export interface DomainState extends CollabState, WorkState, NetworkSlice, Earni
   readonly hiddenProjects: readonly string[];
   /** Needs-you items you dismissed without answering, by id (core/dismissed-needs.ts). */
   readonly dismissedNeeds: readonly string[];
+  /** A Plastic main folder that couldn't take a merged task's work by itself (B2-146), by project id: a NeedsYou item until it updates. */
+  readonly mainStuck: Readonly<Record<string, MainStuck>>;
   /** Files with merge conflicts from the last merge attempt, per workspace. */
   readonly conflicts: Readonly<Record<string, readonly string[]>>;
   readonly review?: ReviewDomain;
@@ -849,6 +860,7 @@ export type Action =
   | { type: 'assistant_chats'; assistant: AssistantChats }
   /** The needs-you items you dismissed (all of them: on start, and after a Dismiss). */
   | { type: 'needs_dismissed'; ids: readonly string[] }
+  | { type: 'main_stuck'; projectId: string; stuck?: MainStuck }
   /** One chat's category record changed (none: removed). `read`: the conversations whose unread count clears too (you settled it). */
   | { type: 'triage_set'; channel: string; record?: ChatTriage; read?: readonly string[] }
   | CollabAction
@@ -958,6 +970,7 @@ export function initialState(room: string, policy: Policy = 'ask', prefs: Partia
     projectOrder: [],
     hiddenProjects: [],
     dismissedNeeds: [],
+    mainStuck: {},
     conflicts: {},
     unread: {},
     seenShares: [],
@@ -1525,6 +1538,11 @@ export function reduceDomain(state: DomainState, action: Action): DomainState {
       return { ...state, assistant: action.assistant };
     case 'needs_dismissed':
       return { ...state, dismissedNeeds: action.ids };
+    case 'main_stuck': {
+      if (!action.stuck && !state.mainStuck[action.projectId]) return state;
+      const { [action.projectId]: _gone, ...rest } = state.mainStuck;
+      return { ...state, mainStuck: action.stuck ? { ...rest, [action.projectId]: action.stuck } : rest };
+    }
     case 'triage_set':
       return reduceTriage(state, action);
     case 'btw': {
