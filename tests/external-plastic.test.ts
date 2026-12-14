@@ -362,6 +362,38 @@ describe('an external agent on a Plastic project', () => {
     t.work.stop();
   });
 
+  it.each([{}, { force: true, handleConflicts: true }])('merge_worktree %j: what is pending as a task’s folder is made is not its work, not counted nor checked in (B2-145)', async (how) => {
+    const t = await setup();
+    // Any new task folder lists Generated.cs as pending from the start (an import a tool runs, say).
+    const get = t.pending.get.bind(t.pending);
+    t.pending.get = (dir: string) => {
+      if (dir === t.root || t.pending.has(dir)) return get(dir);
+      writeFileSync(path.join(dir, 'Generated.cs'), 'made\n');
+      t.pending.set(dir, ['Generated.cs']);
+      return ['Generated.cs'];
+    };
+    const id = (await t.call('start_worktree', { project: 'game', message: 'Jump', name: 'jump' })).chatId as string;
+    expect(t.mgr.find(id)!.status).toMatchObject({ changed: 0 });
+    expect(await t.call('plastic_status', { where: id })).toMatchObject({ pendingCount: 0, cameAlong: ['Generated.cs'] });
+
+    t.wrote(id, 'Jump.cs');
+    await t.call('plastic_checkin', { where: id, paths: ['Jump.cs'], comment: 'Jump' });
+    expect(await t.call('merge_worktree', { worktree: id, ...how })).toMatchObject({ merged: true });
+    expect(t.pending.get(t.mgr.find(id)!.path)).toEqual(['Generated.cs']);
+
+    // Once the task changes it, it is the task's own work and counts.
+    writeFileSync(path.join(t.mgr.find(id)!.path, 'Generated.cs'), 'changed by the task\n');
+    expect(await t.call('plastic_status', { where: id })).toMatchObject({ pendingCount: 1, pending: [{ path: 'Generated.cs' }] });
+    // So it goes into the merge: a forced merge checks it in, a plain one waits until it is checked in.
+    if (!how.force) {
+      expect(await t.call('merge_worktree', { worktree: id })).toMatchObject({ error: 'invalid_request' });
+      await t.call('plastic_checkin', { where: id, paths: ['Generated.cs'], comment: 'Generated' });
+    }
+    expect(await t.call('merge_worktree', { worktree: id, ...how })).toMatchObject({ merged: true });
+    expect(t.pending.get(t.mgr.find(id)!.path)).toEqual([]);
+    t.work.stop();
+  });
+
   it('a tool named for git is refused there with the tool to use, and a Plastic tool is refused on a git project', async () => {
     const t = await setup();
     const task = (await t.call('start_worktree', { project: 'game', message: 'Jump', name: 'jump' })).chatId as string;

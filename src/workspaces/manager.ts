@@ -2,7 +2,7 @@ import { shortBranch } from '../shared/branch-label.js';
 import { cnbRepoOf } from './cnb.js';
 import { azureRepoOf } from './azure.js';
 import { type LandResult, changedFiles, landOnto } from './land.js';
-import { type CarriedFile, carriable, carriedLeft, checkCarrySize, fingerprint, splitCarried } from './carried.js';
+import { type Carried, type CarriedFile, carriable, carriedLeft, checkCarrySize, fingerprint, splitCarried } from './carried.js';
 import { type MergePreview, mergePreview } from './merge-preview.js';
 import { createHash, randomUUID } from 'node:crypto';
 import { onPlastic } from '../core/branch-state.js';
@@ -2774,7 +2774,9 @@ export class WorkspaceManager {
     if (source.archived || !existsSync(source.path)) throw new WorkspaceError(`${source.name} is archived or its folder is gone: its local changes can’t be read`);
     const from = source.kind === 'main' ? 'the main folder' : source.name;
     const keep = (target: string, files: readonly CarriedFile[]): readonly CarriedFile[] => {
-      if (files.length) this.patchRecord(target, { carried: { from, files } });
+      // What was pending as the folder was made (initialPending) stays on the list beside them.
+      const had = (this.find(target)?.carried?.files ?? []).filter((f) => !files.some((n) => n.path === f.path));
+      if (files.length) this.patchRecord(target, { carried: { from, files: [...had, ...files] } });
       return files;
     };
     const prints = (dir: string, paths: readonly string[]): CarriedFile[] => paths.map((p) => ({ path: p, hash: fingerprint(dir, p) }));
@@ -3135,12 +3137,25 @@ export class WorkspaceManager {
       throw new WorkspaceError(err instanceof Error ? err.message : String(err));
     });
     if (made.notInstant) console.warn(`[plastic] instant copy of ${project.name} not made (${made.notInstant}): making a ${codeOnly ? 'code-only' : 'full'} workspace`);
+    // Read before any agent works there, so none of its edits can be taken for them.
+    const [env, initial] = await Promise.all([this.copyPlasticEnv(project.root, id, dir), noBranch ? undefined : this.initialPending(dir)]);
     const ws = this.recordPlasticTask(project, { id, name: s, dir, workspace, codeOnly: codeOnly && !made.instant, made, ...(noBranch ? { noBranch: true } : {}) }, {
-      ...(made.instant ? { copy: 'instant' as const } : {}), ...(await this.copyPlasticEnv(project.root, id, dir)), ...agentFields(opts.agent), ...(opts.thread ? { thread: opts.thread } : {}), ...(opts.landOnBase && !noBranch ? { landOnBase: true } : {}) });
+      ...(made.instant ? { copy: 'instant' as const } : {}), ...env, ...(initial ? { carried: initial } : {}), ...agentFields(opts.agent), ...(opts.thread ? { thread: opts.thread } : {}), ...(opts.landOnBase && !noBranch ? { landOnBase: true } : {}) });
     if (!noBranch) return ws;
     const came = await this.bringMainPending(ws, main, { branch: made.branch, changeset: made.baseCs });
     if (came) this.patchRecord(id, { plasticTask: { ...ws.plasticTask!, pendingMode: { laid: {}, came } } });
     return this.find(id) ?? ws;
+  }
+
+  /**
+   * What is already pending in a new task's folder (B2-145), kept as files that came along: not the
+   * task's work, so its pending count, Merge and check-ins leave them out while they stay as they were.
+   * Undefined when there are none, or cm can't say (the task then counts everything, as before).
+   */
+  private async initialPending(dir: string): Promise<Carried | undefined> {
+    const files = await pendingFiles(this.cm, dir).catch(() => []);
+    const paths = [...new Set(files.flatMap((f) => [f.path, ...(f.from ? [f.from] : [])]))].filter((p) => p !== CLOAK && p.split('/')[0] !== '.beluga');
+    return paths.length ? { from: 'the folder as it was made', files: paths.map((p) => ({ path: p, hash: fingerprint(dir, p) })) } : undefined;
   }
 
   /**
