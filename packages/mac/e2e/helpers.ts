@@ -68,7 +68,7 @@ export async function optionLabels(button: Locator): Promise<string[]> {
 
 /** Plans: the sidebar's Work row (Tasks, Issues, Actions and Plans, BLG-197), then its Plans tab. */
 export async function openPlans(page: Page): Promise<void> {
-  await page.getByRole('navigation', { name: 'Sidebar' }).getByRole('button', { name: /^Work/ }).first().click();
+  await page.getByRole('navigation', { name: 'Sidebar' }).getByRole('button', { name: /^Work\b/ }).first().click();
   await page.getByRole('tablist', { name: 'Work' }).getByRole('tab', { name: /^Plans/ }).click();
 }
 
@@ -82,7 +82,7 @@ export async function openSharedWorkspace(page: Page, project: string, friend: s
 
 /** Tasks: the sidebar's Work row, then its Tasks tab. */
 export async function openTasks(page: Page): Promise<void> {
-  await page.getByRole('navigation', { name: 'Sidebar' }).getByRole('button', { name: /^Work/ }).first().click();
+  await page.getByRole('navigation', { name: 'Sidebar' }).getByRole('button', { name: /^Work\b/ }).first().click();
   await page.getByRole('tablist', { name: 'Work' }).getByRole('tab', { name: /^Tasks/ }).click();
 }
 

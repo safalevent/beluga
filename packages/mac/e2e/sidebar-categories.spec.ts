@@ -15,7 +15,7 @@ const unfold = async (page: Page, title: string): Promise<void> => {
 };
 
 async function setCategories(page: Page, on: boolean): Promise<void> {
-  await page.keyboard.press('Meta+,');
+  await page.keyboard.press('ControlOrMeta+,');
   await page.getByRole('button', { name: 'Appearance' }).click();
   const toggle = page.getByRole('switch', { name: 'Sidebar categories' });
   if ((await toggle.getAttribute('aria-checked')) !== String(on)) await toggle.click();

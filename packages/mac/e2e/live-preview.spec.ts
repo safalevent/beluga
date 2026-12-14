@@ -20,7 +20,7 @@ async function openHero(page: Page): Promise<void> {
 
 /** Settings › Experimental › Live previews on (found through Settings' search). */
 async function turnOn(page: Page): Promise<void> {
-  await page.keyboard.press('Meta+,');
+  await page.keyboard.press('ControlOrMeta+,');
   const settings = page.getByRole('dialog', { name: 'Settings' });
   await settings.getByRole('combobox', { name: 'Search settings' }).fill('live previews');
   await page.keyboard.press('Enter');

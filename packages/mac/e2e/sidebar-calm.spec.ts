@@ -12,7 +12,7 @@ test.beforeEach(async ({ page }) => {
 test('Your Mac is pinned at the top, and Overview, Work, Sentinel and Files are a bar in the bottom card', async ({ page }) => {
   // Running plans keep a row under Your Mac (KLD-18, BLG-197); the places have none.
   const top = sidebar(page).locator('section').first();
-  await expect(top.getByRole('button').first()).toHaveAccessibleName(/^Your Mac/);
+  await expect(top.getByRole('button').first()).toHaveAccessibleName(/^Your (Mac|Windows|Linux)/);
   for (const gone of ['Overview', 'Work', 'Sentinel', 'Files', 'Search', 'Usage', 'Terminal']) await expect(top.getByRole('button', { name: gone, exact: true })).toHaveCount(0);
   const places = sidebar(page).getByRole('group', { name: 'Places' });
   await expect(places.getByRole('button')).toHaveCount(4);
