@@ -13,7 +13,7 @@ import { CHATS_PROJECT } from '../../workspaces/manager.js';
 import type { Project, Workspace } from '../../workspaces/types.js';
 import { type Action, type Store, isRunning } from '../store.js';
 import { ThreadDelivery, type ParentPlace } from './delivery.js';
-import { type ThreadLive, type ThreadNode, capSummary, deriveThreadState, isDescendant, isReportable, stopOrder, subtree, threadEndOf, threadLimitProblem, threadMessagePrompt, threadTaskPrompt } from './model.js';
+import { type ThreadLive, type ThreadNode, capSummary, deriveThreadState, isDescendant, isReportable, stopOrder, subtree, threadAsks, threadEndOf, threadLimitProblem, threadMessagePrompt, threadTaskPrompt } from './model.js';
 
 /**
  * Child threads: what the thread tools do, with limits, scope and harness choice enforced here.
@@ -36,7 +36,7 @@ export interface ThreadServiceDeps {
   readonly find: (id: string) => Workspace | undefined;
   readonly setThread: (id: string, thread: ThreadRecord) => void;
   readonly newWorktree: (projectId: string, name: string, opts: { readonly base?: string; readonly agent?: AgentRef; readonly thread: ThreadRecord }) => Promise<Workspace | undefined>;
-  readonly newChat: (projectId: string, title: string, opts: { readonly dir?: string; readonly thread: ThreadRecord }) => Promise<Workspace | undefined>;
+  readonly newChat: (projectId: string, title: string, opts: { readonly dir?: string; readonly thread: ThreadRecord; readonly titleFrom?: string }) => Promise<Workspace | undefined>;
   readonly setAgent: (id: string, agent: AgentRef) => void;
   /** The subscription picked in the parent chat, for the thread too (a fork keeps its source's the same way). */
   readonly followPick: (id: string, parent: string) => void;
@@ -206,11 +206,12 @@ export class ThreadService {
       ...(input.key ? { key: input.key } : {}),
       ...(where.kind === 'read' ? { readOnly: true as const } : {}),
     };
-    const title = input.title?.trim() || input.task.replace(/\s+/g, ' ').trim().slice(0, 60);
+    const given = input.title?.trim();
+    const title = given || input.task.replace(/\s+/g, ' ').trim().slice(0, 60);
     this.reserved.set(from.root, (this.reserved.get(from.root) ?? 0) + 1);
     let child: Workspace | undefined;
     try {
-      child = where.kind === 'read' ? await this.deps.newChat(where.projectId, title, { ...(where.dir ? { dir: where.dir } : {}), thread }) : await this.deps.newWorktree(where.projectId, title, { ...(input.base ? { base: input.base } : {}), ...(agent ? { agent } : {}), thread });
+      child = where.kind === 'read' ? await this.deps.newChat(where.projectId, title, { ...(where.dir ? { dir: where.dir } : {}), ...(given ? {} : { titleFrom: input.task }), thread }) : await this.deps.newWorktree(where.projectId, title, { ...(input.base ? { base: input.base } : {}), ...(agent ? { agent } : {}), thread });
     } finally {
       this.reserved.set(from.root, (this.reserved.get(from.root) ?? 1) - 1);
     }
@@ -327,12 +328,15 @@ export class ThreadService {
   private view(n: ThreadNode, withAnswer: boolean, live: ThreadLive | undefined = this.liveMap().get(n.channel)): Record<string, unknown> {
     const ws = this.deps.find(n.id);
     const answer = withAnswer && n.thread.outcome ? capSummary(n.thread.outcome.summary) : undefined;
+    const state = deriveThreadState(n.thread, live);
+    const asks = state === 'needs_you' ? threadAsks(this.deps.store.getState(), n.channel) : [];
     return {
       id: n.id,
       title: ws?.name ?? n.id,
       parent: n.thread.parent,
       depth: n.thread.depth,
-      state: deriveThreadState(n.thread, live),
+      state,
+      ...(asks.length ? { asks } : {}),
       agent: ws?.agent?.runtime ?? 'default',
       ...(ws?.model ? { model: ws.model } : {}),
       task: n.thread.task.slice(0, 400),

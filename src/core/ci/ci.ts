@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import type { Store } from '../store.js';
 import type { GitHubRepo } from '../../workspaces/github.js';
 import { ghWords } from '../issues/issues.js';
+import { type DeployList, type Typical, deployLive, deployOf, typicalDuration, withEstimate } from './deploy.js';
 import type { CiSource } from './gh.js';
 import { type GhRunFull, type GhWorkflow, type RunsList, type RunsQuery, isLive } from './model.js';
 
@@ -19,6 +20,8 @@ export const LIVE_TTL_MS = 3_000;
 export const IDLE_TTL_MS = 30_000;
 /** A finished run doesn't change (a re-run forgets it). */
 export const DONE_TTL_MS = 10 * 60_000;
+/** A workflow's usual time is worked out again after this long (or once one of its deploys ends). */
+export const TYPICAL_TTL_MS = 6 * 60 * 60_000;
 /** Workflow files (on disk they're read again each time). */
 export const WORKFLOWS_TTL_MS = 60_000;
 /** The longest workflow file Beluga reads. */
@@ -40,6 +43,9 @@ export class GitHubCi {
   private readonly runs = new Map<string, { readonly at: number; readonly run: GhRunFull }>();
   /** A file at a commit never changes. */
   private readonly files = new Map<string, string | undefined>();
+  private readonly deploys = new Map<string, { readonly at: number; readonly list: DeployList }>();
+  /** Each workflow's usual time on a branch (by project, path and branch): worked out once, kept TYPICAL_TTL_MS. */
+  private readonly typicals = new Map<string, { readonly at: number; readonly typical?: Typical }>();
   private readonly flows = new Map<string, { readonly at: number; readonly flows: readonly GhWorkflow[] }>();
   /** The same question asked by two screens at once is one question to GitHub. */
   private readonly asking = new Map<string, Promise<unknown>>();
@@ -97,6 +103,67 @@ export class GitHubCi {
       this.lists.set(key, { at: this.now(), list });
       return list;
     });
+  }
+
+  /**
+   * What ran after a merge: every run on its merge commit with its jobs, and the deployments GitHub
+   * knows of for it, as a pipeline of stages (core/ci/deploy.ts). Asked again every few seconds
+   * while it runs; nothing there yet is asked again soon (a push starts it a moment later).
+   */
+  async deploy(projectId: string, sha: string, force = false): Promise<DeployList> {
+    const key = `${projectId}\0${sha}`;
+    const kept = this.deploys.get(key);
+    const ttl = kept?.list.kind !== 'github' ? IDLE_TTL_MS : !kept.list.deploy ? LIVE_TTL_MS * 2 : deployLive(kept.list.deploy) ? LIVE_TTL_MS : DONE_TTL_MS;
+    if (kept && !force && this.now() - kept.at < ttl) return kept.list;
+    if (!this.root(projectId)) return { kind: 'none' };
+    const repo = await this.deps.repoOf(projectId);
+    if (!repo) return { kind: 'none' };
+    if (this.deps.knownHost && !this.deps.knownHost(repo.host)) return { kind: 'no_gh', repo };
+    return this.once(`deploy\0${key}`, async () => {
+      let list: DeployList;
+      try {
+        const [runs, deployments] = await Promise.all([this.deps.source.runsAt(repo, sha), this.deps.source.deployments(repo, sha).catch(() => [])]);
+        const withJobs = await Promise.all(runs.map(async (run) => ({ run, jobs: await this.deps.source.jobs(repo, run.id) })));
+        const found = deployOf(sha, withJobs, deployments);
+        const deploy = found && (await this.estimate(projectId, repo, found));
+        list = { kind: 'github', repo, ...(deploy ? { deploy } : {}), fetchedAt: this.now() };
+        // Just ended: its workflows' usual times count it from the next deploy on.
+        const before = kept?.list.kind === 'github' ? kept.list.deploy : undefined;
+        if (deploy && before && deployLive(before) && !deployLive(deploy)) for (const r of deploy.runs) this.typicals.delete(`${projectId}\0${r.path}\0${r.branch ?? ''}`);
+      } catch (err) {
+        if (!(await this.deps.ghReady(repo.host).catch(() => false))) return { kind: 'no_gh', repo } as const;
+        return { kind: 'error', repo, message: ghWords(err, repo) } as const;
+      }
+      this.deploys.set(key, { at: this.now(), list });
+      if (this.deploys.size > 100) this.deploys.delete(this.deploys.keys().next().value!);
+      return list;
+    });
+  }
+
+  /**
+   * The deploy with when it should end: each run's workflow's usual time on its branch, from its last
+   * runs that passed (one list from GitHub per workflow, kept hours). Never in the way: unknown is fine.
+   */
+  private async estimate(projectId: string, repo: GitHubRepo, deploy: NonNullable<ReturnType<typeof deployOf>>): Promise<NonNullable<ReturnType<typeof deployOf>>> {
+    const byRun = new Map<number, Typical>();
+    await Promise.all(
+      deploy.runs.map(async (run) => {
+        if (!run.path) return;
+        const key = `${projectId}\0${run.path}\0${run.branch ?? ''}`;
+        const kept = this.typicals.get(key);
+        let typical = kept && this.now() - kept.at < TYPICAL_TTL_MS ? kept.typical : undefined;
+        if (!kept || this.now() - kept.at >= TYPICAL_TTL_MS) {
+          typical = await this.once(`typical\0${key}`, async () => {
+            const { runs } = await this.deps.source.runs(repo, { workflow: run.path!, ...(run.branch ? { branch: run.branch } : {}) }).catch(() => ({ runs: [] as const }));
+            const t = typicalDuration(runs.filter((r) => r.id !== run.id && r.event !== 'pull_request'));
+            this.typicals.set(key, { at: this.now(), ...(t ? { typical: t } : {}) });
+            return t;
+          });
+        }
+        if (typical) byRun.set(run.id, typical);
+      }),
+    );
+    return withEstimate(deploy, byRun);
   }
 
   /** One run with its jobs and steps, and the workflow file it ran. */
@@ -208,6 +275,7 @@ export class GitHubCi {
 
   private forget(projectId: string, id: number): void {
     this.runs.delete(`${projectId}\0${id}`);
+    for (const k of [...this.deploys.keys()]) if (k.startsWith(`${projectId}\0`)) this.deploys.delete(k);
     for (const k of [...this.lists.keys()]) if (k.startsWith(`${projectId}\0`)) this.lists.delete(k);
   }
 }

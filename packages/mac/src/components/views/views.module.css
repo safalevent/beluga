@@ -502,6 +502,13 @@ th[style*='right'] .th {
   font-family: var(--font-mono);
   font-size: 11.5px;
 }
+.refCell {
+  line-height: 22px;
+}
+.refChip {
+  display: inline-flex;
+  vertical-align: middle;
+}
 .wrapText {
   white-space: pre-wrap;
   overflow-wrap: anywhere;

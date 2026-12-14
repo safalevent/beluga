@@ -33,4 +33,18 @@ export const DIAGNOSTICS_API = {
         .strict(),
     ]),
   },
+  // A call's camera, microphone or screen share failed to open (BLG-1190): the error's name and message,
+  // written to daemon.log and the black box, so a tester on Windows or Linux can send the real error.
+  'diagnostics.windowMedia': {
+    args: z.tuple([
+      z
+        .object({
+          kind: z.enum(['camera', 'microphone', 'screen']),
+          name: z.string().min(1).max(100),
+          message: z.string().max(500),
+          ms: z.number().min(0).max(86_400_000),
+        })
+        .strict(),
+    ]),
+  },
 } as const;

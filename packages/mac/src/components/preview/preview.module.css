@@ -651,3 +651,45 @@ button.title {
 .issue span {
   color: var(--text-3);
 }
+
+/* Taller than the chat shows: the bottom fades into the stage's canvas, with one way to see it all. */
+.cutFade {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 64px;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  padding-bottom: 10px;
+  background: linear-gradient(to bottom, rgba(255, 255, 255, 0), #ffffff 78%);
+  pointer-events: none;
+}
+.stageDark .cutFade {
+  background: linear-gradient(to bottom, rgba(30, 28, 38, 0), #1e1c26 78%);
+}
+.cutButton {
+  pointer-events: auto;
+  background: var(--bg);
+  box-shadow: 0 0 0 1px var(--hairline), 0 1px 2px rgba(0, 0, 0, 0.06);
+}
+
+/* Its last picture, at its own size, centred like the live drawing, while that's on its way. */
+.lastPicture {
+  position: absolute;
+  top: 0;
+  left: 50%;
+  max-width: 100%;
+  height: auto;
+  transform: translateX(-50%);
+  pointer-events: none;
+  transition: opacity var(--dur) var(--ease-out);
+}
+.lastPictureGone {
+  opacity: 0;
+}
+/* A resting one (an earlier turn) wakes when you point at it: it says so with the pointer only. */
+.preview[data-resting] .stage {
+  cursor: pointer;
+}

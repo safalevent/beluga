@@ -57,6 +57,13 @@ export class ClientRegistry {
       .sort((a, b) => b.lastActive - a.lastActive)[0];
   }
 
+  /** The most recently active screen of `kind` that can do `cap` (only the Mac app draws a preview, say). */
+  pickKind(cap: Cap, kind: ClientKind): ConnectedClient | undefined {
+    return this.list()
+      .filter((c) => c.kind === kind && c.caps.includes(cap))
+      .sort((a, b) => b.lastActive - a.lastActive)[0];
+  }
+
   /**
    * Who shows desktop notifications: the Mac app if it's attached (native ones), else your app
    * driving this computer (BLG-776: a computer's news reaches you where you are), else the most

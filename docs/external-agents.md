@@ -13,7 +13,9 @@ beluga mcp on
 beluga mcp url
 ```
 
-This gives the local URL, `http://127.0.0.1:7778/mcp`. Only programs on this computer reach it.
+This gives the local URL, `http://127.0.0.1:7778/mcp`. Only programs on this computer reach it. `BELUGA_EXTERNAL_PORT` in Beluga's environment moves it to another port: then use the URL that `beluga mcp url` prints.
+
+When Beluga is not running, `beluga mcp on` and `off` (with or without a route) save the choice for the next start. The other commands need Beluga running: open the app, or run `beluga up`.
 
 For an agent on another computer, open an HTTPS route. Plain http off this computer is refused.
 
@@ -46,7 +48,7 @@ For an agent outside this computer, add `--remote`:
 beluga mcp pair --remote --level trusted --project my-project
 ```
 
-The code works once, for 10 minutes. It sets what the agent may do and what it reaches. With no flags, a code gives what you reach in the app: level `full`, all projects (also later ones), your chats with no project, direct messages and groups. With `--remote` and no level, the level is `trusted`. Each flag restricts it: `--level ask` or `trusted`, `--project <name>` (repeat; only these, and `--project chats` adds your chats with no project), `--no-dms` and `--no-groups`. The sign-in page cannot raise them. An agent that signs in through a route, or with a `--remote` code, is remote.
+You can also make a code in **Settings › External agents › Make a Code**. The code works once, for 10 minutes. It sets what the agent may do and what it reaches. With no flags, a code gives what you reach in the app: level `full`, all projects (also later ones), your chats with no project, direct messages and groups. With `--remote` and no level, the level is `trusted`. Each flag restricts it: `--level ask` or `trusted`, `--project <name>` (repeat; only these, and `--project chats` adds your chats with no project), `--no-dms` and `--no-groups`. The sign-in page cannot raise them. An agent that signs in through a route, or with a `--remote` code, is remote.
 
 A remote agent gets `full` only by your explicit choice for that one code:
 
@@ -129,6 +131,8 @@ A client that only speaks stdio runs the bridge. It takes the token from its env
 claude mcp add beluga -e BELUGA_MCP_TOKEN=<token> -- beluga mcp stdio
 ```
 
+The bridge uses the local URL. Set `BELUGA_MCP_URL` to the URL that `beluga mcp url` prints when Beluga's port is not 7778. A script may write its requests and close stdin: the bridge answers them before it stops. A refused call says why and what to do: a wrong or revoked token, a pause, or Beluga not running.
+
 A script calls the URL with the token in its environment:
 
 ```sh
@@ -166,7 +170,14 @@ Each reply is one text item that holds JSON. A refusal or a failure sets `isErro
 
 **The `beluga_*` tools do not use this wrapper.** Their reply is the object itself, with its own fields at the top. A field that holds what people or agents wrote is marked in place as `{"untrusted": true, "text", "truncated"}`, and a `notice` goes with it.
 
-**`start_task`** replies without the wrapper too, when the task's worktree is made and its first message has gone in:
+**`start_task`** starts a task from a board by its `key`, like `BOB-12`. `task_list` with `project` lists a project's tasks. To make a new one, call `task_create` with `project`, `title` and `goal`: its reply names the key. Reach both through `beluga_call`. A first task looks like this:
+
+```json
+{ "tool": "task_create", "arguments": { "project": "my-project", "title": "Say hello", "goal": "Reply with the word hello." } }
+{ "tool": "start_task", "arguments": { "key": "BOB-12" } }
+```
+
+`start_task` replies without the wrapper too, when the task's worktree is made and its first message has gone in:
 
 ```json
 { "chatId": "<chat id>", "runId": "<run id>", "delivery": "started" }
@@ -212,10 +223,20 @@ With no `runId`, `beluga_chat_wait` answers for the chat, so it stays `running` 
 beluga mcp agents
 ```
 
-**Settings › External agents** lists each agent with its level and when it was last seen, and **Activity** shows what it did and who decided. A chat that an agent drives shows a strip with its name and **Stop**, and each of its messages says who sent it. The phone can also list, stop and revoke agents.
+**Settings › External agents** lists each agent with its level and when it was last seen, and **Activity** shows what it did and who decided, and also when you stopped, paused or revoked it. A chat that an agent drives shows a strip with its name and **Stop**, and each of its messages says who sent it. The phone can also list, stop and revoke agents.
 
 - **Stop** ends what the agent has going. Its grant stays.
-- **Pause all agents** refuses every agent and keeps their grants.
+- **Pause all agents** refuses every agent, stops what they had going (as **Stop all**), and keeps their grants. Each call then gets 403 (`paused`), so a client does not sign in again.
+
+The command line does the same:
+
+```sh
+beluga mcp stop <id>      # or --all
+beluga mcp pause          # beluga mcp unpause lets them in again
+beluga mcp activity --agent <id> --kind refused --limit 50
+```
+
+`activity` shows the newest 20 records unless you give `--limit` (1 to 500). `--kind` is `allowed`, `asked` or `refused`. `beluga mcp --help` lists every command and flag.
 
 ## Limits
 
@@ -317,9 +338,13 @@ A Plastic project is a folder with `.plastic` and no `.git`, whose tasks use Pla
 | `archive_worktree` | Deletes the task's workspace and keeps its branch on the server. |
 | `restore_worktree` | Makes the workspace again on the same branch. |
 
+**Reviews and files that are not text.** `plastic_review` requests or updates a Plastic code review: the task is checked in to its own child branch, with a review on it. `plastic_agent_review` asks an agent whether the task's branch should ship: `ship` or `hold`, with one line. `plastic_binary_sides` lists the task's files that are not text and changed on both sides, with each side's size and time.
+
+**Setting up a Plastic project.** Each step that the Add Projects sheet and Project Settings take has its tool. `plastic_workspace_info` says whether a folder is a Plastic workspace with no git. `plastic_branches_at` lists its branch now and the server's branches. `project_add` adds it. `project_set_worked_on` picks the branch that tasks start from and merge into. `project_set_tasks_use` switches tasks between Plastic and git worktrees. `project_set_pending_changes` sets the default for new tasks, with a card at every level. `project_dev_drive_plan` says what Beluga would do to put the project on a Dev Drive. `project_make_dev_drive`, `project_move_to_dev_drive` and `project_dev_drive_chat` do it, each with a card.
+
 The other tools work as in any project: the chat tools, the board tools, the file tools, `chat_fork`, `project_branches` (the server's branches) and `worktree_info`.
 
-**Cards.** A check-in and a merge reach the Plastic server, so teammates see them. `plastic_checkin`, `plastic_land` and `merge_worktree` ask you with a card at every level, Full too. The card of `plastic_checkin` lists the paths, and only those paths go in. An Always on these cards holds for that project until Beluga quits. The cards of `merge_worktree` and `archive_worktree` have this Always at every level for an agent on this computer, in git projects too. The Always of `merge_worktree` is saved (B2-75): it holds for that agent and that project after Beluga starts again, also for a merge with `force` where an agent works now. **Stop** or **Revoke** on the agent in Settings › External agents takes it back. The card of an archive where an agent works now says that it stops that agent, and has the Always too. The read tools and `plastic_update_main` follow the level, as the git tools do.
+**Cards.** A check-in and a merge reach the Plastic server, so teammates see them. `plastic_checkin`, `plastic_land` and `merge_worktree` ask you with a card at every level, Full too. The card of `plastic_checkin` lists the paths, and only those paths go in. An Always on these cards holds for that project until Beluga quits. The cards of `merge_worktree` and `archive_worktree` have this Always at every level for an agent on this computer, in git projects too. The Always of `merge_worktree` also covers a merge with `force` where an agent works now. Like every Always, it holds until Beluga quits. **Stop** or **Revoke** on the agent in Settings › External agents takes it back. The card of an archive where an agent works now says that it stops that agent, and has the Always too. The read tools and `plastic_update_main` follow the level, as the git tools do.
 
 **The tools named for git are refused in a Plastic project.** The refusal is `invalid_request`, and its message names the tool to use:
 
@@ -354,11 +379,11 @@ A task in pending changes mode ([plastic.md](plastic.md#pending-changes-mode)) h
 
 **The card.** `plastic_checkin` on such a task asks you at every level, Full too. The card lists the paths (the first 200, then how many more). Only what the card listed goes in: the call is refused, and nothing is checked in, when some of the task's work is not in the main folder yet, or when the task's work there changed after the call came in. The agent then calls again and you get a new card.
 
-**Refused, with the tool to use.** The task has no branch, so `merge_worktree`, `plastic_land` and `plastic_merge_preview` are refused before any card. The message names `plastic_status` and `plastic_checkin`. `plastic_checkin` with `paths` is refused too: all of the task's work goes in together. An agent cannot change the project's setting (`projects.setPendingChanges`): it is yours.
+**Refused, with the tool to use.** The task has no branch, so `merge_worktree`, `plastic_land` and `plastic_merge_preview` are refused before any card. The message names `plastic_status` and `plastic_checkin`. `plastic_checkin` with `paths` is refused too: all of the task's work goes in together. An agent changes the project's default (`project_set_pending_changes`) only after your card, at every level.
 
 ## When a call waits for you
 
-A call that needs your card waits at most 50 seconds. A client gives up sooner than a card ends (claude.ai after about 2 minutes, a card after 5), so Beluga then answers `waiting_for_owner`: nothing ran, and the client can tell its user. Your card stays open. When the client calls again with the same arguments, it gets your answer. One answer runs one call, and an answer that no call comes back for is dropped after 10 minutes. A tool never runs for a client that has left.
+A call that needs your card waits at most 50 seconds. A client gives up sooner than a card ends (claude.ai after about 2 minutes, a card after 5), so Beluga then answers `waiting_for_owner`: nothing ran, and the client can tell its user. Your card stays open. When the client calls again with the same arguments, it gets your answer. One answer runs one call, and an answer that no call comes back for is dropped after 10 minutes. A tool never runs for a client that has left. An agent has at most 3 cards waiting at once: a call past that shows no card and gets `rate_limited`, so it waits for your answers and calls again.
 
 ## Remove an agent
 

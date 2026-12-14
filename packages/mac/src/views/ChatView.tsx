@@ -21,6 +21,7 @@ import { useWorktreeFlag } from './worktree-info-state.js';
 import { AskBanner, useChangeWords } from '../chat/AskBanner.js';
 import { TurnBanner } from '../chat/TurnBanner.js';
 import { TriageLine } from '../chat/TriageLine.js';
+import { ThreadAsks } from '../threads/ThreadAsks.js';
 import { ConnectionStatus } from './room/ConnectionStatus.js';
 import { AssistantTabs } from '../chat/AssistantTabs.js';
 import { DrivingBanner } from '../agent-term/DrivingBanner.js';
@@ -112,6 +113,7 @@ export function ChatView() {
   const ws = useApp((st) => (view.kind === 'workspace' ? st.projects.flatMap((p) => p.workspaces).find((w) => w.id === view.id) : undefined));
   const projectName = useApp((st) => st.projects.find((p) => p.root && (view.kind === 'draft' ? p.id === view.projectId : p.workspaces.some((w) => w.id === ws?.id)))?.name);
   const change = useChangeWords();
+  const macInChats = useApp((st) => st.prefs.yourMacInChats);
   const empty =
     view.kind === 'draft' ? (
       projectName ? (
@@ -123,6 +125,8 @@ export function ChatView() {
       <Empty icon="eye" title={`Ask about ${projectName ?? 'this project'}`} detail={`Your agent reads the main folder and answers; it won’t change anything here. ${change}`} action={<Starters />} />
     ) : view.kind === 'draft_worktree' ? (
       <Empty icon="branch" title="A new worktree" detail="Describe the task below. Beluga makes a branch and a folder for it from the branch you pick, and your agent starts right away." />
+    ) : view.kind === 'assistant' && macInChats ? (
+      <Empty icon="laptop" title={`Ask ${yourComputer()}`} detail={`Every chat with no project can use this ${computerWord()} now: screenshots, what’s using the CPU, starting a worktree or a task. Write here and a new chat starts in Chats.`} />
     ) : view.kind === 'assistant' ? (
       <Empty icon="laptop" title={`Ask ${yourComputer()}`} detail={`Your agent for this whole ${computerWord()}, not one project: screenshots, what’s using the CPU, starting a worktree or a task. Keep several chats as tabs above; the open one is the one on your phone.`} action={<AssistantStarters />} />
     ) : view.kind === 'room' ? (
@@ -158,6 +162,7 @@ export function ChatView() {
       {view.kind === 'workspace' && !driving ? <LiveStrip workspaceId={view.id} /> : null}
       <ChatLog key={channel} channel={channel === 'draft' ? '__draft__' : channel} empty={empty} />
       {ws?.turn && !ws.archived ? <TurnBanner wsId={ws.id} /> : ws?.askOnly && !ws.archived && !planHome ? <AskBanner wsId={ws.id} /> : null}
+      {view.kind === 'workspace' ? <ThreadAsks wsId={view.id} /> : null}
       <Attention planInChat />
       {channel === 'draft' ? null : <TriageLine channel={channel} />}
       {driving && view.kind === 'workspace' ? <DrivingBanner wsId={view.id} /> : <Composer />}

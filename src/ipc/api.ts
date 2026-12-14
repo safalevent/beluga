@@ -3,7 +3,7 @@ import { COPY_KINDS, COPY_MODES } from '../shared/worktree-copy.js';
 import { PlanDone } from '../shared/plan-done.js';
 import { AgentRef, ClaudeAnswer, GuestCan, WsRole } from '../protocol.js';
 import { EmojiSchema } from '../shared/reactions.js';
-import { ARCHIVE_SETTLED_DAYS_MAX, BRANCH_PREFIX_RE, EFFORTS, KEEP_AWAKE, LOW_POWER, NotifySettings, RUN_ON, SETTLE_IDLE_DAYS_MAX, START_MODES, THEMES, ThreadLimitsSchema, TRUST_LEVELS } from '../shared/settings-schema.js';
+import { ARCHIVE_SETTLED_DAYS_MAX, BRANCH_PREFIX_RE, EFFORTS, KEEP_AWAKE, LOW_POWER, NotifySettings, RUN_ON, SETTLE_IDLE_DAYS_MAX, START_MODES, THEMES, ThreadLimitsSchema, TRUST_LEVELS, UNCOUNTED_CHECK_MAX, UNCOUNTED_CHECKS_MAX } from '../shared/settings-schema.js';
 import { NamingRules, PR_TITLE_RULE_MAX, TaskNameRule, WORKTREE_NAME_RULE_MAX } from '../shared/naming.js';
 import { AUTO_COMPACT_MAX, AUTO_COMPACT_MIN } from '../shared/context-usage.js';
 import { PARALLEL_RUNS_MAX, PARALLEL_RUNS_MIN } from '../shared/run-slots.js';
@@ -55,6 +55,7 @@ import { AGENT_TERM_API } from './agent-term-api.js';
 import { HANDOFF_MODES } from '../shared/agent-handoff.js';
 import { FETCH_EVERY_MAX, FETCH_EVERY_MIN } from '../shared/background-fetch.js';
 import { AUTOPILOT_WAIT_MAX } from '../shared/autopilot-wait.js';
+import { INBOX_NEW_CHATS } from '../shared/inbox-order.js';
 import { WRITING_STYLES } from '../shared/writing-style.js';
 
 /**
@@ -124,7 +125,10 @@ export const PrefsPatch = z
     // How pull request titles are written (null: no rule), and a project's own rules by project name (BLG-1033).
     prTitleRule: z.string().trim().max(PR_TITLE_RULE_MAX).nullable().optional(),
     worktreeNameRule: z.string().trim().max(WORKTREE_NAME_RULE_MAX).nullable().optional(),
+    generateChatTitles: bool,
     projectNaming: z.record(z.string().min(1).max(80), NamingRules),
+    // Checks after a merge whose failure doesn't fail the deploy, by project name (core/ci/deploy.ts checkKey).
+    uncountedChecks: z.record(z.string().min(1).max(80), z.array(z.string().max(UNCOUNTED_CHECK_MAX)).max(UNCOUNTED_CHECKS_MAX)),
     contextMeter: bool,
     autoCompact: bool,
     autoCompactAt: z.number().int().min(AUTO_COMPACT_MIN).max(AUTO_COMPACT_MAX),
@@ -141,6 +145,8 @@ export const PrefsPatch = z
     threadOffer: z.enum(['ask', 'move']),
     threadLimits: ThreadLimitsSchema,
     chatCategories: bool,
+    yourMacInChats: bool,
+    inboxNewChats: z.enum(INBOX_NEW_CHATS),
     settleOnMerge: bool,
     settleIdleDays: z.number().int().min(0).max(SETTLE_IDLE_DAYS_MAX),
     archiveSettledDays: z.number().int().min(0).max(ARCHIVE_SETTLED_DAYS_MAX),
@@ -148,11 +154,14 @@ export const PrefsPatch = z
     // Minutes between background fetches; 0: never on its own (#479).
     fetchEvery: z.union([z.literal(0), z.number().int().min(FETCH_EVERY_MIN).max(FETCH_EVERY_MAX)]),
     prOnReview: bool,
+    // Pinned main buttons, state → step id (BLG-1260).
+    branchPins: z.record(z.string().max(40), z.string().max(40)).refine((r) => Object.keys(r).length <= 40),
     // Main fast-forwards on its own after a fetch finds new commits.
     autoUpdateMain: bool,
     // Minutes Autopilot waits for your answer; 0: until you answer (BLG-998).
     autopilotWait: z.number().int().min(0).max(AUTOPILOT_WAIT_MAX),
     scratchFolder: bool,
+    panelWrap: bool,
     chatPlans: bool,
     writingStyle: z.enum(WRITING_STYLES),
     subagents: z.enum(['full', 'compact', 'hidden']),
@@ -232,7 +241,10 @@ export const API = {
   'session.testNotification': args(),
 
   // ---- your Claude's queue and approvals
-  'host.answerApproval': args(Answer, id),
+  // `typed`: a big file's prompt over 2 GB (BLG-1294) is only a yes with its size typed in.
+  'host.answerApproval': args(Answer, id, opt(z.string().max(40))),
+  // Cancel a file coming or going (BLG-1294): its partial file is deleted, the other side is told.
+  'host.cancelTransfer': args(id),
   // Steer a waiting message now: read at the agent's next step. `interrupt` (a plan's Steer Now): a long command or a stuck turn is stopped for it.
   'host.promote': args(id, opt(z.object({ interrupt: opt(bool) }))),
   // Send a waiting message next, never interrupting (Send Now).
@@ -348,7 +360,8 @@ export const API = {
   'workspaces.regenerateTitle': args(id),
   // Remind Me Later: a chat or worktree stays quiet (its news, failing checks, conflicts) until then (epoch ms), then you're reminded once. Null or left out: show it again now.
   'workspaces.newWorktree': args(id, z.string().max(200), opt(z.object({ base: opt(z.string().min(1).max(250)), agent: opt(AgentRef), copy: opt(CopyKindArg) }))),
-  'workspaces.newChat': args(id, z.string().max(200), opt(path)),
+  // `titleFrom`: the first message its title was cut from, so a small model's title may take its place (prefs.generateChatTitles; left out: the title stays).
+  'workspaces.newChat': args(id, z.string().max(200), opt(path.nullable()), opt(z.object({ titleFrom: opt(str) }))),
   // `terminal`: you see it as its agent's terminal, so that opens on the message (BLG-553).
   'workspaces.startChat': args(id, str, opt(path.nullable()), opt(z.object({ terminal: opt(bool), plan: opt(bool), agent: opt(AgentRef), ...OwnPick }))),
   // → the new worktree's id. `plan`: its Claude plans first. `tasks`: Plan with Tasks, its conversation is a
@@ -401,7 +414,8 @@ export const API = {
   // `told`: the threads whose losses the dialog named. Work in a thread that is not in it stops the delete. → whether it went.
   'workspaces.remove': args(id, opt(z.object({ children: opt(z.enum(['with', 'keep'])), quiet: opt(bool), told: opt(z.array(id).max(1000).readonly()) }).strict())),
   'workspaces.commit': args(id, opt(z.string().max(2000))),
-  'workspaces.merge': args(id),
+  // `push`: then the main folder's main goes to its remote (Push main: on top of anything new there, never forced).
+  'workspaces.merge': args(id, opt(z.object({ push: opt(bool) }).strict())),
   // Straight to main: land a worktree's work on its base in the main folder now (rebased, fast-forwarded, nothing pushed) → how it went.
   'workspaces.land': args(id),
   // Straight to main on or off for a worktree: on, each finished turn of its agent lands on its base in the main folder.

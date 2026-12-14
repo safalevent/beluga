@@ -1,13 +1,14 @@
-import { type ReactNode, useMemo } from 'react';
+import { type ReactNode, useMemo, useState } from 'react';
 import { type Issue, PRIORITY_INFO, STATUS_INFO, findIssue } from '@beluga/core/board/model.js';
 import { readTaskKeys } from '@beluga/shared/task-refs.js';
 import { Icon } from '../components/Icon.js';
 import { Tip } from '../components/ui.js';
-import { useApp } from '../lib/beluga.js';
+import { toast, useApp, useBeluga } from '../lib/beluga.js';
 import { TonePill } from '../plans/marks.js';
 import { PriorityIcon, StatusIcon } from './marks.js';
 import { useTaskActions } from './use-tasks.js';
 import { useActions } from '../lib/actions.js';
+import { copyText } from '../lib/copy.js';
 import { planTitle } from '@beluga/core/plans/model.js';
 import { type ResolvedChat, resolveChat } from '@beluga/core/chat-links/resolve.js';
 import { type ChatRef, chatChipOf } from '@beluga/shared/chat-ref.js';
@@ -88,6 +89,7 @@ export function TaskCards({ code }: { code: string }) {
 function TaskCardRow({ taskKey }: { taskKey: string }) {
   const issue = useIssue(taskKey);
   const { open } = useTaskActions();
+  const { client } = useBeluga();
   if (!issue) {
     return (
       <div role="listitem">
@@ -97,9 +99,25 @@ function TaskCardRow({ taskKey }: { taskKey: string }) {
   }
   const status = STATUS_INFO[issue.status];
   return (
-    <div role="listitem">
-      <button type="button" className={r.card} onClick={() => open(issue)}>
-        <StatusIcon status={issue.status} size={14} />
+    <div role="listitem" className={r.cardRow}>
+      <button
+        type="button"
+        className={r.card}
+        onClick={() => open(issue)}
+        onKeyDown={(e) => {
+          // ⌘C on a focused card copies its key, as its copy button does.
+          if (e.metaKey && e.key.toLowerCase() === 'c' && !window.getSelection()?.toString()) {
+            e.preventDefault();
+            copyText(issue.key).then(
+              () => toast(client, `Copied ${issue.key}`, 'success'),
+              () => toast(client, `Couldn’t copy ${issue.key}`, 'error'),
+            );
+          }
+        }}
+      >
+        <span className={r.ring}>
+          <StatusIcon status={issue.status} size={14} />
+        </span>
         <span className={r.key}>{issue.key}</span>
         <span className={r.cardTitle}>{issue.title}</span>
         <span className={r.cardEnd}>
@@ -109,7 +127,39 @@ function TaskCardRow({ taskKey }: { taskKey: string }) {
           <PriorityIcon priority={issue.priority} size={14} labelled />
         </span>
       </button>
+      <CopyKey taskKey={issue.key} />
     </div>
+  );
+}
+
+/**
+ * Copies a task's key (BLG-1256): shown in its status ring's place, beside the key, while its card
+ * is hovered (the status pill still says the status), so it takes no room of its own. Pasted into a message
+ * box, the key becomes the task's chip again (Composer's paste); elsewhere it's the plain key.
+ */
+function CopyKey({ taskKey }: { taskKey: string }) {
+  const [copied, setCopied] = useState(false);
+  const { client } = useBeluga();
+  return (
+    <Tip label={copied ? 'Copied' : `Copy ${taskKey}`}>
+      <button
+        type="button"
+        className={r.copyKey}
+        data-copied={copied || undefined}
+        aria-label={`Copy ${taskKey}`}
+        onClick={() => {
+          copyText(taskKey).then(
+            () => {
+              setCopied(true);
+              setTimeout(() => setCopied(false), 1600);
+            },
+            () => toast(client, `Couldn’t copy ${taskKey}`, 'error'),
+          );
+        }}
+      >
+        <Icon name={copied ? 'check' : 'copy'} size={12} />
+      </button>
+    </Tip>
   );
 }
 

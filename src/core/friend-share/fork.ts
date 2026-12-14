@@ -85,7 +85,7 @@ export const ForkHistory = z.array(z.object({ from: z.string().max(120), text: z
 export type ForkHistory = z.infer<typeof ForkHistory>;
 
 const run = (cmd: string, args: readonly string[], cwd: string): Promise<void> =>
-  new Promise((resolve, reject) => execFile(cmd, [...args], { cwd, timeout: PACK_MS, maxBuffer: 8 * 1024 * 1024 }, (err, _out, stderr) => (err ? reject(new Error((stderr || err.message).trim())) : resolve())));
+  new Promise((resolve, reject) => execFile(cmd, [...args], { windowsHide: true, cwd, timeout: PACK_MS, maxBuffer: 8 * 1024 * 1024 }, (err, _out, stderr) => (err ? reject(new Error((stderr || err.message).trim())) : resolve())));
 
 /** How many bytes the files under `dir` take (no links followed). */
 async function sizeOf(dir: string): Promise<number> {

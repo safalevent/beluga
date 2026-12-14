@@ -54,6 +54,7 @@ export const SETTINGS: readonly Entry[] = [
     ['Your name', 'What friends see in the room.', 'profile display name'],
     ['Your picture', 'Friends and people in your groups see it.', 'avatar photo profile image'],
     ['Language', 'The language of Beluga’s windows and menus. Beluga reloads to switch.', 'language locale chinese english translation 语言 中文 简体'],
+    ['Start Beluga when I sign in', 'Beluga starts without its window, so plans go on after a restart.', 'login startup autostart boot restart launch background'],
     ["Friends' requests for your agent", "For people you haven't picked a trust level for.", 'default policy trust sharing allow private'],
   ]),
   group('general', 'Updates', 'Update automatically, check for updates.', 'update upgrade version new release'),
@@ -85,7 +86,7 @@ export const SETTINGS: readonly Entry[] = [
   group('appearance', 'Dark theme', 'The window’s colours at night.', 'theme night colors colours palette oled black'),
   ...rows('appearance', 'Low Power', [
     ['Low Power mode', 'Beluga does less and shows less to save the battery.', 'battery energy save power performance slow'],
-    ['Stay awake while agents work', 'The computer doesn’t go to sleep while an agent is working.', 'sleep awake caffeinate lid power idle'],
+    ['Stay awake while agents work', 'The display still turns off.', 'sleep awake caffeinate lid power idle'],
   ]),
   ...rows('appearance', 'Layout', [
     ['Text size', 'Bigger and smaller text, everywhere.', 'font size zoom bigger smaller scale'],
@@ -93,6 +94,7 @@ export const SETTINGS: readonly Entry[] = [
     ['Conversation width', 'Narrow, wide or the full window.', 'chat width narrow wide full'],
     ['Unread in the sidebar', 'Conversations that finished or need you, at the top.', 'unread finished section'],
     ['Sidebar categories', 'Sort chats into Inbox, Working, Later and Settled, in place of Unread and Chats.', 'inbox working later remind snoozed snooze settled settle triage chats'],
+    ['New chats in the Inbox', 'At the top, or at the bottom so the one that waited longest is first. Shows when Sidebar categories is on.', 'inbox order sort oldest newest first fifo queue top bottom waiting'],
     ['Settle when a pull request merges', 'The chat moves to Settled when its pull request merges. Shows when Sidebar categories is on.', 'auto settle merge merged pr automatic'],
     ['Settle idle chats', 'A chat with no activity moves to Settled. Shows when Sidebar categories is on.', 'auto settle idle inactive days automatic'],
     ['Archive settled chats', 'A chat in Settled for this many days is archived. 0 means never. Shows when Sidebar categories is on.', 'auto archive settled old days automatic clean up'],
@@ -199,10 +201,13 @@ export const SETTINGS: readonly Entry[] = [
   ...rows('workspaces', undefined, [
     ['Run setup in new worktrees', 'The project’s setup command runs in each new worktree.', 'npm install setup command auto setup'],
     ['Branch prefix', 'What new worktrees’ branches start with.', 'git branch name prefix naming rule worktree'],
+    ['Generate chat titles', 'A small, fast model titles each new chat from your first message.', 'chat title name naming automatic auto haiku summary rename'],
     ['Pull request titles', 'A rule your agent follows when it titles a pull request.', 'pr title naming rule conventional commits format'],
     ['Fetch in the background', 'How often Beluga fetches each project’s remote on its own, or never.', 'git fetch remote origin interval minutes ssh key vault password prompt popup off'],
     ['Update main on its own', 'After a fetch finds new commits, main fast-forwards by itself.', 'auto automatic update pull fast-forward main default branch behind origin sync'],
     ['Keep open pull requests current', 'Your agent pushes its commits to an open pull request when its turn ends.', 'push pr pull request git agent commits'],
+    ['Button after merging', 'What the branch button does once a worktree’s work is merged: Archive, Delete or Continue After Merge.', 'archive delete continue merged done button default primary branch'],
+    ['Main button', 'What the branch button does for work with no pull request: Create PR, or merge into main.', 'main button create pr squash merge push origin default primary branch'],
     ['Open a pull request when work is ready', 'When a worktree’s task moves to In Review, your agent opens a draft pull request.', 'auto pr pull request draft create review task automatic'],
     ['Friends may start work here', 'They ask to start a worktree or hand work to you.', 'friend worktrees'],
   ]),

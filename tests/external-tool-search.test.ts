@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { bm25Ranking, searchWords, toolText, type SearchableTool } from '../src/external/domain/tool-search.js';
+import { bm25Ranking, toolText, type SearchableTool } from '../src/external/domain/tool-search.js';
+import { searchWords } from '../src/shared/text-search.js';
 
 const tool = (name: string, description: string, properties: Record<string, unknown> = {}): SearchableTool => ({ name, description, inputSchema: { type: 'object', properties } });
 

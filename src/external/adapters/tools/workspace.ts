@@ -37,7 +37,7 @@ export function workspaceTools(reads: ChatRead, port: WorkspacePort, control: Ch
   const projectOf = (name: unknown) => reads.projects().find((p) => p.id === name || p.name === name);
   const projectTarget = (name: unknown, grant: Grant): Resolved => {
     const project = projectOf(name);
-    return project ? { target: `project:${project.id}`, inScope: has(grant, project.id) } : { denial: 'not_found', message: 'No such project.' };
+    return project ? { target: `project:${project.id}`, inScope: has(grant, project.id) } : { denial: 'not_found', message: 'No such project. beluga_project_list lists the ones this agent reaches.' };
   };
   const worktreeTarget = (ref: unknown, grant: Grant, wants: 'open' | 'archived', merging = false): Resolved => {
     const found = port.worktree(String(ref));
@@ -147,11 +147,14 @@ export function workspaceTools(reads: ChatRead, port: WorkspacePort, control: Ch
       resolve: (args, grant) => {
         const task = port.task(String(args.key));
         if (!task) return { denial: 'not_found', message: 'No such task.' };
+        // Said before any card: one worktree per task at a time.
+        if (task.workingIn) return { denial: 'invalid_request', message: `${task.key} is already being worked on in chat ${task.workingIn}. Send there with beluga_chat_send, or archive_worktree it to start the task again.` };
         if (args.then === 'pending' && args.localChanges) return { denial: 'invalid_request', message: 'A task that keeps its work as pending changes in the main folder starts with the main folder\'s pending changes already. Leave localChanges out.' };
         if (args.from !== undefined && !args.localChanges) return { denial: 'invalid_request', message: 'from names where local changes come from: set localChanges to true with it.' };
         if (args.from !== undefined && port.worktree(String(args.from))?.projectId !== task.projectId) return { denial: 'not_found', message: 'No such workspace in the task\'s project.' };
         const resolved = { target: `task:${task.key}`, inScope: has(grant, task.projectId) };
         const paths = (args.checkinPaths as string[] | undefined) ?? [];
+        if (paths.length && !port.plastic.projectOf(task.projectId)) return { denial: 'invalid_request', message: 'checkinPaths is for a Plastic project, and this is a git project. Leave it out: commit those files in the main folder first, or carry them uncommitted with localChanges.' };
         // Straight to main merges without a merge_worktree call: a person is asked here, as a merge asks.
         if (args.then === 'land' && !paths.length) {
           const name = untrusted(reads.projects().find((p) => p.id === task.projectId)?.name ?? 'this project', NAME_MAX).text;
@@ -168,8 +171,12 @@ export function workspaceTools(reads: ChatRead, port: WorkspacePort, control: Ch
         // Before the worktree is made, on the agent the task names: a wrong model leaves nothing behind.
         const task = port.task(String(args.key));
         if (Object.keys(pick).length) await control.checkPick(pick, task?.runtime, { project: task?.projectId });
-        const { chatId, message, checkedIn, carried } = await port.startTask(String(args.key), by, args.checkinPaths as string[] | undefined, args.localChanges ? { ...(args.from !== undefined ? { from: String(args.from) } : {}) } : undefined, args.then as TaskThen | undefined);
-        return saysPending({ chatId, ...(checkedIn ? { checkedIn } : {}), ...(carried ? { carried } : {}), ...(await control.send({ ...pick, by, chatId, message, mode: 'auto' })) });
+        // Past the agent's cap of runs at once, no worktree is made: its place is held until the run is in.
+        const start = async () => {
+          const { chatId, message, checkedIn, carried } = await port.startTask(String(args.key), by, args.checkinPaths as string[] | undefined, args.localChanges ? { ...(args.from !== undefined ? { from: String(args.from) } : {}) } : undefined, args.then as TaskThen | undefined);
+          return saysPending({ chatId, ...(checkedIn ? { checkedIn } : {}), ...(carried ? { carried } : {}), ...(await control.send({ ...pick, by, chatId, message, mode: 'auto', ...(control.withRoom ? { held: true } : {}) })) });
+        };
+        return control.withRoom ? control.withRoom(by, start) : start();
       },
     },
     {
@@ -188,6 +195,8 @@ export function workspaceTools(reads: ChatRead, port: WorkspacePort, control: Ch
       resolve: (args, grant) => projectTarget(args.project, grant),
       run: async (args, grant) => {
         const by = agent(grant);
+        // Before the plan is made: an agent that cannot run here leaves no plan behind.
+        for (const pick of [args.agent, args.planner, args.checker] as Array<{ runtime?: string } | undefined>) if (pick?.runtime) await control.checkReady?.(pick.runtime);
         // createForAgent takes only the sheet's picks from these.
         const made = await port.startPlan(projectOf(args.project)!.id, args.goal as string, by, args as AgentPlanOptions);
         if (!args.plan) return { plan: made.id };
@@ -243,7 +252,11 @@ export function workspaceTools(reads: ChatRead, port: WorkspacePort, control: Ch
           const { pendingCount } = (await port.plastic.status(String(args.worktree))) as { pendingCount: number };
           if (pendingCount) throw new ToolRefusal('invalid_request', `This task has ${pendingCount === 1 ? 'a pending file' : `${pendingCount} pending files`}, not checked in. Use plastic_checkin for them, or plastic_land to check in everything and merge.`);
         }
-        const result = await port.merge(String(args.worktree), force || args.handleConflicts === true, force);
+        const result = await port.merge(String(args.worktree), force || args.handleConflicts === true, force).catch((err: unknown) => {
+          // The app's words say what is wrong; an agent also needs the tool that fixes it (B2-131).
+          const why = err instanceof Error ? err.message : String(err);
+          throw /uncommitted changes/.test(why) ? new ToolRefusal('invalid_request', `${why} worktree_commit commits them, or merge_worktree with force: true commits them and merges.`) : err;
+        });
         if (!result) throw new Error('Beluga could not merge it.');
         return result;
       },

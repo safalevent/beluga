@@ -125,6 +125,8 @@ export interface PullRequest {
   readonly head?: string;
   /** When it merged (ms), merged PRs only. */
   readonly mergedAt?: number;
+  /** The commit its merge made on the base (mergeCommit), merged PRs only: what a deploy after it runs on. */
+  readonly mergeCommit?: string;
   /** Someone's fork's pull request, checked out here by its number (BLG-948). */
   readonly fork?: PrFork;
 }
@@ -145,17 +147,36 @@ export interface SetupRun {
   readonly detail?: string;
 }
 
-export interface SearchHit {
-  readonly channel: string;
-  readonly place: string;
-  readonly who: string;
-  readonly text: string;
-  /** Where the match starts in `text`. */
-  readonly at: number;
-  readonly ts: number;
+/** Where a word is in a text: [start, end). */
+export type SearchRange = readonly [number, number];
+
+/** A short piece of a matching message, with its matched words. */
+export interface SearchExcerpt {
   /** The item it was found in: the row a chat opens at, whatever time it draws that row at. */
   readonly id?: string;
+  readonly ts: number;
+  readonly who: string;
+  /** Whitespace collapsed, cut around the matches with "…". */
+  readonly text: string;
+  /** Every matched word, in `text`. */
+  readonly ranges: readonly SearchRange[];
+}
+
+/** One chat found by a search, ranked. */
+export interface SearchHit {
+  readonly channel: string;
+  /** "api › add-auth", "Group chat" */
+  readonly place: string;
+  readonly title?: string;
   readonly archived?: boolean;
+  /** The chat's newest message. */
+  readonly ts: number;
+  /** How many of its messages match. */
+  readonly count: number;
+  /** The matched words in `title`. */
+  readonly titleRanges: readonly SearchRange[];
+  /** Its best matching messages (up to 2), best first: opening the hit jumps to the first. */
+  readonly excerpts: readonly SearchExcerpt[];
 }
 
 export interface SearchState {

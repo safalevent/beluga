@@ -404,7 +404,7 @@ describe('approvals stay a person\'s, through every tool', () => {
     const session = {
       store, host, toast: () => undefined, sendChat: vi.fn(), runsAgent: () => true, agentRef: { runtime: 'claude', label: 'Claude' },
       questions: { answer: vi.fn() },
-      workspaces: { ensureLoaded: () => undefined, agentIn: () => undefined, renameChat: async () => undefined, refresh: async () => undefined, newChat: async () => ({ id: 'n' }), startWorktree: async () => ({ id: 'n' }), manager: { find: () => undefined, setStartedBy: () => undefined, setModel: () => undefined, setAgent: () => undefined } },
+      workspaces: { ensureLoaded: () => undefined, agentIn: () => undefined, renameChat: async () => undefined, refresh: async () => undefined, show: () => undefined, newChat: async () => ({ id: 'n' }), startWorktree: async () => ({ id: 'n' }), manager: { find: () => undefined, setStartedBy: () => undefined, setModel: () => undefined, setAgent: () => undefined } },
     } as unknown as Session;
     service = new ExternalService({ configFile: path.join(dir, 'c.json'), grantFile: path.join(dir, 'g.json'), auditFile: path.join(dir, 'a.jsonl'), port: 0, tools: [...readTools(reads), ...controlTools(reads, sessionControl(session))] });
     host.setExternalAgents(grantLookup(service.grants, Date.now));
@@ -517,9 +517,9 @@ describe('approvals stay a person\'s', () => {
     const session = {
       store,
       toast: () => undefined,
-      host: { answerApproval: trap, runExternal: () => 'started', interruptExternal: () => 'no_active_run', runningIn: () => false, externalLevel: () => 'trusted' },
+      host: { answerApproval: trap, runExternal: () => 'started', interruptExternal: () => 'no_active_run', runningIn: () => false, externalLevel: () => 'trusted', externalRunChannels: () => [] },
       questions: { answer: vi.fn() },
-      workspaces: { ensureLoaded: () => undefined, agentIn: () => undefined, renameChat: async () => undefined, refresh: async () => undefined, newChat: async () => ({ id: 'n' }), startWorktree: async () => ({ id: 'n' }), manager: { find: () => undefined, setStartedBy: () => undefined, setModel: () => undefined, setAgent: () => undefined } },
+      workspaces: { ensureLoaded: () => undefined, agentIn: () => undefined, renameChat: async () => undefined, refresh: async () => undefined, show: () => undefined, newChat: async () => ({ id: 'n' }), startWorktree: async () => ({ id: 'n' }), manager: { find: () => undefined, setStartedBy: () => undefined, setModel: () => undefined, setAgent: () => undefined } },
       sendChat: () => undefined,
       runsAgent: () => true, agentRef: { runtime: 'claude', label: 'Claude' },
     } as unknown as Session;
@@ -536,6 +536,22 @@ describe('approvals stay a person\'s', () => {
     expect(trap).not.toHaveBeenCalled();
   });
 
+  it('a question in a run Beluga started for the agent (a merge\'s conflict solve) is its to answer, and no other agent\'s (B2-131)', () => {
+    const question = { qid: 'q9', channel: 'ws:w1', requestId: 'solve-run', question: { kind: 'question', questions: [{ question: 'Which title?', header: 'Title', options: [{ label: 'C' }, { label: 'B' }], multiSelect: false }] } };
+    const answer = vi.fn();
+    const session = {
+      store: { getState: () => ({ questions: [question] }) },
+      host: { externalRunChannels: (requester: string) => (requester === externalRequester('g') ? ['ws:w1'] : []) },
+      questions: { answer },
+    } as unknown as Session;
+    const port = sessionControl(session);
+    expect(port.questions('g').map((q) => q.id)).toEqual(['q9']);
+    expect(port.questions('h')).toEqual([]);
+    expect(port.answerQuestion('h', 'q9', { 'Which title?': 'C' })).toBe(false);
+    expect(port.answerQuestion('g', 'q9', { 'Which title?': 'C' })).toBe(true);
+    expect(answer).toHaveBeenCalledWith('q9', { kind: 'answers', answers: { 'Which title?': 'C' } });
+  });
+
   it('a model the runtime does not list is refused before anything is made; a listed one goes on the chat', async () => {
     const store = new Store(initialState('room', 'ask'));
     const startWorktree = vi.fn(async () => ({ id: 'n' }));
@@ -545,7 +561,7 @@ describe('approvals stay a person\'s', () => {
       store,
       toast: () => undefined,
       host: { runExternal: () => 'started', runningIn: () => false, externalLevel: () => 'full' },
-      workspaces: { ensureLoaded: () => undefined, agentIn: () => undefined, refresh: async () => undefined, startWorktree, manager: { setStartedBy: () => undefined, setModel, setEffort } },
+      workspaces: { ensureLoaded: () => undefined, agentIn: () => undefined, refresh: async () => undefined, show: () => undefined, startWorktree, manager: { setStartedBy: () => undefined, setModel, setEffort } },
       sendChat: () => undefined,
       runsAgent: () => true, agentRef: { runtime: 'claude', label: 'Claude' },
     } as unknown as Session;
@@ -577,6 +593,25 @@ describe('approvals stay a person\'s', () => {
     setModel.mockClear();
     await port.launch({ by, projectId: 'p', message: 'm', strategy: 'worktree' });
     expect(setModel).not.toHaveBeenCalled();
+  });
+
+  it('an agent that is not ready, or a base that is no branch, leaves nothing made and says what to use', async () => {
+    const startWorktree = vi.fn(async () => undefined);
+    const session = {
+      store: new Store(initialState('room', 'ask')),
+      toast: () => undefined,
+      host: { runExternal: () => 'started', runningIn: () => false, externalLevel: () => 'full' },
+      workspaces: { ensureLoaded: () => undefined, agentIn: () => undefined, refresh: async () => undefined, show: () => undefined, startWorktree, manager: { setStartedBy: () => undefined } },
+      sendChat: () => undefined,
+      runsAgent: () => true, agentRef: { runtime: 'claude', label: 'Claude' },
+    } as unknown as Session;
+    const port = sessionControl(session, { modelsOf: async () => [{ value: '' }, { value: 'opus' }], stateOf: async (r) => (r === 'codex' ? { state: 'missing', fix: 'Install Codex.' } : { state: 'ready' }) });
+    const by = { id: 'g', name: 'GrokBot' };
+    await expect(port.launch({ by, projectId: 'p', message: 'm', strategy: 'worktree', runtime: 'codex' })).rejects.toMatchObject({ denial: 'invalid_request', message: expect.stringMatching(/codex is not installed.*Install Codex.*ready: true/) });
+    expect(startWorktree).not.toHaveBeenCalled();
+    await expect(port.launch({ by, projectId: 'p', message: 'm', strategy: 'worktree', baseRef: 'nope' })).rejects.toMatchObject({ denial: 'invalid_request', message: expect.stringContaining('leave baseRef out') });
+    // The default model is no value to type.
+    await expect(port.checkPick({ model: 'x' })).rejects.toMatchObject({ message: expect.stringMatching(/Use one of: opus, or leave model out/) });
   });
 
   it('a pick for a chat that exists goes on it only once the run is taken', async () => {
@@ -657,7 +692,7 @@ describe('a sidebar chat, with no project', () => {
       store: { getState: state }, toast: (t: string) => void toasts.push(t), sendChat: posted, runsAgent: () => true, agentRef: { runtime: 'claude', label: 'Claude' },
       host: { externalLevel: () => 'trusted', runExternal: () => 'started', runningIn: () => false, mayRestartExternal: () => true, interruptExternal: () => 'no_active_run' },
       questions: { answer: vi.fn() },
-      workspaces: { ensureLoaded: () => undefined, agentIn: () => undefined, renameChat: async () => undefined, refresh: async () => undefined, newChat, startWorktree: vi.fn(), manager },
+      workspaces: { ensureLoaded: () => undefined, agentIn: () => undefined, renameChat: async () => undefined, refresh: async () => undefined, show: () => undefined, newChat, startWorktree: vi.fn(), manager },
     } as unknown as Session;
     const reads = sessionReads({ state: state as never, loadHistory: () => [], stepsFor: () => ({ steps: [], missing: true }) as never, runtimes: async () => [] });
     service = new ExternalService({ configFile: path.join(dir, 'c.json'), grantFile: path.join(dir, 'g.json'), auditFile: path.join(dir, 'a.jsonl'), port: 0, tools: [...readTools(reads), ...controlTools(reads, sessionControl(session))], ask: async (title) => { cards.push(title); return answer; } });
@@ -711,7 +746,7 @@ describe('a sidebar chat, with no project', () => {
     const call = await connect();
     const elsewhere = path.join(dir, 'elsewhere');
     const out = await call('beluga_chat_launch', { message: 'go', workspaceStrategy: 'root', inDir: elsewhere, cwd: elsewhere, path: elsewhere, dir: elsewhere });
-    expect(newChat.mock.calls).toEqual([[CHATS_PROJECT, 'go', undefined, { quiet: true }]]);
+    expect(newChat.mock.calls).toEqual([[CHATS_PROJECT, 'go', undefined, { quiet: true, titleFrom: 'go' }]]);
     expect(manager.find(out.chatId)!.path).not.toContain('elsewhere');
     const launch = (await clients[0]!.listTools()).tools.find((t) => t.name === 'beluga_chat_launch')!;
     expect(launch.inputSchema.required).toEqual(['message']);
@@ -896,7 +931,7 @@ describe('a late yes', () => {
     const session = {
       store, host, toast: () => undefined, sendChat: made.sendChat, runsAgent: () => true, agentRef: { runtime: 'claude', label: 'Claude' },
       questions: { answer: made.answer },
-      workspaces: { ensureLoaded: () => undefined, agentIn: () => undefined, renameChat: made.renameChat, refresh: async () => undefined, newChat: made.newChat, startWorktree: made.startWorktree, manager: { find: (id: string) => (id === 'mine' ? { startedByAgent: { id: grantId() } } : id === 'c1' ? {} : undefined), setStartedBy: () => undefined, setModel: () => undefined, setAgent: () => undefined } },
+      workspaces: { ensureLoaded: () => undefined, agentIn: () => undefined, renameChat: made.renameChat, refresh: async () => undefined, show: () => undefined, newChat: made.newChat, startWorktree: made.startWorktree, manager: { find: (id: string) => (id === 'mine' ? { startedByAgent: { id: grantId() } } : id === 'c1' ? {} : undefined), setStartedBy: () => undefined, setModel: () => undefined, setAgent: () => undefined } },
     } as unknown as Session;
     const clock = { now: Date.now() };
     let held: ((a: 'yes') => void) | undefined;

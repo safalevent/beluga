@@ -1,7 +1,7 @@
 import { expect, test, type Page } from './fixtures.js';
 
 /**
- * Shift+click selects a range of chats in the sidebar, in the order the screen shows them. A click
+ * Shift+click selects a range of chats and worktrees in the sidebar (Cmd+click one at a time), in the order the screen shows them. A click
  * elsewhere clears it but keeps where it started, and Archive on the range says so once for all.
  */
 
@@ -71,4 +71,42 @@ test('Shift+click selects a range, a click elsewhere keeps its start, and Archiv
   await expect(status).toBeHidden();
   for (const name of ours.slice(0, 3)) await expect(chat(name)).toHaveCount(0);
   await expect(chat(ours[3]!)).toBeVisible();
+});
+
+test('Cmd+click picks a chat and a worktree together, and the bar offers only what both can do', async ({ page }) => {
+  await page.goto('/');
+  await expect(sidebar(page)).toBeVisible();
+  const project = await daemon<string>(page, `(c) => c.store.getState().projects.find((p) => p.name === 'bob-api').id`, null);
+  await daemon(page, `async (c, { project }) => { await c.api.workspaces.newChat(project, 'mixed-chat'); await c.api.workspaces.newWorktree(project, 'mixed-tree'); }`, { project });
+  const show = sidebar(page).getByRole('button', { name: /^Show what's in bob-api/ }).first();
+  if (await show.isVisible()) await show.click();
+  const row = (name: string) => sidebar(page).locator(`[data-chat-id]`).filter({ has: page.getByText(name, { exact: true }) }).first();
+  await expect(row('mixed-chat')).toBeVisible();
+  await expect(row('mixed-tree')).toBeVisible({ timeout: 20_000 });
+  const status = sidebar(page).getByRole('status').filter({ hasText: /selected/ });
+
+  await row('mixed-chat').click({ modifiers: ['Meta'] });
+  await row('mixed-tree').click({ modifiers: ['Meta'] });
+  await expect(status).toContainText('2 selected');
+  await expect(status.locator('[title="1 chat and 1 worktree selected"]')).toBeVisible();
+  await shot(page, 'mixed-select-1-bar');
+
+  // Regenerate Title is a chat's alone: it isn't offered for a mix.
+  await status.getByRole('button', { name: 'Actions for the selection' }).click();
+  await expect(page.getByRole('menuitem', { name: /Regenerate/ })).toHaveCount(0);
+  await shot(page, 'mixed-select-2-menu');
+  await page.getByRole('menuitem', { name: 'Archive 2 Items…' }).click();
+  const alert = page.getByRole('alertdialog', { name: /Archive 1 chat and 1 worktree\?/ });
+  await expect(alert).toBeVisible();
+  await shot(page, 'mixed-select-3-confirm');
+  await alert.getByRole('button', { name: 'Archive 2 Items' }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'Archived 1 chat and 1 worktree.' })).toBeVisible({ timeout: 30_000 });
+  await expect(status).toBeHidden();
+
+  // Cmd+click again drops a row from the selection.
+  await daemon(page, `async (c, { project }) => { await c.api.workspaces.newChat(project, 'mixed-again'); }`, { project });
+  await row('mixed-again').click({ modifiers: ['Meta'] });
+  await expect(status).toContainText('1 chat selected');
+  await row('mixed-again').click({ modifiers: ['Meta'] });
+  await expect(status).toBeHidden();
 });

@@ -59,7 +59,7 @@ describe('the right panel’s dock', () => {
 
   it('a saved start layout is made whole: every tab once, nothing unknown', () => {
     expect(normalizeLayout(undefined)).toEqual(DEFAULT_LAYOUT);
-    expect(normalizeLayout({ top: ['terminal', 'nope', 'terminal'], bottom: ['terminal', 'files'] })).toEqual({ top: ['plan', 'terminal', 'changes', 'scratch', 'info', 'phone'], bottom: ['files', 'background'] });
+    expect(normalizeLayout({ top: ['terminal', 'nope', 'terminal'], bottom: ['terminal', 'files'] })).toEqual({ top: ['plan', 'terminal', 'sources', 'changes', 'scratch', 'info', 'phone'], bottom: ['files', 'background'] });
   });
 
   it('views with the same tabs share one arrangement', () => {
@@ -202,6 +202,13 @@ describe('the right panel’s tabs', () => {
     expect(panelTabsFor({ kind: 'phone' }, undefined, true)).toEqual(['terminal', 'info']);
     expect(panelTabsFor({ kind: 'plan', id: 'p1' }, undefined, true)).toEqual([]);
     expect(startGroups(slotsFor(panelTabsFor({ kind: 'assistant' }, undefined, true))).top).toEqual(['scratch', 'info', 'phone']);
+  });
+
+  it('an Ask chat of Your Mac has its Sources first, and nothing else does (BLG-64)', () => {
+    expect(panelTabsFor({ kind: 'assistant' }, undefined, false, false, true)).toEqual(['sources', 'terminal', 'info', 'scratch']);
+    expect(startGroups(slotsFor(panelTabsFor({ kind: 'assistant' }, undefined, false, false, true))).top[0]).toBe('sources');
+    expect(panelTabsFor(ws, 'worktree', false, false, true)).not.toContain('sources');
+    expect(panelTabsFor(room, undefined, false, false, true)).not.toContain('sources');
   });
 
   it('has fixed ⌥⌘ digits', () => {

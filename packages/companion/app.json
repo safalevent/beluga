@@ -2,7 +2,7 @@
   "expo": {
     "name": "Beluga",
     "slug": "beluga-companion",
-    "version": "3.12.0",
+    "version": "3.12.1",
     "scheme": "beluga",
     "orientation": "default",
     "userInterfaceStyle": "automatic",
@@ -25,13 +25,14 @@
         "android.permission.RECORD_AUDIO"
       ],
       "softwareKeyboardLayoutMode": "resize",
-      "versionCode": 49
+      "versionCode": 50
     },
     "ios": {
       "bundleIdentifier": "sh.ratel.beluga",
       "supportsTablet": false,
       "infoPlist": {
         "NSMicrophoneUsageDescription": "Beluga writes down what you say on this phone, so you can ask your Mac by voice. Nothing you say leaves the phone.",
+        "NSLocalNetworkUsageDescription": "Beluga connects straight to your Mac when it is on the same network as this phone, also through this phone's Personal Hotspot.",
         "NSAppTransportSecurity": {
           "NSAllowsLocalNetworking": true
         }

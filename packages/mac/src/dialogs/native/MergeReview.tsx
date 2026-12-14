@@ -2,6 +2,7 @@ import { shortBranch } from '@beluga/shared/branch-label.js';
 import * as Dialog from '@radix-ui/react-dialog';
 import * as Popover from '@radix-ui/react-popover';
 import { type ReactNode, useEffect, useState } from 'react';
+import { THIS_COMPUTER } from '@beluga/shared/assistant.js';
 import type { MergePreview } from '@beluga/workspaces/merge-preview.js';
 import type { Workspace } from '@beluga/workspaces/types.js';
 import { Icon, type IconName } from '../../components/Icon.js';
@@ -17,7 +18,8 @@ import s from './merge-review.module.css';
 /**
  * Merge, the careful way: before anything changes, where it goes (this branch → main, in your
  * main folder), the commits and files it brings, and checks for what would stop it. The green
- * button only works when every check passes; nothing is pushed.
+ * button only works when every check passes; nothing is pushed, unless it was opened as Squash,
+ * Merge and Push (then main goes to its remote right after, never forced).
  */
 
 const errorText = (err: unknown): string => (err instanceof Error ? err.message : String(err));
@@ -127,7 +129,7 @@ function Commits({ preview }: { preview: MergePreview }) {
   );
 }
 
-function Body({ ws, close, children }: { ws: Workspace; close: () => void; children: (title: ReactNode, body: ReactNode, buttons: ReactNode) => ReactNode }) {
+function Body({ ws, push, close, children }: { ws: Workspace; push: boolean; close: () => void; children: (title: ReactNode, body: ReactNode, buttons: ReactNode) => ReactNode }) {
   const api = useApi();
   const home = useApp((st) => st.home);
   const { preview, error } = usePreview(ws.id);
@@ -135,7 +137,10 @@ function Body({ ws, close, children }: { ws: Workspace; close: () => void; child
   // Variables kept for this chat (keys pasted into it, BLG-965): the project keeps them unless you untick it.
   const ownVars = useApp((st) => st.envKeys.worktrees?.[ws.id] ?? NO_KEYS);
   const projectName = useApp((st) => st.projects.find((p) => p.id === ws.projectId)?.name ?? 'the project');
-  const hasRemote = useApp((st) => Boolean(st.projects.find((p) => p.id === ws.projectId)?.sync?.upstream));
+  const sync = useApp((st) => st.projects.find((p) => p.id === ws.projectId)?.sync);
+  const hasRemote = Boolean(sync?.upstream);
+  // Already on main and not on its remote yet (Straight to main's, an earlier merge): they go too.
+  const waiting = push && sync?.upstream ? sync.ahead : 0;
   const [keepVars, setKeepVars] = useState(true);
   const go = (): void => {
     if (!review?.canMerge) return;
@@ -143,7 +148,7 @@ function Body({ ws, close, children }: { ws: Workspace; close: () => void; child
     // The branch button says Working… until it's done; a toast says how it went, and then the button offers the push.
     void whileBusy(ws.id, async () => {
       if (keepVars && ownVars.length) await api.env.carryWorktree(ws.id).catch(() => 0);
-      await api.workspaces.merge(ws.id);
+      await api.workspaces.merge(ws.id, push ? { push: true } : undefined);
     });
   };
   const fix = (kind: 'commit' | 'claude'): void => {
@@ -154,7 +159,7 @@ function Body({ ws, close, children }: { ws: Workspace; close: () => void; child
     else void api.workspaces.askClaudeToMerge(ws.id);
   };
   const into = preview?.into ?? ws.base ?? 'main';
-  const title = `Merge into ${shortBranch(into)}`;
+  const title = push && sync?.upstream ? `Merge into ${shortBranch(into)} and push to ${sync.upstream}` : `Merge into ${shortBranch(into)}`;
   const body = error ? (
     <p className={s.error}>Couldn’t look at this branch: {error}</p>
   ) : !preview || !review ? (
@@ -197,9 +202,18 @@ function Body({ ws, close, children }: { ws: Workspace; close: () => void; child
           />
         </div>
       ) : null}
-      <p className={s.note}>
-        {preview.plastic ? `A merge changeset is made on ${preview.into} on the Plastic server, where your teammates see it.` : `Its commits become one commit on ${into} in your main folder, so its files change. Nothing is pushed${hasRemote ? `: afterwards this button offers Push ${into}, for whenever you’re ready` : ''}.`}
-      </p>
+      {preview.plastic ? (
+        <p className={s.note}>Your teammates see the merge on {preview.into} in Plastic.</p>
+      ) : push && sync?.upstream ? (
+        <p className={s.note} data-merge-push>
+          Merges into {into} on {THIS_COMPUTER}, then pushes {into} to {sync.upstream}.
+          {waiting ? ` This also pushes ${plural(waiting, 'other commit')} already on ${into}.` : ''} Nothing is forced.
+        </p>
+      ) : (
+        <p className={s.note}>
+          Merges into {into} on {THIS_COMPUTER}. Nothing is pushed{hasRemote ? `: you can push ${into} after` : ''}.
+        </p>
+      )}
     </>
   );
   const buttons = (
@@ -208,14 +222,14 @@ function Body({ ws, close, children }: { ws: Workspace; close: () => void; child
         Cancel
       </Button>
       <Button variant="merge" icon="merge" disabled={!review?.canMerge} onClick={go} data-merge-confirm>
-        {review?.confirm ?? 'Merge'}
+        {push && review?.canMerge ? 'Merge and Push' : (review?.confirm ?? 'Merge')}
       </Button>
     </div>
   );
   return <>{children(title, body, buttons)}</>;
 }
 
-export function MergeReview({ ws, anchor, close }: { ws: Workspace; anchor: HTMLElement | null; close: () => void }) {
+export function MergeReview({ ws, anchor, close, push = false }: { ws: Workspace; anchor: HTMLElement | null; close: () => void; push?: boolean }) {
   const head = (title: ReactNode, Title: typeof Dialog.Title | typeof Popover.Title) => (
     <div className={s.head}>
       <span className={s.icon} aria-hidden="true">
@@ -230,7 +244,7 @@ export function MergeReview({ ws, anchor, close }: { ws: Workspace; anchor: HTML
         <Dialog.Portal>
           <Dialog.Overlay className={s.overlay} />
           <Dialog.Content className={cx(s.panel, s.sheet)} aria-describedby={undefined}>
-            <Body ws={ws} close={close}>
+            <Body ws={ws} push={push} close={close}>
               {(title, body, buttons) => (
                 <>
                   {head(title, Dialog.Title)}
@@ -258,7 +272,7 @@ export function MergeReview({ ws, anchor, close }: { ws: Workspace; anchor: HTML
           // Its own button pressed again closes it (see askBeforeWork), instead of closing and reopening.
           onPointerDownOutside={(e) => (anchor.contains(e.target as Node) ? e.preventDefault() : undefined)}
         >
-          <Body ws={ws} close={close}>
+          <Body ws={ws} push={push} close={close}>
             {(title, body, buttons) => (
               <>
                 {head(title, Popover.Title)}

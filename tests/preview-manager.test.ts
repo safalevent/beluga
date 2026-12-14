@@ -96,7 +96,7 @@ describe.skipIf(!haveReact)('a component, built and served', () => {
     const out = ok(await manager.open(root, { target: { kind: 'component', file: 'src/Card.tsx' } }));
     const page = await fetch(base(out.url));
     const html = await page.text();
-    expect(page.headers.get('content-security-policy')).toMatch(/script-src 'self';.*frame-ancestors tauri:\/\/localhost/);
+    expect(page.headers.get('content-security-policy')).toMatch(/script-src 'self' 'wasm-unsafe-eval';.*connect-src 'self'.*frame-ancestors tauri:\/\/localhost/);
     expect(page.headers.get('cache-control')).toBe('no-store');
     expect(html).toContain('<script src="bundle.js?v=1"></script>');
     expect(html).toContain('"price":24');

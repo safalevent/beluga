@@ -35,6 +35,8 @@ windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_System_
 # Where dropped files are (src/drop_paths.rs): the versions Tauri itself uses, so the types are the same.
 webview2-com = "0.39"
 windows-core = "0.62"
+# Beluga's name on its sounds in the volume mixer (src/audio_name.rs): the version webview2-com uses.
+windows = { version = "0.62", features = ["Win32_Media_Audio", "Win32_System_Com", "Win32_System_Com_StructuredStorage", "Win32_System_Variant"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 # The microphone, the camera and WebRTC on for calls (src/media_access.rs): the version Tauri itself uses.

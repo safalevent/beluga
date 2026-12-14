@@ -1,4 +1,4 @@
-import { BOARD_DAYS, type BoardDay, type BoardDays, type BoardPerson } from '../../shared/leaderboard.js';
+import { BOARD_DAYS, type BoardDay, type BoardDays, type BoardPerson, type BoardTokens } from '../../shared/leaderboard.js';
 import { statDay } from '../../shared/stats.js';
 import type { Mesh } from '../../net/mesh/mesh.js';
 import { meshBoardLinks } from './links.js';
@@ -39,9 +39,25 @@ export function demoBoardDays(pace: DemoPace, now: number): BoardDays {
   return out;
 }
 
+/** About 1.4 million tokens an agent hour (cache reads included), with some days thriftier than others. */
+const TOKENS_AN_HOUR = 1_400_000;
+
+/** Made-up tokens for made-up days: from their agent time, so busy days spend more. */
+export function demoBoardTokens(days: BoardDays, seed: number): BoardTokens {
+  const out: Record<string, number> = {};
+  for (const [key, [, , ms]] of Object.entries(days)) {
+    if (ms > 0) out[key] = Math.round((ms / 3_600_000) * TOKENS_AN_HOUR * (0.5 + noise(ms + seed)));
+  }
+  return out;
+}
+
 /** A demo friend's Mac sending its numbers to its friends; returns how to stop. */
 export function startDemoBoard(mesh: Mesh, pace: DemoPace): () => void {
-  const board = new Leaderboard({ links: meshBoardLinks(mesh), mine: () => demoBoardDays(pace, Date.now()), file: null });
+  const board = new Leaderboard({ links: meshBoardLinks(mesh), mine: () => {
+      const days = demoBoardDays(pace, Date.now());
+      return { days, tokens: demoBoardTokens(days, pace.seed) };
+    },
+    file: null, });
   board.start();
   return () => board.stop();
 }
@@ -50,10 +66,8 @@ const CROWD = ['ata', 'noor', 'leo', 'sam', 'ivy', 'kenji', 'lucia', 'omar', 'pr
 
 /** A crowd of made-up friends with numbers (BELUGA_DEMO_SCENE=crowd): how the board looks with many. */
 export function demoCrowd(now: number): BoardPerson[] {
-  return CROWD.map((name, i) => ({
-    peerId: `crowd${String(i).padStart(2, '0')}`.padEnd(32, 'x'),
-    name,
-    online: i % 3 !== 0,
-    days: demoBoardDays({ chars: 1_500 + noise(i + 1) * 9_000, prs: 0.1 + noise(i + 5) * 0.7, hours: 0.5 + noise(i + 9) * 7, seed: 20 + i }, now),
-  }));
+  return CROWD.map((name, i) => {
+    const days = demoBoardDays({ chars: 1_500 + noise(i + 1) * 9_000, prs: 0.1 + noise(i + 5) * 0.7, hours: 0.5 + noise(i + 9) * 7, seed: 20 + i }, now);
+    return { peerId: `crowd${String(i).padStart(2, '0')}`.padEnd(32, 'x'), name, online: i % 3 !== 0, days, tokens: demoBoardTokens(days, 20 + i) };
+  });
 }

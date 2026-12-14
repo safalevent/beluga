@@ -55,6 +55,8 @@ export const PHONE: Record<Method, Side> = {
 
   // ---- your Claude's queue and approvals
   'host.answerApproval': 'phone',
+  // A file's progress and its Cancel live in the Mac's transfers stack; the phone answers the prompt (host.answerApproval).
+  'host.cancelTransfer': 'mac',
   'host.promote': 'phone',
   'host.sendNext': 'phone',
   // Your steered message Claude hasn't read yet, answered now: like Stop, phone-sized.
@@ -414,6 +416,7 @@ export const PHONE: Record<Method, Side> = {
   'diagnostics.report': 'mac',
   'diagnostics.windowProblem': 'mac',
   'diagnostics.windowCrash': 'mac',
+  'diagnostics.windowMedia': 'mac',
 
   // ---- browsers on the web port (BLG-650): let in and revoked from the Mac's Settings or `beluga web`
   'web.link': 'mac',
@@ -432,6 +435,8 @@ export const PHONE: Record<Method, Side> = {
   // A copy of your chat for another person's agent: only from the Mac's composer, after Share copy (BLG-152).
   'chats.snapshot': 'mac',
   'assistant.newChat': 'phone',
+  'assistant.ask': 'phone',
+  'assistant.sources': 'mac',
   'assistant.openChat': 'mac',
   'assistant.deleteChat': 'phone',
   // Its scratch folder as the Mac's Scratch tab shows it (the phone has it already, as Your Mac's outputs).
@@ -574,6 +579,8 @@ export const PHONE: Record<Method, Side> = {
   'ci.log': 'mac',
   'ci.rerun': 'mac',
   'ci.cancel': 'mac',
+  'ci.deploy': 'mac',
+  'ci.investigateDeploy': 'mac',
   // Each chat's category: reading and sorting your own list, as the Mac does.
   'triage.settle': 'phone',
   'triage.unsettle': 'phone',
@@ -583,6 +590,7 @@ export const PHONE: Record<Method, Side> = {
   // Team boards: answering an offer is the phone's (a NeedsYou card); leaving a team is the Mac's.
   'team.answer': 'phone',
   'team.leave': 'mac',
+  'team.remove': 'mac',
   'team.befriend': 'mac',
   'team.ackAssignment': 'phone',
   // Shared plans: sharing one is the Mac's (its menu); reviewing one and settling suggestions are answers, the phone's too.

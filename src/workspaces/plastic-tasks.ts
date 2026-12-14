@@ -90,7 +90,7 @@ export const repOfIdentity = (remote: string | undefined): string | undefined =>
 const BRANCH_PART = String.raw`[\p{L}\p{N}_.-]+(?: [\p{L}\p{N}_.-]+)*`;
 const BRANCH_NAME = new RegExp(String.raw`^\/${BRANCH_PART}(?:\/${BRANCH_PART})*$`, 'u');
 export const shareableBranch = (name: string): boolean => BRANCH_NAME.test(name) && !name.includes('..') && name.length <= 250;
-export const branchWithSpace = (name: string): string => `Beluga can’t use Plastic branch ${name}: its name has a sign that ends a name in Plastic’s commands (a quote, @, # or :). Rename it in Plastic first`;
+export const branchWithSpace = (name: string): string => `Beluga can’t use Plastic branch ${name}: its name has a quote, @, # or :. Rename it in Plastic first`;
 
 /** The branch a Plastic branch was made under ("/main/beluga-x" → "/main"); undefined for a top-level one. */
 export const parentBranch = (branch: string): string | undefined => {
@@ -842,7 +842,7 @@ export function withoutBinaries(patch: string): string {
 }
 
 /** `cm patch` with no diff.exe on PATH (a Windows computer without Git for Windows). */
-export const NO_DIFF_TOOL = 'Plastic’s cm needs a diff tool to write a task’s changes as a patch, and found none. Install Git for Windows (it brings diff.exe), or put a diff.exe on PATH, then ask again.';
+export const NO_DIFF_TOOL = 'Plastic found no diff tool to write a task’s changes as a patch. Install Git for Windows (it brings diff.exe), or put a diff.exe on PATH, then ask again.';
 
 /**
  * The task branch's own change (`cm patch --integration`: what merging it brings, like a pull

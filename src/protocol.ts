@@ -332,6 +332,8 @@ export const FsChunkBody = z.object({
   data: z.string().max(Math.ceil((CHUNK_BYTES * 4) / 3) + 8).optional(),
   offset: z.number().int().min(0).optional(),
   total: z.number().int().min(0).optional(),
+  /** SHA-256 of this piece (BLG-1294): a damaged piece is asked for again. */
+  sha: z.string().regex(/^[0-9a-f]{64}$/).optional(),
   error: z.string().optional(),
 });
 
@@ -460,6 +462,8 @@ export const FileRequestResultBody = z.object({
   path: relPath.optional(),
   name: z.string().max(255).optional(),
   size: z.number().int().min(0).optional(),
+  /** The whole file's SHA-256: it gets its name only once it matches (BLG-1294). */
+  sha256: z.string().regex(/^[0-9a-f]{64}$/).optional(),
   error: z.string().max(500).optional(),
 });
 /** "Here's a file for you": the recipient downloads it (automatically if they trust you). */
@@ -471,6 +475,19 @@ export const FileOfferBody = z.object({
   share: z.string().regex(/^[\w.-]{1,64}$/),
   path: relPath,
   note: z.string().max(1000).default(''),
+  /** The whole file's SHA-256 (BLG-1294). */
+  sha256: z.string().regex(/^[0-9a-f]{64}$/).optional(),
+});
+/**
+ * A file going between you is off (BLG-1294): the receiver cancelled or declined it (its sender stops
+ * offering it), or the sender cancelled it (the receiver stops and drops its partial file).
+ */
+export const FileCancelBody = z.object({
+  kind: z.literal('file_cancel'),
+  share: z.string().regex(/^[\w.-]{1,64}$/),
+  path: relPath,
+  by: z.enum(['receiver', 'sender']),
+  reason: z.enum(['cancelled', 'declined', 'failed']).default('cancelled'),
 });
 
 // ---- Running a command on someone's computer (through their Beluga) ----
@@ -579,6 +596,7 @@ export const Body = z.discriminatedUnion('kind', [
   FileRequestBody,
   FileRequestResultBody,
   FileOfferBody,
+  FileCancelBody,
   RoomClearedBody,
   GatewayBody,
   CallBody,

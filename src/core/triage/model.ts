@@ -97,6 +97,9 @@ export function categoryOf(record: ChatTriage | undefined, facts: TriageFacts): 
   return 'active';
 }
 
+/** When a chat came to the Inbox, or last had news there (`saidAt`: the last line of its log): what the Inbox sorts on (shared/inbox-order.ts). */
+export const inboxAt = (record: ChatTriage | undefined, saidAt: number): number => Math.max(record?.backAt ?? 0, record?.lastAt ?? 0, saidAt);
+
 /**
  * Whether the chat needs you. What was open when you snoozed stays quiet, and a failed run counts
  * only against a snooze: without one, a failure is just the turn's end. Merge conflicts and failing

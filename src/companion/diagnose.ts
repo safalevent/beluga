@@ -73,7 +73,7 @@ export interface DiagnoseInput {
   readonly computer?: string;
 }
 
-const WAY: Record<DialAttempt['way'], string> = { p2p: 'Direct connection', relay: 'Relay' };
+const WAY: Record<DialAttempt['way'], string> = { p2p: 'Direct connection', relay: 'Relay', lan: 'Same network' };
 const OUTCOME = (word: string): Record<DialAttempt['outcome'], string> => ({
   ok: 'connected',
   timeout: 'no answer in time',

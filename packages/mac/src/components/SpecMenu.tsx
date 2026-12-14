@@ -5,6 +5,7 @@ import { type MenuKind, menuSpec } from '@beluga/ui/menus.js';
 import { useActions } from '../lib/actions.js';
 import { useBeluga } from '../lib/beluga.js';
 import { Icon, type IconName } from './Icon.js';
+import { Tip } from './ui.js';
 import { guiHint } from '../lib/gui-copy.js';
 import { ContextRoot } from './ContextRoot.js';
 import { type NativeRow, nativeContext, nativeDropdown } from '../lib/native-menu.js';
@@ -192,6 +193,11 @@ export interface ActionItem {
   readonly stay?: boolean;
   /** A colour dot before the name (a choice of colours: a tile's tint). */
   readonly swatch?: string;
+  /**
+   * A pin at the row's right end (BLG-1260): it shows on hover, and stays shown, filled, while `on`.
+   * Pressing it calls `onPin` and the menu stays open; picking the row itself still does the row.
+   */
+  readonly pin?: { readonly on: boolean; readonly label: string; readonly onLabel?: string; readonly onPin: () => void };
   /** A submenu ("Move to Group ▸"): picking the row itself does nothing. */
   readonly submenu?: readonly ActionItem[];
   readonly onSelect: () => void;
@@ -209,6 +215,47 @@ const CONTEXT_SUB = { Sub: Context.Sub, SubTrigger: Context.SubTrigger, SubConte
 
 type AnyItem = typeof Dropdown.Item;
 type AnySeparator = typeof Dropdown.Separator;
+
+/** Swallowed so the row under the pin isn't picked too (Radix picks a row on pointer up). */
+const keepRow = (e: { stopPropagation: () => void; preventDefault: () => void }): void => {
+  e.stopPropagation();
+  e.preventDefault();
+};
+
+/** A row's pin: over its right end, taking no room until the row is hovered (or it's on). */
+function PinButton({ pin }: { pin: NonNullable<ActionItem['pin']> }) {
+  const icon = useRef<HTMLSpanElement>(null);
+  const was = useRef(pin.on);
+  // Just pinned: the pin pops in place (a quick turn and overshoot), so you see it took.
+  useLayoutEffect(() => {
+    const pinned = pin.on && !was.current;
+    was.current = pin.on;
+    if (!pinned || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    icon.current?.animate([{ transform: 'scale(0.55) rotate(-35deg)' }, { transform: 'scale(1.25) rotate(8deg)', offset: 0.6 }, { transform: 'none' }], { duration: 280, easing: 'cubic-bezier(0.34, 1.56, 0.64, 1)' });
+  }, [pin.on]);
+  return (
+    <Tip label={pin.on ? (pin.onLabel ?? pin.label) : pin.label}>
+      <button
+        type="button"
+        className={s.pin}
+        data-on={pin.on || undefined}
+        aria-label={pin.label}
+        aria-pressed={pin.on}
+        onPointerDown={keepRow}
+        onPointerUp={keepRow}
+        onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ' ? (keepRow(e), pin.onPin()) : undefined)}
+        onClick={(e) => {
+          keepRow(e);
+          pin.onPin();
+        }}
+      >
+        <span ref={icon} className={s.pinIcon}>
+          <Icon name="pin" size={13} fill={pin.on ? 'currentColor' : 'none'} />
+        </span>
+      </button>
+    </Tip>
+  );
+}
 
 /** The rows of an action menu: a line between groups and before the first dangerous one. */
 function ActionRows({ items, Item, Separator, kit = DROPDOWN_SUB }: { items: readonly ActionItem[]; Item: AnyItem; Separator: AnySeparator; kit?: SubKit }) {
@@ -238,7 +285,7 @@ function ActionRows({ items, Item, Separator, kit = DROPDOWN_SUB }: { items: rea
             </kit.Sub>
           ) : (
           <Item
-            className={`${s.item} ${it.danger ? s.danger : ''}`}
+            className={`${s.item} ${it.danger ? s.danger : ''} ${it.pin ? s.pinned : ''}`}
             disabled={it.disabled}
             // A switch flips in place, and a choice that stays shows on its row: the menu stays open so you see it change.
             onSelect={
@@ -262,6 +309,7 @@ function ActionRows({ items, Item, Separator, kit = DROPDOWN_SUB }: { items: rea
               {it.keys ? <kbd className={s.keys}>{it.keys}</kbd> : null}
             </span>
             {it.hint ? <span className={`${s.hint} ${icons ? s.hintIndent : ''}`}>{it.hint}</span> : null}
+            {it.pin ? <PinButton pin={it.pin} /> : null}
           </Item>
           )}
         </div>

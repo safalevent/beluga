@@ -2,7 +2,7 @@ import { expect, test, type Page } from './fixtures.js';
 
 /**
  * What Claude is doing stays at the bottom of the chat (BLG-22): a message you steer into a turn
- * lands below where the turn began, and the turn's live part (the step it's on, the working line,
+ * waits last till Claude reads it, then sits below where the turn began, and the turn's live part (the step it's on, the working line,
  * then its answer) goes on below it. When it answers, both parts stay where they were drawn.
  * The demo's "walk the codebase" Claude takes what you say mid-turn in, as Claude Code does.
  */
@@ -68,38 +68,46 @@ test('a message steered in mid-turn lands above Claude’s live part, which stay
   await expect(page.getByRole('progressbar', { name: 'Claude is working' })).toHaveCount(0);
   await expect(card.locator('[data-step]').nth(1)).toBeVisible({ timeout: 15_000 });
 
-  // Steered in (⌥↩): it goes into the turn; the turn's live part moves below it.
+  // Steered in (⌥↩): it waits at the very bottom, below the working line, till Claude reads it.
   await watchFrames(page);
   await composer(page).fill('also look at the retry logic');
   await composer(page).press('Alt+Enter');
+  const message = page.locator('[data-index]', { hasText: 'also look at the retry logic' }).first();
   const tail = page.locator('[data-turn-part="tail"]');
   const head = page.locator('[data-turn-part="head"]');
+  await expect(message.locator('[data-steer-waiting]')).toBeVisible();
+  let rows = await rowsInOrder(page);
+  expect(rows.at(-1)?.text).toContain('also look at the retry logic');
+  await page.screenshot({ path: `${OUT}/00-steer-waiting-at-bottom.png` });
+  // Read at Claude's next step: it moves to where it was read, with a read mark, and the turn's live part goes on below it.
+  await expect(message.locator('[data-steer-waiting]')).toHaveCount(0, { timeout: 15_000 });
+  await expect(page.locator('[data-steer-read]')).toHaveCount(1);
   await expect(tail).toHaveCount(1);
   await expect(head).toHaveCount(1);
   await expect(head).toContainText('Still working · continues below');
   await expect(tail.locator('[data-working]')).toBeVisible();
-  let rows = await rowsInOrder(page);
+  rows = await rowsInOrder(page);
   expect(rows.at(-1)?.part).toBe('tail');
   const steered = rows.findIndex((r) => r.text.includes('also look at the retry logic'));
   expect(steered).toBeGreaterThan(rows.findIndex((r) => r.part === 'head'));
-  // The head keeps what was done before you spoke; what Claude does now is below.
+  // The head keeps what was done before Claude read it; what Claude does now is below.
   await expect(tail.locator('[data-current="true"]')).toHaveCount(1, { timeout: 5000 });
   await expect(head.locator('[data-current="true"]')).toHaveCount(0);
-  // The moment it split was clean: no row drawn over another, and no copy of the message flying over the live part.
+  // Clean all the way: no row drawn over another (a frame's 1px rounding while the list measures the move isn't one).
   await page.waitForTimeout(600);
-  expect(await frames(page)).toEqual({ overlaps: [], flights: 0 });
+  expect((await frames(page)).overlaps.filter((x) => !x.endsWith('by 1px'))).toEqual([]);
   await page.screenshot({ path: `${OUT}/01-steered-live-at-bottom.png` });
 
   // Again: still below the newest message.
   await composer(page).fill('and the session code too');
   await composer(page).press('Alt+Enter');
   await expect(page.locator('[data-index]', { hasText: 'and the session code too' })).toBeVisible();
+  await expect(page.locator('[data-index]', { hasText: 'and the session code too' }).locator('[data-steer-waiting]')).toHaveCount(0, { timeout: 15_000 });
   rows = await rowsInOrder(page);
   expect(rows.at(-1)?.part).toBe('tail');
   expect(rows.findIndex((r) => r.text.includes('and the session code too'))).toBeLessThan(rows.length - 1);
   // The chat is at its bottom: the working line is in sight.
   await expect(tail.locator('[data-working]')).toBeInViewport();
-  await expect(page.locator('[data-send-flight]')).toHaveCount(0);
   await page.emulateMedia({ colorScheme: 'dark' });
   await page.screenshot({ path: `${OUT}/02-steered-live-dark.png` });
   await page.emulateMedia({ colorScheme: 'light' });

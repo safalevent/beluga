@@ -1,0 +1,45 @@
+/* A time of your own: two rows with a radio each, and the line that says the time they make. */
+.time {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.by {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  width: 44px;
+  color: var(--text);
+}
+.by input {
+  margin: 0;
+  accent-color: var(--accent);
+}
+/* The row that doesn't apply: there to pick, quieter. */
+.off > :not(.by) {
+  opacity: 0.5;
+}
+.time .at {
+  flex: none;
+  width: 190px;
+  font-variant-numeric: tabular-nums;
+}
+.time .amount {
+  flex: none;
+  width: 72px;
+  font-variant-numeric: tabular-nums;
+}
+.says {
+  padding-left: 52px;
+  color: var(--text-3);
+  font-size: 0.88rem;
+}
+.wrong {
+  color: var(--error);
+}

@@ -2,6 +2,7 @@ import { assistantOf } from '../../core/assistant/registry.js';
 import { ASSISTANT_TITLE } from '../../shared/assistant.js';
 import { boardOf } from '../../core/board/registry.js';
 import { startPrompt } from '../../core/board/work.js';
+import { worktreeDoing } from '../../core/board/model.js';
 import { plansOf } from '../../core/plans/registry.js';
 import type { Session } from '../../core/session.js';
 import { companionOf } from '../../companion/registry.js';
@@ -23,7 +24,9 @@ export function sessionWorkspace(session: Session): WorkspacePort {
     },
     task: (key) => {
       const issue = board().board.get(key);
-      return issue && !issue.private ? { key: issue.key, projectId: issue.projectId, ...(issue.agent ? { runtime: issue.agent.runtime } : {}) } : undefined;
+      if (!issue || issue.private) return undefined;
+      const workingIn = worktreeDoing(issue, (id) => { const w = session.workspaces?.manager.find(id); return !!w && !w.archived; });
+      return { key: issue.key, projectId: issue.projectId, ...(issue.agent ? { runtime: issue.agent.runtime } : {}), ...(workingIn ? { workingIn } : {}) };
     },
     startTask: async (key, by, checkinPaths, localChanges, then) => {
       const work = board();
@@ -61,7 +64,7 @@ export function sessionWorkspace(session: Session): WorkspacePort {
     merge: async (id, handleConflicts, force) => {
       // Why it couldn't be tried goes to the agent as it goes to the toast (B2-74): uncommitted work in the worktree, git's own refusal.
       let failed: string | undefined;
-      const result = await controller().merge(id, force, (w) => (failed = w));
+      const result = await controller().merge(id, { force, failed: (w) => (failed = w) });
       if (failed) throw new Error(failed);
       if (!result) return undefined;
       if (result.ok) {

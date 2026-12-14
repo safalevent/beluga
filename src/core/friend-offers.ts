@@ -1,5 +1,6 @@
 import type { BodyInput, BodyOf } from '../protocol.js';
 import type { Accepted, Mesh } from '../net/mesh/mesh.js';
+import { NOBODY_WAITING } from '../net/mesh/pairing.js';
 import type { NoticeEvent } from './notify.js';
 import type { Store } from './store.js';
 
@@ -92,13 +93,32 @@ export interface FriendAskIn {
  * network (`mesh`), it's accepted at once: you were friends already, and now you are both ways again.
  */
 export function keepFriendOffer(host: Pick<OfferHost, 'store' | 'notify'>, ask: FriendAskIn, mesh?: Pick<Mesh, 'accept'>): void {
-  const { from, link, expiresAt, via, friend } = ask;
+  const { from, link, expiresAt } = ask;
   const state = host.store.getState();
   if (from === state.self?.peerId || from === state.selfId || expiresAt <= Date.now()) return;
   if (isFriend(host.store, from)) {
     void mesh?.accept(link, { from }).catch(() => undefined);
     return;
   }
+  // You asked them too: both of you said yes, so their request is taken at once (BLG-1290). This is
+  // also how Accept finishes when the request you accepted had gone stale: you ask back, and their
+  // Mac takes your request without a second click. If pairing fails, it's shown as usual.
+  if (mesh && askedThem(host.store, from)) {
+    void mesh.accept(link, { from }).then(
+      () => host.store.dispatch({ type: 'net_offer_gone', peerId: from, dir: 'out' }),
+      () => showFriendOffer(host, ask),
+    );
+    return;
+  }
+  showFriendOffer(host, ask);
+}
+
+/** You sent them a friend request that's still out. */
+const askedThem = (store: Store, peerId: string): boolean => (store.getState().network.offers ?? []).some((o) => o.peerId === peerId && o.dir === 'out' && o.expiresAt > Date.now());
+
+/** Keep a friend request's link and show it (with a notice the first time). */
+function showFriendOffer(host: Pick<OfferHost, 'store' | 'notify'>, ask: FriendAskIn): void {
+  const { from, link, expiresAt, via, friend } = ask;
   const name = ask.name.slice(0, 64) || 'Someone';
   const map = linksOf(host.store);
   const fresh = !map.has(from);
@@ -141,7 +161,7 @@ export async function askFriendThrough(host: Pick<OfferHost, 'store'>, mesh: Pic
  * Accept (you're friends once your Macs pair) or turn down someone's friend request. Not Now to one
  * that came over the network is said back (when they, or the friend who passed it on, are online).
  */
-export async function answerFriendOffer(host: OfferHost, mesh: Pick<Mesh, 'accept' | 'asks'> | undefined, from: string, accept: boolean): Promise<Accepted | undefined> {
+export async function answerFriendOffer(host: OfferHost, mesh: AnswerMesh | undefined, from: string, accept: boolean): Promise<Answered | undefined> {
   const map = linksOf(host.store);
   const offer = map.get(from);
   const gone = (): void => {
@@ -152,16 +172,50 @@ export async function answerFriendOffer(host: OfferHost, mesh: Pick<Mesh, 'accep
     if (offer?.net) mesh?.asks.decline(from, offer.viaPeer);
     return void gone();
   }
-  if (!offer) {
-    gone();
-    throw new Error('That friend request is gone. Ask them to send it again');
-  }
   if (!mesh) throw new Error('Turn on talking with friends first');
-  if (offer.expiresAt <= Date.now()) {
+  if (!offer || offer.expiresAt <= Date.now()) {
+    // Lost (Beluga restarted since it came) or run out: you said yes, so ask them back.
     gone();
-    throw new Error('That friend request expired. Ask them to send it again');
+    return askBack(host, mesh, from, offer ? 'expired' : 'gone');
   }
-  const result = await mesh.accept(offer.link, { from });
-  gone();
-  return result;
+  try {
+    const result = await mesh.accept(offer.link, { from });
+    gone();
+    return result;
+  } catch (err) {
+    // Their Mac no longer waits for that invitation (it restarted, or the request is from an
+    // earlier Beluga of theirs): it can't be used any more. Ask them back instead (BLG-1290).
+    if (!(err instanceof Error) || err.message !== NOBODY_WAITING) throw err;
+    gone();
+    return askBack(host, mesh, from, 'stale');
+  }
+}
+
+/** What answering a friend request needs from the network. */
+type AnswerMesh = Pick<Mesh, 'accept' | 'asks' | 'createInvite' | 'cancelInvite' | 'nameFor'>;
+
+/** A request you accepted that could no longer be used, so yours went to them instead. */
+export interface AskedBack {
+  readonly kind: 'asked_back';
+  readonly peerId: string;
+  readonly name: string;
+  /** They're offline: yours goes the next time you're both online. */
+  readonly waiting?: true;
+}
+
+/** What Accept did: you're friends (or in the group), or your own request went back to them. */
+export type Answered = Accepted | AskedBack;
+
+/**
+ * Their request can't be used, but you said yes: send them yours. Their Mac takes it at once if
+ * they still wait on you (keepFriendOffer), so the friendship finishes without them clicking again.
+ */
+async function askBack(host: OfferHost, mesh: AnswerMesh, from: string, why: 'gone' | 'expired' | 'stale'): Promise<AskedBack> {
+  try {
+    const { name, waiting } = await askFriend(host, mesh, from);
+    return { kind: 'asked_back', peerId: from, name, ...(waiting ? { waiting } : {}) };
+  } catch (err) {
+    const reason = why === 'expired' ? 'That friend request expired' : why === 'gone' ? 'That friend request is gone' : 'That friend request can’t be used any more';
+    throw new Error(`${reason}, and your own couldn’t go to them (${err instanceof Error ? err.message : String(err)}). Use Add as Friend when they’re around`);
+  }
 }

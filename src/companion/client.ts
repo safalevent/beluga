@@ -2,7 +2,7 @@
 /// <reference path="../net/mesh/modules.d.ts" />
 import b4a from 'b4a';
 import type DHT from 'hyperdht';
-import { DialError, type DialReport, type NoiseStream, type OpenRelay, dialMac } from './dial.js';
+import { DialError, type DialReport, type NoiseStream, type OpenLan, type OpenRelay, dialMac } from './dial.js';
 import { type DeviceKeys, type DeviceTicket, canonical, checkDevProof, devProof, deviceSecrets, fingerprint, hex, parseDeviceTicket, signKeyPair, verifyCert } from './device-crypto.js';
 import {
   COMPANION_PIECE,
@@ -45,6 +45,8 @@ export type DhtNode = Pick<DHT, 'connect'> & Partial<Pick<DHT, 'mutableGet'>>;
 export interface DialHints {
   /** Opens WebSockets (the app's native one, via the worklet's IPC; `ws` in Node). Without it, no relay. */
   readonly openRelay?: OpenRelay;
+  /** Opens TCP sockets (the worklet's bare-tcp, `net` in Node), for the Mac's private addresses. Without it, no LAN way. */
+  readonly openLan?: OpenLan;
   /** Relay URLs already known, best first (the pairing link's, the last welcome's). */
   readonly relays?: readonly string[];
   /** The way that worked last time on this network. */
@@ -58,6 +60,7 @@ export interface DialHints {
 
 const dialOpts = (h: DialHints) => ({
   ...(h.openRelay ? { openRelay: h.openRelay } : {}),
+  ...(h.openLan ? { openLan: h.openLan } : {}),
   ...(h.prefer ? { prefer: h.prefer } : {}),
   ...(h.staggerMs !== undefined ? { staggerMs: h.staggerMs } : {}),
   ...(h.dialTimeoutMs !== undefined ? { timeoutMs: h.dialTimeoutMs } : {}),
@@ -419,7 +422,8 @@ export class CompanionClient extends Emitter<ClientEvents> {
           return reject(new Error(`Reached something that isn’t ${this.your}`));
         }
         this.heard = Date.now();
-        this.send({ t: 'hello', v: { ...COMPANION_PROTO }, app: this.opts.app.slice(0, 40), platform: this.opts.platform, topics: this.topics, via: { path: dialed.path, tried: dialed.tried.slice(-8) } });
+        // No `lan` attempt in the hello: a Mac before 1.68 refuses a hello with a way it doesn't know.
+        this.send({ t: 'hello', v: { ...COMPANION_PROTO }, app: this.opts.app.slice(0, 40), platform: this.opts.platform, topics: this.topics, via: { path: dialed.path, tried: dialed.tried.filter((t) => t.way !== 'lan').slice(-8) } });
         this.beatEvery(this.opts.keepAliveMs ?? KEEPALIVE_MS);
       }
       sock.on('pong', () => (this.heard = Date.now()));

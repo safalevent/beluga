@@ -4,7 +4,7 @@ import path from 'node:path';
 import type { PrCheck, PrFork, PullRequest } from '../core/work-store.js';
 import { GIT_IN_ENGLISH, gitEnv, pullHeadRef } from './git.js';
 import { belugaHome } from './store.js';
-import { belugaEnv } from '../core/beluga-env.js';
+import { belugaEnv, runnable } from '../core/beluga-env.js';
 import { type GitSetup, type GitTroubleKind, classifyGitError, httpsRemoteOf } from '../shared/git-trouble.js';
 import { rememberSshRoute, sshArgsFor, withSshRoutes } from './ssh-routes.js';
 import { type GitHubRepo, PR_TARGET_KEY, ghRepoEnv, gitCommonDir, originRepo, originRepoEnv, prTargetOf, pullOfBranch, repoSlug } from './github.js';
@@ -123,7 +123,7 @@ const QUIET_ENV = { ...GIT_IN_ENGLISH, GIT_TERMINAL_PROMPT: '0', GH_PROMPT_DISAB
 const run = (cmd: string, args: readonly string[], cwd: string, timeoutMs = 20_000, extraEnv: Readonly<Record<string, string>> = {}): Promise<string> =>
   new Promise((resolve, reject) => {
     // git that reaches a remote goes over SSH where https was found not to work (ssh-routes.ts).
-    execFile(cmd, cmd === 'git' ? [...withSshRoutes(args)] : [...args], { cwd, timeout: timeoutMs, maxBuffer: 4 * 1024 * 1024, env: { ...process.env, ...extraEnv, ...QUIET_ENV } }, (err, stdout, stderr) => (err ? reject(new Error((stderr || err.message).trim())) : resolve(stdout)));
+    execFile(...runnable(cmd, cmd === 'git' ? withSshRoutes(args) : args), { windowsHide: true, cwd, timeout: timeoutMs, maxBuffer: 4 * 1024 * 1024, env: { ...process.env, ...extraEnv, ...QUIET_ENV } }, (err, stdout, stderr) => (err ? reject(new Error((stderr || err.message).trim())) : resolve(stdout)));
   });
 
 /** Where Homebrew puts programs: a Mac app started from the Dock gets a PATH without them. */
@@ -312,6 +312,7 @@ interface GhPr {
   autoMergeRequest?: unknown;
   headRefOid?: string;
   mergedAt?: string;
+  mergeCommit?: { oid?: string } | null;
   isCrossRepository?: boolean;
   maintainerCanModify?: boolean;
   headRepository?: { name?: string } | null;
@@ -347,6 +348,7 @@ function toPr(raw: GhPr): PullRequest | undefined {
     ...(open && raw.autoMergeRequest ? { autoMerge: true } : {}),
     ...(typeof raw.headRefOid === 'string' && raw.headRefOid ? { head: raw.headRefOid } : {}),
     ...(Number.isFinite(mergedAt) ? { mergedAt } : {}),
+    ...(state === 'MERGED' && typeof raw.mergeCommit?.oid === 'string' && /^[0-9a-f]{7,64}$/i.test(raw.mergeCommit.oid) ? { mergeCommit: raw.mergeCommit.oid } : {}),
     ...(fork ? { fork } : {}),
     ...(open ? mergeStateOf(raw) : {}),
   };
@@ -397,7 +399,7 @@ export function parsePrList(json: string): Map<string, PullRequest> | undefined 
   return out;
 }
 
-const PR_FIELDS = 'number,url,state,title,isDraft,statusCheckRollup,reviewDecision,mergeable,mergeStateStatus,autoMergeRequest,headRefOid,mergedAt';
+const PR_FIELDS = 'number,url,state,title,isDraft,statusCheckRollup,reviewDecision,mergeable,mergeStateStatus,autoMergeRequest,headRefOid,mergedAt,mergeCommit';
 /** What says where a fork's pull request lives (PullRequest.fork). */
 const FORK_FIELDS = 'isCrossRepository,maintainerCanModify,headRepository,headRepositoryOwner,headRefName';
 /** How many PRs one `gh pr list` asks for. */
@@ -547,7 +549,7 @@ async function mergeToBaseOnce(dir: string, head: string, base: string, opts: { 
 /** Run git and keep its exit code and both outputs (merge-tree says "conflicts" with exit 1 on stdout). */
 const gitOut = (args: readonly string[], cwd: string): Promise<{ code: number; stdout: string; stderr: string }> =>
   new Promise((resolve) => {
-    execFile('git', [...args], { cwd, timeout: 60_000, maxBuffer: 4 * 1024 * 1024, env: { ...process.env, ...QUIET_ENV, ...gitEnv(cwd) } }, (err, stdout, stderr) => resolve({ code: err ? (typeof err.code === 'number' ? err.code : -1) : 0, stdout, stderr }));
+    execFile('git', [...args], { windowsHide: true, cwd, timeout: 60_000, maxBuffer: 4 * 1024 * 1024, env: { ...process.env, ...QUIET_ENV, ...gitEnv(cwd) } }, (err, stdout, stderr) => resolve({ code: err ? (typeof err.code === 'number' ? err.code : -1) : 0, stdout, stderr }));
   });
 
 /** A failed push: git's reason in a line, and all it said (to tell SSH or login trouble from the rest). */

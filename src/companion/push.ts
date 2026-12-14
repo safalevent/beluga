@@ -165,6 +165,6 @@ export function macIdleMs(): Promise<number | undefined> {
   if (!how) return Promise.resolve(undefined);
   const [cmd, args, read] = how;
   return new Promise((resolve) => {
-    execFile(cmd, [...args], { timeout: 3_000 }, (err, out) => resolve(err ? undefined : read(String(out))));
+    execFile(cmd, [...args], { windowsHide: true, timeout: 3_000 }, (err, out) => resolve(err ? undefined : read(String(out))));
   });
 }

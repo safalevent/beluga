@@ -227,7 +227,7 @@ export function NativeSheets() {
     case 'new_sentinel':
       return <NewSentinelSheet {...(sheet.projectId ? { projectId: sheet.projectId } : {})} {...(sheet.way ? { way: sheet.way } : {})} close={close} />;
     case 'schedule':
-      return <ScheduleSheet channel={sheet.channel} {...(sheet.prompt ? { prompt: sheet.prompt } : {})} {...(sheet.onMade ? { onMade: sheet.onMade } : {})} close={close} />;
+      return <ScheduleSheet channel={sheet.channel} {...(sheet.prompt ? { prompt: sheet.prompt } : {})} {...(sheet.moment ? { moment: sheet.moment } : {})} {...(sheet.onMade ? { onMade: sheet.onMade } : {})} close={close} />;
     case 'add_tile':
       return <AddTileSheet key={sheet.dashboardId} dashboardId={sheet.dashboardId} close={close} />;
     case 'sentinel_data':
@@ -258,7 +258,7 @@ const NO_CHATS: readonly string[] = [];
 
 /** "Are you sure?" for anything; about chats, with what goes with them. */
 function ConfirmSheet({ sheet, close }: { sheet: Extract<NativeSheet, { kind: 'confirm' }>; close: () => void }) {
-  const family = useFamilyNotice(sheet.family?.ids ?? NO_CHATS, sheet.family?.action ?? 'archive');
+  const family = useFamilyNotice(sheet.family?.ids ?? NO_CHATS, sheet.family?.action ?? 'archive', sheet.family?.own ?? false);
   return (
     <Alert
       title={sheet.title}
@@ -294,7 +294,7 @@ function CheckInPendingSheet({ wsId, into, close }: { wsId: string; into: string
     <FormSheet
       title={`Check In to ${shortBranch(into)}`}
       icon="commit"
-      intro="Checks in the files this task put in your main folder, in one changeset. Your other pending changes stay pending."
+      intro="Checks in the files this task put in your main folder. Your other pending changes stay pending."
       submitLabel="Check In"
       canSubmit={Boolean(comment.trim())}
       onCancel={close}

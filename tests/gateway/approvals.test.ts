@@ -10,8 +10,11 @@ import { DEFAULT_CAPABILITIES } from '../../src/core/gateway/access.js';
 import { pretendSystem } from '../../src/core/gateway/demo-system.js';
 import { describeDevice, deviceInfo, parseBattery, parseDf } from '../../src/core/gateway/device.js';
 import { attachGateway } from '../../src/core/gateway/registry.js';
-import { FileFetcher, FileOffers } from '../../src/core/gateway/transfer.js';
-import { MAX_FILE_TOTAL } from '../../src/core/gateway/protocol.js';
+import { FileOffers, PieceAsker } from '../../src/core/gateway/transfer.js';
+import { CHUNK_BYTES, MAX_FILE_TOTAL } from '../../src/core/gateway/protocol.js';
+import { TransferRegistry } from '../../src/core/transfer/registry.js';
+import { Store } from '../../src/core/store.js';
+import { existsSync } from 'node:fs';
 import { type NoticeEvent, Notifier, detectNotices } from '../../src/core/notify.js';
 import type { Session } from '../../src/core/session.js';
 import { initialState } from '../../src/core/store.js';
@@ -263,19 +266,20 @@ describe('big files: fetched in pieces', () => {
     const offered = (await offers.offer('t_abcdefghijk', 'kay-peer-00001', file))!;
     expect(await offers.chunk('mallory-peer-01', { t: 'file_get', id: 't_abcdefghijk', ref: offered.ref, offset: 0, ts: 0 })).toMatchObject({ error: 'That file is no longer available' });
     expect(await offers.chunk('kay-peer-00001', { t: 'file_get', id: 't_otherotherx', ref: offered.ref, offset: 0, ts: 0 })).toMatchObject({ error: 'That file is no longer available' });
-    const fetcher = new FileFetcher({
+    const asker: PieceAsker = new PieceAsker({
       send: (_to, msg) => {
-        if (msg.t === 'file_get') void offers.chunk('kay-peer-00001', msg).then((c) => fetcher.onChunk('bob-peer-000001', c as never));
+        if (msg.t === 'file_get') void offers.chunk('kay-peer-00001', msg).then((c) => asker.onChunk('bob-peer-000001', c as never));
         return true;
       },
-      target: async (_t, name) => path.join(dir, `got-${name}`),
       chunkTimeoutMs: 500,
     });
-    const [good] = await fetcher.fetchAll('bob-peer-000001', 't_abcdefghijk', [{ name: 'big.bin', ref: offered.ref, size: offered.size, sha256: offered.sha256 }], () => undefined);
-    expect(good).toMatchObject({ size: 300_000, path: path.join(dir, 'got-big.bin') });
-    const [bad] = await fetcher.fetchAll('bob-peer-000001', 't_abcdefghijk', [{ name: 'again.bin', ref: offered.ref, size: offered.size, sha256: '0'.repeat(64) }], () => undefined);
-    expect(bad).toMatchObject({ error: 'it came damaged (checksum mismatch)' });
-    expect(bad!.path).toBeUndefined();
+    const reg = new TransferRegistry({ store: new Store(initialState('test')), dir: path.join(dir, 'transfers'), askUser: async () => 'no', free: async () => 1e12 });
+    const get = (name: string, sha256: string): Promise<string> =>
+      reg.receive({ peer: 'bob-peer-000001', peerName: 'bob', name, size: offered.size, sha256, source: { kind: 'gateway', taskId: 't_abcdefghijk', ref: offered.ref }, dir, chunk: CHUNK_BYTES, fetch: (o) => asker.piece('bob-peer-000001', 't_abcdefghijk', offered.ref, o) });
+    expect(await get('got-big.bin', offered.sha256)).toBe(path.join(dir, 'got-big.bin'));
+    expect(statSync(path.join(dir, 'got-big.bin')).size).toBe(300_000);
+    await expect(get('again.bin', '0'.repeat(64))).rejects.toThrow('It came damaged (checksum mismatch)');
+    expect(existsSync(path.join(dir, 'again.bin'))).toBe(false);
   });
 });
 

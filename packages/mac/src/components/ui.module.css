@@ -203,6 +203,9 @@
 /* NSSegmentedControl: a recessed track, the chosen segment raised on it, hairlines between the others. */
 .segmented {
   display: inline-flex;
+  /* Never wider than its place: in a narrow pane the labels shorten instead of spilling over. */
+  min-width: 0;
+  max-width: 100%;
   padding: 1px;
   border-radius: calc(var(--control-radius) + 1px);
   background: var(--segment-track);
@@ -221,7 +224,17 @@
   font-weight: 400;
   /* A pill is one line high: its words never break inside it (#527). */
   white-space: nowrap;
+  min-width: 0;
   transition: background var(--dur-fast), color var(--dur-fast);
+}
+.segment > svg,
+.segmentCount {
+  flex: none;
+}
+.segmentLabel {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .segmentedSmall {
   border-radius: calc(var(--control-radius-small) + 1px);

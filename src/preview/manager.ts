@@ -1,4 +1,4 @@
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { realpathSync } from 'node:fs';
 import { readFile, realpath, stat } from 'node:fs/promises';
 import type { IncomingMessage, ServerResponse } from 'node:http';
@@ -8,7 +8,8 @@ import { isSecretPath } from '../core/shares.js';
 import { type PreviewProblem, type PreviewResult, problem } from '../shared/preview/opened.js';
 import { pickComponent } from '../shared/preview/props.js';
 import { componentsOf, frameworkOf } from '../shared/preview/components.js';
-import { findStorybookPreview, findWrapper, packageMajor, sourceLoader, tailwindEntry } from './project.js';
+import { aliasesOf, findStorybookPreview, findWrapper, packageMajor, sourceLoader } from './project.js';
+import { appDirOf, appShellOf, shellModule } from './app.js';
 import type { PreviewTarget } from '../shared/preview/ref.js';
 import { PICTURE, placeholderSvg, sampleProps } from '../shared/preview/samples.js';
 import type { ComponentInfo } from '../shared/preview/shape.js';
@@ -35,6 +36,8 @@ export interface OpenSpec {
   readonly css?: string;
   /** A wrapper in the worktree that gives the component its providers (else the project's preview-wrapper file). */
   readonly wrap?: string;
+  /** A React module drawn in the component's place, its imports resolved from the file's folder (ref.ts). */
+  readonly scene?: string;
 }
 
 const IDLE_MS = 2 * 60_000;
@@ -45,6 +48,8 @@ const KEEPALIVE_MS = 25_000;
 const SETTLE_MS = 90;
 const MAX_SOURCE = 2 * 1024 * 1024;
 const PROBE_MS = 2_500;
+/** A preview opened this recently is never the one let go for room (its frame is on its way). */
+const FRESH_MS = 10_000;
 
 /** A path in the worktree, checked: inside it (links too), not a secret, a file. */
 export async function worktreeFile(root: string, rel: string): Promise<{ readonly abs: string; readonly rel: string } | PreviewProblem> {
@@ -138,10 +143,13 @@ class LiveComponent extends Live {
   problem?: PreviewProblem;
   /** The props the page starts with (the newest open's). */
   props: Readonly<Record<string, unknown>> = {};
+  /** Per component (its pick name), the props only an element will do for: the frame makes text one. */
+  elements: Readonly<Record<string, readonly string[]>> = {};
   private building?: Promise<void>;
   private inputs = new Set<string>();
 
-  constructor(key: string, root: string, readonly rel: string, private readonly bundler: Bundler) {
+  /** `app`: the component's app folder; its public/ folder is served as the app serves it (/logo.svg). */
+  constructor(key: string, root: string, readonly rel: string, private readonly bundler: Bundler, private readonly app = root) {
     super(key, root);
   }
 
@@ -188,7 +196,7 @@ class LiveComponent extends Live {
     return this.rebuild();
   }
 
-  serve(rest: string, req: IncomingMessage, res: ServerResponse): boolean {
+  serve(rest: string, req: IncomingMessage, res: ServerResponse): boolean | Promise<boolean> {
     const file = rest.split('?')[0] ?? '';
     if (file === '' || file === 'index.html') {
       send(res, 200, 'text/html; charset=utf-8', this.page());
@@ -203,11 +211,23 @@ class LiveComponent extends Live {
     // A sample picture (shared/preview/samples.ts samplePicture), drawn here.
     const picture = PICTURE.exec(file);
     if (picture) return send(res, 200, 'image/svg+xml', placeholderSvg(Number(picture[1]), picture[2])), true;
-    return false;
+    return this.servePublic(file, res);
+  }
+
+  /** A file of the app's public/ folder (its pictures, icons, fonts), as the app's server has it. */
+  async servePublic(file: string, res: ServerResponse): Promise<boolean> {
+    if (!file) return false;
+    const dir = path.join(this.app, 'public');
+    const found = await pageFile(this.root, dir, file);
+    // Only what's in public/ (an address can't climb out of it into the app's source).
+    const base = await realpath(dir).catch(() => undefined);
+    if (!found || !base || path.relative(base, found).startsWith('..')) return false;
+    sendFile(res, found, COMPONENT_CSP);
+    return true;
   }
 
   private page(): string {
-    return `<!doctype html><html lang="en" data-v="${this.version}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Preview</title><link rel="stylesheet" href="runtime.css"><link id="bundle-css" rel="stylesheet" href="bundle.css?v=${this.version}"></head><body><div id="stage"><div id="root"></div></div><script type="application/json" id="beluga-props">${inlineJson(this.props)}</script><script src="runtime.js"></script><script src="bundle.js?v=${this.version}"></script></body></html>`;
+    return `<!doctype html><html lang="en" data-v="${this.version}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Preview</title><link rel="stylesheet" href="runtime.css"><link id="bundle-css" rel="stylesheet" href="bundle.css?v=${this.version}"></head><body><div id="stage"><div id="root"></div></div><script type="application/json" id="beluga-props">${inlineJson(this.props)}</script><script type="application/json" id="beluga-elements">${inlineJson(this.elements)}</script><script type="application/json" id="beluga-server">${inlineJson(this.bundle?.server ?? [])}</script><script src="runtime.js"></script><script src="bundle.js?v=${this.version}"></script></body></html>`;
   }
 
   override async dispose(): Promise<void> {
@@ -311,30 +331,36 @@ export class PreviewManager {
     const info = await stat(found.abs);
     if (info.size > MAX_SOURCE) return problem('build', `${found.rel.split('/').pop()} is too big to preview`, 'Previews are for components, not whole bundles.');
     const framework = frameworkOf(found.abs);
+    // The app it belongs to (a monorepo's web/, or the worktree): its aliases, styles and providers.
+    const appDir = appDirOf(root, found.abs);
     // Types imported from the project's other files are followed (inside the worktree only).
-    const components = componentsOf(found.abs, await readFile(found.abs, 'utf8'), sourceLoader(root, found.abs));
-    const comp = pickComponent(components, t.export);
+    // A scene is drawn in the file's place: a module of its own beside it, never written to disk.
+    const scene = spec.scene ? { path: path.join(path.dirname(found.abs), `__beluga_scene_${createHash('sha256').update(spec.scene).digest('hex').slice(0, 10)}__.tsx`), contents: spec.scene } : undefined;
+    const drawn = scene?.path ?? found.abs;
+    const components = componentsOf(drawn, scene?.contents ?? (await readFile(found.abs, 'utf8')), sourceLoader(root, found.abs, aliasesOf(appDir)));
+    const comp = scene ? (components.find((c) => c.isDefault) ?? components[0]) : pickComponent(components, t.export, path.basename(found.abs));
+    if (scene && !comp) return problem('no-component', 'The scene has nothing to draw', 'A scene default-exports the component it draws.', `The scene for ${found.rel} has no default-exported React component (export default function Scene() { … }).`);
     if (!comp) return noComponent(found.rel, t.export, components);
     const css: string[] = [];
     if (spec.css) {
       const sheet = await worktreeFile(root, spec.css);
       if (!isProblem(sheet)) css.push(sheet.abs);
     }
-    // A Tailwind project's stylesheet comes along, so its classes are styled as in the app.
-    const tw = tailwindEntry(root);
-    if (tw && !css.includes(tw)) css.push(tw);
-    const react = framework === 'react';
-    const wrapper = react ? findWrapper(root, spec.wrap) : undefined;
-    const storybook = react ? findStorybookPreview(root) : undefined;
-    const entry = { framework, pick: comp.isDefault ? 'default' : comp.name, css, ...(wrapper ? { wrapper } : {}), ...(storybook ? { storybook } : {}), ...(framework === 'svelte' ? { svelte: packageMajor(root, 'svelte') ?? 5 } : {}) };
-    const key = `component\0${found.abs}\0${comp.name}\0${css.join('\0')}\0${wrapper ?? ''}`;
+    // What the app loads around every screen (global styles, fonts, body classes) comes along.
+    const shell = appShellOf(root, found.abs);
+    const react = Boolean(scene) || framework === 'react';
+    const wrapper = react ? findWrapper(root, spec.wrap, appDir) : undefined;
+    const storybook = react ? findStorybookPreview(root, appDir) : undefined;
+    const module = shellModule(shell);
+    const entry = { framework: scene ? ('react' as const) : framework, pick: comp.isDefault ? 'default' : comp.name, css, shell: module, app: shell.dir, ...(scene ? { scene } : {}), ...(wrapper ? { wrapper } : {}), ...(storybook ? { storybook } : {}), ...(framework === 'svelte' ? { svelte: packageMajor(appDir, 'svelte') ?? packageMajor(root, 'svelte') ?? 5 } : {}) };
+    const key = `component\0${drawn}\0${comp.name}\0${css.join('\0')}\0${wrapper ?? ''}\0${module.contents}`;
     let live = this.byKey.get(key) as LiveComponent | undefined;
     if (!live) {
       let start = this.starting.get(key);
       if (!start) {
         start = (async () => {
-          const bundler = await makeBundler(root, found.abs, found.rel, entry);
-          const made = this.keep(new LiveComponent(key, root, found.rel, bundler));
+          const bundler = await makeBundler(root, drawn, found.rel, entry);
+          const made = this.keep(new LiveComponent(key, root, found.rel, bundler, shell.dir));
           await made.rebuild();
           return made;
         })().finally(() => this.starting.delete(key));
@@ -347,6 +373,7 @@ export class PreviewManager {
     if (this.closed) return problem('off', 'Live previews are off', 'Turn them on in Settings › Experimental.');
     live.lastUsed = Date.now();
     live.props = sampleProps(comp.props, spec.props);
+    live.elements = Object.fromEntries(components.map((c) => [c.isDefault ? 'default' : c.name, c.props.filter((f) => f.shape.kind === 'node' && f.shape.element).map((f) => f.name)]));
     if (!live.bundle && live.problem) return live.problem;
     return {
       ok: true,
@@ -357,7 +384,7 @@ export class PreviewManager {
       component: { name: comp.name, exports: components.map((c) => c.name), props: comp.props, framework, ...(wrapper ? { wrapper: path.relative(realpathSync(root), wrapper) } : {}) },
       props: live.props,
       // Every component of the file with its own samples, for Show All (React: one build has them all).
-      ...(react && components.length > 1 ? { gallery: components.map((c) => ({ name: c.isDefault ? 'default' : c.name, label: c.name, props: sampleProps(c.props) })) } : {}),
+      ...(react && !scene && components.length > 1 ? { gallery: components.map((c) => ({ name: c.isDefault ? 'default' : c.name, label: c.name, props: sampleProps(c.props) })) } : {}),
     };
   }
 
@@ -371,7 +398,8 @@ export class PreviewManager {
     this.byKey.set(live.key, live);
     this.server.add(live.id, live);
     // Too many: the one looked at longest ago goes (never one a frame shows).
-    const idle = [...this.lives.values()].filter((l) => !l.watched && l !== live).sort((a, b) => a.lastUsed - b.lastUsed);
+    // Never one asked for a moment ago (its frame may not have connected yet).
+    const idle = [...this.lives.values()].filter((l) => !l.watched && l !== live && Date.now() - l.lastUsed > FRESH_MS).sort((a, b) => a.lastUsed - b.lastUsed);
     while (this.lives.size > (this.opts.maxLive ?? MAX_LIVE) && idle.length) void this.drop(idle.shift()!);
     return live;
   }

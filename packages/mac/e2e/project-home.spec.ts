@@ -130,10 +130,10 @@ test('New Plan from the home: with no goal the sheet opens in this project; with
   await page.getByRole('tab', { name: 'New Plan' }).click();
   const goal = page.getByLabel('Goal for a plan in bob-api');
   const start = page.getByRole('button', { name: /^Plan with Claude/ });
-  // Nothing typed: the New Plan sheet, already in bob-api (no project picker).
+  // Nothing typed: the New Plan sheet, already in bob-api (its Project picker always shows since #834).
   await start.click();
   const sheet = page.getByRole('dialog', { name: 'Plan in bob-api' });
-  await expect(sheet.getByRole('combobox', { name: 'Project' })).toHaveCount(0);
+  await expect(sheet.getByRole('combobox', { name: 'Project' })).toContainText('bob-api');
   await expect(sheet.getByLabel('Goal')).toBeFocused();
   await page.keyboard.press('Escape');
   await expect(sheet).toHaveCount(0);

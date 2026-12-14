@@ -29,6 +29,7 @@ import { fileManager } from '../lib/os-words.js';
 import { ThreadsSection } from '../threads/ThreadsSection.js';
 import { Panel } from './inspector-parts.js';
 import { ChatSchedules, useAssistantChannel } from '../chat/ChatSchedules.js';
+import { ApprovalActions } from '../chat/ApprovalActions.js';
 
 function Field({ label, children }: { label: string; children: ReactNode }) {
   return (
@@ -41,7 +42,6 @@ function Field({ label, children }: { label: string; children: ReactNode }) {
 
 /** Everything waiting on you, in one place, wherever you are. */
 function NeedsYou() {
-  const api = useApi();
   const actions = useActions();
   const state = useApp((st) => ({ approvals: st.approvals, questions: st.questions, projects: st.projects, shared: st.shared }), sameFields);
   const { approvals, questions } = state;
@@ -60,12 +60,7 @@ function NeedsYou() {
             {a.title}
           </div>
           <div className={s.needActions}>
-            <Button size="small" variant="primary" onClick={() => void api.host.answerApproval('yes', a.id)}>
-              Allow
-            </Button>
-            <Button size="small" variant="quiet" onClick={() => void api.host.answerApproval('no', a.id)}>
-              Deny
-            </Button>
+            <ApprovalActions approval={a} />
           </div>
         </div>
       ))}
@@ -242,17 +237,20 @@ function WorkspaceDetails({ id }: { id: string }) {
       {pr ? (
         <Panel title={`Pull request #${pr.number}`} action={<Button size="small" variant="quiet" icon="refresh" onClick={() => void api.workbench.refreshPrs(ws.id)} />}>
           <div className={s.prTitle}>{pr.title}</div>
-          <Field label="Checks">
-            <Dot tone={pr.checks === 'passing' ? 'ok' : pr.checks === 'failing' ? 'error' : pr.checks === 'pending' ? 'warn' : 'muted'} />
-            {pr.checks}
-          </Field>
+          {/* Checks only matter while the PR is open: a merged or closed one keeps the last result GitHub had, which may be stale. */}
+          {pr.state === 'OPEN' ? (
+            <Field label="Checks">
+              <Dot tone={pr.checks === 'passing' ? 'ok' : pr.checks === 'failing' ? 'error' : pr.checks === 'pending' ? 'warn' : 'muted'} />
+              {pr.checks}
+            </Field>
+          ) : null}
           <Field label="State">{pr.state === 'OPEN' ? (pr.draft ? 'Draft' : 'Open') : pr.state === 'MERGED' ? 'Merged' : 'Closed'}</Field>
           {pr.review ? <Field label="Review">{pr.review === 'APPROVED' ? 'Approved' : pr.review === 'CHANGES_REQUESTED' ? 'Changes requested' : 'Waiting for review'}</Field> : null}
           <div className={s.buttons}>
             <Button size="small" onClick={() => void openExternal(pr.url)}>
               Open on GitHub
             </Button>
-            {pr.checks === 'failing' ? (
+            {pr.state === 'OPEN' && pr.checks === 'failing' ? (
               <Button size="small" variant="primary" onClick={() => void api.workbench.fixChecks(ws.id)}>
                 Fix checks
               </Button>

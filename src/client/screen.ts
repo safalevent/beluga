@@ -51,6 +51,9 @@ const clamp = (n: number, max: number): number => Math.min(Math.max(0, max), Mat
  */
 export function viewFor(view: View, domain: Pick<DomainState, 'projects'> & Partial<Pick<DomainState, 'assistant'>>): View {
   if (view.kind === 'assistant') {
+    // Moved into Chats (the `yourMacInChats` proposal): its page is the plain chat it became.
+    const moved = view.chat ? domain.assistant?.moved?.[view.chat] : undefined;
+    if (moved && domain.projects.some((p) => p.workspaces.some((w) => w.id === moved))) return { kind: 'workspace', id: moved, tab: 'chat' };
     const chats = domain.assistant?.chats ?? [];
     if (!chats.length || (view.chat && chats.some((c) => c.id === view.chat))) return view;
     return { kind: 'assistant', chat: chats.some((c) => c.id === domain.assistant?.active) ? domain.assistant!.active : chats[0]!.id };

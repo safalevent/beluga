@@ -184,3 +184,57 @@
   border-radius: 50%;
   box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.08);
 }
+
+/*
+ * A row's pin (BLG-1260): over the row's right end, so it takes no room. It shows while the row is
+ * hovered (at once, no fade), and always when it's on (filled, in the accent): pinning it pops the
+ * icon. Pressing it doesn't pick the row.
+ */
+.pinned {
+  position: relative;
+  padding-right: 34px;
+}
+.pin {
+  position: absolute;
+  top: 50%;
+  right: 6px;
+  width: 22px;
+  height: 22px;
+  margin-top: -11px;
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--text-3);
+  cursor: default;
+  opacity: 0;
+  transition: background-color 0.1s ease, transform 0.12s cubic-bezier(0.2, 0, 0, 1);
+}
+.item:hover .pin,
+.item[data-highlighted] .pin,
+.pin[data-on] {
+  opacity: 1;
+}
+.pin[data-on] {
+  color: var(--accent);
+}
+.item:hover .pin,
+.item[data-highlighted] .pin {
+  color: rgba(255, 255, 255, 0.85);
+}
+.pin:hover {
+  background: rgba(255, 255, 255, 0.2);
+}
+.pin:active {
+  transform: scale(0.88);
+}
+@media (prefers-reduced-motion: reduce) {
+  .pin {
+    transition: none;
+  }
+}
+.pinIcon {
+  display: grid;
+  place-items: center;
+}

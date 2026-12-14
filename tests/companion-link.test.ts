@@ -304,7 +304,7 @@ describe('pairing a phone and its link', () => {
     await expect(client.call('companion.ask', [{ target: { project: 'p1' }, text: 'What is in this photo?', files: [photo, pdf] }])).resolves.toEqual({ topic: 'conv:ws:w9' });
     const methods = calls.map((c) => c.method);
     expect(methods).toEqual(['workspaces.newChat', 'attachments.expand', 'session.submit']);
-    expect(calls[0]!.args).toEqual(['p1', 'What is in this photo?']);
+    expect(calls[0]!.args).toEqual(['p1', 'What is in this photo?', null, { titleFrom: 'What is in this photo?' }]);
     const sent = calls[2]!.args as [string, { channel: string }];
     expect(sent[1]).toEqual({ channel: 'ws:w9' });
     expect(sent[0]).toMatch(/^expanded: What is in this photo\?\n\n\[image \d+\]\n\nFiles from my phone:\n- .*notes\.pdf$/);

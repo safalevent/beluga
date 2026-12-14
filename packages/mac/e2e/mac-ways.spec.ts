@@ -52,7 +52,7 @@ test('the toolbar puts what the workspace needs next up front, the rest one clic
   // Calm: the one thing to do next, Run, and ⋯ (no row of git icons, no terminal or ⌘K buttons).
   const tools = toolbar(page).getByRole('group', { name: 'Workspace actions' }).getByRole('button');
   expect(await tools.count()).toBeLessThanOrEqual(2);
-  await expect(toolbar(page).getByRole('button', { name: /^(Show|Hide) the terminal|^Everything you can do/ })).toHaveCount(0);
+  await expect(toolbar(page).getByRole('button', { name: /^(Show|Hide) the terminal|^Everything you can do|^Find or do anything/ })).toHaveCount(0);
   await toolbar(page).getByRole('button', { name: 'More for this workspace' }).click();
   await expect(page.getByRole('menuitem', { name: /Ask Your Agent to Review…/ })).toBeVisible();
   const archive = page.getByRole('menuitem', { name: /Archive…/ });

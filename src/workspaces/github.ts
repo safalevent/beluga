@@ -270,7 +270,7 @@ export type GhRunner = (args: readonly string[]) => Promise<string>;
 
 export const runGh: GhRunner = (args) =>
   new Promise((resolve, reject) => {
-    execFile('gh', [...args], { timeout: 20_000, maxBuffer: 8 * 1024 * 1024, env: { ...process.env, GH_PROMPT_DISABLED: '1', GH_NO_UPDATE_NOTIFIER: '1' } }, (err, stdout, stderr) =>
+    execFile('gh', [...args], { windowsHide: true, timeout: 20_000, maxBuffer: 8 * 1024 * 1024, env: { ...process.env, GH_PROMPT_DISABLED: '1', GH_NO_UPDATE_NOTIFIER: '1' } }, (err, stdout, stderr) =>
       err ? reject(new Error((stderr || err.message).trim())) : resolve(stdout),
     );
   });

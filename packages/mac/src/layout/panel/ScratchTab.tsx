@@ -14,6 +14,7 @@ import { openFocus } from '../../lib/panel.js';
 import { setPrefs, usePrefs } from '../../lib/prefs.js';
 import { chordLabel } from '../../lib/shortcuts-model.js';
 import { ChangedFileView } from '../../views/ChangedFile.js';
+import { WrapToggle, usePanelWrap } from '../../views/reader/WrapToggle.js';
 import { signalOf } from '../attention-model.js';
 import { ResizeHandle } from './ResizeHandle.js';
 import { useSplit } from './use-split.js';
@@ -212,6 +213,10 @@ function Preview({ of, file, list, onClose }: { of: ScratchOf; file: ScratchEntr
   const body = useRef<HTMLDivElement>(null);
   const content = useRef<HTMLDivElement>(null);
   const { follow, onScroll, followEnd } = useFollowEnd(body, content, file.path);
+  const wrap = usePanelWrap();
+  // Only text drawn as lines wraps: not pictures, PDFs, web pages or formatted Markdown.
+  const kind = fileKind(file.path);
+  const asLines = kind === 'text' || kind === 'json';
   return (
     <section className={s.preview} aria-label={name}>
       <div className={s.previewHead}>
@@ -221,6 +226,7 @@ function Preview({ of, file, list, onClose }: { of: ScratchOf; file: ScratchEntr
         </span>
         <span className={s.previewDir}>{timeAgo(file.mtime, Math.max(now, Date.now()))}</span>
         <span className={s.flex} />
+        {asLines ? <WrapToggle wrap={wrap} /> : null}
         {isViewable(file.path) ? null : <IconButton size="small" icon="toEnd" label="Follow the End" active={follow} onClick={followEnd} />}
         {owner ? null : <IconButton size="small" icon="external" label="Open With Its App" onClick={() => void openWithDefaultApp(client, local)} />}
         {owner ? null : <IconButton size="small" icon="folder" label={revealFile} onClick={() => void revealInFinder(client, local)} />}
@@ -230,7 +236,7 @@ function Preview({ of, file, list, onClose }: { of: ScratchOf; file: ScratchEntr
       <div ref={body} className={cx(s.previewBody, s.previewFile, 'selectable')} tabIndex={0} onScroll={onScroll}>
         {/* Kept as it is while the file changes (its text updated in place), so following doesn't flicker. */}
         <div ref={content} className={s.previewContent}>
-          <ChangedFileView key={file.path} at={at} variant="panel" version={file.mtime} />
+          <ChangedFileView key={file.path} at={at} variant="panel" version={file.mtime} wrap={wrap} />
         </div>
       </div>
     </section>

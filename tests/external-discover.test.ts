@@ -47,7 +47,7 @@ describe('what a client lists', () => {
     const before = { ...process.env };
     process.env.BELUGA_HOME = home;
     process.env.BELUGA_EXTERNAL_PORT = '0';
-    const session = { store: new Store(initialState('room', 'ask')), host: { setExternalAgents: () => undefined, ask: async () => 'no' }, toast: () => undefined } as unknown as Session;
+    const session = { store: new Store({ ...initialState('room', 'ask'), projectsLoaded: true }), host: { setExternalAgents: () => undefined, ask: async () => 'no' }, toast: () => undefined } as unknown as Session;
     const stop = launchExternal({ session });
     const service = needExternal(session);
     await service.setEnabled(true);

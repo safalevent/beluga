@@ -72,12 +72,14 @@ export const problem = (kind: ProblemKind, title: string, detail: string, forCla
  * contexts named in "could not find … context".
  */
 const PROVIDERS: ReadonlyArray<readonly [RegExp, (m: RegExpExecArray) => string]> = [
-  [/\bmust be used (?:with)?in(?:side)? (?:an? |the )?<?([A-Z][\w.]*)>?/, (m) => m[1]!],
+  [/\bmust be used (?:with)?in(?:side)? (?:an? |the )?[<`'"]?([A-Z][\w.]*)[>`'"]?/, (m) => m[1]!],
   [/\buseNavigate\(\) may be used only in the context of a <Router>|\buse\w+\(\) may be used only in the context of a <(\w+)>/, (m) => m[1] ?? 'Router'],
   [/could not find react-redux context value/i, () => 'a Redux Provider'],
   [/No QueryClient set, use QueryClientProvider/i, () => 'QueryClientProvider'],
   [/could not find (?:the )?["'`]?([A-Z][\w.]*)["'`]? context/i, (m) => m[1]!],
   [/\b([A-Z][\w]*(?:Provider|Context))\b(?: is)? (?:missing|not found)/, (m) => m[1]!],
+  // "useProject outside ProjectProvider", "used outside of <ThemeProvider>", "called without a StoreProvider".
+  [/\b(?:outside|without)(?: of)?(?: (?:an?|the))? <?([A-Z]\w*(?:Provider|Context|Root))>?/, (m) => m[1]!],
 ];
 
 /** The provider a failure says the component needs, if it says one. */
@@ -100,7 +102,26 @@ export function renderProblem(name: string, message: string, stack: string): Pre
       'provider',
       `${name} needs to sit inside ${provider}`,
       `A ${WRAPPER_FILE} in the project gives every preview what it needs. Your agent can set one up.`,
-      `${message}\n${stack}\n\nThe preview draws the component on its own. To give it ${provider}, create ${WRAPPER_FILE} at the project root (or src/) that default-exports a component wrapping {children} in the providers the app uses (router, theme, store, query client), with sample values. Beluga wraps every preview in it.`.trim(),
+      `${message}\n${stack}\n\nThe preview draws the component on its own. To give it ${provider}, create ${WRAPPER_FILE} at the app's root (beside its package.json, or in its src/) that default-exports a component wrapping {children} in the providers the app makes itself (its store, auth, theme), with sample values; Beluga wraps every preview of that app in it. Library providers (a router, React Query, Radix's tooltip) are given already. For a part that needs its parent (TooltipContent inside Tooltip), show it in a scene instead: end the block with "scene:" and a module that default-exports the parts put together.`.trim(),
+    );
+  }
+  // An async component: a server component (a Next page or layout), which a browser can't draw.
+  if (/\[server component\]/.test(stack)) {
+    return problem(
+      'render',
+      `${name} is a server component`,
+      'It runs on the server, so a browser can’t draw it. Your agent can show its parts in a scene.',
+      `${message}\n${stack}\n\n${name} is an async server component (React can't draw async components in a browser). Show it with a scene: end the block with "scene:" and a module that draws the client components it renders, with sample data in place of what it loads.`.trim(),
+    );
+  }
+  // It reached a database driver or the like: it's server code (a Next server component, say).
+  const server = /\[server packages: ([^\]]+)\]/.exec(stack)?.[1];
+  if (server) {
+    return problem(
+      'render',
+      `${name} reaches server code (${server})`,
+      'Previews draw in a browser. Your agent can show it in a scene that gives it its data.',
+      `${message}\n${stack}\n\n${name} imports server-only code (${server}), likely through a shared module, so it can't run in the preview's browser. Show it with a scene: end the block with "scene:" and a module that draws its client parts (or the component itself, if its server imports are only reached through props) with sample data.`.trim(),
     );
   }
   const needs = /reading '([^']+)'|undefined is not an object \(evaluating '([^']+)'\)/.exec(message);

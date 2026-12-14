@@ -202,10 +202,14 @@ export interface AgentRunInput {
   readonly dashboardTools?: DashboardTools;
   /** Your own runs: the notes of calls you were in (core/calls, BLG-715), to look up, never pasted in. */
   readonly callNotesTools?: CallNotesTools;
+  /** Live previews on: check a preview before showing it (agent/preview-tools.ts). */
+  readonly previewTools?: PreviewTools;
   /** Your own runs: your MCP servers, and signing in to one from the chat (core/mcp-sign-in.ts). */
   readonly mcpTools?: McpTools;
   /** Your own runs: find and read other chats (core/chat-links); never a friend's or a guest's. */
   readonly chatTools?: ChatTools;
+  /** An Ask chat's run (agent/ask-run.ts): it only reads chats, so only their read tools are mounted. */
+  readonly askChats?: boolean;
   /** Your own runs, when you turned agent threads on: tools to start and follow child threads (core/threads), bound to this run's chat. */
   readonly threadTools?: ThreadTools;
   /** A turn of a chaired dialogue (core/dialogues): its brief and end_dialogue tool. */
@@ -304,7 +308,8 @@ export interface PlanTools {
   get(): string;
   write(body: import('../core/plans/edit.js').BodyInput): string;
   update(ops: readonly import('../core/plans/edit.js').PlanOp[], reason?: string): string;
-  gate(milestone: string, verdict: 'pass' | 'fail', notes: string): string;
+  /** `checked`: the commit it checked and the worktree it checked in (kept for a re-check after a fail). */
+  gate(milestone: string, verdict: 'pass' | 'fail', notes: string, checked?: { readonly commit?: string; readonly worktree?: string }): string;
   /** The draft's reviewer records what it found (see core/plans/draft-review.ts). */
   review?(findings: readonly import('../core/plans/model.js').ReviewFinding[]): string;
   start(task: string): Promise<string>;
@@ -801,8 +806,17 @@ export interface ChatTools {
   send(ref: string, text: string, opts: { readonly mode?: 'queue' | 'steer'; readonly reply?: 'none' | 'wanted'; readonly requestId?: string }): Promise<string>;
   /** The final answer of the run that read a message this chat sent, or its state at the timeout. */
   wait(messageId: string, timeoutSec?: number): Promise<string>;
+  /** Settle this run's own chat when the run ends. Its answer says so, or it throws why it can't. */
+  settle(): string;
   /** The chats this run may read, newest activity first. */
   list(opts: { readonly query?: string; readonly state?: 'idle' | 'working' | 'archived'; readonly limit?: number }): string;
   /** A page of one chat, oldest first. `after` is the `next` position of the page before. */
   read(ref: string, opts: { readonly view?: 'messages' | 'activity'; readonly after?: string; readonly limit?: number }): string;
+  /** The chats this run may read that say what `query` says, best first, with excerpts and positions read can start at. */
+  search(query: string, opts: { readonly state?: 'idle' | 'working' | 'archived'; readonly limit?: number }): string;
+}
+
+/** A preview checked before it's shown (preview/check.ts): whether it draws, in words, and where its picture is. */
+export interface PreviewTools {
+  check(block: string): Promise<{ readonly ok: boolean; readonly text: string }>;
 }

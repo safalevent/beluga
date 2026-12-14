@@ -9,11 +9,16 @@ import { useTaskActions } from './use-tasks.js';
 import { FixItButton, IssueMark } from '../issues/task-bits.js';
 import t from './tasks.module.css';
 
-/** Above a worktree's conversation: the task it's doing (click to open it), and how far along it is. */
+/**
+ * Above a worktree's conversation: the task it's doing (click to open it), and how far along it is.
+ * Once its pull request merged it goes: the work is done, the top bar's pill says so (and shows the
+ * deploy), and the task is one click away there and in ⋯ › Open Task.
+ */
 export function TaskStrip({ workspaceId }: { workspaceId: string }) {
   const issue = useApp((s) => issueForWorkspace(s.board, workspaceId));
+  const merged = useApp((s) => s.prs[workspaceId]?.state === 'MERGED');
   const { open } = useTaskActions();
-  if (!issue) return null;
+  if (!issue || merged) return null;
   const ticks = checklist(issue.brief.acceptance);
   return (
     <div className={t.strip}>

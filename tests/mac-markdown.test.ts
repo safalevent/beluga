@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { type MdNode, parseAlertMarker, remarkAlerts, toAlert, withAlerts } from '../packages/mac/src/components/markdown/md-alerts.js';
 import { hastText } from '../packages/mac/src/components/markdown/hast-text.js';
 import { metaRows, splitFrontMatter } from '../packages/mac/src/components/markdown/md-frontmatter.js';
-import { anchorIds, dirOf, isMarkdownPath, joinPath, resolveImage, resolveLink } from '../packages/mac/src/components/markdown/md-paths.js';
+import { anchorIds, dirOf, isMarkdownPath, joinPath, resolveImage, resolveLink, srcsetUrl } from '../packages/mac/src/components/markdown/md-paths.js';
 
 const text = (value: string): MdNode => ({ type: 'text', value });
 const para = (...children: MdNode[]): MdNode => ({ type: 'paragraph', children });
@@ -56,6 +56,14 @@ describe('Markdown links in the reader', () => {
     for (const bad of ['javascript:alert(1)', 'JaVaScRiPt:alert(1)', 'file:///etc/passwd', 'data:text/html,<b>', '//evil.example/x', '  ', 'vscode://x']) {
       expect(resolveLink(bad, doc)).toEqual({ kind: 'blocked' });
     }
+  });
+
+  it('takes the first picture of a srcset, the way a <picture> source names it', () => {
+    expect(srcsetUrl('assets/flow.gif')).toBe('assets/flow.gif');
+    expect(srcsetUrl('  a.png 1x, b.png 2x')).toBe('a.png');
+    expect(srcsetUrl('https://x.example/a.png 640w, https://x.example/b.png 1280w')).toBe('https://x.example/a.png');
+    expect(srcsetUrl('')).toBe('');
+    expect(resolveImage(srcsetUrl('scenes/run.gif 2x'), doc)).toEqual({ kind: 'local', path: 'docs/scenes/run.gif' });
   });
 
   it('reads images next to the file, or over https', () => {

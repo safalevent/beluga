@@ -2,7 +2,7 @@ import { type AppState, peerName } from '../core/store.js';
 import { TRUST_INFO } from '../core/trust.js';
 import { TRUST_LEVELS } from '../shared/settings-schema.js';
 import { unreadCount } from '../core/work-store.js';
-import { snippet } from '../core/search.js';
+import { segments } from '../core/search.js';
 import { formatBytes } from '../shared/format.js';
 import { worktreeOrigin } from '../workspaces/origin.js';
 import type { Workspace } from '../workspaces/types.js';
@@ -68,7 +68,7 @@ export function topBarModel(state: AppState, width: number): Model {
 
 // ---------------------------------------------------------------- search
 
-/** Search results: one card-ish row per message, newest first. Click (or Enter) opens it. */
+/** Search results: one card-ish row per chat, best first, with its best excerpt. Click (or Enter) opens it there. */
 export function searchModel(state: AppState, width: number, frame = 0): Model {
   const lines: Line[] = [];
   const zones: Zone[] = [];
@@ -76,11 +76,11 @@ export function searchModel(state: AppState, width: number, frame = 0): Model {
   void frame;
   if (!s.query.trim()) {
     lines.push(plain('Type in the box below to search every conversation: chats, worktrees, archived ones too.', { color: theme.muted }));
-    lines.push(plain('All words must match. ↑↓ choose, Enter opens it.', { color: theme.muted }));
+    lines.push(plain('The chats that say it most come first. ↑↓ choose, Enter opens it.', { color: theme.muted }));
     return { lines, zones };
   }
   lines.push([
-    { text: `${s.hits.length}${s.hits.length >= 200 ? '+' : ''} result${s.hits.length === 1 ? '' : 's'}`, color: theme.text, bold: true },
+    { text: `${s.hits.length} chat${s.hits.length === 1 ? '' : 's'}`, color: theme.text, bold: true },
     { text: ` for "${s.query}" in ${s.searched} conversation${s.searched === 1 ? '' : 's'}`, color: theme.muted },
   ]);
   lines.push([]);
@@ -92,12 +92,13 @@ export function searchModel(state: AppState, width: number, frame = 0): Model {
       { text: selected ? '▸ ' : '  ', color: theme.accent },
       { text: hit.place, color: selected ? theme.text : theme.info, bold: true },
       ...(hit.archived ? [{ text: ' (archived)', color: theme.muted }] : []),
-      { text: hit.who ? `  ${hit.who}` : '', color: theme.muted },
+      { text: hit.count ? `  ${hit.count} message${hit.count === 1 ? '' : 's'}` : '  by its name', color: theme.muted },
     ];
     const y = lines.length;
     lines.push(split(head, [{ text: when, color: theme.muted }], width));
-    const snip = snippet(hit, width - 6);
-    lines.push(truncate([{ text: '    ' }, { text: snip.before, color: theme.muted }, { text: snip.match, color: theme.text, bold: true, underline: true }, { text: snip.after, color: theme.muted }], width));
+    const best = hit.excerpts[0];
+    const parts = best ? segments(best.text, best.ranges) : segments(hit.title ?? hit.place, hit.titleRanges);
+    lines.push(truncate([{ text: '    ' }, ...parts.map((p) => (p.match ? { text: p.text, color: theme.text, bold: true, underline: true } : { text: p.text, color: theme.muted }))], width));
     zones.push({ x0: 0, x1: width - 1, y, action: { type: 'search_hit', index: i }, hint: `Open ${hit.place}` });
     zones.push({ x0: 0, x1: width - 1, y: y + 1, action: { type: 'search_hit', index: i }, hint: `Open ${hit.place}` });
   });

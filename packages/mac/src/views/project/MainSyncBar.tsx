@@ -198,7 +198,7 @@ export function MainSyncBar({ project, line }: { project: Project; line: MainLin
         {plastic ? (
           <>
             {plastic.toCheckIn > 0 && !sync.operation ? (
-              <Tip label={`Check in the files the ${plural(plastic.toCheckIn, 'commit')} on ${branch} changed to ${plasticName}, with their subjects as the comment`}>
+              <Tip label={`Check in what the ${plural(plastic.toCheckIn, 'commit')} on ${branch} changed to ${plasticName}`}>
                 <Button size="small" variant="primary" icon="up" disabled={busy === 'push' || Boolean(claude)} onClick={push}>
                   {busy === 'push' ? 'Checking In…' : `Check In ${branch} to Plastic`}
                 </Button>

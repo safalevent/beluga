@@ -10,6 +10,7 @@ import { autoArchive } from './auto-archive.js';
 import { autoSettle } from './auto-settle.js';
 import { channelsOf, handSourceOf, lastLogAt, triageFacts } from './facts.js';
 import { type ChatTriage, type TriageEvent, applyTriage, handRaisedOf, settleRefusal, triageKey } from './model.js';
+import { type AskingRun, askRefusal, askedAfter, canSettleNow } from './settle-asked.js';
 
 /**
  * Runs each chat's category in the daemon: saves the records, serves triage.*, reacts to messages
@@ -70,6 +71,8 @@ export class TriageService {
   private readonly carried = new Set<string>();
   /** Workspaces archived by themselves since the daemon started: each is tried once, so a refused archive doesn't repeat each minute. */
   private readonly archiving = new Set<string>();
+  /** Chats whose agent asked to settle them when its run ends, by record. Never saved (see settle-asked.ts). */
+  private readonly asked = new Map<string, AskingRun>();
 
   constructor(private readonly deps: TriageServiceDeps) {
     for (const [key, record] of Object.entries(this.load())) deps.store.dispatch({ type: 'triage_set', channel: key, record });
@@ -96,8 +99,18 @@ export class TriageService {
     this.apply(key, { kind: 'settle', at: this.now(), why: 'you' }, channelsOf(state, key));
   }
 
+  /** The chat's own agent asks, in the middle of its run: the chat settles when that run ends well. Throws why it can't. */
+  settleAfterRun(channel: string, by: AskingRun): void {
+    const key = this.keyOf(channel);
+    const refusal = askRefusal(this.state(), key, channel, by);
+    if (refusal) throw new Error(refusal);
+    this.asked.set(key, by);
+  }
+
   unsettle(channel: string): void {
-    this.apply(this.keyOf(channel), { kind: 'unsettle' });
+    const key = this.keyOf(channel);
+    this.asked.delete(key);
+    this.apply(key, { kind: 'unsettle' });
   }
 
   /** Remind Me Later: quiet until then, and a reminder then. With the categories on or off. */
@@ -105,6 +118,7 @@ export class TriageService {
     const key = this.keyOf(channel, 'any');
     const at = this.now();
     if (until <= at) throw new Error('Pick a time in the future.');
+    this.asked.delete(key);
     this.apply(key, { kind: 'snooze', at, until, seen: handSourceOf(this.state(), key).openIds });
     this.arm();
   }
@@ -145,6 +159,7 @@ export class TriageService {
         return this.onChat(action);
       case 'agent_event':
         this.onRun(action, prev);
+        this.settleAsked(action);
         if (FINAL.has(action.event)) this.settleWhatCan();
         return;
       case 'pr':
@@ -224,6 +239,7 @@ export class TriageService {
     const at = action.ts;
     if (action.byAgent) return this.apply(key, { kind: 'agent_text', at });
     if (mine && this.unprompted) return;
+    this.asked.delete(key);
     if (mine) return this.apply(key, { kind: 'own_message', at });
     this.apply(key, { kind: self && mentionOf(self.name).test(action.text) ? 'mention' : 'person_message', at });
   }
@@ -253,6 +269,18 @@ export class TriageService {
     this.handCheck(action.channel, prev);
   }
 
+  /** The settle its agent asked for happens when that run ends. Not marked as read: its final answer is news. */
+  private settleAsked(action: Extract<Action, { type: 'agent_event' }>): void {
+    const state = this.state();
+    const key = action.channel && triageKey(state, action.channel);
+    const by = key ? this.asked.get(key) : undefined;
+    if (!key || !by) return;
+    const then = askedAfter(by, action.requestId, action.event);
+    if (then === 'keep') return;
+    this.asked.delete(key);
+    if (then === 'end' && canSettleNow(state, key)) this.apply(key, { kind: 'settle', at: this.now(), why: 'you' });
+  }
+
   /** A hand went up just now: it ends a snooze or a settle (what was already up doesn't). */
   private handCheck(channel: string | undefined, prev: DomainState): void {
     if (!channel) return;
@@ -279,6 +307,7 @@ export class TriageService {
    */
   private disable(): void {
     this.on = false;
+    this.asked.clear();
     for (const [key, record] of Object.entries(this.state().triage)) {
       if (record.lastAt === undefined) continue;
       const { lastAt: _stale, ...rest } = record;

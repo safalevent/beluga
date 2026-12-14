@@ -198,3 +198,15 @@ describe('the window notes a part of itself that crashed while drawing (BLG-905)
     expect(args.safeParse([{ part: 'window', message: 'y', extra: 1 }]).success).toBe(false);
   });
 });
+
+describe('the window notes a camera, microphone or screen that did not open (BLG-1190)', () => {
+  const args = API['diagnostics.windowMedia'].args;
+  const note = DIAGNOSTICS_HANDLERS['diagnostics.windowMedia'];
+
+  it('records which one, how long it took and its error, on one line', () => {
+    const before = blackbox.version;
+    const [failure] = args.parse([{ kind: 'screen', name: 'NotAllowedError', message: 'Permission\ndenied', ms: 31.6 }]);
+    note({} as Session, failure);
+    expect(blackbox.since(before).map((e) => [e.kind, e.text])).toEqual([['error', 'window: screen failed after 32 ms: NotAllowedError: Permission denied']]);
+  });
+});

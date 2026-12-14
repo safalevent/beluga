@@ -29,7 +29,7 @@ export const RAW_ARGS = ['-c', 'core.autocrlf=false', '-c', 'core.safecrlf=false
 
 export function run(cmd: string, args: readonly string[], opts: { cwd: string; env?: Partial<NodeJS.ProcessEnv>; timeoutMs?: number; input?: string }): Promise<string> {
   return new Promise((resolve, reject) => {
-    const child = execFile(cmd, [...args], { cwd: opts.cwd, timeout: opts.timeoutMs ?? 120_000, maxBuffer: 256 * 1024 * 1024, env: { ...process.env, ...GIT_IN_ENGLISH, GIT_TERMINAL_PROMPT: '0', ...opts.env } }, (err, stdout, stderr) => {
+    const child = execFile(cmd, [...args], { windowsHide: true, cwd: opts.cwd, timeout: opts.timeoutMs ?? 120_000, maxBuffer: 256 * 1024 * 1024, env: { ...process.env, ...GIT_IN_ENGLISH, GIT_TERMINAL_PROMPT: '0', ...opts.env } }, (err, stdout, stderr) => {
       if (err) reject(new Error((stderr || err.message).trim()));
       else resolve(stdout);
     });
@@ -50,7 +50,7 @@ export async function ignoredIn(dir: string): Promise<string[]> {
 /** `git check-ignore -v` over these paths (exit 1 is "none of them": not a failure). */
 function checkIgnore(dir: string, rels: readonly string[]): Promise<string> {
   return new Promise((resolve, reject) => {
-    const child = execFile('git', ['check-ignore', '-v', '-z', '--stdin'], { cwd: dir, env: { ...process.env, ...gitEnv(dir) }, timeout: LONG_MS, maxBuffer: 64 * 1024 * 1024 }, (err, stdout, stderr) => {
+    const child = execFile('git', ['check-ignore', '-v', '-z', '--stdin'], { windowsHide: true, cwd: dir, env: { ...process.env, ...gitEnv(dir) }, timeout: LONG_MS, maxBuffer: 64 * 1024 * 1024 }, (err, stdout, stderr) => {
       if (err && (err as { code?: unknown }).code !== 1) reject(new Error((stderr || err.message).trim()));
       else resolve(stdout);
     });

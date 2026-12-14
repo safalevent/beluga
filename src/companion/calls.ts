@@ -172,6 +172,8 @@ export const PhoneCalls = {
   'companion.defaultAgent': entry('companion.defaultAgent', done),
   // 1.14: Your Mac's chats: a new one (its id comes back), or one deleted for good.
   'assistant.newChat': entry('assistant.newChat', z.string()),
+  // Ask about past work (BLG-63): a new read-only chat answering the question → its id.
+  'assistant.ask': entry('assistant.ask', z.string()),
   'assistant.deleteChat': entry('assistant.deleteChat', done),
   'chats.resolve': entry('chats.resolve', ChatResolveResult),
   'companion.openOnMac': entry('companion.openOnMac', OpenOnMacResult),

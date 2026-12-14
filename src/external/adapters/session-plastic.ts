@@ -154,12 +154,14 @@ export function sessionPlastic(session: Session): PlasticPort {
       const result = await ctl().land(id);
       if (!result) throw new Error(`Beluga could not land ${ws.name}. It stays as it was.`);
       if (result.ok) return { landed: true, changesets: result.landed, into: ws.base ?? need(id).base };
-      return { landed: false, reason: result.reason, files: result.files };
+      return { landed: false, reason: result.reason, files: result.files, ...('solving' in result && result.solving ? { solving: true } : {}) };
     },
     updateMain: async (projectId) => {
       const project = need(projectId);
       const outcome = await ctl().mainSync.update(project.id, { quiet: true });
-      if (outcome.kind === 'updated' || outcome.kind === 'up_to_date') return { updated: outcome.kind === 'updated', branch: outcome.branch };
+      if (outcome.kind === 'updated') return { updated: true, branch: outcome.branch };
+      // Not updated, and nothing wrong: said so, so it reads as no failure.
+      if (outcome.kind === 'up_to_date') return { updated: false, upToDate: true, branch: outcome.branch, message: 'The main folder already has the newest changeset of its branch.' };
       return { updated: false, message: 'message' in outcome ? outcome.message : `The main folder could not update (${outcome.kind}).` };
     },
     taskAt: async (projectId, changeset, by, name) => {

@@ -17,6 +17,8 @@ export interface CompileRequest {
   readonly file: string;
   /** Tailwind's or Svelte's major version. */
   readonly major?: number;
+  /** The component's app folder in the worktree (Tailwind is found and scans from there). */
+  readonly app?: string;
 }
 export interface CompileAnswer {
   readonly contents?: string;
@@ -63,7 +65,7 @@ export function readable(root: string): string[] {
 
 function start(root: string): Child {
   const flags = ['--permission', ...readable(root).map((p) => `--allow-fs-read=${p}`), '--allow-addons', '--input-type=module', '-e', COMPILE_CHILD];
-  const proc = spawn(process.execPath, flags, { cwd: root, stdio: ['ignore', 'ignore', 'pipe', 'ipc'], env: { NODE_ENV: 'production' } });
+  const proc = spawn(process.execPath, flags, { windowsHide: true, cwd: root, stdio: ['ignore', 'ignore', 'pipe', 'ipc'], env: { NODE_ENV: 'production' } });
   const child: Child = { proc, pending: new Map() };
   proc.on('message', (raw) => {
     const msg = raw as CompileAnswer & { id: number };
@@ -99,6 +101,12 @@ export function compileIn(worktree: string, request: CompileRequest): Promise<Co
   } catch {
     /* a virtual one (Svelte's host): as it is */
   }
+  let app = request.app ?? root;
+  try {
+    app = realpathSync(app);
+  } catch {
+    app = root;
+  }
   const child = children.get(root) ?? start(root);
   const id = ++next;
   return new Promise<CompileAnswer>((resolve) => {
@@ -112,7 +120,7 @@ export function compileIn(worktree: string, request: CompileRequest): Promise<Co
       resolve(a);
     });
     try {
-      child.proc.send({ id, root, ...request, file });
+      child.proc.send({ id, root, ...request, file, app });
     } catch {
       child.pending.delete(id);
       clearTimeout(timer);

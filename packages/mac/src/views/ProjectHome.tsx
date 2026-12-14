@@ -403,7 +403,7 @@ function HomeComposer({ project }: { project: Project }) {
       // The worktree is made in the background, its row and "Making…" page there at once (BLG-942): you can go on right away.
       setText("");
       setName("");
-      const ahead = makeAhead(client, project.id, named || message || "worktree", { ...(picked ? { base: picked } : {}), asked: message });
+      const ahead = makeAhead(client, project.id, named || message || "worktree", { ...(picked ? { base: picked } : {}), ...(agent ? { agent } : {}), asked: message });
       void api.workspaces
         .startWorktree(project.id, message, {
           ...(picked ? { base: picked } : {}),

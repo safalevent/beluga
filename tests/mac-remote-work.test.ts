@@ -75,8 +75,8 @@ describe('search finds chats on every computer', () => {
   });
 
   it('lists them after this Mac’s chats, and their messages after this Mac’s', () => {
-    const hit = { channel: 'ws:w1', place: 'retries', who: 'you', text: 'retry the webhook', at: 0, ts: 1 };
+    const hit = { channel: 'ws:w1', place: 'retries', ts: 1, count: 1, titleRanges: [], excerpts: [] };
     const results = sidebarResults('retry', [], { query: 'retry', hits: [] }, { chats: matchRemoteChats('retries', sources), messages: [{ machine: { id: box.id, name: 'build-box' }, id: 'w1', label: 'retries', detail: 'build-box', hit }] });
-    expect(results.map((r) => r.type)).toEqual(['remote', 'remote', 'all']);
+    expect(results.map((r) => r.type)).toEqual(['remote', 'remote', 'all', 'ask']);
   });
 });

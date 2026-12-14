@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
@@ -51,7 +51,7 @@ describe('worktree, merge and phone look tools', () => {
   const port = {
     family: () => [],
     worktree: (ref: string) => worktrees[ref],
-    task: (key: string) => ({ 'BOB-1': { key: 'BOB-1', projectId: 'p1' }, 'THEIR-1': { key: 'THEIR-1', projectId: 'p2' } })[key],
+    task: (key: string) => ({ 'BOB-1': { key: 'BOB-1', projectId: 'p1' }, 'BOB-2': { key: 'BOB-2', projectId: 'p1', workingIn: 'w2' }, 'THEIR-1': { key: 'THEIR-1', projectId: 'p2' } })[key],
     startTask: vi.fn(async () => ({ chatId: 'w9', message: 'Work on BOB-1.' })),
     startPlan: vi.fn(async () => ({ id: 'pl1', chatId: 'c7' })),
     archive: vi.fn(async () => true),
@@ -181,30 +181,32 @@ describe('worktree, merge and phone look tools', () => {
     expect(cards).toHaveLength(2);
   });
 
-  it('an Always on a merge is saved: it holds after Beluga starts again, until the agent is revoked', async () => {
+  it('an Always on a merge holds until Beluga quits: not after a start, and an older saved list is not used (B2-137)', async () => {
     let c = await connect('trusted');
     answer = 'always';
     await call(c, 'merge_worktree', { worktree: 'w3' });
-    await call(c, 'archive_worktree', { worktree: 'w3' });
-    expect(cards).toHaveLength(2);
-    const restart = async (): Promise<Client> => {
-      await client?.close();
-      client = undefined;
-      await service.stop();
-      service = await open();
-      return attach();
-    };
-    c = await restart();
     expect(await call(c, 'merge_worktree', { worktree: 'w3' })).toEqual({ merged: true });
+    expect(cards).toHaveLength(1);
+    expect(cards[0]!.title).toContain('(Always: for api, until Beluga quits)');
+    expect(readFileSync(path.join(dir, 'c.json'), 'utf8')).not.toContain('always');
+    // A list an older Beluga saved: the file still loads, and the list means nothing now.
+    const file = path.join(dir, 'c.json');
+    writeFileSync(file, JSON.stringify({ ...JSON.parse(readFileSync(file, 'utf8')), always: [`${grantId} merge_worktree project:p1`] }));
+    await client?.close();
+    client = undefined;
+    await service.stop();
+    service = await open();
+    expect(service.status().url).toBeDefined();
+    c = await attach();
+    await call(c, 'merge_worktree', { worktree: 'w3' });
     expect(cards).toHaveLength(2);
-    // Only the merge's: an archive's Always held until Beluga quit.
-    await call(c, 'archive_worktree', { worktree: 'w3' });
-    expect(cards).toHaveLength(3);
-    expect(cards[0]!.title).not.toContain('until Beluga quits');
-    expect(cards[2]!.title).toContain('until Beluga quits');
-    // Revoked, it is gone from the file too: an agent that comes later starts with a card.
-    service.revoke(grantId);
-    expect(readFileSync(path.join(dir, 'c.json'), 'utf8')).not.toContain(grantId);
+    expect(readFileSync(file, 'utf8')).not.toContain('"always"');
+  });
+
+  it('a merge refused for uncommitted changes names the tools that fix it (B2-131)', async () => {
+    const c = await connect('full');
+    vi.mocked(port.merge).mockRejectedValueOnce(new Error('w3 has uncommitted changes. Commit them first.'));
+    expect(await call(c, 'merge_worktree', { worktree: 'w3' })).toMatchObject({ error: 'invalid_request', message: expect.stringMatching(/worktree_commit.*force: true/) });
   });
 
   it('an Always on a merge covers a forced merge where an agent works', async () => {
@@ -406,6 +408,12 @@ describe('worktree, merge and phone look tools', () => {
 
   it('start_task with checkinPaths asks a person at full too, with an Always for the project, and says what was checked in', async () => {
     const c = await connect();
+    // A git project has nothing to check in: refused with what to do instead, and no card.
+    expect(await call(c, 'start_task', { key: 'BOB-1', checkinPaths: ['board/c1.md'] })).toMatchObject({ error: 'invalid_request', message: expect.stringContaining('localChanges') });
+    expect(cards).toHaveLength(0);
+    const plastic = port.plastic as { projectOf: (id: string) => unknown };
+    const gitOnly = plastic.projectOf;
+    plastic.projectOf = () => ({ root: '/api' });
     // No paths: start_task runs with no card, as before.
     await call(c, 'start_task', { key: 'BOB-1' });
     expect(cards).toHaveLength(0);
@@ -423,6 +431,7 @@ describe('worktree, merge and phone look tools', () => {
     expect(cards).toHaveLength(2);
     vi.mocked(port.startTask).mockReset();
     vi.mocked(port.startTask).mockImplementation(async () => ({ chatId: 'w9', message: 'Work on BOB-1.' }));
+    plastic.projectOf = gitOnly;
   });
 
   it('start_task checks a model before the worktree is made and sends it with the task\'s run', async () => {
@@ -454,6 +463,25 @@ describe('worktree, merge and phone look tools', () => {
     expect(await call(c, 'start_plan', { project: 'api', goal: 'Ship', autonomy: 'gated', testsAt: 'end', planner: claude, plan: true })).toEqual({ plan: 'pl1', chatId: 'c7', runId: 'r2', delivery: 'started' });
     expect(port.startPlan).toHaveBeenCalledWith('p1', 'Ship', { id: expect.any(String), name: 'GrokBot' }, expect.objectContaining({ autonomy: 'gated', testsAt: 'end', planner: claude }));
     expect(control.send).toHaveBeenCalledWith(expect.objectContaining({ chatId: 'c7', message: 'Ship', by: expect.objectContaining({ name: 'GrokBot' }) }));
+  });
+
+  it('start_task on a task already being worked on says which chat, before any card', async () => {
+    const c = await connect('full');
+    vi.mocked(port.startTask).mockClear();
+    expect(await call(c, 'start_task', { key: 'BOB-2', then: 'land' })).toMatchObject({ error: 'invalid_request', message: expect.stringMatching(/chat w2.*beluga_chat_send.*archive_worktree/) });
+    expect(cards).toHaveLength(0);
+    expect(port.startTask).not.toHaveBeenCalled();
+  });
+
+  it('start_plan with an agent that cannot run here makes no plan', async () => {
+    const c = await connect('full');
+    control.checkReady = vi.fn(async (runtime: string) => {
+      if (runtime === 'codex') throw new ToolRefusal('invalid_request', 'codex is not installed on this computer.');
+    });
+    vi.mocked(port.startPlan).mockClear();
+    expect(await call(c, 'start_plan', { project: 'api', goal: 'Ship', checker: { runtime: 'codex', label: 'Codex' } })).toMatchObject({ error: 'invalid_request', message: expect.stringContaining('codex') });
+    expect(port.startPlan).not.toHaveBeenCalled();
+    delete control.checkReady;
   });
 
   it('list_work shows only what it reaches', async () => {

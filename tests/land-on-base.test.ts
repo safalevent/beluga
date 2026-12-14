@@ -184,14 +184,14 @@ describe('where it stands', () => {
     return branchState({ projects: [project], gh: true, prs: pr ? { [w.id]: { number: 3, url: 'u', state: pr, title: 't', draft: false, checks: 'passing' } } : {}, conflicts: {} }, w)!;
   };
 
-  it('work waiting lands on main, with Land Now first and Keep on Its Branch', () => {
+  it('work waiting lands on main, with Land Now first and Stay on Its Branch', () => {
     const b = at(ws({ landOnBase: true, status: { changed: 2, ahead: 1, behind: 0 } }));
     expect([b.label, b.tone]).toEqual(['Lands on main', 'info']);
     expect(b.detail).toContain('2 changes and 1 commit land on main');
     expect(b.steps.map((s) => s.id)).toEqual(['land', 'land_off']);
   });
 
-  it('everything landed: On main, and archive or keep it on its branch', () => {
+  it('everything landed: On main, and archive or stay on its branch', () => {
     const b = at(ws({ landOnBase: true }));
     expect([b.label, b.tone]).toEqual(['On main', 'ok']);
     expect(b.steps.map((s) => s.id)).toEqual(['archive', 'land_off']);
@@ -286,7 +286,7 @@ describe('the lander', () => {
       subscribe: (l: () => void) => (listeners.push(l), () => undefined),
       dispatch: (a: { type: string; text?: string }) => void (a.type === 'system' && said.push(a.text ?? '')),
     } as unknown as Store;
-    new Lander({
+    const lander = new Lander({
       store,
       find: () => ws,
       land: async (id) => (lands.push(id), results.shift() ?? { ok: true, landed: 0 }),
@@ -303,7 +303,7 @@ describe('the lander', () => {
       for (const l of listeners) l();
       await new Promise((r) => setTimeout(r, 0));
     };
-    return { step, said, asked, lands, solved };
+    return { step, said, asked, lands, solved, lander };
   }
 
   it('lands when the turn ends, with a merged line in the chat', async () => {
@@ -334,6 +334,14 @@ describe('the lander', () => {
     await t.step([card('done'), card('done', 'r2')]);
     expect(t.solved).toEqual(['w1']);
     expect(landingWords({ ok: true, landed: 1 }, '/main', false, true)?.text).not.toMatch(/push|Commit/i);
+  });
+
+  it('a land called directly says a first Plastic conflict went to its agent, and a second does not (B2-131)', async () => {
+    const conflict: LandResult = { ok: false, reason: 'conflict', files: ['main.tscn'] };
+    const t = setup([conflict, conflict], { ...worktree, branch: '/main/fix', plasticTask: { rep: 'game@example.com' } } as Workspace);
+    expect(await t.lander.land('w1')).toMatchObject({ reason: 'conflict', solving: true });
+    expect(t.solved).toEqual(['w1']);
+    expect(await t.lander.land('w1')).not.toHaveProperty('solving');
   });
 
   it('a pending changes task that is behind in a file it changed is brought up to date by Beluga, once; a second refusal is said (B2-102)', async () => {

@@ -47,8 +47,12 @@ export function launchExternal(deps: { readonly session: Session; readonly log?:
     tools: withDiscovery([...readTools(reads, { alsoTools: [...chatControl.map((t) => t.name), ...DISCOVERY_TOOLS], moreTools: others.length }), ...chatControl], others),
     // A card with no chat waits in the agent's own place, not in the group chat.
     // The agent is the card's peer: its cap on waiting cards applies and a stop finds them. The answer is only for this call, and writes no trust.
-    ask: (title, detail, once, card, signal) => deps.session.host.ask('tool', title, detail, card ? externalRequester(card.agentId) : undefined, card?.chatId ? `ws:${card.chatId}` : card ? externalRequester(card.agentId) : 'room', { once, call: true, ...(card ? { asker: card.agent } : {}), ...(signal ? { signal } : {}) }),
+    ask: (title, detail, once, card, signal) => {
+      let full = false;
+      return deps.session.host.ask('tool', title, detail, card ? externalRequester(card.agentId) : undefined, card?.chatId ? `ws:${card.chatId}` : card ? externalRequester(card.agentId) : 'room', { once, call: true, ...(card ? { asker: card.agent } : {}), ...(signal ? { signal } : {}), onFull: () => (full = true) }).then((answer) => (full ? 'full' : answer));
+    },
     stopWork: (grantId) => stopAgentWork(deps.session, grantId),
+    starting: () => !deps.session.store.getState().projectsLoaded,
     notify: (grant) => deps.session.toast(`${grant.name} connected to Beluga as an external agent (${grant.level})`, 'info'),
     notifyRemoteFull: (grant) => {
       const body = `${grant.name} at ${grant.redirectHost} has Full trust from outside this computer. ${REMOTE_FULL_WARNING} Revoke it in Settings › External agents if you didn't mean this.`;
@@ -65,7 +69,7 @@ export function launchExternal(deps: { readonly session: Session; readonly log?:
       deps.session.notifier.notify({ kind: 'problems', title: `${grant.name} was suspended`, body: 'It was refused again and again, so Beluga stopped it. Resume or revoke it in Settings › External agents.' });
     },
   });
-  deps.session.host.setExternalAgents(grantLookup(service.grants, Date.now));
+  deps.session.host.setExternalAgents(grantLookup(service.grants, Date.now, () => service.status().paused === true));
   attachExternal(deps.session, service);
   const starting = service.start();
   return async () => {

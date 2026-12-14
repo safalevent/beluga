@@ -12,6 +12,8 @@ export interface CommandSpec {
   readonly internal?: boolean;
   /** Takes the rest of the line as is (the daemon parses its own flags). */
   readonly passThrough?: boolean;
+  /** Prints its own usage for --help (a pass-through command with sub-commands). */
+  readonly ownHelp?: boolean;
 }
 
 export const COMMANDS = {
@@ -40,8 +42,8 @@ export const COMMANDS = {
   version: { usage: ['beluga version'], summary: 'show the version', options: {} },
   help: { usage: ['beluga help [command]'], summary: 'show this help, or one command’s', options: {} },
   daemon: { usage: ['beluga daemon [--keep-alive] [demo]'], summary: "run Beluga's engine for the Beluga app", options: {}, internal: true, passThrough: true },
-  mcp: { usage: ['beluga mcp <command>'], summary: "external agents' server: pair, list, stop and revoke them (beluga mcp --help)", options: {}, passThrough: true },
-  chat: { usage: ['beluga chat <command>'], summary: 'start and follow chats from a script (beluga chat --help)', options: {}, passThrough: true },
+  mcp: { usage: ['beluga mcp <command>'], summary: "external agents' server: pair, list, stop and revoke them (beluga mcp --help)", options: {}, passThrough: true, ownHelp: true },
+  chat: { usage: ['beluga chat <command>'], summary: 'start and follow chats from a script (beluga chat --help)', options: {}, passThrough: true, ownHelp: true },
   'mcp-serve': { usage: ['beluga mcp-serve <suite>'], summary: "one suite of Beluga's tools over stdio, for a run", options: {}, internal: true, passThrough: true },
 } as const satisfies Record<string, CommandSpec>;
 
@@ -102,21 +104,22 @@ export function parseCommand(argv: readonly string[]): ParsedCommand {
   const spec: CommandSpec = COMMANDS[name];
   const help = rest.includes('--help') || rest.includes('-h');
   // People's own pass-through commands (`web`) still answer --help; the Mac app's take it as theirs.
-  if (spec.passThrough && (spec.internal || !help)) return { name, flags: {}, positionals: rest };
+  if (spec.passThrough && (spec.internal || spec.ownHelp || !help)) return { name, flags: {}, positionals: rest };
   if (help) return { name: 'help', flags: {}, positionals: [name] };
   try {
     const { values, positionals } = parseArgs({ args: rest, options: spec.options, allowPositionals: true, strict: true });
     return { name, flags: values as ParsedCommand['flags'], positionals };
   } catch (err) {
-    throw new UsageError(argsProblem(err, name), name);
+    throw new UsageError(argsProblem(err, `beluga ${name}`), name);
   }
 }
 
-/** What node:util's parseArgs said, in our words (its own run past 80 columns). */
-function argsProblem(err: unknown, command: CommandName): string {
+/** What node:util's parseArgs said, in our words (its own run past 80 columns). `command` as typed: "beluga mcp pair". */
+export function argsProblem(err: unknown, command: string): string {
   const e = err as { code?: string; message?: string };
   const option = /'([^']+)'/.exec(e.message ?? '')?.[1];
-  if (e.code === 'ERR_PARSE_ARGS_UNKNOWN_OPTION' && option) return `\`beluga ${command}\` has no ${option}.`;
+  if (e.code === 'ERR_PARSE_ARGS_UNKNOWN_OPTION' && option) return `\`${command}\` has no ${option}.`;
+  if (e.code === 'ERR_PARSE_ARGS_UNEXPECTED_POSITIONAL' && option) return `\`${command}\` takes no ${option}.`;
   if (e.code === 'ERR_PARSE_ARGS_INVALID_OPTION_VALUE' && option) return `${option.split(/[ ,]/)[0]} needs a value after it.`;
   return (e.message ?? String(err)).split('\n')[0]!;
 }

@@ -1,3 +1,4 @@
+import { TransferRegistry } from './transfer/registry.js';
 import { execFile } from 'node:child_process';
 import { removeSubscriptionHome, shareSignIns, subscriptionEnv } from '../agent/runtime/subscription-home.js';
 import { onSignIn } from '../agent/runtime/routing-env.js';
@@ -9,6 +10,7 @@ import { runtimeChoices } from '../shared/agent-runtimes.js';
 import type { SessionOptions, Session } from './session.js';
 import { appContextsOf } from '../mcp-apps/contexts.js';
 import { threadsOf } from './threads/launch.js';
+import { needTriage } from './triage/launch.js';
 import type { ModelChoice } from './work-store.js';
 import { WorkspaceController } from './workspace-controller.js';
 import { Notifier } from './notify.js';
@@ -247,6 +249,7 @@ export function createSessionParts(session: Session, opts: SessionOptions): Sess
       system: (text, level) => session.system(text, level),
       requestTimeoutMs: opts.requestTimeoutMs,
       downloadDir: opts.downloadDir,
+      served: (from, share, p, upTo, total) => remote.files.served(from, share, p, upTo, total),
     });
     const host = new AgentHost({
       store: opts.store,
@@ -254,6 +257,7 @@ export function createSessionParts(session: Session, opts: SessionOptions): Sess
       send: (body, o) => session.send(body, o),
       agent: () => session.backend,
       ...(opts.openPage ? { openPage: opts.openPage } : opts.open ? { openPage: async (url: string) => opts.open?.(url) } : {}),
+      ...(opts.drawPreview ? { drawPreview: opts.drawPreview } : {}),
       runsAs: (channel, agent) => subscriptions.runsAs(channel, agent),
       agentRef: (channel) => (channel ? workspaces?.agentOf(channel, session.agentRef) : undefined) ?? session.agentRef,
       // A room ask that names one of your agents (BLG-520): the ones your card lists, and whether each runs here.
@@ -283,10 +287,12 @@ export function createSessionParts(session: Session, opts: SessionOptions): Sess
       confirmTool: (toolName, input) => sentinelOf(session)?.confirmWords(toolName, input),
       plans: (channel, from, chain) => plansOf(session)?.forRun(channel, from, chain),
       threads: (channel) => threadsOf(session)?.forRun(channel),
+      settleAfterRun: (channel, by) => needTriage(session).settleAfterRun(channel, by),
       threadChoice: (way) => session.setPrefs(way === 'thread' ? { agentThreads: true } : { threadOffer: 'move' }),
       appContext: (channel) => appContextsOf(session).take(channel),
       // "Your Mac"'s chats, and your own asks in friends' chats (BLG-207): both work in its folder.
       assistant: (channel, from) => assistantOf(session)?.forRun(channel, from) ?? assistantOf(session)?.forChat(channel, from),
+      plainChatMac: (channel, from) => assistantOf(session)?.forPlainChat(channel, from),
       // Your "@claude" in a worktree a friend shared with you: your agent, here, reading theirs (core/shared-guest).
       guestRun: (channel, from) => {
         const ws = from === session.selfId ? sharing.sharedFor(channel) : undefined;
@@ -327,8 +333,16 @@ export function createSessionParts(session: Session, opts: SessionOptions): Sess
             saving: () => opts.store.getState().powerSaving,
           })
         : undefined;
+    // Big files on every path (BLG-1294): one list, one prompt (its own card), resumable.
+    const transfers = new TransferRegistry({
+      store: opts.store,
+      dir: path.join(belugaHome(), 'transfers'),
+      askUser: (info, title, detail, peer, conversation, signal) => host.askTransfer(info, title, detail, peer, conversation ?? 'room', signal),
+      ended: (channel, text) => opts.store.dispatch({ type: 'system', channel, text, level: 'info' }),
+    });
     const remote = new RemoteWork({
       store: opts.store,
+      transfers,
       selfId: () => session.selfId,
       send: (body, o) => session.send(body, o),
       request: (to, b) => files.request(to, b),
@@ -385,5 +399,5 @@ const SIGN_OUT_MS = 30_000;
 const runsWell = (command: readonly string[] | undefined, env: Readonly<Record<string, string>>): Promise<boolean> =>
   new Promise((resolve) => {
     if (!command) return resolve(false);
-    execFile(command[0]!, command.slice(1), { env, timeout: SIGN_OUT_MS, shell: /\.(cmd|bat)$/i.test(command[0]!) }, (err) => resolve(!err));
+    execFile(command[0]!, command.slice(1), { windowsHide: true, env, timeout: SIGN_OUT_MS, shell: /\.(cmd|bat)$/i.test(command[0]!) }, (err) => resolve(!err));
   });

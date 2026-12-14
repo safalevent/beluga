@@ -79,6 +79,8 @@ export interface AssistantChat {
   readonly createdAt: number;
   /** Beluga's own (BLG-568: a sentinel's run or ask): found from its run, not a tab of yours (BLG-566), not counted in Open chats. */
   readonly auto?: true;
+  /** An Ask chat (BLG-63): a question about past work, answered read-only from your chats. */
+  readonly ask?: true;
 }
 
 /** Your own chats, the tabs: Beluga's own are shown only while open (Open Chat on a sentinel's run). */
@@ -88,6 +90,11 @@ export const tabChats = (a: AssistantChats): readonly AssistantChat[] => a.chats
 export interface AssistantChats {
   readonly chats: readonly AssistantChat[];
   readonly active: string;
+  /**
+   * With `yourMacInChats` on: each of your chats that moved into Chats → the plain chat it became
+   * (its workspace id; '' for one that had nothing in it). An old channel of one goes there.
+   */
+  readonly moved?: Readonly<Record<string, string>>;
 }
 
 export const NO_ASSISTANT_CHATS: AssistantChats = { chats: [], active: FIRST_CHAT };
@@ -101,4 +108,32 @@ export function assistantChatTitle(channel: string, log: ReadonlyArray<{ readonl
   const line = chatMentionsAsTitles(first?.text ?? '').split('\n').map((l) => l.trim()).find(Boolean) ?? '';
   if (!line) return 'New chat';
   return line.length > max ? `${line.slice(0, max - 1).trimEnd()}…` : line;
+}
+
+/** What macChatTarget reads: the proposal's switch, Your Mac's chats, the plain chats and when each last spoke. */
+interface TargetSource {
+  readonly prefs: { readonly yourMacInChats?: boolean };
+  readonly assistant: AssistantChats;
+  readonly projects: ReadonlyArray<{ readonly id: string; readonly root: string; readonly workspaces: ReadonlyArray<{ readonly id: string; readonly kind: string; readonly archived?: boolean; readonly pending?: boolean; readonly createdAt: number }> }>;
+  readonly log: ReadonlyArray<{ readonly channel: string; readonly ts: number }>;
+}
+
+/**
+ * Where a message to one of Your Mac's channels goes with `yourMacInChats` on (its chats moved into
+ * Chats): a moved chat's plain chat (`ws:<id>`), or `new` for a new plain chat. `newest`: the phone's
+ * Ask your Mac, which goes on in the plain chat you used last (a new one when there is none).
+ * Undefined: as it is (the proposal is off, it isn't Your Mac's, or it is a chat Your Mac still has,
+ * as a sentinel's run's).
+ */
+export function macChatTarget(state: TargetSource, channel: string, opts: { readonly newest?: boolean } = {}): string | undefined {
+  const id = assistantChatOf(channel);
+  if (!state.prefs.yourMacInChats || id === undefined || state.assistant.chats.some((c) => c.id === id)) return undefined;
+  const plain = state.projects.find((p) => p.id === 'chats' && !p.root)?.workspaces.filter((w) => w.kind === 'chat' && !w.archived && !w.pending) ?? [];
+  const moved = state.assistant.moved?.[id];
+  if (moved && plain.some((w) => w.id === moved)) return `ws:${moved}`;
+  if (!opts.newest || !plain.length) return 'new';
+  const last = new Map<string, number>();
+  for (const l of state.log) if (l.channel.startsWith('ws:')) last.set(l.channel, Math.max(last.get(l.channel) ?? 0, l.ts));
+  const when = (w: (typeof plain)[number]): number => last.get(`ws:${w.id}`) ?? w.createdAt;
+  return `ws:${[...plain].sort((a, b) => when(b) - when(a))[0]!.id}`;
 }

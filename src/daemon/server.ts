@@ -161,10 +161,17 @@ export class DaemonServer {
    * Ask a screen to do what only it can (copy text, open a link…): the one whose request this is,
    * else the most recently active one that can.
    */
-  callCap(cap: Cap, args: readonly unknown[], caller?: string): Promise<unknown> {
+  callCap(cap: Cap, args: readonly unknown[], caller?: string, timeoutMs?: number): Promise<unknown> {
     const client = this.clients.pick(cap, caller);
     if (!client) return Promise.reject(new Error(`No screen can ${cap} right now`));
-    return this.capOn(client, cap, args);
+    return this.capOn(client, cap, args, timeoutMs);
+  }
+
+  /** Ask the Mac app (never a browser or a phone) to do what only it can: draw a preview off screen. */
+  callMacCap(cap: Cap, args: readonly unknown[], timeoutMs?: number): Promise<unknown> {
+    const client = this.clients.pickKind(cap, 'mac');
+    if (!client) return Promise.reject(new Error(`No Beluga app can ${cap} right now`));
+    return this.capOn(client, cap, args, timeoutMs);
   }
 
   /** Show a desktop notification on one screen (the Mac app when it's there). */
@@ -173,13 +180,13 @@ export class DaemonServer {
     if (client) void this.capOn(client, 'notify', args).catch(() => undefined);
   }
 
-  private capOn(client: ConnectedClient, cap: Cap, args: readonly unknown[]): Promise<unknown> {
+  private capOn(client: ConnectedClient, cap: Cap, args: readonly unknown[], timeoutMs?: number): Promise<unknown> {
     const id = randomUUID();
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => {
         this.capCalls.delete(id);
         reject(new Error(`The screen didn't ${cap} in time`));
-      }, this.opts.capTimeoutMs ?? 10_000);
+      }, timeoutMs ?? this.opts.capTimeoutMs ?? 10_000);
       timer.unref?.();
       this.capCalls.set(id, { resolve, reject, timer });
       client.send({ t: 'cap_call', id, cap, args });

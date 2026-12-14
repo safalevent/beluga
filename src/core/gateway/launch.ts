@@ -93,6 +93,8 @@ export function launchGateway(host: GatewayHost): () => void {
   const gateway = new Gateway({
     store,
     dir,
+    // The demo keeps its own (it never says yes to a big file); the real one shares the session's list and prompt.
+    ...(host.demo ? {} : { transfers: session.remote.transfers }),
     scratch: dir,
     selfId: () => session.selfId,
     selfName: () => store.getState().self?.name ?? store.getState().network.self?.name ?? 'me',

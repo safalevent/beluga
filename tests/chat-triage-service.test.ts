@@ -1101,3 +1101,134 @@ describe('auto-settle', () => {
     });
   });
 });
+
+describe('a settle the agent asks for (settle_chat)', () => {
+  const approval = (id: string, channel = CH) => ({ id, kind: 'tool', title: 'Run it?', detail: '', channel, askedAt: NOW, timeoutMs: HOUR }) as unknown as DomainState['approvals'][number];
+  /** The user asked, and the run called the tool in the middle of its turn. */
+  function asked(store = makeStore()): { store: Store; service: TriageService } {
+    const service = start(store);
+    chat(store, 'me', 'settle this chat');
+    run(store, 'started');
+    vi.advanceTimersByTime(10);
+    service.settleAfterRun(CH, { run: 'r1', turn: 'r1' });
+    return { store, service };
+  }
+  const settled = (store: Store, key = CH) => store.getState().triage[key]?.settled;
+
+  it('tool call, final answer, end of turn, settled: and the answer stays unread', () => {
+    const { store } = asked();
+    expect(category(store)).toBe('working');
+    run(store, 'text');
+    chat(store, 'me', 'All done.', { byAgent: true });
+    expect(settled(store)).toBeUndefined();
+    vi.advanceTimersByTime(10);
+    run(store, 'done');
+    expect(category(store)).toBe('settled');
+    expect(settled(store)).toEqual({ at: Date.now(), why: 'you' });
+    expect(store.getState().unread[CH]).toBeGreaterThan(0);
+    chat(store, 'me', 'A late word', { byAgent: true });
+    expect(category(store)).toBe('settled');
+  });
+
+  it.each(['me', 'bob'])('a message from %s before the end cancels it', (from) => {
+    const { store } = asked();
+    chat(store, from, 'wait, one more thing');
+    run(store, 'done');
+    expect(category(store)).toBe('active');
+  });
+
+  it('a turn that fails or is stopped drops it, also for the turn after', () => {
+    const { store } = asked();
+    run(store, 'error');
+    expect(settled(store)).toBeUndefined();
+    run(store, 'started', 'r2');
+    run(store, 'done', 'r2');
+    expect(category(store)).toBe('active');
+  });
+
+  it('an approval or a question still open at the end drops it; one answered during the turn does not', () => {
+    const { store } = asked();
+    store.dispatch({ type: 'question_add', question: question('q1') });
+    run(store, 'done');
+    expect(category(store)).toBe('active');
+    store.dispatch({ type: 'question_remove', qid: 'q1' });
+    expect(settled(store)).toBeUndefined();
+
+    const other = asked();
+    other.store.dispatch({ type: 'approval_add', approval: approval('a1') });
+    other.store.dispatch({ type: 'approval_remove', id: 'a1' });
+    run(other.store, 'done');
+    expect(category(other.store)).toBe('settled');
+  });
+
+  it('a message that waits for the next turn cancels it: not settled between the turns, nor after', () => {
+    const { store } = asked();
+    store.dispatch({ type: 'agent_event', owner: 'me', requestId: 'r2', requester: 'me', event: 'queued', text: 'next', ts: Date.now(), channel: CH });
+    run(store, 'done');
+    expect(settled(store)).toBeUndefined();
+    run(store, 'started', 'r2');
+    run(store, 'done', 'r2');
+    expect(category(store)).toBe('active');
+  });
+
+  it('asked in a turn of its own inside an open run: that turn’s end waits for the run, and its failure drops it', () => {
+    const open = (): { store: Store; service: TriageService } => {
+      const store = makeStore();
+      const service = start(store);
+      run(store, 'started', 'r1');
+      run(store, 'started', 'r2');
+      service.settleAfterRun(CH, { run: 'r1', turn: 'r2' });
+      return { store, service };
+    };
+    const ok = open().store;
+    run(ok, 'done', 'r2');
+    expect(settled(ok)).toBeUndefined();
+    run(ok, 'done', 'r1');
+    expect(category(ok)).toBe('settled');
+
+    const bad = open().store;
+    run(bad, 'error', 'r2');
+    run(bad, 'done', 'r1');
+    expect(category(bad)).toBe('active');
+  });
+
+  it('Remind Me Later, or the categories going off, cancels it', () => {
+    const later = asked();
+    later.service.snooze(CH, NOW + HOUR);
+    run(later.store, 'done');
+    expect(category(later.store)).toBe('snoozed');
+
+    const off = asked();
+    off.store.dispatch({ type: 'prefs', prefs: { chatCategories: false } });
+    off.store.dispatch({ type: 'prefs', prefs: { chatCategories: true } });
+    run(off.store, 'done');
+    expect(settled(off.store)).toBeUndefined();
+  });
+
+  it('a restart drops it', () => {
+    const { store, service } = asked();
+    service.stop();
+    start(store);
+    run(store, 'done');
+    expect(category(store)).toBe('active');
+  });
+
+  it('says why it can’t: categories off, no category, another run, something open or at work', () => {
+    const ids = { run: 'r1', turn: 'r1' };
+    const off = start(makeStore(false));
+    expect(() => off.settleAfterRun(CH, ids)).toThrow(/categories are off/i);
+
+    const store = makeStore(true, [project(ws('w1'), ws('m', { kind: 'main' }))]);
+    const service = start(store);
+    expect(() => service.settleAfterRun('ws:m', ids)).toThrow(/no category/);
+    expect(() => service.settleAfterRun(CH, ids)).toThrow(/ended/);
+    run(store, 'started');
+    store.dispatch({ type: 'approval_add', approval: approval('a1') });
+    expect(() => service.settleAfterRun(CH, ids)).toThrow(/approval or an answer/);
+    store.dispatch({ type: 'approval_remove', id: 'a1' });
+    store.dispatch({ type: 'agent_event', owner: 'me', requestId: 'r2', requester: 'me', event: 'queued', text: 'next', ts: Date.now(), channel: CH });
+    expect(() => service.settleAfterRun(CH, ids)).toThrow(/waits|works/);
+    run(store, 'done');
+    expect(settled(store)).toBeUndefined();
+  });
+});

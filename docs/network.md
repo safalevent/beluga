@@ -226,9 +226,12 @@ ignored, so nobody takes on a friend's name. Agents find a friend by name or by 
 
 Being friends means sharing three numbers a day with each other, for Usage › Leaderboard: the
 characters you wrote to your agents, the pull requests merged, and your agents' working time (the
-run's whole time, tests and waits included). Nothing else goes: no projects, prompts or agents.
+run's whole time, tests and waits included). Beside them goes the tokens your agents spent a day
+(BLG-1257): a race of its own, and points on a slow scale (12 a day for each 10× more tokens, from
+1 million), so someone spending billions doesn't drown the other numbers. Nothing else goes: no projects, prompts or agents.
 `src/core/leaderboard/` sends your last 400 days as a `stats` frame (`{ v: 1, at, days: { "2026-11-09":
-[chars, prs, agentMs] } }`, checked in `protocol.ts`) when a friend's link comes up and again when
+[chars, prs, agentMs] }, tokens: { "2026-11-09": 2400000 } }`, checked in `protocol.ts`; `tokens` is
+optional, and Macs before it drop it and take the rest) when a friend's link comes up and again when
 your numbers changed (looked at every 5 minutes); only friends' frames are taken. What each friend sent
 last is kept in `~/.beluga/leaderboard.json` so they still show while away, and dropped once they're no
 longer a friend. Macs that do it say `stats.board`; a friend's Beluga without it shows as needing an
@@ -912,13 +915,39 @@ of its own. That worktree has no time limit, and it reports back into the chat t
 ### Big files
 
 Files a result can't carry inline (over 512 KB in all) are offered under a random id, to the
-requester only, for 24 hours (in memory: a restart of the sender drops them). The requester pulls
-each one in 192 KB pieces (`file_get` → `file_chunk`) over the same link (a friend's Noise link,
-or the room), one piece at a time, asking again after 20 s (six tries), checks the size it was
-told and the SHA-256, and only then keeps it under `files/<task>/`. At most 32 MB a file and 64 MB
-a task. Meanwhile the task stays *working* ("Receiving files…", with progress); the result is
-kept on disk, so a restart carries on fetching. A file that can't be had is listed as not
-received.
+requester only, for 24 hours (kept in `tasks/offers.json`, so a restart of the sender doesn't drop
+them). There is no size limit (BLG-1294). The requester pulls each one in 192 KB pieces
+(`file_get` → `file_chunk`, each piece with its SHA-256) over the same link (a friend's Noise link,
+or the room), four pieces in flight, written in order. Over 32 MB the requester is asked first,
+one card for the whole result (see *Big file transfers* below). Meanwhile the task stays *working*
+("Receiving files…", with progress); the result is kept on disk, so a restart carries on fetching.
+A file that can't be had, or one you declined, is listed as not received.
+
+### Big file transfers (BLG-1294)
+
+`get_file`, `get_peer_file` and `send_file` share one path (`src/core/transfer/`):
+
+- **No size limit.** The only limit is the receiving disk: free space must hold the file plus a margin
+  (64 MB and 1%), or it is blocked before anyone is asked ("needs X, Y free").
+- **Tiers** (`src/shared/transfer-policy.ts`). Under the path's old limit (get_file 32 MB, send_file
+  50 MB from people you trust, get_peer_file 200 MB) nothing is asked. Above it, up to 2 GB: one card,
+  "<name> wants to send you <file> (71 MB). Allow?", with the file, size, sender, destination, disk after
+  and a time estimate, and the buttons **Transmit 71 MB file** · **Always from <name>** · **Decline**.
+  Over 2 GB you type the size to confirm; nothing is focused, Enter never confirms, there is no Always,
+  and the daemon refuses a yes without the typed size (so `/yes`, ⌃Y and the phone can only decline).
+  Over 5 GB a second warning line is added. Your own latest message naming the file and asking to
+  fetch it ("get me the build zip") skips the card below 2 GB.
+- **Resumable.** The bytes go to a hidden `.<name>.<id>.beluga-part` next to the destination and a
+  journal in `~/.beluga/transfers/`. A piece that doesn't come is asked again after a pause that grows to
+  30 s, for up to a day; after a restart the pull carries on from the last good piece. The file gets its
+  name only once its SHA-256 matches. Partial files older than 24 hours are removed at start.
+- **Cancel** from either side or from the agent (`cancel` with the `x_…` id): the partial file is
+  deleted and the other side is told (`file_cancel`, in the gateway and in the room).
+- **Progress** on both sides (bytes, speed, time left) in the Mac's transfers stack, bottom right.
+  `get_peer_file` waits a minute, then returns a transfer id; `send_file` returns one at once; both work
+  with `wait_for`, `check` and `cancel`.
+- **Room files** (`send_file`, `get_peer_file`) are copied into a private one-person share (an APFS clone,
+  no extra disk), kept a day across restarts (`outbox/<id>.offer.json`).
 
 ### Questions from their agent
 
@@ -1076,7 +1105,7 @@ needed: a `folder` message, again when you change it, `active: false` when you s
 and checked as the room checks them (`ShareService`: inside the folder, links followed, `isDenied` secrets never),
 read-only unless you shared it read and write; a share you give the whole room never answers a friend this way. The
 "Shared with me" sidebar section is gone: shared projects are in Projects (a room's shared worktrees too, grouped by
-their project), folders in Files, which has a row of its own at the top of the sidebar. Room shares still work for the
+their project), folders in Files, one of the places in the sidebar's bottom card. Room shares still work for the
 room's people, in the same places.
 
 **Never dropped** (`courier.ts`). Messages, requests to an agent, its questions and answers, the project's state and the

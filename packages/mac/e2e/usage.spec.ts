@@ -289,12 +289,13 @@ test('the leaderboard: standings by points, and each number head to head with ho
   const standings = board.getByRole('list', { name: 'Standings' });
   await expect(standings.getByRole('listitem')).toHaveCount(3);
   await expect(standings.getByRole('listitem', { name: /^\d\. You, \d+ points$/ })).toBeVisible();
-  for (const name of ['Prompt characters', 'Pull requests merged', 'Agent hours']) {
+  for (const name of ['Prompt characters', 'Pull requests merged', 'Agent hours', 'Tokens spent']) {
     const versus = board.getByRole('region', { name });
     await expect(versus.getByRole('img', { name: /^bob: / })).toBeVisible();
     await expect(versus.getByRole('img', { name: /^You: / })).toBeVisible();
   }
   await expect(board.getByRole('region', { name: 'Prompt characters' }).getByText(/^bob wrote [\d.]+× as much as you$/)).toBeVisible();
+  await expect(board.getByRole('region', { name: 'Tokens spent' }).getByText(/(spent [\d.,]+× as many tokens as|You lead:|Only|level)/)).toBeVisible();
   await board.getByRole('tab', { name: 'Year' }).click();
   await expect(standings.getByRole('listitem')).toHaveCount(3);
 });

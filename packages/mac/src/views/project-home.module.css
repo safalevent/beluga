@@ -168,10 +168,14 @@ button.stat:disabled {
 .input::placeholder {
   color: var(--text-3);
 }
-/* One line: the fields give way (the name first) before anything wraps (BLG-786 added Runs on). */
+/*
+ * One line when it fits (BLG-786 added Runs on). When it doesn't, the actions wrap to a row of their own
+ * instead of poking out of the box: the steps below only estimate the line's width (the text size is a
+ * setting, a branch's name or Copy's choice can be long), so they can't be the only guard.
+ */
 .bar {
   display: flex;
-  flex-wrap: nowrap;
+  flex-wrap: wrap;
   align-items: center;
   gap: 6px 12px;
   padding: 6px 8px 8px 14px;

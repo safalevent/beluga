@@ -12,7 +12,8 @@ export const IPC_VERSION = 1;
 
 /** Capabilities a screen may offer: things only it can do (its clipboard, its notifications…). */
 /** `raise`: bring the window to the front (the Mac app; Open on your Mac from the phone). */
-export const CAPS = ['copyText', 'notify', 'openExternal', 'zoom', 'readClipboardImage', 'raise'] as const;
+/** `drawPreview`: draw a live preview off screen, so your agent can check it before it shows it (preview/check.ts). */
+export const CAPS = ['copyText', 'notify', 'openExternal', 'zoom', 'readClipboardImage', 'raise', 'drawPreview'] as const;
 export type Cap = (typeof CAPS)[number];
 
 /**

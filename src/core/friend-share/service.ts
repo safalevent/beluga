@@ -29,6 +29,7 @@ import { type ForkHistory, type PackInput, fetchFork, haveOf, packFork, placeFor
 import { SCRATCH_DIR } from '../../shared/scratch-dir.js';
 import { HISTORY_TEXT, HISTORY_TEXT_LONG, type ShareMsg, historyPageOf } from './protocol.js';
 import { THIS_COMPUTER } from '../../shared/assistant.js';
+import { ATTACHMENT_SHARE } from '../attachment-share.js';
 import { type ForkGrant, levelOf, levelWords, mayFork } from '../../shared/share-levels.js';
 
 /**
@@ -91,7 +92,7 @@ interface FolderGrant {
 }
 
 /** Room messages that may travel over a friend's link, and only about what you share. */
-const KINDS = new Set<Body['kind']>(['chat', 'chat_react', 'agent_request', 'agent_event', 'agent_question', 'agent_answer', 'fs_list', 'fs_read', 'fs_fetch', 'fs_search', 'ws_diff', 'fs_list_result', 'fs_read_result', 'fs_chunk', 'fs_search_result', 'ws_diff_result', 'fs_changed', 'ws_roster', 'ws_leave', 'ws_handoff', 'ws_handoff_result', 'ws_handoff_check', 'ws_handoff_check_result']);
+const KINDS = new Set<Body['kind']>(['chat', 'chat_react', 'agent_request', 'agent_event', 'agent_question', 'agent_answer', 'fs_list', 'fs_read', 'fs_fetch', 'fs_search', 'ws_diff', 'fs_list_result', 'fs_read_result', 'fs_chunk', 'fs_search_result', 'ws_diff_result', 'fs_changed', 'ws_roster', 'ws_leave', 'ws_handoff', 'ws_handoff_result', 'ws_handoff_check', 'ws_handoff_check_result', 'file_cancel']);
 const RESULTS = new Set<Body['kind']>(['fs_list_result', 'fs_read_result', 'fs_chunk', 'fs_search_result', 'ws_diff_result']);
 /** A Claude's steps as they stream only go to who's linked now; these wait for an offline Mac. */
 const KEPT_EVENTS = new Set(['queued', 'awaiting_approval', 'started', 'done', 'error', 'denied', 'answered']);
@@ -99,7 +100,8 @@ const INBOUND_KEPT = 500;
 /** How long a "do you have this repository?" before a handoff waits for its answer. */
 const CHECK_TTL_MS = 60_000;
 /** How long a file sent to a friend outside the room (send_file) may be fetched: as long as its outbox copy lives (core/remote-work.ts). */
-const FILE_TTL_MS = 15 * 60_000;
+/** A file sent to a friend: fetched in pieces for up to a day (a big one resumes after a drop, BLG-1294). */
+const FILE_TTL_MS = 24 * 60 * 60_000;
 /** A friend's worktree's conversation kept on your Mac (the pages you scrolled back to, and what's said since). */
 const HISTORY_KEPT = 2000;
 /** How long each message of a fork's conversation may be. */
@@ -573,6 +575,11 @@ export class FriendShares implements FriendSharing {
     }
     if (body.kind === 'ws_diff') return this.grantedTo(body.id, peerId) || this.receivedWs(body.id)?.owner === peerId;
     if (RESULTS.has(body.kind)) return 'reqId' in body && this.inbound.has(`${peerId}:${body.reqId}`);
+    // An image pasted in a worktree shared between you: fetched from whoever pasted it.
+    if ('share' in body && body.share === ATTACHMENT_SHARE) return this.related(peerId);
+    // A file sent between you (send_file's one-file share): its pieces and its cancel go over the link,
+    // also after a restart forgot the offer (the sender's share still lets only them in).
+    if ((body.kind === 'fs_fetch' || body.kind === 'file_cancel') && body.share.startsWith('out-') && !this.state.peers.some((p) => p.peerId === peerId)) return true;
     if ('share' in body && typeof body.share === 'string') return this.shareBetween(body.share, peerId);
     if (body.kind === 'agent_answer') return !this.state.peers.some((p) => p.peerId === peerId) && this.related(peerId);
     return false;
@@ -594,6 +601,13 @@ export class FriendShares implements FriendSharing {
     if (this.friendFolders[keyOf(peerId, share)]) return true;
     const ws = share.startsWith('ws-') ? Object.values(this.sent[peerId] ?? {}).some((s) => s.ws.some((id) => shareNameOf(id) === share)) : false;
     return ws || Object.values(this.received).some((p) => p.owner === peerId && p.worktrees.some((w) => shareNameOf(w.id) === share));
+  }
+
+  /** May they open this share over the network: one shared between you, or the images you pasted where they read them. */
+  private sharedWith(share: string, peerId: string): boolean {
+    if (share === ATTACHMENT_SHARE) return this.related(peerId) && this.opts.session.shareService.canAccess(share, peerId, this.opts.mesh.peerId);
+    if (share.startsWith('out-') && this.opts.session.shareService.canAccess(share, peerId, this.opts.mesh.peerId)) return true;
+    return this.shareBetween(share, peerId);
   }
 
   /** Is anything shared between you and them over the network (a project or a folder, either way)? */
@@ -686,6 +700,8 @@ export class FriendShares implements FriendSharing {
       author = m.as;
     }
     if (body.kind === 'agent_request' && (!mine || body.project)) return;
+    // Only about a file sent between you (the transfers check whose it is).
+    if (body.kind === 'file_cancel' && !body.share.startsWith('out-')) return;
     if (body.kind === 'agent_question' && !theirs) return;
     // A contributor's own agent answering them in your worktree (their "@claude" there) writes in it too.
     const guestAgent = body.kind === 'agent_event' && mine && !m.as && session.sharing.agentMayWrite(from, body.channel, body.requester);
@@ -693,7 +709,7 @@ export class FriendShares implements FriendSharing {
     if (body.kind === 'fs_list' || body.kind === 'fs_read' || body.kind === 'fs_fetch' || body.kind === 'fs_search' || body.kind === 'ws_diff') {
       if (body.kind === 'ws_diff') {
         if (!mine) return;
-      } else if (!this.shareBetween(body.share, from) || !session.shareService.isPrivate(body.share)) {
+      } else if (!this.sharedWith(body.share, from) || !session.shareService.isPrivate(body.share)) {
         // Only what's shared with them by name: never a folder you share with a room.
         return;
       }
@@ -981,7 +997,7 @@ export class FriendShares implements FriendSharing {
     // Only someone you let fork it (BLG-1019); secrets only with "Can fork with secrets".
     const fork = this.forkGrant(wsId, from);
     if (!fork) return fail(`${this.state.self?.name ?? 'Its owner'} hasn’t let you fork it: forking needs “Can fork” in their Share sheet`);
-    if (ws.plasticTask?.pendingMode) return fail('This task keeps its work as pending changes on its owner’s computer, with nothing checked in, so it can’t be forked from here');
+    if (ws.plasticTask?.pendingMode) return fail('This task’s work is only pending changes on its owner’s computer, so it can’t be forked from here');
     if (ws.kind !== 'worktree' || !ws.branch || ws.archived) return fail('Only a worktree can be forked');
     if (ws.plasticTask && (!shareableBranch(ws.branch) || !ws.base || !shareableBranch(ws.base))) return fail(branchWithSpace(ws.branch));
     const id = randomBytes(8).toString('hex');

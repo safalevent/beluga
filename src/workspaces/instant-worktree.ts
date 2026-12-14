@@ -61,17 +61,26 @@ const isFolder = (p: string): boolean => {
   }
 };
 
-/** Of `entries`, the ones git ignores whole with nothing tracked in them: a clean copy doesn't take them at all. */
-async function ignoredWhole(source: string, entries: readonly string[]): Promise<Set<string>> {
-  if (!entries.length) return new Set();
-  // A handful of top-level names: on the command line. None ignored is exit code 1 (undefined here).
-  // Folders with their slash, so patterns like Library/ match them.
-  const asked = entries.map((e) => (isFolder(path.join(source, e)) ? `${e}/` : e));
-  const listed = (await tryGit(source, ['check-ignore', '-z', '--', ...asked])) ?? '';
-  const ignored = listed
-    .split('\0')
+/**
+ * Of these paths (folders end in "/", so patterns like Library/ match them), the ones git ignores,
+ * without their slash. On the command line, a line each (-z only works with --stdin): a name git
+ * has to quote never matches, so it's taken as not ignored. None ignored is exit code 1 (undefined).
+ */
+async function checkIgnored(source: string, asked: readonly string[]): Promise<string[]> {
+  if (!asked.length) return [];
+  const listed = (await tryGit(source, ['check-ignore', '--', ...asked])) ?? '';
+  return listed
+    .split('\n')
     .filter(Boolean)
     .map((e) => e.replace(/\/$/, ''));
+}
+
+/** Of `entries`, the ones git ignores whole with nothing tracked in them: a clean copy doesn't take them at all. */
+async function ignoredWhole(source: string, entries: readonly string[]): Promise<Set<string>> {
+  const ignored = await checkIgnored(
+    source,
+    entries.map((e) => (isFolder(path.join(source, e)) ? `${e}/` : e)),
+  );
   const out = new Set<string>();
   for (const name of ignored) {
     // Something tracked inside (added with --force): copied, and its ignored files dropped after.
@@ -113,16 +122,40 @@ const isRealFolder = (p: string): boolean => {
   }
 };
 
+const untracked = async (source: string, rel: string): Promise<boolean> => (await tryGit(source, ['ls-files', '-z', '--', `:(literal)${rel}/`])) === '';
+
+/**
+ * Of these checkouts nested in the source (relative folders), the ones git ignores with nothing
+ * tracked in them: where tools keep checkouts of their own (Claude Code's `.claude/worktrees`, a
+ * `.worktrees` folder…). Another task's files, never this one's: cloned along, each stays shared
+ * with its original only until that one is deleted, then holds its own gigabytes (node_modules,
+ * builds). Found by shape, so a tool with a new folder name needs nothing here. One that's only
+ * untracked stays (a fork carries untracked files; a new task's `git clean` takes it).
+ */
+async function otherCheckouts(source: string, rels: readonly string[]): Promise<Set<string>> {
+  const ignored = await checkIgnored(
+    source,
+    rels.map((r) => `${r}/`),
+  );
+  const out = new Set<string>();
+  for (const rel of ignored) if (await untracked(source, rel)) out.add(rel);
+  return out;
+}
+
 /**
  * Drop from the copy what mustn't come along (clone-tree.ts leaveOut: never a folder with tracked
- * files in it, which a fork would then lose), caches in node_modules that name the main folder, and
- * the `.git` files of worktrees nested in it that point outside the copy (git run in one would
- * change the other checkout's index and HEAD).
+ * files in it, which a fork would then lose), caches in node_modules that name the main folder,
+ * other tools' checkouts (otherCheckouts), and the `.git` files of other worktrees nested in it
+ * that point outside the copy (git run in one would change the other checkout's index and HEAD).
  */
 async function tidy(source: string, dir: string): Promise<void> {
   const left: string[] = [];
-  for (const rel of leaveOut(source)) if ((await tryGit(source, ['ls-files', '-z', '--', `:(literal)${rel}/`])) === '') left.push(rel);
-  const gone = [...left.map((rel) => path.join(dir, ...rel.split('/'))), ...nodeModules(dir).flatMap((nm) => NODE_CACHES.map((c) => path.join(nm, c))), ...nestedLinks(dir)];
+  for (const rel of leaveOut(source)) if (await untracked(source, rel)) left.push(rel);
+  const links = nestedLinks(dir);
+  const checkouts = links.map((link) => path.relative(dir, path.dirname(link)).split(path.sep).join('/'));
+  const others = await otherCheckouts(source, checkouts);
+  const unhooked = links.filter((_, i) => !others.has(checkouts[i]!));
+  const gone = [...[...left, ...others].map((rel) => path.join(dir, ...rel.split('/'))), ...nodeModules(dir).flatMap((nm) => NODE_CACHES.map((c) => path.join(nm, c))), ...unhooked];
   await Promise.all(gone.map((p) => rm(p, { recursive: true, force: true }).catch(() => undefined)));
 }
 

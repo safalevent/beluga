@@ -28,7 +28,7 @@ const HOLD: Partial<Record<NodeJS.Platform, (mode: Exclude<KeepAwake, 'off'>, pi
   ],
 };
 
-const defaultSpawn: Spawn = (cmd, args) => spawn(cmd, [...args], { stdio: 'ignore' });
+const defaultSpawn: Spawn = (cmd, args) => spawn(cmd, [...args], { windowsHide: true, stdio: 'ignore' });
 
 export class Awake {
   private child?: Pick<ChildProcess, 'kill' | 'once'>;

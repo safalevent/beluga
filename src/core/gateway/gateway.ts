@@ -5,18 +5,22 @@ import { randomBytes } from 'node:crypto';
 import type { AgentBackend } from '../../agent/types.js';
 import { type NoticeEvent, presenceQuiet } from '../notify.js';
 import { type Action, type Store, peerName } from '../store.js';
-import { type TrustLevel, defaultTrust, isExternalRequester, trustOf } from '../trust.js';
+import { type TrustLevel, defaultTrust, isExternalRequester, theirTrustIn, trustOf } from '../trust.js';
 import { type Capabilities, Decision, type DecisionInput, type Rule, offersFor, sharesUsageWith } from './access.js';
 import { type Outgoing, TaskBook } from './book.js';
 import type { SystemPort } from './device.js';
-import { type GatewayState, type PeerCard, type TaskFile, type TaskView, isFinal } from './model.js';
+import { type GatewayState, type PeerCard, ROOM_CHANNEL, type TaskFile, type TaskView, inRoom, isFinal } from './model.js';
 import { type DialogueEnvelope, type Expects, type GatewayMsg, MAX_QUESTIONS, MAX_REQUEST_SUMMARY, type Need, type PeerCardMsg, type TaskKind, type TaskQuestion, type TaskResult, type TaskUpdate } from './protocol.js';
 import { describeForClaude, oneLine, questionPrompt, resumePrompt } from './result.js';
 import { RuleBook, type RuleInput } from './rule-book.js';
 import { validate } from './schema.js';
 import { type ApproveOpts, type Pending, type ServeContext, type ServeShell, TaskServer, defaultScratch } from './serve.js';
 import { isSecretPath } from '../shares.js';
-import { FileFetcher, mergeFiles, wantedFiles } from './transfer.js';
+import { type Fetched, type Wanted, PieceAsker, mergeFiles, wantedFiles } from './transfer.js';
+import path from 'node:path';
+import { type OutHandle, TransferRegistry, sourceKey } from '../transfer/registry.js';
+import { userAskedFor } from '../transfer/explicit.js';
+import { CHUNK_BYTES, type FileCancel } from './protocol.js';
 import { Courier, type MeshPort, type RoomPort, type Via } from './transport.js';
 import { type Feature, cannotTake, featureForTask, shortVersion } from '../../net/mesh/features.js';
 import { THIS_COMPUTER, YOUR_COMPUTER } from '../../shared/assistant.js';
@@ -61,6 +65,8 @@ export interface GatewayDeps {
   readonly runFolder?: (from: string) => Promise<string | undefined>;
   /** How long a piece of a big file may take to come (tests make it short). */
   readonly chunkTimeoutMs?: number;
+  /** Big files coming and going (the session's: one list, one prompt, for every path). */
+  readonly transfers?: TransferRegistry;
   /** Commands friends' tasks run here (PeerRun's gates: full trust runs, others ask, secrets never). */
   readonly serveShell?: ServeShell;
   /** Start a new turn of your Claude in a conversation, with this prompt (resume). */
@@ -177,7 +183,14 @@ export class Gateway {
   readonly rules: RuleBook;
   private readonly courier: Courier;
   private readonly server: TaskServer;
-  private readonly fetcher: FileFetcher;
+  private readonly asker: PieceAsker;
+  /** Big files coming and going (BLG-1294): the session's, or this gateway's own (tests, the demo). */
+  readonly transfers: TransferRegistry;
+  private readonly ownTransfers: boolean;
+  /** Results whose files are coming: the transfer ids, and a way to take back the prompt. */
+  private readonly fetching = new Map<string, { ids: string[]; ask: AbortController }>();
+  /** Files you offered someone, being fetched now: their progress on your side. */
+  private readonly outgoing = new Map<string, OutHandle>();
   /** Tasks whose open question waits for your Claude's current run there to end. */
   private readonly toAsk = new Set<string>();
   /** Questions already handed to your Claude (so the same one doesn't start two turns). */
@@ -225,6 +238,7 @@ export class Gateway {
     this.courier = new Courier(this.book, { mesh: () => this.mesh, room: () => deps.room?.() }, (o) => this.onDelivered(o));
     this.server = new TaskServer({
       book: this.book,
+      ...(deps.dir ? { offersFile: path.join(deps.dir, 'offers.json') } : {}),
       courier: this.courier,
       isMe: (id) => id === deps.selfId() || id === this.mesh?.peerId,
       selfName: deps.selfName,
@@ -265,12 +279,15 @@ export class Gateway {
         return chat && mesh.shares?.(chat, from) ? chat : `dm:${from}`;
       },
     });
-    this.fetcher = new FileFetcher({
+    this.asker = new PieceAsker({
       send: (to, msg) => this.courier.send(to, msg, false),
-      target: async (taskId, name) => this.book.claimPath(taskId, name, deps.scratch ?? defaultScratch()),
       now: () => this.now(),
       ...(deps.chunkTimeoutMs ? { chunkTimeoutMs: deps.chunkTimeoutMs } : {}),
     });
+    this.ownTransfers = !deps.transfers;
+    // Without the session's (tests, the demo): one of its own that never says yes to a big file.
+    this.transfers = deps.transfers ?? new TransferRegistry({ store: deps.store, dir: path.join(deps.dir ?? deps.scratch ?? defaultScratch(), 'transfers'), askUser: async () => 'no' });
+    this.server.offers.listener = { served: (ref, offer, upTo) => this.servedOut(ref, offer, upTo) };
     // Tasks that were waiting on the other side when Beluga quit are still there: keep waiting.
     // Received ones that were running here stopped with it.
     for (const t of this.book.all()) {
@@ -299,8 +316,11 @@ export class Gateway {
     for (const t of this.confirmTimers.values()) clearTimeout(t);
     for (const off of this.offStore) off();
     this.detachMesh();
+    // What's coming stays on disk (its journal), to carry on at the next start.
+    if (this.ownTransfers) this.transfers.stop();
+    for (const f of this.fetching.values()) f.ask.abort();
     this.server.stop();
-    this.fetcher.stop();
+    this.asker.stop();
     for (const ws of this.waiters.values()) for (const w of ws) w();
     this.deps.store.dispatch({ type: 'gw_off' });
   }
@@ -379,7 +399,10 @@ export class Gateway {
         void this.server.onFileGet(from, msg);
         return;
       case 'file_chunk':
-        this.fetcher.onChunk(from, msg);
+        this.asker.onChunk(from, msg);
+        return;
+      case 'file_cancel':
+        this.onFileCancel(from, msg);
         return;
     }
   }
@@ -460,6 +483,8 @@ export class Gateway {
       ...(input.timeoutSec ? { timeoutSec: input.timeoutSec } : {}),
       ...(input.path ? { path: input.path.trim() } : {}),
       ...(input.conversation ? { conversation: input.conversation } : {}),
+      // Every room's chat is the same channel: the task keeps which room it was asked in.
+      ...(input.conversation === ROOM_CHANNEL ? { room: this.deps.store.getState().room } : {}),
       ...(input.answer ? { answer: input.answer } : {}),
       ...(input.dialogue ? { dialogue: input.dialogue, confirmed: true } : {}),
       ...(input.agent && kind === 'ask' ? { onAgent: input.agent } : {}),
@@ -529,6 +554,8 @@ export class Gateway {
       return this.book.get(id) ?? task;
     }
     if (task.state === 'confirm') return this.confirm(id, false, undefined, 'Cancelled before it was sent');
+    // Its files were coming: they stop, and their partial files go (the owner hears it with the cancel).
+    this.stopFetching(id);
     const request = this.book.waiting(task.peerId).find((o) => 'm' in o.frame && o.frame.m.t === 'task_request' && o.frame.m.id === id);
     if (request) this.book.dropTask(id);
     // Still in the outbox but handed over: it may have reached them (its ack not back yet), so they're
@@ -651,7 +678,7 @@ export class Gateway {
       const room = inRoom.find((p) => p.peerId === id);
       const card = state.gateway.cards[id];
       const yours = this.trustFor(id);
-      const theirs = card?.trust ?? state.granted[id]?.level;
+      const theirs = theirTrustIn(state, id);
       const offers = card?.offers ?? (room?.agent ? ['project', 'shell', 'files'] : []);
       const said = friend ? [friend.presence.emoji, friend.presence.note].filter(Boolean).join(' ') : '';
       const status = friend ? `${friend.presence.state}${said ? ` · ${said}` : ''}` : undefined;
@@ -922,15 +949,8 @@ export class Gateway {
     const total = wanted.reduce((n, f) => n + f.size, 0);
     const mb = (n: number): string => `${(n / 1024 / 1024).toFixed(1)} MB`;
     this.put({ ...task, state: 'working', incoming: { received: 0, total }, steps: [...task.steps, `Receiving ${wanted.length} file${wanted.length === 1 ? '' : 's'} (${mb(total)})`].slice(-MAX_STEPS), updatedAt: this.now() });
-    let shown = 0;
-    const fetched = await this.fetcher.fetchAll(task.peerId, task.id, wanted, (received) => {
-      // Progress at most every 5%: it's in the shared state.
-      if (received - shown < total / 20 && received < total) return;
-      shown = received;
-      const t = this.book.get(task.id);
-      if (t && !isFinal(t.state)) this.put({ ...t, incoming: { received, total }, updatedAt: this.now() });
-    });
-    if (this.stopped) return;
+    const fetched = await this.pullFiles(task, wanted, base, total);
+    if (!fetched || this.stopped) return;
     this.book.setPending(task.id, undefined);
     const current = this.book.get(task.id);
     if (!current || isFinal(current.state)) return;
@@ -938,6 +958,120 @@ export class Gateway {
     const missed = fetched.filter((f) => f.error).map((f) => `${f.name} didn't arrive: ${f.error}`);
     const { incoming: _i, ...rest } = current;
     this.complete(rest, msg, files, missed);
+  }
+
+  /**
+   * A result's big files (BLG-1294): one prompt for all of them when they're big (unless your own
+   * message asked for them, below 2 GB), a disk check, then each pulled in pieces, resumably.
+   * → what came of each; undefined when Beluga quit or the task ended meanwhile.
+   */
+  private async pullFiles(task: TaskView, wanted: readonly Wanted[], base: string, total: number): Promise<Fetched[] | undefined> {
+    if (!wanted.length) return [];
+    const peer = task.peerId;
+    const source = (w: { ref: string }) => ({ kind: 'gateway' as const, taskId: task.id, ref: w.ref });
+    const dir = path.dirname(this.book.claimPath(task.id, wanted[0]!.name, base));
+    const partials = await Promise.all(wanted.map((w) => this.transfers.partialOf(peer, source(w))));
+    const ids = wanted.map((w, i) => this.transfers.reserve({ peer, peerName: task.peerName, name: w.name, size: w.size, key: sourceKey(source(w)), ...(partials[i] ? { id: partials[i]!.id } : {}) }));
+    const ask = new AbortController();
+    this.fetching.set(task.id, { ids, ask });
+    try {
+      const explicit = task.by === 'person' || wanted.some((w) => userAskedFor(this.deps.store.getState().log, task.conversation, this.deps.selfId(), w.name));
+      const already = partials.reduce((n, j) => n + (j?.received ?? 0), 0);
+      const admission = await this.transfers.admit({ path: 'get_file', peer, peerName: task.peerName, name: wanted[0]!.name, files: wanted.length, size: total, dest: dir, explicitAsk: explicit, already, ...(task.conversation ? { conversation: task.conversation } : {}) }, ask.signal);
+      if (this.stopped || ask.signal.aborted) return undefined;
+      if (!admission.ok) {
+        for (const [i, w] of wanted.entries()) {
+          this.transfers.refuse(ids[i]!, { state: admission.reason === 'declined' ? 'declined' : 'failed', error: admission.message });
+          this.courier.send(peer, { t: 'file_cancel', id: task.id, ref: w.ref, by: 'receiver', ts: this.now() }, false);
+        }
+        return wanted.map((w) => ({ name: w.name, size: w.size, error: admission.message }));
+      }
+      const out: Fetched[] = [];
+      let before = 0;
+      let shown = 0;
+      for (const [i, w] of wanted.entries()) {
+        const name = path.basename(this.book.claimPath(task.id, w.name, base));
+        try {
+          const saved = await this.transfers.receive({
+            id: ids[i]!,
+            peer,
+            peerName: task.peerName,
+            name,
+            size: w.size,
+            ...(w.sha256 ? { sha256: w.sha256 } : {}),
+            source: source(w),
+            dir,
+            chunk: CHUNK_BYTES,
+            fetch: (offset) => this.asker.piece(peer, task.id, w.ref, offset),
+            tellOther: () => this.courier.send(peer, { t: 'file_cancel', id: task.id, ref: w.ref, by: 'receiver', ts: this.now() }, false),
+            onProgress: (n) => {
+              const received = before + n;
+              // Progress at most every 5%: it's in the shared state.
+              if (received - shown < total / 20 && received < total) return;
+              shown = received;
+              const t = this.book.get(task.id);
+              if (t && !isFinal(t.state)) this.put({ ...t, incoming: { received, total }, updatedAt: this.now() });
+            },
+          });
+          out.push({ name: w.name, size: w.size, path: saved });
+        } catch (err) {
+          if (this.stopped) return undefined;
+          out.push({ name: w.name, size: w.size, error: err instanceof Error ? err.message : String(err) });
+        }
+        before += w.size;
+      }
+      return out;
+    } finally {
+      this.fetching.delete(task.id);
+    }
+  }
+
+  /** You (or your agent) cancelled a task whose files were coming: they stop, the prompt goes. */
+  private stopFetching(taskId: string): void {
+    const f = this.fetching.get(taskId);
+    if (!f) return;
+    f.ask.abort();
+    for (const id of f.ids) this.transfers.cancel(id, 'agent');
+  }
+
+  /** A big file is off: the requester cancelled it (stop serving it), or its owner did (stop pulling it). */
+  private onFileCancel(from: string, msg: FileCancel): void {
+    const key = sourceKey({ kind: 'gateway', taskId: msg.id, ref: msg.ref });
+    if (msg.by === 'receiver') {
+      const offer = this.server.offers.get(msg.ref);
+      if (!offer || offer.to !== from || offer.taskId !== msg.id) return;
+      this.server.offers.dropRef(msg.ref);
+      this.outgoing.delete(msg.ref);
+      this.transfers.cancelledBy(from, key, 'out');
+      return;
+    }
+    const task = this.book.get(msg.id);
+    if (task?.direction === 'sent' && task.peerId === from) this.transfers.cancelledBy(from, key, 'in');
+  }
+
+  /** Someone takes pieces of a file you offered: it shows going out, with a Cancel. */
+  private servedOut(ref: string, offer: { taskId: string; to: string; path: string; size: number }, upTo: number): void {
+    // Small ones are gone in a blink: only those worth watching are listed.
+    if (offer.size <= CHUNK_BYTES * 4) return;
+    let out = this.outgoing.get(ref);
+    if (!out) {
+      const to = offer.to;
+      out = this.transfers.trackOut({
+        peer: to,
+        peerName: this.nameOf(to),
+        name: path.basename(offer.path),
+        size: offer.size,
+        key: sourceKey({ kind: 'gateway', taskId: offer.taskId, ref }),
+        stop: () => {
+          this.server.offers.dropRef(ref);
+          this.outgoing.delete(ref);
+        },
+        tellOther: () => this.courier.send(to, { t: 'file_cancel', id: offer.taskId, ref, by: 'sender', ts: this.now() }, false),
+      });
+      this.outgoing.set(ref, out);
+    }
+    out.served(upTo);
+    if (upTo >= offer.size) this.outgoing.delete(ref);
   }
 
   /** Their Claude asks something about your task: your Claude first (it knows the context), else you. */
@@ -961,14 +1095,15 @@ export class Gateway {
     });
     // A wait_for that was waiting already took it (see wait).
     if (this.toldQuestion.get(next.id) === msg.qid) return;
-    if (next.by === 'agent' && next.conversation && !next.dialogue) {
+    // Asked from another room's chat: no turn starts here, the question waits as a notice.
+    if (next.by === 'agent' && next.conversation && !next.dialogue && this.here(next)) {
       // An external agent reads it with wait_for or check: no turn of your agent starts for it.
       if (isExternalRequester(next.conversation)) return;
       if (this.busy(next.conversation)) this.toAsk.add(next.id);
       else this.askClaude(next);
       return;
     }
-    this.deps.notify?.({ kind: 'needsYou', tag: 'question', title: `${next.peerName}'s agent has a question`, body: oneLine(msg.questions[0]!.question, 140), need: `gwq:${next.id}`, ...(next.conversation ? { channel: next.conversation } : {}) });
+    this.deps.notify?.({ kind: 'needsYou', tag: 'question', title: `${next.peerName}'s agent has a question`, body: oneLine(msg.questions[0]!.question, 140), need: `gwq:${next.id}`, ...(next.conversation && this.here(next) ? { channel: next.conversation } : {}) });
   }
 
   /** Start a turn of your Claude with the question (once per question). */
@@ -1010,10 +1145,11 @@ export class Gateway {
 
   private announce(task: TaskView): void {
     // Your Claude asked from a conversation: it hands the answer on there (one place, not two). A dialogue's chair posts its turns.
-    if ((task.by === 'agent' && task.conversation) || task.dialogue) return;
+    // Asked from another room's chat: it can't continue here, so you hear of it instead.
+    if ((task.by === 'agent' && task.conversation && this.here(task)) || task.dialogue) return;
     const who = task.kind === 'run' ? `Your command on ${task.peerName}'s computer` : task.kind === 'file' ? `Your file request to ${task.peerName}'s computer` : `${task.peerName}'s agent`;
     const verb = task.state === 'done' ? (task.kind === 'run' ? 'finished' : 'replied') : task.state === 'declined' ? 'was declined' : task.state === 'cancelled' ? 'was cancelled' : 'failed';
-    this.deps.notify?.({ kind: task.state === 'done' ? 'done' : 'problems', title: `${who} ${verb}`, body: oneLine((task.result?.summary ?? task.ask).replace(/[*_`#>]/g, ''), 140), ...(task.conversation ? { channel: task.conversation } : {}) });
+    this.deps.notify?.({ kind: task.state === 'done' ? 'done' : 'problems', title: `${who} ${verb}`, body: oneLine((task.result?.summary ?? task.ask).replace(/[*_`#>]/g, ''), 140), ...(task.conversation && this.here(task) ? { channel: task.conversation } : {}) });
   }
 
   private markDelivered(task: TaskView): void {
@@ -1025,7 +1161,7 @@ export class Gateway {
   /** A result arrived: whoever waits for it gets it; else your Claude continues with it. */
   private settle(task: TaskView): void {
     // A dialogue's turn: the chair is waiting for it (core/dialogues), no conversation resumes.
-    if (task.by !== 'agent' || !task.conversation || task.delivered || task.dialogue) return;
+    if (task.by !== 'agent' || !task.conversation || task.delivered || task.dialogue || !this.here(task)) return;
     // A wait_for is waiting: it hands the result to Claude (see describe).
     if (this.claimed.has(task.id) || this.waiters.get(task.id)?.size) return;
     // An external agent asked: it reads the result with wait_for or check. No turn of your agent starts for it.
@@ -1042,6 +1178,11 @@ export class Gateway {
     if (current.delivered || !current.conversation) return;
     this.markDelivered(current);
     this.deps.resume(current.conversation, resumePrompt(current, this.endedHere.delete(current.id)), viaOf(current));
+  }
+
+  /** The task was asked in the room you are in now (see inRoom). */
+  private here(task: TaskView): boolean {
+    return inRoom(task, this.deps.store.getState().room);
   }
 
   /** Your Claude is working (or about to) in this conversation. */

@@ -1,3 +1,5 @@
+import { SERVER_RUNTIME_JS } from './server-components.js';
+
 /**
  * What runs inside a preview's frame besides the component (served by preview/server.ts): it
  * draws the component with the props the chat sends (React inside the project's wrapper and
@@ -9,8 +11,8 @@
  * Messages, all `{ beluga: … }`, only to and from the page that framed it:
  * - in:  { beluga: 'props', props, variants?: { name, values }, gallery?: [{ name, label, props }] }
  *        { beluga: 'canvas', dark } · { beluga: 'pin', states: ['hover', …] } · { beluga: 'audit' }
- *        { beluga: 'highlight', id } · { beluga: 'snapshot' }
- * - out: { beluga: 'ready' } · { beluga: 'size', height } · { beluga: 'event', name, detail }
+ *        { beluga: 'highlight', id } · { beluga: 'snapshot' } · { beluga: 'layout', center }
+ * - out: { beluga: 'ready' } · { beluga: 'size', height, width, scrollWidth, controls } · { beluga: 'event', name, detail }
  *        { beluga: 'drawn' } · { beluga: 'error', message, stack } · { beluga: 'rebuilt', v }
  *        { beluga: 'stale', problem } · { beluga: 'lost' } · { beluga: 'audit', issues }
  *        { beluga: 'snapshot', png } (or { beluga: 'snapshot', failed })
@@ -20,9 +22,17 @@ export const RUNTIME_CSS = `
 :root { color-scheme: light; }
 :root[data-beluga-canvas='dark'] { color-scheme: dark; }
 html, body { margin: 0; background: transparent; }
+/* The app's own global styles come along (app.ts); what an app does to its whole page (a fixed
+   height, hidden overflow, a grid) would cut or stretch the preview, so the page stays a page. */
+html:root, html:root > body { height: auto !important; min-height: 0 !important; max-height: none !important; overflow: visible !important; }
+html:root > body { display: block !important; }
+#stage #root { height: auto; }
 body { font: 14px/1.45 -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif; color: #2e2a3d; }
 :root[data-beluga-canvas='dark'] body { color: #ece9f6; }
 #stage { box-sizing: border-box; padding: 20px; min-height: 0; display: flow-root; }
+/* A small part (a badge, a button, a card): centred, at its own size (the chat asks, use-preview.ts). */
+#stage[data-center] { display: flex; justify-content: center; align-items: center; }
+#stage[data-center] > #root { width: max-content; max-width: 100%; }
 #stage[data-variants] { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 16px; }
 #stage[data-gallery] { display: flex; flex-direction: column; gap: 22px; }
 .beluga-cell { display: flex; flex-direction: column; gap: 8px; align-items: flex-start; min-width: 0; }
@@ -37,7 +47,7 @@ export const RUNTIME_JS = String.raw`(function () {
   var stage = document.getElementById('stage');
   var state = { api: null, root: null, custom: [], props: {}, variants: null, gallery: null, key: 0, failed: false };
   // Libraries that read process.env (NODE_ENV) in a browser.
-  if (typeof window.process === 'undefined') window.process = { env: { NODE_ENV: 'production' } };
+  if (typeof window.process === 'undefined') window.process = { env: { NODE_ENV: 'production' }, browser: true, platform: 'browser', version: '', versions: {}, argv: [], cwd: function () { return '/'; }, nextTick: function (f) { var a = Array.prototype.slice.call(arguments, 1); queueMicrotask(function () { f.apply(null, a); }); }, on: function () {}, off: function () {}, emitWarning: function () {} };
   // Every preview starts clean, and leaves nothing behind for the next: what a component keeps in
   // the browser (storage, databases, cookies) is cleared as the page loads.
   try { localStorage.clear(); sessionStorage.clear(); } catch (e) { /* not allowed here */ }
@@ -48,6 +58,7 @@ export const RUNTIME_JS = String.raw`(function () {
 
   function post(msg) {
     msg.beluga = msg.beluga || 'note';
+    if (msg.beluga === 'drawn') state.drawnOnce = true;
     try { parentWin.postMessage(msg, '*'); } catch (e) { /* the chat went away */ }
   }
 
@@ -83,12 +94,31 @@ export const RUNTIME_JS = String.raw`(function () {
         };
       }
       if (value[MARK] === 'date') return new Date(value.iso);
+      if (value[MARK] === 'set') return new Set();
+      if (value[MARK] === 'map') return new Map();
       var out = {};
       Object.keys(value).forEach(function (k) { out[k] = revive(value[k]); });
       return out;
     }
     return value;
   }
+
+  // Props only an element will do for (a trigger to clone, an icon), per component: text becomes one.
+  var elementProps = {};
+  try { elementProps = JSON.parse((document.getElementById('beluga-elements') || {}).textContent || '{}'); } catch (e) { /* none */ }
+  function asElements(React, props, pick) {
+    var names = elementProps[pick || 'default'] || [];
+    if (!names.length) return props;
+    var out = Object.assign({}, props);
+    names.forEach(function (n) {
+      var v = out[n];
+      if (v === undefined || v === null || React.isValidElement(v)) return;
+      out[n] = React.createElement(n === 'children' ? 'button' : 'span', n === 'children' ? { type: 'button' } : null, String(v));
+    });
+    return out;
+  }
+
+${SERVER_RUNTIME_JS}
 
   function pickComponent(mod, pick) {
     if (pick && pick !== 'default' && mod[pick]) return mod[pick];
@@ -97,9 +127,16 @@ export const RUNTIME_JS = String.raw`(function () {
     return names.length ? mod[names[0]] : null;
   }
 
+  // Server-only packages the build reached (a database driver): said with a failure, since that's likely why.
+  var serverPackages = [];
+  try { serverPackages = JSON.parse((document.getElementById('beluga-server') || {}).textContent || '[]'); } catch (e) { /* none */ }
+
   function fail(error, extra) {
     state.failed = true;
-    post({ beluga: 'error', message: String((error && error.message) || error), stack: String((error && error.stack) || '') + (extra ? '\n' + extra : '') });
+    var server = serverPackages.length ? '\n[server packages: ' + serverPackages.join(', ') + ']' : '';
+    // React's "async Client Component" (#482): a server component, which only a server can draw.
+    if (/#482\b|async Client Component|is an async/.test(String((error && error.message) || error))) server += '\n[server component]';
+    post({ beluga: 'error', message: String((error && error.message) || error), stack: String((error && error.stack) || '') + (extra ? '\n' + extra : '') + server });
   }
 
   function makeBoundary(React) {
@@ -156,18 +193,20 @@ export const RUNTIME_JS = String.raw`(function () {
     var tree;
     if (list) {
       tree = React.createElement(React.Fragment, null, list.map(function (c, i) {
-        var C = pickComponent(api.Mod, c.pick || api.pick);
+        var C = server(pickComponent(api.Mod, c.pick || api.pick));
         return React.createElement('div', { className: 'beluga-cell', key: i },
           React.createElement('span', { className: 'beluga-tag' }, c.label),
-          C ? wrapped(React, api, React.createElement(C, c.props), c.props) : null);
+          C ? wrapped(React, api, React.createElement(C, asElements(React, c.props, c.pick || api.pick)), c.props) : null);
       }));
     } else {
-      var Component = pickComponent(api.Mod, api.pick);
+      // An async component (a Next page or layout) is drawn as it waits (server-components.ts).
+      var Component = server(pickComponent(api.Mod, api.pick));
       if (!Component) return fail(new Error('No component to draw'));
-      tree = wrapped(React, api, React.createElement(Component, props), props);
+      tree = wrapped(React, api, React.createElement(Component, asElements(React, props, api.pick)), props);
     }
     if (!state.root) state.root = api.ReactDOM.createRoot(document.getElementById('root'));
-    state.root.render(React.createElement(Boundary, { key: state.key }, tree));
+    // Inside Suspense: a part that waits (lazy, use(), a suspending query) draws what it can meanwhile.
+    state.root.render(React.createElement(Boundary, { key: state.key }, React.createElement(React.Suspense, { fallback: null }, tree)));
   }
 
   /** Vue and Svelte: the entry's adapter draws each cell into a box of its own. */
@@ -216,7 +255,7 @@ export const RUNTIME_JS = String.raw`(function () {
   }
 
   // How tall: the stage, and anything open over it (a menu or dialog put at the page's end, or fixed).
-  var lastHeight = -1;
+  var lastHeight = '';
   function measure() {
     var h = stage.getBoundingClientRect().bottom;
     var kids = document.body.children;
@@ -232,11 +271,22 @@ export const RUNTIME_JS = String.raw`(function () {
       if (f.height > 0) h = Math.max(h, f.bottom + 16);
     }
     h = Math.ceil(h);
-    if (h !== lastHeight) {
-      lastHeight = h;
-      post({ beluga: 'size', height: h });
+    // Its natural width (as wide as its content wants, measured in place and put back before any
+    // paint), how wide the page is when something overflows, and how many things you can use in it.
+    var root = document.getElementById('root');
+    var was = root.style.width;
+    root.style.width = 'max-content';
+    var natural = Math.ceil(root.getBoundingClientRect().width);
+    root.style.width = was;
+    var scroll = document.documentElement.scrollWidth;
+    var controls = stage.querySelectorAll(CONTROLS).length;
+    var sizeKey = h + ':' + natural + ':' + scroll + ':' + controls;
+    if (sizeKey !== lastHeight) {
+      lastHeight = sizeKey;
+      post({ beluga: 'size', height: h, width: natural, scrollWidth: scroll, controls: controls });
     }
   }
+  var CONTROLS = 'button,a[href],input:not([type="hidden"]),select,textarea,summary,[role="button"],[role="tab"],[role="switch"],[role="checkbox"],[role="radio"],[role="slider"],[role="menuitem"],[role="combobox"],[contenteditable="true"],[draggable="true"]';
   var pending = 0;
   function measureSoon() {
     if (pending) return;
@@ -276,14 +326,24 @@ export const RUNTIME_JS = String.raw`(function () {
       root.classList.toggle('dark', Boolean(msg.dark));
       root.setAttribute('data-theme', msg.dark ? 'dark' : 'light');
       measureSoon();
+    } else if (msg.beluga === 'layout') {
+      if (msg.center) stage.setAttribute('data-center', '');
+      else stage.removeAttribute('data-center');
+      measureSoon();
     } else if (msg.beluga === 'pin' || msg.beluga === 'audit' || msg.beluga === 'highlight' || msg.beluga === 'snapshot') {
       if (msg.beluga === 'pin' && !(msg.states && msg.states.length) && !window.__belugaTools) return;
       withTools(function (t) { t.handle(msg, { stage: stage, post: post }); });
     }
   });
 
-  window.addEventListener('error', function (e) { fail(e.error || new Error(String(e.message || 'Script error'))); });
-  window.addEventListener('unhandledrejection', function (e) { fail(e.reason); });
+  // Before it has drawn, a failure is why it can't; after, it's something the part did (a fetch
+  // with no server behind it): said under the frame, and the drawing stays.
+  function failOrNote(error) {
+    if (!state.drawnOnce) return fail(error);
+    post({ beluga: 'event', name: 'error', detail: summarize(String((error && error.message) || error)) });
+  }
+  window.addEventListener('error', function (e) { failOrNote(e.error || new Error(String(e.message || 'Script error'))); });
+  window.addEventListener('unhandledrejection', function (e) { failOrNote(e.reason); });
 
   try {
     var initial = document.getElementById('beluga-props');
@@ -306,6 +366,11 @@ export const RUNTIME_JS = String.raw`(function () {
       state.key++;
       draw();
     },
+    // Sample values made real (a callback that reports when it fires, a date): for the app's own
+    // providers, which take samples too (providers.ts ownProvidersFor).
+    revive: revive,
+    // An async component made drawable (the project's JSX runtime asks, server-components.ts).
+    server: server,
     // What a framework stand-in did (a link followed, a router push): shown like a callback.
     note: function (what, detail) { post({ beluga: 'event', name: what, detail: detail ? JSON.stringify(String(detail)) : '' }); }
   };

@@ -32,7 +32,7 @@ function sizeWithoutGit(dir: string): Promise<number | undefined> {
   if (process.platform === 'win32') return Promise.resolve(undefined);
   const args = process.platform === 'darwin' ? ['-n', '19', 'du', '-sk', ...NOT_COUNTED.flatMap((n) => ['-I', n]), dir] : ['-n', '19', 'du', '-sk', ...NOT_COUNTED.map((n) => `--exclude=${n}`), dir];
   return new Promise((resolve) => {
-    execFile('nice', args, { timeout: DU_TIMEOUT, maxBuffer: 1024 * 1024 }, (_err, stdout) => {
+    execFile('nice', args, { windowsHide: true, timeout: DU_TIMEOUT, maxBuffer: 1024 * 1024 }, (_err, stdout) => {
       const kb = Number(/^(\d+)/.exec(stdout ?? '')?.[1]);
       resolve(Number.isFinite(kb) && kb > 0 ? kb * 1024 : undefined);
     });

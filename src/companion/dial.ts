@@ -18,6 +18,11 @@ import { type DialAttempt, type LinkPath, RelayRecord, relayUrlFor } from './pro
  *    Its URL comes from a hint (the pairing link, the last welcome) or from the Mac's signed record
  *    on the DHT, which a network that blocks peer connections usually still answers.
  * The path that worked last time on this network starts first; the others follow after a moment.
+ *
+ * Beside them, at once: `lan` (1.68), a TCP socket to each private address the Mac's record names,
+ * with the same Noise inside. hyperdht tries the Mac's LAN address only when both share a public
+ * IP; on an iPhone's Personal Hotspot they don't (the Mac is behind the phone's tether NAT), so
+ * without this the phone can't reach a Mac one hop away.
  */
 
 type Bytes = Uint8Array;
@@ -45,6 +50,21 @@ export interface MessagePipe {
   onClose(fn: (code?: number) => void): void;
 }
 export type OpenRelay = (url: string) => MessagePipe;
+
+/** A TCP socket, however the runtime makes one (Node's `net`, the worklet's bare-tcp): a duplex stream of bytes. */
+export interface LanSocket {
+  write(data: Bytes): unknown;
+  destroy(err?: Error): void;
+  on(event: 'data', fn: (data: Bytes) => void): unknown;
+  on(event: 'close', fn: () => void): unknown;
+  on(event: 'error', fn: (err: Error & { code?: string }) => void): unknown;
+}
+export type OpenLan = (host: string, port: number) => LanSocket;
+
+/** How long the LAN way may take: a Mac one hop away answers in well under a second. */
+const LAN_TIMEOUT_MS = 4_000;
+/** What a LAN socket starts with: the key the phone dials (its Mac's companion key, or a pairing's), so the Mac knows which key answers. */
+export const LAN_KEY_BYTES = 32;
 
 /** A WebSocket as the raw stream secret-stream runs over: each binary message is a chunk. */
 export function pipeDuplex(pipe: MessagePipe): Duplex & { closeCode?: number } {
@@ -106,14 +126,38 @@ export function noiseResponder(pipe: MessagePipe, keyPair: { publicKey: Bytes; s
   return Object.assign(s, { raw });
 }
 
+/**
+ * A TCP socket as the pipe secret-stream runs over, as a relay socket is: so the LAN way reuses
+ * the relay's Noise ends. Writes wait in the socket while it connects. `head`: bytes already read
+ * (the Mac's end, after the key prefix), given first.
+ */
+export function socketPipe(socket: LanSocket, head?: Bytes): MessagePipe {
+  return {
+    send: (data) => void socket.write(data),
+    close: () => socket.destroy(),
+    onOpen: (fn) => queueMicrotask(fn),
+    onMessage: (fn) => {
+      if (head?.length) fn(head);
+      socket.on('data', fn);
+    },
+    onClose: (fn) => void socket.on('close', () => fn()),
+  };
+}
+
+/** Secret-stream over a LAN socket, as the initiator: first the key it dials, then the same Noise handshake as the relay's. */
+export function noiseOverLan(socket: LanSocket, keyPair: { publicKey: Bytes; secretKey: Bytes }, remotePublicKey: Bytes): NoiseStream & { readonly opened: Promise<boolean> } {
+  socket.write(b4a.from(remotePublicKey));
+  return noiseOverRelay(socketPipe(socket), keyPair, remotePublicKey);
+}
+
 /** The Mac's relay from its signed record on the DHT (its key, or an open pairing's), if it has one. */
-export async function lookupRelay(node: Partial<Pick<DHT, 'mutableGet'>> | undefined, key: Bytes, timeoutMs = 6_000): Promise<{ relay?: string; at?: number; phones?: readonly string[]; found: boolean }> {
+export async function lookupRelay(node: Partial<Pick<DHT, 'mutableGet'>> | undefined, key: Bytes, timeoutMs = 6_000): Promise<{ relay?: string; at?: number; phones?: readonly string[]; lan?: readonly string[]; found: boolean }> {
   if (!node?.mutableGet) return { found: false };
   try {
     const got = await Promise.race([node.mutableGet(b4a.from(key) as never, { latest: true }), new Promise<null>((r) => setTimeout(() => r(null), timeoutMs))]);
     if (!got) return { found: false };
     const rec = RelayRecord.safeParse(JSON.parse(b4a.toString(got.value as Bytes, 'utf8')));
-    return rec.success ? { found: true, at: rec.data.at, ...(rec.data.relay ? { relay: rec.data.relay } : {}), ...(rec.data.phones ? { phones: rec.data.phones } : {}) } : { found: false };
+    return rec.success ? { found: true, at: rec.data.at, ...(rec.data.relay ? { relay: rec.data.relay } : {}), ...(rec.data.phones ? { phones: rec.data.phones } : {}), ...(rec.data.lan ? { lan: rec.data.lan } : {}) } : { found: false };
   } catch {
     return { found: false };
   }
@@ -130,6 +174,8 @@ export interface DialOptions {
   readonly relays?: readonly string[];
   /** Opens WebSockets; without it, no relay. */
   readonly openRelay?: OpenRelay;
+  /** Opens TCP sockets; without it, no LAN way. */
+  readonly openLan?: OpenLan;
   /** The dialed computer in a sentence ("your Mac", "your PC"): its errors say it. Unknown: "your computer". The phone runs this, so it's told, never guessed. */
   readonly computer?: string;
   /** The way that worked last time on this network: it starts first. */
@@ -215,6 +261,21 @@ export function dialMac(opts: DialOptions): Promise<Dialed> {
   let removed = false;
   let relays = [...new Set(opts.relays ?? [])];
   const live = new Set<NoiseStream>();
+  /** The LAN way: not started, trying, or done (its attempt recorded). */
+  let lanState: 'idle' | 'trying' | 'done' = 'idle';
+  // The Mac's record, read once for the relay and the LAN way both.
+  let record$: ReturnType<typeof lookupRelay> | undefined;
+  const lookup = (): ReturnType<typeof lookupRelay> => (record$ ??= lookupRelay(opts.node, target).then((rec) => (heard(rec), rec)));
+  const heard = (rec: Awaited<ReturnType<typeof lookupRelay>>): void => {
+    if (!rec.found) return;
+    dht = 'ok';
+    recordAge = rec.at !== undefined ? Math.max(0, Date.now() - rec.at) : undefined;
+    // A record from the last half hour: the Mac was there recently.
+    if (recordAge !== undefined && recordAge < 30 * 60_000 && found === 'unknown') found = 'yes';
+    if (rec.relay && !relays.includes(rec.relay)) relays = [rec.relay, ...relays];
+    // Named phones, and not this one: the Mac turns it away whatever way it tries.
+    if (rec.phones && !rec.phones.includes(b4a.toString(opts.keyPair.publicKey, 'hex').slice(0, 16))) removed = true;
+  };
 
   return new Promise<Dialed>((resolve, reject) => {
     const timers: Array<ReturnType<typeof setTimeout>> = [];
@@ -246,6 +307,10 @@ export function dialMac(opts: DialOptions): Promise<Dialed> {
       }
       // A way still trying when another connected: it's dropped (and said so).
       for (const w of order) if (started[w] && !tried.some((t) => t.way === w)) record({ way: w, outcome: 'lost' });
+      if (lanState === 'trying') {
+        lanState = 'done';
+        record({ way: 'lan', outcome: 'lost' });
+      }
       for (const other of live) if (other !== stream) other.destroy();
       finish(() => resolve({ stream, path, tried, ...(relay ? { relay } : {}) }));
     };
@@ -315,18 +380,7 @@ export function dialMac(opts: DialOptions): Promise<Dialed> {
       pending++;
       // Known URLs first; then what the Mac's record on the DHT says now (read even without a relay
       // to open: it also says whether the Mac still knows this phone).
-      if (opts.node?.mutableGet) {
-        const rec = await lookupRelay(opts.node, target);
-        if (rec.found) {
-          dht = 'ok';
-          recordAge = rec.at !== undefined ? Math.max(0, Date.now() - rec.at) : undefined;
-          // A record from the last half hour: the Mac was there recently.
-          if (recordAge !== undefined && recordAge < 30 * 60_000 && found === 'unknown') found = 'yes';
-          if (rec.relay && !relays.includes(rec.relay)) relays = [rec.relay, ...relays];
-          // Named phones, and not this one: the Mac turns it away whatever way it tries.
-          if (rec.phones && !rec.phones.includes(b4a.toString(opts.keyPair.publicKey, 'hex').slice(0, 16))) removed = true;
-        }
-      }
+      if (opts.node?.mutableGet) await lookup();
       if (settled) return void pending--;
       if (!opts.openRelay) {
         pending--;
@@ -373,6 +427,28 @@ export function dialMac(opts: DialOptions): Promise<Dialed> {
       fail();
     };
 
+    // The Mac's private addresses, when its record names them: tried beside hyperdht, from the start.
+    const lan = async (): Promise<void> => {
+      if (!opts.openLan || !opts.node?.mutableGet) return;
+      pending++;
+      const addrs = (await lookup()).lan ?? [];
+      if (settled || !addrs.length) return void (pending--, fail());
+      lanState = 'trying';
+      const out = await dialLan(addrs, opts.openLan, opts.keyPair, target, live, (s) => {
+        lanState = 'done';
+        found = 'yes';
+        record({ way: 'lan', outcome: 'ok' });
+        win(s, 'lan');
+      }, () => settled);
+      pending--;
+      if (lanState !== 'trying') return;
+      lanState = 'done';
+      if (out.ok) return;
+      record({ way: 'lan', outcome: out.timedOut ? 'timeout' : 'unreachable', ...(out.code ? { code: out.code } : {}) });
+      fail();
+    };
+
+    void lan();
     launch(order[0]!);
     timers.push(setTimeout(() => launch(order[1]!), stagger));
     timers.push(
@@ -380,9 +456,61 @@ export function dialMac(opts: DialOptions): Promise<Dialed> {
         for (const s of live) s.destroy();
         for (const w of order) if (!started[w]) record({ way: w, outcome: 'skipped' });
         for (const w of order) if (started[w] && !tried.some((t) => t.way === w)) record({ way: w, outcome: 'timeout' });
+        if (lanState === 'trying') record({ way: 'lan', outcome: 'timeout' });
         const r = report();
         finish(() => reject(new DialError(`${upFirst(opts.computer ?? 'your computer')} didn’t answer in time`, r)));
       }, opts.timeoutMs ?? 20_000),
     );
   });
 }
+
+/**
+ * Each private address at once; the first socket whose Noise handshake opens with the Mac's key
+ * wins and goes to `win`. A socket that errs or stays silent past LAN_TIMEOUT_MS is dropped.
+ */
+function dialLan(addrs: readonly string[], openLan: OpenLan, keyPair: DialOptions['keyPair'], target: Bytes, live: Set<NoiseStream>, win: (s: NoiseStream) => void, settled: () => boolean): Promise<{ ok: boolean; timedOut?: boolean; code?: string }> {
+  return new Promise((done) => {
+    const mine = new Set<NoiseStream>();
+    let left = addrs.length;
+    let code: string | undefined;
+    let timedOut = false;
+    const timer = setTimeout(() => {
+      timedOut = true;
+      for (const s of mine) s.destroy();
+    }, LAN_TIMEOUT_MS);
+    const over = (): void => {
+      if (--left > 0) return;
+      clearTimeout(timer);
+      done({ ok: false, timedOut, ...(code ? { code } : {}) });
+    };
+    for (const addr of addrs) {
+      const at = addr.lastIndexOf(':');
+      let socket: LanSocket;
+      try {
+        socket = openLan(addr.slice(0, at), Number(addr.slice(at + 1)));
+      } catch (err) {
+        code = (err as { code?: string }).code ?? 'CONNECT';
+        over();
+        continue;
+      }
+      socket.on('error', (err) => (code = err.code ?? code));
+      const s = noiseOverLan(socket, keyPair, target);
+      s.on('error', () => undefined);
+      live.add(s);
+      mine.add(s);
+      void s.opened.then((ok) => {
+        live.delete(s);
+        mine.delete(s);
+        if (ok && !settled() && s.remotePublicKey && b4a.equals(s.remotePublicKey, target)) {
+          clearTimeout(timer);
+          for (const other of mine) other.destroy();
+          win(s);
+          return done({ ok: true });
+        }
+        s.destroy();
+        over();
+      });
+    }
+  });
+}
+

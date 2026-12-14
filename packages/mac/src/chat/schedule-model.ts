@@ -8,8 +8,9 @@ import { type ChatSchedule, type OnceTrigger, type ScheduleTrigger, type Sentine
  */
 
 const NAME_MAX = 48;
-const HOUR = 3_600_000;
 const MINUTE = 60_000;
+const HOUR = 60 * MINUTE;
+const DAY = 24 * HOUR;
 
 /** The sentinel the sheet makes: its trigger, and one chat step to this chat (`ref`), in its project when it has one. */
 export function scheduleDraft({ trigger, prompt, ref, projectId }: { trigger: Trigger; prompt: string; ref: string; projectId?: string }): SentinelDraft {
@@ -22,21 +23,65 @@ export function scheduleDraft({ trigger, prompt, ref, projectId }: { trigger: Tr
   };
 }
 
-/** 'In N hours': a once trigger at now + N hours, up to the next minute, and a minute ahead at least. */
-export function onceIn(hours: number, now: number): OnceTrigger {
-  const at = Math.ceil(Math.max(now + hours * HOUR, now + MINUTE) / MINUTE) * MINUTE;
-  return { kind: 'once', at: isoLocal(at), missed: 'catch-up' };
+/** A trigger that runs once at `at`. A moment the Mac slept through still runs when it wakes. */
+export const once = (at: number): OnceTrigger => ({ kind: 'once', at: isoLocal(at), missed: 'catch-up' });
+
+/** The units of "In [amount] [unit]", in the order the menu has them. */
+export const TIME_UNITS = ['minutes', 'hours', 'days'] as const;
+export type TimeUnit = (typeof TIME_UNITS)[number];
+const UNIT_MS: Record<TimeUnit, number> = { minutes: MINUTE, hours: HOUR, days: DAY };
+/** How far ahead an amount may go. */
+const MAX_AHEAD = 365 * DAY;
+
+/**
+ * `amount` `unit` from now, up to the next minute, and a minute ahead at least. Days keep the clock
+ * time (over a daylight-saving change too), so only whole ones. None for an amount that makes no sense.
+ */
+export function timeIn(amount: number, unit: TimeUnit, now: number): number | undefined {
+  const ms = amount * UNIT_MS[unit];
+  if (!(ms > 0 && ms <= MAX_AHEAD) || (unit === 'days' && !Number.isInteger(amount))) return undefined;
+  const at = unit === 'days' ? new Date(now).setDate(new Date(now).getDate() + amount) : now + ms;
+  return Math.ceil(Math.max(at, now + MINUTE) / MINUTE) * MINUTE;
 }
 
-/** The next whole hour on the Mac's clock: where a new Once moment starts. */
+/** A time you said or picked: a moment, or an amount that counts from when it's used. */
+export type Moment = { readonly by: 'at'; readonly at: number } | { readonly by: 'in'; readonly amount: number; readonly unit: TimeUnit };
+
+/** When a moment is, from now; none when it isn't ahead. */
+export function momentAt(m: Moment, now: number): number | undefined {
+  if (m.by === 'in') return timeIn(m.amount, m.unit, now);
+  return m.at > now ? m.at : undefined;
+}
+
+/** What the Custom time control holds (components/CustomTime.tsx): both ways as typed, and which one applies. */
+export interface CustomTime {
+  readonly by: Moment['by'];
+  /** A datetime-local field's value ("2026-11-12T19:30"), '' while it isn't a whole date and time. */
+  readonly at: string;
+  readonly amount: string;
+  readonly unit: TimeUnit;
+}
+
+/** Where the control starts: at `moment`, else an hour from now. */
+export function customTime(now: number, moment?: Moment): CustomTime {
+  const amount = moment?.by === 'in' ? { amount: String(moment.amount), unit: moment.unit } : { amount: '1', unit: 'hours' as const };
+  const at = (moment && momentAt(moment, now)) ?? timeIn(1, 'hours', now)!;
+  return { by: moment?.by ?? 'at', at: isoLocal(at).slice(0, 16), ...amount };
+}
+
+/** The moment the control says; none while its field is empty or isn't a number. */
+export function customMoment(t: CustomTime): Moment | undefined {
+  const value = t.by === 'at' ? new Date(t.at).getTime() : Number(t.amount.trim() || Number.NaN);
+  if (Number.isNaN(value)) return undefined;
+  return t.by === 'at' ? { by: 'at', at: value } : { by: 'in', amount: value, unit: t.unit };
+}
+
+/** The next whole hour on the Mac's clock: where a new Once starts on a sentinel's page. */
 export function nextWholeHour(now: number): number {
   const d = new Date(now);
   d.setMinutes(0, 0, 0);
   return d.getTime() + HOUR;
 }
-
-/** A Once moment still ahead of now (a past one is refused at create). */
-export const onceAhead = (t: OnceTrigger, now: number): boolean => new Date(t.at).getTime() > now;
 
 /** A moment as an ISO date and time with the Mac's offset ("2026-11-12T19:30:00+01:00"), as a once trigger keeps it. */
 export function isoLocal(ts: number): string {
@@ -63,8 +108,10 @@ export type SchedulePreset = (typeof SCHEDULE_PRESETS)[number];
 /** What the box picks when it turns into a schedule. */
 export const FIRST_PRESET: SchedulePreset = 'tomorrow';
 
-const MORNING = '09:00';
-const EVENING = 18;
+/** The hours a morning and an evening are, for the presets and for a day said without a time. */
+export const MORNING_HOUR = 9;
+export const EVENING = 18;
+const MORNING = `0${MORNING_HOUR}:00`;
 const WEEKDAYS = [1, 2, 3, 4, 5] as const;
 const DAY_WORDS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'] as const;
 
@@ -100,13 +147,13 @@ export const presetRepeats = (p: SchedulePreset): boolean => p === 'daily' || p 
 export function presetTrigger(p: SchedulePreset, now: number): OnceTrigger | ScheduleTrigger {
   switch (p) {
     case 'in-1h':
-      return onceIn(1, now);
+      return once(timeIn(1, 'hours', now)!);
     case 'in-3h':
-      return onceIn(3, now);
+      return once(timeIn(3, 'hours', now)!);
     case 'evening':
-      return { kind: 'once', at: isoLocal(atHour(now, 0, EVENING)), missed: 'catch-up' };
+      return once(atHour(now, 0, EVENING));
     case 'tomorrow':
-      return { kind: 'once', at: isoLocal(atHour(now, 1, 9)), missed: 'catch-up' };
+      return once(atHour(now, 1, MORNING_HOUR));
     case 'daily':
       return { kind: 'schedule', every: 'day', at: MORNING, missed: 'catch-up' };
     case 'weekdays':
@@ -128,17 +175,28 @@ export function whenWords(t: OnceTrigger | ScheduleTrigger, now: number): string
   const d = new Date(t.at);
   if (Number.isNaN(d.getTime())) return 'once';
   const clock = clockText(`${pad(d.getHours())}:${pad(d.getMinutes())}`);
-  const days = Math.round((dayStart(d.getTime()) - dayStart(now)) / (24 * HOUR));
+  const days = Math.round((dayStart(d.getTime()) - dayStart(now)) / DAY);
   if (days === 0) return `today at ${clock}`;
   if (days === 1) return `tomorrow at ${clock}`;
   return `on ${d.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' })} at ${clock}`;
+}
+
+/** The same on its own, as a label: "Today at 15:31". */
+export function whenLabel(t: OnceTrigger | ScheduleTrigger, now: number): string {
+  const words = whenWords(t, now);
+  return words.charAt(0).toUpperCase() + words.slice(1);
 }
 
 /** The clock time a preset lands on, for the menu's right side ("15:31", "Tue 9:00"). */
 export function presetHint(p: SchedulePreset, now: number): string {
   const t = presetTrigger(p, now);
   if (t.kind === 'schedule') return clockText(t.at);
-  const d = new Date(t.at);
+  return clockHint(new Date(t.at).getTime(), now);
+}
+
+/** A moment's clock time, with its weekday when it isn't today ("15:31", "Tue 9:00"). */
+export function clockHint(at: number, now: number): string {
+  const d = new Date(at);
   const clock = clockText(`${pad(d.getHours())}:${pad(d.getMinutes())}`);
   return dayStart(d.getTime()) === dayStart(now) ? clock : `${d.toLocaleDateString('en-GB', { weekday: 'short' })} ${clock}`;
 }

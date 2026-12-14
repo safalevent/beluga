@@ -1,5 +1,7 @@
 import { isExternalRequester } from '../core/trust.js';
-import type { Approval, DomainState } from '../core/store.js';
+import type { Approval, DomainState, TransferAsk } from '../core/store.js';
+import { transmitLabel } from '../shared/transfer-policy.js';
+import { alwaysChoices } from '../core/approval-choices.js';
 import { OFFER_DETAIL, knockWords, offerWords } from '../core/team/model.js';
 import { teamEnvDetail, teamEnvWords, teamShareDetail, teamShareWords } from '../shared/team-env.js';
 import type { PendingQuestion } from '../core/collab-store.js';
@@ -63,20 +65,34 @@ function approvalItem(state: DomainState, a: Approval): NeedsYou {
     kind: a.kind === 'chain' ? 'decision' : a.kind === 'request' ? 'request' : 'approval',
     title: clip(a.title, 500),
     // What saying yes means comes first, in plain words; then exactly what it would touch.
-    ...(a.detail || a.why ? { detail: clip([a.why, a.detail ? plainLine(a.detail, 64_000) : undefined].filter(Boolean).join('\n'), 64_000) } : {}),
+    ...(a.detail || a.why ? { detail: clip([a.why, a.detail ? plainLine(a.detail, 64_000) : undefined, a.transfer && a.transfer.tier !== 'ask' ? 'Over 2 GB: confirm it on your Mac, where you type its size.' : undefined].filter(Boolean).join('\n'), 64_000) } : {}),
     from,
     ...(topic ? { topic } : {}),
     ...(a.askedAt !== undefined ? { askedAt: a.askedAt } : {}),
     ...(a.timeoutMs !== undefined ? { timeoutMs: a.timeoutMs } : {}),
-    actions: [
+    actions: a.transfer ? transferActions(a, a.transfer) : [
       { label: a.kind === 'chain' ? 'Continue' : a.once ? 'Allow once' : 'Approve', tone: 'main', method: 'host.answerApproval', args: ['yes', a.id] },
       { label: a.kind === 'chain' ? 'Stop' : 'Decline', tone: 'danger', method: 'host.answerApproval', args: ['no', a.id] },
-      // A friend's request for a secret is asked each time: no Always.
-      ...(a.once ? [] : [{ label: 'Always', tone: 'plain' as const, method: 'host.answerApproval', args: ['always', a.id] }]),
-      // Your agent's Chrome in a project: Always for that project (a .env card keeps its Always on the Mac).
-      ...(a.once && a.project && a.kind === 'tool' ? [{ label: `Always for ${clip(a.project, 60)}`, tone: 'plain' as const, method: 'host.answerApproval', args: ['project', a.id] }] : []),
+      // The Mac's Always (B2-137), in the phone's words; a .env card keeps its Always for the project on the Mac.
+      ...alwaysChoices({ ...a, ...(a.project ? { project: clip(a.project, 60) } : {}) })
+        .filter((c) => a.kind !== 'secret' || c.answer === 'always')
+        .map((c) => ({ label: c.answer === 'always' ? 'Always' : c.label, tone: 'plain' as const, method: 'host.answerApproval', args: [c.answer, a.id] })),
     ],
   };
+}
+
+/**
+ * A big file's card (BLG-1294): the button names the size. Over 2 GB it is confirmed on the Mac
+ * only (the size typed in), so the phone can decline it but not send it.
+ */
+function transferActions(a: Approval, t: TransferAsk): NeedsYou['actions'] {
+  const decline = { label: 'Decline', tone: 'danger' as const, method: 'host.answerApproval', args: ['no', a.id] };
+  if (t.tier !== 'ask') return [decline];
+  return [
+    { label: transmitLabel(t.size, t.files), tone: 'main', method: 'host.answerApproval', args: ['yes', a.id] },
+    { label: `Always from ${clip(t.peerName, 40)}`, tone: 'plain', method: 'host.answerApproval', args: ['always', a.id] },
+    decline,
+  ];
 }
 
 /** Claude's question (or plan to approve), or a plan task waiting on your decision. */
@@ -193,7 +209,7 @@ function stuckItems(plan: Plan, progress: PlanProgress, at: Pick<NeedsYou, 'topi
       id: `plan:${plan.id}:stalled:${taskId}`,
       kind: 'decision',
       // What it said last is usually what it waits on you for: shown first, with what to do.
-      title: clip(w.said ? `“${titles.get(taskId) ?? 'A task'}” needs you` : `“${titles.get(taskId) ?? 'A task'}” ${w.answered ? 'stopped on your answer' : 'stopped twice'}: resume it?`, 500),
+      title: clip(w.said ? `“${titles.get(taskId) ?? 'A task'}” needs you` : `“${titles.get(taskId) ?? 'A task'}” ${w.answered ? 'stopped on your answer' : w.cutOff ? 'was cut off when Beluga stopped' : 'stopped twice'}: resume it?`, 500),
       // Claude's own words: no code on the phone, as its answers (stripCode).
       detail: clip(w.said ? `It says: “${plainLine(w.said, 300)}” Do what it asks, then Resume it.` : w.reason, 64_000),
       ...at,

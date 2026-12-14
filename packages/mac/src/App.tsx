@@ -1,3 +1,4 @@
+import { TransferStack } from './chat/TransferStack.js';
 import type { SettingsSection } from '@beluga/ui/settings-menus.js';
 import { useDictationSetup } from './lib/dictation.js';
 import * as Tooltip from '@radix-ui/react-tooltip';
@@ -134,7 +135,10 @@ function useShortcuts() {
       const state = client.store.getState();
       const bindings = getBindings();
       // A request waiting for you: ⌃Y, ⌃N, ⌃A (not while typing).
-      const answer = state.approvals[0] && !typingIn(e.target) ? shortcutFor(bindings, e, APPROVAL_SHORTCUTS) : undefined;
+      const shortcut = state.approvals[0] && !typingIn(e.target) ? shortcutFor(bindings, e, APPROVAL_SHORTCUTS) : undefined;
+      // A big file over 2 GB (BLG-1294) is only sent from its card, with the size typed: a shortcut can only decline it.
+      const typedOnly = state.approvals[0]?.transfer && state.approvals[0].transfer.tier !== 'ask';
+      const answer = typedOnly && shortcut !== 'approve-no' ? undefined : shortcut;
       if (answer && state.approvals[0]) {
         e.preventDefault();
         // A .env file's "always" stays in its project when it has one.
@@ -219,7 +223,7 @@ export function App() {
   // Speaking instead of typing: the talk shortcut, ↩ and esc while listening (Settings › Voice).
   useDictationSetup(client);
   useRememberProject();
-  useRememberPlanPlace();
+  useRememberPlanPlace(client);
   useSettingsWindow();
   // The views fetched early, and any that don't load noted in the black box (#370).
   useChunkCare();
@@ -268,6 +272,7 @@ export function App() {
       <Toasts />
       {/* Calls (BLG-706): this window's call engine, who rings you, the ringtone, the floating card. */}
       <CallLayer />
+      <TransferStack />
       <MessageBanner />
       <UndoToast />
       {welcome.open ? <Onboarding start={welcome.start} fade={welcome.fade} onClose={welcome.close} onArrive={welcome.arrive} onPick={welcome.picked} /> : null}

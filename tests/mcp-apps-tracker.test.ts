@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { StepRecorder } from '../src/agent/step-recorder.js';
 import type { CatalogServer } from '../src/mcp-apps/ports/tool-catalog.js';
 import { McpAppTracker } from '../src/mcp-apps/tracker.js';
-import type { StepRecord } from '../src/shared/steps.js';
+import { type StepRecord, summaryOf } from '../src/shared/steps.js';
 
 const SERVERS: CatalogServer[] = [
   { name: 'basic', tools: [{ name: 'get-time', _meta: { ui: { resourceUri: 'ui://get-time/app.html' } } }, { name: 'plain' }] },
@@ -150,5 +150,46 @@ describe('McpAppTracker', () => {
     await flush();
     await flush();
     expect(records.get('t2')?.app?.resourceUri).toBe('ui://get-time/app.html');
+  });
+});
+
+describe('appWaits: the app opens only on your click', () => {
+  const ran = async (toolUseResult?: unknown) => {
+    const { records, observe } = rig(async () => SERVERS);
+    observe(toolUse('t1', 'mcp__basic__get-time'));
+    await flush();
+    const running = summaryOf(records.get('t1')!);
+    observe(toolResult('t1', 'now', toolUseResult));
+    return { running, done: summaryOf(records.get('t1')!) };
+  };
+
+  it('noData: a result with its text alone, never a tool still running', async () => {
+    const { running, done } = await ran({ content: 'now' });
+    expect(running).toMatchObject({ status: 'running', hasApp: true });
+    expect(running.appWaits).toBeUndefined();
+    expect(done).toMatchObject({ status: 'done', hasApp: true, appWaits: 'noData' });
+  });
+
+  it('close: a result that tells the host to close its app, whatever else it carries', async () => {
+    const { running, done } = await ran({ content: 'now', structuredContent: { time: 'now' }, _meta: { 'openai/closeWidget': true, view: { kind: 'clock' } } });
+    expect(running.appWaits).toBeUndefined();
+    expect(done.appWaits).toBe('close');
+  });
+
+  it('is not said of any other closeWidget: the result is a server’s, only true counts', async () => {
+    for (const value of [false, 'true', 1, {}, null]) expect((await ran({ content: 'now', _meta: { 'openai/closeWidget': value } })).done.appWaits).toBeUndefined();
+  });
+
+  it('is not said of a result with structuredContent, or with a _meta for the view', async () => {
+    expect((await ran({ content: 'now', structuredContent: { time: 'now' } })).done.appWaits).toBeUndefined();
+    expect((await ran({ content: 'now', _meta: { view: { kind: 'clock' } } })).done.appWaits).toBeUndefined();
+  });
+
+  it('is not said of a step with no app', async () => {
+    const { records, observe } = rig(async () => SERVERS);
+    observe(toolUse('t1', 'mcp__basic__plain'));
+    observe(toolResult('t1', 'now', { content: 'now', _meta: { 'openai/closeWidget': true } }));
+    await flush();
+    expect(summaryOf(records.get('t1')!)).not.toHaveProperty('appWaits');
   });
 });

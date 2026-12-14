@@ -52,6 +52,7 @@ export const MACHINE: Record<Method, MachineSide> = {
   'session.testNotification': 'drive',
   // ---- host
   'host.answerApproval': 'drive',
+  'host.cancelTransfer': 'drive',
   'host.promote': 'drive',
   'host.sendNext': 'drive',
   'host.steerNow': 'drive',
@@ -404,6 +405,8 @@ export const MACHINE: Record<Method, MachineSide> = {
   // The window couldn't load a part of itself (#370): noted in that computer's black box.
   'diagnostics.windowProblem': 'drive',
   'diagnostics.windowCrash': 'drive',
+  // A call's camera, microphone or screen failed to open (BLG-1190): noted in that computer's log.
+  'diagnostics.windowMedia': 'drive',
   // ---- claudeCode
   'claudeCode.steps': 'drive',
   'claudeCode.step': 'drive',
@@ -590,9 +593,12 @@ export const MACHINE: Record<Method, MachineSide> = {
   'ci.log': 'drive',
   'ci.rerun': 'drive',
   'ci.cancel': 'drive',
+  'ci.deploy': 'drive',
+  'ci.investigateDeploy': 'drive',
   // ---- team
   'team.answer': 'drive',
   'team.leave': 'drive',
+  'team.remove': 'drive',
   'team.befriend': 'drive',
   'team.ackAssignment': 'drive',
   'team.sharePlan': 'drive',
@@ -734,6 +740,8 @@ export const MACHINE: Record<Method, MachineSide> = {
   'machines.alwaysOn.status': 'drive',
   // ---- assistant
   'assistant.newChat': 'drive',
+  'assistant.ask': 'drive',
+  'assistant.sources': 'drive',
   'assistant.openChat': 'drive',
   'assistant.deleteChat': 'drive',
   'assistant.scratch': 'drive',

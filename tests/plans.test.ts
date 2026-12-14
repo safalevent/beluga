@@ -542,6 +542,20 @@ describe('running a plan', () => {
     expect(t.plans.need(t.plan.id).activity.at(-1)?.text).toMatch(/ended twice without a verdict/);
   });
 
+  it('Autopilot: a check cut off when Beluga stopped (a restart) goes on from where it was', async () => {
+    const t = await running('autopilot');
+    for (const title of ['Auth on payment routes', 'Idempotent webhooks', 'Receipts once']) t.board.update(issue(t, title).id, { status: 'in_review' }, t.claude);
+    await vi.waitFor(() => expect(t.plans.need(t.plan.id).runs.safe?.checker).toBeDefined());
+    const channel = `ws:${t.plans.need(t.plan.id).runs.safe!.checker!}`;
+    await vi.waitFor(() => expect(t.asked.some((a) => a.channel === channel)).toBe(true));
+    const first = t.asked.findIndex((a) => a.channel === channel);
+    t.run(channel, 'started', `ask-${first + 1}`);
+    t.store.dispatch({ type: 'runs_interrupted', owner: 'p-me' });
+    t.work.pilot.tick();
+    await vi.waitFor(() => expect(t.asked.filter((a) => a.channel === channel && a.prompt.includes('Beluga stopped while you were checking milestone “Safe payments”'))).toHaveLength(1));
+    expect(t.plans.need(t.plan.id).activity.some((a) => a.text.includes('was cut off when Beluga stopped: it goes on'))).toBe(true);
+  });
+
   it.each(['step', 'gated', 'autopilot'] as const)('%s: while the head Claude checks, the plan waits on Claude; it’s yours to pass only once the check is back (KLD-22)', async (autonomy) => {
     const t = await running(autonomy);
     for (const title of ['Auth on payment routes', 'Idempotent webhooks', 'Receipts once']) t.board.update(issue(t, title).id, { status: 'in_review' }, t.claude);

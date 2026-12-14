@@ -63,7 +63,7 @@ const GO: readonly AppMenuRow[] = [
 export const APP_MENU: readonly AppMenuRow[] = [
   row('settings', 'Settings…'),
   row('help-keys', 'Keys and Commands'),
-  row('palette', 'Everything You Can Do…'),
+  row('palette', 'Find or Do Anything…'),
   { label: 'File', separate: true, submenu: FILE },
   { label: 'View', submenu: VIEW },
   { label: 'Go', submenu: GO },

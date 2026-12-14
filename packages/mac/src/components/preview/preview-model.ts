@@ -1,4 +1,5 @@
 // Relative, not @beluga/shared: the root's tests and typecheck read this file too.
+import { DESKTOP, isSmall, pageLike } from '../../../../../src/shared/preview/ref.js';
 import type { PreviewProblem } from '../../../../../src/shared/preview/opened.js';
 import { type Field, type Shape, choicesOf, isFlatRows, isNumberGrid, required } from '../../../../../src/shared/preview/shape.js';
 import { MARK, isMark, pictureOf, sampleValue } from '../../../../../src/shared/preview/samples.js';
@@ -70,7 +71,8 @@ export function variantField(fields: readonly Field[]): Field | undefined {
 /** How wide a component is drawn: the chat's width, or a device's (shown smaller to fit). */
 export type ComponentWidth = 'fit' | 'phone' | 'tablet' | 'desktop';
 export const COMPONENT_WIDTHS: ReadonlyArray<{ readonly value: ComponentWidth; readonly label: string }> = [
-  { value: 'fit', label: 'Fit' },
+  // Auto: by its size (fitOf): a small part centred, a page shown at a desktop's width, else the chat's.
+  { value: 'fit', label: 'Auto' },
   { value: 'phone', label: 'Phone' },
   { value: 'tablet', label: 'Tablet' },
   { value: 'desktop', label: 'Desktop' },
@@ -92,6 +94,36 @@ export function floatsOverFrame(problem: PreviewProblem): boolean {
 export function frameHeight(reported: number | undefined, expanded: boolean): number {
   if (reported === undefined) return FRAME.initial;
   return Math.max(FRAME.min, Math.min(Math.ceil(reported), expanded ? FRAME.maxExpanded : FRAME.max));
+}
+
+/** What a drawing says about its size (preview/runtime.ts `size`). */
+export interface Measured {
+  readonly height?: number;
+  /** As wide as its content wants to be. */
+  readonly width?: number;
+  /** The page's width when something in it overflows the frame. */
+  readonly scrollWidth?: number;
+}
+
+/**
+ * How a component sits in the chat, by its size:
+ * - `center`: a small part (a badge, a button, a card): at its own size, in the middle.
+ * - `fit`: as wide as the chat.
+ * - `wide`: a page or a layout made for a screen (or one that overflows the chat): drawn at a
+ *   desktop's width and shown smaller to fit.
+ */
+export type Fit = 'center' | 'fit' | 'wide';
+
+const WIDEST = 1600;
+export { DESKTOP, isSmall, pageLike };
+
+
+/** How it fits, from its size in a box `box` wide (decided at the chat's width; a page from its name). */
+export function fitOf(m: Measured, box: number, page: boolean): { readonly fit: Fit; readonly width?: number } {
+  if (page) return { fit: 'wide', width: DESKTOP };
+  if (box > 0 && m.scrollWidth !== undefined && m.scrollWidth > box + 4) return { fit: 'wide', width: Math.min(Math.max(m.scrollWidth, 1024), WIDEST) };
+  if (box > 0 && isSmall(m.width, m.height, box)) return { fit: 'center' };
+  return { fit: 'fit' };
 }
 
 /** A page drawn at `width` inside a box `box` wide: how much smaller it's shown (never bigger). */

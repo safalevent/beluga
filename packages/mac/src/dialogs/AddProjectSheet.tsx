@@ -252,8 +252,6 @@ export function AddProjectSheet() {
                             <AddedLine tasks={row.tasks} projectId={row.project?.id} />
                           ) : row?.kind === 'choose' ? (
                             <span className={s.itemPath}>Tasks start from this branch and merge into it:</span>
-                          ) : row?.kind === 'adding' && row.plastic ? (
-                            <span className={s.itemPath}>{PLASTIC_READ}</span>
                           ) : (
                             <span className={s.itemPath}>
                               {short(f.path)}
@@ -328,9 +326,6 @@ export function AddProjectSheet() {
   );
 }
 
-/** Beluga asks Plastic about a workspace when it's added. */
-const PLASTIC_READ = 'Asking Unity Version Control about the workspace.';
-
 /** How an added project's tasks work, on its row; a Plastic project's names the branch they start from, as it is now. */
 function AddedLine({ tasks, projectId }: { tasks: Tasks; projectId: string | undefined }) {
   const live = useApp((st) => st.projects.find((p) => p.id === projectId));
@@ -380,7 +375,7 @@ function TasksSheet({ projectId, close }: { projectId: string; close: () => void
   const copy = useCopyField(project, false);
   if (!project) return null;
   return (
-    <FormSheet title={`How tasks work in ${project.name}`} intro="Each task works apart from your folder until you merge it." submitLabel="Done" onSubmit={() => (copy.save(false), close())} onCancel={close}>
+    <FormSheet title={`How tasks work in ${project.name}`} submitLabel="Done" onSubmit={() => (copy.save(false), close())} onCancel={close}>
       {copy.fields}
     </FormSheet>
   );

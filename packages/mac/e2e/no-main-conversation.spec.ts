@@ -60,8 +60,10 @@ test('a project lists its chats and worktrees, with no main row, and ⌘K offers
   await expect(palette).toBeVisible();
   await page.keyboard.type('bob-api');
   await shot(page, 'palette');
-  await expect(page.getByRole('option', { name: /bob-api › main/ })).toHaveCount(0);
-  await expect(page.getByRole('option', { name: /bob-api › add-auth/ })).toBeVisible();
+  // A chat found by name reads "add-auth bob-api · <branch>"; one found by its words, "bob-api › add-auth …".
+  const chats = palette.getByRole('group', { name: 'Chats' }).getByRole('option');
+  await expect(chats.filter({ hasText: /^add-auth\s*bob-api|bob-api › add-auth/ }).first()).toBeVisible();
+  await expect(palette.getByRole('option', { name: /^main\s*bob-api|bob-api › main/ })).toHaveCount(0);
 });
 
 test('New Chat twice makes two separate chats on main', async ({ page }) => {

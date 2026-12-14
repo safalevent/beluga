@@ -173,7 +173,7 @@ export function ArchivedRow(props: RowBase & { act: ArchivedActions }) {
   const smart = w.archive;
   const kept = smart ? (smart.freedBytes ? `Freed ${formatBytes(smart.freedBytes)}` : 'Everything kept') : worktree && w.branch && !w.branchRemoved ? 'Branch kept' : 'Conversation kept';
   // Nothing was on its branch (B2-58): it went with the folder, and Restore makes it again.
-  const noBranch = worktree && w.branch && w.branchRemoved ? ` Its branch ${w.branch} had nothing on it, so it was removed; restoring makes it again.` : '';
+  const noBranch = worktree && w.branch && w.branchRemoved ? ` Its empty branch ${w.branch} was removed. Restoring makes it again.` : '';
   const keptLong = (smart
     ? `Everything of yours is kept: uncommitted work, new files and ignored files (${formatBytes(smart.keptBytes)} compressed). ${smart.freedBytes ? `Dependencies, builds and caches (${formatBytes(smart.freedBytes)}) were cleared; restoring makes them again${smart.remake.length ? ` (${smart.remake.join(', ')})` : ''}.` : ''}`
     : worktree && w.branch
