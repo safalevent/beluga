@@ -420,6 +420,20 @@ describe('thread_status', () => {
     expect(JSON.parse(await t.tools().status({ id: child })).state).toBe('needs_you');
   });
 
+  it('says what a thread that needs you asks, so the parent can tell the person', async () => {
+    const t = setup();
+    const child = idOf(await t.tools().start({ task: 'one' }));
+    t.event(`ws:${child}`, t.asks[0]!.id, 'started');
+    t.store.dispatch({ type: 'question_add', question: { qid: 'q1', requestId: 'r', owner: ME, channel: `ws:${child}`, picked: {}, question: { kind: 'question', questions: [{ question: 'Which DB?', header: '', options: [], multiSelect: false }] } } });
+    t.store.dispatch({ type: 'approval_add', approval: { id: 'a1', kind: 'tool', title: 'Run a command', detail: 'rm -rf build', channel: `ws:${child}` } });
+    expect(JSON.parse(await t.tools().status({ id: child }))).toMatchObject({ state: 'needs_you', asks: [{ kind: 'approval', text: 'Run a command: rm -rf build' }, { kind: 'question', text: 'Which DB?' }] });
+    const list = JSON.parse(await t.tools().status({})) as { threads: Array<{ asks?: unknown[] }> };
+    expect(list.threads[0]!.asks).toHaveLength(2);
+    t.store.dispatch({ type: 'question_remove', qid: 'q1' });
+    t.store.dispatch({ type: 'approval_remove', id: 'a1' });
+    expect(JSON.parse(await t.tools().status({ id: child })).asks).toBeUndefined();
+  });
+
   it('a failed turn reports failed, and a stopped turn reports stopped', async () => {
     const t = setup();
     const a = idOf(await t.tools().start({ task: 'one' }));

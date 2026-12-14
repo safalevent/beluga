@@ -574,7 +574,7 @@ async fn terminal_programs(daemon_pid: u32) -> Option<usize> {
 
 /// Every process on this PC, from a ToolHelp snapshot (`None`: couldn't take one).
 #[cfg(windows)]
-fn windows_processes() -> Option<Vec<update_rules::WinProc>> {
+pub(crate) fn windows_processes() -> Option<Vec<update_rules::WinProc>> {
     use windows_sys::Win32::Foundation::{CloseHandle, INVALID_HANDLE_VALUE};
     use windows_sys::Win32::System::Diagnostics::ToolHelp::{
         CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W,

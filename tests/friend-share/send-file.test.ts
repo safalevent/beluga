@@ -33,7 +33,7 @@ describe('send_file to a friend outside the room', () => {
     const bridge = createRoomBridge(kay.session, () => '/tmp');
     await expect(bridge.sendFile('fati', file)).resolves.toMatch(/^Offered slides\.md/);
     await settle(() => fati.store.getState().approvals.length > 0 || undefined);
-    expect(fati.store.getState().approvals[0]!.title).toMatch(/sends you a file$/);
+    expect(fati.store.getState().approvals[0]!.title).toMatch(/^kay wants to send you slides\.md \(\d+ KB\)\. Allow\?$/);
     fati.session.answerApproval('yes');
 
     const dl = fati.session['opts'].downloadDir as string;

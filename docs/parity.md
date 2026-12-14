@@ -168,7 +168,8 @@ Columns: **Core** is the API method or intent it uses; **Mac** is where you find
 | `session.localLocation` | ✓ |
 | `session.testNotification` | ✓ |
 | `session.retryConnection` | ✓ Retry now in the connection status |
-| `host.answerApproval` | ✓ |
+| `host.answerApproval` | ✓ (a big file's card, BLG-1294: Transmit <size> file · Always from <name> below 2 GB · Decline; over 2 GB the size is typed first) |
+| `host.cancelTransfer` | ✓ Cancel (✕) on a file coming or going, in the transfers stack (bottom right) |
 | `host.promote` | ✓ |
 | `host.sendNext` | ✓ Send Now on a queued message (runs it next, never interrupting) |
 | `host.steerNow` | ✓ Send now on a steered message the agent hasn't read yet · ⇧⌥↩ (stops its step, your message is next) |
@@ -571,6 +572,7 @@ Columns: **Core** is the API method or intent it uses; **Mac** is where you find
 | `diagnostics.report` | ✓ Settings › About › Report a Problem: makes the report, shows it in Finder and opens a GitHub issue to attach it to |
 | `diagnostics.windowProblem` | ✓ by itself: a part of the window that stalled or failed to load (a view, the file reader) is noted in the black box, so Report a Problem shows which and when |
 | `diagnostics.windowCrash` | ✓ by itself: a part of the window that threw while drawing (the notification centre, the whole window) shows what went wrong in place of a grey window, and its error and stack are noted in the black box (BLG-905) |
+| `diagnostics.windowMedia` | ✓ by itself: a call's camera, microphone or screen share that failed to open says why in the call, and its error name and message go to daemon.log and the black box (BLG-1190) |
 | `support.answer` | ✓ the Star sheet after your third merge (Star Beluga on GitHub / Maybe Later) |
 | `acp.agents` | ✓ Settings › Agent › ACP agents › Added: your ACP agents (Antigravity, other built-in ones, Registry ones, commands of yours), each with where it came from, whether it's ready and its one fix (Sign In, Copy Install Command); Check Again and Remove behind ••• |
 | `acp.catalog` | ✓ Settings › Agent › ACP agents › Add an agent: the built-in ones you haven't added, Add for one whose CLI is here, Copy Install Command for the others; the first four, then Show All |
@@ -745,6 +747,7 @@ Columns: **Core** is the API method or intent it uses; **Mac** is where you find
 | `team.envSkip` | ✓ the same rows' Not Now; the phone's card |
 | `team.envRefresh` | ✓ opening a teamed project's Environment settings (no control of its own) |
 | `team.befriend` | ✓ the team badge on a project's row › its card › Add Friend beside someone on the team who isn't a friend (BLG-510); and Tasks › the faces beside Active and Backlog › someone › their card › Add Friend (BLG-906); they Accept like any friend request |
+| `team.remove` | ✓ project ••• › Remove from Team ▸ Ata; team card (people icon) › ••• on a teammate › Remove from Team (BLG-1292) |
 | `team.leave` | ✓ project ••• › Leave Team with Ata (Leave Team with several teammates: off it for everyone, BLG-510) |
 | `plans.create` | ✓ Plans › New Plan (a goal; the agent plans in a conversation of its own in the project's main folder; Project › No project: in your Chats, and each task says where it runs; Project › New project, or New Plan with no projects yet: Beluga makes a new folder in your code folder and adds it as a project, BLG-37; How it runs › Autopilot › Never wait for me is Full Autopilot, BLG-981; Agents says “Planned, built and checked by …”, its Mix Agents a picker per part, BLG-982); the phone's Ask › a project › Plan (1.5); Your Mac's `start_plan` (quietly); external agents' `start_plan` with the sheet's picks (autonomy, testsAt, agent, planner, checker; `plan: true` has the planner cut it as the agent's run; never Full Autopilot, B2-68) |
 | `plans.here` | ✓ the composer's mode menu › Advanced Planning (the agent plans in the conversation you're in) · external agents: `plan_here` |

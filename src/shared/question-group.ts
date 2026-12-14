@@ -23,6 +23,13 @@ export interface AskedMark {
 
 const NOTHING_TICKED = '(none)';
 const TICK_SEP = '\u0000';
+const RECOMMENDED = /\s*\(recommended\)\s*$/i;
+
+/** An option's label without the agent's "(Recommended)" mark at its end, and whether it had one: the card draws the mark as a tag. */
+export function optionMark(label: string): { readonly label: string; readonly recommended: boolean } {
+  const m = RECOMMENDED.exec(label);
+  return m ? { label: label.slice(0, m.index), recommended: true } : { label, recommended: false };
+}
 
 /** The question to show: the one you went to (`at`), never past the first with no answer yet; all answered: the last. */
 export function questionAt(questions: readonly AskedQuestion[], picked: Picked, at?: number): number {

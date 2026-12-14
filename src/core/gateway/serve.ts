@@ -84,6 +84,8 @@ export interface AccessPort {
 
 export interface ServeContext {
   readonly book: TaskBook;
+  /** Where files offered with results are kept, so a restart doesn't strand one half-fetched (BLG-1294). */
+  readonly offersFile?: string;
   readonly courier: Courier;
   /** One of your ids (in rooms, and on the network). */
   readonly isMe: (peerId: string) => boolean;
@@ -213,7 +215,7 @@ export class TaskServer {
   readonly offers: FileOffers;
 
   constructor(private readonly ctx: ServeContext) {
-    this.offers = new FileOffers(ctx.now);
+    this.offers = new FileOffers(ctx.now, ctx.offersFile);
   }
 
   /** Stop everything (Beluga quits): runs end, approvals are withdrawn. */
@@ -221,7 +223,7 @@ export class TaskServer {
     for (const c of this.controllers.values()) c.abort();
     for (const w of this.approvals.values()) w();
     for (const q of this.questions.values()) q.resolve(SKIP);
-    this.offers.drop();
+    // Offered files stay (kept on disk for a day): a requester half way through carries on after a restart.
   }
 
   private get system(): SystemPort {

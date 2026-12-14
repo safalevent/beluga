@@ -42,11 +42,11 @@ export const MAX_FILES = 8;
 /** Bytes of files one result may carry (inline, base64); bigger files are listed, not sent. */
 export const MAX_FILE_TOTAL = 512 * 1024;
 export const MAX_SCHEMA_CHARS = 8_000;
-/** Files too big to come inline are fetched in chunks over the same link: at most this big each… */
-export const MAX_TRANSFER_FILE = 32 * 1024 * 1024;
-/** …this much per task… */
-export const MAX_TRANSFER_TOTAL = 64 * 1024 * 1024;
-/** …in pieces this big (well under a room message's 1 MB once base64'd). */
+/**
+ * Files too big to come inline are fetched in pieces over the same link, at any size (BLG-1294):
+ * over 32 MB the requester is asked first (shared/transfer-policy.ts), and a drop resumes. Pieces
+ * are this big (well under a room message's 1 MB once base64'd).
+ */
 export const CHUNK_BYTES = 192 * 1024;
 /** Questions one task's Claude may send back to the requester. */
 export const MAX_QUESTIONS = 5;
@@ -201,7 +201,7 @@ export type TaskAnswer = z.infer<typeof TaskAnswer>;
 
 const TransferRef = z.string().regex(/^[\w-]{8,40}$/);
 /** The requester asks for the next piece of a result's file. */
-export const FileGet = z.object({ t: z.literal('file_get'), id: TaskId, ref: TransferRef, offset: z.number().int().min(0).max(MAX_TRANSFER_FILE), ts: z.number().int().min(0) });
+export const FileGet = z.object({ t: z.literal('file_get'), id: TaskId, ref: TransferRef, offset: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER), ts: z.number().int().min(0) });
 export type FileGet = z.infer<typeof FileGet>;
 
 /** One piece of it (or why there's none). */
@@ -209,13 +209,19 @@ export const FileChunk = z.object({
   t: z.literal('file_chunk'),
   id: TaskId,
   ref: TransferRef,
-  offset: z.number().int().min(0).max(MAX_TRANSFER_FILE),
+  offset: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER),
   b64: z.string().max(Math.ceil((CHUNK_BYTES * 4) / 3) + 8).default(''),
+  /** SHA-256 of this piece (checked, then asked for again if it's off). */
+  sha: z.string().regex(/^[0-9a-f]{64}$/).optional(),
   eof: z.boolean().default(false),
   error: z.string().max(300).optional(),
   ts: z.number().int().min(0),
 });
 export type FileChunk = z.infer<typeof FileChunk>;
+
+/** A big file is off (BLG-1294): the requester cancelled it (or gave up), or its owner did. The other side stops and drops it. */
+export const FileCancel = z.object({ t: z.literal('file_cancel'), id: TaskId, ref: TransferRef, by: z.enum(['receiver', 'sender']), ts: z.number().int().min(0) });
+export type FileCancel = z.infer<typeof FileCancel>;
 
 /** What my Beluga offers you, told to you so your Claude knows whom to ask for what. */
 export const PeerCardMsg = z.object({
@@ -234,7 +240,7 @@ export const PeerCardMsg = z.object({
 });
 export type PeerCardMsg = z.infer<typeof PeerCardMsg>;
 
-export const GatewayMsg = z.discriminatedUnion('t', [TaskRequest, TaskUpdate, TaskResult, TaskCancel, PeerCardMsg, TaskQuestion, TaskAnswer, FileGet, FileChunk]);
+export const GatewayMsg = z.discriminatedUnion('t', [TaskRequest, TaskUpdate, TaskResult, TaskCancel, PeerCardMsg, TaskQuestion, TaskAnswer, FileGet, FileChunk, FileCancel]);
 export type GatewayMsg = z.infer<typeof GatewayMsg>;
 export type GatewayMsgInput = z.input<typeof GatewayMsg>;
 

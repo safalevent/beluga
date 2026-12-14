@@ -148,12 +148,25 @@ fn place<R: Runtime>(app: &AppHandle<R>) {
         .or_else(|| app.primary_monitor().ok().flatten());
     if let Some(m) = monitor {
         let scale = m.scale_factor();
-        let pos = m.position().to_logical::<f64>(scale);
-        let size = m.size().to_logical::<f64>(scale);
-        let _ = window.set_position(LogicalPosition::new(
-            pos.x + (size.width - width) / 2.0,
-            pos.y + MENU_BAR + MARGIN,
-        ));
+        // Windows: in that screen's pixels (as call_overlay.rs's place), so a screen at another
+        // scale or a negative offset gets the card at its own top middle.
+        #[cfg(windows)]
+        {
+            let (pos, size) = (m.position(), m.size());
+            let _ = window.set_position(tauri::PhysicalPosition::new(
+                f64::from(pos.x) + (f64::from(size.width) - width * scale) / 2.0,
+                f64::from(pos.y) + (MENU_BAR + MARGIN) * scale,
+            ));
+        }
+        #[cfg(not(windows))]
+        {
+            let pos = m.position().to_logical::<f64>(scale);
+            let size = m.size().to_logical::<f64>(scale);
+            let _ = window.set_position(LogicalPosition::new(
+                pos.x + (size.width - width) / 2.0,
+                pos.y + MENU_BAR + MARGIN,
+            ));
+        }
     }
 }
 

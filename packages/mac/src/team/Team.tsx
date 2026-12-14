@@ -125,16 +125,25 @@ export function TeamCard({ projectId }: { projectId: string }) {
                 {asked ? 'Asked' : 'Add Friend'}
               </Button>
             )}
+            <ActionsDropdown items={[{ label: 'Remove from Team', icon: 'x', danger: true, hint: 'Off it for everyone; their tasks stay theirs', onSelect: () => say(api.team.remove(projectId, m.peerId)) }]}>
+              <IconButton size="small" icon="more" label={`More for ${m.name}`} />
+            </ActionsDropdown>
           </div>
         );
       })}
+      <div className={s.teamFoot}>
+        <Button size="small" variant="quiet" icon="x" onClick={() => say(api.team.leave(projectId))}>
+          Leave Team
+        </Button>
+      </div>
     </div>
   );
 }
 
 /**
  * A project's team in its menu (BLG-510): Invite to Team ▸ (friends with the repository who aren't
- * on it; anyone on the team can), and Leave Team (off it for everyone; your tasks stay yours).
+ * on it; anyone on the team can), Leave Team (off it for everyone; your tasks stay yours), and
+ * Remove from Team ▸ (one teammate off it for everyone, BLG-1292).
  * No team yet: Team Up With ▸ (friends with the repository), there even after Not Now (BLG-1039).
  */
 export function useTeamMenuItems(projectId: string): readonly ActionItem[] {
@@ -166,8 +175,15 @@ export function useTeamMenuItems(projectId: string): readonly ActionItem[] {
         },
       ]
     : [];
+  // Take one teammate off it, for everyone (BLG-1292).
+  const remove: ActionItem = {
+    label: 'Remove from Team',
+    icon: 'x',
+    submenu: mates.map((m) => ({ label: m.name, hint: m.indirect ? 'Through others' : undefined, onSelect: () => say(api.team.remove(projectId, m.peerId)) })),
+    onSelect: () => undefined,
+  };
   const leave: ActionItem = { label: mates.length === 1 ? `Leave Team with ${mates[0]!.name}` : 'Leave Team', icon: 'people', separate: !invite.length, hint: mates.length > 1 ? `Off it for ${andNames(mates.map((m) => m.name))}; your tasks stay` : undefined, onSelect: () => say(api.team.leave(projectId)) };
-  return [...invite, leave];
+  return [...invite, leave, remove];
 }
 
 /** "Ata is working on this" with their avatars, for a task, and Knock to Join on their worktree. */

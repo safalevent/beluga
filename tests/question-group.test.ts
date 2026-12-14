@@ -5,7 +5,7 @@ import { QuestionBroker } from '../src/core/questions.js';
 import { Store, initialState } from '../src/core/store.js';
 import type { BelugaClient } from '../src/ipc/client.js';
 import { AgentAnswerBody, type ClaudeAnswer } from '../src/protocol.js';
-import { type AskedQuestion, SKIPPED_ANSWER, askedText, chosenOf, completeAnswer, questionAt, writtenAnswer } from '../src/shared/question-group.js';
+import { type AskedQuestion, SKIPPED_ANSWER, askedText, chosenOf, completeAnswer, optionMark, questionAt, writtenAnswer } from '../src/shared/question-group.js';
 import { answerQuestion, answerTyped } from '../src/ui/collab-actions.js';
 
 /** A group of questions: go back, skip one, and what stays in the chat once it's sent. */
@@ -138,5 +138,30 @@ describe('answering a group on the card', () => {
     c.press('skip');
     expect(await c.told).toEqual({ kind: 'skip' });
     expect(c.kept()[0]!.asked).toEqual({ questions: [{ question: STORE.question }, { question: NAME.question }] });
+  });
+});
+
+describe('an option the agent recommends', () => {
+  it('drops the "(Recommended)" mark from the label and says so, in any case', () => {
+    expect(optionMark('Block writes only (Recommended)')).toEqual({ label: 'Block writes only', recommended: true });
+    expect(optionMark('Use Postgres (recommended)')).toEqual({ label: 'Use Postgres', recommended: true });
+    expect(optionMark('Remove the mode')).toEqual({ label: 'Remove the mode', recommended: false });
+    // Only a mark at the end counts.
+    expect(optionMark('(Recommended) later')).toEqual({ label: '(Recommended) later', recommended: false });
+  });
+});
+
+describe('when a question was asked', () => {
+  it('each way a question reaches this computer stamps when: yours, a posed one and a friend’s', () => {
+    const store = new Store(initialState('r'));
+    const broker = new QuestionBroker({ store, selfId: () => 'me', send: () => true, timeoutMs: () => 60_000, toast: () => undefined });
+    const before = Date.now();
+    void broker.ask('me', 'r1', 'ws:w', { kind: 'plan', plan: 'Do it' });
+    broker.pose('d1', 'ws:w', { kind: 'plan', plan: 'Decide' }, () => undefined);
+    broker.track('r2', 'bob', 'ws:x');
+    broker.onQuestion('bob', { requestId: 'r2', qid: 'f1', channel: 'ws:x', question: { kind: 'plan', plan: 'Theirs' } } as never);
+    const stamps = store.getState().questions.map((q) => q.askedAt);
+    expect(stamps).toHaveLength(3);
+    for (const at of stamps) expect(at).toBeGreaterThanOrEqual(before);
   });
 });

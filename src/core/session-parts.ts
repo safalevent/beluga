@@ -1,3 +1,4 @@
+import { TransferRegistry } from './transfer/registry.js';
 import { execFile } from 'node:child_process';
 import { removeSubscriptionHome, shareSignIns, subscriptionEnv } from '../agent/runtime/subscription-home.js';
 import { onSignIn } from '../agent/runtime/routing-env.js';
@@ -248,6 +249,7 @@ export function createSessionParts(session: Session, opts: SessionOptions): Sess
       system: (text, level) => session.system(text, level),
       requestTimeoutMs: opts.requestTimeoutMs,
       downloadDir: opts.downloadDir,
+      served: (from, share, p, upTo, total) => remote.files.served(from, share, p, upTo, total),
     });
     const host = new AgentHost({
       store: opts.store,
@@ -331,8 +333,16 @@ export function createSessionParts(session: Session, opts: SessionOptions): Sess
             saving: () => opts.store.getState().powerSaving,
           })
         : undefined;
+    // Big files on every path (BLG-1294): one list, one prompt (its own card), resumable.
+    const transfers = new TransferRegistry({
+      store: opts.store,
+      dir: path.join(belugaHome(), 'transfers'),
+      askUser: (info, title, detail, peer, conversation, signal) => host.askTransfer(info, title, detail, peer, conversation ?? 'room', signal),
+      ended: (channel, text) => opts.store.dispatch({ type: 'system', channel, text, level: 'info' }),
+    });
     const remote = new RemoteWork({
       store: opts.store,
+      transfers,
       selfId: () => session.selfId,
       send: (body, o) => session.send(body, o),
       request: (to, b) => files.request(to, b),

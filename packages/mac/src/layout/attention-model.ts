@@ -137,10 +137,12 @@ function withHeld(state: Source & LaterSource, id: string, own: Signal): Signal 
     const kind = heldNews(state, x.ws);
     return kind ? [`“${x.ws.name}” ${kind === 'failed' ? 'failed' : 'has a new message'}`] : [];
   });
-  const asks = held.find((x) => x.signal.need);
-  const need = own.need ?? asks?.signal.need;
+  // What a thread asks you comes before a conflict or failing checks (the chat's own, or a thread's), as in needOf.
+  const asks = held.find((x) => x.signal.need && !FIXABLE.has(x.signal.need)) ?? held.find((x) => x.signal.need);
+  const theirs = asks && (!own.need || (FIXABLE.has(own.need) && !FIXABLE.has(asks.signal.need!))) ? asks : undefined;
+  const need = theirs?.signal.need ?? own.need;
   const unread = own.unread + news.length;
-  const tips = [own.level === 'working' ? '' : own.tip, ...(own.need || !asks ? [] : [`“${asks.ws.name}” ${NEED_WORDS[asks.signal.need!]}`]), ...news];
+  const tips = [own.level === 'working' ? '' : own.tip, ...(theirs ? [`“${theirs.ws.name}” ${NEED_WORDS[theirs.signal.need!]}`] : []), ...news];
   const tip = tips.filter(Boolean).join(' · ') || (working ? own.tip || 'Your agent is working' : '');
   return { level: need ? 'needs' : unread ? 'unread' : working ? 'working' : 'idle', unread, ...(need ? { need } : {}), working, tip };
 }

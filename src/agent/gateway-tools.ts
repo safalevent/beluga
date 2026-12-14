@@ -45,7 +45,10 @@ export const GATEWAY_TOOL_NAMES = ['who_can', 'ask_person', 'message_person', 'r
 /** The tools that only read, wait or answer (no approval needed for them). */
 export const GATEWAY_READ_TOOLS = ['who_can', 'wait_for', 'check', 'cancel', 'answer_question'].map((n) => `mcp__beluga__${n}`);
 
-const taskArg = z.string().regex(/^t_[\w-]{10,40}$/).describe('The task id (t_…) that ask_person or run_on returned');
+const taskArg = z
+  .string()
+  .regex(/^(t_[\w-]{10,40}|x_[\w-]{6,40})$/)
+  .describe('The task id (t_…) that ask_person, run_on or get_file returned, or a transfer id (x_…) from get_peer_file or send_file');
 const need = z.enum(NEEDS);
 
 export function createGatewayToolDefs(bridge: RoomBridge) {
@@ -144,6 +147,6 @@ export function createGatewayToolDefs(bridge: RoomBridge) {
       (a) => guarded(() => gw().waitFor(a.task, a.timeout_sec)),
     ),
     tool('check', 'Where a task is right now (does not wait); its result if it has one.', { task: taskArg }, (a) => guarded(() => gw().check(a.task))),
-    tool('cancel', 'Cancel a task you sent (it stops on their side too).', { task: taskArg }, (a) => guarded(() => gw().cancel(a.task))),
+    tool('cancel', 'Cancel a task you sent, or a file transfer (it stops on their side too; a partial file is deleted).', { task: taskArg }, (a) => guarded(() => gw().cancel(a.task))),
   ];
 }
