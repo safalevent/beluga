@@ -442,7 +442,8 @@ export class WorkspaceController {
         void this.refresh();
         this.emit({ kind: 'merged', id });
       },
-      turnEnded: (id) => void this.mergeSolved(id),
+      // Carried files set aside for a merge come back once it's checked in (B2-147).
+      turnEnded: (id) => void Promise.resolve().then(() => this.deps.manager.layCarriedBack(id)).catch(() => false).then(() => this.mergeSolved(id)),
       solvePlastic: (id) => this.solvePlastic(id, true),
     });
   }
@@ -2514,7 +2515,8 @@ export class WorkspaceController {
     this.open(id);
     // Straight to main: its landing merges when the turn ends (land-on-base.ts), so no second merge is asked for.
     if (!landsItself) this.mergeWhenSolved.add(id);
-    this.deps.askClaude(plasticSolvePrompt({ branch: ws.branch!, into: ws.base ?? 'main', conflicts, ...(keep ? { kept: keep } : {}) }), `${WS_PREFIX}${id}`);
+    const aside = Boolean(this.deps.manager.find(id)?.carriedAside?.length);
+    this.deps.askClaude(plasticSolvePrompt({ branch: ws.branch!, into: ws.base ?? 'main', conflicts, ...(keep ? { kept: keep } : {}), ...(aside ? { aside } : {}) }), `${WS_PREFIX}${id}`);
     return undefined;
   }
 

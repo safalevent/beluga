@@ -638,6 +638,12 @@ describe('merge_worktree force, in the session adapter (B2-71)', () => {
     expect(t.askClaudeToMerge).not.toHaveBeenCalled();
   });
 
+  it('a Plastic task’s conflict goes to its agent as Resolve Conflicts does, the same askClaudeToMerge (B2-147)', async () => {
+    const t = setup({ ok: false, reason: 'conflict', files: ['Main.cs'] }, true);
+    expect(await t.port.merge('w1', true)).toMatchObject({ merged: false, reason: 'conflict', resolving: true });
+    expect(t.askClaudeToMerge).toHaveBeenCalledWith('w1', ['Main.cs'], undefined);
+  });
+
   it('on Plastic: a main folder that couldn’t follow the merge for your own changes there goes to an agent, only when forced (B2-76)', async () => {
     const plastic = (mainFolder: { kind: 'skipped'; message: string; clash?: true }) => {
       const askClaude = vi.fn(async () => 'c9');

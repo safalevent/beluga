@@ -38,7 +38,7 @@ import type { DeleteLoss, DeletePlan, MergeWait, Project, ProjectGroup, PullHead
 import { type ForkOf, ghHosts, originRepo } from './github.js';
 import { type PlasticPlace, changesetBranch } from './history-plastic.js';
 import { ALREADY_EXISTS, CM_MISSING, type CmRunner, type PlasticLine, type PlasticReview, isPlasticWorkspace, reviewBranchName, runCm, toCheckIn } from './plastic.js';
-import { ART_TYPES, type ArtWeight, type BaseReads, type BinarySides, type KeepSides, pendingBinarySides, taskBinarySides, unlandedChangesets, CLOAK, diffPaths, downloadMs, followBranch, ON_CHANGESET, type TaskRef, branchHasReview, branchHead, renameTaskBranch, branchOnServer, mapLimit, branchWithSpace, serverBranches, bringIntoTask, bringIntoPendingTask, checkinMainPaths, checkinTask, closeWorkspace, updateMainFolder, combineOnPlastic, createTask, type FolderCloner, headOf, type PlasticHead, ignoreScratch, layPending, mergeComment, mergeTask, openOnBranch, parentBranch, pendingFiles, plasticIdentity, putAwayTask, dropEmptyBranch, remakeBranch, StartGone, removeTask, reopenTask, repOfIdentity, repoGuid, reviewTask, rewindTask, shareableBranch, taskFileDiff, taskMergePreview, taskPoint, taskReview, taskStatus, userIgnoreConf, weighArt } from './plastic-tasks.js';
+import { ART_TYPES, type ArtWeight, type BaseReads, type BinarySides, type KeepSides, pendingBinarySides, taskBinarySides, unlandedChangesets, CLOAK, diffPaths, downloadMs, followBranch, ON_CHANGESET, type TaskRef, branchHasReview, branchHead, renameTaskBranch, branchOnServer, mapLimit, branchWithSpace, serverBranches, bringIntoTask, setAside, layAsideBack, bringIntoPendingTask, checkinMainPaths, checkinTask, closeWorkspace, updateMainFolder, combineOnPlastic, createTask, type FolderCloner, headOf, type PlasticHead, ignoreScratch, layPending, mergeComment, mergeTask, openOnBranch, parentBranch, pendingFiles, plasticIdentity, putAwayTask, dropEmptyBranch, remakeBranch, StartGone, removeTask, reopenTask, repOfIdentity, repoGuid, reviewTask, rewindTask, shareableBranch, taskFileDiff, taskMergePreview, taskPoint, taskReview, taskStatus, userIgnoreConf, weighArt } from './plastic-tasks.js';
 import { type MainPending, NO_CHANGESETS, POINT_MAX_BYTES, type PendingPoint, type PendingRewind, bringPending, changedFiles as mainChanged, checkinLaid, keepPoints, landPending, layPoint, loadPoint, movedBetween, ownChanges, pendingState, pointFile, readMainPending, rewindPending, savePoint, startAgain } from './plastic-pending.js';
 import { plasticPrefix } from '../shared/naming.js';
 import { repoKey, sameRepo } from '../shared/repo-key.js';
@@ -2729,6 +2729,26 @@ export class WorkspaceManager {
     return path.join(this.store.archivesDir, `${id.replace(/[^\w.-]/g, '_')}-carried`);
   }
 
+  /**
+   * The carried files bringParentIn set aside, back in the task's folder once nothing else is pending
+   * there (its merge is checked in; `now`: whatever is pending). Archive and Restore keep the pack. → whether they came back.
+   */
+  async layCarriedBack(id: string, now = false): Promise<boolean> {
+    const ws = this.find(id);
+    if (!ws?.carriedAside?.length || ws.archived || !existsSync(ws.path)) return false;
+    const pack = this.carriedPack(id);
+    if (existsSync(pack)) {
+      if (!now && (await pendingFiles(this.cm, ws.path)).length) return false;
+      const deleted = new Set((ws.carried?.files ?? []).filter((c) => !c.hash).map((c) => c.path));
+      layAsideBack(ws.path, pack, ws.carriedAside, deleted);
+      rmSync(pack, { recursive: true, force: true });
+    }
+    this.patchRecord(id, { carriedAside: undefined });
+    await this.readTaskStatus(this.require(id));
+    await this.refresh();
+    return true;
+  }
+
   /** Restore: the carried files an archive kept go back over the task's folder (a carried delete is deleted again). */
   private layCarriedPack(ws: WorkspaceRecord): void {
     const pack = this.carriedPack(ws.id);
@@ -3641,10 +3661,16 @@ export class WorkspaceManager {
     }
     if (!ws.plasticTask || !ws.branch) throw new WorkspaceError('Only a Plastic task can bring its branch’s changes in');
     const into = ws.base ?? this.projectOf(ws).base;
-    // shortcut: bringIntoTask undoes every pending change when it can't merge, so it never runs over carried files. Upgrade: set them aside (carriedPack) and lay them back.
+    // Local changes that came along step out while the merge is brought in and checked in (it checks in everything), and come back after (layCarriedBack, B2-147).
     const { left } = await this.carriedIn(ws);
-    if (left.length) throw new WorkspaceError(`${left.length} local change${left.length === 1 ? '' : 's'} that came along ${left.length === 1 ? 'is' : 'are'} still pending in ${ws.name} (${left.slice(0, 3).join(', ')}): check ${left.length === 1 ? 'it' : 'them'} in or undo ${left.length === 1 ? 'it' : 'them'} there first, then bring ${into} in`);
-    const out = await bringIntoTask(this.cm, { dir: ws.path, branch: ws.branch, rep: ws.plasticTask.rep, from: into }, keep).catch((err: unknown) => {
+    const aside = [...new Set([...(ws.carriedAside ?? []), ...left])];
+    if (left.length) {
+      await setAside(this.cm, ws.path, left, this.carriedPack(id));
+      this.patchRecord(id, { carriedAside: aside });
+    }
+    const out = await bringIntoTask(this.cm, { dir: ws.path, branch: ws.branch, rep: ws.plasticTask.rep, from: into }, keep).catch(async (err: unknown) => {
+      // Nothing to check in: they go back now.
+      await this.layCarriedBack(id, true).catch(() => undefined);
       throw new WorkspaceError(err instanceof Error ? err.message : String(err));
     });
     const { unsolved: _before, ...kept } = ws.plasticTask;

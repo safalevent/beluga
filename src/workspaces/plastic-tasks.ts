@@ -730,6 +730,36 @@ export function layPending(files: readonly PendingFile[], from: string, to: stri
   }
 }
 
+/**
+ * Local changes that came along, out of a task's folder while a merge is brought in and checked in
+ * there (B2-147): copied to `pack`, then undone, so the merge's check-in (all of it, as cm wants)
+ * never takes them. layAsideBack puts them back.
+ */
+export async function setAside(cm: CmRunner, dir: string, paths: readonly string[], pack: string): Promise<void> {
+  mkdirSync(pack, { recursive: true });
+  layPending(paths.filter((p) => existsSync(path.join(dir, p))).map((p) => ({ path: p, added: 0, removed: 0, state: 'modified' as const })), dir, pack);
+  const pending = (await pendingFiles(cm, dir)).filter((f) => paths.includes(f.path));
+  const undo = pending.filter((f) => f.state !== 'untracked').map((f) => path.join(dir, ...f.path.split('/')));
+  if (undo.length) {
+    const list = cmPaths(undo);
+    await cm(dir, ['undo', ...list.args], list.input);
+  }
+  for (const f of pending.filter((f) => f.state === 'untracked' || f.state === 'added')) {
+    const at = inside(dir, f.path);
+    if (at) rmSync(at, { force: true });
+  }
+}
+
+/** setAside's files back in the task's folder as they came: `deleted` ones (they came as a delete) deleted again. Each is written so cm sees it as changed. */
+export function layAsideBack(dir: string, pack: string, paths: readonly string[], deleted: ReadonlySet<string>): void {
+  for (const p of paths) {
+    const target = inside(dir, p);
+    if (!target) continue;
+    if (deleted.has(p)) rmSync(target, { force: true });
+    else if (existsSync(path.join(pack, p))) (mkdirSync(path.dirname(target), { recursive: true }), writeSeen(target, readFileSync(path.join(pack, p))));
+  }
+}
+
 /** A merge's changeset comment: branches by their own names ("/task-1", not "/main/task-1"), as every label writes them (shortBranch). */
 export const mergeComment = (from: string, into: string): string => `Merge ${shortBranch(from)} into ${shortBranch(into)}`;
 

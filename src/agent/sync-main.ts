@@ -272,7 +272,7 @@ export function mergeIntoMainPrompt(ctx: { branch: string; mainFolder: string; c
  * (Plastic recorded the merge) and wrote conflict markers in `conflicts`. The agent resolves them
  * and checks in on the task's branch; Merge then has nothing left to conflict on.
  */
-export function plasticSolvePrompt(ctx: { branch: string; into: string; conflicts: readonly string[]; pending?: boolean; kept?: Readonly<Record<string, 'task' | 'branch'>> }): string {
+export function plasticSolvePrompt(ctx: { branch: string; into: string; conflicts: readonly string[]; pending?: boolean; kept?: Readonly<Record<string, 'task' | 'branch'>>; aside?: boolean }): string {
   // Files that aren't text: the owner picked a side of each, and Beluga laid it in place (B2-108). The agent must not undo that pick.
   const picked = Object.entries(ctx.kept ?? {});
   const kept = picked.length
@@ -293,6 +293,8 @@ export function plasticSolvePrompt(ctx: { branch: string; into: string; conflict
       ? `Both branches changed the same lines in: ${ctx.conflicts.join(', ')}. Each place is marked with <<<<<<< ${ctx.branch}, =======, >>>>>>> ${ctx.into}. Resolve each one keeping both sides' intent, remove every marker, and ask me with a question if one needs a decision only I can make. ${ASK_ITS_AGENT}`
       : 'Nothing conflicted: check that it still builds and its tests pass.',
     ...kept,
+    // B2-147: the carried files are out of the folder now, so "everything" is only the task's.
+    ...(ctx.aside ? ['The local changes that came along with this folder are set aside until this merge is checked in, and Beluga puts them back after: everything pending here now is this task’s.'] : []),
     `Then run the tests, and check in everything (the merge included): cm checkin --all --private -c="${mergeComment(ctx.into, ctx.branch)}". Never run cm undo, cm switch or cm update, and never git.`,
     `Then end your turn: Beluga merges ${ctx.branch} into ${ctx.into} when it ends. If something is left unresolved, don't check in, and say what is left.`,
   ].join('\n');

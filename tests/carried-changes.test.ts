@@ -247,6 +247,90 @@ describe('a Plastic task started with the main folder’s pending changes (no gi
   });
 });
 
+describe('solving a Plastic task’s merge conflict while carried files are pending (B2-147)', () => {
+  const REP = 'Cloud Repositories/game@team@example.com';
+
+  it('they step out while the merge is brought in and checked in, and come back once nothing else is pending', async () => {
+    const base = tmp('plastic-solve');
+    const root = path.join(base, 'code', 'game');
+    mkdirSync(path.join(root, '.plastic'), { recursive: true });
+    write(root, 'Main.cs', 'class Main { /* changed here */ }\n');
+    write(root, 'Assets/New.cs', 'class New {}\n');
+    let taskDir = '';
+    // The task's branch as the server has it; a folder's pending files are what differs from it.
+    const server = new Map<string, string>([['Main.cs', 'class Main {}\n'], ['Gone.cs', 'class Gone {}\n']]);
+    const files = ['Main.cs', 'Gone.cs', 'Own.cs', path.join('Assets', 'New.cs')];
+    const pendingIn = (cwd: string): string[] => {
+      if (cwd === root) return [`CH ${path.join(root, 'Main.cs')} False NO_MERGES`, `PR ${path.join(root, 'Assets', 'New.cs')} False NO_MERGES`, `LD ${path.join(root, 'Gone.cs')} False NO_MERGES`];
+      return files.flatMap((rel) => {
+        const key = rel.replace(/\\/g, '/');
+        const here = existsSync(path.join(cwd, rel)) ? read(cwd, rel) : undefined;
+        const code = !server.has(key) ? (here === undefined ? '' : 'PR') : here === undefined ? 'LD' : here !== server.get(key) ? 'CH' : '';
+        return code ? [`${code} ${path.join(cwd, rel)} False NO_MERGES`] : [];
+      });
+    };
+    let atCheckin: { readonly main: string; readonly newCs: boolean } | undefined;
+    let input: string | undefined;
+    const fake = fakeCm((args, cwd) => {
+      if (args[0] === 'status' && args[1] === '--header') return cwd === root ? `/main@${REP} (cs:7 - head)\n` : `/main/beluga-the-task@${REP} (cs:7 - head)\n`;
+      if (args[0] === 'status') return ['STATUS 7 game', ...pendingIn(cwd)].join('\n');
+      if (args[0] === 'workspace' && args[1] === 'create') {
+        taskDir = args[3]!;
+        mkdirSync(path.join(taskDir, '.plastic'), { recursive: true });
+      }
+      if (cwd === taskDir && args[0] === 'undo') {
+        for (const a of args[1] === '-' ? (input ?? '').split('\n') : args.slice(1)) {
+          const rel = path.relative(taskDir, a).replace(/\\/g, '/');
+          if (server.has(rel)) write(taskDir, rel, server.get(rel)!);
+        }
+      }
+      if (cwd === taskDir && args[0] === 'checkin') {
+        atCheckin ??= { main: read(taskDir, 'Main.cs'), newCs: existsSync(path.join(taskDir, 'Assets', 'New.cs')) };
+        for (const rel of files) if (existsSync(path.join(taskDir, rel))) server.set(rel.replace(/\\/g, '/'), read(taskDir, rel));
+      }
+      return '';
+    });
+    const calls = fake.calls;
+    const store = new WorkspaceStore(path.join(base, 'home'));
+    store.saveConfig({ roots: [], projects: [], hidden: [] });
+    const mgr = new WorkspaceManager(store);
+    mgr.cm = (cwd, args, stdin) => ((input = stdin), fake.cm(cwd, args, stdin));
+    mgr.plasticIgnore = path.join(base, 'ignore.conf');
+    mgr.plasticClone = { can: async () => ({ ok: false }), copy: async () => ({ ok: false }) } as unknown as typeof mgr.plasticClone;
+    mgr.addProject(root);
+    await mgr.refresh();
+    const id = mgr.list.find((p) => p.root === root)!.id;
+    const carry = await mgr.prepareCarry(id);
+    const task = await mgr.createWorktree(id, 'the task');
+    write(task.path, 'Main.cs', 'class Main {}\n');
+    write(task.path, 'Gone.cs', 'class Gone {}\n');
+    await carry.lay(task.id);
+    write(task.path, 'Own.cs', 'class Own {}\n');
+
+    // Before B2-147 this was refused: "3 local changes that came along are still pending".
+    await expect(mgr.bringParentIn(task.id)).resolves.toEqual([]);
+    // The check-in before the merge had the task's own work only: the carried files were out of the folder.
+    expect(atCheckin).toEqual({ main: 'class Main {}\n', newCs: false });
+    expect(server.get('Own.cs')).toBe('class Own {}\n');
+    expect(server.get('Main.cs')).toBe('class Main {}\n');
+    expect(mgr.find(task.id)?.carriedAside).toHaveLength(3);
+
+    // The agent's solving is not checked in yet: they stay out, so its `cm checkin --all` can't take them.
+    write(task.path, 'Own.cs', 'class Own { /* solved */ }\n');
+    expect(await mgr.layCarriedBack(task.id)).toBe(false);
+    expect(existsSync(path.join(task.path, 'Assets', 'New.cs'))).toBe(false);
+    // Checked in: they come back as they came, still local only.
+    server.set('Own.cs', 'class Own { /* solved */ }\n');
+    expect(await mgr.layCarriedBack(task.id)).toBe(true);
+    expect(read(task.path, 'Main.cs')).toBe('class Main { /* changed here */ }\n');
+    expect(read(task.path, 'Assets/New.cs')).toBe('class New {}\n');
+    expect(existsSync(path.join(task.path, 'Gone.cs'))).toBe(false);
+    expect(mgr.find(task.id)?.carriedAside).toBeUndefined();
+    expect(mgr.find(task.id)?.status).toMatchObject({ changed: 0, carried: 3 });
+    expect(calls.some((c) => c.args[0] === 'checkin' && c.cwd === root)).toBe(false);
+  });
+});
+
 describe('what the task’s agent is told', () => {
   const carried = { from: 'the main folder', paths: ['a.txt', 'sub/new.txt'] };
 
