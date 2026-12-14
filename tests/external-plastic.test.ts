@@ -79,6 +79,8 @@ async function setup() {
   const pending = new Map<string, string[]>();
   const branches = new Map<string, string>([[root, '/main']]);
   let mainAt = 7;
+  // As some cm versions do: the status header's "head:" is the repository's newest changeset, on any branch (B2-151).
+  const header = { repoWide: false };
   const newest = (branch: string): number | undefined => changesets.filter((c) => c.branch === branch).at(-1)?.id;
   const add = (branch: string, comment: string): number => {
     const id = Math.max(...changesets.map((c) => c.id)) + 1;
@@ -87,7 +89,8 @@ async function setup() {
   };
   const { cm, calls } = fakeCm((args, cwd) => {
     const branch = branches.get(cwd) ?? '/main/beluga-new';
-    if (args[0] === 'status' && args[1] === '--header') return cwd === root ? `/main@${REP} (cs:${mainAt} - ${mainAt === newest('/main') ? 'head' : `head:${newest('/main')}`})\n` : `${branch}@${REP} (cs:${newest(branch) ?? 7} - head)\n`;
+    const top = header.repoWide ? Math.max(...changesets.map((c) => c.id)) : newest('/main');
+    if (args[0] === 'status' && args[1] === '--header') return cwd === root ? `/main@${REP} (cs:${mainAt} - ${mainAt === top ? 'head' : `head:${top}`})\n` : `${branch}@${REP} (cs:${newest(branch) ?? 7} - head)\n`;
     if (args[0] === 'status' && args.includes('--machinereadable') && !args.includes('--ignored')) return (pending.get(cwd) ?? []).map((f) => `PR ${path.join(cwd, f)} False NO_MERGES`).join('\n');
     if (args[0] === 'status') return '';
     if (args[0] === 'workspace' && args[1] === 'create') mkdirSync(path.join(args[3]!, '.plastic'), { recursive: true });
@@ -185,7 +188,7 @@ async function setup() {
   };
   /** A teammate checked in on /main: the main folder is behind it now. */
   const teammate = (): number => add('/main', 'Teammate');
-  return { root, mgr, project, tasks, wrote, turnEnded, teammate, pending, board, work, call, cards, calls, worked, method, working, port };
+  return { root, mgr, project, tasks, wrote, turnEnded, teammate, header, pending, board, work, call, cards, calls, worked, method, working, port };
 }
 
 /** The tools the doc lists for a Plastic project: the first cell of each row of its table. */
@@ -322,6 +325,20 @@ describe('an external agent on a Plastic project', () => {
     expect(await t.call('merge_worktree', { worktree: second })).toMatchObject({ merged: true, mainFolder: { kind: 'skipped', message: expect.stringContaining(`cs:${at}`) } });
     expect(updates()).toBe(before);
     expect(await main()).toMatchObject({ changeset: at, behind: true });
+  });
+
+  it('a task’s merge on top of the main folder’s changeset moves it there, though its own check-ins are newer changesets (B2-151)', async () => {
+    const t = await setup();
+    t.header.repoWide = true;
+    const id = (await t.call('start_worktree', { project: 'game', message: 'Jump', name: 'jump' })).chatId as string;
+    t.wrote(id, 'Jump.cs');
+    await t.call('plastic_checkin', { where: id, paths: ['Jump.cs'], comment: 'Jump' });
+    // The task's check-in (cs:8) is the repository's newest: the header calls cs:7 behind, though it is /main's head.
+    expect(await t.call('plastic_status', { where: 'game' })).toMatchObject({ mainFolder: { changeset: 7, behind: true } });
+    const result = await t.call('merge_worktree', { worktree: id });
+    expect(result).toMatchObject({ merged: true, mainFolder: { kind: 'updated' } });
+    expect(JSON.stringify(result)).not.toContain('not the newest');
+    expect(t.calls.filter((c) => c.cwd === t.root && c.args[0] === 'update')).toHaveLength(1);
   });
 
   it.each([{}, { force: true, handleConflicts: true }])('merge_worktree %j merges a task that started with the main folder’s pending changes: those stay behind, as the app’s Merge leaves them (B2-145)', async (how) => {

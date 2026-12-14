@@ -3326,12 +3326,15 @@ export class WorkspaceManager {
   private async mergeOnPlasticNow(root: string, branch: string, into: string, dir: string, task?: string): Promise<g.MergeResult> {
     const head = await headOf(this.cm, root).catch(() => undefined);
     if (head && !head.branch && !this.fixedBranch(root)) throw new WorkspaceError(onChangeset(head, await startBranch(this.cm, root, head)));
+    // B2-151: the branch's head before this merge, asked of the server; the status header's "head:" can count changesets on other branches (the task's own check-ins).
+    const before = head?.branch === into ? await branchHead(this.cm, root, into).catch(() => undefined) : undefined;
+    const behind = before !== undefined && head?.changeset !== undefined ? head.changeset !== before : head?.atHead === false;
     const result = await mergeTask(this.cm, { dir, branch, into, comment: `${mergeComment(branch, into)}${task ? `: ${task}` : ''}` }).catch((err: unknown) => {
       throw new WorkspaceError(err instanceof Error ? err.message : String(err));
     });
     if (!result.ok) return result;
     // It follows only from the branch's newest changeset: on an older one (your choice in Plastic) it stays there (B2-76).
-    if (head?.branch === into && head.atHead === false) return { ...result, mainFolder: { kind: 'skipped', message: `The main folder was on cs:${head.changeset}, not the newest changeset of ${into}, so it stays there` } };
+    if (head?.branch === into && behind) return { ...result, mainFolder: { kind: 'skipped', message: `The main folder was on cs:${head.changeset}, not the newest changeset of ${into} before this merge${before !== undefined ? ` (cs:${before})` : ''}, so it stays there` } };
     // What came along into the merged task: still private here as it came, the merge's version takes its place.
     const came = this.records.find((r) => r.projectRoot === root && r.branch === branch)?.carried?.files;
     const { kind, message, clash } = await followBranch(this.cm, root, into, came);
