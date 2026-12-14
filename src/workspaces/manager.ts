@@ -2279,7 +2279,7 @@ export class WorkspaceManager {
   /** Make the Dev Drive: Windows asks for an administrator’s approval once; declined, nothing is changed. */
   async makeDevDrive(projectId: string): Promise<DevDriveMade> {
     const plan = await this.devDrivePlan(projectId);
-    if (plan.kind === 'use') return { ok: true, drive: plan.drive };
+    if (plan.kind === 'use' || plan.kind === 'on') return { ok: true, drive: plan.drive };
     return plan.kind === 'cant' ? { ok: false, why: plan.why } : this.devDrive.make(plan);
   }
 
@@ -2288,6 +2288,7 @@ export class WorkspaceManager {
     const project = this.projects.find((p) => p.id === projectId);
     if (!project?.root) throw new WorkspaceError('Project not found');
     const plan = await this.devDrivePlan(projectId);
+    if (plan.kind === 'on') throw new WorkspaceError(`${project.name} is on the Dev Drive ${plan.drive.slice(0, 2)} already.`);
     if (plan.kind !== 'use') throw new WorkspaceError(plan.kind === 'cant' ? plan.why : 'Make the Dev Drive first.');
     const moved = await this.devDrive.move(project.root, plan.drive);
     // From now on its files are at `to`, and it is still the project at its old path: `real` says so (see setKeptPaths).

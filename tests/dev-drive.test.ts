@@ -36,8 +36,15 @@ describe('what Beluga would do', () => {
     expect(planDevDrive(facts({ volumes: [vol('C', 'NTFS', 13), vol('D', 'NTFS', 200), vol('E', 'ReFS', 118)] }))).toEqual({ kind: 'use', drive: 'E:\\', freeBytes: 118 * GB });
     const full = planDevDrive(facts({ volumes: [vol('D', 'NTFS', 200), vol('E', 'ReFS', 12)] }));
     expect(full.kind).toBe('cant');
-    // The drive the project is on already doesn't count (it can't clone there, or nothing would be offered).
-    expect(planDevDrive(facts({ projectDrive: 'E', volumes: [vol('D', 'NTFS', 200), vol('E', 'ReFS', 118)] })).kind).toBe('make');
+  });
+
+  it('says a project on a ReFS drive is on a Dev Drive already, without asking fsutil (B2-124)', async () => {
+    // `fsutil devdrv query` answers "Access is denied" without an administrator: the plan must not need it.
+    const ps: Ps = async (script) => {
+      if (/fsutil/i.test(script)) throw new Error('Error:  Access is denied.');
+      return '{"volumes":[{"letter":"D","fileSystem":"NTFS","fixed":true,"freeBytes":214748364800},{"letter":"E","fileSystem":"ReFS","fixed":true,"freeBytes":126701535232}],"letters":["C","D","E"]}';
+    };
+    expect(planDevDrive(facts({ projectDrive: 'e', ...(await readVolumes(ps)) }))).toEqual({ kind: 'on', drive: 'E:\\' });
   });
 
   it('says why it can’t: no drive with room, a removable drive only, no letter left', () => {

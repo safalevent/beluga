@@ -201,7 +201,7 @@ export function DevDriveSheet({ projectId, close, back }: { projectId: string; c
       {plan?.kind === 'use' ? null : (
         <p className={s.needs}>
           <Icon name="info" size={12} />
-          <span>{plan?.kind === 'cant' ? plan.why : 'It needs Windows 11, an administrator’s approval once, and 60 GB or more free on a drive (the Dev Drive only fills up as files go on it).'}</span>
+          <span>{plan?.kind === 'cant' ? plan.why : plan?.kind === 'on' ? `${project.name} is on your Dev Drive ${plan.drive.slice(0, 2)} already.` :'It needs Windows 11, an administrator’s approval once, and 60 GB or more free on a drive (the Dev Drive only fills up as files go on it).'}</span>
         </p>
       )}
       </div>
