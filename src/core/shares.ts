@@ -15,6 +15,8 @@ export interface ShareConfig {
   /** Not advertised to the room; only you and `allowed` peers can open it (e.g. a workspace). */
   readonly private?: boolean;
   readonly allowed?: readonly string[];
+  /** A synced folder (BLG-1313): the people who see it may also add, change and remove its files. */
+  readonly sync?: boolean;
 }
 
 /** Credential stores: never served to peers and never readable by an agent without asking. */
@@ -75,10 +77,10 @@ function belugaHomes(): string[] {
 /**
  * Inside Beluga's home, what stays usable: worktrees, chat folders, files put in the outbox, and
  * friends' tasks (the scratch folders they run in, and the files their results brought), and the
- * folder "Your Mac"'s Claude works in (core/assistant: its screenshots and the files it sends you;
- * its session and history beside it stay secret).
+ * folders "Your Mac"'s chats work in (core/assistant: the shared one and each chat's own; their
+ * screenshots and the files they send you; their sessions and history beside them stay secret).
  */
-const OPEN_IN_HOME = [['workspaces'], ['chats'], ['outbox'], ['tasks', 'work'], ['tasks', 'files'], ['assistant', 'work']];
+const OPEN_IN_HOME = [['workspaces'], ['chats'], ['outbox'], ['tasks', 'work'], ['tasks', 'files'], ['assistant', 'work'], ['assistant', 'chat-work']];
 
 /**
  * Through a link of another subscription's folder (agent/runtime/subscription-home.ts) to what's
@@ -245,7 +247,7 @@ export class ShareService {
 
   /** Shares advertised to everyone in the room. */
   get infos(): ShareInfo[] {
-    return this.shares.filter((s) => !s.private).map((s) => ({ name: s.name, writable: s.writable }));
+    return this.shares.filter((s) => !s.private).map((s) => ({ name: s.name, writable: s.writable, ...(s.sync ? { sync: true } : {}) }));
   }
 
   /** Add or replace a share at runtime (workspaces come and go). */
@@ -255,6 +257,11 @@ export class ShareService {
 
   remove(name: string): void {
     this.shares = this.shares.filter((s) => s.name !== name);
+  }
+
+  /** May `peerId` write into this share (it's shared to sync with them)? */
+  canSync(name: string, peerId: string, selfId: string): boolean {
+    return this.shares.find((s) => s.name === name)?.sync === true && this.canAccess(name, peerId, selfId);
   }
 
   isPrivate(name: string): boolean {

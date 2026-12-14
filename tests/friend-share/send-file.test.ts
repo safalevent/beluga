@@ -39,7 +39,9 @@ describe('send_file to a friend outside the room', () => {
     const dl = fati.session['opts'].downloadDir as string;
     const saved = await settle(() => {
       if (!existsSync(dl)) return undefined;
-      const files = readdirSync(dl, { recursive: true, withFileTypes: true }).filter((e) => e.isFile());
+      // Wait for the file under its real name: the hidden ".slides.md.<id>.beluga-part" next to it
+      // is the transfer still filling (BLG-1294), and it gets this name only once its hash checks out.
+      const files = readdirSync(dl, { recursive: true, withFileTypes: true }).filter((e) => e.isFile() && e.name === 'slides.md');
       return files.length ? path.join(files[0]!.parentPath, files[0]!.name) : undefined;
     });
     expect(readFileSync(saved, 'utf8')).toBe('# Defense slides\n');

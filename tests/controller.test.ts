@@ -12,6 +12,7 @@ import { PlansWork } from '../src/core/plans/work.js';
 import type { Session } from '../src/core/session.js';
 import { ShareService } from '../src/core/shares.js';
 import { Store, initialState } from '../src/core/store.js';
+import { isMergedItem } from '../packages/mac/src/chat/merged-model.js';
 import { WorkspaceController, shareNameOf, workspaceIdOf } from '../src/core/workspace-controller.js';
 import { isMainCheckout } from '../src/workspaces/discovery.js';
 import { WorkspaceManager } from '../src/workspaces/manager.js';
@@ -316,6 +317,22 @@ describe('WorkspaceController', () => {
     store.dispatch({ ...ev, event: 'done' });
     await waitFor(() => merge.mock.calls.length === 1);
     vi.restoreAllMocks();
+  });
+
+  it('says in the chat where a merge went: the main folder, or its remote once pushed', async () => {
+    const mergedLine = (id: string) => store.getState().log.filter(isMergedItem).filter((l) => l.channel === `ws:${id}`).at(-1);
+    const local = (await ctl.newWorktree(projectId(), 'local'))!;
+    writeFileSync(path.join(local.path, 'l.txt'), 'l\n');
+    await ctl.commit(local.id);
+    await ctl.merge(local.id);
+    expect(mergedLine(local.id)?.text).toBe('Above this line was merged into the main folder.');
+
+    const pushed = (await ctl.newWorktree(projectId(), 'pushed'))!;
+    writeFileSync(path.join(pushed.path, 'p.txt'), 'p\n');
+    await ctl.commit(pushed.id);
+    await ctl.merge(pushed.id, { push: true });
+    expect(mergedLine(pushed.id)?.text).toBe('Above this line was merged into origin/main.');
+    expect(sh(repo, 'ls-tree', '--name-only', 'origin/main')).toContain('p.txt');
   });
 
   it('merges cleanly around the main folder’s own changes, forks, archives, restores and deletes', async () => {

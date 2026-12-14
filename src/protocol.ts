@@ -29,6 +29,8 @@ const relPath = z.string().max(4096);
 export const ShareInfo = z.object({
   name: z.string().regex(/^[\w.-]{1,64}$/),
   writable: z.boolean(),
+  /** A synced folder: the people it's shared with may add, change and remove files (BLG-1313). An older Mac drops it. */
+  sync: z.boolean().optional(),
 });
 export type ShareInfo = z.infer<typeof ShareInfo>;
 
@@ -337,6 +339,51 @@ export const FsChunkBody = z.object({
   error: z.string().optional(),
 });
 
+// ---- Synced folders (BLG-1313): the whole tree at once, and writing into a folder shared to sync ----
+
+/** Most files one tree listing carries (a bigger folder syncs what fits, and says so). */
+export const MAX_TREE_ENTRIES = 10_000;
+
+/** Every file and folder under a share, with sizes and times. `sync`: you keep it in step with a folder of yours. */
+export const FsTreeBody = z.object({ kind: z.literal('fs_tree'), reqId: shortStr, share: shortStr, sync: z.boolean().optional() });
+export const FsTreeEntry = z.object({ path: relPath, dir: z.boolean(), size: z.number().int().min(0), mtime: z.number().int().min(0) });
+export type FsTreeEntry = z.infer<typeof FsTreeEntry>;
+export const FsTreeResultBody = z.object({
+  kind: z.literal('fs_tree_result'),
+  reqId: shortStr,
+  ok: z.boolean(),
+  entries: z.array(FsTreeEntry).max(MAX_TREE_ENTRIES).optional(),
+  truncated: z.boolean().optional(),
+  error: z.string().max(500).optional(),
+});
+
+/** One piece of a file written into a synced folder; the last piece puts it in place. */
+export const FsPutBody = z.object({
+  kind: z.literal('fs_put'),
+  reqId: shortStr,
+  share: shortStr,
+  path: relPath,
+  /** Same for every piece of one file. */
+  upload: shortStr,
+  offset: z.number().int().min(0),
+  total: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER),
+  data: z.string().max(Math.ceil((CHUNK_BYTES * 4) / 3) + 8),
+  sha: z.string().regex(/^[0-9a-f]{64}$/),
+});
+export const FsPutResultBody = z.object({
+  kind: z.literal('fs_put_result'),
+  reqId: shortStr,
+  ok: z.boolean(),
+  /** Once the last piece is in: the file as it is now. */
+  size: z.number().int().min(0).optional(),
+  mtime: z.number().int().min(0).optional(),
+  error: z.string().max(500).optional(),
+});
+
+/** Make a folder, or move a file or folder to the Trash, in a synced folder. */
+export const FsOpBody = z.object({ kind: z.literal('fs_op'), reqId: shortStr, share: shortStr, path: relPath, op: z.enum(['mkdir', 'delete']) });
+export const FsOpResultBody = z.object({ kind: z.literal('fs_op_result'), reqId: shortStr, ok: z.boolean(), mtime: z.number().int().min(0).optional(), error: z.string().max(500).optional() });
+
 export const ReportBody = z.object({
   kind: z.literal('report'),
   share: shortStr,
@@ -416,7 +463,7 @@ export const WsRosterBody = z.object({
 export const WsLeaveBody = z.object({ kind: z.literal('ws_leave'), id: z.string().regex(/^[\w:.-]{1,80}$/) });
 
 /** A folder shared with only you (or no longer). Folders shared with everyone are in the profile instead. */
-export const ShareOfferBody = z.object({ kind: z.literal('share_offer'), name: z.string().regex(/^[\w.-]{1,64}$/), writable: z.boolean(), active: z.boolean() });
+export const ShareOfferBody = z.object({ kind: z.literal('share_offer'), name: z.string().regex(/^[\w.-]{1,64}$/), writable: z.boolean(), active: z.boolean(), sync: z.boolean().optional() });
 
 // ---- Working on each other's computers ----
 
@@ -619,6 +666,12 @@ export const Body = z.discriminatedUnion('kind', [
   FsChangedBody,
   FsFetchBody,
   FsChunkBody,
+  FsTreeBody,
+  FsTreeResultBody,
+  FsPutBody,
+  FsPutResultBody,
+  FsOpBody,
+  FsOpResultBody,
   ReportBody,
 ]);
 export type Body = z.infer<typeof Body>;

@@ -81,6 +81,15 @@ export async function pickFolders(title: string, opts: { machine?: string | unde
   return Array.isArray(picked) ? picked : [picked];
 }
 
+/** Choose files (and folders) with the Open panel: their paths, or none in a page outside the app. */
+export async function pickFiles(title: string): Promise<string[] | undefined> {
+  if (!inApp()) return undefined;
+  const { open } = await import('@tauri-apps/plugin-dialog');
+  const picked = await open({ multiple: true, directory: false, title: t(title) });
+  if (!picked) return undefined;
+  return Array.isArray(picked) ? picked : [picked];
+}
+
 /** Choose an image file with the Open panel (in a served page: the browser's, uploaded to the server). */
 export async function pickImage(title: string): Promise<string | undefined> {
   if (!inApp()) {

@@ -1,12 +1,14 @@
-import { type RefObject, useEffect, useMemo, useRef } from "react";
+import { Fragment, type RefObject, useEffect, useMemo, useRef } from "react";
 import { splitWorktreeRefs } from "@beluga/shared/worktree-refs.js";
 import { useApp, useBeluga } from "../lib/beluga.js";
 import { type ChatRefOf, boxedChats, chatRefOf, plainChats } from "./chat-box.js";
 import { ImageChip } from "./ImageChip.js";
-import { Icon } from "../components/Icon.js";
+import { Icon, type IconName } from "../components/Icon.js";
 import { IMAGE_REF, refOf } from "./image-refs.js";
 import {
+  type MentionKind,
   type MentionPiece,
+  type MentionRef,
   type MentionWorld,
   markTime,
   splitMentions,
@@ -130,7 +132,26 @@ function useWholeLinksOnCopy(input: RefObject<HTMLTextAreaElement | null>, known
 }
 
 /** Drawn as a chip over the room its words take (the box's own words go see-through). */
-const isChip = (p: MentionPiece): boolean => "ref" in p && (p.ref.kind === "image" || p.ref.kind === "worktree" || p.ref.kind === "chat" || p.ref.kind === "key" || p.ref.kind === "command");
+const isChip = (p: MentionPiece): boolean =>
+  "ref" in p && (p.ref.kind === "image" || p.ref.kind === "worktree" || p.ref.kind === "chat" || p.ref.kind === "key" || p.ref.kind === "command" || isPicked(p));
+
+type RefPiece = Extract<MentionPiece, { readonly ref: MentionRef }>;
+
+/** What the @ list picks (a person, an agent, a project, a worktree, a folder, a file, a task). */
+const PICKED: ReadonlySet<MentionKind> = new Set(["friend", "claude", "project", "workspace", "folder", "file", "task"]);
+const isPicked = (p: MentionPiece): boolean => "ref" in p && PICKED.has(p.ref.kind);
+
+/** Each picked kind's icon, the same as in the @ and / lists. */
+const PICK_ICON: Partial<Record<MentionKind, IconName>> = { friend: "person", claude: "claude", project: "grid", workspace: "branch", folder: "folder", file: "file", task: "task", command: "command" };
+
+/**
+ * The words a picked chip shows: its icon stands in for the "@" (or the "/"), so the name fits in
+ * the room its words take. "@claude:mia" shows as "mia’s agent" next to the Claude mark.
+ */
+function pickName(p: RefPiece): string {
+  const bare = p.raw.replace(/^[@/]/, "").trimEnd();
+  return p.ref.kind === "claude" && /^claude:/i.test(bare) ? p.ref.label : bare;
+}
 
 /** Where each chip's words are in the text (the pieces, laid end to end, are the text). */
 function chipSpans(pieces: readonly MentionPiece[]): { all: ChipSpan[]; whole: ChipSpan[] } {
@@ -249,13 +270,18 @@ export function MentionHighlighter({
               <span className={k.keyChipName}>{p.ref.label}</span>
             </span>
           </mark>
-        ) : "ref" in p && p.ref.kind === "command" ? (
-          <mark key={`c${i}`} className={m.imageChip} data-mention={p.raw} data-kind="command">
-            <span className={m.chipRoom}>{p.raw}</span>
-            <span className={`${m.chip} ${m.chipFace} ${m.chipHug} ${m.commandChip}`} data-command-chip={p.ref.label}>
-              {p.ref.label}
+        ) : "ref" in p && (p.ref.kind === "command" || isPicked(p)) ? (
+          <Fragment key={`p${i}:${p.raw}`}>
+          {/* A command's space after it stays out of its room: the chip ends before it. */}
+          <mark className={m.imageChip} data-mention={p.raw.trimEnd()} data-kind={p.ref.kind}>
+            <span className={m.chipRoom}>{p.raw.trimEnd()}</span>
+            <span className={`${m.chipFace} ${m.pickChip}`} data-kind={p.ref.kind} data-mention-chip={p.raw} data-command-chip={p.ref.kind === "command" ? p.ref.label : undefined}>
+              <Icon name={p.ref.mark ?? PICK_ICON[p.ref.kind] ?? "spark"} size={10} />
+              <span className={m.pickChipName}>{pickName(p)}</span>
             </span>
           </mark>
+          {p.raw.slice(p.raw.trimEnd().length)}
+          </Fragment>
         ) : "ref" in p && isChip(p) ? (
           <mark key={i} className={m.imageChip} data-mention={p.raw} data-kind={p.ref.kind}>
             <span className={m.chipRoom}>{p.raw}</span>

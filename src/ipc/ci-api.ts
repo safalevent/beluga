@@ -27,4 +27,6 @@ export const CI_API = {
   'ci.deploy': { args: z.tuple([projectId, z.string().regex(/^[0-9a-f]{7,64}$/i), force]) },
   /** A worktree whose merge's deploy failed: its agent finds out why and fixes it (it asks first, on the Mac). */
   'ci.investigateDeploy': { args: z.tuple([z.string().min(1).max(200)]) },
+  /** A merged worktree is archived or deleted once its deploy passes (null: not anymore). A failed deploy keeps it, and says so in its chat. */
+  'ci.afterDeploy': { args: z.tuple([z.string().min(1).max(200), z.enum(['archive', 'delete']).nullish()]) },
 } as const;

@@ -99,6 +99,10 @@ test('after a force-quit mid-run and a restart, the run left "started" in saved 
     await expect(card).toHaveCount(1);
     await expect(card).toHaveAttribute('data-turn', 'interrupted');
     await expect(row).not.toHaveAttribute('data-signal-row', 'working');
+    // It says it didn't finish, and Continue picks it up again (BLG-1302).
+    await expect(card.locator('[data-cut-off]')).toHaveText('Stopped when Beluga closed');
+    await expect(card.getByRole('button', { name: /^Continue/ }).first()).toBeVisible();
+    if (process.env.BELUGA_SHOT) await card.screenshot({ path: process.env.BELUGA_SHOT });
     await page.getByRole('button', { name: /^Fold bob-api/ }).first().click();
     await expect(sidebar.getByRole('button', { name: 'bob-api', exact: true }).locator('[data-busy]')).toHaveCount(0);
     expect(await daemon<number>(page, `(c, ch) => c.store.getState().log.filter((l) => l.channel === ch && ['started', 'text', 'tool', 'sub', 'queued', 'awaiting_approval'].includes(l.status)).length`, `ws:${id}`)).toBe(0);

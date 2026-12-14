@@ -192,9 +192,14 @@ export function holdImage(api: Api, image: Loadable, size: ImageSize): { url: Pr
 /** Whether a failed read means the file is gone (an agent deleted or moved it since it linked it). */
 export const imageGone = (error: string): boolean => /ENOENT|no such file|is not there|is gone/i.test(error);
 
-/** What a picture that can't show says in its place: never the raw error for one that was deleted. */
-export const unavailableText = (error: string): { text: string; detail: string } =>
-  imageGone(error) ? { text: 'Image no longer here', detail: 'The file was moved or deleted since this was written' } : { text: 'Image unavailable', detail: error };
+/**
+ * What a picture that can't show says in its place: never the raw error for a missing file. Missing
+ * doesn't mean moved (BLG-1299): an agent may have named it by a wrong path, so it says what it knows.
+ */
+export const unavailableText = (error: string, file?: string): { text: string; detail: string } =>
+  imageGone(error)
+    ? { text: 'Image not found', detail: `Nothing is at ${file ?? 'this path'}. The path may be wrong, or the file was moved or deleted.` }
+    : { text: 'Image unavailable', detail: error };
 
 export type ImageState ={ readonly status: 'loading' } | { readonly status: 'ready'; readonly url: string } | { readonly status: 'error'; readonly error: string };
 

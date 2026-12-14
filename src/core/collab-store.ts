@@ -50,6 +50,8 @@ export interface Offer {
   readonly owner: string;
   readonly name: string;
   readonly writable: boolean;
+  /** Shared to sync: you may add and remove files, and link it to a folder of yours (BLG-1313). */
+  readonly sync?: boolean;
 }
 
 /** A link you made that lets someone into one project (or the whole room). Its secret stays in ProjectInvites. */

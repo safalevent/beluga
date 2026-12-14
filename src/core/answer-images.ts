@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { copyFileSync, mkdirSync, readFileSync, realpathSync, statSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ATTACHMENT_SCHEME, MAX_PREVIEW_BYTES, isAttachmentName, roomAttachmentsDir } from './attachments.js';
@@ -83,21 +83,79 @@ export function shareAnswerImages(text: string, opts: ShareImagesOptions): { tex
     named.set(file, out);
     return out;
   };
+  const out = eachImage(text, (alt, target, title) => {
+    const name = share(target);
+    if (!name) return undefined;
+    shared++;
+    return `![${alt}](${ATTACHMENT_SCHEME}${opts.selfId}/${name}${title})`;
+  });
+  return { text: out, shared };
+}
+
+/** `text` with each picture outside code given to `swap` (its alt, target and title part): undefined keeps it as written. */
+function eachImage(text: string, swap: (alt: string, target: string, title: string) => string | undefined): string {
   const rewrite = (part: string): string =>
-    part.replace(MD_IMAGE, (whole, alt: string, angled: string | undefined, bare: string | undefined, title: string) => {
-      const name = share(angled ?? bare ?? '');
-      if (!name) return whole;
-      shared++;
-      return `![${alt}](${ATTACHMENT_SCHEME}${opts.selfId}/${name}${title})`;
-    });
+    part.replace(MD_IMAGE, (whole, alt: string, angled: string | undefined, bare: string | undefined, title: string) => swap(alt, angled ?? bare ?? '', title) ?? whole);
   let out = '';
   let at = 0;
   for (const m of text.matchAll(CODE)) {
     out += rewrite(text.slice(at, m.index)) + m[0];
     at = m.index + m[0].length;
   }
-  out += rewrite(text.slice(at));
-  return { text: out, shared };
+  return out + rewrite(text.slice(at));
+}
+
+/** How many of a wrong path's last parts are tried under the run's folder (`.beluga/scratch/pr-12/shot.png` is 4). */
+const MAX_TAIL = 8;
+
+/** An image file at `file` (links followed)? */
+function imageFileAt(file: string): boolean {
+  try {
+    return isAttachmentName(path.basename(file)) && statSync(file).isFile();
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Where a picture an answer names by a wrong path really is (BLG-1299): an agent sometimes writes
+ * its folder a little wrong (`…/worktrees/…` for `…/workspaces/…`), so the picture never showed.
+ * The path's last parts are tried under each of `roots` (the run's own folders), the longest first,
+ * then the bare name in their scratch folder. Only image files inside `roots` are found; a stat
+ * each, no folder is listed.
+ */
+export function findImage(file: string, roots: readonly string[]): string | undefined {
+  const parts = file.split(path.sep).filter(Boolean);
+  for (const root of roots) {
+    for (let n = Math.min(MAX_TAIL, parts.length - 1); n >= 1; n--) {
+      const tail = parts.slice(-n);
+      if (tail.includes('..')) continue;
+      const there = path.join(root, ...tail);
+      if (there !== file && imageFileAt(there) && insideAny(realpathSync.native(there), [root])) return there;
+    }
+  }
+  return undefined;
+}
+
+/** A path as a Markdown image target: in <…> when it has spaces or brackets. */
+const asTarget = (file: string): string => (/[\s()<>]/.test(file) ? `<${file}>` : file);
+
+/**
+ * The answer with each picture whose path is wrong pointed at the file it means, found under `roots`
+ * (see findImage). A path that's right, a web picture, or one not found stays as written.
+ */
+export function fixImagePaths(text: string, roots: readonly string[]): { text: string; fixed: number } {
+  if (!text.includes('![') || !roots.length) return { text, fixed: 0 };
+  let fixed = 0;
+  const out = eachImage(text, (alt, target, title) => {
+    const file = localPath(target);
+    if (!file || existsSync(file)) return undefined;
+    const found = findImage(file, roots);
+    if (!found) return undefined;
+    fixed++;
+    return `![${alt}](${asTarget(found)}${title})`;
+  });
+  return { text: out, fixed };
 }
 
 /** Is `file` inside one of `roots` (each resolved, links followed when it can be)? */

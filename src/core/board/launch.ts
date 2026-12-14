@@ -16,7 +16,9 @@ import { attachIssues, detachIssues } from '../issues/registry.js';
 import { GitHubCi } from '../ci/ci.js';
 import { ghCiSource } from '../ci/gh.js';
 import { demoCiSource } from '../ci/demo.js';
-import { attachCi, detachCi } from '../ci/registry.js';
+import { attachAfterDeploy, attachCi, detachAfterDeploy, detachCi } from '../ci/registry.js';
+import { AfterDeployWatch } from '../ci/after-deploy.js';
+import { withUncounted } from '../ci/deploy.js';
 import { Board } from './board.js';
 import { seedDemoBoard } from './demo.js';
 import { TaskSync, attachSync, detachSync } from './sync/sync.js';
@@ -122,6 +124,31 @@ export function launchBoard(host: BoardHost): () => void {
     source: host.demo ? demoCiSource() : ghCiSource(runGhCli),
   });
   attachCi(session, ci);
+  // Archive or Delete ▸ When the Deploy Succeeds: waits for the deploy after a merge, then puts the worktree away.
+  const afterDeploy = new AfterDeployWatch({
+    store,
+    worktrees: () => session.workspaces?.manager.list.flatMap((p) => p.workspaces).filter((w) => w.kind === 'worktree') ?? [],
+    find: (id) => session.workspaces?.manager.find(id),
+    deploy: async (projectId, sha) => {
+      const list = await ci.deploy(projectId, sha);
+      if (list.kind !== 'github' || !list.deploy) return list;
+      const state = store.getState();
+      const name = state.projects.find((p) => p.id === projectId)?.name;
+      return { ...list, deploy: withUncounted(list.deploy, name ? state.prefs.uncountedChecks?.[name] : undefined) };
+    },
+    setWish: (id, wish) => session.workspaces?.manager.setAfterDeploy(id, wish),
+    refresh: () => session.workspaces?.refresh(),
+    archive: async (id) => (await session.workspaces?.archive(id)) ?? false,
+    remove: async (id) => (await session.workspaces?.remove(id)) ?? false,
+    deleteLoss: async (id) => {
+      if (!session.workspaces) throw new Error('No worktrees here');
+      return session.workspaces.deleteLoss(id);
+    },
+    ensureLoaded: (id) => void session.workspaces?.ensureLoaded(id),
+    toast: (text, level) => session.toast(text, level),
+  });
+  attachAfterDeploy(session, afterDeploy);
+  afterDeploy.start();
   // Two-way sync with Linear or Jira, per project. The demo has pretend ones and keeps keys in memory only;
   // BELUGA_LINEAR_API and BELUGA_JIRA_API point the real ones at a fake tracker.
   const linearBase = belugaEnv('LINEAR_API');
@@ -263,6 +290,8 @@ export function launchBoard(host: BoardHost): () => void {
     planWork.stop();
     detachIssues(session);
     detachCi(session);
+    afterDeploy.stop();
+    detachAfterDeploy(session);
     detachSync(session);
     sync.stop();
     detachBoard(session);

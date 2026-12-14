@@ -2,7 +2,7 @@ import { mkdtempSync, mkdirSync, readdirSync, readFileSync, symlinkSync, writeFi
 import os from 'node:os';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { answerImages, shareAnswerImages } from '../src/core/answer-images.js';
+import { answerImages, findImage, fixImagePaths, shareAnswerImages } from '../src/core/answer-images.js';
 import { splitImages } from '../src/shared/attachment-links.js';
 import { imageSource, messageImages } from '../packages/mac/src/chat/md-images.js';
 
@@ -61,5 +61,56 @@ describe('answer images', () => {
     expect(splitImages(text)).toEqual({ text, images: [] });
     // Someone else's message: its served pictures still show, its paths on this Mac don't.
     expect(messageImages(`${text}\n![x](/Users/k/x.png)`, false).map((i) => i.label)).toEqual(['Round 16']);
+  });
+});
+
+/** BLG-1299: a picture named by a slightly wrong path (a folder mistyped) is found in the run's folder. */
+describe('fixImagePaths', () => {
+  const run = () => {
+    const root = mkdtempSync(path.join(os.tmpdir(), 'fix-image-paths-'));
+    const cwd = path.join(root, 'workspaces', 'proj-1', 'task');
+    const scratch = path.join(cwd, '.beluga', 'scratch');
+    mkdirSync(path.join(scratch, 'pr 12'), { recursive: true });
+    writeFileSync(path.join(scratch, '03-menu.png'), 'png');
+    writeFileSync(path.join(scratch, 'pr 12', 'shot.png'), 'png');
+    writeFileSync(path.join(scratch, 'notes.md'), '# not a picture');
+    writeFileSync(path.join(root, 'outside.png'), 'png');
+    return { root, cwd, scratch, roots: [cwd, scratch] };
+  };
+
+  it('points a wrong folder at the file with the same trailing path in the run’s folder', () => {
+    const { root, scratch, roots } = run();
+    const wrong = path.join(root, 'worktrees', 'proj-1', 'task', '.beluga', 'scratch', '03-menu.png');
+    const res = fixImagePaths(`See ![Menu](${wrong}) here`, roots);
+    expect(res.fixed).toBe(1);
+    expect(res.text).toBe(`See ![Menu](${path.join(scratch, '03-menu.png')}) here`);
+  });
+
+  it('finds a bare name in the scratch folder, keeps the title, and writes a path with spaces in <…>', () => {
+    const { scratch, roots } = run();
+    const res = fixImagePaths(`![a](/nowhere/at/all/03-menu.png "t") ![b](</Users/x/scratch/pr 12/shot.png>)`, roots);
+    expect(res.fixed).toBe(2);
+    expect(res.text).toBe(`![a](${path.join(scratch, '03-menu.png')} "t") ![b](<${path.join(scratch, 'pr 12', 'shot.png')}>)`);
+  });
+
+  it('leaves right paths, web pictures, code, non-images and files outside the run as written', () => {
+    const { root, scratch, roots } = run();
+    const right = path.join(scratch, '03-menu.png');
+    const text = [
+      `![ok](${right})`,
+      '![web](https://e.com/03-menu.png)',
+      '`![code](/wrong/03-menu.png)`',
+      '![md](/wrong/.beluga/scratch/notes.md)',
+      `![out](/elsewhere/${path.basename(root)}/outside.png)`,
+      '![up](/wrong/../outside.png)',
+      '![none](/wrong/missing.png)',
+    ].join('\n');
+    expect(fixImagePaths(text, roots)).toEqual({ text, fixed: 0 });
+  });
+
+  it('never matches outside its roots, even through a link', () => {
+    const { root, scratch, roots } = run();
+    symlinkSync(path.join(root, 'outside.png'), path.join(scratch, 'linked.png'));
+    expect(findImage('/wrong/linked.png', roots)).toBeUndefined();
   });
 });

@@ -528,6 +528,52 @@ function HomeComposer({ project }: { project: Project }) {
         {att.images.length || att.files.length ? (
           <div className={s.waiting}>{att.waiting}</div>
         ) : null}
+        {/* A new worktree's fields sit at the top of the box, as in a chat's box, so the bar below keeps one line. */}
+        {worktree ? (
+          <div className={cx(d.draft, s.draft)} role="group" aria-label="New worktree">
+            <label className={d.field}>
+              <span className={d.fieldLabel}>Based on</span>
+              <Tip label="The branch the new one starts from (origin branches are fetched first, so it's the latest)">
+                <Select
+                  className={d.select}
+                  size="small"
+                  mono
+                  label="Based on"
+                  value={chosen}
+                  onChange={(b) => {
+                    rememberBase(project.id, b, fallback);
+                    setBase(b);
+                  }}
+                  options={branchOptions(options, branches?.base)}
+                  searchPlaceholder="Find a branch"
+                />
+              </Tip>
+            </label>
+            <label className={d.field}>
+              <span className={d.fieldLabel}>Name</span>
+              <input
+                className={`${d.name} ${s.nameInput} selectable`}
+                aria-label="Worktree name"
+                placeholder="from the task"
+                value={name}
+                maxLength={60}
+                spellCheck={false}
+                onChange={(e) => setName(e.target.value)}
+                onKeyDown={(e) =>
+                  e.key === "Enter" && (e.preventDefault(), void send())
+                }
+              />
+            </label>
+            {turns ? (
+              <TurnsNote projectId={project.id} />
+            ) : (
+              <>
+                <ThenField projectId={project.id} base={chosen} land={land} onChange={setLand} />
+                <CopyField projectId={project.id} copy={copy} onChange={setCopy} />
+              </>
+            )}
+          </div>
+        ) : null}
         <DictationStrip box={ref} />
         <div className={c.inputWrap}>
           <MentionHighlighter
@@ -562,51 +608,7 @@ function HomeComposer({ project }: { project: Project }) {
           />
         </div>
         <div className={s.bar}>
-          {worktree ? (
-            <>
-              <label className={d.field}>
-                <span className={d.fieldLabel}>Based on</span>
-                <Tip label="The branch the new one starts from (origin branches are fetched first, so it's the latest)">
-                  <Select
-                    className={d.select}
-                    size="small"
-                    mono
-                    label="Based on"
-                    value={chosen}
-                    onChange={(b) => {
-                      rememberBase(project.id, b, fallback);
-                      setBase(b);
-                    }}
-                    options={branchOptions(options, branches?.base)}
-                    searchPlaceholder="Find a branch"
-                  />
-                </Tip>
-              </label>
-              <label className={d.field}>
-                <span className={d.fieldLabel}>Name</span>
-                <input
-                  className={`${d.name} ${s.nameInput} selectable`}
-                  aria-label="Worktree name"
-                  placeholder="from the task"
-                  value={name}
-                  maxLength={60}
-                  spellCheck={false}
-                  onChange={(e) => setName(e.target.value)}
-                  onKeyDown={(e) =>
-                    e.key === "Enter" && (e.preventDefault(), void send())
-                  }
-                />
-              </label>
-              {turns ? (
-                <TurnsNote projectId={project.id} />
-              ) : (
-                <>
-                  <ThenField projectId={project.id} base={chosen} land={land} onChange={setLand} />
-                  <CopyField projectId={project.id} copy={copy} onChange={setCopy} />
-                </>
-              )}
-            </>
-          ) : plan ? (
+          {worktree ? null : plan ? (
             <span className={s.note}>
               <Icon name="flag" size={12} />
               Nothing reaches the board until you approve the plan.

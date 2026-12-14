@@ -66,6 +66,7 @@ import { VIEWS_HANDLERS } from './views-handlers.js';
 import { PREVIEW_HANDLERS } from './preview-handlers.js';
 import { MCP_APPS_HANDLERS } from './mcp-apps-handlers.js';
 import { FILES_EDIT_HANDLERS } from './files-handlers.js';
+import { SYNC_HANDLERS } from './sync-handlers.js';
 import { COMPANION_HANDLERS } from './companion-handlers.js';
 import { MACHINE_HANDLERS } from './machine-handlers.js';
 import { ASSISTANT_HANDLERS } from './assistant-handlers.js';
@@ -125,7 +126,7 @@ export const HANDLERS = {
   'session.setClaudeSharing': (s, policy) => s.setClaudeSharing(policy),
   'session.rename': (s, name) => s.rename(name),
   'session.zoom': (s, dir) => s.zoom(dir),
-  'session.shareFolder': (s, dir, writable, only) => s.shareFolder(dir, writable, only),
+  'session.shareFolder': (s, dir, writable, only, opts) => s.shareFolder(dir, writable, only, opts?.sync ? { sync: true } : {}),
   'session.unshareFolder': (s, name) => s.unshareFolder(name),
   'session.follow': (s, name) => s.follow(name),
   'session.clearChat': (s, channel, opts) => s.clearChat(channel, opts),
@@ -705,6 +706,7 @@ export const HANDLERS = {
   ...PREVIEW_HANDLERS,
   ...MCP_APPS_HANDLERS,
   ...FILES_EDIT_HANDLERS,
+  ...SYNC_HANDLERS,
   ...COMPANION_HANDLERS,
   ...MACHINE_HANDLERS,
   ...ASSISTANT_HANDLERS,

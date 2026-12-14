@@ -1,7 +1,7 @@
 import { type CSSProperties, type PointerEvent as ReactPointerEvent, type ReactNode, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { AnimatePresence, animate, frame as nextFrame, motion, useMotionValue, useReducedMotion } from 'motion/react';
-import { type Issue, STATUS_INFO, type Stage, isEpic, stageOf } from '@beluga/core/board/model.js';
+import { type Issue, STATUS_INFO, type Stage, stageOf } from '@beluga/core/board/model.js';
 import { type ActionItem, ActionsContext } from '../components/SpecMenu.js';
 import { Lifted, useLean } from '../components/Lifted.js';
 import { Icon } from '../components/Icon.js';
@@ -19,6 +19,8 @@ import { type TaskSort, isSolo, taskOrder } from './tasks-model.js';
 import { useVisitingFrom } from './boards.js';
 import { taskDropProps } from './use-task-drop.js';
 import { revealing, tuckOrder, useBoard, useSelf, useSelfId, useTaskActions, useTucking } from './use-tasks.js';
+import { hasKids } from './board-index.js';
+import { SlideStack } from './SlideStack.js';
 import t from './tasks.module.css';
 
 /**
@@ -486,7 +488,7 @@ function Fold({ side, count, reduce, board, scroller, onMove, children }: { side
 
 /**
  * One stage's column. Memoized: while a card is dragged only the columns it leaves and enters
- * render again, and motion only measures (and slides) the cards of the columns that rendered.
+ * render again, and only their cards are measured (and slid, by SlideStack).
  */
 const Column = memo(function Column({
   stage,
@@ -536,6 +538,7 @@ const Column = memo(function Column({
   const solo = soloIn.split('\n');
   const shown = withGap(items, liftedId, gapAt);
   const { id, status, name: label } = stage;
+  const stackRef = useCallback((el: HTMLDivElement | null) => register('stacks', id, el), [register, id]);
   let index = 0;
   let pop = popFrom;
   return (
@@ -553,28 +556,22 @@ const Column = memo(function Column({
           </>
         )}
       </header>
-      <div ref={(el) => register('stacks', id, el)} className={t.cards}>
+      <SlideStack className={t.cards} stackRef={stackRef} transition={SPRING} still={reduce}>
         {shown.map((item) =>
           item === 'gap' ? (
             // No exit: on drop the gap is swapped for the card in one commit, so the cards below don't move.
-            <motion.div
-              key="gap"
-              data-gap
-              layout={!reduce}
-              className={t.cardGap}
-              style={{ height: gapHeight ?? 64 }}
-              initial={reduce ? false : { opacity: 0, scaleY: 0.4 }}
-              animate={{ opacity: 1, scaleY: 1 }}
-              transition={SPRING}
-            />
+            // The stack slides the gap's box; inside it, the gap grows in.
+            <div key="gap" data-gap className={t.cardGapSlot} style={{ height: gapHeight ?? 64 }}>
+              <motion.div className={t.cardGap} initial={reduce ? false : { opacity: 0, scaleY: 0.4 }} animate={{ opacity: 1, scaleY: 1 }} transition={SPRING} />
+            </div>
           ) : (
-            <motion.div key={item.id} data-card={item.id} layout={reduce ? false : 'position'} transition={SPRING} className={t.cardSlot}>
+            <div key={item.id} data-card={item.id} className={t.cardSlot}>
               <Card issue={item} index={index++} {...(revealing(item.parent) ? { pop: pop++ } : {})} {...(outs?.has(item.id) ? { out: outs.get(item.id)! } : {})} onPress={onPress} onNudge={onNudge} suppressClick={suppressClick} menu={menu} selfId={selfId} solo={solo.includes(item.projectId)} />
-            </motion.div>
+            </div>
           ),
         )}
         {!shown.length ? <div className={t.columnEmpty}>{folded ? 'Drop here' : 'No tasks'}</div> : null}
-      </div>
+      </SlideStack>
     </section>
   );
 });
@@ -600,7 +597,7 @@ function CardAssignee({ issue, selfId }: { issue: Issue; selfId: string }) {
 /** What a card shows (on the board, and lifted under the pointer: `lifted`, nothing in it to press). */
 const CardFace = memo(function CardFace({ issue, selfId, solo, lifted }: { issue: Issue; selfId: string; solo: boolean; lifted?: boolean }) {
   const self = useSelf();
-  const epic = useApp((s) => isEpic(s.board, issue));
+  const epic = useApp((s) => hasKids(s.board, issue));
   return (
     <>
       <div className={t.cardTop}>
@@ -652,7 +649,7 @@ const Card = memo(function Card({
   solo: boolean;
 }) {
   const { open } = useTaskActions();
-  const epic = useApp((s) => isEpic(s.board, issue));
+  const epic = useApp((s) => hasKids(s.board, issue));
   const visiting = Boolean(useVisitingFrom(issue));
   return (
     <ActionsContext items={() => menu(issue)}>

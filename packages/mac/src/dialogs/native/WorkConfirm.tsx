@@ -144,14 +144,14 @@ export function wordsFor(state: AppState, ws: Workspace, action: AskedWork): Wor
     case 'investigate_deploy': {
       const pr = state.prs[ws.id];
       return {
-        title: 'Ask your agent to investigate the deploy?',
+        title: 'Ask your agent to fix the deploy?',
         message: (
           <>
             <p>The deploy after {pr ? `pull request #${pr.number}` : 'the merge'} failed. Your agent reads the failed logs, works out whether the code or a setting caused it, and fixes the code on <strong>{branch}</strong> with a new pull request.</p>
             <p className={s.quiet}>It never pushes to the main branch. If a secret, a setting or the hosting service is at fault, it says what to change instead.</p>
           </>
         ),
-        confirm: 'Investigate',
+        confirm: 'Fix Deploy',
         icon: 'wand',
       };
     }

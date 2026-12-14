@@ -28,13 +28,14 @@ import { chatFits, chatLimitMessage } from '../../shared/chat-limit.js';
  * your Mac") and from the Mac (the sidebar's top row): "take a screenshot and send it to me",
  * "what's using my CPU?", "start a worktree in beluga for the login bug".
  *
- * Where it lives: ~/.beluga/assistant/. Its Claude works in `work/` (its scratch folder is
- * `work/.beluga/scratch/`, where screenshots and files it sends you go: the Mac's Scratch tab beside its
- * chat, and what nobody touched for a month goes to the Trash on its own, BLG-704); its chats (BLG-102, see
- * below) each keep their Claude session and history beside it (`chats/<id>/state.json`,
- * `history.json`, listed in `chats.json`). Everything in Beluga's home is secret
- * to the phone (isSecretPath) except a few folders Claude works in; `assistant/work` is one of
- * them now, exactly as `tasks/work` (friends' tasks' scratch folders) is, and nothing beside it:
+ * Where it lives: ~/.beluga/assistant/. Each of its chats (BLG-102, see below) has its own folder,
+ * `chats/<id>/` with its Claude session and history (`state.json`, `history.json`, listed in `chats.json`),
+ * and `chat-work/<id>/`, where its agent works (its scratch folder is `.beluga/scratch/` in it, where screenshots
+ * and files it sends you go: the Mac's Scratch tab beside its chat, and what nobody touched for a month
+ * goes to the Trash on its own, BLG-704). Deleting a chat takes both. A chat from before chats had
+ * their own works in the shared `work/`, where its session is. Everything in Beluga's home is secret
+ * to the phone (isSecretPath) except a few folders Claude works in; `assistant/work` and `assistant/chat-work` are
+ * two of them, exactly as `tasks/work` (friends' tasks' scratch folders) is, and nothing beside it:
  * the session id and the history stay secret.
  *
  * Its Claude is yours: your approvals as anywhere else (commands ask unless you said never), its
@@ -99,11 +100,16 @@ interface ChatEntry {
   readonly agent?: AgentRef;
   /** With `yourMacInChats` on, it moved into Chats: the plain chat it became ('' when it had nothing in it). Its files stay here. */
   readonly movedTo?: string;
+  /**
+   * Its agent works in its own folder (`chat-work/<id>`), which goes when it's deleted. Every chat
+   * made since has one; one from before keeps the shared `work/`, where its session and files are.
+   */
+  readonly own?: true;
 }
 
 /**
  * One of your chats on its way into Chats (`yourMacInChats`): what the plain chat it becomes gets.
- * It works in `dir` (this folder, shared as before), so its agent's session can go on there.
+ * It works in `dir` (the folder it worked in here), so its agent's session can go on there.
  */
 export interface MovedChat {
   readonly title: string;
@@ -116,11 +122,14 @@ export interface MovedChat {
 }
 
 /** A chat as chats.json had it, checked (it's our file, but an older Beluga may have written it). */
-function entryOf(raw: { id: string; createdAt?: unknown; auto?: unknown; ask?: unknown; agent?: unknown; movedTo?: unknown }): ChatEntry {
+function entryOf(raw: { id: string; createdAt?: unknown; auto?: unknown; ask?: unknown; agent?: unknown; movedTo?: unknown; own?: unknown }): ChatEntry {
   const agent = raw.agent === undefined ? undefined : AgentRef.safeParse(raw.agent);
   const movedTo = typeof raw.movedTo === 'string' ? { movedTo: raw.movedTo } : {};
-  return { id: raw.id, createdAt: typeof raw.createdAt === 'number' ? raw.createdAt : 0, ...(raw.auto === true ? { auto: true as const } : {}), ...(raw.ask === true ? { ask: true as const } : {}), ...(agent?.success ? { agent: agent.data } : {}), ...movedTo };
+  return { id: raw.id, createdAt: typeof raw.createdAt === 'number' ? raw.createdAt : 0, ...(raw.auto === true ? { auto: true as const } : {}), ...(raw.ask === true ? { ask: true as const } : {}), ...(agent?.success ? { agent: agent.data } : {}), ...movedTo, ...(raw.own === true ? { own: true as const } : {}) };
 }
+
+/** Where each chat's own work folder is (`chat-work/<id>`): open to the phone and the viewer, unlike `chats/` beside it. */
+export const CHAT_WORK = 'chat-work';
 
 /** The most items kept of its history (as a worktree's). */
 const KEEP = 500;
@@ -134,8 +143,8 @@ export const ASK_CHATS_KEPT = 20;
 /**
  * Your Mac's chats (BLG-102): several conversations at once, tabs on the Mac. Each has its own
  * channel (shared/assistant.ts: the first keeps `mac:assistant`), its own Claude session and its
- * own history, in `chats/<id>/`; `chats.json` lists them in tab order with the one open. They
- * share the folder Claude works in (`work/`). Deleting one removes it for good: its folder, its
+ * own history (in `chats/<id>/`) and its own folder Claude works in (`chat-work/<id>/`); `chats.json` lists them in tab
+ * order with the one open (see `own`). Deleting one removes it for good: its folder, its
  * messages and its Claude transcript; there is no archive. Deleting the last one leaves a fresh
  * empty chat (that's starting over).
  *
@@ -221,6 +230,16 @@ export class MacAssistant {
     return path.join(this.chatDir(id), name);
   }
 
+  /** Where a chat's agent works: its own folder, or the shared one for a chat from before they had their own (and for none). */
+  dirOf(id: string | undefined): string {
+    return id && this.list.chats.find((c) => c.id === id)?.own ? path.join(this.deps.dir, CHAT_WORK, id) : this.workDir;
+  }
+
+  /** Every folder its chats' agents work in: the shared one first, then each chat's own. */
+  private workDirs(): string[] {
+    return [this.workDir, ...this.list.chats.filter((c) => c.own).map((c) => this.dirOf(c.id))];
+  }
+
   private has(id: string): boolean {
     return this.shown().some((c) => c.id === id);
   }
@@ -252,7 +271,9 @@ export class MacAssistant {
       const from = this.file(name);
       if (existsSync(from) && !existsSync(this.chatFile(FIRST_CHAT, name))) renameSync(from, this.chatFile(FIRST_CHAT, name));
     }
-    const first: ChatsFile = { chats: [{ id: FIRST_CHAT, createdAt: this.now }], active: FIRST_CHAT };
+    // One with a chat from before BLG-102 to move keeps the shared folder its session ran in.
+    const before = existsSync(this.chatFile(FIRST_CHAT, 'state.json')) || existsSync(this.chatFile(FIRST_CHAT, 'history.json'));
+    const first: ChatsFile = { chats: [{ id: FIRST_CHAT, createdAt: this.now, ...(before ? {} : { own: true as const }) }], active: FIRST_CHAT };
     writeJson(this.file('chats.json'), first);
     return first;
   }
@@ -321,7 +342,7 @@ export class MacAssistant {
       if (items.length) {
         const saved = this.saved.get(c.id) ?? {};
         try {
-          to = await make({ title: assistantChatTitle(channel, items, 40), dir: this.workDir, items, ...(saved.sessionId ? { sessionId: saved.sessionId, runtime: saved.runtime ?? CLAUDE_AGENT.runtime } : {}), ...(c.agent ? { agent: c.agent } : {}) });
+          to = await make({ title: assistantChatTitle(channel, items, 40), dir: this.dirOf(c.id), items, ...(saved.sessionId ? { sessionId: saved.sessionId, runtime: saved.runtime ?? CLAUDE_AGENT.runtime } : {}), ...(c.agent ? { agent: c.agent } : {}) });
         } catch {
           continue;
         }
@@ -356,6 +377,7 @@ export class MacAssistant {
   /** A chat that's new: its folder, no session yet, nothing to save. */
   private fresh(id: string): void {
     mkdirSync(this.chatDir(id), { recursive: true, mode: 0o700 });
+    mkdirSync(this.dirOf(id), { recursive: true, mode: 0o700 });
     this.saved.set(id, {});
   }
 
@@ -375,9 +397,9 @@ export class MacAssistant {
     let id = '';
     do id = randomBytes(5).toString('hex');
     while (this.has(id) || id === FIRST_CHAT);
-    this.fresh(id);
-    const chat: ChatEntry = { id, createdAt: this.now, ...(opts.auto ? { auto: true as const } : {}), ...(opts.ask && !opts.auto ? { ask: true as const } : {}), ...(opts.agent ? { agent: opts.agent } : {}) };
+    const chat: ChatEntry = { id, createdAt: this.now, own: true, ...(opts.auto ? { auto: true as const } : {}), ...(opts.ask && !opts.auto ? { ask: true as const } : {}), ...(opts.agent ? { agent: opts.agent } : {}) };
     this.save({ chats: [...this.list.chats, chat], active: opts.auto ? this.list.active : id });
+    this.fresh(id);
     this.saver.loaded(assistantChannel(id));
     if (opts.auto) void this.dropOld(id, (c) => Boolean(c.auto), AUTO_CHATS_KEPT).catch(() => undefined);
     else if (opts.ask) void this.dropOld(id, (c) => Boolean(c.ask), ASK_CHATS_KEPT).catch(() => undefined);
@@ -411,18 +433,21 @@ export class MacAssistant {
     if (at < 0) return;
     const channel = assistantChannel(id);
     const { sessionId, runtime } = this.saved.get(id) ?? {};
+    const dir = this.dirOf(id);
     const rest = this.list.chats.filter((c) => c.id !== id);
     // The last one: a fresh first chat in its place (its channel is the phone's Ask your Mac).
-    const chats = rest.length || this.on ? rest : [{ id: FIRST_CHAT, createdAt: this.now }];
+    const chats = rest.length || this.on ? rest : [{ id: FIRST_CHAT, createdAt: this.now, own: true as const }];
     const active = this.list.active !== id && rest.length ? this.list.active : (chats[Math.min(at, chats.length - 1)]?.id ?? FIRST_CHAT);
     this.saved.delete(id);
     this.list = { chats, active };
     this.deps.store.dispatch({ type: 'clear', channel });
     this.deps.store.dispatch({ type: 'context_reset', channel });
+    // Its agent's session is filed by the folder it worked in, so it goes before that folder does.
+    if (sessionId) await dropAgentSession(dir, sessionId, runtime, { ...(this.deps.claudeDir ? { claude: this.deps.claudeDir } : {}), ...(this.deps.codexDir ? { codex: this.deps.codexDir } : {}) });
     await fs.rm(this.chatDir(id), { recursive: true, force: true });
-    // What you sent it (the folder Claude works in is shared, so only this chat's own copies).
-    await dropSent(this.workDir, sentFolder(channel, false)).catch(() => undefined);
-    if (sessionId) await dropAgentSession(this.workDir, sessionId, runtime, { ...(this.deps.claudeDir ? { claude: this.deps.claudeDir } : {}), ...(this.deps.codexDir ? { codex: this.deps.codexDir } : {}) });
+    // Its own work folder goes with it; one from before works in the shared folder: only what you sent it goes from there.
+    if (dir !== this.workDir) await fs.rm(dir, { recursive: true, force: true });
+    else await dropSent(this.workDir, sentFolder(channel, false)).catch(() => undefined);
     for (const c of chats) if (!this.saved.has(c.id)) this.fresh(c.id);
     this.save(this.list);
     for (const c of chats) this.saver.loaded(assistantChannel(c.id));
@@ -442,8 +467,11 @@ export class MacAssistant {
     const agent = this.agent(id);
     const was = this.saved.get(id);
     const sessionId = (was?.runtime ?? CLAUDE_AGENT.runtime) === agent.runtime ? was?.sessionId : undefined;
+    const cwd = this.dirOf(id);
+    // Made again if it went (by hand): an agent can't start in a folder that isn't there.
+    mkdirSync(cwd, { recursive: true, mode: 0o700 });
     return {
-      cwd: this.workDir,
+      cwd,
       additionalDirectories: [],
       // Its own folder only: files it makes there (a screenshot, a report to send) need no approval.
       autoEdit: true,
@@ -472,17 +500,17 @@ export class MacAssistant {
    * message to the first chat after it was deleted (an older phone's Ask your Mac) brings it back
    * as the first tab rather than going nowhere.
    */
-  forRun(channel: string, from: string): { readonly place: AgentPlace; readonly tools: MacTools; readonly brief: string; readonly ask?: true } | undefined {
+  forRun(channel: string, from: string): { readonly place: AgentPlace; readonly tools: MacTools; readonly brief: string; readonly threadsBrief: string; readonly ask?: true } | undefined {
     const id = assistantChatOf(channel);
     if (!id || from !== this.deps.selfId()) return undefined;
     if (!this.has(id)) {
       if (id !== FIRST_CHAT || this.on) return undefined;
+      this.save({ ...this.list, chats: [{ id, createdAt: this.now, own: true }, ...this.list.chats] });
       this.fresh(id);
-      this.save({ ...this.list, chats: [{ id, createdAt: this.now }, ...this.list.chats] });
     }
     // An Ask chat only reads chats: the host keeps only that of its run (agent/ask-run.ts).
     const ask = this.list.chats.find((c) => c.id === id)?.ask;
-    return { place: this.place(channel), tools: this.tools(channel), brief: assistantBrief(), ...(ask ? { ask } : {}) };
+    return { place: this.place(channel), tools: this.tools(channel, this.dirOf(id)), brief: assistantBrief(), threadsBrief: assistantBrief({ threads: true }), ...(ask ? { ask } : {}) };
   }
 
   /**
@@ -500,12 +528,12 @@ export class MacAssistant {
    * project's folder) gets this one's tools and brief. It keeps its own place: its folder, its
    * session, your usual approvals. What its tools save goes in its own folder.
    */
-  forPlainChat(channel: string, from: string): { readonly tools: MacTools; readonly brief: string } | undefined {
+  forPlainChat(channel: string, from: string): { readonly tools: MacTools; readonly brief: string; readonly threadsBrief: string } | undefined {
     if (!this.on || from !== this.deps.selfId() || !channel.startsWith('ws:')) return undefined;
     const id = channel.slice('ws:'.length);
     const ws = this.deps.store.getState().projects.find((p) => p.id === 'chats' && !p.root)?.workspaces.find((w) => w.id === id);
     if (!ws || ws.kind !== 'chat' || ws.askOnly || ws.thread || ws.archived) return undefined;
-    return { tools: this.tools(channel, ws.path), brief: plainChatBrief() };
+    return { tools: this.tools(channel, ws.path), brief: plainChatBrief(), threadsBrief: plainChatBrief({ threads: true }) };
   }
 
   private tidySoon(when: AssistantDeps['tidy'], next: 'first' | 'again'): void {
@@ -522,25 +550,33 @@ export class MacAssistant {
   }
 
   /**
-   * What its Claude saved and nobody touched for a month goes to the Trash (SCRATCH_KEEP_MS): every
-   * chat shares this one folder and, unlike a worktree's, it's never archived, so it would only grow.
+   * What its Claude saved and nobody touched for a month goes to the Trash (SCRATCH_KEEP_MS), in each
+   * folder its chats work in: unlike a worktree's, a chat is never archived, so it would only grow.
    */
-  tidyScratch(): Promise<string[]> {
-    return tidyScratch(this.workDir, { now: this.now, trash: this.deps.trash ?? moveToTrash }).catch(() => []);
+  async tidyScratch(): Promise<string[]> {
+    const trashed: string[] = [];
+    for (const dir of this.workDirs()) trashed.push(...(await tidyScratch(dir, { now: this.now, trash: this.deps.trash ?? moveToTrash }).catch(() => [])));
+    return trashed;
   }
 
   /** Its scratch folder for the Mac's Scratch tab: what's in it, newest first, and how much it holds. */
-  async scratch(): Promise<{ root: string; dir: string; files: ScratchFile[]; total?: ScratchTotal }> {
+  /** `chat`: the chat whose folder it is (each has its own); none, or one that's gone: the open one's. */
+  async scratch(chat?: string): Promise<{ root: string; dir: string; files: ScratchFile[]; total?: ScratchTotal }> {
+    const root = this.dirOf(chat && this.has(chat) ? chat : this.chats().active);
     // A folder too big to count in a moment is listed now, its total coming with a later look.
-    const [files, total] = await Promise.all([listScratch(this.workDir), scratchTotalSoon(this.workDir, undefined, this.now)]);
-    return { root: this.workDir, dir: path.join(this.workDir, SCRATCH_DIR), files, ...(total ? { total } : {}) };
+    const [files, total] = await Promise.all([listScratch(root), scratchTotalSoon(root, undefined, this.now)]);
+    return { root, dir: path.join(root, SCRATCH_DIR), files, ...(total ? { total } : {}) };
   }
 
   /** Its outputs (what's in its scratch folder), newest first: what the phone shows with it. */
   async outputs(): Promise<Array<{ path: string; size: number; ts: number; cwd: string }>> {
-    const files = await listScratch(this.workDir).catch(() => []);
+    const each = await Promise.all(this.workDirs().map(async (dir) => (await listScratch(dir).catch((): ScratchFile[] => [])).map((f) => ({ f, dir }))));
     // What you sent it (sent/) is yours, not one of its outputs.
-    return files.filter((f) => !isSentPath(f.path)).map((f) => ({ path: path.join(this.workDir, f.path), size: f.size, ts: f.mtime, cwd: this.workDir })).sort((a, b) => b.ts - a.ts);
+    return each
+      .flat()
+      .filter(({ f }) => !isSentPath(f.path))
+      .map(({ f, dir }) => ({ path: path.join(dir, f.path), size: f.size, ts: f.mtime, cwd: dir }))
+      .sort((a, b) => b.ts - a.ts);
   }
 
   private project(name: string): { id: string; name: string } {
@@ -622,32 +658,41 @@ export class MacAssistant {
   }
 }
 
+/** What the Mac briefs know about the run: `threads` when it has the thread tools (mcp__beluga_threads__*). */
+export interface MacBriefOptions {
+  readonly threads?: boolean;
+}
+
 /** What Claude is told it is, here. */
-export function assistantBrief(): string {
+export function assistantBrief(opts: MacBriefOptions = {}): string {
   return [
     '',
     '',
     `You are "${ASSISTANT_TITLE}": the owner's assistant for ${THIS_COMPUTER} as a whole, not one project. They talk to you`,
     `from their phone or from ${THE_COMPUTER} (this conversation is the same on both), often away from ${THE_COMPUTER}, so answer`,
     'short and in plain words, and send back what they asked for rather than describing it.',
-    ...macToolsBrief(),
+    ...macToolsBrief(opts),
   ].join('\n');
 }
 
 /** What the agent in a chat with no project is told, with `yourMacInChats` on: Your Mac's brief, in its own words. */
-export function plainChatBrief(): string {
+export function plainChatBrief(opts: MacBriefOptions = {}): string {
   return [
     '',
     '',
     `This is a chat with no project, on ${THIS_COMPUTER}. The owner uses it for anything: questions, and ${THIS_COMPUTER} as a whole.`,
     `They may write from their phone, away from ${THE_COMPUTER}: answer short and in plain words, and send back what they asked for`,
     'rather than describing it.',
-    ...macToolsBrief(),
+    ...macToolsBrief(opts),
   ].join('\n');
 }
 
-/** The tools of Your Mac and of a chat with no project, and how to use them. */
-function macToolsBrief(): string[] {
+/**
+ * The tools of Your Mac and of a chat with no project, and how to use them. With threads, project
+ * work goes to a thread of this chat (its result comes back here), and start_worktree and start_task
+ * are only for when the owner asks for them; the threads brief (agent/prompt.ts) says the rest.
+ */
+function macToolsBrief(opts: MacBriefOptions): string[] {
   return [
     '',
     'Your tools (mcp__beluga_mac__*):',
@@ -657,15 +702,25 @@ function macToolsBrief(): string[] {
     '  memory right now, run a read-only command (`ps -Ao pid,pcpu,pmem,comm -r | head -15`, `top -l 1 -n 10`).',
     '- list_work: the projects (and what each is about), their worktrees and chats (ids), what agents are working on,',
     '  the plans. Check it before starting anything or writing a task, and to answer "what\'s running?".',
-    '- start_worktree: a new worktree in a project with its own agent on a first message you write as a complete,',
-    '  self-contained task. Do not do project work yourself here: start a worktree for it.',
+    ...(opts.threads
+      ? [
+          '- start_worktree: a new worktree in a project with its own agent, in a separate chat. Use it only when the owner asks',
+          '  for a separate worktree. For project work, start a thread of this chat with mcp__beluga_threads__thread_start',
+          '  (set `project`). Do not do project work yourself here. The thread result comes back to this chat.',
+        ]
+      : [
+          '- start_worktree: a new worktree in a project with its own agent on a first message you write as a complete,',
+          '  self-contained task. Do not do project work yourself here: start a worktree for it.',
+        ]),
     '- archive_worktree: archive a worktree the owner asked you to (its id from list_work). Nothing is lost and it',
     '  can be restored. If its Claude is still working, ask the owner before you call it again with confirmed: true.',
     '  Never archive with git or rm yourself: only this keeps it restorable.',
     '- The board (mcp__beluga_board__*): task_create (name the repo it runs in as project; board for a board that',
     '  covers several repos, as list_work shows), board_create (a board for work across a few repos, when none',
     '  covers them yet), task_update, task_list…; start_task',
-    '  starts one in its own worktree. start_plan: a plan in a project, drafted by its own agent for approval.',
+    ...(opts.threads
+      ? ['  starts one in its own worktree. Use start_task only when the owner asks to start a board task.', '  start_plan: a plan in a project, drafted by its own agent for approval.']
+      : ['  starts one in its own worktree. start_plan: a plan in a project, drafted by its own agent for approval.']),
     `- Commands (Bash) run on ${THIS_COMPUTER} with the owner’s usual approvals.`,
     '',
     'Files the owner should get (a report, a log, a CSV, an image): write them into your scratch folder; each one',

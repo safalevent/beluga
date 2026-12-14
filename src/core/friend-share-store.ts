@@ -83,6 +83,8 @@ export interface FriendFolder {
   readonly label: string;
   readonly writable: boolean;
   readonly since: number;
+  /** Shared to sync: you may add and remove files, and link it to a folder of yours (BLG-1313). */
+  readonly sync?: boolean;
 }
 
 export interface FriendShareSlice {

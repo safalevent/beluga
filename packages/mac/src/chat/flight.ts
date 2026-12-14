@@ -171,6 +171,9 @@ function land(flight: Flight, row: HTMLElement): void {
   }));
 }
 
+/** Whether a flight claimed this row (it flies in, or faded in its place). */
+export const flownIn = (row: HTMLElement): boolean => Boolean(row.dataset.flown) || row.classList.contains(WAITING);
+
 /** For a row that may be the message you just sent: it lands with the flight. */
 export function useFlightLanding(ref: React.RefObject<HTMLElement | null>, channel: string, target: Flight['target'], text: string, enabled: boolean): void {
   useLayoutEffect(() => {

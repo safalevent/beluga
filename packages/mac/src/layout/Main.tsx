@@ -20,6 +20,7 @@ const OverviewView = lazyView('views/OverviewView', () => import('../views/Overv
 const SearchView = lazyView('views/SearchView', () => import('../views/SearchView.js').then((m) => m.SearchView));
 const UsageView = lazyView('views/UsageView', () => import('../views/UsageView.js').then((m) => m.UsageView));
 const FilesView = lazyView('views/FilesView', () => import('../views/FilesView.js').then((m) => m.FilesView));
+const FilesPage = lazyView('views/files-page/FilesPage', () => import('../views/files-page/FilesPage.js').then((m) => m.FilesPage));
 const DiffView = lazyView('views/DiffView', () => import('../views/DiffView.js').then((m) => m.DiffView));
 const ConversationView = lazyView('network/ConversationView', () => import('../network/ConversationView.js').then((m) => m.ConversationView));
 const TerminalView = lazyView('views/TerminalView', () => import('../views/TerminalView.js').then((m) => m.TerminalView));
@@ -88,7 +89,8 @@ function Route() {
     case 'usage':
       return <UsageView />;
     case 'files':
-      return <FilesView />;
+      // This Mac's files, the folders you share and the ones shared with you (BLG-1313).
+      return <FilesPage />;
     case 'terminal':
       return <TerminalView />;
     case 'phone':

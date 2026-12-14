@@ -73,10 +73,14 @@ export function threadsGo(action: 'archive' | 'delete', family: { readonly count
   return [go, ...working];
 }
 
-/** The work a delete drops, in words: "2 uncommitted files, 1 commit pushed nowhere". */
-export function lossWords(loss: { readonly files: number; readonly unpushed: number }): string {
+/**
+ * The work a delete drops, in words: "2 uncommitted files, 1 commit pushed nowhere". `unchecked`: the
+ * remote could not be reached, so those commits may be pushed: it says so instead (BLG-1315).
+ */
+export function lossWords(loss: { readonly files: number; readonly unpushed: number; readonly unchecked?: boolean }): string {
   const n = (k: number, one: string): string => `${k} ${one}${k === 1 ? '' : 's'}`;
-  return [loss.files ? n(loss.files, 'uncommitted file') : '', loss.unpushed ? `${n(loss.unpushed, 'commit')} pushed nowhere` : ''].filter(Boolean).join(', ');
+  const commits = loss.unchecked ? `${n(loss.unpushed, 'commit')} Beluga could not check (remote not reached)` : `${n(loss.unpushed, 'commit')} pushed nowhere`;
+  return [loss.files ? n(loss.files, 'uncommitted file') : '', loss.unpushed ? commits : ''].filter(Boolean).join(', ');
 }
 
 interface Tally {

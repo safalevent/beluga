@@ -94,7 +94,7 @@ export const ShareMsg = z.discriminatedUnion('k', [
   }),
   z.object({ k: z.literal('history_request'), ws: id, before: z.number().int().min(0) }),
   z.object({ k: z.literal('body'), b: z.unknown(), as: peerId.optional() }),
-  z.object({ k: z.literal('folder'), name: z.string().regex(/^[\w.-]{1,64}$/), label: text(200), writable: z.boolean(), active: z.boolean() }),
+  z.object({ k: z.literal('folder'), name: z.string().regex(/^[\w.-]{1,64}$/), label: text(200), writable: z.boolean(), active: z.boolean(), sync: z.boolean().optional() }),
 ]);
 export type ShareMsg = z.infer<typeof ShareMsg>;
 

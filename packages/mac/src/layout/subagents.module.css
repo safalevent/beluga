@@ -72,3 +72,38 @@
   color: var(--warn, #b7791f);
   white-space: nowrap;
 }
+
+/*
+ * A chat with its threads (WorkspaceWithFamily): a thin line from the chat's icon down its threads,
+ * and, while you're in one of them, the chat and its threads on one soft block, so the open thread
+ * is plainly that chat's.
+ */
+.family {
+  border-radius: 8px;
+  transition: background-color 0.15s ease;
+}
+.familyOpen {
+  background: color-mix(in srgb, var(--bg-selected) 45%, transparent);
+}
+.familyRows {
+  position: relative;
+}
+.familyRows::before {
+  content: '';
+  position: absolute;
+  left: var(--guide-x);
+  top: 2px;
+  bottom: 11px;
+  z-index: 1;
+  width: 1px;
+  background: color-mix(in srgb, var(--text-3) 55%, transparent);
+  pointer-events: none;
+}
+.familyOpen .familyRows::before {
+  background: color-mix(in srgb, var(--accent) 35%, var(--border));
+}
+@media (prefers-reduced-motion: reduce) {
+  .family {
+    transition: none;
+  }
+}

@@ -78,6 +78,9 @@ export const ActivitySchema = z.object({
   now: words(400).optional(),
 });
 export const taskId = z.string().regex(/^[\w-]{1,40}$/);
+/** Task versions in one `sums` frame, and parts in one round (a board of up to 100,000 tasks). */
+export const SUMS_PER_PART = 2000;
+export const MAX_SUM_PARTS = 50;
 export const knockId = z.string().regex(/^[\w-]{8,40}$/);
 export const FieldSchema = z.object({ v: z.unknown(), l: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER), a: peerId });
 export const TaskDelta = z.object({
@@ -167,7 +170,10 @@ export const TeamMsg = z.discriminatedUnion('k', [
   // Who's on the team, as this Mac knows it (BLG-510): each line last-writer-wins on `at`.
   z.object({ k: z.literal('roster'), link: linkId, members: z.array(z.object({ peerId, name: words(80), since: z.number().int().min(0), on: z.boolean(), at: z.number().int().min(0), by: words(80).optional() })).max(200) }),
   z.object({ k: z.literal('ops'), link: linkId, tasks: z.array(TaskDelta).max(50) }),
-  z.object({ k: z.literal('digest'), link: linkId, hash: z.string().regex(/^[0-9a-f]{64}$/) }),
+  // `sums`: this Mac catches up by task versions (`sums` below) rather than a whole copy (BLG-1305). Older Macs leave it out, and drop it unread.
+  z.object({ k: z.literal('digest'), link: linkId, hash: z.string().regex(/^[0-9a-f]{64}$/), sums: z.literal(true).optional() }),
+  // Each task's version as this Mac has it (BLG-1305), in parts (`part` of `of`, one `round`): the other Mac sends back only the tasks that differ.
+  z.object({ k: z.literal('sums'), link: linkId, round: z.string().regex(/^[\w-]{6,24}$/), part: z.number().int().min(0).max(MAX_SUM_PARTS - 1), of: z.number().int().min(1).max(MAX_SUM_PARTS), tasks: z.array(z.tuple([taskId, z.string().regex(/^[\w-]{6,24}$/)])).max(SUMS_PER_PART) }),
   z.object({ k: z.literal('plan'), link: linkId, plan: SharedPlanSchema }),
   z.object({ k: z.literal('plan_gone'), link: linkId, id: z.string().max(60) }),
   z.object({ k: z.literal('context'), link: linkId, text: words(MAX_PROJECT_CONTEXT), by: words(80), at: z.number().int().min(0) }),

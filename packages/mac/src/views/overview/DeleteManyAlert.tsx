@@ -15,9 +15,11 @@ export function DeleteManyAlert({ items, onCancel, onDelete }: { items: readonly
   );
   const { plans, done: own } = useDeletePlans(items.filter(needsUnpushedCheck).map((i) => i.ws.id));
   const done = own && family.checked;
-  const losses = unpushedLosses(items, plans);
+  const all = unpushedLosses(items, plans);
+  // The remote couldn't be reached for these (BLG-1315): named as not checked, not as pushed nowhere.
+  const losses = all.filter((l) => !l.plan.unchecked);
   // No answer, in time or at all, is no "nothing to lose".
-  const unknown = done ? items.filter((i) => needsUnpushedCheck(i) && (!plans.has(i.ws.id) || plans.get(i.ws.id) === 'unknown')) : [];
+  const unknown = [...(done ? items.filter((i) => needsUnpushedCheck(i) && (!plans.has(i.ws.id) || plans.get(i.ws.id) === 'unknown')).map((i) => i.ws.name) : []), ...all.filter((l) => l.plan.unchecked).map((l) => l.name)];
   const loses = losses.length > 0 || unknown.length > 0 || family.loses;
   const what = pickedWords(items);
   const live = items.filter((i) => !i.archived && i.ws.kind === 'worktree').length;
@@ -43,7 +45,7 @@ export function DeleteManyAlert({ items, onCancel, onDelete }: { items: readonly
               </ul>
             </>
           ) : null}
-          {unknown.length ? <p>Beluga could not check these for commits that were never pushed: {unknown.map((i) => i.ws.name).join(', ')}.</p> : null}
+          {unknown.length ? <p>Beluga could not check these for commits that were never pushed: {unknown.join(', ')}.</p> : null}
           <p>You can’t undo this.{live ? ` To keep the work, archive ${items.length === 1 ? 'it' : 'them'} instead.` : ''}</p>
           {!done ? <p className={m.muted}>Checking for work that would be lost…</p> : null}
         </>

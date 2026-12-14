@@ -1,5 +1,5 @@
 import { baseName as lastPart, isAbsolutePath } from '@beluga/shared/os-path.js';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { MyShare } from '@beluga/core/store.js';
 import { Icon } from '../../components/Icon.js';
 import { Avatar, Button, cx } from '../../components/ui.js';
@@ -12,6 +12,8 @@ import s from './sharing.module.css';
 import f from './share.module.css';
 
 type Who = 'all' | 'some';
+/** What the people it's shared with can do (BLG-1313): look and save copies, or add, change and remove (a synced folder). */
+type Can = 'look' | 'sync';
 
 // "Share a folder with bob…" opens this sheet with bob already ticked.
 let preset: readonly string[] | undefined;
@@ -50,6 +52,7 @@ export function ShareFolderSheet({ menu, close }: { readonly menu: Extract<MenuK
     return picked;
   });
   const [writable, setWritable] = useState(false);
+  const [can, setCan] = useState<Can>('look');
   // A folder picked (Open panel, a project, a shared one) shows as a folder; typing a path is the other way.
   const [typing, setTyping] = useState(() => menu.kind !== 'share_who');
   const pickPath = (p: string): void => {
@@ -71,10 +74,16 @@ export function ShareFolderSheet({ menu, close }: { readonly menu: Extract<MenuK
     setWho(x.private ? 'some' : 'all');
     setOnly(new Set(x.allowed ?? []));
     setWritable(Boolean(x.writable));
+    setCan(x.sync ? 'sync' : 'look');
   };
+  // Manage Sharing… on a folder shared now: the sheet starts from how it's shared.
+  useEffect(() => {
+    const x = menu.kind === 'share_who' ? mine.find((m) => norm(m.root) === norm(menu.dir)) : undefined;
+    if (x) edit(x);
+  }, []);
   const share = (): void => {
     if (!ready) return;
-    api.session.shareFolder(dir, writable, who === 'some' ? [...only] : undefined).then(
+    api.session.shareFolder(dir, writable, who === 'some' ? [...only] : undefined, { sync: can === 'sync' }).then(
       // Shared (it's in the list now): ready for the next one. Otherwise Beluga said why.
       () => {
         if (!client.store.getState().myShares.some((x) => norm(x.root) === norm(dir))) return;
@@ -89,7 +98,7 @@ export function ShareFolderSheet({ menu, close }: { readonly menu: Extract<MenuK
   return (
     <Sheet
       title="Share a Folder"
-      subtitle="Friends can browse, open and download its files. Secrets like .env files and keys are never shared."
+      subtitle="Friends find it in their Files. Shared to sync, it stays the same on both Macs. Secrets like .env files and keys are never shared."
       icon="share"
       wide
       close={close}
@@ -173,6 +182,22 @@ export function ShareFolderSheet({ menu, close }: { readonly menu: Extract<MenuK
         )}
         {who === 'some' && people.some((p) => p.friend && only.has(p.peerId)) ? <span className={s.hint}>Friends find it in their Files, even when no room is open. Secrets never go.</span> : null}
       </Field>
+      <Field label="They can">
+        <Choice<Can>
+          label="They can"
+          value={can}
+          options={[
+            { value: 'look', label: 'Look and save copies', icon: 'eye' },
+            { value: 'sync', label: 'Add, change and remove', icon: 'sync' },
+          ]}
+          onChange={setCan}
+        />
+        <span className={s.hint}>
+          {can === 'sync'
+            ? 'A synced folder: they can link it to a folder on their Mac, and adds, changes and deletes go both ways while both Macs are online. What they remove goes to your Trash.'
+            : 'Read-only: nothing in it changes. They can open its files in Beluga and save copies.'}
+        </span>
+      </Field>
       <Field label="Your agent">
         <Check checked={writable} onChange={setWritable} label="Your agent may edit files here" detail={writable ? 'When friends ask your agent, it can change files in this folder.' : 'Read-only: nothing in it changes.'} />
       </Field>
@@ -184,7 +209,7 @@ export function ShareFolderSheet({ menu, close }: { readonly menu: Extract<MenuK
                 <Icon name="folder" size={15} className={f.folderIcon} />
                 <div className={s.itemText}>
                   <span className={s.itemTitle}>
-                    {x.name} {x.writable ? <Tag tone="claude">Agent may edit</Tag> : null}
+                    {x.name} {x.sync ? <Tag tone="accent">Synced</Tag> : null} {x.writable ? <Tag tone="claude">Agent may edit</Tag> : null}
                   </span>
                   <span className={s.itemDetail}>
                     {shortPath(tilde(home, x.root))} · {x.private ? `only ${(x.allowed ?? []).map(nameOf).join(', ') || 'nobody'}` : 'everyone'}

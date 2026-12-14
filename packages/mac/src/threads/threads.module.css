@@ -166,6 +166,31 @@
   justify-content: center;
   padding: 6px 12px;
   border-bottom: 1px solid var(--border);
+  /* The tint of its chat's block in the sidebar while you're here (subagents.module.css .familyOpen). */
+  background: color-mix(in srgb, var(--bg-selected) 45%, var(--bg));
+}
+.kindWord {
+  color: var(--text-2);
+  font-weight: 600;
+}
+.back {
+  margin-left: 8px;
+  padding: 1px 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg);
+  color: var(--text-2);
+  font: inherit;
+  font-size: 0.86rem;
+  cursor: pointer;
+}
+.back:hover {
+  background: var(--bg-hover);
+  color: var(--text);
+}
+.back:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
 }
 /* On the agent's text column: chat.module.css .message's side padding, avatar column and gap. */
 .startLine {

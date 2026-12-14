@@ -539,8 +539,9 @@ On the Mac, Settings › Phone › Reaching your Mac says whether phones on othe
 With the Mac's setting **Your Mac in Chats** on (`yourMacInChats`, off by default and never synced),
 every chat with no project can use the Mac's tools (screenshot, device info, list work, start a
 worktree, a task or a plan, archive a worktree), and Your Mac's own chats move into Chats once:
-each becomes a plain chat with its title, history and agent session, working on in
-`~/.beluga/assistant/work/`. Their old files stay where they were. Beluga's own chats (a sentinel's
+each becomes a plain chat with its title, history and agent session, working on in the folder
+it worked in (its own `~/.beluga/assistant/chat-work/<id>/`, or the shared `work/` for a chat from
+before chats had their own). Their old files stay where they were. Beluga's own chats (a sentinel's
 run) stay Your Mac's.
 
 The link's frames do not change, so no protocol bump: phones of every version keep working.
@@ -755,12 +756,14 @@ Queue, outputs, as any conversation), the sidebar's top row on the Mac (the `ass
   Mac too, opened on the phone), a chat to switch to, a long-press to delete one for good after
   asking (`assistant.deleteChat`; also under •••). Opening a chat on the phone doesn't move the
   Mac's open tab (`assistant.openChat` stays the Mac's).
-- **Where it runs.** `~/.beluga/assistant/work/` is its agent's folder, shared by its chats; its
-  scratch folder is `work/.beluga/scratch/`. Each chat's agent session id and history sit beside
-  it (`chats/<id>/state.json`, `history.json`; `chats.json` lists them in tab order with the one
-  open). The one chat from before BLG-102 (`state.json`, `history.json`) moves into `chats/main/`
+- **Where it runs.** Each chat's agent works in its own folder, `~/.beluga/assistant/chat-work/<id>/`
+  (its scratch folder is `.beluga/scratch/` in it; the Mac's Scratch tab shows the open chat's).
+  Deleting a chat deletes that folder with it. A chat made before chats had their own folders
+  (no `own` in `chats.json`) keeps the shared `work/`, where its agent session is filed. Each
+  chat's agent session id and history sit in `chats/<id>/` (`state.json`, `history.json`;
+  `chats.json` lists them in tab order with the one open). The one chat from before BLG-102 (`state.json`, `history.json`) moves into `chats/main/`
   on the first start. Everything in Beluga's home is secret to the phone (`isSecretPath`) except the folders
-  the agent works in (`workspaces`, `chats`, `tasks/work`…): `assistant/work` joins them, narrowly, the
+  the agent works in (`workspaces`, `chats`, `tasks/work`…): `assistant/work` and `assistant/chat-work` join them, narrowly, the
   way friends' tasks' `tasks/work` did, and nothing beside it does. Credentials are secret anywhere,
   so a `.env` in it still never leaves. Outside the home (`~/Beluga Assistant`) would have put a
   folder in your home you didn't make; inside, it's with Beluga's own and goes with it.

@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { expect, test, type Page } from './fixtures.js';
-import { pick } from './helpers.js';
+import { holdToRun, pick } from './helpers.js';
 
 /**
  * Create PR leads, and its chevron has one merge with no pull request (BLG-1201, BLG-1234): into main
@@ -93,8 +93,11 @@ test('merge into main here, then the missing half leads', async ({ page }) => {
   await expect(branchGroup(page)).toHaveAttribute('aria-label', 'Branch: Merged on this Mac');
   await shot(page, '02-merged-here-push-main.png');
 
-  // 3. Pushed: in both places, so Merged and Archive stay.
+  // 3. Pushed: in both places, so Merged and Archive stay. Push main can't be taken back: a click does nothing, holding runs it.
   await mainStep(page).click();
+  await expect(mainStep(page)).toHaveText('Hold to Push');
+  await expect(mainStep(page)).toHaveAttribute('data-branch-step', 'push_main');
+  await holdToRun(page, mainStep(page));
   await lookAgain(page, 'webhook-retries');
   await expect(mainStep(page)).toHaveAttribute('data-branch-step', 'archive', { timeout: 20_000 });
   await expect(branchGroup(page)).toHaveAttribute('aria-label', 'Branch: Merged');

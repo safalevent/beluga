@@ -258,6 +258,16 @@
 .tall {
   height: var(--row-tall);
 }
+/* The category lists (Inbox, Working, Later, Settled): one line a row. The second line stays in the tooltip. */
+.compactList .tall {
+  height: var(--row);
+}
+.compactList .rowFirst {
+  height: auto;
+}
+.compactList .rowSecond {
+  display: none;
+}
 .rowLines {
   display: flex;
   flex: 1;

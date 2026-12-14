@@ -68,7 +68,7 @@ function writeTree(root: string, files: Record<string, string | Uint8Array>): vo
 }
 
 /** Sample folders for the demo: yours and a pretend friend's. */
-export function createDemoFolders(): { mine: string; bob: string } {
+export function createDemoFolders(): { mine: string; bob: string; home: string } {
   const base = mkdtempSync(path.join(os.tmpdir(), 'beluga-demo-'));
   const mine = path.join(base, 'landing');
   const bob = path.join(base, 'api');
@@ -76,7 +76,17 @@ export function createDemoFolders(): { mine: string; bob: string } {
   writeTree(bob, BOB_FILES);
   // What bob's Claude saved while it worked, for his shared worktree's Scratch (opened in full there, BLG-1064).
   writeTree(bob, { '.beluga/scratch/checkout-error.png': demoScreenshot() });
-  return { mine, bob };
+  // A pretend home for Files (BLG-1313): its places, never the real ones of whoever runs the demo.
+  const home = path.join(base, 'home');
+  writeTree(home, {
+    'Desktop/Key and Board/plan.md': '# Key and Board\n\nWhat we build this week.\n',
+    'Desktop/Key and Board/notes.txt': 'Keyboard layouts to try.\n',
+    'Desktop/screenshot.png': demoScreenshot(),
+    'Documents/Invoices/2026-11.pdf': '%PDF-1.4\n',
+    'Documents/Roadmap.md': '# Roadmap\n',
+    'Downloads/release-notes.md': '# Release notes\n',
+  });
+  return { mine, bob, home };
 }
 
 const FRIENDS = {
@@ -113,7 +123,8 @@ export const demoShell: ShellRunner = async (command, cwd, timeoutMs) => {
  */
 export function startDemoFriend(url: string, keys: RoomKeys, folder: string, name: keyof typeof FRIENDS = 'bob'): Session {
   const friend = FRIENDS[name];
-  const shares = new ShareService([{ name: friend.share, root: folder, writable: false }]);
+  // bob shares his folder to sync (BLG-1313): you can add to it, and keep a copy on your Mac.
+  const shares = new ShareService([{ name: friend.share, root: folder, writable: false, ...(name === 'bob' ? { sync: true } : {}) }]);
   const store = new Store(initialState('demo', 'auto'));
   const client = new PeerClient({ url, keys, profile: { name, shares: shares.infos, agent: true, ...structuredClone(DEMO_AGENTS[name]) } });
   const session = new Session({ client, store, shares, agentCwd: folder, createAgent: (bridge) => createMockBackend(bridge), runShell: demoShell });

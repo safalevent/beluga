@@ -50,7 +50,7 @@ function placesNow(state: AppState) {
   const inOverview = state.view.kind === 'overview';
   return {
     overview: { label: overview?.label ?? 'Overview', hint: overview?.hint ?? 'Overview', selected: inOverview, count: inOverview ? 0 : news.count, urgent: news.urgent },
-    files: { hint: files?.hint ?? 'Folders friends share with you', selected: state.view.kind === 'files', count: newShares(state) },
+    files: { hint: files?.hint ?? 'Your files and shared folders', selected: state.view.kind === 'files', count: newShares(state) },
     sentinel: { ...sentinelPlace(state), selected: isSentinelView(state.view.kind) },
   };
 }

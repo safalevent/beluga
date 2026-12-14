@@ -8,7 +8,7 @@ import type { Project } from '@beluga/workspaces/types.js';
 
 /**
  * Chats your agent stopped in on its own, the same way at about the same time: the connection to
- * Anthropic dropped, its API failed, or Claude Code crashed. When one goes down, several usually
+ * Anthropic dropped, its API failed, Claude Code crashed, or Beluga itself closed mid-turn. When one goes down, several usually
  * do, so the failed card offers Continue for this chat and Continue All for every one of them.
  * Usage limits (they continue on their own), sign-ins (Continue would fail again) and runs you
  * stopped are left out.
@@ -50,9 +50,12 @@ export function stalledChats(state: StalledState): StalledChat[] {
   }
   const out: StalledChat[] = [];
   for (const [channel, card] of last) {
-    if (busy.has(channel) || card.status !== 'error' || card.owner !== state.selfId) continue;
-    const kind = decodeFailure(card.text)?.kind;
-    if (!kind || !TRANSIENT.has(kind)) continue;
+    if (busy.has(channel) || card.owner !== state.selfId) continue;
+    // Beluga quit or crashed while it ran (status 'interrupted'): that cuts off every chat at once.
+    if (card.status !== 'interrupted') {
+      const kind = card.status === 'error' ? decodeFailure(card.text)?.kind : undefined;
+      if (!kind || !TRANSIENT.has(kind)) continue;
+    }
     const title = titleOf(state, channel);
     if (title !== undefined) out.push({ channel, title });
   }

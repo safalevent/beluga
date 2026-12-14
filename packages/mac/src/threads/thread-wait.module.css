@@ -1,0 +1,90 @@
+/* Above a chat's box while its threads still work (ThreadWait.tsx): the chat's Working line, for the threads. */
+.wrap {
+  max-width: var(--chat-max);
+  width: 100%;
+  margin: 0 auto;
+  padding: 0 24px 8px;
+  container: thread-wait / inline-size;
+}
+.strip {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 34px;
+  padding: 4px 6px 4px 12px;
+  border: 1px solid color-mix(in srgb, var(--claude) 14%, var(--border));
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--claude) 6%, var(--bg));
+  color: var(--text-2);
+  font-size: 0.9rem;
+}
+.lead {
+  flex: none;
+  white-space: nowrap;
+}
+.needs {
+  color: var(--warn);
+  font-weight: 600;
+}
+.chips {
+  display: flex;
+  flex: 1;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  overflow: hidden;
+}
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: 0 1 auto;
+  min-width: 72px;
+  max-width: 200px;
+  height: 24px;
+  padding: 0 6px 0 7px;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: var(--bg-raised, var(--bg));
+  color: var(--text);
+  font: inherit;
+  font-size: 0.88rem;
+  cursor: pointer;
+}
+.chip:hover {
+  background: var(--bg-hover);
+}
+.chip:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+.name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.more,
+.moreNarrow {
+  flex: none;
+  padding: 0 4px;
+  color: var(--text-3);
+  font-size: 0.86rem;
+  white-space: nowrap;
+}
+.moreNarrow {
+  display: none;
+}
+/* A narrow chat: the first thread's chip and how many more, on one line. */
+@container thread-wait (max-width: 620px) {
+  .chip:not(:first-child) {
+    display: none;
+  }
+  .more {
+    display: none;
+  }
+  .moreNarrow {
+    display: inline;
+  }
+}

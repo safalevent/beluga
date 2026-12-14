@@ -189,6 +189,22 @@ fn outdated(running: Option<&str>, keep_alive: bool, bundled: Option<&str>) -> b
     keep_alive && matches!((running, bundled), (Some(r), Some(b)) if r != b)
 }
 
+/// What a development build says instead of stopping the Beluga that runs (BLG-1304).
+const DEV_WONT_REPLACE: &str = "Another Beluga is running, and a development build won't stop it. \
+Quit Beluga first, run this build with its own BELUGA_HOME, or set BELUGA_DEV_TAKEOVER=1.";
+
+/// Whether this app may stop the running Beluga to start its own. A development build (`tauri
+/// dev` in a worktree) never does by itself: the one running is your installed Beluga, with your
+/// agents at work under it, and stopping it stops them all (BLG-1304).
+fn may_replace(dev_build: bool, takeover_allowed: bool) -> bool {
+    !dev_build || takeover_allowed
+}
+
+/// `BELUGA_DEV_TAKEOVER=1`: a development build may replace the running Beluga anyway.
+fn dev_takeover_allowed() -> bool {
+    std::env::var("BELUGA_DEV_TAKEOVER").is_ok_and(|v| v == "1")
+}
+
 /// The process that started `pid` (1 once that one is gone), if it can be told. Windows doesn't
 /// hand orphans to a first process, but there a daemon stops by itself once the app that started
 /// it is gone (its input closes: stop-on-input.ts), so none is left behind.
@@ -632,6 +648,9 @@ pub async fn ensure(app: &AppHandle, args: &[String]) -> Result<Endpoint, String
         if !old && !left {
             return Ok(info.into());
         }
+        if !may_replace(cfg!(debug_assertions), dev_takeover_allowed()) {
+            return Err(DEV_WONT_REPLACE.into());
+        }
         // After an update, or an app that's gone: the screens reconnect to the new one by themselves.
         if left {
             eprintln!(
@@ -709,6 +728,13 @@ mod tests {
 
     fn args(list: &[&str]) -> Vec<String> {
         list.iter().map(|s| s.to_string()).collect()
+    }
+
+    #[test]
+    fn a_dev_build_leaves_the_running_beluga_alone() {
+        assert!(!may_replace(true, false));
+        assert!(may_replace(true, true));
+        assert!(may_replace(false, false));
     }
 
     #[test]

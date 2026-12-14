@@ -134,7 +134,7 @@ describe('Your Mac’s scratch folder', () => {
   const mac = (extra: Partial<ConstructorParameters<typeof MacAssistant>[0]> = {}) => {
     const dir = tmp();
     const a = new MacAssistant({ store: new Store(initialState('room', 'auto')), dir, selfId: () => 'me', system: pretendSystem(), now: () => NOW, ...extra });
-    return { a, work: path.join(dir, 'work') };
+    return { a, work: path.join(dir, 'chat-work', 'main') };
   };
 
   it('lists what its Claude saved, with how much it holds, for the Mac’s Scratch tab', async () => {

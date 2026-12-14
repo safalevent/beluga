@@ -11,6 +11,10 @@ const PATHS = {
   ...COMPUTER_GLYPHS,
   chat: 'M3 4.5A1.5 1.5 0 0 1 4.5 3h7A1.5 1.5 0 0 1 13 4.5v5A1.5 1.5 0 0 1 11.5 11H7l-3 2.5V11h.5A1.5 1.5 0 0 1 3 9.5z',
   folder: 'M2.5 4.5A1 1 0 0 1 3.5 3.5h3l1.5 1.5h4.5a1 1 0 0 1 1 1V11.5a1 1 0 0 1-1 1h-9a1 1 0 0 1-1-1z',
+  /** A house: your home folder (Files' places). */
+  home: 'M2.5 7.5L8 3l5.5 4.5 M4 6.5V13h3v-3.5h2V13h3V6.5',
+  /** Two arrows chasing each other: a synced folder. */
+  sync: 'M12.5 6A5 5 0 0 0 3.6 5.5 M3.5 3v2.6h2.6 M3.5 10a5 5 0 0 0 8.9.5 M12.5 13v-2.6H9.9',
   file: 'M4 2.5h5l3 3v8H4z M9 2.5v3h3',
   /** A file of text (a long paste kept as one). */
   fileText: 'M4 2.5h5l3 3v8H4z M9 2.5v3h3 M6 8.5h4 M6 10.5h4',

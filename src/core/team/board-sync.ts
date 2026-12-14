@@ -1,12 +1,14 @@
+import { createHash, randomBytes } from 'node:crypto';
 import path from 'node:path';
 import { JournalFile, type JournalShape } from '../journal-file.js';
 import type { Board } from '../board/board.js';
 import { type Activity, type Actor, type Assignee, BRIEF_SECTIONS, type BriefSection, type Issue, isArchived, worktreeDoing } from '../board/model.js';
 import type { Action } from '../store.js';
-import { type Field, LOCAL_ACTS, type SharedTask, canon, digest, fieldsOf, fromBoard, isPresence, maxClock, merge, onBoard } from './crdt.js';
+import { type Field, type SharedTask, canon, digest, fieldsOf, fromBoard, isPresence, maxClock, merge, onBoard } from './crdt.js';
 import type { TeamTracker } from '../board/sync/sync.js';
 import type { TeamState, TeamWaiting } from './model.js';
-import { type TaskDelta, type TeamMsg, fieldValue } from './protocol.js';
+import { createdLine, shared } from './history.js';
+import { MAX_SUM_PARTS, SUMS_PER_PART, type TaskDelta, type TeamMsg, fieldValue } from './protocol.js';
 import type { TeamBoards, TeamLink, TeamPart } from './service.js';
 
 /**
@@ -56,7 +58,7 @@ export interface TeamChange {
 
 /** A delta that only says who's on a task now (`working.*`, `running.*`): nothing of the task itself. */
 /** A task as the team has it, whole, as one frame: its fields, its newest lines, and (so a Mac that missed a drop stops passing that line on) the lines taken back. */
-const whole = (t: SharedTask): TaskDelta => ({ id: t.id, fields: { ...t.fields }, acts: t.acts.slice(-SNAPSHOT_ACTS) as TaskDelta['acts'], ...(t.gone?.length ? { drop: [...t.gone] } : {}), ...(t.born ? { born: t.born } : {}) });
+const whole = (t: SharedTask): TaskDelta => ({ id: t.id, fields: { ...t.fields }, acts: t.acts.filter(shared).slice(-SNAPSHOT_ACTS) as TaskDelta['acts'], ...(t.gone?.length ? { drop: [...t.gone] } : {}), ...(t.born ? { born: t.born } : {}) });
 
 const presenceOnly = (d: TaskDelta): boolean => !d.acts.length && !d.drop?.length && !d.born && Object.keys(d.fields).length > 0 && Object.keys(d.fields).every(isPresence);
 
@@ -65,6 +67,19 @@ const BATCH_TASKS = 40;
 const QUIET_EVENTS: ReadonlySet<string> = new Set(['text', 'tool', 'progress', 'sub']);
 const BATCH_BYTES = 700_000;
 const SNAPSHOT_ACTS = 60;
+/** An older Mac gets the whole copy again only this long after the last one (BLG-1305: a link going up and down sent it over and over). */
+const FULL_COPY_GAP_MS = 5 * 60_000;
+
+/**
+ * A task's version as the team shares it (BLG-1305): its fields' clocks and the lines a whole copy
+ * carries. Two Macs that agree on a task give it the same one; any change gives it another.
+ */
+export function versionOf(t: SharedTask): string {
+  const h = createHash('sha256');
+  for (const name of Object.keys(t.fields).sort()) h.update(`${name}:${t.fields[name]!.l}:${t.fields[name]!.a}\0`);
+  for (const a of t.acts.filter(shared).slice(-SNAPSHOT_ACTS)) h.update(`${a.id}\n`);
+  return h.digest('base64url').slice(0, 16);
+}
 /** A linked teammate who hasn't acknowledged for this long counts as not having it. */
 const SLOW_ACK_MS = 30_000;
 /**
@@ -99,6 +114,10 @@ export class TeamBoardSync implements TeamPart {
   /** Tasks held by the brake, and their project. */
   private readonly held = new Map<string, string>();
   private brakeTimer: NodeJS.Timeout | undefined;
+  /** When each link last got the whole copy (an older Mac's catch-up). */
+  private readonly fullSent = new Map<string, number>();
+  /** A teammate's task versions arriving in parts, per link. */
+  private readonly sums = new Map<string, { round: string; of: number; parts: Map<number, ReadonlyArray<readonly [string, string]>> }>();
 
   constructor(
     private readonly team: TeamBoards,
@@ -183,15 +202,23 @@ export class TeamBoardSync implements TeamPart {
   }
 
   linkUp(peerId: string): void {
-    for (const link of this.team.allLinks()) if (link.peerId === peerId) this.team.courier.send(peerId, { k: 'digest', link: link.id, hash: this.hashOf(link.projectId) }, { reliable: false });
+    for (const link of this.team.allLinks()) if (link.peerId === peerId) this.team.courier.send(peerId, { k: 'digest', link: link.id, hash: this.hashOf(link.projectId), sums: true }, { reliable: false });
   }
 
   receive(from: string, m: TeamMsg): boolean {
-    if (m.k !== 'ops' && m.k !== 'digest') return false;
+    if (m.k !== 'ops' && m.k !== 'digest' && m.k !== 'sums') return false;
     const link = this.team.linkById(m.link);
     if (!link || link.peerId !== from) return true;
     if (m.k === 'digest') {
-      if (m.hash !== this.hashOf(link.projectId)) this.snapshot(link);
+      if (m.hash === this.hashOf(link.projectId)) return true;
+      // A Mac that knows task versions gets them, and sends back only what differs (BLG-1305);
+      // an older one gets the whole copy, once in a while at most.
+      if (m.sums) this.sendSums(link);
+      else this.fullCopy(link);
+      return true;
+    }
+    if (m.k === 'sums') {
+      this.takeSums(link, m);
       return true;
     }
     for (const d of m.tasks) this.take(link, d);
@@ -348,7 +375,7 @@ export class TeamBoardSync implements TeamPart {
     }
     // New lines (never this Mac's own kinds, never one taken back); a line I took back (folded into the next) goes for everyone.
     const known = new Set([...(rec?.acts ?? []).map((a) => a.id), ...(rec?.gone ?? [])]);
-    const added = issue.activity.filter((a) => !known.has(a.id) && !LOCAL_ACTS.has(a.kind));
+    const added = issue.activity.filter((a) => !known.has(a.id) && shared(a));
     const present = new Set(issue.activity.map((a) => a.id));
     const oldest = issue.activity[0]?.at ?? 0;
     const own = new Set(rec?.own ?? []);
@@ -459,7 +486,7 @@ export class TeamBoardSync implements TeamPart {
           related: value('related') as string[],
           ...(github ? { github } : {}),
           brief,
-          activity: task.acts,
+          activity: task.born ? [createdLine(task.id, task.born, github), ...task.acts.filter((a) => a.kind !== 'created')] : task.acts,
           createdAt: born.at,
           createdBy: born.by,
           origin: born.origin,
@@ -534,9 +561,50 @@ export class TeamBoardSync implements TeamPart {
     return digest(Object.values(this.tasks[projectId] ?? {}));
   }
 
+  /** The whole copy for an older Mac whose digest differs: not again while the last one may still be on its way. */
+  private fullCopy(link: TeamLink): void {
+    const now = Date.now();
+    const last = this.fullSent.get(link.id);
+    if (last !== undefined && now - last < FULL_COPY_GAP_MS) return;
+    this.fullSent.set(link.id, now);
+    this.snapshot(link);
+  }
+
+  /** Each task's version, to a teammate whose digest differs: they send back what differs from theirs. */
+  private sendSums(link: TeamLink): void {
+    const entries = Object.values(this.tasks[link.projectId] ?? {}).map((t) => [t.id, versionOf(t)] as [string, string]);
+    const parts = Math.max(1, Math.ceil(entries.length / SUMS_PER_PART));
+    if (parts > MAX_SUM_PARTS) {
+      this.fullCopy(link);
+      return;
+    }
+    const round = randomBytes(6).toString('base64url');
+    for (let part = 0; part < parts; part++) {
+      const tasks = entries.slice(part * SUMS_PER_PART, (part + 1) * SUMS_PER_PART);
+      this.team.courier.send(link.peerId, { k: 'sums', link: link.id, round, part, of: parts, tasks }, { reliable: false });
+    }
+  }
+
+  /** A teammate's task versions: once every part is here, the tasks that differ (or they lack) go to them. */
+  private takeSums(link: TeamLink, m: Extract<TeamMsg, { k: 'sums' }>): void {
+    const had = this.sums.get(link.id);
+    const round = had?.round === m.round && had.of === m.of ? had : { round: m.round, of: m.of, parts: new Map<number, ReadonlyArray<readonly [string, string]>>() };
+    round.parts.set(m.part, m.tasks);
+    this.sums.set(link.id, round);
+    if (round.parts.size < round.of) return;
+    this.sums.delete(link.id);
+    const theirs = new Map([...round.parts.values()].flat().map(([id, v]) => [id, v] as const));
+    const differs = Object.values(this.tasks[link.projectId] ?? {}).filter((t) => theirs.get(t.id) !== versionOf(t));
+    this.sendWhole(link, differs);
+  }
+
   /** Everything the team has of a project, for one teammate, in batches. */
   private snapshot(link: TeamLink): void {
-    const all = Object.values(this.tasks[link.projectId] ?? {});
+    this.sendWhole(link, Object.values(this.tasks[link.projectId] ?? {}));
+  }
+
+  /** These tasks, whole, to one teammate, in batches. */
+  private sendWhole(link: TeamLink, all: readonly SharedTask[]): void {
     let batch: TaskDelta[] = [];
     let bytes = 0;
     const flush = (): void => {
@@ -598,6 +666,17 @@ export class TeamBoardSync implements TeamPart {
     }
     // What was read is what's on disk: only what changes from here is written.
     this.file?.baseline();
+    // Lines kept before they stopped travelling (BLG-1306) leave the team's copy, once.
+    let pruned = false;
+    for (const byId of Object.values(this.tasks)) {
+      for (const [id, t] of Object.entries(byId)) {
+        const acts = t.acts.filter(shared);
+        if (acts.length === t.acts.length) continue;
+        byId[id] = { ...t, acts };
+        pruned = true;
+      }
+    }
+    if (pruned) this.save();
   }
 
   private save(): void {

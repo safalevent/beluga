@@ -229,7 +229,7 @@ test('"@" in a task\'s comment box names someone, and the comment shows them as 
   // Enter picks from the list (it doesn't send); ⌘↩ sends.
   await box.press('Enter');
   await expect(box).toHaveValue(`thoughts ${first} `);
-  await expect(page.getByTestId('mention-highlighter').locator('mark')).toHaveText(first);
+  await expect(page.getByTestId('mention-highlighter').locator('mark')).toHaveAttribute('data-mention', first);
   await box.pressSequentially('on the copy?');
   await box.press('Meta+Enter');
   const activity = page.getByRole('region', { name: 'Activity' });
@@ -256,7 +256,7 @@ test('"@" in New Task offers your friends, puts the one you pick in, and Escape 
   const first = (await list.getByRole('option').first().innerText()).split(/\s/)[0]!;
   await box.press('Enter');
   await expect(box).toHaveValue(`ask ${first} `);
-  await expect(sheet.getByTestId('mention-highlighter').locator('mark')).toHaveText(first);
+  await expect(sheet.getByTestId('mention-highlighter').locator('mark')).toHaveAttribute('data-mention', first);
   await box.pressSequentially('for the copy');
   if (process.env.BELUGA_SHOTS) await page.screenshot({ path: `${process.env.BELUGA_SHOTS}/new-task-at-pill.png` });
   // Escape with the list open closes the list; the sheet stays.

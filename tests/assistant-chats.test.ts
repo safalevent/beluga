@@ -142,6 +142,24 @@ describe('Your Mac’s chats', () => {
     again.a.stop();
   });
 
+  it('gives each chat its own work folder; one from before keeps the shared folder its session is in', () => {
+    const dir = tmp();
+    mkdirSync(path.join(dir, 'chats', 'old1234567'), { recursive: true });
+    writeFileSync(path.join(dir, 'chats.json'), JSON.stringify({ chats: [{ id: 'old1234567', createdAt: 1 }], active: 'old1234567' }));
+    const { a } = make(dir);
+    expect(a.place(assistantChannel('old1234567')).cwd).toBe(a.workDir);
+    const fresh = a.newChat();
+    const own = a.place(assistantChannel(fresh)).cwd;
+    expect(own).toBe(path.join(dir, 'chat-work', fresh));
+    expect(existsSync(own)).toBe(true);
+    a.stop();
+    // Still its own after a restart.
+    const again = make(dir);
+    expect(again.a.dirOf(fresh)).toBe(own);
+    expect(again.a.dirOf('old1234567')).toBe(again.a.workDir);
+    again.a.stop();
+  });
+
   it('deletes a chat for good: its messages, its folder and its Claude transcript; the tab beside it opens', async () => {
     const { a, store, dir, claudeDir } = make();
     const b = a.newChat();
@@ -150,14 +168,20 @@ describe('Your Mac’s chats', () => {
     say(store, chB, 'b1', 'secret plans');
     a.place(chB).onSession('sess-b');
     await waitFor(() => existsSync(path.join(dir, 'chats', b, 'history.json')));
-    const transcripts = path.join(claudeDir, 'projects', encodeProjectDir(path.resolve(a.workDir)));
+    const transcripts = path.join(claudeDir, 'projects', encodeProjectDir(path.resolve(a.dirOf(b))));
     mkdirSync(transcripts, { recursive: true });
     writeFileSync(path.join(transcripts, 'sess-b.jsonl'), '{}\n');
     writeFileSync(path.join(transcripts, 'sess-other.jsonl'), '{}\n');
+    // Its own work folder, with what its agent saved there.
+    const work = a.dirOf(b);
+    writeFileSync(path.join(work, 'notes.md'), 'b only\n');
+    expect(a.dirOf(c)).not.toBe(work);
     a.openChat(b);
     await a.deleteChat(b);
     expect(ids(store, chB)).toEqual([]);
     expect(existsSync(path.join(dir, 'chats', b))).toBe(false);
+    expect(existsSync(work)).toBe(false);
+    expect(existsSync(a.dirOf(c))).toBe(true);
     expect(existsSync(path.join(transcripts, 'sess-b.jsonl'))).toBe(false);
     expect(existsSync(path.join(transcripts, 'sess-other.jsonl'))).toBe(true);
     expect(store.getState().assistant.chats.map((x) => x.id)).toEqual(['main', c]);

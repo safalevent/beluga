@@ -1,6 +1,7 @@
 import type { FsEntry } from '../../../../src/protocol.js';
 import { chatMentionsIn } from '../../../../src/shared/chat-ref.js';
 import { friendMention } from '../../../../src/ui/suggest.js';
+import type { AgentMark } from '../../../../src/shared/agent-marks.js';
 import { type TaskMention, taskByKey } from '../../../../src/shared/task-refs.js';
 
 /**
@@ -20,6 +21,8 @@ export interface MentionRef {
   readonly id?: string;
   /** A folder or file, relative to the worktree it was written in. */
   readonly path?: string;
+  /** An agent named by its own tag ("@codex", "@bob:codex", BLG-520): its mark, drawn for its icon. */
+  readonly mark?: AgentMark;
 }
 
 /** What mentions can name here. */
@@ -34,6 +37,8 @@ export interface MentionWorld {
   readonly entries?: (dir: string) => readonly FsEntry[] | undefined;
   /** Tasks on your board ("@BLG-24"); left out where a key might be someone else's. */
   readonly tasks?: readonly TaskMention[];
+  /** Each agent the group chat can name by its tag ("@codex", "@bob:codex"), with its mark. */
+  readonly agents?: ReadonlyArray<{ readonly tag: string; readonly mark: AgentMark }>;
 }
 
 /** "@" then a name or a path; it ends at a space (trailing punctuation isn't part of it). */
@@ -67,6 +72,8 @@ export function resolveMention(token: string, world: MentionWorld): MentionRef |
     const peer = world.peers.find((p) => lower(p.name) === who) ?? world.friends.find((f) => lower(friendMention(f.name).slice(1)) === who);
     return peer ? { kind: 'claude', label: `${peer.name}’s agent`, id: peer.peerId } : undefined;
   }
+  const agent = world.agents?.find((a) => lower(a.tag) === `@${t}`);
+  if (agent) return { kind: 'claude', label: token, mark: agent.mark };
   const friend = world.friends.find((f) => lower(friendMention(f.name).slice(1)) === t);
   if (friend) return { kind: 'friend', label: friend.name, id: friend.peerId };
   const ws = world.workspaces.find((w) => lower(w.label) === `@${t}`);

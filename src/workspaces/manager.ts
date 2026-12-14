@@ -14,7 +14,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { findProjects, isMainCheckout, isPlasticProject } from './discovery.js';
 import * as g from './git.js';
 import { moveGitOut, setUpSideGit } from './side-git.js';
-import { prFromCommits } from './pr.js';
+import { mergedPrAtHead, prFromCommits } from './pr.js';
 import * as sync from './sync.js';
 import { type EnvChange, type PlasticEnv, applyEnvChanges, copyEnvFiles, envChanges, envChangesAsync, envHashes, envSnapshot, followMainEnv, followMainEnvAsync, sameIgnoreList, plasticEnvFiles } from './env.js';
 import { WorkspaceStore } from './store.js';
@@ -34,7 +34,7 @@ import { dropAgyFolder, dropAgySession } from '../agent/runtime/antigravity/sess
 import { addDay, dayKey } from './usage-days.js';
 import type { AgentRef } from '../protocol.js';
 import type { AskedFrom } from '../shared/chat-work.js';
-import type { DeleteLoss, DeletePlan, MergeWait, Project, ProjectGroup, PullHead, ProjectSync, ProjectsConfig, RenameResult, Workspace, WorkspaceRecord, WorkspaceUsage } from './types.js';
+import type { AfterDeploy, DeleteLoss, DeletePlan, MergeWait, Project, ProjectGroup, PullHead, ProjectSync, ProjectsConfig, RenameResult, Workspace, WorkspaceRecord, WorkspaceUsage } from './types.js';
 import { type ForkOf, ghHosts, originRepo } from './github.js';
 import { type PlasticPlace, changesetBranch } from './history-plastic.js';
 import { ALREADY_EXISTS, CM_MISSING, type CmRunner, type PlasticLine, type PlasticReview, isPlasticWorkspace, reviewBranchName, runCm, toCheckIn } from './plastic.js';
@@ -1800,12 +1800,27 @@ export class WorkspaceManager {
     const into = ws.base ?? (await this.baseOf(ws.projectRoot));
     const shipped = [...new Set([...mergedHeads, ...shippedOf(ws)])];
     let lost = await g.unpushedCommits(ws.projectRoot, ws.branch, into, shipped);
+    if (!lost.count) return undefined;
     // Checked against the remote before warning (BLG-746): merged on GitHub a minute ago reads as merged.
-    if (lost.count) {
-      await g.catchUpForDelete(ws.projectRoot, ws.branch, into);
-      lost = await g.unpushedCommits(ws.projectRoot, ws.branch, into, shipped);
-    }
-    return lost.count ? { branch: ws.branch, into, unpushed: lost.count, subjects: lost.subjects } : undefined;
+    const fetched = await g.catchUpForDelete(ws.projectRoot, ws.branch, into);
+    lost = await g.unpushedCommits(ws.projectRoot, ws.branch, into, shipped);
+    if (!lost.count) return undefined;
+    // A pull request that merged with this very tip shipped it (BLG-1315). Only a yes counts, and never late.
+    if (await this.prMergedAtTip(ws.projectRoot, ws.branch)) return undefined;
+    // The remote couldn't be reached: say Beluga couldn't check, not that they were pushed nowhere.
+    return { branch: ws.branch, into, unpushed: lost.count, subjects: lost.subjects, ...(fetched ? {} : { unchecked: true as const }) };
+  }
+
+  /** Asks GitHub whether a pull request merged at this tip (see pr.ts). Tests swap it. */
+  mergedPrAtHead: (repo: string, sha: string) => Promise<boolean> = mergedPrAtHead;
+  /** How long the delete check waits on that answer: past it, the warning stands. */
+  prCheckMs = 6_000;
+
+  private async prMergedAtTip(repo: string, branch: string): Promise<boolean> {
+    const tip = (await g.tryGit(repo, ['rev-parse', '--verify', '--quiet', `refs/heads/${branch}^{commit}`]))?.trim();
+    if (!tip) return false;
+    const asked = Promise.resolve().then(() => this.mergedPrAtHead(repo, tip)).then((yes) => yes === true, () => false);
+    return within(asked, this.prCheckMs, () => false);
   }
 
   /**
@@ -1819,14 +1834,16 @@ export class WorkspaceManager {
     if (ws.plasticTask) return { files: ws.archived || !existsSync(ws.path) ? 0 : (await pendingFiles(this.cm, ws.path)).length, unpushed: 0 };
     // No answer from the repository is no "nothing to lose" either.
     await g.git(ws.projectRoot, ['rev-parse', '--git-dir']);
-    const unpushed = (await this.deletePlan(id, mergedHeads))?.unpushed ?? 0;
-    if (ws.archived) return { files: ws.archive ? await archivedChanges(ws.projectRoot, this.store.archivesDir, id) : 0, unpushed };
+    const plan = await this.deletePlan(id, mergedHeads);
+    const unpushed = plan?.unpushed ?? 0;
+    const unchecked = plan?.unchecked ? { unchecked: true as const } : {};
+    if (ws.archived) return { files: ws.archive ? await archivedChanges(ws.projectRoot, this.store.archivesDir, id) : 0, unpushed, ...unchecked };
     // Another tool's, or a folder that is gone: git refuses to drop changes in the first, and has none in the second.
-    if (ws.external || !this.inOwnFolder(ws.path) || !existsSync(ws.path)) return { files: 0, unpushed };
+    if (ws.external || !this.inOwnFolder(ws.path) || !existsSync(ws.path)) return { files: 0, unpushed, ...unchecked };
     const files = (await g.git(ws.path, ['status', '--porcelain', '--untracked-files=all'])).split('\n').filter(Boolean).length;
     // Off every branch: those commits have nothing else that keeps them.
     const loose = (await g.tryGit(ws.path, ['symbolic-ref', '--quiet', 'HEAD'])) ? 0 : Number((await g.git(ws.path, ['rev-list', '--count', 'HEAD', '--not', '--branches', '--remotes', '--tags'])).trim());
-    return { files, unpushed: unpushed + loose };
+    return { files, unpushed: unpushed + loose, ...unchecked };
   }
 
   /**
@@ -2092,6 +2109,12 @@ export class WorkspaceManager {
   setPlasticReview(id: string, review: PlasticReview | undefined): void {
     this.require(id);
     this.patchRecord(id, { plasticReview: review });
+  }
+
+  /** Archive or delete it once its deploy passes (undefined: not anymore). See core/ci/after-deploy.ts. */
+  setAfterDeploy(id: string, wish: AfterDeploy | undefined): void {
+    this.require(id);
+    this.patchRecord(id, { afterDeploy: wish });
   }
 
   /** An old Remind Me Later (before BLG-770): undefined clears it, once it's carried into triage.json. */

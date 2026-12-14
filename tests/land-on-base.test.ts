@@ -197,14 +197,14 @@ describe('where it stands', () => {
   it('everything landed: On main, and archive or stay on its branch', () => {
     const b = at(ws({ landOnBase: true }));
     expect([b.label, b.tone]).toEqual(['On main', 'ok']);
-    expect(b.steps.map((s) => s.id)).toEqual(['archive', 'land_off']);
+    expect(b.steps.map((s) => s.id)).toEqual(['archive', 'land_off', 'delete']);
   });
 
   it('a landed Plastic task, its changesets still on its branch: no Land Now (B2-79)', () => {
     const plasticTask = { rep: 'r', workspace: 'w', baseCs: 1 };
     const landed = at(ws({ landOnBase: true, plasticTask, status: { changed: 0, ahead: 2, behind: 0, landed: true } }));
     expect(landed.label).toBe('On main');
-    expect(landed.steps.map((s) => s.id)).toEqual(['archive', 'land_off']);
+    expect(landed.steps.map((s) => s.id)).toEqual(['archive', 'land_off', 'delete']);
     expect(at(ws({ landOnBase: true, plasticTask, status: { changed: 0, ahead: 2, behind: 0 } })).steps[0]?.id).toBe('land');
   });
 
@@ -218,7 +218,7 @@ describe('where it stands', () => {
     it('everything landed: Push main to origin leads, with how many', () => {
       const b = pushing(ws({ landOnBase: true }), sync());
       expect([b.label, b.tone]).toEqual(['3 commits not pushed', 'info']);
-      expect(b.steps.map((s) => s.id)).toEqual(['push_main', 'archive', 'land_off']);
+      expect(b.steps.map((s) => s.id)).toEqual(['push_main', 'archive', 'land_off', 'delete']);
       expect(b.steps[0]?.label).toBe('Push main to origin');
       expect(b.detail).toContain('aren’t on origin/main yet');
     });

@@ -88,12 +88,13 @@ interface Sent {
 interface FolderGrant {
   readonly label: string;
   readonly writable: boolean;
+  readonly sync?: boolean;
   readonly peers: readonly string[];
 }
 
 /** Room messages that may travel over a friend's link, and only about what you share. */
-const KINDS = new Set<Body['kind']>(['chat', 'chat_react', 'agent_request', 'agent_event', 'agent_question', 'agent_answer', 'fs_list', 'fs_read', 'fs_fetch', 'fs_search', 'ws_diff', 'fs_list_result', 'fs_read_result', 'fs_chunk', 'fs_search_result', 'ws_diff_result', 'fs_changed', 'ws_roster', 'ws_leave', 'ws_handoff', 'ws_handoff_result', 'ws_handoff_check', 'ws_handoff_check_result', 'file_cancel']);
-const RESULTS = new Set<Body['kind']>(['fs_list_result', 'fs_read_result', 'fs_chunk', 'fs_search_result', 'ws_diff_result']);
+const KINDS = new Set<Body['kind']>(['chat', 'chat_react', 'agent_request', 'agent_event', 'agent_question', 'agent_answer', 'fs_list', 'fs_read', 'fs_fetch', 'fs_search', 'ws_diff', 'fs_list_result', 'fs_read_result', 'fs_chunk', 'fs_search_result', 'ws_diff_result', 'fs_changed', 'fs_tree', 'fs_tree_result', 'fs_put', 'fs_put_result', 'fs_op', 'fs_op_result', 'ws_roster', 'ws_leave', 'ws_handoff', 'ws_handoff_result', 'ws_handoff_check', 'ws_handoff_check_result', 'file_cancel']);
+const RESULTS = new Set<Body['kind']>(['fs_list_result', 'fs_read_result', 'fs_chunk', 'fs_search_result', 'ws_diff_result', 'fs_tree_result', 'fs_put_result', 'fs_op_result']);
 /** A Claude's steps as they stream only go to who's linked now; these wait for an offline Mac. */
 const KEPT_EVENTS = new Set(['queued', 'awaiting_approval', 'started', 'done', 'error', 'denied', 'answered']);
 const INBOUND_KEPT = 500;
@@ -269,13 +270,13 @@ export class FriendShares implements FriendSharing {
       // A one-off pack for one friend (a copy, a fork, a handoff's branch) isn't a folder you share.
       if (this.isOutbox(share.root)) continue;
       const peers = share.private ? (share.allowed ?? []).filter((p) => mesh.isFriend(p) && !cannotTake('', mesh.belugaOf(p), 'share.folder', mesh.isLinked(p))) : [];
-      if (peers.length) next[share.name] = { label: share.root.split(/[\\/]/).filter(Boolean).pop() ?? share.name, writable: Boolean(share.writable), peers };
+      if (peers.length) next[share.name] = { label: share.root.split(/[\\/]/).filter(Boolean).pop() ?? share.name, writable: Boolean(share.writable), ...(share.sync ? { sync: true } : {}), peers };
     }
     if (JSON.stringify(next) === JSON.stringify(this.folders)) return;
-    const msg = (name: string, g: FolderGrant, active: boolean): ShareMsg => ({ k: 'folder', name, label: g.label.slice(0, 200), writable: g.writable, active });
+    const msg = (name: string, g: FolderGrant, active: boolean): ShareMsg => ({ k: 'folder', name, label: g.label.slice(0, 200), writable: g.writable, ...(g.sync ? { sync: true } : {}), active });
     for (const [name, g] of Object.entries(next)) {
       const had = this.folders[name];
-      for (const p of g.peers) if (!had?.peers.includes(p) || had.label !== g.label || had.writable !== g.writable) this.courier.send(p, msg(name, g, true), { reliable: true, key: `folder:${name}` });
+      for (const p of g.peers) if (!had?.peers.includes(p) || had.label !== g.label || had.writable !== g.writable || Boolean(had.sync) !== Boolean(g.sync)) this.courier.send(p, msg(name, g, true), { reliable: true, key: `folder:${name}` });
     }
     for (const [name, g] of Object.entries(this.folders)) for (const p of g.peers.filter((x) => !next[name]?.peers.includes(x))) this.courier.send(p, msg(name, g, false), { reliable: true, key: `folder:${name}` });
     this.folders = next;
@@ -706,7 +707,7 @@ export class FriendShares implements FriendSharing {
     // A contributor's own agent answering them in your worktree (their "@claude" there) writes in it too.
     const guestAgent = body.kind === 'agent_event' && mine && !m.as && session.sharing.agentMayWrite(from, body.channel, body.requester);
     if (body.kind === 'agent_event' && !theirs && !guestAgent) return;
-    if (body.kind === 'fs_list' || body.kind === 'fs_read' || body.kind === 'fs_fetch' || body.kind === 'fs_search' || body.kind === 'ws_diff') {
+    if (body.kind === 'fs_list' || body.kind === 'fs_read' || body.kind === 'fs_fetch' || body.kind === 'fs_search' || body.kind === 'ws_diff' || body.kind === 'fs_tree' || body.kind === 'fs_put' || body.kind === 'fs_op') {
       if (body.kind === 'ws_diff') {
         if (!mine) return;
       } else if (!this.sharedWith(body.share, from) || !session.shareService.isPrivate(body.share)) {
@@ -1197,7 +1198,7 @@ export class FriendShares implements FriendSharing {
     const key = keyOf(from, m.name);
     if (m.active) {
       const isNew = !this.friendFolders[key];
-      this.friendFolders = { ...this.friendFolders, [key]: { owner: from, ownerName: this.opts.mesh.nameFor(from), name: m.name, label: clean(m.label) || m.name, writable: m.writable, since: this.friendFolders[key]?.since ?? Date.now() } };
+      this.friendFolders = { ...this.friendFolders, [key]: { owner: from, ownerName: this.opts.mesh.nameFor(from), name: m.name, label: clean(m.label) || m.name, writable: m.writable, ...(m.sync ? { sync: true } : {}), since: this.friendFolders[key]?.since ?? Date.now() } };
       if (isNew) this.opts.session.toast(`${this.opts.mesh.nameFor(from)} shared the folder ${clean(m.label) || m.name} with you. It's in Files`, 'success');
     } else this.friendFolders = Object.fromEntries(Object.entries(this.friendFolders).filter(([k]) => k !== key));
     this.saveReceived();

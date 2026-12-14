@@ -12,7 +12,7 @@ import { useActions } from '../lib/actions.js';
 import { toast, useApi, useApp, useBeluga, useUi } from '../lib/beluga.js';
 import { sameDeep } from '../lib/stable.js';
 import { DOT, FamilyEnd, FamilyMark, FamilyTitle } from './FamilyRow.js';
-import { type ThreadFamilyParent, type ThreadFamilyRow, THREAD_WORDS, isThreadWorking, threadFamilyView, panelRows } from './threads-model.js';
+import { type ThreadFamilyParent, type ThreadFamilyRow, THREAD_WORDS, isThreadWorking, threadFamilyView, panelRows, subAgentsView } from './threads-model.js';
 import s from './threads.module.css';
 
 /** How many finished rows stay in view before the rest fold into Earlier. */
@@ -20,7 +20,8 @@ const FINISHED_SHOWN = 3;
 
 /**
  * The open chat's family in the right panel: the chat that started it, the threads and sub-agents
- * it started, how each is doing, and Stop. Only with threads on, and only when it has any of them.
+ * it started, how each is doing, and Stop. With threads off: its sub-agents alone, under "Sub-agents".
+ * Only when it has any of them.
  */
 export function ThreadsSection({ id }: { id: string }) {
   const api = useApi();
@@ -32,10 +33,13 @@ export function ThreadsSection({ id }: { id: string }) {
   const view = useApp(
     (st) => {
       const ws = findWorkspace(st.projects, id);
-      return ws ? threadFamilyView(st, ws, agents) : undefined;
+      if (!ws) return undefined;
+      // Threads off: the chat's sub-agents alone, so a done one stays a click away.
+      return st.prefs.agentThreads ? threadFamilyView(st, ws, agents) : subAgentsView(st, ws, agents);
     },
     (a, b) => sameDeep(a, b, 4),
   );
+  const threadsOn = useApp((st) => st.prefs.agentThreads);
   const key = `threads-finished:${id}`;
   const showAll = useUi((u) => u.collapsed.includes(key));
   const now = useNow(Boolean(view?.running));
@@ -49,12 +53,13 @@ export function ThreadsSection({ id }: { id: string }) {
     else actions.run({ type: 'open_ws', id: row.id });
   };
   const items: ActionItem[] = [
-    { label: 'Stop All Running', icon: 'stop', disabled: !view.stoppable.length, onSelect: () => void api.threads.stopAll(id).catch((err: unknown) => toast(client, err instanceof Error ? err.message : 'Cannot stop the threads', 'error')) },
-    { label: 'Show Finished', checked: showAll, separate: true, onSelect: toggle },
+    // Threads off: nothing here to stop (a sub-agent runs inside its chat's own turn).
+    ...(threadsOn ? [{ label: 'Stop All Running', icon: 'stop' as const, disabled: !view.stoppable.length, onSelect: () => void api.threads.stopAll(id).catch((err: unknown) => toast(client, err instanceof Error ? err.message : 'Cannot stop the threads', 'error')) }] : []),
+    { label: 'Show Finished', checked: showAll, separate: threadsOn, onSelect: toggle },
   ];
   return (
     <Panel
-      title={view.running ? `Threads · ${view.running} running` : 'Threads'}
+      title={`${threadsOn ? 'Threads' : 'Sub-agents'}${view.running ? ` · ${view.running} running` : ''}`}
       action={
         view.rows.length ? (
           <ActionsDropdown items={items}>

@@ -811,6 +811,33 @@ export async function commitSubjects(dir: string, base: string): Promise<string[
   return out.split('\n').filter((l) => l.trim());
 }
 
+/** GitHub's pull requests for a commit (`repos/{o}/{r}/commits/<sha>/pulls`): whether one merged with `sha` as its head. */
+export function mergedPrHeadIs(json: string, sha: string): boolean {
+  let raw: unknown;
+  try {
+    raw = JSON.parse(json);
+  } catch {
+    return false;
+  }
+  if (!Array.isArray(raw)) return false;
+  return raw.some((p: unknown) => {
+    if (typeof p !== 'object' || p === null) return false;
+    const pr = p as { merged_at?: unknown; head?: { sha?: unknown } | null };
+    return typeof pr.merged_at === 'string' && pr.merged_at.length > 0 && pr.head?.sha === sha;
+  });
+}
+
+/**
+ * Whether a pull request on GitHub merged with `sha` as its head (BLG-1315): its commits shipped, though
+ * its branch is gone and main changed the lines since. Only a yes clears a delete warning: no gh, no
+ * GitHub origin, an error or a timeout is a no. The caller bounds how long it waits.
+ */
+export async function mergedPrAtHead(dir: string, sha: string, timeoutMs = 6_000): Promise<boolean> {
+  if (!/^[0-9a-f]{40}([0-9a-f]{24})?$/.test(sha) || cnbRepoOf(dir) || azureRepoOf(dir) || !originRepo(dir) || !(await hasGh())) return false;
+  const out = await runGh(['api', `repos/{owner}/{repo}/commits/${sha}/pulls`], dir, timeoutMs).catch(() => undefined);
+  return out !== undefined && mergedPrHeadIs(out, sha);
+}
+
 /**
  * How many commits on HEAD the branch on origin doesn't have (what a merge on GitHub would leave
  * behind). 0 when git can't tell, so a hiccup never stands in the way of a merge.

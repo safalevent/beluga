@@ -21,6 +21,7 @@ import { type ToolAction, isPrStep, shortOf, toolbarActions } from './toolbar-ac
 import { type BranchFold, BranchControl, BranchPill, pillHidden, shortLabel, withDeploy } from './BranchControl.js';
 import { DeployPill, deployPillWidth } from '../deploy/DeployPill.js';
 import { useDeploy } from '../deploy/use-deploy.js';
+import { deployLive } from '@beluga/core/ci/deploy.js';
 import { isPlanAction, runPlanAction } from '../lib/plan-task.js';
 import { askBeforeWork } from '../lib/work-confirm.js';
 import { getPrefs, setPrefs, usePrefs } from '../lib/prefs.js';
@@ -226,7 +227,7 @@ export function Toolbar() {
     const { branch: plainBranch, primary, icons, more } = state.made.tools;
     const deploy = plainBranch && deployed.pr && deployed.projectId ? deployed.deploy : undefined;
     const deployFailed = deploy?.phase === 'failed';
-    // Its width counts Investigate Deploy when it leads.
+    // Its width counts Fix Deploy when it leads.
     const branch = plainBranch && withDeploy(plainBranch, deployFailed);
     // A narrow window: the icons that don't fit move under ⋯ first, then the branch pill (beside the
     // name) keeps only its icon and number, then its step and the everyday action only their icons (words in their tips).
@@ -304,7 +305,7 @@ export function Toolbar() {
           <>
             {/* Friends you shared it with over the network, each with how they're doing; nothing while it's only yours. */}
             <PeopleHere wsId={ws.id} />
-            {plainBranch ? <BranchControl wsId={ws.id} branch={plainBranch} fold={fold} deployFailed={deployFailed} /> : null}
+            {plainBranch ? <BranchControl wsId={ws.id} branch={plainBranch} fold={fold} deployFailed={deployFailed} deployLive={deploy ? deployLive(deploy) : false} {...(ws.afterDeploy ? { afterDeploy: ws.afterDeploy.then } : {})} /> : null}
             {/* A main folder is questions only: what it needs next is a worktree to work in. */}
             {ws.askOnly && !ws.turn && !planForHome(state.plans, `ws:${ws.id}`) ? (
               <span className={s.primaryWrap}>

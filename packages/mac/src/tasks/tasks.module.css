@@ -1019,8 +1019,11 @@
 .cardSlot {
   position: relative;
 }
-.cardGap {
+.cardGapSlot {
   flex: none;
+}
+.cardGap {
+  height: 100%;
   border-radius: 9px;
   transform-origin: top center;
   background: color-mix(in srgb, var(--accent) 7%, transparent);

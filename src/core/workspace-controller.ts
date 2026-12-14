@@ -2240,12 +2240,15 @@ export class WorkspaceController {
       const project = this.deps.manager.list.find((p) => p.id === ws.projectId);
       if (result.mainFolder && project) this.mainSync.settle(project, ws.name, result.mainFolder);
       this.deps.toast(ws.plasticTask ? `Merged ${ws.branch} into ${ws.base} on Plastic${stayed}` : `Merged ${ws.branch} into ${into} in the main folder.${remote}`, 'success');
-      // A line across its chat: what's above it is in the main folder now.
-      this.ensureLoaded(id);
-      const mark = { into };
-      this.deps.store.dispatch({ type: 'system', channel: `${WS_PREFIX}${id}`, text: mergedText(mark), merged: mark });
       this.emit({ kind: 'merged', id });
-      if (push) await this.mainSync.push(ws.projectId);
+      const pushed = push ? await this.mainSync.push(ws.projectId) : undefined;
+      // A line across its chat: where what's above it is now. On the remote once the push went
+      // (or had nothing left to send); otherwise only in the main folder, not pushed.
+      const went = pushed?.kind === 'pushed' || pushed?.kind === 'nothing' ? pushed.upstream : undefined;
+      this.ensureLoaded(id);
+      // A Plastic task's merge is on the server, into its branch: the line names that branch.
+      const mark = { into: ws.plasticTask ? into : (went ?? 'the main folder') };
+      this.deps.store.dispatch({ type: 'system', channel: `${WS_PREFIX}${id}`, text: mergedText(mark), merged: mark });
       return result;
     }
     if (result.reason === 'wrong_branch') {

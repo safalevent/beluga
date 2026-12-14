@@ -404,6 +404,8 @@ export async function buildCore(input: Config, hooks: CoreHooks, opts: { readonl
     loadPeople: () => loadSettings().people,
     replayFile: path.join(belugaHome(), 'seen.json'),
     stepsDir: path.join(belugaHome(), 'steps'),
+    // The demo keeps its synced folders to itself (its folders are made fresh each run).
+    ...(demo ? { filesHome: demo.home } : { syncDir: path.join(belugaHome(), 'sync') }),
     ...(readsClaude ? { findConversation, otherTools } : {}),
     ...(roomControl ? { room: roomControl } : {}),
   });

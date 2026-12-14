@@ -523,7 +523,7 @@ function turnOf(state: DomainState, item: LogItem, outputs: readonly OutputView[
     }
     if (item.said) return { id: item.id, who: item.said.byAgent ? 'claude' : item.said.from === me ? 'you' : 'friend', name: clip(item.said.name, 100), prose: proseOf(item.said.text), ts: item.said.ts };
     // Info lines stay on the Mac, but a merge (and Continue After Merge's line) is news here too, and so are a plan, the questions you answered and a started task's run (BLG-1258).
-    if (item.level === 'info' && !item.merged && !item.shipped && !item.plan && !item.asked && !item.taskRun) return undefined;
+    if (item.level === 'info' && !item.merged && !item.deployed && !item.shipped && !item.plan && !item.asked && !item.taskRun) return undefined;
     return { id: item.id, who: 'system', name: 'Beluga', prose: proseOf(item.text), ts: item.ts };
   }
   if (item.type === 'shell') {
