@@ -315,6 +315,27 @@ describe('an external agent on a Plastic project', () => {
     expect(await main()).toMatchObject({ changeset: at, behind: true });
   });
 
+  it.each([{}, { force: true, handleConflicts: true }])('merge_worktree %j merges a task that started with the main folder’s pending changes: those stay behind, as the app’s Merge leaves them (B2-145)', async (how) => {
+    const t = await setup();
+    // The owner's pending edit in the main folder, before the task starts; it comes along.
+    writeFileSync(path.join(t.root, 'Main.cs'), 'class Main { int speed; }\n');
+    t.pending.set(t.root, ['Main.cs']);
+    const carry = await t.mgr.prepareCarry(t.project().id);
+    const id = (await t.call('start_worktree', { project: 'game', message: 'Jump', name: 'jump' })).chatId as string;
+    await carry.lay(id);
+    t.wrote(id, 'Main.cs');
+    writeFileSync(path.join(t.mgr.find(id)!.path, 'Main.cs'), 'class Main { int speed; }\n');
+    t.wrote(id, 'Jump.cs');
+
+    // Only the task's own file counts as pending; the one that came along is listed apart.
+    expect(await t.call('plastic_status', { where: id })).toMatchObject({ pending: [{ path: 'Jump.cs' }], pendingCount: 1, cameAlong: ['Main.cs'], cameAlongCount: 1 });
+    await t.call('plastic_checkin', { where: id, paths: ['Jump.cs'], comment: 'Jump' });
+    expect(await t.call('merge_worktree', { worktree: id, ...how })).toMatchObject({ merged: true });
+    // Never checked in for the task: still pending in its folder.
+    expect(t.pending.get(t.mgr.find(id)!.path)).toEqual(['Main.cs']);
+    t.work.stop();
+  });
+
   it('a tool named for git is refused there with the tool to use, and a Plastic tool is refused on a git project', async () => {
     const t = await setup();
     const task = (await t.call('start_worktree', { project: 'game', message: 'Jump', name: 'jump' })).chatId as string;
