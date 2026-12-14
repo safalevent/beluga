@@ -424,6 +424,7 @@ export class WorkspaceController {
       fetchEvery: () => deps.store.getState().prefs.fetchEvery,
       autoUpdate: () => deps.store.getState().prefs.autoUpdateMain,
       open: (wsId) => this.open(wsId),
+      idle: (wsId) => !this.working(wsId),
       merged: (wsId) => this.emit({ kind: 'merged', id: wsId }),
       inReview: (wsId) => this.emit({ kind: 'in_review', id: wsId }),
       stuck: (projectId, stuck) => deps.store.dispatch({ type: 'main_stuck', projectId, ...(stuck ? { stuck } : {}) }),

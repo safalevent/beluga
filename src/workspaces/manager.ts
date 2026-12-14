@@ -3098,7 +3098,7 @@ export class WorkspaceManager {
    * Check, for a Plastic project: where its main folder is now, and each task's numbers (one a
    * teammate merged in Plastic shows as landed). → the tasks that landed since the last check, and cm's error.
    */
-  async checkPlastic(projectId: string): Promise<{ readonly landed: readonly string[]; readonly error?: string }> {
+  async checkPlastic(projectId: string, idle?: (wsId: string) => boolean): Promise<{ readonly landed: readonly string[]; readonly error?: string }> {
     const project = this.repoProject(projectId);
     const state = await this.askPlasticHead(project.root);
     this.setPlastic(projectId, state);
@@ -3107,7 +3107,11 @@ export class WorkspaceManager {
     // Each task asks cm four things: two tasks at a time, so a project with many never starts dozens of cm at once.
     // The branch the tasks merge into is asked once for all of them (B2-99).
     const round = newRound();
-    const now = await mapLimit(tasks, TASKS_AT_ONCE, (w) => this.readTaskStatus(w, round));
+    // A pending changes task nobody works in catches up with its branch first: work that reached the branch another way
+    // (a check-in elsewhere, another computer) is then no longer listed as its own pending clash (B2-147).
+    const read = (w: WorkspaceRecord): Promise<g.Status | undefined> =>
+      w.plasticTask?.pendingMode && idle?.(w.id) ? this.settlePending(w.id, round).then(() => this.taskStatuses.get(w.id), () => this.readTaskStatus(w, round)) : this.readTaskStatus(w, round);
+    const now = await mapLimit(tasks, TASKS_AT_ONCE, read);
     const landed = tasks.filter((w, n) => now[n]?.landed && !was.get(w.id)).map((w) => w.id);
     return { landed, ...(state.error ? { error: state.error } : {}) };
   }

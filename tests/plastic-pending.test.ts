@@ -212,6 +212,22 @@ describe('a Plastic task in pending changes mode', () => {
     expect(toServer(t.calls)).toEqual([]);
   });
 
+  it('a Check brings an idle task’s folder up to its branch, so work that got there another way stops showing as its own (B2-147)', async () => {
+    const t = await project();
+    const idle = await t.task('Idle one');
+    const busy = await t.task('Busy one');
+    const settled: string[] = [];
+    const settle = vi.spyOn(t.mgr as unknown as { settlePending: (id: string) => Promise<void> }, 'settlePending').mockImplementation(async (id) => void settled.push(id));
+    await t.mgr.checkPlastic(t.id, (id) => id === idle.id);
+    expect(settled).toEqual([idle.id]);
+    // Without anyone to say who is idle (an older caller), nothing is touched.
+    settled.length = 0;
+    await t.mgr.checkPlastic(t.id);
+    expect(settled).toEqual([]);
+    expect(busy.id).not.toBe(idle.id);
+    settle.mockRestore();
+  });
+
   it('keeps two tasks apart: the second one to change a file is refused, and a later turn of the first still lands', async () => {
     const t = await project();
     const a = await t.task('Jump higher');

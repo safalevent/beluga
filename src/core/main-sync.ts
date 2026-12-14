@@ -46,6 +46,8 @@ export interface MainSyncDeps {
   readonly inReview?: (wsId: string) => void;
   /** A Plastic main folder couldn't take a merged task's work by itself (a NeedsYou item), or it has it now (undefined). */
   readonly stuck?: (projectId: string, stuck?: MainStuck) => void;
+  /** No agent works in this task now: a pending changes task's folder may catch up with its branch on a Check (B2-147). */
+  readonly idle?: (wsId: string) => boolean;
   readonly gh?: GhRunner;
   /** Plastic's cm (tests: a fake). */
   readonly cm?: CmRunner;
@@ -198,7 +200,7 @@ export class MainSync {
   private async askPlastic(project: Project, opts: { quiet?: boolean }): Promise<FetchOutcome> {
     this.tried.set(project.id, this.now);
     // A Plastic-mode project: the main folder's place and every task's numbers (no git).
-    const native = project.plastic?.native ? await this.deps.manager.checkPlastic(project.id) : undefined;
+    const native = project.plastic?.native ? await this.deps.manager.checkPlastic(project.id, this.deps.idle) : undefined;
     let error = native?.error;
     if (!native) {
       const { toCheckIn: _n, ...line } = await plasticStatus(project.root, project.sync?.branch ?? 'main', this.cm);
