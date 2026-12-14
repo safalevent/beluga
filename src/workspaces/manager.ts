@@ -39,7 +39,7 @@ import { type ForkOf, ghHosts, originRepo } from './github.js';
 import { type PlasticPlace, changesetBranch } from './history-plastic.js';
 import { ALREADY_EXISTS, CM_MISSING, type CmRunner, type PlasticLine, type PlasticReview, isPlasticWorkspace, reviewBranchName, runCm, toCheckIn } from './plastic.js';
 import { ART_TYPES, type ArtWeight, type BaseReads, type BinarySides, type KeepSides, pendingBinarySides, taskBinarySides, unlandedChangesets, CLOAK, diffPaths, downloadMs, followBranch, ON_CHANGESET, type TaskRef, branchHasReview, branchHead, renameTaskBranch, branchOnServer, mapLimit, branchWithSpace, serverBranches, bringIntoTask, setAside, layAsideBack, bringIntoPendingTask, checkinMainPaths, checkinTask, closeWorkspace, updateMainFolder, combineOnPlastic, createTask, type FolderCloner, headOf, type PlasticHead, ignoreScratch, layPending, mergeComment, mergeTask, openOnBranch, parentBranch, pendingFiles, plasticIdentity, putAwayTask, dropEmptyBranch, remakeBranch, StartGone, removeTask, reopenTask, repOfIdentity, repoGuid, reviewTask, rewindTask, shareableBranch, taskFileDiff, taskMergePreview, taskPoint, taskReview, taskStatus, userIgnoreConf, weighArt } from './plastic-tasks.js';
-import { type MainPending, NO_CHANGESETS, POINT_MAX_BYTES, type PendingPoint, type PendingRewind, bringPending, changedFiles as mainChanged, checkinLaid, keepPoints, landPending, layPoint, loadPoint, movedBetween, ownChanges, pendingState, pointFile, readMainPending, rewindPending, savePoint, startAgain } from './plastic-pending.js';
+import { type MainPending, NO_CHANGESETS, POINT_MAX_BYTES, type PendingPoint, type PendingRewind, bringMainEditsIn, bringPending, changedFiles as mainChanged, checkinLaid, keepPoints, landPending, layPoint, loadPoint, movedBetween, ownChanges, pendingState, pointFile, readMainPending, rewindPending, savePoint, startAgain } from './plastic-pending.js';
 import { plasticPrefix } from '../shared/naming.js';
 import { repoKey, sameRepo } from '../shared/repo-key.js';
 import type { Effort } from '../shared/settings-schema.js';
@@ -2735,7 +2735,7 @@ export class WorkspaceManager {
    */
   async layCarriedBack(id: string, now = false): Promise<boolean> {
     const ws = this.find(id);
-    if (!ws?.carriedAside?.length || ws.archived || !existsSync(ws.path)) return false;
+    if (!ws?.carriedAside || ws.archived || !existsSync(ws.path)) return false;
     const pack = this.carriedPack(id);
     if (existsSync(pack)) {
       if (!now && (await pendingFiles(this.cm, ws.path)).length) return false;
@@ -3649,25 +3649,29 @@ export class WorkspaceManager {
     const ws = this.require(id);
     if (ws.plasticTask?.pendingMode) {
       // No branch of its own: its folder comes up to the worked-on branch, its pending work merged over it (nothing checked in).
-      const out = await bringIntoPendingTask(this.cm, { dir: ws.path, rep: ws.plasticTask.rep, name: ws.name }, keep).catch((err: unknown) => {
+      const pm = ws.plasticTask.pendingMode;
+      const fail = (err: unknown): never => {
         throw new WorkspaceError(err instanceof Error ? err.message : String(err));
-      });
+      };
+      const out = await bringIntoPendingTask(this.cm, { dir: ws.path, rep: ws.plasticTask.rep, name: ws.name }, keep).catch(fail);
+      // Then the owner's own pending edits in the files it changed, which Put in the Main Folder refused (B2-148).
+      let refused: unknown;
+      const main = await bringMainEditsIn(this.cm, { root: ws.projectRoot, dir: ws.path, rep: ws.plasticTask.rep, name: ws.name, laid: pm.laid, came: pm.came }).catch((err: unknown) => ((refused = err), { conflicts: [], came: pm.came ?? {} }));
+      const conflicts = [...new Set([...out.conflicts, ...main.conflicts])];
       const { unsolved: _was, ...rest } = ws.plasticTask;
-      const task = { ...rest, ...(out.baseCs !== undefined ? { baseCs: out.baseCs } : {}), ...(out.conflicts.length ? { unsolved: out.conflicts } : {}) };
+      const task = { ...rest, pendingMode: { ...pm, ...(main.came !== pm.came ? { came: main.came } : {}) }, ...(out.baseCs !== undefined ? { baseCs: out.baseCs } : {}), ...(conflicts.length ? { unsolved: conflicts } : {}) };
+      // The folder update is kept even when the main folder's edits can't be merged in.
       this.patchRecord(id, { plasticTask: task });
       await this.readTaskStatus({ ...ws, plasticTask: task });
       await this.refresh();
-      return out.conflicts;
+      if (refused !== undefined) fail(refused);
+      return conflicts;
     }
     if (!ws.plasticTask || !ws.branch) throw new WorkspaceError('Only a Plastic task can bring its branch’s changes in');
     const into = ws.base ?? this.projectOf(ws).base;
     // Local changes that came along step out while the merge is brought in and checked in (it checks in everything), and come back after (layCarriedBack, B2-147).
     const { left } = await this.carriedIn(ws);
-    const aside = [...new Set([...(ws.carriedAside ?? []), ...left])];
-    if (left.length) {
-      await setAside(this.cm, ws.path, left, this.carriedPack(id));
-      this.patchRecord(id, { carriedAside: aside });
-    }
+    if (left.length) this.patchRecord(id, { carriedAside: { ...ws.carriedAside, ...(await setAside(this.cm, ws.path, left, this.carriedPack(id))) } });
     const out = await bringIntoTask(this.cm, { dir: ws.path, branch: ws.branch, rep: ws.plasticTask.rep, from: into }, keep).catch(async (err: unknown) => {
       // Nothing to check in: they go back now.
       await this.layCarriedBack(id, true).catch(() => undefined);

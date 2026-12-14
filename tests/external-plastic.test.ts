@@ -221,6 +221,15 @@ describe('an external agent on a Plastic project', () => {
     // Pending work doesn't merge, and the refusal names the tools that check it in.
     expect(await t.call('merge_worktree', { worktree: task.id })).toMatchObject({ error: 'invalid_request', message: expect.stringMatching(/plastic_checkin.*plastic_land/) });
     expect(t.calls.some((c) => c.args.includes('--merge'))).toBe(false);
+    // Asked to handle conflicts (or forced), it isn't refused: its files are checked in and it merges, a conflict going to its agent, as plastic_land does (B2-147).
+    const landNow = t.port.plastic.land;
+    const landed: string[] = [];
+    (t.port.plastic as { land: unknown }).land = async (id: string) => (landed.push(id), { landed: false, reason: 'conflict', files: ['Jump.cs'], solving: true });
+    expect(await t.call('merge_worktree', { worktree: task.id, handleConflicts: true })).toMatchObject({ merged: false, reason: 'conflict', files: ['Jump.cs'], resolving: true, note: expect.stringContaining('beluga_chat_wait') });
+    (t.port.plastic as { land: unknown }).land = async (id: string) => (landed.push(id), { landed: true, changesets: 1, into: '/main' });
+    expect(await t.call('merge_worktree', { worktree: task.id, force: true })).toEqual({ merged: true });
+    expect(landed).toEqual([task.id, task.id]);
+    (t.port.plastic as { land: unknown }).land = landNow;
 
     // A check-in reaches teammates: a card at Full too, with the paths on it. Only those go in.
     t.wrote(task.id, 'Notes.txt');
@@ -391,9 +400,20 @@ describe('an external agent on a Plastic project', () => {
 
     // No branch: what merges one is refused before any card, with the tools to use.
     t.cards.length = 0;
-    for (const [name, args] of [['merge_worktree', { worktree: task }], ['plastic_land', { task }], ['plastic_merge_preview', { task }]] as const) {
+    for (const [name, args] of [['merge_worktree', { worktree: task }], ['plastic_merge_preview', { task }]] as const) {
       expect(await t.call(name, args), name).toMatchObject({ error: 'invalid_request', message: expect.stringMatching(/pending changes.*plastic_status.*plastic_checkin/) });
     }
+    expect(t.cards).toEqual([]);
+    // plastic_land is Put in the Main Folder for it (B2-148): nothing new to put there now, and the main folder's own edits in its files go to the solve.
+    expect(await t.call('plastic_land', { task })).toMatchObject({ landed: true, pending: true, files: 0, into: '/main' });
+    expect(t.cards).toEqual([{ title: expect.stringContaining('in the main folder'), detail: expect.stringContaining('Nothing is checked in') }]);
+    const landNow = t.port.plastic.land;
+    (t.port.plastic as { land: unknown }).land = async () => ({ landed: false, reason: 'dirty', files: ['Jump.cs'], solving: true });
+    expect(await t.call('plastic_land', { task })).toMatchObject({ landed: false, reason: 'dirty', resolving: true, next: expect.stringContaining('beluga_chat_wait') });
+    // merge_worktree with handleConflicts does the same, instead of the refusal it gets without it.
+    expect(await t.call('merge_worktree', { worktree: task, handleConflicts: true })).toMatchObject({ merged: false, pending: true, reason: 'dirty', resolving: true, note: expect.stringContaining('beluga_chat_wait') });
+    (t.port.plastic as { land: unknown }).land = landNow;
+    t.cards.length = 0;
     expect(await t.call('plastic_checkin', { where: task, paths: ['Jump.cs'] })).toMatchObject({ error: 'invalid_request', message: expect.stringContaining('no paths') });
     expect(t.cards).toEqual([]);
     expect(t.calls.some((c) => c.args[0] === 'checkin' || c.args.includes('--merge'))).toBe(false);

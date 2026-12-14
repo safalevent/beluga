@@ -444,7 +444,8 @@ export class WorkspaceController {
       },
       // Carried files set aside for a merge come back once it's checked in (B2-147).
       turnEnded: (id) => void Promise.resolve().then(() => this.deps.manager.layCarriedBack(id)).catch(() => false).then(() => this.mergeSolved(id)),
-      solvePlastic: (id) => this.solvePlastic(id, true),
+      // Only Straight to main lands again when the turn ends: any other task merges then (mergeWhenSolved), so plastic_land's conflict ends merged too.
+      solvePlastic: (id) => this.solvePlastic(id, Boolean(deps.manager.find(id)?.landOnBase)),
     });
   }
 
@@ -2515,7 +2516,7 @@ export class WorkspaceController {
     this.open(id);
     // Straight to main: its landing merges when the turn ends (land-on-base.ts), so no second merge is asked for.
     if (!landsItself) this.mergeWhenSolved.add(id);
-    const aside = Boolean(this.deps.manager.find(id)?.carriedAside?.length);
+    const aside = Boolean(this.deps.manager.find(id)?.carriedAside);
     this.deps.askClaude(plasticSolvePrompt({ branch: ws.branch!, into: ws.base ?? 'main', conflicts, ...(keep ? { kept: keep } : {}), ...(aside ? { aside } : {}) }), `${WS_PREFIX}${id}`);
     return undefined;
   }

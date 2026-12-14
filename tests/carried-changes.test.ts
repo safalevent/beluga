@@ -284,6 +284,8 @@ describe('solving a Plastic task’s merge conflict while carried files are pend
           if (server.has(rel)) write(taskDir, rel, server.get(rel)!);
         }
       }
+      // /main changed Gone.cs, which came along as a delete: the merge brings its newer revision in.
+      if (cwd === taskDir && args[0] === 'merge' && args.includes('--merge')) write(taskDir, 'Gone.cs', 'class Gone { /* newer on main */ }\n');
       if (cwd === taskDir && args[0] === 'checkin') {
         atCheckin ??= { main: read(taskDir, 'Main.cs'), newCs: existsSync(path.join(taskDir, 'Assets', 'New.cs')) };
         for (const rel of files) if (existsSync(path.join(taskDir, rel))) server.set(rel.replace(/\\/g, '/'), read(taskDir, rel));
@@ -313,7 +315,7 @@ describe('solving a Plastic task’s merge conflict while carried files are pend
     expect(atCheckin).toEqual({ main: 'class Main {}\n', newCs: false });
     expect(server.get('Own.cs')).toBe('class Own {}\n');
     expect(server.get('Main.cs')).toBe('class Main {}\n');
-    expect(mgr.find(task.id)?.carriedAside).toHaveLength(3);
+    expect(Object.keys(mgr.find(task.id)?.carriedAside ?? {}).sort()).toEqual(['Assets/New.cs', 'Gone.cs', 'Main.cs']);
 
     // The agent's solving is not checked in yet: they stay out, so its `cm checkin --all` can't take them.
     write(task.path, 'Own.cs', 'class Own { /* solved */ }\n');
@@ -321,12 +323,14 @@ describe('solving a Plastic task’s merge conflict while carried files are pend
     expect(existsSync(path.join(task.path, 'Assets', 'New.cs'))).toBe(false);
     // Checked in: they come back as they came, still local only.
     server.set('Own.cs', 'class Own { /* solved */ }\n');
+    server.set('Gone.cs', 'class Gone { /* newer on main */ }\n');
     expect(await mgr.layCarriedBack(task.id)).toBe(true);
     expect(read(task.path, 'Main.cs')).toBe('class Main { /* changed here */ }\n');
     expect(read(task.path, 'Assets/New.cs')).toBe('class New {}\n');
-    expect(existsSync(path.join(task.path, 'Gone.cs'))).toBe(false);
+    // The gap: Gone.cs changed in the folder while it was out (the merge brought a newer one). The branch's stays, never the old delete over it.
+    expect(read(task.path, 'Gone.cs')).toBe('class Gone { /* newer on main */ }\n');
     expect(mgr.find(task.id)?.carriedAside).toBeUndefined();
-    expect(mgr.find(task.id)?.status).toMatchObject({ changed: 0, carried: 3 });
+    expect(mgr.find(task.id)?.status).toMatchObject({ changed: 0, carried: 2 });
     expect(calls.some((c) => c.args[0] === 'checkin' && c.cwd === root)).toBe(false);
   });
 });

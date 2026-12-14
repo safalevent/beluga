@@ -150,9 +150,11 @@ export function sessionPlastic(session: Session): PlasticPort {
       return made;
     },
     land: async (id) => {
-      const ws = branched(id);
+      // A pending changes task lands too: Put in the Main Folder (B2-148).
+      const ws = task(id);
       const result = await ctl().land(id);
       if (!result) throw new Error(`Beluga could not land ${ws.name}. It stays as it was.`);
+      if (result.ok && result.pending) return { landed: true, pending: true, files: result.landed, into: ws.base ?? need(id).base };
       if (result.ok) return { landed: true, changesets: result.landed, into: ws.base ?? need(id).base };
       return { landed: false, reason: result.reason, files: result.files, ...('solving' in result && result.solving ? { solving: true } : {}) };
     },

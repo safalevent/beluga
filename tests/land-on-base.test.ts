@@ -356,6 +356,16 @@ describe('the lander', () => {
     expect(t.said.at(-1)).toMatch(/player\.gd/);
   });
 
+  it('Put in the Main Folder over the owner’s own edits goes to the solve once, and says so to the caller (B2-148)', async () => {
+    const dirty: LandResult = { ok: false, reason: 'dirty', files: ['player.gd'] };
+    const t = setup([dirty, dirty], { ...worktree, name: 'speed', branch: undefined, base: '/main', plasticTask: { rep: 'game@example.com', pendingMode: { laid: {} } } } as unknown as Workspace);
+    expect(await t.lander.land('w1')).toMatchObject({ reason: 'dirty', solving: true });
+    expect(t.solved).toEqual(['w1']);
+    // A second refusal in a row is said, not solved again.
+    expect(await t.lander.land('w1')).not.toHaveProperty('solving');
+    expect(t.solved).toEqual(['w1']);
+  });
+
   it('a worktree that isn’t Straight to main is left alone', async () => {
     const t = setup([], { ...worktree, landOnBase: undefined });
     await t.step([card('done')]);

@@ -6,6 +6,7 @@ import { mergeThree, unifiedDiff } from '../shared/text-merge.js';
 import { type ChangedFile, type CombineResult, MARKER, type MergeResult, type Review, type Status } from './git.js';
 import { type CloneResult, leaveOut } from './clone-tree.js';
 import { isPlasticProject } from './discovery.js';
+import { fingerprint } from './carried.js';
 import type { MergeCommit, MergePreview } from './merge-preview.js';
 import { shortBranch } from '../shared/branch-label.js';
 import type { UpdateOutcome } from './sync.js';
@@ -733,9 +734,9 @@ export function layPending(files: readonly PendingFile[], from: string, to: stri
 /**
  * Local changes that came along, out of a task's folder while a merge is brought in and checked in
  * there (B2-147): copied to `pack`, then undone, so the merge's check-in (all of it, as cm wants)
- * never takes them. layAsideBack puts them back.
+ * never takes them. layAsideBack puts them back. → each file's hash in the folder now ('' : none there).
  */
-export async function setAside(cm: CmRunner, dir: string, paths: readonly string[], pack: string): Promise<void> {
+export async function setAside(cm: CmRunner, dir: string, paths: readonly string[], pack: string): Promise<Record<string, string>> {
   mkdirSync(pack, { recursive: true });
   layPending(paths.filter((p) => existsSync(path.join(dir, p))).map((p) => ({ path: p, added: 0, removed: 0, state: 'modified' as const })), dir, pack);
   const pending = (await pendingFiles(cm, dir)).filter((f) => paths.includes(f.path));
@@ -748,16 +749,28 @@ export async function setAside(cm: CmRunner, dir: string, paths: readonly string
     const at = inside(dir, f.path);
     if (at) rmSync(at, { force: true });
   }
+  return Object.fromEntries(paths.map((p) => [p, fingerprint(dir, p)]));
 }
 
-/** setAside's files back in the task's folder as they came: `deleted` ones (they came as a delete) deleted again. Each is written so cm sees it as changed. */
-export function layAsideBack(dir: string, pack: string, paths: readonly string[], deleted: ReadonlySet<string>): void {
-  for (const p of paths) {
+/**
+ * setAside's files back in the task's folder as they came: `deleted` ones (they came as a delete)
+ * deleted again. Each is written so cm sees it as changed. A file that changed in the folder since it
+ * was set aside (`aside`: its hash then) is the merge's or the task's now: it stays, and the carried
+ * copy is dropped (the main folder still has it). → the files dropped.
+ */
+export function layAsideBack(dir: string, pack: string, aside: Readonly<Record<string, string>>, deleted: ReadonlySet<string>): string[] {
+  const dropped: string[] = [];
+  for (const [p, then] of Object.entries(aside)) {
     const target = inside(dir, p);
     if (!target) continue;
+    if (fingerprint(dir, p) !== then) {
+      dropped.push(p);
+      continue;
+    }
     if (deleted.has(p)) rmSync(target, { force: true });
     else if (existsSync(path.join(pack, p))) (mkdirSync(path.dirname(target), { recursive: true }), writeSeen(target, readFileSync(path.join(pack, p))));
   }
+  return dropped;
 }
 
 /** A merge's changeset comment: branches by their own names ("/task-1", not "/main/task-1"), as every label writes them (shortBranch). */
@@ -799,9 +812,9 @@ const unsettled = (out: string): string[] => {
 /** The line under cm 11's "Delete/Change conflict:" and the like: "	Source: Deleted /a.txt", "	Source: Moved from /a to /b". */
 const CONFLICT_SOURCE = /^\s*Source: \w+(?: from)? (\/.+?)(?: to \/.*)?\s*$/;
 const bothChanged = (out: string): BothChanged[] => [...out.matchAll(BOTH_CHANGED)].map((m) => ({ file: m[1]!.replace(/^\//, ''), src: Number(m[2]), dst: Number(m[3]), base: Number(m[4]) }));
-const isBinary = (text: string | undefined): boolean => text?.includes('\0') ?? false;
+export const isBinary = (text: string | undefined): boolean => text?.includes('\0') ?? false;
 // shortcut: cm's output comes back as UTF-8 text, so a server-side file that isn't UTF-8 shows only as U+FFFD; read cm cat as bytes if that misses real files.
-const catAt = (cm: CmRunner, dir: string, rep: string, file: string, cs: number): Promise<string | undefined> => cm(dir, ['cat', `serverpath:/${file}#cs:${cs}@${rep}`]).catch(() => undefined);
+export const catAt = (cm: CmRunner, dir: string, rep: string, file: string, cs: number): Promise<string | undefined> => cm(dir, ['cat', `serverpath:/${file}#cs:${cs}@${rep}`]).catch(() => undefined);
 
 /** Files a merge preview reads at most, and how many at once (one cm cat each at a time). */
 export const PREVIEW_FILES = 50;

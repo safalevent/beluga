@@ -2,7 +2,8 @@ import { createHash } from 'node:crypto';
 import { constants, copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, rmdirSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { type CmRunner, cmPaths, parseStatusHeader, within } from './plastic.js';
-import { CLOAK, MERGE_MS, type PendingFile, type PlasticHead, checkinMainPaths, cloakArt, headOf, inside, pendingFiles, writeSeen } from './plastic-tasks.js';
+import { CLOAK, MERGE_MS, type PendingFile, type PlasticHead, catAt, checkinMainPaths, cloakArt, headOf, inside, isBinary, pendingFiles, writeSeen } from './plastic-tasks.js';
+import { mergeThree } from '../shared/text-merge.js';
 import { carriable, checkCarrySize } from './carried.js';
 
 /**
@@ -244,6 +245,53 @@ export async function landPending(cm: CmRunner, o: { readonly root: string; read
     await cm(o.root, ['remove', ...list.args], list.input);
   }
   return { ok: true, written, total: Object.keys(next).length, laid: next };
+}
+
+/**
+ * Put in the Main Folder's clash with the owner's own edits (landPending's `dirty`, B2-148): each
+ * file the task changed that the main folder has other pending edits in gets those edits merged into
+ * the task's file as text, with markers (the task's side first) where both changed the same lines.
+ * That main folder version counts as where the task's file came from (`came`), so the landing writes
+ * the merged file over it. Only text files both changed, on the same changeset; anything else is
+ * refused before a file changes. → the files with markers, and `came` as it is now.
+ */
+export async function bringMainEditsIn(cm: CmRunner, o: { readonly root: string; readonly dir: string; readonly rep: string; readonly name: string; readonly laid: Laid; readonly came?: Laid | undefined }): Promise<{ readonly conflicts: readonly string[]; readonly came: Laid }> {
+  const came: Record<string, string> = { ...o.came };
+  const [main, task] = await Promise.all([headOf(cm, o.root), headOf(cm, o.dir)]);
+  if (!task.branch || main.branch !== task.branch || task.changeset === undefined) return { conflicts: [], came };
+  const [work, mainFiles] = await Promise.all([changedFiles(cm, o.dir).then((files) => workOf(o.dir, files)), changedFiles(cm, o.root)]);
+  const mine = new Map(mainFiles.map((f) => [f.path, f]));
+  const moved = await movedBetween(cm, o.root, main.changeset, task.changeset);
+  // landPending's dirty files, of those on the same revision in both folders (a moved one is the folder update's).
+  const clash = work.filter((w) => {
+    const want = now(o.dir, w);
+    const have = sig(o.root, w.path);
+    return came[w.path] !== want && have !== want && o.laid[w.path] !== have && came[w.path] !== have && mine.has(w.path) && !moved.has(w.path);
+  });
+  if (!clash.length) return { conflicts: [], came };
+  const names = (files: readonly string[]): string => `${files.slice(0, 3).join(', ')}${files.length > 3 ? ` and ${files.length - 3} more` : ''}`;
+  const odd = clash.filter((w) => w.gone || w.fresh || mine.get(w.path)?.state !== 'modified').map((w) => w.path);
+  if (odd.length) throw new Error(`${names(odd)} ${odd.length === 1 ? 'was' : 'were'} added, moved or deleted in the main folder or in ${o.name}, and changed in the other: check in or undo the main folder’s change in Plastic, then put it in the main folder again`);
+  const sides = await Promise.all(
+    clash.map(async (w) => {
+      const file = path.join(o.dir, ...w.path.split('/'));
+      const ours = readFileSync(file, 'utf8');
+      const theirs = readFileSync(path.join(o.root, ...w.path.split('/')), 'utf8');
+      const base = await catAt(cm, o.dir, o.rep, w.path, task.changeset!);
+      const text = base !== undefined && ![base, ours, theirs].some((s) => isBinary(s) || s.includes('�'));
+      return { rel: w.path, file, ours, theirs, base, text };
+    }),
+  );
+  const cant = sides.filter((s) => !s.text).map((s) => s.rel);
+  if (cant.length) throw new Error(`${names(cant)} changed in ${o.name} and in the main folder and can’t be merged as text: check in or undo the main folder’s change in Plastic, then put it in the main folder again`);
+  const conflicts: string[] = [];
+  for (const s of sides) {
+    const merged = mergeThree(s.base!, s.ours, s.theirs, { ours: o.name, theirs: 'main folder' });
+    writeFileSync(s.file, merged.text);
+    came[s.rel] = sig(o.root, s.rel);
+    if (merged.conflicts) conflicts.push(s.rel);
+  }
+  return { conflicts, came };
 }
 
 /** Where a task's work is: in its folder only, pending in the main folder, or checked in from there. */

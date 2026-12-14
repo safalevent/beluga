@@ -333,7 +333,7 @@ A Plastic project is a folder with `.plastic` and no `.git`, whose tasks use Pla
 | `plastic_merge_preview` | Before a merge: the branch it goes into, its changesets and files, the pending count, and the files that would conflict. |
 | `plastic_checkin` | Checks in only the pending paths you name. A task: on its own branch. A project: in its main folder. |
 | `merge_worktree` | Merges the task's branch into the branch it began from, on the Plastic server. `mainFolder` says if the main folder then updated: it follows when it was on that branch's newest changeset before the merge, and stays on an older one. When its own changed files meet the merge it stays too, and with `force: true` an agent updates it around them in a chat of its own (`resolving: true`, with that chat in `note`). It is refused while the task has pending files, and it answers `busy` while the task's agent works. With `handleConflicts: true`, a conflict goes to the task's agent: Beluga brings the other branch into the task's folder, the agent resolves the conflicts and checks in, and Beluga merges when that turn ends. The agent asks the other task's agent what a change meant where it can. The result says `resolving: true`, and `beluga_chat_wait` says how it ends. In a git project the worktree's agent does the merge in the main folder itself. |
-| `plastic_land` | Checks in everything pending in the task, then merges its branch on the server. |
+| `plastic_land` | Checks in everything pending in the task, then merges its branch on the server. A conflict goes to the task's agent by itself. `merge_worktree` with `handleConflicts` or `force` does the same for a task with pending files. |
 | `plastic_update_main` | Updates the main folder to the newest changeset of its branch. Your pending changes stay. |
 | `archive_worktree` | Deletes the task's workspace and keeps its branch on the server. |
 | `restore_worktree` | Makes the workspace again on the same branch. |
@@ -379,7 +379,9 @@ A task in pending changes mode ([plastic.md](plastic.md#pending-changes-mode)) h
 
 **The card.** `plastic_checkin` on such a task asks you at every level, Full too. The card lists the paths (the first 200, then how many more). Only what the card listed goes in: the call is refused, and nothing is checked in, when some of the task's work is not in the main folder yet, or when the task's work there changed after the call came in. The agent then calls again and you get a new card.
 
-**Refused, with the tool to use.** The task has no branch, so `merge_worktree`, `plastic_land` and `plastic_merge_preview` are refused before any card. The message names `plastic_status` and `plastic_checkin`. `plastic_checkin` with `paths` is refused too: all of the task's work goes in together. An agent changes the project's default (`project_set_pending_changes`) only after your card, at every level.
+**`plastic_land` is Put in the Main Folder** for such a task: its work goes in the main folder as pending changes, nothing checked in. When the main folder has its own edits in a file the task changed, Beluga merges them into the task's file and its agent solves what both changed; the result says `resolving` (B2-148).
+
+**Refused, with the tool to use.** The task has no branch, so `merge_worktree` and `plastic_merge_preview` are refused before any card. The message names `plastic_status` and `plastic_checkin`. `plastic_checkin` with `paths` is refused too: all of the task's work goes in together. An agent changes the project's default (`project_set_pending_changes`) only after your card, at every level.
 
 ## When a call waits for you
 

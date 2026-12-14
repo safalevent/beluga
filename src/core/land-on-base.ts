@@ -125,7 +125,7 @@ export class Lander {
     try {
       const result = await this.deps.land(id, titleOfBranch(ws.branch ?? ws.name));
       // Said to the caller too: an agent that landed it must not start the same solve again (B2-131).
-      return this.say(ws, result, into) && !result.ok && result.reason === 'conflict' ? { ...result, solving: true } : result;
+      return this.say(ws, result, into) && !result.ok && (result.reason === 'conflict' || result.reason === 'dirty' || result.reason === 'moved') ? { ...result, solving: true } : result;
     } catch (err) {
       this.deps.toast(`Couldn’t land on ${into}: ${err instanceof Error ? err.message : String(err)}`, 'error');
       return undefined;
@@ -141,10 +141,12 @@ export class Lander {
     // Pending changes mode: in the main folder, not checked in, so nothing merged and the task isn't done.
     if (result.ok && result.pending) return (this.askedToRebase.delete(ws.id), words && this.deps.toast(words.text, words.level), false);
     // Pending changes mode, its folder behind the branch in a file it changed: Beluga updates the folder and merges the file (its agent solves what both changed), then puts the work in the main folder. Once per landing, so a second refusal is said.
-    if (!result.ok && result.reason === 'moved' && result.newer !== 'task' && ws.plasticTask?.pendingMode && this.deps.solvePlastic && !this.askedToRebase.has(ws.id)) {
+    // The main folder has the owner's own edits in a file it changed: Beluga merges them into the task's file the same way (B2-148).
+    const solvable = !result.ok && ((result.reason === 'moved' && result.newer !== 'task') || result.reason === 'dirty');
+    if (solvable && ws.plasticTask?.pendingMode && this.deps.solvePlastic && !this.askedToRebase.has(ws.id)) {
       this.askedToRebase.add(ws.id);
       void this.deps.solvePlastic(ws.id);
-      return false;
+      return true;
     }
     if (result.ok) {
       this.askedToRebase.delete(ws.id);

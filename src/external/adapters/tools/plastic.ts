@@ -185,18 +185,20 @@ export function plasticTools(reads: ChatRead, port: WorkspacePort): ExternalTool
     },
     {
       name: 'plastic_land',
-      description: 'Land a Plastic task: check in everything pending in its folder, then merge its branch into the branch it began from, on the Plastic server. A person is asked at every level. The result says landed with the number of changesets, or why not: conflict, with the files, or busy while the task\'s agent still works (nothing is checked in or merged, and no person is asked: wait, then call again).',
+      description: 'Land a Plastic task: check in everything pending in its folder, then merge its branch into the branch it began from, on the Plastic server. A task in pending changes mode has no branch: its work is put in the main folder as pending changes (Put in the Main Folder), with nothing checked in. A person is asked at every level. The result says landed with the number of changesets (pending: the number of files put in the main folder), or why not: conflict, with the files, or busy while the task\'s agent still works (nothing is checked in or merged, and no person is asked: wait, then call again). A conflict, or for a pending changes task the main folder\'s own edits in the same files, is solved by itself: Beluga merges the other side into the task, its agent solves what both changed, and the task lands when that turn ends; the result then says resolving.',
       inputSchema: { task },
       resolve: (args, grant) => {
-        const at = branchedTask(args.task, grant, 'plastic_land', 'merge_worktree');
+        const at = place(args.task, grant, 'task', 'merge_worktree');
         if ('denial' in at || !at.inScope) return at;
         if (busyAt(reads, args.task)) return { ...at, settled: { landed: false, ...BUSY } };
+        if (plastic().pendingTask(String(args.task))) return { ...at, askProject: true, wants: `put task ${at.name}'s work in the main folder of ${at.project!.name} as pending changes`, detail: `Task ${at.name} in ${at.project!.name}. Its work goes in the main folder as pending changes. Nothing is checked in.` };
         return { ...at, askProject: true, wants: `check in everything pending in task ${at.name} and merge it on the Plastic server`, detail: `Task ${at.name} in ${at.project!.name}. Everything pending in its folder is checked in, then its branch merges into the branch it began from.` };
       },
       run: async (args) => {
         if (busyAt(reads, args.task)) return { landed: false, ...BUSY };
         const { solving, ...done } = (await plastic().land(String(args.task))) as { readonly reason?: string; readonly solving?: boolean };
-        if (done.reason !== 'conflict') return done;
+        // Pending changes mode: the main folder's own edits, or a folder behind its branch, went to the solve the same way (B2-148).
+        if (done.reason !== 'conflict' && !solving) return done;
         // Beluga hands a first conflict to the task's agent itself (B2-131): another solve would only be refused for the files it marks.
         return solving
           ? { ...done, resolving: true, next: 'Nothing was merged yet. Beluga brought the other side into the task, with conflict markers in those files, and its agent solves them; the task lands when that turn ends. beluga_chat_wait on the task says how it ends.' }

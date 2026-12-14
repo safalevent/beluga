@@ -41,8 +41,11 @@ function plastic() {
   const server = { head: 7 };
   /** What Plastic has for a file (its full path): cm ls gives its MD5. */
   const kept = new Map<string, string>();
+  /** What `cm cat serverpath:/<rel>#cs:…` prints, by rel. */
+  const served = new Map<string, string>();
   const fake = fakeCm((args, cwd) => {
     const cs = at.get(cwd) ?? 7;
+    if (args[0] === 'cat') return served.get(args[1]!.replace(/^serverpath:\//, '').split('#')[0]!);
     if (args[0] === 'status' && args[1] === '--header') return `/main@${REP} (cs:${cs} - ${cs === server.head ? 'head' : `head:${server.head}`})\n`;
     if (args[0] === 'status') return [...(pending.get(cwd) ?? []).map(([code, rel]) => `${code} ${path.join(cwd, rel)} False NO_MERGES`), ...(status.get(cwd) ?? [])].join('\n');
     if (args[0] === 'workspace' && args[1] === 'create') {
@@ -72,7 +75,7 @@ function plastic() {
     }
     return '';
   });
-  return { ...fake, at, pending, diffs, status, server, kept };
+  return { ...fake, at, pending, diffs, status, server, kept, served };
 }
 
 async function project() {
@@ -176,6 +179,36 @@ describe('a Plastic task in pending changes mode', () => {
     t.pending.set(t.root, [['PR', 'Notes.txt']]);
     expect(await t.mgr.land(ws.id, 'unused')).toMatchObject({ ok: true, landed: 2 });
     expect(readFileSync(path.join(t.root, 'Notes.txt'), 'utf8')).toBe('mine\n');
+    expect(toServer(t.calls)).toEqual([]);
+  });
+
+  it('Put in the Main Folder’s clash with the owner’s own edits is solved: merged into the task’s file, markers where both changed a line (B2-148)', async () => {
+    const t = await project();
+    const ws = await t.task('Jump higher');
+    const base = 'class Main {\n  int a;\n\n  // between\n\n  int b;\n}\n';
+    t.served.set('Main.cs', base);
+    t.served.set('Enemy.cs', 'class Enemy {}\n');
+    for (const dir of [t.root, ws.path]) writeFileSync(path.join(dir, 'Main.cs'), base);
+    // The owner edits the main folder after the task started; the task edits other lines of the same file, and the same line of another.
+    writeFileSync(path.join(t.root, 'Main.cs'), base.replace('int a;', 'int a = 1;'));
+    writeFileSync(path.join(t.root, 'Enemy.cs'), 'class Enemy { /* mine */ }\n');
+    t.pending.set(t.root, [['CH', 'Main.cs'], ['CH', 'Enemy.cs']]);
+    t.agentWrites(ws.path, 'Main.cs', base.replace('int b;', 'int b = 2;'));
+    t.agentWrites(ws.path, 'Enemy.cs', 'class Enemy { int hp; }\n');
+    expect(await t.mgr.land(ws.id, 'unused')).toEqual({ ok: false, reason: 'dirty', files: ['Main.cs', 'Enemy.cs'] });
+
+    // Resolve: both sides of Main.cs merge by themselves; Enemy.cs gets markers for the agent, and nothing lands while it has them.
+    expect(await t.mgr.bringParentIn(ws.id)).toEqual(['Enemy.cs']);
+    expect(readFileSync(path.join(ws.path, 'Main.cs'), 'utf8')).toBe('class Main {\n  int a = 1;\n\n  // between\n\n  int b = 2;\n}\n');
+    expect(readFileSync(path.join(ws.path, 'Enemy.cs'), 'utf8')).toMatch(/<<<<<<< jump-higher[\s\S]*int hp;[\s\S]*=======[\s\S]*mine[\s\S]*>>>>>>> main folder/);
+    expect((await t.mgr.land(ws.id, 'unused')).ok).toBe(false);
+    expect(readFileSync(path.join(t.root, 'Main.cs'), 'utf8')).toBe(base.replace('int a;', 'int a = 1;'));
+
+    // The agent solves it: the landing writes both files over the owner's versions they were merged from.
+    writeFileSync(path.join(ws.path, 'Enemy.cs'), 'class Enemy { int hp; /* mine */ }\n');
+    expect(await t.mgr.land(ws.id, 'unused')).toMatchObject({ ok: true, landed: 2, pending: true });
+    expect(readFileSync(path.join(t.root, 'Main.cs'), 'utf8')).toBe('class Main {\n  int a = 1;\n\n  // between\n\n  int b = 2;\n}\n');
+    expect(readFileSync(path.join(t.root, 'Enemy.cs'), 'utf8')).toBe('class Enemy { int hp; /* mine */ }\n');
     expect(toServer(t.calls)).toEqual([]);
   });
 

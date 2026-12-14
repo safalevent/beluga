@@ -138,8 +138,8 @@ export interface WorkspaceRecord {
   readonly forkedFrom?: string;
   /** Local changes that came along from another workspace as it started (B2-57, carried.ts): never committed or checked in while they are as they came. */
   readonly carried?: Carried;
-  /** Carried files set aside while a Plastic task's merge is solved and checked in (bringParentIn, B2-147): they wait in its carried pack and come back after (layCarriedBack). */
-  readonly carriedAside?: readonly string[];
+  /** Carried files set aside while a Plastic task's merge is solved and checked in (bringParentIn, B2-147), each with its hash in the folder once set aside ('' : none there): they wait in its carried pack and come back after (layCarriedBack), unless the folder's file changed meanwhile. */
+  readonly carriedAside?: Readonly<Record<string, string>>;
   /** Brought in from a Claude Code conversation that ran outside Beluga (its session id, BLG-321). */
   readonly importedSession?: string;
   /** Hashes of env files copied into this worktree at creation, to detect changes later. */

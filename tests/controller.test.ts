@@ -280,7 +280,7 @@ describe('WorkspaceController', () => {
     const ws = (await ctl.newWorktree(projectId(), 'carry'))!;
     const mgr = ctl.manager;
     const find = mgr.find.bind(mgr);
-    vi.spyOn(mgr, 'find').mockImplementation((id) => (id === ws.id ? { ...find(id)!, base: '/main', plasticTask: { rep: 'game@example.com:8087' }, carriedAside: ['Main.cs'] } : find(id)) as ReturnType<typeof find>);
+    vi.spyOn(mgr, 'find').mockImplementation((id) => (id === ws.id ? { ...find(id)!, base: '/main', plasticTask: { rep: 'game@example.com:8087' }, carriedAside: { 'Main.cs': 'abc' } } : find(id)) as ReturnType<typeof find>);
     vi.spyOn(mgr, 'bringParentIn').mockResolvedValue(['a.txt']);
     const order: string[] = [];
     vi.spyOn(mgr, 'layCarriedBack').mockImplementation(async () => (order.push('back'), true));
@@ -295,6 +295,26 @@ describe('WorkspaceController', () => {
     store.dispatch({ ...ev, event: 'done' });
     await waitFor(() => order.length === 2);
     expect(order).toEqual(['back', 'merge']);
+    vi.restoreAllMocks();
+  });
+
+  it('a Plastic land (plastic_land, merge_worktree with handleConflicts) that hits a conflict merges once its agent solved it (B2-147)', async () => {
+    const ws = (await ctl.newWorktree(projectId(), 'land-conflict'))!;
+    const mgr = ctl.manager;
+    const find = mgr.find.bind(mgr);
+    vi.spyOn(mgr, 'find').mockImplementation((id) => (id === ws.id ? { ...find(id)!, base: '/main', plasticTask: { rep: 'game@example.com:8087' } } : find(id)) as ReturnType<typeof find>);
+    vi.spyOn(mgr, 'land').mockResolvedValue({ ok: false, reason: 'conflict', files: ['a.txt'] });
+    vi.spyOn(mgr, 'bringParentIn').mockResolvedValue(['a.txt']);
+    const merge = vi.spyOn(mgr, 'merge').mockResolvedValue({ ok: true });
+    vi.spyOn(mgr, 'markMerged').mockResolvedValue(undefined as never);
+    store.dispatch({ type: 'identity', selfId: 'me', isHost: true });
+    expect(await ctl.land(ws.id)).toMatchObject({ reason: 'conflict', solving: true });
+    await waitFor(() => asked.some((a) => a.channel === `ws:${ws.id}`));
+    expect(merge).not.toHaveBeenCalled();
+    const ev = { type: 'agent_event' as const, owner: 'me', requestId: 'l1', requester: 'me', text: '', ts: 1, channel: `ws:${ws.id}` };
+    store.dispatch({ ...ev, event: 'started' });
+    store.dispatch({ ...ev, event: 'done' });
+    await waitFor(() => merge.mock.calls.length === 1);
     vi.restoreAllMocks();
   });
 

@@ -167,7 +167,7 @@ A task can keep its work on this computer instead: nothing is checked in, no bra
 
 | What Beluga finds | What the chat says to do |
 |---|---|
-| The main folder has other content in a file the task changed (your change, or another task's) | Check it in or undo it in Plastic, then Put in the Main Folder again |
+| The main folder has other content in a file the task changed (your change, or another task's) | Nothing: Beluga solves it once by itself (B2-148). It merges the main folder's version into the task's file as text, its agent solves any lines both changed, and the work goes in when that turn ends. A file that isn't text, or that was added, moved or deleted on one side: check it in or undo it in Plastic, then Put in the Main Folder again |
 | The main folder is on another branch | Switch it to `P` in Plastic, then Put in the Main Folder again |
 | The file changed on `P` between the two folders' changesets, and the main folder is behind | Update the main folder from Plastic, then Put in the Main Folder again |
 | The same, and the task's folder is behind | Update the task's folder in the Plastic client (it merges them), then Put in the Main Folder again |
