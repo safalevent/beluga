@@ -14,6 +14,7 @@ import { AgentCard, ChatRow, ShellCard, SystemRow } from './Items.js';
 import { CompactDivider } from './CompactDivider.js';
 import { isCompactItem } from './context-model.js';
 import { MergedDivider, ShippedDivider } from './ShippedDivider.js';
+import { DeployCard, isDeployedItem } from './DeployCard.js';
 import { TaskRunNotice } from './TaskRunNotice.js';
 import { noticesByRequest, taskRunNoticeOf } from './task-run-model.js';
 import { isMergedItem, isShippedItem, withoutDoubleMerge } from './merged-model.js';
@@ -368,6 +369,8 @@ export function ChatLog({ channel, empty, ahead, starting: startingHere = false 
                   <ShippedDivider item={item} />
                 ) : isMergedItem(item) ? (
                   <MergedDivider item={item} />
+                ) : isDeployedItem(item) ? (
+                  <DeployCard item={item} />
                 ) : isPlanItem(item) ? (
                   <AnsweredPlan item={item} />
                 ) : isAskedItem(item) ? (

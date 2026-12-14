@@ -271,6 +271,11 @@ function rollUpTo(parent: Issue, kids: readonly Issue[]): { readonly to: IssueSt
   return next;
 }
 
+/** How soon a parent's next move after following its sub-tasks replaces that line (see rollUp). */
+const FOLLOW_FOLD_MS = 10 * 60_000;
+/** A line written by a parent following its sub-tasks (it says where it moved from). */
+const isFollowLine = (a: Activity): boolean => a.kind === 'status' && a.by.kind === 'beluga' && a.was !== undefined && a.now !== undefined && /^(its sub-task is|all \d+ sub-tasks are|a sub-task is) /.test(a.text);
+
 const sameActor = (a: Actor, b: Actor): boolean => a.kind === b.kind && (a.kind === 'person' ? a.id === (b as typeof a).id : a.kind === 'claude' ? a.owner === (b as typeof a).owner : true);
 
 /** A change to note in the activity; `was`/`now` let quick changes to one field become one line. */
@@ -1491,9 +1496,22 @@ export class Board {
     if (!step) return;
     // Its own work shipped (a merge made it Done): sub-tasks still open are later work, they don't reopen it.
     if (parent.status === 'done' && step.to !== 'done' && (this.merging || parent.pr?.state === 'MERGED')) return;
-    this.change(parent, { status: step.to, rank: this.lastRank(step.to), needsChecks: undefined, mergedHeld: undefined, ...(step.to === 'done' ? { worktreeGone: undefined } : {}) }, [
-      this.entry({ kind: 'beluga' }, 'status', `${step.why}: ${statusText(STATUS_INFO[parent.status].label, STATUS_INFO[step.to].label)}`),
-    ]);
+    const patch = { status: step.to, rank: this.lastRank(step.to), needsChecks: undefined, mergedHeld: undefined, ...(step.to === 'done' ? { worktreeGone: undefined } : {}) };
+    const now = STATUS_INFO[step.to].label;
+    // Following its sub-tasks back and forth (In Progress, In Review, In Progress…) is one line, not
+    // one per move (BLG-1306: an epic had 137): a move soon after the last one replaces it, and one
+    // back to where it was takes that line away.
+    const last = parent.activity.at(-1);
+    if (last && isFollowLine(last) && this.now() - last.at < FOLLOW_FOLD_MS) {
+      const back = last.was === now;
+      // From where the line started, not the move just undone: "under way", not "open again".
+      const from = ISSUE_STATUSES.find((s) => STATUS_INFO[s].label === last.was);
+      const why = step.why === 'a sub-task is open again' && from && STAGE[from] <= STAGE.in_progress ? 'a sub-task is under way' : step.why;
+      this.change(parent, patch, back ? [] : [this.entry({ kind: 'beluga' }, 'status', `${why}: ${statusText(last.was!, now)}`, undefined, undefined, undefined, { was: last.was!, now })], true, true);
+      return;
+    }
+    const was = STATUS_INFO[parent.status].label;
+    this.change(parent, patch, [this.entry({ kind: 'beluga' }, 'status', `${step.why}: ${statusText(was, now)}`, undefined, undefined, undefined, { was, now })]);
   }
 
   /**

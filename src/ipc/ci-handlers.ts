@@ -1,5 +1,5 @@
 import { type DeployList, investigateDeployPrompt, withUncounted } from '../core/ci/deploy.js';
-import { needCi } from '../core/ci/registry.js';
+import { needAfterDeploy, needCi } from '../core/ci/registry.js';
 import type { Session } from '../core/session.js';
 import type { Args, Method } from './api.js';
 
@@ -47,4 +47,5 @@ export const CI_HANDLERS = {
   'ci.cancel': (s, projectId, id) => needCi(s).cancel(projectId, id),
   'ci.deploy': async (s, projectId, sha, opts) => counted(s, projectId, await needCi(s).deploy(projectId, sha.toLowerCase(), opts?.force ?? false)),
   'ci.investigateDeploy': (s, wsId) => investigateDeploy(s, wsId),
+  'ci.afterDeploy': (s, wsId, then) => needAfterDeploy(s).want(wsId, then ?? undefined),
 } satisfies CiHandlers;

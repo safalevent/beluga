@@ -25,10 +25,13 @@ const REASONS = {
     AUTOPILOT: 'Full Autopilot answers approvals for the person (BLG-981): only the person turns it on.',
     WEB_SESSION: 'A browser session can answer approvals and read secret values, which no agent does (BLG-244).',
     CONSENT: 'Usage statistics are the person\'s consent, given in Beluga itself: an answer no agent gives.',
+    AFTER_DEPLOY: 'Archiving or deleting a worktree once its deploy passes is a person\'s pick, in its branch menu.',
   },
   grant: {
     GRANTS: 'An agent never reads or changes a grant, its own or another agent\'s.',
     CHROME: 'What may use your Chrome, with your logins, is a grant: a person gives it in Beluga itself.',
+    // The Files page's own: this Mac's whole disk and synced folders are the person's, from their screens (BLG-1313).
+    LOCAL_FILES: 'Browsing and changing this Mac’s files, and linking synced folders, are the person’s own, in Beluga’s Files page.',
   },
   secret: {
     SECRET_VALUES: 'It holds or returns a secret value.',
@@ -70,8 +73,8 @@ const REASONS = {
 /** Each refusal's kind, by its words: tests/external-parity.test.ts holds every refused row to one. */
 export const REFUSAL_KIND: ReadonlyMap<string, RefusalKind> = new Map(Object.entries(REASONS).flatMap(([kind, reasons]) => Object.values(reasons).map((reason) => [reason, kind as RefusalKind] as const)));
 
-const { APPROVALS, AUTOPILOT, WEB_SESSION, CONSENT } = REASONS.approval;
-const { GRANTS, CHROME } = REASONS.grant;
+const { APPROVALS, AUTOPILOT, WEB_SESSION, CONSENT, AFTER_DEPLOY } = REASONS.approval;
+const { GRANTS, CHROME, LOCAL_FILES } = REASONS.grant;
 const { SECRET_VALUES, ENV_LIST, TEAM_ENV, FORK_SECRETS, TRACES, TURN, COMPUTER_SECRETS } = REASONS.secret;
 const { PAIRING, SIGN_IN, COMPUTER_PAIRING } = REASONS.sign_in;
 const { INSTALLS, VIEW_SOURCE, COMPUTER_INSTALL } = REASONS.install;
@@ -547,6 +550,7 @@ export const EXTERNAL_ACCESS: Record<Method, ExternalAccess> = {
   'ci.cancel': 'covered',
   'ci.deploy': 'covered',
   'ci.investigateDeploy': 'covered',
+  'ci.afterDeploy': { refused: AFTER_DEPLOY },
   'team.answer': 'gated',
   'team.leave': 'gated',
   'team.remove': 'gated',
@@ -589,6 +593,20 @@ export const EXTERNAL_ACCESS: Record<Method, ExternalAccess> = {
   'files.save': 'covered',
   'files.formatter': 'covered',
   'files.format': 'covered',
+  'files.places': { refused: LOCAL_FILES },
+  'files.listLocal': { refused: LOCAL_FILES },
+  'files.setStartFolder': { refused: LOCAL_FILES },
+  'files.newFolder': { refused: LOCAL_FILES },
+  'files.renameLocal': { refused: LOCAL_FILES },
+  'files.trashLocal': { refused: LOCAL_FILES },
+  'files.copyInto': { refused: LOCAL_FILES },
+  'files.putInto': { refused: LOCAL_FILES },
+  'files.newRemoteFolder': { refused: LOCAL_FILES },
+  'files.removeRemote': { refused: LOCAL_FILES },
+  'sync.link': { refused: LOCAL_FILES },
+  'sync.unlink': { refused: LOCAL_FILES },
+  'sync.pause': { refused: LOCAL_FILES },
+  'sync.now': { refused: LOCAL_FILES },
   'companion.pair.start': { refused: PAIRING },
   'companion.pair.approve': { refused: PAIRING },
   'companion.pair.cancel': { refused: PAIRING },

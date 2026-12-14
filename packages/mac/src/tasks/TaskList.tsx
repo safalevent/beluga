@@ -1,5 +1,5 @@
 import { type CSSProperties, type KeyboardEvent, memo, useEffect, useRef, useState } from 'react';
-import { type Issue, PRIORITY_INFO, STATUS_INFO, type Stage, isEpic, stageName, stageOf } from '@beluga/core/board/model.js';
+import { type Issue, PRIORITY_INFO, STATUS_INFO, type Stage, stageName, stageOf } from '@beluga/core/board/model.js';
 import { Icon } from '../components/Icon.js';
 import { ActionsContext } from '../components/SpecMenu.js';
 import { IconButton, Tip, cx } from '../components/ui.js';
@@ -11,6 +11,7 @@ import { AssigneePicker, PriorityPicker, StatusPicker } from './pickers.js';
 import { ago, taskOrder } from './tasks-model.js';
 import { taskDropProps } from './use-task-drop.js';
 import { revealing, setTasksPrefs, tuckOrder, useSelfId, useSolo, useTaskActions, useTasksPrefs, useTucking } from './use-tasks.js';
+import { hasKids } from './board-index.js';
 import t from './tasks.module.css';
 import { WaitingMark, WorkingMark } from '../team/Team.js';
 
@@ -85,7 +86,7 @@ const Row = memo(function Row({ issue, pop, out, cursor, onCursor }: { issue: Is
   const { api, act, open } = useTaskActions();
   const menu = useIssueMenu();
   const stop = (e: { stopPropagation: () => void }): void => e.stopPropagation();
-  const epic = useApp((s) => isEpic(s.board, issue));
+  const epic = useApp((s) => hasKids(s.board, issue));
   const stage = useApp((s) => stageName(s.board, issue));
   return (
     <ActionsContext items={() => menu(issue)}>

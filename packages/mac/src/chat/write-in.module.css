@@ -1,0 +1,68 @@
+/* A message a button sent for you, written in (see write-in.ts). Only opacity, a blur and a
+   clip move: the row has its full size from the first frame. */
+
+/* The bubble waits unseen the two frames until the list has placed it, then fades in while
+   its shape grows with the words (a clip set from write-in.ts: its room never changes). */
+.writing [data-bubble] {
+  position: relative;
+  opacity: 0;
+}
+.writing.go [data-bubble] {
+  opacity: 1;
+  animation: appear 120ms ease-out both;
+}
+
+/* The real words wait unseen under the copy that writes them. */
+.writing [data-bubble] > :not(.copy) {
+  visibility: hidden;
+}
+
+/* The copy: the bubble's words in the same place, without its background. */
+.copy {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  background: none;
+  pointer-events: none;
+}
+
+/* Its words, drawn (not text the page has twice). Inline, so they wrap as the real ones do. */
+.word::before,
+.space::before {
+  content: attr(data-text);
+}
+.word {
+  opacity: 0;
+}
+/* Once the row is in place (two frames in), the words on screen write in; the rest just show. */
+.go .word {
+  opacity: 1;
+  animation: ink var(--word-ms, 220ms) cubic-bezier(0.25, 0.6, 0.3, 1) var(--delay, 0ms) both;
+}
+/* Very many words on screen: no blur (cheaper, and too quick to see). */
+.go.plain .word {
+  animation-name: fade;
+}
+.go .word.still {
+  animation: none;
+}
+
+@keyframes appear {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes fade {
+  from {
+    opacity: 0;
+  }
+}
+
+/* Each word comes out of a soft blur, as ink settling. */
+@keyframes ink {
+  from {
+    opacity: 0;
+    filter: blur(3px);
+  }
+}

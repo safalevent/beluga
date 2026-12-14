@@ -79,6 +79,16 @@ export function threadFamilyView(state: ThreadFamilySource, ws: Workspace, agent
   };
 }
 
+/**
+ * The info bar's list of a chat's sub-agents with threads off: no threads, no parent, only its
+ * sub-agents (done ones too: the sidebar drops them once they finish). Undefined: it has none.
+ */
+export function subAgentsView(state: Pick<ThreadFamilySource, 'self'>, ws: Pick<Workspace, 'agent'>, agents: readonly SubAgent[]): ThreadFamilyView | undefined {
+  if (!agents.length) return undefined;
+  const rows = orderRows(agents.map((sub) => agentFamilyRow(state, ws, sub)));
+  return { rows, running: rows.filter((r) => isThreadWorking(r.state)).length, stoppable: [] };
+}
+
 /** A child chat's line at its top: the chat that started it. Undefined: it is no thread, or threads are off. */
 export function startedBy(state: ThreadFamilySource, channel: string): ThreadFamilyParent | undefined {
   if (!state.prefs.agentThreads || !channel.startsWith(WS)) return undefined;
@@ -107,6 +117,27 @@ export function threadStarts(state: Pick<ThreadFamilySource, 'prefs' | 'self' | 
       return { id: w.id, title: w.name, ts: w.thread!.startedAt, mark: agentMark(harness), agent: agentName(harness), ...(w.archived ? { archived: true as const } : {}) };
     })
     .sort((a, b) => a.ts - b.ts);
+}
+
+/**
+ * The threads a chat still waits on while its own agent is idle: its child threads that are not
+ * settled, in the Threads panel's order. Empty while the chat's agent works (its Working line says
+ * enough), when threads are off, or when the chat is archived.
+ */
+export function threadsAwaited(state: ThreadFamilySource, wsId: string): ThreadFamilyRow[] {
+  if (!state.prefs.agentThreads) return [];
+  const channel = `${WS}${wsId}`;
+  if (activityOf(state.log, channel).running) return [];
+  const live = state.projects.flatMap((p) => p.workspaces).filter((w) => !w.archived);
+  if (!live.some((w) => w.id === wsId)) return [];
+  const rows = live.filter((w) => w.thread?.parent === channel).map((w) => threadFamilyRow(state, w));
+  return orderRows(rows.filter((r) => isThreadWorking(r.state)));
+}
+
+/** The strip's words: "Waiting on 2 threads", and "1 needs you" when one asks. */
+export function awaitedWords(rows: readonly ThreadFamilyRow[]): { lead: string; needs: number } {
+  const n = rows.length;
+  return { lead: `Waiting on ${n === 1 ? 'a thread' : `${n} threads`}`, needs: rows.filter((r) => r.state === 'needs_you').length };
 }
 
 /** Needs you, then working, then finished: each in creation order, so a settled row stays where it is among its batch. */

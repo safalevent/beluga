@@ -1,0 +1,93 @@
+/*
+ * How the deploy after a worktree's merge ended (DeployCard.tsx): a solid card in the message column
+ * with a tinted header that says how it went. No coloured left border, no glow.
+ */
+
+.wrap {
+  max-width: var(--chat-max);
+  margin: 10px auto;
+  padding: 0 24px 0 68px;
+}
+
+.card {
+  border: 0.5px solid var(--hairline-strong);
+  border-radius: var(--radius-l);
+  background: var(--bg-raised);
+  overflow: hidden;
+}
+
+.head {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 7px 12px;
+  font-size: 0.88rem;
+}
+.tone_ok .head {
+  color: var(--ok);
+  background: color-mix(in srgb, var(--ok) 10%, transparent);
+}
+.tone_error .head {
+  color: var(--error);
+  background: color-mix(in srgb, var(--error) 10%, transparent);
+}
+.tone_warn .head {
+  color: var(--warn);
+  background: color-mix(in srgb, var(--warn) 11%, transparent);
+}
+
+.title {
+  font-weight: 600;
+}
+.after {
+  color: var(--text-3);
+}
+.prLink {
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  color: inherit;
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, currentColor 35%, transparent);
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+.prLink:hover {
+  color: var(--text-2);
+  text-decoration-color: currentColor;
+}
+
+.body {
+  padding: 9px 12px 11px;
+}
+.failed {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  margin: 0 0 7px;
+  padding: 0;
+  list-style: none;
+  font-size: 0.88rem;
+  color: var(--text);
+}
+.failed li {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.failed li > :first-child {
+  color: var(--error);
+  flex: none;
+}
+.words {
+  margin: 0;
+  color: var(--text-2);
+  font-size: 0.88rem;
+  line-height: 1.4;
+}
+.actions {
+  display: flex;
+  gap: 6px;
+  margin-top: 10px;
+}

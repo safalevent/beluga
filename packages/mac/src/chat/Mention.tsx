@@ -2,6 +2,7 @@ import { useMemo } from 'react';
 import { chatsToMention } from '@beluga/core/chat-links/resolve.js';
 import { parseChatRef } from '@beluga/shared/chat-ref.js';
 import { workspaceMentions } from '@beluga/core/mentions.js';
+import { roomAgentTags } from '@beluga/shared/agent-tags.js';
 import { shareNameOf } from '@beluga/shared/share-names.js';
 import { isOpen } from '@beluga/core/board/model.js';
 import type { TaskMention } from '@beluga/shared/task-refs.js';
@@ -42,7 +43,8 @@ export function useTaskMentions(here?: string): readonly TaskMention[] {
 /**
  * What mentions can name in this conversation (its worktree's files, when it has one). `tasks`:
  * "@BLG-24" names a task on your board (only for your own words: someone else's key may be theirs).
- * `project`: the one you're in, so the list can keep the others' tasks apart.
+ * `project`: the one you're in, so the list can keep the others' tasks apart. In the group chat,
+ * each agent's own tag ("@codex", "@bob:codex") names it too.
  */
 export function useMentionWorld(channel: string | undefined, { tasks: withTasks = false, project }: { tasks?: boolean; project?: string | undefined } = {}): MentionWorld {
   const friends = useApp((st) => st.network.friends);
@@ -52,7 +54,9 @@ export function useMentionWorld(channel: string | undefined, { tasks: withTasks 
   const projects = useApp((st) => st.projects);
   const selfId = useApp((st) => st.selfId);
   const dirCache = useApp((st) => st.dirCache);
+  const runtimes = useApp((st) => st.runtimes);
   const ws = worktreeOf(channel);
+  const room = channel === 'room';
   return useMemo(() => {
     const share = ws ? shareNameOf(ws) : undefined;
     return {
@@ -62,8 +66,9 @@ export function useMentionWorld(channel: string | undefined, { tasks: withTasks 
       workspaces: workspaceMentions(projects),
       ...(share ? { entries: (dir: string) => dirCache[`${selfId}:${share}/${dir}`] } : {}),
       ...(tasks ? { tasks } : {}),
+      ...(room ? { agents: roomAgentTags(peers, selfId, runtimes).map((a) => ({ tag: a.tag, mark: a.mark })) } : {}),
     };
-  }, [friends, peers, projects, selfId, dirCache, ws, tasks]);
+  }, [friends, peers, projects, selfId, dirCache, ws, tasks, room, runtimes]);
 }
 
 /**
@@ -97,7 +102,7 @@ function Pill({ mention }: { mention: MentionRef }) {
   const clickable = mention.kind !== 'claude';
   return (
     <button type="button" className={s.pill} data-kind={mention.kind} disabled={!clickable} title={`${WHAT[mention.kind]}: ${mention.label}`} aria-label={`${WHAT[mention.kind]} ${mention.label}`} onClick={open}>
-      <Icon name={ICON[mention.kind]} size={11} />
+      <Icon name={mention.mark ?? ICON[mention.kind]} size={11} />
       <span>{mention.label}</span>
     </button>
   );

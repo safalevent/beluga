@@ -131,6 +131,9 @@ describe('Your Mac’s folder', () => {
     vi.stubEnv('BELUGA_HOME', '/Users/k/.beluga');
     expect(isSecretPath('/Users/k/.beluga/assistant/work/.beluga/scratch/screens/screen.png')).toBe(false);
     expect(isSecretPath('/Users/k/.beluga/assistant/work/report.md')).toBe(false);
+    // Each chat's own work folder too; its session and history beside it stay secret.
+    expect(isSecretPath('/Users/k/.beluga/assistant/chat-work/ab12cd34ef/.beluga/scratch/report.md')).toBe(false);
+    expect(isSecretPath('/Users/k/.beluga/assistant/chats/ab12cd34ef/state.json')).toBe(true);
     expect(isSecretPath('/Users/k/.beluga/assistant/state.json')).toBe(true);
     expect(isSecretPath('/Users/k/.beluga/assistant/history.json')).toBe(true);
     expect(isSecretPath('/Users/k/.beluga/settings.json')).toBe(true);
@@ -202,7 +205,8 @@ describe('a run in Your Mac', () => {
     const { h, runs } = host(a, store);
     await h.onAgentRequest(ME, { kind: 'agent_request', requestId: 'r1', prompt: 'screenshot please', viaAgent: false, channel: ASSISTANT_CHANNEL, urgent: false, plan: false });
     await waitFor(() => runs.length === 1);
-    expect(runs[0]!.place?.cwd).toBe(a.workDir);
+    expect(runs[0]!.place?.cwd).toBe(a.dirOf('main'));
+    expect(runs[0]!.place?.cwd).not.toBe(a.workDir);
     expect(runs[0]!.place?.askOnly).toBeUndefined();
     expect(runs[0]!.macTools?.screenshot).toBeTypeOf('function');
     expect(runs[0]!.macBrief).toMatch(/Your Mac/);

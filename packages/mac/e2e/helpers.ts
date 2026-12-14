@@ -114,3 +114,11 @@ export const termText = async (scope: Scope): Promise<string> => (await termsIn(
 
 /** The font size the terminal in `scope` draws with. */
 export const termFontSize = async (scope: Scope): Promise<number> => (await termsIn(scope))[0]?.fontSize ?? 0;
+
+/** Press and hold a one-way main button (lib/hold-confirm.ts's HOLD_MS, with room to spare). */
+export async function holdToRun(page: Page, button: Locator): Promise<void> {
+  await button.hover();
+  await page.mouse.down();
+  await page.waitForTimeout(900);
+  await page.mouse.up();
+}

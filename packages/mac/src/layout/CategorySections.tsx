@@ -64,7 +64,7 @@ export function CategorySections() {
         const open = shown.filter((x) => x.e.channel === list.here);
         const limited = c === 'settled' ? visibleRows(shown.map((x) => ({ ...x, channel: x.e.channel })), settledShown, list.here) : shown;
         return (
-          <div key={c} role="region" aria-label={CATEGORY_TITLES[c]} className={m.section}>
+          <div key={c} role="region" aria-label={CATEGORY_TITLES[c]} className={cx(m.section, s.compactList)}>
             <Section id={c === 'active' ? 'inbox' : c} title={CATEGORY_TITLES[c]} count={count} keep={[before?.keep ? before.row : null, ...open.map(row), after?.keep ? after.row : null]} action={inbox ? <><ChatsMenu /><IconButton size="small" icon="plus" label="New chat (not tied to a project)" onClick={newChat} /></> : undefined}>
               {before?.row}
               {limited.map(row)}

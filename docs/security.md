@@ -30,6 +30,25 @@ Inviting someone exposes your agent, with your permissions, to other people. Bel
 - **Your friends don't see each other through you.** Making a friend never puts them in a channel with your other friends (the old main channel that did is closed when it was never used). Friends of your friends can find you by name in Add a Friend only through a friend you share, only your name, only while both of you allow it (Settings › Friends › **Friends of friends can find you** and **Help friends find your friends**), for at least two letters typed and at most 8 people per friend: never anyone's whole list. A request passed on that way pairs your Macs only if you accept, and the pairing checks the sender's keys. External agents can't search or pass requests on.
 - **Be aware:** a friend's message can try to talk your agent into things (prompt injection). Keep approvals on for people you don't fully trust.
 
+## Synced folders (BLG-1313)
+
+A folder you share can be a synced folder: the people it is shared with may add, change and
+remove its files, and link it to a folder on their own Mac (`src/core/sync/`).
+
+- Writing needs both: the folder is shared with that person (`canAccess`) and shared to sync
+  (`canSync`). A read-only share refuses every `fs_put` and `fs_op`.
+- Every path a friend names is resolved inside the folder (`resolveInShare`): no `..`, no
+  absolute paths, no link out of it. Secret names (`.env`, keys, `.ssh`) and Finder's own files
+  are refused, and never listed in `fs_tree`.
+- A file arrives in pieces, each with its SHA-256, into a `.beluga-part-*` file; only the last
+  piece moves it into place. Removed files and folders go to the Trash, never deleted.
+- On the friend's side, a listing from the owner is checked the same way (`safeRel`) before any
+  file is written, and no write goes through a link that leads out of the linked folder.
+- Linking refuses the whole disk, your home folder, Beluga's own files, and a folder another link
+  or one of your synced folders already has.
+- `fs_tree`, `fs_put` and `fs_op` are replay-guarded like `fs_fetch`. External agents can't call
+  the Files page's methods (`files.listLocal`, `sync.*`); they are your own screens' only.
+
 ## Codex runs
 
 Claude Code asks Beluga before every step it takes, so the rules above are checked one step at a time. Codex runs its own commands and edits without asking first, so on Codex the same rules are kept by **Codex's own sandbox** instead: a permissions profile Beluga sets for each run, enforced by the operating system.

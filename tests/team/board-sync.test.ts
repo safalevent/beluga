@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { BRAKE_HOLD_MS, TeamBoardSync } from '../../src/core/team/board-sync.js';
 import type { Issue } from '../../src/core/board/model.js';
-import { LOCAL_ACTS, canon, merge, newer } from '../../src/core/team/crdt.js';
+import { canon, merge, newer } from '../../src/core/team/crdt.js';
+import { shared as travels } from '../../src/core/team/history.js';
 import { type Crowd, befriend, crowd, settle } from '../mesh/helpers.js';
 import { type PartsFor, type TeamMac, personOf, teamMac } from './helpers.js';
 
@@ -147,6 +148,46 @@ describe('a team board over the network', () => {
       const bodies = issue(m, t.id)!.activity.map((a) => a.body).filter(Boolean);
       expect(bodies).toEqual(expect.arrayContaining(['ata offline note', 'kay offline note']));
     }
+  }, 90_000);
+
+  it('back after a restart, only the tasks that changed are sent, not the whole board; an older Mac gets the whole copy once (BLG-1305)', async () => {
+    net = await crowd();
+    const ata = await teamMac(net, 'ata', [{ id: 'pa', name: 'api', repo: 'acme/api' }], withSync);
+    const kay = await teamMac(net, 'kay', [{ id: 'pk', name: 'api', repo: 'acme/api' }], withSync);
+    macs.push(ata, kay);
+    const ids = Array.from({ length: 30 }, (_, n) => ata.board.create({ projectId: 'pa', title: `Task ${n}` }, personOf(ata)).id);
+    await befriend(ata.person, kay.person);
+    await teamUp(ata, 'pa', kay, 'pk');
+    await settle(() => ids.every((id) => issue(kay, id)));
+    await new Promise((r) => setTimeout(r, 500));
+
+    // Every task each Mac sends from here.
+    const sent: string[] = [];
+    for (const m of [ata, kay]) {
+      const send = m.team.send.bind(m.team);
+      m.team.send = (to, msg, key) => {
+        if (msg.k === 'ops') sent.push(...msg.tasks.map((t) => t.id));
+        return send(to, msg, key);
+      };
+    }
+    await kay.stop();
+    await settle(() => ata.person.friend(kay.id)?.online === false);
+    ata.board.update(ids[3]!, { title: 'Changed while kay was away' }, personOf(ata));
+    await kay.start();
+    await settle(() => issue(kay, ids[3]!)?.title === 'Changed while kay was away');
+    await new Promise((r) => setTimeout(r, 1500));
+    expect(new Set(sent)).toEqual(new Set([ids[3]]));
+
+    // A teammate on an older Beluga (its digest says nothing of versions) gets the whole copy, and
+    // not again while that one may still be on its way.
+    sent.length = 0;
+    const link = kay.team.allLinks().find((l) => l.peerId === ata.id)!;
+    const older = { k: 'digest' as const, link: link.id, hash: '0'.repeat(64) };
+    kay.team.courier.send(ata.id, older, { reliable: false });
+    await settle(() => sent.length >= ids.length);
+    kay.team.courier.send(ata.id, older, { reliable: false });
+    await new Promise((r) => setTimeout(r, 1000));
+    expect(sent).toHaveLength(ids.length);
   }, 90_000);
 
   it('a task has the same number on every Mac: clashes settle once, a private task makes way, and old keys still open it (BLG-1059)', async () => {
@@ -379,10 +420,10 @@ async function sendsWhileQuiet(all: readonly TeamMac[]): Promise<number> {
   return sent;
 }
 
-/** Two Macs' copies of a task agree on what the team shares (keys and local lines are each Mac's own). */
+/** Two Macs' copies of a task agree on what the team shares (keys, local lines and the ones each Mac writes for itself are its own). */
 function same(x: Issue | undefined, y: Issue | undefined): boolean {
   if (!x || !y) return false;
-  const shared = (i: Issue) => ({ title: i.title, status: i.status, priority: i.priority, parent: i.parent ?? null, brief: i.brief, lines: i.activity.filter((a) => !LOCAL_ACTS.has(a.kind)).map((a) => a.id).sort() });
+  const shared = (i: Issue) => ({ title: i.title, status: i.status, priority: i.priority, parent: i.parent ?? null, brief: i.brief, lines: i.activity.filter(travels).map((a) => a.id).sort() });
   return canon(shared(x)) === canon(shared(y));
 }
 

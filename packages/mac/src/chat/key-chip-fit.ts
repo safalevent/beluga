@@ -5,7 +5,7 @@
 import { type RefObject, useLayoutEffect } from 'react';
 
 /** The chips drawn over their words' room: a key's, and a schedule's time (its clock in front). */
-const CHIPS = '[data-key-chip], [data-time-chip]';
+const CHIPS = '[data-key-chip], [data-time-chip], [data-mention-chip]';
 /** Room left between the chip and the next word. */
 const GAP_PX = 2;
 /** Never smaller than this (of the chip's own size): past it a hair of overlap reads better than tiny text. */

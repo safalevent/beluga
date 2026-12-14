@@ -30,6 +30,7 @@ import { BeforeRuns } from './before-run.js';
 import { Compactor } from './compactor.js';
 import { BtwDesk } from './btw.js';
 import { SCRATCH_DIR, ensureScratch } from '../workspaces/scratch.js';
+import { fixImagePaths } from './answer-images.js';
 import { withSentFiles } from './sent-files.js';
 import { pastesNamedIn } from './attachments.js';
 import { sentFolder } from '../shared/scratch-dir.js';
@@ -156,10 +157,13 @@ export interface AgentHostDeps {
   readonly threadChoice?: (way: 'thread' | 'move') => void;
   /** MCP Apps (Settings › Experimental): what apps in this conversation told the model since its last turn, taken by this one. */
   readonly appContext?: (channel: string) => ReadonlyArray<{ readonly app: string; readonly text: string }>;
-  /** "Your Mac" (core/assistant), your own runs in its conversation: where it runs, its tools, what Claude is told. */
-  readonly assistant?: (channel: string, from: string) => { readonly place: AgentPlace; readonly tools: MacTools; readonly brief: string; readonly ask?: true } | undefined;
+  /**
+   * "Your Mac" (core/assistant), your own runs in its conversation: where it runs, its tools, what Claude is told.
+   * `threadsBrief`: what Claude is told in a run with the thread tools (project work goes to a thread), when it differs.
+   */
+  readonly assistant?: (channel: string, from: string) => { readonly place: AgentPlace; readonly tools: MacTools; readonly brief: string; readonly threadsBrief?: string; readonly ask?: true } | undefined;
   /** A chat with no project, with `yourMacInChats` on: Your Mac's tools and brief, in its own place (core/assistant). */
-  readonly plainChatMac?: (channel: string, from: string) => { readonly tools: MacTools; readonly brief: string } | undefined;
+  readonly plainChatMac?: (channel: string, from: string) => { readonly tools: MacTools; readonly brief: string; readonly threadsBrief?: string } | undefined;
   /** Your own agent asked in a friend's worktree (your "@claude" there): where it runs here, and what it's told about theirs. */
   readonly guestRun?: (channel: string, from: string) => { readonly place: AgentPlace; readonly brief: string } | undefined;
   /** Open a web page on your screen: an MCP sign-in your own run starts (core/mcp-sign-in.ts). */
@@ -281,6 +285,11 @@ interface Lane {
   chain?: RunChain;
   /** The request the open run answers now: its own, or a later message's with a turn of its own in it. */
   turn?: { id: string };
+  /**
+   * Later messages with a turn of their own in the open run, started and not answered yet: how
+   * each card ends. When the run ends first (Stop, a crash), they end with it (see runAgent).
+   */
+  openTurns?: Map<string, (reason: string) => void>;
   /** The slot wait its first message's card shows now ("requestId running/limit"), so it's said once (see pump). */
   slotNoted?: string;
   /** Where what you send the current run goes (see withSentFiles): your own run with a scratch folder only. */
@@ -316,6 +325,8 @@ export const TERMINAL_DRIVING = 'The terminal is driving this conversation: type
 const STOPPED_FOR_YOU = 'Your agent didn’t stop when asked, so its run was stopped for your message';
 /** Said when an agent that can't read a message mid-turn (OpenCode) had its turn stopped to read yours. */
 const STOPPED_TO_READ = 'Stopped to read your message';
+/** A later message's turn still open when its run ended with an answer: it gets no answer of its own. */
+export const RUN_ENDED_FIRST = 'The agent’s run ended before it answered this message';
 
 
 /**
@@ -399,6 +410,8 @@ export class AgentHost {
   private readonly seenRequests: string[] = [];
   /** Requests your app made from another computer, driving this one (BLG-803): their runs are told so. */
   private readonly remoteRequests = new Set<string>();
+  /** Each run's working folder, by request: a picture its answer names by a wrong path is looked for there (BLG-1299). */
+  private readonly runFolders = new Map<string, string>();
   /** Requests already given to Claude under their own id (a retry gets a fresh one: ids are unique in its transcript). */
   private readonly promptIds = new Set<string>();
   /** Tool approvals waiting → the conversation whose run asked for them. */
@@ -1070,6 +1083,10 @@ export class AgentHost {
     const asked = `${requester}:${requestId}`;
     const via = this.requestVia.get(asked) ?? this.viaOf(requester);
     if (final) this.requestVia.delete(asked);
+    // A picture named by a slightly wrong path (a folder mistyped): pointed at the file in its run's folder.
+    const folder = this.runFolders.get(requestId);
+    if (final) this.runFolders.delete(requestId);
+    if (event === 'done' && folder) text = fixImagePaths(text, [folder, path.join(folder, SCRATCH_DIR)]).text;
     // Pictures it shows by their path here: the others reading it get a copy they can fetch.
     if (event === 'done' && this.deps.shareImages) text = this.deps.shareImages(text, channel, requester);
     const agent = named?.agent ?? this.deps.agentRef?.(channel) ?? CLAUDE_AGENT;
@@ -1340,7 +1357,11 @@ export class AgentHost {
     // message goes into the turn it's on, read at its next step, like a steer (urgent: see rush).
     const steer = lane.steer;
     if (steer?.status && !steer.status().between) return !body.urgent && this.steerIn(lane, { from, body }, steer);
-    const emit =(event: BodyOf<'agent_event'>['event'], text = ''): void => this.emitAgent(body.requestId, from, event, text, body.channel);
+    const emit =(event: BodyOf<'agent_event'>['event'], text = ''): void => {
+      if (event === 'done' || event === 'error') openTurns?.delete(body.requestId);
+      this.emitAgent(body.requestId, from, event, text, body.channel);
+    };
+    const openTurns = lane.openTurns;
     const sent = lane.followUps({
       prompt: this.promptOf(body, from, lane.sent, lane.pastes),
       ...this.promptIdOf(body),
@@ -1366,6 +1387,7 @@ export class AgentHost {
         Object.assign(lane.chain, body.origin ? { ...next, hop: Math.max(lane.chain.hop, next.hop) } : next);
       }
       if (lane.turn) lane.turn.id = body.requestId;
+      openTurns?.set(body.requestId, (reason) => emit('error', reason));
       emit('started');
     }
     return sent;
@@ -1381,7 +1403,11 @@ export class AgentHost {
     const { from, body } = item;
     const emit = (event: BodyOf<'agent_event'>['event'], text = ''): void => this.emitAgent(body.requestId, from, event, text, body.channel);
     let read = false;
-    const settled = (): void => void lane.steered?.delete(body.requestId);
+    const openTurns = lane.openTurns;
+    const settled = (): void => {
+      lane.steered?.delete(body.requestId);
+      openTurns?.delete(body.requestId);
+    };
     return {
       prompt: this.promptOf(body, from, lane.sent, lane.pastes),
       ...this.promptIdOf(body),
@@ -1399,6 +1425,10 @@ export class AgentHost {
         read = true;
         settled();
         if (lane.turn) lane.turn.id = body.requestId;
+        openTurns?.set(body.requestId, (reason) => {
+          settled();
+          emit('error', reason);
+        });
         emit('started');
       },
       // Read: the message's card says so (it was "sent, not read yet" till now: see steerIn).
@@ -1672,6 +1702,10 @@ export class AgentHost {
     lane.chain = chain;
     const turn = { id: body.requestId };
     lane.turn = turn;
+    const openTurns = new Map<string, (reason: string) => void>();
+    lane.openTurns = openTurns;
+    /** Why the run ended, when it didn't answer: a later message's turn still open in it ends the same way. */
+    let endedWith: string | undefined;
     const external = this.agentOf(from, body);
     lane.runAgent = external;
     const requesterName = this.requesterOf(from, body);
@@ -1719,6 +1753,7 @@ export class AgentHost {
     /** What this run kept running on purpose (see keepsRunning), noted in the conversation when it ends. */
     const kept = new Set<string>();
     this.currentChannel = body.channel;
+    if (place) this.runFolders.set(body.requestId, place.cwd);
     this.emitAgent(body.requestId, from, 'started', '', body.channel);
     try {
       // A workspace (not a main folder, where nothing may change) gets its scratch folder.
@@ -1817,7 +1852,8 @@ export class AgentHost {
         ...(plans?.tools ? { planTools: plans.tools } : {}),
         ...(plans?.brief ? { planBrief: plans.brief } : {}),
         ...(threads ? { threadTools: threads } : {}),
-        ...(mac ? { macTools: mac.tools, macBrief: mac.brief } : macHere ? { macTools: macHere.tools, macBrief: macHere.brief } : {}),
+        // With threads, the Mac brief sends project work to a thread of this chat, not to a worktree of its own.
+        ...(mac ? { macTools: mac.tools, macBrief: (threads && mac.threadsBrief) || mac.brief } : macHere ? { macTools: macHere.tools, macBrief: (threads && macHere.threadsBrief) || macHere.brief } : {}),
         ...(guest ? { sharedBrief: guest.brief } : {}),
         ...(phone ? { phoneTools: phone.tools, phoneBrief: phone.brief } : {}),
         ...(callNotes ? { callNotesTools: callNotes } : {}),
@@ -1911,9 +1947,15 @@ export class AgentHost {
       const failure = decodeFailure(reason);
       if (failure && failure.kind !== 'stopped' && lane.waiting.some((w) => !w.compact)) lane.held = true;
       this.emitAgent(body.requestId, from, 'error', reason, body.channel);
+      endedWith = reason;
     } finally {
       ended = true;
       this.remoteRequests.delete(body.requestId);
+      // A later message's turn the run started and never answered (Stop during it, a crash): its card ends with the run, not "working" for ever.
+      const left = [...openTurns.values()];
+      openTurns.clear();
+      for (const end of left) end(endedWith ?? RUN_ENDED_FIRST);
+      if (lane.openTurns === openTurns) lane.openTurns = undefined;
       if (lane.current === controller) {
         lane.current = undefined;
         lane.runAgent = undefined;

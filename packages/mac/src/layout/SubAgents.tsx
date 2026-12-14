@@ -1,4 +1,4 @@
-import { useCallback, useMemo } from 'react';
+import { type CSSProperties, useCallback, useMemo } from 'react';
 import type { AgentOrigin, CcSession } from '@beluga/core/claude-code/model.js';
 import type { Project, Workspace } from '@beluga/workspaces/types.js';
 import type { SocketClient } from '@beluga/ipc/socket-client.js';
@@ -22,9 +22,9 @@ import s from './subagents.module.css';
 
 /**
  * Sub-agents in the sidebar: Claude's helpers, not your work. They sit under the conversation
- * that started them (a small robot, quieter than a worktree), in the order they started (newest
- * last: a row never moves when its agent finishes); the newest few show, earlier ones behind
- * "N earlier", and they fold away under the worktree's own row, by the arrow in its gutter (like
+ * that started them (a small robot, quieter than a worktree) only while they run, in the order
+ * they started; a done one leaves the sidebar (unless it is the one you have open) and stays in
+ * the info bar's panel of its chat. The newest few show, earlier ones behind "N earlier", and they fold away under the worktree's own row, by the arrow in its gutter (like
  * a folder in Finder; remembered per worktree): project → plans → worktrees → sub-agents. Their own worktrees aren't listed as worktrees: they open as the
  * agent. A sub-agent shows only under what started it, and only while Beluga follows it: old
  * agent worktrees with nothing to tie them to aren't listed (the Worktrees page has them). A
@@ -53,6 +53,20 @@ function useSelectedAgent(): { ws?: string; agent?: string } {
   if (view.kind === 'workspace') return { ws: view.id };
   if (view.kind === 'claude_code' && view.agent) return { agent: view.agent };
   return {};
+}
+
+/** Whether a sub-agent earns a sidebar row: it runs, or it is the one you have open. */
+function useSidebarAgent(): (sub: SubAgent) => boolean {
+  const selected = useSelectedAgent();
+  const projects = useApp((st) => st.projects);
+  return useCallback(
+    (sub: SubAgent) => {
+      if (sub.agent.status === 'running' || selected.agent === sub.agent.id) return true;
+      const path = sub.agent.worktree?.path;
+      return Boolean(path && selected.ws && projects.some((p) => p.workspaces.some((w) => w.id === selected.ws && w.path === path)));
+    },
+    [selected.agent, selected.ws, projects],
+  );
 }
 
 function AgentMark({ status }: { status: SubAgent['agent']['status'] }) {
@@ -146,7 +160,10 @@ export function WorkspaceWithAgents({ ws, indent, tall }: { ws: Workspace; inden
   return <WorkspaceWithSubAgents ws={ws} indent={indent} tall={tall} list={list} folded={folded} toggle={toggle} />;
 }
 
-function WorkspaceWithSubAgents({ ws, indent, tall, list, folded, toggle }: { ws: Workspace; indent: number; tall: boolean | undefined; list: SubAgent[]; folded: boolean; toggle: () => void }) {
+function WorkspaceWithSubAgents({ ws, indent, tall, list: all, folded, toggle }: { ws: Workspace; indent: number; tall: boolean | undefined; list: SubAgent[]; folded: boolean; toggle: () => void }) {
+  // Done ones leave the sidebar: the info bar's panel of this chat has them.
+  const inSidebar = useSidebarAgent();
+  const list = useMemo(() => all.filter(inSidebar), [all, inSidebar]);
   const count = list.length;
   const running = list.filter((a) => a.agent.status === 'running').length;
   const fold = useMemo<WorkspaceFold | undefined>(() => (count ? { open: !folded, count, running, summary: subAgentsSummary(list), toggle } : undefined), [count, folded, running, list, toggle]);
@@ -162,29 +179,38 @@ function WorkspaceWithFamily({ ws, indent, tall, rows, list, folded, toggle }: {
   const { client } = useBeluga();
   const actions = useActions();
   const selected = useSelectedAgent();
-  const capped = panelRows(rows, FINISHED_IN_SIDEBAR, false).shown;
+  const inSidebar = useSidebarAgent();
+  const isOn = (r: ThreadFamilyRow): boolean => (r.kind === 'agent' ? selected.agent === r.id : selected.ws === r.id);
+  // A done sub-agent leaves the sidebar (the info bar's Threads panel has it); a thread stays a while.
+  const agentKept = (r: ThreadFamilyRow): boolean => isThreadWorking(r.state) || list.some((a) => a.agent.id === r.id && inSidebar(a));
+  const kept = rows.filter((r) => (r.kind === 'thread' ? true : agentKept(r)));
+  const capped = panelRows(kept, FINISHED_IN_SIDEBAR, false).shown;
   // The thread you're in always has its row, also when it finished a while ago.
-  const shown = capped.concat(rows.filter((r) => !capped.includes(r) && (r.kind === 'agent' ? selected.agent === r.id : selected.ws === r.id)));
-  const running = rows.filter((r) => isThreadWorking(r.state)).length;
-  const threads = rows.filter((r) => r.kind === 'thread').length;
-  const summary = [threads ? `${threads} thread${threads === 1 ? '' : 's'}` : '', rows.length - threads ? `${rows.length - threads} sub-agent${rows.length - threads === 1 ? '' : 's'}` : '', running ? `${running} working` : ''].filter(Boolean).join(' · ');
-  const fold: WorkspaceFold = { open: !folded, count: rows.length, running, summary, toggle, shows: shown.filter((r) => r.kind === 'thread').map((r) => r.id) };
+  const shown = capped.concat(kept.filter((r) => !capped.includes(r) && isOn(r)));
+  const running = kept.filter((r) => isThreadWorking(r.state)).length;
+  const threads = kept.filter((r) => r.kind === 'thread').length;
+  const summary = [threads ? `${threads} thread${threads === 1 ? '' : 's'}` : '', kept.length - threads ? `${kept.length - threads} sub-agent${kept.length - threads === 1 ? '' : 's'}` : '', running ? `${running} working` : ''].filter(Boolean).join(' · ');
+  if (!kept.length) return <WorkspaceRow ws={ws} indent={indent} tall={tall} />;
+  const fold: WorkspaceFold = { open: !folded, count: kept.length, running, summary, toggle, shows: shown.filter((r) => r.kind === 'thread').map((r) => r.id) };
   const open = (row: ThreadFamilyRow): void => {
     const sub = row.kind === 'agent' ? list.find((a) => a.agent.id === row.id) : undefined;
     if (sub) openSubAgent(client, actions, sub);
     else actions.run({ type: 'open_ws', id: row.id });
   };
+  // You're in one of its threads: the chat and its threads sit on one soft block, so the open thread is seen as this chat's.
+  const inside = rows.some((r) => (r.kind === 'agent' ? selected.agent === r.id : selected.ws === r.id));
   return (
-    <>
+    <div className={cx(s.family, inside && !folded && s.familyOpen)} data-thread-family={ws.id} data-thread-open={inside || undefined}>
       <WorkspaceRow ws={ws} indent={indent} tall={tall} fold={fold} />
       {folded ? null : (
-        <div role="group" aria-label={`Threads of ${ws.name}`}>
+        // A line from the chat's icon down its threads: they are its, not rows of their own.
+        <div role="group" aria-label={`Threads of ${ws.name}`} className={s.familyRows} style={{ '--guide-x': `${16 + indent * 14}px` } as CSSProperties}>
           {shown.map((row) => (
             <FamilyRow key={`${row.kind}:${row.id}`} row={row} indent={indent + 1} selected={row.kind === 'agent' ? selected.agent === row.id : selected.ws === row.id} onOpen={() => open(row)} />
           ))}
         </div>
       )}
-    </>
+    </div>
   );
 }
 

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { AgentBackend, AgentRunInput, FollowUp, LiveStatus, Steer } from '../src/agent/types.js';
-import { AgentHost, planSteer } from '../src/core/agent-host.js';
+import { AgentHost, RUN_ENDED_FIRST, planSteer } from '../src/core/agent-host.js';
 import { READS_AFTER_STEP, STOPPING_FOR, TAKEN_BACK } from '../src/shared/claude-notices.js';
 import { Store, initialState } from '../src/core/store.js';
 import type { BodyOf } from '../src/protocol.js';
@@ -506,6 +506,35 @@ describe('a steered message, sent but not read yet (BLG-54)', () => {
     expect(await t.h.steerNow('r2')).toBe(false);
     b.live.finish!();
     await t.h.idle('room');
+  });
+
+  it('Stop during the message’s own turn: its card ends with the run, never "working" for ever', async () => {
+    const b = backend();
+    const t = host(b.agent);
+    await t.ask('r1', 'slow');
+    await waitFor(() => Boolean(b.live.finish));
+    b.live.status = { tool: { label: 'npm test', since: Date.now() - 5_000 }, lastEventAt: Date.now(), between: false };
+    await t.ask('r2', 'make it smaller', true);
+    expect(await t.h.steerNow('r2')).toBe(true);
+    expect(t.card('r2')).toMatchObject({ status: 'started' });
+    // The runner (Antigravity's, Codex's) rethrows on Stop without a word to the message it was answering.
+    expect(t.h.stopRun('room').stopped).toBe(true);
+    await t.h.idle('room');
+    expect(t.card('r1')).toMatchObject({ status: 'error', text: 'Stopped by you' });
+    expect(t.card('r2')).toMatchObject({ status: 'error', text: 'Stopped by you' });
+  });
+
+  it('a run that answers while the message’s own turn is still open: that card ends too', async () => {
+    const b = backend();
+    const t = host(b.agent);
+    await t.ask('r1', 'slow');
+    await waitFor(() => Boolean(b.live.finish));
+    b.live.status = { tool: { label: 'npm test', since: Date.now() - 5_000 }, lastEventAt: Date.now(), between: false };
+    await t.ask('r2', 'make it smaller', true);
+    expect(await t.h.steerNow('r2')).toBe(true);
+    b.live.finish!();
+    await t.h.idle('room');
+    expect(t.card('r2')).toMatchObject({ status: 'error', text: RUN_ENDED_FIRST });
   });
 
   it('Claude can’t be interrupted: its run stops and the message, never read, runs next', async () => {

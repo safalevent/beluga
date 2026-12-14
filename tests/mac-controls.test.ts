@@ -78,7 +78,10 @@ describe('the control tokens', () => {
     const iconButtons = (file: string): string[] => [...read(...file.split('/')).matchAll(/<IconButton\b[^>]*/g)].map((m) => m[0]);
     for (const file of ['layout/Toolbar.tsx']) for (const tag of iconButtons(file)) expect(tag, file).toContain('size="large"');
     for (const file of ['layout/panel/ChangesTab.tsx', 'layout/panel/FilesTab.tsx', 'layout/panel/ScratchTab.tsx', 'layout/panel/TerminalPane.tsx']) for (const tag of iconButtons(file)) expect(tag, file).toContain('size="small"');
-    expect(read('layout', 'BranchControl.tsx').match(/<Button\b[^>]*\bsize="large"/g)).toHaveLength(2);
+    // Every button the branch control draws (its step, its ▾, Agent working…) is Large.
+    const branchButtons = [...read('layout', 'BranchControl.tsx').matchAll(/<Button\b[^>]*/g)].map((m) => m[0]);
+    expect(branchButtons.length).toBeGreaterThanOrEqual(2);
+    for (const tag of branchButtons) expect(tag).toContain('size="large"');
     const branch = strip(read('layout', 'BranchControl.module.css'));
     for (const sel of ['main', 'more']) expect(branch).toMatch(new RegExp(`\\n\\.${sel} \\{[^}]*height: var\\(--control-h-large\\)`));
     // The ▾ keeps its variant's bezel: it never sets a box-shadow of its own (easing one is fine).

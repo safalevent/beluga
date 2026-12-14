@@ -41,11 +41,12 @@ import { useRevealFileLabel, useRevealLabel } from '../../lib/remote-open.js';
  * What you sent Claude with your messages is copied into `sent/` (core/sent-files.ts): listed apart,
  * behind "Sent by You", never mixed in with what the agent saves (and never the new-file dot's).
  */
-export type ScratchOf = { readonly wsId: string; readonly owner?: string } | { readonly assistant: true };
+/** A worktree's or chat's (`owner`: a friend's), or one of Your Mac's chats (`chat`: which; each has its own folder). */
+export type ScratchOf = { readonly wsId: string; readonly owner?: string } | { readonly assistant: true; readonly chat?: string };
 
-const isMac = (of: ScratchOf): of is { readonly assistant: true } => 'assistant' in of;
+const isMac = (of: ScratchOf): of is { readonly assistant: true; readonly chat?: string } => 'assistant' in of;
 /** One key per folder, so a hook looks again when it's another one. */
-const keyOf = (of: ScratchOf): string => (isMac(of) ? 'mac' : `${of.owner ?? ''}/${of.wsId}`);
+const keyOf = (of: ScratchOf): string => (isMac(of) ? `mac/${of.chat ?? ''}` : `${of.owner ?? ''}/${of.wsId}`);
 
 const POLL_MS = 1200;
 const ICONS: Record<ScratchKind, IconName> = { image: 'image', pdf: 'file', video: 'play', html: 'globe', json: 'file', markdown: 'file', text: 'file' };
@@ -63,7 +64,7 @@ interface Listing {
 type Api = ReturnType<typeof useApi>;
 
 function lookIn(api: Api, of: ScratchOf): Promise<Listing | undefined> {
-  if (isMac(of)) return api.assistant.scratch();
+  if (isMac(of)) return of.chat ? api.assistant.scratch(of.chat) : api.assistant.scratch();
   return of.owner ? api.sharing.scratch(of.owner, of.wsId) : api.workspaces.scratch(of.wsId);
 }
 

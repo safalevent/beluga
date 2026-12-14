@@ -2,7 +2,7 @@ import { activityOf } from '@beluga/ui/workspace-models.js';
 import { liveFrom } from '@beluga/core/plans/progress.js';
 import { planEpicOf, planTitle } from '@beluga/core/plans/model.js';
 import { pulseOf, pulseWords } from '@beluga/core/plans/watchdog.js';
-import { type Issue, PRIORITIES, PRIORITY_INFO, PROVIDER_INFO, STATUS_INFO, boardOf, childrenOf, stageOf, stagesOf, isArchived, isOpen, isStartable, issueById, openBlockers, progressOf, worktreeDoing, worktreeOf } from '@beluga/core/board/model.js';
+import { type Issue, PRIORITIES, PRIORITY_INFO, PROVIDER_INFO, STATUS_INFO, boardOf, stageOf, stagesOf, isArchived, isOpen, isStartable, worktreeDoing, worktreeOf } from '@beluga/core/board/model.js';
 import type { ActionItem } from '../components/SpecMenu.js';
 import { Icon } from '../components/Icon.js';
 import { Avatar, Dot, IconButton, Tip, cx } from '../components/ui.js';
@@ -16,6 +16,7 @@ import { WaitingLine } from '../plans/WaitingLine.js';
 import { LabelChip, PrChip } from './marks.js';
 import { doneCount, dueText, onIt, onItTip, onItWords, toggleOpened } from './tasks-model.js';
 import { OnBoardChip, RepoChip, useSeveralRepos, useVisitingFrom } from './boards.js';
+import { blockersOf, doneOf, issueAt, kidsOf } from './board-index.js';
 import type { AppState, LogItem } from '@beluga/core/store.js';
 import { revealSubTasks, setTasksPrefs, tuckSubTasks, useTaskActions, useTasksPrefs } from './use-tasks.js';
 import { teammatesOf, workingOn } from '@beluga/core/team/model.js';
@@ -47,19 +48,19 @@ function liveOf(log: readonly LogItem[]): ReturnType<typeof liveFrom> {
  */
 export function IssueMeta({ issue, compact, labels = true, labelIcons = false, progress: ring = true, presence = true }: { issue: Issue; compact?: boolean; labels?: boolean; labelIcons?: boolean; progress?: boolean; presence?: boolean }) {
   // Only what this issue shows, as plain values: a change elsewhere on the board doesn't render every card again.
-  const done = useApp((s) => progressOf(s.board, issue).done);
-  const total = useApp((s) => progressOf(s.board, issue).total);
+  const done = useApp((s) => doneOf(s.board, issue).done);
+  const total = useApp((s) => doneOf(s.board, issue).total);
   const progress = { done, total };
   // On a board of several repos: which one it runs in.
   const several = useSeveralRepos(issue);
   // On a repo's board from another board: which one it lives on.
   const from = useVisitingFrom(issue);
   // The epic it's part of (its parent).
-  const epicKey = useApp((s) => (issue.parent ? issueById(s.board, issue.parent)?.key : undefined));
-  const epicTitle = useApp((s) => (issue.parent ? issueById(s.board, issue.parent)?.title : undefined));
-  const blocked = useApp((s) => openBlockers(s.board, issue).length);
-  const waitsOn = useApp((s) => openBlockers(s.board, issue).map((b) => `${b.key} ${b.title}`).join(', '));
-  const blockedBy = useApp((s) => openBlockers(s.board, issue).map((b) => b.key).join(', '));
+  const epicKey = useApp((s) => (issue.parent ? issueAt(s.board, issue.parent)?.key : undefined));
+  const epicTitle = useApp((s) => (issue.parent ? issueAt(s.board, issue.parent)?.title : undefined));
+  const blocked = useApp((s) => blockersOf(s.board, issue).length);
+  const waitsOn = useApp((s) => blockersOf(s.board, issue).map((b) => `${b.key} ${b.title}`).join(', '));
+  const blockedBy = useApp((s) => blockersOf(s.board, issue).map((b) => b.key).join(', '));
   const last = worktreeOf(issue);
   const worktree = useApp((s) => (last && s.projects.some((p) => p.workspaces.some((w) => w.id === last && !w.archived)) ? last : undefined));
   const running = useApp((s) => (worktree ? activityOf(s.log, `ws:${worktree}`).running : false));
@@ -209,9 +210,9 @@ export function OnItLine({ issue, self }: { issue: Issue; self: { readonly id: s
 
 /** An epic's sub-tasks done, as a bar across its card (canceled ones left out). */
 export function EpicBar({ issue }: { issue: Issue }) {
-  const done = useApp((s) => progressOf(s.board, issue).done);
-  const total = useApp((s) => progressOf(s.board, issue).total);
-  const all = useApp((s) => childrenOf(s.board, issue).length);
+  const done = useApp((s) => doneOf(s.board, issue).done);
+  const total = useApp((s) => doneOf(s.board, issue).total);
+  const all = useApp((s) => kidsOf(s.board, issue).length);
   const words = total ? `${done} of ${total} done` : `${all} sub-task${all === 1 ? '' : 's'}, all canceled`;
   return (
     <span className={t.epicBar} role="img" aria-label={`Sub-tasks: ${words}`}>
@@ -232,7 +233,7 @@ export function EpicBar({ issue }: { issue: Issue }) {
 export function TuckButton({ issue }: { issue: Issue }) {
   const opened = useTasksPrefs().opened;
   const away = !opened.includes(issue.id);
-  const n = useApp((s) => childrenOf(s.board, issue).length);
+  const n = useApp((s) => kidsOf(s.board, issue).length);
   const label = away ? `Show its ${n} sub-task${n === 1 ? '' : 's'}` : 'Tuck its sub-tasks under it';
   // A press here isn't the card's: no drag, no opening the task.
   const stop = (e: { stopPropagation: () => void }): void => e.stopPropagation();

@@ -40,7 +40,7 @@ const stepOf = (job: GhJob): string | undefined => (job.steps.find((s) => runTon
  * The pipeline after a merge, drawn: how far along (a bar that eases job by job), then each stage
  * down a rail in the order it ran, the rail filling as stages pass. The stage that matters (the
  * failed one, else the one running) is open with its jobs and the step each is on; any other opens
- * with a click. What to do sits at the bottom: Investigate Deploy when it failed.
+ * with a click. What to do sits at the bottom: Fix Deploy when it failed.
  */
 export function DeployPanel({ wsId, deploy, pr, projectId, into, close, refresh }: PanelProps) {
   const live = deployLive(deploy);
@@ -128,7 +128,7 @@ export function DeployPanel({ wsId, deploy, pr, projectId, into, close, refresh 
         {deploy.phase === 'failed' ? (
           <>
             <Button variant="primary" icon="claude" onClick={() => (close(), askBeforeWork(wsId, 'investigate_deploy'))} data-deploy-investigate>
-              Investigate Deploy…
+              Fix Deploy…
             </Button>
             {failedRuns.length ? (
               <Button icon="refresh" onClick={() => failedRuns.forEach((r) => void a.rerun(projectId, r.id, true))}>

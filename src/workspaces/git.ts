@@ -359,14 +359,52 @@ async function landedIn(dir: string, head: string, into: string): Promise<boolea
   if (known !== undefined) return known;
   let landed = await git(dir, ['merge-base', '--is-ancestor', head, into], 15_000).then(() => true, () => false);
   if (!landed) {
-    const files = (await tryGit(dir, ['diff', '--name-only', '--no-renames', `${into}...${head}`]))?.split('\n').filter(Boolean) ?? [];
-    if (files.length && files.length <= 2000) landed = await git(dir, ['diff', '--quiet', '--no-renames', into, head, '--', ...files], 15_000).then(() => true, () => false);
+    const files = (await tryGit(dir, ['diff', '-z', '--name-only', '--no-renames', `${into}...${head}`]))?.split('\0').filter(Boolean) ?? [];
+    const few = files.length > 0 && files.length <= 2000;
+    if (few) landed = await git(dir, ['--literal-pathspecs', 'diff', '--quiet', '--no-renames', into, head, '--', ...files], 15_000).then(() => true, () => false);
     // A git without merge-tree --write-tree (before 2.38), or a merge that conflicts: not landed, as before.
     if (!landed && files.length) landed = (await contentIn(dir, head, into)) === true;
+    // Squashed or rebased, then main changed those lines again (BLG-1315): each file once read as the branch left it.
+    if (!landed && few) landed = await filesOnceIn(dir, head, into, files);
   }
   if (landedCache.size > 2000) landedCache.clear();
   landedCache.set(key, landed);
   return landed;
+}
+
+/** A blob id of only zeros: the file is not there (deleted). */
+const ABSENT = /^0+$/;
+
+/**
+ * Whether every file `head` changed since it left `into` reads, at some commit on `into` after that
+ * point, exactly as `head` has it (BLG-1315): a squash or rebase merge brought each in, even when a
+ * later commit on `into` edited or removed those lines again. Content only: one file `into` never got
+ * as the branch has it, and it is not landed. Two git calls, whatever the history.
+ */
+async function filesOnceIn(dir: string, head: string, into: string, files: readonly string[]): Promise<boolean> {
+  const fork = (await tryGit(dir, ['merge-base', into, head]))?.trim();
+  if (!fork) return false;
+  const listed = await tryGit(dir, ['--literal-pathspecs', 'ls-tree', '-r', '-z', '--full-tree', head, '--', ...files]);
+  if (listed === undefined) return false;
+  // What each file reads on the branch: its blob, or absent (deleted there).
+  const want = new Map<string, string>(files.map((f) => [f, '0']));
+  for (const entry of listed.split('\0').filter(Boolean)) {
+    const m = /^\d+ blob ([0-9a-f]+)\t(.+)$/s.exec(entry);
+    if (m && want.has(m[2]!)) want.set(m[2]!, m[1]!);
+  }
+  // Every change to those files on `into` since the fork: ":<mode> <mode> <old> <new> <status>" then the path.
+  const log = await git(dir, ['--literal-pathspecs', 'log', '-z', '--raw', '--no-abbrev', '--no-renames', '--format=', `${fork}..${into}`, '--', ...files], 15_000).catch(() => undefined);
+  if (log === undefined) return false;
+  const seen = new Set<string>();
+  const parts = log.split('\0');
+  for (let i = 0; i < parts.length - 1; i++) {
+    const m = /^:\d+ \d+ [0-9a-f]+ ([0-9a-f]+) [A-Z]\d*$/.exec(parts[i]!.trim());
+    if (!m) continue;
+    const file = parts[++i]!;
+    const blob = want.get(file);
+    if (blob !== undefined && (blob === m[1] || (ABSENT.test(blob) && ABSENT.test(m[1]!)))) seen.add(file);
+  }
+  return files.every((f) => seen.has(f));
 }
 
 /**
@@ -429,10 +467,11 @@ export const CATCH_UP_MS = 8_000;
  * Fetch what `unpushedCommits` compares a branch with (BLG-746): the remote branch `base` is or
  * tracks (a pull request merged on GitHub since the last fetch is in it now) and, for a branch
  * that follows a fork's pull request, that pull request's head. Best effort and bounded.
+ * → false when a fetch failed (offline, the remote gone): what's here may be out of date (BLG-1315).
  */
-export async function catchUpForDelete(repo: string, branch: string, base: string, timeoutMs = CATCH_UP_MS): Promise<void> {
+export async function catchUpForDelete(repo: string, branch: string, base: string, timeoutMs = CATCH_UP_MS): Promise<boolean> {
   const remotes = (await tryGit(repo, ['remote']))?.split('\n').map((r) => r.trim()).filter(Boolean) ?? [];
-  if (!remotes.length || base.startsWith('-')) return;
+  if (!remotes.length || base.startsWith('-')) return true;
   const tracked = (await isCommit(repo, `refs/remotes/${base}`)) ? base : (await tryGit(repo, ['rev-parse', '--abbrev-ref', '--symbolic-full-name', `${base}@{upstream}`]))?.trim();
   const baseRemote = tracked && remotes.filter((r) => tracked.startsWith(`${r}/`)).sort((a, b) => b.length - a.length)[0];
   const specs = new Map<string, string[]>();
@@ -440,7 +479,8 @@ export async function catchUpForDelete(repo: string, branch: string, base: strin
   if (tracked && baseRemote) add(baseRemote, `+refs/heads/${tracked.slice(baseRemote.length + 1)}:refs/remotes/${tracked}`);
   const pull = await followedPull(repo, branch);
   if (pull && remotes.includes(pull.remote)) add(pull.remote, `+refs/pull/${pull.number}/head:${pullHeadRef(pull.number)}`);
-  await Promise.all([...specs].map(([remote, refspecs]) => git(repo, ['fetch', '--quiet', '--no-tags', remote, ...refspecs], timeoutMs).catch(() => undefined)));
+  const fetched = await Promise.all([...specs].map(([remote, refspecs]) => git(repo, ['fetch', '--quiet', '--no-tags', remote, ...refspecs], timeoutMs).then(() => true, () => false)));
+  return fetched.every(Boolean);
 }
 
 /** Status reads run a few at a time (each is one or two git processes): a refresh of many worktrees never forks dozens at once. */

@@ -27,6 +27,7 @@ import { type TelemetryAction, type TelemetrySlice, initialTelemetry } from './t
 import { type ClaudeCodeAction, type ClaudeCodeSlice, initialClaudeCode, reduceClaudeCode } from './claude-code/model.js';
 import { type GatewayAction, type GatewaySlice, initialGateway, reduceGateway } from './gateway/model.js';
 import { type FriendShareAction, type FriendShareSlice, initialFriendShare, reduceFriendShare } from './friend-share-store.js';
+import { type SyncAction, type SyncSlice, initialSync, reduceSync } from './sync/sync-store.js';
 import { type BoardAction, type BoardSlice, initialBoard, reduceBoard } from './board/model.js';
 import { FIRST_SENTINEL_CHAT, type SentinelAction, type SentinelSlice, initialSentinel, reduceSentinel, sentinelChatChannel } from './sentinel/model.js';
 import { type PlansAction, type PlansSlice, initialPlans, isPlanHome, reducePlans } from './plans/model.js';
@@ -105,7 +106,7 @@ export type LogItem =
       /** Emoji reactions on it (BLG-702): each person's latest change per emoji (core/chat-reactions.ts draws the chips). */
       readonly reacts?: readonly ReactionEvent[];
     }
-  | { readonly id: string; readonly type: 'system'; readonly channel: string; readonly text: string; readonly ts: number; readonly level: 'info' | 'warn' | 'error'; readonly said?: SaidBy; readonly compact?: CompactMark; readonly shipped?: ShippedMark; readonly merged?: MergedMark; readonly plan?: PlanMark; readonly asked?: AskedMark; readonly dialogue?: DialogueMark; readonly taskRun?: TaskRunMark }
+  | { readonly id: string; readonly type: 'system'; readonly channel: string; readonly text: string; readonly ts: number; readonly level: 'info' | 'warn' | 'error'; readonly said?: SaidBy; readonly compact?: CompactMark; readonly shipped?: ShippedMark; readonly merged?: MergedMark; readonly deployed?: DeployedMark; readonly plan?: PlanMark; readonly asked?: AskedMark; readonly dialogue?: DialogueMark; readonly taskRun?: TaskRunMark }
   | {
       readonly id: string;
       readonly type: 'agent';
@@ -189,6 +190,39 @@ export interface MergedMark {
 
 /** A merged divider's words, where it's drawn as plain text (the phone, a log). */
 export const mergedText = (m: MergedMark): string => `Above this line was merged into ${shortBranch(m.into)}${m.number !== undefined ? ` in PR #${m.number}` : ''}.`;
+
+/**
+ * How the deploy after a worktree's merge ended, said in its chat (core/ci/after-deploy.ts): drawn as
+ * a card on the Mac (what failed, Fix Deploy), its text elsewhere.
+ */
+export interface DeployedMark {
+  readonly number: number;
+  readonly url?: string;
+  readonly into: string;
+  readonly phase: 'deployed' | 'failed' | 'cancelled' | 'missing';
+  /** Something in it deploys; else it's the checks on `into`. */
+  readonly deploys: boolean;
+  /** What failed (counted stages only), by name. */
+  readonly failed?: readonly string[];
+  /** Where to see it: the first failed stage, or the live site once deployed. */
+  readonly link?: string;
+  /** What you asked for once it passed. */
+  readonly then?: 'archive' | 'delete';
+  /** Delete was asked, but it was archived instead: what deleting it would have lost. */
+  readonly kept?: string;
+}
+
+/** A deploy line's words, where it's drawn as plain text (the phone, a log). */
+export function deployedText(m: DeployedMark): string {
+  const what = m.deploys ? 'The deploy' : `The checks on ${m.into}`;
+  const after = `after PR #${m.number}`;
+  const then = m.then === 'delete' ? 'deleted' : 'archived';
+  if (m.phase === 'deployed') return `${what} ${after} passed${m.then ? `, so this worktree is ${then}` : ''}${m.kept ? ` instead of deleted: ${m.kept}` : ''}.`;
+  const kept = m.then ? ` This worktree stays, so it isn’t ${then}.` : '';
+  if (m.phase === 'missing') return `Nothing ran on ${m.into} ${after}, so there was no deploy to wait for.${kept}`;
+  if (m.phase === 'cancelled') return `${what} ${after} was cancelled.${kept}`;
+  return `${what} ${after} failed${m.failed?.length ? `: ${m.failed.join(', ')}` : ''}.${kept}`;
+}
 
 /**
  * An agent's plan, as it was answered (core/questions.ts): kept in the chat so you can read back
@@ -655,12 +689,10 @@ export interface MyShare {
   readonly allowed?: readonly string[];
   /** Your Claude may edit files there (when friends ask it). */
   readonly writable?: boolean;
+  /** A synced folder: the people who see it may add, change and remove files (BLG-1313). */
+  readonly sync?: boolean;
 }
 
-/**
- * Everything Beluga knows that isn't about a screen: the room, people, projects, conversations,
- * approvals… The core (the daemon) owns it and every client sees the same.
- */
 /** Why a Plastic main folder didn't take a merged task's work by itself (B2-146). */
 export interface MainStuck {
   readonly project: string;
@@ -670,7 +702,11 @@ export interface MainStuck {
   readonly at: number;
 }
 
-export interface DomainState extends CollabState, WorkState, NetworkSlice, EarningsSlice, RevenueCatSlice, SupportSlice, TelemetrySlice, ClaudeCodeSlice, GatewaySlice, BoardSlice, SentinelSlice, PlansSlice, DialoguesSlice, CompanionSlice, FriendShareSlice, TeamSlice {
+/**
+ * Everything Beluga knows that isn't about a screen: the room, people, projects, conversations,
+ * approvals… The core (the daemon) owns it and every client sees the same.
+ */
+export interface DomainState extends CollabState, WorkState, NetworkSlice, EarningsSlice, RevenueCatSlice, SupportSlice, TelemetrySlice, ClaudeCodeSlice, GatewaySlice, BoardSlice, SentinelSlice, PlansSlice, DialoguesSlice, CompanionSlice, FriendShareSlice, TeamSlice, SyncSlice {
   readonly room: string;
   readonly projects: readonly Project[];
   /** The first scan of the projects is done: a workspace that isn't in `projects` now is really gone. */
@@ -802,7 +838,7 @@ export type Action =
   | { type: 'chat'; id: string; from: string; text: string; ts: number; byAgent: boolean; channel?: string; request?: string; steer?: true; queued?: true; agent?: AgentRef; via?: MessageVia; dialogue?: DialogueMark; fromApp?: string }
   | ChatReactAction
   /** `id`/`ts` are stamped before reducing (see stampAction). */
-  | { type: 'system'; text: string; level?: 'info' | 'warn' | 'error'; channel?: string; id?: string; ts?: number; said?: SaidBy; shipped?: ShippedMark; merged?: MergedMark; plan?: PlanMark; asked?: AskedMark; dialogue?: DialogueMark; taskRun?: TaskRunMark }
+  | { type: 'system'; text: string; level?: 'info' | 'warn' | 'error'; channel?: string; id?: string; ts?: number; said?: SaidBy; shipped?: ShippedMark; merged?: MergedMark; deployed?: DeployedMark; plan?: PlanMark; asked?: AskedMark; dialogue?: DialogueMark; taskRun?: TaskRunMark }
   | { type: 'shell'; item: ShellItem }
   /** `itemId` (stamped before reducing) names the chat item a new run creates. */
   | { type: 'agent_event'; owner: string; requestId: string; requester: string; event: AgentEventKind; text: string; ts: number; channel?: string; itemId?: string; slotWait?: SlotWait; agent?: AgentRef; via?: MessageVia; fromChat?: { origin: ChatOrigin; text: string } }
@@ -871,6 +907,7 @@ export type Action =
   | ClaudeCodeAction
   | GatewayAction
   | FriendShareAction
+  | SyncAction
   | BoardAction
   | SentinelAction
   | PlansAction
@@ -1013,6 +1050,7 @@ export function initialState(room: string, policy: Policy = 'ask', prefs: Partia
     ...initialClaudeCode,
     ...initialGateway,
     ...initialFriendShare,
+    ...initialSync,
     ...initialBoard,
     ...initialSentinel,
     ...initialPlans,
@@ -1317,7 +1355,7 @@ export function reduceDomain(state: DomainState, action: Action): DomainState {
       return log === state.log ? state : { ...state, log };
     }
     case 'system': {
-      const item: LogItem = { id: action.id ?? '', type: 'system', channel: action.channel ?? 'room', text: clean(action.text), ts: action.ts ?? 0, level: action.level ?? 'info', ...(action.said ? { said: action.said } : {}), ...(action.shipped ? { shipped: action.shipped } : {}), ...(action.merged ? { merged: action.merged } : {}), ...(action.plan ? { plan: { ...action.plan, plan: clean(action.plan.plan), ...(action.plan.feedback ? { feedback: clean(action.plan.feedback) } : {}) } } : {}), ...(action.asked ? { asked: { questions: action.asked.questions.map((q) => ({ question: clean(q.question), ...(q.header ? { header: clean(q.header) } : {}), ...(q.answer !== undefined ? { answer: clean(q.answer) } : {}) })) } } : {}), ...(action.dialogue ? { dialogue: action.dialogue } : {}), ...taskRunOf(action.taskRun) };
+      const item: LogItem = { id: action.id ?? '', type: 'system', channel: action.channel ?? 'room', text: clean(action.text), ts: action.ts ?? 0, level: action.level ?? 'info', ...(action.said ? { said: action.said } : {}), ...(action.shipped ? { shipped: action.shipped } : {}), ...(action.merged ? { merged: action.merged } : {}), ...(action.deployed ? { deployed: action.deployed } : {}), ...(action.plan ? { plan: { ...action.plan, plan: clean(action.plan.plan), ...(action.plan.feedback ? { feedback: clean(action.plan.feedback) } : {}) } } : {}), ...(action.asked ? { asked: { questions: action.asked.questions.map((q) => ({ question: clean(q.question), ...(q.header ? { header: clean(q.header) } : {}), ...(q.answer !== undefined ? { answer: clean(q.answer) } : {}) })) } } : {}), ...(action.dialogue ? { dialogue: action.dialogue } : {}), ...taskRunOf(action.taskRun) };
       // A line said again with its id (a connection line that changes, see Session.wire) takes its old place.
       const at = item.id ? state.log.findIndex((l) => l.id === item.id && l.type === 'system' && l.channel === item.channel) : -1;
       return { ...state, log: at >= 0 ? state.log.map((l, i) => (i === at ? item : l)) : appendLog(state.log, item) };
@@ -1574,6 +1612,10 @@ export function reduceDomain(state: DomainState, action: Action): DomainState {
       const next = { ...state, ...reduceFriendShare(state, action) };
       return next.browser.at ? next : { ...next, browser: { ...next.browser, rows: rootRows(next) } };
     }
+    case 'sync_links':
+    case 'sync_events':
+    case 'sync_peer_seen':
+      return { ...state, ...reduceSync(state, action) };
     case 'fshare_projects':
     case 'fshare_grants':
     case 'fshare_delivery':

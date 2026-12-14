@@ -44,6 +44,7 @@ import { VIEWS_API } from './views-api.js';
 import { PREVIEW_API } from './preview-api.js';
 import { MCP_APPS_API } from './mcp-apps-api.js';
 import { FILES_EDIT_API } from './files-api.js';
+import { SYNC_API } from './sync-api.js';
 import { COMPANION_API } from './companion-api.js';
 import { MACHINE_API } from './machine-api.js';
 import { ASSISTANT_API } from './assistant-api.js';
@@ -217,7 +218,8 @@ export const API = {
   'session.setClaudeSharing': args(Policy),
   'session.rename': args(z.string().max(64)),
   'session.zoom': args(z.enum(['in', 'out', 'reset'])),
-  'session.shareFolder': args(path, opt(bool), opt(z.array(id).max(50))),
+  // `sync`: shared to sync, the people it's shared with may add and remove files (BLG-1313).
+  'session.shareFolder': args(path, opt(bool), opt(z.array(id).max(50)), opt(z.object({ sync: opt(bool) }).strict())),
   'session.unshareFolder': args(id),
   'session.follow': args(opt(z.string().max(64))),
   'session.clearChat': args(channel, opt(z.object({ everyone: opt(bool), fresh: opt(bool) }))),
@@ -706,6 +708,8 @@ export const API = {
   ...MCP_APPS_API,
   // ---- your workspace's files: searching their contents, editing, formatting (files-api.ts)
   ...FILES_EDIT_API,
+  // ---- this Mac's own files and synced folders (sync-api.ts)
+  ...SYNC_API,
   // ---- your phone: pairing it, removing it, what it asks for (companion-api.ts)
   ...COMPANION_API,
   // ---- your devices and computers: pairing one, your device set, forgetting a device (machine-api.ts)

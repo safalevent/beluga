@@ -74,11 +74,18 @@ test('threads in two projects show on their chat’s row only, and go and come b
   // The panel is the way to it; the chat's row stays the selected one.
   await thread('session-store').getByRole('button', { name: /^Open session-store/ }).click();
   await expect(page.locator('[data-started-by]')).toContainText('Started by launch-week');
+  // In a thread, its chat and its threads sit on one block in the sidebar.
+  await expect(sidebar(page).locator(`[data-thread-family="${chat.id}"]`).last()).toHaveAttribute('data-thread-open', 'true');
   await shot(page, '02-in-the-thread');
   await page.getByRole('button', { name: /Signed cookies/ }).click();
   await expect.poll(() => named('session-store')?.thread?.outcome?.state, { timeout: 40_000 }).toBe('done');
   await page.locator('[data-started-by]').getByRole('button', { name: 'launch-week' }).click();
   await expect(row).not.toHaveAttribute('data-signal-row', 'needs', { timeout: 20_000 });
+  // Its agent is done for now, and the chat still says what it waits on: the thread that works, a click away.
+  const wait = page.getByTestId('thread-wait');
+  await expect(wait).toContainText('Waiting on a thread', { timeout: 40_000 });
+  await expect(wait.getByRole('button', { name: 'Open thread pricing-page' })).toBeVisible();
+  await expect(sidebar(page).locator(`[data-thread-family="${chat.id}"]`).last()).not.toHaveAttribute('data-thread-open', 'true');
   await shot(page, '03-chat-row-working');
 
   // Work of its own in a thread, and a worktree somebody made by hand in the chat's folder: no row either.

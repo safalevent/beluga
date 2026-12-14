@@ -6,7 +6,7 @@ import { expect, test, type Page } from './fixtures.js';
 /**
  * After a worktree's pull request merges (BLG-1268), the pill beside its name shows the deploy on
  * the merge commit: Deploying with the job that matters, done/total jobs and a ring; Deployed once
- * over; Deploy failed with Investigate Deploy as the main button. The demo plays a deploy for any
+ * over; Deploy failed with Fix Deploy as the main button. The demo plays a deploy for any
  * merge commit (core/ci/demo.ts): one whose second character is "d" is over already, and one
  * starting with "f" fails. GitHub is the demo's stand-in (e2e/fake-gh.mjs); add-auth's PR is #7.
  */
@@ -45,7 +45,7 @@ const showPr = (page: Page, state: string, sha: string): Promise<void> => {
   });
 };
 
-test('the deploy after a merge: live, deployed, failed with Investigate Deploy', async ({ page }) => {
+test('the deploy after a merge: live, deployed, failed with Fix Deploy', async ({ page }) => {
   mkdirSync(SHOTS, { recursive: true });
   await page.setViewportSize({ width: 1500, height: 860 });
   await page.goto('/');
@@ -90,12 +90,12 @@ test('the deploy after a merge: live, deployed, failed with Investigate Deploy',
   await page.screenshot({ path: path.join(SHOTS, '03-deployed.png') });
   await page.keyboard.press('Escape');
 
-  // Failed: the pill says so, and Investigate Deploy leads (it asks first).
+  // Failed: the pill says so, and Fix Deploy leads in red, as GitHub draws a failure (it asks first).
   await showPr(page, 'MERGED', 'fd12cd34ef56ab12cd34ef56ab12cd34ef56ab12');
   await expect(deployPill(page)).toHaveAttribute('data-deploy-phase', 'failed', { timeout: 20_000 });
   await expect(deployPill(page)).toContainText('Deploy failed');
   await expect(mainStep(page)).toHaveAttribute('data-branch-step', 'investigate_deploy');
-  await expect(mainStep(page)).toHaveText('Investigate Deploy…');
+  await expect(mainStep(page)).toHaveText('Fix Deploy…');
   await page.screenshot({ path: path.join(SHOTS, '04-failed-pill.png'), clip: { x: 0, y: 0, width: 1500, height: 120 } });
   await deployPill(page).click();
   await expect(panel.locator('[data-stage="deploy"]')).toHaveAttribute('data-stage-tone', 'failed');
@@ -103,7 +103,7 @@ test('the deploy after a merge: live, deployed, failed with Investigate Deploy',
   await page.screenshot({ path: path.join(SHOTS, '05-failed-pipeline.png') });
   await page.keyboard.press('Escape');
   await mainStep(page).click();
-  await expect(page.getByText('Ask your agent to investigate the deploy?')).toBeVisible();
+  await expect(page.getByText('Ask your agent to fix the deploy?')).toBeVisible();
   await page.waitForTimeout(500);
   await page.screenshot({ path: path.join(SHOTS, '06-investigate-confirm.png') });
 });

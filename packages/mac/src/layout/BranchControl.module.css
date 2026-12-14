@@ -144,3 +144,78 @@
   display: inline-block;
   white-space: nowrap;
 }
+
+/* Press and hold (lib/hold-confirm.ts): a step that can't be taken back. Holding sweeps a lighter
+   wash across, left to right, then the step runs; a quick click shakes it and says Hold. */
+.hold {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+}
+.hold > * {
+  position: relative;
+  z-index: 1;
+}
+.hold::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: color-mix(in srgb, white 24%, transparent);
+  transform: scaleX(0);
+  transform-origin: left center;
+  transition: transform 160ms ease-out;
+  pointer-events: none;
+}
+/* Same length as HOLD_MS: the wash reaches the end as the step runs. Kept with less motion too: it is the progress. */
+.holding::after {
+  transform: scaleX(1);
+  transition: transform 650ms linear;
+}
+.nudged {
+  animation: nudge 320ms cubic-bezier(0.36, 0.07, 0.19, 0.97);
+}
+@keyframes nudge {
+  20%,
+  60% {
+    translate: -2px 0;
+  }
+  40%,
+  80% {
+    translate: 2px 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .nudged {
+    animation: none;
+  }
+}
+:global(:root[data-motion='reduce']) .nudged {
+  animation: none;
+}
+
+/* Its agent is working: a quiet plain button with the working dots, never a coloured step to press again. */
+.waiting {
+  color: var(--text-2);
+  font-weight: 500;
+}
+/* Its words' wrapper is a flex box, not a line of text: on a line, the dots sat on its baseline, low. */
+.waiting > span,
+.waiting .swap {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+/* Its ▾ on the plain button: the line that parts the halves is the plain bezel's hairline, not white. */
+.moreWaiting {
+  color: var(--text-2);
+}
+.moreWaiting::before {
+  --divider: var(--hairline-strong);
+  background: var(--divider);
+}
+/* Folded to the dots alone: a square, the dots in its very middle (the step's padding is uneven for its icon). */
+.waitingIcon {
+  justify-content: center;
+  width: var(--control-h-large);
+  padding: 0;
+}

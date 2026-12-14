@@ -495,7 +495,7 @@ describe('Create PR without Claude', () => {
     expect(store.getState().prs.auth?.number).toBe(9);
   });
 
-  it('hands it to the agent when the project has a title rule, unless asked for instant (BLG-1291)', async () => {
+  it('opens it straight away even with a title rule: only Create PR with Your Agent asks the agent (BLG-1297)', async () => {
     const store = new Store(initialState('t', 'ask'));
     const ws = { id: 'auth', name: 'auth', kind: 'worktree', branch: 'beluga/add-auth', base: 'origin/main', path: '/code/auth', projectId: 'p1', status: { changed: 0, ahead: 1, behind: 0 } };
     const project = { id: 'p1', name: 'app', workspaces: [ws], scripts: { naming: { prTitle: 'Conventional commit: type(scope): description' } } };
@@ -515,14 +515,13 @@ describe('Create PR without Claude', () => {
       createPr: async (_dir, p) => (made.push(p), pr({ number: 9, title: p.title })),
     });
     store.dispatch({ type: 'gh', ok: true });
-    expect(await wb.quickPr('auth', { draft: true })).toMatchObject({ ok: true });
-    expect(made).toEqual([]);
+    expect(await wb.quickPr('auth', { draft: true })).toMatchObject({ ok: true, message: 'Opened PR #9 as a draft: Add auth' });
+    expect(made).toHaveLength(1);
+    expect(asked).toEqual([]);
+    // The agent way still carries the project's title rule.
+    wb.createPr('auth', '');
     expect(asked).toHaveLength(1);
     expect(asked[0]).toContain('Pull request title rule (follow it; it wins over any other title advice): Conventional commit: type(scope): description');
-    expect(asked[0]).toContain('gh pr create --draft');
-    // A sentinel needs the PR now: the instant way, titled from the branch as before.
-    expect(await wb.quickPr('auth', { instant: true })).toMatchObject({ ok: true, message: 'Opened PR #9: Add auth' });
-    expect(asked).toHaveLength(1);
   });
 
   it('opens it on the fork’s original, into the original’s default branch, when asked', async () => {

@@ -81,6 +81,9 @@ import { gatewayOf } from './gateway/registry.js';
 import { receiveFriendOffer } from './friend-offers.js';
 import { onChatReact, reactInChat, type RoomReactDeps } from './room-reactions.js';
 import { receiveRoomCall } from './calls/launch.js';
+import { createFolderSync } from './sync/launch.js';
+import type { FolderSync } from './sync/service.js';
+import type { LocalFiles } from './local-files.js';
 
 /** Bigger, smaller, or back to normal text. */
 export type ZoomDir = 'in' | 'out' | 'reset';
@@ -116,6 +119,10 @@ export interface SessionOptions {
   readonly copy?: (text: string) => Promise<unknown>;
   /** Where downloads are saved (default ~/Downloads/Beluga). */
   readonly downloadDir?: string;
+  /** Where synced folders and the folders you share are kept (~/.beluga/sync, BLG-1313); left out, nothing is saved. */
+  readonly syncDir?: string;
+  /** The demo's pretend home: Files' places are in it, not your own. */
+  readonly filesHome?: string;
   /** Persist a settings change (name, policy, theme…). */
   readonly saveSettings?: (patch: Partial<Settings>) => void;
   /** Open remote access and create an invite (Beluga starts solo; this runs on first Invite). */
@@ -206,6 +213,9 @@ const GUARDED = new Set([
   'fs_fetch',
   'fs_read',
   'fs_list',
+  'fs_tree',
+  'fs_put',
+  'fs_op',
   'ws_invite',
   'ws_leave',
   'ws_roster',
@@ -258,6 +268,10 @@ export class Session {
   readonly shell: GuestShell;
   /** What changed in a workspace shared with you (and serving yours). */
   readonly diff: SharedDiff;
+  /** Synced folders: friends' folders linked to folders here, and yours served to them (BLG-1313). */
+  readonly sync: FolderSync;
+  /** This Mac's own files, for the Files page. */
+  readonly localFiles: LocalFiles;
   /** Your environment variables for shells, scripts and your Claude (never sent to the room). */
   readonly env: EnvVars;
   /** Your local and bring-your-own endpoints (BLG-449), as they answer now. */
@@ -301,6 +315,9 @@ export class Session {
     this.invites = parts.invites;
     this.shell = parts.shell;
     this.diff = parts.diff;
+    const synced = createFolderSync({ store: opts.store, files: this.files, shares: opts.shares, selfId: () => this.selfId, send: (body, o) => this.send(body, o), ...(opts.syncDir ? { dir: opts.syncDir } : {}), ...(opts.filesHome ? { home: opts.filesHome } : {}) });
+    this.sync = synced.sync;
+    this.localFiles = synced.local;
     this.env = parts.env;
     this.local = parts.local;
     this.subscriptions = parts.subscriptions;
@@ -436,6 +453,8 @@ export class Session {
       (message) => this.system(message, 'warn'),
     );
     this.opts.client.connect();
+    this.restoreShares();
+    this.sync.start();
     this.powerSaver ??= new PowerSaver({ store: this.store });
     // Tests and builds your agents start take turns on this computer (workspaces/heavy-work.ts).
     configureHeavyWork(this.store.getState().prefs.heavyWork);
@@ -478,6 +497,7 @@ export class Session {
     this.peerRun.stop();
     clearInterval(this.projectsTimer);
     this.files.stop();
+    await this.sync.stop();
     for (const w of this.agentWaiters.values()) {
       clearTimeout(w.timer);
       w.reject(new Error('Session closed'));
@@ -1496,7 +1516,7 @@ export class Session {
         }
         return;
       case 'share_offer':
-        this.store.dispatch({ type: 'offer', offer: { owner: from, name: body.name, writable: body.writable }, active: body.active });
+        this.store.dispatch({ type: 'offer', offer: { owner: from, name: body.name, writable: body.writable, ...(body.sync ? { sync: true } : {}) }, active: body.active });
         if (body.active) this.toast(`${peerName(this.store.getState(), from)} shared ${body.name} with you. It's in Files`, 'success');
         return;
       case 'agent_question':
@@ -1567,14 +1587,26 @@ export class Session {
           return;
         }
         return this.files.serveFs(from, body);
+      case 'fs_tree':
+      case 'fs_put':
+      case 'fs_op':
+        // The host checks who may list, write and remove (a folder shared to sync with them).
+        return this.sync.serve(from, body);
       case 'fs_list_result':
       case 'fs_read_result':
       case 'fs_chunk':
+      case 'fs_tree_result':
+      case 'fs_put_result':
+      case 'fs_op_result':
         this.files.settle(from, body.reqId, body);
         return;
       case 'fs_changed': {
         // Previews of it (Changes, Files, Scratch) read it again: a rewritten picture shows the new one.
         this.store.dispatch({ type: 'file_written', at: { owner: from, share: body.share, path: body.path }, ts: Date.now() });
+        // A synced folder linked here catches up; one open in Files shows what's there now.
+        if (from !== this.selfId) this.sync.remoteChanged(from, body.share);
+        const at = this.store.getState().browser.at;
+        if (at && at.owner === from && at.share === body.share && from !== this.selfId) void this.files.browseTo(at);
         const viewer = this.store.getState().viewer;
         if (viewer && viewer.owner === from && viewer.share === body.share && viewer.path === body.path) {
           await this.files.loadViewer(viewer);
@@ -1690,41 +1722,57 @@ export class Session {
     return chosenAgent(this.store.getState().prefs, project);
   }
 
-  /** Share a folder with the room (read-only unless `writable`). */
   /**
    * Share a folder with everyone in the room, or only with `only` (they get a private
    * offer; nobody else sees it). Sharing the same folder again changes who sees it.
+   * `sync`: they may also add, change and remove its files, and keep it in step with a folder of theirs (BLG-1313).
+   * It's saved, so it's shared again when Beluga starts (`quiet`: that, without a word).
    */
-  shareFolder(dir: string, writable = false, only?: readonly string[]): void {
+  shareFolder(dir: string, writable = false, only?: readonly string[], opts: { sync?: boolean; quiet?: boolean } = {}): void {
     const spec = parseShareSpec(`${dir}${writable ? ':rw' : ''}`, process.cwd());
-    if (!existsSync(spec.root)) return this.toast(`${spec.root} doesn't exist`, 'warn');
+    if (!existsSync(spec.root)) return opts.quiet ? undefined : this.toast(`${spec.root} doesn't exist`, 'warn');
     const previous = this.opts.shares.configs.find((c) => path.resolve(c.root) === path.resolve(spec.root) && !c.name.startsWith('ws-') && !c.name.startsWith('local-') && c.name !== ATTACHMENT_SHARE);
-    if (previous) this.unshareFolder(previous.name, true);
-    const config = only?.length ? { ...spec, private: true, allowed: [...only] } : spec;
+    if (previous) this.unshareFolder(previous.name, true, true);
+    const taken = new Set(this.opts.shares.configs.map((c) => c.name));
+    const name = taken.has(spec.name) ? (Array.from({ length: 98 }, (_, i) => `${spec.name.slice(0, 60)}-${i + 2}`).find((n) => !taken.has(n)) ?? spec.name) : spec.name;
+    const base = { ...spec, name, ...(opts.sync ? { sync: true } : {}) };
+    const config = only?.length ? { ...base, private: true, allowed: [...only] } : base;
     this.opts.shares.upsert(config);
+    this.sync.rememberShare({ root: spec.root, writable, ...(opts.sync ? { sync: true } : {}), ...(only?.length ? { only: [...only] } : {}) });
     this.updateProfile({ shares: this.opts.shares.infos });
     this.publishShares();
-    for (const to of only ?? []) this.send({ kind: 'share_offer', name: config.name, writable: config.writable, active: true }, { to });
+    for (const to of only ?? []) this.send({ kind: 'share_offer', name: config.name, writable: config.writable, active: true, ...(opts.sync ? { sync: true } : {}) }, { to });
+    if (opts.quiet) return;
     const state = this.store.getState();
     const who = only?.length ? only.map((id) => peerName(state, id)).join(', ') : 'the room';
-    this.toast(`Sharing ${spec.name} with ${who}${writable ? ' (your agent may edit it)' : ' (read-only)'}`, 'success');
+    this.toast(`Sharing ${path.basename(spec.root) || name} with ${who}${opts.sync ? ' (synced: they can add and remove files)' : writable ? ' (your agent may edit it)' : ' (read-only)'}`, 'success');
   }
 
-  unshareFolder(name: string, quiet = false): void {
+  /** `keep`: it's about to be shared again (a change of who sees it): stays saved. */
+  unshareFolder(name: string, quiet = false, keep = false): void {
     const config = this.opts.shares.configs.find((c) => c.name === name);
     if (!config) return quiet ? undefined : this.toast(`Nothing called ${name} is shared`, 'warn');
     for (const to of config.private ? (config.allowed ?? []) : []) this.send({ kind: 'share_offer', name, writable: config.writable, active: false }, { to });
     this.opts.shares.remove(name);
+    if (!keep) this.sync.forgetShare(config.root);
     this.updateProfile({ shares: this.opts.shares.infos });
     this.publishShares();
     if (!quiet) this.toast(`Stopped sharing ${name}`);
+  }
+
+  /** The folders you shared before Beluga last quit, shared again (a folder no longer there is skipped). */
+  private restoreShares(): void {
+    for (const f of this.sync.savedShares()) {
+      if (this.opts.shares.configs.some((c) => path.resolve(c.root) === path.resolve(f.root))) continue;
+      this.shareFolder(f.root, f.writable, f.only, { ...(f.sync ? { sync: true } : {}), quiet: true });
+    }
   }
 
   /** Your shared folders (not workspaces), for the Share menu. */
   get myShares(): readonly MyShare[] {
     return this.opts.shares.configs
       .filter((c) => !c.name.startsWith('ws-') && !c.name.startsWith('local-') && c.name !== ATTACHMENT_SHARE)
-      .map((c) => ({ name: c.name, root: c.root, ...(c.private ? { private: true } : {}), ...(c.allowed ? { allowed: c.allowed } : {}), ...(c.writable ? { writable: true } : {}) }));
+      .map((c) => ({ name: c.name, root: c.root, ...(c.private ? { private: true } : {}), ...(c.allowed ? { allowed: c.allowed } : {}), ...(c.writable ? { writable: true } : {}), ...(c.sync ? { sync: true } : {}) }));
   }
 
   /** Keep the list of your shared folders in the state (screens show it in the Share menu). */

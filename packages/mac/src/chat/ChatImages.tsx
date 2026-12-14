@@ -19,11 +19,18 @@ export function Thumb({ image, all, index, tiled }: { image: ChatImage; all: rea
   const state = useImage(api, image);
   const name = `${image.label}${image.detail ? ` (${image.detail})` : ''}`;
   if (state.status === 'error') {
-    const why = unavailableText(state.error);
+    const why = unavailableText(state.error, image.local);
+    const gone = imageGone(state.error);
     return (
       <div className={cx(s.thumb, s.failed, tiled && s.tile)} role="img" aria-label={`${name}: ${why.text}`} title={why.detail}>
-        <Icon name={imageGone(state.error) ? 'image' : 'alert'} size={14} />
-        <span>{why.text}</span>
+        <Icon name={gone ? 'image' : 'alert'} size={14} />
+        <span className={s.failedWords}>
+          <span>{why.text}</span>
+          {/* Which file it looked for, so a wrong path shows itself (BLG-1299). */}
+          {gone && image.local ? <span className={s.failedPath}>
+              <bdi dir="ltr">{image.local}</bdi>
+            </span> : null}
+        </span>
       </div>
     );
   }

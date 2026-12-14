@@ -581,6 +581,7 @@ export const PHONE: Record<Method, Side> = {
   'ci.cancel': 'mac',
   'ci.deploy': 'mac',
   'ci.investigateDeploy': 'mac',
+  'ci.afterDeploy': 'mac',
   // Each chat's category: reading and sorting your own list, as the Mac does.
   'triage.settle': 'phone',
   'triage.unsettle': 'phone',
@@ -649,6 +650,20 @@ export const PHONE: Record<Method, Side> = {
   'files.save': 'mac',
   'files.formatter': 'mac',
   'files.format': 'mac',
+  'files.places': 'mac',
+  'files.listLocal': 'mac',
+  'files.setStartFolder': 'mac',
+  'files.newFolder': 'mac',
+  'files.renameLocal': 'mac',
+  'files.trashLocal': 'mac',
+  'files.copyInto': 'mac',
+  'files.putInto': 'mac',
+  'files.newRemoteFolder': 'mac',
+  'files.removeRemote': 'mac',
+  'sync.link': 'mac',
+  'sync.unlink': 'mac',
+  'sync.pause': 'mac',
+  'sync.now': 'mac',
 
   // ---- the phone itself: pairing and removing are done on the Mac
   'companion.pair.start': 'mac',

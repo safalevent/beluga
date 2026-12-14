@@ -340,11 +340,57 @@ a.chip:hover {
   gap: 2px;
 }
 
-/* A command or skill picked from the / list, at the start of the box (BLG-1187): its "/name" in a
-   chip over the room of "/name " (no icon, so even a short name fits whole), leaving a hair of
-   the space after it so the next word doesn't touch it. */
-.chipFace.commandChip {
-  right: 2px;
-  padding: 0 3px 0 2px;
-  color: var(--accent);
+/*
+ * Picked from the @ or / list (a person, an agent, a project, a worktree, a folder, a file, a task, a
+ * command): a chip over the room its words take, as a key's is. Its icon stands in for the "@" or "/",
+ * with a little padding; a name that wouldn't fit is drawn a little smaller (--fit, key-chip-fit.ts).
+ * Each kind in its own colour, the same as its pill in a sent message.
+ */
+.chipFace.pickChip {
+  --pick: var(--accent);
+  inset: -1px auto -1px -1px;
+  width: max-content;
+  min-width: calc(100% - 1px);
+  align-items: center;
+  justify-content: flex-start;
+  gap: 2px;
+  padding: 0 4px 0 3px;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--pick) 13%, var(--bg));
+  box-shadow: inset 0 0 0 0.5px color-mix(in srgb, var(--pick) 34%, transparent);
+  color: color-mix(in srgb, var(--pick) 82%, var(--text));
+  font-size: 0.92em;
+  font-weight: 500;
+  white-space: nowrap;
+}
+.pickChip :global(svg) {
+  flex: none;
+}
+/* A command is always at the start of the box: it may reach into the box's padding, as a time does. */
+.chipFace.pickChip[data-kind='command'] {
+  left: -6px;
+  min-width: calc(100% + 5px);
+}
+.pickChipName {
+  min-width: 0;
+  font-size: calc(1em * var(--fit, 1));
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pickChip[data-kind='claude'] {
+  --pick: var(--claude);
+}
+.pickChip[data-kind='task'] {
+  --pick: var(--info);
+}
+.pickChip[data-kind='folder'],
+.pickChip[data-kind='file'] {
+  background: var(--bg-hover);
+  box-shadow: inset 0 0 0 0.5px var(--hairline-strong);
+  color: var(--text);
+}
+.pickChip[data-kind='folder'] :global(svg),
+.pickChip[data-kind='file'] :global(svg) {
+  color: var(--text-2);
 }

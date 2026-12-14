@@ -627,7 +627,8 @@ describe('work carried by another worktree, and sub-tasks done with their parent
 
 describe('a parent following its sub-tasks', () => {
   it('goes In Progress, In Review and Done with them, Canceled ones left out, and says why', () => {
-    const { board } = setup();
+    const { board, clock } = setup();
+    const later = (): void => void (clock.t += 3_600_000);
     const parent = board.create({ projectId: 'api', title: 'Buglist' }, claude);
     const a = board.create({ projectId: 'api', title: 'A', parent: parent.key }, claude);
     const b = board.create({ projectId: 'api', title: 'B', parent: parent.key }, claude);
@@ -635,26 +636,54 @@ describe('a parent following its sub-tasks', () => {
     expect(board.need(parent.key).status).toBe('todo');
     board.update(a.key, { status: 'in_progress' }, claude);
     expect(board.need(parent.key).status).toBe('in_progress');
+    later();
     board.update(a.key, { status: 'in_review' }, claude);
     board.update(b.key, { status: 'done' }, claude);
     expect(board.need(parent.key).status).toBe('in_progress');
     board.update(c.key, { status: 'canceled' }, claude);
     expect(board.need(parent.key).status).toBe('in_review');
+    later();
     board.update(a.key, { status: 'done' }, claude);
     expect(board.need(parent.key)).toMatchObject({ status: 'done', closedAt: expect.any(Number) });
     expect(board.need(parent.key).activity.at(-1)).toMatchObject({ by: { kind: 'beluga' }, text: 'all 2 sub-tasks are done: moved this from In Review to Done' });
   });
 
   it('opens again when a sub-task does, or a new one comes', () => {
-    const { board } = setup();
+    const { board, clock } = setup();
     const parent = board.create({ projectId: 'api', title: 'Buglist' }, me);
     const a = board.create({ projectId: 'api', title: 'A', status: 'done', parent: parent.key }, me);
     expect(board.need(parent.key).status).toBe('done');
+    clock.t += 3_600_000;
     board.create({ projectId: 'api', title: 'B', parent: parent.key }, me);
     expect(board.need(parent.key).status).toBe('in_progress');
     expect(board.need(parent.key).activity.at(-1)?.text).toBe('a sub-task is open again: moved this from Done to In Progress');
     board.update(a.key, { status: 'in_progress' }, me);
     expect(board.need(parent.key).status).toBe('in_progress');
+  });
+
+  it('folds moving back and forth with its sub-tasks into one line (BLG-1306)', () => {
+    const { board, clock } = setup();
+    const parent = board.create({ projectId: 'api', title: 'Epic' }, me);
+    const a = board.create({ projectId: 'api', title: 'A', parent: parent.key }, claude);
+    const b = board.create({ projectId: 'api', title: 'B', parent: parent.key }, claude);
+    const follows = (): string[] => board.need(parent.key).activity.filter((x) => x.by.kind === 'beluga' && x.kind === 'status').map((x) => x.text);
+    board.update(a.key, { status: 'in_progress' }, claude);
+    board.update(b.key, { status: 'in_review' }, claude);
+    for (let i = 0; i < 5; i++) {
+      clock.t += 60_000;
+      board.update(a.key, { status: 'in_review' }, claude);
+      clock.t += 60_000;
+      board.update(a.key, { status: 'in_progress' }, claude);
+    }
+    expect(board.need(parent.key).status).toBe('in_progress');
+    expect(follows()).toEqual(['a sub-task is under way: moved this from Ready to In Progress']);
+    clock.t += 60_000;
+    board.update(a.key, { status: 'in_review' }, claude);
+    expect(follows()).toEqual(['all 2 sub-tasks are in review or done: moved this from Ready to In Review']);
+    // Long after, a move is a line of its own again.
+    clock.t += 3_600_000;
+    board.update(a.key, { status: 'in_progress' }, claude);
+    expect(follows()).toHaveLength(2);
   });
 
   it('follows them all the way up, and when one moves to another parent or goes', () => {

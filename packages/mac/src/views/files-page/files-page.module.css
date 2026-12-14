@@ -1,0 +1,428 @@
+/* The Files page (BLG-1313): places and shares on the left, a folder in the middle, the open file on the right. */
+.page {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+}
+
+/* ---- the left column: places, your shares, friends' shares */
+.side {
+  width: 232px;
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  border-right: 0.5px solid var(--hairline);
+  background: var(--bg-sunken);
+}
+.sideScroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 10px 8px 12px;
+}
+.sideTitle {
+  padding: 12px 8px 4px;
+  color: var(--text-3);
+  font-size: 0.82rem;
+  font-weight: 600;
+}
+.sideTitle:first-child {
+  padding-top: 2px;
+}
+.sideRow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: var(--row);
+  padding: 3px 8px;
+  border-radius: var(--radius-s);
+  color: var(--text);
+  text-align: left;
+  font: inherit;
+}
+.sideRow:hover {
+  background: var(--bg-hover);
+}
+.sideOn,
+.sideOn:hover {
+  background: var(--bg-selected);
+}
+.sideIcon {
+  flex: none;
+  color: var(--info);
+}
+.sideText {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  line-height: 1.25;
+}
+.sideName,
+.sideSub {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sideSub {
+  color: var(--text-3);
+  font-size: 0.82rem;
+}
+.sideEmpty {
+  padding: 2px 8px 4px;
+  color: var(--text-3);
+  font-size: 0.86rem;
+}
+.sideFoot {
+  flex: none;
+  padding: 10px 12px;
+  border-top: 0.5px solid var(--hairline);
+}
+.sideFoot > * {
+  width: 100%;
+}
+
+/* ---- the folder */
+.main {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.withViewer {
+  flex: 0 0 44%;
+  max-width: 560px;
+  border-right: 0.5px solid var(--hairline);
+}
+.head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  padding: 6px 10px 6px 14px;
+  border-bottom: 0.5px solid var(--hairline);
+}
+.crumbs {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  overflow: hidden;
+  color: var(--text-2);
+  font-weight: 500;
+}
+.crumb {
+  flex: none;
+  max-width: 220px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  padding: 2px 5px;
+  border-radius: var(--radius-s);
+  color: inherit;
+  font: inherit;
+}
+button.crumb:hover {
+  background: var(--bg-hover);
+  color: var(--text);
+}
+.crumbLast {
+  color: var(--text);
+  font-weight: 600;
+}
+.crumbSep {
+  flex: none;
+  color: var(--text-3);
+}
+
+/* ---- the sync card over a shared or synced folder */
+.card {
+  margin: 12px 14px 4px;
+  border: 0.5px solid var(--hairline-strong);
+  border-radius: var(--radius-l);
+  background: var(--bg-raised);
+  overflow: hidden;
+}
+.cardTop {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 12px 12px 12px 14px;
+}
+.badge {
+  flex: none;
+  width: 30px;
+  height: 30px;
+  border-radius: 9px;
+  display: grid;
+  place-items: center;
+}
+.tone-ok {
+  color: var(--ok);
+  background: color-mix(in srgb, var(--ok) 14%, transparent);
+}
+.tone-info {
+  color: var(--info);
+  background: color-mix(in srgb, var(--info) 14%, transparent);
+}
+.tone-warn {
+  color: var(--warn);
+  background: color-mix(in srgb, var(--warn) 16%, transparent);
+}
+.tone-error {
+  color: var(--error);
+  background: color-mix(in srgb, var(--error) 14%, transparent);
+}
+.tone-muted {
+  color: var(--text-2);
+  background: var(--bg-hover);
+}
+.spin {
+  animation: spin 1.2s linear infinite;
+}
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .spin {
+    animation: none;
+  }
+}
+.cardText {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.cardTitle {
+  font-weight: 600;
+  color: var(--text);
+}
+.cardDetail {
+  color: var(--text-2);
+  font-size: 0.9rem;
+}
+.cardActions {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.cardRows {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 0 14px 12px 54px;
+}
+.fact {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  color: var(--text-2);
+  font-size: 0.88rem;
+}
+.fact > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.factLink {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+}
+.factLink:hover {
+  text-decoration: underline;
+}
+.activity {
+  border-top: 0.5px solid var(--hairline);
+  padding: 6px 8px 8px;
+}
+.activityHead {
+  display: flex;
+  align-items: center;
+  padding: 2px 6px 4px;
+  color: var(--text-3);
+  font-size: 0.82rem;
+  font-weight: 600;
+}
+.event {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 3px 6px;
+  border-radius: var(--radius-s);
+  font-size: 0.88rem;
+}
+.eventIn {
+  color: var(--info);
+  flex: none;
+}
+.eventOut {
+  color: var(--ok);
+  flex: none;
+}
+.eventWords {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text);
+}
+.eventWhen {
+  flex: none;
+  color: var(--text-3);
+  font-variant-numeric: tabular-nums;
+}
+.note {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 10px 14px 2px;
+  color: var(--text-2);
+  font-size: 0.88rem;
+}
+
+/* ---- the list */
+.columns,
+.row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 120px 80px;
+  align-items: center;
+  gap: 10px;
+}
+.columns {
+  padding: 8px 22px 4px;
+  color: var(--text-3);
+  font-size: 0.8rem;
+  font-weight: 600;
+}
+.narrow .columns,
+.narrow .row {
+  grid-template-columns: minmax(0, 1fr) 70px;
+}
+.narrow .date {
+  display: none;
+}
+.list {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 0 8px 16px;
+  outline: none;
+}
+.row {
+  height: var(--row);
+  padding: 0 14px 0 14px;
+  border-radius: var(--radius-s);
+  cursor: default;
+}
+.row:hover {
+  background: var(--bg-hover);
+}
+.rowOn,
+.rowOn:hover {
+  background: var(--bg-selected);
+}
+.list:focus .rowOn {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+.list:focus .rowOn .date,
+.list:focus .rowOn .size,
+.list:focus .rowOn svg {
+  color: inherit;
+  opacity: 0.85;
+}
+.name {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.nameText {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.hiddenName {
+  opacity: 0.55;
+}
+.dirIcon {
+  flex: none;
+  color: var(--info);
+}
+.fileIcon {
+  flex: none;
+  color: var(--text-3);
+}
+.shareMark {
+  flex: none;
+  color: var(--ok);
+}
+.date,
+.size {
+  color: var(--text-3);
+  font-size: 0.86rem;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.size {
+  text-align: right;
+}
+.renameInput {
+  flex: 1;
+  min-width: 0;
+  height: 22px;
+  padding: 0 6px;
+  border: 1px solid var(--accent);
+  border-radius: var(--radius-s);
+  background: var(--bg);
+  color: var(--text);
+  font: inherit;
+  outline: none;
+}
+.error {
+  margin: 10px 14px;
+  color: var(--error);
+}
+.drop {
+  position: absolute;
+  inset: 4px 8px;
+  border: 1.5px dashed var(--accent);
+  border-radius: var(--radius-l);
+  background: color-mix(in srgb, var(--accent) 8%, transparent);
+  display: grid;
+  place-items: center;
+  color: var(--accent);
+  font-weight: 600;
+  pointer-events: none;
+  z-index: 2;
+}
+.viewerPane {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+}
+
+.flexFill {
+  flex: 1;
+}
+/* Only to scope .narrow: its children lay out as if it weren't there. */
+.contents {
+  display: contents;
+}
