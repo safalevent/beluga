@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { type FolderCloner, bringIntoTask, bringIntoPendingTask, pendingBinarySides, taskBinarySides, combineOnPlastic, createTask, followBranch, ignoreScratch, layPending, mergeTask, patchCounts, pendingFiles, putAwayTask, removeTask, rewindTask, serverBranches, taskMergePreview, taskReview, taskStatus, updateMainFolder, withoutBinaries } from '../src/workspaces/plastic-tasks.js';
 import { plasticCopy, plasticPick, plasticWhy } from '../src/shared/copy-choice.js';
 import { toastsFailure } from '../src/ipc/client.js';
+import { fingerprint } from '../src/workspaces/carried.js';
 import { fakeCm, verb } from './fake-cm.js';
 
 /** Plastic-mode tasks against a fake cm that answers with real cm 11 output. */
@@ -585,6 +586,55 @@ describe('updating the main folder', () => {
       });
       expect(await followBranch(t.cm, t.dir, '/main')).toMatchObject({ kind: 'failed', message: expect.stringMatching(/locked/) });
       expect(t.file()).toBe('A\nb\nc\n');
+    });
+  });
+
+  // cm update keeps a private file where the merge adds one, with no conflict: it never does that silently.
+  describe('a private file where the merge adds a file', () => {
+    const rel = 'board/items/T-204.json';
+    const added = (ours: string, theirs: string, update: () => string = () => '') => {
+      const dir = tmp();
+      const file = path.join(dir, ...rel.split('/'));
+      mkdirSync(path.dirname(file), { recursive: true });
+      writeFileSync(file, ours);
+      const fake = fakeCm((args) => {
+        if (args[0] === 'status' && args[1] === '--header') return BEHIND;
+        if (args[0] === 'status') return `PR ${path.join(dir, 'board')} False NO_MERGES`;
+        if (args[0] === 'diff') return `"/${rel}"\n`;
+        if (args[0] === 'find') return '9\n';
+        if (args[0] === 'cat') return theirs;
+        if (args[0] === 'update') {
+          const out = update();
+          if (!existsSync(file)) writeFileSync(file, theirs);
+          return out;
+        }
+        return '';
+      });
+      return { dir, ...fake, file: () => readFileSync(file, 'utf8') };
+    };
+
+    it('is a clash, untouched, when it isn’t the merged task’s and differs', async () => {
+      const t = added('todo', 'check');
+      expect(await followBranch(t.cm, t.dir, '/main')).toMatchObject({ kind: 'skipped', clash: true, message: expect.stringMatching(/T-204\.json/) });
+      expect(t.file()).toBe('todo');
+      expect(t.calls.some((c) => c.args[0] === 'update')).toBe(false);
+    });
+
+    it('gives way to the merge when it came along into the task and is still as it came', async () => {
+      const t = added('todo', 'check');
+      const came = [{ path: rel, hash: fingerprint(t.dir, rel) }];
+      expect(await followBranch(t.cm, t.dir, '/main', came)).toMatchObject({ kind: 'updated' });
+      expect(t.file()).toBe('check');
+    });
+
+    it('updates as before when it already has the merge’s content, and comes back when the update fails', async () => {
+      const same = added('check', 'check');
+      expect(await followBranch(same.cm, same.dir, '/main')).toMatchObject({ kind: 'updated' });
+      const t = added('todo', 'check', () => {
+        throw new Error('The workspace is locked');
+      });
+      expect(await followBranch(t.cm, t.dir, '/main', [{ path: rel, hash: fingerprint(t.dir, rel) }])).toMatchObject({ kind: 'failed' });
+      expect(t.file()).toBe('todo');
     });
   });
 });

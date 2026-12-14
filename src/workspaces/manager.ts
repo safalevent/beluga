@@ -3331,7 +3331,9 @@ export class WorkspaceManager {
     if (!result.ok) return result;
     // It follows only from the branch's newest changeset: on an older one (your choice in Plastic) it stays there (B2-76).
     if (head?.branch === into && head.atHead === false) return { ...result, mainFolder: { kind: 'skipped', message: `The main folder was on cs:${head.changeset}, not the newest changeset of ${into}, so it stays there` } };
-    const { kind, message, clash } = await followBranch(this.cm, root, into);
+    // What came along into the merged task: still private here as it came, the merge's version takes its place.
+    const came = this.records.find((r) => r.projectRoot === root && r.branch === branch)?.carried?.files;
+    const { kind, message, clash } = await followBranch(this.cm, root, into, came);
     return { ...result, mainFolder: { kind, message, ...(clash ? { clash } : {}) } };
   }
 

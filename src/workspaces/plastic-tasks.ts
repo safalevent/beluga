@@ -6,7 +6,7 @@ import { mergeThree, unifiedDiff } from '../shared/text-merge.js';
 import { type ChangedFile, type CombineResult, MARKER, type MergeResult, type Review, type Status } from './git.js';
 import { type CloneResult, leaveOut } from './clone-tree.js';
 import { isPlasticProject } from './discovery.js';
-import { fingerprint } from './carried.js';
+import { type CarriedFile, fingerprint } from './carried.js';
 import type { MergeCommit, MergePreview } from './merge-preview.js';
 import { shortBranch } from '../shared/branch-label.js';
 import type { UpdateOutcome } from './sync.js';
@@ -1179,38 +1179,81 @@ export interface MainFolderUpdate {
  * Skipped while it's on a changeset or another branch, or when a file you changed also changed on
  * the server (cm would stop and wait on it).
  */
-export async function followBranch(cm: CmRunner, root: string, into?: string): Promise<MainFolderUpdate & { readonly branch?: string }> {
+export async function followBranch(cm: CmRunner, root: string, into?: string, came: readonly CarriedFile[] = []): Promise<MainFolderUpdate & { readonly branch?: string }> {
+  // Private files the merge's own version replaces (see privateInTheWay): out of the folder for the update, back if it doesn't go through.
+  let aside: readonly { readonly file: string; readonly bytes: Buffer }[] = [];
+  const putBack = (): void => aside.forEach((a) => writeFileSync(a.file, a.bytes));
   try {
     const head = await headOf(cm, root);
     if (!head.branch) return { kind: 'skipped', message: ON_CHANGESET };
     if (into !== undefined && head.branch !== into) return { kind: 'skipped', message: `The main folder is on ${head.branch}, not ${into}, so it stays as it is` };
     if (head.atHead) return { kind: 'up_to_date', branch: head.branch, message: `The main folder already has the latest ${head.branch}` };
-    // Files Plastic never had can't overlap; the rest only matter when the update brings them too.
-    const mine = (await pendingFiles(cm, root)).filter((f) => f.state !== 'untracked');
-    if (mine.length) {
+    const pending = await pendingFiles(cm, root);
+    const mine = pending.filter((f) => f.state !== 'untracked');
+    const own = pending.filter((f) => f.state === 'untracked').map((f) => f.path);
+    let around: readonly MergedHere[] = [];
+    if (pending.length) {
       // cm diff takes two changesets: a branch as the second one is read as a path ("was not found in the set of diffs").
       const newest = await branchHead(cm, root, head.branch);
       if (newest === undefined) return { kind: 'failed', branch: head.branch, message: `Couldn’t update from Plastic: it didn’t say what is new on ${head.branch}. Check that Plastic can be reached, then update again` };
       const incoming = new Set(
         (await cm(root, ['diff', `cs:${head.changeset ?? 0}`, `cs:${newest}`, '--format={path}'])).split(/\r?\n/).map((l) => l.trim().replace(/^"|"$/g, '').replace(/\\/g, '/').replace(/^\//, '')).filter(Boolean),
       );
+      // A private file (or one in a private folder) where the update adds a file: cm update keeps it, with no conflict and no word.
+      const priv = [...incoming].filter((p) => own.some((q) => p === q || p.startsWith(`${q}/`)));
+      if (priv.length) {
+        const way = await privateInTheWay(cm, root, { rep: head.rep, to: newest }, priv, came);
+        if (way.clash.length) {
+          const n = way.clash.length;
+          return { kind: 'skipped', clash: true, branch: head.branch, message: `Plastic now has ${n === 1 ? 'a file' : `${n} files`} that ${n === 1 ? 'is' : 'are'} only local here, with other content (${way.clash.slice(0, 3).join(', ')}${n > 3 ? '…' : ''}). An update would keep yours over Plastic’s. Move, delete or check in ${n === 1 ? 'yours' : 'them'}, or let your agent handle it` };
+        }
+        aside = way.replace.map((rel) => ({ file: path.join(root, rel), bytes: readFileSync(path.join(root, rel)) }));
+      }
       const both = mine.filter((f) => incoming.has(f.path));
       if (both.length) {
         // B2-146: overlaps that merge as text with no shared lines go through by themselves.
         const merged = await mergeLocal(cm, root, { rep: head.rep, from: head.changeset, to: newest }, both);
         if (!merged.ok) return { kind: 'skipped', clash: true, branch: head.branch, message: `Plastic has newer versions of ${merged.files.length === 1 ? 'a file' : `${merged.files.length} files`} you changed here (${merged.files.slice(0, 3).join(', ')}${merged.files.length > 3 ? '…' : ''}), and ${merged.files.length === 1 ? 'it doesn’t' : 'they don’t'} merge by themselves. Check in or undo ${merged.files.length === 1 ? 'it' : 'them'} in Plastic, or let your agent handle it` };
-        return updateAround(cm, root, head.branch, merged.files);
+        around = merged.files;
       }
+    }
+    for (const a of aside) rmSync(a.file, { force: true });
+    if (around.length) {
+      const done = await updateAround(cm, root, head.branch, around);
+      if (done.kind !== 'updated') putBack();
+      return done;
     }
     const out = await cm(root, ['update'], undefined, { stopOn: NOT_MERGED, timeoutMs: MERGE_MS });
     if (NOT_MERGED.test(out)) {
+      putBack();
       const file = /^Not merged file[^:]*:\s*(.+)$/m.exec(out)?.[1]?.trim();
       return { kind: 'failed', clash: true, branch: head.branch, message: `Plastic stopped at ${file ? path.basename(file) : 'a file'}, changed here and on the server: finish the update in the Plastic client` };
     }
     return { kind: 'updated', branch: head.branch, message: `The main folder now has the latest ${head.branch}` };
   } catch (err) {
+    putBack();
     return { kind: 'failed', message: `Couldn’t update from Plastic: ${lastLine(errText(err))}` };
   }
+}
+
+/**
+ * Private files where an update adds a file. One with the same content is fine as it is. One that
+ * came along into the merged task and is still as it came gives way (`replace`): the task took it,
+ * so the merge's version holds that change (as takenInMain for git). Any other is a `clash`.
+ */
+async function privateInTheWay(cm: CmRunner, root: string, at: { readonly rep?: string; readonly to: number }, paths: readonly string[], came: readonly CarriedFile[]): Promise<{ readonly replace: readonly string[]; readonly clash: readonly string[] }> {
+  const replace: string[] = [];
+  const clash: string[] = [];
+  const read = await mapLimit(paths, AT_ONCE, async (rel) => ({ rel, theirs: at.rep ? await catAt(cm, root, at.rep, rel, at.to) : undefined }));
+  for (const { rel, theirs } of read) {
+    const file = path.join(root, rel);
+    if (!existsSync(file) || !statSync(file).isFile()) continue;
+    const bytes = readFileSync(file);
+    if (theirs !== undefined && bytes.equals(Buffer.from(theirs, 'utf8'))) continue;
+    if (came.some((c) => c.path === rel && c.hash && c.hash === fingerprint(root, rel))) replace.push(rel);
+    else clash.push(rel);
+  }
+  return { replace, clash };
 }
 
 interface MergedHere {

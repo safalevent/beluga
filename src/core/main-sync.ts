@@ -227,7 +227,8 @@ export class MainSync {
   private async followLanded(project: Project, landed: readonly string[]): Promise<void> {
     if (this.exclusive.has(project.id) || this.deps.manager.turnLine(project.root).holder) return;
     const ws = this.deps.manager.find(landed[0]!);
-    const out = await this.alone(project.id, () => followBranch(this.cm, project.root, ws?.base ?? project.base));
+    const came = landed.flatMap((id) => this.deps.manager.find(id)?.carried?.files ?? []);
+    const out = await this.alone(project.id, () => followBranch(this.cm, project.root, ws?.base ?? project.base, came));
     if (out.kind === 'updated') this.deps.toast(out.message, 'success');
     this.settle(project, ws?.name ?? 'a task', out);
   }
