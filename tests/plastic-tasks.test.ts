@@ -3,7 +3,7 @@ import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statS
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { type FolderCloner, bringIntoTask, bringIntoPendingTask, pendingBinarySides, taskBinarySides, combineOnPlastic, createTask, followBranch, ignoreScratch, layPending, mergeTask, patchCounts, pendingFiles, putAwayTask, removeTask, rewindTask, serverBranches, taskMergePreview, taskReview, taskStatus, updateMainFolder, withoutBinaries } from '../src/workspaces/plastic-tasks.js';
+import { type FolderCloner, bringIntoTask, bringIntoPendingTask, pendingBinarySides, taskBinarySides, combineOnPlastic, createTask, followBranch, ignoreScratch, layPending, mergeTask, onChangeset, patchCounts, pendingFiles, putAwayTask, removeTask, rewindTask, serverBranches, taskMergePreview, taskReview, taskStatus, updateMainFolder, withoutBinaries } from '../src/workspaces/plastic-tasks.js';
 import { plasticCopy, plasticPick, plasticWhy } from '../src/shared/copy-choice.js';
 import { toastsFailure } from '../src/ipc/client.js';
 import { fingerprint } from '../src/workspaces/carried.js';
@@ -49,10 +49,28 @@ describe('creating a task', () => {
     expect(calls.find((c) => c.args[0] === 'switch')!.cwd).toBe(dir);
   });
 
-  it('is refused while the main folder is on a changeset, before anything is made', async () => {
-    const { cm, calls } = fakeCm(() => `cs:50@${REP} (head:51)\n`);
+  it('a main folder pinned to a changeset starts under that changeset’s branch (Windows paths)', async () => {
+    const root = path.win32.join('C:\\', 'Users', 'me', 'Unity Projects', 'game');
+    const dir = path.join(tmp(), 'task');
+    const { cm, calls } = fakeCm((args, cwd) => {
+      if (args[0] === 'workspace' && args[1] === 'create') mkdirSync(path.join(dir, '.plastic'), { recursive: true });
+      if (args[0] === 'find') return '/main/design-prototype/Map\n';
+      if (args[0] === 'status') return cwd === root ? `cs:603@${REP} (head:610)\n` : `/main/design-prototype/Map/beluga-x@${REP} (cs:610 - head)\n`;
+      return '';
+    });
+    const made = await createTask(cm, { root, dir, name: 'beluga-x', title: 'x', workspace: 'w', codeOnly: false });
+    expect(made).toEqual({ branch: '/main/design-prototype/Map/beluga-x', base: '/main/design-prototype/Map', baseCs: 610, rep: REP });
+    expect(calls.find((c) => c.args[0] === 'find')).toMatchObject({ cwd: root, args: ['find', 'changeset', 'where changesetid=603', '--format={branch}', '--nototal'] });
+  });
+
+  it('is refused while pinned to a changeset whose branch cm can’t say, before anything is made', async () => {
+    const { cm, calls } = fakeCm((args) => (args[0] === 'status' ? `cs:50@${REP} (head:51)\n` : ''));
     await expect(createTask(cm, { root: tmp(), dir: path.join(tmp(), 't'), name: 'beluga-x', title: 'x', workspace: 'w', codeOnly: false })).rejects.toThrow(/Switch the main folder to a branch/);
-    expect(calls).toHaveLength(1);
+    expect(calls.map((c) => verb(c))).not.toContain('branch create');
+  });
+
+  it('a refusal on a pinned folder names the branch to switch to', () => {
+    expect(onChangeset({ changeset: 603 }, '/main/design-prototype/Map')).toMatch(/cs:603.*\/main\/design-prototype\/Map/);
   });
 
   it('starts from a branch whose name has spaces', async () => {

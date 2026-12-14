@@ -42,6 +42,19 @@ export interface PlasticHead {
 }
 
 export const ON_CHANGESET = 'Switch the main folder to a branch in Plastic first.';
+/** ON_CHANGESET, naming the branch to switch to when it is known. */
+export const onChangeset = (head: PlasticHead, branch?: string): string => (branch ? `The main folder is on cs:${head.changeset}, not on a branch: switch it to ${branch} in Plastic first.` : ON_CHANGESET);
+
+/** The branch changeset `cs` was checked in on (cm find changeset); undefined when cm can't say. */
+export async function changesetBranch(cm: CmRunner, dir: string, cs: number): Promise<string | undefined> {
+  const out = await cm(dir, ['find', 'changeset', `where changesetid=${cs}`, '--format={branch}', '--nototal']).catch(() => '');
+  return out.split(/\r?\n/).map((l) => l.trim()).find((l) => l.startsWith('/'));
+}
+
+/** The branch tasks start from for this head: its own, or for a folder pinned to a changeset, that changeset's branch (B2-150). */
+export async function startBranch(cm: CmRunner, dir: string, head: PlasticHead): Promise<string | undefined> {
+  return head.branch ?? (head.changeset !== undefined ? await changesetBranch(cm, dir, head.changeset) : undefined);
+}
 
 export async function headOf(cm: CmRunner, dir: string): Promise<PlasticHead> {
   const out = await cm(dir, ['status', '--header']);
@@ -274,8 +287,11 @@ export interface ForkPoint {
  * nothing of the task ever reaches the server. `head`: the main folder's, when already read.
  */
 export async function createTask(cm: CmRunner, o: { readonly root: string; readonly dir: string; readonly name: string; readonly title: string; readonly workspace: string; readonly codeOnly: boolean; readonly from?: ForkPoint; readonly on?: string; readonly instant?: FolderCloner; readonly timeoutMs?: number; readonly noBranch?: boolean; readonly head?: Promise<PlasticHead> }): Promise<MadeTask> {
-  const head: PlasticHead = o.from ? { branch: o.from.base, changeset: o.from.baseCs, rep: o.from.rep } : o.on ? { ...(await (o.head ?? headOf(cm, o.root))), branch: o.on } : await (o.head ?? headOf(cm, o.root));
-  if (!head.branch) throw new Error(ON_CHANGESET);
+  const read: PlasticHead = o.from ? { branch: o.from.base, changeset: o.from.baseCs, rep: o.from.rep } : o.on ? { ...(await (o.head ?? headOf(cm, o.root))), branch: o.on } : await (o.head ?? headOf(cm, o.root));
+  // A main folder pinned to a changeset: the task starts at the head of that changeset's branch.
+  const startOn = await startBranch(cm, o.root, read);
+  if (!startOn) throw new Error(ON_CHANGESET);
+  const head = { ...read, branch: startOn };
   if (!head.rep) throw new Error('Couldn’t read the Plastic repository from cm status');
   const want = reviewBranchName(head.branch, o.name);
   let branch: string | undefined = o.noBranch ? head.branch : undefined;

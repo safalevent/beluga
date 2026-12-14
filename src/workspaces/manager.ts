@@ -38,7 +38,7 @@ import type { DeleteLoss, DeletePlan, MergeWait, Project, ProjectGroup, PullHead
 import { type ForkOf, ghHosts, originRepo } from './github.js';
 import { type PlasticPlace, changesetBranch } from './history-plastic.js';
 import { ALREADY_EXISTS, CM_MISSING, type CmRunner, type PlasticLine, type PlasticReview, isPlasticWorkspace, reviewBranchName, runCm, toCheckIn } from './plastic.js';
-import { ART_TYPES, type ArtWeight, type BaseReads, type BinarySides, type KeepSides, pendingBinarySides, taskBinarySides, unlandedChangesets, CLOAK, diffPaths, downloadMs, followBranch, ON_CHANGESET, type TaskRef, branchHasReview, branchHead, renameTaskBranch, branchOnServer, mapLimit, branchWithSpace, serverBranches, bringIntoTask, setAside, layAsideBack, bringIntoPendingTask, checkinMainPaths, checkinTask, closeWorkspace, updateMainFolder, combineOnPlastic, createTask, type FolderCloner, headOf, type PlasticHead, ignoreScratch, layPending, mergeComment, mergeTask, openOnBranch, parentBranch, pendingFiles, plasticIdentity, putAwayTask, dropEmptyBranch, remakeBranch, StartGone, removeTask, reopenTask, repOfIdentity, repoGuid, reviewTask, rewindTask, shareableBranch, taskFileDiff, taskMergePreview, taskPoint, taskReview, taskStatus, userIgnoreConf, weighArt } from './plastic-tasks.js';
+import { ART_TYPES, type ArtWeight, type BaseReads, type BinarySides, type KeepSides, pendingBinarySides, taskBinarySides, unlandedChangesets, CLOAK, diffPaths, downloadMs, followBranch, ON_CHANGESET, onChangeset, startBranch, type TaskRef, branchHasReview, branchHead, renameTaskBranch, branchOnServer, mapLimit, branchWithSpace, serverBranches, bringIntoTask, setAside, layAsideBack, bringIntoPendingTask, checkinMainPaths, checkinTask, closeWorkspace, updateMainFolder, combineOnPlastic, createTask, type FolderCloner, headOf, type PlasticHead, ignoreScratch, layPending, mergeComment, mergeTask, openOnBranch, parentBranch, pendingFiles, plasticIdentity, putAwayTask, dropEmptyBranch, remakeBranch, StartGone, removeTask, reopenTask, repOfIdentity, repoGuid, reviewTask, rewindTask, shareableBranch, taskFileDiff, taskMergePreview, taskPoint, taskReview, taskStatus, userIgnoreConf, weighArt } from './plastic-tasks.js';
 import { type MainPending, NO_CHANGESETS, POINT_MAX_BYTES, type PendingPoint, type PendingRewind, bringMainEditsIn, bringPending, changedFiles as mainChanged, checkinLaid, keepPoints, landPending, layPoint, loadPoint, movedBetween, ownChanges, pendingState, pointFile, readMainPending, rewindPending, savePoint, startAgain } from './plastic-pending.js';
 import { plasticPrefix } from '../shared/naming.js';
 import { repoKey, sameRepo } from '../shared/repo-key.js';
@@ -434,8 +434,9 @@ export class WorkspaceManager {
       return fixed;
     }
     const head = await (mainHead ?? headOf(this.cm, project.root));
-    if (!head.branch) throw new WorkspaceError(ON_CHANGESET);
-    return head.branch;
+    const on = await startBranch(this.cm, project.root, head);
+    if (!on) throw new WorkspaceError(ON_CHANGESET);
+    return on;
   }
 
   /**
@@ -446,7 +447,7 @@ export class WorkspaceManager {
     const project = this.repoProject(projectId);
     if (!project.plastic?.native) throw new WorkspaceError(`${project.name} isn’t a Plastic project: checkinPaths is for Plastic main folders`);
     const head = await headOf(this.cm, project.root);
-    if (!head.branch) throw new WorkspaceError(ON_CHANGESET);
+    if (!head.branch) throw new WorkspaceError(onChangeset(head, await startBranch(this.cm, project.root, head)));
     const on = await this.workedOn(project);
     if (on !== head.branch) throw new WorkspaceError(`The main folder is on ${head.branch}, but tasks start from ${on}: check those files in on ${on} in Plastic instead`);
     // Behind its branch (a merge since the last update): update first, your changes kept, so the check-in lands on the head.
@@ -3324,7 +3325,7 @@ export class WorkspaceManager {
 
   private async mergeOnPlasticNow(root: string, branch: string, into: string, dir: string, task?: string): Promise<g.MergeResult> {
     const head = await headOf(this.cm, root).catch(() => undefined);
-    if (head && !head.branch && !this.fixedBranch(root)) throw new WorkspaceError(ON_CHANGESET);
+    if (head && !head.branch && !this.fixedBranch(root)) throw new WorkspaceError(onChangeset(head, await startBranch(this.cm, root, head)));
     const result = await mergeTask(this.cm, { dir, branch, into, comment: `${mergeComment(branch, into)}${task ? `: ${task}` : ''}` }).catch((err: unknown) => {
       throw new WorkspaceError(err instanceof Error ? err.message : String(err));
     });
