@@ -6,7 +6,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { branchState, plasticOnly, pushMainStep } from '../src/core/branch-state.js';
 import { defaultLineOf } from '../packages/mac/src/views/project/home-model.js';
 import { isSyncMainCommand } from '../src/agent/sync-main.js';
-import { type CmRunner, PLASTIC_MARK, type PlasticReview, parseStatusHeader, plasticCheckin, plasticReviewStatus, plasticStatus, plasticUpdate, repSpecOf, requestPlasticReview, reviewBranchName, toCheckIn, within } from '../src/workspaces/plastic.js';
+import { type CmRunner, PLASTIC_MARK, commentInFile, type PlasticReview, parseStatusHeader, plasticCheckin, plasticReviewStatus, plasticStatus, plasticUpdate, repSpecOf, requestPlasticReview, reviewBranchName, toCheckIn, within } from '../src/workspaces/plastic.js';
 import { pushWords } from '../src/workspaces/push-main.js';
 import type { Project, ProjectSync, Workspace } from '../src/workspaces/types.js';
 
@@ -146,18 +146,33 @@ describe('check in (Push main on a Plastic project)', () => {
     expect(await toCheckIn(repo, 'main')).toBe(0);
   });
 
-  it('sends a file name with letters outside English as an argument, never on stdin, where cm would drop it', async () => {
+  it('checks in many files with letters outside English in their names at once, more than a command line holds', async () => {
     mkdirSync(path.join(repo, 'görev'));
-    writeFileSync(path.join(repo, 'görev', 'düzeltme.txt'), 'x\n');
-    writeFileSync(path.join(repo, 'plain.txt'), 'y\n');
+    const names = Array.from({ length: 400 }, (_, i) => path.join('görev', `düzeltme şğı çatal ${String(i).padStart(3, '0')} ${'ü'.repeat(60)}.txt`));
+    for (const n of names) writeFileSync(path.join(repo, n), 'x\n');
     git(repo, 'add', '-A');
     git(repo, 'commit', '-qm', 'Names');
     const { cm, calls } = fakeCm({ checkin: 'Created changeset cs:59@game@cloud' });
     expect(await plasticCheckin(repo, 'main', '/main', cm)).toMatchObject({ kind: 'pushed' });
     const sent = calls.find((c) => c.args[0] === 'checkin')!;
-    expect(sent.input).toBeUndefined();
-    expect(sent.args).not.toContain('-');
-    expect(sent.args).toEqual(expect.arrayContaining([path.join(repo, 'görev', 'düzeltme.txt'), path.join(repo, 'plain.txt')]));
+    expect(sent.args).toContain('-');
+    expect(sent.args.join(' ').length).toBeLessThan(2000);
+    expect(sent.input!.split('\n').sort()).toEqual(names.map((n) => path.join(repo, n)).sort());
+  });
+
+  it('gives cm a comment with line breaks in a file, so the paths still go on stdin with the console on UTF-8', async () => {
+    const seen: { args: readonly string[]; comment?: string }[] = [];
+    const inner: CmRunner = async (_cwd, args) => {
+      const file = args.find((a) => a.startsWith('-commentsfile='))?.slice('-commentsfile='.length);
+      seen.push({ args, ...(file ? { comment: readFileSync(file, 'utf8') } : {}) });
+      return '';
+    };
+    await commentInFile(inner)(repo, ['checkin', '-', '-c=Fix çatal\nAdd görev'], 'a\nb');
+    await commentInFile(inner)(repo, ['checkin', '-', '-c=One line'], 'a');
+    expect(seen[0]!.args.some((a) => /[\r\n]/.test(a))).toBe(false);
+    expect(seen[0]!.comment).toBe('﻿Fix çatal\nAdd görev');
+    expect(existsSync(seen[0]!.args.find((a) => a.startsWith('-commentsfile='))!.slice('-commentsfile='.length))).toBe(false);
+    expect(seen[1]!.args).toEqual(['checkin', '-', '-c=One line']);
   });
 
   it('leaves files you are editing in the main folder alone', async () => {

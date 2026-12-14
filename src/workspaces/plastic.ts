@@ -1,5 +1,6 @@
 import { execFile } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { git, gitInput, tryGit } from './git.js';
 import { findTool } from './pr.js';
@@ -73,7 +74,27 @@ export const inRealFolder =
       return cm(real, args, input, opts);
     });
 
-export const runCm: CmRunner = inRealFolder((cwd, args, input, opts) => cmRunner(cmPath(), [], process.platform === 'win32' && hasCm())(cwd, withPatchTool(args, args[0] === 'patch' ? patchDiffTool() : undefined), input, opts));
+/**
+ * A comment with line breaks (one commit subject a line) can't go through cmd, so cm would start without
+ * the UTF-8 console and drop stdin paths with letters outside ASCII. It goes in a file instead (UTF-8
+ * with a BOM, so cm reads it as such), removed once cm is done.
+ */
+export const commentInFile =
+  (cm: CmRunner): CmRunner =>
+  async (cwd, args, input, opts) => {
+    const at = args.findIndex((a) => a.startsWith('-c=') && /[\r\n]/.test(a));
+    if (at < 0) return cm(cwd, args, input, opts);
+    const dir = mkdtempSync(path.join(os.tmpdir(), 'beluga-cm-'));
+    const file = path.join(dir, 'comment.txt');
+    writeFileSync(file, `﻿${args[at]!.slice(3)}`, 'utf8');
+    try {
+      return await cm(cwd, args.map((a, i) => (i === at ? `-commentsfile=${file}` : a)), input, opts);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  };
+
+export const runCm: CmRunner = commentInFile(inRealFolder((cwd, args, input, opts) => cmRunner(cmPath(), [], process.platform === 'win32' && hasCm())(cwd, withPatchTool(args, args[0] === 'patch' ? patchDiffTool() : undefined), input, opts)));
 
 /**
  * Windows: cm writes and reads in the console's code page (857 on a Turkish system, 437, 932…), so a
@@ -225,18 +246,12 @@ export async function plasticStatus(root: string, branch: string, cm: CmRunner =
 const errText = (err: unknown): string => (err instanceof Error ? err.message : String(err));
 const lastLine = (s: string): string => s.trim().split('\n').filter(Boolean).at(-1) ?? s;
 
-/** The longest path list sent to cm as arguments (Windows allows 32,767 characters for a whole command). */
-const ARGS_MAX = 24_000;
 /**
- * How paths go to `cm checkin`: on stdin ("-"), so a long list never hits the command line's limit.
- * cm reads stdin in the console's code page and silently drops a path with letters outside it
- * (checked with cm 11), so a list with any non-ASCII path goes as arguments, which arrive whole.
+ * How paths go to cm: on stdin ("-"), so a long list never hits the command line's limit. cm reads
+ * stdin in the console's code page: runCm keeps that UTF-8 on Windows (checked with cm 11.0.16 and
+ * names like "görev/düzeltme şğı.txt"), and commentInFile keeps a multi-line comment from turning it off.
  */
-export function cmPaths(paths: readonly string[]): { readonly args: readonly string[]; readonly input?: string } {
-  if (paths.every((p) => /^[\x20-\x7e]*$/.test(p))) return { args: ['-'], input: paths.join('\n') };
-  if (paths.reduce((n, p) => n + p.length + 3, 0) > ARGS_MAX) throw new Error('Too many files to check in at once with letters outside English in their names: check them in from the Plastic client');
-  return { args: paths };
-}
+export const cmPaths = (paths: readonly string[]): { readonly args: readonly string[]; readonly input: string } => ({ args: ['-'], input: paths.join('\n') });
 const label = (plastic: string | undefined): string => `Plastic ${plastic ?? ''}`.trim();
 /** cm's words when others checked in to the same files since this workspace's changeset. */
 const NEEDS_UPDATE = /not.{0,20}head|update.{0,40}(first|before)|merge (is )?(needed|required)|out of date|newer (version|revision)/i;
