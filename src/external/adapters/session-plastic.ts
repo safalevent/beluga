@@ -1,5 +1,6 @@
 import { existsSync } from 'node:fs';
 import type { Session } from '../../core/session.js';
+import { splitCarried } from '../../workspaces/carried.js';
 import type { CommitInfo } from '../../workspaces/history.js';
 import { plasticCommit, plasticLog } from '../../workspaces/history-plastic.js';
 import { ownChanges, pendingState } from '../../workspaces/plastic-pending.js';
@@ -84,8 +85,10 @@ export function sessionPlastic(session: Session): PlasticPort {
         };
       }
       if (!ws.branch) return refuse('That is not a Plastic task: give a task’s id, from list_work.');
-      const [numbers, pending] = await Promise.all([taskStatus(cm, { dir: ws.path, branch: ws.branch, base: into, baseCs: ws.plasticTask.baseCs }), pendingFiles(cm, ws.path)]);
-      return { task: ws.id, name: ws.name, branch: ws.branch, mergesInto: into, startedAtChangeset: ws.plasticTask.baseCs, changesetsAhead: numbers.ahead, changesetsBehind: numbers.behind, merged: Boolean(numbers.landed), ...pendingOf(pending) };
+      const [numbers, all] = await Promise.all([taskStatus(cm, { dir: ws.path, branch: ws.branch, base: into, baseCs: ws.plasticTask.baseCs }), pendingFiles(cm, ws.path)]);
+      // What came along from the main folder at the start, still as it came, is not the task's work (B2-145): the app's Merge leaves it out too.
+      const { left, own } = splitCarried(ws.path, ws.carried, all);
+      return { task: ws.id, name: ws.name, branch: ws.branch, mergesInto: into, startedAtChangeset: ws.plasticTask.baseCs, changesetsAhead: numbers.ahead, changesetsBehind: numbers.behind, merged: Boolean(numbers.landed), ...pendingOf(own), ...(left.length ? { cameAlong: left.slice(0, FILES_MAX), cameAlongCount: left.length } : {}) };
     },
     changes: async (id, file) => {
       const ws = task(id);

@@ -65,3 +65,12 @@ export function checkCarrySize(dir: string, paths: readonly string[]): void {
 
 /** The carried files that are still local only: among `dirty` (not committed, or pending) and as they came. */
 export const carriedLeft = (dir: string, carried: Carried | undefined, dirty: ReadonlySet<string>): string[] => (carried?.files ?? []).filter((c) => dirty.has(c.path) && fingerprint(dir, c.path) === c.hash).map((c) => c.path);
+
+/**
+ * A workspace's local changes split in two (B2-145): `left`, the carried files still as they came,
+ * and `own`, the rest (its own work). A Plastic move is one change with two paths: its old one counts with it.
+ */
+export function splitCarried<T extends { readonly path: string; readonly from?: string | undefined }>(dir: string, carried: Carried | undefined, dirty: readonly T[]): { readonly left: string[]; readonly own: T[] } {
+  const left = carriedLeft(dir, carried, new Set(dirty.flatMap((f) => [f.path, ...(f.from ? [f.from] : [])])));
+  return { left, own: dirty.filter((f) => !left.includes(f.path) && !(f.from && left.includes(f.from))) };
+}

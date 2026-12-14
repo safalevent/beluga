@@ -2,7 +2,7 @@ import { shortBranch } from '../shared/branch-label.js';
 import { cnbRepoOf } from './cnb.js';
 import { azureRepoOf } from './azure.js';
 import { type LandResult, changedFiles, landOnto } from './land.js';
-import { type CarriedFile, carriable, carriedLeft, checkCarrySize, fingerprint } from './carried.js';
+import { type CarriedFile, carriable, carriedLeft, checkCarrySize, fingerprint, splitCarried } from './carried.js';
 import { type MergePreview, mergePreview } from './merge-preview.js';
 import { createHash, randomUUID } from 'node:crypto';
 import { onPlastic } from '../core/branch-state.js';
@@ -2711,10 +2711,9 @@ export class WorkspaceManager {
   private async carriedIn(ws: WorkspaceRecord): Promise<{ readonly left: string[]; readonly own: number }> {
     const live = !ws.archived && existsSync(ws.path);
     if (!ws.carried?.files.length || !live) return { left: [], own: 0 };
-    // A Plastic move is one change with two paths: its old one counts with it.
     const dirty: readonly { readonly path: string; readonly from?: string }[] = ws.plasticTask ? await pendingFiles(this.cm, ws.path) : [...new Set(changedFiles(await g.git(ws.path, ['--no-optional-locks', 'status', '--porcelain', '-z', '--untracked-files=all'])))].map((p) => ({ path: p }));
-    const left = carriedLeft(ws.path, ws.carried, new Set(dirty.flatMap((f) => [f.path, ...(f.from ? [f.from] : [])])));
-    return { left, own: dirty.filter((f) => !left.includes(f.path) && !(f.from && left.includes(f.from))).length };
+    const { left, own } = splitCarried(ws.path, ws.carried, dirty);
+    return { left, own: own.length };
   }
 
   /** A task's numbers without what came along: `changed` is its own work, `carried` what is still local only. */

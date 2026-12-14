@@ -118,7 +118,7 @@ export function plasticTools(reads: ChatRead, port: WorkspacePort): ExternalTool
   return [
     {
       name: 'plastic_status',
-      description: 'A Plastic project’s main folder, or one of its tasks, asked of Plastic now. A project: the branch and changeset its main folder is on, whether newer changesets wait there (behind), the branch tasks start from, and the pending files. A task: its branch, the branch it merges into, its changesets ahead and behind, whether it is merged, and its pending files (not checked in). A task in pending changes mode (pendingChanges: true, no branch): the branch it is on, its work that is pending in the main folder (inMainFolder), how many of its files are not there yet, and whether that work was checked in.',
+      description: 'A Plastic project’s main folder, or one of its tasks, asked of Plastic now. A project: the branch and changeset its main folder is on, whether newer changesets wait there (behind), the branch tasks start from, and the pending files. A task: its branch, the branch it merges into, its changesets ahead and behind, whether it is merged, and its pending files (not checked in). Files that came along from the main folder at its start and are still as they came are not its work: they are in cameAlong, not in pending, and they never stop a merge. A task in pending changes mode (pendingChanges: true, no branch): the branch it is on, its work that is pending in the main folder (inMainFolder), how many of its files are not there yet, and whether that work was checked in.',
       inputSchema: { where },
       resolve: (args, grant) => place(args.where, grant, 'either', 'worktree_info, or git_fetch for a project'),
       run: async (args) => data(await plastic().status(idOf(args.where))),
