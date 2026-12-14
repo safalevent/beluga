@@ -89,6 +89,8 @@ export interface LanderDeps {
 export class Lander {
   private lastLog: readonly LogItem[];
   private readonly landing = new Set<string>();
+  /** Worktrees whose conflict Beluga is handing to their agent: no turn is queued yet. */
+  private readonly solving = new Set<string>();
   /** Worktrees whose agent was asked to rebase after a conflict: a second conflict in a row stops there. */
   private readonly askedToRebase = new Set<string>();
   private readonly unsubscribe: () => void;
@@ -111,6 +113,11 @@ export class Lander {
       if (ws) this.deps.turnEnded?.(ws.id);
       if ((ws?.landOnBase || ws?.plasticTask?.pendingMode) && ws.kind === 'worktree' && !ws.archived && !this.deps.hasPr(ws.id)) void this.land(ws.id);
     }
+  }
+
+  /** Its work is going to the main folder now (from its turn's end; a pending changes task's copy), or its conflict is going to its agent: the chat isn't over yet (B2-129). */
+  busy(id: string): boolean {
+    return this.landing.has(id) || this.solving.has(id);
   }
 
   /**
@@ -145,7 +152,8 @@ export class Lander {
     const solvable = !result.ok && ((result.reason === 'moved' && result.newer !== 'task') || result.reason === 'dirty');
     if (solvable && ws.plasticTask?.pendingMode && this.deps.solvePlastic && !this.askedToRebase.has(ws.id)) {
       this.askedToRebase.add(ws.id);
-      void this.deps.solvePlastic(ws.id);
+      this.solving.add(ws.id);
+      void this.deps.solvePlastic(ws.id).finally(() => this.solving.delete(ws.id));
       return true;
     }
     if (result.ok) {

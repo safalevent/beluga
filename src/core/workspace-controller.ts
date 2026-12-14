@@ -2265,6 +2265,11 @@ export class WorkspaceController {
     return this.lander.land(id);
   }
 
+  /** Its work is going to the main folder right now (Lander.busy). */
+  landing(id: string): boolean {
+    return this.lander.busy(id);
+  }
+
   /** Pending changes mode: check in, from the main folder, what this task put there (WorkspaceManager.checkInPending). → whether it was. */
   async checkInPending(id: string, comment: string): Promise<boolean> {
     // What can't be put in the main folder says why in the landing's own words (the check-in would only say "put it there first").

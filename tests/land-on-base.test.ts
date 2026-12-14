@@ -6,11 +6,14 @@ import { describe, expect, it } from 'vitest';
 import { buildCommitAppend } from '../src/agent/prompt.js';
 import { branchState, pushMainStep } from '../src/core/branch-state.js';
 import { Lander, landingWords, rebasePrompt, turnsEnded } from '../src/core/land-on-base.js';
+import type { Session } from '../src/core/session.js';
 import type { LogItem, Store } from '../src/core/store.js';
+import { sessionControl } from '../src/external/adapters/session-control.js';
 import { type LandResult, changedFiles, landOnto } from '../src/workspaces/land.js';
 import { WorkspaceManager } from '../src/workspaces/manager.js';
 import { WorkspaceStore } from '../src/workspaces/store.js';
 import type { Project, ProjectSync, Workspace } from '../src/workspaces/types.js';
+import { waitFor } from './helpers.js';
 
 /** Straight to main (BLG-973): a worktree's work lands on its base in the main folder, as a straight line. */
 
@@ -305,6 +308,36 @@ describe('the lander', () => {
     };
     return { step, said, asked, lands, solved, lander };
   }
+
+  it('a wait on a pending changes task ends after its files are in the main folder, not when its turn ends (B2-129)', async () => {
+    let state = { log: [card('started')] as LogItem[], selfId: 'me', projects: [], approvals: [], questions: [] };
+    const listeners: Array<() => void> = [];
+    const store = { getState: () => state, subscribe: (l: () => void) => (listeners.push(l), () => undefined), dispatch: () => undefined } as unknown as Store;
+    const main = new Set<string>();
+    let copy!: () => void;
+    const lander = new Lander({
+      store,
+      find: () => ({ ...worktree, name: 'jump', branch: undefined, plasticTask: { rep: 'game@example.com', pendingMode: { laid: {} } } }) as unknown as Workspace,
+      // The copy to the main folder takes a while.
+      land: () => new Promise<LandResult>((done) => (copy = () => (main.add('Jump.cs'), done({ ok: true, landed: 1, pending: true })))),
+      target: () => '/main',
+      hasPr: () => false,
+      toast: () => undefined,
+      askClaude: () => undefined,
+      ensureLoaded: () => undefined,
+      landed: () => undefined,
+    });
+    const control = sessionControl({ store, workspaces: { landing: (id: string) => lander.busy(id) } } as unknown as Session);
+    // What the main folder holds at the moment the wait would say completed.
+    const waited = waitFor(() => control.run('w1').status === 'completed' && [...main]);
+    state = { ...state, log: [card('done')] };
+    for (const l of listeners) l();
+    // The turn is over, its files are not there yet: still running.
+    expect(control.run('w1')).toMatchObject({ status: 'running', chatBusy: true });
+    expect(control.run('w1', 'r1')).toMatchObject({ status: 'completed', chatBusy: true });
+    copy();
+    expect(await waited).toEqual(['Jump.cs']);
+  });
 
   it('lands when the turn ends, with a merged line in the chat', async () => {
     const t = setup([{ ok: true, landed: 1 }]);

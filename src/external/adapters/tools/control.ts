@@ -114,7 +114,7 @@ export function controlTools(reads: ChatRead, control: ChatControl, opts: { read
     },
     {
       name: 'beluga_chat_wait',
-      description: 'Wait for a run. It ends on completed, failed, cancelled or interrupted, or on a pending question or approval. A pending approval is for a person: no tool answers it. A timeout does not cancel the work: call this again. Read terminal, not only status: the work is over only when terminal is true and chatBusy is absent. With timedOut true (timeoutMs 0 too) the status is queued or running and the work goes on. With no runId it answers for the chat: running while a thread under it still works after its own turn ended. With a runId, chatBusy: true says that run ended but the chat still has work going. Do not merge before then.',
+      description: 'Wait for a run. It ends on completed, failed, cancelled or interrupted, or on a pending question or approval. A pending approval is for a person: no tool answers it. A timeout does not cancel the work: call this again. Read terminal, not only status: the work is over only when terminal is true and chatBusy is absent. With timedOut true (timeoutMs 0 too) the status is queued or running and the work goes on. With no runId it answers for the chat: running while a thread under it still works after its own turn ended, or while Beluga still puts a pending changes task\'s files in the main folder. With a runId, chatBusy: true says that run ended but the chat still has work going. Do not merge before then.',
       inputSchema: { chat: z.string().max(300), runId: z.string().max(256).optional(), timeoutMs: z.number().int().min(0).max(WAIT_MAX_MS).optional() },
       resolve: (args, grant) => chatTarget(args.chat, grant, false),
       run: async (args) => {
