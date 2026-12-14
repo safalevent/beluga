@@ -546,6 +546,47 @@ describe('updating the main folder', () => {
     });
     expect(await followBranch(broken.cm, root, '/main')).toMatchObject({ kind: 'failed', message: expect.stringMatching(/locked/) });
   });
+
+  // B2-146: a file you changed that the merge changed too.
+  describe('a file changed here and on the server', () => {
+    const overlap = (ours: string, theirs: string, update: () => string = () => '') => {
+      const dir = tmp();
+      writeFileSync(path.join(dir, 'm.txt'), ours);
+      const fake = fakeCm((args) => {
+        if (args[0] === 'status' && args[1] === '--header') return BEHIND;
+        if (args[0] === 'status') return `CH ${path.join(dir, 'm.txt')} False NO_MERGES`;
+        if (args[0] === 'diff') return '"/m.txt"\n';
+        if (args[0] === 'find') return '9\n';
+        if (args[0] === 'cat') return args[1]!.includes('#cs:7') ? 'a\nb\nc\n' : theirs;
+        return args[0] === 'update' ? update() : '';
+      });
+      return { dir, ...fake, file: () => readFileSync(path.join(dir, 'm.txt'), 'utf8') };
+    };
+
+    it('merges by itself when your lines and the server’s differ, keeping your change', async () => {
+      const t = overlap('A\nb\nc\n', 'a\nb\nC\n');
+      expect(await followBranch(t.cm, t.dir, '/main')).toMatchObject({ kind: 'updated' });
+      expect(t.file()).toBe('A\nb\nC\n');
+      const order = t.calls.map((c) => c.args[0]);
+      expect(order.indexOf('undo')).toBeGreaterThan(-1);
+      expect(order.indexOf('undo')).toBeLessThan(order.indexOf('update'));
+    });
+
+    it('is skipped, untouched, when both changed the same lines', async () => {
+      const t = overlap('X\nb\nc\n', 'Y\nb\nc\n');
+      expect(await followBranch(t.cm, t.dir, '/main')).toMatchObject({ kind: 'skipped', clash: true, message: expect.stringMatching(/m\.txt/) });
+      expect(t.file()).toBe('X\nb\nc\n');
+      expect(t.calls.some((c) => c.args[0] === 'update' || c.args[0] === 'undo')).toBe(false);
+    });
+
+    it('puts your version back when the update fails after it was undone', async () => {
+      const t = overlap('A\nb\nc\n', 'a\nb\nC\n', () => {
+        throw new Error('The workspace is locked');
+      });
+      expect(await followBranch(t.cm, t.dir, '/main')).toMatchObject({ kind: 'failed', message: expect.stringMatching(/locked/) });
+      expect(t.file()).toBe('A\nb\nc\n');
+    });
+  });
 });
 
 describe('forking and rewinding a task', () => {

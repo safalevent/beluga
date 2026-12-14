@@ -7,12 +7,13 @@ import { type ForkOf, type GhRunner, type GitHubInfo, type GitHubRepo, fetchFork
 import type { WorkspaceManager } from '../workspaces/manager.js';
 import { type PushMainOutcome, pushDefault, pushWords } from '../workspaces/push-main.js';
 import { type CmRunner, dropReviewWorkspace, plasticCheckin, plasticReviewStatus, plasticStatus, plasticUpdate, requestPlasticReview, runCm } from '../workspaces/plastic.js';
-import { updateMainFolder } from '../workspaces/plastic-tasks.js';
+import { followBranch, updateMainFolder } from '../workspaces/plastic-tasks.js';
 import * as sync from '../workspaces/sync.js';
 import type { Project, Workspace } from '../workspaces/types.js';
 import { FETCH_EVERY_DEFAULT } from '../shared/background-fetch.js';
 import { belugaHome } from './home.js';
 import { pace } from './power-saver.js';
+import type { MainStuck } from './store.js';
 
 /**
  * Keeping each project's main folder current, for the project home's Update main / Fetch: a
@@ -43,6 +44,8 @@ export interface MainSyncDeps {
   readonly merged?: (wsId: string) => void;
   /** A Plastic task went to a code review: its board tasks move to In Review. */
   readonly inReview?: (wsId: string) => void;
+  /** A Plastic main folder couldn't take a merged task's work by itself (a NeedsYou item), or it has it now (undefined). */
+  readonly stuck?: (projectId: string, stuck?: MainStuck) => void;
   readonly gh?: GhRunner;
   /** Plastic's cm (tests: a fake). */
   readonly cm?: CmRunner;
@@ -208,10 +211,29 @@ export class MainSync {
     }
     // Merged in Plastic since the last check (a teammate, or a review merged there): its tasks are done.
     for (const id of native?.landed ?? []) this.deps.merged?.(id);
+    if (native?.landed.length) await this.followLanded(project, native.landed).catch(() => undefined);
     await this.deps.refresh();
     if (!error) return { ok: true };
     if (!opts.quiet) this.deps.toast(error, 'error');
     return { ok: false, reason: 'other', message: error };
+  }
+
+  /**
+   * Tasks merged in Plastic outside Beluga (a teammate, a review): the main folder follows their
+   * branch by itself, your changes kept (B2-146). Busy (an update running, a task's turn): left to that.
+   */
+  private async followLanded(project: Project, landed: readonly string[]): Promise<void> {
+    if (this.exclusive.has(project.id) || this.deps.manager.turnLine(project.root).holder) return;
+    const ws = this.deps.manager.find(landed[0]!);
+    const out = await this.alone(project.id, () => followBranch(this.cm, project.root, ws?.base ?? project.base));
+    if (out.kind === 'updated') this.deps.toast(out.message, 'success');
+    this.settle(project, ws?.name ?? 'a task', out);
+  }
+
+  /** A NeedsYou item when the main folder couldn't follow a merge (your changes in the way, or cm failed); gone once it has. */
+  settle(project: Project, task: string, out: { readonly kind: string; readonly message: string; readonly clash?: true }): void {
+    if (out.kind === 'updated' || out.kind === 'up_to_date') this.deps.stuck?.(project.id);
+    else if (out.clash || out.kind === 'failed') this.deps.stuck?.(project.id, { project: project.name, task, why: out.message, at: this.now });
   }
 
   private get cm(): CmRunner {
@@ -340,6 +362,7 @@ export class MainSync {
     // Plastic: where main stands now (at head after an update, unless someone checked in meanwhile).
     if (onPlastic(project)) await this.askPlastic(project, { quiet: true });
     else await this.deps.refresh();
+    if (onPlastic(project) && (outcome.kind === 'updated' || outcome.kind === 'up_to_date')) this.deps.stuck?.(projectId);
     if (!quiet) this.report(outcome, extra);
     return outcome;
   }

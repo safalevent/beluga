@@ -612,6 +612,19 @@ function dialogueItems(state: DomainState): NeedsYou[] {
   });
 }
 
+/** A Plastic main folder that couldn't take a merged task's work by itself (B2-146): why, until it updates. */
+function mainStuckItems(state: DomainState): NeedsYou[] {
+  return Object.entries(state.mainStuck ?? {}).map(([projectId, s]) => ({
+    id: `main-stuck:${projectId}:${s.at}`,
+    kind: 'request' as const,
+    title: clip(`${s.project}: the main folder didn’t update after ${s.task} merged`, 500),
+    detail: clip(s.why, 64_000),
+    from: clip(s.project, 100),
+    askedAt: s.at,
+    actions: [{ label: 'Got It', tone: 'main' as const, method: 'needs.dismiss', args: [`main-stuck:${projectId}:${s.at}`] }],
+  }));
+}
+
 /** Everything waiting for you, in no order and uncut (needsYou sorts and keeps 50), minus what you dismissed. */
 export function allNeeds(state: DomainState): NeedsYou[] {
   const dismissed = state.dismissedNeeds ?? [];
@@ -638,6 +651,7 @@ export function waitingNeeds(state: DomainState): NeedsYou[] {
     ...sharedPlanItems(state),
     ...sentinelItems(state),
     ...dialogueItems(state),
+    ...mainStuckItems(state),
   ];
 }
 

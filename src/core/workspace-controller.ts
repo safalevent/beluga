@@ -426,6 +426,7 @@ export class WorkspaceController {
       open: (wsId) => this.open(wsId),
       merged: (wsId) => this.emit({ kind: 'merged', id: wsId }),
       inReview: (wsId) => this.emit({ kind: 'in_review', id: wsId }),
+      stuck: (projectId, stuck) => deps.store.dispatch({ type: 'main_stuck', projectId, ...(stuck ? { stuck } : {}) }),
     });
     this.lander = new Lander({
       store: deps.store,
@@ -2233,6 +2234,8 @@ export class WorkspaceController {
       const remote = push ? ` Pushing it to ${upstream}…` : upstream ? ` Nothing is pushed: Push ${into} is on the branch button when you’re ready.` : '';
       // A Plastic task merges on the server: its branch's changes are on the branch it began from.
       const stayed = result.mainFolder && (result.mainFolder.kind === 'skipped' || result.mainFolder.kind === 'failed') ? `. ${result.mainFolder.message}` : '';
+      const project = this.deps.manager.list.find((p) => p.id === ws.projectId);
+      if (result.mainFolder && project) this.mainSync.settle(project, ws.name, result.mainFolder);
       this.deps.toast(ws.plasticTask ? `Merged ${ws.branch} into ${ws.base} on Plastic${stayed}` : `Merged ${ws.branch} into ${into} in the main folder.${remote}`, 'success');
       // A line across its chat: what's above it is in the main folder now.
       this.ensureLoaded(id);
