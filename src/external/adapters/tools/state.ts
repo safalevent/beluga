@@ -127,6 +127,7 @@ export function stateTools(port: StatePort, control: ChatControl): ExternalToolD
     return {
       blockedBy: facts.blockedBy.slice(0, FIELD_ITEMS),
       criteria: criteria(facts.acceptance).slice(0, FIELD_ITEMS).map((c) => ({ text: untrusted(c.text, CRITERION_MAX), state: c.state, ...(c.reason ? { reason: untrusted(c.reason, CRITERION_MAX) } : {}) })),
+      ...(facts.landHeld ? { landHeld: facts.landHeld } : {}),
     };
   };
   const callBoard: Run = (def, args, grant) => call(createBoardToolDefs(port.board(agent(grant), has(grant))), def.name, typeof args.project === 'string' ? { ...args, project: port.projectName(args.project) ?? args.project } : args);
@@ -157,7 +158,7 @@ export function stateTools(port: StatePort, control: ChatControl): ExternalToolD
 
   return [
     ...adapt(boardDefs, runBoard, [
-      { name: 'task_get', shape: keyed, resolve: (a, g) => taskTarget(a.key, g), extra: ' Beside the text: blockedBy ([{key, status, open}]) and criteria ([{text, state: done|open|deferred|not_done, reason}]) as fields.' },
+      { name: 'task_get', shape: keyed, resolve: (a, g) => taskTarget(a.key, g), extra: ' Beside the text: blockedBy ([{key, status, open}]) and criteria ([{text, state: done|open|deferred|not_done, reason}]) as fields, and landHeld: why its own land (Straight to main) waits, while it does.' },
       { name: 'task_list', resolve: () => nothing, extra: ' It shows only tasks in the projects this agent reaches.' },
       { name: 'task_create', drop: ['private'], resolve: taskCreate, extra: ' Name the project, or a parent task.' },
       { name: 'board_create', resolve: (a, g) => ((a.repos as readonly string[]).every((r) => named(r, g)) ? nothing : { target: '', inScope: false }) },

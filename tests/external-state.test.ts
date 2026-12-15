@@ -229,6 +229,9 @@ describe('the board, sentinel, dashboard and plan tools for an external agent', 
       expect(JSON.stringify(got)).not.toContain('THEIR-SECRET-PLAN');
       const none = board.create({ projectId: 'api', title: 'Bare', status: 'todo' }, me());
       expect(await call(c, 'task_get', { key: none.key })).toMatchObject({ blockedBy: [], criteria: [] });
+      // Its own land waits (B2-156): why, as a field.
+      board.holdLand(issue.key, `it waits on ${theirs.key} (Todo)`);
+      expect(await call(c, 'task_get', { key: issue.key })).toMatchObject({ landHeld: `it waits on ${theirs.key} (Todo)` });
     });
 
     it('at trusted a write asks and a read does not', async () => {

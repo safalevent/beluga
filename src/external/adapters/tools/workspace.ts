@@ -29,6 +29,13 @@ const MESSAGE_MAX = 16_000;
 const NAME_MAX = 200;
 const PHONE_ACTS = ['phone_tap', 'phone_swipe', 'phone_type', 'phone_key', 'phone_scroll', 'phone_open', 'phone_install', 'phone_setup_link', 'phone_shell', 'phone_logcat', 'phone_push', 'phone_pull', 'phone_macro_save', 'phone_macro_list', 'phone_macro_run', 'phone_macro_delete'] as const;
 
+/** merge_worktree's answer, with the task's open blockers named when it has some (B2-156): a person may merge anyway. */
+export function noteBlockers<T>(port: Pick<WorkspacePort, 'openBlockers'>, id: string, out: T): T | (T & { readonly openBlockers: readonly string[]; readonly blockersNote: string }) {
+  const open = port.openBlockers?.(id) ?? [];
+  if (!open.length || !out || typeof out !== 'object') return out;
+  return { ...out, openBlockers: open, blockersNote: `Its task still waits on ${open.join(', ')}: ${open.length === 1 ? 'it is' : 'they are'} not Done. A merge you ask for is never held for them.` };
+}
+
 export function workspaceTools(reads: ChatRead, port: WorkspacePort, control: ChatControl): ExternalToolDef[] {
   const agent = (grant: Grant): AgentId => ({ id: grant.id, name: grant.name });
   const has = (grant: Grant, projectId: string): boolean => reachesProject(grant, projectId);
@@ -261,7 +268,7 @@ export function workspaceTools(reads: ChatRead, port: WorkspacePort, control: Ch
     },
     {
       name: 'merge_worktree',
-      description: 'Merge a worktree\'s branch into its project\'s main folder. Never while its agent works: with a turn queued or running there, a card or a question waiting, or a thread under it at work, the result is merged: false with reason busy, nothing is merged and no person is asked. That is not a failure: wait (beluga_chat_wait) and call again. A Plastic task merges on the Plastic server, into the branch it began from. With pending files it is refused, unless handleConflicts or force is set: then they are checked in first, as plastic_land does. A task in pending changes mode has no branch: it is refused, unless handleConflicts or force is set, and then its work goes in the main folder as pending changes (as plastic_land), the main folder\'s own edits in the same files merged in and solved by its agent; the result then says pending. A person is asked, once per project if they choose Always (an agent on this computer, at every level). The result says merged, or why not: busy, dirty, conflict or wrong_branch. With handleConflicts, a conflict goes to the worktree\'s agent: it resolves it in its chat, asking the other task\'s agent where it can, and the merge follows; the result then says resolving, and beluga_chat_wait says how it ends. With force (off unless set), it always ends up in the main folder: a conflict of any size, and a git main folder with uncommitted changes (dirty), go to that agent the same way, and it keeps those changes. On Plastic, mainFolder says what the main folder did after the merge: updated, up_to_date, skipped or failed, with a message. It follows only when it was on that branch\'s newest changeset before the merge; on an older one it stays there. When files changed there also changed in the merge it stays too, and with force an agent updates it around those changes in a chat of its own: the result then says resolving, with that chat in note.',
+      description: 'Merge a worktree\'s branch into its project\'s main folder. Never while its agent works: with a turn queued or running there, a card or a question waiting, or a thread under it at work, the result is merged: false with reason busy, nothing is merged and no person is asked. That is not a failure: wait (beluga_chat_wait) and call again. A Plastic task merges on the Plastic server, into the branch it began from. With pending files it is refused, unless handleConflicts or force is set: then they are checked in first, as plastic_land does. A task in pending changes mode has no branch: it is refused, unless handleConflicts or force is set, and then its work goes in the main folder as pending changes (as plastic_land), the main folder\'s own edits in the same files merged in and solved by its agent; the result then says pending. A person is asked, once per project if they choose Always (an agent on this computer, at every level). The result says merged, or why not: busy, dirty, conflict or wrong_branch. With handleConflicts, a conflict goes to the worktree\'s agent: it resolves it in its chat, asking the other task\'s agent where it can, and the merge follows; the result then says resolving, and beluga_chat_wait says how it ends. With force (off unless set), it always ends up in the main folder: a conflict of any size, and a git main folder with uncommitted changes (dirty), go to that agent the same way, and it keeps those changes. On Plastic, mainFolder says what the main folder did after the merge: updated, up_to_date, skipped or failed, with a message. It follows only when it was on that branch\'s newest changeset before the merge; on an older one it stays there. When files changed there also changed in the merge it stays too, and with force an agent updates it around those changes in a chat of its own: the result then says resolving, with that chat in note. When its task still waits on open blockers, the result names them (openBlockers, blockersNote); they never stop a merge you ask for. A task that lands on its own (Straight to main) waits for them by itself.',
       inputSchema: {
         worktree: z.string().max(300).describe('Its id, from list_work.'),
         handleConflicts: z.boolean().optional().describe('On a conflict, ask the worktree\'s agent to resolve it and finish the merge, instead of only reporting it.'),
@@ -281,7 +288,8 @@ export function workspaceTools(reads: ChatRead, port: WorkspacePort, control: Ch
         if (busyAt(reads, args.worktree)) return { ...at, settled: { merged: false, ...BUSY } };
         return { ...at, ...(args.handleConflicts ? { detail: `${at.detail} On a conflict, its agent resolves it and the merge follows.` } : {}) };
       },
-      run: async (args) => {
+      // A person's merge is never held (B2-156): its answer only notes the task's open blockers.
+      run: async (args) => noteBlockers(port, String(args.worktree), await (async () => {
         const force = args.force === true;
         // Again, now: a card can wait for minutes, and the agent may have gone on since the caller looked.
         if (!force && busyAt(reads, args.worktree)) return { merged: false, ...BUSY };
@@ -310,7 +318,7 @@ export function workspaceTools(reads: ChatRead, port: WorkspacePort, control: Ch
         });
         if (!result) throw new Error('Beluga could not merge it.');
         return result;
-      },
+      })()),
     },
     ...plasticTools(reads, port),
     ...adapt(macDefs, runMac, [

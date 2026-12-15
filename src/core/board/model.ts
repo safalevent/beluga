@@ -314,6 +314,11 @@ export interface Issue {
    * nor explained (BLG-952): kept In Review, held, instead of Done; settling them makes it Done.
    */
   readonly mergedHeld?: boolean;
+  /**
+   * Its worktree lands on its own (Straight to main), but its last turn's work wasn't landed: a
+   * blocker or an acceptance criterion is still open (B2-156). Why, in words; it lands once nothing is.
+   */
+  readonly landHeld?: string;
   readonly proof: readonly Proof[];
   readonly activity: readonly Activity[];
   readonly createdAt: number;

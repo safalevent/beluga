@@ -449,6 +449,8 @@ export class WorkspaceController {
       turnEnded: (id) => void Promise.resolve().then(() => this.deps.manager.layCarriedBack(id)).catch(() => false).then(() => this.mergeSolved(id)),
       // Only Straight to main lands again when the turn ends: any other task merges then (mergeWhenSolved), so plastic_land's conflict ends merged too.
       solvePlastic: (id) => this.solvePlastic(id, Boolean(deps.manager.find(id)?.landOnBase)),
+      held: (id) => this.landHold(id),
+      keep: (id, message) => deps.manager.commitAll(id, message),
     });
   }
 
@@ -917,6 +919,17 @@ export class WorkspaceController {
     this.alsoIn = fn;
     return () => {
       if (this.alsoIn === fn) this.alsoIn = () => [];
+    };
+  }
+
+  /** Why a worktree's turn-end land waits (set by the board: its task's open blockers or criteria, B2-156); undefined lands. */
+  private landHold: (workspaceId: string) => string | undefined = () => undefined;
+
+  /** Say why a worktree's own land waits. → stop. */
+  setLandHold(fn: (workspaceId: string) => string | undefined): () => void {
+    this.landHold = fn;
+    return () => {
+      if (this.landHold === fn) this.landHold = () => undefined;
     };
   }
 

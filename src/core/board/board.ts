@@ -666,6 +666,13 @@ export class Board {
     return issue.needsChecks ? issue : this.change(issue, { needsChecks: true }, [], false);
   }
 
+  /** Its land is held for `reason` (undefined: not held any more), B2-156. A new reason is a line in its activity. */
+  holdLand(ref: string, reason: string | undefined): Issue {
+    const issue = this.need(ref);
+    if (issue.landHeld === reason) return issue;
+    return this.change(issue, { landHeld: reason }, reason ? [this.entry({ kind: 'beluga' }, 'note', `kept its work in its worktree, not landed yet: ${reason}`)] : [], false);
+  }
+
   /**
    * Every criterion ticked or explained now: no longer held; a pull request that waited moves it to
    * In Review, and work that already merged (see landed) moves it to Done.

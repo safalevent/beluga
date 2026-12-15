@@ -2,7 +2,7 @@ import { assistantOf } from '../../core/assistant/registry.js';
 import { ASSISTANT_TITLE } from '../../shared/assistant.js';
 import { boardOf } from '../../core/board/registry.js';
 import { startPrompt } from '../../core/board/work.js';
-import { worktreeDoing } from '../../core/board/model.js';
+import { issueForWorkspace, openBlockers, worktreeDoing } from '../../core/board/model.js';
 import { plansOf } from '../../core/plans/registry.js';
 import type { Session } from '../../core/session.js';
 import { companionOf } from '../../companion/registry.js';
@@ -100,6 +100,11 @@ export function sessionWorkspace(session: Session): WorkspacePort {
       if (!(result.reason === 'conflict' && (handleConflicts || force)) && !dirty) return out;
       const why = await controller().askClaudeToMerge(id, dirty ? [] : result.files, dirty ? result.files : undefined);
       return why ? { ...out, resolving: false, note: why } : { ...out, resolving: true, note: dirty ? 'Its agent merges it into the main folder in its chat, keeping your uncommitted changes there. Use beluga_chat_wait on it for how it ends.' : 'Its agent resolves the conflicts in its chat, and the merge follows when it finishes. Use beluga_chat_wait on it for how it ends.' };
+    },
+    openBlockers: (id) => {
+      const state = boardOf(session)?.board.state();
+      const task = state && issueForWorkspace(state, id);
+      return task ? openBlockers(state, task).filter((b) => !b.private).map((b) => b.key) : [];
     },
     plastic: sessionPlastic(session),
     mac: () => (assistantOf(session) ?? missing(ASSISTANT_TITLE)).tools(),

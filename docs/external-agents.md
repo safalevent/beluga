@@ -170,6 +170,7 @@ Each reply is one text item that holds JSON. A refusal or a failure sets `isErro
 - `task_get` also gives two fields beside `result` (`beluga_capabilities` lists `taskData` in `features`):
   - `blockedBy`: `[{ "key", "status", "open" }]`, the tasks it waits on. A blocker gives only its key and status, also in a project the agent does not reach.
   - `criteria`: `[{ "text", "state", "reason" }]`, from the brief's acceptance checklist. `state` is `done` (`- [x]`), `open` (`- [ ]`), or `deferred` / `not_done` (`- [ ] … — deferred: why`, `— not done: why`). `text` and `reason` are marked untrusted.
+  - `landHeld`: only while the task's own land waits (see `land` under `start_task`). It says why in words, for example `it waits on B2-4 (In Progress)`.
 
 **The `beluga_*` tools do not use this wrapper.** Their reply is the object itself, with its own fields at the top. A field that holds what people or agents wrote is marked in place as `{"untrusted": true, "text", "truncated"}`, and a `notice` goes with it.
 
@@ -227,6 +228,8 @@ A task is done when its agent has stopped working, not when a chat looks quiet. 
 With no `runId`, `beluga_chat_wait` answers for the chat, so it stays `running` while a thread under the chat works.
 
 **A merge is refused while the agent works.** `merge_worktree` returns `{ "merged": false, "reason": "busy" }`, and `plastic_land` returns `{ "landed": false, "reason": "busy" }`. Beluga checks this when the merge runs, also after a card waited, so there is no gap between your check and the merge. `busy` is not an error: nothing is merged, no card is shown, and it does not count toward a suspension. Treat it as "still running", wait, and call again.
+
+**Open blockers never stop a merge you ask for.** When the worktree's task still waits on open tasks, the result of `merge_worktree` also has `openBlockers` (their keys) and `blockersNote`. The merge itself is as it would be without them.
 
 **A forced merge.** `merge_worktree` with `force: true` merges without a second call. It merges while the agent works, and it commits the worktree's uncommitted changes first. Uncommitted changes in your main folder do not stop it: git keeps them. When the merge would overwrite one of them, the worktree's agent does the merge instead: it sets your changes aside, merges, and puts them back, still uncommitted (`reason: dirty` with `resolving: true`). A conflict goes to the worktree's agent, as with `handleConflicts`. A main folder on another branch still stops it, and so do a Plastic task's pending files. The card says the merge is forced. Without `force`, nothing of this changes.
 
@@ -306,7 +309,7 @@ Below Full, a run needs Claude or Codex. OpenCode, Copilot, Antigravity and othe
 | `then` | Where the task's work goes |
 | --- | --- |
 | `branch` | A branch of its own. You merge it, or open a pull request, when you like. |
-| `land` | Straight to main: each time its agent finishes, its work lands on the branch it began from (git: committed in your main folder, nothing pushed; Plastic: checked in and merged on the server). This merges with no `merge_worktree` call, so it asks you with a card at every level, Full too, with an Always for the project. |
+| `land` | Straight to main: each time its agent finishes, its work lands on the branch it began from (git: committed in your main folder, nothing pushed; Plastic: checked in and merged on the server). This merges with no `merge_worktree` call, so it asks you with a card at every level, Full too, with an Always for the project. While the task has an open blocker, or an acceptance criterion that is `open` or `not_done`, the turn's work is committed in the worktree and does not land (`landHold` in `features`). The task and its chat say why. When the last blocker is Done, Beluga wakes the agent, and the end of that turn lands it. Do not call `merge_worktree` for these tasks. |
 | `pending` | Plastic projects only: its work goes in your main folder as pending changes, and nothing is checked in until you check in. Its folder starts with what is pending in your main folder, and those files stay yours. Refused in a git project, and together with `localChanges` (it has them already). |
 
 The agent stays a separate name. Its grant goes with each run, so you see the label "Sent by", the strip with Stop, the activity list and the first-use notice. A friend sees the label on each request, also on `ask_agent` and `run_on_peer`, as "kay (via GrokBot)", and the friend's own rules apply. **Stop** and **Revoke** end its runs and its queued messages, and your own runs and other agents' runs go on. Each step reads the level again, so a lower level counts at the next step. No friend limit applies: no turn limit, no time limit and no limit on cards.

@@ -66,6 +66,8 @@ export interface WorkspacePort extends Pick<FamilyReads, 'family'> {
    * Where the merge would overwrite one of those, the worktree's agent merges with them set aside and back (B2-71).
    */
   merge(id: string, handleConflicts?: boolean, force?: boolean): Promise<MergeOutcome | undefined>;
+  /** The keys of the open tasks that a worktree's task waits on (B2-156): merge_worktree notes them, and still merges. */
+  openBlockers?(id: string): readonly string[];
   /** A Plastic project's own steps (its tasks are Plastic workspaces, no git). */
   readonly plastic: PlasticPort;
   mac(): MacTools;

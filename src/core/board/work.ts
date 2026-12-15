@@ -17,7 +17,7 @@ import type { IssuePr } from './model.js';
 import { agentLabel, agentName } from '../../shared/agent-label.js';
 import { type AgentRef, defaultAgentOf } from '../../protocol.js';
 import { chosenAgent } from '../settings.js';
-import { needsChecksText, unexplained } from './criteria.js';
+import { criteria, needsChecksText, unexplained } from './criteria.js';
 import { inSet, labelsFor } from './labels.js';
 import { aboutPrompt, alongPrompt, briefPrompt, boardNote, definePrompt, describeIssue, describeList, friendNote, gitHubLine, ownTaskPrompt, reposPrompt } from './prompt.js';
 import { type Actor, type Assignee, BRIEF_SECTIONS, type ExternalActor, type BriefSection, type Issue, STATUS_INFO, blocking, boardName, boardOf, childrenOf, filterIssues, isArchived, isFinished, isOpen, isOwnBoard, isStartable, issueForWorkspace, openBlockers, reposOf, titleFromName, worktreeDoing, worktreeOf } from './model.js';
@@ -105,6 +105,10 @@ export class BoardWork {
   private readonly done = new Set<string>();
   /** Blocked tasks already woken, with when their blockers closed: one wake per unblock (B2-154). */
   private readonly woken = new Set<string>();
+  /** Tasks whose blockers closed while their chat was busy: woken when its turn ends (B2-156). */
+  private readonly wakeLater = new Set<string>();
+  /** Held tasks were looked at once after a start (wakeHeld, B2-156). */
+  private heldWoken = false;
 
   constructor(private readonly deps: BoardWorkDeps) {
     this.board = deps.board;
@@ -112,6 +116,10 @@ export class BoardWork {
     if (deps.controller) this.offs.push(deps.controller.onWorktree((e) => this.onWorktree(e)));
     // An epic's worktree works in its sub-tasks' worktrees in other repos too (BLG-561).
     if (deps.controller?.setAlsoIn) this.offs.push(deps.controller.setAlsoIn((id) => this.alsoIn(id).map((w) => w.path)));
+    // A task that lands on its own waits for its blockers and criteria (B2-156).
+    if (deps.controller?.setLandHold) this.offs.push(deps.controller.setLandHold((id) => this.landHold(id)));
+    // A blocker that reached Done just before a restart woke nobody (wakeUnblocked keeps that in memory): held tasks free now get their turn.
+    queueMicrotask(() => this.wakeHeld());
     // Proof made in a worktree outlives it: kept before its folder goes (proof-files.ts).
     if (deps.controller?.onWorktreeGoing) this.offs.push(deps.controller.onWorktreeGoing((ws) => void this.board.keepProofs(ws.path)));
     // After the action that caused it has reached everyone (never inside its dispatch).
@@ -833,11 +841,15 @@ export class BoardWork {
         return;
       case 'projects':
         this.renamed();
+        if (!this.heldWoken) this.wakeHeld();
         return;
       case 'agent_event': {
         const end = action.owner === this.deps.selfId() ? threadEndOf(action.event, action.text) : undefined;
         if (!end) return;
         if (action.channel) this.approvalTold.delete(action.channel);
+        // Its blockers closed during this turn (or while a card waited in it): the wake comes now, once.
+        const later = issueForWorkspaceOf(this.board, action.channel ?? '');
+        if (later && this.wakeLater.has(later.id)) this.wakeFree(later);
         this.tellStarter(action.channel, end.state === 'done' ? 'done' : end.state === 'failed' ? 'failed' : 'stopped', end.summary);
         return;
       }
@@ -869,23 +881,57 @@ export class BoardWork {
   private wakeUnblocked(blockerId: string): void {
     const wake = this.deps.wake;
     const blocker = this.board.get(blockerId);
-    if (!wake || !blocker) return;
+    if (!blocker) return;
+    for (const task of blocking(this.board.state(), blocker)) this.wakeFree(task);
+  }
+
+  /** On start (B2-156): each task whose land is held and whose blockers are all Done gets the turn a restart kept from it. */
+  wakeHeld(): void {
+    // Once, when the worktrees are known: they may load after the board does.
+    if (this.heldWoken || !this.workspaces().length) return;
+    this.heldWoken = true;
+    for (const task of this.board.list()) if (task.landHeld && task.blockedBy.length) this.wakeFree(task);
+  }
+
+  /** One wake for a task whose blockers are all closed, in its idle worktree chat (B2-154's rules). */
+  private wakeFree(task: Issue): void {
+    const wake = this.deps.wake;
     const board = this.board.state();
-    for (const task of blocking(board, blocker)) {
-      if (isArchived(task) || !isOpen(task.status) || task.plan || openBlockers(board, task).length) continue;
-      const wsId = task.worktrees.at(-1);
-      const ws = wsId ? this.workspaces().find((w) => w.id === wsId && !w.archived) : undefined;
-      if (!ws) continue;
-      const channel = `${WS}${ws.id}`;
-      const state = this.deps.store.getState();
-      if (workingIn(state, channel) || handSourceOf(state, channel).openIds.length) continue;
-      // Two blockers closing at once both see the task free: the same unblock, woken once.
-      const once = `${task.id}@${task.blockedBy.map((b) => this.board.get(b)?.closedAt ?? '').join(',')}`;
-      if (this.woken.has(once)) continue;
-      this.woken.add(once);
-      const keys = task.blockedBy.map((b) => this.board.get(b)?.key).filter(Boolean).join(', ');
-      wake(wakePrompt(task.key, keys, ws, this.deps.store.getState().projects.find((p) => p.id === ws.projectId)?.base), channel, `${task.key}’s blockers are Done: Beluga asked its agent to bring their work in and carry on`);
-    }
+    if (!wake || isArchived(task) || !isOpen(task.status) || task.plan || openBlockers(board, task).length) return;
+    const wsId = task.worktrees.at(-1);
+    const ws = wsId ? this.workspaces().find((w) => w.id === wsId && !w.archived) : undefined;
+    if (!ws) return;
+    const channel = `${WS}${ws.id}`;
+    const state = this.deps.store.getState();
+    if (workingIn(state, channel) || handSourceOf(state, channel).openIds.length) return void this.wakeLater.add(task.id);
+    this.wakeLater.delete(task.id);
+    // Two blockers closing at once both see the task free: the same unblock, woken once.
+    const once = `${task.id}@${task.blockedBy.map((b) => this.board.get(b)?.closedAt ?? '').join(',')}`;
+    if (this.woken.has(once)) return;
+    this.woken.add(once);
+    const keys = task.blockedBy.map((b) => this.board.get(b)?.key).filter(Boolean).join(', ');
+    wake(wakePrompt(task.key, keys, ws, state.projects.find((p) => p.id === ws.projectId)?.base), channel, `${task.key}’s blockers are Done: Beluga asked its agent to bring their work in and carry on`);
+  }
+
+  /**
+   * Why a worktree's own land (Straight to main, at its turn's end) waits (B2-156): its task has an
+   * open blocker, or a criterion neither ticked nor deferred. Recorded on the task; undefined lands it.
+   */
+  landHold(workspaceId: string): string | undefined {
+    const board = this.board.state();
+    const task = issueForWorkspace(board, workspaceId);
+    if (!task || isArchived(task)) return undefined;
+    const all = openBlockers(board, task);
+    // A private blocker is counted, never named: the reason shows to outside agents too (task_get).
+    const hidden = all.filter((b) => b.private).length;
+    const blockers = [...all.filter((b) => !b.private).map((b) => `${b.key} (${STATUS_INFO[b.status].label})`), ...(hidden ? [`${hidden} private task${hidden === 1 ? '' : 's'}`] : [])];
+    const open = criteria(task.brief.acceptance).filter((c) => c.state === 'open' || c.state === 'not_done').length;
+    const why = [
+      blockers.length ? `it waits on ${blockers.join(', ')}` : '',
+      open ? `${open} acceptance criteri${open === 1 ? 'on is' : 'a are'} not met` : '',
+    ].filter(Boolean).join(', and ') || undefined;
+    this.board.holdLand(task.id, why);
+    return why;
   }
 
   /**

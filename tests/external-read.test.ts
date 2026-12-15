@@ -113,6 +113,7 @@ describe('beluga_capabilities', () => {
     expect(caps.features).toContain('taskData');
     // B2-154: so an outside runner knows not to wake blocked tasks itself.
     expect(caps.features).toContain('wakeOnUnblock');
+    expect(caps.features).toContain('landHold');
   });
 });
 

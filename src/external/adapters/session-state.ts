@@ -39,7 +39,7 @@ export function sessionState(session: Session): StatePort {
         const b = issueById(state, id);
         return b && !b.private ? [{ key: b.key, status: b.status, open: isOpen(b.status) }] : [];
       });
-      return { blockedBy, ...(issue.brief.acceptance ? { acceptance: issue.brief.acceptance } : {}) };
+      return { blockedBy, ...(issue.brief.acceptance ? { acceptance: issue.brief.acceptance } : {}), ...(issue.landHeld ? { landHeld: issue.landHeld } : {}) };
     },
     boardRepos: (name) => {
       const state = board().board.state();

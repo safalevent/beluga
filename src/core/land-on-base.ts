@@ -84,6 +84,13 @@ export interface LanderDeps {
   readonly solvePlastic?: (id: string) => Promise<unknown>;
   /** A turn of yours ended well in this worktree (whether or not anything lands). */
   readonly turnEnded?: (id: string) => void;
+  /**
+   * Its task still waits on a blocker or an open criterion (B2-156): why, and its turn's end lands
+   * nothing (the board records it). Undefined: it lands. Only a turn's end asks: a person's land never does.
+   */
+  readonly held?: (id: string) => string | undefined;
+  /** Commit what's left in its worktree (as `message`), as a land would, without landing it: held work stays committed. */
+  readonly keep?: (id: string, message: string) => Promise<unknown>;
 }
 
 export class Lander {
@@ -111,8 +118,20 @@ export class Lander {
     for (const channel of turnsEnded(prev, state.log, state.selfId)) {
       const ws = this.deps.find(channel.slice(WS.length));
       if (ws) this.deps.turnEnded?.(ws.id);
-      if ((ws?.landOnBase || ws?.plasticTask?.pendingMode) && ws.kind === 'worktree' && !ws.archived && !this.deps.hasPr(ws.id)) void this.land(ws.id);
+      if (!(ws?.landOnBase || ws?.plasticTask?.pendingMode) || ws.kind !== 'worktree' || ws.archived || this.deps.hasPr(ws.id)) continue;
+      const why = this.deps.held?.(ws.id);
+      if (why) this.sayHeld(ws, why);
+      else void this.land(ws.id);
     }
+  }
+
+  /** Its work stays committed in its worktree: a plain line in its chat says why, so the phone shows it too. */
+  private sayHeld(ws: Workspace, why: string): void {
+    const into = this.deps.target(ws) ?? 'main';
+    // Pending changes mode has no branch to commit to: its work stays in its folder as it is.
+    if (ws.branch && !ws.plasticTask?.pendingMode) void this.deps.keep?.(ws.id, titleOfBranch(ws.branch)).catch(() => undefined);
+    this.deps.ensureLoaded(ws.id);
+    this.deps.store.dispatch({ type: 'system', channel: `${WS}${ws.id}`, text: `Not landed on ${into} yet: ${why}. Its work stays in this worktree and lands at the end of a turn once nothing is open.` });
   }
 
   /** Its work is going to the main folder now (from its turn's end; a pending changes task's copy), or its conflict is going to its agent: the chat isn't over yet (B2-129). */
