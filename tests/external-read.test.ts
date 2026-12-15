@@ -38,6 +38,7 @@ const NEEDS: readonly NeedRef[] = [
 const reads: ChatRead = {
   projects: () => [{ id: 'p1', name: 'api' }, { id: 'p2', name: 'web' }],
   chats: () => CHATS,
+  watch: () => ({ tasks: [], chats: [] }),
   history: (id) => HISTORY[id] ?? [],
   steps: (id, item) => (id === 'c1' && item === 'm2' ? [{ title: 'Ran tests', tool: 'Bash', status: 'done', startedAt: 1 }] : undefined),
   needs: () => NEEDS,
