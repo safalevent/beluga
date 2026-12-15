@@ -110,6 +110,8 @@ export class Lander {
   private readonly askedToRebase = new Set<string>();
   /** Worktrees whose agent was asked to merge into a main folder with the owner's own changes: a second such refusal in a row stops there. */
   private readonly askedToMerge = new Set<string>();
+  /** How many times in a row its agent was asked to solve a land (said in its task's land state; the limit is 1). */
+  private readonly tries = new Map<string, number>();
   private readonly unsubscribe: () => void;
 
   constructor(private readonly deps: LanderDeps) {
@@ -176,16 +178,19 @@ export class Lander {
   private say(ws: Workspace, result: LandResult, into: string): boolean {
     const channel = `${WS}${ws.id}`;
     const words = landingWords(result, into, Boolean(ws.plasticTask?.pendingMode), Boolean(ws.plasticTask));
-    const went = (land: LandState): void => this.deps.went?.(ws.id, land);
+    const tries = (): number => this.tries.get(ws.id) ?? 0;
+    const ask = (): number => (this.tries.set(ws.id, tries() + 1), tries());
+    const went = (land: LandState): void => this.deps.went?.(ws.id, { ...land, ...((land.state === 'solving' || land.state === 'stopped') && tries() ? { tries: tries() } : {}) });
     const files = result.ok ? [] : result.files;
     // Pending changes mode: in the main folder, not checked in, so nothing merged and the task isn't done.
-    if (result.ok && result.pending) return (this.askedToRebase.delete(ws.id), words && (this.deps.toast(words.text, words.level), went({ state: 'landed', why: words.text })), false);
+    if (result.ok && result.pending) return (this.askedToRebase.delete(ws.id), this.tries.delete(ws.id), words && (this.deps.toast(words.text, words.level), went({ state: 'landed', why: words.text })), false);
     // Pending changes mode, its folder behind the branch in a file it changed: Beluga updates the folder and merges the file (its agent solves what both changed), then puts the work in the main folder. Once per landing, so a second refusal is said.
     // The main folder has the owner's own edits in a file it changed: Beluga merges them into the task's file the same way (B2-148).
     const solvable = !result.ok && ((result.reason === 'moved' && result.newer !== 'task') || result.reason === 'dirty');
     if (solvable && ws.plasticTask?.pendingMode && this.deps.solvePlastic && !this.askedToRebase.has(ws.id)) {
       this.askedToRebase.add(ws.id);
       this.solving.add(ws.id);
+      ask();
       went({ state: 'solving', reason: result.reason, files });
       void this.deps.solvePlastic(ws.id).finally(() => this.solving.delete(ws.id));
       return true;
@@ -194,6 +199,7 @@ export class Lander {
     if (!result.ok && result.reason === 'dirty' && !ws.plasticTask && this.deps.solveDirty && !this.askedToMerge.has(ws.id)) {
       this.askedToMerge.add(ws.id);
       this.solving.add(ws.id);
+      ask();
       went({ state: 'solving', reason: 'dirty', files });
       void this.deps
         .solveDirty(ws.id, files)
@@ -206,12 +212,13 @@ export class Lander {
       const merged = result.landed > 0 || this.askedToMerge.has(ws.id);
       this.askedToRebase.delete(ws.id);
       this.askedToMerge.delete(ws.id);
+      this.tries.delete(ws.id);
       if (!merged) return false;
       this.deps.ensureLoaded(ws.id);
       const mark = { into };
       this.deps.store.dispatch({ type: 'system', channel, text: mergedText(mark), merged: mark });
       this.deps.landed(ws.id);
-      went({ state: 'landed', ...(words ? { why: words.text } : {}) });
+      went({ state: 'landed', ...(words ? { why: words.text } : {}), ...(result.mainFolder ? { mainFolder: result.mainFolder } : {}) });
     }
     if (words) this.deps.toast(words.text, words.level);
     if (result.ok) return false;
@@ -220,6 +227,7 @@ export class Lander {
     // A conflict is the agent's to solve, in its own worktree: it lands again when that turn ends.
     if (result.reason === 'conflict' && !this.askedToRebase.has(ws.id)) {
       this.askedToRebase.add(ws.id);
+      ask();
       went({ state: 'solving', reason: 'conflict', files });
       // A Plastic task has no git to rebase with: Beluga brings the branch in, with conflict markers, and its agent solves them.
       if (ws.plasticTask && this.deps.solvePlastic) void this.deps.solvePlastic(ws.id);

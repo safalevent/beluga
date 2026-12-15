@@ -268,6 +268,10 @@ export interface LandState {
   /** In words. */
   readonly why?: string;
   readonly files?: readonly string[];
+  /** How many times in a row its agent was asked to solve it (a conflict, or the main folder's own changes). The limit is one ask per kind in a row: a second conflict, or a second refusal for the main folder's own changes, stops. */
+  readonly tries?: number;
+  /** landed, a Plastic task: what the main folder did after the merge on the server, as merge_worktree's mainFolder. */
+  readonly mainFolder?: { readonly kind: 'updated' | 'up_to_date' | 'skipped' | 'failed'; readonly message: string };
 }
 
 export interface Issue {

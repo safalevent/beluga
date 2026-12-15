@@ -239,6 +239,10 @@ describe('the board, sentinel, dashboard and plan tools for an external agent', 
         { state: 'stopped', reason: 'dirty', why: 'your own changes', files: ['b.ts'] },
         { state: 'landed' },
       ];
+      board.setLand(issue.key, { state: 'landed', mainFolder: { kind: 'skipped', message: 'stays' } });
+      expect((await call(c, 'task_get', { key: issue.key })).land).toEqual({ state: 'landed', mainFolder: { kind: 'skipped', message: data('stays') } });
+      board.setLand(issue.key, { state: 'stopped', reason: 'conflict', tries: 1 });
+      expect((await call(c, 'task_get', { key: issue.key })).land).toEqual({ state: 'stopped', reason: 'conflict', tries: 1 });
       for (const land of lands) {
         board.setLand(issue.key, land);
         const got = (await call(c, 'task_get', { key: issue.key })).land;

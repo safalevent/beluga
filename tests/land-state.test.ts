@@ -83,23 +83,30 @@ describe('how a task’s own land went, on the task (B2-160)', () => {
     const held = s.got().updatedAt;
     s.board.update(s.blocker.id, { status: 'done' }, s.me);
     await s.turn();
-    expect(s.got().land).toEqual({ state: 'solving', reason: 'conflict', files: ['a.ts'] });
+    expect(s.got().land).toEqual({ state: 'solving', reason: 'conflict', files: ['a.ts'], tries: 1 });
     expect(s.got().updatedAt).toBeGreaterThan(held);
     expect(s.asked).toHaveLength(1);
     const solving = s.got().updatedAt;
     await s.turn();
-    expect(s.got().land).toMatchObject({ state: 'stopped', reason: 'conflict', files: ['a.ts'] });
+    expect(s.got().land).toMatchObject({ state: 'stopped', reason: 'conflict', files: ['a.ts'], tries: 1 });
     expect(s.got().updatedAt).toBeGreaterThan(solving);
     expect(s.asked).toHaveLength(1);
     await s.turn();
-    expect(s.got().land).toMatchObject({ state: 'landed' });
+    expect(s.got().land).toEqual({ state: 'landed', why: 'Committed to main in the main folder · not pushed yet' });
+  });
+
+  it('a landed Plastic task says what the main folder did, as merge_worktree’s mainFolder', async () => {
+    const mainFolder = { kind: 'skipped', message: 'The main folder was on cs:4, so it stays there' } as const;
+    const s = setup(() => ({ ok: true, landed: 1, mainFolder }));
+    await s.turn();
+    expect(s.got().land).toMatchObject({ state: 'landed', mainFolder });
   });
 
   it('a git main folder with your own changes: its agent gets one turn to merge it in; a second refusal in a row stops', async () => {
     const dirty: LandResult = { ok: false, reason: 'dirty', files: ['b.ts'] };
     const s = setup(() => dirty);
     await s.turn();
-    expect(s.got().land).toEqual({ state: 'solving', reason: 'dirty', files: ['b.ts'] });
+    expect(s.got().land).toEqual({ state: 'solving', reason: 'dirty', files: ['b.ts'], tries: 1 });
     expect(s.dirtyAsks).toEqual([['b.ts']]);
     await s.turn();
     expect(s.got().land).toMatchObject({ state: 'stopped', reason: 'dirty', files: ['b.ts'] });

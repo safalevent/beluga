@@ -3445,7 +3445,9 @@ export class WorkspaceManager {
       return { ok: true, landed: 0 };
     }
     const merged = await this.mergePlasticTask(ws, task);
-    return merged.ok ? { ok: true, landed: status.ahead } : { ok: false, reason: 'conflict', files: merged.files };
+    if (!merged.ok) return { ok: false, reason: 'conflict', files: merged.files };
+    // What the main folder did, as merge_worktree reports it (B2-160).
+    return { ok: true, landed: status.ahead, ...(merged.mainFolder ? { mainFolder: { kind: merged.mainFolder.kind, message: merged.mainFolder.message } } : {}) };
   }
 
   /** Of the files Beluga wrote conflict markers in for this task (bringParentIn), the ones that still have them. None left: the note is dropped. */
