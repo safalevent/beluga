@@ -48,7 +48,7 @@ import { claudeCodeReady, claudeExecutable } from '../../claude-code.js';
 import { claudeHome } from '../../../core/claude-code/launch.js';
 import { belugaHome } from '../../../core/home.js';
 import { expandCommand, mayBeCommand, skillOptions } from './skill-plugins.js';
-import { BACKGROUND_LIMIT_MS, INTERRUPT_TIMEOUT_MS, type SignInEnv } from '../types.js';
+import { BACKGROUND_LIMIT_MS, INTERRUPT_TIMEOUT_MS, SHELL_LIMIT_MS, type SignInEnv } from '../types.js';
 
 const USAGE_TIMEOUT_MS = 20_000;
 /** The working line when Opus runs for Fable (40 characters at most). */
@@ -133,12 +133,6 @@ export function withSignInHint(failure: RunFailure, launchEnv: Readonly<Record<s
   return dropped ? { ...failure, envSignIn: dropped } : failure;
 }
 
-/**
- * How long a run stays open after its last turn for a command or watch the main conversation left
- * running (no agents): long enough for the full tests or a build to end and wake Claude, short
- * enough that a server it left up doesn't hold the run for hours.
- */
-const SHELL_LIMIT_MS = 45 * 60_000;
 /**
  * Agents all done and Claude between turns for this long: end the run. Claude normally reports
  * on finished agents (and the run ends after that answer); this covers it not doing so. Not
@@ -612,7 +606,12 @@ export function createClaudeBackend(opts: ClaudeBackendOptions): AgentBackend {
       const armLimit = (): void => {
         if (!keptOpen || prompts.closed) return;
         clearTimeout(limit);
-        limit = setTimeout(() => turns.between && finish(), background.agents || interrupting !== undefined || turns.waiting ? BACKGROUND_LIMIT_MS : SHELL_LIMIT_MS);
+        limit = setTimeout(() => {
+          if (!turns.between) return;
+          // Closing stops what is still running in the background: say so, or its promised result just never comes (B2-161).
+          if (background.shells.length) input.onShellsStopped?.(background.shells);
+          finish();
+        }, background.agents || interrupting !== undefined || turns.waiting ? BACKGROUND_LIMIT_MS : SHELL_LIMIT_MS);
         limit.unref();
       };
       /** After an answer: end the run, or keep it open (taking follow-ups) while agents work. */
