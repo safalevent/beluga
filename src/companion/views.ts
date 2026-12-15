@@ -100,6 +100,7 @@ import { slotWaitDetail } from '../shared/run-slots.js';
 import type { DocKey } from './files.js';
 import { mayHaveApps } from '../shared/mcp-apps.js';
 import { oldTaskRunNotice, taskRunText } from '../shared/task-run-notice.js';
+import { failureText } from '../shared/run-failure.js';
 
 /** Words for a turn: code taken out (strip.ts), math typeset (math-svg.ts). */
 const proseOf = (markdown: string) => withMath(stripCode(markdown));
@@ -562,7 +563,8 @@ function turnOf(state: DomainState, item: LogItem, outputs: readonly OutputView[
     who: 'claude',
     name: clip(item.owner === me || !item.owner ? agentName(item.agent) : agentLabel(item.agent, item.ownerName, false), 100),
     agent: item.agent ?? CLAUDE_AGENT,
-    prose: pictures(proseOf(item.text)),
+    // A failed turn's words without the facts the Mac keeps for Show details (shared/run-failure.ts).
+    prose: pictures(proseOf(item.status === 'error' ? failureText(item.text) : item.text)),
     ts: item.ts,
     ...(item.origin ? { origin: { ref: clip(item.origin.ref, 400), title: clip(item.origin.title, 200), agent: clip(item.origin.agent.label, 64), ...(item.origin.sentinel ? { sentinel: clip(item.origin.sentinel.name, 200) } : {}), prose: proseOf(item.prompt ?? '') } } : {}),
     ...(status ? { status } : {}),

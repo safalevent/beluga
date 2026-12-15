@@ -301,6 +301,7 @@ function buildOwnCommitAppend(pr?: OpenPr, landsOn?: string, plastic?: boolean):
     'You are on a branch of your own (a git worktree). When your turn changed files, commit them before you',
     'end it: one commit with a short message in the style of `git log` here (no attribution lines unless the',
     'repo uses them). Leave out scratch files, build output and anything secret. If the request says not to run git, don\'t.',
+    'Never put git stash and its pop around a long command in one shell call: a stopped call leaves the work stashed. Commit a WIP or use a second worktree.',
   ];
   // Shared on Plastic SCM: no pull requests; main reaches Plastic when the owner checks it in from Beluga.
   const checkIn = 'Never run cm or check in to Plastic yourself unless asked: the owner checks main in to Plastic from Beluga.';
