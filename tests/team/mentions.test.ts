@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { localMentions, portableMentions, sharedProjects, sharedTasks } from '../../src/core/team/mentions.js';
-import { askAboutTask, channelSuggestions, channelTasks } from '../../packages/mac/src/network/chat-model.js';
+import { channelSuggestions, channelTasks } from '../../packages/mac/src/network/chat-model.js';
 import type { Issue } from '../../src/core/board/model.js';
 import type { TeamState } from '../../src/core/team/model.js';
 
@@ -43,10 +43,5 @@ describe('team tasks in chats', () => {
     const list = channelSuggestions('look at @API', { people: [{ peerId: 'kay', name: 'kay' }], tasks });
     expect(list.map((s) => [s.label, s.value])).toEqual([['@API-12', 'look at @API-12 ']]);
     expect(channelSuggestions('@', { people: [{ peerId: 'kay', name: 'kay' }], tasks }).map((s) => s.label)).not.toContain('@API-12');
-  });
-
-  it('asking about a task from its menu writes the words for their chat', () => {
-    expect(askAboutTask('API-12', 'Kay Stone', true)).toMatch(/^@claude:\S+ @API-12 $/);
-    expect(askAboutTask('API-12', 'kay', false)).toBe('@API-12 ');
   });
 });

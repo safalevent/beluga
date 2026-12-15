@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { render } from '../src/core/sentinel/render.js';
-import { NO_SENTINEL, type RunSummary, type Sentinel, accessAllows, firstLine, frequentAgentNote, reduceSentinel, scheduleSentence, sentinelOwnerOf, slugOf, stepRefusal, stepSentence } from '../src/core/sentinel/model.js';
+import { NO_SENTINEL, type RunSummary, type Sentinel, accessAllows, firstLine, frequentAgentNote, reduceSentinel, sentinelOwnerOf, slugOf, stepRefusal } from '../src/core/sentinel/model.js';
 
 /** Templates, the sentences every screen shows, and the state slice. */
 
@@ -35,34 +35,7 @@ describe('render', () => {
   });
 });
 
-describe('sentences', () => {
-  it('says when a sentinel runs', () => {
-    const s = (patch: object) => scheduleSentence({ kind: 'schedule', every: 'day', at: '07:00', missed: 'catch-up', ...patch } as never);
-    expect(s({})).toBe('Every day at 7:00');
-    expect(s({ every: 'other-day', at: '09:00' })).toBe('Every other day at 9:00');
-    expect(s({ every: 'week', days: [3, 1] })).toBe('Every week on Mon, Wed at 7:00');
-    expect(s({ every: 'week', days: [0, 5] })).toBe('Every week on Fri, Sun at 7:00');
-    expect(s({ every: 'week', days: [1, 2, 3, 4, 5] })).toBe('Every weekday at 7:00');
-    expect(s({ every: 'month', day: 1, at: '09:00' })).toBe('Every month on the 1st at 9:00');
-    expect(s({ every: 'month', day: 22, at: '17:30' })).toBe('Every month on the 22nd at 17:30');
-    expect(s({ every: 'hours', hours: 3 })).toBe('Every 3 hours');
-    expect(s({ every: 'hours', hours: 1 })).toBe('Every hour');
-    expect(s({ every: 'minutes', minutes: 15 })).toBe('Every 15 minutes');
-    expect(s({ every: 'minutes', minutes: 5 })).toBe('Every 5 minutes');
-    expect(s({ every: 'minutes' })).toBe('Every 30 minutes');
-    expect(s({ every: 'minutes', minutes: 1 })).toBe('Every minute');
-    expect(scheduleSentence({ kind: 'manual' })).toBe('Only when you press Run');
-    expect(scheduleSentence({ kind: 'after', sentinelId: 'sn_1', on: 'failure' }, () => 'Nightly tests')).toBe('After “Nightly tests” fails');
-    expect(scheduleSentence({ kind: 'github', what: 'workflow-failed' })).toBe('When a workflow fails on GitHub');
-    expect(scheduleSentence({ kind: 'uptime', url: 'https://example.com/health', minutes: 5 })).toBe('When example.com stops answering (checked every 5 minutes), and when it’s back');
-  });
-
-  it('says what a step does', () => {
-    expect(stepSentence({ id: 'a', name: 'Brief', kind: 'claude', where: 'project', prompt: 'Write my brief\nmore' })).toBe('Agent in the project: “Write my brief”');
-    expect(stepSentence({ id: 'b', name: 'Tests', kind: 'script', command: 'npm test', cwd: 'project', timeoutSec: 120 })).toBe('Runs `npm test` in the project');
-    expect(stepSentence({ id: 'c', name: 'Tell me', kind: 'notify', phone: true })).toBe('Tells you on the Mac and the phone');
-  });
-
+describe('first lines and slugs', () => {
   it('first lines and slugs', () => {
     expect(firstLine('## 4 tasks created, **1 PR** opened\n\nmore')).toBe('4 tasks created, 1 PR opened');
     expect(slugOf('Morning brief!')).toBe('morning-brief');

@@ -5,7 +5,7 @@ import type { Notice } from '../src/core/work-store.js';
 import type { ChatTriage } from '../src/core/triage/model.js';
 import { type ScreenAction, initialAppState, reduceApp } from '../src/client/screen.js';
 import type { Project, Workspace } from '../src/workspaces/types.js';
-import { CATEGORY_TITLES, SETTLED_PAGE, categoriesOf, conversationEntries, dockCount, foldsForCategories, groupTally, inboxOffersNewChat, nextActive, settledWords, wakeWords, groupWorking, needOf, projectTally, projectWorking, signalOf, statusWords, tally, tallyTip, unreadEntries, visibleRows, workspaceSignal } from '../packages/mac/src/layout/attention-model.js';
+import { SETTLED_PAGE, categoriesOf, conversationEntries, dockCount, foldsForCategories, groupTally, inboxOffersNewChat, nextActive, wakeWords, groupWorking, needOf, projectTally, projectWorking, signalOf, statusWords, unreadEntries, visibleRows, workspaceSignal } from '../packages/mac/src/layout/attention-model.js';
 
 /** The sidebar's unread and needs-you marks (packages/mac/src/layout/attention-model.ts), and the core's unread counts behind them. */
 
@@ -143,8 +143,6 @@ describe('projects and groups add up', () => {
     expect(projectTally(s, api)).toEqual({ unread: 1, needs: 1, working: false });
     expect(projectTally(s, site)).toEqual({ unread: 1, needs: 0, working: false });
     expect(groupTally(s, [api, site])).toEqual({ unread: 2, needs: 1, working: false });
-    expect(tallyTip(groupTally(s, [api, site]))).toBe('1 needs you · 2 unread');
-    expect(tallyTip(tally([]))).toBe('');
   });
 });
 
@@ -216,7 +214,6 @@ describe('the sidebar categories', () => {
   const on = (): AppState => apply(base(), { type: 'prefs', prefs: { chatCategories: true } });
 
   it("calls the Active category Inbox and leaves a project's main folder and archived chats out", () => {
-    expect(CATEGORY_TITLES.active).toBe('Inbox');
     expect(names(categoriesOf(on()).active).sort()).toEqual(['How do deploys work?', 'add-auth', 'new-hero', 'webhooks']);
   });
 
@@ -231,7 +228,6 @@ describe('the sidebar categories', () => {
   });
 
   it('calls the list of chats put off with Remind Me Later Later, and a new question brings one back to the Inbox', () => {
-    expect(CATEGORY_TITLES.snoozed).toBe('Later');
     const later = apply(on(), triage('ws:auth', { snoozed: { at: 1, until: Date.now() + 3_600_000, seen: [] } }));
     expect(names(categoriesOf(later).snoozed)).toEqual(['add-auth']);
     expect(names(categoriesOf(later).active)).not.toContain('add-auth');
@@ -404,14 +400,6 @@ describe('the sidebar categories', () => {
     expect(nextActive(last, 'ws:auth')).toBeUndefined();
   });
 
-  it('says why a chat is Settled, and names the merged PR', () => {
-    const at = 1_000;
-    const now = at + 49 * 60_000;
-    expect(settledWords({ at, why: 'pr_merged', pr: 12 }, 3, now)).toBe('Settled 49m ago: PR #12 merged');
-    expect(settledWords({ at, why: 'you' }, 3, now)).toBe('Settled by you');
-    expect(settledWords({ at, why: 'idle' }, 3, now)).toBe('Settled: idle for 3 days');
-    expect(settledWords({ at, why: 'merged_here' }, 3, now)).toBe('Settled 49m ago: merged into main here');
-  });
 
   it('says when a snooze ends in local time, with its day when it is not today', () => {
     const now = new Date(2026, 10, 7, 14, 0).getTime();

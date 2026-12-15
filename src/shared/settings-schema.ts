@@ -14,6 +14,7 @@ import { BRANCH_PREFIX_DEFAULT, BRANCH_PREFIX_RE } from './branch-prefix.js';
 import { NamingRules, PR_TITLE_RULE_MAX, WORKTREE_NAME_RULE_MAX } from './naming.js';
 import { INBOX_NEW_CHATS, INBOX_NEW_CHATS_DEFAULT } from './inbox-order.js';
 import { WRITING_STYLE_DEFAULT, WRITING_STYLES } from './writing-style.js';
+import { PlanDefaultsSchema } from './plan-defaults.js';
 /** How long one check's name may be, and how many a project may have not counted (core/ci/deploy.ts). */
 export const UNCOUNTED_CHECK_MAX = 300;
 export const UNCOUNTED_CHECKS_MAX = 50;
@@ -136,6 +137,8 @@ export const Settings = z.object({
   keepAwake: z.enum(KEEP_AWAKE).default('off'),
   /** Keep the computer from sleeping while an agent works (core/awake-while-working.ts). */
   awakeWhileWorking: z.boolean().catch(true).default(true),
+  /** Let My Other Devices Run Work Here (BLG-1338): your other Macs and PCs may start work on this one. This device's own, never synced. */
+  othersRunHere: z.boolean().default(true),
   /** Low Power mode: Beluga does less and shows less to save the battery (core/power-saver.ts). */
   lowPower: z.enum(LOW_POWER).default('off'),
   /** Whether your own Claude asks before shell commands and other risky actions. */
@@ -222,6 +225,8 @@ export const Settings = z.object({
   branchPins: z.record(z.string().max(40), z.string().max(40)).catch({}),
   /** Minutes work on Autopilot waits for your answer before your agent carries on without it; 0: until you answer (BLG-998). */
   autopilotWait: z.number().transform(autopilotWaitMinutes).catch(AUTOPILOT_WAIT_DEFAULT),
+  /** How you plan (BLG-1366, shared/plan-defaults.ts): what every new plan starts from. Unset: the built-in defaults. */
+  planDefaults: PlanDefaultsSchema.optional().catch(undefined),
   /** Claude keeps screenshots and scratch output in the workspace's git-ignored `.beluga/scratch/` folder. */
   scratchFolder: z.boolean().default(true),
   /** A file previewed in the Mac app's panel (Files, Scratch) wraps its long lines. This computer's own. */

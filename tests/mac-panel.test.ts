@@ -1,36 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { View } from '../src/core/store.js';
-import {
-  DRAWER_MAX,
-  PANEL_MIN,
-  REMEMBERED_LAYOUTS,
-  REMEMBERED_TABS,
-  SHOWN_MAX,
-  clampPanelWidth,
-  clampShare,
-  drawerFits,
-  DEFAULT_LAYOUT,
-  centerKey,
-  centerSlots,
-  homeGroup,
-  layoutKey,
-  normalizeLayout,
-  viewsOf,
-  migratePrefs,
-  panelDigit,
-  panelKey,
-  panelFits,
-  panelTabsFor,
-  placeInCenter,
-  rememberLayout,
-  rememberShown,
-  shownIn,
-  slotsFor,
-  splitsSideways,
-  startGroups,
-  terminalUnderChat,
-  usableLayout,
-} from '../packages/mac/src/lib/panel-model.js';
+import { DRAWER_MAX, PANEL_MIN, REMEMBERED_LAYOUTS, REMEMBERED_TABS, SHOWN_MAX, clampPanelWidth, clampShare, drawerFits, DEFAULT_LAYOUT, centerSlots, homeGroup, layoutKey, normalizeLayout, viewsOf, migratePrefs, panelKey, panelFits, panelTabsFor, placeInCenter, rememberLayout, rememberShown, shownIn, slotsFor, startGroups, terminalUnderChat, usableLayout } from '../packages/mac/src/lib/panel-model.js';
 import { ancestorsOf, foundRows, nameRanges, treeRows, type Entry } from '../packages/mac/src/layout/panel/tree.js';
 
 const ws: View = { kind: 'workspace', id: 'w1', tab: 'chat' };
@@ -162,12 +132,6 @@ describe('the center’s dock: the chat, and the tabs you put beside it', () => 
     expect(shownIn(['files', 'terminal'], ['main'], all, false)).toBe('files');
     expect(rememberShown({ 'ws:a': ['files', 'main'] }, 'ws:a', 'files')['ws:a']).toEqual(['main', 'files']);
   });
-
-  it('its arrangement is kept beside the panel’s, and may hold the chat', () => {
-    expect(centerKey(key)).toBe(`center:${key}`);
-    const layout = { grid: { root: { type: 'branch', data: [] }, width: 800, height: 800, orientation: 'HORIZONTAL' }, panels: { main: { id: 'main' }, files: { id: 'files' } } };
-    expect(usableLayout(layout)).toBe(true);
-  });
 });
 
 describe('the right panel’s tabs', () => {
@@ -175,23 +139,6 @@ describe('the right panel’s tabs', () => {
     expect(panelFits({ kind: 'plan', id: 'p1' })).toBe(false);
     expect(panelTabsFor({ kind: 'plan', id: 'p1' })).toEqual([]);
     expect(panelFits(ws)).toBe(true);
-  });
-  it('the Tasks board, a task’s page and the plans have the whole window', () => {
-    expect(panelFits({ kind: 'task', id: 't1' })).toBe(false);
-    expect(panelFits({ kind: 'plans' })).toBe(false);
-    // Usage is a page of its own to look at: the whole window (BLG-759).
-    expect(panelFits({ kind: 'usage' })).toBe(false);
-    expect(panelTabsFor({ kind: 'task', id: 't1' })).toEqual([]);
-    expect(panelFits({ kind: 'tasks' })).toBe(false);
-    expect(panelTabsFor({ kind: 'tasks' })).toEqual([]);
-  });
-  it('a workspace has every tab; a chat has no Changes; a friend’s workspace Info and its Scratch; the Terminal view only Info', () => {
-    expect(panelTabsFor(ws, 'worktree')).toEqual(['changes', 'files', 'terminal', 'info', 'history', 'scratch', 'background']);
-    expect(panelTabsFor({ kind: 'project', id: 'p' })).toEqual(['files', 'terminal', 'info', 'history']);
-    expect(panelTabsFor(ws, 'chat')).toEqual(['files', 'terminal', 'info', 'scratch', 'background']);
-    expect(panelTabsFor({ kind: 'shared', owner: 'o', id: 'x', tab: 'chat' })).toEqual(['info', 'scratch']);
-    expect(panelTabsFor({ kind: 'terminal' })).toEqual(['info']);
-    expect(panelTabsFor(room)).toEqual(['terminal', 'info']);
   });
   it('with a phone paired, its mirror is a tab beside Your Mac only, never a project’s chat, the Phone page or a plan', () => {
     expect(panelTabsFor(ws, 'worktree', true)).not.toContain('phone');
@@ -209,10 +156,6 @@ describe('the right panel’s tabs', () => {
     expect(startGroups(slotsFor(panelTabsFor({ kind: 'assistant' }, undefined, false, false, true))).top[0]).toBe('sources');
     expect(panelTabsFor(ws, 'worktree', false, false, true)).not.toContain('sources');
     expect(panelTabsFor(room, undefined, false, false, true)).not.toContain('sources');
-  });
-
-  it('has fixed ⌥⌘ digits', () => {
-    expect(['changes', 'files', 'terminal', 'info', 'history', 'scratch', 'background'].map((t) => panelDigit(t as 'changes'))).toEqual([1, 2, 3, 4, 5, 6, 7]);
   });
 
   it('is never narrower than the minimum nor wider than 60% of the window, and leaves the center its room', () => {
@@ -238,13 +181,6 @@ describe('the right panel’s tabs', () => {
     // Never over the Terminal view or a friend's workspace.
     expect(terminalUnderChat('drawer', panelTabsFor({ kind: 'terminal' }), { kind: 'terminal' })).toBe(false);
     expect(terminalUnderChat('drawer', ['info', 'scratch'], { kind: 'shared', owner: 'o', id: 'x', tab: 'chat' })).toBe(false);
-  });
-
-  it('a list and what you picked in it: the preview under the list in a narrow tab, beside it with room for both', () => {
-    expect(splitsSideways(384)).toBe(false);
-    expect(splitsSideways(559)).toBe(false);
-    expect(splitsSideways(560)).toBe(true);
-    expect(splitsSideways(0)).toBe(false);
   });
 
   it('the drawer goes under anything but the Terminal view and a friend’s workspace', () => {

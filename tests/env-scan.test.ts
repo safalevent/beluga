@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { ShareService } from '../src/core/shares.js';
 import { Store, initialState } from '../src/core/store.js';
 import { WorkspaceController } from '../src/core/workspace-controller.js';
-import { envChanges, envChangesAsync, envSnapshot, findEnvFiles, followMainEnv, followMainEnvAsync, scanEnvFiles } from '../src/workspaces/env.js';
+import { envChangesAsync, envSnapshot, followMainEnvAsync, scanEnvFiles } from '../src/workspaces/env.js';
 import { WorkspaceManager } from '../src/workspaces/manager.js';
 import { WorkspaceStore } from '../src/workspaces/store.js';
 
@@ -15,7 +15,7 @@ const sh = (cwd: string, ...args: string[]) => execFileSync('git', args, { cwd, 
 let base: string;
 let repo: string;
 
-/** A checkout with env files everywhere findEnvFiles looks: the walk, git's lists, .worktreeinclude, and places it skips. */
+/** A checkout with env files everywhere the scan looks: the walk, git's lists, .worktreeinclude, and places it skips. */
 beforeEach(() => {
   base = realpathSync(mkdtempSync(path.join(os.tmpdir(), 'beluga-envscan-')));
   repo = path.join(base, 'app');
@@ -46,15 +46,13 @@ beforeEach(() => {
 afterEach(() => rmSync(base, { recursive: true, force: true }));
 
 describe('env files, listed without blocking the daemon (BLG-406)', () => {
-  it('lists exactly what findEnvFiles lists', async () => {
-    const want = findEnvFiles(repo);
-    expect(want).toEqual(['.aws/config', '.config/tool/.dev.vars', '.env', '.envrc', 'apps/web/config/local/.env', 'build-out/.env', 'secrets.json']);
-    expect(await scanEnvFiles(repo)).toEqual(want);
+  it('lists the walk, git\'s lists and .worktreeinclude, and skips what it should', async () => {
+    expect(await scanEnvFiles(repo)).toEqual(['.aws/config', '.config/tool/.dev.vars', '.env', '.envrc', 'apps/web/config/local/.env', 'build-out/.env', 'secrets.json']);
     // Not a checkout at all: the walk alone, as before.
     const plain = path.join(base, 'plain');
     mkdirSync(path.join(plain, 'a'), { recursive: true });
     writeFileSync(path.join(plain, 'a', '.env.local'), 'Z=1\n');
-    expect(await scanEnvFiles(plain)).toEqual(findEnvFiles(plain));
+    expect(await scanEnvFiles(plain)).toEqual(['a/.env.local']);
     expect(await scanEnvFiles(path.join(base, 'missing'))).toEqual([]);
   });
 
@@ -68,38 +66,41 @@ describe('env files, listed without blocking the daemon (BLG-406)', () => {
     expect(third).toBe(second);
     await first;
     expect(await second).toContain('apps/web/.env.test');
-    expect(await second).toEqual(findEnvFiles(repo));
+    const want = await second;
     // Settled: the next call starts a fresh scan.
     const later = scanEnvFiles(repo);
     expect(later).not.toBe(second);
-    expect(await later).toEqual(findEnvFiles(repo));
+    expect(await later).toEqual(want);
   });
 
-  it('a snapshot, changes and following the main folder come out the same as the blocking ones', async () => {
+  it('takes a snapshot, lists changes and follows the main folder', async () => {
     const wt = path.join(base, 'wt');
     cpSync(repo, wt, { recursive: true });
     const snapshot = await envSnapshot(wt);
-    expect(Object.keys(snapshot)).toEqual(findEnvFiles(wt));
+    expect(Object.keys(snapshot)).toEqual(await scanEnvFiles(wt));
     writeFileSync(path.join(wt, '.env'), 'API=2\nKEEP=yes\nNEW=x\n');
     writeFileSync(path.join(wt, '.aws', 'config'), '[changed]\n');
     rmSync(path.join(wt, '.envrc'));
-    expect(await envChangesAsync(wt, repo, snapshot)).toEqual(envChanges(wt, repo, snapshot));
-    expect((await envChangesAsync(wt, repo, snapshot)).map((c) => c.file)).toEqual(['.aws/config', '.env']);
+    const changes = await envChangesAsync(wt, repo, snapshot);
+    expect(changes).toEqual([
+      { file: '.aws/config', added: [], changed: [], removed: [], binary: true },
+      { file: '.env', added: ['NEW'], changed: ['API'], removed: [], binary: false },
+    ]);
     // Given the list it would make itself: the same again.
-    expect(await envChangesAsync(wt, repo, snapshot, {}, findEnvFiles(wt))).toEqual(envChanges(wt, repo, snapshot));
+    expect(await envChangesAsync(wt, repo, snapshot, {}, await scanEnvFiles(wt))).toEqual(changes);
 
     // The main folder changes an untouched file and gains one: both sides, from two identical copies.
     writeFileSync(path.join(repo, 'apps', 'web', 'config', 'local', '.env'), 'DEEP=2\n');
     writeFileSync(path.join(repo, '.env.local'), 'L=1\n');
     const other = path.join(base, 'wt2');
     cpSync(wt, other, { recursive: true });
-    const mainFiles = findEnvFiles(repo);
-    const sync = followMainEnv(other, repo, snapshot, mainFiles);
-    const async = await followMainEnvAsync(wt, repo, snapshot, mainFiles);
-    expect(async).toEqual(sync);
-    expect(async.updated).toEqual(['.env.local', 'apps/web/config/local/.env']);
+    const mainFiles = await scanEnvFiles(repo);
+    const one = await followMainEnvAsync(other, repo, snapshot, mainFiles);
+    const two = await followMainEnvAsync(wt, repo, snapshot, mainFiles);
+    expect(two).toEqual(one);
+    expect(two.updated).toEqual(['.env.local', 'apps/web/config/local/.env']);
     expect(readFileSync(path.join(wt, '.env.local'), 'utf8')).toBe('L=1\n');
-    expect(findEnvFiles(wt)).toEqual(findEnvFiles(other));
+    expect(await scanEnvFiles(wt)).toEqual(await scanEnvFiles(other));
   });
 });
 
@@ -130,7 +131,7 @@ describe('the env check (BLG-369), run one at a time without blocking (BLG-406)'
   };
 
   it('asks about a worktree’s changes and brings the main folder’s into untouched copies', async () => {
-    const { store, ctl, project, a, b, toasts } = await setup();
+    const { store, ctl, project, a, b } = await setup();
     await ctl.checkEnv(project.id);
     expect(store.getState().envAsks).toEqual({});
     writeFileSync(path.join(a.path, '.env'), 'API=2\nKEEP=yes\n');
@@ -144,7 +145,6 @@ describe('the env check (BLG-369), run one at a time without blocking (BLG-406)'
     expect(store.getState().envAsks).toEqual({ [a.id]: [{ file: '.env', added: [], changed: ['API'], removed: [], binary: false }] });
     expect(readFileSync(path.join(b.path, 'apps', 'web', 'config', 'local', '.env'), 'utf8')).toBe('DEEP=2\n');
     expect(readFileSync(path.join(a.path, 'apps', 'web', 'config', 'local', '.env'), 'utf8')).toBe('DEEP=2\n');
-    expect(toasts.some((t) => /The main folder’s env changed: updated 2 worktrees too/.test(t))).toBe(true);
     // A deep file made in a worktree is asked about on the next check.
     writeFileSync(path.join(b.path, 'apps', 'web', '.env.test'), 'T=1\n');
     await ctl.checkEnv(project.id);
@@ -154,11 +154,10 @@ describe('the env check (BLG-369), run one at a time without blocking (BLG-406)'
   });
 
   it('brings a worktree’s brand-new keys into the main folder on its own, and still asks about the rest', async () => {
-    const { store, ctl, project, a, toasts } = await setup(true);
+    const { store, ctl, project, a } = await setup(true);
     writeFileSync(path.join(a.path, '.env'), 'API=staging\nKEEP=yes\nSTRIPE=sk\n');
     await ctl.checkEnv(project.id);
     expect(readFileSync(path.join(repo, '.env'), 'utf8')).toBe('API=1\nKEEP=yes\nSTRIPE=sk\n');
-    expect(toasts.some((t) => t.startsWith('env-a added STRIPE'))).toBe(true);
     expect(store.getState().envAsks).toEqual({ [a.id]: [{ file: '.env', added: [], changed: ['API'], removed: [], binary: false }] });
     ctl.stop();
   });

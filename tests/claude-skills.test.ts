@@ -165,12 +165,6 @@ describe('a local model', () => {
   const target = { label: 'Ollama', baseUrl: 'http://127.0.0.1:11434', model: 'qwen3' };
   const local = () => localRuntime((v) => (v === 'ollama/qwen3' ? target : undefined)).create({ cwd: project, autoEdit: true, additionalDirectories: [], bridge: room });
 
-  it('is told its own name, not Claude', async () => {
-    await local().run(input('hello', { model: 'ollama/qwen3' }));
-    const append = (sdk.calls[0]!.options.systemPrompt as { append: string }).append;
-    expect(append).toContain("You are kay's qwen3");
-  });
-
   it('asks a side question on its own endpoint, never Anthropic, and refuses when the endpoint is gone', async () => {
     await local().btw!({ question: 'why?', cwd: project, resume: 's1', model: 'ollama/qwen3', signal: new AbortController().signal, onText: () => undefined });
     const { options } = sdk.calls[0]!;

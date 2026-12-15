@@ -25,10 +25,8 @@ import {
   waitForLock,
   waitingLine,
   workerCount,
-  busyShare,
   cpuSeconds,
   pidsUnder,
-  usageLine,
   usageMeter,
 } from '../scripts/e2e-lock.mjs';
 
@@ -90,12 +88,6 @@ describe.skipIf(process.platform === 'win32')('names, ports and homes', () => {
     expect(workerCount({ E2E_WORKERS: '4' }, 14, 1)).toBe(4);
     expect(workerCount({ E2E_WORKERS: 'lots' }, 14, 0.3)).toBe(3);
   });
-
-  it('measures how busy the CPU is', async () => {
-    const busy = await busyShare(50);
-    expect(busy).toBeGreaterThanOrEqual(0);
-    expect(busy).toBeLessThanOrEqual(1);
-  });
 });
 
 // Not on Windows: the Mac app’s e2e tooling (ps, process groups).
@@ -122,7 +114,6 @@ describe.skipIf(process.platform === 'win32')('what a run costs', () => {
     expect(meter.peak.cores).toBe(1.5);
     expect(meter.peak.bytes).toBe(150);
     expect(meter.peak.busiest).toEqual(['1 1.0', '4 0.5']);
-    expect(usageLine(meter.peak, 150_000, 14)).toBe('e2e took 2.5 min; at most 1.5 of 14 cores and 0.00 GB of memory (busiest then: 1 1.0, 4 0.5)');
   });
 });
 

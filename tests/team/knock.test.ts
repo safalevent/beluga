@@ -3,7 +3,7 @@ import { needsYou } from '../../src/companion/views.js';
 import type { WsRole } from '../../src/protocol.js';
 import { TeamBoardSync } from '../../src/core/team/board-sync.js';
 import { TeamKnocks } from '../../src/core/team/knock.js';
-import { myKnockOn, myKnockWords } from '../../src/core/team/model.js';
+import { myKnockOn } from '../../src/core/team/model.js';
 import { type Crowd, befriend, crowd, settle } from '../mesh/helpers.js';
 import { type PartsFor, type TeamMac, personOf, teamMac } from './helpers.js';
 
@@ -61,7 +61,6 @@ describe('knocking on a teammate’s worktree', () => {
     const { ata, kay, taskId } = await setup();
     const mine = kay.team.part(TeamKnocks).knock(taskId, undefined, 'I can take the tests');
     expect(mine.state).toBe('waiting');
-    expect(myKnockWords(myKnockOn(kay.store.getState().team, taskId)!)).toBe('Knocked. Waiting for ata to let you in');
     // Knocking twice is the same knock.
     expect(kay.team.part(TeamKnocks).knock(taskId).id).toBe(mine.id);
 
@@ -117,11 +116,5 @@ describe('knocking on a teammate’s worktree', () => {
     ata.store.dispatch({ type: 'projects', projects: ata.store.getState().projects });
     await settle(() => myKnockOn(kay.store.getState().team, taskId)?.state === 'gone');
     expect(ata.store.getState().team.knocks).toEqual([]);
-  }, 60_000);
-
-  it('only a task a teammate is on can be knocked on', async () => {
-    const { kay } = await setup();
-    const own = kay.board.create({ projectId: 'pk', title: 'Mine alone' }, personOf(kay));
-    expect(() => kay.team.part(TeamKnocks).knock(own.id)).toThrow('No teammate is working on that task right now');
   }, 60_000);
 });

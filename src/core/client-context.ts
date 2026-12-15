@@ -1,4 +1,5 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
+import type { AskedBy } from '../shared/asked-by.js';
 
 /**
  * Which client's request the core is working on right now (kept across awaits), so what it
@@ -16,3 +17,15 @@ export const fromPhone = (): boolean => currentClient()?.startsWith('phone:') ??
 
 /** Your app on another computer driving this one (daemon/clients.ts, BLG-803): whether this request is its. */
 export const fromMachine = (): boolean => currentClient()?.startsWith('machine:') ?? false;
+
+/**
+ * Which of your devices the request came from, when it came over a device link (BLG-1340): the
+ * daemon's door sets it from the link's certificate, never from what the caller sends. Work made
+ * while handling it remembers it (WorkspaceRecord.askedBy, Plan.askedBy, Sentinel.askedBy).
+ */
+const asker = new AsyncLocalStorage<AskedBy | undefined>();
+
+export const runAsAsker = <T>(by: AskedBy | undefined, fn: () => T): T => asker.run(by, fn);
+
+/** The device that asked for what is being handled now, or undefined (this computer's own screens, or nothing asked). */
+export const currentAsker = (): AskedBy | undefined => asker.getStore();

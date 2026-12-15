@@ -2,7 +2,6 @@ import { type Socket, createSocket } from 'node:dgram';
 import { afterEach, describe, expect, it } from 'vitest';
 import { BACKLOG_MAX, CallBridge, Sources, stunOf } from '../src/core/calls/bridge.js';
 import { type CallLinks, CallService } from '../src/core/calls/service.js';
-import { MESH_FEATURES } from '../src/net/mesh/features.js';
 import type { CallsView } from '../src/shared/calls.js';
 
 /** A call's last path, through the friends' link (BLG-1237). */
@@ -201,9 +200,5 @@ describe('the call service and its lines through the link', () => {
     expect(wa.got).toHaveLength(1);
     t.me.stop();
     t.bob.stop();
-  });
-
-  it('says it carries lines, so friends’ windows add the path', () => {
-    expect(MESH_FEATURES).toContain('call.bridge');
   });
 });

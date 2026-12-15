@@ -5,8 +5,6 @@ import { firstLine } from '../src/core/sentinel/model.js';
 import { EMPTY_FLAG, columnEmptiness, describePreview, flaggedColumns, isEmptyCell, previewOf } from '../src/core/sentinel/preview.js';
 import { NOT_IN_TEST } from '../src/core/sentinel/sentinels.js';
 import type { SourceFetch } from '../src/core/sentinel/runner.js';
-import { sentinelAskBrief, sentinelChatBrief, dashboardAskBrief, sentinelNote } from '../src/core/sentinel/prompt.js';
-import { RECIPES } from '../src/core/sentinel/recipes.js';
 import { setup, until } from './sentinel-fakes.js';
 
 /**
@@ -207,44 +205,6 @@ describe('sentinel_test: a paused sentinel, tested without turning it on', () =>
 
   it('the new tools need no approval (they only read)', () => {
     for (const n of ['sentinel_test', 'sentinel_try_source']) expect(decideTool(`mcp__beluga_sentinel__${n}`, {}, { cwd: '/tmp', roots: [], autoEdit: false })).toBe('allow');
-  });
-});
-
-describe('what Claude is told about building from data (BLG-304)', () => {
-  it('every brief says to read the schema, mind double counts, include who did it, ask instead of guessing, and show the preview', () => {
-    const s = setup();
-    const made = s.sentinels.create({ name: 'Jobs', trigger: { kind: 'manual' }, steps: [] });
-    const briefs = [sentinelChatBrief([], [], '', RECIPES), sentinelAskBrief(made, [], RECIPES), dashboardAskBrief({ id: 'd', name: 'Ops', tiles: [], compare: 'previous' } as never, ''), sentinelNote()];
-    for (const b of briefs) {
-      expect(b).toMatch(/read the schema/i);
-      expect(b).toMatch(/double-count/);
-      expect(b).toMatch(/who did it/);
-      expect(b).toMatch(/ask the user/i);
-      expect(b).toMatch(/preview/);
-      expect(b).toMatch(/sentinel_test/);
-    }
-  });
-});
-
-describe('the Sentinel chat builds instead of answering in the chat (BLG-590)', () => {
-  const brief = sentinelChatBrief([], [], '', RECIPES);
-
-  it('names the three things it makes: dashboards, watchers and pipelines', () => {
-    expect(brief).toMatch(/a dashboard/);
-    expect(brief).toMatch(/a watcher/);
-    expect(brief).toMatch(/a pipeline/);
-  });
-
-  it('turns a question about data into a sentinel, a test run and a tile, without being asked', () => {
-    expect(brief).toMatch(/build it without being asked/);
-    expect(brief).toMatch(/Keep the numbers step/);
-    expect(brief).toMatch(/sentinel_test so it fills now/);
-    expect(brief).toMatch(/tile on a dashboard/);
-  });
-
-  it('keeps tables and charts out of the chat, after the views it is told about everywhere else', () => {
-    expect(brief).toMatch(/Don’t put a table, chart or view in this chat/);
-    expect(brief).toMatch(/mcp__beluga_view__show/);
   });
 });
 

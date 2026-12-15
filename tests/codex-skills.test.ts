@@ -6,7 +6,6 @@ import { createCodexBackend } from '../src/agent/runtime/codex/runner.js';
 import { fillArguments, mapSlash } from '../src/agent/runtime/codex/skills.js';
 import type { AgentRunInput } from '../src/agent/types.js';
 import { findSkill, listSkills } from '../src/core/claude-code/skills.js';
-import { suggest } from '../src/ui/suggest.js';
 import { FakeCodex } from './fake-codex.js';
 import { room } from './runtime-conformance.js';
 
@@ -63,7 +62,6 @@ describe("a project's instructions on Codex", () => {
     expect(instructions).toContain('MARKER-SETUP-7731');
     expect(instructions).toContain('TASK-BRIEF-MARKER');
     expect(instructions).toContain('beluga-graph');
-    expect(instructions).toContain('Showing data (the Beluga app draws it)');
     expect(instructions).toContain('Scratch folder: .beluga/scratch/');
     // CLAUDE.md reaches Codex where a project has no AGENTS.md.
     expect((start.config as Record<string, unknown>).project_doc_fallback_filenames).toEqual(['CLAUDE.md']);
@@ -108,14 +106,6 @@ describe("Claude Code's skills and commands on Codex", () => {
     expect(answer.startsWith('/deploy runs on Codex without')).toBe(true);
   });
 
-  it('the / list says what of a skill is not on Codex, when the conversation runs on Codex', async () => {
-    const skills = await listSkills(project, home);
-    expect(skills.find((s) => s.name === 'deploy')).toMatchObject({ onCodex: 'Not on Codex: its allowed tools, its model' });
-    expect(skills.find((s) => s.name === 'fix')?.onCodex).toBeUndefined();
-    const hint = (on: 'native' | 'mapped') => suggest('/dep', { peers: [], selfId: 'me', dirCache: {}, listLocalDirs: () => [], skills, skillsOn: on }).find((x) => x.label === '/deploy')?.hint;
-    expect(hint('mapped')).toBe('Ship it · Not on Codex: its allowed tools, its model');
-    expect(hint('native')).toBe('Ship it');
-  });
 });
 
 describe('finding a skill by the name the / list shows', () => {

@@ -8,6 +8,13 @@ type Prefs = AppState['prefs'];
 /** Your agent's runtime: it runs every conversation that picked none of its own, and answers @you (Claude until you pick another). */
 export const myRuntime = (prefs: Prefs): string => prefs.defaultAgent?.runtime ?? CLAUDE_AGENT.runtime;
 
+/**
+ * The runtime new work in `project` (by name) runs on when it picks none: the project's own agent
+ * (Settings › the project), else yours, as the daemon's chosenAgent decides (src/core/settings.ts).
+ * Runs on judges a computer by it (BLG-1325).
+ */
+export const runtimeIn = (prefs: Prefs, project?: string): string => (project ? prefs.projectAgents?.[project]?.runtime : undefined) ?? myRuntime(prefs);
+
 /** Your agent's model ('' its runtime's default): Claude's is the model setting, another runtime's comes with the agent. */
 export function myModel(prefs: Prefs): string {
   const agent = prefs.defaultAgent;

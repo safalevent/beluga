@@ -9,6 +9,8 @@ export interface Stat {
   readonly dir: boolean;
   readonly size: number;
   readonly mtime: number;
+  /** Its content id (BLG-1373), when it's known: files with the same one are the same file. */
+  readonly hash?: string;
 }
 
 /** A path as it was when both sides last matched: its size, and its time on each side. */
@@ -19,6 +21,8 @@ export interface BaseEntry {
   readonly local: number;
   /** Its time on the friend's Mac then. */
   readonly remote: number;
+  /** Its content id then, when it was known (BLG-1373). */
+  readonly hash?: string;
 }
 
 export type Tree = ReadonlyMap<string, Stat>;
@@ -46,8 +50,14 @@ export interface Step {
 /** Steps that move or remove something (what a run counts as pending). */
 export const MOVING: ReadonlySet<StepKind> = new Set(['mkdir_local', 'mkdir_remote', 'pull', 'push', 'conflict', 'delete_local', 'delete_remote']);
 
-const changed = (now: Stat | undefined, base: BaseEntry | undefined, side: 'local' | 'remote'): boolean =>
-  Boolean(now && (!base || base.dir !== now.dir || (!now.dir && (base.size !== now.size || base[side] !== now.mtime))));
+/** Changed since the base: by content id when both are known (a file only touched isn't), else by size and time. */
+function changed(now: Stat | undefined, base: BaseEntry | undefined, side: 'local' | 'remote'): boolean {
+  if (!now) return false;
+  if (!base || base.dir !== now.dir) return true;
+  if (now.dir) return false;
+  if (now.hash && base.hash) return now.hash !== base.hash;
+  return base.size !== now.size || base[side] !== now.mtime;
+}
 
 const depth = (p: string): number => p.split('/').length;
 const under = (parent: string, p: string): boolean => p.startsWith(`${parent}/`);
@@ -57,7 +67,13 @@ function fileStep(p: string, l: Stat | undefined, r: Stat | undefined, b: BaseEn
   const lc = changed(l, b, 'local');
   const rc = changed(r, b, 'remote');
   if (l && r) {
-    // First time both have it: the same size is taken as the same file (no hash over the network).
+    // Both content ids known: they say it (BLG-1373). Otherwise (an older Mac, or not hashed yet) by size.
+    if (l.hash && r.hash) {
+      if (l.hash === r.hash) return 'same';
+      if (!b || b.dir || (lc && rc)) return 'conflict';
+      return lc ? 'push' : rc ? 'pull' : 'conflict';
+    }
+    // First time both have it: the same size is taken as the same file.
     if (!b || b.dir) return l.size === r.size ? 'same' : 'conflict';
     if (lc && rc) return l.size === r.size && b.size !== l.size ? 'same' : 'conflict';
     return lc ? 'push' : rc ? 'pull' : 'same';

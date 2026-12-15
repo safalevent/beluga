@@ -57,11 +57,6 @@ describe('databaseUrl', () => {
     expect(databaseUrl({})).toEqual({ problem: expect.stringContaining('No database found') });
   });
 
-  it('keeps the underscores of variable names in what it says (inline code, so Markdown leaves them)', () => {
-    const got = databaseUrl({}, 'DATABASE_POOLER_URL');
-    expect(got).toEqual({ problem: expect.stringContaining('`$DATABASE_POOLER_URL`') });
-  });
-
   it('says a DATABASE_URL holding only a host name is no connection string, rather than quietly using Supabase’s variables', () => {
     const env = { DATABASE_URL: `db.${REF}.supabase.co`, NEXT_PUBLIC_SUPABASE_URL: `https://${REF}.supabase.co`, SUPABASE_DB_PASSWORD: 'pw' };
     const got = databaseUrl(env);

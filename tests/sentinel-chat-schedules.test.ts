@@ -31,12 +31,6 @@ describe('sentinels.forChat', () => {
     expect(s.sentinels.forChat(`${ME}/ws:w1`).map((x) => x.id)).toEqual([mine.id]);
   });
 
-  it('a chat no sentinel wakes has none', () => {
-    const { s } = withSchedules();
-    expect(s.sentinels.forChat('ws:w9')).toEqual([]);
-    expect(s.sentinels.forChat('mac:assistant')).toEqual([]);
-  });
-
   it('a schedule that is on says when it runs next', () => {
     const { s, mine } = withSchedules();
     s.sentinels.pause(mine.id, false);

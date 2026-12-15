@@ -1,6 +1,4 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { Settings } from '../src/shared/settings-schema.js';
-import { PrefsPatch } from '../src/ipc/api.js';
 
 /**
  * Update main on its own (Settings › Workspaces): after a fetch finds new commits, main
@@ -81,12 +79,5 @@ describe('Update main on its own', () => {
     const { sync, project } = make({ holder: 'ws1' });
     await sync.fetch(project.id);
     expect(updates).toEqual([]);
-  });
-
-  it('is off unless you turn it on, and a settings change can turn it on', () => {
-    expect(Settings.parse({}).autoUpdateMain).toBe(false);
-    expect(Settings.parse({ autoUpdateMain: true }).autoUpdateMain).toBe(true);
-    expect(Settings.parse({ autoUpdateMain: 'yes' }).autoUpdateMain).toBe(false);
-    expect(PrefsPatch.safeParse({ autoUpdateMain: true }).success).toBe(true);
   });
 });

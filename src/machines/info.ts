@@ -13,6 +13,7 @@ import { hasCm, runCm } from '../workspaces/plastic.js';
 import { identityAt } from '../workspaces/plastic-tasks.js';
 import { type KindFound, LINUX_DISTROS, MACHINE_KINDS, detectKind, realKindReaders } from './kind.js';
 import { UPDATE_MODES, UpdateAnswer } from './versions.js';
+import { WakeNic, nicsHere } from './wake.js';
 import { MACHINE_ICONS, type MachineIcon } from '../shared/settings-schema.js';
 
 /**
@@ -74,6 +75,8 @@ export const MachineInfo = z.object({
   projects: listOf(z.object({ name: z.string().max(200), origin: z.string().max(500).optional() }), 200),
   /** The worktrees with a run going there now (BLG-779), by project and name; `channel` is its conversation there. */
   work: listOf(z.object({ project: z.string().max(200), worktree: z.string().max(200), channel: z.string().max(300) }), 50).optional(),
+  /** Its network interfaces (BLG-1332): to wake it with a magic packet from the same network. An older computer says none. */
+  nics: listOf(WakeNic, 8).optional(),
 });
 export type MachineInfo = z.infer<typeof MachineInfo>;
 
@@ -113,6 +116,8 @@ export interface InfoDeps {
   readonly self?: { readonly version: string; readonly ipc: number };
   /** Its name and icon as kept on it. */
   readonly look?: () => { readonly name: string; readonly icon?: MachineIcon };
+  /** Its network interfaces, to be woken by (wake.ts). */
+  readonly nics?: () => readonly WakeNic[];
 }
 
 export async function collectInfo(deps: InfoDeps): Promise<MachineInfo> {
@@ -148,6 +153,7 @@ export async function collectInfo(deps: InfoDeps): Promise<MachineInfo> {
     mcp: mcp.slice(0, 64).map((s) => ({ name: s.name.slice(0, 100), from: s.from })),
     projects: projects.map((p, i) => ({ name: p.name.slice(0, 200), ...(origins[i] ? { origin: origins[i]!.slice(0, 500) } : {}) })),
     work: runningWork(state),
+    ...(deps.nics ? { nics: [...deps.nics()].slice(0, 8) } : {}),
   };
 }
 
@@ -209,5 +215,6 @@ export function realInfoDeps(state: () => DomainState, self?: { version: string;
     origin,
     cm: hasCm,
     now,
+    nics: () => nicsHere(),
   };
 }

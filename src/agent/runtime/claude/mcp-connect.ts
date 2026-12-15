@@ -17,6 +17,12 @@ const SIGN_IN_MS = 5 * 60_000;
 const POLL_MS = 1_500;
 /** How long an app's session stays open after its last use (BLG-391): the next tools/call opens none. */
 const KEEP_MS = 60_000;
+/**
+ * How long a list of your servers is reused (BLG-1322). Each list opens a Claude Code session and
+ * waits for every server to start (2–3 s); screens asked again and again, and the daemon spent
+ * its time starting Claude Code. A change to your servers' settings, or a sign-in, asks anew at once.
+ */
+export const LIST_TTL_MS = 60_000;
 
 /** The parts of a Claude Code session this uses (a fake one in tests). */
 export interface McpSession {
@@ -64,6 +70,8 @@ export class McpConnect {
   private readonly listeners = new Set<(name: string) => void>();
   /** MCP Apps: one session per server, kept for a short time after its last use. */
   private readonly kept: KeptSessions<McpSession>;
+  /** The last list per folders and settings (BLG-1322): its answer while fresh, or the one on its way. */
+  private readonly lists = new Map<string, { readonly at: number; readonly rows: Promise<McpServerRow[]> }>();
 
   constructor(
     private readonly open: OpenMcpSession,
@@ -78,14 +86,45 @@ export class McpConnect {
       readonly pollMs?: number;
       /** How long an app's session stays open after its last use. */
       readonly keepMs?: number;
+      /** How long a list is reused (default LIST_TTL_MS). */
+      readonly listTtlMs?: number;
+      /** The clock (tests). */
+      readonly now?: () => number;
     } = {},
   ) {
     this.kept = new KeptSessions(opts.keepMs ?? KEEP_MS);
   }
 
-  /** Your servers for these folders (the first is where Claude Code starts), with how each is now. */
-  async list(cwds: readonly string[]): Promise<McpServerRow[]> {
+  /**
+   * Your servers for these folders (the first is where Claude Code starts), with how each is now.
+   * Reused for a minute (BLG-1322), and shared by every call while one is on its way. Keyed by the
+   * folders and your servers' settings as they are now, so a change there lists them anew at once;
+   * a sign-in does too. A list that failed, or still had a server starting, isn't kept.
+   */
+  list(cwds: readonly string[]): Promise<McpServerRow[]> {
     const entries = this.entries(cwds);
+    const key = JSON.stringify([cwds, entries.map((e) => [e.name, e.from, e.config])]);
+    const now = (this.opts.now ?? Date.now)();
+    const ttl = this.opts.listTtlMs ?? LIST_TTL_MS;
+    const had = this.lists.get(key);
+    if (had && now - had.at < ttl) return had.rows;
+    // Old lists (and ones for settings since changed) go.
+    for (const [k, v] of this.lists) if (now - v.at >= ttl) this.lists.delete(k);
+    const rows = this.listNow(cwds, entries);
+    this.lists.set(key, { at: now, rows });
+    const drop = (): void => {
+      if (this.lists.get(key)?.rows === rows) this.lists.delete(key);
+    };
+    rows.then((r) => r.some((row) => row.status === 'pending') && drop(), drop);
+    return rows;
+  }
+
+  /** Forget the lists (a sign-in connected a server, or you changed them): the next list asks Claude Code. */
+  forgetLists(): void {
+    this.lists.clear();
+  }
+
+  private async listNow(cwds: readonly string[], entries: readonly OwnerMcpEntry[]): Promise<McpServerRow[]> {
     const session = this.openFor(cwds, entries);
     try {
       const statuses = await this.settle(session);
@@ -175,6 +214,7 @@ export class McpConnect {
 
   /** Stop every sign-in still waiting, and close the apps' sessions (the daemon is going away). */
   close(): void {
+    this.forgetLists();
     for (const { session } of this.signIns.values()) session.close();
     this.signIns.clear();
     this.kept.closeAll();
@@ -198,6 +238,7 @@ export class McpConnect {
   }
 
   private announce(name: string): void {
+    this.forgetLists();
     for (const listener of this.listeners) {
       try {
         listener(name);

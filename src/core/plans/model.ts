@@ -1,6 +1,7 @@
 import type { AgentRef } from '../../protocol.js';
 import type { Actor, IssuePr, Priority } from '../board/model.js';
 import { knownOr } from '../../shared/known-or.js';
+import type { AskedBy } from '../../shared/asked-by.js';
 
 /**
  * Plans: a goal cut into milestones, each with tasks and the criteria that say it's passed.
@@ -390,6 +391,8 @@ export interface Plan {
    * project is given. A suggestion only: the plan's repos are the repos of its tasks (planProjects).
    */
   readonly defaultProject?: string;
+  /** Another of your devices asked for it, over a device link (BLG-1340): that device owns it. */
+  readonly askedBy?: AskedBy;
   /** Kept the way this Beluga keeps it, each repo's state in `along` (see legacy.ts for how older ones did). */
   readonly perRepo?: true;
   /** The board its tasks and epics are on, chosen when it's first approved: they stay together there when it gains a repo. */
@@ -498,7 +501,10 @@ export const KEEP_PLAN_ACTIVITY = 200;
 /** A line in the plan's feed (`Plans.note`), at most: what's longer is cut. */
 export const NOTE_MAX = 300;
 export const DEFAULT_PARALLEL = 3;
-export const MAX_PARALLEL = 8;
+/** The most milestones (or tasks) a plan may run at once (BLG-1366). Above PARALLEL_WARN_ABOVE, every picker warns. */
+export const MAX_PARALLEL = 32;
+/** More than this at once and the pickers say it may slow or freeze the computer (shared/plan-defaults.ts parallelWarning). */
+export const PARALLEL_WARN_ABOVE = 8;
 
 export const NO_PLANS: PlansState = { enabled: false, plans: [], style: '' };
 export const initialPlans: PlansSlice = { plans: NO_PLANS };

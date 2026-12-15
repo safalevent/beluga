@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { TeamBoardSync } from '../../src/core/team/board-sync.js';
-import { canAssign, offerWords, teamShareChoices, teammatesOf } from '../../src/core/team/model.js';
+import { canAssign, teamShareChoices, teammatesOf } from '../../src/core/team/model.js';
 import { mergeRoster } from '../../src/core/team/roster.js';
 import { answerFriendOffer } from '../../src/core/friend-offers.js';
 import { type Crowd, LOSES_A_MESSAGE_ON_WINDOWS, befriend, crowd, settle } from '../mesh/helpers.js';
@@ -56,10 +56,8 @@ describe('a team of three', () => {
 
     // Ata's invite to mia says who's on the team.
     await settle(() => ata.store.getState().team.offers.find((o) => o.peerId === mia.id) && mia.store.getState().team.offers.find((o) => o.peerId === ata.id));
-    expect(offerWords(ata.store.getState().team.offers.find((o) => o.peerId === mia.id)!)).toBe('mia also works on acme/api: invite them to the team');
     ata.team.answer(mia.id, 'pa', true);
     await settle(() => mia.store.getState().team.offers.find((o) => o.peerId === ata.id && o.state === 'invited'));
-    expect(offerWords(mia.store.getState().team.offers.find((o) => o.peerId === ata.id)!)).toBe('ata invited you to the acme/api team, with kay');
     mia.team.answer(ata.id, 'pm', true);
 
     // Everyone sees everyone; kay and mia through ata.

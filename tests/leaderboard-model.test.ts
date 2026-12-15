@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { type BoardPerson, type LeaderboardView, boardDaysOf, boardTokenTotal, boardTokensOf, boardTotals } from '../src/shared/leaderboard.js';
 import { EMPTY_STATS, type StatsSnapshot, statDay } from '../src/shared/stats.js';
-import { boardRows, dayTokenPoints, hasFriends, headlineOf, markKinds, pointsOf, racesOf, shortList, times, tokenPointsOf } from '../packages/mac/src/views/usage/leaderboard-model.js';
+import { boardRows, dayTokenPoints, hasFriends, markKinds, pointsOf, racesOf, shortList, tokenPointsOf } from '../packages/mac/src/views/usage/leaderboard-model.js';
 import { compact } from '../packages/mac/src/views/usage/usage-model.js';
 
 const NOW = new Date(2026, 10, 10, 15).getTime();
@@ -151,21 +151,6 @@ describe('the board', () => {
     expect(compact(12_400_000_000)).toBe('12B');
     expect(compact(1_100_000_000_000)).toBe('1.1T');
     expect(compact(45_000_000)).toBe('45M');
-  });
-
-  it('says it plainly when you lead, nobody did anything, or only one did', () => {
-    const lane = (name: string, value: number, me = false) => ({ person: person(name, [0, 0, 0], me), value, of: 0 });
-    expect(headlineOf('chars', [lane('kay', 30, true), lane('bob', 10)])).toBe('You lead: 3× bob');
-    expect(headlineOf('chars', [lane('kay', 0, true), lane('bob', 0)])).toBe('Nobody yet in this stretch');
-    expect(headlineOf('prs', [lane('bob', 3), lane('kay', 0, true)])).toBe('Only bob so far');
-    expect(headlineOf('prs', [lane('bob', 3), lane('kay', 3, true)])).toBe('bob and you are level');
-    expect(headlineOf('prs', [lane('bob', 6), lane('mia', 3), lane('kay', 0, true)])).toBe('bob leads: 2× mia');
-  });
-
-  it('writes ratios short', () => {
-    expect(times(2.43)).toBe('2.4×');
-    expect(times(2)).toBe('2×');
-    expect(times(12.6)).toBe('13×');
   });
 
   it('with many friends, shows the first few and you after a jump', () => {

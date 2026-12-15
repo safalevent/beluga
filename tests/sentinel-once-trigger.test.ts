@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { createSentinelToolDefs } from '../src/agent/sentinel-tools.js';
 import { LATE_MS, dueNow, nextRunAt } from '../src/core/sentinel/clock.js';
-import { type OnceTrigger, scheduleSentence } from '../src/core/sentinel/model.js';
+import type { OnceTrigger } from '../src/core/sentinel/model.js';
 import { SentinelDraftSchema } from '../src/core/sentinel/schema.js';
 import { ToolDraftSchema } from '../src/core/sentinel/tool-draft.js';
 import { setup } from './sentinel-fakes.js';
@@ -107,12 +107,5 @@ describe('turning on and changing a one-time trigger', () => {
     now = at + 1000;
     expect(s.sentinels.update(made.id, { trigger: once('skip') }).trigger).toEqual(once('skip'));
     expect(() => s.sentinels.update(made.id, { trigger: { kind: 'once', at: '2026-11-12T13:00:00+01:00', missed: 'skip' } })).toThrow(/That moment has passed/);
-  });
-});
-
-describe('the sentence', () => {
-  it('reads like "Once, Thu 12 Nov 14:00" in local time', () => {
-    const local = new Date(2026, 10, 12, 14, 0).toISOString();
-    expect(scheduleSentence({ kind: 'once', at: local, missed: 'skip' })).toBe('Once, Thu 12 Nov 14:00');
   });
 });

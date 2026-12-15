@@ -6,6 +6,7 @@ import type { SubscriptionState } from '../shared/subscriptions.js';
 import { type EnvKeys, NO_ENV_KEYS } from '../shared/env-vars.js';
 import type { ShellChoice } from '../shared/shells.js';
 import type { TermVisual } from '../shared/term-visuals.js';
+import type { AskedBy } from '../shared/asked-by.js';
 
 /** Something that happened while you were looking elsewhere (the inbox). */
 export interface Notice {
@@ -25,6 +26,9 @@ export interface Notice {
   readonly need?: string;
   /** What happened, once (see NoticeEvent.key). */
   readonly key?: string;
+  /** Work another device of yours asked for (BLG-1341): who asked, and the computer it runs on, for any screen to say. */
+  readonly askedBy?: AskedBy;
+  readonly runsOn?: string;
   readonly ts: number;
   readonly read: boolean;
 }
@@ -209,6 +213,12 @@ export const MAX_TERM_VISUALS = 300;
 
 export interface WorkState {
   readonly inbox: readonly Notice[];
+  /**
+   * Devices of yours that asked for work here and are around (BLG-1341): linked now (true) or heard
+   * lately (false). Their work's notices ring on them, not here; one gone longer is left out, and
+   * this computer rings for it after all.
+   */
+  readonly askers: Readonly<Record<string, boolean>>;
   readonly models: readonly ModelChoice[];
   /** The agent picker's runtimes (BLG-446): which run on this Mac, and why the others don't. */
   readonly runtimes: readonly RuntimeChoice[];
@@ -252,6 +262,8 @@ export type WorkAction =
   /** `ts` is stamped before reducing (see stampAction in store.ts). */
   | { type: 'notice_add'; notice: Omit<Notice, 'id' | 'ts' | 'read'>; ts?: number; read?: boolean }
   | { type: 'notice_read'; channel?: string; id?: number }
+  /** Which askers are around (BLG-1341, src/machines/asker-presence.ts). */
+  | { type: 'askers'; askers: Readonly<Record<string, boolean>> }
   /** Mark one notice unread again. */
   | { type: 'notice_unread'; id: number }
   /** Clear one notice, or all of them. */
@@ -291,6 +303,7 @@ export const FALLBACK_MODELS: readonly ModelChoice[] = [
 
 export const initialWork: WorkState = {
   inbox: [],
+  askers: {},
   models: FALLBACK_MODELS,
   runtimes: runtimeChoices((id) => (id === 'claude' ? {} : undefined)),
   subscriptionState: {},
@@ -326,6 +339,8 @@ export function reduceWork(state: WorkState, action: WorkAction): WorkState {
       const id = (state.inbox[0]?.id ?? 0) + 1;
       return { ...state, inbox: [{ ...action.notice, id, ts: action.ts ?? 0, read: action.read ?? false }, ...state.inbox].slice(0, INBOX_LIMIT) };
     }
+    case 'askers':
+      return { ...state, askers: action.askers };
     case 'notice_read':
       return {
         ...state,

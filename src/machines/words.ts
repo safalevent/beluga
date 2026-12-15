@@ -14,6 +14,10 @@ export interface ComputerFacts {
   readonly readOnly?: boolean;
   readonly kind?: MachineKind;
   readonly platform: string;
+  /** Another Mac or PC of yours with the app (a peer, BLG-1334), not a computer you only drive. */
+  readonly peer?: boolean;
+  /** It said it doesn't run work from your other devices now (BLG-1338). */
+  readonly closed?: boolean;
   readonly info?: {
     readonly memory: { readonly freeGB: number };
     readonly agentsRunning?: number;
@@ -96,7 +100,8 @@ export function when(at: number, now: number): string {
 }
 
 /** Why a computer can't take work for `runtime` now; undefined when it can. */
-export function whyNot(m: Pick<ComputerFacts, 'status' | 'lastSeen' | 'readOnly' | 'info'>, runtime: string, now = Date.now()): string | undefined {
+export function whyNot(m: Pick<ComputerFacts, 'status' | 'lastSeen' | 'readOnly' | 'info' | 'closed'>, runtime: string, now = Date.now()): string | undefined {
+  if (m.closed) return 'It doesn’t run work from your other devices: turn it on in its Settings';
   if (m.status === 'unknown') return 'Not reached yet';
   if (m.status !== 'online') return m.lastSeen ? `Offline since ${when(m.lastSeen, now)}` : 'Offline';
   if (m.readOnly) return 'On another version: update it in Settings';
@@ -109,9 +114,15 @@ export function whyNot(m: Pick<ComputerFacts, 'status' | 'lastSeen' | 'readOnly'
   return undefined;
 }
 
+/** What a device of yours is, in a few words: "MacBook with the app" for a peer, else its kind ("AWS", "Linux"). */
+export function whatItIs(m: Pick<ComputerFacts, 'kind' | 'platform' | 'peer'>): string {
+  const kind = m.kind ? KIND_WORDS[m.kind] : m.platform === 'macos' ? 'Mac' : m.platform === 'windows' ? (m.peer ? 'PC' : 'Windows') : m.peer ? 'PC' : 'Linux';
+  return m.peer ? `${kind} with the app` : kind;
+}
+
 /** "AWS · 12 GB free · 1 task running". */
-export function statusLine(m: Pick<ComputerFacts, 'kind' | 'platform' | 'info'>): string {
-  const kind = m.kind ? KIND_WORDS[m.kind] : m.platform === 'macos' ? 'Mac' : m.platform === 'windows' ? 'Windows' : 'Linux';
+export function statusLine(m: Pick<ComputerFacts, 'kind' | 'platform' | 'info' | 'peer'>): string {
+  const kind = whatItIs(m);
   const i = m.info;
   if (!i) return kind;
   const running = i.agentsRunning ? [`${i.agentsRunning} ${i.agentsRunning === 1 ? 'task' : 'tasks'} running`] : [];

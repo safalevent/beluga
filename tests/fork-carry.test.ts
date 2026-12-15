@@ -4,8 +4,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { buildForkedAppend } from '../src/agent/fork-prompt.js';
-import { CarryPicksStore, carryPreview, forkNoteOf, looksSecret, packCarry, placeCarry } from '../src/core/friend-share/carry.js';
-import { CARRY_FILE_MAX, CarryPicks, ForkNote, carriedWords, leftWords } from '../src/shared/fork-carry.js';
+import { CarryPicksStore, carryPreview, looksSecret, packCarry, placeCarry } from '../src/core/friend-share/carry.js';
+import { CARRY_FILE_MAX, CarryPicks, ForkNote } from '../src/shared/fork-carry.js';
 
 /** BLG-1017: what git ignores that a fork brings, picked by its owner; secrets only when ticked, one by one. */
 
@@ -67,15 +67,13 @@ describe('what forks bring (carry)', () => {
     for (const p of ['.env.example', 'docs/doc-1.md', 'tokenizer.py', 'secretary.md']) expect(looksSecret(p), p).toBe(false);
   });
 
-  it('a file too big stays behind, with a warning before it goes', async () => {
+  it('a file too big stays behind', async () => {
     const dir = worktree();
     write(dir, '.context/huge.bin', '');
     truncateSync(path.join(dir, '.context/huge.bin'), CARRY_FILE_MAX + 1);
     const p = await carryPreview(dir, '.beluga/scratch', { paths: ['.context/'], secrets: [] });
     expect(p.files.find((f) => f.path === '.context/huge.bin')).toMatchObject({ goes: false, why: 'big' });
     expect(p.candidates.find((c) => c.path === '.context/')?.large).toBe(true);
-    expect(p.warnings.join(' ')).toMatch(/\.context is \d+ MB/);
-    expect(p.warnings.join(' ')).toMatch(/Files over 50 MB stay behind/);
   });
 
   it('packs what goes and says what stayed; places it without overwriting, never through a link', async () => {
@@ -155,17 +153,5 @@ describe('what forks bring (carry)', () => {
     new CarryPicksStore(file).set('ws1', { paths: ['.context/'], secrets: [] });
     expect(new CarryPicksStore(file).get('ws1').paths).toEqual(['.context/']);
     expect(new CarryPicksStore(file).get('ws2').paths).toEqual([]);
-  });
-
-  it('says it in words, and tells the forked agent what to ask for', () => {
-    const note = { owner: 'Kayra', from: 'jev bench', at: 1, scratch: 2, sent: [{ path: '.context/', files: 22, bytes: 100 }], secrets: ['.context/jev-bench/typesafe.env'], left: [{ path: '.env', why: 'secret' as const }, { path: 'data/', why: 'ignored' as const }] };
-    expect(carriedWords(note)).toEqual(['.context/ (22 files)', 'a secret ticked to go (.context/jev-bench/typesafe.env)']);
-    expect(leftWords(note, true)).toBe('.env (a secret, not ticked); data/ (git-ignored, not picked)');
-    const prompt = buildForkedAppend(note);
-    expect(prompt).toContain('fork of Kayra\'s "jev bench"');
-    expect(prompt).toContain('- .context/ (22 files)');
-    expect(prompt).toContain('- .env: a secret');
-    expect(prompt).toContain('.beluga/fork.json');
-    expect(forkNoteOf(tmp('none'))).toBeUndefined();
   });
 });

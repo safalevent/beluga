@@ -4,8 +4,7 @@ import { BoardWork } from '../src/core/board/work.js';
 import type { BodyInput } from '../src/core/plans/edit.js';
 import { Plans } from '../src/core/plans/plans.js';
 import { planView, liveFrom } from '../src/core/plans/progress.js';
-import { COMMAND_LIMIT_MS, CUT_OFF_LIMIT, REPEAT_MS, STALL_MS, STEER_UNREAD_MS, assess, pulseOf, pulseWords, saidLast, stepWords, waitingWords, waitsNote } from '../src/core/plans/watchdog.js';
-import { NOTE_MAX } from '../src/core/plans/model.js';
+import { COMMAND_LIMIT_MS, CUT_OFF_LIMIT, REPEAT_MS, STALL_MS, STEER_UNREAD_MS, assess, pulseOf, pulseWords, saidLast, waitingWords } from '../src/core/plans/watchdog.js';
 import { progressCount } from '../src/shared/progress-count.js';
 import { READS_AFTER_STEP } from '../src/shared/claude-notices.js';
 import { needsYou } from '../src/companion/needs-you.js';
@@ -488,21 +487,6 @@ describe('the head Claude steers a task, and its card shows what it does now', (
     expect(t.tookOver).toEqual([t.channel]);
     expect(t.wakes()[0]!.prompt).toContain('Use the shared session helper.');
   });
-
-  it('the card shows the step live: "Running npx playwright test · 137/215 · 12m"', async () => {
-    const t = await running();
-    t.setAlive(true);
-    const r = t.newRun();
-    t.event(r, 'started');
-    t.event(r, 'tool', 'Bash npx playwright test');
-    t.event(r, 'progress', '137/215');
-    const pulse = t.task().pulse!;
-    expect(pulse).toMatchObject({ kind: 'command', step: 'Running npx playwright test', progress: '137/215' });
-    expect(pulseWords(pulse, (pulse as { since: number }).since + 12 * MIN).sub).toBe('Running npx playwright test · 137/215 · 12m');
-    // The next step starts without the old count.
-    t.event(r, 'tool', 'Edit src/auth.ts');
-    expect(t.task().pulse).not.toHaveProperty('progress');
-  });
 });
 
 describe('a long command in words', () => {
@@ -512,11 +496,6 @@ describe('a long command in words', () => {
     expect(progressCount(' Tests  137 passed (215)')).toBe('137/215');
     expect(progressCount('Released on 10/22 at noon')).toBeUndefined();
     expect(progressCount('[300/215]')).toBeUndefined();
-  });
-  it('a command, and a step watching one, by name', () => {
-    expect(stepWords('Bash npx playwright test')).toBe('Running npx playwright test');
-    expect(stepWords('BashOutput', 'Bash npx playwright test')).toBe('Watching npx playwright test');
-    expect(stepWords('Read src/auth.ts')).toBe('Read src/auth.ts');
   });
 });
 
@@ -576,14 +555,5 @@ describe('what a task that waits for you said', () => {
     const said = saidLast({ text: 'I need **one** thing:\n\n```sh\nexport DB_PASSWORD=hunter2\n```\nput it in `.env`, then tell me.' });
     expect(said).toBe('I need one thing: (code) put it in .env, then tell me.');
     expect(saidLast({ text: 'word '.repeat(200) })!.length).toBeLessThanOrEqual(300);
-  });
-
-  it('fits the feed with what to do kept, however long it is', () => {
-    const line = 'KLD-12 stopped again: it ended its turn without handing off. It waits for you';
-    expect(waitsNote(line, 'Put the .env on the server.')).toBe(`${line}: do what it asks (or answer in its chat), then Resume it. It said: “Put the .env on the server.”`);
-    const long = waitsNote(line, 'x'.repeat(300));
-    expect(long.length).toBeLessThanOrEqual(NOTE_MAX);
-    expect(long).toContain('then Resume it. It said: “xxx');
-    expect(long.endsWith('…”')).toBe(true);
   });
 });

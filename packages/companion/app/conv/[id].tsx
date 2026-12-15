@@ -283,6 +283,7 @@ function Conversation() {
               </Animated.View>
             ))}
           </ScrollView>
+          {c?.askedBy ? <AskedBand name={c.askedBy} onTakeOver={() => void call(calls.takeOverHere(topic)).catch((e: Error) => store.toast({ text: e.message, tone: 'error' }))} /> : null}
           {c?.terminal ? <TerminalBand label={c.terminal.label} onTakeOver={() => void call(calls.takeOver(topic)).catch((e: Error) => store.toast({ text: e.message, tone: 'error' }))} /> : null}
           <Composer
             {...(refill ? { refill } : {})}
@@ -290,7 +291,7 @@ function Conversation() {
             working={c?.working}
             // The room: "@codex", "@bob:codex" as you type @ (BLG-520).
             {...(c?.tags?.length ? { tags: c.tags } : {})}
-            disabled={away ?? (c?.terminal ? `${c.terminal.label}’s terminal on ${w.your} has this conversation: Take Over to write here.` : c && !c.canSend ? 'You can read this conversation, not write in it.' : undefined)}
+            disabled={away ?? (c?.askedBy ? `${c.askedBy} asked for this: its questions go there. Take Over Here to write.` : c?.terminal ? `${c.terminal.label}’s terminal on ${w.your} has this conversation: Take Over to write here.` : c && !c.canSend ? 'You can read this conversation, not write in it.' : undefined)}
             photos={!on}
             onSend={(text, photos) => {
               atEnd.current = true;
@@ -631,6 +632,19 @@ function TerminalBand({ label, onTakeOver }: { readonly label: string; readonly 
       <T v="caption" style={{ flex: 1 }}>{`${label}’s terminal on ${w.your} is driving this conversation.`}</T>
       <Press onPress={onTakeOver} accessibilityRole="button" accessibilityLabel="Take over" style={{ paddingHorizontal: 12, paddingVertical: 7, borderRadius: 9, backgroundColor: color.card }}>
         <T v="caption" style={{ fontWeight: '600' }}>Take Over</T>
+      </Press>
+    </Card>
+  );
+}
+
+/** 1.69 (BLG-1352): another device of yours asked for this work: watch it here, or Take Over Here. */
+function AskedBand({ name, onTakeOver }: { readonly name: string; readonly onTakeOver: () => void }) {
+  return (
+    <Card tone="sky" style={{ marginHorizontal: 16, marginBottom: 8, padding: 12, flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+      <IconBadge Icon={Laptop} tone="sky" size={30} />
+      <T v="caption" style={{ flex: 1 }}>{`${name} asked for this. Its questions and approvals go to ${name}.`}</T>
+      <Press onPress={onTakeOver} accessibilityRole="button" accessibilityLabel="Take Over Here" style={{ paddingHorizontal: 12, paddingVertical: 7, borderRadius: 9, backgroundColor: color.card }}>
+        <T v="caption" style={{ fontWeight: '600' }}>Take Over Here</T>
       </Press>
     </Card>
   );

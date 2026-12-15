@@ -1,8 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { CODEX_CAPABILITIES } from '../src/agent/runtime/codex/index.js';
 import { createCodexBackend } from '../src/agent/runtime/codex/runner.js';
 import { SUB_AGENTS } from '../src/agent/runtime/codex/scripted.js';
-import { CodexSubAgents, subAgentTitle } from '../src/agent/runtime/codex/subagents.js';
+import { CodexSubAgents } from '../src/agent/runtime/codex/subagents.js';
 import type { AgentRunInput, FollowUp, SubAgentEvent } from '../src/agent/types.js';
 import type { StepRecord } from '../src/shared/steps.js';
 import { type Action, type LogItem, initialState, reduce } from '../src/core/store.js';
@@ -59,10 +58,6 @@ describe("Codex's multi-agent: on for your runs, off for friends'", () => {
     expect((friend.sent('thread/start')[0]!.config as Record<string, unknown>)['features.multi_agent']).toBe(false);
   });
 
-  it('says it has sub-agents and background agents', () => {
-    expect(CODEX_CAPABILITIES.hasSubagents).toBe(true);
-    expect(CODEX_CAPABILITIES.hasBackgroundAgents).toBe(true);
-  });
 });
 
 describe('Codex sub-agents on the card', () => {
@@ -225,8 +220,4 @@ describe('CodexSubAgents, from the lead’s items alone', () => {
     ]);
   });
 
-  it('titles read like Claude’s “type · description”', () => {
-    expect(subAgentTitle({ nickname: 'Darwin', role: 'explorer', prompt: 'Find it' })).toBe('Darwin (explorer) · Find it');
-    expect(subAgentTitle({})).toBe('sub-agent');
-  });
 });

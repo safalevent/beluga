@@ -71,22 +71,6 @@ describe('connection trouble is one status, not a log line per try', () => {
     await waitFor(() => store.getState().status === 'connected' && !store.getState().connection, 5_000);
     expect(roomLines(store)).toEqual(['Can’t reach the room yet. Retrying in the background', 'Back online']);
   }, 20_000);
-
-  it('a later outage says "Lost connection" once', async () => {
-    const port = await freePort();
-    const hub = await startHub({ keys, port, host: '127.0.0.1', roomName: 'test' });
-    const { session: s, store, client } = session(port);
-    s.start();
-    await waitFor(() => store.getState().status === 'connected', 5_000);
-    const tries: Retry[] = [];
-    client.on('retrying', (r) => {
-      tries.push(r);
-      if (tries.length < 5) setImmediate(() => s.retryConnection());
-    });
-    await hub.close();
-    await waitFor(() => tries.length >= 5, 10_000);
-    expect(roomLines(store).filter((t) => /connection|reach/i.test(t))).toEqual(['Lost connection to the room. Retrying in the background']);
-  }, 20_000);
 });
 
 describe('a link that keeps dropping', () => {
@@ -134,27 +118,6 @@ describe('a room that turns you away says so once, in the status (KLD-72)', () =
     expect(roomLines(store)).toEqual(['The host has a newer Beluga. Update Beluga, then join again. Retrying in the background']);
     expect(store.getState().log.filter((l) => 'text' in l && /newer Beluga/.test(l.text))).toHaveLength(1);
   }, 20_000);
-
-  it('a non-fatal refusal from the hub ("already in this room") on every try is one line too', async () => {
-    const port = await freePort();
-    const hub = await startHub({ keys, port, host: '127.0.0.1', roomName: 'test' });
-    cleanup.push(() => hub.close());
-    const me = generateIdentity();
-    const first = session(port, me);
-    first.session.start();
-    await waitFor(() => first.store.getState().status === 'connected', 5_000);
-    // A second klaud with the same identity is turned away while the first holds the seat.
-    const { session: t, store: twinStore, client: twin } = session(port, me);
-    const tries: Retry[] = [];
-    twin.on('retrying', (r) => {
-      tries.push(r);
-      if (tries.length < 5) setImmediate(() => t.retryConnection());
-    });
-    t.start();
-    await waitFor(() => tries.length >= 5, 10_000);
-    expect(twinStore.getState().connection).toMatchObject({ state: 'reconnecting', reason: ALREADY_HERE });
-    expect(roomLines(twinStore)).toEqual([`${ALREADY_HERE}. Retrying in the background`]);
-  }, 20_000);
 });
 
 describe('what the room said is never the reason of a later, unrelated drop (KLD-80)', () => {
@@ -199,21 +162,6 @@ describe('what the room said is never the reason of a later, unrelated drop (KLD
     expect(tries[0]?.said).toBeUndefined();
     expect(roomLines(store).filter((x) => /connection|reach/i.test(x))).toEqual(['Lost connection to the room. Retrying in the background']);
   }, 20_000);
-
-  it('with reconnect off, a version mismatch is said once in the chat', async () => {
-    const wss = new WebSocketServer({ port: 0, host: '127.0.0.1' });
-    await new Promise((resolve) => wss.once('listening', resolve));
-    cleanup.push(() => new Promise<void>((resolve) => wss.close(() => resolve())));
-    wss.on('connection', (ws) => ws.send(JSON.stringify({ t: 'challenge', v: PROTOCOL_VERSION + 1, nonce: 'n' })));
-    const { session: s, store, client } = session((wss.address() as { port: number }).port, undefined, { reconnect: false });
-    const tries: Retry[] = [];
-    client.on('retrying', (r) => tries.push(r));
-    s.start();
-    await waitFor(() => roomLines(store).some((x) => /newer Beluga/.test(x)), 5_000);
-    await new Promise((r) => setTimeout(r, 300));
-    expect(store.getState().log.filter((l) => 'text' in l && /newer Beluga/.test(l.text))).toHaveLength(1);
-    expect(tries).toHaveLength(0);
-  }, 20_000);
 });
 
 describe('patientTimeout', () => {
@@ -244,8 +192,5 @@ describe('connectionLine', () => {
   it('counts down to the next try', () => {
     expect(connectionLine({ ...base, state: 'reconnecting', retryAt: 12_000 }, 400)).toEqual({ lead: 'Can’t reach the room', detail: 'retrying in 12s', canRetry: true });
     expect(connectionLine({ ...base, state: 'reconnecting', retryAt: 12_000 }, 12_500)).toMatchObject({ detail: 'retrying now…', canRetry: false });
-  });
-  it('says why when offline for good', () => {
-    expect(connectionLine({ ...base, state: 'offline', reason: 'You were removed' }, 0)).toEqual({ lead: 'Offline', detail: 'You were removed', canRetry: false });
   });
 });

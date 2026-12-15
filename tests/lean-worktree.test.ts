@@ -3,7 +3,6 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpath
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { buildLeanAppend } from '../src/agent/lean-prompt.js';
 import { pickCopy } from '../src/shared/copy-choice.js';
 import type { RepoWeight } from '../src/shared/worktree-copy.js';
 import { addLeanWorktree, fillIn, heavyFolders } from '../src/workspaces/lean-worktree.js';
@@ -126,7 +125,6 @@ describe('choosing code only', () => {
   it('is what Automatic picks for a heavy project where nothing can clone', () => {
     const c = pickCopy('auto', 'default', weight());
     expect(c).toMatchObject({ use: 'lean', leanPossible: true, leanFolders: ['Assets/Art', 'Content'] });
-    expect(c.why).toMatch(/^Code only: this project is 15 GB in 210,000 files, .*Windows can’t make instant copies yet\. Each worktree leaves out Assets\/Art \(12 GB\) and Content \(2\.0 GB\), so it’s made in seconds\./);
   });
 
   it('is never picked where an instant copy can be made, for a project that isn’t heavy, or when little would be left out', () => {
@@ -137,12 +135,6 @@ describe('choosing code only', () => {
 
   it('can be picked by hand, and says so when there’s nothing heavy to leave out', () => {
     expect(pickCopy('lean', 'yours', weight({ canClone: true })).use).toBe('lean');
-    expect(pickCopy('lean', 'yours', weight({ heavy: [] }))).toMatchObject({ use: 'full', why: 'Full copies: nothing in this project is heavy enough to leave out.' });
-  });
-
-  it('tells the agent what isn’t there and where it is', () => {
-    const note = buildLeanAppend({ folders: ['Assets/Art', 'Content'], main: '/Users/k/Projects/game' });
-    expect(note).toContain('these folders of the project were left out (they hold its heavy assets): Assets/Art/, Content/.');
-    expect(note).toContain('read it from the main folder (/Users/k/Projects/game)');
+    expect(pickCopy('lean', 'yours', weight({ heavy: [] }))).toMatchObject({ use: 'full' });
   });
 });

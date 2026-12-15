@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { HTML_SANDBOX, hasRenderedLook, hasText, isHtmlFile, givenVersion, visualVersion, WAITING } from '../packages/mac/src/views/reader/reader-model.js';
-import { FRESH_MS, atEnd, fileKind, followed, foldersWithFiles, isFresh, isViewable, scratchPlace, scratchState, sortScratch, stepViewable, timeAgo } from '../packages/mac/src/layout/panel/scratch-model.js';
+import { atEnd, fileKind, followed, foldersWithFiles, isViewable, scratchPlace, scratchState, sortScratch, stepViewable, timeAgo } from '../packages/mac/src/layout/panel/scratch-model.js';
 
 /** The Scratch tab's small decisions: how long ago, what a file is, which one to show. */
 describe('Scratch tab model', () => {
@@ -83,11 +83,6 @@ describe('Scratch tab model', () => {
     const viewable = sortScratch(listing, 'viewable').map((f) => f.path);
     expect(stepViewable(viewable, at('clip.webm'), -1)).toBe(at('report.html'));
     expect(stepViewable(viewable, at('clip.webm'), 1)).toBeUndefined();
-  });
-
-  it('marks what was just written', () => {
-    expect(isFresh(now - FRESH_MS + 1, now)).toBe(true);
-    expect(isFresh(now - FRESH_MS - 1, now)).toBe(false);
   });
 
   it('follows the newest file, or keeps the one you picked while it’s there', () => {

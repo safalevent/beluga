@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { CHIP_SOUNDS, NO_SOUND } from '../src/shared/notify-sound.js';
-import { CHIP_LABELS, chipSpec } from '../packages/mac/src/lib/sounds/chip.js';
-import { CHIP_CHOICES, MAC_CHOICES, choiceFromKey, choiceKey, filesInUse, belugaMade, familiesHere, playableHere, renderChoice, soundFileName, soundName, soundTitle, soundsInUse } from '../packages/mac/src/lib/sounds/catalog.js';
+import { chipSpec } from '../packages/mac/src/lib/sounds/chip.js';
+import { CHIP_CHOICES, MAC_CHOICES, choiceFromKey, choiceKey, filesInUse, belugaMade, familiesHere, playableHere, renderChoice, soundFileName, soundsInUse } from '../packages/mac/src/lib/sounds/catalog.js';
 import { generatedName, generatedSpec, randomSeed, rng } from '../packages/mac/src/lib/sounds/generated.js';
-import { LOUDNESS, PEAK, SAMPLE_RATE, midi, render } from '../packages/mac/src/lib/sounds/synth.js';
+import { LOUDNESS, PEAK, SAMPLE_RATE, render } from '../packages/mac/src/lib/sounds/synth.js';
 import { encodeWav } from '../packages/mac/src/lib/sounds/wav.js';
 
 /**
@@ -44,7 +44,6 @@ describe('8-bit sounds', () => {
     expect(render(chipSpec('coin'))).toEqual(render(chipSpec('coin')));
     const all = CHIP_SOUNDS.map((id) => render(chipSpec(id)).slice(0, 2000).join());
     expect(new Set(all).size).toBe(CHIP_SOUNDS.length);
-    expect(Object.keys(CHIP_LABELS)).toEqual([...CHIP_SOUNDS]);
   });
 
   it('scale with the volume, and are silent at zero', () => {
@@ -121,25 +120,10 @@ describe('WAV files', () => {
     // Clamped at full scale.
     expect(samples).toEqual([0, 16384, -16384, 32767, -32768, 32767, -32768]);
   });
-
-  it('hold a whole rendered sound', () => {
-    const x = render(chipSpec('coin'));
-    expect(encodeWav(x, SAMPLE_RATE).length).toBe(44 + x.length * 2);
-  });
 });
 
 describe('the sound catalog', () => {
   const gen = { kind: 'gen', seed: 0xa1b2c3 } as const;
-
-  it('names every sound', () => {
-    expect(soundName({ kind: 'chip', id: 'powerUp' })).toBe('Power-up');
-    expect(soundTitle({ kind: 'chip', id: 'coin' })).toBe('8-bit · Coin');
-    expect(soundTitle({ kind: 'mac', id: 'Glass' })).toBe('Glass');
-    expect(soundTitle(gen)).toBe(`Generated · ${generatedName(0xa1b2c3)}`);
-    expect(soundTitle(NO_SOUND)).toBe('None');
-    expect(MAC_CHOICES).toHaveLength(14);
-    expect(CHIP_CHOICES).toHaveLength(8);
-  });
 
   it('gives Beluga’s sounds file names the app shell accepts (Beluga-[a-z0-9-])', () => {
     for (const c of [...CHIP_CHOICES, gen, { kind: 'gen', seed: 0 } as const, { kind: 'gen', seed: 0xffffffff } as const]) {
@@ -165,11 +149,6 @@ describe('the sound catalog', () => {
     for (const c of [...CHIP_CHOICES, ...MAC_CHOICES, gen, NO_SOUND]) expect(choiceFromKey(choiceKey(c))).toEqual(c);
     expect(choiceFromKey('mac:Nope')).toBeNull();
     expect(choiceFromKey('gen:abc')).toBeNull();
-  });
-
-  it('tunes notes to concert pitch', () => {
-    expect(midi(69)).toBe(440);
-    expect(midi(81)).toBeCloseTo(880, 6);
   });
 });
 

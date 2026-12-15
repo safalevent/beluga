@@ -21,7 +21,7 @@ vi.mock('node:child_process', async (original) => {
 import { NO_GIT_FOR_WORKTREES, WorkspaceManager } from '../src/workspaces/manager.js';
 import { mergedByGit } from '../src/core/merge-counter.js';
 import { diffHow } from '../src/core/plans/prompt.js';
-import { findEnvFiles } from '../src/workspaces/env.js';
+import { scanEnvFiles } from '../src/workspaces/env.js';
 import { status } from '../src/workspaces/git.js';
 import { NO_DIFF_TOOL, writeTaskPatch } from '../src/workspaces/plastic-tasks.js';
 import { ensureScratch } from '../src/workspaces/scratch.js';
@@ -71,7 +71,7 @@ describe('a Plastic project on a computer with no git (B2-98)', () => {
     await mgr.refresh();
     // The agent's scratch folder, and the env files a new task gets, are found without git too.
     expect(await ensureScratch(task.path)).toBeDefined();
-    expect(findEnvFiles(project().root)).toEqual(['.env']);
+    expect(await scanEnvFiles(project().root)).toEqual(['.env']);
     expect(gitCalls).toEqual([]);
   });
 

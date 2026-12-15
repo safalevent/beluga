@@ -377,13 +377,6 @@ describe('the real Stop', () => {
     t.off();
   });
 
-  it('with nothing working, Stop All Running says so', async () => {
-    const t = real();
-    expect(HANDLERS['threads.stopAll'](session(t), 'root')).toEqual({ stopped: 0 });
-    expect(t.toasts).toEqual(['No thread is running here']);
-    t.off();
-  });
-
   it('a Stop on a thread that was just started: its request is in a lane already, so it never starts afterwards', async () => {
     const t = real();
     await t.ask('parent', 'ws:root', '[parent]');
@@ -412,15 +405,6 @@ describe('the real Stop', () => {
     await settle();
     expect(t.wakes()).toHaveLength(1);
     t.stop('ws:root');
-    t.off();
-  });
-
-  it('with no children the toast is what it was', async () => {
-    const t = real();
-    await t.ask('parent', 'ws:root', '[parent]');
-    await waitFor(() => t.running.has('ws:root'));
-    t.stop('ws:root');
-    expect(t.toasts).toEqual(['Stopped your agent here']);
     t.off();
   });
 

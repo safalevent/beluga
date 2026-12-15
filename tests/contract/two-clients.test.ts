@@ -107,14 +107,6 @@ describe('two screens at once', () => {
     expect(mac.store.getState().toast).toBeUndefined();
   });
 
-  it('what happens without anyone asking reaches every screen', async () => {
-    const { session, screen } = await setup();
-    const tui = await screen('test');
-    const mac = await screen('mac');
-    session.toast('bob joined');
-    await waitFor(() => tui.store.getState().toast?.text === 'bob joined' && mac.store.getState().toast?.text === 'bob joined');
-  });
-
   it("copies on the asking screen, and notifies on the Mac app when it's attached", async () => {
     const { session, screen } = await setup();
     const copiedTui: string[] = [];

@@ -236,11 +236,28 @@ function stuckOf(state: Source, plan: Plan): { readonly tip: string; readonly ta
   return { tip: title ? `Stuck on “${title}”` : 'Stuck: Beluga couldn’t move it on' };
 }
 
+/** A plan that is done or closed: nothing in it works or waits on you any more. */
+const isFinishedPlan = (plan: Plan): boolean => plan.status === 'done' || plan.closedAt !== undefined;
+
+/**
+ * A finished plan's signal: a late answer in its own conversation is a quiet count, so it isn't lost,
+ * and a merge conflict in its own conversation (its merge step) still needs you. Its other conversations
+ * (checkers, review), working, and any other need never show. (Stuck is only an active plan's: stuckOf.)
+ */
+function finishedPlanSignal(state: Source, plan: Plan): Signal & { readonly at?: PlanNeed } {
+  const unread = state.unread[plan.home] ?? 0;
+  const news = unread ? plural(unread, 'message') : '';
+  const home = plan.home.startsWith('ws:') ? plan.home.slice(3) : undefined;
+  if (home && state.conflicts[home]?.length) return { level: 'needs', unread, need: 'conflict', working: false, tip: [`Your agent ${NEED_WORDS.conflict}`, news].filter(Boolean).join(' · '), at: { ws: home } };
+  return unread ? { level: 'unread', unread, working: false, tip: news } : IDLE_SIGNAL;
+}
+
 /**
  * A plan's signal, as one conversation's: the news in its home and all its tasks' worktrees added
  * up ("3 updates"), and the first of them that needs you, by name ("KLD-12 asks a question").
  */
 export function planSignal(state: Source, plan: Plan): Signal & { readonly at?: PlanNeed } {
+  if (isFinishedPlan(plan)) return finishedPlanSignal(state, plan);
   const list = planConversations(state, plan.id).map((ws) => ({ ws, signal: signalOf(state, `ws:${ws}`, ws) }));
   const unread = list.reduce((n, x) => n + x.signal.unread, 0);
   const working = list.some((x) => x.signal.working);
@@ -276,7 +293,7 @@ export function planRowSignal(state: Source, plan: Plan): PlanRowSignal {
   const all = planSignal(state, plan);
   const own = state.unread[plan.home] ?? 0;
   const tasks = planConversations(state, plan.id).filter((ws) => `ws:${ws}` !== plan.home);
-  const inside = tasks.some((ws) => (state.unread[`ws:${ws}`] ?? 0) > 0);
+  const inside = !isFinishedPlan(plan) && tasks.some((ws) => (state.unread[`ws:${ws}`] ?? 0) > 0);
   const news = own ? plural(own, 'message') : '';
   const tip = all.level === 'needs' ? all.tip.replace(/ · \d+ updates?$/, '') : own ? news : inside ? 'New in its tasks' : all.tip;
   const level: Level = all.level === 'needs' ? 'needs' : own ? 'unread' : all.working ? 'working' : 'idle';

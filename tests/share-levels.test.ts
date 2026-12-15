@@ -13,8 +13,8 @@ describe('share levels', () => {
   });
 
   it('offers forks only where there is something to fork', () => {
-    expect(levelsFor(false).map((l) => l.label)).toEqual(['Can see', 'Can chat']);
-    expect(levelsFor(true).map((l) => l.label)).toEqual(['Can see', 'Can chat', 'Can fork']);
+    expect(levelsFor(false).map((l) => l.value)).toEqual(['view', 'contribute']);
+    expect(levelsFor(true).map((l) => l.value)).toEqual(['view', 'contribute', 'fork']);
   });
 
   it('secrets are a switch on "Can fork", not a level of the menu', () => {

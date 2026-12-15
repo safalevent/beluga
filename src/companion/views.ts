@@ -87,6 +87,8 @@ import {
 } from './protocol.js';
 import { HIDDEN_STEP, humanizeDoing, humanizeStep, plainLine, stepWords, stripCode, summaryWords } from './strip.js';
 import { withMath } from './math-svg.js';
+import { askedByOfChannel } from '../machines/attention.js';
+import { copyWords } from '../machines/copy-words.js';
 import { agentRefView, chatTopic, clip, convTopic, dashboardTopic, myId, nameOf, needsYou, planTopic, progressOf, sentinelTopic, taskTopic } from './needs-you.js';
 import { familyOf, threadFamilyOf, threadRowOf } from './thread-family.js';
 
@@ -167,6 +169,16 @@ export interface ViewContext {
   readonly appSteps?: (channel: string, itemId: string) => ReadonlySet<string>;
   /** Your stats' days (core/stats), for an ACP agent's week on its usage card. */
   readonly statsDays?: () => StatsSnapshot['days'] | undefined;
+  /** One you on every device (BLG-1352): this Mac's copy state, account and waiting messages, as Home shows them. */
+  readonly oneYou?: () => OneYouHere;
+}
+
+/** What Home's one-you parts are made of (companion/launch.ts reads them off the session). */
+export interface OneYouHere {
+  /** Held as a copy, and where it came from. */
+  readonly copy?: { readonly from?: string };
+  readonly account?: { readonly signedIn: boolean; readonly name?: string; readonly kept: number };
+  readonly waiting?: readonly { readonly id: string; readonly computer: string; readonly text: string; readonly at: number }[];
 }
 
 // ---- small helpers
@@ -652,7 +664,14 @@ function summaryOf(state: DomainState, conv: Conversation, waiting: ReadonlySet<
     ...(fresh ? { fresh } : {}),
     ...notOnPrOf(state, conv.channel),
     ...sharedOf(state, conv.channel),
+    ...askedOf(state, conv.channel),
   };
+}
+
+/** 1.69: who asked for this work, when another device of yours did (BLG-1340): it's watch-only here until Take Over Here. */
+function askedOf(state: DomainState, channel: string): { askedBy?: string } {
+  const by = askedByOfChannel(state, channel);
+  return by ? { askedBy: clip(by.name, 64) } : {};
 }
 
 /** How many people a worktree of yours is shared with (BLG-940), the Mac row's green dot. */
@@ -694,7 +713,8 @@ const waitingTopics = (items: readonly NeedsYou[]): Set<string> => new Set(items
 // ---- the views
 
 export function homeView(state: DomainState, ctx: ViewContext): HomeView {
-  const items = needsYou(state);
+  const here = ctx.oneYou?.();
+  const items = [...copyNeed(here?.copy), ...needsYou(state)].slice(0, 50);
   const waiting = waitingTopics(items);
   const convs = rowsOf(state);
   const summaries = convs.flatMap((c) => summaryOf(state, c, waiting, ctx) ?? []);
@@ -720,7 +740,40 @@ export function homeView(state: DomainState, ctx: ViewContext): HomeView {
     outputs: [],
     unread: { work, chats },
     ...(review.length ? { review: { count: review.length, ...(first ? { first: { topic: first, key: clip(review[0]!.key, 40), title: clip(plainLine(review[0]!.title, 300), 300) } } : {}) } } : {}),
+    ...oneYouOf(here),
   };
+}
+
+/**
+ * 1.69 (BLG-1352): what one you on every device adds to Home: your account (signed in or out, by
+ * name, never the file or a path) and the messages waiting for your offline computers.
+ */
+function oneYouOf(here: OneYouHere | undefined): Pick<HomeView, 'account' | 'waiting'> {
+  if (!here) return {};
+  const waiting = (here.waiting ?? []).slice(0, 50).map((w) => ({ id: clip(w.id, 64), computer: clip(w.computer, 64), text: clip(plainLine(w.text, 300), 300), at: w.at }));
+  const a = here.account;
+  return {
+    ...(a ? { account: { signedIn: a.signedIn, ...(a.signedIn && a.name ? { name: clip(a.name, 200) } : {}), kept: Math.min(a.kept, 100) } } : {}),
+    ...(waiting.length ? { waiting } : {}),
+  };
+}
+
+/** A copied Beluga (BLG-1339) asks once, as a Needs You item: Make It One of My Devices, or Start Fresh. */
+export function copyNeed(copy: { readonly from?: string } | undefined): NeedsYou[] {
+  if (!copy) return [];
+  return [
+    {
+      id: 'copy:held',
+      kind: 'copy',
+      title: clip(`This Beluga was copied from ${copy.from ?? 'another computer'}`, 500),
+      detail: copyWords(copy.from),
+      from: 'Beluga',
+      actions: [
+        { label: 'Make It One of My Devices', tone: 'main', method: 'machines.copy.makeMine', args: [] },
+        { label: 'Start Fresh', tone: 'plain', method: 'machines.copy.startFresh', args: [] },
+      ],
+    },
+  ];
 }
 
 export function workView(state: DomainState, ctx?: ViewContext): WorkView {
@@ -833,7 +886,8 @@ export function convView(state: DomainState, ctx: ViewContext, topic: Topic): Co
     more,
     chatLinks: true,
     needsYou: items.slice(0, 20),
-    canSend: conv?.mine ?? false,
+    ...askedOf(state, channel),
+    canSend: (conv?.mine ?? false) && !askedByOfChannel(state, channel),
     working,
     ...(conv?.projectId && conv.projectId !== 'asked' ? { projectId: clip(conv.projectId, 200), ...iconOf(ctx, conv.projectId) } : {}),
     outputs: outputs.slice(0, 100),

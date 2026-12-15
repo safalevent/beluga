@@ -5,7 +5,6 @@ import { describe, expect, it } from 'vitest';
 import type { AgentBackend, AgentRunInput } from '../src/agent/types.js';
 import { AgentHost } from '../src/core/agent-host.js';
 import type { Plan } from '../src/core/plans/model.js';
-import { headBrief, planningBrief } from '../src/core/plans/prompt.js';
 import { PLAN_TOOL_NAMES } from '../src/agent/plan-tools.js';
 import { decideTool } from '../src/agent/policy.js';
 import { Store, initialState } from '../src/core/store.js';
@@ -91,18 +90,8 @@ describe('the plan’s own conversation', () => {
   });
 });
 
-describe('what the plan’s Claude is told it is', () => {
-  it('the orchestrator of the whole plan, with tools to stop, start, redirect and pause', () => {
-    const plan = { id: 'pl1', projectId: 'p', home: HOME, status: 'active', runs: {}, activity: [], autonomy: 'gated', maxParallel: 3, testsAt: 'milestone', body: { title: 'Payments', goal: '', milestones: [] } } as unknown as Plan;
-    const head = headBrief({ plan, milestones: [], open: [], ready: [], active: [], next: { kind: 'done' }, done: 0, total: 0 } as never);
-    expect(head).toContain('orchestrator of the whole plan');
-    expect(head).toContain('plan_stop_task');
-    expect(head).toContain('plan_pause');
-    // Whatever it adds to a running plan, it fits it into the whole (BLG-772).
-    expect(head).toContain('re-read what is there (plan_get) and make the plan whole again with it');
-    const planning = planningBrief(plan, { enabled: true, issues: [], projects: {} } as never, '');
-    expect(planning).not.toMatch(/read-only/);
-    expect(planning).toContain('`decision`');
+describe('the plan’s Claude’s tools', () => {
+  it('stopping and pausing are plan tools the policy allows', () => {
     for (const name of ['mcp__beluga_plan__plan_stop_task', 'mcp__beluga_plan__plan_pause']) {
       expect(PLAN_TOOL_NAMES).toContain(name);
       expect(decideTool(name, {}, { cwd: '/tmp', roots: ['/tmp'], autoEdit: false })).toBe('allow');

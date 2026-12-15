@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { AgentBackend } from '../src/agent/types.js';
 import type { BtwRequest } from '../src/agent/btw.js';
-import { btwPrompt } from '../src/agent/btw.js';
 import { BtwDesk } from '../src/core/btw.js';
 import { Store, initialState } from '../src/core/store.js';
 
@@ -79,12 +78,5 @@ describe('side questions (/btw)', () => {
     });
     await d.ask('ws:a', 'q');
     expect(store.getState().btw['ws:a']).toMatchObject({ state: 'done', text: 'Streamed words' });
-  });
-
-  it('tells Claude it has no tools and nothing is kept', () => {
-    const p = btwPrompt(' why? ');
-    expect(p).toMatch(/side question/);
-    expect(p).toMatch(/no tools/);
-    expect(p.endsWith('why?')).toBe(true);
   });
 });

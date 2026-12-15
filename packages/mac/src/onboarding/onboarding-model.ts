@@ -166,6 +166,16 @@ export function stepBy(step: Step, by: number, steps: readonly Step[] = STEPS): 
   return steps[i]!;
 }
 
+/**
+ * First run with an account already (BLG-1346): the welcome's I Have an Account File signs in with
+ * it, then the setup goes on from your agents, as for anyone. The words say what the file is.
+ */
+export const ACCOUNT_FILE = {
+  label: 'I Have an Account File',
+  detail: 'Your account file is your key: there is no password. Sign in with it and your friends, chats and devices come with you.',
+} as const;
+export const afterAccountFile = (): Step => 'yourAgents';
+
 /** From inside the tour (or the welcome), Skip Tour goes straight to the settings. */
 export const afterTour = (): Step => 'look';
 

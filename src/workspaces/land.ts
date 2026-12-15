@@ -64,8 +64,8 @@ export async function landOnto(mainDir: string, worktreeDir: string, branch: str
     }
   }
   // Your own changes in the main folder stay yours: landing never touches a file you're editing there.
-  const touched = new Set(lines(await git(mainDir, ['diff', '--name-only', '-z', onto, branch])));
-  const mine = changedFiles(await git(mainDir, ['status', '--porcelain', '-z', '--untracked-files=all']));
+  const touched = new Set(lines(await git(mainDir, ['--no-optional-locks', 'diff', '--name-only', '-z', onto, branch])));
+  const mine = changedFiles(await git(mainDir, ['--no-optional-locks', 'status', '--porcelain', '-z', '--untracked-files=all']));
   const overlap = [...new Set(mine.filter((f) => touched.has(f)))];
   if (overlap.length) return { ok: false, reason: 'dirty', files: overlap };
   await git(mainDir, ['merge', '--ff-only', '--no-edit', branch]);

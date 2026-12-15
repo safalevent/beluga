@@ -29,8 +29,9 @@ const known = new WeakMap<object, Held>();
 /**
  * Each conversation with no row (by workspace id) → the chat whose row stands for it, at the top of
  * its tree. A thread whose chat has no row itself (gone, archived, Your Mac, a main folder, a plan's
- * own, a sentinel run's) is not here: it keeps its row, so nothing is ever out of reach. With Agent threads off, only
- * the worktrees in a chat's folder are: no screen shows a chat's threads then.
+ * own, a sentinel run's) is not here: it keeps its row, so nothing is ever out of reach. A worktree a chat's agent
+ * made by hand is held by a plan's chat too (the plan's row stands for it). With Agent threads off, only the
+ * worktrees a chat made are: no screen shows a chat's threads then.
  */
 export const rowHolders = (state: HolderSource): ReadonlyMap<string, string> => heldOf(state).holders;
 
@@ -58,9 +59,13 @@ function work(state: HolderSource, on: boolean): Pick<Held, 'holders' | 'held'> 
   const ofPlan = (id: string): boolean => homes.has(`${WS}${id}`) || isPlanOwned(state, id);
   const ofSentinel = (id: string): boolean => sentinelOfChannel(state.sentinel, `${WS}${id}`) !== undefined;
   const chatOf = (w: Workspace): Workspace | undefined => {
-    const id = (on ? parentIdOf(w) : undefined) ?? w.inChat;
+    const thread = on ? parentIdOf(w) : undefined;
+    const id = thread ?? w.inChat;
     const chat = id === undefined || w.archived ? undefined : byId.get(id);
-    return chat && !chat.archived && chat.kind !== 'main' && !ofPlan(chat.id) && !ofPlan(w.id) && !ofSentinel(chat.id) ? chat : undefined;
+    if (!chat || chat.archived || chat.kind === 'main' || ofPlan(w.id) || ofSentinel(chat.id)) return undefined;
+    // A worktree its agent made by hand (a milestone check's temporary one) stays inside a plan's chat too: the plan stands for both (BLG-1377).
+    const handmade = thread === undefined && w.external;
+    return handmade || !ofPlan(chat.id) ? chat : undefined;
   };
   const holders = new Map<string, string>();
   const held = new Map<string, string[]>();

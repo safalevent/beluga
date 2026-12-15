@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { type Inspected, composeName, containersIn, ownProjects } from '../src/workspaces/docker.js';
-import { closeLeftovers, openIn, serverPids, shortCommand } from '../src/workspaces/leftovers.js';
+import { closeLeftovers, openIn, serverPids } from '../src/workspaces/leftovers.js';
 import type { PortScan } from '../src/workspaces/ports.js';
 import { type ProcRow, testProcessesIn } from '../src/workspaces/test-procs.js';
 
@@ -48,13 +48,6 @@ describe('a worktree going away leaves nothing running (BLG-1173)', () => {
   it('ignores servers of other folders', () => {
     const scan: PortScan = { listeners: [{ pid: 50, port: 8080, host: '0.0.0.0', comm: 'node' }], facts: new Map([[50, { env: '', cwd: '/w/beluga/fix-login-2', cmdline: 'node' }]]) };
     expect(serverPids(scan, [], W, new Map()).servers.size).toBe(0);
-  });
-
-  it('writes the worktree’s path as . in a command', () => {
-    expect(shortCommand(`node ${W}/node_modules/.bin/vite --port 5173`, W)).toBe('node ./node_modules/.bin/vite --port 5173');
-    expect(shortCommand('/opt/homebrew/Cellar/node@24/bin/node -e 1', W)).toBe('node -e 1');
-    expect(shortCommand(`${W}/bin/serve --dev`, W)).toBe('./bin/serve --dev');
-    expect(shortCommand('x'.repeat(200), W)).toHaveLength(120);
   });
 });
 

@@ -1,18 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { Store, initialState } from '../src/core/store.js';
-import { cleanTaskRunMark, oldTaskRunNotice, taskRunText, taskRunTone } from '../src/shared/task-run-notice.js';
+import { cleanTaskRunMark, oldTaskRunNotice } from '../src/shared/task-run-notice.js';
 import { noticesByRequest, taskRunNoticeOf } from '../packages/mac/src/chat/task-run-model.js';
 
 const ME = 'p-me';
 
 describe('task-run notices (BLG-1258)', () => {
-  it('say what happened in plain words, with a tone per outcome', () => {
-    expect(taskRunText({ key: 'BLG-12', outcome: 'done' })).toBe('BLG-12 finished its run');
-    expect(taskRunText({ key: 'BLG-12', outcome: 'failed' })).toBe('BLG-12 ended with an error');
-    expect(taskRunText({ key: 'BLG-12', outcome: 'question' })).toBe('BLG-12 asks a question');
-    expect([taskRunTone('done'), taskRunTone('failed'), taskRunTone('question'), taskRunTone('stopped')]).toEqual(['ok', 'error', 'warn', 'muted']);
-  });
-
   it('keep only a sane mark', () => {
     expect(cleanTaskRunMark({ key: 'BLG-1', worktree: 'wt-1', outcome: 'plan' })).toEqual({ key: 'BLG-1', worktree: 'wt-1', outcome: 'plan' });
     expect(cleanTaskRunMark({ key: 'BLG-1', worktree: '../x', outcome: 'done' })).toEqual({ key: 'BLG-1', outcome: 'done' });

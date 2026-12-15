@@ -3,7 +3,7 @@ import { autopilotWaitMs } from '../src/core/autopilot/wait.js';
 import type { Plan, PlanBody } from '../src/core/plans/model.js';
 import { QuestionBroker } from '../src/core/questions.js';
 import { Store, initialState } from '../src/core/store.js';
-import { AUTOPILOT_WAIT_DEFAULT, autopilotWaitMinutes, autopilotWaitWords } from '../src/shared/autopilot-wait.js';
+import { AUTOPILOT_WAIT_DEFAULT, autopilotWaitMinutes } from '../src/shared/autopilot-wait.js';
 import { PrefsPatch } from '../src/ipc/api.js';
 import { Settings } from '../src/shared/settings-schema.js';
 
@@ -83,9 +83,5 @@ describe('the setting', () => {
   it('takes whole minutes up to a day from the screens', () => {
     for (const ok of [0, 1, 5, 240, 1440]) expect(PrefsPatch.safeParse({ autopilotWait: ok }).success).toBe(true);
     for (const bad of [-1, 1441, 7.5]) expect(PrefsPatch.safeParse({ autopilotWait: bad }).success).toBe(false);
-  });
-
-  it('says each choice in words', () => {
-    expect([0, 1, 5, 60, 240].map(autopilotWaitWords)).toEqual(['Until you answer', '1 minute', '5 minutes', '1 hour', '4 hours']);
   });
 });

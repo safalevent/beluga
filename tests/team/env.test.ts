@@ -10,6 +10,8 @@ import { type PartsFor, type TeamMac, teamMac } from './helpers.js';
 /**
  * BLG-1071: a teammate's Mac lacking .env keys the team has asks for them by name; the teammate
  * says Send Once, Always for This Team or Don't Send, and only those values go, over the live link.
+ * BLG-1363: it asks only once its owner says Ask (with the keys they tick), and the teammate sends
+ * only the keys they tick; keys passed over aren't offered from that teammate again.
  */
 
 let net: Crowd | undefined;
@@ -65,6 +67,16 @@ async function teamOfTwo(ata: Place, kay: Place): Promise<{ a: TeamMac; k: TeamM
   return { a, k };
 }
 
+/** Kay's Mac offers to ask Ata's for what it lacks: Kay says Ask (for these keys only, when given). */
+async function askFor(k: TeamMac, picked?: Array<{ path: string; key: string }>) {
+  const offer = await settle(() => k.store.getState().team.envOffers?.[0]);
+  await k.team.part(TeamEnv).askOffer(offer.id, picked);
+  return offer;
+}
+
+const QUIET_MS = 400;
+const quiet = (): Promise<void> => new Promise((r) => setTimeout(r, QUIET_MS));
+
 /** Every file a Mac keeps (outbox, mailbox, team-env.json…), for a value that must never be there. */
 function allFiles(dir: string): string {
   if (!existsSync(dir)) return '';
@@ -82,7 +94,20 @@ describe('a teamed project’s env', () => {
     writeFileSync(path.join(kay.root, '.env'), 'DATABASE_URL=postgres://kay\n');
     const { a, k } = await teamOfTwo(ata, kay);
 
-    // Kay's Mac asks Ata's for what it lacks: a name, never a value, and no NODE_OPTIONS.
+    // Kay's Mac offers to ask Ata's for what it lacks: names, never a value, and no NODE_OPTIONS.
+    const offer = await settle(() => k.store.getState().team.envOffers?.[0]);
+    expect(offer).toMatchObject({ peerId: a.id, name: 'ata', projectId: 'pk' });
+    expect(offer.wants).toEqual([
+      { path: '.env', keys: ['STRIPE_KEY'] },
+      { path: TEAM_ENV_KEPT, keys: ['SENTRY_DSN'] },
+    ]);
+    expect(k.notices.some((n) => n.need === `team-env-offer:${offer.id}`)).toBe(true);
+    // Nothing is asked until Kay says so.
+    await quiet();
+    expect(a.store.getState().team.envAsks ?? []).toEqual([]);
+    await askFor(k);
+    expect(k.store.getState().team.envOffers).toEqual([]);
+
     const ask = await settle(() => a.store.getState().team.envAsks?.[0]);
     expect(ask).toMatchObject({ peerId: k.id, name: 'kay', projectId: 'pa' });
     expect(ask.wants).toEqual([
@@ -116,21 +141,49 @@ describe('a teamed project’s env', () => {
     const kay: Place = { root: tmp(), kept: {} };
     writeFileSync(path.join(ata.root, '.env'), 'A=1\n');
     const { a, k } = await teamOfTwo(ata, kay);
+    await askFor(k);
     const ask = await settle(() => a.store.getState().team.envAsks?.[0]);
     await a.team.part(TeamEnv).decide(ask.id, 'never');
     await settle(() => !k.store.getState().team.envAsked?.pk || undefined);
     expect(existsSync(path.join(kay.root, '.env'))).toBe(false);
 
-    // Kay's Mac hears the same names again: no new ask.
+    // Kay's Mac hears the same names again: nothing offered.
     a.team.part(TeamEnv).linkUp(k.id);
-    await new Promise((r) => setTimeout(r, 400));
-    expect(a.store.getState().team.envAsks).toEqual([]);
+    await quiet();
+    expect(k.store.getState().team.envOffers).toEqual([]);
 
-    // Ata adds a key: it's a new set, so Kay's Mac asks again.
+    // Ata adds a key: only the new one is offered.
     writeFileSync(path.join(ata.root, '.env'), 'A=1\nB=2\n');
     a.team.part(TeamEnv).linkUp(k.id);
-    const again = await settle(() => a.store.getState().team.envAsks?.[0]);
-    expect(again.wants).toEqual([{ path: '.env', keys: ['A', 'B'] }]);
+    const again = await settle(() => k.store.getState().team.envOffers?.[0]);
+    expect(again.wants).toEqual([{ path: '.env', keys: ['B'] }]);
+  });
+
+  it('only the ticked keys are asked for, and only the ticked ones are sent', async () => {
+    const ata: Place = { root: tmp(), kept: {} };
+    const kay: Place = { root: tmp(), kept: {} };
+    writeFileSync(path.join(ata.root, '.env'), 'A=1\nB=2\nC=3\n');
+    const { a, k } = await teamOfTwo(ata, kay);
+    // Kay ticks A and B: C isn't asked for.
+    await askFor(k, [
+      { path: '.env', key: 'A' },
+      { path: '.env', key: 'B' },
+    ]);
+    const ask = await settle(() => a.store.getState().team.envAsks?.[0]);
+    expect(ask.wants).toEqual([{ path: '.env', keys: ['A', 'B'] }]);
+
+    // Ata ticks only A.
+    expect(await a.team.part(TeamEnv).decide(ask.id, 'once', [{ path: '.env', key: 'A' }])).toEqual({ sent: 1 });
+    await settle(() => (existsSync(path.join(kay.root, '.env')) && readFileSync(path.join(kay.root, '.env'), 'utf8').includes('A=1') ? true : undefined));
+    await settle(() => !k.store.getState().team.envAsked?.pk || undefined);
+    const text = readFileSync(path.join(kay.root, '.env'), 'utf8');
+    expect(text).not.toContain('B=2');
+    expect(text).not.toContain('C=3');
+
+    // B (unsent) and C (unticked) aren't offered again from Ata.
+    a.team.part(TeamEnv).linkUp(k.id);
+    await quiet();
+    expect(k.store.getState().team.envOffers).toEqual([]);
   });
 
   it('Always for This Team sends later asks without asking, until Ask Each Time', async () => {
@@ -138,6 +191,7 @@ describe('a teamed project’s env', () => {
     const kay: Place = { root: tmp(), kept: {} };
     writeFileSync(path.join(ata.root, '.env'), 'A=1\n');
     const { a, k } = await teamOfTwo(ata, kay);
+    await askFor(k);
     const ask = await settle(() => a.store.getState().team.envAsks?.[0]);
     await a.team.part(TeamEnv).decide(ask.id, 'always');
     expect(a.store.getState().team.envAlways).toEqual(['pa']);
@@ -145,6 +199,8 @@ describe('a teamed project’s env', () => {
 
     writeFileSync(path.join(ata.root, '.env'), 'A=1\nB=2\n');
     a.team.part(TeamEnv).linkUp(k.id);
+    // Kay still says Ask: Always is about Ata's side.
+    await askFor(k);
     await settle(() => (readFileSync(path.join(kay.root, '.env'), 'utf8').includes('B=2') ? true : undefined));
     expect(a.store.getState().team.envAsks).toEqual([]);
 
@@ -152,6 +208,7 @@ describe('a teamed project’s env', () => {
     expect(a.store.getState().team.envAlways).toEqual([]);
     writeFileSync(path.join(ata.root, '.env'), 'A=1\nB=2\nC=3\n');
     a.team.part(TeamEnv).linkUp(k.id);
+    await askFor(k);
     await settle(() => a.store.getState().team.envAsks?.[0]);
   });
 

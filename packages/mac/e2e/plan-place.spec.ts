@@ -89,4 +89,12 @@ test('a plan reopens from its row the way you last saw it in the chats, and from
   await row.click();
   await expect(planTab(page)).toHaveAttribute('aria-selected', 'true');
   await expect(wholePlan(page)).toHaveCount(0);
+
+  // Its page from the message box's Open Plan (where a worktree, with no Plan tab, has it): the row opens the page again, not the chat.
+  await setPanel(page, false);
+  await page.getByRole('main').getByRole('button', { name: 'Open Plan', exact: true }).click();
+  await expect(wholePlan(page)).toBeVisible();
+  await elsewhere(page);
+  await row.click();
+  await expect(wholePlan(page)).toBeVisible();
 });

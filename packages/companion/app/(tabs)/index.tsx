@@ -1,5 +1,5 @@
 import { router } from 'expo-router';
-import { ChevronRight, Eye, Laptop, MessagesSquare, Settings, Workflow } from 'lucide-react-native';
+import { ChevronRight, Clock, Eye, Laptop, LogIn, MessagesSquare, Settings, Workflow } from 'lucide-react-native';
 import { useState } from 'react';
 import { ScrollView, View } from 'react-native';
 import Animated, { LinearTransition, FadeIn } from 'react-native-reanimated';
@@ -16,7 +16,9 @@ import { UsageCard, UsageSheet } from '../../components/Usage';
 import { Card, IconBadge, Pill, Press, Section, StatusDot, T } from '../../components/ui';
 import { useLink, useSupports, useView, useAllNeeds, useComputerWords } from '../../lib/hooks';
 import type { ConvSummary, HomeView, PlansView } from '../../lib/link/protocol';
+import { calls } from '../../lib/link/calls';
 import { displayName } from '../../lib/names';
+import { store } from '../../lib/store';
 import { color, TAB_BAR_H } from '../../lib/theme';
 
 /**
@@ -88,6 +90,7 @@ export default function Home() {
           </Card>
         ) : (
           <>
+            {h.account && !h.account.signedIn ? <SignedOut mac={h.mac.name} /> : null}
             {h.assistant ? <AskYourMac c={h.assistant} chats={h.macChats?.length ?? 0} onChats={() => setChatsOpen(true)} /> : null}
 
             <Section
@@ -105,6 +108,29 @@ export default function Home() {
             >
               <NeedsStack items={needs} />
             </Section>
+
+            {h.waiting?.length ? (
+              <Section title="Waiting to send">
+                <View style={{ gap: 10 }}>
+                  {h.waiting.map((m) => (
+                    <Card key={m.id} style={{ marginHorizontal: 16, padding: 14, flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+                      <IconBadge Icon={Clock} tone="plain" />
+                      <View style={{ flex: 1 }}>
+                        <T v="heading" numberOfLines={2}>
+                          {m.text}
+                        </T>
+                        <T v="caption">{`Waiting for ${m.computer} · sends when it’s back`}</T>
+                      </View>
+                      <Press onPress={() => void store.call(calls.cancelWaiting(m.id), { queue: false }).catch((e: Error) => store.toast({ text: e.message, tone: 'error' }))} accessibilityRole="button" accessibilityLabel={`Cancel: ${m.text}`} hitSlop={8} style={{ paddingHorizontal: 12, paddingVertical: 7, borderRadius: 9, backgroundColor: color.sunken }}>
+                        <T v="caption" style={{ fontWeight: '600' }}>
+                          Cancel
+                        </T>
+                      </Press>
+                    </Card>
+                  ))}
+                </View>
+              </Section>
+            ) : null}
 
             {h.running.length || running.length ? (
               <Section title="Running">
@@ -209,5 +235,20 @@ function AskYourMac({ c, chats, onChats }: { readonly c: ConvSummary; readonly c
         )}
       </Card>
     </Press>
+  );
+}
+
+/** 1.69 (BLG-1352): your Mac is signed out of your account: nothing of it runs there until you sign in on the Mac. */
+function SignedOut({ mac }: { readonly mac: string }) {
+  return (
+    <Card style={{ marginHorizontal: 16, marginTop: 18, padding: 16, flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+      <IconBadge Icon={LogIn} tone="plain" />
+      <View style={{ flex: 1 }}>
+        <T v="heading">{`${mac} is signed out`}</T>
+        <T v="caption" style={{ marginTop: 2 }}>
+          Your friends, chats and devices are kept there. Sign in on the Mac, in Settings › Account.
+        </T>
+      </View>
+    </Card>
   );
 }

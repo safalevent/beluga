@@ -37,12 +37,19 @@ export function bestLine(machines: readonly MachineView[], hereName: string, run
   return `Picks the computer with the most room. ${p.why}`;
 }
 
+/**
+ * It doesn't answer now: asleep, off, or its network went (BLG-1325). It can still be picked: sending
+ * there reaches it first, and says plainly if it still doesn't answer.
+ */
+export const asleep = (m: Pick<MachineView, 'status'>): boolean => m.status !== 'online';
+
 /** The menu's rows: This Mac, each computer, Best Available. */
 export function runsOnRows(machines: readonly MachineView[], runtime: string, hereName: string, now = Date.now()): RunsOnRow[] {
   return [
     { value: HERE, label: hereName, line: 'The computer in front of you', disabled: false },
     ...machines.map((m) => {
       const why = whyNot(m, runtime, now);
+      if (why && asleep(m)) return { value: m.id, label: m.name, line: `${why} · reached when you send`, disabled: false, machine: m };
       return { value: m.id, label: m.name, line: why ?? statusLine(m), disabled: Boolean(why), machine: m };
     }),
     { value: BEST, label: 'Best Available', line: bestLine(machines, hereName, runtime), disabled: false },
@@ -85,6 +92,18 @@ export function holdReason(route: { readonly where: 'here' } | { readonly where:
   if (route.where === 'here' && named) return `${named.name} can’t take it now (${whyNot(named, runtime, now) ?? 'not ready'}). Nothing was started: pick another computer in Runs on, or wait for it.`;
   if (route.where === 'computer' && folder) return `That folder is on ${hereName}, so ${route.machine.name} can’t use it. Open ${route.machine.name}’s page to start a chat in one of its folders, or pick ${hereName} in Runs on.`;
   return undefined;
+}
+
+/**
+ * The computer Runs on names, when sending there should reach it first (BLG-1325): it didn't answer
+ * lately (asleep, off, its network gone), so the work isn't refused but waits on "Reaching …" while
+ * your app tries it again. None: it goes, or is held, as holdReason says. A folder of this Mac never
+ * goes to another computer, awake or not.
+ */
+export function reachFirst(route: { readonly where: 'here' | 'computer' }, picked: RunsOn, machines: readonly MachineView[], folder?: string): MachineView | undefined {
+  if (route.where !== 'here' || folder) return undefined;
+  const named = machines.find((m) => m.id === picked);
+  return named && asleep(named) ? named : undefined;
 }
 
 /** What a new chat's page picked for it, carried to the computer it starts on: its agent, model, effort and Plan mode. */

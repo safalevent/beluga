@@ -125,25 +125,12 @@ describe('what a chip shows', () => {
     expect(chatChipOf({ title: 'theirs', state: 'working', ownership: 'shared' })).toEqual({ label: 'theirs', opens: true });
   });
 
-  it('says a removed chat is removed and opens nothing', () => {
-    expect(chatChipOf({ state: 'removed', ownership: 'own' })).toEqual({ label: 'Chat removed', opens: false });
-  });
-
-  it('names no chat and opens nothing until it knows', () => {
-    expect(chatChipOf({ state: 'loading', ownership: 'own' })).toEqual({ label: 'Chat', opens: false });
-  });
-
   it('says another person’s chat is private, with no title, and opens nothing', () => {
     expect(chatChipOf({ title: 'never shown', state: 'removed', ownership: 'unknown' })).toEqual({ label: 'Private chat', opens: false });
   });
 });
 
 describe('the prompt', () => {
-  it('teaches the chip with this chat’s own ref', () => {
-    const said = buildChatLinkAppend({ owner: OWNER, channel: 'ws:wt-1' });
-    expect(said).toContain(`chat:${OWNER}/ws:wt-1`);
-  });
-
   it('teaches nothing for a chat with no address', () => {
     expect(buildChatLinkAppend({ owner: OWNER, channel: 'room' })).toBe('');
   });
@@ -160,14 +147,6 @@ describe('what opening a link does', () => {
     expect(chatLinkAnswer({ state: 'idle', ownership: 'own' })).toEqual({ opens: true });
     expect(chatLinkAnswer({ state: 'archived', ownership: 'own' })).toEqual({ opens: true });
     expect(chatLinkAnswer({ state: 'working', ownership: 'shared' })).toEqual({ opens: true });
-  });
-
-  it('says a chat on another computer is there, and stays', () => {
-    expect(chatLinkAnswer({ state: 'removed', ownership: 'unknown' })).toEqual({ opens: false, say: 'This chat is on another computer.' });
-  });
-
-  it('says a removed chat is removed, and stays', () => {
-    expect(chatLinkAnswer({ state: 'removed', ownership: 'own' })).toEqual({ opens: false, say: 'This chat was removed.' });
   });
 
   it('says nothing of a chat it could not find out about', () => {

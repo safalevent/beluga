@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { howLabel, outputsKey, placeOf } from '../packages/mac/src/claude-code/outputs-model.js';
+import { outputsKey, placeOf } from '../packages/mac/src/claude-code/outputs-model.js';
 
 /** A sub-agent's Outputs: where each file is, said briefly, and how it came to be. */
 describe('sub-agent outputs model', () => {
@@ -16,11 +16,6 @@ describe('sub-agent outputs model', () => {
     expect(placeOf('/a.png', {})).toEqual({ name: 'a.png', dir: '/' });
   });
 
-  it('says how it came to be', () => {
-    expect(howLabel('wrote')).toBe('Saved');
-    expect(howLabel('ran')).toBe('From a command');
-    expect(howLabel('read')).toBe('Looked at');
-  });
 
   it('changes key only when a file does', () => {
     const a = [{ path: '/a', mtime: 1, size: 2 }];

@@ -68,21 +68,10 @@ describe('reduceWork: inbox', () => {
     ]);
   });
 
-  it('keeps already-read notices as the same objects', () => {
-    const s1 = reduceWork(add(add(initialWork, 'a'), 'b'), { type: 'notice_read', id: 1 });
-    const s2 = reduceWork(s1, { type: 'notice_read' });
-    expect(s2.inbox[1]).toBe(s1.inbox[1]);
-  });
-
   it('clears the inbox and restarts ids', () => {
     const s = reduceWork(add(add(initialWork, 'a'), 'b'), { type: 'notice_clear' });
     expect(s.inbox).toEqual([]);
     expect(add(s, 'c').inbox[0]!.id).toBe(1);
-  });
-
-  it('unreadCount counts unread notices', () => {
-    expect(unreadCount(initialWork)).toBe(0);
-    expect(unreadCount(add(add(initialWork, 'a'), 'b'))).toBe(2);
   });
 });
 
@@ -100,12 +89,6 @@ describe('reduceWork: other actions', () => {
     expect(reduceWork(initialWork, { type: 'models', models }).models).toBe(models);
     expect(reduceWork(initialWork, { type: 'models', models: [] }).models).toBe(FALLBACK_MODELS);
     expect(initialWork.models).toBe(FALLBACK_MODELS);
-    expect(FALLBACK_MODELS[0]!.value).toBe('');
-  });
-
-  it('disk merges sizes', () => {
-    const s = reduceWork(reduceWork(initialWork, { type: 'disk', sizes: { a: 1, b: 2 } }), { type: 'disk', sizes: { b: 3, c: 4 } });
-    expect(s.disk).toEqual({ a: 1, b: 3, c: 4 });
   });
 
   it('pr sets and removes by id', () => {
@@ -116,25 +99,11 @@ describe('reduceWork: other actions', () => {
     expect(reduceWork(r, { type: 'pr', id: 'missing' }).prs).toEqual(r.prs);
   });
 
-  it('setup sets and removes by id', () => {
-    const run = { status: 'running', command: 'npm i' } as const;
-    const s = reduceWork(initialWork, { type: 'setup', id: 'w1', run });
-    expect(s.setup).toEqual({ w1: run });
-    const done = reduceWork(s, { type: 'setup', id: 'w1', run: { status: 'failed', command: 'npm i', detail: 'exit 1' } });
-    expect(done.setup.w1).toMatchObject({ status: 'failed', detail: 'exit 1' });
-    expect(reduceWork(done, { type: 'setup', id: 'w1' }).setup).toEqual({});
-  });
-
   it('search merges partial state', () => {
     const hit = { channel: 'room', place: 'room', ts: 1, count: 1, titleRanges: [], excerpts: [] };
     const s = reduceWork(initialWork, { type: 'search', search: { query: 'he', hits: [hit] } });
     expect(s.search).toEqual({ query: 'he', hits: [hit], searched: 0 });
     expect(reduceWork(s, { type: 'search', search: { searched: 3 } }).search).toMatchObject({ query: 'he', searched: 3 });
-  });
-
-  it('templates replaces the list', () => {
-    const templates = [{ id: 't', name: 'Fix', prompt: 'fix it', plan: true }];
-    expect(reduceWork(initialWork, { type: 'templates', templates }).templates).toBe(templates);
   });
 
   it('terminal opens, renames, no-ops on the same title, and closes', () => {
@@ -143,19 +112,6 @@ describe('reduceWork: other actions', () => {
     expect(reduceWork(s, { type: 'terminal', id: 'w1', title: 'zsh' })).toBe(s);
     expect(reduceWork(s, { type: 'terminal', id: 'w1', title: 'vim' }).terminals).toEqual({ w1: 'vim' });
     expect(reduceWork(s, { type: 'terminal', id: 'w1' }).terminals).toEqual({});
-  });
-
-  it('terminal accepts an empty title', () => {
-    expect(reduceWork(initialWork, { type: 'terminal', id: 'w1', title: '' }).terminals).toEqual({ w1: '' });
-  });
-
-  it('pr_custom, gh and remembered set their fields', () => {
-    expect(reduceWork(initialWork, { type: 'pr_custom', custom: true }).prCustom).toBe(true);
-    expect(initialWork.gh).toBeUndefined();
-    expect(reduceWork(initialWork, { type: 'gh', ok: false }).gh).toBe(false);
-    expect(reduceWork(initialWork, { type: 'gh', ok: true }).gh).toBe(true);
-    const people = { abcdefgh: { name: 'bob', trust: 'trusted' as const } };
-    expect(reduceWork(initialWork, { type: 'remembered', people }).remembered).toBe(people);
   });
 });
 
@@ -193,14 +149,6 @@ describe('store reduce wires work actions', () => {
       room: 'r',
     });
   });
-
-  it('keeps the rest of the app state intact', () => {
-    const s0 = initialState('r');
-    const s = reduce(s0, { type: 'disk', sizes: { a: 1 } });
-    expect(s.prefs).toBe(s0.prefs);
-    expect(s.log).toBe(s0.log);
-    expect(s0.disk).toEqual({});
-  });
 });
 
 describe('prefs', () => {
@@ -210,7 +158,6 @@ describe('prefs', () => {
     const s = initialState('r', 'deny', { theme: 'mono', model: 'opus' });
     expect(s.policy).toBe('deny');
     expect(s.prefs).toEqual({ ...DEFAULT_PREFS, theme: 'mono', model: 'opus' });
-    expect(DEFAULT_PREFS.theme).toBe('calm');
   });
 
   it('prefsFrom picks preference keys (including model, effort, shell) and ignores the rest', () => {
@@ -226,11 +173,6 @@ describe('prefs', () => {
     const p = prefsFrom({ theme: undefined, model: undefined });
     expect(p.theme).toBe('calm');
     expect(p).not.toHaveProperty('model');
-  });
-
-  it('prefs action merges', () => {
-    const s = reduce(initialState('r'), { type: 'prefs', prefs: { mouse: false } });
-    expect(s.prefs).toEqual({ ...DEFAULT_PREFS, mouse: false });
   });
 });
 

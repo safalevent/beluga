@@ -1,16 +1,7 @@
-import { mkdtempSync } from 'node:fs';
-import os from 'node:os';
-import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { generateIdentity } from '../../src/net/crypto.js';
-import { type NetworkService, attachNetwork, startNetwork } from '../../src/core/network.js';
-import { Store, initialState } from '../../src/core/store.js';
-import type { Session } from '../../src/core/session.js';
-import { HANDLERS } from '../../src/ipc/handlers.js';
-import { parseArgs } from '../../src/ipc/api.js';
 import type { Reaction } from '../../src/shared/reactions.js';
 import { dmConversation, groupConversation } from '../../src/net/mesh/views.js';
-import { type Crowd, FAST, type Person, befriend, crowd, settle, texts } from './helpers.js';
+import { type Crowd, type Person, befriend, crowd, settle, texts } from './helpers.js';
 
 // Emoji reactions travelling between Macs (BLG-702): direct messages over the link, groups in the log.
 
@@ -97,36 +88,4 @@ describe('reactions between Macs', () => {
     await cat.start();
     expect(chipsOf(cat, conv, hello.id)?.map((r) => r.emoji)).toEqual(['🎉', '👀']);
   }, 90_000);
-});
-
-describe('network.messages.react through the API', () => {
-  const services: NetworkService[] = [];
-  afterAll(async () => {
-    for (const s of services) await s.stop();
-  });
-  const daemon = async (name: string): Promise<{ store: Store; session: Session; service: NetworkService }> => {
-    const store = new Store(initialState('room'));
-    const service = await startNetwork({ store, identity: generateIdentity(), name, dir: mkdtempSync(path.join(os.tmpdir(), `klaud-react-${name}-`)), bootstrap: net.testnet.bootstrap, host: '127.0.0.1', timing: FAST });
-    services.push(service);
-    const session = {} as Session;
-    attachNetwork(session, service);
-    return { store, session, service };
-  };
-  const call = (session: Session, method: keyof typeof HANDLERS, ...args: unknown[]): unknown => (HANDLERS[method] as (s: Session, ...a: unknown[]) => unknown)(session, ...(parseArgs(method, args) as unknown[]));
-
-  it("puts the chips in both Macs' shared state", async () => {
-    const ann = await daemon('ann');
-    const bob = await daemon('bob');
-    const invite = await ann.service.mesh.createInvite();
-    await bob.service.mesh.accept(invite.link);
-    await settle(() => ann.store.getState().network.friends[0]?.online && bob.store.getState().network.friends[0]?.online);
-    const sent = ann.service.mesh.sendDm(bob.service.mesh.peerId, 'ship it?');
-    const atBob = dmConversation(ann.service.mesh.peerId);
-    await settle(() => bob.store.getState().network.messages[atBob]?.length === 1);
-    expect(call(bob.session, 'network.messages.react', atBob, sent.id, '✅')).toEqual([{ emoji: '✅', by: [bob.service.mesh.peerId] }]);
-    expect(bob.store.getState().network.messages[atBob]?.[0]?.reactions).toEqual([{ emoji: '✅', by: [bob.service.mesh.peerId] }]);
-    const atAnn = dmConversation(bob.service.mesh.peerId);
-    await settle(() => ann.store.getState().network.messages[atAnn]?.[0]?.reactions?.length === 1);
-    expect(() => call(bob.session, 'network.messages.react', atBob, sent.id, 'nope')).toThrow();
-  }, 60_000);
 });

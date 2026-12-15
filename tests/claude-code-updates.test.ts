@@ -3,7 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import { latestClaudeCode, updateClaudeCode } from '../src/agent/claude-code-updates.js';
-import { type ClaudeCodePin, claudeCodeBinary, claudeExecutable, currentClaudeCode, newerVersion, sameLine, skippedClaudeCode } from '../src/agent/claude-code.js';
+import { type ClaudeCodePin, claudeCodeBinary, currentClaudeCode, newerVersion, sameLine, skippedClaudeCode } from '../src/agent/claude-code.js';
 
 /**
  * Claude Code kept current, quietly (BLG-873): a newer Claude Code in the build's line is fetched,
@@ -98,7 +98,4 @@ describe('keeping Claude Code current', () => {
     expect(await updateClaudeCode({ home: home(), latest: async () => pinOf('9.9.9'), works: async () => true })).toBe('current');
   });
 
-  it('hands each SDK call the Claude Code you named, else the current one', () => {
-    expect(claudeExecutable('/x/claude')).toEqual({ pathToClaudeCodeExecutable: '/x/claude' });
-  });
 });

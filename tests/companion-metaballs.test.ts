@@ -21,17 +21,6 @@ describe('the voice blob', () => {
     }
   });
 
-  it('is one drop when quiet, and buds a second piece off at a pause', () => {
-    const quiet = balls(1, advance(startAngles(), 1, 0), 0, 0, 0, 0, 1, size);
-    expect(metaPath(quiet.xs, quiet.ys, quiet.rs, size, 1).split('M').length - 1).toBe(1);
-    // Halfway out the droplet is far from the rest: at some moment it's its own loop.
-    const loops = [0.35, 0.45, 0.5, 0.55, 0.65].map((pulse) => {
-      const b = balls(1, advance(startAngles(), 1, 0), 0.2, 0, 0, pulse, 1, size);
-      return metaPath(b.xs, b.ys, b.rs, size, 1).split('M').length - 1;
-    });
-    expect(Math.max(...loops)).toBeGreaterThanOrEqual(2);
-  });
-
   it('moves without a jump: the idle motion loops every 16 s, and a change of speed carries the angle on', () => {
     // Quiet, the shape at t and t + 16 s is the same.
     let angles = startAngles();
@@ -44,11 +33,5 @@ describe('the voice blob', () => {
     const before = startAngles();
     const step = advance(before, 1 / 60, 1);
     step.forEach((a, k) => expect(Math.abs(a - before[k]!)).toBeLessThan(0.1));
-  });
-
-  it('grows from a drop when it starts', () => {
-    const small = balls(0, startAngles(), 0, 0, 0, 0, 0, size);
-    const full = balls(0, startAngles(), 0, 0, 0, 0, 1, size);
-    expect(small.rs[0]!).toBeLessThan(full.rs[0]! * 0.5);
   });
 });

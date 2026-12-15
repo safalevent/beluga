@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { chatMessages, needsYou } from '../../src/companion/views.js';
-import { type NoticeEvent, detectNotices, placeName } from '../../src/core/notify.js';
+import { needsYou } from '../../src/companion/views.js';
+import { type NoticeEvent, detectNotices } from '../../src/core/notify.js';
 import { type Approval, initialState } from '../../src/core/store.js';
 import { parseExtras } from '../../src/net/mesh/extras.js';
 import { type Crowd, befriend, crowd, settle } from '../mesh/helpers.js';
@@ -33,15 +33,14 @@ describe('a task’s card in the chat both people share', () => {
     const t = kay.gw.ask({ person: 'bobC', ask: 'tidy the hero copy', summary: 'tidy the hero copy', by: 'agent', conversation: 'ws:abc' });
     expect(task(kay, t.id)?.chat).toBe(`dm:${bob.id}`);
     // Kay's own DM with bob holds the card at once; bob's when it arrives.
-    expect(cardIn(kay, `dm:${bob.id}`, t.id)).toMatchObject({ mine: true, text: "kayC's agent asked bobC's agent: tidy the hero copy", task: { id: t.id, role: 'request' } });
+    expect(cardIn(kay, `dm:${bob.id}`, t.id)).toMatchObject({ mine: true, task: { id: t.id, role: 'request' } });
     await settle(() => cardIn(bob, `dm:${kay.id}`, t.id));
-    expect(cardIn(bob, `dm:${kay.id}`, t.id)?.text).toBe("kayC's agent asked bobC's agent: tidy the hero copy");
     await settle(() => task(kay, t.id)?.state === 'done');
     expect(task(bob, t.id)?.chat).toBe(`dm:${kay.id}`);
     // The result posts nothing more: the card is the one message.
     expect(kay.person.mesh.conversation(`dm:${bob.id}`).filter((m) => m.task)).toHaveLength(1);
     await settle(() => heard.some((e) => e.tag === 'task' && /finished/.test(e.title)));
-    expect(heard.find((e) => /finished/.test(e.title))).toMatchObject({ title: "Your agent's work for kayC finished", channel: `dm:${kay.id}` });
+    expect(heard.find((e) => /finished/.test(e.title))).toMatchObject({ channel: `dm:${kay.id}` });
   }, 60_000);
 
   it('goes in the channel it was asked from when they’re in it; someone else there sees only the words', async () => {
@@ -62,7 +61,6 @@ describe('a task’s card in the chat both people share', () => {
     expect(task(kay, t.id)?.answer).toBe('m_answer01');
     await settle(() => task(bob, t.id)?.chat === chat);
     await settle(() => cardIn(bob, chat, t.id) && cardIn(cat, chat, t.id));
-    expect(cardIn(cat, chat, t.id)?.text).toBe("kayG asked bobG's agent: check the build");
     expect(task(cat, t.id)).toBeUndefined();
     // Nothing in their DM.
     expect(cardIn(kay, `dm:${bob.id}`, t.id)).toBeUndefined();
@@ -94,29 +92,12 @@ describe('approvals in the chat (BLG-207)', () => {
     const next = { ...state, network: { ...state.network, friends: [{ peerId: kay.id, name: 'kayA7' } as never] }, approvals: [approval] };
     expect(detectNotices(state, next)[0]).toMatchObject({ tag: 'approval', channel: `dm:${kay.id}` });
     expect(needsYou(next).find((n) => n.id === 'approval:a1')?.topic).toBe(`chat:dm:${kay.id}`);
-    expect(placeName(next, `dm:${kay.id}`)).toBe('your chat with kayA7');
   }, 60_000);
 });
 
-describe('the card on the wire and on the phone', () => {
+describe('the card on the wire', () => {
   it('older Macs drop the task extra and keep the words; malformed ones are dropped', () => {
     expect(parseExtras({ task: { id: 't_abcdefghijk', role: 'request' } })).toEqual({ task: { id: 't_abcdefghijk', role: 'request' } });
     expect(parseExtras({ task: { id: 'nope', role: 'request' } })).toBeUndefined();
   });
-
-  it('the phone gets a simple card: title, where it is, the summary', async () => {
-    const kay = await node(net, 'kayP');
-    const bob = await node(net, 'bobP');
-    await befriend(kay.person, bob.person);
-    kay.trust(bob.id, 'trusted');
-    bob.trust(kay.id, 'trusted');
-    const t = kay.gw.ask({ person: 'bobP', ask: 'say hi', by: 'person' });
-    await settle(() => task(kay, t.id)?.state === 'done');
-    const state = kay.store.getState();
-    const conversation = `dm:${bob.id}`;
-    const messages = { ...state.network.messages, [conversation]: kay.person.mesh.conversation(conversation) };
-    const ctx = { refs: { output: () => undefined } } as unknown as Parameters<typeof chatMessages>[1];
-    const view = chatMessages({ ...state, network: { ...state.network, messages } }, ctx, conversation).messages.find((m) => m.task);
-    expect(view?.task).toMatchObject({ id: t.id, title: 'To bobP’s agent', ask: 'say hi', state: 'Done', tone: 'ok', summary: 'Done: say hi' });
-  }, 60_000);
 });

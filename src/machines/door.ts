@@ -5,6 +5,7 @@ import type { TextRange } from '../shared/text-range.js';
 import type { StateCache } from './cache.js';
 import { FRESH_MS, type FileCache, type RangeAsk, rangeAsk } from './files.js';
 import type { Machines } from './machines.js';
+import { type MachineOutbox, WAITS } from './outbox.js';
 
 /**
  * The app's door to your computers (BLG-775): a screen of this app opens
@@ -15,7 +16,8 @@ import type { Machines } from './machines.js';
  *
  * When the link drops, the screen stays open: the door dials again with backoff, says hello again,
  * hands the screen the fresh state as a snapshot and re-attaches its terminals and attention, so it
- * catches up by itself. Calls made while it's down are answered at once with why. A computer that
+ * catches up by itself. Calls made while it's down are answered at once with why, except a message
+ * (outbox.ts WAITS, BLG-1333): it waits in the outbox and sends itself, in order, at the next welcome. A computer that
  * forgot this app, or speaks another protocol, closes the screen with its reason.
  *
  * What the computer may ask of this app's screen is only COMPUTER_CAPS (BLG-776): the screen's
@@ -49,6 +51,8 @@ export interface DoorOptions {
   readonly files?: FileCache;
   /** Each computer's last state, so a screen draws at once and catches up (cache.ts, BLG-792). */
   readonly states?: StateCache;
+  /** Messages that wait for a computer that's offline (BLG-1333). */
+  readonly outbox?: MachineOutbox;
   readonly now?: () => number;
 }
 
@@ -175,6 +179,8 @@ class MachineScreen {
     else if (frame.t === 'action') this.opts.states?.apply(this.machineId, frame.seq, frame.action);
     if (frame.t === 'welcome') {
       this.attempt = 0;
+      // What waited for it goes now, in order (BLG-1333).
+      queueMicrotask(() => this.sendWaiting());
       if (!this.welcomed) {
         this.welcomed = true;
         return this.toScreen(text);
@@ -245,6 +251,7 @@ class MachineScreen {
     if (frame.t === 'attention') this.attention = text;
     const link = this.link;
     if (!link?.isOpen || !this.welcomed) {
+      if (frame.t === 'call' && this.opts.outbox && WAITS.has(frame.method) && !frame.id.startsWith(OWN_CALL)) return this.wait(frame, this.opts.outbox);
       if (frame.t === 'call') this.toScreen(encodeFrame({ t: 'result', id: frame.id, ok: false, error: `${this.name} can’t be reached right now; Beluga keeps trying` }));
       return;
     }
@@ -254,6 +261,33 @@ class MachineScreen {
       this.inflight.set(frame.id, frame.method);
     }
     link.send(text);
+  }
+
+  /** A message while the computer is offline (BLG-1333): it waits, and the screen hears it does. */
+  private wait(frame: CallFrame, outbox: MachineOutbox): void {
+    try {
+      const waiting = outbox.add(this.machineId, frame.method, frame.args);
+      this.toScreen(encodeFrame({ t: 'result', id: frame.id, ok: true, value: { waiting } }));
+    } catch (err) {
+      this.toScreen(encodeFrame({ t: 'result', id: frame.id, ok: false, error: err instanceof Error ? err.message : String(err) }));
+    }
+  }
+
+  /** Send what waited for this computer, in order, while the link stays up. */
+  private sendWaiting(): void {
+    const outbox = this.opts.outbox;
+    if (!outbox || !outbox.count(this.machineId)) return;
+    void outbox
+      .flush(this.machineId, async (method, args) => {
+        if (!this.live) return 'unreachable';
+        try {
+          await this.call(method, args);
+          return 'sent';
+        } catch {
+          return this.live ? 'refused' : 'unreachable';
+        }
+      })
+      .then((n) => n && this.opts.log?.(`machines: sent ${n} waiting message${n === 1 ? '' : 's'} to ${this.name}`));
   }
 
   /** The link is up and the computer said welcome. */

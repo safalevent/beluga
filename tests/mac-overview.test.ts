@@ -2,19 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { AppState } from '../src/core/store.js';
 import { initialAppState as initialState, reduceApp as reduce } from '../src/client/screen.js';
 import type { Project, Workspace } from '../src/workspaces/types.js';
-import {
-  emptyText,
-  filterCounts,
-  groupItems,
-  inFilter,
-  matchesSearch,
-  narrow,
-  overviewItems,
-  readOverviewPrefs,
-  rowOrder,
-  sortItems,
-  stepRow,
-} from '../packages/mac/src/views/overview/overview-model.js';
+import { filterCounts, groupItems, inFilter, matchesSearch, narrow, overviewItems, readOverviewPrefs, rowOrder, sortItems, stepRow } from '../packages/mac/src/views/overview/overview-model.js';
 
 /** The Mac Overview's list: what it shows, filters, finds and sorts (packages/mac/src/views/overview/overview-model.ts). */
 
@@ -154,11 +142,5 @@ describe('Mac Overview: remembered choices and empty states', () => {
     expect(readOverviewPrefs(JSON.stringify({ filter: 'weird', sort: 3, project: 7 }))).toEqual({ filter: 'all', sort: 'recent' });
     expect(readOverviewPrefs('not json')).toEqual({ filter: 'all', sort: 'recent' });
     expect(readOverviewPrefs(null)).toEqual({ filter: 'all', sort: 'recent' });
-  });
-
-  it('says what each empty segment is for', () => {
-    expect(emptyText('archived').title).toBe('Nothing archived yet');
-    expect(emptyText('needs', 'api').title).toBe('Nothing needs you in api');
-    for (const f of ['all', 'active', 'ready'] as const) expect(emptyText(f).detail.length).toBeGreaterThan(10);
   });
 });

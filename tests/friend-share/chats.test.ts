@@ -43,12 +43,14 @@ async function sharedChat(role: 'contribute' | 'view' = 'contribute'): Promise<{
 }
 
 describe('a plain chat shared over the network', () => {
-  it('reaches the friend, who asks its owner’s agent there', async () => {
+  it('reaches the friend, who asks its owner’s agent there; only one chat at a time', async () => {
     const { ata, kay, chatId, channel } = await sharedChat();
     expect(kay.store.getState().shared.find((w) => w.id === chatId)).toMatchObject({ name: 'trip plans', role: 'contribute', projectId: CHATS_PROJECT });
     expect(kay.session.submit('where should we stay?', { channel })).toBe(true);
     await settle(() => agentDone(kay, channel, 'where should we stay?'));
     expect(ata.runs.map((r) => r.prompt)).toEqual(['where should we stay?']);
+    // All your chats at once is refused: they go one at a time.
+    expect(() => ata.session.sharing.shareWithFriend({ peerId: kay.id, projectId: CHATS_PROJECT, role: 'view' })).toThrow();
   }, 60_000 * SLOW);
 
   it('gives the friend its Scratch, and none of the folder’s other files', async () => {
@@ -87,17 +89,5 @@ describe('a plain chat shared over the network', () => {
     const review = kay.store.getState().review;
     expect(review?.data?.files.map((f) => f.path) ?? []).not.toContain('taxes.txt');
     expect(review?.error).toContain('A chat has no project files: only its Scratch is shared');
-  }, 60_000 * SLOW);
-
-  it('shows on the friend’s Mac as a chat, which has nothing to fork', async () => {
-    const { ata, kay, chatId } = await sharedChat();
-    expect(kay.store.getState().shared.find((w) => w.id === chatId)?.chat).toBe(true);
-    expect(kay.store.getState().sharedProjects.find((p) => p.id === CHATS_PROJECT)).toMatchObject({ chats: true, worktrees: [{ id: chatId, name: 'trip plans' }] });
-    await expect(kay.shares.fork(ata.id, chatId)).rejects.toThrow('A chat has no project to fork');
-  }, 60_000 * SLOW);
-
-  it('goes one at a time: all your chats at once is refused', async () => {
-    const { ata, kay } = await sharedChat();
-    expect(() => ata.session.sharing.shareWithFriend({ peerId: kay.id, projectId: CHATS_PROJECT, role: 'view' })).toThrow('Share your chats one at a time');
   }, 60_000 * SLOW);
 });

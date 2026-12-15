@@ -2,7 +2,8 @@
  * Math in Claude's words: `$…$` and `\(…\)` inline, `$$…$$` and `\[…\]` on lines of their own, and
  * ```math blocks. Prices stay prices: a `$` is math only by pandoc's rule (the opening one has a
  * character right after it, the closing one a character right before it and no digit after), so
- * "$5 and $10" is words. Pure: the Mac (remark-math) and the phone read math the same way.
+ * "$5 and $10" is words. Shell stays shell: a `$` right after a word or `=` opens nothing, and one
+ * right before a letter, digit, `(` or `{` closes nothing, so `DBP=$(cat f); X=$(…)` and `"$S"` are words. Pure: the Mac (remark-math) and the phone read math the same way.
  */
 
 export type MathPiece = { readonly text: string } | { readonly tex: string };
@@ -12,7 +13,10 @@ const HOLE = '';
 const HOLE_END = '';
 
 const isSpace =(c: string | undefined): boolean => c === undefined || /\s/.test(c);
-const isDigit = (c: string | undefined): boolean => c !== undefined && c >= '0' && c <= '9';
+/** Before an opening `$`: a word or an assignment (`x=$(…)`), so it's shell, not math. */
+const glued = (c: string | undefined): boolean => c !== undefined && /[\p{L}\p{N}_=]/u.test(c);
+/** After a closing `$`: a word, `$(` or `${`, so that `$` starts a shell variable. */
+const opensMore = (c: string | undefined): boolean => c !== undefined && /[\p{L}\p{N}_({]/u.test(c);
 
 /**
  * Where the inline code span opening at `i` (a backtick) ends, past its closing run, or -1 when the
@@ -49,7 +53,7 @@ function closing(s: string, i: number): number {
     if (c === '`' || c === HOLE) return -1;
     if (c !== '$') continue;
     if (s[j + 1] === '$') return -1;
-    if (isSpace(s[j - 1]) || isDigit(s[j + 1])) return -1;
+    if (isSpace(s[j - 1]) || opensMore(s[j + 1])) return -1;
     return j;
   }
   return -1;
@@ -74,7 +78,7 @@ export function splitInlineMath(line: string): MathPiece[] {
       i = (end > 0 ? end : i + run) - 1;
       continue;
     }
-    if (c === '$' && line[i + 1] !== '$' && line[i - 1] !== '$') {
+    if (c === '$' && line[i + 1] !== '$' && line[i - 1] !== '$' && !glued(line[i - 1])) {
       const end = closing(line, i);
       if (end > 0) {
         if (text) out.push({ text });

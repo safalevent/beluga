@@ -8,11 +8,9 @@ import { decisionQid } from '../src/core/plans/decisions.js';
 import { Store, initialState } from '../src/core/store.js';
 import type { WorkspaceController } from '../src/core/workspace-controller.js';
 import type { Project, Workspace } from '../src/workspaces/types.js';
-import { NotifySettings } from '../src/shared/settings-schema.js';
 import { combine } from '../src/core/notify.js';
 import { isNeed, isNeedId, isPreviewId, popupNeeds, popupRequests, previewItems, unseenNeeds } from '../packages/mac/src/gateway/popup-model.js';
 import { planAskOf } from '../packages/mac/src/plans/plan-ask-model.js';
-import { nextWords } from '../packages/mac/src/plans/plans-model.js';
 
 /** BLG-9: the request pop-up also says when your own Claude, or a plan, needs you. */
 
@@ -105,10 +103,6 @@ describe('what your Claude needs, on the pop-up', () => {
     expect(seen.size).toBe(0);
   });
 
-  it('is on by default (Settings › Notifications)', () => {
-    expect(NotifySettings.parse({}).popup).toBe(true);
-  });
-
   it('a decision of yours in a plan reads as your call; a milestone waiting for you opens the plan', async () => {
     const t = setup();
     const plan = await t.work.create({ projectId: 'api', goal: 'Pay' });
@@ -151,14 +145,6 @@ describe('answering in the plan’s conversation', () => {
     expect(planAskOf(qs, 'ws:home')?.qid).toBe('decide:p:t');
     expect(planAskOf(qs.slice(0, 1), 'ws:home')?.qid).toBe('q1');
     expect(planAskOf(qs.slice(2), 'ws:home')).toBeUndefined();
-  });
-
-  it('the plan’s main button asks you to answer what’s yours, and starts only Claude’s', () => {
-    const yours = { task: { id: 'k', title: 'Live keys' }, forYou: true } as never;
-    const claude = { task: { id: 'c', title: 'Checkout' }, forYou: false } as never;
-    expect(nextWords({ kind: 'start', tasks: [yours] }).title).toBe('Answer “Live keys”');
-    expect(nextWords({ kind: 'start', tasks: [yours, yours] }).title).toBe('Answer 2 Decisions');
-    expect(nextWords({ kind: 'start', tasks: [yours, claude] }).title).toBe('Start “Checkout”');
   });
 });
 

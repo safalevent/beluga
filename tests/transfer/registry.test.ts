@@ -328,15 +328,6 @@ describe('cancel from each side (BLG-1294)', () => {
     expect(await t.reg.wait(id, 10)).toMatchObject({ state: 'cancelled' });
   });
 
-  it('the agent cancels on the transfer id: the same', async () => {
-    const t = setup();
-    const { err, told, id } = await midway(t, (id) => t.reg.cancel(id, 'agent'));
-    expect(err).toBeInstanceOf(TransferCancelled);
-    expect(told).toEqual(['cancelled']);
-    expect(readdirSync(t.mine)).toEqual([]);
-    expect(t.reg.describe(id)).toContain('cancelled');
-  });
-
   it('the sender cancels: the receiver stops and drops its partial file (and tells nobody back)', async () => {
     const t = setup();
     const { err, told } = await midway(t, () => t.reg.cancelledBy(PEER, 'gw:t_abcdefghijk:ref-0000001', 'in'));

@@ -8,7 +8,6 @@ import { stepAgent } from '../src/core/sentinel/model.js';
 import { Store, initialState } from '../src/core/store.js';
 import type { WorkspaceController, WorktreeEvent } from '../src/core/workspace-controller.js';
 import { BOARD_API } from '../src/ipc/board-api.js';
-import { PLANS_API } from '../src/ipc/plans-api.js';
 import type { AgentRef } from '../src/protocol.js';
 import type { Project, Workspace } from '../src/workspaces/types.js';
 import { agentFields, sharedAgent, stepAgentChoice, withAgent } from '../packages/mac/src/sentinel/sentinel-model.js';
@@ -114,12 +113,6 @@ describe('a plan picks who works it (BLG-497)', () => {
     await tick(10);
     expect(u.made).toHaveLength(1);
     expect(u.made[0]!.agent).toBeUndefined();
-  });
-
-  it('plans.create takes it as an additive, optional field', () => {
-    const args = PLANS_API['plans.create'].args;
-    expect(args.parse([{ projectId: 'api', goal: 'g', agent: LOCAL }])[0].agent).toEqual(LOCAL);
-    expect(args.parse([{ projectId: 'api', goal: 'g' }])[0].agent).toBeUndefined();
   });
 });
 

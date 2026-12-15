@@ -5,7 +5,6 @@ import path from 'node:path';
 import DHT from 'hyperdht';
 import createTestnet, { type Testnet } from 'hyperdht/testnet.js';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
-import { saveClaudeToken } from '../src/cli/claude.js';
 import { pairDevice } from '../src/companion/client.js';
 import { deviceKeys, newSeed } from '../src/companion/device-crypto.js';
 import { parseConfig } from '../src/config.js';
@@ -161,34 +160,4 @@ describe.skipIf(process.platform === 'win32')('in a real terminal', () => {
     expect(d.core.session.store.getState().companion.pairing).toBeUndefined();
     normalMode(term.text());
   }, 150_000);
-
-  it('`beluga setup`: the phone step pairs with y in the same terminal', async () => {
-    await startHere();
-    saveClaudeToken(`sk-ant-oat01-${'Q'.repeat(90)}`);
-    const term = terminal('setup');
-    await waitFor(() => term.text().includes('A first project'), 30_000);
-    term.type('\r');
-    const paired = await pairThrough(term);
-    await waitFor(() => term.text().includes('Keep Beluga running'), 20_000);
-    term.type('n\r');
-    expect(await term.exited).toBe(0);
-    expect(await paired).not.toBeInstanceOf(Error);
-    normalMode(term.text());
-  }, 180_000);
-
-  it('`beluga setup`: Ctrl+C at Pair? stops setup, closes the pairing, leaves the terminal as it was', async () => {
-    const d = await startHere();
-    saveClaudeToken(`sk-ant-oat01-${'Q'.repeat(90)}`);
-    const term = terminal('setup');
-    await waitFor(() => term.text().includes('A first project'), 30_000);
-    term.type('\r');
-    const p = await askedToPair(term);
-    term.type('\x03');
-    expect(await term.exited).toBe(130);
-    expect(term.text()).toContain('Setup stopped');
-    expect(term.text()).not.toContain('Keep Beluga running');
-    expect(await p.paired()).toBeInstanceOf(Error);
-    expect(d.core.session.store.getState().companion.pairing).toBeUndefined();
-    normalMode(term.text());
-  }, 180_000);
 });

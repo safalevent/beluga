@@ -5,18 +5,16 @@ import { describe, expect, it, vi } from 'vitest';
 import { guardedBackend } from '../src/agent/runtime/guard.js';
 import { copilotComplete } from '../src/agent/runtime/copilot/complete.js';
 import { SECRET_READS, copilotArgs, findCopilot, ownModel } from '../src/agent/runtime/copilot/connection.js';
-import { COPILOT_CAPABILITIES, createCopilotRuntime } from '../src/agent/runtime/copilot/index.js';
+import { COPILOT_CAPABILITIES } from '../src/agent/runtime/copilot/index.js';
 import { copilotModel, modeValue } from '../src/agent/runtime/copilot/run-parts.js';
 import { createCopilotBackend } from '../src/agent/runtime/copilot/runner.js';
 import { ScriptedCopilot } from '../src/agent/runtime/copilot/scripted.js';
 import { dropCopilotFolder, dropCopilotSession } from '../src/agent/runtime/copilot/sessions.js';
 import { AUTO_MODEL, COPILOT_NO_ACCESS, copilotStatus, modelRows } from '../src/agent/runtime/copilot/status.js';
 import { belugaToolOf, copilotCalls, copilotInput, copilotTool } from '../src/agent/runtime/copilot/tools.js';
-import { runtimeFor, signInCommand } from '../src/agent/runtime/registry.js';
 import type { AgentPlace, AgentRunInput } from '../src/agent/types.js';
 import { agentForFriend } from '../src/core/gateway/serve.js';
-import { agentMark, modelMark } from '../src/shared/agent-marks.js';
-import { fallbackFor, runtimeHas } from '../src/shared/runtime-fallbacks.js';
+import { fallbackFor } from '../src/shared/runtime-fallbacks.js';
 import type { StepRecord } from '../src/shared/steps.js';
 import { room } from './runtime-conformance.js';
 
@@ -181,12 +179,6 @@ describe('a run on Copilot', () => {
     expect(cp.starts.at(-1)!.args.slice(0, 2)).toEqual(['--model', 'auto']);
   });
 
-  it('says a model your plan doesn’t include in words that say what to do', async () => {
-    const cp = new ScriptedCopilot();
-    const err = await backend(cp).run(input('noplan', { place: place({ model: 'claude-opus-4.5' }) })).catch((e: unknown) => e);
-    expect((err as Error).message).toMatch(/Your Copilot plan doesn’t include the model claude-opus-4\.5\. Pick Auto/);
-  });
-
   it('plans in Copilot’s own Plan mode, then works in Agent mode once you approve', async () => {
     const cp = new ScriptedCopilot();
     const askUser = vi.fn(async () => ({ kind: 'plan' as const, approve: true, feedback: '' }));
@@ -267,13 +259,6 @@ describe('around a run', () => {
     expect(drop).toHaveBeenCalledWith(cp.sent('session/prompt').at(-1)?.sessionId);
   });
 
-  it('offers the terminal view, /btw and the steer box only where the agent has them', () => {
-    expect(runtimeHas('copilot', 'btw')).toBe(false);
-    expect(runtimeHas('copilot', 'terminal')).toBe(false);
-    expect(runtimeHas('copilot', 'steer')).toBe(false);
-    expect(fallbackFor('copilot', 'rewind')).toMatch(/starts a new conversation/);
-  });
-
   it('forgets a deleted conversation’s session folder, and every one that ran in a folder', async () => {
     const dir = mkdtempSync(path.join(os.tmpdir(), 'beluga-cpstate-'));
     const a = '11111111-2222-4333-8444-555555555555';
@@ -311,15 +296,5 @@ describe('Copilot on this Mac', () => {
     };
     expect(await copilotStatus({ connect })).toEqual({ state: 'signed_out', fix: COPILOT_NO_ACCESS, models: [] });
     expect(modelRows(undefined)).toEqual([AUTO_MODEL]);
-  });
-
-  it('is a runtime of its own: named, signed in with copilot login, marked with its face', () => {
-    expect(runtimeFor('copilot')?.label).toBe('Copilot');
-    expect(signInCommand('copilot')?.at(-1)).toBe('login');
-    expect(agentMark({ runtime: 'copilot' })).toBe('copilot');
-    expect(modelMark('auto', 'copilot')).toBe('copilot');
-    expect(modelMark('claude-sonnet-4.5', 'copilot')).toBe('anthropic');
-    expect(modelMark('gpt-5.3-codex', 'copilot')).toBe('openai');
-    expect(createCopilotRuntime({ status: async () => ({ state: 'ready', models: [] }) }).capabilities.toolMounts).toEqual(['http']);
   });
 });

@@ -5,6 +5,9 @@
 //! the menu bar, the tray, notifications, `beluga://` (and the older `klaud://`) links, and
 //! keeping Beluga's daemon running. Everything Beluga does happens in the daemon.
 
+mod audio_name;
+mod call_float;
+mod call_overlay;
 mod clipboard_image;
 mod daemon;
 #[cfg(target_os = "macos")]
@@ -19,11 +22,6 @@ mod menu;
 mod native_menu;
 #[cfg(windows)]
 mod page_failed;
-mod call_float;
-mod call_overlay;
-mod audio_name;
-mod shared_window;
-mod sign_in;
 mod popup;
 #[cfg(target_os = "macos")]
 mod power;
@@ -31,6 +29,9 @@ mod privacy;
 mod quit;
 mod rename;
 mod requests;
+mod service;
+mod shared_window;
+mod sign_in;
 mod sounds;
 mod spout;
 mod update_rules;
@@ -493,8 +494,9 @@ pub fn run() {
         #[cfg(target_os = "macos")]
         RunEvent::Reopen { .. } => focus_main(app),
         // Quitting leaves the room (unless this app didn't start Beluga; it's left running then),
-        // then puts a downloaded update in place. However it began, it ends: if a step hangs,
-        // the watchdog ends Beluga itself (quit.rs, #426).
+        // or, on a computer of yours, hands Beluga to its login service so it stays reachable
+        // (BLG-1329, daemon::stop), then puts a downloaded update in place. However it began, it
+        // ends: if a step hangs, the watchdog ends Beluga itself (quit.rs, #426).
         RunEvent::Exit => {
             quit::guard(app);
             quit::at(app, quit::Stage::StoppingEngine);

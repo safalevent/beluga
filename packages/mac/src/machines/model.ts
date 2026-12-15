@@ -2,7 +2,7 @@
 import type { MachineKind } from '../../../../src/machines/kind.js';
 import type { MachineView } from '../../../../src/machines/machines.js';
 import type { MachineIcon } from '../../../../src/shared/settings-schema.js';
-import { DISTRO_WORDS, KIND_WORDS } from '../../../../src/machines/words.js';
+import { DISTRO_WORDS, KIND_WORDS, whatItIs } from '../../../../src/machines/words.js';
 import type { LinuxDistro } from '../../../../src/machines/kind.js';
 // Which mark a computer shows is shared with the phone (src/machines/look.ts).
 export { type Brand, machineLook } from '../../../../src/machines/look.js';
@@ -32,7 +32,9 @@ export const ICON_CHOICES: ReadonlyArray<{ readonly value: MachineIcon; readonly
 
 
 /** "AWS · eu-west-1", "Mac mini", or the platform when the kind isn't known yet. */
-export function kindLine(m: Pick<MachineView, 'kind' | 'region' | 'platform'> & { readonly distro?: LinuxDistro; readonly distroVersion?: string }): string {
+export function kindLine(m: Pick<MachineView, 'kind' | 'region' | 'platform' | 'peer'> & { readonly distro?: LinuxDistro; readonly distroVersion?: string }): string {
+  // Another Mac or PC of yours with the app (BLG-1338): said as what it is to you.
+  if (m.peer) return whatItIs(m);
   // A plain Linux box says which one: "Ubuntu 24.04".
   if (m.distro && (!m.kind || m.kind === 'linux' || m.kind === 'wsl')) return [DISTRO_WORDS[m.distro], m.distroVersion].filter(Boolean).join(' ') + (m.kind === 'wsl' ? ' · WSL' : '');
   const kind = m.kind ? KIND_WORDS[m.kind] : m.platform === 'macos' ? 'Mac' : m.platform === 'windows' ? 'Windows' : 'Linux';

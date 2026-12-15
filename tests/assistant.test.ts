@@ -111,13 +111,6 @@ describe('Your Mac’s tools', () => {
     await expect(assistant(store).a.tools().archiveWorktree({ worktree: 'wt-1' })).rejects.toThrow(/needs the Beluga app/);
   });
 
-  it('when the archive fails it says so', async () => {
-    const store = new Store(initialState('room', 'auto'));
-    store.dispatch({ type: 'projects', projects: [{ id: 'p1', name: 'beluga', root: '/r', base: 'main', workspaces: [{ id: 'wt-1', projectId: 'p1', projectRoot: '/r', name: 'login', path: '/x', kind: 'worktree', createdAt: 1, external: false }] }] } as never);
-    const { a } = assistant(store, tmp(), { archiveWorktree: async () => false });
-    await expect(a.tools().archiveWorktree({ worktree: 'wt-1' })).rejects.toThrow(/Couldn't archive "login".*back in the sidebar/);
-  });
-
   it('what it starts reads as links: worktree:, plan: and task: in its answer', () => {
     expect(readInline('worktree:wt-1a2b3c4d-5e6')).toEqual({ kind: 'worktree', id: 'wt-1a2b3c4d-5e6' });
     expect(readInline('plan:pl_0123456789ab')).toEqual({ kind: 'plan', id: 'pl_0123456789ab' });

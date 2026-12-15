@@ -7,8 +7,8 @@ import { decideTool } from '../src/agent/policy.js';
 import { autoTiles, dashboardMarkdown, dashboardSentinels, gridSpot, layoutTiles, moveTile, placeTile, tileState } from '../src/core/sentinel/dashboard-model.js';
 import { Dashboards } from '../src/core/sentinel/dashboards.js';
 import { MetricFiles } from '../src/core/sentinel/metric-files.js';
-import { baselineOf, changeText, deltaOf, formatMetric, measureFrom, pickPath, prunePoints, readOutput, thenOf, toNumber } from '../src/core/sentinel/metrics.js';
-import { type MetricPoint, type Sentinel, POINTS_IN_STATE, claudeWidened, stepSentence } from '../src/core/sentinel/model.js';
+import { baselineOf, deltaOf, measureFrom, pickPath, prunePoints, readOutput, thenOf, toNumber } from '../src/core/sentinel/metrics.js';
+import { type MetricPoint, type Sentinel, POINTS_IN_STATE, claudeWidened } from '../src/core/sentinel/model.js';
 import { attachSentinel } from '../src/core/sentinel/registry.js';
 import { StepInputSchema } from '../src/core/sentinel/schema.js';
 import { sinceOf } from '../src/core/sentinel/sentinels.js';
@@ -118,20 +118,6 @@ describe('compared to when', () => {
     expect(deltaOf(pts([[1, 5], [2, 5]]), 'previous', 'up')?.tone).toBe('flat');
     expect(deltaOf(pts([[1, 5]]), 'previous', 'up')).toEqual({ value: 5, tone: 'none' });
     expect(deltaOf([], 'previous', 'up')).toBeUndefined();
-  });
-
-  it('in words, with units', () => {
-    expect(formatMetric(1204)).toBe('1,204');
-    expect(formatMetric(3400, 'currency:USD')).toBe('$3,400');
-    expect(formatMetric(12.5, 'currency:EUR')).toBe('€12.5');
-    expect(formatMetric(42.25, 'percent')).toBe('42.3%');
-    expect([formatMetric(340, 'ms'), formatMetric(1240, 'ms'), formatMetric(42_000, 'ms')]).toEqual(['340 ms', '1.2 s', '42 s']);
-    expect(formatMetric(4.2 * 1024 * 1024, 'bytes')).toBe('4.2 MB');
-    expect(changeText(deltaOf(pts([[1, 100], [2, 112]]), 'previous', 'up'), 'count')).toBe('+12 (+12%)');
-    expect(changeText(deltaOf(pts([[1, 500], [2, 380]]), 'previous', 'down'), 'currency:USD')).toBe('−$120 (−24%)');
-    expect(changeText(deltaOf(pts([[1, 40], [2, 42.5]]), 'previous', 'up'), 'percent')).toBe('+2.5 pts');
-    expect(changeText(deltaOf(pts([[1, 3], [2, 3]]), 'previous', 'up'))).toBe('no change');
-    expect(changeText(deltaOf(pts([[1, 3]]), 'previous', 'up'))).toBeUndefined();
   });
 });
 
@@ -273,11 +259,8 @@ describe('the measure step', () => {
     expect(s.sentinels.runGet(run.id).run.steps[1]!.output).toBe('Kept Revenue: $3,400');
   });
 
-  it('in words, and a Claude change to a source pauses the sentinel', () => {
+  it('a Claude change to a source pauses the sentinel', () => {
     const base = { id: 'm', name: 'Keep' } as const;
-    expect(stepSentence({ ...base, kind: 'measure', from: 'previous', metrics: [{ name: 'subscribers', label: 'Subscribers' }] })).toBe('Keeps Subscribers from the step before');
-    expect(stepSentence({ ...base, kind: 'measure', from: 'claude', metrics: [] })).toBe('Keeps the numbers the agent measures');
-    expect(stepSentence({ ...base, kind: 'measure', from: 'source', source: { kind: 'sqlite', path: 'a.db', query: 'select 1' }, metrics: [] })).toBe('Keeps every number from a sqlite source');
     expect(StepInputSchema.parse({ kind: 'measure' })).toEqual({ kind: 'measure', from: 'previous', metrics: [] });
     expect(StepInputSchema.safeParse({ kind: 'measure', metrics: [{ name: 'Bad Name' }] }).success).toBe(false);
     const was = { access: 'look' as const, steps: [{ ...base, kind: 'measure' as const, from: 'previous' as const, metrics: [] }] } as Pick<Sentinel, 'steps' | 'access'>;

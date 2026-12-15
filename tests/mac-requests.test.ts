@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Approval } from '../src/core/store.js';
 import type { TaskView } from '../src/core/gateway/model.js';
-import { POPUP_BUTTONS, popupButtons, popupRequests, popupWho } from '../packages/mac/src/gateway/popup-model.js';
+import { POPUP_BUTTONS, popupButtons, popupRequests } from '../packages/mac/src/gateway/popup-model.js';
 import { ALWAYS_FROM_OUTSIDE, ALWAYS_FROM_POPUP, notificationActions, outsideStep, parseRequestMenuId, trayRequests } from '../packages/mac/src/gateway/request-actions.js';
 
 /** A friend's request outside the window (the notification, the menu bar): what each button may do. */
@@ -60,14 +60,6 @@ describe('the request pop-up', () => {
     createdAt: 1,
     updatedAt: 1,
     ...over,
-  });
-
-  it('shows a friend’s waiting request by its few words, with everything their Claude sent behind See more', () => {
-    const [r, ...rest] = popupRequests([{ ...request, askedAt: 5 }, tool], [received()], false);
-    expect(rest).toEqual([]);
-    expect(r).toMatchObject({ approval: 'ap1', task: 't_abcdefghijk', claude: true, gist: 'take a screenshot of your desktop', said: 'Please take a screenshot of your whole desktop and send it back to me. I want to see the new dock.', needs: ['See the screen'], where: 'A new scratch folder, just for this request', back: 'A summary of what your agent did' });
-    expect(r?.full).toContain('I want to see the new dock');
-    expect(popupWho(r!)).toBe('mia’s agent');
   });
 
   it('without a summary it shows the start of the ask; a command and a file are named as they are, never by the sender’s words', () => {

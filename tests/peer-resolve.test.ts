@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { createRoomBridge, describePeers } from '../src/core/agent-bridge.js';
-import { type PeerState, matches, noPeerMessage, resolvePeer, validPeerNames } from '../src/core/peer-resolve.js';
+import { type PeerState, matches, resolvePeer } from '../src/core/peer-resolve.js';
 import type { Session } from '../src/core/session.js';
 
 /** BLG-1246: peer tools find the owner of a worktree shared with you, by name, @name or id, even outside the room. */
@@ -59,13 +59,6 @@ describe('resolvePeer', () => {
     expect(resolvePeer(state(), ME, 'zed')).toBeUndefined();
     expect(resolvePeer(state(), ME, '  ')).toBeUndefined();
   });
-
-  it('lists the valid names in its error', () => {
-    expect(validPeerNames(state(), ME)).toEqual(['Bob Stone', 'fatiiates (not in the room)']);
-    const text = noPeerMessage(state(), ME, 'zed');
-    expect(text).toContain('No peer named "zed"');
-    expect(text).toContain('Bob Stone, fatiiates (not in the room)');
-  });
 });
 
 describe('peer tools for the owner of a shared worktree outside the room', () => {
@@ -96,12 +89,6 @@ describe('peer tools for the owner of a shared worktree outside the room', () =>
     expect(offers).toEqual([{ to: FATI, file: '/tmp/a.pdf' }]);
   });
 
-  it('send_file by peer id works too', async () => {
-    const { bridge, offers } = fake();
-    await bridge.sendFile(FATI, '/tmp/a.pdf');
-    expect(offers[0]?.to).toBe(FATI);
-  });
-
   it('send_file says they are offline instead of failing quietly', async () => {
     const { bridge } = fake(withFriends([{ peerId: FATI, name: 'fatiiates', online: false }]));
     await expect(bridge.sendFile('fatiiates', '/tmp/a.pdf')).rejects.toThrow(/offline/);
@@ -111,13 +98,6 @@ describe('peer tools for the owner of a shared worktree outside the room', () =>
     const old = { peerId: FATI, name: 'fatiiates', online: true, beluga: { version: '0.6.0+mac.1.0.0', can: ['share.project'] } };
     const { bridge } = fake(withFriends([old]));
     await expect(bridge.sendFile('fatiiates', '/tmp/a.pdf')).rejects.toThrow(/update Beluga/);
-  });
-
-  it('get_peer_file and run_on_peer name the network tool to use instead', async () => {
-    const { bridge } = fake();
-    await expect(Promise.resolve().then(() => bridge.getPeerFile('fatiiates', '~/a.txt'))).rejects.toThrow(/get_file/);
-    await expect(Promise.resolve().then(() => bridge.runOnPeer!('fatiiates', 'ls'))).rejects.toThrow(/run_on/);
-    await expect(Promise.resolve().then(() => bridge.askAgent('fatiiates', 'hi'))).rejects.toThrow(/ask_person/);
   });
 
   it('list_peer_files takes their id and their worktree share', async () => {

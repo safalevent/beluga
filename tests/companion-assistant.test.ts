@@ -1,14 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { RefTable } from '../src/companion/files.js';
 import { macViewFor } from '../src/companion/open-on-mac.js';
-import { COMPANION_PROTO, ConvView, HomeView, SINCE, Topic, WorkView } from '../src/companion/protocol.js';
-import { PHONE } from '../src/companion/coverage.js';
-import { PhoneCalls } from '../src/companion/calls.js';
-import { type ViewContext, convTopic, homeView, planPageView, viewOf, workView } from '../src/companion/views.js';
+import { ConvView, HomeView, WorkView } from '../src/companion/protocol.js';
+import { type ViewContext, homeView, planPageView, viewOf, workView } from '../src/companion/views.js';
 import type { Plan } from '../src/core/plans/model.js';
 import { PlanView } from '../src/companion/protocol.js';
 import { type Action, Store, channelOf, initialState, shownChannel } from '../src/core/store.js';
-import { API } from '../src/ipc/api.js';
 import { ASSISTANT_CHANNEL } from '../src/shared/assistant.js';
 
 /**
@@ -39,12 +36,6 @@ const ctx = (): ViewContext => ({
 });
 
 describe('Your Mac on the phone', () => {
-  it('has its topic, gated on 1.5', () => {
-    expect(convTopic(ASSISTANT_CHANNEL)).toBe('conv:mac:assistant');
-    expect(Topic.safeParse('conv:mac:assistant').success).toBe(true);
-    expect(SINCE.assistant).toBe(5);
-    expect(COMPANION_PROTO.minor).toBeGreaterThanOrEqual(SINCE.assistant);
-  });
 
   it('its conversation: you can write in it, it works live, its scratch files are its outputs', () => {
     const s = state().getState();
@@ -76,9 +67,6 @@ describe('Your Mac on the phone', () => {
       ['conv:mac:assistant:b2', 'New chat'],
     ]);
     expect(home.assistant?.topic).toBe('conv:mac:assistant:b2');
-    expect(SINCE.macChats).toBeLessThanOrEqual(COMPANION_PROTO.minor);
-    expect([PHONE['assistant.newChat'], PHONE['assistant.deleteChat'], PHONE['assistant.openChat']]).toEqual(['phone', 'phone', 'mac']);
-    expect(Object.keys(PhoneCalls)).toEqual(expect.arrayContaining(['assistant.newChat', 'assistant.deleteChat']));
   });
 
   it('opens on the Mac as its sidebar row', () => {
@@ -119,17 +107,6 @@ describe('no main conversation in a project (BLG-70)', () => {
 
   it('Open on your Mac for a main checkout with no old conversation opens the project’s home', () => {
     expect(macViewFor(state().getState(), { topic: 'conv:ws:p1:main' })).toEqual({ kind: 'project', id: 'p1' });
-  });
-});
-
-describe('asking in a project from the phone (BLG-69)', () => {
-  it('a new worktree (with plan mode) and a plan are the Mac’s own calls, on the phone’s list', () => {
-    expect(PHONE['workspaces.startWorktree']).toBe('phone');
-    expect(PHONE['plans.create']).toBe('phone');
-    expect(Object.keys(PhoneCalls)).toEqual(expect.arrayContaining(['workspaces.startWorktree', 'plans.create', 'companion.ask']));
-    expect(API['workspaces.startWorktree'].args.safeParse(['p1', 'Fix the login bug', { plan: true, quiet: true }]).success).toBe(true);
-    expect(API['plans.create'].args.safeParse([{ projectId: 'p1', goal: 'Auth' }]).success).toBe(true);
-    expect(SINCE.askModes).toBe(5);
   });
 });
 
@@ -177,7 +154,5 @@ describe('Advanced Planning on the phone (BLG-69)', () => {
     store.dispatch({ type: 'plans_init', state: { enabled: true, style: '', plans: [plan] } });
     // Approve and Discard wait on its page (and Home) as a needs-you item.
     expect(view.needsYou.map((n) => n.actions.map((a) => a.method))).toEqual([['plans.approve', 'plans.verify', 'plans.discard']]);
-    expect(PHONE['plans.setAutonomy']).toBe('phone');
-    expect(Object.keys(PhoneCalls)).toContain('plans.setAutonomy');
   });
 });

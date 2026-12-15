@@ -108,10 +108,6 @@ describe('a task’s times', () => {
 describe('plan_get says when', () => {
   const text = (p: Plan = plan(), live: Live = working): string => describePlan(planView(p, board(issues()), live), NOW);
 
-  it('when it was read, and the plan’s own times', () => {
-    expect(text()).toContain('Read at 2026-11-19T12:00Z (times are UTC). Plan created 2026-11-18T06:00Z (30h ago) · approved 2026-11-19T06:00Z (6h ago) · updated 2026-11-19T11:50Z (10 min ago).');
-  });
-
   it('every task on the board, not only those at work: since when, and its last change', () => {
     const lines = text().split('\n');
     const line = (id: string): string => lines.find((l) => l.startsWith(`- [${id}]`))!;
@@ -122,13 +118,6 @@ describe('plan_get says when', () => {
     expect(line('guide')).toContain('since 2026-11-19T10:30Z (1h ago) · updated 2026-11-19T11:59Z (1 min ago)');
     expect(line('vm')).toContain('since 2026-11-19T06:00Z (6h ago)');
     expect(line('tag')).toContain('done · BLG-4 · since 2026-11-18T10:00Z (26h ago)');
-  });
-
-  it('each milestone: when its agent started, its check, when it passed', () => {
-    const checked = plan({ runs: { docs: { agent: { worktree: 'w1', at: NOW - 5 * HOUR, tasks: [] } }, ship: { check: { at: NOW - 25 * HOUR, by: { kind: 'claude' } as never, verdict: 'pass', notes: 'ok' }, passedAt: NOW - 24 * HOUR } } });
-    const t = text(checked, NOBODY_LIVE);
-    expect(t).toContain('Times: agent started 2026-11-19T07:00Z (5h ago)');
-    expect(t).toContain('Times: checked 2026-11-18T11:00Z (25h ago) (pass) · passed 2026-11-18T12:00Z (24h ago)');
   });
 
   it('a draft not approved yet has no task times (nothing is on the board)', () => {

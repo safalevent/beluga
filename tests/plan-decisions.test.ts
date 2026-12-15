@@ -11,7 +11,6 @@ import { QuestionBroker } from '../src/core/questions.js';
 import { Store, initialState } from '../src/core/store.js';
 import type { WorkspaceController } from '../src/core/workspace-controller.js';
 import type { Project, Workspace } from '../src/workspaces/types.js';
-import { taskInput } from '../src/agent/plan-tools.js';
 
 /** BLG-11: a plan task that's yours is a decision in the plan's conversation, never a worktree. */
 
@@ -146,10 +145,6 @@ describe('a plan task’s decision as Claude writes it', () => {
     expect(a!.decision!.question).toBe('Which?');
     expect(a!.decision!.options.map((o) => o.label)).toEqual(['x', 'a', 'b', 'c', 'd', 'e']);
     expect(b!.decision).toBeUndefined();
-  });
-
-  it('comes through the plan tools', () => {
-    expect(taskInput({ title: 'T', assignee: 'me', decision: { question: 'Q?', options: [{ label: 'One' }], multi: true } })).toMatchObject({ decision: { question: 'Q?', options: [{ label: 'One' }], multi: true } });
   });
 });
 

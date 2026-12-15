@@ -2,7 +2,7 @@ import { CHAT_LINK_PREFIX, chatLinkOf } from '@beluga/shared/chat-ref.js';
 import { openChatLink } from './chat-links.js';
 import { taskLinkOf } from '@beluga/shared/task-link.js';
 import { openTaskLink } from './task-links.js';
-import { sumCounts } from '@beluga/machines/attention.js';
+import { sumCounts, withoutAskedElsewhere } from '@beluga/machines/attention.js';
 import { onRemoteAttention, remoteAttention } from '../machines/remote-attention.js';
 import { untag } from '@beluga/machines/attention.js';
 import { machineClientOf } from '../machines/pane-clients.js';
@@ -270,7 +270,8 @@ export function useTrayStatus(client: SocketClient): void {
       seenLook = prefs.menuBar;
       seenThere = there;
       // Every computer's added (BLG-790): one Dock badge and one menu bar for all of them.
-      const here = menuBarCounts(st);
+      // Work another device of yours asked for counts there while it's around, not here (BLG-1341).
+      const here = menuBarCounts(withoutAskedElsewhere(st));
       const counts = { ...here, ...sumCounts(here, there.map((r) => r.counts)) };
       const look = prefs.menuBar;
       // The whale spouts: once as a Claude finishes, or on and off while one works.

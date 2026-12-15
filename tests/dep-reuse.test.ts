@@ -7,7 +7,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { canClone } from '../src/workspaces/clone-tree.js';
 import { type Copier, reuseDependencies, scrubCopiedDeps, undoReuse } from '../src/workspaces/dep-reuse.js';
 import { findMentions, mentions, replacePath, replacePaths } from '../src/workspaces/path-mentions.js';
-import { installedAsLocked, reuseBanner, setupAfterReuse } from '../src/workspaces/setup-clone.js';
+import { installedAsLocked, setupAfterReuse } from '../src/workspaces/setup-clone.js';
 
 /**
  * BLG-1065: a new worktree reuses what another checkout installed (node_modules, Python venvs)
@@ -243,11 +243,6 @@ describe('node_modules reused from a checkout with the same lockfile', () => {
     expect(await reuseDependencies(ws, [main], { ...opts, clones: async () => false })).toEqual({ reused: [], passed: [] });
   });
 
-  it('says what it reused, and from where, before setup runs', () => {
-    const banner = reuseBanner({ reused: [{ kind: 'node', at: '', folders: ['node_modules'], because: 'package-lock.json', manager: 'npm', from: '/m' }], passed: ['.venv not reused: x, so setup makes it'] }, (d) => (d === '/m' ? 'the main folder' : d));
-    expect(banner).toBe("echo 'Reused node_modules from the main folder (same package-lock.json): nothing to download' && echo '.venv not reused: x, so setup makes it'");
-    expect(reuseBanner({ reused: [], passed: [] }, String)).toBeUndefined();
-  });
 });
 
 const python = ((): string | undefined => {

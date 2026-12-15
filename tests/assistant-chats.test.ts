@@ -98,13 +98,6 @@ describe('Your Mac’s chats', () => {
     again.a.stop();
   });
 
-  it('a fresh Mac starts with one empty chat', () => {
-    const { a, store, dir } = make();
-    expect(store.getState().assistant.chats.map((c) => c.id)).toEqual(['main']);
-    expect(existsSync(path.join(dir, 'chats', 'main'))).toBe(true);
-    a.stop();
-  });
-
   it('creates chats as new tabs, each its own conversation and session, open at once', async () => {
     const { a, store, dir } = make();
     const second = a.newChat();
@@ -303,12 +296,6 @@ describe('the phone', () => {
     expect(viewOf(s, ctx(), `conv:mac:assistant:${b}`)).toMatchObject({ canSend: true, title: 'Your Mac · What is running?' });
     a.openChat('main');
     expect(homeView(store.getState(), ctx()).assistant?.topic).toBe('conv:mac:assistant');
-    a.stop();
-  });
-
-  it('one chat reads as plain Your Mac, as before', () => {
-    const { a, store } = make();
-    expect(homeView(store.getState(), ctx()).assistant).toMatchObject({ topic: 'conv:mac:assistant', title: 'Your Mac' });
     a.stop();
   });
 

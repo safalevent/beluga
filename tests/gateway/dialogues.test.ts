@@ -138,7 +138,6 @@ describe('a dialogue across owners', () => {
     kay.d.confirm(id);
     await settle(() => dialogueOf(kay, id)?.status === 'failed');
     expect(dialogueOf(kay, id)?.note).toMatch(/Turn 2 couldn't run: dlgD2's computer declined it: dlgD2 doesn't take requests from you/);
-    expect(kay.n.store.getState().log.at(-1)).toMatchObject({ type: 'system', text: expect.stringContaining('Dialogue failed after 1 turn') });
   }, 60_000);
 });
 

@@ -40,7 +40,11 @@ export const TEAM_API = {
   // A teammate knocking on your worktree: let them in as a viewer ('view') or an editor ('contribute'), or not now ('decline').
   'team.answerKnock': { args: z.tuple([knockId, z.enum(['view', 'contribute', 'decline'])]) },
   // A teammate asks for .env keys their Mac lacks (BLG-1071), names only: Send Once, Always for This Team, or Don't Send → { sent, waiting? }.
-  'team.envDecide': { args: z.tuple([envId, z.enum(['once', 'always', 'never'])]) },
+  // Optional: only these of the keys asked go (BLG-1363); none of them is Don't Send.
+  'team.envDecide': { args: z.tuple([envId, z.enum(['once', 'always', 'never']), envRefs.optional()]) },
+  // A teammate has keys this Mac lacks (BLG-1363): ask them for these (all when none given) → { asked }, or Not Now (not offered from them again).
+  'team.envOfferAsk': { args: z.tuple([envId, envRefs.optional()]) },
+  'team.envOfferSkip': { args: z.tuple([envId]) },
   // Take Always for This Team back for a project: teammates' asks for its env wait for you again.
   'team.envForget': { args: z.tuple([projectId]) },
   // Share these keys' values with the team (BLG-1071): they become the newest version, and every teammate hears of it (names only) → { shared }.

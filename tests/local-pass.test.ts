@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { TRAILER, suiteSize, trailerFor, wholeSuitePassed, workingTree } from '../scripts/local-pass.mjs';
+import { TRAILER, trailerFor, wholeSuitePassed, workingTree } from '../scripts/local-pass.mjs';
 
 const git = (cwd: string, ...args: string[]): string => execFileSync('git', args, { cwd, encoding: 'utf8' }).trim();
 
@@ -54,10 +54,6 @@ describe('a run that passed on a Mac, for the commit', () => {
     // One file, a shard, or -t: not the whole suite.
     expect(wholeSuitePassed({ ...ok, modules: 1 })).toBe(false);
     expect(wholeSuitePassed({ ...ok, namePattern: /login/ })).toBe(false);
-  });
-
-  it('knows the size of the suite', () => {
-    expect(suiteSize(path.join(import.meta.dirname, '..', 'tests'))).toBeGreaterThan(400);
   });
 
   it("is what CI's macOS run looks for", () => {

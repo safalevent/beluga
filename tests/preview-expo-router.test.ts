@@ -1,7 +1,7 @@
 import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { expoRouterModule, routeParamsOf, routePathOf } from '../src/preview/expo-router.js';
+import { routeParamsOf, routePathOf } from '../src/preview/expo-router.js';
 import { PreviewManager } from '../src/preview/manager.js';
 import { PreviewServer } from '../src/preview/server.js';
 
@@ -18,13 +18,6 @@ describe('expo-router for one screen', () => {
     expect(routePathOf('packages/companion/app/(tabs)/people.tsx')).toBe('/people');
     expect(routePathOf('app/chat/[id].tsx')).toBe('/chat/sample');
     expect(routePathOf('app/(tabs)/index.tsx')).toBe('/');
-  });
-
-  it('turns router moves into events, never a crash', () => {
-    const mod = expoRouterModule('app/chat/[id].tsx');
-    expect(mod).toContain(`note('router.push'`);
-    expect(mod).toContain('const params = Object.freeze({"id":"sample"});');
-    expect(mod).toContain('useFocusEffect');
   });
 });
 

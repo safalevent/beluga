@@ -1,6 +1,4 @@
 import { describe, expect, it } from 'vitest';
-import { buildSystemAppend } from '../src/agent/prompt.js';
-import { speaker, systemPrompt } from '../src/core/chat/claude-prompt.js';
 import { agentBadge, agentLabel, agentName, modelName } from '../src/shared/agent-label.js';
 import type { AgentRef } from '../src/protocol.js';
 
@@ -50,21 +48,5 @@ describe('agentBadge (BLG-436)', () => {
   it('adds nothing when there’s nothing to add (an older Mac’s message, or plain Claude)', () => {
     expect(agentBadge(undefined)).toBeUndefined();
     expect(agentBadge({ runtime: 'claude', label: 'Claude' })).toBeUndefined();
-  });
-});
-
-describe('prompts name the actual agent (BLG-435)', () => {
-  it('the system prompt says whose agent it is, Claude by default', () => {
-    expect(buildSystemAppend('kay')).toContain("You are kay's Claude, running inside Beluga");
-    expect(buildSystemAppend('kay', codex)).toContain("You are kay's Codex, running inside Beluga");
-    expect(buildSystemAppend('kay', codex)).not.toMatch(/their Claude|friend's Claude/);
-  });
-
-  it('a friend chat’s answerer and its transcript name the agent', () => {
-    const scene = { owner: 'mia', where: 'the group “launch”', people: ['mia', 'bob'], asker: 'bob', askedAll: true, agent: codex };
-    expect(systemPrompt(scene)).toContain("You are mia's Codex, answering in a Beluga chat");
-    expect(systemPrompt(scene)).not.toContain('Claude');
-    expect(speaker({ name: 'bob', mine: false, claude: { for: 'm1', agent: opus } }, 'mia')).toBe("bob's Claude");
-    expect(speaker({ name: 'bob', mine: true, claude: { for: 'm1', agent: codex } }, 'mia')).toBe("mia's Codex");
   });
 });

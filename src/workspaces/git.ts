@@ -359,9 +359,9 @@ async function landedIn(dir: string, head: string, into: string): Promise<boolea
   if (known !== undefined) return known;
   let landed = await git(dir, ['merge-base', '--is-ancestor', head, into], 15_000).then(() => true, () => false);
   if (!landed) {
-    const files = (await tryGit(dir, ['diff', '-z', '--name-only', '--no-renames', `${into}...${head}`]))?.split('\0').filter(Boolean) ?? [];
+    const files = (await tryGit(dir, ['--no-optional-locks', 'diff', '-z', '--name-only', '--no-renames', `${into}...${head}`]))?.split('\0').filter(Boolean) ?? [];
     const few = files.length > 0 && files.length <= 2000;
-    if (few) landed = await git(dir, ['--literal-pathspecs', 'diff', '--quiet', '--no-renames', into, head, '--', ...files], 15_000).then(() => true, () => false);
+    if (few) landed = await git(dir, ['--no-optional-locks', '--literal-pathspecs', 'diff', '--quiet', '--no-renames', into, head, '--', ...files], 15_000).then(() => true, () => false);
     // A git without merge-tree --write-tree (before 2.38), or a merge that conflicts: not landed, as before.
     if (!landed && files.length) landed = (await contentIn(dir, head, into)) === true;
     // Squashed or rebased, then main changed those lines again (BLG-1315): each file once read as the branch left it.
@@ -628,8 +628,8 @@ export async function review(dir: string, base: string): Promise<Review> {
   const mergeBase = (await tryGit(dir, ['merge-base', base, 'HEAD']))?.trim() || base;
   const log = (await tryGit(dir, ['log', '--format=%h%x09%s', `${mergeBase}..HEAD`])) ?? '';
   const commits = log.split('\n').filter(Boolean).map((l) => ({ hash: l.split('\t')[0] ?? '', subject: l.split('\t').slice(1).join('\t') }));
-  const numstat = (await tryGit(dir, ['diff', '--numstat', mergeBase])) ?? '';
-  const names = (await tryGit(dir, ['diff', '--name-status', mergeBase])) ?? '';
+  const numstat = (await tryGit(dir, ['--no-optional-locks', 'diff', '--numstat', mergeBase])) ?? '';
+  const names = (await tryGit(dir, ['--no-optional-locks', 'diff', '--name-status', mergeBase])) ?? '';
   const states = new Map(
     names.split('\n').filter(Boolean).map((l) => {
       const [code = 'M', ...rest] = l.split('\t');
@@ -653,19 +653,33 @@ export async function review(dir: string, base: string): Promise<Review> {
 /** Unified diff for one file against the merge base (new files shown in full). */
 export async function fileDiff(dir: string, base: string, path: string): Promise<string> {
   const mergeBase = (await tryGit(dir, ['merge-base', base, 'HEAD']))?.trim() || base;
-  const diff = await git(dir, ['--literal-pathspecs', 'diff', mergeBase, '--', path]);
+  const diff = await git(dir, ['--no-optional-locks', '--literal-pathspecs', 'diff', mergeBase, '--', path]);
   if (diff.trim()) return diff;
-  return (await tryGit(dir, ['--literal-pathspecs', 'diff', '--no-index', '--', '/dev/null', path])) ?? '';
+  return (await tryGit(dir, ['--no-optional-locks', '--literal-pathspecs', 'diff', '--no-index', '--', '/dev/null', path])) ?? '';
 }
 
-/** Run git, retrying briefly while another git process holds the index lock. */
-async function withLockRetry(cwd: string, args: readonly string[], tries = 6): Promise<string> {
+/**
+ * Git's words for "another process has the index": its lock file is there ("Unable to create
+ * '…/index.lock': File exists"), or the index couldn't be written or renamed into place ("could not
+ * write index", "Unable to write new index file"; on Windows an antivirus or an indexer holding
+ * .git/index open).
+ */
+export const INDEX_BUSY = /index\.lock|could not write (the )?index|unable to write (the )?(new )?index( file)?/i;
+
+export const isIndexBusy = (err: unknown): boolean => err instanceof GitError && INDEX_BUSY.test(err.message);
+
+/**
+ * Run git, retrying briefly while another git process holds the index (about 2 s over 6 tries).
+ * `beforeRetry`: put back what a failed try may have left before the next one.
+ */
+export async function withLockRetry(cwd: string, args: readonly string[], tries = 6, beforeRetry?: () => Promise<unknown>): Promise<string> {
   for (let i = 0; ; i++) {
     try {
       return await git(cwd, args);
     } catch (err) {
-      if (i >= tries - 1 || !(err instanceof GitError) || !/index\.lock/.test(err.message)) throw err;
+      if (i >= tries - 1 || !isIndexBusy(err)) throw err;
       await new Promise((r) => setTimeout(r, 120 * (i + 1)));
+      await beforeRetry?.();
     }
   }
 }
@@ -683,7 +697,7 @@ export async function commitAll(dir: string, message: string, opts: { readonly o
       await rm(list, { force: true });
     }
   }
-  const staged = (await tryGit(dir, ['diff', '--cached', '--name-only']))?.trim();
+  const staged = (await tryGit(dir, ['--no-optional-locks', 'diff', '--cached', '--name-only']))?.trim();
   if (!staged) return false;
   // A commit Beluga makes for you (moving work to another computer) on a computer with no git
   // identity yet, like a fresh server: authored as Beluga rather than failing. Yours otherwise.
@@ -738,7 +752,7 @@ export async function mergeInto(mainDir: string, branch: string, target?: string
 /** The merge, around the main folder's own uncommitted changes. */
 async function mergeAround(mainDir: string, branch: string, opts: MergeOpts): Promise<MergeResult> {
   // Untracked files alone don't need setting aside (git says so itself if the merge would overwrite one).
-  const dirty = (await git(mainDir, ['status', '--porcelain', '--untracked-files=no'])).split('\n').filter(Boolean);
+  const dirty = (await git(mainDir, ['--no-optional-locks', 'status', '--porcelain', '--untracked-files=no'])).split('\n').filter(Boolean);
   if (!dirty.length) return mergeClean(mainDir, branch, opts);
   const before = (await git(mainDir, ['rev-parse', 'HEAD'])).trim();
   const kept = await stashPush(mainDir, `merging ${branch}`);
@@ -787,18 +801,24 @@ async function reapply(mainDir: string, kept: Stashed): Promise<void> {
 }
 
 async function mergeClean(mainDir: string, branch: string, opts: MergeOpts): Promise<MergeResult> {
+  // Another git (Beluga's own, an agent's commit, an editor) may have the index this moment: each
+  // step waits and tries again (BLG-1323), putting back what a failed try left first.
+  const undo = (): Promise<void> => undoMerge(mainDir, opts.squash !== undefined);
   try {
-    if (opts.squash === undefined) await git(mainDir, ['merge', '--no-ff', ...(opts.task ? ['-m', `Merge branch '${branch}': ${opts.task}`] : ['--no-edit']), branch]);
+    if (opts.squash === undefined) await withLockRetry(mainDir, ['merge', '--no-ff', ...(opts.task ? ['-m', `Merge branch '${branch}': ${opts.task}`] : ['--no-edit']), branch], undefined, () => undo().catch(() => undefined));
     else {
-      await git(mainDir, ['merge', '--squash', branch]);
+      await withLockRetry(mainDir, ['merge', '--squash', branch], undefined, () => undo().catch(() => undefined));
       // Already all there: --squash stages nothing, and there's nothing to commit.
-      if ((await tryGit(mainDir, ['diff', '--cached', '--quiet'])) === undefined) await git(mainDir, ['commit', '-m', opts.squash]);
+      if ((await tryGit(mainDir, ['--no-optional-locks', 'diff', '--cached', '--quiet'])) === undefined) await withLockRetry(mainDir, ['commit', '-m', opts.squash]);
     }
     return { ok: true };
   } catch (err) {
     const conflicts = await conflictedFiles(mainDir);
-    // A squash leaves no MERGE_HEAD to abort: reset --merge puts back what it staged (the folder was clean).
-    await tryGit(mainDir, opts.squash === undefined ? ['merge', '--abort'] : ['reset', '--merge']);
+    try {
+      await undo();
+    } catch (undoErr) {
+      throw new GitError(undoFailed(mainDir, err, undoErr));
+    }
     // Not a conflict (missing branch, no git identity, a hook said no): show git's own reason.
     if (!conflicts.length) throw err;
     return { ok: false, reason: 'conflict', files: conflicts };
@@ -806,10 +826,31 @@ async function mergeClean(mainDir: string, branch: string, opts: MergeOpts): Pro
 }
 
 /**
+ * Put the main folder back as it was before a merge that stopped (it was clean): merge --abort for
+ * a merge, reset --merge for a squash (no MERGE_HEAD to abort). Throws when that fails, or when
+ * tracked files are still changed after it: the folder is left half-merged.
+ */
+async function undoMerge(dir: string, squash: boolean): Promise<void> {
+  const merging = !squash && (await tryGit(dir, ['rev-parse', '--verify', '--quiet', 'MERGE_HEAD'])) !== undefined;
+  await withLockRetry(dir, merging ? ['merge', '--abort'] : ['reset', '--merge']);
+  const left = (await git(dir, ['--no-optional-locks', 'status', '--porcelain', '--untracked-files=no'])).split('\n').filter(Boolean);
+  if (left.length) throw new GitError(`${left.length} file${left.length === 1 ? ' is' : 's are'} still changed: ${left.slice(0, 3).map((l) => l.slice(3)).join(', ')}${left.length > 3 ? '…' : ''}`);
+}
+
+/** The toast when the merge stopped and its undo did too: what happened, and how to clear it. */
+function undoFailed(dir: string, err: unknown, undoErr: unknown): string {
+  const first = (e: unknown): string => (e instanceof Error ? e.message : String(e)).split('\n')[0]!.trim();
+  return (
+    `${first(err)} Beluga couldn't undo the merge either (${first(undoErr)}), so the main folder ${dir} may still hold part of it. ` +
+    `Close other git tools there, then run "git reset --merge" in that folder (if git says index.lock exists and no git is running, delete .git/index.lock first).`
+  );
+}
+
+/**
  * The files a merge (or stash apply) left conflicted in `dir`, as paths: -z, so a name git would
  * quote (`"docs/\345\257\271.md"`, core.quotepath) comes as it is and can be read and added.
  */
-export const conflictedFiles = async (dir: string): Promise<string[]> => [...new Set(((await tryGit(dir, ['diff', '--name-only', '-z', '--diff-filter=U'])) ?? '').split('\0').filter(Boolean))];
+export const conflictedFiles = async (dir: string): Promise<string[]> => [...new Set(((await tryGit(dir, ['--no-optional-locks', 'diff', '--name-only', '-z', '--diff-filter=U'])) ?? '').split('\0').filter(Boolean))];
 
 export const isAncestor = async (cwd: string, a: string, b: string): Promise<boolean> => (await tryGit(cwd, ['merge-base', '--is-ancestor', a, b])) !== undefined;
 

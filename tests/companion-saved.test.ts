@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
 import { freeName, groups, split, topicsOf, totalBytes, type SavedFile } from '../packages/companion/lib/saved-list.js';
-import { progressOf } from '../packages/companion/lib/pieces.js';
 
 /** What the phone saved, and what goes when a conversation is archived on the Mac (BLG-122). */
 
@@ -32,11 +31,5 @@ describe('saved files', () => {
       ['conv:ws:w2', 20, ['b.png']],
     ]);
     expect(totalBytes(list)).toBe(60);
-  });
-
-  it('says how far a save got', () => {
-    expect(progressOf('Saving', 0, undefined)).toBe('Saving');
-    expect(progressOf('Saving', 512, 1024)).toBe('Saving · 50%');
-    expect(progressOf('Saving', 3 * 1024 * 1024, 12 * 1024 * 1024)).toBe('Saving · 3.0 of 12 MB');
   });
 });

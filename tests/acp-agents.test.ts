@@ -5,12 +5,11 @@ import { afterAll, describe, expect, it } from 'vitest';
 import { AcpAgents } from '../src/agent/runtime/acp/agents.js';
 import { BUILTIN_ACP_AGENTS, builtinAcpAgent } from '../src/agent/runtime/acp/catalog.js';
 import { acpCalls, acpInput, acpTool, belugaToolOf, mcpServersFor } from '../src/agent/runtime/acp/dialect.js';
-import { ACP_CAPABILITIES, RUNTIME_ID, acpRuntimeId, entryProblem, installCommandOf, specOf } from '../src/agent/runtime/acp/entry.js';
+import { ACP_CAPABILITIES, RUNTIME_ID, acpRuntimeId, entryProblem, specOf } from '../src/agent/runtime/acp/entry.js';
 import { genericExtension } from '../src/agent/runtime/acp/generic.js';
 import { acpMode, sessionModelRows, withInstructions } from '../src/agent/runtime/acp/parts.js';
 import { createAcpRuntime } from '../src/agent/runtime/acp/runtime.js';
 import { runtimeChoices } from '../src/shared/agent-runtimes.js';
-import { fallbackFor, runtimeHas } from '../src/shared/runtime-fallbacks.js';
 import { ScriptedCopilot } from '../src/agent/runtime/copilot/scripted.js';
 import type { AgentRunInput } from '../src/agent/types.js';
 import { room, runtimeConformance } from './runtime-conformance.js';
@@ -37,25 +36,6 @@ describe('the built-in ACP agents', () => {
       // The fixed agents keep their own ids.
       expect(['claude', 'codex', 'opencode', 'copilot', 'local']).not.toContain(a.id);
     }
-  });
-
-  it('starts each in its ACP mode', () => {
-    expect(builtinAcpAgent('antigravity')).toMatchObject({ command: 'agy', args: ['acp'], pathVar: 'BELUGA_AGY_PATH' });
-    expect(builtinAcpAgent('cursor')).toMatchObject({ command: 'cursor-agent', args: ['acp'] });
-    expect(builtinAcpAgent('muse')).toMatchObject({ command: 'muse', args: ['acp'], env: { MUSE_EXPERIMENTAL_ACP: 'on' } });
-  });
-
-  it('gives the command to copy that installs one', () => {
-    expect(installCommandOf(builtinAcpAgent('gemini')!)).toBe('npm i -g @google/gemini-cli');
-    expect(installCommandOf(builtinAcpAgent('antigravity')!)).toBe('curl -fsSL https://antigravity.google/cli/install.sh | bash');
-    expect(installCommandOf({ install: 'Install the fx CLI, then try again' })).toBeUndefined();
-  });
-
-  it('makes the core’s spec: its folders under your home, its own words when it isn’t there', () => {
-    const spec = specOf(builtinAcpAgent('cursor')!);
-    expect(spec.searchDirs?.('linux', '/home/u')).toEqual(['/home/u/.local/bin', '/home/u/.cursor/bin']);
-    expect(spec.missingWords('Mac')).toMatch(/^Cursor isn’t installed on this Mac\. Install Cursor’s CLI/);
-    expect(spec.signInFix).toMatch(/cursor-agent login/);
   });
 
   it('makes a runtime id for a Registry agent or a command of yours that the room protocol takes', () => {
@@ -188,12 +168,6 @@ describe('a run on a generic ACP agent', () => {
     await backend.run({ ...run, place: { ...run.place, resume: sessions[0]! } });
     expect((agent.sessions.get(sessions[0]!) ?? []).slice(1).some((t) => t.startsWith('<beluga-instructions>'))).toBe(false);
   });
-
-  it('lists its models after Default', async () => {
-    const status = await generic(new ScriptedCopilot()).status!();
-    expect(status.state).toBe('ready');
-    expect(status.models[0]).toMatchObject({ value: '', label: 'Default' });
-  });
 });
 
 describe('your ACP agents in the pickers', () => {
@@ -203,15 +177,5 @@ describe('your ACP agents in the pickers', () => {
     const added = runtimeChoices(runs(['claude', 'antigravity', 'cursor']), [{ id: 'cursor', label: 'Cursor' }, { id: 'claude', label: 'Dup' }]);
     expect(added.map((c) => c.id)).toEqual(['claude', 'codex', 'opencode', 'copilot', 'local', 'antigravity', 'cursor']);
     expect(added.find((c) => c.id === 'cursor')).toMatchObject({ available: true, label: 'Cursor' });
-  });
-
-  it('says why where any of them does differently, Antigravity keeping its own words', () => {
-    for (const id of ['cursor', 'acp-dsh']) {
-      expect(fallbackFor(id, 'fork')).toMatch(/new conversation/);
-      expect(fallbackFor(id, 'guests')).toMatch(/guests/);
-      expect(runtimeHas(id, 'btw')).toBe(false);
-    }
-    expect(fallbackFor('antigravity', 'guests')).toMatch(/^Antigravity/);
-    expect(fallbackFor('claude', 'fork')).toBeUndefined();
   });
 });

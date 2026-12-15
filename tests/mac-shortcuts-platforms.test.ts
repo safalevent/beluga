@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { MAC_SHORTCUTS_FOR_TESTS, OFF_MAC_KEYS, type Bindings, chordLabel, chordsOf, clashes, heldLabel, keysOn, menuAccel, primaryKey, refusal, setKeyPlatform, shortcutFor } from '../packages/mac/src/lib/shortcuts-model.js';
+import { MAC_SHORTCUTS_FOR_TESTS, OFF_MAC_KEYS, type Bindings, chordsOf, clashes, keysOn, menuAccel, primaryKey, setKeyPlatform, shortcutFor } from '../packages/mac/src/lib/shortcuts-model.js';
 
 const press = (key: string, code: string, mods: Partial<{ metaKey: boolean; ctrlKey: boolean; altKey: boolean; shiftKey: boolean }> = {}) => ({ key, code, metaKey: false, ctrlKey: false, altKey: false, shiftKey: false, ...mods });
 
@@ -23,17 +23,9 @@ describe('shortcuts on Linux and Windows (BLG-525)', () => {
     expect(shortcutFor(b, press('.', 'KeyE', { ctrlKey: true }), ['conv-stop'])).toBe('conv-stop');
   });
 
-  it('shows keys in words there, and glyphs on a Mac', () => {
-    expect(chordLabel('Shift+Cmd+F')).toBe('⇧⌘F');
-    setKeyPlatform('windows');
-    expect(chordLabel('Shift+Cmd+F')).toBe('Ctrl+Shift+F');
-    expect(chordLabel('Alt+Cmd+Up')).toBe('Ctrl+Alt+↑');
-    expect(chordLabel('Ctrl+Escape')).toBe('Win+Esc');
-    expect(heldLabel({ ctrlKey: true, altKey: true, shiftKey: false, metaKey: false })).toBe('Ctrl+Alt+');
+  it('gives Electron a menu accelerator with the Super key on Linux', () => {
     setKeyPlatform('linux');
-    expect(chordLabel('Ctrl+Cmd+S')).toBe('Ctrl+Super+S');
     expect(menuAccel('Ctrl+Cmd+S')).toBe('Super+CmdOrCtrl+S');
-    expect(refusal('ws-commit', 'K')).toBe('K would type: add Ctrl or Alt');
   });
 
   it('gives the defaults that use ⌃ keys of their own, with no clash between them', () => {

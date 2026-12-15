@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { phoneMay } from '../src/companion/coverage.js';
 import { convView } from '../src/companion/views.js';
-import { COMPANION_PROTO, ConvView, SINCE } from '../src/companion/protocol.js';
+import { ConvView } from '../src/companion/protocol.js';
 import { Store, initialState } from '../src/core/store.js';
 import type { Sentinel } from '../src/core/sentinel/model.js';
 import { scheduleSpent, schedulesSummary } from '../packages/companion/lib/schedules.js';
@@ -38,11 +38,6 @@ function storeWith(experiments: string[] = []) {
 const view = (store: Store, channel = 'ws:w1') => convView(store.getState(), { macName: 'Mac' } as never, `conv:${channel}` as never);
 
 describe('a chat’s schedules on the phone', () => {
-  it('is an additive minor', () => {
-    expect(SINCE.chatSchedules).toBeLessThanOrEqual(COMPANION_PROTO.minor);
-    expect(COMPANION_PROTO.major).toBe(1);
-  });
-
   it('lists only the sentinels that wake this chat, with their sentence and next time', () => {
     const v = view(storeWith());
     expect(v.schedules).toEqual([{ id: 's1', name: 'Morning status', sentence: 'Every day at 9:00', nextAt: NEXT, paused: false, running: false }]);

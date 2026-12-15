@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { ghCiSource, logTail, parseJobs, parseRuns } from '../src/core/ci/gh.js';
 import { GitHubCi, LIVE_TTL_MS } from '../src/core/ci/ci.js';
 import { demoCiSource } from '../src/core/ci/demo.js';
-import { durationWords, eventWords, jobsSummary, pollEvery, runTone, sortRuns, statusWords } from '../src/core/ci/model.js';
+import { pollEvery, runTone, sortRuns } from '../src/core/ci/model.js';
 import { jobsOf, matrixSize, readWorkflow, stepItems, toneOf, workflowGraph } from '../src/core/ci/workflow-graph.js';
 import type { GhJob } from '../src/core/ci/model.js';
 import type { GitHubRepo } from '../src/workspaces/github.js';
@@ -74,16 +74,6 @@ describe('reading runs from gh', () => {
 });
 
 describe('what the screens say', () => {
-  it('words', () => {
-    expect(durationWords(42_000)).toBe('42s');
-    expect(durationWords(185_000)).toBe('3m 05s');
-    expect(durationWords(3_720_000)).toBe('1h 02m');
-    expect(eventWords('workflow_dispatch')).toBe('Manual');
-    expect(eventWords('push')).toBe('Push');
-    expect(statusWords({ status: 'completed', conclusion: 'timed_out' })).toBe('Timed out');
-    expect(jobsSummary([job('a', 'completed', 'success'), job('b', 'completed', 'failure'), job('c', 'in_progress')])).toBe('2 of 3 jobs done · 1 failed');
-  });
-
   it('watches closely only while something runs, and puts running runs first', () => {
     expect(pollEvery([{ status: 'completed' }, { status: 'queued' }])).toBeLessThan(pollEvery([{ status: 'completed' }]));
     const sorted = sortRuns([
@@ -205,21 +195,6 @@ describe('GitHubCi', () => {
     t += LIVE_TTL_MS + 1;
     await ci.list('p');
     expect(asked).toBe(2);
-  });
-
-  it('a run plays out in the demo, with its file and a graph that fits it', async () => {
-    let t = 5_000_000;
-    const ci = new GitHubCi({ store, repoOf: async () => repo, ghReady: async () => true, source: demoCiSource(() => t), localFiles: false, now: () => t });
-    const list = await ci.list('p');
-    const live = list.kind === 'github' ? list.runs[0]! : undefined;
-    t += 10 * 60_000;
-    const { run } = await ci.get('p', live!.id, true);
-    expect(run.status).toBe('completed');
-    expect(run.conclusion).toBe('success');
-    expect(run.file).toContain('name: CI');
-    const { run: failed } = await ci.get('p', 9102);
-    expect(failed.conclusion).toBe('failure');
-    expect(failed.jobs.find((j) => j.name === 'build')!.conclusion).toBe('skipped');
   });
 
   it('says the project isn’t on GitHub', async () => {

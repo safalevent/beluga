@@ -2,6 +2,7 @@ import { type ReactNode, memo, useRef } from 'react';
 import type { StepRecord, StepSummary, ToolFamily } from '@beluga/shared/steps.js';
 import { toolFamily } from '@beluga/shared/steps.js';
 import { formatDuration } from '@beluga/shared/text.js';
+import { type CommandEta, commandEta } from '@beluga/shared/command-eta.js';
 import { Icon, type IconName } from '../../components/Icon.js';
 import { InlineCode } from '../../components/views/Inline.js';
 import { Avatar, Dot, cx } from '../../components/ui.js';
@@ -43,6 +44,10 @@ const durationOf = (step: StepSummary, now: number, live: boolean): string | und
   if (step.status === 'running' && live) return formatDuration(Math.max(step.durationMs ?? 0, now - step.startedAt));
   return undefined;
 };
+
+/** A running command Beluga has timed before (BLG-1378): how full its row is, and the words beside its clock. */
+const etaOf = (step: StepSummary, now: number, running: boolean): CommandEta | undefined =>
+  running && step.estimate ? commandEta(step.estimate, Math.max(step.durationMs ?? 0, now - step.startedAt)) : undefined;
 
 /** Words with a light passing over them (the thing happening now), moved by the live clock (lib/live-motion.ts), not a CSS animation. */
 export function Shimmer({ children }: { children: ReactNode }) {
@@ -131,25 +136,28 @@ export const StepRow = memo(function StepRow({ step: given, open, onToggle, load
   const running = step.status === 'running' && live;
   const { record, loading, gone } = useStepDetail(() => load(step.id), open && canOpen, `${step.status}:${step.durationMs ?? ''}:${step.endedAt ?? ''}`);
   const time = thinking ? undefined : durationOf(step, now, live);
+  const eta = thinking ? undefined : etaOf(step, now, running);
   const shown = words ?? wordsFor(step, current);
   const picture = imageReadOf(step, shown);
   const head = (
     <>
+      {eta ? <span className={cx(s.etaFill, eta.over && s.etaOver)} style={{ width: `${(eta.fraction * 100).toFixed(2)}%` }} aria-hidden /> : null}
       <span className={cx(s.chev, open && s.chevOpen, !canOpen && s.chevNone)}>
         <Icon name="chevronRight" size={9} />
       </span>
       <span className={cx(s.icon, thinking && s.iconThink, step.person && s.iconPerson)}>{step.person ? <Avatar name={step.person} id={personId} size={15} /> : <Icon name={iconOf(step)} size={12} />}</span>
-      <span className={cx(s.title, thinking && s.titleThink)} title={step.label ?? step.title}>
+      <span className={cx(s.title, thinking && s.titleThink)} title={eta ? `${step.label ?? step.title}\n${eta.why}` : (step.label ?? step.title)}>
         {picture ? <ImageReadWords picture={picture} current={current} /> : <WithChatChip words={shown} current={current} />}
       </span>
       <span className={s.end}>
+        {eta ? <span className={cx(s.etaWords, eta.over && s.etaWordsOver)}>{eta.words}</span> : null}
         {time ? <span className={s.time}>{time}</span> : null}
         {thinking || current ? null : running ? <Dot tone="claude" live /> : step.status === 'error' ? <Icon name="x" size={11} className={s.bad} /> : step.status === 'done' ? <Icon name="check" size={11} className={s.good} /> : null}
       </span>
     </>
   );
   return (
-    <div className={cx(s.row, open && s.rowOpen, step.status === 'error' && s.rowError, current && s.rowCurrent)} data-step={step.id} data-current={current || undefined} data-step-kind={thinking ? 'thinking' : toolFamily(step.tool)}>
+    <div className={cx(s.row, eta && s.rowEta, open && s.rowOpen, step.status === 'error' && s.rowError, current && s.rowCurrent)} data-step={step.id} data-current={current || undefined} data-step-kind={thinking ? 'thinking' : toolFamily(step.tool)} data-eta={eta ? (eta.over ? 'over' : 'on-time') : undefined}>
       {canOpen ? (
         <button type="button" className={s.head} aria-expanded={open} onClick={() => onToggle(step.id)} title={open ? 'Hide details' : 'Show what ran and what came back'}>
           {head}

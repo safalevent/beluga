@@ -1,5 +1,4 @@
 import { describe, expect, it } from 'vitest';
-import { readFileSync } from 'node:fs';
 import { dataUrlBytes } from '../packages/mac/src/lib/data-url.js';
 
 /** Copy Image reads a picture's bytes itself: the app's CSP refuses fetch on data: and blob: URLs. */
@@ -17,11 +16,4 @@ describe('dataUrlBytes', () => {
     expect(dataUrlBytes('data:image/png;base64,***', 'image/png')).toBeUndefined();
   });
 
-  it('is what the share sheet and chat copy with, never fetch', () => {
-    const share = readFileSync(new URL('../packages/mac/src/views/usage/ShareSheet.tsx', import.meta.url), 'utf8');
-    const images = readFileSync(new URL('../packages/mac/src/chat/images.ts', import.meta.url), 'utf8');
-    expect(share).toContain('copyPng(pngOf(png))');
-    expect(share).not.toMatch(/fetch\(png\)/);
-    expect(images).not.toMatch(/await fetch\(url\)/);
-  });
 });

@@ -2,8 +2,16 @@ import { experimentOn } from '../shared/experiments.js';
 import type { Session } from '../core/session.js';
 import os from 'node:os';
 import { placeNewWork } from '../machines/placement.js';
+import { chosenAgent } from '../core/settings.js';
 import { machinesOf, needMachines } from '../machines/registry.js';
 import { needAlwaysOn } from '../machines/always-on.js';
+import { keepRunningDeps, keepRunningStatus, setKeepRunning } from '../machines/keep-running.js';
+import { serviceEnv } from '../cli/service.js';
+import { copyViewOf, hardwareMarkHere, keepHere } from '../machines/copy-check.js';
+import { makeItMine, startFresh } from '../machines/copy-choice.js';
+import { platformHere } from '../machines/machines.js';
+import { computerName } from '../core/computer-name.js';
+import { belugaHome } from '../core/home.js';
 import { readyingOf } from '../machines/ready.js';
 import { runOnHere } from '../machines/run-on.js';
 import { envHere, needEnvSend, receiveEnv } from '../machines/env-send.js';
@@ -59,8 +67,14 @@ export const MACHINE_HANDLERS = {
   'machines.leftBehind': (s, ipc) => needMachines(s).leftBehind(ipc),
   'machines.look': (s, id, look) => needMachines(s).look(id, look),
   // Run New Work On as this device reads it: here on a computer, or when it names this device or one it doesn't know (BLG-836).
-  'machines.placement': (s) => placeNewWork(runOnHere(s.store.getState().prefs.runOn, needMachines(s).runOnDevice()), needMachines(s).list(), { name: needMachines(s).hereName(), loadPerCore: hereLoad() }),
+  // Judged for your own agent (BLG-1325): a computer with only Codex signed in is ready when Codex is yours.
+  'machines.placement': (s) => placeNewWork(runOnHere(s.store.getState().prefs.runOn, needMachines(s).runOnDevice()), needMachines(s).list(), { name: needMachines(s).hereName(), loadPerCore: hereLoad() }, { runtime: chosenAgent(s.store.getState().prefs).runtime }),
   'machines.list': (s) => needMachines(s).list(),
+  'machines.reach': async (s, id) => {
+    const machines = needMachines(s);
+    await machines.reach(id);
+    return machines.list().find((m) => m.id === id) ?? null;
+  },
   'machines.devices': (s) => needMachines(s).devicesInSet(),
   'machines.forget': (s, id) => needMachines(s).forget(id),
   'machines.ready.start': (s, origin, name, plastic) => readyingOf(s, () => machinesOf(s)?.hereName() ?? os.hostname()).start(origin, name, plastic),
@@ -86,4 +100,12 @@ export const MACHINE_HANDLERS = {
   'machines.settingsSync.clear': (s) => needMachines(s).clearSettingsConflicts(),
   'machines.alwaysOn': (s, target) => needAlwaysOn(s).make(target),
   'machines.alwaysOn.status': (s) => needAlwaysOn(s).view(),
+  'machines.outbox': (s, id, channel) => needMachines(s).outbox.list(id, channel),
+  'machines.outbox.cancel': (s, id) => needMachines(s).outbox.cancel(id),
+  'machines.copy': (s) => copyViewOf(s),
+  'machines.copy.keepHere': (s) => keepHere(s, belugaHome()),
+  'machines.copy.makeMine': (s) => makeItMine(s, belugaHome(), { name: computerName(), platform: platformHere(), mark: hardwareMarkHere() }),
+  'machines.copy.startFresh': (s) => startFresh(s, belugaHome(), { name: computerName(), platform: platformHere(), mark: hardwareMarkHere() }),
+  'machines.keepRunning': (s) => keepRunningStatus(keepRunningDeps(s, belugaHome(), serviceEnv)),
+  'machines.keepRunning.set': (s, choice) => setKeepRunning(keepRunningDeps(s, belugaHome(), serviceEnv), choice),
 } satisfies MachineHandlers;

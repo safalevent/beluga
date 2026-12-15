@@ -3,7 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { pretendSystem } from '../../src/core/gateway/demo-system.js';
-import { captureScreen, describeDevice, deviceInfo, listWindows, parseOsRelease, parseWindowsFacts } from '../../src/core/gateway/device.js';
+import { captureScreen, deviceInfo, listWindows, parseOsRelease, parseWindowsFacts } from '../../src/core/gateway/device.js';
 
 const dirs: string[] = [];
 const tmp = (): string => {
@@ -34,7 +34,6 @@ describe('a friend’s screenshot and device info on Linux', () => {
     const info = await deviceInfo(pretendSystem({ platform: 'linux' }));
     expect(info).toMatchObject({ os: 'Ubuntu 24.04.1 LTS', model: 'ThinkPad X1 Carbon Gen 12', battery: { percent: 71, charging: true, power: 'AC Power' }, where: 'linux' });
     expect(info.apps).toEqual(['code', 'firefox', 'gnome.Nautilus']);
-    expect(describeDevice(info)).toContain('3 apps in the app launcher');
     expect(parseOsRelease('ID=arch\nPRETTY_NAME=Arch Linux\n')).toBe('Arch Linux');
   });
 });
@@ -54,7 +53,6 @@ describe('a friend’s screenshot and device info on Windows', () => {
     const info = await deviceInfo(pretendSystem({ platform: 'win32' }));
     expect(info).toMatchObject({ os: 'Microsoft Windows 11 Pro (build 26100)', model: 'Dell Inc. XPS 13 9340', disk: { totalGB: 512, freeGB: 200 }, battery: { percent: 64, charging: false, power: 'Battery Power', remaining: '4:10' }, where: 'windows' });
     expect(info.apps).toEqual(['Beluga', 'Visual Studio Code']);
-    expect(describeDevice(info)).toContain('2 apps in the Start menu');
   });
 
   it('leaves out what a board says when it has no name, and copes with nothing', () => {

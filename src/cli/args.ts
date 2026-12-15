@@ -24,7 +24,12 @@ export const COMMANDS = {
   logs: { usage: ['beluga logs [-f] [-n <lines>]'], summary: "show Beluga's log (-f: keep showing new lines)", options: { follow: { type: 'boolean', short: 'f' }, lines: { type: 'string', short: 'n' } } },
   project: { usage: ['beluga project add <folder or git URL> [--into <folder>]', 'beluga project list', 'beluga project remove <name>'], summary: 'add a project (a git URL is cloned first), list them, or remove one', options: { into: { type: 'string' } } },
   pair: { usage: ['beluga pair', 'beluga pair --computer [--json]'], summary: 'pair a phone: scan the QR code or type the code, then confirm (--computer: let your Beluga app add this computer)', options: { computer: { type: 'boolean' }, json: { type: 'boolean' } } },
-  computers: { usage: ['beluga computers', 'beluga computers add <link or code>', 'beluga computers forget <name>'], summary: 'your devices: who may drive this computer, the computers you drive; add one, or forget one everywhere', options: {} },
+  computers: { usage: ['beluga computers', 'beluga computers add <link or code>', 'beluga computers forget <name>', 'beluga computers make-mine', 'beluga computers start-fresh'], summary: 'your devices: who may drive this computer, the computers you drive; add one, or forget one everywhere. A copied Beluga: make it one of your devices, or start fresh', options: {} },
+  account: {
+    usage: ['beluga account [list]', 'beluga account save <file> [--passphrase]', 'beluga account sign-in <name>', 'beluga account sign-in --file <file>', 'beluga account sign-out', 'beluga account switch <name>'],
+    summary: 'your account on this computer: save it to a file (--passphrase: asked for, never typed on the line), sign in with one kept here or a file, sign out, switch',
+    options: { passphrase: { type: 'boolean' }, file: { type: 'string' } },
+  },
   phones: { usage: ['beluga phones', 'beluga phones remove <name>'], summary: 'list the paired phones, or remove one', options: {} },
   service: { usage: ['beluga service [install | remove]'], summary: 'keep Beluga running, from boot (systemd on Linux, launchd on macOS)', options: {} },
   web: {

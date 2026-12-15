@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useSyncExternalStore } from 'react';
 import type { PrConversation, PrThread } from '@beluga/core/work-store.js';
 import { useApi, useApp, useScopedKey } from '../lib/beluga.js';
+import { oneAtATime } from '../lib/one-at-a-time.js';
 import { everyWhileShown } from '../lib/window-active.js';
 import { openFocus } from '../lib/panel.js';
 
@@ -71,7 +72,8 @@ export function usePrConversation(wsId: string, opts: { readonly live?: boolean 
   }, [wsId, at, key, fetch]);
   useEffect(() => {
     if (!key || !live) return;
-    return everyWhileShown(() => void load(fetch, wsId, key, at), 120_000);
+    // One look at a time (BLG-1322): a slow answer is waited for, not asked again behind it.
+    return everyWhileShown(oneAtATime(() => load(fetch, wsId, key, at)), 120_000);
   }, [wsId, at, key, live, fetch]);
   const entry = entries.get(at);
   const refresh = useCallback(() => {

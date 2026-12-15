@@ -7,7 +7,6 @@ import { CodexEvents, toolCallOf, unwrapShell, usageEvent } from '../src/agent/r
 import { createCodexBackend, codexEffort, codexModel, toCodexModelChoices } from '../src/agent/runtime/codex/runner.js';
 import type { AgentRunInput, FollowUp, Steer } from '../src/agent/types.js';
 import type { StepRecord } from '../src/shared/steps.js';
-import { failureText } from '../src/shared/run-failure.js';
 import { FakeCodex } from './fake-codex.js';
 import { room } from './runtime-conformance.js';
 
@@ -232,11 +231,6 @@ describe('a Codex run', () => {
     await backend(codex).run(input('edit the hosts file', { canUseTool, scope: 'full' }));
     expect(canUseTool).toHaveBeenCalledWith('Edit', { file_path: path.resolve('/etc/hosts') });
     expect(codex.approvals).toEqual([{ decision: 'accept' }]);
-  });
-
-  it("fails as Codex's failure, saying to sign in when that's why", async () => {
-    const err = await backend(new FakeCodex()).run(input('fail')).catch((e: Error) => e);
-    expect(failureText((err as Error).message)).toBe("OpenAI's API failed: Your access token could not be refreshed. Sign in to Codex again (`codex login`), then resend.");
   });
 
   it('lists its models for the picker', async () => {

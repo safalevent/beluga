@@ -63,6 +63,16 @@ describe('whose row stands for a thread', () => {
     expect(holders({ ...s, prefs: { ...s.prefs, agentThreads: false } })).toEqual({ hand: 'top' });
     expect(holders(state([ws('top', { archived: true }), hand]))).toEqual({});
   });
+
+  it('a worktree a plan’s checker made by hand is held by that checker, and the checker’s threads keep their rows (BLG-1377)', () => {
+    const plan = { id: 'p1', home: 'ws:home', status: 'running', runs: { m1: { checker: 'chk' } }, activity: [], createdAt: 0 } as never;
+    const list = [ws('home'), ws('chk'), ws('hand', { ...inApp, external: true, inChat: 'chk' }), ws('kid', { ...inApp, thread: thread('chk') })];
+    const s = state(list);
+    const withPlan = { ...s, plans: { ...s.plans, plans: [plan] } };
+    expect(holders(withPlan)).toEqual({ hand: 'chk' });
+    // No plan: the chat holds both, as before.
+    expect(holders(s)).toEqual({ hand: 'chk', kid: 'chk' });
+  });
 });
 
 describe('what goes with a chat', () => {

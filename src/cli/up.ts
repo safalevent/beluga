@@ -1,5 +1,6 @@
 import { spawn } from 'node:child_process';
 import { closeSync, realpathSync } from 'node:fs';
+import { belugaEnv } from '../core/beluga-env.js';
 import { daemonLogPath, openDaemonLog, releaseLock, runningDaemon, takeLock } from '../daemon/files.js';
 import type { DaemonInfo } from '../ipc/protocol.js';
 import { type Exit, type Io, ago } from './io.js';
@@ -47,10 +48,16 @@ async function waitForDaemon(died: Promise<string>, waitMs: number): Promise<Dae
 }
 
 /** `beluga up`: start Beluga kept alive in the background, or here with --foreground. */
-export async function up(flags: { foreground?: boolean }, io: Io, deps: UpDeps): Promise<Exit> {
+export async function up(flags: { foreground?: boolean }, io: Io, deps: UpDeps, serviceStart = belugaEnv('SERVICE') === '1'): Promise<Exit> {
   const running = runningDaemon();
   if (running) {
     const since = ago(Date.now() - running.startedAt);
+    // Started by the login service while the Mac app's own daemon runs (BLG-1329): nothing to do, and
+    // a clean exit, so launchd and systemd don't start it again and again. The app hands over when it quits.
+    if (flags.foreground && serviceStart) {
+      io.err(`Beluga is already running (pid ${running.pid}); the service leaves it be.\n`);
+      return 0;
+    }
     if (flags.foreground) {
       io.err(`Beluga is already running in the background (pid ${running.pid}). Stop it with \`beluga stop\`, then run \`beluga up --foreground\` again.\n`);
       return 1;

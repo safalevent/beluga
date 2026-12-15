@@ -17,15 +17,24 @@ function loadKatex(): Promise<Katex> {
 
 const cache = new Map<string, string>();
 
+/** KaTeX's HTML, or '' when the TeX doesn't parse (it was never math: it stays words, not red). */
+function render(k: Katex, tex: string, display: boolean): string {
+  try {
+    return k.renderToString(tex, { displayMode: display, throwOnError: true, trust: false, strict: 'ignore', output: 'htmlAndMathml' });
+  } catch {
+    return '';
+  }
+}
+
 export function MathTex({ tex, display }: { tex: string; display: boolean }) {
   const key = `${display ? 'D' : 'I'}${tex}`;
   const [html, setHtml] = useState(() => cache.get(key));
   useEffect(() => {
     const hit = cache.get(key);
-    if (hit) return setHtml(hit);
+    if (hit !== undefined) return setHtml(hit);
     let alive = true;
     void loadKatex().then((k) => {
-      const out = k.renderToString(tex, { displayMode: display, throwOnError: false, trust: false, strict: 'ignore', output: 'htmlAndMathml' });
+      const out = render(k, tex, display);
       if (cache.size > 500) cache.clear();
       cache.set(key, out);
       if (alive) setHtml(out);
@@ -35,6 +44,7 @@ export function MathTex({ tex, display }: { tex: string; display: boolean }) {
     };
   }, [key]);
   const Tag = display ? 'div' : 'span';
+  if (html === '') return <>{display ? `$$${tex}$$` : `$${tex}$`}</>;
   if (!html) return <Tag className={display ? m.mathBlock : m.mathInline}>{tex}</Tag>;
   // KaTeX's own markup (generated from the TeX, never the document's HTML).
   return <Tag className={display ? m.mathBlock : m.mathInline} data-math={display ? 'display' : 'inline'} dangerouslySetInnerHTML={{ __html: html }} />;

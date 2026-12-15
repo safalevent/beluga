@@ -138,14 +138,6 @@ describe('beluga connect (BLG-657)', () => {
     expect(await done).toBe(130);
   }, 30_000);
 
-  it.skipIf(WINDOWS)('says how to install Beluga when the server has none', async () => {
-    const ssh = fakeSsh(dir, { webPort, install: false });
-    const io = capture();
-    expect(await connect({ host: 'box', open: true }, io, { ssh: ssh.bin, openUrl: () => undefined, signal: new AbortController().signal })).toBe(1);
-    expect(io.errors()).toContain("Beluga isn't installed on box.");
-    expect(io.errors()).toContain('install.sh | sh');
-  });
-
   it.skipIf(WINDOWS)('gives up, saying why, when the tunnel never opens', async () => {
     const ssh = fakeSsh(dir, { webPort, refuseTunnel: true });
     const io = capture();

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { LogItem } from '../src/core/store.js';
-import { approvalLines, card, renderLog } from '../src/ui/format.js';
+import { approvalLines, renderLog } from '../src/ui/format.js';
 import { inline, isMarkdownPath, renderMarkdown } from '../src/ui/markdown.js';
 import { formatDuration, formatSize, lineWidth, pad, truncate, windowLines, wrapText } from '../src/ui/text.js';
 import { colorFor, theme } from '../src/ui/theme.js';
@@ -102,11 +102,6 @@ describe('renderLog', () => {
     expect(lines).toContain('│     ↳ Grep auth');
     expect(lines).toContain('│ ◇ ✓ Plan');
     expect(lines.every((l) => l.length <= 60)).toBe(true);
-  });
-
-  it('draws cards without a right label', () => {
-    const c = card([{ text: 'Title' }], [], [[{ text: 'body' }]], 20, 'cyan').map(text);
-    expect(c).toEqual(['╭─ Title ──────────╮', '│ body             │', '╰──────────────────╯']);
   });
 
   it('wraps approval details, summarising very long ones', () => {

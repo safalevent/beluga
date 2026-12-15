@@ -374,6 +374,21 @@ button.crumb:hover {
   flex: none;
   color: var(--ok);
 }
+/* A friend's copy lacks it yet (BLG-1375): quiet, the warn tone, no badge. */
+.behindTag {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  color: var(--warn);
+}
+.latestMark {
+  flex: none;
+  color: var(--ok);
+}
+.behindMark {
+  flex: none;
+  color: var(--warn);
+}
 .date,
 .size {
   color: var(--text-3);

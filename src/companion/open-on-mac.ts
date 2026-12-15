@@ -99,6 +99,13 @@ export function needView(state: DomainState, need: string): View | undefined {
   if (shared) return { kind: 'team_plan', owner: shared[1]!, id: shared[2]! };
   const run = /^sentinel:(.+)$/.exec(need);
   if (run) return state.sentinel.runs.some((r) => r.id === run[1]) ? { kind: 'sentinel_run', runId: run[1]! } : { kind: 'sentinel' };
+  // A teammate's ask for env, an offer to ask one, a share (BLG-1363): the project's page, where its Environment answers it.
+  const env = /^team-env(-offer|-share)?:(.+)$/.exec(need);
+  if (env) {
+    const id = env[2];
+    const projectId = (env[1] === '-offer' ? state.team.envOffers : env[1] === '-share' ? state.team.envShares : state.team.envAsks)?.find((x) => x.id === id)?.projectId;
+    return projectId ? { kind: 'project', id: projectId } : undefined;
+  }
   const plan = /^plan:([^:]+):/.exec(need);
   if (plan) return state.plans.plans.some((p) => p.id === plan[1]) ? { kind: 'plan', id: plan[1]! } : undefined;
   return undefined;

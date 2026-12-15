@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { MilestoneView } from '../src/core/plans/progress.js';
-import { lockWords, milestoneJoin, milestoneLink, settingUp, startingMilestones } from '../packages/mac/src/plans/plans-model.js';
+import { milestoneJoin, milestoneLink, startingMilestones } from '../packages/mac/src/plans/plans-model.js';
 
 /** A milestone that waits on several: their lines meet in one join, and each says how its merge stands (BLG-482). */
 
@@ -27,13 +27,6 @@ describe('the join', () => {
     expect(j.tip).toBe('Unlocks when all 3 have passed and merged into plan/x · waiting on “B”, “C”');
     expect(milestoneJoin([ms('A', 'passed'), ms('B', 'passed')], 'plan/x')).toMatchObject({ passed: 2, total: 2, state: 'done', tip: 'All 2 passed and merged into plan/x: it starts from plan/x' });
   });
-
-  it('the lock says what it waits on, then the branch it starts from', () => {
-    expect(lockWords(['A', 'B'], 2, 'plan/x')).toBe('Unlocks when “A” and “B” pass and are merged into plan/x');
-    expect(lockWords(['A'], 1, undefined)).toBe('Unlocks when “A” passes');
-    expect(lockWords([], 2, 'plan/x')).toBe('Unlocked: starts from plan/x, with all 2 before it merged in');
-    expect(lockWords([], 1, undefined)).toBe('Unlocked');
-  });
 });
 
 describe('right after approving', () => {
@@ -50,11 +43,5 @@ describe('right after approving', () => {
     expect(startingMilestones(view([open('API', [task('ready', { forYou: true })])]))).toEqual([]);
     expect(startingMilestones(view([open('API', [task('ready')], { autonomy: 'step' })]))).toEqual([]);
     expect(startingMilestones(view([a], { paused: true }))).toEqual([]);
-  });
-
-  it('says what it sets up: the branch first when there is none yet', () => {
-    const ms = [open('API', []), open('UI', []), open('Docs', [])] as unknown as Parameters<typeof settingUp>[1];
-    expect(settingUp({ plan: {} } as Parameters<typeof settingUp>[0], ms.slice(0, 1))).toBe('Setting up: making the plan’s branch, then starting an agent for “API”');
-    expect(settingUp({ plan: { branch: 'plan/x' } } as Parameters<typeof settingUp>[0], ms)).toBe('Setting up: starting an agent for “API”, “UI” and “Docs”');
   });
 });

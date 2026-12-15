@@ -65,8 +65,4 @@ describe('intents shown on a screen', () => {
     const s1 = reduceScreen(s0, intentToScreen({ type: 'close_tab', id: 'w' }, s0)!, domain);
     expect(s1.view.kind).toBe('room');
   });
-
-  it('quitting is for the client, not the screen state', () => {
-    expect(intentToScreen({ type: 'quit' }, initialScreen)).toBeUndefined();
-  });
 });

@@ -533,3 +533,38 @@ describe("a task's proof image (Beluga keeps a copy in ~/.beluga/proof)", () => 
     expect(decideTool('Read', { file_path: out }, own)).toBe('deny');
   });
 });
+
+/** A friend's screenshot in a chat (~/.beluga/chat-files/<sha>/<name>): your own Claude can look at it. */
+describe('a file sent in a chat (Beluga keeps it in ~/.beluga/chat-files)', () => {
+  const sha = 'a'.repeat(64);
+  const dir = path.join(belugaHome(), 'chat-files', sha);
+  mkdirSync(path.join(dir, 'deeper'), { recursive: true });
+  for (const f of ['image.png', 'build.log', '.part', 'id_rsa', path.join('deeper', 'x.png')]) writeFileSync(path.join(dir, f), 'x');
+  mkdirSync(path.join(belugaHome(), 'chat-files', 'not-a-sha'), { recursive: true });
+  writeFileSync(path.join(belugaHome(), 'chat-files', 'not-a-sha', 'image.png'), 'x');
+  const own = { cwd: '/work/proj', roots: ['/work/proj'], autoEdit: false, scope: 'full' as const, dotenv: true, yourRun: true };
+  const friend = { cwd: '/work/proj', roots: ['/work/proj'], autoEdit: false, scope: 'full' as const };
+
+  it('your own run reads a picture or a log someone sent', () => {
+    expect(decideTool('Read', { file_path: path.join(dir, 'image.png') }, own)).toBe('allow');
+    expect(decideTool('Read', { file_path: path.join(dir, 'build.log') }, own)).toBe('allow');
+  });
+
+  it("only one file right in a checksum's folder, only for your run, never a key's name", () => {
+    expect(decideTool('Read', { file_path: path.join(dir, 'image.png') }, friend)).toBe('deny');
+    expect(decideTool('Read', { file_path: path.join(dir, '.part') }, own)).toBe('deny');
+    expect(decideTool('Read', { file_path: path.join(dir, 'id_rsa') }, own)).toBe('deny');
+    expect(decideTool('Read', { file_path: path.join(dir, 'deeper', 'x.png') }, own)).toBe('deny');
+    expect(decideTool('Read', { file_path: path.join(belugaHome(), 'chat-files', 'not-a-sha', 'image.png') }, own)).toBe('deny');
+    expect(decideTool('LS', { path: dir }, own)).toBe('deny');
+    expect(decideTool('Write', { file_path: path.join(dir, 'image.png') }, own)).toBe('deny');
+  });
+
+  it.skipIf(process.platform === 'win32')('a link named like an image is judged where it really points', () => {
+    const out = path.join(dir, 'linked.png');
+    rmSync(out, { force: true });
+    writeFileSync(path.join(belugaHome(), 'daemon.json'), '{}');
+    symlinkSync(path.join(belugaHome(), 'daemon.json'), out);
+    expect(decideTool('Read', { file_path: out }, own)).toBe('deny');
+  });
+});

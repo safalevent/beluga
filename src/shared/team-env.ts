@@ -47,6 +47,38 @@ export interface TeamEnvAsk {
 /** Send Once, Always for This Team (asks for this project send without asking), or Don't Send. */
 export type TeamEnvChoice = 'once' | 'always' | 'never';
 
+/**
+ * A teammate has keys this Mac lacks (BLG-1363): nothing is asked until you say Ask, with the
+ * keys you pick. Names only.
+ */
+export interface TeamEnvOffer {
+  readonly id: string;
+  readonly peerId: string;
+  readonly name: string;
+  readonly projectId: string;
+  readonly projectName: string;
+  readonly wants: readonly TeamEnvWant[];
+  readonly at: number;
+}
+
+/** "ata has 3 keys your api env lacks". */
+export function teamOfferWords(offer: Pick<TeamEnvOffer, 'name' | 'projectName' | 'wants'>): string {
+  const n = wantedKeys(offer.wants);
+  return `${offer.name} has ${n === 1 ? '1 key' : `${n} keys`} your ${offer.projectName} env lacks`;
+}
+
+/** Only the picked keys of some wants (none picked: none left). */
+export function pickWants(wants: readonly TeamEnvWant[], picked: readonly TeamEnvKeyRef[]): TeamEnvWant[] {
+  const on = new Set(picked.map((r) => `${r.path}\0${r.key}`));
+  return wants.map((w) => ({ path: w.path, keys: w.keys.filter((k) => on.has(`${w.path}\0${k}`)) })).filter((w) => w.keys.length);
+}
+
+/** The keys of some wants that aren't in others. */
+export function wantsLeft(wants: readonly TeamEnvWant[], taken: readonly TeamEnvWant[]): TeamEnvWant[] {
+  const gone = new Set(taken.flatMap((w) => w.keys.map((k) => `${w.path}\0${k}`)));
+  return wants.map((w) => ({ path: w.path, keys: w.keys.filter((k) => !gone.has(`${w.path}\0${k}`)) })).filter((w) => w.keys.length);
+}
+
 /** What this Mac asked a teammate for and waits on (the receiving side's line). */
 export interface TeamEnvAsked {
   readonly peerId: string;

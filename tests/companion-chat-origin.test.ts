@@ -3,8 +3,7 @@ import { phoneMay } from '../src/companion/coverage.js';
 import { waitingNeeds } from '../src/companion/needs-you.js';
 import { convTurns, convView } from '../src/companion/views.js';
 import { queueIn } from '../src/ui/compose.js';
-import { chatMentionsAsTitles } from '../src/shared/chat-ref.js';
-import { COMPANION_PROTO, ConvView, NeedsYou, SINCE, TurnView, viewSchema } from '../src/companion/protocol.js';
+import { ConvView, NeedsYou, TurnView, viewSchema } from '../src/companion/protocol.js';
 import { Store, initialState } from '../src/core/store.js';
 import type { ChatOrigin } from '../src/protocol.js';
 
@@ -21,10 +20,6 @@ function storeWith() {
 }
 
 describe('a message from another chat on the phone', () => {
-  it('is an additive minor', () => {
-    expect(SINCE.chatOrigin).toBeLessThanOrEqual(COMPANION_PROTO.minor);
-    expect(COMPANION_PROTO.major).toBe(1);
-  });
 
   it('the log keeps the origin and the words on the card', () => {
     const item = storeWith().getState().log.find((l) => l.type === 'agent' && l.requestId === 'm1');
@@ -84,7 +79,6 @@ describe('a queued message from another chat', () => {
       { id: 'from-chat', text: 'Please check', origin: { ref: ORIGIN.ref, title: 'Fix the login', agent: 'Codex' } },
       { id: 'mine', text: 'My words' },
     ]);
-    expect(SINCE.queuedOrigin).toBeLessThanOrEqual(COMPANION_PROTO.minor);
   });
 
   it('an older phone reads a row without the field', () => {
@@ -128,16 +122,3 @@ function storeWithQueue() {
   store.dispatch({ type: 'agent_event', owner: ME, requestId: 'mine', requester: ME, event: 'queued', text: 'My words', ts: 3, channel: 'ws:tgt' });
   return store;
 }
-
-describe('chat chips on the phone', () => {
-  const ctx = { macName: 'Mac', refs: { output: () => undefined } } as never;
-  const conv = (): ConvView => {
-    const base = initialState('room', 'auto');
-    const store = new Store({ ...base, selfId: ME });
-    return viewSchema('conv:ws:tgt' as never).parse(convView(store.getState(), ctx, 'conv:ws:tgt' as never)) as ConvView;
-  };
-
-  it('the conversation says the Mac has chat links', () => {
-    expect(conv().chatLinks).toBe(true);
-  });
-});

@@ -37,6 +37,7 @@ import { HeavyWorkSettings } from './HeavyWorkSettings.js';
 import { AgentThreadsSettings, ThreadLimitsSettings } from './AgentThreadsSettings.js';
 import { ChatLimitSettings } from './ChatLimitSettings.js';
 import { AutopilotWaitSettings } from './AutopilotWaitSettings.js';
+import { PlanDefaultsSettings } from './PlanDefaultsSettings.js';
 import { ArchiveSettledRow } from './ArchiveSettledRow.js';
 import { McpSettings } from './McpSettings.js';
 import { ExternalAgentsSettings } from './ExternalAgentsSettings.js';
@@ -62,6 +63,7 @@ import { NetworkSettings } from '../network/NetworkSettings.js';
 import { befriend, openFriendCard } from '../network/use-net.js';
 import { PhoneSettings } from '../phone/Phone.js';
 import { MachinesSettings } from './MachinesSettings.js';
+import { AccountSettings } from './AccountSettings.js';
 import { AccessSettings } from '../gateway/AccessSettings.js';
 import { UpdateAboutRow, UpdateSettingsGroup } from './UpdateSettings.js';
 import { TelemetrySettingsGroup } from './TelemetrySettings.js';
@@ -376,6 +378,17 @@ function Appearance() {
                 ]}
               />
             </Row>
+            <Row label="Chat rows" detail="One line each, or two lines with what happened last.">
+              <Select
+                label="Chat rows"
+                value={prefs.categoryRows}
+                onChange={(v) => setPrefs({ categoryRows: v })}
+                options={[
+                  { value: 'one', label: 'One line' },
+                  { value: 'two', label: 'Two lines' },
+                ]}
+              />
+            </Row>
             <Row label="Settle when a pull request merges" detail="The chat moves to Settled when its pull request merges.">
               <Switch label="Settle when a pull request merges" on={daemonPrefs.settleOnMerge} onChange={(v) => void api.session.setPrefs({ settleOnMerge: v })} />
             </Row>
@@ -513,6 +526,7 @@ function AgentPane() {
           <Switch label="Self approval" on={p.selfApproval === 'ask'} onChange={(v) => void api.session.setPrefs({ selfApproval: v ? 'ask' : 'never' })} />
         </Row>
       </Group>
+      <PlanDefaultsSettings />
       <AutopilotWaitSettings />
       <AgentsGroup mine={runtime} />
       <SubscriptionsSettings />
@@ -894,6 +908,7 @@ function About() {
 
 const BODY: Record<SettingsPane, () => ReactNode> = {
   general: General,
+  account: AccountSettings,
   appearance: Appearance,
   claude: AgentPane,
   traces: TracesSettings,

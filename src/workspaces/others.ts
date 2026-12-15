@@ -299,7 +299,7 @@ export async function sweepSetAside(parents: Iterable<string>): Promise<void> {
 async function cleanEnough(dir: string): Promise<boolean> {
   const admin = await adminDir(dir);
   if (!admin || existsSync(path.join(admin, 'locked')) || existsSync(path.join(dir, '.gitmodules'))) return false;
-  const status = await tryGit(dir, ['status', '--porcelain', '--ignore-submodules=none']);
+  const status = await tryGit(dir, ['--no-optional-locks', 'status', '--porcelain', '--ignore-submodules=none']);
   return status !== undefined && !status.trim();
 }
 

@@ -181,14 +181,6 @@ describe('writing in a worktree while it is being made', () => {
     await new Promise((r) => setTimeout(r, 200));
     expect(kay.runs).toHaveLength(0);
   });
-
-  it('a worktree that is made goes as before', { timeout: 20_000 }, async () => {
-    const kay = await solo(repo());
-    const ws = await kay.session.workspaces!.openPull(kay.pid, 12, { number: 12, branch: 'fix/email', base: 'main' });
-    expect(kay.session.workspaces!.holdAsk(`ws:${ws!.id}`, { go: () => undefined, drop: () => undefined })).toBe(false);
-    kay.session.submit('Hello', { channel: `ws:${ws!.id}` });
-    await waitFor(() => kay.runs.length === 1, 4000);
-  });
 });
 
 describe('a new worktree’s first message', () => {

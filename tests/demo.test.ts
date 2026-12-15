@@ -1,5 +1,3 @@
-import { existsSync, readFileSync } from 'node:fs';
-import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createMockBackend } from '../src/agent/mock.js';
 import type { RoomBridge } from '../src/agent/types.js';
@@ -12,35 +10,9 @@ import { startHub, type Hub } from '../src/net/hub.js';
 import { PeerClient } from '../src/net/peer-client.js';
 import { waitFor } from './helpers.js';
 
-const reports: string[] = [];
-const bridge = { writeReport: async (title: string) => void reports.push(title) } as unknown as RoomBridge;
-const run = (prompt: string) => {
-  const events: string[] = [];
-  const result = createMockBackend(bridge, 0).run({
-    prompt,
-    requesterName: 'kay',
-    viaAgent: false,
-    context: [],
-    scope: 'folder',
-    signal: new AbortController().signal,
-    onEvent: (_k, t) => events.push(t),
-    onFileTouched: () => undefined,
-    canUseTool: async () => true,
-  });
-  return { result, events };
-};
+const bridge = { writeReport: async () => undefined } as unknown as RoomBridge;
 
 describe('mock Claude', () => {
-  it('answers by topic with visible steps', async () => {
-    const auth = run('what is the auth plan?');
-    expect(await auth.result).toContain('Plan');
-    expect(auth.events).toContain('Read NOTES.md');
-    expect(await run('write a summary report').result).toContain('Project overview');
-    expect(reports).toEqual(['Project overview']);
-    expect(await run('run the tests').result).toContain('24 tests');
-    expect(await run('hello?').result).toContain('TypeScript API');
-  });
-
   it('stops when aborted', async () => {
     const controller = new AbortController();
     const p = createMockBackend(bridge, 1).run({
@@ -65,12 +37,6 @@ describe('demo', () => {
   afterEach(async () => {
     for (const s of sessions.splice(0)) await s.stop();
     await hub?.close();
-  });
-
-  it('creates sample folders', () => {
-    const { mine, bob } = createDemoFolders();
-    expect(existsSync(path.join(mine, 'README.md'))).toBe(true);
-    expect(readFileSync(path.join(bob, 'NOTES.md'), 'utf8')).toContain('TODO: add auth');
   });
 
   it('adds a pretend friend who chats back and lends their Claude', async () => {

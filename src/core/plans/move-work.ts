@@ -86,7 +86,7 @@ export class PlanMover {
     const blocked = moveBlocked(plan);
     const running = moveRunning(this.deps.view(plan), this.deps.busy);
     const dirty: string[] = [];
-    for (const { dir, name } of this.worktrees(plan)) if ((await tryGit(dir, ['status', '--porcelain']))?.trim()) dirty.push(name);
+    for (const { dir, name } of this.worktrees(plan)) if ((await tryGit(dir, ['--no-optional-locks', 'status', '--porcelain']))?.trim()) dirty.push(name);
     const projects = await Promise.all(this.places(plan).map(async (id) => ({ id, ...(await this.project(id)) })));
     const { id: _id, ...first } = projects[0] ?? { id: NO_PROJECT, name: 'Chats' };
     return { ...(blocked ? { blocked } : {}), running, dirty, paused: plan.paused, project: first, projects };

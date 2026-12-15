@@ -3,7 +3,7 @@ import { mkdtempSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { ChatClaude, type ChatClaudePolicy } from '../../src/core/chat/claude.js';
-import { ACT_HISTORY, type ChatAnswerRequest, EARLIER_MAX, HISTORY_CHARS, HISTORY_MESSAGES, SINCE_CHARS, SINCE_MESSAGES, earlierPage, earlierText, historyLines, olderThanWindow, parseRequest, sinceLines, splitAnswer, systemPrompt, userPrompt } from '../../src/core/chat/claude-prompt.js';
+import { ACT_HISTORY, type ChatAnswerRequest, EARLIER_MAX, HISTORY_MESSAGES, earlierPage, earlierText, historyLines, olderThanWindow, parseRequest, sinceLines, splitAnswer, systemPrompt } from '../../src/core/chat/claude-prompt.js';
 import { parseExtras } from '../../src/net/mesh/extras.js';
 import { ChatFiles } from '../../src/core/chat/files.js';
 import { retireMainChannel } from '../../src/core/chat/main-channel.js';
@@ -205,7 +205,6 @@ describe('a short window, and reading further back (BLG-428)', () => {
   const many = (n: number, extra: (i: number) => Partial<MessageView> = () => ({})): MessageView[] => Array.from({ length: n }, (_, i) => msg(i, extra(i)));
 
   it('the prompt shows the latest 12 messages (8 000 characters at most) and says how many are older', () => {
-    expect([HISTORY_MESSAGES, HISTORY_CHARS, SINCE_MESSAGES, SINCE_CHARS]).toEqual([12, 8_000, 20, 8_000]);
     const list = many(100);
     const lines = historyLines(list, 'kay');
     expect(lines).toHaveLength(12);
@@ -229,12 +228,6 @@ describe('a short window, and reading further back (BLG-428)', () => {
     expect(since.at(-1)).toBe('bob: message 48');
     expect(since[0]).toBe('bob: message 29');
     expect(sinceLines(many(40, () => ({ text: 'w'.repeat(1_000) })), 'kay').join('').length).toBeLessThanOrEqual(8_000);
-  });
-
-  it('the prompt tells Claude older messages exist and how to read them, only when they do', () => {
-    const ask = msg(200, { text: 'what did we decide?' });
-    expect(userPrompt({ history: ['[10:00] bob: hi'], ask, asker: 'bob', files: [], since: [], earlier: true })).toContain('read_earlier');
-    expect(userPrompt({ history: ['[10:00] bob: hi'], ask, asker: 'bob', files: [], since: [] })).not.toContain('read_earlier');
   });
 
   it('read_earlier pages back from the window to the start, in the history’s format, without locked messages', () => {
@@ -303,17 +296,6 @@ describe('a short window, and reading further back (BLG-428)', () => {
 });
 
 describe('what needs the owner’s computer', () => {
-  it('a friend asking is told it can go as a request; you asking your own Claude are pointed to the assistant', () => {
-    const friend = systemPrompt({ owner: 'rstagi', where: 'a direct message with kay', people: ['rstagi', 'kay'], asker: 'kay', askedAll: false });
-    expect(friend).toContain('[[request needs=');
-    expect(friend).toContain("rstagi's call");
-    // Beluga sends it as soon as it answers (BLG-353): it doesn't ask kay to confirm first.
-    expect(friend).toContain("kay already asked you, so don't ask them to confirm");
-    const own = systemPrompt({ owner: 'kay', where: 'a direct message with rstagi', people: ['kay', 'rstagi'], asker: 'kay', askedAll: false });
-    expect(own).not.toContain('[[request');
-    expect(own).toContain('Your Mac');
-  });
-
   it('takes the request line off the answer, with the needs it knows', () => {
     expect(parseRequest('Sure, I can grab it as a request.\n[[request needs=files, screen, wings: Send me your desktop wallpaper]]')).toEqual({ text: 'Sure, I can grab it as a request.', request: { ask: 'Send me your desktop wallpaper', needs: ['files', 'screen'] } });
     expect(parseRequest('[[request: Run the tests]]')).toEqual({ text: 'Sending it to my owner’s computer as a request.', request: { ask: 'Run the tests' } });

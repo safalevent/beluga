@@ -1,5 +1,4 @@
 import { describe, expect, it, vi } from 'vitest';
-import { CODEX_CAPABILITIES } from '../src/agent/runtime/codex/index.js';
 import { CODEX_USAGE_AGENT } from '../src/agent/runtime/codex/rate-limits.js';
 import { createCodexBackend } from '../src/agent/runtime/codex/runner.js';
 import { routedBackend } from '../src/agent/runtime/router.js';
@@ -15,9 +14,6 @@ function recording(): { bridge: RoomBridge; reports: Array<[unknown, unknown]> }
 }
 
 describe("Codex's plan windows, live (BLG-474)", () => {
-  it('says it has usage', () => {
-    expect(CODEX_CAPABILITIES.hasUsage).toBe(true);
-  });
 
   it('a run reports where the windows stand, then each account/rateLimits/updated, all under Codex', async () => {
     const { bridge, reports } = recording();

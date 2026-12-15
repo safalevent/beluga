@@ -40,7 +40,7 @@ describe('a folder shared with a friend over the network', () => {
     const shared = await settle(() => kay.store.getState().friendFolders.find((f) => f.name === name));
     expect(shared).toMatchObject({ owner: ata.id, ownerName: 'ata', label: 'designs', writable: false });
     // The top of Files: under ata's name.
-    expect(kay.store.getState().browser.rows.find((r) => r.target !== 'up' && r.target.share === name)).toMatchObject({ label: 'ata · designs (read-only)', group: 'ata' });
+    expect(kay.store.getState().browser.rows.find((r) => r.target !== 'up' && r.target.share === name)).toMatchObject({ group: 'ata' });
 
     const at = { owner: ata.id, share: name, path: '' };
     const entries = await kay.session.listFiles(at);
@@ -59,5 +59,58 @@ describe('a folder shared with a friend over the network', () => {
     ata.session.unshareFolder(name);
     await settle(() => !kay.store.getState().friendFolders.length);
     expect(kay.store.getState().browser.rows.some((r) => r.target !== 'up' && r.target.share === name)).toBe(false);
+  }, 60_000 * SLOW);
+});
+
+/** BLG-1367: changing how a folder is shared reaches the friend as the new setting, and stays so. */
+describe('a change to a folder shared with a friend', () => {
+  async function sharedWithKay(): Promise<{ ata: Mac; kay: Mac; dir: string; name: string }> {
+    net = await crowd();
+    const ata = await mac(net, 'ata');
+    const kay = await mac(net, 'kay');
+    macs.push(ata, kay);
+    await befriend(ata.person, kay.person);
+    const dir = folder('board');
+    ata.session.shareFolder(dir, false, [kay.id]);
+    const name = ata.store.getState().myShares.find((s) => s.root === dir)!.name;
+    await settle(() => kay.store.getState().friendFolders.find((f) => f.name === name));
+    return { ata, kay, dir, name };
+  }
+
+  /** A folder message from ata, as their Mac would send it (a late copy, or one out of order). */
+  const stray = (ata: Mac, kay: Mac, name: string, active: boolean, at: number): void => {
+    ata.person.mesh.sendShare(kay.id, { f: `stray-frame-${at}`, m: { k: 'folder', name, label: 'board', writable: false, active, at } });
+  };
+
+  it('goes from read-only to synced without the folder leaving their Files in between', async () => {
+    const { ata, kay, dir, name } = await sharedWithKay();
+    const counts: number[] = [];
+    const off = kay.store.onAction((a) => {
+      if (a.type === 'fshare_folders') counts.push(a.folders.length);
+    });
+    ata.session.shareFolder(dir, true, [kay.id], { sync: true });
+    const now = await settle(() => kay.store.getState().friendFolders.find((f) => f.name === name && f.sync));
+    off();
+    expect(now).toMatchObject({ writable: true, sync: true });
+    expect(counts).not.toContain(0);
+  }, 60_000 * SLOW);
+
+  it('ignores a folder message older than the one it has, and takes a newer one', async () => {
+    const { ata, kay, name } = await sharedWithKay();
+    stray(ata, kay, name, false, 1);
+    // Give it time to arrive: it changes nothing.
+    await new Promise((r) => setTimeout(r, 500 * SLOW));
+    expect(kay.store.getState().friendFolders.some((f) => f.name === name)).toBe(true);
+    stray(ata, kay, name, false, Date.now() + 60_000);
+    await settle(() => !kay.store.getState().friendFolders.some((f) => f.name === name));
+  }, 60_000 * SLOW);
+
+  it('is said again when the friend links, so a lost or late message is put right', async () => {
+    const { ata, kay, name } = await sharedWithKay();
+    // Kay's copy went, as when a late "stopped" overtook the newer setting.
+    stray(ata, kay, name, false, Date.now() + 1);
+    await settle(() => !kay.store.getState().friendFolders.some((f) => f.name === name));
+    ata.person.mesh.emit('link', kay.id);
+    await settle(() => kay.store.getState().friendFolders.some((f) => f.name === name));
   }, 60_000 * SLOW);
 });

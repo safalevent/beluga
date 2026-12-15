@@ -42,10 +42,8 @@ export function routeWork(input: RouteInput): Route {
   if (runsOn === 'here') return { where: 'here' };
   const placed = placeNewWork(runsOn, machines, { name: hereName }, { runtime, ...(project?.origin ? { origin: project.origin } : {}) });
   if (placed.where === 'here') return { where: 'here', why: placed.why };
+  // Placement already judged the computer for this runtime (a named one, and Best Available alike).
   const machine = machines.find((m) => m.id === placed.id)!;
-  // A computer picked by name: it must still have this runtime signed in (Best Available already weighed it).
-  const r = machine.info?.runtimes.find((x) => x.id === runtime);
-  if (runsOn !== 'best' && r?.state !== 'ready') return { where: 'here', why: `${machine.name} can’t run it now (${runtime} isn’t signed in there), so it runs on ${hereName}.` };
   const name = project ? projectThere(machine, project) : undefined;
   return { where: 'computer', machine, ...(name ? { project: name } : {}), ...(runsOn === 'best' ? { why: placed.why } : {}) };
 }

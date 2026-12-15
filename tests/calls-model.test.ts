@@ -3,13 +3,11 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { NO_INK, applyInk, hasInk, sketchBox, strokeAlpha, tidyInk } from '../packages/mac/src/call/ink.js';
-import { JOINED, LEFT, RING, RINGBACK, RINGBACK_EVERY_S, RING_EVERY_S } from '../packages/mac/src/call/ringtone.js';
 import { MissedCalls } from '../src/core/calls/missed.js';
-import { render } from '../packages/mac/src/lib/sounds/synth.js';
 import { needsYou } from '../src/companion/needs-you.js';
 import { NeedsYou } from '../src/companion/protocol.js';
 import { Store, initialState } from '../src/core/store.js';
-import { callLength, keeps, missedCallText, parseStage, shareChildren, shareTree, shareTreeBy, sharerOf } from '../src/shared/calls.js';
+import { callLength, keeps, parseStage, shareChildren, shareTree, shareTreeBy, sharerOf } from '../src/shared/calls.js';
 
 describe('the share tree (BLG-706)', () => {
   it('the sharer feeds three viewers; each viewer passes it on to at most two', () => {
@@ -151,59 +149,6 @@ describe('calls of 5–10 people (BLG-717)', () => {
   });
 });
 
-describe('the ringtone (BLG-706)', () => {
-  it('is continuous (no gap, the next turn picks up where this one ends) yet rings in clear beats; nothing clips', () => {
-    const rate = 22_050;
-    const turn = render(RING, 0.8, rate);
-    const step = Math.round(RING_EVERY_S * rate);
-    // Two turns laid end to end, as the player schedules them; measured over the second, seam included.
-    const two = new Float32Array(step + turn.length);
-    for (const at of [0, step]) turn.forEach((v, i) => (two[at + i]! += v));
-    const win = Math.round(rate / 20);
-    const levels: number[] = [];
-    for (let at = step; at + win < step * 2; at += win) {
-      let sum = 0;
-      for (let i = at; i < at + win; i++) sum += two[i]! ** 2;
-      levels.push(Math.sqrt(sum / win));
-    }
-    const loud = Math.max(...levels);
-    expect(Math.min(...levels)).toBeGreaterThan(loud * 0.2);
-    // Eight rings a turn (two on each of the four chords) stand out over the held chords.
-    const beats = levels.map((v) => (v > loud * 0.7 ? '#' : '.')).join('').match(/#+/g) ?? [];
-    expect(beats.length).toBeGreaterThanOrEqual(8);
-    expect(two.every((v) => Math.abs(v) < 1)).toBe(true);
-  });
-
-  it('the caller hears ring-ring, then quiet: four times a turn, never a held tone', () => {
-    const rate = 22_050;
-    const turn = render(RINGBACK, 0.7, rate);
-    const step = Math.round(RINGBACK_EVERY_S * rate);
-    const win = Math.round(rate / 40);
-    const levels: number[] = [];
-    for (let at = 0; at + win < step; at += win) {
-      let sum = 0;
-      for (let i = at; i < at + win; i++) sum += (turn[i] ?? 0) ** 2;
-      levels.push(Math.sqrt(sum / win));
-    }
-    const loud = Math.max(...levels);
-    // Loud stretches (each ring of a pair) and quiet ones between the pairs.
-    const shape = levels.map((v) => (v > loud * 0.35 ? '#' : v < loud * 0.08 ? '_' : '.')).join('');
-    const quiets = shape.match(/_{8,}/g) ?? [];
-    expect(quiets.length).toBeGreaterThanOrEqual(3);
-    expect(shape.match(/#+/g)?.length).toBeGreaterThanOrEqual(8);
-    expect(turn.every((v) => Math.abs(v) < 1)).toBe(true);
-  });
-
-  it('joining rises and leaving falls, both short', () => {
-    const pitch = (spec: typeof JOINED): number[] => spec.notes.map((n) => n.freq);
-    const up = pitch(JOINED);
-    const down = pitch(LEFT);
-    expect(up.every((f, i) => i === 0 || f > up[i - 1]!)).toBe(true);
-    expect(down.every((f, i) => i === 0 || f < down[i - 1]!)).toBe(true);
-    expect(Math.max(JOINED.maxLength, LEFT.maxLength)).toBeLessThan(1);
-  });
-});
-
 describe('agents look call notes up instead of reading them in the prompt (BLG-715)', () => {
   const view = (id: string, conversation: string, lines: Array<[string, number, string]>) => ({
     id,
@@ -252,12 +197,6 @@ describe('agents look call notes up instead of reading them in the prompt (BLG-7
 describe('calls you missed', () => {
   const at = new Date(2026, 10, 5, 14, 5).getTime();
   const one = { id: '0123456789abcdef', conversation: `dm:${'b'.repeat(32)}`, by: 'b'.repeat(32), name: 'Ann', at };
-
-  it('say who tried calling you and when (and the day, when it wasn’t today)', () => {
-    expect(missedCallText(one, at + 60_000)).toMatch(/^Ann tried calling you at \d{1,2}[:.]05/);
-    expect(missedCallText(one, at + 60_000)).not.toMatch(/ on /);
-    expect(missedCallText(one, at + 3 * 24 * 60 * 60_000)).toMatch(/ on /);
-  });
 
   it('are kept on disk, once each, only for you, the latest of each conversation', () => {
     const dir = mkdtempSync(path.join(tmpdir(), 'missed-'));

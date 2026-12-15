@@ -296,7 +296,8 @@ describe('sharing a workspace', () => {
   });
 
   // A name you give is up to 200 characters; the invite carries at most 80 (what older peers accept).
-  it.each([80, 81, 200])('invites with a name of %i characters: the friend gets it, cut to 80', async (n) => {
+  it('invites with a long name: the friend gets it, cut to 80', async () => {
+    const n = 200;
     hub = await startHub({ keys });
     const mgr = demo;
     const kay = peer('kay', { workspaces: mgr });

@@ -4,7 +4,7 @@ import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { bookKey, highest, linkHash, localHash, mineOf, relation, teamStatus } from '../src/core/team/env-book.js';
 import { writeTeamKeys } from '../src/core/team/env-files.js';
-import { newerVersion, teamEnvCounts, teamKeyWords, teamShareDetail } from '../src/shared/team-env.js';
+import { newerVersion, teamEnvCounts } from '../src/shared/team-env.js';
 
 /** BLG-1071: versions every Mac agrees on, fingerprints only a link's two Macs can match, and each key's state. */
 
@@ -64,10 +64,7 @@ describe('each key with the team', () => {
     expect(of('NEWER').from).toEqual({ peerId: ATA, name: 'ata', at: 9 });
     expect(of('ONLY').peers[0]!.rel).toBe('missing');
     expect(teamEnvCounts(status)).toEqual({ same: 1, newer: 1, differs: 1, 'only-you': 1, theirs: 1 });
-    expect(teamKeyWords(of('SAME'))).toBe('The same for you and ata.');
-    expect(teamKeyWords(of('NEWER'))).toBe('ata shared a newer value.');
     expect(highest({}, [{ peerId: ATA, name: 'ata', linkId: link, seen: 1, files: theirs }], '.env', 'NEWER')).toBe(4);
-    expect(teamShareDetail([{ path: '.env', key: 'A', replaces: true }, { path: '.env', key: 'B', replaces: true, yoursChanged: true }])).toBe('A (replaces yours) and B (replaces your change) in .env');
   });
 });
 

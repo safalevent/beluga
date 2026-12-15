@@ -1,9 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { ago, eventWords, linkTarget, localCrumbs, remoteCrumbs, shareAt, syncWords, tilde, whoSees } from '../packages/mac/src/views/files-page/files-page-model.js';
-import type { SyncLinkView } from '../src/core/sync/sync-store.js';
+import { linkTarget, localCrumbs, remoteCrumbs, shareAt, whoSees } from '../packages/mac/src/views/files-page/files-page-model.js';
 
 const HOME = '/Users/kayra';
-const link = (patch: Partial<SyncLinkView>): SyncLinkView => ({ owner: 'o', ownerName: 'Kayra', share: 'kb', label: 'Key and Board', localRoot: `${HOME}/Desktop/Key and Board`, phase: 'synced', ...patch });
 
 describe('the Files page’s words (BLG-1313)', () => {
   it('walks up from your home by its name, and from the disk’s top elsewhere', () => {
@@ -21,14 +19,6 @@ describe('the Files page’s words (BLG-1313)', () => {
       { label: 'art', path: 'art' },
       { label: 'logos', path: 'art/logos' },
     ]);
-  });
-
-  it('says how a linked folder is doing', () => {
-    const now = 1_000_000_000;
-    expect(syncWords(link({ phase: 'synced', files: 12, lastSynced: now - 120_000 }), now)).toMatchObject({ title: 'Up to date', detail: '12 files · checked 2 min ago', tone: 'ok' });
-    expect(syncWords(link({ phase: 'syncing', pending: 1 }), now)).toMatchObject({ title: 'Syncing 1 file…', busy: true });
-    expect(syncWords(link({ phase: 'offline' }), now)).toMatchObject({ title: 'Waiting for Kayra', tone: 'warn' });
-    expect(syncWords(link({ phase: 'error', detail: 'One file couldn’t sync.' }), now)).toMatchObject({ title: 'Couldn’t sync', detail: 'One file couldn’t sync.', tone: 'error' });
   });
 
   it('puts a friend’s folder in the folder picked, unless that is the one', () => {
@@ -49,14 +39,5 @@ describe('the Files page’s words (BLG-1313)', () => {
     const names: Record<string, string> = { b: 'Bran', m: 'Mia' };
     expect(whoSees(mine[1]!, (id) => names[id]!)).toBe('Bran and Mia');
     expect(whoSees(mine[0]!, () => '')).toBe('everyone in the room');
-  });
-
-  it('says what moved, and when', () => {
-    expect(eventWords({ id: '1', owner: 'o', share: 's', ts: 0, who: 'Bran', what: 'added', path: 'art/logo.svg', dir: 'in' })).toBe('Bran added logo.svg');
-    expect(eventWords({ id: '1', owner: 'o', share: 's', ts: 0, who: 'You', what: 'conflict', path: 'doc.md', dir: 'in' })).toBe('You kept both copies of doc.md');
-    expect(ago(1000, 20_000)).toBe('just now');
-    expect(ago(0, 3 * 3_600_000)).toBe('3 h ago');
-    expect(tilde(HOME, `${HOME}/Desktop`)).toBe('~/Desktop');
-    expect(tilde(HOME, '/tmp')).toBe('/tmp');
   });
 });

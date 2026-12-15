@@ -4,7 +4,6 @@ import path from 'node:path';
 import { DEFAULT_CAPABILITIES, type Rule, decideAccess, ruleFor } from '../src/core/gateway/access.js';
 import { afterEach, describe, expect, it } from 'vitest';
 import { decideTool } from '../src/agent/policy.js';
-import { peerRunTarget } from '../src/agent/mock.js';
 import type { RoomBridge } from '../src/agent/types.js';
 import { describePeers } from '../src/core/agent-bridge.js';
 import { describeShellResult, keepTail, runShell, tilde } from '../src/core/peer-run.js';
@@ -17,7 +16,7 @@ import { startHub, type Hub } from '../src/net/hub.js';
 import { PeerClient } from '../src/net/peer-client.js';
 import { ShellRequestBody, ShellResultBody } from '../src/protocol.js';
 import { personMenu } from '../src/ui/menus.js';
-import { shellLines, shortFolder } from '../src/ui/format.js';
+import { shellLines } from '../src/ui/format.js';
 import { waitFor, appOf } from './helpers.js';
 
 describe('run_on_peer gating', () => {
@@ -53,12 +52,6 @@ describe('run_on_peer gating', () => {
     expect(ShellRequestBody.safeParse({ kind: 'shell_request', reqId: 'r', command: '' }).success).toBe(false);
     expect(ShellResultBody.parse({ kind: 'shell_result', reqId: 'r', ok: true })).toMatchObject({ output: '', truncated: false });
   });
-
-  it('finds who the demo Claude should run on', () => {
-    expect(peerRunTarget("run the tests on bob's computer", 'kay')).toEqual({ peer: 'bob', command: 'npm test' });
-    expect(peerRunTarget('check my machine with `git log -1`', 'kay')).toEqual({ peer: 'kay', command: 'git log -1' });
-    expect(peerRunTarget('fix the bug', 'kay')).toBeUndefined();
-  });
 });
 
 describe('runShell', () => {
@@ -84,22 +77,6 @@ describe('runShell', () => {
     expect(res.truncated).toBe(true);
     expect(res.output.length).toBeLessThanOrEqual(64 * 1024 + 10);
     expect(res.output.trim().endsWith('END')).toBe(true);
-  });
-});
-
-describe('shell card', () => {
-  it('shows the command, where it ran and the end of the output', () => {
-    const item: ShellItem = { id: 's', type: 'shell', channel: 'room', ts: 0, endTs: 2000, owner: 'b', ownerName: 'bob', by: 'you', command: 'npm test', cwd: '~/api', status: 'done', exitCode: 0, output: 'one\ntwo' };
-    const text = shellLines(item, 80).map((l) => l.map((s) => s.text).join(''));
-    expect(text[0]).toContain('$ npm test');
-    expect(text[0]).toContain("on bob's computer · ~/api · you");
-    expect(text[0]).toContain('exit 0');
-    expect(text.slice(1).join('\n')).toContain('two');
-  });
-
-  it('shortens long folders to their last two parts', () => {
-    expect(shortFolder('~/api')).toBe('~/api');
-    expect(shortFolder('/private/var/folders/sj/abc/T/klaud-demo-x/api')).toBe('…/klaud-demo-x/api');
   });
 });
 
@@ -177,19 +154,6 @@ describe('running a command on a friend', () => {
     // A quiet notice on bob's side, in the chat and the inbox.
     expect(bob.state().log.some((l) => l.type === 'system' && l.text.includes('kay ran `echo hello from bob`'))).toBe(true);
     expect(bob.state().inbox[0]?.title).toContain('kay ran');
-  });
-
-  it('a command from an agent\'s run says so on the friend\'s card', async () => {
-    hub = await startHub({ keys });
-    const kay = peer('kay');
-    const bob = peer('bob');
-    await room(kay, bob);
-    const done = kay.session.runOnPeer('bob', 'echo labelled', { viaAgent: true, via: { id: 'g1', name: 'GrokBot', creationSource: 'mcp' } });
-    await waitFor(() => bob.state().approvals.length === 1);
-    expect(bob.state().approvals[0]!.title).toContain("kay");
-    expect(bob.state().approvals[0]!.title).toContain('(via GrokBot)');
-    bob.session.answerApproval('no');
-    await done.catch(() => undefined);
   });
 
   // Not on Windows: sh syntax (sleep): Windows runs these in cmd.

@@ -8,7 +8,6 @@ import { mergedPrHeadIs } from '../src/workspaces/pr.js';
 import { WorkspaceManager } from '../src/workspaces/manager.js';
 import { WorkspaceStore } from '../src/workspaces/store.js';
 import { deletesSettled } from '../src/workspaces/others.js';
-import { lossWords } from '../src/shared/threads.js';
 
 // BLG-1315: a branch whose work reached main (squashed, rebased, pushed under another name) is no work
 // "pushed nowhere", even once its remote branch is gone and main changed those lines again.
@@ -208,12 +207,5 @@ describe('mergedPrHeadIs: what GitHub says about a commit', () => {
     expect(mergedPrHeadIs('{"message":"Not Found"}', sha)).toBe(false);
     expect(mergedPrHeadIs('not json', sha)).toBe(false);
     expect(mergedPrHeadIs('[null, 3]', sha)).toBe(false);
-  });
-});
-
-describe('lossWords: a commit Beluga could not check is not "pushed nowhere"', () => {
-  it('says which', () => {
-    expect(lossWords({ files: 2, unpushed: 1 })).toBe('2 uncommitted files, 1 commit pushed nowhere');
-    expect(lossWords({ files: 0, unpushed: 2, unchecked: true })).toBe('2 commits Beluga could not check (remote not reached)');
   });
 });

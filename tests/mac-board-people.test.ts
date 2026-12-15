@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { ProjectTeam } from '../src/core/team/model.js';
-import { type BoardPeopleState, boardPeople, boardPeopleLabel, boardPersonLine } from '../packages/mac/src/tasks/board-people.js';
+import { type BoardPeopleState, boardPeople } from '../packages/mac/src/tasks/board-people.js';
 
 /** Who's on a board, for its header (packages/mac/src/tasks/board-people.ts, BLG-906). */
 
@@ -51,22 +51,5 @@ describe('who is on a board', () => {
     expect(people.find((p) => p.name === 'Zoe')).toMatchObject({ asked: false, theyAsked: true });
     const later = boardPeople(state({ offers }), ['api', 'web'], NOW + 2);
     expect(later.every((p) => !p.asked && !p.theyAsked)).toBe(true);
-  });
-});
-
-describe('what the header and the list say', () => {
-  const people = boardPeople(state({ offers: [{ peerId: id('z'), dir: 'in', expiresAt: NOW + 1 }] }), ['api', 'web'], NOW);
-  const line = (name: string): string => boardPersonLine(people.find((p) => p.name === name)!);
-
-  it('says who each one is to you', () => {
-    expect(line('Kay')).toBe('You');
-    expect(line('Ata')).toBe('Friend');
-    expect(line('Mia')).toBe('On the acme/api team, not a friend yet');
-    expect(line('Zoe')).toBe('Asked to be your friend');
-  });
-
-  it('names everyone on the avatars', () => {
-    expect(boardPeopleLabel(people)).toBe('On this board: you, Ata, Mia and Zoe');
-    expect(boardPeopleLabel(people.slice(0, 2))).toBe('On this board: you and Ata');
   });
 });

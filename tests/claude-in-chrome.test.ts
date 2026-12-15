@@ -2,7 +2,7 @@ import { mkdtempSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { CHROME_DECLINED, CHROME_OFF, chromeCard, chromeGate, chromeOffByFlags, chromeStep, isChromeTool } from '../src/agent/chrome.js';
+import { CHROME_DECLINED, CHROME_OFF, chromeGate, chromeOffByFlags, isChromeTool } from '../src/agent/chrome.js';
 import { claudeLaunch } from '../src/agent/runtime/claude/launch-args.js';
 import type { AgentBackend, AgentRunInput } from '../src/agent/types.js';
 import { AgentHost } from '../src/core/agent-host.js';
@@ -66,14 +66,6 @@ describe('the Chrome gate of one run', () => {
     expect((await gate(NAVIGATE, {})).kind).toBe('deny');
   });
 
-  it('says in a few words what the first step does', () => {
-    expect(chromeStep(NAVIGATE, { url: 'https://github.com/pulls' })).toBe('open github.com/pulls');
-    expect(chromeStep('mcp__claude-in-chrome__javascript_tool', {})).toBe('run JavaScript on a page');
-    expect(chromeStep('mcp__claude-in-chrome__tabs_context_mcp', {})).toBe('look at and open tabs');
-    const card = chromeCard('Your agent (in a Sentinel run)', NAVIGATE, { url: 'https://mail.google.com' });
-    expect(card.title).toBe('Your agent (in a Sentinel run) wants to use your Chrome: open mail.google.com');
-    expect(card.detail).toContain('rest of this request');
-  });
 });
 
 describe('the launch flag', () => {

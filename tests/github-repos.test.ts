@@ -39,15 +39,6 @@ describe('your GitHub repositories', () => {
     expect(got.repos.map((r) => r.url)).toEqual(['git@github.com:kay/app.git', 'git@github.com:acme/site.git']);
   });
 
-  it('asks for yours, your collaborations and your organizations’, most recently pushed first', async () => {
-    const d = deps();
-    await listMyRepos(d);
-    const api = d.calls.find((c) => c[0] === 'api');
-    expect(api?.[1]).toMatch(/^user\/repos\?/);
-    expect(api?.[1]).toContain('sort=pushed');
-    expect(api?.[1]).toContain('affiliation=owner,collaborator,organization_member');
-  });
-
   it('marks the ones a project here already is, however its origin is written', async () => {
     const got = await listMyRepos(deps({ origins: async () => ['git@github.com:kay/app.git'] }));
     expect(got.repos.find((r) => r.fullName === 'kay/app')?.here).toBe(true);

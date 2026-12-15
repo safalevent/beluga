@@ -1,11 +1,11 @@
 import os from 'node:os';
 import { describe, expect, it } from 'vitest';
 import type { ExecBytesResult, ExecResult, SystemPort } from '../src/core/gateway/device.js';
-import { adbCandidates, parseDevices, parseUsbPhones, parseWmSize } from '../src/companion/phone-adb.js';
+import { parseDevices, parseUsbPhones, parseWmSize } from '../src/companion/phone-adb.js';
 import { AnnexBSplitter, videoSize } from '../src/companion/phone-video.js';
 import { LINK_PACKAGE, LINK_SERVICE, type MirrorStatus, PhoneControl, type PhoneLinkHandle, type PhoneTouch, type VideoPiece, describeScreen, describeUiautomator, parseNotifications, phoneErrorText, signerOf, withLinkService } from '../src/companion/phone-control.js';
 import { DeviceBook, type DeviceRecord } from '../src/companion/devices.js';
-import { type DeviceCert, MacFrame, PhoneFrame, type PhoneControl as PhoneControlState, type PhoneOp, type ScreenView } from '../src/companion/protocol.js';
+import { type DeviceCert, type PhoneControl as PhoneControlState, type PhoneOp, type ScreenView } from '../src/companion/protocol.js';
 import { mkdtempSync } from 'node:fs';
 import path from 'node:path';
 import { waitFor } from './helpers.js';
@@ -69,13 +69,6 @@ function fakeLink(id: string, state: PhoneControlState | undefined, onReq?: (op:
 }
 
 describe('phone-adb', () => {
-  // Not on Windows: POSIX paths in the fixtures.
-  it.skipIf(process.platform === 'win32')('lists likely adb locations, SDK first', () => {
-    const list = adbCandidates('/Users/x');
-    expect(list[0]).toBe('/Users/x/Library/Android/sdk/platform-tools/adb');
-    expect(list).toContain('/opt/homebrew/bin/adb');
-  });
-
   it('parses `adb devices -l`, telling USB from Wi-Fi', () => {
     const out = 'List of devices attached\nR5CX12 device usb:1-1 product:x\n192.168.1.5:5555 device\n';
     const list = parseDevices(out);
@@ -183,13 +176,6 @@ describe('mirror and action (BLG-171)', () => {
     const ctl = new PhoneControl({ sys, devices: book([device]), link: () => fakeLink(id, control({ accessibility: false })), onChange: () => {}, adbPath: '/fake/adb' });
     await ctl.action(id, 'tap', { x: 5, y: 9 });
     expect(calls.some((c) => /shell input tap 5 9/.test(c))).toBe(true);
-  });
-
-  it('runEnv puts adb on PATH for the owner’s Bash (at Full)', () => {
-    const { sys } = fakeSys([]);
-    const ctl = new PhoneControl({ sys, devices: book([{ ...device, use: 'full' }]), link: () => fakeLink(id, control()), onChange: () => {}, adbPath: '/opt/sdk/platform-tools/adb' });
-    const env = ctl.runEnv();
-    expect(env.PATH?.startsWith('/opt/sdk/platform-tools')).toBe(true);
   });
 
   it('startMirror streams frames over adb and stops cleanly', async () => {
@@ -300,13 +286,6 @@ describe('a smooth mirror (BLG-184)', () => {
     expect(phoneErrorText("Call to function 'PhoneControl.perform' has been rejected.\n→ Caused by: java.util.concurrent.ExecutionException: java.lang.IllegalStateException: The screenshot failed (code 3); x")).toBe('The screenshot failed (code 3); x');
     expect(phoneErrorText('sh.ratel.beluga.control.BelugaAccessibilityService$TooSoon: The screenshot failed (code 3): asked too soon')).toBe('The screenshot failed (code 3): asked too soon');
     expect(phoneErrorText('Turn on Accessibility for Beluga on the phone')).toBe('Turn on Accessibility for Beluga on the phone');
-  });
-
-  it('has the video frames in the protocol', () => {
-    expect(PhoneFrame.safeParse({ t: 'vid', seq: 3, b64: 'AAAB', key: true, ts: 1000, w: 592, h: 1280, sw: 1440, sh: 3120 }).success).toBe(true);
-    expect(PhoneFrame.safeParse({ t: 'vid_end', reason: 'Not allowed on the phone' }).success).toBe(true);
-    expect(MacFrame.safeParse({ t: 'vid_ack', seq: 3 }).success).toBe(true);
-    expect(MacFrame.safeParse({ t: 'req', id: 1, op: 'mirror', args: { on: true } }).success).toBe(true);
   });
 });
 
@@ -539,7 +518,6 @@ describe('Wireless debugging, safely (BLG-187)', () => {
     ctl.stop();
     expect(r?.route).toBe('link');
     expect(ctl.controlView(id).wifiPath).toBe('blocked');
-    expect(ctl.summaryLine(id)).toContain('this Wi-Fi keeps devices apart');
   });
 
   it('an app that can’t prove itself is only ever reached through the link', async () => {

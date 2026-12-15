@@ -5,7 +5,6 @@ import { BoardWork } from '../src/core/board/work.js';
 import { ActorSchema } from '../src/core/team/protocol.js';
 import { Store, initialState } from '../src/core/store.js';
 import { LinkMessage } from '../src/net/mesh/wire.js';
-import { initialNetwork, reduceNetwork } from '../src/core/network-store.js';
 import type { Project, Workspace } from '../src/workspaces/types.js';
 import type { AgentRef } from '../src/protocol.js';
 
@@ -63,10 +62,5 @@ describe('“answering…” says which agent (BLG-498)', () => {
   it('the live frame carries the agent; an older Mac’s has none', () => {
     expect(LinkMessage.parse({ t: 'live', for: 'm1', state: 'thinking', agent: CODEX })).toMatchObject({ agent: CODEX });
     expect(LinkMessage.parse({ t: 'live', for: 'm1', state: 'thinking' })).not.toHaveProperty('agent');
-  });
-
-  it('the store keeps it on the live row', () => {
-    const next = reduceNetwork(initialNetwork, { type: 'net_live', conversation: 'dm:x', state: 'thinking', live: { peerId: 'p-mia', name: 'Mia', for: 'm1', since: 1, agent: LOCAL } });
-    expect(next.network.live?.['dm:x']).toEqual([{ peerId: 'p-mia', name: 'Mia', for: 'm1', since: 1, agent: LOCAL }]);
   });
 });

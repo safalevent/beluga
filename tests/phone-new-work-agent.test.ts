@@ -4,7 +4,6 @@ import { BoardWork } from '../src/core/board/work.js';
 import { Store, initialState } from '../src/core/store.js';
 import type { WorkspaceController } from '../src/core/workspace-controller.js';
 import { COMPANION_API } from '../src/ipc/companion-api.js';
-import { PLANS_API } from '../src/ipc/plans-api.js';
 import type { AgentRef } from '../src/protocol.js';
 import { agentChoices, agentForChoice } from '../src/ui/agent-choice.js';
 import type { Project } from '../src/workspaces/types.js';
@@ -32,10 +31,6 @@ describe('a new task’s agent from the phone', () => {
     const made = work.addDraft('api', { title: 'Checkout', goal: 'e', acceptance: [], labels: [], epic: true, more: [{ title: 'Card form', goal: 'c', acceptance: [], labels: [] }] }, CODEX);
     expect(made.map((i) => i.agent)).toEqual([CODEX, CODEX]);
     expect(work.addDraft('api', { title: 'Plain', goal: '', acceptance: [], labels: [] })[0]!.agent).toBeUndefined();
-  });
-
-  it('plans.create already takes it (the phone’s Advanced plan)', () => {
-    expect(PLANS_API['plans.create'].args.parse([{ projectId: 'api', goal: 'g', agent: CODEX }])[0].agent).toEqual(CODEX);
   });
 
   it('the phone’s list from a picker: each runtime and its models, back to the agent it stands for', () => {

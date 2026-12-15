@@ -4,6 +4,7 @@ import { type DeviceKeys, canonical, checkDevProof, checkKeyProof, devProof, dev
 import { DialError, type OpenRelay, dialMac } from '../companion/dial.js';
 import { COMPANION_PROTO, type DeviceCert, type MachinePair, parseMachinePair } from '../companion/protocol.js';
 import { wsPipe } from '../companion/relay.js';
+import { type Identity, identityPem } from '../net/crypto.js';
 import { type MessageSocket, fromStream } from '../net/transport.js';
 import type { MachineRecord } from './book.js';
 import type { DeviceSet } from './controllers.js';
@@ -13,6 +14,10 @@ import type { DeviceSet } from './controllers.js';
  * code, direct or through its relay), show who we are, check the computer holds the keys it names,
  * show you its four pictures, and once you say Join, sign it in with your identity and hand it your
  * device set. The computer is then in the set (it signs nothing itself) and in machines.json.
+ *
+ * Another Mac or PC that runs the app (BLG-1336) says so: once you say Add, this app becomes a peer
+ * too, signs the other one in as a peer, and hands it your identity as its standby copy, over the
+ * same end-to-end link and under the same pairing proof. Nothing is signed before the pictures match.
  */
 
 const MAX_PAIR_BYTES = 256 * 1024;
@@ -26,6 +31,8 @@ export interface ComputerOffer {
   readonly fingerprint: string;
   /** Added over SSH (BLG-781): the computer printed the same four pictures there too. */
   readonly sshChecked?: boolean;
+  /** It runs the app (a Mac or PC you sit at, BLG-1336): it's added as a peer, not a computer. */
+  readonly peer?: true;
 }
 
 export interface JoinComputerOptions {
@@ -37,6 +44,10 @@ export interface JoinComputerOptions {
   readonly app: DeviceCert;
   readonly address?: string;
   readonly relay?: string;
+  /** Your identity, to hand an app install as its standby copy (BLG-1336); without it, every install is added as a computer. */
+  readonly you?: Identity;
+  /** Make this app a peer (DeviceSet.appCert with peer), before it signs another peer in. */
+  readonly becomePeer?: () => DeviceCert;
   /** You decide, having compared the pictures: true signs the computer in. */
   readonly decide: (offer: ComputerOffer) => Promise<boolean>;
   readonly openRelay?: OpenRelay;
@@ -122,7 +133,8 @@ export async function joinComputer(opts: JoinComputerOptions): Promise<JoinedCom
       if (msg.proto !== COMPANION_PROTO.major) return fail(msg.proto < COMPANION_PROTO.major ? `${msg.name} runs an older Beluga: run \`beluga update\` there, then pair again` : `${msg.name} runs a newer Beluga: update this app, then pair again`);
       offered = msg;
       fp = fingerprint(hh, opts.keys.link.publicKey, target);
-      void opts.decide({ name: msg.name, platform: msg.platform, version: msg.version, fingerprint: fp }).then(
+      const peer = Boolean(msg.screen && opts.you);
+      void opts.decide({ name: msg.name, platform: msg.platform, version: msg.version, fingerprint: fp, ...(peer ? { peer: true as const } : {}) }).then(
         (yes) => {
           if (settled) return;
           if (!yes) {
@@ -131,13 +143,14 @@ export async function joinComputer(opts: JoinComputerOptions): Promise<JoinedCom
           }
           let roster;
           try {
-            const cert = opts.set.issue({ device: msg.device, link: msg.link, box: msg.box, name: msg.name, platform: msg.platform, role: 'computer' });
+            if (peer) opts.becomePeer?.();
+            const cert = opts.set.issue({ device: msg.device, link: msg.link, box: msg.box, name: msg.name, platform: msg.platform, role: peer ? 'app' : 'computer' }, { peer });
             roster = opts.set.add(cert);
             issued = cert;
           } catch (err) {
             return fail(err instanceof Error ? err.message : 'Could not sign the computer in');
           }
-          const ok = { t: 'mp_ok' as const, cert: issued, roster };
+          const ok = { t: 'mp_ok' as const, cert: issued, roster, ...(peer && opts.you ? { standby: identityPem(opts.you) } : {}) };
           send(socket, { ...ok, mac: devProof(secrets.auth, 'app', hh, canonical(ok)) });
         },
         (err: unknown) => fail(err instanceof Error ? err.message : 'Not added'),

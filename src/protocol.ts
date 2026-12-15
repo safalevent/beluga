@@ -324,6 +324,8 @@ export const FsFetchBody = z.object({
   share: shortStr,
   path: relPath,
   offset: z.number().int().min(0),
+  /** At most this many bytes (BLG-1373; a host that says `range` in its tree caps). Unset: a whole piece. */
+  length: z.number().int().min(1).max(CHUNK_BYTES).optional(),
 });
 
 export const FsChunkBody = z.object({
@@ -344,9 +346,24 @@ export const FsChunkBody = z.object({
 /** Most files one tree listing carries (a bigger folder syncs what fits, and says so). */
 export const MAX_TREE_ENTRIES = 10_000;
 
-/** Every file and folder under a share, with sizes and times. `sync`: you keep it in step with a folder of yours. */
-export const FsTreeBody = z.object({ kind: z.literal('fs_tree'), reqId: shortStr, share: shortStr, sync: z.boolean().optional() });
-export const FsTreeEntry = z.object({ path: relPath, dir: z.boolean(), size: z.number().int().min(0), mtime: z.number().int().min(0) });
+/** A file's content id (BLG-1373): the first 128 bits of its SHA-256, as hex. */
+const contentId = z.string().regex(/^[0-9a-f]{32}$/);
+
+/**
+ * What a sync host can do beyond whole files (BLG-1373), said in its tree so a friend never sends what
+ * it would drop: `hash` (content ids in the tree), `range` (fs_fetch `length`), `chunks` (fs_chunks,
+ * and fs_put pieces copied from the file already there), `copy` (fs_op copy), `digest` (an unchanged
+ * tree answered as `same`).
+ */
+export const SYNC_CAPS = ['hash', 'range', 'chunks', 'copy', 'digest'] as const;
+export type SyncCap = (typeof SYNC_CAPS)[number];
+
+/**
+ * Every file and folder under a share, with sizes and times. `sync`: you keep it in step with a folder of
+ * yours. `hashes`: with each file's content id. `known`: the digest of the tree you have; the same: `same`.
+ */
+export const FsTreeBody = z.object({ kind: z.literal('fs_tree'), reqId: shortStr, share: shortStr, sync: z.boolean().optional(), hashes: z.boolean().optional(), known: contentId.optional() });
+export const FsTreeEntry = z.object({ path: relPath, dir: z.boolean(), size: z.number().int().min(0), mtime: z.number().int().min(0), hash: contentId.optional() });
 export type FsTreeEntry = z.infer<typeof FsTreeEntry>;
 export const FsTreeResultBody = z.object({
   kind: z.literal('fs_tree_result'),
@@ -354,6 +371,34 @@ export const FsTreeResultBody = z.object({
   ok: z.boolean(),
   entries: z.array(FsTreeEntry).max(MAX_TREE_ENTRIES).optional(),
   truncated: z.boolean().optional(),
+  caps: z.array(z.string().max(32)).max(16).optional(),
+  /** This tree's digest, to send back as `known`. */
+  digest: contentId.optional(),
+  /** The tree is the one you said you have (`known`): no entries. */
+  same: z.boolean().optional(),
+  error: z.string().max(500).optional(),
+});
+
+/** A friend's Mac caught up with a synced folder (BLG-1375): its copy's digest, the same as yours when it has your latest. */
+export const FsSyncedBody = z.object({ kind: z.literal('fs_synced'), share: shortStr, digest: contentId });
+
+/** Most chunks one fs_chunks answer lists (a bigger file is asked for page by page, `start`). */
+export const MAX_CHUNKS_PAGE = 2048;
+
+/** A file in a synced folder cut into content-defined chunks (BLG-1373): what a friend already has isn't sent. */
+export const FsChunksBody = z.object({ kind: z.literal('fs_chunks'), reqId: shortStr, share: shortStr, path: relPath, start: z.number().int().min(0).optional() });
+export const FsChunkRef = z.object({ o: z.number().int().min(0), l: z.number().int().min(1).max(CHUNK_BYTES), h: contentId });
+export type FsChunkRef = z.infer<typeof FsChunkRef>;
+export const FsChunksResultBody = z.object({
+  kind: z.literal('fs_chunks_result'),
+  reqId: shortStr,
+  ok: z.boolean(),
+  size: z.number().int().min(0).optional(),
+  mtime: z.number().int().min(0).optional(),
+  hash: contentId.optional(),
+  chunks: z.array(FsChunkRef).max(MAX_CHUNKS_PAGE).optional(),
+  /** Where the next page starts; unset on the last one. */
+  next: z.number().int().min(0).optional(),
   error: z.string().max(500).optional(),
 });
 
@@ -369,6 +414,13 @@ export const FsPutBody = z.object({
   total: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER),
   data: z.string().max(Math.ceil((CHUNK_BYTES * 4) / 3) + 8),
   sha: z.string().regex(/^[0-9a-f]{64}$/),
+  /**
+   * This piece is bytes the file there already has (BLG-1373, host cap `chunks`): `length` bytes from
+   * `from` in it, `data` empty. `sha` is still theirs, checked before they're used.
+   */
+  copy: z.object({ from: z.number().int().min(0), length: z.number().int().min(1).max(Number.MAX_SAFE_INTEGER) }).optional(),
+  /** The last piece: the whole file's content id, checked before it's put in place. */
+  hash: contentId.optional(),
 });
 export const FsPutResultBody = z.object({
   kind: z.literal('fs_put_result'),
@@ -380,9 +432,12 @@ export const FsPutResultBody = z.object({
   error: z.string().max(500).optional(),
 });
 
-/** Make a folder, or move a file or folder to the Trash, in a synced folder. */
-export const FsOpBody = z.object({ kind: z.literal('fs_op'), reqId: shortStr, share: shortStr, path: relPath, op: z.enum(['mkdir', 'delete']) });
-export const FsOpResultBody = z.object({ kind: z.literal('fs_op_result'), reqId: shortStr, ok: z.boolean(), mtime: z.number().int().min(0).optional(), error: z.string().max(500).optional() });
+/**
+ * Make a folder, move a file or folder to the Trash, or (host cap `copy`, BLG-1373) make `path` a copy of
+ * `from`, a file already in the synced folder, if its content id is still `hash`.
+ */
+export const FsOpBody = z.object({ kind: z.literal('fs_op'), reqId: shortStr, share: shortStr, path: relPath, op: z.enum(['mkdir', 'delete', 'copy']), from: relPath.optional(), hash: contentId.optional() });
+export const FsOpResultBody = z.object({ kind: z.literal('fs_op_result'), reqId: shortStr, ok: z.boolean(), mtime: z.number().int().min(0).optional(), size: z.number().int().min(0).optional(), error: z.string().max(500).optional() });
 
 export const ReportBody = z.object({
   kind: z.literal('report'),
@@ -672,6 +727,9 @@ export const Body = z.discriminatedUnion('kind', [
   FsPutResultBody,
   FsOpBody,
   FsOpResultBody,
+  FsChunksBody,
+  FsChunksResultBody,
+  FsSyncedBody,
   ReportBody,
 ]);
 export type Body = z.infer<typeof Body>;

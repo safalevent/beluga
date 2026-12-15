@@ -259,7 +259,7 @@ const nulList = (out: string | undefined): string[] => (out ?? '').split('\0').f
  */
 export async function changesFitOn(repo: string, upstream: string): Promise<boolean> {
   const [incoming, untracked, tracked] = await Promise.all([
-    tryGit(repo, ['diff', '--name-only', '-z', 'HEAD', upstream]).then(nulList),
+    tryGit(repo, ['--no-optional-locks', 'diff', '--name-only', '-z', 'HEAD', upstream]).then(nulList),
     tryGit(repo, ['ls-files', '--others', '--exclude-standard', '-z']).then(nulList),
     tryGit(repo, ['stash', 'create']).then((s) => s?.trim()),
   ]);

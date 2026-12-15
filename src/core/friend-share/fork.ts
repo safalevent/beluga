@@ -1,12 +1,12 @@
 import { execFile } from 'node:child_process';
-import { existsSync, promises as fs, readFileSync } from 'node:fs';
+import { existsSync, promises as fs } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { z } from 'zod';
 import { claudeConfigDir, encodeProjectDir, pathVariants } from '../../agent/runtime/claude/claude-sessions.js';
 import { MAX_DOWNLOAD_BYTES } from '../../protocol.js';
 import { SCRATCH_DIR } from '../../shared/scratch-dir.js';
-import { findEnvFiles, parseDotenv } from '../../workspaces/env.js';
+import { parseDotenv, scanEnvFiles } from '../../workspaces/env.js';
 import { git } from '../../workspaces/git.js';
 import type { CmRunner } from '../../workspaces/plastic.js';
 import { shareableBranch } from '../../workspaces/plastic-tasks.js';
@@ -130,7 +130,7 @@ async function copyTree(from: string, to: string, budget = { bytes: SCRATCH_MAX,
  */
 async function snapshotWork(dir: string, tip: string): Promise<{ sha?: string; changed: number }> {
   const list = async (args: string[]): Promise<string[]> => (await git(dir, args).catch(() => '')).split('\0').filter(Boolean);
-  const listed = [...(await list(['diff', '--name-only', '-z', 'HEAD'])), ...(await list(['ls-files', '--others', '--exclude-standard', '-z']))];
+  const listed = [...(await list(['--no-optional-locks', 'diff', '--name-only', '-z', 'HEAD'])), ...(await list(['ls-files', '--others', '--exclude-standard', '-z']))];
   const files = [...new Set(listed)].filter((rel) => !isDenied(rel) && !/^\.(beluga|klaud)\//.test(rel));
   if (!files.length) return { changed: 0 };
   const tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'beluga-fork-index-'));
@@ -147,18 +147,18 @@ async function snapshotWork(dir: string, tip: string): Promise<{ sha?: string; c
 }
 
 /** Claude Code's session for `dir`, with the values in the worktree's .env files taken out. */
-function sessionText(dir: string, sessionId: string): string | undefined {
+async function sessionText(dir: string, sessionId: string): Promise<string | undefined> {
   if (!/^[\w-]{1,100}$/.test(sessionId)) return undefined;
   const projects = path.join(claudeConfigDir(), 'projects');
   const file = pathVariants(dir)
     .map((d) => path.join(projects, encodeProjectDir(d), `${sessionId}.jsonl`))
     .find((f) => existsSync(f));
   if (!file) return undefined;
-  let text = readFileSync(file, 'utf8');
+  let text = await fs.readFile(file, 'utf8');
   const values = new Set<string>();
-  for (const rel of findEnvFiles(dir)) {
+  for (const rel of await scanEnvFiles(dir)) {
     try {
-      for (const v of parseDotenv(readFileSync(path.join(dir, rel), 'utf8')).values()) {
+      for (const v of parseDotenv(await fs.readFile(path.join(dir, rel), 'utf8')).values()) {
         const bare = v.trim().replace(/^(['"])(.*)\1$/, '$2');
         if (bare.length >= 6) values.add(bare);
       }
@@ -223,7 +223,7 @@ export async function packFork(input: PackInput): Promise<{ file: string; size: 
 /** The rest of a fork's pack, git's or Plastic's: Claude's session, Scratch, what's carried (git only), the conversation, packed. */
 async function finishPack(input: PackInput, stage: string, start: ForkMeta): Promise<{ file: string; size: number; meta: ForkMeta }> {
   const { dir, out } = input;
-  const session = input.sessionId ? sessionText(dir, input.sessionId) : undefined;
+  const session = input.sessionId ? await sessionText(dir, input.sessionId) : undefined;
   if (session) await fs.writeFile(path.join(stage, 'session.jsonl'), session, { mode: 0o600 });
   const scratch = existsSync(path.join(dir, SCRATCH_DIR)) ? await copyTree(path.join(dir, SCRATCH_DIR), path.join(stage, 'scratch')) : 0;
   // What's carried fits in what the pack has left (its commits, Scratch and session come first), with room to spare.

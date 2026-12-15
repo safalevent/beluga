@@ -4,11 +4,10 @@ import type { Plan } from '../src/core/plans/model.js';
 import { planView } from '../src/core/plans/progress.js';
 import { NO_BOARD } from '../src/core/board/model.js';
 import { planDoneOr } from '../src/shared/plan-done.js';
-import { barColumns, branchFlow, changeMarks, changeWords, feedOf, gateId, graphShape, groupId, headline, milestoneRows, modeChange, nextWords, planStatus, plansOf, prWords, taskHeadline, taskNodeId, waitingMilestones } from '../packages/mac/src/plans/plans-model.js';
+import { barColumns, branchFlow, changeMarks, changeWords, feedOf, gateId, graphShape, groupId, headline, milestoneRows, planStatus, plansOf, taskNodeId, waitingMilestones } from '../packages/mac/src/plans/plans-model.js';
 import { shipAction } from '../src/core/plans/ship.js';
 import type { PlanPr } from '../src/core/plans/model.js';
 import type { PlanEvent } from '../src/core/plans/model.js';
-import type { PlanView } from '../src/core/plans/progress.js';
 import { columnAt, edgeSpeed, isDrag, landingIndex, leanFor, neighbours, withGap } from '../packages/mac/src/tasks/board-drag.js';
 import { nextMode } from '../packages/mac/src/chat/compose-mode.js';
 
@@ -72,12 +71,6 @@ describe('the plan graph’s shape', () => {
 });
 
 describe('words for a plan', () => {
-  it('a draft waits for approval', () => {
-    const v = planView(plan(), NO_BOARD);
-    expect(planStatus(v)).toEqual({ label: 'Draft', tone: 'muted' });
-    expect(nextWords(v.next).title).toBe('Approve Plan');
-  });
-
   it('proposed changes are marked per task and counted', () => {
     const approved = normalizeBody(body);
     const next = normalizeBody({ ...body, milestones: [{ ...body.milestones[0]!, tasks: [...body.milestones[0]!.tasks, { id: 'f', title: 'F', acceptance: [], blockedBy: [] }] }, body.milestones[1]!] });
@@ -132,38 +125,6 @@ describe('the plan’s one sentence, its bar and its feed (KLD-22)', () => {
     expect(v.next.kind).toBe('checking');
     expect(planStatus(v).label).not.toBe('Waiting for you');
     expect(headline(v)).toEqual({ who: 'claude', text: 'The agent is checking “API”' });
-  });
-
-  it('once the check is back, it’s yours to pass, saying what Claude checked', () => {
-    const v = planView(active({ runs: { api: { checkAsked: 1, check: { at: 2, by: claude, verdict: 'pass', notes: '' } }, ui: { passedAt: 1 } } }), NO_BOARD);
-    expect(headline(v)).toEqual({ who: 'you', text: 'Pass “API” — The agent checked all 4 criteria' });
-  });
-
-  it('tasks at work across milestones; a merge conflict, when the plan carries one', () => {
-    const v = planView(active(), NO_BOARD);
-    const running = (id: string, milestoneId: string) => ({ task: { id, title: id }, milestoneId, state: 'running', waitsOn: [], forYou: false });
-    const working = { ...v, active: [running('a', 'api'), running('b', 'api'), running('u', 'ui')], next: { kind: 'working', tasks: [] } } as unknown as PlanView;
-    expect(headline(working)).toEqual({ who: 'claude', text: '3 tasks running in 2 milestones' });
-    const merging = active({ runs: { api: { passedAt: 1 } }, ...({ branch: 'plan/x', merging: { api: { at: 1, by: claude, conflict: { at: 1, dir: '/tmp', merging: 'klaud/kld-9', key: 'KLD-9', files: ['a.ts'] } } } } as object) });
-    expect(headline(planView(merging, NO_BOARD))).toEqual({ who: 'claude', text: 'Fixing a merge conflict in KLD-9' });
-  });
-
-  it('from a task’s worktree: done, and what the milestone waits on', () => {
-    const v = planView(active({ runs: { api: { checkAsked: 1 } } }), NO_BOARD);
-    const asReview = { ...v, milestones: v.milestones.map((m) => ({ ...m, tasks: m.tasks.map((t) => ({ ...t, state: 'review' as const })) })) };
-    expect(taskHeadline(asReview, 'a')).toEqual({ who: 'claude', text: 'Done. The agent is checking “API”; Beluga merges this into the plan' });
-  });
-
-  it('switching to Autopilot says what changes from now on, and what happens at once', () => {
-    const v = planView(active({ autonomy: 'gated', runs: { api: { checkAsked: 1, check: { at: 2, by: claude, verdict: 'pass', notes: '' } }, ui: { passedAt: 1 } }, ...({ branch: 'plan/x' } as object) }), NO_BOARD);
-    expect(modeChange(v, 'autopilot')).toEqual({ title: 'Switch to Autopilot', from: 'From now on the agent passes milestones itself and merges them into plan/x. It stops only if a check fails.', now: '“API” passes now.' });
-    expect(modeChange(v, 'step').from).toMatch(/^From now on nothing starts by itself/);
-  });
-
-  it('switching off Step by Step says nothing starts until you press Start', () => {
-    const v = planView(active({ autonomy: 'step' }), NO_BOARD);
-    expect(modeChange(v, 'autopilot').now).toBe('Nothing starts until you press Start.');
-    expect(modeChange(v, 'gated').now).toBe('Nothing starts until you press Start.');
   });
 
   it('parallel milestones share a row (and a column of the bar)', () => {
@@ -281,13 +242,6 @@ describe('shipping the plan: its pull request, conflicts with main, and where th
     const v = planView(active(), NO_BOARD);
     expect(branchFlow(v, undefined, () => merge).map((s) => s.kind)).not.toContain('pr');
     expect(branchFlow(v).map((s) => s.kind)).toContain('pr');
-  });
-
-  it('the PR in a few words: what stands in its way', () => {
-    expect(prWords(pr({ checks: 'pending', review: 'REVIEW_REQUIRED' }))).toBe('checks running · needs a review');
-    expect(prWords(pr({ conflicts: true, checks: 'failing' }))).toBe('conflicts with main · checks failing');
-    expect(prWords(pr({ checks: 'none' }))).toBe('ready to merge');
-    expect(prWords(pr({ state: 'MERGED' }))).toBe('merged into main');
   });
 
   it('where the work goes: main, the PR, the branch, then each milestone merged, merging or stuck', () => {

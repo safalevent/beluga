@@ -1,5 +1,5 @@
 import type { MyShare } from '@beluga/core/store.js';
-import type { SyncEvent, SyncLinkView, SyncPeer } from '@beluga/core/sync/sync-store.js';
+import { type SyncEvent, type SyncLinkView, type SyncPeer, isBehind } from '@beluga/core/sync/sync-store.js';
 
 /**
  * The Files page's words and shapes (BLG-1313), kept apart from the screen so they're tested:
@@ -117,7 +117,31 @@ export function whoSees(share: MyShare, nameOf: (id: string) => string): string 
 
 /** Who keeps a copy of your synced folder, in words ("Bran keeps a copy · synced 2 min ago"). */
 export function peerWords(peer: SyncPeer, name: string, now: number): string {
-  return `${name} keeps a copy · synced ${ago(peer.lastSeen, now)}`;
+  const has = peer.has;
+  if (!has) return `${name} keeps a copy · synced ${ago(peer.lastSeen, now)}`;
+  if (has.upToDate) return `${name} has your latest · synced ${ago(has.syncedAt, now)}`;
+  const n = has.behindCount ?? 0;
+  const waiting = n ? ` · ${n === 1 ? '1 change' : `${n} changes`} not there yet` : '';
+  return `${name} doesn’t have your latest yet${waiting} · last synced ${ago(has.syncedAt, now)}`;
+}
+
+/** How sure the up-to-date state of a friend's copy is (BLG-1375): theirs is yours, it's behind, or their Mac hasn't said. */
+export function peerState(peer: SyncPeer | undefined): 'latest' | 'behind' | 'unknown' {
+  if (!peer?.has) return 'unknown';
+  return peer.has.upToDate ? 'latest' : 'behind';
+}
+
+/** The people whose copy lacks `rel` (a path in your synced folder, '' for all of it) yet (BLG-1375). */
+export function behindFor(peers: readonly SyncPeer[], rel: string, nameOf: (id: string) => string): string[] {
+  return peers.filter((p) => isBehind(p.has, rel)).map((p) => nameOf(p.peerId));
+}
+
+/** "Bran", "Bran and Mia", "Bran, Mia and 2 others". */
+export function namesText(names: readonly string[]): string {
+  if (names.length <= 1) return names[0] ?? '';
+  if (names.length === 2) return `${names[0]} and ${names[1]}`;
+  if (names.length === 3) return `${names[0]}, ${names[1]} and ${names[2]}`;
+  return `${names[0]}, ${names[1]} and ${names.length - 2} others`;
 }
 
 /** Where a friend's folder goes on this Mac when you pick a parent folder: in it, under its own name (unless that's the one picked). */

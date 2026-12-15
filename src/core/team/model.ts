@@ -1,7 +1,7 @@
 import type { Issue } from '../board/model.js';
 import type { PlanBody, PlanStatus } from '../plans/model.js';
 import { COMPUTER_WORD } from '../../shared/assistant.js';
-import type { TeamEnvAsk, TeamEnvAsked, TeamEnvKeyStatus, TeamEnvShare } from '../../shared/team-env.js';
+import type { TeamEnvAsk, TeamEnvAsked, TeamEnvKeyStatus, TeamEnvOffer, TeamEnvShare } from '../../shared/team-env.js';
 
 /**
  * Team boards in the shared state (core/team, docs/tasks-and-plans.md "Sharing with friends —
@@ -180,6 +180,8 @@ export interface TeamState {
   readonly envAsks?: readonly TeamEnvAsk[];
   /** Projects whose missing env goes to teammates without asking (Always for This Team). */
   readonly envAlways?: readonly string[];
+  /** Teammates who have env keys this Mac lacks, one per project (BLG-1363): Ask for them, or Not Now. */
+  readonly envOffers?: readonly TeamEnvOffer[];
   /** Project id → the teammate this Mac asked for env it lacks, while it waits. */
   readonly envAsked?: Readonly<Record<string, TeamEnvAsked>>;
   /** Project id → how each of its env keys stands with the team (names and states, never a value). */

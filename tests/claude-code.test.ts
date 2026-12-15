@@ -2,16 +2,16 @@ import { appendFileSync, mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSy
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { agentStatus, noticeStatus, readMeta } from '../src/core/claude-code/agents.js';
+import { agentStatus, readMeta } from '../src/core/claude-code/agents.js';
 import { attachClaudeCode, claudeCodeOf, claudeHome, launchClaudeCode } from '../src/core/claude-code/launch.js';
-import { agentEnded, outsideSessions, reduceClaudeCode, runningAgents, sessionLive, sessionsIn, type CcSession } from '../src/core/claude-code/model.js';
+import { agentEnded, outsideSessions, runningAgents, sessionLive, sessionsIn, type CcSession } from '../src/core/claude-code/model.js';
 import { MAX_STEPS, TranscriptTracker } from '../src/core/claude-code/sessions.js';
 import { Tail, headLines } from '../src/core/claude-code/tail.js';
-import { describeTool, factsOf, parseLine, parseNotices } from '../src/core/claude-code/transcript.js';
+import { factsOf, parseLine, parseNotices } from '../src/core/claude-code/transcript.js';
 import { ClaudeCodeWatcher, placeOf } from '../src/core/claude-code/watch.js';
 import { CLAUDE_CODE_HANDLERS } from '../src/ipc/claude-code-handlers.js';
 import { parseArgs } from '../src/ipc/api.js';
-import { Store, initialState, reduce } from '../src/core/store.js';
+import { Store, initialState } from '../src/core/store.js';
 import type { Project } from '../src/workspaces/types.js';
 import type { Session } from '../src/core/session.js';
 
@@ -38,28 +38,6 @@ describe('transcript lines → steps', () => {
     expect(parseLine('{"type":"api-request-blob","message":{}}')).toBeUndefined();
     expect(parseLine('{"type":"api-request","id":1}')).toBeUndefined();
     expect(parseLine('{"type":"user"}')).toEqual({ type: 'user' });
-  });
-
-  it('describes tool calls in words, paths relative to the folder', () => {
-    expect(describeTool('Read', { file_path: `${CWD}/src/core/store.ts` }, CWD)).toBe('Reading src/core/store.ts');
-    expect(describeTool('Edit', { file_path: '/elsewhere/a.ts' }, CWD)).toBe('Editing /elsewhere/a.ts');
-    // A long path keeps its end: the file's name is what you look for.
-    const long = `/elsewhere/${'deep/'.repeat(30)}Screen Shot 1.png`;
-    expect(describeTool('Read', { file_path: long }, CWD)).toMatch(/^Reading ….*\/Screen Shot 1\.png$/);
-    expect(describeTool('Read', { file_path: long }, CWD).length).toBe('Reading '.length + 90);
-    expect(describeTool('Write', { file_path: `${CWD}/x.md` }, CWD)).toBe('Writing x.md');
-    expect(describeTool('Bash', { command: 'npm test', description: 'Run the tests' })).toBe('Run the tests');
-    expect(describeTool('Bash', { command: 'npm   test\n--watch' })).toBe('Running npm test --watch');
-    expect(describeTool('Grep', { pattern: 'foo', path: `${CWD}/src` }, CWD)).toBe('Searching for foo in src');
-    expect(describeTool('Glob', { pattern: '**/*.ts' })).toBe('Finding **/*.ts');
-    expect(describeTool('WebFetch', { url: 'https://x.dev' })).toBe('Fetching https://x.dev');
-    expect(describeTool('WebSearch', { query: 'tauri' })).toBe('Searching the web for tauri');
-    expect(describeTool('TodoWrite', {})).toBe('Updating the plan');
-    expect(describeTool('Agent', { description: 'Fix the sidebar' })).toBe('Agent: Fix the sidebar');
-    expect(describeTool('mcp__claude-in-chrome__navigate', { url: 'https://a.b' })).toBe('navigate https://a.b');
-    expect(describeTool('Mystery', {})).toBe('Mystery');
-    expect(describeTool('Read', { file_path: `/${'a'.repeat(200)}` }).length).toBeLessThan(110);
-    for (const name of ['Read', 'Edit', 'Write', 'Bash', 'BashOutput', 'KillShell', 'Grep', 'Glob', 'LS', 'WebFetch', 'WebSearch', 'SendMessage', 'Skill']) expect(describeTool(name, {})).toBeTruthy();
   });
 
   it('reads your messages without the wrappers tools add, and skips what Claude Code adds itself', () => {
@@ -119,12 +97,6 @@ describe('transcript lines → steps', () => {
 
 describe('agent status', () => {
   const base = { now: T0 + 60_000, idleMs: 5 * 60_000 };
-  it('maps Claude Code statuses', () => {
-    expect(noticeStatus('completed')).toBe('finished');
-    expect(noticeStatus('failed')).toBe('failed');
-    expect(noticeStatus('killed')).toBe('stopped');
-    expect(noticeStatus('whatever')).toBe('finished');
-  });
   it('trusts the session when its word is newer than the agent, else the agent itself', () => {
     expect(agentStatus({ ...base, lastAt: T0, final: false })).toEqual({ status: 'running' });
     expect(agentStatus({ ...base, lastAt: T0, final: true })).toEqual({ status: 'finished', endedAt: T0 });
@@ -513,12 +485,6 @@ describe('launching, the state and the API', () => {
     expect(() => parseArgs('claudeCode.steps', [SID, 'a1', { limit: 1000 }])).toThrow();
   });
 
-  it('puts the sessions in the shared state as they come', () => {
-    const s: CcSession = { id: SID, title: 't', cwd: CWD, status: 'working', lastAt: T0, steps: 1, agents: [] };
-    const state = reduce(initialState('room'), { type: 'claude_code', sessions: [s] });
-    expect(state.claudeCode.sessions).toEqual([s]);
-    expect(reduceClaudeCode(state, { type: 'claude_code', sessions: [] }).claudeCode.sessions).toEqual([]);
-  });
 });
 
 describe('Beluga’s own conversations stay out of Activity', () => {

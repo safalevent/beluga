@@ -92,6 +92,11 @@ beluga service install
 - **macOS**: a launchd agent, `~/Library/LaunchAgents/io.github.kayraucklnc.beluga.server.plist`.
   It starts when you log in. For a Mac mini that restarts on its own, turn on automatic login in
   System Settings › Users & Groups.
+- **The Beluga app on a computer of yours**: the app puts the same service in place by itself, so
+  Beluga keeps running when you quit the app and starts when you log in. When the app opens, it
+  joins that Beluga; when it quits, it hands its own Beluga over to the service. On your own app
+  Mac it's off until you turn it on. Settings › Your Computers › When You Quit Beluga › Keep
+  Running turns it on or off; off stops Beluga fully when you quit (BLG-1329).
 - **A container, or no systemd**: run `beluga up --foreground` as the container's command, or
   `beluga up`, which runs until the computer restarts.
 

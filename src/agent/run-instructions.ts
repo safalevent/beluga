@@ -4,6 +4,7 @@ import { buildGraphAppend } from './graph-prompt.js';
 import { type ShellSetup, buildAskOnlyAppend, buildChatSendAppend, buildChatVarsAppend, buildCommitAppend, buildKeepAppend, buildScratchAppend, buildShellAppend, buildShippedAppend, buildSystemAppend, buildThreadsAppend, loginShellSetup } from './prompt.js';
 import { buildForkedAppend } from './fork-prompt.js';
 import { buildLeanAppend, buildTurnAppend } from './lean-prompt.js';
+import { buildSharesAppend } from './share-tools.js';
 import { buildSyncMainAppend } from './sync-main.js';
 import { buildTerminalAppend } from './terminal-prompt.js';
 import type { AgentRunInput } from './types.js';
@@ -48,6 +49,7 @@ export function runInstructions(input: AgentRunInput, ownerName: string, agent?:
     (input.phoneBrief ?? '') +
     (input.terminal ? '' : (input.previewBrief ?? '')) +
     (input.sentinelBrief ?? '') +
+    (input.shareTools ? buildSharesAppend() : '') +
     (input.dialogue?.brief ?? '') +
     (input.setup && !askOnly ? input.setup.brief : '') +
     (input.scratchDir ? buildScratchAppend(input.scratchDir) : '') +

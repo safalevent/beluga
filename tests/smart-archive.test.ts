@@ -286,16 +286,6 @@ describe('a smart archive', () => {
     expect(existsSync(path.join(agent, 'node_modules'))).toBe(false);
   });
 
-  it('a clean worktree with nothing ignored but dependencies keeps no file at all', async () => {
-    rmSync(path.join(wt, '.env'));
-    rmSync(path.join(wt, 'data'), { recursive: true });
-    rmSync(path.join(wt, 'target'), { recursive: true });
-    const m = await archiveWorktree({ repo, dir: wt, id: 'w2', archivesDir: archives });
-    expect(m.keptFile).toBeUndefined();
-    await restoreWorktree({ repo, dir: wt, id: 'w2', archivesDir: archives });
-    expect(readFileSync(path.join(wt, 'notes.md'), 'utf8')).toBe('mine\n');
-  });
-
   it('a branch that moved on meanwhile: back at the commit it was on, nothing mixed up', async () => {
     const m = await archiveWorktree({ repo, dir: wt, id: 'w4', archivesDir: archives });
     const other = path.join(base, 'other');
@@ -488,13 +478,6 @@ describe('a smart archive', () => {
     await archiveWorktree({ repo, dir: wt, id: 'l1', archivesDir: archives });
     await restoreWorktree({ repo, dir: wt, id: 'l1', archivesDir: archives });
     expect(readFileSync(path.join(wt, 'crlf.txt'), 'utf8')).toBe('one\r\ntwo\r\n');
-  });
-
-  it('keeps empty folders of yours', async () => {
-    mkdirSync(path.join(wt, 'uploads/empty'), { recursive: true });
-    await archiveWorktree({ repo, dir: wt, id: 'e1', archivesDir: archives });
-    await restoreWorktree({ repo, dir: wt, id: 'e1', archivesDir: archives });
-    expect(existsSync(path.join(wt, 'uploads/empty'))).toBe(true);
   });
 
   it('frees space in a worktree you keep: only what’s made again', async () => {

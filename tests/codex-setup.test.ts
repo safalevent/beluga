@@ -3,7 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { CODEX_MISSING, CODEX_SIGN_IN, codexStatus } from '../src/agent/runtime/codex/status.js';
-import { CodexSessionsWatcher, codexStepWords } from '../src/core/claude-code/codex-watch.js';
+import { CodexSessionsWatcher } from '../src/core/claude-code/codex-watch.js';
 import { type CcSession, type ClaudeCodeSlice, outsideSessions, reduceClaudeCode, sessionApp } from '../src/core/claude-code/model.js';
 import { Store, initialState } from '../src/core/store.js';
 import { runtimeChoices } from '../src/shared/agent-runtimes.js';
@@ -104,9 +104,4 @@ describe('Codex sessions started outside Beluga', () => {
     expect(state.claudeCode.sessions.map((s) => s.id).sort()).toEqual(['claude-2', 'codex-1']);
   });
 
-  it('says what a step did in words', () => {
-    expect(codexStepWords('exec_command', JSON.stringify({ cmd: 'git status\nmore' }))).toBe('Ran git status');
-    expect(codexStepWords('apply_patch', undefined)).toBe('Edited files');
-    expect(codexStepWords('view_image', '{}')).toBe('Used view_image');
-  });
 });

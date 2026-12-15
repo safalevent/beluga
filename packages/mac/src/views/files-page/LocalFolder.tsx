@@ -10,7 +10,7 @@ import { copyText } from '../../lib/copy.js';
 import { openWithDefaultApp, revealInFinder } from '../../lib/files.js';
 import { pickFiles } from '../../lib/projects.js';
 import { revealLabel } from '../../lib/os-words.js';
-import { type Where, localCrumbs, shareAt, shortDate } from './files-page-model.js';
+import { type Where, behindFor, localCrumbs, namesText, shareAt, shortDate } from './files-page-model.js';
 import { LinkCard, MyShareCard } from './SyncCards.js';
 import { Crumbs } from './Crumbs.js';
 import { useFolderDrop } from './use-folder-drop.js';
@@ -56,6 +56,12 @@ export function LocalFolder({ path, home, homeName, narrow, onGo }: { path: stri
   useEffect(load, [load, tick]);
 
   const share = shareAt(mine, path);
+  // Who hasn't got each file and folder here yet (BLG-1375), on a folder you share to sync.
+  const syncPeers = useApp((st) => (share?.sync ? st.syncPeers[share.name] : undefined));
+  const roomPeers = useApp((st) => st.peers);
+  const friends = useApp((st) => st.network.friends);
+  const nameOf = (id: string): string => roomPeers.find((p) => p.peerId === id)?.name ?? friends.find((f) => f.peerId === id)?.name ?? 'Someone';
+  const lacking = (e: LocalEntry): string[] => (share && syncPeers?.length ? behindFor(syncPeers, e.path.slice(share.root.replace(/[\\/]$/, '').length + 1).split(/[\\/]/).join('/'), nameOf) : []);
   const link = links.find((l) => path === l.localRoot || path.startsWith(`${l.localRoot}/`));
   const entries = listing?.path === path ? listing.entries : [];
 
@@ -159,6 +165,7 @@ export function LocalFolder({ path, home, homeName, narrow, onGo }: { path: stri
                     <span className={cx(s.nameText, e.hidden && s.hiddenName)}>{e.name}</span>
                   )}
                   {e.dir && sharedRoot(e) ? <Icon name={sharedRoot(e)?.sync ? 'sync' : 'share'} size={12} className={s.shareMark} aria-label="Shared" /> : null}
+                  <BehindMark names={lacking(e)} dir={e.dir} />
                 </span>
                 <span className={s.date}>{shortDate(e.mtime, now)}</span>
                 <span className={s.size}>{e.dir ? '—' : sizeText(e.size)}</span>
@@ -169,6 +176,17 @@ export function LocalFolder({ path, home, homeName, narrow, onGo }: { path: stri
         </div>
       </div>
     </>
+  );
+}
+
+/** A file or folder some friends' copies don't have yet (BLG-1375): a small clock, who in its tooltip. */
+function BehindMark({ names, dir }: { names: readonly string[]; dir: boolean }) {
+  if (!names.length) return null;
+  const words = `${namesText(names)} ${names.length === 1 ? 'doesn’t' : 'don’t'} have ${dir ? 'everything in this folder' : 'this version'} yet`;
+  return (
+    <span className={s.behindTag} title={words} aria-label={words}>
+      <Icon name="clock" size={11} />
+    </span>
   );
 }
 

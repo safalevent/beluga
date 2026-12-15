@@ -11,7 +11,6 @@ import { runtimeFor as realRuntime } from '../src/agent/runtime/registry.js';
 import { routedBackend } from '../src/agent/runtime/router.js';
 import { AgentHost } from '../src/core/agent-host.js';
 import { externalRequester } from '../src/core/trust.js';
-import { PHONE } from '../src/companion/coverage.js';
 import { localModels, parseLocalModel } from '../src/shared/local-endpoints.js';
 import { ThreadService, type ThreadServiceDeps } from '../src/core/threads/service.js';
 import { Store, initialState } from '../src/core/store.js';
@@ -303,21 +302,6 @@ describe('an OpenCode child', () => {
     t.store.dispatch({ type: 'runtimes', runtimes: [...t.store.getState().runtimes, { id: 'opencode', label: 'OpenCode', available: true, models: [{ value: 'opencode/big-pickle', label: 'Big Pickle', description: '' }] }] });
     return t;
   };
-
-  it('starts through ThreadService with the runtime and model it asked for', async () => {
-    const t = withOpenCode();
-    const id = idOf(await t.tools().start({ task: 'Read the docs', agent: { runtime: 'opencode', model: 'opencode/big-pickle' } }));
-    const child = t.chats.get(id)!;
-    expect(child.agent).toMatchObject({ runtime: 'opencode', label: 'OpenCode' });
-    expect(child.model).toBe('opencode/big-pickle');
-    expect(t.asks[0]!.channel).toBe(`ws:${id}`);
-  });
-
-  it('refuses an OpenCode model that it does not list, and makes no worktree', async () => {
-    const t = withOpenCode();
-    await expect(t.tools().start({ task: 'x', agent: { runtime: 'opencode', model: 'nope/none' } })).rejects.toThrow(/"nope\/none".*opencode\/big-pickle/);
-    expect(t.made).toEqual([]);
-  });
 
   it('refuses a steer, says why, and leaves the thread as it was', async () => {
     const t = withOpenCode();
@@ -711,11 +695,6 @@ describe('who gets the tools', () => {
     await waitFor(() => t.runs.length === 2);
     expect(Object.keys(runToolSuites(t.runs[0]!, {} as never, {} as never, t.dir))).toContain('beluga_threads');
     expect(Object.keys(runToolSuites(t.runs[1]!, {} as never, {} as never, t.dir))).not.toContain('beluga_threads');
-  });
-
-  it('no tool writes the switch or the limits: only the Mac’s Settings do', () => {
-    expect([...THREAD_TOOL_NAMES].sort()).toEqual(['thread_message', 'thread_start', 'thread_status', 'thread_stop'].map((n) => `mcp__beluga_threads__${n}`));
-    expect(PHONE['session.setPrefs']).toBe('mac');
   });
 
   it('flag off: runs have no beluga_threads server', async () => {

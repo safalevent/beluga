@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { colorsFor, foundLabel, hasLook, importPatch, importSummary, nearestScrollback, themeOf, xtermColors } from '../packages/mac/src/lib/terminal-import-model.js';
+import { colorsFor, hasLook, importPatch, nearestScrollback, themeOf, xtermColors } from '../packages/mac/src/lib/terminal-import-model.js';
 import type { TermColors, TerminalLook } from '../src/terminal/import/look.js';
 
 const ansi = (fill: string | null = null): Array<string | null> => Array.from({ length: 16 }, (_, i) => (i === 1 ? '#ff0000' : fill));
@@ -28,13 +28,7 @@ describe('bringing a terminal’s look into Beluga’s', () => {
     expect(nearestScrollback(0)).toBe(1000);
   });
 
-  it('says what it brings in a few words', () => {
-    expect(importSummary({ theme: { name: 'Mocha', colors: dark, light }, font: 'Hack', fontSize: 13, cursor: 'bar', cursorBlink: true, scrollback: 10_000, optionMeta: true }, (f) => f !== 'Hack')).toEqual(['Mocha colours, light and dark', 'Hack (not installed here) 13 pt', 'Bar cursor, blinking', '10,000 lines back', 'Option as Meta']);
-    expect(importSummary({ font: '', cursorBlink: false, lineHeight: 1.3 })).toEqual(['SF Mono', 'Cursor, steady', '1.30× lines']);
-  });
-
-  it('names a terminal with its profile, and knows when there’s nothing to bring', () => {
-    expect(foundLabel({ app: 'iterm2', name: 'iTerm2', installed: true, look: { profile: 'Default', fontSize: 12 }, notes: [] })).toBe('iTerm2 · Default');
+  it('knows when there’s nothing to bring', () => {
     expect(hasLook({ app: 'terminal', name: 'Terminal', installed: true, look: { profile: 'Basic' }, notes: [] })).toBe(false);
     expect(hasLook({ app: 'warp', name: 'Warp', installed: true, notes: [] })).toBe(false);
   });

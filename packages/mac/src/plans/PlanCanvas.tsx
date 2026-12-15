@@ -1,6 +1,6 @@
 import '@xyflow/react/dist/base.css';
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Background, BackgroundVariant, BaseEdge, type Edge, EdgeLabelRenderer, type EdgeProps, Handle, type Node, type NodeProps, Panel, Position, ReactFlow, ReactFlowProvider, useReactFlow } from '@xyflow/react';
+import { Background, BackgroundVariant, BaseEdge, type Edge, EdgeLabelRenderer, type EdgeProps, Handle, type Node, type NodeProps, Panel, Position, ReactFlow, ReactFlowProvider, useReactFlow, useStore } from '@xyflow/react';
 import { AUTONOMY_INFO } from '@beluga/core/plans/model.js';
 import type { MilestoneView, PlanView, TaskView } from '@beluga/core/plans/progress.js';
 import { IconButton, Working, cx } from '../components/ui.js';
@@ -11,7 +11,7 @@ import { layout } from '../components/graph/layout.js';
 import { useSharpZoom } from '../components/graph/sharp-zoom.js';
 import { breath, turn, useLive } from '../lib/live-motion.js';
 import { MILESTONE_STATE, type MilestoneJoin, type PlanGraphShape, TASK_STATE, changeMarks, gateId, graphShape, groupId, lockWords, milestoneJoin, milestoneLink, milestoneNowWords, startingMilestones, taskNodeId, taskWords, tasksSayProject, waitingMilestones } from './plans-model.js';
-import { type Box, COMPACT_STATES, FOLDS_KEY, type Folds, GLIDE_MS, MILESTONE, type MilestoneFrame, PLAN_GAPS, acrossShown, arrowHead, firstFraming, framing, isFolded, joinAt, labelAt, milestoneAnchors, milestoneFrame, milestoneHeadWidth, milestoneRoute, placeMilestones, readFolds, taskSize, taskWidth, withFold } from './plan-layout.js';
+import { type Box, COMPACT_STATES, FOLDS_KEY, type Folds, GLIDE_MS, MILESTONE, type MilestoneFrame, PLAN_GAPS, acrossShown, arrowHead, firstFraming, framing, isFolded, joinAt, labelAt, milestoneAnchors, milestoneFrame, milestoneHeadWidth, milestoneRoute, panLimits, placeMilestones, readFolds, taskSize, taskWidth, withFold, zoomStep } from './plan-layout.js';
 import { measureText } from './measure-text.js';
 import { useCardClock, useCheckerChat, useClock, usePlanActions } from './use-plans.js';
 import { useGlide } from './use-glide.js';
@@ -449,6 +449,11 @@ function Canvas({ view, keys, selected, onSelect, onStart, startable, readOnly =
     const at = laid && firstFraming(size(), { places: laid.boxes, all: shape.milestones.map((m) => m.id), open: view.open.map((m) => m.milestone.id), waiting: waitingMilestones(view) });
     if (at) void flow.setViewport(at, { duration: ms });
   };
+  // You can look around the plan, never lose it: its edge stops at the middle of the view.
+  const zoom = useStore((s) => zoomStep(s.transform[2]));
+  const viewW = useStore((s) => s.width);
+  const viewH = useStore((s) => s.height);
+  const extent = useMemo(() => laid && panLimits({ width: viewW, height: viewH }, [...laid.boxes.values()], zoom), [laid, viewW, viewH, zoom]);
   const reframe = useRef(frameFirst);
   reframe.current = frameFirst;
   const shown = useRef<readonly Box[]>([]);
@@ -505,6 +510,7 @@ function Canvas({ view, keys, selected, onSelect, onStart, startable, readOnly =
         panOnScroll
         zoomOnPinch
         panOnDrag
+        {...(extent ? { translateExtent: extent } : {})}
         // A milestone (open, anywhere but its cards) or its gate: the milestone's details; a card: its task's.
         onNodeClick={(_e, n) => (n.className === c.foldedAway || (n.type === 'milestone' && n.data.folded) ? undefined : onSelect(n.type === 'gate' ? n.id : n.type === 'milestone' ? gateId(n.id.replace(/^m:/, '')) : n.id.replace(/^t:/, '')))}
         onNodeMouseEnter={(_e, n) => (n.type === 'task' ? setHot(n.id) : undefined)}

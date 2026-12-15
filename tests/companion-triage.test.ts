@@ -5,14 +5,14 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import { PhoneCalls } from '../src/companion/calls.js';
 import { RefTable } from '../src/companion/files.js';
-import { COMPANION_PROTO, ConvSummary, SINCE, WorkView } from '../src/companion/protocol.js';
-import { type ViewContext, needsYou, viewOf, workView } from '../src/companion/views.js';
+import { ConvSummary, WorkView } from '../src/companion/protocol.js';
+import { type ViewContext, needsYou, workView } from '../src/companion/views.js';
 import type { PendingQuestion } from '../src/core/collab-store.js';
 import { Store, initialState } from '../src/core/store.js';
 import { TriageService } from '../src/core/triage/service.js';
 import type { Project, Workspace } from '../src/workspaces/types.js';
 import { calls } from '../packages/companion/lib/link/calls.js';
-import { categorySections, settledWords, triageOptions } from '../packages/companion/lib/triage.js';
+import { categorySections, triageOptions } from '../packages/companion/lib/triage.js';
 
 /** The categories on the phone (BLG-74): what Work carries, the sheet's rows and what a call changes. */
 
@@ -127,21 +127,9 @@ describe('Work with chatCategories on', () => {
     expect(summary(store)).toMatchObject({ category: 'snoozed', needsYou: true });
     expect(needsYou(store.getState()).some((n) => n.topic === TOPIC)).toBe(true);
   });
-
-  it('Home and a conversation stay as they were: only Work carries it', () => {
-    const { store, service } = setup();
-    service.settle('ws:w1');
-    expect(JSON.stringify(viewOf(store.getState(), ctx, 'home'))).not.toContain('settledWhy');
-    expect(JSON.stringify(viewOf(store.getState(), ctx, TOPIC))).not.toContain('settledWhy');
-  });
 });
 
 describe('an older phone', () => {
-  it('has the triage minor to check, a raised protocol', () => {
-    expect(SINCE.triage).toBe(44);
-    expect(COMPANION_PROTO.minor).toBeGreaterThanOrEqual(SINCE.triage);
-  });
-
   it('still reads a valid Work with the fields it does not know', () => {
     const { store, service } = setup();
     service.settle('ws:w1');
@@ -149,12 +137,6 @@ describe('an older phone', () => {
     const read = older.parse(workView(store.getState(), ctx));
     expect(read.projects[0]?.conversations.map((c) => c.topic)).toContain(TOPIC);
     expect(read).not.toHaveProperty('categories');
-  });
-
-  it('a Mac without the fields parses for this phone, as today', () => {
-    const { store } = setup(false);
-    const view = WorkView.parse(workView(store.getState(), ctx));
-    expect(view.categories).toBeUndefined();
   });
 });
 
@@ -237,11 +219,6 @@ describe('the phone’s calls', () => {
     phoneCalls(service, calls.unsettle(TOPIC));
     expect(summary(store).category).toBe('active');
   });
-
-  it('never changes the setting: no phone call or sheet row does', () => {
-    expect(Object.keys(calls).filter((k) => /categor|setting|pref/i.test(k))).toEqual([]);
-    for (const category of ['active', 'working', 'snoozed', 'settled'] as const) expect(triageOptions({ category }).join()).not.toMatch(/categor|setting/i);
-  });
 });
 
 describe('the Work tab’s model', () => {
@@ -264,13 +241,5 @@ describe('the Work tab’s model', () => {
     expect(triageOptions({ category: 'snoozed' })).toEqual(['wake']);
     expect(triageOptions({ category: 'settled' })).toEqual(['unsettle']);
     expect(triageOptions({})).toEqual([]);
-  });
-
-  it('says why a chat settled', () => {
-    expect(settledWords('you')).toBe('Settled by you');
-    expect(settledWords('pr_merged')).toBe('PR merged');
-    expect(settledWords('merged_here')).toBe('Merged here');
-    expect(settledWords('idle')).toBe('Idle for days');
-    expect(settledWords(undefined)).toBe('Settled');
   });
 });

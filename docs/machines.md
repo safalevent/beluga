@@ -68,6 +68,61 @@ as missing. An action from a newer computer that your app doesn't know is skippe
 of its state follows within a few seconds. An action your app can't apply brings a fresh copy at
 once. The computer's cached state on this Mac (`machines/cache.ts`) skips such an action the same way.
 
+## Your other Macs and PCs
+
+Every Mac or PC of yours that runs the Beluga app is the same you. There is no main one: each one
+drives the others, and the others drive it.
+
+- **Adding one.** On the other Mac, run `beluga pair --computer`, then use **Add a Computer… › Link
+  or Code** here. Because that Mac has the app, it joins as one of your devices, not as a computer
+  that only does work. Check the four pictures, then press **Join**.
+- **Each drives the other.** Your other Mac is in **Your Computers** on this one, and this one is in
+  its list. **Runs on** in either app can start a worktree, a run or a chat on the other.
+- **Let My Other Devices Run Work Here** is on by default. Turn it off on a Mac, and your other
+  devices can't start work there. Their **Runs on** says why.
+- **You on the network moves by itself.** One of your Macs runs your friends network at a time.
+  When it quits, it gives your network to the Mac it heard from last, in a few seconds. When it
+  goes away without quitting (it sleeps, or its network goes), another Mac of yours takes over after
+  10 minutes. Nobody has to choose. A computer you made your Always On stays your Always On.
+- **A headless computer only does work.** A Linux server or a Mac mini without the app is driven
+  by your apps. It never drives a Mac.
+
+## A copied Beluga
+
+Migration Assistant, a Time Machine restore or a copy of `~/.beluga` brings your account to another
+computer whole. Beluga sees that the hardware changed. Before anything goes online, it stops the
+copy, so there is never a second you on the network. The copy asks once what it becomes:
+
+- **Make It One of My Devices.** The copy gets its own key and address, and joins your devices as
+  one more Mac. Your friends, chats and network stay where they are. The Mac it came from lists it
+  after their first sync.
+- **Start Fresh.** The copied account goes into a folder in `~/.beluga` (it is kept, not deleted),
+  and this computer starts as someone new.
+
+**This Mac Is Me**, in Settings › Your Computers, is for one case only: the computer the copy came
+from no longer runs Beluga as you (you replaced it). Then this computer becomes you on the network.
+From a terminal: `beluga computers make-mine` or `beluga computers start-fresh`.
+
+## Work another device asked for
+
+When your MacBook starts a worktree on your Mac mini, the work belongs to the MacBook.
+
+- **On the MacBook**, the work shows as usual, and its questions and approvals ring there.
+- **On the Mac mini**, it is under **For Your Other Devices** in the sidebar, marked **For MacBook**.
+  Its conversation is watch-only. It doesn't ring there while the MacBook is around.
+- **Take Over Here** makes it the Mac mini's own work: it goes back to its project, with the message
+  box, and its questions ring on the Mac mini.
+- If the MacBook is gone for 15 minutes, the Mac mini rings for that work itself, so nothing waits
+  where nobody sees it.
+
+Your phone shows who asked for the work, and offers **Take Over Here** too.
+
+## When you quit Beluga
+
+**Keep Running**, in Settings › Your Computers, keeps Beluga running on this Mac after you quit the
+app, and starts it again when you log in. Your other devices and your phone still reach this Mac
+while the app is closed. It is off on a Mac you use, and on by itself on a computer of yours.
+
 ## Where new work runs
 
 ### Run New Work On
@@ -83,7 +138,9 @@ sentinels you start from now on go:
   work stays here. Its line says which computer it would pick now, and why.
 
 The setting says where new work goes now, and why: when the computer you chose is offline, on
-another version or has Claude signed out, new work runs on this Mac for now, and it says so.
+another version or doesn't have your agent signed in, new work runs on this Mac for now, and it
+says so. A computer is judged for the agent the work runs on: with Codex as your agent (or as the
+project's), a computer with Codex signed in takes the work, Claude or not.
 
 ### Runs on, per task
 
@@ -91,11 +148,16 @@ Once you have a computer, a **Runs on** chip sits beside the mode and model wher
 the chat's box, a project's home, New Plan and New Sentinel. It starts from Run New Work On and
 remembers your last pick per project.
 
-Its menu lists **This Mac**, each computer with its line, and **Best Available**. A computer that
-can't take the work is greyed, with why: **Offline since 14:02**, **Claude isn't signed in there**,
-**Claude's limit resets at 16:00**, **On another version: update it in Settings**. If the computer you
-picked can't take it when you send, nothing starts: you're told why, and you pick another or wait.
-Work is never quietly made somewhere you didn't choose.
+Its menu lists **This Mac**, each computer with its line, and **Best Available**. The agent it
+checks for is the work's own: the one picked for it, else the project's, else yours. A computer that
+can't run that agent is greyed, with why: **Codex isn't signed in there**, **Claude's limit resets
+at 16:00**, **On another version: update it in Settings**.
+
+A computer that doesn't answer now (**Offline since 14:02 · reached when you send**) can still be
+picked: it may only be asleep. When you send, the work's page says **Reaching …** while your app
+tries it again; once it answers, the work starts there as usual. If it still doesn't answer, the
+page says so in plain words, with **Try Again**, and nothing is lost. Work is never quietly made
+somewhere you didn't choose.
 
 Without a computer paired, there's no chip and nothing changes.
 
@@ -239,13 +301,31 @@ lists its projects and starts the work there.
 
 ## Offline computers
 
+A computer of yours stays awake by itself while it's on power, so it doesn't drop off while it's
+idle (a Mac mini, a desktop). A laptop on battery still sleeps, and closing its lid still sleeps it:
+macOS doesn't let an app stop that.
+
 A computer that's offline stays in your list, greyed, with when it was last seen. Its worktrees
 stay in your sidebar and open from what this Mac last saw, read-only, files you looked at included.
 Calls that need it say so at once instead of waiting. When it's back, each window catches up by
 itself, terminals included; nothing to reload.
 
+- **Messages wait for it.** A message you send to its conversation while it's offline waits above
+  the message box as **Waiting for <computer>**, with **Cancel**. It sends itself, in order, when the
+  computer is back, also after this Mac restarts. Up to 50 messages wait for each computer. Other
+  actions (stop, approve, git) say at once that the computer can't be reached.
+- **Waking it.** When a computer on the same network doesn't answer, Beluga sends it a Wake-on-LAN
+  packet, then asks again. A Mac wakes for it with **Wake for network access** on (System Settings ›
+  Energy). Off that network, Beluga doesn't try.
+- **Your phone** lists the messages that wait, on Home, each with **Cancel**.
+
 A link that drops while you work doesn't freeze anything: the toolbar says **Reconnecting**, and the
 app dials again by itself.
+
+## Your account
+
+Your account is a file you can save, sign out of and sign back in with, on any of your devices.
+See the [accounts guide](guide/accounts.md).
 
 ## Forgetting a computer
 

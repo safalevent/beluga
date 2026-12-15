@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest';
 import type { ProjectTeam } from '../src/core/team/model.js';
 import type { FriendView, GroupView } from '../src/net/mesh/views.js';
 import { knownPerson, knownTag, requestWith } from '../packages/mac/src/network/person-model.js';
-import { foundLine, offerWords } from '../packages/mac/src/network/net-model.js';
 
 /** A clicked name's card: how you know them and what's left to do (packages/mac/src/network/person-model.ts, BLG-1041). */
 
@@ -33,21 +32,5 @@ describe('who someone is to you', () => {
     expect(requestWith([offer('out')], id('b'), now)).toBe('asked');
     expect(requestWith([offer('out'), offer('in')], id('b'), now)).toBe('theyAsked');
     expect(requestWith([offer('out', now)], id('b'), now)).toBeUndefined();
-  });
-});
-
-describe('friend request words', () => {
-  it('say how they know you', () => {
-    expect(offerWords({ name: 'bob', via: 'acme/api' }, false).label).toBe('bob from the acme/api team wants to add you as a friend');
-    expect(offerWords({ name: 'bob', through: 'a friend of ann' }, false)).toEqual({ label: 'bob, a friend of ann, wants to add you as a friend', detail: 'bob is a friend of ann and asks to be friends on the Beluga network' });
-    expect(offerWords({ name: 'bob' }, true).detail).toBe('bob is in your room and asks to be friends on the Beluga network');
-    expect(offerWords({ name: 'bob' }, false).detail).toBe('bob asks to be friends on the Beluga network');
-  });
-
-  it('name the friends someone found is known through', () => {
-    expect(foundLine([{ name: 'ann' }])).toBe('Friend of ann');
-    expect(foundLine([{ name: 'ann' }, { name: 'bob' }])).toBe('Friend of ann and bob');
-    expect(foundLine([{ name: 'ann' }, { name: 'bob' }, { name: 'cat' }])).toBe('Friend of ann, bob and 1 other');
-    expect(foundLine([{ name: 'ann' }, { name: 'bob' }, { name: 'cat' }, { name: 'dan' }])).toBe('Friend of ann, bob and 2 others');
   });
 });

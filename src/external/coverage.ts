@@ -26,6 +26,7 @@ const REASONS = {
     WEB_SESSION: 'A browser session can answer approvals and read secret values, which no agent does (BLG-244).',
     CONSENT: 'Usage statistics are the person\'s consent, given in Beluga itself: an answer no agent gives.',
     AFTER_DEPLOY: 'Archiving or deleting a worktree once its deploy passes is a person\'s pick, in its branch menu.',
+    TAKE_OVER: 'Take Over Here is the person’s own pick on the computer that runs the work, in its conversation.',
   },
   grant: {
     GRANTS: 'An agent never reads or changes a grant, its own or another agent\'s.',
@@ -46,14 +47,17 @@ const REASONS = {
     PAIRING: 'A person pairs a phone, with the phone in hand.',
     SIGN_IN: 'A sign-in is a person\'s, in a browser.',
     COMPUTER_PAIRING: 'Pairing a computer is a person\'s, with both computers in hand.',
+    COPIED_INSTALL: 'Whether a copied Beluga install is you, one of your devices or a fresh start is a person\'s pick, on that computer.',
   },
   install: {
     INSTALLS: 'It downloads or runs a program on this computer: a person adds agents, in Settings.',
     VIEW_SOURCE: 'It runs a view\'s source, which can be a command: sentinel_try_source tries one under its own class.',
     COMPUTER_INSTALL: 'It installs Beluga on another computer.',
+    KEEP_RUNNING: 'Whether Beluga keeps running on this computer after you quit is a person\'s pick, in Settings › Your Computers.',
   },
   account: {
     SUBSCRIPTIONS: 'Which of your accounts pays for a run, and what they are called, is yours alone.',
+    ACCOUNT: 'Your account is managed by you on this device: an agent never saves, signs out of or signs in to it.',
   },
   window: {
     WINDOW_LOAD: 'The window notes a part of itself that did not load: an agent has no window.',
@@ -67,20 +71,21 @@ const REASONS = {
   },
   not_yet: {
     MOVE: 'Moving work between your computers is a protocol the app drives between two computers: no tool yet (B2-123).',
+    OUTBOX: 'Messages waiting for an offline computer, and reaching one now, came after the computers tools: no tool yet (BLG-1325, BLG-1333).',
   },
 } as const satisfies Record<RefusalKind, Record<string, string>>;
 
 /** Each refusal's kind, by its words: tests/external-parity.test.ts holds every refused row to one. */
 export const REFUSAL_KIND: ReadonlyMap<string, RefusalKind> = new Map(Object.entries(REASONS).flatMap(([kind, reasons]) => Object.values(reasons).map((reason) => [reason, kind as RefusalKind] as const)));
 
-const { APPROVALS, AUTOPILOT, WEB_SESSION, CONSENT, AFTER_DEPLOY } = REASONS.approval;
+const { APPROVALS, AUTOPILOT, WEB_SESSION, CONSENT, AFTER_DEPLOY, TAKE_OVER } = REASONS.approval;
 const { GRANTS, CHROME, LOCAL_FILES } = REASONS.grant;
 const { SECRET_VALUES, ENV_LIST, TEAM_ENV, FORK_SECRETS, TRACES, TURN, COMPUTER_SECRETS } = REASONS.secret;
-const { PAIRING, SIGN_IN, COMPUTER_PAIRING } = REASONS.sign_in;
-const { INSTALLS, VIEW_SOURCE, COMPUTER_INSTALL } = REASONS.install;
-const { SUBSCRIPTIONS } = REASONS.account;
+const { PAIRING, SIGN_IN, COMPUTER_PAIRING, COPIED_INSTALL } = REASONS.sign_in;
+const { INSTALLS, VIEW_SOURCE, COMPUTER_INSTALL, KEEP_RUNNING } = REASONS.install;
+const { SUBSCRIPTIONS, ACCOUNT } = REASONS.account;
 const { WINDOW_LOAD, PREVIEW, MCP_APP, SAVE_PANEL, AGENT_TERM, SCREEN_REPORT, CALL_PORT, PHONE_SCREEN } = REASONS.window;
-const { MOVE } = REASONS.not_yet;
+const { MOVE, OUTBOX } = REASONS.not_yet;
 
 export const EXTERNAL_ACCESS: Record<Method, ExternalAccess> = {
   'session.submit': 'covered',
@@ -180,6 +185,7 @@ export const EXTERNAL_ACCESS: Record<Method, ExternalAccess> = {
   'workspaces.startWorktree': 'covered',
   'workspaces.branches': 'covered',
   'workspaces.fork': 'covered',
+  'workspaces.takeOver': { refused: TAKE_OVER },
   'workspaces.editPrompt': 'covered',
   'workspaces.continueInWorktree': 'covered',
   'workspaces.archive': 'covered',
@@ -309,6 +315,13 @@ export const EXTERNAL_ACCESS: Record<Method, ExternalAccess> = {
   'local.statFiles': 'gated',
   'network.status': 'covered',
   'network.setEnabled': 'gated',
+  'account.status': { refused: ACCOUNT },
+  'account.save': { refused: ACCOUNT },
+  'account.signOut': { refused: ACCOUNT },
+  'account.signIn': { refused: ACCOUNT },
+  'account.switch': { refused: ACCOUNT },
+  'account.forget': { refused: ACCOUNT },
+  'account.startNew': { refused: ACCOUNT },
   'network.friends.list': 'covered',
   'network.friends.invite': 'covered',
   'network.friends.accept': 'covered',
@@ -569,6 +582,8 @@ export const EXTERNAL_ACCESS: Record<Method, ExternalAccess> = {
   'team.envFetch': { refused: TEAM_ENV },
   'team.envUse': { refused: TEAM_ENV },
   'team.envSkip': { refused: TEAM_ENV },
+  'team.envOfferAsk': { refused: TEAM_ENV },
+  'team.envOfferSkip': { refused: TEAM_ENV },
   'team.envRefresh': { refused: TEAM_ENV },
   'git.fetch': 'covered',
   'git.fetchIfStale': 'covered',
@@ -726,6 +741,14 @@ export const EXTERNAL_ACCESS: Record<Method, ExternalAccess> = {
   'files.readRange': 'gated',
   'machines.alwaysOn': 'gated',
   'machines.alwaysOn.status': 'covered',
+  'machines.outbox': { refused: OUTBOX },
+  'machines.outbox.cancel': { refused: OUTBOX },
+  'machines.copy': { refused: COPIED_INSTALL },
+  'machines.copy.keepHere': { refused: COPIED_INSTALL },
+  'machines.copy.makeMine': { refused: COPIED_INSTALL },
+  'machines.copy.startFresh': { refused: COPIED_INSTALL },
+  'machines.keepRunning': { refused: KEEP_RUNNING },
+  'machines.keepRunning.set': { refused: KEEP_RUNNING },
   'machines.devices': 'covered',
   'machines.download.fetch': { refused: MOVE },
   'machines.download.piece': { refused: MOVE },
@@ -742,6 +765,7 @@ export const EXTERNAL_ACCESS: Record<Method, ExternalAccess> = {
   'machines.join.start': { refused: COMPUTER_PAIRING },
   'machines.leftBehind': 'covered',
   'machines.list': 'covered',
+  'machines.reach': { refused: OUTBOX },
   'machines.look': 'gated',
   'machines.pair.cancel': { refused: COMPUTER_PAIRING },
   'machines.pair.start': { refused: COMPUTER_PAIRING },

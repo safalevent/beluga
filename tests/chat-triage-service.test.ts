@@ -12,7 +12,6 @@ import { normalizeBody } from '../src/core/plans/edit.js';
 import type { Plan } from '../src/core/plans/model.js';
 import { categoryOf } from '../src/core/triage/model.js';
 import { triageFacts } from '../src/core/triage/facts.js';
-import { PHONE } from '../src/companion/coverage.js';
 import { encodeFailure } from '../src/shared/run-failure.js';
 import type { Project, Workspace } from '../src/workspaces/types.js';
 import type { WorktreeEvent } from '../src/core/workspace-controller.js';
@@ -488,18 +487,6 @@ describe('Remind Me Later from before BLG-770', () => {
   });
 });
 
-describe('the reminder', () => {
-  it('says what waits there: a conflict, failing checks, news', () => {
-    const store = makeStore(false);
-    start(store).snooze(CH, NOW + HOUR);
-    store.dispatch({ type: 'conflicts', id: 'w1', files: ['a.ts'] });
-    store.dispatch({ type: 'pr', id: 'w1', pr: { number: 3, url: 'u', state: 'OPEN', title: 't', draft: false, checks: 'failing' } });
-    chat(store, 'bob', 'news');
-    vi.advanceTimersByTime(HOUR + 1_000);
-    expect(notices[0]?.body).toBe('A merge conflict to resolve · Checks failed on its pull request · 1 new message');
-  });
-});
-
 describe('notifications', () => {
   const inbox = (store: Store) => store.getState().inbox.map((n) => n.title);
 
@@ -553,10 +540,6 @@ describe('the API', () => {
     expect(store.getState().triage[CH]?.autoSettle).toBe(false);
     service.setAutoSettle(CH, true);
     expect(store.getState().triage[CH]?.autoSettle).toBeUndefined();
-  });
-
-  it('every method is the phone’s', () => {
-    for (const m of ['triage.settle', 'triage.unsettle', 'triage.snooze', 'triage.wake', 'triage.setAutoSettle'] as const) expect(PHONE[m]).toBe('phone');
   });
 });
 
@@ -1091,13 +1074,6 @@ describe('auto-settle', () => {
       board.update(issue.id, { status: 'done' }, { kind: 'beluga' });
       expect(statusOf(store, issue.id)).toBe('done');
       expect(category(store)).toBe('active');
-    });
-
-    it('src/core/triage does not import the board at runtime', () => {
-      for (const f of ['model', 'facts', 'service', 'auto-settle', 'launch']) {
-        const src = readFileSync(path.resolve(`src/core/triage/${f}.ts`), 'utf8');
-        expect(src).not.toMatch(/^import (?!type)[^'"]*from '[^']*board\//m);
-      }
     });
   });
 });

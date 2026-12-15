@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { AgentOrigin, CcAgent, CcSession } from '../src/core/claude-code/model.js';
-import { agentIdOfPath, agentResidue, agentOfToolUse, agentOfWorktree, agentTitle, byStart, cappedAgents, effortLabel, inStartOrder, isAgentWorktree, modelLabel, steerPrompt, steerable, subAgentsSummary, subAgentsUnder } from '../packages/mac/src/claude-code/subagents-model.js';
+import { agentIdOfPath, agentResidue, agentOfToolUse, agentOfWorktree, byStart, cappedAgents, inStartOrder, isAgentWorktree, steerPrompt, steerable, subAgentsUnder } from '../packages/mac/src/claude-code/subagents-model.js';
 
 const agent = (id: string, extra: Partial<CcAgent> = {}): CcAgent => ({ id, description: `Task ${id}`, type: 'general-purpose', background: true, status: 'finished', startedAt: 1, lastAt: 2, steps: 3, ...extra });
 const session = (id: string, agents: CcAgent[], extra: Partial<CcSession> = {}): CcSession => ({ id, title: id, cwd: '/r', status: 'idle', lastAt: 1, steps: 1, agents, ...extra });
@@ -70,18 +70,10 @@ describe('sub-agents in the Mac app', () => {
     expect(shownIds(['running', 'running', 'finished', 'running', 'running'])).toEqual(shownIds(['finished', 'failed', 'running', 'finished', 'idle']));
   });
 
-  it('sums up a folded group plainly', () => {
-    const subs = (n: number, running: number) => Array.from({ length: n }, (_, i) => ({ agent: agent(`a${i}`, { status: i < running ? 'running' : 'finished' }) }));
-    expect(subAgentsSummary(subs(4, 1))).toBe('4 sub-agents · 1 running');
-    expect(subAgentsSummary(subs(3, 0))).toBe('3 sub-agents');
-    expect(subAgentsSummary(subs(1, 1))).toBe('1 sub-agent · 1 running');
-  });
-
   it('says plainly what a sub-agent left, and only clears what has nothing to lose', () => {
     const wt = { path: WT, branch: 'worktree-agent-x' };
     const done = { agent: agent('d', { worktree: wt }), session: mine };
     expect(agentResidue(done, { status: { changed: 1, ahead: 2, behind: 0 } })).toMatchObject({ kind: 'some', short: '2 commits · 1 file', clearable: false });
-    expect(agentResidue(done, { status: { changed: 1, ahead: 2, behind: 0 } }).long).toBe('Left 2 commits not in main and 1 uncommitted file in its worktree (branch worktree-agent-x). Archiving it keeps them.');
     expect(agentResidue(done, { status: { changed: 0, ahead: 0, behind: 3 } })).toMatchObject({ kind: 'none', short: 'Nothing left', clearable: true });
     expect(agentResidue(done, {})).toMatchObject({ kind: 'unknown', clearable: false });
     // Its worktree is gone already.
@@ -93,13 +85,7 @@ describe('sub-agents in the Mac app', () => {
     expect(agentResidue({ agent: agent('r', { status: 'running', worktree: wt }), session: mine }, { status: { changed: 0, ahead: 0, behind: 0 } }).clearable).toBe(false);
   });
 
-  it('says models, effort and names plainly; steering goes through the lead Claude', () => {
-    expect(modelLabel('claude-opus-5-5')).toBe('Opus 5.5');
-    expect(modelLabel('claude-sonnet-5-5-20261001')).toBe('Sonnet 5.5');
-    expect(modelLabel('sonnet')).toBe('Sonnet');
-    expect(modelLabel(undefined)).toBeUndefined();
-    expect(effortLabel('medium')).toBe('Medium effort');
-    expect(agentTitle(agent('abcdef123', { description: 'Sub-agent' }))).toBe('Agent abcdef1');
+  it('steering goes through the lead Claude', () => {
     const p = steerPrompt(live, ' use the staging DB ');
     expect(p).toContain('use the staging DB');
     expect(p).toContain('SendMessage (to: "live1")');

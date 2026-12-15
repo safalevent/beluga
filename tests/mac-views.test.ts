@@ -143,7 +143,6 @@ describe('a plain Markdown table', () => {
     expect(view.rows[1]).toMatchObject({ 'Column 1': "Where it's saved", 'Phone (Settings › Voice)': 'On the phone' });
     // Two blank headings stay apart; a heading never given still reads from its key.
     expect(tableView({ columns: ['', '', 'n'], rows: [['a', 'b', '1']] })!.columns.map((c) => c.key)).toEqual(['Column 1', 'Column 2', 'n']);
-    expect(headingOf({ key: 'created_at' })).toBe('Created at');
   });
 });
 

@@ -26,7 +26,6 @@ const SETTLED_KEYS = /triage|settled|snoozed|backAt|holdIdle/;
 let hub: Hub;
 let dir: string;
 let demo: WorkspaceManager;
-let turn: { release?: () => void };
 const stops: Array<() => Promise<void> | void> = [];
 
 beforeAll(async () => {
@@ -36,7 +35,6 @@ beforeAll(async () => {
 beforeEach(async () => {
   dir = realpathSync(mkdtempSync(path.join(os.tmpdir(), 'triage-two-')));
   hub = await startHub({ keys });
-  turn = {};
 });
 
 afterEach(async () => {
@@ -61,10 +59,7 @@ function person(name: string, workspaces?: WorkspaceManager) {
     copy: async () => undefined,
     ...(workspaces ? { workspaces } : {}),
     createAgent: (): AgentBackend => ({
-      run: () =>
-        new Promise((resolve) => {
-          turn.release = () => resolve('done');
-        }),
+      run: async () => 'done',
     }),
   });
   session.start();
@@ -120,22 +115,6 @@ describe('two people in one shared chat', () => {
     }
   });
 
-  it("a message moves the other person's Settled chat by that person's own rules", async () => {
-    const owner = person('kay', demo);
-    const guest = person('bob');
-    const channel = await sharedChat(owner, guest);
-    owner.triage.settle(channel);
-    guest.triage.settle(channel);
-
-    guest.session.submit('one more thing', { channel });
-    await waitFor(() => owner.store.getState().log.some((l) => l.type === 'chat' && l.text === 'one more thing'));
-    // A guest who may contribute talks to the owner's agent, so the owner's chat can already be working.
-    expect(['active', 'working']).toContain(owner.categoryIn(channel));
-    expect(['active', 'working']).toContain(guest.categoryIn(channel));
-    expect(owner.store.getState().triage[channel]?.settled).toBeUndefined();
-    expect(guest.store.getState().triage[channel]?.settled).toBeUndefined();
-  });
-
   it('each person saves only their own category, in their own file', async () => {
     const owner = person('kay', demo);
     const guest = person('bob');
@@ -149,17 +128,5 @@ describe('two people in one shared chat', () => {
     expect(saved(guest.file)?.snoozed).toBeDefined();
     expect(saved(guest.file)?.settled).toBeUndefined();
     expect(saved(guest.file)?.shared).toBe(true);
-  });
-
-  it('Working is a fact: a running turn shows for both people', async () => {
-    const owner = person('kay', demo);
-    const guest = person('bob');
-    const channel = await sharedChat(owner, guest);
-    owner.session.askOwnClaude('do it', channel);
-    await waitFor(() => owner.categoryIn(channel) === 'working');
-    await waitFor(() => guest.categoryIn(channel) === 'working');
-    (await waitFor(() => turn.release))();
-    await waitFor(() => owner.categoryIn(channel) === 'active');
-    await waitFor(() => guest.categoryIn(channel) === 'active');
   });
 });

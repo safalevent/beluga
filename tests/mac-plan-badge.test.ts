@@ -54,6 +54,22 @@ describe('the plan row’s badge', () => {
     const s = apply(busy(), { type: 'question_add', question: { qid: 'q1', requestId: 'r9', owner: 'me', channel: 'ws:t2', picked: {}, question: { kind: 'question', questions: [{ question: 'Which?', header: '', options: [], multiSelect: false }] } } });
     expect(planRowSignal(s, plan)).toMatchObject({ level: 'needs', need: 'question', unread: 0, tip: 'KLD-12 asks a question' });
   });
+
+  it('a done plan never shows working or needs: only its own late answer, as a quiet count', () => {
+    // Done but its branch not shipped yet, so it's still live: its home and its checker's chat (t1, with 60 unread) fold into it.
+    const done: Plan = { ...plan, status: 'done', branch: 'beluga/plan-checkout', runs: { m: { agent: { worktree: 't2', at: 0, tasks: [] }, checker: 't1' } } } as Plan;
+    const asked = apply(busy(), { type: 'question_add', question: { qid: 'q1', requestId: 'r9', owner: 'me', channel: 'ws:t1', picked: {}, question: { kind: 'question', questions: [{ question: 'Which?', header: '', options: [], multiSelect: false }] } } });
+    const s: AppState = { ...asked, plans: { enabled: true, plans: [done], style: '' }, claudeCode: { ...asked.claudeCode, sessions: [{ own: false, workspaceId: 'home', status: 'working' } as unknown as AppState['claudeCode']['sessions'][number]] } };
+    expect(planSignal(s, done)).toMatchObject({ level: 'idle', working: false, unread: 0 });
+    expect(planRowSignal(s, done)).toMatchObject({ level: 'idle', working: false, inside: false, unread: 0 });
+    expect(planRowSignal(apply(s, said('ws:home')), done)).toMatchObject({ level: 'unread', working: false, inside: false, unread: 1 });
+    // Its merge step is still ahead: a conflict in its own chat needs you; a question there shows nothing.
+    const homeAsks = apply(s, { type: 'question_add', question: { qid: 'q2', requestId: 'r10', owner: 'me', channel: 'ws:home', picked: {}, question: { kind: 'question', questions: [{ question: 'Which?', header: '', options: [], multiSelect: false }] } } });
+    expect(planRowSignal(homeAsks, done)).toMatchObject({ level: 'idle', working: false });
+    const conflict = { ...homeAsks, conflicts: { home: ['src/a.ts'] } };
+    expect(planSignal(conflict, done)).toMatchObject({ level: 'needs', need: 'conflict', working: false, at: { ws: 'home' } });
+    expect(planRowSignal(conflict, done)).toMatchObject({ level: 'needs', need: 'conflict', working: false });
+  });
 });
 
 describe('opening the plan clears it', () => {

@@ -16,7 +16,8 @@ import { Glass, GlassBackdrop } from './Glass.js';
 import { type Prepared, prepareWormhole } from './finale-sound.js';
 import { WORMHOLE, WORMHOLE_TOTAL, Wormhole } from './Wormhole.js';
 import { EASE_OUT, SPRING } from './fx.js';
-import { SHOW_WELCOME, type Step, afterAccess, afterTour, clearPlace, groupOf, inAccess, inTour, lastSettingOf, resumeAt, saveMark, savePlace, shouldShow, stepBy, stepIndex, stepsFor, tourPlace, wasDone } from './onboarding-model.js';
+import { useSignInWithFile } from '../dialogs/AccountSettings.js';
+import { SHOW_WELCOME, type Step, afterAccess, afterAccountFile, afterTour, clearPlace, groupOf, inAccess, inTour, lastSettingOf, resumeAt, saveMark, savePlace, shouldShow, stepBy, stepIndex, stepsFor, tourPlace, wasDone } from './onboarding-model.js';
 import { PhoneStep } from './PhoneStep.js';
 import { ShareStep } from './ShareStep.js';
 import { TerminalStep } from './TerminalStep.js';
@@ -157,6 +158,8 @@ export function Onboarding({ start = 'hello', fade = false, onClose, onArrive, o
     void api.telemetry.mark('onboarding_step', to).catch(() => undefined);
   };
   const next = (): void => (step === 'ready' ? finish('finished') : go(stepBy(step, 1, steps)));
+  // I Have an Account File (BLG-1346): signed in with it, the setup goes on from your agents.
+  const accountFile = useSignInWithFile(() => go(afterAccountFile()));
   const back = (): void => go(stepBy(step, -1, steps));
   const exit = useRef<ReturnType<typeof setTimeout>>(undefined);
   const beats = useRef<Array<ReturnType<typeof setTimeout>>>([]);
@@ -276,7 +279,7 @@ export function Onboarding({ start = 'hello', fade = false, onClose, onArrive, o
               exit="exit"
               transition={{ duration: 0.45, ease: EASE_OUT }}
             >
-              {step === 'hello' ? <Hello onStart={next} /> : null}
+              {step === 'hello' ? <Hello onStart={next} onAccountFile={() => void accountFile.start()} /> : null}
               {step === 'yourAgents' ? <AgentsStep /> : null}
               {inTour(step) ? <Tour step={step} /> : null}
               {step === 'look' ? <Look /> : null}
@@ -323,6 +326,7 @@ export function Onboarding({ start = 'hello', fade = false, onClose, onArrive, o
       </motion.div>
       {/* Under the welcome while it waits; over the app once the welcome is gone. */}
       {step === 'ready' && !still ? <Wormhole theme={theme} since={warpAt} out={out} /> : null}
+      {accountFile.sheet}
     </MotionConfig>
     </GlassBackdrop.Provider>
   );

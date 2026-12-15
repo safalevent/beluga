@@ -40,11 +40,6 @@ describe('touch screens see what a pointer reveals on hover (BLG-6)', () => {
     expect(touchRules('@media (min-width: 900px) { .a:hover .b { opacity: 1 } } @keyframes x { from { opacity: 0 } }')).toEqual([]);
   });
 
-  it('keeps the hover rule\'s specificity, so a more specific resting rule never wins', () => {
-    // :is() counts as its most specific argument (:hover); * matches every element.
-    expect(touchRules('.a:hover .b { opacity: 1 }')[0]).toContain(':is(:hover, *)');
-  });
-
   it('skips a :hover inside parentheses, which may not be a parent', () => {
     expect(touchRules('.a:not(:hover) .b { opacity: 0 }')).toEqual([]);
   });

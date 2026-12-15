@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSyn
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { editorHere, remoteEditorUrl, revealThere, revealThereLabel } from '../src/machines/open.js';
+import { editorHere, remoteEditorUrl } from '../src/machines/open.js';
 import { downloadThere, readPieceHere } from '../src/machines/uploads.js';
 import { UPLOAD_PIECE } from '../src/shared/uploads.js';
 
@@ -43,10 +43,6 @@ describe('Open in Editor over Remote-SSH', () => {
 });
 
 describe('Show in Finder on a computer’s page', () => {
-  it('is Download for a file and Copy Path for a folder', () => {
-    expect([revealThere('file'), revealThereLabel('file')]).toEqual(['download', 'Download']);
-    expect([revealThere('folder'), revealThereLabel('folder')]).toEqual(['copy', 'Copy Path']);
-  });
 
   it('downloads a file there to this Mac a piece at a time, never overwriting one', async () => {
     const there = tmp();

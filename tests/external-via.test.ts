@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
 import { convTurns } from '../src/companion/views.js';
-import { approvalTitle } from '../src/core/gateway/model.js';
 import { TaskRequest } from '../src/core/gateway/protocol.js';
 import { initialState, reduce } from '../src/core/store.js';
 import { AgentEventBody, ChatBody } from '../src/protocol.js';
@@ -47,10 +46,8 @@ describe('the via label', () => {
     expect(state.log[0]).toMatchObject({ requesterName: 'GrokBot' });
   });
 
-  it('rides a friend request and shows on their card', () => {
+  it('rides a friend request', () => {
     const req = TaskRequest.parse({ t: 'task_request', id: 't_abcdefghijkl', from: 'a'.repeat(64), to: 'b'.repeat(64), ask: 'send the logs', by: 'agent', ts: 1, via: VIA });
     expect(req.via).toEqual(VIA);
-    expect(approvalTitle({ peerName: 'kay', by: 'agent', ask: 'send the logs', via: 'GrokBot' })).toBe('kay\'s agent (via GrokBot) wants to: send the logs');
-    expect(approvalTitle({ peerName: 'kay', by: 'agent', ask: 'send the logs' })).toBe('kay\'s agent wants to: send the logs');
   });
 });

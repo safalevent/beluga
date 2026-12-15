@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { branchStep } from '../src/companion/branch-steps.js';
 import { type MergeBook, merge, mergeCheckOf, resolve } from '../src/companion/merge.js';
-import { COMPANION_PROTO, MergeCheckView, type MergeView, SINCE } from '../src/companion/protocol.js';
+import { MergeCheckView, type MergeView } from '../src/companion/protocol.js';
 import { COMPANION_API } from '../src/ipc/companion-api.js';
 import type { Session } from '../src/core/session.js';
 import type { MergePreview } from '../src/workspaces/merge-preview.js';
@@ -102,7 +102,6 @@ describe('merging from the phone', () => {
     expect(COMPANION_API['companion.addTask'].args.safeParse([two]).success).toBe(true);
     expect(COMPANION_API['companion.addTask'].args.safeParse([{ ...two, more: [{ ...two.more[0], sneaky: 1 }] }]).success).toBe(false);
     expect(COMPANION_API['companion.draftTask'].args.safeParse([{ projectId: 'p1', text: 'a and b', several: true }]).success).toBe(true);
-    expect(SINCE.severalTasks).toBeLessThanOrEqual(COMPANION_PROTO.minor);
   });
 });
 

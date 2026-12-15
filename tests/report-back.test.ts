@@ -2,9 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { ReportBack } from '../src/core/chat-work/report-back.js';
 import { Store, initialState } from '../src/core/store.js';
 import type { TrustLevel } from '../src/core/trust.js';
-import { type AskedFrom, gistOf, isReportChat, isWorkChat, reportText } from '../src/shared/chat-work.js';
-import { buildOrchestrateAppend, checkoutOf, vetChatRun } from '../src/agent/orchestrate.js';
-import { runInstructions } from '../src/agent/run-instructions.js';
+import { type AskedFrom, gistOf, isReportChat, isWorkChat } from '../src/shared/chat-work.js';
+import { checkoutOf, vetChatRun } from '../src/agent/orchestrate.js';
 
 /** Worktrees started from a chat report back to it, and who asked follows them (BLG-1172). */
 
@@ -127,21 +126,8 @@ describe('chat runs orchestrate', () => {
     expect(vetChatRun('Bash', { command: 'npm test' }, true)).toBeUndefined();
   });
 
-  it('the instructions say: stay quick, start code work in a worktree, it reports back', () => {
-    const own = buildOrchestrateAppend({ canStart: true });
-    expect(own).toContain('you are the orchestrator');
-    expect(own).toContain('then task_start it');
-    expect(own).toContain('posts a short report back into this chat');
-    expect(own).not.toContain('asked for this');
-    expect(buildOrchestrateAppend({ canStart: false, askedBy: 'Bran' })).toContain('Bran asked for this');
-    expect(buildOrchestrateAppend({ canStart: false })).toContain('You cannot start a worktree from this run');
-    const input = { prompt: 'x', requesterName: 'Kay', viaAgent: false, context: [], channel: 'dm:p-bob', scope: 'full' as const, signal: new AbortController().signal, onEvent: () => undefined, onFileTouched: () => undefined, canUseTool: async () => true, orchestrateBrief: own };
-    expect(runInstructions(input, 'Kay')).toContain('you are the orchestrator');
-  });
-
   it('a report quotes the first paragraph, on one line and short', () => {
     expect(gistOf('## Done\nFixed **it** in `src/a.ts`.\n\nMore')).toBe('Done Fixed it in src/a.ts.');
     expect(gistOf('x'.repeat(400))).toHaveLength(280);
-    expect(reportText('done', { name: 'w', id: 'w1' }, '')).toBe('The worktree w finished in `worktree:w1`.');
   });
 });

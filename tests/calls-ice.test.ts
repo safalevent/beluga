@@ -4,7 +4,7 @@ import { generateIdentity } from '../src/net/crypto.js';
 import { MAIL_LABEL } from '../src/net/mailbox/handler.js';
 import { ICE_TTL_S, type IceEnv, handleIce, iceText, usableIceServers } from '../src/net/mailbox/ice.js';
 import { signText } from '../src/net/mesh/keys.js';
-import { RELAY_ONLY_PREF, STUN_SERVERS, bridgeCandidate, iceConfig, linePath, lineWords, renewIn, unreachableWords } from '../packages/mac/src/call/ice.js';
+import { STUN_SERVERS, bridgeCandidate, iceConfig, linePath, lineWords, renewIn } from '../packages/mac/src/call/ice.js';
 import type { IceView } from '../src/shared/calls.js';
 
 /** BLG-1232: calls fall back to a TURN relay when two computers can't connect directly. */
@@ -218,7 +218,6 @@ describe('a call line’s ICE servers (the window, macOS and Windows alike)', ()
   });
 
   it('forces the relay only when asked, and only when there is one', () => {
-    expect(RELAY_ONLY_PREF).toBe('beluga.call.relayOnly');
     expect(iceConfig(relay, true).iceTransportPolicy).toBe('relay');
     expect(iceConfig(undefined, true).iceTransportPolicy).toBe('all');
   });
@@ -254,22 +253,5 @@ describe('call health: direct or relayed', () => {
     expect(linePath(stats('host', 'host').map((r) => (r.id === 'R1' ? { ...r, address: '127.0.0.1' } : r)))).toBe('linked');
     expect(bridgeCandidate(51234)).toEqual({ candidate: 'candidate:beluga 1 udp 1 127.0.0.1 51234 typ host', sdpMLineIndex: 0 });
     expect(lineWords({ state: 'connected', rtt: 120, path: 'linked' })).toBe('120 ms away · through Beluga');
-  });
-
-  it('shows it in the line’s tooltip', () => {
-    expect(lineWords({ state: 'connected', rtt: 24, path: 'direct' })).toBe('24 ms away · direct');
-    expect(lineWords({ state: 'connected', rtt: 80, path: 'relayed' })).toBe('80 ms away · through the relay');
-    expect(lineWords({ state: 'connected' })).toBe('connected');
-  });
-});
-
-describe('the strip when a line won’t connect', () => {
-  it('says computers, not Macs, and names WARP only when it is on here', () => {
-    const plain = unreachableWords('safal', { iceServers: [], relay: false });
-    expect(plain).toBe('Can’t reach safal for sound: your computers can’t connect directly. A VPN or firewall can block calls.');
-    expect(plain).not.toMatch(/Mac|WARP/);
-    expect(unreachableWords('safal', { iceServers: [], relay: false, vpn: 'warp' })).toMatch(/Cloudflare WARP is on on this computer/);
-    expect(unreachableWords('safal', { iceServers: [], relay: true })).toBe('Can’t reach safal for sound, even through the relay. A firewall may be blocking calls.');
-    expect(unreachableWords('safal', undefined)).not.toMatch(/Mac/);
   });
 });

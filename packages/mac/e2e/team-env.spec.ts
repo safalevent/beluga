@@ -3,7 +3,8 @@ import { expect, test, type Page } from './fixtures.js';
 /**
  * A teamed project's env (BLG-1071), against the demo's team scene (BELUGA_DEMO_SCENE=team,
  * core/team/demo.ts): bob's Mac lacks OPENAI_API_KEY and asks for it by name, yours lacks his
- * SENTRY_DSN and asks for it (he sends it), and he shares his STRIPE_KEY with the team (Use Them,
+ * SENTRY_DSN and offers to ask for it (BLG-1363: Review shows every name ticked, then Ask; he sends
+ * it), bob's ask opens the same kind of sheet to tick what goes, and he shares his STRIPE_KEY with the team (Use Them,
  * above a worktree's chat too). The Environment settings show each key with the team: the same,
  * newer at bob, only yours. SHOTS=<folder>: screenshots there.
  */
@@ -51,7 +52,18 @@ test('asked for by name, shared, and in step: the project page, a worktree, the 
   const section = page.locator('section').filter({ has: ask }).first();
   await shot(page, '01-project-environment', section);
 
+  // Your Mac lacks bob's DSN: nothing is asked until you Review and Ask.
+  const offer = page.getByRole('status', { name: 'bob has 1 key your bob-api env lacks' });
+  await expect(offer).toBeVisible({ timeout: 20_000 });
+  await offer.getByRole('button', { name: 'Review' }).click();
+  const pick = page.getByRole('alertdialog', { name: 'Ask bob for env keys?' });
+  await expect(pick.getByRole('checkbox', { name: 'SENTRY_DSN' })).toBeChecked();
+  await shot(page, '01b-offer-sheet', pick);
+  await pick.getByRole('button', { name: 'Ask for 1 Key' }).click();
+  await expect(pick).toBeHidden();
+
   // bob sends the DSN your Mac asked for.
+  await expect.poll(() => readFileSync(dotenv, 'utf8'), { timeout: 20_000 }).toContain('SENTRY_DSN=');
   await expect(page.getByRole('status', { name: 'Asked bob for env keys' })).toBeHidden({ timeout: 20_000 });
   expect(readFileSync(dotenv, 'utf8')).toContain('SENTRY_DSN=');
 
@@ -82,7 +94,12 @@ test('asked for by name, shared, and in step: the project page, a worktree, the 
 
   // Send bob the key only you had: everything the same.
   await sidebar(page).getByRole('button', { name: 'bob-api', exact: true }).first().click();
-  await page.getByRole('status', { name: /bob asks for 1 key/ }).getByRole('button', { name: 'Send Once' }).click();
+  await page.getByRole('status', { name: /bob asks for 1 key/ }).getByRole('button', { name: 'Review' }).click();
+  const send = page.getByRole('alertdialog', { name: 'Send env keys to bob?' });
+  await expect(send.getByRole('checkbox', { name: 'OPENAI_API_KEY' })).toBeChecked();
+  await shot(page, '04b-ask-sheet', send);
+  await send.getByRole('button', { name: 'Send 1 Key' }).click();
+  await expect(send).toBeHidden();
   await page.getByRole('button', { name: 'Open Environment' }).click();
   await expect(bar).toContainText('In step with bob', { timeout: 30_000 });
   await shot(page, '05-settings-in-step', sheet);

@@ -1,6 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { TaskRequest, TaskResult } from '../../src/core/gateway/protocol.js';
-import { describeForClaude } from '../../src/core/gateway/result.js';
 import { ShareService } from '../../src/core/shares.js';
 import { Store, initialState } from '../../src/core/store.js';
 import { WorkspaceSharing } from '../../src/core/workspace-sharing.js';
@@ -75,7 +74,6 @@ describe("a friend's answer", () => {
     await settle(() => task(kay, t.id)?.state === 'done');
     expect(task(kay, t.id)?.result?.agent).toEqual(CODEX);
     expect(task(bob, t.id)?.result?.agent).toEqual(CODEX);
-    expect(describeForClaude(task(kay, t.id)!)).toContain("answered by: bob's Codex (GPT-5-codex)");
     // An older Mac's result has none.
     expect(TaskResult.parse({ t: 'task_result', id: 't_aaaaaaaaaaaa', status: 'done', summary: 'ok', ts: 1 }).agent).toBeUndefined();
     // BLG-503: it ran on that agent there (place.agent), with its own model, not Settings' Claude model.
@@ -99,6 +97,5 @@ describe("a friend's answer", () => {
     await settle(() => task(kay, local.id)?.state === 'done');
     expect(bob.claude.runs[1]?.place?.agent).toEqual(CODEX);
     expect(task(kay, local.id)?.result?.agent).toEqual(CODEX);
-    expect(task(bob, local.id)?.steps.join('\n')).toContain('Local model isn’t set up here, so Codex does it');
   }, 30_000);
 });

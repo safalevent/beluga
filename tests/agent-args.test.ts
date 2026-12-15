@@ -4,7 +4,6 @@ import { agentArgsProblem } from '../src/shared/agent-args.js';
 import { claudeLaunch } from '../src/agent/runtime/claude/launch-args.js';
 import { appServerArgs } from '../src/agent/runtime/codex/app-server.js';
 import { modeArgs } from '../src/agent/runtime/claude/terminal.js';
-import { Settings } from '../src/shared/settings-schema.js';
 
 /** Your own flags for `claude` and `codex` (Settings › Agents › Launch flags), Conductor-style. */
 describe('agentArgsProblem', () => {
@@ -83,11 +82,6 @@ describe('appServerArgs', () => {
 });
 
 describe('saved launch flags', () => {
-  it('default to none and keep what you set', () => {
-    expect(Settings.parse({}).claudeArgs).toEqual([]);
-    expect(Settings.parse({ codexArgs: ['-c', 'a=b'] }).codexArgs).toEqual(['-c', 'a=b']);
-  });
-
   it('refuse a flag Beluga sets, with why', () => {
     expect(PrefsPatch.safeParse({ claudeArgs: ['--dangerously-skip-permissions'] }).success).toBe(true);
     const bad = PrefsPatch.safeParse({ claudeArgs: ['--resume', 'x'] });

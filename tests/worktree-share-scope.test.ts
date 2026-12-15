@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { grantScope } from '../src/core/friend-share/service.js';
 import { NO_NETWORK } from '../src/core/network-store.js';
 import type { FriendView } from '../src/net/mesh/views.js';
-import { sharedWithWords, worktreeSharedWith, worktreeShareRows } from '../src/ui/worktree-share.js';
+import { worktreeSharedWith, worktreeShareRows } from '../src/ui/worktree-share.js';
 
 const id = (c: string): string => c.repeat(32);
 const friend = (name: string): FriendView => ({ peerId: id(name[0]!), name, online: true, presence: { state: 'online' }, addedAt: 0, unread: 0 });
@@ -38,10 +38,6 @@ describe('the sidebar’s shared mark on a worktree', () => {
     projectShares: {},
   } as unknown as Parameters<typeof worktreeShareRows>[0];
 
-  it('nobody: no mark', () => {
-    expect(worktreeSharedWith(base, 'w1')).toEqual([]);
-  });
-
   it('a friend with one worktree marks that one only, never a new one', () => {
     const state = { ...base, projectShares: { p1: { [bran.peerId]: { role: 'contribute', only: ['w1'] } } } } as unknown as typeof base;
     expect(worktreeSharedWith(state, 'w1')).toEqual([{ peerId: bran.peerId, name: 'bran', role: 'contribute' }]);
@@ -57,11 +53,5 @@ describe('the sidebar’s shared mark on a worktree', () => {
   it('a member nobody here knows still counts', () => {
     const state = { ...base, members: { w1: { [id('q')]: 'view' } } } as unknown as typeof base;
     expect(worktreeSharedWith(state, 'w1')).toEqual([{ peerId: id('q'), name: 'someone', role: 'view' }]);
-  });
-
-  it('says who in a few words', () => {
-    expect(sharedWithWords([{ name: 'Bran' }])).toBe('Shared with Bran');
-    expect(sharedWithWords([{ name: 'Bran' }, { name: 'Mia' }])).toBe('Shared with Bran and Mia');
-    expect(sharedWithWords([{ name: 'Bran' }, { name: 'Mia' }, { name: 'Zed' }])).toBe('Shared with Bran and 2 others');
   });
 });

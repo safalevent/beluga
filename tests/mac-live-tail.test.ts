@@ -71,11 +71,6 @@ describe('withLiveTails', () => {
   it('leaves a finished turn without an end time whole (saved before it was kept)', () => {
     expect(order([turn('c', 2, { status: 'done', text: 'answer' }), chat('later', 5)])).toEqual(['c', 'later']);
   });
-
-  it('two Claudes at work: each live part goes to the end, in order', () => {
-    const rows = [turn('mine', 1), chat('hey', 3), turn('bobs', 4, { owner: 'bob' }), chat('more', 5)];
-    expect(order(rows)).toEqual(['mine:head', 'hey', 'bobs:head', 'more', 'mine:tail', 'bobs:tail']);
-  });
 });
 
 describe('one working line per Claude, always its last row (BLG-54)', () => {

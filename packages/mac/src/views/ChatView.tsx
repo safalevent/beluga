@@ -1,4 +1,5 @@
 import { channelOf } from '@beluga/core/store.js';
+import { useAskedPage } from '../machines/AskedBy.js';
 import { planForHome } from '@beluga/core/plans/model.js';
 import { Attention } from '../chat/Attention.js';
 import { ChatLog } from '../chat/ChatLog.js';
@@ -21,6 +22,7 @@ import { useWorktreeFlag } from './worktree-info-state.js';
 import { AskBanner, useChangeWords } from '../chat/AskBanner.js';
 import { TurnBanner } from '../chat/TurnBanner.js';
 import { TriageLine } from '../chat/TriageLine.js';
+import { WaitingToSend } from '../machines/WaitingToSend.js';
 import { ThreadAsks } from '../threads/ThreadAsks.js';
 import { ThreadWait } from '../threads/ThreadWait.js';
 import { ConnectionStatus } from './room/ConnectionStatus.js';
@@ -115,6 +117,8 @@ export function ChatView() {
   const projectName = useApp((st) => st.projects.find((p) => p.root && (view.kind === 'draft' ? p.id === view.projectId : p.workspaces.some((w) => w.id === ws?.id)))?.name);
   const change = useChangeWords();
   const macInChats = useApp((st) => st.prefs.yourMacInChats);
+  // Another device's work, watch-only here (BLG-1342): no starters to send.
+  const asked = useAskedPage();
   const empty =
     view.kind === 'draft' ? (
       projectName ? (
@@ -122,6 +126,8 @@ export function ChatView() {
       ) : (
         <Empty icon="chat" title="A new chat with your agent" detail="Nothing is created until you send your first message." />
       )
+    ) : asked ? (
+      <Empty icon="laptop" title={`Work for ${asked.by.name}`} detail="It runs on this computer. Watch it here, or take it over below." />
     ) : ws?.askOnly ? (
       <Empty icon="eye" title={`Ask about ${projectName ?? 'this project'}`} detail={`Your agent reads the main folder and answers; it won’t change anything here. ${change}`} action={<Starters />} />
     ) : view.kind === 'draft_worktree' ? (
@@ -166,6 +172,7 @@ export function ChatView() {
       {view.kind === 'workspace' ? <ThreadAsks wsId={view.id} /> : null}
       {view.kind === 'workspace' ? <ThreadWait wsId={view.id} /> : null}
       <Attention planInChat />
+      {channel === 'draft' ? null : <WaitingToSend channel={channel} />}
       {channel === 'draft' ? null : <TriageLine channel={channel} />}
       {driving && view.kind === 'workspace' ? <DrivingBanner wsId={view.id} /> : <Composer />}
     </div>

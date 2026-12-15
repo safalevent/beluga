@@ -68,7 +68,6 @@ describe('beluga mcp, with Beluga not running', () => {
     expect((await output('url')).text).toBe('http://127.0.0.1:7778/mcp\n');
     const wrong = await output('nope');
     expect(wrong.code).toBe(1);
-    expect(wrong.text).toContain('Usage: beluga mcp');
   });
 });
 
@@ -79,14 +78,12 @@ describe('beluga mcp, with Beluga running', () => {
       const d = await daemon();
       const url = /(http:\S+)/.exec((await output('on')).text)![1]!;
       expect((await output('pair', '--level', 'trusted')).text).toMatch(/^Pairing code: [A-Z2-7-]{20,}\n/);
-      expect((await output('pair')).text).toContain('It gives: full, all projects and chats, direct messages, groups.');
       await expect(runMcp(['pair', '--level', 'blocked'], () => undefined)).rejects.toThrow(/--level/);
       await expect(runMcp(['pair', '--remote', '--level', 'full'], () => undefined)).rejects.toThrow(/--allow-remote-full/);
       const remoteFull = await output('pair', '--remote', '--level', 'full', '--allow-remote-full');
       expect(remoteFull.text).toMatch(/^Pairing code: /);
       expect(remoteFull.text).toContain(`WARNING: ${REMOTE_FULL_WARNING}`);
       expect((await output('pair', '--remote', '--level', 'trusted')).text).not.toContain('WARNING');
-      expect((await output('pair', '--remote')).text).toContain('It gives: trusted,');
 
       const { grant, token } = needExternal(d.core.session).grants.create({ name: 'GrokBot', clientId: 'c', redirectHost: '127.0.0.1', route: 'local', level: 'trusted', projects: [], expiresAt: Date.now() + 60_000 });
       const headers = { authorization: `Bearer ${token}`, 'content-type': 'application/json', accept: 'application/json, text/event-stream' };

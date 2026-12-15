@@ -5,7 +5,8 @@ import path from 'node:path';
 import type { BodyInput, BodyOf } from '../../protocol.js';
 import { readJson, writeJson } from '../../net/mesh/files.js';
 import { type ShareService, isNeverSent, isSecretPath } from '../shares.js';
-import { SyncHost } from './host.js';
+import { HashIndex } from './hashes.js';
+import { type HostRequest, SyncHost } from './host.js';
 import { type LinkRecord, type Requester, SyncLink, pushFile, safeRel } from './link.js';
 import { scanTree } from './fs-ops.js';
 import type { Base, BaseEntry } from './plan.js';
@@ -52,9 +53,21 @@ const inOrSame = (a: string, b: string): boolean => a === b || a.startsWith(b + 
 export class FolderSync {
   readonly host: SyncHost;
   private readonly links = new Map<string, SyncLink>();
+  private readonly indexes = new Map<string, HashIndex>();
 
   constructor(private readonly deps: FolderSyncDeps) {
-    this.host = new SyncHost({ shares: deps.shares, selfId: deps.selfId, send: deps.send, dispatch: deps.dispatch, nameOf: deps.nameOf, ...(deps.trash ? { trash: deps.trash } : {}), ...(deps.settleMs !== undefined ? { settleMs: deps.settleMs } : {}) });
+    this.host = new SyncHost({ shares: deps.shares, selfId: deps.selfId, send: deps.send, dispatch: deps.dispatch, nameOf: deps.nameOf, index: (root) => this.index(root), ...(deps.trash ? { trash: deps.trash } : {}), ...(deps.settleMs !== undefined ? { settleMs: deps.settleMs } : {}) });
+  }
+
+  /** The content ids of a folder's files (BLG-1373), one index per folder, saved under `hash/`. */
+  index(root: string): HashIndex {
+    const key = path.resolve(root);
+    let index = this.indexes.get(key);
+    if (!index) {
+      index = new HashIndex(key, this.file(path.join('hash', `${createHash('sha1').update(key).digest('hex').slice(0, 20)}.json`)));
+      this.indexes.set(key, index);
+    }
+    return index;
   }
 
   private file(name: string): string | undefined {
@@ -203,7 +216,7 @@ export class FolderSync {
   }
 
   /** Requests on your synced folders from friends (or yourself). */
-  serve(from: string, body: BodyOf<'fs_tree'> | BodyOf<'fs_put'> | BodyOf<'fs_op'>): Promise<void> {
+  serve(from: string, body: HostRequest): Promise<void> {
     return this.host.serve(from, body);
   }
 
@@ -218,6 +231,8 @@ export class FolderSync {
       ...(this.deps.trash ? { trash: this.deps.trash } : {}),
       ...(this.deps.settleMs !== undefined ? { settleMs: this.deps.settleMs } : {}),
       watchLocal: this.deps.watch !== false,
+      index: this.index(record.localRoot),
+      send: (body, opts) => void this.deps.send(body, opts),
     });
     this.links.set(key, link);
     link.start();

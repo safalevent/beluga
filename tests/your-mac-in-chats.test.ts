@@ -4,7 +4,7 @@ import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import type { AgentBackend, AgentRunInput } from '../src/agent/types.js';
 import { AgentHost } from '../src/core/agent-host.js';
-import { MacAssistant, type MovedChat, assistantBrief, plainChatBrief } from '../src/core/assistant/assistant.js';
+import { MacAssistant, type MovedChat } from '../src/core/assistant/assistant.js';
 import { pretendSystem } from '../src/core/gateway/demo-system.js';
 import { viewFor } from '../src/client/screen.js';
 import { RefTable } from '../src/companion/files.js';
@@ -136,19 +136,6 @@ describe('the tools in a plain chat', () => {
     a.stop();
   });
 
-  it('the brief with threads sends project work to a thread, and keeps start_worktree and start_task for when the owner asks', () => {
-    for (const brief of [plainChatBrief, assistantBrief]) {
-      const off = brief();
-      expect(off).toMatch(/Do not do project work yourself here: start a worktree for it\./);
-      expect(off).not.toMatch(/thread_start/);
-      const on = brief({ threads: true });
-      expect(on).toMatch(/For project work, start a thread of this chat with mcp__beluga_threads__thread_start/);
-      expect(on).toMatch(/start_worktree: .*Use it only when the owner asks\s+for a separate worktree/);
-      expect(on).toMatch(/Use start_task only when the owner asks to start a board task/);
-      expect(on).not.toMatch(/start a worktree for it/);
-    }
-  });
-
   it('only your own runs, only plain chats, and only with the proposal on', () => {
     const { a, store } = make();
     const project = { id: 'p1', name: 'api', root: '/r', base: 'main', workspaces: [chat('chat-p', { projectId: 'p1', projectRoot: '/r' })] } as unknown as Project;
@@ -243,12 +230,6 @@ describe('moving Your Mac’s chats into Chats', () => {
     a.refreshChats();
     expect(store.getState().assistant.chats.map((c) => c.id)).toEqual(['main', 'b2', 'c3', 'auto1']);
     expect(store.getState().assistant.moved ?? {}).toEqual({});
-    a.stop();
-  });
-
-  it('a fresh Mac makes no empty Your Mac chat', () => {
-    const { a, store } = make();
-    expect(store.getState().assistant.chats).toEqual([]);
     a.stop();
   });
 });

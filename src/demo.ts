@@ -14,6 +14,10 @@ import { type ShellRunner, runShell } from './core/peer-run.js';
 import { DEMO_AGENTS } from './core/demo-agents.js';
 import { Session } from './core/session.js';
 import { belugaEnv } from './core/beluga-env.js';
+import { holdCopy } from './machines/copy-check.js';
+import { DEMO_BUILD_BOX } from './machines/demo.js';
+import { oneYouScene } from './machines/demo-scene.js';
+import { machinesOf } from './machines/registry.js';
 import { ShareService } from './core/shares.js';
 import { Store, initialState } from './core/store.js';
 import { type RoomKeys } from './net/crypto.js';
@@ -325,6 +329,13 @@ export async function createDemoWorkspaces(): Promise<WorkspaceManager> {
         line('demo-via-2', 'self', 'you', 'Find why the rate limit test fails on CI and fix it.', Date.now() - 60_000),
       ]);
     }
+    // BELUGA_DEMO_SCENE=asked (BLG-1342): a worktree your MacBook asked for, run here to watch.
+    if (belugaEnv('DEMO_SCENE') === 'asked' || oneYouScene()) {
+      const asked = await mgr.createWorktree(api.id, 'fix-login-redirect', undefined, { askedBy: { kind: 'device', id: '0123456789abcdef', name: 'MacBook Air' } });
+      store.saveHistory(asked.id, [
+        { id: 'demo-asked-1', type: 'chat', channel: `ws:${asked.id}`, from: 'self', name: 'you', text: 'After login, send people back to the page they came from.', ts: Date.now() - 90_000, byAgent: false },
+      ]);
+    }
     // Worktrees Claude Code sub-agents leave behind (listed after the project's own worktrees).
     for (const id of ['a3f9c1e07b2d', 'a8b24d6e91c0']) gitIn(api.root, 'worktree', 'add', '-q', '-b', `agent-${id}`, path.join(api.root, '.claude', 'worktrees', `agent-${id}`));
   }
@@ -394,6 +405,23 @@ export function seedDemoContext(store: Store, tries = 40): void {
     seedMockContext(ws.path, used);
     store.dispatch({ type: 'agent_event', owner: store.getState().selfId, requestId: `demo-context-${ws.id}`, requester: store.getState().selfId, event: 'context', text: JSON.stringify({ used, window: 200_000 }), ts: Date.now(), channel: `ws:${ws.id}` });
   }
+}
+
+/**
+ * BELUGA_DEMO_SCENE=one-you (BLG-1351): this Beluga was copied from another Mac (the copy sheet asks
+ * what it becomes), and a message to the offline build-box waits in its webhook-retries conversation.
+ */
+export function seedDemoOneYou(session: object, store: Store, tries = 40): void {
+  if (!oneYouScene()) return;
+  if (tries === 40) holdCopy(session, { copied: true, since: Date.now() - 5 * 60_000, from: 'Kayra’s iMac' }, () => undefined);
+  const api = store.getState().projects.find((p) => p.name === 'bob-api');
+  const ws = api?.workspaces.find((w) => w.name === 'webhook-retries');
+  const machines = machinesOf(session);
+  if (!ws || !machines) {
+    if (tries > 0) setTimeout(() => seedDemoOneYou(session, store, tries - 1), 250).unref();
+    return;
+  }
+  if (!machines.outbox.count(DEMO_BUILD_BOX)) machines.outbox.add(DEMO_BUILD_BOX, 'session.submit', ['Also retry when the webhook answers 503.', { channel: `ws:${ws.id}` }]);
 }
 
 /** BELUGA_DEMO_SCENE=team-plan: a teammate's plan shared with you in bob-api (read-only; its owner approves it). */

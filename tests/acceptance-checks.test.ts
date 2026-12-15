@@ -1,13 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { Board } from '../src/core/board/board.js';
-import { criteria, criterionLine, needsChecksText, tally, tallyWords, unexplained, unreadReasonWord } from '../src/core/board/criteria.js';
+import { criteria, criterionLine, tally, tallyWords, unexplained, unreadReasonWord } from '../src/core/board/criteria.js';
 import type { Issue } from '../src/core/board/model.js';
 import { BoardWork } from '../src/core/board/work.js';
 import { taskPageView, tasksView } from '../src/companion/views.js';
 import { TaskPageView } from '../src/companion/protocol.js';
 import { briefOf } from '../src/core/plans/apply.js';
 import type { MilestoneView, PlanView, TaskView } from '../src/core/plans/progress.js';
-import { checkPrompt, criteriaNeedCheck, deferredItems } from '../src/core/plans/prompt.js';
+import { criteriaNeedCheck, deferredItems } from '../src/core/plans/prompt.js';
 import { Store, initialState } from '../src/core/store.js';
 import type { Project, Workspace } from '../src/workspaces/types.js';
 import { checklist, toggleCheck } from '../packages/mac/src/tasks/tasks-model.js';
@@ -74,12 +74,9 @@ describe('criteria: ticked, explained, or open', () => {
     expect(criterionLine(criteria(text)[0]!)).toBe('- [ ] A — not done: WebKit never showed the jump');
   });
 
-  it('a reason word it doesn’t read is named in the refusal, with what to write instead', () => {
+  it('a reason word it doesn’t read is picked out', () => {
     const open = unexplained('- [ ] Headlines keep their line breaks — needs eyes: on the Intel Mac\n- [ ] Plain one');
     expect(open.map(unreadReasonWord)).toEqual(['needs eyes', undefined]);
-    const text = needsChecksText('BLG-1', open);
-    expect(text).toContain('“needs eyes:” isn\'t a reason Beluga reads: write “— not done: why” or “— deferred: why”');
-    expect(text).toContain('- Plain one\n');
   });
 
   it('on the Mac: counted with their states, and ticking one drops its reason', () => {
@@ -353,20 +350,9 @@ function plan() {
 }
 
 describe('the milestone check sees each task’s criteria', () => {
-  it('checkPrompt lists them with ticks and reasons, and fails on unexplained gaps', () => {
-    const { m1, v } = plan();
-    expect(checkPrompt(v, m1)).toMatchSnapshot();
-  });
-
-  it('the final check lists every deferred item and requires each to be settled', () => {
-    const { m2, v } = plan();
+  it('the final check finds every deferred item', () => {
+    const { v } = plan();
     expect(deferredItems(v).map((d) => `${d.task.issue?.key}: ${d.criterion.text}`)).toEqual(['KLD-52: The network e2e passes']);
-    const text = checkPrompt(v, m2);
-    expect(text).toContain('This is the plan\'s final check: every criterion deferred along the way must be settled now');
-    expect(text).toContain('- KLD-52: The network e2e passes (deferred: suites run at the end of the plan)');
-    expect(text).toContain('Don\'t pass while one is still deferred.');
-    expect(text).not.toContain('checked again at the end of the plan');
-    expect(text).toMatchSnapshot();
   });
 
   it('a milestone with no pass criteria is still checked when a criterion is open, or deferred ones wait for the end', () => {

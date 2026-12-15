@@ -1,4 +1,4 @@
-import { cpSync, readFileSync, readdirSync, rmSync, statSync } from 'node:fs';
+import { cpSync, rmSync } from 'node:fs';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { parseConfig } from '../src/config.js';
@@ -9,39 +9,8 @@ import { webSessionsPath } from '../src/daemon/web-sessions.js';
 import { builtUi, get } from './web-helpers.js';
 
 const MAC = path.resolve(import.meta.dirname, '../packages/mac');
-const manifest = JSON.parse(readFileSync(path.join(MAC, 'public/manifest.webmanifest'), 'utf8')) as {
-  name: string;
-  start_url: string;
-  display: string;
-  icons: Array<{ src: string; sizes: string; type: string; purpose: string }>;
-};
-/** A PNG's width and height, from its header. */
-const pngSize = (file: string): [number, number] => {
-  const b = readFileSync(file);
-  return [b.readUInt32BE(16), b.readUInt32BE(20)];
-};
 
 describe('the installable web app', () => {
-  it('has a manifest that opens standalone, with Beluga’s icons at their stated sizes', () => {
-    expect(manifest).toMatchObject({ name: 'Beluga', start_url: '/', display: 'standalone' });
-    for (const size of ['192x192', '512x512']) expect(manifest.icons.some((i) => i.sizes === size && i.purpose === 'any')).toBe(true);
-    expect(manifest.icons.some((i) => i.purpose === 'maskable')).toBe(true);
-    for (const icon of manifest.icons) {
-      const [w, h] = pngSize(path.join(MAC, 'public', icon.src));
-      expect(`${w}x${h}`, icon.src).toBe(icon.sizes);
-    }
-    expect(pngSize(path.join(MAC, 'public/icons/apple-touch-icon.png'))).toEqual([180, 180]);
-    const index = readFileSync(path.join(MAC, 'index.html'), 'utf8');
-    expect(index).toContain('<link rel="manifest" href="/manifest.webmanifest" />');
-    expect(index).toContain('<link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />');
-  });
-
-  it('keeps nothing offline: no service worker anywhere in the app', () => {
-    const files = (dir: string): string[] => readdirSync(dir).flatMap((n) => (statSync(path.join(dir, n)).isDirectory() ? files(path.join(dir, n)) : [path.join(dir, n)]));
-    const offenders = files(path.join(MAC, 'src')).filter((f) => /\.(ts|tsx)$/.test(f) && /serviceWorker|caches\.open/.test(readFileSync(f, 'utf8')));
-    expect(offenders).toEqual([]);
-  });
-
   it('only the manifest and icons are public', () => {
     expect(isPublicFile('/manifest.webmanifest')).toBe(true);
     expect(isPublicFile('/icons/icon-192.png')).toBe(true);

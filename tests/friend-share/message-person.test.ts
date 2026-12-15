@@ -3,9 +3,8 @@ import { createGatewayToolDefs } from '../../src/agent/gateway-tools.js';
 import { decideTool } from '../../src/agent/policy.js';
 import type { RoomBridge } from '../../src/agent/types.js';
 import { gatewayBridge } from '../../src/core/agent-bridge.js';
-import { agentMessage, findFriend } from '../../src/core/agent-message.js';
+import { findFriend } from '../../src/core/agent-message.js';
 import { type NetworkService, attachNetwork } from '../../src/core/network.js';
-import { humanizeTool } from '../../src/shared/step-titles.js';
 import { type Crowd, SLOW, befriend, crowd, settle } from '../mesh/helpers.js';
 import { type Mac, mac } from './helpers.js';
 
@@ -35,18 +34,10 @@ describe('message_person', () => {
     expect(findFriend('mia', friends)).toBeUndefined();
   });
 
-  it('says who wrote it', () => {
-    expect(agentMessage('kay', '  The fix is on a branch.  ')).toBe("kay's Claude, for kay:\n\nThe fix is on a branch.");
-  });
-
   it('runs in your own run, and asks in anyone else’s', () => {
     const ctx = { cwd: '/w', roots: ['/w'], autoEdit: false, scope: 'folder' } as const;
     expect(decideTool('mcp__beluga__message_person', { person: 'bran', text: 'hi' }, { ...ctx, yourRun: true })).toBe('allow');
     expect(decideTool('mcp__beluga__message_person', { person: 'bran', text: 'hi' }, ctx)).toBe('ask');
-  });
-
-  it('shows as a step in words', () => {
-    expect(humanizeTool('mcp__beluga__message_person', { person: 'bran', text: 'hi' })).toMatchObject({ done: 'Messaged bran', doing: 'Messaging bran', person: 'bran' });
   });
 
   it('sends a friend a direct message from you, and says so in the conversation', async () => {

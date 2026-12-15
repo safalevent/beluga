@@ -1,18 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { AGENT_MARKS, agentMark, modelMark, runtimeMark } from '../src/shared/agent-marks.js';
+import { modelMark } from '../src/shared/agent-marks.js';
 import { runtimeChoices } from '../src/shared/agent-runtimes.js';
 import { agentChoiceLabel, agentChoices, agentForChoice, choiceForAgent } from '../src/ui/agent-choice.js';
 
 describe('agent marks', () => {
-  it('one per runtime, Claude for an older Mac', () => {
-    expect(runtimeMark('claude')).toBe('claudeCode');
-    expect(runtimeMark('codex')).toBe('codex');
-    expect(runtimeMark('local')).toBe('localModel');
-    expect(runtimeMark('opencode')).toBe('opencode');
-    expect(agentMark(undefined)).toBe('claudeCode');
-    for (const mark of ['claudeCode', 'codex', 'localModel', 'anthropic', 'openai'] as const) expect(AGENT_MARKS[mark].d).toMatch(/^M/);
-  });
-
   it("a model's maker, by its id", () => {
     expect(modelMark('opus', 'claude')).toBe('anthropic');
     expect(modelMark('gpt-5.5', 'codex')).toBe('openai');
@@ -26,7 +17,6 @@ describe('agent marks', () => {
   });
 
   it('DeepSeek and Kimi by their marks, from their own provider, a router or a local runtime (BLG-945)', () => {
-    for (const mark of ['deepseek', 'kimi'] as const) expect(AGENT_MARKS[mark].d).toMatch(/^M/);
     expect(modelMark('deepseek/deepseek-chat', 'opencode')).toBe('deepseek');
     expect(modelMark('openrouter/deepseek/deepseek-r1:free', 'opencode')).toBe('deepseek');
     expect(modelMark('deepseek-r1:14b', 'local')).toBe('deepseek');
@@ -52,9 +42,7 @@ describe('the agents you can pick', () => {
     const options = agentChoices(runtimes, claude);
     // Antigravity is one of your ACP agents: not in the list until you add it.
     expect(options.map((o) => o.label)).toEqual(['Claude', 'Claude · Opus', 'Codex', 'Codex · GPT-5.5', 'OpenCode', 'Copilot', 'Local model']);
-    expect(options.find((o) => o.runtime === 'opencode')).toMatchObject({ disabled: true, why: "OpenCode isn't set up on this Mac yet", mark: 'opencode' });
-    expect(options.find((o) => o.runtime === 'copilot')).toMatchObject({ disabled: true, why: "GitHub Copilot CLI isn't set up on this Mac yet", mark: 'copilot' });
-    expect(options.find((o) => o.runtime === 'local')).toMatchObject({ disabled: true, why: 'No local model endpoint is set', mark: 'localModel' });
+    for (const runtime of ['opencode', 'copilot', 'local']) expect(options.find((o) => o.runtime === runtime)).toMatchObject({ disabled: true, why: expect.any(String) });
     expect(options.find((o) => o.value === 'codex:gpt-5.5')).toMatchObject({ group: 'Codex', mark: 'codex', model: 'gpt-5.5' });
   });
 

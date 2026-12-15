@@ -19,6 +19,13 @@ describe('the table of what your app may do on a computer', () => {
         ...WEB_ADMIN,
         'web.ways',
         'web.sessions.list',
+        'account.status',
+        'account.save',
+        'account.signOut',
+        'account.signIn',
+        'account.switch',
+        'account.forget',
+        'account.startNew',
         'companion.pair.start',
         'companion.pair.approve',
         'companion.pair.cancel',
@@ -37,6 +44,17 @@ describe('the table of what your app may do on a computer', () => {
         'machines.update',
         'machines.leftBehind',
         'machines.look',
+        // Whether a computer keeps running when its app quits is that computer's own Settings (BLG-1329).
+        'machines.keepRunning',
+        // What waits for a computer is kept on your app (BLG-1333).
+        'machines.outbox',
+        'machines.outbox.cancel',
+        // A copy held offline chooses on itself what it becomes (BLG-1328).
+        'machines.copy',
+        'machines.copy.keepHere',
+        'machines.copy.makeMine',
+        'machines.copy.startFresh',
+        'machines.keepRunning.set',
         // The .env asks and Always for This Project are your app's own (BLG-800).
         'machines.forwards',
         'machines.share',
@@ -53,6 +71,8 @@ describe('the table of what your app may do on a computer', () => {
         'machines.secrets',
         // Your identity moves only from your app's own Settings (BLG-796).
         'machines.alwaysOn',
+        // Take Over Here is the computer's own: the device that asked keeps it as it is (BLG-1340).
+        'workspaces.takeOver',
         // An external agent is let in from the computer itself.
         'external.pairingCode',
         'external.localToken',

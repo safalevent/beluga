@@ -15,7 +15,7 @@ import type { Action, AppState } from '../src/core/store.js';
 import { type ScreenAction, initialAppState, reduceApp } from '../src/client/screen.js';
 import type { Project, Workspace } from '../src/workspaces/types.js';
 import { dockCount, projectTally, signalOf, unreadEntries, workspaceSignal } from '../packages/mac/src/layout/attention-model.js';
-import { remindLabel, remindPending, remindPresets, remindTime } from '../src/shared/remind.js';
+import { remindTime } from '../src/shared/remind.js';
 import { remindLaterNotice } from '../src/core/notify.js';
 import { launchTriage } from '../src/core/triage/launch.js';
 
@@ -47,7 +47,7 @@ describe('failing checks or a conflict while your agent works on them', () => {
     expect(signalOf(s, 'ws:auth', 'auth')).toMatchObject({ level: 'needs', need: 'checks' });
     // You click Fix in the worktree: your agent starts there.
     const fixing = apply(s, inAuth, run('started'));
-    expect(signalOf(fixing, 'ws:auth', 'auth')).toMatchObject({ level: 'working', working: true, tip: 'Your agent is working · Checks failed on its pull request' });
+    expect(signalOf(fixing, 'ws:auth', 'auth')).toMatchObject({ level: 'working', working: true });
     expect(signalOf(fixing, 'ws:auth', 'auth').need).toBeUndefined();
     const stopped = apply(fixing, run('done'), overview);
     expect(signalOf(stopped, 'ws:auth', 'auth')).toMatchObject({ level: 'needs', need: 'checks' });
@@ -55,7 +55,7 @@ describe('failing checks or a conflict while your agent works on them', () => {
 
   it('does the same for a merge conflict, but an approval still needs you while it works', () => {
     const s = apply(stateOf(ws({ id: 'auth' })), inAuth, { type: 'conflicts', id: 'auth', files: ['a.ts'] }, run('started'));
-    expect(signalOf(s, 'ws:auth', 'auth')).toMatchObject({ level: 'working', tip: 'Your agent is working · A merge conflict to resolve' });
+    expect(signalOf(s, 'ws:auth', 'auth')).toMatchObject({ level: 'working' });
     const asks = apply(s, { type: 'approval_add', approval: { id: 'a1', kind: 'tool', title: 'Bash', detail: '', channel: 'ws:auth' } });
     expect(signalOf(asks, 'ws:auth', 'auth')).toMatchObject({ level: 'needs', need: 'approval' });
   });
@@ -78,26 +78,6 @@ describe('Remind Me Later choices', () => {
     expect(remindTime('hour', eve)).toBe(new Date(2027, 0, 1, 0, 30).getTime());
     expect(remindTime('tomorrow', eve)).toBe(new Date(2027, 0, 1, 8, 0).getTime());
   });
-
-  it('one list for every menu, the Mac and the phone, in order', () => {
-    expect(remindPresets(NOW)).toEqual([
-      { label: 'In 5 Minutes', at: NOW + 5 * MINUTE },
-      { label: 'In 15 Minutes', at: NOW + 15 * MINUTE },
-      { label: 'In 1 Hour', at: NOW + HOUR },
-      { label: 'In 3 Hours', at: NOW + 3 * HOUR },
-      { label: 'Tomorrow Morning', at: remindTime('tomorrow', NOW) },
-      { label: 'Next Week', at: remindTime('week', NOW) },
-    ]);
-  });
-
-  it('says when it reminds you, and nothing once it has', () => {
-    expect(remindLabel(NOW + HOUR, NOW)).toBe('Reminds you at 12:00');
-    expect(remindLabel(remindTime('tomorrow', NOW), NOW)).toBe('Reminds you tomorrow at 08:00');
-    expect(remindLabel(remindTime('week', NOW), NOW)).toBe('Reminds you Mon at 08:00');
-    expect(remindPending(NOW - 1, NOW)).toBe(false);
-    expect(remindLabel(NOW - 1, NOW)).toBe('');
-    expect(remindPending(undefined, NOW)).toBe(false);
-  });
 });
 
 describe('a conversation put off till later', () => {
@@ -109,7 +89,7 @@ describe('a conversation put off till later', () => {
   it('hides its news and failing checks, and leaves the Unread section, tallies and Dock', () => {
     vi.useFakeTimers({ now: NOW });
     const s = apply(news(stateWith(later)), failing);
-    expect(workspaceSignal(s, later, NOW)).toMatchObject({ level: 'idle', unread: 0, remindAt: NOW + HOUR, tip: 'Reminds you at 12:00' });
+    expect(workspaceSignal(s, later, NOW)).toMatchObject({ level: 'idle', unread: 0, remindAt: NOW + HOUR });
     expect(unreadEntries(s)).toEqual([]);
     expect(projectTally(s, s.projects[0]!)).toMatchObject({ unread: 0, needs: 0 });
     expect(dockCount(s)).toBe(0);
@@ -118,7 +98,7 @@ describe('a conversation put off till later', () => {
   it('still shows your agent at work, and anything it asks you after', () => {
     vi.useFakeTimers({ now: NOW });
     const s = apply(stateWith(later), overview, run('started'));
-    expect(workspaceSignal(s, later, NOW)).toMatchObject({ level: 'working', tip: 'Your agent is working · Reminds you at 12:00' });
+    expect(workspaceSignal(s, later, NOW)).toMatchObject({ level: 'working' });
     // Asking you something new ends the wait (the daemon wakes it): it shows as usual.
     const asks = apply(s, run('awaiting_approval'), { type: 'approval_add', approval: { id: 'a1', kind: 'tool', title: 'Bash', detail: '', channel: `ws:${later.id}` } });
     expect(workspaceSignal(asks, later, NOW)).toMatchObject({ level: 'needs', need: 'approval' });

@@ -6,6 +6,7 @@ import type { ActionItem } from '../components/SpecMenu.js';
 import { useActions } from '../lib/actions.js';
 import { useApp, useBeluga } from '../lib/beluga.js';
 import { useClock } from '../lib/window-active.js';
+import { usePrefs } from '../lib/prefs.js';
 import { CATEGORY_ORDER, CATEGORY_TITLES, type CategoryEntry, SETTLED_PAGE, categoriesOf, inboxOffersNewChat, statusWords, visibleRows } from './attention-model.js';
 import { type EntryList, EntryRow, useEntryList } from './EntryRow.js';
 import { openEntry } from './entry-open.js';
@@ -36,6 +37,8 @@ export function CategorySections() {
   const list = useEntryList(allEntries);
   const [settledShown, setSettledShown] = useState(SETTLED_PAGE);
   const now = useClock(true, 30_000);
+  // One line a row unless you picked two (Settings › Chat rows).
+  const oneLine = usePrefs().categoryRows !== 'two';
   const newChat = (): void => actions.run({ type: 'new_chat', projectId: 'chats' });
   // In the place it had, so nothing moves under the pointer.
   const rows = list.kept ? [...list.entries.slice(0, list.kept.at), list.kept.entry, ...list.entries.slice(list.kept.at)] : list.entries;
@@ -64,7 +67,7 @@ export function CategorySections() {
         const open = shown.filter((x) => x.e.channel === list.here);
         const limited = c === 'settled' ? visibleRows(shown.map((x) => ({ ...x, channel: x.e.channel })), settledShown, list.here) : shown;
         return (
-          <div key={c} role="region" aria-label={CATEGORY_TITLES[c]} className={cx(m.section, s.compactList)}>
+          <div key={c} role="region" aria-label={CATEGORY_TITLES[c]} className={cx(m.section, oneLine && s.compactList)}>
             <Section id={c === 'active' ? 'inbox' : c} title={CATEGORY_TITLES[c]} count={count} keep={[before?.keep ? before.row : null, ...open.map(row), after?.keep ? after.row : null]} action={inbox ? <><ChatsMenu /><IconButton size="small" icon="plus" label="New chat (not tied to a project)" onClick={newChat} /></> : undefined}>
               {before?.row}
               {limited.map(row)}

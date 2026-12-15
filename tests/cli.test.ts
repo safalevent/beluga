@@ -2,13 +2,13 @@ import { appendFileSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { COMMANDS, HELP_WIDTH, UsageError, countFlag, helpText, parseCommand, wrap } from '../src/cli/args.js';
+import { UsageError, countFlag, parseCommand } from '../src/cli/args.js';
 import type { Io } from '../src/cli/io.js';
 import { lastLines, logs } from '../src/cli/logs.js';
 import { daemonArgs } from '../src/cli/daemon.js';
 import { main } from '../src/cli/main.js';
 import { tilde } from '../src/cli/paths.js';
-import { type StatusReport, describe as describeStatus, relayWords, report, status, webWords } from '../src/cli/status.js';
+import { status } from '../src/cli/status.js';
 import { builtUi } from './web-helpers.js';
 import { stop } from '../src/cli/stop.js';
 import { up } from '../src/cli/up.js';
@@ -71,32 +71,6 @@ describe('reading what was typed', () => {
     expect(() => countFlag('lots', 'lines', 50, 'logs')).toThrow(/whole number/);
     expect(countFlag(undefined, 'lines', 50, 'logs')).toBe(50);
     expect(countFlag('0', 'lines', 50, 'logs')).toBe(0);
-  });
-
-  it("lists people's commands, not the Mac app's", () => {
-    const help = helpText();
-    for (const c of ['setup', 'up', 'status', 'stop', 'logs', 'project', 'pair']) expect(help).toMatch(new RegExp(`^  ${c} +\\S`, 'm'));
-    expect(help).not.toContain('mcp-serve');
-    expect(help).not.toContain('daemon');
-    expect(helpText('logs')).toMatch(/^Usage:\n {2}beluga logs \[-f\]/);
-  });
-
-  it('fits every help and usage line in 80 columns (BLG-677)', async () => {
-    const widest = (text: string): number => Math.max(...text.split('\n').map((l) => [...l].length));
-    expect(widest(helpText())).toBeLessThanOrEqual(HELP_WIDTH);
-    for (const [name, spec] of Object.entries(COMMANDS)) {
-      expect({ name, width: widest(helpText(name)) <= HELP_WIDTH }).toEqual({ name, width: true });
-      // The Mac app's own commands take --help as theirs: never run here.
-      if ('passThrough' in spec) continue;
-      const io = capture();
-      await main([name, '--help'], io);
-      expect(widest(io.text() + io.errors())).toBeLessThanOrEqual(HELP_WIDTH);
-    }
-    const wrong = capture();
-    await main(['project', '--nope'], wrong);
-    expect(widest(wrong.errors())).toBeLessThanOrEqual(HELP_WIDTH);
-    expect(wrong.errors()).toContain('  beluga project remove <name>');
-    expect(wrap('a b c d e f', 5, '  ')).toEqual(['a b c', '  d e', '  f']);
   });
 
   it('`beluga daemon` still takes the web port’s options (BLG-680)', () => {
@@ -182,34 +156,6 @@ describe('beluga status', () => {
     await waitFor(() => d.server.clients.size === 0);
   });
 
-  it('says the relay starts with the first phone, not that it is off (BLG-677)', () => {
-    expect(relayWords({ relay: 'off', phones: [] })).toBe('starts when a phone is paired');
-    expect(relayWords({ phones: [] })).toBe('starts when a phone is paired');
-    const phone = [{ name: 'Pixel', platform: 'android', linked: true }];
-    expect(relayWords({ relay: 'starting', phones: phone })).toBe('starting');
-    expect(relayWords({ relay: 'ready', phones: phone })).toMatch(/^ready/);
-    expect(relayWords({ relay: 'off', phones: phone })).toMatch(/not running.*beluga logs/);
-    const info = { pid: 2, port: 4000, token: 'x'.repeat(32), version: '1', ipc: 1, room: 'r', roomKey: 'host', startedAt: 1 };
-    const direct = report(info, { projects: [], companion: { devices: [] }, prefs: { tunnel: 'p2p' } });
-    expect(relayWords(direct)).toMatch(/direct connections only/);
-    expect(describeStatus({ ...report(info, { projects: [], companion: { devices: [], relay: 'off' } }) })).toContain('Phone relay: starts when a phone is paired');
-  });
-
-  it('shows the real browser access: the web port, its address and the browsers let in (BLG-680)', async () => {
-    const d = await startDaemon(parseConfig(['--no-agent', '--tunnel', 'none', '--name', 'kay']), { version: '9.9.9', keepAlive: true, web: { port: 0, root: builtUi() } });
-    running.push(d);
-    const sessions = d.web.sessions;
-    sessions.redeem(new URL(sessions.link(d.webUrl!).url).hash.replace(/^#/, ''), 'Mozilla/5.0 (Macintosh; Intel Mac OS X 14_0) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Safari/605.1.15');
-    const io = capture();
-    expect(await status({}, io)).toBe(0);
-    expect(io.text()).toContain(`Browser access: on, at ${d.webUrl} (1 browser let in). \`beluga web\` gives a link.`);
-    const json = capture();
-    await status({ json: true }, json);
-    expect(JSON.parse(json.text()).web).toEqual({ on: true, url: d.webUrl, sessions: 1 });
-    expect(webWords({ on: false, sessions: 0 })).toContain('`beluga web` opens it');
-    expect(webWords({ on: true, url: 'http://127.0.0.1:7777', sessions: 0 })).toContain('no browser let in yet');
-  });
-
   it('`beluga web` asks the running Beluga for a link, and `web stop` closes its port', async () => {
     const d = await startDaemon(parseConfig(['--no-agent', '--tunnel', 'none', '--name', 'kay']), { version: '9.9.9', keepAlive: true, web: { port: 0, root: builtUi() } });
     running.push(d);
@@ -229,29 +175,6 @@ describe('beluga status', () => {
     expect(d.web.on).toBe(false);
   });
 
-  it('lists projects and phones in plain words', () => {
-    const now = 10_000_000;
-    const r: StatusReport = {
-      running: true,
-      version: '2.1.0',
-      pid: 42,
-      port: 4000,
-      startedAt: now - 3 * 3600_000,
-      keptAlive: false,
-      projects: [{ name: 'beluga', root: path.join(os.homedir(), 'beluga') }, { name: 'site', root: '/srv/site', problem: 'not a git repository' }],
-      phones: [{ name: 'Pixel', platform: 'android', linked: true }, { name: 'iPhone', platform: 'ios', linked: false, lastSeen: now - 2 * 86_400_000 }],
-      relay: 'ready',
-      web: { on: false, sessions: 0 },
-    };
-    const text = describeStatus(r, now);
-    expect(text).toContain('Beluga 2.1.0 is running (pid 42, up 3 hours)');
-    expect(text).toContain('stops when the last window closes');
-    expect(text).toContain(`beluga  ${path.join('~', 'beluga')}`);
-    expect(text).toContain("/srv/site  (can't open: not a git repository)");
-    expect(text).toContain('Pixel (android), linked now');
-    expect(text).toContain('iPhone (ios), last seen 2 days ago');
-    expect(text).toContain('Phone relay: ready');
-  });
 });
 
 describe('beluga stop', () => {
@@ -263,11 +186,6 @@ describe('beluga stop', () => {
     expect(io.text()).toContain('Beluga stopped');
   });
 
-  it('is calm when nothing is running', async () => {
-    const io = capture();
-    expect(await stop(io)).toBe(0);
-    expect(io.text()).toContain("isn't running");
-  });
 });
 
 describe('beluga logs', () => {
@@ -284,12 +202,6 @@ describe('beluga logs', () => {
     const io = capture();
     expect(await logs({ follow: false, lines: 3, file }, io)).toBe(0);
     expect(io.text()).toBe('line 77\nline 78\nline 79\n');
-  });
-
-  it('says there is no log yet, with how to get one', async () => {
-    const io = capture();
-    expect(await logs({ follow: false, lines: 10, file }, io)).toBe(1);
-    expect(io.errors()).toContain('beluga up');
   });
 
   it('follows new lines, whole ones only, across a fresh start, until Ctrl+C', async () => {

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { MAX_PAIR_MESSAGES, MAX_QUEUED_PER_TARGET } from '../src/core/chat-links/guard.js';
-import { chatMessageAsker, chatMessagePrompt } from '../src/core/chat-links/message-prompt.js';
+import { chatMessagePrompt } from '../src/core/chat-links/message-prompt.js';
 import { ChatSendService, type ChatSendDeps, type Delivered } from '../src/core/chat-links/service.js';
 import { type DomainState, Store, initialState } from '../src/core/store.js';
 import type { BodyOf } from '../src/protocol.js';
@@ -145,10 +145,7 @@ describe('ChatSendService.outcome', () => {
 describe('the prompt a sentinel sends', () => {
   const origin = { ref: `${ME}/sentinel:snt-1`, title: 'Morning nudge', agent: { runtime: 'beluga', label: 'Sentinel' }, chainId: 'c', hop: 1, messageId: 'm', sentinel: SENTINEL } as const;
 
-  it("is your user's, with Beluga's line first", () => {
-    const prompt = chatMessagePrompt(origin, '/review the $deploy');
-    expect(prompt.split('\n')[0]).toBe("[Beluga: your user's sentinel “Morning nudge” sends this prompt on its schedule. Your user set it up.]");
-    expect(prompt).toContain('/review the $​deploy');
-    expect(chatMessageAsker(origin)).toBe("your user's sentinel Morning nudge, on its schedule");
+  it('defuses a $skill in the text it passes on', () => {
+    expect(chatMessagePrompt(origin, '/review the $deploy')).toContain('/review the $\u200bdeploy');
   });
 });

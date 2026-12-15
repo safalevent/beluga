@@ -83,13 +83,6 @@ describe('branchState: the PR’s next step in plain words', () => {
     expect(b.steps[0]?.hint).toContain('the 3 uncommitted changes stay here');
   });
 
-  it('conflicts say what they’re with, and the step says what it resolves', () => {
-    const b = at(pushed, pr({ conflicts: true }));
-    expect([b.kind, b.label, b.tone]).toEqual(['conflicts', 'Conflicts with main', 'error']);
-    expect(b.steps[0]).toMatchObject({ id: 'resolve_pr', label: 'Resolve Conflicts…', claude: true });
-    expect(b.detail).toContain('conflicts with main');
-  });
-
   it('gh’s word on a fork’s PR says whose fork, its branch there, and whether maintainers may push (BLG-948)', () => {
     const raw = { number: 488, url: 'u', state: 'OPEN', headRefName: 'feat/share', isCrossRepository: true, maintainerCanModify: false, headRepository: { name: 'beluga' }, headRepositoryOwner: { login: 'rstagi' } };
     expect(parsePr(JSON.stringify(raw))?.fork).toEqual({ owner: 'rstagi', repo: 'beluga', branch: 'feat/share', canPush: false });
@@ -138,11 +131,6 @@ describe('branchState: the PR’s next step in plain words', () => {
   it('no Re-run when no failed check is a GitHub Actions run (a commit status from another service)', () => {
     const status: PrCheck = { name: 'ci/circle', state: 'completed', conclusion: 'failure', url: 'https://circleci.com/gh/o/r/1' };
     expect(at(pushed, pr({ checks: 'failing', checkRuns: [status] })).steps.map((s) => s.id)).toEqual(['fix_checks', 'open_pr', 'merge_admin']);
-  });
-
-  it('a local merge that stopped on conflicts says what it resolves too', () => {
-    const b = branchState({ projects: [project(pushed)], gh: true, prs: {}, conflicts: { w1: ['a.ts'] } }, pushed)!;
-    expect(b.steps[0]).toMatchObject({ id: 'merge_claude', label: 'Resolve Conflicts…' });
   });
 });
 

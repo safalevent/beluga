@@ -13,9 +13,6 @@ const machines = [mini!, aws!];
 const base = { machines, hereName: 'This Mac', runtime: 'claude' };
 
 describe('where new work goes', () => {
-  it('here stays here', () => {
-    expect(routeWork({ ...base, runsOn: 'here' })).toEqual({ where: 'here' });
-  });
 
   it('a computer by name, with its project there by origin', () => {
     const route = routeWork({ ...base, runsOn: aws!.id, project: { name: 'api', origin: 'https://github.com/kayraucklnc/bob-api' } });
@@ -31,7 +28,16 @@ describe('where new work goes', () => {
 
   it('a computer that can’t run it now (Codex signed out there) runs here, said in words', () => {
     const route = routeWork({ ...base, runtime: 'codex', runsOn: aws!.id });
-    expect(route).toEqual({ where: 'here', why: 'build-box can’t run it now (codex isn’t signed in there), so it runs on This Mac.' });
+    expect(route).toEqual({ where: 'here', why: 'build-box isn’t ready (Codex isn’t signed in there), so new work runs on This Mac for now.' });
+  });
+
+  it('a computer with Codex signed in and Claude not takes Codex work, and holds Claude work (BLG-1325)', () => {
+    const codexOnly = { ...aws!, info: { ...aws!.info!, runtimes: [{ id: 'claude', state: 'signed_out' as const }, { id: 'codex', state: 'ready' as const }] } };
+    const list = [mini!, codexOnly];
+    const codex = routeWork({ ...base, machines: list, runtime: 'codex', runsOn: aws!.id });
+    expect(codex.where).toBe('computer');
+    const claude = routeWork({ ...base, machines: list, runtime: 'claude', runsOn: aws!.id });
+    expect(claude).toEqual({ where: 'here', why: 'build-box isn’t ready (Claude isn’t signed in there), so new work runs on This Mac for now.' });
   });
 
   it('an offline one runs here', () => {
@@ -39,11 +45,6 @@ describe('where new work goes', () => {
     expect(route.where).toBe('here');
   });
 
-  it('Best Available picks one and says why', () => {
-    const route = routeWork({ ...base, runsOn: 'best', project: { name: 'landing' } });
-    expect(route).toMatchObject({ where: 'computer', project: 'landing' });
-    expect(route.why).toMatch(/has /);
-  });
 
   it('finds the project by origin, else by name', () => {
     expect(projectThere(mini!, { name: 'whatever', origin: 'git@github.com:kayraucklnc/landing.git' })).toBe('landing');

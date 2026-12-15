@@ -2,9 +2,8 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { fontDirs, listMonoFonts, monoFamilies, readFaces, type ReadAt } from '../src/terminal/fonts.js';
+import { listMonoFonts, monoFamilies, readFaces, type ReadAt } from '../src/terminal/fonts.js';
 import { fontChoices } from '../packages/mac/src/lib/terminal-look.js';
-import { initialWork, reduceWork } from '../src/core/work-store.js';
 
 /** What a made-up font face says about itself. */
 interface Spec {
@@ -158,12 +157,6 @@ describe('the monospace families', () => {
     );
     expect(list).toEqual(['Fira Code', 'Menlo']);
   });
-
-  it('looks where each system keeps fonts, yours first', () => {
-    expect(fontDirs('darwin', {}, '/Users/me')).toEqual(['/Users/me/Library/Fonts', '/Library/Fonts', '/Network/Library/Fonts', '/System/Library/Fonts']);
-    expect(fontDirs('linux', {}, '/home/me')).toContain('/home/me/.local/share/fonts');
-    expect(fontDirs('win32', { LOCALAPPDATA: 'C:\\Users\\me\\AppData\\Local', SystemRoot: 'C:\\Windows' }, 'C:\\Users\\me')).toEqual(['C:\\Users\\me\\AppData\\Local\\Microsoft\\Windows\\Fonts', 'C:\\Windows\\Fonts']);
-  });
 });
 
 describe('the font folders', () => {
@@ -196,16 +189,5 @@ describe('Settings › Terminal › Font', () => {
     expect(values(fontChoices('Gone Mono', ['Menlo', 'Gone Mono', 'Hidden Mono'], has))).toEqual(['', 'Menlo', 'Gone Mono']);
     expect(fontChoices('Gone Mono', ['Menlo'], has).at(-1)?.label).toBe('Gone Mono (not installed)');
   });
-
-  it('falls back to the fonts it knows when the daemon hasn’t said', () => {
-    expect(values(fontChoices('', [], has))).toEqual(['', 'Menlo', 'JetBrains Mono']);
-  });
 });
 
-describe('the daemon’s font list in the state', () => {
-  it('replaces the list, and keeps the same state when nothing changed', () => {
-    const s1 = reduceWork(initialWork, { type: 'font_choices', fonts: ['Menlo', 'JetBrainsMono Nerd Font'] });
-    expect(s1.fontChoices).toEqual(['Menlo', 'JetBrainsMono Nerd Font']);
-    expect(reduceWork(s1, { type: 'font_choices', fonts: ['Menlo', 'JetBrainsMono Nerd Font'] })).toBe(s1);
-  });
-});

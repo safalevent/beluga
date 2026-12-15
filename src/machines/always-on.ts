@@ -1,6 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import path from 'node:path';
-import { roleOf } from '../companion/device-crypto.js';
+import { kindOf, roleOf } from '../companion/device-crypto.js';
 import { deviceId } from '../companion/devices.js';
 import type { DeviceCert } from '../companion/protocol.js';
 import type { SwappableIdentity } from '../core/identity.js';
@@ -14,6 +14,7 @@ import { type AoEnd, type AoFrame, IDENTITY_FILE, STANDBY, Staging, carriedFrom,
 import { readAlwaysOn, whereabouts, writeAlwaysOn } from './always-on-state.js';
 import type { MachineRecord } from './book.js';
 import type { Machines } from './machines.js';
+import { type LeaseHandle, RENEW_MS, TAKEOVER_MS } from './lease.js';
 
 /**
  * Make Always On (BLG-796): one computer of yours becomes you on the network. Your identity,
@@ -32,6 +33,13 @@ import type { Machines } from './machines.js';
  *
  * Every device certificate stays valid (the same identity signed it), and each install keeps its own
  * companion address (pinned before the identity changes), so phones and computers reach it as before.
+ *
+ * With several Macs or PCs of yours that have the app (peers, BLG-1337), the same runs between them
+ * by itself. Each peer takes part in the lease and keeps a standby copy and a replica. The one that
+ * runs your network says so on every sync, and the others follow it. When it quits cleanly it hands
+ * your network to the peer it heard last (`release`); when it vanishes, a peer takes over after the
+ * usual wait, one at a time, and keeps it: a peer that comes back finds the lease and is a mirror.
+ * A chosen Always On (a computer) still wins while it answers: a peer only stands in for it.
  */
 
 const STEP_MS = 120_000;
@@ -132,8 +140,12 @@ export class AlwaysOn {
   private demoAt?: { id: string; name: string } | undefined;
   private stopped = false;
 
+  private keeper?: LeaseHandle;
+
   constructor(private readonly opts: AlwaysOnOptions) {
     this.demoAt = opts.demo?.start;
+    // Where your network runs, said and heard on every sync between peers (BLG-1337).
+    if (!opts.demo) opts.machines.network = { holds: () => this.holding(), heard: (holder) => this.follow(holder) };
   }
 
   /** A handover this install gave and hasn't heard the end of: say commit again (now, and every minute until it lands). */
@@ -229,6 +241,8 @@ export class AlwaysOn {
       await this.restartNetwork();
       throw err;
     }
+    // The lease names the taker before this one lets go: it never finds this one's lease and stands down (BLG-1337).
+    await this.keeper?.handOver({ id, name: r.name }).catch((err: unknown) => this.opts.log?.(`always-on: couldn't name ${r.name} in the lease: ${words(err)}`));
     // This Mac keeps its own copy, to stand in with while the Always On is down for long (BLG-799).
     saveIdentity(path.join(dir, STANDBY_IDENTITY), you.current());
     this.letGo({ id, name: r.name }, stage);
@@ -415,6 +429,8 @@ export class AlwaysOn {
     const name = end.settings.displayName ?? end.settings.name;
     if (name) sw.rename(name);
     if (how.start) await sw.set(true).catch((err: unknown) => this.opts.log?.(`always-on: the network didn't start here: ${words(err)}`));
+    // The lease names this install at once, so your other devices follow it here.
+    void this.keeper?.tick().catch(() => undefined);
   }
 
   // ---- an app of yours asks this computer (Machines.accept routes the link here)
@@ -520,9 +536,74 @@ export class AlwaysOn {
 
   // ---- never two of you, never none (BLG-799, lease.ts decides when)
 
-  /** This install has taken part in an Always On: it keeps where you are in always-on.json. */
+  /** This install has taken part in an Always On (it keeps where you are in always-on.json), or is a peer of yours (BLG-1337). */
   involved(): boolean {
-    return readAlwaysOn(this.opts.dir) !== undefined;
+    return readAlwaysOn(this.opts.dir) !== undefined || this.opts.machines.set.isPeer;
+  }
+
+  /** The lease keeper (lease.ts), to renew at once when this install just became you. */
+  attach(keeper: LeaseHandle): void {
+    this.keeper = keeper;
+  }
+
+  /**
+   * Another peer runs your network now (it said so, or the lease names it): show it through that one.
+   * An install that is you never follows (the lease settles two of you); nor one standing in.
+   */
+  follow(holder: { id: string; name: string }): void {
+    if (this.opts.demo || this.holding() || this.at() === holder.id || this.standingIn()) return;
+    if (holder.id === deviceId(this.opts.machines.set.self() ?? { device: '' })) return;
+    writeAlwaysOn(this.opts.dir, { v: 1, at: { id: holder.id, name: holder.name.slice(0, 64) }, since: this.now() });
+    this.opts.log?.(`always-on: ${holder.name} runs your network now; showing it through there`);
+    this.opts.onChange?.();
+  }
+
+  /**
+   * Peers take turns standing in (BLG-1337): the one first by device id waits the usual time, each
+   * next one two lease rounds more, so the first's lease is found before the next would start.
+   */
+  takeoverDelayMs(): number {
+    const { set } = this.opts.machines;
+    const self = set.self();
+    if (!self || !set.isPeer) return 0;
+    const at = this.at();
+    const peers = set.devices().filter((c) => kindOf(c) === 'peer' && deviceId(c) !== at).map((c) => c.device).sort();
+    return Math.max(0, peers.indexOf(self.device)) * 2 * RENEW_MS;
+  }
+
+  /**
+   * This peer is going away cleanly (the daemon stops): your network moves to the peer heard from
+   * most lately, as a handover, so it takes over in seconds with nothing lost. Resolves with its name,
+   * or undefined when there is none to give it to (then a peer takes over after the usual wait).
+   */
+  release(budgetMs = 20_000): Promise<string | undefined> {
+    if (this.opts.demo || !this.holding() || !this.opts.machines.set.isPeer) return Promise.resolve(undefined);
+    const next = this.successor();
+    if (!next) return Promise.resolve(undefined);
+    const run = this.turn.then(async () => {
+      if (!this.holding()) return undefined;
+      try {
+        await this.handTo(next);
+      } finally {
+        this.busy = undefined;
+        this.opts.onChange?.();
+      }
+      return next.name;
+    });
+    this.turn = run.catch(() => undefined);
+    const timeout = new Promise<undefined>((resolve) => setTimeout(() => resolve(undefined), budgetMs).unref?.());
+    return Promise.race([run.catch((err: unknown) => void this.opts.log?.(`always-on: couldn't hand your network to ${next.name}: ${words(err)}`)), timeout]);
+  }
+
+  /** The peer of yours heard from most lately (within the takeover wait), to hand your network to. */
+  private successor(): MachineRecord | undefined {
+    const { machines } = this.opts;
+    const heard = (r: MachineRecord): number => machines.lastHeard(deviceId(r.cert)) ?? 0;
+    const now = this.now();
+    return machines.book
+      .all()
+      .filter((r) => kindOf(r.cert) === 'peer' && machines.drives(r) && now - heard(r) < TAKEOVER_MS)
+      .sort((a, b) => heard(b) - heard(a))[0];
   }
 
   /** This install is you on the network now. */
@@ -560,14 +641,23 @@ export class AlwaysOn {
       const at = whereabouts(this.opts.dir);
       const identity = this.leaseIdentity();
       if (at.here || !identity) return;
+      // The one gone was a peer of yours, not a chosen Always On (BLG-1337): this one takes over and keeps it, nothing to hand back.
+      const gone = this.opts.machines.set.devices().find((c) => deviceId(c) === at.id);
+      const peerGone = gone !== undefined && kindOf(gone) === 'peer';
       const replica = latestReplica(this.opts.dir);
       if (replica) installReplica(this.opts.dir, replica);
       // On the Always On's newest trust levels, Ask Me For and policy, as its replica carried them (BLG-848).
       const carried = replica ? stagedEnd(this.opts.dir, replica, STANDBY)?.settings : undefined;
-      if (carried) beginStandIn(this.opts.dir, carried, (patch) => this.opts.settings.save(patch), this.now());
+      if (carried && peerGone) this.opts.settings.save(carried);
+      else if (carried) beginStandIn(this.opts.dir, carried, (patch) => this.opts.settings.save(patch), this.now());
       if (carried) this.opts.settingsChanged?.();
       this.opts.pinAddress(this.opts.you.identity);
-      writeAlwaysOn(this.opts.dir, { v: 1, at: 'here', since: this.now(), ...(replica ? { standIn: { id: at.id, name: at.name } } : {}) });
+      writeAlwaysOn(this.opts.dir, { v: 1, at: 'here', since: this.now(), ...(replica && !peerGone ? { standIn: { id: at.id, name: at.name } } : {}) });
+      if (peerGone) {
+        // You here for good: identity.json is yours after a restart too, and this install's phones stay its own.
+        this.opts.machines.set.release(this.opts.phones());
+        saveIdentity(path.join(this.opts.dir, IDENTITY_FILE), identity);
+      }
       this.opts.you.swap(identity);
       await this.opts.network()?.set(true).catch((err: unknown) => this.opts.log?.(`always-on: couldn't stand in: ${words(err)}`));
       this.opts.log?.(replica ? `always-on: standing in for ${at.name} while it's down` : 'always-on: you are here again');

@@ -28,12 +28,39 @@ export const DEMO_ALWAYS_ON = { id: 'de30a1c0ffee0001', name: 'Mac mini at home'
 
 /** The demo's computers' ids (the demo daemon serves their pages itself). */
 const DEMO_IDS: ReadonlySet<string> = new Set([DEMO_ALWAYS_ON.id, 'de30a1c0ffee0002']);
+/** The demo's build-box (a computer on AWS). */
+export const DEMO_BUILD_BOX = 'de30a1c0ffee0002';
+
+/**
+ * The one-you scene (BLG-1351, demo-scene.ts): your MacBook Air is a peer, and the build-box is
+ * offline once `offline` says so. Undefined: the demo as always.
+ */
+export interface OneYouScene {
+  readonly offline: boolean;
+}
+
+/** The demo's MacBook Air in the one-you scene: a peer of yours, which drives this Mac and is driven by it. */
+function demoPeer(now: number): MachineView {
+  return {
+    id: 'de30a1c0ffee0003',
+    name: 'MacBook Air',
+    platform: 'macos',
+    version: '0.6.2',
+    pairedAt: now - 2 * 24 * HOUR,
+    lastSeen: now - 3_000,
+    status: 'online',
+    skew: 'same',
+    rttMs: Math.round(wave(now, 8, 16, 80_000, 1)),
+    peer: true,
+    kind: 'macbook',
+  };
+}
 export const isDemoMachine = (id: string): boolean => DEMO_IDS.has(id);
 
-export function demoMachines(state: Pick<DomainState, 'projects'>, now = Date.now()): MachineView[] {
+export function demoMachines(state: Pick<DomainState, 'projects'>, now = Date.now(), scene?: OneYouScene): MachineView[] {
   const origin = (name: string): string => `git@github.com:kayraucklnc/${name}.git`;
   const work = awsWork(state);
-  return [
+  const all: MachineView[] = [
     {
       id: DEMO_ALWAYS_ON.id,
       name: DEMO_ALWAYS_ON.name,
@@ -107,4 +134,7 @@ export function demoMachines(state: Pick<DomainState, 'projects'>, now = Date.no
       },
     },
   ];
+  if (!scene) return all;
+  // The build-box went offline: what you send it waits here (machines/outbox.ts).
+  return [...(scene.offline ? all.map((m) => (m.id === DEMO_BUILD_BOX ? { ...m, status: 'offline' as const, lastSeen: now - 2 * 60_000 } : m)) : all), demoPeer(now)];
 }

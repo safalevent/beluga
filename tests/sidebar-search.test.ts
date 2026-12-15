@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
 import { type SidebarSearchSources, chatHitOf, matchChats, moveSelection, searchesMessages, sidebarResults } from '../packages/mac/src/layout/sidebar-search-model.js';
-import { refusal, shortcutDef, bindingsOf, menuKeys } from '../packages/mac/src/lib/shortcuts-model.js';
 import { initialState } from '../src/core/store.js';
 import type { SearchHit } from '../src/core/work-store.js';
 import type { Plan } from '../src/core/plans/model.js';
@@ -110,10 +109,6 @@ describe('sidebarResults', () => {
     expect(sidebarResults('au', [], { query: 'au', hits: [hit(2)] }).map((r) => r.type)).toEqual(['all', 'ask']);
   });
 
-  it('ends with a row to ask about the query in a new Ask chat (BLG-63)', () => {
-    expect(sidebarResults('  flaky tests ', [], { query: '', hits: [] }).at(-1)).toEqual({ type: 'ask', key: 'ask', question: 'flaky tests' });
-  });
-
   it('caps the messages it shows here', () => {
     const many = Array.from({ length: 200 }, (_, i) => hit(i));
     const rows = sidebarResults('auth', [], { query: 'auth', hits: many });
@@ -140,13 +135,5 @@ describe('moveSelection', () => {
     expect(moveSelection(2, 3, 1)).toBe(0);
     expect(moveSelection(0, 3, -1)).toBe(2);
     expect(moveSelection(0, 0, 1)).toBe(0);
-  });
-});
-
-describe('the shortcut', () => {
-  it('is ⌥⌘F, listed under General, free of clashes and in the menu bar', () => {
-    expect(shortcutDef('sidebar-search')).toMatchObject({ keys: ['Alt+Cmd+F'], section: 'General', scope: 'app' });
-    expect(refusal('sidebar-search', 'Alt+Cmd+F')).toBeUndefined();
-    expect(menuKeys(bindingsOf({}))['sidebar-search']).toBe('Alt+CmdOrCtrl+F');
   });
 });

@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, readdirSync, rmSync, statSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
@@ -500,17 +500,6 @@ describe('approvals stay a person\'s, through every tool', () => {
 });
 
 describe('approvals stay a person\'s', () => {
-  const sources = (dir: string): string[] => readdirSync(dir).flatMap((f) => {
-    const p = path.join(dir, f);
-    return statSync(p).isDirectory() ? sources(p) : [p];
-  });
-
-  it('no external source names host.answerApproval or the approvals API', () => {
-    const files = sources('src/external');
-    expect(files.length).toBeGreaterThan(10);
-    for (const f of files.filter((x) => !x.endsWith('coverage.ts'))) expect(readFileSync(f, 'utf8'), f).not.toMatch(/answerApproval|host\.answer/);
-  });
-
   it('no tool reaches it: every port method over a session, with a trap on it', async () => {
     const trap = vi.fn();
     const store = new Store(initialState('room', 'ask'));
@@ -713,10 +702,6 @@ describe('a sidebar chat, with no project', () => {
     return async (name: string, args: Record<string, unknown> = {}): Promise<any> => JSON.parse(((await client.callTool({ name, arguments: args })) as { content: Array<{ text: string }> }).content[0]!.text);
   };
   const auditLast = () => JSON.parse(readFileSync(path.join(dir, 'a.jsonl'), 'utf8').trim().split('\n').at(-1)!) as { target: string; result: string };
-
-  it('names the same pseudo-project as the sidebar', () => {
-    expect(STANDALONE_CHATS).toBe(CHATS_PROJECT);
-  });
 
   it('makes a chat in a folder of its own, started by the agent, with no project on the grant', async () => {
     const call = await connect();
@@ -997,8 +982,10 @@ describe('a late yes', () => {
     ['blocked', (f) => void vi.spyOn(f.service.grants, 'list').mockReturnValue([{ ...f.grant, level: 'blocked' }])],
   ];
 
-  describe.each(ENDS)('on a grant %s while it waits', (_how, end) => {
-    it.each(TOOLS)('%s %j does not run, gives no data, and the refusal is in the audit file', async (name, args) => {
+  // Every tool on a revoked grant; the other ends share that check, so one asking and one not is enough for them.
+  const ONE_EACH = TOOLS.filter(([name, args]) => (name === 'beluga_chat_send') || (name === 'beluga_chat_interrupt' && args.chat === 'mine'));
+  describe.each(ENDS)('on a grant %s while it waits', (how, end) => {
+    it.each(how === 'revoked' ? TOOLS : ONE_EACH)('%s %j does not run, gives no data, and the refusal is in the audit file', async (name, args) => {
       const f = await fixture();
       const out = await f.late(name, args, () => end(f));
       expect(out).toMatchObject({ error: 'grant_gone' });

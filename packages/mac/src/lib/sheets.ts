@@ -57,6 +57,8 @@ export type NativeSheet =
   | { readonly kind: 'task_pipeline'; readonly boardId: string }
   /** Environment…: a project's settings on its Environment tab, its variables beside its main folder's .env (BLG-369, BLG-926); `tab` another of its tabs. */
   | { readonly kind: 'project_env'; readonly projectId: string; readonly tab?: 'general' | 'environment' | 'worktrees' }
+  /** A teammate's ask for env keys (`ask`), or an offer to ask one for keys this Mac lacks (`offer`): every name, ticked, to send or ask for (BLG-1363). */
+  | { readonly kind: 'team_env_pick'; readonly mode: 'ask' | 'offer'; readonly id: string }
   /** A worktree's own variables, over its project's (BLG-924). */
   | { readonly kind: 'worktree_env'; readonly workspaceId: string }
   /** A new plan with Claude: what it's for, the project (unset: pick one), how far it runs on its own. */

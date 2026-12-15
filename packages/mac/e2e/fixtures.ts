@@ -25,10 +25,11 @@ class Demos {
   constructor(
     private readonly worker: number,
     private readonly linkMs: number,
+    private readonly scene: string | undefined,
   ) {}
 
   private start(slot: 0 | 1): Promise<Demo> {
-    return startDemo({ ...slotHomes(run, this.worker, slot), port, linkMs: this.linkMs });
+    return startDemo({ ...slotHomes(run, this.worker, slot), port, linkMs: this.linkMs, ...(this.scene ? { scene: this.scene } : {}) });
   }
 
   /** The daemon for a spec file: the one it already has, else the warm one (then the next one warms up). */
@@ -63,11 +64,13 @@ class Demos {
 const RENDER_LOOP = /The result of getSnapshot should be cached|Maximum update depth exceeded/;
 
 /** `demoLinkMs` (a project's option): the round trip added to the demo's computers' pages (the remote project: 80 ms). */
-export const test = base.extend<{ demo: Demo }, { demos: Demos; demoLinkMs: number }>({
+/** `demoScene` (a file's option, test.use): the demo scene its daemons start with (src/demo.ts); its files get a worker of their own. */
+export const test = base.extend<{ demo: Demo }, { demos: Demos; demoLinkMs: number; demoScene: string | undefined }>({
   demoLinkMs: [0, { scope: 'worker', option: true }],
+  demoScene: [undefined, { scope: 'worker', option: true }],
   demos: [
-    async ({ demoLinkMs }, use, info) => {
-      const demos = new Demos(info.parallelIndex, demoLinkMs);
+    async ({ demoLinkMs, demoScene }, use, info) => {
+      const demos = new Demos(info.parallelIndex, demoLinkMs, demoScene);
       await use(demos);
       await demos.stop();
     },

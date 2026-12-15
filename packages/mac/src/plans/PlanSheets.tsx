@@ -9,7 +9,6 @@ import { useProjectsState } from '../lib/projects-state.js';
 import { stillLoading } from '../lib/projects-state-model.js';
 import { LOADING_PROJECTS } from '../work/NoProjects.js';
 import { RunsOnRow } from '../chat/RunsOn.js';
-import { myRuntime } from '../chat/ModelPicker.js';
 import { useMyAgent } from '../lib/agent-words.js';
 import { AgentRoles, ONE_AGENT, type RoleChoice, rolesInput } from './AgentRoles.js';
 import { sendToComputer, useStartDeps } from '../machines/start-there.js';
@@ -18,6 +17,7 @@ import { modeChange } from './plans-model.js';
 import { usePlanActions, usePlanView, usePlans } from './use-plans.js';
 import p from './plans.module.css';
 import { chordLabel } from '../lib/shortcuts-model.js';
+import { AtOnceRow, usePlanDefaults, useRememberPlanDefaults } from './use-plan-defaults.js';
 
 const AUTONOMY_ICON: Record<Autonomy, IconName> = { step: 'hand', gated: 'flag', autopilot: 'wand' };
 
@@ -36,7 +36,6 @@ export function NewPlanSheet(props: { projectId?: string; close: () => void }) {
 
 function NewPlanForm({ projectId, close }: { projectId?: string; close: () => void }) {
   const startDeps = useStartDeps();
-  const prefsNow = () => startDeps.home.store.getState().prefs;
   const prefs = useTasksPrefs();
   const all = useApp((s) => s.projects);
   const projects = useMemo(() => all.filter((p) => p.root && !p.error), [all]);
@@ -46,9 +45,13 @@ function NewPlanForm({ projectId, close }: { projectId?: string; close: () => vo
   const known = projectId !== undefined && projects.some((p) => p.id === projectId);
   const [project, setProject] = useState((known ? projectId : projects.some((p) => p.id === prefs.project) ? prefs.project : projects[0]?.id) ?? NEW_PROJECT);
   const real = project !== NO_PROJECT && project !== NEW_PROJECT;
-  const [autonomy, setAutonomy] = useState<Autonomy>(DEFAULT_AUTONOMY);
-  const [full, setFull] = useState(false);
-  const [testsAt, setTestsAt] = useState<TestsAt>('milestone');
+  // How you plan (BLG-1366): it starts as your last plan did, and what you pick here is how the next one starts.
+  const defaults = usePlanDefaults();
+  const remember = useRememberPlanDefaults();
+  const [autonomy, setAutonomy] = useState<Autonomy>(defaults.autonomy);
+  const [full, setFull] = useState(defaults.fullAuto);
+  const [atOnce, setAtOnce] = useState(defaults.maxParallel);
+  const [testsAt, setTestsAt] = useState<TestsAt>(defaults.testsAt);
   const runtimes = useApp((s) => s.runtimes);
   const mine = useMyAgent();
   const [roles, setRoles] = useState<RoleChoice>(ONE_AGENT);
@@ -64,10 +67,12 @@ function NewPlanForm({ projectId, close }: { projectId?: string; close: () => vo
       onCancel={close}
       onSubmit={async () => {
         const agents = rolesInput(roles, runtimes, mine);
-        const input = { goal: goal.trim(), autonomy, testsAt, ...agents, ...(autonomy === 'autopilot' && full ? { fullAuto: true } : {}), ...(project === NEW_PROJECT ? { newProject: true } : {}) };
+        const fullAuto = autonomy === 'autopilot' && full;
+        const input = { goal: goal.trim(), autonomy, testsAt, maxParallel: atOnce, ...agents, ...(fullAuto ? { fullAuto: true } : {}), ...(project === NEW_PROJECT ? { newProject: true } : {}) };
         // Runs on one of your computers (BLG-788): the plan is made there and opens at once; held, the sheet stays.
-        const sent = sendToComputer(startDeps, real ? project : undefined, (agents.planner ?? agents.agent)?.runtime ?? myRuntime(prefsNow()), { kind: 'plan', input });
+        const sent = sendToComputer(startDeps, real ? project : undefined, (agents.planner ?? agents.agent)?.runtime, { kind: 'plan', input });
         if (sent === 'held') return;
+        remember({ autonomy, fullAuto, maxParallel: atOnce, testsAt });
         close();
         if (sent === 'sent') return;
         await act(() => api.create({ ...(real ? { projectId: project } : {}), ...input }));
@@ -91,6 +96,7 @@ function NewPlanForm({ projectId, close }: { projectId?: string; close: () => vo
         </div>
         <AutonomyCards value={autonomy} onChange={setAutonomy} />
         {autonomy === 'autopilot' ? <FullAutoBox checked={full} onChange={setFull} /> : null}
+        <AtOnceRow value={atOnce} onChange={setAtOnce} />
         <div className={p.newPlanLabel}>Agents</div>
         <AgentRoles project={project || undefined} value={roles} onChange={setRoles} />
         <div className={p.newPlanRow}>

@@ -35,6 +35,5 @@ describe('the bar beside selected text', () => {
     expect(skipsBar(inside('textarea'))).toBe(true);
     expect(skipsBar(inside(undefined))).toBe(false);
     expect(skipsBar(null)).toBe(true);
-    for (const part of ['input', 'textarea', '.xterm', '[role="menu"]', '[data-no-selection-bar]']) expect(SKIP_SELECTOR).toContain(part);
   });
 });

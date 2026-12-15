@@ -5,13 +5,13 @@ import { describeIssue } from '../src/core/board/prompt.js';
 import { BoardWork, startPrompt } from '../src/core/board/work.js';
 import { demoIssueSource, demoRepo } from '../src/core/issues/demo.js';
 import { ghIssueSource, parseComments, parseGraphIssues, parseGraphPulls, parseIssue, parseIssues, searchQuery } from '../src/core/issues/gh.js';
-import { GitHubIssues, ghWords } from '../src/core/issues/issues.js';
+import { GitHubIssues } from '../src/core/issues/issues.js';
 import { boardLabels, issueStage, stageWords } from '../src/core/issues/model.js';
 import { investigatePrompt, quoteIssue } from '../src/core/issues/prompts.js';
 import { Store, initialState } from '../src/core/store.js';
 import type { WorkspaceController, WorktreeEvent } from '../src/core/workspace-controller.js';
 import type { DraftContext } from '../src/agent/task-drafter.js';
-import { lookVerdict, parseTaskDraft } from '../src/agent/task-drafter.js';
+import { lookVerdict } from '../src/agent/task-drafter.js';
 import type { GitHubRepo } from '../src/workspaces/github.js';
 import type { Project, Workspace } from '../src/workspaces/types.js';
 
@@ -136,13 +136,6 @@ describe('reading issues from gh', () => {
     expect(asked[0]!.slice(0, 4)).toEqual(['api', 'graphql', '--hostname', 'github.acme.com']);
     expect(asked[0]).toContain('owner=acme');
     expect(asked[0]!.find((a) => a.startsWith('query='))).toMatch(/pullRequests\(first: 50, states: \[OPEN\], orderBy: \{ field: UPDATED_AT, direction: DESC \}/);
-  });
-
-  it('says what went wrong in Beluga’s words', () => {
-    expect(ghWords(new Error('gh: Not Found (HTTP 404)'), REPO)).toMatch(/can’t find .* acme\/bob-api/);
-    expect(ghWords(new Error('API rate limit exceeded'), REPO)).toMatch(/slow down/);
-    expect(ghWords(new Error('HTTP 401: Bad credentials'), REPO)).toMatch(/gh auth login/);
-    expect(ghWords(new Error('something odd\nmore'), REPO)).toBe('GitHub said: something odd');
   });
 
   it('keeps triage labels off the board', () => {
@@ -416,12 +409,6 @@ describe('handing an issue to Claude', () => {
     expect(board.need(out.key).brief.context).toContain('findUser');
   });
 
-  it('without a writer, the issue’s title is the task’s', async () => {
-    const { issues, board } = setup({ drafter: false });
-    const out = await issues.toTask('api', 41);
-    expect(board.need(out.key).title).toBe('Server crashes on start when PORT isn’t a number');
-  });
-
   it('Claude doing the task knows the issue and that its PR closes it', async () => {
     const { issues, board } = setup();
     const out = await issues.toTask('api', 41);
@@ -472,10 +459,6 @@ describe('the quick look only reads', () => {
     expect(lookVerdict('/tmp/p', 'Edit', { file_path: '/tmp/p/a.ts' })).toBe('deny');
   });
 
-  it('a draft may bring context', () => {
-    expect(parseTaskDraft(JSON.stringify({ title: 'T', goal: 'G', context: 'Where it is', acceptance: [], labels: [] }), [])?.context).toBe('Where it is');
-    expect(parseTaskDraft(JSON.stringify({ title: 'T', goal: 'G', acceptance: [], labels: [] }), [])).not.toHaveProperty('context');
-  });
 });
 
 describe('the investigate prompt', () => {

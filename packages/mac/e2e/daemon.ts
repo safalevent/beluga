@@ -75,7 +75,8 @@ export interface Demo {
  * Its temp folders (the demo's projects, chats, tasks) are in its home too, so they go with it.
  */
 /** `linkMs`: a round trip added to the demo's computers' pages (BLG-792), so remote work runs at a real link's pace. */
-export async function startDemo({ home, claude, port, linkMs = 0 }: { home: string; claude: string; port: number; linkMs?: number }): Promise<Demo> {
+/** `scene`: a demo scene for this daemon (BELUGA_DEMO_SCENE), set by a spec file with test.use({ demoScene }). */
+export async function startDemo({ home, claude, port, linkMs = 0, scene }: { home: string; claude: string; port: number; linkMs?: number; scene?: string }): Promise<Demo> {
   const repo = path.resolve(import.meta.dirname, '../../..');
   for (const line of await freshHome(home)) console.log(`[e2e] ${line}`);
   rmSync(claude, { recursive: true, force: true });
@@ -107,7 +108,7 @@ export async function startDemo({ home, claude, port, linkMs = 0 }: { home: stri
       TMP: tmp,
       // The daemon stops when its input ends; a parent that passes this setting on would stop it at once, so it is cleared.
       BELUGA_STOP_ON_INPUT_END: '',
-      ...both({ HOME: home, CLAUDE_HOME: claude, GH: path.join(import.meta.dirname, 'fake-gh.mjs'), TAILSCALE: path.join(import.meta.dirname, 'fake-tailscale.mjs'), WEB_PORT: '0', FAKE_GH: path.join(home, 'fake-gh.json'), DEMO_PACE: process.env.E2E_DEMO_PACE ?? '0.3', ALLOW_ORIGINS: `http://localhost:${port}`, NETWORK: '', DEMO_LINK_MS: String(linkMs), EXTERNAL_PORT: '0' }),
+      ...both({ HOME: home, CLAUDE_HOME: claude, GH: path.join(import.meta.dirname, 'fake-gh.mjs'), TAILSCALE: path.join(import.meta.dirname, 'fake-tailscale.mjs'), WEB_PORT: '0', FAKE_GH: path.join(home, 'fake-gh.json'), DEMO_PACE: process.env.E2E_DEMO_PACE ?? '0.3', ALLOW_ORIGINS: `http://localhost:${port}`, NETWORK: '', DEMO_LINK_MS: String(linkMs), EXTERNAL_PORT: '0', ...(scene ? { DEMO_SCENE: scene } : {}) }),
     },
     stdio: ['ignore', out, out],
   });

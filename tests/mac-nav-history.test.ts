@@ -314,10 +314,6 @@ describe('whether a page is still there', () => {
     expect(pageAlive(state(), { kind: 'sentinel_page', id: 's1' })).toBe(true);
     expect(pageAlive(state(), { kind: 'sentinel_page', id: 'gone' })).toBe(false);
   });
-
-  it('places that are always there', () => {
-    for (const v of [overview, tasks, search, { kind: 'usage' }] as View[]) expect(pageAlive(state(), v)).toBe(true);
-  });
 });
 
 describe('putting a page’s panels back', () => {

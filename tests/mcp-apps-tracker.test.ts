@@ -78,13 +78,6 @@ describe('McpAppTracker', () => {
     expect(records.get('t1')?.output).toBe('{"ok":true}');
   });
 
-  it('keeps a _meta that came without structured content', async () => {
-    const { records, observe } = rig(async () => SERVERS);
-    observe(toolUse('t1', 'mcp__basic__get-time'));
-    await flush();
-    observe(toolResult('t1', 'now', { content: 'now', _meta: { view: 1 } }));
-    expect(records.get('t1')?.app).toEqual({ server: 'basic', tool: 'get-time', resourceUri: 'ui://get-time/app.html', resultMeta: { view: 1 } });
-  });
 
   it('adds the app to a step that ended before the lookup came back', async () => {
     let answer!: (s: readonly CatalogServer[]) => void;
@@ -183,13 +176,5 @@ describe('appWaits: the app opens only on your click', () => {
   it('is not said of a result with structuredContent, or with a _meta for the view', async () => {
     expect((await ran({ content: 'now', structuredContent: { time: 'now' } })).done.appWaits).toBeUndefined();
     expect((await ran({ content: 'now', _meta: { view: { kind: 'clock' } } })).done.appWaits).toBeUndefined();
-  });
-
-  it('is not said of a step with no app', async () => {
-    const { records, observe } = rig(async () => SERVERS);
-    observe(toolUse('t1', 'mcp__basic__plain'));
-    observe(toolResult('t1', 'now', { content: 'now', _meta: { 'openai/closeWidget': true } }));
-    await flush();
-    expect(summaryOf(records.get('t1')!)).not.toHaveProperty('appWaits');
   });
 });

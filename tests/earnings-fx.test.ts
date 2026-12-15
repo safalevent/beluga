@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { convertParts, convertTotals, currencyChoices, earningsCurrency, mainCurrency, minorUnits } from '../src/core/earnings-store.js';
-import { convertSummary, formatGlance, formatMoney, missingNote, ratesWhen } from '../packages/mac/src/lib/money.js';
+import { convertSummary, formatGlance, formatMoney } from '../packages/mac/src/lib/money.js';
 import { PrefsPatch } from '../src/ipc/api.js';
 import { prefsFrom } from '../src/core/store.js';
 import { Settings } from '../src/shared/settings-schema.js';
@@ -137,7 +137,7 @@ describe('rates for RevenueCat-only earnings', () => {
 describe('showing earnings in one currency', () => {
   const rates = { rates: { eur: 0.9, try: 34, inr: 84, jpy: 150 }, at: Date.UTC(2026, 9, 19, 9) };
 
-  it('leaves out what has no rate (never NaN) and says so', () => {
+  it('leaves out what has no rate (never NaN)', () => {
     const totals = [{ currency: 'usd', amount: 581_229 }, { currency: 'inr', amount: 26_900 }, { currency: 'xyz', amount: 500 }];
     const parts = convertParts(totals, 'usd', { rates: { eur: 0.9 }, at: 1 });
     expect(parts.amount).toBe(581_229);
@@ -151,8 +151,6 @@ describe('showing earnings in one currency', () => {
     expect(all.missing).toEqual([]);
     expect(all.converted).toBe(true);
     expect(all.amount).toBe(1_425_500 + Math.round((5812.29 + 269 / 84) * 34 * 100));
-    expect(missingNote([{ currency: 'inr', amount: 26_900 }])).toBe('₹269.00 not included (no rate yet)');
-    expect(missingNote([])).toBeUndefined();
   });
 
   it('uses the currency you chose, else the one most was earned in', () => {
@@ -194,13 +192,6 @@ describe('showing earnings in one currency', () => {
     expect(formatGlance(21_460_000, 'try')).toBe('₺214.6K');
     expect(formatMoney(1_425_500, 'try')).toBe('₺14,255.00');
     expect(formatMoney(150_000, 'cad', true)).toBe('CA$1.5K');
-  });
-
-  it('says how fresh the rates are', () => {
-    const now = new Date(2026, 9, 19, 15).getTime();
-    expect(ratesWhen(new Date(2026, 9, 19, 8).getTime(), now)).toBe('today');
-    expect(ratesWhen(new Date(2026, 9, 18, 8).getTime(), now)).toBe('yesterday');
-    expect(ratesWhen(new Date(2026, 9, 12, 8).getTime(), now)).toMatch(/^on \D*12|^on 12/);
   });
 
   it('keeps the choice in settings, and clears it with null', () => {

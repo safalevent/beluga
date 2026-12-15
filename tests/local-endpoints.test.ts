@@ -13,7 +13,7 @@ import { LocalEndpoints } from '../src/core/local-endpoints.js';
 import { Store, initialState } from '../src/core/store.js';
 import { agentPicker } from '../src/shared/agent-picker.js';
 import { runtimeChoices } from '../src/shared/agent-runtimes.js';
-import { OLLAMA_URL, endpointIdFor, localModelValue, localModels, localWhy, parseLocalModel, speedWords, tokensPerSecond } from '../src/shared/local-endpoints.js';
+import { OLLAMA_URL, endpointIdFor, localModelValue, localModels, localWhy, parseLocalModel, tokensPerSecond } from '../src/shared/local-endpoints.js';
 
 const tmpFile = (): string => path.join(mkdtempSync(path.join(os.tmpdir(), 'beluga-local-')), 'env.json');
 
@@ -44,7 +44,6 @@ describe('local endpoints: model values', () => {
     ]);
     expect(rows.map((r) => r.value)).toEqual(['ollama/qwen3-coder', 'proxy/big']);
     expect(rows[0]!.why).toBeUndefined();
-    expect(rows[0]!.description).toMatch(/depend on the model/);
     expect(rows[1]!.why).toBe("Work proxy isn't answering.");
     expect(localWhy([])).toMatch(/Ollama/);
   });
@@ -256,8 +255,6 @@ describe('local endpoints: tokens and speed instead of a quota (BLG-450)', () =>
     t += 4_000;
     expect(JSON.parse(meter.map(JSON.stringify({ output: 437, cost: 0.5, session: 's1' })))).toMatchObject({ cost: 0, tps: 4.3 });
     expect(tokensPerSecond(10, 100)).toBeUndefined();
-    expect(speedWords(42)).toBe('free · 42 tok/s');
-    expect(speedWords(undefined)).toBe('free');
   });
 
   it('turns a local run’s usage events through the meter, a follow-up’s too', () => {

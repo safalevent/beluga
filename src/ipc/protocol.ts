@@ -136,6 +136,8 @@ export const DaemonInfo = z.object({
   roomKey: z.string().default('host'),
   startedAt: z.number(),
   keepAlive: z.boolean().optional(),
+  /** Run by the login service (launchd, systemd: BLG-1329): the Mac app joins it and leaves it running when it quits. */
+  service: z.boolean().optional(),
   /** Where its workspaces' records and saved conversations are (history/<id>.json): the demo's own folder, else $KLAUD_HOME. */
   workspaces: z.string().optional(),
 });

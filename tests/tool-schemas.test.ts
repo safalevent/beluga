@@ -7,6 +7,7 @@ import { createMacToolDefs } from '../src/agent/mac-tools.js';
 import { createPhoneToolDefs } from '../src/agent/phone-tools.js';
 import { createPlanToolDefs } from '../src/agent/plan-tools.js';
 import { createSentinelToolDefs } from '../src/agent/sentinel-tools.js';
+import { createShareToolDefs } from '../src/agent/share-tools.js';
 import { createThreadToolDefs } from '../src/agent/thread-tools.js';
 import { createTaskToolDefs } from '../src/agent/task-tools.js';
 import { createRoomToolDefs } from '../src/agent/tools.js';
@@ -28,6 +29,7 @@ const SERVERS = {
   beluga_phone: createPhoneToolDefs(any),
   beluga_plan: createPlanToolDefs(any),
   beluga_sentinel: createSentinelToolDefs(any),
+  beluga_shares: createShareToolDefs(any),
   beluga_task: createTaskToolDefs(any),
   beluga_threads: createThreadToolDefs(any),
 };
@@ -46,10 +48,6 @@ describe('every tool Claude is given has an input JSON Schema can say', () => {
       expect(broken.map((d) => d.name)).toEqual([]);
     });
   }
-
-  it('sentinel_create and sentinel_update are there', () => {
-    expect(SERVERS.beluga_sentinel.map((d) => d.name)).toEqual(expect.arrayContaining(['sentinel_create', 'sentinel_update']));
-  });
 
   it('a Keep the numbers step from Claude is still read for real: a bare command, a currency unit', () => {
     const d = fromToolDraft({

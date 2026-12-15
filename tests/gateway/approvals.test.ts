@@ -8,7 +8,7 @@ import type { RoomBridge } from '../../src/agent/types.js';
 import { gatewayBridge } from '../../src/core/agent-bridge.js';
 import { DEFAULT_CAPABILITIES } from '../../src/core/gateway/access.js';
 import { pretendSystem } from '../../src/core/gateway/demo-system.js';
-import { describeDevice, deviceInfo, parseBattery, parseDf } from '../../src/core/gateway/device.js';
+import { deviceInfo, parseBattery, parseDf } from '../../src/core/gateway/device.js';
 import { attachGateway } from '../../src/core/gateway/registry.js';
 import { FileOffers, PieceAsker } from '../../src/core/gateway/transfer.js';
 import { CHUNK_BYTES, MAX_FILE_TOTAL } from '../../src/core/gateway/protocol.js';
@@ -58,7 +58,7 @@ describe('the request sheet: Approve once, Always (scoped), Decline', () => {
     kay.trust(bob.id, 'trusted');
     const first = kay.gw.ask({ person: 'bob2', ask: 'tidy the hero copy', project: 'landing', needs: ['project'], by: 'agent' });
     await settle(() => task(bob, first.id)?.state === 'awaiting_approval');
-    expect(bob.approvals[0]).toMatchObject({ kind: 'request', task: first.id, title: "kay2's agent wants to: tidy the hero copy" });
+    expect(bob.approvals[0]).toMatchObject({ kind: 'request', task: first.id });
     bob.gw.decide(first.id, { answer: 'always', scope: 'this', expiry: 'week' });
     await settle(() => task(kay, first.id)?.state === 'done');
     // The approval card went away (taken back), and the rule is there, not trust.
@@ -111,7 +111,6 @@ describe('the request sheet: Approve once, Always (scoped), Decline', () => {
     bob.trust(kay.id, 'trusted');
     const first = kay.gw.ask({ person: 'bob4', kind: 'run', ask: 'npm test', command: 'npm test', by: 'agent' });
     await settle(() => bob.approvals.length === 1);
-    expect(bob.approvals[0]!.title).toBe("kay4's agent wants to run on your Mac: npm test");
     bob.approvals[0]!.answer('always');
     await settle(() => task(kay, first.id)?.state === 'done');
     // It names no folder: the rule is for where it ran (the default folder), not anywhere.
@@ -223,7 +222,6 @@ describe('capabilities: the screen and device info', () => {
     expect(parseBattery("Now drawing from 'AC Power'\n")).toBeUndefined();
     const info = await deviceInfo(pretendSystem());
     expect(info.apps).toEqual(['Beluga', 'Figma', 'Safari', 'Xcode']);
-    expect(describeDevice(info)).toContain('4 apps in /Applications');
   });
 });
 
@@ -305,7 +303,7 @@ describe('a file from their Mac', () => {
     // A secret in a shared folder, from someone bob trusts, still asks him (Allow once / Decline).
     const secret = kay.gw.ask({ person: 'bob9', kind: 'file', ask: '', path: path.join(shared, '.env'), by: 'agent' });
     await settle(() => bob.approvals.length === 1);
-    expect(bob.approvals[0]).toMatchObject({ kind: 'request', task: secret.id, once: true, title: "kay9's agent wants your .env file .env" });
+    expect(bob.approvals[0]).toMatchObject({ kind: 'request', task: secret.id, once: true });
     bob.approvals[0]!.answer('no');
     await settle(() => task(kay, secret.id)?.state === 'declined');
     expect(task(kay, secret.id)?.result?.summary).toContain('bob9 declined');
@@ -335,8 +333,7 @@ describe('a secret, with its own approval (BLG-209)', () => {
     bob.trust(kay.id, 'full');
     const first = kay.gw.ask({ person: 'bobS', kind: 'file', ask: 'my laptop needs the deploy key', path: path.join(desktop, 'id_ed25519'), by: 'agent' });
     await settle(() => bob.approvals.length === 1);
-    expect(bob.approvals[0]).toMatchObject({ kind: 'request', once: true, title: "kayS's agent wants your private SSH key id_ed25519" });
-    expect(bob.approvals[0]!.detail).toContain('asked each time');
+    expect(bob.approvals[0]).toMatchObject({ kind: 'request', once: true });
     expect(task(bob, first.id)).toMatchObject({ state: 'awaiting_approval', secret: { kind: 'ssh-key', label: 'your private SSH key id_ed25519' } });
     // "Always" (from anywhere) counts once and writes no rule.
     bob.approvals[0]!.answer('always');

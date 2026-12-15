@@ -65,13 +65,26 @@ export async function run(cmd: ParsedCommand, io: Io): Promise<Exit> {
     case 'pair':
       if (cmd.flags.json === true && cmd.flags.computer !== true) throw new UsageError('--json goes with --computer.', 'pair');
       return cmd.flags.computer === true ? pairComputerHere(io, cmd.flags.json === true) : pairHere(io);
+    case 'account': {
+      const [sub = 'list', ...rest] = cmd.positionals;
+      const accounts = await import('./account.js');
+      const secret = (question: string): Promise<string> => withCtrlC(async (ctrlC) => (await import('./prompt.js')).readLine(question, { hidden: true, signal: ctrlC.signal }));
+      const file = typeof cmd.flags.file === 'string' ? cmd.flags.file : undefined;
+      if (sub === 'list') return attached(io, (client) => accounts.listAccounts(accounts.accountLinkOf(client), io));
+      if (sub === 'save') return attached(io, (client) => accounts.saveAccount(accounts.accountLinkOf(client), rest.join(' ') || undefined, { passphrase: cmd.flags.passphrase === true, secret }, io));
+      if (sub === 'sign-in') return attached(io, (client) => accounts.signIn(accounts.accountLinkOf(client), file ? { file } : { name: rest.join(' ') }, { secret }, io));
+      if (sub === 'sign-out') return attached(io, (client) => accounts.signOut(accounts.accountLinkOf(client), io));
+      if (sub === 'switch') return attached(io, (client) => accounts.switchAccount(accounts.accountLinkOf(client), rest.join(' ') || undefined, io));
+      throw new UsageError(`\`beluga account\` can list, save, sign-in, sign-out or switch; there's no \`${sub}\`.`, 'account');
+    }
     case 'computers': {
       const [sub = 'list', ...rest] = cmd.positionals;
-      const { addComputer, computersLinkOf, forgetDevice, listComputers } = await import('./computers.js');
+      const { addComputer, chooseCopy, computersLinkOf, forgetDevice, listComputers } = await import('./computers.js');
       if (sub === 'list') return attached(io, (client) => listComputers(computersLinkOf(client), io));
+      if (sub === 'make-mine' || sub === 'start-fresh') return attached(io, (client) => chooseCopy(computersLinkOf(client), sub, io));
       if (sub === 'forget') return attached(io, (client) => forgetDevice(computersLinkOf(client), rest.join(' ') || undefined, io));
       if (sub === 'add') return withCtrlC((ctrlC) => attached(io, (client) => addComputer(computersLinkOf(client), rest.join(' ') || undefined, io, { ask: asker(ctrlC), signal: ctrlC.signal })));
-      throw new UsageError(`\`beluga computers\` lists them, adds one or forgets one; there's no \`${sub}\`.`, 'computers');
+      throw new UsageError(`\`beluga computers\` lists them, adds one or forgets one (a copy: make-mine or start-fresh); there's no \`${sub}\`.`, 'computers');
     }
     case 'phones': {
       const [sub, ...rest] = cmd.positionals;

@@ -7,7 +7,7 @@ import { pretendSystem } from '../src/core/gateway/demo-system.js';
 import { SentinelChats } from '../src/core/sentinel/chat.js';
 import { DEFAULT_PREFS, Store, initialState, prefsFrom } from '../src/core/store.js';
 import { Settings } from '../src/shared/settings-schema.js';
-import { CHAT_LIMIT_DEFAULT, CHAT_LIMIT_NONE, chatFits, chatLimitMessage } from '../src/shared/chat-limit.js';
+import { CHAT_LIMIT_DEFAULT, CHAT_LIMIT_NONE, chatFits } from '../src/shared/chat-limit.js';
 import { waitFor } from './helpers.js';
 
 /** BLG-563: how many chats Your Mac and Sentinel keep is a setting, up to no limit, and the refusal says where. */
@@ -38,11 +38,6 @@ describe('the setting', () => {
     expect(chatFits(30, 30)).toBe(false);
     expect(chatFits(5000, CHAT_LIMIT_NONE)).toBe(true);
     expect(chatFits(30, undefined)).toBe(false);
-  });
-
-  it('the refusal says where to raise it', () => {
-    expect(chatLimitMessage(30, 30, 'Your Mac chats')).toBe('30 Your Mac chats are open, your limit. Delete one you’re done with, or raise the limit in Settings › Agent › Open chats.');
-    expect(chatLimitMessage(42, 10, 'Sentinel chats')).toContain('42 Sentinel chats are open and your limit is 10');
   });
 });
 

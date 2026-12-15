@@ -127,35 +127,6 @@ describe('one Claude per milestone (BLG-7)', () => {
     expect(t.issue('Refund endpoint').status).toBe('backlog');
   });
 
-  it('its brief is lean: plan and milestone goals, criteria, the tasks in order with their briefs and files, and how to go fast', async () => {
-    const t = await running();
-    const [first] = t.toAgent('safe');
-    expect(t.toAgent('safe')).toHaveLength(1);
-    const p = first!.prompt;
-    const keys = ['Auth on payment routes', 'Idempotent webhooks', 'Receipts once'].map((x) => t.issue(x).key);
-    expect(p).toContain('You are the one agent doing milestone 1 “Safe payments” of the plan “Payments”');
-    expect(p).toContain('Plan goal: Take card payments safely.');
-    expect(p).toContain('Milestone goal: Nobody pays twice.');
-    expect(p).toContain('- A replayed webhook charges once');
-    expect(p.indexOf(`1. ${keys[0]}`)).toBeLessThan(p.indexOf(`2. ${keys[1]}`));
-    expect(p.indexOf(`2. ${keys[1]}`)).toBeLessThan(p.indexOf(`3. ${keys[2]}`));
-    expect(p).toContain(`after ${keys[1]}`);
-    expect(p).toContain('Goal: Only signed-in users pay.');
-    expect(p).toContain('Context: Routes live in src/routes/pay.ts.');
-    expect(p).toContain('Files: src/webhooks');
-    expect(p).toContain('- [ ] each event once');
-    expect(p).toMatch(/don't survey the codebase/);
-    expect(p).toContain('one commit per task');
-    expect(p).toContain('status in_progress');
-    expect(p).toContain('status in_review');
-    expect(p).toContain('No pull requests');
-    // What only the user can do is asked with a card; nothing promises Beluga asks for a request written out.
-    expect(p).toContain('ask them with AskUserQuestion');
-    expect(p).not.toContain('Beluga asks them');
-    // The other milestone's Claude works beside it.
-    expect(p).toContain('“Admin page”: src/admin');
-  });
-
   it('the plan’s limit counts milestones at work', async () => {
     const t = await running({ maxParallel: 1 });
     expect(t.made).toHaveLength(1);

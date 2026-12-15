@@ -8,8 +8,8 @@ import { Store, initialState } from '../src/core/store.js';
 import type { Session } from '../src/core/session.js';
 import { CLAUDE_CODE_HANDLERS } from '../src/ipc/claude-code-handlers.js';
 import { parseArgs } from '../src/ipc/api.js';
-import { MAX_OUTPUTS, MAX_RESULT_PATHS, OutputLog, isArtifact, outputKind, pathsInText, refsOfTool } from '../src/core/claude-code/outputs.js';
-import { AGENT_SCRATCH_DIR, agentScratchName } from '../src/shared/scratch-dir.js';
+import { MAX_OUTPUTS, MAX_RESULT_PATHS, OutputLog, isArtifact, pathsInText, refsOfTool } from '../src/core/claude-code/outputs.js';
+import { agentScratchName } from '../src/shared/scratch-dir.js';
 import { withAgentScratch } from '../src/agent/runtime/claude/subagents.js';
 
 const CWD = '/work/app';
@@ -38,15 +38,6 @@ describe('what counts as something an agent made', () => {
     expect(isArtifact(`${CWD}/node_modules/x/shot.png`, CWD)).toBe(false);
     expect(isArtifact(`${CWD}/.git/x.png`, CWD)).toBe(false);
     expect(isArtifact('relative.png', CWD)).toBe(false);
-  });
-
-  it('knows the kind of a file by its name', () => {
-    expect(outputKind('/a/b.PNG')).toBe('image');
-    expect(outputKind('/a/b.pdf')).toBe('pdf');
-    expect(outputKind('/a/b.webm')).toBe('video');
-    expect(outputKind('/a/b.json')).toBe('json');
-    expect(outputKind('/a/b.md')).toBe('markdown');
-    expect(outputKind('/a/b.log')).toBe('text');
   });
 });
 
@@ -110,7 +101,6 @@ describe("a sub-agent's own scratch folder", () => {
     expect(agentScratchName('toolu_01AbCdEf9876543210')).toBe('9876543210');
     expect(agentScratchName('call/../../x')).toBe('callx');
     expect(agentScratchName('')).toBe('agent');
-    expect(AGENT_SCRATCH_DIR).toBe('.beluga/scratch/agents');
   });
 
   // Not on Windows: POSIX paths in the fixtures.

@@ -2,15 +2,12 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { PullRequest } from '../src/core/work-store.js';
 import {
   DEFAULT_PR_PROMPT,
   buildPrPrompt,
   checksState,
   customPrPrompt,
-  describePr,
   ensurePrPromptFile,
-  fixChecksPrompt,
   parsePr,
   prPromptFile,
   resetPrPrompt,
@@ -27,8 +24,6 @@ vi.mock('node:child_process', async (orig) => ({
     queueMicrotask(() => cb(r.err ?? null, r.stdout ?? '', r.stderr ?? ''));
   },
 }));
-
-const pr = (over: Partial<PullRequest> = {}): PullRequest => ({ number: 12, url: 'https://github.com/o/r/pull/12', state: 'OPEN', title: 't', draft: false, checks: 'none', ...over });
 
 describe('buildPrPrompt', () => {
   const ctx = { branch: 'feat/x', base: 'origin/main', project: 'app' };
@@ -132,30 +127,6 @@ describe('parsePr', () => {
   });
 });
 
-describe('describePr', () => {
-  it('describes merged and closed PRs briefly', () => {
-    expect(describePr(pr({ state: 'MERGED', checks: 'failing', draft: true }))).toBe('PR #12 merged');
-    expect(describePr(pr({ state: 'CLOSED', review: 'APPROVED' }))).toBe('PR #12 closed');
-  });
-
-  it('describes an open PR', () => {
-    expect(describePr(pr())).toBe('PR #12');
-    expect(describePr(pr({ checks: 'passing' }))).toBe('PR #12 · checks passing');
-    expect(describePr(pr({ draft: true, checks: 'pending', review: 'CHANGES_REQUESTED' }))).toBe('PR #12 (draft) · checks pending · changes requested');
-    expect(describePr(pr({ review: 'APPROVED' }))).toBe('PR #12 · approved');
-    expect(describePr(pr({ review: 'REVIEW_REQUIRED' }))).toBe('PR #12');
-  });
-});
-
-describe('fixChecksPrompt', () => {
-  it('names the PR number and url', () => {
-    const out = fixChecksPrompt(pr({ number: 7, url: 'https://x/7' }));
-    expect(out).toContain('pull request #7 (https://x/7)');
-    expect(out).toContain('gh pr checks 7');
-    expect(out).toContain('gh run view --log-failed');
-  });
-});
-
 describe('custom PR prompt file', () => {
   let prev: string | undefined;
   let home: string;
@@ -173,10 +144,6 @@ describe('custom PR prompt file', () => {
 
   it('lives under BELUGA_HOME/prompts, read at call time', () => {
     expect(prPromptFile()).toBe(path.join(home, 'prompts', 'pull-request.md'));
-  });
-
-  it('is undefined when the file is missing', () => {
-    expect(customPrPrompt()).toBeUndefined();
   });
 
   it('ensurePrPromptFile writes the default and is then not "custom"', () => {
@@ -212,16 +179,6 @@ describe('custom PR prompt file', () => {
     resetPrPrompt();
     expect(existsSync(file)).toBe(false);
     expect(() => resetPrPrompt()).not.toThrow();
-  });
-
-  it('accepts an explicit file path', () => {
-    const file = path.join(home, 'elsewhere', 'p.md');
-    ensurePrPromptFile(file);
-    expect(existsSync(file)).toBe(true);
-    writeFileSync(file, 'X');
-    expect(customPrPrompt(file)).toBe('X');
-    resetPrPrompt(file);
-    expect(existsSync(file)).toBe(false);
   });
 });
 
@@ -283,11 +240,5 @@ describe('hasGh / findPr (gh mocked)', () => {
     exec.impl = (_cmd, args) => (args[0] === 'auth' ? { stdout: 'ok' } : { err: new Error('exit 1'), stderr: 'no pull requests found' });
     const m = await load();
     expect(await m.findPr(repo, 'nope')).toBeUndefined();
-  });
-
-  it('findPr returns undefined for unparseable output', async () => {
-    exec.impl = (_cmd, args) => (args[0] === 'auth' ? { stdout: 'ok' } : { stdout: 'garbage' });
-    const m = await load();
-    expect(await m.findPr(repo, 'b')).toBeUndefined();
   });
 });

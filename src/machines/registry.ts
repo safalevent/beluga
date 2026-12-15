@@ -11,7 +11,7 @@ export const machinesOf = (session: object): Machines | undefined => all.get(ses
 
 /** The daemon's door for screens (daemon/server.ts): where an app driving this computer is adopted. */
 export interface ScreenDoor {
-  adoptMachine(socket: import('../net/transport.js').MessageSocket, hello: string): void;
+  adoptMachine(socket: import('../net/transport.js').MessageSocket, hello: string, device?: import('../shared/asked-by.js').AskedBy): void;
 }
 const doors = new WeakMap<object, ScreenDoor>();
 export const attachScreenDoor = (session: object, door: ScreenDoor): void => void doors.set(session, door);

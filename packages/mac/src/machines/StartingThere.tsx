@@ -7,7 +7,8 @@ import c from './machines.module.css';
 
 /**
  * New work on its way to one of your computers (BLG-788): reaching it, getting the project ready
- * there step by step (BLG-787), then making it; it opens in the pane as soon as it's made.
+ * there step by step (BLG-787), then making it; it opens in the pane as soon as it's made. When it
+ * can't, it says why in plain words, with Try Again (BLG-1325).
  */
 export function StartingThere({ start }: { start: Starting }) {
   const where = start.machine.name;
@@ -18,9 +19,17 @@ export function StartingThere({ start }: { start: Starting }) {
         title={`Couldn’t start ${start.what} on ${where}`}
         {...(start.error ? { detail: start.error } : {})}
         action={
-          <Button size="small" onClick={dismissStarting}>
-            Back
-          </Button>
+          <>
+            {/* Try Again reaches the computer first (BLG-1325): a Mac that slept may answer now. */}
+            {start.retry ? (
+              <Button size="small" variant="primary" icon="refresh" onClick={start.retry}>
+                Try Again
+              </Button>
+            ) : null}
+            <Button size="small" onClick={dismissStarting}>
+              Back
+            </Button>
+          </>
         }
       />
     );

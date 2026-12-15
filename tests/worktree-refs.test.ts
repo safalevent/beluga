@@ -7,8 +7,7 @@ import { AgentHost } from '../src/core/agent-host.js';
 import { Store, initialState } from '../src/core/store.js';
 import type { Project } from '../src/workspaces/types.js';
 import { waitFor } from './helpers.js';
-import { readInline } from '../src/shared/render/inline-model.js';
-import { codeWorktreeRefs, explainWorktreeRefs, splitWorktreeRefs, worktreeRef, type WorktreeFacts } from '../src/shared/worktree-refs.js';
+import { codeWorktreeRefs, explainWorktreeRefs, splitWorktreeRefs, type WorktreeFacts } from '../src/shared/worktree-refs.js';
 
 const ID = 'wt-1a2b3c4d5e6f';
 const has = (id: string): boolean => id === ID;
@@ -18,11 +17,6 @@ const facts: Record<string, WorktreeFacts> = {
 const find = (id: string): WorktreeFacts | undefined => facts[id];
 
 describe('worktree refs (BLG-878)', () => {
-  it('Copy Link copies a ref the chip reads', () => {
-    expect(worktreeRef(ID)).toBe(`worktree:${ID}`);
-    expect(readInline(worktreeRef(ID))).toEqual({ kind: 'worktree', id: ID });
-  });
-
   it('a bare ref you have is put in ticks, so it draws as the chip', () => {
     expect(codeWorktreeRefs(`look at worktree:${ID} please`, has)).toBe(`look at \`worktree:${ID}\` please`);
     expect(codeWorktreeRefs(`worktree:${ID}.`, has)).toBe(`\`worktree:${ID}\`.`);

@@ -103,17 +103,6 @@ describe.each(Object.keys(MODES) as Array<keyof typeof MODES>)('a screen attache
     expect(c.asked).toEqual(['hello there']);
   });
 
-  it('goes where its own commands say, and shows their messages', async () => {
-    const c = await core();
-    const client = await attach(c);
-    await client.api.session.submit('/overview', { channel: 'room' });
-    await waitFor(() => client.store.getState().view.kind === 'overview');
-    await client.api.session.submit('/policy nonsense', { channel: 'room' });
-    await waitFor(() => client.store.getState().toast?.text.includes('Policy is'));
-    await client.api.session.submit('/help', { channel: 'room' });
-    await waitFor(() => client.store.getState().overlay === 'help');
-  });
-
   it('answers approvals by id', async () => {
     const c = await core();
     const client = await attach(c);

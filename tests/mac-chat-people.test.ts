@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { chatPeople, claudeLine, claudePill, offlineNote, versionChip, waitingIn, waitingLabel } from '../src/core/chat-people.js';
+import { chatPeople, waitingIn } from '../src/core/chat-people.js';
 import type { TaskView } from '../src/core/gateway/model.js';
 import type { MessageView, PersonView } from '../src/net/mesh/views.js';
 import { runPlaces } from '../packages/mac/src/network/chat-model.js';
@@ -46,7 +46,6 @@ describe('the people in a chat and their Claudes', () => {
       ['Mia', false, 'offline'],
       ['Zed', false, 'update'],
     ]);
-    expect(people.map(claudePill)).toEqual(['working', 'working', 'working', 'offline · 1.1.0', 'needs an update']);
     expect(people[0]!.doing).toBe("reading Ata's notes");
     expect(people[1]!.doing).toBe('run tests in ata-api');
     expect(people[0]!.version).toBe('1.3.0');
@@ -60,24 +59,6 @@ describe('the people in a chat and their Claudes', () => {
   it('counts your Claude working on a friend’s request here as working', () => {
     const [mine] = chatPeople({ conversation: CHAT, self: me, others: [], tasks: [task({ direction: 'received', state: 'working' })] });
     expect(mine).toMatchObject({ claude: 'working', doing: 'run tests in ata-api for Ata' });
-  });
-
-  it('says it for the panel, with trust, the version or what they need', () => {
-    expect(claudeLine({ me: true, claude: 'working', doing: "reading Ata's notes" })).toBe("Agent: reading Ata's notes");
-    expect(claudeLine({ me: false, claude: 'idle' })).toBe('Agent idle');
-    expect(claudeLine({ me: false, claude: 'offline' })).toBe('Offline · messages wait');
-    expect(claudeLine({ me: false, claude: 'working', doing: 'answering' })).toBe('Agent answering');
-    expect(versionChip({ version: '1.3.0' })).toEqual({ text: '1.3.0', behind: false });
-    expect(versionChip({ update: 'them' }, '1.3.2+mac.1.3.2')).toEqual({ text: 'needs 1.3', behind: true });
-    expect(versionChip({ update: 'you' })).toEqual({ text: 'update yours', behind: true });
-    expect(versionChip({})).toBeUndefined();
-  });
-
-  it('notes who won’t get a message now, never guessing pronouns', () => {
-    expect(offlineNote([{ name: 'You', me: true, claude: 'idle' }, { name: 'Ata', me: false, claude: 'idle' }])).toBeUndefined();
-    expect(offlineNote([{ name: 'Mia', me: false, claude: 'offline' }])).toBe('Mia is offline: this waits for them');
-    expect(offlineNote([{ name: 'Mia', me: false, claude: 'offline' }, { name: 'Zed', me: false, claude: 'update' }])).toBe('Mia and Zed are offline: this waits for them');
-    expect(offlineNote(['A', 'B', 'C'].map((name) => ({ name, me: false, claude: 'offline' as const })))).toBe('3 people are offline: this waits for them');
   });
 });
 
@@ -94,26 +75,9 @@ describe('what waits on whom', () => {
         { id: 'a3', title: 'Elsewhere', channel: 'ws:w1' },
       ],
     });
-    expect(waiting.map(waitingLabel)).toEqual([
-      'Waiting on you: Ata’s agent wants your private SSH key id_ed25519',
-      'Waiting on you: Your agent wants to ask Ata’s agent',
-      'Waiting on you: Your agent: Run npm test',
-      'Waiting on Ata: run tests in ata-api',
-    ]);
     expect(waiting.map((w) => w.kind)).toEqual(['secret', 'confirm', 'approval', 'request']);
     expect(waiting[0]!.target).toEqual({ kind: 'task', id: 's1' });
     expect(waiting[2]!.target).toEqual({ kind: 'attention', id: 'a1' });
-  });
-
-  it('says what a friend’s request wants, and their Claude’s question', () => {
-    const waiting = waitingIn({
-      conversation: CHAT,
-      tasks: [
-        task({ id: 'x', direction: 'received', kind: 'run', command: 'npm test', state: 'awaiting_approval', by: 'person' }),
-        task({ id: 'q', question: { qid: 'q1', askedAt: 0, questions: [{ question: 'Which branch?', header: '', options: [], multiSelect: false }] } }),
-      ],
-    });
-    expect(waiting.map(waitingLabel)).toEqual(['Waiting on you: Ata wants to run npm test', 'Waiting on you: Ata’s agent asks: Which branch?']);
   });
 
   it('is empty when nothing waits (the band hides)', () => {

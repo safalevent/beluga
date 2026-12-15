@@ -22,6 +22,7 @@ import { People } from './people.js';
 import { RoomFiles } from './room-files.js';
 import { AgentHost } from './agent-host.js';
 import { StepBook } from './step-book.js';
+import { CommandTimes } from './command-times.js';
 import { RemoteWork } from './remote-work.js';
 import { PeerRun } from './peer-run.js';
 import { ProjectInvites } from './project-invites.js';
@@ -48,6 +49,7 @@ import { ATTACHMENT_SHARE, roomAttachmentsDir } from './attachments.js';
 import path from 'node:path';
 import { peerName } from './store.js';
 import { autopilotWaitMs } from './autopilot/wait.js';
+import { computerName } from './computer-name.js';
 
 /** Everything a session is made of, wired to each other and to the session. */
 export interface SessionParts {
@@ -114,7 +116,13 @@ export function createSessionParts(session: Session, opts: SessionOptions): Sess
   });
   // Database views find the project's connection string (its variables, its .env).
   useViewEnv({ database: (dir) => env.viewEnv(dir), commands: (dir) => env.envFor({ dir }) });
-    const notifier = new Notifier({ store: opts.store, desktop: (n) => opts.desktopNotify?.(n), toast: (text, level) => session.toast(text, level) });
+    const notifier = new Notifier({
+      store: opts.store,
+      desktop: (n) => opts.desktopNotify?.(n),
+      toast: (text, level) => session.toast(text, level),
+      // Work another device asked for rings there (BLG-1341), and its notices say where it runs.
+      ...(opts.deviceNotify ? { toDevice: opts.deviceNotify, hereName: computerName } : {}),
+    });
     if (opts.workspaces) {
       workspaces = new WorkspaceController({
         manager: opts.workspaces,
@@ -280,9 +288,19 @@ export function createSessionParts(session: Session, opts: SessionOptions): Sess
       stopTests: (dir) => stopTestProcesses(dir),
       nameTask: (prompt, rule, project) => session.nameTask(prompt, rule, project),
       steps: new StepBook(opts.stepsDir),
+      commandTimes: new CommandTimes(opts.commandTimesFile ? { file: opts.commandTimesFile } : {}),
       isGuest: (peerId) => invites.isRestricted(peerId),
       board: (channel, from, o) => boardOf(session)?.forRun(channel, from, o),
       sentinel: (channel, from) => sentinelOf(session)?.forRun(channel, from),
+      shareFolders: () => ({
+        myShares: () => session.myShares,
+        shareFolder: (dir, writable, only, o) => session.shareFolder(dir, writable, only, o.sync ? { sync: true } : {}),
+        unshareFolder: (name) => session.unshareFolder(name),
+        people: () => {
+          const st = opts.store.getState();
+          return [...st.peers, ...st.network.friends].filter((p) => p.peerId !== session.selfId).map((p) => ({ peerId: p.peerId, name: p.name }));
+        },
+      }),
       sentinelChat: (channel, from) => sentinelOf(session)?.chatPlace(channel, from),
       confirmTool: (toolName, input) => sentinelOf(session)?.confirmWords(toolName, input),
       plans: (channel, from, chain) => plansOf(session)?.forRun(channel, from, chain),

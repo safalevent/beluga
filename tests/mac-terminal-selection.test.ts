@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { PEEK_LINES, agentInput, cleanTerminalText, listenForSnippets, peekOf, putSnippet, selectionBox, setAgentInput, snippetLabel, snippetWords, takeSnippets, terminalBlock } from '../packages/mac/src/lib/terminal-selection.js';
+import { PEEK_LINES, agentInput, cleanTerminalText, listenForSnippets, peekOf, putSnippet, selectionBox, setAgentInput, snippetWords, takeSnippets, terminalBlock } from '../packages/mac/src/lib/terminal-selection.js';
 
 const screen = { box: { left: 100, top: 50, right: 900, bottom: 450 }, cols: 80, rows: 20, viewportY: 100 };
 
@@ -56,11 +56,6 @@ describe('agent terminal paste target', () => {
 });
 
 describe('terminal chips', () => {
-  it('say how many lines they hold', () => {
-    expect(snippetLabel('a')).toBe('Terminal · 1 line');
-    expect(snippetLabel('a\nb\nc')).toBe('Terminal · 3 lines');
-  });
-
   it('go with the message as a code block, never cut', () => {
     const long = 'x'.repeat(5000);
     expect(snippetWords(`  ${long}`)).toBe(`From the terminal:\n\`\`\`\n  ${long}\n\`\`\``);

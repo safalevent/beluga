@@ -29,7 +29,7 @@ const NO_KEYS: readonly string[] = [];
 
 const TONE_ICON: Record<CheckTone, IconName> = { ok: 'check', info: 'info', block: 'alert' };
 
-function usePreview(wsId: string): { preview?: MergePreview; error?: string } {
+function usePreview(wsId: string, again: number): { preview?: MergePreview; error?: string } {
   const api = useApi();
   const [state, setState] = useState<{ preview?: MergePreview; error?: string }>({});
   // Checked again when the worktree changes (a commit made from here, say).
@@ -43,7 +43,7 @@ function usePreview(wsId: string): { preview?: MergePreview; error?: string } {
     return () => {
       alive = false;
     };
-  }, [wsId, status]);
+  }, [wsId, status, again]);
   return state;
 }
 
@@ -132,7 +132,11 @@ function Commits({ preview }: { preview: MergePreview }) {
 function Body({ ws, push, close, children }: { ws: Workspace; push: boolean; close: () => void; children: (title: ReactNode, body: ReactNode, buttons: ReactNode) => ReactNode }) {
   const api = useApi();
   const home = useApp((st) => st.home);
-  const { preview, error } = usePreview(ws.id);
+  // Bumped after the main folder switched branch, so the checks run again (the worktree itself didn't change).
+  const [again, setAgain] = useState(0);
+  const { preview, error } = usePreview(ws.id, again);
+  const [switching, setSwitching] = useState(false);
+  const [switchError, setSwitchError] = useState<string | undefined>();
   const review = preview ? reviewMerge(preview) : undefined;
   // Variables kept for this chat (keys pasted into it, BLG-965): the project keeps them unless you untick it.
   const ownVars = useApp((st) => st.envKeys.worktrees?.[ws.id] ?? NO_KEYS);
@@ -151,7 +155,25 @@ function Body({ ws, push, close, children }: { ws: Workspace; push: boolean; clo
       await api.workspaces.merge(ws.id, push ? { push: true } : undefined);
     });
   };
-  const fix = (kind: 'commit' | 'claude'): void => {
+  const switchBack = (): void => {
+    setSwitching(true);
+    setSwitchError(undefined);
+    api.git
+      .switchToDefault(ws.projectId, 'clean')
+      .then(
+        (out) => {
+          if (out.kind === 'dirty') setSwitchError(`Changes in your main folder are in the way${out.files?.length ? ` (${out.files.slice(0, 3).join(', ')})` : ''}. Commit or stash them there first.`);
+          else if (out.kind !== 'switched') setSwitchError(out.message ?? 'Couldn’t switch the main folder.');
+        },
+        (err: unknown) => setSwitchError(errorText(err)),
+      )
+      .finally(() => {
+        setSwitching(false);
+        setAgain((n) => n + 1);
+      });
+  };
+  const fix = (kind: 'commit' | 'claude' | 'switch'): void => {
+    if (kind === 'switch') return switchBack();
     close();
     if (kind === 'commit') askBeforeWork(ws.id, 'commit');
     // A Plastic task is asked first: a file that isn't text needs a side picked there (B2-108).
@@ -159,6 +181,8 @@ function Body({ ws, push, close, children }: { ws: Workspace; push: boolean; clo
     else void api.workspaces.askClaudeToMerge(ws.id);
   };
   const into = preview?.into ?? ws.base ?? 'main';
+  // Switching only goes to the project's default branch, so the button shows when that's where this merges.
+  const canSwitch = Boolean(sync?.branch && sync.branch === into);
   const title = push && sync?.upstream ? `Merge into ${shortBranch(into)} and push to ${sync.upstream}` : `Merge into ${shortBranch(into)}`;
   const body = error ? (
     <p className={s.error}>Couldn’t look at this branch: {error}</p>
@@ -173,15 +197,20 @@ function Body({ ws, push, close, children }: { ws: Workspace; push: boolean; clo
           <li key={c.id} className={cx(s.check, s[c.tone])} data-check={c.id} data-tone={c.tone}>
             <Icon name={TONE_ICON[c.tone]} size={13} className={s.checkIcon} />
             <span className={s.checkText}>{c.text}</span>
-            {c.fix ? (
-              <Button size="small" onClick={() => fix(c.fix!)}>
-                {c.fix === 'commit' ? (preview.plastic ? 'Check In…' : 'Commit…') : 'Ask Your Agent…'}
+            {c.fix && (c.fix !== 'switch' || canSwitch) ? (
+              <Button size="small" disabled={switching} onClick={() => fix(c.fix!)} data-merge-fix={c.fix}>
+                {c.fix === 'commit' ? (preview.plastic ? 'Check In…' : 'Commit…') : c.fix === 'switch' ? (switching ? 'Switching…' : `Switch to ${shortBranch(into)}`) : 'Ask Your Agent…'}
               </Button>
             ) : null}
           </li>
         ))}
         {ws.plasticTask ? <AgentLine wsId={ws.id} /> : null}
       </ul>
+      {switchError ? (
+        <p className={s.error} data-merge-switch-error>
+          {switchError}
+        </p>
+      ) : null}
       {ownVars.length ? (
         <div className={s.vars} data-merge-vars>
           <Checkbox

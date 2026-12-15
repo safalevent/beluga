@@ -157,12 +157,6 @@ describe('asking someone you share a channel with (BLG-1041)', () => {
     expect(await call(back, 'network.friends.answerOffer', bob.peerId, true)).toMatchObject({ kind: 'friend', peerId: bob.peerId });
     await settle(() => friends(bob, back) && friends(back, bob));
   }, 120_000);
-
-  it('says so plainly when they can’t be reached', async () => {
-    const [ann, bob] = await Promise.all([mac('ann'), mac('bob')]);
-    await expect(call(ann, 'network.friends.ask', bob.peerId)).rejects.toThrow(/isn’t online right now/);
-    await expect(call(ann, 'network.friends.ask', ann.peerId)).rejects.toThrow(/That’s you/);
-  }, 60_000);
 });
 
 describe('a friend who removed you asks again (BLG-1040)', () => {

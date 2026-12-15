@@ -6,6 +6,8 @@ import { realpathSync } from 'node:fs';
 import path from 'node:path';
 import type { AgentBackend, AgentPlace, AgentRunInput, BoardTools, FollowUp, LiveStatus, MacTools, RunProcess, Steer, TerminalLaunch, TerminalSink } from '../agent/types.js';
 import { readChatsOnly } from '../agent/ask-run.js';
+import { SHARE_CHANGE_TOOLS } from '../agent/share-tools.js';
+import { shareToolsFor } from './share-tools.js';
 import { ALWAYS_ASK_YOU, WRITE_TOOLS, credentialFileOf, insideFolder, mentionsOnlyDotenv, secretNameIn, writesCode } from '../agent/policy.js';
 import { credentialCommandAsk, credentialFileAsk, dotenvAsk } from './secret-ask.js';
 import { withAppContext } from '../mcp-apps/domain/app-requests.js';
@@ -37,6 +39,7 @@ import { sentFolder } from '../shared/scratch-dir.js';
 import { isImportedItem } from '../agent/transcript.js';
 import { PHONE_LOOK_TOOLS } from '../agent/phone-tools.js';
 import type { StepPage, StepRecord } from '../shared/steps.js';
+import type { CommandTimes } from './command-times.js';
 import { READS_AFTER_STEP, STEERED_IN, STOPPING_FOR, TAKEN_BACK } from '../shared/claude-notices.js';
 import { span } from '../shared/clock.js';
 import { TERM_BUSY } from '../shared/terminal-keys.js';
@@ -91,6 +94,7 @@ function previewToolsFor(root: string, pictures: string | undefined, draw: ((fra
 import { buildWritingStyleAppend } from '../shared/writing-style.js';
 import { experimentOn } from '../shared/experiments.js';
 import { BELUGA_ASKER, oldTaskRunNotice } from '../shared/task-run-notice.js';
+import { worktreeAddTargets } from '../agent/worktree-add.js';
 
 /** How an external agent's message goes in, and what happened to it. */
 export type ExternalSendMode = 'auto' | 'queue' | 'steer' | 'restart';
@@ -137,6 +141,8 @@ export interface AgentHostDeps {
   readonly nameTask?: NameTask;
   /** Where the details of Claude's steps are kept (default: in memory only). */
   readonly steps?: StepBook;
+  /** How long slow commands took per project, so a rerun shows a filling bar (BLG-1378). */
+  readonly commandTimes?: CommandTimes;
   /** Guests invited into one project only (not the whole room). */
   readonly isGuest?: (peerId: string) => boolean;
   /** The task board for a run in this conversation (your own runs): its tools and the task's brief. */
@@ -145,6 +151,8 @@ export interface AgentHostDeps {
   readonly sentinelChat?: (channel: string, from: string) => AgentPlace | undefined;
   /** What a tool that always asks you (policy ALWAYS_ASK_YOU: deleting a sentinel or a dashboard) says on its card, in words. */
   readonly confirmTool?: (toolName: string, input: Record<string, unknown>) => { readonly title: string; readonly detail: string } | undefined;
+  /** Your shared folders, for the agent's share tools (core/share-tools.ts). */
+  readonly shareFolders?: () => import('./share-tools.js').ShareFolderOps | undefined;
   /** Sentinels (your own runs): their tools, and a sentinel run's brief in its Claude step's conversation (core/sentinel). */
   readonly sentinel?: (channel: string, from: string) => { readonly tools: import('../agent/types.js').SentinelTools; readonly dashboard?: import('../agent/types.js').DashboardTools; readonly brief: string; readonly inRun: boolean; readonly access?: import('./sentinel/model.js').Access } | undefined;
   /** A plan's home conversation (your own runs): its plan tools and what Claude is told about the plan (core/plans). */
@@ -264,6 +272,8 @@ interface Lane {
   stopping?: boolean;
   /** Who started the current run. */
   runFrom?: string;
+  /** The folder the current run works in (its commands' times are kept for that project, BLG-1378). */
+  runCwd?: string;
   /** The external agent that asked for the current run, which is yours (see agentOf). */
   runAgent?: string;
   /** The current run has the plan's tools (BLG-773): one started before the conversation had a plan never takes your messages in. */
@@ -554,6 +564,11 @@ export class AgentHost {
   stepFor(channel: string, itemId: string, stepId: string): StepRecord | undefined {
     const key = this.stepKey(channel, itemId);
     return key ? this.steps.get(key, stepId) : undefined;
+  }
+
+  /** A step of a run, kept: a slow command's usual time goes with it, and its time is remembered (BLG-1378). */
+  private putStep(requestId: string, record: StepRecord, cwd: string | undefined): void {
+    this.steps.put(runKey(requestId), this.deps.commandTimes ? this.deps.commandTimes.observe(record, cwd) : record);
   }
 
   /** Keep the steps of turns imported from a Claude Code transcript (by session, then chat item). */
@@ -1370,7 +1385,7 @@ export class AgentHost {
       model: this.modelNow(body.channel),
       context: this.recentChat(body.channel),
       onEvent: (kind, text) => emit(kind, text),
-      onStep: (record) => this.steps.put(runKey(body.requestId), record),
+      onStep: (record) => this.putStep(body.requestId, record, lane.runCwd),
       // Sent close behind another, Claude Code may answer both in one turn.
       onFolded: () => emit('done', STEERED_IN),
       onDone: (final) => {
@@ -1420,7 +1435,7 @@ export class AgentHost {
         read = true;
         emit(kind, text);
       },
-      onStep: (record) => this.steps.put(runKey(body.requestId), record),
+      onStep: (record) => this.putStep(body.requestId, record, lane.runCwd),
       onStart: () => {
         read = true;
         settled();
@@ -1722,6 +1737,7 @@ export class AgentHost {
     // A friend's worktree, your own agent asked there: it works here and reads theirs from afar.
     const guest = root || mac || sentinelChat ? undefined : this.deps.guestRun?.(body.channel, from);
     const place = root ? { cwd: root, additionalDirectories: [], autoEdit: false, onSession: () => undefined, askOnly: { project: body.project ?? '' } } : (mac?.place ?? sentinelChat ?? guest?.place ?? this.deps.workspaces?.place(body.channel));
+    lane.runCwd = place?.cwd;
     let markFinished: () => void = () => undefined;
     /** Claude Code's process for this run (see gone), and whether the run is over. */
     let proc: RunProcess | undefined;
@@ -1806,6 +1822,11 @@ export class AgentHost {
       const board = runBoard?.tools && sentinel?.inRun ? { ...runBoard, tools: { ...runBoard.tools, start: () => Promise.reject(new Error('A sentinel run doesn’t start tasks: it leaves them in Ready for the user to Start')) } } : runBoard;
       // Child threads: your own runs in your own chats, with the flag on. A dialogue's turn comes through runDialogueTurn and never gets them.
       // Not an external agent's run: a thread would run as you, without its grant, label or Stop.
+      // Your shared folders (core/share-tools.ts): a run you asked for acts as Files does; anyone else's
+      // (a friend, an agent below full, a sentinel run with nobody there) asks you before each change.
+      // Not a guest's run, an Ask chat's or one syncing main.
+      const shareOps = place?.syncMain || mac?.ask || (from !== this.selfId && this.deps.isGuest?.(from)) ? undefined : this.deps.shareFolders?.();
+      const shareTools = shareOps ? shareToolsFor(shareOps, { owner: yours && !sentinel?.inRun, confirm: async (title, detail) => (await this.askTool(external ?? from, title, detail, body.channel, { once: true })) !== 'no' }) : undefined;
       const threads = from === this.selfId && !external && this.store.getState().prefs.agentThreads && !root && !place?.syncMain && !sentinelChat && !sentinel?.inRun ? this.deps.threads?.(body.channel) : undefined;
       // A run stopped but not ending (wedged, or never started: no Claude Code yet) has its Claude
       // Code killed after a moment (at once when it's gone already), then is left behind so what
@@ -1862,6 +1883,7 @@ export class AgentHost {
         ...(previewBrief ? { previewBrief } : {}),
         ...(previewTools ? { previewTools } : {}),
         ...this.writingOf(),
+        ...(shareTools ? { shareTools } : {}),
         ...(sentinel ? { sentinelTools: sentinel.tools, sentinelBrief: sentinel.brief, ...(sentinel.inRun ? { sentinelRun: true } : {}), ...(sentinel.dashboard ? { dashboardTools: sentinel.dashboard } : {}) } : {}),
         // What MCP Apps here said for the model: your own runs only, wrapped as data (apps are third-party).
         prompt: withAppContext(this.promptOf(body, from, lane.sent, lane.pastes), from === this.selfId ? (this.deps.appContext?.(body.channel) ?? []) : []),
@@ -1886,7 +1908,11 @@ export class AgentHost {
             this.testRuns.add(worktree);
             if (keepsRunning(record.input?.command)) kept.add(String(record.input?.command).slice(0, 120));
           }
-          this.steps.put(runKey(body.requestId), record);
+          // A worktree it makes by hand (a milestone check's temporary one) is this conversation's own (BLG-1377).
+          if (record.tool === 'Bash' && typeof record.input?.command === 'string' && record.input.command.includes('worktree add')) {
+            this.deps.workspaces?.noteMadeWorktrees(body.channel, worktreeAddTargets(record.input.command, place?.cwd ?? ''));
+          }
+          this.putStep(body.requestId, record, place?.cwd);
         },
         // Another Claude asked: give it the answer now rather than after every background agent.
         ...(body.viaAgent && from !== this.selfId ? { onAnswered: (text: string) => this.emitAgent(body.requestId, from, 'answered', text, body.channel) } : {}),
@@ -2258,6 +2284,8 @@ export class AgentHost {
       const answer = await this.ask('tool', words?.title ?? `Your agent wants to use ${toolName}`, words?.detail ?? JSON.stringify(input), requester, channel, { once: true });
       return answer !== 'no';
     }
+    // Changing what you share in a run someone else asked for: the tool itself asks you, once, every time (core/share-tools.ts).
+    if (!asOwner && SHARE_CHANGE_TOOLS.has(toolName)) return true;
     // Your own Claude doesn't nag you (unless you asked it to); fully trusted friends don't either.
     if (asOwner && state.prefs.selfApproval === 'never') return true;
     if (!asOwner && this.trustIn(requester).level === 'full') return true;

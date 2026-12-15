@@ -1,6 +1,5 @@
-import { readFileSync } from 'node:fs';
 import os from 'node:os';
-import path, { join } from 'node:path';
+import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { Board } from '../src/core/board/board.js';
 import { BoardWork } from '../src/core/board/work.js';
@@ -61,22 +60,9 @@ describe('what Save sends', () => {
 describe('the milestones at work keep their agent, said before Save', () => {
   const HAIKU: AgentRef = { runtime: 'claude', label: 'Claude', model: 'claude-haiku-5-5' };
   const SONNET: AgentRef = { runtime: 'claude', label: 'Claude', model: 'claude-sonnet-5-5' };
-  it('names the one at work, or counts several, and says how to switch one now', () => {
-    expect(keptAgentWords([['builder', HAIKU]], ['H6 盘点'])).toBe('“H6 盘点” is already at work and keeps its agent. To switch it now, pick an agent in its conversation.');
-    expect(keptAgentWords([['builder', null]], ['A', 'B'])).toBe('2 milestones already at work keep their agent. To switch one now, pick an agent in its conversation.');
-  });
-  it('a plan with a worktree per task counts its tasks', () => {
-    expect(keptAgentWords([['builder', HAIKU]], ['A', 'B', 'C'], 'task')).toBe('3 tasks already at work keep their agent. To switch one now, pick an agent in its conversation.');
-  });
   it('says nothing when the builder stays, or nothing is at work', () => {
     expect(keptAgentWords([['checker', SONNET]], ['A'])).toBeUndefined();
     expect(keptAgentWords([['builder', HAIKU]], [])).toBeUndefined();
-  });
-  it('the sheet shows it under Agents', () => {
-    const sheet = readFileSync(join(import.meta.dirname, '../packages/mac/src/plans/PlanSettingsSheet.tsx'), 'utf8');
-    expect(sheet).toMatch(/agentsAtWork\(view\)/);
-    expect(sheet).toMatch(/keptAgentWords\(roles, view\.active/);
-    expect(sheet.indexOf('{kept}')).toBeGreaterThan(sheet.indexOf('<AgentRoles'));
   });
 });
 
@@ -100,26 +86,6 @@ describe('how it runs, as Save sends it (Never wait for me too)', () => {
   it('another way to run: setAutonomy, which ends Full Autopilot', () => {
     expect(runsChange({ autonomy: 'autopilot', full: true }, { autonomy: 'gated', full: true })).toEqual({ autonomy: 'gated' });
     expect(runsChange({ autonomy: 'step', full: false }, { autonomy: 'autopilot', full: false })).toEqual({ autonomy: 'autopilot' });
-  });
-
-  it('the sheet shows the box under Autopilot, and it has its Chinese', () => {
-    expect(readFileSync(join('packages', 'mac', 'src', 'plans', 'PlanSettingsSheet.tsx'), 'utf8')).toContain("mode === 'autopilot' ? <FullAutoBox");
-    const zh = JSON.parse(readFileSync(join('packages', 'mac', 'src', 'i18n', 'zh-CN.json'), 'utf8')) as Record<string, string>;
-    for (const key of ['Never wait for me', 'Never Wait for Me', 'Answer Myself Again']) expect(zh[key], key).toBeTruthy();
-  });
-});
-
-describe('where it opens from', () => {
-  const read = (...parts: string[]): string => readFileSync(join('packages', 'mac', 'src', ...parts), 'utf8');
-
-  it('a plan’s ••• menu has Plan Settings…, and the sheet is drawn', () => {
-    expect(read('plans', 'PlanStage.tsx')).toContain("label: 'Plan Settings…', onSelect: () => openSheet({ kind: 'plan_settings', planId: plan.id })");
-    expect(read('dialogs', 'native', 'WorkSheets.tsx')).toContain("case 'plan_settings':");
-  });
-
-  it('the menu item and the sheet have their Chinese', () => {
-    const zh = JSON.parse(read('i18n', 'zh-CN.json')) as Record<string, string>;
-    for (const key of ['Plan Settings…', 'Plan Settings', 'Plan settings saved', 'How “{0}” runs and who does each part. Changes apply from now on; work already running keeps its agent.']) expect(zh[key], key).toBeTruthy();
   });
 });
 
@@ -192,8 +158,7 @@ describe('after Save, the work', () => {
       ['planner', OPUS],
       ['checker', SONNET],
     ]);
-    const said = changes.map(([role, agent]) => t.work.setRoleAgent(plan.id, role, agent));
-    expect(said[0]).toBe('Claude (Haiku 5.5) works what starts next; the milestone already at work keeps its agent (to switch it now, pick an agent in its conversation)');
+    for (const [role, agent] of changes) t.work.setRoleAgent(plan.id, role, agent);
     expect(t.plans.need(plan.id)).toMatchObject({ agent: HAIKU, planner: OPUS, checker: SONNET });
     // The milestone at work keeps its worktree, its agent and its model.
     expect(t.worktrees).toHaveLength(1);
@@ -259,10 +224,5 @@ describe('the header’s Agents menu', () => {
     const other = agentModelItems(entries, undefined, (v) => void picked.push(v));
     other[1]!.onSelect();
     expect(picked).toEqual(['codex:gpt-5.5', 'codex:']);
-  });
-
-  it('“Default Model” has its Chinese', () => {
-    const zh = JSON.parse(readFileSync(join('packages', 'mac', 'src', 'i18n', 'zh-CN.json'), 'utf8')) as Record<string, string>;
-    expect(zh['Default Model']).toBe('默认模型');
   });
 });

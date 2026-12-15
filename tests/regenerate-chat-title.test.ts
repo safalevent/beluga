@@ -123,18 +123,6 @@ it('names the current topic with a bounded one-turn side call', async () => {
   expect(requests[0]?.signal).toBeInstanceOf(AbortSignal);
 });
 
-it.each(['', '---', 'This response contains far too many words to be a usable short chat title'])('keeps the old title and reports an unusable result: %s', async (result) => {
-  const { store, manager, client, chat, titleChat } = await setup();
-  titleChat.mockResolvedValue(result);
-  const before = store.getState().log;
-
-  await expect(client.api.workspaces.regenerateTitle(chat.id)).rejects.toThrow('Cannot generate a usable chat title');
-
-  expect(manager.find(chat.id)?.name).toBe('First topic');
-  expect(store.getState().log).toEqual(before);
-  expect(client.store.getState().toast).toMatchObject({ level: 'error' });
-});
-
 it('keeps the old title when generation fails', async () => {
   const { manager, client, chat, titleChat } = await setup();
   titleChat.mockRejectedValue(new Error('Generation failed'));

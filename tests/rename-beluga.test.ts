@@ -4,7 +4,6 @@ import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { belugaEnv, belugaEnvBoth, runnable } from '../src/core/beluga-env.js';
 import { belugaHome, migrateHome } from '../src/core/home.js';
-import { tilde } from '../src/core/paths.js';
 import { isSecretPath } from '../src/core/shares.js';
 import { renamedActors } from '../src/core/board/model.js';
 import { decodeInvite, encodeInvite, findInvite } from '../src/net/invite.js';
@@ -110,12 +109,6 @@ describe('environment variables', () => {
 });
 
 describe('paths and secrets', () => {
-  it('shows the old homes as ~/.beluga', () => {
-    expect(tilde('/Users/kay/.klaud/workspaces/x', '/Users/kay')).toBe('~/.beluga/workspaces/x');
-    expect(tilde('/Users/kay/.klaude/workspaces/x', '/Users/kay')).toBe('~/.beluga/workspaces/x');
-    expect(tilde('/Users/kay/.klaudette', '/Users/kay')).toBe('~/.klaudette');
-  });
-
   it('keeps Beluga’s own files secret under every name of its home', () => {
     const home = process.env.HOME ?? '~';
     for (const name of ['.beluga', '.klaud', '.klaude']) {

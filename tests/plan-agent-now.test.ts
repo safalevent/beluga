@@ -55,11 +55,6 @@ describe('a milestone’s agent, right now', () => {
     expect(agentNowWords(m, 0)).toMatchObject({ label: 'Working on BLG-661', onCard: true, asking: false });
   });
 
-  it('asking you: says so, in a warning tone', () => {
-    const live: Live = { busy: () => false, asking: (c) => c === 'ws:w1' };
-    const m = planView(plan(), between, live).milestones[0]!;
-    expect(milestoneNowWords(m, 0)).toMatchObject({ label: 'Asked you something', tone: 'warn' });
-  });
 
   it('busy before its first word: working, timed from when it started (never from 0)', () => {
     const live: Live = { busy: (c) => c === 'ws:w1', asking: () => false };

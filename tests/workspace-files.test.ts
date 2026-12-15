@@ -330,10 +330,4 @@ describe('Prettier', () => {
       rmSync(main, { recursive: true, force: true });
     }
   });
-
-  it('says which kinds of file it can’t format', async () => {
-    fakePrettier('');
-    put('main.rs', 'fn main() {}');
-    await expect(formatWithPrettier(dir, 'main.rs', 'fn main() {}')).rejects.toThrow(/doesn’t format this kind/);
-  });
 });

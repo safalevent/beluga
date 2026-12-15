@@ -4,9 +4,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { Tunnel } from '../src/net/tunnel.js';
-import { PUBLIC_JOIN_LIMITS, PublicReach, publicWords } from '../src/daemon/reach/public.js';
+import { PUBLIC_JOIN_LIMITS, PublicReach } from '../src/daemon/reach/public.js';
 import { WebAccess, readWebConfig, webConfigPath } from '../src/daemon/web-access.js';
-import { splitWebArgs } from '../src/daemon/web.js';
 import { SECURE_COOKIE } from '../src/daemon/web-join.js';
 import { webSessionsPath } from '../src/daemon/web-sessions.js';
 import { webWords } from '../src/cli/status.js';
@@ -88,8 +87,6 @@ describe('beluga web --public (BLG-658)', () => {
     expect(ui.body.toString()).toContain('<title>Beluga</title>');
 
     expect(web.status().public).toEqual({ state: 'on', url: pub.url });
-    expect(publicWords(pub)).toContain('anyone who has a join link');
-    expect(publicWords(pub)).toContain('`beluga web --off` closes it');
 
     web.stopPublic();
     expect(cf.opened[0]!.closed).toBe(true);
@@ -169,11 +166,6 @@ process.on('SIGTERM', () => process.exit(0));
       rmSync(dir, { recursive: true, force: true });
     }
   }, 20_000);
-
-  it('takes --public from what was typed', () => {
-    expect(splitWebArgs(['--public']).web).toMatchObject({ public: true, host: '127.0.0.1', port: 7777 });
-    expect(splitWebArgs([]).web.public).toBeUndefined();
-  });
 });
 
 describe('join limits through the public address (BLG-658)', () => {

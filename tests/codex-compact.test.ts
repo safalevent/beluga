@@ -1,9 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { CodexEvents } from '../src/agent/runtime/codex/events.js';
-import { CODEX_CAPABILITIES } from '../src/agent/runtime/codex/index.js';
 import { createCodexBackend, isCompact } from '../src/agent/runtime/codex/runner.js';
 import type { AgentRunInput } from '../src/agent/types.js';
-import { fallbackFor } from '../src/shared/runtime-fallbacks.js';
 import { FakeCodex } from './fake-codex.js';
 import { room } from './runtime-conformance.js';
 
@@ -18,9 +16,7 @@ const backend = (codex: FakeCodex) => createCodexBackend({ cwd, autoEdit: true, 
 const compacts = (events: Array<[string, string]>) => events.filter(([k]) => k === 'compact').map(([, t]) => JSON.parse(t) as Record<string, unknown>);
 
 describe('compacting a Codex conversation', () => {
-  it('Compact is on for Codex: no fallback reason, the capability set', () => {
-    expect(CODEX_CAPABILITIES.hasCompaction).toBe(true);
-    expect(fallbackFor('codex', 'compact')).toBeUndefined();
+  it('/compact is recognised only as the whole leading command', () => {
     expect(isCompact('/compact')).toBe(true);
     expect(isCompact('  /compact keep the API notes')).toBe(true);
     expect(isCompact('/compactor')).toBe(false);

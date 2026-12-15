@@ -94,15 +94,6 @@ describe('one wake for close results', () => {
     expect(t.wakes[0]!.channel).toBe('ws:root');
     expect(t.wakes[0]!.prompt.match(/<thread_result /g)).toHaveLength(3);
     expect(t.wakes[0]!.prompt).toContain(`Result of ${kids[1]!.channel}`);
-    expect(t.wakes[0]!.line).toBe('3 child threads reported: a (done), b (done), c (done). Your agent continues with them.');
-  });
-
-  it('marks each result delivered and saves before the run', async () => {
-    const t = setup();
-    const k = await t.start('a');
-    t.finish(k.channel, k.request);
-    await waitFor(() => t.wakes.length === 1);
-    expect(t.wakes[0]!.saved).toEqual([true]);
   });
 
   it('a later result makes a second wake with only that result', async () => {

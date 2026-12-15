@@ -31,8 +31,8 @@ const INCOMING = 'always-on-incoming';
 export const STANDBY = 'always-on-standby';
 /** Raw bytes per part: well under a link frame (8 MB) once in base64. */
 export const CHUNK_BYTES = 1024 * 1024;
-const MAX_FILES = 20_000;
-const MAX_TOTAL_BYTES = 2 * 1024 * 1024 * 1024;
+export const MAX_FILES = 20_000;
+export const MAX_TOTAL_BYTES = 2 * 1024 * 1024 * 1024;
 
 const Stage = z.string().regex(/^[0-9a-f]{32}$/);
 /** A path inside the network's files: one of them, or under one of its folders; never out of it. */

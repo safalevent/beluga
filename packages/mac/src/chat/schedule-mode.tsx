@@ -7,7 +7,7 @@ import { toast, useApi, useApp, useBeluga } from '../lib/beluga.js';
 import { openSheet } from '../lib/sheets.js';
 import type { Args } from '@beluga/ipc/api.js';
 import { FIRST_PRESET, type SchedulePreset, clockHint, presetHint, presetLabel, presetRepeats, scheduleDraft, schedulePresets, whenLabel, whenWords } from './schedule-model.js';
-import { NO_TIME, type TimeDetect, escape as escapeTime, pickPreset, scheduleWhen, typed as typedTime } from './schedule-detect.js';
+import { NO_TIME, type TimeDetect, escape as escapeTime, offerTime, pickPreset, scheduleWhen, typed as typedTime } from './schedule-detect.js';
 import type { SpokenTime } from './schedule-words.js';
 import s from './composer.module.css';
 
@@ -20,7 +20,8 @@ import s from './composer.module.css';
  * In a schedule, a time at the start of the message ("in 10 minutes …") is its When as soon as you type
  * the Space after it (BLG-1267): the words turn into a clock chip and aren't sent. Esc gives them back
  * (the When is the preset again, the box stays a schedule); a preset picked does the same. Which
- * words are the When: schedule-detect.ts. An ordinary message never has its words read.
+ * words are the When: schedule-detect.ts. An ordinary message that starts with a time only offers
+ * it (BLG-1376): a banner, Tab takes it, esc says no; Enter still sends now.
  */
 
 /** The Info panel's Schedules + asks the box of this chat to turn into a schedule. */
@@ -55,6 +56,12 @@ export interface ScheduleMode {
   button(send: () => void, sendKeys: string): ReactNode;
   /** The mode menu's way in. */
   readonly item: ActionItem | undefined;
+  /** An ordinary message starts with a time: the banner that offers to schedule it (none otherwise). */
+  readonly offer: ReactNode;
+  /** Tab on the offer: the box becomes a schedule, its time words the When → whether there was one. */
+  take(): boolean;
+  /** Esc on the offer: not this time → whether there was one. */
+  decline(): boolean;
 }
 
 export function useScheduleMode({ channel, can, words, clear }: { channel: string; can: boolean; words: () => string; clear: () => void }): ScheduleMode {
@@ -66,8 +73,10 @@ export function useScheduleMode({ channel, can, words, clear }: { channel: strin
   const [preset, setPresetState] = useState<SchedulePreset>(lastPreset);
   const [detect, setDetect] = useState<TimeDetect>(NO_TIME);
   const [pop, setPop] = useState(0);
+  const [refused, setRefused] = useState<string | undefined>(undefined);
   const on = can && inChat === channel;
   const now = Date.now();
+  const offered = can && !on ? offerTime(words(), now, refused) : undefined;
   // 'This evening' passed while the box waited: tomorrow morning instead.
   const picked = schedulePresets(now).includes(preset) ? preset : FIRST_PRESET;
 
@@ -88,6 +97,19 @@ export function useScheduleMode({ channel, can, words, clear }: { channel: strin
     const next = typedTime(detect, { before, text: after, caret, scheduling: on, now: Date.now() });
     if (next.held && next.held !== detect.held) setPop((n) => n + 1);
     setDetect(next);
+  };
+  const take = (): boolean => {
+    if (!offered) return false;
+    setInChat(channel);
+    setDetect({ held: offered.phrase });
+    setPop((n) => n + 1);
+    focus();
+    return true;
+  };
+  const decline = (): boolean => {
+    if (!offered) return false;
+    setRefused(offered.phrase);
+    return true;
   };
   const escape = (): void => {
     const out = escapeTime(detect);
@@ -202,7 +224,21 @@ export function useScheduleMode({ channel, can, words, clear }: { channel: strin
   // One of the modes in the box's mode menu, beside Act and the plans.
   const item: ActionItem | undefined = can ? { label: 'Schedule', hint: 'Send it later, or again and again', checked: on, onSelect: enter } : undefined;
 
-  return { on, enter, leave, schedule, typed, escape, banner, span, chip, button, item };
+  const offer = offered ? (
+    <div className={s.planBanner} role="status">
+      <span className={s.planTag}>
+        <Icon name="clock" size={11} />
+        Schedule?
+      </span>
+      <span className={s.planHint}>“{offered.phrase}” sounds like a time: schedule it for {clockHint(offered.at, now)}?</span>
+      <span className={s.flex} />
+      <span className={s.planKeys}>
+        <Kbd>tab</Kbd> to schedule · <Kbd>esc</Kbd> to hide
+      </span>
+    </div>
+  ) : null;
+
+  return { on, enter, leave, schedule, typed, escape, banner, span, chip, button, item, offer, take, decline };
 }
 
 /** The banner: when it sends, and which words of the box are that time. */

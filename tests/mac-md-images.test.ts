@@ -56,10 +56,6 @@ describe('chat Markdown images on Windows', async () => {
   const ODD = 'C:\\Users\\me\\proj\\_out\\-a_b(1)\\!x.png';
   const SPACED = 'C:\\Users\\me\\My Files\\.beluga\\my shot.png';
 
-  it('Markdown alone loses the "\\" before punctuation (what showed "Image no longer here")', async () => {
-    expect(await shown(`![login](${SCRATCH})`)).toEqual(['C:\\Users\\me\\proj.beluga\\scratch\\01-login.png']);
-  });
-
   it('asks for the file as written: a dot-folder, names starting with _ - ! and <…> with spaces', async () => {
     expect(await shown(keepWindowsPaths(`![login](${SCRATCH})`))).toEqual([SCRATCH]);
     expect(await shown(keepWindowsPaths(`![odd](<${ODD}>)`))).toEqual([ODD]);

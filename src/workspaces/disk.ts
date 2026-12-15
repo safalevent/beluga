@@ -56,7 +56,7 @@ export async function walkSize(dir: string, timeoutMs = 30_000): Promise<number 
       if (e.isDirectory()) pending.push(path.join(folder, e.name));
       else if (e.isFile()) files.push(path.join(folder, e.name));
     }
-    const sizes = await Promise.all(files.map((f) => stat(f).then((s) => s.size, () => 0)));
+    const sizes = await mapLimited(files, (f) => stat(f).then((s) => s.size, () => 0));
     for (const s of sizes) total += kib(s);
   }
   return total;
@@ -91,10 +91,31 @@ export async function ownSize(dir: string, since: number, timeoutMs = 30_000): P
       if (e.isDirectory()) pending.push(path.join(folder, e.name));
       else if (e.isFile()) files.push(path.join(folder, e.name));
     }
-    const sizes = await Promise.all(files.map((f) => lstat(f).then((s) => (s.mtimeMs >= since ? allocated(s) : 0), () => 0)));
+    const sizes = await mapLimited(files, (f) => lstat(f).then((s) => (s.mtimeMs >= since ? allocated(s) : 0), () => 0));
     for (const s of sizes) total += s;
   }
   return total;
+}
+
+/**
+ * At most this many stat calls from a walk at once (BLG-1322). Node runs fs calls on a pool of 4
+ * threads: a folder of 20k files sent at once queued 20k calls in front of every other read the
+ * daemon makes (env scans, history, settings), which then waited for seconds.
+ */
+export const STAT_BATCH = 16;
+
+/** `fn` over `items`, `limit` at a time, results in order. */
+export async function mapLimited<T, R>(items: readonly T[], fn: (item: T) => Promise<R>, limit = STAT_BATCH): Promise<R[]> {
+  const out: R[] = new Array<R>(items.length);
+  let next = 0;
+  const worker = async (): Promise<void> => {
+    while (next < items.length) {
+      const i = next++;
+      out[i] = await fn(items[i]!);
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
+  return out;
 }
 
 /** What a file takes on disk: its allocated blocks where the system says (512 bytes each), else its size. */

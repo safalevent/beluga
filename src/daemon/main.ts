@@ -5,6 +5,9 @@ import type { Config } from '../config.js';
 import { copyNative } from '../core/clipboard.js';
 import { currentClient } from '../core/client-context.js';
 import { belugaHome } from '../core/home.js';
+import { belugaEnv } from '../core/beluga-env.js';
+import { keepRunningDeps, watchKeepRunning } from '../machines/keep-running.js';
+import { serviceEnv } from '../cli/service.js';
 import { openWithSystem } from '../core/local.js';
 import { IPC_VERSION } from '../ipc/protocol.js';
 import { type Core, buildCore } from './core.js';
@@ -19,6 +22,7 @@ import { stopWhenInputEnds } from './stop-on-input.js';
 import { DaemonServer } from './server.js';
 import { attachScreenDoor, machinesOf } from '../machines/registry.js';
 import { isDemoMachine } from '../machines/demo.js';
+import { AskerPresence } from '../machines/asker-presence.js';
 import { demoLinkMs, withLatency } from '../machines/latency.js';
 import { type WebArgs, sshWords } from './web.js';
 import { WebAccess, attachWebAccess, readWebConfig } from './web-access.js';
@@ -96,6 +100,7 @@ export async function startDaemon(config: Config, opts: DaemonOptions): Promise<
   let server!: DaemonServer;
   let stopping: Promise<void> | undefined;
   let web: WebAccess | undefined;
+  let askers: AskerPresence | undefined;
   let resolveDone!: () => void;
   let stopLag = (): void => undefined;
   const done = new Promise<void>((r) => (resolveDone = r));
@@ -107,6 +112,7 @@ export async function startDaemon(config: Config, opts: DaemonOptions): Promise<
       stopLag();
       clearDaemonInfo();
       await web?.close().catch(() => undefined);
+      askers?.stop();
       await server.close(reason).catch(() => undefined);
       await core.stop().catch((err: unknown) => log(`stop failed: ${errorText(err)}`));
       resolveDone();
@@ -121,6 +127,7 @@ export async function startDaemon(config: Config, opts: DaemonOptions): Promise<
       await server.callCap('copyText', [text], currentClient());
     },
     desktopNotify: (n) => server.notify([n]),
+    deviceNotify: (device, n) => server.notifyDevice(device, [n]),
     zoom: async (dir) => (await server.callCap('zoom', [dir], currentClient())) as { ok: boolean; message: string },
     // The Mac app's window to the front (Open on your Mac, from the phone): the window that can.
     raise: () => server.callCap('raise', []),
@@ -163,7 +170,7 @@ export async function startDaemon(config: Config, opts: DaemonOptions): Promise<
     if (remembered?.public && webAt) void web.goPublic().catch((err: unknown) => log(`web: public link: ${errorText(err)}`));
     if (remembered?.tailscale && webAt) void web.goTailscale().catch((err: unknown) => log(`web: tailscale: ${errorText(err)}`));
   }
-  writeDaemonInfo({ pid: process.pid, port, token, version: opts.version, ipc: IPC_VERSION, room: core.room, roomKey: roomKeyOf(config), startedAt: Date.now(), keepAlive: opts.keepAlive, workspaces: core.workspacesHome });
+  writeDaemonInfo({ pid: process.pid, port, token, version: opts.version, ipc: IPC_VERSION, room: core.room, roomKey: roomKeyOf(config), startedAt: Date.now(), keepAlive: opts.keepAlive, ...(belugaEnv('SERVICE') === '1' ? { service: true } : {}), workspaces: core.workspacesHome });
   log(`listening on 127.0.0.1:${port} for ${core.room}${opts.keepAlive ? ' (kept alive)' : ''}`);
 
   let linger: NodeJS.Timeout | undefined;
@@ -174,6 +181,9 @@ export async function startDaemon(config: Config, opts: DaemonOptions): Promise<
       if (!seen) void stop('Nobody attached');
     }, opts.firstClientMs ?? FIRST_CLIENT_MS);
   }
+  // Your devices linked to this one: work they asked for rings on them while they're around (BLG-1341).
+  askers = new AskerPresence({ store: core.session.store });
+  server.clients.onChange(() => askers?.linkedNow(server.clients.list().flatMap((c) => (c.kind === 'machine' && c.device ? [c.device.id] : []))));
   server.clients.onChange((count) => {
     log(`${count} screen${count === 1 ? '' : 's'} attached`);
     if (count > 0) {
@@ -277,6 +287,9 @@ export async function runDaemon(config: Config, opts: DaemonOptions): Promise<vo
     clearDaemonInfo();
     box.saveNow(`exit ${code}`);
   });
+  // One of your computers keeps running when its app quits (BLG-1329): its login service in place.
+  const stopKeepRunning = config.mode === 'host' && opts.keepAlive ? watchKeepRunning(keepRunningDeps(daemon.core.session, belugaHome(), serviceEnv), log) : () => undefined;
   await daemon.done;
+  stopKeepRunning();
   process.exit(0);
 }

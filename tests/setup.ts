@@ -14,6 +14,10 @@ const rm = fs.rmSync;
 fs.rmSync = ((p, o) => rm(p, o?.recursive ? { maxRetries: 10, retryDelay: 100, ...o } : o)) as typeof fs.rmSync;
 syncBuiltinESMExports();
 
+// Whether an install runs the app (join.ts hasScreen, BLG-1336) never depends on the Mac the tests run on:
+// headless, unless a test says otherwise.
+process.env.BELUGA_SCREEN ??= '0';
+
 // Never read or write the developer's real ~/.beluga (or an old ~/.klaud) during tests.
 // Workspace discovery and other tools also use the OS home directly. Without this, a fresh
 // WorkspaceStore scans the developer's real Projects/Repos folders, and git uses their signing

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { SentinelDraftSchema } from '../src/core/sentinel/schema.js';
 import type { ChatSchedule } from '../src/core/sentinel/model.js';
-import { type Moment, canSchedule, customMoment, customTime, isoLocal, momentAt, nextWholeHour, once, presetHint, presetLabel, presetRepeats, presetTrigger, scheduleCommand, scheduleDraft, scheduleMark, scheduleName, schedulePresets, scheduleSpent, timeIn, whenWords } from '../packages/mac/src/chat/schedule-model.js';
+import { type Moment, canSchedule, customMoment, customTime, isoLocal, momentAt, nextWholeHour, once, presetHint, presetRepeats, presetTrigger, scheduleCommand, scheduleDraft, scheduleMark, scheduleName, schedulePresets, scheduleSpent, timeIn } from '../packages/mac/src/chat/schedule-model.js';
 import { type MentionPiece, markTime } from '../packages/mac/src/chat/mentions.js';
 import { mayStartWithTime, spokenTime } from '../packages/mac/src/chat/schedule-words.js';
 
@@ -328,16 +328,7 @@ describe('schedule presets', () => {
     expect(presetTrigger('daily', NOW)).toEqual({ kind: 'schedule', every: 'day', at: '09:00', missed: 'catch-up' });
     expect(presetTrigger('weekdays', NOW)).toMatchObject({ every: 'week', days: [1, 2, 3, 4, 5] });
     expect(presetTrigger('weekly', NOW)).toMatchObject({ every: 'week', days: [4] });
-    expect(presetLabel('weekly', NOW)).toBe('Every Thursday');
     expect(['in-1h', 'tomorrow', 'daily', 'weekly'].map((p) => presetRepeats(p as never))).toEqual([false, false, true, true]);
-  });
-
-  it('says when in words, for the banner and the toast', () => {
-    expect(whenWords(presetTrigger('in-1h', NOW), NOW)).toBe('today at 15:31');
-    expect(whenWords(presetTrigger('tomorrow', NOW), NOW)).toBe('tomorrow at 9:00');
-    expect(whenWords(presetTrigger('daily', NOW), NOW)).toBe('every day at 9:00');
-    expect(whenWords(presetTrigger('weekdays', NOW), NOW)).toBe('every weekday at 9:00');
-    expect(whenWords({ kind: 'once', at: isoLocal(new Date(2026, 10, 20, 9, 0).getTime()), missed: 'catch-up' }, NOW)).toMatch(/^on Fri 20 Nov at 9:00$/);
   });
 
   it('each preset makes a sentinel the daemon takes', () => {
