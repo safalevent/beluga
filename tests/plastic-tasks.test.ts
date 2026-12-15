@@ -534,6 +534,12 @@ describe('updating the main folder', () => {
       return args[0] === 'update' ? update : '';
     });
 
+  it('an up-to-date main folder asks cm only its head: no cm update (B2-128)', async () => {
+    const { cm, calls } = fakeCm(() => `/main@${REP} (cs:9 - head)\n`);
+    expect(await updateMainFolder(cm, root)).toMatchObject({ kind: 'up_to_date', branch: '/main' });
+    expect(calls.map((c) => c.args)).toEqual([['status', '--header']]);
+  });
+
   it('keeps your changes in place when the update doesn’t touch them', async () => {
     const { cm, calls } = run(`CH ${path.join(root, 'b.txt')} False NO_MERGES`, '"/a.txt"\n');
     expect(await updateMainFolder(cm, root)).toMatchObject({ kind: 'updated', branch: '/main' });
