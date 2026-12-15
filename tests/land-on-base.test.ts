@@ -45,7 +45,7 @@ describe('landOnto', () => {
   it('fast-forwards the main folder to the worktree’s commits: no merge commit', async () => {
     const { main, tree } = repo();
     commit(tree, 'b.txt', 'new\n');
-    expect(await landOnto(main, tree, 'beluga/fix', 'main')).toEqual({ ok: true, landed: 1 });
+    expect(await landOnto(main, tree, 'main')).toEqual({ ok: true, landed: 1 });
     expect(read(main, 'b.txt')).toBe('new\n');
     expect(sh(main, 'rev-parse', 'main')).toBe(sh(tree, 'rev-parse', 'HEAD'));
     expect(merges(main)).toBe('0');
@@ -53,14 +53,14 @@ describe('landOnto', () => {
 
   it('nothing new: nothing lands', async () => {
     const { main, tree } = repo();
-    expect(await landOnto(main, tree, 'beluga/fix', 'main')).toEqual({ ok: true, landed: 0 });
+    expect(await landOnto(main, tree, 'main')).toEqual({ ok: true, landed: 0 });
   });
 
   it('main moved on meanwhile: the branch is rebased onto it, and main stays a straight line', async () => {
     const { main, tree } = repo();
     commit(main, 'c.txt', 'theirs\n');
     commit(tree, 'b.txt', 'mine\n');
-    expect(await landOnto(main, tree, 'beluga/fix', 'main')).toEqual({ ok: true, landed: 1 });
+    expect(await landOnto(main, tree, 'main')).toEqual({ ok: true, landed: 1 });
     expect([read(main, 'b.txt'), read(main, 'c.txt')]).toEqual(['mine\n', 'theirs\n']);
     expect(merges(main)).toBe('0');
     expect(sh(main, 'rev-list', '--count', 'main')).toBe('3');
@@ -72,7 +72,7 @@ describe('landOnto', () => {
     commit(tree, 'a.txt', 'one\n2\nthree\n');
     const before = sh(tree, 'rev-parse', 'HEAD');
     const mainBefore = sh(main, 'rev-parse', 'HEAD');
-    expect(await landOnto(main, tree, 'beluga/fix', 'main')).toEqual({ ok: false, reason: 'conflict', files: ['a.txt'] });
+    expect(await landOnto(main, tree, 'main')).toEqual({ ok: false, reason: 'conflict', files: ['a.txt'] });
     expect(sh(tree, 'rev-parse', 'HEAD')).toBe(before);
     expect(sh(tree, 'status', '--porcelain')).toBe('');
     expect(sh(main, 'rev-parse', 'HEAD')).toBe(mainBefore);
@@ -82,12 +82,12 @@ describe('landOnto', () => {
     const { main, tree } = repo();
     commit(tree, 'a.txt', 'one\n2\nthree\n');
     writeFileSync(path.join(main, 'a.txt'), 'mine, unsaved\n');
-    expect(await landOnto(main, tree, 'beluga/fix', 'main')).toEqual({ ok: false, reason: 'dirty', files: ['a.txt'] });
+    expect(await landOnto(main, tree, 'main')).toEqual({ ok: false, reason: 'dirty', files: ['a.txt'] });
     expect(read(main, 'a.txt')).toBe('mine, unsaved\n');
     // Your edit is elsewhere: it lands, and your edit stays.
     sh(main, 'checkout', '--', 'a.txt');
     writeFileSync(path.join(main, 'notes.txt'), 'scratch\n');
-    expect((await landOnto(main, tree, 'beluga/fix', 'main')).ok).toBe(true);
+    expect((await landOnto(main, tree, 'main')).ok).toBe(true);
     expect([read(main, 'a.txt'), read(main, 'notes.txt')]).toEqual(['one\n2\nthree\n', 'scratch\n']);
   });
 
@@ -95,14 +95,14 @@ describe('landOnto', () => {
     const { main, tree } = repo();
     commit(tree, 'b.txt', 'theirs\n');
     writeFileSync(path.join(main, 'b.txt'), 'mine\n');
-    expect(await landOnto(main, tree, 'beluga/fix', 'main')).toEqual({ ok: false, reason: 'dirty', files: ['b.txt'] });
+    expect(await landOnto(main, tree, 'main')).toEqual({ ok: false, reason: 'dirty', files: ['b.txt'] });
   });
 
   it('the main folder on another branch: says so', async () => {
     const { main, tree } = repo();
     commit(tree, 'b.txt', 'x\n');
     sh(main, 'checkout', '-q', '-b', 'other');
-    expect(await landOnto(main, tree, 'beluga/fix', 'main')).toMatchObject({ ok: false, reason: 'wrong_branch', current: 'other', expected: 'main' });
+    expect(await landOnto(main, tree, 'main')).toMatchObject({ ok: false, reason: 'wrong_branch', current: 'other', expected: 'main' });
   });
 
   it('reads renames from git status -z', () => {
@@ -141,12 +141,13 @@ describe('a Straight to main worktree', () => {
     const { manager, id } = await project();
     const ws = await manager.createWorktree(id, 'later', 'main');
     expect(ws.landOnBase).toBeUndefined();
-    manager.setLandOnBase(ws.id, true);
+    await manager.setLandOnBase(ws.id, true);
     expect(manager.find(ws.id)?.landOnBase).toBe(true);
-    manager.setLandOnBase(ws.id, false);
+    expect(manager.find(ws.id)?.branch).toBe(ws.branch);
+    await manager.setLandOnBase(ws.id, false);
     expect(manager.find(ws.id)?.landOnBase).toBeUndefined();
     const main = manager.list.find((p) => p.id === id)!.workspaces.find((w) => w.kind === 'main')!;
-    expect(() => manager.setLandOnBase(main.id, true)).toThrow(/Only worktrees/);
+    await expect(manager.setLandOnBase(main.id, true)).rejects.toThrow(/Only worktrees/);
   });
 });
 
@@ -184,6 +185,14 @@ describe('where it stands', () => {
     expect([b.label, b.tone]).toEqual(['Lands on main', 'info']);
     expect(b.detail).toContain('2 changes and 1 commit land on main');
     expect(b.steps.map((s) => s.id)).toEqual(['land', 'land_off']);
+  });
+
+  it('no branch of its own (B2-164): it lands on main, a plan’s task too, and Work on a Branch is the way off', () => {
+    const b = at(ws({ branch: undefined, landOnBase: true, status: { changed: 1, ahead: 0, behind: 0 } }));
+    expect(b.label).toBe('Lands on main');
+    expect(b.steps.map((s) => [s.id, s.label])).toEqual([['land', 'Land on main Now'], ['land_off', 'Work on a Branch']]);
+    const project: Project = { id: 'p1', name: 'app', root: '/r', base: 'origin/main', workspaces: [] };
+    expect(branchState({ projects: [project], gh: true, prs: {}, conflicts: {} }, ws({ branch: undefined, landOnBase: true }), { planned: true })?.label).toBe('On main');
   });
 
   it('everything landed: On main, and archive or stay on its branch', () => {

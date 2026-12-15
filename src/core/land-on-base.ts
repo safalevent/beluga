@@ -63,7 +63,7 @@ export function landingWords(result: LandResult, into: string, pendingMode = fal
 /** What the agent is asked when its work conflicts with what landed on its base meanwhile (once in a row). */
 export const rebasePrompt = (into: string, files: readonly string[]): string =>
   `Your work couldn't land on ${into}: ${into} changed since, in the same places (${files.join(', ')}). ` +
-  `Rebase this branch onto ${into} (\`git rebase ${into}\`), resolve each conflict keeping both changes' intent, finish the rebase, ` +
+  `Rebase your work onto ${into} (\`git rebase ${into}\`), resolve each conflict keeping both changes' intent, finish the rebase, ` +
   `and end your turn: Beluga lands it on ${into} again then.`;
 
 export interface LanderDeps {
@@ -141,7 +141,8 @@ export class Lander {
   private sayHeld(ws: Workspace, why: string): void {
     const into = this.deps.target(ws) ?? 'main';
     // Pending changes mode has no branch to commit to: its work stays in its folder as it is.
-    if (ws.branch && !ws.plasticTask?.pendingMode) void this.deps.keep?.(ws.id, titleOfBranch(ws.branch)).catch(() => undefined);
+    // A git worktree with no branch (B2-164) commits on its detached HEAD: the folder (and an archive's snapshot) keeps it.
+    if ((ws.branch || ws.landOnBase) && !ws.plasticTask?.pendingMode) void this.deps.keep?.(ws.id, titleOfBranch(ws.branch ?? ws.name)).catch(() => undefined);
     this.deps.ensureLoaded(ws.id);
     this.deps.store.dispatch({ type: 'system', channel: `${WS}${ws.id}`, text: `Not landed on ${into} yet: ${why}. Its work stays in this worktree and lands at the end of a turn once nothing is open.` });
   }
@@ -157,7 +158,7 @@ export class Lander {
    */
   async land(id: string): Promise<LandResult | undefined> {
     const ws = this.deps.find(id);
-    if (!ws || (!ws.branch && !ws.plasticTask?.pendingMode) || this.landing.has(id)) return undefined;
+    if (!ws || (!ws.branch && !ws.landOnBase && !ws.plasticTask?.pendingMode) || this.landing.has(id)) return undefined;
     const into = this.deps.target(ws) ?? 'main';
     this.landing.add(id);
     try {

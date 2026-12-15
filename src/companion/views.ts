@@ -997,7 +997,12 @@ const base = (p: string): string => p.split(/[\\/]/).at(-1) ?? p;
 function mergeOf(state: DomainState, ctx: ViewContext, channel: string): Pick<ConvView, 'mergeable' | 'merge' | 'branch'> {
   const id = channel.startsWith('ws:') ? channel.slice(3) : undefined;
   const ws = id ? state.projects.flatMap((p) => p.workspaces).find((w) => w.id === id) : undefined;
-  if (!id || !ws || ws.kind !== 'worktree' || !ws.branch || ws.archived) return {};
+  // Straight to main with no branch (B2-164): its branch card (Land Now, Work on a Branch) shows, and Merge doesn't.
+  if (!id || !ws || ws.kind !== 'worktree' || (!ws.branch && !ws.landOnBase) || ws.archived) return {};
+  if (!ws.branch) {
+    const branch = branchViewOf(state, ws);
+    return branch ? { branch } : {};
+  }
   const conflicts = (state.conflicts[id] ?? []).slice(0, 100).map((f) => clip(base(f), 300));
   let merge = ctx.merges?.(id);
   if (merge?.phase === 'resolving') {

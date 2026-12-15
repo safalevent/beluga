@@ -37,7 +37,7 @@ import { lossWords } from '../shared/threads.js';
 import { within } from '../workspaces/bounded-run.js';
 import { type EnvChange, envNotCopiedWords, scanEnvFiles } from '../workspaces/env.js';
 import type { DeleteLoss, DeletePlan, Project, PullHead, RenameResult, Workspace } from '../workspaces/types.js';
-import { type MergeResult, git, gitEnv } from '../workspaces/git.js';
+import { type MergeResult, git, gitEnv, tryGit } from '../workspaces/git.js';
 import { mergeIntoMainPrompt, plasticSolvePrompt } from '../agent/sync-main.js';
 import { onPlastic } from './branch-state.js';
 import { type LandState, issueForWorkspace } from './board/model.js';
@@ -2339,7 +2339,7 @@ export class WorkspaceController {
   /** Straight to main on or off for a worktree: on, what's done so far lands too, unless its agent is working. */
   async setLandOnBase(id: string, on: boolean): Promise<void> {
     const done = await this.act("Couldn't change it", async () => {
-      this.deps.manager.setLandOnBase(id, on);
+      await this.deps.manager.setLandOnBase(id, on);
       return true;
     });
     if (!done) return;
@@ -2508,7 +2508,9 @@ export class WorkspaceController {
     const ws = this.deps.manager.find(id);
     // A pending changes task has no branch: its folder comes up to the worked-on branch (solvePlastic).
     if (ws?.plasticTask?.pendingMode) return this.solvePlastic(id, false, keep);
-    if (!ws?.branch) {
+    // Straight to main with no branch (B2-164): its agent merges the commit its folder is on.
+    const branch = ws?.branch ?? (ws?.landOnBase && !ws.plasticTask ? (await tryGit(ws.path, ['rev-parse', 'HEAD']))?.trim() : undefined);
+    if (!ws || !branch) {
       const why = 'It has no branch to merge.';
       this.deps.toast(`Couldn’t ask your agent: ${why}`, 'warn');
       return why;
@@ -2520,7 +2522,7 @@ export class WorkspaceController {
     this.open(id);
     this.deps.askClaude(
       mergeIntoMainPrompt({
-        branch: ws.branch,
+        branch,
         mainFolder,
         conflicts,
         ...(dirty?.length ? { dirty } : {}),

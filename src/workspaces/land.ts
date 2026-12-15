@@ -42,11 +42,11 @@ export function changedFiles(porcelainZ: string): string[] {
 }
 
 /**
- * Land `branch` (checked out in `worktreeDir`, everything committed) on `target` in the main checkout
- * at `mainDir`, which must be on `target` (undefined: whatever it's on). A conflict with what's on
- * `target` now leaves the branch as it was; so does main having changes of its own in the same files.
+ * Land what `worktreeDir` has committed (its branch, or a detached HEAD: B2-164) on `target` in the main
+ * checkout at `mainDir`, which must be on `target` (undefined: whatever it's on). A conflict with what's on
+ * `target` now leaves the work as it was; so does main having changes of its own in the same files.
  */
-export async function landOnto(mainDir: string, worktreeDir: string, branch: string, target?: string): Promise<LandResult> {
+export async function landOnto(mainDir: string, worktreeDir: string, target?: string): Promise<LandResult> {
   const current = (await tryGit(mainDir, ['rev-parse', '--abbrev-ref', 'HEAD']))?.trim() ?? 'HEAD';
   if (target && current !== target) return { ok: false, reason: 'wrong_branch', files: [], current, expected: target };
   const onto = target ?? (await git(mainDir, ['rev-parse', 'HEAD'])).trim();
@@ -63,11 +63,13 @@ export async function landOnto(mainDir: string, worktreeDir: string, branch: str
       return { ok: false, reason: 'conflict', files };
     }
   }
+  // By commit, not name: the main folder can't see a worktree's detached HEAD by name.
+  const tip = (await git(worktreeDir, ['rev-parse', 'HEAD'])).trim();
   // Your own changes in the main folder stay yours: landing never touches a file you're editing there.
-  const touched = new Set(lines(await git(mainDir, ['--no-optional-locks', 'diff', '--name-only', '-z', onto, branch])));
+  const touched = new Set(lines(await git(mainDir, ['--no-optional-locks', 'diff', '--name-only', '-z', onto, tip])));
   const mine = changedFiles(await git(mainDir, ['--no-optional-locks', 'status', '--porcelain', '-z', '--untracked-files=all']));
   const overlap = [...new Set(mine.filter((f) => touched.has(f)))];
   if (overlap.length) return { ok: false, reason: 'dirty', files: overlap };
-  await git(mainDir, ['merge', '--ff-only', '--no-edit', branch]);
+  await git(mainDir, ['merge', '--ff-only', '--no-edit', tip]);
   return { ok: true, landed: ahead };
 }

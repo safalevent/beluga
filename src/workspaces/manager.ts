@@ -1237,13 +1237,14 @@ export class WorkspaceManager {
     const from = base ?? project.base;
     const s = slug(name);
     const dir = this.freeDir(project, s);
-    const branch = await this.freeBranch(project.root, `${this.prefixFor(project.root)}${s}`);
+    // Straight to its base (B2-164): no branch of its own, a detached HEAD at the base; each land puts it on the base itself.
+    const branch = opts.landOnBase ? undefined : await this.freeBranch(project.root, `${this.prefixFor(project.root)}${s}`);
     const copiedAt = Date.now();
-    const made = await this.makeWorktree(project, { dir, add: ['-b', branch, dir, from], newBranch: branch, from, source: project.root, ...(opts.copy ? { want: opts.copy } : {}) });
+    const made = await this.makeWorktree(project, { dir, add: branch ? ['-b', branch, dir, from] : ['--detach', dir, from], ...(branch ? { newBranch: branch } : {}), from, source: project.root, ...(opts.copy ? { want: opts.copy } : {}) });
     const copy = made.kind;
     await g.excludeProjectDir(dir);
     if (copy !== 'cached') await copyEnvFiles(project.root, dir);
-    const record: WorkspaceRecord = { id: opts.id && !this.records.some((r) => r.id === opts.id) ? opts.id : freshId(), projectRoot: project.root, name: s, path: dir, kind: 'worktree', branch, base: from, createdAt: Date.now(), envSnapshot: await envSnapshot(dir), ...copiedFields(made, copiedAt), ...agentFields(opts.agent), ...(opts.thread ? { thread: opts.thread } : {}), ...(opts.landOnBase ? { landOnBase: true } : {}), ...(opts.askedBy ? { askedBy: opts.askedBy } : {}) };
+    const record: WorkspaceRecord = { id: opts.id && !this.records.some((r) => r.id === opts.id) ? opts.id : freshId(), projectRoot: project.root, name: s, path: dir, kind: 'worktree', ...(branch ? { branch } : {}), base: from, createdAt: Date.now(), envSnapshot: await envSnapshot(dir), ...copiedFields(made, copiedAt), ...agentFields(opts.agent), ...(opts.thread ? { thread: opts.thread } : {}), ...(opts.landOnBase ? { landOnBase: true } : {}), ...(opts.askedBy ? { askedBy: opts.askedBy } : {}) };
     this.saveRecord(record);
     const status = await g.status(dir, from).catch(() => undefined);
     return this.adopt(project, { ...record, projectId: project.id, external: false, ...(status ? { status } : {}) });
@@ -3022,10 +3023,18 @@ export class WorkspaceManager {
   }
 
   /** Straight to main on or off for a worktree (see WorkspaceRecord.landOnBase). */
-  setLandOnBase(id: string, on: boolean): void {
+  async setLandOnBase(id: string, on: boolean): Promise<void> {
     const ws = this.require(id);
     if (ws.plasticTask?.pendingMode) throw new WorkspaceError(`${NO_CHANGESETS}: it has no branch to merge. Start a new task for Straight to ${shortBranch(ws.base ?? '/main')}`);
-    if (ws.kind !== 'worktree' || !ws.branch) throw new WorkspaceError('Only worktrees can go straight to main');
+    if (ws.kind !== 'worktree' || (!ws.branch && !ws.landOnBase)) throw new WorkspaceError('Only worktrees can go straight to main');
+    // Off for one with no branch (B2-164): it gets one at its HEAD first, so its work then stays there.
+    if (!on && !ws.branch) {
+      if (ws.archived || !existsSync(ws.path)) throw new WorkspaceError('Restore it first: its work gets a branch in its folder');
+      const branch = await this.freeBranch(ws.projectRoot, `${this.prefixFor(ws.projectRoot)}${ws.name}`);
+      await g.git(ws.path, ['switch', '-c', branch]);
+      this.patchRecord(id, { branch, landOnBase: undefined });
+      return this.refresh().then(() => undefined);
+    }
     this.patchRecord(id, { landOnBase: on || undefined });
   }
 
@@ -3040,13 +3049,14 @@ export class WorkspaceManager {
       const marked = this.stillMarked(ws);
       return marked.length ? { ok: false, reason: 'unsolved', files: marked } : this.landPendingTask(this.require(id), quiet);
     }
-    if (ws.kind !== 'worktree' || !ws.branch || ws.archived) throw new WorkspaceError('Only worktrees can land on main');
+    // A Straight to main worktree may have no branch: its work is on a detached HEAD (B2-164).
+    if (ws.kind !== 'worktree' || (!ws.branch && !ws.landOnBase) || ws.archived) throw new WorkspaceError('Only worktrees can land on main');
     // A task holds the main folder (turns): it's on that task's branch, so nothing lands until it's back.
     if (ws.plasticTask) return this.landPlasticTask(ws, message, task);
     const holder = this.turns.of(ws.projectRoot).holder;
     if (holder) return { ok: false, reason: 'turn', files: [], holder: this.records.find((r) => r.id === holder)?.name ?? 'a task' };
     await g.commitAll(ws.path, message, { leave: (await this.carriedIn(ws)).left });
-    const result = await landOnto(ws.projectRoot, ws.path, ws.branch, this.mergeTarget(ws));
+    const result = await landOnto(ws.projectRoot, ws.path, this.mergeTarget(ws));
     await this.refresh();
     return result;
   }
