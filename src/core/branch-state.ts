@@ -327,7 +327,8 @@ function pendingModeState(ws: Workspace, conflicts: readonly string[] = []): Bra
 /** A worktree's branch, or undefined for what has none (chats, the main folder, archived ones, a detached HEAD). */
 export function branchState(state: Pick<DomainState, 'projects' | 'gh' | 'prs' | 'conflicts'>, ws: Workspace, opts: BranchOptions = {}): BranchState | undefined {
   if (ws.kind === 'worktree' && !ws.archived && !ws.pending && ws.plasticTask?.pendingMode) return pendingModeState(ws, state.conflicts[ws.id]);
-  if (ws.kind !== 'worktree' || ws.archived || ws.pending || !ws.branch) return undefined;
+  // Straight to main with no branch of its own (B2-164): its work is on a detached HEAD and lands on its base.
+  if (ws.kind !== 'worktree' || ws.archived || ws.pending || (!ws.branch && !ws.landOnBase)) return undefined;
   const project = state.projects.find((p) => p.id === ws.projectId);
   const into = short(ws.base ?? project?.base ?? 'main');
   // In a label: a Plastic branch by its own name ("/dev"); hints keep the full path (B2-110).
@@ -365,7 +366,7 @@ export function branchState(state: Pick<DomainState, 'projects' | 'gh' | 'prs' |
     label,
     tone,
     detail,
-    branch: ws.branch!,
+    branch: ws.branch ?? into,
     into,
     ...(pr ? { pr: { number: pr.number, state: pr.state } } : {}),
     ...ordered(kind, steps.filter((x): x is BranchStep => Boolean(x))),
@@ -409,10 +410,13 @@ export function branchState(state: Pick<DomainState, 'projects' | 'gh' | 'prs' |
     return at('clean', 'No changes', 'muted', `PR #${ws.prDone} went into ${into}: nothing new on ${ws.branch} yet, and the next change gets a new PR`, []);
   }
   // Straight to main (no open PR): its work lands in the main folder as its agent finishes (core/land-on-base.ts).
-  if (ws.landOnBase && pr?.state !== 'OPEN' && !planned) {
+  // With no branch of its own, landing is the only way its work goes anywhere: a plan's task too.
+  if (ws.landOnBase && ((pr?.state !== 'OPEN' && !planned) || !ws.branch)) {
     // Landed: a Plastic task still counts every changeset on its branch as ahead, though none is left to merge (B2-79).
     const ahead = st?.landed ? 0 : (st?.ahead ?? 0);
-    const off: BranchStep = { id: 'land_off', label: 'Stay on Its Branch', hint: `From now on its work stays on ${ws.branch} until you open a PR or merge it. What’s on ${into} already stays` };
+    const off: BranchStep = ws.branch
+      ? { id: 'land_off', label: 'Stay on Its Branch', hint: `From now on its work stays on ${ws.branch} until you open a PR or merge it. What’s on ${into} already stays` }
+      : { id: 'land_off', label: 'Work on a Branch', hint: `Its work gets a branch of its own and stays there until you open a PR or merge it. What’s on ${into} already stays` };
     const push = pushMainStep(project?.sync, into, project?.plastic);
     // All of it is on main already: Delete loses nothing, so it sits beside Archive, as it does once merged.
     if (!changed && !ahead) {

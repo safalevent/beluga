@@ -146,7 +146,7 @@ describe('a git main folder with the owner’s own changes in the same file (B2-
 
     const prompts: string[] = [];
     const s = setup(
-      () => landOnto(main, tree, 'beluga/fix', 'main'),
+      () => landOnto(main, tree, 'main'),
       async (files) => {
         // What askClaudeToMerge asks; the "agent" does its steps.
         prompts.push(mergeIntoMainPrompt({ branch: 'beluga/fix', mainFolder: main, conflicts: [], dirty: files }));
