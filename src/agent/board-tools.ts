@@ -23,6 +23,8 @@ const IMAGE_FILE = /\.(png|jpe?g|gif|webp)$/i;
 const proofKindOf = (a: { readonly path?: string; readonly url?: string }): z.infer<typeof PROOF_KIND> => (a.url ? 'url' : a.path ? (IMAGE_FILE.test(a.path) ? 'image' : 'file') : 'text');
 const ESTIMATE = z.union([z.literal(1), z.literal(2), z.literal(3), z.literal(5), z.literal(8)]).describe('Points: 1 an hour or so, 2 half a day, 3 a day, 5 a few days, 8 a week (split it)');
 /** Reads only: Claude Code may run it beside other reads, instead of queued behind the calls before it (BLG-1029). */
+/** How a criterion is written, as criteria.ts reads it: the one rule for ticked, deferred and not done. */
+const CRITERIA_RULE = 'A "- [ ]" checklist, one criterion per line; "- [x]" ticks one; one that can’t be true yet keeps "- [ ]" and gets its reason on its line: "— deferred: why" or "— not done: why"';
 const READ_ONLY = { readOnlyHint: true, destructiveHint: false, openWorldHint: false };
 /** Who a task is for: the user, no one, or a teammate on the project, by name. A task is for a person, never a Claude. */
 const ASSIGN = z.string().min(1).max(80).describe('Who it’s for: "me" (the user), "nobody", or a teammate’s name as the board shows it (task_get and the app’s Assignee menu list them). A task is for a person, never a Claude. Assign someone else only when the user asks; a name that isn’t on the project’s team is refused with who is');
@@ -54,7 +56,7 @@ export function createBoardToolDefs(board: BoardTools) {
         title: z.string().min(1).max(120),
         goal: z.string().min(1).max(4000).describe('What it’s for and what done looks like, in a sentence or three'),
         context: z.string().max(8000).optional().describe('Where the code is and how it works today'),
-        acceptance: items(15).optional().describe('Checkable statements: done means all are true'),
+        acceptance: items(15).optional().describe('Checkable statements: done means all are true. On the brief each becomes a "- [ ]" line; one that can’t be true yet later gets "— deferred: why" or "— not done: why"'),
         decisions: items(15).optional().describe('What was decided and why, one per line'),
         questions: items(10).optional().describe('What is still unclear'),
         estimate: ESTIMATE.optional(),
@@ -91,7 +93,7 @@ export function createBoardToolDefs(board: BoardTools) {
         title: z.string().min(1).max(200),
         goal: z.string().max(4000).optional(),
         context: z.string().max(8000).optional(),
-        acceptance: z.string().max(4000).optional(),
+        acceptance: z.string().max(4000).optional().describe(CRITERIA_RULE),
         decisions: z.string().max(4000).optional(),
         questions: z.string().max(4000).optional(),
         estimate: ESTIMATE.optional(),
@@ -172,7 +174,7 @@ export function createBoardToolDefs(board: BoardTools) {
     ),
     tool(
       'task_brief_edit',
-      'Write one section of a task’s brief (Markdown). Sections: goal, context, acceptance ("- [ ]" checklist; "- [x]" ticks one; one that can’t be true yet gets its reason on its line: "- [ ] … — deferred: why" or "— not done: why"), decisions (what was decided and why), questions (still open), handoff (notes for the next agent). mode "append" adds a line (decisions); "replace" (default) rewrites the section. Say why in reason: it shows in the history.',
+      `Write one section of a task’s brief (Markdown). Sections: goal, context, acceptance (${CRITERIA_RULE}), decisions (what was decided and why), questions (still open), handoff (notes for the next agent). mode "append" adds a line (decisions); "replace" (default) rewrites the section. Say why in reason: it shows in the history.`,
       { key, section: z.union([SECTION, z.literal('acceptance_criteria')]), content: z.string().max(20_000).optional(), text: z.string().max(20_000).optional(), reason: z.string().max(200).optional(), mode: z.enum(['replace', 'append']).optional() },
       (a) => guarded(() => board.editBrief(a.key, a.section === 'acceptance_criteria' ? 'acceptance' : a.section, either('content', a.content, a.text), a.reason, a.mode)),
     ),

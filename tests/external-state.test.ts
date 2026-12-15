@@ -210,6 +210,27 @@ describe('the board, sentinel, dashboard and plan tools for an external agent', 
       expect(got.result.text).not.toContain('abc123');
     });
 
+    it('task_get gives blockers and criteria as fields, beside the same text', async () => {
+      const done = board.create({ projectId: 'api', title: 'Done first', status: 'done' }, me());
+      const theirs = board.create({ projectId: 'other', title: 'Theirs', status: 'todo', brief: { goal: 'THEIR-SECRET-PLAN' } }, me());
+      const secret = board.create({ projectId: 'api', title: 'Just for me', status: 'todo', private: true }, me());
+      const issue = board.create({ projectId: 'api', title: 'Fix it', status: 'todo', brief: { acceptance: '- [x] One\n- [ ] Two — deferred: later\n- [ ] Three' } }, me());
+      for (const b of [done, theirs, secret]) board.relate(issue.key, 'blocked_by', b.key, true, me());
+      const c = await connect();
+      const got = await call(c, 'task_get', { key: issue.key });
+      expect(got.result.text).toContain('Fix it');
+      expect(got.blockedBy).toEqual([{ key: done.key, status: 'done', open: false }, { key: theirs.key, status: 'todo', open: true }]);
+      expect(got.criteria).toEqual([
+        { text: { untrusted: true, text: 'One', truncated: false }, state: 'done' },
+        { text: { untrusted: true, text: 'Two', truncated: false }, state: 'deferred', reason: { untrusted: true, text: 'later', truncated: false } },
+        { text: { untrusted: true, text: 'Three', truncated: false }, state: 'open' },
+      ]);
+      // A blocker outside the grant's projects: its key and status, never its brief.
+      expect(JSON.stringify(got)).not.toContain('THEIR-SECRET-PLAN');
+      const none = board.create({ projectId: 'api', title: 'Bare', status: 'todo' }, me());
+      expect(await call(c, 'task_get', { key: none.key })).toMatchObject({ blockedBy: [], criteria: [] });
+    });
+
     it('at trusted a write asks and a read does not', async () => {
       const issue = board.create({ projectId: 'api', title: 'Fix it', status: 'todo' }, me());
       const c = await connect('trusted');

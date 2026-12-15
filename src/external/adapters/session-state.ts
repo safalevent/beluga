@@ -1,7 +1,7 @@
 import { familyReads, runChats } from './chat-family.js';
 import { callNotesToolsOf } from '../../core/calls/launch.js';
 import { boardOf } from '../../core/board/registry.js';
-import { boardName, reposOf } from '../../core/board/model.js';
+import { boardName, isOpen, issueById, reposOf } from '../../core/board/model.js';
 import { planPlaces, planTitle } from '../../core/plans/model.js';
 import { plansOf } from '../../core/plans/registry.js';
 import { sentinelOf } from '../../core/sentinel/registry.js';
@@ -30,6 +30,16 @@ export function sessionState(session: Session): StatePort {
     task: (key) => {
       const issue = board().board.get(key);
       return issue && !issue.private ? { key: issue.key, projectId: issue.projectId } : undefined;
+    },
+    taskFacts: (key) => {
+      const issue = board().board.get(key);
+      if (!issue || issue.private) return undefined;
+      const state = board().board.state();
+      const blockedBy = issue.blockedBy.flatMap((id) => {
+        const b = issueById(state, id);
+        return b && !b.private ? [{ key: b.key, status: b.status, open: isOpen(b.status) }] : [];
+      });
+      return { blockedBy, ...(issue.brief.acceptance ? { acceptance: issue.brief.acceptance } : {}) };
     },
     boardRepos: (name) => {
       const state = board().board.state();

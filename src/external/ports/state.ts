@@ -26,6 +26,8 @@ export interface StatePort {
   projectDirs(projectId: string): readonly string[];
   /** A task an agent can see. A private task is not one. */
   task(key: string): { readonly key: string; readonly projectId: string } | undefined;
+  /** What task_get gives as fields: the tasks it waits on (no private ones) and its acceptance section. */
+  taskFacts(key: string): { readonly blockedBy: readonly { readonly key: string; readonly status: string; readonly open: boolean }[]; readonly acceptance?: string } | undefined;
   /** The repos of a board, by its name or key prefix. */
   boardRepos(name: string): readonly string[] | undefined;
   sentinel(ref: string): { readonly id: string; readonly projectId?: string } | undefined;

@@ -47,6 +47,12 @@ describe('criteria: ticked, explained, or open', () => {
     expect(criterionLine(criteria(text)[1]!)).toBe('- [ ] Two — deferred: suites run at the end of the plan');
   });
 
+  it('no acceptance section, or one with no checklist: no criteria', () => {
+    expect(criteria(undefined)).toEqual([]);
+    expect(criteria('')).toEqual([]);
+    expect(criteria('Ship it when it works.\n- a plain bullet')).toEqual([]);
+  });
+
   it('reads the other words agents explain a criterion with', () => {
     const text = [
       '- [ ] A — not verified: WebKit never showed the jump',

@@ -167,6 +167,9 @@ Each reply is one text item that holds JSON. A refusal or a failure sets `isErro
 - `truncated` is `true` when the text was cut (at 60,000 characters).
 - A tool that has nothing to reply gives `{"done": true}` and no wrapper.
 - A tool that returns a picture puts the wrapper in the first item and the picture after it.
+- `task_get` also gives two fields beside `result` (`beluga_capabilities` lists `taskData` in `features`):
+  - `blockedBy`: `[{ "key", "status", "open" }]`, the tasks it waits on. A blocker gives only its key and status, also in a project the agent does not reach.
+  - `criteria`: `[{ "text", "state", "reason" }]`, from the brief's acceptance checklist. `state` is `done` (`- [x]`), `open` (`- [ ]`), or `deferred` / `not_done` (`- [ ] … — deferred: why`, `— not done: why`). `text` and `reason` are marked untrusted.
 
 **The `beluga_*` tools do not use this wrapper.** Their reply is the object itself, with its own fields at the top. A field that holds what people or agents wrote is marked in place as `{"untrusted": true, "text", "truncated"}`, and a `notice` goes with it.
 

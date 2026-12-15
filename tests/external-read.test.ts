@@ -110,6 +110,7 @@ describe('beluga_capabilities', () => {
     expect(caps.tools).toContain('beluga_chat_read');
     expect(caps.tools).not.toContain('beluga_chat_send');
     expect(caps.runtimes[0].models).toHaveLength(8);
+    expect(caps.features).toContain('taskData');
   });
 });
 
