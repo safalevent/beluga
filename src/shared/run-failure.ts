@@ -27,7 +27,16 @@ export interface RunFailure {
    * (ANTHROPIC_API_KEY…), which such a run is never given.
    */
   readonly envSignIn?: string;
+  /** Stopped in the middle of a tool call: why (the user's Stop, a time limit, unknown). */
+  readonly midStep?: string;
 }
+
+/** A turn cut off in the middle of a tool call, as a failed card's words (one line, the reason, how to go on). */
+export const midStepStop = (why: string): string => encodeFailure({ kind: 'stopped', midStep: why, detail: why });
+
+/** What the agent is told at the start of its next turn when Beluga (or something unknown) cut its last tool call. */
+export const midStepNote = (why: string): string =>
+  `[Beluga: your last tool call was stopped before it finished. Why: ${why}. Check what it left half-done (a git stash not popped, a half-written file) before you go on.]\n\n`;
 
 /** Who a failure's words name: the agent, its app, and whose API it calls. */
 const WHO: Readonly<Record<string, { readonly agent: string; readonly app: string; readonly vendor: string }>> = {
@@ -70,7 +79,7 @@ export function failureTitle(f: RunFailure, now = Date.now()): string {
     case 'api':
       return `${who.vendor}'s API failed: ${firstLine(f.detail).slice(0, 120) || 'unknown error'}`;
     case 'stopped':
-      return 'Stopped by you';
+      return f.midStep ? `Stopped in the middle of a step (${f.midStep.charAt(0).toLowerCase()}${f.midStep.slice(1)}). Say “continue” to pick it up.` : 'Stopped by you';
   }
 }
 

@@ -18,7 +18,7 @@ export function statusOf(item: AgentItem): { label: string; tone: 'claude' | 'ok
       if (decodeFailure(item.text)?.kind === 'usage_limit') return { label: 'Paused', tone: 'warn' };
       // Stopping or taking a message back is something you did, not a problem.
       if (/^(Taken out of the queue|Cancelled before it started)/.test(item.text)) return { label: 'Not sent', tone: 'muted' };
-      if (/^(Stopped by you|Interrupted by a newer message|Stopped by owner)/.test(item.text)) return { label: 'Stopped', tone: 'muted' };
+      if (/^(Stopped by you|Interrupted by a newer message|Stopped by owner)/.test(item.text) || decodeFailure(item.text)?.kind === 'stopped') return { label: 'Stopped', tone: 'muted' };
       return { label: 'Stopped', tone: 'error' };
     case 'denied':
       return { label: 'Declined', tone: 'warn' };
