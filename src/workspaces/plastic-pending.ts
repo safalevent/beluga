@@ -339,7 +339,8 @@ export async function pendingState(cm: CmRunner, o: { readonly root: string; rea
   const later = dropped.length ? await checkedInSince(cm, o.root, o.dir, dropped.map((w) => w.path)) : new Set<string>();
   const waiting = waits.filter((w) => !later.has(w.path)).length;
   const inMain = laid.filter(([rel]) => mine.has(rel)).length;
-  const checkedIn = work.length > 0 && waiting === 0 && work.every((w) => w.path in o.laid) && laid.every(([rel, was]) => !mine.has(rel) && sig(o.root, rel) === was);
+  // A file checked in and changed by a later changeset counts as checked in too (B2-163): the task is done, not "pending in main folder".
+  const checkedIn = work.length > 0 && waiting === 0 && work.every((w) => w.path in o.laid) && laid.every(([rel, was]) => !mine.has(rel) && (sig(o.root, rel) === was || later.has(rel)));
   return { changed: work.length, waiting, inMain, checkedIn };
 }
 

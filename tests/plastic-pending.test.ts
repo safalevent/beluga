@@ -445,6 +445,27 @@ describe('a Plastic task in pending changes mode', () => {
     expect(existsSync(ws.path)).toBe(false);
   });
 
+  it('shows no changes of its own once its work was checked in and changed later, but a file it changed again still counts (B2-163)', async () => {
+    const t = await project();
+    const ws = await t.task('Jump higher');
+    const jump = 'class Main { void Jump() {} }\n';
+    t.agentWrites(ws.path, 'Main.cs', jump);
+    await t.mgr.land(ws.id, 'unused');
+    const md5 = (text: string): string => createHash('md5').update(text).digest('base64');
+    // Checked in by the owner in cs:9, changed again in cs:10; the main folder is at cs:10 with nothing pending.
+    writeFileSync(path.join(t.root, 'Main.cs'), 'class Main { void Run() {} }\n');
+    t.server.head = 10;
+    t.at.set(t.root, 10);
+    t.history.set('Main.cs', [`10|/main|${md5('class Main { void Run() {} }\n')}`, `9|/main|${md5(jump)}`, '1|/main|first']);
+    const state = () => pendingState(t.cm, { root: t.root, dir: ws.path, laid: t.live(ws.id).plasticTask!.pendingMode!.laid });
+    expect(await state()).toMatchObject({ waiting: 0, checkedIn: true });
+
+    // The task changed the file again after the put: that is its own work, not in the main folder.
+    t.agentWrites(ws.path, 'Main.cs', 'class Main { void Jump() {} void Fly() {} }\n');
+    expect(await state()).toMatchObject({ waiting: 1, checkedIn: false });
+    await expect(t.mgr.archive(ws.id)).rejects.toThrow(/isn’t in the main folder yet/);
+  });
+
   it('is the project’s default when set, except for a task that names a branch or goes straight to main', async () => {
     const t = await project();
     t.mgr.setPendingChanges(t.id, true);
