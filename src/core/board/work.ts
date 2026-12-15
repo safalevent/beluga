@@ -20,7 +20,8 @@ import { chosenAgent } from '../settings.js';
 import { needsChecksText, unexplained } from './criteria.js';
 import { inSet, labelsFor } from './labels.js';
 import { aboutPrompt, alongPrompt, briefPrompt, boardNote, definePrompt, describeIssue, describeList, friendNote, gitHubLine, ownTaskPrompt, reposPrompt } from './prompt.js';
-import { type Actor, type Assignee, BRIEF_SECTIONS, type ExternalActor, type BriefSection, type Issue, STATUS_INFO, boardName, boardOf, childrenOf, filterIssues, isArchived, isFinished, isOpen, isOwnBoard, isStartable, issueForWorkspace, reposOf, titleFromName, worktreeDoing, worktreeOf } from './model.js';
+import { type Actor, type Assignee, BRIEF_SECTIONS, type ExternalActor, type BriefSection, type Issue, STATUS_INFO, blocking, boardName, boardOf, childrenOf, filterIssues, isArchived, isFinished, isOpen, isOwnBoard, isStartable, issueForWorkspace, openBlockers, reposOf, titleFromName, worktreeDoing, worktreeOf } from './model.js';
+import { handSourceOf, workingIn } from '../triage/facts.js';
 import { type AskedFrom, isReportChat } from '../../shared/chat-work.js';
 import { TASK_RUN_WORDS, type TaskRunMark, type TaskRunOutcome } from '../../shared/task-run-notice.js';
 
@@ -46,6 +47,8 @@ export interface BoardWorkDeps {
    * never a message from you, and a turn for its agent marked as from Beluga (none: nobody is told).
    */
   readonly notifyStarter?: (prompt: string, channel: string, mark: TaskRunMark) => void;
+  /** A blocked task's last blocker is Done (B2-154): Beluga's `notice` line in its chat, and a turn for its agent marked as from Beluga (none: nobody is woken). */
+  readonly wake?: (prompt: string, channel: string, notice: string) => void;
   /** Your Claude writes a task from a description (none: the first line is the title). */
   readonly draftTask?: (text: string, ctx: DraftContext) => Promise<TaskDraft | undefined>;
   /** Your Claude writes what a project is about from a quick look at its folder (none: people write it). */
@@ -98,9 +101,14 @@ export class BoardWork {
   private readonly drafts = new Map<string, Promise<{ readonly epic: boolean; readonly made: readonly Issue[] }>>();
   /** Worktree channels whose starting chat already heard of an approval this run: one per run, as tools often ask several times. */
   private readonly approvalTold = new Set<string>();
+  /** Tasks that are Done now: a task reaching Done is seen once, not on each later change to it. */
+  private readonly done = new Set<string>();
+  /** Blocked tasks already woken, with when their blockers closed: one wake per unblock (B2-154). */
+  private readonly woken = new Set<string>();
 
   constructor(private readonly deps: BoardWorkDeps) {
     this.board = deps.board;
+    for (const i of deps.board.list()) if (i.status === 'done') this.done.add(i.id);
     if (deps.controller) this.offs.push(deps.controller.onWorktree((e) => this.onWorktree(e)));
     // An epic's worktree works in its sub-tasks' worktrees in other repos too (BLG-561).
     if (deps.controller?.setAlsoIn) this.offs.push(deps.controller.setAlsoIn((id) => this.alsoIn(id).map((w) => w.path)));
@@ -806,6 +814,14 @@ export class BoardWork {
 
   private onAction(action: Action): void {
     switch (action.type) {
+      case 'board_issue': {
+        const { id, status } = action.issue;
+        const reached = status === 'done' && !this.done.has(id);
+        if (status === 'done') this.done.add(id);
+        else this.done.delete(id);
+        if (reached) this.wakeUnblocked(id);
+        return;
+      }
       case 'pr':
         this.board.prChanged(action.id, action.pr);
         return;
@@ -840,6 +856,33 @@ export class BoardWork {
       }
       default:
         return;
+    }
+  }
+
+  /**
+   * A task reached Done (B2-154): each task it blocked whose blockers are now all closed, and whose
+   * worktree's chat is still there and idle (no turn, no card waiting), gets one turn from Beluga to
+   * bring the merged work in and carry on. Never a new worktree or agent; a plan's task is its pilot's.
+   */
+  private wakeUnblocked(blockerId: string): void {
+    const wake = this.deps.wake;
+    const blocker = this.board.get(blockerId);
+    if (!wake || !blocker) return;
+    const board = this.board.state();
+    for (const task of blocking(board, blocker)) {
+      if (isArchived(task) || !isOpen(task.status) || task.plan || openBlockers(board, task).length) continue;
+      const wsId = task.worktrees.at(-1);
+      const ws = wsId ? this.workspaces().find((w) => w.id === wsId && !w.archived) : undefined;
+      if (!ws) continue;
+      const channel = `${WS}${ws.id}`;
+      const state = this.deps.store.getState();
+      if (workingIn(state, channel) || handSourceOf(state, channel).openIds.length) continue;
+      // Two blockers closing at once both see the task free: the same unblock, woken once.
+      const once = `${task.id}@${task.blockedBy.map((b) => this.board.get(b)?.closedAt ?? '').join(',')}`;
+      if (this.woken.has(once)) continue;
+      this.woken.add(once);
+      const keys = task.blockedBy.map((b) => this.board.get(b)?.key).filter(Boolean).join(', ');
+      wake(wakePrompt(task.key, keys, ws, this.deps.store.getState().projects.find((p) => p.id === ws.projectId)?.base), channel, `${task.key}’s blockers are Done: Beluga asked its agent to bring their work in and carry on`);
     }
   }
 
@@ -1163,6 +1206,23 @@ export interface RunBoard {
   readonly needsDefinition?: () => boolean;
   /** Planning: you approved the plan; its task goes on the board. */
   readonly planApproved?: () => void;
+}
+
+/**
+ * Beluga's words to a task's agent when its last blocker is Done (B2-154): bring in the merged work
+ * the way its folder takes main (a Plastic update, or git from its base), then carry on. No brief text.
+ */
+export function wakePrompt(key: string, blockers: string, ws: Pick<Workspace, 'plasticTask' | 'turn' | 'base'>, projectBase = 'main'): string {
+  const base = (ws.turn?.base ?? ws.base ?? projectBase).replace(/^origin\//, '');
+  const bring = ws.plasticTask
+    ? 'Bring their changesets into this workspace with a Plastic update (cm update), as this folder’s instructions say.'
+    : `Bring their work into this branch from ${base}: git fetch, then rebase onto origin/${base} or merge it, as this folder’s instructions say.`;
+  return [
+    '[Beluga: an automatic notice. Beluga wrote it, not your user.]',
+    `Every task blocking ${key} is Done now (${blockers}), and their work is merged.`,
+    `${bring} Resolve any conflicts keeping both sides’ intent, and ask me with a question if one needs a decision only I can make.`,
+    `Then carry on with ${key} from where it stands.`,
+  ].join('\n');
 }
 
 export { busyChannels };

@@ -45,7 +45,7 @@ export function readTools(reads: ChatRead, opts: { readonly alsoTools?: readonly
   return [
     {
       name: 'beluga_capabilities',
-      description: 'Say what this agent may do: its level, the projects and chats it reaches, which chats with no project it reaches (standaloneChats: those it started, or all when the grant names chats), the tools it has, features (taskData: task_get gives blockedBy and criteria as fields), and the runtimes and models on this computer, with which of them it can run (available).',
+      description: 'Say what this agent may do: its level, the projects and chats it reaches, which chats with no project it reaches (standaloneChats: those it started, or all when the grant names chats), the tools it has, features, a list of names (taskData: task_get gives blockedBy and criteria as fields; wakeOnUnblock: a task\'s idle chat gets a turn when its last blocker is Done, so no outside tool needs to send one), and the runtimes and models on this computer, with which of them it can run (available).',
       inputSchema: {},
       resolve: () => ({ target: '', inScope: true }),
       run: async (_args, grant) => ({
@@ -58,8 +58,8 @@ export function readTools(reads: ChatRead, opts: { readonly alsoTools?: readonly
         standaloneChats: reachesProject(grant, STANDALONE_CHATS) ? 'all' : 'started_by_this_agent',
         expiresAt: grant.expiresAt,
         tools: EXTERNAL_TOOLS.filter((t) => READ_TOOLS.has(t) || opts.alsoTools?.includes(t)),
-        // taskData: task_get gives blockedBy and criteria as fields.
-        features: ['taskData'],
+        // taskData: task_get gives blockedBy and criteria as fields. wakeOnUnblock (B2-154): a task's idle chat gets a turn from Beluga when its last blocker is Done.
+        features: ['taskData', 'wakeOnUnblock'],
         ...(opts.moreTools ? { moreTools: `${opts.moreTools} more: use beluga_find and beluga_call.` } : {}),
         runtimes: (await reads.runtimes()).map(({ asksEachStep, confined, ...r }) => {
           const available = fitsLevel(grant.level, { asksEachStep, ...(confined !== undefined ? { confined } : {}) });

@@ -809,12 +809,14 @@ export class Session {
    * Beluga tells your agent in `channel` that a task it started ended its run or asks something
    * (BLG-1258): a notice line in the chat, Beluga's and never yours, then a turn whose prompt says
    * Beluga sent it. Returns the request's id (undefined when the chat isn't yours to ask in).
+   * A plain line instead of a mark: any other notice of Beluga's (a task's blockers are Done, B2-154).
    */
-  noticeToOwnClaude(prompt: string, channel: string, mark: TaskRunMark): string | undefined {
+  noticeToOwnClaude(prompt: string, channel: string, mark: TaskRunMark | string): string | undefined {
     if (this.sharing.sharedFor(channel)) return undefined;
     if (channel.startsWith('ws:')) this.workspaces?.ensureLoaded(channel.slice(3));
     const requestId = randomUUID();
-    this.store.dispatch({ type: 'system', id: `task-run-${requestId}`, ts: Date.now(), channel, text: taskRunText(mark), taskRun: mark });
+    if (typeof mark === 'string') this.store.dispatch({ type: 'system', id: `notice-${requestId}`, ts: Date.now(), channel, text: mark });
+    else this.store.dispatch({ type: 'system', id: `task-run-${requestId}`, ts: Date.now(), channel, text: taskRunText(mark), taskRun: mark });
     this.host.markFromBeluga(requestId);
     return this.requestAgent(this.selfId, prompt, false, channel, false, undefined, requestId);
   }

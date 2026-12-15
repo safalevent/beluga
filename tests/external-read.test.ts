@@ -111,6 +111,8 @@ describe('beluga_capabilities', () => {
     expect(caps.tools).not.toContain('beluga_chat_send');
     expect(caps.runtimes[0].models).toHaveLength(8);
     expect(caps.features).toContain('taskData');
+    // B2-154: so an outside runner knows not to wake blocked tasks itself.
+    expect(caps.features).toContain('wakeOnUnblock');
   });
 });
 
