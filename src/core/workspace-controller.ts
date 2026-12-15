@@ -40,7 +40,7 @@ import type { DeleteLoss, DeletePlan, Project, PullHead, RenameResult, Workspace
 import { type MergeResult, git, gitEnv } from '../workspaces/git.js';
 import { mergeIntoMainPrompt, plasticSolvePrompt } from '../agent/sync-main.js';
 import { onPlastic } from './branch-state.js';
-import { issueForWorkspace } from './board/model.js';
+import { type LandState, issueForWorkspace } from './board/model.js';
 import type { FoundConversation } from '../agent/runtime/claude/claude-sessions.js';
 import type { ShareService } from './shares.js';
 import { type LogItem, type Store, type WorkspaceTab, busyChannels, isRunning, mergedText, settleRun } from './store.js';
@@ -209,7 +209,9 @@ export type WorktreeEvent =
   | { readonly kind: 'created'; readonly ws: Workspace; readonly from?: string; readonly about?: string }
   | { readonly kind: 'merged' | 'archived' | 'removed' | 'restored'; readonly id: string }
   /** Its work went to a Plastic code review: its tasks move to In Review. */
-  | { readonly kind: 'in_review'; readonly id: string };
+  | { readonly kind: 'in_review'; readonly id: string }
+  /** How its own land (Straight to main) went: its task keeps it (B2-160). */
+  | { readonly kind: 'land'; readonly id: string; readonly land: LandState };
 
 /**
  * Connects projects and workspaces to the room: views, conversations (one Claude
@@ -451,6 +453,9 @@ export class WorkspaceController {
       solvePlastic: (id) => this.solvePlastic(id, Boolean(deps.manager.find(id)?.landOnBase)),
       held: (id) => this.landHold(id),
       keep: (id, message) => deps.manager.commitAll(id, message),
+      // The main folder's own changes in its files: its agent merges it in and keeps them, as merge_worktree with force does (B2-160).
+      solveDirty: (id, files) => this.askClaudeToMerge(id, [], files),
+      went: (id, land) => this.emit({ kind: 'land', id, land }),
     });
   }
 

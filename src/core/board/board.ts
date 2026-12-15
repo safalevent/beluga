@@ -37,6 +37,7 @@ import {
   MAX_PROJECT_CONTEXT,
   PRIORITIES,
   PRIORITY_INFO,
+  type LandState,
   type Priority,
   type Proof,
   SECTION_INFO,
@@ -666,11 +667,15 @@ export class Board {
     return issue.needsChecks ? issue : this.change(issue, { needsChecks: true }, [], false);
   }
 
-  /** Its land is held for `reason` (undefined: not held any more), B2-156. A new reason is a line in its activity. */
-  holdLand(ref: string, reason: string | undefined): Issue {
+  /**
+   * How its own land went (B2-160; undefined: forget it). A change moves updatedAt, so outside
+   * watchers hear of it. A new reason to hold it is a line in its activity (B2-156).
+   */
+  setLand(ref: string, land: LandState | undefined): Issue {
     const issue = this.need(ref);
-    if (issue.landHeld === reason) return issue;
-    return this.change(issue, { landHeld: reason }, reason ? [this.entry({ kind: 'beluga' }, 'note', `kept its work in its worktree, not landed yet: ${reason}`)] : [], false);
+    if (JSON.stringify(issue.land) === JSON.stringify(land)) return issue;
+    const held = land?.state === 'held' && (issue.land?.state !== 'held' || issue.land.why !== land.why);
+    return this.change(issue, { land }, held ? [this.entry({ kind: 'beluga' }, 'note', `kept its work in its worktree, not landed yet: ${land.why}`)] : []);
   }
 
   /**

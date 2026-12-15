@@ -127,7 +127,8 @@ export function stateTools(port: StatePort, control: ChatControl): ExternalToolD
     return {
       blockedBy: facts.blockedBy.slice(0, FIELD_ITEMS),
       criteria: criteria(facts.acceptance).slice(0, FIELD_ITEMS).map((c) => ({ text: untrusted(c.text, CRITERION_MAX), state: c.state, ...(c.reason ? { reason: untrusted(c.reason, CRITERION_MAX) } : {}) })),
-      ...(facts.landHeld ? { landHeld: facts.landHeld } : {}),
+      // File names and words come from the repo and its agent: marked as data, capped.
+      ...(facts.land ? { land: { state: facts.land.state, ...(facts.land.reason ? { reason: facts.land.reason } : {}), ...(facts.land.why ? { why: untrusted(facts.land.why, CRITERION_MAX) } : {}), ...(facts.land.files?.length ? { files: facts.land.files.slice(0, FIELD_ITEMS).map((f) => untrusted(f, CRITERION_MAX)) } : {}), ...(facts.land.tries ? { tries: facts.land.tries } : {}), ...(facts.land.mainFolder ? { mainFolder: { kind: facts.land.mainFolder.kind, message: untrusted(facts.land.mainFolder.message, CRITERION_MAX) } } : {}) } } : {}),
       ...(facts.start ? { start: { state: facts.start.state, ...(facts.start.reason ? { reason: facts.start.reason } : {}), ...(facts.start.why ? { why: untrusted(facts.start.why, CRITERION_MAX) } : {}) } } : {}),
       ...(facts.chat ? { chat: facts.chat } : {}),
     };
@@ -160,7 +161,7 @@ export function stateTools(port: StatePort, control: ChatControl): ExternalToolD
 
   return [
     ...adapt(boardDefs, runBoard, [
-      { name: 'task_get', shape: keyed, resolve: (a, g) => taskTarget(a.key, g), extra: ' Beside the text: blockedBy ([{key, status, open}]) and criteria ([{text, state: done|open|deferred|not_done, reason}]) as fields, and landHeld: why its own land (Straight to main) waits, while it does. start ({state: preparing|failed, reason: interrupted|error, why}) while a start_task is in flight or failed, and chat: its worktree\'s chat id (for beluga_chat_wait) while that worktree is there and not archived.' },
+      { name: 'task_get', shape: keyed, resolve: (a, g) => taskTarget(a.key, g), extra: ' Beside the text: blockedBy ([{key, status, open}]) and criteria ([{text, state: done|open|deferred|not_done, reason}]) as fields, and land: how its own land (Straight to main, then: "land") last went, as {state: held|solving|stopped|landed, reason: blockers|criteria|conflict|dirty|wrong_branch|moved|unsolved|turn|error, why, files, tries (how many times in a row its agent was asked to solve it), mainFolder ({kind: updated|up_to_date|skipped|failed, message}: a landed Plastic task\'s main folder)}. Its change moves the task\'s updatedAt. start ({state: preparing|failed, reason: interrupted|error, why}) while a start_task is in flight or failed, and chat: its worktree\'s chat id (for beluga_chat_wait) while that worktree is there and not archived.' },
       { name: 'task_list', resolve: () => nothing, extra: ' It shows only tasks in the projects this agent reaches.' },
       { name: 'task_create', drop: ['private'], resolve: taskCreate, extra: ' Name the project, or a parent task.' },
       { name: 'board_create', resolve: (a, g) => ((a.repos as readonly string[]).every((r) => named(r, g)) ? nothing : { target: '', inScope: false }) },

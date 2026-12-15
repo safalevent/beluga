@@ -13,7 +13,7 @@ import { type Action, type LogItem, type Store, busyChannels } from '../store.js
 import type { Workspace } from '../../workspaces/types.js';
 import type { WorkspaceController, WorktreeEvent } from '../workspace-controller.js';
 import { Board, type IssuePatch, type NewIssue } from './board.js';
-import type { IssuePr } from './model.js';
+import type { IssuePr, LandState } from './model.js';
 import { agentLabel, agentName } from '../../shared/agent-label.js';
 import { type AgentRef, defaultAgentOf } from '../../protocol.js';
 import { chosenAgent } from '../settings.js';
@@ -768,6 +768,8 @@ export class BoardWork {
         return this.board.worktreeMerged(event.id);
       case 'in_review':
         return this.board.worktreeInReview(event.id);
+      case 'land':
+        return this.landWent(event.id, event.land);
       case 'archived':
         this.board.keepProofs();
         return this.board.worktreeGone(event.id, true, 'archived');
@@ -893,7 +895,7 @@ export class BoardWork {
     // Once, when the worktrees are known: they may load after the board does.
     if (this.heldWoken || !this.workspaces().length) return;
     this.heldWoken = true;
-    for (const task of this.board.list()) if (task.landHeld && task.blockedBy.length) this.wakeFree(task);
+    for (const task of this.board.list()) if (task.land?.state === 'held' && task.blockedBy.length) this.wakeFree(task);
   }
 
   /**
@@ -940,8 +942,15 @@ export class BoardWork {
       blockers.length ? `it waits on ${blockers.join(', ')}` : '',
       open ? `${open} acceptance criteri${open === 1 ? 'on is' : 'a are'} not met` : '',
     ].filter(Boolean).join(', and ') || undefined;
-    this.board.holdLand(task.id, why);
+    if (why) this.board.setLand(task.id, { state: 'held', reason: blockers.length ? 'blockers' : 'criteria', why });
+    else if (task.land?.state === 'held') this.board.setLand(task.id, undefined);
     return why;
+  }
+
+  /** How a worktree's own land went (Lander, B2-160): kept on its task, for task_get. */
+  landWent(workspaceId: string, land: LandState): void {
+    const task = issueForWorkspace(this.board.state(), workspaceId);
+    if (task && !isArchived(task)) this.board.setLand(task.id, land);
   }
 
   /**

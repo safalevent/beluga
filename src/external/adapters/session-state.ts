@@ -45,7 +45,7 @@ export function sessionState(session: Session): StatePort {
       return {
         blockedBy,
         ...(issue.brief.acceptance ? { acceptance: issue.brief.acceptance } : {}),
-        ...(issue.landHeld ? { landHeld: issue.landHeld } : {}),
+        ...(issue.land ? { land: issue.land } : {}),
         ...(issue.starting ? { start: { state: issue.starting.state, ...(issue.starting.state === 'failed' ? { reason: issue.starting.reason ?? 'error' } : {}), ...(issue.starting.why ? { why: issue.starting.why } : {}) } } : {}),
         ...(chat ? { chat } : {}),
       };
