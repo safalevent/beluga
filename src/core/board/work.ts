@@ -407,7 +407,7 @@ export class BoardWork {
    * with `claude`, your Claude starts on the task there with its brief. → the workspace's id.
    * The worktree runs `opts.agent`, else the task's own agent, else your default (BLG-497).
    */
-  async start(ref: string, opts: { /** Who started it from another screen: an external agent, with its own label. */ readonly by?: Actor; readonly claude?: boolean; readonly base?: string; readonly quiet?: boolean; readonly agent?: AgentRef; /** What your Claude is told instead of working the task through (it implies `claude`), and the line the conversation shows for it. */ readonly prompt?: (issue: Issue, ws: Workspace) => string; readonly shown?: string; /** With `claude`: Plan First or Advanced Planning, set in the worktree before its agent gets the brief. */ readonly mode?: StartMode; /** A Plastic task: its work as pending changes in the main folder (true), or on its own branch (false). Unset: the project's default. */ readonly pending?: boolean; /** Straight to main: its work lands on its base each time its agent finishes. */ readonly land?: boolean; /** With `claude`: your own words for its agent, after the brief. */ readonly note?: string } = {}): Promise<string> {
+  async start(ref: string, opts: { /** Who started it from another screen: an external agent, with its own label. */ readonly by?: Actor; readonly claude?: boolean; readonly base?: string; readonly quiet?: boolean; readonly agent?: AgentRef; /** What your Claude is told instead of working the task through (it implies `claude`), and the line the conversation shows for it. */ readonly prompt?: (issue: Issue, ws: Workspace) => string; readonly shown?: string; /** With `claude`: Plan First or Advanced Planning, set in the worktree before its agent gets the brief. */ readonly mode?: StartMode; /** A Plastic task: its work as pending changes in the main folder (true), or on its own branch (false). Unset: the project's default. */ readonly pending?: boolean; /** Straight to main: its work lands on its base each time its agent finishes. */ readonly land?: boolean; /** With `claude`: your own words for its agent, after the brief. */ readonly note?: string; /** The start that set the task preparing (B2-155): it may go on. */ readonly preparing?: boolean } = {}): Promise<string> {
     const controller = this.deps.controller;
     if (!controller) throw new Error('Worktrees need a project folder');
     // Claude still writing it: its worktree is named after, and Claude starts with, the real words.
@@ -420,6 +420,8 @@ export class BoardWork {
     const doing = worktreeDoing(issue, (id) => this.workspaces().some((w) => w.id === id && !w.archived));
     const live = doing ? this.workspaces().find((w) => w.id === doing) : undefined;
     if (live) throw new Error(`${issue.key} is already being worked on in ${live.name}: open it there`);
+    // An external start making its worktree (B2-155) holds the task as a worktree would.
+    if (issue.starting?.state === 'preparing' && !opts.preparing) throw new Error(`${issue.key} is being started already: its worktree is being made`);
     // The project's task name rule, else `{key} {title}` (on Plastic, `{key}`).
     const project = controller.manager?.list?.find((p) => p.id === issue.projectId);
     const rule = namingFor(this.deps.store.getState().prefs, project).taskName?.value;

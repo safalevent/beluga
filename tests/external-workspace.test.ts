@@ -9,6 +9,7 @@ import { mergeIntoMainPrompt } from '../src/agent/sync-main.js';
 import type { MacTools, PhoneTools } from '../src/agent/types.js';
 import { Board } from '../src/core/board/board.js';
 import { actorName } from '../src/core/board/model.js';
+import { describeIssue } from '../src/core/board/prompt.js';
 import { BoardWork } from '../src/core/board/work.js';
 import { Plans } from '../src/core/plans/plans.js';
 import { PlansWork } from '../src/core/plans/work.js';
@@ -28,6 +29,8 @@ import { WorkspaceManager } from '../src/workspaces/manager.js';
 import { WorkspaceStore } from '../src/workspaces/store.js';
 import type { Project, Workspace } from '../src/workspaces/types.js';
 
+/** What port.startTask answers: the quick part, and its worktree (`ready`) made at once. */
+const made = (more: object = {}) => ({ ready: Promise.resolve({ chatId: 'w9', message: 'Work on BOB-1.' }), ...more });
 const chat = (id: string, projectId: string, status: ChatRef['status'] = 'idle'): ChatRef => ({ id, kind: 'project', title: id, projectId, projectName: projectId, status, createdBy: 'you', creationSource: 'beluga' });
 
 describe('worktree, merge and phone look tools', () => {
@@ -51,8 +54,10 @@ describe('worktree, merge and phone look tools', () => {
   const port = {
     family: () => [],
     worktree: (ref: string) => worktrees[ref],
-    task: (key: string) => ({ 'BOB-1': { key: 'BOB-1', projectId: 'p1' }, 'BOB-2': { key: 'BOB-2', projectId: 'p1', workingIn: 'w2' }, 'THEIR-1': { key: 'THEIR-1', projectId: 'p2' } })[key],
-    startTask: vi.fn(async () => ({ chatId: 'w9', message: 'Work on BOB-1.' })),
+    task: (key: string) => ({ 'BOB-1': { key: 'BOB-1', projectId: 'p1' }, 'BOB-2': { key: 'BOB-2', projectId: 'p1', workingIn: 'w2' }, 'BOB-3': { key: 'BOB-3', projectId: 'p1', starting: { state: 'preparing' } }, 'THEIR-1': { key: 'THEIR-1', projectId: 'p2' } })[key],
+    startTask: vi.fn(async () => made()),
+    startSettled: vi.fn(async () => undefined),
+    starts: () => [{ key: 'BOB-3', projectId: 'p1', state: 'preparing' }, { key: 'THEIR-1', projectId: 'p2', state: 'failed', why: 'no room' }],
     startPlan: vi.fn(async () => ({ id: 'pl1', chatId: 'c7' })),
     archive: vi.fn(async () => true),
     restore: vi.fn(async () => true),
@@ -366,18 +371,62 @@ describe('worktree, merge and phone look tools', () => {
 
   it('start_task sends its first message as the agent', async () => {
     const c = await connect();
+    // Left out, wait is on: it answers as before, once the first message went in, and the start is settled.
     expect(await call(c, 'start_task', { key: 'BOB-1' })).toMatchObject({ chatId: 'w9', delivery: 'started' });
+    expect(port.startSettled).toHaveBeenCalledWith('BOB-1');
     expect(control.send).toHaveBeenCalledWith(expect.objectContaining({ by: expect.objectContaining({ name: 'GrokBot' }), chatId: 'w9', message: 'Work on BOB-1.' }));
     expect(await call(c, 'start_task', { key: 'THEIR-1' })).toMatchObject({ error: 'project_denied' });
+  });
+
+  it('a start that fails while it waits says why to the caller, and on the task (B2-155)', async () => {
+    const c = await connect();
+    vi.mocked(control.send).mockRejectedValueOnce(new Error('No room'));
+    expect(JSON.stringify(await call(c, 'start_task', { key: 'BOB-1' }))).toMatch(/No room/);
+    expect(port.startSettled).toHaveBeenCalledWith('BOB-1', { why: 'No room', chatId: 'w9' });
+  });
+
+  it('start_task with wait: false answers before the worktree is made; it settles once its agent starts (B2-155)', async () => {
+    const c = await connect();
+    let made!: (v: { chatId: string; message: string }) => void;
+    vi.mocked(port.startTask).mockResolvedValueOnce({ ready: new Promise((r) => (made = r)) });
+    const said = await call(c, 'start_task', { key: 'BOB-1', wait: false });
+    expect(said).toMatchObject({ key: 'BOB-1', state: 'preparing' });
+    expect(said).not.toHaveProperty('chatId');
+    expect(control.send).not.toHaveBeenCalled();
+    expect(port.startSettled).not.toHaveBeenCalled();
+    made({ chatId: 'w9', message: 'Work on BOB-1.' });
+    await vi.waitFor(() => expect(port.startSettled).toHaveBeenCalledWith('BOB-1'));
+    expect(control.send).toHaveBeenCalledWith(expect.objectContaining({ chatId: 'w9' }));
+  });
+
+  it('a second start_task while one prepares is refused, before any card (B2-155)', async () => {
+    const c = await connect('full');
+    expect(await call(c, 'start_task', { key: 'BOB-3', then: 'land' })).toMatchObject({ error: 'invalid_request', message: expect.stringMatching(/being started already/) });
+    expect(cards).toHaveLength(0);
+    expect(port.startTask).not.toHaveBeenCalled();
+  });
+
+  it('a failed start shows on the task, with the worktree it made, so it is cleaned up (B2-155)', async () => {
+    const c = await connect();
+    // The worktree could not be made: nothing to clean up, the reason goes on the task.
+    const ready = Promise.reject(new Error('Disk full'));
+    ready.catch(() => undefined);
+    vi.mocked(port.startTask).mockResolvedValueOnce({ ready });
+    expect(await call(c, 'start_task', { key: 'BOB-1', wait: false })).toMatchObject({ state: 'preparing' });
+    await vi.waitFor(() => expect(port.startSettled).toHaveBeenCalledWith('BOB-1', { why: 'Disk full' }));
+    // It was made, but its first message could not go: that worktree goes too.
+    vi.mocked(control.send).mockRejectedValueOnce(new Error('No room'));
+    expect(await call(c, 'start_task', { key: 'BOB-1', wait: false })).toMatchObject({ state: 'preparing' });
+    await vi.waitFor(() => expect(port.startSettled).toHaveBeenCalledWith('BOB-1', { why: 'No room', chatId: 'w9' }));
   });
 
   it('start_task with localChanges names the workspace they come from and lists what came along; left out, it starts as before', async () => {
     const c = await connect();
     await call(c, 'start_task', { key: 'BOB-1' });
     expect(vi.mocked(port.startTask).mock.calls.at(-1)).toEqual(['BOB-1', expect.anything(), undefined, undefined, undefined]);
-    vi.mocked(port.startTask).mockResolvedValueOnce({ chatId: 'w9', message: 'Work on BOB-1.', carried: { from: 'w2', count: 1, paths: ['a.txt'] } });
+    vi.mocked(port.startTask).mockResolvedValueOnce(made({ carried: { from: 'w2', count: 1, paths: ['a.txt'] } }));
     worktrees = { ...worktrees, w2: { id: 'w2', projectId: 'p1', name: 'w2', archived: false, kind: 'worktree' } };
-    expect(await call(c, 'start_task', { key: 'BOB-1', localChanges: true, from: 'w2' })).toMatchObject({ chatId: 'w9', carried: { from: 'w2', count: 1, paths: ['a.txt'] }, delivery: 'started' });
+    expect(await call(c, 'start_task', { key: 'BOB-1', localChanges: true, from: 'w2' })).toMatchObject({ chatId: 'w9', delivery: 'started', carried: { from: 'w2', count: 1, paths: ['a.txt'] } });
     expect(vi.mocked(port.startTask).mock.calls.at(-1)).toEqual(['BOB-1', expect.anything(), undefined, { from: 'w2' }, undefined]);
     await call(c, 'start_task', { key: 'BOB-1', localChanges: true });
     expect(vi.mocked(port.startTask).mock.calls.at(-1)![3]).toEqual({});
@@ -417,7 +466,7 @@ describe('worktree, merge and phone look tools', () => {
     // No paths: start_task runs with no card, as before.
     await call(c, 'start_task', { key: 'BOB-1' });
     expect(cards).toHaveLength(0);
-    vi.mocked(port.startTask).mockImplementation(async () => ({ chatId: 'w9', message: 'Work on BOB-1.', checkedIn: { paths: ['board/c1.md'], changeset: 42 } }));
+    vi.mocked(port.startTask).mockImplementation(async () => made({ checkedIn: { paths: ['board/c1.md'], changeset: 42 } }));
     answer = 'no';
     expect(await call(c, 'start_task', { key: 'BOB-1', checkinPaths: ['board/c1.md'] })).toMatchObject({ error: 'declined' });
     expect(port.startTask).toHaveBeenCalledTimes(1);
@@ -430,7 +479,7 @@ describe('worktree, merge and phone look tools', () => {
     await call(c, 'start_task', { key: 'BOB-1', checkinPaths: ['board/c2.md'] });
     expect(cards).toHaveLength(2);
     vi.mocked(port.startTask).mockReset();
-    vi.mocked(port.startTask).mockImplementation(async () => ({ chatId: 'w9', message: 'Work on BOB-1.' }));
+    vi.mocked(port.startTask).mockImplementation(async () => made());
     plastic.projectOf = gitOnly;
   });
 
@@ -438,7 +487,7 @@ describe('worktree, merge and phone look tools', () => {
     const c = await connect();
     const order: string[] = [];
     control.checkPick = vi.fn(async () => void order.push('check'));
-    vi.mocked(port.startTask).mockImplementationOnce(async () => (order.push('start'), { chatId: 'w9', message: 'Work on BOB-1.' }));
+    vi.mocked(port.startTask).mockImplementationOnce(async () => (order.push('start'), made()));
     await call(c, 'start_task', { key: 'BOB-1', model: 'opus', effort: 'low' });
     expect(order).toEqual(['check', 'start']);
     expect(control.send).toHaveBeenCalledWith(expect.objectContaining({ chatId: 'w9', model: 'opus', effort: 'low' }));
@@ -488,6 +537,8 @@ describe('worktree, merge and phone look tools', () => {
     const got = await call(await connect(), 'list_work');
     expect(got.projects.map((p: { id: string }) => p.id)).toEqual(['p1']);
     expect(got.projects[0].work.map((w: { id: string }) => w.id)).toEqual(['w1', 'w2']);
+    // A start in flight shows on its project's row, never on one it does not reach (B2-155).
+    expect(got.projects[0].starting).toEqual([{ key: 'BOB-3', state: 'preparing' }]);
   });
 
   it('phone looks: scrubbed data, card below full, and off stops them', async () => {
@@ -582,6 +633,44 @@ describe('what starts for an agent runs nothing as you', () => {
     expect(actorName(t.board.need(issue.key).activity.at(-1)!.by, 'p-me')).toBe('GrokBot (agent)');
     t.plans.stop();
     t.work.stop();
+  });
+
+  it('a task preparing holds it: a second start is refused, the one that set it goes on, and it settles (B2-155)', async () => {
+    const t = setup();
+    const issue = t.board.create({ projectId: 'api', title: 'Fix', status: 'todo' }, t.work.me());
+    t.board.startPreparing(issue.key);
+    expect(() => t.board.startPreparing(issue.key)).toThrow(/being started already/);
+    await expect(t.work.start(issue.key, { quiet: true })).rejects.toThrow(/being started already/);
+    expect(describeIssue(t.board.state(), t.board.need(issue.key), 'p-me')).toMatch(/Start: preparing/);
+    expect(await t.work.start(issue.key, { quiet: true, preparing: true, by: t.work.agentActor(AGENT) })).toBe('w1');
+    t.board.startSettled(issue.key);
+    expect(t.board.need(issue.key).starting).toBeUndefined();
+    expect(describeIssue(t.board.state(), t.board.need(issue.key), 'p-me')).toMatch(/Worktree: w1/);
+    t.plans.stop();
+    t.work.stop();
+  });
+
+  it('a failed start says why on the task, and one cut short by a restart shows failed, not preparing (B2-155)', () => {
+    const dir = mkdtempSync(path.join(os.tmpdir(), 'board-start-'));
+    try {
+      const store = new Store(initialState('room'));
+      const board = new Board({ store, dir, projectName: () => 'api' });
+      const failed = board.create({ projectId: 'api', title: 'Fix', status: 'todo' }, { kind: 'beluga' });
+      const cut = board.create({ projectId: 'api', title: 'Cut', status: 'todo' }, { kind: 'beluga' });
+      board.startPreparing(failed.key);
+      board.startSettled(failed.key, 'Disk full');
+      expect(board.need(failed.key).starting).toMatchObject({ state: 'failed', why: 'Disk full' });
+      expect(describeIssue(board.state(), board.need(failed.key), 'p-me')).toMatch(/Start: failed \(Disk full\)/);
+      // A failed one starts again.
+      board.startPreparing(failed.key);
+      board.startPreparing(cut.key);
+      board.flush();
+      const again = new Board({ store: new Store(initialState('room')), dir, projectName: () => 'api' });
+      expect(again.need(cut.key).starting).toMatchObject({ state: 'failed', why: expect.stringMatching(/stopped/) });
+      again.flush();
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   it('a plan started for an agent: a draft, no run of your agent, its conversation marked', async () => {

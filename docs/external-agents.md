@@ -192,6 +192,16 @@ With `checkinPaths` it also has `checkedIn`, and with `localChanges` it has `car
 - `runId` is the first run. `beluga_chat_wait` with it tells you how that run ends.
 - `delivery` is how the message went in: `started`, `queued`, `steered` or `restarted`. It says nothing about how the run ends.
 
+**Answer at once (`wait: false`).** When `beluga_capabilities` lists `startAsync` in `features`, `start_task` accepts `wait: false`. It then replies as soon as the start is accepted, before the worktree is made, with no `chatId` or `runId`. The card and the model check still come before the reply.
+
+```json
+{ "key": "BOB-12", "state": "preparing", "note": "..." }
+```
+
+- While Beluga makes the worktree (with either `wait`), `task_get` says `Start: preparing`, and `list_work` lists the task under its project's `starting`. A second `start_task` for it is refused.
+- Once its agent starts, `task_get` says `Worktree: <chat id>`. Give that id as `chat` to `beluga_chat_wait`, `beluga_chat_read` and `beluga_chat_send`.
+- When the start fails, `task_get` says `Start: failed (why)`, and `list_work` lists it with `state: "failed"` and `why`. Beluga archives a worktree it made for it, so nothing half-made stays. A start that a Beluga restart cut short shows failed too. Call `start_task` again to try once more.
+
 ## When the work is done
 
 A task is done when its agent has stopped working, not when a chat looks quiet. Use these rules before you merge.
@@ -374,7 +384,7 @@ A task in pending changes mode ([plastic.md](plastic.md#pending-changes-mode)) h
 
 | Tool | What it does for a task in pending changes mode |
 | --- | --- |
-| `start_task`, `start_worktree` | `start_task` takes `then: "pending"` (see `then` above), and `start_worktree` takes `pendingChanges`: `true` starts the task in this mode, and `false` gives it a branch of its own. Left out, the project's setting decides (Project Settings › Pending changes). The result has `pendingChanges` (`onBranch`, `checkedIn: false` and a note) when the task is in the mode, also when the project's setting put it there. The input is refused on a git project. |
+| `start_task`, `start_worktree` | `start_task` takes `then: "pending"` (see `then` above), and `start_worktree` takes `pendingChanges`: `true` starts the task in this mode, and `false` gives it a branch of its own. Left out, the project's setting decides (Project Settings › Pending changes). The result has `pendingChanges` (`onBranch`, `checkedIn: false` and a note) when the task is in the mode (with `wait: false`, `start_task` answers before its worktree exists: `plastic_status` on its chat says `pendingChanges: true`), also when the project's setting put it there. The input is refused on a git project. |
 | `plastic_status` | `pendingChanges: true`, the branch the task is on (`onBranch`), its work that is pending in the main folder (`inMainFolder`, `inMainFolderCount`), how many of its files are not there yet (`notInMainFolderYet`: they go there when its turn ends), `checkedIn`, and the pending files of its own folder. Your own pending changes in the main folder are not listed: `plastic_status` on the project lists everything pending there. |
 | `plastic_changes` | The task's files and a file's diff. `changesets` is empty: the task checks nothing in. |
 | `plastic_checkin` | With the task and no `paths`: checks in, from the main folder, all the work Beluga put there for this task, in one changeset. Your other pending changes stay pending. The task's folder then starts again from the newest changeset. |

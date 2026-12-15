@@ -302,6 +302,11 @@ export interface Issue {
   readonly pr?: IssuePr;
   /** Its worktree went away (archived or deleted) before it was done: screens ask what's next. */
   readonly worktreeGone?: boolean;
+  /**
+   * An external start in flight (B2-155): preparing while its worktree is made, until its agent
+   * starts; failed (and why) when that went wrong. Gone once its agent started.
+   */
+  readonly starting?: { readonly state: 'preparing' | 'failed'; readonly at: number; readonly why?: string };
   /** It was kept out of review: an acceptance criterion is neither ticked nor explained (see criteria.ts). */
   readonly needsChecks?: boolean;
   /**

@@ -26,7 +26,7 @@ export function sessionWorkspace(session: Session): WorkspacePort {
       const issue = board().board.get(key);
       if (!issue || issue.private) return undefined;
       const workingIn = worktreeDoing(issue, (id) => { const w = session.workspaces?.manager.find(id); return !!w && !w.archived; });
-      return { key: issue.key, projectId: issue.projectId, ...(issue.agent ? { runtime: issue.agent.runtime } : {}), ...(workingIn ? { workingIn } : {}) };
+      return { key: issue.key, projectId: issue.projectId, ...(issue.agent ? { runtime: issue.agent.runtime } : {}), ...(workingIn ? { workingIn } : {}), ...(issue.starting ? { starting: { state: issue.starting.state, ...(issue.starting.why ? { why: issue.starting.why } : {}) } } : {}) };
     },
     startTask: async (key, by, checkinPaths, localChanges, then) => {
       const work = board();
@@ -34,19 +34,38 @@ export function sessionWorkspace(session: Session): WorkspacePort {
       if (then === 'pending' && !session.store.getState().projects.find((p) => p.id === issue.projectId)?.plastic?.native) throw new Error('Pending changes is for a Plastic project: a git task takes branch or land.');
       // As the new task form's Then: a pick decides the task's own mode, whatever the project's default is.
       const pending = then === undefined ? undefined : then === 'pending';
-      // Read first: a source it can't read, too much, or changes that don't apply refuse before anything is made or checked in.
-      const carry = localChanges ? await controller().manager.prepareCarry(issue.projectId, localChanges.from, pending) : undefined;
-      const made = checkinPaths?.length ? await controller().mainSync.checkinMain(issue.projectId, checkinPaths, `Before ${issue.key}: ${checkinPaths.join(', ')}`.slice(0, 2000)) : undefined;
-      const chatId = await work.start(key, { quiet: true, by: work.agentActor(by), ...(pending !== undefined ? { pending } : {}), ...(then === 'land' ? { land: true } : {}) }).catch(async (err: unknown) => {
-        await carry?.drop();
+      // Held first, so a second start meanwhile is refused (B2-155); a refusal below lets it go again.
+      work.board.startPreparing(key);
+      const release = (err: unknown): never => {
+        work.board.startSettled(key);
         throw err;
-      });
-      const ctl = controller();
-      ctl.manager.setStartedBy(chatId, by);
-      const files = carry ? await carry.lay(chatId) : undefined;
-      await ctl.refresh();
-      const carried = carry && files ? { carried: { from: carry.from, count: files.length, paths: files.slice(0, 200).map((f) => f.path), ...(carry.skipped.length ? { skipped: carry.skipped.slice(0, 50) } : {}) } } : {};
-      return { chatId, message: startPrompt(work.board.need(key)), ...carried, ...(made ? { checkedIn: { paths: made.checkedIn, ...(made.changeset !== undefined ? { changeset: made.changeset } : {}) } } : {}) };
+      };
+      // Read first: a source it can't read, too much, or changes that don't apply refuse before anything is made or checked in.
+      const carry = localChanges ? await controller().manager.prepareCarry(issue.projectId, localChanges.from, pending).catch(release) : undefined;
+      const made = checkinPaths?.length ? await controller().mainSync.checkinMain(issue.projectId, checkinPaths, `Before ${issue.key}: ${checkinPaths.join(', ')}`.slice(0, 2000)).catch(async (err: unknown) => (await carry?.drop(), release(err))) : undefined;
+      const ready = (async () => {
+        const chatId = await work.start(key, { quiet: true, preparing: true, by: work.agentActor(by), ...(pending !== undefined ? { pending } : {}), ...(then === 'land' ? { land: true } : {}) }).catch(async (err: unknown) => {
+          await carry?.drop();
+          throw err;
+        });
+        const ctl = controller();
+        ctl.manager.setStartedBy(chatId, by);
+        try {
+          if (carry) await carry.lay(chatId);
+          await ctl.refresh();
+        } catch (err) {
+          throw Object.assign(err instanceof Error ? err : new Error(String(err)), { chatId });
+        }
+        return { chatId, message: startPrompt(work.board.need(key)) };
+      })();
+      const carried = carry ? { carried: { from: carry.from, count: carry.paths.length, paths: carry.paths.slice(0, 200), ...(carry.skipped.length ? { skipped: carry.skipped.slice(0, 50) } : {}) } } : {};
+      return { ready, ...carried, ...(made ? { checkedIn: { paths: made.checkedIn, ...(made.changeset !== undefined ? { changeset: made.changeset } : {}) } } : {}) };
+    },
+    starts: () => (boardOf(session)?.board.state().issues ?? []).flatMap((i) => (i.starting && !i.private ? [{ key: i.key, projectId: i.projectId, state: i.starting.state, ...(i.starting.why ? { why: i.starting.why } : {}) }] : [])),
+    startSettled: async (key, failed) => {
+      // Nothing half-made stays: archiving keeps a branch only when work is on it, and removes it otherwise.
+      if (failed?.chatId) await controller().archive(failed.chatId, false, { quiet: true }).catch(() => false);
+      board().board.startSettled(key, failed?.why);
     },
     startPlan: async (projectId, goal, by, options) => {
       const plan = await (plansOf(session) ?? missing('Plans')).createForAgent(projectId, goal, by, options);

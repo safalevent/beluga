@@ -37,18 +37,25 @@ export interface WorkspacePort extends Pick<FamilyReads, 'family'> {
   /** A task an agent can see, by its key. */
   /** runtime: the agent the task names to work it, when it names one. */
   /** workingIn: the chat of the live worktree already on it, where its work goes on. */
-  task(key: string): { readonly key: string; readonly projectId: string; readonly runtime?: string; readonly workingIn?: string } | undefined;
+  /** starting: a start in flight (preparing) or one that failed, and why (B2-155). */
+  task(key: string): { readonly key: string; readonly projectId: string; readonly runtime?: string; readonly workingIn?: string; readonly starting?: { readonly state: 'preparing' | 'failed'; readonly why?: string } } | undefined;
   /**
-   * Makes the task's worktree, marked as this agent's. `checkinPaths`: main-folder paths of a Plastic
-   * project checked in first (only those), so the task's branch starts from them. → its chat, what its
-   * first message says, and what was checked in.
+   * Starts the task: what is quick and may refuse happens first (reading local changes, the check-in),
+   * then the task shows preparing (a second start while it does is refused) and `ready` makes its
+   * worktree, marked as this agent's. → what was checked in and carried, and `ready`: its chat and
+   * what its first message says. Settle it with startSettled. `checkinPaths`: main-folder paths of a
+   * Plastic project checked in first (only those), so the task's branch starts from them.
    * `localChanges`: the task's folder starts with a workspace's local changes (uncommitted, or pending
    * on Plastic), as local changes; `from`: that workspace's id (unset: the main folder). Refused, with
    * the reason, before the task is made. → `carried`: what came along, and what was left behind
    * (`skipped`: secrets and Beluga's own files).
    * `then`: where the task's work goes, as the new task form's Then; unset, as the project is set.
    */
-  startTask(key: string, by: AgentId, checkinPaths?: readonly string[], localChanges?: { readonly from?: string }, then?: TaskThen): Promise<{ readonly chatId: string; readonly message: string; readonly checkedIn?: { readonly paths: readonly string[]; readonly changeset?: number }; readonly carried?: CarriedResult }>;
+  startTask(key: string, by: AgentId, checkinPaths?: readonly string[], localChanges?: { readonly from?: string }, then?: TaskThen): Promise<{ readonly ready: Promise<{ readonly chatId: string; readonly message: string }>; readonly checkedIn?: { readonly paths: readonly string[]; readonly changeset?: number }; readonly carried?: CarriedResult }>;
+  /** Tasks with a start preparing or failed (B2-155), for list_work. */
+  starts(): ReadonlyArray<{ readonly key: string; readonly projectId: string; readonly state: 'preparing' | 'failed'; readonly why?: string }>;
+  /** A start's end: its agent started (no why), or it failed (why, shown on the task) and the worktree it made (chatId) is archived. */
+  startSettled(key: string, failed?: { readonly why: string; readonly chatId?: string }): Promise<void>;
   /** A plan with no run: the agent writes its draft, or sends the goal to its chat. `options`: the New Plan sheet's picks. → the plan and its chat. */
   startPlan(projectId: string, goal: string, by: AgentId, options?: AgentPlanOptions): Promise<{ readonly id: string; readonly chatId: string }>;
   archive(id: string): Promise<boolean>;

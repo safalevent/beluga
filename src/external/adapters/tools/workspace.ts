@@ -96,18 +96,25 @@ export function workspaceTools(reads: ChatRead, port: WorkspacePort, control: Ch
   return [
     {
       name: 'list_work',
-      description: 'The projects this agent reaches, with their worktrees and chats: id, title, branch, status (idle, running or archived). scm says plastic for a Plastic project: its tasks are Plastic workspaces, and its tools start with plastic_.',
+      description: 'The projects this agent reaches, with their worktrees and chats: id, title, branch, status (idle, running or archived). scm says plastic for a Plastic project: its tasks are Plastic workspaces, and its tools start with plastic_. starting lists tasks start_task is still preparing (making the worktree, its agent not started yet) and tasks whose start failed, with why.',
       inputSchema: {},
       resolve: () => nothing,
-      run: (_args, grant) => ({
-        notice: DATA_NOTICE,
-        projects: reads.projects().filter((p) => has(grant, p.id)).map((p) => ({
-          id: p.id,
-          name: p.name,
-          ...(port.plastic.projectOf(p.id) ? { scm: 'plastic' } : {}),
-          work: reads.chats().filter((c) => c.projectId === p.id && chatInScope(c, grant)).map((c) => ({ id: c.id, title: untrusted(c.title, NAME_MAX), status: c.status, ...(c.branch ? { branch: c.branch } : {}) })),
-        })),
-      }),
+      run: (_args, grant) => {
+        const starts = port.starts();
+        return {
+          notice: DATA_NOTICE,
+          projects: reads.projects().filter((p) => has(grant, p.id)).map((p) => {
+            const starting = starts.filter((s) => s.projectId === p.id).map(({ projectId: _, ...s }) => s);
+            return {
+              id: p.id,
+              name: p.name,
+              ...(port.plastic.projectOf(p.id) ? { scm: 'plastic' } : {}),
+              work: reads.chats().filter((c) => c.projectId === p.id && chatInScope(c, grant)).map((c) => ({ id: c.id, title: untrusted(c.title, NAME_MAX), status: c.status, ...(c.branch ? { branch: c.branch } : {}) })),
+              ...(starting.length ? { starting } : {}),
+            };
+          }),
+        };
+      },
     },
     {
       name: 'start_worktree',
@@ -135,13 +142,14 @@ export function workspaceTools(reads: ChatRead, port: WorkspacePort, control: Ch
     },
     {
       name: 'start_task',
-      description: 'Start a task from the board: a worktree of its own (in a Plastic project: its own Plastic branch and workspace, or with then: pending no branch and its work pending in the main folder), with an agent carrying it through as this agent. The result acknowledges the start: use beluga_chat_wait for how it ends.',
+      description: 'Start a task from the board: a worktree of its own (in a Plastic project: its own Plastic branch and workspace, or with then: pending no branch and its work pending in the main folder), with an agent carrying it through as this agent. The result acknowledges the start (chatId, runId): use beluga_chat_wait for how it ends. While Beluga makes the worktree, task_get and list_work show the task preparing, and a second start_task for it is refused. A start that fails shows on the task with why, and nothing half-made is left. With wait: false (beluga_capabilities lists startAsync) it answers as soon as the start is accepted, with state preparing and no chatId: task_get shows its chat once its agent starts.',
       inputSchema: {
         key: z.string().min(2).max(40).describe('The task\'s key, like BOB-12.'),
         checkinPaths: z.array(z.string().min(1).max(500)).max(MAIN_CHECKIN_MAX).optional().describe('Plastic projects only: paths in the main folder (relative to it, like a board\'s card files) to check in first, only those, so the task\'s branch starts from them and the update after its merge doesn\'t stop on them. Other changes there stay as they are.'),
         localChanges: z.boolean().optional().describe('The task\'s folder starts with a workspace\'s local changes: what is not committed there (git), or what is pending there (Plastic). They arrive as local changes, never as a commit or a check-in, and the workspace they come from is not touched. The task commits or checks in only the ones its own work needs. The result lists them in carried.'),
         from: z.string().max(300).optional().describe('With localChanges: the workspace they come from, by its id from list_work. Left out: the project\'s main folder. In a Plastic project, another task\'s pending changes come along only while their files are the same where the new task starts (else: fork that task).'),
         then: z.enum(['branch', 'land', 'pending']).optional().describe('Where the task\'s work goes, as the new task form\'s Then. branch: a branch of its own, merged when its owner likes. land: Straight to main, its work lands on the branch it began from each time its agent finishes (a person is asked). pending: Plastic projects only, its folder starts with what is pending in the main folder (so never with localChanges), its work goes in the main folder as pending changes and nothing is checked in until its owner checks in. Left out: as the project is set.'),
+        wait: z.boolean().optional().describe('false: answer as soon as the start is accepted, with state preparing, while Beluga makes the worktree (startAsync). Left out or true: answer once the worktree is made and its first message went in, with chatId and runId.'),
         ...PICK_SHAPE,
       },
       resolve: (args, grant) => {
@@ -149,6 +157,7 @@ export function workspaceTools(reads: ChatRead, port: WorkspacePort, control: Ch
         if (!task) return { denial: 'not_found', message: 'No such task.' };
         // Said before any card: one worktree per task at a time.
         if (task.workingIn) return { denial: 'invalid_request', message: `${task.key} is already being worked on in chat ${task.workingIn}. Send there with beluga_chat_send, or archive_worktree it to start the task again.` };
+        if (task.starting?.state === 'preparing') return { denial: 'invalid_request', message: `${task.key} is being started already: Beluga is making its worktree. task_get ${task.key} shows its chat once its agent starts.` };
         if (args.then === 'pending' && args.localChanges) return { denial: 'invalid_request', message: 'A task that keeps its work as pending changes in the main folder starts with the main folder\'s pending changes already. Leave localChanges out.' };
         if (args.from !== undefined && !args.localChanges) return { denial: 'invalid_request', message: 'from names where local changes come from: set localChanges to true with it.' };
         if (args.from !== undefined && port.worktree(String(args.from))?.projectId !== task.projectId) return { denial: 'not_found', message: 'No such workspace in the task\'s project.' };
@@ -171,12 +180,37 @@ export function workspaceTools(reads: ChatRead, port: WorkspacePort, control: Ch
         // Before the worktree is made, on the agent the task names: a wrong model leaves nothing behind.
         const task = port.task(String(args.key));
         if (Object.keys(pick).length) await control.checkPick(pick, task?.runtime, { project: task?.projectId });
-        // Past the agent's cap of runs at once, no worktree is made: its place is held until the run is in.
-        const start = async () => {
-          const { chatId, message, checkedIn, carried } = await port.startTask(String(args.key), by, args.checkinPaths as string[] | undefined, args.localChanges ? { ...(args.from !== undefined ? { from: String(args.from) } : {}) } : undefined, args.then as TaskThen | undefined);
-          return saysPending({ chatId, ...(checkedIn ? { checkedIn } : {}), ...(carried ? { carried } : {}), ...(await control.send({ ...pick, by, chatId, message, mode: 'auto', ...(control.withRoom ? { held: true } : {}) })) });
-        };
-        return control.withRoom ? control.withRoom(by, start) : start();
+        const key = task?.key ?? String(args.key);
+        // The task shows preparing while the worktree is made and its first message goes (B2-155). With
+        // wait: false it answers once the start is accepted, and the rest goes on in the background; left
+        // out, it answers after, as before. Past the agent's cap of runs at once, no worktree is made: its
+        // place is held until the run is in.
+        const waits = args.wait !== false;
+        return new Promise((answer, refuse) => {
+          let answered = false;
+          const reply = (value: unknown): void => {
+            answered = true;
+            answer(value);
+          };
+          const start = async (): Promise<void> => {
+            const { ready, checkedIn, carried } = await port.startTask(String(args.key), by, args.checkinPaths as string[] | undefined, args.localChanges ? { ...(args.from !== undefined ? { from: String(args.from) } : {}) } : undefined, args.then as TaskThen | undefined);
+            const said = { ...(checkedIn ? { checkedIn } : {}), ...(carried ? { carried } : {}) };
+            if (!waits) reply({ key, state: 'preparing', ...said, note: `task_get ${key} or list_work shows it preparing, then its chat (Worktree) once its agent starts, or why it failed.` });
+            let chatId: string | undefined;
+            try {
+              const made = await ready;
+              chatId = made.chatId;
+              const sent = await control.send({ ...pick, by, chatId, message: made.message, mode: 'auto', ...(control.withRoom ? { held: true } : {}) });
+              await port.startSettled(key);
+              if (waits) reply(saysPending({ chatId, ...said, ...sent }));
+            } catch (err) {
+              chatId ??= (err as { chatId?: string }).chatId;
+              await port.startSettled(key, { why: err instanceof Error ? err.message : String(err), ...(chatId ? { chatId } : {}) });
+              if (waits) throw err;
+            }
+          };
+          (control.withRoom ? control.withRoom(by, start) : start()).catch((err: unknown) => (answered ? undefined : refuse(err)));
+        });
       },
     },
     {
