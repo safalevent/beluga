@@ -256,6 +256,20 @@ export interface IssuePr {
   readonly review?: 'APPROVED' | 'CHANGES_REQUESTED' | 'REVIEW_REQUIRED';
 }
 
+/**
+ * How a task's own land went (Issue.land, B2-160). reason: held for open `blockers` or `criteria`;
+ * solving or stopped on a `conflict`, the main folder's own changes (`dirty`), a main folder on
+ * another branch (`wrong_branch`), a Plastic folder behind its branch (`moved`), conflict markers
+ * still there (`unsolved`), another task's turn in the main folder (`turn`), or an `error`.
+ */
+export interface LandState {
+  readonly state: 'held' | 'solving' | 'stopped' | 'landed';
+  readonly reason?: 'blockers' | 'criteria' | 'conflict' | 'dirty' | 'wrong_branch' | 'moved' | 'unsolved' | 'turn' | 'error';
+  /** In words. */
+  readonly why?: string;
+  readonly files?: readonly string[];
+}
+
 export interface Issue {
   readonly id: string;
   /** "BOB-12": its board's prefix and the task's number on it. */
@@ -315,10 +329,11 @@ export interface Issue {
    */
   readonly mergedHeld?: boolean;
   /**
-   * Its worktree lands on its own (Straight to main), but its last turn's work wasn't landed: a
-   * blocker or an acceptance criterion is still open (B2-156). Why, in words; it lands once nothing is.
+   * How its worktree's own land (Straight to main) last went (B2-160): held while a blocker or an
+   * acceptance criterion is open (B2-156), its agent solving a conflict or the main folder's own
+   * changes, stopped, or landed. Undefined: it never tried.
    */
-  readonly landHeld?: string;
+  readonly land?: LandState;
   readonly proof: readonly Proof[];
   readonly activity: readonly Activity[];
   readonly createdAt: number;

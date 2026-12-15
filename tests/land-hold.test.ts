@@ -76,7 +76,7 @@ describe('holding a task’s own land while something is open (B2-156)', () => {
     expect(l.kept).toEqual(['w1']);
     expect(l.said.join('\n')).toContain(`Not landed on main yet: it waits on ${b.blocker.key}`);
     const task = b.board.get(b.task.id)!;
-    expect(task.landHeld).toContain(b.blocker.key);
+    expect(task.land?.why).toContain(b.blocker.key);
     expect(task.activity.at(-1)?.text).toContain('not landed yet');
   });
 
@@ -89,11 +89,11 @@ describe('holding a task’s own land while something is open (B2-156)', () => {
     b.board.editBrief(b.task.id, 'acceptance', '- [x] One\n- [ ] Two — not done: no time', b.me);
     await l.turn();
     expect(l.lands).toEqual([]);
-    expect(b.board.get(b.task.id)!.landHeld).toContain('1 acceptance criterion is not met');
+    expect(b.board.get(b.task.id)!.land?.why).toContain('1 acceptance criterion is not met');
     b.board.editBrief(b.task.id, 'acceptance', '- [x] One\n- [ ] Two — deferred: runs with the plan', b.me);
     await l.turn();
     expect(l.lands).toEqual(['w1']);
-    expect(b.board.get(b.task.id)!.landHeld).toBeUndefined();
+    expect(b.board.get(b.task.id)!.land).toBeUndefined();
   });
 
   it('the blocker reaching Done wakes the task, and that turn’s end lands it', async () => {
@@ -106,7 +106,7 @@ describe('holding a task’s own land while something is open (B2-156)', () => {
     expect(b.woke).toEqual(['ws:w1']);
     await l.turn();
     expect(l.lands).toEqual(['w1']);
-    expect(b.board.get(b.task.id)!.landHeld).toBeUndefined();
+    expect(b.board.get(b.task.id)!.land).toBeUndefined();
   });
 
   it('a person’s land is never held, and merge_worktree’s answer names the open blockers', async () => {

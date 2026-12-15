@@ -6,7 +6,7 @@ import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { actingVia, asActingAgent } from '../src/core/acting-agent.js';
 import { Board } from '../src/core/board/board.js';
-import { actorName } from '../src/core/board/model.js';
+import { type LandState, actorName } from '../src/core/board/model.js';
 import { attachBoard } from '../src/core/board/registry.js';
 import { BoardWork } from '../src/core/board/work.js';
 import { Plans } from '../src/core/plans/plans.js';
@@ -229,9 +229,21 @@ describe('the board, sentinel, dashboard and plan tools for an external agent', 
       expect(JSON.stringify(got)).not.toContain('THEIR-SECRET-PLAN');
       const none = board.create({ projectId: 'api', title: 'Bare', status: 'todo' }, me());
       expect(await call(c, 'task_get', { key: none.key })).toMatchObject({ blockedBy: [], criteria: [] });
-      // Its own land waits (B2-156): why, as a field.
-      board.holdLand(issue.key, `it waits on ${theirs.key} (Todo)`);
-      expect(await call(c, 'task_get', { key: issue.key })).toMatchObject({ landHeld: `it waits on ${theirs.key} (Todo)` });
+      // How its own land went (B2-160), as a field: words and file names marked as data.
+      const data = (text: string) => ({ untrusted: true, text, truncated: false });
+      board.setLand(issue.key, { state: 'held', reason: 'blockers', why: `it waits on ${theirs.key} (Todo)` });
+      expect(await call(c, 'task_get', { key: issue.key })).toMatchObject({ land: { state: 'held', reason: 'blockers', why: data(`it waits on ${theirs.key} (Todo)`) } });
+      const lands: LandState[] = [
+        { state: 'solving', reason: 'conflict', files: ['a.ts'] },
+        { state: 'stopped', reason: 'conflict', why: 'gave up', files: ['a.ts'] },
+        { state: 'stopped', reason: 'dirty', why: 'your own changes', files: ['b.ts'] },
+        { state: 'landed' },
+      ];
+      for (const land of lands) {
+        board.setLand(issue.key, land);
+        const got = (await call(c, 'task_get', { key: issue.key })).land;
+        expect(got).toEqual({ state: land.state, ...(land.reason ? { reason: land.reason } : {}), ...(land.why ? { why: data(land.why) } : {}), ...(land.files ? { files: land.files.map(data) } : {}) });
+      }
     });
 
     it('at trusted a write asks and a read does not', async () => {

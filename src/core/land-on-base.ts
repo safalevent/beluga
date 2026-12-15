@@ -1,4 +1,5 @@
 import { shortBranch } from '../shared/branch-label.js';
+import type { LandState } from './board/model.js';
 import type { LandResult } from '../workspaces/land.js';
 import type { Workspace } from '../workspaces/types.js';
 import { titleOfBranch } from '../workspaces/pr.js';
@@ -91,6 +92,13 @@ export interface LanderDeps {
   readonly held?: (id: string) => string | undefined;
   /** Commit what's left in its worktree (as `message`), as a land would, without landing it: held work stays committed. */
   readonly keep?: (id: string, message: string) => Promise<unknown>;
+  /**
+   * A git main folder has the owner's own changes in files it changes: its agent merges it in and
+   * keeps them (WorkspaceController.askClaudeToMerge, as merge_worktree with force). → why it couldn't be asked.
+   */
+  readonly solveDirty?: (id: string, files: readonly string[]) => Promise<string | undefined>;
+  /** How a land went, kept on its task (B2-160). */
+  readonly went?: (id: string, land: LandState) => void;
 }
 
 export class Lander {
@@ -100,6 +108,8 @@ export class Lander {
   private readonly solving = new Set<string>();
   /** Worktrees whose agent was asked to rebase after a conflict: a second conflict in a row stops there. */
   private readonly askedToRebase = new Set<string>();
+  /** Worktrees whose agent was asked to merge into a main folder with the owner's own changes: a second such refusal in a row stops there. */
+  private readonly askedToMerge = new Set<string>();
   private readonly unsubscribe: () => void;
 
   constructor(private readonly deps: LanderDeps) {
@@ -153,7 +163,9 @@ export class Lander {
       // Said to the caller too: an agent that landed it must not start the same solve again (B2-131).
       return this.say(ws, result, into) && !result.ok && (result.reason === 'conflict' || result.reason === 'dirty' || result.reason === 'moved') ? { ...result, solving: true } : result;
     } catch (err) {
-      this.deps.toast(`Couldn’t land on ${into}: ${err instanceof Error ? err.message : String(err)}`, 'error');
+      const why = `Couldn’t land on ${into}: ${err instanceof Error ? err.message : String(err)}`;
+      this.deps.toast(why, 'error');
+      this.deps.went?.(id, { state: 'stopped', reason: 'error', why });
       return undefined;
     } finally {
       this.landing.delete(id);
@@ -164,38 +176,60 @@ export class Lander {
   private say(ws: Workspace, result: LandResult, into: string): boolean {
     const channel = `${WS}${ws.id}`;
     const words = landingWords(result, into, Boolean(ws.plasticTask?.pendingMode), Boolean(ws.plasticTask));
+    const went = (land: LandState): void => this.deps.went?.(ws.id, land);
+    const files = result.ok ? [] : result.files;
     // Pending changes mode: in the main folder, not checked in, so nothing merged and the task isn't done.
-    if (result.ok && result.pending) return (this.askedToRebase.delete(ws.id), words && this.deps.toast(words.text, words.level), false);
+    if (result.ok && result.pending) return (this.askedToRebase.delete(ws.id), words && (this.deps.toast(words.text, words.level), went({ state: 'landed', why: words.text })), false);
     // Pending changes mode, its folder behind the branch in a file it changed: Beluga updates the folder and merges the file (its agent solves what both changed), then puts the work in the main folder. Once per landing, so a second refusal is said.
     // The main folder has the owner's own edits in a file it changed: Beluga merges them into the task's file the same way (B2-148).
     const solvable = !result.ok && ((result.reason === 'moved' && result.newer !== 'task') || result.reason === 'dirty');
     if (solvable && ws.plasticTask?.pendingMode && this.deps.solvePlastic && !this.askedToRebase.has(ws.id)) {
       this.askedToRebase.add(ws.id);
       this.solving.add(ws.id);
+      went({ state: 'solving', reason: result.reason, files });
       void this.deps.solvePlastic(ws.id).finally(() => this.solving.delete(ws.id));
       return true;
     }
+    // A git main folder with the owner's own changes in its files: its agent merges it in there and keeps them, as merge_worktree with force does. Once in a row.
+    if (!result.ok && result.reason === 'dirty' && !ws.plasticTask && this.deps.solveDirty && !this.askedToMerge.has(ws.id)) {
+      this.askedToMerge.add(ws.id);
+      this.solving.add(ws.id);
+      went({ state: 'solving', reason: 'dirty', files });
+      void this.deps
+        .solveDirty(ws.id, files)
+        .then((why) => why && went({ state: 'stopped', reason: 'dirty', why, files }))
+        .finally(() => this.solving.delete(ws.id));
+      return true;
+    }
     if (result.ok) {
+      // Its agent merged it into the main folder itself (above): nothing is left to land, and that was its landing.
+      const merged = result.landed > 0 || this.askedToMerge.has(ws.id);
       this.askedToRebase.delete(ws.id);
-      if (!result.landed) return false;
+      this.askedToMerge.delete(ws.id);
+      if (!merged) return false;
       this.deps.ensureLoaded(ws.id);
       const mark = { into };
       this.deps.store.dispatch({ type: 'system', channel, text: mergedText(mark), merged: mark });
       this.deps.landed(ws.id);
+      went({ state: 'landed', ...(words ? { why: words.text } : {}) });
     }
     if (words) this.deps.toast(words.text, words.level);
+    if (result.ok) return false;
     // Its agent is still solving the conflict (it asked you something): said, and nothing more to do until that turn ends.
-    if (result.ok || result.reason === 'unsolved') return false;
+    if (result.reason === 'unsolved') return (went({ state: 'solving', reason: 'unsolved', ...(words ? { why: words.text } : {}), files }), false);
     // A conflict is the agent's to solve, in its own worktree: it lands again when that turn ends.
     if (result.reason === 'conflict' && !this.askedToRebase.has(ws.id)) {
       this.askedToRebase.add(ws.id);
+      went({ state: 'solving', reason: 'conflict', files });
       // A Plastic task has no git to rebase with: Beluga brings the branch in, with conflict markers, and its agent solves them.
       if (ws.plasticTask && this.deps.solvePlastic) void this.deps.solvePlastic(ws.id);
       else this.deps.askClaude(rebasePrompt(into, result.files), channel);
       return true;
     }
+    const text = words?.text ?? `Didn’t land on ${into}`;
     this.deps.ensureLoaded(ws.id);
-    this.deps.store.dispatch({ type: 'system', channel, text: words?.text ?? `Didn’t land on ${into}`, level: 'warn' });
+    this.deps.store.dispatch({ type: 'system', channel, text, level: 'warn' });
+    went({ state: 'stopped', reason: result.reason, why: text, files });
     return false;
   }
 }
