@@ -57,11 +57,10 @@ export function readTools(reads: ChatRead, opts: { readonly alsoTools?: readonly
         chats: grant.chats,
         standaloneChats: reachesProject(grant, STANDALONE_CHATS) ? 'all' : 'started_by_this_agent',
         expiresAt: grant.expiresAt,
-        // What this Beluga does that an older one didn't, for callers that check. startAsync (B2-155): start_task answers at once and the task shows preparing.
-        features: ['startAsync'],
         tools: EXTERNAL_TOOLS.filter((t) => READ_TOOLS.has(t) || opts.alsoTools?.includes(t)),
+        // What this Beluga does that an older one didn't, for callers that check. startAsync (B2-155): start_task answers at once and the task shows preparing.
         // taskData: task_get gives blockedBy and criteria as fields. wakeOnUnblock (B2-154): a task's idle chat gets a turn from Beluga when its last blocker is Done.
-        features: ['taskData', 'wakeOnUnblock'],
+        features: ['startAsync', 'taskData', 'wakeOnUnblock'],
         ...(opts.moreTools ? { moreTools: `${opts.moreTools} more: use beluga_find and beluga_call.` } : {}),
         runtimes: (await reads.runtimes()).map(({ asksEachStep, confined, ...r }) => {
           const available = fitsLevel(grant.level, { asksEachStep, ...(confined !== undefined ? { confined } : {}) });
