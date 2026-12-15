@@ -13,7 +13,7 @@ import { WorktreeMover } from '../src/core/worktree-move.js';
 import { API } from '../src/ipc/api.js';
 import { continueOn } from '../src/machines/move.js';
 import { POINTS_KEPT, WorkspaceManager } from '../src/workspaces/manager.js';
-import { landPending } from '../src/workspaces/plastic-pending.js';
+import { landPending, pendingState } from '../src/workspaces/plastic-pending.js';
 import { WorkspaceStore } from '../src/workspaces/store.js';
 import { fakeCm, verb } from './fake-cm.js';
 
@@ -43,8 +43,11 @@ function plastic() {
   const kept = new Map<string, string>();
   /** What `cm cat serverpath:/<rel>#cs:…` prints, by rel. */
   const served = new Map<string, string>();
+  /** What `cm history` prints for a file, by rel. */
+  const history = new Map<string, string[]>();
   const fake = fakeCm((args, cwd) => {
     const cs = at.get(cwd) ?? 7;
+    if (args[0] === 'history') return (history.get(path.relative(cwd, args[1]!).split(path.sep).join('/')) ?? []).join('\n');
     if (args[0] === 'cat') return served.get(args[1]!.replace(/^serverpath:\//, '').split('#')[0]!);
     if (args[0] === 'status' && args[1] === '--header') return `/main@${REP} (cs:${cs} - ${cs === server.head ? 'head' : `head:${server.head}`})\n`;
     if (args[0] === 'status') return [...(pending.get(cwd) ?? []).map(([code, rel]) => `${code} ${path.join(cwd, rel)} False NO_MERGES`), ...(status.get(cwd) ?? [])].join('\n');
@@ -75,7 +78,7 @@ function plastic() {
     }
     return '';
   });
-  return { ...fake, at, pending, diffs, status, server, kept, served };
+  return { ...fake, at, pending, diffs, status, server, kept, served, history };
 }
 
 async function project() {
@@ -415,6 +418,31 @@ describe('a Plastic task in pending changes mode', () => {
     await t.mgr.archive(ws.id);
     expect(existsSync(ws.path)).toBe(false);
     expect(readFileSync(path.join(t.root, 'Main.cs'), 'utf8')).toContain('mine');
+  });
+
+  it('archives once the owner checked its work in and later changesets changed it, never when it was undone (BF-1)', async () => {
+    const t = await project();
+    const ws = await t.task('Jump higher');
+    const jump = 'class Main { void Jump() {} }\n';
+    t.agentWrites(ws.path, 'Main.cs', jump);
+    await t.mgr.land(ws.id, 'unused');
+    const md5 = (text: string): string => createHash('md5').update(text).digest('base64');
+    // The main folder is at cs:10 and has nothing pending; Main.cs there is not the task's.
+    writeFileSync(path.join(t.root, 'Main.cs'), 'class Main { void Run() {} }\n');
+    t.server.head = 10;
+    t.at.set(t.root, 10);
+    const waiting = async () => (await pendingState(t.cm, { root: t.root, dir: ws.path, laid: t.live(ws.id).plasticTask!.pendingMode!.laid })).waiting;
+
+    // Undone, and a teammate changed it in cs:9: the task's work isn't on the branch.
+    t.history.set('Main.cs', ['10|/main|other', `9|/main|${md5('class Main { int hp; }\n')}`, '1|/main|first']);
+    expect(await waiting()).toBe(1);
+    await expect(t.mgr.archive(ws.id)).rejects.toThrow(/isn’t in the main folder yet/);
+
+    // Checked in by the owner in cs:9, changed again in cs:10.
+    t.history.set('Main.cs', [`10|/main|${md5('class Main { void Run() {} }\n')}`, `9|/main|${md5(jump)}`, '1|/main|first']);
+    expect(await waiting()).toBe(0);
+    await t.mgr.archive(ws.id);
+    expect(existsSync(ws.path)).toBe(false);
   });
 
   it('is the project’s default when set, except for a task that names a branch or goes straight to main', async () => {

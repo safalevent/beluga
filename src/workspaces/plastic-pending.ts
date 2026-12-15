@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { constants, copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, rmdirSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { type CmRunner, cmPaths, parseStatusHeader, within } from './plastic.js';
-import { CLOAK, MERGE_MS, type PendingFile, type PlasticHead, catAt, checkinMainPaths, cloakArt, headOf, inside, isBinary, pendingFiles, writeSeen } from './plastic-tasks.js';
+import { CLOAK, MERGE_MS, type PendingFile, type PlasticHead, catAt, checkinMainPaths, cloakArt, headOf, inside, isBinary, mapLimit, pendingFiles, writeSeen } from './plastic-tasks.js';
 import { mergeThree } from '../shared/text-merge.js';
 import { carriable, checkCarrySize } from './carried.js';
 
@@ -306,15 +306,38 @@ export interface PendingState {
   readonly checkedIn: boolean;
 }
 
+/**
+ * Of files a task put in the main folder that are no longer pending there, the ones checked in with
+ * the task's content on the branch after the task folder's changeset (cm history's MD5 against the
+ * task's file): later changesets may have changed them since. Any doubt leaves a file out.
+ */
+async function checkedInSince(cm: CmRunner, root: string, dir: string, files: readonly string[]): Promise<Set<string>> {
+  const [main, task] = (await Promise.all([headOf(cm, root), headOf(cm, dir)]).catch(() => undefined)) ?? [];
+  const [from, to, on] = [task?.changeset, main?.changeset, main?.branch];
+  if (from === undefined || to === undefined || !on || on !== task?.branch || to <= from) return new Set();
+  const found = await mapLimit(files, 3, async (rel) => {
+    const md5 = createHash('md5').update(readFileSync(path.join(dir, ...rel.split('/')))).digest('base64');
+    const out = await cm(root, ['history', path.join(root, ...rel.split('/')), '--format={changesetid}|{branch}|{hash}']).catch(() => '');
+    return out.split(/\r?\n/).some((line) => {
+      const [cs, branch, hash] = line.trim().split('|');
+      return Number(cs) > from && Number(cs) <= to && branch === on && hash === md5;
+    });
+  });
+  return new Set(files.filter((_, i) => found[i]));
+}
+
 export async function pendingState(cm: CmRunner, o: { readonly root: string; readonly dir: string; readonly laid: Laid; readonly came?: Laid | undefined; /** The main folder's pending files, read once for a round of tasks (mainChanged). */ readonly main?: Promise<PendingFile[]> | undefined; /** The task folder's pending files, when the caller has them. */ readonly own?: Promise<PendingFile[]> | undefined }): Promise<PendingState> {
   const [work, mainFiles] = await Promise.all([(o.own ?? changedFiles(cm, o.dir)).then((files) => workOf(o.dir, files).filter((w) => o.came?.[w.path] !== now(o.dir, w))), o.main ?? changedFiles(cm, o.root)]);
   const mine = new Set(mainFiles.map((f) => f.path));
   const laid = Object.entries(o.laid);
-  const waiting = work.filter((w) => {
+  const waits = work.filter((w) => {
     const want = now(o.dir, w);
-    // Put there before and no longer pending there (undone in the main folder): it waits again, never shown as in the main folder.
     return sig(o.root, w.path) !== want && (o.laid[w.path] !== want || !mine.has(w.path));
-  }).length;
+  });
+  // Put there before and no longer pending there: undone in the main folder, it waits again; checked in and changed by a later changeset, it doesn't.
+  const dropped = waits.filter((w) => !w.gone && o.laid[w.path] === now(o.dir, w) && !mine.has(w.path));
+  const later = dropped.length ? await checkedInSince(cm, o.root, o.dir, dropped.map((w) => w.path)) : new Set<string>();
+  const waiting = waits.filter((w) => !later.has(w.path)).length;
   const inMain = laid.filter(([rel]) => mine.has(rel)).length;
   const checkedIn = work.length > 0 && waiting === 0 && work.every((w) => w.path in o.laid) && laid.every(([rel, was]) => !mine.has(rel) && sig(o.root, rel) === was);
   return { changed: work.length, waiting, inMain, checkedIn };
