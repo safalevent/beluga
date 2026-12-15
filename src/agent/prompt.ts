@@ -6,6 +6,7 @@ import { chatLinkOf, formatChatRef, parseChatRef } from '../shared/chat-ref.js';
 import { shellName } from '../shared/shells.js';
 import { THIS_COMPUTER } from '../shared/assistant.js';
 import { CM_TEXT_DIFF } from './policy.js';
+import { SHELL_LIMIT_MS } from './runtime/types.js';
 
 /** A Plastic task: `cm diff` on a file opens a window, so the agent is told the text ways (B2-106). */
 const CM_DIFF_LINE = `\`cm diff\` on a file or a revision opens a window nobody can close, so Beluga refuses it. To see a difference as text: ${CM_TEXT_DIFF}.`;
@@ -134,8 +135,13 @@ export function buildScratchAppend(dir: string): string {
  * Codex's, OpenCode's, Copilot's and Antigravity's commands can't be, so they're told to detach it themselves (nohup, output to a file, `&`).
  */
 export function buildKeepAppend(agent: AgentRef = CLAUDE_AGENT): string {
-  const how =
-    agent.runtime === 'codex' || agent.runtime === 'opencode' || agent.runtime === 'copilot' || agent.runtime === 'antigravity'
+  const other = agent.runtime === 'codex' || agent.runtime === 'opencode' || agent.runtime === 'copilot' || agent.runtime === 'antigravity';
+  const minutes = SHELL_LIMIT_MS / 60_000;
+  // B2-161: what happens to a command left running when the turn ends, so the agent never promises a result that won't come.
+  const waiting = other
+    ? 'A command you leave running in the background is stopped when your turn ends and its result never reaches you: never end your turn to wait for one; run long checks in the foreground with a long enough timeout.'
+    : `A command you run with run_in_background (or one moved to the background when it times out) goes on after your turn and its result wakes you in this chat, for up to ${minutes} minutes after your last turn. After that Beluga stops it and says so in the chat: run anything longer in the foreground.`;
+  const how = other
       ? [
           'BELUGA_KEEP=1 in front, detached with its output in a file, e.g.',
           '`BELUGA_KEEP=1 nohup npm run dev > .beluga/dev.log 2>&1 &` (so your command returns at once),',
@@ -147,10 +153,11 @@ export function buildKeepAppend(agent: AgentRef = CLAUDE_AGENT): string {
         ];
   return [
     '',
-    'Processes you start here (dev servers, watchers, test runs) are stopped when your turn ends. When the user',
+    `Processes you start here (dev servers, watchers, test runs) are stopped when your turn ends${other ? '' : ' (a background command: see the last line)'}. When the user`,
     'asks you to run or start a server, an app or a watcher (or to keep one up), keep it: start it with',
     ...how,
     'started to check something yourself, and never a test run (vitest, playwright, an e2e run): always stopped.',
+    waiting,
   ].join('\n');
 }
 

@@ -63,6 +63,11 @@ export interface AgentRunInput {
    */
   readonly onHarness?: (facts: HarnessFacts) => void;
   /**
+   * The run closed at its time limit with background commands of the main conversation still
+   * running (B2-161): what each was for. Closing the run stops them, so their result never comes.
+   */
+  readonly onShellsStopped?: (jobs: readonly string[]) => void;
+  /**
    * A tool call starts running (its id, epoch ms): after it waited behind the calls before it, and
    * before any approval. Its step starts when the model asked for it. Usage statistics only.
    */

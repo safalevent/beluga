@@ -95,6 +95,7 @@ import { buildWritingStyleAppend } from '../shared/writing-style.js';
 import { experimentOn } from '../shared/experiments.js';
 import { BELUGA_ASKER, oldTaskRunNotice } from '../shared/task-run-notice.js';
 import { worktreeAddTargets } from '../agent/worktree-add.js';
+import { SHELL_LIMIT_MS } from '../agent/runtime/types.js';
 
 /** How an external agent's message goes in, and what happened to it. */
 export type ExternalSendMode = 'auto' | 'queue' | 'steer' | 'restart';
@@ -417,6 +418,8 @@ export class AgentHost {
   private readonly lanes = new Map<string, Lane>();
   /** Worktrees whose Claude ran something that may have started test processes since they were last stopped. */
   private readonly testRuns = new Set<string>();
+  /** A chat whose last run's time limit stopped background commands (B2-161): its agent hears so in its next turn. */
+  private readonly shellsStoppedNote = new Map<string, string>();
   /** Runs holding one of the slots for working at once (prefs.parallelRuns; see pump). */
   private running = 0;
   /** klaud is quitting (see abort): nothing waiting starts. */
@@ -1781,6 +1784,8 @@ export class AgentHost {
     let lastTool: StepRecord | undefined;
     // The last run here was cut off mid tool call (or Beluga restarted under it): the agent hears why first.
     const cutBefore = this.cutBefore(lane, body);
+    /** Background commands its time limit stopped (B2-161): said in the chat when it ends, and to the agent next turn. */
+    let shellsStopped: readonly string[] = [];
     this.currentChannel = body.channel;
     if (place) this.runFolders.set(body.requestId, place.cwd);
     this.emitAgent(body.requestId, from, 'started', '', body.channel);
@@ -1916,6 +1921,7 @@ export class AgentHost {
           this.compactor.observe(body.channel, kind, text);
           this.emitAgent(body.requestId, from, kind, text, body.channel);
         },
+        onShellsStopped: (jobs) => void (shellsStopped = jobs),
         onStep: (record) => {
           if (worktree && record.tool === 'Bash' && mayLeaveProcesses(record.input?.command, record.input?.run_in_background)) {
             this.testRuns.add(worktree);
@@ -2027,6 +2033,12 @@ export class AgentHost {
       // Words in the message ("keep going") never spare anything: Claude marks what you asked to keep.
       if (worktree && !lane.current && (this.testRuns.delete(worktree) || e2eLockedIn(worktree))) void this.deps.stopTests?.(worktree).catch(() => undefined);
       if (kept.size) this.store.dispatch({ type: 'system', channel: body.channel, level: 'info', text: `Left running on purpose: ${[...kept].join('; ')}. Archiving the worktree stops it.` });
+      if (shellsStopped.length) {
+        const said = stoppedShellsText(shellsStopped);
+        // Not an info line: those stay on the Mac, and this one is news on the phone too.
+        this.store.dispatch({ type: 'system', channel: body.channel, level: 'warn', text: said });
+        this.shellsStoppedNote.set(body.channel, said);
+      }
       if (!lane.current) this.wakeIdle(body.channel);
       void this.deps.refreshUsage();
       // Only this folder's git status: a run ending elsewhere changed nothing in the others.
@@ -2427,7 +2439,10 @@ export class AgentHost {
     // Only from your own words: a friend's message naming a paste path of yours grants nothing.
     if (pastes && from === this.selfId) for (const p of pastesNamedIn(mentioned)) pastes.add(p);
     // The first run after a quiet switch (BLG-592) takes the recent conversation along; the chat and the queue keep only the message.
-    const whole = this.deps.workspaces?.withCarry?.(body.channel, prompt, body.requestId) ?? prompt;
+    const carried = this.deps.workspaces?.withCarry?.(body.channel, prompt, body.requestId) ?? prompt;
+    const stopped = this.shellsStoppedNote.get(body.channel);
+    this.shellsStoppedNote.delete(body.channel);
+    const whole = stopped ? `[Beluga: an automatic notice. ${stopped}]\n\n${carried}` : carried;
     return this.links.finished(body, whole);
   }
 
@@ -2456,6 +2471,13 @@ export class AgentHost {
       // A task-run notice saved as your message before BLG-1258 is Beluga's line, not yours.
       .map((l) => (l.type === 'chat' ? `${oldTaskRunNotice(l, this.selfId) ? 'Beluga' : l.name}: ${l.text}`.slice(0, 1000) : ''));
   }
+}
+
+/** The chat's line when a run's time limit stopped background commands still running (B2-161). */
+export function stoppedShellsText(jobs: readonly string[]): string {
+  const what = jobs.map((j) => `"${j.replace(/\s+/g, ' ').slice(0, 80)}"`).join(', ');
+  const one = jobs.length === 1;
+  return `Beluga stopped ${one ? 'a background command' : `${jobs.length} background commands`} still running ${SHELL_LIMIT_MS / 60_000} minutes after the agent's last turn: ${what}. ${one ? 'Its result' : 'Their results'} will not come. Ask the agent to run ${one ? 'it' : 'them'} again in the foreground.`;
 }
 
 /** A run's 'usage' event → the tokens it spent (input and output; cache reads are not new work). */
