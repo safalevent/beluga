@@ -6,6 +6,7 @@ import { autoContinueFor, limitResumeAt } from '../../shared/auto-continue.js';
 import { limitStops } from '../auto-continue.js';
 import { LOCAL_RUNTIME } from '../../shared/local-endpoints.js';
 import { decodeFailure } from '../../shared/run-failure.js';
+import { foldedIn } from '../../shared/claude-notices.js';
 import type { Effort } from '../../shared/settings-schema.js';
 import { type RunsFor, subscribedModels } from '../../shared/subscriptions.js';
 import { type ThreadRecord, type ThreadState } from '../../shared/threads.js';
@@ -511,17 +512,20 @@ export class ThreadService {
     if (action.owner !== this.deps.selfId() || !action.channel?.startsWith(WS)) return;
     const end = threadEndOf(action.event, action.text);
     if (!end) return;
-    this.sent.delete(action.requestId);
     const id = action.channel.slice(WS.length);
     const thread = this.deps.find(id)?.thread;
+    // Messages read mid-turn end with this turn: their owed entries settle now, with its answer.
+    const log = this.deps.store.getState().log;
+    const ending = new Set([action.requestId, ...(thread?.owed ?? []).filter((r) => log.some((l) => l.type === 'agent' && l.requestId === r && l.channel === action.channel && foldedIn(l.status, l.text)))]);
+    for (const r of ending) this.sent.delete(r);
     if (!thread) return;
     // A thread waiting on the limit still owes its parent a result, whatever turn ends there next.
-    const owedTurn = thread.owed.includes(action.requestId) || thread.limit !== undefined;
+    const owedTurn = thread.owed.some((r) => ending.has(r)) || thread.limit !== undefined;
     const by = thread.stopped?.by;
     const { limit: _limit, ...open } = thread;
     const resumeAt = owedTurn && !by ? this.limitResume(action.channel, action.text, action.ts) : undefined;
     if (resumeAt !== undefined) {
-      this.deps.setThread(id, { ...open, owed: thread.owed.filter((r) => r !== action.requestId), limit: { at: resumeAt, summary: end.summary } });
+      this.deps.setThread(id, { ...open, owed: thread.owed.filter((r) => !ending.has(r)), limit: { at: resumeAt, summary: end.summary } });
       return;
     }
     // Owed: the parent gets it, unless its side stopped it, or a person's Stop on the tree did (written before the final event, also when the turn just ended by itself). A person's turn: nothing new is owed, and a result on its way stays on its way.
@@ -530,7 +534,7 @@ export class ThreadService {
     const { stopped: _stopped, ...rest } = open;
     const next: ThreadRecord = {
       ...(end.state === 'stopped' ? open : rest),
-      owed: thread.owed.filter((r) => r !== action.requestId),
+      owed: thread.owed.filter((r) => !ending.has(r)),
       outcome: { state: end.state, summary: end.summary, at: action.ts, delivered },
       ...(end.state === 'stopped' && !by ? { stopped: { by: 'person' as const, at: action.ts } } : {}),
     };

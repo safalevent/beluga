@@ -2,6 +2,7 @@ import { decodeFailure, failureText } from '../../shared/run-failure.js';
 import { THREAD_LIMITS_WHERE, THREAD_LIMIT_ROWS, type ThreadEnd, type ThreadLimits, type ThreadRecord, type ThreadState } from '../../shared/threads.js';
 import { THIS_COMPUTER } from '../../shared/assistant.js';
 import { questionAt } from '../../shared/question-group.js';
+import { foldedIn } from '../../shared/claude-notices.js';
 import { type DomainState, type LogItem, busyChannels } from '../store.js';
 
 /** The rules of one thread tree: pure, no I/O (core/threads/service.ts acts on them). */
@@ -145,8 +146,9 @@ export function capSummary(summary: string): { readonly text: string; readonly c
   return { text: summary.slice(0, end), cut: true };
 }
 
-/** How a turn ended, from its final event (undefined: it has not ended). */
+/** How a turn ended, from its final event (undefined: it has not ended; a message read mid-turn ends with the turn it was read in). */
 export function threadEndOf(event: string, text: string): { readonly state: ThreadEnd; readonly summary: string } | undefined {
+  if (foldedIn(event, text)) return undefined;
   if (event === 'done') return { state: 'done', summary: text };
   if (event !== 'error' && event !== 'denied') return undefined;
   const stopped = decodeFailure(text)?.kind === 'stopped' || /^(Stopped( by|:)|Taken out of the queue|Interrupted)/.test(text);

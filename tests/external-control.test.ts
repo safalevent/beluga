@@ -27,6 +27,7 @@ import { ExternalService } from '../src/external/service.js';
 import type { Session } from '../src/core/session.js';
 import type { BodyOf } from '../src/protocol.js';
 import { waitFor } from './helpers.js';
+import { STEERED_IN } from '../src/shared/claude-notices.js';
 
 const ME = 'me';
 const EXT = 'ext:abc123abc123';
@@ -637,6 +638,18 @@ describe('approvals stay a person\'s', () => {
     store.dispatch({ type: 'agent_event', owner: ME, requestId: 'r1', requester: EXT, event: 'error', text: 'Interrupted by GrokBot', ts: 2, channel: 'ws:c' });
     expect(port.run('c')).toMatchObject({ status: 'interrupted', hasPendingQuestion: false });
     expect(port.run('c').pendingApproval).toBeUndefined();
+  });
+
+  it('B2-158: a wait on a message read mid-turn runs until that turn ends, and gives its answer', () => {
+    const store = new Store(initialState('room', 'ask'));
+    const event = (requestId: string, event: 'started' | 'done', text = '') => store.dispatch({ type: 'agent_event', owner: ME, requestId, requester: EXT, event, text, ts: 1, channel: 'ws:c' });
+    event('r1', 'started');
+    event('r2', 'done', STEERED_IN);
+    const port = sessionControl({ store } as unknown as Session);
+    expect(port.run('c', 'r2')).toEqual({ runId: 'r2', status: 'running', hasPendingQuestion: false });
+    expect(port.run('c')).toMatchObject({ runId: 'r2', status: 'running' });
+    event('r1', 'done', 'Both done.');
+    expect(port.run('c', 'r2')).toEqual({ runId: 'r2', status: 'completed', hasPendingQuestion: false, text: 'Both done.' });
   });
 
   it('a chat whose turn ended is still running while a thread under it works, and a wait on that turn says the chat is busy', () => {

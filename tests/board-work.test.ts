@@ -10,6 +10,7 @@ import { createBoardToolDefs, BOARD_TOOL_NAMES } from '../src/agent/board-tools.
 import { decideTool } from '../src/agent/policy.js';
 import type { AskedFrom } from '../src/shared/chat-work.js';
 import type { TaskRunMark } from '../src/shared/task-run-notice.js';
+import { STEERED_IN } from '../src/shared/claude-notices.js';
 
 /** The board at work: worktrees open tasks, pull requests move them, Claude keeps them true. */
 
@@ -620,6 +621,8 @@ describe('a chat that starts tasks hears when each one ends or asks', () => {
     const again = new BoardWork({ store, board, controller, selfId: () => 'p-me', selfName: () => 'Kay', askClaude: (prompt) => void asked.push(prompt), notifyStarter: (prompt, channel, mark) => void told.push([prompt, channel, mark]) });
 
     const event = (channel: string, ev: 'done' | 'error', text: string, owner = 'p-me'): void => store.dispatch({ type: 'agent_event', owner, requestId: `r-${channel}-${ev}`, requester: owner, event: ev, text, ts: 1, channel });
+    // B2-158: a message read mid-turn is no end of the run; the turn's own end tells, once, with its answer.
+    event(`ws:${wa}`, 'done', STEERED_IN);
     event(`ws:${wa}`, 'done', 'Alpha is built and tested.');
     store.dispatch({ type: 'question_add', question: { qid: 'q1', requestId: 'q1', owner: 'p-me', channel: `ws:${wb}`, question: { kind: 'question', questions: [{ question: 'Which colour?', header: 'Colour', options: [], multiSelect: false }] }, picked: {} } });
     event(`ws:${wb}`, 'error', 'Stopped by you');

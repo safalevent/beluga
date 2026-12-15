@@ -18,6 +18,7 @@ import { WorkspaceManager } from '../src/workspaces/manager.js';
 import { WorkspaceStore } from '../src/workspaces/store.js';
 import type { Project, Workspace } from '../src/workspaces/types.js';
 import { waitFor } from './helpers.js';
+import { STEERED_IN } from '../src/shared/claude-notices.js';
 
 const ME = 'me';
 const PROJECT = { id: 'p1', name: 'app', root: '/code/app', base: 'main' };
@@ -499,6 +500,20 @@ describe('thread_message', () => {
     const child = idOf(await t.tools().start({ task: 'one', agent: { runtime: 'codex' } }));
     t.tools().message({ id: child, text: 'Stop that', mode: 'steer' });
     expect(t.asks[1]!.urgent).toBe(true);
+  });
+
+  it('B2-158: a message read mid-turn ends with that turn, with its answer, and nothing stays owed', async () => {
+    const t = setup();
+    const child = idOf(await t.tools().start({ task: 'one' }));
+    const [turn, chan] = [t.asks[0]!.id, `ws:${child}`];
+    t.event(chan, turn, 'started');
+    t.tools().message({ id: child, text: 'Stop that', mode: 'steer' });
+    t.finish(chan, t.asks[1]!.id, 'done', STEERED_IN);
+    expect(t.chats.get(child)!.thread!.outcome).toBeUndefined();
+    expect(t.chats.get(child)!.thread!.owed).toEqual([turn, t.asks[1]!.id]);
+    t.finish(chan, turn, 'done', 'Both done.');
+    expect(t.chats.get(child)!.thread!.outcome).toMatchObject({ state: 'done', summary: 'Both done.' });
+    expect(t.chats.get(child)!.thread!.owed).toEqual([]);
   });
 
   it('refuses a steer on a runtime that cannot steer, and says so', async () => {

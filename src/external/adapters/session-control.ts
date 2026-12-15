@@ -9,6 +9,7 @@ import { ToolRefusal } from '../domain/decide.js';
 import { STANDALONE_CHATS } from '../domain/grant.js';
 import { needAllowedRuntime } from './runs.js';
 import { chatBusy } from './session-reads.js';
+import { foldedIn } from '../../shared/claude-notices.js';
 import { runtimeStatuses } from '../../agent/runtime/registry.js';
 import { subscribedModels } from '../../shared/subscriptions.js';
 import type { AgentId, AgentPick, ChatControl, QuestionRef, RunReceipt, RunSnapshot } from '../ports/chat-control.js';
@@ -171,7 +172,9 @@ export function sessionControl(session: Session, opts: { readonly runCap?: (agen
 function snapshot(session: Session, channel: string, runId?: string, landing = false): RunSnapshot {
   const state = session.store.getState();
   const runs = state.log.filter((l): l is Extract<LogItem, { type: 'agent' }> => l.type === 'agent' && l.channel === channel);
-  const run = runId ? runs.find((r) => r.requestId === runId) : runs.at(-1);
+  const asked = runId ? runs.find((r) => r.requestId === runId) : runs.at(-1);
+  // A message read mid-turn (B2-158) is part of the turn that read it: that turn's state and answer are its own.
+  const run = asked && foldedIn(asked.status, asked.text) ? (runs.slice(0, runs.indexOf(asked)).reverse().find((r) => !foldedIn(r.status, r.text)) ?? asked) : asked;
   const own = run ? statusOf(run) : 'idle';
   // Work goes on for the chat after this run ended (a thread under it, a later turn, its files still going to the main folder).
   const stillBusy = own !== 'queued' && own !== 'running' && (landing || chatBusy(state, channel));
@@ -180,7 +183,7 @@ function snapshot(session: Session, channel: string, runId?: string, landing = f
   const final = status !== 'queued' && status !== 'running';
   const approval = final ? undefined : state.approvals.find((a) => a.channel === channel);
   return {
-    ...(run ? { runId: run.requestId } : {}),
+    ...(asked ? { runId: asked.requestId } : {}),
     status,
     ...(stillBusy ? { chatBusy: true } : {}),
     ...(run && final ? { text: run.text } : {}),
