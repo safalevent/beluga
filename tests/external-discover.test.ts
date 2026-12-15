@@ -42,7 +42,7 @@ const REAL_QUERIES: ReadonlyArray<readonly string[]> = [
 ];
 
 describe('what a client lists', () => {
-  it('over a real MCP client on the real tools: 14, the chat tools and find and call', async () => {
+  it('over a real MCP client on the real tools: 15, the chat tools and find and call', async () => {
     const home = mkdtempSync(path.join(os.tmpdir(), 'external-list-'));
     const before = { ...process.env };
     process.env.BELUGA_HOME = home;
@@ -57,7 +57,7 @@ describe('what a client lists', () => {
       await client.connect(new StreamableHTTPClientTransport(new URL(service.status().url!), { requestInit: { headers: { authorization: `Bearer ${token}` } } }));
       const { tools } = await client.listTools();
       expect(tools.map((t) => t.name).sort()).toEqual([...CHAT_TOOLS, 'beluga_find', 'beluga_call'].sort());
-      expect(tools).toHaveLength(14);
+      expect(tools).toHaveLength(15);
       expect(client.getInstructions()).toContain('beluga_find');
       // Through find and call, a tool that is not listed is there.
       const found = JSON.parse(((await client.callTool({ name: 'beluga_find', arguments: { query: 'git log' } })) as { content: Array<{ text: string }> }).content[0]!.text) as { tools: Array<{ name: string; inputSchema: { properties: object } }> };

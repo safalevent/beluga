@@ -227,6 +227,13 @@ A task is done when its agent has stopped working, not when a chat looks quiet. 
 
 With no `runId`, `beluga_chat_wait` answers for the chat, so it stays `running` while a thread under the chat works.
 
+**Wait for any change.** `beluga_watch` replaces polling `beluga_chat_list`, `beluga_needs_list` and `task_list` on a timer. It returns on the first task or chat change in the projects your grant reaches, or after `timeoutMs` (default 30000, at most 120000). Pass back the `cursor` from each answer, so a change between two calls is in the next answer. An event has only keys, ids and states:
+
+- A task: `key`, `project`, `status`, `updatedAt`. `status: gone` says it left (deleted, made private, or moved out of your reach).
+- A chat: `chat`, `project`, `state` and `lastAt`. `state` is `working`, `waiting` (a card or a question waits on a person), `idle`, `archived` or `gone`. It comes from the whole chat, so `idle` means nothing works there, also when a message that joined a running turn says its own run finished.
+
+`reset: true` says Beluga did not know your cursor (it keeps the last 500). Read the lists again, then go on with the new cursor. `beluga_capabilities` lists the feature `watch`.
+
 **A merge is refused while the agent works.** `merge_worktree` returns `{ "merged": false, "reason": "busy" }`, and `plastic_land` returns `{ "landed": false, "reason": "busy" }`. Beluga checks this when the merge runs, also after a card waited, so there is no gap between your check and the merge. `busy` is not an error: nothing is merged, no card is shown, and it does not count toward a suspension. Treat it as "still running", wait, and call again.
 
 **Open blockers never stop a merge you ask for.** When the worktree's task still waits on open tasks, the result of `merge_worktree` also has `openBlockers` (their keys) and `blockersNote`. The merge itself is as it would be without them.
