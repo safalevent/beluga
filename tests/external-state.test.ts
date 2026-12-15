@@ -234,6 +234,32 @@ describe('the board, sentinel, dashboard and plan tools for an external agent', 
       expect(await call(c, 'task_get', { key: issue.key })).toMatchObject({ landHeld: `it waits on ${theirs.key} (Todo)` });
     });
 
+    it('task_get gives the start state and the worktree chat as fields, only while they apply (B2-159)', async () => {
+      const issue = board.create({ projectId: 'api', title: 'Start me', status: 'todo' }, me());
+      const c = await connect();
+      const get = () => call(c, 'task_get', { key: issue.key });
+      const bare = await get();
+      expect(bare.start).toBeUndefined();
+      expect(bare.chat).toBeUndefined();
+      board.startPreparing(issue.key);
+      expect(await get()).toMatchObject({ start: { state: 'preparing' } });
+      expect((await get()).chat).toBeUndefined();
+      board.startSettled(issue.key, 'no disk left');
+      expect((await get()).start).toEqual({ state: 'failed', reason: 'error', why: { untrusted: true, text: 'no disk left', truncated: false } });
+      board.startPreparing(issue.key);
+      board.linkWorktree(issue.key, 'w1', { name: 'w1' }, me());
+      board.startSettled(issue.key);
+      const started = await get();
+      expect(started.start).toBeUndefined();
+      expect(started.chat).toBe('w1');
+      // Whenever its worktree is there and not archived, also while a later start fails; never once archived.
+      board.startPreparing(issue.key);
+      board.startSettled(issue.key, 'again');
+      expect(await get()).toMatchObject({ start: { state: 'failed', reason: 'error' }, chat: 'w1' });
+      store.dispatch({ type: 'projects', projects: store.getState().projects.map((p) => ({ ...p, workspaces: p.workspaces.map((w) => ({ ...w, archived: true })) })) });
+      expect((await get()).chat).toBeUndefined();
+    });
+
     it('at trusted a write asks and a read does not', async () => {
       const issue = board.create({ projectId: 'api', title: 'Fix it', status: 'todo' }, me());
       const c = await connect('trusted');

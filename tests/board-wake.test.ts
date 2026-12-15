@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { Board } from '../src/core/board/board.js';
+import { briefPrompt } from '../src/core/board/prompt.js';
 import { BoardWork, wakePrompt } from '../src/core/board/work.js';
 import { Store, initialState } from '../src/core/store.js';
 import type { Project, Workspace } from '../src/workspaces/types.js';
@@ -82,8 +83,66 @@ describe('waking a blocked task’s agent when its blockers are Done (B2-154)', 
   });
 
   it('says how to bring the work in the way the folder takes main', () => {
-    expect(wakePrompt('B2-1', 'B2-2', {}, 'origin/main')).toContain('rebase onto origin/main or merge it');
-    expect(wakePrompt('B2-1', 'B2-2', { base: 'develop' })).toContain('from develop');
-    expect(wakePrompt('B2-1', 'B2-2', { plasticTask: {} as never })).toContain('Plastic update (cm update)');
+    const two = { done: ['B2-2'], other: [] };
+    expect(wakePrompt('B2-1', two, {}, 'origin/main')).toContain('rebase onto origin/main or merge it');
+    expect(wakePrompt('B2-1', two, { base: 'develop' })).toContain('from develop');
+    expect(wakePrompt('B2-1', two, { plasticTask: {} as never })).toContain('Plastic update (cm update)');
+  });
+});
+
+describe('waking it when its last open blocker is Canceled, deleted or unlinked (B2-159)', () => {
+  it('the last open blocker becoming Canceled wakes it once, with nothing to bring in', async () => {
+    const { board, me, a, b, task, woke } = setup();
+    board.update(a.id, { status: 'canceled' }, me);
+    await tick();
+    expect(woke).toEqual([]);
+    board.update(b.id, { status: 'canceled' }, me);
+    await tick();
+    board.update(b.id, { title: 'Still canceled' }, me);
+    await tick();
+    expect(woke).toHaveLength(1);
+    expect(woke[0]!.prompt).toContain(`No task blocks ${task.key} any more`);
+    expect(woke[0]!.prompt).toContain('done or no longer blocking');
+    expect(woke[0]!.prompt).not.toMatch(/merged|git fetch/);
+
+    // One Done, one Canceled: bring the Done one's work in.
+    const mixed = setup();
+    mixed.done(mixed.a.id);
+    mixed.board.update(mixed.b.id, { status: 'canceled' }, mixed.me);
+    await tick();
+    expect(mixed.woke).toHaveLength(1);
+    expect(mixed.woke[0]!.prompt).toContain(`The work of ${mixed.a.key} is merged`);
+    expect(mixed.woke[0]!.prompt).toContain('git fetch');
+  });
+
+  it('deleting the last open blocker wakes it once', async () => {
+    const { board, a, b, woke, done } = setup();
+    done(a.id);
+    await tick();
+    board.remove(b.id);
+    await tick();
+    expect(woke).toHaveLength(1);
+  });
+
+  it('removing the last open blocked_by link wakes it once; removing one of two wakes nothing', async () => {
+    const { board, me, a, b, task, woke } = setup();
+    board.relate(task.id, 'blocked_by', a.id, false, me);
+    await tick();
+    expect(woke).toEqual([]);
+    board.relate(task.id, 'blocked_by', b.id, false, me);
+    await tick();
+    board.update(task.id, { title: 'Blocked no more' }, me);
+    await tick();
+    expect(woke).toHaveLength(1);
+    expect(woke[0]!.prompt).toContain(`No task blocks ${task.key} any more.`);
+  });
+});
+
+describe('a blocked task’s first prompt (B2-159)', () => {
+  it('tells its agent to work beside an open blocker; a task with none hears nothing of it', () => {
+    const { board, me, task } = setup();
+    const free = board.create({ projectId: 'api', title: 'Free' }, me);
+    expect(briefPrompt(board.state(), board.get(task.id)!)).toContain('Don’t wait for them and don’t do their work');
+    expect(briefPrompt(board.state(), free)).not.toContain('Don’t wait for them');
   });
 });

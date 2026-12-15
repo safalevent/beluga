@@ -659,14 +659,14 @@ describe('what starts for an agent runs nothing as you', () => {
       const cut = board.create({ projectId: 'api', title: 'Cut', status: 'todo' }, { kind: 'beluga' });
       board.startPreparing(failed.key);
       board.startSettled(failed.key, 'Disk full');
-      expect(board.need(failed.key).starting).toMatchObject({ state: 'failed', why: 'Disk full' });
+      expect(board.need(failed.key).starting).toMatchObject({ state: 'failed', reason: 'error', why: 'Disk full' });
       expect(describeIssue(board.state(), board.need(failed.key), 'p-me')).toMatch(/Start: failed \(Disk full\)/);
       // A failed one starts again.
       board.startPreparing(failed.key);
       board.startPreparing(cut.key);
       board.flush();
       const again = new Board({ store: new Store(initialState('room')), dir, projectName: () => 'api' });
-      expect(again.need(cut.key).starting).toMatchObject({ state: 'failed', why: expect.stringMatching(/stopped/) });
+      expect(again.need(cut.key).starting).toMatchObject({ state: 'failed', reason: 'interrupted', why: expect.stringMatching(/stopped/) });
       again.flush();
     } finally {
       rmSync(dir, { recursive: true, force: true });

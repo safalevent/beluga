@@ -167,10 +167,12 @@ Each reply is one text item that holds JSON. A refusal or a failure sets `isErro
 - `truncated` is `true` when the text was cut (at 60,000 characters).
 - A tool that has nothing to reply gives `{"done": true}` and no wrapper.
 - A tool that returns a picture puts the wrapper in the first item and the picture after it.
-- `task_get` also gives two fields beside `result` (`beluga_capabilities` lists `taskData` in `features`):
+- `task_get` also gives these fields beside `result` (`beluga_capabilities` lists `taskData` in `features`):
   - `blockedBy`: `[{ "key", "status", "open" }]`, the tasks it waits on. A blocker gives only its key and status, also in a project the agent does not reach.
   - `criteria`: `[{ "text", "state", "reason" }]`, from the brief's acceptance checklist. `state` is `done` (`- [x]`), `open` (`- [ ]`), or `deferred` / `not_done` (`- [ ] … — deferred: why`, `— not done: why`). `text` and `reason` are marked untrusted.
   - `landHeld`: only while the task's own land waits (see `land` under `start_task`). It says why in words, for example `it waits on B2-4 (In Progress)`.
+  - `start`: `{ "state": "preparing" }` while a `start_task` makes the worktree, or `{ "state": "failed", "reason", "why" }` when that start failed. `reason` is a code: `interrupted` (a Beluga restart cut the start short) or `error` (anything else). `why` is the text, marked untrusted. Not there otherwise.
+  - `chat`: the task's worktree chat id, whenever that worktree is there and not archived (also after a restart). It is the id `beluga_chat_wait` takes as `chat`.
 
 **The `beluga_*` tools do not use this wrapper.** Their reply is the object itself, with its own fields at the top. A field that holds what people or agents wrote is marked in place as `{"untrusted": true, "text", "truncated"}`, and a `notice` goes with it.
 
@@ -199,9 +201,9 @@ With `checkinPaths` it also has `checkedIn`, and with `localChanges` it has `car
 { "key": "BOB-12", "state": "preparing", "note": "..." }
 ```
 
-- While Beluga makes the worktree (with either `wait`), `task_get` says `Start: preparing`, and `list_work` lists the task under its project's `starting`. A second `start_task` for it is refused.
-- Once its agent starts, `task_get` says `Worktree: <chat id>`. Give that id as `chat` to `beluga_chat_wait`, `beluga_chat_read` and `beluga_chat_send`.
-- When the start fails, `task_get` says `Start: failed (why)`, and `list_work` lists it with `state: "failed"` and `why`. Beluga archives a worktree it made for it, so nothing half-made stays. A start that a Beluga restart cut short shows failed too. Call `start_task` again to try once more.
+- While Beluga makes the worktree (with either `wait`), `task_get` gives `start: { "state": "preparing" }`, and `list_work` lists the task under its project's `starting`. A second `start_task` for it is refused.
+- Once its agent starts, `task_get` gives `chat`: the chat id. Give it as `chat` to `beluga_chat_wait`, `beluga_chat_read` and `beluga_chat_send`.
+- When the start fails, `task_get` gives `start: { "state": "failed", "reason", "why" }`, and `list_work` lists it with `state: "failed"` and `why`. Beluga archives a worktree it made for it, so nothing half-made stays. A start that a Beluga restart cut short shows failed too. Call `start_task` again to try once more.
 
 ## When the work is done
 
@@ -316,7 +318,7 @@ Below Full, a run needs Claude or Codex. OpenCode, Copilot, Antigravity and othe
 | `then` | Where the task's work goes |
 | --- | --- |
 | `branch` | A branch of its own. You merge it, or open a pull request, when you like. |
-| `land` | Straight to main: each time its agent finishes, its work lands on the branch it began from (git: committed in your main folder, nothing pushed; Plastic: checked in and merged on the server). This merges with no `merge_worktree` call, so it asks you with a card at every level, Full too, with an Always for the project. While the task has an open blocker, or an acceptance criterion that is `open` or `not_done`, the turn's work is committed in the worktree and does not land (`landHold` in `features`). The task and its chat say why. When the last blocker is Done, Beluga wakes the agent, and the end of that turn lands it. Do not call `merge_worktree` for these tasks. |
+| `land` | Straight to main: each time its agent finishes, its work lands on the branch it began from (git: committed in your main folder, nothing pushed; Plastic: checked in and merged on the server). This merges with no `merge_worktree` call, so it asks you with a card at every level, Full too, with an Always for the project. While the task has an open blocker, or an acceptance criterion that is `open` or `not_done`, the turn's work is committed in the worktree and does not land (`landHold` in `features`). The task and its chat say why. When the last open blocker is Done, Canceled, deleted or unlinked, Beluga wakes the agent, and the end of that turn lands it. Do not call `merge_worktree` for these tasks. |
 | `pending` | Plastic projects only: its work goes in your main folder as pending changes, and nothing is checked in until you check in. Its folder starts with what is pending in your main folder, and those files stay yours. Refused in a git project, and together with `localChanges` (it has them already). |
 
 The agent stays a separate name. Its grant goes with each run, so you see the label "Sent by", the strip with Stop, the activity list and the first-use notice. A friend sees the label on each request, also on `ask_agent` and `run_on_peer`, as "kay (via GrokBot)", and the friend's own rules apply. **Stop** and **Revoke** end its runs and its queued messages, and your own runs and other agents' runs go on. Each step reads the level again, so a lower level counts at the next step. No friend limit applies: no turn limit, no time limit and no limit on cards.

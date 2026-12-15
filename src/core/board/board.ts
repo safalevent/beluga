@@ -905,7 +905,7 @@ export class Board {
     const issue = this.need(ref);
     if (why === undefined) return issue.starting ? this.change(issue, { starting: undefined }, [], false) : issue;
     const text = oneLine(why, 500);
-    return this.change(issue, { starting: { state: 'failed', at: this.now(), why: text } }, [this.entry({ kind: 'beluga' }, 'worktree', `couldn’t start: ${text}`)]);
+    return this.change(issue, { starting: { state: 'failed', at: this.now(), why: text, reason: 'error' } }, [this.entry({ kind: 'beluga' }, 'worktree', `couldn’t start: ${text}`)]);
   }
 
   /** The worktree's branch was renamed (a Plastic task's, with the task): its tasks follow, so a plan merges it by its new name. */
@@ -1615,7 +1615,7 @@ export class Board {
       // A draft cut short by a restart: the first line stays the title.
       const { drafting: _, ...loaded } = r.data as unknown as Issue;
       // A start cut short by a restart (B2-155): it failed, said on the task, not preparing forever.
-      const issue = loaded.starting?.state === 'preparing' ? { ...loaded, starting: { state: 'failed' as const, at: loaded.starting.at, why: STOPPED_STARTING } } : loaded;
+      const issue = loaded.starting?.state === 'preparing' ? { ...loaded, starting: { state: 'failed' as const, at: loaded.starting.at, why: STOPPED_STARTING, reason: 'interrupted' as const } } : loaded;
       return [(issue.assignee ? { ...issue, assignee: personOf(issue.assignee as AnyAssignee) } : issue) as Issue];
     });
     // Tasks that don't read any more are kept beside it, not lost.

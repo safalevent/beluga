@@ -47,6 +47,9 @@ export const MAX_STAGE_NAME = 32;
 /** An added stage's id (a built-in stage's is its status). */
 export const STAGE_ID = /^st_[A-Za-z0-9_-]{1,30}$/;
 
+/** Why a start failed, as a code (B2-159): the start code tells only these apart. */
+export type StartFailure = 'interrupted' | 'error';
+
 /** Statuses Beluga moves tasks into by itself (starting, review, merging, canceling): a pipeline keeps a stage for each. */
 export const NEEDED_STATUSES: readonly IssueStatus[] = ['todo', 'in_progress', 'in_review', 'done', 'canceled'];
 
@@ -306,7 +309,7 @@ export interface Issue {
    * An external start in flight (B2-155): preparing while its worktree is made, until its agent
    * starts; failed (and why) when that went wrong. Gone once its agent started.
    */
-  readonly starting?: { readonly state: 'preparing' | 'failed'; readonly at: number; readonly why?: string };
+  readonly starting?: { readonly state: 'preparing' | 'failed'; readonly at: number; readonly why?: string; /** A failed one: a Beluga restart cut it short, or an error (its text in why). */ readonly reason?: StartFailure };
   /** It was kept out of review: an acceptance criterion is neither ticked nor explained (see criteria.ts). */
   readonly needsChecks?: boolean;
   /**

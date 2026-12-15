@@ -101,8 +101,8 @@ export class BoardWork {
   private readonly drafts = new Map<string, Promise<{ readonly epic: boolean; readonly made: readonly Issue[] }>>();
   /** Worktree channels whose starting chat already heard of an approval this run: one per run, as tools often ask several times. */
   private readonly approvalTold = new Set<string>();
-  /** Tasks that are Done now: a task reaching Done is seen once, not on each later change to it. */
-  private readonly done = new Set<string>();
+  /** Tasks with an open blocker now: one leaving this set (blocker Done, Canceled, deleted or unlinked) is woken (B2-159). */
+  private readonly blocked = new Set<string>();
   /** Blocked tasks already woken, with when their blockers closed: one wake per unblock (B2-154). */
   private readonly woken = new Set<string>();
   /** Tasks whose blockers closed while their chat was busy: woken when its turn ends (B2-156). */
@@ -112,7 +112,8 @@ export class BoardWork {
 
   constructor(private readonly deps: BoardWorkDeps) {
     this.board = deps.board;
-    for (const i of deps.board.list()) if (i.status === 'done') this.done.add(i.id);
+    const start = deps.board.state();
+    for (const i of start.issues) if (openBlockers(start, i).length) this.blocked.add(i.id);
     if (deps.controller) this.offs.push(deps.controller.onWorktree((e) => this.onWorktree(e)));
     // An epic's worktree works in its sub-tasks' worktrees in other repos too (BLG-561).
     if (deps.controller?.setAlsoIn) this.offs.push(deps.controller.setAlsoIn((id) => this.alsoIn(id).map((w) => w.path)));
@@ -124,15 +125,21 @@ export class BoardWork {
     if (deps.controller?.onWorktreeGoing) this.offs.push(deps.controller.onWorktreeGoing((ws) => void this.board.keepProofs(ws.path)));
     // After the action that caused it has reached everyone (never inside its dispatch).
     this.offs.push(
-      deps.store.onAction((a) =>
+      deps.store.onAction((a) => {
+        // Who is blocked is seen as it happens (a task made and freed in one tick still counts); the wake comes after.
+        const freed = a.type === 'board_issue' ? this.unblocked(a.issue.id) : [];
         queueMicrotask(() => {
           try {
+            for (const id of freed) {
+              const task = this.board.get(id);
+              if (task) this.wakeFree(task);
+            }
             this.onAction(a);
           } catch {
             // A task that went away meanwhile: nothing to follow.
           }
-        }),
-      ),
+        });
+      }),
     );
     for (const ws of this.workspaces()) this.names.set(ws.id, ws.name);
     const every = deps.sweepMs ?? SWEEP_MS;
@@ -824,14 +831,6 @@ export class BoardWork {
 
   private onAction(action: Action): void {
     switch (action.type) {
-      case 'board_issue': {
-        const { id, status } = action.issue;
-        const reached = status === 'done' && !this.done.has(id);
-        if (status === 'done') this.done.add(id);
-        else this.done.delete(id);
-        if (reached) this.wakeUnblocked(id);
-        return;
-      }
       case 'pr':
         this.board.prChanged(action.id, action.pr);
         return;
@@ -874,15 +873,19 @@ export class BoardWork {
   }
 
   /**
-   * A task reached Done (B2-154): each task it blocked whose blockers are now all closed, and whose
-   * worktree's chat is still there and idle (no turn, no card waiting), gets one turn from Beluga to
-   * bring the merged work in and carry on. Never a new worktree or agent; a plan's task is its pilot's.
+   * A task changed: it (a blocked_by link removed, or a deleted blocker dropped from it) and the tasks
+   * it blocks. Those whose last open blocker just closed, by Done, Canceled, delete or unlink (B2-159).
    */
-  private wakeUnblocked(blockerId: string): void {
-    const wake = this.deps.wake;
-    const blocker = this.board.get(blockerId);
-    if (!blocker) return;
-    for (const task of blocking(this.board.state(), blocker)) this.wakeFree(task);
+  private unblocked(id: string): string[] {
+    const board = this.board.state();
+    const issue = this.board.get(id);
+    if (!issue) return [];
+    const freed: string[] = [];
+    for (const task of [issue, ...blocking(board, issue)]) {
+      if (openBlockers(board, task).length) this.blocked.add(task.id);
+      else if (this.blocked.delete(task.id)) freed.push(task.id);
+    }
+    return freed;
   }
 
   /** On start (B2-156): each task whose land is held and whose blockers are all Done gets the turn a restart kept from it. */
@@ -893,7 +896,11 @@ export class BoardWork {
     for (const task of this.board.list()) if (task.landHeld && task.blockedBy.length) this.wakeFree(task);
   }
 
-  /** One wake for a task whose blockers are all closed, in its idle worktree chat (B2-154's rules). */
+  /**
+   * One wake for a task whose blockers are all closed (Done, Canceled, deleted or unlinked: B2-154, B2-159),
+   * in its worktree's chat while it is there and idle (no turn, no card waiting): one turn to bring any
+   * Done work in and carry on. Never a new worktree or agent; a plan's task is its pilot's.
+   */
   private wakeFree(task: Issue): void {
     const wake = this.deps.wake;
     const board = this.board.state();
@@ -909,8 +916,11 @@ export class BoardWork {
     const once = `${task.id}@${task.blockedBy.map((b) => this.board.get(b)?.closedAt ?? '').join(',')}`;
     if (this.woken.has(once)) return;
     this.woken.add(once);
-    const keys = task.blockedBy.map((b) => this.board.get(b)?.key).filter(Boolean).join(', ');
-    wake(wakePrompt(task.key, keys, ws, state.projects.find((p) => p.id === ws.projectId)?.base), channel, `${task.key}’s blockers are Done: Beluga asked its agent to bring their work in and carry on`);
+    const blockers = task.blockedBy.map((b) => this.board.get(b)).filter((b): b is Issue => Boolean(b));
+    const done = blockers.filter((b) => b.status === 'done').map((b) => b.key);
+    const other = blockers.filter((b) => b.status !== 'done').map((b) => b.key);
+    const allDone = done.length > 0 && !other.length;
+    wake(wakePrompt(task.key, { done, other }, ws, state.projects.find((p) => p.id === ws.projectId)?.base), channel, allDone ? `${task.key}’s blockers are Done: Beluga asked its agent to bring their work in and carry on` : `${task.key} is no longer blocked: Beluga asked its agent to carry on`);
   }
 
   /**
@@ -1260,15 +1270,20 @@ export interface RunBoard {
  * Beluga's words to a task's agent when its last blocker is Done (B2-154): bring in the merged work
  * the way its folder takes main (a Plastic update, or git from its base), then carry on. No brief text.
  */
-export function wakePrompt(key: string, blockers: string, ws: Pick<Workspace, 'plasticTask' | 'turn' | 'base'>, projectBase = 'main'): string {
+/** `done`: blockers that are Done (their work is merged); `other`: ones closed some other way (Canceled): nothing to bring in. */
+export function wakePrompt(key: string, blockers: { readonly done: readonly string[]; readonly other: readonly string[] }, ws: Pick<Workspace, 'plasticTask' | 'turn' | 'base'>, projectBase = 'main'): string {
   const base = (ws.turn?.base ?? ws.base ?? projectBase).replace(/^origin\//, '');
   const bring = ws.plasticTask
     ? 'Bring their changesets into this workspace with a Plastic update (cm update), as this folder’s instructions say.'
     : `Bring their work into this branch from ${base}: git fetch, then rebase onto origin/${base} or merge it, as this folder’s instructions say.`;
+  const all = [...blockers.done, ...blockers.other];
+  const merged = blockers.done.length > 0;
   return [
     '[Beluga: an automatic notice. Beluga wrote it, not your user.]',
-    `Every task blocking ${key} is Done now (${blockers}), and their work is merged.`,
-    `${bring} Resolve any conflicts keeping both sides’ intent, and ask me with a question if one needs a decision only I can make.`,
+    merged && !blockers.other.length
+      ? `Every task blocking ${key} is Done now (${all.join(', ')}), and their work is merged.`
+      : `No task blocks ${key} any more${all.length ? ` (${all.join(', ')}: done or no longer blocking)` : ''}.${merged ? ` The work of ${blockers.done.join(', ')} is merged.` : ''}`,
+    ...(merged ? [`${bring} Resolve any conflicts keeping both sides’ intent, and ask me with a question if one needs a decision only I can make.`] : []),
     `Then carry on with ${key} from where it stands.`,
   ].join('\n');
 }

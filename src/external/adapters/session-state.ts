@@ -39,7 +39,16 @@ export function sessionState(session: Session): StatePort {
         const b = issueById(state, id);
         return b && !b.private ? [{ key: b.key, status: b.status, open: isOpen(b.status) }] : [];
       });
-      return { blockedBy, ...(issue.brief.acceptance ? { acceptance: issue.brief.acceptance } : {}), ...(issue.landHeld ? { landHeld: issue.landHeld } : {}) };
+      // Its last worktree, while it is there and not archived: found again after a restart too.
+      const last = issue.worktrees.at(-1);
+      const chat = last && projects().some((p) => p.workspaces.some((w) => w.id === last && !w.archived)) ? last : undefined;
+      return {
+        blockedBy,
+        ...(issue.brief.acceptance ? { acceptance: issue.brief.acceptance } : {}),
+        ...(issue.landHeld ? { landHeld: issue.landHeld } : {}),
+        ...(issue.starting ? { start: { state: issue.starting.state, ...(issue.starting.state === 'failed' ? { reason: issue.starting.reason ?? 'error' } : {}), ...(issue.starting.why ? { why: issue.starting.why } : {}) } } : {}),
+        ...(chat ? { chat } : {}),
+      };
     },
     boardRepos: (name) => {
       const state = board().board.state();
