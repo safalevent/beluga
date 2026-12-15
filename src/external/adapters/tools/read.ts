@@ -45,7 +45,7 @@ export function readTools(reads: ChatRead, opts: { readonly alsoTools?: readonly
   return [
     {
       name: 'beluga_capabilities',
-      description: 'Say what this agent may do: its level, the projects and chats it reaches, which chats with no project it reaches (standaloneChats: those it started, or all when the grant names chats), the tools it has, and the runtimes and models on this computer, with which of them it can run (available).',
+      description: 'Say what this agent may do: its level, the projects and chats it reaches, which chats with no project it reaches (standaloneChats: those it started, or all when the grant names chats), the tools it has, and the runtimes and models on this computer, with which of them it can run (available), and what this Beluga does by itself (features; wakeOnUnblock: a task\'s idle chat gets a turn when its last blocker is Done, so no outside tool needs to send one).',
       inputSchema: {},
       resolve: () => ({ target: '', inScope: true }),
       run: async (_args, grant) => ({
@@ -59,6 +59,8 @@ export function readTools(reads: ChatRead, opts: { readonly alsoTools?: readonly
         expiresAt: grant.expiresAt,
         tools: EXTERNAL_TOOLS.filter((t) => READ_TOOLS.has(t) || opts.alsoTools?.includes(t)),
         ...(opts.moreTools ? { moreTools: `${opts.moreTools} more: use beluga_find and beluga_call.` } : {}),
+        // wakeOnUnblock (B2-154): a task's idle chat gets a turn from Beluga when its last blocker is Done.
+        features: { wakeOnUnblock: true },
         runtimes: (await reads.runtimes()).map(({ asksEachStep, confined, ...r }) => {
           const available = fitsLevel(grant.level, { asksEachStep, ...(confined !== undefined ? { confined } : {}) });
           return { ...r, models: r.models.slice(0, 8), available, ...(available ? {} : { why: unfitWhy(grant.level) }) };
