@@ -7,7 +7,7 @@ import { type ForkOf, type GhRunner, type GitHubInfo, type GitHubRepo, fetchFork
 import type { WorkspaceManager } from '../workspaces/manager.js';
 import { type PushMainOutcome, pushDefault, pushWords } from '../workspaces/push-main.js';
 import { type CmRunner, dropReviewWorkspace, plasticCheckin, plasticReviewStatus, plasticStatus, plasticUpdate, requestPlasticReview, runCm } from '../workspaces/plastic.js';
-import { followBranch, updateMainFolder } from '../workspaces/plastic-tasks.js';
+import { followBranch, headOf, updateMainFolder } from '../workspaces/plastic-tasks.js';
 import * as sync from '../workspaces/sync.js';
 import type { Project, Workspace } from '../workspaces/types.js';
 import { FETCH_EVERY_DEFAULT } from '../shared/background-fetch.js';
@@ -363,7 +363,13 @@ export class MainSync {
     this.tried.set(projectId, this.now);
     this.deps.manager.setFetchState(projectId, outcome.kind === 'fetch_failed' ? { fetchError: { reason: outcome.reason, message: outcome.message, at: this.now } } : {});
     // Plastic: where main stands now (at head after an update, unless someone checked in meanwhile).
-    if (onPlastic(project)) await this.askPlastic(project, { quiet: true });
+    if (project.plastic?.native) {
+      // B2-128: every task's numbers take cm four calls per task (a minute and more with twenty tasks); the answer waits only for the main folder's head.
+      const head = await headOf(this.cm, project.root).then(({ rep: _rep, ...h }) => h, (err: unknown) => ({ error: err instanceof Error ? err.message : String(err) }));
+      this.deps.manager.setPlastic(projectId, { ...head, checkedAt: this.now });
+      await this.deps.refresh();
+      void this.fetch(projectId, { quiet: true }).catch(() => undefined);
+    } else if (onPlastic(project)) await this.askPlastic(project, { quiet: true });
     else await this.deps.refresh();
     if (onPlastic(project) && (outcome.kind === 'updated' || outcome.kind === 'up_to_date')) this.deps.stuck?.(projectId);
     if (!quiet) this.report(outcome, extra);
