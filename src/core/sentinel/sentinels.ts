@@ -92,6 +92,7 @@ import { newSecret } from './triggers/webhook.js';
 import { SentinelMover, type SentinelMovePort } from './move-work.js';
 import { THE_COMPUTER, THIS_COMPUTER } from '../../shared/assistant.js';
 import { subscribedModels } from '../../shared/subscriptions.js';
+import { currentAsker } from '../client-context.js';
 
 /**
  * Sentinels (docs/sentinel.md): the sentinels and their runs, kept in ~/.beluga/sentinel.json and
@@ -439,11 +440,14 @@ export class Sentinels {
     const projectId = this.projectIdOf(draft.projectId ?? undefined);
     const steps = this.stepsOf(draft.steps ?? [], access);
     this.checkChats(steps);
+    // Asked over a device link: that device's sentinel (BLG-1340); the draft can't say so itself.
+    const askedBy = currentAsker();
     const item: Sentinel = {
       id: short('sn'),
       name: oneLine(draft.name, 80) || 'New sentinel',
       icon: draft.icon ?? 'eye',
       ...(projectId ? { projectId } : {}),
+      ...(askedBy ? { askedBy } : {}),
       trigger: draft.trigger ?? { kind: 'manual' },
       steps,
       access,

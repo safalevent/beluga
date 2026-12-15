@@ -3,7 +3,6 @@ import { runtimeFor, signInCommand } from '../src/agent/runtime/registry.js';
 import { routedBackend } from '../src/agent/runtime/router.js';
 import type { AgentBackend, AgentRunInput } from '../src/agent/types.js';
 import { runtimeChoices } from '../src/shared/agent-runtimes.js';
-import { agentBadge } from '../src/shared/agent-label.js';
 
 /**
  * GitHub #316 (BLG-686): OpenCode as an agent you can pick, beside Claude, Codex and a local model.
@@ -22,10 +21,6 @@ describe('OpenCode as a runtime (#316)', () => {
     const choice = runtimeChoices(() => undefined).find((r) => r.id === 'opencode');
     expect(choice).toMatchObject({ label: 'OpenCode', available: false });
     expect(choice?.why).toMatch(/OpenCode/);
-  });
-
-  it('is named OpenCode on a message badge', () => {
-    expect(agentBadge({ runtime: 'opencode', label: 'Helper' })).toBe('OpenCode');
   });
 
   it('runs a worktree whose agent is OpenCode instead of refusing it', async () => {

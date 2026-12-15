@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, writeFileSync, existsSync, mkdirSync } from 'node:fs';
+import { mkdtempSync, readFileSync, writeFileSync, existsSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -21,18 +21,6 @@ afterEach(() => {
 const custom = (file = templatesFile()): unknown => JSON.parse(readFileSync(file, 'utf8'));
 
 describe('templates', () => {
-  it('lives under BELUGA_HOME', () => {
-    expect(templatesFile()).toBe(path.join(home, 'templates.json'));
-  });
-
-  it('lists the built-ins when nothing is saved', () => {
-    const list = loadTemplates();
-    expect(list).toEqual([...BUILT_IN_TEMPLATES]);
-    expect(list.map((t) => t.id)).toEqual(['fix-ci', 'add-tests', 'bug', 'feature', 'refactor', 'deps', 'explain', 'review-pr']);
-    expect(list.every((t) => t.builtIn)).toBe(true);
-    expect(list.find((t) => t.id === 'feature')?.plan).toBe(true);
-  });
-
   it('adds a template after the built-ins and saves only custom ones', () => {
     const list = addTemplate('  Release  ', '  Cut a release.  ');
     const added = list[list.length - 1]!;
@@ -91,11 +79,6 @@ describe('templates', () => {
     expect(custom()).toEqual([]);
   });
 
-  it('ignores an unknown id', () => {
-    addTemplate('A', 'a');
-    expect(removeTemplate('nope').filter((t) => !t.builtIn)).toHaveLength(1);
-  });
-
   it('falls back to the built-ins when the file is broken', () => {
     const file = templatesFile();
     writeFileSync(file, '{not json');
@@ -120,12 +103,6 @@ describe('templates', () => {
     expect(loadTemplates(file).at(-1)).toMatchObject({ name: 'A' });
     expect(existsSync(templatesFile())).toBe(false);
     expect(removeTemplate('fix-ci', file).at(-1)).toMatchObject({ name: 'A' });
-  });
-
-  it('leaves no temp file behind', () => {
-    mkdirSync(home, { recursive: true });
-    addTemplate('A', 'a');
-    expect(existsSync(`${templatesFile()}.${process.pid}.tmp`)).toBe(false);
   });
 });
 

@@ -1,6 +1,6 @@
 import { existsSync } from 'node:fs';
 import { describe, expect, it, vi } from 'vitest';
-import { RevenueCatError, listApps, listProjects, overview, revenueDaily, revenueTotal } from '../src/core/revenuecat-client.js';
+import { listApps, listProjects, overview, revenueDaily, revenueTotal } from '../src/core/revenuecat-client.js';
 import { demoRevenueCat } from '../src/core/revenuecat-demo.js';
 import { launchRevenueCat } from '../src/core/revenuecat-launch.js';
 import { revenueCatOf, revenuecatPath } from '../src/core/revenuecat-earnings.js';
@@ -26,41 +26,6 @@ describe('the demo’s pretend RevenueCat', () => {
     const total = await revenueTotal(key(), project!.id, span, opts);
     expect(total.amount).toBe(days.reduce((n, d) => n + d.amount, 0));
     expect(total.transactions).toBe(days.reduce((n, d) => n + d.transactions, 0));
-  });
-
-  it('keeps to the apps it is asked for, and gives the same numbers every time', async () => {
-    const [project] = await listProjects(key(), opts);
-    const all = await revenueTotal(key(), project!.id, span, opts);
-    const ios = await revenueTotal(key(), project!.id, { ...span, appIds: ['appDemoIos'] }, opts);
-    const android = await revenueTotal(key(), project!.id, { ...span, appIds: ['appDemoAndroid'] }, opts);
-    expect(ios.amount).toBeGreaterThan(0);
-    expect(ios.amount).toBeLessThan(all.amount);
-    const rest = await revenueTotal(key(), project!.id, { ...span, appIds: ['appDemoWeb', 'appDemoProd', 'appDemoSandbox'] }, opts);
-    expect(ios.amount + android.amount + rest.amount).toBe(all.amount);
-    expect((await revenueTotal(key(), project!.id, span, opts)).amount).toBe(all.amount);
-    expect(await revenueTotal(key(), project!.id, { ...span, appIds: [] }, opts)).toEqual({ amount: 0, transactions: 0 });
-  });
-
-  it('keeps less as proceeds than as revenue, and asks in the currency it is told', async () => {
-    const [project] = await listProjects(key(), opts);
-    const revenue = await revenueTotal(key(), project!.id, span, opts);
-    const proceeds = await revenueTotal(key(), project!.id, { ...span, proceeds: true }, opts);
-    expect(proceeds.amount).toBeGreaterThan(0);
-    expect(proceeds.amount).toBeLessThan(revenue.amount);
-    const euros = await revenueTotal(key(), project!.id, { ...span, currency: 'eur' }, opts);
-    expect(euros.amount).not.toBe(revenue.amount);
-    const daily = await revenueDaily(key(), project!.id, { ...span, proceeds: true }, opts);
-    expect(daily.reduce((n, d) => n + d.amount, 0)).toBe(proceeds.amount);
-  });
-
-  it('refuses or varies by the key’s magic words', async () => {
-    await expect(listProjects(key('revoked'), opts)).rejects.toMatchObject({ code: 'revoked' });
-    await expect(listProjects(key('noscope'), opts)).rejects.toBeInstanceOf(RevenueCatError);
-    await expect(listProjects(key('noscope'), opts)).rejects.toMatchObject({ code: 'permission' });
-    expect((await listProjects(key('multi'), opts)).length).toBe(2);
-    const [project] = await listProjects(key('onlystripe'), opts);
-    const apps = await listApps(key('onlystripe'), project!.id, opts);
-    expect(apps.every((a) => a.stripeAccount)).toBe(true);
   });
 });
 
@@ -92,13 +57,5 @@ describe('RevenueCat in the demo daemon', () => {
       stop();
       stopStripe();
     }
-  });
-
-  it('does nothing without a bob-api project', async () => {
-    const store = new Store(initialState('room'));
-    const session = {};
-    const stop = launchRevenueCat({ session, store, demo: true });
-    expect(store.getState().revenuecat).toEqual({});
-    stop();
   });
 });

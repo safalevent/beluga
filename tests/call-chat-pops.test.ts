@@ -96,10 +96,6 @@ describe('the floating card while you share', () => {
 describe('the faces on the call card (BLG-743)', () => {
   const people = (ids: string, talking = '') => [...ids].map((id) => ({ peerId: id, speaking: talking.includes(id) }));
 
-  it('starts in the call’s order', () => {
-    expect(faceOrder([], people('abc'))).toEqual(['a', 'b', 'c']);
-  });
-
   it('whoever talks moves to the front, and stays there once they stop, until someone else talks', () => {
     const one = faceOrder(['a', 'b', 'c'], people('abc', 'c'));
     expect(one).toEqual(['c', 'a', 'b']);

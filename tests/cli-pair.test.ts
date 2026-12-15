@@ -6,10 +6,9 @@ import createTestnet, { type Testnet } from 'hyperdht/testnet.js';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { type PairLink, pair } from '../src/cli/pair.js';
 import { findPhone, listPhones, removePhone } from '../src/cli/phones.js';
-import { qrLines, qrWidth } from '../src/cli/qr.js';
 import type { Io } from '../src/cli/io.js';
 import { pairDevice } from '../src/companion/client.js';
-import { deviceKeys, deviceLink, newSeed } from '../src/companion/device-crypto.js';
+import { deviceKeys, newSeed } from '../src/companion/device-crypto.js';
 import { DeviceBook } from '../src/companion/devices.js';
 import { CompanionHost } from '../src/companion/host.js';
 import type { DeviceView } from '../src/companion/protocol.js';
@@ -135,36 +134,6 @@ describe('beluga pair', () => {
     expect(store.getState().companion.pairing).toBeUndefined();
   }, 60_000);
 
-  it('Ctrl+C while waiting for a phone cancels the pairing', async () => {
-    const { host, store, link } = daemonSide();
-    await host.start();
-    const ctrlC = new AbortController();
-    const io = capture();
-    const waiting = pair(link, io, { tty: true, signal: ctrlC.signal, ask: () => new Promise(() => undefined) });
-    await waitFor(() => store.getState().companion.pairing, 10_000);
-    ctrlC.abort();
-    expect(await waiting).toBe(130);
-    expect(io.errors()).toContain('Pairing cancelled');
-    await waitFor(() => !store.getState().companion.pairing, 5_000);
-  }, 30_000);
-
-  it('Ctrl+C at Pair? tells the phone no', async () => {
-    const { host, store, link } = daemonSide();
-    await host.start();
-    let started!: { link: string };
-    const ctrlC = new AbortController();
-    const io = capture();
-    const atPrompt = pair({ ...link, start: async () => (started = await link.start()) }, io, { tty: false, signal: ctrlC.signal, ask: () => new Promise(() => undefined) });
-    await waitFor(() => started, 10_000);
-    const p = phone();
-    const paired = pairDevice(p.node, started.link, p.device, { timeoutMs: 20_000 }).catch((err: Error) => err);
-    await waitFor(() => store.getState().companion.pairing?.waiting, 15_000);
-    ctrlC.abort();
-    expect(await atPrompt).toBe(130);
-    expect(await paired).toBeInstanceOf(Error);
-    expect(store.getState().companion.devices).toEqual([]);
-  }, 60_000);
-
   it('says so when the code runs out before a phone uses it', async () => {
     const { host, link } = daemonSide();
     await host.start();
@@ -250,52 +219,9 @@ describe('a phone whose link drops while Pair? is asked (BLG-674)', () => {
   });
 });
 
-describe('the QR code in a terminal', () => {
-  const link = deviceLink('A'.repeat(43), 'https://some-long-words-here-and-there.trycloudflare.com');
-
-  it('fits an 80-column terminal, painted black on white', () => {
-    const lines = qrLines(link);
-    expect(qrWidth(lines)).toBeLessThanOrEqual(80);
-    expect(lines[0]).toMatch(/^\x1b\[30;107m/);
-    // Half blocks: about half as tall as wide.
-    expect(lines.length).toBeLessThanOrEqual(Math.ceil(qrWidth(lines) / 2) + 1);
-    expect(qrLines(link, { color: false }).join('')).not.toContain('\x1b');
-  });
-
-  it('gives way to the typed code in a narrow window', async () => {
-    const io = capture();
-    const store = new Store(initialState('room'));
-    const link2: PairLink = {
-      start: async () => {
-        store.dispatch({ type: 'companion', companion: { devices: [], pairing: { link, code: 'K7QM-4XPA-R2TD', expiresAt: Date.now() + 60_000 } } });
-        setTimeout(() => store.dispatch({ type: 'companion', companion: { devices: [] } }), 20);
-        return { link, code: 'K7QM-4XPA-R2TD', expiresAt: Date.now() + 60_000 };
-      },
-      approve: async () => undefined,
-      cancel: async () => undefined,
-      companion: () => store.getState().companion,
-      onChange: (l) => store.subscribe(l),
-    };
-    await pair(link2, io, { tty: false, columns: 30, ask: async () => 'n' });
-    expect(io.text()).toContain('too narrow');
-    expect(io.text()).not.toMatch(/[█▀▄]/);
-    expect(io.text()).toContain('K7QM-4XPA-R2TD');
-  });
-});
-
 describe('beluga phones', () => {
   const now = 1_000_000_000;
   const d = (id: string, name: string, more: Partial<DeviceView> = {}): DeviceView => ({ id, name, platform: 'android', pairedAt: now - 86_400_000, linked: false, push: false, ...more }) as DeviceView;
-
-  it('lists them, or says how to pair one', () => {
-    const none = capture();
-    listPhones([], none, now);
-    expect(none.text()).toContain('beluga pair');
-    const some = capture();
-    listPhones([d('aaaaaaaaaaaaaaaa', 'Pixel', { linked: true }), d('bbbbbbbbbbbbbbbb', 'iPad', { platform: 'ios', lastSeen: now - 3_600_000 })], some, now);
-    expect(some.text()).toContain('Pixel  Android, linked now, paired 1 day ago  (aaaaaaaaaaaaaaaa)');
-    expect(some.text()).toContain('iPad   iPhone, last seen 1 hour ago');
-  });
 
   it('finds the one meant, by name in any case or by id, and says when it can’t', async () => {
     const list = [d('aaaaaaaaaaaaaaaa', 'Pixel'), d('bbbbbbbbbbbbbbbb', 'Work'), d('cccccccccccccccc', 'Work')];

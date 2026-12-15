@@ -1,12 +1,16 @@
-import { createHash, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import { promises as fs, realpathSync } from 'node:fs';
 import path from 'node:path';
 import { watch, type FSWatcher } from 'chokidar';
-import { type BodyInput, type BodyOf, CHUNK_BYTES, MAX_TREE_ENTRIES } from '../../protocol.js';
+import { type BodyInput, type BodyOf, MAX_TREE_ENTRIES } from '../../protocol.js';
 import { isDenied } from '../shares.js';
 import { moveToTrash, scanTree } from './fs-ops.js';
+import { type HashIndex, treeDigest } from './hashes.js';
 import { type Base, type BaseEntry, MOVING, type Stat, type Step, conflictName, isSyncIgnored, planSync } from './plan.js';
 import type { SyncEvent, SyncLinkView, SyncPhase } from './sync-store.js';
+import { type Remote, type Requester, pullFile, pushFile } from './transfer.js';
+
+export { pushFile, type Requester } from './transfer.js';
 
 /** A friend's folder linked to a folder on this Mac, as it's saved. */
 export interface LinkRecord {
@@ -17,8 +21,6 @@ export interface LinkRecord {
   readonly localRoot: string;
   readonly paused?: boolean;
 }
-
-export type Requester = <T>(to: string, body: BodyInput & { reqId: string }) => Promise<T>;
 
 export interface SyncLinkDeps {
   readonly request: Requester;
@@ -37,6 +39,10 @@ export interface SyncLinkDeps {
   /** How often to look again on its own, and while their Mac is away (ms). */
   readonly recheckMs?: number;
   readonly offlineRetryMs?: number;
+  /** The content ids of the folder here (BLG-1373). */
+  readonly index: HashIndex;
+  /** Tell the owner's Mac (no answer): which version of their folder this Mac now has (BLG-1375). */
+  readonly send?: (body: BodyInput, opts: { to: string }) => void;
 }
 
 /** The other Mac isn't there: wait and try again, nothing is wrong. */
@@ -70,6 +76,13 @@ export class SyncLink {
   private running?: Promise<void>;
   private again = false;
   private stopped = false;
+  /** Their tree as last listed, and its digest: an unchanged one isn't sent again (BLG-1373). */
+  private theirs?: { readonly digest: string; readonly tree: ReadonlyMap<string, Stat>; readonly caps: ReadonlySet<string>; readonly truncated: boolean };
+  private theirsTruncated = false;
+  /** What their Mac can do, as its last tree said. */
+  private caps: ReadonlySet<string> = new Set();
+  /** Bytes sent and received, and bytes a whole-file sync would have moved, since this link started. */
+  private moved = { sent: 0, whole: 0 };
 
   constructor(
     public record: LinkRecord,
@@ -168,14 +181,14 @@ export class SyncLink {
   }
 
   private async once(): Promise<void> {
-    const { owner, share, ownerName, localRoot } = this.record;
+    const { ownerName, localRoot } = this.record;
     this.set('syncing');
     try {
       await fs.mkdir(localRoot, { recursive: true });
-      const listing = await this.deps.request<BodyOf<'fs_tree_result'>>(owner, { kind: 'fs_tree', reqId: randomUUID(), share, sync: true });
-      const remote = new Map<string, Stat>((listing.entries ?? []).filter((e) => safeRel(e.path)).map((e) => [e.path, { dir: e.dir, size: e.size, mtime: e.mtime }]));
-      const local = await scanTree(localRoot, MAX_TREE_ENTRIES);
-      this.truncated = Boolean(listing.truncated) || local.truncated;
+      const remote = await this.listTheirs();
+      const scan = await scanTree(localRoot, MAX_TREE_ENTRIES);
+      const local = { tree: this.caps.has('hash') ? await this.deps.index.withIds(scan.tree) : scan.tree, truncated: scan.truncated };
+      this.truncated = this.theirsTruncated || local.truncated;
       const steps = planSync(this.base, local.tree, remote);
       this.pending = steps.filter((s) => MOVING.has(s.kind)).length;
       this.deps.changed();
@@ -198,6 +211,7 @@ export class SyncLink {
       if (failed.length) return this.set('error', `${failed.length === 1 ? 'One file' : `${failed.length} files`} couldn’t sync. ${failed[0]}`);
       this.lastSynced = Date.now();
       this.set('synced');
+      await this.sayWhatWeHave();
     } catch (err) {
       this.deps.saveBase(this.base);
       this.pending = 0;
@@ -205,6 +219,37 @@ export class SyncLink {
       if (OFFLINE.test(text)) this.set('offline', `${ownerName}’s Mac is offline. Changes sync when both Macs are online.`);
       else this.set('error', text);
     }
+  }
+
+  /** Their folder's tree: listed again only when it changed (its digest), with content ids when their Mac has them. */
+  private async listTheirs(): Promise<ReadonlyMap<string, Stat>> {
+    const { owner, share } = this.record;
+    const known = this.theirs?.caps.has('digest') ? this.theirs.digest : undefined;
+    const listing = await this.deps.request<BodyOf<'fs_tree_result'>>(owner, { kind: 'fs_tree', reqId: randomUUID(), share, sync: true, hashes: true, ...(known ? { known } : {}) });
+    this.caps = new Set(listing.caps ?? []);
+    if (listing.same && this.theirs) return this.theirs.tree;
+    this.theirsTruncated = Boolean(listing.truncated);
+    const tree = new Map<string, Stat>((listing.entries ?? []).filter((e) => safeRel(e.path)).map((e) => [e.path, { dir: e.dir, size: e.size, mtime: e.mtime, ...(e.hash ? { hash: e.hash } : {}) }]));
+    this.theirs = listing.digest ? { digest: listing.digest, tree, caps: this.caps, truncated: Boolean(listing.truncated) } : undefined;
+    return tree;
+  }
+
+  /** After a clean run: the digest of the folder here, which is theirs now (BLG-1375). Their Mac shows you're up to date. */
+  private async sayWhatWeHave(): Promise<void> {
+    if (!this.caps.has('digest') || !this.deps.send) return;
+    const scan = await scanTree(this.record.localRoot, MAX_TREE_ENTRIES).catch(() => undefined);
+    if (!scan) return;
+    const digest = treeDigest(await this.deps.index.withIds(scan.tree, 60_000));
+    this.deps.send({ kind: 'fs_synced', share: this.record.share, digest }, { to: this.record.owner });
+  }
+
+  /** Bytes moved since the link started, and what whole files would have taken (BLG-1373). */
+  traffic(): { readonly sent: number; readonly whole: number } {
+    return { ...this.moved };
+  }
+
+  private remote(): Remote {
+    return { request: this.deps.request, owner: this.record.owner, share: this.record.share, caps: this.caps };
   }
 
   private abs(rel: string): string {
@@ -239,9 +284,12 @@ export class SyncLink {
     const r = remote.get(p);
     const keep = (entry: BaseEntry): void => void this.base.set(p, entry);
     switch (step.kind) {
-      case 'same':
-        if (l && r) keep({ dir: l.dir, size: l.size, local: l.mtime, remote: r.mtime });
+      case 'same': {
+        if (!l || !r) return;
+        const hash = l.hash && r.hash ? (l.hash === r.hash ? l.hash : undefined) : (l.hash ?? r.hash);
+        keep({ dir: l.dir, size: l.size, local: l.mtime, remote: r.mtime, ...(hash ? { hash } : {}) });
         return;
+      }
       case 'forget':
         this.base.delete(p);
         return;
@@ -257,23 +305,23 @@ export class SyncLink {
         keep({ dir: true, size: 0, local: l?.mtime ?? 0, remote: 0 });
         return this.note('folder', p, 'out');
       case 'pull': {
-        const st = await this.pull(p);
-        keep({ dir: false, size: st.size, local: st.mtime, remote: r?.mtime ?? 0 });
+        const st = await this.pull(p, r, local);
+        keep({ dir: false, size: st.size, local: st.mtime, remote: r?.mtime ?? 0, ...(st.hash ? { hash: st.hash } : {}) });
         return this.note(l ? 'changed' : 'added', p, 'in');
       }
       case 'push': {
-        const sent = await this.push(p);
-        keep({ dir: false, size: sent.size, local: sent.local, remote: sent.remote });
+        const sent = await this.push(p, l, remote);
+        keep({ dir: false, size: sent.size, local: sent.local, remote: sent.remote, ...(sent.hash ? { hash: sent.hash } : {}) });
         return this.note(r ? 'changed' : 'added', p, 'out');
       }
       case 'conflict': {
         // This Mac's copy goes up under a new name; theirs comes down under the old one. Nothing is lost.
         const aside = conflictName(p, this.deps.selfName(), new Date());
         await fs.rename(this.abs(p), this.abs(aside));
-        const sent = await this.push(aside);
-        this.base.set(aside, { dir: false, size: sent.size, local: sent.local, remote: sent.remote });
-        const st = await this.pull(p);
-        keep({ dir: false, size: st.size, local: st.mtime, remote: r?.mtime ?? 0 });
+        const sent = await this.push(aside, l, remote, false);
+        this.base.set(aside, { dir: false, size: sent.size, local: sent.local, remote: sent.remote, ...(sent.hash ? { hash: sent.hash } : {}) });
+        const st = await this.pull(p, r, local);
+        keep({ dir: false, size: st.size, local: st.mtime, remote: r?.mtime ?? 0, ...(st.hash ? { hash: st.hash } : {}) });
         return this.note('conflict', p, 'in');
       }
       case 'delete_local': {
@@ -297,39 +345,28 @@ export class SyncLink {
     await this.deps.request<BodyOf<'fs_op_result'>>(this.record.owner, { kind: 'fs_op', reqId: randomUUID(), share: this.record.share, path: p, op });
   }
 
-  /** Their file, a piece at a time (each checked), into place here: → how it is now on this Mac. */
-  private async pull(p: string): Promise<{ size: number; mtime: number }> {
+  /** Their file into place here, the cheapest way (a copy here, the chunks that changed, or whole). */
+  private async pull(p: string, want: Stat | undefined, local: ReadonlyMap<string, Stat>): Promise<{ size: number; mtime: number; hash?: string }> {
     const abs = this.abs(p);
     await this.inside(abs);
-    await fs.mkdir(path.dirname(abs), { recursive: true });
-    const part = `${abs}.beluga-part`;
-    const handle = await fs.open(part, 'w');
-    try {
-      let offset = 0;
-      let total = 0;
-      do {
-        const chunk = await this.deps.request<BodyOf<'fs_chunk'>>(this.record.owner, { kind: 'fs_fetch', reqId: randomUUID(), share: this.record.share, path: p, offset });
-        total = chunk.total ?? 0;
-        const data = Buffer.from(chunk.data ?? '', 'base64');
-        if (chunk.offset !== offset || (data.length === 0 && offset < total)) throw new Error('Transfer got out of sync');
-        if (chunk.sha && createHash('sha256').update(data).digest('hex') !== chunk.sha) throw new Error('A piece arrived damaged');
-        await handle.write(data, 0, data.length, offset);
-        offset += data.length;
-      } while (offset < total);
-    } catch (err) {
-      await handle.close();
-      await fs.rm(part, { force: true });
-      throw err;
-    }
-    await handle.close();
-    await fs.rename(part, abs);
-    const st = await fs.stat(abs);
-    return { size: st.size, mtime: Math.round(st.mtimeMs) };
+    const twin = want?.hash ? sameContent(local, want.hash, p) : undefined;
+    const moved = await pullFile(this.remote(), p, abs, { ...(want ? { want } : {}), ...(twin ? { copyFrom: this.abs(twin) } : {}) });
+    this.count(moved.sent, moved.size);
+    if (moved.hash) this.deps.index.set(p, moved, moved.hash);
+    return moved;
   }
 
-  /** This Mac's file up to theirs: → its size, and its time on each side. */
-  private push(p: string): Promise<{ size: number; local: number; remote: number }> {
-    return pushFile(this.deps.request, this.record.owner, this.record.share, p, this.abs(p));
+  /** This Mac's file up to theirs, the cheapest way: → its size, and its time on each side. */
+  private async push(p: string, mine: Stat | undefined, theirs: ReadonlyMap<string, Stat>, replaces = theirs.get(p)?.dir === false): Promise<{ size: number; local: number; remote: number; hash?: string }> {
+    const hash = mine?.hash;
+    const twin = hash ? sameContent(theirs, hash, p) : undefined;
+    const sent = await pushFile(this.deps.request, this.record.owner, this.record.share, p, this.abs(p), { ...(hash ? { hash } : {}), ...(twin ? { copyFrom: twin } : {}), replaces }, this.caps);
+    this.count(sent.sent, sent.size);
+    return sent;
+  }
+
+  private count(sent: number, whole: number): void {
+    this.moved = { sent: this.moved.sent + sent, whole: this.moved.whole + whole };
   }
 
   private note(what: SyncEvent['what'], p: string, dir: 'in' | 'out'): void {
@@ -346,26 +383,8 @@ export class SyncLink {
   }
 }
 
-/** A file of this Mac's (`abs`) up to a friend's synced folder as `rel`, a piece at a time: → its size, and its time on each side. */
-export async function pushFile(request: Requester, owner: string, share: string, rel: string, abs: string): Promise<{ size: number; local: number; remote: number }> {
-  const before = await fs.stat(abs);
-  if (!before.isFile()) throw new Error(`${path.basename(abs)} is not a file`);
-  const handle = await fs.open(abs, 'r');
-  const upload = randomUUID();
-  let result: BodyOf<'fs_put_result'> | undefined;
-  try {
-    const total = before.size;
-    let offset = 0;
-    do {
-      const buf = Buffer.alloc(Math.min(CHUNK_BYTES, total - offset));
-      const { bytesRead } = await handle.read(buf, 0, buf.length, offset);
-      const data = buf.subarray(0, bytesRead);
-      result = await request<BodyOf<'fs_put_result'>>(owner, { kind: 'fs_put', reqId: randomUUID(), share, path: rel, upload, offset, total, data: data.toString('base64'), sha: createHash('sha256').update(data).digest('hex') });
-      offset += bytesRead;
-      if (bytesRead === 0 && offset < total) throw new Error('The file got shorter while it was sent');
-    } while (offset < total);
-  } finally {
-    await handle.close();
-  }
-  return { size: result?.size ?? before.size, local: Math.round(before.mtimeMs), remote: result?.mtime ?? 0 };
+/** Another file in `tree` with content id `hash` (not `except`): a copy of it makes this one. */
+function sameContent(tree: ReadonlyMap<string, Stat>, hash: string, except: string): string | undefined {
+  for (const [p, st] of tree) if (p !== except && !st.dir && st.hash === hash) return p;
+  return undefined;
 }

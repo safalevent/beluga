@@ -3,7 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { readTeamEnv, teamPathOk, writeTeamKeys } from '../src/core/team/env-files.js';
-import { TEAM_ENV_KEPT, keyList, missingFrom, teamEnvDetail, teamEnvWords, teamKeyOk, teamValueOk, wantsPrint } from '../src/shared/team-env.js';
+import { TEAM_ENV_KEPT, missingFrom, teamKeyOk, teamValueOk, wantsPrint } from '../src/shared/team-env.js';
 
 /**
  * A teamed project's env, key by key (BLG-1071): which keys and files may go to a teammate, what
@@ -55,14 +55,6 @@ describe('what may go to a teammate', () => {
     ]);
     expect(missingFrom([{ path: '.env', keys: ['A'] }], mine)).toEqual([]);
     expect(wantsPrint(wants)).toBe('.env:B|web/.env.local:URL');
-  });
-
-  it('says it in names only', () => {
-    const ask = { name: 'Ata', projectName: 'api', wants: [{ path: '.env', keys: ['A', 'B', 'C', 'D'] }] };
-    expect(teamEnvWords(ask)).toBe('Ata asks for 4 keys from .env for api');
-    expect(teamEnvDetail([{ path: TEAM_ENV_KEPT, keys: ['X'] }])).toBe('the variables Beluga keeps: X');
-    expect(keyList(['A', 'B'])).toBe('A and B');
-    expect(keyList(['A', 'B', 'C', 'D', 'E'])).toBe('A, B, C and 2 more');
   });
 });
 

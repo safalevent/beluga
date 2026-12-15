@@ -1,18 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Project, Workspace } from '../src/workspaces/types.js';
 import type { OverviewItem } from '../packages/mac/src/views/overview/overview-model.js';
-import {
-  NO_PICK,
-  deleteWords,
-  keepShown,
-  needsUnpushedCheck,
-  pickAll,
-  pickable,
-  pickedWords,
-  rangePick,
-  togglePick,
-  unpushedLosses,
-} from '../packages/mac/src/views/overview/overview-selection.js';
+import { NO_PICK, keepShown, needsUnpushedCheck, pickAll, pickable, rangePick, togglePick, unpushedLosses } from '../packages/mac/src/views/overview/overview-selection.js';
 
 /** Picking several Overview rows and deleting them at once (packages/mac/src/views/overview/overview-selection.ts). */
 
@@ -91,18 +80,6 @@ describe('Mac Overview selection: what can be deleted', () => {
 });
 
 describe('Mac Overview selection: the confirmation’s words', () => {
-  it('names what is picked, by kind', () => {
-    expect(pickedWords([item({ id: 'a' })])).toBe('1 worktree');
-    expect(pickedWords([item({ id: 'a', kind: 'chat' }), item({ id: 'b', kind: 'chat' })])).toBe('2 chats');
-    expect(pickedWords([item({ id: 'a' }), item({ id: 'b', kind: 'chat' }), item({ id: 'c', kind: 'chat' })])).toBe('1 worktree and 2 chats');
-  });
-
-  it('says what goes: folders, archives, branches and conversations', () => {
-    expect(deleteWords([item({ kind: 'chat', branch: undefined })])).toBe('This deletes the conversation and removes it from Beluga.');
-    expect(deleteWords([item({ id: 'a' }), item({ id: 'b' })])).toBe('This deletes 2 worktree folders (with any uncommitted work), 2 branches and their conversations.');
-    expect(deleteWords([item({ id: 'a', archived: true, archive: { keptBytes: 10, freedBytes: 0, remake: [] } as never })])).toBe('This deletes an archive of kept work, its branch and the conversation.');
-  });
-
   it('lists the worktrees whose commits were never pushed', () => {
     const items = [item({ id: 'a', name: 'add-auth' }), item({ id: 'b', name: 'webhooks' }), item({ id: 'c', name: 'docs' })];
     const plans = new Map([

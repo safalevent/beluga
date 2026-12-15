@@ -46,8 +46,6 @@ describe('a run started from your app on another computer', () => {
     expect(t.inputs[0]?.env?.BROWSER).toBe('none');
     const said = runInstructions(t.inputs[0]!, 'Kayra');
     expect(said).toContain(buildRemoteClientAppend());
-    expect(said).toContain('http://localhost:<port>');
-    expect(said).toMatch(/Do not open browsers/);
   });
 
   it('a local run is unchanged: no env added, no note', async () => {

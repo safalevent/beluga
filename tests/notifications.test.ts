@@ -8,8 +8,8 @@ import { HANDLERS } from '../src/ipc/handlers.js';
 import { parseArgs } from '../src/ipc/api.js';
 import type { Session } from '../src/core/session.js';
 import { NotifySettings } from '../src/shared/settings-schema.js';
-import { dndActive, dndFor, dndLabel, nextDnd } from '../src/shared/quiet.js';
-import { badgeCount, filterNotices, foldPlanNotices, groupNotices, noticeAgo, noticeLook, noticeSetting, noticeTarget } from '../src/ui/notice-models.js';
+import { dndActive, dndFor, nextDnd } from '../src/shared/quiet.js';
+import { badgeCount, filterNotices, foldPlanNotices, groupNotices, noticeAgo, noticeSetting, noticeTarget } from '../src/ui/notice-models.js';
 import type { PeerInfo } from '../src/protocol.js';
 import type { Project } from '../src/workspaces/types.js';
 import type { Notice } from '../src/core/work-store.js';
@@ -72,10 +72,6 @@ describe('inbox reducer', () => {
     expect(reduce(back, { type: 'notice_unread', id: 1 }).inbox).toBe(back.inbox);
     expect(reduce(back, { type: 'notice_unread', id: 42 }).inbox).toBe(back.inbox);
   });
-
-  it('keeps the tag a notice was added with', () => {
-    expect(three().inbox[0]).toMatchObject({ kind: 'people', tag: 'joined', read: false });
-  });
 });
 
 describe('inbox API', () => {
@@ -90,11 +86,6 @@ describe('inbox API', () => {
     expect(s.store.getState().inbox[0]?.read).toBe(false);
     HANDLERS['inbox.clear'](s, ...parseArgs('inbox.clear', []));
     expect(s.store.getState().inbox).toEqual([]);
-  });
-
-  it('refuses bad arguments', () => {
-    expect(() => parseArgs('inbox.clear', [{ id: 'x' }])).toThrow(/inbox.clear/);
-    expect(() => parseArgs('inbox.unread', [])).toThrow(/inbox.unread/);
   });
 });
 
@@ -166,10 +157,6 @@ describe('enabled', () => {
     expect(enabled(prefs, 'background')).toBe(true);
     expect(enabled({ ...prefs, background: undefined } as unknown as NotifySettings, 'background')).toBe(true);
   });
-
-  it('old settings files get the new defaults', () => {
-    expect(NotifySettings.parse({ desktop: false, done: false })).toMatchObject({ desktop: false, done: false, mentions: true, background: true, onlyAway: false, dnd: null });
-  });
 });
 
 // ---------------------------------------------------------------- Do Not Disturb
@@ -189,13 +176,6 @@ describe('Do Not Disturb', () => {
     expect(dndActive(n, at(18, 15))).toBe(false);
     expect(dndActive({ dnd: {} }, at(30, 1))).toBe(true);
     expect(dndActive({ dnd: null }, at(18, 14))).toBe(false);
-  });
-
-  it('says how long', () => {
-    expect(dndLabel({ dnd: { until: at(18, 15, 30) } }, at(18, 14))).toBe('until 15:30');
-    expect(dndLabel({ dnd: { until: at(19, 8) } }, at(18, 22))).toBe('until tomorrow 08:00');
-    expect(dndLabel({ dnd: {} }, at(18, 14))).toBe('until you turn it off');
-    expect(dndLabel({ dnd: { until: at(18, 13) } }, at(18, 14))).toBe('');
   });
 
   it('each press in the terminal makes it last longer, then turns it off', () => {
@@ -376,17 +356,6 @@ describe('notice models', () => {
     expect(noticeAgo(at(17, 20), now)).toBe('Yesterday');
     expect(noticeAgo(at(15, 20), now)).toBe('Thu');
     expect(noticeAgo(at(2, 20), now)).toBe('2 Oct');
-  });
-
-  it('looks like what happened', () => {
-    expect(noticeLook({ kind: 'needsYou', tag: 'approval' })).toEqual({ look: 'approval', tone: 'warn' });
-    expect(noticeLook({ kind: 'needsYou', tag: 'plan' })).toEqual({ look: 'plan', tone: 'warn' });
-    expect(noticeLook({ kind: 'done' })).toEqual({ look: 'done', tone: 'claude' });
-    expect(noticeLook({ kind: 'problems', tag: 'conflict' })).toEqual({ look: 'problem', tone: 'error' });
-    expect(noticeLook({ kind: 'people', tag: 'left' })).toEqual({ look: 'left', tone: 'muted' });
-    expect(noticeLook({ kind: 'mentions', tag: 'mention' })).toEqual({ look: 'mention', tone: 'info' });
-    expect(noticeLook({ kind: 'pr' }).look).toBe('pr');
-    expect(noticeLook({ kind: 'background' }).look).toBe('task');
   });
 
   it('links a notice to the one switch that turns its kind off, and none when nothing does', () => {

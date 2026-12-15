@@ -1,5 +1,7 @@
 import type { SocketClient } from '../ipc/socket-client.js';
 import type { SetDeviceView } from '../machines/controllers.js';
+import type { CopyChosen } from '../machines/copy-choice.js';
+import { type CopyView, copyWords } from '../machines/copy-words.js';
 import type { ComputerOffer } from '../machines/enroll.js';
 import type { MachineView } from '../machines/machines.js';
 import { type Exit, type Io, ago, errorText } from './io.js';
@@ -14,6 +16,10 @@ export interface ComputersLink {
   joinCancel(): Promise<unknown>;
   /** Add Over SSH (BLG-781): Beluga put on and started there when needed, its pairing dialled. */
   sshPair(host: string): Promise<ComputerOffer>;
+  /** A copied Beluga (BLG-1328/1339): whether this is one, and the two choices. */
+  copy(): Promise<CopyView>;
+  makeMine(): Promise<CopyChosen>;
+  startFresh(): Promise<CopyChosen>;
 }
 
 export const computersLinkOf = (client: SocketClient): ComputersLink => ({
@@ -24,7 +30,42 @@ export const computersLinkOf = (client: SocketClient): ComputersLink => ({
   joinApprove: () => client.call('machines.join.approve'),
   joinCancel: () => client.call('machines.join.cancel'),
   sshPair: (host) => client.call('machines.ssh.pair', host),
+  copy: () => client.call('machines.copy'),
+  makeMine: () => client.call('machines.copy.makeMine'),
+  startFresh: () => client.call('machines.copy.startFresh'),
 });
+
+/** What a copy says, and its two choices (the same as the app's sheet). */
+export const copyChoicesWords = (from: string | undefined): string =>
+  `${copyWords(from)}
+
+Choose one:
+  beluga computers make-mine     Make It One of My Devices: this computer joins your devices with its own key and address
+  beluga computers start-fresh   Start Fresh: the copied account is kept aside in ~/.beluga, and this computer starts as someone new
+`;
+
+/** `beluga computers make-mine` / `start-fresh`: what a copied Beluga becomes. */
+export async function chooseCopy(link: ComputersLink, choice: 'make-mine' | 'start-fresh', io: Io): Promise<Exit> {
+  const copy = await link.copy();
+  if (!copy.copied) {
+    io.err('This Beluga isn’t a copy: there is nothing to choose.\n');
+    return 1;
+  }
+  try {
+    if (choice === 'make-mine') {
+      const done = await link.makeMine();
+      const where = done.network && done.network !== 'here' ? ` Your friends network stays on ${done.network.name}; this computer shows it through there.` : ' It is you on the network now.';
+      io.out(`This computer is one of your devices now, with its own key and address.${where} \`beluga computers\` lists the others.\n`);
+    } else {
+      const done = await link.startFresh();
+      io.out(`Started fresh: this computer is someone new. The copied account is kept in ${done.keptIn ?? '~/.beluga'}.\n`);
+    }
+    return 0;
+  } catch (err) {
+    io.err(`${errorText(err)}\n`);
+    return 1;
+  }
+}
 
 /** A computer's state in a few words: online with what it has free, or when it was last seen. */
 export function computerLine(c: MachineView, now = Date.now()): string {
@@ -45,6 +86,12 @@ const PLATFORM = { macos: 'Mac', linux: 'Linux', windows: 'Windows', android: 'A
  * drives, and the rest of your set. Each with its id, for `beluga computers forget`.
  */
 export async function listComputers(link: ComputersLink, io: Io, now = Date.now()): Promise<Exit> {
+  // A copied Beluga says so first, with the same two choices as the app's sheet (BLG-1339).
+  const copy = await link.copy().catch(() => ({ copied: false }) as CopyView);
+  if (copy.copied) {
+    io.out(copyChoicesWords(copy.from));
+    return 0;
+  }
   const [computers, devices] = await Promise.all([link.list(), link.devices()]);
   const drivers = devices.filter((d) => d.role === 'app' && !d.self);
   const others = devices.filter((d) => d.role !== 'app' && !d.self && !computers.some((c) => c.id === d.id));

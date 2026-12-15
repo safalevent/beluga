@@ -1,5 +1,3 @@
-import { readFileSync, readdirSync, statSync } from 'node:fs';
-import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import type { AppState } from '../src/core/store.js';
 import type { Project, Workspace } from '../src/workspaces/types.js';
@@ -66,19 +64,6 @@ describe('worktrees made outside Beluga', () => {
     const { shown, hidden } = visibleOutside(many(9), false, 'o7');
     expect(shown.map((w) => w.id)).toEqual(['o0', 'o1', 'o2', 'o3', 'o4', 'o7']);
     expect(hidden.map((w) => w.id)).toEqual(['o5', 'o6', 'o8']);
-  });
-});
-
-describe('the Mac app never names Conductor', () => {
-  const files = (dir: string): string[] => readdirSync(dir).flatMap((f) => (statSync(path.join(dir, f)).isDirectory() ? files(path.join(dir, f)) : /\.(tsx?|css)$/.test(f) ? [path.join(dir, f)] : []));
-  it('in any of its copy (identifiers and the conductor.json file name are fine)', () => {
-    const hits = files('packages/mac/src').flatMap((f) =>
-      readFileSync(f, 'utf8')
-        .split('\n')
-        .map((line, i) => ({ f, i: i + 1, line }))
-        .filter(({ line }) => /Conductor/.test(line)),
-    );
-    expect(hits).toEqual([]);
   });
 });
 

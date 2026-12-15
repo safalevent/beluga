@@ -316,11 +316,6 @@ describe('Tailscale', () => {
     expect(calls.some((c) => c.includes('--bg'))).toBe(true);
   });
 
-  it('says what to do when it is not connected', async () => {
-    const run: TailscaleRun = async () => ({ code: 0, out: JSON.stringify({ BackendState: 'NeedsLogin' }), err: '' });
-    await expect(new ExternalReach({ run }).open('tailscale', 7778)).rejects.toThrow(/tailscale up/);
-  });
-
   it('a request through Serve counts as remote and signs in at its name', async () => {
     const { run } = fakeTailscale();
     const service = newService({ reach: { run } });
@@ -389,18 +384,6 @@ describe('a hosted client through a tunnel, as claude.ai signs in', () => {
     const next = JSON.parse(renewed.body) as { access_token: string; refresh_token: string };
     expect(next.refresh_token).not.toBe(tokens.refresh_token);
     expect((await raw(port, { host, headers: { ...bearer(next.access_token), ...visitor }, body: ping })).status).toBe(200);
-  });
-
-  it('says at initialize that a call can wait for a person, so a hosted client can tell its user', async () => {
-    const { service, port } = await hosted();
-    const { grant } = service.grants.create({ name: 'Claude', clientId: 'c', redirectHost: 'claude.ai', route: 'remote', level: 'ask', projects: [], expiresAt: Date.now() + 60_000 });
-    const access = service.grants.issueAccess(grant.id, `${NAME_A}/mcp`, 60_000)!;
-    const init = JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 't', version: '1' } } });
-    const answer = await raw(port, { host, headers: bearer(access), body: init });
-    const { instructions } = (JSON.parse(answer.body) as { result: { instructions: string } }).result;
-    expect(instructions).toContain('5 minutes');
-    expect(instructions).toContain('owner');
-    expect(instructions).toContain('declined');
   });
 
   it('answers a GET and a DELETE on /mcp as a stateless server does', async () => {

@@ -5,7 +5,6 @@ import path from 'node:path';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { Board } from '../src/core/board/board.js';
 import { BoardWork } from '../src/core/board/work.js';
-import { runCommand } from '../src/core/commands.js';
 import { planForHome } from '../src/core/plans/model.js';
 import { Plans } from '../src/core/plans/plans.js';
 import { PlansWork } from '../src/core/plans/work.js';
@@ -13,7 +12,7 @@ import type { Session } from '../src/core/session.js';
 import { ShareService } from '../src/core/shares.js';
 import { Store, initialState } from '../src/core/store.js';
 import { isMergedItem } from '../packages/mac/src/chat/merged-model.js';
-import { WorkspaceController, shareNameOf, workspaceIdOf } from '../src/core/workspace-controller.js';
+import { WorkspaceController, shareNameOf } from '../src/core/workspace-controller.js';
 import { isMainCheckout } from '../src/workspaces/discovery.js';
 import { WorkspaceManager } from '../src/workspaces/manager.js';
 import { WorkspaceStore } from '../src/workspaces/store.js';
@@ -99,13 +98,6 @@ const branches = (): string => sh(repo, 'branch', '--list', 'worktree-agent-*');
 const projectId = () => store.getState().projects.find((p) => p.root)!.id;
 
 describe('WorkspaceController', () => {
-  it('a thread record reaches every screen at once, without a refresh', () => {
-    const ws = store.getState().projects.flatMap((p) => p.workspaces).find((w) => w.kind === 'main')!;
-    const thread = { parent: 'ws:top', parentTitle: 'top', root: 'ws:top', depth: 1, task: 't', startedAt: 1, owed: [] };
-    ctl.setThread(ws.id, thread);
-    expect(store.getState().projects.flatMap((p) => p.workspaces).find((w) => w.id === ws.id)?.thread).toEqual(thread);
-  });
-
   it('publishes projects and makes every workspace a private share', () => {
     const app = store.getState().projects.find((p) => p.root)!;
     const main = app.workspaces[0]!;
@@ -390,19 +382,6 @@ describe('WorkspaceController', () => {
     expect(why).toMatch(/^There's no branch called origin\/no-such-branch/);
   });
 
-  it('says the fork was made after what was said before it, said in the same millisecond too', async () => {
-    const ws = (await ctl.newWorktree(projectId(), 'quick'))!;
-    // The last word and the fork in one millisecond (a fast machine): the note still comes after it.
-    const clock = vi.spyOn(Date, 'now').mockReturnValue(Date.now());
-    store.dispatch({ type: 'system', channel: `ws:${ws.id}`, text: 'said just before the fork' });
-    const forking = ctl.fork(ws.id, 'quick v2');
-    clock.mockRestore();
-    const fork = (await forking)!;
-    const lines = store.getState().log.filter((l) => l.channel === `ws:${fork.id}` && l.type === 'system').map((l) => (l.type === 'system' ? l.text : ''));
-    expect(lines.indexOf('said just before the fork')).toBeGreaterThanOrEqual(0);
-    expect(lines.at(-1)).toMatch(/^Forked from “quick”/);
-  });
-
   it('shows a fork at once, with the conversation so far, and it carries the uncommitted work and Scratch', async () => {
     const ws = (await ctl.newWorktree(projectId(), 'source'))!;
     store.dispatch({ type: 'system', channel: `ws:${ws.id}`, text: 'said before the fork' });
@@ -569,7 +548,7 @@ describe('WorkspaceController', () => {
     expect(existsSync(launch)).toBe(true); // never deletes a folder you started a chat in
   });
 
-  it.each(['/deploy staging', '/git:sync main', '//review changes'])('starts and runs the first skill or custom command %s in Plan mode', async (text) => {
+  it.each(['/deploy staging', '//review changes'])('starts and runs the first skill or custom command %s in Plan mode', async (text) => {
     store.dispatch({ type: 'plan_mode', channel: 'draft', on: true });
     screen.dispatch({ type: 'view', view: { kind: 'draft', projectId: 'chats', dir: repo, back: { kind: 'overview' } } });
     const api = apiProxy(async (method, raw) => {
@@ -777,46 +756,6 @@ describe('WorkspaceController', () => {
     expect(await HANDLERS['projects.initGit'](session, plain)).toEqual({ project: { id: expect.any(String), name: path.basename(plain) } });
     expect(isMainCheckout(plain)).toBe(true);
     expect(await HANDLERS['projects.add'](session, repo)).toEqual({ project: { id, name: 'app' } });
-  });
-
-  it('starts chats and adds projects or folders', async () => {
-    const chat = (await ctl.newChat(projectId(), 'Question'))!;
-    expect(chat.kind).toBe('chat');
-    expect(ctl.place(`ws:${chat.id}`)?.autoEdit).toBe(false);
-    await ctl.addProject(mkdtempSync(path.join(os.tmpdir(), 'klaud-plain-')));
-    expect(toasts.at(-1)).toMatch(/not a git project/);
-    await ctl.addFolder(path.dirname(repo));
-    expect(toasts.at(-1)).toMatch(/1 project/);
-    ctl.openInFinder('missing');
-    expect(toasts.at(-1)).toMatch(/no longer exists/);
-    ctl.open('missing');
-    expect(workspaceIdOf('ws:abc')).toBe('abc');
-    expect(workspaceIdOf('room')).toBeUndefined();
-  });
-
-  it('runs workspace commands against the current workspace', async () => {
-    const session = { workspaces: ctl, toast: (t: string) => void toasts.push(t), intend: (i: Parameters<ClientStore['applyIntent']>[0]) => screen.applyIntent(i), store } as unknown as Session;
-    const here = (): string => (screen.getState().view.kind === 'workspace' ? `ws:${(screen.getState().view as { id: string }).id}` : 'room');
-    runCommand(session, 'merge', [], here());
-    expect(toasts.at(-1)).toBe('Open a workspace first (Projects on the left)');
-    runCommand(session, 'new', [], here());
-    expect(toasts.at(-1)).toBe('Usage: /new <name>');
-    runCommand(session, 'new', ['cmd', 'test'], here());
-    // Its page opens at once; until git has made it, commands there say so.
-    expect(screen.getState().view.kind).toBe('workspace');
-    runCommand(session, 'fork', [], here());
-    expect(toasts.at(-1)).toBe('This worktree is still being made: a moment');
-    await waitFor(() => ctl.inChannel(here()) !== undefined, 5000);
-    runCommand(session, 'fork', [], here());
-    expect(toasts.at(-1)).toBe('Usage: /fork <name>');
-    runCommand(session, 'review', [], here());
-    expect(screen.getState().view).toMatchObject({ tab: 'review' });
-    runCommand(session, 'project', ['oops'], here());
-    expect(toasts.at(-1)).toContain('/project add <path>');
-    runCommand(session, 'overview', [], here());
-    expect(screen.getState().view.kind).toBe('overview');
-    runCommand(session, 'room', [], here());
-    expect(screen.getState().view.kind).toBe('room');
   });
 
   it('the main checkout is no conversation (BLG-70): opening it opens the project’s home, Claude never runs there, and New Chat makes a new chat each time', async () => {

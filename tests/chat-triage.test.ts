@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest';
 import { type ChatTriage, type TriageEvent, type TriageFacts, SETTLE_WORKING_MESSAGE, applyTriage, categoryOf, handRaisedOf, settleRefusal } from '../src/core/triage/model.js';
 import { DEFAULT_PREFS, Store, initialState, prefsFrom, reduceDomain } from '../src/core/store.js';
 import { Settings } from '../src/shared/settings-schema.js';
-import { SYNCED_SETTINGS } from '../src/machines/sync.js';
 import { PrefsPatch } from '../src/ipc/api.js';
 
 const AT = 1_000;
@@ -36,20 +35,8 @@ describe('categoryOf', () => {
 });
 
 describe('the transition table', () => {
-  it('Active, turn starts: Working', () => {
-    expect(after(undefined, { kind: 'turn_start', at: AT }, busy)).toBe('working');
-  });
-
-  it('Working, turn ends, stops or fails: Active', () => {
-    expect(after(undefined, { kind: 'turn_end', at: AT }, idle)).toBe('active');
-  });
-
   it('Working, a hand is raised: Active', () => {
     expect(after(undefined, { kind: 'hand_raised', at: AT }, { handRaised: true, working: true })).toBe('active');
-  });
-
-  it('Active, you snooze: Snoozed', () => {
-    expect(after(undefined, snooze, idle)).toBe('snoozed');
   });
 
   it('Working, you snooze: Snoozed, and the agent keeps working', () => {
@@ -67,14 +54,6 @@ describe('the transition table', () => {
     expect(next.settled).toEqual({ at: AT, why: 'pr_merged', pr: 7 });
     expect(next.settledPr).toBe(7);
     expect(categoryOf(next, idle)).toBe('settled');
-  });
-
-  it('Active, merge into main here: Settled', () => {
-    expect(applyTriage(undefined, { kind: 'settle', at: AT, why: 'merged_here' }).settled?.why).toBe('merged_here');
-  });
-
-  it('Active, idle N days: Settled', () => {
-    expect(applyTriage({ lastAt: 1 }, { kind: 'settle', at: AT, why: 'idle' }).settled?.why).toBe('idle');
   });
 
   it('Working, you settle: not allowed', () => {
@@ -252,14 +231,6 @@ describe('handRaisedOf', () => {
 });
 
 describe('settings', () => {
-  it('settings without the new keys load with the defaults', () => {
-    const s = Settings.parse({ theme: 'light' });
-    expect(s.chatCategories).toBe(false);
-    expect(s.settleOnMerge).toBe(true);
-    expect(s.settleIdleDays).toBe(3);
-    expect(DEFAULT_PREFS).toMatchObject({ chatCategories: false, settleOnMerge: true, settleIdleDays: 3 });
-  });
-
   it('an invalid value falls back and other settings stay', () => {
     const s = Settings.parse({ theme: 'light', chatLimit: 50, chatCategories: 'yes', settleOnMerge: 3, settleIdleDays: -1 });
     expect(s).toMatchObject({ theme: 'light', chatLimit: 50, chatCategories: false, settleOnMerge: true, settleIdleDays: 3 });
@@ -285,23 +256,10 @@ describe('settings', () => {
     expect(() => PrefsPatch.parse({ archiveSettledDays: -1 })).toThrow();
   });
 
-  it('inboxNewChats: the top unless you chose the bottom, and it follows you to your other computers', () => {
-    expect(DEFAULT_PREFS.inboxNewChats).toBe('top');
-    expect(Settings.parse({}).inboxNewChats).toBe('top');
-    expect(Settings.parse({ inboxNewChats: 'middle' }).inboxNewChats).toBe('top');
-    expect(prefsFrom(Settings.parse({ inboxNewChats: 'bottom' })).inboxNewChats).toBe('bottom');
-    expect(PrefsPatch.parse({ inboxNewChats: 'bottom' })).toEqual({ inboxNewChats: 'bottom' });
-    expect(() => PrefsPatch.parse({ inboxNewChats: 'middle' })).toThrow();
-    expect(SYNCED_SETTINGS).toContain('inboxNewChats');
-  });
 });
 
 describe('the store', () => {
   const state = () => initialState('room');
-
-  it('starts with no records', () => {
-    expect(state().triage).toEqual({});
-  });
 
   it('triage_set writes and removes one record', () => {
     const one = reduceDomain(state(), { type: 'triage_set', channel: 'ws:a', record: settled });

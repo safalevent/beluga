@@ -3,6 +3,7 @@ import type { Effort } from '../shared/settings-schema.js';
 import type { ThreadRecord } from '../shared/threads.js';
 import type { AskedFrom } from '../shared/chat-work.js';
 import type { Carried } from './carried.js';
+import type { AskedBy } from '../shared/asked-by.js';
 import type { Status } from './git.js';
 import type { ForkOf } from './github.js';
 import type { DefaultBranch, FetchProblem } from './sync.js';
@@ -123,6 +124,8 @@ export interface WorkspaceRecord {
   readonly branchRemoved?: { readonly at: string; readonly newest?: true };
   /** Its own Docker Compose projects whose containers archiving removed: their volumes, networks and images go when it's deleted (BLG-1173). */
   readonly dockerProjects?: readonly string[];
+  /** Folders its agent made with `git worktree add` by hand (a milestone checker's temporary one): those worktrees are its own (`inChat`), wherever they are (BLG-1377). */
+  readonly madeWorktrees?: readonly string[];
   /** The conversation to resume in this workspace (its runtime's own id: see sessionRuntime). */
   readonly sessionId?: string;
   /** The runtime sessionId and forkFromSession belong to (unset: 'claude'); another runtime never resumes them. */
@@ -162,6 +165,8 @@ export interface WorkspaceRecord {
   readonly startedByAgent?: { readonly id: string; readonly name: string };
   /** Started from a chat (BLG-1172): it reports back there, and who asked may follow it (core/chat-work). */
   readonly askedFrom?: AskedFrom;
+  /** Another of your devices asked for it, over a device link (BLG-1340): that device owns it; Take Over Here clears it. */
+  readonly askedBy?: AskedBy;
   /** The chat whose agent started this task's worktree with task_start (its channel): told when a run here ends or asks. */
   readonly startedInChat?: string;
   /** Continued on another computer of yours (its name, BLG-808): archived here once it ran there. */
@@ -302,7 +307,11 @@ export interface Workspace extends WorkspaceRecord {
   readonly projectId: string;
   /** A worktree that exists in git but wasn't created by Beluga (e.g. by another tool). */
   readonly external: boolean;
-  /** Its folder is inside this chat's own folder (~/.beluga/chats/<id>): an agent ran `git worktree add` there. It belongs to that chat. Only with Agent threads on. */
+  /**
+   * The chat it belongs to: an agent ran `git worktree add` for it. Either its folder is inside that
+   * chat's own folder (~/.beluga/chats/<id>; only with Agent threads on), or that chat's agent made it
+   * anywhere else and Beluga saw the command (its record's madeWorktrees).
+   */
   readonly inChat?: string;
   readonly status?: Status;
   /**

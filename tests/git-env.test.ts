@@ -37,9 +37,4 @@ describe('git’s own variables', () => {
     expect(execFileSync('git', ['branch', '--format=%(refname:short)'], { cwd: outer, encoding: 'utf8' }).trim()).toBe('main');
     expect(execFileSync('git', ['worktree', 'list', '--porcelain'], { cwd: outer, encoding: 'utf8' }).match(/^worktree /gm)).toHaveLength(1);
   }, 60_000);
-
-  it('the daemon and the demo drop them as they start', () => {
-    expect(readFileSync('src/daemon/main.ts', 'utf8')).toMatch(/runDaemon[^]*?\{\n[^]*?dropGitLocalEnv\(\);/);
-    expect(readFileSync('src/demo.ts', 'utf8')).toMatch(/createDemoWorkspaces\(\)[^{]*\{\n[^]*?dropGitLocalEnv\(\);/);
-  });
 });

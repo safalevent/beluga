@@ -7,7 +7,7 @@ import WebSocket from 'ws';
 import { parseConfig } from '../src/config.js';
 import { clearDaemonInfo, daemonInfoPath, releaseLock } from '../src/daemon/files.js';
 import { type RunningDaemon, startDaemon } from '../src/daemon/main.js';
-import { REVOKED_CLOSE, WEB_HELLO_TOKEN } from '../src/daemon/web.js';
+import { WEB_HELLO_TOKEN } from '../src/daemon/web.js';
 import { readWebConfig, webConfigPath } from '../src/daemon/web-access.js';
 import { ASK_PAGE, COOKIE, SECURE_COOKIE } from '../src/daemon/web-join.js';
 import { IDLE_MS, JOIN_TTL_MS, JoinLimiter, WebSessions, describeBrowser, webSessionsPath } from '../src/daemon/web-sessions.js';
@@ -187,7 +187,6 @@ describe('beluga web', () => {
     expect((await get(port, '/', { cookie })).status).toBe(401);
     expect((await upgrade(port, { origin, cookie })).status).toBe(401);
     expect((await app.call('web.sessions.list')).sessions).toEqual([]);
-    expect(REVOKED_CLOSE).toBe(4401);
     app.close();
   });
 

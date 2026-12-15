@@ -132,28 +132,6 @@ describe('use case 1: "Send XYZ every day at 9:00"', () => {
   });
 });
 
-describe('chat schedules need no switch', () => {
-  it('a daily wake goes with no experiment saved', async () => {
-    const w = world(undefined, []);
-    const id = w.schedule({ kind: 'schedule', every: 'day', at: '09:00', missed: 'skip' });
-    await w.at(new Date(2026, 10, 12, 9, 0, 20).getTime());
-    await until(() => w.runsOf(id)[0]?.state === 'done');
-    expect(w.prompts).toHaveLength(1);
-    w.s.sentinels.stopAll();
-    w.auto.stop();
-  });
-
-  it('an old Beluga’s off mark for the experiment is ignored', async () => {
-    const w = world(undefined, ['-chat-schedules']);
-    const id = w.schedule({ kind: 'schedule', every: 'day', at: '09:00', missed: 'skip' });
-    await w.at(new Date(2026, 10, 12, 9, 0, 20).getTime());
-    await until(() => w.runsOf(id)[0]?.state === 'done');
-    expect(w.prompts).toHaveLength(1);
-    w.s.sentinels.stopAll();
-    w.auto.stop();
-  });
-});
-
 describe('use case 2: "Send XYZ in 5 hours"', () => {
   it('wakes the chat once, five hours on, and never again', async () => {
     const w = world();

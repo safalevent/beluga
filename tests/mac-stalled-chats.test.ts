@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { continuedWords, stalledChats } from '../packages/mac/src/chat/stalled-chats.js';
+import { stalledChats } from '../packages/mac/src/chat/stalled-chats.js';
 import type { LogItem } from '../src/core/store.js';
 import type { Project, Workspace } from '../src/workspaces/types.js';
 import { encodeFailure } from '../src/shared/run-failure.js';
@@ -43,10 +43,5 @@ describe('chats that stopped together', () => {
   it('looks only at the newest run of each chat', () => {
     const log = [card('ws:a', 'error', failed('network')), card('ws:a', 'done', 'went on')];
     expect(stalledChats({ log, selfId: 'me', projects })).toEqual([]);
-  });
-
-  it('says which chats it continued', () => {
-    expect(continuedWords(['A'])).toBe('Continued 1 chat: A');
-    expect(continuedWords(['A', 'B', 'C', 'D', 'E', 'F'])).toBe('Continued 6 chats: A, B, C, D and 2 more');
   });
 });

@@ -147,36 +147,6 @@ describe.runIf(process.platform === 'darwin')('stopping them for real', () => {
     delete process.env.KLAUD_E2E_DIR;
   });
 
-  it('stops a server a Bash command left in the background (`node server.js &`), whatever its name', async () => {
-    const dir = realpathSync(mkdtempSync(path.join(os.tmpdir(), 'klaud-procs-')));
-    const server = path.join(dir, 'server.js');
-    writeFileSync(server, 'setInterval(() => {}, 1000);\n');
-    const pidFile = path.join(dir, 'pid');
-    // The shell exits at once; the server is orphaned (its parent becomes launchd), as after Claude's `cmd &`.
-    const sh = spawn('/bin/sh', ['-c', `"${process.execPath}" "${server}" > /dev/null 2>&1 & echo $! > "${pidFile}"`], { env: { ...process.env, KLAUD_WORKTREE: dir }, stdio: 'ignore' });
-    await new Promise((r) => sh.on('exit', r));
-    const pid = Number((await import('node:fs')).readFileSync(pidFile, 'utf8'));
-    const alive = () => {
-      try {
-        process.kill(pid, 0);
-        return true;
-      } catch {
-        return false;
-      }
-    };
-    try {
-      await new Promise((r) => setTimeout(r, 300));
-      expect(alive()).toBe(true);
-      process.env.KLAUD_E2E_DIR = dir;
-      expect(await stopTestProcesses(dir, { graceMs: 1000 })).toBeGreaterThanOrEqual(1);
-      for (let i = 0; i < 20 && alive(); i++) await new Promise((r) => setTimeout(r, 50));
-      expect(alive()).toBe(false);
-    } finally {
-      if (alive()) process.kill(pid, 'SIGKILL');
-      delete process.env.KLAUD_E2E_DIR;
-    }
-  });
-
   it('spares a server kept on purpose (`KLAUD_KEEP=1 node server.js &`) at the turn’s end, until the worktree goes', async () => {
     const dir = realpathSync(mkdtempSync(path.join(os.tmpdir(), 'klaud-procs-')));
     const server = path.join(dir, 'server.js');

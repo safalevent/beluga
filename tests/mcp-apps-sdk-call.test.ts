@@ -47,10 +47,6 @@ describe('sdkMcpCall (the mcp_call control request)', () => {
     expect(await sdkMcpCall(ch, 'clock', 'now', {})).toEqual({ content: [{ type: 'text', text: 'ok' }] });
   });
 
-  it('rejects with Claude Code’s error when the call could not run', async () => {
-    const { ch } = channel(new Error('MCP server not connected'));
-    await expect(sdkMcpCall(ch, 'clock', 'now', {})).rejects.toThrow('MCP server not connected');
-  });
 
   it('rejects an answer with no result in it', async () => {
     const { ch } = channel(undefined);

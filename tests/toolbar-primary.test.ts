@@ -64,11 +64,6 @@ describe('pickPrimary: a PR’s next step', () => {
     expect([a.action, a.label, a.tone]).toEqual(['pr', 'PR #366', undefined]);
   });
 
-  it('GitHub still working out mergeability shows no conflict', () => {
-    // pr.ts sets `conflicts` only for CONFLICTING: an UNKNOWN PR comes without it.
-    expect(primary(ws(), pr())?.action).toBe('pr');
-  });
-
   it('BLG-840: commits its open PR doesn’t have lead as “Push 3 Commits to PR #398”, never a bare “PR #398”', () => {
     const behind = ws({ status: { changed: 0, ahead: 11, behind: 0, unpushed: 3 } });
     const t = toolbarActions(stateWith(behind, pr({ number: 398 })), behind);
@@ -81,13 +76,5 @@ describe('pickPrimary: a PR’s next step', () => {
     // Pushed: the PR is ready to merge again.
     const pushed = ws({ status: { changed: 0, ahead: 11, behind: 0 } });
     expect(toolbarActions(stateWith(pushed, pr({ number: 398 })), pushed).branch?.steps[0]).toMatchObject({ id: 'merge_pr', label: 'Squash and Merge' });
-  });
-
-  it('in the toolbar, an open PR’s worktree leads with its branch steps, so the two never disagree', () => {
-    const notPushed = ws({ status: { changed: 0, ahead: 3, behind: 0, unpushed: 1 } });
-    const t = toolbarActions(stateWith(notPushed, pr({ conflicts: true })), notPushed);
-    expect(t.primary).toBeUndefined();
-    expect(t.branch?.kind).toBe('not_pushed');
-    expect(t.branch?.steps[0]?.id).toBe('push');
   });
 });

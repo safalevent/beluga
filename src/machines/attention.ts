@@ -4,6 +4,7 @@
  * computer so opening or answering it acts there, and every computer's counts summed for the bell
  * and the Dock. Browser-safe.
  */
+import { type AskedBy, askedByOf } from '../shared/asked-by.js';
 
 /** A notice as a screen is asked to show it (the notify capability's argument). */
 export interface RawNotice {
@@ -71,4 +72,47 @@ export interface Counts {
 /** This Mac's counts with every computer's added. */
 export function sumCounts(here: Counts, computers: readonly Counts[]): Counts {
   return computers.reduce((a, b) => ({ new: a.new + b.new, waiting: a.waiting + b.waiting, working: a.working + b.working }), here);
+}
+
+/**
+ * Work another device of yours asked for (BLG-1341): its questions, approvals and notices belong to
+ * that device. While the asker is around (linked, or heard lately: `askers`), this computer shows
+ * them without ringing: no desktop notification and no count on its own bell or Dock. An asker gone
+ * longer is left out of `askers`, so this computer rings after all and nothing waits unseen.
+ */
+interface AskedWork {
+  readonly projects: readonly { readonly workspaces: readonly { readonly id: string; readonly askedBy?: AskedBy }[] }[];
+}
+
+/** Who asked for the work a channel (`ws:<id>`) is, if another device did. */
+export function askedByOfChannel(state: AskedWork, channel: string | undefined): AskedBy | undefined {
+  if (!channel?.startsWith('ws:')) return undefined;
+  const id = channel.slice(3);
+  for (const p of state.projects) {
+    const ws = p.workspaces.find((w) => w.id === id);
+    if (ws) return askedByOf(ws.askedBy);
+  }
+  return undefined;
+}
+
+/** The asker a channel's notices ring on instead of here: one that's around; undefined: they ring here. */
+export function ringsElsewhere(state: AskedWork & { readonly askers: Readonly<Record<string, boolean>> }, channel: string | undefined): AskedBy | undefined {
+  const by = askedByOfChannel(state, channel);
+  return by && state.askers[by.id] !== undefined ? by : undefined;
+}
+
+interface Counted extends AskedWork {
+  readonly askers: Readonly<Record<string, boolean>>;
+  readonly approvals: readonly { readonly channel?: string }[];
+  readonly questions: readonly { readonly channel?: string }[];
+  readonly inbox: readonly { readonly channel?: string }[];
+}
+
+/** `state` as this computer's own bell and Dock count it: without the work whose asker is around. */
+export function withoutAskedElsewhere<S extends Counted>(state: S): S {
+  if (!Object.keys(state.askers).length) return state;
+  const away = (c: string | undefined): boolean => ringsElsewhere(state, c) === undefined;
+  const mine = <T extends { readonly id: string; readonly askedBy?: AskedBy }>(w: T): boolean => away(`ws:${w.id}`);
+  const projects = state.projects.map((p) => (p.workspaces.every(mine) ? p : { ...p, workspaces: p.workspaces.filter(mine) }));
+  return { ...state, projects, approvals: state.approvals.filter((a) => away(a.channel)), questions: state.questions.filter((q) => away(q.channel)), inbox: state.inbox.filter((n) => away(n.channel)) };
 }

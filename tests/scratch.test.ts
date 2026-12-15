@@ -103,8 +103,4 @@ describe('the scratch folder (.beluga/scratch/)', () => {
     symlinkSync(outside, path.join(dir, '.context'));
     expect((await listScratch(dir)).map((f) => f.path)).toEqual([`${SCRATCH_DIR}/mine.png`]);
   });
-
-  it('is empty when there is no folder yet', async () => {
-    expect(await listScratch(mkdtempSync(path.join(os.tmpdir(), 'klaud-scratch-none-')))).toEqual([]);
-  });
 });

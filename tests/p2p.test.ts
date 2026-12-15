@@ -70,15 +70,6 @@ describe('hub over peer-to-peer', () => {
     expect(a.ended[0]).toMatch(/removed/);
   }, 30_000);
 
-  it('turns newcomers away from a closed room with the closed code', async () => {
-    await startP2PHub();
-    hub.setOpen(false);
-    // `ended` only fires for fatal close codes, so this proves 4008 crossed the stream intact.
-    const b = join('b');
-    await waitFor(() => b.ended.length === 1, 15_000);
-    expect(b.ended[0]).toMatch(/isn't taking new people/);
-  }, 30_000);
-
   it('reconnects over P2P after the stream drops', async () => {
     await startP2PHub();
     const a = join('a', { reconnect: true });

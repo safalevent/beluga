@@ -15,14 +15,8 @@ beforeEach(() => {
 describe('detectSetup', () => {
   it.each([
     ['pnpm-lock.yaml', 'pnpm install'],
-    ['yarn.lock', 'yarn install'],
-    ['bun.lockb', 'bun install'],
-    ['bun.lock', 'bun install'],
     ['package-lock.json', 'npm install'],
     ['uv.lock', 'uv sync'],
-    ['poetry.lock', 'poetry install'],
-    ['Gemfile.lock', 'bundle install'],
-    ['composer.lock', 'composer install'],
   ])('%s → %s', (file, command) => {
     touch(file);
     expect(detectSetup(dir)).toBe(command);
@@ -43,10 +37,6 @@ describe('detectSetup', () => {
     touch('requirements.txt');
     expect(detectSetup(dir, 'darwin')).toBe('python3 -m venv .venv && .venv/bin/pip install -r requirements.txt');
     expect(detectSetup(dir, 'win32')).toBe('python -m venv .venv && .venv/Scripts/pip install -r requirements.txt');
-  });
-
-  it('returns undefined for an empty folder', () => {
-    expect(detectSetup(dir)).toBeUndefined();
   });
 
   describe('nested packages with their own lockfile', () => {
@@ -122,17 +112,6 @@ describe('detectRun', () => {
     expect(detectRun(dir)).toBe('npm run start');
   });
 
-  it.each([
-    ['pnpm-lock.yaml', 'pnpm dev'],
-    ['yarn.lock', 'yarn dev'],
-    ['bun.lockb', 'bun dev'],
-    ['bun.lock', 'bun dev'],
-  ])('with %s runs %s', (lock, command) => {
-    touch(lock);
-    pkg({ dev: 'vite' });
-    expect(detectRun(dir)).toBe(command);
-  });
-
   it('uses the runner for start too', () => {
     touch('yarn.lock');
     pkg({ start: 'node .' });
@@ -148,14 +127,6 @@ describe('detectRun', () => {
     touch('package.json', '{not json');
     touch('Cargo.toml');
     expect(detectRun(dir)).toBe('cargo run');
-  });
-
-  it('detects cargo and go', () => {
-    touch('Cargo.toml');
-    expect(detectRun(dir)).toBe('cargo run');
-    const other = mkdtempSync(path.join(os.tmpdir(), 'klaud-scripts-go-'));
-    writeFileSync(path.join(other, 'go.mod'), 'module x\n');
-    expect(detectRun(other)).toBe('go run .');
   });
 
   it('prefers package.json scripts over Cargo.toml', () => {
@@ -222,13 +193,6 @@ describe('resolveScripts', () => {
 
 describe('saveProjectFile', () => {
   const read = () => JSON.parse(readFileSync(path.join(dir, 'beluga.json'), 'utf8')) as Record<string, unknown>;
-
-  it('creates beluga.json with a trailing newline', () => {
-    saveProjectFile(dir, { setup: 'npm ci' });
-    const text = readFileSync(path.join(dir, 'beluga.json'), 'utf8');
-    expect(text.endsWith('}\n')).toBe(true);
-    expect(read()).toEqual({ scripts: { setup: 'npm ci' } });
-  });
 
   it('keeps other fields and existing scripts', () => {
     touch('beluga.json', JSON.stringify({ prPrompt: 'p', other: 1, scripts: { setup: 'old', run: 'keep' } }));

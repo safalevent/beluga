@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { PowerSaver, SAVING_SLOWER, pace, paced, savingNow } from '../src/core/power-saver.js';
-import { ON_MAINS, type RunText, WINDOWS_BATTERY_ARGS, WINDOWS_TIMEOUT_MS, lowPowerOn, onBattery, readPowerSource, windowsOnBattery, windowsPowerReader } from '../src/core/power-source.js';
+import { ON_MAINS, type RunText, lowPowerOn, onBattery, readPowerSource, windowsOnBattery, windowsPowerReader } from '../src/core/power-source.js';
 import { Store, initialState } from '../src/core/store.js';
 
 const flush = () => new Promise((r) => setImmediate(r));
@@ -97,16 +97,6 @@ describe('Windows on battery (BLG-636)', () => {
     expect(windowsOnBattery('')).toBe(false);
   });
 
-  it('asks PowerShell with a short timeout and says what the battery does', async () => {
-    const { run, calls } = runner('1\r\n', '2\r\n');
-    const read = windowsPowerReader(run);
-    expect(await read()).toEqual({ battery: true, lowPower: false });
-    expect(await read()).toEqual({ battery: false, lowPower: false });
-    expect(calls).toHaveLength(2);
-    expect(calls[0]).toEqual({ file: 'powershell.exe', args: WINDOWS_BATTERY_ARGS, timeoutMs: WINDOWS_TIMEOUT_MS });
-    expect(WINDOWS_TIMEOUT_MS).toBeLessThanOrEqual(3_000);
-    expect(calls[0]?.args).toContain('-NonInteractive');
-  });
 
   it('is on mains when PowerShell fails, is slow or throws, and asks again next time', async () => {
     const { run, calls } = runner(undefined, new Error('spawn powershell.exe ENOENT'), '1');

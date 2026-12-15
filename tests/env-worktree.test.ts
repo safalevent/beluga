@@ -52,7 +52,7 @@ describe('.env.example placeholders (BLG-925)', () => {
 });
 
 describe('applyEnvChanges with removed keys', () => {
-  it('takes removed keys out of the main file only when asked', () => {
+  it('takes removed keys out of the main file only when asked', async () => {
     const dir = realpathSync(mkdtempSync(path.join(os.tmpdir(), 'beluga-envback-')));
     const wt = path.join(dir, 'wt');
     const main = path.join(dir, 'main');
@@ -61,9 +61,9 @@ describe('applyEnvChanges with removed keys', () => {
     writeFileSync(path.join(wt, '.env'), 'A=2\n');
     const change = { file: '.env', added: [], changed: ['A'], removed: ['B'], binary: false };
     writeFileSync(path.join(main, '.env'), '# keep\nA=1\nB=old\n');
-    applyEnvChanges(wt, main, [change]);
+    await applyEnvChanges(wt, main, [change]);
     expect(readFileSync(path.join(main, '.env'), 'utf8')).toBe('# keep\nA=2\nB=old\n');
-    applyEnvChanges(wt, main, [change], { removed: true });
+    await applyEnvChanges(wt, main, [change], { removed: true });
     expect(readFileSync(path.join(main, '.env'), 'utf8')).toBe('# keep\nA=2\n');
   });
 });

@@ -267,11 +267,20 @@ Columns: **Core** is the API method or intent it uses; **Mac** is where you find
 | `machines.look` | ✓ Settings › Your Computers › a computer › its name (rename in place) and its icon |
 | `machines.placement` | ✓ Settings › Your Computers › Run New Work On: where new work goes now, and why |
 | `machines.list` | ✓ Settings › Your Computers: each computer's icon, name, kind and region, online or offline, its load and health with fixes (also `beluga computers`) |
+| `machines.reach` | ✓ Runs on: sending to a computer that looked asleep or offline reaches it first ("Reaching …" on the starting page), and Try Again there |
 | `machines.devices` | – `beluga computers` on a computer: the apps and phones that may drive it (docs/machines.md) |
 | `machines.secrets` | ✓ Settings › Your Computers › a computer › ••• › Keep My Secrets in Sync With… (asked once for it) / Stop Syncing My Secrets |
 | `machines.settingsSync` | ✓ Settings › Your Computers › Your Settings: they follow you to every computer, and a conflict is said |
 | `machines.settingsSync.clear` | ✓ Settings › Your Computers › Your Settings › a conflict's Got It |
 | `machines.alwaysOn` | ✓ Settings › Your Computers › a computer › ••• › Make Always On… (one confirmation, and Run New Work On There Too), and Make This Mac Always On under You on the Network |
+| `machines.outbox` | ✓ a conversation on a computer that's offline: each message you sent shows as Waiting for <computer> above the box |
+| `machines.outbox.cancel` | ✓ a waiting message's Cancel; on the phone, Home › Waiting to Send › Cancel (1.69) |
+| `machines.copy` | ✓ Settings › Your Computers › Copied From Another Computer: this Beluga is a copy, held offline as you |
+| `machines.copy.keepHere` | ✓ Settings › Your Computers › Copied From Another Computer › This Mac Is Me |
+| `machines.copy.makeMine` | ✓ the copy's sheet over the window › Make It One of My Devices (and Settings › Your Computers › Copied From Another Computer); `beluga computers make-mine`; on the phone, its Needs You item where the phone reaches it (1.69) |
+| `machines.copy.startFresh` | ✓ the copy's sheet over the window › Start Fresh; `beluga computers start-fresh`; on the phone, its Needs You item (1.69) |
+| `machines.keepRunning` | ✓ Settings › Your Computers › When You Quit Beluga: whether this Mac keeps running for your other devices, and why |
+| `machines.keepRunning.set` | ✓ Settings › Your Computers › When You Quit Beluga › Keep Running (on, off: stops fully when you quit) |
 | `machines.alwaysOn.status` | ✓ Settings › Your Computers › You on the Network: this Mac or your Always On, and a move under way; the Always On tag on its computer |
 | `machines.forget` | ✓ Settings › Your Computers › a computer › ••• › Forget (also `beluga computers forget <name>` on any of your devices) |
 | `machines.ready.start` | ✓ a new worktree, plan or sentinel sent to a computer that doesn't have the project: Getting … ready, on the new worktree (BLG-787, BLG-788); a Plastic project (`plastic:<rep>`, with its branch and code-only flag) is made there with cm |
@@ -365,6 +374,7 @@ Columns: **Core** is the API method or intent it uses; **Mac** is where you find
 | `workspaces.startChat` | ✓ New chat composer: starts on the first message with the selected Act/Plan mode; its title is the message's first 40 characters |
 | `workspaces.startWorktree` | ✓ (→ the new worktree's id; `plan`: its agent plans first; `tasks`: Advanced Planning, its conversation is a draft plan's home (the home composer's new worktree mode menu); `quiet`: the window stays put; `agent`: who works it, from the home composer's Create Worktree ▾ › Start with ▸ (BLG-506); `land`: Straight to main, both new-worktree boxes' When done (BLG-973); `copy`: a full copy, an instant copy or one with caches, both new-worktree boxes' Copy, shown where an instant copy can be made (BLG-1051, BLG-1066). The phone's Ask › a project › Worktree, with Plan first, since 1.5, and its agent chip (1.35); Your Mac's `start_worktree`) |
 | `workspaces.branches` | New worktree › Based on popup (a Plastic project: the server's branches, the worked-on branch first) |
+| `workspaces.takeOver` | work another device of yours asked for (BLG-1340), on the computer that runs it: its conversation's Take Over Here (BLG-1342) makes it this computer's own; on the phone, the conversation's Take Over Here (1.69) |
 | `workspaces.fork` | ✓ (`copy`: an instant or a full copy, else the project's New worktrees setting; an instant fork keeps everything, BLG-1051). A Plastic task: a new task on a branch at its changeset, with its pending files |
 | `workspaces.editPrompt` | Edit on your own message (hover, or right-click › Edit Message) › the message opens in place: Rewind Here or New Fork, then ↩. A Plastic task goes back to the message's changeset (what came after moves to an `-undone` branch) |
 | `workspaces.continueInWorktree` | Continue in New Worktree… (toolbar and the ask banner) › sheet: Task, Based on, Agent (BLG-506: one that can't resume the conversation starts fresh, handed it, and the sheet says so), Name (the chat becomes the worktree) |
@@ -530,6 +540,13 @@ Columns: **Core** is the API method or intent it uses; **Mac** is where you find
 | `projects.icon` | ✓ project icons in the sidebar |
 | `projects.iconAt` | ✓ icons of suggested folders |
 | `projects.setIcon` | ✓ right-click a project › Change Icon… |
+| `account.status` | ✓ Settings › Account (who you are, the accounts on this computer) and the signed-out screen |
+| `account.save` | ✓ Settings › Account › Save My Account… (the no-password words, an optional passphrase with its strength, then the Save panel); Sign Out… › Save My Account First… |
+| `account.signOut` | ✓ Settings › Account › ••• › Sign Out… (what leaves the window, what stays on this computer, Save My Account First… when no file was ever saved) |
+| `account.signIn` | ✓ the signed-out screen: an account’s Sign In, Sign In with a File… (the passphrase asked for when the file is locked); first run: I Have an Account File |
+| `account.switch` | ✓ Settings › Account › Accounts on this computer › Switch |
+| `account.forget` | ✓ Settings › Account › ••• › Forget This Account…, and each other account’s ••• |
+| `account.startNew` | ✓ the signed-out screen › Start a New Account |
 | `network.setEnabled` | ✓ the Friends card’s Turn On, Settings › People & access › Talk with friends directly (starts and stops live) |
 | `network.status` | ✓ the network is on (the Friends card, Settings › People & access) |
 | `network.friends.list` | ✓ sidebar Friends, the one people list (presence dots, notes, unread, relayed link; a friend in your room also shows their agent on and Following there) |
@@ -754,7 +771,9 @@ Columns: **Core** is the API method or intent it uses; **Mac** is where you find
 | `team.knock` | ✓ a task's page, after "Ata is working on this": Knock to Join (pick whose worktree when several teammates are on it); Knock Again after a Not Now |
 | `team.cancelKnock` | ✓ Take Back next to "Knocked. Waiting for Ata to let you in" on the task's page |
 | `team.answerKnock` | ✓ the knock's card in the worktree's chat (Let In as Editor, Let In as Viewer; ••• › Not Now) and the bell's row; the phone's card (Let In as Editor / Not Now / Let In as Viewer) |
-| `team.envDecide` | ✓ a teamed project's page › Environment: the teammate, the key names their Mac lacks (hover for every name), Send Once, Don't Send, ••• › Always for This Team; the bell's row; the phone's card (Send Once / Don't Send / Always for This Team) |
+| `team.envDecide` | ✓ a teamed project's page › Environment: the teammate, the key names their Mac lacks (hover for every name), Review (a sheet with every name by file, ticked: Send N Keys, Don't Send, and "From now on, send keys teammates lack without asking"), Don't Send, ••• › Send All N Once / Always for This Team; the bell's row (click it or Review for the same sheet; Don't Send; right-click › Send N Keys / Always for This Team); the phone's card (Send N Keys / Don't Send / Always for This Team) |
+| `team.envOfferAsk` | ✓ a teammate has keys this Mac lacks (BLG-1363): the project page's Environment › Review (a sheet with every name by file, ticked: Ask for N Keys); the bell's row (click it or Review for the same sheet; right-click › Ask for N Keys); the phone's card (Ask for N Keys / Not Now) |
+| `team.envOfferSkip` | ✓ the same rows' and sheet's Not Now; the phone's card |
 | `team.envForget` | ✓ a teamed project's page › Environment › Teammates get keys they lack from yours without asking › Ask Each Time |
 | `team.envShare` | ✓ a teamed project's Environment settings: a key's mark › Share Yours with the Team; the team bar's Share N With the Team, ••• › Share Your Changes / Share N Only You Have |
 | `team.envFetch` | ✓ a teamed project's Environment settings: a key's mark › Use bob's; the team bar's Fetch N / Use Newer (N) |
@@ -775,7 +794,7 @@ Columns: **Core** is the API method or intent it uses; **Mac** is where you find
 | `plans.setPaused` | ✓ Pause / Resume on a plan's page |
 | `plans.close` | ✓ Close Plan… in the ••• of a chat's Plan tab, after a confirm (the `chatPlans` pref; refused with it off); the chat's agent closes it with `plan_close` when you ask; the phone can call it (1.65) · external agents: `plans_close` |
 | `plans.ofHome` | ✓ Earlier Plans in the ••• of a chat's Plan tab, and under New Plan (each opens read-only); a chat's plans, newest first, closed and done ones too; the phone's plan band counts the earlier ones (`ConvView.plan.earlier`, 1.65) |
-| `plans.setParallel` | ✓ a plan's ⋯ › Run at Once ▸ |
+| `plans.setParallel` | ✓ a plan's ⋯ › Run at Once ▸ (up to 32; above 8 it warns that it may slow or freeze the computer, BLG-1366), and ⋯ › Plan Settings… › At once |
 | `plans.setWorkAgent` | ✓ Approve Plan's ▾ › Approve, worked by ▸ and Verify, Then Approve ▸ (BLG-506); the header's agents button › Builder ▸ goes through `plans.setRoleAgent` (BLG-982); the phone's plan page › ⋯ › Agent for its work, with a Mac before 1.58 |
 | `plans.setRoleAgent` | ✓ a plan's header agents button (one name, or “3 Agents”) › Planner ▸ · Builder ▸ · Checker ▸ (BLG-982), each named with its model as Plan Settings says it, ▸ agent ▸ model: who plans, builds or checks from now on (the toast says what changes); ⋯ › Plan Settings… › Agents, New Plan's own row (one agent, or Mix Agents: any runtime and model per part), saved with the rest of the sheet; the phone's plan page › ⋯ › Plans with / Builds with / Checks with (1.58) |
 | `plans.setFullAuto` | ✓ a plan's “Runs on …” › Autopilot › Never wait for me (BLG-981), and ⋯ › Plan Settings… › Autopilot › Never wait for me (saved with the rest of the sheet); the header then says Runs on Full Autopilot; the phone's How it runs › Full Autopilot (1.58) · external agents: refused, as Full Autopilot answers approvals for you |

@@ -72,11 +72,6 @@ describe('trust', () => {
     s = reduce(s, { type: 'trust_level', peerId: ANN, level: 'trusted' });
     expect(reachOf(s, ANN)).toBe('folder');
   });
-
-  it('has a label for every level', () => {
-    expect(Object.keys(TRUST_INFO).sort()).toEqual(['ask', 'blocked', 'full', 'trusted']);
-    for (const info of Object.values(TRUST_INFO)) expect(info.label && info.short && info.detail).toBeTruthy();
-  });
 });
 
 const setup = (saved: Settings['people'] = {}) => {

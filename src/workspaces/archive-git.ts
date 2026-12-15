@@ -1,6 +1,7 @@
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, lstatSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { lstat, readdir } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { GIT_IN_ENGLISH, gitEnv } from './git.js';
@@ -113,7 +114,7 @@ export async function submodulesIn(dir: string): Promise<string[]> {
  * with it): changes, a stash, a branch or commits no remote has. Fails closed: git can't tell → refuse.
  */
 export async function submoduleOnlyHere(at: string): Promise<string | undefined> {
-  if ((await git(at, ['status', '--porcelain'])).trim()) return 'uncommitted changes';
+  if ((await git(at, ['--no-optional-locks', 'status', '--porcelain'])).trim()) return 'uncommitted changes';
   if ((await git(at, ['stash', 'list'])).trim()) return 'a stash';
   const branches = (await git(at, ['for-each-ref', '--format=%(refname)', 'refs/heads'])).split('\n').filter(Boolean);
   for (const ref of ['HEAD', ...branches]) if ((await git(at, ['rev-list', '-n', '1', ref, '--not', '--remotes'])).trim()) return ref === 'HEAD' ? 'commits that aren’t pushed' : `the branch ${ref.replace('refs/heads/', '')}, which no remote has`;
@@ -125,16 +126,20 @@ export async function untrackedDirs(dir: string): Promise<string[]> {
   return (await git(dir, ['ls-files', '--others', '--exclude-standard', '--directory', '-z'], undefined, LONG_MS)).split('\0').filter((r) => r.endsWith('/'));
 }
 
-/** Files' sizes and times under these paths, as one hash (the same twice: nothing in them changed). */
-export function fingerprint(dir: string, rels: readonly string[]): string {
+/**
+ * Files' sizes and times under these paths, as one hash (the same twice: nothing in them changed).
+ * Walked with fs promises, one entry at a time (BLG-1322): a kept node_modules no longer holds up
+ * the daemon, nor fills the fs thread pool the rest of Beluga reads through.
+ */
+export async function fingerprint(dir: string, rels: readonly string[]): Promise<string> {
   const h = createHash('sha1');
-  const walk = (rel: string): void => {
-    const st = lstatSync(path.join(dir, rel), { throwIfNoEntry: false });
+  const walk = async (rel: string): Promise<void> => {
+    const st = await lstat(path.join(dir, rel)).catch(() => undefined);
     if (!st) return void h.update(`${rel}\0gone\n`);
     h.update(`${rel}\0${st.size}\0${st.mtimeMs}\0${st.mode}\n`);
-    if (st.isDirectory()) for (const name of readdirSync(path.join(dir, rel)).sort()) walk(path.join(rel, name));
+    if (st.isDirectory()) for (const name of (await readdir(path.join(dir, rel))).sort()) await walk(path.join(rel, name));
   };
-  for (const rel of [...rels].sort()) walk(rel.replace(/\/$/, ''));
+  for (const rel of [...rels].sort()) await walk(rel.replace(/\/$/, ''));
   return h.digest('hex');
 }
 
@@ -203,10 +208,20 @@ export async function unpackKeeping(file: string, dir: string): Promise<void> {
 }
 
 /**
- * xz's own default: within a few percent of its smallest (9), several times faster, and about
- * 94 MB of memory to compress instead of 674 MB.
+ * xz's fastest level (BLG-1322). The default (6) kept a core busy for minutes on a big worktree;
+ * 1 is several times faster, about 10 MB of memory, and the file is only somewhat bigger (what's
+ * kept is mostly small env and build files, and an archive is restored at most once).
  */
-const XZ_LEVEL = 6;
+export const XZ_LEVEL = 1;
+
+/**
+ * tar at the lowest CPU priority (BLG-407, BLG-1322), as du runs: packing never takes the computer
+ * from you, Claude or the daemon. Windows has no nice, and a system without one runs tar as it is.
+ */
+export function lowPriority(cmd: string, args: readonly string[], platform: NodeJS.Platform = process.platform): [string, string[]] {
+  return platform === 'win32' || !NICE ? [cmd, [...args]] : [NICE, ['-n', '19', cmd, ...args]];
+}
+const NICE = ['/usr/bin/nice', '/bin/nice'].find((p) => existsSync(p));
 
 /**
  * Pack these (relative) paths of `dir` into `base` + `.xz` (or `.gz` when this tar can't write xz:
@@ -221,7 +236,8 @@ export async function pack(dir: string, rels: readonly string[], base: string): 
     const gnu = (await tarFlavor()) === 'gnu';
     const xz = `${base}.xz`;
     const gz = `${base}.gz`;
-    const create = (file: string, args: readonly string[], env?: Record<string, string>): Promise<string> => run(tarCommand(), ['-c', ...args, '-f', file, '-C', dir, '--null', '-T', list], { cwd: dir, timeoutMs: TAR_TIMEOUT_MS, ...(env ? { env } : {}) });
+    const tar = (args: readonly string[], env?: Record<string, string>): Promise<string> => run(...lowPriority(tarCommand(), args), { cwd: dir, timeoutMs: TAR_TIMEOUT_MS, ...(env ? { env } : {}) });
+    const create = (file: string, args: readonly string[], env?: Record<string, string>): Promise<string> => tar(['-c', ...args, '-f', file, '-C', dir, '--null', '-T', list], env);
     let file = xz;
     try {
       // bsdtar takes xz's level as an option; GNU tar runs xz, which reads it from XZ_OPT.
@@ -231,7 +247,7 @@ export async function pack(dir: string, rels: readonly string[], base: string): 
       file = gz;
       await create(gz, ['-z']);
     }
-    const listed = new Set((await run(tarCommand(), ['-t', '-f', file], { cwd: dir, timeoutMs: TAR_TIMEOUT_MS })).split(/\r?\n/).map((l) => l.replace(/\/$/, '')));
+    const listed = new Set((await tar(['-t', '-f', file])).split(/\r?\n/).map((l) => l.replace(/\/$/, '')));
     const missing = names.find((n) => !listed.has(n));
     if (missing) throw new ArchiveError(`Couldn’t pack ${missing}`);
     return file;

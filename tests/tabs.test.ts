@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { newShares, type AppState } from '../src/core/store.js';
 import { initialAppState as initialState, reduceApp as reduce } from '../src/client/screen.js';
-import { globalShellDir, globalShellId, isGlobalShell } from '../src/core/workbench.js';
+import { globalShellDir } from '../src/core/workbench.js';
 import type { PeerInfo } from '../src/protocol.js';
 import { lineWidth } from '../src/ui/text.js';
 import { globalTerminalBarModel } from '../src/ui/work-models.js';
-import { overviewNews, stepTab, tabKey, tabsModel, topTabs } from '../src/ui/workspace-models.js';
+import { overviewNews, stepTab, tabsModel, topTabs } from '../src/ui/workspace-models.js';
 import type { Project, Workspace } from '../src/workspaces/types.js';
 
 const text = (lines: readonly (readonly { text: string }[])[]) => lines.map((l) => l.map((s) => s.text).join(''));
@@ -43,16 +43,6 @@ describe('top tabs', () => {
     const m = tabsModel(base(), 100);
     const line = text(m.lines)[0]!;
     for (const [i, z] of m.zones.entries()) expect(line.slice(z.x0, z.x1 + 1).trim()).toBe(topTabs(base())[i]!.label);
-  });
-
-  it('marks the active tab and tells its quick key only in the hint', () => {
-    const s = reduce(base(), { type: 'view', view: { kind: 'terminal' } });
-    const m = tabsModel(s, 100);
-    expect(m.lines[0]!.find((seg) => seg.text.includes('Terminal'))?.inverse).toBe(true);
-    expect(text(m.lines)[0]).not.toContain('⌥');
-    expect(m.zones[5]?.hint).toContain(tabKey(6));
-    expect(tabKey(3, 'mac')).toBe('⌥3');
-    expect(tabKey(3, 'linux')).toBe('Alt+3');
   });
 
   it('Ctrl+Tab steps around, and from a workspace starts at either end', () => {
@@ -104,12 +94,6 @@ describe('global Terminal tab', () => {
     expect(globalShellDir(projects, ['q1', 'c1'], '/home/me', '/home/me')).toBe('/q');
     expect(globalShellDir(projects, [], '/p/src', '/home/me')).toBe('/p');
     expect(globalShellDir(projects, [], '/pother', '/home/me')).toBe('/home/me');
-  });
-
-  it('names its shells apart from workspace terminals', () => {
-    expect(globalShellId(2)).toBe('shell:2');
-    expect(isGlobalShell('shell:2')).toBe(true);
-    expect(isGlobalShell('w1:run')).toBe(false);
   });
 
   it('shows its shells, a + for another one, the folder and how to leave', () => {

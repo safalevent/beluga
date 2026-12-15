@@ -2,7 +2,7 @@ import { mkdtempSync, readFileSync, statSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { type Capabilities, DEFAULT_CAPABILITIES, type RequestFacts, type Rule, capabilitiesFrom, decideAccess, declineReason, expiryLabel, offersFor, ruleFor, ruleLabel, ruleMatches, scopeChoices, within } from '../../src/core/gateway/access.js';
+import { type Capabilities, DEFAULT_CAPABILITIES, type RequestFacts, type Rule, capabilitiesFrom, decideAccess, offersFor, ruleFor, ruleMatches, within } from '../../src/core/gateway/access.js';
 import { RuleBook } from '../../src/core/gateway/rule-book.js';
 
 /** Rules and capabilities: who may have their Claude do what here, decided in a fixed order. */
@@ -18,11 +18,10 @@ describe('deciding a request', () => {
     expect(decide('blocked', task(), [rule({})])).toMatchObject({ verdict: 'decline', by: 'blocked' });
   });
 
-  it('a capability that is off declines first, even over an allow rule, saying which', () => {
+  it('a capability that is off declines first, even over an allow rule', () => {
     const screenOff: Capabilities = { ...DEFAULT_CAPABILITIES, levels: { ...DEFAULT_CAPABILITIES.levels, screen: { ask: 'off', trusted: 'ask', full: 'allow' } } };
     const d = decide('ask', task({ needs: ['screen'] }), [rule({ needs: ['screen'] })], screenOff);
     expect(d).toMatchObject({ verdict: 'decline', by: 'capability', caps: ['screen'] });
-    expect(declineReason(d, 'bob')).toBe("bob's Beluga doesn't let you see the screen");
   });
 
   it('trust decides first for trusted and full trust when every capability it needs is Allow', () => {
@@ -46,7 +45,6 @@ describe('deciding a request', () => {
     expect(decide('full', task({ needs: ['shell'] }), [rule({ decision: 'decline', needs: ['shell'] })])).toMatchObject({ verdict: 'decline', by: 'rule' });
     expect(decide('trusted', task(), [rule({ decision: 'ask' })])).toMatchObject({ verdict: 'ask', by: 'rule' });
     expect(decide('trusted', task(), [rule({ decision: 'ask' }), rule({ id: 'r_test0002', decision: 'decline' }), rule({ id: 'r_test0003' })])).toMatchObject({ verdict: 'decline' });
-    expect(declineReason(decide('full', task(), [rule({ decision: 'decline' })]), 'bob')).toBe('bob has a rule that declines requests like this one');
     // A decline rule for the screen doesn't touch a request that doesn't need it.
     expect(decide('trusted', task({ needs: ['files'] }), [rule({ decision: 'decline', needs: ['screen'] })])).toMatchObject({ verdict: 'allow', by: 'trust' });
   });
@@ -89,8 +87,6 @@ describe('rules: scope and expiry', () => {
     expect(ruleMatches(rule({ expiresAt: NOW - 1 }), task(), NOW)).toBe(false);
     expect(ruleMatches(rule({ expiresAt: NOW + 60_000 }), task(), NOW)).toBe(true);
     expect(decide('ask', task(), [rule({ expiresAt: NOW - 1 })])).toMatchObject({ verdict: 'ask' });
-    expect(expiryLabel({ expiresAt: NOW - 1 }, NOW)).toBe('expired');
-    expect(expiryLabel({}, NOW)).toBe('never expires');
   });
 
   it('"Always" writes a rule matching the request: person, kind, needs, project (or anywhere), expiry', () => {
@@ -103,10 +99,6 @@ describe('rules: scope and expiry', () => {
     expect(ruleMatches(anywhere, task({ needs: ['shell'], project: 'api' }), NOW)).toBe(true);
     const cmd = ruleFor({ peerId: KAY, kind: 'command', needs: ['shell'], command: 'npm test', folder: '/p/api' }, 'kay', { scope: 'this', command: 'this', expiry: 'week' }, NOW, 'r_fromreq03');
     expect(cmd).toMatchObject({ kind: 'command', command: 'npm test', folder: '/p/api', needs: [] });
-    expect(ruleLabel(here)).toBe('Requests to your agent that need at most: run commands, work in your projects · in landing');
-    expect(ruleLabel(cmd)).toBe('The command `npm test` · in /p/api');
-    expect(scopeChoices(facts)).toEqual({ this: 'Only in landing', any: 'In any project' });
-    expect(scopeChoices(task())).toBeUndefined();
   });
 });
 

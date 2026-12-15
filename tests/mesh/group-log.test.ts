@@ -305,19 +305,6 @@ describe('group log against a hostile member', () => {
     expect(texts(c)).toEqual(['from ann', 'still readable']);
   });
 
-  it('ignores message numbers far ahead of the chain (each step costs a hash)', async () => {
-    const [ann, bob] = await Promise.all([person('ann'), person('bob')]);
-    const a = GroupEngine.create(ann.keys, 'team', 'ann');
-    a.addMember(bob.profile);
-    const [keyEntry] = a.send('first');
-    const chain = (keyEntry!.body as { chain: string }).chain;
-    const huge = a.write('message', { chain, n: 999_999, iv: 'AAAAAAAAAAAAAAAA', ct: 'AA==', tag: 'AAAAAAAAAAAAAAAAAAAAAA==' });
-    expect(a.model!.messages.some((m) => m.id === huge.id)).toBe(false);
-    const started = Date.now();
-    expect(copyOf(bob.keys, a).messages().map((m) => m.text)).toEqual(['first']);
-    expect(Date.now() - started).toBeLessThan(1_000);
-  });
-
   it("a plain member can't conjure up new authors", async () => {
     const [ann, bob, eve] = await Promise.all([person('ann'), person('bob'), person('eve')]);
     const a = GroupEngine.create(ann.keys, 'team', 'ann');

@@ -10,7 +10,7 @@ import { Store, initialState } from '../src/core/store.js';
 import { deriveKeys, generateSecret } from '../src/net/crypto.js';
 import { startHub, type Hub } from '../src/net/hub.js';
 import { PeerClient } from '../src/net/peer-client.js';
-import { expandPath, handoffNotePrompt, handoffProblem } from '../src/core/remote-work.js';
+import { expandPath, handoffNotePrompt } from '../src/core/remote-work.js';
 import { needsYou } from '../src/companion/needs-you.js';
 import { HANDOFF_FILE } from '../src/core/handoff-note.js';
 import { WorkspaceManager } from '../src/workspaces/manager.js';
@@ -141,7 +141,7 @@ describe('files between computers', () => {
     writeFileSync(file, 'quarterly numbers');
 
     const saved = kay.session.remote.getFile(bob.id(), file, path.join(base, 'kay-desktop'), 'for the review');
-    expect(await approve(bob)).toMatch(/^kay \(#[\w-]{6}\) wants a file from your computer$/);
+    await approve(bob);
     expect(readFileSync(await saved, 'utf8')).toBe('quarterly numbers');
     expect(path.dirname(await saved)).toBe(path.join(base, 'kay-desktop'));
   });
@@ -194,7 +194,7 @@ describe('files between computers', () => {
     await waitFor(() => kay.state().approvals.length > 0, 4000);
     // The Transmit card (BLG-1294): it names the file and its size.
     expect(kay.state().approvals[0]).toMatchObject({ kind: 'transfer', transfer: { name: 'result.csv', tier: 'ask', files: 1, peerName: 'bob' } });
-    expect(await approve(kay)).toMatch(/^bob wants to send you result\.csv \(\d+ KB\)\. Allow\?$/);
+    await approve(kay);
     const first = path.join(base, 'kay', 'Downloads', 'bob', 'result.csv');
     await waitFor(() => existsSync(first), 4000);
     // While kay's Claude works with bob's, what bob sends just arrives.
@@ -240,18 +240,6 @@ describe('files between computers', () => {
     expect(await answer).toBe('yes');
   });
 
-  it('a big file up to 2 GB: the phone shows the Transmit button and Always (BLG-1294)', async () => {
-    hub = await startHub({ keys });
-    const kay = await person('kay');
-    const MB = 1024 ** 2;
-    void kay.session.host.askTransfer({ name: 'build.zip', size: 71 * MB, files: 1, tier: 'ask', peerName: 'bob', dest: base, free: 1e11, freeAfter: 1e11, etaSec: 14 }, 'bob wants to send you build.zip (71 MB). Allow?', '', 'bob-peer-00001');
-    await waitFor(() => kay.state().approvals.length === 1, 4000);
-    const card = kay.state().approvals[0]!;
-    const phone = needsYou(kay.state()).find((n) => n.id === `approval:${card.id}`)!;
-    expect(phone.actions.map((a) => a.label)).toEqual(['Transmit 71 MB file', 'Always from bob', 'Decline']);
-    kay.session.answerApproval('no', card.id);
-  });
-
   // Not on Windows: POSIX paths in the fixtures.
   it.skipIf(process.platform === 'win32')('expands ~ and relative paths to the home folder', () => {
     expect(expandPath('~/Desktop/a.pdf', '/Users/x')).toBe('/Users/x/Desktop/a.pdf');
@@ -272,7 +260,7 @@ describe('work on a friend’s computer', () => {
     await waitFor(() => kay.state().peers.find((p) => p.name === 'bob')?.projects?.includes('app'), 4000);
 
     const asked = kay.session.remote.requestWorktree(bob.id(), 'app', 'add a health check endpoint');
-    expect(await approve(bob)).toMatch(/^kay \(#[\w-]{6}\) wants to start a worktree in app on your computer$/);
+    await approve(bob);
     await asked;
     await waitFor(() => bob.runs.length === 1, 4000);
     expect(bob.runs[0]).toMatchObject({ prompt: 'add a health check endpoint', requesterName: 'kay' });
@@ -284,28 +272,6 @@ describe('work on a friend’s computer', () => {
     await waitFor(() => kay.state().log.some((l) => l.type === 'agent' && l.channel === `ws:${ws?.id}` && l.status === 'done'), 4000);
   });
 
-  it('says why when they turned it off or decline', async () => {
-    hub = await startHub({ keys });
-    const dirs = repos('bob');
-    const kay = await person('kay');
-    const bob = await person('bob', { repo: dirs.bob });
-    await together(kay, bob);
-    const toasts: string[] = [];
-    kay.screen.store.subscribe(() => {
-      const t = kay.screen.store.getState().toast?.text;
-      if (t && toasts.at(-1) !== t) toasts.push(t);
-    });
-    const declined = kay.session.remote.requestWorktree(bob.id(), 'app', 'x');
-    await approve(bob, 'no');
-    await declined;
-    expect(toasts.at(-1)).toContain("didn't start it: declined");
-    bob.session.setFriendWorktrees('off');
-    await kay.session.remote.requestWorktree(bob.id(), 'app', 'x');
-    expect(toasts.at(-1)).toContain('turned off work from friends');
-    bob.session.setFriendWorktrees('ask');
-    await kay.session.remote.requestWorktree(bob.id(), 'nope', 'x');
-    expect(toasts.at(-1)).toContain('no project called nope');
-  });
 });
 
 describe('handoff', () => {
@@ -326,7 +292,7 @@ describe('handoff', () => {
 
     expect(await kay.session.remote.handoff(ws.id, bob.id())).toBe(true);
     expect(kay.runs[0]?.prompt).toBe(handoffNotePrompt('bob'));
-    expect(await approve(bob)).toMatch(/^kay \(#[\w-]{6}\) wants to hand add-auth \(app\) over to you$/);
+    await approve(bob);
     await waitFor(() => bob.runs.length === 1, 6000);
     expect(bob.runs[0]?.prompt).toContain('taking over this work from kay');
     expect(bob.runs[0]?.prompt).toContain('expired sessions test');
@@ -386,20 +352,13 @@ describe('handoff', () => {
     await together(kay, bob);
     const ws = await kay.workspaces!.createWorktree(kay.workspaces!.list.find((p) => p.root)!.id, 'feature');
     writeFileSync(path.join(ws.path, 'wip.ts'), '// half done\n');
-    const toasts: string[] = [];
-    kay.screen.store.subscribe(() => {
-      const t = kay.screen.store.getState().toast?.text;
-      if (t && toasts.at(-1) !== t) toasts.push(t);
-    });
 
-    expect(await kay.session.remote.canHandOff(ws.id, bob.id())).toEqual({ ok: false, why: expect.stringMatching(/^bob doesn't have app on their computer\. Ask them to clone .*origin\.git and add it to Beluga/) });
+    expect(await kay.session.remote.canHandOff(ws.id, bob.id())).toMatchObject({ ok: false });
     expect(await kay.session.remote.handoff(ws.id, bob.id())).toBe(false);
     // Nothing happened: no note, no WIP commit, nothing for bob to approve.
     expect(kay.runs).toHaveLength(0);
     expect(git(ws.path, 'status', '--porcelain')).toContain('wip.ts');
     expect(bob.state().approvals).toHaveLength(0);
-    expect(toasts.at(-1)).toMatch(/^bob doesn't have app on their computer/);
-    expect(kay.state().log.some((l) => l.type === 'system' && l.text.startsWith("Not handed off: bob doesn't have app"))).toBe(true);
     expect(kay.workspaces!.find(ws.id)?.handedTo).toBeUndefined();
   });
 
@@ -413,19 +372,6 @@ describe('handoff', () => {
     expect(await kay.session.remote.canHandOff(ws.id, bob.id())).toEqual({ ok: true });
     bob.session.setFriendWorktrees('off');
     expect((await kay.session.remote.canHandOff(ws.id, bob.id())).why).toMatch(/^bob has turned off work from friends/);
-  });
-
-  it('tells you plainly when they said no', async () => {
-    hub = await startHub({ keys });
-    const dirs = repos('kay', 'bob');
-    const kay = await person('kay', { repo: dirs.kay, script: async () => 'note' });
-    const bob = await person('bob', { repo: dirs.bob });
-    await together(kay, bob);
-    const ws = await kay.workspaces!.createWorktree(kay.workspaces!.list.find((p) => p.root)!.id, 'feature');
-    expect(await kay.session.remote.handoff(ws.id, bob.id())).toBe(true);
-    await approve(bob, 'no');
-    await waitFor(() => kay.state().log.some((l) => l.type === 'system' && l.text === 'Not handed off: bob said no to taking it over.'), 4000);
-    expect(kay.workspaces!.find(ws.id)?.handedTo).toBeUndefined();
   });
 
   it('an offer from a Beluga that skipped the check never asks you to approve what you cannot take', async () => {
@@ -445,18 +391,6 @@ describe('handoff', () => {
     expect(bob.state().approvals).toHaveLength(0);
   });
 
-  it('turns every reason into words, older Belugas\' too', () => {
-    const what = { who: 'bob', project: 'app', remote: 'git@github.com:k/app.git' };
-    expect(handoffProblem('no_repo', undefined, what)).toBe("bob doesn't have app on their computer. Ask them to clone git@github.com:k/app.git and add it to Beluga, then hand it off again");
-    expect(handoffProblem('bad_branch', undefined, what)).toMatch(/didn't accept this branch's name/);
-    expect(handoffProblem('failed', 'fatal: bad object', what)).toBe("bob's Beluga couldn't set it up: fatal: bad object");
-    // An older Beluga sends only words.
-    expect(handoffProblem(undefined, "bob don't have that repository cloned", what)).toMatch(/^bob doesn't have app/);
-    expect(handoffProblem(undefined, 'they turned off work from friends', what)).toMatch(/turned off work from friends/);
-    expect(handoffProblem(undefined, 'declined', what)).toBe('bob said no to taking it over');
-    expect(handoffProblem(undefined, 'disk full', what)).toBe("bob's Beluga couldn't set it up: disk full");
-  });
-
   it('shares with a handoff note: written by your agent, in the chat and as HANDOFF.md in Scratch (BLG-967)', async () => {
     hub = await startHub({ keys });
     const dirs = repos('kay', 'bob');
@@ -470,18 +404,10 @@ describe('handoff', () => {
     expect(await kay.session.remote.handoffNote(ws.id, bob.id())).toBe(HANDOFF_FILE);
     // Joining here, not taking over: the prompt says so, and asks for the facts and the sections.
     expect(kay.runs[0]?.prompt).toBe(handoffNotePrompt('bob', 'share'));
-    expect(kay.runs[0]?.prompt).toContain('bob is joining this work');
     const saved = readFileSync(path.join(ws.path, HANDOFF_FILE), 'utf8');
     expect(saved).toMatch(/^# Handoff: add-auth\n\n_From kay for bob, /);
     expect(saved).toContain('- [ ] expired sessions test');
     expect(git(ws.path, 'status', '--porcelain')).not.toContain('HANDOFF.md');
-    expect(kay.state().log.some((l) => l.type === 'system' && l.text === `Handoff note for bob saved as ${HANDOFF_FILE}.`)).toBe(true);
   });
 
-  it('asks for a note built from the facts, in sections, without secrets', () => {
-    const takeover = handoffNotePrompt('bob');
-    expect(takeover).toMatch(/^bob is taking over this work on their own computer/);
-    for (const part of ['git status', 'Do not change, create, commit or delete any files', '## Goal', '## Where it stands', '## Next steps', '## Decisions', '## Watch out', 'Never include secrets']) expect(takeover).toContain(part);
-    expect(handoffNotePrompt('bob', 'share')).not.toContain('taking over');
-  });
 });

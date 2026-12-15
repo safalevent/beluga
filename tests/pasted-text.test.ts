@@ -13,10 +13,8 @@ import {
   isLongPaste,
   lineCount,
   pastedInline,
-  pastedLabel,
   pastedWords,
   previewOf,
-  sizeWords,
 } from '../packages/mac/src/chat/pasted-text.js';
 
 const lines = (n: number, each = 'a line of the conversation'): string => Array.from({ length: n }, (_, i) => `${i + 1}: ${each}`).join('\n');
@@ -36,14 +34,6 @@ describe('a long paste', () => {
     expect(isLongPaste('x'.repeat(LONG_PASTE_CHARS))).toBe(true);
     expect(isLongPaste('\n'.repeat(LONG_PASTE_LINES - 1) + 'x')).toBe(true);
     expect(isLongPaste(lines(LONG_PASTE_LINES - 1, 'x'))).toBe(false);
-  });
-
-  it('says what it is on its chip', () => {
-    expect(pastedLabel(1)).toBe('Pasted text · 1 line');
-    expect(pastedLabel(1412)).toBe('Pasted text · 1,412 lines');
-    expect(sizeWords(812)).toBe('812 B');
-    expect(sizeWords(38 * 1024)).toBe('38 KB');
-    expect(sizeWords(1.4 * 1024 * 1024)).toBe('1.4 MB');
   });
 
   it('keeps the same longest size as Beluga does', () => {

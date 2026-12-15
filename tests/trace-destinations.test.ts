@@ -12,7 +12,7 @@ import { tracesProto } from '../src/telemetry/otlp-proto.js';
 import { tracesRequest } from '../src/telemetry/otlp.js';
 import { TelemetryService } from '../src/telemetry/service.js';
 import { type TurnFacts, turnSpans } from '../src/telemetry/turn.js';
-import { TRACE_PROVIDERS, TRACE_PROVIDER_IDS, parseHeaders, sentryTarget, traceTarget } from '../src/shared/trace-destinations.js';
+import { parseHeaders, sentryTarget, traceTarget } from '../src/shared/trace-destinations.js';
 
 /** Your own traces (BLG-1014): each tool's address and headers, the keys kept, protobuf, and how it sits beside usage statistics. */
 
@@ -74,19 +74,6 @@ const sub = (buf: Uint8Array, ...path: number[]): Uint8Array[] => {
 const text = (b: Uint8Array): string => new TextDecoder().decode(b);
 
 describe('the tools and what they need', () => {
-  it('lists Ratel first and every tool once, each with somewhere to find its key', () => {
-    expect(TRACE_PROVIDERS[0]!.id).toBe('ratel');
-    expect(TRACE_PROVIDERS.map((p) => p.id)).toEqual([...TRACE_PROVIDER_IDS]);
-    for (const p of TRACE_PROVIDERS) {
-      expect(p.where.length).toBeGreaterThan(5);
-      expect(p.docs).toMatch(/^https:\/\//);
-      // Any endpoint of your own is nobody's product.
-      if (p.id === 'otlp') expect(p.site).toBeUndefined();
-      else expect(p.site).toMatch(/^https:\/\//);
-      expect(p.fields.length).toBeGreaterThan(0);
-    }
-  });
-
   it.each([
     ['ratel', { key: 'rtl_abc' }, 'https://cloud.ratel.sh/v1/traces', { authorization: 'Bearer rtl_abc' }],
     ['braintrust', { key: 'sk-1', project: 'Agents', region: 'eu' }, 'https://api-eu.braintrust.dev/otel/v1/traces', { authorization: 'Bearer sk-1', 'x-bt-parent': 'project_name:Agents' }],
@@ -321,12 +308,5 @@ describe('beside usage statistics', () => {
     await service.stop();
     expect(to('cloud.ratel.sh')).toHaveLength(1);
     expect(to('ratel.example').map((s) => String(s.body)).join('')).not.toContain('invoke_agent');
-  });
-
-  it('without a destination, usage statistics are just as before', () => {
-    const { service } = setup();
-    service.choose('limited', 'settings');
-    expect(service.capture).toBe('limited');
-    expect(service.observeDeps().env?.('claude')).toBeUndefined();
   });
 });

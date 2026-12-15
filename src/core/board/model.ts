@@ -583,7 +583,44 @@ export function titleFromName(name: string): string {
   return words ? words[0]!.toUpperCase() + words.slice(1) : 'Untitled task';
 }
 
-export const issueById = (board: BoardState, id: string): Issue | undefined => board.issues.find((i) => i.id === id);
+/** A board's tasks by id and by key (the first one wins, as a scan would find it). */
+interface IssueIndex {
+  readonly byId: ReadonlyMap<string, Issue>;
+  readonly byKey: ReadonlyMap<string, Issue>;
+}
+
+/**
+ * Lookups on a board’s task list (BLG-1362): a board of thousands of tasks, and a plan that looks
+ * each of its tasks up on every change, made one approval freeze the daemon for seconds. A list is
+ * never changed in place (a change makes a new one), so its index is kept with it. A list looked
+ * up only a few times is scanned: building an index costs about as much as several scans.
+ */
+const issueIndexes = new WeakMap<readonly Issue[], IssueIndex | number>();
+/** Scans of one list before it gets an index. */
+const SCANS_BEFORE_INDEX = 4;
+
+function indexOf(issues: readonly Issue[]): IssueIndex | undefined {
+  const seen = issueIndexes.get(issues) ?? 0;
+  if (typeof seen !== 'number') return seen;
+  if (seen < SCANS_BEFORE_INDEX) {
+    issueIndexes.set(issues, seen + 1);
+    return undefined;
+  }
+  const byId = new Map<string, Issue>();
+  const byKey = new Map<string, Issue>();
+  for (const i of issues) {
+    if (!byId.has(i.id)) byId.set(i.id, i);
+    if (!byKey.has(i.key)) byKey.set(i.key, i);
+  }
+  const index = { byId, byKey };
+  issueIndexes.set(issues, index);
+  return index;
+}
+
+export const issueById = (board: BoardState, id: string): Issue | undefined => {
+  const index = indexOf(board.issues);
+  return index ? index.byId.get(id) : board.issues.find((i) => i.id === id);
+};
 
 /** Whether a task answers to `key` (any case): its key now, or one it had before (renumbered, moved). */
 export const answersTo = (issue: Pick<Issue, 'key' | 'aliases'> | undefined, key: string): boolean => {
@@ -594,7 +631,9 @@ export const answersTo = (issue: Pick<Issue, 'key' | 'aliases'> | undefined, key
 /** A task by its key ("BOB-12", any case) or its id; else a key it had on another computer (its plan moved here). */
 export function findIssue(board: BoardState, ref: string): Issue | undefined {
   const k = ref.trim().toUpperCase();
-  return board.issues.find((i) => i.key === k) ?? board.issues.find((i) => i.id === ref.trim()) ?? board.issues.find((i) => i.aliases?.includes(k) && !i.movedTo);
+  const index = indexOf(board.issues);
+  const direct = index ? (index.byKey.get(k) ?? index.byId.get(ref.trim())) : (board.issues.find((i) => i.key === k) ?? board.issues.find((i) => i.id === ref.trim()));
+  return direct ?? board.issues.find((i) => i.aliases?.includes(k) && !i.movedTo);
 }
 
 /** The task a workspace (worktree) is doing, if any. */

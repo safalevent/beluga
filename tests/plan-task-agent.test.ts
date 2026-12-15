@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { AgentRef } from '../src/protocol.js';
-import { planAgentsQuiet, taskAgentSeen, taskAgentWords } from '../src/core/plans/task-agent.js';
+import { planAgentsQuiet, taskAgentSeen } from '../src/core/plans/task-agent.js';
 
 /** The agent and model a plan's task card names (src/core/plans/task-agent.ts), on the plan's roles. */
 
@@ -46,10 +46,6 @@ describe('a task card’s model', () => {
     expect(taskAgentSeen(undefined, { worktree: 'w1' }, st({ worktree: HAIKU }))).toEqual({ agent: HAIKU, ran: true });
   });
 
-  it('is named as upstream names a plan’s agents: the agent, with its model when one is known', () => {
-    expect(taskAgentWords(HAIKU)).toBe('Claude (Haiku)');
-    expect(taskAgentWords(CODEX)).toBe('Codex');
-  });
 
   it('names no agent when every task is on the planning chat’s agent', () => {
     // The planning chat (w1) is on Haiku; the plan's builder is Haiku too.

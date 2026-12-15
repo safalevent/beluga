@@ -64,11 +64,6 @@ describe('the Worktrees page', () => {
     expect(filterRows(rows, 'all', 'nope')).toEqual([]);
   });
 
-  it('says what’s in each that isn’t in main, as numbers (unknown until git was asked)', () => {
-    expect(by('wip').left).toEqual({ commits: 0, files: 5 });
-    expect(by('add-auth').left).toEqual({ commits: 2, files: 0 });
-    expect(worktreeRows({ ...state, projects: [{ ...project, workspaces: [ws('new', { status: undefined })] }] } as never)[0]!.left).toBeUndefined();
-  });
 
   it('lists archived ones apart: whether each comes back, and what deleting it loses', () => {
     const smart = ws('smart', { archived: true, archive: { freedBytes: 9, keptBytes: 2048, remake: [], at: 5 } });

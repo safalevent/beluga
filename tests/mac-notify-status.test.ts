@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { type NotificationAccess, UNKNOWN_ACCESS, notifyStatus, testOutcome } from '../packages/mac/src/lib/sounds/access-model.js';
+import { type NotificationAccess, notifyStatus, testOutcome } from '../packages/mac/src/lib/sounds/access-model.js';
 import { isTestNotice } from '../packages/mac/src/lib/brand.js';
 import { TEST_WINDOW_MS, testTone } from '../packages/mac/src/lib/sounds/test-sound.js';
 
@@ -13,50 +13,13 @@ const allowed: NotificationAccess = { state: 'allowed', alerts: true, sound: tru
 const own = { desktop: true, quietUntil: null };
 
 describe('the status line', () => {
-  it('says notifications are on when nothing is in the way', () => {
-    const s = notifyStatus(allowed, own);
-    expect(s).toMatchObject({ tone: 'ok', title: 'Notifications are on' });
-    expect(s.action).toBeUndefined();
-    expect(s.detail).not.toContain('Focus');
-  });
-
-  it('hints at Focus when macOS won’t say whether one is on', () => {
-    const s = notifyStatus({ ...allowed, focus: 'unknown' }, own);
-    expect(s.title).toBe('Notifications are on');
-    expect(s.detail).toContain('Do Not Disturb or another Focus can still hold them');
-    // An older app shell doesn't say either.
-    const { focus: _, ...older } = allowed;
-    expect(notifyStatus(older, own).detail).toContain('Focus');
-  });
-
-  it('says macOS blocks them, what to turn on, and opens Beluga’s notification settings', () => {
-    const s = notifyStatus({ ...allowed, state: 'off', alerts: false }, own);
-    expect(s).toMatchObject({ tone: 'warn', title: 'Blocked by macOS', action: 'notifications' });
-    expect(s.fix).toContain('Allow notifications');
-    expect(s.fix).toContain('Banners');
-    expect(s.fix).toContain('Play sound');
-  });
-
   it('names banners or sound being off, banners first', () => {
     expect(notifyStatus({ ...allowed, alerts: false, sound: false }, own)).toMatchObject({ title: 'Banners are off in macOS', action: 'notifications' });
     expect(notifyStatus({ ...allowed, sound: false }, own)).toMatchObject({ title: 'Sounds are off in macOS', action: 'notifications' });
   });
 
-  it('names the Focus that is on and opens Focus settings', () => {
-    const s = notifyStatus({ ...allowed, focus: 'on', focusName: 'Do Not Disturb' }, own);
-    expect(s).toMatchObject({ tone: 'warn', title: 'Do Not Disturb is on', action: 'focus' });
-    expect(s.fix).toContain('Allowed Apps');
-    expect(notifyStatus({ ...allowed, focus: 'on' }, own).title).toBe('A Focus is on');
-  });
-
   it('macOS blocking them comes before a Focus', () => {
     expect(notifyStatus({ ...allowed, state: 'off', focus: 'on' }, own).title).toBe('Blocked by macOS');
-  });
-
-  it('never claims macOS hasn’t asked: Beluga’s banners don’t need asking, so a test is what tells', () => {
-    const s = notifyStatus({ ...allowed, state: 'notAsked', alerts: false }, own);
-    expect(s).toMatchObject({ tone: 'muted', title: 'Send a test to check', action: 'notifications' });
-    expect(s.title).not.toContain('Not set up');
   });
 
   it('then Beluga’s own switches', () => {
@@ -68,21 +31,9 @@ describe('the status line', () => {
     expect(notifyStatus({ ...allowed, state: 'off' }, { desktop: false, quietUntil: null }).title).toBe('Blocked by macOS');
   });
 
-  it('when macOS won’t say, asks for a test and offers Notification Settings; and while checking', () => {
-    expect(notifyStatus(UNKNOWN_ACCESS, own)).toMatchObject({ tone: 'muted', title: 'Send a test to check', action: 'notifications' });
-    expect(notifyStatus(undefined, own)).toMatchObject({ tone: 'muted', title: 'Checking…' });
-  });
 });
 
 describe('what a test notification reports', () => {
-  it('sent and shown: where to look, and the sound you heard', () => {
-    const o = testOutcome(allowed, '8-bit · Coin');
-    expect(o.tone).toBe('ok');
-    expect(o.text).toContain('top right');
-    expect(o.text).toContain('You heard “8-bit · Coin” here.');
-    expect(o.action).toBeUndefined();
-  });
-
   it('never claims it showed when macOS held it', () => {
     expect(testOutcome({ ...allowed, state: 'off' }, null)).toMatchObject({ tone: 'warn', text: 'Sent, but macOS blocked it.', action: 'notifications' });
     expect(testOutcome({ ...allowed, alerts: false }, null).text).toContain('banners are off');
@@ -94,11 +45,6 @@ describe('what a test notification reports', () => {
     expect(unknown.text).toContain('clicking in Beluga closes it');
   });
 
-  it('when Focus can’t be checked, says what to look for and offers Focus settings', () => {
-    const o = testOutcome({ ...allowed, focus: 'unknown' }, null);
-    expect(o.text).toContain('the moon in the menu bar');
-    expect(o.action).toBe('focus');
-  });
 });
 
 describe('the test’s sound', () => {

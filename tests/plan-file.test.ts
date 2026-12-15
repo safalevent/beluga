@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { ASK_ONLY_REASON, decideTool, denyReason, planFileOf } from '../src/agent/policy.js';
-import { NO_PLAN_TEXT, claudePlansDir, planText } from '../src/agent/runtime/claude/plan-text.js';
+import { claudePlansDir, planText } from '../src/agent/runtime/claude/plan-text.js';
 
 /** #607: a plan proposed from a main folder. Claude Code writes it to its plan folder, and the card shows that plan. */
 
@@ -86,7 +86,6 @@ describe('the plan the card shows', () => {
 
   it('is nothing when there is no plan anywhere, and the card says so instead of showing a chat line', () => {
     expect(planText({}, plans, path.join(plans, 'never-written.md'))).toBeUndefined();
-    expect(NO_PLAN_TEXT).toMatch(/plan didn't come through/);
   });
 
   it("follows Claude Code's config folder", () => {

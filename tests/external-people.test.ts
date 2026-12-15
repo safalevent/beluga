@@ -2,7 +2,6 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import { z } from 'zod';
 import { AuditFile } from '../src/external/adapters/audit-file.js';
 import { callTool } from '../src/external/adapters/mcp-tools.js';
 import { ALL_METHOD_ROWS, methodTools } from '../src/external/adapters/tools/method-rows.js';
@@ -53,11 +52,7 @@ describe('direct messages, groups and friends', () => {
     expect(extrasFields(onTheirMac).via).toEqual(via);
   });
 
-  it('an old client still shows the message: it drops the field and keeps the rest', () => {
-    const OldExtras = z.object({ ask: z.object({ to: z.union([z.literal('all'), z.array(z.string())]) }).optional() });
-    const wire = { via: { id: 'g1', name: 'GrokBot', creationSource: 'mcp' }, ask: { to: 'all' } };
-    expect(OldExtras.safeParse(wire).data).toEqual({ ask: { to: 'all' } });
-    // A malformed label is dropped alone: never the message's other extras.
+  it('a malformed label is dropped alone: never the message\'s other extras', () => {
     expect(parseExtras({ via: { name: 'x'.repeat(500) }, ask: { to: 'all' } })).toEqual({ ask: { to: 'all' } });
   });
 

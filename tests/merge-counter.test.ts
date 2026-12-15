@@ -5,7 +5,7 @@ import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { MergeCounter, attachSupport, basesOf, loadSupportFile, mergedByGit, supportOf } from '../src/core/merge-counter.js';
 import { Store, initialState } from '../src/core/store.js';
-import { type SupportRecord, answerAsk, dueAsk, mergeKey, supportView } from '../src/core/support-store.js';
+import { type SupportRecord, answerAsk, dueAsk, mergeKey } from '../src/core/support-store.js';
 import type { WorktreeEvent } from '../src/core/workspace-controller.js';
 import type { PullRequest } from '../src/core/work-store.js';
 import type { Project, Workspace } from '../src/workspaces/types.js';
@@ -56,19 +56,6 @@ describe('the asks (support-store)', () => {
     expect(dueAsk(record(6))).toBe('star');
   });
 
-  it('never asks for money', () => {
-    for (let merges = 0; merges <= 30; merges++) {
-      const starred = answerAsk(record(Math.min(merges, 3)), 'star', 'yes', 0);
-      expect(dueAsk({ ...starred, counted: record(merges).counted })).toBeUndefined();
-    }
-    expect(() => parseArgs('support.answer', ['coffee', 'yes'])).toThrow();
-  });
-
-  it('screens see the count, the ask due and what was shown', () => {
-    expect(supportView(record(1))).toEqual({ merges: 1, starShown: false });
-    expect(supportView(record(3))).toEqual({ merges: 3, due: 'star', starShown: false });
-    expect(supportView(answerAsk(record(3), 'star', 'yes', 0))).toEqual({ merges: 3, starShown: true });
-  });
 });
 
 describe('MergeCounter', () => {

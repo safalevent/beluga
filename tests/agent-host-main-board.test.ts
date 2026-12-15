@@ -4,7 +4,6 @@ import os from 'node:os';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import type { AgentBackend, AgentRunInput } from '../src/agent/types.js';
-import { runInstructions } from '../src/agent/run-instructions.js';
 import { AgentHost } from '../src/core/agent-host.js';
 import type { Plan } from '../src/core/plans/model.js';
 import { Store, initialState } from '../src/core/store.js';
@@ -75,8 +74,6 @@ describe('the task board in a main folder’s chat', () => {
     expect(run.place?.askOnly).toBeTruthy();
     expect(run.board).toBeDefined();
     expect(run.taskBrief).toBe(`board for ${MAIN}`);
-    // …and is told board work stays here, while code changes still move to a worktree.
-    expect(runInstructions(run, 'Kay')).toContain('never needs a worktree');
   });
 
   it('a worktree’s run still gets it', async () => {

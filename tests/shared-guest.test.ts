@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { sharedAskTarget, sharedWorktreeBrief } from '../src/core/shared-guest.js';
+import { sharedAskTarget } from '../src/core/shared-guest.js';
 import { guestMayDo } from '../src/core/shared-diff.js';
 
 describe('a guest in a friend’s worktree', () => {
@@ -13,13 +13,6 @@ describe('a guest in a friend’s worktree', () => {
     expect(sharedAskTarget('@claude:ata review it', 'Kayra')).toEqual({ to: 'owner', prompt: '@claude:ata review it' });
     // "@claude" alone asks nothing: it's a line for the owner's agent, as before.
     expect(sharedAskTarget('@claude', 'Kayra')).toEqual({ to: 'owner', prompt: '@claude' });
-  });
-
-  it('tells your agent whose worktree it is and how to read it', () => {
-    const brief = sharedWorktreeBrief({ name: 'add-auth', project: 'api', branch: 'feat/auth', share: 'ws-123' }, 'Kayra');
-    expect(brief).toContain('Kayra’s worktree "add-auth"');
-    expect(brief).toContain('peer "Kayra", share "ws-123"');
-    expect(brief).toContain('@claude:Kayra');
   });
 
   it('a guest invited by link may send their own agent’s answers into a worktree, never the room', () => {

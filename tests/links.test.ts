@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 import { type AppState } from '../src/core/store.js';
 import { initialAppState as initialState, reduceApp as reduce } from '../src/client/screen.js';
 import type { PeerInfo } from '../src/protocol.js';
-import { type LinkTarget, chatLinkify, findCandidates, linkHint, linkSpans, linkifyLine, plausiblePath, resolveLocal, resolverFor, setLinkEnv, statCached } from '../src/ui/links.js';
+import { type LinkTarget, chatLinkify, findCandidates, linkSpans, linkifyLine, plausiblePath, resolveLocal, resolverFor, setLinkEnv, statCached } from '../src/ui/links.js';
 import { renderMarkdown } from '../src/ui/markdown.js';
 import { renderLog } from '../src/ui/format.js';
 
@@ -106,14 +106,5 @@ describe('resolving and linkifying', () => {
     expect(bob({ kind: 'path', value: 'other/a.ts', start: 0, end: 0 })).toBeUndefined();
     expect(bob({ kind: 'href', value: 'klaud-attachment:bob/x.png' })).toEqual({ kind: 'attachment', owner: 'bob', file: 'x.png', label: '' });
     expect(resolverFor(state(), { id: 's', type: 'system', channel: 'room', text: '', ts: 0, level: 'info' })).toBeUndefined();
-  });
-
-  it('describes links for the bottom bar', () => {
-    expect(linkHint({ kind: 'local', path: '/p/src/App.tsx', dir: false, line: 42 }, '/p')).toBe('Open src/App.tsx:42 · click (⌥-click)');
-    expect(linkHint({ kind: 'local', path: '/p/src', dir: true }, '/p')).toMatch(/^Browse src\//);
-    expect(linkHint({ kind: 'url', url: 'https://a.io' })).toContain('browser');
-    expect(linkHint({ kind: 'attachment', owner: 'b', file: 'a.png', label: '📎 image 1 (png, 1K)' })).toBe('View image 1 (png, 1K) · click');
-    setLinkEnv({ roots: () => ['/room/project'] });
-    expect(linkHint({ kind: 'local', path: '/room/project/README.md', dir: false })).toBe('Open README.md · click (⌥-click)');
   });
 });

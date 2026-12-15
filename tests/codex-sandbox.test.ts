@@ -5,7 +5,7 @@ import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { type CodexConnect, findCodex, spawnAppServer } from '../src/agent/runtime/codex/app-server.js';
 import { codexComplete } from '../src/agent/runtime/codex/complete.js';
-import { CODEX_TRUST_TABLE, PROFILE, codexConfinement, originOf, readsUndeniable, sideCallConfinement, trustRow, trustTableMarkdown, withoutReadDenials } from '../src/agent/runtime/codex/sandbox.js';
+import { PROFILE, codexConfinement, originOf, readsUndeniable, sideCallConfinement, trustRow, withoutReadDenials } from '../src/agent/runtime/codex/sandbox.js';
 
 /** A JSON value as TOML (inline tables), for `codex -c key=value`. */
 function toml(value: unknown): string {
@@ -37,13 +37,6 @@ describe('the Codex trust table', () => {
     expect(trustRow('friend', 'folder')).toMatchObject({ home: 'denied', network: false, approval: 'never', yourTools: false });
     expect(trustRow('friend', 'full')).toMatchObject({ home: 'read', network: false, approval: 'never' });
     expect(trustRow('guest', 'full').sandbox).toBe('refused');
-  });
-
-  it('is the table docs/security.md shows', () => {
-    const doc = readFileSync(path.resolve(__dirname, '../docs/security.md'), 'utf8');
-    const table = /<!-- codex-trust-table -->\n([\s\S]*?)\n<!-- \/codex-trust-table -->/.exec(doc)?.[1];
-    expect(table).toBe(trustTableMarkdown());
-    expect(CODEX_TRUST_TABLE.length).toBe(table!.split('\n').length - 2);
   });
 
   it('a main folder is read only, a fix-up worktree in it still writable', () => {

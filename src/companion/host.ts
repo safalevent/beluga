@@ -26,7 +26,7 @@ import type { TerminalManager } from '../terminal/pty-host.js';
 import { TermRelay, isWorkspaceTerminal, keysOf, nextShellKey, terminalView, workspaceOf } from './terminals.js';
 import { findByName, listFolder, readPage } from './worktree-files.js';
 import { Reach, type RelayTunnel } from './reach.js';
-import { Awake } from './awake.js';
+import { Awake, awakeFor } from './awake.js';
 import { computersKey, namedPhones, setPhoneRecord } from '../machines/phones.js';
 import { detectNotices } from '../core/notify.js';
 import { pathNote } from './diagnose.js';
@@ -117,6 +117,8 @@ export interface CompanionHostOptions {
   readonly appSteps?: (channel: string, itemId: string) => ReadonlySet<string>;
   /** Your stats' days, for an ACP agent's week on its usage card (views.ts). */
   readonly statsDays?: ViewContext['statsDays'];
+  /** One you on every device on Home (BLG-1352): copy state, account and waiting messages. */
+  readonly oneYou?: ViewContext['oneYou'];
   /** A phone looks at these conversations: keep their outputs fresh. */
   readonly watching?: (channels: readonly string[], linked: boolean) => void;
   readonly pusher?: Pusher;
@@ -172,6 +174,8 @@ export interface MachinesPort {
   phones?(): readonly DeviceCert[];
   /** Your computers as phones dial them (the `computers` frame), and when they change. */
   forPhones?(runtime?: string): PhoneComputer[];
+  /** This install as Run New Work On reads it: one of your computers stays awake (BLG-1325). */
+  runOnDevice?(): { readonly role: 'app' | 'computer' };
   onComputers?(listener: () => void): () => void;
   /** Where to push to a phone of your set paired elsewhere (BLG-850). */
   keepPush?(id: string, push: NonNullable<DeviceRecord['push']>): void;
@@ -550,7 +554,7 @@ export class CompanionHost {
     this.voice = opts.voice ?? sharedVoice();
     this.files = new FileServer({ refs: this.refs, thumbsDir: opts.thumbsDir, ...(opts.thumbnail ? { thumbnail: opts.thumbnail } : {}), ...(opts.documents ? { documents: opts.documents } : {}) });
     this.icons = opts.icons ?? new ProjectIcons({ dir: path.join(path.dirname(opts.thumbsDir), 'icons'), root: (id) => this.state().projects.find((p) => p.id === id)?.root, changed: () => this.refreshViews() });
-    this.ctx = { refs: this.refs, mac: { name: opts.macName(), version: opts.version }, ...(opts.outputs ? { outputs: opts.outputs } : {}), ...(opts.appSteps ? { appSteps: opts.appSteps } : {}), ...(opts.statsDays ? { statsDays: opts.statsDays } : {}), icons: (id) => this.icons.sumFor(id), merges: (id) => this.mergeState.get(id) };
+    this.ctx = { refs: this.refs, mac: { name: opts.macName(), version: opts.version }, ...(opts.outputs ? { outputs: opts.outputs } : {}), ...(opts.appSteps ? { appSteps: opts.appSteps } : {}), ...(opts.statsDays ? { statsDays: opts.statsDays } : {}), ...(opts.oneYou ? { oneYou: opts.oneYou } : {}), icons: (id) => this.icons.sumFor(id), merges: (id) => this.mergeState.get(id) };
     this.control = new PhoneControl({
       sys: opts.system ?? realSystem,
       devices: opts.devices,
@@ -623,10 +627,11 @@ export class CompanionHost {
     await this.shutdownNode();
   }
 
-  /** Hold the Mac awake (or let it sleep) as Settings › Phone says, while a phone is paired. */
+  /** Hold the Mac awake (or let it sleep) as Settings › Phone says, while a phone is paired; always on one of your computers. */
   private keepAwake(): void {
     if (this.stopped) return;
-    this.awake.set(this.state().prefs.keepAwake ?? 'off', this.opts.devices.size > 0);
+    const { mode, wanted } = awakeFor(this.state().prefs.keepAwake ?? 'off', { phones: this.opts.devices.size > 0, computer: this.opts.machines?.runOnDevice?.().role === 'computer' });
+    this.awake.set(mode, wanted);
   }
 
   /** The companion address (hex): where paired phones dial. */
@@ -1285,6 +1290,8 @@ export class CompanionHost {
   /** Your device set changed (a computer pairing opened, a computer joined): run or stop the node, publish again. */
   machinesChanged(): void {
     this.publish();
+    // Joined as one of your computers (or forgotten): it stays awake, or may sleep again.
+    this.keepAwake();
     void this.sync();
   }
 

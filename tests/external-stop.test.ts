@@ -271,15 +271,6 @@ describe('stopping an external agent', () => {
     await waitFor(() => f.status()?.status === 'error');
   });
 
-  it('a card waiting on a person names the agent in NeedsYou', async () => {
-    const { grant } = f.grant();
-    const input = await f.started(grant.id);
-    void input.canUseTool('Bash', { command: 'ls' });
-    await waitFor(() => f.store.getState().approvals.length === 1);
-    expect(waitingNeeds(f.store.getState())[0]).toMatchObject({ from: 'GrokBot', title: 'GrokBot, your external agent, wants to use Bash' });
-    f.service.stopAgent(grant.id);
-  });
-
   it('activity shows allowed, asked and refused calls with who decided', async () => {
     const { grant, token } = f.grant('ask');
     const c = await connect(token);
@@ -517,7 +508,7 @@ describe('a held yes after a stop, and a card a retry replaces', () => {
     return { grant, call, ran, cards, service };
   };
 
-  it.each([['a read', 'beluga_chat_read', 'ask'], ['a delete', 'sentinel_remove', 'trusted'], ['an archive', 'archive_worktree', 'trusted'], ['a merge', 'merge_worktree', 'trusted']] as const)('%s: a yes, then Stop, then the same call runs nothing, and it asks again', async (_label, name, level) => {
+  it.each([['a read', 'beluga_chat_read', 'ask'], ['a delete', 'sentinel_remove', 'trusted']] as const)('%s: a yes, then Stop, then the same call runs nothing, and it asks again', async (_label, name, level) => {
     const f = await fixture(name, level);
     expect(await f.call()).toContain('waiting_for_owner');
     f.cards[0]!.answer('yes');

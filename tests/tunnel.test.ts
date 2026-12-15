@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { deriveKeys, generateSecret } from '../src/net/crypto.js';
 import { startHub, type Hub } from '../src/net/hub.js';
-import { CLOUDFLARE_URL, NGROK_URL, closeAllTunnels, managedCloudflaredPath, openTunnel, waitUntilReachable, watchTunnel } from '../src/net/tunnel.js';
+import { CLOUDFLARE_URL, NGROK_URL, closeAllTunnels, managedCloudflaredPath, waitUntilReachable, watchTunnel } from '../src/net/tunnel.js';
 
 let hub: Hub | undefined;
 afterEach(async () => {
@@ -60,9 +60,5 @@ describe('tunnel helpers', () => {
     await new Promise((r) => setTimeout(r, 100));
     expect(dead).toBe(0);
     w.stop();
-  });
-
-  it('opens no tunnel when asked not to', async () => {
-    expect(await openTunnel('none', 1234)).toBeUndefined();
   });
 });

@@ -8,6 +8,7 @@ import { useActions } from '../lib/actions.js';
 import { useApp, useBeluga } from '../lib/beluga.js';
 import { chatLinkItems } from '../lib/chat-links.js';
 import { sameDeep } from '../lib/stable.js';
+import { useCloseItem } from '../plans/ChatPlanPanel.js';
 import { ProgressRing } from '../plans/PlansNav.js';
 import { nextWords, planStatus, titleOf } from '../plans/plans-model.js';
 import { usePlanActions, usePlanView } from '../plans/use-plans.js';
@@ -54,6 +55,8 @@ export function PlanRow({ plan, indent, extras, tall }: { plan: Plan; indent: nu
   const signal = { level: needs ? 'needs' : unread ? 'unread' : working ? 'working' : 'idle', unread, working, tip } as const;
   const actions = useActions();
   const { client } = useBeluga();
+  // A done plan can always leave the sidebar from here, even with its chat gone (BLG-1383).
+  const closeItem = useCloseItem(plan.status === 'done' && !plan.closedAt ? plan : undefined, true);
   // Built when the menu opens, as a workspace row's: a pick with a new onSelect each time never settles (#185).
   const items = (): ActionItem[] => [
     { label: 'Open Plan', icon: 'chevronRight', onSelect: () => (rememberPlanPlace(plan.id, 'plan'), open(plan.id)) },
@@ -61,6 +64,7 @@ export function PlanRow({ plan, indent, extras, tall }: { plan: Plan; indent: nu
     ...triageItems(client.store.getState(), `plan:${plan.id}`, actions.run, client),
     ...(plan.status === 'active' ? [taskChatsItem(plan.id, uiPrefs)] : []),
     { label: 'All Plans', separate: true, onSelect: () => openList(filedUnder(plan)) },
+    ...(closeItem ? [closeItem] : []),
   ];
   return (
     <ActionsContext items={items}>

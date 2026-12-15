@@ -6,7 +6,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { Session } from '../src/core/session.js';
 import { HANDLERS } from '../src/ipc/handlers.js';
 import { isMainCheckout } from '../src/workspaces/discovery.js';
-import { cloneError, cloneProject } from '../src/workspaces/new-project.js';
+import { cloneProject } from '../src/workspaces/new-project.js';
 
 // https://git.example.test/ is pointed at local repositories with git's own url.<base>.insteadOf, so
 // real clones run without a network. It goes in this file's own global config (tests/setup.ts gives
@@ -108,15 +108,4 @@ describe('projects.clone', () => {
     expect(added).toEqual([]);
     expect(existsSync(path.join(parent, 'wiki'))).toBe(false);
   });
-});
-
-describe("git's trouble cloning, in plain words", () => {
-  const url = 'https://github.com/o/r';
-  it.each([
-    ['git@github.com: Permission denied (publickey).', /SSH key/],
-    ['fatal: could not read Username for https://github.com: terminal prompts disabled', /sign-in/],
-    ['remote: Repository not found.', /Can't find/],
-    ['fatal: unable to access: Could not resolve host: github.com', /Can't reach/],
-    ['fatal: something odd', /^Cloning failed: something odd$/],
-  ])('%s', (out, words) => expect(cloneError(out, url)).toMatch(words));
 });

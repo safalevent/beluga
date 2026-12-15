@@ -3,7 +3,7 @@ import type { ReactNode } from 'react';
 import { Icon } from '../components/Icon.js';
 import { EASE_OUT, Rise, Words } from './fx.js';
 import { Mark } from './Mark.js';
-import { type Step, sceneFirst } from './onboarding-model.js';
+import { ACCOUNT_FILE, type Step, sceneFirst } from './onboarding-model.js';
 import { Archive } from './scenes/Archive.js';
 import { Earnings } from './scenes/Earnings.js';
 import { Friends } from './scenes/Friends.js';
@@ -17,7 +17,7 @@ import { TOUR_COPY } from './tour-copy.js';
 import s from './onboarding.module.css';
 
 /** The welcome: the mark draws itself, the name and the one-line promise come into focus. */
-export function Hello({ onStart }: { readonly onStart: () => void }) {
+export function Hello({ onStart, onAccountFile }: { readonly onStart: () => void; readonly onAccountFile?: () => void }) {
   const still = useReducedMotion() ?? false;
   return (
     <div className={s.hello}>
@@ -36,10 +36,17 @@ export function Hello({ onStart }: { readonly onStart: () => void }) {
       <Rise delay={2.45} className={s.heroBody}>
         Beluga runs Claude Code, Codex, OpenCode, GitHub Copilot, Antigravity or a local model on each of your tasks, each in its own copy of the repository. You watch them work, answer when they ask, and merge what’s done.
       </Rise>
-      <Rise delay={2.75}>
+      <Rise delay={2.75} className={s.readyButtons}>
         <GlowButton onClick={onStart} autoFocus>
           Set Up Beluga <Icon name="arrowRight" size={13} />
         </GlowButton>
+        {onAccountFile ? (
+          <span title={ACCOUNT_FILE.detail}>
+            <GlowButton onClick={onAccountFile} quiet>
+              <Icon name="key" size={13} /> {ACCOUNT_FILE.label}
+            </GlowButton>
+          </span>
+        ) : null}
       </Rise>
     </div>
   );

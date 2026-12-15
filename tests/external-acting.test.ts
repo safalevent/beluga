@@ -108,7 +108,6 @@ describe('your agent, started by a tool call', () => {
     const { result, card } = await answered('Bash', { command }, 'always');
     expect(result).toBe(true);
     expect(card.detail).toBe(command);
-    expect(card.title).toContain('credential file');
     // Now it runs without a card.
     expect(await runs[0]!.canUseSecret!('Bash', { command: 'cat ~/.npmrc' })).toBe(true);
     expect(store.getState().approvals).toHaveLength(0);

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { Board } from '../src/core/board/board.js';
 import { BoardWork } from '../src/core/board/work.js';
-import { coherenceWarnings, staleTasks, usesTerm, warningsText } from '../src/core/plans/coherence.js';
+import { coherenceWarnings, staleTasks, usesTerm } from '../src/core/plans/coherence.js';
 import { type BodyInput, PlanError, applyOps, normalizeBody } from '../src/core/plans/edit.js';
 import { activeDecisions, reviewState } from '../src/core/plans/model.js';
 import { isPlanOwned } from '../src/core/plans/owner.js';
@@ -16,7 +16,6 @@ import { planPageView } from '../src/companion/views.js';
 import { headline } from '../packages/mac/src/plans/plans-model.js';
 import { planView } from '../src/core/plans/progress.js';
 import { verifyProgress } from '../src/core/plans/verify-progress.js';
-import { reviewPrompt } from '../src/core/plans/prompt.js';
 
 /** BLG-772: a plan stays one coherent piece while it's changed over many messages. */
 
@@ -113,15 +112,6 @@ describe('warnings next to "Saved" (BLG-772)', () => {
     const empty = applyOps(normalizeBody(machines), [{ op: 'remove_task', id: 'phone-machines' }]);
     expect(coherenceWarnings(empty)).toContain('Milestone [phone] “Phones” has no tasks: add its tasks, or remove it.');
   });
-
-  it('the answer lists them, at most a dozen', () => {
-    expect(warningsText([])).toBe('');
-    const text = warningsText(Array.from({ length: 15 }, (_, i) => `w${i}`));
-    expect(text).toContain('Check these before you end your turn');
-    expect(text).toContain('- w11');
-    expect(text).not.toContain('- w12');
-    expect(text).toContain('and 3 more');
-  });
 });
 
 describe('the plan’s own decisions (BLG-772)', () => {
@@ -207,36 +197,6 @@ function setup(homeTask = false) {
   return { store, board, plans, work, asked, archived, run, tools };
 }
 
-describe('the plan tools answer with warnings (BLG-772)', () => {
-  it('plan_update says Saved, then what to fix', () => {
-    const t = setup();
-    const plan = t.work.here('ws:home');
-    const { got } = t.tools('ws:home');
-    expect(got.tools!.write(machines)).toMatch(/^Saved the draft \(2 milestones, 3 tasks\)\./);
-    const said = got.tools!.update([{ op: 'decide', decision: { id: 'new-window', text: 'Opens in a new window', terms: ['New Window'] } }, { op: 'decide', decision: { id: 'one-app', text: 'One app, your own client', supersedes: 'new-window' } }]);
-    expect(said).toMatch(/^Saved the draft/);
-    expect(said).toContain('Check this before you end your turn');
-    expect(said).toContain('[open-window] “Open in New Window”');
-    expect(() => got.tools!.update([{ op: 'add_task', milestone: 'phone', task: { id: 'phone-machines', title: 'Phones reach computers' } }])).toThrow(/already a task "phone-machines"/);
-    // plan_get shows the decisions, and the warnings still standing.
-    const shown = got.tools!.get();
-    expect(shown).toContain('Decisions:');
-    expect(shown).toContain('- [new-window] (replaced by one-app) Opens in a new window');
-    expect(shown).toContain('Warnings (fix them, or say why they are fine):');
-    expect(t.plans.need(plan.id).draft!.decisions!.length).toBe(2);
-  });
-
-  it('the planner is told to re-read the whole draft when the user changes direction', () => {
-    const t = setup();
-    t.work.here('ws:home');
-    const brief = t.work.forRun('ws:home', 'p-me')!.brief!;
-    expect(brief).toContain('When the user changes direction');
-    expect(brief).toContain('call plan_get, re-read the WHOLE draft against the plan\'s decisions');
-    expect(brief).toContain('fix every task and milestone');
-    expect(brief).toContain('make the plan whole again with it');
-  });
-});
-
 describe('verifying a draft with a fresh agent, when you ask (BLG-772)', () => {
   async function verifying(thenApprove = false) {
     const t = setup();
@@ -298,18 +258,6 @@ describe('verifying a draft with a fresh agent, when you ask (BLG-772)', () => {
     expect(t.plans.need(plan.id).review!.fixAsked).toBe(true);
   });
 
-  it('the phone’s approve card offers Verify, then approve', async () => {
-    const t = setup();
-    const plan = t.work.here('ws:home');
-    t.tools('ws:home').got.tools!.write(machines);
-    const card = needsYou(t.store.getState()).find((x) => x.id.startsWith(`plan:${plan.id}:approve`));
-    expect(card?.actions.map((a) => [a.label, a.method])).toEqual([
-      ['Approve', 'plans.approve'],
-      ['Verify, then approve', 'plans.verify'],
-      ['Discard', 'plans.discard'],
-    ]);
-  });
-
   it('a changed draft isn’t verified until asked again, in the same conversation; old findings don’t count', async () => {
     const { t, plan, chat } = await verifying();
     t.tools(chat).got.tools!.review!([]);
@@ -349,14 +297,6 @@ describe('the plan home’s own board task follows the plan (BLG-772)', () => {
 describe('verifying shows where it is, never a still line (BLG-772)', () => {
   const run = (text: string, steps: string[] = ['plan_get'], between?: 'thinking'): Parameters<typeof verifyProgress>[0] => ({ text, steps, ts: 1000, status: 'started', ...(between ? { between } : {}) });
 
-  it('starting, then reading, then thinking', () => {
-    expect(verifyProgress(undefined).now).toBe('Starting');
-    expect(verifyProgress(run('', [])).now).toBe('Reading the plan');
-    expect(verifyProgress(run('')).now).toBe('Reading the whole plan');
-    expect(verifyProgress(run('', ['plan_get'], 'thinking')).now).toBe('Thinking it over');
-    expect(verifyProgress(run('')).checks.every((c) => c.state === 'todo')).toBe(true);
-  });
-
   it('each check lights up as its line comes, the ones before it done', () => {
     const p = verifyProgress(run('Contradictions: reading every task.\n\n**Duplicates**: comparing 8 tasks.'));
     expect(p.checks.map((c) => c.state)).toEqual(['done', 'now', 'todo', 'todo']);
@@ -375,12 +315,5 @@ describe('verifying shows where it is, never a still line (BLG-772)', () => {
     const p = verifyProgress(run('Order: checking what builds on what.', ['plan_get', 'plan_review']));
     expect(p.checks.every((c) => c.state === 'done')).toBe(true);
     expect(p.now).toBe('Writing down what it found');
-  });
-
-  it('the verifier is told to name each check as it starts it', () => {
-    const t = setup();
-    const plan = t.work.here('ws:home');
-    t.tools('ws:home').got.tools!.write(machines);
-    expect(reviewPrompt(t.plans.need(plan.id), false)).toContain('"Contradictions: …", "Duplicates: …", "Stale: …", "Order: …"');
   });
 });

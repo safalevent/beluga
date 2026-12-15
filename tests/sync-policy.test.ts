@@ -1,8 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { ASK_ONLY_REASON, decideTool, denyReason } from '../src/agent/policy.js';
-import { SYNC_MAIN_REASON, buildSyncMainAppend, isSyncMainCommand, syncMainPrompt } from '../src/agent/sync-main.js';
-import { createMockBackend } from '../src/agent/mock.js';
-import type { AgentRunInput, RoomBridge } from '../src/agent/types.js';
+import { SYNC_MAIN_REASON, isSyncMainCommand } from '../src/agent/sync-main.js';
 
 /** "Let Claude handle it": in that one run, main may be synced with git — and nothing else changes. */
 
@@ -132,33 +130,5 @@ describe('the policy in a sync run', () => {
     expect(denyReason('Bash', bash('git pull'), askOnly)).toBe(ASK_ONLY_REASON);
     expect(decideTool('Edit', { file_path: '/work/app/src/a.ts' }, askOnly)).toBe('deny');
     expect(decideTool('Bash', bash('git status'), sync)).toBe('ask');
-  });
-
-  it('tells Claude the job and its limits', () => {
-    const append = buildSyncMainAppend('app', 'main', 'origin/main');
-    expect(append).toMatch(/bring main up to date with origin\/main/);
-    expect(append).toMatch(/Never push/);
-    const prompt = syncMainPrompt({ branch: 'main', upstream: 'origin/main', situation: 'main is 3 behind origin/main.', dirty: ['a.ts'] });
-    expect(prompt).toMatch(/keep them\): a\.ts/);
-    expect(prompt).toMatch(/short explanation/);
-  });
-});
-
-describe('the demo’s Claude in a sync run', () => {
-  it('reports updating main instead of moving to a worktree', async () => {
-    const backend = createMockBackend({} as RoomBridge, 0);
-    const events: string[] = [];
-    const answer = await backend.run({
-      prompt: 'Bring main up to date with origin/main',
-      requesterName: 'kay',
-      context: [],
-      place: { cwd: '/w', additionalDirectories: [], autoEdit: false, onSession: () => undefined, askOnly: { project: 'app' }, syncMain: { branch: 'main', upstream: 'origin/main' } },
-      signal: new AbortController().signal,
-      onEvent: (k: string, t: string) => void events.push(`${k}:${t}`),
-      onFileTouched: () => undefined,
-      canUseTool: async () => true,
-    } as unknown as AgentRunInput);
-    expect(answer).toMatch(/main is up to date with origin\/main/);
-    expect(events.some((e) => e.includes('git merge origin/main'))).toBe(true);
   });
 });

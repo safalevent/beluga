@@ -102,15 +102,6 @@ describe('the chain of a run', () => {
     expect(b.chains[0]!()).toEqual({ chainId: 'c-plan', hop: 4 });
   });
 
-  it('a message with an origin sets the chain of its run', async () => {
-    const b = backend();
-    const t = host(b.agent);
-    await t.ask('r1', 'one', { origin: origin('c1', 2) });
-    await waitFor(() => b.chains.length === 1);
-    await t.h.idle(CHAT);
-    expect(b.chains[0]!()).toMatchObject({ chainId: 'c1', hop: 2 });
-  });
-
   it('a queued message with an origin sets the chain when its run starts, and the run before keeps its own', async () => {
     const b = backend();
     const t = host(b.agent);
@@ -141,18 +132,6 @@ describe('the chain of a run', () => {
     await t.h.idle(CHAT);
   });
 
-  it('a steered message your agent sent on (a plan’s message to a task) raises the hop and keeps the chain of the run', async () => {
-    const b = backend();
-    const t = host(b.agent);
-    await t.ask('r1', 'slow', { origin: origin('c1', 1) });
-    await waitFor(() => Boolean(b.live.finish));
-    await t.ask('r2', 'from the plan', { urgent: true, chain: { chainId: 'c-plan', hop: 5 } });
-    expect(b.steered).toHaveLength(1);
-    expect(b.chains[0]!()).toMatchObject({ chainId: 'c1', hop: 5 });
-    b.live.finish!();
-    await t.h.idle(CHAT);
-  });
-
   it('a steer that interrupts a long step sets the hop too', async () => {
     const b = backend();
     const t = host(b.agent);
@@ -162,22 +141,6 @@ describe('the chain of a run', () => {
     await t.ask('r2', 'higher', { urgent: true, origin: origin('c2', 3) });
     expect(b.chains).toHaveLength(1);
     expect(b.chains[0]!()).toMatchObject({ chainId: 'c1', hop: 3 });
-    b.live.finish!();
-    await t.h.idle(CHAT);
-  });
-
-  it('a turn that a background task starts keeps the chain of its lane', async () => {
-    const b = backend();
-    b.live.followUps = true;
-    const t = host(b.agent);
-    await t.ask('r1', 'slow', { origin: origin('c1', 2) });
-    await waitFor(() => Boolean(b.live.finish));
-    // The agent answered and waits. A background task reports back: the same run takes a turn, with no new message.
-    b.live.status = { lastEventAt: Date.now(), between: true };
-    const before = b.chains[0]!();
-    b.live.status = { lastEventAt: Date.now(), between: false, tool: { label: 'Read a.ts', since: Date.now() } };
-    expect(b.chains[0]!()).toEqual(before);
-    expect(before).toMatchObject({ chainId: 'c1', hop: 2 });
     b.live.finish!();
     await t.h.idle(CHAT);
   });

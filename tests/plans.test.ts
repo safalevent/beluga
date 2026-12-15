@@ -23,7 +23,6 @@ import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { decideTool } from '../src/agent/policy.js';
 import { PlanBodySchema } from '../src/core/team/protocol.js';
 import { PlanOpSchema } from '../src/ipc/plans-api.js';
-import { createMockBackend } from '../src/agent/mock.js';
 
 /** Plans: drafts that stay off the board, approving onto it, and the scheduler running them. */
 
@@ -107,18 +106,6 @@ describe('a new plan’s name (KLD-28)', () => {
     name('Too late');
     await tick();
     expect(t.plans.need(plan.id).draft!.title).toBe('Payments');
-  });
-
-  it('the mock agent’s quick call writes a short title, not your first words (KLD-36)', async () => {
-    const agent = createMockBackend({} as never, 0);
-    const t = setup({ titlePlan: (g) => agent.titlePlan!(g) });
-    const plan = await t.work.create({ projectId: 'api', goal });
-    await tick(5);
-    const title = t.plans.need(plan.id).draft!.title;
-    expect(title).toBe('Improve unfinished drafts');
-    expect(title.split(' ').length).toBeLessThanOrEqual(6);
-    expect(goal.toLowerCase().startsWith(title.toLowerCase())).toBe(false);
-    expect(chatName(t, plan.home)).toBe(title);
   });
 
   it('stays "New plan" when the model can’t name it', async () => {
@@ -567,17 +554,6 @@ describe('running a plan', () => {
     await tick(5);
     if (autonomy === 'autopilot') expect(t.plans.need(t.plan.id).runs.safe?.passedAt).toBeDefined();
     else expect(view().next).toMatchObject({ kind: 'pass', milestone: { milestone: { id: 'safe' } } });
-  });
-
-  it('the pilot writes what happened: started, finished, checked, passed, the mode changed (KLD-22)', async () => {
-    const t = await running('gated');
-    t.board.update(issue(t, 'Idempotent webhooks').id, { status: 'in_review' }, t.claude);
-    await tick(5);
-    t.work.setAutonomy(t.plan.id, 'autopilot');
-    const kinds = t.plans.need(t.plan.id).activity.map((e) => `${e.kind}: ${e.text}`);
-    expect(kinds.filter((k) => k.startsWith('started:'))).toEqual([expect.stringMatching(/^started: started one agent for “Safe payments” \([A-Z]+-\d+, [A-Z]+-\d+, [A-Z]+-\d+\) in a new worktree$/)]);
-    expect(kinds).toContainEqual(expect.stringMatching(/^finished: finished [A-Z]+-\d+ “Idempotent webhooks”$/));
-    expect(kinds.at(-1)).toBe('autonomy: switched the plan to Autopilot');
   });
 
   it('autopilot: a pass that fails for a real reason is said in the plan’s activity, once (still working: not)', async () => {

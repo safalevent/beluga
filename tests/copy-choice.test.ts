@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { devDriveHelps, duration, fullSeconds, pickCopy, worthAsking } from '../src/shared/copy-choice.js';
+import { devDriveHelps, fullSeconds, pickCopy, worthAsking } from '../src/shared/copy-choice.js';
 import type { RepoWeight } from '../src/shared/worktree-copy.js';
 
 /**
@@ -71,15 +71,6 @@ describe('pickCopy', () => {
 
   it('makes full copies until the project is measured', () => {
     expect(pickCopy('auto', 'default', undefined)).toMatchObject({ use: 'full', instantPossible: false });
-  });
-});
-
-describe('duration', () => {
-  it('reads like a person would say it', () => {
-    expect(duration(3)).toBe('a few seconds');
-    expect(duration(44)).toBe('about 40 s');
-    expect(duration(250)).toBe('about 4 min');
-    expect(duration(5400)).toBe('about 1.5 h');
   });
 });
 

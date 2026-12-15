@@ -212,6 +212,8 @@ export interface AgentRunInput {
   readonly askChats?: boolean;
   /** Your own runs, when you turned agent threads on: tools to start and follow child threads (core/threads), bound to this run's chat. */
   readonly threadTools?: ThreadTools;
+  /** Your shared folders (core/share-tools.ts, server `beluga_shares`): list, share or change, stop. Another person's run asks you before each change. */
+  readonly shareTools?: ShareTools;
   /** A turn of a chaired dialogue (core/dialogues): its brief and end_dialogue tool. */
   readonly dialogue?: import('./dialogue-tools.js').DialogueTurnTools;
 }
@@ -227,6 +229,26 @@ export interface TaskDefinition {
   readonly estimate?: 1 | 2 | 3 | 5 | 8;
   readonly priority?: 'urgent' | 'high' | 'medium' | 'low' | 'none';
   readonly labels?: readonly string[];
+}
+
+/** Sharing a folder or changing how (share_folder): what isn't given stays as it is. */
+export interface ShareInput {
+  readonly path: string;
+  /** The room, or only `friends`. */
+  readonly who?: 'room' | 'friends';
+  readonly friends?: readonly string[];
+  /** read-only: they look; synced: they may add, change and remove files (BLG-1313). */
+  readonly mode?: 'read-only' | 'synced';
+  /** Your agent may edit files there when friends ask it. */
+  readonly agent_may_edit?: boolean;
+}
+
+/** Your shared folders as Claude's tools (agent/share-tools.ts, server `beluga_shares`): each answers in words. */
+export interface ShareTools {
+  list(): string;
+  share(input: ShareInput): Promise<string>;
+  /** By its name or its folder. */
+  stop(ref: string): Promise<string>;
 }
 
 /** Sentinels as Claude's tools (agent/sentinel-tools.ts, server `beluga_sentinel`): each answers in words. */

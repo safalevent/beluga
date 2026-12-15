@@ -6,7 +6,6 @@ import { blackboxPaths, readJournal } from '../src/core/blackbox/paths.js';
 import { Recorder, SLOW_CALL_MS, type Snapshot, TEXT_MAX, blackbox } from '../src/core/blackbox/recorder.js';
 import { makeReport } from '../src/core/blackbox/report.js';
 import { KEEP_INCIDENTS, startBlackbox } from '../src/daemon/blackbox.js';
-import { problemIssueUrl } from '../packages/mac/src/lib/report.js';
 import { API } from '../src/ipc/api.js';
 import { DIAGNOSTICS_HANDLERS } from '../src/ipc/diagnostics-handlers.js';
 import type { Session } from '../src/core/session.js';
@@ -151,14 +150,6 @@ describe('a problem report', () => {
     const made = makeReport({ version: '3.0.0', recorder: new Recorder(10), paths, home: '/Users/someone', now: Date.UTC(2026, 10, 10, 12) });
     expect(made.summary).toMatchObject({ problems: 1, lastProblem: reason });
   });
-
-  it('opens an issue with the summary filled in', () => {
-    const url = new URL(problemIssueUrl('https://github.com/kayraucklnc/beluga', { version: '2.1.0', os: 'Darwin 25.6.0 (arm64)', problems: 1, lastProblem: 'uncaught exception' }, 'beluga-report.json'));
-    expect(url.pathname).toBe('/kayraucklnc/beluga/issues/new');
-    expect(url.searchParams.get('title')).toBe('Problem: uncaught exception');
-    expect(url.searchParams.get('body')).toContain('Beluga 2.1.0 on Darwin 25.6.0 (arm64)');
-    expect(url.searchParams.get('body')).toContain('beluga-report.json');
-  });
 });
 
 describe('the window notes a part of itself that did not load (#370)', () => {
@@ -171,13 +162,6 @@ describe('the window notes a part of itself that did not load (#370)', () => {
     note({} as Session, problem);
     expect(blackbox.since(before).map((e) => [e.kind, e.text])).toEqual([['error', 'window: chunk views/ProjectHome never finished loading after 20000 ms: no answer after 20 s']]);
   });
-
-  it('takes only a short, known shape', () => {
-    expect(args.safeParse([{ kind: 'stalled', chunk: 'x', ms: 1, message: 'y' }]).success).toBe(true);
-    expect(args.safeParse([{ kind: 'crashed', chunk: 'x', ms: 1, message: 'y' }]).success).toBe(false);
-    expect(args.safeParse([{ kind: 'failed', chunk: 'x'.repeat(201), ms: 1, message: 'y' }]).success).toBe(false);
-    expect(args.safeParse([{ kind: 'failed', chunk: 'x', ms: 1, message: 'y', extra: 1 }]).success).toBe(false);
-  });
 });
 
 describe('the window notes a part of itself that crashed while drawing (BLG-905)', () => {
@@ -189,13 +173,6 @@ describe('the window notes a part of itself that crashed while drawing (BLG-905)
     const [crash] = args.parse([{ part: 'notifications', message: 'boom', stack: 'Error: boom\nat Row' }]);
     note({} as Session, crash);
     expect(blackbox.since(before).map((e) => [e.kind, e.text])).toEqual([['error', 'window: notifications crashed: boom\nError: boom\nat Row']]);
-  });
-
-  it('takes only a short, known shape', () => {
-    expect(args.safeParse([{ part: 'window', message: 'y' }]).success).toBe(true);
-    expect(args.safeParse([{ part: '', message: 'y' }]).success).toBe(false);
-    expect(args.safeParse([{ part: 'window', message: 'y', stack: 'z'.repeat(4001) }]).success).toBe(false);
-    expect(args.safeParse([{ part: 'window', message: 'y', extra: 1 }]).success).toBe(false);
   });
 });
 

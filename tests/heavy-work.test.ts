@@ -3,7 +3,7 @@ import { existsSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'nod
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { HEAVY_WORK_DEFAULT, heavyBudget, heavyBudgetLine } from '../src/shared/heavy-work.js';
+import { HEAVY_WORK_DEFAULT, heavyBudget } from '../src/shared/heavy-work.js';
 import { GATE_SCRIPT, GAVE_UP, type Gate, gatedBashInput, isHeavyCommand, maxWaitSec, runningHeavy } from '../src/workspaces/heavy-work.js';
 
 describe('which commands are heavy work', () => {
@@ -101,10 +101,6 @@ describe('what heavy work gets', () => {
     expect(heavyBudget({ mode: 'custom', runs: 2, workers: 30 }, { memGB: 16, cores: 8 })).toMatchObject({ workers: 8 });
   });
 
-  it('says it in words', () => {
-    expect(heavyBudgetLine({ size: mac, budget: heavyBudget(HEAVY_WORK_DEFAULT, mac) })).toBe('3 at once, 4 workers each (24 GB, 14 cores). When memory is low, one at a time.');
-    expect(heavyBudgetLine({ size: mac })).toMatch(/^Not limited/);
-  });
 });
 
 describe('a heavy Bash call, wrapped', () => {

@@ -130,12 +130,6 @@ describe('the demo daemon serves its computers’ screens', () => {
     for (const fn of cleanup.splice(0).reverse()) await fn();
   });
 
-  it('knows its two computers and nothing else', () => {
-    expect(isDemoMachine(AWS)).toBe(true);
-    expect(isDemoMachine(MINI)).toBe(true);
-    expect(isDemoMachine('0123456789abcdef')).toBe(false);
-  });
-
   it('a screen on /machine/<demo id> is a machine screen of the same daemon: its state, and what a computer refuses', async () => {
     const store = new Store(initialState('demo room'));
     const terminals = new TerminalManager();

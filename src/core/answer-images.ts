@@ -125,7 +125,8 @@ function imageFileAt(file: string): boolean {
  * each, no folder is listed.
  */
 export function findImage(file: string, roots: readonly string[]): string | undefined {
-  const parts = file.split(path.sep).filter(Boolean);
+  // Both separators: an agent on Windows often writes its paths with `/`.
+  const parts = file.split(/[\\/]+/).filter(Boolean);
   for (const root of roots) {
     for (let n = Math.min(MAX_TAIL, parts.length - 1); n >= 1; n--) {
       const tail = parts.slice(-n);

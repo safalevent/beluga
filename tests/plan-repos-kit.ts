@@ -7,7 +7,7 @@ import { Plans } from '../src/core/plans/plans.js';
 import { PlansWork, type PlansWorkDeps } from '../src/core/plans/work.js';
 import { Store, initialState } from '../src/core/store.js';
 import type { PlanDone } from '../src/shared/plan-done.js';
-import type { WorkspaceController } from '../src/core/workspace-controller.js';
+import type { WorkspaceController, WorktreeEvent } from '../src/core/workspace-controller.js';
 import type { WorkspaceManager } from '../src/workspaces/manager.js';
 import type { Project, Workspace } from '../src/workspaces/types.js';
 
@@ -71,8 +71,9 @@ export function setup(opts: KitOptions = {}) {
   /** Where each chat may edit to fix a conflict. */
   const fixing = new Map<string, string>();
   const add = (w: Workspace): void => store.dispatch({ type: 'projects', projects: store.getState().projects.map((p) => (p.id === w.projectId ? { ...p, workspaces: [...p.workspaces, w] } : p)) });
+  const worktreeListeners = new Set<(e: WorktreeEvent) => void>();
   const controller = {
-    onWorktree: () => () => undefined,
+    onWorktree: (l: (e: WorktreeEvent) => void) => (worktreeListeners.add(l), () => void worktreeListeners.delete(l)),
     newWorktree: async (projectId: string, name: string, at: { base?: string } = {}) => {
       made.push({ projectId, name, ...(at.base ? { base: at.base } : {}) });
       const w = (await opts.manager?.createWorktree(projectId, name, at.base)) ?? ws(`w${++n}`, projectId, name, 'worktree');
@@ -102,7 +103,7 @@ export function setup(opts: KitOptions = {}) {
       return `own-${name}`;
     },
   });
-  return { store, plans, work, newChat: controller.newChat as (projectId: string, title: string) => Promise<Workspace>, made, asked, folders, fixing, boardWork, board, add };
+  return { store, plans, work, worktreeEvent: (e: WorktreeEvent) => worktreeListeners.forEach((l) => l(e)), newChat: controller.newChat as (projectId: string, title: string) => Promise<Workspace>, made, asked, folders, fixing, boardWork, board, add };
 }
 
 export const BODY = (projects: { api?: string; web?: string } = {}): BodyInput => ({

@@ -14,7 +14,7 @@ import { Icon } from '../components/Icon.js';
 import type { SelectEntry } from '../components/Select.js';
 import { cx } from '../components/ui.js';
 import { ModelList } from './ModelList.js';
-import { myModel, myRuntime } from './my-agent.js';
+import { myModel, myRuntime, runtimeIn } from './my-agent.js';
 import { useApi, useApp } from '../lib/beluga.js';
 import s from './picker.module.css';
 import { knownOr } from '@beluga/shared/known-or.js';
@@ -24,7 +24,7 @@ import { hasSubscriptions, projectSubscription, subscriptionIn } from '@beluga/s
 type Api = ReturnType<typeof useApi>;
 type Prefs = AppState['prefs'];
 
-export { myModel, myRuntime };
+export { myModel, myRuntime, runtimeIn };
 
 /**
  * Makes `runtime` (with `model`) your agent. Claude's model stays in the model setting, where the

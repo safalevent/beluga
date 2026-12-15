@@ -151,36 +151,12 @@ const outputOf = (frames: MacFrame[], term: string): string =>
     .map((f) => f.data)
     .join('');
 
-describe('the phone’s terminal page', () => {
-  it('is self-contained (xterm.js inline, nothing fetched) and its scripts parse', async () => {
-    // The app's own file (not type-checked here: it's the app's, with the app's settings).
-    const page = '../packages/companion/lib/terminal/page.ts';
-    const { terminalPage } = (await import(page)) as { terminalPage: (o: { scheme: 'light' | 'dark'; cols: number; rows: number }) => string };
-    const html = terminalPage({ scheme: 'dark', cols: 80, rows: 24 });
-    expect(html).not.toMatch(/<script[^>]+src=|<link[^>]+href=|@import/i);
-    const scripts = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => m[1]!);
-    expect(scripts).toHaveLength(2);
-    for (const s of scripts) expect(() => new Function(s)).not.toThrow();
-    expect(scripts[1]).toContain('"cols":80');
-    // Its font is inline too (BLG-108): JetBrains Mono, regular and bold, no ligatures.
-    expect(html).toMatch(/@font-face\{font-family:'JetBrains Mono';font-style:normal;font-weight:400;[^}]*src:url\(data:font\/woff2;base64,/);
-    expect(html).toContain('font-weight:700');
-    expect(html).toContain('font-variant-ligatures:none');
-    expect(scripts[1]).toContain('"size":13');
-    // Box drawing, blocks and braille lined up by the WebGL renderer (bundled, with a DOM fallback).
-    expect(scripts[0]).toContain('window.WebglAddon={WebglAddon:');
-    expect(scripts[1]).toContain('new w.WebglAddon.WebglAddon()');
-    expect(terminalPage({ scheme: 'light', cols: 80, rows: 24, font: 'fit' } as never)).toContain('"size":"fit"');
-  });
-});
-
 describe('the phone terminal’s text size (BLG-108)', () => {
   type Zoom = typeof import('../packages/companion/lib/terminal/zoom.js');
   const load = async () => (await import('../packages/companion/lib/terminal/zoom.ts' as string)) as Zoom;
 
   it('keeps a pinch or A−/A+ between 8 and 24 px, to the half pixel', async () => {
-    const { clampFont, stepFont, FONT_MIN, FONT_MAX } = await load();
-    expect([FONT_MIN, FONT_MAX]).toEqual([8, 24]);
+    const { clampFont, stepFont } = await load();
     expect(clampFont(3)).toBe(8);
     expect(clampFont(99)).toBe(24);
     expect(clampFont(13.3)).toBe(13.5);

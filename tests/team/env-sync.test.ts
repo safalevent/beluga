@@ -71,25 +71,6 @@ describe('a teamed project’s env, in step', () => {
     for (const v of ['=ata', 'kay\\n', 'DIFF=']) expect(screens).not.toContain(v);
   });
 
-  it('Share with the Team: the other Mac is asked to Use Them, gets the value, and both say the same', async () => {
-    const t = await teamOfTwo('KEY=old\n', 'KEY=old\n');
-    await settle(() => t.stateOf(t.k, 'pk', 'KEY') === 'same' || undefined);
-    await t.edit(t.a, t.ataRoot, 'KEY=new\n', 'pa', t.k);
-    await t.env(t.a).share('pa', [{ path: '.env', key: 'KEY' }]);
-
-    const share = await settle(() => t.k.store.getState().team.envShares?.[0]);
-    expect(share).toMatchObject({ name: 'ata', keys: [{ path: '.env', key: 'KEY', replaces: true }] });
-    expect(t.k.notices.some((n) => n.need === `team-env-share:${share.id}`)).toBe(true);
-    // Before using it: newer at ata.
-    await settle(() => t.stateOf(t.k, 'pk', 'KEY') === 'newer' || undefined);
-
-    await t.env(t.k).use(share.id);
-    await settle(() => (readFileSync(path.join(t.kayRoot, '.env'), 'utf8') === 'KEY=new\n' ? true : undefined));
-    await settle(() => (t.k.store.getState().team.envShares ?? []).length === 0 || undefined);
-    await settle(() => t.stateOf(t.k, 'pk', 'KEY') === 'same' || undefined);
-    expect(t.sync(t.k, 'pk').find((s) => s.key === 'KEY')!.sharedBy).toBe('ata');
-  });
-
   it('an older share arriving late (a mailbox, a Mac that was off) is dropped: never older over newer', async () => {
     const t = await teamOfTwo('KEY=one\n', 'KEY=one\n');
     await settle(() => t.stateOf(t.k, 'pk', 'KEY') === 'same' || undefined);

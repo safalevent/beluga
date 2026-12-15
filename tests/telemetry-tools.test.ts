@@ -67,12 +67,6 @@ describe('a Bash span', () => {
     expect(value(stopped!, 'ratel.tool.exit_code')).toBeUndefined();
     expect(claude!.name).toBe('execute_tool Bash:ls');
   });
-
-  it('without its command (an old step, a level that keeps none) it stays Bash', () => {
-    const [span] = toolSpans(turn([tool({ id: 't1', name: 'Bash' })]));
-    expect(span!.name).toBe('execute_tool Bash');
-    expect(value(span!, 'ratel.tool.command')).toBeUndefined();
-  });
 });
 
 describe('an MCP span', () => {

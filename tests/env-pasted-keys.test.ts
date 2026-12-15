@@ -4,7 +4,6 @@ import path from 'node:path';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { EnvVars } from '../src/core/env-vars.js';
 import { Store, initialState } from '../src/core/store.js';
-import { buildChatVarsAppend } from '../src/agent/prompt.js';
 import type { Project } from '../src/workspaces/types.js';
 
 // Keys pasted into a chat, kept as its own variables (BLG-965).
@@ -104,13 +103,6 @@ describe('keys pasted into a chat', () => {
     // An id that's a workspace already isn't one being made: nothing added to it.
     expect(env.presetWorktree('w1', [{ key: 'OPENAI_API_KEY', value: OPENAI }])).toBe(false);
     expect(env.worktree('w1').vars).toEqual([]);
-  });
-
-  it('Claude is told their names, never their values', () => {
-    const brief = buildChatVarsAppend(['OPENAI_API_KEY']);
-    expect(brief).toContain('$OPENAI_API_KEY');
-    expect(brief).toContain('Never print');
-    expect(buildChatVarsAppend([])).toBe('');
   });
 
   // BLG-977: a key with no format we know.

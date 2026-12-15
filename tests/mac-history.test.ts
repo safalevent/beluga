@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { layoutGraph, segmentPath } from '../packages/mac/src/views/history/graph.js';
-import { authorColor, branchChoices, commitPage, initials, pillsOf, timeAgo } from '../packages/mac/src/views/history/history-model.js';
+import { layoutGraph } from '../packages/mac/src/views/history/graph.js';
+import { authorColor, branchChoices, commitPage, initials, pillsOf } from '../packages/mac/src/views/history/history-model.js';
 import { defaultLineOf, mainLineOf } from '../packages/mac/src/views/project/home-model.js';
 import type { ProjectSync } from '../src/workspaces/types.js';
 
@@ -52,11 +52,6 @@ describe('layoutGraph', () => {
     const g = layoutGraph([c('b', 'a')]);
     expect(g.rows[0]!.segments).toEqual([{ from: 0, to: 0, fromY: 'mid', toY: 'bottom', color: 0 }]);
   });
-
-  it('draws straight lines and curves', () => {
-    expect(segmentPath({ from: 0, to: 0, fromY: 'top', toY: 'bottom', color: 0 }, 30, 14, 10)).toBe('M10 0V30');
-    expect(segmentPath({ from: 0, to: 1, fromY: 'mid', toY: 'bottom', color: 0 }, 30, 14, 10)).toBe('M10 15C10 22.5 24 22.5 24 30');
-  });
 });
 
 describe('history words', () => {
@@ -67,17 +62,6 @@ describe('history words', () => {
     expect(initials('jean-luc picard')).toBe('JP');
     expect(initials('')).toBe('?');
     expect(authorColor('Mia@Studio.dev')).toBe(authorColor('mia@studio.dev'));
-  });
-
-  it('times', () => {
-    const now = Date.parse('2026-10-19T12:00:00Z');
-    expect(timeAgo(now - 10_000, now)).toBe('just now');
-    expect(timeAgo(now - 5 * 60_000, now)).toBe('5 min ago');
-    expect(timeAgo(now - 3 * 3_600_000, now)).toBe('3 h ago');
-    expect(timeAgo(now - 30 * 3_600_000, now)).toBe('yesterday');
-    expect(timeAgo(now - 4 * 86_400_000, now)).toBe('4 d ago');
-    expect(timeAgo(now - 15 * 86_400_000, now)).toBe('2 wk ago');
-    expect(timeAgo(Date.parse('2025-03-04T12:00:00Z'), now)).toMatch(/2025/);
   });
 
   it('pills: HEAD first, your worktrees highlighted, the upstream marked', () => {

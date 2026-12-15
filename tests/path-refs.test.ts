@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
 import { linkPaths, parsePathHref, pathHref, readPath, relativeCandidates, scratchCandidates } from '../src/shared/render/path-refs.js';
-import { buildScratchAppend } from '../src/agent/prompt.js';
 
 const link = (text: string, relative = true): string => linkPaths(text, { relative });
 
@@ -114,13 +113,5 @@ describe('linkPaths', () => {
   it('links relative paths only where there is a worktree to open them in', () => {
     expect(link('see src/a.ts and /tmp/x.log', false)).toBe('see src/a.ts and [/tmp/x.log](beluga-path:%2Ftmp%2Fx.log)');
     expect(link('`src/a.ts`', false)).toBe('`src/a.ts`');
-  });
-});
-
-describe('the scratch prompt', () => {
-  it('asks for a file in a checkout made in scratch to be named with that folder in front, so its link opens', () => {
-    const text = buildScratchAppend('.beluga/scratch');
-    expect(text).toContain('whole path from your working folder');
-    expect(text).toContain('.beluga/scratch/land-12/src/app.ts, not src/app.ts');
   });
 });

@@ -11,7 +11,7 @@ import { thisComputer, upFirst } from '../lib/os-words.js';
 import { MachineMark } from '../machines/MachineMark.js';
 import { BEST, HERE, type RunsOn, rememberPick, runsOnName, runsOnRows, startingPick } from '../machines/runs-on-model.js';
 import { useMachines } from '../machines/use-machines.js';
-import { myRuntime } from './ModelPicker.js';
+import { runtimeIn } from './ModelPicker.js';
 import s from './composer.module.css';
 import r from './runs-on.module.css';
 
@@ -81,7 +81,8 @@ function Mark({ value, machines }: { value: RunsOn; machines: readonly MachineVi
 export function RunsOnPicker({ project, runtime, folder, bare = false }: { project?: string; runtime?: string; /** A folder chat's folder, on this Mac (BLG-841). */ folder?: string; bare?: boolean }) {
   const machine = useMachine();
   const { value, set, machines } = useRunsOn(project);
-  const agentRuntime = useApp((st) => runtime ?? myRuntime(st.prefs));
+  // The work's own agent: the draft's pick, else the project's, else yours (BLG-1325).
+  const agentRuntime = useApp((st) => runtime ?? runtimeIn(st.prefs, project ? st.projects.find((p) => p.id === project)?.name : undefined));
   if (!machines.length) return null;
   if (machine) return <RunsOnLabel />;
   const here = upFirst(thisComputer());

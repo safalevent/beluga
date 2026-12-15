@@ -211,13 +211,6 @@ describe('GitHub’s words in the app (issues, PR comments)', async () => {
     expect(html).toContain('<p>Done</p>');
   });
 
-  it('keeps Markdown issues as they were', async () => {
-    const html = toHtml(await tree('## Steps\n\n| Test | Result |\n| -- | -- |\n| Chat | Works |\n\n`npm test`'));
-    expect(html).toContain('<h2>Steps</h2>');
-    expect(html).toContain('<td>Works</td>');
-    expect(html).toContain('<code>npm test</code>');
-  });
-
   it('reads the text of code whose words sit in spans', async () => {
     const root = await tree('<pre><code><span>error:</span>\n<span>refusing</span></code></pre>');
     const find = (n: { type: string; tagName?: string; children?: unknown[] }): typeof n | undefined =>

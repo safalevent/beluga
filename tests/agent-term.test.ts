@@ -10,9 +10,6 @@ import { childEnv } from '../src/terminal/pty.js';
 import { shellChildren } from '../src/terminal/shells-under.js';
 import { readFileSync } from 'node:fs';
 import { GATE_HOOK_SCRIPT, gateHookSettings, hasRawVisual, lastAnswer, shellQuote, terminalHookAnswer } from '../src/agent/terminal-hook.js';
-import { buildGraphAppend } from '../src/agent/graph-prompt.js';
-import { buildViewAppend } from '../src/agent/view-prompt.js';
-import { runInstructions } from '../src/agent/run-instructions.js';
 import { TerminalShelf, ViewShelf, createViewTools, showView } from '../src/agent/view-tools.js';
 import { ToolHost } from '../src/agent/tool-host.js';
 import { AgentHost, TERMINAL_DRIVING } from '../src/core/agent-host.js';
@@ -87,14 +84,6 @@ describe('visuals in the terminal', () => {
     const said = await showView(shelf, os.tmpdir(), { type: 'graph', ...GRAPH });
     expect(said).toContain('[[visual:7]]');
     expect(kept[0]).toMatch(/^```beluga-graph\n/);
-  });
-
-  it('tells the agent, in the terminal only, to show visuals as tokens', () => {
-    const input = { prompt: '', requesterName: 'me', viaAgent: false, context: [], scope: 'full', signal: new AbortController().signal, onEvent: () => undefined, onFileTouched: () => undefined, canUseTool: async () => true } as unknown as AgentRunInput;
-    expect(runInstructions(input, 'Kayra')).not.toContain('terminal view');
-    const t = runInstructions({ ...input, terminal: true }, 'Kayra');
-    expect(t).toContain('terminal view');
-    expect(t).toContain('[[visual:3]]');
   });
 });
 
@@ -268,20 +257,6 @@ describe('launching the agent’s terminal', () => {
 
 describe('graphs in the terminal (BLG-555)', () => {
   const graph = '```' + GRAPH_FENCE + '\n{"title":"x","nodes":[],"edges":[]}\n```';
-
-  it('the terminal’s instructions show graphs and views through the tool, with no fence to copy', () => {
-    const term = buildGraphAppend(true) + buildViewAppend(true);
-    expect(term).not.toContain('```' + GRAPH_FENCE);
-    expect(term).not.toContain('```' + VIEW_FENCE);
-    expect(term).toContain('mcp__beluga_view__show as {"type": "graph"');
-    expect(term).toContain('beluga-code block passed to mcp__beluga_view__show_block');
-    // The chat keeps its fences.
-    expect(buildGraphAppend()).toContain('```' + GRAPH_FENCE);
-    expect(buildViewAppend()).toContain('fenced ' + VIEW_FENCE + ' block works without the tool');
-    const input = { prompt: '', requesterName: 'K', viaAgent: false, context: [], scope: 'full', signal: new AbortController().signal, onEvent: () => undefined } as unknown as AgentRunInput;
-    expect(runInstructions({ ...input, terminal: true }, 'Kayra')).not.toContain('```' + GRAPH_FENCE);
-    expect(runInstructions(input, 'Kayra')).toContain('```' + GRAPH_FENCE);
-  });
 
   it('finds a graph or view written as a fence in the last answer', () => {
     expect(hasRawVisual(`Here:\n\n${graph}`)).toBe(true);

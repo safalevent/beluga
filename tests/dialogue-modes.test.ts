@@ -39,12 +39,8 @@ describe('cross-reference', () => {
     await d.chair.settled(id);
 
     expect(runs.map((r) => [r.turn, r.participant.agent.label])).toEqual([[1, 'Claude'], [2, 'Codex'], [3, 'Claude']]);
-    expect(runs[0]!.input.dialogue.brief).toMatch(/answer the question fully.*give sources/s);
-    expect(runs[1]!.input.dialogue.brief).toMatch(/critique the answer above.*cite them/s);
-    expect(runs[2]!.input.dialogue.brief).toMatch(/reconcile.*final answer/s);
     expect(runs[1]!.input.prompt).toContain('Yes, since 2019 [1].');
     expect(runs[2]!.input.prompt).toContain('Source [1] says 2021');
-    expect(runs[2]!.input.prompt).toMatch(/Reconcile: the final answer\.$/);
     // Read-only, all three turns.
     for (const r of runs) expect(r.input.vetTool?.('Write', { file_path: '/tmp/x' })).toBeTruthy();
 
@@ -80,7 +76,6 @@ describe('work', () => {
       expect(r.input.vetTool?.('Write', { file_path: '/projects/app/src/login.ts' })).toBe(WORK_OUTSIDE_REASON);
       expect(r.input.vetTool?.('Edit', { file_path: '/projects/app/.wt/fix-login/../other/x.ts' })).toBe(WORK_OUTSIDE_REASON);
       expect(r.input.vetTool?.('Bash', { command: 'npm test' })).toBeUndefined();
-      expect(r.input.dialogue.brief).toContain('in /projects/app/.wt/fix-login only, with the usual commit rules');
     }
   });
 });

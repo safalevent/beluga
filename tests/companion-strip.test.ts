@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { ProseView } from '../src/companion/protocol.js';
-import { humanizeDoing, humanizeStep, plainLine, stepWords, stripCode, summaryWords } from '../src/companion/strip.js';
+import { humanizeDoing, plainLine, stripCode } from '../src/companion/strip.js';
 
 describe('stripCode', () => {
   it('takes fenced blocks out, leaving a marker with the language and line count', () => {
@@ -28,35 +28,7 @@ describe('stripCode', () => {
   });
 });
 
-describe('humanizeStep', () => {
-  it('turns tool steps into words, never code', () => {
-    expect(humanizeStep('Edit src/core/store.ts')).toBe('Edited store.ts');
-    expect(humanizeStep('MultiEdit /Users/k/app/src/a.tsx')).toBe('Edited a.tsx');
-    expect(humanizeStep('Write NOTES.md')).toBe('Wrote NOTES.md');
-    expect(humanizeStep('Read src/server.ts')).toBe('Read server.ts');
-    expect(humanizeStep('Bash npm test -- --run')).toBe('Ran the tests');
-    expect(humanizeStep('Bash npm run build')).toBe('Built it');
-    expect(humanizeStep('Bash npx tsc --noEmit')).toBe('Checked the types');
-    expect(humanizeStep('Bash git status --short')).toBe('Ran git status');
-    expect(humanizeStep('Bash FOO=1 ./scripts/build.sh --all')).toBe('Ran ./scripts/build.sh');
-    expect(humanizeStep('Bash sqlite3 payments.db ".tables"')).toBe('Ran sqlite3');
-    expect(humanizeStep('Grep "TODO"')).toBe('Searched for TODO');
-    expect(humanizeStep('Glob src/**/*.ts')).toBe('Looked for files');
-    expect(humanizeStep('WebFetch https://example.com/docs')).toBe('Read a page on example.com');
-    expect(humanizeStep('mcp__beluga__show')).toBe('Used show');
-    expect(humanizeStep('mcp__beluga_board__task_define Protect the payment routes')).toBe('Used task define');
-    expect(humanizeStep('task_define Protect the payment routes')).toBe('Used task define');
-    expect(humanizeStep('24 passed')).toBe('24 passed');
-  });
-
-  it('says what a step is doing, with its tool, for the live view', () => {
-    expect(stepWords('Edit src/core/store.ts')).toEqual({ did: 'Edited store.ts', doing: 'Editing store.ts', tool: 'edit' });
-    expect(stepWords('Bash npx vitest run tests/a.test.ts')).toEqual({ did: 'Ran the tests', doing: 'Running the tests', tool: 'test' });
-    expect(stepWords('Grep "retry"').tool).toBe('search');
-    expect(stepWords('Agent Check the webhooks')).toMatchObject({ doing: 'Starting a sub-agent: Check the webhooks', tool: 'agent' });
-    expect(stepWords('mcp__beluga__show').tool).toBe('tool');
-  });
-
+describe('humanizeDoing', () => {
   it("puts Claude Code's words for an agent's step in the phone's, never a command line or a path", () => {
     expect(humanizeDoing('Reading src/core/store.ts')).toEqual({ text: 'Reading store.ts', tool: 'read' });
     expect(humanizeDoing('Editing packages/companion/app/ask.tsx')).toEqual({ text: 'Editing ask.tsx', tool: 'edit' });
@@ -70,17 +42,5 @@ describe('humanizeStep', () => {
 
   it('keeps the words of a linked chat picture, not the link the phone cannot open', () => {
     expect(stripCode('the error [📎 image 1 (png, 6K)](klaud-attachment:F5W6TU1pJG/checkout-error.png) on staging').text).toBe('the error 📎 image 1 (png, 6K) on staging');
-  });
-});
-
-describe('an MCP App step on the phone', () => {
-  it('reads "<tool> app, on your Mac" for a step with an app', () => {
-    expect(summaryWords({ title: 'mcp__basic__get-time', hasApp: true })).toEqual({ did: 'Get time app, on your Mac', doing: 'Get time app, on your Mac', tool: 'tool' });
-    expect(summaryWords({ title: 'mcp__claude_ai_Slack__slack_send_message_draft {"x":1}', hasApp: true }).did).toBe('Slack send message draft app, on your Mac');
-  });
-
-  it('keeps today’s line for a step without an app', () => {
-    expect(summaryWords({ title: 'mcp__basic__get-time' })).toEqual({ did: 'Used get time', doing: 'Using get time', tool: 'tool' });
-    expect(summaryWords({ title: 'Edit src/core/store.ts' })).toEqual(stepWords('Edit src/core/store.ts'));
   });
 });

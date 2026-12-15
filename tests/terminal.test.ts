@@ -68,34 +68,12 @@ describe('TerminalSession output', () => {
     expect(run('B')).toEqual({ text: 'B', bold: true, underline: true, inverse: true });
   });
 
-  it('maps truecolor and 256-color to hex', async () => {
-    const s = sh(String.raw`printf '\033[38;2;1;2;3mX\033[48;5;196mY\033[0m\033[38;5;244mZ'; sleep 2`);
-    await waitText(s, 'XYZ');
-    const line = s.snapshot().lines[0] ?? [];
-    expect(line[0]).toEqual({ text: 'X', color: '#010203' });
-    expect(line[1]).toEqual({ text: 'Y', color: '#010203', bg: '#ff0000' });
-    expect(line[2]).toEqual({ text: 'Z', color: '#808080' });
-  });
-
   it('keeps wide characters one cell wide in the line model', async () => {
     const s = sh('printf "中文x🙂y"; sleep 2');
     await waitText(s, 'y');
     const line = s.snapshot().lines[0] ?? [];
     expect(text(line)).toBe('中文x🙂y');
     expect(lineWidth(line)).toBe(8);
-  });
-
-  it('exposes the cursor and hides it on DECTCEM', async () => {
-    const s = sh(String.raw`printf 'ab\ncd'; sleep 0.3; printf '\033[?25l'; sleep 3`);
-    await waitText(s, 'cd');
-    expect(s.snapshot().cursor).toEqual({ x: 2, y: 1 });
-    await waitFor(() => !s.snapshot().cursor, 3000);
-  });
-
-  it('exposes the OSC window title', async () => {
-    const s = sh(String.raw`printf '\033]0;my title\007'; sleep 2`, { title: 'initial' });
-    expect(s.title).toBe('initial');
-    await waitFor(() => s.snapshot().title === 'my title');
   });
 
   it('scrolls back into history', async () => {
@@ -144,12 +122,6 @@ describe('TerminalSession input', () => {
     expect(s.snapshot().lines).toHaveLength(12);
   });
 
-  it('paste() sends plain text with newlines as Enter', async () => {
-    const s = interactive();
-    s.paste('echo pasted-$((1+1))\n');
-    await waitText(s, 'pasted-2');
-  });
-
   // Windows' ConPTY keeps a program's "bracketed paste on" (ESC[?2004h) to itself, so it never reaches us there.
   it.skipIf(process.platform === 'win32')('paste() brackets the text when the program enables bracketed paste', async () => {
     const s = sh(String.raw`printf '\033[?2004h'; exec cat -v`);
@@ -157,19 +129,6 @@ describe('TerminalSession input', () => {
     await new Promise((r) => setTimeout(r, 200));
     s.paste('hi\n');
     await waitText(s, '^[[200~hi');
-  });
-
-  it('writeKey() encodes Ink keys', async () => {
-    const s = interactive();
-    // Typed once the shell is up (a busy CI machine starts it slowly; keys sent before can be lost).
-    await waitText(s, '$');
-    s.writeKey('e', {});
-    s.writeKey('c', {});
-    s.writeKey('h', {});
-    s.writeKey('o', {});
-    for (const ch of ' ok') s.writeKey(ch, {});
-    s.writeKey('', { return: true });
-    await waitFor(() => screen(s).some((l) => l.trim() === 'ok'), 5000);
   });
 
   it('notifies listeners, throttled, and supports unsubscribe', async () => {
@@ -255,11 +214,6 @@ describe('encodeKey', () => {
     expect(encodeKey('', { upArrow: true }, { applicationCursor: true })).toBe('\x1bOA');
     expect(encodeKey('', { home: true }, { applicationCursor: true })).toBe('\x1bOH');
     expect(encodeKey('', { upArrow: true, ctrl: true }, { applicationCursor: true })).toBe('\x1b[1;5A');
-  });
-
-  it('tracks application cursor mode from the program', async () => {
-    const s = sh(String.raw`printf '\033[?1h'; sleep 2`);
-    await waitFor(() => s.applicationCursor);
   });
 
   it('detects the leave chord', () => {

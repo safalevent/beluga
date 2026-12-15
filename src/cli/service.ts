@@ -46,7 +46,8 @@ export function serviceEnv(): ServiceEnv {
     user: os.userInfo().username,
     // From Homebrew: through opt/, so the service still starts after `brew upgrade` drops this keg.
     command: root ? [path.join(homebrewInstall(root)?.stableRoot ?? root, 'bin', 'beluga')] : [process.execPath, ...process.execArgv, realpathSync(process.argv[1]!)],
-    env: { PATH: process.env.PATH ?? '/usr/local/bin:/usr/bin:/bin', ...(home ? { BELUGA_HOME: home } : {}) },
+    // BELUGA_SERVICE: the daemon says in daemon.json that the service runs it, so the Mac app joins it and leaves it running (BLG-1329).
+    env: { PATH: process.env.PATH ?? '/usr/local/bin:/usr/bin:/bin', ...(home ? { BELUGA_HOME: home } : {}), BELUGA_SERVICE: '1' },
     exec,
   };
 }
@@ -190,6 +191,51 @@ export async function installService(e: ServiceEnv, io: Io): Promise<Exit> {
   }
   io.out('Its log is where it always is: `beluga logs -f`. `beluga service remove` takes it out.\n');
   return 0;
+}
+
+/**
+ * Put the service in place without starting it now (BLG-1329): the daemon that runs (the Mac app's)
+ * stays, launchd or systemd starts the service at the next login, and the Mac app starts it when it
+ * quits or opens. Resolves with why it couldn't.
+ */
+export async function armService(e: ServiceEnv): Promise<string | undefined> {
+  try {
+    if (e.platform === 'linux') {
+      mkdirSync(path.dirname(unitPath(e)), { recursive: true });
+      writeFileSync(unitPath(e), systemdUnit(e));
+      for (const args of [['daemon-reload'], ['enable', SYSTEMD_UNIT]]) {
+        const r = await e.exec('systemctl', ['--user', ...args]);
+        if (r.code !== 0) return `systemctl --user ${args.join(' ')}: ${r.out || `exit ${r.code}`}`;
+      }
+      return undefined;
+    }
+    if (e.platform !== 'darwin') return `No login service on ${e.platform}.`;
+    mkdirSync(path.dirname(plistPath(e)), { recursive: true });
+    mkdirSync(path.dirname(launchdLog()), { recursive: true });
+    writeFileSync(plistPath(e), launchdPlist(e));
+    return undefined;
+  } catch (err) {
+    return errorText(err);
+  }
+}
+
+/**
+ * Take the service out without stopping the daemon that runs (it may be the one answering): it no
+ * longer starts at login, and the Mac app stops it when it quits (BLG-1329). Resolves with why it couldn't.
+ */
+export async function disarmService(e: ServiceEnv): Promise<string | undefined> {
+  try {
+    if (e.platform === 'linux') {
+      await e.exec('systemctl', ['--user', 'disable', SYSTEMD_UNIT]);
+      rmSync(unitPath(e), { force: true });
+      await e.exec('systemctl', ['--user', 'daemon-reload']);
+    } else if (e.platform === 'darwin') {
+      rmSync(plistPath(e), { force: true });
+    }
+    return undefined;
+  } catch (err) {
+    return errorText(err);
+  }
 }
 
 /** `beluga service remove`: stopped, and no longer started. */

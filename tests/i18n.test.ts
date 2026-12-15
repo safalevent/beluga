@@ -74,28 +74,6 @@ describe('the zh-CN catalog', () => {
     expect(wrong).toEqual([]);
   });
 
-  it('reads what the window puts together', () => {
-    const c = compile(zh);
-    const cases: Record<string, string | undefined> = {
-      'zoe joined': 'zoe 加入了',
-      'zoe left': 'zoe 离开了',
-      // A question card's title: the agent that asks, by its name.
-      'Antigravity asks': 'Antigravity 提问',
-      'Claude asks': 'Claude 提问',
-      '3 days left': '剩余 3 天',
-      'Now: chenshizhong': '现在：chenshizhong',
-      'Theme: Catppuccin Mocha': '主题：Catppuccin Mocha',
-      'Run commands for Ask me each time': '运行命令（每次都问我）',
-      'Read what changed': undefined,
-      'Merge the fix for #48?': undefined,
-    };
-    for (const [en, want] of Object.entries(cases)) expect([en, lookup(c, en)]).toEqual([en, want]);
-    expect(lookup(c, 'Watch that folder live in the right panel, newest first (⌥⌘6).')).toContain('(⌥⌘6)');
-    expect(lookup(c, '638 MB, once. It comes by itself the first time you speak with it.')).toMatch(/^638 MB，/);
-    expect(lookup(c, '14% busy')).toMatch(/繁忙/);
-    expect(lookup(c, 'The number is conversations: conversations in Unread, unread notifications, and what waits on you (the Dock badge counts the same).')).not.toMatch(/Unread|notifications/);
-  });
-
   it('leaves names people gave things as they are', () => {
     const c = compile(zh);
     expect(lookup(c, 'Read')).toBeDefined();
@@ -137,12 +115,6 @@ describe('the zh-CN catalog', () => {
     expect(Object.entries(zh).filter(([, to]) => !to.trim())).toEqual([]);
   });
 
-  it('covers the menu bar the app shell builds', () => {
-    const menu = readFileSync(path.join(import.meta.dirname, '../packages/mac/src-tauri/src/menu.rs'), 'utf8');
-    const labels = [...menu.matchAll(/item\(\s*app,\s*"[^"]+",\s*"([^"]+)"/g)].map((m) => m[1]!);
-    expect(labels.length).toBeGreaterThan(40);
-    expect(labels.filter((l) => !(l in zh) && l !== 'Beluga')).toEqual([]);
-  });
 });
 
 describe('followOwnWords', () => {

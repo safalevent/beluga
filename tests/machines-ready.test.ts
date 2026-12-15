@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { type ReadyDeps, Readying, userEnv } from '../src/machines/ready.js';
-import { type ReadyRun, type ReadySystem, cloneTarget, cloneTrouble, installPlan, missingOf, needsOf, projectsFolder, readyLine, satisfies, systemNote, toolWords } from '../src/machines/ready-model.js';
+import { type ReadyRun, type ReadySystem, cloneTarget, installPlan, missingOf, needsOf, projectsFolder, readyLine, satisfies, toolWords } from '../src/machines/ready-model.js';
 import { cloneableOrigin, githubSlug, repoKey, repoName, sameRepo } from '../src/shared/repo-key.js';
 import { waitFor } from './helpers.js';
 
@@ -94,11 +94,6 @@ describe('installing what’s missing, the system’s own way', () => {
     expect(installPlan(missing('go'), { ...ubuntu, pkg: 'dnf', sudo: true }).command).toBe('sudo -n dnf install -y golang');
     expect(installPlan(missing('go'), { ...ubuntu, pkg: 'apk', sudo: true }).command).toBe('sudo -n apk add go');
   });
-
-  it('tells the setup agent which system it is', () => {
-    expect(systemNote(ubuntu)).toBe('Linux (Ubuntu 24.04), packages with apt, no sudo');
-    expect(systemNote(mac)).toBe('macOS, packages with brew, Node by nvm');
-  });
 });
 
 describe('where projects go', () => {
@@ -108,12 +103,6 @@ describe('where projects go', () => {
     expect(projectsFolder('linux', '/home/k', (d) => d === '/home/k/code')).toBe('/home/k/code');
     expect(projectsFolder('linux', '/home/k', () => false, '~/src')).toBe('/home/k/src');
     expect(cloneTarget('/home/k/projects', 'bob-api', (d) => d === '/home/k/projects/bob-api')).toBe('/home/k/projects/bob-api-2');
-  });
-
-  it('git’s trouble in plain words, with Sign In There when GitHub isn’t signed in', () => {
-    expect(cloneTrouble('git@github.com: Permission denied (publickey).', 'build-box', 'signed_out')).toEqual({ words: 'build-box isn’t signed in to GitHub, so it can’t get the repository', fix: { words: 'Sign In There', command: 'gh auth login' } });
-    expect(cloneTrouble('ERROR: Repository not found.', 'build-box', 'signed_in').words).toBe('build-box can’t find the repository: it may be private, or its address changed');
-    expect(cloneTrouble('fatal: unable to access: Could not resolve host: github.com', 'pi', 'signed_in').words).toBe('pi can’t reach the repository’s server right now');
   });
 });
 

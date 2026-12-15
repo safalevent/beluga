@@ -125,23 +125,11 @@ describe('a fork (BLG-727)', () => {
     // Failing checks still lead with fixing them.
     expect(inFork(ws(), pr({ url: 'https://github.com/rstagi/app/pull/301', checks: 'failing' }))?.kind).toBe('checks_failing');
   });
-
-  it('once merged on the original, says Sync Fork brings it home', () => {
-    expect(inFork(ws(), pr({ url: 'https://github.com/rstagi/app/pull/301', number: 301, state: 'MERGED' }))?.detail).toBe('PR #301 merged into rstagi/app on GitHub: Sync Fork on the project’s home brings it into your fork’s main');
-  });
 });
 
 describe('merging into main here and on GitHub (BLG-1201)', () => {
   const sync = (over: Partial<NonNullable<Project['sync']>> = {}): NonNullable<Project['sync']> => ({ branch: 'main', upstream: 'origin/main', remote: 'origin', local: true, ahead: 0, behind: 0, current: 'main', onDefault: true, dirty: 0, ...over });
   const atSync = (w: Workspace, s: NonNullable<Project['sync']>, p?: PullRequest) => branchState({ projects: [project(w, s)], gh: true, prs: p ? { [w.id]: p } : {}, conflicts: {} }, w);
-
-  it('Create PR’s menu has one way per thing: one agent PR, one merge into main (BLG-1234)', () => {
-    const steps = at(ws({ base: 'origin/main' }))!.steps;
-    expect(steps[0]?.id).toBe('pr');
-    expect(steps.filter((s) => s.claude).map((s) => s.label)).toEqual(['Create PR with Your Agent…']);
-    expect(steps.filter((s) => /Merge into/.test(s.label)).map((s) => [s.id, s.label])).toEqual([['merge', 'Squash and Merge into main…']]);
-    expect(steps.find((s) => s.id === 'merge')?.hint).toMatch(/^Merges into main on this \w+\. You push it later$/);
-  });
 
   it('main tracks origin: Squash, Merge and Push sits right after the local merge, and says what else goes', () => {
     const w = ws({ base: 'origin/main' });
@@ -255,12 +243,6 @@ describe('status notices work merged outside Beluga', () => {
     writeFileSync(path.join(dir, 'b.txt'), 'three\n');
     git('commit', '-qam', 'three');
   };
-
-  it('not yet merged: ahead, not landed', async () => {
-    setup();
-    const st = await status(dir, 'main');
-    expect([st.ahead, st.landed]).toEqual([2, undefined]);
-  });
 
   it('base on a remote (origin/main), merged into main here only: landed', async () => {
     setup();

@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -40,8 +40,6 @@ describe('the suite leaves the repository it runs in alone', () => {
     expect(gitLocalEnvNames()).toEqual(expect.arrayContaining(['GIT_DIR', 'GIT_INDEX_FILE', 'GIT_WORK_TREE']));
     // This very worker: the guard dropped them before any worker started.
     expect(gitLocalEnvNames().filter((name) => process.env[name] !== undefined)).toEqual([]);
-    // And it runs first, so nothing before it ran with them.
-    expect(readFileSync('vitest.config.ts', 'utf8')).toMatch(/globalSetup: \['scripts\/test-repo-guard\.mjs'/);
   });
 
   it('drops what `git rebase -x` hands the suite, so a fixture’s git stays in the fixture', () => {

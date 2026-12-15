@@ -16,7 +16,8 @@ import { useActions } from '../lib/actions.js';
 import { inApp, webServed } from '../lib/boot.js';
 import { newEmptyGroup, useGroupEdit } from '../lib/group-edit.js';
 import { foldsToSave, saveGroupFolds, settleGroupFolds } from '../lib/group-folds.js';
-import { useApi, useApp, useBeluga, useUi } from '../lib/beluga.js';
+import { useApi, useApp, useBeluga, useMachine, useUi } from '../lib/beluga.js';
+import { isAsked } from '@beluga/shared/asked-by.js';
 import { sameDeep } from '../lib/stable.js';
 import { openProjectHome } from '../lib/project-home.js';
 import { openSheet } from '../lib/sheets.js';
@@ -183,7 +184,9 @@ const ProjectBlock = memo(function ProjectBlock({ p, depth, entries, arrange }: 
   const color = useProjectColor(p.root ? p.id : undefined);
   const colorItems: ActionItem[] = p.root ? [projectColorItem(p.id, color)] : [];
   const insideTip = tallyTip(inside);
-  const live = p.workspaces.filter((w) => !w.archived && !holders.has(w.id));
+  // Work another device asked for is under For Your Other Devices on this computer (BLG-1342).
+  const machine = useMachine();
+  const live = p.workspaces.filter((w) => !w.archived && !holders.has(w.id) && (machine !== undefined || !isAsked(w)));
   // Not the main checkout (work happens in worktrees); questions asked in its folder stay, as chats.
   // A plan is one row: its conversation and its tasks' worktrees stay off the tree (they're reached
   // from the plan). A finished plan's conversation shows only while you're in it.

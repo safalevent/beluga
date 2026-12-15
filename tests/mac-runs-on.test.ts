@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { MachineView } from '../src/machines/machines.js';
-import { BEST, HERE, REMEMBERED_PICKS, chatStartArgs, holdReason, rememberPick, runsOnName, runsOnRows, startingPick, statusLine, whyNot } from '../packages/mac/src/machines/runs-on-model.js';
+import { BEST, HERE, REMEMBERED_PICKS, chatStartArgs, holdReason, reachFirst, rememberPick, runsOnRows, startingPick, whyNot } from '../packages/mac/src/machines/runs-on-model.js';
 
 /**
  * Runs on (BLG-786): the rows of its menu, why a computer can't take the work, the one plain line
@@ -46,9 +46,7 @@ describe('why a computer can’t take the work', () => {
     ['online and signed in', box, 'claude', undefined],
     ['the runtime signed out there', box, 'codex', 'Codex isn’t signed in there'],
     ['the runtime not there at all', box, 'gemini', 'Gemini isn’t set up there'],
-    ['offline, with when it was last seen', computer({ id: 'b'.repeat(16), name: 'pi', status: 'offline', lastSeen: new Date(2026, 10, 8, 13, 2).getTime() }), 'claude', 'Offline since 13:02'],
     ['offline, never seen', computer({ id: 'b'.repeat(16), name: 'pi', status: 'offline' }), 'claude', 'Offline'],
-    ['not reached yet', computer({ id: 'b'.repeat(16), name: 'pi', status: 'unknown' }), 'claude', 'Not reached yet'],
     ['on another version', computer({ id: 'b'.repeat(16), name: 'pi', readOnly: true }), 'claude', 'On another version: update it in Settings'],
     [
       'its plan limit reached',
@@ -74,7 +72,8 @@ describe('the menu', () => {
     expect(rows.map((r) => r.label)).toEqual(['This Mac', 'build-box', 'pi', 'Best Available']);
     expect(rows[0]).toMatchObject({ value: HERE, line: 'The computer in front of you', disabled: false });
     expect(rows[1]).toMatchObject({ value: box.id, line: 'AWS · 12 GB free · 1 task running', disabled: false });
-    expect(rows[2]).toMatchObject({ disabled: true, line: 'Offline' });
+    // Asleep or offline: still picked, and reached when you send (BLG-1325).
+    expect(rows[2]).toMatchObject({ disabled: false, line: 'Offline · reached when you send' });
     expect(rows[3]!.value).toBe(BEST);
     expect(rows[3]!.line).toMatch(/^Picks the computer with the most room\. .*build-box/);
   });
@@ -82,17 +81,6 @@ describe('the menu', () => {
   it('a row for a runtime that isn’t signed in there can’t be picked', () => {
     const rows = runsOnRows([box], 'codex', 'This Mac', NOW);
     expect(rows[1]).toMatchObject({ disabled: true, line: 'Codex isn’t signed in there' });
-  });
-
-  it('says the line plainly without what it has free', () => {
-    expect(statusLine(computer({ id: 'd'.repeat(16), name: 'x', kind: 'mac-mini' }, { agentsRunning: 0, memory: { freeGB: 20.6, totalGB: 32 } }))).toBe('Mac mini · 21 GB free');
-    expect(statusLine(computer({ id: 'd'.repeat(16), name: 'x' }, { agentsRunning: 3 }))).toBe('AWS · 12 GB free · 3 tasks running');
-  });
-
-  it('names the pick', () => {
-    expect(runsOnName(HERE, [box], 'This Mac')).toBe('This Mac');
-    expect(runsOnName(BEST, [box], 'This Mac')).toBe('Best Available');
-    expect(runsOnName(box.id, [box], 'This Mac')).toBe('build-box');
   });
 });
 
@@ -140,5 +128,27 @@ describe('a new chat started on another computer (#686)', () => {
   it('asks as before when nothing was picked (a computer on an older Beluga takes it too)', () => {
     expect(chatStartArgs('chats', 'Hi', {})).toEqual(['chats', 'Hi']);
     expect(chatStartArgs('chats', 'Hi')).toEqual(['chats', 'Hi']);
+  });
+});
+
+describe('a computer that looks asleep is reached first, not refused (BLG-1325)', () => {
+  const off = computer({ id: 'b'.repeat(16), name: 'pi', status: 'offline' });
+  const unknown = computer({ id: 'c'.repeat(16), name: 'mini', status: 'unknown' });
+  const older = computer({ id: 'd'.repeat(16), name: 'old', readOnly: true });
+  const machines = [box, off, unknown, older];
+  it.each([
+    ['offline: reached first', { where: 'here' as const }, off.id, undefined, off.id],
+    ['not reached yet: reached first', { where: 'here' as const }, unknown.id, undefined, unknown.id],
+    ['online but on another version: held, not reached', { where: 'here' as const }, older.id, undefined, undefined],
+    ['online and ready: goes straight there', { where: 'computer' as const, machine: box }, box.id, undefined, undefined],
+    ['This Mac picked', { where: 'here' as const }, HERE, undefined, undefined],
+    ['a folder of this Mac: held, never reached', { where: 'here' as const }, off.id, '/Users/k/notes', undefined],
+  ])('%s', (_case, route, picked, folder, reached) => {
+    expect(reachFirst(route, picked, machines, folder)?.id).toBe(reached);
+  });
+
+  it('a row that can’t run the agent stays greyed, asleep or not', () => {
+    const rows = runsOnRows([box], 'codex', 'This Mac', NOW);
+    expect(rows[1]).toMatchObject({ disabled: true });
   });
 });

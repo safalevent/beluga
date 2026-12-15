@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { PlansState } from '../src/core/plans/model.js';
-import { panelOf, placeOf, planChatOf, readPlaces, reopenOf, withPanel, withPlace } from '../packages/mac/src/plans/plan-place.js';
+import { panelOf, placeOf, planChatOf, readPlaces, reopenOf, seenAs, withPanel, withPlace } from '../packages/mac/src/plans/plan-place.js';
 
 const plan = (id: string, home: string) => ({ id, home });
 
@@ -30,6 +30,23 @@ describe('how a plan was last seen in the chats (its page or its whole conversat
     expect(reopenOf(withPlace([], 'p2', 'chat'), plan('p2', 'ws:w2'))).toEqual({ kind: 'chat', ws: 'w2' });
     // A conversation that isn't a worktree's has no chat to reopen.
     expect(reopenOf(withPlace([], 'p3', 'chat'), plan('p3', 'assistant'))).toEqual({ kind: 'plan' });
+  });
+
+  it('takes the page however it was opened, but not from Work, and the conversation always', () => {
+    const plans = { plans: [{ id: 'p1', home: 'ws:w1' }] } as unknown as PlansState;
+    const page = { kind: 'plan', id: 'p1' } as const;
+    // From its chat's Open Plan, a notification, search: the page.
+    expect(seenAs(plans, page, { kind: 'workspace', id: 'w1', tab: 'chat' })).toEqual({ id: 'p1', place: 'plan' });
+    expect(seenAs(plans, page, { kind: 'overview' })).toEqual({ id: 'p1', place: 'plan' });
+    expect(seenAs(plans, page, undefined)).toEqual({ id: 'p1', place: 'plan' });
+    // From Work: says nothing.
+    expect(seenAs(plans, page, { kind: 'plans' })).toBeUndefined();
+    expect(seenAs(plans, page, { kind: 'tasks' })).toBeUndefined();
+    // Its conversation, from anywhere.
+    expect(seenAs(plans, { kind: 'workspace', id: 'w1', tab: 'chat' }, { kind: 'plans' })).toEqual({ id: 'p1', place: 'chat' });
+    // Another chat, or a plan that isn't there: nothing.
+    expect(seenAs(plans, { kind: 'workspace', id: 'w2', tab: 'chat' }, page)).toBeUndefined();
+    expect(seenAs(plans, { kind: 'plan', id: 'gone' }, undefined)).toBeUndefined();
   });
 
   it('knows the plan whose conversation is on screen', () => {

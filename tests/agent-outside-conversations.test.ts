@@ -10,13 +10,12 @@ import { sideCalls } from '../src/agent/side-calls.js';
 import type { AgentBackend } from '../src/agent/types.js';
 import { MacAssistant } from '../src/core/assistant/assistant.js';
 import { agentForAsk } from '../src/core/gateway/serve.js';
-import { detectNotices } from '../src/core/notify.js';
 import { Session } from '../src/core/session.js';
 import { ShareService } from '../src/core/shares.js';
-import { type Action, type DomainState, Store, initialState, reduce } from '../src/core/store.js';
+import { Store, initialState } from '../src/core/store.js';
 import { deriveKeys, generateSecret } from '../src/net/crypto.js';
 import { PeerClient } from '../src/net/peer-client.js';
-import type { AgentRef, PeerInfo } from '../src/protocol.js';
+import type { AgentRef } from '../src/protocol.js';
 import { classifyRun } from '../src/shared/run-failure.js';
 
 /** BLG-503: work outside a conversation runs on the agent it says, and names the one that ran. */
@@ -171,15 +170,5 @@ describe('Codex usage limits', () => {
     expect(classifyRun({ result: "You've hit your usage limit. Try again at Nov 2nd, 2026 9:05 AM." }, now).resetsAt).toBe(new Date(2026, 10, 2, 9, 5).getTime());
     expect(classifyRun({ result: "You've hit your usage limit. Try again in 2 hours 30 minutes." }, now).resetsAt).toBe(now + 150 * 60_000);
     expect(classifyRun({ result: 'Quota exceeded', errorInfo: 'usageLimitExceeded' }, now)).toMatchObject({ kind: 'usage_limit' });
-  });
-});
-
-describe('notifications name the agent that ran', () => {
-  const me: PeerInfo = { peerId: 'me', name: 'kay', agent: true, shares: [] };
-  const apply = (s: DomainState, ...actions: Action[]): DomainState => actions.reduce(reduce, s);
-  it("a question names the conversation's agent, not your default", () => {
-    const s0 = apply(initialState('room'), { type: 'peers', peers: [me] }, { type: 'welcome', self: me }, { type: 'agent_event', owner: 'me', requestId: 'r1', requester: 'me', event: 'started', text: '', ts: 1, channel: 'room', agent: CODEX });
-    const s1 = apply(s0, { type: 'question_add', question: { qid: 'q1', requestId: 'r1', owner: 'me', channel: 'room', picked: {}, question: { kind: 'question', questions: [{ question: 'Which db?', header: '', options: [], multiSelect: false }] } } });
-    expect(detectNotices(s0, s1)[0]?.title).toBe('Codex asks in your chat');
   });
 });

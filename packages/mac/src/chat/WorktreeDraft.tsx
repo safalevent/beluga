@@ -77,8 +77,9 @@ export function thenOptions(into: string, plastic = false): Array<SelectOption<T
       { value: 'pending', label: 'Pending changes', icon: 'commit', description: `${PLASTIC_PENDING} on ${into}. You check them in` },
     ];
   return [
-    { value: 'branch', label: 'Stay on its branch', icon: 'branch', description: `Nothing reaches ${into} until you open a PR or merge it from the branch button` },
-    { value: 'land', label: `Straight to ${into} on ${THIS_COMPUTER}`, icon: 'merge', description: `It still works in its own worktree. Each time it finishes, Beluga commits its work to ${into} in your main folder. No PR. You push when you’re ready` },
+    // short: what the button shows (and is sized to), so the row stays one compact line; the menu keeps the full words.
+    { value: 'branch', label: 'Stay on its branch', short: 'On its branch', icon: 'branch', description: `Nothing reaches ${into} until you open a PR or merge it from the branch button` },
+    { value: 'land', label: `Straight to ${into} on ${THIS_COMPUTER}`, short: `Straight to ${into}`, icon: 'merge', description: `It still works in its own worktree. Each time it finishes, Beluga commits its work to ${into} in your main folder. No PR. You push when you’re ready` },
   ];
 }
 

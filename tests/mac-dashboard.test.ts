@@ -2,9 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { readView } from '../src/shared/view-spec.js';
 import type { Dashboard } from '../src/core/sentinel/dashboard-model.js';
 import { NO_SENTINEL, type MetricSeries, type SentinelState } from '../src/core/sentinel/model.js';
-import { COMPARE_CHOICES, chartRows, chartViewOf, draftsOf, jsonFence, metricChoices, metricsOf, numberWords, outputTable, refreshLine, drawnColumns, keptRow, seriesViewOf, stepChoices, tableViewOf, tileCaption, tileNote, tileWords } from '../packages/mac/src/sentinel/numbers-model.js';
-import { isSentinelView, namedLine } from '../packages/mac/src/sentinel/sentinel-model.js';
-import { panelFits } from '../packages/mac/src/lib/panel-model.js';
+import { chartRows, chartViewOf, draftsOf, jsonFence, metricChoices, metricsOf, numberWords, outputTable, drawnColumns, keptRow, seriesViewOf, stepChoices, tableViewOf, tileCaption, tileWords } from '../packages/mac/src/sentinel/numbers-model.js';
+import { namedLine } from '../packages/mac/src/sentinel/sentinel-model.js';
 
 /** Numbers on the Mac (docs/sentinel.md §10): a number tile's words, charts and tables as the chat's views, Add a Tile's list, the sidebar's line. */
 
@@ -65,7 +64,6 @@ describe('numbers on the Mac', () => {
     expect(numberWords(failed, 'month')).toMatchObject({ tone: 'none', vs: 'nothing from last month' });
     expect(numberWords(speed, 'previous')).toMatchObject({ value: '372 ms', vs: 'its first number' });
     expect(numberWords(speed, 'previous').unit).toBeUndefined();
-    expect(COMPARE_CHOICES.map((c) => c.label)).toEqual(['Previous', 'Yesterday', 'Last week', 'Last month']);
   });
 
   it('a sentinel’s numbers and tables; charts and tables as the chat’s views (a row per time, with its run)', () => {
@@ -84,12 +82,10 @@ describe('numbers on the Mac', () => {
     expect(tileCaption(state, board.tiles[0]!)).toEqual({ title: 'Revenue', from: 'Stripe revenue', state: 'ok' });
     expect(tileCaption(state, board.tiles[3]!)).toEqual({ title: 'Last jobs', from: 'Last job run', state: 'paused' });
     expect(tileCaption(state, board.tiles[6]!)).toEqual({ title: 'x', state: 'gone' });
-    expect([tileNote('ok'), tileNote('paused'), tileNote('gone'), tileNote('waiting')]).toEqual([undefined, 'paused', 'gone', 'waiting for its first run']);
     expect(tileWords(state, board, board.tiles[0]!)).toEqual({ title: 'Revenue', value: '$3,412', change: '+$602 (+21.4%) vs last week' });
     expect(tileWords(state, board, board.tiles[2]!)).toEqual({ title: 'Revenue and Home page', value: 'Revenue $3,412, Home page 372 ms' });
     expect(tileWords(state, board, board.tiles[3]!)).toEqual({ title: 'Last jobs', value: '2 rows' });
     expect(tileWords(state, board, board.tiles[4]!)).toEqual({ title: 'Stripe revenue', text: '$3,412 yesterday' });
-    expect([refreshLine({ done: 0, total: 3 }), refreshLine({ done: 2, total: 3 }), refreshLine(undefined)]).toEqual(['Fetching… 1 of 3', 'Fetching… 3 of 3', undefined]);
   });
 
   it('Add a Tile lists every metric by project and sentinel, with its last value and whether it’s on the dashboard', () => {
@@ -102,11 +98,6 @@ describe('numbers on the Mac', () => {
     ]);
   });
 
-  it('Sentinel is one page whose list, board and chat are views of their own: the sidebar’s row, the toolbar and the whole window are Sentinel’s', () => {
-    for (const kind of ['sentinel', 'dashboard', 'sentinel_chat', 'sentinel_page', 'sentinel_run']) expect(isSentinelView(kind)).toBe(true);
-    expect(isSentinelView('tasks')).toBe(false);
-    expect([panelFits({ kind: 'dashboard' }), panelFits({ kind: 'sentinel_chat' }), panelFits({ kind: 'room' })]).toEqual([false, false, true]);
-  });
 
   it('a kept array as a chart, a step’s output as a tree or a table, the steps an output can show, the drafts Claude made', () => {
     const byDay: MetricSeries = { ...revenue, name: 'by-day', label: 'Signups by day', unit: 'count', kind: 'series', series: [{ x: 'Mon', y: 18 }, { x: 'Tue', y: 22 }], rowsRunId: 'r9' };
@@ -121,7 +112,6 @@ describe('numbers on the Mac', () => {
     const asked: SentinelState = { ...state, items: [...state.items, sentinel('sn_new', 'Open pull requests', { paused: true })], dashboardAsks: { db: { channel: 'c', startedAt: 0, state: 'done', text: 'the open PR count', made: ['sn_new', 'sn_s'] } } };
     expect(draftsOf(asked, 'db')).toEqual([{ id: 'sn_new', name: 'Open pull requests' }]);
     expect(tileCaption(asked, { id: 'n', kind: 'number', width: 1, metric: { sentinelId: 'sn_new', metric: 'open-prs' } }).state).toBe('draft');
-    expect(tileNote('draft')).toBe('draft: turn it on');
     expect(namedLine('I set up `sentinel:sn_new` and `sentinel:sn_x`.', (id) => (id === 'sn_new' ? 'Open pull requests' : undefined))).toBe('I set up “Open pull requests” and `sentinel:sn_x`.');
   });
 

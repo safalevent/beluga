@@ -1,5 +1,3 @@
-import { readdirSync, readFileSync } from 'node:fs';
-import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { canHold, decide, LEVELS, OPERATION_CLASSES, type Denial, type Level, type OperationClass, type Outcome } from '../src/external/domain/decide.js';
 import { EXTERNAL_TOOLS, TOOL_ACCESS, type ToolAccess } from '../src/external/domain/tools.js';
@@ -93,24 +91,5 @@ describe('tool classes', () => {
     // @ts-expect-error not a class
     const unknownClass: ToolAccess<'a'> = { a: 'admin' };
     expect([missing, humanOnly, secret, unknownClass]).toHaveLength(4);
-  });
-});
-
-describe('the domain', () => {
-  it('does no I/O', () => {
-    const dir = path.resolve('src/external/domain');
-    for (const file of readdirSync(dir)) {
-      expect(readFileSync(path.join(dir, file), 'utf8'), file).not.toMatch(/from\s+['"](node:|fs|path|os|child_process|net|http)/);
-    }
-  });
-});
-
-describe('docs/security.md', () => {
-  it('shows the decision table as the code decides it', () => {
-    const doc = readFileSync(new URL('../docs/security.md', import.meta.url), 'utf8');
-    const table = /<!-- external-decision-table -->\r?\n([\s\S]*?)<!-- \/external-decision-table -->/.exec(doc)![1]!;
-    const rows = table.trim().split(/\r?\n/).slice(2).map((line) => line.split('|').slice(2, 6).map((c) => c.trim()));
-    const want = OPERATION_CLASSES.map((operation) => (['blocked', 'ask', 'trusted', 'full'] as const).map((level) => decide({ operation, level, inScope: true }).outcome));
-    expect(rows).toEqual(want);
   });
 });

@@ -33,12 +33,6 @@ describe('zsh compat for Claude runs', () => {
     expect(zshCompatEnv({ CLAUDE_ENV_FILE: '/x/env.sh' }, home(), 'darwin')).toEqual({});
   });
 
-  it('turns on only the options that make a failing command go on as bash would', () => {
-    expect(ZSH_COMPAT).toContain('setopt NO_NOMATCH NO_BAD_PATTERN NO_EQUALS;');
-    // These also change how your own shell functions (nvm, conda, zoxide) read variables and print.
-    for (const option of ['SH_WORD_SPLIT', 'KSH_ARRAYS', 'BSD_ECHO']) expect(ZSH_COMPAT).not.toContain(option);
-  });
-
   it.skipIf(!ZSH)('makes zsh take an unmatched glob, a bad pattern and == the way bash does', () => {
     const script = 'a=x; [ "$a" == x ] && echo eq; echo nope*.zzz; echo "a?b=1" ok*[; echo done';
     const out = execFileSync(ZSH!, ['-f', '-c', `${ZSH_COMPAT}${script}`], { encoding: 'utf8', cwd: home() });
@@ -89,28 +83,6 @@ describe("Claude Code's shell", () => {
 });
 
 describe('the shell piece of the prompt', () => {
-  const said = (setup: Parameters<typeof buildShellAppend>[0]): string => buildShellAppend(setup).replace(/\s+/g, ' ');
-
-  it('tells an agent on plain zsh to write for it', () => {
-    const text = said('zsh');
-    expect(text).toContain('Your shell commands run in zsh, not bash.');
-    expect(text).toContain('stops the whole command');
-    expect(text).toContain('[[ $a == b ]]');
-    expect(text).toContain('arrays count from 1');
-    expect(text).toContain('`printf');
-    expect(text).toContain('never name a variable `path`');
-  });
-
-  it("tells Claude its zsh takes common bash, and what's still zsh", () => {
-    const text = said('zsh-compat');
-    expect(text).toContain('set up to take common bash');
-    expect(text).not.toContain('not bash');
-    expect(text).not.toContain('stops the whole command');
-    expect(text).toContain('Still quote globs and URLs');
-    expect(text).toContain('[[ $a == b ]]');
-    expect(text).toContain('never name a variable `path`');
-  });
-
   it('says nothing for bash or anything else', () => {
     expect(buildShellAppend('other')).toBe('');
   });

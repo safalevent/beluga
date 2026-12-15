@@ -4,7 +4,7 @@ import { SECRET_IN_COMMAND, decideTool } from '../src/agent/policy.js';
 import { toolInside } from '../src/core/agent-host.js';
 import { GuestShell, resolvePath } from '../src/core/guest-shell.js';
 import type { People } from '../src/core/people.js';
-import { DAY_MS, ProjectInvites, expiresIn, type GuestControl } from '../src/core/project-invites.js';
+import { DAY_MS, ProjectInvites, type GuestControl } from '../src/core/project-invites.js';
 import { Store, initialState, type AppState } from '../src/core/store.js';
 import type { WorkspaceSharing } from '../src/core/workspace-sharing.js';
 import type { FsEntry, PeerInfo } from '../src/protocol.js';
@@ -154,7 +154,6 @@ describe('project link lifecycle (host side)', () => {
     expect(f.invites.admit('nope', 'mia', false)).toBeUndefined();
     expect(f.invites.admit(link.id, 'mia', true)).toBeUndefined();
     expect(f.invites.admit(link.id, 'host', false)).toBeUndefined();
-    expect(expiresIn(f.state().links[0]!.expiresAt, 1_000_000)).toBe('expires in 1 min');
     f.tick(60_000);
     expect(f.invites.admit(link.id, 'mia', false)).toBeUndefined();
     expect(f.state().links[0]!.used).toBe(0);
@@ -220,11 +219,9 @@ describe('project link lifecycle (host side)', () => {
 
   it('without a hosted room no link is made', async () => {
     const store = new Store(initialState('test', 'ask'));
-    const toasts: string[] = [];
-    const invites = new ProjectInvites({ store, selfId: () => 'me', sharing: {} as WorkspaceSharing, people: {} as People, toast: (t) => void toasts.push(t), system: () => undefined, copy: async () => undefined });
+    const invites = new ProjectInvites({ store, selfId: () => 'me', sharing: {} as WorkspaceSharing, people: {} as People, toast: () => undefined, system: () => undefined, copy: async () => undefined });
     expect(invites.available).toBe(false);
     expect(await invites.create({ scope: 'room', can: 'watch', knock: true, singleUse: true, expiresInMs: 0 })).toBeUndefined();
-    expect(toasts[0]).toMatch(/rooms you host/);
   });
 });
 

@@ -98,7 +98,7 @@ export class WorktreeMover {
   async check(id: string): Promise<WorktreeCheck> {
     const ws = this.need(id);
     // A Plastic task: what isn't checked in yet. A pending changes task's pending files go along as they are.
-    const dirty = ws.plasticTask?.pendingMode ? [] : ws.plasticTask ? (await pendingFiles(this.deps.controller.manager.cm, ws.path)).map((f) => f.path) : ((await tryGit(ws.path, ['status', '--porcelain'])) ?? '').split('\n').filter(Boolean).map((l) => l.slice(3));
+    const dirty = ws.plasticTask?.pendingMode ? [] : ws.plasticTask ? (await pendingFiles(this.deps.controller.manager.cm, ws.path)).map((f) => f.path) : ((await tryGit(ws.path, ['--no-optional-locks', 'status', '--porcelain'])) ?? '').split('\n').filter(Boolean).map((l) => l.slice(3));
     return { name: ws.name, branch: ws.branch ?? ws.base!, dirty: dirty.slice(0, DIRTY_SHOWN).concat(dirty.length > DIRTY_SHOWN ? [`${dirty.length - DIRTY_SHOWN} more`] : []), busy: this.busy(id), project: await this.project(ws) };
   }
 

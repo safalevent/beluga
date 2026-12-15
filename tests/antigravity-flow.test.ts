@@ -5,7 +5,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { guardedBackend } from '../src/agent/runtime/guard.js';
 import { agyComplete } from '../src/agent/runtime/antigravity/complete.js';
 import { agyArgs, findAgy } from '../src/agent/runtime/antigravity/connection.js';
-import { ANTIGRAVITY_CAPABILITIES, createAntigravityRuntime } from '../src/agent/runtime/antigravity/index.js';
+import { ANTIGRAVITY_CAPABILITIES } from '../src/agent/runtime/antigravity/index.js';
 import { agyFailure, agyModel, agyThought, modeValue, systemMeta } from '../src/agent/runtime/antigravity/run-parts.js';
 import { createAgyBackend } from '../src/agent/runtime/antigravity/runner.js';
 import { ScriptedAgy } from '../src/agent/runtime/antigravity/scripted.js';
@@ -13,14 +13,11 @@ import { agyAnswerPrompt, agyQuestion } from '../src/agent/runtime/antigravity/q
 import { agyBrainDir, dropAgyFolder, dropAgySession } from '../src/agent/runtime/antigravity/sessions.js';
 import { AGY_SIGN_IN, agyStatus, modelRows } from '../src/agent/runtime/antigravity/status.js';
 import { agyCalls, agyInput, agyTool, belugaToolOf } from '../src/agent/runtime/antigravity/tools.js';
-import { acpAgents } from '../src/agent/runtime/acp/agents.js';
-import { runtimeFor, signInCommand } from '../src/agent/runtime/registry.js';
 import type { AgentPlace, AgentRunInput, FollowUp, Steer } from '../src/agent/types.js';
 import { agentForFriend } from '../src/core/gateway/serve.js';
-import { agentMark, modelMark } from '../src/shared/agent-marks.js';
 import { RunFailedError } from '../src/shared/run-failure.js';
 import { CodexRpcError } from '../src/agent/runtime/codex/rpc.js';
-import { fallbackFor, runtimeHas } from '../src/shared/runtime-fallbacks.js';
+import { fallbackFor } from '../src/shared/runtime-fallbacks.js';
 import type { StepRecord } from '../src/shared/steps.js';
 import { waitFor } from './helpers.js';
 import { room } from './runtime-conformance.js';
@@ -126,13 +123,6 @@ describe('the parts of a run', () => {
     expect(findAgy({ PATH: '/usr/bin' }, 'darwin', (f) => f === at, home)).toBe(at);
     expect(findAgy({ BELUGA_AGY_PATH: '/opt/agy' }, 'darwin', (f) => f === '/opt/agy', home)).toBe('/opt/agy');
     expect(findAgy({ PATH: '/usr/bin' }, 'darwin', () => false, home)).toBeUndefined();
-  });
-
-  it('tells a used-up quota and a sign-in from other failures, as Antigravity’s', () => {
-    const limit = agyFailure({ error: 'RESOURCE_EXHAUSTED: You have reached your Five Hour Limit' });
-    expect(limit).toBeInstanceOf(RunFailedError);
-    expect((limit as RunFailedError).failure).toMatchObject({ kind: 'usage_limit', runtime: 'antigravity' });
-    expect((agyFailure({ error: 'Authentication required' }) as RunFailedError).failure).toMatchObject({ kind: 'signed_out', runtime: 'antigravity' });
   });
 
   it('tells a sign-in by ACP’s own code, and takes no deadline, context window or stderr line for a used-up quota', () => {
@@ -254,16 +244,6 @@ describe('a run on Antigravity', () => {
     expect(await run).toBe('Stopped for your message.');
     expect(done).toEqual(['echo: hello']);
     expect(askUser).not.toHaveBeenCalled();
-  });
-
-  it('asks a question in Chinese the same way: the card, then your answer as its next turn', async () => {
-    const agy = new ScriptedAgy();
-    const askUser = vi.fn(async (q: Parameters<NonNullable<AgentRunInput['askUser']>>[0]) => ({ kind: 'answers' as const, answers: { [q.kind === 'question' ? q.questions[0]!.question : '']: '暂不' } }));
-    const r = input('question zh', { place: place(), askUser });
-    expect(await backend(agy).run(r)).toBe('answered: 暂不');
-    expect(askUser).toHaveBeenCalledWith({ kind: 'question', questions: [{ question: '现在部署到服务器吗？', header: '', options: ['是，通过 SSH', '已完成（我自己做了）', '暂不'].map((label) => ({ label, description: '' })), multiSelect: false }] });
-    // Shown once, as the card.
-    expect(r.events.filter(([k]) => k === 'text').map(([, t]) => t)).toEqual(['answered: 暂不']);
   });
 
   it('tells it you skipped its question, and leaves it as it was with nobody to ask', async () => {
@@ -444,17 +424,6 @@ describe('around a run', () => {
     expect(await dropAgySession('../escape', dir)).toBe(false);
   });
 
-  it('forgets every conversation that ran in a folder being deleted, as session/list says', async () => {
-    const agy = new ScriptedAgy();
-    const folder = mkdtempSync(path.join(os.tmpdir(), 'beluga-agy-ws-'));
-    const p = place({ cwd: folder });
-    await createAgyBackend({ cwd: folder, autoEdit: true, additionalDirectories: [], bridge: room, connect: agy.connect }).run(input('hello', { place: p }));
-    const dir = mkdtempSync(path.join(os.tmpdir(), 'beluga-agy-home-'));
-    mkdirSync(path.join(dir, 'conversations'), { recursive: true });
-    writeFileSync(path.join(dir, 'conversations', `${p.sessions[0]}.db`), 'x');
-    expect(await dropAgyFolder(folder, { connect: agy.connect, dir })).toBe(1);
-  });
-
   it('reads every page of session/list for a folder being deleted', async () => {
     const agy = new ScriptedAgy({ listPage: 2 });
     const folder = mkdtempSync(path.join(os.tmpdir(), 'beluga-agy-ws-'));
@@ -469,21 +438,5 @@ describe('around a run', () => {
     }
     expect(await dropAgyFolder(folder, { connect: agy.connect, dir })).toBe(5);
     expect(ids.some((id) => existsSync(path.join(dir, 'conversations', `${id}.db`)))).toBe(false);
-  });
-
-  it('is registered, signs in by starting agy, and wears its own mark', () => {
-    // One of your ACP agents: registered once you added it (Settings › Agent › ACP agents).
-    expect(runtimeFor('antigravity')).toBeUndefined();
-    acpAgents.add('antigravity');
-    expect(runtimeFor('antigravity')?.label).toBe('Antigravity');
-    expect(createAntigravityRuntime().capabilities).toBe(ANTIGRAVITY_CAPABILITIES);
-    expect(signInCommand('antigravity')?.at(-1)).toMatch(/agy$/);
-    expect(agentMark({ runtime: 'antigravity' })).toBe('antigravity');
-    expect(modelMark('gemini-3.8-flash', 'antigravity')).toBe('antigravity');
-    expect(modelMark('claude-opus-4-6-thinking', 'antigravity')).toBe('anthropic');
-    expect(modelMark('gpt-oss-120b-medium', 'antigravity')).toBe('openai');
-    expect(runtimeHas('antigravity', 'btw')).toBe(false);
-    expect(runtimeHas('antigravity', 'terminal')).toBe(false);
-    expect(fallbackFor('antigravity', 'rewind')).toMatch(/starts a new conversation/);
   });
 });

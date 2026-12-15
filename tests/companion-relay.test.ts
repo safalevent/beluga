@@ -6,10 +6,9 @@ import DHT from 'hyperdht';
 import createTestnet, { type Testnet } from 'hyperdht/testnet.js';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import WebSocket, { WebSocketServer } from 'ws';
-import { CompanionClient, DialError, pairDevice } from '../src/companion/client.js';
+import { CompanionClient, pairDevice } from '../src/companion/client.js';
 import { deviceKeys, newSeed, parseDeviceTicket } from '../src/companion/device-crypto.js';
 import { DeviceBook } from '../src/companion/devices.js';
-import { diagnose } from '../src/companion/diagnose.js';
 import { CompanionHost } from '../src/companion/host.js';
 import { HomeView } from '../src/companion/protocol.js';
 import { wsPipe } from '../src/companion/relay.js';
@@ -192,19 +191,6 @@ describe('the relay, when a direct connection can’t be made', () => {
     host.pairApprove();
     expect((await paired).path).toBe('relay');
     onlyCiphertext(seen);
-  }, 60_000);
-
-  it('explains when nothing gets through', async () => {
-    const seen: Buffer[] = [];
-    const { host } = await mac(seen);
-    await host.start();
-    const p = phone();
-    // Nobody offers this pairing: hyperdht finds no one, and there's no relay to try.
-    const err = await pairDevice(p.node, 'beluga://device#AAAAAAAAAAAAAAAAAAAAAA', p.device, { timeoutMs: 10_000, openRelay: p.openRelay, staggerMs: 200 }).catch((e: unknown) => e);
-    expect(err).toBeInstanceOf(DialError);
-    const d = diagnose({ stage: 'pair', report: (err as DialError).report, online: true });
-    expect(d.problem).toBe('pairing-gone');
-    expect(d.title).not.toMatch(/[A-Z_]{6,}/);
   }, 60_000);
 });
 

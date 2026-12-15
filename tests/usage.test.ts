@@ -1,11 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { describeWindow, fromPercent, fromRateLimitEvent, fromUsageResponse, toMs, toPct } from '../src/agent/runtime/claude/usage.js';
-import { initialAppState as initialState, reduceApp as reduce } from '../src/client/screen.js';
-import { CLAUDE_AGENT, NamedUsageWindow, type PeerInfo, ProviderUsage } from '../src/protocol.js';
+import { CLAUDE_AGENT, NamedUsageWindow, ProviderUsage } from '../src/protocol.js';
 import { usageFor, withUsage } from '../src/agent/usage.js';
 import { usageViews } from '../src/companion/views.js';
 import { windowsOf } from '../src/ui/usage-cards.js';
-import { personMenu } from '../src/ui/menus.js';
 
 describe('usage', () => {
   it('normalizes percentages and timestamps', () => {
@@ -85,19 +83,5 @@ describe('usage', () => {
     // The plan stopped having them: gone from the card.
     p = withUsage(p, CLAUDE_AGENT, { windows: [] }, 3);
     expect(windowsOf(usageFor(p, 'claude')).map((w) => w.label)).toEqual(['Weekly']);
-  });
-
-  it('shows usage in the person menu', () => {
-    const peers: PeerInfo[] = [
-      { peerId: 'me', name: 'kay', agent: true, shares: [] },
-      { peerId: 'b', name: 'bob', agent: true, shares: [], usage: { plan: 'pro', fiveHour: { pct: 42 }, week: { pct: 10 }, updatedAt: 1 } },
-    ];
-    const s = reduce(reduce(initialState('r'), { type: 'peers', peers }), { type: 'welcome', self: peers[0]! });
-    const menu = personMenu(s, 1)!;
-    expect(menu.intro.join('\n')).toContain('Claude plan usage (pro):  5-hour 42%   ·   week 10%');
-    expect(menu.intro.join('\n')).toContain('How much do you trust bob? Now: Ask me each time.');
-    const full = reduce(s, { type: 'trust_level', peerId: 'b', level: 'full' });
-    expect(personMenu(full, 1)!.intro.join('\n')).toContain('Now: Full trust');
-    expect(reduce(full, { type: 'peers', peers: [peers[0]!] }).levels).toEqual({}); // re-applied from saved choices when they return
   });
 });

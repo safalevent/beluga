@@ -38,11 +38,6 @@ describe('runtime fallbacks', () => {
     expect(button(stateWith(), ws({ runtime: 'cursor', label: 'Cursor' }), 'compact')).toMatchObject({ disabled: true, hint: fallbackFor('cursor', 'compact') });
   });
 
-  it("says what a fork on Codex brings along", () => {
-    expect(button(stateWith(), ws({ runtime: 'codex', label: 'Codex' }), 'fork')?.hint).toBe(fallbackFor('codex', 'fork'));
-    expect(button(stateWith(), ws(), 'fork')?.hint).toMatch(/its conversation/);
-  });
-
   it("a Codex fork starts its own thread instead of writing into the source's", async () => {
     const codex = new FakeCodex();
     const sessions: string[] = [];

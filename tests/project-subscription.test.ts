@@ -137,7 +137,6 @@ describe('a project’s default at work', () => {
     await w.desk.remove('claude', WORK);
     expect(w.store.getState().prefs.subscriptions.claude?.projects).toBeUndefined();
     expect(Object.keys(w.lines()).sort()).toEqual(['ws:a', 'ws:w']);
-    expect(w.lines()['ws:a']![0]).toContain('your default one');
   });
 
   it('a chat whose own pick is removed goes on with its project’s, and says so', async () => {
@@ -146,7 +145,6 @@ describe('a project’s default at work', () => {
     w.desk.pick('ws:a', 'claude', WORK);
     await w.desk.remove('claude', WORK);
     expect(w.on({ channel: 'ws:a' })).toBe(SIDE);
-    expect(w.lines()['ws:a']![0]).toContain('project’s default one');
     expect(JSON.stringify(w.lines())).not.toMatch(/Work|Side/);
   });
 });

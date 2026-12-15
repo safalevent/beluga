@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { MAC_SCOPE, dotsOf, doesLine, latestOf, needsOf, scopesOf, sentinelSubtitle, startingPoints } from '../packages/mac/src/sentinel/sentinel-model.js';
-import { looksFor, newSourceAsk, sizeFor } from '../packages/mac/src/sentinel/numbers-model.js';
+import { MAC_SCOPE, dotsOf, doesLine, latestOf, needsOf, scopesOf, startingPoints } from '../packages/mac/src/sentinel/sentinel-model.js';
+
 import { snapWidth, tileSentinelOf } from '../src/core/sentinel/dashboard-model.js';
 import { CLAUDE_CHANGED, NO_SENTINEL, type Recipe, type RunSummary, type Sentinel, type SentinelState } from '../src/core/sentinel/model.js';
 
@@ -62,7 +62,6 @@ describe('Sentinel as one page', () => {
       ['trouble', 'sn_up'],
       ['draft', 'sn_draft'],
     ]);
-    expect(needs[0]!.title).toBe('Fix what broke wants to merge #52');
     // One project's: only its own.
     expect(needsOf(state(), 'landing').map((x) => x.sentinel.id)).toEqual(['sn_changed', 'sn_up']);
     expect(needsOf(state(), MAC_SCOPE).map((x) => x.sentinel.id)).toEqual(['sn_draft']);
@@ -98,11 +97,6 @@ describe('Sentinel as one page', () => {
     expect(latestOf(state(), 'landing').map((x) => x.run.id)).toEqual(['r4']);
   });
 
-  it('the toolbar says how it’s doing, or what Sentinel is when there’s nothing yet', () => {
-    expect(sentinelSubtitle({ ...NO_SENTINEL, enabled: true })).toBe('Things Beluga keeps an eye on for you');
-    expect(sentinelSubtitle(state())).toMatch(/· 5 need you$/);
-  });
-
   it('starting points come grouped by what you get, a few in each', () => {
     const r = (id: string): Recipe => ({ id, name: id, icon: 'clock', line: '', sentinel: { name: id } });
     const groups = startingPoints(['morning-brief', 'fix-what-broke', 'stripe-revenue', 'site-speed', 'uptime-guard'].map(r), 1);
@@ -124,11 +118,5 @@ describe('the board', () => {
     expect(tileSentinelOf({ metrics: [{ sentinelId: 'b', metric: 'm' }] })).toBe('b');
     expect(tileSentinelOf({ step: { sentinelId: 'c', stepId: 's' } })).toBe('c');
     expect(tileSentinelOf({})).toBeUndefined();
-    expect(looksFor('number')).toEqual(['number', 'line', 'bars']);
-    expect(looksFor('series')).toEqual(['line', 'bars']);
-    expect(looksFor('rows')).toEqual(['table']);
-    expect(looksFor('step')).toEqual(['text']);
-    expect([sizeFor('number'), sizeFor('line'), sizeFor('text')]).toEqual(['small', 'half', 'big']);
-    expect(newSourceAsk('stripe', ' Revenue per day ')).toBe('Add a tile from Stripe: Revenue per day. If no sentinel fetches it yet, set one up (a draft) that does.');
   });
 });

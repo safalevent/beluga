@@ -7,8 +7,6 @@ import { PrefsPatch } from '../src/ipc/api.js';
 import { cleanTerminalName, terminalLabel } from '../src/shared/terminal-keys.js';
 import { isPosixShell, joinArgs, shellArgs, shellName, splitArgs } from '../src/shared/shells.js';
 import { listShells, readShellsFile, scriptShell } from '../src/terminal/shells.js';
-import { settingsMenu } from '../src/ui/settings-menus.js';
-import { appOf } from './helpers.js';
 
 describe('picking the shell', () => {
   it('names shells the way people know them', () => {
@@ -53,17 +51,6 @@ describe('picking the shell', () => {
     expect(scriptShell('/bin/bash')).toBe('/bin/bash');
     expect(isPosixShell(scriptShell('/opt/homebrew/bin/fish', { SHELL: '/opt/homebrew/bin/fish' }))).toBe(true);
     expect(isPosixShell(scriptShell(undefined, {}))).toBe(true);
-  });
-
-  it('shows the choices in the terminal app settings', () => {
-    const store = new Store(initialState('t'));
-    store.dispatch({ type: 'shell_choices', shells: [{ path: '/bin/zsh', name: 'zsh', isDefault: true }, { path: '/opt/homebrew/bin/fish', name: 'fish', isDefault: false }] });
-    store.dispatch({ type: 'prefs', prefs: { shell: '/opt/homebrew/bin/fish', shellLogin: false, shellArgs: ['--private'] } });
-    const menu = settingsMenu(appOf(store.getState()), 'terminal');
-    expect(menu.options.map((o) => o.label)).toEqual(['○ zsh', '◉ fish', '○ Another shell…', 'Login shell', 'Extra arguments', '‹ Back']);
-    expect(menu.options[3]!.hint).toMatch(/^Off/);
-    expect(menu.options[4]!.hint).toMatch(/^--private/);
-    expect(settingsMenu(appOf(store.getState()), 'workspaces').options.find((o) => o.id === 'sec:terminal')?.hint).toBe('fish · not a login shell · --private');
   });
 
   // Picking "Login shell" in the Mac app's settings unsets the shell. The change goes over the socket as

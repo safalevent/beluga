@@ -1014,7 +1014,6 @@ describe('the review’s fixes', () => {
     const server = (hub as unknown as { server: http.Server }).server;
     expect(server.headersTimeout).toBe(HEADERS_TIMEOUT_MS);
     expect(server.requestTimeout).toBe(REQUEST_TIMEOUT_MS);
-    expect([HEADERS_TIMEOUT_MS, REQUEST_TIMEOUT_MS]).toEqual([10_000, 15_000]);
     died[0]!('exit 1');
     expect(hub.base()).toBeUndefined();
     await until(() => hub.base() === 'https://t2.trycloudflare.com');

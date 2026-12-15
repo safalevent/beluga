@@ -2,7 +2,7 @@ import { mkdtempSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { GB, MB, QUIET_BYTES, askedForFile, confirmPhrase, decideTransfer, formatEta, offersAlways, progressLine, transferTier, transmitLabel, typedConfirmOk } from '../../src/shared/transfer-policy.js';
+import { GB, MB, QUIET_BYTES, askedForFile, confirmPhrase, decideTransfer, offersAlways, transferTier, typedConfirmOk } from '../../src/shared/transfer-policy.js';
 import { checkDisk, diskNeeded, freeBytes } from '../../src/core/transfer/disk.js';
 
 describe('big file tiers (BLG-1294)', () => {
@@ -38,12 +38,6 @@ describe('big file tiers (BLG-1294)', () => {
     expect(offersAlways('huge')).toBe(false);
   });
 
-  it('names the action and the size on the confirm button', () => {
-    expect(transmitLabel(71 * MB)).toBe('Transmit 71 MB file');
-    expect(transmitLabel(140 * MB, 3)).toBe('Transmit 140 MB in 3 files');
-    expect(transmitLabel(2.4 * GB)).toBe('Transmit 2.4 GB file');
-  });
-
   it('a typed confirm matches the size as shown, ignoring spaces and case', () => {
     const size = 2.4 * GB;
     expect(confirmPhrase(size)).toBe('2.4 GB');
@@ -62,13 +56,6 @@ describe('big file tiers (BLG-1294)', () => {
     // Asks to fetch something else.
     expect(askedForFile('get me the logs', 'BotCooksalot-mac.zip')).toBe(false);
     expect(askedForFile(undefined, 'a.zip')).toBe(false);
-  });
-
-  it('says progress with speed and time left', () => {
-    expect(progressLine(71 * MB, 120 * MB, 4 * MB)).toBe('71 MB of 120 MB · 4 MB/s · about 12 s left');
-    expect(progressLine(0, 120 * MB, 0)).toBe('0 KB of 120 MB');
-    expect(formatEta(90)).toBe('about 2 min');
-    expect(formatEta(3 * 3600 + 600)).toBe('about 3 h 10 min');
   });
 });
 

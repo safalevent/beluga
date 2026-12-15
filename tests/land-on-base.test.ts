@@ -3,9 +3,8 @@ import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { buildCommitAppend } from '../src/agent/prompt.js';
 import { branchState, pushMainStep } from '../src/core/branch-state.js';
-import { Lander, landingWords, rebasePrompt, turnsEnded } from '../src/core/land-on-base.js';
+import { Lander, landingWords, turnsEnded } from '../src/core/land-on-base.js';
 import type { Session } from '../src/core/session.js';
 import type { LogItem, Store } from '../src/core/store.js';
 import { sessionControl } from '../src/external/adapters/session-control.js';
@@ -171,13 +170,6 @@ describe('when a turn ends', () => {
     expect(turnsEnded([done], [done, card({ id: 'x', type: 'agent', status: 'done' })], 'me')).toEqual([]);
   });
 
-  it('says what happened in plain words', () => {
-    expect(landingWords({ ok: true, landed: 2 }, 'main')?.text).toBe('Committed to main in the main folder · not pushed yet');
-    expect(landingWords({ ok: true, landed: 0 }, 'main')).toBeUndefined();
-    expect(landingWords({ ok: false, reason: 'dirty', files: ['a.ts'] }, 'main')?.text).toContain('your own changes in the main folder in a.ts');
-    expect(landingWords({ ok: false, reason: 'wrong_branch', files: [], current: 'dev', expected: 'main' }, 'main')?.text).toContain('the main folder is on dev');
-    expect(rebasePrompt('main', ['a.ts'])).toContain('git rebase main');
-  });
 });
 
 describe('where it stands', () => {
@@ -260,15 +252,6 @@ describe('where it stands', () => {
     expect(at(ws({ status: { changed: 0, ahead: 1, behind: 0 } })).steps.at(-1)?.id).toBe('land_on');
     expect(at(ws({ status: { changed: 1, ahead: 0, behind: 0 } })).steps.at(-1)?.id).toBe('land_on');
     expect(at(ws()).steps).toEqual([]);
-  });
-});
-
-describe('its agent', () => {
-  it('is told its work lands on main, and not to push or open a PR', () => {
-    const text = buildCommitAppend(undefined, 'main');
-    expect(text).toContain('goes straight to main');
-    expect(text).toContain('Never push, merge, rebase or open');
-    expect(buildCommitAppend()).toContain('not on a pull request yet');
   });
 });
 

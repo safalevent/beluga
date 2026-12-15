@@ -1,18 +1,29 @@
 import { type Candidate, pickComputer } from '../shared/placement.js';
 import { githubSlug, sameRepo } from '../shared/repo-key.js';
 import type { MachineView } from './machines.js';
+import { whyNot } from './words.js';
 
 /**
  * Where new work runs (BLG-780, Settings › Your Computers › Run New Work On): this computer, one of
  * yours by name, or Best Available: the least busy of your computers that is online, on this app's
- * version and has Claude signed in, when it's less busy than this one. A computer that isn't
- * ready means this one, said in words, so new work always has somewhere to go.
+ * version and has the work's agent signed in, when it's less busy than this one. A computer that
+ * isn't ready means this one, said in words, so new work always has somewhere to go.
+ *
+ * Ready is judged for the work's own runtime (BLG-1325): a computer with only Codex signed in takes
+ * Codex work. Claude is only the default when the caller doesn't say.
  */
 
 export type Placement = { readonly where: 'here'; readonly why: string } | { readonly where: 'computer'; readonly id: string; readonly name: string; readonly why: string };
 
-/** A computer that can take new work now. */
-export const ready = (m: MachineView): boolean => m.status === 'online' && !m.readOnly && Boolean(m.info?.runtimes.some((r) => r.id === 'claude' && r.state === 'ready'));
+/** Why a computer can't take `runtime`'s work now, in the words of the Runs on menu (none: it can). */
+const notReady = (m: MachineView, runtime: string, now = Date.now()): string | undefined => {
+  if (m.status !== 'online') return 'offline';
+  if (m.readOnly) return 'on another version';
+  return whyNot(m, runtime, now);
+};
+
+/** A computer that can take new work on `runtime` now. */
+export const ready = (m: MachineView, runtime = 'claude', now = Date.now()): boolean => notReady(m, runtime, now) === undefined;
 
 /** How busy a computer is: its load per core, and a little for each agent it runs. */
 const busyness = (m: MachineView): number => (m.info?.loadPerCore ?? 1) + (m.info?.agentsRunning ?? 0) * 0.1;
@@ -29,7 +40,8 @@ export function placeNewWork(runOn: string, machines: readonly MachineView[], he
   }
   const chosen = machines.find((m) => m.id === runOn);
   if (!chosen) return { where: 'here', why: `That computer is gone from your devices, so new work runs on ${here.name}.` };
-  if (!ready(chosen)) return { where: 'here', why: `${chosen.name} isn’t ready (${chosen.status !== 'online' ? 'offline' : chosen.readOnly ? 'on another version' : 'Claude isn’t signed in there'}), so new work runs on ${here.name} for now.` };
+  const why = notReady(chosen, opts.runtime ?? 'claude');
+  if (why) return { where: 'here', why: `${chosen.name} isn’t ready (${why}), so new work runs on ${here.name} for now.` };
   return { where: 'computer', id: chosen.id, name: chosen.name, why: `New work runs on ${chosen.name}.` };
 }
 

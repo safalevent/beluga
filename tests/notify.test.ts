@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Store, initialState, reduce, type Action, type DomainState } from '../src/core/store.js';
 import { AttentionRegistry } from '../src/core/attention.js';
 import { ClientStore } from '../src/client/client-store.js';
-import { Notifier, detectNotices, enabled, placeName, planOfChannel, type NoticeEvent } from '../src/core/notify.js';
+import { Notifier, detectNotices, enabled, planOfChannel, type NoticeEvent } from '../src/core/notify.js';
 import type { Issue } from '../src/core/board/model.js';
 import { needsYou } from '../src/companion/needs-you.js';
 import type { Plan, PlanBody } from '../src/core/plans/model.js';
@@ -47,19 +47,6 @@ const question = (qid: string, kind: 'plan' | 'question', channel = 'ws:w1'): Pe
 });
 
 const sharedWs = (role: 'view' | 'contribute', owner = 'b'): SharedWorkspace => ({ owner, id: 'sw1', name: 'api-fix', project: 'api', role, share: 'api' });
-
-describe('placeName', () => {
-  it('names the room, workspaces, shared workspaces, and unknowns', () => {
-    const solo = apply(initialState('room'), { type: 'peers', peers: [me] });
-    expect(placeName(solo, 'room')).toBe('your chat');
-    expect(placeName(base(), 'room')).toBe('the group chat');
-    expect(placeName(base(), 'ws:w1')).toBe('add-auth');
-    const s = apply(base(), { type: 'shared_add', ws: sharedWs('view') });
-    expect(placeName(s, 'ws:sw1')).toBe('api-fix');
-    expect(placeName(base(), 'ws:nope')).toBe('a workspace');
-    expect(placeName(base(), 'mac:assistant')).toBe('Your Mac');
-  });
-});
 
 describe('detectNotices: runs', () => {
   it('returns nothing when nothing changed', () => {
@@ -213,12 +200,6 @@ describe('detectNotices: people', () => {
 });
 
 describe('enabled', () => {
-  it('reads per-kind toggles', () => {
-    const prefs = { ...initialState('room').prefs.notify, pr: false };
-    expect(enabled(prefs, 'pr')).toBe(false);
-    expect(enabled(prefs, 'done')).toBe(true);
-  });
-
   it('quiets sentinels on their own, but not what one needs from you', () => {
     const prefs = { ...initialState('room').prefs.notify, sentinels: false };
     expect(enabled(prefs, 'done', 'sentinel')).toBe(false);

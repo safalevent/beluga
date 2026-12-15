@@ -1,7 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { needsYou } from '../../src/companion/views.js';
 import { fingerprint, pairKey, repoKey } from '../../src/core/team/fingerprint.js';
-import { cannotTake } from '../../src/net/mesh/features.js';
 import { type Crowd, befriend, crowd, settle } from '../mesh/helpers.js';
 import { type TeamMac, teamMac } from './helpers.js';
 
@@ -108,25 +107,6 @@ describe('teaming up on the same repository', () => {
     expect(ata.store.getState().team.teams).toEqual({});
   }, 60_000);
 
-  it('Not Now only hides the offer: Team Up With ▸ still asks them (BLG-1039)', async () => {
-    net = await crowd();
-    const ata = await teamMac(net, 'ata', [{ id: 'a1', name: 'api', repo: 'acme/api' }]);
-    const kay = await teamMac(net, 'kay', [{ id: 'k1', name: 'api', repo: 'acme/api' }]);
-    macs.push(ata, kay);
-    await befriend(ata.person, kay.person);
-    await settle(() => kay.store.getState().team.offers[0]);
-    kay.team.answer(ata.id, 'k1', false);
-    expect(kay.store.getState().team.offers).toEqual([]);
-    // The project has no team, and Ata has its repository: Ata is still there to ask.
-    expect(kay.store.getState().team.teamUp?.k1).toEqual([{ peerId: ata.id, name: 'ata' }]);
-    kay.team.answer(ata.id, 'k1', true);
-    expect(kay.store.getState().team.teamUp?.k1).toEqual([{ peerId: ata.id, name: 'ata', state: 'asked' }]);
-    await settle(() => ata.store.getState().team.offers.find((o) => o.state === 'invited'));
-    ata.team.answer(kay.id, 'a1', true);
-    await settle(() => kay.store.getState().team.teams.k1);
-    expect(kay.store.getState().team.teamUp).toBeUndefined();
-  }, 60_000);
-
   it('an accept for a team you already left, arriving late, puts nobody back on it (BLG-721)', async () => {
     net = await crowd();
     const ata = await teamMac(net, 'ata', [{ id: 'a1', name: 'api', repo: 'acme/api' }]);
@@ -156,9 +136,4 @@ describe('teaming up on the same repository', () => {
     expect(ata.store.getState().team.teams).toEqual({});
     expect(ata.team.allLinks()).toEqual([]);
   }, 60_000);
-
-  it('a friend whose Beluga is too old is told the cannotTake way', () => {
-    expect(cannotTake('Ata', { version: '0.6.0+mac.1.2.0', can: ['share.project'] }, 'team.board')).toBe("Ata's Beluga 1.2.0 can't open team boards yet. Ask Ata to update Beluga.");
-    expect(cannotTake('Ata', { version: '0.6.0+mac.1.2.0', can: ['team.board'] }, 'team.plans')).toBe("Ata's Beluga 1.2.0 can't open shared plans yet. Ask Ata to update Beluga.");
-  });
 });

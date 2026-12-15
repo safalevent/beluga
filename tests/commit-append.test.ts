@@ -29,14 +29,6 @@ describe('buildCommitAppend', () => {
     expect(text).not.toContain('Never push,');
   });
 
-  it('its last answer says where the work is: on PR #n, committed here, or merged', () => {
-    const text = buildCommitAppend(open());
-    expect(text).toContain('Your last answer ends by saying where the work is');
-    expect(text).toContain('on PR #398 once pushed');
-    expect(text).toContain('committed\nhere and not on PR #398 yet if the push failed');
-    expect(text).toContain('Merged only if you merged it');
-  });
-
   it('the owner’s setting off: never push, and say it isn’t on the PR yet', () => {
     const text = buildCommitAppend(open({ push: false }));
     expect(text).toContain('The owner pushes to it themselves');

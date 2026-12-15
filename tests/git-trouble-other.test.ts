@@ -28,19 +28,6 @@ describe('otherGitTrouble', () => {
     expect(troubleLine(t)).toBe('GitHub didn’t open the pull request. See how to fix it in Beluga on your Mac.');
   });
 
-  it('any other error: quotes its first line without git’s prefix, in the agent’s name', () => {
-    const t = otherGitTrouble('\nfatal: refusing to merge unrelated histories\nmore', 'Couldn’t merge into origin/main', 'Codex')!;
-    expect(t.explain).toBe('It said: “refusing to merge unrelated histories”. Codex can find out what went wrong, fix it and try again.');
-    expect(t.fixes[0]?.label).toBe('Ask Codex to Fix It');
-  });
-
-  it('a long reason is cut in the sentence and kept whole in Details', () => {
-    const long = `x${'y'.repeat(400)}`;
-    const t = otherGitTrouble(long, 'It failed', 'Claude')!;
-    expect(t.explain.length).toBeLessThan(long.length);
-    expect(t.raw).toBe(long);
-  });
-
   it('no words to go on: no card', () => {
     expect(otherGitTrouble('  \n ', 'It failed', 'Claude')).toBeUndefined();
   });
@@ -135,8 +122,3 @@ describe('a push GitHub refuses because it has newer commits (BLG-1243)', () => 
   });
 });
 
-describe('the quoted reason', () => {
-  it('drops its own full stop, so the sentence has one', () => {
-    expect(otherGitTrouble('Push blocked: the clone is gone (/a/.git).', 'It failed', 'Claude')!.explain).toContain('(/a/.git)”. Claude');
-  });
-});

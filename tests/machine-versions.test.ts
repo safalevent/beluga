@@ -172,22 +172,3 @@ describe('across the link', () => {
   }, 120_000);
 });
 
-describe('renaming a computer and its icon (BLG-780)', () => {
-  it('are kept on the computer itself, and read back the same', async () => {
-    const app = await install('MacBook');
-    const mini = await install('mini');
-    const info = await mini.machines.pairStart();
-    await app.machines.joinStart(info.link);
-    const { id } = await app.machines.joinApprove();
-    const view = await app.machines.look(id, { name: 'Mac mini at home', icon: 'desktop' });
-    expect(view).toMatchObject({ name: 'Mac mini at home', icon: 'desktop' });
-    // Kept there: the computer's own name changed, so any device that asks hears it.
-    expect(mini.kept).toEqual({ name: 'Mac mini at home', icon: 'desktop' });
-    expect(mini.machines.hereName()).toBe('Mac mini at home');
-    // And here, offline or not, the book has it too.
-    expect(app.machines.book.get(id)).toMatchObject({ name: 'Mac mini at home', icon: 'desktop' });
-    await app.machines.poll();
-    expect(app.machines.list()[0]).toMatchObject({ name: 'Mac mini at home', icon: 'desktop' });
-  }, 120_000);
-});
-

@@ -50,7 +50,7 @@ export const PLANS_API = {
   // and who checks it when not that agent (BLG-982). `fullAuto`: Full Autopilot, a stand-in answers for you (BLG-981).
   // `projectId`: the default project of its tasks; none (or `chats`): each task says where it runs. `newProject`: the goal
   // is a brand new project: its folder is made, named from the goal, added to your projects and taken as that default (BLG-37).
-  'plans.create': { args: z.tuple([z.object({ projectId: z.string().min(1).max(200).optional(), goal: z.string().min(1).max(8000), autonomy: autonomy.optional(), testsAt: z.enum(TESTS_AT).optional(), agent: AgentRef.optional(), planner: AgentRef.optional(), checker: AgentRef.optional(), fullAuto: z.boolean().optional(), newProject: z.boolean().optional() })]) },
+  'plans.create': { args: z.tuple([z.object({ projectId: z.string().min(1).max(200).optional(), goal: z.string().min(1).max(8000), autonomy: autonomy.optional(), testsAt: z.enum(TESTS_AT).optional(), maxParallel: z.number().int().min(1).max(MAX_PARALLEL).optional(), agent: AgentRef.optional(), planner: AgentRef.optional(), checker: AgentRef.optional(), fullAuto: z.boolean().optional(), newProject: z.boolean().optional() })]) },
   // Plan in this conversation (the composer's Plan with Tasks) → the plan.
   'plans.here': { args: z.tuple([z.string().min(1).max(200), autonomy.optional()]) },
   // The draft goes on the board (a new plan, or changes to one).

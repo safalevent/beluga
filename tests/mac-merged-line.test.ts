@@ -1,15 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { isMergedItem, withoutDoubleMerge } from '../packages/mac/src/chat/merged-model.js';
-import { type LogItem, mergedText } from '../src/core/store.js';
+import type { LogItem } from '../src/core/store.js';
 
 const line = (id: string, more: Partial<Extract<LogItem, { type: 'system' }>> = {}): LogItem => ({ id, type: 'system', channel: 'ws:w1', text: id, ts: 1, level: 'info', ...more });
 const merged = (id: string, number?: number) => line(id, { merged: { into: 'main', ...(number !== undefined ? { number } : {}) } });
 const shipped = (id: string, number: number) => line(id, { shipped: { number, into: 'main' } });
 
 describe('the merged line', () => {
-  it('says what merged where, with its PR when there was one', () => {
-    expect(mergedText({ into: 'main', number: 12 })).toBe('Above this line was merged into main in PR #12.');
-    expect(mergedText({ into: 'the main folder' })).toBe('Above this line was merged into the main folder.');
+  it('tells a merge line from a shipped one', () => {
     expect(isMergedItem(merged('m', 1))).toBe(true);
     expect(isMergedItem(shipped('s', 1))).toBe(false);
   });

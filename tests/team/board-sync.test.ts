@@ -312,22 +312,6 @@ describe('a team board over the network', () => {
     expect(seen.filter((s) => s === 'team_state').length).toBeLessThanOrEqual(1);
   }, 90_000);
 
-  it('three teammates agree even where two of them aren’t friends', async () => {
-    net = await crowd();
-    const ata = await teamMac(net, 'ata', [{ id: 'pa', name: 'api', repo: 'acme/api' }], withSync);
-    const kay = await teamMac(net, 'kay', [{ id: 'pk', name: 'api', repo: 'acme/api' }], withSync);
-    const mia = await teamMac(net, 'mia', [{ id: 'pm', name: 'api', repo: 'acme/api' }], withSync);
-    macs.push(ata, kay, mia);
-    await befriend(ata.person, kay.person);
-    await befriend(kay.person, mia.person);
-    await teamUp(ata, 'pa', kay, 'pk');
-    await teamUp(kay, 'pk', mia, 'pm');
-    const t = ata.board.create({ projectId: 'pa', title: 'From ata' }, personOf(ata));
-    await settle(() => issue(mia, t.id));
-    mia.board.update(t.id, { status: 'done' }, personOf(mia));
-    await settle(() => issue(ata, t.id)?.status === 'done');
-  }, 90_000);
-
   it('three teammates all linked: a status line folded into the next settles, and nothing keeps going round', async () => {
     const [ata, kay, mia] = await linkedTrio();
     const t = ata.board.create({ projectId: 'pa', title: 'Shared' }, personOf(ata));

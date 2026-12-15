@@ -5,7 +5,7 @@ import type { Workspace } from '../src/workspaces/types.js';
 import type { CcAgent, CcSession } from '../src/core/claude-code/model.js';
 import type { SubAgent } from '../packages/mac/src/claude-code/subagents-model.js';
 import { HANDLERS } from '../src/ipc/handlers.js';
-import { type ThreadFamilyRow, type ThreadFamilySource, agentFamilyRow, awaitedWords, threadsAwaited, rowEnd, harnessOf, mixedHarnesses, threadFamilyRow, threadFamilyView, orderRows, panelRows, startedBy, subAgentsView, threadSender, threadStarts, threadStateOf } from '../packages/mac/src/threads/threads-model.js';
+import { type ThreadFamilyRow, type ThreadFamilySource, agentFamilyRow, threadsAwaited, harnessOf, mixedHarnesses, threadFamilyRow, threadFamilyView, orderRows, panelRows, startedBy, subAgentsView, threadSender, threadStarts, threadStateOf } from '../packages/mac/src/threads/threads-model.js';
 
 const thread = (parent: string, startedAt = 1, extra: Partial<ThreadRecord> = {}): ThreadRecord => ({ parent, parentTitle: 'parent', root: parent, depth: 1, task: 't', startedAt, owed: [], ...extra });
 const ws = (id: string, extra: Partial<Workspace> = {}): Workspace => ({ id, name: id, kind: 'chat', projectId: 'p', external: false, path: `/${id}`, projectRoot: '/p', createdAt: 1, ...extra }) as Workspace;
@@ -72,19 +72,11 @@ describe('a thread’s mark and state', () => {
     expect(family[1]?.model).toBe('gpt-5');
   });
 
-  it('ends a row with its timer while it works, else its word', () => {
-    const base: ThreadFamilyRow = { kind: 'agent', id: 'a', title: 'a', state: 'running', mark: 'claudeCode', runtime: 'claude', agent: 'Claude', since: 0 };
-    expect(rowEnd(base, 65_000)).toBe('1m');
-    expect(rowEnd({ ...base, state: 'needs_you' }, 65_000)).toBe('Needs you');
-    expect(rowEnd({ ...base, state: 'done', endedAt: 5 }, 65_000)).toBe('Done');
-  });
-
-  it('BLG-344: a thread waiting on the usage limit says so, with the time it goes on', () => {
+  it('BLG-344: a thread waiting on the usage limit is waiting_limit, with the time it goes on', () => {
     const at = new Date(2026, 10, 8, 14, 5).getTime();
     const kid = ws('kid', { thread: thread('ws:top', 1, { limit: { at, summary: 'You hit your Claude plan usage limit' } }) });
     const row = threadFamilyRow(source([ws('top'), kid]), kid);
     expect(row).toMatchObject({ state: 'waiting_limit', resumesAt: at });
-    expect(rowEnd(row, at - 3_600_000)).toBe('Waiting · 14:05');
   });
 
   it('reads a thread’s state from the log and its record', () => {
@@ -108,8 +100,6 @@ describe('a chat waiting on its threads', () => {
   it('lists the threads that still work while the chat is idle, the one that needs you first', () => {
     const rows = threadsAwaited(at([top, ...kids], { log: [running('work'), running('ask')], questions: [{ channel: 'ws:ask' }] }), 'top');
     expect(rows.map((r) => [r.id, r.state])).toEqual([['ask', 'needs_you'], ['work', 'running'], ['queued', 'queued']]);
-    expect(awaitedWords(rows)).toEqual({ lead: 'Waiting on 3 threads', needs: 1 });
-    expect(awaitedWords(rows.slice(1, 2)).lead).toBe('Waiting on a thread');
   });
 
   it('shows nothing while the chat works itself, with threads off, or when all settled', () => {

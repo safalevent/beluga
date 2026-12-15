@@ -255,10 +255,10 @@ export async function commitDetail(dir: string, hash: string): Promise<CommitDet
   if (!commit) throw new Error(`There’s no commit ${hash.slice(0, 12)} here`);
   const against = commit.parents[0] ?? EMPTY_TREE;
   const range = [against, commit.hash];
-  const [numstat, nameStatus] = await Promise.all([git(dir, ['diff', '-M', '--numstat', '-z', ...range]), git(dir, ['diff', '-M', '--name-status', '-z', ...range])]);
+  const [numstat, nameStatus] = await Promise.all([git(dir, ['--no-optional-locks', 'diff', '-M', '--numstat', '-z', ...range]), git(dir, ['--no-optional-locks', 'diff', '-M', '--name-status', '-z', ...range])]);
   const listed = parseNumstat(numstat, nameStatus);
   const files = listed.slice(0, MAX_FILES);
-  const patch = (await tryGit(dir, ['diff', '-M', '--no-color', '--no-ext-diff', ...range])) ?? '';
+  const patch = (await tryGit(dir, ['--no-optional-locks', 'diff', '-M', '--no-color', '--no-ext-diff', ...range])) ?? '';
   const byFile = splitDiff(patch.length > MAX_DIFF_BYTES * 2 ? '' : patch);
   let budget = MAX_DIFF_BYTES;
   let truncated = listed.length > MAX_FILES || (patch.length > 0 && byFile.size === 0);

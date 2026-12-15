@@ -30,9 +30,12 @@ export const reachable = (s: ComputerLinkState): boolean => s.phase === 'open' |
 /** Can new work start there now: the phone reaches it, and the Mac said nothing stops it. */
 export const takesWork = (s: ComputerLinkState): boolean => s.phase === 'open' && !s.computer.why;
 
+/** 1.69 (BLG-1352): another Mac or PC of yours with the app says so first. */
+const peerWords = (c: ComputerLinkState['computer']): string => (c.peer ? `${c.platform === 'macos' ? 'Mac' : 'PC'} with the app · ` : '');
+
 /** One line: what it has free (or why it can't take work), or offline since when the phone last reached it. */
 export function computerLine(s: ComputerLinkState, now = Date.now()): string {
-  if (s.phase === 'open') return s.computer.why ?? s.computer.line ?? 'Connected';
+  if (s.phase === 'open') return `${peerWords(s.computer)}${s.computer.why ?? s.computer.line ?? 'Connected'}`;
   if (s.phase === 'dialing') return 'Connecting…';
   if (s.phase === 'refused') return s.detail ?? 'It turned this phone away';
   return s.lastSeen ? `Offline since ${when(s.lastSeen, now)}` : 'Offline';

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { documentLook, kindWords } from '../src/core/sentinel/columns.js';
+import { documentLook } from '../src/core/sentinel/columns.js';
 import { brief, setup } from './sentinel-fakes.js';
 
 /** A kept table's documents in Beluga's viewer (BLG-381): storage objects fetched for it, and what each kind is. */
@@ -71,15 +71,6 @@ describe('documents in the viewer', () => {
   it('says when Storage refuses the object', async () => {
     const s = withStorage({ 'docs/a/report.md': { body: 'nope', status: 403 } });
     await expect(s.sentinels.storageDocument(s.sn.id, 'files', 'file', 'docs/a/report.md')).rejects.toThrow('Supabase Storage answered 403 for report.md');
-  });
-
-  it('knows how to show each kind, and says what the others are', () => {
-    expect(['text/html', 'text/markdown', 'application/json', 'text/csv', 'image/svg+xml', 'application/pdf', 'video/mp4', 'audio/mpeg', 'application/zip'].map(documentLook)).toEqual(['html', 'markdown', 'json', 'text', 'image', 'pdf', 'video', 'audio', 'other']);
-    expect(kindWords('build.zip', 'application/zip')).toBe('ZIP archive');
-    expect(kindWords('a.docx', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document')).toBe('Word document');
-    expect(kindWords('shot.png', 'image/png')).toBe('PNG image');
-    expect(kindWords('Beluga.dmg', 'application/octet-stream')).toBe('DMG file');
-    expect(kindWords('blob', 'application/octet-stream')).toBe('File');
   });
 
   it('runs an action from the columns a phone has, when they name one row (BLG-386)', () => {

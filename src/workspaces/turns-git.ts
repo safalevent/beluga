@@ -33,7 +33,7 @@ export async function cantSwitch(root: string): Promise<string | undefined> {
 }
 
 /** The main folder has work that isn't committed (git ignores nothing it ignores). */
-const dirty = async (root: string): Promise<boolean> => Boolean((await git(root, ['status', '--porcelain', '--untracked-files=all'], LONG)).trim());
+const dirty = async (root: string): Promise<boolean> => Boolean((await git(root, ['--no-optional-locks', 'status', '--porcelain', '--untracked-files=all'], LONG)).trim());
 
 /**
  * Park the main folder's uncommitted work as `owner`'s, then leave it clean on its HEAD. Nothing

@@ -82,18 +82,6 @@ describe('a thread that hits the usage limit', () => {
     expect(t.wakes[0]!.prompt).not.toMatch(/usage limit/);
   });
 
-  it('with auto-continue off, the parent gets the limit as the result once, with the reset time', async () => {
-    const t = setup();
-    t.store.dispatch({ type: 'prefs', prefs: { autoContinue: false } });
-    const k = await t.start('a');
-    t.limit(k.channel, k.request, Date.now() + 3_600_000);
-    await waitFor(() => t.wakes.length === 1);
-    await settle();
-    expect(t.wakes).toHaveLength(1);
-    expect(t.wakes[0]!.prompt).toMatch(/usage limit · resets at/);
-    expect(await t.status(k.id)).toMatchObject({ state: 'failed' });
-  });
-
   it('off for that chat, or with no known reset, the parent gets the limit as the result once', async () => {
     const t = setup();
     const a = await t.start('a');

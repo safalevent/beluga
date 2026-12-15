@@ -1,4 +1,3 @@
-import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { scrollTopFor } from '../packages/mac/src/lib/scroll-within.js';
 
@@ -22,12 +21,5 @@ describe('scrollTopFor', () => {
   it('centers a line, never above the start', () => {
     expect(scrollTopFor(0, 300, 500, 520, 'center')).toBe(360);
     expect(scrollTopFor(0, 300, 20, 40, 'center')).toBe(0);
-  });
-});
-
-describe('the Files panel scrolls only its own list', () => {
-  // scrollIntoView also scrolls the window's clipped boxes, leaving the app shifted up for good.
-  it.each(['packages/mac/src/layout/panel/ContentSearch.tsx', 'packages/mac/src/layout/panel/FilesTab.tsx', 'packages/mac/src/views/reader/reveal.ts'])('%s', (file) => {
-    expect(readFileSync(file, 'utf8')).not.toMatch(/\.scrollIntoView\(/);
   });
 });

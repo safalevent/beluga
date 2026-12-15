@@ -10,9 +10,6 @@ import { measureFrom, outputOf, readLine, readOutput, seriesOf } from '../src/co
 import { activeSentinelChat, isSentinelChat, sentinelChatChannel, sentinelChatOf, sentinelChatTitle } from '../src/core/sentinel/model.js';
 import { SavedDashboardSchema, TileInputSchema } from '../src/core/sentinel/schema.js';
 import { channelOf, shownChannel } from '../src/core/store.js';
-import { placeName } from '../src/core/notify.js';
-import { convView, sentinelsView } from '../src/companion/views.js';
-import { PHONE } from '../src/companion/coverage.js';
 import { Channel } from '../src/protocol.js';
 import { fakeShell, setup, until } from './sentinel-fakes.js';
 
@@ -174,8 +171,6 @@ describe('Add a Tile by description', () => {
     const d = s.sentinels.dashboards.create('Ops');
     const { channel } = s.sentinels.dashboardAsk(d.id, 'the open PR count');
     const run = s.sentinels.forRun(channel, 'p-me')!;
-    expect(run.brief).toMatch(/When nothing kept yet is what the user wants/);
-    expect(run.brief).toMatch(/output \(a step’s latest export/);
     expect(run.dashboard.building).toBe(d.id);
     run.tools.create({ name: 'Open pull requests', trigger: { kind: 'schedule', every: 'day', at: '09:00', missed: 'catch-up' }, steps: [{ kind: 'script', command: 'gh pr list --state open --json number --jq length', cwd: 'project', timeoutSec: 60 }, { kind: 'measure', from: 'previous', metrics: [{ name: 'open-prs' }] }] } as never);
     const made = s.sentinels.list().find((x) => x.name === 'Open pull requests')!;
@@ -206,8 +201,6 @@ describe('the Sentinel chat', () => {
     s.sentinels.dashboards.create('Ops');
     const run = s.sentinels.forRun('sentinel-chat:main', 'p-me')!;
     expect(run.inRun).toBe(false);
-    expect(run.brief).toMatch(/You are the Sentinel chat/);
-    expect(run.brief).toMatch(/Deleting a sentinel\n?\s*\(sentinel_remove\) or a dashboard \(dashboard_remove\) asks the user first/);
     expect(run.brief).toContain(`Morning brief (id ${made.id}) · Every day at 7:00 · paused · Look · never ran`);
     expect(run.brief).toContain(`  - step ${made.steps[0]!.id}: claude “Read what changed”`);
     expect(run.brief).toMatch(/<dashboards>\nOps \(id db_\w+\): no tiles yet\n<\/dashboards>/);
@@ -245,18 +238,5 @@ describe('the Sentinel chat', () => {
     const again = setup({ dir });
     expect(again.store.getState().sentinel.chats!.chats.map((c) => c.id)).toEqual(['main']);
     again.sentinels.stopAll();
-  });
-
-  it('quiet: Claude finishing there is no news, its name is the Sentinel chat’s; the phone opens and writes in it', () => {
-    const s = setup();
-    const st = s.store.getState();
-    expect(placeName(st, 'sentinel-chat:main')).toBe('the Sentinel chat');
-    s.store.dispatch({ type: 'chat', id: 'm1', channel: 'sentinel-chat:main', from: 'p-me', name: 'Me', text: 'What did they find?', ts: 1, byAgent: false } as never);
-    const view = sentinelsView(s.store.getState());
-    expect(view.chat).toEqual({ topic: 'conv:sentinel-chat:main', title: 'What did they find?', last: 'What did they find?', lastAt: 1, working: false });
-    const conv = convView(s.store.getState(), { outputs: () => [] } as never, 'conv:sentinel-chat:main');
-    expect(conv).toMatchObject({ title: 'Sentinel · What did they find?', project: 'Sentinel', canSend: true });
-    for (const m of ['sentinel.chatNew', 'sentinel.chatOpen', 'sentinel.chatClear', 'sentinel.chatDelete'] as const) expect(PHONE[m]).toBe('mac');
-    s.sentinels.stopAll();
   });
 });

@@ -14,8 +14,8 @@ export interface MergeCheck {
   readonly id: string;
   readonly tone: CheckTone;
   readonly text: string;
-  /** What fixes it from here: commit this worktree's changes, or let Claude merge and resolve. */
-  readonly fix?: 'commit' | 'claude';
+  /** What fixes it from here: commit this worktree's changes, let Claude merge and resolve, or put the main folder back on the target branch. */
+  readonly fix?: 'commit' | 'claude' | 'switch';
 }
 
 export interface MergeReview {
@@ -55,7 +55,13 @@ export function reviewMerge(p: MergePreview): MergeReview {
   const onTarget = !p.folderOn || p.folderOn === p.into;
   if (p.uncommitted > 0) checks.push({ id: 'uncommitted', tone: 'block', text: `${plural(p.uncommitted, 'uncommitted file')} in this worktree wouldn’t come along. Commit first.`, fix: 'commit' });
   if (p.commitCount === 0) checks.push({ id: 'nothing', tone: 'block', text: `Nothing to merge: ${p.into} already has everything in ${p.from}.` });
-  if (!onTarget) checks.push({ id: 'branch', tone: 'block', text: `Your main folder is on ${p.folderOn}, not ${p.into}. Switch it back to ${p.into} first.` });
+  if (!onTarget) {
+    // A detached HEAD reads "HEAD" from git: say what it means instead.
+    const where = p.folderOn === 'HEAD' ? 'isn’t on a branch (a detached HEAD)' : `is on ${p.folderOn}`;
+    // Clean: one click switches it back. Changes there: switching waits until they're committed or stashed.
+    const clean = !p.folderChanges.length;
+    checks.push({ id: 'branch', tone: 'block', text: `Your main folder ${where}, not ${p.into}. ${clean ? `Switch it to ${p.into} to merge.` : `Switch it back to ${p.into} first.`}`, ...(clean ? { fix: 'switch' as const } : {}) });
+  }
   if (p.folderChanges.length) checks.push({ id: 'dirty', tone: 'info', text: `Your main folder has uncommitted changes (${listed(p.folderChanges)}). They stay as they are. If they clash with this work, nothing is merged.` });
   if (p.conflicts?.length) checks.push({ id: 'conflicts', tone: 'block', text: `${plural(p.conflicts.length, 'file')} would conflict: ${listed(p.conflicts)}. Claude can merge it and resolve them.`, fix: 'claude' });
   else if (p.conflicts && p.commitCount > 0) checks.push({ id: 'conflicts', tone: 'ok', text: 'No conflicts' });

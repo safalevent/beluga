@@ -4,8 +4,6 @@ import { AgentHost } from '../src/core/agent-host.js';
 import { Store, initialState } from '../src/core/store.js';
 import type { BodyOf } from '../src/protocol.js';
 import { COMPACT_INSTRUCTIONS } from '../src/shared/context-usage.js';
-import { MockContext, mockSummary, seedMockContext } from '../src/agent/mock-context.js';
-import { createMockBackend } from '../src/agent/mock.js';
 import { isCompactItem } from '../packages/mac/src/chat/context-model.js';
 import { waitFor } from './helpers.js';
 
@@ -202,42 +200,5 @@ describe('Compact now', () => {
     go();
     await h.idle('room');
     expect(store.getState().log.filter((l) => l.type === 'agent' && /Taken out/.test(l.text))).toHaveLength(0);
-  });
-});
-
-describe('the demo’s Claude', () => {
-  const input = (prompt: string, cwd: string, events: Array<[string, string]>): AgentRunInput => ({
-    prompt,
-    requesterName: 'kay',
-    viaAgent: false,
-    context: [],
-    scope: 'full',
-    signal: new AbortController().signal,
-    place: { cwd, additionalDirectories: [], autoEdit: true, onSession: () => undefined },
-    onEvent: (kind, text) => void events.push([kind, text]),
-    onFileTouched: () => undefined,
-    canUseTool: async () => true,
-  });
-
-  it('fills the window as it works and compacts it with a summary, per conversation', async () => {
-    const events: Array<[string, string]> = [];
-    seedMockContext('/demo/full', 166_000);
-    const agent = createMockBackend({} as never, 0.01);
-    await agent.run(input('look around', '/demo/full', events));
-    const used = events.filter(([k]) => k === 'context').map(([, t]) => (JSON.parse(t) as { used: number }).used);
-    expect(used.length).toBeGreaterThan(1); // live, while it works
-    expect(used).toEqual([...used].sort((a, b) => a - b));
-    expect(used.at(-1)).toBeGreaterThan(166_000);
-    await agent.run(input('/compact keep the deploy steps', '/demo/full', events));
-    const compact = JSON.parse(events.find(([k]) => k === 'compact')![1]) as { pre: number; post: number; summary: string };
-    expect(compact.pre).toBe(used.at(-1));
-    expect(compact.post).toBeLessThan(compact.pre / 4);
-    expect(compact.summary).toMatch(/Open tasks/);
-    expect(compact.summary).toMatch(/keep the deploy steps/);
-    // Another conversation keeps its own numbers.
-    const other = new MockContext();
-    const e2: Array<[string, string]> = [];
-    expect(other.grow(input('x', '/demo/other', e2))).toBe(25_500);
-    expect(mockSummary(COMPACT_INSTRUCTIONS)).not.toMatch(/Kept in focus/);
   });
 });

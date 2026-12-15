@@ -15,6 +15,7 @@ import { terminalCapable } from '../lib/convo-mode.js';
 import { useActions } from '../lib/actions.js';
 import { AtHome, toast, useApp, useBeluga } from '../lib/beluga.js';
 import { MachineTag } from '../machines/MachineTag.js';
+import { AskedTag } from '../machines/AskedBy.js';
 import { sameDeep, sameFields } from '../lib/stable.js';
 import type { AppState } from '@beluga/core/store.js';
 import { type ToolAction, isPrStep, shortOf, toolbarActions } from './toolbar-actions.js';
@@ -124,6 +125,7 @@ function Shell({ title, subtitle, center, right, headerRef }: { title: ReactNode
       <div className={s.titles} data-tauri-drag-region>
         <div className={s.title}>
           <MachineTag />
+          <AskedTag />
           {title}
         </div>
         {subtitle ? <div className={s.subtitle}>{subtitle}</div> : null}

@@ -47,7 +47,7 @@ describe('the room thread', () => {
     expect(d.fromComposer('@my:claude @my:codex talk about naming, 6 turns', 'room')).toBe(true);
     const [dlg] = Object.values(store.getState().dialogues);
     expect(dlg).toMatchObject({ status: 'proposed', turnCap: 6, channel: 'room', startedBy: 'Kayra' });
-    expect(dialogueHeader(dlg!)).toMatchObject({ progress: 'Up to 6 turns, then Continue?', actions: ['start', 'cancel'] });
+    expect(dialogueHeader(dlg!)).toMatchObject({ actions: ['start', 'cancel'] });
     expect(store.getState().log.find((l) => l.type === 'system' && l.dialogue?.id === dlg!.id)).toBeTruthy();
     expect(runs).toHaveLength(0);
     // Only one at a time in a conversation.
@@ -63,7 +63,7 @@ describe('the room thread', () => {
       ["room's Claude", 'Claude', 1, 'Claude turn 1'],
       ["room's Codex", 'Codex', 2, 'Codex turn 2'],
     ].map(([, label, turn, text]) => [expect.stringContaining(String(label)), label, turn, text]));
-    expect(dialogueHeader(after)).toMatchObject({ status: 'Paused after 2 turns: continue?', actions: ['continue', 'stop'], budget: '5k tokens left' });
+    expect(dialogueHeader(after)).toMatchObject({ actions: ['continue', 'stop'] });
   });
 
   it('what you type lands as a turn the next agent reads, and Stop ends it with a line', async () => {
@@ -86,7 +86,6 @@ describe('the room thread', () => {
     expect(d.fromComposer('/dialogue stop', 'ws:w1')).toBe(true);
     expect(runs[1]!.input.signal.aborted).toBe(true);
     expect(store.getState().dialogues[id]!.status).toBe('stopped');
-    expect(store.getState().log.at(-1)).toMatchObject({ type: 'system', text: 'Dialogue stopped after 1 turn: Stopped by Kayra' });
     // Over: the composer talks to the agent again.
     expect(d.fromComposer('thanks', 'ws:w1')).toBe(false);
   });

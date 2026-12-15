@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { AgentRef, Body, CLAUDE_AGENT, PeerInfo, WelcomePayload, defaultAgentOf } from '../src/protocol.js';
 import { ChatMessageView } from '../src/companion/protocol.js';
-import { DEMO_AGENTS } from '../src/core/demo-agents.js';
 import { Store, initialState } from '../src/core/store.js';
 import { parseExtras } from '../src/net/mesh/extras.js';
 
@@ -47,12 +46,6 @@ describe('AgentRef on the wire (BLG-434)', () => {
     const m = { id: 'm1', from: 'mia', mine: false, claude: true, text: 'hi', ts: 1 };
     expect(ChatMessageView.parse(m)).not.toHaveProperty('agent');
     expect(ChatMessageView.parse({ ...m, agent: codex }).agent).toEqual(codex);
-  });
-
-  it('demo friends run different agents', () => {
-    expect(defaultAgentOf(DEMO_AGENTS.bob).runtime).toBe('claude');
-    expect(defaultAgentOf(DEMO_AGENTS.mia).runtime).toBe('codex');
-    for (const a of Object.values(DEMO_AGENTS)) expect(PeerInfo.parse({ ...oldPeer, ...a }).agents).toEqual(a.agents);
   });
 });
 

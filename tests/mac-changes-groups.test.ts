@@ -31,7 +31,4 @@ describe('changes grouped by folder', () => {
     expect(shownOrder(groups, new Set(['docs']))).toEqual([1, 3, 0]);
   });
 
-  it('has no groups for no files', () => {
-    expect(groupByFolder([])).toEqual([]);
-  });
 });

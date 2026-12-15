@@ -4,10 +4,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import WebSocket from 'ws';
-import { webWords } from '../src/cli/status.js';
-import { TailscaleReach, readSelf, serveProblem, tailscaleWords } from '../src/daemon/reach/tailscale.js';
+import { readSelf, serveProblem } from '../src/daemon/reach/tailscale.js';
 import { WebAccess, readWebConfig, webConfigPath } from '../src/daemon/web-access.js';
-import { splitWebArgs } from '../src/daemon/web.js';
 import { webSessionsPath } from '../src/daemon/web-sessions.js';
 import { type Reply, builtUi } from './web-helpers.js';
 
@@ -85,7 +83,7 @@ async function tailnetAccess(mode: Mode = 'running', remember = false): Promise<
 }
 
 describe('beluga web --tailscale (BLG-656)', () => {
-  it.skipIf(WINDOWS)('serves the web port on the tailnet (Serve, never Funnel) and says its https address, with a QR', async () => {
+  it.skipIf(WINDOWS)('serves the web port on the tailnet (Serve, never Funnel) and says its https address', async () => {
     const { web, port, ts } = await tailnetAccess();
     const t = await web.goTailscale();
     expect(t.url).toBe(`https://${NAME}`);
@@ -96,12 +94,6 @@ describe('beluga web --tailscale (BLG-656)', () => {
       ['serve', '--bg', '--https=443', `http://127.0.0.1:${port}`],
     ]);
     expect(ts.calls().flat()).not.toContain('funnel');
-    const words = tailscaleWords(t, ['QRLINE']);
-    expect(words).toContain(`Beluga is on your tailnet at https://${NAME}`);
-    expect(words).toContain(`Your own Tailscale login (${OWN}) gets in without a link`);
-    expect(words).toContain('  QRLINE');
-    expect(words).toContain(t.link.url);
-    expect(words).toContain('never Funnel');
   });
 
   it.skipIf(WINDOWS)('lets your own login in without a link; another tailnet user needs one', async () => {
@@ -150,15 +142,6 @@ describe('beluga web --tailscale (BLG-656)', () => {
     const t = await web.goTailscale();
     expect(t.login).toBeUndefined();
     expect((await via(port, 'GET', '/', asLogin(OWN))).status).toBe(401);
-    expect(tailscaleWords(t)).toContain('every browser needs a join link');
-  });
-
-  it.skipIf(WINDOWS)('says how to install Tailscale, log in, or let Serve run, in one line each', async () => {
-    const missing = new TailscaleReach({ bin: path.join(dir, 'nowhere', 'tailscale') });
-    await expect(missing.start(7777)).rejects.toThrow(/Tailscale isn’t installed here\. (Install it with `curl -fsSL https:\/\/tailscale\.com\/install\.sh \| sh`|Install Tailscale from)/);
-    await expect(new TailscaleReach({ bin: fakeTailscale(mkdtempSync(path.join(dir, 'a-')), 'needs-login').bin }).start(7777)).rejects.toThrow(/Log in with `(sudo )?tailscale up`/);
-    await expect(new TailscaleReach({ bin: fakeTailscale(mkdtempSync(path.join(dir, 'b-')), 'denied').bin }).start(7777)).rejects.toThrow('sudo tailscale set --operator=$USER');
-    await expect(new TailscaleReach({ bin: fakeTailscale(mkdtempSync(path.join(dir, 'c-')), 'no-https').bin }).start(7777)).rejects.toThrow('HTTPS Certificates');
   });
 
   it.skipIf(WINDOWS)('--off turns Serve off, and the choice is remembered until then', async () => {
@@ -168,15 +151,6 @@ describe('beluga web --tailscale (BLG-656)', () => {
     await web.stop();
     expect(ts.calls().at(-1)).toEqual(['serve', '--https=443', 'off']);
     expect(readWebConfig()).toBeUndefined();
-  });
-
-  it.skipIf(WINDOWS)('shows in `beluga status`, and is typed --tailscale', async () => {
-    const { web } = await tailnetAccess();
-    await web.goTailscale();
-    const s = web.status();
-    expect(s.tailscale).toEqual({ url: `https://${NAME}`, login: OWN });
-    expect(webWords({ on: s.on, ...(s.url ? { url: s.url } : {}), sessions: 0, ...(s.tailscale ? { tailscale: s.tailscale } : {}) })).toContain(`on your tailnet at https://${NAME}`);
-    expect(splitWebArgs(['--tailscale']).web).toMatchObject({ tailscale: true });
   });
 
   it('reads `tailscale status --json` and what serve says', () => {

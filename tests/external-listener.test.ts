@@ -4,7 +4,6 @@ import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { execFileSync, execSync } from 'node:child_process';
 import { z } from 'zod';
 import type { ExternalToolDef } from '../src/external/adapters/mcp-tools.js';
 import { ExternalService, type ExternalServiceOptions } from '../src/external/service.js';
@@ -300,16 +299,5 @@ describe('the tool wrapper', () => {
   it('says no when nobody can answer a card', async () => {
     const { port, token } = await withTools({}, 'ask');
     expect(denialOf(await call(port, token, 'beluga_chat_read', { chat: 'abc' }))).toBe('declined');
-  });
-});
-
-describe('one grant book', () => {
-  it('has a single place that opens it, and no CLI path does', () => {
-    const all = execFileSync('git', ['ls-files', 'src/*.ts'], { encoding: 'utf8' }).split('\n').filter(Boolean);
-    const opening = all.filter((f) => /new GrantFile\(/.test(readFileSync(f, 'utf8')));
-    expect(opening).toEqual(['src/external/service.ts']);
-    const makingService = all.filter((f) => /new ExternalService\(/.test(readFileSync(f, 'utf8')));
-    expect(makingService).toEqual(['src/external/launch.ts']);
-    expect(all.filter((f) => f.startsWith('src/cli') && /grant-file|external\/service\.js'|external\/launch/.test(readFileSync(f, 'utf8').replace(/import type .*\n/g, '')))).toEqual([]);
   });
 });

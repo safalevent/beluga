@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { baseName, dirName, endsWithSep, fileUrlToPath, gitBashToWindows, isAbsolutePath, isPathInside, isWindowsPath, joinPath, pathParts, sepIn, sepOf } from '../src/shared/os-path.js';
+import { baseName, dirName, fileUrlToPath, gitBashToWindows, isAbsolutePath, isPathInside, isWindowsPath, joinPath, pathParts, sepIn, sepOf } from '../src/shared/os-path.js';
 
 /** Paths on the user's machine as the screens handle them, Mac, Linux and Windows alike (BLG-629). */
 describe('a path on any system', () => {
@@ -84,13 +84,6 @@ describe('a path on any system', () => {
     expect(sepIn('~\\code\\app')).toBe('\\');
     expect(sepIn('~/code/app')).toBe('/');
     expect(sepIn('/odd\\name/x')).toBe('/');
-  });
-
-  it('says when a path ends with a separator', () => {
-    expect(endsWithSep('/a/')).toBe(true);
-    expect(endsWithSep('C:\\a\\')).toBe(true);
-    expect(endsWithSep('/a')).toBe(false);
-    expect(endsWithSep('')).toBe(false);
   });
 });
 

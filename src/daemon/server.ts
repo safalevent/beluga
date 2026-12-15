@@ -15,6 +15,8 @@ import type { MessageSocket } from '../net/transport.js';
 import { MACHINE_REFUSED, machineRefuses } from '../machines/coverage.js';
 import { actionForMachine, stateForMachine } from '../machines/private-state.js';
 import type { DomainState } from '../core/store.js';
+import { runAsAsker } from '../core/client-context.js';
+import type { AskedBy } from '../shared/asked-by.js';
 
 export interface DaemonServerOptions {
   readonly session: Session;
@@ -180,6 +182,13 @@ export class DaemonServer {
     if (client) void this.capOn(client, 'notify', args).catch(() => undefined);
   }
 
+  /** Show a desktop notification on the screen of one of your devices driving this computer (BLG-1341); false: none is linked. */
+  notifyDevice(device: string, args: readonly unknown[]): boolean {
+    const client = this.clients.list().find((c) => c.kind === 'machine' && c.device?.id === device && c.caps.includes('notify'));
+    if (client) void this.capOn(client, 'notify', args).catch(() => undefined);
+    return client !== undefined;
+  }
+
   private capOn(client: ConnectedClient, cap: Cap, args: readonly unknown[], timeoutMs?: number): Promise<unknown> {
     const id = randomUUID();
     return new Promise((resolve, reject) => {
@@ -207,10 +216,10 @@ export class DaemonServer {
    * first frame, the hello, already read) becomes a screen of kind `machine`. The hello's token is
    * never read: the app's own token never leaves the app.
    */
-  adoptMachine(socket: MessageSocket, hello: string): void {
+  adoptMachine(socket: MessageSocket, hello: string, device?: AskedBy): void {
     if (!this.wss) return socket.close(1013, 'Beluga is starting');
     const ws = new LinkAsWs(socket);
-    this.accept(ws as unknown as WebSocket, 'machine');
+    this.accept(ws as unknown as WebSocket, 'machine', device);
     ws.emit('message', Buffer.from(hello), false);
   }
 
@@ -247,7 +256,8 @@ export class DaemonServer {
     ws.on('error', () => undefined);
   }
 
-  private accept(ws: WebSocket, preauthorized?: 'web' | 'machine'): void {
+  /** `device`: a machine screen's device, from its link's certificate (what it starts remembers who asked, BLG-1340). */
+  private accept(ws: WebSocket, preauthorized?: 'web' | 'machine', device?: AskedBy): void {
     let client: ConnectedClient | undefined;
     const attached = new Map<string, TermStream>();
     const send = (frame: DaemonFrame): void => {
@@ -295,7 +305,7 @@ export class DaemonServer {
         }
         // A browser from the web port is a web screen, and your app over a computer's link a machine
         // screen, whatever their hello says (neither may manage access).
-        client = this.clients.add({ kind: preauthorized ?? frame.kind, version: frame.version, ...(frame.launchDir ? { launchDir: frame.launchDir } : {}), caps: frame.caps, send });
+        client = this.clients.add({ kind: preauthorized ?? frame.kind, version: frame.version, ...(frame.launchDir ? { launchDir: frame.launchDir } : {}), ...(preauthorized === 'machine' && device ? { device } : {}), caps: frame.caps, send });
         send({ t: 'welcome', clientId: client.id, version: this.opts.version, ipc: IPC_VERSION, snapshot: this.stateFor(client), seq: this.seq, clients: this.clients.size });
         return;
       }
@@ -451,7 +461,9 @@ export class DaemonServer {
     if (client.kind === 'web' && WEB_ADMIN.has(method)) return { t: 'result', id, ok: false, error: 'Browsers are let in and revoked from the Beluga app or `beluga web` on the computer Beluga runs on' };
     // Your app driving this computer: what src/machines/coverage.ts refuses it (BLG-776).
     if (client.kind === 'machine' && machineRefuses(method)) return { t: 'result', id, ok: false, error: MACHINE_REFUSED };
-    return { t: 'result', id, ...(await dispatchCall(this.session, client.id, method, raw)) };
+    // Work it starts remembers which device asked, from the link's certificate only (BLG-1340).
+    const asker = client.kind === 'machine' ? client.device : undefined;
+    return { t: 'result', id, ...(await runAsAsker(asker, () => dispatchCall(this.session, client.id, method, raw))) };
   }
 
   private tokenOk(token: string): boolean {

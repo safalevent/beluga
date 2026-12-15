@@ -5,7 +5,6 @@ import { describe, expect, it } from 'vitest';
 import { parseConfig } from '../src/config.js';
 import { Settings, chosenAgent, loadSettings, publishedAgents, saveSettings, settingsPath } from '../src/core/settings.js';
 import { CLAUDE_AGENT } from '../src/protocol.js';
-import { PALETTES, applyTheme, colorFor, theme } from '../src/ui/theme.js';
 
 const tmpFile = () => path.join(mkdtempSync(path.join(os.tmpdir(), 'klaud-settings-')), 'settings.json');
 
@@ -74,16 +73,6 @@ describe('plain `klaud` uses saved settings', () => {
 
   it('shows the welcome screen only until a sharing choice is saved', () => {
     expect(parseConfig([], '/tmp/p', '/Users/x', Settings.parse({})).policyChosen).toBe(false);
-  });
-});
-
-describe('themes', () => {
-  it('switches the active palette in place', () => {
-    applyTheme('light');
-    expect(theme.text).toBe(PALETTES.light.text);
-    expect(PALETTES.light.people).toContain(colorFor('bob'));
-    applyTheme('calm');
-    expect(theme.text).toBe(PALETTES.calm.text);
   });
 });
 

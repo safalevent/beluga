@@ -222,7 +222,7 @@ export class RoomFiles {
     // A picture, PDF or video shown is watched like a text file read (fs_read): written again, it's read again.
     if (body.offset === 0) this.deps.shares.watchFile(body.share, body.path);
     try {
-      const { data, total } = await this.deps.shares.readChunk(body.share, body.path, body.offset, CHUNK_BYTES, from === this.selfId);
+      const { data, total } = await this.deps.shares.readChunk(body.share, body.path, body.offset, body.length ?? CHUNK_BYTES, from === this.selfId);
       if (body.offset === 0 && from !== this.selfId) this.system(`${peerName(this.store.getState(), from)} is downloading ${body.share}/${body.path}`);
       this.send({ kind: 'fs_chunk', reqId: body.reqId, ok: true, data: data.toString('base64'), offset: body.offset, total, sha: createHash('sha256').update(data).digest('hex') }, { to: from });
       if (from !== this.selfId) this.deps.served?.(from, body.share, body.path, body.offset + data.length, total);

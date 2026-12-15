@@ -1,4 +1,6 @@
+import { hkdfSync } from 'node:crypto';
 import path from 'node:path';
+import { signKeyPair } from '../companion/device-crypto.js';
 import { type Identity, generateIdentity, identityFromPem, loadIdentity } from '../net/crypto.js';
 import { readJson } from '../net/mesh/files.js';
 import { readAlwaysOn } from './always-on-state.js';
@@ -67,4 +69,17 @@ export function identitiesAtStart(dir: string, warn: (message: string) => void =
   const standby = standbyIdentity(dir);
   const local = standby && readAlwaysOn(dir)?.standIn ? standby : own;
   return { local, you: standby ?? local };
+}
+
+/**
+ * The key a new device of yours dials your others with the first time (BLG-1335), before they know
+ * its own link key: derived from your identity (HKDF, 'beluga-peer-intro-v1'), so only an install
+ * that holds your identity has it. It's let in to hand over the set and where it is dialed, nothing more.
+ */
+export function introKeyPair(identity: Identity): { publicKey: Buffer; secretKey: Buffer } {
+  const d = identity.privateKey.export({ format: 'jwk' }).d;
+  if (!d) throw new Error('Identity key has no private part');
+  const seed = Buffer.from(hkdfSync('sha256', Buffer.from(d, 'base64url'), Buffer.from('beluga-intro'), Buffer.from('beluga-peer-intro-v1'), 32));
+  const pair = signKeyPair(seed);
+  return { publicKey: Buffer.from(pair.publicKey), secretKey: Buffer.from(pair.secretKey) };
 }

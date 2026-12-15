@@ -1,0 +1,76 @@
+/* Signed out (BLG-1346): the window's one card, over the app. Solid, soft, no glow. */
+.screen {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: grid;
+  place-items: center;
+  padding: 32px;
+  background: var(--bg-sidebar-solid);
+}
+.panel {
+  width: min(460px, 100%);
+  padding: 26px 26px 20px;
+  border-radius: var(--radius-l);
+  background: var(--bg-raised);
+  box-shadow: var(--shadow-pop);
+}
+.head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--text-2);
+}
+.title {
+  margin: 0;
+  color: var(--text);
+  font-size: 1.35rem;
+  font-weight: 650;
+}
+.lead {
+  margin: 10px 0 16px;
+  color: var(--text-2);
+  line-height: 1.45;
+}
+.list {
+  margin: 0 0 14px;
+  padding: 0;
+  list-style: none;
+  border-radius: 9px;
+  background: var(--bg-sunken);
+  box-shadow: 0 0 0 0.5px var(--hairline);
+}
+.item {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 12px;
+}
+.item + .item {
+  border-top: 0.5px solid var(--hairline);
+}
+.itemText {
+  flex: 1;
+  min-width: 0;
+}
+.itemName {
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.itemDetail {
+  color: var(--text-3);
+  font-size: 0.88rem;
+}
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.note {
+  margin: 16px 0 0;
+  color: var(--text-3);
+  font-size: 0.88rem;
+  line-height: 1.45;
+}

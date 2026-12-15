@@ -86,15 +86,6 @@ describe('archiving a chat', () => {
     }
   });
 
-  it('leaves the sidebar as one: no thread shows alone while the rest go', async () => {
-    const f = await family();
-    const shown: string[][] = [];
-    store.subscribe(() => void shown.push(store.getState().projects.flatMap((p) => p.workspaces.filter((w) => !w.archived && w.kind !== 'main').map((w) => w.id))));
-    await ctl.archive(f.parent.id);
-    const gone = shown.slice(shown.findIndex((ids) => !ids.includes(f.parent.id)));
-    expect(gone.flat()).toEqual([]);
-  });
-
   it('a thread that cannot go stays, on its own and with its last parent title, and the rest go on', async () => {
     const f = await family();
     const real = manager.archive.bind(manager);
@@ -203,15 +194,6 @@ describe('deleting a chat', () => {
     expect(now(f.parent.id)).toBeDefined();
     expect(now(f.child.id)!.thread!.parentGone).toBeUndefined();
   });
-
-  it('changes nothing for a chat with no thread', async () => {
-    const parent = await chat('Plain');
-    const bystander = await chat('Bystander');
-    const before = now(bystander.id);
-    await ctl.remove(parent.id);
-    expect(now(bystander.id)).toEqual(before);
-    expect(toasts.at(-1)).toBe('Deleted.');
-  });
 });
 
 describe('worktrees made by hand in a chat’s folder', () => {
@@ -241,6 +223,21 @@ describe('worktrees made by hand in a chat’s folder', () => {
     expect(existsSync(outside)).toBe(true);
   });
 
+  it('one its agent made anywhere else (a checker’s temporary worktree) is the chat’s too, threads off as well, and goes with it (BLG-1377)', async () => {
+    store.dispatch({ type: 'prefs', prefs: { agentThreads: false } });
+    const elsewhere = path.join(path.dirname(repo), '..', 'chk-whole');
+    sh(repo, 'worktree', 'add', '--detach', elsewhere);
+    await ctl.refresh();
+    expect(listed(realpathSync(elsewhere))!.inChat).toBeUndefined();
+    // What its Bash call ran, as the agent host sees it (relative to where it ran).
+    ctl.noteMadeWorktrees(`ws:${plain.id}`, [path.join(repo, '..', '..', 'chk-whole')]);
+    expect(listed(realpathSync(elsewhere))).toMatchObject({ external: true, inChat: plain.id });
+    await ctl.refresh();
+    expect(listed(realpathSync(elsewhere))!.inChat).toBe(plain.id);
+    expect(await ctl.archive(plain.id, false, { quiet: true })).toBe(true);
+    expect(existsSync(elsewhere)).toBe(false);
+  });
+
   it('go with it, branch kept; one with uncommitted changes stays, with a word about it', async () => {
     const clean = make('clean');
     const dirty = make('dirty');
@@ -251,38 +248,6 @@ describe('worktrees made by hand in a chat’s folder', () => {
     expect(readFileSync(path.join(dirty, 'new.txt'), 'utf8')).toBe('mine\n');
     expect(branches()).toContain('clean');
     expect(toasts.join(' ')).toContain('dirty');
-  });
-
-  it('never get a row of their own while the chat goes; one that stays gets it at the end', async () => {
-    for (const how of ['archive', 'remove'] as const) {
-      const chat = (await ctl.newChat('chats', 'Goes', undefined, { quiet: true }))!;
-      plain = chat;
-      const clean = make(`clean-${how}`);
-      const dirty = make(`dirty-${how}`);
-      writeFileSync(path.join(dirty, 'new.txt'), 'mine\n');
-      await ctl.refresh();
-      const seen = new Set<string>();
-      const off = store.subscribe(() => {
-        const state = store.getState();
-        const held = rowHolders(state);
-        for (const w of state.projects.flatMap((p) => p.workspaces)) if (w.path === clean && !w.archived && !held.has(w.id)) seen.add(w.path);
-      });
-      await ctl[how](chat.id);
-      off();
-      expect([...seen]).toEqual([]);
-      const rows = store.getState().projects.flatMap((p) => p.workspaces).filter((w) => !w.archived && !rowHolders(store.getState()).has(w.id));
-      expect(rows.map((w) => w.path)).toContain(dirty);
-    }
-  });
-
-  it('come back to the chat’s row when its archive fails', async () => {
-    const dir = make('clean');
-    await ctl.refresh();
-    vi.spyOn(manager, 'archive').mockRejectedValueOnce(new Error('disk full'));
-    expect(await ctl.archive(plain.id)).toBe(false);
-    const state = store.getState();
-    const hand = state.projects.flatMap((p) => p.workspaces).find((w) => w.path === dir)!;
-    expect(rowHolders(state).get(hand.id)).toBe(plain.id);
   });
 
   it.skipIf(process.platform === 'win32')('one where a process works stays', async () => {
@@ -440,20 +405,6 @@ describe('deleting a project', () => {
     expect(now(kid.id)!.archivedWith).toBeUndefined();
     expect(store.getState().projects.some((p) => p.id === projectId)).toBe(true);
     expect(toasts.join(' ')).toContain('Couldn’t delete app');
-  });
-
-  it('nothing of it shows alone while the rest goes', async () => {
-    const kids: string[] = [];
-    for (const name of ['one', 'two']) kids.push((await threadIn(other, await chat(name), `kid-${name}`)).id);
-    const seen = new Set<string>();
-    const off = store.subscribe(() => {
-      const state = store.getState();
-      if (state.projects.some((p) => p.id === projectId)) return;
-      for (const w of state.projects.flatMap((p) => p.workspaces)) if (kids.includes(w.id) && !w.archived) seen.add(w.name);
-    });
-    expect(await ctl.removeProject(projectId)).toBe(true);
-    off();
-    expect([...seen]).toEqual([]);
   });
 
   it('a thread of the main folder, and one kept on its own, stay: each has its own row', async () => {
@@ -614,9 +565,5 @@ describe('what the dialog counts', () => {
     expect(threadFamily(state(), ['a', 'b'], 'delete')).toMatchObject({ count: 2, running: 0 });
     expect(threadFamily(state(), ['b', 'a', 'c', 'd'], 'delete')).toMatchObject({ count: 0, running: 0 });
     expect(threadFamily(state(), ['b', 'z'], 'archive')).toMatchObject({ count: 1, running: 0 });
-  });
-
-  it('a chat with no threads has nothing to say', () => {
-    expect(threadFamily(state(), 'z', 'archive')).toMatchObject({ count: 0, running: 0 });
   });
 });

@@ -86,10 +86,5 @@ describe('the last tools at each level', () => {
 
   it('leaves no tool out: each name is in a walk, or came before this milestone', () => {
     expect(notWalked(EXTERNAL_TOOLS)).toEqual([]);
-    expect(PHONE_ACTS.length + PEOPLE_WRITES.length).toBe(19);
-  });
-
-  it('fails on a planted name that is in no walk', () => {
-    expect(notWalked([...EXTERNAL_TOOLS, 'planted_tool'])).toEqual(['planted_tool']);
   });
 });

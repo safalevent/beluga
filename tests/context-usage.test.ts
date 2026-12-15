@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
   AUTO_COMPACT_DEFAULT,
-  COMPACT_INSTRUCTIONS,
   autoCompactDue,
   breakdownFrom,
   clampThreshold,
@@ -96,12 +95,6 @@ describe('auto-compact threshold', () => {
     expect(Settings.parse({})).toMatchObject({ autoCompact: false, autoCompactAt: 85 });
     expect(Settings.parse({ autoCompactAt: 400 }).autoCompactAt).toBe(85);
     expect(prefsFrom(Settings.parse({ autoCompact: false, autoCompactAt: 72 }))).toMatchObject({ autoCompact: false, autoCompactAt: 72 });
-  });
-
-  it('asks Claude to keep decisions, open tasks and file paths', () => {
-    expect(COMPACT_INSTRUCTIONS).toMatch(/decision/);
-    expect(COMPACT_INSTRUCTIONS).toMatch(/open tasks/);
-    expect(COMPACT_INSTRUCTIONS).toMatch(/paths/);
   });
 });
 

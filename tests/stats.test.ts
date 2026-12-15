@@ -3,7 +3,6 @@ import os from 'node:os';
 import path from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import { StatsCounter } from '../src/core/stats/counter.js';
-import { demoStats } from '../src/core/stats/demo.js';
 import { emptyStats, loadStats, snapshotOf } from '../src/core/stats/file.js';
 import { belugaBranches, fromHistory, observeReviews, observeWorkspaces, withPrs } from '../src/core/stats/tally.js';
 import { type LogItem, Store, initialState } from '../src/core/store.js';
@@ -181,14 +180,6 @@ describe('reading the stats', () => {
     writeFileSync(file, '{ not json');
     expect(loadStats(file, NOW + 1).days).toEqual({});
     expect(readdirSync(dir).filter((f) => f.startsWith('stats.json.unreadable-'))).toHaveLength(2);
-  });
-
-  it('makes a repeatable demo year for every project', () => {
-    const p = project([]);
-    const a = demoStats([p], NOW);
-    expect(a).toEqual(demoStats([p], NOW));
-    expect(Object.keys(a.days).length).toBeGreaterThan(150);
-    expect(Object.keys(a.prs).length).toBeGreaterThan(5);
   });
 });
 

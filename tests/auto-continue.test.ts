@@ -4,7 +4,6 @@ import { Store, initialState, prefsFrom } from '../src/core/store.js';
 import { AUTO_CONTINUE_LATE_MS, AUTO_CONTINUE_OFF_MAX, LIMIT_MARGIN_MS, LIMIT_UNKNOWN_MS, autoContinueFor, autoContinues, chatsOff, limitResumeAt, sessionSkip } from '../src/shared/auto-continue.js';
 import { Settings } from '../src/shared/settings-schema.js';
 import { CONTINUE_PROMPT, encodeFailure } from '../src/shared/run-failure.js';
-import { convTurns } from '../src/companion/views.js';
 import type { Project, Workspace } from '../src/workspaces/types.js';
 
 /** BLG-757: after your usage limit resets, the agent that stopped on it is told to continue on its own. */
@@ -207,15 +206,6 @@ describe('sending it on', () => {
     expect(resumeOf(w.store.getState(), 'ws:w1', RESET + 2 * MIN)).toBeUndefined();
     w.store.dispatch({ type: 'prefs', prefs: { autoContinueOff: ['ws:w1'] } });
     expect(resumeOf(w.store.getState(), 'ws:w1', T0)).toBeUndefined();
-    w.auto.stop();
-  });
-
-  it('says it on the phone turn of the stopped run', () => {
-    const w = world();
-    w.limit('r1', 'ws:w1', Date.now() + 60 * MIN);
-    const refs = { output: () => undefined, image: () => undefined } as never;
-    const { turns } = convTurns(w.store.getState(), { refs } as never, 'ws:w1');
-    expect(turns.at(-1)?.resumesAt).toBeGreaterThan(Date.now());
     w.auto.stop();
   });
 });

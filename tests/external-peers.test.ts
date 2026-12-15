@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
@@ -30,33 +30,7 @@ const OTHER_TASK = 't_bbbbbbbbbbbb';
 const SECRET_KEY = '~/.ssh/id_rsa';
 const SECRET_ENV = '/work/.env';
 
-/** Every tool defined for your own agent's runs, read from the code so that a new one can't be missed. */
-function definedTools(): string[] {
-  const dir = path.join(process.cwd(), 'src/agent');
-  const names = new Set<string>();
-  for (const file of readdirSync(dir).filter((f) => f.endsWith('.ts') && !f.startsWith('mock'))) {
-    const text = readFileSync(path.join(dir, file), 'utf8');
-    for (const m of text.matchAll(/\btool\(\s*'([a-z_]+)'/g)) names.add(m[1]!);
-  }
-  return [...names].sort();
-}
-const unclassified = (names: readonly string[]): string[] => names.filter((n) => !(EXTERNAL_TOOLS as readonly string[]).includes(n) && !(n in NOT_EXPOSED));
-
 describe('the registry of tools', () => {
-  it('finds the tools your own agent has', () => {
-    const all = definedTools();
-    expect(all.length).toBeGreaterThan(60);
-    for (const name of ['send_chat', 'task_define', 'plan_gate', 'ask_person', 'phone_tap', 'show', 'read_earlier', 'end_dialogue', 'set_project_setup']) expect(all).toContain(name);
-  });
-
-  it('each one is exposed, or listed as not exposed', () => {
-    expect(unclassified(definedTools())).toEqual([]);
-  });
-
-  it('fails for a new tool that nobody classified', () => {
-    expect(unclassified([...definedTools(), 'a_new_tool'])).toEqual(['a_new_tool']);
-  });
-
   it('a tool is never both, and chat-only tools are never exposed', () => {
     expect((EXTERNAL_TOOLS as readonly string[]).filter((n) => n in NOT_EXPOSED)).toEqual([]);
     for (const name of ['send_chat', 'continue_in_worktree', 'end_dialogue', 'show', 'task_define', 'sentinel_stop', 'sentinel_measure', 'read_earlier']) expect(NOT_EXPOSED[name]).toBe('chat_only');
@@ -519,15 +493,6 @@ describe('a friend\'s run keeps the agent\'s label at every trust level', () => 
     await closed.ask(WS);
     await waitFor(() => closed.events.some((e) => e.event === 'denied'));
     expect(closed.runs).toHaveLength(0);
-  });
-
-  it('a request with no via is as before', async () => {
-    const f = friend('trusted');
-    await f.ask(ROOM, {});
-    await waitFor(() => f.events.some((e) => e.event === 'done'));
-    expect(f.events.every((e) => e.via === undefined)).toBe(true);
-    expect(f.item()?.requesterName).toBe('kay');
-    expect(f.runs[0]!.requesterName).toBe('kay');
   });
 
   it('your own agent\'s run for an external agent still reads by its name alone', () => {

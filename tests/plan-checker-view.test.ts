@@ -21,18 +21,18 @@ const BODY: BodyInput = {
   milestones: [{ id: 'm1', title: 'Fast', criteria: ['fast'], tasks: [{ id: 'a', title: 'Lexer' }] }],
 };
 
-function setup() {
+function setup(retired: string[] = []) {
   const store = new Store(initialState('room'));
   store.dispatch({ type: 'projects', projects: [project([ws('main', 'bob-api')])] });
-  const controller = { onWorktree: () => () => undefined } as unknown as WorkspaceController;
+  const controller = { onWorktree: () => () => undefined, retire: async (id: string) => (retired.push(id), true) } as unknown as WorkspaceController;
   const board = new Board({ store, dir: null, projectName: () => 'bob-api' });
   const work = new BoardWork({ store, board, controller, selfId: () => 'p-me', selfName: () => 'Kay', askClaude: () => undefined });
   const plans = new Plans({ store, dir: null });
-  const plansWork = new PlansWork({ store, plans, board: work, git: null, askClaude: () => 'ask', intend: () => undefined, delayMs: 0 });
+  const plansWork = new PlansWork({ store, plans, board: work, controller, git: null, askClaude: () => 'ask', intend: () => undefined, delayMs: 0 });
   const plan = plans.create({ projectId: 'api', home: 'ws:main', autonomy: 'step' }, work.myClaude());
   plansWork.forRun('ws:main', 'p-me')!.tools!.write(BODY);
   plansWork.approve(plan.id);
-  return { store, plans, plan };
+  return { store, plans, plan, plansWork };
 }
 
 const milestone = (store: Store, planId: string) => PlanView.parse(planPageView(store.getState(), planId)).milestones[0]!;
@@ -61,5 +61,16 @@ describe('a milestone’s checker on the phone (BLG-634)', () => {
     t.store.dispatch({ type: 'projects', projects: [project([ws('main', 'bob-api'), ws('chk1', 'check-fast')])] });
     const { checker: _c, ...older } = milestone(t.store, t.plan.id);
     expect(() => PlanView.shape.milestones.element.parse(older)).not.toThrow();
+  });
+});
+
+describe('deleting a plan (BLG-1377)', () => {
+  it('archives its checkers’ conversations, and with them the worktrees they made by hand', () => {
+    const retired: string[] = [];
+    const t = setup(retired);
+    t.plans.setChecker(t.plan.id, 'm1', 'chk1');
+    t.plansWork.remove(t.plan.id);
+    expect(retired).toEqual(['chk1']);
+    expect(t.plans.get(t.plan.id)).toBeUndefined();
   });
 });

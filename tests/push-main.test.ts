@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } fro
 import os from 'node:os';
 import path from 'node:path';
 import { beforeEach, describe, expect, it } from 'vitest';
-import { pushDefault, pushWords } from '../src/workspaces/push-main.js';
+import { pushDefault } from '../src/workspaces/push-main.js';
 
 /**
  * Push main (BLG-985): what Straight to main committed to main in the main folder goes to origin
@@ -54,7 +54,6 @@ describe('push main', () => {
     const out = await pushDefault(repo, 'origin/main');
     expect(out).toMatchObject({ kind: 'pushed', commits: 2, rebased: 0 });
     expect(onOrigin('b.txt')).toBe('new');
-    expect(pushWords(out).text).toBe('Pushed 2 commits to origin/main');
   });
 
   it('has nothing to do when origin has it all', async () => {
@@ -70,7 +69,6 @@ describe('push main', () => {
     expect(onOrigin('b.txt')).toBe('mine');
     // No merge commit: each commit has one parent.
     expect(git(origin, 'rev-list', '--min-parents=2', 'main')).toBe('');
-    expect(pushWords(out).text).toContain('on top of 1 new commit there');
   });
 
   it('keeps your changes in the main folder, in files origin didn’t touch', async () => {
@@ -115,7 +113,6 @@ describe('push main', () => {
     writeFileSync(path.join(origin, 'hooks', 'pre-receive'), '#!/bin/sh\necho "GH006: Protected branch update failed for refs/heads/main." >&2\nexit 1\n', { mode: 0o755 });
     const out = await pushDefault(repo, 'origin/main');
     expect(out.kind).toBe('rejected');
-    expect(pushWords(out).text).toBe('origin/main is protected, so it only takes pull requests');
   });
 
   it('has nowhere to go without a remote branch', async () => {

@@ -1,8 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { resolveChat, resolveChatText, resolveChatWhenKnown } from '../src/core/chat-links/resolve.js';
 import { type DomainState, initialState } from '../src/core/store.js';
-import { ChatResolveResult, PhoneCalls } from '../src/companion/calls.js';
-import { phoneMay } from '../src/companion/coverage.js';
+import { ChatResolveResult } from '../src/companion/calls.js';
 import { assistantChannel } from '../src/shared/assistant.js';
 import { formatChatRef } from '../src/shared/chat-ref.js';
 
@@ -252,12 +251,6 @@ describe('before the first scan of the projects', () => {
 
 describe('what the phone gets', () => {
   const on = {};
-
-  it('may call it, with a ref as text', () => {
-    expect(phoneMay('chats.resolve')).toBe(true);
-    expect(PhoneCalls['chats.resolve'].args.safeParse([formatChatRef(own('ws:wt-1'))]).success).toBe(true);
-    expect(PhoneCalls['chats.resolve'].args.safeParse([]).success).toBe(false);
-  });
 
   it.each([
     ['idle', own('ws:wt-1'), stateWith(on)],

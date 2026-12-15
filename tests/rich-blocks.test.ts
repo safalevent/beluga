@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { readFileTree } from '../src/shared/render/file-tree.js';
-import { jsonPreview, jsonSize, pathStep, readJson } from '../src/shared/render/json-tree.js';
+import { readJson } from '../src/shared/render/json-tree.js';
 import { isTerminal, parseAnsi, readTerminal, toneOfLine } from '../src/shared/render/terminal.js';
 import { displayMathAt, isMathFence, prepareMath, splitInlineMath } from '../src/shared/render/math.js';
 import { mermaidToSpec } from '../src/shared/render/mermaid.js';
 import { richFence } from '../src/shared/render/rich-fence.js';
-import { planCalendar, planGantt, planHeatmap, scaleColor } from '../src/shared/render/grid-model.js';
+import { planCalendar, planGantt, planHeatmap } from '../src/shared/render/grid-model.js';
 import { parseGraph } from '../src/shared/graph-spec.js';
 import { parseView } from '../src/shared/view-spec.js';
 import { stripCode } from '../src/companion/strip.js';
@@ -44,15 +44,6 @@ describe('JSON (BLG-90)', () => {
     expect(readJson('{\n  // a comment\n  "a": 1, /* more */\n  "b": "x // not a comment",\n}')!.value).toEqual({ a: 1, b: 'x // not a comment' });
     expect(readJson('{"a": ')).toBeUndefined();
     expect(readJson('42')).toBeUndefined();
-  });
-
-  it('says what a folded value holds', () => {
-    expect(jsonSize([1, 2, 3])).toBe('3 items');
-    expect(jsonSize({ a: 1 })).toBe('1 key');
-    expect(jsonPreview({ id: 1, name: 'x' })).toBe('{ id, name }');
-    expect(pathStep('name')).toBe('.name');
-    expect(pathStep('odd key')).toBe('["odd key"]');
-    expect(pathStep(3)).toBe('[3]');
   });
 });
 
@@ -93,6 +84,13 @@ describe('math (BLG-91)', () => {
     expect(splitInlineMath('it costs $5 and $10')).toEqual([{ text: 'it costs $5 and $10' }]);
     expect(splitInlineMath('$5-$10 or $x^2$')).toEqual([{ text: '$5-$10 or ' }, { tex: 'x^2' }]);
     expect(splitInlineMath('`$HOME` and $a$')).toEqual([{ text: '`$HOME` and ' }, { tex: 'a' }]);
+  });
+
+  it('keeps shell outside code as words', () => {
+    const sh = `DBP=$(cat db-port); cd web && X=1 DBP=$(cat db-port); S=$(openssl rand -hex 24); printf '%s' "$S" > f`;
+    expect(splitInlineMath(sh)).toEqual([{ text: sh }]);
+    expect(splitInlineMath('x=$a$ and ${HOME} or $f$(x)')).toEqual([{ text: 'x=$a$ and ${HOME} or $f$(x)' }]);
+    expect(splitInlineMath('so $a+b$, then ($c$)')).toEqual([{ text: 'so ' }, { tex: 'a+b' }, { text: ', then (' }, { tex: 'c' }, { text: ')' }]);
   });
 
   it('readies Markdown for remark-math', () => {
@@ -248,13 +246,5 @@ describe('gantt, heatmap and calendar views (BLG-93)', () => {
     expect(p.weeks.flat().find((d) => d.date === '2026-10-01')!.value).toBe(5);
     expect([p.total, p.days, p.max]).toEqual([6, 2, 5]);
     expect(p.months[0]!.label).toBe('Oct');
-  });
-
-  it('colors a value along a soft scale', () => {
-    const scale = ['#000000', '#000010', '#0000ff'];
-    expect(scaleColor(null, 0, 10, scale)).toBe('#000000');
-    expect(scaleColor(0, 0, 10, scale)).toBe('#000000');
-    expect(scaleColor(10, 0, 10, scale)).toBe('#0000ff');
-    expect(scaleColor(5, 5, 10, scale)).toBe('#000010');
   });
 });

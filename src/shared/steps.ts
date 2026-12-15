@@ -43,6 +43,18 @@ export interface StepSummary {
   readonly hasApp?: true;
   /** Its app opens only on your click (see appWaits below): the result has no data for it, or tells the host to close it. */
   readonly appWaits?: 'noData' | 'close';
+  /** A command that ran here before and was slow: how long it usually takes (BLG-1378, core/command-times.ts). */
+  readonly estimate?: CommandEstimate;
+}
+
+/** How long a command usually takes in this project, from its recent runs. */
+export interface CommandEstimate {
+  /** The usual time (the median of the recent runs). */
+  readonly ms: number;
+  /** How many recent runs that's from. */
+  readonly runs: number;
+  readonly lowMs: number;
+  readonly highMs: number;
 }
 
 /** One step with what's worth opening it for. */
@@ -234,6 +246,7 @@ export function summaryOf(r: StepRecord): StepSummary {
     ...(r.parent ? { parent: r.parent } : {}),
     ...(r.app ? { hasApp: true as const } : {}),
     ...appWaits(r),
+    ...(r.estimate ? { estimate: r.estimate } : {}),
   };
 }
 

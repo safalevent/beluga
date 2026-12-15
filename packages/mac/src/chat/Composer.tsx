@@ -16,6 +16,7 @@ import { steeredMessages } from '@beluga/shared/claude-notices.js';
 import { fallbackFor, runtimeHas, runtimeHere } from '@beluga/shared/runtime-fallbacks.js';
 import { defaultAgentOf } from '@beluga/protocol.js';
 import { Icon } from '../components/Icon.js';
+import { AskedStrip, useAskedPage } from '../machines/AskedBy.js';
 import { Kbd, Tip, cx } from '../components/ui.js';
 import { useActions } from '../lib/actions.js';
 import { recipientLabel, recipientPrefix, toast, useApi, useApp, useBeluga, useUi, useMachine, useScopedKey } from '../lib/beluga.js';
@@ -26,7 +27,7 @@ import { getPrefs, usePrefs } from '../lib/prefs.js';
 import { sendsToTerminal } from '../lib/convo-mode.js';
 import { chordLabel } from '../lib/shortcuts-model.js';
 import { cmdReturn, returnName, thisComputer, upFirst, yourComputer } from '../lib/os-words.js';
-import { type DraftPick, ModelPicker, myRuntime } from './ModelPicker.js';
+import { type DraftPick, ModelPicker } from './ModelPicker.js';
 import { effortIn } from '@beluga/shared/agent-picker.js';
 import { AutopilotChip, useAutopilot } from './AutopilotChip.js';
 import { BuildWithChip, useBuildWith } from './BuildWith.js';
@@ -188,7 +189,13 @@ function sameComposer<T extends { readonly compose: object }>(a: T, b: T): boole
   return sameFields(ra, rb) && sameDeep(ca, cb);
 }
 
+/** Work another device asked for is watch-only here: its strip takes the box's place (machines/AskedBy.tsx, BLG-1342). */
 export function Composer({ autoFocus = true }: { autoFocus?: boolean }) {
+  const asked = useAskedPage();
+  return asked ? <div className={s.wrap}><AskedStrip id={asked.id} by={asked.by} /></div> : <ComposerBox autoFocus={autoFocus} />;
+}
+
+function ComposerBox({ autoFocus = true }: { autoFocus?: boolean }) {
   const { ui, client } = useBeluga();
   const api = useApi();
   const actions = useActions();
@@ -547,7 +554,7 @@ export function Composer({ autoFocus = true }: { autoFocus?: boolean }) {
     const opts = { ...(base ? { base } : {}), ...(name ? { name } : {}), ...(worktree.agent ? { agent: worktree.agent } : {}), ...own, ...mode, ...land, ...(worktree.copy ? { copy: worktree.copy } : {}) };
     // Runs on one of your computers (BLG-788): made there, in the same project, and opened at once.
     // Held (the computer Runs on names can't take it now): nothing starts, the words stay in the box.
-    const sent = sendToComputer(startDeps, projectId, worktree.agent?.runtime ?? myRuntime(client.store.getState().prefs), { kind: 'worktree', text, opts });
+    const sent = sendToComputer(startDeps, projectId, worktree.agent?.runtime, { kind: 'worktree', text, opts });
     if (sent === 'held') return keepWords(text);
     // Its words left the box when it was sent; its branch and name go with them.
     worktreeChoices.delete(scopedKey(machine, projectId));
@@ -614,7 +621,7 @@ export function Composer({ autoFocus = true }: { autoFocus?: boolean }) {
       const own = chatPicks.get(boxKey) ?? {};
       const picked: NewPick = { ...(own.agent ? { agent: own.agent } : {}), ...(own.model ? { model: own.model } : {}), ...(own.effort ? { effort: own.effort } : {}) };
       const plan = client.store.getState().planMode.draft === true;
-      const sent = sendToComputer(startDeps, v.projectId, own.agent?.runtime ?? myRuntime(client.store.getState().prefs), { kind: 'chat', text, pick: { ...picked, ...(plan ? { plan } : {}) } }, v.dir || undefined);
+      const sent = sendToComputer(startDeps, v.projectId, own.agent?.runtime, { kind: 'chat', text, pick: { ...picked, ...(plan ? { plan } : {}) } }, v.dir || undefined);
       if (sent === 'held') return keepWords(text);
       chatPicks.delete(boxKey);
       if (sent === 'sent') return;
@@ -808,6 +815,12 @@ export function Composer({ autoFocus = true }: { autoFocus?: boolean }) {
     const modKey = e.metaKey || e.ctrlKey;
     if (sug.onKeyDown(e)) return;
     if (att.onRefKey(e)) return;
+    // A message that starts with a time: Tab makes it a schedule, esc hides the offer (BLG-1376).
+    if (e.key === 'Tab' && !e.shiftKey && !modKey && !aside && !pending && sched.take()) {
+      e.preventDefault();
+      return;
+    }
+    if (e.key === 'Escape' && !aside && !pending && sched.decline()) return;
     // Backspace in an empty side question: back to an ordinary message.
     if (aside && e.key === 'Backspace' && !buffer) {
       e.preventDefault();
@@ -932,6 +945,8 @@ export function Composer({ autoFocus = true }: { autoFocus?: boolean }) {
               </span>
             )}
           </div>
+        ) : !pending && !aside ? (
+          sched.offer
         ) : null}
         {draftProject ? <WorktreeDraft projectId={draftProject} choice={worktree} onChange={setWorktree} /> : null}
         {to ? (

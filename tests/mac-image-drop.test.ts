@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { imageReadOf } from '../packages/mac/src/chat/steps/image-read.js';
-import { dropHits, dropScale, droppedFiles, leftOutWords, sameBox } from '../packages/mac/src/chat/drop-model.js';
+import { dropHits, dropScale, droppedFiles } from '../packages/mac/src/chat/drop-model.js';
 import { boxTakesFiles, carriesFiles, dropPosition } from '../packages/mac/src/lib/file-drop.js';
 
 /** A step reading a picture shows its name as a badge (BLG-19). */
@@ -52,13 +52,6 @@ describe('Finder drops', () => {
     expect(dropHits(composer, 1050, 600, dropScale('windows', 1.5))).toBe(true);
   });
 
-  it('knows the same place', () => {
-    expect(sameBox(box, { ...box })).toBe(true);
-    expect(sameBox(box, { ...box, right: 501 })).toBe(false);
-    expect(sameBox(undefined, undefined)).toBe(true);
-    expect(sameBox(box, undefined)).toBe(false);
-  });
-
   const dropped = [
     { path: '/a.png', kind: 'file' },
     { path: '/dir', kind: 'folder' },
@@ -71,16 +64,12 @@ describe('Finder drops', () => {
     expect(got.files.map((f) => f.path)).toEqual(['/a.png', '/dir', '/b.txt']);
     expect(got.folders).toEqual([]);
     expect(got.missing).toBe(1);
-    expect(leftOutWords(got, 'this Mac')).toBe('1 item was gone');
   });
 
-  it('leaves folders out for a chat on another computer, and says so', () => {
+  it('leaves folders out for a chat on another computer', () => {
     const got = droppedFiles(dropped, { folders: false });
     expect(got.files.map((f) => f.path)).toEqual(['/a.png', '/b.txt']);
     expect(got.folders.map((f) => f.path)).toEqual(['/dir']);
-    expect(leftOutWords(got, 'this Mac')).toBe('A folder stays on this Mac (drop the files in it instead), and 1 item was gone');
-    expect(leftOutWords({ folders: [{}, {}], missing: 0 }, 'this Mac')).toBe('2 folders stay on this Mac (drop the files in them instead)');
-    expect(leftOutWords({ folders: [], missing: 0 }, 'this Mac')).toBeUndefined();
   });
 });
 

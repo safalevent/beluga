@@ -8,6 +8,7 @@ import { cx } from '../components/ui.js';
 import { useApi, useApp, useBeluga } from '../lib/beluga.js';
 import { copyText } from '../lib/copy.js';
 import { openExternal } from '../lib/system.js';
+import { oneAtATime } from '../lib/one-at-a-time.js';
 import { everyWhileShown } from '../lib/window-active.js';
 import { AGENT_RECHECK_MS, type AgentRow, INSTALLS, agentRows, awaitingAgent, fixLabel, pickDefault } from './agent-setup.js';
 import { EASE_OUT, Rise, SPRING, Words } from './fx.js';
@@ -55,7 +56,8 @@ export function useAgents(): { rows: AgentRow[]; checking: boolean; checked: boo
   const rows = agentRows(runtimes, checked);
   const awaiting = awaitingAgent(rows);
   // While it can be seen, behind Terminal too (where you're installing or signing in).
-  useEffect(() => (awaiting ? everyWhileShown(() => void look(true), AGENT_RECHECK_MS) : undefined), [awaiting, look]);
+  // One check at a time (BLG-1322): a slow check isn't asked again behind itself.
+  useEffect(() => (awaiting ? everyWhileShown(oneAtATime(() => look(true)), AGENT_RECHECK_MS) : undefined), [awaiting, look]);
   const act = (row: AgentRow): void => {
     if (row.fix === 'sign_in') void api.workbench.agentSignIn(row.id);
     else if (row.fix === 'install' && INSTALLS[row.id]) void openExternal(INSTALLS[row.id]!.page);

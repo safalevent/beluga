@@ -21,11 +21,6 @@ describe('a step with an MCP App on the phone', () => {
     expect(turn.trail?.map((x) => x.text)).toEqual(['Get time app, on your Mac', 'Used plain']);
     expect(asked).toHaveLength(1);
   });
-
-  it('reads as today without the step book', () => {
-    const turn = convTurns(storeWith().getState(), { macName: 'Mac', refs: { output: () => undefined } } as never, 'ws:a').turns.find((t) => t.who === 'claude')!;
-    expect(turn.trail?.map((x) => x.text)).toEqual(['Used get time', 'Used plain']);
-  });
 });
 
 describe('a message an MCP App sent, on the phone', () => {

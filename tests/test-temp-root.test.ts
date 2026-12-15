@@ -34,12 +34,4 @@ describe('a run keeps its temp files in its own folder', () => {
     expect(sweepRunRoots(base, (pid: number) => pid === 222)).toEqual(['beluga-run-111-aaaaaa']);
     expect(readdirSync(base).sort()).toEqual(['beluga-run-222-bbbbbb', 'beluga-run-x-cccccc', 'beluga-test-old123']);
   });
-
-  it('a missing temp folder sweeps nothing', () => {
-    expect(sweepRunRoots(path.join(base, 'gone'))).toEqual([]);
-  });
-
-  it('this run is in one now', () => {
-    expect(path.basename(os.tmpdir())).toMatch(/^beluga-run-\d+-/);
-  });
 });

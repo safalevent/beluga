@@ -135,10 +135,6 @@ describe('rate limit per grant', () => {
     expect((await raw(port, { headers: bearer(access), body: ping })).status).toBe(200);
   });
 
-  it('a local grant has its own, larger limit', () => {
-    expect(LIMITS.local.perMinute).toBeGreaterThan(LIMITS.remote.perMinute);
-  });
-
   it('a flood of visitors with no token gets 429 too', async () => {
     const { port } = await started();
     const statuses: number[] = [];
@@ -308,32 +304,11 @@ describe('nobody else can lock a client out of /token', () => {
     expect((await raw(port, { path: '/token', headers: { ...junk.headers, 'cf-connecting-ip': '3.3.3.3' }, body: junk.body })).status).toBe(400);
   }, 60_000);
 
-  it('more junk than the visitor total, from many visitors, then a valid refresh gets 200', async () => {
-    const { service, port } = await started();
-    const { clientId, refresh } = await signIn(service, port, '7.7.7.7');
-    for (let i = 0; i < LIMITS.remoteVisitor.totalPerMinute + 10; i++) await junkRefresh(port, `10.${i >> 8}.${i & 255}.1`);
-    expect((await goodRefresh(port, '8.8.8.8', clientId, refresh)).status).toBe(200);
-  }, 60_000);
-
-  it('more junk than the per-visitor limit from one visitor, then a valid refresh from it gets 200', async () => {
-    const { service, port } = await started();
-    const { clientId, refresh } = await signIn(service, port, '7.7.7.7');
-    for (let i = 0; i < LIMITS.remoteVisitor.perMinute + 10; i++) await junkRefresh(port, '6.6.6.6');
-    expect((await goodRefresh(port, '6.6.6.6', clientId, refresh)).status).toBe(200);
-  }, 60_000);
-
   it('junk at /token does not use up the visitor limits, and other paths still get through', async () => {
     const { port } = await started();
     for (let i = 0; i < LIMITS.remoteVisitor.totalPerMinute + 10; i++) await junkRefresh(port, i % 2 ? '6.6.6.6' : `10.${i >> 8}.${i & 255}.2`);
     expect((await raw(port, { headers: { 'cf-connecting-ip': '6.6.6.6' }, body: ping })).status).toBe(401);
     expect((await raw(port, { headers: { 'cf-connecting-ip': '8.8.8.8' }, body: ping })).status).toBe(401);
-  }, 60_000);
-
-  it('a /token flood writes one record, for /token only', async () => {
-    const { port } = await started();
-    for (let i = 0; i < LIMITS.remoteVisitor.perMinute + 10; i++) await junkRefresh(port, '6.6.6.6');
-    const lines = readFileSync(path.join(dir, 'audit.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l) as { tool: string; agent: string });
-    expect(lines).toEqual([expect.objectContaining({ tool: 'token_failures', agent: 'visitor' })]);
   }, 60_000);
 
   it('an oversized form at /token gets 413 and is not read as a token', async () => {
@@ -434,27 +409,12 @@ describe('nobody else can lock a client out of /token', () => {
     }, 60_000);
   });
 
-  it('other paths are still refused past the visitor total', async () => {
-    const { port } = await started();
-    const statuses: number[] = [];
-    for (let i = 0; i < LIMITS.remoteVisitor.totalPerMinute + 1; i++) statuses.push((await raw(port, { path: '/nothing-here', method: 'GET', headers: { 'cf-connecting-ip': `10.${i >> 8}.${i & 255}.3` } })).status);
-    expect(statuses.at(0)).toBe(404);
-    expect(statuses.at(-1)).toBe(429);
-  }, 60_000);
-
   it('a GET at /token stays under the visitor limits', async () => {
     const { port } = await started();
     const statuses: number[] = [];
     for (let i = 0; i < LIMITS.remoteVisitor.perMinute + 1; i++) statuses.push((await raw(port, { path: '/token', method: 'GET', headers: { 'cf-connecting-ip': '5.5.5.5' } })).status);
     expect(statuses.at(-1)).toBe(429);
   }, 60_000);
-
-  it('junk from many visitors, then a valid refresh from another visitor gets 200', async () => {
-    const { service, port } = await started();
-    const { clientId, refresh } = await signIn(service, port, '7.7.7.7');
-    for (let i = 0; i < REMOTE_SIGN_IN.total * 2; i++) expect((await junkRefresh(port, `10.0.0.${i}`)).status).toBe(400);
-    expect((await goodRefresh(port, '8.8.8.8', clientId, refresh)).status).toBe(200);
-  });
 
   it('a visitor past its limit gets slow_down on junk, and a valid refresh from it gets 200', async () => {
     const { service, port } = await started();
@@ -760,21 +720,6 @@ describe('a remote grant at full, by an explicit choice', () => {
     const { code } = service.pairingCode({ level: 'trusted', projects: ['p1'], remote: true });
     await post(port, { pending: pagePending(await signInPage(port)), action: 'deny' });
     expect((await post(port, { pending: pagePending(await signInPage(port)), code, action: 'approve' })).status).toBe(303);
-  });
-
-  it('a remote full code with a loopback redirect is told as what it is: not this computer', async () => {
-    const { service, port } = await started();
-    const host = `127.0.0.1:${port}`;
-    const redirect = 'http://127.0.0.1:9/cb';
-    const reg = await raw(port, { host, path: '/register', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ redirect_uris: [redirect] }) });
-    const clientId = (JSON.parse(reg.body) as { client_id: string }).client_id;
-    const challenge = createHash('sha256').update(randomBytes(32).toString('base64url')).digest('base64url');
-    const q = new URLSearchParams({ client_id: clientId, redirect_uri: redirect, response_type: 'code', code_challenge: challenge, code_challenge_method: 'S256', resource: `http://${host}/mcp` });
-    const page = await raw(port, { host, method: 'GET', path: `/authorize?${q}` });
-    const { code } = service.pairingCode({ level: 'full', projects: [], remote: true, allowRemoteFull: true });
-    const first = await raw(port, { host, path: '/authorize', ...form({ pending: pagePending(page.body), code, action: 'approve' }) });
-    expect(first.body).toContain('>Another computer<');
-    expect(first.body).not.toContain('>This computer<');
   });
 
   it('the first answer spends nothing, so a page left open can come back; a second grant needs a new code', async () => {

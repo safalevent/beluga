@@ -50,8 +50,8 @@ export function ChatPlanPanel({ channel }: { channel: string }) {
   return <PlanStage key={plan.id} planId={plan.id} readOnly={other} back={false} decide={focusChat} tab={{ menu, open: () => (rememberPlanPlace(plan.id, 'plan'), open(plan.id)), ...(reads ? { reading: reads } : {}) }} />;
 }
 
-/** Close the current plan, after a confirm: kept, read-only, among the earlier plans. */
-function useCloseItem(plan: Plan | undefined): ActionItem | undefined {
+/** Close the current plan, after a confirm: kept, read-only, among the earlier plans. `fromRow`: its sidebar row's menu (its chat may be gone). */
+export function useCloseItem(plan: Plan | undefined, fromRow = false): ActionItem | undefined {
   const { api, act } = usePlanActions();
   if (!plan) return undefined;
   return {
@@ -60,7 +60,9 @@ function useCloseItem(plan: Plan | undefined): ActionItem | undefined {
       openSheet({
         kind: 'confirm',
         title: `Close the plan “${titleOf(plan)}”?`,
-        message: 'It stays in this chat as a record you can read but not change. Running tasks finish their turn; no new task starts. Then this chat can open a new plan.',
+        message: fromRow
+          ? 'It leaves the sidebar and stays as a record you can read but not change.'
+          : 'It stays in this chat as a record you can read but not change. Running tasks finish their turn; no new task starts. Then this chat can open a new plan.',
         confirm: 'Close Plan',
         run: () => void act(() => api.close(plan.id), 'Plan closed'),
       }),

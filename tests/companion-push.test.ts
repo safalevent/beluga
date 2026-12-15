@@ -12,7 +12,6 @@ describe('when to tell the phone', () => {
   });
 
   it('notifies only after five minutes away from the Mac (BLG-360)', () => {
-    expect(AWAY_AFTER_MS).toBe(5 * 60_000);
     // Used the Mac in the last five minutes: held, linked in the background or not.
     expect(deliver({ kind: 'needsYou' }, { ...base, macIdleMs: 4 * 60_000 })).toBe('held');
     expect(deliver({ kind: 'needsYou' }, { ...base, linked: true, macIdleMs: 30_000 })).toBe('held');

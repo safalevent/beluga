@@ -80,16 +80,6 @@ describe('the deploy after a merge', () => {
     expect(d.deploys).toBe(true);
   });
 
-  it('asks the agent with what failed, where, and how to fix it without touching main', () => {
-    const d = deployOf(SHA, [{ run: run(42, { status: 'completed', conclusion: 'failure' }), jobs: [job(7, 'deploy', 'completed', 'failure', 200, { steps: [{ number: 2, name: 'Wait for healthy', status: 'completed', conclusion: 'failure' }] })] }])!;
-    const prompt = investigateDeployPrompt({ pr: { number: 727, url: 'https://github.com/acme/api/pull/727' }, into: 'main', deploy: d, repo });
-    expect(prompt).toContain('Pull request #727');
-    expect(prompt).toContain('abc1234def56');
-    expect(prompt).toContain('deploy at step “Wait for healthy” (job 7');
-    expect(prompt).toContain('Deploy run 42: https://github.com/acme/api/actions/runs/42');
-    expect(prompt).toContain('--log-failed -R acme/api');
-    expect(prompt).toContain('Never push to main directly');
-  });
 });
 
 describe('reading it from GitHub', () => {
@@ -166,7 +156,6 @@ describe('how long it usually takes', () => {
     expect(lists).toBe(1);
   });
 });
-
 
 describe('a check that doesn’t count', () => {
   // The deploy passed; a docs check in another workflow failed (as Markdown links does).

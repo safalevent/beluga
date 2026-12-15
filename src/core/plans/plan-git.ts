@@ -1,4 +1,4 @@
-import { type CombineResult, type MergeResult, gitTalk, isAncestor, tryGit } from '../../workspaces/git.js';
+import { type CombineResult, type MergeResult, gitTalk, isAncestor, isCommit, tryGit } from '../../workspaces/git.js';
 import { linkFromPush, mergeRequestPage } from '../../workspaces/forge-link.js';
 import { cnbRepoOf } from '../../workspaces/cnb.js';
 import { azureRepoOf } from '../../workspaces/azure.js';
@@ -26,6 +26,11 @@ export interface PlanGit {
   mainRef(projectId: string): Promise<string>;
   /** Whether a branch is in main already. */
   inMain(projectId: string, branch: string): Promise<boolean>;
+  /**
+   * Where a plan's branch is now, without fetching (offline-safe): `main` when every copy of it (here,
+   * origin's) is in main, `gone` when there's none here or on origin, undefined while it's still to merge.
+   */
+  landed?(projectId: string, branch: string): Promise<'main' | 'gone' | undefined>;
   /** A merged task's worktree goes: archived (its conversation kept), its branch deleted only if it's in `into` (git branch -d). */
   retire(projectId: string, workspaceId: string | undefined, branch: string | undefined, into: string): Promise<void>;
   /** The branch's pull request (undefined: none). Throws when GitHub couldn't tell. */
@@ -123,6 +128,17 @@ function gitPlanGit(controller: WorkspaceController): PlanGit {
     mergeInto: (projectId, into, branches) => m.mergeIntoPlan(projectId, into, branches),
     mainRef: (projectId) => m.latestBase(projectId),
     inMain: (projectId, branch) => m.inDefaultBranch(projectId, branch),
+    landed: async (projectId, branch) => {
+      const at = root(projectId);
+      const main = await m.baseOf(at);
+      // Main can't be read (no commits yet, git missing): say nothing rather than call a branch gone.
+      if (!(await isCommit(at, main))) return undefined;
+      const refs: string[] = [];
+      for (const ref of [`refs/heads/${branch}`, `refs/remotes/origin/${branch}`]) if (await isCommit(at, ref)) refs.push(ref);
+      if (!refs.length) return 'gone';
+      for (const ref of refs) if (!(await isAncestor(at, ref, main))) return undefined;
+      return 'main';
+    },
     retire: async (projectId, workspaceId, branch, into) => {
       const ws = workspaceId ? m.find(workspaceId) : undefined;
       if (ws) await controller.retire(ws.id);

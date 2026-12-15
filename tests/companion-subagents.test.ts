@@ -1,8 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { PhoneCalls } from '../src/companion/calls.js';
-import { PHONE } from '../src/companion/coverage.js';
 import { RefTable } from '../src/companion/files.js';
-import { COMPANION_PROTO, ConvView, SINCE, SubAgentDetailView } from '../src/companion/protocol.js';
+import { ConvView, SubAgentDetailView } from '../src/companion/protocol.js';
 import { reportOf, subAgentDetail } from '../src/companion/sub-agent.js';
 import { type ViewContext, viewOf } from '../src/companion/views.js';
 import type { CcAgent, CcSteps } from '../src/core/claude-code/model.js';
@@ -78,11 +76,7 @@ describe('sub-agents in the conversation view', () => {
 describe('companion.subAgent', () => {
   const st = state(AGENTS, EVENTS);
 
-  it('is the phone’s, typed, and new in 1.10', () => {
-    expect(PHONE['companion.subAgent']).toBe('phone');
-    expect(PhoneCalls['companion.subAgent'].result).toBe(SubAgentDetailView);
-    expect(SINCE.subAgent).toBe(10);
-    expect(COMPANION_PROTO.minor).toBeGreaterThanOrEqual(SINCE.subAgent);
+  it('takes only a conversation topic and a turn', () => {
     const args = COMPANION_API['companion.subAgent'].args;
     expect(args.safeParse(['conv:ws:w1', 'i-r1', 'call1']).success).toBe(true);
     expect(args.safeParse(['chat:dm:x', 'i-r1', 'call1']).success).toBe(false);

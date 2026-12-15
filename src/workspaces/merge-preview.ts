@@ -84,7 +84,7 @@ export async function mergePreview(opts: { folder: string; from: string; into?: 
     git(folder, ['--no-optional-locks', 'status', '--porcelain', '--untracked-files=no']).catch(() => ''),
     git(folder, ['log', `-n${MAX_COMMITS}`, `--format=%H${SEP}%s${SEP}%an${SEP}%ct`, range]).catch(() => ''),
     count(folder, range),
-    git(folder, ['diff', '--shortstat', `${into}...${from}`]).catch(() => ''),
+    git(folder, ['--no-optional-locks', 'diff', '--shortstat', `${into}...${from}`]).catch(() => ''),
     count(folder, `${from}..${into}`),
     mergeTree(folder, into, from),
   ]);

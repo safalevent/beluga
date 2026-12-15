@@ -63,7 +63,6 @@ describe('a request that never ends', () => {
     clock += 25 * 3600_000;
     (tao.gw as unknown as { tick(): void }).tick();
     expect(task(tao, t.id)?.state).toBe('failed');
-    expect(task(tao, t.id)?.result?.summary).toBe('No word from uma in a day');
     expect(running(tao)).not.toContain(`conv:task:${t.id}`);
     uma.claude.open();
   }, 90_000);

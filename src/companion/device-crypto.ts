@@ -174,10 +174,24 @@ export function canonical(value: unknown, depth = 0): string {
 export const CERT_LABEL = 'beluga-device-v1';
 
 /** What the identity signs for a device: `beluga-device-v1:` + the canonical JSON of the certificate without its signature (keys.ts signText's format). */
-export const certText = (cert: Omit<DeviceCert, 'sig'> & { sig?: string }): string => {
-  const { sig: _sig, ...rest } = cert;
-  return `${CERT_LABEL}:${canonical(rest)}`;
-};
+export const certText = (cert: Omit<DeviceCert, 'sig'> & { sig?: string }): string => `${CERT_LABEL}:${canonical(baseCert(cert))}`;
+
+/** A certificate without its signatures and its peer flag: what its base signature covers (and what an older install reads). */
+function baseCert<T extends Partial<DeviceCert>>(cert: T): Omit<T, 'sig' | 'peer' | 'peerSig'> {
+  const { sig: _sig, peer: _peer, peerSig: _peerSig, ...rest } = cert;
+  return rest;
+}
+
+export const PEER_LABEL = 'beluga-peer-v1';
+/** What the identity signs to make a certificate a peer's (BLG-1334): bound to that very certificate by its signature. */
+export const peerText = (cert: Pick<DeviceCert, 'sig'>): string => `${PEER_LABEL}:${cert.sig}`;
+
+/** What a device is to admission and listing: its role, or `peer` for an app your other devices may drive. */
+export type DeviceKind = DeviceRole | 'peer';
+/** A certificate's kind (verifyCert has checked the peer flag of every certificate a set holds). */
+export const kindOf = (cert: Pick<DeviceCert, 'role' | 'peer'>): DeviceKind => (cert.peer === true && roleOf(cert) === 'app' ? 'peer' : roleOf(cert));
+/** Whether a device does work for your other devices: a computer or a peer. */
+export const isDriven = (cert: Pick<DeviceCert, 'role' | 'peer'>): boolean => kindOf(cert) === 'computer' || kindOf(cert) === 'peer';
 
 /** An identity's raw Ed25519 public key from its base64 SPKI DER (the last 32 bytes). */
 export function rawIdentityKey(spkiBase64: string): Bytes | undefined {
@@ -217,7 +231,10 @@ export function verifyCert(cert: DeviceCert): boolean {
   try {
     const pk = rawIdentityKey(cert.ownerKey);
     if (!pk || peerIdOf(cert.ownerKey) !== cert.owner || !roleFits(cert)) return false;
-    return verifySig(pk, certText(cert), cert.sig);
+    if (!verifySig(pk, certText(cert), cert.sig)) return false;
+    // A peer flag is all or nothing: on an app, with your identity's signature over this certificate.
+    if (cert.peer === undefined && cert.peerSig === undefined) return true;
+    return cert.peer === true && roleOf(cert) === 'app' && typeof cert.peerSig === 'string' && verifySig(pk, peerText(cert), cert.peerSig);
   } catch {
     return false;
   }
@@ -229,10 +246,14 @@ export const ROSTER_LABEL = 'beluga-devset-v1';
 export const FORGET_LABEL = 'beluga-forget-v1';
 
 /** What the identity signs for the device set: its label + the canonical JSON without its signature. */
-export const rosterText = (roster: Omit<DeviceRoster, 'sig'> & { sig?: string }): string => {
+export const rosterText = (roster: Omit<DeviceRoster, 'sig'> & { sig?: string }): string => `${ROSTER_LABEL}:${rosterBody(roster)}`;
+
+/** The canonical JSON the set's signature covers. A peer's flag stays out (its own `peerSig` covers it), so an older install, which drops it, checks the same bytes. */
+export function rosterBody(roster: Omit<DeviceRoster, 'sig'> & { sig?: string }): string {
   const { sig: _sig, ...rest } = roster;
-  return `${ROSTER_LABEL}:${canonical(rest)}`;
-};
+  const devices = rest.devices.map(({ peer: _peer, peerSig: _peerSig, ...c }) => c);
+  return canonical({ ...rest, devices });
+}
 
 export const forgetText = (f: Omit<Forget, 'sig'> & { sig?: string }): string => {
   const { sig: _sig, ...rest } = f;

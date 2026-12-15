@@ -104,8 +104,8 @@ export async function pushDefault(repo: string, base: string): Promise<PushMainO
  * nothing moves. A conflict between main's commits and origin's undoes the rebase.
  */
 async function rebaseOnto(repo: string, upstream: string): Promise<{ readonly kind: 'dirty' | 'conflict'; readonly files: readonly string[] } | undefined> {
-  const theirs = new Set((await git(repo, ['diff', '--name-only', '-z', `HEAD...${upstream}`])).split('\0').filter(Boolean));
-  const mine = changedFiles(await git(repo, ['status', '--porcelain', '-z', '--untracked-files=all']));
+  const theirs = new Set((await git(repo, ['--no-optional-locks', 'diff', '--name-only', '-z', `HEAD...${upstream}`])).split('\0').filter(Boolean));
+  const mine = changedFiles(await git(repo, ['--no-optional-locks', 'status', '--porcelain', '-z', '--untracked-files=all']));
   const overlap = [...new Set(mine.filter((f) => theirs.has(f)))];
   if (overlap.length) return { kind: 'dirty', files: overlap };
   try {

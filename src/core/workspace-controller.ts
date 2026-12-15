@@ -4,6 +4,8 @@ import { CHAT_TITLE_MAX, chatTitleFrom, imageLinksAsWords, withoutImageLinks } f
 import { namingFor } from '../shared/naming.js';
 import { hasWords } from '../shared/words.js';
 import type { CopyKind } from '../shared/worktree-copy.js';
+import type { AskedBy } from '../shared/asked-by.js';
+import { currentAsker } from './client-context.js';
 import { existsSync } from 'node:fs';
 import type { ArchiveManifest, ArchivePhase, ArchivePreview } from '../workspaces/archive.js';
 import { type LeavePreview, NOTHING_OPEN } from '../workspaces/leftovers.js';
@@ -459,6 +461,12 @@ export class WorkspaceController {
     this.publish();
   }
 
+  /** A conversation's agent ran `git worktree add` (BLG-1377): those worktrees are its own, so they leave the sidebar and go with it. */
+  noteMadeWorktrees(channel: string, dirs: readonly string[]): void {
+    if (!channel.startsWith(WS_PREFIX) || !dirs.length) return;
+    if (this.deps.manager.noteMadeWorktrees(channel.slice(WS_PREFIX.length), dirs)) this.publish();
+  }
+
   get manager(): WorkspaceManager {
     return this.deps.manager;
   }
@@ -595,7 +603,7 @@ export class WorkspaceController {
         for (const w of worktrees) {
           try {
             const changes = await this.deps.manager.envChangesAsync(w.id, await filesOf(w));
-            const added = this.deps.manager.applyNewEnvKeys(w.id, changes).flatMap((f) => f.keys);
+            const added = (await this.deps.manager.applyNewEnvKeys(w.id, changes)).flatMap((f) => f.keys);
             if (added.length) this.deps.toast(`${w.name} added ${added.join(', ')}: put in the main folder’s .env too, so the next worktree has ${added.length === 1 ? 'it' : 'them'}`, 'success');
           } catch {
             // gone meanwhile
@@ -643,12 +651,12 @@ export class WorkspaceController {
    * Save a worktree's env changes in Beluga (the project's own variables), so every worktree and
    * run gets them; the main folder's file is left as it is, and this worktree isn't asked again.
    */
-  saveEnvInBeluga(id: string): void {
+  async saveEnvInBeluga(id: string): Promise<void> {
     const ws = this.deps.manager.find(id);
     if (!ws || !this.deps.env) return;
     try {
-      const n = this.deps.env.merge(ws.projectId, this.deps.manager.envValues(id));
-      this.deps.manager.keepEnvHere(id);
+      const n = this.deps.env.merge(ws.projectId, await this.deps.manager.envValues(id));
+      await this.deps.manager.keepEnvHere(id);
       this.deps.toast(n ? `Saved ${n} variable${n === 1 ? '' : 's'} in Beluga: every worktree of this project gets ${n === 1 ? 'it' : 'them'}` : 'Nothing to save: those files aren’t KEY=value', n ? 'success' : 'info');
     } catch (err) {
       this.deps.toast(`Couldn't save them: ${errorText(err)}`, 'error');
@@ -657,13 +665,32 @@ export class WorkspaceController {
   }
 
   /** Keep a worktree's env changes there only (not asked again until they change). */
-  keepEnvHere(id: string): void {
+  async keepEnvHere(id: string): Promise<void> {
     try {
-      this.deps.manager.keepEnvHere(id);
+      await this.deps.manager.keepEnvHere(id);
     } catch (err) {
       this.deps.toast(`Couldn't keep them: ${errorText(err)}`, 'error');
     }
     void this.checkEnv(this.deps.manager.find(id)?.projectId);
+  }
+
+  /**
+   * Who asked for work made now (BLG-1340): the device whose link this request came over (set by
+   * the door from its certificate, never by the caller), else a thread's parent's asker, so a
+   * thread of another device's work is that device's too.
+   */
+  private askedFor(thread?: ThreadRecord): AskedBy | undefined {
+    const asker = currentAsker();
+    if (asker) return asker;
+    if (!thread?.parent.startsWith(WS_PREFIX)) return undefined;
+    return this.deps.manager.find(thread.parent.slice(WS_PREFIX.length))?.askedBy;
+  }
+
+  /** Take Over Here (BLG-1340): work another device asked for becomes this computer's own. */
+  takeOver(id: string): void {
+    if (!this.deps.manager.find(id)?.askedBy) return;
+    this.deps.manager.clearAskedBy(id);
+    this.publish();
   }
 
   /** A chat's thread record (core/threads): saved at once, and on every screen at once. */
@@ -1134,7 +1161,7 @@ export class WorkspaceController {
       this.publish();
       if (!opts.quiet) this.deps.intend({ type: 'navigate', view: { kind: 'workspace', id, tab: 'chat' } });
     }
-    const ws = await this.act("Couldn't create the worktree", () => this.deps.manager.createWorktree(projectId, name, opts.base, { id, ...(opts.agent ? { agent: opts.agent } : {}), ...(opts.thread ? { thread: opts.thread } : {}), ...(opts.land ? { landOnBase: true } : {}), ...(opts.pending !== undefined ? { pendingMode: opts.pending } : {}), ...(opts.copy ? { copy: opts.copy } : {}) }), undefined, { later: true, ...(opts.failed ? { failed: opts.failed } : {}) });
+    const ws = await this.act("Couldn't create the worktree", () => this.deps.manager.createWorktree(projectId, name, opts.base, { id, ...(opts.agent ? { agent: opts.agent } : {}), ...(opts.thread ? { thread: opts.thread } : {}), ...(opts.land ? { landOnBase: true } : {}), ...(opts.pending !== undefined ? { pendingMode: opts.pending } : {}), ...(opts.copy ? { copy: opts.copy } : {}), ...withAsker(this.askedFor(opts.thread)) }), undefined, { later: true, ...(opts.failed ? { failed: opts.failed } : {}) });
     const shown = this.ahead.making.delete(id);
     this.publish();
     if (ws) {
@@ -1242,7 +1269,7 @@ export class WorkspaceController {
    * title takes its place when it comes (Generate chat titles). Left out, `title` was given for itself and stays.
    */
   async newChat(projectId: string, title: string, inDir?: string, opts: { readonly quiet?: boolean; readonly dir?: string; readonly thread?: ThreadRecord; readonly titleFrom?: string } = {}): Promise<Workspace | undefined> {
-    const ws = await this.act("Couldn't start the chat", () => this.deps.manager.createChat(projectId, title, inDir, { ...(opts.dir ? { dir: opts.dir } : {}), ...(opts.thread ? { thread: opts.thread } : {}) }), undefined, { later: true });
+    const ws = await this.act("Couldn't start the chat", () => this.deps.manager.createChat(projectId, title, inDir, { ...(opts.dir ? { dir: opts.dir } : {}), ...(opts.thread ? { thread: opts.thread } : {}), ...withAsker(this.askedFor(opts.thread)) }), undefined, { later: true });
     if (ws && !opts.quiet) this.open(ws.id);
     if (ws && opts.titleFrom) void this.titleFromMessage(ws, opts.titleFrom);
     return ws;
@@ -1907,10 +1934,10 @@ export class WorkspaceController {
   }
 
   /** Look for env changes before archiving/deleting, so the confirm dialog can offer to keep them. */
-  prepareRemoval(id: string): void {
-    let changes: ReturnType<WorkspaceManager['envChanges']> = [];
+  async prepareRemoval(id: string): Promise<void> {
+    let changes: readonly EnvChange[] = [];
     try {
-      changes = this.deps.manager.envChanges(id, true);
+      changes = await this.deps.manager.envChanges(id, true);
     } catch {
       changes = [];
     }
@@ -1918,9 +1945,9 @@ export class WorkspaceController {
   }
 
   /** `removed`: keys taken out in the worktree go from the main folder's file too (you ticked it). */
-  applyEnvBack(id: string, removed = false): void {
+  async applyEnvBack(id: string, removed = false): Promise<void> {
     try {
-      const n = this.deps.manager.applyEnvBack(id, { removed });
+      const n = await this.deps.manager.applyEnvBack(id, { removed });
       this.deps.toast(n ? `Copied env changes from ${n} file(s) into the main folder` : 'No env changes to copy', 'success');
     } catch (err) {
       this.deps.toast(`Couldn't copy env changes: ${errorText(err)}`, 'error');
@@ -2857,3 +2884,6 @@ function recentChatContent(log: readonly LogItem[], channel: string): string {
   }
   return parts.join('\n\n');
 }
+
+/** The askedBy field for a record, when someone asked (BLG-1340). */
+const withAsker = (askedBy: AskedBy | undefined): { readonly askedBy?: AskedBy } => (askedBy ? { askedBy } : {});

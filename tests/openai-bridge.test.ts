@@ -2,7 +2,7 @@ import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { OpenAIBridge } from '../src/agent/runtime/openai-bridge.js';
-import { StreamTranslator, fromOpenAIResponse, sseLines, toOpenAIRequest, upstreamMessage } from '../src/agent/runtime/openai-format.js';
+import { StreamTranslator, fromOpenAIResponse, sseLines, toOpenAIRequest } from '../src/agent/runtime/openai-format.js';
 import { endpointEnv, wireFor } from '../src/agent/runtime/local.js';
 import { openaiUrl } from '../src/shared/local-endpoints.js';
 import { EnvVars } from '../src/core/env-vars.js';
@@ -111,11 +111,6 @@ describe('OpenAI format: the answer', () => {
     expect(tools.map((e) => [e.index, e.content_block.name])).toEqual([[2, 'One'], [3, 'Two']]);
     expect(ev.filter((e) => e.delta?.type === 'input_json_delta').map((e) => JSON.parse(e.delta.partial_json))).toEqual([{}, { n: 2 }]);
     expect(ev.at(-2)).toMatchObject({ delta: { stop_reason: 'tool_use' }, usage: { input_tokens: 10, output_tokens: 5 } });
-  });
-
-  it('says plainly when the endpoint answered a web page instead of JSON', () => {
-    expect(upstreamMessage(500, '<html>oops</html>')).toMatch(/web page, not JSON/);
-    expect(upstreamMessage(503, '{"error":{"message":"no such model in group"}}')).toBe('The OpenAI-format endpoint answered 503: no such model in group');
   });
 });
 

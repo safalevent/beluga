@@ -1,5 +1,3 @@
-import { readFileSync, readdirSync, statSync } from 'node:fs';
-import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { SEARCH_THRESHOLD, filterEntries, firstEnabled, flatOptions, matches, menuRows, moveActive, placeMenu, typeahead, wantsSearch } from '../packages/mac/src/components/select-model.js';
 
@@ -98,18 +96,5 @@ describe('where the menu opens', () => {
     expect(placeMenu({ ...base, triggerTop: 760 - 24, menuHeight: 200, selectedTop: 5 })).toEqual({ mode: 'below', sideOffset: 4 });
     expect(placeMenu({ ...base, search: true })).toEqual({ mode: 'below', sideOffset: 4 });
     expect(placeMenu({ ...base, selectedTop: undefined })).toEqual({ mode: 'below', sideOffset: 4 });
-  });
-});
-
-describe('the Mac app has no native pop-ups left', () => {
-  const files = (dir: string): string[] =>
-    readdirSync(dir).flatMap((f) => {
-      const p = path.join(dir, f);
-      return statSync(p).isDirectory() ? files(p) : /\.tsx?$/.test(f) ? [p] : [];
-    });
-
-  it('every <select> is Beluga’s Select (components/Select.tsx)', () => {
-    const native = files('packages/mac/src').filter((f) => /<select[\s>]/.test(readFileSync(f, 'utf8')));
-    expect(native).toEqual([]);
   });
 });

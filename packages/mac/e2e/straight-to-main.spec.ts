@@ -17,7 +17,7 @@ test('the home’s new worktree can go straight to main, and the project remembe
   await page.goto('/');
   await openHome(page);
   const then = page.getByRole('combobox', { name: 'When done' });
-  await expect(then).toHaveText(/Stay on its branch/);
+  await expect(then).toHaveText(/On its branch/);
   await then.click();
   const menu = page.getByRole('listbox', { name: 'When done' });
   await expect(menu.getByRole('option')).toHaveText([/Stay on its branch/, /Straight to main/]);
@@ -37,5 +37,5 @@ test('the home’s new worktree can go straight to main, and the project remembe
   await draft.getByRole('combobox', { name: 'When done' }).click();
   await page.getByRole('listbox', { name: 'When done' }).getByRole('option', { name: /Stay on its branch/ }).click();
   await openHome(page);
-  await expect(page.getByRole('combobox', { name: 'When done' })).toHaveText(/Stay on its branch/);
+  await expect(page.getByRole('combobox', { name: 'When done' })).toHaveText(/On its branch/);
 });

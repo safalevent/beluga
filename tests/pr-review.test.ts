@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { addressCommentsPrompt, parseConversation, postArgs } from '../src/workspaces/pr-review.js';
+import { parseConversation, postArgs } from '../src/workspaces/pr-review.js';
 import { readExcerpt } from '../src/workspaces/excerpt.js';
 import { editorCommand, editorSpawn } from '../src/workspaces/open-code.js';
 import { langOf, parseCodeRef, parseHunk, parseLineList, refWindow } from '../src/shared/code-ref.js';
@@ -70,14 +70,6 @@ describe('PR conversation', () => {
     expect(postArgs(7, { kind: 'resolve', thread: 'T1' }).join(' ')).toContain('resolveReviewThread');
     expect(postArgs(7, { kind: 'unresolve', thread: 'T1' }).join(' ')).toContain('unresolveReviewThread');
     expect(() => postArgs(7, { kind: 'comment', body: '   ' })).toThrow();
-  });
-
-  it('tells Claude what one thread said and where', () => {
-    const c = parseConversation(JSON.stringify(answer))!;
-    const prompt = addressCommentsPrompt({ number: 42, url: 'x' }, c.threads[0]);
-    expect(prompt).toContain('src/a.ts:12-14');
-    expect(prompt).toContain('@mia: Why a loop here?');
-    expect(prompt).toContain('beluga-code');
   });
 });
 

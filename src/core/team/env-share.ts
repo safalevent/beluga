@@ -1,12 +1,12 @@
 import { randomBytes } from 'node:crypto';
-import { MAX_TEAM_ENV_BYTES, MAX_TEAM_ENV_FILES, MAX_TEAM_ENV_KEYS, TEAM_ENV_KEPT, type TeamEnvAsk, type TeamEnvChoice, type TeamEnvKeyRef, type TeamEnvKeyStatus, type TeamEnvSharedKey, type TeamEnvVersion, type TeamEnvWant, UNSHARED, keyList, missingFrom, newerVersion, teamEnvDetail, teamEnvWords, teamKeyOk, teamShareDetail, teamShareWords, teamValueOk, wantedKeys, wantsPrint } from '../../shared/team-env.js';
+import { MAX_TEAM_ENV_BYTES, MAX_TEAM_ENV_FILES, MAX_TEAM_ENV_KEYS, TEAM_ENV_KEPT, type TeamEnvAsk, type TeamEnvChoice, type TeamEnvKeyRef, type TeamEnvKeyStatus, type TeamEnvOffer, type TeamEnvSharedKey, type TeamEnvVersion, type TeamEnvWant, UNSHARED, keyList, missingFrom, newerVersion, pickWants, teamEnvDetail, teamEnvWords, teamOfferWords, teamKeyOk, teamShareDetail, teamShareWords, teamValueOk, wantedKeys, wantsLeft, wantsPrint } from '../../shared/team-env.js';
 import { trustOf } from '../trust.js';
 import type { TeamState } from './model.js';
 import type { TeamMsg } from './protocol.js';
 import type { TeamBoards, TeamLink, TeamPart } from './service.js';
 import { readTeamEnv, teamPathOk, writeTeamKeys } from './env-files.js';
 import { type Book, type BookEntry, type PeerFiles, bookKey, highest, linkHash, localHash, mineOf, teamStatus, wireFiles } from './env-book.js';
-import { type EnvKept, type ShareRec, loadKept, saveKept } from './env-store.js';
+import { type EnvKept, MAX_PASSED, type ShareRec, loadKept, saveKept } from './env-store.js';
 
 /**
  * A teamed project's env between teammates (BLG-1071).
@@ -15,9 +15,11 @@ import { type EnvKept, type ShareRec, loadKept, saveKept } from './env-store.js'
  * link (env-book.ts) and its version, so the Environment settings show each key the same for
  * everyone, newer at a teammate, different, only yours, or only theirs.
  *
- * Asked: a Mac that lacks keys the team has asks one teammate for exactly those; Use Theirs asks
- * for theirs over yours. The teammate sees the names and says Send Once, Always for This Team, or
- * Don't Send, unless they trust you fully, or the value is one the team already shared.
+ * Asked: a Mac that lacks keys the team has offers to ask the teammate who has the most (BLG-1363):
+ * you see the names, tick the ones you want, and say Ask, or Not Now; nothing is asked before. Use
+ * Theirs asks for theirs over yours. The teammate sees the names, ticks the ones that go, and says
+ * Send, Always for This Team, or Don't Send, unless they trust you fully, or the value is one the
+ * team already shared. Keys you passed over, or they didn't send, aren't offered again from them.
  *
  * Shared: Share with the Team gives your values a new version (the highest any Mac has seen, plus
  * one) and tells every teammate, names and versions only, through the outbox and their mailbox, so
@@ -58,7 +60,7 @@ interface Asked {
   readonly wants: readonly TeamEnvWant[];
   /** Keys (`path\0key`) you chose their value for: yours is replaced. */
   readonly replace: readonly string[];
-  /** Asked by itself for missing keys (one at a time per project). */
+  /** Asked for missing keys from an offer you said Ask to (one at a time per project). */
   readonly auto?: boolean;
   /** For a share you said Use Them to. */
   readonly shareId?: string;
@@ -82,6 +84,8 @@ export class TeamEnv implements TeamPart {
   private readonly askLink = new Map<string, string>();
   private readonly approved = new Map<string, TeamEnvAsk>();
   private readonly asked = new Map<string, Asked>();
+  /** Project id → the offer to ask a teammate for keys this Mac lacks, waiting on you. */
+  private readonly offers = new Map<string, TeamEnvOffer & { readonly linkId: string; readonly print: string }>();
   private readonly told = new Map<string, string>();
   private readonly status = new Map<string, readonly TeamEnvKeyStatus[]>();
   private readonly queue = new Map<string, Promise<void>>();
@@ -195,6 +199,10 @@ export class TeamEnv implements TeamPart {
     this.save();
     this.asks = this.asks.filter((a) => this.askLink.get(a.id) !== link.id);
     for (const [id, a] of this.asked) if (a.linkId === link.id) this.asked.delete(id);
+    if (this.offers.get(link.projectId)?.linkId === link.id) this.offers.delete(link.projectId);
+    const { [link.id]: _passed, ...passed } = this.kept.passed;
+    this.kept = { ...this.kept, passed };
+    this.save();
     void this.refresh(link.projectId).catch(fail(this.deps.log));
   }
 
@@ -236,21 +244,79 @@ export class TeamEnv implements TeamPart {
     for (const s of this.kept.shares) if (s.projectId === link.projectId && s.accepted && ![...this.asked.values()].some((a) => a.shareId === s.id)) await this.fetchShare(s);
   }
 
-  /** Keys a teammate has that this project lacks: ask the one who has the most, by itself, one ask at a time. */
+  /**
+   * Keys a teammate has that this project lacks: offer to ask the one who has the most (BLG-1363).
+   * Nothing is asked until you say Ask; one ask at a time per project.
+   */
   private async checkMissing(projectId: string): Promise<void> {
-    if ([...this.asked.values()].some((a) => a.projectId === projectId && a.auto)) return;
+    if ([...this.asked.values()].some((a) => a.projectId === projectId && a.auto)) return this.setOffer(projectId, undefined);
     const have = new Map([...(await this.mine(projectId))].map(([p, vars]) => [p, new Set(vars.keys())] as const));
     let best: { link: TeamLink; wants: TeamEnvWant[]; print: string } | undefined;
     for (const link of this.team.linksOf(projectId)) {
       const theirs = this.kept.seen[link.id]?.files;
-      if (!theirs || !this.team.deps.mesh.isLinked(link.peerId)) continue;
-      const wants = missingFrom(theirs.filter((f) => f.path === TEAM_ENV_KEPT || teamPathOk(f.path)).map((f) => ({ path: f.path, keys: f.keys.filter((w) => !w.c).map((w) => w.k) })), have);
+      if (!theirs || !this.team.deps.mesh.isLinked(link.peerId) || this.team.cannot(link.peerId, 'team.env')) continue;
+      const passed = new Set(this.kept.passed[link.id] ?? []);
+      const wants = missingFrom(theirs.filter((f) => f.path === TEAM_ENV_KEPT || teamPathOk(f.path)).map((f) => ({ path: f.path, keys: f.keys.filter((w) => !w.c && !passed.has(bookKey(f.path, w.k))).map((w) => w.k) })), have);
       if (!wants.length) continue;
       const print = wantsPrint(wants);
+      // Said no to before BLG-1363, as one set.
       if (this.kept.declinedByThem[link.id] === print) continue;
       if (!best || wantedKeys(wants) > wantedKeys(best.wants)) best = { link, wants, print };
     }
-    if (best) this.ask(best.link, best.wants, [], { auto: true });
+    this.setOffer(projectId, best);
+  }
+
+  /** The offer for a project now: the same one stays (and isn't told again), another replaces it, none clears it. */
+  private setOffer(projectId: string, best: { link: TeamLink; wants: TeamEnvWant[]; print: string } | undefined): void {
+    const was = this.offers.get(projectId);
+    if (!best) {
+      if (!was) return;
+      this.offers.delete(projectId);
+      this.team.publish();
+      return;
+    }
+    if (was && was.linkId === best.link.id && was.print === best.print) return;
+    const offer = { id: newId(), linkId: best.link.id, print: best.print, peerId: best.link.peerId, name: this.team.nameOf(best.link.peerId), projectId, projectName: this.deps.projectName(projectId), wants: best.wants, at: this.team.now() };
+    this.offers.set(projectId, offer);
+    this.team.deps.notify?.({ kind: 'needsYou', tag: 'invited', title: teamOfferWords(offer), body: `${teamEnvDetail(offer.wants)}. Ask ${offer.name} for them? Nothing is asked until you say so.`, need: `team-env-offer:${offer.id}`, key: `team-env-offer:${offer.id}` });
+    this.team.publish();
+  }
+
+  /** Keys not to offer from this teammate again (a key they add later is). */
+  private pass(linkId: string, wants: readonly TeamEnvWant[]): void {
+    const keys = wants.flatMap((w) => w.keys.map((k) => bookKey(w.path, k)));
+    if (!keys.length) return;
+    this.kept = { ...this.kept, passed: { ...this.kept.passed, [linkId]: [...new Set([...(this.kept.passed[linkId] ?? []), ...keys])].slice(-MAX_PASSED) } };
+    this.save();
+  }
+
+  private offerById(id: string): (TeamEnvOffer & { readonly linkId: string }) | undefined {
+    return [...this.offers.values()].find((o) => o.id === id);
+  }
+
+  /** Ask: ask the teammate for an offer's keys (all, or the ones you ticked); the rest aren't offered from them again. */
+  async askOffer(id: string, picked?: readonly TeamEnvKeyRef[]): Promise<{ asked: number }> {
+    const offer = this.offerById(id);
+    if (!offer) throw new Error('That was already taken care of');
+    const link = this.team.linkById(offer.linkId);
+    if (!link) throw new Error(`${offer.name} is no longer on this project’s team`);
+    const wants = picked ? pickWants(offer.wants, picked) : [...offer.wants];
+    if (!wants.length) throw new Error('Tick at least one key to ask for');
+    this.offers.delete(offer.projectId);
+    this.pass(link.id, wantsLeft(offer.wants, wants));
+    // While their Mac is away it's asked again when it's back (linkUp).
+    this.ask(link, wants, [], { auto: true });
+    return { asked: wantedKeys(wants) };
+  }
+
+  /** Not Now: these keys aren't offered from that teammate again; another teammate's may be. */
+  async skipOffer(id: string): Promise<void> {
+    const offer = this.offerById(id);
+    if (!offer) return;
+    this.offers.delete(offer.projectId);
+    this.pass(offer.linkId, offer.wants);
+    this.team.publish();
+    await this.checkMissing(offer.projectId);
   }
 
   private ask(link: TeamLink, wants: readonly TeamEnvWant[], replace: readonly string[], opts: { auto?: boolean; shareId?: string } = {}): Asked {
@@ -277,7 +343,10 @@ export class TeamEnv implements TeamPart {
       const link = this.team.linksOf(projectId).find((l) => l.peerId === peerId);
       if (!link || !this.team.deps.mesh.isLinked(peerId)) throw new Error(`${this.team.nameOf(peerId)}’s computer is offline right now: try again when they’re back`);
       const { [link.id]: _again, ...declinedByThem } = this.kept.declinedByThem;
-      this.kept = { ...this.kept, declinedByThem };
+      // You chose these: passed over before or not, they're asked for now.
+      const chosen = new Set(keys.map((k) => bookKey(k.path, k.key)));
+      const passed = (this.kept.passed[link.id] ?? []).filter((k) => !chosen.has(k));
+      this.kept = { ...this.kept, declinedByThem, passed: { ...this.kept.passed, [link.id]: passed } };
       this.ask(link, wantsOf(keys), keys.filter((k) => k.state !== 'theirs').map((k) => bookKey(k.path, k.key)));
       asked += keys.length;
     }
@@ -445,6 +514,8 @@ export class TeamEnv implements TeamPart {
         }
       }
       this.setBook(pid, entries);
+      // What they didn't send (they unticked it, or no longer have it) isn't offered from them again.
+      if (mine.auto) this.pass(link.id, wantsLeft(mine.wants, m.files.map((f) => ({ path: f.path, keys: Object.keys(f.vars) }))));
       if (mine.shareId) this.kept = { ...this.kept, shares: this.kept.shares.filter((s) => s.id !== mine.shareId) };
     });
     this.save();
@@ -460,7 +531,7 @@ export class TeamEnv implements TeamPart {
     const mine = this.asked.get(id);
     if (!mine || mine.linkId !== link.id) return;
     this.asked.delete(id);
-    if (mine.auto) this.kept = { ...this.kept, declinedByThem: { ...this.kept.declinedByThem, [link.id]: mine.print } };
+    if (mine.auto) this.pass(link.id, mine.wants);
     this.save();
     this.team.publish();
     if (mine.auto) void this.checkMissing(link.projectId).catch(fail(this.deps.log));
@@ -498,11 +569,17 @@ export class TeamEnv implements TeamPart {
     this.team.publish();
   }
 
-  /** Your answer to a teammate's ask → how many keys went, or that they go when their Mac is back. */
-  async decide(id: string, choice: TeamEnvChoice): Promise<{ sent: number; waiting?: true }> {
-    const ask = this.asks.find((a) => a.id === id);
-    if (!ask) throw new Error('That ask was already answered');
-    this.asks = this.asks.filter((a) => a !== ask);
+  /**
+   * Your answer to a teammate's ask → how many keys went, or that they go when their Mac is back.
+   * `picked`: only these of the keys asked go (BLG-1363); none of them is Don't Send.
+   */
+  async decide(id: string, choice: TeamEnvChoice, picked?: readonly TeamEnvKeyRef[]): Promise<{ sent: number; waiting?: true }> {
+    const asked = this.asks.find((a) => a.id === id);
+    if (!asked) throw new Error('That ask was already answered');
+    const wants = picked && choice !== 'never' ? pickWants(asked.wants, picked) : asked.wants;
+    if (!wants.length) return this.decide(id, 'never');
+    const ask: TeamEnvAsk = { ...asked, wants };
+    this.asks = this.asks.filter((a) => a !== asked);
     const linkId = this.askLink.get(id);
     if (choice === 'never') {
       if (linkId) {
@@ -573,6 +650,7 @@ export class TeamEnv implements TeamPart {
     const envAsked: Record<string, { peerId: string; name: string; keys: number; at: number }> = {};
     for (const a of this.asked.values()) envAsked[a.projectId] ??= { peerId: a.peerId, name: this.team.nameOf(a.peerId), keys: wantedKeys(a.wants), at: a.at };
     const envShares = this.kept.shares.map(({ v: _v, ...s }) => s);
-    return { envAsks: this.asks, envAlways: this.kept.always, envAsked, envShares, envSync: Object.fromEntries(this.status) };
+    const envOffers = [...this.offers.values()].map(({ linkId: _l, print: _p, ...o }) => o);
+    return { envAsks: this.asks, envOffers, envAlways: this.kept.always, envAsked, envShares, envSync: Object.fromEntries(this.status) };
   }
 }

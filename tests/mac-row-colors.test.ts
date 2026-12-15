@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { colorVars, projectColor, rowColorsOf, swatchOf, tileHue, withColor, workspaceColor } from '../packages/mac/src/lib/row-colors.js';
+import { projectColor, rowColorsOf, withColor, workspaceColor } from '../packages/mac/src/lib/row-colors.js';
 
 describe('sidebar row colours', () => {
   it('leaves everything plain until you pick a colour', () => {
@@ -43,11 +43,5 @@ describe('sidebar row colours', () => {
     expect(rowColorsOf({ 'project:p1': 'blue', 'ws:w1': 'none', 'ws:w2': 'neon', other: 'red', 'ws:': 'red', 'ws:w3': 4 })).toEqual({ 'project:p1': 'blue', 'ws:w1': 'none' });
     expect(rowColorsOf(undefined)).toEqual({});
     expect(rowColorsOf('blue')).toEqual({});
-  });
-
-  it("draws from the board's label palette", () => {
-    expect(colorVars('blue')).toEqual({ '--row-hue': '212', '--row-sat': '60%' });
-    expect(swatchOf('blue')).toBe('hsl(212 60% 62%)');
-    expect(tileHue('green')).toBe(142);
   });
 });

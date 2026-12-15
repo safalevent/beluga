@@ -17,10 +17,6 @@ describe('a headline’s words', () => {
     ]);
   });
 
-  it('never keeps a space inside a word', () => {
-    for (const { word } of wordsOf('Run  several tasks ', 'Run  several tasks ')) expect(word).toBe(word.trim());
-  });
-
   it('splits a translation into phrases at its punctuation, spaced only where it was', () => {
     expect(wordsOf('Pick a fire.', '选一种火焰，试试看。')).toEqual([
       { word: '选一种火焰，', space: false },

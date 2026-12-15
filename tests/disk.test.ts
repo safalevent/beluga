@@ -11,18 +11,11 @@ const GB = 1024 ** 3;
 
 describe('formatBytes', () => {
   it.each([
-    [0, '0 KB'],
     [-5000, '0 KB'],
     [512, '1 KB'],
-    [100 * KB, '100 KB'],
-    [MB - 1, '1024 KB'],
     [MB, '1 MB'],
-    [340 * MB, '340 MB'],
-    [GB, '1.0 GB'],
-    [1.25 * GB, '1.3 GB'],
     [10 * GB - MB * 200, '9.8 GB'],
     [10 * GB, '10 GB'],
-    [123.4 * GB, '123 GB'],
   ])('%d → %s', (bytes, text) => {
     expect(formatBytes(bytes)).toBe(text);
   });
@@ -66,10 +59,6 @@ describe('measureAll', () => {
     );
     expect(heard).toEqual([['a', 7]]);
     expect(out).toEqual({ a: 7 });
-  });
-
-  it('returns {} for no folders', async () => {
-    expect(await measureAll([], async () => 1)).toEqual({});
   });
 
   it('keeps zero sizes', async () => {

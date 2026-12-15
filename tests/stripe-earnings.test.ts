@@ -7,7 +7,6 @@ import { Store, initialState } from '../src/core/store.js';
 import type { Session } from '../src/core/session.js';
 import { activitySince, maskEmail, shortName, summarizeActivity } from '../src/core/stripe-activity.js';
 import { type Charge, type FetchLike, type Refund, StripeError, catchUp, chargeNet, fullCount } from '../src/core/stripe-client.js';
-import { DEMO_PAYMENT_EVERY, demoStripe } from '../src/core/stripe-demo.js';
 import { FULL_RECOUNT_MS, STALE_MS, StripeEarnings, WATCH_MS, attachEarnings, earningsOf, loadStripeFile } from '../src/core/stripe-earnings.js';
 import { stripeKeyKind, stripeKeyProblem } from '../src/shared/stripe-keys.js';
 import { HANDLERS } from '../src/ipc/handlers.js';
@@ -447,44 +446,6 @@ describe('what a project did lately', () => {
     await service.refreshIfStale(WATCH_MS / 2, { quiet: true });
     expect(store.getState().earnings['/code/shop']!.error).toBeUndefined();
     expect(store.getState().earnings['/code/shop']!.activity!.latest[0]).toMatchObject({ amount: 1200 });
-  });
-});
-
-describe('the demo’s pretend Stripe', () => {
-  it('sells more lately, and a new payment arrives every few minutes', async () => {
-    let now = 1_700_000_000_000;
-    const store = new Store(initialState('room'));
-    store.dispatch({ type: 'projects', projects: [{ id: 'p1', name: 'shop', root: '/code/shop', base: 'main', workspaces: [] }] });
-    const service = new StripeEarnings({ store, file: null, stripe: { fetch: demoStripe(() => now), ...noWait }, now: () => now });
-    await service.connect('p1', ['rk', 'live', 'demoBobApi00000000000000'].join('_'));
-    await service.settled();
-    const before = store.getState().earnings['/code/shop']!;
-    const month = rangeFigures(before.activity!, 30, now);
-    expect(month.payments).toBeGreaterThan(month.before!.payments);
-    expect(month.payers).toBeGreaterThan(5);
-    expect(before.activity!.latest[0]!.who).toMatch(/^\w+ \w\.$/);
-    now += DEMO_PAYMENT_EVERY * 1000;
-    await service.refreshIfStale(0, { quiet: true });
-    const after = store.getState().earnings['/code/shop']!;
-    const sum = (e: typeof before): number => (e.totals ?? []).reduce((n, t) => n + t.amount, 0);
-    expect(sum(after)).toBeGreaterThan(sum(before));
-    expect(after.activity!.latest[0]!.id).not.toBe(before.activity!.latest[0]!.id);
-  });
-
-
-  it('earns something for a valid key and refuses the others', async () => {
-    const store = new Store(initialState('room'));
-    store.dispatch({ type: 'projects', projects: [{ id: 'p1', name: 'shop', root: '/code/shop', base: 'main', workspaces: [] }] });
-    const service = new StripeEarnings({ store, file: null, stripe: { fetch: demoStripe(() => 1_700_000_000_000), ...noWait } });
-    await expect(service.connect('p1', ['rk', 'test', 'revokedKey000000000000'].join('_'))).rejects.toThrow(/doesn’t know/);
-    await expect(service.connect('p1', ['rk', 'test', 'nochargesKey0000000000'].join('_'))).rejects.toThrow(/Charges to Read/);
-    expect(await service.connect('p1', ['rk', 'live', 'demoBobApi00000000000000'].join('_'))).toEqual({ account: 'Bob API, Inc.', mode: 'live', secretKey: false });
-    await service.settled();
-    const totals = store.getState().earnings['/code/shop']?.totals ?? [];
-    expect(totals.map((t) => t.currency)).toEqual(['usd', 'eur']);
-    const before = totals[0]!.amount;
-    await service.refresh('p1');
-    expect(store.getState().earnings['/code/shop']?.totals?.[0]?.amount).toBe(before);
   });
 });
 

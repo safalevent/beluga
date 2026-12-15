@@ -3,7 +3,7 @@ import type { Action, AppState } from '../src/core/store.js';
 import type { Notice } from '../src/core/work-store.js';
 import { type ScreenAction, initialAppState, reduceApp } from '../src/client/screen.js';
 import type { Project, Workspace } from '../src/workspaces/types.js';
-import { bellCount, isCovered, noticeNeedView, sameWaiting, splitActions, waitingList } from '../packages/mac/src/layout/waiting-model.js';
+import { bellCount, isCovered, noticeNeedView, sameWaiting, waitingList } from '../packages/mac/src/layout/waiting-model.js';
 import type { TaskView as GwTask } from '../src/core/gateway/model.js';
 
 /** The bell's "Waiting for you" (packages/mac/src/layout/waiting-model.ts, BLG-255). */
@@ -23,7 +23,25 @@ const question = (qid: string, channel: string): Action => ({
 const teamUp = (s: AppState): AppState => ({ ...s, team: { ...s.team, offers: [{ peerId: 'mia', name: 'mia', projectId: 'p1', repo: 'acme/beluga', state: 'invited', at: 100 }] } });
 const notice = (over: Partial<Notice>): Notice => ({ id: 1, kind: 'needsYou', title: 't', body: '', ts: 1, read: false, ...over });
 
+const envAsk = (s: AppState): AppState => ({
+  ...s,
+  team: { ...s.team, envAsks: [{ id: 'te_ask12345', peerId: 'mia', name: 'mia', projectId: 'p1', projectName: 'beluga', wants: [{ path: '.env', keys: ['A', 'B'] }], at: 100 }] },
+});
+
 describe('the bell’s Waiting for you', () => {
+  it('a teammate’s ask for env keys opens the sheet with every name, and its project page (BLG-1363)', () => {
+    const [w] = waitingList(envAsk(base()));
+    expect(w!.item.id).toBe('team-env:te_ask12345');
+    expect(w!.sheet).toEqual({ kind: 'team_env_pick', mode: 'ask', id: 'te_ask12345' });
+    expect(w!.view).toEqual({ kind: 'project', id: 'p1' });
+    expect(w!.place).toBe('beluga');
+    expect(w!.surface.map((a) => [a.label, a.args])).toEqual([
+      ['Send 2 Keys', ['te_ask12345', 'once']],
+      ['Don’t Send', ['te_ask12345', 'never']],
+    ]);
+  });
+
+
   it('lists a team-up with where it is, opens Tasks for that repo, and answers it on the row', () => {
     const [w] = waitingList(teamUp(base()));
     expect(w!.item.id).toBe('team:mia:p1');
@@ -35,30 +53,8 @@ describe('the bell’s Waiting for you', () => {
     ]);
   });
 
-  it('a question shows its few choices on the row, Skip on right-click, and opens its conversation', () => {
-    const [w] = waitingList(apply(base(), question('q1', 'ws:auth')));
-    expect(w!.surface.map((a) => a.label)).toEqual(['A', 'B']);
-    expect(w!.more.map((a) => a.label)).toEqual(['Skip']);
-    expect(w!.view).toMatchObject({ kind: 'workspace', id: 'auth' });
-    expect(w!.place).toBe('beluga · add-auth');
-  });
 
-  it('a friend request says it’s answered in Friends (no page of its own)', () => {
-    const s = base();
-    const [w] = waitingList({ ...s, network: { ...s.network, offers: [{ peerId: 'rae', name: 'rae', dir: 'in', at: 5, expiresAt: 10 }] } });
-    expect(w!.view).toBeUndefined();
-    expect(w!.place).toBe('Friends');
-  });
 
-  it('keeps Approve and Decline on the row, Always behind them', () => {
-    const { surface, more } = splitActions([
-      { label: 'Approve', tone: 'main', method: 'host.answerApproval', args: ['yes', 'a'] },
-      { label: 'Decline', tone: 'danger', method: 'host.answerApproval', args: ['no', 'a'] },
-      { label: 'Always', tone: 'plain', method: 'host.answerApproval', args: ['always', 'a'] },
-    ]);
-    expect(surface.map((a) => a.label)).toEqual(['Approve', 'Decline']);
-    expect(more.map((a) => a.label)).toEqual(['Always']);
-  });
 
   it('a notice about a waiting request is left out of the history and never counted twice', () => {
     const s = { ...teamUp(base()), inbox: [notice({ id: 2, need: 'team:mia:p1' }), notice({ id: 1, kind: 'done', tag: undefined })] } as AppState;

@@ -41,7 +41,6 @@ describe('a friend’s task editing outside your shared folders', () => {
     const t = kay.gw.ask({ person: 'outA2', ask: 'update the README', by: 'agent' });
     await settle(() => bob.approvals.some((p) => p.kind === 'tool'));
     const card = bob.approvals.find((p) => p.kind === 'tool')!;
-    expect(card.title).toContain(`edit README.md in ${path.basename(repo)}, outside your shared folders`);
     card.answer('always');
     await settle(() => task(kay, t.id)?.state === 'done');
     expect(allowed).toEqual([true, true]);

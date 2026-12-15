@@ -1,5 +1,5 @@
 import { type Dirent, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
-import { readdir } from 'node:fs/promises';
+import { readdir, rm } from 'node:fs/promises';
 import path from 'node:path';
 import { folderSize, ownSize } from './disk.js';
 import { parseWorktreeList } from './git.js';
@@ -371,7 +371,7 @@ export function archiveWorktree(o: ArchiveOptions): Promise<ArchiveManifest> {
         const branch = await tryGit(o.dir, ['symbolic-ref', '--short', '--quiet', 'HEAD']);
         const snap = await snapshot(o.dir, `Beluga archive of ${path.basename(o.dir)}`);
         const keep = outermost([...plan.keep, ...snap.nested.map((n) => `${n}/`), ...empty]);
-        const print = fingerprint(o.dir, keep);
+        const print = await fingerprint(o.dir, keep);
         o.onPhase?.('compressing');
         let keptBytes = 0;
         let keptFile: string | undefined;
@@ -383,7 +383,7 @@ export function archiveWorktree(o: ArchiveOptions): Promise<ArchiveManifest> {
         const again = await snapshot(o.dir, 'check');
         const againPlan = await planArchive(o.dir, { archiving: true, ...(o.since ? { since: o.since } : {}) });
         const keepAgain = outermost([...againPlan.keep, ...again.nested.map((n) => `${n}/`), ...empty]);
-        if (!sameSave({ tree: snap.tree, keep, print }, { tree: again.tree, keep: keepAgain, print: fingerprint(o.dir, keepAgain) })) {
+        if (!sameSave({ tree: snap.tree, keep, print }, { tree: again.tree, keep: keepAgain, print: await fingerprint(o.dir, keepAgain) })) {
           if (attempt < ATTEMPTS) continue;
           throw new ArchiveError('It kept changing while it was being archived. Try again when nothing is working in it.');
         }
@@ -463,14 +463,14 @@ export function restoreWorktree(o: Omit<ArchiveOptions, 'onPhase'> & { /** Its b
       if (m.keptFile) await unpackKeeping(path.join(folder, m.keptFile), o.dir);
     } catch (err) {
       await tryGit(o.repo, ['worktree', 'remove', '--force', o.dir]);
-      rmSync(o.dir, { recursive: true, force: true });
+      await rm(o.dir, { recursive: true, force: true });
       await tryGit(o.repo, ['worktree', 'prune']);
       // Made here and still where it was made: nothing is on it.
       if (o.remake && m.head) await tryGit(o.repo, ['branch', '-D', o.remake]);
       throw err;
     }
     await tryGit(o.repo, ['update-ref', '-d', REF(o.id)]);
-    rmSync(folder, { recursive: true, force: true });
+    await rm(folder, { recursive: true, force: true });
     return m;
   });
 }
@@ -513,7 +513,7 @@ export async function sweepArchivedLeftovers(archivesDir: string, inUse: (dir: s
 /** Forget an archive (the worktree is deleted for good). */
 export async function dropArchive(repo: string, archivesDir: string, id: string): Promise<void> {
   if (repo) await tryGit(repo, ['update-ref', '-d', REF(id)]);
-  rmSync(folderOf(archivesDir, id), { recursive: true, force: true });
+  await rm(folderOf(archivesDir, id), { recursive: true, force: true });
 }
 
 /**
@@ -529,7 +529,8 @@ export async function freeSpace(dir: string, since?: number): Promise<{ bytes: n
     const tracked = await gitLiteral(dir, ['ls-files', '-z', '--', d.path]);
     const fresh = await gitLiteral(dir, ['ls-files', '-z', '--others', '--exclude-standard', '--', d.path]);
     if (tracked || fresh) continue;
-    rmSync(path.join(dir, d.path), { recursive: true, force: true });
+    // Not rmSync (BLG-1322): a node_modules takes seconds to delete, and the daemon would wait with it.
+    await rm(path.join(dir, d.path), { recursive: true, force: true });
     removed.push(d.path);
     bytes += d.bytes;
   }

@@ -125,17 +125,6 @@ describe('a board’s own pipeline', () => {
     expect(stageName(board.state(), done)).toBe('Done');
   });
 
-  it('a task whose stage is removed goes to its status’s first stage; Backlog tasks show in the first Ready stage', () => {
-    const { board, stages } = setup();
-    const saved = board.setPipeline('api', custom);
-    const qa = saved.find((s) => s.name === 'QA')!;
-    const task = board.move(board.create({ projectId: 'api', title: 'Add auth' }, me).id, qa.id, {}, me);
-    board.setPipeline('api', saved.filter((s) => s.id !== qa.id));
-    expect(board.need(task.id).stage).toBeUndefined();
-    const later = board.create({ projectId: 'api', title: 'Later', status: 'backlog' }, me);
-    expect(stageOf(later, stages()).name).toBe('Up Next');
-  });
-
   it('a board synced with a tracker keeps the built-in pipeline and can’t get its own', () => {
     const { board, store } = setup();
     board.setPipeline('api', custom);

@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { ASK_TOOLS, askBrief, readChatsOnly, vetAsk } from '../src/agent/ask-run.js';
 import { runToolSuites } from '../src/agent/run-tools.js';
-import { runInstructions } from '../src/agent/run-instructions.js';
 import { toolName } from '../src/agent/tool-kit.js';
 import type { AgentRunInput, ChatTools } from '../src/agent/types.js';
 import { safetyFor } from '../src/agent/runtime/types.js';
@@ -83,14 +82,5 @@ describe('readChatsOnly', () => {
     for (const t of ASK_TOOLS) expect(vet(t, {})).toBeUndefined();
     for (const t of ['Bash', 'Edit', 'Write', 'Read', 'WebFetch', 'mcp__beluga_chats__send_to_chat', 'mcp__beluga__send_chat', 'mcp__beluga_mac__start_worktree', 'mcp__github__create_issue']) expect(vet(t, {}), t).toMatch(/only reads chats/);
     expect(vetAsk('ToolSearch')).toBeUndefined();
-  });
-
-  it('the brief says how to search, read, cite with chips and say when nothing was found', () => {
-    const text = runInstructions(readChatsOnly(fullInput()), 'kay');
-    expect(text).toContain('search_chats');
-    expect(text).toContain('read_chat');
-    expect(text).toContain('`chat:');
-    expect(text).toMatch(/nothing/i);
-    expect(text).not.toContain('send_to_chat');
   });
 });

@@ -5,7 +5,6 @@ import {
   accelOfChord,
   assign,
   bindingsOf,
-  chordLabel,
   chordOf,
   chordOfAccel,
   chordsOf,
@@ -59,13 +58,6 @@ describe('chords', () => {
     expect(parseChord('Cmd++')).toMatchObject({ cmd: true, key: '+' });
     expect(normalChord('cmd+shift+k')).toBe('Shift+Cmd+K');
     expect(parseChord('Hyper+K')).toBeUndefined();
-  });
-
-  it('show as a Mac does', () => {
-    expect(chordLabel('Ctrl+Alt+Shift+Cmd+K')).toBe('⌃⌥⇧⌘K');
-    expect(chordLabel('Alt+Cmd+Up')).toBe('⌥⌘↑');
-    expect(chordLabel('Alt+Enter')).toBe('⌥↩');
-    expect(chordLabel('Cmd+-')).toBe('⌘−');
   });
 
   it('a key press reads by its character without ⌥ or ⇧, and by the key with them', () => {

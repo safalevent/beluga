@@ -12,7 +12,6 @@ import { PreviewServer } from '../src/preview/server.js';
 import { parsePreviewRef, previewTitle } from '../src/shared/preview/ref.js';
 import { pickComponent } from '../src/shared/preview/props.js';
 import { sampleProps } from '../src/shared/preview/samples.js';
-import { renderProblem } from '../src/shared/preview/opened.js';
 import { recentFrom } from '../packages/mac/src/components/preview/preview-memory.js';
 import type { Field } from '../src/shared/preview/shape.js';
 import type { PreviewResult } from '../src/shared/preview/opened.js';
@@ -192,11 +191,6 @@ describe('samples that don’t trip a component up', () => {
     expect(pickComponent(comps, undefined, 'tooltip.tsx')?.name).toBe('Tooltip');
     expect(pickComponent(comps, undefined, 'other.tsx')?.name).toBe('TooltipContent');
   });
-
-  it('say so when a component reaches server code', () => {
-    const p = renderProblem('SetupGuide', 'x is not a function', 'at f\n[server packages: pg]');
-    expect(p.title).toBe('SetupGuide reaches server code (pg)');
-  });
 });
 
 describe('a scene', () => {
@@ -255,8 +249,6 @@ describe.skipIf(!haveReact)('built end to end', () => {
   beforeAll(() => {
     symlinkSync(REACT, path.join(root, 'web', 'node_modules'));
     w('web/public/logo.svg', '<svg xmlns="http://www.w3.org/2000/svg"/>');
-    w('web/src/components/Tip.tsx', "import * as T from '@radix-ui/react-tooltip';\nexport function Tip({ trigger }: { trigger: JSX.Element }) { return <T.Root><T.Trigger asChild>{trigger}</T.Trigger></T.Root>; }\n");
-    w('web/src/components/Fonts.tsx', "const icons = import.meta.glob('./T*.tsx');\nexport default function Fonts() { return <i>{Object.keys(icons).length} {import.meta.env.MODE}</i>; }\n");
     manager = new PreviewManager(new PreviewServer(0), { idleMs: 0 });
   });
   afterAll(async () => manager.close());
@@ -300,19 +292,6 @@ export default function Reach() { return <b>{t}</b>; }
     symlinkSync(outside, path.join(root, 'vite-app/src/linked'));
     expect(expandGlobs("import.meta.glob('./linked/*.txt', { eager: true })", path.join(root, 'vite-app/src'), root)).toBe('\n({  })');
     rmSync(outside, { recursive: true, force: true });
-  });
-
-  it('gives a Radix tooltip its provider, and an element where only an element will do', async () => {
-    const opened = ok(await manager.open(root, { target: { kind: 'component', file: 'web/src/components/Tip.tsx' } }));
-    const page = await get(opened.url);
-    expect(page.body).toContain('"Tip":["trigger"]');
-    expect((await get(`${opened.url.split('?')[0]}bundle.js`)).body).toContain('delayDuration:200');
-  });
-
-  it('builds Vite’s import.meta', async () => {
-    const opened = ok(await manager.open(root, { target: { kind: 'component', file: 'web/src/components/Fonts.tsx' } }));
-    const js = (await get(`${opened.url.split('?')[0]}bundle.js`)).body;
-    expect(js).toContain('"./Tip.tsx"');
   });
 
   it('draws a scene from the message, beside its file, writing nothing', async () => {

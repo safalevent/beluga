@@ -17,9 +17,9 @@ import { mkdirSync, writeFileSync } from 'node:fs';
  * retries" (its card in that worktree's chat, the bell).
  *
  * The team's env (BLG-1071): bob's api has a SENTRY_DSN, the same DATABASE_URL and his own
- * STRIPE_KEY, so his Mac asks yours for the keys it lacks (an ask on its page, the bell), yours asks
- * his for the DSN (Asked bob…, he sends it after a few seconds), and he shares his STRIPE_KEY with
- * the team (a share: Use Them).
+ * STRIPE_KEY, so his Mac asks yours for the keys it lacks (he says Ask to his offer; an ask on its
+ * page, the bell), yours offers to ask his for the DSN (BLG-1363: Review, then Ask; Asked bob…, he
+ * sends it after a few seconds), and he shares his STRIPE_KEY with the team (a share: Use Them).
  */
 
 const PROJECT = 'pb-demo';
@@ -83,6 +83,12 @@ export async function startDemoTeam(bob: Mesh, meId: string, dir: string): Promi
       shared = true;
       later(3000, () => void env.share(PROJECT, [{ path: '.env', key: 'STRIPE_KEY' }]).catch(() => undefined));
     }
+    // His Mac lacks keys yours has: he says Ask.
+    for (const o of st.team.envOffers ?? [])
+      if (!answered.has(o.id)) {
+        answered.add(o.id);
+        later(1000, () => void env.askOffer(o.id).catch(() => undefined));
+      }
     // Your Mac asks his for the env it lacks: he sends it after a few seconds.
     for (const a of st.team.envAsks ?? [])
       if (!answered.has(a.id)) {

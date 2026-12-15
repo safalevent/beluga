@@ -12,9 +12,6 @@ const rows = (list: readonly AppMenuRow[]): AppMenuRow[] => list.flatMap((r) => 
 
 /** A browser's menu-bar button (docs/web.md): the Mac's menu bar, Settings first. */
 describe('the browser’s app menu', () => {
-  it('starts with Settings, then the two ways to find anything', () => {
-    expect(APP_MENU.slice(0, 3).map((r) => r.id)).toEqual(['settings', 'help-keys', 'palette']);
-  });
 
   it('runs only the menu bar’s own items, by their names there', () => {
     const bar = menuBar();

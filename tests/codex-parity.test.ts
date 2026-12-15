@@ -5,7 +5,6 @@ import { contextEvent } from '../src/agent/runtime/codex/events.js';
 import { NOT_ALLOWED, codexComplete, sideCallGate } from '../src/agent/runtime/codex/complete.js';
 import { TOOL_TIMEOUT_SEC, clampEffort, createCodexBackend, mcpConfig, pickCodexModel, smallCodexModel } from '../src/agent/runtime/codex/runner.js';
 import type { Model } from '../src/agent/runtime/codex/protocol.js';
-import { runInstructions } from '../src/agent/run-instructions.js';
 import type { ToolGate, ToolHost } from '../src/agent/tool-host.js';
 import type { AgentRunInput, BoardTools, FollowUp, Steer } from '../src/agent/types.js';
 import { FakeClaude } from './fake-claude.js';
@@ -278,24 +277,6 @@ describe('models and efforts on Codex', () => {
     codex.models = list;
     await codexComplete({ cwd, system: 'Name it.', prompt: 'echo', model: 'haiku' }, { connect: codex.connect });
     expect(codex.sent('thread/start')[0]!.model).toBe('gpt-5.5-mini');
-  });
-});
-
-describe('wording true to Codex', () => {
-  const worktree = (agent?: { runtime: 'codex' | 'claude'; label: string }) => runInstructions(input('hi', { env: { KLAUD_WORKTREE: cwd } }), 'kay', agent);
-
-  it('says the sandbox denies .env files, and how to keep a server running without run_in_background', () => {
-    const codex = worktree({ runtime: 'codex', label: 'Codex' });
-    expect(codex).toMatch(/your sandbox denies \.env files/);
-    expect(codex).not.toMatch(/\.env file asks them first/);
-    expect(codex).toContain('BELUGA_KEEP=1 nohup npm run dev > .beluga/dev.log 2>&1 &');
-    expect(codex).not.toContain('run_in_background');
-  });
-
-  it("keeps Claude's words as they were", () => {
-    const claude = worktree();
-    expect(claude).toMatch(/\.env file asks them first/);
-    expect(claude).toContain('run_in_background works too');
   });
 });
 

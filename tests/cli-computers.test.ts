@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { type ComputersLink, addComputer, addOverSsh, forgetDevice, listComputers } from '../src/cli/computers.js';
+import { type ComputersLink, addComputer, addOverSsh, forgetDevice } from '../src/cli/computers.js';
 import type { Io } from '../src/cli/io.js';
 import { type ComputerPairLink, pairComputer } from '../src/cli/pair.js';
 import type { SetDeviceView } from '../src/machines/controllers.js';
@@ -30,21 +30,6 @@ function pairing(steps: Array<Awaited<ReturnType<ComputerPairLink['status']>>>):
 const open = { link: LINK, code: 'K7QM-4XPA-R2TD', expiresAt: Date.now() + 600_000 };
 
 describe('beluga pair --computer', () => {
-  it('prints a link, a code and a QR, then the app’s pictures, then that it joined', async () => {
-    const io = capture();
-    const link = pairing([{ open }, { open: { ...open, waiting: { name: 'MacBook', fingerprint: FP } } }, { open: { ...open, waiting: { name: 'MacBook', fingerprint: FP } } }, { last: { kind: 'joined', app: 'MacBook' } }]);
-    expect(await pairComputer(link, io, { tty: false, columns: 200, pollMs: 1 })).toBe(0);
-    const text = io.text();
-    expect(text).toContain(LINK);
-    expect(text).toContain('K7QM-4XPA-R2TD');
-    expect(text).toContain('Or scan it:');
-    expect(text).toContain('for 10:00');
-    // The pictures are said once, however often it looks.
-    expect(text.split(FP)).toHaveLength(2);
-    expect(text).toContain('“MacBook” wants to add this computer');
-    expect(text).toContain('Joined: this computer is now one of your devices, driven from MacBook');
-  });
-
   it('--json says each step on its own line, for an SSH pairing to read', async () => {
     const io = capture();
     const link = pairing([{ open: { ...open, waiting: { name: 'MacBook', fingerprint: FP } } }, { last: { kind: 'joined', app: 'MacBook' } }]);
@@ -99,22 +84,14 @@ function computers(devices: SetDeviceView[], joins: { offer?: Error; approve?: E
     },
     joinCancel: async () => void (link.cancelled += 1),
     sshPair: async (host: string) => ({ name: host, platform: 'linux' as const, version: '0.9.0', fingerprint: FP, sshChecked: true }),
+    copy: async () => ({ copied: false }),
+    makeMine: async () => ({ copied: false }),
+    startFresh: async () => ({ copied: false }),
   };
   return link;
 }
 
 describe('beluga computers', () => {
-  it('lists who may drive this computer, your computers and the rest of your set', async () => {
-    const io = capture();
-    const devices = [dev({ name: 'MacBook' }), dev({ id: 'bbbbbbbbbbbbbbbb', name: 'this one', role: 'computer', platform: 'linux', self: true }), dev({ id: 'cccccccccccccccc', name: 'Pixel 9', role: 'phone', platform: 'android' })];
-    expect(await listComputers(computers(devices), io)).toBe(0);
-    const text = io.text();
-    expect(text).toMatch(/May drive this computer:\n {2}MacBook {2}Beluga app on Mac, signed in 1 ?h(our)? ago/);
-    expect(text).toContain('Your computers:\n  mini  Linux · Beluga 0.9.0, offline, last seen 1 min');
-    expect(text).toContain('Your other devices:\n  Pixel 9  phone on Android');
-    expect(text).not.toContain('this one');
-  });
-
   it('forget takes a name or an id, never this computer itself', async () => {
     const devices = [dev({ name: 'MacBook' }), dev({ id: 'bbbbbbbbbbbbbbbb', name: 'mini', role: 'computer', platform: 'linux', self: true })];
     const link = computers(devices);

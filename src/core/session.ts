@@ -141,6 +141,8 @@ export interface SessionOptions {
   readonly terminals?: TerminalManager;
   /** Show a desktop notification (omitted in tests: the inbox still fills). */
   readonly desktopNotify?: (n: import('./notify.js').DesktopNote) => void;
+  /** Show it on one of your devices' screens instead (work it asked for, BLG-1341); false: that device isn't linked. */
+  readonly deviceNotify?: (device: string, n: import('./notify.js').DesktopNote) => boolean;
   /** Open a URL or file with the system (injected in tests). */
   readonly open?: (target: string) => void;
   /** Open a web page on the screen in use (its `openExternal` capability), else with the system: an MCP sign-in's page. */
@@ -160,6 +162,8 @@ export interface SessionOptions {
   readonly replayFile?: string;
   /** Where the details of Claude's steps are kept across restarts (omit in tests: memory only). */
   readonly stepsDir?: string;
+  /** Where slow commands' times are kept per project (BLG-1378; omit in tests: memory only). */
+  readonly commandTimesFile?: string;
   /** Read Claude Code conversations from other tools (omitted in tests and the demo). */
   readonly findConversation?: (dir: string, self: { id: string; name: string }, opts?: { sessionId?: string; prefer?: string }) => Promise<Conversation | undefined>;
   /** Read Conductor's and Claude Code's data about worktrees Beluga didn't make (omitted in tests and the demo). */
@@ -216,6 +220,7 @@ const GUARDED = new Set([
   'fs_tree',
   'fs_put',
   'fs_op',
+  'fs_chunks',
   'ws_invite',
   'ws_leave',
   'ws_roster',
@@ -1590,6 +1595,7 @@ export class Session {
       case 'fs_tree':
       case 'fs_put':
       case 'fs_op':
+      case 'fs_chunks':
         // The host checks who may list, write and remove (a folder shared to sync with them).
         return this.sync.serve(from, body);
       case 'fs_list_result':
@@ -1598,7 +1604,12 @@ export class Session {
       case 'fs_tree_result':
       case 'fs_put_result':
       case 'fs_op_result':
+      case 'fs_chunks_result':
         this.files.settle(from, body.reqId, body);
+        return;
+      case 'fs_synced':
+        // A friend's copy of one of your synced folders caught up (BLG-1375): the host tells whether it's your latest.
+        if (from !== this.selfId) this.sync.host.peerHas(from, body.share, body.digest);
         return;
       case 'fs_changed': {
         // Previews of it (Changes, Files, Scratch) read it again: a rewritten picture shows the new one.
@@ -1732,7 +1743,8 @@ export class Session {
     const spec = parseShareSpec(`${dir}${writable ? ':rw' : ''}`, process.cwd());
     if (!existsSync(spec.root)) return opts.quiet ? undefined : this.toast(`${spec.root} doesn't exist`, 'warn');
     const previous = this.opts.shares.configs.find((c) => path.resolve(c.root) === path.resolve(spec.root) && !c.name.startsWith('ws-') && !c.name.startsWith('local-') && c.name !== ATTACHMENT_SHARE);
-    if (previous) this.unshareFolder(previous.name, true, true);
+    // A change of how it's shared, not a stop: those who still see it hear only the new setting (BLG-1367).
+    if (previous) this.unshareFolder(previous.name, true, true, only?.length ? only : undefined);
     const taken = new Set(this.opts.shares.configs.map((c) => c.name));
     const name = taken.has(spec.name) ? (Array.from({ length: 98 }, (_, i) => `${spec.name.slice(0, 60)}-${i + 2}`).find((n) => !taken.has(n)) ?? spec.name) : spec.name;
     const base = { ...spec, name, ...(opts.sync ? { sync: true } : {}) };
@@ -1748,13 +1760,18 @@ export class Session {
     this.toast(`Sharing ${path.basename(spec.root) || name} with ${who}${opts.sync ? ' (synced: they can add and remove files)' : writable ? ' (your agent may edit it)' : ' (read-only)'}`, 'success');
   }
 
-  /** `keep`: it's about to be shared again (a change of who sees it): stays saved. */
-  unshareFolder(name: string, quiet = false, keep = false): void {
+  /**
+   * `keep`: it's about to be shared again (a change of who sees it or how): stays saved, and the
+   * screens and friends hear only the new setting, once it's shared again. `stillFor`: who'll see it
+   * then, so they're not told it stopped first (BLG-1367).
+   */
+  unshareFolder(name: string, quiet = false, keep = false, stillFor?: readonly string[]): void {
     const config = this.opts.shares.configs.find((c) => c.name === name);
     if (!config) return quiet ? undefined : this.toast(`Nothing called ${name} is shared`, 'warn');
-    for (const to of config.private ? (config.allowed ?? []) : []) this.send({ kind: 'share_offer', name, writable: config.writable, active: false }, { to });
+    for (const to of config.private ? (config.allowed ?? []) : []) if (!stillFor?.includes(to)) this.send({ kind: 'share_offer', name, writable: config.writable, active: false }, { to });
     this.opts.shares.remove(name);
-    if (!keep) this.sync.forgetShare(config.root);
+    if (keep) return;
+    this.sync.forgetShare(config.root);
     this.updateProfile({ shares: this.opts.shares.infos });
     this.publishShares();
     if (!quiet) this.toast(`Stopped sharing ${name}`);

@@ -1,5 +1,6 @@
 import type { MessageVia } from '../protocol.js';
 import { chatOf } from '../core/chat/launch.js';
+import { signedOutNow } from '../account/engine.js';
 import { answerFriendOffer, askFriend, askFriendThrough, sendFriendOffer } from '../core/friend-offers.js';
 import { networkEnabled, networkOf, networkStatus, networkSwitchOf } from '../core/network.js';
 import { revealInFinder, systemOpen } from '../core/os-open.js';
@@ -27,6 +28,7 @@ const maybeNet = (s: Session): ReturnType<typeof networkOf> | undefined => {
 async function setEnabled(s: Session, on: boolean): Promise<ReturnType<typeof networkStatus>> {
   const sw = networkSwitchOf(s);
   if (!sw) throw new Error('Only the Beluga app (its daemon) can be on the network');
+  if (on && signedOutNow(s)) throw new Error('Sign in to your account first: signed out, nothing of it is on the network.');
   saveSettings({ network: on });
   const effective = networkEnabled({ network: on });
   await sw.set(effective);

@@ -10,7 +10,7 @@ import { toast, useApi, useApp, useBeluga } from '../../lib/beluga.js';
 import { revealInFinder } from '../../lib/files.js';
 import { pickFolders } from '../../lib/projects.js';
 import { revealLabel } from '../../lib/os-words.js';
-import { type Tone, ago, eventWords, linkTarget, peerWords, syncWords, tilde, whoSees } from './files-page-model.js';
+import { type Tone, ago, eventWords, linkTarget, peerWords, syncWords, tilde, whoSees, peerState } from './files-page-model.js';
 import s from './files-page.module.css';
 
 /** The clock the cards' "2 min ago" reads: each half minute while you look. */
@@ -196,10 +196,12 @@ export function MyShareCard({ share }: { share: MyShare }) {
           {people.length || keeping.length ? (
             (people.length ? people : keeping.map((p) => p.peerId)).map((id) => {
               const seen = keeping.find((p) => p.peerId === id);
+              const state = peerState(seen);
               return (
-                <div key={id} className={s.fact}>
+                <div key={id} className={s.fact} data-state={seen ? state : undefined}>
                   <Avatar name={nameOf(id)} id={id} size={16} />
                   <span>{seen ? peerWords(seen, nameOf(id), now) : `${nameOf(id)} can open it here in Beluga, and hasn’t synced it to their Mac yet`}</span>
+                  {seen && state !== 'unknown' ? <Icon name={state === 'latest' ? 'check' : 'clock'} size={12} className={state === 'latest' ? s.latestMark : s.behindMark} aria-label={state === 'latest' ? 'Has your latest' : 'Not up to date yet'} /> : null}
                 </div>
               );
             })

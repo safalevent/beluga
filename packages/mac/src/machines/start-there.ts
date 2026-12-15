@@ -9,10 +9,11 @@ import { toast, type UiStore, useBeluga } from '../lib/beluga.js';
 import { useActions } from '../lib/actions.js';
 import { thisComputer, upFirst } from '../lib/os-words.js';
 import { runsOnFor } from '../chat/RunsOn.js';
+import { runtimeIn } from '../chat/my-agent.js';
 import { ensureMachine, machineClientOf } from './pane-clients.js';
 import { onMachine, paneOf, sameView } from './pane-model.js';
-import { currentMachines } from './use-machines.js';
-import { type ChatStart, chatStartArgs, holdReason } from './runs-on-model.js';
+import { currentMachines, refreshMachines } from './use-machines.js';
+import { type ChatStart, chatStartArgs, holdReason, reachFirst, whyNot } from './runs-on-model.js';
 import { noteStarted } from './started.js';
 
 /**
@@ -44,6 +45,8 @@ export interface Starting {
   readonly shown: boolean;
   /** Where the window was when it started. */
   readonly from: View;
+  /** Start it again, the same way (the failed page's Try Again). */
+  readonly retry?: () => void;
 }
 
 let current: Starting | undefined;
@@ -96,17 +99,48 @@ export function routeFor(home: SocketClient, project: { readonly id?: string; re
 
 const CONNECT_MS = 20_000;
 const POLL_MS = 700;
+/** How long getting a project ready rides over a link that drops (a computer's Wi-Fi blinking) before it says so. */
+const READY_LOST_MS = 60_000;
+/** Reaching a computer that looked asleep: this many tries (each up to the daemon's own wait), this far apart. */
+const REACH_TRIES = 3;
+const REACH_GAP_MS = 3_000;
 const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
 
+/** Words for a computer that still doesn't answer: what it may be, and what to do. */
+const noAnswer = (name: string): string => `${name} didn’t answer. It may be asleep, turned off or offline: wake it (or check its network), then Try Again.`;
+
+/**
+ * The computer's client, dialled again while it fails (a pane link that couldn't open tries anew:
+ * ensureMachine does nothing while one is open or opening).
+ */
 export async function clientOf(machine: MachineView, d: Pick<StartDeps, 'home' | 'windowUi'>): Promise<SocketClient> {
-  ensureMachine(machine.id, d.home, d.windowUi);
   const until = Date.now() + CONNECT_MS;
   for (;;) {
+    ensureMachine(machine.id, d.home, d.windowUi);
     const c = machineClientOf(machine.id);
     if (c) return c;
-    if (Date.now() > until) throw new Error(`${machine.name} can’t be reached right now`);
+    if (Date.now() > until) throw new Error(noAnswer(machine.name));
     await sleep(150);
   }
+}
+
+/**
+ * A computer that looked asleep or offline, reached now (BLG-1325): your Mac asks it again a few
+ * times, and once it answers, checks it can run `runtime` (what it said before it slept may be old).
+ * → it as it is now.
+ */
+async function reachNow(home: SocketClient, machine: MachineView, runtime: string): Promise<MachineView> {
+  for (let i = 0; i < REACH_TRIES; i++) {
+    const now = (await home.call('machines.reach', machine.id).catch(() => null)) as MachineView | null;
+    if (now?.status === 'online') {
+      refreshMachines(home);
+      const why = whyNot(now, runtime);
+      if (why) throw new Error(`${now.name} answered, but can’t take it: ${why}.`);
+      return now;
+    }
+    if (i < REACH_TRIES - 1) await sleep(REACH_GAP_MS);
+  }
+  throw new Error(noAnswer(machine.name));
 }
 
 /** The project's id on that computer: there already, or made ready there (each step shown). */
@@ -138,11 +172,18 @@ export async function projectReadyOn(client: SocketClient, machine: MachineView,
   if (!origin) throw new Error(`${project.name} has no git origin here to get it from, so ${machine.name} can’t get it`);
   let run = (await client.call('machines.ready.start', origin, project.name, ...(project.plastic ? [project.plastic] : []))) as ReadyRun;
   onRun?.(run);
+  let heard = Date.now();
   while (run.state !== 'done') {
     if (run.state === 'failed') throw new Error(readyLine(run));
     await sleep(POLL_MS);
+    // A link that drops a moment (undefined) is asked again; a run the computer doesn't know any more (null) is over.
     const next = (await client.call('machines.ready.status', run.id).catch(() => undefined)) as ReadyRun | null | undefined;
-    if (!next) throw new Error(`${machine.name} stopped getting ${project.name} ready`);
+    if (next === null) throw new Error(`${machine.name} stopped getting ${project.name} ready`);
+    if (next === undefined) {
+      if (Date.now() - heard > READY_LOST_MS) throw new Error(`${machine.name} stopped answering while getting ${project.name} ready. ${noAnswer(machine.name)}`);
+      continue;
+    }
+    heard = Date.now();
     run = next;
     onRun?.(run);
   }
@@ -186,14 +227,23 @@ async function make(client: SocketClient, projectId: string | undefined, what: W
   }
 }
 
+/** How a start goes: the work's runtime, and whether to reach the computer first (it looked asleep). */
+export interface StartHow {
+  readonly runtime: string;
+  readonly reach?: boolean;
+}
+
 /**
  * Start `what` on `machine`, in this Mac's `project` (none: work outside a project). Shows its page
- * while it gets there; opens what it made there at once (or, if you went elsewhere, says so).
+ * while it gets there; opens what it made there at once (or, if you went elsewhere, says so). A
+ * failure keeps the page with Try Again, which reaches the computer first.
  */
-export async function startThere(d: StartDeps, machine: MachineView, project: { readonly id: string; readonly name: string } | undefined, what: WorkToStart): Promise<boolean> {
+export async function startThere(d: StartDeps, machine: MachineView, project: { readonly id: string; readonly name: string } | undefined, what: WorkToStart, how?: StartHow): Promise<boolean> {
   const words = what.kind === 'worktree' ? 'a worktree' : what.kind === 'chat' ? 'a chat' : what.kind === 'plan' ? 'a plan' : 'a sentinel';
-  set({ machine, what: project ? `${words} in ${project.name}` : words, phase: 'connecting', shown: true, from: d.home.store.getState().view });
+  const retry = how ? () => void startThere(d, machine, project, what, { ...how, reach: true }) : undefined;
+  set({ machine, what: project ? `${words} in ${project.name}` : words, phase: 'connecting', shown: true, from: d.home.store.getState().view, ...(retry ? { retry } : {}) });
   try {
+    if (how?.reach) machine = await reachNow(d.home, machine, how.runtime);
     const client = await clientOf(machine, d);
     patch({ client });
     const projectId = project ? await projectOn(client, machine, project, d) : undefined;
@@ -230,13 +280,23 @@ export type Sent = 'sent' | 'held' | 'here';
  * Where Runs on sends work in this Mac's `projectId` ('chats' or none: outside a project, `folder`:
  * a folder chat's folder on this Mac): started there ('sent'); held when the chip names a computer
  * that can't take it, said in words and nothing started ('held'); or made here by the caller ('here').
+ * `ownRuntime`: the runtime the work itself picked; none: the project's agent, else yours (BLG-1325).
  */
-export function sendToComputer(d: StartDeps, projectId: string | undefined, runtime: string, what: WorkToStart, folder?: string): Sent {
+export function sendToComputer(d: StartDeps, projectId: string | undefined, ownRuntime: string | undefined, what: WorkToStart, folder?: string): Sent {
   if (d.machine) return 'here';
   const project = projectId && projectId !== 'chats' ? d.home.store.getState().projects.find((p) => p.id === projectId) : undefined;
+  const runtime = ownRuntime ?? runtimeIn(d.home.store.getState().prefs, project?.name);
   const machines = currentMachines();
   const route = routeFor(d.home, project ? { id: project.id, name: project.name } : undefined, runtime);
-  const why = holdReason(route, runsOnFor(project?.id, d.home.store.getState().prefs.runOn, machines), machines, runtime, upFirst(thisComputer()), folder);
+  const picked = runsOnFor(project?.id, d.home.store.getState().prefs.runOn, machines);
+  const where = project ? { id: project.id, name: project.name } : undefined;
+  // It looked asleep or offline (BLG-1325): reach it first, on the starting page, instead of refusing.
+  const sleeping = reachFirst(route, picked, machines, folder);
+  if (sleeping) {
+    void startThere(d, sleeping, where, what, { runtime, reach: true });
+    return 'sent';
+  }
+  const why = holdReason(route, picked, machines, runtime, upFirst(thisComputer()), folder);
   if (why) {
     toast(d.home, why, 'warn');
     return 'held';
@@ -245,6 +305,6 @@ export function sendToComputer(d: StartDeps, projectId: string | undefined, runt
     if (route.why) toast(d.home, route.why, 'info');
     return 'here';
   }
-  void startThere(d, route.machine, project ? { id: project.id, name: project.name } : undefined, what);
+  void startThere(d, route.machine, where, what, { runtime });
   return 'sent';
 }

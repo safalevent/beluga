@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { once, presetTrigger } from '../packages/mac/src/chat/schedule-model.js';
-import { NO_TIME, type TimeDetect, escape, heldTime, pickPreset, scheduleWhen, typed } from '../packages/mac/src/chat/schedule-detect.js';
+import { NO_TIME, type TimeDetect, escape, heldTime, offerTime, pickPreset, scheduleWhen, typed } from '../packages/mac/src/chat/schedule-detect.js';
 
 /** A time typed at the start of a schedule's message becomes its When on Space; esc gives the words back (BLG-1267). */
 
@@ -104,5 +104,24 @@ describe('a preset picked', () => {
     const picked = pickPreset(detect);
     expect(scheduleWhen(picked, text, 'in-1h', NOW).trigger).toEqual(presetTrigger('in-1h', NOW));
     expect(type(' the build ', { detect: picked, text }).detect.held).toBeUndefined();
+  });
+});
+
+describe('an ordinary message that starts with a time (BLG-1376)', () => {
+  it('offers that time, with the message after it', () => {
+    expect(offerTime('in 10 minutes can we do this', NOW)).toMatchObject({ phrase: 'in 10 minutes', at: TEN_MINUTES, message: 'can we do this' });
+  });
+
+  it('offers nothing for the time alone, a time in the middle, or one you said no to', () => {
+    expect(offerTime('in 10 minutes', NOW)).toBeUndefined();
+    expect(offerTime('check the build in 10 minutes', NOW)).toBeUndefined();
+    expect(offerTime("tomorrow's notes are up", NOW)).toBeUndefined();
+    expect(offerTime('in 10 minutes can we do this', NOW, 'in 10 minutes')).toBeUndefined();
+  });
+
+  it('taken, holds the same words as the When', () => {
+    const text = 'in 10 minutes can we do this';
+    const said = offerTime(text, NOW)!;
+    expect(scheduleWhen({ held: said.phrase }, text, 'tomorrow', NOW)).toMatchObject({ trigger: once(TEN_MINUTES), message: 'can we do this' });
   });
 });

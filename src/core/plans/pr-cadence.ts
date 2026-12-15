@@ -11,6 +11,9 @@ import { type Plan, planMainMerge, planPrs } from './model.js';
 export const PLAN_PR_SLOW_MS = 2 * 60_000;
 /** Something about to change on it. */
 export const PLAN_PR_FAST_MS = 15_000;
+
+/** How often done plans are asked of git whether their branch reached main outside Beluga (on a tick; at start and on focus at once). */
+export const PLAN_LANDED_EVERY_MS = 5 * 60_000;
 /** After Beluga pushes the plan's branch, looked at fast this long (GitHub works out conflicts and checks a little after a push). */
 export const PLAN_PR_PUSHED_FOR_MS = 2 * 60_000;
 /** You came back to the window: a PR not looked at in this long is looked at now. */

@@ -1,21 +1,23 @@
 import { useState } from 'react';
-import { type TeamEnvAsk, type TeamEnvChoice, type TeamEnvShare, teamEnvDetail, teamEnvWords, teamShareDetail, teamShareWords, wantPlace } from '@beluga/shared/team-env.js';
+import { type TeamEnvAsk, type TeamEnvChoice, type TeamEnvOffer, type TeamEnvShare, teamEnvDetail, teamEnvWords, teamOfferWords, teamShareDetail, teamShareWords, wantPlace, wantedKeys } from '@beluga/shared/team-env.js';
 import { Icon } from '../../components/Icon.js';
 import { ActionsDropdown } from '../../components/SpecMenu.js';
 import { Button, IconButton, Tip } from '../../components/ui.js';
 import { toast, useApi, useApp, useBeluga } from '../../lib/beluga.js';
+import { openSheet } from '../../lib/sheets.js';
 import { sameDeep } from '../../lib/stable.js';
 import s from './env-asks.module.css';
 import { thisComputer } from '../../lib/os-words.js';
 
 const NO_ASKS: readonly TeamEnvAsk[] = [];
 const NO_SHARES: readonly TeamEnvShare[] = [];
+const NO_OFFERS: readonly TeamEnvOffer[] = [];
 /** Key names shown on the row; the rest are in the tip. */
 const SHOWN = 3;
 
 /** Whether a project's Environment has a team line to show (an ask, one of yours waiting, or Always on). */
 export function useTeamEnvLines(projectId: string): boolean {
-  return useApp((st) => (st.team.envAsks ?? NO_ASKS).some((a) => a.projectId === projectId) || (st.team.envShares ?? NO_SHARES).some((x) => x.projectId === projectId) || Boolean(st.team.envAsked?.[projectId]) || (Boolean(st.team.teams[projectId]) && (st.team.envAlways ?? []).includes(projectId)));
+  return useApp((st) => (st.team.envAsks ?? NO_ASKS).some((a) => a.projectId === projectId) || (st.team.envOffers ?? NO_OFFERS).some((o) => o.projectId === projectId) || (st.team.envShares ?? NO_SHARES).some((x) => x.projectId === projectId) || Boolean(st.team.envAsked?.[projectId]) || (Boolean(st.team.teams[projectId]) && (st.team.envAlways ?? []).includes(projectId)));
 }
 
 /**
@@ -78,15 +80,68 @@ export function TeamEnvShares({ projectId }: { projectId: string }) {
   );
 }
 
+/** The first few names, and a "+N more" whose tip has every one. */
+function KeyNames({ wants }: { wants: TeamEnvAsk['wants'] }) {
+  const keys = [...new Set(wants.flatMap((w) => w.keys))];
+  return (
+    <>
+      {keys.slice(0, SHOWN).map((k) => (
+        <code key={k} className={s.key}>
+          {k}
+        </code>
+      ))}
+      {keys.length > SHOWN ? (
+        <Tip label={teamEnvDetail(wants)}>
+          <span className={s.moreKeys}>+{keys.length - SHOWN} more</span>
+        </Tip>
+      ) : null}
+    </>
+  );
+}
+
 /**
- * A teammate's Mac lacks .env keys yours has (BLG-1071): their names, then Send Once, Don't Send,
- * or behind ••• Always for This Team. Only those keys go, over the encrypted link.
+ * A teammate has .env keys this Mac lacks (BLG-1363): their names, then Review (every name, to
+ * tick, then Ask), or Not Now. Nothing is asked before you say so.
+ */
+function TeamOfferRow({ offer }: { offer: TeamEnvOffer }) {
+  const api = useApi();
+  const { client } = useBeluga();
+  const [busy, setBusy] = useState(false);
+  const skip = (): void => {
+    setBusy(true);
+    void api.team
+      .envOfferSkip(offer.id)
+      .catch((err: unknown) => toast(client, err instanceof Error ? err.message : String(err), 'error'))
+      .finally(() => setBusy(false));
+  };
+  return (
+    <div className={s.ask} role="status" aria-label={teamOfferWords(offer)} title={teamEnvDetail(offer.wants)}>
+      <Icon name="download" size={13} className={s.icon} />
+      <span className={s.text}>
+        <strong>{offer.name}</strong> has
+        <KeyNames wants={offer.wants} />
+        <span className={s.detail}> · {thisComputer()} lacks {wantedKeys(offer.wants) === 1 ? 'it' : 'them'}</span>
+      </span>
+      <Button size="small" disabled={busy} onClick={() => openSheet({ kind: 'team_env_pick', mode: 'offer', id: offer.id })}>
+        Review
+      </Button>
+      <Button size="small" variant="quiet" disabled={busy} onClick={skip}>
+        Not Now
+      </Button>
+    </div>
+  );
+}
+
+/**
+ * A teammate's Mac lacks .env keys yours has (BLG-1071): their names, then Review (every name, to
+ * tick, then Send: BLG-1363), Don't Send, or behind ••• all of them once, or Always for This Team.
+ * Only the keys sent go, over the encrypted link.
  */
 function TeamEnvRow({ ask }: { ask: TeamEnvAsk }) {
   const api = useApi();
   const { client } = useBeluga();
   const [busy, setBusy] = useState(false);
-  const keys = [...new Set(ask.wants.flatMap((w) => w.keys))];
+  const n = wantedKeys(ask.wants);
   const decide = (choice: TeamEnvChoice): void => {
     setBusy(true);
     void api.team
@@ -105,29 +160,25 @@ function TeamEnvRow({ ask }: { ask: TeamEnvAsk }) {
       <Icon name="lock" size={13} className={s.icon} />
       <span className={s.text}>
         <strong>{ask.name}</strong> asks for
-        {keys.slice(0, SHOWN).map((k) => (
-          <code key={k} className={s.key}>
-            {k}
-          </code>
-        ))}
-        {keys.length > SHOWN ? (
-          <Tip label={teamEnvDetail(ask.wants)}>
-            <span className={s.moreKeys}>+{keys.length - SHOWN} more</span>
-          </Tip>
-        ) : null}
+        <KeyNames wants={ask.wants} />
         <span className={s.detail}>
-          from {ask.wants.length === 1 ? wantPlace(ask.wants[0]!) : 'your env files'} · their computer lacks {ask.wants.reduce((n, w) => n + w.keys.length, 0) === 1 ? 'it' : 'them'}
+          from {ask.wants.length === 1 ? wantPlace(ask.wants[0]!) : 'your env files'} · their computer lacks {n === 1 ? 'it' : 'them'}
         </span>
       </span>
-      <Tip label="Only these keys go, over your encrypted link. Nothing they already have changes.">
-        <Button size="small" disabled={busy} onClick={() => decide('once')}>
-          Send Once
+      <Tip label="See every key, and tick the ones that go">
+        <Button size="small" disabled={busy} onClick={() => openSheet({ kind: 'team_env_pick', mode: 'ask', id: ask.id })}>
+          Review
         </Button>
       </Tip>
       <Button size="small" variant="quiet" disabled={busy} onClick={() => decide('never')}>
         Don’t Send
       </Button>
-      <ActionsDropdown items={[{ label: 'Always for This Team', hint: 'Teammates get keys they lack without asking; Ask Each Time takes it back', onSelect: () => decide('always') }]}>
+      <ActionsDropdown
+        items={[
+          { label: n === 1 ? 'Send It Once' : `Send All ${n} Once`, hint: 'Only these keys go, over your encrypted link. Nothing they already have changes.', onSelect: () => decide('once') },
+          { label: 'Always for This Team', hint: 'Teammates get keys they lack without asking; Ask Each Time takes it back', onSelect: () => decide('always') },
+        ]}
+      >
         <IconButton size="small" icon="more" label="More for sending env keys" disabled={busy} />
       </ActionsDropdown>
     </div>
@@ -139,14 +190,18 @@ export function TeamEnvAsks({ projectId }: { projectId: string }) {
   const api = useApi();
   const { client } = useBeluga();
   const asks = useApp((st) => (st.team.envAsks ?? NO_ASKS).filter((a) => a.projectId === projectId), sameDeep);
+  const offers = useApp((st) => (st.team.envOffers ?? NO_OFFERS).filter((o) => o.projectId === projectId), sameDeep);
   const asked = useApp((st) => st.team.envAsked?.[projectId], sameDeep);
   const always = useApp((st) => Boolean(st.team.teams[projectId]) && (st.team.envAlways ?? []).includes(projectId));
   const shared = useApp((st) => (st.team.envShares ?? NO_SHARES).some((x) => x.projectId === projectId));
-  if (!asks.length && !asked && !always && !shared) return null;
+  if (!asks.length && !offers.length && !asked && !always && !shared) return null;
   const forget = (): void => void api.team.envForget(projectId).catch((err: unknown) => toast(client, err instanceof Error ? err.message : String(err), 'error'));
   return (
     <div className={s.list}>
       <TeamEnvShares projectId={projectId} />
+      {offers.map((o) => (
+        <TeamOfferRow key={o.id} offer={o} />
+      ))}
       {asks.map((a) => (
         <TeamEnvRow key={a.id} ask={a} />
       ))}

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { type DomainState, initialState, reduce } from '../src/core/store.js';
 import { compactText, parseContextEvent } from '../src/core/context-log.js';
-import { breakdownRows, dividerText, isCompactItem, meterModel, usageLine, whenText } from '../packages/mac/src/chat/context-model.js';
+import { breakdownRows, isCompactItem, meterModel, usageLine } from '../packages/mac/src/chat/context-model.js';
 
 const CH = 'ws:w1';
 const ev = (event: 'context' | 'compact', data: object, ts = 1000, requestId = 'r1') =>
@@ -85,18 +85,6 @@ describe('the Mac meter model', () => {
     s = reduce(s, ev('context', { used: 10_000, window: 200_000 }));
     s = reduce(s, { type: 'agent_event', owner: 'me', requestId: 'run', requester: 'me', event: 'started', text: '', ts: 5, channel: CH });
     expect(meterModel(s, CH)?.busy).toBe(true);
-  });
-
-  it('words the divider: compacted, auto-compacted, running, unfinished', () => {
-    const now = Date.UTC(2026, 9, 19, 15, 0);
-    const at = now - 30 * 60_000;
-    const item = (compact: object) => ({ id: 'd', type: 'system' as const, channel: CH, text: '', ts: at, level: 'info' as const, compact: compact as never });
-    expect(dividerText(item({ state: 'done', pre: 152_000, post: 21_000, trigger: 'manual' }), false, now)).toBe(`Context compacted · 152k → 21k tokens · ${whenText(at, now)}`);
-    expect(dividerText(item({ state: 'done', pre: 152_000, post: 21_000, trigger: 'auto' }), false, now)).toMatch(/^Auto-compacted · 152k → 21k/);
-    expect(dividerText(item({ state: 'running', trigger: 'auto' }), false, now)).toBe('Context nearly full · compacting…');
-    expect(dividerText(item({ state: 'running' }), false, now)).toBe('Compacting…');
-    expect(dividerText(item({ state: 'running' }), true, now)).toMatch(/^Compaction didn’t finish/);
-    expect(whenText(now - 3 * 86_400_000, now)).toMatch(/,/);
   });
 
   it('turns the breakdown into rows with their share of the window', () => {

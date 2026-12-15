@@ -20,7 +20,7 @@ const shim = await vi.hoisted(async () => {
   return { dir, log };
 });
 
-import { REFS_RECOUNT_MS, refsMark, status } from '../src/workspaces/git.js';
+import { refsMark, status } from '../src/workspaces/git.js';
 
 const sh = (cwd: string, ...args: string[]) => execFileSync('git', ['-c', 'user.email=t@t', '-c', 'user.name=T', ...args], { cwd, stdio: 'pipe' }).toString();
 const counts = (): number => readFileSync(shim.log, 'utf8').split('\n').filter((l) => l.startsWith('rev-list --left-right')).length;
@@ -92,6 +92,5 @@ describe.skipIf(process.platform === 'win32')('a worktree’s commits against it
     expect(await refsMark(wt)).not.toBe(withBranch);
     // Not a checkout's own folder: nothing to mark, git is asked every time.
     expect(await refsMark(base)).toBeUndefined();
-    expect(REFS_RECOUNT_MS).toBe(5 * 60_000);
   }, 20_000);
 });

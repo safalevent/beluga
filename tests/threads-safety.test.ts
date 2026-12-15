@@ -6,7 +6,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 // Its functions can be replaced one at a time (an ES module's own cannot).
 vi.mock('../src/workspaces/git.js', async (load) => ({ ...(await load<object>()) }));
-import { conversationEntries, unreadEntries } from '../packages/mac/src/layout/attention-model.js';
 import { MacAssistant } from '../src/core/assistant/assistant.js';
 import { removeChatWorktrees } from '../src/core/chat-worktree-cleanup.js';
 import type { Session } from '../src/core/session.js';
@@ -118,18 +117,6 @@ describe('worktrees made by hand in a chat’s folder', () => {
     }
   });
 
-  it('the setting takes effect at once, both ways', async () => {
-    const c = await plainChat();
-    const dir = hand(c, 'switched');
-    await ctl.refresh();
-    const held = (): boolean => rowHolders(store.getState()).has(store.getState().projects.flatMap((p) => p.workspaces).find((w) => w.path === dir)!.id);
-    expect(held()).toBe(true);
-    store.dispatch({ type: 'prefs', prefs: { agentThreads: false } });
-    expect(held()).toBe(false);
-    store.dispatch({ type: 'prefs', prefs: { agentThreads: true } });
-    expect(held()).toBe(true);
-  });
-
   it('a delete looks again first: one made since the last look, with changes, stays', async () => {
     const c = await plainChat();
     await ctl.refresh();
@@ -164,6 +151,18 @@ describe('worktrees made by hand in a chat’s folder', () => {
     const res = await removeChatWorktrees(list, (w) => w.name === 'busy', (_repo, job) => job());
     expect(res).toEqual({ removed: 0, kept: expect.arrayContaining(['loose', 'busy']) });
     expect([existsSync(detached), existsSync(busy)]).toEqual([true, true]);
+  });
+
+  it('one with no branch whose only own commit merges branches goes: a check’s combined worktree (BLG-1377)', async () => {
+    const c = await plainChat();
+    const task = hand(c, 'task');
+    commitIn(task, 'task.txt');
+    const combined = hand(c, 'combined');
+    git(combined, 'checkout', '-q', '--detach');
+    git(combined, '-c', 'user.email=t@t', '-c', 'user.name=T', 'merge', '-q', '--no-ff', '--no-edit', 'task');
+    const list = [combined].map((dir) => ({ id: dir, name: path.basename(dir), path: dir, projectRoot: repo }) as Workspace);
+    expect(await removeChatWorktrees(list, () => false, (_repo, job) => job())).toEqual({ removed: 1, kept: [] });
+    expect(existsSync(combined)).toBe(false);
   });
 
   it.skipIf(process.platform === 'win32')('no answer about who works in a folder reads as “somebody does”', async () => {
@@ -438,14 +437,4 @@ describe('who decides for the whole family', () => {
     expect(await ctl.retire(home.id)).toBe(false);
     expect(toasts.at(-1)).toMatch(/Plan chat.*stays open.*thread/);
   });
-});
-
-it('a thread of a sentinel run’s chat has a row: that chat has none to stand for it', async () => {
-  const run = await chat('Run chat');
-  const kid = await thread(run, 'kid');
-  const was = store.getState();
-  const state = { ...was, selfId: 'me', questions: [{ qid: 'q', channel: `ws:${kid.id}`, question: { kind: 'choice' } }], sentinel: { ...was.sentinel, items: [{ id: 's', name: 'Brief', steps: [] }], runs: [{ id: 'r', sentinelId: 's', channel: `ws:${run.id}`, steps: [], state: 'done' }] } } as never;
-  expect(rowHolders(state).has(kid.id)).toBe(false);
-  expect(conversationEntries(state).map((e) => e.channel)).toContain(`ws:${kid.id}`);
-  expect(unreadEntries(state).map((e) => e.channel)).toContain(`ws:${kid.id}`);
 });

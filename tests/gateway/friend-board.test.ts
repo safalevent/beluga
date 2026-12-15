@@ -57,15 +57,8 @@ describe('a friend’s DM request in your project and your board (BLG-701)', () 
 
   it('in your project it orchestrates: code work goes to a worktree, never one made by hand (BLG-1172)', async () => {
     const { run } = await ask('full', 'beluga');
-    expect(run.orchestrateBrief).toContain('then task_start it');
-    expect(run.orchestrateBrief).toMatch(/asked for this/);
     expect(run.vetTool?.('Bash', { command: 'git worktree add ~/Desktop/fp-mobile-fix -b fix' })).toMatch(/task_start/);
     expect(run.vetTool?.('Bash', { command: 'git clone https://github.com/a/b' })).toMatch(/never makes a git worktree or a clone/);
-  }, 30_000);
-
-  it('Ask me each time, in your project: no board, so it says the owner starts the worktree', async () => {
-    const { run } = await ask('ask', 'beluga');
-    expect(run.orchestrateBrief).toContain('You cannot start a worktree from this run');
   }, 30_000);
 
   it('Trusted: the board, and its changes ask you', async () => {

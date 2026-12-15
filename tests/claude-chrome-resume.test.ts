@@ -5,7 +5,7 @@ import path from 'node:path';
 import type { McpServerStatus, Options } from '@anthropic-ai/claude-agent-sdk';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { AgentRunInput, McpTools } from '../src/agent/types.js';
-import { CHROME_SERVER, chromeLaunch, chromeNote, chromeRow, withChrome } from '../src/agent/runtime/claude/chrome-status.js';
+import { CHROME_SERVER, chromeLaunch, withChrome } from '../src/agent/runtime/claude/chrome-status.js';
 import { SHELL_RESTORE, holdSignIn, signInChanges, signedInWith } from '../src/agent/runtime/claude/sign-in-env.js';
 import { ZSH_COMPAT } from '../src/agent/runtime/claude/zsh-compat.js';
 import { onEndpoint, usageMeter } from '../src/agent/runtime/local.js';
@@ -128,18 +128,6 @@ describe.skipIf(process.platform === 'win32')('a resumed chat keeps Claude in Ch
     expect(Object.keys(env).filter((name) => name.startsWith('BELUGA_SHELL_'))).toEqual([]);
   });
 
-  it('with a sign-in it can’t hold back, the run is told why it has no Chrome', async () => {
-    vi.stubEnv('CLAUDE_ENV_FILE', '');
-    vi.stubEnv('ANTHROPIC_API_KEY', 'sk-ant-api03-daemon');
-    const dir = mkdtempSync(path.join(os.tmpdir(), 'beluga-chrome-resume-'));
-    const backend = createClaudeBackend({ cwd: dir, autoEdit: true, additionalDirectories: [], bridge: room });
-    await backend.run(input(dir, {}));
-    const append = (sdk.options.at(-1)?.systemPrompt as { append?: string }).append ?? '';
-    expect(append).toContain('Claude in Chrome isn’t available in this run');
-    expect(append).toContain('signs in with ANTHROPIC_API_KEY');
-    expect(append).toContain('never tell them to start a new chat');
-  });
-
   it('mcp_servers lists Claude in Chrome as the running session has it', async () => {
     vi.stubEnv('CLAUDE_ENV_FILE', '');
     vi.stubEnv('ANTHROPIC_API_KEY', '');
@@ -158,20 +146,6 @@ describe.skipIf(process.platform === 'win32')('a resumed chat keeps Claude in Ch
 describe('Claude in Chrome in mcp_servers and mcp_sign_in', () => {
   const tools: McpTools = { servers: async () => 'figma: connected', signIn: async (name) => ({ ok: true, text: `signed in to ${name}` }) };
   const on = chromeLaunch({ allowed: true, noChromeFlag: false });
-
-  it('says how it is: connected, extension not found, off, or why the run has none', () => {
-    expect(chromeRow(on, { name: CHROME_SERVER, status: 'connected' } as McpServerStatus)).toBe('Claude in Chrome (claude-in-chrome): connected');
-    expect(chromeRow(on, undefined)).toContain('extension not found');
-    expect(chromeRow(on, { name: CHROME_SERVER, status: 'failed', error: 'no browser' } as McpServerStatus)).toContain('extension not found (no browser)');
-    expect(chromeRow(on, { name: CHROME_SERVER, status: 'disabled' } as McpServerStatus)).toContain('off in this session');
-    const flagged = chromeLaunch({ allowed: false, noChromeFlag: true });
-    expect(chromeRow(flagged, undefined)).toContain('--no-chrome');
-    const keyed = chromeLaunch({ allowed: true, noChromeFlag: false, signIn: 'ANTHROPIC_API_KEY', signInFromPlace: true });
-    expect(chromeRow(keyed, undefined)).toContain('comes from this project’s or this chat’s variables');
-    expect(chromeNote(keyed, true)).toContain('never tell them to start a new chat');
-    expect(chromeNote(on, true)).toBe('');
-    expect(chromeNote(flagged, false)).toBe('');
-  });
 
   it('mcp_sign_in claude-in-chrome reconnects it in the running session', async () => {
     let status: McpServerStatus['status'] = 'failed';

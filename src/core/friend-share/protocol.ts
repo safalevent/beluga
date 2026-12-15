@@ -94,7 +94,8 @@ export const ShareMsg = z.discriminatedUnion('k', [
   }),
   z.object({ k: z.literal('history_request'), ws: id, before: z.number().int().min(0) }),
   z.object({ k: z.literal('body'), b: z.unknown(), as: peerId.optional() }),
-  z.object({ k: z.literal('folder'), name: z.string().regex(/^[\w.-]{1,64}$/), label: text(200), writable: z.boolean(), active: z.boolean(), sync: z.boolean().optional() }),
+  /** `at`: when the owner's Mac said it (BLG-1367), so one that arrives late can't undo a newer one. */
+  z.object({ k: z.literal('folder'), name: z.string().regex(/^[\w.-]{1,64}$/), label: text(200), writable: z.boolean(), active: z.boolean(), sync: z.boolean().optional(), at: z.number().int().min(0).optional() }),
 ]);
 export type ShareMsg = z.infer<typeof ShareMsg>;
 

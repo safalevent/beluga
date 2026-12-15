@@ -74,19 +74,6 @@ describe('deleting a worktree with commits pushed nowhere (BLG-617)', () => {
     expect(mgr.find(ws.id)?.status).toMatchObject({ ahead: 3, unpushed: 1 });
   });
 
-  it('none once its work landed in the base, squashed', async () => {
-    const ws = await mgr.createWorktree(project().id, 'squashed');
-    commitIn(ws.path, 'a.txt', 'one');
-    commitIn(ws.path, 'b.txt', 'two');
-    // Squash-merged into main and pushed; the branch itself never was.
-    sh(repo, 'merge', '--squash', 'beluga/squashed');
-    sh(repo, 'commit', '-m', 'squash');
-    sh(repo, 'push', 'origin', 'main');
-    sh(repo, 'fetch', 'origin');
-    expect(await unpushedCommits(repo, 'beluga/squashed', 'origin/main')).toEqual({ count: 0, subjects: [] });
-    expect(await mgr.deletePlan(ws.id)).toBeUndefined();
-  });
-
   it('none once it was squash-merged, even after a later change to one of its files on main (BLG-831)', async () => {
     commitIn(repo, 'notes.md', ['top', 'a', 'b', 'c', 'd', 'e', 'f', 'g', 'bottom'].join('\n'));
     sh(repo, 'push', 'origin', 'main');
@@ -237,14 +224,10 @@ describe('deleting a worktree with commits pushed nowhere (BLG-617)', () => {
     expect(await unpushedCommits(repo, '--all', 'main')).toEqual({ count: 0, subjects: [] });
   });
 
-  it("the Delete step's hint says how many, for the phone's confirm", async () => {
+  it('with commits pushed nowhere, Continue After Merge leads and Archive comes before Delete', async () => {
     const ws = await mgr.createWorktree(project().id, 'merged');
     const state = { projects: mgr.list, gh: undefined, prs: { [ws.id]: { number: 7, state: 'MERGED' as const } }, conflicts: {} } as unknown as Parameters<typeof branchState>[0];
     const at = (status: Workspace['status']): Workspace => ({ ...mgr.find(ws.id)!, ...(status ? { status } : {}) });
-    const del = (status: Workspace['status']) => branchState(state, at(status))?.steps.find((s) => s.id === 'delete');
-    expect(del({ changed: 0, ahead: 3, behind: 0 })?.hint).toBe('Remove the folder and its branch for good');
-    expect(del({ changed: 0, ahead: 3, behind: 0, unpushed: 2 })?.hint).toBe('2 commits on beluga/merged were never pushed or merged into main: deleting loses them and the conversation. Archive keeps both.');
-    expect(del({ changed: 0, ahead: 3, behind: 0, unpushed: 1 })?.hint).toMatch(/^1 commit on beluga\/merged was never pushed .* loses it and/);
     // New commits since the merge: not done, so Continue After Merge leads; Archive still comes before Delete.
     const ids = branchState(state, at({ changed: 0, ahead: 3, behind: 0, unpushed: 2 }))!.steps.map((s) => s.id);
     expect(ids[0]).toBe('continue_after_merge');

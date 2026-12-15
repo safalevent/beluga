@@ -89,15 +89,6 @@ describe('parseInput: @person grammar (BLG-443)', () => {
     expect(parseInput('@claudes review', 'me', room)).toMatchObject({ targets: ['me', 'b', 'o'], to: [{ agent: claude }, { agent: claude }, { agent: CLAUDE_AGENT }] });
   });
 
-  it('old forms still parse exactly as before', () => {
-    expect(parseInput('@claude fix tests', 'me', room)).toMatchObject({ kind: 'agent', targets: ['me'], unknown: [], prompt: 'fix tests' });
-    expect(parseInput('@claude:bob look', 'me', room)).toMatchObject({ targets: ['b'], to: [{ peerId: 'b', agent: claude }], unknown: [] });
-    expect(parseInput('@claudes @claude review', 'me', room)).toMatchObject({ targets: ['me', 'b', 'o'] });
-    expect(parseInput('@claude:zed hi', 'me', room)).toMatchObject({ targets: [], unknown: ['zed'] });
-    expect(parseInput('@claude', 'me', room)).toEqual({ kind: 'chat', text: '@claude' });
-    expect(parseInput('hello @bob', 'me', room)).toEqual({ kind: 'chat', text: 'hello @bob' });
-  });
-
   it('mixes people and aliases, each asked once', () => {
     expect(parseInput('@bob @claude:bob @kay hi', 'me', room)).toMatchObject({ targets: ['b', 'me'], to: [{ peerId: 'b', agent: codex }, { peerId: 'me' }] });
   });

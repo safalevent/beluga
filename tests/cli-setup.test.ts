@@ -168,15 +168,6 @@ describe('beluga setup', () => {
     expect(io.all()).toContain('Still to do:\n  - pair your phone: `beluga pair`');
   });
 
-  it('--yes without any way to sign Claude in says how, and goes on', async () => {
-    const { deps, state } = world({ prompt: scripted([]) });
-    const io = capture();
-    expect(await setup(deps, { yes: true }, io)).toBe(0);
-    expect(state.setupTokens).toBe(0);
-    expect(io.all()).toContain('sign in to Claude: `beluga setup`');
-    expect(io.all()).toContain('add a project');
-  });
-
   it('already signed in, it doesn’t ask; a changed name restarts the running Beluga', async () => {
     const { deps, state } = world({ prompt: scripted(['studio', '', 'n']), signedIn: true, enter: true });
     await deps.daemon.start(false);
@@ -198,13 +189,6 @@ describe('beluga setup', () => {
     expect(await setup(deps, { yes: false }, io)).toBe(0);
     expect(readClaudeToken(deps.tokenFile)).toBeUndefined();
     expect(io.all()).toContain('doesn’t look like a Claude token');
-  });
-
-  it('Ctrl+C stops it, to pick up later', async () => {
-    const { deps } = world({ prompt: scripted(['^C']), setupToken: 0 });
-    const io = capture();
-    expect(await setup(deps, { yes: false }, io)).toBe(130);
-    expect(io.all()).toContain('picks up where you left off');
   });
 
   it('Ctrl+C right as Pair? shows still stops setup: its handler goes only once the question has one', async () => {

@@ -45,8 +45,6 @@ describe('roomAgentTags', () => {
       // An older Mac lists no agents: its one agent, Claude.
       ['@old:claude', 'claudeCode'],
     ]);
-    expect(tags.find((t) => t.tag === '@codex')?.hint).toBe('your Codex, on this Mac');
-    expect(tags.find((t) => t.tag === '@mia:codex')?.hint).toBe("mia's Codex, on their computer · @mia asks it too");
     // Agents someone doesn't run never show: no "@bob:local", nothing for cat (agent off), no "@local" (not set up here).
     expect(tags.some((t) => t.tag === '@bob:local' || t.tag === '@local' || t.tag.startsWith('@cat'))).toBe(false);
   });

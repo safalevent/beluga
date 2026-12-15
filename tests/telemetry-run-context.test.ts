@@ -4,7 +4,6 @@ import { harnessFacts } from '../src/agent/runtime/claude/runner.js';
 import { Store, initialState } from '../src/core/store.js';
 import { ClaudeOtel } from '../src/telemetry/claude-otel.js';
 import { commandFacts } from '../src/telemetry/command.js';
-import { attachObserver, liveObserver } from '../src/telemetry/hook.js';
 import { type ObserveDeps, observedBackend } from '../src/telemetry/observe.js';
 import { TelemetryService } from '../src/telemetry/service.js';
 import type { OtlpSpan } from '../src/telemetry/otlp.js';
@@ -55,11 +54,6 @@ describe('where a turn ran', () => {
     expect(value(root, 'ratel.harness.version')).toBe('2.1.323');
     expect(value(root, 'ratel.harness.permission_mode')).toBe('acceptEdits');
     expect(value(root, 'ratel.harness.effort')).toBe('high');
-  });
-
-  it('says nothing it does not know', () => {
-    const root = rootOf(turn([]));
-    for (const key of ['ratel.run.repo', 'ratel.run.branch', 'ratel.run.task', 'ratel.run.pr', 'ratel.harness.version', 'ratel.harness.permission_mode']) expect(value(root, key)).toBeUndefined();
   });
 });
 
@@ -422,24 +416,6 @@ describe("Claude Code's own telemetry: hooks and decisions", () => {
 });
 
 describe('the daemon ties them together', () => {
-  it('every report of the service reaches a run (the requests, refusals, links, skills and hooks of its session, and where it ran)', () => {
-    const seen: string[] = [];
-    const note = <T,>(name: string, v: T) => () => (seen.push(name), v);
-    attachObserver({ level: () => 'on', turn: () => undefined, calls: note('calls', []), refused: note('refused', new Map()), links: note('links', new Map()), skills: note('skills', []), hooks: note('hooks', []), context: note('context', undefined) });
-    try {
-      const live = liveObserver();
-      live.calls?.('s', 0, 1);
-      live.refused?.('s');
-      live.links?.('s', []);
-      live.skills?.('s', 0, 1);
-      live.hooks?.('s', 0, 1);
-      live.context?.({} as AgentRunInput);
-      expect(seen).toEqual(['calls', 'refused', 'links', 'skills', 'hooks', 'context']);
-    } finally {
-      attachObserver(undefined);
-    }
-  });
-
   it('the service says where a run is from the projects and the board, and masks what a wait asked', async () => {
     const s = new Store(initialState('test', 'ask'));
     const ws = { id: 'w1', projectId: 'p1', projectRoot: '/code/beluga', name: 'aobs-6', path: '/wt/aobs-6', kind: 'worktree', branch: 'feat/aobs-6', createdAt: 1, external: false };

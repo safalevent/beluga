@@ -1,0 +1,52 @@
+/* A teammate's ask for env keys, or an offer to ask one (BLG-1363): the ticked names, file by file. */
+.head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 6px;
+  color: var(--text-3);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.count {
+  min-width: 0;
+}
+.all {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  cursor: pointer;
+}
+.all:hover {
+  text-decoration: underline;
+}
+.list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  max-height: 18rem;
+  margin-bottom: 10px;
+  overflow: auto;
+  padding: 2px 0;
+}
+.file {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+/* The file the keys are in: a quiet label above them. */
+.place {
+  overflow: hidden;
+  color: var(--text-3);
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.key {
+  font-family: var(--font-mono);
+  font-size: 12px;
+}

@@ -693,3 +693,44 @@ button.head:focus-visible {
 .remark :is(h1, h2, h3, h4) {
   font-size: 1em;
 }
+
+/* A running command Beluga has timed before (BLG-1378): the row itself fills as it goes, its leading
+   edge a firmer line, with the time left beside the clock. Past the usual time it stays full and turns
+   a soft amber: still going, just slower than usual. The width moves once a second with the clock;
+   the transition makes that one smooth glide (no animation runs between ticks). */
+.rowEta .head {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+}
+.etaFill {
+  position: absolute;
+  inset: 0 auto 0 0;
+  z-index: -1;
+  border-radius: 6px 0 0 6px;
+  background: linear-gradient(90deg, color-mix(in srgb, var(--claude) 5%, transparent), color-mix(in srgb, var(--claude) 13%, transparent));
+  box-shadow: inset -1.5px 0 0 color-mix(in srgb, var(--claude) 42%, transparent);
+  transition:
+    width 1s linear,
+    background-color 0.4s ease;
+  pointer-events: none;
+}
+.etaOver {
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--warn) 9%, transparent);
+  box-shadow: none;
+}
+.etaWords {
+  color: color-mix(in srgb, var(--claude) 65%, var(--text-3));
+  font-size: 0.85em;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.etaWordsOver {
+  color: color-mix(in srgb, var(--warn) 80%, var(--text-3));
+}
+@media (prefers-reduced-motion: reduce) {
+  .etaFill {
+    transition: none;
+  }
+}

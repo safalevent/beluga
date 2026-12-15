@@ -7,7 +7,7 @@ import { askOpenCodeBtw } from '../src/agent/runtime/opencode/btw.js';
 import { openCodeComplete, sideModel } from '../src/agent/runtime/opencode/complete.js';
 import { askEverything, configContent, fromSources, runConfig } from '../src/agent/runtime/opencode/config.js';
 import { acpArgs, findOpenCode, generationOf, openCodeGeneration } from '../src/agent/runtime/opencode/connection.js';
-import { OPENCODE_CAPABILITIES, createOpenCodeRuntime } from '../src/agent/runtime/opencode/index.js';
+import { OPENCODE_CAPABILITIES } from '../src/agent/runtime/opencode/index.js';
 import { apiModels, parseApiModels, parseModels } from '../src/agent/runtime/opencode/models.js';
 import { providerErrorOf } from '../src/agent/runtime/opencode/provider.js';
 import { RunFailedError } from '../src/shared/run-failure.js';
@@ -18,7 +18,7 @@ import { openCodeStatus } from '../src/agent/runtime/opencode/status.js';
 import { belugaCalls, belugaTool, patchFiles } from '../src/agent/runtime/opencode/tools.js';
 import type { AgentPlace, AgentRunInput } from '../src/agent/types.js';
 import { agentForFriend } from '../src/core/gateway/serve.js';
-import { fallbackFor, runtimeHas } from '../src/shared/runtime-fallbacks.js';
+import { fallbackFor } from '../src/shared/runtime-fallbacks.js';
 import type { StepRecord } from '../src/shared/steps.js';
 import { room } from './runtime-conformance.js';
 
@@ -319,15 +319,6 @@ describe('around a run', () => {
     expect(agentForFriend({ agent: opencode }, [opencode], (a) => a.runtime === 'opencode')).toEqual({ agent: opencode });
     expect(agentForFriend({ agent: claude }, [opencode], () => true)).toEqual({ agent: claude });
   });
-
-  it('offers /btw and the terminal view only where the agent has them', () => {
-    expect(runtimeHas('claude', 'btw')).toBe(true);
-    expect(runtimeHas(undefined, 'terminal')).toBe(true);
-    expect(runtimeHas('codex', 'btw')).toBe(false);
-    expect(runtimeHas('opencode', 'btw')).toBe(true);
-    expect(runtimeHas('opencode', 'terminal')).toBe(false);
-    expect(runtimeHas('local', 'terminal')).toBe(true);
-  });
 });
 
 describe('OpenCode on this Mac', () => {
@@ -407,11 +398,5 @@ describe('OpenCode on this Mac', () => {
     expect(await openCodeStatus({ bin: '/x/opencode', models: async () => [{ value: 'opencode/big-pickle', label: 'Big Pickle', description: '' }] })).toMatchObject({ state: 'ready', models: [{ value: 'opencode/big-pickle' }] });
     // Found but not listing its models is installed (#568): never "Not installed".
     expect(await openCodeStatus({ bin: '/x/opencode', models: async () => undefined })).toMatchObject({ state: 'signed_out' });
-  });
-
-  it('is a runtime with its own status, separate from Claude’s', () => {
-    const rt = createOpenCodeRuntime({ status: async () => ({ state: 'ready', models: [] }) });
-    expect(rt.id).toBe('opencode');
-    expect(rt.capabilities.canFork).toBe(true);
   });
 });

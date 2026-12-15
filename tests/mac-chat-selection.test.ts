@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { bulkMessage, bulkTriage, chatCount, clickHow, pickedWords, chatJoins, chatSelectionStore, joinValue, clearChatSelection, clickChat, emptyChatSelection, retainVisibleChats, runChatBatch, visibleChatIds } from '../packages/mac/src/layout/chat-selection.js';
+import { bulkTriage, clickHow, chatJoins, chatSelectionStore, joinValue, clearChatSelection, clickChat, emptyChatSelection, retainVisibleChats, runChatBatch, visibleChatIds } from '../packages/mac/src/layout/chat-selection.js';
 
 describe('sidebar chat selection', () => {
   it('selects downward in visible sidebar order', () => {
@@ -32,13 +32,6 @@ describe('sidebar chat selection', () => {
     // Nothing selected: the same selection, so the rows don't draw again.
     expect(clearChatSelection(cleared)).toBe(cleared);
     expect(clickChat(cleared, order, 'c', 'open').ids).toBe(emptyChatSelection.ids);
-  });
-
-  it('counts one chat and many chats', () => {
-    expect(chatCount(1)).toBe('1 chat');
-    expect(chatCount(3)).toBe('3 chats');
-    expect(chatCount(1, 'Chat')).toBe('1 Chat');
-    expect(chatCount(0, 'Chat')).toBe('0 Chats');
   });
 
   it('excludes chats in folded projects and groups in both directions', () => {
@@ -218,24 +211,6 @@ describe('selected rows as one box', () => {
       expect(store.get().selection.ids).toEqual(['chat-a', 'wt-b']);
       store.click(order, 'chat-c', 'open');
       expect(store.get().selection.ids).toEqual([]);
-    });
-
-    it('names chats, worktrees and a mix', () => {
-      expect(pickedWords({ chats: 2, worktrees: 0 })).toBe('2 chats');
-      expect(pickedWords({ chats: 0, worktrees: 1 })).toBe('1 worktree');
-      expect(pickedWords({ chats: 1, worktrees: 2 })).toBe('1 chat and 2 worktrees');
-      expect(pickedWords({ chats: 3, worktrees: 0 }, true)).toBe('3 Chats');
-      expect(pickedWords({ chats: 0, worktrees: 2 }, true)).toBe('2 Worktrees');
-      expect(pickedWords({ chats: 1, worktrees: 2 }, true)).toBe('3 Items');
-    });
-
-    it('says what an archive or a delete does to each kind', () => {
-      expect(bulkMessage('archive', { chats: 2, worktrees: 0 })).toBe('The chats’ conversations stay in Archived.');
-      expect(bulkMessage('archive', { chats: 0, worktrees: 1 })).toContain('Restore it from Worktrees › Archived.');
-      const both = bulkMessage('delete', { chats: 1, worktrees: 2 });
-      expect(both).toContain('The chat goes with its conversation.');
-      expect(both).toContain('The worktrees go with their folders, the branches Beluga made and their conversations.');
-      expect(both.endsWith('You can’t undo this.')).toBe(true);
     });
   });
 });

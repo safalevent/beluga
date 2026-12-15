@@ -531,3 +531,18 @@
 .provider + .provider {
   border-top: 0.5px solid var(--hairline);
 }
+
+/* Settings › Account's sheets (BLG-1346): plain notes, and the one that warns. */
+.sheetNote {
+  margin: 8px 0 0;
+  color: var(--text-2);
+  line-height: 1.45;
+}
+.sheetWarn {
+  margin: 10px 0 0;
+  padding: 8px 10px;
+  border-radius: var(--radius);
+  background: color-mix(in srgb, var(--warn) 14%, var(--bg-raised));
+  color: var(--text);
+  line-height: 1.45;
+}

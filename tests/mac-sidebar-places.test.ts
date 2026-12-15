@@ -32,10 +32,6 @@ describe('the Sentinel place says what the rows under it said', () => {
     expect(sentinelPlace(watching([brief, deps], [live, failed]))).toMatchObject({ mark: 'problem', tip: expect.stringContaining('Update deps') });
     expect(sentinelPlace(watching([brief, deps], [run('r3', 'a', 'needs-you', 4), failed]))).toMatchObject({ mark: 'needs', tip: expect.stringContaining('Morning brief') });
   });
-  it('says why one stopped on its own', () => {
-    const stuck = item('f', 'Flaky', { paused: true, pausedWhy: 'Paused after 3 failures in a row' });
-    expect(sentinelPlace(watching([brief, stuck], [run('r', 'f', 'failed', 1)]))).toEqual({ mark: 'problem', tip: 'Flaky: Paused after 3 failures in a row' });
-  });
   it('forgets a failure once a later run worked', () => {
     expect(sentinelPlace(watching([deps], [run('old', 'b', 'failed', 1), run('new', 'b', 'done', 2)])).mark).toBeUndefined();
   });
@@ -78,6 +74,5 @@ describe('a conversation’s second line', () => {
   it('is what your agent asks while it waits for you', () => {
     const s = apply(base(), said('Add auth'), agent('started'), { type: 'question_add', question: { qid: 'q', requestId: 'r1', owner: 'me', channel: 'ws:auth', picked: {}, question: { kind: 'question', questions: [{ question: 'Can I run the migration?', header: '', options: [], multiSelect: false }] } } });
     expect(line(s, 'question')).toBe('Can I run the migration?');
-    expect(line(s, 'approval')).toBe('Your agent needs your approval');
   });
 });

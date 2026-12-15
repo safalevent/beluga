@@ -406,6 +406,27 @@ export function firstFraming(view: Size, { places, all, open, waiting }: FrameAs
 /** Every box is inside the view from side to side (up and down is a scroll). */
 export const acrossShown = (view: Size, at: Framing, boxes: readonly Box[]): boolean => boxes.every((b) => at.x + b.x * at.zoom >= 0 && at.x + (b.x + b.width) * at.zoom <= view.width);
 
+/** How much of the view (a share of its width and height) the plan can be pushed past: its edge stops at the middle. */
+export const PAN_SLACK = 0.5;
+
+/**
+ * Where the view can go, in canvas units (React Flow's translateExtent): the plan's bounds, plus room for
+ * its edge to reach the middle of the view at this zoom. You can look around it, never wander off it.
+ */
+export function panLimits(view: Size, boxes: readonly Box[], zoom: number): [[number, number], [number, number]] | undefined {
+  if (!boxes.length || !view.width || !view.height || zoom <= 0) return undefined;
+  const b = boundsOf(boxes);
+  const padX = (view.width * PAN_SLACK) / zoom;
+  const padY = (view.height * PAN_SLACK) / zoom;
+  return [
+    [b.x - padX, b.y - padY],
+    [b.x + b.width + padX, b.y + b.height + padY],
+  ];
+}
+
+/** The zoom rounded to steps of about 10%: the pan limits follow the zoom without a render on every frame of a pinch. */
+export const zoomStep = (zoom: number): number => Math.round(Math.pow(1.1, Math.round(Math.log(zoom) / Math.log(1.1))) * 1000) / 1000;
+
 function boundsOf(boxes: readonly Box[]): Box {
   const x = Math.min(...boxes.map((b) => b.x));
   const y = Math.min(...boxes.map((b) => b.y));

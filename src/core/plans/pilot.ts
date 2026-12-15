@@ -14,7 +14,7 @@ import { FINISHED, type MilestoneView, type PlanView, type TaskState, type TaskV
 import { checkFailedPrompt, checkNudgePrompt, checkPrompt, checkedBranch, criteriaNeedCheck, fixupPrompt, mainFixupPrompt, mergeFixupPrompt, milestoneNextPrompt, milestonePrompt, recapPrompt, stuckPrompt } from './prompt.js';
 import { hhmm } from '../../shared/clock.js';
 import { TaskWatchdog, limitHolds, limitResumesFor, stoppedByLimit, type RunInfo } from './watchdog.js';
-import { PLAN_PR_FAST_MS, PLAN_PR_FOCUS_FRESH_MS, planPrCadence } from './pr-cadence.js';
+import { PLAN_LANDED_EVERY_MS, PLAN_PR_FAST_MS, PLAN_PR_FOCUS_FRESH_MS, planPrCadence } from './pr-cadence.js';
 import { pace } from '../power-saver.js';
 import { type ShipAction, planDoneIn, shipRepos } from './ship.js';
 
@@ -269,6 +269,8 @@ export class PlanPilot {
   private readonly prChecked = new Map<string, number>();
   private readonly prPushed = new Map<string, number>();
   private prPolling = false;
+  /** When done plans were last asked of git whether their branch reached main (see landedPlans). */
+  private landedAt = -Infinity;
   /** Each plan's tasks as last seen (by plan task id): a task that comes back finished is written down once. */
   private readonly seen = new Map<string, ReadonlyMap<string, TaskState>>();
   private readonly off: () => void;
@@ -1753,6 +1755,8 @@ export class PlanPilot {
     if (!git || this.stopped || (reason !== 'now' && this.prPolling)) return;
     this.prPolling = true;
     try {
+      const at = this.deps.now?.() ?? Date.now();
+      if (reason !== 'tick' || at - this.landedAt >= PLAN_LANDED_EVERY_MS) await this.landedPlans(at);
       for (const plan of this.deps.plans.list()) {
         if (!plan.branch || plan.shipped) continue;
         // Only once there's something to ship (or a PR to follow).
@@ -1773,6 +1777,31 @@ export class PlanPilot {
       }
     } finally {
       this.prPolling = false;
+    }
+  }
+
+  /**
+   * Done plans whose branch reached main outside Beluga (merged by hand, no pull request): shipped,
+   * so they leave the sidebar. One whose branch is gone everywhere it's still to ship is closed.
+   */
+  private async landedPlans(at: number): Promise<void> {
+    const landed = this.deps.git?.landed;
+    if (!landed) return;
+    this.landedAt = at;
+    for (const plan of this.deps.plans.list()) {
+      if (plan.status !== 'done' || plan.closedAt || !plan.branch || plan.shipped) continue;
+      const left = this.unshipped(plan);
+      let gone = 0;
+      for (const project of left) {
+        const where = await landed(project, plan.branch).catch(() => undefined);
+        if (where === 'main') this.ship(this.deps.plans.need(plan.id), 'local', undefined, project);
+        else if (where === 'gone') gone++;
+      }
+      const now = this.deps.plans.need(plan.id);
+      if (left.length && gone === left.length && !now.shipped && !now.closedAt) {
+        this.deps.plans.note(plan.id, 'note', `${plan.branch} is gone from here and from origin: nothing left to merge`, { kind: 'beluga' });
+        this.deps.plans.close(plan.id, { kind: 'beluga' });
+      }
     }
   }
 

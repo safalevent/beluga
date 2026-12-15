@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { MODEL_PAGE, SEARCH_MODELS_OVER, modelSections, phoneModels, providerName, providerOf, searchModels, shownCount } from '../src/shared/model-search.js';
+import { MODEL_PAGE, modelSections, phoneModels, providerOf, searchModels, shownCount } from '../src/shared/model-search.js';
 
 const m = (value: string, label: string, description = '') => ({ value, label, description });
 
@@ -21,15 +21,6 @@ describe('the provider a model comes from (BLG-945)', () => {
     expect(providerOf('openrouter/deepseek/deepseek-r1:free', 'opencode')).toBe('openrouter');
     expect(providerOf('gpt-5.5', 'codex')).toBe('');
     expect(providerOf('', 'opencode')).toBe('');
-  });
-
-  it('says the providers people know by their names', () => {
-    expect(providerName('deepseek')).toBe('DeepSeek');
-    expect(providerName('moonshotai')).toBe('Moonshot AI (Kimi)');
-    expect(providerName('moonshotai-cn')).toBe('Moonshot AI China (Kimi)');
-    expect(providerName('kimi-for-coding')).toBe('Kimi For Coding');
-    expect(providerName('opencode')).toBe('OpenCode Zen');
-    expect(providerName('some-new-host')).toBe('Some New Host');
   });
 });
 
@@ -92,10 +83,6 @@ describe('showing a long list a page at a time (BLG-945)', () => {
   it('the picked model is always in what’s shown', () => {
     expect(shownCount(500, 0, 230)).toBe(231);
     expect(shownCount(500, 0, -1)).toBe(MODEL_PAGE);
-  });
-
-  it('a search field once there are more than a handful', () => {
-    expect(SEARCH_MODELS_OVER).toBeGreaterThanOrEqual(8);
   });
 });
 

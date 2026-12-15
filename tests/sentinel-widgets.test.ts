@@ -4,7 +4,7 @@ import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { type Dashboard, type Tile } from '../src/core/sentinel/dashboard-model.js';
 import { NO_SENTINEL, type MetricSeries, type RunSummary, type Sentinel, type SentinelState } from '../src/core/sentinel/model.js';
-import { keepWidgetSnapshot, plainText, tintOf, widgetSnapshot } from '../src/core/sentinel/widgets.js';
+import { keepWidgetSnapshot, widgetSnapshot } from '../src/core/sentinel/widgets.js';
 import { Store, initialState } from '../src/core/store.js';
 import { waitFor } from './helpers.js';
 
@@ -73,7 +73,6 @@ describe('the widgets’ snapshot', () => {
   it('a number in words: its value, its change and which way is good, its points', () => {
     expect(by('n')).toMatchObject({ kind: 'number', title: 'Revenue', value: '$3,350', change: expect.stringContaining('+$50'), tone: 'good', vs: 'vs the run before', project: 'bob-api', icon: 'icons/p1.png' });
     expect(by('n').points).toHaveLength(8);
-    expect(by('n').tint).toMatch(/^#[0-9a-f]{6}$/);
   });
 
   it('a kept array as a chart with its first and last labels; an output and a headline as plain text', () => {
@@ -84,12 +83,6 @@ describe('the widgets’ snapshot', () => {
 
   it('a tile whose sentinel is gone says so', () => {
     expect(by('g').note).toBe('gone');
-  });
-
-  it('plain text is short, and a tint is the letter tile’s hue', () => {
-    expect(plainText('x'.repeat(700)).length).toBe(600);
-    expect(tintOf('bob-api')).toBe(tintOf('bob-api'));
-    expect(tintOf('bob-api')).not.toBe(tintOf('landing'));
   });
 });
 

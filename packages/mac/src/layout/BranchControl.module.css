@@ -193,17 +193,12 @@
   animation: none;
 }
 
-/* Its agent is working: a quiet plain button with the working dots, never a coloured step to press again. */
+/* Its agent is working: the next step on a plain bezel, dimmed and still, never a coloured step to press
+   again. No motion here: the tab and the sidebar row already show the agent at work. */
 .waiting {
   color: var(--text-2);
-  font-weight: 500;
-}
-/* Its words' wrapper is a flex box, not a line of text: on a line, the dots sat on its baseline, low. */
-.waiting > span,
-.waiting .swap {
-  display: flex;
-  align-items: center;
-  gap: 7px;
+  opacity: var(--control-disabled);
+  cursor: default;
 }
 /* Its ▾ on the plain button: the line that parts the halves is the plain bezel's hairline, not white. */
 .moreWaiting {
@@ -212,10 +207,4 @@
 .moreWaiting::before {
   --divider: var(--hairline-strong);
   background: var(--divider);
-}
-/* Folded to the dots alone: a square, the dots in its very middle (the step's padding is uneven for its icon). */
-.waitingIcon {
-  justify-content: center;
-  width: var(--control-h-large);
-  padding: 0;
 }

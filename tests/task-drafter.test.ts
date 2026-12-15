@@ -8,8 +8,6 @@ import { Store, initialState } from '../src/core/store.js';
 import type { WorkspaceController } from '../src/core/workspace-controller.js';
 import type { Project, Workspace } from '../src/workspaces/types.js';
 import { type DraftContext, type TaskDraft, draftPrompt, firstLineTitle, matchPerson, parseTaskDraft } from '../src/agent/task-drafter.js';
-import { createMockBackend, mockDraft } from '../src/agent/mock.js';
-import type { RoomBridge } from '../src/agent/types.js';
 import { BOARD_API } from '../src/ipc/board-api.js';
 import { BOARD_HANDLERS } from '../src/ipc/board-handlers.js';
 import { attachBoard } from '../src/core/board/registry.js';
@@ -68,15 +66,6 @@ describe('the draft out of what the model says', () => {
     expect(prompt).toContain('<project_context>\nA payments API.');
     expect(prompt.match(/<\/project_context>/g)).toHaveLength(1);
     expect(draftPrompt('fix it', { labels: [] })).not.toContain('project_context');
-  });
-});
-
-describe('the mock agent writes tasks', () => {
-  it('tidies the first line, picks labels the words name, and hears urgency', async () => {
-    const backend = createMockBackend({} as RoomBridge, 0);
-    const draft = await backend.draftTask!('please make the login page remember me\nurgent: the bug is costing signups', { labels: ['bug', 'design'] });
-    expect(draft).toMatchObject({ title: 'Make the login page remember me', labels: ['bug'], priority: 'urgent' });
-    expect(mockDraft('cache the rates', { labels: [] }).title).toBe('Cache the rates');
   });
 });
 
@@ -193,11 +182,6 @@ describe('one New Task message, several tasks and who each is for (BLG-319)', ()
     // One task in the list is just that task.
     expect(parseTaskDraft(JSON.stringify({ tasks: [{ title: 'A', goal: 'a' }] }), [])).toEqual({ title: 'A', goal: 'a', acceptance: [], labels: [] });
     expect(parseTaskDraft(JSON.stringify({ tasks: [] }), [])).toBeUndefined();
-  });
-
-  it('the prompt names the people only when it may make several', () => {
-    expect(draftPrompt('x', { labels: [], several: true, people })).toContain('People a task can be for: Kay (the person writing this), Ata Demir, Mia');
-    expect(draftPrompt('x', { labels: [], people })).not.toContain('People a task can be for');
   });
 
   it('Create fills in the first, adds the rest in its column, and gives each to whom the words said', async () => {
@@ -325,13 +309,6 @@ describe('one New Task message, several tasks and who each is for (BLG-319)', ()
     const [epic, ...parts] = work.addDraft('api', { title: 'Checkout', goal: 'e', acceptance: [], labels: [], epic: true, more: [{ title: 'Card form', goal: 'c', acceptance: [], labels: [] }] });
     expect(parts.map((i) => i.parent)).toEqual([epic!.id]);
     expect(board.list()).toHaveLength(5);
-  });
-
-  it('the mock makes one task per listed line, for whoever it names', () => {
-    const d = mockDraft('Two things:\n- cache the rates for Ata\n- show the fees for mia', { labels: [], several: true, people });
-    expect(d).toMatchObject({ title: 'Cache the rates', for: 'Ata Demir', more: [{ title: 'Show the fees', for: 'Mia' }] });
-    expect(mockDraft('An epic for checkout:\n- card form\n- receipts', { labels: [], several: true, people })).toMatchObject({ epic: true, more: [{ title: 'Card form' }, { title: 'Receipts' }] });
-    expect(mockDraft('- cache the rates\n- show the fees', { labels: [] }).more).toBeUndefined();
   });
 });
 

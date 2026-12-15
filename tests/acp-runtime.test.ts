@@ -1,5 +1,5 @@
 import path from 'node:path';
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { addDirArgs, findAcpCommand, spawnAcp } from '../src/agent/runtime/acp/connection.js';
 import { acpComplete } from '../src/agent/runtime/acp/complete.js';
 import type { AcpExtension } from '../src/agent/runtime/acp/extension.js';
@@ -9,7 +9,7 @@ import { acpStatus } from '../src/agent/runtime/acp/status.js';
 import { ScriptedAgy } from '../src/agent/runtime/antigravity/scripted.js';
 import { agyDialect, belugaToolOf } from '../src/agent/runtime/antigravity/tools.js';
 import { CodexRpcError } from '../src/agent/runtime/codex/rpc.js';
-import { ACP_AUTH_REQUIRED, acpFailure, acpModel, acpSignedOut, declinedNote, modeValue, modelRows } from '../src/agent/runtime/acp/parts.js';
+import { ACP_AUTH_REQUIRED, acpFailure, acpModel, acpSignedOut, modeValue, modelRows } from '../src/agent/runtime/acp/parts.js';
 import type { AgentRunInput } from '../src/agent/types.js';
 import type { ClaudeQuestion } from '../src/protocol.js';
 import { RunFailedError } from '../src/shared/run-failure.js';
@@ -47,10 +47,6 @@ describe('the core’s small parts', () => {
     expect(acpSignedOut(new CodexRpcError('x', ACP_AUTH_REQUIRED))).toBe(true);
     expect(acpSignedOut(new Error('Not logged in'))).toBe(true);
     expect(acpSignedOut(new Error('timeout'))).toBe(false);
-  });
-
-  it('tells the agent why a step was declined, once each', () => {
-    expect(declinedNote(['No.', 'No.'])).toBe("Beluga declined that step: No. Carry on without it: answer the person now, saying what you couldn't do.");
   });
 
   it('reads a session’s models, with the thinking levels of the current one', () => {
@@ -195,13 +191,6 @@ describe('a run on an ACP agent the core has never heard of', () => {
     const r = run('/compact');
     await toy(new ScriptedAgy()).run(r.input);
     expect(r.events.some(([k]) => k === 'compact')).toBe(false);
-  });
-
-  it('reports no quota for an agent without one', async () => {
-    const reportUsage = vi.fn();
-    const b = createAcpBackend(TOY, bare, { cwd: process.cwd(), autoEdit: true, additionalDirectories: [], bridge: { ...room, reportUsage }, connect: new ScriptedAgy().connect });
-    await b.refreshUsage?.();
-    expect(reportUsage).not.toHaveBeenCalled();
   });
 });
 

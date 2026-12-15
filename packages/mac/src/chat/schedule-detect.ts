@@ -1,5 +1,5 @@
 import { type SchedulePreset, once, presetTrigger } from './schedule-model.js';
-import { type SpokenTime, heldPhrase, phraseBefore } from './schedule-words.js';
+import { type SpokenTime, heldPhrase, mayStartWithTime, phraseBefore, spokenTime } from './schedule-words.js';
 
 /**
  * Which time words at the start of a schedule's message are its When (BLG-1267). Only in a
@@ -41,6 +41,18 @@ export function typed(detect: TimeDetect, { before, text, caret, scheduling, now
   // Words given back stay words, also inside a longer time ("tomorrow", esc, "at 5pm "): only a Space right after them reads them again.
   if (declined && phrase !== declined && phrase.startsWith(declined)) return kept;
   return { held: phrase };
+}
+
+/**
+ * An ordinary message that starts with a time and goes on ("in 10 minutes check the build"): the time
+ * to offer as a schedule (BLG-1376). Only offered, never taken: Enter still sends now. None once you
+ * said no to that phrase (`declined`), or while the time is all there is.
+ */
+export function offerTime(text: string, now: number, declined?: string): SpokenTime | undefined {
+  if (!mayStartWithTime(text)) return undefined;
+  const said = spokenTime(text, now);
+  if (!said || !said.message.trim() || said.phrase === declined) return undefined;
+  return said;
 }
 
 /** Esc: gives the time words back (the box stays a schedule), or with none, leaves the schedule. */

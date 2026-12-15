@@ -14,7 +14,7 @@ import { baseEnv, peerShell } from '../src/core/peer-run.js';
 import { linkEntry } from '../src/agent/runtime/claude/skill-plugins.js';
 import { CLAUDE_CODE_API } from '../src/ipc/claude-code-api.js';
 import { jsThumbnailer, thumbnailersFor } from '../src/companion/files.js';
-import { jsShrinker, shrinkerFor, sipsShrinker } from '../src/companion/icons.js';
+import { jsShrinker } from '../src/companion/icons.js';
 import { droppedImagePaths, windowsClipboardScript } from '../src/core/attachments.js';
 import { expandHome, homeDir, isFullPath, startsAtHome } from '../src/core/home-path.js';
 import { expandPath } from '../src/core/remote-work.js';
@@ -235,12 +235,6 @@ describe('pictures made small without sips (Windows and Linux)', () => {
     await expect(jsThumbnailer(path.join(dir, 'x.webp'), path.join(dir, 't.jpg'))).rejects.toThrow('Could not make a thumbnail');
     await expect(thumbnailersFor('linux').poster(path.join(dir, 'a.mp4'), path.join(dir, 'p.jpg'))).rejects.toThrow(/No poster/);
     expect(existsSync(path.join(dir, 't.jpg'))).toBe(false);
-  });
-
-  it('keeps sips and Quick Look on a Mac', () => {
-    expect(shrinkerFor('darwin')).toBe(sipsShrinker);
-    expect(shrinkerFor('win32')).toBe(jsShrinker);
-    expect(thumbnailersFor('linux').thumbnail).toBe(jsThumbnailer);
   });
 });
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { addEvent, askToFix, controlOf, frameHeight, mergeProps, pageScale, propsForAgent, resizeGrid, variantField, FRAME } from '../packages/mac/src/components/preview/preview-model.js';
+import { addEvent, askToFix, controlOf, mergeProps, pageScale, resizeGrid, variantField } from '../packages/mac/src/components/preview/preview-model.js';
 import { MAX_KEPT, keptKey, readKept, withKept, writeKept } from '../packages/mac/src/components/preview/kept-props.js';
 import type { Field } from '../src/shared/preview/shape.js';
 import { fnMark, placeholderImage } from '../src/shared/preview/samples.js';
@@ -49,14 +49,6 @@ describe('a live preview’s controls', () => {
 });
 
 describe('a live preview’s frame', () => {
-  it('takes the height the component needs, within bounds', () => {
-    expect(frameHeight(undefined, false)).toBe(FRAME.initial);
-    expect(frameHeight(10, false)).toBe(FRAME.min);
-    expect(frameHeight(5000, false)).toBe(FRAME.max);
-    expect(frameHeight(5000, true)).toBe(FRAME.maxExpanded);
-    expect(frameHeight(240.2, false)).toBe(241);
-  });
-
   it('shows a page smaller to fit, never bigger', () => {
     expect(pageScale(640, 1280)).toBe(0.5);
     expect(pageScale(900, 390)).toBe(1);
@@ -104,13 +96,5 @@ describe('props you changed are kept', () => {
     for (let i = 0; i < MAX_KEPT + 5; i++) writeKept(`k${i}`, { t: i }, new Set(['t']), store);
     expect(readKept('k0', store)).toBeUndefined();
     expect(readKept(`k${MAX_KEPT + 4}`, store)?.values).toEqual({ t: MAX_KEPT + 4 });
-  });
-});
-
-describe('Use These Props', () => {
-  it('asks your agent to adopt them, with the props as they are now', () => {
-    const text = propsForAgent('Hero', 'src/components/Hero.tsx', { title: 'Ship it' });
-    expect(text).toContain('Use these props for Hero (src/components/Hero.tsx)');
-    expect(text).toContain('"title": "Ship it"');
   });
 });

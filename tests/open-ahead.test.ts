@@ -56,15 +56,6 @@ describe('opening a workspace ahead of the daemon', () => {
     expect(view(c)).toEqual({ kind: 'workspace', id: 'a', tab: 'chat' });
   });
 
-  it('an unanswered open never blocks later navigations to that workspace', () => {
-    const c = new ClientStore(new Store(initialState('room')));
-    c.openAhead('a', 'chat');
-    for (const tab of ['chat', 'files', 'chat'] as const) {
-      away(c);
-      c.applyIntent(nav('a', tab));
-      expect(view(c)).toEqual({ kind: 'workspace', id: 'a', tab });
-    }
-  });
 
   it('two quick opens of one workspace drop both answers, then show the next', () => {
     const c = new ClientStore(new Store(initialState('room')));

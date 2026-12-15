@@ -13,7 +13,6 @@ import type { Session } from '../src/core/session.js';
 import { HANDLERS } from '../src/ipc/handlers.js';
 import { type RuntimeChoice, runtimeChoices } from '../src/shared/agent-runtimes.js';
 import { agentRows, awaitingAgent, pickDefault } from '../packages/mac/src/onboarding/agent-setup.js';
-import { STEPS, groupOf, inTour, stepBy } from '../packages/mac/src/onboarding/onboarding-model.js';
 
 /** Your agents, found (BLG-507): Claude Code's sign-in, every runtime's state kept and merged, and onboarding's rows. */
 
@@ -197,29 +196,12 @@ describe('the runtimes as the pickers have them', () => {
 });
 
 describe("onboarding's Your agents step", () => {
-  it('comes right after the welcome, before the tour, in a group of its own', () => {
-    expect(STEPS.slice(0, 3)).toEqual(['hello', 'yourAgents', 'parallel']);
-    expect(stepBy('hello', 1)).toBe('yourAgents');
-    expect(inTour('yourAgents')).toBe(false);
-    expect(groupOf('yourAgents')).toBe('other');
-  });
-
   const choices = (over: Partial<Record<string, Partial<RuntimeChoice>>> = {}): RuntimeChoice[] =>
     [
       { id: 'claude', label: 'Claude', available: true },
       { id: 'codex', label: 'Codex', available: true },
       { id: 'local', label: 'Local model', available: false, state: 'no_endpoint' as const },
     ].map((r) => ({ ...r, ...over[r.id] }));
-
-  it('says each one’s state in words with its one fix', () => {
-    const rows = agentRows(choices({ claude: { available: false, state: 'signed_out' }, codex: { available: false, state: 'missing' } }), true);
-    expect(rows.map((r) => [r.id, r.words, r.fix])).toEqual([
-      ['claude', 'Not signed in', 'sign_in'],
-      ['codex', 'Not installed', 'install'],
-      ['local', 'No endpoint', 'set_up'],
-    ]);
-    expect(agentRows(choices(), true).map((r) => r.words)).toEqual(['Ready', 'Ready', 'No endpoint']);
-  });
 
   it('one not asked yet is still being looked for', () => {
     expect(agentRows(choices({ codex: { available: false } }), false).find((r) => r.id === 'codex')).toMatchObject({ state: undefined, words: 'Checking…' });

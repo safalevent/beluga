@@ -68,6 +68,8 @@ export interface UiPrefs {
   readonly openProjects: readonly string[];
   /** The sidebar's Unread section: conversations that finished or need you, at the top (only while there are some). */
   readonly unreadSection: boolean;
+  /** Rows in Inbox, Working, Later and Settled: one line (the second in the tooltip), or two lines with what happened last (BLG-1361). */
+  readonly categoryRows: 'one' | 'two';
   /** The sidebar's chat filter (layout/chat-filter.ts): on this Mac only. */
   readonly chatFilter: ChatFilter;
   /** Enter sends and Shift+Enter makes a new line, or the other way round with ⌘Enter. */
@@ -214,6 +216,7 @@ export const DEFAULT_PREFS: UiPrefs = {
   foldedBeforeCategories: [],
   openProjects: [],
   unreadSection: true,
+  categoryRows: 'one',
   chatFilter: NO_FILTER,
   sendWith: 'enter',
   sendDuringTurn: 'queue',

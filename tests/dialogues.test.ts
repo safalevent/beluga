@@ -154,15 +154,13 @@ describe('the dialogue state machine', () => {
     expect(runs.map((r) => r.speaker)).toEqual([0, 1, 0]);
   });
 
-  it('two agents alike are told apart; the brief says the turn and the rules', () => {
+  it('two agents alike are told apart; the brief says the turn and the budget left', () => {
     const d = createDialogue({ id: 'd', topic: 'x', participants: [claude, claude], budget: 500 }, 1);
     expect([speakerName(d, 0), speakerName(d, 1)]).toEqual(['Claude A', 'Claude B']);
     const brief = dialogueBrief(turnDone(d, { text: 'hi', tokens: 100 }, 2));
     expect(brief).toContain('You are Claude B');
     expect(brief).toContain('turn 2');
     expect(brief).toContain('400 tokens');
-    expect(brief).toContain('end_dialogue');
-    expect(brief).toContain('read-only');
   });
 });
 

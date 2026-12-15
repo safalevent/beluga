@@ -43,7 +43,21 @@ export function planChatOf(plans: PlansState, view: View): string | undefined {
   return view.kind === 'workspace' ? planForHome(plans, `ws:${view.id}`)?.id : undefined;
 }
 
-export const withPlace = (places: PlanPlaces, planId: string, place: PlanPlace): PlanPlaces => withSpot(places, planId, { place });
+/** Work's pages: a plan opened from them shows its page, and isn't how you saw it in the chats. */
+const WORK: ReadonlySet<View['kind']> = new Set(['plans', 'tasks', 'task', 'issues', 'gh_issue', 'pulls', 'actions', 'gh_run']);
+
+/**
+ * How `view` shows a plan in the chats, coming from `from` (the view before it): its whole
+ * conversation, or its page (however it was opened, but not from Work). Undefined: it says nothing.
+ */
+export function seenAs(plans: PlansState, view: View, from: View | undefined): { readonly id: string; readonly place: PlanPlace } | undefined {
+  const chat = planChatOf(plans, view);
+  if (chat) return { id: chat, place: 'chat' };
+  if (view.kind !== 'plan' || (from && WORK.has(from.kind))) return undefined;
+  return plans.plans.some((p) => p.id === view.id) ? { id: view.id, place: 'plan' } : undefined;
+}
+
+export const withPlace =(places: PlanPlaces, planId: string, place: PlanPlace): PlanPlaces => withSpot(places, planId, { place });
 
 export const withPanel = (places: PlanPlaces, planId: string, panel: boolean): PlanPlaces => withSpot(places, planId, { panel });
 

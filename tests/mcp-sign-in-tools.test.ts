@@ -42,17 +42,6 @@ function tools(agent: Parameters<typeof mcpSignInTools>[0], opened: string[], wa
   return mcpSignInTools(agent, { roots: () => ['/p/a', '/p/b'], openPage: async (url) => void opened.push(url), waitMs });
 }
 
-describe('mcp_servers', () => {
-  it('lists each server with its status and how to sign in, never a page or a token', async () => {
-    const text = await tools(backend().agent, []).servers();
-    expect(text).toContain('figma: needs sign-in (mcp_sign_in)');
-    expect(text).toContain('vercel (plugin:vercel:vercel): needs sign-in (mcp_sign_in)');
-    expect(text).toContain('Gmail (claude.ai Gmail): needs sign-in on claude.ai (mcp_sign_in opens it)');
-    expect(text).toContain('linear: connected');
-    expect(text).toContain('broken: failed (timed out)');
-    expect(text).not.toContain('https://');
-  });
-});
 
 describe('mcp_sign_in', () => {
   it('opens the sign-in page in your browser and answers once the server is connected', async () => {

@@ -13,7 +13,6 @@ import {
   quickReactions,
   reactionChange,
   reactionsOf,
-  reactorsLine,
 } from '../src/shared/reactions.js';
 import { DmReactions } from '../src/net/mesh/dm-reactions.js';
 import { parseGroupReact, reactNote, splitReactions } from '../src/net/mesh/groups/reactions.js';
@@ -113,14 +112,6 @@ describe('the quick row', () => {
     expect(quickReactions(messages, 'me')).toEqual(['🚀', '👀', '👍', '❤️', '😂', '🎉']);
     expect(quickReactions(messages, 'me')).toHaveLength(6);
   });
-  it('says who reacted in words', () => {
-    const names: Record<string, string> = { a: 'you', b: 'bob', c: 'cat', d: 'dan', e: 'eve' };
-    const nameOf = (p: string): string => names[p] ?? p;
-    expect(reactorsLine(['b'], nameOf)).toBe('bob');
-    expect(reactorsLine(['a', 'b'], nameOf)).toBe('you and bob');
-    expect(reactorsLine(['a', 'b', 'c'], nameOf)).toBe('you, bob and cat');
-    expect(reactorsLine(['a', 'b', 'c', 'd', 'e'], nameOf)).toBe('you, bob, cat and 2 others');
-  });
 });
 
 describe('reactions in a direct conversation, on disk', () => {
@@ -173,9 +164,6 @@ describe('reactions in a group log', () => {
     expect(parseGroupReact({ text: '', react: { to: 'a'.repeat(64), e: 'hi', on: true } })).toBeUndefined();
     expect(parseGroupReact({ text: '', react: { to: 'nope', e: '👍', on: true } })).toBeUndefined();
     expect(parseGroupReact({ text: 'plain' })).toBeUndefined();
-    expect(reactNote('👍', true, 'Morning!   Staging is green')).toBe('Reacted 👍 to “Morning! Staging is green”');
-    expect(reactNote('👍', false, '')).toBe('Took back 👍');
-    expect(reactNote('🎉', true, 'x'.repeat(100))).toMatch(/^Reacted 🎉 to “x{59}…”$/);
   });
 });
 

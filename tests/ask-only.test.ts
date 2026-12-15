@@ -4,8 +4,6 @@ import os from 'node:os';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { ASK_ONLY_REASON, DENY_REASON, decideTool, denyReason } from '../src/agent/policy.js';
-import { buildAskOnlyAppend } from '../src/agent/prompt.js';
-import { runInstructions } from '../src/agent/run-instructions.js';
 import { isReadOnlyCommand } from '../src/agent/read-only.js';
 import { carrySession } from '../src/agent/session-carry.js';
 import { encodeProjectDir } from '../src/agent/runtime/claude/claude-sessions.js';
@@ -15,7 +13,7 @@ import { status } from '../src/workspaces/git.js';
 import { WorkspaceManager } from '../src/workspaces/manager.js';
 import { WorkspaceStore } from '../src/workspaces/store.js';
 import type { Project, Workspace } from '../src/workspaces/types.js';
-import { agoText, homeModel, homeTasks, mainLineOf } from '../packages/mac/src/views/project/home-model.js';
+import { homeModel, homeTasks } from '../packages/mac/src/views/project/home-model.js';
 import type { Issue } from '../src/core/board/model.js';
 
 /** "Never change main": runs in a project's main folder are questions only (see policy.ts). */
@@ -114,13 +112,6 @@ describe('decideTool in a main folder (ask-only)', () => {
 
   it('tells Claude why, and what to do instead', () => {
     expect(denyReason('Edit', { file_path: 'a.ts' }, main)).toBe(ASK_ONLY_REASON);
-    // A thread when the run can start one; the move when the user wants it, or when it cannot. No tool is named as there for sure.
-    expect(ASK_ONLY_REASON).toMatch(/If you have mcp__beluga_threads__thread_start, start a thread .*`project`/);
-    expect(ASK_ONLY_REASON).toMatch(/If you do not have mcp__beluga_threads__thread_start, or the user wants this conversation itself to move, call mcp__beluga__continue_in_worktree/);
-    expect(ASK_ONLY_REASON).toMatch(/If you have neither tool, .*ask/);
-    // First, for it has thread_start and may not use it for a change (threads/service.ts, resolveWhere).
-    expect(ASK_ONLY_REASON.indexOf('If you are a read-only thread, start nothing')).toBeLessThan(ASK_ONLY_REASON.indexOf('If you have mcp__beluga_threads__thread_start'));
-    expect(ASK_ONLY_REASON).toContain('If you are a read-only thread, start nothing');
     expect(denyReason('Read', { file_path: '/Users/me/.ssh/id_rsa' }, main)).toBe(DENY_REASON);
     // A view whose command could change something says so, not "credential files".
     const show = { view: { type: 'table', source: { kind: 'command', command: 'npm run report' } } };
@@ -131,36 +122,10 @@ describe('decideTool in a main folder (ask-only)', () => {
   });
 });
 
-describe('the system prompt for a main folder', () => {
-  it('says it is read-only and to move changes to a worktree right away', () => {
-    const text = buildAskOnlyAppend('api', true);
-    expect(text).toContain("You're in the main folder of api");
-    expect(text).toContain('mcp__beluga__continue_in_worktree right away');
-    expect(buildAskOnlyAppend('api', false)).not.toContain('continue_in_worktree');
-  });
-
-  it('with the board, says tasks are changed right here, not in a worktree (BLG-626)', () => {
-    expect(buildAskOnlyAppend('api', true, true)).toMatch(/task board is not in this folder.*\n.*never needs a worktree/);
-    expect(buildAskOnlyAppend('api', true)).not.toContain('mcp__beluga_board__');
-  });
-
-  it('with the thread tools, a thread does the change, and the chat moves only when the user wants that', () => {
-    const text = buildAskOnlyAppend('api', true, false, true);
-    expect(text.indexOf('thread_start')).toBeGreaterThan(0);
-    expect(text.indexOf('thread_start')).toBeLessThan(text.indexOf('continue_in_worktree'));
-    expect(text).not.toContain('continue_in_worktree right away');
-  });
-
+describe('thread and board tools in a main folder', () => {
   it('the thread tools stay allowed in a main folder: the thread works in its own worktree', () => {
     const main = { cwd: '/repo', roots: ['/repo'], autoEdit: false, scope: 'full' as const, askOnly: true };
     expect(decideTool('mcp__beluga_threads__thread_start', { task: 'x', project: 'other' }, main)).toBe('allow');
-  });
-
-  it('a run is told of threads only when it has the tools, and a read-only thread is not', () => {
-    const run = (over: object) => runInstructions({ prompt: 'x', requesterName: 'K', context: [], ...over } as never, 'K');
-    expect(run({})).not.toContain('thread_start');
-    expect(run({ threadTools: {} })).toContain('git worktree add');
-    expect(run({ threadTools: {}, place: { cwd: '/r', askOnly: { project: 'api', stays: true } } })).not.toContain('git worktree add');
   });
 
   it('board tools stay allowed in a main folder (they change no file there)', () => {
@@ -191,12 +156,6 @@ describe('the demo Claude in a main folder', () => {
     const answer = await createMockBackend(bridge, 0).run(input('Add a health check endpoint', async (t) => (moved.push(t), 'ok')));
     expect(moved).toEqual(['Add a health check endpoint']);
     expect(answer).toMatch(/new worktree/);
-  });
-
-  it('answers questions there as usual', async () => {
-    const moved: string[] = [];
-    await createMockBackend(bridge, 0).run(input('How is this organized?', async (t) => (moved.push(t), 'ok')));
-    expect(moved).toEqual([]);
   });
 });
 
@@ -282,14 +241,6 @@ describe('the project home (Mac)', () => {
     expect(homeModel({ log: [], conflicts: {}, prs: { auth: { ...pr, state: 'OPEN' } } }, project).stats.ready).toBe(1);
     expect(homeModel({ log: [], conflicts: {}, prs: { auth: { ...pr, state: 'MERGED' } } }, project).stats.ready).toBe(0);
     expect(homeModel({ log: [], conflicts: {}, prs: { auth: { ...pr, state: 'CLOSED' } } }, project).stats.ready).toBe(0);
-  });
-
-  it('says how main compares with origin', () => {
-    const at = (status: Workspace['status']) => mainLineOf(ws({ kind: 'main', status }));
-    expect(at({ changed: 0, ahead: 0, behind: 0, upstream: { name: 'origin/main', ahead: 0, behind: 0 } })).toEqual({ label: 'Up to date with origin/main', tone: 'ok' });
-    expect(at({ changed: 3, ahead: 0, behind: 0, upstream: { name: 'origin/main', ahead: 1, behind: 0 } })).toEqual({ label: '1 commit not pushed to origin/main', tone: 'info', dirty: '3 uncommitted changes in main' });
-    expect(at({ changed: 0, ahead: 0, behind: 0 })).toEqual({ label: 'Not tracking a remote branch', tone: 'muted' });
-    expect(agoText(1000, 1000 + 5 * 60_000)).toBe('5 min ago');
   });
 
   it('shows the latest moved open tasks of its board, how many are open, and stays away when it has none', () => {

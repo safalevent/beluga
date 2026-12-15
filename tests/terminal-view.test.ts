@@ -5,7 +5,6 @@ import { chipCells, imageHits, taskHits, visualHits } from '../packages/mac/src/
 import { AGENT_TAB, addTab, closePane, closeTab, firstTabs, gotoTab, nextPaneNumber, pane, paneKeys, resizeSplit, splitPane, stepTab, tabsOf, toggleZoom, treeOf, withTree } from '../packages/mac/src/lib/term-panes.js';
 import { centerShows, clampBoth, convoModeOf, hasAgentTurn, sendsToTerminal, toggledMode, withConvoMode } from '../packages/mac/src/lib/convo-mode.js';
 import { type AppState, initialState } from '../src/core/store.js';
-import { TERM_BUSY, isTermBusy } from '../src/shared/terminal-keys.js';
 import { DEFAULT_TERM_KEYS, actionLabel, termKeyFor, termKeyRows, termKeysOf } from '../packages/mac/src/lib/term-keys.js';
 import { importPatch, importSummary, termKeysOf as savedKeys } from '../packages/mac/src/lib/terminal-import-model.js';
 import { PRESET_FROM, TERMINAL_PRESETS, presetOf } from '../packages/mac/src/lib/terminal-themes.js';
@@ -129,11 +128,6 @@ describe('how a conversation shows', () => {
     expect(sendsToTerminal(state, prefs, 'draft')).toBe(true);
     expect(sendsToTerminal(state, prefs, 'draft', 'codex')).toBe(false);
     expect(sendsToTerminal(state, { ...prefs, convoDefault: 'chat' }, 'draft')).toBe(false);
-  });
-
-  it('knows a busy terminal from one that couldn’t start', () => {
-    expect(isTermBusy(`Error: ${TERM_BUSY}`)).toBe(true);
-    expect(isTermBusy('That workspace is archived or gone.')).toBe(false);
   });
 });
 

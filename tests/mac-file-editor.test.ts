@@ -3,7 +3,6 @@ import { describe, expect, it } from 'vitest';
 import { alignTokens, indentOf } from '../packages/mac/src/views/reader/editor-model.js';
 import { editSession, isDirty, markSaved, setDraft, startEditing, stopEditing, textToSave } from '../packages/mac/src/views/reader/edit-store.js';
 import { doneRevealing, pendingLine, revealLine } from '../packages/mac/src/views/reader/reveal.js';
-import { langOf } from '../packages/mac/src/views/reader/reader-model.js';
 
 const tok = (s: string) => [{ content: s, style: { color: 'red' } }];
 
@@ -66,38 +65,5 @@ describe('opening a file at a line', () => {
     expect(pendingLine({ ...a, path: 'b.ts' })).toBeUndefined();
     doneRevealing(a);
     expect(pendingLine(a)).toBeUndefined();
-  });
-});
-
-describe('syntax colors', () => {
-  it('know the common languages by their extensions', () => {
-    const want: Record<string, string> = {
-      'a.ts': 'ts',
-      'a.tsx': 'tsx',
-      'a.js': 'js',
-      'a.jsx': 'jsx',
-      'a.json': 'json',
-      'a.css': 'css',
-      'a.scss': 'scss',
-      'a.html': 'html',
-      'a.md': 'markdown',
-      'a.py': 'python',
-      'a.go': 'go',
-      'a.rs': 'rust',
-      'a.java': 'java',
-      'a.kt': 'kotlin',
-      'a.swift': 'swift',
-      'a.c': 'c',
-      'a.cpp': 'cpp',
-      'a.rb': 'ruby',
-      'a.php': 'php',
-      'a.sh': 'bash',
-      'a.yaml': 'yaml',
-      'a.yml': 'yaml',
-      'a.toml': 'toml',
-      'a.sql': 'sql',
-      Dockerfile: 'docker',
-    };
-    for (const [file, lang] of Object.entries(want)) expect(langOf(file), file).toBe(lang);
   });
 });

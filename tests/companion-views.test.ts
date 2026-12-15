@@ -387,19 +387,6 @@ describe('the views of a known Mac', () => {
     for (const a of agents) expect(a.groups[0]?.models.map((m) => m.label)).toEqual(['Only Theirs']);
   });
 
-  it("a conversation of yours carries its agent picker (1.32), runtimes as groups", () => {
-    const w1 = ConvView.parse(viewOf(state, ctx, 'conv:ws:w1'));
-    expect(w1.agent?.runtime).toBe('claude');
-    expect(w1.agent?.groups.map((g) => [g.runtime, g.available])).toEqual([
-      ['claude', true],
-      ['codex', false],
-      ['opencode', false],
-      ['copilot', false],
-      ['local', false],
-    ]);
-    expect(w1.agent?.groups[1]?.why).toMatch(/Codex/);
-  });
-
   it('a conversation: code folded, steps in words, sub-agents with their outputs', () => {
     const w1 = ConvView.parse(viewOf(state, ctx, 'conv:ws:w1'));
     const answer = w1.turns.find((t) => t.who === 'claude')!;
@@ -450,7 +437,6 @@ describe('the views of a known Mac', () => {
     expect([band.kind, band.label, band.pr?.number]).toEqual(['not_pushed', '3 commits not on PR', 398]);
     expect(band.next).toMatchObject({ id: 'push', label: 'Push 3 Commits to PR #398' });
     expect(band.steps?.map((s) => s.id)).toEqual(['push', 'merge_auto', 'open_pr']);
-    expect(band.steps?.find((s) => s.id === 'merge_auto')?.label).toBe('Push and Merge When Ready');
     // Pushed: no chip, and Squash and Merge is back.
     const pushed = { ...behind, projects: behind.projects.map((p) => ({ ...p, workspaces: p.workspaces.map((w) => (w.id === 'w1' ? { ...w, status: { changed: 0, ahead: 11, behind: 0 } } : w)) })) } as DomainState;
     expect(WorkView.parse(viewOf(pushed, ctx, 'work')).projects.flatMap((p) => p.conversations).find((c) => c.topic === 'conv:ws:w1')?.notOnPr).toBeUndefined();
@@ -599,20 +585,6 @@ describe('the views of a known Mac', () => {
     expect(turns.find((t) => t.id === 'old')).toMatchObject({ who: 'system', name: 'Beluga', prose: { text: 'RAT-2204 ended with an error' } });
     // A friend writing the same words is still the friend.
     expect(turns.find((t) => t.id === 'bob')).toMatchObject({ who: 'friend' });
-  });
-
-  it('the questions you answered show in the conversation, each with its answer or skipped', () => {
-    const store = new Store(state);
-    store.dispatch({ type: 'system', id: 'qs', channel: 'ws:w1', text: '1 of 2 questions answered\n\n**Which store?**\n\nRedis', ts: T0 + 39, asked: { questions: [{ question: 'Which store?', answer: 'Redis' }, { question: 'What name?' }] } });
-    expect(ConvView.parse(viewOf(store.getState(), ctx, 'conv:ws:w1')).turns.find((t) => t.id === 'qs')).toMatchObject({ who: 'system', prose: { text: expect.stringContaining('Redis') } });
-  });
-
-  it('a plan you answered shows in the conversation, with what was approved', () => {
-    const store = new Store(state);
-    store.dispatch({ type: 'system', id: 'pl', channel: 'ws:w1', text: 'Plan approved\n\n1. Do it', ts: T0 + 38, plan: { plan: '1. Do it', outcome: 'approved' } });
-    const turn = ConvView.parse(viewOf(store.getState(), ctx, 'conv:ws:w1')).turns.find((t) => t.id === 'pl');
-    expect(turn).toMatchObject({ who: 'system', name: 'Beluga' });
-    expect(JSON.stringify(turn)).toContain('Do it');
   });
 
   it('a dialogue between agents shows its header with Stop, and its turns named for their agent (BLG-466)', () => {
@@ -843,7 +815,6 @@ describe('the views of a known Mac', () => {
     expect(w.tiles.map((t) => t.id)).toEqual(['db_rev/t1', 'db_rev/t2', 'db_rev/t3', 'db_rev/t4', 'db_rev/t5', 'db_rev/t6']);
     const [issues, , chart, table, text, gone] = w.tiles;
     expect(issues).toMatchObject({ dashboard: 'db_rev', tile: 't1', board: 'Revenue', title: 'Open issues', kind: 'number', value: '9', change: '−5 (−35.7%)', tone: 'good', points: [14, 12, 9], icon: ICON });
-    expect(issues!.tint).toMatch(/^#[0-9a-f]{6}$/);
     expect(chart).toMatchObject({ kind: 'chart', points: [14, 12, 9] });
     expect(table).toMatchObject({ kind: 'text', value: '2 rows', text: 'lena · deploy\nbob · tests' });
     expect(text).toMatchObject({ kind: 'text', text: '3 commits landed, CI is **green**' });

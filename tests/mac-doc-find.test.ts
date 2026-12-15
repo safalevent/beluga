@@ -1,4 +1,3 @@
-import { readFileSync } from 'node:fs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { FIND_IN, SCROLL_ROOT, rangesIn, startAt } from '../packages/mac/src/components/markdown/md-dom.js';
 
@@ -133,11 +132,6 @@ describe('Find in a file', () => {
     for (const r of found) expect(r.startContainer.parentElement?.closest('textarea')).toBeNull();
     // The line numbers stay out of it.
     expect(find(root, '3')).toHaveLength(1);
-  });
-
-  it('the editor draws its lines as text Find looks in', () => {
-    const source = readFileSync(new URL('../packages/mac/src/views/reader/FileEditor.tsx', import.meta.url), 'utf8');
-    expect(source).toMatch(/<pre[^>]*aria-hidden="true"[^>]*\[FIND_IN\]/);
   });
 });
 

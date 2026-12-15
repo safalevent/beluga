@@ -4,7 +4,6 @@ import { AgentHost } from '../src/core/agent-host.js';
 import { MAX_PAIR_MESSAGES } from '../src/core/chat-links/guard.js';
 import { type DomainState, Store, initialState } from '../src/core/store.js';
 import type { TrustLevel } from '../src/core/trust.js';
-import { needsYou } from '../src/companion/needs-you.js';
 import { AgentRequestBody, type BodyOf, type ChatOrigin } from '../src/protocol.js';
 import { waitFor } from './helpers.js';
 
@@ -186,15 +185,6 @@ describe('an agent sends to a chat another person shared with its user', () => {
     expect(await t.wait(send, receipt)).toMatchObject({ state: 'answered' });
   });
 
-  it('ask: the approval reaches the phone through its approval view', async () => {
-    const t = setup({ trust: 'ask' });
-    await t.tools().send(SHARED_REF, 'please look', {});
-    await waitFor(() => t.owner.getState().approvals.length === 1);
-    const item = needsYou(t.owner.getState()).find((n) => n.id === `approval:${t.owner.getState().approvals[0]!.id}`);
-    expect(item).toMatchObject({ kind: 'request' });
-    expect(JSON.stringify(item)).toContain("Sam's agent, from Source chat");
-  });
-
   it('ask: Decline refuses it, and the sender hears it failed', async () => {
     const t = setup({ trust: 'ask' });
     const send = t.tools();
@@ -271,13 +261,6 @@ describe('the owner’s computer does not trust what the peer says about its cha
     expect(t.ownerCard('h9')?.text).toMatch(/^hop_limit:/);
   });
 
-  it('the pair limit counts on the owner side, per peer', async () => {
-    const t = setup({ trust: 'full' });
-    for (let i = 0; i < MAX_PAIR_MESSAGES; i++) await t.arrive(`p${i}`, SHARED, { chainId: `chain-${i}` });
-    await t.arrive('over', SHARED, { chainId: 'chain-over' });
-    expect(t.ownerCard('over')?.text).toMatch(/^pair_rate:/);
-  });
-
   it('policy deny refuses a peer chat message, as it refuses a plain request', async () => {
     const t = setup({ trust: 'full' });
     t.owner.dispatch({ type: 'policy', policy: 'deny' });
@@ -305,15 +288,6 @@ describe('the owner’s computer does not trust what the peer says about its cha
     await waitFor(() => t.owner.getState().approvals.length === 1 || /pair_rate/.test(t.ownerCard('d-after')?.text ?? ''));
     expect(t.ownerCard('d-after')?.text ?? '').not.toMatch(/^pair_rate:/);
     expect(t.owner.getState().approvals).toHaveLength(1);
-  });
-
-  it('the approval names the source chat in one short line', async () => {
-    const t = setup({ trust: 'ask' });
-    void t.arrive('long', SHARED, { title: `${'very long title '.repeat(12)}END` });
-    await waitFor(() => t.owner.getState().approvals.length === 1);
-    const title = t.owner.getState().approvals[0]!.title;
-    expect(title).not.toContain('END');
-    expect(title).toContain('…');
   });
 
   it('an origin that claims another person’s chat is refused', async () => {

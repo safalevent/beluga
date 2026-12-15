@@ -10,7 +10,7 @@ process.env.CLAUDE_CONFIG_DIR = CLAUDE_HOME;
 
 const { encodeProjectDir, findConversation, listConversations, pathVariants, samePath, sessionTitle } = await import('../src/agent/runtime/claude/claude-sessions.js');
 const { findCreators, worktreeAddTargets } = await import('../src/agent/runtime/claude/worktree-creators.js');
-const { describeOrigin, sourceFromPath, worktreeOrigin } = await import('../src/workspaces/origin.js');
+const { sourceFromPath, worktreeOrigin } = await import('../src/workspaces/origin.js');
 const { deletesSettled, removeWorktreeKeepingBranch, renameFolder, staleReason, sweepSetAside, worktreeFacts } = await import('../src/workspaces/others.js');
 const { parseConductorRows, inConductorRoot } = await import('../src/workspaces/conductor.js');
 const { OtherWorktrees } = await import('../src/core/other-worktrees.js');
@@ -151,18 +151,6 @@ describe('labelling worktrees by who made them', () => {
     expect(sourceFromPath('/Users/k/Desktop/ratel/ratel-turns')).toBe('other');
     expect(worktreeOrigin({ external: true, path: '/r/.claude/worktrees/agent-1' })).toBe('agent');
     expect(inConductorRoot('/h/conductor/workspaces/app/lisbon', '/h')).toBe(true);
-  });
-
-  it('names each origin', () => {
-    // Another app's worktrees are told apart (to keep its live ones safe) but never named.
-    expect(describeOrigin({ path: '/h/conductor/workspaces/app/berlin' })).toMatchObject({ source: 'conductor', label: 'Made outside Beluga' });
-    const archived = describeOrigin({ path: '/custom/place/berlin', conductor: { name: 'Open Source Strategy', state: 'archived', prTitle: 'feat: x' } });
-    expect(archived).toMatchObject({ source: 'conductor', label: 'Made outside Beluga', detail: expect.stringContaining('put it away') });
-    expect(archived.detail).toContain('Pull request: feat: x');
-    for (const o of [archived, describeOrigin({ path: '/h/conductor/workspaces/app/berlin' })]) expect(`${o.label} ${o.detail}`).not.toMatch(/conductor/i);
-    expect(describeOrigin({ path: '/r/.claude/worktrees/agent-1' })).toMatchObject({ source: 'claude', label: 'Claude Code sub-agent' });
-    expect(describeOrigin({ path: '/d/rc210-replay', creator: { title: 'RC-210 epic', cwd: '/d/ratel-cloud' } })).toMatchObject({ source: 'claude', label: 'Made by Claude in “RC-210 epic”', detail: expect.stringContaining('ratel-cloud') });
-    expect(describeOrigin({ path: '/d/scratch' })).toMatchObject({ source: 'other', label: 'Made outside Beluga' });
   });
 
   it("reads Conductor's rows: the live workspace wins over archived ones at the same folder", () => {

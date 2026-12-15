@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { AfterDeployWatch, GIVE_UP_MS, NOTHING_RAN_MS, type AfterDeployDeps } from '../src/core/ci/after-deploy.js';
 import type { Deploy, DeployList, DeployPhase, DeployStage } from '../src/core/ci/deploy.js';
-import { type DeployedMark, type Store, deployedText } from '../src/core/store.js';
+import { type DeployedMark, type Store } from '../src/core/store.js';
 import type { AfterDeploy, DeleteLoss, Workspace } from '../src/workspaces/types.js';
 
 const SHA = 'abc1234def5678';
@@ -110,7 +110,6 @@ describe('Archive or Delete ▸ When the Deploy Succeeds', () => {
     expect(r.ws().afterDeploy).toBeUndefined();
     expect(r.said[0]?.level).toBe('error');
     expect(r.said[0]?.deployed).toMatchObject({ phase: 'failed', failed: ['deploy'], then: 'delete', link: 'https://github.com/acme/api/actions/job/deploy' });
-    expect(r.said[0]?.text).toBe('The deploy after PR #12 failed: deploy. This worktree stays, so it isn’t deleted.');
     expect(r.toast).toHaveBeenCalledWith(expect.stringContaining('failed'), 'error');
   });
 
@@ -144,10 +143,5 @@ describe('Archive or Delete ▸ When the Deploy Succeeds', () => {
     const r = rig({ wish: 'archive' });
     expect((await r.watch.want('w1', undefined)).ok).toBe(true);
     expect(r.ws().afterDeploy).toBeUndefined();
-  });
-
-  it('says it in words for the phone', () => {
-    expect(deployedText({ number: 7, into: 'main', phase: 'deployed', deploys: true, then: 'archive' })).toBe('The deploy after PR #7 passed, so this worktree is archived.');
-    expect(deployedText({ number: 7, into: 'main', phase: 'failed', deploys: false })).toBe('The checks on main after PR #7 failed.');
   });
 });

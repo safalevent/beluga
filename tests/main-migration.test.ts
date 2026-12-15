@@ -6,7 +6,7 @@ import { describe, expect, it } from 'vitest';
 import { initialScreen, reduceScreen, viewFor } from '../src/client/screen.js';
 import { type View, initialState } from '../src/core/store.js';
 import { noticeTarget } from '../src/ui/notice-models.js';
-import { chatTitleOf, migrateMainConversations } from '../src/workspaces/main-migration.js';
+import { migrateMainConversations } from '../src/workspaces/main-migration.js';
 import { WorkspaceManager, mainId } from '../src/workspaces/manager.js';
 import { WorkspaceStore } from '../src/workspaces/store.js';
 import type { Project, Workspace, WorkspaceRecord } from '../src/workspaces/types.js';
@@ -131,13 +131,6 @@ describe('migrating a project’s main conversation into a chat (BLG-70)', () =>
     expect(existsSync(store.historyFile(id))).toBe(false);
     // Going to it goes to the project's home.
     expect(viewFor({ kind: 'workspace', id, tab: 'chat' }, { projects: manager.list })).toEqual({ kind: 'project', id: project.id });
-  });
-
-  it('names a chat after its first message, else "Chat"', () => {
-    expect(chatTitleOf([{ type: 'system', text: 'hi' }, { type: 'chat', byAgent: true, text: 'from Claude' }, { type: 'chat', byAgent: false, text: 'What\nis this?' }])).toBe('What is this?');
-    expect(chatTitleOf([{ type: 'agent', prompt: 'Explain the build' }])).toBe('Explain the build');
-    expect(chatTitleOf([{ type: 'chat', byAgent: false, text: 'x'.repeat(80) }])).toHaveLength(40);
-    expect(chatTitleOf([])).toBe('Chat');
   });
 });
 

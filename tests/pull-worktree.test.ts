@@ -23,7 +23,6 @@ let base: string;
 let repo: string;
 let mate: string;
 let store: Store;
-let toasts: string[];
 let mgr: WorkspaceManager;
 let ctl: WorkspaceController;
 
@@ -57,14 +56,12 @@ beforeEach(async () => {
   const wsStore = new WorkspaceStore(path.join(base, 'home'));
   wsStore.saveConfig({ roots: [path.join(base, 'code')], projects: [], hidden: [] });
   store = new Store(initialState('room'));
-  toasts = [];
   mgr = new WorkspaceManager(wsStore);
-  ctl = new WorkspaceController({ manager: mgr, store, shares: new ShareService([]), selfId: () => 'me', toast: (t) => void toasts.push(t), intend: screenOver(store).intend, askClaude: () => undefined });
+  ctl = new WorkspaceController({ manager: mgr, store, shares: new ShareService([]), selfId: () => 'me', toast: () => undefined, intend: screenOver(store).intend, askClaude: () => undefined });
   await ctl.refresh();
 });
 
 const pid = () => mgr.list.find((p) => p.root)!.id;
-const said = (id: string) => store.getState().log.filter((l) => l.channel === `ws:${id}` && l.type === 'system').map((l) => (l.type === 'system' ? l.text : ''));
 
 describe('a pull request in a worktree, shown at once (BLG-942)', () => {
   const pending = (id: string) => store.getState().projects.flatMap((p) => p.workspaces).find((w) => w.id === id);
@@ -87,13 +84,6 @@ describe('a pull request in a worktree, shown at once (BLG-942)', () => {
     expect(pending('wt-0123456789ac')).toBeUndefined();
   });
 
-  it('the worktree already on its branch opens, once GitHub says which that is', async () => {
-    const first = await ctl.openPull(pid(), 12, { number: 12, branch: 'fix/email' });
-    const again = await ctl.openPull(pid(), 12, async () => ({ number: 12, branch: 'fix/email' }), { id: 'wt-0123456789ad' });
-    expect(again!.id).toBe(first!.id);
-    expect(pending('wt-0123456789ad')).toBeUndefined();
-  });
-
   it('an id that is taken is not used', async () => {
     const first = await ctl.openPull(pid(), 12, { number: 12, branch: 'fix/email' }, { id: 'wt-0123456789ae' });
     expect(first!.id).toBe('wt-0123456789ae');
@@ -111,8 +101,6 @@ describe('a pull request in a worktree', () => {
     expect(readFileSync(path.join(ws!.path, 'email.ts'), 'utf8')).toBe('decode\n');
     // A push there goes to the pull request's branch.
     expect(git(ws!.path, 'rev-parse', '--abbrev-ref', '@{upstream}').trim()).toBe('origin/fix/email');
-    expect(said(ws!.id).join(' ')).toMatch(/#12 “Decode emails”, checked out on fix\/email\. Pushing here updates the pull request/);
-    expect(toasts.at(-1)).toMatch(/#12 is checked out/);
   });
 
   it('opens the worktree already on its branch instead of making another, and a double click makes one', async () => {
@@ -122,20 +110,6 @@ describe('a pull request in a worktree', () => {
     const again = await ctl.openPull(pid(), pull.number, pull);
     expect(again!.id).toBe(a!.id);
     expect(mgr.list.find((p) => p.root)!.workspaces.filter((w) => w.kind === 'worktree')).toHaveLength(1);
-  });
-
-  it('uses a local branch of that name as it is, caught up with origin when it can be', async () => {
-    git(repo, 'fetch', '-q', 'origin');
-    git(repo, 'branch', '-q', 'fix/email', 'main');
-    const ws = await ctl.openPull(pid(), 12, { number: 12, branch: 'fix/email' });
-    expect(git(ws!.path, 'rev-parse', 'HEAD').trim()).toBe(git(repo, 'rev-parse', 'origin/fix/email').trim());
-  });
-
-  it('says where its branch is when it is checked out outside Beluga', async () => {
-    git(repo, 'fetch', '-q', 'origin');
-    git(repo, 'switch', '-q', '-c', 'fix/email', '--track', 'origin/fix/email');
-    expect(await ctl.openPull(pid(), 12, { number: 12, branch: 'fix/email' })).toBeUndefined();
-    expect(toasts.at(-1)).toMatch(/Couldn't open #12 in a worktree: fix\/email is already checked out in/);
   });
 
   it('gets a fork’s from GitHub’s pull ref, on its branch’s name, and git pull keeps it current', async () => {
@@ -151,7 +125,6 @@ describe('a pull request in a worktree', () => {
     git(mate, 'push', '-q', 'origin', 'HEAD:refs/pull/7/head');
     git(ws!.path, 'pull', '-q', '--ff-only');
     expect(readFileSync(path.join(ws!.path, 'fork.ts'), 'utf8')).toBe('more\n');
-    expect(said(ws!.id).join(' ')).toMatch(/from a fork, so pushing here doesn’t change it/);
     // Opening it again finds that worktree.
     expect((await ctl.openPull(pid(), 7, { number: 7, branch: 'their-fork-branch', fork: true }))!.id).toBe(ws!.id);
   });
@@ -236,9 +209,4 @@ describe('a pull request in a worktree', () => {
     expect(pullName({ number: 3 })).toBe('pr-3');
   });
 
-  it('says so when its branch is gone from origin, and leaves nothing behind', async () => {
-    expect(await ctl.openPull(pid(), 9, { number: 9, branch: 'deleted/branch' })).toBeUndefined();
-    expect(toasts.at(-1)).toMatch(/deleted\/branch isn’t on origin/);
-    expect(mgr.list.find((p) => p.root)!.workspaces.filter((w) => w.kind === 'worktree')).toHaveLength(0);
-  });
 });

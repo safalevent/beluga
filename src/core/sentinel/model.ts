@@ -7,6 +7,7 @@ import type { Dashboard } from './dashboard-model.js';
 import { ASSISTANT_TITLE, THE_COMPUTER } from '../../shared/assistant.js';
 import { chatMentionsAsTitles } from '../../shared/chat-ref.js';
 import { knownOr } from '../../shared/known-or.js';
+import type { AskedBy } from '../../shared/asked-by.js';
 
 /**
  * Sentinel (docs/sentinel.md): watchers that run on a schedule, by hand, or when something
@@ -371,6 +372,8 @@ export interface Sentinel {
   readonly icon: string;
   /** The project it works in; none: Your Mac. */
   readonly projectId?: string;
+  /** Another of your devices asked for it, over a device link (BLG-1340): that device owns it. */
+  readonly askedBy?: AskedBy;
   readonly trigger: Trigger;
   readonly steps: readonly Step[];
   readonly access: Access;

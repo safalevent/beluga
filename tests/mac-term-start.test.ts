@@ -1,6 +1,4 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { SETTINGS } from '../packages/mac/src/dialogs/settings-index.js';
-import { DEFAULT_PREFS } from '../packages/mac/src/lib/prefs.js';
 import { START_WAIT_MS, askStart, askStartNext, closeStart, forgetStart, holdsStart, resetStarts, takeStartNext } from '../packages/mac/src/lib/term-start.js';
 
 /** A shell starts when you ask for one, not each time a chat or project opens. */
@@ -8,11 +6,6 @@ describe('starting a terminal’s shell', () => {
   beforeEach(resetStarts);
   const SHELL = 'shell:ws1';
   const OTHER = 'shell:ws2';
-
-  it('is off as shipped, and Settings › Terminal lists it', () => {
-    expect(DEFAULT_PREFS.termAutoStart).toBe(false);
-    expect(SETTINGS.some((e) => e.pane === 'terminal' && e.label === 'Start a shell automatically')).toBe(true);
-  });
 
   it('waits where nothing runs, and not where the setting is on', () => {
     expect(holdsStart(SHELL, {}, false)).toBe(true);

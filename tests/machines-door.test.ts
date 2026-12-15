@@ -22,6 +22,7 @@ import { generateIdentity } from '../src/net/crypto.js';
 import { TerminalManager } from '../src/terminal/pty-host.js';
 import { posixSh } from '../src/terminal/pty.js';
 import { waitFor } from './helpers.js';
+import { currentAsker } from '../src/core/client-context.js';
 
 /**
  * The app protocol to each computer (BLG-775), for real on a local DHT: a screen of the app opens
@@ -69,7 +70,7 @@ async function install(name: string, opts: { relay?: RelayTunnel; refuseDirect?:
     platform: 'linux',
     removePhone: (id) => void host.removeDevice(id),
     onChange: () => host.machinesChanged(),
-    adopt: (socket, hello) => server.adoptMachine(socket, hello),
+    adopt: (socket, hello, device) => server.adoptMachine(socket, hello, device),
     backoffMs: opts.backoffMs ?? [100, 200, 400],
     retryMs: 300,
     pollMs: 60_000,
@@ -171,6 +172,37 @@ describe('driving a computer from the app', () => {
     // Plain HTTP on the door is no web server: no page, no file.
     const res = await fetch(`http://127.0.0.1:${app.port}/machine/${id}`).catch(() => undefined);
     expect(res === undefined || res.status >= 400).toBe(true);
+  }, 120_000);
+
+  it('work started over the link remembers which device asked, from its certificate only (BLG-1340)', async () => {
+    const seen: Array<{ asker: unknown; opts: unknown }> = [];
+    const workspaces = { startChat: async (_p: string, _t: string, _d: unknown, opts: unknown) => void seen.push({ asker: currentAsker(), opts }) };
+    const app = await install('MacBook');
+    const mini = await install('mini', { workspaces });
+    const id = await join(app, mini);
+    // A screen that shows notices, as the Mac app's does.
+    const shownNotes: unknown[] = [];
+    const screen = await SocketClient.connect({ url: `ws://127.0.0.1:${app.port}/machine/${id}`, token: TOKEN, kind: 'test', version: '0.9.0', caps: { notify: async (n: unknown) => void shownNotes.push(n) } as never, connect: (url) => new WebSocket(url) as never, timeoutMs: 20_000 });
+    cleanup.push(() => screen.close());
+    const appDevice = app.machines.set.self()!;
+    // The client the computer sees carries the app's device, from the link's certificate.
+    const [client] = mini.server.clients.list();
+    expect(client?.device).toEqual({ kind: 'device', id: appDevice.device.slice(0, 16), name: 'MacBook' });
+    // A start call: the work's asker is that device; what the caller sends for it is dropped.
+    await screen.call('workspaces.startChat', 'p', 'hi', null, { askedBy: { kind: 'device', id: 'ffffffffffffffff', name: 'Fake' } } as never);
+    expect(seen[0]?.asker).toEqual({ kind: 'device', id: appDevice.device.slice(0, 16), name: 'MacBook' });
+    expect(seen[0]?.opts).not.toHaveProperty('askedBy');
+    // The computer's own screen asks for nothing on anyone's behalf.
+    const own = await SocketClient.connect({ url: `ws://127.0.0.1:${mini.port}`, token: TOKEN, kind: 'test', version: '0.9.0', connect: (url) => new WebSocket(url) as never, timeoutMs: 10_000 });
+    cleanup.push(() => own.close());
+    await own.call('workspaces.startChat', 'p', 'hi');
+    expect(seen[1]?.asker).toBeUndefined();
+    // A notice for that device goes to its screen (BLG-1341); one for a device not linked goes nowhere.
+    expect(mini.server.notifyDevice(appDevice.device.slice(0, 16), [{ title: 'Allow?', body: 'npm test', sound: false }])).toBe(true);
+    expect(mini.server.notifyDevice('ffffffffffffffff', [{ title: 'Allow?', body: 'npm test', sound: false }])).toBe(false);
+    await waitFor(() => shownNotes.length === 1, 10_000);
+    // Take Over Here is the computer's own: refused from the device that asked.
+    await expect(screen.call('workspaces.takeOver', 'ws-1')).rejects.toThrow();
   }, 120_000);
 
   it('admin is refused to a screen driving a computer, in plain words', async () => {

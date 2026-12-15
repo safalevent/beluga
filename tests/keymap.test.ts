@@ -147,19 +147,6 @@ describe('keymap: panels', () => {
     expect(key(p, {}, 'x', c).ui).toMatchObject({ focus: 'chat', buffer: 'x' });
   });
 
-  it('moves through review files and scrolls the diff', () => {
-    const m: UiState = { ...initialUi, focus: 'main' , entered: true };
-    expect(key(m, { downArrow: true }).effect).toEqual({ type: 'review_move', delta: 1 });
-    expect(key(m, { upArrow: true }).effect).toEqual({ type: 'review_move', delta: -1 });
-    expect(key(m, { pageDown: true }).effect).toEqual({ type: 'review_scroll', delta: 18 });
-    expect(key(m, { pageUp: true }).effect).toEqual({ type: 'review_scroll', delta: -18 });
-    expect(key(m, {}, 'q').ui).toMatchObject({ focus: 'chat', buffer: 'q' });
-  });
-
-  it('Esc leaves an unsent new chat', () => {
-    expect(key(initialUi, { escape: true }, '', { ...ctx, draft: true }).effect).toEqual({ type: 'cancel_draft' });
-  });
-
   it('moves through the workspace action row with ← → and runs with Enter', () => {
     const items = [{ type: 'open_ws', id: 'w', tab: 'chat' }, { type: 'ws', id: 'w', action: 'merge' }] as const;
     const c = { ...ctx, headerItems: items };
@@ -217,11 +204,6 @@ describe('keymap: panels', () => {
     expect(esc).toMatchObject({ focus: 'viewer', viewerFull: false });
     expect(key(esc, { escape: true }, '', c).ui.focus).toBe('chat');
     expect(key(full, { backspace: true }, '', c).ui.viewerFull).toBe(false);
-  });
-
-  it('downloads the selected file with d', () => {
-    expect(key({ ...initialUi, focus: 'files' }, {}, 'd').effect).toEqual({ type: 'download' });
-    expect(key({ ...initialUi, focus: 'viewer' }, {}, 'd', { ...ctx, hasViewer: true }).effect).toEqual({ type: 'download' });
   });
 
   it('navigates files and jumps back to chat when you type', () => {

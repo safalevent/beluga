@@ -6,7 +6,6 @@ import { needsOf, ownProvidersFor } from '../src/preview/own-providers.js';
 import { envPlaceholder, expandPublicEnv } from '../src/preview/vite.js';
 import { findComponents } from '../src/shared/preview/props.js';
 import { sampleProps } from '../src/shared/preview/samples.js';
-import { renderProblem } from '../src/shared/preview/opened.js';
 
 /**
  * What a preview mocks so a component of a real app draws without a wrapper: the app's own
@@ -116,9 +115,5 @@ export function Dot({ status }: { status: Status }) { return status; }`;
     expect(envPlaceholder('NEXT_PUBLIC_SUPABASE_URL')).toBe('http://localhost/preview');
     expect(envPlaceholder('NEXT_PUBLIC_SUPABASE_ANON_KEY')).toBe('preview-key');
     expect(expandPublicEnv('const u = process.env.NEXT_PUBLIC_API_URL; const k = import.meta.env.VITE_KEY; const s = process.env.DATABASE_URL; const m = process.env.NODE_ENV;')).toBe('const u = "http://localhost/preview"; const k = "preview-key"; const s = "http://localhost/preview"; const m = process.env.NODE_ENV;');
-  });
-
-  it('a server component says what it is', () => {
-    expect(renderProblem('Page', 'Minified React error #482', 'at x\n[server component]').title).toBe('Page is a server component');
   });
 });

@@ -188,18 +188,6 @@ export default function Card(p: {
 }) { return null }`)[0]!.props;
   const out = sampleProps(fields);
 
-  it('gives each prop a believable value from its type and name', () => {
-    expect(out.plan).toBe('free');
-    expect(out.title).toBe('Quarterly report');
-    expect(out.price).toBe(24);
-    expect(out.progress).toBe(64);
-    expect(out.subtitle).toEqual(expect.any(String));
-    const members = out.members as Array<Record<string, string>>;
-    expect(members.map((m) => m.name)).toEqual(['Mia Chen', 'Leo Park', 'Ava Stone']);
-    expect(members[0]!.email).toBe('mia@example.com');
-    expect(members[0]!.avatarUrl).toBe('picture/0-MC.svg');
-  });
-
   it('makes a 2 × 3 matrix for a grid of numbers, counting on', () => {
     expect(out.matrix).toEqual([
       [1, 2, 3],

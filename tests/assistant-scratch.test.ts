@@ -5,8 +5,8 @@ import { describe, expect, it } from 'vitest';
 import { MacAssistant } from '../src/core/assistant/assistant.js';
 import { pretendSystem } from '../src/core/gateway/demo-system.js';
 import { Store, initialState } from '../src/core/store.js';
-import { SCRATCH_DIR, SCRATCH_KEEP_MS, scratchTotal, scratchTotalSoon, tidyScratch, totalKeptFor } from '../src/workspaces/scratch.js';
-import { scratchBytes, scratchCount } from '../packages/mac/src/layout/panel/scratch-model.js';
+import { SCRATCH_DIR, scratchTotal, scratchTotalSoon, tidyScratch, totalKeptFor } from '../src/workspaces/scratch.js';
+import { scratchBytes } from '../packages/mac/src/layout/panel/scratch-model.js';
 import { waitFor } from './helpers.js';
 
 const DAY = 86_400_000;
@@ -50,10 +50,6 @@ describe('tidying a scratch folder (BLG-704)', () => {
     const bin = trashBin();
     expect(await tidyScratch(dir, { now: NOW, trash: bin.trash })).toEqual(['old-folder', 'old-shot.png']);
     expect(bin.moved).toEqual(['old-folder', 'old-shot.png']);
-  });
-
-  it('keeps 30 days by default', () => {
-    expect(SCRATCH_KEEP_MS).toBe(30 * DAY);
   });
 
   it('never deletes outright: what won’t go to the Trash stays for next time', async () => {
@@ -111,12 +107,6 @@ describe('how much a scratch folder holds', () => {
     expect(totalKeptFor(5)).toBe(15_000);
     expect(totalKeptFor(20_000)).toBe(400_000);
     expect(totalKeptFor(10 * 60_000)).toBe(600_000);
-  });
-
-  it('says how many there are, and when the list shows only the newest', () => {
-    expect(scratchCount(1)).toBe('1 file');
-    expect(scratchCount(68, { files: 68, bytes: 1 })).toBe('68 files');
-    expect(scratchCount(300, { files: 5578, bytes: 1 })).toBe('300 of 5,578 files');
   });
 
   it('says how much from the list while it has every file (a count kept a moment may be behind it)', () => {

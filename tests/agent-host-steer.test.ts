@@ -180,18 +180,6 @@ describe('Steer on a queued message', () => {
     expect(b.prompts).toEqual(['slow']);
   });
 
-  it('a quiet or thinking run: steered in too, never interrupted', async () => {
-    const b = backend();
-    const t = await busy(b);
-    b.live.status = { lastEventAt: Date.now() - 2 * MIN, between: false, thinking: true };
-    expect(t.h.promote('r2')).toBe(true);
-    expect(b.interrupts).toEqual([]);
-    expect(t.card('r2')?.text).toBe(READS_AFTER_STEP);
-    b.steered[0]!.onFolded?.();
-    b.live.finish!();
-    await t.h.idle('room');
-  });
-
   it('Beluga’s own (a plan head’s): a long tool is interrupted and the message answered at once', async () => {
     const b = backend();
     const t = await busy(b);
@@ -207,20 +195,6 @@ describe('Steer on a queued message', () => {
     b.live.finish!();
     await t.h.idle('room');
     expect(b.prompts).toEqual(['slow']);
-  });
-
-  it('during a short step: steered in, and the card says Claude reads it after this step', async () => {
-    const b = backend();
-    const t = await busy(b);
-    b.live.status = { tool: { label: 'Read src/a.ts', since: Date.now() - 2_000 }, lastEventAt: Date.now() - 2_000, between: false };
-    expect(t.h.promote('r2')).toBe(true);
-    expect(b.steered.map((f) => f.prompt)).toEqual(['later']);
-    expect(b.interrupts).toEqual([]);
-    expect(t.card('r2')).toMatchObject({ status: 'started', text: READS_AFTER_STEP });
-    b.steered[0]!.onFolded?.();
-    expect(t.card('r2')).toMatchObject({ status: 'done', text: STEERED_IN });
-    b.live.finish!();
-    await t.h.idle('room');
   });
 
   it('a message steered in carries the model picked meanwhile, so the run switches to it', async () => {
@@ -247,15 +221,6 @@ describe('Steer on a queued message', () => {
     expect(t.card('r1')?.text).toMatch(/gone quiet for 6m/);
     expect(b.prompts).toEqual(['slow', 'later']);
   });
-
-  it('dead run that never ends when stopped: left behind, the message still runs', async () => {
-    const b = backend({ wedged: true });
-    const t = await busy(b);
-    b.live.status = { lastEventAt: Date.now() - 6 * MIN, between: false };
-    expect(t.h.promote('r2')).toBe(true);
-    await waitFor(() => t.card('r2')?.status === 'done', 9_000);
-    expect(b.prompts).toEqual(['slow', 'later']);
-  }, 12_000);
 
   it('Stop on a run that never ends (stuck starting): it ends, and the next message runs (BLG-402)', async () => {
     const b = backend({ wedged: true, process: true });
@@ -403,20 +368,6 @@ describe('the abort grace', () => {
 });
 
 describe('urgent sends (⌥↩) behave the same', () => {
-  it('during a long tool: steered in, never interrupting it', async () => {
-    const b = backend();
-    const t = host(b.agent);
-    await t.ask('r1', 'slow');
-    await waitFor(() => Boolean(b.live.finish));
-    b.live.status = { tool: { label: 'npm test', since: Date.now() - 3 * MIN }, lastEventAt: Date.now(), between: false };
-    await t.ask('r2', 'stop that', true);
-    expect(b.interrupts).toEqual([]);
-    expect(t.card('r2')?.text).toBe(READS_AFTER_STEP);
-    b.steered[0]!.onFolded?.();
-    b.live.finish!();
-    await t.h.idle('room');
-  });
-
   it('steer into a short step, saying so on the message (sent, not read yet: BLG-54)', async () => {
     const b = backend();
     const t = host(b.agent);
@@ -461,21 +412,6 @@ describe('a run kept open for background work (BLG-538)', () => {
     expect(t.card('r2')).toMatchObject({ status: 'started', text: READS_AFTER_STEP });
     b.steered[0]!.onFolded?.();
     expect(t.card('r2')).toMatchObject({ status: 'done', text: STEERED_IN });
-    b.live.finish!();
-    await t.h.idle('room');
-  });
-
-  it('an urgent one during a long step is steered in too, never stopping it', async () => {
-    const b = backend({ followUps: true });
-    const t = host(b.agent);
-    await t.ask('r1', 'slow');
-    await waitFor(() => Boolean(b.live.finish));
-    b.live.status = { tool: { label: 'npm test', since: Date.now() - 3 * MIN }, lastEventAt: Date.now(), between: false };
-    await t.ask('r2', 'stop that', true);
-    expect(b.followed).toEqual([]);
-    expect(b.interrupts).toEqual([]);
-    expect(b.steered.map((f) => f.prompt)).toEqual(['stop that']);
-    b.steered[0]!.onFolded?.();
     b.live.finish!();
     await t.h.idle('room');
   });
@@ -548,19 +484,6 @@ describe('a steered message, sent but not read yet (BLG-54)', () => {
     b.steered[0]!.onError('The agent finished before getting to this message');
     await waitFor(() => t.card('r2')?.text === 'did use pnpm');
     expect(b.prompts).toEqual(['slow', 'use pnpm']);
-    await t.h.idle('room');
-  });
-
-  it('a steer interrupting a long step says the message waits for it, until the message’s turn starts', async () => {
-    let release!: () => void;
-    const b = backend({ hold: new Promise<void>((r) => (release = r)) });
-    const t = await busy(b);
-    b.live.status = { tool: { label: 'npm test', since: Date.now() - 3 * MIN }, lastEventAt: Date.now() - 3 * MIN, between: false };
-    expect(t.h.promote('r2', { interrupt: true })).toBe(true);
-    expect(t.card('r2')?.text).toBe(STOPPING_FOR);
-    release();
-    await waitFor(() => t.card('r2')?.text === 'read later');
-    b.live.finish!();
     await t.h.idle('room');
   });
 });

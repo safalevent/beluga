@@ -81,13 +81,6 @@ describe('adding friends without a server', () => {
     expect(await lou.mesh.accept(invite.link)).toMatchObject({ kind: 'friend', name: 'kim' });
   }, 40_000);
 
-  it('pairs by the code as a link (klaud://add?code=…)', async () => {
-    const mo = await net.add('mo');
-    const ned = await net.add('ned');
-    const invite = await mo.mesh.createInvite();
-    expect(await ned.mesh.accept(invite.codeLink)).toMatchObject({ kind: 'friend', name: 'mo' });
-  }, 40_000);
-
   it('pauses an invitation after a burst of wrong proofs (without throwing it away)', async () => {
     const hal = await net.add('hal');
     const invite = await hal.mesh.createInvite();

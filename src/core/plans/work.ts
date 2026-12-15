@@ -1,3 +1,4 @@
+import { type PlanChoices, type PlanDefaults, planStartWith } from '../../shared/plan-defaults.js';
 import type { ChatChain, PlanTools } from '../../agent/types.js';
 import type { AgentRef } from '../../protocol.js';
 import { agentName } from '../../shared/agent-label.js';
@@ -23,6 +24,7 @@ import { type PlanGit, planGitOf } from './plan-git.js';
 import { type Plans, UNTITLED } from './plans.js';
 import { type AlongPlace, type PlanProject, WRITE_CHAT_PLAN_PROMPT, chatPlanBrief, checkFailedPrompt, checkerBrief, describePlan, earlierPlansText, headBrief, milestoneNote, planningBrief, proposedPrompt, reviewerBrief, sizeWords, workerNote } from './prompt.js';
 import { THIS_COMPUTER } from '../../shared/assistant.js';
+import { currentAsker } from '../client-context.js';
 import { NO_PROJECT, folderNameFor, isProjectless } from './own-folder.js';
 
 /**
@@ -105,6 +107,8 @@ export interface PlanStart {
   readonly goal: string;
   readonly autonomy?: Autonomy;
   readonly testsAt?: TestsAt;
+  /** Milestones (or tasks) at work at once. */
+  readonly maxParallel?: number;
   readonly agent?: AgentRef;
   readonly planner?: AgentRef;
   readonly checker?: AgentRef;
@@ -228,6 +232,19 @@ export class PlansWork {
     deps.board.setAlsoIn((id) => this.alongOf(id));
     // A task a plan's task agent opened (B2-127): the plan's chat hears of it at once.
     deps.board.setProposed((issue) => this.proposed(issue));
+    // A done plan whose chat was deleted (not archived) has nowhere to be closed from: it closes (BLG-1383).
+    this.offWorktree = deps.controller?.onWorktree?.((e) => {
+      if (e.kind === 'removed') this.homeGone(`${WS}${e.id}`);
+    });
+  }
+
+  private readonly offWorktree: (() => void) | undefined;
+
+  private homeGone(home: string): void {
+    for (const plan of this.plans.list()) {
+      if (plan.home !== home || plan.status !== 'done' || plan.closedAt) continue;
+      this.plans.close(plan.id, { kind: 'beluga' });
+    }
   }
 
   /**
@@ -247,6 +264,7 @@ export class PlansWork {
   }
 
   stop(): void {
+    this.offWorktree?.();
     this.pilot.stop();
     this.reviewer.stop();
     this.plans.flush();
@@ -272,7 +290,9 @@ export class PlansWork {
     if (!chat) throw new Error('Couldn’t start the plan’s conversation');
     const home = `${WS}${chat.id}`;
     const { goal: _g, projectId: _p, newProject: _n, ...rest } = input;
-    const plan = this.plans.create({ ...(projectId ? { projectId } : {}), home, goal, ...rest }, this.me());
+    // Asked over a device link: the plan is that device's, as its conversation is (BLG-1340).
+    const askedBy = currentAsker();
+    const plan = this.plans.create({ ...this.withDefaults({ ...(projectId ? { projectId } : {}), home, goal, ...rest }), ...(askedBy ? { askedBy } : {}) }, this.me());
     this.setPlanner(plan, chat.id);
     if (!opts.quiet) this.deps.intend({ type: 'navigate', view: { kind: 'plan', id: plan.id } });
     this.deps.askClaude(goal, home, true);
@@ -316,7 +336,7 @@ export class PlansWork {
     // Named one by one: nothing else (Full Autopilot) rides in on the object.
     const { autonomy, testsAt, agent: builder, planner, checker } = options;
     const picks = { ...(autonomy ? { autonomy } : {}), ...(testsAt ? { testsAt } : {}), ...(builder ? { agent: builder } : {}), ...(planner ? { planner } : {}), ...(checker ? { checker } : {}) };
-    const plan = this.plans.create({ projectId, home: `${WS}${chat.id}`, goal: goal.trim(), ...picks }, this.deps.board.agentActor(agent));
+    const plan = this.plans.create(this.withDefaults({ projectId, home: `${WS}${chat.id}`, goal: goal.trim(), ...picks }), this.deps.board.agentActor(agent));
     this.setPlanner(plan, chat.id);
     return plan;
   }
@@ -359,11 +379,21 @@ export class PlansWork {
     const builder = this.deps.store.getState().buildWith[channel];
     if (builder) this.deps.store.dispatch({ type: 'build_with', channel });
     const planner = builder ? this.deps.board.myClaude(channel).agent : undefined;
-    return this.plans.create({ ...(project ? { projectId: project.id } : {}), home: channel, ...(autonomy ? { autonomy } : {}), ...(builder ? { agent: builder } : {}), ...(planner ? { planner } : {}) }, this.me());
+    return this.plans.create(this.withDefaults({ ...(project ? { projectId: project.id } : {}), home: channel, ...(autonomy ? { autonomy } : {}), ...(builder ? { agent: builder } : {}), ...(planner ? { planner } : {}) }), this.me());
+  }
+
+  /** A new plan's settings: what it was given, else how you plan (Settings › Plans, BLG-1366), so a plan made anywhere starts the same way. */
+  private withDefaults<T extends object>(input: T & PlanChoices): T & PlanDefaults {
+    return planStartWith(input, this.deps.store.getState().prefs.planDefaults);
   }
 
   /** Approve the draft: its tasks go on the board, and the plan runs (or carries on with the changes). */
   approve(id: string, by: Actor = this.me()): Plan {
+    // Its tasks go on the board in one burst: what watches the state looks once, at the end (BLG-1362).
+    return this.deps.store.batch(() => this.approveNow(id, by));
+  }
+
+  private approveNow(id: string, by: Actor): Plan {
     // Closed: refused before anything reaches the board.
     const plan = this.plans.open(id);
     // Before a board is picked (or made) for it: each task has its repo.
@@ -639,6 +669,9 @@ export class PlansWork {
     const plan = this.plans.get(id);
     if (plan?.epics) dropEpics(plan, this.deps.board.board, { kind: 'beluga' });
     this.plans.remove(id);
+    // Its checkers' and its reviewer's conversations go with it, and the worktrees they made by hand with them (BLG-1377).
+    const helpers = plan ? [...Object.values(plan.runs ?? {}).map((r) => r?.checker), plan.review?.chat] : [];
+    for (const chat of helpers) if (chat) void this.deps.controller?.retire(chat).catch(() => undefined);
   }
 
   /**

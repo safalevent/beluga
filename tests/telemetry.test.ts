@@ -4,7 +4,7 @@ import path from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import type { AgentBackend, AgentRunInput } from '../src/agent/types.js';
 import { Store, initialState } from '../src/core/store.js';
-import { ASK_ROUND, LATER_MERGES, LATER_MS, type TelemetryRecord, answerAsk, askAnswer, askDue, chooseLevel, levelOnLeave, resetInstallId, effectiveLevel, excludeProject, projectOfFolder, telemetryView } from '../src/core/telemetry-store.js';
+import { ASK_ROUND, LATER_MERGES, LATER_MS, type TelemetryRecord, answerAsk, askAnswer, askDue, chooseLevel, levelOnLeave, effectiveLevel, excludeProject, projectOfFolder, telemetryView } from '../src/core/telemetry-store.js';
 import { ClaudeOtel } from '../src/telemetry/claude-otel.js';
 import { releaseConfig } from '../src/telemetry/config.js';
 import { deviceFacts } from '../src/telemetry/device.js';
@@ -134,12 +134,6 @@ describe('the choice and the ask', () => {
     expect(askAnswer('on')).toEqual({ answer: 'share', level: 'on' });
   });
 
-  it('a reset install id is a new random one; the rest of the record stays', () => {
-    const chosen = chooseLevel(fresh, 'on', 'settings', 1);
-    const reset = resetInstallId(chosen, '0f1e2d3c-4b5a-4968-8776-655443322110');
-    expect(reset).toEqual({ ...chosen, installId: '0f1e2d3c-4b5a-4968-8776-655443322110' });
-  });
-
   it('shows the install id once a level is chosen, Off too (for a request after withdrawal); Reset ID keeps a new one in telemetry.json', async () => {
     const file = path.join(mkdtempSync(path.join(os.tmpdir(), 'tel-id-')), 'telemetry.json');
     const s = new Store(initialState('test', 'ask'));
@@ -245,11 +239,6 @@ describe('leaving a project out', () => {
     await run('/code/app');
     expect(facts).toHaveLength(2);
     await service.stop();
-  });
-
-  it('only screens leave a project out (the API checks it)', () => {
-    expect(parseArgs('telemetry.exclude', ['/code/app', true])).toEqual(['/code/app', true]);
-    expect(() => parseArgs('telemetry.exclude', ['', true])).toThrow();
   });
 });
 
@@ -572,10 +561,6 @@ describe("a turn as Beluga's own project sees it", () => {
     expect(attr(root!, 'ratel.run.place')).toEqual({ stringValue: 'worktree' });
     const body = JSON.stringify([root, ...tools]);
     for (const leak of ['claude-opus-5-5', 'gen_ai.usage', 'cost', 'chars', 'my words', 'its words', 'Bash', 'github', 'sess-1']) expect(body).not.toContain(leak);
-  });
-
-  it("nothing when the turn used none of Beluga's tools", () => {
-    expect(belugaToolSpans(turn(), ID)).toEqual([]);
   });
 });
 

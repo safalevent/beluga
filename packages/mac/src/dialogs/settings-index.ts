@@ -9,7 +9,8 @@ import { TRACE_PROVIDERS } from '../../../../src/shared/trace-destinations.js';
 
 /** Settings' panes, in sidebar order, with other words people use for them. */
 export const PANES: ReadonlyArray<PaneInfo<SettingsPane> & { icon: IconName; keywords?: string }> = [
-  { id: 'general', label: 'General', icon: 'gear', keywords: 'profile account' },
+  { id: 'general', label: 'General', icon: 'gear', keywords: 'profile' },
+  { id: 'account', label: 'Account', icon: 'person', keywords: 'account file sign out sign in switch log out save backup passphrase identity' },
   { id: 'appearance', label: 'Appearance', icon: 'eye', keywords: 'look themes colors colours display' },
   { id: 'claude', label: 'Agent', icon: 'spark', keywords: 'claude codex model ai' },
   { id: 'traces', label: 'Traces', icon: 'pulse', keywords: 'observability opentelemetry otel otlp telemetry export monitoring tracing' },
@@ -76,6 +77,10 @@ export const SETTINGS: readonly Entry[] = [
   ]),
   ...rows('general', 'Earnings', [['Show earnings in', 'Every total from Stripe and RevenueCat, in the sidebar and the Usage view.', 'currency money stripe revenuecat usd eur dollars']]),
 
+  // Account (BLG-1346)
+  group('account', 'Your account', 'Save My Account…, Sign Out… and Forget This Account….', 'account file save backup sign out log out passphrase identity key'),
+  group('account', 'Accounts on this computer', 'The other accounts kept here, each with Switch.', 'switch accounts sign in another account'),
+  ...rows('account', 'Accounts on this computer', [['No other accounts', 'Sign out, then sign in with another account file.', 'switch']]),
   // Appearance
   ...rows('appearance', undefined, [
     ['Appearance', 'Match the system, light or dark.', 'dark mode light mode night theme system'],
@@ -95,6 +100,7 @@ export const SETTINGS: readonly Entry[] = [
     ['Unread in the sidebar', 'Conversations that finished or need you, at the top.', 'unread finished section'],
     ['Sidebar categories', 'Sort chats into Inbox, Working, Later and Settled, in place of Unread and Chats.', 'inbox working later remind snoozed snooze settled settle triage chats'],
     ['New chats in the Inbox', 'At the top, or at the bottom so the one that waited longest is first. Shows when Sidebar categories is on.', 'inbox order sort oldest newest first fifo queue top bottom waiting'],
+    ['Chat rows', 'One line each, or two lines with what happened last. Shows when Sidebar categories is on.', 'one line two lines compact expanded rows second line preview dense sidebar inbox'],
     ['Settle when a pull request merges', 'The chat moves to Settled when its pull request merges. Shows when Sidebar categories is on.', 'auto settle merge merged pr automatic'],
     ['Settle idle chats', 'A chat with no activity moves to Settled. Shows when Sidebar categories is on.', 'auto settle idle inactive days automatic'],
     ['Archive settled chats', 'A chat in Settled for this many days is archived. 0 means never. Shows when Sidebar categories is on.', 'auto archive settled old days automatic clean up'],
@@ -331,7 +337,13 @@ export const SETTINGS: readonly Entry[] = [
 
   // Phone
   group('computers', 'Where new work runs', 'This computer, one of yours, or the least busy.', 'run new work machine best available'),
-  ...rows('computers', 'Where new work runs', [['Run New Work On', 'Worktrees, runs, plans and sentinels you start.', 'here best available machine computer']]),
+  ...rows('computers', 'Where new work runs', [
+    ['Run New Work On', 'Worktrees, runs, plans and sentinels you start.', 'here best available machine computer'],
+    ['Let My Other Devices Run Work Here', 'Your other Macs and PCs can start work on this one.', 'peers other macs pcs devices drive remote allow work here'],
+  ]),
+  group('computers', 'Copied from another computer', 'A copy of Beluga stays offline as you until you choose.', 'copy copied migration assistant time machine restore backup this mac is me offline'),
+  group('computers', 'When you quit Beluga', 'Keep running for your other devices and your phone, or stop fully.', 'keep running quit close background login service launchd reachable stay up'),
+  ...rows('computers', 'When you quit Beluga', [['Keep Running', 'On for a computer of yours; off stops Beluga fully when you quit.', 'quit background login service stop fully']]),
   group('computers', 'You on the network', `${upFirst(thisComputer())}, or the computer that’s your Always On.`, 'always on identity network friends move stand in standing in mac mini server'),
   group('computers', 'Env files sent without asking', 'Projects whose .env files go to your computers.', 'env dotenv secrets ask again always'),
   ...rows('computers', 'Your settings', [['Your settings on every computer', 'They follow you by themselves; a conflict is said here.', 'sync settings conflicts same everywhere secrets keep in sync']]),

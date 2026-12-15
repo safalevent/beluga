@@ -150,7 +150,28 @@ export function isProofImageFile(target: string, home = belugaHome()): boolean {
   return parts.length === 2 && parts.every((p) => p && p !== '..') && isAttachmentName(parts[1]!) && isFile(real);
 }
 
-export const mediaTypeOf = (file: string): 'image/png' | 'image/jpeg' | 'image/gif' | 'image/webp' => {
+/** A chat file's folder name: its checksum (core/chat/file-store.ts). */
+const CHAT_FILE_SHA = /^[0-9a-f]{64}$/;
+
+/**
+ * A file sent in a chat, as Beluga keeps it (~/.beluga/chat-files/<sha>/<name>, core/chat/file-store.ts),
+ * where it really is: one complete file right in one checksum's folder (never a `.part` still coming,
+ * a hidden file, something deeper, or a link out).
+ */
+export function isChatFile(target: string, home = belugaHome()): boolean {
+  let real: string;
+  let realDir: string;
+  try {
+    real = realpathSync.native(target);
+    realDir = realpathSync.native(path.join(home, 'chat-files'));
+  } catch {
+    return false;
+  }
+  const parts = path.relative(realDir, real).split(path.sep);
+  return parts.length === 2 && CHAT_FILE_SHA.test(parts[0]!) && Boolean(parts[1]) && !parts[1]!.startsWith('.') && isFile(real);
+}
+
+export const mediaTypeOf =(file: string): 'image/png' | 'image/jpeg' | 'image/gif' | 'image/webp' => {
   const ext = path.extname(file).toLowerCase();
   return ext === '.jpg' || ext === '.jpeg' ? 'image/jpeg' : ext === '.gif' ? 'image/gif' : ext === '.webp' ? 'image/webp' : 'image/png';
 };

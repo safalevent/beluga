@@ -3,7 +3,7 @@ import type { Action, AppState } from '../src/core/store.js';
 import { type ScreenAction, initialAppState, reduceApp } from '../src/client/screen.js';
 import type { Project, Workspace } from '../src/workspaces/types.js';
 import { conversationEntries } from '../packages/mac/src/layout/attention-model.js';
-import { NO_FILTER, type ChatFilter, chipText, entryFacts, filterView, firstGroup, optionCounts, filterCount, filterOptions, passes, workspaceFacts } from '../packages/mac/src/layout/chat-filter.js';
+import { NO_FILTER, type ChatFilter, entryFacts, filterView, firstGroup, optionCounts, filterCount, filterOptions, passes, workspaceFacts } from '../packages/mac/src/layout/chat-filter.js';
 
 /** The sidebar's chat filter (packages/mac/src/layout/chat-filter.ts): what each row is, and which rows pass. */
 
@@ -119,10 +119,6 @@ describe('the two-pane menu', () => {
     const some = optionCounts(rows(), { ...NO_FILTER, type: ['chat'], project: ['api'] });
     expect(some.type).toEqual({ worktree: 5, question: 1 });
     expect(some.project).toEqual({ '': 1 });
-  });
-  it('says a group as a sentence', () => {
-    expect(chipText('Type', ['Worktree', 'Plan'])).toBe('Type is Worktree, Plan');
-    expect(chipText('Status', ['Needs you'])).toBe('Status is Needs you');
   });
   it('opens on the group you changed last, else the first one on, else Type', () => {
     expect(firstGroup(NO_FILTER, undefined)).toBe('type');

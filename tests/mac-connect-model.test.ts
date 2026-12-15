@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { STARTING_GRACE_MS, STARTING_LINGERS_MS, connectNote, connectTitle, connectViewOf } from '../packages/mac/src/lib/connect-model.js';
+import { STARTING_GRACE_MS, connectViewOf } from '../packages/mac/src/lib/connect-model.js';
 
 // Starting Beluga takes a while, and an attempt that fails or times out meanwhile is normal: the
 // window must not say "Beluga isn't running" with a reason and Try again while it simply starts.
@@ -24,19 +24,5 @@ describe('what the window says before it is attached', () => {
     expect(connectViewOf({ failed: false, waitedMs: 0, wasConnected: true })).toBe('reconnecting');
     expect(connectViewOf({ failed: true, waitedMs: 5000, wasConnected: true })).toBe('reconnecting');
     expect(connectViewOf({ failed: true, waitedMs: STARTING_GRACE_MS, wasConnected: true })).toBe('slow');
-  });
-
-  it('never words waiting as a problem', () => {
-    for (const title of [connectTitle('starting', false), connectTitle('reconnecting', true)]) expect(title).not.toMatch(/isn’t|didn't|not running|problem|longer/i);
-    expect(connectTitle('slow', false)).toMatch(/longer than usual to start/);
-    expect(connectTitle('slow', true)).toMatch(/longer than usual to come back/);
-  });
-
-  it('adds one calm line once the wait is noticeable, and what to do once it is slow', () => {
-    expect(connectNote('starting', 0)).toBeUndefined();
-    expect(connectNote('starting', STARTING_LINGERS_MS - 1)).toBeUndefined();
-    expect(connectNote('starting', STARTING_LINGERS_MS)).toMatch(/little while/);
-    expect(connectNote('reconnecting', STARTING_LINGERS_MS)).toMatch(/little while/);
-    expect(connectNote('slow', STARTING_GRACE_MS)).toMatch(/^Still trying/);
   });
 });

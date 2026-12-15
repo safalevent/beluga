@@ -25,7 +25,11 @@ import { DEFAULT_LINK } from '../core/project-invites.js';
 import { type SessionOptions, Session } from '../core/session.js';
 import { chosenAgent, loadSettings, publishedAgents, saveSettings } from '../core/settings.js';
 import { ShareService } from '../core/shares.js';
-import { leaveNetwork, networkSwitch } from '../core/network.js';
+import { gateNetwork, leaveNetwork, networkEnabled, networkSwitch, networkSwitchOf } from '../core/network.js';
+import { AccountEngine, attachAccount, signedOutAtStart } from '../account/engine.js';
+import { DemoAccounts } from '../account/demo.js';
+import { placeSignedIn } from '../account/second-device.js';
+import { enrolHere, readLeaseOnce, thisComputerName, thisDeviceKey } from '../account/lease-read.js';
 import { launchBoard } from '../core/board/launch.js';
 import { launchReportBack } from '../core/chat-work/launch.js';
 import { launchDialogues } from '../core/dialogues/launch.js';
@@ -53,10 +57,11 @@ import { keepAwakeWhileWorking } from '../core/awake-while-working.js';
 import { launchExternal } from '../external/launch.js';
 import { swappableIdentity } from '../core/identity.js';
 import { identitiesAtStart } from '../machines/identity-load.js';
+import { hardwareMarkHere, startUnlessCopied } from '../machines/copy-check.js';
 import { closePreviews } from '../preview/off.js';
 import { Store, initialState, prefsFrom } from '../core/store.js';
-import { createDemoFolders, createDemoWorkspaces, seedDemoContext, seedDemoTeamPlan, startDemoFriend, startDemoGuest } from '../demo.js';
-import { type Identity, deriveKeys, generateSecret } from '../net/crypto.js';
+import { createDemoFolders, createDemoWorkspaces, seedDemoContext, seedDemoOneYou, seedDemoTeamPlan, startDemoFriend, startDemoGuest } from '../demo.js';
+import { type Identity, deriveKeys, generateIdentity, generateSecret } from '../net/crypto.js';
 import { type GuestAccess, type GuestGate, type Hub, startHub } from '../net/hub.js';
 import { P2P_SCHEME, decodeInvite, encodeInvite, findInvite, isDirect, toWsUrl } from '../net/invite.js';
 import { PeerClient } from '../net/peer-client.js';
@@ -270,7 +275,7 @@ async function publish(config: Config, room: Room, session: Session, isClosing: 
 }
 
 /** What only a screen (or the process showing it) can do for the core. */
-export type CoreHooks = Pick<SessionOptions, 'copy' | 'desktopNotify' | 'zoom' | 'raise' | 'open' | 'openPage' | 'drawPreview' | 'shutdown'>;
+export type CoreHooks = Pick<SessionOptions, 'copy' | 'desktopNotify' | 'deviceNotify' | 'zoom' | 'raise' | 'open' | 'openPage' | 'drawPreview' | 'shutdown'>;
 
 export interface Core {
   readonly config: Config;
@@ -299,7 +304,10 @@ export async function buildCore(input: Config, hooks: CoreHooks, opts: { readonl
   // Your own key, kept between runs: friends recognize you, and the trust they gave you comes back.
   // Rooms sign as you even after your identity moved to your Always On (BLG-846: this Mac's standby copy, never its stand-in key);
   // who this install is on the network can move there and back (BLG-796): the parts that follow it read `you`.
-  const { local, you: identity } = identitiesAtStart(belugaHome());
+  // Signed out (BLG-1345): a one-off key nobody knows, never saved, and nothing of the account starts.
+  const signedOut = signedOutAtStart(belugaHome());
+  const oneOff = signedOut ? generateIdentity() : undefined;
+  const { local, you: identity } = oneOff ? { local: oneOff, you: oneOff } : identitiesAtStart(belugaHome());
   const you = swappableIdentity(local);
   const saved = loadSettings();
   const room = config.mode === 'join' ? await joinRoom(config) : await hostRoom(config, identity);
@@ -404,6 +412,7 @@ export async function buildCore(input: Config, hooks: CoreHooks, opts: { readonl
     loadPeople: () => loadSettings().people,
     replayFile: path.join(belugaHome(), 'seen.json'),
     stepsDir: path.join(belugaHome(), 'steps'),
+    ...(demo ? {} : { commandTimesFile: path.join(belugaHome(), 'command-times.json') }),
     // The demo keeps its synced folders to itself (its folders are made fresh each run).
     ...(demo ? { filesHome: demo.home } : { syncDir: path.join(belugaHome(), 'sync') }),
     ...(readsClaude ? { findConversation, otherTools } : {}),
@@ -442,9 +451,34 @@ export async function buildCore(input: Config, hooks: CoreHooks, opts: { readonl
     session.start();
     // The computer doesn't sleep while an agent works, unless Settings says so (core/awake-while-working.ts); never in the demo.
     if (!demo) stopAwake = keepAwakeWhileWorking(store);
+    // Signed out (BLG-1345): the switch exists but starts off; signing in turns it on.
+    const startNetwork = (): void => {
+      stopNetwork = networkSwitch({ session, store, identity: you.identity, name: saved.displayName ?? config.name, dir: belugaHome(), demo: Boolean(demo), warn: (text) => session.system(text, 'warn') }, signedOut ? { network: false } : saved).stop;
+    };
+    const startCompanion = (): void => {
+      stopCompanion = launchCompanion({ session, store, identity: you.identity, you, terminals, demo: Boolean(demo), log: (line) => console.warn(line) });
+    };
+    // A copied ~/.beluga (BLG-1328): found before anything goes online, and held offline as you until you choose.
+    // Not a copy: online() is a no-op here and both start in their places below. A copy: online() starts them once you chose.
+    let held = false;
+    if (opts.network && !demo) {
+      held = startUnlessCopied({
+        session,
+        dir: belugaHome(),
+        mark: hardwareMarkHere(),
+        ...(saved.computerName ? { from: saved.computerName } : {}),
+        gate: (why) => gateNetwork(session, async () => why),
+        online: () => {
+          if (held) (startNetwork(), startCompanion());
+        },
+        say: (words) => session.system(words, 'warn'),
+        // Make It One of My Devices or Start Fresh (BLG-1339) change identity.json: this run follows.
+        reload: () => you.swap(identitiesAtStart(belugaHome(), (m) => session.system(m, 'warn')).local),
+      }).copied;
+    }
     // The Beluga network (friends, groups, presence): only the daemon runs it, and only when it's turned on.
     // It can be turned on and off later too (`network.setEnabled`).
-    if (opts.network) stopNetwork = networkSwitch({ session, store, identity: you.identity, name: saved.displayName ?? config.name, dir: belugaHome(), demo: Boolean(demo), warn: (text) => session.system(text, 'warn') }, saved).stop;
+    if (opts.network && !held) startNetwork();
     // Earnings from Stripe per project (the Mac app shows them): the daemon counts them in the background.
     if (opts.network) stopEarnings = launchEarnings({ session, store, demo: Boolean(demo) });
     // Earnings from RevenueCat per project, added to Stripe's (its exchange rates come from launchEarnings).
@@ -497,7 +531,38 @@ export async function buildCore(input: Config, hooks: CoreHooks, opts: { readonl
     if (opts.network) stopThreads = launchThreads(session);
     if (opts.network) stopClaudeCode = launchClaudeCode({ session, store, demo: Boolean(demo), notify: (e) => session.notifier.notify(e) });
     // Your phone (docs/companion.md): pairing it, and its link. Its DHT node runs only while a phone is paired or a pairing is open.
-    if (opts.network) stopCompanion = launchCompanion({ session, store, identity: you.identity, you, terminals, demo: Boolean(demo), log: (line) => console.warn(line) });
+    // Not while a copy is held (BLG-1328) or signed out (BLG-1345): the copy's choice or signing in starts it.
+    if (opts.network && !held && !signedOut) startCompanion();
+    // Sign out, sign in and switch while Beluga runs (BLG-1345): the parts that are you stop and start around the swap.
+    if (opts.network && demo) attachAccount(session, new DemoAccounts());
+    if (opts.network && !demo) {
+      attachAccount(
+        session,
+        new AccountEngine({
+          home: belugaHome(),
+          you,
+          name: () => loadSettings().displayName ?? loadSettings().name,
+          stopAccount: async () => {
+            await networkSwitchOf(session)?.set(false);
+            const stop = stopCompanion;
+            stopCompanion = async (): Promise<void> => undefined;
+            await stop();
+          },
+          startAccount: async () => {
+            startCompanion();
+            const now = loadSettings();
+            const sw = networkSwitchOf(session);
+            sw?.rename(now.displayName ?? now.name ?? config.name);
+            if (networkEnabled(now)) await sw?.set(true);
+          },
+          log: (line) => console.warn(line),
+          here: thisComputerName(),
+          // Live elsewhere, a file makes this one more device of yours (BLG-1347): it enrols itself as a peer
+          // (machines/enrol-self.ts, BLG-1335) and shows your network through the holder, never a second you.
+          placeFromFile: (identity, roster) => placeSignedIn({ readLease: readLeaseOnce, enrol: enrolHere(belugaHome()), selfDevice: () => thisDeviceKey(belugaHome()) }, identity, roster),
+        }),
+      );
+    }
     // External agents (GrokBot, a Claude Code in your terminal): their own port, off until you turn it on.
     if (opts.network) stopExternal = launchExternal({ session, log: (line) => console.warn(line) });
     sweepRunFiles();
@@ -518,6 +583,7 @@ export async function buildCore(input: Config, hooks: CoreHooks, opts: { readonl
     session.system('Demo mode: bob, mia and every Claude are simulated. Nothing leaves your computer.');
     seedDemoContext(store);
     seedDemoTeamPlan(store);
+    seedDemoOneYou(session, store);
     setTimeout(() => {
       if (belugaEnv('DEMO_STATS') === 'sparse') return void session.updateUsage({ plan: 'pro', week: { pct: 38 } });
       session.updateUsage({ plan: 'max', fiveHour: { pct: 12 }, week: { pct: 38 } });

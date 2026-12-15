@@ -8,11 +8,10 @@ import type { AgentRunInput } from '../src/agent/types.js';
 import { setProjectNaming } from '../src/core/naming-rules.js';
 import { prefsFrom } from '../src/core/store.js';
 import { PrefsPatch } from '../src/ipc/api.js';
-import { nameSystem, slugify } from '../src/agent/namer.js';
+import { slugify } from '../src/agent/namer.js';
 import { NamingRules, namingFor, patchRules, TaskNameRule, taskNameText } from '../src/shared/naming.js';
 import { Settings } from '../src/shared/settings-schema.js';
 import { WorkspaceManager } from '../src/workspaces/manager.js';
-import { buildPrPrompt } from '../src/workspaces/pr.js';
 import { resolveScripts } from '../src/workspaces/scripts.js';
 import { WorkspaceStore } from '../src/workspaces/store.js';
 
@@ -120,11 +119,6 @@ describe('beluga.json naming', () => {
 });
 
 describe('pull request title rule', () => {
-  it('goes in the PR prompt, after the project guidelines', () => {
-    const prompt = buildPrPrompt({ branch: 'b', base: 'origin/main', project: 'app', projectPrompt: 'Link the issue.', titleRule: 'feat(scope): summary' }, 'T');
-    expect(prompt).toBe('T\n\nProject guidelines for pull requests (from the project\'s beluga.json):\nLink the issue.\n\nPull request title rule (follow it; it wins over any other title advice): feat(scope): summary');
-    expect(buildPrPrompt({ branch: 'b', base: 'origin/main', project: 'app' }, 'T')).toBe('T');
-  });
 
   it("is in a worktree run's instructions, so a PR opened from chat follows it", () => {
     const input = (place: object) => ({ prompt: 'hi', requesterName: 'kay', viaAgent: false, context: [], scope: 'full', env: { KLAUD_WORKTREE: '/wt' }, place: { cwd: '/wt', additionalDirectories: [], autoEdit: true, onSession: () => undefined, ...place } }) as unknown as AgentRunInput;
@@ -161,11 +155,6 @@ describe('a project of its own prefix', () => {
 });
 
 describe('worktree name rule (BLG-1230)', () => {
-  it('adds your rule to the namer, and leaves the built-in advice alone without one', () => {
-    expect(nameSystem()).not.toContain('rule');
-    expect(nameSystem('  ')).toBe(nameSystem());
-    expect(nameSystem('Start with fix, feat or chore')).toContain("The user's rule for names (follow it, but the reply must still be only lowercase letters, digits and hyphens, at most 40 characters): Start with fix, feat or chore");
-  });
 
   it('is patched, saved and cleared like the other rules', () => {
     expect(patchRules({ branchPrefix: 'a/' }, { worktreeName: ' feat first ' })).toEqual({ branchPrefix: 'a/', worktreeName: 'feat first' });

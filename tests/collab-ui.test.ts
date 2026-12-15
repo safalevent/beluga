@@ -8,10 +8,8 @@ import { clearMenu, invitePersonMenu, sharedMenu, wsShareMenu } from '../src/ui/
 import { initialUi, handleKey, type KeyContext } from '../src/ui/keymap.js';
 import { personMenu } from '../src/ui/menus.js';
 import { shareFolderMenu, shareWhoMenu } from '../src/ui/share-menus.js';
-import { workspaceHeaderModel } from '../src/ui/workspace-models.js';
 import type { Project, Workspace } from '../src/workspaces/types.js';
 
-const text = (lines: readonly (readonly { text: string }[])[]) => lines.map((l) => l.map((s) => s.text).join(''));
 const ws: Workspace = { id: 'w1', projectRoot: '/p', name: 'add-auth', path: '/wt', kind: 'worktree', branch: 'klaud/add-auth', createdAt: 1, projectId: 'p1', external: false, status: { changed: 0, ahead: 1, behind: 0 } };
 const project: Project = { id: 'p1', name: 'api', root: '/p', base: 'origin/main', workspaces: [ws] };
 
@@ -64,13 +62,6 @@ describe("Claude's question card", () => {
 });
 
 describe('sharing and people', () => {
-  it('the workspace header has Share (plan mode lives on the input box: Shift+Tab)', () => {
-    const m = workspaceHeaderModel(room(), ws, 140);
-    expect(text(m.lines)[1]).not.toContain('Plan');
-    expect(text(m.lines)[1]).toContain('Share');
-    const shared = reduce(room(), { type: 'member_set', id: 'w1', peerId: 'b', role: 'contribute' });
-    expect(text(workspaceHeaderModel(shared, ws, 140).lines)[1]).toContain('Shared · 1');
-  });
 
   it('the Share menu invites, changes and removes people', () => {
     expect(wsShareMenu(room(), 'w1')!.options.map((o) => o.id)).toEqual(['ws-contribute:b', 'ws-view:b', 'ws-link', 'invite', 'close']);

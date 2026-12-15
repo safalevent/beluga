@@ -6,6 +6,7 @@ import { macViewFor, needView } from '../../../../src/companion/open-on-mac.js';
 import { planTitle } from '../../../../src/core/plans/model.js';
 import { ASSISTANT_TITLE } from '../../../../src/shared/assistant.js';
 import { findWorkspace } from '../../../../src/ui/workspace-models.js';
+import type { NativeSheet } from '../lib/sheets.js';
 import { sameDeep } from '../lib/stable.js';
 
 /**
@@ -21,6 +22,8 @@ export interface Waiting {
   readonly item: NeedsYou;
   /** The page it's answered on, when it has one (a friend request is answered in the sidebar). */
   readonly view?: View;
+  /** A sheet that shows all of it to answer (a teammate's ask for env keys: every name, to tick): opening the row opens it. */
+  readonly sheet?: NativeSheet;
   /** Where it is, in words ("Tasks · beluga", "#design", "Requests"). */
   readonly place?: string;
   /** The buttons on the row: its main answer and the way to say no, or a question's few choices. */
@@ -109,6 +112,12 @@ export function splitActions(actions: readonly WaitingAction[]): Pick<Waiting, '
   return { surface: choices, more: actions.filter((a) => !choices.includes(a)) };
 }
 
+/** The sheet a request is answered in, when it has one (BLG-1363). */
+export function waitingSheet(id: string): NativeSheet | undefined {
+  const env = /^team-env(-offer)?:(.+)$/.exec(id);
+  return env ? { kind: 'team_env_pick', mode: env[1] ? 'offer' : 'ask', id: env[2]! } : undefined;
+}
+
 /** Everything waiting for you, newest first (what has no time, Claude's questions, counts as just asked). */
 export function waitingList(state: DomainState): readonly Waiting[] {
   const at = (n: NeedsYou): number => n.askedAt ?? Number.MAX_SAFE_INTEGER;
@@ -117,7 +126,8 @@ export function waitingList(state: DomainState): readonly Waiting[] {
     .map((item) => {
       const view = waitingView(state, item);
       const place = placeOf(state, view) ?? PLACE_BY_ID.find(([re]) => re.test(item.id))?.[1];
-      return { item, ...(view ? { view } : {}), ...(place ? { place } : {}), ...splitActions(item.actions) };
+      const sheet = waitingSheet(item.id);
+      return { item, ...(view ? { view } : {}), ...(sheet ? { sheet } : {}), ...(place ? { place } : {}), ...splitActions(item.actions) };
     });
 }
 

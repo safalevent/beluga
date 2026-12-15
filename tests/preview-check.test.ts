@@ -28,9 +28,6 @@ const built: PreviewResult = { ok: true, id: 'a'.repeat(32), url: `http://127.0.
 const deps = (over: Partial<CheckDeps> = {}): CheckDeps => ({ open: async () => built, pictures: dir, ...over });
 
 describe('checking a preview before showing it', () => {
-  it('says plainly when the block doesn’t read', async () => {
-    expect(await checkPreview('not a file', deps())).toMatchObject({ ok: false, text: expect.stringContaining('first line must be') });
-  });
 
   it('passes on why it can’t build, with the details, and the way out', async () => {
     const out = await checkPreview('src/Card.tsx', deps({ open: async () => ({ ok: false, kind: 'missing-import', title: 'Card.tsx imports a file that isn’t there', detail: 'x', forClaude: 'could not find ./Nope' }) }));

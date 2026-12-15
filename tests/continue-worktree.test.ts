@@ -200,14 +200,6 @@ describe('a chat in the main folder', () => {
       await waitFor(() => kay.workspaces.list.flatMap((p) => p.workspaces).find((w) => w.id === chat.id)?.kind === 'worktree', 15_000);
       expect(kay.state().prefs).toMatchObject({ agentThreads: false, threadOffer: 'move' });
     });
-
-    it('Skip moves this time and asks again next time', { timeout: 30_000 }, async () => {
-      const kay = await solo(repo(), moveScript);
-      const { q, chat } = await asked(kay);
-      kay.session.questions.answer(q.qid, { kind: 'skip' });
-      await waitFor(() => kay.workspaces.list.flatMap((p) => p.workspaces).find((w) => w.id === chat.id)?.kind === 'worktree', 15_000);
-      expect(kay.state().prefs).toMatchObject({ agentThreads: false, threadOffer: 'ask' });
-    });
   });
 
   it('continues in a worktree from the button, with what you asked last when no task is given', { timeout: 20_000 }, async () => {
