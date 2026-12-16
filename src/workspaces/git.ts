@@ -331,7 +331,8 @@ export interface Status {
   readonly upstream?: { readonly name: string; readonly ahead: number; readonly behind: number };
   /**
    * Its commits are already in the base (or what the base tracks, e.g. origin/main): merged
-   * there by a pull request, squashed, or merged by hand outside Beluga.
+   * there by a pull request, squashed, or merged by hand outside Beluga. With nothing ahead too: work
+   * made in this checkout is in the base (merged and pushed), not a branch that never had any (BLG-1428).
    */
   readonly landed?: true;
   /** Commits on neither the base nor any remote (BLG-617): deleting the branch would lose them. Absent: none. */
@@ -422,6 +423,28 @@ async function hasLanded(dir: string, base: string, tip = 'HEAD'): Promise<boole
   return false;
 }
 
+/** How far back a checkout's own history (its HEAD reflog) is read for the last commit made in it. */
+const MADE_HERE_LOOKBACK = 500;
+
+/**
+ * A branch with nothing ahead of `base` whose own work is in it (BLG-1428): the newest commit made in
+ * this checkout (by its HEAD reflog: "commit", "commit (merge)", "commit (amend)") has landed there.
+ * A branch just made from `base`, or one whose commits were thrown away, made nothing that landed.
+ */
+async function madeHereLanded(dir: string, base: string): Promise<boolean> {
+  const made = await lastMade(dir, 'HEAD');
+  return made ? hasLanded(dir, base, made) : false;
+}
+
+/** The newest commit made on `ref` (by its reflog: "commit", "commit (merge)", "commit (amend)"); undefined: none. */
+async function lastMade(dir: string, ref: string): Promise<string | undefined> {
+  const log = await tryGit(dir, ['--no-optional-locks', 'log', '-g', '--format=%H%x09%gs', '-n', String(MADE_HERE_LOOKBACK), ref]);
+  return log
+    ?.split('\n')
+    .find((l) => /^[0-9a-f]{7,64}\tcommit\b/.test(l))
+    ?.split('\t')[0];
+}
+
 /**
  * Whether commit `tip`'s work is on the remote branch `upstream` ("origin/main") as last fetched or
  * pushed: merged, squashed or rebased in (see landedIn). Only the remote-tracking ref counts, never
@@ -431,6 +454,16 @@ export async function onRemote(dir: string, tip: string, upstream: string): Prom
   const sha = (ref: string): Promise<string | undefined> => tryGit(dir, ['rev-parse', '--verify', '--quiet', `${ref}^{commit}`]).then((s) => s?.trim() || undefined);
   const [head, into] = await Promise.all([sha(tip), sha(`refs/remotes/${upstream}`)]);
   return Boolean(head && into && (await landedIn(dir, head, into)));
+}
+
+/**
+ * Whether the work made on `branch` (its newest commit, by the branch's reflog) is on the remote branch
+ * `upstream` (BLG-1428): merged outside Beluga and pushed. A branch nothing was committed on: false.
+ */
+export async function branchOnRemote(repo: string, branch: string, upstream: string): Promise<boolean> {
+  if (!branch || branch.startsWith('-')) return false;
+  const made = await lastMade(repo, `refs/heads/${branch}`);
+  return made ? onRemote(repo, made, upstream) : false;
 }
 
 /** What a remote already has: every remote-tracking branch, and the fork pull requests' heads kept here. */
@@ -593,7 +626,8 @@ async function countAgainst(dir: string, base: string, shipped: readonly string[
   const counts = (await tryGit(dir, ['rev-list', '--left-right', '--count', `${base}...HEAD`]))?.trim().split(/\s+/);
   const behind = Number(counts?.[0] ?? 0) || 0;
   const ahead = Number(counts?.[1] ?? 0) || 0;
-  const landed = ahead > 0 && (await hasLanded(dir, base));
+  // Nothing ahead: merged and pushed by hand (or a fresh branch), told apart by the work made here (BLG-1428).
+  const landed = ahead > 0 ? await hasLanded(dir, base) : await madeHereLanded(dir, base);
   // What a merged pull request had is on GitHub for good (BLG-833): the Delete step's hint agrees with Delete's own check.
   const unpushed = ahead > 0 && !landed ? await countUnpushed(dir, 'HEAD', base, await shippedHeads(dir, shipped)) : 0;
   if (refsCounts.size > 2000) refsCounts.clear();

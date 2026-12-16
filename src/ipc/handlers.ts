@@ -314,6 +314,7 @@ export const HANDLERS = {
   'workspaces.askClaudeToMerge': (s, id, keep) => ctl(s)?.askClaudeToMerge(id, undefined, undefined, keep),
   'workspaces.binarySides': (s, id) => ctl(s)?.binarySides(id) ?? [],
   'workspaces.finish': (s, id) => finishWorktree(s, id),
+  'workspaces.fixFailedStep': (s, id, step, error) => ctl(s)?.fixFailedStep(id, step, error),
   'workspaces.compact': (s, id, instructions) => ctl(s)?.compact(id, instructions),
   'workspaces.openInFinder': (s, id) => ctl(s)?.openInFinder(id),
   'workspaces.setGroup': (s, projectId, group) => ctl(s)?.setGroup(projectId, group),

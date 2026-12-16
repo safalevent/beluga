@@ -451,8 +451,11 @@ export function branchState(state: Pick<DomainState, 'projects' | 'gh' | 'prs' |
     if (ws.plasticTask) return at('merged', 'Merged', 'merged', `Its changesets are in ${into} on Plastic, so this task is done: archive it`, planned ? [] : finish);
     // Merged into the main folder and not pushed yet (BLG-1390; on a Plastic project: not checked in): it isn't shipped, so it doesn't look done.
     // Blue, not merged purple; Push leads even over a pinned Delete; Delete's hint and confirm say the remote lacks it.
-    const push = planned ? undefined : pushMainStep(project?.sync, into, project?.plastic);
     const checkIn = Boolean(project && onPlastic(project));
+    // Nothing ahead of a remote base ("origin/main"): its work is there already (merged and pushed, BLG-1428),
+    // whatever else main here has to push. Not on Plastic: there the check-in is what ships it.
+    const onRemoteBase = !checkIn && (st?.ahead ?? 0) === 0 && (ws.base ?? project?.base ?? 'origin/main').includes('/');
+    const push = planned || onRemoteBase ? undefined : pushMainStep(project?.sync, into, project?.plastic);
     if (push) return at('merged', checkIn ? 'Merged, not checked in' : `Not on ${push.upstream} yet`, 'info', `Merged into ${into} on ${THIS_COMPUTER} only: ${plural(push.count, 'commit')} on ${into} ${push.count === 1 ? 'isn’t' : 'aren’t'} on ${push.upstream} yet. ${checkIn ? 'Check in' : 'Push'} to ship it`, [push.step, archive, carryOn, removeUnpushed(push.upstream, checkIn)], push.upstream);
     // Merged on GitHub (Merge into main, or a PR Beluga didn't see) and main here is behind: updating it leads.
     const update = planned ? undefined : updateMainStep(project?.sync, into);

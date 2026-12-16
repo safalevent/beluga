@@ -6,17 +6,19 @@ import { Icon, type IconName } from '../components/Icon.js';
 import { type ActionItem, ActionsDropdown } from '../components/SpecMenu.js';
 import { Button, Tip, cx } from '../components/ui.js';
 import { useActions } from '../lib/actions.js';
-import { toast, useApi, useApp, useBeluga } from '../lib/beluga.js';
+import { useApi, useApp, useBeluga } from '../lib/beluga.js';
 import { updateWords } from '@beluga/shared/update-words.js';
 import { THIS_COMPUTER } from '@beluga/shared/assistant.js';
 import { MERGE_METHODS } from '../lib/pr-checks.js';
-import { showGitTrouble } from '../lib/git-trouble.js';
+import { type GitRetry, showGitTrouble } from '../lib/git-trouble.js';
+import { attemptStep } from '../lib/step-attempt.js';
+import type { GitTrouble } from '@beluga/shared/git-trouble.js';
 import { askBeforeWork } from '../lib/work-confirm.js';
 import { openSheet } from '../lib/sheets.js';
 import { useMorphButton } from '../lib/morph-button.js';
 import { activityOf } from '@beluga/ui/workspace-models.js';
 import { holdsToRun, useHoldToConfirm } from '../lib/hold-confirm.js';
-import { useWsBusy, whileBusy } from '../lib/ws-busy.js';
+import { useWsBusy } from '../lib/ws-busy.js';
 import { planToShipOf, shipsBranch, unfinishedPlanOf } from './plan-hold.js';
 import { usePlanShip } from '../plans/use-plan-ship.js';
 import s from './BranchControl.module.css';
@@ -126,32 +128,35 @@ export function BranchControl({ wsId, branch: plain, fold = 'none', deployFailed
     if (main) run(main);
   });
 
-  const merge = (how: MergeMethod, mode?: 'auto' | 'admin'): void => {
+  // A step that didn't go says so, with Fix with Your Agent (BLG-1428): no button fails in silence.
+  const attempt = (step: { readonly id: string; readonly label: string }, work: () => Promise<unknown>): void => void attemptStep(client, wsId, step, work);
+  // Couldn't reach GitHub (gh logged out, no network): its card says why and how to fix it, and that's its answer.
+  const viaGitHub = <T extends { readonly ok: boolean; readonly trouble?: GitTrouble }>(out: T | undefined, retry: GitRetry): T | undefined => (showGitTrouble(wsId, out, retry) ? undefined : out);
+  const merge = (step: BranchStep, how: MergeMethod, mode?: 'auto' | 'admin'): void => {
     setMethod(how);
     rememberMethod(how);
-    // Workbench says how it went (a toast), and GitHub's new state shows here.
-    // Couldn't reach GitHub (gh logged out, no network): the card says why and how to fix it.
-    void whileBusy(wsId, async () => showGitTrouble(wsId, await api.workbench.mergePr(wsId, { method: how, ...(mode ? { [mode]: true } : {}) }), 'none'));
+    // GitHub's new state shows here; a merge that didn't go says why.
+    attempt(step, async () => viaGitHub(await api.workbench.mergePr(wsId, { method: how, ...(mode ? { [mode]: true } : {}) }), 'none'));
   };
   const run = (step: BranchStep): void => {
     if (busy) return;
     switch (step.id) {
       case 'merge_pr':
-        return merge(method);
+        return merge(step, method);
       case 'merge_auto':
-        return merge(method, 'auto');
+        return merge(step, method, 'auto');
       case 'merge_admin':
-        return merge(method, 'admin');
+        return merge(step, method, 'admin');
       case 'cancel_auto':
-        return void whileBusy(wsId, () => api.workbench.cancelMergeWhenReady(wsId));
+        return attempt(step, () => api.workbench.cancelMergeWhenReady(wsId));
       case 'push':
         // Straight to GitHub; trouble reaching it opens its card (Try Again just says it's set up).
-        return void whileBusy(wsId, async () => showGitTrouble(wsId, await api.workbench.pushPr(wsId), 'none'));
+        return attempt(step, async () => viaGitHub(await api.workbench.pushPr(wsId), 'none'));
       case 'rerun_checks':
-        return void whileBusy(wsId, async () => showGitTrouble(wsId, await api.workbench.rerunChecks(wsId), 'none'));
+        return attempt(step, async () => viaGitHub(await api.workbench.rerunChecks(wsId), 'none'));
       case 'update_branch':
       case 'mark_ready':
-        return void whileBusy(wsId, async () => showGitTrouble(wsId, await api.workbench.prStep(wsId, step.id === 'mark_ready' ? 'ready' : 'update_branch'), 'none'));
+        return attempt(step, async () => viaGitHub(await api.workbench.prStep(wsId, step.id === 'mark_ready' ? 'ready' : 'update_branch'), 'none'));
       case 'resolve_pr':
       case 'fix_checks':
       case 'continue_after_merge':
@@ -164,45 +169,42 @@ export function BranchControl({ wsId, branch: plain, fold = 'none', deployFailed
         return actions.run({ type: 'ws', id: wsId, action: 'pr' });
       case 'pr':
       case 'pr_draft':
-        // Straight to GitHub, no Claude in between (Workbench toasts how it went; trouble reaching GitHub opens its card).
-        return void whileBusy(wsId, async () => showGitTrouble(wsId, await api.workbench.quickPr(wsId, step.id === 'pr_draft' ? { draft: true } : {}), step.id === 'pr_draft' ? 'pr_draft' : 'pr'));
+        // Straight to GitHub, no Claude in between (one that didn't go says why; trouble reaching GitHub opens its card).
+        return attempt(step, async () => viaGitHub(await api.workbench.quickPr(wsId, step.id === 'pr_draft' ? { draft: true } : {}), step.id === 'pr_draft' ? 'pr_draft' : 'pr'));
       case 'pr_original':
         // Into the fork's original (BLG-727): pushed to the fork, opened there for its maintainers.
-        return void whileBusy(wsId, async () => showGitTrouble(wsId, await api.workbench.quickPr(wsId, { original: true }), 'pr_original'));
+        return attempt(step, async () => viaGitHub(await api.workbench.quickPr(wsId, { original: true }), 'pr_original'));
       case 'pr_own':
         // A fork's PR that can't be pushed to (BLG-948): a branch and pull request of your own. Once
         // it's yours, trying again is a plain Create PR.
-        return void whileBusy(wsId, async () => showGitTrouble(wsId, await api.workbench.quickPr(wsId, { own: true }), 'pr'));
+        return attempt(step, async () => viaGitHub(await api.workbench.quickPr(wsId, { own: true }), 'pr'));
       case 'merge_push':
         // The merge sheet is the confirmation: it says main goes to origin too.
         return askBeforeWork(wsId, 'merge_push');
       case 'land':
-        // Straight to main, now: committed into the main folder only (not pushed); how it went is a toast, and a line in its chat.
-        return void whileBusy(wsId, () => api.workspaces.land(wsId));
+        // Straight to main, now: committed into the main folder only (not pushed); a line in its chat says how it went.
+        return attempt(step, () => api.workspaces.land(wsId));
       case 'checkin_pending':
         // Pending changes mode: the comment is asked, then the task's files in the main folder are checked in; how it went is a toast.
         return openSheet({ kind: 'checkin_pending', wsId, into: branch.into });
       case 'push_main':
-        // What Straight to main committed on main goes to origin; how it went is a toast.
-        return void whileBusy(wsId, () => api.git.pushMain(wsId));
+        // Main goes to origin; how it went is a line in its chat, and one that didn't go opens the alert.
+        return attempt(step, () => api.git.pushMain(wsId));
       case 'plastic_review':
-        // A Plastic project's pull request: checked in to its own child branch, reviewed in Plastic; how it went is a toast.
-        return void whileBusy(wsId, () => api.git.plasticReview(wsId));
+        // A Plastic project's pull request: checked in to its own child branch, reviewed in Plastic; one that didn't go opens the alert.
+        return attempt(step, () => api.git.plasticReview(wsId));
       case 'finish':
-        // The project's own last step: its tasks move, or its agent is asked; how it went is a toast.
-        return void whileBusy(wsId, async () => {
-          const r = await api.workspaces.finish(wsId);
-          toast(client, r.message, r.ok ? 'success' : 'warn');
-        });
+        // The project's own last step: its tasks move, or its agent is asked; one that didn't go opens the alert.
+        return attempt(step, () => api.workspaces.finish(wsId));
       case 'update_main':
-        // After a merge on GitHub: main in the main folder catches up. Updated or a fetch problem is the daemon's toast; the rest is said here.
-        return void whileBusy(wsId, async () => {
+        // After a merge on GitHub: main in the main folder catches up.
+        return attempt(step, async () => {
           const words = updateWords(await api.git.updateMain(wsId));
-          if (!words.said) toast(client, words.text, 'warn');
+          if (!words.ok) throw new Error(words.text);
         });
       case 'land_on':
       case 'land_off':
-        return void whileBusy(wsId, () => api.workspaces.setLandOnBase(wsId, step.id === 'land_on'));
+        return attempt(step, () => api.workspaces.setLandOnBase(wsId, step.id === 'land_on'));
       default:
         return actions.run({ type: 'ws', id: wsId, action: step.id });
     }
@@ -234,7 +236,7 @@ export function BranchControl({ wsId, branch: plain, fold = 'none', deployFailed
     return { on, label: 'Make this the main button', onLabel, onPin: () => (waits || (leads && pinned) ? pinAll(undefined) : leads ? undefined : pinAll(step.id)) };
   };
   // Squash, merge commit or rebase: picking one merges that way (and is remembered).
-  const methods: ActionItem[] = main?.id === 'merge_pr' ? MERGE_METHODS.map((m) => ({ label: m.label, hint: m.hint, checked: m.method === method, ...(m.method === method && main ? { pin: pinOf(main) } : {}), onSelect: () => void merge(m.method) })) : [];
+  const methods: ActionItem[] = main?.id === 'merge_pr' ? MERGE_METHODS.map((m) => ({ label: m.label, hint: m.hint, checked: m.method === method, ...(m.method === method && main ? { pin: pinOf(main) } : {}), onSelect: () => void merge(main, m.method) })) : [];
   // Where its work goes when the agent finishes is a setting, not a step: its own submenu, with the
   // choice checked, never a row that reads like "send it to main now".
   const landSteps = branch.menu.filter((x) => x.id === 'land_on' || x.id === 'land_off');
@@ -258,7 +260,8 @@ export function BranchControl({ wsId, branch: plain, fold = 'none', deployFailed
     : [];
   // While the deploy after its merge runs, Archive and Delete can wait for it: each is a submenu,
   // Now or When the Deploy Succeeds (core/ci/after-deploy.ts). A failed deploy keeps the worktree.
-  const wait = (then: 'archive' | 'delete' | null): void => void api.ci.afterDeploy(wsId, then).then((r) => (r.ok ? undefined : toast(client, r.message, 'warn')));
+  const wait = (then: 'archive' | 'delete' | null): void =>
+    attempt({ id: 'after_deploy', label: then ? `${then === 'archive' ? 'Archive' : 'Delete'} When the Deploy Succeeds` : 'Stop Waiting for the Deploy' }, () => api.ci.afterDeploy(wsId, then));
   const afterDeployMenu = (step: BranchStep): ActionItem[] | undefined => {
     if (step.id !== 'archive' && step.id !== 'delete') return undefined;
     const then = step.id;

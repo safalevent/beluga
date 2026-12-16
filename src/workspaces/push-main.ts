@@ -7,7 +7,7 @@ import { type FetchFailure, type Operation, classifyFetchError, defaultBranch, f
  * Push main: what Straight to main landed in the main folder goes to origin when you say so. The
  * latest origin is fetched first; when someone pushed there meanwhile, main's own commits are
  * rebased on top (main stays a straight line, as landing keeps it), never touching a file you're
- * editing there. Then a plain push: never forced, so nothing on origin is ever lost.
+ * editing there. Main with a merge of its own, or commits that clash one by one, gets origin merged in. Then a plain push: never forced, so nothing on origin is ever lost.
  */
 export type PushMainOutcome =
   /** `commits`: how many went to origin; `rebased`: they went on top of this many new ones there. */
@@ -108,12 +108,31 @@ async function rebaseOnto(repo: string, upstream: string): Promise<{ readonly ki
   const mine = changedFiles(await git(repo, ['--no-optional-locks', 'status', '--porcelain', '-z', '--untracked-files=all']));
   const overlap = [...new Set(mine.filter((f) => theirs.has(f)))];
   if (overlap.length) return { kind: 'dirty', files: overlap };
+  // A merge kept on main (a worktree merged by hand, BLG-1428): a rebase would flatten it and replay each of
+  // its commits, which conflicts where one merge doesn't. Main's own merges are kept: origin is merged in.
+  const merges = (await tryGit(repo, ['rev-list', '--merges', '--count', `${upstream}..HEAD`]))?.trim();
+  if (Number(merges) > 0) return mergeIn(repo, upstream);
   try {
     await git(repo, ['rebase', '--autostash', upstream], 120_000, QUIET);
     return undefined;
   } catch (err) {
     const files = await conflictedFiles(repo);
     await tryGit(repo, ['rebase', '--abort']);
+    if (!files.length) throw err;
+    // Commit by commit it clashed: all at once, a merge may not (git's ort sees the end result).
+    const merged = await mergeIn(repo, upstream);
+    return merged && { kind: 'conflict', files };
+  }
+}
+
+/** Merge `upstream` into main in the main folder (one merge commit, no editor). A conflict undoes it: nothing changes. */
+async function mergeIn(repo: string, upstream: string): Promise<{ readonly kind: 'conflict'; readonly files: readonly string[] } | undefined> {
+  try {
+    await git(repo, ['merge', '--autostash', '--no-edit', upstream], 120_000, QUIET);
+    return undefined;
+  } catch (err) {
+    const files = await conflictedFiles(repo);
+    await tryGit(repo, ['merge', '--abort']);
     if (!files.length) throw err;
     return { kind: 'conflict', files };
   }

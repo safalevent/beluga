@@ -1013,6 +1013,17 @@ export class Board {
   }
 
   /**
+   * Its branch's work is on `upstream` with no pull request that merged it, and its worktree is gone:
+   * merged outside Beluga (a `git merge` and a push, BLG-1428). Done, as a merged pull request is.
+   */
+  branchOnOrigin(ref: string, upstream: string): Issue {
+    const issue = this.need(ref);
+    if (!isOpen(issue.status) || isArchived(issue)) return issue;
+    const done = this.mergedAndGone(issue, `its branch is on ${upstream} and its worktree is gone`);
+    return this.shipping(() => this.change(issue, { ...done.patch, unpushed: undefined }, [this.entry({ kind: 'beluga' }, 'worktree', `its branch was merged into ${upstream} outside Beluga`), ...done.notes]));
+  }
+
+  /**
    * Held after its merge (see landed) while its worktree is already gone: nothing can settle its
    * criteria now, so Done (BLG-1022). For tasks held before worktrees going away released them.
    */
