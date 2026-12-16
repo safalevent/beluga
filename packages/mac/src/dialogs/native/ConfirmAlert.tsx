@@ -218,11 +218,14 @@ export function ConfirmAlert({ menu, close }: NativeMenuProps<'confirm'>) {
         </Alert>
       );
     }
+    // Uncommitted changes go with the folder, and work only in main here isn't shipped (BLG-1428): Archive leads, as for unpushed commits.
+    const careful = family.loses || (worktree && changed > 0) || Boolean(notOnRemote);
+    const title = family.loses ? `Delete “${ws.name}” and its threads’ unpushed work?` : worktree && changed > 0 ? `Delete “${ws.name}” and its uncommitted changes?` : notOnRemote ? `Delete “${ws.name}”? ${notOnRemote} doesn’t have its work yet` : `Delete “${ws.name}”?`;
     return (
       <Alert
         icon="alert"
         tone="danger"
-        title={family.loses ? `Delete “${ws.name}” and its threads’ unpushed work?` : `Delete “${ws.name}”?`}
+        title={title}
         message={
           <>
             <p>
@@ -245,6 +248,11 @@ export function ConfirmAlert({ menu, close }: NativeMenuProps<'confirm'>) {
               </p>
             ) : null}
             <p>You can’t undo this.</p>
+            {worktree && changed > 0 ? (
+              <p>
+                <strong>{count(changed, 'uncommitted file')}</strong> {changed === 1 ? 'is' : 'are'} in no commit: deleting loses {changed === 1 ? 'it' : 'them'}.
+              </p>
+            ) : null}
             {notOnRemote ? (
               <p>
                 Its work is only in the main folder on this {COMPUTER_WORD}: <code>{notOnRemote}</code> doesn’t have it yet. Push first to ship it.
@@ -256,7 +264,7 @@ export function ConfirmAlert({ menu, close }: NativeMenuProps<'confirm'>) {
         }
         table={table}
         // A thread's work would go: as with its own unpushed commits, the way that keeps it is the main button.
-        {...(family.loses
+        {...(careful
           ? { confirm: ws.archived ? { label: 'Keep It', onClick: close } : { label: 'Archive Instead', onClick: archiveInstead }, alternative: { label: 'Delete Anyway', destructive: true, onClick: remove } }
           : { confirm: { label: waiting ? 'Deleting…' : 'Delete', destructive: true, disabled: waiting, onClick: asking ? () => setDeleteAsked(true) : remove }, ...(late && !ws.archived ? { alternative: { label: 'Archive Instead', onClick: archiveInstead } } : {}) })}
         onCancel={close}

@@ -64,6 +64,8 @@ export interface BoardWorkDeps {
    * (none: a merge kept on this computer never reaches Done by itself; BLG-1391).
    */
   readonly onOrigin?: (root: string, tip: string, upstream: string) => Promise<boolean>;
+  /** Whether the work made on `branch` is on `upstream` (merged outside Beluga and pushed, BLG-1428; none: not looked at). */
+  readonly branchOnOrigin?: (root: string, branch: string, upstream: string) => Promise<boolean>;
   /**
    * A task started from a chat (BLG-1172): its worktree remembers the chat, reports back there, and
    * lets the person who asked follow it. → a line for the tool's answer (who can follow it), if any.
@@ -180,7 +182,9 @@ export class BoardWork {
   private async sweepPrs(): Promise<number> {
     const find = this.deps.findPr;
     const live = new Set(this.workspaces().filter((w) => !w.archived).map((w) => w.id));
-    const roots = new Map(this.deps.store.getState().projects.flatMap((p) => (p.root ? [[p.id, p.root] as const] : [])));
+    const projects = this.deps.store.getState().projects;
+    const roots = new Map(projects.flatMap((p) => (p.root ? [[p.id, p.root] as const] : [])));
+    const upstreams = new Map(projects.flatMap((p) => (p.root && p.sync?.upstream ? [[p.root, p.sync.upstream] as const] : [])));
     const waiting = new Map<string, { readonly root: string; readonly branch: string; readonly ids: string[] }>();
     let moved = 0;
     for (const issue of this.board.list()) {
@@ -204,15 +208,38 @@ export class BoardWork {
       try {
         pr = await find(root, branch);
       } catch {
-        continue; // gh couldn't tell this time
+        // gh couldn't tell this time (or the project isn't on GitHub): git may still know it merged.
+        moved += await this.mergedOutside(root, branch, ids, upstreams.get(root));
+        continue;
       }
-      if (pr?.state !== 'MERGED') continue;
+      if (pr?.state !== 'MERGED') {
+        moved += await this.mergedOutside(root, branch, ids, upstreams.get(root));
+        continue;
+      }
       for (const id of ids) {
         try {
           if (this.board.branchShipped(id, pr).status === 'done') moved++;
         } catch {
           // Deleted meanwhile.
         }
+      }
+    }
+    return moved;
+  }
+
+  /**
+   * No pull request merged it, and its worktree is gone: its branch merged into main outside Beluga and
+   * pushed (BLG-1428) makes its tasks Done all the same. → how many moved.
+   */
+  private async mergedOutside(root: string, branch: string, ids: readonly string[], upstream: string | undefined): Promise<number> {
+    const there = upstream && this.deps.branchOnOrigin ? await this.deps.branchOnOrigin(root, branch, upstream).catch(() => false) : false;
+    if (!there) return 0;
+    let moved = 0;
+    for (const id of ids) {
+      try {
+        if (this.board.branchOnOrigin(id, upstream!).status === 'done') moved++;
+      } catch {
+        // Deleted meanwhile.
       }
     }
     return moved;

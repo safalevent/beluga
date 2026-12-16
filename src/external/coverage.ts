@@ -69,6 +69,7 @@ const REASONS = {
     SCREEN_REPORT: 'Only Beluga\'s own screens report this, about what a person did there.',
     CALL_PORT: 'It opens a local port for a call line: only the call\'s own window asks for one.',
     PHONE_SCREEN: 'The phone\'s own screen and link: the same work has its tools (chat, file, board).',
+    STEP_ALERT: 'Fix with Your Agent answers a branch step that failed on a person\'s screen: an agent sees the failure itself and fixes it.',
   },
   not_yet: {
     MOVE: 'Moving work between your computers is a protocol the app drives between two computers: no tool yet (B2-123).',
@@ -85,7 +86,7 @@ const { SECRET_VALUES, ENV_LIST, TEAM_ENV, FORK_SECRETS, TRACES, TURN, COMPUTER_
 const { PAIRING, SIGN_IN, COMPUTER_PAIRING, COPIED_INSTALL } = REASONS.sign_in;
 const { INSTALLS, VIEW_SOURCE, COMPUTER_INSTALL, KEEP_RUNNING } = REASONS.install;
 const { SUBSCRIPTIONS, ACCOUNT } = REASONS.account;
-const { WINDOW_LOAD, PREVIEW, MCP_APP, SAVE_PANEL, AGENT_TERM, SCREEN_REPORT, CALL_PORT, PHONE_SCREEN } = REASONS.window;
+const { WINDOW_LOAD, PREVIEW, MCP_APP, SAVE_PANEL, AGENT_TERM, SCREEN_REPORT, CALL_PORT, PHONE_SCREEN, STEP_ALERT } = REASONS.window;
 const { MOVE, OUTBOX } = REASONS.not_yet;
 
 export const EXTERNAL_ACCESS: Record<Method, ExternalAccess> = {
@@ -212,6 +213,7 @@ export const EXTERNAL_ACCESS: Record<Method, ExternalAccess> = {
   'workspaces.askClaudeToMerge': 'covered',
   'workspaces.binarySides': 'covered',
   'workspaces.finish': 'covered',
+  'workspaces.fixFailedStep': { refused: STEP_ALERT },
   'workspaces.compact': 'covered',
   'workspaces.openInFinder': 'ui_only',
   'workspaces.setGroup': 'covered',

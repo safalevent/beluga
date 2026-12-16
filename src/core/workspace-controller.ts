@@ -37,10 +37,13 @@ import { lossWords } from '../shared/threads.js';
 import { within } from '../workspaces/bounded-run.js';
 import { type EnvChange, envNotCopiedWords, scanEnvFiles } from '../workspaces/env.js';
 import type { DeleteLoss, DeletePlan, Project, PullHead, RenameResult, Workspace } from '../workspaces/types.js';
-import { type MergeResult, git, gitEnv, tryGit } from '../workspaces/git.js';
+import { type MergeResult, git, gitEnv, onRemote, tryGit } from '../workspaces/git.js';
 import { mergeIntoMainPrompt, plasticSolvePrompt } from '../agent/sync-main.js';
 import { onPlastic } from './branch-state.js';
 import { type LandState, issueForWorkspace } from './board/model.js';
+import { HAND_MERGE_GRACE_MS, handMergeDue } from './hand-merge.js';
+import { failedStepPrompt } from '../shared/step-failure.js';
+import { type PushMainOutcome, pushWords } from '../workspaces/push-main.js';
 import type { FoundConversation } from '../agent/runtime/claude/claude-sessions.js';
 import type { ShareService } from './shares.js';
 import { type LogItem, type Store, type WorkspaceTab, busyChannels, isRunning, mergedText, settleRun } from './store.js';
@@ -539,6 +542,52 @@ export class WorkspaceController {
       if (!this.deps.store.getState().projectsLoaded) this.deps.store.dispatch({ type: 'projects_loaded' });
     }
     this.checkEnvSoon();
+    void this.noticeHandMerges();
+  }
+
+  private readonly startedAt = Date.now();
+  private handMerging = false;
+
+  /**
+   * Worktrees merged into main outside Beluga (BLG-1428): each is marked merged, its chat gets the
+   * merged line, and its task moves as with Merge into main (Done once the remote has it).
+   */
+  private async noticeHandMerges(): Promise<void> {
+    if (this.handMerging || Date.now() - this.startedAt < HAND_MERGE_GRACE_MS) return;
+    this.handMerging = true;
+    try {
+      const state = this.deps.store.getState();
+      const due = this.deps.manager.list.flatMap((p) => p.workspaces).filter((w) => handMergeDue(state, w));
+      for (const ws of due) await this.sayHandMerged(ws);
+      if (due.length) this.publish();
+    } catch {
+      // Gone meanwhile, or git couldn't tell: the next refresh looks again.
+    } finally {
+      this.handMerging = false;
+    }
+  }
+
+  /** Before a worktree is archived or deleted: merged by hand since the last refresh still counts as merged (its task moves). */
+  private async noticeHandMergeOf(id: string): Promise<void> {
+    const ws = this.deps.manager.find(id);
+    if (ws?.kind !== 'worktree' || ws.archived) return;
+    await this.deps.manager.refreshWorkspace(ws.path).catch(() => false);
+    const now = this.deps.manager.find(id);
+    if (now && handMergeDue(this.deps.store.getState(), now)) await this.sayHandMerged(now).catch(() => undefined);
+  }
+
+  /** One worktree merged by hand: marked merged, the merged line in its chat, and its task told (as Merge into main does). */
+  private async sayHandMerged(ws: Workspace): Promise<void> {
+    await this.deps.manager.markMerged(ws.id);
+    const upstream = this.deps.manager.list.find((p) => p.id === ws.projectId)?.sync?.upstream;
+    const tip = (await git(ws.path, ['rev-parse', 'HEAD']).catch(() => '')).trim();
+    const there = Boolean(upstream && tip && (await onRemote(ws.path, tip, upstream).catch(() => false)));
+    // On the remote already: its task goes Done now; only in main here: it waits In Review for the push.
+    const unpushed = upstream && tip && !there ? { tip, upstream } : undefined;
+    this.emit({ kind: 'merged', id: ws.id, ...(unpushed ? { unpushed } : {}) });
+    this.ensureLoaded(ws.id);
+    const mark = { into: there ? upstream! : upstream ? 'the main folder' : (this.deps.manager.mergeTarget(ws) ?? 'main') };
+    this.deps.store.dispatch({ type: 'system', channel: `${WS_PREFIX}${ws.id}`, text: mergedText(mark), merged: mark });
   }
 
   /** Remind Me Later from before BLG-770, carried into triage.json (core/triage): cleared here. */
@@ -565,6 +614,7 @@ export class WorkspaceController {
   /** A run in this folder ended: its git status only (not every project's), published if it changed. */
   async refreshWorkspace(dir: string): Promise<void> {
     if (await this.deps.manager.refreshWorkspace(dir)) this.publish();
+    void this.noticeHandMerges();
     const project = this.deps.store.getState().projects.find((p) => p.workspaces.some((w) => !w.archived && isUnder(w.path, dir)));
     if (project) await this.checkEnv(project.id);
   }
@@ -1815,6 +1865,7 @@ export class WorkspaceController {
 
   /** One workspace into the archive, with what is in its own folder; its threads are the caller's. Undefined: it could not go (and a toast says why). */
   private async archiveOne(id: string, quiet: boolean): Promise<{ readonly manifest: ArchiveManifest | undefined; readonly also: ReadonlyArray<string | undefined> } | undefined> {
+    await this.noticeHandMergeOf(id);
     const agents = this.agentWorktreesOf(id);
     const ws = this.deps.manager.find(id);
     this.going(id);
@@ -2183,6 +2234,7 @@ export class WorkspaceController {
 
   /** One workspace deleted, with what is in its own folder; its threads are the caller's. Undefined: it could not go (and a toast says why). */
   private async removeOne(id: string, quiet: boolean): Promise<{ readonly also: ReadonlyArray<string | undefined> } | undefined> {
+    await this.noticeHandMergeOf(id);
     const agents = this.agentWorktreesOf(id);
     const ws = this.deps.manager.find(id);
     this.going(id);
@@ -2261,6 +2313,29 @@ export class WorkspaceController {
   private taskLabel(id: string): string | undefined {
     const issue = issueForWorkspace(this.deps.store.getState().board, id);
     return issue && `${issue.key} ${issue.title}`;
+  }
+
+  /**
+   * Push main, from a project (its id) or a worktree's branch button (its id). From a worktree, how
+   * it went is a line in its chat too (BLG-1428): with no toasts on the Mac, a push that didn't go
+   * would otherwise look like a button that does nothing.
+   */
+  async pushMain(id: string): Promise<PushMainOutcome> {
+    const ws = this.deps.manager.find(id);
+    const say = (text: string, level: 'info' | 'warn' | 'error'): void => {
+      if (ws?.kind !== 'worktree') return;
+      this.ensureLoaded(ws.id);
+      this.deps.store.dispatch({ type: 'system', channel: `${WS_PREFIX}${ws.id}`, text, level });
+    };
+    try {
+      const out = await this.mainSync.push(ws?.projectId ?? id);
+      const words = pushWords(out);
+      say(words.text, words.ok ? 'info' : words.level === 'error' ? 'error' : 'warn');
+      return out;
+    } catch (err) {
+      say(`Couldn’t push: ${errorText(err)}`, 'error');
+      throw err;
+    }
   }
 
   /**
@@ -2612,6 +2687,17 @@ export class WorkspaceController {
   private plasticOf(projectId: string): boolean {
     const project = this.deps.manager.list.find((p) => p.id === projectId);
     return Boolean(project && onPlastic(project));
+  }
+
+  /**
+   * A branch step failed (BLG-1428): nothing is left unsaid, and its agent finds out why and fixes it,
+   * in this worktree's chat. Main-folder steps (Push main, Update main) go through mainSync.askClaude.
+   */
+  fixFailedStep(id: string, step: string, error: string): void {
+    const ws = this.deps.manager.find(id);
+    if (!ws) return;
+    this.open(id);
+    this.deps.askClaude(failedStepPrompt(step, error, ws.branch), `${WS_PREFIX}${id}`);
   }
 
   /** Shrink the conversation's context: Claude summarizes what matters and continues from there. */

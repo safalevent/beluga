@@ -541,6 +541,10 @@ function TurnCard({
     void client.api.workbench.signInClaude(key, item.channel, how).catch((err: unknown) => toast(client, err instanceof Error ? err.message : String(err), 'error'));
   };
   const hasSteps = item.steps.length > 0 || item.subagents.length > 0;
+  // While a step runs, that step is the turn's one "now" row (live dot, its time and the turn's):
+  // the working line would only say the same thing again, so it's left out (BLG-1429).
+  const ownsLine = working?.id === item.id && !quietWorking;
+  const [stepIsNow, setStepIsNow] = useState(false);
   const folded = answered && prefs.doneSteps === 'fold' && !steps.shown;
   const lead: ActionItem[] = stoppable
     ? [{ label: `Stop ${agentName(item.agent)}`, icon: 'stop', ...(shortcutKeys('conv-stop') ? { keys: shortcutKeys('conv-stop') } : {}), onSelect: stop }]
@@ -591,7 +595,7 @@ function TurnCard({
           </div>
           {/* Steps open to show what ran and what came back (see steps/AgentSteps.tsx). */}
           <StepsFold folded={folded}>
-            <AgentSteps item={item} running={running} part={part} subs={subs} />
+            <AgentSteps item={item} running={running} part={part} subs={subs} turnSince={ownsLine ? item.ts : undefined} onNow={setStepIsNow} />
           </StepsFold>
           {/* MCP Apps (Settings › Experimental): a UI tool's page, kept in sight when the steps fold. */}
           <McpApps item={item} running={running} />
@@ -638,7 +642,7 @@ function TurnCard({
           ) : limited ? (
             <ContinueActions channel={item.channel} agent={item.agent} onContinue={resume} note={cutOff ? CUT_OFF_WORDS : undefined} />
           ) : null}
-          {working ? <WorkingLine item={working} quiet={Boolean(quietWorking)} /> : null}
+          {working && !(ownsLine && stepIsNow) ? <WorkingLine item={working} quiet={Boolean(quietWorking)} /> : null}
         </div>
       </div>
     </ActionsContext>

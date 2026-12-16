@@ -777,6 +777,22 @@ describe('work that ships from another task’s worktree (BLG-29)', () => {
     work.stop();
   });
 
+  it('the sweep finishes a task whose branch was merged by hand and pushed, with no pull request (BLG-1428)', async () => {
+    const store = new Store(initialState('room'));
+    const sync = { branch: 'main', upstream: 'origin/main', remote: 'origin', local: true, ahead: 0, behind: 0 };
+    store.dispatch({ type: 'projects', projects: [{ ...project('api', 'bob-api'), sync } as Project] });
+    const board = new Board({ store, dir: null, projectName: () => 'bob-api' });
+    const work = new BoardWork({ store, board, selfId: () => 'p-me', selfName: () => 'Kay', askClaude: () => undefined, sweepMs: 0, findPr: async () => undefined, branchOnOrigin: async (_root, branch, upstream) => branch === 'beluga/merged' && upstream === 'origin/main' });
+    const merged = board.create({ projectId: 'api', title: 'Merged by hand', status: 'in_progress' }, work.me());
+    board.linkWorktree(merged.key, 'w-gone', { branch: 'beluga/merged' }, work.me());
+    const open = board.create({ projectId: 'api', title: 'Not merged', status: 'in_progress' }, work.me());
+    board.linkWorktree(open.key, 'w-gone-2', { branch: 'beluga/open' }, work.me());
+    expect(await work.sweepShipped()).toBe(1);
+    expect(board.need(merged.key).status).toBe('done');
+    expect(board.need(open.key).status).toBe('in_progress');
+    work.stop();
+  });
+
   it('the sweep finishes a task held after its merge whose worktree was deleted, and leaves a live one held (BLG-1022)', async () => {
     const store = new Store(initialState('room'));
     store.dispatch({ type: 'projects', projects: [project('api', 'bob-api', [{ ...ws('w2', 'api', 'live'), archived: false } as Workspace])] });

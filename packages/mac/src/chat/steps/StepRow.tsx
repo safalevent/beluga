@@ -125,9 +125,14 @@ export interface StepRowProps {
   readonly current?: boolean;
   /** Words to show instead of the step's own (a finished wait: "Heard back from bob's Claude"). */
   readonly words?: string;
+  /**
+   * The step is also the turn's "now" row (it stands in for the working line): when the turn
+   * began, so the row shows the live dot and the turn's time beside the step's own.
+   */
+  readonly turnSince?: number | undefined;
 }
 
-export const StepRow = memo(function StepRow({ step: given, open, onToggle, load, live, now, openable = true, current = false, words, person }: StepRowProps) {
+export const StepRow = memo(function StepRow({ step: given, open, onToggle, load, live, now, openable = true, current = false, words, person, turnSince }: StepRowProps) {
   countRender(`step:${given.id}`);
   const step = person && !given.person ? { ...given, person } : given;
   const thinking = step.kind === 'thinking';
@@ -139,25 +144,32 @@ export const StepRow = memo(function StepRow({ step: given, open, onToggle, load
   const eta = thinking ? undefined : etaOf(step, now, running);
   const shown = words ?? wordsFor(step, current);
   const picture = imageReadOf(step, shown);
+  const isNow = current && turnSince !== undefined;
+  const turnTime = isNow ? formatDuration(Math.max(0, now - turnSince)) : undefined;
   const head = (
     <>
       {eta ? <span className={cx(s.etaFill, eta.over && s.etaOver)} style={{ width: `${(eta.fraction * 100).toFixed(2)}%` }} aria-hidden /> : null}
       <span className={cx(s.chev, open && s.chevOpen, !canOpen && s.chevNone)}>
         <Icon name="chevronRight" size={9} />
       </span>
-      <span className={cx(s.icon, thinking && s.iconThink, step.person && s.iconPerson)}>{step.person ? <Avatar name={step.person} id={personId} size={15} /> : <Icon name={iconOf(step)} size={12} />}</span>
+      <span className={cx(s.icon, thinking && s.iconThink, step.person && s.iconPerson)}>{isNow ? <Dot tone="claude" live /> : step.person ? <Avatar name={step.person} id={personId} size={15} /> : <Icon name={iconOf(step)} size={12} />}</span>
       <span className={cx(s.title, thinking && s.titleThink)} title={eta ? `${step.label ?? step.title}\n${eta.why}` : (step.label ?? step.title)}>
         {picture ? <ImageReadWords picture={picture} current={current} /> : <WithChatChip words={shown} current={current} />}
       </span>
       <span className={s.end}>
         {eta ? <span className={cx(s.etaWords, eta.over && s.etaWordsOver)}>{eta.words}</span> : null}
         {time ? <span className={s.time}>{time}</span> : null}
+        {turnTime && turnTime !== time ? (
+          <span className={s.turnTime} title="How long this turn has run">
+            of {turnTime}
+          </span>
+        ) : null}
         {thinking || current ? null : running ? <Dot tone="claude" live /> : step.status === 'error' ? <Icon name="x" size={11} className={s.bad} /> : step.status === 'done' ? <Icon name="check" size={11} className={s.good} /> : null}
       </span>
     </>
   );
   return (
-    <div className={cx(s.row, eta && s.rowEta, open && s.rowOpen, step.status === 'error' && s.rowError, current && s.rowCurrent)} data-step={step.id} data-current={current || undefined} data-step-kind={thinking ? 'thinking' : toolFamily(step.tool)} data-eta={eta ? (eta.over ? 'over' : 'on-time') : undefined}>
+    <div className={cx(s.row, eta && s.rowEta, open && s.rowOpen, step.status === 'error' && s.rowError, current && s.rowCurrent)} data-step={step.id} data-current={current || undefined} data-working={isNow || undefined} data-step-kind={thinking ? 'thinking' : toolFamily(step.tool)} data-eta={eta ? (eta.over ? 'over' : 'on-time') : undefined}>
       {canOpen ? (
         <button type="button" className={s.head} aria-expanded={open} onClick={() => onToggle(step.id)} title={open ? 'Hide details' : 'Show what ran and what came back'}>
           {head}

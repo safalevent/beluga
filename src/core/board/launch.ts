@@ -9,7 +9,7 @@ import type { Store } from '../store.js';
 import type { DraftContext } from '../../agent/task-drafter.js';
 import { buildPrPrompt, findPr } from '../../workspaces/pr.js';
 import { ghHosts } from '../../workspaces/github.js';
-import { onRemote } from '../../workspaces/git.js';
+import { branchOnRemote, onRemote } from '../../workspaces/git.js';
 import { GitHubIssues } from '../issues/issues.js';
 import { ghIssueSource, runGhCli } from '../issues/gh.js';
 import { demoIssueSource, demoRepo } from '../issues/demo.js';
@@ -98,6 +98,8 @@ export function launchBoard(host: BoardHost): () => void {
           },
           // A merge kept on this Mac goes Done once its remote has it (BLG-1391).
           onOrigin: (root: string, tip: string, upstream: string) => onRemote(root, tip, upstream),
+          // A branch merged into main outside Beluga and pushed, its worktree gone (BLG-1428).
+          branchOnOrigin: (root: string, branch: string, upstream: string) => branchOnRemote(root, branch, upstream),
         }),
   });
   attachBoard(session, work);

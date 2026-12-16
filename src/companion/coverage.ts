@@ -180,6 +180,7 @@ export const PHONE: Record<Method, Side> = {
   'workspaces.binarySides': 'mac',
   // The phone does it through its branch step `finish` (companion.branchStep).
   'workspaces.finish': 'mac',
+  'workspaces.fixFailedStep': 'mac',
   'workspaces.compact': 'mac',
   'workspaces.openInFinder': 'mac',
   'workspaces.setGroup': 'mac',

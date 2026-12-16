@@ -190,6 +190,7 @@ export const MACHINE: Record<Method, MachineSide> = {
   'workspaces.askClaudeToMerge': 'drive',
   'workspaces.binarySides': 'drive',
   'workspaces.finish': 'drive',
+  'workspaces.fixFailedStep': 'drive',
   'workspaces.compact': 'drive',
   'workspaces.openInFinder': 'drive',
   'workspaces.setGroup': 'drive',

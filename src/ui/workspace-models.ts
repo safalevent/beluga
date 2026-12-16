@@ -1,7 +1,7 @@
 import type { LinkTarget } from './links.js';
 import { type AppState, type LogItem, type ReviewState, type SharedTab, type WorkspaceTab, newShares } from '../core/store.js';
 import type { TrustLevel } from '../core/settings.js';
-import { notOnPr, notOnPrLabel } from '../core/branch-state.js';
+import { branchState, notOnPr, notOnPrLabel } from '../core/branch-state.js';
 import { extraWhy, startsFrom } from '../shared/copy-choice.js';
 import { describePr } from '../shared/format.js';
 import { COMPUTER, type ComputerKind, FILE_MANAGER } from '../shared/assistant.js';
@@ -241,7 +241,10 @@ export function stateOf(state: AppState, ws: Workspace, frame: number, now = Dat
   if (ws.kind === 'worktree' && state.prs[ws.id]?.state === 'MERGED') return { label: 'Merged on GitHub', color: theme.ok, icon: glyph.dot, tone: 'ok' };
   // Continued after a merged PR (prDone): what's landed is that PR's work, so nothing new yet (not Merged again).
   if (ws.kind === 'worktree' && st?.landed && ws.prDone !== undefined && !state.prs[ws.id]) return { label: 'Up to date', color: theme.ok, icon: glyph.dot, tone: 'ok' };
-  if (ws.kind === 'worktree' && st?.landed && state.prs[ws.id]?.state !== 'OPEN') return { label: 'Merged', color: theme.ok, icon: glyph.dot, tone: 'ok' };
+  // Merged by hand or by Merge into main (BLG-1428), as the branch pill says: only in the main folder here reads as not shipped yet.
+  const merged = ws.kind === 'worktree' && !ws.landOnBase && state.prs[ws.id]?.state !== 'OPEN' ? branchState(state, ws) : undefined;
+  if (merged?.kind === 'merged') return merged.notOnRemote ? { label: `Not on ${merged.notOnRemote} yet`, color: theme.info, icon: glyph.dot, tone: 'info' } : { label: 'Merged', color: theme.ok, icon: glyph.dot, tone: 'ok' };
+  if (ws.kind === 'worktree' && st?.landed && st.ahead && state.prs[ws.id]?.state !== 'OPEN') return { label: 'Merged', color: theme.ok, icon: glyph.dot, tone: 'ok' };
   if (ws.kind === 'worktree' && st?.ahead) return { label: `Ready to merge · ${st.ahead} ${ws.plasticTask ? 'changeset' : 'commit'}${st.ahead > 1 ? 's' : ''}`, color: theme.info, icon: glyph.dot, tone: 'info' };
   return { label: ws.kind === 'main' ? 'Main folder' : 'Up to date', color: theme.ok, icon: glyph.dot, tone: 'ok' };
 }

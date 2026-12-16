@@ -37,6 +37,7 @@ import { WorkConfirm } from './WorkConfirm.js';
 import { useFamilyNotice } from './FamilyNotice.js';
 import { GitTroubleSheet } from './GitTroubleSheet.js';
 import { SurfaceCheckAlert } from './SurfaceCheckAlert.js';
+import { StepFailedAlert } from './StepFailedAlert.js';
 import { DevDriveSheet } from './DevDriveSheet.js';
 import { TeamEnvPickSheet } from './TeamEnvPickSheet.js';
 
@@ -251,6 +252,8 @@ export function NativeSheets() {
       return <GitTroubleSheet key={`${sheet.wsId}:${sheet.trouble.kind}`} wsId={sheet.wsId} trouble={sheet.trouble} retry={sheet.retry} close={close} />;
     case 'surface_check':
       return <SurfaceCheckAlert key={sheet.path} path={sheet.path} close={close} />;
+    case 'step_failed':
+      return <StepFailedAlert key={`${sheet.wsId}:${sheet.step}`} sheet={sheet} close={close} />;
     case 'share_copy':
       return <ShareCopyAlert sheet={sheet} close={close} />;
     case 'confirm':

@@ -450,6 +450,8 @@ export const API = {
   'workspaces.binarySides': args(id),
   // The project's own last step for this worktree (beluga.json planDone): move its tasks, or ask its agent.
   'workspaces.finish': args(id),
+  // A branch step failed (BLG-1428): its agent finds out why and fixes it, in its chat. (step's label, what went wrong)
+  'workspaces.fixFailedStep': args(id, z.string().min(1).max(120), z.string().max(2000)),
   'workspaces.compact': args(id, opt(z.string().max(2000))),
   'workspaces.openInFinder': args(id),
   'workspaces.setGroup': args(id, opt(z.string().max(80))),
