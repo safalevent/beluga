@@ -3,7 +3,7 @@ import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statS
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { type FolderCloner, bringIntoTask, bringIntoPendingTask, pendingBinarySides, taskBinarySides, combineOnPlastic, createTask, followBranch, ignoreScratch, layPending, mergeTask, onChangeset, patchCounts, pendingFiles, putAwayTask, removeTask, rewindTask, serverBranches, taskMergePreview, taskReview, taskStatus, updateMainFolder, withoutBinaries } from '../src/workspaces/plastic-tasks.js';
+import { type FolderCloner, KEEP_OVER_DELETE, bringIntoTask, bringIntoPendingTask, pendingBinarySides, taskBinarySides, combineOnPlastic, createTask, followBranch, ignoreScratch, layPending, mergeTask, onChangeset, patchCounts, pendingFiles, putAwayTask, removeTask, rewindTask, serverBranches, taskMergePreview, taskReview, taskStatus, updateMainFolder, withoutBinaries } from '../src/workspaces/plastic-tasks.js';
 import { plasticCopy, plasticPick, plasticWhy } from '../src/shared/copy-choice.js';
 import { toastsFailure } from '../src/ipc/client.js';
 import { fingerprint } from '../src/workspaces/carried.js';
@@ -310,7 +310,7 @@ describe('merging a task', () => {
     const out = await bringIntoTask(cm, { dir, branch: '/main/beluga-jump', rep: REP, from: '/main' });
     expect(out).toEqual({ conflicts: ['m.txt'], baseCs: 3 });
     expect(readFileSync(path.join(dir, 'm.txt'), 'utf8')).toBe('l1\n<<<<<<< /main/beluga-jump\nTASK\n=======\nMAIN\n>>>>>>> /main\nl3\n');
-    expect(calls.find((c) => c.args.includes('--merge'))!.args).toEqual(['merge', 'br:/main', '--merge', '--keepdestination', '--nointeractiveresolution']);
+    expect(calls.find((c) => c.args.includes('--merge'))!.args).toEqual(['merge', 'br:/main', '--merge', '--keepdestination', `--automaticresolution=${KEEP_OVER_DELETE}`, '--nointeractiveresolution']);
   });
 
   it('a pending changes task comes up to its branch with its work kept: a file both changed is merged with markers, and nothing is checked in (B2-102)', async () => {
@@ -456,16 +456,22 @@ describe('bringing the parent in never keeps one side only', () => {
     expect(readFileSync(path.join(binary, 'm.txt'), 'utf8')).toBe('l1\nTASK\n');
   });
 
-  it('a change against a delete or a move, named in the preview or only in the merge: nothing is kept, the file is named', async () => {
+  it('a change or a move against a delete keeps the item; one cm didn’t bring back undoes the merge and is named (BF-4)', async () => {
     // As cm 11 says them.
-    const clash = 'Delete/Change conflict: \n\tSource: Deleted /old.cs\n\tDestination: Modified /old.cs\nDelete/Move conflict: \n\tSource: Deleted /mv.cs\n\tDestination: Moved from /mv.cs to /moved.cs\n';
-    const preview = fakeCm((args) => (args[0] === 'merge' ? clash : ''));
-    await expect(bringIntoTask(preview.cm, { dir: tmp(), branch: '/main/beluga-jump', rep: REP, from: '/main' })).rejects.toThrow(/old\.cs, mv\.cs .*Plastic client/);
-    expect(preview.calls.some((c) => c.args.includes('--merge') || c.args[0] === 'checkin')).toBe(false);
+    const clash = 'Delete/Change conflict: \n\tSource: Deleted /old.cs\n\tDestination: Modified /old.cs\nMove/Delete conflict: \n\tSource: Moved from /mv.cs to /moved.cs\n\tDestination: Deleted /mv.cs\n';
+    const run = () => fakeCm((args) => (args[0] === 'merge' ? (args.includes('--merge') ? `${clash}Merge done\n` : clash) : args[0] === 'status' ? 'STATUS 2 game\n' : ''));
+    const kept = tmp();
+    writeFileSync(path.join(kept, 'old.cs'), 'task\n');
+    writeFileSync(path.join(kept, 'moved.cs'), 'branch\n');
+    const ok = run();
+    expect(await bringIntoTask(ok.cm, { dir: kept, branch: '/main/beluga-jump', rep: REP, from: '/main' })).toMatchObject({ conflicts: [] });
+    expect(ok.calls.find((c) => c.args.includes('--merge'))!.args).toContain(`--automaticresolution=${KEEP_OVER_DELETE}`);
 
-    const late = fakeCm((args) => (args[0] === 'merge' ? (args.includes('--merge') ? `${clash}Merge done\n` : '') : ''));
-    await expect(bringIntoTask(late.cm, { dir: tmp(), branch: '/main/beluga-jump', rep: REP, from: '/main' })).rejects.toThrow(/old\.cs/);
-    expect(late.calls.at(-1)!.args).toEqual(['undo', '.', '-r']);
+    const lost = tmp();
+    writeFileSync(path.join(lost, 'old.cs'), 'task\n');
+    const no = run();
+    await expect(bringIntoTask(no.cm, { dir: lost, branch: '/main/beluga-jump', rep: REP, from: '/main' })).rejects.toThrow(/didn’t keep moved\.cs .*Plastic client/);
+    expect(no.calls.at(-1)!.args).toEqual(['undo', '.', '-r']);
   });
 
   it('a code-only task merges what the source changed, art too: cm loads the cloaked art it merges', async () => {

@@ -822,11 +822,26 @@ const unsettled = (out: string): string[] => {
   const lines = out.split(/\r?\n/);
   return lines
     .map((l, i) => ({ l, next: lines[i + 1] ?? '' }))
-    .filter(({ l }) => (/^The (file|item|directory) /.test(l) || /conflict|evil twin/i.test(l)) && !ONE_SIDED.test(l) && !BOTH_CHANGED_LINE.test(l) && !PENDING_CONFLICTS.test(l))
+    .filter(({ l }) => (/^The (file|item|directory) /.test(l) || /conflict|evil twin/i.test(l)) && !ONE_SIDED.test(l) && !BOTH_CHANGED_LINE.test(l) && !PENDING_CONFLICTS.test(l) && !AGAINST_DELETE.test(l))
     .map(({ l, next }) => (/^The (?:file|item|directory) (\S+?)(?:#cs:\d+)?\s/.exec(l)?.[1] ?? CONFLICT_SOURCE.exec(next)?.[1])?.replace(/^\//, '') ?? l.trim());
 };
 /** The line under cm 11's "Delete/Change conflict:" and the like: "	Source: Deleted /a.txt", "	Source: Moved from /a to /b". */
 const CONFLICT_SOURCE = /^\s*Source: \w+(?: from)? (\/.+?)(?: to \/.*)?\s*$/;
+/** cm 11's change or move against a delete, either way round ("Delete/Change conflict:", "Move/Delete conflict:"). */
+const AGAINST_DELETE = /^\s*(?:Delete\s*\/\s*(?:Change|Move)|(?:Change|Move)\s*\/\s*Delete)\s+conflict/i;
+/** The side of such a conflict that keeps the item: "	Destination: Modified /a.cs" → /a.cs, "	Source: Moved from /a to /b" → /b. */
+const KEEPING_SIDE = /^\s*(?:Source|Destination): (?!Deleted\b)(?:Moved from \/.+? to (\/.+?)|\w+ (\/.+?))\s*$/;
+/** cm's conflict types for a change or move against a delete, each settled by keeping the side that keeps the item: nothing anyone changed is lost (BF-4). */
+export const KEEP_OVER_DELETE = 'changedelete-src;deletechange-dst;movedelete-src;deletemove-dst';
+/** The paths a change or move against a delete keeps when settled with KEEP_OVER_DELETE (where the item is after a move). */
+const keptOverDelete = (out: string): string[] => {
+  const lines = out.split(/\r?\n/);
+  return lines.flatMap((l, i) => {
+    if (!AGAINST_DELETE.test(l)) return [];
+    const m = lines.slice(i + 1, i + 3).map((s) => KEEPING_SIDE.exec(s)).find(Boolean);
+    return m ? [(m[1] ?? m[2])!.replace(/^\//, '')] : [l.trim()];
+  });
+};
 const bothChanged = (out: string): BothChanged[] => [...out.matchAll(BOTH_CHANGED)].map((m) => ({ file: m[1]!.replace(/^\//, ''), src: Number(m[2]), dst: Number(m[3]), base: Number(m[4]) }));
 export const isBinary = (text: string | undefined): boolean => text?.includes('\0') ?? false;
 // shortcut: cm's output comes back as UTF-8 text, so a server-side file that isn't UTF-8 shows only as U+FFFD; read cm cat as bytes if that misses real files.
@@ -999,7 +1014,8 @@ export async function taskBinarySides(cm: CmRunner, t: Pick<TaskRef, 'dir' | 're
  */
 export async function bringIntoTask(cm: CmRunner, t: Pick<TaskRef, 'dir' | 'branch' | 'rep'> & { readonly from: string }, keep: KeepSides = {}): Promise<{ readonly conflicts: readonly string[]; readonly baseCs?: number }> {
   const preview = await cm(t.dir, ['merge', `br:${t.from}`], undefined, { timeoutMs: MERGE_MS });
-  const cantSettle = (odd: readonly string[]): Error => new Error(`${odd.slice(0, 3).join(', ')}${odd.length > 3 ? ` and ${odd.length - 3} more` : ''} changed on one of ${t.branch} and ${t.from} and moved or deleted on the other: merge ${t.from} into ${t.branch} in the Plastic client`);
+  const names = (files: readonly string[]): string => `${files.slice(0, 3).join(', ')}${files.length > 3 ? ` and ${files.length - 3} more` : ''}`;
+  const cantSettle = (odd: readonly string[]): Error => new Error(`${names(odd)}: ${t.branch} and ${t.from} changed ${odd.length === 1 ? 'it' : 'them'} in ways Beluga can’t settle (added at one path on both, or moved to different places): merge ${t.from} into ${t.branch} in the Plastic client`);
   if (unsettled(preview).length) throw cantSettle(unsettled(preview));
   // A code-only folder takes part too: cm loads the cloaked art it merges, and the check-in carries it (checked with cm 11).
   const both = bothChanged(preview);
@@ -1009,15 +1025,21 @@ export async function bringIntoTask(cm: CmRunner, t: Pick<TaskRef, 'dir' | 'bran
   if (unpicked.length) throw new Error(`${unpicked.slice(0, 3).join(', ')}${unpicked.length > 3 ? ` and ${unpicked.length - 3} more` : ''} changed on both ${t.branch} and ${t.from} and can’t be merged as text: pick which side to keep for each (Resolve Conflicts…), or merge ${t.from} into ${t.branch} in the Plastic client`);
   const whole = new Set(binary.map((b) => b.file));
   await checkinTask(cm, t.dir, `Before merging ${t.from}`);
-  const out = await cm(t.dir, ['merge', `br:${t.from}`, '--merge', '--keepdestination', '--nointeractiveresolution'], undefined, { stopOn: PENDING_CONFLICTS, timeoutMs: MERGE_MS });
+  const out = await cm(t.dir, ['merge', `br:${t.from}`, '--merge', '--keepdestination', `--automaticresolution=${KEEP_OVER_DELETE}`, '--nointeractiveresolution'], undefined, { stopOn: PENDING_CONFLICTS, timeoutMs: MERGE_MS });
   if (PENDING_CONFLICTS.test(out)) {
     await cm(t.dir, ['undo', '.', '-r']).catch(() => undefined);
     throw new Error(`Plastic couldn’t merge ${t.from} into ${t.branch} by itself (${lastLine(out)}): merge it in the Plastic client`);
   }
-  // A change or move against a delete stops cm 11 with an error, --keepdestination or not; anything else odd it would settle with the task's side, so it's never kept that way.
+  // Anything else odd cm would settle with the task's side, so it's never kept that way.
   if (unsettled(out).length) {
     await cm(t.dir, ['undo', '.', '-r']).catch(() => undefined);
     throw cantSettle(unsettled(out));
+  }
+  // A change or move against a delete keeps the item (KEEP_OVER_DELETE): one cm didn't bring back is never left deleted without a word.
+  const lost = [...new Set([...keptOverDelete(preview), ...keptOverDelete(out)])].filter((p) => !existsSync(path.join(t.dir, p)));
+  if (lost.length) {
+    await cm(t.dir, ['undo', '.', '-r']).catch(() => undefined);
+    throw new Error(`Plastic didn’t keep ${names(lost)} (changed or moved on one of ${t.branch} and ${t.from}, deleted on the other): merge ${t.from} into ${t.branch} in the Plastic client`);
   }
   // Every side read first: a file Beluga can't merge as text (deleted here, unreadable, not text) is never kept as one side only.
   const sides: Array<{ readonly rel: string; readonly file: string; readonly base: string; readonly ours: string; readonly theirs: string }> = [];
