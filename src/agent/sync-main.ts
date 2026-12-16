@@ -310,7 +310,8 @@ export function plasticMainPrompt(ctx: { branch: string; situation: string }): s
     `What Beluga found: ${ctx.situation}`,
     '',
     '1. Look first: cm status, cm status --header.',
-    `2. cm update waits for good on a file I changed that also changed on the server, so first list what's new: cm diff cs:<the changeset in the header> br:${ctx.branch}.`,
+    `2. cm update waits for good on a file I changed that also changed on the server, so first list what's new: cm diff cs:<the changeset in the header> cs:<the head in the header> --format="{status} {path}" (two changesets: a branch as the second one is read as a path).`,
+    '   Never give cm diff a file path: it opens a window nobody can close. To compare one file, save the other version with cm cat <file>#cs:<n> --file=.beluga/scratch/<file>.theirs, then git diff --no-index .beluga/scratch/<file>.theirs <file>.',
     '   For each file both in that list and changed by me: copy my version to the same path under .beluga/scratch (src/a.cs goes to .beluga/scratch/src/a.cs), then cm undo only that file (cm undo src/a.cs). Beluga refuses cm undo on a file with no copy there.',
     `3. Run cm update. Then put my changes back into each file you set aside, on top of the new version, keeping both sides' intent; ask me with a question if one needs a decision only I can make. My changes stay pending (not checked in).`,
     '4. Never check in, never undo any other file, never switch branches, and never delete anything: what is checked in is mine to decide.',
@@ -319,7 +320,7 @@ export function plasticMainPrompt(ctx: { branch: string; situation: string }): s
 }
 
 /** Commit messages may say anything: their text is set aside before the syntax check. */
-const withoutMessages = (command: string): string => command.replace(/(\s(?:-m|-c|--message)(?:=|\s+))("[^"\\$`]*"|'[^']*')/g, '$1MSG');
+const withoutMessages = (command: string): string => command.replace(/(\s(?:-m|-c|--message|--format)(?:=|\s+))("[^"\\$`]*"|'[^']*')/g, '$1MSG');
 
 /**
  * True when `command` only syncs git in the main folder (or reads): fetch, pull, merge, rebase

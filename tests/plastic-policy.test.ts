@@ -57,6 +57,13 @@ describe('the Update-from-Plastic run (no git)', () => {
     expect(isSyncMainCommand('git add -A', syncMain)).toBe(false);
   });
 
+  it('may run the steps its prompt gives: list what is new, and compare one file as text (BF-3)', () => {
+    expect(isSyncMainCommand('cm diff cs:3 cs:4 --format="{status} {path}"', syncMain)).toBe(true);
+    expect(isSyncMainCommand('cm diff cs:3 cs:4 --format="{status} $(rm -rf x)"', syncMain)).toBe(false);
+    expect(isSyncMainCommand('cm cat src/a.cs#cs:4 --file=.beluga/scratch/src/a.cs.theirs', syncMain)).toBe(true);
+    expect(decideTool('Bash', { command: 'git diff --no-index .beluga/scratch/src/a.cs.theirs src/a.cs' }, ctx)).not.toBe('deny');
+  });
+
   it('writes under .beluga/scratch and to set-aside files only', () => {
     expect(write('.beluga/scratch/src/b.cs')).toBe('allow');
     expect(write('src/a.cs')).toBe('allow');
