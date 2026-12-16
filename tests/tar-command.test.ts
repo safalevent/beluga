@@ -20,6 +20,22 @@ const GNU_TAR_DIR = path.join(process.env.ProgramFiles ?? 'C:\\Program Files', '
 const dirs: string[] = [];
 afterEach(() => dirs.splice(0).forEach((d) => rmSync(d, { recursive: true, force: true })));
 
+// Windows' own bsdtar crashed on this name, so an archive of a worktree with Playwright results failed.
+describe('a kept file named outside the ANSI code page', () => {
+  it('packs and unpacks', async () => {
+    const base = mkdtempSync(path.join(os.tmpdir(), 'tar-utf8-'));
+    dirs.push(base);
+    const from = path.join(base, 'from');
+    mkdirSync(path.join(from, 'results', 'by-⌘-key'), { recursive: true });
+    writeFileSync(path.join(from, 'results', 'by-⌘-key', 'a.txt'), 'kept');
+    const file = await pack(from, ['results/'], path.join(base, 'kept.tar'));
+    const to = path.join(base, 'to');
+    mkdirSync(to);
+    await unpackKeeping(file, to);
+    expect(readFileSync(path.join(to, 'results', 'by-⌘-key', 'a.txt'), 'utf8')).toBe('kept');
+  });
+});
+
 // Skipped where Git for Windows' GNU tar isn't installed (every system but Windows with Git).
 describe.skipIf(process.platform !== 'win32' || !existsSync(path.join(GNU_TAR_DIR, 'tar.exe')))('with GNU tar first on PATH (Git Bash)', () => {
   it('packs and unpacks a folder by its C:\\ path', async () => {

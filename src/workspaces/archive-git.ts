@@ -189,12 +189,35 @@ export async function snapshot(dir: string, message: string): Promise<Snapshot> 
 }
 
 /**
- * Which tar this is: macOS's bsdtar (libarchive) or GNU tar (Linux). They differ in how xz's level
+ * The tar archives use, with the arguments it always takes. On Windows, Git's GNU tar when there is
+ * one: System32's bsdtar crashes on a name outside the ANSI code page (a "⌘" in a Playwright
+ * test-results folder), without a word. `--force-local`: else GNU tar reads `C:\…` as host `C`;
+ * `--no-unquote`: else it reads the `\t` of `C:\…\to` as a tab.
+ */
+let archiveTar: Promise<[string, string[]]> | undefined;
+export function archiveTarCommand(platform: NodeJS.Platform = process.platform): Promise<[string, string[]]> {
+  archiveTar ??= (async (): Promise<[string, string[]]> => {
+    if (platform !== 'win32') return [tarCommand(platform), []];
+    // <Git>\<ucrt64|mingw64>\libexec\git-core → <Git>\usr\bin\tar.exe
+    const exec = (await run('git', ['--exec-path'], { cwd: os.tmpdir() }).catch(() => '')).trim();
+    const gnu = exec ? path.join(exec, '..', '..', '..', 'usr', 'bin', 'tar.exe') : '';
+    return gnu && existsSync(gnu) ? [gnu, ['--force-local', '--no-unquote']] : [tarCommand(platform), []];
+  })();
+  return archiveTar;
+}
+async function runTar(args: readonly string[], opts: Parameters<typeof run>[2], low = false): Promise<string> {
+  const [cmd, pre] = await archiveTarCommand();
+  const [c, a] = low ? lowPriority(cmd, [...pre, ...args]) : [cmd, [...pre, ...args]];
+  return run(c, a, opts);
+}
+
+/**
+ * Which tar this is: macOS's bsdtar (libarchive) or GNU tar (Linux, Git's on Windows). They differ in how xz's level
  * is set and in what `-k` does with a file that's there (bsdtar skips it, GNU tar fails).
  */
 let flavor: Promise<'bsd' | 'gnu'> | undefined;
 export function tarFlavor(): Promise<'bsd' | 'gnu'> {
-  flavor ??= run(tarCommand(), ['--version'], { cwd: os.tmpdir() }).then(
+  flavor ??= runTar(['--version'], { cwd: os.tmpdir() }).then(
     (v) => (/GNU tar/i.test(v) ? 'gnu' : 'bsd'),
     () => 'bsd',
   );
@@ -204,7 +227,7 @@ export function tarFlavor(): Promise<'bsd' | 'gnu'> {
 /** Unpack `file` into `dir`, keeping every file that's already there (both tars, the same way). */
 export async function unpackKeeping(file: string, dir: string): Promise<void> {
   const keep = (await tarFlavor()) === 'gnu' ? '--skip-old-files' : '-k';
-  await run(tarCommand(), ['-x', keep, '-p', '-f', file, '-C', dir], { cwd: dir, timeoutMs: TAR_TIMEOUT_MS });
+  await runTar(['-x', keep, '-p', '-f', file, '-C', dir], { cwd: dir, timeoutMs: TAR_TIMEOUT_MS });
 }
 
 /**
@@ -236,7 +259,7 @@ export async function pack(dir: string, rels: readonly string[], base: string): 
     const gnu = (await tarFlavor()) === 'gnu';
     const xz = `${base}.xz`;
     const gz = `${base}.gz`;
-    const tar = (args: readonly string[], env?: Record<string, string>): Promise<string> => run(...lowPriority(tarCommand(), args), { cwd: dir, timeoutMs: TAR_TIMEOUT_MS, ...(env ? { env } : {}) });
+    const tar = (args: readonly string[], env?: Record<string, string>): Promise<string> => runTar(args, { cwd: dir, timeoutMs: TAR_TIMEOUT_MS, ...(env ? { env } : {}) }, true);
     const create = (file: string, args: readonly string[], env?: Record<string, string>): Promise<string> => tar(['-c', ...args, '-f', file, '-C', dir, '--null', '-T', list], env);
     let file = xz;
     try {
@@ -247,7 +270,8 @@ export async function pack(dir: string, rels: readonly string[], base: string): 
       file = gz;
       await create(gz, ['-z']);
     }
-    const listed = new Set((await tar(['-t', '-f', file])).split(/\r?\n/).map((l) => l.replace(/\/$/, '')));
+    // GNU tar writes "⌘" as "\342\214\230" unless told not to.
+    const listed = new Set((await tar([...(gnu ? ['--quoting-style=literal'] : []), '-t', '-f', file])).split(/\r?\n/).map((l) => l.replace(/\/$/, '')));
     const missing = names.find((n) => !listed.has(n));
     if (missing) throw new ArchiveError(`Couldn’t pack ${missing}`);
     return file;
