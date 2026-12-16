@@ -60,6 +60,11 @@ export interface BoardWorkDeps {
   /** How often to look for merged pull requests of tasks nobody watches any more (0: only when asked). */
   readonly sweepMs?: number;
   /**
+   * Whether commit `tip`'s work is on the remote branch `upstream` ("origin/main") in the repo at `root`
+   * (none: a merge kept on this computer never reaches Done by itself; BLG-1391).
+   */
+  readonly onOrigin?: (root: string, tip: string, upstream: string) => Promise<boolean>;
+  /**
    * A task started from a chat (BLG-1172): its worktree remembers the chat, reports back there, and
    * lets the person who asked follow it. → a line for the tool's answer (who can follow it), if any.
    */
@@ -109,6 +114,10 @@ export class BoardWork {
   private readonly wakeLater = new Set<string>();
   /** Held tasks were looked at once after a start (wakeHeld, B2-156). */
   private heldWoken = false;
+  /** Each project's main against its remote, as last seen: a change (a push, a fetch) checks its unpushed merges. */
+  private readonly mainSeen = new Map<string, string>();
+  /** Each project's latest check of its unpushed merges: the next one waits for it. */
+  private readonly checking = new Map<string, Promise<number>>();
 
   constructor(private readonly deps: BoardWorkDeps) {
     this.board = deps.board;
@@ -142,6 +151,8 @@ export class BoardWork {
       }),
     );
     for (const ws of this.workspaces()) this.names.set(ws.id, ws.name);
+    // A merge kept on this computer goes Done once main is pushed, from Beluga or by hand (BLG-1391).
+    if (deps.onOrigin) this.offs.push(deps.store.subscribe(() => this.mainMoved()));
     const every = deps.sweepMs ?? SWEEP_MS;
     if (deps.findPr && every > 0) {
       const first = setTimeout(() => void this.sweepShipped(), Math.min(SWEEP_FIRST_MS, every));
@@ -161,6 +172,12 @@ export class BoardWork {
    * makes them Done. → how many moved.
    */
   async sweepShipped(): Promise<number> {
+    // Main pushed while nobody looked (a push by hand, before a fetch noticed): merges kept here reach Done too.
+    const pushed = await this.checkOrigin().catch(() => 0);
+    return pushed + (await this.sweepPrs());
+  }
+
+  private async sweepPrs(): Promise<number> {
     const find = this.deps.findPr;
     const live = new Set(this.workspaces().filter((w) => !w.archived).map((w) => w.id));
     const roots = new Map(this.deps.store.getState().projects.flatMap((p) => (p.root ? [[p.id, p.root] as const] : [])));
@@ -196,6 +213,54 @@ export class BoardWork {
         } catch {
           // Deleted meanwhile.
         }
+      }
+    }
+    return moved;
+  }
+
+  /** Projects whose main moved against its remote since last seen (pushed, fetched): their unpushed merges are checked. */
+  private mainMoved(): void {
+    for (const p of this.deps.store.getState().projects) {
+      const sync = p.sync;
+      const seen = sync ? `${sync.upstream ?? ''}:${sync.ahead}:${sync.behind}:${sync.fetchedAt ?? 0}:${sync.fetching ? 1 : 0}` : '';
+      if (this.mainSeen.get(p.id) === seen) continue;
+      this.mainSeen.set(p.id, seen);
+      if (!sync?.fetching) void this.checkOrigin(p.id);
+    }
+  }
+
+  /**
+   * Tasks waiting for their merge to reach the remote (BLG-1391; in `projectId`, or every project):
+   * the ones whose merged commit is there now go Done. → how many moved.
+   */
+  async checkOrigin(projectId?: string): Promise<number> {
+    const onOrigin = this.deps.onOrigin;
+    if (!onOrigin) return 0;
+    const projects = this.deps.store.getState().projects.filter((p) => p.root && (!projectId || p.id === projectId));
+    let moved = 0;
+    for (const project of projects) {
+      // One check at a time per project, in turn: a push seen mid-check is looked at again after it.
+      const run = (this.checking.get(project.id) ?? Promise.resolve(0)).catch(() => 0).then(() => this.reachedOrigin(project.id, project.root, onOrigin));
+      this.checking.set(project.id, run);
+      moved += await run.finally(() => {
+        if (this.checking.get(project.id) === run) this.checking.delete(project.id);
+      });
+    }
+    return moved;
+  }
+
+  private async reachedOrigin(projectId: string, root: string, onOrigin: NonNullable<BoardWorkDeps['onOrigin']>): Promise<number> {
+    const live = new Set(this.workspaces().filter((w) => !w.archived).map((w) => w.id));
+    let moved = 0;
+    for (const issue of this.board.list().filter((i) => i.projectId === projectId && i.unpushed && isOpen(i.status))) {
+      const wait = issue.unpushed!;
+      const there = await onOrigin(root, wait.tip, wait.upstream).catch(() => false);
+      if (!there) continue;
+      const via = issue.carriedBy ?? issue.worktrees.at(-1);
+      try {
+        if (this.board.reachedOrigin(issue.id, !via || !live.has(via)).status === 'done') moved++;
+      } catch {
+        // Deleted meanwhile.
       }
     }
     return moved;
@@ -765,7 +830,7 @@ export class BoardWork {
       case 'created':
         return this.opened(event.ws, event.from);
       case 'merged':
-        return this.board.worktreeMerged(event.id);
+        return this.board.worktreeMerged(event.id, event.unpushed);
       case 'in_review':
         return this.board.worktreeInReview(event.id);
       case 'land':

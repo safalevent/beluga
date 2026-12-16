@@ -55,6 +55,8 @@ export interface CommandEstimate {
   readonly runs: number;
   readonly lowMs: number;
   readonly highMs: number;
+  /** Of the usual time, what plain `sleep N` steps wait (known exactly, not from runs). */
+  readonly sleepMs?: number;
 }
 
 /** One step with what's worth opening it for. */

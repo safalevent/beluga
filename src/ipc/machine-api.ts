@@ -14,11 +14,28 @@ const deviceId = z.string().regex(/^[0-9a-f]{16}$/);
 
 export const MACHINE_API = {
   // On a computer: open a one-time pairing for your app (10 minutes, one app) → { link, code, expiresAt }.
-  'machines.pair.start': { args: z.tuple([]) },
+  // nearby (the welcome's I Already Use Beluga, BLG-1398): also announce it on the local network, and join only after machines.pair.allow here.
+  'machines.pair.start': { args: z.tuple([z.object({ nearby: z.boolean().optional() }).strict().optional()]) },
+  // On the new device: Allow the device of yours that found it (BLG-1398) → the pairing now.
+  'machines.pair.allow': { args: z.tuple([]) },
+  // On the new device: Not Me (the device that found it hears no).
+  'machines.pair.decline': { args: z.tuple([]) },
+  // In the app: new devices on this network waiting to join your devices (BLG-1398) → [{ id, name, platform }].
+  'machines.nearby.list': { args: z.tuple([]) },
+  // In the app: add one of them → the offer, as machines.join.start, with `choices` (pick the pictures it shows), then machines.join.approve.
+  'machines.nearby.add': { args: z.tuple([z.string().regex(/^[0-9a-f]{12}$/)]) },
   // The pairing now: open (with the app waiting and its four pictures), how the last one ended, and whose this computer is.
   'machines.pair.status': { args: z.tuple([]) },
   // Close the pairing (a waiting app hears no).
   'machines.pair.cancel': { args: z.tuple([]) },
+  // In the app: show a code the new device types (BLG-1404) → { code, expiresAt, ready }.
+  'machines.invite.start': { args: z.tuple([]) },
+  // In the app: the code now, and the device that typed it (with its offer once it answers, as machines.join.start; then machines.join.approve).
+  'machines.invite.status': { args: z.tuple([]) },
+  // In the app: close the code.
+  'machines.invite.cancel': { args: z.tuple([]) },
+  // On the new device, with I Already Use Beluga open: type your app's code; this device's pairing goes to it.
+  'machines.invite.use': { args: z.tuple([z.string().trim().min(12).max(40)]) },
   // In the app: dial a computer's pairing link or code → { name, platform, version, fingerprint } once it answers.
   'machines.join.start': { args: z.tuple([z.string().trim().min(12).max(400)]) },
   // The pictures match: sign the computer in with your identity → the computer.

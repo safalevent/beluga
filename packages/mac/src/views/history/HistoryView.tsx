@@ -59,7 +59,7 @@ export function HistoryView({ projectId }: { projectId: string }) {
           ) : !log.commits.length ? (
             <div className={s.dimPad}>Reading the history…</div>
           ) : (
-            <HistoryList commits={log.commits} variant="full" selected={selected} onSelect={setSelected} refs={refs} {...(log.more ? { onEnd: log.loadMore } : {})} loading={log.loading} />
+            <HistoryList commits={log.commits} variant="full" selected={selected} onSelect={setSelected} refs={refs} {...(log.more ? { onEnd: log.loadMore } : {})} loading={log.loading} {...(log.upstream ? { upstream: log.upstream } : {})} />
           )}
         </section>
         {selected ? (

@@ -341,6 +341,11 @@ export interface Issue {
    * changes, stopped, or landed. Undefined: it never tried.
    */
   readonly land?: LandState;
+  /**
+   * Its worktree merged into main on this computer and main isn't pushed (BLG-1391): In Review, not
+   * Done, until `upstream` ("origin/main") has commit `tip`'s work (see BoardWork.checkOrigin).
+   */
+  readonly unpushed?: { readonly tip: string; readonly upstream: string };
   readonly proof: readonly Proof[];
   readonly activity: readonly Activity[];
   readonly createdAt: number;

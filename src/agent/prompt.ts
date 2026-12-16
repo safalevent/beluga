@@ -385,13 +385,24 @@ export function buildShippedAppend(shipped: { readonly number: number; readonly 
  * A worktree's run: the setup Beluga ran when it was made, and that Claude keeps it true (with
  * set_project_setup) when it finds something the setup should have installed and didn't.
  */
-export function buildSetupAppend(project: string, command: string | undefined, source: string | undefined): string {
+export function buildSetupAppend(project: string, command: string | undefined, source: string | undefined, trouble?: string): string {
   const from = source === 'detected' ? 'guessed from its files' : source === 'claude' ? 'worked out by an agent' : source === 'yours' ? 'set by the owner' : source ? `from its ${source}` : '';
+  // Setup failed on this computer and nothing that works here was found (BLG-1419): say so, so the agent sets it up itself.
+  const said = trouble
+    ? [
+        `Beluga couldn't set up ${project} on this computer, so this worktree has nothing installed: ${trouble}.`,
+        'If your task needs the dependencies or a build, install them yourself with what this computer has (it may',
+        'be another system than the project was set up on: check what is installed before you use it).',
+      ]
+    : [];
   return [
     '',
+    ...said,
     command
       ? `When a worktree of ${project} is made, Beluga runs its setup once: \`${command}\`${from ? ` (${from})` : ''}.`
-      : `${project} has no setup: new worktrees of it install nothing.`,
+      : trouble
+        ? `New worktrees of ${project} here skip setup until one that works is set.`
+        : `${project} has no setup: new worktrees of it install nothing.`,
     'If you find this worktree missing something that setup should have done (dependencies not installed in a',
     'sub-package, a step you had to run first), do it, then call mcp__beluga__set_project_setup with the whole',
     'command a fresh worktree needs (chained with &&) so the next one comes ready. Only for that; never for a one-off.',

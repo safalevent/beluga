@@ -27,6 +27,7 @@ const REASONS = {
     CONSENT: 'Usage statistics are the person\'s consent, given in Beluga itself: an answer no agent gives.',
     AFTER_DEPLOY: 'Archiving or deleting a worktree once its deploy passes is a person\'s pick, in its branch menu.',
     TAKE_OVER: 'Take Over Here is the person’s own pick on the computer that runs the work, in its conversation.',
+    RUN_NOW: 'Run now on a waiting test or build is the person’s pick, at the screen: it lets that run skip the queue.',
   },
   grant: {
     GRANTS: 'An agent never reads or changes a grant, its own or another agent\'s.',
@@ -78,7 +79,7 @@ const REASONS = {
 /** Each refusal's kind, by its words: tests/external-parity.test.ts holds every refused row to one. */
 export const REFUSAL_KIND: ReadonlyMap<string, RefusalKind> = new Map(Object.entries(REASONS).flatMap(([kind, reasons]) => Object.values(reasons).map((reason) => [reason, kind as RefusalKind] as const)));
 
-const { APPROVALS, AUTOPILOT, WEB_SESSION, CONSENT, AFTER_DEPLOY, TAKE_OVER } = REASONS.approval;
+const { APPROVALS, AUTOPILOT, WEB_SESSION, CONSENT, AFTER_DEPLOY, TAKE_OVER, RUN_NOW } = REASONS.approval;
 const { GRANTS, CHROME, LOCAL_FILES } = REASONS.grant;
 const { SECRET_VALUES, ENV_LIST, TEAM_ENV, FORK_SECRETS, TRACES, TURN, COMPUTER_SECRETS } = REASONS.secret;
 const { PAIRING, SIGN_IN, COMPUTER_PAIRING, COPIED_INSTALL } = REASONS.sign_in;
@@ -95,6 +96,7 @@ export const EXTERNAL_ACCESS: Record<Method, ExternalAccess> = {
   'session.setPrefs': 'gated',
   // What this computer's tests and builds get, for Settings' line: no meaning without a screen.
   'session.heavyWork': 'covered',
+  'session.heavyRunNow': { refused: RUN_NOW },
   'session.setPlanMode': 'covered',
   'session.setAutopilot': { refused: AUTOPILOT },
   'session.setBuildWith': 'covered',
@@ -322,6 +324,7 @@ export const EXTERNAL_ACCESS: Record<Method, ExternalAccess> = {
   'account.switch': { refused: ACCOUNT },
   'account.forget': { refused: ACCOUNT },
   'account.startNew': { refused: ACCOUNT },
+  'account.startToJoin': { refused: ACCOUNT },
   'network.friends.list': 'covered',
   'network.friends.invite': 'covered',
   'network.friends.accept': 'covered',
@@ -768,6 +771,14 @@ export const EXTERNAL_ACCESS: Record<Method, ExternalAccess> = {
   'machines.reach': { refused: OUTBOX },
   'machines.look': 'gated',
   'machines.pair.cancel': { refused: COMPUTER_PAIRING },
+  'machines.pair.allow': { refused: COMPUTER_PAIRING },
+  'machines.pair.decline': { refused: COMPUTER_PAIRING },
+  'machines.nearby.list': { refused: COMPUTER_PAIRING },
+  'machines.nearby.add': { refused: COMPUTER_PAIRING },
+  'machines.invite.start': { refused: COMPUTER_PAIRING },
+  'machines.invite.status': { refused: COMPUTER_PAIRING },
+  'machines.invite.cancel': { refused: COMPUTER_PAIRING },
+  'machines.invite.use': { refused: COMPUTER_PAIRING },
   'machines.pair.start': { refused: COMPUTER_PAIRING },
   'machines.pair.status': { refused: COMPUTER_PAIRING },
   'machines.placement': 'covered',

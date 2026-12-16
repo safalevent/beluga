@@ -1070,8 +1070,8 @@ export class Session {
   }
 
   /** What a project's setup should be after it failed in a worktree (undefined without an agent to ask). */
-  async fixSetup(dir: string, failed: string, output: string): Promise<SetupFix | undefined> {
-    return routeSideCall(this.sideRoute({ dir }), (on) => on.fixSetup?.(dir, failed, output), undefined);
+  async fixSetup(dir: string, failed: string, output: string, system?: string): Promise<SetupFix | undefined> {
+    return routeSideCall(this.sideRoute({ dir }), (on) => on.fixSetup?.(dir, failed, output, system), undefined);
   }
 
   /** What a project's run command should be after it failed in a worktree (undefined without an agent to ask). */

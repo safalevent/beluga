@@ -207,11 +207,22 @@ export const pendingBackWords = (back: PendingRewind): string =>
  */
 export type WorktreeEvent =
   | { readonly kind: 'created'; readonly ws: Workspace; readonly from?: string; readonly about?: string }
-  | { readonly kind: 'merged' | 'archived' | 'removed' | 'restored'; readonly id: string }
+  | { readonly kind: 'merged'; readonly id: string; readonly unpushed?: UnpushedMerge }
+  | { readonly kind: 'archived' | 'removed' | 'restored'; readonly id: string }
   /** Its work went to a Plastic code review: its tasks move to In Review. */
   | { readonly kind: 'in_review'; readonly id: string }
   /** How its own land (Straight to main) went: its task keeps it (B2-160). */
   | { readonly kind: 'land'; readonly id: string; readonly land: LandState };
+
+/**
+ * A merge kept on this computer (BLG-1391): main has the work, its remote doesn't yet. `tip`: the
+ * branch's commit that merged; `upstream`: where main goes ("origin/main"). Unset: on the remote too
+ * (pushed with it), or there is no remote to push to.
+ */
+export interface UnpushedMerge {
+  readonly tip: string;
+  readonly upstream: string;
+}
 
 /**
  * Connects projects and workspaces to the room: views, conversations (one Claude
@@ -445,7 +456,8 @@ export class WorkspaceController {
       ensureLoaded: (id) => this.ensureLoaded(id),
       landed: (id) => {
         void this.refresh();
-        this.emit({ kind: 'merged', id });
+        // Straight to main lands here only (Push main sends it): its task waits In Review for the remote (BLG-1391).
+        void this.unpushedMark(id).then((unpushed) => this.emit({ kind: 'merged', id, ...(unpushed ? { unpushed } : {}) }));
       },
       // Carried files set aside for a merge come back once it's checked in (B2-147).
       turnEnded: (id) => void Promise.resolve().then(() => this.deps.manager.layCarriedBack(id)).catch(() => false).then(() => this.mergeSolved(id)),
@@ -2233,6 +2245,15 @@ export class WorkspaceController {
     return committed;
   }
 
+  /** A worktree's work just merged into main here, not pushed: what its remote must get (undefined: no remote, or unreadable). */
+  private async unpushedMark(id: string): Promise<UnpushedMerge | undefined> {
+    const ws = this.deps.manager.find(id);
+    const upstream = ws && this.deps.manager.list.find((p) => p.id === ws.projectId)?.sync?.upstream;
+    // A Plastic task's work is checked in on the server: nothing waits for a push.
+    if (!ws || !upstream || ws.plasticTask) return undefined;
+    const tip = (await git(ws.path, ['rev-parse', 'HEAD']).catch(() => '')).trim();
+    return tip ? { tip, upstream } : undefined;
+  }
   /** Plastic tasks whose agent is solving a merge conflict: merged when that turn ends (mergeSolved). */
   private readonly mergeWhenSolved = new Set<string>();
 
@@ -2285,11 +2306,14 @@ export class WorkspaceController {
       const project = this.deps.manager.list.find((p) => p.id === ws.projectId);
       if (result.mainFolder && project) this.mainSync.settle(project, ws.name, result.mainFolder);
       this.deps.toast(ws.plasticTask ? `Merged ${ws.branch} into ${ws.base} on Plastic${stayed}` : `Merged ${ws.branch} into ${into} in the main folder.${remote}`, 'success');
-      this.emit({ kind: 'merged', id });
+      // What its remote must have for its task to be Done (BLG-1391).
+      const waiting = await this.unpushedMark(id);
       const pushed = push ? await this.mainSync.push(ws.projectId) : undefined;
       // A line across its chat: where what's above it is now. On the remote once the push went
       // (or had nothing left to send); otherwise only in the main folder, not pushed.
       const went = pushed?.kind === 'pushed' || pushed?.kind === 'nothing' ? pushed.upstream : undefined;
+      // Heard after the push, so Merge and Push makes its task Done at once, and a merge kept here holds it In Review.
+      this.emit({ kind: 'merged', id, ...(waiting && !went ? { unpushed: waiting } : {}) });
       this.ensureLoaded(id);
       // A Plastic task's merge is on the server, into its branch: the line names that branch.
       const mark = { into: ws.plasticTask ? into : (went ?? 'the main folder') };

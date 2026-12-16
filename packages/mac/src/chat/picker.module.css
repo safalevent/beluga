@@ -19,13 +19,11 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
-/* A narrow box (Ask Sentinel's panel): the effort alone; the model is in the tooltip and the popover. */
-@container composer (max-width: 440px) {
-  .chipModel {
-    display: none;
-  }
+/* How hard it thinks, as rising bars beside the model (its name is in the tooltip and the popover). */
+.effortBars {
+  fill: currentColor;
 }
-/* Narrower still (the chat beside a tab in a small window): its icon alone, never a word cut to a letter. */
+/* A narrow box (the chat beside a tab in a small window): its icon alone, never a word cut to a letter. */
 @container composer (max-width: 360px) {
   .chipText {
     display: none;

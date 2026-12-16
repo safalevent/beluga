@@ -42,7 +42,7 @@ export function HistoryTab({ target }: { target: string }) {
         ) : !log.commits.length ? (
           <div className={h.dimPad}>Reading the history…</div>
         ) : (
-          <HistoryList commits={log.commits} variant="compact" onSelect={setSelected} refs={refs} {...(log.more ? { onEnd: log.loadMore } : {})} loading={log.loading} />
+          <HistoryList commits={log.commits} variant="compact" onSelect={setSelected} refs={refs} {...(log.more ? { onEnd: log.loadMore } : {})} loading={log.loading} {...(log.upstream ? { upstream: log.upstream } : {})} />
         )}
       </div>
     </div>

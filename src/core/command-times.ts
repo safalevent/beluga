@@ -10,8 +10,12 @@ import type { CommandEstimate, StepRecord } from '../shared/steps.js';
  * kept the first time it takes a minute or more, and only its recent runs count. Commands are
  * compared by a normalized form (commandKey), so running it from another worktree, into another
  * temp file or through a different `| tail` is still the same command. A script given inline (a
- * heredoc, a long `-c "…"`) counts by a hash of its text, and a slow command chained after quick
- * steps (`<edit script>; git diff; verify.sh`) is also kept under its own key. Kept on this computer
+ * heredoc, a long `-c "…"`) counts by a hash of its code without comments, spacing or long strings,
+ * and a slow command chained after quick steps (`<edit script>; git diff; verify.sh`) is also kept
+ * under its own key. A command never seen gets the time of a very similar one (most words shared,
+ * same program), or the sum of its parts' times. A plain `sleep N` in a chain is a known wait: it is
+ * taken out of the time kept and added back exactly to the estimate. A wait loop (`until …; do sleep`)
+ * ends when something else is done, so it is neither kept nor estimated. Kept on this computer
  * only (`~/.beluga/command-times.json`); nothing here is sent anywhere.
  */
 
@@ -51,6 +55,8 @@ export interface Sample {
 
 interface Entry {
   readonly samples: readonly Sample[];
+  /** The command's words (with its scripts' words), for finding similar commands. */
+  readonly words?: readonly string[];
 }
 
 interface Project {
@@ -72,6 +78,25 @@ const QUICK = /^(?:cd|pushd|popd|export|unset|set|source|true|false|echo|printf|
 /** A quoted string longer than this (an inline `python -c "…"` script) is kept as a hash of its text. */
 const LONG_QUOTE = 120;
 
+/** A loop that waits for something else (`until …`, `while …; do sleep`): its time says nothing about the next run. */
+const WAIT_LOOP = /(?:^|[;&|\n(]\s*)until\s|(?:^|[;&|\n(]\s*)(?:while|for)\s[\s\S]*?\bdo\b[\s\S]*?\bsleep\b/;
+/** A step that only sleeps: `sleep 30`, `sleep 1.5m`. */
+const SLEEP = /^\s*sleep\s+(\d+(?:\.\d+)?)([smhd]?)\s*$/;
+const SLEEP_UNIT: Readonly<Record<string, number>> = { '': 1_000, s: 1_000, m: 60_000, h: 3_600_000, d: 86_400_000 };
+
+/** How long a step that only sleeps waits, else 0. */
+function sleepOf(part: string): number {
+  const m = SLEEP.exec(part);
+  return m ? Math.round(Number(m[1]) * SLEEP_UNIT[m[2] ?? '']!) : 0;
+}
+
+/** A string in a script longer than this is text (an edit's words), not an argument: it doesn't count. */
+const SCRIPT_TEXT = 40;
+/** Words kept per command for finding similar ones. */
+const MAX_WORDS = 60;
+/** How alike two commands' words must be (shared over all) to share an estimate. */
+const SIMILAR = 0.75;
+
 /** A short hash of a script's text, in letters only (numbers in keys are folded to `#`). */
 function textHash(text: string): string {
   return createHash('sha256')
@@ -81,12 +106,93 @@ function textHash(text: string): string {
     .replace(/[0-9]/g, (d) => String.fromCharCode(103 + Number(d)));
 }
 
+type ScriptLang = 'js' | 'hash';
+
+/** The language of a script from the program that runs it (`node -e`, `python3 - <<EOF`). */
+function langBefore(text: string): ScriptLang {
+  return /\b(?:node|deno|bun|tsx|ts-node)\b[^\n;|&]*$/.test(text.slice(-80)) ? 'js' : 'hash';
+}
+
 /**
- * Heredoc bodies (`python3 - <<'EOF' … EOF`) as a hash of their text: the same script run again
- * is the same command, and one-off scripts (an edit with its own words) don't fill the key.
+ * A script's code without what doesn't change how long it runs: comments, blank lines, spacing,
+ * numbers and long strings (an edit's words). Short strings (paths, arguments) stay.
  */
-function hashHeredocs(raw: string): string {
-  return raw.replace(/<<(-?)\s*(['"]?)([A-Za-z_][A-Za-z0-9_]*)\2([^\n]*)\n([\s\S]*?)(?:\n[ \t]*\3[ \t]*(?=\n|$)|$)/g, (_m, _dash: string, _q: string, _tag: string, rest: string, body: string) => `<<script:${textHash(body)}${rest}`);
+export function scriptCore(code: string, lang: ScriptLang): string {
+  let out = '';
+  let i = 0;
+  while (i < code.length) {
+    const c = code[i]!;
+    const lineComment = lang === 'js' ? c === '/' && code[i + 1] === '/' : c === '#' && (i === 0 || /\s/.test(code[i - 1]!));
+    if (lineComment) {
+      while (i < code.length && code[i] !== '\n') i++;
+      continue;
+    }
+    if (lang === 'js' && c === '/' && code[i + 1] === '*') {
+      const end = code.indexOf('*/', i + 2);
+      i = end < 0 ? code.length : end + 2;
+      continue;
+    }
+    if (c === '"' || c === "'" || (lang === 'js' && c === '`')) {
+      const fence = lang === 'hash' && code.startsWith(c.repeat(3), i) ? c.repeat(3) : c;
+      let j = i + fence.length;
+      while (j < code.length && !code.startsWith(fence, j)) j += code[j] === '\\' ? 2 : 1;
+      const inner = code.slice(i + fence.length, j);
+      out += inner.length > SCRIPT_TEXT ? `${fence}${fence}` : `${fence}${inner}${fence}`;
+      i = j + fence.length;
+      continue;
+    }
+    out += c;
+    i++;
+  }
+  return out
+    .replace(/\d+(?:\.\d+)?/g, '#')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+/** Scripts seen while shaping a command: hash → the words of its code (for finding similar ones). */
+type ScriptWords = Map<string, readonly string[]>;
+
+/** A script as `script:<hash>` of its code, its words noted for similarity. */
+function scriptToken(code: string, lang: ScriptLang, words: ScriptWords): string {
+  const core = scriptCore(code, lang);
+  const hash = textHash(core);
+  words.set(hash, [...new Set(core.replace(/(['"`])\1/g, ' ').match(/[A-Za-z_][A-Za-z0-9_]{2,}/g) ?? [])]);
+  return `script:${hash}`;
+}
+
+/**
+ * Heredoc bodies (`python3 - <<'EOF' … EOF`) as a hash of their code: the same script run again,
+ * even with other comments or words in it, is the same command.
+ */
+function hashHeredocs(raw: string, words: ScriptWords): string {
+  return raw.replace(/<<(-?)\s*(['"]?)([A-Za-z_][A-Za-z0-9_]*)\2([^\n]*)\n([\s\S]*?)(?:\n[ \t]*\3[ \t]*(?=\n|$)|$)/g, (_m, _dash: string, _q: string, _tag: string, rest: string, body: string, at: number) => `<<${scriptToken(body, langBefore(raw.slice(0, at)), words)}${rest}`);
+}
+
+/** The words of a command's key (and of the scripts in it), for comparing it with others. */
+function keyWords(key: string, scripts?: ScriptWords): readonly string[] {
+  const words = new Set<string>();
+  const plain = key.replace(/script:([a-z]{12})/g, (_m, hash: string) => {
+    // Without the script's words (a key read back from disk), its hash stands for it.
+    const known = scripts?.get(hash);
+    for (const w of known ?? [`script:${hash}`]) words.add(w);
+    return ' ';
+  });
+  for (const w of plain.split(/[\s/=:,.'"()[\]{}<>|&;$@-]+/)) if (w && w !== '#') words.add(w);
+  return [...words].slice(0, MAX_WORDS);
+}
+
+/** Shared words over all words. */
+function likeness(a: readonly string[], b: ReadonlySet<string>): number {
+  if (!a.length || !b.size) return 0;
+  let shared = 0;
+  for (const w of new Set(a)) if (b.has(w)) shared++;
+  return shared / (new Set(a).size + b.size - shared);
+}
+
+/** The program a key runs (`pnpm`, `python#`, `./verify.sh`). */
+function programOf(key: string): string {
+  return key.split(' ')[0] ?? '';
 }
 
 /** The shape of a command: its key, and the key of its one slow part when it chains quick steps around it. */
@@ -95,6 +201,12 @@ export interface CommandShape {
   readonly slowPart?: string;
   /** The keys of its parts that aren't quick steps (for an estimate when the whole was never seen). */
   readonly parts: readonly string[];
+  /** The words of the key and of each part, for finding similar commands. */
+  readonly words: Readonly<Record<string, readonly string[]>>;
+  /** A loop that waits for something else: not timed. */
+  readonly waits: boolean;
+  /** What its plain `sleep N` steps wait in all (0: none). */
+  readonly sleepMs: number;
 }
 
 /**
@@ -112,9 +224,10 @@ export function commandShape(command: unknown, cwd?: string): CommandShape | und
   if (!raw.trim()) return undefined;
   // Quoted strings are set aside first: their `|`, `;` and `>` aren't the shell's.
   const quoted: string[] = [];
-  let text = hashHeredocs(raw)
+  const scripts: ScriptWords = new Map();
+  let text = hashHeredocs(raw, scripts)
     .replace(/\\\r?\n/g, ' ')
-    .replace(/"(?:[^"\\]|\\.)*"|'[^']*'/g, (q) => `\u0000${quoted.push(q.length > LONG_QUOTE ? `'script:${textHash(q)}'` : q) - 1}\u0000`);
+    .replace(/"(?:[^"\\]|\\.)*"|'[^']*'/g, (q, at: number, all: string) => `\u0000${quoted.push(q.length > LONG_QUOTE ? `'${scriptToken(q.slice(1, -1), langBefore(all.slice(0, at)), scripts)}'` : q) - 1}\u0000`);
   if (cwd) text = text.split(cwd).join('.');
   text = text
     .replace(/(^|[;&|\n]\s*)cd\s+\S+\s*(&&|;)\s*/g, '$1')
@@ -156,8 +269,12 @@ export function commandShape(command: unknown, cwd?: string): CommandShape | und
         .filter((p) => p && !QUICK.test(p) && !/<<script:|'script:/.test(p) && !/^(?:do|done|then|fi|else|esac)\b/.test(p)),
     ),
   ];
+  const steps = split.filter((p) => !/^(;|&&|\|\||\n)$/.test(p));
+  const waits = WAIT_LOOP.test(split.join(''));
+  const sleepMs = waits ? 0 : steps.reduce((sum, p) => sum + sleepOf(p), 0);
   const slowPart = parts.length === 1 && parts[0] !== key ? parts[0] : undefined;
-  return { key, parts: parts.filter((p) => p !== key), ...(slowPart ? { slowPart } : {}) };
+  const words = Object.fromEntries([key, ...parts].map((k) => [k, keyWords(k, scripts)]));
+  return { key, parts: parts.filter((p) => p !== key), words, waits, sleepMs, ...(slowPart ? { slowPart } : {}) };
 }
 
 /** The project a folder belongs to: a worktree's main checkout, else the git root, else the folder. */
@@ -240,8 +357,8 @@ export class CommandTimes {
   private timer?: NodeJS.Timeout;
   /** Folder → project, worked out once. */
   private readonly projects = new Map<string, string>();
-  /** Running steps that were given an estimate (by step id), so the estimate stays on every update. */
-  private readonly given = new Map<string, CommandEstimate>();
+  /** Running steps looked up (by step id): the estimate they got, or null for none, so each is looked up once. */
+  private readonly given = new Map<string, CommandEstimate | null>();
 
   constructor(private readonly opts: CommandTimesOptions = {}) {
     this.now = opts.now ?? Date.now;
@@ -255,13 +372,13 @@ export class CommandTimes {
   observe(record: StepRecord, cwd: string | undefined): StepRecord {
     if (record.tool !== 'Bash' || !cwd || record.input?.run_in_background === true) return record;
     if (record.status === 'running') {
-      const known = this.given.get(record.id);
-      if (known) return { ...record, estimate: known };
-      const estimate = this.estimate(cwd, record.input?.command);
-      if (!estimate) return record;
-      this.given.set(record.id, estimate);
-      if (this.given.size > 200) this.given.delete(this.given.keys().next().value!);
-      return { ...record, estimate };
+      let estimate = this.given.get(record.id);
+      if (estimate === undefined) {
+        estimate = this.estimate(cwd, record.input?.command) ?? null;
+        this.given.set(record.id, estimate);
+        if (this.given.size > 200) this.given.delete(this.given.keys().next().value!);
+      }
+      return estimate ? { ...record, estimate } : record;
     }
     const estimate = this.given.get(record.id);
     this.given.delete(record.id);
@@ -270,38 +387,41 @@ export class CommandTimes {
   }
 
   /**
-   * The usual time of this command; when it was never seen whole, the longest usual time among
-   * its parts (`<edit script>; verify.sh` takes at least what `verify.sh` takes).
+   * The usual time of this command, or of a very similar one. When it was never seen whole, the
+   * sum of its parts' usual times (`<edit script>; build; verify.sh` takes what build and verify take).
    */
   estimate(cwd: string, command: unknown): CommandEstimate | undefined {
     const shape = commandShape(command, cwd);
-    if (!shape) return undefined;
-    const commands = this.book[this.projectFor(cwd)]?.commands;
-    if (!commands) return undefined;
+    if (!shape || shape.waits) return undefined;
+    const commands = this.book[this.projectFor(cwd)]?.commands ?? {};
     const now = this.now();
-    const of = (key: string): CommandEstimate | undefined => {
-      const entry = commands[key];
-      return entry ? estimateOf(entry.samples, now) : undefined;
-    };
-    const whole = of(shape.key);
-    if (whole) return whole;
-    return shape.parts
-      .map(of)
-      .filter((e): e is CommandEstimate => !!e)
-      .reduce<CommandEstimate | undefined>((best, e) => (!best || e.ms > best.ms ? e : best), undefined);
+    const of = (key: string): CommandEstimate | undefined => exactOrSimilar(commands, key, shape.words[key] ?? [], now);
+    return withSleep(of(shape.key) ?? sumOf(shape.parts.map(of).filter((e): e is CommandEstimate => !!e)), shape.sleepMs);
   }
 
-  /** One run: kept under the command, and under its one slow part when quick steps were around it. */
-  record(cwd: string, command: unknown, ms: number): void {
+  /**
+   * One run: kept under the command, and under its one slow part when quick steps were around it.
+   * In a chain where every part but one has a usual time, what's left is that part's time.
+   */
+  record(cwd: string, command: unknown, totalMs: number): void {
     const shape = commandShape(command, cwd);
-    if (!shape) return;
+    if (!shape || shape.waits) return;
+    // What the command did besides sleeping: the sleep is added back, exactly, to the next estimate.
+    const ms = Math.max(0, totalMs - shape.sleepMs);
     const project = this.projectFor(cwd);
     const now = this.now();
     const old = this.book[project];
+    const runs: Array<readonly [string, number]> = [[shape.key, ms]];
+    if (shape.slowPart) runs.push([shape.slowPart, ms]);
+    else if (old && shape.parts.length > 1) {
+      const known = shape.parts.map((p) => old.commands[p] && estimateOf(old.commands[p]!.samples, now));
+      const unknown = shape.parts.filter((_, i) => !known[i]);
+      if (unknown.length === 1) runs.push([unknown[0]!, ms - known.reduce((sum, e) => sum + (e?.ms ?? 0), 0)]);
+    }
     const updates: Record<string, Entry> = {};
-    for (const key of shape.slowPart ? [shape.key, shape.slowPart] : [shape.key]) {
-      const samples = withRun(old?.commands[key]?.samples ?? [], ms, now);
-      if (samples) updates[key] = { samples };
+    for (const [key, time] of runs) {
+      const samples = withRun(old?.commands[key]?.samples ?? [], time, now);
+      if (samples) updates[key] = { samples, words: shape.words[key] ?? keyWords(key) };
     }
     if (!Object.keys(updates).length) return;
     const live = Object.fromEntries(Object.entries({ ...old?.commands, ...updates }).filter(([, e]) => now - (e.samples.at(-1)?.at ?? 0) <= FORGET_AFTER_MS));
@@ -360,6 +480,42 @@ export class CommandTimes {
   }
 }
 
+/**
+ * The usual time of this command; else of the most alike command that runs the same program,
+ * when they share most of their words (`vitest run a.test.ts` and `b.test.ts` don't: too few words).
+ */
+function exactOrSimilar(commands: Readonly<Record<string, Entry>>, key: string, words: readonly string[], now: number): CommandEstimate | undefined {
+  const exact = commands[key];
+  if (exact) return estimateOf(exact.samples, now);
+  const mine = new Set(words);
+  const program = programOf(key);
+  let best: { readonly score: number; readonly at: number; readonly estimate: CommandEstimate } | undefined;
+  for (const [other, entry] of Object.entries(commands)) {
+    if (programOf(other) !== program) continue;
+    const score = likeness(entry.words ?? keyWords(other), mine);
+    if (score < SIMILAR || (best && score < best.score)) continue;
+    const at = entry.samples.at(-1)?.at ?? 0;
+    if (best && score === best.score && at <= best.at) continue;
+    const estimate = estimateOf(entry.samples, now);
+    if (estimate) best = { score, at, estimate };
+  }
+  return best?.estimate;
+}
+
+/** An estimate with a known sleep added; a sleep alone is an estimate once it is long enough to show. */
+function withSleep(rest: CommandEstimate | undefined, sleepMs: number): CommandEstimate | undefined {
+  if (!sleepMs) return rest;
+  if (rest) return { ms: rest.ms + sleepMs, runs: rest.runs, lowMs: rest.lowMs + sleepMs, highMs: rest.highMs + sleepMs, sleepMs };
+  return sleepMs >= SHOW_MIN_MS ? { ms: sleepMs, runs: 0, lowMs: sleepMs, highMs: sleepMs, sleepMs } : undefined;
+}
+
+/** Parts run one after another: their times add up. */
+function sumOf(parts: readonly CommandEstimate[]): CommandEstimate | undefined {
+  if (!parts.length) return undefined;
+  if (parts.length === 1) return parts[0];
+  return parts.reduce((a, b) => ({ ms: a.ms + b.ms, runs: Math.min(a.runs, b.runs), lowMs: a.lowMs + b.lowMs, highMs: a.highMs + b.highMs }));
+}
+
 /** The `n` entries with the highest `rank`. */
 function lastN<T>(all: Readonly<Record<string, T>>, n: number, rank: (v: T) => number): Readonly<Record<string, T>> {
   const keys = Object.keys(all);
@@ -379,10 +535,14 @@ function cleanBook(raw: Readonly<Record<string, unknown>>): Book {
     if (!v || typeof v.usedAt !== 'number' || !v.commands || typeof v.commands !== 'object') continue;
     const commands: Record<string, Entry> = {};
     for (const [key, e] of Object.entries(v.commands as Record<string, unknown>)) {
+      // Kept before sleeps were taken out (and wait loops left out): their times include the waits.
+      if (/\bsleep\b|(?:^|[;&|(]\s*)until\s/.test(key)) continue;
       const samples = (e as { samples?: unknown })?.samples;
       if (!Array.isArray(samples)) continue;
       const ok = samples.filter((x): x is Sample => typeof x?.at === 'number' && typeof x?.ms === 'number' && x.ms >= 0).slice(-MAX_SAMPLES);
-      if (ok.length) commands[key] = { samples: ok };
+      const words = (e as { words?: unknown })?.words;
+      const okWords = Array.isArray(words) ? words.filter((w): w is string => typeof w === 'string').slice(0, MAX_WORDS) : undefined;
+      if (ok.length) commands[key] = okWords?.length ? { samples: ok, words: okWords } : { samples: ok };
     }
     out[project] = { usedAt: v.usedAt, commands };
   }

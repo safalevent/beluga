@@ -5,6 +5,8 @@ import type { EnvChange } from '@beluga/workspaces/env.js';
 import type { DeletePlan } from '@beluga/workspaces/types.js';
 import { archiveOptionId } from '@beluga/ui/menus.js';
 import { findWorkspace } from '@beluga/ui/workspace-models.js';
+import { branchState } from '@beluga/core/branch-state.js';
+import { COMPUTER_WORD } from '@beluga/shared/assistant.js';
 import { Alert, Checkbox } from '../../components/Alert.js';
 import { useApi, useApp } from '../../lib/beluga.js';
 import type { NativeMenuProps } from './index.js';
@@ -104,6 +106,11 @@ export function ConfirmAlert({ menu, close }: NativeMenuProps<'confirm'>) {
   const [carry, setCarry] = useState(true);
   const [removeToo, setRemoveToo] = useState(false);
   const plan = useArchivePlan(menu.id, menu.action !== 'delete' && ws?.kind === 'worktree' && !ws.archived);
+  // Merged into main here and not pushed (BLG-1390): deleting is fine, but the confirm says it isn't shipped.
+  const notOnRemote = useApp((st) => {
+    const w = menu.action === 'delete' ? findWorkspace(st.projects, menu.id) : undefined;
+    return w ? branchState(st, w)?.notOnRemote : undefined;
+  });
   const lose = useDeletePlan(menu.id, menu.action === 'delete' && ws?.kind === 'worktree' && !ws.external);
   // What it has running (servers, Docker containers, processes, terminals): all of it stops (BLG-1173).
   const open = useLeavePreview(menu.id, ws?.kind === 'worktree');
@@ -238,6 +245,11 @@ export function ConfirmAlert({ menu, close }: NativeMenuProps<'confirm'>) {
               </p>
             ) : null}
             <p>You can’t undo this.</p>
+            {notOnRemote ? (
+              <p>
+                Its work is only in the main folder on this {COMPUTER_WORD}: <code>{notOnRemote}</code> doesn’t have it yet. Push first to ship it.
+              </p>
+            ) : null}
             {waiting ? <p className={s.muted}>Checking for work that would be lost, then deleting…</p> : null}
             {late ? <p className={s.muted}>Beluga couldn’t finish checking for commits that were never pushed. {ws.archived ? 'Keep it archived if you’re not sure.' : 'If you’re not sure, Archive keeps the branch and the conversation.'}</p> : null}
           </>

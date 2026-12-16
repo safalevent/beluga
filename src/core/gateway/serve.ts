@@ -163,6 +163,12 @@ const toolNeeds = (tool: string, input: Record<string, unknown>): Need[] => {
 };
 
 const errorText = (err: unknown): string => (err instanceof Error ? err.message : String(err));
+/** Command output as a Markdown code block, so its lines and its `---` show as they are. */
+const codeBlock = (text: string): string => {
+  const longest = Math.max(2, ...[...text.matchAll(/`+/g)].map((m) => m[0].length));
+  const fence = '`'.repeat(longest + 1);
+  return `${fence}\n${text.replace(/\n+$/, '')}\n${fence}`;
+};
 
 /**
  * The agent a friend's ask runs on here (BLG-503): the one they asked for when your card lists it
@@ -810,7 +816,7 @@ export class TaskServer {
       if (this.isOver(task.id)) return;
       if (!reply.ok) return this.finish(this.current(task), /declin|blocked/i.test(reply.error ?? '') ? 'declined' : 'failed', reply.error ?? 'It did not run');
       const head = reply.timedOut ? 'Stopped: it ran out of time' : `Exit code ${reply.exitCode ?? '?'}`;
-      this.finish(this.current(task), 'done', `${head} on ${ctx.selfName()}'s computer, in ${reply.cwd ?? 'their folder'}.${reply.truncated ? ' The output was long; this is its end.' : ''}\n\n${reply.output || '(no output)'}`, {
+      this.finish(this.current(task), 'done', `${head} on ${ctx.selfName()}'s computer, in ${reply.cwd ?? 'their folder'}.${reply.truncated ? ' The output was long; this is its end.' : ''}\n\n${reply.output ? codeBlock(reply.output) : '(no output)'}`, {
         data: { exitCode: reply.exitCode ?? null, output: reply.output ?? '', cwd: reply.cwd ?? null, timedOut: Boolean(reply.timedOut), truncated: Boolean(reply.truncated), ms: reply.ms ?? null },
       });
     } catch (err) {

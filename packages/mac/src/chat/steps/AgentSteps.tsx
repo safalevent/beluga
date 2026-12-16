@@ -25,6 +25,7 @@ import { keepSameById, sameDeep, sameItems } from '../../lib/stable.js';
 import { agentOfToolUse, allSubAgents } from '../../claude-code/subagents-model.js';
 import { openSubAgent } from '../../layout/SubAgents.js';
 import { waitState, waitTone, waitedLabel, waitingFor } from './waiting.js';
+import { HeavyWait } from '../HeavyWait.js';
 import c from '../chat.module.css';
 import s from './steps.module.css';
 
@@ -233,6 +234,8 @@ export const AgentSteps = memo(function AgentSteps({ item, running, part, subs: 
             </Slot>
           ) : null}
         </AnimatePresence>
+        {/* A test or build of yours that waits for a turn on this computer: why, and Run now (BLG-1427). */}
+        {mine && current?.tool === 'Bash' ? <HeavyWait toolUseId={current.id} /> : null}
         {detail === 'hidden' && item.subagents.length && part?.side !== 'head' ? (
           <div className={c.step}>
             <Icon name="claude" size={11} />

@@ -170,7 +170,7 @@ export function ChatView() {
       <ChatLog key={channel} channel={channel === 'draft' ? '__draft__' : channel} empty={empty} />
       {ws?.turn && !ws.archived ? <TurnBanner wsId={ws.id} /> : ws?.askOnly && !ws.archived && !planHome ? <AskBanner wsId={ws.id} /> : null}
       {view.kind === 'workspace' ? <ThreadAsks wsId={view.id} /> : null}
-      {view.kind === 'workspace' ? <ThreadWait wsId={view.id} /> : null}
+      {channel === 'draft' ? null : <ThreadWait channel={channel} />}
       <Attention planInChat />
       {channel === 'draft' ? null : <WaitingToSend channel={channel} />}
       {channel === 'draft' ? null : <TriageLine channel={channel} />}

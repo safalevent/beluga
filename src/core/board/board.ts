@@ -449,6 +449,7 @@ export class Board {
       // It moved on (a person's choice, or every criterion settled): no longer held for its checks.
       if (issue.needsChecks) next.needsChecks = undefined;
       if (issue.mergedHeld) next.mergedHeld = undefined;
+      if (issue.unpushed) next.unpushed = undefined;
       // Moved back out of the work: the worktree that carried it no longer ships it (nor does its branch).
       if (issue.carriedBy && (patch.status === 'backlog' || patch.status === 'todo' || patch.status === 'canceled')) {
         next.carriedBy = undefined;
@@ -932,7 +933,8 @@ export class Board {
         continue;
       }
       // Merged into Plan: its work is in the plan's branch, so its worktree going away is expected.
-      const ask = gone && isOpen(issue.status) && issue.status !== 'in_plan';
+      // Merged here and waiting for the push (BLG-1391): nothing to ask, it goes Done once main is pushed.
+      const ask = gone && isOpen(issue.status) && issue.status !== 'in_plan' && !issue.unpushed;
       this.change(issue, { worktreeGone: ask || undefined, worktrees }, [note]);
     }
   }
@@ -1029,13 +1031,41 @@ export class Board {
     }
   }
 
-  /** The worktree was merged into the project's main folder here. */
-  worktreeMerged(workspaceId: string): void {
+  /**
+   * The worktree was merged into the project's main folder here. `unpushed`: main isn't on its remote
+   * yet (BLG-1391), so the task waits In Review, with a line saying so, until it is (see reachedOrigin).
+   */
+  worktreeMerged(workspaceId: string, unpushed?: Issue['unpushed']): void {
+    const beluga: Actor = { kind: 'beluga' };
     for (const issue of this.issues) {
       if (!shipsWith(issue, workspaceId) || !isOpen(issue.status) || issue.mergedHeld) continue;
+      if (unpushed) {
+        const move = issue.status !== 'in_review';
+        const why = `merged into main on this Mac, not pushed: it goes Done once ${unpushed.upstream} has it`;
+        const notes = [
+          ...(issue.unpushed ? [] : [this.entry(beluga, 'worktree', 'its worktree was merged into main')]),
+          this.entry(beluga, 'status', move ? `${why}: ${statusText(STATUS_INFO[issue.status].label, STATUS_INFO.in_review.label)}` : why),
+        ];
+        this.change(issue, { unpushed, ...(move ? { status: 'in_review' as const, rank: this.lastRank('in_review') } : {}) }, notes);
+        continue;
+      }
       const landed = this.landed(issue);
-      this.shipping(() => this.change(issue, landed.patch, [this.entry({ kind: 'beluga' }, 'worktree', 'its worktree was merged into main'), ...landed.notes]));
+      this.shipping(() => this.change(issue, landed.patch, [this.entry(beluga, 'worktree', 'its worktree was merged into main'), ...landed.notes]));
     }
+  }
+
+  /**
+   * Its merge kept on this computer is on the remote now (main pushed, by Beluga or by hand): Done, as
+   * a merge is (see landed). `gone`: its worktree is gone, so open criteria don't hold it (BLG-1022).
+   */
+  reachedOrigin(ref: string, gone = false): Issue {
+    const issue = this.need(ref);
+    if (!issue.unpushed) return issue;
+    // Closed or archived meanwhile: nothing moves, only the wait is let go.
+    if (!isOpen(issue.status) || isArchived(issue)) return this.change(issue, { unpushed: undefined }, [], false);
+    const why = `its merge is on ${issue.unpushed.upstream} now`;
+    const done = gone ? this.mergedAndGone(issue, `${why} and its worktree is gone`) : this.landed(issue);
+    return this.shipping(() => this.change(issue, { ...done.patch, unpushed: undefined }, [this.entry({ kind: 'beluga' }, 'worktree', why), ...done.notes]));
   }
 
   /**
@@ -1048,12 +1078,12 @@ export class Board {
     const from = STATUS_INFO[issue.status].label;
     const open = unexplained(issue.brief.acceptance);
     if (!open.length) {
-      return { patch: { status: 'done', rank: this.lastRank('done'), needsChecks: undefined, mergedHeld: undefined }, notes: [this.entry(beluga, 'status', statusText(from, STATUS_INFO.done.label))] };
+      return { patch: { status: 'done', rank: this.lastRank('done'), needsChecks: undefined, mergedHeld: undefined, unpushed: undefined }, notes: [this.entry(beluga, 'status', statusText(from, STATUS_INFO.done.label))] };
     }
     const move = issue.status !== 'in_review';
     const why = `kept this out of Done: ${openWords(open)}`;
     return {
-      patch: { needsChecks: true, mergedHeld: true, ...(move ? { status: 'in_review' as const, rank: this.lastRank('in_review') } : {}) },
+      patch: { needsChecks: true, mergedHeld: true, unpushed: undefined, ...(move ? { status: 'in_review' as const, rank: this.lastRank('in_review') } : {}) },
       notes: [this.entry(beluga, 'status', move ? `${why}: ${statusText(from, STATUS_INFO.in_review.label)}` : why)],
     };
   }
@@ -1066,7 +1096,7 @@ export class Board {
     const open = unexplained(issue.brief.acceptance);
     const move = statusText(STATUS_INFO[issue.status].label, STATUS_INFO.done.label);
     return {
-      patch: { status: 'done', rank: this.lastRank('done'), needsChecks: undefined, mergedHeld: undefined, worktreeGone: undefined },
+      patch: { status: 'done', rank: this.lastRank('done'), needsChecks: undefined, mergedHeld: undefined, unpushed: undefined, worktreeGone: undefined },
       notes: [this.entry({ kind: 'beluga' }, 'status', open.length ? `${why}; ${openWords(open)}: ${move}` : move)],
     };
   }
@@ -1527,7 +1557,7 @@ export class Board {
     if (!step) return;
     // Its own work shipped (a merge made it Done): sub-tasks still open are later work, they don't reopen it.
     if (parent.status === 'done' && step.to !== 'done' && (this.merging || parent.pr?.state === 'MERGED')) return;
-    const patch = { status: step.to, rank: this.lastRank(step.to), needsChecks: undefined, mergedHeld: undefined, ...(step.to === 'done' ? { worktreeGone: undefined } : {}) };
+    const patch = { status: step.to, rank: this.lastRank(step.to), needsChecks: undefined, mergedHeld: undefined, unpushed: undefined, ...(step.to === 'done' ? { worktreeGone: undefined } : {}) };
     const now = STATUS_INFO[step.to].label;
     // Following its sub-tasks back and forth (In Progress, In Review, In Progress…) is one line, not
     // one per move (BLG-1306: an epic had 137): a move soon after the last one replaces it, and one
@@ -1559,7 +1589,7 @@ export class Board {
         // Shipped by its parent's merge with a criterion open: held In Review like its own merge (see landed).
         const held = this.merging > 0 && unexplained(kid.brief.acceptance).length > 0 ? this.landed(kid) : undefined;
         if (held) this.change(kid, { ...held.patch, worktreeGone: undefined }, held.notes);
-        else this.change(kid, { status: 'done', rank: this.lastRank('done'), needsChecks: undefined, mergedHeld: undefined, worktreeGone: undefined }, [this.entry(beluga, 'status', `done with its parent ${parent.key}: ${statusText(STATUS_INFO[kid.status].label, STATUS_INFO.done.label)}`)]);
+        else this.change(kid, { status: 'done', rank: this.lastRank('done'), needsChecks: undefined, mergedHeld: undefined, unpushed: undefined, worktreeGone: undefined }, [this.entry(beluga, 'status', `done with its parent ${parent.key}: ${statusText(STATUS_INFO[kid.status].label, STATUS_INFO.done.label)}`)]);
       }
     } finally {
       this.cascading--;

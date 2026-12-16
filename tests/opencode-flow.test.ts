@@ -15,7 +15,7 @@ import { createOpenCodeBackend } from '../src/agent/runtime/opencode/runner.js';
 import { ScriptedOpenCode } from '../src/agent/runtime/opencode/scripted.js';
 import { mapOpenCodeSlash } from '../src/agent/runtime/opencode/skills.js';
 import { openCodeStatus } from '../src/agent/runtime/opencode/status.js';
-import { belugaCalls, belugaTool, patchFiles } from '../src/agent/runtime/opencode/tools.js';
+import { belugaCalls, belugaTool, openCodeTool, patchFiles } from '../src/agent/runtime/opencode/tools.js';
 import type { AgentPlace, AgentRunInput } from '../src/agent/types.js';
 import { agentForFriend } from '../src/core/gateway/serve.js';
 import { fallbackFor } from '../src/shared/runtime-fallbacks.js';
@@ -113,6 +113,15 @@ describe('OpenCode’s tools as Beluga’s', () => {
     expect(belugaCalls('grep', { pattern: 'TODO', include: '*.ts' }, '/w')[0]).toEqual({ name: 'Grep', input: { pattern: 'TODO', path: '/w', glob: '*.ts' } });
     expect(belugaCalls('list', {}, '/w')[0]).toEqual({ name: 'LS', input: { path: '/w' } });
     expect(belugaCalls('webfetch', { url: 'https://x.dev' }, '/w')[0]!.name).toBe('WebFetch');
+  });
+
+  it('reads OpenCode 2’s calls (tool in `name`, the command as the title) as OpenCode 1’s', () => {
+    expect(openCodeTool({ name: 'shell', title: 'npm test', kind: 'execute' })).toBe('bash');
+    expect(openCodeTool({ title: 'npm test', kind: 'execute' })).toBe('bash');
+    expect(openCodeTool({ name: 'subagent', title: 'Explore' })).toBe('task');
+    expect(openCodeTool({ title: 'read', kind: 'read' })).toBe('read');
+    expect(belugaCalls('bash', { command: 'npm run build', cwd: '/w', background: true }, '/w')).toEqual([{ name: 'Bash', input: { command: 'npm run build', run_in_background: true } }]);
+    expect(belugaCalls('task', { agent: 'explore', description: 'look', prompt: 'p' }, '/w')[0]!.input.subagent_type).toBe('explore');
   });
 
   it('judges a patch on each file it touches', () => {

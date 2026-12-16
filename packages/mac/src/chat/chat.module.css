@@ -312,6 +312,10 @@
   border-radius: 6px;
   background: var(--bg-hover);
 }
+/* Finished: it reads like the steps around it, only running work stands out. */
+.sub:not([data-running]) {
+  background: transparent;
+}
 .subHead {
   display: flex;
   align-items: center;

@@ -345,3 +345,14 @@ button.label:focus-visible {
   color: var(--text-3);
   font-size: 0.8rem;
 }
+
+/* A worktree chat's line: merged into main on this Mac only, not pushed. Soft amber, like History's. */
+.unpushed .label {
+  gap: 5px;
+  background: color-mix(in srgb, var(--warn) 10%, transparent);
+  color: color-mix(in srgb, var(--warn) 75%, var(--text));
+}
+.unpushed .rule::before,
+.unpushed .rule::after {
+  background: color-mix(in srgb, var(--warn) 30%, var(--hairline));
+}

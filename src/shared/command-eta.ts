@@ -32,6 +32,9 @@ export function commandEta(estimate: CommandEstimate, elapsedMs: number): Comman
   const left = estimate.ms - elapsedMs;
   const words = over ? `${roughly(-left)} over usual` : fraction >= 0.92 ? 'almost done' : `about ${roughly(left)} left`;
   const range = estimate.runs > 1 && estimate.highMs - estimate.lowMs >= 5_000 ? ` (${roughly(estimate.lowMs)} to ${roughly(estimate.highMs)})` : '';
-  const why = `Usually takes about ${roughly(estimate.ms)} here: from ${runsWords(estimate.runs)}${range}.`;
+  const sleep = estimate.sleepMs ? `a ${roughly(estimate.sleepMs)} sleep` : '';
+  const why = !estimate.runs
+    ? `Waits about ${roughly(estimate.ms)}: ${sleep || 'its sleep'}.`
+    : `Usually takes about ${roughly(estimate.ms)} here: ${sleep ? `${sleep}, plus the rest from ` : 'from '}${runsWords(estimate.runs)}${range}.`;
   return { fraction: Math.min(1, fraction), over, words, why };
 }

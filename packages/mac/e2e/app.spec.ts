@@ -133,7 +133,7 @@ test('picks a model and how hard Claude thinks', async ({ page }) => {
   await page.getByRole('button', { name: 'Agent, model and effort' }).click();
   await page.getByRole('radio', { name: /Opus/ }).click();
   await page.getByRole('radio', { name: 'High', exact: true }).click();
-  await expect(page.getByRole('button', { name: 'Agent, model and effort' })).toHaveText(/Opus · High/);
+  await expect(page.getByRole('button', { name: 'Agent, model and effort' })).toHaveAttribute('title', /Opus · High/);
   await page.getByRole('radio', { name: 'Auto' }).click();
 });
 
@@ -582,26 +582,26 @@ test('clicking a notification goes where it happened', async ({ page }) => {
 test('each chat keeps its own effort: Max in one leaves another as it was', async ({ page }) => {
   const chip = page.getByRole('button', { name: 'Agent, model and effort' });
   await openWorkspace(page, 'webhook-retries');
-  await expect(chip).not.toHaveText(/Max/);
+  await expect(chip).not.toHaveAttribute('title', /· Max/);
   await openWorkspace(page);
   await chip.click();
   await page.getByRole('radio', { name: 'Max', exact: true }).click();
-  await expect(chip).toHaveText(/Max/);
+  await expect(chip).toHaveAttribute('title', /· Max/);
   await page.keyboard.press('Escape');
   await openWorkspace(page, 'webhook-retries');
-  await expect(chip).not.toHaveText(/Max/);
+  await expect(chip).not.toHaveAttribute('title', /· Max/);
   await openWorkspace(page);
-  await expect(chip).toHaveText(/Max/);
+  await expect(chip).toHaveAttribute('title', /· Max/);
 });
 
 test('effort goes back to Auto, and Shift-Tab switches plan mode on and off', async ({ page }) => {
   await openWorkspace(page);
   await page.getByRole('button', { name: 'Agent, model and effort' }).click();
   await page.getByRole('radio', { name: 'Max', exact: true }).click();
-  await expect(page.getByRole('button', { name: 'Agent, model and effort' })).toHaveText(/Max/);
+  await expect(page.getByRole('button', { name: 'Agent, model and effort' })).toHaveAttribute('title', /· Max/);
   await page.getByRole('radio', { name: 'Auto' }).click();
   await expect(page.getByRole('radio', { name: 'Auto' })).toHaveAttribute('aria-checked', 'true');
-  await expect(page.getByRole('button', { name: 'Agent, model and effort' })).not.toHaveText(/Max/);
+  await expect(page.getByRole('button', { name: 'Agent, model and effort' })).not.toHaveAttribute('title', /· Max/);
   await page.keyboard.press('Escape');
   await composer(page).click();
   await page.keyboard.press('Shift+Tab');

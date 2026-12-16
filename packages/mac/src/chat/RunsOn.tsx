@@ -75,7 +75,7 @@ function Mark({ value, machines }: { value: RunsOn; machines: readonly MachineVi
 }
 
 /**
- * The picker: "Runs on [icon] build-box", its menu headed Runs on. On a computer's own page
+ * The picker: "[icon] build-box" (Runs on is its menu's heading and its name, never words on the chip). On a computer's own page
  * (BLG-784) new work there runs there: the label instead.
  */
 export function RunsOnPicker({ project, runtime, folder, bare = false }: { project?: string; runtime?: string; /** A folder chat's folder, on this Mac (BLG-841). */ folder?: string; bare?: boolean }) {
@@ -108,7 +108,6 @@ export function RunsOnPicker({ project, runtime, folder, bare = false }: { proje
     <Dropdown.Root modal={false}>
       <Dropdown.Trigger asChild {...nativeDropdown(nativeRows)}>
         <button type="button" className={cx(s.chip, r.chip, bare && r.bare, why && r.held)} aria-label={`Runs on ${name}${why ? `: ${why}` : ''}`} title={why ? `Nothing starts until it can: ${why}` : undefined} data-runs-on={value}>
-          {bare ? null : <span className={r.words} data-runs-on-words>Runs on</span>}
           <Mark value={value} machines={machines} />
           <span className={s.chipLabel}>{name}</span>
           {why ? <span className={r.why}>· {why}</span> : null}
@@ -136,19 +135,20 @@ export function RunsOnPicker({ project, runtime, folder, bare = false }: { proje
 
 /**
  * Where this chat, plan or sentinel runs, as a label: the computer whose page it is, or This Mac.
- * Only when you have a computer paired.
+ * Only when you have a computer paired. `inBox`: a chat's box, where only another computer is
+ * worth saying, by its mark and name alone.
  */
-export function RunsOnLabel({ tip = 'New work can run elsewhere.' }: { tip?: string }) {
+export function RunsOnLabel({ tip = 'New work can run elsewhere.', inBox = false }: { tip?: string; inBox?: boolean }) {
   const machine = useMachine();
   const { home } = useBeluga();
   const machines = useMachines(home);
-  if (!machines.length) return null;
+  if (!machines.length || (inBox && !machine)) return null;
   const here = upFirst(thisComputer());
   const name = machine ? runsOnName(machine, machines, here) : here;
   return (
     <Tip label={tip}>
       <span className={cx(s.chip, r.chip, r.label)} aria-label={`Runs on ${name}`} data-runs-on={machine ?? HERE}>
-        <span className={r.words} data-runs-on-words>Runs on</span>
+        {inBox ? null : <span className={r.words} data-runs-on-words>Runs on</span>}
         <Mark value={machine ?? HERE} machines={machines} />
         <span className={s.chipLabel}>{name}</span>
       </span>

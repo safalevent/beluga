@@ -30,11 +30,12 @@ test('Your Computers lists the demo’s Mac mini and build-box, with Run New Wor
   await expect(aws.getByText('codex login')).toBeVisible();
   await pane.screenshot({ path: path.join(SHOTS, 'blg-780-your-computers.png') });
 
-  // Add a Computer: over SSH or with a link or code.
+  // Add a Computer (BLG-1404): plain steps and the code box; Show a Code Here Instead; SSH behind •••.
   await pane.getByRole('button', { name: 'Add a Computer…' }).click();
-  await expect(pane.getByRole('radio', { name: 'Over SSH' })).toHaveAttribute('aria-checked', 'true');
-  await expect(pane.getByRole('radio', { name: 'Link or Code' })).toBeVisible();
-  await expect(pane.getByRole('textbox', { name: 'user@host' })).toBeVisible();
+  await expect(pane.getByText('Add your other Mac or PC', { exact: true })).toBeVisible();
+  await expect(pane.getByRole('textbox', { name: 'The code your other device shows' })).toBeVisible();
+  await expect(pane.getByRole('button', { name: 'Show a Code Here Instead' })).toBeVisible();
+  await expect(pane.getByRole('button', { name: 'More ways to add a computer' })).toBeVisible();
   await pane.screenshot({ path: path.join(SHOTS, 'blg-780-add-a-computer.png') });
 });
 
@@ -113,11 +114,10 @@ test('Runs on picks where new work goes, remembers it for the project, and label
   await openHome();
   await expect(page.getByRole('button', { name: 'Runs on build-box' })).toBeVisible();
 
-  // An existing chat: where it runs, as a label; MCP is in the box, on its right beside the context.
+  // An existing chat on this Mac: nothing to say about where it runs; MCP is in the box, on its right beside the context.
   if (!(await sidebar.getByRole('button', { name: 'add-auth', exact: true }).isVisible())) await sidebar.getByRole('button', { name: 'bob-api' }).first().click({ position: { x: 60, y: 10 } });
   await sidebar.getByRole('button', { name: 'add-auth', exact: true }).click();
-  await expect(page.getByLabel('Runs on This Mac')).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Runs on This Mac' })).toHaveCount(0);
+  await expect(page.getByLabel('Runs on This Mac')).toHaveCount(0);
   const field = await page.locator('textarea:not(.xterm-helper-textarea)').boundingBox();
   const mcp = await page.getByRole('button', { name: /^MCP servers: / }).boundingBox();
   expect(mcp!.y).toBeGreaterThan(field!.y);

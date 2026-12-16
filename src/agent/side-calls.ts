@@ -25,7 +25,7 @@ export function sideCalls(complete: Complete, cwd: string, model?: string): Side
     titlePlan: (goal) => titlePlan(goal, { cwd: os.tmpdir(), complete }),
     titleChat: (content) => titleChat(content, { cwd: os.tmpdir(), complete }),
     answerChat: (req) => answerChat(req, { cwd, complete, ...(model ? { model } : {}) }),
-    fixSetup: (dir, failed, output) => fixSetup(dir, failed, output, { complete }),
+    fixSetup: (dir, failed, output, system) => fixSetup(dir, failed, output, { complete, ...(system ? { system } : {}) }),
     fixRun: (dir, failed, output) => fixRun(dir, failed, output, { complete }),
     workOutScripts: (dir, want) => workOutScripts(dir, want, { complete }),
     draftTask: (text, ctx) => draftTask(text, ctx, { cwd, complete }),

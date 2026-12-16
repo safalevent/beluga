@@ -988,6 +988,20 @@ async function mockStartThreads(input: AgentRunInput, tools: ThreadTools, list: 
   return answers.join('\n');
 }
 
+/** The demo's agent opening tasks and starting each in a worktree of its own, through the real board tools. */
+async function mockStartTasks(input: AgentRunInput, board: NonNullable<AgentRunInput['board']>, list: string, pace: number, project?: string): Promise<string> {
+  const answers: string[] = [];
+  for (const title of list.split(';').map((t) => t.trim()).filter(Boolean)) {
+    await sleep(200 * pace, input.signal);
+    input.onEvent('tool', `mcp__beluga_board__task_create ${title}`);
+    const key = /^Created (\S+):/.exec(board.create({ title, ...(project ? { project } : {}) }))?.[1];
+    if (!key) continue;
+    input.onEvent('tool', 'mcp__beluga_board__task_start');
+    answers.push(await board.start(key));
+  }
+  return answers.join('\n');
+}
+
 /** What the demo's agent answers with this computer's tools. */
 const MAC_ASK = /\b(screenshot|what('s| is) running|list (my )?work)\b/i;
 
@@ -1124,6 +1138,9 @@ export function createMockBackend(bridge: RoomBridge, pace = 1): AgentBackend {
     // The demo's agent as a parent: "start threads: Login tests=codex:finish; Docs=claude@landing-page:keep working".
     const kids = /^start threads: (.+)$/im.exec(input.prompt);
     if (kids && input.threadTools) return mockStartThreads(input, input.threadTools, kids[1]!, pace);
+    // The demo's agent orchestrating tasks: "start tasks in landing: Set up button; Windows buttons" opens and starts each (task_start).
+    const tasks = /^start tasks(?: in ([\w-]+))?: (.+)$/im.exec(input.prompt);
+    if (tasks && input.board) return mockStartTasks(input, input.board, tasks[2]!, pace, tasks[1]);
     // A main folder is questions only: a change request goes to a thread, or without the thread tools to a new worktree, as real Claude is told to.
     if (input.place?.askOnly && !input.place.askOnly.stays && input.threadTools && WANTS_CHANGE.test(input.prompt)) return mockStartThreads(input, input.threadTools, `${input.prompt.trim().split('\n')[0]!.slice(0, 40).replace(/[=;:]/g, ' ')}=claude:${input.prompt.trim().replace(/;/g, ',')}`, pace);
     if (input.place?.askOnly && WANTS_CHANGE.test(input.prompt)) {

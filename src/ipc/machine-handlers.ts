@@ -55,9 +55,17 @@ type MachineMethod = Extract<Method, `machines.${string}`>;
 type MachineHandlers = { readonly [M in MachineMethod]: (s: Session, ...args: Args<M>) => unknown };
 
 export const MACHINE_HANDLERS = {
-  'machines.pair.start': (s) => needMachines(s).pairStart(),
+  'machines.pair.start': (s, how) => needMachines(s).pairStart(how ?? {}),
+  'machines.pair.allow': (s) => needMachines(s).pairAllow(),
+  'machines.pair.decline': (s) => needMachines(s).pairDecline(),
+  'machines.nearby.list': (s) => machinesOf(s)?.nearbyList() ?? [],
+  'machines.nearby.add': (s, id) => needMachines(s).nearbyAdd(id),
   'machines.pair.status': (s) => needMachines(s).pairStatus(),
   'machines.pair.cancel': (s) => needMachines(s).pairCancel(),
+  'machines.invite.start': (s) => needMachines(s).inviteStart(),
+  'machines.invite.status': (s) => machinesOf(s)?.inviteStatus() ?? {},
+  'machines.invite.cancel': (s) => machinesOf(s)?.inviteCancel(),
+  'machines.invite.use': (s, typed) => needMachines(s).inviteUse(typed),
   'machines.join.start': (s, ticket) => needMachines(s).joinStart(ticket),
   'machines.join.approve': (s) => needMachines(s).joinApprove(),
   'machines.join.cancel': (s) => needMachines(s).joinCancel(),

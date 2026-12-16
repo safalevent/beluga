@@ -20,10 +20,19 @@
       "nsis"
     ],
     "longDescription": "Beluga for Windows: worktrees per task, Claude you can watch, and friends with their own Claude in the same room.",
+    "copyright": "Beluga Labs",
+    "resources": {
+      "resources/daemon/": null,
+      "resources/daemon.tar": "daemon.tar"
+    },
     "windows": {
       "nsis": {
         "installMode": "currentUser",
-        "displayLanguageSelector": false
+        "displayLanguageSelector": false,
+        "installerIcon": "icons/icon.ico",
+        "headerImage": "windows/installer-header.bmp",
+        "sidebarImage": "windows/installer-sidebar.bmp",
+        "installerHooks": "windows/installer-hooks.nsh"
       },
       "webviewInstallMode": {
         "type": "downloadBootstrapper"
