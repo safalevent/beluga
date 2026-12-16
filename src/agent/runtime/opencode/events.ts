@@ -104,6 +104,8 @@ export class OpenCodeEvents {
       readonly quiet?: () => boolean;
       /** Whose tool names these are (unset: OpenCode's). */
       readonly dialect?: AcpDialect;
+      /** A call returned while its work goes on (startsBackground): its label. */
+      readonly onBackground?: (label: string) => void;
     } = {},
   ) {
     this.dialect = opts.dialect ?? OPENCODE_DIALECT;
@@ -217,6 +219,7 @@ export class OpenCodeEvents {
     const output = this.denied.get(id) ?? resultText(call);
     if (!failed && this.dialect.writes.has(known.tool)) for (const file of touchedFiles(call, this.cwd).length ? touchedFiles(call, this.cwd) : known.calls.map((c) => String(c.input.file_path ?? '')).filter(Boolean)) this.opts.onFileTouched?.(file);
     if (known.tool === this.dialect.subTool) this.opts.onSub?.({ id, phase: 'done', ...(failed ? { failed: true } : {}) });
+    if (!failed && startsBackground(call)) this.opts.onBackground?.(this.tools.get(id)?.label ?? known.tool);
     this.recorder.observe({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: id, content: output || (failed ? 'Failed.' : ''), is_error: failed }] } });
     this.tools.delete(id);
     this.calls.delete(id);
@@ -236,6 +239,15 @@ export class OpenCodeEvents {
     if (known.tool === this.dialect.subTool) this.opts.onSub?.({ id, phase: 'start', title: String(call.input.description || 'Sub-agent'), kind: 'agent' });
     this.recorder.observe({ type: 'assistant', message: { content: [{ type: 'tool_use', id, name: call.name, input: call.input }] } });
   }
+}
+
+/**
+ * A call that returned while its work goes on: a script's background job, or a sub-agent still
+ * running. Its result comes back later in a turn OpenCode starts by itself.
+ */
+export function startsBackground(call: ToolCall): boolean {
+  const meta = (call.rawOutput as { metadata?: { jobID?: unknown; status?: unknown } } | undefined)?.metadata;
+  return typeof meta?.jobID === 'string' || meta?.status === 'running';
 }
 
 /** Tools whose permission is judged on a path or a command OpenCode sends after the call starts. */

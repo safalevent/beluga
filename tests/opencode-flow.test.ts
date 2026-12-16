@@ -250,6 +250,20 @@ describe('a run on OpenCode', () => {
     expect(oc.sent('session/cancel')).toHaveLength(1);
   });
 
+  it('keeps OpenCode up while a background job it started works, and answers in the turn its result wakes (BF-2)', async () => {
+    const oc = new ScriptedOpenCode();
+    const offers: unknown[] = [];
+    const run = input('background', { onFollowUps: (send) => void offers.push(send) });
+    const answer = await createOpenCodeBackend({ cwd, autoEdit: true, additionalDirectories: [], bridge: room, connect: oc.connect, resolve: async () => undefined, pollMs: 1 }).run(run);
+    // Killed at its turn's end, OpenCode would have stopped the job and never woken.
+    expect(oc.sent('session/prompt')).toHaveLength(2);
+    expect(answer).toContain('started job_1');
+    expect(answer).toContain('reported back');
+    // Messages went straight in while it waited, then no more.
+    expect(offers).toHaveLength(2);
+    expect(offers.at(-1)).toBeUndefined();
+  });
+
   it('ends a turn OpenCode would retry forever on a used-up provider, as a usage limit', async () => {
     const oc = new ScriptedOpenCode();
     const run = input('limit');
