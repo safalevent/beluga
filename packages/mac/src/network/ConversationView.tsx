@@ -15,6 +15,7 @@ import { usePrefs } from '../lib/prefs.js';
 import { Markdown } from '../chat/Markdown.js';
 import { plainText } from '../chat/message-menu.js';
 import { GroupAvatar, PersonAvatar } from './Avatars.js';
+import { ThreadWait } from '../threads/ThreadWait.js';
 import { ASK_EVENT, NetComposer, type Outgoing, QUOTE_EVENT, useChannelWorld } from './NetComposer.js';
 import { MessageFiles } from './ChatFiles.js';
 import { ReactButton, ReactionChips, useNetReact } from './Reactions.js';
@@ -738,6 +739,7 @@ function Conversation({ id }: { id: string }) {
           <div data-attention="">
             <Attention channel={id} />
           </div>
+          <ThreadWait channel={id} />
           <NetComposer id={id} placeholder={friend ? `Message ${friend.name}` : `Message ${title}`} people={people} send={send} {...(note ? { note } : {})} {...(me ? { me } : {})} {...(group?.admin ? { addPeople: () => openNet({ kind: 'add_people', groupId: group.id }) } : {})} />
         </>
       )}

@@ -1,6 +1,5 @@
-import { type KeyboardEvent, useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import type { AlwaysOnView } from '@beluga/machines/always-on.js';
-import type { ComputerOffer } from '@beluga/machines/enroll.js';
 import type { MachineView } from '@beluga/machines/machines.js';
 import type { Placement } from '@beluga/machines/placement.js';
 import type { SettingsSyncView } from '@beluga/machines/sync.js';
@@ -11,10 +10,11 @@ import type { MachineIcon } from '@beluga/shared/settings-schema.js';
 import type { EnvSendAlways } from '@beluga/shared/env-send.js';
 import { Icon, type IconName } from '../components/Icon.js';
 import { ActionsDropdown, type ActionItem } from '../components/SpecMenu.js';
-import { Button, Dot, IconButton, Segmented } from '../components/ui.js';
+import { Button, Dot, IconButton } from '../components/ui.js';
 import { useApp, useBeluga } from '../lib/beluga.js';
 import { copyText } from '../lib/copy.js';
 import { upFirst, thisComputer } from '../lib/os-words.js';
+import { AddDevice } from '../machines/AddDevice.js';
 import { MachineMark } from '../machines/MachineMark.js';
 import { onMachine, pageOfChannel } from '../machines/pane-model.js';
 import { useActions } from '../lib/actions.js';
@@ -261,124 +261,30 @@ function YouOnTheNetwork({ you, here, onChange, runsIt }: { you: AlwaysOnView | 
   );
 }
 
-type How = 'ssh' | 'code';
-
-/** Add a Computer: over SSH (a host from your ssh config, or user@host), or with a link or code. */
+/** Add a Computer: the guided steps (machines/AddDevice.tsx, BLG-1404), opened from here. */
 function AddComputer({ onAdded }: { onAdded: () => void }) {
-  const { client } = useBeluga();
   const [open, setOpen] = useState(false);
-  const [how, setHow] = useState<How>('ssh');
-  const [hosts, setHosts] = useState<readonly string[]>([]);
-  const [typed, setTyped] = useState('');
-  const [busy, setBusy] = useState(false);
-  const [offer, setOffer] = useState<ComputerOffer | undefined>();
   const [said, setSaid] = useState<string | undefined>();
-  useEffect(() => {
-    if (open && how === 'ssh') void client.call('machines.ssh.hosts').then((h) => setHosts(h as string[]), () => setHosts([]));
-  }, [client, open, how]);
-  const reset = (): void => {
-    setOffer(undefined);
-    setBusy(false);
-    setTyped('');
-  };
-  const find = (): void => {
-    const what = typed.trim();
-    if (!what) return;
-    setBusy(true);
-    setSaid(how === 'ssh' ? `Reaching ${what} over SSH (Beluga is put on and started there if it needs it)…` : 'Looking for the computer…');
-    void client.call(how === 'ssh' ? 'machines.ssh.pair' : 'machines.join.start', what).then(
-      (o) => {
-        setOffer(o as ComputerOffer);
-        setSaid(undefined);
-      },
-      (err: unknown) => {
-        setBusy(false);
-        setSaid(err instanceof Error ? err.message : String(err));
-      },
-    );
-  };
-  const join = (): void => {
-    void client.call('machines.join.approve').then(
-      (added) => {
-        setSaid(`Added ${(added as MachineView).name}.`);
-        reset();
-        setOpen(false);
-        onAdded();
-      },
-      (err: unknown) => {
-        setSaid(err instanceof Error ? err.message : String(err));
-        reset();
-      },
-    );
-  };
-  const cancel = (): void => {
-    void client.call('machines.join.cancel').catch(() => undefined);
-    reset();
-    setSaid(undefined);
-  };
-  const enter = (e: KeyboardEvent<HTMLInputElement>): void => {
-    if (e.key === 'Enter') find();
-  };
   return (
     <>
       <div className={c.head}>
-        <div className={c.headText}>Each one joins your devices once, after you check the same four pictures here and there.</div>
+        <div className={c.headText}>Add your other Mac or PC, or a server. Each one joins once, after you check the same four pictures here and there.</div>
         {open ? null : (
-          <Button variant="primary" icon="plus" onClick={() => setOpen(true)}>
+          <Button variant="primary" icon="plus" onClick={() => (setSaid(undefined), setOpen(true))}>
             Add a Computer…
           </Button>
         )}
       </div>
       {said && !open ? <div className={s.note}>{said}</div> : null}
       {open ? (
-        <div className={c.add}>
-          {offer ? (
-            <div className={c.offer}>
-              <div>
-                “{offer.name}” ({offer.platform === 'macos' ? 'Mac' : offer.platform === 'windows' ? 'Windows' : 'Linux'}, Beluga {offer.version}) wants to join your devices. {offer.sshChecked ? 'It printed these same four pictures over SSH:' : 'Check it shows these same four pictures:'}
-              </div>
-              <div className={c.pictures} aria-label={`Fingerprint ${offer.fingerprint}`}>
-                {offer.fingerprint}
-              </div>
-              <div className={c.addRow}>
-                <Button variant="quiet" onClick={cancel}>
-                  Cancel
-                </Button>
-                <Button variant="primary" onClick={join}>
-                  Join
-                </Button>
-              </div>
-            </div>
-          ) : (
-            <>
-              <Segmented
-                label="How to add it"
-                radio
-                value={how}
-                onChange={(v) => {
-                  setHow(v);
-                  setTyped('');
-                }}
-                options={[
-                  { value: 'ssh', label: 'Over SSH', icon: 'terminal' },
-                  { value: 'code', label: 'Link or Code', icon: 'link' },
-                ]}
-              />
-              <div className={c.addRow}>
-                {how === 'ssh' && hosts.length ? <Select label="A host from your ssh config" value={hosts.includes(typed) ? typed : ''} placeholder="Your hosts" onChange={(v) => setTyped(v)} options={hosts.map((h) => ({ value: h, label: h }))} /> : null}
-                <input className={s.text} aria-label={how === 'ssh' ? 'user@host' : 'Link or code'} placeholder={how === 'ssh' ? 'you@host' : 'beluga://computer#… or K7QM-4XPA-R2TD'} value={typed} disabled={busy} onChange={(e) => setTyped(e.target.value)} onKeyDown={enter} autoFocus />
-                <Button variant="quiet" onClick={() => (setOpen(false), cancel())}>
-                  Close
-                </Button>
-                <Button variant="primary" disabled={busy || !typed.trim()} onClick={find}>
-                  {busy ? 'Looking…' : 'Add'}
-                </Button>
-              </div>
-              {how === 'code' ? <div className={c.kind}>On the computer, run `beluga pair --computer`: it prints a link, a code and a QR.</div> : null}
-              {said ? <div className={c.kind}>{said}</div> : null}
-            </>
-          )}
-        </div>
+        <AddDevice
+          onAdded={(name) => {
+            setSaid(`Added ${name}.`);
+            setOpen(false);
+            onAdded();
+          }}
+          onClose={() => setOpen(false)}
+        />
       ) : null}
     </>
   );

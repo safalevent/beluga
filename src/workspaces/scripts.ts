@@ -12,6 +12,11 @@ export interface ProjectScripts {
   readonly run?: string;
   /** Yours only: this project needs no setup (learned when nothing fit), so new worktrees skip it. */
   readonly skipSetup?: boolean;
+  /**
+   * Yours only: setup couldn't be made to work on this computer (BLG-1419), in words ("`make setup`
+   * failed: make: command not found"). New worktrees here skip it, and their agent is told.
+   */
+  readonly setupTrouble?: string;
   /** Claude already worked out this project's commands (it does that once, for its first new worktree). */
   readonly looked?: boolean;
   /** Which of your commands Claude worked out (setting one yourself takes it off). */

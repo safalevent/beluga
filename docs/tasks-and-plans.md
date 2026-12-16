@@ -84,7 +84,8 @@ The gateway already uses the word "tasks" in code, so this feature's code says *
   | The worktree is created | In Progress |
   | A pull request opens (not a draft) | In Review |
   | Changes are requested | back to In Progress, with a note |
-  | The pull request merges, or the worktree merges into main here | Done |
+  | The pull request merges, or the worktree merges into main here and main is pushed (Merge and Push) | Done |
+  | The worktree merges into main here, not pushed (Merge, Straight to Main) | In Review, with a line: merged on this Mac, not pushed. Done once main's remote has its work: pushed from Beluga or by hand (seen on the next refresh or fetch), or its pull request merges |
   | Archived or deleted before it was done | a banner asks: Cancel Task, Back to Backlog, or Keep As Is |
   | Its parent reaches Done | Done (every open sub-task, all the way down; Canceled ones stay) |
 | Its sub-tasks move (Canceled ones left out) | a parent follows them: In Progress once one is under way, In Review when all are in review or done, Done when all are Done, and back to In Progress when one opens again or a new one comes; all the way up. A parent with a worktree or pull request of its own goes no further than In Progress (its own work takes it on); a plan's task or a canceled one stays put |

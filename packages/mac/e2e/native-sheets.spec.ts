@@ -144,14 +144,12 @@ test('templates: saved from a sheet (name, prompt, plan first), then picked from
   await expectEmptyComposer(page);
 });
 
-test('hiding a project says so with Undo, and Undo brings it back', async ({ page }) => {
+test('hiding a project, then ⌘Z, brings it back', async ({ page }) => {
   await sidebar(page).getByRole('button', { name: 'landing' }).first().click({ button: 'right' });
   await expect(page.getByRole('menuitem', { name: /Hide this project/ })).toHaveCount(0);
   await page.getByRole('menuitem', { name: 'Hide Project' }).click();
   await expect(sidebar(page).getByRole('button', { name: 'landing' })).toHaveCount(0);
-  const toast = page.getByRole('status').filter({ hasText: 'Hidden landing' });
-  await expect(toast).toBeVisible();
-  await toast.getByRole('button', { name: 'Undo' }).click();
+  await page.keyboard.press('Meta+z');
   await expect(sidebar(page).getByRole('button', { name: 'landing' }).first()).toBeVisible();
   await expect(page.getByRole('alertdialog')).toHaveCount(0);
 });

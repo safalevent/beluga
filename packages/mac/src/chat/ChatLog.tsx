@@ -14,6 +14,8 @@ import { AgentCard, ChatRow, ShellCard, SystemRow } from './Items.js';
 import { CompactDivider } from './CompactDivider.js';
 import { isCompactItem } from './context-model.js';
 import { MergedDivider, ShippedDivider } from './ShippedDivider.js';
+import { LocalOnlyLine, useLocalOnly } from './LocalOnlyLine.js';
+import { type LocalOnly, localOnlyIndex } from './local-only-model.js';
 import { DeployCard, isDeployedItem } from './DeployCard.js';
 import { TaskRunNotice } from './TaskRunNotice.js';
 import { noticesByRequest, taskRunNoticeOf } from './task-run-model.js';
@@ -32,6 +34,7 @@ import { type ThreadStart, threadStarts } from '../threads/threads-model.js';
 import { StartedByLine, ThreadStartLine } from '../threads/ThreadLines.js';
 import { sameDeep } from '../lib/stable.js';
 import { PreviewRecency, recentFrom } from '../components/preview/preview-memory.js';
+import { type ScrollAnchor, adjustAbove, anchorIn, holdAnchor } from './scroll-anchor.js';
 import s from './chat.module.css';
 import f from './flight.module.css';
 
@@ -43,7 +46,9 @@ type TaskRow = { readonly type: 'task'; readonly id: string; readonly ts: number
 type ThreadRow = { readonly type: 'thread_start'; readonly id: string; readonly ts: number; readonly thread: ThreadStart };
 /** The plan an agent waits for you to approve here: drawn in full at the end of the chat (approved on the card above the box). */
 type PlanWaitRow = { readonly type: 'plan_wait'; readonly id: string; readonly ts: number; readonly plan: string; readonly title: string };
-type Row = LogItem | TaskRow | ThreadRow | PlanWaitRow;
+/** A worktree chat's line saying its work is merged into main on this Mac only (not pushed). */
+type LocalOnlyRow = { readonly type: 'local_only'; readonly id: string; readonly ts: number; readonly localOnly: LocalOnly };
+type Row = LogItem | TaskRow | ThreadRow | PlanWaitRow | LocalOnlyRow;
 
 /**
  * Tasks your Claude sent during one of its turns belong to that turn: drawn inside its card,
@@ -99,6 +104,14 @@ function withThreadStarts(items: readonly Row[], starts: readonly ThreadStart[])
     rows.splice(at < 0 ? rows.length : at, 0, { type: 'thread_start', id: `thread:${thread.id}`, ts: thread.ts, thread });
   }
   return rows;
+}
+
+/** The "on this Mac only" line: under the chat's merged line (or the turn that made the merged work). */
+function withLocalOnly(items: readonly Row[], localOnly: LocalOnly | undefined): readonly Row[] {
+  if (!localOnly) return items;
+  const at = localOnlyIndex(items, localOnly.until);
+  const row: LocalOnlyRow = { type: 'local_only', id: 'local-only', ts: items[at - 1]?.ts ?? localOnly.until, localOnly };
+  return [...items.slice(0, at), row, ...items.slice(at)];
 }
 
 /** A shared workspace's earlier message (a system line) as the chat row it's drawn as: the same row each time, so its memo holds. */
@@ -198,7 +211,9 @@ export function ChatLog({ channel, empty, ahead, starting: startingHere = false 
     const friend = q.owner !== st.selfId ? st.peers.find((p) => p.peerId === q.owner)?.name : undefined;
     return { qid: q.qid, plan: q.question.plan, title: friend ? `${friend}'s plan` : `${agent}'s plan` };
   }, sameDeep);
-  const shown = useMemo(() => withWaitingPlan(withPending(withLiveTails(withThreadStarts(placed.rows, starts)), around.pending), waiting), [placed, starts, around, waiting]);
+  // Merged into main on this Mac, not pushed: said under the merge, so it doesn't look shipped (BLG-1392).
+  const localOnly = useLocalOnly(channel);
+  const shown = useMemo(() => withWaitingPlan(withPending(withLiveTails(withLocalOnly(withThreadStarts(placed.rows, starts), localOnly)), around.pending), waiting), [placed, starts, around, waiting, localOnly]);
   const rows = useMemo(() => shown.map((x) => x.row), [shown]);
   const latest = useMemo(() => latestCard(items), [items]);
   // Live previews in earlier turns start paused, as their last picture (components/preview/preview-memory.ts).
@@ -208,6 +223,8 @@ export function ChatLog({ channel, empty, ahead, starting: startingHere = false 
   const [atBottom, setAtBottom] = useState(true);
   const stick = useRef(true);
   const height = useRef(0);
+  // Away from the bottom, what you're reading stays put when rows around it change size (scroll-anchor.ts).
+  const anchor = useRef<ScrollAnchor | undefined>(undefined);
   const virtualizer = useVirtualizer({
     count: rows.length,
     getScrollElement: () => parent.current,
@@ -219,15 +236,19 @@ export function ChatLog({ channel, empty, ahead, starting: startingHere = false 
     // for a React render painted one frame with the old layout (the new line overlapping the
     // next row, or below the bottom and then jumping up), which flickered.
     directDomUpdates: true,
-    // In that same frame, stay at the bottom if that's where you were.
+    // In that same frame, stay at the bottom if that's where you were, else on what you're reading.
     onChange: (v) => {
       const total = v.getTotalSize();
       if (total === height.current) return;
       height.current = total;
       const el = parent.current;
-      if (stick.current && el) el.scrollTop = el.scrollHeight;
+      if (!el) return;
+      if (stick.current) el.scrollTop = el.scrollHeight;
+      else anchor.current = holdAnchor(el, anchor.current);
     },
   });
+  // A row above the view moves it by all it grew, also while you scroll up (scroll-anchor.ts).
+  virtualizer.shouldAdjustScrollPositionOnItemSizeChange = adjustAbove;
 
   // Until Claude's card for the message you just sent appears.
   const cards = useMemo(() => items.filter((l) => l.type === 'agent').length, [items]);
@@ -310,6 +331,7 @@ export function ChatLog({ channel, empty, ahead, starting: startingHere = false 
       return;
     }
     stick.current = bottom;
+    anchor.current = bottom ? undefined : anchorIn(el);
     if (bottom !== atBottom) setAtBottom(bottom);
   };
 
@@ -353,6 +375,8 @@ export function ChatLog({ channel, empty, ahead, starting: startingHere = false 
                   <PlanBlock plan={item.plan} state="waiting" title={item.title} />
                 ) : item.type === 'task' ? (
                   <LogTaskCard task={item.task} />
+                ) : item.type === 'local_only' ? (
+                  <LocalOnlyLine localOnly={item.localOnly} />
                 ) : item.type === 'thread_start' ? (
                   <ThreadStartLine thread={item.thread} />
                 ) : taskRun ? (

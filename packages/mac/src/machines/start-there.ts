@@ -47,6 +47,10 @@ export interface Starting {
   readonly from: View;
   /** Start it again, the same way (the failed page's Try Again). */
   readonly retry?: () => void;
+  /** What you sent to start it: shown at once as yours, before it's there (BLG-1419). */
+  readonly first?: string;
+  /** What you added while it gets there: sent to it, in order, as soon as it's made. */
+  readonly queued: readonly string[];
 }
 
 let current: Starting | undefined;
@@ -73,6 +77,16 @@ export function useStarting(view: View): Starting | undefined {
   }
   return s?.shown ? s : undefined;
 }
+
+/** Add a message while it gets there: it waits here and goes to the new chat as soon as it's made. */
+export const queueOnStarting = (text: string): void => {
+  if (current && text.trim()) patch({ queued: [...current.queued, text] });
+};
+
+/** Take a waiting message back out (it isn't sent anywhere yet). */
+export const dropQueuedOnStarting = (at: number): void => {
+  if (current) patch({ queued: current.queued.filter((_, i) => i !== at) });
+};
 
 /** Leave the page (it isn't started: nothing to undo; a run there goes on). */
 export const dismissStarting = (): void => set(undefined);
@@ -231,6 +245,21 @@ async function make(client: SocketClient, projectId: string | undefined, what: W
 export interface StartHow {
   readonly runtime: string;
   readonly reach?: boolean;
+  /** Messages already waiting for it (a Try Again keeps them). */
+  readonly queued?: readonly string[];
+}
+
+/** Messages you added while it got there, sent to its chat in order (one that fails says so). */
+async function sendQueued(client: SocketClient, home: SocketClient, page: View, queued: readonly string[]): Promise<void> {
+  if (page.kind !== 'workspace') return;
+  for (const text of queued) {
+    try {
+      await client.call('session.submit', text, { channel: `ws:${page.id}` });
+    } catch (err) {
+      toast(home, `Couldn’t send a waiting message: ${err instanceof Error ? err.message : String(err)}`, 'error');
+      return;
+    }
+  }
 }
 
 /**
@@ -240,8 +269,10 @@ export interface StartHow {
  */
 export async function startThere(d: StartDeps, machine: MachineView, project: { readonly id: string; readonly name: string } | undefined, what: WorkToStart, how?: StartHow): Promise<boolean> {
   const words = what.kind === 'worktree' ? 'a worktree' : what.kind === 'chat' ? 'a chat' : what.kind === 'plan' ? 'a plan' : 'a sentinel';
-  const retry = how ? () => void startThere(d, machine, project, what, { ...how, reach: true }) : undefined;
-  set({ machine, what: project ? `${words} in ${project.name}` : words, phase: 'connecting', shown: true, from: d.home.store.getState().view, ...(retry ? { retry } : {}) });
+  // Try Again keeps what you added meanwhile (read when it's clicked).
+  const retry = how ? () => void startThere(d, machine, project, what, { ...how, reach: true, queued: current?.queued ?? [] }) : undefined;
+  const first = what.kind === 'worktree' || what.kind === 'chat' ? what.text : undefined;
+  set({ machine, what: project ? `${words} in ${project.name}` : words, phase: 'connecting', shown: true, from: d.home.store.getState().view, queued: how?.queued ?? [], ...(first ? { first } : {}), ...(retry ? { retry } : {}) });
   try {
     if (how?.reach) machine = await reachNow(d.home, machine, how.runtime);
     const client = await clientOf(machine, d);
@@ -251,7 +282,9 @@ export async function startThere(d: StartDeps, machine: MachineView, project: { 
     const page = await make(client, projectId, what);
     if (page.kind === 'workspace') noteStarted(machine.id, `ws:${page.id}`);
     const shown = current?.shown ?? false;
+    const queued = current?.queued ?? [];
     set(undefined);
+    void sendQueued(client, d.home, page, queued);
     if (shown || paneOf(d.home.store.getState().view).machine === machine.id) d.go(onMachine(machine.id, page));
     else toast(d.home, `${upFirst(words)} started on ${machine.name}`, 'success');
     return true;

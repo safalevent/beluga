@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { branchState, pushMainStep } from '../src/core/branch-state.js';
+import { type BranchOptions, branchState, pushMainStep } from '../src/core/branch-state.js';
 import { Lander, landingWords, turnsEnded } from '../src/core/land-on-base.js';
 import type { Session } from '../src/core/session.js';
 import type { LogItem, Store } from '../src/core/store.js';
@@ -211,15 +211,16 @@ describe('where it stands', () => {
 
   describe('main with commits origin doesn’t have', () => {
     const sync = (over: Partial<ProjectSync> = {}): ProjectSync => ({ branch: 'main', upstream: 'origin/main', remote: 'origin', local: true, ahead: 3, behind: 0, current: 'main', onDefault: true, dirty: 0, ...over });
-    const pushing = (w: Workspace, s?: ProjectSync) => {
+    const pushing = (w: Workspace, s?: ProjectSync, opts?: BranchOptions) => {
       const project: Project = { id: 'p1', name: 'app', root: '/r', base: 'origin/main', workspaces: [w], ...(s ? { sync: s } : {}) };
-      return branchState({ projects: [project], gh: true, prs: {}, conflicts: {} }, w)!;
+      return branchState({ projects: [project], gh: true, prs: {}, conflicts: {} }, w, opts)!;
     };
 
     it('everything landed: Push main to origin leads, with how many', () => {
       const b = pushing(ws({ landOnBase: true }), sync());
       expect([b.label, b.tone]).toEqual(['3 commits not pushed', 'info']);
       expect(b.steps.map((s) => s.id)).toEqual(['push_main', 'archive', 'land_off', 'delete']);
+      expect(b.notOnRemote).toBe('origin/main');
       expect(b.steps[0]?.label).toBe('Push main to origin');
       expect(b.detail).toContain('aren’t on origin/main yet');
     });
@@ -241,11 +242,17 @@ describe('where it stands', () => {
 
     it('merged into the main folder (Merge into main): Push main to origin leads, archive stays next to it', () => {
       const b = pushing(ws({ status: { changed: 0, ahead: 2, behind: 0, landed: true } }), sync({ ahead: 2 }));
-      expect([b.kind, b.label]).toEqual(['merged', 'Merged on this Mac']);
+      // Only on main here (BLG-1390): it doesn't look done, and Delete says the remote doesn't have it.
+      expect([b.kind, b.label, b.tone, b.notOnRemote]).toEqual(['merged', 'Not on origin/main yet', 'info', 'origin/main']);
       expect(b.steps.map((s) => s.id)).toEqual(['push_main', 'archive', 'continue_after_merge', 'delete']);
+      expect(b.steps.at(-1)?.hint).toContain('origin/main doesn’t have it yet');
       expect(b.detail).toContain('2 commits on main aren’t on origin/main yet');
+      // A pinned Delete or Archive doesn't lead while main waits for the push.
+      const pinned = pushing(ws({ status: { changed: 0, ahead: 2, behind: 0, landed: true } }), sync({ ahead: 2 }), { pins: { merged: 'delete' } });
+      expect(pinned.steps[0]?.id).toBe('push_main');
       // Once pushed (or with nothing ahead), it's plain Merged again.
-      expect(pushing(ws({ status: { changed: 0, ahead: 2, behind: 0, landed: true } }), sync({ ahead: 0 })).label).toBe('Merged');
+      const pushed = pushing(ws({ status: { changed: 0, ahead: 2, behind: 0, landed: true } }), sync({ ahead: 0 }));
+      expect([pushed.label, pushed.tone, pushed.notOnRemote]).toEqual(['Merged', 'merged', undefined]);
     });
 
     it('names the remote it goes to', () => {

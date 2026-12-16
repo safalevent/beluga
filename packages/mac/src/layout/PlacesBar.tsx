@@ -72,5 +72,7 @@ function Place({ icon, label, hint, selected, said, mark, onClick, children }: {
 
 function Mark({ mark }: { mark: PlaceMark }) {
   if (mark === 'problem') return <Icon name="alert" size={11} className={s.problem} />;
-  return mark === 'live' ? <Dot tone="claude" live /> : <Dot tone="warn" />;
+  // Running: a small breathing dot. The 13px dot matrix was too big for the icon's corner and sat on the icon.
+  if (mark === 'live') return <span className={s.breathe}><Dot tone="claude" /></span>;
+  return <Dot tone="warn" />;
 }

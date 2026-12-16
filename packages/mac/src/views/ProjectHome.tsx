@@ -21,6 +21,7 @@ import { toast, useApi, useApp, useBeluga } from "../lib/beluga.js";
 import { makeAhead } from "../lib/make-ahead.js";
 import { useMyAgentName } from "../lib/agent-words.js";
 import { RunsOnPicker } from "../chat/RunsOn.js";
+import { type DraftPick, ModelPicker } from "../chat/ModelPicker.js";
 import { type WorkToStart, sendToComputer, useStartDeps } from "../machines/start-there.js";
 import { useStartWith } from "../components/agent-options.js";
 import { SplitButton } from "../components/SplitButton.js";
@@ -265,6 +266,8 @@ function HomeComposer({ project }: { project: Project }) {
   const [land, setLand] = useState<ThenPick>();
   const [copy, setCopy] = useState<CopyKind>();
   const [busy, setBusy] = useState(false);
+  // The agent, model and effort for this one alone (unset: Settings'), as on a new chat's page.
+  const [pick, setPick] = useState<DraftPick>({});
   // How you plan (BLG-1366): a plan from here starts as your last one did, and what you pick is how the next starts.
   const planDefaults = usePlanDefaults();
   const rememberPlan = useRememberPlanDefaults();
@@ -294,6 +297,7 @@ function HomeComposer({ project }: { project: Project }) {
     setBase(undefined);
     setLand(undefined);
     setCopy(undefined);
+    setPick({});
     setMode("worktree");
     setAutonomy(planDefaults.autonomy);
     ref.current?.focus();
@@ -334,7 +338,10 @@ function HomeComposer({ project }: { project: Project }) {
   const startDeps = useStartDeps();
 
   /** `agent`: who works the new worktree (Start with…); none: your default. */
-  const send = async (agent?: AgentRef): Promise<void> => {
+  const send = async (other?: AgentRef): Promise<void> => {
+    // Start with… names its own agent; else what the picker chose here (unset: your default).
+    const agent = other ?? pick.agent;
+    const own = other ? {} : { ...(pick.model ? { model: pick.model } : {}), ...(pick.effort ? { effort: pick.effort } : {}) };
     if (task.startsWith("/")) {
       setText("");
       actions.submit(task);
@@ -352,7 +359,7 @@ function HomeComposer({ project }: { project: Project }) {
       return;
     }
     // A long paste still being kept as a file (BLG-988): this goes once it is.
-    if (att.whenSaved(() => void send(agent))) return;
+    if (att.whenSaved(() => void send(other))) return;
     if (plan && !task && !att.images.length && !att.files.length) {
       openSheet({ kind: "new_plan", projectId: project.id });
       return;
@@ -380,8 +387,8 @@ function HomeComposer({ project }: { project: Project }) {
     const there: WorkToStart = plan
       ? { kind: "plan", input: { goal: message, autonomy } }
       : worktree
-        ? { kind: "worktree", text: message, opts: { ...(picked ? { base: picked } : {}), ...(named ? { name: named } : {}), ...(agent ? { agent } : {}), ...straight, ...(copy ? { copy } : {}) } }
-        : { kind: "chat", text: message };
+        ? { kind: "worktree", text: message, opts: { ...(picked ? { base: picked } : {}), ...(named ? { name: named } : {}), ...(agent ? { agent } : {}), ...own, ...straight, ...(copy ? { copy } : {}) } }
+        : { kind: "chat", text: message, pick: { ...(agent ? { agent } : {}), ...own } };
     const sent = sendToComputer(startDeps, project.id, agent?.runtime, there);
     // Held (the computer Runs on names can't take it now): nothing starts, the words stay.
     if (sent === "held") return putBack();
@@ -412,6 +419,7 @@ function HomeComposer({ project }: { project: Project }) {
           ...(picked ? { base: picked } : {}),
           ...(named ? { name: named } : {}),
           ...(agent ? { agent } : {}),
+          ...own,
           ...straight,
           ...(copy ? { copy } : {}),
           // Seen as its terminal (Settings › Terminal): the terminal opens on this message (BLG-553).
@@ -430,7 +438,10 @@ function HomeComposer({ project }: { project: Project }) {
     }
     setBusy(true);
     try {
-      await api.workspaces.startChat(project.id, message);
+      const chatPick = { ...(agent ? { agent } : {}), ...own };
+      await (Object.keys(chatPick).length
+        ? api.workspaces.startChat(project.id, message, null, chatPick)
+        : api.workspaces.startChat(project.id, message));
       setText("");
       setName("");
     } catch (err) {
@@ -611,20 +622,16 @@ function HomeComposer({ project }: { project: Project }) {
           />
         </div>
         <div className={s.bar}>
-          {worktree ? null : plan ? (
+          {plan ? (
             <span className={s.note}>
               <Icon name="flag" size={12} />
               Nothing reaches the board until you approve the plan.
             </span>
-          ) : (
-            <span className={s.note}>
-              <Icon name="eye" size={12} />
-              Questions only: your agent reads the main folder and won’t change
-              anything.
-            </span>
-          )}
+          ) : null}
           {/* Where it runs (BLG-786): a worktree, a question or a plan alike. Only with a computer paired. */}
           <RunsOnPicker project={project.id} />
+          {/* Who works it, and how hard it thinks (a plan is drafted by your default agent). */}
+          {plan ? null : <ModelPicker channel="draft" draft={pick} onDraft={setPick} agents project={project.id} scope={worktree ? "for this worktree" : "for this question"} compact />}
           <span className={s.flex} />
           {/* The actions keep together, on the right, when the bar takes two rows (#527). */}
           <div className={s.actions}>

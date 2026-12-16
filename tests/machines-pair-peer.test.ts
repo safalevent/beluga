@@ -147,6 +147,7 @@ describe('whether an install runs the app', () => {
     expect(hasScreen({}, 'darwin', (f) => f === '/h/Applications/Beluga.app', '/h')).toBe(true);
     expect(hasScreen({}, 'darwin', none, '/h')).toBe(false);
     expect(hasScreen({ LOCALAPPDATA: 'C:\\L' }, 'win32', (f) => f.endsWith('Beluga.exe'), '/h')).toBe(true);
+    expect(hasScreen({ LOCALAPPDATA: 'C:\\L' }, 'win32', (f) => f.endsWith('beluga-mac.exe'), '/h')).toBe(true);
     expect(hasScreen({}, 'linux', () => true, '/h')).toBe(false);
   });
 });

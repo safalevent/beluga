@@ -24,7 +24,7 @@ import { openSheet } from '../lib/sheets.js';
 import { getPrefs, setPrefs, usePrefs } from '../lib/prefs.js';
 import { pickImage, reloadProjectIcon } from '../lib/projects.js';
 import { projectColorItem, useProjectColor } from './row-color-view.js';
-import { showUndo } from '../lib/undo-toast.js';
+import { showUndo } from '../lib/undo.js';
 import { useArrangeDrag } from './arrange-drag.js';
 import { GroupHeader, NewGroupRow, groupItems, isGroupOption, moveItems, moveKey } from './ProjectGroups.js';
 import { type Entry, type Place, type Target, keyOfEntry, stepOf, useArrange, useLayout } from './project-layout.js';
@@ -67,12 +67,8 @@ const SPRING_MS = 700;
 /** Hide a project, with Undo (it comes back where it was). */
 function useHide(): (p: Project) => void {
   const api = useApi();
-  const { client } = useBeluga();
   return (p) => {
     void api.workspaces.hideProject(p.id).then(() => {
-      // The core's note says how to bring it back from the terminal; here Undo does.
-      const note = client.store.getState().toast;
-      if (note?.text.startsWith('Project hidden')) client.store.dispatch({ type: 'toast_clear', id: note.id });
       showUndo(`Hidden ${p.name}`, () => void api.workspaces.showProject(p.root));
     });
   };

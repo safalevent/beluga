@@ -422,6 +422,17 @@ async function hasLanded(dir: string, base: string, tip = 'HEAD'): Promise<boole
   return false;
 }
 
+/**
+ * Whether commit `tip`'s work is on the remote branch `upstream` ("origin/main") as last fetched or
+ * pushed: merged, squashed or rebased in (see landedIn). Only the remote-tracking ref counts, never
+ * the local branch of that name: a merge kept on this computer is not on the remote yet (BLG-1391).
+ */
+export async function onRemote(dir: string, tip: string, upstream: string): Promise<boolean> {
+  const sha = (ref: string): Promise<string | undefined> => tryGit(dir, ['rev-parse', '--verify', '--quiet', `${ref}^{commit}`]).then((s) => s?.trim() || undefined);
+  const [head, into] = await Promise.all([sha(tip), sha(`refs/remotes/${upstream}`)]);
+  return Boolean(head && into && (await landedIn(dir, head, into)));
+}
+
 /** What a remote already has: every remote-tracking branch, and the fork pull requests' heads kept here. */
 const ON_A_REMOTE = ['--remotes', `--glob=${PULL_HEADS}/*`] as const;
 

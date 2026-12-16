@@ -332,6 +332,8 @@ export interface ReadyRun {
   readonly path?: string;
   /** The setup new worktrees run there (worked out for that system, kept on that computer). */
   readonly setup?: string;
+  /** Setup couldn't be made to work there (BLG-1419): ready without it, in words. Its agent is told. */
+  readonly setupTrouble?: string;
 }
 
 export const firstSteps = (project: string, plastic = false): ReadyStep[] => [
@@ -348,7 +350,7 @@ export function withStep(run: ReadyRun, id: StepId, patch: Partial<Omit<ReadySte
 
 /** What it's doing, said once: "Getting build-box ready: cloning, Node 20, npm ci". */
 export function readyLine(run: Pick<ReadyRun, 'computer' | 'steps' | 'state'>): string {
-  if (run.state === 'done') return `${run.computer} is ready`;
+  if (run.state === 'done') return `${run.computer} is ready${run.steps.some((st) => st.id === 'setup' && st.state === 'failed') ? ', without its setup' : ''}`;
   const failed = run.steps.find((s) => s.state === 'failed');
   if (failed) return `${run.computer} couldn’t get ready: ${failed.error ?? failed.label}`;
   if (run.state === 'asking') return `${run.computer} needs tools installed first`;

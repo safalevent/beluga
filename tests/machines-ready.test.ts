@@ -209,6 +209,24 @@ describe('a run on a pretend computer', () => {
     expect(readyLine(failed)).toBe('build-box couldn’t get ready: build-box isn’t signed in to GitHub, so it can’t get the repository');
   });
 
+  it('a setup that fails there gets one for that system; when that fails too, it’s ready without it and says so (BLG-1419)', async () => {
+    const asked: string[] = [];
+    const troubles: string[] = [];
+    const fixed = computer({ tools: { node: 'v20.1.0' }, workOutSetup: async () => 'make setup', fixSetup: async (_p, failed, _out, system) => (asked.push(`${failed} on ${system}`), { command: 'npm ci' }) });
+    const r1 = new Readying(fixed.deps);
+    const ok = await settled(r1, r1.start('git@github.com:Kayra/bob-api.git').id, ['done', 'failed']);
+    expect(ok).toMatchObject({ state: 'done', setup: 'npm ci' });
+    expect(asked).toEqual(['make setup on Linux, packages with apt, no sudo']);
+
+    const stuck = computer({ tools: { node: 'v20.1.0' }, workOutSetup: async () => 'make setup', fixSetup: async () => undefined, setupTrouble: (_p, words) => void troubles.push(words) });
+    const r2 = new Readying(stuck.deps);
+    const done = await settled(r2, r2.start('git@github.com:Kayra/bob-api.git').id, ['done', 'failed']);
+    expect(done.state).toBe('done');
+    expect(done.steps.find((s) => s.id === 'setup')).toMatchObject({ state: 'failed', error: 'Failed: make: command not found' });
+    expect(troubles).toEqual(['`make setup` failed on build-box (make: command not found)']);
+    expect(readyLine(done)).toBe('build-box is ready, without its setup');
+  });
+
   it('refuses an origin that isn’t a git address, and gives the same run while one is going', () => {
     const r = new Readying(computer().deps);
     expect(() => r.start('--upload-pack=x')).toThrow();

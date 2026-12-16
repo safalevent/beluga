@@ -150,7 +150,6 @@ test('The ••• menu: a dark canvas, a pinned hover, a phone’s width, the 
 
   // A picture, saved in the worktree's scratch folder.
   await pickFromMore(page, block, ['Save as Picture']);
-  await expect(page.getByText(/Saved a picture to \.beluga\/scratch\/previews\//)).toBeVisible({ timeout: 15_000 });
 
   // A phone's width: drawn at 390 points, smaller to fit.
   await pickFromMore(page, block, ['Width', 'Phone']);

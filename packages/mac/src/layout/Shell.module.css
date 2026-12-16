@@ -89,37 +89,6 @@
   color: var(--text-2);
   font-size: 12.5px;
 }
-.toasts {
-  position: fixed;
-  left: 50%;
-  bottom: 96px;
-  z-index: 80;
-  transform: translateX(-50%);
-  pointer-events: none;
-}
-.toast {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  max-width: min(560px, 80vw);
-  padding: 7px 14px;
-  border-radius: 18px;
-  background: color-mix(in srgb, var(--bg-raised) 92%, transparent);
-  backdrop-filter: blur(24px) saturate(1.6);
-  -webkit-backdrop-filter: blur(24px) saturate(1.6);
-  box-shadow: var(--shadow-pop);
-  animation: toastIn var(--dur) var(--ease-out);
-}
-@keyframes toastIn {
-  from {
-    opacity: 0;
-    transform: translateY(6px);
-  }
-}
-.toastText {
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
 .connecting {
   display: grid;
   place-items: center;

@@ -215,6 +215,8 @@ export const API = {
   'session.setPrefs': args(PrefsPatch),
   // Tests and builds taking turns on this computer (BLG-1212): its size, what heavy work gets, free memory, what runs now.
   'session.heavyWork': args(),
+  // Run now (BLG-1427): a test or build waiting for its turn starts at once, past the limit. Its tool call's id.
+  'session.heavyRunNow': args(z.string().regex(/^[\w-]{1,128}$/)),
   'session.setPlanMode': args(channel, bool),
   // Full Autopilot in a conversation (BLG-981): a stand-in agent answers what your agent asks there (a plan's own: the plan).
   'session.setAutopilot': args(channel, bool),

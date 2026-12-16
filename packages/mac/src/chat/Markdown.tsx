@@ -52,6 +52,7 @@ import { linkPaths, parsePathHref } from '@beluga/shared/render/path-refs.js';
 import { PathLink } from './PathLink.js';
 import s from './chat.module.css';
 import { thisComputer } from '../lib/os-words.js';
+import { selectWholeOnDoubleClick } from '../lib/select-whole.js';
 
 
 /** A code block in a message: Copy, and Run for shell commands (`onRun`: your own and your own Claude's only). */
@@ -382,7 +383,7 @@ export const Markdown = memo(function Markdown({ text, paths = false, localImage
       if (className?.includes('math-inline')) return <MathTex tex={code} display={false} />;
       if (className?.includes('math-display')) return <MathTex tex={code} display />;
       // Inline code that stands for something (a color, a status, keys…) is drawn as it (views/inline-model.ts).
-      if (!className && !code.includes('\n')) return <InlineCode text={code} fallback={<code className={s.inlineCode}>{children}</code>} />;
+      if (!className && !code.includes('\n')) return <InlineCode text={code} fallback={<code className={s.inlineCode} onDoubleClick={selectWholeOnDoubleClick}>{children}</code>} />;
       // A diagram Claude drew (docs/graphs.md): only data, drawn with the window's own pieces.
       if (isGraphFence(lang)) return <MessageGraph code={code} localImages={localImages} />;
       // Board tasks Claude shows (shared/task-refs.ts): live cards that open the task.

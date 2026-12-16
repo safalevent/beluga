@@ -548,8 +548,10 @@ export async function buildCore(input: Config, hooks: CoreHooks, opts: { readonl
             stopCompanion = async (): Promise<void> => undefined;
             await stop();
           },
-          startAccount: async () => {
+          startAccount: async (how) => {
             startCompanion();
+            // Only to join your devices (BLG-1402): this device isn't anyone on the network until it has joined.
+            if (how?.network === false) return;
             const now = loadSettings();
             const sw = networkSwitchOf(session);
             sw?.rename(now.displayName ?? now.name ?? config.name);

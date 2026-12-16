@@ -14,15 +14,33 @@ Everything here is in **Settings › Your Computers**.
 
 ## Adding a computer
 
-**Add a Computer…** offers two ways.
+**Add a Computer…** opens on plain steps (BLG-1404):
 
-- **Over SSH.** Pick one of your hosts (from your ssh config) or type `you@host`, then **Add**.
+1. Install Beluga on the other Mac or PC (**Get Beluga**).
+2. Open Beluga there and click **I Already Use Beluga**.
+3. On the same Wi-Fi, it shows up in the list by itself: click **Add…**, and pick the four pictures
+   it shows. Otherwise, type the code it shows in the box and click **Add**.
+
+Can't type on this Mac? **Show a Code Here Instead** shows a code here. On the new device, click
+**I Already Use Beluga › Type a Code** and type it. The new device then hands its own pairing to
+this Mac, and it goes on the same way: the four pictures here, **Allow** there, **Join** here. The
+code works once, for 10 minutes (`src/machines/invite.ts`).
+
+A Mac or PC with the Beluga app always joins as one of **your** devices, using your account. It
+never keeps an account of its own on the network. (Before BLG-1401, a Windows PC was taken for a
+headless server, because the app there is `beluga-mac.exe`.)
+
+The **•••** next to the title has the other ways:
+
+- **Add Over SSH…** Pick one of your hosts (from your ssh config) or type `you@host`, then **Add**.
   Beluga reaches it with your own ssh (your keys, your agent; it never asks for or keeps a
   password), puts Beluga on it and starts it when it needs to, and opens a pairing there. The
   pictures the computer printed over SSH have to match the ones the app shows; then you're asked
   to add it. From a terminal: `beluga connect you@host --pair`.
-- **Link or Code.** On the computer, run `beluga pair --computer`: it prints a link, a 12-character
-  code and a QR, good once, for 10 minutes. Paste either in the app and press **Add**.
+- **A Server Without the App…** On the computer, run `beluga pair --computer`: it prints a link, a
+  12-character code and a QR, good once, for 10 minutes. Type the code (or paste the link) in the box
+  on the first screen and press **Add**. On Windows, the installer puts the `beluga` command on your
+  PATH (BLG-1400).
 
 Either way you see **four pictures** here and on the computer. When they match, press **Join**:
 your identity signs the computer in, and from then on it lets in your Beluga apps and phones, and
@@ -73,9 +91,19 @@ once. The computer's cached state on this Mac (`machines/cache.ts`) skips such a
 Every Mac or PC of yours that runs the Beluga app is the same you. There is no main one: each one
 drives the others, and the others drive it.
 
-- **Adding one.** On the other Mac, run `beluga pair --computer`, then use **Add a Computer… › Link
-  or Code** here. Because that Mac has the app, it joins as one of your devices, not as a computer
-  that only does work. Check the four pictures, then press **Join**.
+- **Adding one.** On the new Mac or PC, click **I Already Use Beluga** on the welcome (BLG-1398).
+  On the same network, your Beluga app asks **Add “name”?** by itself: click **Add…**, pick the
+  four pictures the new one shows (out of three sets), then click **Allow** on the new one.
+  Elsewhere, type the code it shows in **Add a Computer…**, or click **Show a Code Here Instead**
+  there and type that code in **Type a Code** on the new one. (`beluga pair --computer` on it does
+  the same from a terminal.) Because that Mac has the app, it joins as one
+  of your devices, not as a computer that only does work.
+- **How it is found.** While I Already Use Beluga shows, the new device says so over mDNS
+  (`_beluga-pair._tcp.local`, `src/machines/nearby.ts`), with its pairing link. Anyone on the
+  network can read that link, so it joins only when both sides say yes: Allow on the new device
+  (the pairing holds the app's Join until then), and the right pictures picked on the app. A
+  device you can't see can't be added by a blind click. Not Now keeps one device's offer away
+  for 10 minutes.
 - **Each drives the other.** Your other Mac is in **Your Computers** on this one, and this one is in
   its list. **Runs on** in either app can start a worktree, a run or a chat on the other.
 - **Let My Other Devices Run Work Here** is on by default. Turn it off on a Mac, and your other

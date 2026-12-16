@@ -58,6 +58,10 @@ export interface ReadyDeps {
   readonly addProject: (dir: string) => Promise<{ readonly id: string } | { readonly error: string }>;
   /** Its setup worked out for this system and kept here → the command (none: it needs none). */
   readonly workOutSetup: (projectId: string, system: string) => Promise<string | undefined>;
+  /** Setup failed here: what it should be on this system, kept here (`none`: it needs none; undefined: no answer). */
+  readonly fixSetup?: (projectId: string, failed: string, output: string, system: string) => Promise<{ readonly command: string } | { readonly none: true } | undefined>;
+  /** Setup can't be made to work here: new worktrees skip it, and their agent is told these words. */
+  readonly setupTrouble?: (projectId: string, words: string) => void;
   readonly gh: () => Promise<'signed_in' | 'signed_out' | 'missing'>;
   readonly system: () => Promise<ReadySystem>;
   /** The projects folder set here (none: the usual one). */
@@ -251,24 +255,58 @@ export class Readying {
     return this.checkTools(id);
   }
 
-  /** The setup new worktrees run here, worked out for this system and kept on this computer. */
+  /**
+   * The setup new worktrees run here, worked out for this system and kept on this computer. When it
+   * fails, an agent works out one for this system (Windows may have no make); when that fails too, the
+   * project is ready without it (BLG-1419): the work starts, and its agent is told what failed.
+   */
   private async setup(id: string): Promise<void> {
     const run = this.runs.get(id)!;
     this.step(id, 'setup', { state: 'active', label: 'Working out its setup' });
-    const sys = await this.deps.system();
-    const command = await this.deps.workOutSetup(run.projectId!, systemNote(sys));
+    const system = systemNote(await this.deps.system());
+    const command = await this.deps.workOutSetup(run.projectId!, system);
     if (!command) {
       this.set({ ...this.step(id, 'setup', { state: 'skipped', label: 'No setup needed' }), state: 'done' });
       return;
     }
-    // Run once in its folder, with the tools just checked (it runs again in each new worktree there).
-    this.step(id, 'setup', { state: 'active', label: `Setup: ${command}`, detail: 'Running…' });
-    const ran = await this.deps.sh(command, { cwd: run.path!, timeoutMs: SETUP_MS });
-    if (ran.code !== 0) {
-      const last = ran.out.trim().split('\n').filter(Boolean).pop();
-      return this.fail(id, 'setup', `${command} failed on ${run.computer}${last ? `: ${last.slice(0, 200)}` : ''}`, { words: 'Run it there', command });
+    const first = await this.runSetup(id, command);
+    if (first.ok) return this.setupDone(id, command);
+    // Not right for this system: an agent works out one that is, and that runs once.
+    this.step(id, 'setup', { state: 'active', label: 'Finding a setup that works here', detail: `${command} failed${first.last ? `: ${first.last}` : ''}` });
+    const fix = await this.deps.fixSetup?.(run.projectId!, command, first.out, system).catch(() => undefined);
+    if (fix && 'none' in fix) {
+      this.set({ ...this.step(id, 'setup', { state: 'skipped', label: 'No setup needed', detail: undefined }), state: 'done' });
+      return;
     }
-    this.set({ ...this.step(id, 'setup', { state: 'done', detail: 'Runs in each new worktree here too' }), state: 'done', setup: command });
+    if (fix) {
+      const second = await this.runSetup(id, fix.command);
+      if (second.ok) return this.setupDone(id, fix.command);
+      return this.withoutSetup(id, fix.command, second.last);
+    }
+    return this.withoutSetup(id, command, first.last);
+  }
+
+  private async runSetup(id: string, command: string): Promise<{ readonly ok: boolean; readonly out: string; readonly last?: string }> {
+    this.step(id, 'setup', { state: 'active', label: `Setup: ${command}`, detail: 'Running…' });
+    const ran = await this.deps.sh(command, { cwd: this.runs.get(id)!.path!, timeoutMs: SETUP_MS });
+    const last = ran.out.trim().split('\n').filter(Boolean).pop()?.slice(0, 200);
+    return { ok: ran.code === 0, out: ran.out, ...(last ? { last } : {}) };
+  }
+
+  private setupDone(id: string, command: string): void {
+    this.set({ ...this.step(id, 'setup', { state: 'done', label: `Setup: ${command}`, detail: 'Runs in each new worktree here too' }), state: 'done', setup: command });
+  }
+
+  /** Setup can't be made to work here: the project is ready without it, and the work's agent is told. */
+  private withoutSetup(id: string, command: string, last: string | undefined): void {
+    const run = this.runs.get(id)!;
+    const words = `\`${command}\` failed on ${run.computer}${last ? ` (${last})` : ''}`;
+    this.deps.setupTrouble?.(run.projectId!, words);
+    this.set({
+      ...this.step(id, 'setup', { state: 'failed', label: `Setup: ${command}`, error: `Failed${last ? `: ${last}` : ''}`, detail: undefined, fix: { words: 'Starting without it. Its agent is told, and sets up what the work needs' } }),
+      state: 'done',
+      setupTrouble: words,
+    });
   }
 }
 
@@ -381,6 +419,8 @@ export function realReadyDeps(s: Session, name: () => string): ReadyDeps {
     },
     setCopy: (projectId, mode) => s.workspaces?.manager.setCopy(projectId, mode),
     workOutSetup: async (projectId, system) => s.workbench?.workOutFor(projectId, system),
+    fixSetup: async (projectId, failed, output, system) => s.workbench?.fixSetupFor(projectId, failed, output, system),
+    setupTrouble: (projectId, words) => s.workbench?.setupTroubleFor(projectId, words),
   };
 }
 

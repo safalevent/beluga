@@ -483,6 +483,9 @@ async fn start(app: &AppHandle, args: &[String]) -> Result<Endpoint, String> {
     let (mut cmd, own_pid) = base_command(app)?;
     cmd.arg("daemon").arg("--keep-alive").args(args);
     cmd.env("PATH", login_path().await);
+    // The app started it, so this install has a screen: pairing joins it as one of your devices, never
+    // as a headless computer with an account of its own (src/machines/join.ts hasScreen, BLG-1401).
+    cmd.env("BELUGA_SCREEN", "1");
     // Windows has no signal to ask it to finish: it stops cleanly once its input closes, when
     // this app quits or crashes (src/daemon/stop-on-input.ts).
     if cfg!(windows) {

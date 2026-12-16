@@ -148,7 +148,7 @@ export interface WorkbenchDeps {
   /** Calls back when fonts are installed or removed; returns how to stop (injected in tests). */
   readonly watchFonts?: (onChange: () => void) => () => void;
   /** What a project's setup should be after it failed in `dir` (a small model looks). */
-  readonly fixSetup?: (dir: string, failed: string, output: string) => Promise<SetupFix | undefined>;
+  readonly fixSetup?: (dir: string, failed: string, output: string, system?: string) => Promise<SetupFix | undefined>;
   /** What a project's run command should be after it failed in `dir` (a model looks). */
   readonly fixRun?: (dir: string, failed: string, output: string) => Promise<ScriptFix | undefined>;
   /** A project's setup and/or run worked out from its files (a model looks); undefined when no Claude can. */
@@ -2039,6 +2039,32 @@ export class Workbench {
     return this.manager.yourScripts(projectId).skipSetup ? undefined : this.manager.scripts(projectId).setup?.command;
   }
 
+  /**
+   * A project's setup failed while this computer was made ready for it (BLG-1419): an agent looks
+   * at its files, the failure and this system, and says what the setup should be here. What it says
+   * is kept for this computer only. → the new command, `none` (it needs none), or undefined (no answer).
+   */
+  async fixSetupFor(projectId: string, failed: string, output: string, system: string): Promise<SetupFix | undefined> {
+    const project = this.manager.list.find((p) => p.id === projectId);
+    if (!project?.root || !this.deps.fixSetup) return undefined;
+    const fix = await this.deps.fixSetup(project.root, failed, output, system).catch(() => undefined);
+    if (!fix || ('command' in fix && fix.command === failed)) return undefined;
+    if ('none' in fix) this.remember(project.id, { setup: undefined, skipSetup: true, setupTrouble: undefined }, []);
+    else this.remember(project.id, { setup: fix.command, skipSetup: undefined, setupTrouble: undefined }, ['setup']);
+    return fix;
+  }
+
+  /**
+   * Setup can't be made to work on this computer (BLG-1419): new worktrees here skip it instead of
+   * failing each time, and their agent is told what failed, to set things up itself if its task needs it.
+   */
+  setupTroubleFor(projectId: string, words: string): void {
+    if (!this.manager.list.some((p) => p.id === projectId)) return;
+    const claudes = (this.manager.yourScripts(projectId).byClaude ?? []).filter((k) => k !== 'setup');
+    this.manager.setScripts(projectId, { setup: undefined, skipSetup: true, setupTrouble: words, byClaude: claudes.length ? claudes : undefined });
+    void this.deps.controller.refresh();
+  }
+
   private workOutIn(projectId: string, dir: string, system?: string): Promise<void> | undefined {
     const project = this.manager.list.find((p) => p.id === projectId);
     if (!project?.root || !this.deps.workOutScripts) return undefined;
@@ -2048,8 +2074,9 @@ export class Workbench {
     if (yours.looked) return undefined;
     const now = this.manager.scripts(project.id);
     // A setup guessed from lockfiles (`npm install`) can miss part of the project: Claude checks it too.
-    // A Makefile or justfile target is the project's own word, not a guess.
-    const guessed = now.setup?.source === 'detected' && !/^(make|just) /.test(now.setup.command) ? now.setup.command : undefined;
+    // A Makefile or justfile target is the project's own word, not a guess, except on a computer
+    // being made ready for it (`system`): a Windows one often has no make (BLG-1419).
+    const guessed = now.setup?.source === 'detected' && (system || !/^(make|just) /.test(now.setup.command)) ? now.setup.command : undefined;
     const want = { setup: (!now.setup || Boolean(guessed)) && !yours.skipSetup, run: !now.run };
     if (!want.setup && !want.run) return undefined;
     const asked = this.deps.workOutScripts(dir, { ...want, ...(system ? { system } : {}) });
@@ -2152,7 +2179,7 @@ export class Workbench {
       const value = command.trim() || undefined;
       // Choosing a setup yourself overrides one learned as unneeded; either one is no longer Claude's.
       const claudes = (this.manager.yourScripts(projectId).byClaude ?? []).filter((k) => k !== kind);
-      const learned = { ...(kind === 'setup' ? { skipSetup: undefined } : {}), byClaude: claudes.length ? claudes : undefined };
+      const learned = { ...(kind === 'setup' ? { skipSetup: undefined, setupTrouble: undefined } : {}), byClaude: claudes.length ? claudes : undefined };
       if (team) {
         this.manager.setScripts(projectId, { [kind]: value }, { inRepo: true });
         this.manager.setScripts(projectId, { [kind]: undefined, ...learned });
@@ -2177,13 +2204,13 @@ export class Workbench {
     if (!ws || ws.kind === 'main' || !project?.root) return undefined;
     const now = this.manager.scripts(project.id).setup;
     return {
-      brief: buildSetupAppend(project.name, now?.command, now?.source),
+      brief: buildSetupAppend(project.name, now?.command, now?.source, this.manager.yourScripts(project.id).setupTrouble),
       set: (command, why) => {
         const value = command.trim();
         if (!value) return 'Give the whole setup command.';
         if (!this.manager.list.some((p) => p.id === project.id)) return 'That project is gone.';
         if (value === this.manager.scripts(project.id).setup?.command) return `The setup is already \`${value}\`.`;
-        this.remember(project.id, { setup: value, skipSetup: undefined }, ['setup']);
+        this.remember(project.id, { setup: value, skipSetup: undefined, setupTrouble: undefined }, ['setup']);
         this.deps.toast(`Setup for ${project.name} is now \`${value}\`: ${why}`, 'success');
         return `Saved: new worktrees of ${project.name} run \`${value}\` (the owner approves it once the first time it runs by itself).`;
       },

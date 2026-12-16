@@ -711,7 +711,7 @@ export interface AgentBackend {
   /** A side question about a conversation (/btw): a fork of its session, no tools, nothing kept (agent/btw.ts). */
   btw?(req: import('./btw.js').BtwRequest): Promise<string>;
   /** What a project's setup should be after `failed` failed in `dir` (a small model looks). */
-  fixSetup?(dir: string, failed: string, output: string): Promise<SetupFix | undefined>;
+  fixSetup?(dir: string, failed: string, output: string, system?: string): Promise<SetupFix | undefined>;
   /** What a project's run command should be after `failed` failed in `dir` (a model looks). */
   fixRun?(dir: string, failed: string, output: string): Promise<ScriptFix | undefined>;
   /** A project's setup and/or run command, worked out from its files in `dir` (a model looks). */

@@ -4,7 +4,7 @@ import { summarizeTool } from '../../prompt.js';
 import { StepRecorder } from '../../step-recorder.js';
 import type { AgentRunInput, SubAgentEvent } from '../../types.js';
 import type { PromptResponse, SessionUpdate, ToolCall } from './acp.js';
-import { type BelugaCall, belugaCalls, resultText, touchedFiles } from './tools.js';
+import { type BelugaCall, belugaCalls, openCodeTool, resultText, touchedFiles } from './tools.js';
 
 /**
  * How one ACP agent names its tools (OpenCode's, or Copilot's: runtime/copilot/tools.ts): the
@@ -147,7 +147,7 @@ export class OpenCodeEvents {
     const known = this.calls.get(toolCall.toolCallId);
     const { needsInput, inputKeys } = this.dialect;
     const merged = (): Record<string, unknown> => ({ ...(this.calls.get(toolCall.toolCallId)?.raw ?? {}), ...this.dialect.inputOf(toolCall) });
-    const tool = known?.tool ?? (toolCall.title ? this.dialect.toolOf(toolCall) : '');
+    const tool = known?.tool ?? (toolCall.title || toolCall.name ? this.dialect.toolOf(toolCall) : '');
     if (!tool) return undefined;
     if (!needsInput.has(tool) || Object.keys(merged()).some((k) => inputKeys.has(k))) return { tool, raw: merged() };
     const until = Date.now() + waitMs;
@@ -255,9 +255,9 @@ const NEEDS_INPUT = new Set(['read', 'write', 'edit', 'multiedit', 'patch', 'app
 const INPUT_KEYS = new Set(['filePath', 'file_path', 'filepath', 'path', 'command', 'pattern', 'patchText', 'url']);
 const WRITES = new Set(['write', 'edit', 'multiedit', 'patch', 'apply_patch']);
 
-/** OpenCode's tools: a call's first title is its tool id, its input comes in the updates after. */
+/** OpenCode's tools: the tool id (OpenCode 2's `name`, OpenCode 1's first title); its input comes in the updates after. */
 export const OPENCODE_DIALECT: AcpDialect = {
-  toolOf: (call) => call.title ?? 'tool',
+  toolOf: openCodeTool,
   inputOf: (call) => (call.rawInput && typeof call.rawInput === 'object' ? call.rawInput : {}),
   callsOf: belugaCalls,
   needsInput: NEEDS_INPUT,
