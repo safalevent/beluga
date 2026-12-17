@@ -5,7 +5,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { guardedBackend } from '../src/agent/runtime/guard.js';
 import { askOpenCodeBtw } from '../src/agent/runtime/opencode/btw.js';
 import { openCodeComplete, sideModel } from '../src/agent/runtime/opencode/complete.js';
-import { askEverything, configContent, fromSources, runConfig } from '../src/agent/runtime/opencode/config.js';
+import { SIDE_AGENT, askEverything, configContent, fromSources, runConfig, sideConfig } from '../src/agent/runtime/opencode/config.js';
 import { acpArgs, findOpenCode, generationOf, openCodeGeneration } from '../src/agent/runtime/opencode/connection.js';
 import { OPENCODE_CAPABILITIES } from '../src/agent/runtime/opencode/index.js';
 import { apiModels, parseApiModels, parseModels } from '../src/agent/runtime/opencode/models.js';
@@ -50,6 +50,19 @@ describe('Beluga’s config for an OpenCode run', () => {
     expect(out.question).toBe('deny');
     // Everything denied stays denied.
     expect(askEverything('deny')['*']).toBe('deny');
+  });
+
+  it('never lets OpenCode make a worktree of its own: Beluga makes them, one per task (B2-167)', () => {
+    // Even when your config allows everything, for every agent of a run and for a side call's.
+    const config = runConfig({ permission: { '*': 'allow', opencode_worktree_create: 'allow' }, agent: { reviewer: { permission: { opencode_worktree_create: 'allow' } } } });
+    const side = (sideConfig('answer').agent as Record<string, { permission: Record<string, unknown> }>)[SIDE_AGENT]!;
+    const all = [config.permission as Record<string, unknown>, ...Object.values(config.agent as Record<string, { permission: Record<string, unknown> }>).map((a) => a.permission), side.permission];
+    expect(all).toHaveLength(7);
+    for (const p of all) {
+      expect(p.opencode_worktree_create).toBe('deny');
+      // OpenCode 2 reads the keys in order and the last match wins: the deny comes after `*`.
+      expect(Object.keys(p).indexOf('opencode_worktree_create')).toBeGreaterThan(Object.keys(p).indexOf('*'));
+    }
   });
 
   it('names every agent, its own ones too, and keeps the plan agent from editing; carries on after a decline', () => {
