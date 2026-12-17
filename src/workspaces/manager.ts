@@ -32,6 +32,7 @@ import { moveToTrash } from './trash.js';
 import { dropFolderSessions, dropSession, pathVariants, sessionFoldersUnder } from '../agent/runtime/claude/claude-sessions.js';
 import { dropCodexSessions } from '../agent/runtime/codex/codex-sessions.js';
 import { dropOpenCodeFolder, dropOpenCodeSession } from '../agent/runtime/opencode/sessions.js';
+import { archiveOpenCodeSessions, restoreOpenCodeSessions } from '../agent/runtime/opencode/archive.js';
 import { dropCopilotFolder, dropCopilotSession } from '../agent/runtime/copilot/sessions.js';
 import { dropAgyFolder, dropAgySession } from '../agent/runtime/antigravity/sessions.js';
 import { addDay, dayKey } from './usage-days.js';
@@ -256,6 +257,10 @@ export class WorkspaceManager {
   /** What new branches in the project at `root` start with (its naming rule, else Settings › Workspaces; the session points this at your choice). */
   branchPrefix: (root: string) => string = () => BRANCH_PREFIX;
 
+  /** Archives sessions in OpenCode itself, with their subagents' (tests: a fake). */
+  archiveOpenCode: (req: Parameters<typeof archiveOpenCodeSessions>[0]) => Promise<number> = (req) => archiveOpenCodeSessions(req);
+  /** Brings them back there, for Restore (tests: a fake). */
+  restoreOpenCode: (req: Parameters<typeof restoreOpenCodeSessions>[0]) => Promise<boolean> = (req) => restoreOpenCodeSessions(req);
   /** Plastic's cm, for Plastic projects' tasks (tests: a fake). */
   cm: CmRunner = runCm;
   /** The user's Plastic ignore.conf, where Beluga's scratch folder is ignored (tests: one of their own). */
@@ -1735,9 +1740,64 @@ export class WorkspaceManager {
       if (manifest && !keeps && (await this.dropGitBranch(ws, manifest, opts).catch(() => false))) gone = manifest.head;
     }
     if (gone) opts.say?.(`Its branch ${ws.branch} had nothing on it, so it’s removed. Restore makes it again.`);
-    this.patchRecord(id, { archived: true, archiving: undefined, ...(gone ? { branchRemoved: { at: gone } } : {}), ...(dockerProjects.length ? { dockerProjects } : {}), ...(manifest ? { archive: { freedBytes: manifest.freedBytes, keptBytes: manifest.keptBytes, remake: manifest.remake, at: manifest.archivedAt } } : {}) });
+    this.patchRecord(id, { archived: true, archiving: undefined, ...(ws.sessionRuntime === 'opencode' ? { inOpenCode: 'archiving' as const } : {}), ...(gone ? { branchRemoved: { at: gone } } : {}), ...(dockerProjects.length ? { dockerProjects } : {}), ...(manifest ? { archive: { freedBytes: manifest.freedBytes, keptBytes: manifest.keptBytes, remake: manifest.remake, at: manifest.archivedAt } } : {}) });
     await this.refresh();
+    // In the background: OpenCode's server takes a second or more to start.
+    if (ws.sessionRuntime === 'opencode') void this.archiveInOpenCode(id);
     return manifest;
+  }
+
+  /** What OpenCode holds of a workspace: its session, and for a worktree of ours, every session that ran in its folder. */
+  private openCodeSessionsOf(ws: Workspace): Parameters<typeof archiveOpenCodeSessions>[0] {
+    const folder = ws.kind === 'worktree' && !ws.external && this.inOwnFolder(ws.path) ? ws.path : undefined;
+    return { sessionIds: ws.sessionId ? [ws.sessionId] : [], cwd: ws.projectRoot, ...(folder ? { folder } : {}) };
+  }
+
+  /**
+   * OpenCode archives it too, with its subagents' sessions (B2-168). `last`: the try after a restart;
+   * whatever comes of it, it isn't asked again. → whether OpenCode took it.
+   */
+  archiveInOpenCode(id: string, last = false): Promise<boolean> {
+    return this.inOpenCodeTurn(id, async () => {
+      const ws = this.find(id);
+      // Restored meanwhile: its sessions stay active.
+      if (!ws?.archived) return false;
+      const ok = await this.archiveOpenCode(this.openCodeSessionsOf(ws)).then(() => true, () => false);
+      if (this.find(id)?.archived && (ok || last)) this.patchRecord(id, { inOpenCode: ok ? 'archived' : undefined });
+      return ok;
+    });
+  }
+
+  /** Active again in OpenCode, what Beluga archived there. `last`: as for archiveInOpenCode. → whether OpenCode took it. */
+  restoreInOpenCode(id: string, last = false): Promise<boolean> {
+    return this.inOpenCodeTurn(id, async () => {
+      const ws = this.find(id);
+      // Archived again meanwhile: its sessions stay archived.
+      if (!ws || ws.archived) return false;
+      const ok = await this.restoreOpenCode(this.openCodeSessionsOf(ws)).catch(() => false);
+      if (this.records.find((r) => r.id === id)?.inOpenCode === 'restoring' && (ok || last)) this.patchRecord(id, { inOpenCode: undefined });
+      return ok;
+    });
+  }
+
+  private readonly openCodeTurns = new Map<string, Promise<unknown>>();
+
+  /** One at a time for a workspace, in the order asked: a Restore right after an Archive waits for it, so OpenCode ends as Beluga does. */
+  private inOpenCodeTurn<T>(id: string, job: () => Promise<T>): Promise<T> {
+    const turn = (this.openCodeTurns.get(id) ?? Promise.resolve()).then(job, job);
+    const kept = turn.catch(() => undefined).finally(() => {
+      if (this.openCodeTurns.get(id) === kept) this.openCodeTurns.delete(id);
+    });
+    this.openCodeTurns.set(id, kept);
+    return turn;
+  }
+
+  /** What OpenCode was never told (it failed to start, or a quit came first): asked once more, one after another. Once a run. */
+  async finishOpenCode(): Promise<void> {
+    for (const r of [...this.records]) {
+      if (r.inOpenCode === 'archiving' && r.archived) await this.archiveInOpenCode(r.id, true);
+      else if (r.inOpenCode === 'restoring' && !r.archived) await this.restoreInOpenCode(r.id, true);
+    }
   }
 
   /**
@@ -1984,8 +2044,11 @@ export class WorkspaceManager {
     // A Plastic task's: only the ones Plastic ignores (git's list would bring one in that the next check-in takes).
     if (ws.plasticTask) await copyEnvFiles(ws.projectRoot, ws.path, (await plasticEnvFiles(ws.projectRoot, this.cm).catch(() => undefined))?.files ?? []);
     else if (ws.kind === 'worktree') await copyEnvFiles(ws.projectRoot, ws.path);
-    this.patchRecord(id, { archived: false, archive: undefined, branchRemoved: undefined, ...(branch !== ws.branch ? { branch } : {}), ...(gone?.newest && baseCs !== undefined ? { plasticTask: { ...ws.plasticTask!, baseCs } } : {}) });
+    // Active again in OpenCode too, when Beluga archived it there (below, once it's back here).
+    const inOpenCode = Boolean(this.records.find((r) => r.id === id)?.inOpenCode);
+    this.patchRecord(id, { archived: false, archive: undefined, branchRemoved: undefined, inOpenCode: inOpenCode ? 'restoring' : undefined, ...(branch !== ws.branch ? { branch } : {}), ...(gone?.newest && baseCs !== undefined ? { plasticTask: { ...ws.plasticTask!, baseCs } } : {}) });
     await this.refresh();
+    if (inOpenCode) void this.restoreInOpenCode(id);
     return manifest;
   }
 

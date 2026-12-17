@@ -527,6 +527,8 @@ export class WorkspaceController {
       if (!this.archivesResumed) {
         this.archivesResumed = true;
         for (const id of this.deps.manager.archivesLeft) void this.archive(id, false, { quiet: true }).catch(() => undefined);
+        // And what OpenCode was never told of (B2-168): once more.
+        void this.deps.manager.finishOpenCode().catch(() => undefined);
       }
       const members = this.deps.store.getState().members;
       for (const p of projects) {
