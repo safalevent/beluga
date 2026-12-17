@@ -2325,12 +2325,6 @@ export class WorkspaceController {
   /** Plastic tasks whose agent is solving a merge conflict: merged when that turn ends (mergeSolved). */
   private readonly mergeWhenSolved = new Set<string>();
 
-  /** The board task a worktree ships, for its merge message: "MP2-8 Its title". */
-  private taskLabel(id: string): string | undefined {
-    const issue = issueForWorkspace(this.deps.store.getState().board, id);
-    return issue && `${issue.key} ${issue.title}`;
-  }
-
   /**
    * Push main, from a project (its id) or a worktree's branch button (its id). From a worktree, how
    * it went is a line in its chat too (BLG-1428): with no toasts on the Mac, a push that didn't go
@@ -2352,6 +2346,12 @@ export class WorkspaceController {
       say(`Couldn’t push: ${errorText(err)}`, 'error');
       throw err;
     }
+  }
+
+  /** The board task a worktree ships, for its merge message: "MP2-8 Its title". */
+  private taskLabel(id: string): string | undefined {
+    const issue = issueForWorkspace(this.deps.store.getState().board, id);
+    return issue && `${issue.key} ${issue.title}`;
   }
 
   /**
@@ -2655,6 +2655,17 @@ export class WorkspaceController {
     return undefined;
   }
 
+  /**
+   * A branch step failed (BLG-1428): nothing is left unsaid, and its agent finds out why and fixes it,
+   * in this worktree's chat. Main-folder steps (Push main, Update main) go through mainSync.askClaude.
+   */
+  fixFailedStep(id: string, step: string, error: string): void {
+    const ws = this.deps.manager.find(id);
+    if (!ws) return;
+    this.open(id);
+    this.deps.askClaude(failedStepPrompt(step, error, ws.branch), `${WS_PREFIX}${id}`);
+  }
+
   /** A Plastic task's files that aren't text and changed on both sides, for the conflict sheet to ask which side to keep (B2-108). */
   async binarySides(id: string): Promise<readonly BinarySides[]> {
     return (await this.act('Couldn’t read the conflict', () => this.deps.manager.binarySides(id))) ?? [];
@@ -2709,17 +2720,6 @@ export class WorkspaceController {
   private plasticOf(projectId: string): boolean {
     const project = this.deps.manager.list.find((p) => p.id === projectId);
     return Boolean(project && onPlastic(project));
-  }
-
-  /**
-   * A branch step failed (BLG-1428): nothing is left unsaid, and its agent finds out why and fixes it,
-   * in this worktree's chat. Main-folder steps (Push main, Update main) go through mainSync.askClaude.
-   */
-  fixFailedStep(id: string, step: string, error: string): void {
-    const ws = this.deps.manager.find(id);
-    if (!ws) return;
-    this.open(id);
-    this.deps.askClaude(failedStepPrompt(step, error, ws.branch), `${WS_PREFIX}${id}`);
   }
 
   /** Shrink the conversation's context: Claude summarizes what matters and continues from there. */
