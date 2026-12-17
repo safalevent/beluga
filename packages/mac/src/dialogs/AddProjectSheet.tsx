@@ -217,7 +217,7 @@ export function AddProjectSheet() {
                 <Icon name="folder" size={22} />
                 <div className={s.dropText}>
                   <strong>{webServed() ? 'Choose a project folder where Beluga runs' : 'Drop project folders here'}</strong>
-                  <span>A git project, or a folder full of them (new ones in it show up too).</span>
+                  <span>A git or Plastic project, or a folder full of them (new ones in it show up too).</span>
                 </div>
                 {canPickFolders() ? (
                   <Button variant="primary" onClick={() => void choose()}>
@@ -232,7 +232,7 @@ export function AddProjectSheet() {
               </div>
               <div className={s.list} role="list">
                 {shown.length === 0 ? (
-                  <div className={s.note}>{found === undefined ? 'Looking in your code folders…' : filter ? `Nothing called “${filter}”.` : 'No other git projects in ~/Projects, ~/Developer, ~/code and the like.'}</div>
+                  <div className={s.note}>{found === undefined ? 'Looking in your code folders…' : filter ? `Nothing called “${filter}”.` : 'No other projects in ~/Projects, ~/Developer, ~/code and the like.'}</div>
                 ) : (
                   shown.map((f) => {
                     const row = rows.get(f.path);

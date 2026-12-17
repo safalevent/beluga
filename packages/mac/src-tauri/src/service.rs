@@ -39,6 +39,8 @@ pub fn installed() -> bool {
     file().is_some_and(|f| f.exists())
 }
 
+// Windows has no service to start or stop here.
+#[cfg_attr(windows, allow(dead_code))]
 fn run(program: &str, args: &[&str]) -> bool {
     Command::new(program)
         .args(args)

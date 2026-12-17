@@ -91,10 +91,11 @@ export const hasDevDrives = (platform: string, release: string): boolean => plat
 /**
  * Whether a Dev Drive would make this project's worktrees instant (BLG-1062): Windows 11 with Dev
  * Drives (`release` as os.release() says it, "10.0.22631"), a drive that can't clone, no
- * submodules, and worktrees that cost something you'd notice.
+ * submodules, and worktrees that cost something you'd notice. Their size counts what git ignores
+ * too (node_modules, venvs: installed again in each worktree, cloned on a Dev Drive).
  */
 export function devDriveHelps(platform: string, release: string, weight: RepoWeight | undefined, submodules: boolean): boolean {
-  return hasDevDrives(platform, release) && !submodules && weight !== undefined && !weight.canClone && costs(weight).length > 0;
+  return hasDevDrives(platform, release) && !submodules && weight !== undefined && !weight.canClone && (costs(weight).length > 0 || weight.trackedBytes + (weight.ignoredBytes ?? 0) >= NOTICEABLE_BYTES);
 }
 
 /**

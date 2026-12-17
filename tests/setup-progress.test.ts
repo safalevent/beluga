@@ -35,7 +35,7 @@ describe('a setup command’s steps (BLG-1457)', () => {
     expect(progressLine(startProgress('make', 0), 5_000)).toBe('Running · 5s');
   });
 
-  it('runs in sh as written, and its markers say each step as it starts', async () => {
+  it.skipIf(process.platform === 'win32')('runs in sh as written, and its markers say each step as it starts', async () => {
     const script = instrumentSetup(singleUnits(['echo one', 'echo two', 'echo three']));
     const out = await sh(script);
     let p = startProgress('echo one && echo two && echo three', 0);
@@ -77,7 +77,7 @@ describe('installs at once', () => {
     expect(units.map((u) => [u.from, u.to])).toEqual([[1, 1], [2, 3], [4, 4], [5, 5], [6, 6]]);
   });
 
-  it('waits for every install it started, and fails when one did (after the others end)', async () => {
+  it.skipIf(process.platform === 'win32')('waits for every install it started, and fails when one did (after the others end)', async () => {
     const dir = repo({});
     const marker = path.join(dir, 'slow-ended');
     const units = [{ from: 1, to: 2, commands: ['exit 3', `sleep 0.2 && touch '${marker}'`] }];

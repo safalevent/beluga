@@ -144,7 +144,7 @@ describe('continuing an outside conversation in a worktree', () => {
     return { session, state: store.getState, runs, workspaces };
   }
 
-  it('makes a worktree from the folder’s commit, shows the conversation, resumes it there and leaves the original alone', { timeout: 20_000 }, async () => {
+  it('makes a worktree from the folder’s commit, shows the conversation, resumes it there and leaves the original alone', async () => {
     const dir = repo();
     const sessionId = writeSession(dir, 'Why does login fail on Safari?', { answer: 'The cookie is SameSite=Strict.' });
     const original = path.join(CLAUDE_HOME, 'projects', encodeProjectDir(dir), `${sessionId}.jsonl`);
