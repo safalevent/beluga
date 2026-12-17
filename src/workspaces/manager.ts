@@ -2413,7 +2413,7 @@ export class WorkspaceManager {
     const facts = { platform: this.platform, release: os.release(), projectDrive: path.win32.parse(path.win32.resolve(physical(project.root))).root.slice(0, 1) };
     if (this.platform !== 'win32') return planDevDrive({ ...facts, volumes: [], letters: [], projectBytes: 0 });
     const weight = project.plastic?.native ? undefined : await this.weights.weigh(project.root).catch(() => undefined);
-    const projectBytes = project.plastic?.native ? (await this.artWeightOf(project.root)).bytes : (weight?.trackedBytes ?? 0) + (weight?.ignoredBytes ?? 0);
+    const projectBytes = project.plastic?.native ? (await this.artWeightOf(project.root)).bytes : (weight?.trackedBytes ?? 0) + (weight?.ignoredBytes ?? 0) + (weight?.depBytes ?? 0);
     return planDevDrive({ ...facts, ...(await this.devDrive.volumes()), projectBytes });
   }
 

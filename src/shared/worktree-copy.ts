@@ -33,6 +33,8 @@ export interface RepoWeight {
   readonly trackedBytes: number;
   /** What else is in the main folder (caches, builds, data; not dependencies, which are reused on their own), once measured. */
   readonly ignoredBytes?: number;
+  /** Its dependencies (node_modules, venvs), which each worktree installs again where they can't be cloned; measured on Windows. */
+  readonly depBytes?: number;
   /** Space free where worktrees go. */
   readonly freeBytes: number;
   /** Whether worktrees can be cloned from the main folder here, and why not. */

@@ -96,7 +96,7 @@ export function useCopyField(project: { readonly id: string; readonly plastic?: 
   const w = choice?.weight;
   // The numbers behind it, but what the sentence already says.
   const size = w ? `${formatBytes(w.trackedBytes)} in ${w.trackedFiles.toLocaleString('en-US')} files` : '';
-  const facts = w ? [preview?.why.includes(size) ? '' : size, w.ignoredBytes ? `${formatBytes(w.ignoredBytes)} more that git ignores` : '', `${formatBytes(w.freeBytes)} free`].filter(Boolean).join(' · ') : undefined;
+  const facts = w ? [preview?.why.includes(size) ? '' : size, w.ignoredBytes ? `${formatBytes(w.ignoredBytes)} more that git ignores` : '', w.depBytes ? `${formatBytes(w.depBytes)} of dependencies` : '', `${formatBytes(w.freeBytes)} free`].filter(Boolean).join(' · ') : undefined;
   const hint = preview ? (
     <>
       {plasticWhy(preview.why, pending)}
