@@ -8,7 +8,8 @@ import { Tip, cx } from '../components/ui.js';
 import m from '../components/SpecMenu.module.css';
 import { useApp, useBeluga, useMachine } from '../lib/beluga.js';
 import { thisComputer, upFirst } from '../lib/os-words.js';
-import { MachineMark } from '../machines/MachineMark.js';
+import { MachineMark, placeMark } from '../machines/MachineMark.js';
+import { HereMark } from '../machines/HereMark.js';
 import { BEST, HERE, type RunsOn, rememberPick, runsOnName, runsOnRows, startingPick } from '../machines/runs-on-model.js';
 import { useMachines } from '../machines/use-machines.js';
 import { runtimeIn } from './ModelPicker.js';
@@ -16,8 +17,9 @@ import s from './composer.module.css';
 import r from './runs-on.module.css';
 
 /**
- * Runs on [icon] [name] (BLG-786): where new work goes, beside the mode and model wherever work is
- * made. It starts from Settings' Run New Work On and remembers the last pick per project. Only
+ * Where new work goes (BLG-786), as [icon] [name] beside the mode and model wherever work is made:
+ * the device alone, its kind's icon and its name (BLG-1441: "Runs on" is only the menu's heading and
+ * what a screen reader says). It starts from Settings' Run New Work On and remembers the last pick per project. Only
  * when you have a computer paired: without one, nothing here shows and nothing changes.
  */
 
@@ -67,11 +69,11 @@ export function useRunsOn(project: string | undefined): { readonly value: RunsOn
   return { value: startingPick(remembered, runOn, machines), set: (v) => pick(projectKey(project), v), machines };
 }
 
-/** A computer's mark, This Mac's laptop, or Best Available's gauge. */
-function Mark({ value, machines }: { value: RunsOn; machines: readonly MachineView[] }) {
+/** A computer's mark, This Mac's by its kind (BLG-1441), or Best Available's gauge. */
+function Mark({ value, machines, size = 12 }: { value: RunsOn; machines: readonly MachineView[]; size?: number }) {
   const machine = machines.find((x) => x.id === value);
-  if (machine) return <MachineMark machine={machine} size={12} />;
-  return <Icon name={value === BEST ? 'gauge' : 'laptop'} size={12} />;
+  if (machine) return <MachineMark machine={machine} size={size} />;
+  return value === BEST ? <Icon name="gauge" size={size} /> : <HereMark size={size} />;
 }
 
 /**
@@ -97,8 +99,7 @@ export function RunsOnPicker({ project, runtime, folder, bare = false }: { proje
     rows.map((row, i) => ({
       label: row.label,
       hint: row.line,
-      mark: row.machine ? <MachineMark machine={row.machine} size={13} /> : undefined,
-      ...(row.machine ? {} : { icon: row.value === HERE ? ('laptop' as const) : ('gauge' as const) }),
+      ...(row.machine || row.value === HERE ? { mark: placeMark(row.machine) } : { icon: 'gauge' as const }),
       ...(row.disabled ? { disabled: true } : {}),
       ...(row.value === value ? { checked: true } : {}),
       ...(i === 0 ? { header: 'Runs on' } : {}),
@@ -120,7 +121,7 @@ export function RunsOnPicker({ project, runtime, folder, bare = false }: { proje
           {rows.map((row) => (
             <Dropdown.Item key={row.value} className={m.item} disabled={row.disabled} onSelect={() => set(row.value)} data-checked={row.value === value || undefined} aria-label={`${row.label}: ${row.line}`}>
               <span className={m.line}>
-                <span className={r.mark}>{row.machine ? <MachineMark machine={row.machine} size={13} /> : <Icon name={row.value === HERE ? 'laptop' : 'gauge'} size={13} />}</span>
+                <span className={r.mark}>{row.machine ? <MachineMark machine={row.machine} size={13} /> : <Mark value={row.value} machines={machines} size={13} />}</span>
                 <span className={m.label}>{row.label}</span>
                 {row.value === value ? <Icon name="check" size={12} /> : null}
               </span>
@@ -134,9 +135,9 @@ export function RunsOnPicker({ project, runtime, folder, bare = false }: { proje
 }
 
 /**
- * Where this chat, plan or sentinel runs, as a label: the computer whose page it is, or This Mac.
- * Only when you have a computer paired. `inBox`: a chat's box, where only another computer is
- * worth saying, by its mark and name alone.
+ * Where this chat, plan or sentinel runs, as a label: the computer whose page it is, or This Mac,
+ * by its mark and name alone (BLG-1441). Only when you have a computer paired. `inBox`: a chat's
+ * box, where only another computer is worth saying.
  */
 export function RunsOnLabel({ tip = 'New work can run elsewhere.', inBox = false }: { tip?: string; inBox?: boolean }) {
   const machine = useMachine();
@@ -148,7 +149,6 @@ export function RunsOnLabel({ tip = 'New work can run elsewhere.', inBox = false
   return (
     <Tip label={tip}>
       <span className={cx(s.chip, r.chip, r.label)} aria-label={`Runs on ${name}`} data-runs-on={machine ?? HERE}>
-        {inBox ? null : <span className={r.words} data-runs-on-words>Runs on</span>}
         <Mark value={machine ?? HERE} machines={machines} />
         <span className={s.chipLabel}>{name}</span>
       </span>
@@ -156,13 +156,13 @@ export function RunsOnLabel({ tip = 'New work can run elsewhere.', inBox = false
   );
 }
 
-/** The picker as a sheet's row ("Runs on" beside it), for New Plan and New Sentinel; nothing without a computer paired. */
-export function RunsOnRow({ project, className, labelClassName }: { project?: string; className?: string; labelClassName?: string }) {
+/** The picker as a sheet's row, for New Plan and New Sentinel: the device alone (BLG-1441); nothing without a computer paired. */
+export function RunsOnRow({ project, className, alignClassName }: { project?: string; className?: string; /** A sheet whose rows line up behind a label column: an empty one, so the chip stays in line. */ alignClassName?: string }) {
   const { home } = useBeluga();
   if (!useMachines(home).length) return null;
   return (
     <div className={className}>
-      <span className={labelClassName}>Runs on</span>
+      {alignClassName ? <span className={alignClassName} aria-hidden /> : null}
       <RunsOnPicker {...(project ? { project } : {})} bare />
     </div>
   );

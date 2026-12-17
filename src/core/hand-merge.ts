@@ -21,8 +21,9 @@ export const HAND_MERGE_GRACE_MS = 90_000;
  * `mergedHead` is set once it's said, so each merge is said once, across restarts too.
  */
 export function handMergeDue(state: Pick<DomainState, 'prs' | 'plans' | 'board'>, ws: Workspace): boolean {
-  // A Plastic task: its changesets in the branch are its own merged state (branch-state), and git never runs there.
-  if (ws.kind !== 'worktree' || ws.archived || ws.pending || ws.plasticTask || !ws.branch || worktreeOrigin(ws) !== 'beluga') return false;
+  if (ws.kind !== 'worktree' || ws.archived || ws.pending || !ws.branch || worktreeOrigin(ws) !== 'beluga') return false;
+  // A Plastic task has no git: its merge is Beluga's, on the server, kept on its record (plasticTask.merged).
+  if (ws.plasticTask) return false;
   if (!ws.status?.landed || ws.status.changed > 0) return false;
   if (ws.mergedHead || ws.prDone !== undefined || ws.landOnBase || state.prs[ws.id]) return false;
   return !planOwnerOf(state.plans, state.board, ws.id);

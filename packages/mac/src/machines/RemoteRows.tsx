@@ -1,4 +1,6 @@
 import { useFilterView } from '../layout/ChatFilter.js';
+import { IDLE_SIGNAL, type Signal } from '../layout/attention-model.js';
+import { DotMark, LaterMark, SignalMark, nameClass, signalClass } from '../layout/signal-marks.js';
 import { useMemo } from 'react';
 import type { MachineView } from '@beluga/machines/machines.js';
 import { Icon } from '../components/Icon.js';
@@ -11,7 +13,7 @@ import { machineClientOf, machineUiOf } from './pane-clients.js';
 import { useApp } from '../lib/beluga.js';
 import { MachineMark } from './MachineMark.js';
 import { onMachine, paneOf } from './pane-model.js';
-import { type Tagged, remoteOnlyProjects, remoteWorkIn, shortName, whereLine } from './remote-work.js';
+import { type LocalProject, type RemoteWorkspace, type Tagged, remoteOnlyProjects, remoteChats, remoteWorkIn, shortName, whereLine } from './remote-work.js';
 import { useRemoteSources } from './use-remote.js';
 import c from './machines.module.css';
 
@@ -28,7 +30,7 @@ import c from './machines.module.css';
  */
 export function MachineChip({ machine, offline }: { machine: MachineView; offline?: boolean }) {
   return (
-    <span className={cx(c.rowTag, offline && c.rowTagOff)} title={`On ${machine.name}`} data-machine-chip={shortName(machine.name)}>
+    <span className={cx(c.rowTag, offline && c.rowTagOff)} title={`Runs on ${machine.name}: you drive it from here`} data-machine-chip={shortName(machine.name)}>
       <MachineMark machine={machine} size={13} />
     </span>
   );
@@ -59,30 +61,48 @@ function remoteItems(t: Tagged<{ readonly id: string; readonly kind: string }>, 
   ];
 }
 
-function RemoteWorkRow({ t, indent }: { t: Tagged<{ readonly id: string; readonly name: string; readonly kind: string }>; indent: number }) {
+/** What a row waits on there: as last seen, but nothing live (working, news, needs you) once the computer is offline. */
+const signalOf = (t: Tagged<RemoteWorkspace>): Signal => (t.offline ? IDLE_SIGNAL : (t.item.signal ?? IDLE_SIGNAL));
+
+/**
+ * A worktree or chat on another computer, drawn like a row of this Mac's (BLG-1434): a lit edge
+ * when it needs you, a count and a bold name for news, Claude's pulse while it works, else its git
+ * dot; then the computer's mark.
+ */
+function RemoteWorkRow({ t, indent }: { t: Tagged<RemoteWorkspace>; indent: number }) {
   const actions = useActions();
   const here = useOnPage(t.machine.id, t.item.id);
+  const signal = signalOf(t);
+  const git = t.item.git;
+  const quiet = signal.remindAt ? <LaterMark /> : git ? <DotMark tone={git.tone} /> : null;
+  const said = signal.tip || git?.label;
   const open = (): void => actions.run({ type: 'view', view: onMachine(t.machine.id, { kind: 'workspace', id: t.item.id, tab: 'chat' }) });
   return (
     <ActionsContext items={() => remoteItems(t, open)}>
       <Row
         indent={indent}
         selected={here}
-        className={cx(t.offline && c.offlineRow)}
+        className={cx(t.offline && c.offlineRow, signalClass(signal, here))}
         aria-label={`${t.item.name} on ${t.machine.name}`}
         data-machine-row={t.machine.id}
+        data-signal-row={signal.level}
         icon={<Icon name={t.item.kind === 'chat' ? 'chat' : 'branch'} size={13} />}
-        label={t.item.name}
-        detail={`${t.item.name} · ${whereLine(t)}`}
-        trailing={<MachineChip machine={t.machine} offline={t.offline} />}
+        label={<span className={nameClass(signal)}>{t.item.name}</span>}
+        detail={`${t.item.name}${said ? `: ${said}` : ''} · ${whereLine(t)}`}
+        trailing={
+          <>
+            <SignalMark signal={signal} fallback={quiet} working={t.item.kind === 'worktree' ? 'worktree' : 'claude'} />
+            <MachineChip machine={t.machine} offline={t.offline} />
+          </>
+        }
         onClick={open}
       />
     </ActionsContext>
   );
 }
 
-/** A project's worktrees and chats on your computers, under this Mac's project of the same name (`onlyHere`: folded, only the one you're on). */
-export function RemoteWorkRows({ name, indent, onlyHere = false }: { name: string; indent: number; onlyHere?: boolean }) {
+/** A project's worktrees and chats on your computers, under this Mac's project with the same origin, else name (`onlyHere`: folded, only the one you're on). */
+export function RemoteWorkRows({ project, indent, onlyHere = false, chats = false }: { project: LocalProject; indent: number; onlyHere?: boolean; chats?: boolean }) {
   const sources = useRemoteSources();
   const here = useApp((st) => {
     const { machine, view } = paneOf(st.view);
@@ -91,7 +111,8 @@ export function RemoteWorkRows({ name, indent, onlyHere = false }: { name: strin
   // The chat filter can't read another computer's rows: while it's on, only the one you're in shows.
   const filter = useFilterView();
   const only = onlyHere || filter.on;
-  const rows = useMemo(() => remoteWorkIn(name, sources).filter((t) => !only || `${t.machine.id}/${t.item.id}` === here), [name, sources, only, here]);
+  const { name, origin } = project;
+  const rows = useMemo(() => (chats ? remoteChats(sources) : remoteWorkIn({ name, ...(origin ? { origin } : {}) }, sources)).filter((t) => !only || `${t.machine.id}/${t.item.id}` === here), [name, origin, chats, sources, only, here]);
   return (
     <>
       {rows.map((t) => (
@@ -102,7 +123,7 @@ export function RemoteWorkRows({ name, indent, onlyHere = false }: { name: strin
 }
 
 /** Your computers' projects this Mac doesn't have: each with its computer, and its worktrees and chats. */
-export function RemoteProjects({ local }: { local: ReadonlySet<string> }) {
+export function RemoteProjects({ local }: { local: readonly LocalProject[] }) {
   const sources = useRemoteSources();
   const projects = useMemo(() => remoteOnlyProjects(local, sources), [local, sources]);
   if (!projects.length) return null;

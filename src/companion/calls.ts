@@ -42,6 +42,8 @@ export const PhoneCalls = {
   'session.submit': entry('session.submit', done),
   // 1.41 (BLG-702): an emoji reaction in a worktree's or the room's chat.
   'session.react': entry('session.react', done),
+  // BLG-1422: take a task-run notice's row out of a chat (nothing else changes).
+  'session.dismissTaskRun': entry('session.dismissTaskRun', done),
   'session.setAutopilot': entry('session.setAutopilot', done),
   'host.answerApproval': entry('host.answerApproval', done),
   'host.promote': entry('host.promote', done),
@@ -234,8 +236,17 @@ export const PhoneCalls = {
   // on a message waiting for an offline computer, and a copied Beluga's two choices (its Needs You item).
   'workspaces.takeOver': entry('workspaces.takeOver', done),
   'machines.outbox.cancel': entry('machines.outbox.cancel', z.boolean().optional()),
+  // 1.71 (BLG-1432): an ask for a computer the phone can't reach waits in your Mac's outbox → its id there.
+  'machines.outbox.add': entry('machines.outbox.add', z.object({ waiting: z.string() })),
   'machines.copy.makeMine': entry('machines.copy.makeMine', z.object({ copied: z.boolean() }).passthrough()),
   'machines.copy.startFresh': entry('machines.copy.startFresh', z.object({ copied: z.boolean() }).passthrough()),
+  // 1.70 (BLG-1408): Set Up one of your computers: start it, how it goes, Claude's code, Stop.
+  // 1.72 (BLG-1442): rename one of your computers, or pick its icon, from the phone → it as listed after.
+  'machines.look': entry('machines.look', z.object({ name: z.string() }).passthrough()),
+  'machines.setup.start': entry('machines.setup.start', z.object({ state: z.string() }).passthrough()),
+  'machines.setup.status': entry('machines.setup.status', z.object({ state: z.string() }).passthrough().nullable()),
+  'machines.setup.paste': entry('machines.setup.paste', z.object({ state: z.string() }).passthrough()),
+  'machines.setup.stop': entry('machines.setup.stop', z.object({ state: z.string() }).passthrough().nullable()),
 } as const;
 
 export type PhoneMethod = keyof typeof PhoneCalls;

@@ -88,6 +88,7 @@ describe('explainMergeError', () => {
     ['GraphQL: Changes requested by a reviewer (mergePullRequest)', 'reviews', /approving review/],
     ['GraphQL: Required status check "test" is expected. (mergePullRequest)', 'checks', /checks haven’t passed/],
     ['X Pull request #42 is not mergeable: the base branch policy prohibits the merge.\nTo have the pull request merged after all the requirements have been met, add the `--auto` flag.', 'blocked', /rules don’t allow/],
+    ['GraphQL: This branch can\'t be rebased (mergePullRequest)', 'rebase', /Squash and merge/],
     ['GraphQL: Auto merge is not allowed for this repository (enablePullRequestAutoMerge)', 'auto_off', /Allow auto-merge/],
     ['GraphQL: Squash merges are not allowed on this repository. (mergePullRequest)', 'method', /Squash merging isn’t allowed/],
     ['GraphQL: Pull Request is still a draft (mergePullRequest)', 'draft', /draft/],

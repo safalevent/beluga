@@ -24,8 +24,8 @@ describe('the window title areas', () => {
   // A menu opened by a plain (main-thread) command stays open inside WebView2's handler for the
   // page's call; after that the page's calls stop arriving, so the window's buttons and drag die.
   it('opens the app menu from an async command', () => {
-    const lib = readFileSync(path.join('packages', 'mac', 'src-tauri', 'src', 'lib.rs'), 'utf8');
-    expect(lib).toMatch(/#\[tauri::command\(async\)\]\s*fn popup_app_menu\(/);
+    const ctl = readFileSync(path.join('packages', 'mac', 'src-tauri', 'src', 'window_ctl.rs'), 'utf8');
+    expect(ctl).toMatch(/#\[tauri::command\]\s*pub async fn popup_app_menu\(/);
   });
 
   // An open Radix menu or dialog sets pointer-events: none on <body>; the window's own buttons

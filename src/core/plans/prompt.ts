@@ -565,7 +565,7 @@ export function proposedPrompt(p: { readonly key: string; readonly title: string
     '',
     `Add it to the plan with plan_update: add_task with issue "${p.key}"${p.milestone ? ` in milestone "${p.milestone.id}"` : ''} (or a later milestone if it can wait), with blocked_by where it must come after another task.`,
     p.autopilot ? 'The plan runs on Autopilot: it applies at once. Decide yourself; don\'t ask the user.' : 'The user approves it in the plan.',
-    `If it doesn't belong in this plan, say why in one line and take it off with task_update (key ${p.key}, status canceled or backlog): its milestone counts it as open until it is in the plan or closed.`,
+    `If it doesn't belong in this plan, say why in one line and take it off with task_update (key ${p.key}, status canceled; backlog still counts as open): its milestone counts it as open until it is in the plan or closed.`,
   ]
     .filter((l, i, all) => l !== '' || all[i - 1] !== '')
     .join('\n');

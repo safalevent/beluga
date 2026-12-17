@@ -134,6 +134,11 @@ export class Plans {
   private readOnly = false;
   private readonly now: () => number;
 
+  /** The folder plans.json is in (none: plans aren't saved). */
+  get dir(): string | null {
+    return this.deps.dir;
+  }
+
   constructor(private readonly deps: PlansDeps) {
     this.now = deps.now ?? Date.now;
     this.file = deps.dir ? new JsonFile(path.join(deps.dir, 'plans.json'), () => ({ version: 1, plans: this.plans }), deps.saveDelayMs ?? 300) : undefined;

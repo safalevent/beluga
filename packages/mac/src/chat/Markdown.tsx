@@ -349,7 +349,7 @@ export const Markdown = memo(function Markdown({ text, paths = false, localImage
       const image = parseAttachmentHref(href);
       if (image) {
         const label = /image \d+/.exec(String(children))?.[0] ?? 'image';
-        return <ImageChip href={href} label={label} title={`Open ${label}`} onClick={(e) => (e.preventDefault(), openLightbox([{ href, ...image, label }]))} />;
+        return <ImageChip href={href} label={label} title={`Open ${label}`} onClick={(e) => (e.preventDefault(), openLightbox([{ href, ...image, label }], 0, client))} />;
       }
       // A file or folder named in the words (shared/render/path-refs.ts): opens it, right-click for more.
       const path = parsePathHref(href);

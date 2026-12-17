@@ -5,7 +5,7 @@
  */
 
 /** Steps that work in the project's main folder: a worktree's agent can't change it, so a sync chat does. */
-export const MAIN_FOLDER_STEPS: ReadonlySet<string> = new Set(['push_main', 'update_main']);
+export const MAIN_FOLDER_STEPS: ReadonlySet<string> = new Set(['push_main', 'update_main', 'merge']);
 
 const ERROR_MAX = 1500;
 

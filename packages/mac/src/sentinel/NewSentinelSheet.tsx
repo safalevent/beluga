@@ -114,7 +114,7 @@ export function NewSentinelSheet({ projectId, way: first = 'describe', close }: 
           />
         </div>
         {/* Which computer it runs on (BLG-786). Only with a computer paired. */}
-        <RunsOnRow project={project === MAC_SCOPE ? undefined : project} className={s.row2} labelClassName={s.label} />
+        <RunsOnRow project={project === MAC_SCOPE ? undefined : project} className={s.row2} alignClassName={s.label} />
         {way === 'describe' ? (
           <Field label="What should it do?" htmlFor="sentinel-words" hint={`Your agent sets it up in ${projectName ?? ASSISTANT_TITLE}, looking at the project first when that helps. It starts paused: look it over, then Turn On.`}>
             <TextArea

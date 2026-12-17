@@ -6,6 +6,8 @@
  * tested on its own (tests/machines-ready.test.ts). Browser-safe: the app draws the same steps.
  */
 
+import type { SetupProgress } from '../shared/setup-progress.js';
+
 export type ReadyPlatform = 'macos' | 'linux' | 'windows';
 export type PackageManager = 'brew' | 'apt' | 'dnf' | 'apk';
 
@@ -307,6 +309,8 @@ export interface ReadyStep {
   /** What went wrong, in plain words. */
   readonly error?: string;
   readonly fix?: { readonly words: string; readonly command?: string };
+  /** A running setup's progress (BLG-1457): its step, since when, its last lines, its log there. */
+  readonly progress?: SetupProgress;
 }
 
 /** One run of getting a project ready there, as the app follows it (machines.ready.status). */
@@ -334,6 +338,11 @@ export interface ReadyRun {
   readonly setup?: string;
   /** Setup couldn't be made to work there (BLG-1419): ready without it, in words. Its agent is told. */
   readonly setupTrouble?: string;
+  /**
+   * Ready, with its setup still running there (BLG-1457): the work starts now, and its worktree's
+   * own setup waits for this one.
+   */
+  readonly setupRunning?: boolean;
 }
 
 export const firstSteps = (project: string, plastic = false): ReadyStep[] => [
@@ -350,6 +359,7 @@ export function withStep(run: ReadyRun, id: StepId, patch: Partial<Omit<ReadySte
 
 /** What it's doing, said once: "Getting build-box ready: cloning, Node 20, npm ci". */
 export function readyLine(run: Pick<ReadyRun, 'computer' | 'steps' | 'state'>): string {
+  if (run.state === 'done' && run.steps.some((st) => st.id === 'setup' && st.state === 'active')) return `${run.computer} is ready. Its setup goes on in the background`;
   if (run.state === 'done') return `${run.computer} is ready${run.steps.some((st) => st.id === 'setup' && st.state === 'failed') ? ', without its setup' : ''}`;
   const failed = run.steps.find((s) => s.state === 'failed');
   if (failed) return `${run.computer} couldn’t get ready: ${failed.error ?? failed.label}`;

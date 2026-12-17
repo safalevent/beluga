@@ -129,6 +129,19 @@ describe('a git worktree', () => {
     expect(existsSync(path.join(dirty.path, 'new.txt'))).toBe(true);
   });
 
+  it('that did nothing loses its branch with core.autocrlf on too (its files are CRLF on disk, LF in git)', async () => {
+    const { repo, mgr, id, has } = await project();
+    sh(repo, 'config', 'core.autocrlf', 'true');
+    const ws = await mgr.createWorktree(id, 'crlf');
+    // As a Windows checkout writes it: git still sees no change.
+    writeFileSync(path.join(ws.path, 'README.md'), '# hi\r\n');
+    sh(ws.path, 'add', 'README.md');
+    expect(sh(ws.path, 'status', '--porcelain')).toBe('');
+    await mgr.archive(ws.id);
+    expect(has(ws.branch!)).toBe(false);
+    expect(mgr.find(ws.id)?.branchRemoved).toBeDefined();
+  });
+
   it('with a pull request, or with a task started from its branch, keeps its branch', async () => {
     const { mgr, id, has } = await project();
     const parent = await mgr.createWorktree(id, 'parent');

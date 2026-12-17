@@ -64,6 +64,23 @@ export class FriendBook {
     return true;
   }
 
+  /**
+   * A friend moved to another identity (moves.ts, checked before this): one record on the new id, with
+   * the name and the date you became friends kept. Already a friend on the new id too: that one stays,
+   * dated from the older of the two. → the record on the new id.
+   */
+  move(from: string, card: Card): FriendRecord {
+    if (!verifyCard(card)) throw new Error("That person's keys don't check out");
+    const old = this.get(from);
+    if (!old) throw new Error('Not a friend');
+    const there = this.get(card.peerId);
+    const taken = this.list.find((f) => f.peerId !== from && f.peerId !== card.peerId && f.card.address === card.address);
+    if (taken) throw new Error(`That address on the network is ${taken.name}'s`);
+    const record: FriendRecord = { peerId: card.peerId, publicKey: card.publicKey, name: there?.name ?? old.name, addedAt: Math.min(old.addedAt, there?.addedAt ?? old.addedAt), card };
+    this.save([...this.list.filter((f) => f.peerId !== from && f.peerId !== card.peerId), record]);
+    return record;
+  }
+
   remove(peerId: string): boolean {
     if (!this.has(peerId)) return false;
     this.save(this.list.filter((f) => f.peerId !== peerId));

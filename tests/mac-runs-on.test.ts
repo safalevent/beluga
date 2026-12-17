@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { MachineView } from '../src/machines/machines.js';
-import { BEST, HERE, REMEMBERED_PICKS, chatStartArgs, holdReason, reachFirst, rememberPick, runsOnRows, startingPick, whyNot } from '../packages/mac/src/machines/runs-on-model.js';
+import { BEST, HERE, REMEMBERED_PICKS, chatStartArgs, holdReason, reachFirst, rememberPick, runsOnRows, startingPick, switchPlaces, whyNot } from '../packages/mac/src/machines/runs-on-model.js';
 
 /**
  * Runs on (BLG-786): the rows of its menu, why a computer can't take the work, the one plain line
@@ -150,5 +150,19 @@ describe('a computer that looks asleep is reached first, not refused (BLG-1325)'
   it('a row that can’t run the agent stays greyed, asleep or not', () => {
     const rows = runsOnRows([box], 'codex', 'This Mac', NOW);
     expect(rows[1]).toMatchObject({ disabled: true });
+  });
+});
+
+describe('switchPlaces (BLG-1431)', () => {
+  it('lists a sleeping computer to wake, one on another version as held, and leaves out the one it is on', () => {
+    const on = computer({ id: 'a', name: 'on' });
+    const awake = computer({ id: 'b', name: 'awake' });
+    const asleep = computer({ id: 'c', name: 'asleep', status: 'offline', lastSeen: NOW - HOUR });
+    const older = computer({ id: 'd', name: 'older', readOnly: true });
+    expect(switchPlaces([on, awake, asleep, older], 'a')).toEqual([
+      { machine: awake, asleep: false },
+      { machine: asleep, asleep: true },
+      { machine: older, asleep: false, held: 'On another version: update it in Settings' },
+    ]);
   });
 });

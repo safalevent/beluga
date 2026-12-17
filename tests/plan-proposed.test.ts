@@ -47,6 +47,8 @@ describe('a task a plan’s task agent opens', () => {
     expect(woke[0]!.prompt).toContain('Fix the login race');
     expect(woke[0]!.prompt).toContain('Logins never fail twice');
     expect(woke[0]!.prompt).toContain(t.a.key);
+    // Backlog is still open on the board: the milestone would wait on it forever.
+    expect(woke[0]!.prompt).toContain('status canceled;');
   });
 
   it('holds its milestone open (not checked) until it is in the plan or closed', () => {

@@ -15,6 +15,7 @@ import { Settings } from './dialogs/Settings.js';
 import type { SettingsPane } from './lib/beluga.js';
 import { useRemoteWork } from './machines/use-remote.js';
 import { useRemoteAttentionWatch } from './machines/remote-attention.js';
+import { useMoveHereRunner } from './machines/RunsThere.js';
 import { Workbench } from './layout/Workbench.js';
 import { WindowControls } from './layout/WindowControls.js';
 import { useActions } from './lib/actions.js';
@@ -39,7 +40,7 @@ import { CopySheet } from './machines/CopySheet.js';
 import { SupportSheets } from './dialogs/SupportSheets.js';
 import { TelemetrySheets } from './dialogs/TelemetrySheets.js';
 import { useIdleAway, useTrayPresence } from './network/net-native.js';
-import { useUpdateActivity } from './lib/updates.js';
+import { useRemoteUpdate, useUpdateActivity } from './lib/updates.js';
 import { useChunkCare } from './lib/lazy-view.js';
 import { useState } from 'react';
 import { Onboarding, useOnboarding } from './onboarding/Onboarding.js';
@@ -190,6 +191,8 @@ export function App() {
   useRemoteWork(client, ui);
   // One bell for every computer (BLG-790): what waits on each, for the bell, Needs You and the Dock.
   useRemoteAttentionWatch(client);
+  // Move to This Mac waits for a computer that's off, and starts once it answers (BLG-1466).
+  useMoveHereRunner(client, ui.windowStore);
   // Speaking instead of typing: the talk shortcut, ↩ and esc while listening (Settings › Voice).
   useDictationSetup(client);
   useRememberProject();
@@ -218,6 +221,7 @@ export function App() {
   useIdleAway(client);
   useRequestNative(client);
   useUpdateActivity(client, actions);
+  useRemoteUpdate(client);
   return (
     <Tooltip.Provider delayDuration={450} skipDelayDuration={200}>
       {/* Behind the welcome the app can't be tabbed to or read out. */}

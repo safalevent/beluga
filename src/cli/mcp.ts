@@ -171,8 +171,9 @@ async function setEnabled(on: boolean, args: readonly string[]): Promise<string>
 
 async function urlText(args: readonly string[]): Promise<string> {
   const [route] = routesOf(args, 'url');
-  if (!route) return `${externalUrl(externalPort())}\n`;
   const status = daemonRunning() ? ((await callDaemon('external.status')) as ExternalStatus) : undefined;
+  // The running Beluga's own port: BELUGA_EXTERNAL_PORT in its environment, not this terminal's.
+  if (!route) return `${status?.url ?? externalUrl(externalPort())}\n`;
   const url = status?.routes?.find((r) => r.kind === route)?.url;
   if (!url) throw new Error(`The ${route} route is not open. Run beluga mcp on --${route}.`);
   return `${url}\n`;

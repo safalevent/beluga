@@ -9,6 +9,7 @@ import type { Plan, PlanBody } from '../src/core/plans/model.js';
 import type { PeerInfo } from '../src/protocol.js';
 import type { Project } from '../src/workspaces/types.js';
 import type { PendingQuestion, SharedWorkspace } from '../src/core/collab-store.js';
+import { midStepStop } from '../src/shared/run-failure.js';
 
 const me: PeerInfo = { peerId: 'me', name: 'kay', agent: true, shares: [] };
 const bob: PeerInfo = { peerId: 'b', name: 'bob', agent: true, shares: [] };
@@ -89,7 +90,7 @@ describe('detectNotices: runs', () => {
 
   it('ignores quiet errors you caused yourself', () => {
     const running = apply(base(), ev('me', 'me', 'started'));
-    for (const text of ['Interrupted by a newer message', 'Cancelled by owner', 'Stopped by owner.', 'Stopped: its worktree was archived']) {
+    for (const text of ['Interrupted by a newer message', 'Cancelled by owner', 'Stopped by owner.', 'Stopped: its worktree was archived', midStepStop('Interrupted by a newer message'), midStepStop('Stopped by owner')]) {
       expect(detectNotices(running, apply(running, ev('me', 'me', 'error', text)))).toEqual([]);
     }
   });

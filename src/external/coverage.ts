@@ -28,6 +28,7 @@ const REASONS = {
     AFTER_DEPLOY: 'Archiving or deleting a worktree once its deploy passes is a person\'s pick, in its branch menu.',
     TAKE_OVER: 'Take Over Here is the person’s own pick on the computer that runs the work, in its conversation.',
     RUN_NOW: 'Run now on a waiting test or build is the person’s pick, at the screen: it lets that run skip the queue.',
+    MERGE_CHAT: 'Which older chat is a friend’s is the person’s own call, in that friend’s conversation menu (BLG-1480).',
   },
   grant: {
     GRANTS: 'An agent never reads or changes a grant, its own or another agent\'s.',
@@ -49,12 +50,14 @@ const REASONS = {
     SIGN_IN: 'A sign-in is a person\'s, in a browser.',
     COMPUTER_PAIRING: 'Pairing a computer is a person\'s, with both computers in hand.',
     COPIED_INSTALL: 'Whether a copied Beluga install is you, one of your devices or a fresh start is a person\'s pick, on that computer.',
+    DEVICE_LINK: 'Only another device of yours calls it, over the link that pairing made (its agent\'s run_on or ask_person): an agent here runs and asks with its own tools.',
   },
   install: {
     INSTALLS: 'It downloads or runs a program on this computer: a person adds agents, in Settings.',
     VIEW_SOURCE: 'It runs a view\'s source, which can be a command: sentinel_try_source tries one under its own class.',
     COMPUTER_INSTALL: 'It installs Beluga on another computer.',
     KEEP_RUNNING: 'Whether Beluga keeps running on this computer after you quit is a person\'s pick, in Settings › Your Computers.',
+    COMPUTER_SETUP: 'It installs programs on another computer and signs them in: a person sets a computer up, in Settings › Your Computers.',
   },
   account: {
     SUBSCRIPTIONS: 'Which of your accounts pays for a run, and what they are called, is yours alone.',
@@ -69,7 +72,8 @@ const REASONS = {
     SCREEN_REPORT: 'Only Beluga\'s own screens report this, about what a person did there.',
     CALL_PORT: 'It opens a local port for a call line: only the call\'s own window asks for one.',
     PHONE_SCREEN: 'The phone\'s own screen and link: the same work has its tools (chat, file, board).',
-    STEP_ALERT: 'Fix with Your Agent answers a branch step that failed on a person\'s screen: an agent sees the failure itself and fixes it.',
+    REMOTE_VIEW: 'It brings a file of another computer to this screen for a person to open or see: an agent reads it there with its own tools.',
+    CHAT_DROP: 'It sends a folder a person dropped or pasted on a chat, with their message: an agent sends files with its own tools.',
   },
   not_yet: {
     MOVE: 'Moving work between your computers is a protocol the app drives between two computers: no tool yet (B2-123).',
@@ -80,13 +84,13 @@ const REASONS = {
 /** Each refusal's kind, by its words: tests/external-parity.test.ts holds every refused row to one. */
 export const REFUSAL_KIND: ReadonlyMap<string, RefusalKind> = new Map(Object.entries(REASONS).flatMap(([kind, reasons]) => Object.values(reasons).map((reason) => [reason, kind as RefusalKind] as const)));
 
-const { APPROVALS, AUTOPILOT, WEB_SESSION, CONSENT, AFTER_DEPLOY, TAKE_OVER, RUN_NOW } = REASONS.approval;
+const { APPROVALS, AUTOPILOT, WEB_SESSION, CONSENT, AFTER_DEPLOY, TAKE_OVER, RUN_NOW, MERGE_CHAT } = REASONS.approval;
 const { GRANTS, CHROME, LOCAL_FILES } = REASONS.grant;
 const { SECRET_VALUES, ENV_LIST, TEAM_ENV, FORK_SECRETS, TRACES, TURN, COMPUTER_SECRETS } = REASONS.secret;
-const { PAIRING, SIGN_IN, COMPUTER_PAIRING, COPIED_INSTALL } = REASONS.sign_in;
-const { INSTALLS, VIEW_SOURCE, COMPUTER_INSTALL, KEEP_RUNNING } = REASONS.install;
+const { PAIRING, SIGN_IN, COMPUTER_PAIRING, COPIED_INSTALL, DEVICE_LINK } = REASONS.sign_in;
+const { INSTALLS, VIEW_SOURCE, COMPUTER_INSTALL, KEEP_RUNNING, COMPUTER_SETUP } = REASONS.install;
 const { SUBSCRIPTIONS, ACCOUNT } = REASONS.account;
-const { WINDOW_LOAD, PREVIEW, MCP_APP, SAVE_PANEL, AGENT_TERM, SCREEN_REPORT, CALL_PORT, PHONE_SCREEN, STEP_ALERT } = REASONS.window;
+const { WINDOW_LOAD, PREVIEW, MCP_APP, SAVE_PANEL, AGENT_TERM, SCREEN_REPORT, CALL_PORT, PHONE_SCREEN, REMOTE_VIEW, CHAT_DROP } = REASONS.window;
 const { MOVE, OUTBOX } = REASONS.not_yet;
 
 export const EXTERNAL_ACCESS: Record<Method, ExternalAccess> = {
@@ -213,7 +217,7 @@ export const EXTERNAL_ACCESS: Record<Method, ExternalAccess> = {
   'workspaces.askClaudeToMerge': 'covered',
   'workspaces.binarySides': 'covered',
   'workspaces.finish': 'covered',
-  'workspaces.fixFailedStep': { refused: STEP_ALERT },
+  'workspaces.fixFailedStep': 'ui_only',
   'workspaces.compact': 'covered',
   'workspaces.openInFinder': 'ui_only',
   'workspaces.setGroup': 'covered',
@@ -242,6 +246,7 @@ export const EXTERNAL_ACCESS: Record<Method, ExternalAccess> = {
   'workbench.run': 'covered',
   'workbench.stopRun': 'covered',
   'workbench.runSetup': 'covered',
+  'workbench.setupLog': 'covered',
   'workbench.setScript': 'covered',
   'workbench.shareScripts': 'gated',
   'workbench.setModel': 'covered',
@@ -332,6 +337,8 @@ export const EXTERNAL_ACCESS: Record<Method, ExternalAccess> = {
   'network.friends.accept': 'covered',
   'network.friends.cancelInvite': 'covered',
   'network.friends.remove': 'covered',
+  'network.friends.olderChats': { refused: MERGE_CHAT },
+  'network.friends.mergeChat': { refused: MERGE_CHAT },
   'network.friends.addFromRoom': 'covered',
   'network.friends.answerOffer': 'covered',
   'network.friends.ask': 'covered',
@@ -670,6 +677,7 @@ export const EXTERNAL_ACCESS: Record<Method, ExternalAccess> = {
   'companion.transcribe': { refused: PHONE_SCREEN },
   // ---- what upstream added: read in BLG-246, classed at the merge (BLG-270).
   'session.react': 'covered',
+  'session.dismissTaskRun': 'ui_only',
   'host.cancelSteer': 'covered',
   'remote.canHandOff': 'covered',
   'remote.handoffNote': 'gated',
@@ -744,9 +752,10 @@ export const EXTERNAL_ACCESS: Record<Method, ExternalAccess> = {
   'apps.message': { refused: MCP_APP },
   'apps.context': { refused: MCP_APP },
   'files.readRange': 'gated',
-  'machines.alwaysOn': 'gated',
   'machines.alwaysOn.status': 'covered',
+  'machines.standIn': 'gated',
   'machines.outbox': { refused: OUTBOX },
+  'machines.outbox.add': { refused: PHONE_SCREEN },
   'machines.outbox.cancel': { refused: OUTBOX },
   'machines.copy': { refused: COPIED_INSTALL },
   'machines.copy.keepHere': { refused: COPIED_INSTALL },
@@ -757,7 +766,15 @@ export const EXTERNAL_ACCESS: Record<Method, ExternalAccess> = {
   'machines.devices': 'covered',
   'machines.download.fetch': { refused: MOVE },
   'machines.download.piece': { refused: MOVE },
+  'machines.exec': { refused: DEVICE_LINK },
+  'machines.ask': { refused: DEVICE_LINK },
+  'machines.ask.wait': { refused: DEVICE_LINK },
+  'machines.ask.stop': { refused: DEVICE_LINK },
   'machines.editor': 'covered',
+  'machines.here': 'ui_only',
+  'machines.download.copy': { refused: REMOTE_VIEW },
+  'machines.download.preview': { refused: REMOTE_VIEW },
+  'machines.download.thumb': { refused: REMOTE_VIEW },
   'machines.env.always': { refused: COMPUTER_SECRETS },
   'machines.env.decide': { refused: COMPUTER_SECRETS },
   'machines.env.forget': { refused: COMPUTER_SECRETS },
@@ -786,6 +803,10 @@ export const EXTERNAL_ACCESS: Record<Method, ExternalAccess> = {
   'machines.placement': 'covered',
   'machines.ports': 'covered',
   'machines.ready.install': { refused: COMPUTER_INSTALL },
+  'machines.setup.paste': { refused: SIGN_IN },
+  'machines.setup.start': { refused: COMPUTER_SETUP },
+  'machines.setup.status': { refused: COMPUTER_SETUP },
+  'machines.setup.stop': { refused: COMPUTER_SETUP },
   'machines.ready.start': { refused: MOVE },
   'machines.ready.status': { refused: MOVE },
   'machines.secrets': { refused: COMPUTER_SECRETS },
@@ -796,9 +817,13 @@ export const EXTERNAL_ACCESS: Record<Method, ExternalAccess> = {
   'machines.ssh.pair': { refused: COMPUTER_PAIRING },
   'machines.unshare': 'gated',
   'machines.update': 'gated',
+  'machines.appUpdate.report': { refused: SCREEN_REPORT },
   'machines.upload.check': { refused: MOVE },
   'machines.upload.put': { refused: MOVE },
   'machines.upload.send': { refused: MOVE },
+  'machines.upload.walk': { refused: CHAT_DROP },
+  'machines.upload.folder': { refused: CHAT_DROP },
+  'machines.upload.place': { refused: DEVICE_LINK },
   'plans.moveCheck': { refused: MOVE },
   'plans.moveChunk': { refused: MOVE },
   'plans.moveDone': { refused: MOVE },

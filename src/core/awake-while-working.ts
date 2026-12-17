@@ -10,12 +10,16 @@ import { busyChannels, type Store } from './store.js';
 export function keepAwakeWhileWorking(store: Store, awake: Awake = new Awake({ why: 'An agent is working' })): () => void {
   let seen: unknown;
   let on: boolean | undefined;
+  let self: string | undefined;
   const follow = (): void => {
-    const { log, prefs } = store.getState();
-    if (log === seen && prefs.awakeWhileWorking === on) return;
+    const { log, prefs, selfId } = store.getState();
+    if (log === seen && prefs.awakeWhileWorking === on && selfId === self) return;
     seen = log;
     on = prefs.awakeWhileWorking;
-    awake.set('always', on !== false && busyChannels(log).size > 0);
+    self = selfId;
+    // Only runs on this computer: a peer's run works on theirs, and its end never comes here if they drop.
+    const mine = log.filter((l) => l.type === 'agent' && l.owner === selfId);
+    awake.set('always', on !== false && busyChannels(mine).size > 0);
   };
   const off = store.subscribe(follow);
   follow();

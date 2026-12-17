@@ -20,7 +20,7 @@ import { scrubbed } from './tools/read.js';
 /** What a call acts on, once its arguments are checked against what exists. */
 export type Resolved =
   /** `target`: the resolved id ("chat:abc"), empty when it touches no one thing. */
-  | { readonly target: string; readonly inScope: boolean; /** A chat this agent didn't start: at level ask, each call has a card with no Always. */ readonly foreign?: boolean; /** A setting of yours wants a card here, at every level. */ readonly mustAsk?: boolean; /** This call does more than its tool's class: a card at every level, whose Always holds for `project` until Beluga quits. */ readonly askProject?: boolean; /** What its card shows, when the target alone doesn't say. */ readonly detail?: string; /** What the card says the agent wants, in plain words. */ readonly wants?: string; /** The project it acts in: what an ask-project Always holds for. */ readonly project?: { readonly id: string; readonly name: string }; /** It cannot go now, for no fault of the agent (the worktree is busy): this is the result, with no card and no run, and it counts as no refusal. Read only once the scope allowed the call. */ readonly settled?: unknown }
+  | { readonly target: string; readonly inScope: boolean; /** A chat this agent didn't start: at level ask, each call has a card with no Always. */ readonly foreign?: boolean; /** A setting of yours wants a card here, at every level. */ readonly mustAsk?: boolean; /** This call does more than its tool's class: a card at every level, whose Always holds for `project` until Beluga quits. */ readonly askProject?: boolean; /** What its card shows, when the target alone doesn't say. */ readonly detail?: string; /** What the card says the agent wants, in plain words. */ readonly wants?: string; /** The project it acts in: what an ask-project Always holds for. */ readonly project?: { readonly id: string; readonly name: string }; /** A card of its own kind within the tool: its Always holds only for calls with the same word. */ readonly alwaysAs?: string; /** It cannot go now, for no fault of the agent (the worktree is busy): this is the result, with no card and no run, and it counts as no refusal. Read only once the scope allowed the call. */ readonly settled?: unknown }
   | { readonly denial: Denial; readonly message: string };
 
 /** A result with more than data in it, like a picture. */
@@ -177,7 +177,7 @@ async function gatedCall(def: ExternalToolDef, args: Record<string, unknown>, gr
 
   let decidedBy: 'rule' | 'person' = 'rule';
   const perProject = decision.outcome === 'ask-project' ? resolved.project : undefined;
-  const key = perProject ? `${grant.id} ${def.name} project:${perProject.id}` : `${grant.id} ${def.name}`;
+  const key = `${grant.id} ${def.name}${resolved.alwaysAs ? `:${resolved.alwaysAs}` : ''}${perProject ? ` project:${perProject.id}` : ''}`;
   if (decision.outcome !== 'allow' && !((decision.outcome === 'ask' || perProject) && deps.always.has(key))) {
     const once = decision.outcome === 'ask-once';
     const always = perProject ? ` (Always: for ${perProject.name}, until Beluga quits)` : '';

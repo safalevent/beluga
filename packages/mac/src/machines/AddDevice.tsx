@@ -37,7 +37,7 @@ export type AddStage =
 export const words = (err: unknown): string => (err instanceof Error ? err.message : String(err)).replace(/^Error:\s*/, '');
 const kindWord = (p: NearbyView['platform']): string => (p === 'macos' ? 'Mac' : p === 'windows' ? 'PC' : 'Linux computer');
 
-export function AddDevice({ onAdded, onClose }: { readonly onAdded: (name: string) => void; readonly onClose: () => void }) {
+export function AddDevice({ onAdded, onClose }: { readonly onAdded: (name: string, added?: MachineView) => void; readonly onClose: () => void }) {
   const { client } = useBeluga();
   const [stage, setStage] = useState<AddStage>({ at: 'guide' });
   const [said, setSaid] = useState<string>();
@@ -53,7 +53,7 @@ export function AddDevice({ onAdded, onClose }: { readonly onAdded: (name: strin
   const join = (name: string): void => {
     setStage({ at: 'finishing', name });
     void client.call('machines.join.approve').then(
-      (added) => onAdded((added as MachineView).name ?? name),
+      (added) => onAdded((added as MachineView).name ?? name, added as MachineView),
       (err: unknown) => back(words(err)),
     );
   };
@@ -184,7 +184,7 @@ function Guide({ said, onClose, onStage, onProblem }: { readonly said?: string; 
           </button>
         </li>
         <li>
-          Open Beluga there and click <b>I Already Use Beluga</b>.
+          Open Beluga there and click <b>I Already Use Beluga</b> (already signed in there? Sign out in its Settings › Account first).
         </li>
         <li>On the same Wi-Fi, it shows up below. Otherwise, type the code it shows.</li>
       </ol>

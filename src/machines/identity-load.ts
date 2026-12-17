@@ -22,12 +22,33 @@ import { readAlwaysOn } from './always-on-state.js';
 
 export const IDENTITY_FILE = 'identity.json';
 export const STANDBY_IDENTITY = 'identity-standby.json';
+/** The identity this install had before it joined your account (enrol-self.ts). */
+export const BEFORE_ENROL_IDENTITY = 'identity-before-enrol.json';
 
 /** Whose set this install is in (device-set.json), when it says. */
 const ownerOf = (dir: string): string | undefined => {
   const raw = readJson(path.join(dir, 'device-set.json')) as { owner?: { peerId?: unknown } } | undefined;
   return typeof raw?.owner?.peerId === 'string' ? raw.owner.peerId : undefined;
 };
+
+/** The account whose devices these are: the owner pinned when your identity left, else the signed roster's. */
+export function accountOwnerOf(dir: string): string | undefined {
+  const raw = readJson(path.join(dir, 'device-set.json')) as { owner?: { peerId?: unknown }; roster?: { owner?: unknown } } | undefined;
+  if (typeof raw?.owner?.peerId === 'string') return raw.owner.peerId;
+  return typeof raw?.roster?.owner === 'string' ? raw.roster.owner : undefined;
+}
+
+/**
+ * Why the friends network mustn't start here with `peerId`, or undefined when it may (BLG-1471).
+ * Friends know a person by one peer id: the account's. A computer of yours keeps a key of its own
+ * (a stand-in after a handover, a peer's device key); on the network it would be a new person,
+ * under this computer's own name, with none of your friends. So only the account's key goes online.
+ */
+export function notTheAccount(dir: string, peerId: string): string | undefined {
+  const owner = accountOwnerOf(dir);
+  if (!owner || owner === peerId) return undefined;
+  return 'This computer is one of your devices, and your friends network runs on another one: it stays there, so friends keep seeing one of you.';
+}
 
 /** An identity file, if it holds a key (and it's `owner`'s, when given). */
 export function readIdentityFile(file: string, owner?: string): Identity | undefined {

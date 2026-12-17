@@ -1933,7 +1933,8 @@ export class AgentHost {
           }
           if (record.tool && !record.parent) {
             if (record.status === 'running') openTools.add(record.id);
-            else openTools.delete(record.id);
+            // Every runtime closes its open steps as it stops (StepRecorder.finish): one closed by the stop stays cut.
+            else if (!controller.signal.aborted) openTools.delete(record.id);
             lastTool = record;
           }
           this.putStep(body.requestId, record, place?.cwd);

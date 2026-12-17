@@ -22,7 +22,7 @@ import { watchFolder } from './folder-watch.js';
 import { SESSION_RUNTIME_DEFAULT, carrySession, resumeFor } from '../agent/session-carry.js';
 import { sessionBefore } from '../agent/runtime/claude/session-rewind.js';
 import { promptRef, restoreSnapshot, snapshot, snapshotAt } from '../workspaces/snapshots.js';
-import type { AgentPlace, OpenPr } from '../agent/types.js';
+import type { AgentPlace, MergedPr, OpenPr } from '../agent/types.js';
 import type { AgentRef } from '../protocol.js';
 import type { Effort } from '../shared/settings-schema.js';
 import { resetDraftMode } from './draft-mode.js';
@@ -38,12 +38,13 @@ import { within } from '../workspaces/bounded-run.js';
 import { type EnvChange, envNotCopiedWords, scanEnvFiles } from '../workspaces/env.js';
 import type { DeleteLoss, DeletePlan, Project, PullHead, RenameResult, Workspace } from '../workspaces/types.js';
 import { type MergeResult, git, gitEnv, onRemote, tryGit } from '../workspaces/git.js';
-import { mergeIntoMainPrompt, plasticSolvePrompt } from '../agent/sync-main.js';
-import { onPlastic } from './branch-state.js';
-import { type LandState, issueForWorkspace } from './board/model.js';
+import type { KeptMergeResult } from '../workspaces/merge-keep.js';
 import { HAND_MERGE_GRACE_MS, handMergeDue } from './hand-merge.js';
 import { failedStepPrompt } from '../shared/step-failure.js';
 import { type PushMainOutcome, pushWords } from '../workspaces/push-main.js';
+import { mergeIntoMainPrompt, plasticSolvePrompt } from '../agent/sync-main.js';
+import { onPlastic } from './branch-state.js';
+import { type LandState, issueForWorkspace } from './board/model.js';
 import type { FoundConversation } from '../agent/runtime/claude/claude-sessions.js';
 import type { ShareService } from './shares.js';
 import { type LogItem, type Store, type WorkspaceTab, busyChannels, isRunning, mergedText, settleRun } from './store.js';
@@ -1035,6 +1036,7 @@ export class WorkspaceController {
       // Code only (BLG-1063): what it leaves out, and where that is.
       ...(ws.kind === 'worktree' && ws.copy === 'lean' && ws.leftOut?.length ? { lean: { folders: ws.leftOut, main: ws.projectRoot } } : {}),
       ...this.openPrOf(ws),
+      ...this.mergedPrOf(ws),
       ...this.landsOnOf(ws),
       ...(ws.kind === 'worktree' && this.plasticOf(ws.projectId) ? { plastic: true as const } : {}),
       ...(ws.kind === 'worktree' && ws.carried?.files.length ? { carried: { from: ws.carried.from, paths: ws.carried.files.map((f) => f.path) } } : {}),
@@ -1062,6 +1064,20 @@ export class WorkspaceController {
     if (ws.kind !== 'worktree' || ws.askOnly || !ws.branch || pr?.state !== 'OPEN') return {};
     const fork = pullOfBranch(ws.path, ws.branch) !== undefined;
     return { openPr: { number: pr.number, url: pr.url, branch: ws.branch, push: state.prefs.pushToPr !== false, ...(fork ? { fork: true } : {}) } };
+  }
+
+  /**
+   * A worktree's merged pull request (BLG-1451): where and how it went in, from its merged line in the
+   * chat, so its agent says the facts (a rebase writes new hashes) instead of guessing from git.
+   */
+  private mergedPrOf(ws: Workspace): { mergedPr?: MergedPr } {
+    const state = this.deps.store.getState();
+    const pr = state.prs[ws.id];
+    if (ws.kind !== 'worktree' || ws.askOnly || pr?.state !== 'MERGED') return {};
+    const channel = `${WS_PREFIX}${ws.id}`;
+    const line = [...state.log].reverse().find((l) => l.channel === channel && l.type === 'system' && l.merged?.number === pr.number);
+    const mark = line?.type === 'system' ? line.merged : undefined;
+    return { mergedPr: { number: pr.number, into: mark?.into ?? 'its base', ...(mark?.method ? { method: mark.method } : {}), ...(mark?.commits !== undefined ? { commits: mark.commits } : {}) } };
   }
 
   /** Straight to main, with no open pull request: the branch its work lands on (see core/land-on-base.ts). */
@@ -1612,7 +1628,7 @@ export class WorkspaceController {
       // A conversation that goes on keeps the instructions it began with (the main folder's: questions only, never
       // commit), so the worktree's own rules go with this message, unseen: a Plastic task's check-in above all (B2-102).
       const place = goesOn ? this.place(channel) : undefined;
-      const rules = place && !place.askOnly ? buildCommitAppend(place.openPr, place.landsOn, place.plastic, place.plasticTask, place.carried).trim() : '';
+      const rules = place && !place.askOnly ? buildCommitAppend(place.openPr, place.landsOn, place.shipped ? undefined : place.mergedPr, place.plastic, place.plasticTask, place.carried).trim() : '';
       const first = rules ? `${prompt}\n\n<note>\nThis conversation is in a worktree of its own now, not in the main folder: you can change files here. These rules replace the main folder’s.\n${rules}\n</note>` : prompt;
       await this.startWhen(undefined, goesOn ? first : () => this.handedOff(fromName, channel, prompt), channel, !opts.repeat && (rules ? prompt : goesOn || prompt));
     })();
@@ -2343,9 +2359,9 @@ export class WorkspaceController {
    * `push`: once merged, main goes to its remote too (Push main: never forced; its own toast says how it went).
    * `force`: see WorkspaceManager.merge.
    */
-  async merge(id: string, opts: { readonly push?: boolean; readonly force?: boolean; readonly failed?: (why: string) => void } = {}): Promise<MergeResult | undefined> {
+  async merge(id: string, opts: { readonly push?: boolean; readonly force?: boolean; readonly failed?: (why: string) => void } = {}): Promise<KeptMergeResult | undefined> {
     // A merge of it going from somewhere else (the UI and an agent at once): one that merges is this one's answer too; one that didn't leaves this one to try.
-    for (let going; (going = this.merging.get(id) as Promise<MergeResult | undefined> | undefined); ) {
+    for (let going; (going = this.merging.get(id) as Promise<KeptMergeResult | undefined> | undefined); ) {
       const done = await going.catch(() => undefined);
       if (done?.ok) return done;
       if (this.merging.get(id) === going) this.merging.delete(id);
@@ -2366,7 +2382,7 @@ export class WorkspaceController {
     }
   }
 
-  private async mergeNow(id: string, ws: Workspace, opts: { readonly push?: boolean; readonly force?: boolean; readonly failed?: (why: string) => void }): Promise<MergeResult | undefined> {
+  private async mergeNow(id: string, ws: Workspace, opts: { readonly push?: boolean; readonly force?: boolean; readonly failed?: (why: string) => void }): Promise<KeptMergeResult | undefined> {
     const result = await this.act("Couldn't merge", () => this.deps.manager.merge(id, this.taskLabel(id), opts.force), undefined, opts.failed ? { failed: opts.failed } : {});
     if (!result) return undefined;
     this.deps.store.dispatch({ type: 'conflicts', id, files: !result.ok && result.reason === 'conflict' ? result.files : [] });
@@ -2381,6 +2397,7 @@ export class WorkspaceController {
       const project = this.deps.manager.list.find((p) => p.id === ws.projectId);
       if (result.mainFolder && project) this.mainSync.settle(project, ws.name, result.mainFolder);
       this.deps.toast(ws.plasticTask ? `Merged ${ws.branch} into ${ws.base} on Plastic${stayed}` : `Merged ${ws.branch} into ${into} in the main folder.${remote}`, 'success');
+      if ('stash' in result && result.stash) this.deps.toast(`Your own changes in the main folder didn’t go back cleanly. They’re safe in the stash “${result.stash}”.`, 'warn');
       // What its remote must have for its task to be Done (BLG-1391).
       const waiting = await this.unpushedMark(id);
       const pushed = push ? await this.mainSync.push(ws.projectId) : undefined;
@@ -2399,8 +2416,13 @@ export class WorkspaceController {
       this.deps.toast(`The main folder is on ${result.current}, not ${result.expected}. Switch it to ${result.expected} first.`, 'warn');
       return result;
     }
+    if (result.reason === 'dirty' && result.untracked) {
+      const message = `The main folder has files git doesn’t track that this merge adds (${result.files.slice(0, 3).join(', ')}), and git won’t overwrite them. Delete or move them there, then merge again.`;
+      this.deps.toast(message, 'warn');
+      return { ...result, message };
+    }
     if (result.reason === 'dirty') {
-      this.deps.toast(`Not merged: your uncommitted changes in the main folder clash with this work (${result.files.slice(0, 3).join(', ')}). Your changes are as they were. Commit or stash them, then merge again.`, 'warn');
+      this.deps.toast(`Not merged: your uncommitted changes in the main folder clash with this work (${result.files.slice(0, 3).join(', ')}). Your changes are as they were. Move them to a worktree, or commit them, then merge again.`, 'warn');
       return result;
     }
     this.deps.toast(mergeConflictWords(result.files), 'warn');

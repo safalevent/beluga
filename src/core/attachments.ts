@@ -1,9 +1,10 @@
 import { execFile } from 'node:child_process';
-import { copyFileSync, mkdirSync, promises as fs, realpathSync, statSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, promises as fs, realpathSync, statSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { belugaHome } from './home.js';
+import { gitBashToWindows } from '../shared/os-path.js';
 export { ATTACHMENT_SHARE, ATTACHMENT_SCHEME } from './attachment-share.js';
 import { ATTACHMENT_SHARE, ATTACHMENT_SCHEME } from './attachment-share.js';
 
@@ -381,7 +382,9 @@ export interface PathInfo {
 
 export function pathInfo(p: string): PathInfo {
   // ~ and ~/x, or ~\x on Windows: the rest joined the system's way (C:\Users\you\x).
-  const abs = /^~(?=$|[\\/])/.test(p) ? path.join(os.homedir(), p.slice(1)) : p;
+  const home = /^~(?=$|[\\/])/.test(p) ? path.join(os.homedir(), p.slice(1)) : p;
+  // A Git Bash path ("/c/Users/me/a.png") an agent on Windows wrote: the Windows path it names (BLG-1426).
+  const abs = (process.platform === 'win32' && !existsSync(home) ? gitBashToWindows(home) : undefined) ?? home;
   const base = { path: abs, name: path.basename(abs), size: 0, image: IMAGE_EXT.test(abs) };
   if (!path.isAbsolute(abs)) return { ...base, kind: 'missing' };
   try {

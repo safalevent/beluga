@@ -1,9 +1,9 @@
 import { plasticSolvePrompt } from '../src/agent/sync-main.js';
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { type FolderCloner, KEEP_OVER_DELETE, bringIntoTask, bringIntoPendingTask, pendingBinarySides, taskBinarySides, combineOnPlastic, createTask, followBranch, ignoreScratch, layPending, mergeTask, onChangeset, patchCounts, pendingFiles, putAwayTask, removeTask, rewindTask, serverBranches, taskMergePreview, taskReview, taskStatus, updateMainFolder, withoutBinaries } from '../src/workspaces/plastic-tasks.js';
+import { type FolderCloner, KEEP_OVER_DELETE, bringIntoTask, bringIntoPendingTask, pendingBinarySides, taskBinarySides, combineOnPlastic, createTask, followBranch, ignoreScratch, layPending, mergeTask, onChangeset, patchCounts, pendingFiles, putAwayTask, removeTask, reopenTask, rewindTask, serverBranches, taskMergePreview, taskReview, taskStatus, updateMainFolder, withoutBinaries } from '../src/workspaces/plastic-tasks.js';
 import { plasticCopy, plasticPick, plasticWhy } from '../src/shared/copy-choice.js';
 import { toastsFailure } from '../src/ipc/client.js';
 import { fingerprint } from '../src/workspaces/carried.js';
@@ -195,7 +195,9 @@ describe('a task made as an instant copy of the main folder', () => {
 
   it('only a failed read the screen answers itself raises no error toast (B2-81)', () => {
     // The Add projects row adds a Plastic folder on its current branch when the server's branches can't be read.
-    expect([toastsFailure('projects.plasticBranches'), toastsFailure('workspaces.branches'), toastsFailure('projects.moveToDevDrive'), toastsFailure('projects.add')]).toEqual([false, false, false, true]);
+    expect([toastsFailure('projects.plasticBranches'), toastsFailure('projects.moveToDevDrive'), toastsFailure('projects.add')]).toEqual([false, false, true]);
+    // A git project's branch list still says when it fails, as before.
+    expect(toastsFailure('workspaces.branches')).toBe(true);
   });
 
   it('promises no branch where tasks keep their work as pending changes, whichever way they are made', () => {
@@ -743,5 +745,43 @@ describe('a cm patch with paths outside ASCII (B2-102)', () => {
     ]);
     // A binary's bytes are never counted as lines.
     expect([...patchCounts(withoutBinaries('diff -rauN --binary a/bin/w.bin b/bin/w.bin\n-\0old\n+\0new\n'))]).toEqual([['bin/w.bin', { added: 0, removed: 0 }]]);
+  });
+});
+
+describe('review fixes (PR 11)', () => {
+  it('a Restore that fails takes its workspace and folder back, so the next one can start again', async () => {
+    const dir = path.join(tmp(), 'jump');
+    const { cm, calls } = fakeCm((args) => {
+      if (args[0] === 'workspace' && args[1] === 'create') mkdirSync(path.join(dir, '.plastic'), { recursive: true });
+      if (args[0] === 'switch') throw new Error('The server could not be reached');
+      return '';
+    });
+    await expect(reopenTask(cm, { dir, workspace: 'w', rep: REP, branch: '/main/beluga-jump', codeOnly: false })).rejects.toThrow('could not be reached');
+    expect(calls.map((c) => verb(c))).toEqual(['workspace create', 'switch br:/main/beluga-jump', 'workspace delete']);
+    expect(existsSync(dir)).toBe(false);
+  });
+
+  it('reads a move cm names by the folder’s real path, shorter than the link the task is known by', async () => {
+    const base = tmp();
+    const realDir = path.join(base, 'r');
+    mkdirSync(realDir);
+    const dir = path.join(base, 'a-task-folder-known-by-a-much-longer-link');
+    symlinkSync(realDir, dir, 'junction');
+    const real = realpathSync.native(dir);
+    const { cm } = fakeCm(() => `MV 100% ${path.join(real, 'a.txt')} ${path.join(real, 'b.txt')} False NO_MERGES`);
+    expect(await pendingFiles(cm, dir)).toEqual([{ path: 'b.txt', added: 0, removed: 0, state: 'renamed', from: 'a.txt' }]);
+  });
+
+  it('a fork takes a moved folder whole', () => {
+    const base = tmp();
+    const from = path.join(base, 'jump');
+    const to = path.join(base, 'jump-2');
+    mkdirSync(path.join(from, 'new', 'deep'), { recursive: true });
+    writeFileSync(path.join(from, 'new', 'deep', 'a.cs'), 'mine');
+    mkdirSync(path.join(to, 'old', 'deep'), { recursive: true });
+    writeFileSync(path.join(to, 'old', 'deep', 'a.cs'), 'base');
+    layPending([{ path: 'new', added: 0, removed: 0, state: 'renamed', from: 'old' }], from, to);
+    expect(existsSync(path.join(to, 'old'))).toBe(false);
+    expect(readFileSync(path.join(to, 'new', 'deep', 'a.cs'), 'utf8')).toBe('mine');
   });
 });

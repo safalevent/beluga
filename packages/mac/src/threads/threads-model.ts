@@ -135,14 +135,16 @@ export function threadsAwaited(state: ThreadFamilySource, wsId: string): ThreadF
 /**
  * What a chat (any channel: a worktree, a chat in Chats, the room, a Your Mac chat) still waits on
  * while its own agent is idle: its child threads that are not settled, and the worktrees it started
- * (task_start, or work asked in it) whose run works or waits for you. Needs you first, then by start.
+ * with task_start whose run works or waits for you (their end wakes its agent). A worktree that only
+ * posts a note back here (askedFrom: start_worktree, work asked in a chat) is not waited on: the
+ * agent ended its turn without listening, so it never shows. Needs you first, then by start.
  */
 export function awaitedIn(state: ThreadFamilySource, channel: string): ThreadFamilyRow[] {
   if (activityOf(state.log, channel).running) return [];
   const live = state.projects.flatMap((p) => p.workspaces).filter((w) => !w.archived);
   if (channel.startsWith(WS) && !live.some((w) => `${WS}${w.id}` === channel)) return [];
   const threads = state.prefs.agentThreads ? live.filter((w) => w.thread?.parent === channel).map((w) => threadFamilyRow(state, w)) : [];
-  const started = live.filter((w) => !w.thread && `${WS}${w.id}` !== channel && (w.startedInChat === channel || w.askedFrom?.chat === channel));
+  const started = live.filter((w) => !w.thread && `${WS}${w.id}` !== channel && w.startedInChat === channel);
   const worktrees = started.flatMap((w) => {
     const row = startedWorktreeRow(state, w);
     return row ? [row] : [];

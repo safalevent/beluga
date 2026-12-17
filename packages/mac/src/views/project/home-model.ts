@@ -97,7 +97,7 @@ export const lastActive = (state: Pick<AppState, 'log'>, ws: Workspace): number 
 export function isReady(state: Pick<AppState, 'log' | 'conflicts' | 'prs'>, ws: Workspace): boolean {
   const pr = state.prs[ws.id];
   if (pr && pr.state !== 'OPEN') return false;
-  return ws.kind === 'worktree' && !ws.archived && !state.conflicts[ws.id]?.length && !activityOf(state.log, `ws:${ws.id}`).running && !ws.status?.changed && !ws.status?.landed && (ws.status?.ahead ?? 0) > 0;
+  return ws.kind === 'worktree' && !ws.archived && !state.conflicts[ws.id]?.length && !activityOf(state.log, `ws:${ws.id}`).running && !ws.status?.changed && !(ws.plasticTask && ws.status?.landed) && (ws.status?.ahead ?? 0) > 0;
 }
 
 export function homeModel(state: Pick<AppState, 'log' | 'conflicts' | 'prs'>, project: Project): HomeModel {

@@ -1,5 +1,5 @@
 import { RemoteList } from '../machines/RemoteList.js';
-import { remoteTasks } from '../machines/remote-work.js';
+import { type LocalProject, remoteTasksIn } from '../machines/remote-work.js';
 import { useRemoteSources } from '../machines/use-remote.js';
 import { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
 import { PROVIDER_INFO, type ProjectSync, isOpen, stagesFor, showsOn, worksOn, worktreeOf } from '@beluga/core/board/model.js';
@@ -331,16 +331,19 @@ export function TasksView() {
         </div>
       ) : null}
       {/* The board's projects' tasks on your computers (BLG-785). */}
-      {here ? <RemoteTasks projects={here.repos.map(repoName).filter((n): n is string => Boolean(n))} /> : null}
+      {here ? <RemoteTasks projects={here.repos.flatMap((id) => projects.filter((p) => p.id === id).map((p) => ({ name: p.name, ...(p.origin ? { origin: p.origin } : {}) })))} known={board.issues} /> : null}
     </div>
   );
 }
 
-/** Tasks of these projects (by name) on your computers, tagged. */
-function RemoteTasks({ projects }: { projects: readonly string[] }) {
+/** Tasks of these projects on your computers, tagged: matched by git origin, else by name; none this Mac has itself (BLG-1468). */
+function RemoteTasks({ projects, known }: { projects: readonly LocalProject[]; known: ReadonlyArray<{ readonly id: string }> }) {
   const sources = useRemoteSources();
-  const names = projects.join('\n');
-  const rows = useMemo(() => remoteTasks(sources).filter((t) => t.item.project !== undefined && names.split('\n').includes(t.item.project)).map((t) => ({ ...t, item: { id: t.item.id, title: t.item.title, sub: `${t.item.key} · ${t.item.status.replace('_', ' ')}`, page: { kind: 'task' as const, id: t.item.id } } })), [sources, names]);
+  const key = projects.map((p) => `${p.name}\t${p.origin ?? ''}`).join('\n');
+  // The same projects as a new array each draw: kept while they say the same.
+  const locals = useMemo(() => projects, [key]);
+  const here = useMemo(() => new Set(known.map((i) => i.id)), [known]);
+  const rows = useMemo(() => remoteTasksIn(locals, sources, here).map((t) => ({ ...t, item: { id: t.item.id, title: t.item.title, sub: `${t.item.key} · ${t.item.status.replace('_', ' ')}`, page: { kind: 'task' as const, id: t.item.id } } })), [sources, locals, here]);
   return <RemoteList title="Tasks on your computers" rows={rows} />;
 }
 

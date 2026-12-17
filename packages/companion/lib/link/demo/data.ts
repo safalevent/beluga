@@ -327,7 +327,16 @@ export function makeWorld(now = Date.now()): DemoWorld {
         status: 'done',
         steps: 17,
         prose: { text: 'Fixed: the old zoom level now stays drawn until the new tiles have loaded, then they cross-fade. Here it is mid-pinch, and my notes.\n\n[[code:0]]', code: [{ lang: 'ts', lines: 31 }] },
-        outputs: [img('radar-zoom.png', 'radar', undefined, 2.6 * HOUR), txt('radar-notes.txt', 'text', RADAR_NOTES, undefined, 2.6 * HOUR)],
+        // A busy answer, as a real one is: the picture it talks about, and a folder of scratch it wrote on the way (shown behind one chip).
+        outputs: [
+          img('radar-zoom.png', 'radar', undefined, 2.6 * HOUR),
+          txt('radar-notes.txt', 'text', RADAR_NOTES, undefined, 2.6 * HOUR),
+          ...['zoom-01.png', 'zoom-02.png', 'zoom-03.png', 'zoom-04.png', 'tiles-before.png', 'tiles-after.png'].map((n, i) => img(n, i % 2 ? 'contrast' : 'radar', undefined, 2.7 * HOUR + i * MIN)),
+          txt('frame-times.json', 'json', TIMINGS_JSON, undefined, 2.7 * HOUR),
+          txt('pinch-trace.log', 'text', UNIT_LOG, undefined, 2.7 * HOUR),
+          txt('tile-cache.txt', 'text', RADAR_NOTES, undefined, 2.8 * HOUR),
+          txt('scratch-notes.md', 'markdown', CONTRAST_MD, undefined, 2.8 * HOUR),
+        ],
       },
     ],
   };

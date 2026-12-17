@@ -92,6 +92,11 @@ export interface PilotDeps {
   readonly structure?: (plan: Plan) => void;
   /** How long a plan may sit quiet with Claude's work left before Beluga moves it along (default RESCUE_MS). */
   readonly rescueMs?: number;
+  /**
+   * A moved milestone's new worktree, made on the branch its agent left on the other computer
+   * (BLG-1447): what that worktree carried (changes not committed, scratch files) put in. → words, or none.
+   */
+  readonly carried?: (planId: string, milestone: string, project: string, dir: string) => Promise<string | undefined>;
 }
 
 /** How many times the head Claude is asked to fix one task's combining conflict before it waits for you. */
@@ -965,7 +970,7 @@ export class PlanPilot {
    * named like its own, from the plan's branch there (or the one its agent left when the plan moved here); linked to those tasks. Nobody is asked anything
    * there: the milestone's one agent works in them too (BoardWork's alsoIn).
    */
-  private async alongFor(plan: Plan, tasks: readonly TaskView[], name: string, agent: AgentRef | undefined, have: readonly MilestoneAlong[] = [], left: Readonly<Record<string, string>> = {}): Promise<MilestoneAlong[]> {
+  private async alongFor(plan: Plan, tasks: readonly TaskView[], name: string, agent: AgentRef | undefined, have: readonly MilestoneAlong[] = [], left: Readonly<Record<string, string>> = {}, milestone?: string): Promise<MilestoneAlong[]> {
     const made: MilestoneAlong[] = [];
     for (const project of [...new Set(tasks.map((t) => t.issue!.projectId))]) {
       const ids = tasks.filter((t) => t.issue!.projectId === project).map((t) => t.issue!.id);
@@ -976,9 +981,21 @@ export class PlanPilot {
       }
       const branch = left[project] ?? (await this.branchIn(plan, project));
       const ws = await this.deps.work.startShared(ids, name, { quiet: true, ...(branch ? { base: branch } : {}), ...(agent ? { agent } : {}) });
+      if (left[project] && milestone) await this.bringCarried(plan.id, milestone, project, ws.path);
       made.push({ project, worktree: ws.id, ...(ws.branch ? { branch: ws.branch } : {}) });
     }
     return made;
+  }
+
+  /** What a moved milestone's worktree carried, put in its new one here; said in the plan's activity. Never fails the start. */
+  private async bringCarried(planId: string, milestone: string, project: string, dir: string): Promise<void> {
+    if (!this.deps.carried) return;
+    try {
+      const said = await this.deps.carried(planId, milestone, project, dir);
+      if (said) this.deps.plans.note(planId, said.includes('didn’t apply') ? 'problem' : 'note', `“${milestoneName(this.deps.plans.need(planId), milestone)}”: ${said}`, { kind: 'beluga' });
+    } catch (err) {
+      this.deps.plans.note(planId, 'problem', `couldn’t bring what “${milestoneName(this.deps.plans.need(planId), milestone)}” carried: ${err instanceof Error ? err.message : String(err)}`, { kind: 'beluga' });
+    }
   }
 
   /** The plan's branch in one of its repos (BLG-1184), made from main there when it isn't yet. */
@@ -1045,7 +1062,8 @@ export class PlanPilot {
       const agent = pick ?? plan.agent;
       const name = `${first.issue.key} ${m.milestone.title}`;
       const ws = await this.deps.work.startShared(homeIds, name, { quiet: true, ...(base ? { base } : {}), ...(agent ? { agent } : {}) });
-      const along = await this.alongFor(plan, ordered.filter((t) => t.issue!.projectId !== home), name, agent, [], left);
+      if (left[home]) await this.bringCarried(plan.id, milestoneId, home, ws.path);
+      const along = await this.alongFor(plan, ordered.filter((t) => t.issue!.projectId !== home), name, agent, [], left, milestoneId);
       this.deps.plans.setAgent(plan.id, milestoneId, { worktree: ws.id, ...(ws.branch ? { branch: ws.branch } : {}), at: Date.now(), tasks: ordered.map((t) => t.task.id), ...(along.length ? { along } : {}) });
       const fresh = this.deps.plans.resumed(plan.id, milestoneId);
       const keys = ordered.map((t) => t.issue!.key);

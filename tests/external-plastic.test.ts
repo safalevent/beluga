@@ -108,9 +108,12 @@ async function setup() {
     if (args[0] === 'diff' && args.includes('--format={status}|{path}')) return 'A|"Jump.cs"\n';
     if (args[0] === 'checkin') {
       // Named paths come on stdin; none named: everything pending (--all --private).
-      const named = (calls.at(-1)!.input ?? '').split(/\r?\n/).filter(Boolean).map((a) => path.relative(cwd, a));
+      const named = (calls.at(-1)!.input ?? '').split(/\r?\n/).filter(Boolean).map((a) => path.relative(cwd, a).replaceAll('\\', '/'));
       pending.set(cwd, named.length ? (pending.get(cwd) ?? []).filter((f) => !named.includes(f)) : []);
-      return `Created changeset cs:${add(branch, args.find((a) => a.startsWith('-c='))?.slice(3) ?? '')}@br:${branch}@${REP}\n`;
+      const made = add(branch, args.find((a) => a.startsWith('-c='))?.slice(3) ?? '');
+      // As cm: the folder that checked in is on its new changeset.
+      if (cwd === root) mainAt = made;
+      return `Created changeset cs:${made}@br:${branch}@${REP}\n`;
     }
     if (args[0] === 'merge' && args.includes('--merge')) {
       merged.add(args[1]!.slice(3));
@@ -229,6 +232,8 @@ describe('an external agent on a Plastic project', () => {
     const landed: string[] = [];
     (t.port.plastic as { land: unknown }).land = async (id: string) => (landed.push(id), { landed: false, reason: 'conflict', files: ['Jump.cs'], solving: true });
     expect(await t.call('merge_worktree', { worktree: task.id, handleConflicts: true })).toMatchObject({ merged: false, reason: 'conflict', files: ['Jump.cs'], resolving: true, note: expect.stringContaining('beluga_chat_wait') });
+    // Its card says the pending files go in first.
+    expect(t.cards.at(-1)!.detail).toContain('checked in on its branch first');
     (t.port.plastic as { land: unknown }).land = async (id: string) => (landed.push(id), { landed: true, changesets: 1, into: '/main' });
     expect(await t.call('merge_worktree', { worktree: task.id, force: true })).toEqual({ merged: true });
     expect(landed).toEqual([task.id, task.id]);
@@ -513,6 +518,31 @@ describe('an external agent on a Plastic project', () => {
     // The owner's own file is still pending there.
     expect((await t.call('plastic_status', { where: 'game' })).pending.map((f: { path: string }) => f.path).sort()).toEqual(['Mine.cs']);
     expect(ran).toEqual([]);
+    t.work.stop();
+  });
+
+  it('start_task with checkinPaths and localChanges: what was checked in does not also come along', async () => {
+    const t = await setup();
+    const issue = t.board.create({ projectId: t.project().id, title: 'Board card', status: 'todo' }, t.work.me());
+    mkdirSync(path.join(t.root, 'Board'), { recursive: true });
+    writeFileSync(path.join(t.root, 'Board', 'BOB-1.md'), '# BOB-1\n');
+    writeFileSync(path.join(t.root, 'Mine.cs'), 'class Mine {}\n');
+    t.pending.set(t.root, ['Board/BOB-1.md', 'Mine.cs']);
+    const started = await t.call('start_task', { key: issue.key, checkinPaths: ['Board/BOB-1.md'], localChanges: true });
+    expect(started).toMatchObject({ checkedIn: { paths: ['Board/BOB-1.md'], changeset: 8 }, carried: { count: 1, paths: ['Mine.cs'] } });
+    expect(t.mgr.find(started.chatId)!.carried?.files.map((f) => f.path)).toEqual(['Mine.cs']);
+    t.work.stop();
+  });
+
+  it('start_task refuses a folder in checkinPaths with a secret file pending under it, and checks nothing in', async () => {
+    const t = await setup();
+    const issue = t.board.create({ projectId: t.project().id, title: 'Board card', status: 'todo' }, t.work.me());
+    mkdirSync(path.join(t.root, 'Board'), { recursive: true });
+    writeFileSync(path.join(t.root, 'Board', 'BOB-1.md'), '# BOB-1\n');
+    writeFileSync(path.join(t.root, 'Board', '.env'), 'KEY=1\n');
+    t.pending.set(t.root, ['Board/BOB-1.md', 'Board/.env']);
+    expect(await t.call('start_task', { key: issue.key, checkinPaths: ['board/'] })).toMatchObject({ error: 'capability_denied', message: expect.stringContaining('Board/.env') });
+    expect(t.calls.filter((c) => c.args[0] === 'checkin')).toEqual([]);
     t.work.stop();
   });
 });

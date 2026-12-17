@@ -10,7 +10,7 @@ import { IDENTITY_FILE } from './identity-load.js';
 /**
  * What moves when a computer becomes your Always On (BLG-796), and how it travels: your identity,
  * your friends network's files (friends, invitations, DMs and their outbox, reactions, read marks,
- * presence, groups with their logs, avatars) and the settings that are you on the network (your
+ * presence, groups with their logs, avatars, team-ups) and the settings that are you on the network (your
  * name, trust levels, what friends may ask). Device keys, phones and the device set's own file
  * stay: each install keeps its own, and the set's roster rides along to be merged.
  *
@@ -20,7 +20,9 @@ import { IDENTITY_FILE } from './identity-load.js';
  * nothing of the network it runs changes until the giver says commit (always-on.ts).
  */
 
-export const NETWORK_FILES = ['friends.json', 'invitations.json', 'outbox.json', 'dm-changes.json', 'dm-reactions.json', 'reads.json', 'presence.json'] as const;
+/** Team-ups go with it too (BLG-1476): the links (each saying which computer of yours has its project), who's on each team, and what waits for a teammate. */
+export const TEAM_FILES = ['teams.json', 'team-roster.json', 'team-outbox.json'] as const;
+export const NETWORK_FILES = ['friends.json', 'invitations.json', 'outbox.json', 'dm-changes.json', 'dm-reactions.json', 'reads.json', 'presence.json', ...TEAM_FILES] as const;
 export const NETWORK_DIRS = ['dms', 'groups', 'avatars'] as const;
 export { IDENTITY_FILE };
 /** The settings that are you to friends: they follow your identity, and leave with it. */
@@ -49,11 +51,14 @@ const FileEntry = z.object({ path: RelPath, size: z.number().int().min(0), sha25
 
 export const AoHello = z.object({
   t: z.literal('always-on'),
-  op: z.enum(['take', 'give', 'commit', 'status', 'replica']),
+  /** `standby`: your app feeds a computer allowed to stand in (your identity and a replica); `forget`: it may no longer (BLG-1440). */
+  op: z.enum(['take', 'give', 'commit', 'status', 'replica', 'standby', 'forget']),
   stage: Stage.optional(),
   from: z.string().max(64).optional(),
   /** A stand-in handing back (BLG-799): chat logs are merged with what the taker has, and it stops its own network first. */
   merge: z.boolean().optional(),
+  /** `give` to an app of yours: this computer may stand in while your devices sleep, so it keeps a standby copy (BLG-1440). */
+  standby: z.boolean().optional(),
 });
 export const AoPart = z.object({ t: z.literal('ao-part'), path: RelPath, at: z.number().int().min(0), data: z.string().max(Math.ceil((CHUNK_BYTES * 4) / 3) + 8) });
 export const AoEnd = z.object({

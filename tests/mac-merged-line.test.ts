@@ -21,4 +21,14 @@ describe('the merged line', () => {
     const same = [line('a'), merged('m', 4)];
     expect(withoutDoubleMerge(same)).toBe(same);
   });
+
+  it('folds merges one right after another into one line', () => {
+    const into = (id: string, where: string, number?: number) => line(id, { merged: { into: where, ...(number !== undefined ? { number } : {}) } });
+    const out = withoutDoubleMerge([line('a'), into('m1', 'the main folder'), into('m2', 'origin/main', 7), into('m3', 'origin/main'), line('b')]);
+    expect(out.map((l) => l.id)).toEqual(['a', 'm1', 'b']);
+    const m = out[1] as Extract<LogItem, { type: 'system' }>;
+    expect(m.merged).toEqual({ into: 'the main folder and origin/main', number: 7 });
+    // Something said between them: two lines.
+    expect(withoutDoubleMerge([into('m1', 'x'), line('a'), into('m2', 'y')]).map((l) => l.id)).toEqual(['m1', 'a', 'm2']);
+  });
 });

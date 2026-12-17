@@ -6,7 +6,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { branchState, plasticOnly, pushMainStep } from '../src/core/branch-state.js';
 import { defaultLineOf } from '../packages/mac/src/views/project/home-model.js';
 import { isSyncMainCommand } from '../src/agent/sync-main.js';
-import { type CmRunner, PLASTIC_MARK, commentInFile, type PlasticReview, parseStatusHeader, plasticCheckin, plasticReviewStatus, plasticStatus, plasticUpdate, repSpecOf, requestPlasticReview, reviewBranchName, toCheckIn, within } from '../src/workspaces/plastic.js';
+import { type CmRunner, PLASTIC_MARK, commentInFile, inChunks, type PlasticReview, parseStatusHeader, plasticCheckin, plasticReviewStatus, plasticStatus, plasticUpdate, repSpecOf, requestPlasticReview, reviewBranchName, toCheckIn, utf8ConsoleLine, within } from '../src/workspaces/plastic.js';
 import { pushWords } from '../src/workspaces/push-main.js';
 import type { Project, ProjectSync, Workspace } from '../src/workspaces/types.js';
 
@@ -311,6 +311,15 @@ describe('the rest of Beluga on a Plastic project', () => {
 });
 
 describe('Plastic code reviews', () => {
+  it('splits a long path list so each cm call fits cmd’s 8191-character line (Windows)', () => {
+    const paths = Array.from({ length: 300 }, (_, i) => `C:\\Users\\someone\\.beluga\\plastic-reviews\\game\\Assets\\Scripts\\Player ${i}.cs`);
+    const chunks = inChunks(paths);
+    expect(chunks.flat()).toEqual(paths);
+    expect(chunks.length).toBeGreaterThan(1);
+    for (const chunk of chunks) expect(utf8ConsoleLine('C:\\Program Files\\PlasticSCM5\\client\\cm.exe', ['partial', 'checkout', ...chunk, '--ignorefailed'])!.length).toBeLessThan(8191);
+    expect(inChunks([])).toEqual([]);
+  });
+
   it('names the review branch and reads the repository from cm status', () => {
     expect(reviewBranchName('/main', 'beluga/abc-5 plastic')).toBe('/main/beluga-abc-5-plastic');
     // Names a task or a person may choose: any language, Plastic-style, or nothing usable.

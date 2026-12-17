@@ -4,23 +4,30 @@ import { z } from 'zod';
 import type { Identity } from '../net/crypto.js';
 
 /**
- * Never two of you, never none (BLG-799). Whichever install of yours is you on the network holds a
- * lease: a small record on the DHT, under a key only your identity derives, that it renews every
- * minute ({ holder, name, at }, the DHT's own sequence number orders them). Every install of yours
- * that has your identity can read it, and only those can write it.
+ * Never two of you, never none (BLG-799, BLG-1440). Whichever install of yours is you on the network
+ * holds a lease: a small record on the DHT, under a key only your identity derives, that it renews
+ * every 15 seconds ({ holder, name, at }, the DHT's own sequence number orders them). Every install of
+ * yours that has your identity can read it, and only those can write it.
  *
- *  - The holder renews it. If it finds a newer lease of another install's (one that stood in while it
- *    was away), it stops being you at once (`standDown`): two at once is refused by the lease.
- *  - This Mac, while your Always On is elsewhere, keeps a standby (always-on.ts). Once the Always On
- *    hasn't answered it for 10 minutes and its lease hasn't been renewed for 10 minutes either (its
- *    address isn't announced), this Mac stands in from the last replica it has, and says so.
- *  - Standing in, it hands back by itself as soon as the Always On answers again, merging what came.
- *  - An install starting up that was your Always On asks the lease first (`mayRun`), so it never comes
- *    back on as a second you while this Mac stands in.
+ *  - The holder renews it. If it finds a newer lease of another install's (one that took over while it
+ *    slept), it stops being you at once (`standDown`): two at once is refused by the lease.
+ *  - Another install keeps a standby (always-on.ts). Once the holder hasn't answered it for 45 seconds
+ *    and its lease hasn't moved for 45 seconds either, it takes over from the last replica it has.
+ *    Your devices with the app take turns; a computer without the app you allowed goes after them all.
+ *  - A lease is stale by this install's own clock: when it last saw its sequence number move. Two
+ *    devices' clocks that disagree never make one take over from a holder that is up.
+ *  - An app of yours that finds a computer without the app holding you takes you back (`reclaim`).
+ *  - An install starting up that was you asks the lease first (`mayRun`), so it never comes back on
+ *    as a second you while another took over.
  */
 
-export const TAKEOVER_MS = 10 * 60_000;
-export const RENEW_MS = 60_000;
+/** A lease not seen moving for this long is stale: its holder sleeps or dropped. */
+export const TAKEOVER_MS = 45_000;
+export const RENEW_MS = 15_000;
+/** How often a standby's replica of your network is refreshed. */
+export const REPLICA_MS = 10 * 60_000;
+/** A lease written this long ago by its own clock is stale whatever this install saw (a holder gone for days). */
+const WALL_STALE_MS = 10 * 60_000;
 const READ_MS = 8_000;
 
 /** `address` (additive, BLG-1335): where the holder is dialed, so an install that has only your identity finds it. */
@@ -84,6 +91,12 @@ export interface LeaseHost {
   takeoverDelayMs?(): number;
   /** The keeper, so the host can ask for a round at once (it just became you), or name who it hands you to. */
   attach?(keeper: LeaseHandle): void;
+  /** Each round while this install is you: keep the computers allowed to stand in fed (BLG-1440). */
+  whileHolding?(): void | Promise<void>;
+  /** Whether this install takes you back from `at` (an app of yours, `at` a computer without the app, BLG-1440). */
+  reclaims?(at: string): boolean;
+  /** Take you back from `at`: it answers, and this install is an app of yours. */
+  reclaim?(at: string): Promise<void>;
 }
 
 /** What the host may ask of the keeper (always-on.ts). */
@@ -116,6 +129,8 @@ export class LeaseKeeper implements LeaseHandle {
   private seq = 0;
   private replicaAt = 0;
   private ticking?: Promise<void>;
+  /** The newest lease sequence this install saw, and when (its own clock). */
+  private seen?: { seq: number; at: number };
 
   constructor(private readonly opts: LeaseOptions) {
     this.startedAt = this.now();
@@ -140,7 +155,7 @@ export class LeaseKeeper implements LeaseHandle {
     const { host } = this.opts;
     const identity = host.involved() && host.holding() ? host.leaseIdentity() : undefined;
     if (!identity) return undefined;
-    const lease = await this.opts.board.read(identity).catch(() => undefined);
+    const lease = await this.read(identity);
     if (!lease || lease.holder === this.opts.self().id || !this.fresh(lease)) return undefined;
     await host.standDown({ id: lease.holder, name: lease.name });
     return `${lease.name} is you on the network right now: this one waits until it's handed back.`;
@@ -149,7 +164,7 @@ export class LeaseKeeper implements LeaseHandle {
   async handOver(to: { id: string; name: string }): Promise<void> {
     const identity = this.opts.host.involved() ? this.opts.host.leaseIdentity() : undefined;
     if (!identity) return;
-    const lease = await this.opts.board.read(identity).catch(() => undefined);
+    const lease = await this.read(identity);
     if (lease) this.seq = Math.max(this.seq, lease.seq);
     await this.renew(identity, { id: to.id, name: to.name });
   }
@@ -163,17 +178,18 @@ export class LeaseKeeper implements LeaseHandle {
   }
 
   private async round(): Promise<void> {
-    const { host, board } = this.opts;
+    const { host } = this.opts;
     const identity = host.involved() ? host.leaseIdentity() : undefined;
     if (!identity) return;
-    const lease = await board.read(identity).catch(() => undefined);
+    const lease = await this.read(identity);
     if (lease) this.seq = Math.max(this.seq, lease.seq);
     const self = this.opts.self();
     if (host.holding()) {
       // Someone newer holds it (stood in while this one was away): stop being you.
       if (lease && lease.holder !== self.id && this.fresh(lease)) return void (await host.standDown({ id: lease.holder, name: lease.name }));
       await this.renew(identity, self);
-      // Standing in: give it back the moment your Always On answers.
+      void host.whileHolding?.();
+      // Standing in from before BLG-1440: give it back the moment your Always On answers.
       const standIn = host.standingIn();
       if (standIn && (await this.opts.reachable(standIn.id).catch(() => false))) await host.handBack();
       return;
@@ -182,23 +198,32 @@ export class LeaseKeeper implements LeaseHandle {
     if (!at) return;
     // Another install of yours is you now (a peer took over, BLG-1337): show your network through that one.
     if (lease && this.fresh(lease) && lease.holder !== at && lease.holder !== self.id && host.follow) return host.follow({ id: lease.holder, name: lease.name });
+    // A computer without the app holds you while your devices slept: an app of yours that's awake takes you back.
+    if (host.reclaims?.(at) && host.reclaim) {
+      if (await this.opts.reachable(at).catch(() => false)) {
+        await host.reclaim(at);
+        // You here now: the lease says so in this same round, so nobody finds the computer's and stops.
+        if (host.holding()) await this.renew(host.leaseIdentity() ?? identity, self);
+        return;
+      }
+    }
     const heard = this.opts.heard(at);
     // While it answers: keep the replica fresh, and nothing else.
     if (heard !== undefined && this.now() - heard < this.takeoverMs()) {
-      if (this.now() - this.replicaAt >= (this.opts.replicaMs ?? TAKEOVER_MS) && (await host.refreshStandby())) this.replicaAt = this.now();
+      if (this.now() - this.replicaAt >= (this.opts.replicaMs ?? REPLICA_MS) && (await host.refreshStandby())) this.replicaAt = this.now();
       return;
     }
     if (!host.canStandIn()) return;
-    // Peers take turns: the first waits the usual 10 minutes, the next a little longer (it finds the first's lease by then).
+    // Peers take turns: the first waits the usual time, the next a little longer (it finds the first's lease by then).
     const wait = this.takeoverMs() + Math.max(0, host.takeoverDelayMs?.() ?? 0);
     // Still renewed lately: it's up, wherever it is.
-    if (lease && this.now() - lease.at < wait) return;
-    // Down for long: not heard for 10 minutes (counting from this install's start), or its lease 10 minutes stale.
+    if (lease && this.age(lease) < wait) return;
+    // Down: not heard for the wait (counting from this install's start), or its lease stale as long.
     const silent = this.now() - Math.max(heard ?? 0, this.startedAt) >= wait;
     if (!silent && !lease) return;
     // One last try over the link before becoming you.
     if (await this.opts.reachable(at).catch(() => false)) return;
-    this.opts.log?.(`lease: your Always On hasn't answered for ${Math.round(this.takeoverMs() / 60_000)} minutes; standing in`);
+    this.opts.log?.(`lease: ${at} hasn't answered for ${Math.round(wait / 1000)} seconds; this one is you now`);
     await host.standIn();
     await this.renew(identity, self);
   }
@@ -209,8 +234,24 @@ export class LeaseKeeper implements LeaseHandle {
     await this.opts.board.write(identity, { v: 1, holder: self.id, name: self.name.slice(0, 64), at: this.now(), ...address }, this.seq).catch((err: unknown) => this.opts.log?.(`lease: couldn't renew: ${err instanceof Error ? err.message : String(err)}`));
   }
 
+  /** The lease as it is now, noting when its sequence number last moved (this install's clock). */
+  private async read(identity: Identity): Promise<Lease | undefined> {
+    const lease = await this.opts.board.read(identity).catch(() => undefined);
+    if (lease && (!this.seen || lease.seq > this.seen.seq)) this.seen = { seq: lease.seq, at: this.now() };
+    return lease;
+  }
+
+  /**
+   * How long the lease hasn't moved: by this install's clock since it saw it change, so another
+   * device's clock never counts; one written longer ago than WALL_STALE_MS by its own clock is old.
+   */
+  private age(lease: Lease): number {
+    const local = this.seen && this.seen.seq === lease.seq ? this.now() - this.seen.at : 0;
+    return this.now() - lease.at >= WALL_STALE_MS ? Math.max(local, WALL_STALE_MS) : local;
+  }
+
   private fresh(lease: Lease): boolean {
-    return this.now() - lease.at < this.takeoverMs();
+    return this.age(lease) < this.takeoverMs();
   }
 
   private takeoverMs(): number {

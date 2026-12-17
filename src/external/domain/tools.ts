@@ -175,6 +175,7 @@ export const WORK_TOOLS = [
   'worktree_run',
   'worktree_stop_run',
   'worktree_run_setup',
+  'worktree_setup_log',
   'project_set_script',
   'chat_set_model',
   'chat_set_effort',
@@ -611,7 +612,7 @@ export const PARITY_TOOLS = [
   'computer_update',
   'computer_share_port',
   'computer_unshare_port',
-  'computer_set_always_on',
+  'computer_set_stand_in',
   'computers_settings_sync_clear',
 ] as const;
 
@@ -772,6 +773,7 @@ export const TOOL_ACCESS: ToolAccess<ExternalTool> = {
   worktree_run: 'file_outside_or_shell',
   worktree_stop_run: 'file_outside_or_shell',
   worktree_run_setup: 'file_outside_or_shell',
+  worktree_setup_log: 'read',
   project_set_script: 'writes_code',
   chat_set_model: 'state_write',
   chat_set_effort: 'state_write',
@@ -1192,7 +1194,7 @@ export const TOOL_ACCESS: ToolAccess<ExternalTool> = {
   computer_update: 'gated',
   computer_share_port: 'gated',
   computer_unshare_port: 'gated',
-  computer_set_always_on: 'gated',
+  computer_set_stand_in: 'gated',
   computers_settings_sync_clear: 'gated',
 };
 

@@ -466,6 +466,26 @@ describe('a Plastic task in pending changes mode', () => {
     await expect(t.mgr.archive(ws.id)).rejects.toThrow(/isn’t in the main folder yet/);
   });
 
+  it('comes back from the archive with what it put in the main folder as its own work, and its next landing leaves that there', async () => {
+    const t = await project();
+    const ws = await t.task('Jump higher');
+    const jump = 'class Main { void Jump() {} }\n';
+    t.agentWrites(ws.path, 'Main.cs', jump);
+    await t.mgr.land(ws.id, 'unused');
+    t.pending.set(t.root, [['CH', 'Main.cs']]);
+    await t.mgr.archive(ws.id);
+    t.pending.set(ws.path, []);
+    await t.mgr.restore(ws.id);
+    expect(readFileSync(path.join(ws.path, 'Main.cs'), 'utf8')).toBe(jump);
+    expect(Object.keys(t.live(ws.id).plasticTask!.pendingMode!.laid)).toEqual(['Main.cs']);
+
+    // The turn after Restore ends: cm lists the file in the task's folder, and the main folder keeps it.
+    t.pending.set(ws.path, [['CH', 'Main.cs']]);
+    expect(await t.mgr.land(ws.id, 'unused')).toMatchObject({ ok: true, landed: 0 });
+    expect(readFileSync(path.join(t.root, 'Main.cs'), 'utf8')).toBe(jump);
+    expect(t.calls.some((c) => c.cwd === t.root && ['undo', 'remove'].includes(c.args[0]!))).toBe(false);
+  });
+
   it('is the project’s default when set, except for a task that names a branch or goes straight to main', async () => {
     const t = await project();
     t.mgr.setPendingChanges(t.id, true);
@@ -482,7 +502,8 @@ describe('a Plastic task in pending changes mode', () => {
     writeFileSync(path.join(t.root, 'Notes.txt'), 'mine\n');
     writeFileSync(path.join(t.root, '.env'), 'KEY=1\n');
     t.pending.set(t.root, [['CH', 'Main.cs'], ['PR', 'Notes.txt'], ['PR', '.env']]);
-    const ws = await t.mgr.createWorktree(t.id, 'Jump higher', undefined, { pendingMode: true });
+    // A full workspace: an instant copy (macOS) would hold the main folder's files, which the fake cm doesn't list there (real cm does, and the copy is refused).
+    const ws = await t.mgr.createWorktree(t.id, 'Jump higher', undefined, { pendingMode: true, copy: 'full' });
     expect(readFileSync(path.join(ws.path, 'Main.cs'), 'utf8')).toBe(mine);
     expect(readFileSync(path.join(ws.path, 'Notes.txt'), 'utf8')).toBe('mine\n');
     // Never a secret.
@@ -511,6 +532,26 @@ describe('a Plastic task in pending changes mode', () => {
     expect(toServer(t.calls)).toEqual([]);
   });
 
+  it('never undoes an owner’s file in the main folder when the agent undoes its change to it with cm', async () => {
+    const t = await project();
+    const mine = 'class Main { /* mine */ }\n';
+    writeFileSync(path.join(t.root, 'Main.cs'), mine);
+    t.pending.set(t.root, [['CH', 'Main.cs']]);
+    t.kept.set(path.join(t.root, 'Main.cs'), 'class Main {}\n');
+    const ws = await t.mgr.createWorktree(t.id, 'Jump higher', undefined, { pendingMode: true, copy: 'full' });
+    t.pending.set(ws.path, [['CH', 'Main.cs']]);
+    t.agentWrites(ws.path, 'Main.cs', 'class Main { /* mine */ void Jump() {} }\n');
+    await t.mgr.land(ws.id, 'unused');
+
+    // The agent runs cm undo on it: its folder has what Plastic has, and nothing is pending there.
+    writeFileSync(path.join(ws.path, 'Main.cs'), 'class Main {}\n');
+    t.pending.set(ws.path, []);
+    expect(await t.mgr.land(ws.id, 'unused')).toMatchObject({ ok: true });
+    expect(readFileSync(path.join(t.root, 'Main.cs'), 'utf8')).toContain('/* mine */');
+    expect(t.calls.some((c) => c.cwd === t.root && c.args[0] === 'undo')).toBe(false);
+    expect(t.live(ws.id).plasticTask!.pendingMode!.laid).toEqual({});
+  });
+
   it('opens reading the main folder once, while its workspace is made (B2-69)', async () => {
     const t = await project();
     writeFileSync(path.join(t.root, 'Notes.txt'), 'mine\n');
@@ -535,7 +576,8 @@ describe('a Plastic task in pending changes mode', () => {
     t.server.head = 9;
     t.at.set(t.root, 7);
     t.diffs.set('cs:7 cs:9', ['/Main.cs']);
-    const ws = await t.mgr.createWorktree(t.id, 'Jump higher', undefined, { pendingMode: true });
+    // A full workspace: an instant copy (macOS) would hold the main folder's files, which the fake cm doesn't list there (real cm does, and the copy is refused).
+    const ws = await t.mgr.createWorktree(t.id, 'Jump higher', undefined, { pendingMode: true, copy: 'full' });
     expect(Object.keys(ws.plasticTask!.pendingMode!.came!)).toEqual(['Notes.txt']);
     expect(existsSync(path.join(ws.path, 'Main.cs'))).toBe(false);
 
@@ -671,6 +713,8 @@ describe('a task in pending changes mode continued on another computer', () => {
     writeFileSync(path.join(ws.path, 'Art', 'jump.png'), art);
     rmSync(path.join(ws.path, 'Enemy.cs'));
     desk.pending.set(ws.path, [...desk.pending.get(ws.path)!, ['PR', path.join('Art', 'jump.png')], ['DE', 'Enemy.cs']]);
+    mkdirSync(path.join(ws.path, '.beluga', 'scratch'), { recursive: true });
+    writeFileSync(path.join(ws.path, '.beluga', 'scratch', 'notes.md'), 'what I tried\n');
     writeFileSync(path.join(laptop.root, 'Notes.txt'), 'the laptop’s own\n');
     laptop.pending.set(laptop.root, [['PR', 'Notes.txt']]);
 
@@ -681,9 +725,10 @@ describe('a task in pending changes mode continued on another computer', () => {
     expect(readFileSync(path.join(there.path, 'Main.cs'), 'utf8')).toBe('class Main { void Jump() {} }\n');
     expect(readFileSync(path.join(there.path, 'Art', 'jump.png')).equals(art)).toBe(true);
     expect(existsSync(path.join(there.path, 'Enemy.cs'))).toBe(false);
+    expect(readFileSync(path.join(there.path, '.beluga', 'scratch', 'notes.md'), 'utf8')).toBe('what I tried\n');
     // The laptop's main folder's own pending file came into the task as the owner's, as for any new task.
     expect(Object.keys(there.plasticTask!.pendingMode!.came ?? {})).toEqual(['Notes.txt']);
-    expect(laptop.mgr.loadHistory<{ text?: string }>(moved).at(-1)!.text).toMatch(/^Continued here from desk with its pending changes, on \/main\./);
+    expect(laptop.mgr.loadHistory<{ text?: string }>(moved).at(-1)!.text).toMatch(/^Continued here from desk with its pending changes, on \/main, with its scratch folder\./);
     expect(desk.mgr.find(ws.id)).toMatchObject({ archived: true, continuedOn: 'laptop' });
     for (const side of [desk, laptop]) {
       expect(toServer(side.calls)).toEqual([]);

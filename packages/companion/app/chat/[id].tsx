@@ -13,6 +13,7 @@ import { SendStatus } from '../../components/SendStatus';
 import { Thumb } from '../../components/Outputs';
 import { TaskWords } from '../../components/render/TaskChip';
 import { Header, Screen, useScrolled } from '../../components/Screen';
+import { JumpToLatest } from '../../components/ConvChrome';
 import { Options } from '../../components/Options';
 import { QuickReactions, ReactionChips } from '../../components/Reactions';
 import { Sheet } from '../../components/Sheet';
@@ -69,6 +70,9 @@ export default function Chat() {
   const lastUnread = c?.messages.findLast((m) => unread.has(m.id))?.id;
   /** The first scroll to the end jumps (the chat opens at the bottom); later ones glide. */
   const landed = useRef(false);
+  const atEnd = useRef(true);
+  const [showJump, setShowJump] = useState(false);
+  const [fresh, setFresh] = useState(false);
 
   useEffect(() => {
     if (c && ready) void store.call(calls.read(topic), { queue: false }).catch(() => undefined);
@@ -87,10 +91,28 @@ export default function Chat() {
       {c?.members?.some((m) => m.claude) ? <People members={c.members} /> : null}
       {c?.waiting?.length ? <Waiting items={c.waiting} onPick={(task) => task && cards.current[task] !== undefined && scroll.current?.scrollTo({ y: Math.max(0, cards.current[task]! - 24), animated: true })} /> : null}
       <KeyboardLift>
-        <ScrollView onScroll={onScroll} scrollEventThrottle={32} ref={scroll} onContentSizeChange={() => {
-            scroll.current?.scrollToEnd({ animated: landed.current });
-            landed.current = true;
-          }} contentContainerStyle={{ padding: 14, gap: 4 }}>
+        <View style={{ flex: 1 }}>
+        <ScrollView
+          onScroll={(e) => {
+            onScroll(e);
+            const { contentOffset, layoutMeasurement, contentSize } = e.nativeEvent;
+            const end = contentOffset.y + layoutMeasurement.height > contentSize.height - 80;
+            atEnd.current = end;
+            if (end !== showJump) setShowJump(!end);
+            if (end && fresh) setFresh(false);
+          }}
+          scrollEventThrottle={32}
+          ref={scroll}
+          onContentSizeChange={() => {
+            // Opens at the newest; then follows only while you're at the end, else a dot on ↓ says something came.
+            if (!landed.current || atEnd.current) scroll.current?.scrollToEnd({ animated: landed.current });
+            else setFresh(true);
+            if (c) landed.current = true;
+          }}
+          keyboardDismissMode="interactive"
+          keyboardShouldPersistTaps="handled"
+          contentContainerStyle={{ padding: 14, gap: 4 }}
+        >
           {c?.messages.map((m, i) => {
             const run = runOf(c.messages, i);
             return (
@@ -128,6 +150,17 @@ export default function Chat() {
           ))}
           {c?.answering?.length ? <Answering items={c.answering} /> : null}
         </ScrollView>
+        <JumpToLatest
+          visible={showJump}
+          fresh={fresh}
+          onPress={() => {
+            atEnd.current = true;
+            setFresh(false);
+            setShowJump(false);
+            scroll.current?.scrollToEnd({ animated: true });
+          }}
+        />
+        </View>
         {ask ? (
           <Animated.View entering={FadeIn.duration(180)} style={{ flexDirection: 'row', paddingHorizontal: 16, paddingBottom: 2 }}>
             <Press onPress={() => setPicking(true)} accessibilityLabel={`Ask: ${ask.label}`} style={{ flexDirection: 'row', alignItems: 'center', gap: 6, height: 30, paddingLeft: 10, paddingRight: 4, borderRadius: 15, backgroundColor: tint.peach }}>
@@ -151,6 +184,8 @@ export default function Chat() {
           bottom={insets.bottom}
           photos
           onSend={(text, photos) => {
+            // What you send brings you to the end, to see it go.
+            atEnd.current = true;
             const opts = ask ? { ask: ask.ask } : {};
             // Photos go up first (`put`), then the message names them (lib/sends.ts); shown at once as yours.
             if (photos.length) sends.message(topic, text, async () => calls.chat(topic, text, { ...opts, files: await Promise.all(photos.map(upload)) }), { photo: true });

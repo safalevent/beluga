@@ -211,7 +211,8 @@ export async function landPending(cm: CmRunner, o: { readonly root: string; read
   let written = write.length;
   for (const [rel, was] of Object.entries(o.laid)) {
     const at = mine.get(rel);
-    if (rel in next || asCame.has(rel) || !at || sig(o.root, rel) !== was) continue;
+    // One that came from the main folder: Plastic's version would lose the owner's edits, so it stays (the owner's now).
+    if (rel in next || asCame.has(rel) || rel in came || !at || sig(o.root, rel) !== was) continue;
     written++;
     if (at.state === 'untracked' || at.state === 'added') {
       rmSync(path.join(o.root, ...rel.split('/')), { force: true });

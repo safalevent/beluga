@@ -164,7 +164,7 @@ const toolNeeds = (tool: string, input: Record<string, unknown>): Need[] => {
 
 const errorText = (err: unknown): string => (err instanceof Error ? err.message : String(err));
 /** Command output as a Markdown code block, so its lines and its `---` show as they are. */
-const codeBlock = (text: string): string => {
+export const codeBlock = (text: string): string => {
   const longest = Math.max(2, ...[...text.matchAll(/`+/g)].map((m) => m[0].length));
   const fence = '`'.repeat(longest + 1);
   return `${fence}\n${text.replace(/\n+$/, '')}\n${fence}`;

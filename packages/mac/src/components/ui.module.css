@@ -16,7 +16,7 @@
   transform: scale(0.97);
 }
 /* Shown but not available here: it keeps the focus, so its tooltip says why. */
-.button[aria-disabled='true'] {
+.button.greyed {
   opacity: 0.45;
   cursor: default;
 }

@@ -14,7 +14,10 @@ import { type FriendAsk, FriendAsks } from './friend-asks.js';
 import { WaitingAsks } from './waiting-asks.js';
 import { checkMessage, parseExtras, wireNote } from './extras.js';
 import { readJson, writeJson } from './files.js';
-import { FriendBook } from './friends.js';
+import { FriendBook, type FriendRecord } from './friends.js';
+import { MoveBeacon } from './move-beacon.js';
+import { olderChatIds } from './older-chats.js';
+import { type MoveNotice, planMove, signMove } from './moves.js';
 import { MAX_TEXT, type ReadMessage } from './groups/engine.js';
 import { GroupHub } from './groups/hub.js';
 import { InvitationBook, type InvitationRecord, newInvitation, parseTicket } from './invitations.js';
@@ -26,7 +29,7 @@ import { type ViewContext, dmView, friendView, groupMessageView, groupView, invi
 import { PairingHost, pairWith } from './pairing.js';
 import { ONLINE, current, loadPresence, savePresence, shown } from './presence.js';
 import { type Entry, NameSchema, type Profile } from './schemas.js';
-import { type ChatExtras, type ChatFile, type FriendView, type GroupView, type InvitationView, type MessageView, type NetworkSummary, type Presence, dmConversation, groupConversation } from './views.js';
+import { type ChatExtras, type ChatFile, type FriendView, type GroupView, type InvitationView, type MessageView, type NetworkSummary, type OlderChatView, type Presence, dmConversation, groupConversation } from './views.js';
 import { type LinkMessage, PROTO } from './wire.js';
 import { isLate } from '../patient-timer.js';
 import { blackbox } from '../../core/blackbox/recorder.js';
@@ -109,12 +112,16 @@ interface MeshEvents {
   friendNo: [string];
   /** A friend request that waited for them to come online went out (BLG-1080): it lasts until then. */
   friendAskSent: [{ readonly peerId: string; readonly expiresAt: number }];
+  /** A friend's identity moved to another (BLG-1477): their record and chat are on `to` now; trust and team links follow. */
+  moved: [{ readonly from: string; readonly to: string; readonly name: string }];
 }
 
 /** The frames chat files travel in. */
 export type FileFrame = Extract<LinkMessage, { t: 'f_get' | 'f_data' | 'f_err' }>;
 
 const MAX_FRAME = 2 * 1024 * 1024;
+/** A picture asked for that didn't come is asked for again on a hello after this long. */
+const AVATAR_ASK_AGAIN_MS = 30_000;
 /** How long a friend request sent over the network lasts (its invitation's link). */
 const ASK_TTL_MS = 24 * 60 * 60_000;
 /** How long leaving waits for the mailbox before it goes anyway. */
@@ -138,8 +145,12 @@ export class Mesh extends EventEmitter<MeshEvents> {
   private readonly theirPresenceAt = new Map<string, number>();
   private readonly helloNames = new Map<string, string>();
   private readonly avatars: AvatarBook;
-  /** The picture asked of each person on this link (asked again on their next link if it didn't come). */
-  private readonly avatarAsked = new Map<string, string>();
+  /**
+   * The picture asked of each person, and when. Asked again on their next link, or on a later hello
+   * once AVATAR_ASK_AGAIN_MS passed without it: an answer lost to a link that dropped (a friend
+   * switching networks) never leaves their letter up for good (BLG-1469).
+   */
+  private readonly avatarAsked = new Map<string, { readonly sha: string; readonly at: number }>();
   /** What each person's Beluga said about itself on its last link (kept while they're away). */
   private readonly theirBeluga = new Map<string, BelugaInfo>();
   /** People whose Mac speaks another network version, and who needs to update. */
@@ -160,6 +171,10 @@ export class Mesh extends EventEmitter<MeshEvents> {
   private readonly leavingHooks = new Set<() => Promise<unknown>>();
   private untilTimer: NodeJS.Timeout | undefined;
   private closed = false;
+  /** Old identities of yours telling their friends where you went (BLG-1477). */
+  private readonly beacons: MoveBeacon[] = [];
+  /** The moves this identity announces over its own links too, and who hasn't taken each yet. */
+  private readonly told: Array<{ readonly notice: MoveNotice; readonly waiting: Set<string>; readonly done: (peerId: string) => void }> = [];
   /** Each person's share of this Mac's time for what their Mac sends (BLG-942). */
   private readonly inbound: InboundBudget;
   /** When each person's waiting frames were last noted in the black box. */
@@ -178,7 +193,7 @@ export class Mesh extends EventEmitter<MeshEvents> {
     private readonly opts: MeshOptions,
     private readonly keys: MeshKeys,
     private readonly node: DHT,
-    NoiseStream: LinkManagerOptions['NoiseStream'],
+    private readonly NoiseStream: LinkManagerOptions['NoiseStream'],
   ) {
     super();
     this.myName = opts.name;
@@ -389,6 +404,45 @@ export class Mesh extends EventEmitter<MeshEvents> {
     this.dms.forget(peerId);
     this.dmReacts.forget(peerId);
     this.contactsChanged();
+  }
+
+  /**
+   * Chats kept under ids that are no longer friends (BLG-1480): an old identity of a friend whose
+   * signed move never came. Newest first.
+   */
+  olderChats(): OlderChatView[] {
+    return olderChatIds(this.opts.dir)
+      .filter((peerId) => peerId !== this.peerId && !this.friends.has(peerId))
+      .flatMap((peerId): OlderChatView[] => {
+        const messages = this.dms.history(peerId);
+        const last = messages.at(-1);
+        if (!last) return [];
+        const theirs = messages.filter((m) => m.from !== this.peerId).length;
+        const name = this.nameOf(peerId);
+        return [{
+          peerId,
+          ...(name !== 'someone' ? { name } : {}),
+          messages: messages.length,
+          last: { text: last.text.slice(0, 140), ts: last.ts, mine: last.from === this.peerId },
+          unread: Math.max(0, theirs - (this.reads[dmConversation(peerId)] ?? 0)),
+        }];
+      })
+      .sort((a, b) => (b.last?.ts ?? 0) - (a.last?.ts ?? 0));
+  }
+
+  /**
+   * Fold an older chat into a friend by hand (BLG-1480), when no signed move can come: its messages,
+   * unread count, trust and team links go to `to`, on this Mac only. Never adds a friend, sends nothing.
+   */
+  mergeOlderChat(from: string, to: string): void {
+    const friend = this.friends.get(to);
+    if (!friend) throw new Error('You can only merge a chat into a friend');
+    if (from === to || from === this.peerId) throw new Error('That chat can’t be merged');
+    if (this.friends.has(from)) throw new Error('That chat is with a friend: remove them first');
+    if (!this.dms.history(from).length) throw new Error('There is no older chat with that id');
+    this.foldPeer(from, to, friend.name);
+    blackbox.record('log', `moves: an older chat was merged into ${friend.name}'s, by hand`);
+    this.emit('change');
   }
 
   // ---- direct messages
@@ -764,6 +818,7 @@ export class Mesh extends EventEmitter<MeshEvents> {
     clearInterval(this.ticker);
     clearTimeout(this.untilTimer);
     await this.pairing.close();
+    await Promise.all(this.beacons.map((b) => b.stop()));
     await this.links.close();
     // Give close frames a moment to leave, then drop the node.
     await new Promise((r) => setTimeout(r, 30));
@@ -771,6 +826,72 @@ export class Mesh extends EventEmitter<MeshEvents> {
   }
 
   // ---- inside
+
+  /**
+   * An old identity of yours moved here (BLG-1477, machines/identity-park.ts brought its friends in):
+   * sign the move with both keys and tell each of its friends, now and whenever they're back, until
+   * each one's Mac took it.
+   */
+  async announceMove(old: Identity, friends: readonly FriendRecord[], delivered: (peerId: string) => void): Promise<void> {
+    if (this.closed || old.peerId === this.peerId) return;
+    const oldKeys = await meshKeys(old);
+    const notice = signMove(oldKeys, this.keys, this.myName, Date.now());
+    const waiting = new Set(friends.map((f) => f.peerId));
+    let beacon: MoveBeacon | undefined;
+    const done = (peerId: string): void => {
+      if (!waiting.delete(peerId)) return;
+      delivered(peerId);
+      beacon?.forget(peerId);
+    };
+    // Also over this identity's own links: a friend who removed the old id never lets the old key in (BLG-1477).
+    this.told.push({ notice, waiting, done });
+    for (const peerId of waiting) this.links.get(peerId)?.send({ t: 'moved', n: notice });
+    beacon = new MoveBeacon({ node: this.node, NoiseStream: this.NoiseStream, timing: this.timing, maxBytes: MAX_FRAME, keys: oldKeys, friends, notice, delivered: done, log: (line) => blackbox.record('log', line) });
+    this.beacons.push(beacon);
+    await beacon.start();
+  }
+
+  /**
+   * A move notice (BLG-1477), over the old id's link (the beacon) or the new id's (the account telling
+   * friends of its new id). planMove decides; a move never adds a friend. The old id still a friend:
+   * one friend on the new id. Removed already: what this Mac still keeps under the old id (its chat,
+   * unread count, trust, team links and rosters) folds into the new id.
+   */
+  private takeMove(link: MeshLink, raw: unknown): void {
+    const via = link.peerId;
+    const plan = planMove(raw, via, this.peerId, (peerId) => this.friends.get(peerId)?.publicKey);
+    if (plan.act === 'refuse') return void blackbox.record('log', `moves: refused a move from ${this.nameFor(via)}: ${plan.why}`);
+    const { from, to } = plan.notice;
+    if (plan.act !== 'ack') {
+      const name = plan.act === 'full' ? this.friends.move(from.peerId, to).name : this.nameOf(to.peerId);
+      this.foldPeer(from.peerId, to.peerId, name);
+      blackbox.record('log', `moves: ${name} moved to another identity; their chat and trust follow`);
+    }
+    link.send({ t: 'moved_ok', to: to.peerId });
+    if (plan.act === 'full') this.contactsChanged();
+    else if (plan.act === 'fold') this.emit('change');
+  }
+
+  /**
+   * What this Mac keeps under `from` (chat, unread count) goes to `to`; then 'moved' takes trust and
+   * team links along (core/moves.ts, core/team/launch.ts). Nothing is sent to anyone.
+   */
+  private foldPeer(from: string, to: string, name: string): void {
+    this.dms.movePeer(from, to);
+    const was = this.reads[dmConversation(from)];
+    if (was !== undefined) {
+      const { [dmConversation(from)]: _old, ...rest } = this.reads;
+      this.reads = { ...rest, [dmConversation(to)]: was + (this.reads[dmConversation(to)] ?? 0) };
+      writeJson(this.file('reads.json'), this.reads);
+    }
+    this.emit('moved', { from, to, name });
+  }
+
+  /** A friend's Mac took one of the moves this identity announces (over its own link). */
+  private moveTaken(from: string, to: string): void {
+    if (to !== this.peerId) return;
+    for (const t of this.told) t.done(from);
+  }
 
   private async openInvitation(record: InvitationRecord): Promise<void> {
     this.invitations.add(record);
@@ -807,6 +928,13 @@ export class Mesh extends EventEmitter<MeshEvents> {
   private avatarOf(peerId: string): string | undefined {
     const sha = peerId === this.peerId ? this.avatars.mine : this.avatars.theirs(peerId);
     return sha && this.avatars.has(sha) ? sha : undefined;
+  }
+
+  /** Whether to ask someone for the picture they said is theirs: missing here, and not asked lately. */
+  private shouldAskAvatar(peerId: string, sha: string): boolean {
+    if (this.avatars.has(sha)) return false;
+    const asked = this.avatarAsked.get(peerId);
+    return !asked || asked.sha !== sha || Date.now() - asked.at >= (this.timing.avatarAskAgainMs ?? AVATAR_ASK_AGAIN_MS);
   }
 
   /** Set your profile picture (undefined takes it away): everyone linked hears at once, and fetches it once. → its checksum. */
@@ -965,11 +1093,14 @@ export class Mesh extends EventEmitter<MeshEvents> {
   }
 
   private linkUp(link: MeshLink): void {
+    // A new link (a reconnect, a relay swapped for a direct one) asks for a picture still missing afresh.
+    this.avatarAsked.delete(link.peerId);
     this.sendHello(link);
     this.groups.linkUp(link);
     for (const dm of this.dms.waiting(link.peerId)) link.send(dmFrame(dm));
     for (const change of this.dms.pendingChanges(link.peerId)) link.send(changeFrame(change));
     for (const r of this.dmReacts.waiting(link.peerId)) link.send({ t: 'dm_react', id: r.id, e: r.e, on: r.on, at: r.at });
+    for (const t of this.told) if (t.waiting.has(link.peerId)) link.send({ t: 'moved', n: t.notice });
     this.emit('link', link.peerId);
     this.emit('change');
   }
@@ -997,8 +1128,8 @@ export class Mesh extends EventEmitter<MeshEvents> {
         this.avatars.announce(from, msg.avatar);
         // A friend request that waited for them goes now that their Mac said what it takes (BLG-1080).
         void this.asks.flush(from).catch((err: unknown) => blackbox.record('error', `a waiting friend request to ${this.nameFor(from)} didn't go: ${err instanceof Error ? err.message : String(err)}`));
-        if (msg.avatar && !this.avatars.has(msg.avatar) && this.avatarAsked.get(from) !== msg.avatar) {
-          this.avatarAsked.set(from, msg.avatar);
+        if (msg.avatar && this.shouldAskAvatar(from, msg.avatar)) {
+          this.avatarAsked.set(from, { sha: msg.avatar, at: Date.now() });
           link.send({ t: 'av_get', sha: msg.avatar });
         }
         this.emit('change');
@@ -1087,6 +1218,12 @@ export class Mesh extends EventEmitter<MeshEvents> {
       case 'f_data':
       case 'f_err':
         this.emit('file', from, msg);
+        return;
+      case 'moved':
+        this.takeMove(link, msg.n);
+        return;
+      case 'moved_ok':
+        this.moveTaken(from, msg.to);
         return;
       case 'dm_seen': {
         if (!this.friends.has(from)) return;

@@ -369,8 +369,24 @@ export async function dropReviewWorkspace(dir: string, cm: CmRunner = runCm): Pr
   rmSync(dir, { recursive: true, force: true });
 }
 
-/** Paths per `cm partial configure` call: a long list stays under Windows' command line limit. */
-const LOAD_CHUNK = 200;
+/**
+ * Paths split so each cm call stays under cmd's 8191-character command line (Windows runs cm through
+ * cmd, utf8ConsoleLine): a path counts with its quotes and carets. One longer than `max` goes alone.
+ */
+export function inChunks(paths: readonly string[], max = 6000): string[][] {
+  const chunks: string[][] = [];
+  let size = max;
+  for (const p of paths) {
+    const cost = p.length + 5 + (p.match(/[()\][%!^"`<>&|;, *?]/g)?.length ?? 0);
+    if (size + cost > max) {
+      chunks.push([]);
+      size = 0;
+    }
+    chunks[chunks.length - 1]!.push(p);
+    size += cost;
+  }
+  return chunks;
+}
 
 /**
  * Check in what a worktree's commits changed to its Plastic child branch, and open its review the
@@ -423,11 +439,12 @@ export async function requestPlasticReview(opts: { root: string; ws: string; git
     // A partial (Gluon) workspace: "-/" unloads what earlier reviews loaded, then only the files this one
     // changes load, so the workspace never downloads the whole branch. New files aren't on Plastic yet (--ignorefailed).
     const load = files.map((f) => `+/${f}`);
-    await cm(dir, ['partial', 'switch', `br:${branch}`, '--configure', '-/', ...load.slice(0, LOAD_CHUNK), '--ignorefailed']);
-    for (let i = LOAD_CHUNK; i < load.length; i += LOAD_CHUNK) await cm(dir, ['partial', 'configure', ...load.slice(i, i + LOAD_CHUNK), '--ignorefailed']);
+    const [first = [], ...more] = inChunks(load);
+    await cm(dir, ['partial', 'switch', `br:${branch}`, '--configure', '-/', ...first, '--ignorefailed']);
+    for (const chunk of more) await cm(dir, ['partial', 'configure', ...chunk, '--ignorefailed']);
     // Checked out first: Plastic spots a change by size and time, so a same-size edit written a moment after the download looks unchanged.
     const loaded = files.filter((f) => existsSync(path.join(dir, f))).map((f) => path.join(dir, f));
-    for (let i = 0; i < loaded.length; i += LOAD_CHUNK) await cm(dir, ['partial', 'checkout', ...loaded.slice(i, i + LOAD_CHUNK), '--ignorefailed']);
+    for (const chunk of inChunks(loaded)) await cm(dir, ['partial', 'checkout', ...chunk, '--ignorefailed']);
     // So the worktree's changes go in as a patch, never as whole files: what teammates changed since stays.
     // Lines they changed too don't apply, and nothing is checked in. The worktree and its index stay as they are.
     const patch = await git(ws, ['diff', '--binary', '--no-renames', '--full-index', `${from}..${head}`]);

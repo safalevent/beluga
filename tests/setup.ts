@@ -14,10 +14,6 @@ const rm = fs.rmSync;
 fs.rmSync = ((p, o) => rm(p, o?.recursive ? { maxRetries: 10, retryDelay: 100, ...o } : o)) as typeof fs.rmSync;
 syncBuiltinESMExports();
 
-// Whether an install runs the app (join.ts hasScreen, BLG-1336) never depends on the Mac the tests run on:
-// headless, unless a test says otherwise.
-process.env.BELUGA_SCREEN ??= '0';
-
 // Never read or write the developer's real ~/.beluga (or an old ~/.klaud) during tests.
 // Workspace discovery and other tools also use the OS home directly. Without this, a fresh
 // WorkspaceStore scans the developer's real Projects/Repos folders, and git uses their signing
@@ -27,6 +23,9 @@ process.env.BELUGA_SCREEN ??= '0';
 // Nothing of the Beluga a run was started from either (an agent's task worktree sets BELUGA_WORKTREE,
 // BELUGA_STOP_ON_INPUT_END…): a daemon a test spawns would take them as its own and stop or misplace itself.
 for (const name of Object.keys(process.env)) if (/^(BELUGA|KLAUD)_/.test(name)) delete process.env[name];
+// Whether an install runs the app (join.ts hasScreen, BLG-1336) never depends on the Mac the tests run on:
+// headless, unless a test says otherwise. Set after the line above, which would clear it.
+process.env.BELUGA_SCREEN = '0';
 const homes = realpathSync(mkdtempSync(path.join(os.tmpdir(), 'beluga-test-')));
 const made = (name: string): string => {
   const dir = path.join(homes, name);

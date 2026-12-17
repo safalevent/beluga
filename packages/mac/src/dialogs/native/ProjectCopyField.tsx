@@ -111,7 +111,7 @@ export function useCopyField(project: { readonly id: string; readonly plastic?: 
           <br />
           {'A Dev Drive would make them instant. '}
           <button type="button" className={r.link} onClick={() => openSheet({ kind: 'dev_drive', projectId: id, fromSettings: true })}>
-            Set Up a Dev Drive…
+            {project?.plastic ? 'Set Up a Dev Drive…' : 'What’s a Dev Drive?'}
           </button>
         </>
       ) : null}

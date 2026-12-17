@@ -1,5 +1,6 @@
 import { execFile } from 'node:child_process';
 import { git, gitEnv } from './git.js';
+import { changesInTheWay, untrackedInTheWay } from './merge-keep.js';
 
 /**
  * What merging a worktree's branch would do, before you say yes: where it goes, the commits and
@@ -26,6 +27,13 @@ export interface MergePreview {
   readonly folderOn?: string;
   /** Uncommitted changes to tracked files in the main folder (merging needs none; untracked files are fine). */
   readonly folderChanges: readonly string[];
+  /**
+   * Those of `folderChanges` in files the merge changes too. None: the merge sets the changes
+   * aside and puts them back (they can't clash). Left out by an older daemon: treat all as in the way.
+   */
+  readonly folderOverlap?: readonly string[];
+  /** Files in the main folder git doesn't track that the merge adds: git refuses the merge until they're gone (merge-keep.ts). */
+  readonly folderUntracked?: readonly string[];
   /** Uncommitted files in the worktree: they wouldn't come along. */
   readonly uncommitted: number;
   /** The newest commits that merge, newest first (at most MAX_COMMITS). */
@@ -80,13 +88,15 @@ export async function mergePreview(opts: { folder: string; from: string; into?: 
   const folderOn = (await git(folder, ['rev-parse', '--abbrev-ref', 'HEAD']).catch(() => '')).trim() || undefined;
   const into = opts.into ?? folderOn ?? 'HEAD';
   const range = `${into}..${from}`;
-  const [status, log, commitCount, stat, newOnTarget, conflicts] = await Promise.all([
+  const [status, log, commitCount, stat, newOnTarget, conflicts, overlap, untracked] = await Promise.all([
     git(folder, ['--no-optional-locks', 'status', '--porcelain', '--untracked-files=no']).catch(() => ''),
     git(folder, ['log', `-n${MAX_COMMITS}`, `--format=%H${SEP}%s${SEP}%an${SEP}%ct`, range]).catch(() => ''),
     count(folder, range),
     git(folder, ['--no-optional-locks', 'diff', '--shortstat', `${into}...${from}`]).catch(() => ''),
     count(folder, `${from}..${into}`),
     mergeTree(folder, into, from),
+    changesInTheWay(folder, from, into).catch(() => undefined),
+    untrackedInTheWay(folder, from, into).catch(() => undefined),
   ]);
   return {
     from,
@@ -97,6 +107,8 @@ export async function mergePreview(opts: { folder: string; from: string; into?: 
       .split('\n')
       .filter(Boolean)
       .map((l) => l.slice(3)),
+    ...(overlap ? { folderOverlap: overlap } : {}),
+    ...(untracked?.length ? { folderUntracked: untracked } : {}),
     uncommitted: opts.uncommitted,
     commits: parseCommits(log),
     commitCount,

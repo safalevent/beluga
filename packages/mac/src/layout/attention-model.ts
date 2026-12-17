@@ -182,7 +182,7 @@ const projectConversations = (state: Pick<LaterSource, 'projects' | 'plans' | 'b
   p.workspaces.filter((w) => !w.archived && w.kind !== 'main' && !isPlanOwned(state, w.id) && !rowHolders(state).has(w.id) && !isSentinelOwned(state, `ws:${w.id}`));
 
 /** The live plans whose chats are in a project, or in your chats (each one item, however many tasks and projects it runs in). */
-export const projectPlans = (state: Pick<Source, 'plans'>, p: Project): readonly Plan[] => state.plans.plans.filter((x) => planShelf(x) === p.id && isLivePlan(x));
+export const projectPlans = (state: Pick<Source, 'plans'>, p: Project): readonly Plan[] => state.plans.plans.filter((x) => planShelf(x) === p.id && isLivePlan(x) && !x.movedTo);
 
 /** A chat put off till later adds nothing, with the categories on or off: not to a project's tally, not to the Dock. */
 type QuietSource = Source & Pick<AppState, 'triage' | 'prefs' | 'projects' | 'shared'>;

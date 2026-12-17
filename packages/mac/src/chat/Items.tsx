@@ -40,7 +40,7 @@ import { useSteerAbsorb } from './steer-absorb.js';
 import { type TurnPart, workingPhase } from './live-tail.js';
 import { Shimmer } from './steps/StepRow.js';
 import { useMentionWorld } from './Mention.js';
-import type { TaskView } from '@beluga/core/gateway/model.js';
+import { type TaskView, isFinal } from '@beluga/core/gateway/model.js';
 import { TaskCard } from '../gateway/TaskCard.js';
 import { SlotWaitNotice } from './SlotWait.js';
 import { continuedWords, stalledChats } from './stalled-chats.js';
@@ -195,6 +195,8 @@ export const ChatRow = memo(function ChatRow({ item, continued, ends = true, min
   // Screenshots and other images sent with the message show as pictures, under its words.
   const { text, images } = useMemo(() => splitImages(item.text), [item.text]);
   const menu = useMenuContext();
+  // The lightbox reads the pictures from the computer this chat is on (a remote computer's page, BLG-784).
+  const { client: from } = useBeluga();
   // "@BLG-24" in your own words is a task on your board (someone else's key may be theirs).
   const mentions = useMentionWorld(item.channel, { tasks: mine });
   // The message you just sent flies in from the box (see flight.ts).
@@ -218,7 +220,7 @@ export const ChatRow = memo(function ChatRow({ item, continued, ends = true, min
   // Your own words: a tinted bubble on the right, no name or picture (it's plainly you).
   if (own)
     return (
-      <ActionsContext items={() => messageItems({ ...menu, text, images, openImage: (img) => openLightbox(images, images.indexOf(img)), ...(editable ? { lead: [{ label: 'Edit Message', icon: 'pencil', onSelect: () => setEditing(true) }] } : {}) })}>
+      <ActionsContext items={() => messageItems({ ...menu, text, images, openImage: (img) => openLightbox(images, images.indexOf(img), from), ...(editable ? { lead: [{ label: 'Edit Message', icon: 'pencil', onSelect: () => setEditing(true) }] } : {}) })}>
         <div ref={row} className={cx(s.message, s.own, r.reactable, continued && s.continued, steer && s.unread, editing && s.editing)} data-mine="true" data-steer={steer ? 'waiting' : undefined} data-chat={item.id}>
           {editing ? null : reactions.button}
           <div className={s.body}>
@@ -254,7 +256,7 @@ export const ChatRow = memo(function ChatRow({ item, continued, ends = true, min
   // above the run and their picture at its end, as in a chat with friends.
   if (!item.byAgent)
     return (
-      <ActionsContext items={() => messageItems({ ...menu, text, images, openImage: (img) => openLightbox(images, images.indexOf(img)) })}>
+      <ActionsContext items={() => messageItems({ ...menu, text, images, openImage: (img) => openLightbox(images, images.indexOf(img), from) })}>
         <div ref={row} className={cx(s.message, s.theirs, r.reactable, continued && s.continued, steer && s.unread)} data-steer={steer ? 'waiting' : undefined} data-chat={item.id} style={{ ['--person' as string]: personColor(item.from) }}>
           {reactions.button}
           <div className={cx(s.gutter, s.gutterEnd)}>{ends ? (
@@ -287,7 +289,7 @@ export const ChatRow = memo(function ChatRow({ item, continued, ends = true, min
       </ActionsContext>
     );
   return (
-    <ActionsContext items={() => messageItems({ ...menu, text, images, openImage: (img) => openLightbox(images, images.indexOf(img)) })}>
+    <ActionsContext items={() => messageItems({ ...menu, text, images, openImage: (img) => openLightbox(images, images.indexOf(img), from) })}>
       <div ref={row} className={cx(s.message, r.reactable, continued && s.continued, steer && s.unread)} data-steer={steer ? 'waiting' : undefined} data-chat={item.id}>
         {reactions.button}
         <div className={s.gutter}>{continued ? null : sender ? <Icon name="up" size={15} /> : <Avatar name={item.name} id={item.from} claude={item.byAgent} agent={item.agent} size={26} />}</div>
@@ -540,7 +542,10 @@ function TurnCard({
     requestAnimationFrame(() => revealTerminal(client.store.getState(), true));
     void client.api.workbench.signInClaude(key, item.channel, how).catch((err: unknown) => toast(client, err instanceof Error ? err.message : String(err), 'error'));
   };
-  const hasSteps = item.steps.length > 0 || item.subagents.length > 0;
+  // What it asked other people's Claudes: a finished one is history, kept with the steps (BLG-1461).
+  const openTasks = tasks?.filter((t) => !isFinal(t.state)) ?? [];
+  const doneTasks = tasks?.filter((t) => isFinal(t.state)) ?? [];
+  const hasSteps = item.steps.length > 0 || item.subagents.length > 0 || doneTasks.length > 0;
   // While a step runs, that step is the turn's one "now" row (live dot, its time and the turn's):
   // the working line would only say the same thing again, so it's left out (BLG-1429).
   const ownsLine = working?.id === item.id && !quietWorking;
@@ -596,11 +601,16 @@ function TurnCard({
           {/* Steps open to show what ran and what came back (see steps/AgentSteps.tsx). */}
           <StepsFold folded={folded}>
             <AgentSteps item={item} running={running} part={part} subs={subs} turnSince={ownsLine ? item.ts : undefined} onNow={setStepIsNow} />
+            {doneTasks.map((t) => (
+              <div key={t.id} className={s.turnTask}>
+                <TaskCard task={t} />
+              </div>
+            ))}
           </StepsFold>
           {/* MCP Apps (Settings › Experimental): a UI tool's page, kept in sight when the steps fold. */}
           <McpApps item={item} running={running} />
-          {/* What it asked other people's Claudes, before its answer (which comes last). */}
-          {tasks?.map((t) => (
+          {/* What it still waits on from other people's Claudes, before its answer (which comes last). */}
+          {openTasks.map((t) => (
             <div key={t.id} className={s.turnTask}>
               <TaskCard task={t} />
             </div>

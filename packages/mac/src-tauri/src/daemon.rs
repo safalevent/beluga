@@ -416,6 +416,16 @@ fn log_file() -> Option<std::fs::File> {
         .ok()
 }
 
+/// One line from the app itself into Beluga's log (what Open the Log and Report a Problem show):
+/// a window action that failed, so it can be found later on a PC with no console (BLG-1410).
+pub fn note(line: &str) {
+    use std::io::Write;
+    eprintln!("beluga: {line}");
+    if let Some(mut f) = log_file() {
+        let _ = writeln!(f, "[app] {line}");
+    }
+}
+
 /// The end of the daemon's log written since `from` (for saying why Beluga didn't start).
 fn log_tail(from: u64) -> String {
     let read = || -> Option<String> {

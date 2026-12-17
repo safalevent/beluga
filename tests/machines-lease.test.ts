@@ -1,13 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import { generateIdentity } from '../src/net/crypto.js';
-import { type Lease, type LeaseBoard, type LeaseHost, LeaseKeeper, TAKEOVER_MS } from '../src/machines/lease.js';
+import { type Lease, type LeaseBoard, type LeaseHost, LeaseKeeper, RENEW_MS, TAKEOVER_MS } from '../src/machines/lease.js';
 
-/** The lease (BLG-799): renewed by whichever install is you; a stand-in only after 10 minutes down; never two at once. */
+/** The lease (BLG-799, BLG-1440): renewed by whichever install is you; another takes over within about a minute of silence; never two at once. */
 
 const me = generateIdentity();
 const MAC = 'aaaaaaaaaaaaaaaa';
 const MINI = 'bbbbbbbbbbbbbbbb';
 const MIN = 60_000;
+const SEC = 1_000;
 
 function memoryBoard(): LeaseBoard & { lease?: Lease; reads: number } {
   const board = {
@@ -25,7 +26,7 @@ function memoryBoard(): LeaseBoard & { lease?: Lease; reads: number } {
   return board;
 }
 
-function setup(state: { holding: boolean; at?: string; standingIn?: { id: string; name: string }; canStandIn?: boolean; involved?: boolean }) {
+function setup(state: { holding: boolean; at?: string; standingIn?: { id: string; name: string }; canStandIn?: boolean; involved?: boolean; reclaims?: boolean; delayMs?: number }) {
   let now = 1_700_000_000_000;
   const calls: string[] = [];
   const host: LeaseHost = {
@@ -47,6 +48,14 @@ function setup(state: { holding: boolean; at?: string; standingIn?: { id: string
     },
     handBack: async () => void calls.push('handBack'),
     refreshStandby: async () => (calls.push('replica'), true),
+    whileHolding: () => void calls.push('feed'),
+    reclaims: () => state.reclaims ?? false,
+    reclaim: async (at) => {
+      calls.push(`reclaim:${at}`);
+      state.holding = true;
+      state.at = undefined;
+    },
+    takeoverDelayMs: () => state.delayMs ?? 0,
   };
   const board = memoryBoard();
   const heard = new Map<string, number>();
@@ -69,9 +78,11 @@ describe('the lease', () => {
     const t = setup({ holding: true });
     await t.keeper.tick();
     expect(t.board.lease).toMatchObject({ holder: MAC, name: 'MacBook', seq: 1 });
-    t.advance(MIN);
+    t.advance(RENEW_MS);
     await t.keeper.tick();
     expect(t.board.lease).toMatchObject({ holder: MAC, seq: 2, at: t.now() });
+    // Each round it is you, the computers allowed to stand in are fed.
+    expect(t.calls).toEqual(['feed', 'feed']);
   });
 
   it('a holder that finds a newer you elsewhere stops at once: never two of you', async () => {
@@ -79,6 +90,17 @@ describe('the lease', () => {
     t.board.lease = { v: 1, holder: MINI, name: 'Mac mini', at: t.now(), seq: 7 };
     await t.keeper.tick();
     expect(t.calls).toEqual(['standDown:Mac mini']);
+    expect(t.board.lease.holder).toBe(MINI);
+  });
+
+  it('a holder that slept finds who took over on its first round, and stops: never two of you', async () => {
+    const t = setup({ holding: true });
+    await t.keeper.tick();
+    // It sleeps; the Mac mini takes over and renews while it's away.
+    t.advance(10 * MIN);
+    t.board.lease = { v: 1, holder: MINI, name: 'Mac mini', at: t.now(), seq: 9 };
+    await t.keeper.tick();
+    expect(t.calls).toEqual(['feed', 'standDown:Mac mini']);
     expect(t.board.lease.holder).toBe(MINI);
   });
 
@@ -95,33 +117,68 @@ describe('the lease', () => {
     expect(t.calls).toEqual(['replica']);
   });
 
-  it('stands in only after 10 minutes of silence with its lease gone stale, then holds the lease itself', async () => {
+  it('takes over within about a minute once the holder sleeps, then holds the lease itself', async () => {
     const t = setup({ holding: false, at: MINI });
     t.board.lease = { v: 1, holder: MINI, name: 'Mac mini', at: t.now(), seq: 3 };
     t.heard.set(MINI, t.now());
-    // 9 minutes of silence, lease 9 minutes old: still waiting.
-    t.advance(9 * MIN);
+    await t.keeper.tick();
+    // The holder sleeps: its lease stops moving. One round short of the wait: still waiting.
+    t.advance(TAKEOVER_MS - RENEW_MS);
     await t.keeper.tick();
     expect(t.calls).not.toContain('standIn');
-    t.advance(2 * MIN);
+    t.advance(RENEW_MS);
     await t.keeper.tick();
     expect(t.calls).toContain('standIn');
     expect(t.board.lease).toMatchObject({ holder: MAC, seq: 4 });
+    expect(TAKEOVER_MS + RENEW_MS).toBeLessThanOrEqual(MIN);
+  });
+
+  it('never takes over from a lease that keeps moving, however far behind the holder’s clock is', async () => {
+    const t = setup({ holding: false, at: MINI });
+    // The Mac mini's clock is 5 minutes behind: by its own times the lease looks old, but it moves every round.
+    for (let seq = 3; seq < 12; seq++) {
+      t.board.lease = { v: 1, holder: MINI, name: 'Mac mini', at: t.now() - 5 * MIN, seq };
+      await t.keeper.tick();
+      t.advance(RENEW_MS);
+    }
+    expect(t.calls).toEqual([]);
   });
 
   it('never stands in while the lease is still renewed, or when one last try reaches it', async () => {
     const t = setup({ holding: false, at: MINI });
     t.advance(TAKEOVER_MS + MIN);
-    t.board.lease = { v: 1, holder: MINI, name: 'Mac mini', at: t.now() - MIN, seq: 3 };
+    t.board.lease = { v: 1, holder: MINI, name: 'Mac mini', at: t.now() - 10 * SEC, seq: 3 };
     await t.keeper.tick();
     expect(t.calls).toEqual([]);
-    t.board.lease = { ...t.board.lease, at: t.now() - TAKEOVER_MS - MIN };
+    t.advance(TAKEOVER_MS);
     t.answers(true);
     await t.keeper.tick();
     expect(t.calls).toEqual([]);
   });
 
-  it('with the DHT out of reach, 10 minutes unheard since this Mac opened is enough', async () => {
+  it('a computer without the app waits for every app of yours before it is you', async () => {
+    const t = setup({ holding: false, at: MINI, delayMs: 4 * RENEW_MS });
+    t.board.lease = { v: 1, holder: MINI, name: 'Mac mini', at: t.now(), seq: 3 };
+    await t.keeper.tick();
+    t.advance(TAKEOVER_MS + RENEW_MS);
+    await t.keeper.tick();
+    expect(t.calls).toEqual([]);
+    t.advance(3 * RENEW_MS);
+    await t.keeper.tick();
+    expect(t.calls).toEqual(['standIn']);
+  });
+
+  it('an app of yours that is awake takes you back from a computer without the app, as soon as it answers', async () => {
+    const t = setup({ holding: false, at: MINI, reclaims: true });
+    t.board.lease = { v: 1, holder: MINI, name: 'build box', at: t.now(), seq: 3 };
+    await t.keeper.tick();
+    expect(t.calls).toEqual([]);
+    t.answers(true);
+    await t.keeper.tick();
+    expect(t.calls).toEqual([`reclaim:${MINI}`]);
+  });
+
+  it('with the DHT out of reach, the wait unheard since this Mac opened is enough', async () => {
     const t = setup({ holding: false, at: MINI });
     t.board.read = async () => undefined;
     await t.keeper.tick();
@@ -131,13 +188,13 @@ describe('the lease', () => {
     expect(t.calls).toEqual(['standIn']);
   });
 
-  it('standing in, it hands back as soon as your Always On answers', async () => {
+  it('a stand-in from before the update still hands back as soon as your Always On answers', async () => {
     const t = setup({ holding: true, standingIn: { id: MINI, name: 'Mac mini' } });
     await t.keeper.tick();
-    expect(t.calls).toEqual([]);
+    expect(t.calls).toEqual(['feed']);
     t.answers(true);
     await t.keeper.tick();
-    expect(t.calls).toEqual(['handBack']);
+    expect(t.calls).toEqual(['feed', 'feed', 'handBack']);
   });
 
   it('an install that was your Always On asks first when it starts, and waits while another one is you', async () => {
@@ -145,9 +202,9 @@ describe('the lease', () => {
     t.board.lease = { v: 1, holder: MINI, name: 'Mac mini', at: t.now(), seq: 2 };
     expect(await t.keeper.mayRun()).toMatch(/Mac mini is you on the network right now/);
     expect(t.calls).toEqual(['standDown:Mac mini']);
-    // Its own lease, or a stale one: it may run.
+    // Its own lease, or one written long ago: it may run.
     const u = setup({ holding: true });
-    u.board.lease = { v: 1, holder: MINI, name: 'Mac mini', at: u.now() - TAKEOVER_MS - 1, seq: 2 };
+    u.board.lease = { v: 1, holder: MINI, name: 'Mac mini', at: u.now() - 11 * MIN, seq: 2 };
     expect(await u.keeper.mayRun()).toBeUndefined();
   });
 

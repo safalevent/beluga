@@ -17,7 +17,13 @@ import c from './machines.module.css';
 interface PairStatus {
   readonly open?: ComputerPairingInfo;
   readonly last?: ComputerPairingEnd;
+  /** Friends of this computer's own identity (BLG-1477): they follow you to the account. */
+  readonly ownFriends?: number;
 }
+
+/** What happens to this computer's own friends when it joins (BLG-1477), said before anything changes. */
+const friendsWarning = (n: number): string =>
+  `${thisComputer()} has ${n === 1 ? 'a friend' : `${n} friends`} of its own. When it joins, Beluga keeps its current identity here and tells ${n === 1 ? 'that friend' : 'them'} you moved to this account: ${n === 1 ? 'they stay your friend' : 'they stay your friends'}, with your chats, trust levels and team-ups. A friend on an older Beluga sees you as someone new until they update.`;
 
 const POLL_MS = 1_000;
 const words = (err: unknown): string => (err instanceof Error ? err.message : String(err)).replace(/^Error:\s*/, '');
@@ -85,6 +91,11 @@ export function JoinYourDevices({ onJoined, onAccountFile, onClose }: { readonly
         <div className={c.pictures} aria-label={`Fingerprint ${waiting.fingerprint}`}>
           {waiting.fingerprint}
         </div>
+        {status.ownFriends ? (
+          <div className={c.joinHint} role="note">
+            {friendsWarning(status.ownFriends)}
+          </div>
+        ) : null}
       </FormSheet>
     );
   }
@@ -170,6 +181,11 @@ export function JoinYourDevices({ onJoined, onAccountFile, onClose }: { readonly
               ? 'Getting the code ready…'
               : 'Not on the same Wi-Fi? On your other device, open Settings › Your Computers › Add a Computer…, and type this code there.'}
           </div>
+          {status.ownFriends ? (
+            <div className={c.joinHint} role="note">
+              {friendsWarning(status.ownFriends)}
+            </div>
+          ) : null}
         </>
       ) : (
         <div className={c.joinHint}>Getting ready…</div>

@@ -1,7 +1,6 @@
-import type { Action, DomainState, LogItem } from '../store.js';
+import { type Action, type DomainState, type LogItem, workEnded } from '../store.js';
 import type { TrustLevel } from '../trust.js';
 import { type AskedFrom, type ReportKind, isReportChat, reportText } from '../../shared/chat-work.js';
-import { foldedIn } from '../../shared/claude-notices.js';
 
 /**
  * Worktrees started from a chat report back to it (BLG-1172). A chat agent (the room, a DM, a
@@ -59,8 +58,9 @@ export class ReportBack {
   }
 
   private onAction(action: Action): void {
-    // A message read mid-turn ends with that turn (B2-158): its own card's end reports nothing.
-    if (action.type === 'agent_event' && (action.event === 'done' || action.event === 'error') && action.owner === this.deps.selfId() && !foldedIn(action.event, action.text)) {
+    if (action.type === 'agent_event' && (action.event === 'done' || action.event === 'error') && action.owner === this.deps.selfId()) {
+      // A message steered into the run only ends its own card: the worktree still works, and says so when it ends.
+      if (!action.channel || !workEnded(this.deps.store.getState().log, action.channel, action.requestId, action.text)) return;
       const said = action.text || this.answerOf(action.requestId);
       this.report(action.channel, action.event === 'done' ? 'done' : 'failed', said, `run:${action.requestId}`);
     } else if (action.type === 'approval_add') {

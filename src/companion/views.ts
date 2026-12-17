@@ -10,7 +10,7 @@ import { agentLabel, agentName } from '../shared/agent-label.js';
 import { waitingNote } from '../core/friend-share-people.js';
 import { criteria, tally } from '../core/board/criteria.js';
 import { OFFER_DETAIL, offerWords, waitingOn, waitingWords, workingOn, workingWords } from '../core/team/model.js';
-import { type Issue, STATUS_INFO, stageName, stageOf, stagesOf, actorName, activityText, assigneeName, boardName, boardOf, byStatus, isArchived, isEpic, isOwnBoard, isStartable, isVisiting, issueById, progressOf as boardProgress, reposOf, showsOn } from '../core/board/model.js';
+import { type Issue, STATUS_INFO, findIssue, stageName, stageOf, stagesOf, actorName, activityText, assigneeName, boardName, boardOf, byStatus, isArchived, isEpic, isOwnBoard, isStartable, isVisiting, issueById, progressOf as boardProgress, reposOf, showsOn } from '../core/board/model.js';
 import type { CcAgent } from '../core/claude-code/model.js';
 import type { PendingQuestion } from '../core/collab-store.js';
 import { heldNews } from '../core/threads/family.js';
@@ -99,7 +99,9 @@ import { STEERED_IN, TAKEN_BACK, type SteeredMessage, asSent, placeSteered, stee
 import { slotWaitDetail } from '../shared/run-slots.js';
 import type { DocKey } from './files.js';
 import { mayHaveApps } from '../shared/mcp-apps.js';
-import { oldTaskRunNotice, taskRunText } from '../shared/task-run-notice.js';
+import { TASK_RUN_WORDS, type TaskRunMark, oldTaskRunNotice, taskRunText, taskRunTone } from '../shared/task-run-notice.js';
+import type { SetupRun } from '../machines/setup-model.js';
+import { setupNeeds } from './setup-needs.js';
 import { failureText } from '../shared/run-failure.js';
 
 /** Words for a turn: code taken out (strip.ts), math typeset (math-svg.ts). */
@@ -180,6 +182,8 @@ export interface OneYouHere {
   readonly copy?: { readonly from?: string };
   readonly account?: { readonly signedIn: boolean; readonly name?: string; readonly kept: number };
   readonly waiting?: readonly { readonly id: string; readonly computer: string; readonly text: string; readonly at: number }[];
+  /** Set Up on your computers (BLG-1408): a sign-in waiting on you, or one that stopped, goes to Needs You. */
+  readonly setups?: ReadonlyArray<{ readonly id: string; readonly run: SetupRun }>;
 }
 
 // ---- small helpers
@@ -506,6 +510,21 @@ function editOf(state: DomainState, channel: string, text: string, prose: ProseV
   return ws && !ws.archived && (ws.kind === 'worktree' || ws.kind === 'chat') ? { ws: clip(id, 200), kind: ws.kind } : undefined;
 }
 
+/** A task-run notice's row (BLG-1422), as the Mac draws it: the task, what happened, what its agent said. */
+function taskRunView(state: DomainState, mark: TaskRunMark): NonNullable<TurnView['taskRun']> {
+  const issue = findIssue(state.board, mark.key);
+  const wsId = mark.worktree ?? issue?.worktrees.at(-1);
+  const open = wsId && state.projects.some((p) => p.workspaces.some((w) => w.id === wsId)) ? convTopic(`ws:${wsId}`) : undefined;
+  return {
+    key: clip(mark.key, 80),
+    ...(issue ? { title: clip(issue.title, 200) } : {}),
+    what: clip(TASK_RUN_WORDS[mark.outcome], 80),
+    tone: taskRunTone(mark.outcome),
+    ...(mark.said ? { said: clip(mark.said, 2000) } : {}),
+    ...(open ? { open } : {}),
+  };
+}
+
 function turnOf(state: DomainState, item: LogItem, outputs: readonly OutputView[], cc: ReadonlyMap<string, CcAgent> = new Map(), steer?: SteeredMessage, pictures: (prose: ProseView) => ProseView = (p) => p, appSteps?: ViewContext['appSteps']): TurnView | undefined {
   const me = myId(state);
   // A task-run notice saved as your message before BLG-1258: Beluga's line, not yours.
@@ -536,7 +555,8 @@ function turnOf(state: DomainState, item: LogItem, outputs: readonly OutputView[
     }
     if (item.said) return { id: item.id, who: item.said.byAgent ? 'claude' : item.said.from === me ? 'you' : 'friend', name: clip(item.said.name, 100), prose: proseOf(item.said.text), ts: item.said.ts };
     // Info lines stay on the Mac, but a merge (and Continue After Merge's line) is news here too, and so are a plan, the questions you answered and a started task's run (BLG-1258).
-    if (item.level === 'info' && !item.merged && !item.deployed && !item.shipped && !item.plan && !item.asked && !item.taskRun) return undefined;
+    if (item.taskRun) return { id: item.id, who: 'system', name: 'Beluga', prose: proseOf(item.text), ts: item.ts, taskRun: taskRunView(state, item.taskRun) };
+    if (item.level === 'info' && !item.merged && !item.deployed && !item.shipped && !item.plan && !item.asked) return undefined;
     return { id: item.id, who: 'system', name: 'Beluga', prose: proseOf(item.text), ts: item.ts };
   }
   if (item.type === 'shell') {
@@ -716,7 +736,7 @@ const waitingTopics = (items: readonly NeedsYou[]): Set<string> => new Set(items
 
 export function homeView(state: DomainState, ctx: ViewContext): HomeView {
   const here = ctx.oneYou?.();
-  const items = [...copyNeed(here?.copy), ...needsYou(state)].slice(0, 50);
+  const items = [...copyNeed(here?.copy), ...setupNeeds(here?.setups), ...needsYou(state)].slice(0, 50);
   const waiting = waitingTopics(items);
   const convs = rowsOf(state);
   const summaries = convs.flatMap((c) => summaryOf(state, c, waiting, ctx) ?? []);
@@ -1043,7 +1063,7 @@ function branchViewOf(state: DomainState, ws: Workspace): BranchView | undefined
 function queueOf(state: DomainState, channel: string): NonNullable<ConvView['queue']> {
   const me = myId(state);
   return state.log
-    .filter((l): l is AgentItem => l.type === 'agent' && l.channel === channel && l.status === 'queued' && l.owner === me && (l.requester !== undefined ? l.requester === me : l.requesterName === l.ownerName))
+    .filter((l): l is AgentItem => l.type === 'agent' && l.channel === channel && l.status === 'queued' && !l.fromBeluga && l.owner === me && (l.requester !== undefined ? l.requester === me : l.requesterName === l.ownerName))
     .slice(0, 20)
     .map((l) => ({ id: clip(l.requestId, 200), text: plainLine(l.prompt ?? '', 300) || 'A message', ...(l.slotWait ? { waiting: clip(slotWaitDetail(l.slotWait), 300) } : {}), ...(l.origin ? { origin: { ref: clip(l.origin.ref, 400), title: clip(l.origin.title, 200), agent: clip(l.origin.agent.label, 64), ...(l.origin.sentinel ? { sentinel: clip(l.origin.sentinel.name, 200) } : {}) } } : {}) }));
 }

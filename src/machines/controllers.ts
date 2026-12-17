@@ -54,6 +54,11 @@ export interface DeviceSetOptions {
   readonly keys: DeviceKeys;
   /** This install's identity: it keeps the set while nobody else owns this install. */
   readonly identity: Identity;
+  /**
+   * This install's standby copy of the owner's identity (a peer, BLG-1430), when it keeps one: with it a
+   * peer signs new devices in too, as a second holder does (BLG-1335), so any Mac or PC of yours adds one.
+   */
+  readonly standby?: (owner: string) => Identity | undefined;
   readonly now?: () => number;
 }
 
@@ -79,6 +84,25 @@ export class DeviceSet {
   /** This install signs the set (it holds the owner's identity). */
   get holdsIdentity(): boolean {
     return this.owner().peerId === this.opts.identity.peerId;
+  }
+
+  /**
+   * The identity this install signs devices in with: your own while it holds it, else its standby copy
+   * of the owner's (a peer of yours, BLG-1430). None: it can't sign, and only says where to add from.
+   */
+  signer(): Identity | undefined {
+    if (this.holdsIdentity) return this.opts.identity;
+    if (!this.state.owner) return undefined;
+    const owner = this.owner();
+    const self = this.state.self;
+    if (!self || !this.holds(self) || roleOf(self) !== 'app' || self.owner !== owner.peerId) return undefined;
+    const standby = this.opts.standby?.(owner.peerId);
+    return standby && standby.peerId === owner.peerId && standby.publicKey === owner.key ? standby : undefined;
+  }
+
+  /** This install signs devices in: it holds your identity, or keeps its standby copy as an app of your set. */
+  get signs(): boolean {
+    return this.signer() !== undefined;
   }
 
   self(): DeviceCert | undefined {
@@ -136,7 +160,7 @@ export class DeviceSet {
    * too (BLG-1334), flagged with its own signature beside the certificate's.
    */
   issue(unsigned: Omit<DeviceCert, 'sig' | 'owner' | 'ownerKey' | 'issuedAt' | 'v' | 'peer' | 'peerSig'>, opts: { readonly peer?: boolean } = {}): DeviceCert {
-    const identity = this.mustHold();
+    const identity = this.mustSign();
     if (opts.peer && unsigned.role !== 'app') throw new Error('Only an app can be a peer');
     const body: Omit<DeviceCert, 'sig'> = { v: 1, owner: identity.peerId, ownerKey: identity.publicKey, ...unsigned, issuedAt: this.now() };
     const base: DeviceCert = { ...body, sig: signText(identity, CERT_LABEL, canonical(body)) };
@@ -162,7 +186,7 @@ export class DeviceSet {
 
   /** Add a device the holder signed (a computer joining); the same device again replaces its old certificate. */
   add(cert: DeviceCert): DeviceRoster {
-    this.mustHold();
+    this.mustSign();
     if (!verifyCert(cert) || cert.owner !== this.owner().peerId) throw new Error('That certificate isn’t one your identity signed');
     const rest = this.others(cert);
     if (rest.length >= MAX_SET_DEVICES) throw new Error(`You have ${MAX_SET_DEVICES} devices; forget one first`);
@@ -250,9 +274,11 @@ export class DeviceSet {
     let next = this.state;
     const r = sync.roster;
     const genuine = r !== undefined && r.owner === owner.peerId && r.ownerKey === owner.key && verifyRoster(r);
-    if (genuine && !this.holdsIdentity && r.seq > (next.roster?.seq ?? 0)) next = { ...next, roster: r };
+    // Signing here too (a holder, or a peer with its standby copy, BLG-1430): what it signed itself is never dropped for a newer set.
+    const signs = this.signs;
+    if (genuine && !signs && r.seq > (next.roster?.seq ?? 0)) next = { ...next, roster: r };
     // Another install that holds your identity too (a peer, BLG-1335) signs its own set: its devices and forgets count as ours.
-    const theirs = genuine && this.holdsIdentity ? r : undefined;
+    const theirs = genuine && signs ? r : undefined;
     const listed = [...(next.roster?.devices ?? []), ...(theirs?.devices ?? [])];
     const signers = new Set(listed.filter((c) => roleOf(c) !== 'phone' && !next.forgotten.some((f) => covers(f, c))).map((c) => c.device));
     const known = new Set(next.forgotten.map((f) => `${f.device}:${f.at}`));
@@ -266,7 +292,7 @@ export class DeviceSet {
       return [];
     }
     this.state = { ...next, forgotten };
-    if (this.holdsIdentity) this.union(newer, theirs?.seq ?? 0);
+    if (signs) this.union(newer, theirs?.seq ?? 0);
     else this.save();
     this.followSelf();
     const now = new Set(this.devices().map((c) => c.device));
@@ -327,9 +353,10 @@ export class DeviceSet {
 
   // ---- inside
 
-  private mustHold(): Identity {
-    if (!this.holdsIdentity) throw new Error('Only the Beluga that holds your identity signs devices in');
-    return this.opts.identity;
+  private mustSign(): Identity {
+    const identity = this.signer();
+    if (!identity) throw new Error('Only a Beluga of yours with your identity signs devices in');
+    return identity;
   }
 
   private forgetBody(device: string): Forget {
@@ -351,7 +378,7 @@ export class DeviceSet {
 
   /** Sign the set again with these devices (the holder), seq one higher (than `above` too, another holder's). */
   private resign(devices: readonly DeviceCert[], above = 0): DeviceRoster {
-    const identity = this.mustHold();
+    const identity = this.mustSign();
     const body: Omit<DeviceRoster, 'sig'> = {
       v: 1,
       owner: identity.peerId,

@@ -86,6 +86,8 @@ export function planGitOf(controller: WorkspaceController): PlanGit {
     headOf: async (p, branch) => on(p).headOf?.(p, branch),
     publish: async (p, branch) => on(p).publish?.(p, branch),
     pushMain: async (p) => on(p).pushMain?.(p),
+    landed: async (p, branch) => on(p).landed?.(p, branch),
+    markReady: async (p, number) => on(p).markReady?.(p, number),
   };
 }
 

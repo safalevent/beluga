@@ -14,6 +14,7 @@ import { askStart, forgetStart, takeStartNext, useStartAsks } from '../../lib/te
 import { claimShell, extraShells, pruneShells, releaseShell, useShellOwners } from '../../lib/ws-shells.js';
 import { EnvStale, NoShells, StartShell, closeShell, useEnvStale, useHeldStart } from '../../views/TerminalView.js';
 import { TerminalTab } from '../../views/TerminalTab.js';
+import { TerminalComputer, TerminalOffline } from '../../machines/TerminalComputer.js';
 import { Xterm, type XtermProps } from '../../views/Xterm.js';
 import t from '../../views/terminal.module.css';
 import s from './panel.module.css';
@@ -202,6 +203,7 @@ export function TerminalPane({ where, onClose }: { where: 'drawer' | 'panel'; on
           ))}
           <IconButton size="small" icon="plus" label="New shell" className={s.termAdd} onClick={tabbed.add} />
         </div>
+        <TerminalComputer />
         {wsId ? <WorkspaceScripts wsId={wsId} /> : null}
         {elsewhere ? null : <FullSize wsId={wsId} />}
         <ActionsDropdown items={items}>
@@ -226,6 +228,7 @@ export function TerminalPane({ where, onClose }: { where: 'drawer' | 'panel'; on
           <>
             <Xterm key={`${key}:${key in exits ? 'x' : 'live'}${stale ? ':old' : ''}`} termKey={key} start={tabbed.start} focus={false} {...(key in exits ? {} : { extend: TAKES_RUNS })} />
             <EnvStale termKey={key} />
+            <TerminalOffline />
             {key in exits && tabbed.restart ? (
               <div className={t.restart}>
                 <Button size="small" onClick={tabbed.restart}>

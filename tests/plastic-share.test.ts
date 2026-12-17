@@ -234,9 +234,9 @@ describe('continuing a Plastic task on another computer', () => {
     const { cm, calls } = fakeCm((args) => (args[0] === 'find' ? '/main/beluga-jump\n/main/beluga-other\n' : ''));
     expect(await sendBranches('/p/game', ['/main/beluga-jump'], cm)).toEqual({ branches: ['/main/beluga-jump'], via: 'origin' });
     expect(calls).toEqual([]);
-    expect(await takeBranches('/p/game', { branches: ['/main/beluga-jump'], via: 'origin' }, cm)).toEqual([]);
+    expect(await takeBranches('/p/game', { branches: ['/main/beluga-jump'], via: 'origin' }, { cm })).toEqual([]);
     expect(calls[0]!.args.slice(0, 3)).toEqual(['find', 'branch', "where parent='br:/main'"]);
-    await expect(takeBranches('/p/game', { branches: ['/main/beluga-gone'], via: 'origin' }, cm)).rejects.toThrow(/doesn’t have \/main\/beluga-gone/);
-    await expect(takeBranches('/p/game', { branches: ['/main/beluga-jump'], via: 'bundle', bundle: '' }, cm)).rejects.toThrow(/from its server/);
+    await expect(takeBranches('/p/game', { branches: ['/main/beluga-gone'], via: 'origin' }, { cm })).rejects.toThrow(/doesn’t have \/main\/beluga-gone/);
+    await expect(takeBranches('/p/game', { branches: ['/main/beluga-jump'], via: 'bundle', bundle: '' }, { cm })).rejects.toThrow(/from its server/);
   });
 });

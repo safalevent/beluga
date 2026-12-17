@@ -327,7 +327,7 @@ describe('this install’s address when your identity moves', () => {
 });
 
 describe('never two of you, never none (BLG-799)', () => {
-  it('this Mac stands in from its replica while your Always On is down, and hands back what came, merged', async () => {
+  it('this Mac takes over for good from its replica while the computer that is you is down (BLG-1440: nothing hands back)', async () => {
     const { me, app, computers } = world();
     const [mini] = computers as [Install];
     await app.ao.make(deviceId(mini.cert!));
@@ -344,24 +344,15 @@ describe('never two of you, never none (BLG-799)', () => {
     await app.ao.standIn();
     expect(app.ao.holding()).toBe(true);
     expect(app.you.current().peerId).toBe(me.peerId);
-    expect(app.ao.view()).toMatchObject({ here: true, standIn: { id: deviceId(mini.cert!), name: 'Mac mini' } });
+    expect(app.ao.view()).toMatchObject({ here: true });
+    expect(app.ao.view().standIn).toBeUndefined();
     expect(app.net.at(-1)).toBe('on');
     expect(readFileSync(path.join(app.dir, 'friends.json'), 'utf8')).toBe(JSON.stringify({ friends: ['mia'] }));
-    // Mia writes while this Mac stands in.
-    writeFileSync(path.join(app.dir, 'dms', 'mia.jsonl'), `${readFileSync(path.join(app.dir, 'dms', 'mia.jsonl'), 'utf8')}{"text":"while it was away"}\n`);
-
-    // It answers again: everything goes back, merged, and this Mac lets go.
+    // Yours after a restart too: identity.json is your identity again.
+    expect(peerIdIn(app.dir)).toBe(me.peerId);
+    // Nothing to hand back: handBack does nothing.
     await app.ao.handBack();
-    expect(app.ao.holding()).toBe(false);
-    expect(app.ao.at()).toBe(deviceId(mini.cert!));
-    expect(app.ao.view().standIn).toBeUndefined();
-    expect(mini.ao.holding()).toBe(true);
-    const log = readFileSync(path.join(mini.dir, 'dms', 'mia.jsonl'), 'utf8');
-    expect(log).toContain('before it went down');
-    expect(log).toContain('while it was away');
-    expect(log.split('\n').filter(Boolean)).toHaveLength(5_002);
-    // The Mac mini stopped its own network before taking it back: never two of you (and keeps its own name for it).
-    expect(mini.net).toEqual(['name:kayra', 'on', 'off', 'on']);
+    expect(app.ao.holding()).toBe(true);
   });
 
   it('an Always On that finds a newer you elsewhere stops, keeping your identity and files to stand in later', async () => {
@@ -458,7 +449,7 @@ describe('standing in and handing back keep your newest settings (BLG-848)', () 
   const bob = 'bob-peer-22';
   const carol = 'carol-peer-3';
 
-  it('stands in on the Always On’s newest trust levels and Ask Me For, and hands back only what changed meanwhile', async () => {
+  it('takes over on the Always On’s newest trust levels and Ask Me For', async () => {
     const { app, computers } = world();
     const [mini] = computers as [Install];
     await app.ao.make(deviceId(mini.cert!));
@@ -473,18 +464,7 @@ describe('standing in and handing back keep your newest settings (BLG-848)', () 
     expect(app.settings.askMeFor).toBe('code reviews only');
     expect(app.settings.people[carol]).toEqual({ name: 'carol', trust: 'full' });
     expect(app.settings.people[mia]).toEqual({ name: 'mia', trust: 'trusted' });
-
-    // While standing in, you trust bob and change Ask Me For.
-    app.settings = { ...app.settings, askMeFor: 'anything', people: { ...app.settings.people, [bob]: { name: 'bob', trust: 'trusted' } } };
-    await app.ao.handBack();
-    expect(mini.ao.holding()).toBe(true);
-    // What changed during the stand-in reached it…
-    expect(mini.settings.people[bob]).toEqual({ name: 'bob', trust: 'trusted' });
-    expect(mini.settings.askMeFor).toBe('anything');
-    // …and what it changed itself, never seen here, survived.
-    expect(mini.settings.people[mia]).toEqual({ name: 'mia', trust: 'ask' });
-    expect(mini.settings.people[carol]).toEqual({ name: 'carol', trust: 'full' });
-    expect(existsSync(path.join(app.dir, 'standin-settings.json'))).toBe(false);
+    expect(app.settings.network).toBe(true);
   });
 
   it('a person forgotten during the stand-in is forgotten there too; an untouched setting is never sent', async () => {
@@ -501,13 +481,12 @@ describe('standing in and handing back keep your newest settings (BLG-848)', () 
   });
 });
 
-describe('standing in survives a restart (BLG-847)', () => {
-  it('a Mac standing in is still you after a restart, runs your network, and still hands back to the same stand-in key', async () => {
+describe('taking over survives a restart (BLG-847, BLG-1440)', () => {
+  it('a Mac that took over is still you after a restart, runs your network, and keeps it when the computer answers again', async () => {
     const { me, app: before, computers } = world();
     const [mini] = computers as [Install];
     const all: Install[] = [before, mini];
     await before.ao.make(deviceId(mini.cert!));
-    const standInKey = before.you.current().peerId;
     expect(await before.ao.refreshStandby()).toBe(true);
     await before.ao.standIn();
     expect(before.ao.holding()).toBe(true);
@@ -518,13 +497,12 @@ describe('standing in survives a restart (BLG-847)', () => {
     expect(app.you.current().peerId).toBe(me.peerId);
     expect(app.set.holdsIdentity).toBe(true);
     expect(app.ao.holding()).toBe(true);
-    expect(app.ao.standingIn()).toEqual({ id: deviceId(mini.cert!), name: 'Mac mini' });
-    // The network may start here: it isn't elsewhere, and the lease is asked as you.
+    expect(app.ao.standingIn()).toBeUndefined();
     expect(networkElsewhere(app.dir)).toBeUndefined();
     expect(app.ao.leaseIdentity()?.peerId).toBe(me.peerId);
     expect(identitiesAtStart(app.dir).you.peerId).toBe(me.peerId);
 
-    // The Mac mini answers again: the lease round hands back, and this Mac is its own stand-in key once more.
+    // The Mac mini answers again: this Mac stays you (it's awake).
     const { LeaseKeeper } = await import('../src/machines/lease.js');
     let lease: { v: 1; holder: string; name: string; at: number; seq: number } | undefined;
     const keeper = new LeaseKeeper({
@@ -535,28 +513,11 @@ describe('standing in survives a restart (BLG-847)', () => {
       reachable: async () => true,
     });
     await keeper.tick();
-    expect(mini.ao.holding()).toBe(true);
-    expect(app.ao.holding()).toBe(false);
-    expect(app.you.current().peerId).toBe(standInKey);
-    expect(identitiesAtStart(app.dir).local.peerId).toBe(standInKey);
-    // Never two of you: one holder at every step.
-    expect([app.ao.holding(), mini.ao.holding()].filter(Boolean)).toHaveLength(1);
-  });
-
-  it('never two of you across the restart: the Mac mini stays off while this Mac stands in', async () => {
-    const { app: before, computers } = world();
-    const [mini] = computers as [Install];
-    const all: Install[] = [before, mini];
-    await before.ao.make(deviceId(mini.cert!));
-    expect(await before.ao.refreshStandby()).toBe(true);
-    // The Mac mini went down; this Mac stands in; the Mac mini comes back and finds the lease says this Mac (standDown).
-    await before.ao.standIn();
-    await mini.ao.standDown({ id: deviceId(before.set.self()!), name: 'MacBook' });
-    const app = restart(before, () => all);
-    all[0] = app;
+    expect(app.ao.holding()).toBe(true);
+    expect(lease?.holder).toBe(deviceId(app.set.self()!));
+    // The Mac mini comes back, finds the lease and stops: never two of you.
+    await mini.ao.standDown({ id: deviceId(app.set.self()!), name: 'MacBook' });
     expect([app.ao.holding(), mini.ao.holding()]).toEqual([true, false]);
     expect(networkElsewhere(mini.dir)).toMatch(/runs on MacBook/);
-    await app.ao.handBack();
-    expect([app.ao.holding(), mini.ao.holding()]).toEqual([false, true]);
   });
 });

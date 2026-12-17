@@ -14,7 +14,8 @@ import { Settings } from '../shared/settings-schema.js';
  * says so in Settings › Your Computers.
  *
  * Secrets (your own variables in env.json) are a second tier: they travel only with a computer you
- * said Keep My Secrets in Sync for, on the end-to-end link, and never into a log (names and counts
+ * said Keep My Secrets in Sync for, or with your devices with the app while they keep the same .env
+ * files and variables (BLG-1418, no ask), on the end-to-end link, and never into a log (names and counts
  * only). The ledger keeps a hash of each, never the value.
  *
  * Kept in ~/.beluga/settings-sync.json (0600).
@@ -32,7 +33,6 @@ export const SYNCED_SETTINGS = [
   'experiments',
   'agentThreads',
   'threadOffer',
-  'runOn',
   'selfApproval',
   'notify',
   'model',
@@ -72,6 +72,10 @@ export const SYNCED_SETTINGS = [
   'claudeArgs',
   'codexArgs',
   'earningsCurrency',
+  // Your Devices Keep the Same .env Files and Variables (BLG-1418): one promise, so one switch everywhere.
+  'sameEnvOnDevices',
+  // Computers that may be you on the network while your devices sleep (BLG-1440): any device of yours that is you feeds them.
+  'standbyComputers',
 ] as const satisfies ReadonlyArray<keyof Settings>;
 export type SyncedSetting = (typeof SYNCED_SETTINGS)[number];
 
@@ -95,6 +99,8 @@ export const LOCAL_SETTINGS = [
   'awakeWhileWorking',
   // Whether your other devices may run work here is this device's own say (BLG-1338).
   'othersRunHere',
+  // Where new work starts is each device's own pick (BLG-1426): your Mac may send to the PC while the PC sends to the Mac.
+  'runOn',
   'lowPower',
   // Whether a background fetch is welcome depends on this computer's git keys (#479: a vault that asks each time).
   'fetchEvery',
@@ -136,7 +142,6 @@ export const SETTING_LABELS: Readonly<Record<SyncedSetting, string>> = {
   experiments: 'Experimental features',
   agentThreads: 'Agent threads',
   threadOffer: 'How a chat makes a change',
-  runOn: 'Run New Work On',
   selfApproval: 'Ask before risky actions',
   autopilotWait: 'How long Autopilot waits for you',
   planDefaults: 'How new plans run',
@@ -178,6 +183,8 @@ export const SETTING_LABELS: Readonly<Record<SyncedSetting, string>> = {
   claudeArgs: 'Claude flags',
   codexArgs: 'Codex flags',
   earningsCurrency: 'Earnings currency',
+  sameEnvOnDevices: 'Your devices keep the same .env files and variables',
+  standbyComputers: 'Computers that are you while your devices sleep',
 };
 
 const MAX_CONFLICTS = 20;
@@ -315,6 +322,8 @@ export class SettingsSync {
   private timer?: NodeJS.Timeout;
   private self: () => { id: string; name: string } = () => ({ id: 'here', name: 'this computer' });
   private push?: () => void;
+  /** Devices your secrets sync with without an ask (machines.ts: your devices with the app). */
+  private secretsAlso?: (id: string) => boolean;
 
   constructor(private readonly deps: SettingsSyncDeps) {
     this.now = deps.now ?? Date.now;
@@ -335,9 +344,10 @@ export class SettingsSync {
   }
 
   /** Follow changes made here; `push` sends them to your other devices. */
-  start(opts: { self: () => { id: string; name: string }; push: () => void }): void {
+  start(opts: { self: () => { id: string; name: string }; push: () => void; secretsAlso?: (id: string) => boolean }): void {
     this.self = opts.self;
     this.push = opts.push;
+    this.secretsAlso = opts.secretsAlso;
     this.offs.push(this.deps.watch(() => this.noteLocal()));
     if (this.deps.secrets) this.offs.push(this.deps.secrets.watch(() => this.noteSecrets()));
     // What changed while Beluga was off here.
@@ -356,9 +366,9 @@ export class SettingsSync {
     this.push = undefined;
   }
 
-  /** Your secrets sync with this device. */
+  /** Your secrets sync with this device: you said so for it, or it's a device of yours with the app (BLG-1418). */
   secretsOn(id: string): boolean {
-    return this.ledger.secretsWith.includes(id);
+    return this.ledger.secretsWith.includes(id) || Boolean(this.secretsAlso?.(id));
   }
 
   /** Keep My Secrets in Sync With a computer (the one ask for it), or stop. */
@@ -568,7 +578,7 @@ export class SettingsSync {
     if (next === this.ledger) return;
     this.ledger = next;
     this.save();
-    if (this.ledger.secretsWith.length) this.schedule();
+    if (this.ledger.secretsWith.length || this.secretsAlso) this.schedule();
   }
 
   /**

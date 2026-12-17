@@ -14,6 +14,7 @@ import { isExternalRequester } from './trust.js';
 import { agentLabel, agentName } from '../shared/agent-label.js';
 import { laterUntil } from './triage/facts.js';
 import { askedByOfChannel, ringsElsewhere } from '../machines/attention.js';
+import { decodeFailure } from '../shared/run-failure.js';
 
 /** The groups you can switch on or off in Settings → Notifications. */
 export type NoticeKind = 'done' | 'needsYou' | 'problems' | 'people' | 'pr' | 'mentions' | 'background';
@@ -261,7 +262,8 @@ function finishedRuns(prev: DomainState, next: DomainState): NoticeEvent[] {
     const who = mine ? agentName(item.agent ?? defaultAgentOf(next.self)) : agentLabel(item.agent, item.ownerName, false);
     const where = placeName(next, item.channel);
     if (item.status === 'done') out.push({ kind: 'done', title: `${who} finished in ${where}`, body: firstLine(item.text) || 'Done', channel: item.channel, ...(mine && allDone(next, item) ? { watched: true } : {}) });
-    else if (!QUIET_ERRORS.test(item.text)) out.push({ kind: 'problems', title: `${who} stopped in ${where}`, body: firstLine(item.text) || item.status, channel: item.channel });
+    // A stop in the middle of a step keeps its plain reason in midStep (shared/run-failure.ts).
+    else if (!QUIET_ERRORS.test(decodeFailure(item.text)?.midStep ?? item.text)) out.push({ kind: 'problems', title: `${who} stopped in ${where}`, body: firstLine(item.text) || item.status, channel: item.channel });
   }
   return [...out, ...finishedTasks(next, before)];
 }
@@ -596,11 +598,12 @@ export class Notifier {
       const asked = askedBy ? { askedBy, ...(this.deps.hereName ? { runsOn: this.deps.hereName() } : {}) } : {};
       this.deps.store.dispatch({ type: 'notice_add', notice: { kind, ...(tag ? { tag } : {}), ...(ref ? { ref } : {}), title, body, channel, ...(plan ? { plan } : {}), ...(planTask ? { planTask } : {}), ...(need ? { need } : {}), ...(key ? { key } : {}), ...asked }, ...(read ? { read } : {}) });
       if (hushed) continue;
-      // Its asker is around: it rings there (once, linked now), and here it waits in the inbox without a sound.
+      // Its asker is linked: it rings there, and here it waits in the inbox without a sound. An asker
+      // whose link just went can't hear it, so it rings here after all (BLG-1426): a question never goes silent.
       const elsewhere = ringsElsewhere(state, channel);
       if (elsewhere) {
-        if (state.askers[elsewhere.id] && !e.quiet) this.deps.toDevice?.(elsewhere.id, combine([e], prefs, prefs.popup !== false && prefs.needsYou !== false));
-        continue;
+        const sent = Boolean(state.askers[elsewhere.id]) && !e.quiet && this.deps.toDevice?.(elsewhere.id, combine([e], prefs, prefs.popup !== false && prefs.needsYou !== false)) !== false;
+        if (sent || e.quiet) continue;
       }
       // You're in Beluga, looking at another conversation: a friend's message shows in the window.
       if (state.attention.front && isNetworkMessage(e) && !e.quiet && !dndActive(prefs, this.now())) this.banners.push(e);

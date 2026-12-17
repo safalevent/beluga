@@ -25,6 +25,7 @@ export const ACCOUNT_ENTRIES: readonly string[] = [
   'machines.json',
   'cache/computer-state',
   'cache/computer-files',
+  'cache/computer-copies',
   'friends-mirror.json',
   'always-on.json',
   'standin-settings.json',

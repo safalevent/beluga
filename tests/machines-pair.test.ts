@@ -76,7 +76,8 @@ async function install(name: string, extra: { readonly mdns?: () => MdnsLike; re
     // What it has free, as a computer says it (BLG-778; the real collector is tested in machine-info.test.ts).
     info: async () => ({ at: Date.now(), cpus: 4, loadPerCore: 0.5, memory: { freeGB: 6, totalGB: 16 }, agentsRunning: 1, runtimes: [{ id: 'claude', state: 'ready' as const }], gh: 'signed_in' as const, mcp: [], projects: [{ name: 'beluga', origin: 'git@github.com:kayraucklnc/beluga.git' }] }),
     pollMs: 60_000,
-    ...(extra.mdns ? { nearby: { mdns: extra.mdns } } : {}),
+    // Never the real network: a pairing said aloud there shows up in Beluga on this Mac as a "PC" to add.
+    nearby: { mdns: extra.mdns ?? lan() },
     ...(extra.screen !== undefined ? { screen: () => extra.screen! } : {}),
   });
   host = new CompanionHost({
@@ -313,6 +314,16 @@ describe('what each computer has free (BLG-778)', () => {
     const [after] = app.machines.list();
     expect(after).toMatchObject({ status: 'offline', info: { cpus: 4 } });
     expect(after!.rttMs).toBeUndefined();
+  }, 120_000);
+
+  it('a computer just added that hasn’t answered yet is still looked for, not offline (BLG-1409)', async () => {
+    const app = await install('MacBook');
+    const mini = await install('mini');
+    await join(app, mini);
+    await mini.machines.stop();
+    await mini.host.stop();
+    await app.machines.poll();
+    expect(app.machines.list()[0]!.status).toBe('unknown');
   }, 120_000);
 });
 

@@ -107,6 +107,13 @@ computer is the older one. Update It runs `beluga update` there, which restarts 
 Beluga, so it never stops work by surprise: when something runs there (an agent working, a program
 in a terminal) it says what, and you choose to update once that's done or now.
 
+Your other Mac or PC with the app has **Update It** too. It asks first in the same way. Then that
+device's own app looks for the update, downloads it and installs it, and comes back without its
+window. Settings › Your Computers shows how far it is ("downloading Beluga 0.8.0: 40%"), and once it
+runs your version it is back in Runs on. Beluga's window must be open on that device: it is what
+runs the app's updater. A device whose Beluga is older than this feature says "open Beluga there
+and update it" instead.
+
 Each release's `latest.json` says which protocol it speaks (`ipc`). When an update would leave a
 computer unable to connect, the update sheet names it and offers **Update … First**.
 

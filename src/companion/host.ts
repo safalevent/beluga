@@ -65,6 +65,7 @@ import { chatTopic } from './needs-you.js';
 import { type Delivery, NO_PUSH, type Nudge, type Pusher, atMac, deliver, newMessages } from './push.js';
 import { type ConvOutput, type ViewContext, channelOf, chatMessages, convTopic, convTurns, needsYou, phoneChannel, sentinelDone, viewOf } from './views.js';
 import { macChatTarget, THE_COMPUTER, THIS_COMPUTER, upFirst, YOUR_COMPUTER } from '../shared/assistant.js';
+import { kindHereNow } from '../machines/kind.js';
 
 /**
  * Your Mac's side of the phone link (docs/companion.md, "The link"). Its own DHT node listens at
@@ -648,8 +649,9 @@ export class CompanionHost {
     return this.opts.store.getState();
   }
 
-  macInfo(): { name: string; version: string } {
-    return { name: this.opts.macName().slice(0, 100), version: this.opts.version.slice(0, 40) };
+  macInfo(): { name: string; version: string; kind?: string } {
+    const kind = kindHereNow()?.kind;
+    return { name: this.opts.macName().slice(0, 100), version: this.opts.version.slice(0, 40), ...(kind ? { kind } : {}) };
   }
 
   logLine(line: string): void {

@@ -2,7 +2,7 @@ import { namingFor } from '../shared/naming.js';
 import { configureHeavyWork } from '../workspaces/heavy-work.js';
 import { actingVia, asActingAgent } from './acting-agent.js';
 import { takeYourHand } from './by-hand.js';
-import { type TaskRunMark, taskRunText } from '../shared/task-run-notice.js';
+import { TASK_RUN_ID, type TaskRunMark, taskRunText } from '../shared/task-run-notice.js';
 import { ROOM_CHANNEL } from './gateway/model.js';
 import { closePreviews } from '../preview/off.js';
 import { experimentOn } from '../shared/experiments.js';
@@ -816,7 +816,7 @@ export class Session {
     if (channel.startsWith('ws:')) this.workspaces?.ensureLoaded(channel.slice(3));
     const requestId = randomUUID();
     if (typeof mark === 'string') this.store.dispatch({ type: 'system', id: `notice-${requestId}`, ts: Date.now(), channel, text: mark });
-    else this.store.dispatch({ type: 'system', id: `task-run-${requestId}`, ts: Date.now(), channel, text: taskRunText(mark), taskRun: mark });
+    else this.store.dispatch({ type: 'system', id: `${TASK_RUN_ID}${requestId}`, ts: Date.now(), channel, text: taskRunText(mark), taskRun: mark });
     this.host.markFromBeluga(requestId);
     return this.requestAgent(this.selfId, prompt, false, channel, false, undefined, requestId);
   }

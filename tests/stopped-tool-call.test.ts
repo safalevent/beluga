@@ -22,7 +22,13 @@ function backend() {
       const step = { id: 't1', kind: 'tool', tool: 'Bash', title: 'git stash && npm run check && git stash pop', startedAt: Date.now() } as const;
       if (input.prompt === 'long') {
         input.onStep?.({ ...step, status: 'running' } as never);
-        return new Promise<string>((_, reject) => input.signal.addEventListener('abort', () => reject(new Error('aborted'))));
+        // As every runtime does (StepRecorder.finish): the open step is closed before the run rejects.
+        return new Promise<string>((_, reject) =>
+          input.signal.addEventListener('abort', () => {
+            input.onStep?.({ ...step, status: 'error', isError: true, output: 'Stopped before it finished', endedAt: Date.now() } as never);
+            reject(new Error('aborted'));
+          }),
+        );
       }
       if (input.prompt === 'cut') {
         input.onStep?.({ ...step, status: 'running' } as never);

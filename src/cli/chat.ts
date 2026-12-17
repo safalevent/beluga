@@ -51,6 +51,11 @@ export interface ChatDeps {
 }
 
 export async function runChat(args: readonly string[], out: (text: string) => void = (t) => void process.stdout.write(t), deps: ChatDeps = realDeps()): Promise<number> {
+  // `chat` takes --help as its own (ownHelp): anywhere on the line, as `beluga mcp` does.
+  if (args.includes('--help') || args.includes('-h')) {
+    out(CHAT_USAGE);
+    return EXIT_OK;
+  }
   const [command, ...rest] = args;
   switch (command) {
     case 'start':

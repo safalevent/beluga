@@ -12,8 +12,8 @@ import s from './thread-wait.module.css';
 const SHOWN = 3;
 
 /**
- * At the bottom of a chat whose agent ended its turn while threads or worktrees it started still
- * work: the chat is not over. One live line says what it waits on, with a chip for each that opens
+ * At the bottom of a chat whose agent ended its turn while threads or task worktrees it started
+ * still work, and will wake it when they end: the chat is not over. One live line says what it waits on, with a chip for each that opens
  * it. It goes when the last one settles (each reports back here and the agent picks it up).
  */
 export function ThreadWait({ channel }: { channel: string }) {

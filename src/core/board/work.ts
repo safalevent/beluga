@@ -9,7 +9,7 @@ import { onPlastic } from '../branch-state.js';
 import { isSecretPath } from '../shares.js';
 import { isAssistant } from '../../shared/assistant.js';
 import { threadEndOf } from '../threads/model.js';
-import { type Action, type LogItem, type Store, busyChannels } from '../store.js';
+import { type Action, type LogItem, type Store, busyChannels, workEnded } from '../store.js';
 import type { Workspace } from '../../workspaces/types.js';
 import type { WorkspaceController, WorktreeEvent } from '../workspace-controller.js';
 import { Board, type IssuePatch, type NewIssue } from './board.js';
@@ -23,7 +23,7 @@ import { aboutPrompt, alongPrompt, briefPrompt, boardNote, definePrompt, describ
 import { type Actor, type Assignee, BRIEF_SECTIONS, type ExternalActor, type BriefSection, type Issue, STATUS_INFO, blocking, boardName, boardOf, childrenOf, filterIssues, isArchived, isFinished, isOpen, isOwnBoard, isStartable, issueForWorkspace, openBlockers, reposOf, titleFromName, worktreeDoing, worktreeOf } from './model.js';
 import { handSourceOf, workingIn } from '../triage/facts.js';
 import { type AskedFrom, isReportChat } from '../../shared/chat-work.js';
-import { TASK_RUN_WORDS, type TaskRunMark, type TaskRunOutcome } from '../../shared/task-run-notice.js';
+import { TASK_RUN_SAID_MAX, TASK_RUN_WORDS, type TaskRunMark, type TaskRunOutcome } from '../../shared/task-run-notice.js';
 
 /** How a name is written after "@" (as the message box completes it: src/ui/suggest.ts friendMention). */
 const handleOf = (name: string): string => `@${name.replace(/[^\p{L}\p{N}_.-]+/gu, '')}`;
@@ -545,6 +545,8 @@ export class BoardWork {
       if (at >= 0) this.expecting.splice(at, 1);
     }
     if (!ws) throw new Error(cantCreate(why));
+    // An earlier external start that failed (B2-155) is over now that a worktree is on it.
+    if (!opts.preparing && this.board.need(issue.id).starting?.state === 'failed') this.board.startSettled(issue.id);
     this.noteAgentStarted(ws.id);
     // (Linked as it opened; started here in case the event came from elsewhere.)
     if (!this.board.need(issue.id).worktrees.includes(ws.id)) this.board.linkWorktree(issue.id, ws.id, { branch: ws.branch, name: ws.name }, opts.by ?? this.me());
@@ -939,6 +941,8 @@ export class BoardWork {
       case 'agent_event': {
         const end = action.owner === this.deps.selfId() ? threadEndOf(action.event, action.text) : undefined;
         if (!end) return;
+        // A message steered into the run ends only its own card: the starter hears when the run ends.
+        if (action.channel && !workEnded(this.deps.store.getState().log, action.channel, action.requestId, action.text)) return;
         if (action.channel) this.approvalTold.delete(action.channel);
         // Its blockers closed during this turn (or while a card waited in it): the wake comes now, once.
         const later = issueForWorkspaceOf(this.board, action.channel ?? '');
@@ -987,7 +991,7 @@ export class BoardWork {
     // Once, when the worktrees are known: they may load after the board does.
     if (this.heldWoken || !this.workspaces().length) return;
     this.heldWoken = true;
-    for (const task of this.board.list()) if (task.land?.state === 'held' && task.blockedBy.length) this.wakeFree(task);
+    for (const task of this.board.list()) if (task.land?.state === 'held' && task.land.reason === 'blockers' && task.blockedBy.length) this.wakeFree(task);
   }
 
   /**
@@ -1060,7 +1064,7 @@ export class BoardWork {
       if (!parent || parent.archived) return;
     }
     const key = issueForWorkspace(this.board.state(), id)?.key ?? here.name;
-    this.deps.notifyStarter?.(startedTaskPrompt(key, id, TASK_RUN_WORDS[outcome], detail), from, { key, worktree: id, outcome });
+    this.deps.notifyStarter?.(startedTaskPrompt(key, id, TASK_RUN_WORDS[outcome], detail), from, { key, worktree: id, outcome, ...(detail.trim() ? { said: detail.trim().slice(0, TASK_RUN_SAID_MAX) } : {}) });
   }
 
   /** Worktrees renamed (a small model named them): tasks titled after them follow, and a Plastic task's tasks its branch. */

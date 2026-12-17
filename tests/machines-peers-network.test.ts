@@ -1,5 +1,5 @@
 import { EventEmitter } from 'node:events';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -12,7 +12,7 @@ import { writeAlwaysOn } from '../src/machines/always-on-state.js';
 import type { MachineRecord } from '../src/machines/book.js';
 import { DeviceSet } from '../src/machines/controllers.js';
 import { STANDBY_IDENTITY, identitiesAtStart } from '../src/machines/identity-load.js';
-import { type Lease, type LeaseBoard, LeaseKeeper, TAKEOVER_MS } from '../src/machines/lease.js';
+import { type Lease, type LeaseBoard, LeaseKeeper, RENEW_MS, TAKEOVER_MS } from '../src/machines/lease.js';
 import type { Machines } from '../src/machines/machines.js';
 import { type Identity, generateIdentity, saveIdentity } from '../src/net/crypto.js';
 import type { MessageSocket } from '../src/net/transport.js';
@@ -172,6 +172,9 @@ function world(opts: { computer?: boolean } = {}) {
   return { me, board, all, studio, air, mini };
 }
 
+/** Who is you on the network right now, by name: never two, never none while one is up. */
+const holders = (all: readonly Install[]): string[] => all.filter((x) => x.ao.holding()).map((x) => x.name);
+
 /** Each install heard from each other one that is up, just now (the 30-second poll). */
 const polled = (all: readonly Install[]): void => {
   for (const x of all) for (const o of all) if (o !== x && o.up) x.heard.set(idOf(o), clock);
@@ -296,38 +299,126 @@ describe('a holder that vanishes', () => {
 });
 
 describe('a chosen Always On', () => {
-  it('keeps your network while it answers; a peer only stands in for it, and hands back', async () => {
-    const { all, studio, air, mini } = world({ computer: true });
-    await studio.ao.make(idOf(mini!));
-    expect(mini!.ao.holding()).toBe(true);
+  it('an Always On from before the update keeps working: it becomes the computer that is you while your devices sleep', async () => {
+    const { all, studio, mini } = world({ computer: true });
+    const m = mini!;
+    // Made Always On before BLG-1440: the Mac mini holds you, the Studio shows your network through it.
+    await studio.ao.make(idOf(m));
+    expect(m.ao.holding()).toBe(true);
+    // The update: the Studio starts, and the Mac mini is now allowed to stand in.
+    studio.ao.start();
+    expect(studio.settings.standbyComputers).toEqual([idOf(m)]);
+    // The Studio is awake, so it takes you back at once; the Mac mini keeps its standby copy.
     polled(all);
-    await mini!.keeper.tick();
-    // The Air learns where your network went from the lease, and keeps a replica from there.
-    await air.keeper.tick();
-    expect(air.ao.at()).toBe(idOf(mini!));
-    await air.keeper.tick();
-    expect(air.ao.holding()).toBe(false);
-    expect(await air.ao.refreshStandby()).toBe(true);
-    // While it answers, nobody takes it, however long.
-    clock += TAKEOVER_MS * 2;
-    polled(all);
-    await mini!.keeper.tick();
-    await air.keeper.tick();
+    await m.keeper.tick();
     await studio.keeper.tick();
-    expect(mini!.ao.holding()).toBe(true);
-    expect(air.ao.holding()).toBe(false);
+    expect(studio.ao.holding()).toBe(true);
+    expect(m.ao.holding()).toBe(false);
+    expect(existsSync(path.join(m.dir, STANDBY_IDENTITY))).toBe(true);
+    expect(holders(all)).toEqual(['Studio']);
+  });
 
-    // It goes down for long: a peer stands in for it, and says so.
-    mini!.up = false;
-    clock += TAKEOVER_MS * 2;
-    const standing = [air, studio].sort((a, b) => a.ao.takeoverDelayMs() - b.ao.takeoverDelayMs())[0]!;
-    await standing.keeper.tick();
-    expect(standing.ao.holding()).toBe(true);
-    expect(standing.ao.view().standIn).toMatchObject({ id: idOf(mini!), name: 'Mac mini' });
-    // It answers again: your network goes back to it.
-    mini!.up = true;
-    await standing.keeper.tick();
-    expect(standing.ao.holding()).toBe(false);
-    expect(mini!.ao.holding()).toBe(true);
+});
+
+describe('a computer without the app, while your devices sleep (BLG-1440)', () => {
+  /** A few lease rounds on every install that is up, each heard by the others. */
+  const rounds = async (all: readonly Install[], n: number): Promise<void> => {
+    for (let i = 0; i < n; i++) {
+      clock += RENEW_MS;
+      polled(all);
+      for (const x of all) if (x.up) await x.keeper.tick();
+    }
+  };
+
+  it('is fed your identity and a replica, is you only while every device with the app sleeps, and hands you back when one wakes', async () => {
+    const { me, all, studio, air, mini } = world({ computer: true });
+    const m = mini!;
+    // Asked once when it was added: yes. The setting follows you to the Air.
+    await studio.ao.allowStandIn(idOf(m), true);
+    air.settings = { ...air.settings, standbyComputers: studio.settings.standbyComputers };
+    await rounds(all, 1);
+    await studio.ao.whileHolding();
+    expect(m.ao.leaseIdentity()?.peerId).toBe(me.peerId);
+    expect(m.ao.canStandIn()).toBe(true);
+    // While a device of yours with the app is awake, the Mac mini only waits, however long.
+    await rounds(all, 12);
+    expect(holders(all)).toEqual(['Studio']);
+
+    // The Studio sleeps: the Air, awake, takes over within about a minute; the Mac mini still waits.
+    studio.up = false;
+    await rounds(all, Math.ceil((TAKEOVER_MS + air.ao.takeoverDelayMs()) / RENEW_MS) + 1);
+    expect(holders(all.filter((x) => x.up))).toEqual(['Air']);
+    expect(m.ao.holding()).toBe(false);
+
+    // The Air sleeps too: only then the Mac mini is you, from its replica.
+    air.up = false;
+    await rounds(all, Math.ceil((TAKEOVER_MS + m.ao.takeoverDelayMs()) / RENEW_MS) + 1);
+    expect(holders([m])).toEqual(['Mac mini']);
+    expect(m.you.current().peerId).toBe(me.peerId);
+    expect(m.net.at(-1)).toBe('on');
+    writeFileSync(path.join(m.dir, 'dms', 'mia.jsonl'), `${readFileSync(path.join(m.dir, 'dms', 'mia.jsonl'), 'utf8')}{"text":"while your Macs slept"}\n`);
+
+    // The Studio wakes. Its first round finds the Mac mini in the lease and stops: never two of you.
+    studio.up = true;
+    polled(all);
+    await studio.keeper.tick();
+    const online = (): string[] => holders(all.filter((x) => x.up));
+    expect(online()).toEqual(['Mac mini']);
+    // Its next round takes you back, with what came meanwhile; the Mac mini keeps its standby copy.
+    await studio.keeper.tick();
+    expect(online()).toEqual(['Studio']);
+    expect(readFileSync(path.join(studio.dir, 'dms', 'mia.jsonl'), 'utf8')).toContain('while your Macs slept');
+    expect(m.ao.leaseIdentity()?.peerId).toBe(me.peerId);
+    expect(m.net.at(-1)).toBe('off');
+    // And it is fed again, ready for the next time.
+    await studio.ao.whileHolding();
+    expect(m.ao.canStandIn()).toBe(true);
+    // The Air wakes too: it finds the Studio in the lease and stops, never a second you.
+    air.up = true;
+    await rounds(all, 6);
+    expect(holders(all)).toEqual(['Studio']);
+  });
+
+  it('one you did not allow is never fed and never you', async () => {
+    const { all, studio, air, mini } = world({ computer: true });
+    const m = mini!;
+    await rounds(all, 1);
+    await studio.ao.whileHolding();
+    expect(m.ao.involved()).toBe(false);
+    studio.up = false;
+    air.up = false;
+    await rounds(all, 20);
+    expect(m.ao.holding()).toBe(false);
+    expect(existsSync(path.join(m.dir, STANDBY_IDENTITY))).toBe(false);
+  });
+
+  it('allowed no longer, it drops its copy of your identity', async () => {
+    const { all, studio, mini } = world({ computer: true });
+    const m = mini!;
+    await studio.ao.allowStandIn(idOf(m), true);
+    await rounds(all, 1);
+    await studio.ao.whileHolding();
+    expect(existsSync(path.join(m.dir, STANDBY_IDENTITY))).toBe(true);
+    await studio.ao.allowStandIn(idOf(m), false);
+    await new Promise((done) => setTimeout(done, 20));
+    expect(studio.settings.standbyComputers).toEqual([]);
+    expect(existsSync(path.join(m.dir, STANDBY_IDENTITY))).toBe(false);
+    expect(m.ao.canStandIn()).toBe(false);
+  });
+
+  it('quitting with no other device awake hands you to it at once', async () => {
+    const { all, studio, air, mini } = world({ computer: true });
+    const m = mini!;
+    await studio.ao.allowStandIn(idOf(m), true);
+    air.up = false;
+    polled(all);
+    studio.heard.delete(idOf(air));
+    expect(await studio.ao.release()).toBe('Mac mini');
+    expect(holders(all)).toEqual(['Mac mini']);
+  });
+
+  it('only a computer without the app may be allowed', async () => {
+    const { studio, air } = world();
+    await expect(studio.ao.allowStandIn(idOf(air), true)).rejects.toThrow(/without the app/);
   });
 });

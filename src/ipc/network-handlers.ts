@@ -78,6 +78,8 @@ export const NETWORK_HANDLERS = {
   'network.friends.accept': (s, text) => net(s).accept(text),
   'network.friends.cancelInvite': (s, id) => net(s).cancelInvite(id),
   'network.friends.remove': (s, peerId) => net(s).removeFriend(peerId),
+  'network.friends.olderChats': (s) => net(s).olderChats(),
+  'network.friends.mergeChat': (s, from, to) => net(s).mergeOlderChat(from, to),
   'network.friends.addFromRoom': (s, peerId) => sendFriendOffer(s, net(s), peerId),
   // Not Now needs no network (a room's request), but says it back when there is one.
   'network.friends.answerOffer': (s, peerId, accept) => answerFriendOffer(s, accept ? net(s) : maybeNet(s), peerId, accept),

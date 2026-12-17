@@ -5,7 +5,9 @@ import { useApp } from '../lib/beluga.js';
 import { openSheet } from '../lib/sheets.js';
 import s from './ask.module.css';
 
-const HINT = 'This chat becomes a worktree of its own; your agent goes on in it';
+const HINT = 'This chat becomes a worktree from the latest origin; your agent goes on in it';
+/** A Plastic task's worktree starts from Plastic, not from a git origin. */
+const PLASTIC_HINT = 'This chat becomes a worktree of its own; your agent goes on in it';
 
 /**
  * What asking for a change does in a main folder's chat, as it is now: a thread with Agent threads
@@ -17,8 +19,9 @@ export function useChangeWords(): string {
 
 /** "Continue in New Worktree…": the way out of a questions-only chat (opens its sheet). */
 export function ContinueButton({ wsId, className, variant = 'primary' }: { wsId: string; className?: string; variant?: 'primary' | 'plain' }) {
+  const plastic = useApp((st) => Boolean(st.projects.find((p) => p.workspaces.some((w) => w.id === wsId))?.plastic?.native));
   return (
-    <Tip label={HINT}>
+    <Tip label={plastic ? PLASTIC_HINT : HINT}>
       <Button size="small" variant={variant} icon="branch" className={className} onClick={() => openSheet({ kind: 'continue_worktree', wsId })}>
         Continue in New Worktree…
       </Button>

@@ -40,6 +40,7 @@ import { launchAssistant } from '../core/assistant/launch.js';
 import { launchThreads, threadsOf } from '../core/threads/launch.js';
 import { launchChat } from '../core/chat/launch.js';
 import { launchFriendAsks } from '../core/friend-asks.js';
+import { launchMoves } from '../core/moves.js';
 import { launchCalls } from '../core/calls/launch.js';
 import { launchGateway } from '../core/gateway/launch.js';
 import { launchFriendShares } from '../core/friend-share/launch.js';
@@ -435,6 +436,7 @@ export async function buildCore(input: Config, hooks: CoreHooks, opts: { readonl
   let stopChat = (): void => undefined;
   let stopReportBack = (): void => undefined;
   let stopFriendAsks = (): void => undefined;
+  let stopMoves = (): void => undefined;
   let stopCalls = (): void => undefined;
   let stopFriendShares = (): void => undefined;
   let stopBoard = (): void => undefined;
@@ -501,6 +503,8 @@ export async function buildCore(input: Config, hooks: CoreHooks, opts: { readonl
     if (opts.network) stopReportBack = launchReportBack({ session, store });
     // Friend requests over the network: from people you share a channel with, and friends of friends (BLG-1041/1042).
     if (opts.network) stopFriendAsks = launchFriendAsks({ session, store, notify: (e) => session.notifier.notify(e) });
+    // A friend's identity moved to another (BLG-1477): the trust level you chose follows them.
+    if (opts.network) stopMoves = launchMoves({ session, people: session.people });
     // Calls in a conversation with friends: ringing, who's in, and WebRTC setup between windows (core/calls).
     if (opts.network) stopCalls = launchCalls({ session, store, demo: Boolean(demo), identity: you.identity });
     // Projects, worktrees and folders shared with friends over the network, nobody hosting.
@@ -637,6 +641,7 @@ export async function buildCore(input: Config, hooks: CoreHooks, opts: { readonl
     stopChat();
     stopReportBack();
     stopFriendAsks();
+    stopMoves();
     stopFriendShares();
     stopAssistant();
     stopThreads();

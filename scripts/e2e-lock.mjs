@@ -225,9 +225,10 @@ export function processesTagged(key, value) {
 export function listeners(port) {
   try {
     if (process.platform === 'win32') {
-      // No lsof: netstat's "TCP 127.0.0.1:14321 0.0.0.0:0 LISTENING 1234" rows.
-      const rows = execFileSync('netstat', ['-ano', '-p', 'tcp'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).split('\n');
-      return [...new Set(rows.map((l) => l.trim().split(/\s+/)).filter((c) => c[3] === 'LISTENING' && c[1]?.endsWith(`:${port}`)).map((c) => Number(c[4])))].filter((n) => n > 0);
+      // No lsof: netstat's "TCP 127.0.0.1:14321 0.0.0.0:0 LISTENING 1234" rows, IPv6 too ("[::1]:14321 [::]:0":
+      // vite's localhost is ::1 there). A listener's far end is 0.0.0.0:0 or [::]:0; the state's name is translated.
+      const rows = execFileSync('netstat', ['-ano'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).split('\n');
+      return [...new Set(rows.map((l) => l.trim().split(/\s+/)).filter((c) => c[0] === 'TCP' && /^(0\.0\.0\.0|\[::\]):0$/.test(c[2] ?? '') && c[1]?.endsWith(`:${port}`)).map((c) => Number(c[4])))].filter((n) => n > 0);
     }
     return execFileSync('lsof', ['-nP', `-iTCP:${port}`, '-sTCP:LISTEN', '-t'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] })
       .split('\n')

@@ -1,4 +1,5 @@
 import path from 'node:path';
+import { parkIdentity } from './identity-park.js';
 import { z } from 'zod';
 import { hex, kindOf, newSeed } from '../companion/device-crypto.js';
 import { deviceId } from '../companion/devices.js';
@@ -10,7 +11,7 @@ import { whereabouts, writeAlwaysOn } from './always-on-state.js';
 import { MachineBook } from './book.js';
 import { DeviceSet } from './controllers.js';
 import { loadDeviceKeys } from './device-key.js';
-import { IDENTITY_FILE, STANDBY_IDENTITY, readIdentityFile } from './identity-load.js';
+import { BEFORE_ENROL_IDENTITY, IDENTITY_FILE, STANDBY_IDENTITY, readIdentityFile } from './identity-load.js';
 import { TAKEOVER_MS, type Lease } from './lease.js';
 import type { MachinePlatform } from './machines.js';
 
@@ -83,6 +84,9 @@ export async function enrolSelf(opts: EnrolSelfOptions): Promise<EnrolSelfResult
   const was = before.self();
   const oldAddress = hex((await companionKeyPair(identity, path.join(dir, COMPANION_SEED))).publicKey);
 
+  // 0. This computer's own identity, with its friends, kept before yours takes its place (BLG-1477).
+  parkIdentity(dir, identity.peerId);
+
   // 1. Its own keys and address.
   writeJson(path.join(dir, DEVICE_KEY), { v: 1, seed: hex(newSeed()) });
   writeJson(path.join(dir, COMPANION_SEED), { seed: hex(newSeed()) });
@@ -116,7 +120,7 @@ export async function enrolSelf(opts: EnrolSelfOptions): Promise<EnrolSelfResult
     // You on the network from here: identity.json is yours (one that was another stays beside it).
     const file = path.join(dir, IDENTITY_FILE);
     const current = readIdentityFile(file);
-    if (current && current.peerId !== identity.peerId) saveIdentity(path.join(dir, 'identity-before-enrol.json'), current);
+    if (current && current.peerId !== identity.peerId) saveIdentity(path.join(dir, BEFORE_ENROL_IDENTITY), current);
     if (current?.peerId !== identity.peerId) saveIdentity(file, identity);
   }
 

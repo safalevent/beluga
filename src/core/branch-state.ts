@@ -586,8 +586,11 @@ export function branchState(state: Pick<DomainState, 'projects' | 'gh' | 'prs' |
       : [];
   // The project's "When a plan is ready" (beluga.json planDone) picks the lead button; the other ways stay in its menu.
   const done = project?.scripts?.planDone;
+  // Only on a Plastic project: a git project's buttons stay as they were.
   const lead: BranchStep | false =
     !planned &&
+    project !== undefined &&
+    onPlastic(project) &&
     (done?.do === 'merge' && github
       ? { id: 'merge', label: `Merge into ${name} Here…`, hint: `No pull request: shows what would merge into ${into} on ${THIS_COMPUTER} and checks it first` }
       : done?.do === 'status' && opts.task

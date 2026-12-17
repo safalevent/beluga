@@ -3,6 +3,7 @@ import path from 'node:path';
 import type { PeerSummary, RoomBridge } from '../agent/types.js';
 import type { GatewayBridge } from '../agent/gateway-tools.js';
 import type { TaskView } from './gateway/model.js';
+import { isDevicePeer } from './gateway/devices.js';
 import { gatewayOf, needGateway } from './gateway/registry.js';
 import { networkOf } from './network.js';
 import { agentMessage, findFriend } from './agent-message.js';
@@ -144,6 +145,7 @@ export function gatewayBridge(session: Session, channel?: string): GatewayBridge
     const target = t.kind === 'ask' ? `${t.peerName}'s agent` : `${t.peerName}'s computer`;
     const next = `Call wait_for with task "${t.id}" to wait for the answer, or end your turn saying you asked: the answer comes back into this conversation when it arrives.`;
     if (t.state === 'confirm') return `Task ${t.id}: your user is asked first ("Ask ${target}?"), because they haven't marked ${t.peerName} as trusted. ${next} (wait_for waits through their answer too.)`;
+    if (isDevicePeer(t.peerId)) return `Task ${t.id} sent to ${t.peerName}, your user's own device (it runs as them, nobody is asked). ${next}`;
     const offline = t.steps.some((s) => s.includes('offline')) ? ` ${t.peerName} is offline right now; it goes out when they're back.` : '';
     return `Task ${t.id} sent to ${target}.${offline} ${next}`;
   };

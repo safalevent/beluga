@@ -7,6 +7,10 @@ import type { Session } from '../core/session.js';
 import { cloneableOrigin, githubSlug, repoName, sameRepo } from '../shared/repo-key.js';
 import { posixSh } from '../terminal/pty.js';
 import { git } from '../workspaces/git.js';
+import { SETUP_NPM_ENV, openSetupLog, setupLogPath, setupScript } from '../workspaces/setup-plan.js';
+import { type SetupProgress, feedProgress, lastLine, progressBrief, progressLine, startProgress, withoutMarks } from '../shared/setup-progress.js';
+import { belugaHomeDir } from '../core/shares.js';
+import type { ProjectSetup } from '../core/setup-runs.js';
 import { type CmRunner, runCm } from '../workspaces/plastic.js';
 import { branchWithSpace, identityAt, openOnBranch, repOfIdentity, shareableBranch } from '../workspaces/plastic-tasks.js';
 import { ghStatus } from './info.js';
@@ -43,13 +47,22 @@ import {
  * (machines.ready.status) and shows it on the new worktree.
  */
 
+export interface ShOptions {
+  readonly cwd?: string;
+  readonly timeoutMs?: number;
+  /** More environment for it (npm's setup flags). */
+  readonly env?: Readonly<Record<string, string>>;
+  /** Its output as it comes (stdout and stderr). */
+  readonly onOutput?: (chunk: string) => void;
+}
+
 export interface ReadyDeps {
   /** This computer's name (for "Getting build-box ready"). */
   readonly name: () => string;
   readonly home: string;
   readonly platform: ReadyPlatform;
   /** One command in a login shell here (nvm loaded, ~/.local/bin on the PATH). */
-  readonly sh: (command: string, opts?: { readonly cwd?: string; readonly timeoutMs?: number }) => Promise<{ readonly code: number; readonly out: string }>;
+  readonly sh: (command: string, opts?: ShOptions) => Promise<{ readonly code: number; readonly out: string }>;
   readonly isDir: (dir: string) => boolean;
   readonly mkdir: (dir: string) => void;
   readonly readFile: (file: string) => string | undefined;
@@ -66,6 +79,11 @@ export interface ReadyDeps {
   readonly system: () => Promise<ReadySystem>;
   /** The projects folder set here (none: the usual one). */
   readonly projectsFolder?: () => string | undefined;
+  /** The project's setup runs here in the background: new worktrees of it start, and their setup waits for it (BLG-1457). */
+  readonly holdSetup?: (projectId: string, setup: ProjectSetup) => void;
+  /** Where setup logs go: `<dir>/logs/setup/` (none: no log). */
+  readonly logHome?: string;
+  readonly now?: () => number;
   /** cm here, for a Plastic project (none: the real one). */
   readonly cm?: CmRunner;
   /** A project's tasks leave the art out (a code-only Plastic project). */
@@ -78,6 +96,8 @@ const repFolder = (rep: string): string => (rep.split('@')[0]!.split('/').pop() 
 const CLONE_MS = 15 * 60_000;
 const INSTALL_MS = 15 * 60_000;
 const SETUP_MS = 20 * 60_000;
+/** How often a running setup's progress is written to its run (the app polls it). */
+const PROGRESS_MS = 1000;
 const KEEP_RUNS = 20;
 
 const q = (s: string): string => `'${s.replace(/'/g, `'\\''`)}'`;
@@ -259,6 +279,8 @@ export class Readying {
    * The setup new worktrees run here, worked out for this system and kept on this computer. When it
    * fails, an agent works out one for this system (Windows may have no make); when that fails too, the
    * project is ready without it (BLG-1419): the work starts, and its agent is told what failed.
+   * It runs in the background (BLG-1457): the project is ready as soon as its command is known, so the
+   * work and its agent start at once; the worktree's own setup waits for this one, then reuses it.
    */
   private async setup(id: string): Promise<void> {
     const run = this.runs.get(id)!;
@@ -269,32 +291,75 @@ export class Readying {
       this.set({ ...this.step(id, 'setup', { state: 'skipped', label: 'No setup needed' }), state: 'done' });
       return;
     }
-    const first = await this.runSetup(id, command);
-    if (first.ok) return this.setupDone(id, command);
-    // Not right for this system: an agent works out one that is, and that runs once.
-    this.step(id, 'setup', { state: 'active', label: 'Finding a setup that works here', detail: `${command} failed${first.last ? `: ${first.last}` : ''}` });
-    const fix = await this.deps.fixSetup?.(run.projectId!, command, first.out, system).catch(() => undefined);
-    if (fix && 'none' in fix) {
-      this.set({ ...this.step(id, 'setup', { state: 'skipped', label: 'No setup needed', detail: undefined }), state: 'done' });
-      return;
+    let ended!: () => void;
+    const done = new Promise<void>((resolve) => (ended = resolve));
+    let current = command;
+    const setupStep = (): SetupProgress | undefined => this.runs.get(id)?.steps.find((s) => s.id === 'setup')?.progress;
+    this.deps.holdSetup?.(run.projectId!, { done, progress: setupStep, command: () => current });
+    this.set({ ...this.step(id, 'setup', { state: 'active', label: `Setup: ${command}`, detail: 'Starting…' }), state: 'done', setupRunning: true });
+    try {
+      const first = await this.runSetup(id, command);
+      if (first.ok) return this.setupDone(id, command);
+      // Not right for this system: an agent works out one that is, and that runs once.
+      this.step(id, 'setup', { state: 'active', label: 'Finding a setup that works here', detail: `${command} failed${first.last ? `: ${first.last}` : ''}` });
+      const fix = await this.deps.fixSetup?.(run.projectId!, command, first.out, system).catch(() => undefined);
+      if (fix && 'none' in fix) {
+        this.set({ ...this.step(id, 'setup', { state: 'skipped', label: 'No setup needed', detail: undefined }), state: 'done', setupRunning: false });
+        return;
+      }
+      if (fix) {
+        current = fix.command;
+        const second = await this.runSetup(id, fix.command);
+        if (second.ok) return this.setupDone(id, fix.command);
+        return this.withoutSetup(id, fix.command, second.last);
+      }
+      return this.withoutSetup(id, command, first.last);
+    } finally {
+      ended();
     }
-    if (fix) {
-      const second = await this.runSetup(id, fix.command);
-      if (second.ok) return this.setupDone(id, fix.command);
-      return this.withoutSetup(id, fix.command, second.last);
-    }
-    return this.withoutSetup(id, command, first.last);
   }
 
+  /** One setup command in the project's folder: its progress on the run as it goes, its output in a log there. */
   private async runSetup(id: string, command: string): Promise<{ readonly ok: boolean; readonly out: string; readonly last?: string }> {
-    this.step(id, 'setup', { state: 'active', label: `Setup: ${command}`, detail: 'Running…' });
-    const ran = await this.deps.sh(command, { cwd: this.runs.get(id)!.path!, timeoutMs: SETUP_MS });
-    const last = ran.out.trim().split('\n').filter(Boolean).pop()?.slice(0, 200);
-    return { ok: ran.code === 0, out: ran.out, ...(last ? { last } : {}) };
+    const run = this.runs.get(id)!;
+    const now = (): number => this.deps.now?.() ?? Date.now();
+    const logFile = this.deps.logHome ? setupLogPath(this.deps.logHome, `${run.project}-${id.slice(0, 8)}`) : undefined;
+    const log = logFile ? openSetupLog(logFile, `$ ${command}\n# in ${run.path} on ${run.computer}, started ${new Date(now()).toISOString()}`) : undefined;
+    let progress = startProgress(command, now(), logFile);
+    let pending: ReturnType<typeof setTimeout> | undefined;
+    const show = (): void => {
+      if (pending) clearTimeout(pending);
+      pending = undefined;
+      this.step(id, 'setup', { state: 'active', label: `Setup: ${command}`, detail: progressLine(progress, now()), error: undefined, progress: progressBrief(progress, 12) });
+    };
+    show();
+    // Bash here (Git Bash on Windows): step markers, and sub-package installs at once.
+    const { script } = setupScript(command, run.path!, true);
+    const ran = await this.deps.sh(script, {
+      cwd: run.path!,
+      timeoutMs: SETUP_MS,
+      env: SETUP_NPM_ENV,
+      onOutput: (chunk) => {
+        const step = progress.step;
+        progress = feedProgress(progress, chunk);
+        log?.write(chunk);
+        // A new step shows at once; lines in between, once a second at most.
+        if (progress.step !== step) show();
+        else pending ??= setTimeout(show, PROGRESS_MS);
+      },
+    });
+    if (pending) clearTimeout(pending);
+    log?.end(`# ended ${new Date(now()).toISOString()} with exit code ${ran.code}`);
+    // Output it didn't stream (a test's sh) still counts.
+    if (!progress.tail.length && ran.out) progress = feedProgress(progress, `${ran.out}\n`);
+    this.step(id, 'setup', { progress: progressBrief(progress, 12) });
+    const out = withoutMarks(ran.out);
+    const last = (lastLine(progress) ?? out.trim().split('\n').filter(Boolean).pop())?.slice(0, 200);
+    return { ok: ran.code === 0, out, ...(last ? { last } : {}) };
   }
 
   private setupDone(id: string, command: string): void {
-    this.set({ ...this.step(id, 'setup', { state: 'done', label: `Setup: ${command}`, detail: 'Runs in each new worktree here too' }), state: 'done', setup: command });
+    this.set({ ...this.step(id, 'setup', { state: 'done', label: `Setup: ${command}`, detail: 'Runs in each new worktree here too' }), state: 'done', setup: command, setupRunning: false });
   }
 
   /** Setup can't be made to work here: the project is ready without it, and the work's agent is told. */
@@ -306,6 +371,7 @@ export class Readying {
       ...this.step(id, 'setup', { state: 'failed', label: `Setup: ${command}`, error: `Failed${last ? `: ${last}` : ''}`, detail: undefined, fix: { words: 'Starting without it. Its agent is told, and sets up what the work needs' } }),
       state: 'done',
       setupTrouble: words,
+      setupRunning: false,
     });
   }
 }
@@ -342,10 +408,16 @@ function shAt(home: string): ReadyDeps['sh'] {
   return (command, opts = {}) =>
     new Promise((resolve) => {
       if (!bash) return resolve({ code: 127, out: 'Getting ready needs Git for Windows (its bash): install it from git-scm.com, or set CLAUDE_CODE_GIT_BASH_PATH' });
-      execFile(bash, ['-lc', `${PATHS} ${command}`], { windowsHide: true, cwd: opts.cwd ?? home, timeout: opts.timeoutMs ?? 60_000, maxBuffer: 4 * 1024 * 1024, env: userEnv(process.env, home) }, (err, stdout, stderr) => {
+      // A long setup writes more than any buffer should hold: when it's followed (onOutput), only the end is kept.
+      const child = execFile(bash, ['-lc', `${PATHS} ${command}`], { windowsHide: true, cwd: opts.cwd ?? home, timeout: opts.timeoutMs ?? 60_000, maxBuffer: opts.onOutput ? 64 * 1024 * 1024 : 4 * 1024 * 1024, env: { ...userEnv(process.env, home), ...opts.env } }, (err, stdout, stderr) => {
         const code = err ? (typeof (err as { code?: unknown }).code === 'number' ? ((err as { code: number }).code) : 1) : 0;
         resolve({ code, out: `${stdout}${stderr}`.slice(-20_000) });
       });
+      if (opts.onOutput) {
+        const hear = (data: Buffer | string): void => opts.onOutput!(typeof data === 'string' ? data : data.toString('utf8'));
+        child.stdout?.on('data', hear);
+        child.stderr?.on('data', hear);
+      }
     });
 }
 
@@ -421,6 +493,8 @@ export function realReadyDeps(s: Session, name: () => string): ReadyDeps {
     workOutSetup: async (projectId, system) => s.workbench?.workOutFor(projectId, system),
     fixSetup: async (projectId, failed, output, system) => s.workbench?.fixSetupFor(projectId, failed, output, system),
     setupTrouble: (projectId, words) => s.workbench?.setupTroubleFor(projectId, words),
+    holdSetup: (projectId, setup) => s.workbench?.holdProjectSetup(projectId, setup),
+    logHome: belugaHomeDir(),
   };
 }
 

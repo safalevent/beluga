@@ -55,6 +55,8 @@ export interface ChatRequest {
   /** The task, as a request to that Claude on its owner's Mac ("Send me your desktop wallpaper"). */
   readonly ask: string;
   readonly needs?: ReadonlyArray<'project' | 'shell' | 'files' | 'screen' | 'device'>;
+  /** The answerer's repo it runs in, by name there: the one a task it names runs in (BLG-1454). Older Macs drop it. */
+  readonly project?: string;
 }
 
 /** A Claude's answer in a chat: to message `for`, and what it would take as a real request (the asker's Mac offers to send it). */
@@ -117,6 +119,17 @@ export interface FriendView extends PersonView {
   readonly addedAt: number;
   readonly unread: number;
   readonly last?: MessageView;
+}
+
+/** A chat kept under an id that is no longer a friend (BLG-1480): it can be merged into a friend by hand. */
+export interface OlderChatView {
+  readonly peerId: string;
+  /** The name this Mac last knew, when it knows one. */
+  readonly name?: string;
+  readonly messages: number;
+  /** The last message, to recognise the chat by. */
+  readonly last?: { readonly text: string; readonly ts: number; readonly mine: boolean };
+  readonly unread: number;
 }
 
 export interface MemberView extends PersonView {

@@ -9,7 +9,7 @@ import type { FriendView, GroupView, MessageView } from '../../src/net/mesh/view
 import { waitFor } from '../helpers.js';
 
 /** Quick timings so people going offline and coming back takes milliseconds, not minutes. */
-export const FAST: Timing = { dialTimeoutMs: 4_000, backoffMinMs: 100, backoffMaxMs: 400, pingMs: 250, syncMs: 400, pairTimeoutMs: 5_000 };
+export const FAST: Timing = { dialTimeoutMs: 4_000, backoffMinMs: 100, backoffMaxMs: 400, pingMs: 250, syncMs: 400, pairTimeoutMs: 5_000, avatarAskAgainMs: 2_000 };
 
 /**
  * Windows' CI runners are several times slower at git, processes and the local testnet (a demo

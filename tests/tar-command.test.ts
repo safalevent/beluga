@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -54,6 +55,32 @@ describe.skipIf(process.platform !== 'win32' || !existsSync(path.join(GNU_TAR_DI
       expect(readFileSync(path.join(to, 'sub', 'a.txt'), 'utf8')).toBe('kept');
     } finally {
       process.env.PATH = was;
+    }
+  });
+});
+
+// The app's PATH outside Git Bash has Git's cmd folder only: GNU tar must still find gzip and xz.
+describe.skipIf(process.platform !== 'win32' || !existsSync(path.join(GNU_TAR_DIR, 'tar.exe')))('with only Git\'s cmd folder on PATH (the app)', () => {
+  it('packs, and unpacks an archive Windows\' own tar wrote with xz', async () => {
+    const base = mkdtempSync(path.join(os.tmpdir(), 'tar-app-'));
+    dirs.push(base);
+    const from = path.join(base, 'from');
+    mkdirSync(path.join(from, 'sub'), { recursive: true });
+    writeFileSync(path.join(from, 'sub', 'a.txt'), 'kept');
+    const old = path.join(base, 'old.tar.xz');
+    execFileSync(tarCommand(), ['-c', '-J', '-f', old, '-C', from, 'sub']);
+    const key = Object.keys(process.env).find((k) => k.toUpperCase() === 'PATH') ?? 'PATH';
+    const was = process.env[key];
+    process.env[key] = [path.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32'), path.join(GNU_TAR_DIR, '..', '..', 'cmd')].join(path.delimiter);
+    try {
+      const file = await pack(from, ['sub/'], path.join(base, 'kept.tar'));
+      for (const [archive, into] of [[file, 'to'], [old, 'old']] as const) {
+        mkdirSync(path.join(base, into));
+        await unpackKeeping(archive, path.join(base, into));
+        expect(readFileSync(path.join(base, into, 'sub', 'a.txt'), 'utf8')).toBe('kept');
+      }
+    } finally {
+      process.env[key] = was;
     }
   });
 });

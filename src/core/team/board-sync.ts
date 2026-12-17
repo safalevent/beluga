@@ -257,7 +257,7 @@ export class TeamBoardSync implements TeamPart {
         for (const [name, f] of Object.entries(t.fields)) {
           if (!name.startsWith('working.') || f.v !== true) continue;
           const peerId = name.slice(8);
-          if (peerId === this.self) continue;
+          if (this.team.isMine(peerId)) continue;
           (working[t.id] ??= []).push({ peerId, name: this.team.nameOf(peerId), ...(t.fields[`running.${peerId}`]?.v === true ? { running: true as const } : {}) });
         }
       }
@@ -542,7 +542,9 @@ export class TeamBoardSync implements TeamPart {
     const bornAt = (t: SharedTask | undefined, i: Issue): number => t?.born?.at ?? i.createdAt;
     const issueFirst = bornAt(mine, issue) - bornAt(theirs, other) || (issue.id < other.id ? -1 : 1);
     const [loser, rec] = issueFirst < 0 ? [other, theirs] : [issue, mine];
-    if (rec?.fields.number?.a === this.self) board.renumber(loser.id, this.freeNumber(projectId, loser.id));
+    // The Mac that numbered it decides; a number given under one of my former ids is still mine to settle (BLG-1475).
+    const numberedBy = rec?.fields.number?.a;
+    if (numberedBy !== undefined && this.team.isMine(numberedBy)) board.renumber(loser.id, this.freeNumber(projectId, loser.id));
   }
 
   /** A number no task of the project has, here or on any teammate's board as far as this Mac knows. */

@@ -380,7 +380,7 @@ export function ChatLog({ channel, empty, ahead, starting: startingHere = false 
                 ) : item.type === 'thread_start' ? (
                   <ThreadStartLine thread={item.thread} />
                 ) : taskRun ? (
-                  <TaskRunNotice mark={taskRun} />
+                  <TaskRunNotice mark={taskRun} channel={item.channel} id={item.type === 'system' ? item.id : undefined} />
                 ) : item.type === 'chat' ? (
                   <ChatRow item={item} continued={continued(v.index)} ends={!continued(v.index + 1)} mine={item.from === selfId} steer={steered.waiting.get(item.id)} read={steered.read.has(item.id)} />
                 ) : item.type === 'agent' ? (

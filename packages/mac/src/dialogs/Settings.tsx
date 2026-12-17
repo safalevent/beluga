@@ -23,6 +23,7 @@ import { revealInFinder } from '../lib/files.js';
 import { type SettingsPane, useApi, useApp, useBeluga, useUi } from '../lib/beluga.js';
 import { ACCENTS, type Accent, setPrefs, useChosenPrefs, usePrefs } from '../lib/prefs.js';
 import { themeFor } from '../lib/themes.js';
+import { useOwnNameField } from '../lib/use-own-name.js';
 import { useDocTheme } from '../components/markdown/use-doc-theme.js';
 import { ThemeGroups } from './ThemePicker.js';
 import { foldsForCategories } from '../layout/attention-model.js';
@@ -171,9 +172,13 @@ function General() {
   const api = useApi();
   const state = useApp((st) => st);
   const prefs = usePrefs();
-  // Your name as you typed it (friends see it so); the room uses its handle (BLG-1229).
-  const shown = state.network.self?.name ?? state.self?.name ?? '';
-  const [name, setName] = useState(shown);
+  // Your name as you typed it (friends see it so); the room uses its handle (BLG-1229). The field
+  // follows it until you type, and saves only what you typed (BLG-1469).
+  const nameField = useOwnNameField();
+  const saveName = (): void => {
+    const next = nameField.commit();
+    if (next) void api.session.rename(next);
+  };
   return (
     <>
       <Group>
@@ -181,10 +186,10 @@ function General() {
           <form
             onSubmit={(e) => {
               e.preventDefault();
-              void api.session.rename(name);
+              saveName();
             }}
           >
-            <input id="settings-name" aria-label="Your name" className={s.text} value={name} onChange={(e) => setName(e.target.value)} onBlur={() => name.trim() !== shown && void api.session.rename(name)} />
+            <input id="settings-name" aria-label="Your name" className={s.text} value={nameField.value} onChange={(e) => nameField.edit(e.target.value)} onBlur={saveName} />
           </form>
         </Row>
         <PictureRow />

@@ -165,12 +165,15 @@ export function workspaceTools(reads: ChatRead, port: WorkspacePort, control: Ch
         // Said before any card: one worktree per task at a time.
         if (task.workingIn) return { denial: 'invalid_request', message: `${task.key} is already being worked on in chat ${task.workingIn}. Send there with beluga_chat_send, or archive_worktree it to start the task again.` };
         if (task.starting?.state === 'preparing') return { denial: 'invalid_request', message: `${task.key} is being started already: Beluga is making its worktree. task_get ${task.key} shows its chat once its agent starts.` };
+        if (args.then === 'pending' && !port.plastic.projectOf(task.projectId)) return { denial: 'invalid_request', message: 'then: pending is for a Plastic project in pending changes mode. Leave it out on this project.' };
         if (args.then === 'pending' && args.localChanges) return { denial: 'invalid_request', message: 'A task that keeps its work as pending changes in the main folder starts with the main folder\'s pending changes already. Leave localChanges out.' };
         if (args.from !== undefined && !args.localChanges) return { denial: 'invalid_request', message: 'from names where local changes come from: set localChanges to true with it.' };
         if (args.from !== undefined && port.worktree(String(args.from))?.projectId !== task.projectId) return { denial: 'not_found', message: 'No such workspace in the task\'s project.' };
         const resolved = { target: `task:${task.key}`, inScope: has(grant, task.projectId) };
         const paths = (args.checkinPaths as string[] | undefined) ?? [];
         if (paths.length && !port.plastic.projectOf(task.projectId)) return { denial: 'invalid_request', message: 'checkinPaths is for a Plastic project, and this is a git project. Leave it out: commit those files in the main folder first, or carry them uncommitted with localChanges.' };
+        // As plastic_checkin: a secret file never goes to the server, even after an Always.
+        if (paths.some((p) => isSecretPath(p))) return { denial: 'capability_denied', message: 'That file holds secrets.' };
         // Straight to main merges without a merge_worktree call: a person is asked here, as a merge asks.
         if (args.then === 'land' && !paths.length) {
           const name = untrusted(reads.projects().find((p) => p.id === task.projectId)?.name ?? 'this project', NAME_MAX).text;
@@ -179,7 +182,7 @@ export function workspaceTools(reads: ChatRead, port: WorkspacePort, control: Ch
         if (!paths.length) return resolved;
         // Checking in main-folder files reaches teammates, as pushing main does: a card, with an Always for the project.
         const projectName = untrusted(reads.projects().find((p) => p.id === task.projectId)?.name ?? 'this project', NAME_MAX).text;
-        return { ...resolved, askProject: true, project: { id: task.projectId, name: projectName }, wants: `check in ${paths.length === 1 ? 'a file' : `${paths.length} files`} in ${projectName}’s main folder, then start ${task.key}${args.then === 'land' ? ' straight to main' : ''}`, detail: paths.map((p) => untrusted(p, 500).text).join('\n') };
+        return { ...resolved, askProject: true, alwaysAs: 'checkin', project: { id: task.projectId, name: projectName }, wants: `check in ${paths.length === 1 ? 'a file' : `${paths.length} files`} in ${projectName}’s main folder, then start ${task.key}${args.then === 'land' ? ' straight to main' : ''}`, detail: paths.map((p) => untrusted(p, 500).text).join('\n') };
       },
       run: async (args, grant) => {
         const by = agent(grant);
@@ -283,10 +286,12 @@ export function workspaceTools(reads: ChatRead, port: WorkspacePort, control: Ch
           if (busyAt(reads, args.worktree) && !args.force) return { ...at, settled: { merged: false, ...BUSY } };
           return { ...at, detail: `${at.detail} It has no branch: its work goes in the main folder as pending changes, nothing checked in. Your own edits there in the same files are merged in, and its agent solves what both changed.` };
         }
-        if (args.force) return { ...at, detail: `${at.detail} Forced: it merges even while its agent works, commits what is left uncommitted first, and on a conflict its agent resolves it and the merge follows.` };
+        // A Plastic task's pending files are checked in first with either (B2-147): the card says so.
+        const checksIn = (args.handleConflicts || args.force) && port.plastic.projectOf(String(args.worktree)) ? ' What is pending in it is checked in on its branch first.' : '';
+        if (args.force) return { ...at, detail: `${at.detail} Forced: it merges even while its agent works, commits what is left uncommitted first, and on a conflict its agent resolves it and the merge follows.${checksIn}` };
         // Said before the card: a caller that tries again each minute shows you none.
         if (busyAt(reads, args.worktree)) return { ...at, settled: { merged: false, ...BUSY } };
-        return { ...at, ...(args.handleConflicts ? { detail: `${at.detail} On a conflict, its agent resolves it and the merge follows.` } : {}) };
+        return { ...at, ...(args.handleConflicts ? { detail: `${at.detail} On a conflict, its agent resolves it and the merge follows.${checksIn}` } : {}) };
       },
       // A person's merge is never held (B2-156): its answer only notes the task's open blockers.
       run: async (args) => noteBlockers(port, String(args.worktree), await (async () => {

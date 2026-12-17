@@ -152,7 +152,19 @@ export function setProjectSetupToolDef(setup: SetupTools) {
   );
 }
 
+/** For your own runs in a worktree: how its setup is going, and waiting for it (BLG-1457). */
+export function setupStatusToolDef(status: (wait: boolean) => Promise<string>) {
+  return tool(
+    'setup_status',
+    "How this worktree's setup (the project's setup command, which runs in the background while you work) is going: running (which step, for how long, its last line), done or failed, and where its full log is. With wait: true it returns when setup ends (or after some minutes; call it again). Call it before you build, test or run what needs the installed dependencies.",
+    {
+      wait: z.boolean().default(false).describe('Wait until setup ends'),
+    },
+    (a) => guarded(async () => status(a.wait)),
+  );
+}
+
 /** The Beluga tools for one run: the room's, plus continue_in_worktree in a main folder, plus set_project_setup in a worktree, plus end_dialogue in a dialogue's turn. */
 export function createRoomTools(bridge: RoomBridge, move?: (task: string) => Promise<string>, setup?: SetupTools, dialogue?: DialogueTurnTools) {
-  return toolSuite({ name: 'beluga', version: '0.1.0', tools: [...createRoomToolDefs(bridge), ...createGatewayToolDefs(bridge), ...(move ? [continueInWorktreeToolDef(move)] : []), ...(setup ? [setProjectSetupToolDef(setup)] : []), ...(dialogue ? [endDialogueToolDef(dialogue)] : [])] });
+  return toolSuite({ name: 'beluga', version: '0.1.0', tools: [...createRoomToolDefs(bridge), ...createGatewayToolDefs(bridge), ...(move ? [continueInWorktreeToolDef(move)] : []), ...(setup ? [setProjectSetupToolDef(setup)] : []), ...(setup?.status ? [setupStatusToolDef((w) => setup.status!(w))] : []), ...(dialogue ? [endDialogueToolDef(dialogue)] : [])] });
 }

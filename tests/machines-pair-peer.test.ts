@@ -32,7 +32,7 @@ afterEach(async () => {
   for (const fn of cleanup.splice(0).reverse()) await fn();
 });
 
-async function install(name: string, screen: boolean) {
+async function install(name: string, screen: boolean, opts: { screenNow?: () => boolean; pollMs?: number } = {}) {
   const dir = mkdtempSync(path.join(os.tmpdir(), 'beluga-peer-pair-'));
   const identity = generateIdentity();
   const store = new Store(initialState('room'));
@@ -50,12 +50,12 @@ async function install(name: string, screen: boolean) {
     name: () => name,
     version: '0.9.0',
     platform: screen ? 'macos' : 'linux',
-    screen: () => screen,
+    screen: opts.screenNow ?? (() => screen),
     removePhone: (id) => void host.removeDevice(id),
     onChange: () => host.machinesChanged(),
     retryMs: 300,
     info: async () => ({ at: Date.now(), cpus: 4, loadPerCore: 0.5, memory: { freeGB: 6, totalGB: 16 }, agentsRunning: 0, runtimes: [], gh: 'signed_in' as const, mcp: [], projects: [] }),
-    pollMs: 60_000,
+    pollMs: opts.pollMs ?? 60_000,
   });
   host = new CompanionHost({
     identity,
@@ -135,6 +135,32 @@ describe('adding another Mac that has the app', () => {
     // The one that added it stays a plain app: there is no other peer to drive it.
     expect(studio.machines.set.isPeer).toBe(false);
     expect(box.machines.mayDrive(studio.machines.set.self()!)).toBe(true);
+  }, 120_000);
+
+  // BLG-1409: a PC whose app Beluga didn't see (the exe name) joined as a computer; the link worked one way only.
+  it('makes a computer that turns out to have the app one of your devices, and each lists and drives the other', async () => {
+    const mac = await install('MacBook', true, { pollMs: 300 });
+    let hasApp = false;
+    const pc = await install('DESKTOP', false, { screenNow: () => hasApp });
+    await add(mac, pc);
+    expect(kindOf(pc.machines.set.self()!)).toBe('computer');
+    expect(pc.machines.list()).toEqual([]);
+
+    // Its app is seen now: the Mac's next ask hears so and signs it in again as a peer, with your identity as its standby copy.
+    hasApp = true;
+    await waitFor(() => pc.machines.set.isPeer && standbyIdentity(pc.dir) !== undefined && pc.machines.list().length === 1, 15_000);
+    expect(mac.machines.set.isPeer).toBe(true);
+    expect(standbyIdentity(pc.dir)?.peerId).toBe(mac.identity.peerId);
+    const macId = deviceId(mac.machines.set.self()!);
+    expect(whereabouts(pc.dir)).toMatchObject({ here: false, id: macId, name: 'MacBook' });
+
+    // Each lists the other in Your Computers, as a peer, and each may start work on the other.
+    expect(mac.machines.list()).toMatchObject([{ name: 'DESKTOP', peer: true }]);
+    expect(pc.machines.list()).toMatchObject([{ name: 'MacBook', peer: true }]);
+    expect(pc.machines.runOnDevice()).toMatchObject({ role: 'app', computers: [macId] });
+    expect(await pc.machines.reach(macId)).toBe(true);
+    expect(pc.machines.mayDrive(mac.machines.set.self()!)).toBe(true);
+    expect(mac.machines.mayDrive(pc.machines.set.self()!)).toBe(true);
   }, 120_000);
 });
 

@@ -4,6 +4,8 @@ import { azureRepoOf } from './azure.js';
 import { type LandResult, changedFiles, landOnto } from './land.js';
 import { type Carried, type CarriedFile, carriable, carriedLeft, checkCarrySize, fingerprint, splitCarried } from './carried.js';
 import { type MergePreview, mergePreview } from './merge-preview.js';
+import { type KeptMergeResult, mergeKeepingChanges } from './merge-keep.js';
+import { catchUpForMerge } from './merge-catch-up.js';
 import { createHash, randomUUID } from 'node:crypto';
 import { onPlastic } from '../core/branch-state.js';
 import { systemOpen } from '../core/os-open.js';
@@ -37,7 +39,8 @@ import type { AgentRef } from '../protocol.js';
 import type { AskedFrom } from '../shared/chat-work.js';
 import type { AskedBy } from '../shared/asked-by.js';
 import type { AfterDeploy, DeleteLoss, DeletePlan, MergeWait, Project, ProjectGroup, PullHead, ProjectSync, ProjectsConfig, RenameResult, Workspace, WorkspaceRecord, WorkspaceUsage } from './types.js';
-import { type ForkOf, ghHosts, originRepo } from './github.js';
+import { type ForkOf, configOf, ghHosts, originRepo, remoteUrlIn } from './github.js';
+import { publicOrigin } from '../shared/repo-key.js';
 import { type PlasticPlace, changesetBranch } from './history-plastic.js';
 import { ALREADY_EXISTS, CM_MISSING, type CmRunner, type PlasticLine, type PlasticReview, isPlasticWorkspace, reviewBranchName, runCm, toCheckIn } from './plastic.js';
 import { ART_TYPES, type ArtWeight, type BaseReads, type BinarySides, type KeepSides, pendingBinarySides, taskBinarySides, unlandedChangesets, CLOAK, diffPaths, downloadMs, followBranch, ON_CHANGESET, onChangeset, startBranch, type TaskRef, branchHasReview, branchHead, renameTaskBranch, branchOnServer, mapLimit, branchWithSpace, serverBranches, bringIntoTask, setAside, layAsideBack, bringIntoPendingTask, checkinMainPaths, checkinTask, closeWorkspace, updateMainFolder, combineOnPlastic, createTask, type FolderCloner, headOf, type PlasticHead, ignoreScratch, layPending, mergeComment, mergeTask, openOnBranch, parentBranch, pendingFiles, plasticIdentity, putAwayTask, dropEmptyBranch, remakeBranch, StartGone, removeTask, reopenTask, repOfIdentity, repoGuid, reviewTask, rewindTask, shareableBranch, taskFileDiff, taskMergePreview, taskPoint, taskReview, taskStatus, userIgnoreConf, weighArt } from './plastic-tasks.js';
@@ -882,9 +885,12 @@ export class WorkspaceManager {
         return { ...now, ...(branch ? { branch } : {}), base: now.base ?? base, projectId: id, external: false, ...(w.askOnly ? { askOnly: true } : {}), ...(w.inChat ? { inChat: w.inChat } : {}), ...(w.turnAt !== undefined ? { turnAt: w.turnAt } : {}), ...(w.status ? { status: w.status } : {}) };
       };
       const fork = this.forks.get(root);
+      const config = configOf(root);
+      const origin = config ? remoteUrlIn(config) : undefined;
+      const shown = origin ? publicOrigin(origin) : undefined;
       // A Plastic workspace: how main stands with Plastic, as cm last said, and what's to check in now.
       const plastic: PlasticLine | undefined = isPlasticWorkspace(root) && line && !syncInfo?.upstream ? { ...this.plasticState.get(root), toCheckIn: await toCheckIn(root, line.branch).catch(() => 0) } : undefined;
-      return { id, name, root, base, workspaces: withStatus.map(current).sort(order), scripts: resolveScripts(root, this.config.scripts?.[root]), github: Boolean(originRepo(root, hosts)), ...(cnbRepoOf(root) ? { cnb: true } : {}), ...(azureRepoOf(root) ? { azure: true } : {}), ...(syncInfo ? { sync: syncInfo } : {}), ...(fork ? { fork } : {}), ...(plastic ? { plastic } : {}), ...(g.isSideGitRoot(root) ? { gitOutside: true as const } : {}) };
+      return { id, name, root, base, workspaces: withStatus.map(current).sort(order), scripts: resolveScripts(root, this.config.scripts?.[root]), github: Boolean(originRepo(root, hosts)), ...(cnbRepoOf(root) ? { cnb: true } : {}), ...(azureRepoOf(root) ? { azure: true } : {}), ...(shown ? { origin: shown } : {}), ...(syncInfo ? { sync: syncInfo } : {}), ...(fork ? { fork } : {}), ...(plastic ? { plastic } : {}), ...(g.isSideGitRoot(root) ? { gitOutside: true as const } : {}) };
     } catch (err) {
       return { id, name, root, base: 'HEAD', workspaces: [], error: err instanceof Error ? err.message : String(err) };
     }
@@ -1954,6 +1960,15 @@ export class WorkspaceManager {
         });
       } else await reopenTask(this.cm, { ...open, branch: onBranch });
       this.layCarriedPack(ws);
+      const pm = ws.plasticTask.pendingMode;
+      if (pm) {
+        // Its folder comes back clean: what it put in the main folder comes in again as its own work. What
+        // can't come in is the owner's from now on; kept in `laid`, its next landing would undo it there.
+        const came = (await this.bringMainPending(ws)) ?? {};
+        const laid = Object.fromEntries(Object.entries(pm.laid).filter(([rel, was]) => came[rel] === was));
+        const owners = Object.fromEntries(Object.entries(came).filter(([rel]) => !(rel in laid)));
+        this.patchRecord(id, { plasticTask: { ...ws.plasticTask, pendingMode: { laid, ...(Object.keys(owners).length ? { came: owners } : {}) } } });
+      }
     } else if (ws.kind === 'worktree' && readManifest(this.store.archivesDir, id)) {
       if (gone) {
         for (let i = 2; (await g.isCommit(ws.projectRoot, `refs/heads/${branch}`)) || (await this.onRemote(ws.projectRoot, branch!)); i++) branch = `${ws.branch}-${i}`;
@@ -2355,7 +2370,7 @@ export class WorkspaceManager {
     if (plan.kind !== 'use') throw new WorkspaceError(plan.kind === 'cant' ? plan.why : 'Make the Dev Drive first.');
     const moved = await this.devDrive.move(project.root, plan.drive);
     // From now on its files are at `to`, and it is still the project at its old path: `real` says so (see setKeptPaths).
-    if ('to' in moved) {
+    if ('to' in moved && isPlasticWorkspace(project.root)) {
       this.config = { ...this.config, movedTo: { ...(this.config.movedTo ?? {}), [project.root]: physical(moved.to) } };
       this.store.saveConfig(this.config);
       setKeptPaths(this.config.movedTo ?? {});
@@ -2989,10 +3004,11 @@ export class WorkspaceManager {
    * Merge a worktree's branch into the project's main checkout. `force` (git only): its uncommitted
    * changes are committed first. The main folder's own uncommitted changes never stop it unless they clash (mergeInto).
    */
-  async merge(id: string, task?: string, force = false): Promise<g.MergeResult> {
+  async merge(id: string, task?: string, force = false): Promise<KeptMergeResult> {
     const ws = this.require(id);
     if (ws.plasticTask?.pendingMode) throw new WorkspaceError(`${NO_CHANGESETS}, so there is nothing to merge: check its work in from the main folder`);
-    if (ws.kind !== 'worktree' || !ws.branch) throw new WorkspaceError('Only worktrees can be merged');
+    const branch = ws.branch;
+    if (ws.kind !== 'worktree' || !branch) throw new WorkspaceError('Only worktrees can be merged');
     // A Plastic task's numbers are cm's last answer: what's pending is asked now (hand edits since count).
     const changed = ws.carried ? (await this.carriedIn(ws)).own : ws.plasticTask ? (await pendingFiles(this.cm, ws.path)).length : (ws.status?.changed ?? 0);
     if (changed > 0 && force && !ws.plasticTask) await g.commitAll(ws.path, task ?? `Work in ${ws.name}`, { leave: (await this.carriedIn(ws)).left });
@@ -3003,9 +3019,16 @@ export class WorkspaceManager {
       return this.mergePlasticTask(ws, task);
     }
     const target = this.mergeTarget(ws);
+    // Main here behind where the branch started (BLG-1470): brought up first, so the squash holds only this worktree's work.
+    const caught = await catchUpForMerge(ws.projectRoot, branch, ws.base ?? this.projectOf(ws).base);
+    if (caught.kind === 'blocked') throw new WorkspaceError(caught.message);
     // Squashed (BLG-1234): one commit on main per worktree, as GitHub's Squash and Merge. A named task titles it (MP2-8).
-    const squash = await squashMessage(ws.projectRoot, ws.branch, target ?? 'HEAD');
-    const result = await g.mergeInto(ws.projectRoot, ws.branch, target, { squash: task ? `${task}\n\n${squash}` : squash, taken: await this.takenInMain(ws, target) });
+    const squash = await squashMessage(ws.projectRoot, branch, target ?? 'HEAD');
+    const message = task ? `${task}\n\n${squash}` : squash;
+    // Carried files the branch took (B2-74) are its own: they never stand in the way.
+    const taken = await this.takenInMain(ws, target);
+    // The main folder's own changes stay, when they're in files the merge doesn't change.
+    const result = await mergeKeepingChanges(ws.projectRoot, branch, target, () => g.mergeInto(ws.projectRoot, branch, target, { squash: message, taken }), taken);
     await this.refresh();
     return result;
   }
@@ -3354,9 +3377,9 @@ export class WorkspaceManager {
   /**
    * A Plastic task of yours started from someone else's task (a friend's): a new branch under the one
    * theirs began from, at changeset `at.cs` (else their branch's newest; nothing checked in there
-   * yet: a plain new task). Their branch is never touched.
+   * yet: a plain new task). Their branch is never touched. `copyEnv`: your env files only when you fully trust them.
    */
-  async plasticTaskFrom(projectId: string, name: string, at: { readonly branch: string; readonly base?: string; readonly baseCs?: number; readonly cs?: number }, extra: Partial<WorkspaceRecord> = {}): Promise<Workspace> {
+  async plasticTaskFrom(projectId: string, name: string, at: { readonly branch: string; readonly base?: string; readonly baseCs?: number; readonly cs?: number }, extra: Partial<WorkspaceRecord> = {}, copyEnv = true): Promise<Workspace> {
     const project = this.repoProject(projectId);
     if (!project.plastic?.native) throw new WorkspaceError('Only a Plastic project starts a task from a Plastic changeset');
     const rep = await this.plasticRepOf(project.root);
@@ -3372,7 +3395,7 @@ export class WorkspaceManager {
       this.unclaim(project.root, slot.s, slot.dir);
       throw new WorkspaceError(err instanceof Error ? err.message : String(err));
     });
-    const ws = this.recordPlasticTask(project, { id: slot.id, name: slot.s, dir: slot.dir, workspace: slot.workspace, codeOnly: slot.codeOnly, made, from: at.branch }, { ...(await this.copyPlasticEnv(project.root, slot.id, slot.dir)), ...extra });
+    const ws = this.recordPlasticTask(project, { id: slot.id, name: slot.s, dir: slot.dir, workspace: slot.workspace, codeOnly: slot.codeOnly, made, from: at.branch }, { ...(copyEnv ? await this.copyPlasticEnv(project.root, slot.id, slot.dir) : {}), ...extra });
     await this.refresh();
     return this.find(ws.id) ?? ws;
   }

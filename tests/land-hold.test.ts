@@ -166,4 +166,19 @@ describe('holding a task’s own land while something is open (B2-156)', () => {
     await tick();
     expect(none).toEqual([]);
   });
+
+  it('on start, a task held only by its criteria (its blockers Done before) is not woken', async () => {
+    const before = boardSetup({ wake: false });
+    before.done(before.blocker.id);
+    await tick();
+    before.board.editBrief(before.task.id, 'acceptance', '- [ ] Two', before.me);
+    before.work.landHold('w1');
+    expect(before.board.get(before.task.id)!.land?.reason).toBe('criteria');
+    const woke: string[] = [];
+    const after = new BoardWork({ store: before.store, board: before.board, selfId: () => 'p-me', selfName: () => 'Kay', askClaude: () => undefined, wake: (_p, channel) => void woke.push(channel) });
+    await tick();
+    after.wakeHeld();
+    await tick();
+    expect(woke).toEqual([]);
+  });
 });

@@ -115,9 +115,22 @@ describe('a chat waiting on its threads', () => {
     const rows = awaitedIn(st, 'ws:top');
     expect(rows.map((r) => [r.kind, r.title, r.state])).toEqual([['worktree', 't2', 'needs_you'], ['worktree', 'BLG-9', 'running']]);
     expect(awaitedWords(rows)).toEqual({ lead: 'Waiting on 2 worktrees', needs: 1 });
-    expect(awaitedIn(st, 'room').map((r) => r.id)).toEqual(['r1']);
     expect(awaitedIn({ ...st, prefs: { agentThreads: false } } as ThreadFamilySource, 'ws:top')).toHaveLength(2);
     expect(awaitedIn(at([top, ...started]), 'ws:top')).toEqual([]);
+  });
+
+  it('a worktree that only posts a note back (start_worktree, askedFrom) is not waited on: the chat did not listen', () => {
+    const started = [ws('r1', { kind: 'worktree', askedFrom: { chat: 'mac:assistant' } }), ws('t1', { kind: 'worktree', startedInChat: 'mac:assistant' })];
+    const st = at([top, ...started], { log: [running('r1'), running('t1')] });
+    expect(awaitedIn(st, 'mac:assistant').map((r) => r.id)).toEqual(['t1']);
+    expect(awaitedIn(at([top, started[0]!], { log: [running('r1')] }), 'mac:assistant')).toEqual([]);
+  });
+
+  it('a task worktree leaves the strip when its run finishes, fails or stops, or it is archived', () => {
+    const t1 = ws('t1', { kind: 'worktree', startedInChat: 'room' });
+    const ended = (status: string) => ({ ...running('t1'), status });
+    for (const status of ['done', 'error', 'interrupted']) expect(awaitedIn(at([top, t1], { log: [ended(status)] }), 'room')).toEqual([]);
+    expect(awaitedIn(at([top, { ...t1, archived: true } as Workspace], { log: [running('t1')] }), 'room')).toEqual([]);
   });
 
   it('says threads and worktrees together', () => {

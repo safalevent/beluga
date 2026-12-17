@@ -34,6 +34,7 @@ import { clickHow } from './chat-selection.js';
 import { isAgentWorktree } from '../claude-code/subagents-model.js';
 import { HarnessMark } from '../threads/HarnessMark.js';
 import { useWorkspaceColor } from './row-color-view.js';
+import { useAskedHere } from '../machines/AskedBy.js';
 import s from './Sidebar.module.css';
 import o from './other-worktrees.module.css';
 
@@ -119,6 +120,8 @@ export const WorkspaceRow = memo(function WorkspaceRow({ ws, indent, fold, extra
   const actions = useActions();
   const { client } = useBeluga();
   const row = useWorkspaceRowActions(ws);
+  // Another device of yours asked for it (BLG-1342): it sits in its project here, with a laptop mark.
+  const asked = useAskedHere(ws);
   // Only what the row shows: another conversation streaming doesn't draw it again (KLD-48).
   const twoLines = Boolean(extras || tall);
   const { selected, threads, st, signal, line, where, archiving, gap, scheduled } = useApp(
@@ -238,6 +241,11 @@ export const WorkspaceRow = memo(function WorkspaceRow({ ws, indent, fold, extra
               {ws.startedByAgent ? (
                 <span className={s.agentCount} title={`Started by ${ws.startedByAgent.name}, an external agent`} data-driven-by={ws.startedByAgent.id}>
                   <Icon name="plug" size={11} />
+                </span>
+              ) : null}
+              {asked ? (
+                <span className={s.agentCount} title={`${asked.name} asked for this; it runs here`} aria-label={`For ${asked.name}`} data-asked-by={asked.id}>
+                  <Icon name="laptop" size={11} />
                 </span>
               ) : null}
               {/* Folded away: how many, quietly (and that one is at work, when the row says nothing else). */}

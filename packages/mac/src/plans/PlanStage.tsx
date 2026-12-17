@@ -503,12 +503,15 @@ function Stage({ view, prefs, picked, setPicked, readOnly, back, chat, decide, t
             {/* The plan's pull requests, always one click from GitHub, with what stands in their way. */}
             <PlanPrChips plan={plan} />
             {/* How it runs: nothing to run while Claude writes it. A real decision: its sheet says what changes. */}
-            {drafting || readOnly ? null : (
-              <Button size="small" variant="quiet" icon={plan.fullAuto ? 'bot' : 'gauge'} title={plan.fullAuto ? FULL_AUTOPILOT_INFO.hint : AUTONOMY_INFO[plan.autonomy].hint} onClick={() => openSheet({ kind: 'plan_mode', planId: plan.id })}>
-                Runs on {plan.fullAuto ? FULL_AUTOPILOT_INFO.label : AUTONOMY_INFO[plan.autonomy].label}
-                {!plan.fullAuto && view.milestones.some((m) => m.milestone.autonomy && m.milestone.autonomy !== plan.autonomy) ? ' (mixed)' : ''}
-              </Button>
-            )}
+            {/* The mode's name alone beside where it runs (BLG-1441); "Runs on …" stays what a screen reader says. */}
+            {drafting || readOnly ? null : (() => {
+              const mode = `${plan.fullAuto ? FULL_AUTOPILOT_INFO.label : AUTONOMY_INFO[plan.autonomy].label}${!plan.fullAuto && view.milestones.some((m) => m.milestone.autonomy && m.milestone.autonomy !== plan.autonomy) ? ' (mixed)' : ''}`;
+              return (
+                <Button size="small" variant="quiet" icon={plan.fullAuto ? 'bot' : 'gauge'} title={plan.fullAuto ? FULL_AUTOPILOT_INFO.hint : AUTONOMY_INFO[plan.autonomy].hint} aria-label={`Runs on ${mode}`} onClick={() => openSheet({ kind: 'plan_mode', planId: plan.id })}>
+                  {mode}
+                </Button>
+              );
+            })()}
             {/* Who plans, builds and checks it (BLG-982): one name, or how many; each part changed from its menu. */}
             {plan.status !== 'done' && !readOnly ? <PlanAgentsButton plan={plan} pick={roleAgent} /> : null}
             {/* The orchestrator's chat beside the plan, in and out: always here, whichever way it is. */}

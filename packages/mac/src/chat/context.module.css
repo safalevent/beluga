@@ -339,6 +339,9 @@ button.label:focus-visible {
 .prLink:hover {
   text-decoration-color: currentColor;
 }
+.how {
+  opacity: 0.75;
+}
 .fresh {
   margin-top: 2px;
   text-align: center;

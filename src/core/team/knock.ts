@@ -81,7 +81,7 @@ export class TeamKnocks implements TeamPart {
     // You knock on friends only (BLG-510): friends on one team link up by themselves, someone else is a friend request away.
     if (!link) {
       const name = this.team.nameOf(to);
-      if (!this.team.rosters.members(issue.projectId, this.team.self).some((m) => m.peerId === to)) throw new Error(`${name} isn’t on this project’s team`);
+      if (!this.team.rosters.members(issue.projectId, this.team.mine).some((m) => m.peerId === to)) throw new Error(`${name} isn’t on this project’s team`);
       throw new Error(this.team.deps.mesh.isFriend(to) ? `Connecting you and ${name} on this team. Knock again in a moment` : `You can knock on friends only. Add ${name} as a friend from their profile first`);
     }
     const why = this.team.cannot(to, 'team.knock');

@@ -90,7 +90,7 @@ function NewPlanForm({ projectId, close }: { projectId?: string; close: () => vo
         </div>
         {HINTS[project] ? <div className={p.newPlanHint}>{HINTS[project]}</div> : null}
         {/* Where it runs (BLG-786): the plan and its worktrees. Only with a computer paired. */}
-        <RunsOnRow {...(real ? { project } : {})} className={p.newPlanRow} labelClassName={p.newPlanLabel} />
+        <RunsOnRow {...(real ? { project } : {})} className={p.newPlanRow} />
         <div className={p.newPlanLabel} id="plan-runs">
           How it runs
         </div>

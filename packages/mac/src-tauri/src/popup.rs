@@ -254,8 +254,13 @@ fn refresh<R: Runtime>(app: &AppHandle<R>) {
 
 /// The friends' requests waiting for you changed (the window sends all of them, newest first;
 /// an empty list hides the card).
+///
+/// Async, as every command that can make a window: a sync command runs on the main thread inside
+/// WebView2's own event, and a webview made there never finishes starting on Windows (wry#583).
+/// The main thread then waits forever, and every window action after it (Minimize, the beluga
+/// button's menu, dragging) did nothing, on a PC that once had a request waiting.
 #[tauri::command]
-pub fn set_request_popup(app: AppHandle, requests: Vec<serde_json::Value>) {
+pub async fn set_request_popup(app: AppHandle, requests: Vec<serde_json::Value>) {
     if let Some(state) = app.try_state::<PopupState>() {
         let mut model = state
             .0
@@ -299,8 +304,9 @@ pub fn request_popup_resize(app: AppHandle, height: f64) {
 }
 
 /// × on the card: these requests stay waiting (in Beluga, the menu bar) without the card.
+/// Async, as it may make the card again (set_request_popup says why).
 #[tauri::command]
-pub fn request_popup_dismiss(app: AppHandle, approvals: Vec<String>) {
+pub async fn request_popup_dismiss(app: AppHandle, approvals: Vec<String>) {
     if let Some(state) = app.try_state::<PopupState>() {
         state
             .0

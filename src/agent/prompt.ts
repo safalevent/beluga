@@ -1,6 +1,6 @@
 import { type AgentRef, CLAUDE_AGENT } from '../protocol.js';
 import { agentLabel } from '../shared/agent-label.js';
-import type { AgentRunInput, OpenPr } from './types.js';
+import type { AgentRunInput, MergedPr, OpenPr } from './types.js';
 import { underPart } from '../shared/path-inside.js';
 import { chatLinkOf, formatChatRef, parseChatRef } from '../shared/chat-ref.js';
 import { shellName } from '../shared/shells.js';
@@ -270,14 +270,27 @@ export function buildPlasticTaskAppend(task: PlasticTaskPlace, landsOn?: string,
 }
 
 /**
+ * Where and how a worktree's pull request merged (BLG-1451). A rebase or a squash writes new commits on
+ * the base, so this branch's hashes aren't there: said as fact, so Claude never guesses the method.
+ */
+export function mergedPrLine(m: MergedPr): string {
+  const where = `This branch's pull request #${m.number} already merged into ${m.into}`;
+  const n = m.commits === undefined ? 'its commits' : m.commits === 1 ? 'its commit' : `its ${m.commits} commits`;
+  if (m.method === 'rebase') return `${where}, rebased: GitHub wrote ${n} again, so their hashes there differ from this branch's (same changes).`;
+  if (m.method === 'squash') return `${where}, squashed: ${n} became one new commit there, so this branch's hashes aren't on it.`;
+  if (m.method === 'merge') return `${where} with a merge commit: this branch's commits are there with the same hashes.`;
+  return `${where}. How (rebase, squash or merge commit) isn't known: check with \`gh pr view ${m.number} --json commits,mergeCommit\` before you say.`;
+}
+
+/**
  * A worktree's run (not a plan's task: its brief says when to commit): Claude commits what it
  * changed before the turn ends, so the branch is always ready for Create PR (see workspaces/pr.ts).
  * With an open PR (BLG-840) it pushes there too, unless the owner turned that off, so Merge never
  * merges an older version; and its last answer always says where the work is.
  */
-export function buildCommitAppend(pr?: OpenPr, landsOn?: string, plastic?: boolean, task?: PlasticTaskPlace, carried?: CarriedPlace): string {
+export function buildCommitAppend(pr?: OpenPr, landsOn?: string, merged?: MergedPr, plastic?: boolean, task?: PlasticTaskPlace, carried?: CarriedPlace): string {
   if (task) return buildPlasticTaskAppend(task, landsOn, Boolean(carried?.paths.length)) + buildCarriedAppend(carried, true);
-  return buildOwnCommitAppend(pr, landsOn, plastic) + buildCarriedAppend(carried, false);
+  return buildOwnCommitAppend(pr, landsOn, merged, plastic) + buildCarriedAppend(carried, false);
 }
 
 /** How many carried paths the instructions name: the rest are counted, and `git status` (or `cm status`) lists them. */
@@ -304,7 +317,7 @@ export function buildCarriedAppend(carried: CarriedPlace | undefined, plasticTas
   ].join('\n');
 }
 
-function buildOwnCommitAppend(pr?: OpenPr, landsOn?: string, plastic?: boolean): string {
+function buildOwnCommitAppend(pr?: OpenPr, landsOn?: string, merged?: MergedPr, plastic?: boolean): string {
   const lines = [
     '',
     'You are on a branch of your own (a git worktree). When your turn changed files, commit them before you',
@@ -330,6 +343,15 @@ function buildOwnCommitAppend(pr?: OpenPr, landsOn?: string, plastic?: boolean):
       `Never push, merge or rebase unless asked. ${checkIn}`,
       'When you committed, your last answer says so in plain words: the work is committed here, on this branch,',
       'and not merged into main or checked in to Plastic yet.',
+    ].join('\n');
+  }
+  if (!pr && merged) {
+    return [
+      ...lines,
+      'Never push, merge, rebase or open a pull request unless asked: the owner does that from Beluga.',
+      mergedPrLine(merged),
+      `New work here goes in a new pull request, never #${merged.number}. When you committed, your last answer says so in plain words:`,
+      'the work is committed here, on this branch, and not on a pull request yet.',
     ].join('\n');
   }
   if (!pr) {
@@ -385,7 +407,7 @@ export function buildShippedAppend(shipped: { readonly number: number; readonly 
  * A worktree's run: the setup Beluga ran when it was made, and that Claude keeps it true (with
  * set_project_setup) when it finds something the setup should have installed and didn't.
  */
-export function buildSetupAppend(project: string, command: string | undefined, source: string | undefined, trouble?: string): string {
+export function buildSetupAppend(project: string, command: string | undefined, source: string | undefined, trouble?: string, running?: string): string {
   const from = source === 'detected' ? 'guessed from its files' : source === 'claude' ? 'worked out by an agent' : source === 'yours' ? 'set by the owner' : source ? `from its ${source}` : '';
   // Setup failed on this computer and nothing that works here was found (BLG-1419): say so, so the agent sets it up itself.
   const said = trouble
@@ -403,6 +425,14 @@ export function buildSetupAppend(project: string, command: string | undefined, s
       : trouble
         ? `New worktrees of ${project} here skip setup until one that works is set.`
         : `${project} has no setup: new worktrees of it install nothing.`,
+    // Setup runs in the background (BLG-1457): the agent starts at once and waits only when it needs what setup installs.
+    ...(running
+      ? [
+          running,
+          'Reading and editing code does not need it. Before you build, test or run anything that needs the installed',
+          'dependencies, call mcp__beluga__setup_status with wait: true (it returns when setup ends, or says it is still going).',
+        ]
+      : []),
     'If you find this worktree missing something that setup should have done (dependencies not installed in a',
     'sub-package, a step you had to run first), do it, then call mcp__beluga__set_project_setup with the whole',
     'command a fresh worktree needs (chained with &&) so the next one comes ready. Only for that; never for a one-off.',

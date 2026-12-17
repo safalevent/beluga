@@ -6,7 +6,8 @@ import { Button, IconButton } from '../components/ui.js';
 import side from '../layout/Sidebar.module.css';
 import { GettingReady } from './GettingReady.js';
 import { MachineMark } from './MachineMark.js';
-import { type Starting, dismissStarting, dropQueuedOnStarting, queueOnStarting } from './start-there.js';
+import { dismissStarting } from './start-there.js';
+import { type Starting, dropQueuedOnStart, hideStart, queueOnStart } from './starts.js';
 import c from './machines.module.css';
 
 /**
@@ -31,7 +32,7 @@ export function StartingThere({ start }: { start: Starting }) {
         {chatty ? <Waiting start={start} /> : null}
         <Progress start={start} />
       </div>
-      {chatty ? <AddBox where={where} /> : null}
+      {chatty ? <AddBox id={start.id} where={where} /> : null}
     </div>
   );
 }
@@ -50,7 +51,7 @@ function Waiting({ start }: { start: Starting }) {
       {start.queued.map((text, i) => (
         <li key={`${i}:${text}`} className={c.startMsg}>
           <span className={c.startDrop}>
-            <IconButton icon="x" label="Take it back (it isn’t sent yet)" size="small" onClick={() => dropQueuedOnStarting(i)} />
+            <IconButton icon="x" label="Take it back (it isn’t sent yet)" size="small" onClick={() => dropQueuedOnStart(start.id, i)} />
           </span>
           <div className={c.startBubble}>{words(text)}</div>
         </li>
@@ -81,8 +82,12 @@ function Progress({ start }: { start: Starting }) {
               Try Again
             </Button>
           ) : null}
-          <Button size="small" onClick={dismissStarting}>
+          {/* Back keeps it in its sidebar row (BLG-1435); Discard lets it go, with its messages. */}
+          <Button size="small" onClick={() => hideStart(start.id)}>
             Back
+          </Button>
+          <Button size="small" variant="quiet" onClick={() => dismissStarting(start.id)}>
+            Discard
           </Button>
         </div>
       </section>
@@ -98,12 +103,12 @@ function Progress({ start }: { start: Starting }) {
 }
 
 /** The box: what you type waits with the rest, and goes once it's there. */
-function AddBox({ where }: { where: string }) {
+function AddBox({ id, where }: { id: string; where: string }) {
   const [text, setText] = useState('');
   const add = (e?: FormEvent): void => {
     e?.preventDefault();
     if (!text.trim()) return;
-    queueOnStarting(text.trim());
+    queueOnStart(id, text.trim());
     setText('');
   };
   const onKey = (e: KeyboardEvent<HTMLTextAreaElement>): void => {

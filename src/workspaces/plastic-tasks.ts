@@ -1,4 +1,4 @@
-import { appendFileSync, copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
+import { appendFileSync, cpSync, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
 import { readdir, stat } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -319,8 +319,15 @@ export async function createTask(cm: CmRunner, o: { readonly root: string; reado
   }
 }
 
-/** A task's folder again, on its branch (Restore). */
-export const reopenTask = (cm: CmRunner, o: { readonly dir: string; readonly workspace: string; readonly rep: string; readonly branch: string; readonly codeOnly: boolean; readonly timeoutMs?: number }): Promise<void> => openWorkspace(cm, { ...o, name: o.workspace });
+/** A task's folder again, on its branch (Restore). A failed step takes the workspace and its folder back, so Restore can be tried again. */
+export async function reopenTask(cm: CmRunner, o: { readonly dir: string; readonly workspace: string; readonly rep: string; readonly branch: string; readonly codeOnly: boolean; readonly timeoutMs?: number }): Promise<void> {
+  try {
+    await openWorkspace(cm, { ...o, name: o.workspace });
+  } catch (err) {
+    await closeWorkspace(cm, o.dir);
+    throw err;
+  }
+}
 
 /**
  * A folder on a branch the server has already, made by someone else or on another computer (a
@@ -416,6 +423,12 @@ async function statusFiles(cm: CmRunner, dir: string): Promise<PendingFile[]> {
   const out = await cm(dir, ['status', '--machinereadable', '--all']);
   const files: PendingFile[] = [];
   const from = within(dir);
+  let realDir = dir;
+  try {
+    realDir = realpathSync.native(dir);
+  } catch {
+    // Not there: its own path is all there is.
+  }
   const inside = (abs: string): string | undefined => {
     const rel = from(abs);
     return rel ? slash(rel) : undefined;
@@ -431,7 +444,10 @@ async function statusFiles(cm: CmRunner, dir: string): Promise<PendingFile[]> {
     if (state === 'renamed') {
       // "100% <from> <to>": the new path starts where the workspace's own path starts again.
       const rest = abs.replace(/^\d+% /, '');
-      const at = rest.toLowerCase().indexOf(` ${rest.slice(0, Math.min(dir.length, rest.length)).toLowerCase()}`, 1);
+      // cm may name the folder by its real path (a link to a Dev Drive), shorter than `dir`: the one the line starts with.
+      const lower = rest.toLowerCase();
+      const base = [dir, realDir].find((b) => lower.startsWith(b.toLowerCase())) ?? rest.slice(0, Math.min(dir.length, rest.length));
+      const at = lower.indexOf(` ${base.toLowerCase()}`, 1);
       abs = at > 0 ? rest.slice(at + 1) : rest;
       from = at > 0 ? inside(rest.slice(0, at)) : undefined;
     }
@@ -738,11 +754,12 @@ export function layPending(files: readonly PendingFile[], from: string, to: stri
     const target = within(f.path);
     if (!target) continue;
     const old = f.from ? within(f.from) : undefined;
-    if (old) rmSync(old, { force: true });
-    if (f.state === 'deleted') rmSync(target, { force: true });
+    // A moved or deleted folder is one line of cm status: it goes, and comes, whole.
+    if (old) rmSync(old, { recursive: true, force: true });
+    if (f.state === 'deleted') rmSync(target, { recursive: true, force: true });
     else if (existsSync(path.join(from, f.path))) {
       mkdirSync(path.dirname(target), { recursive: true });
-      copyFileSync(path.join(from, f.path), target);
+      cpSync(path.join(from, f.path), target, { recursive: true });
     }
   }
 }

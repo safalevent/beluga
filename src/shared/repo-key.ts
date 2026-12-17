@@ -66,3 +66,17 @@ export function githubSlug(origin: string): string | undefined {
 
 /** An origin Beluga may hand to git: a URL or scp-like address, no spaces, never an option. */
 export const cloneableOrigin = (origin: string): boolean => origin.length <= 500 && !/\s/.test(origin) && !origin.startsWith('-') && partsOf(origin) !== undefined;
+
+/**
+ * An origin fit to show and send (BLG-1434): a URL's user and password (a token in
+ * `https://x:TOKEN@host/o/r`) taken out; an scp-like address stays as it is. None: not a git address.
+ */
+export function publicOrigin(origin: string): string | undefined {
+  const raw = origin.trim();
+  if (!partsOf(raw)) return undefined;
+  if (/^[\w.-]+@[\w.-]+:(?!\/)/.test(raw)) return raw.slice(0, 500);
+  const url = new URL(raw);
+  url.username = '';
+  url.password = '';
+  return url.toString().slice(0, 500);
+}

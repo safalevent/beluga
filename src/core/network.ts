@@ -4,14 +4,19 @@ import type { BootstrapNode } from 'hyperdht';
 import type { Identity } from '../net/crypto.js';
 import { DEFAULT_MAILBOX_URL, type MailboxOptions } from '../net/mesh/mailbox.js';
 import { Mesh } from '../net/mesh/mesh.js';
-import { loadSettings } from './settings.js';
+import { loadSettings, saveSettings } from './settings.js';
+import { type PendingMove, takeInMoves } from '../machines/identity-park.js';
+import { parkPreFix } from '../machines/identity-prefix.js';
+import { Settings } from '../shared/settings-schema.js';
 import type { Timing } from '../net/mesh/links.js';
 import type { Store } from './store.js';
 import { belugaEnv } from './beluga-env.js';
 import { installedVersion } from './version.js';
 import { localMentions } from './team/mentions.js';
 import { networkElsewhere } from '../machines/always-on-state.js';
+import { notTheAccount } from '../machines/identity-load.js';
 import { belugaHome } from './home.js';
+import { blackbox } from './blackbox/recorder.js';
 import type { NetworkSummary } from '../net/mesh/views.js';
 
 /**
@@ -99,13 +104,24 @@ function lock(dir: string): () => void {
 export async function startNetwork(opts: NetworkOptions): Promise<NetworkService> {
   const unlock = lock(opts.dir);
   let mesh: Mesh;
+  let moves: PendingMove[] = [];
   try {
     const mailbox = opts.mailbox ?? mailboxOptions(loadSettings());
+    // Joined before moves existed (BLG-1480): an old identity still on disk is parked now, as a join would have.
+    try {
+      const parked = parkPreFix(opts.dir, opts.identity.peerId);
+      if (parked.length) blackbox.record('log', `moves: ${parked.length} older identity of this computer found; its friends are told it moved`);
+    } catch (err) {
+      blackbox.record('error', `moves: couldn't look for an older identity: ${err instanceof Error ? err.message : String(err)}`);
+    }
+    // An old identity of this computer's that moved to this one (BLG-1477): its friends come along.
+    moves = takeInMoves(opts.dir, opts.identity.peerId, { add: (levels) => keepTrust(opts.dir, levels) });
     mesh = await Mesh.start({ identity: opts.identity, name: opts.name, dir: opts.dir, app: installedVersion(), ...(opts.bootstrap ? { bootstrap: opts.bootstrap } : {}), ...(opts.host ? { host: opts.host } : {}), ...(opts.timing ? { timing: opts.timing } : {}), ...(mailbox ? { mailbox } : {}) });
   } catch (err) {
     unlock();
     throw err;
   }
+  for (const m of moves) void mesh.announceMove(m.identity, m.friends, m.delivered).catch((err: unknown) => blackbox.record('error', `moves: couldn't tell the old identity's friends: ${err instanceof Error ? err.message : String(err)}`));
   const { store } = opts;
   // Many changes arrive together (a sync batch): one summary per turn of the event loop.
   let queued = false;
@@ -239,7 +255,8 @@ function launch(host: NetworkHost): Launch {
   const name = host.name.trim().slice(0, 64) || 'Beluga';
   // Your Always On is you on the network: this install never is at the same time (BLG-796).
   const elsewhere = host.demo ? undefined : networkElsewhere(host.dir);
-  const allowed = elsewhere || host.demo ? Promise.resolve(elsewhere) : gated(host.session);
+  // Only your account's key goes online: a computer's own key would be a new person to friends (BLG-1471).
+  const allowed = elsewhere || host.demo ? Promise.resolve(elsewhere) : gated(host.session).then((why) => why ?? notTheAccount(host.dir, host.identity.peerId));
   const ready = allowed.then((why) => (why ? Promise.reject(new Error(why)) : host.demo ? import('./network-demo.js').then((m) => m.startDemoNetwork(host.store, name)) : startNetwork({ store: host.store, identity: host.identity, name, dir: host.dir })))
     .then((service) => {
       if (stopped) {
@@ -332,3 +349,14 @@ export function networkSwitch(start: NetworkHost, settings: { readonly network?:
 
 /** How to turn this session's network on and off, when its core can (only the daemon's). */
 export const networkSwitchOf = (session: object): NetworkSwitch | undefined => switches.get(session);
+
+/** Your trust levels from an identity that moved here (BLG-1477): for the people the new one has no level for. */
+function keepTrust(dir: string, levels: Record<string, unknown>): void {
+  const file = path.join(dir, 'settings.json');
+  const people = { ...loadSettings(file).people };
+  for (const [peerId, raw] of Object.entries(levels)) {
+    const one = Settings.shape.people.safeParse({ [peerId]: raw });
+    if (one.success && !people[peerId]) Object.assign(people, one.data);
+  }
+  saveSettings({ people }, file);
+}

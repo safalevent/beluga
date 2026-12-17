@@ -339,7 +339,7 @@ describe('what the task’s agent is told', () => {
   const carried = { from: 'the main folder', paths: ['a.txt', 'sub/new.txt'] };
 
   it('names the carried files and says to commit only what its task needs', () => {
-    const git = buildCommitAppend(undefined, undefined, undefined, undefined, carried);
+    const git = buildCommitAppend(undefined, undefined, undefined, undefined, undefined, carried);
     expect(git).toContain('- a.txt');
     expect(git).toContain('- sub/new.txt');
     expect(git).toMatch(/commit only the files your task needs/);
@@ -348,10 +348,10 @@ describe('what the task’s agent is told', () => {
 
   it('a Plastic task is no longer told to check in everything', () => {
     const task = { branch: '/main/beluga-t', into: '/main' };
-    const plastic = buildCommitAppend(undefined, undefined, undefined, task, carried);
+    const plastic = buildCommitAppend(undefined, undefined, undefined, undefined, task, carried);
     expect(plastic).not.toContain('`cm checkin --all --private -c=');
     expect(plastic).toMatch(/check in only the files your task needs/);
     expect(plastic).toContain('- a.txt');
-    expect(buildCommitAppend(undefined, undefined, undefined, task)).toContain('`cm checkin --all --private -c=');
+    expect(buildCommitAppend(undefined, undefined, undefined, undefined, task)).toContain('`cm checkin --all --private -c=');
   });
 });

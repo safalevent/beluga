@@ -107,8 +107,8 @@ describe('side git', () => {
     expect(plain).not.toContain('--git-dir');
     expect(plastic).toContain('git --git-dir=/b/git/abc --work-tree=/p/game');
     expect(plastic).toMatch(/never run cm/i);
-    expect(buildCommitAppend(undefined, undefined, true)).not.toMatch(/pull request yet/);
-    expect(buildCommitAppend(undefined, undefined, true)).toMatch(/Plastic/);
+    expect(buildCommitAppend(undefined, undefined, undefined, true)).not.toMatch(/pull request yet/);
+    expect(buildCommitAppend(undefined, undefined, undefined, true)).toMatch(/Plastic/);
     expect(buildCommitAppend()).toMatch(/pull request yet/);
   });
 });

@@ -327,20 +327,24 @@ describe('WorkspaceController', () => {
     expect(sh(repo, 'ls-tree', '--name-only', 'origin/main')).toContain('p.txt');
   });
 
-  it('merges cleanly around the main folder’s own changes, forks, archives, restores and deletes', async () => {
+  it('merges cleanly around the main folder’s own changes, refuses ones that clash, forks, archives, restores and deletes', async () => {
     const ws = (await ctl.newWorktree(projectId(), 'clean'))!;
     writeFileSync(path.join(ws.path, 'b.txt'), 'b\n');
-    await ctl.commit(ws.id);
-    // Neither an untracked file nor an uncommitted edit to another file stands in the way, and both stay (B2-70).
-    writeFileSync(path.join(repo, 'scratch.txt'), 'x');
-    const tracked = path.join(repo, sh(repo, 'ls-files').split('\n')[0]!);
+    const file = sh(repo, 'ls-files').split('\n')[0]!;
+    const tracked = path.join(repo, file);
     const original = readFileSync(tracked, 'utf8');
+    writeFileSync(path.join(ws.path, file), `${original}from the worktree\n`);
+    await ctl.commit(ws.id);
+    // An untracked file doesn't stand in the way; an uncommitted edit to a file the merge changes does, and it stays as it was.
+    writeFileSync(path.join(repo, 'scratch.txt'), 'x');
     writeFileSync(tracked, `${original}edited\n`);
     await ctl.merge(ws.id);
-    expect(toasts.some((t) => t.startsWith('Merged beluga/clean'))).toBe(true);
+    expect(toasts.some((t) => t.includes('uncommitted changes'))).toBe(true);
     expect(readFileSync(tracked, 'utf8')).toBe(`${original}edited\n`);
-    expect(readFileSync(path.join(repo, 'scratch.txt'), 'utf8')).toBe('x');
     writeFileSync(tracked, original);
+    await ctl.merge(ws.id);
+    expect(toasts.some((t) => t.startsWith('Merged beluga/clean'))).toBe(true);
+    expect(readFileSync(path.join(repo, 'scratch.txt'), 'utf8')).toBe('x');
 
     const fork = (await ctl.fork(ws.id, 'clean v2'))!;
     expect(fork.forkedFrom).toBe(ws.id);

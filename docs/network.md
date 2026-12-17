@@ -328,6 +328,41 @@ so the person's peer id is the same in every room (`tests/multi-room.test.ts`).
   refused. To be in two rooms from one Mac, the second one runs in a terminal. Desktop notifications
   from two Belugas don't say which room they came from.
 
+## Identity moves (BLG-1477)
+
+A computer with friends of its own can join another account (I Already Use Beluga, a handover, a
+takeover). Its identity changes, and its friends would keep writing to an id nobody answers.
+
+- **Warned first.** The join sheet says how many friends this computer has and what happens to them,
+  before anything changes (`machines.pair.status` › `ownFriends`).
+- **Parked, never deleted.** Every path that puts another identity in place (`always-on.ts` install and
+  stand-in, `enrol-self.ts`) first copies the old `identity.json`, its network files and folders, and its
+  trust levels (`people`) to `~/.beluga/moved/<old peer id>/` (`machines/identity-park.ts`).
+- **Brought in.** When this computer next runs the network as the account, `takeInMoves` adds the old
+  identity's friends to the account's, folds each chat in (`dms/<friend>.jsonl`, old id swapped for the
+  new one), and keeps trust levels the account has no level for. Once per parked identity (`move.json`).
+- **Told.** The old key signs a move notice and the new key agrees to it (`net/mesh/moves.ts`):
+  `{v:1, from: card, to: card, name, at, sig, agree}`, both over
+  `beluga-move-v1:<from>:<to>:<to address>:<to box>:<at>`. A beacon (`move-beacon.ts`) listens at the old
+  address and dials each old friend with the old key, on the same DHT node: friends online hear it now,
+  friends offline hear it when their Mac dials the old address again. It sends only `moved`, and lets a
+  friend go on `moved_ok`; it stops once all of them took it (`move.json` › `delivered`).
+  The account also sends the same notice over its own links to each old friend it is friends with on
+  the new id: a friend who removed the old id never lets the old key in.
+- **Taken.** A friend's Mac takes `moved` only on a link made with the old key, from a friend whose key
+  matches `from`, when both cards check and both signatures verify. Then the friend record moves to the
+  new id (name and date kept), the chat folds into one (the old log stays as `.moved`), what waits in the
+  outbox goes to the new id, and the `moved` event moves the trust level (`core/moves.ts`) and team links,
+  offers and roster lines (`TeamBoards.movePeer`). It answers `moved_ok`, and the two Macs link again on
+  the new address.
+- **Removed already.** A friend who removed the old id and added the new one gets the notice over the
+  new id's link (`planMove`: the link must be `to`'s, with the key on `to`'s card). Their Mac folds what
+  it still keeps under the old id (the chat, its unread count, trust, team links and rosters) into the
+  new id. A move never adds a friend.
+- **Limits.** Groups still list the old id until its members are added again. When the account's
+  network runs on another computer, the move waits until this computer runs it. A friend's Mac from
+  before BLG-1477 ignores `moved` and keeps the old id.
+
 ## Known limits (phase 1)
 
 - Logs are never compacted; very long-lived groups grow.
@@ -356,7 +391,8 @@ so the person's peer id is the same in every room (`tests/multi-room.test.ts`).
 Code: `src/machines/always-on.ts` (the handover), `always-on-bundle.ts` (what moves, staged and checked),
 `always-on-state.ts` (`~/.beluga/always-on.json`: where you are), `src/core/identity.ts` (the identity the
 device set, the companion and the network read through). Settings › Your Computers › a computer › ••• ›
-Make Always On…, and Make This Mac Always On under You on the Network (BLG-796).
+Be Me While My Devices Sleep, asked once when a computer without the app is added (BLG-796, BLG-1440).
+Nobody picks an Always On any more: the handover below runs by itself (`reclaim`, `release`, the lease).
 
 - One of your computers can be you on the network. After one confirmation your identity, your friends
   network's files (friends, invitations, DMs and their outbox, reactions, read marks, presence, groups
@@ -373,6 +409,10 @@ Make Always On…, and Make This Mac Always On under You on the Network (BLG-796
   its friends, groups and invitations in each poll). Every device certificate stays valid; each install
   pins its companion address (`companion-seed.json`) before its identity changes, so phones and computers
   reach it as before. New phones and computers are signed in where your identity is.
+- Only your account's key ever goes online (BLG-1471): when `device-set.json` names an owner, the
+  network refuses to start with any other key, whatever `always-on.json` says. A stand-in or a peer's
+  device key online would be a second, new you to friends, under that computer's own name and with
+  none of your friends, so their messages and requests would go to the other one.
 - Make This Mac Always On brings it back the same way; moving it to another computer goes through this
   Mac (back here, not started, then on). Rooms keep the key they joined with until Beluga restarts.
 - Friends through it (`src/machines/friends.ts`, BLG-797): this Mac's daemon keeps a client link of its
@@ -383,17 +423,21 @@ Make Always On…, and Make This Mac Always On under You on the Network (BLG-796
   the ones waiting on you show here as `ao:<id>` and the first answer from any device counts. Call
   signals come back to the window in the call: audio and video stay on this Mac. The last mirror is kept
   in `friends-mirror.json`, so messages that came while this Mac was closed are news when it opens.
-- Never two of you, never none (`src/machines/lease.ts`, BLG-799): whichever install is you renews a
-  lease every minute, a DHT mutable record under a key only your identity derives (`beluga-lease-v1`).
-  The Mac that made a computer its Always On keeps its own copy of your identity
-  (`identity-standby.json`: it never leaves this Mac again) and a replica of the network files, refreshed
-  from the Always On every 10 minutes (never the identity). Once the Always On hasn't answered for 10
-  minutes, its lease is 10 minutes stale (or the DHT can't be read), and one last try over the link fails,
-  this Mac stands in from the replica and Settings › Your Computers says so. When it answers again, the
-  stand-in hands back by itself: chat logs are merged line by line, the rest is the stand-in's. A holder
-  that finds a fresher lease of another install stops at once, and an install that was your Always On
-  asks the lease before its network starts, so it never comes back as a second you. Installs that never
-  took part in an Always On never read or write the lease.
+- Never two of you, never none (`src/machines/lease.ts`, BLG-799, BLG-1440): whichever install is you
+  renews a lease every 15 seconds, a DHT mutable record under a key only your identity derives
+  (`beluga-lease-v1`). An install calls a lease stale by its own clock: 45 seconds since it last saw the
+  sequence number move (or written over 10 minutes ago by the writer's clock), so devices whose clocks
+  disagree never take over from a holder that is up. Every other device of yours keeps your identity's
+  standby copy (`identity-standby.json`) and a replica of the network files (never the identity),
+  refreshed every 10 minutes. Once the holder hasn't answered, its lease is stale (or the DHT can't be
+  read) and one last try over the link fails, the next device takes over for good: devices with the app
+  first, in turns two renewals apart; a computer without the app you allowed (the synced
+  `standbyComputers`) only after all of them. The holder feeds such a computer your identity and a
+  replica over the `standby` op every 10 minutes; it can't dial your Macs, so the first app of yours
+  that's awake takes you back (`give` with `standby`: it keeps its copy), and names itself in the lease
+  in the same round. A holder that finds a fresher lease of another install stops at once, and an
+  install that was you asks the lease before its network starts, so it never comes back as a second you.
+  A stand-in from before BLG-1440 (marked in `always-on.json`) still hands back, merged, the old way.
 
 ## Chats: channels, files and agents
 
@@ -507,11 +551,19 @@ its card shows under that answer. Only for your own ask that called that agent i
 under 10 minutes old, each once (`~/.beluga/chat-requests.json`). One that couldn't go (their Mac doesn't
 take requests) tells you why and keeps an **Ask on Berca's Mac** button.
 
+**Tasks you name come along (BLG-1454).** When your ask names a task on their board ("@FLY-42", or
+just "FLY-42"), their agent reads its title, status, repo and brief before your message
+(`src/core/chat/named-tasks.ts`, up to three). Only a task you already know: not private, not archived,
+and on a repo they're teamed on with someone in the chat, or made by or given to someone in it. So a
+task from a team you have since left still reads, and nobody reads their other tasks by guessing keys.
+A request their answer sends about it carries that task's repo (`claude.request.project`, which older
+Macs drop), so it runs in that project, with its board as their trust allows, not in a scratch folder.
+
 Who may call your agent: you always; others as **Settings › People & access › Who can ask your agent in
 chats** says (`chatClaude`: friends in the chat (default), people you trust, only you; someone in a channel
 who isn't your friend needs your trust either way), never someone you blocked; 20 asks per person an hour
 and 60 from everyone together, two answers at a time, 20 waiting. Chat text and files can't open or close
-the prompt's own sections (`<chat>`, `<message>`, `<file>` in them are defused). An ask older than 10 minutes when
+the prompt's own sections (`<chat>`, `<message>`, `<file>`, `<task>` in them are defused). An ask older than 10 minutes when
 it reaches you (you were offline) isn't answered, and each is answered once (`~/.beluga/chat-claude.json`).
 If your agent can't answer, you get a notification; the others just see it stop.
 

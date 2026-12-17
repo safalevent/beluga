@@ -1,4 +1,5 @@
 import { randomBytes } from 'node:crypto';
+import { parkIdentity } from './identity-park.js';
 import path from 'node:path';
 import { kindOf, roleOf } from '../companion/device-crypto.js';
 import { deviceId } from '../companion/devices.js';
@@ -6,7 +7,7 @@ import type { DeviceCert } from '../companion/protocol.js';
 import type { SwappableIdentity } from '../core/identity.js';
 import { type Identity, identityFromPem, identityPem, saveIdentity } from '../net/crypto.js';
 import { STANDBY_IDENTITY, identityOrOneOff, readIdentityFile, standbyIdentity } from './identity-load.js';
-import { StandInChanges, applyChanges, beginStandIn, changesSince, endStandIn } from './standin-settings.js';
+import { StandInChanges, applyChanges, changesSince, endStandIn } from './standin-settings.js';
 import { rmSync } from 'node:fs';
 import type { MessageSocket } from '../net/transport.js';
 import type { Settings } from '../shared/settings-schema.js';
@@ -14,7 +15,7 @@ import { type AoEnd, type AoFrame, IDENTITY_FILE, STANDBY, Staging, carriedFrom,
 import { readAlwaysOn, whereabouts, writeAlwaysOn } from './always-on-state.js';
 import type { MachineRecord } from './book.js';
 import type { Machines } from './machines.js';
-import { type LeaseHandle, RENEW_MS, TAKEOVER_MS } from './lease.js';
+import { type LeaseHandle, RENEW_MS, REPLICA_MS, TAKEOVER_MS } from './lease.js';
 
 /**
  * Make Always On (BLG-796): one computer of yours becomes you on the network. Your identity,
@@ -39,11 +40,20 @@ import { type LeaseHandle, RENEW_MS, TAKEOVER_MS } from './lease.js';
  * runs your network says so on every sync, and the others follow it. When it quits cleanly it hands
  * your network to the peer it heard last (`release`); when it vanishes, a peer takes over after the
  * usual wait, one at a time, and keeps it: a peer that comes back finds the lease and is a mirror.
- * A chosen Always On (a computer) still wins while it answers: a peer only stands in for it.
+ *
+ * Nobody picks an Always On any more (BLG-1440). A computer without the app you allowed (Settings
+ * asks when it's added: the synced standbyComputers) is fed your identity and a replica by whichever
+ * device is you (`whileHolding`), and its own lease keeper makes it you once every device of yours with
+ * the app is asleep. An app of yours that's awake takes you back from it at once (`reclaim`), and the
+ * computer keeps its standby copy for the next time. Every takeover is for good: nothing hands back.
  */
 
 const STEP_MS = 120_000;
 const RETRY_MS = 60_000;
+/** A computer that didn't give you back (or wasn't fed) is asked again after this long. */
+const RECLAIM_RETRY_MS = 60_000;
+/** On quit, a computer allowed to stand in takes you only if it answered this lately. */
+const LATELY_MS = 2 * 60_000;
 /** This Mac's own copy of your identity once it made a computer your Always On (BLG-799): to stand in while that one is down for long, and for rooms here (BLG-846). It never leaves this Mac. */
 export { STANDBY_IDENTITY };
 
@@ -141,6 +151,9 @@ export class AlwaysOn {
   private stopped = false;
 
   private keeper?: LeaseHandle;
+  /** When each computer allowed to stand in was last fed (this install's clock). */
+  private readonly fed = new Map<string, number>();
+  private reclaimTried = Number.NEGATIVE_INFINITY;
 
   constructor(private readonly opts: AlwaysOnOptions) {
     this.demoAt = opts.demo?.start;
@@ -151,6 +164,12 @@ export class AlwaysOn {
   /** A handover this install gave and hasn't heard the end of: say commit again (now, and every minute until it lands). */
   start(): void {
     if (readAlwaysOn(this.opts.dir)?.pending) void this.finishPending();
+    // Your Always On from before BLG-1440 keeps working: it becomes a computer that is you while your devices sleep.
+    const at = this.at();
+    if (!this.opts.demo && at && this.isApp() && this.isComputer(at) && !this.standbys().includes(at)) {
+      this.opts.settings.save({ standbyComputers: [...this.standbys(), at] });
+      this.opts.log?.(`always-on: your Always On (${at}) is now you on the network while your devices sleep`);
+    }
   }
 
   stop(): void {
@@ -198,7 +217,7 @@ export class AlwaysOn {
     if (from === undefined && !machines.set.holdsIdentity) throw new Error('This Beluga doesn’t hold your identity, so it can’t hand it on');
     try {
       // From another computer: back here first (not started when it goes on at once).
-      if (from !== undefined) await this.bringBack(record(from), { start: to === undefined });
+      if (from !== undefined) await this.bringBack(record(from), { start: to === undefined, standby: this.standbys().includes(from) });
       if (to) await this.handTo(to);
     } finally {
       this.busy = undefined;
@@ -256,13 +275,13 @@ export class AlwaysOn {
   }
 
   /** Everything that moves, on the link: the files, then the end with your identity (a replica's leaves it out). */
-  private sendBundle(socket: MessageSocket, stage: string, how: { replica?: boolean; merge?: boolean } = {}): void {
+  private sendBundle(socket: MessageSocket, stage: string, how: { replica?: boolean; merge?: boolean; identity?: boolean } = {}): void {
     const { dir, machines, you } = this.opts;
     const files = sendParts(dir, (part) => send(socket, part));
     const carried = carriedFrom(this.opts.settings.load());
     // Handing back, only what changed while this one stood in: the Always On keeps the rest as it has it (BLG-848).
     const settings = how.merge ? { settings: {}, changes: changesSince(dir, carried, this.now()) } : { settings: carried };
-    const end: AoEnd = { t: 'ao-end', stage, identity: how.replica ? '' : identityPem(you.current()), owner: you.current().peerId, files, ...settings, devset: machines.set.syncFrame(), ...(how.replica ? { replica: true } : {}) };
+    const end: AoEnd = { t: 'ao-end', stage, identity: how.replica && !how.identity ? '' : identityPem(you.current()), owner: you.current().peerId, files, ...settings, devset: machines.set.syncFrame(), ...(how.replica ? { replica: true } : {}) };
     send(socket, end);
   }
 
@@ -325,14 +344,14 @@ export class AlwaysOn {
   // ---- this install takes
 
   /** Take your identity back from computer `r`: it gives, this install becomes you. */
-  private async bringBack(r: MachineRecord, how: { start: boolean }): Promise<void> {
+  private async bringBack(r: MachineRecord, how: { start: boolean; standby?: boolean }): Promise<void> {
     const { machines } = this.opts;
     const stage = newStage();
     this.busy = `Moving you back from ${r.name}…`;
     this.opts.onChange?.();
     const socket = await machines.openLink(r);
     const rd = reader(socket);
-    send(socket, { t: 'always-on', op: 'give', stage });
+    send(socket, { t: 'always-on', op: 'give', stage, ...(how.standby ? { standby: true } : {}) });
     const staged = await this.receive(socket, rd, stage);
     if (staged) {
       send(socket, { t: 'ao-no', reason: staged });
@@ -348,7 +367,7 @@ export class AlwaysOn {
       dropStaged(this.opts.dir);
       throw new Error(`${r.name} kept your network: nothing moved.`);
     }
-    await this.install(stage, how);
+    await this.install(stage, { start: how.start });
     send(socket, { t: 'ao-done', peerId: machines.set.owner().peerId });
     socket.close(1000);
     this.opts.log?.(`always-on: you are on ${machines.hereName()} again`);
@@ -412,6 +431,8 @@ export class AlwaysOn {
     const end = stagedEnd(dir, stage);
     if (!end) throw new Error('Nothing is staged for that handover');
     const identity = identityFromPem(end.identity);
+    // This computer's own identity, with its friends, is kept before yours takes its place (BLG-1477).
+    parkIdentity(dir, identity.peerId);
     this.opts.pinAddress(you.identity);
     machines.set.takeOver(end.devset, this.opts.phones());
     saveIdentity(path.join(dir, IDENTITY_FILE), identity);
@@ -452,7 +473,11 @@ export class AlwaysOn {
         case 'commit':
           return this.commitLater(socket, hello.stage);
         case 'give':
-          return this.give(socket, rd, cert, hello.stage);
+          return this.give(socket, rd, cert, hello.stage, hello.standby === true);
+        case 'standby':
+          return this.keepStandby(socket, rd, cert, hello.stage);
+        case 'forget':
+          return this.forgetStandby(socket);
       }
     };
     const run = this.turn.then(answer);
@@ -507,8 +532,8 @@ export class AlwaysOn {
   }
 
   /** An app of yours takes your network back from this computer. */
-  private async give(socket: MessageSocket, rd: ReturnType<typeof reader>, cert: DeviceCert, stage: string | undefined): Promise<void> {
-    const { machines } = this.opts;
+  private async give(socket: MessageSocket, rd: ReturnType<typeof reader>, cert: DeviceCert, stage: string | undefined, standby = false): Promise<void> {
+    const { machines, dir, you } = this.opts;
     if (!stage) return void socket.close(4001, 'No handover named');
     if (!machines.set.holdsIdentity || this.at() !== undefined) {
       send(socket, { t: 'ao-no', reason: `${machines.hereName()} isn’t you on the network.` });
@@ -523,6 +548,10 @@ export class AlwaysOn {
         socket.close(1000);
         return void (await this.restartNetwork());
       }
+      // The lease names the taker before this one lets go: it never finds this one's lease and stops.
+      await this.keeper?.handOver({ id: deviceId(cert), name: cert.name }).catch((err: unknown) => this.opts.log?.(`always-on: couldn't name ${cert.name} in the lease: ${words(err)}`));
+      // Allowed to stand in: this computer keeps its own copy, to be you again the next time your devices sleep (BLG-1440).
+      if (standby) saveIdentity(path.join(dir, STANDBY_IDENTITY), you.current());
       this.letGo({ id: deviceId(cert), name: cert.name }, undefined);
       send(socket, { t: 'ao-commit', stage });
       await rd.next(this.opts.stepMs ?? STEP_MS);
@@ -538,7 +567,141 @@ export class AlwaysOn {
 
   /** This install has taken part in an Always On (it keeps where you are in always-on.json), or is a peer of yours (BLG-1337). */
   involved(): boolean {
-    return readAlwaysOn(this.opts.dir) !== undefined || this.opts.machines.set.isPeer;
+    return readAlwaysOn(this.opts.dir) !== undefined || this.opts.machines.set.isPeer || (this.isApp() && this.standbys().length > 0);
+  }
+
+  // ---- computers without the app that are you while your devices sleep (BLG-1440)
+
+  /** The computers allowed to stand in (synced: every device of yours agrees). */
+  standbys(): readonly string[] {
+    return this.opts.settings.load().standbyComputers ?? [];
+  }
+
+  /** This install is an app of yours (a Mac or PC with the app), not a computer you only drive. */
+  private isApp(): boolean {
+    const self = this.opts.machines.set.self();
+    return self !== undefined && roleOf(self) === 'app';
+  }
+
+  /** `id` is a computer of yours without the app. */
+  private isComputer(id: string): boolean {
+    const cert = this.opts.machines.set.devices().find((c) => deviceId(c) === id) ?? this.opts.machines.book.get(id)?.cert;
+    return cert !== undefined && kindOf(cert) === 'computer';
+  }
+
+  /** Let computer `id` be you on the network while your Macs and PCs sleep, or no longer. Asked once, when it's added. */
+  async allowStandIn(id: string, allow: boolean): Promise<AlwaysOnView> {
+    const r = this.opts.machines.book.get(id);
+    if (!r || !this.opts.machines.drives(r) || kindOf(r.cert) !== 'computer') throw new Error('Only a computer of yours without the app can be you while your devices sleep');
+    const others = this.standbys().filter((x) => x !== id);
+    this.opts.settings.save({ standbyComputers: allow ? [...others, id] : others });
+    this.fed.delete(id);
+    if (allow) void this.keeper?.tick().catch(() => undefined);
+    else if (!this.opts.demo) void this.forget(r).catch((err: unknown) => this.opts.log?.(`always-on: ${r.name} didn't drop its standby copy yet: ${words(err)}`));
+    this.opts.onChange?.();
+    return this.view();
+  }
+
+  /** While this install is you: each computer allowed to stand in gets your identity and a fresh replica, every few minutes. */
+  whileHolding(): Promise<void> {
+    if (this.opts.demo || this.busy) return Promise.resolve();
+    const now = this.now();
+    const feeds: Promise<void>[] = [];
+    for (const id of this.standbys()) {
+      const r = this.opts.machines.book.get(id);
+      if (!r || !this.opts.machines.drives(r) || kindOf(r.cert) !== 'computer' || now - (this.fed.get(id) ?? Number.NEGATIVE_INFINITY) < REPLICA_MS) continue;
+      this.fed.set(id, now);
+      feeds.push(
+        this.feed(r).catch((err: unknown) => {
+          // Asked again in a minute, not in ten.
+          this.fed.set(id, now - REPLICA_MS + RETRY_MS);
+          this.opts.log?.(`always-on: couldn't give ${r.name} a standby copy: ${words(err)}`);
+        }),
+      );
+    }
+    // The lease round never waits on a slow computer; a test may.
+    return Promise.all(feeds).then(() => undefined);
+  }
+
+  private feed(r: MachineRecord): Promise<void> {
+    const next = this.turn.then(async () => {
+      if (!this.holding()) return;
+      const stage = newStage();
+      const socket = await this.opts.machines.openLink(r);
+      const rd = reader(socket);
+      send(socket, { t: 'always-on', op: 'standby', stage });
+      this.sendBundle(socket, stage, { replica: true, identity: true });
+      const done = await rd.next(this.opts.stepMs ?? STEP_MS);
+      socket.close(1000);
+      if (done?.t !== 'ao-done') throw new Error(done?.t === 'ao-no' ? done.reason : `${r.name} didn’t keep it`);
+    });
+    this.turn = next.catch(() => undefined);
+    return next;
+  }
+
+  /** Tell computer `r` it may no longer stand in: it drops its standby copy and replica. */
+  private async forget(r: MachineRecord): Promise<void> {
+    const socket = await this.opts.machines.openLink(r);
+    const rd = reader(socket);
+    send(socket, { t: 'always-on', op: 'forget' });
+    await rd.next(this.opts.stepMs ?? STEP_MS);
+    socket.close(1000);
+  }
+
+  /** On a computer allowed to stand in: your app gives it your identity and a replica, to be you while your devices sleep. */
+  private async keepStandby(socket: MessageSocket, rd: ReturnType<typeof reader>, cert: DeviceCert, stage: string | undefined): Promise<void> {
+    const { dir, machines } = this.opts;
+    if (!stage || this.holding() || this.isApp()) {
+      send(socket, { t: 'ao-no', reason: this.holding() ? `${machines.hereName()} is you on the network now.` : 'Only a computer without the app keeps a standby copy' });
+      return void socket.close(1000);
+    }
+    const why = await this.receive(socket, rd, stage, STANDBY);
+    const end = why ? undefined : stagedEnd(dir, stage, STANDBY);
+    let identity: Identity | undefined;
+    try {
+      identity = end ? identityFromPem(end.identity) : undefined;
+    } catch {
+      identity = undefined;
+    }
+    if (!identity || identity.peerId !== machines.set.owner().peerId) {
+      rmSync(path.join(dir, STANDBY, stage), { recursive: true, force: true });
+      send(socket, { t: 'ao-no', reason: why ?? 'That identity isn’t the one this computer belongs to' });
+      return void socket.close(1000);
+    }
+    saveIdentity(path.join(dir, STANDBY_IDENTITY), identity);
+    keepOnlyReplica(dir, stage);
+    // Where you are: the app that fed it (the lease corrects it when another of your devices is you).
+    writeAlwaysOn(dir, { v: 1, at: { id: deviceId(cert), name: cert.name.slice(0, 64) }, since: this.now() });
+    send(socket, { t: 'ao-done', peerId: machines.set.owner().peerId });
+    socket.close(1000);
+  }
+
+  /** On a computer no longer allowed to stand in: its standby copy and replicas go (it keeps you if it is you now: your app takes you back). */
+  private forgetStandby(socket: MessageSocket): Promise<void> {
+    if (!this.holding()) {
+      rmSync(path.join(this.opts.dir, STANDBY_IDENTITY), { force: true });
+      dropReplicas(this.opts.dir);
+    }
+    send(socket, { t: 'ao-done', peerId: this.opts.machines.set.owner().peerId });
+    socket.close(1000);
+    return Promise.resolve();
+  }
+
+  /** An app of yours takes you back from `at` while it's a computer without the app (it answers: lease.ts asked). */
+  reclaims(at: string): boolean {
+    return !this.opts.demo && !this.busy && this.isApp() && this.isComputer(at) && this.now() - this.reclaimTried >= RECLAIM_RETRY_MS;
+  }
+
+  async reclaim(at: string): Promise<void> {
+    this.reclaimTried = this.now();
+    try {
+      await this.make('here');
+      // Fed again at once: it keeps your identity from the handover, and gets a replica now.
+      this.fed.delete(at);
+      this.opts.log?.('always-on: your device is awake again, so you are here on the network');
+    } catch (err) {
+      this.opts.log?.(`always-on: couldn't take you back yet: ${words(err)}`);
+    }
   }
 
   /** The lease keeper (lease.ts), to renew at once when this install just became you. */
@@ -565,9 +728,12 @@ export class AlwaysOn {
   takeoverDelayMs(): number {
     const { set } = this.opts.machines;
     const self = set.self();
-    if (!self || !set.isPeer) return 0;
+    if (!self) return 0;
     const at = this.at();
     const peers = set.devices().filter((c) => kindOf(c) === 'peer' && deviceId(c) !== at).map((c) => c.device).sort();
+    // A computer without the app goes after every device of yours with the app (BLG-1440): it's you only while they all sleep.
+    if (kindOf(self) === 'computer') return (peers.length + 1) * 2 * RENEW_MS;
+    if (!set.isPeer) return 0;
     return Math.max(0, peers.indexOf(self.device)) * 2 * RENEW_MS;
   }
 
@@ -577,7 +743,7 @@ export class AlwaysOn {
    * or undefined when there is none to give it to (then a peer takes over after the usual wait).
    */
   release(budgetMs = 20_000): Promise<string | undefined> {
-    if (this.opts.demo || !this.holding() || !this.opts.machines.set.isPeer) return Promise.resolve(undefined);
+    if (this.opts.demo || !this.holding() || !this.isApp()) return Promise.resolve(undefined);
     const next = this.successor();
     if (!next) return Promise.resolve(undefined);
     const run = this.turn.then(async () => {
@@ -595,15 +761,16 @@ export class AlwaysOn {
     return Promise.race([run.catch((err: unknown) => void this.opts.log?.(`always-on: couldn't hand your network to ${next.name}: ${words(err)}`)), timeout]);
   }
 
-  /** The peer of yours heard from most lately (within the takeover wait), to hand your network to. */
+  /** The peer of yours heard from most lately, to hand your network to; else a computer allowed to stand in that answered lately (BLG-1440). */
   private successor(): MachineRecord | undefined {
     const { machines } = this.opts;
     const heard = (r: MachineRecord): number => machines.lastHeard(deviceId(r.cert)) ?? 0;
     const now = this.now();
-    return machines.book
-      .all()
-      .filter((r) => kindOf(r.cert) === 'peer' && machines.drives(r) && now - heard(r) < TAKEOVER_MS)
-      .sort((a, b) => heard(b) - heard(a))[0];
+    const lately = (r: MachineRecord, ms: number): boolean => machines.drives(r) && now - heard(r) < ms;
+    const newest = (rs: MachineRecord[]): MachineRecord | undefined => rs.sort((a, b) => heard(b) - heard(a))[0];
+    const all = machines.book.all();
+    const standbys = this.standbys();
+    return newest(all.filter((r) => kindOf(r.cert) === 'peer' && lately(r, Math.max(TAKEOVER_MS, LATELY_MS)))) ?? newest(all.filter((r) => kindOf(r.cert) === 'computer' && standbys.includes(deviceId(r.cert)) && lately(r, LATELY_MS)));
   }
 
   /** This install is you on the network now. */
@@ -641,26 +808,24 @@ export class AlwaysOn {
       const at = whereabouts(this.opts.dir);
       const identity = this.leaseIdentity();
       if (at.here || !identity) return;
-      // The one gone was a peer of yours, not a chosen Always On (BLG-1337): this one takes over and keeps it, nothing to hand back.
-      const gone = this.opts.machines.set.devices().find((c) => deviceId(c) === at.id);
-      const peerGone = gone !== undefined && kindOf(gone) === 'peer';
+      // Every takeover is for good (BLG-1337, BLG-1440): nothing hands back. A computer without the app
+      // that took over is taken back from by the first app of yours that's awake (reclaim).
       const replica = latestReplica(this.opts.dir);
+      // This computer's own identity, with its friends, is kept before yours takes its place (BLG-1477).
+      parkIdentity(this.opts.dir, identity.peerId);
       if (replica) installReplica(this.opts.dir, replica);
-      // On the Always On's newest trust levels, Ask Me For and policy, as its replica carried them (BLG-848).
+      // On the newest trust levels, Ask Me For and policy, as the replica carried them (BLG-848).
       const carried = replica ? stagedEnd(this.opts.dir, replica, STANDBY)?.settings : undefined;
-      if (carried && peerGone) this.opts.settings.save(carried);
-      else if (carried) beginStandIn(this.opts.dir, carried, (patch) => this.opts.settings.save(patch), this.now());
+      this.opts.settings.save({ ...(carried ?? {}), network: true });
       if (carried) this.opts.settingsChanged?.();
       this.opts.pinAddress(this.opts.you.identity);
-      writeAlwaysOn(this.opts.dir, { v: 1, at: 'here', since: this.now(), ...(replica && !peerGone ? { standIn: { id: at.id, name: at.name } } : {}) });
-      if (peerGone) {
-        // You here for good: identity.json is yours after a restart too, and this install's phones stay its own.
-        this.opts.machines.set.release(this.opts.phones());
-        saveIdentity(path.join(this.opts.dir, IDENTITY_FILE), identity);
-      }
+      writeAlwaysOn(this.opts.dir, { v: 1, at: 'here', since: this.now() });
+      // You here for good: identity.json is yours after a restart too, and this install's phones stay its own.
+      this.opts.machines.set.release(this.opts.phones());
+      saveIdentity(path.join(this.opts.dir, IDENTITY_FILE), identity);
       this.opts.you.swap(identity);
-      await this.opts.network()?.set(true).catch((err: unknown) => this.opts.log?.(`always-on: couldn't stand in: ${words(err)}`));
-      this.opts.log?.(replica ? `always-on: standing in for ${at.name} while it's down` : 'always-on: you are here again');
+      await this.opts.network()?.set(true).catch((err: unknown) => this.opts.log?.(`always-on: couldn't take over: ${words(err)}`));
+      this.opts.log?.(`always-on: ${at.name} went quiet, so ${this.opts.machines.hereName()} is you on the network now`);
       this.opts.onChange?.();
     });
     this.turn = next.catch(() => undefined);

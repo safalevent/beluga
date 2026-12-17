@@ -5,7 +5,7 @@ import { useApi } from '../../lib/beluga.js';
 import type { GitHubInfo } from '@beluga/workspaces/github.js';
 import { CommandLine, FormSheet } from '../../components/FormSheet.js';
 import { Icon } from '../../components/Icon.js';
-import { Button, IconButton, Tip, cx } from '../../components/ui.js';
+import { Button, IconButton, Tip, cx, greyed } from '../../components/ui.js';
 import { openExternal } from '../../lib/system.js';
 import { useGitHub } from '../history/use-history.js';
 import s from './main-sync.module.css';
@@ -81,7 +81,7 @@ export function GitHubRow({ projectId, why }: { projectId: string; why?: string 
     return (
       <div className={s.ghRow} role="group" aria-label="GitHub">
         <Tip label={why}>
-          <Button size="small" icon="external" aria-disabled aria-label={`GitHub: ${why}`}>
+          <Button size="small" icon="external" className={greyed} aria-disabled aria-label={`GitHub: ${why}`}>
             GitHub
           </Button>
         </Tip>

@@ -3,6 +3,7 @@ import path from 'node:path';
 import { z } from 'zod';
 import { ExtrasSchema, parseExtras } from './extras.js';
 import { appendLine, readJson, readLines, safeName, writeJson } from './files.js';
+import { mergeDmLog } from './moves.js';
 import type { ChatExtras } from './views.js';
 
 /**
@@ -256,6 +257,18 @@ export class DmBook {
     this.conversations.delete(peerId);
     this.saveOutbox(this.outbox.filter((o) => o.to !== peerId));
     this.saveChanges(this.changes.filter((c) => c.to !== peerId));
+  }
+
+  /**
+   * A friend moved to another identity (moves.ts): their conversation folds into the one with the new
+   * id (the old log kept beside as `.moved`), and what waits for them goes to the new id.
+   */
+  movePeer(from: string, to: string): void {
+    mergeDmLog(this.file(from), this.file(to), { [from]: to });
+    this.conversations.delete(from);
+    this.conversations.delete(to);
+    this.saveOutbox(this.outbox.map((o) => (o.to === from ? { ...o, to } : o.from === from ? { ...o, from: to } : o)));
+    this.saveChanges(this.changes.map((c) => (c.to === from ? { ...c, to } : c)));
   }
 
   private file(peerId: string): string {

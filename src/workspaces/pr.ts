@@ -664,7 +664,7 @@ export interface MergeOptions {
 }
 
 /** Why GitHub said no to a merge. */
-export type MergeProblem = 'conflicts' | 'reviews' | 'checks' | 'blocked' | 'auto_off' | 'method' | 'draft' | 'closed' | 'permission' | 'other';
+export type MergeProblem = 'conflicts' | 'rebase' | 'reviews' | 'checks' | 'blocked' | 'auto_off' | 'method' | 'draft' | 'closed' | 'permission' | 'other';
 
 const METHOD_NAME: Record<MergeMethod, string> = { squash: 'Squash merging', merge: 'Merge commits', rebase: 'Rebase merging' };
 
@@ -677,6 +677,9 @@ export function explainMergeError(error: string, method: MergeMethod = 'squash')
   // --match-head-commit (BLG-840): the PR's head moved since Beluga looked, so GitHub merged nothing.
   if (/head branch was modified|head (commit|sha|ref).*(match|changed|modified)/i.test(text)) return say('other', 'The pull request changed on GitHub since Beluga looked (a new push), so nothing merged. Look at it again, then merge.');
   if (/conflict|cannot be cleanly created|mergeable state is dirty/i.test(text)) return say('conflicts', 'This branch conflicts with the base branch. Solve the conflict (or ask Claude to), push, then merge.');
+  // Rebase merging replays each commit on the base: a branch with merge commits in it (main merged in), or one whose
+  // commits clash one by one, can't be. Squash merging takes it as one commit, so it goes through.
+  if (/can(?:not|.?t) be rebased|not rebaseable|rebase (is )?not possible/i.test(text)) return say('rebase', 'GitHub can’t rebase this branch onto its base: it has merge commits in it, or a commit clashes along the way. Squash and merge takes it as one commit instead.');
   if (/auto.?merge.*(not allowed|disabled|not enabled|isn.t enabled)|enablePullRequestAutoMerge|auto merge is not allowed/i.test(text)) return say('auto_off', "Auto-merge is off for this repository. Turn on “Allow auto-merge” in its GitHub settings, or merge once the checks pass.");
   if (/draft/i.test(text)) return say('draft', 'This pull request is still a draft. Mark it ready for review on GitHub first.');
   if (/approv|review(s)? (is |are )?required|changes requested|review_required/i.test(text)) return say('reviews', 'GitHub needs an approving review before this can merge. Ask for one, or use “Merge When Checks Pass” to merge once it’s approved.');
@@ -836,6 +839,46 @@ export async function mergedPrAtHead(dir: string, sha: string, timeoutMs = 6_000
   if (!/^[0-9a-f]{40}([0-9a-f]{24})?$/.test(sha) || cnbRepoOf(dir) || azureRepoOf(dir) || !originRepo(dir) || !(await hasGh())) return false;
   const out = await runGh(['api', `repos/{owner}/{repo}/commits/${sha}/pulls`], dir, timeoutMs).catch(() => undefined);
   return out !== undefined && mergedPrHeadIs(out, sha);
+}
+
+/** How a merged pull request reached its base (BLG-1451): the method, and how many of its commits went. */
+export interface MergeHow {
+  readonly method: MergeMethod;
+  readonly commits: number;
+}
+
+/**
+ * How pull request `number` merged, from its commits' subjects (oldest first, as GitHub lists them:
+ * cut at 72 characters with "…") and its merge commit on the base. Two parents is a merge commit; a
+ * subject ending in GitHub's " (#number)" is a squash; the last commit's own subject is a rebase (GitHub
+ * writes each commit again, so the hashes change); anything else is a squash with its title edited.
+ */
+export function mergeHowOf(number: number, subjects: readonly string[], merge: { readonly parents: number; readonly subject: string }): MergeHow | undefined {
+  if (!subjects.length) return undefined;
+  const commits = subjects.length;
+  if (merge.parents > 1) return { method: 'merge', commits };
+  const subject = merge.subject.trim();
+  if (subject.endsWith(`(#${number})`)) return { method: 'squash', commits };
+  const last = subjects[commits - 1]!.trim();
+  const same = last.endsWith('…') ? subject.startsWith(last.slice(0, -1)) : subject === last;
+  return { method: same ? 'rebase' : 'squash', commits };
+}
+
+/** Ask GitHub how pull request `number` merged (BLG-1451): undefined when gh can't tell (no gh, not GitHub, an error). */
+export async function mergeHow(dir: string, number: number, timeoutMs = 15_000): Promise<MergeHow | undefined> {
+  if (cnbRepoOf(dir) || azureRepoOf(dir) || !originRepo(dir) || !(await hasGh())) return undefined;
+  try {
+    const pr = JSON.parse(await runGh(['pr', 'view', String(number), '--json', 'commits,mergeCommit'], dir, timeoutMs)) as { commits?: Array<{ messageHeadline?: unknown }>; mergeCommit?: { oid?: unknown } | null };
+    const oid = pr.mergeCommit?.oid;
+    if (typeof oid !== 'string' || !/^[0-9a-f]{7,64}$/i.test(oid)) return undefined;
+    const subjects = (pr.commits ?? []).map((c) => (typeof c.messageHeadline === 'string' ? c.messageHeadline : ''));
+    const out = await runGh(['api', `repos/{owner}/{repo}/commits/${oid}`, '--jq', '{parents: (.parents | length), subject: (.commit.message | split("\\n")[0])}'], dir, timeoutMs);
+    const merge = JSON.parse(out) as { parents?: unknown; subject?: unknown };
+    if (typeof merge.parents !== 'number' || typeof merge.subject !== 'string') return undefined;
+    return mergeHowOf(number, subjects, { parents: merge.parents, subject: merge.subject });
+  } catch {
+    return undefined;
+  }
 }
 
 /**

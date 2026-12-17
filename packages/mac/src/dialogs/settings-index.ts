@@ -1,6 +1,6 @@
 import type { IconName } from '../components/Icon.js';
 import { ASSISTANT_TITLE } from '../../../../src/shared/assistant.js';
-import { takeTurnsLabel, thisComputer, trayName, upFirst } from '../lib/os-words.js';
+import { takeTurnsLabel, thisComputer, trayName } from '../lib/os-words.js';
 import type { PaneInfo, SettingEntry, SettingsPane } from '../lib/settings-search.js';
 // Relative, not @beluga/ui: the root's tests and typecheck read this file too.
 import { HIDEABLE_BUTTONS } from '../../../../src/ui/settings-menus.js';
@@ -344,10 +344,10 @@ export const SETTINGS: readonly Entry[] = [
   group('computers', 'Copied from another computer', 'A copy of Beluga stays offline as you until you choose.', 'copy copied migration assistant time machine restore backup this mac is me offline'),
   group('computers', 'When you quit Beluga', 'Keep running for your other devices and your phone, or stop fully.', 'keep running quit close background login service launchd reachable stay up'),
   ...rows('computers', 'When you quit Beluga', [['Keep Running', 'On for a computer of yours; off stops Beluga fully when you quit.', 'quit background login service stop fully']]),
-  group('computers', 'You on the network', `${upFirst(thisComputer())}, or the computer that’s your Always On.`, 'always on identity network friends move stand in standing in mac mini server'),
   group('computers', 'Env files sent without asking', 'Projects whose .env files go to your computers.', 'env dotenv secrets ask again always'),
   ...rows('computers', 'Your settings', [['Your settings on every computer', 'They follow you by themselves; a conflict is said here.', 'sync settings conflicts same everywhere secrets keep in sync']]),
-  group('computers', 'Your computers', 'Add one over SSH or with a code; rename, icon, Update It, Forget.', 'add ssh link code fingerprint rename icon forget update health'),
+  group('computers', 'Your computers', 'Add one over SSH or with a code; rename, icon, Update It, Forget, Be Me While My Devices Sleep.', 'add ssh link code fingerprint rename icon forget update health always on you on the network stand in sleep server mac mini identity friends'),
+  ...rows('computers', 'Your computers', [['Keep the Same .env Files and Variables', 'Your Macs and PCs with the app keep .env files and your variables in step, with no ask.', 'env dotenv variables secrets sync same devices']]),
   group('phone', 'On the cable', 'A phone plugged into this computer.', 'usb cable adb plugged'),
   group('phone', 'Your phones', 'Paired phones, and Remove.', 'devices paired remove'),
   ...rows('phone', undefined, [

@@ -95,6 +95,13 @@ export const LinkMessage = z.discriminatedUnion('t', [
   z.object({ t: z.literal('fr_find'), rid: msgId, q: z.string().trim().min(2).max(40) }),
   z.object({ t: z.literal('fr_found'), rid: msgId, people: z.array(z.object({ peerId: PeerIdSchema, name: NameSchema })).max(8) }),
   z.object({ t: z.literal('fr_pass'), to: PeerIdSchema, link: z.string().regex(/^beluga:\/\/add#[\w-]{22}$/), exp: z.number().int().positive(), name: NameSchema }),
+  /**
+   * BLG-1477: this friend's identity moved to another (moves.ts, a notice signed by both keys), sent
+   * over a link made with the old key. `moved_ok`: the move was taken (the sender stops saying it).
+   * Older Macs ignore both, and keep the friend on the old id.
+   */
+  z.object({ t: z.literal('moved'), n: z.unknown() }),
+  z.object({ t: z.literal('moved_ok'), to: PeerIdSchema }),
 ]);
 export type LinkMessage = z.infer<typeof LinkMessage>;
 

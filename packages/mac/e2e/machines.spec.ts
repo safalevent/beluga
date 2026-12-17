@@ -40,6 +40,31 @@ test('Your Computers lists the demo’s Mac mini and build-box, with Run New Wor
 });
 
 /**
+ * Set Up from here (BLG-1408): the build-box has no gh, so its row has one Set Up instead of a
+ * command to copy. Each step shows as it goes, and gh's code shows here with its page to open.
+ */
+test('Set Up installs and signs a computer in from this Mac, each step shown', async ({ page }) => {
+  await page.goto('/');
+  await expect(page.getByRole('navigation', { name: 'Sidebar' })).toBeVisible();
+  await page.keyboard.press('Meta+,');
+  const pane = settings(page);
+  await pane.getByRole('button', { name: 'Your Computers', exact: true }).click();
+  const aws = pane.locator('[data-machine="de30a1c0ffee0002"]');
+  await expect(aws.getByTestId('setup-needed')).toHaveText('gh isn’t ready on build-box');
+  await expect(aws.getByText('gh auth login')).toHaveCount(0);
+  await aws.screenshot({ path: path.join(SHOTS, 'blg-1408-set-up-row.png') });
+  await aws.getByRole('button', { name: 'Set Up' }).click();
+
+  const steps = aws.getByRole('region', { name: 'Setting up build-box' });
+  await expect(steps.getByText('Install gh', { exact: true })).toBeVisible();
+  // gh's code and its page, to open on this Mac; the computer finishes by itself.
+  await expect(steps.getByRole('button', { name: /8FF6-8DD1/ })).toBeVisible({ timeout: 10_000 });
+  await expect(steps.getByRole('button', { name: 'Open GitHub' })).toBeVisible();
+  await aws.screenshot({ path: path.join(SHOTS, 'blg-1408-set-up-gh-code.png') });
+  await expect(steps).toHaveCount(0, { timeout: 20_000 });
+});
+
+/**
  * A computer's page (BLG-784): the build-box's webhook-retries opens from Your Computers and draws
  * with that computer's client (the demo daemon serves its demo computers' screens itself), tagged
  * with the computer. The same worktree on this Mac is another page: Back and Forward go between the
@@ -114,10 +139,21 @@ test('Runs on picks where new work goes, remembers it for the project, and label
   await openHome();
   await expect(page.getByRole('button', { name: 'Runs on build-box' })).toBeVisible();
 
-  // An existing chat on this Mac: nothing to say about where it runs; MCP is in the box, on its right beside the context.
+  // A started worktree (BLG-1413): Runs on is a picker; a pick waits for your next message and can be undone.
   if (!(await sidebar.getByRole('button', { name: 'add-auth', exact: true }).isVisible())) await sidebar.getByRole('button', { name: 'bob-api' }).first().click({ position: { x: 60, y: 10 } });
   await sidebar.getByRole('button', { name: 'add-auth', exact: true }).click();
-  await expect(page.getByLabel('Runs on This Mac')).toHaveCount(0);
+  const here = page.getByRole('button', { name: 'Runs on This Mac' });
+  await expect(here).toBeVisible();
+  await here.click();
+  const moveMenu = page.getByRole('menu', { name: 'Runs on' });
+  await expect(moveMenu.getByRole('menuitem', { name: /^This Mac: Where it runs now/ })).toBeVisible();
+  await moveMenu.getByRole('menuitem', { name: /^build-box/ }).click();
+  await expect(page.getByRole('button', { name: 'Runs on build-box' })).toBeVisible();
+  await expect(page.getByText('with your next message', { exact: true })).toBeVisible();
+  await expect(page.getByText(/Continues on/)).toHaveCount(0);
+  await page.screenshot({ path: path.join(SHOTS, 'blg-1413-runs-on-picked.png') });
+  await page.getByRole('button', { name: 'Stay on This Mac' }).click();
+  await expect(here).toBeVisible();
   const field = await page.locator('textarea:not(.xterm-helper-textarea)').boundingBox();
   const mcp = await page.getByRole('button', { name: /^MCP servers: / }).boundingBox();
   expect(mcp!.y).toBeGreaterThan(field!.y);
@@ -142,6 +178,8 @@ test('a computer’s worktree lists under its project, tagged, and search finds 
   await expect(remote.getByRole('img', { name: 'AWS' })).toBeVisible();
   // This Mac's own webhook-retries is still its own row.
   await expect(sidebar.getByRole('button', { name: 'webhook-retries', exact: true })).toBeVisible();
+  // It says what it waits on there, as a row of this Mac's does (BLG-1434).
+  await expect(remote).toHaveAttribute('data-signal-row', /^(needs|unread|working|idle)$/);
   await page.screenshot({ path: path.join(SHOTS, 'blg-785-sidebar.png') });
 
   await sidebar.getByRole('textbox', { name: 'Search chats and messages' }).fill('webhook');

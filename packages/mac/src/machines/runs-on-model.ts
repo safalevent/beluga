@@ -1,7 +1,7 @@
 // Relative, not @beluga: the root's tests and typecheck read this file too.
 import type { MachineView } from '../../../../src/machines/machines.js';
 import { placeNewWork } from '../../../../src/machines/placement.js';
-import { statusLine, whyNot } from '../../../../src/machines/words.js';
+import { OTHER_VERSION, statusLine, whyNot } from '../../../../src/machines/words.js';
 import type { NewPick } from '../../../../src/ui/submit.js';
 
 // The words themselves are the engine's (the phone's Runs on sheet says the same, BLG-810).
@@ -42,6 +42,30 @@ export function bestLine(machines: readonly MachineView[], hereName: string, run
  * there reaches it first, and says plainly if it still doesn't answer.
  */
 export const asleep = (m: Pick<MachineView, 'status'>): boolean => m.status !== 'online';
+
+/** A sleeping computer's line in a started worktree's Runs on (BLG-1431). */
+export const ASLEEP_LINE = 'Asleep · woken when you send';
+/** A sleeping computer in Move To ▸ (BLG-1447): picking it wakes it, then moves the work there. */
+export const ASLEEP_MOVE_LINE = 'Asleep · woken when you move it';
+
+/**
+ * Where a started worktree can switch to (BLG-1431): each of your computers but the one it's on.
+ * One that went offline is `asleep` (Send wakes it first, as new work does); one on another
+ * version is `held` with the version words, shown but not pickable. One not reached yet is tried as
+ * before, without waking.
+ */
+export interface SwitchPlace {
+  readonly machine: MachineView;
+  readonly asleep: boolean;
+  /** Why it can't be picked (none: it can). */
+  readonly held?: string;
+}
+
+export function switchPlaces(machines: readonly MachineView[], from?: string): SwitchPlace[] {
+  return machines
+    .filter((m) => m.id !== from)
+    .map((m) => (m.readOnly ? { machine: m, asleep: false, held: OTHER_VERSION } : { machine: m, asleep: m.status === 'offline' }));
+}
 
 /** The menu's rows: This Mac, each computer, Best Available. */
 export function runsOnRows(machines: readonly MachineView[], runtime: string, hereName: string, now = Date.now()): RunsOnRow[] {

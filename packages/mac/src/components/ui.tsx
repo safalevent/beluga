@@ -187,3 +187,6 @@ export function Working() {
     </span>
   );
 }
+
+/** A button that shows but is not available here (aria-disabled keeps its tooltip): greyed out. */
+export const greyed: string = s.greyed ?? "";

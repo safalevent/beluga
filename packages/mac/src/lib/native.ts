@@ -100,8 +100,8 @@ export function runMenuItem(id: string, client: SocketClient, ui: UiStore, actio
     case 'nav-forward':
       return void navForward();
     case 'sidebar-search':
-      // A hidden sidebar comes back first: the field is there a moment later.
-      setPrefs({ sidebar: true });
+      // A hidden sidebar comes back first, in Chats (the field is Chats'): the field is there a moment later.
+      setPrefs({ sidebar: true, sidebarMode: 'chats' });
       return void setTimeout(() => document.dispatchEvent(new CustomEvent(FOCUS_SIDEBAR_SEARCH)), 40);
     case 'toggle-dock':
       // ⌘J: the terminal, where you keep it (the drawer under the chat or the right panel).
@@ -242,9 +242,37 @@ const invokeTray = (cmd: string, args: Record<string, unknown>): void => {
   void import('@tauri-apps/api/core').then(({ invoke }) => invoke(cmd, args)).catch(() => undefined);
 };
 
-/** Windows: the menu bar's menus, opened at a place in the window (layout/AppMenu.tsx). */
-export function popupAppMenu(x: number, y: number): void {
-  invokeTray('popup_app_menu', { x, y });
+/**
+ * Windows: the menu bar's menus, opened at a place in the window (layout/AppMenu.tsx). False when
+ * they didn't open (the reason is logged, here and in Beluga's log), so the page opens its own.
+ */
+export async function popupAppMenu(x: number, y: number): Promise<boolean> {
+  try {
+    const { invoke } = await import('@tauri-apps/api/core');
+    await invoke('popup_app_menu', { x, y });
+    return true;
+  } catch (e) {
+    console.error('[beluga] the app menu did not open:', e);
+    return false;
+  }
+}
+
+/** What a window button does (src-tauri window_ctl.rs). */
+export type WindowAction = 'minimize' | 'toggle-maximize' | 'close' | 'is-maximized';
+
+/**
+ * Windows: the window's own buttons (layout/WindowControls.tsx), through the app's own command, not
+ * Tauri's window API, which a capability's scope can stop (BLG-1410). Whether it's maximized after;
+ * undefined when it failed, and why is logged (here, and by the app in Beluga's log).
+ */
+export async function windowControl(action: WindowAction): Promise<boolean | undefined> {
+  try {
+    const { invoke } = await import('@tauri-apps/api/core');
+    return await invoke<boolean>('window_control', { action });
+  } catch (e) {
+    console.error(`[beluga] window ${action} failed:`, e);
+    return undefined;
+  }
 }
 
 /** Spout once in the real menu bar now (Settings' "Try It"). */

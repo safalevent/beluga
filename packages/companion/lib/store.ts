@@ -4,6 +4,7 @@ import { kv } from './kv';
 import { BareTransport } from './link/bare';
 import { ComputerLinks, type ComputerLinkState, type KeptComputers } from './link/computers';
 import { ComputerWork, type ComputerView } from './link/computer-work';
+import type { ComputerHome } from './link/homes';
 import { type HiddenNeeds, type ShownNeed, isNeedHidden, needAt, needRoute, placeNeeds } from './link/needs';
 import { type Call, calls } from './link/calls';
 import { DemoTransport } from './link/demo/transport';
@@ -36,7 +37,7 @@ export interface LinkState {
   /** idle: not paired; dialing; open; asleep: tried, the Mac doesn't answer; closed: in the background. */
   readonly phase: 'idle' | LinkPhase | 'asleep';
   readonly detail?: string;
-  readonly mac?: { name: string; version: string };
+  readonly mac?: { name: string; version: string; kind?: string };
   readonly me?: { name: string; peerId: string };
   /** The two sides can't talk: whose update would fix it. */
   readonly outdated?: 'mac' | 'app';
@@ -89,6 +90,8 @@ export interface Toast {
   readonly text: string;
   readonly tone?: 'ok' | 'warn' | 'error' | 'info';
   readonly topic?: Topic;
+  /** One button on the toast (Undo): it runs and the toast goes. */
+  readonly action?: { readonly label: string; readonly run: () => void };
 }
 
 type Pending = { resolve: (v: unknown) => void; reject: (e: Error) => void };
@@ -232,7 +235,10 @@ class Store {
       name: (id) => this.computerLinks?.get(id)?.computer.name,
       emit: (key) => {
         this.emit(key);
-        if (key.endsWith('|home')) this.emit('computer-needs');
+        if (key.endsWith('|home')) {
+          this.emit('computer-needs');
+          this.emit('computer-homes');
+        }
         // Your Always On's friends views stand in for the Mac's while it's away (BLG-850): their screens re-read.
         const topic = key.slice(key.indexOf('|') + 1) as Topic;
         if (isFriendsTopic(topic)) this.emit(`view:${topic}`);
@@ -256,6 +262,7 @@ class Store {
       onChange: () => {
         this.emit('computers');
         this.emit('computer-needs');
+        this.emit('computer-homes');
         this.friendsMoved();
       },
       onOpen: (id) => work.opened(id),
@@ -313,6 +320,15 @@ class Store {
     });
   }
 
+  /** Each computer's home view the phone has (live or kept), with its name: Home's Running and Waiting to send (BLG-1432). */
+  computerHomes(): readonly ComputerHome[] {
+    return this.snapshot('computer-homes', () => {
+      const work = this.computerWork;
+      if (!work) return [];
+      return this.computers().map((c) => ({ id: c.computer.id, name: c.computer.name, home: work.view<HomeView>(c.computer.id, 'home')?.data }));
+    });
+  }
+
   /** A computer's needs-you items, under ids of their own and saying which computer: answering one goes back there. */
   placeNeeds(on: string, items: readonly NeedsYou[] | undefined): NeedsYou[] {
     return placeNeeds(on, this.computerName(on), items);
@@ -320,9 +336,16 @@ class Store {
 
   // ---- friends with your Mac closed (BLG-850): your Always On has them
 
-  /** Your Always On, when it's one of your computers. */
+  /**
+   * The computer that is you on the network, when it's one of your computers: the one your Mac
+   * named, else, with your Mac away, a computer allowed to be you while your Macs sleep whose link
+   * is open (BLG-1440: it took over after your Mac last said).
+   */
   private alwaysOnId(): string | undefined {
-    return this.computerLinks?.states().find((s) => s.computer.alwaysOn)?.computer.id;
+    const states = this.computerLinks?.states() ?? [];
+    const named = states.find((s) => s.computer.alwaysOn)?.computer.id;
+    if (named || this.state.phase === 'open') return named;
+    return states.find((s) => s.computer.standsIn && this.linkedTo(s.computer.id))?.computer.id;
   }
 
   /**
@@ -1257,7 +1280,8 @@ class Store {
     const toast = { ...t, id: this.seq++ };
     this.toasts = [...this.toasts.slice(-2), toast];
     this.emit('toasts');
-    setTimeout(() => this.dismissToast(toast.id), 3600);
+    // One with a button (Undo) stays longer, to be reached.
+    setTimeout(() => this.dismissToast(toast.id), t.action ? 5500 : 3600);
   }
   dismissToast(id: number): void {
     this.toasts = this.toasts.filter((t) => t.id !== id);

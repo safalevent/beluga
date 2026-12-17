@@ -651,6 +651,15 @@ export class DemoTransport implements Transport {
         }
         return ok();
       }
+      // BLG-1422: a task-run notice's row leaves the chat; nothing else changes.
+      case 'session.dismissTaskRun': {
+        const c = w.convs.get(`conv:${str(0)}` as Topic);
+        if (c) {
+          c.turns = c.turns.filter((t) => !(t.id === str(1) && t.taskRun));
+          this.touch(`conv:${str(0)}` as Topic);
+        }
+        return ok();
+      }
       // 1.41 (BLG-702): a reaction on a person's turn in a worktree's or the room's chat.
       case 'session.react': {
         const c = w.convs.get(`conv:${str(0)}` as Topic);

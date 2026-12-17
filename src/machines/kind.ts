@@ -248,3 +248,18 @@ export const realKindReaders: KindReaders = {
     }),
   fetch: (url, init) => fetch(url, init),
 };
+
+let foundHere: Promise<KindFound> | undefined;
+let foundHereNow: KindFound | undefined;
+
+/** This computer's kind, worked out once per daemon and shared (its info, Runs on's mark here, the phone's welcome). */
+export function kindHere(): Promise<KindFound> {
+  foundHere ??= detectKind(realKindReaders).then((k) => (foundHereNow = k));
+  return foundHere;
+}
+
+/** This computer's kind if it's known yet (asking starts the lookup). */
+export function kindHereNow(): KindFound | undefined {
+  void kindHere().catch(() => undefined);
+  return foundHereNow;
+}

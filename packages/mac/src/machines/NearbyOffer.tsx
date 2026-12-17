@@ -23,6 +23,8 @@ const QUIET_MS = 60_000;
 type Stage = { readonly at: 'ask' } | { readonly at: 'pick'; readonly offer: ComputerOffer } | { readonly at: 'adding'; readonly offer: ComputerOffer };
 
 const words = (err: unknown): string => (err instanceof Error ? err.message : String(err)).replace(/^Error:\s*/, '');
+/** Who it is, kept across its pairings: each new one (every 10 minutes) gets a new id, so Not Now goes by this. */
+const deviceKey = (n: NearbyView): string => `${n.platform}:${n.name}`;
 const kindWord = (p: NearbyView['platform']): string => (p === 'macos' ? 'Mac' : p === 'windows' ? 'PC' : 'Linux computer');
 
 export function NearbyOffer() {
@@ -42,7 +44,7 @@ export function NearbyOffer() {
         void client.call('machines.nearby.list').then((list) => {
           if (busy.current || addingHere.active()) return;
           const now = Date.now();
-          const next = now < quietUntil.current ? undefined : (list as NearbyView[]).find((n) => (snoozed.current.get(n.id) ?? 0) < now);
+          const next = now < quietUntil.current ? undefined : (list as NearbyView[]).find((n) => (snoozed.current.get(deviceKey(n)) ?? 0) < now);
           setFound((was) => (was?.id === next?.id ? was : next));
         }, () => undefined);
       }, POLL_MS),
@@ -52,7 +54,7 @@ export function NearbyOffer() {
   if (!found) return null;
   const close = (snooze: boolean): void => {
     if (snooze) {
-      snoozed.current.set(found.id, Date.now() + SNOOZE_MS);
+      snoozed.current.set(deviceKey(found), Date.now() + SNOOZE_MS);
       quietUntil.current = Date.now() + QUIET_MS;
     }
     if (stage.at !== 'ask') void client.call('machines.join.cancel').catch(() => undefined);

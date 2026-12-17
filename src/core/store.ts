@@ -1,20 +1,23 @@
 import { shortBranch } from '../shared/branch-label.js';
 import type { AgentEventKind, AgentRef, ChatOrigin, FsEntry, MessageVia, PeerInfo } from '../protocol.js';
 import { agentName } from '../shared/agent-label.js';
-import { type TaskRunMark, cleanTaskRunMark } from '../shared/task-run-notice.js';
+import { TASK_RUN_ID, type TaskRunMark, cleanTaskRunMark } from '../shared/task-run-notice.js';
 import { isExternalRequester } from './trust.js';
 import { type AssistantChats, NO_ASSISTANT_CHATS, activeAssistantChannel, assistantChannel } from '../shared/assistant.js';
+import { STEERED_IN } from '../shared/claude-notices.js';
 import type { ConnectionStatus } from '../net/peer-client.js';
 import type { Effort, NotifySettings, Settings, ThemeName, TrustLevel } from './settings.js';
 import type { BranchPins } from './branch-state.js';
 import { ARCHIVE_SETTLED_DAYS_DEFAULT, BRANCH_PREFIX_DEFAULT, NotifySettings as NotifySchema, SETTLE_IDLE_DAYS_DEFAULT } from '../shared/settings-schema.js';
 import { FETCH_EVERY_DEFAULT } from '../shared/background-fetch.js';
+import { type MergeHowMethod, mergedHowText } from '../shared/merge-how.js';
 import type { NamingRules } from '../shared/naming.js';
 import { AUTOPILOT_WAIT_DEFAULT } from '../shared/autopilot-wait.js';
 import type { Review } from '../workspaces/git.js';
 import type { Project, ProjectGroup } from '../workspaces/types.js';
 import type { EnvChange } from '../workspaces/env.js';
 import type { EnvSendAsk } from '../shared/env-send.js';
+import type { AppUpdateAsk } from '../machines/app-update.js';
 import type { PortForward, PortShare } from '../shared/forwards.js';
 import type { Bitmap } from '../image/bitmap.js';
 import { type CollabAction, type CollabState, initialCollab, reduceCollab } from './collab-store.js';
@@ -73,6 +76,16 @@ export type AgentItemStatus = AgentEventKind | 'interrupted';
 export const isRunning = (status: AgentItemStatus): boolean =>
   status === 'started' || status === 'text' || status === 'tool' || status === 'sub' || status === 'awaiting_approval' || status === 'queued';
 
+/**
+ * Whether a card's end (done or error, already in `log`) means the agent in `channel` stopped work.
+ * Not when a message steered in was only read by the turn that runs (STEERED_IN), nor while another
+ * card there still runs: that run's own end says it then. Reports of "finished" wait for this.
+ */
+export function workEnded(log: readonly LogItem[], channel: string, requestId: string, text: string): boolean {
+  if (text === STEERED_IN) return false;
+  return !log.some((l) => l.type === 'agent' && l.channel === channel && l.requestId !== requestId && isRunning(l.status));
+}
+
 /** A card that says it's running but has no live run behind it any more: interrupted, its sub-agents done. */
 export function settleRun(item: LogItem): LogItem {
   if (item.type !== 'agent' || !isRunning(item.status)) return item;
@@ -126,6 +139,8 @@ export type LogItem =
       readonly origin?: ChatOrigin;
       /** Queued only because your Claude works in as many other conversations as it may at once. */
       readonly slotWait?: SlotWait;
+      /** BLG-1422: Beluga asked (a task-run notice, drawn as its own row): never in your queue, never your message. */
+      readonly fromBeluga?: true;
       /** When it left the queue (it waited its turn): where the chat draws it and the message it answers (see shared/claude-notices.ts asSent). */
       readonly queuedUntil?: number;
       readonly status: AgentItemStatus;
@@ -186,10 +201,17 @@ export interface MergedMark {
   readonly into: string;
   readonly number?: number;
   readonly url?: string;
+  /** How the PR merged, when GitHub said (BLG-1451): a rebase or squash writes new commits, so the hashes on `into` differ. */
+  readonly method?: MergeHowMethod;
+  /** How many of the PR's commits went in. */
+  readonly commits?: number;
 }
 
 /** A merged divider's words, where it's drawn as plain text (the phone, a log). */
-export const mergedText = (m: MergedMark): string => `Above this line was merged into ${shortBranch(m.into)}${m.number !== undefined ? ` in PR #${m.number}` : ''}.`;
+export const mergedText = (m: MergedMark): string => {
+  const how = mergedHowText(m);
+  return `Above this line was merged into ${shortBranch(m.into)}${m.number !== undefined ? ` in PR #${m.number}` : ''}${how ? ` (${how})` : ''}.`;
+};
 
 /**
  * How the deploy after a worktree's merge ended, said in its chat (core/ci/after-deploy.ts): drawn as
@@ -389,6 +411,8 @@ export interface Prefs {
   readonly awakeWhileWorking: boolean;
   /** Let My Other Devices Run Work Here (BLG-1338): this device's own say, never synced. */
   readonly othersRunHere: boolean;
+  /** Your Devices Keep the Same .env Files and Variables (BLG-1418): synced, on by default. */
+  readonly sameEnvOnDevices: boolean;
   /** Run New Work On (BLG-780): `here`, `best`, or one of your computers by id (src/machines/placement.ts). */
   readonly runOn: Settings['runOn'];
   /** Low Power mode: when Beluga saves power (core/power-saver.ts). */
@@ -742,6 +766,8 @@ export interface DomainState extends CollabState, WorkState, NetworkSlice, Earni
   readonly envAsks: Readonly<Record<string, readonly EnvChange[]>>;
   /** Worktrees made on your computers whose project lacks .env files this Mac has: send them? Names only, never on the phone (BLG-800). */
   readonly envSends: readonly EnvSendAsk[];
+  /** Your other device asked this one's app to update (BLG-1433, machines/app-update.ts): the window runs its updater. */
+  readonly appUpdateAsk?: AppUpdateAsk;
   /** Your computers' dev servers open on this Mac at localhost (BLG-802). */
   readonly forwards: readonly PortForward[];
   /** Ports of this Mac shared with worktrees on your computers, and which worktrees are on which computer (BLG-804). */
@@ -859,6 +885,7 @@ export type Action =
   | { type: 'env_changes'; id: string; changes: readonly EnvChange[] }
   | { type: 'env_asks'; asks: Readonly<Record<string, readonly EnvChange[]>> }
   | { type: 'env_sends'; asks: readonly EnvSendAsk[] }
+  | { type: 'app_update_ask'; ask: AppUpdateAsk | undefined }
   | { type: 'forwards'; forwards: readonly PortForward[] }
   | { type: 'port_shares'; shares: readonly PortShare[]; onComputers: Readonly<Record<string, string>> }
   | { type: 'approval_add'; approval: Approval }
@@ -900,6 +927,7 @@ export type Action =
   | { type: 'assistant_chats'; assistant: AssistantChats }
   /** The needs-you items you dismissed (all of them: on start, and after a Dismiss). */
   | { type: 'needs_dismissed'; ids: readonly string[] }
+  | { type: 'task_run_dismiss'; channel: string; id: string }
   | { type: 'main_stuck'; projectId: string; stuck?: MainStuck }
   /** One chat's category record changed (none: removed). `read`: the conversations whose unread count clears too (you settled it). */
   | { type: 'triage_set'; channel: string; record?: ChatTriage; read?: readonly string[] }
@@ -943,6 +971,7 @@ export const DEFAULT_PREFS: Prefs = {
   keepAwake: 'off',
   awakeWhileWorking: true,
   othersRunHere: true,
+  sameEnvOnDevices: true,
   runOn: 'here',
   lowPower: 'off',
   selfApproval: 'never',
@@ -1187,6 +1216,8 @@ function reduceAgent(state: DomainState, raw: Extract<Action, { type: 'agent_eve
     subagents: [],
     channel: a.channel ?? 'room',
     ts: a.ts,
+    // A task-run notice's turn (Session.noticeToOwnClaude posts its row first, under the request's id).
+    ...(state.log.some((l) => l.type === 'system' && l.id === `${TASK_RUN_ID}${a.requestId}`) ? { fromBeluga: true as const } : {}),
   };
   // A new step starts with no count; a count says how far the step it's on has got.
   // Waiting for a free Claude lasts until anything else is said about it (it starts, goes back in line, is dropped).
@@ -1389,6 +1420,10 @@ export function reduceDomain(state: DomainState, action: Action): DomainState {
       return { ...state, envAsks: action.asks };
     case 'env_sends':
       return { ...state, envSends: action.asks };
+    case 'app_update_ask': {
+      const { appUpdateAsk: _gone, ...rest } = state;
+      return action.ask ? { ...rest, appUpdateAsk: action.ask } : rest;
+    }
     case 'forwards':
       return { ...state, forwards: action.forwards };
     case 'port_shares':
@@ -1582,6 +1617,11 @@ export function reduceDomain(state: DomainState, action: Action): DomainState {
       return { ...state, assistant: action.assistant };
     case 'needs_dismissed':
       return { ...state, dismissedNeeds: action.ids };
+    case 'task_run_dismiss': {
+      // BLG-1422: only a task-run notice's row goes; its turn and the task stay as they are.
+      const log = state.log.filter((l) => !(l.id === action.id && l.channel === action.channel && l.type === 'system' && l.taskRun));
+      return log.length === state.log.length ? state : { ...state, log };
+    }
     case 'main_stuck': {
       if (!action.stuck && !state.mainStuck[action.projectId]) return state;
       const { [action.projectId]: _gone, ...rest } = state.mainStuck;

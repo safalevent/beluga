@@ -185,6 +185,8 @@ export interface EnvSendDeps {
   /** Names and counts only: a value never reaches it. */
   readonly log?: (line: string) => void;
   readonly now?: () => number;
+  /** A device of yours with the app that keeps the same .env files (BLG-1418): sent with no ask. */
+  readonly auto?: (machineId: string) => boolean;
 }
 
 export class EnvSend {
@@ -201,7 +203,7 @@ export class EnvSend {
     const theirs = new Set(here.files);
     const files = (await sendableEnvFiles(local.root)).filter((f) => !theirs.has(f));
     if (!files.length) return 'none';
-    if (this.always().some((a) => a.root === local.root)) {
+    if (this.deps.auto?.(machineId) || this.always().some((a) => a.root === local.root)) {
       await this.send(machineId, [workspaceId], local.root, files);
       return 'sent';
     }

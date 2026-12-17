@@ -16,7 +16,9 @@ import { steeredMessages } from '@beluga/shared/claude-notices.js';
 import { fallbackFor, runtimeHas, runtimeHere } from '@beluga/shared/runtime-fallbacks.js';
 import { defaultAgentOf } from '@beluga/protocol.js';
 import { Icon } from '../components/Icon.js';
+import { HereMark } from '../machines/HereMark.js';
 import { AskedStrip, useAskedPage } from '../machines/AskedBy.js';
+import { RunsThereStrip } from '../machines/RunsThere.js';
 import { Kbd, Tip, cx } from '../components/ui.js';
 import { useActions } from '../lib/actions.js';
 import { recipientLabel, recipientPrefix, toast, useApi, useApp, useBeluga, useUi, useMachine, useScopedKey } from '../lib/beluga.js';
@@ -81,6 +83,8 @@ import { answerSend, answeringIn, sendAction, sendsUrgent, steerBlockNote } from
 import { useSteerBlock } from './use-steer.js';
 
 import { scopedKey } from '../machines/pane-model.js';
+import { useWorktreeSwitch } from '../machines/switch-on-send.js';
+import { RunsOnSwitch } from './RunsOnSwitch.js';
 
 const errorText = (err: unknown): string => (err instanceof Error ? err.message : String(err));
 
@@ -170,11 +174,11 @@ function RunOnChip({ wsId, ownerName, value, onChange }: { wsId: string; ownerNa
       align="start"
       items={[
         { label: `${ownerName}’s computer`, hint: 'Their agent, in their worktree', icon: 'people', checked: value === 'owner', onSelect: () => pick('owner') },
-        { label: upFirst(thisComputer()), hint: 'Your agent, in your copy, on the same branch', icon: 'laptop', checked: value === 'here', onSelect: () => pick('here') },
+        { label: upFirst(thisComputer()), hint: 'Your agent, in your copy, on the same branch', mark: <HereMark size={13} />, checked: value === 'here', onSelect: () => pick('here') },
       ]}
     >
       <button type="button" className={cx(s.chip, value === 'here' && s.chipOn)} aria-label={`Runs on ${value === 'here' ? thisComputer() : `${ownerName}’s computer`}`}>
-        <Icon name={value === 'here' ? 'laptop' : 'people'} size={12} />
+        {value === 'here' ? <HereMark size={12} /> : <Icon name="people" size={12} />}
         {value === 'here' ? upFirst(thisComputer()) : `${ownerName}’s computer`}
         <Icon name="chevronDown" size={9} />
       </button>
@@ -283,6 +287,8 @@ function ComposerBox({ autoFocus = true }: { autoFocus?: boolean }) {
   const buildWith = useBuildWith(channel);
   // Plan with Tasks: this conversation is a plan's home (milestones and tasks, approved onto the board).
   const homePlan = planForHome(state.plans, channel);
+  // A finished plan doesn't hold the conversation: Advanced Planning there makes a new plan (as the daemon does).
+  const livePlan = homePlan && homePlan.status !== 'done' ? homePlan : undefined;
   // Beside its Plan tab, the plan (and the way to its page) is already on screen.
   const planBeside = usePlanBeside();
   // Picked but nothing sent yet: only the box knows. The plan is made with the first message, so
@@ -295,12 +301,12 @@ function ComposerBox({ autoFocus = true }: { autoFocus?: boolean }) {
   // In a chat with no project, with Chat plans on (its plan's tasks say where they run).
   const canPlanTasks = state.plans.enabled && (newWorktree || (channel.startsWith('ws:') && state.projects.some((p) => (p.root || state.prefs.chatPlans) && p.workspaces.some((w) => `ws:${w.id}` === channel && (p.root || !w.thread)))));
   // A new worktree's page starts as Settings says; a pick there is for that worktree alone.
-  const armed = !homePlan && (tasksPicked.get(tasksKey) ?? (newWorktree && canPlanTasks && state.prefs.startMode === 'tasks'));
+  const armed = !livePlan && (tasksPicked.get(tasksKey) ?? (newWorktree && canPlanTasks && state.prefs.startMode === 'tasks'));
   // Sent in Advanced Planning, its plan not here yet: the box stays in Advanced Planning (never Act for a moment).
-  const planComing = !homePlan && plansComing.waiting(tasksKey);
+  const planComing = !livePlan && plansComing.waiting(tasksKey);
   useEffect(() => {
-    if (homePlan) plansComing.settle(tasksKey);
-  }, [homePlan, tasksKey]);
+    if (livePlan) plansComing.settle(tasksKey);
+  }, [livePlan, tasksKey]);
   const arm = (on: boolean): void => {
     plansComing.settle(tasksKey);
     if (on === armed) return redraw((n) => n + 1);
@@ -324,7 +330,7 @@ function ComposerBox({ autoFocus = true }: { autoFocus?: boolean }) {
     const leave = (): void => {
       if ((next === 'plan') !== plan) void api.session.setPlanMode(channel, next === 'plan');
     };
-    arm(next === 'tasks' && !homePlan);
+    arm(next === 'tasks' && !livePlan);
     // Leaving a draft plan: an empty one just goes; one with something in it is thrown away only if you say so.
     // (Plan mode waits for it to go: a plan's own conversation has none.)
     if (next !== 'tasks' && drafting && homePlan) {
@@ -355,6 +361,10 @@ function ComposerBox({ autoFocus = true }: { autoFocus?: boolean }) {
   // New work (a new chat or worktree): Runs on picks where it goes.
   const newWork = state.view.kind === 'draft_worktree' || state.view.kind === 'draft' ? { project: state.view.projectId === 'chats' ? undefined : state.view.projectId, folder: state.view.kind === 'draft' ? state.view.dir || undefined : undefined } : undefined;
   const startDeps = useStartDeps();
+  // A started worktree's Runs on (BLG-1413): a pick there moves it with your next message.
+  const viewWsId = state.view.kind === 'workspace' ? state.view.id : undefined;
+  const startedWs = useMemo(() => (viewWsId ? state.projects.flatMap((p) => p.workspaces).find((w) => w.id === viewWsId) : undefined), [state.projects, viewWsId]);
+  const switching = useWorktreeSwitch(shared ? undefined : startedWs);
   const choiceKey = draftProject ? scopedKey(machine, draftProject) : undefined;
   const [worktree, setWorktreeState] = useState<WorktreeChoice>(() => (choiceKey && worktreeChoices.get(choiceKey)) || { name: '' });
   useEffect(() => setWorktreeState((choiceKey && worktreeChoices.get(choiceKey)) || { name: '' }), [choiceKey]);
@@ -611,6 +621,8 @@ function ComposerBox({ autoFocus = true }: { autoFocus?: boolean }) {
     const scheduled = canScheduleHere ? scheduleCommand(text) : undefined;
     if (scheduled !== undefined) return scheduleWith(scheduled);
     if (draftProject && !text.startsWith('/')) return createWorktree(draftProject, text);
+    // Runs on picked another computer: it moves there first, and this message goes to its agent there.
+    if (switching && !text.startsWith('/') && switching.send(text, keepWords)) return;
     // A new chat (in a project, outside one, or in a folder), Runs on one of your computers (BLG-788,
     // BLG-841): started there; held, never here instead, when the computer named can't take it.
     const v = client.store.getState().view;
@@ -888,6 +900,7 @@ function ComposerBox({ autoFocus = true }: { autoFocus?: boolean }) {
     <div className={s.wrap}>
       {att.dropTarget}
       {sug.list}
+      <RunsThereStrip />
       {canBtw ? <BtwCard channel={channel} /> : null}
       <QueueTray queue={queue} selfName={state.self?.name ?? ''} onEdit={(prompt) => void editQueued(prompt)} />
       {keys.card}
@@ -935,8 +948,8 @@ function ComposerBox({ autoFocus = true }: { autoFocus?: boolean }) {
               {buildWith.builder ? `; then ${agentName(buildWith.builder)} builds it` : ''}
             </span>
             <span className={s.flex} />
-            {mode === 'tasks' && homePlan ? planBeside ? null : (
-              <button type="button" className={s.planLink} onClick={() => actions.run({ type: 'view', view: { kind: 'plan', id: homePlan.id } })}>
+            {mode === 'tasks' && livePlan ? planBeside ? null : (
+              <button type="button" className={s.planLink} onClick={() => actions.run({ type: 'view', view: { kind: 'plan', id: livePlan.id } })}>
                 Open Plan
               </button>
             ) : planHome ? null : (
@@ -980,7 +993,7 @@ function ComposerBox({ autoFocus = true }: { autoFocus?: boolean }) {
             rows={1}
             value={buffer}
             disabled={readOnly}
-            placeholder={sched.on ? 'What to send into this chat then…' : aside ? `Ask ${agentHere} something on the side…` : to ? `Message ${recipientLabel(to)}` : mode === 'tasks' && !homePlan?.body && !homePlan?.draft?.milestones.length ? `Describe what to build: ${agent} plans it into milestones and tasks` : state.placeholder}
+            placeholder={sched.on ? 'What to send into this chat then…' : aside ? `Ask ${agentHere} something on the side…` : to ? `Message ${recipientLabel(to)}` : mode === 'tasks' && !livePlan?.body && !livePlan?.draft?.milestones.length ? `Describe what to build: ${agent} plans it into milestones and tasks` : state.placeholder}
             onChange={(e) => {
               const before = buffer;
               set(e.target.value);
@@ -1044,7 +1057,7 @@ function ComposerBox({ autoFocus = true }: { autoFocus?: boolean }) {
           {canRunHere && sharedWs ? <RunOnChip wsId={sharedWs.id} ownerName={state.sharedProjects.find((p) => p.owner === sharedWs.owner)?.ownerName ?? 'Their'} value={runOn} onChange={setRunOn} /> : null}
           {!shared ? <ModelPicker channel={channel} {...draftPicker} {...(newWork?.project ? { project: newWork.project } : {})} /> : null}
           {/* Where new work runs (BLG-786); a chat that runs somewhere already says where. Only with a computer paired. */}
-          {shared ? null : newWork ? <RunsOnPicker {...(newWork.project ? { project: newWork.project } : {})} {...(worktree.agent?.runtime && draftProject ? { runtime: worktree.agent.runtime } : {})} {...(newWork.folder ? { folder: newWork.folder } : {})} /> : <RunsOnLabel inBox />}
+          {shared ? null : newWork ? <RunsOnPicker {...(newWork.project ? { project: newWork.project } : {})} {...(worktree.agent?.runtime && draftProject ? { runtime: worktree.agent.runtime } : {})} {...(newWork.folder ? { folder: newWork.folder } : {})} /> : switching ? <RunsOnSwitch control={switching} busy={compose.busy} /> : <RunsOnLabel inBox />}
           {burning && effortHere === 'max' ? (
             <Tip label={`Max effort: ${agentHere} thinks as hard as it can`}>
               <span className={m.tag}>

@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -9,9 +9,10 @@ import { worktreeMover } from '../src/core/worktree-move.js';
 import { API } from '../src/ipc/api.js';
 import { MoveAsk, type MoveCaller } from '../src/machines/move-plan.js';
 import { continueOn } from '../src/machines/move.js';
+import { commitAll } from '../src/workspaces/git.js';
 import type { Workspace, WorkspaceRecord } from '../src/workspaces/types.js';
 
-/** BLG-808: Continue On moves a worktree with its branch and its conversation, asking about uncommitted changes. */
+/** BLG-808, BLG-1413: Continue On moves a worktree with its branch, its conversation, its changes not committed and its scratch folder. */
 
 const dirs: string[] = [];
 afterEach(() => dirs.splice(0).forEach((d) => rmSync(d, { recursive: true, force: true })));
@@ -52,8 +53,19 @@ function computer(name: string) {
         return add({ name: wsName, branch, path: dir, ...extra });
       },
       markContinuedOn: (id: string, to: string) => patch(id, { continuedOn: to }),
+      // As the real one: what came along stays out of the commit.
+      commitAll: async (id: string, message: string, opts: { orAsBeluga?: boolean }) => {
+        const w = workspaces.find((x) => x.id === id)!;
+        return commitAll(w.path, message, { ...opts, leave: w.carried?.files.map((f) => f.path) ?? [] });
+      },
     },
-    archive: async (id: string) => (patch(id, { archived: true }), true),
+    // Archiving takes its folder away (its branch stays), as the real one does.
+    archive: async (id: string) => {
+      const w = workspaces.find((x) => x.id === id)!;
+      git(root, 'worktree', 'remove', '--force', w.path);
+      patch(id, { archived: true });
+      return true;
+    },
     refresh: async () => undefined,
   } as unknown as WorkspaceController;
   /** A worktree here on beluga/<wsName> with one commit, and what was said in it. */
@@ -103,23 +115,68 @@ describe('Continue On another computer (BLG-808)', () => {
     expect(a.workspaces.find((w) => w.id === ws.id)).toMatchObject({ archived: true, continuedOn: 'build-box' });
   });
 
-  it('asks about changes not committed, and commits them only when you say so', async () => {
+  it('carries changes not committed and its scratch folder there, without committing them, and back again (BLG-1413)', async () => {
+    const a = computer('mac');
+    const b = computer('box');
+    const ws = a.worktree('parser');
+    const head = git(ws.path, 'rev-parse', 'HEAD');
+    writeFileSync(path.join(ws.path, 'lexer.ts'), 'export const lex = 2;\n');
+    writeFileSync(path.join(ws.path, 'parser.ts'), 'export const parse = 2;\n');
+    writeFileSync(path.join(ws.path, 'logo.bin'), Buffer.from([0, 255, 1, 254, 0, 10]));
+    git(ws.path, 'add', 'logo.bin');
+    mkdirSync(path.join(ws.path, '.beluga/scratch/shots'), { recursive: true });
+    writeFileSync(path.join(ws.path, '.beluga/scratch/shots/01-home.png'), Buffer.from([137, 80, 78, 71]));
+    writeFileSync(path.join(ws.path, '.beluga/scratch/notes.md'), '# notes\n');
+
+    const made = await go(a, b, ws.id);
+    const there = b.workspaces.find((w) => w.id === made)!;
+    // Nothing was committed: the same commit there, the changes waiting as they were.
+    expect(git(there.path, 'rev-parse', 'HEAD')).toBe(head);
+    expect(git(a.root, 'rev-parse', 'beluga/parser')).toBe(head);
+    expect(readFileSync(path.join(there.path, 'lexer.ts'), 'utf8')).toBe('export const lex = 2;\n');
+    expect(readFileSync(path.join(there.path, 'parser.ts'), 'utf8')).toBe('export const parse = 2;\n');
+    expect([...readFileSync(path.join(there.path, 'logo.bin'))]).toEqual([0, 255, 1, 254, 0, 10]);
+    expect(git(there.path, 'status', '--porcelain', '--', 'lexer.ts', 'parser.ts', 'logo.bin').split('\n').map((l) => l.trim()).sort()).toEqual(['?? logo.bin', '?? parser.ts', 'M lexer.ts']);
+    expect([...readFileSync(path.join(there.path, '.beluga/scratch/shots/01-home.png'))]).toEqual([137, 80, 78, 71]);
+    expect(readFileSync(path.join(there.path, '.beluga/scratch/notes.md'), 'utf8')).toBe('# notes\n');
+    const said = b.histories.get(made) as { text?: string }[];
+    expect(said.at(-1)?.text).toMatch(/with its changes not committed and its scratch folder/);
+
+    // And back to the first computer the same way, with what changed there.
+    writeFileSync(path.join(there.path, 'parser.ts'), 'export const parse = 3;\n');
+    const back = await continueOn({ from: b.caller, to: a.caller, workspaceId: made, fromPlace: { id: '0123456789abcdef', name: 'build-box' }, toPlace: { name: 'This Mac' }, projectThere: async () => 'p', sleep: async () => undefined });
+    const home = a.workspaces.find((w) => w.id === back)!;
+    expect(home).toMatchObject({ branch: 'beluga/parser', continuedFrom: 'build-box' });
+    expect(git(home.path, 'rev-parse', 'HEAD')).toBe(head);
+    expect(readFileSync(path.join(home.path, 'parser.ts'), 'utf8')).toBe('export const parse = 3;\n');
+    expect(readFileSync(path.join(home.path, 'lexer.ts'), 'utf8')).toBe('export const lex = 2;\n');
+    expect(readFileSync(path.join(home.path, '.beluga/scratch/notes.md'), 'utf8')).toBe('# notes\n');
+    expect(b.workspaces.find((w) => w.id === made)).toMatchObject({ archived: true, continuedOn: 'This Mac' });
+  });
+
+  it('still commits them first when you ask', async () => {
     const a = computer('mac');
     const b = computer('box');
     const ws = a.worktree('parser');
     writeFileSync(path.join(ws.path, 'parser.ts'), 'export const parse = 2;\n');
-    const asked = await go(a, b, ws.id).catch((e: unknown) => e);
-    expect(asked).toBeInstanceOf(MoveAsk);
-    expect((asked as MoveAsk).items).toEqual(['parser.ts']);
-    // Nothing happened: not committed, not archived, nothing there.
-    expect(git(ws.path, 'status', '--porcelain')).toBe('?? parser.ts');
-    expect(a.workspaces.find((w) => w.id === ws.id)?.archived).toBeUndefined();
-    expect(b.workspaces).toEqual([]);
-
     const made = await go(a, b, ws.id, { commit: true });
     const there = b.workspaces.find((w) => w.id === made)!;
     expect(git(there.path, 'show', 'HEAD:parser.ts')).toBe('export const parse = 2;');
     expect(git(there.path, 'log', '-1', '--format=%s')).toMatch(/before continuing on build-box/);
+  });
+
+  it('with commit, files that came along as the task started still go along, not committed (B2-57)', async () => {
+    const a = computer('mac');
+    const b = computer('box');
+    const ws = a.worktree('parser');
+    writeFileSync(path.join(ws.path, 'parser.ts'), 'export const parse = 2;\n');
+    writeFileSync(path.join(ws.path, 'came.ts'), 'export const came = 1;\n');
+    Object.assign(ws, { carried: { from: 'the main folder', files: [{ path: 'came.ts', hash: '' }] } });
+    const made = await go(a, b, ws.id, { commit: true });
+    const there = b.workspaces.find((w) => w.id === made)!;
+    expect(git(there.path, 'show', 'HEAD:parser.ts')).toBe('export const parse = 2;');
+    expect(git(there.path, 'ls-files', 'came.ts')).toBe('');
+    expect(readFileSync(path.join(there.path, 'came.ts'), 'utf8')).toBe('export const came = 1;\n');
   });
 
   it('waits for its agent’s turn when you say so (asked first)', async () => {

@@ -314,7 +314,7 @@ export class DaemonServer {
         case 'hello':
           return;
         case 'ping':
-          return send({ t: 'pong' });
+          return send(frame.id ? { t: 'pong', id: frame.id } : { t: 'pong' });
         case 'resync':
           return send({ t: 'snapshot', snapshot: this.stateFor(me), seq: this.seq });
         case 'attention':

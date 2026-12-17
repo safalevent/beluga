@@ -110,7 +110,7 @@ interface Waiting {
 }
 
 /** Your identity as sent with a peer's certificate, if it is the one that signed it. */
-function standbyOf(pem: string | undefined, owner: string): Identity | undefined {
+export function standbyOf(pem: string | undefined, owner: string): Identity | undefined {
   if (!pem) return undefined;
   try {
     const identity = identityFromPem(pem);

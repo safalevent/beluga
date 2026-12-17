@@ -69,6 +69,7 @@ export const WORK_ROWS: readonly MethodRow[] = [
   { name: 'worktree_run', method: 'workbench.run', params: ['chat'], scope: chat, writes: true, description: 'Start a worktree\'s run script.' },
   { name: 'worktree_stop_run', method: 'workbench.stopRun', params: ['chat'], scope: chat, writes: true, description: 'Stop a worktree\'s run script.' },
   { name: 'worktree_run_setup', method: 'workbench.runSetup', params: ['chat'], scope: chat, writes: true, description: 'Run a worktree\'s setup script.' },
+  { name: 'worktree_setup_log', method: 'workbench.setupLog', params: ['chat'], scope: chat, description: 'The output of a worktree\'s last setup run, from its log.' },
   { name: 'project_set_script', method: 'workbench.setScript', params: ['project', 'kind', 'command', 'shared'], scope: project, description: 'Set a project\'s setup or run script. It runs code later, so below full each change asks once.' },
   { name: 'chat_set_model', method: 'workbench.setModel', params: ['channel', 'model'], scope: channel, writes: true, description: 'Choose the model of a chat.' },
   { name: 'chat_set_effort', method: 'workbench.setEffort', params: ['channel', 'effort'], scope: channel, writes: true, description: 'Choose how hard the agent of a chat thinks (low, medium, high, xhigh, max, or auto).' },

@@ -198,6 +198,48 @@
   background: var(--bg-raised, var(--bg-sunken));
   color: var(--text-2);
 }
+/* A terminal on one of your computers (BLG-1443): its computer in the terminal's bar. */
+.termComputer {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 140px;
+  margin: 0 4px;
+  padding: 1px 7px 1px 4px;
+  border-radius: 999px;
+  background: var(--bg-sunken);
+  color: var(--text-2);
+  font-size: 0.74rem;
+  font-weight: 500;
+  white-space: nowrap;
+}
+.termComputer .mark {
+  margin-top: 0;
+}
+.termComputerName {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+/* Its computer is offline: a solid note over the top of the terminal, which stays as it was. */
+.termOffline {
+  position: absolute;
+  bottom: 12px;
+  left: 50%;
+  z-index: 2;
+  transform: translateX(-50%);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: calc(100% - 24px);
+  padding: 5px 12px;
+  border-radius: 999px;
+  background: var(--bg-raised, var(--bg-sunken));
+  color: var(--text-2);
+  font-size: 0.78rem;
+  box-shadow: 0 1px 3px rgb(0 0 0 / 12%);
+}
 .work {
   display: flex;
   flex-wrap: wrap;
@@ -526,9 +568,32 @@
   color: var(--text-3);
   font-size: 0.85rem;
 }
-.askedMark {
-  display: inline-flex;
+
+/* A worktree that runs on another computer of yours (BLG-1466): one quiet line above the box. */
+.runsThere {
+  display: flex;
   align-items: center;
+  gap: 10px;
+  margin-bottom: 8px;
+  padding: 7px 8px 7px 12px;
+  border-radius: var(--radius-m, 8px);
+  background: var(--bg-raised);
+  box-shadow: 0 0 0 0.5px var(--hairline);
+  color: var(--text-2);
+  font-size: 0.85rem;
+}
+.runsThereWords {
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: 8px;
+  flex: 1;
+  min-width: 0;
+}
+.runsThereTitle {
+  color: var(--text);
+  font-weight: 600;
+}
+.runsThereSub {
   color: var(--text-3);
 }
 
@@ -631,4 +696,45 @@
   width: auto;
   font-family: var(--font-mono, ui-monospace, monospace);
   letter-spacing: 0.06em;
+}
+/* Set Up from another device (SetUp.tsx, BLG-1408): its steps under the computer's row, and a sign-in that waits on you. */
+.setup {
+  grid-column: 2 / 4;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: var(--radius);
+  background: var(--bg-sunken);
+  font-size: 0.88rem;
+}
+.signIn {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  margin-top: 4px;
+}
+.signInCode {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 10px;
+  border: 1px solid var(--hairline-strong);
+  border-radius: var(--radius);
+  background: var(--bg);
+  color: var(--text);
+  font: inherit;
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: 1.05rem;
+  letter-spacing: 0.12em;
+  cursor: pointer;
+}
+.signInCode svg {
+  color: var(--text-3);
+}
+.signInPaste {
+  display: flex;
+  align-items: center;
+  gap: 6px;
 }

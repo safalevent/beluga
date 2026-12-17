@@ -584,6 +584,9 @@ describe('a Plastic-mode project (no git)', () => {
     const walks = (): number => calls.filter((c) => c.args.includes('--ignored')).length;
     await ctl.checkEnv(project().id);
     expect(walks()).toBe(1);
+    // A friend's task you don't fully trust: their changeset comes without your env files.
+    const theirs = await mgr.plasticTaskFrom(project().id, 'Theirs', { branch: '/main/beluga-theirs', base: '/main', cs: 3 }, {}, false);
+    expect(existsSync(path.join(theirs.path, '.env'))).toBe(false);
 
     // A check a while later asks again and follows the same list: a file Plastic ignores now comes in, the other still never does.
     ignored.push('.envrc');

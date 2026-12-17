@@ -1,6 +1,7 @@
-import { oneYouNow } from '../machines/demo-scene.js';
+import { demoUpdate, oneYouNow } from '../machines/demo-scene.js';
 import { oneYouHere } from '../machines/one-you-phone.js';
 import { EnvSend, attachEnvSend } from '../machines/env-send.js';
+import { EnvSync } from '../machines/env-sync.js';
 import { Forwarder, attachForwarder, serveTunnels } from '../machines/forward.js';
 import { mkdtempSync } from 'node:fs';
 import os from 'node:os';
@@ -19,7 +20,7 @@ import { listScratch } from '../workspaces/scratch.js';
 import { isSentPath } from '../shared/scratch-dir.js';
 import { assistantOf } from '../core/assistant/registry.js';
 import { ASSISTANT_CHANNEL, isAssistant, THIS_COMPUTER } from '../shared/assistant.js';
-import { DeviceBook } from './devices.js';
+import { DeviceBook, deviceId } from './devices.js';
 import { CompanionHost } from './host.js';
 import { idleWhenWatched } from './push.js';
 import { attachCompanion, detachCompanion } from './registry.js';
@@ -28,13 +29,19 @@ import type { NetworkSummary } from '../net/mesh/views.js';
 import { needSentinel } from '../core/sentinel/registry.js';
 import { DEMO_ALWAYS_ON, demoMachines } from '../machines/demo.js';
 import { collectInfo, realInfoDeps } from '../machines/info.js';
+import { settingUpOf } from '../machines/setup.js';
+import type { SetupAsk } from '../machines/setup-model.js';
 import { ComputerUpdater, psHere, updateRunner } from '../machines/versions.js';
+import { AppUpdateBridge } from '../machines/app-update.js';
 import { IPC_VERSION } from '../ipc/protocol.js';
 import { Machines } from '../machines/machines.js';
 import { SettingsSync } from '../machines/sync.js';
 import { attachMachines, detachMachines, screenDoorOf } from '../machines/registry.js';
 import { AlwaysOn, attachAlwaysOn, detachAlwaysOn } from '../machines/always-on.js';
 import { FriendsLink, attachFriendsLink, detachFriendsLink } from '../machines/friends.js';
+import { TeamRelayLink } from '../machines/team-relay.js';
+import { attachTeamRelay } from '../core/team/account.js';
+import { teamOf } from '../core/team/launch.js';
 import { LeaseKeeper, dhtLeaseBoard } from '../machines/lease.js';
 import { gateNetwork } from '../core/network.js';
 import { type SwappableIdentity, swappableIdentity } from '../core/identity.js';
@@ -184,11 +191,13 @@ export function launchCompanion(opts: CompanionLaunch): () => Promise<void> {
   const infoDeps = { ...realInfoDeps(() => opts.store.getState(), { version: installedVersion(), ipc: IPC_VERSION }), look: () => ({ name: macName(), ...(loadSettings().computerIcon ? { icon: loadSettings().computerIcon! } : {}) }) };
   // Update It from your app (BLG-777): `beluga update` here once nothing runs, or what runs is said.
   const run = opts.demo ? undefined : updateRunner();
+  // A device with the app (BLG-1433): its window runs the app's own updater, asked through the store.
+  const appUpdate = opts.demo || run ? undefined : new AppUpdateBridge({ ask: (ask) => opts.store.dispatch({ type: 'app_update_ask', ask }), screens: () => opts.session.attention.screens });
   const updater = new ComputerUpdater({
     state: () => opts.store.getState(),
     shells: () => (opts.terminals?.list() ?? []).filter((p) => p.running && p.pid !== undefined).map((p) => p.pid!),
     ps: psHere,
-    ...(run ? { run } : {}),
+    ...(run ? { run } : appUpdate ? { run: appUpdate.run } : {}),
     name: macName,
     ...(opts.log ? { log: opts.log } : {}),
   });
@@ -205,9 +214,20 @@ export function launchCompanion(opts: CompanionLaunch): () => Promise<void> {
         secrets: { read: () => opts.session.env.globals(), write: (key, value) => opts.session.env.setOne(undefined, key, value), watch: (listener) => opts.session.env.watch(listener) },
         ...(opts.log ? { log: opts.log } : {}),
       });
+  // Your projects' .env files, the same on your devices with the app (BLG-1418), while that's on.
+  const envSync = opts.demo
+    ? undefined
+    : new EnvSync({
+        file: path.join(dir, 'env-sync.json'),
+        replaced: path.join(dir, 'env-replaced'),
+        projects: () => opts.store.getState().projects,
+        on: () => opts.store.getState().prefs.sameEnvOnDevices !== false,
+        ...(opts.log ? { log: opts.log } : {}),
+      });
   // Make Always On (BLG-796): your identity and friends network move to one of your computers and back.
   let alwaysOn: AlwaysOn | undefined;
   let friends: FriendsLink | undefined;
+  let teamRelay: TeamRelayLink | undefined;
   let lease: LeaseKeeper | undefined;
   const you = opts.you ?? swappableIdentity(opts.identity);
   const machines = new Machines({
@@ -225,12 +245,17 @@ export function launchCompanion(opts: CompanionLaunch): () => Promise<void> {
     // What this computer has free, for an app of yours that asks (BLG-778).
     info: () => collectInfo(infoDeps),
     updater,
+    ...(appUpdate ? { appUpdate } : {}),
+    // Set Up from your app or phone (BLG-1408): gh and Claude Code installed here and signed in (not in the demo, whose computers play it out).
+    ...(opts.demo ? {} : { setUp: (ask: SetupAsk) => settingUpOf(opts.session, macName).ask(ask) }),
     ...(settings ? { settings } : {}),
+    ...(envSync ? { envSync } : {}),
     // Renamed or a new icon from your app: this computer's own settings, so every device agrees.
     setLook: (look) => {
       saveSettings({ ...(look.name ? { computerName: look.name } : {}), ...(look.icon ? { computerIcon: look.icon } : {}) });
       if (look.name) forgetComputerName();
     },
+    icon: () => loadSettings().computerIcon,
     // Add Over SSH (BLG-781): your own ssh, keys and agent.
     ssh: belugaEnv('SSH') ?? 'ssh',
     // An app of yours driving this computer: a screen of the daemon's, of kind machine (BLG-775).
@@ -240,9 +265,15 @@ export function launchCompanion(opts: CompanionLaunch): () => Promise<void> {
       else socket.close(1013, 'Beluga is starting');
     },
     // The demo's Mac mini and build-box (BLG-779), for the e2e tests and GIFs.
-    ...(opts.demo ? { demo: () => demoMachines(opts.store.getState(), Date.now(), oneYouNow()) } : {}),
+    ...(opts.demo ? { demo: () => demoMachines(opts.store.getState(), Date.now(), oneYouNow()), demoUpdate: (id: string) => demoUpdate(id) } : {}),
     // An app of yours forwarding this computer's dev servers to itself, or sharing its own ports here (BLG-802/804).
     tunnels: (socket) => void serveTunnels(socket, { name: macName, ...(opts.log ? { log: opts.log } : {}) }),
+    // Your other computers' team-ups go through the one that is you (BLG-1476).
+    teamRelay: (socket, cert) => {
+      const hub = teamOf(opts.session)?.hub;
+      if (hub) hub.attach(deviceId(cert), socket);
+      else socket.close(1013, 'Not you on the network here');
+    },
     alwaysOn: {
       serve: (socket, cert, hello) => (alwaysOn ? alwaysOn.serve(socket, cert, hello) : socket.close(1013, 'Beluga is starting')),
       at: () => alwaysOn?.at(),
@@ -264,6 +295,10 @@ export function launchCompanion(opts: CompanionLaunch): () => Promise<void> {
     machineName: (id) => machines.book.get(id)?.name ?? 'Your computer',
     call: (machineId, method, args) => machines.door.call(machineId, method, args),
     publish: (asks) => opts.store.dispatch({ type: 'env_sends', asks }),
+    auto: (id) => {
+      const record = machines.book.get(id);
+      return Boolean(record && machines.sameEnvWith(record.cert));
+    },
     ...(opts.log ? { log: opts.log } : {}),
   });
   attachEnvSend(opts.session, envSend);
@@ -289,7 +324,7 @@ export function launchCompanion(opts: CompanionLaunch): () => Promise<void> {
     // A phone's certificate is signed by your identity: while your Always On holds it, phones pair there.
     cannotPair: () => {
       const at = opts.demo ? undefined : alwaysOn?.view();
-      return at && !at.here ? `${at.name ?? 'Your Always On'} holds your identity now: make ${THIS_COMPUTER} Always On again (Settings › Your Computers) to pair a phone here.` : undefined;
+      return at && !at.here ? `${at.name ?? 'Another device of yours'} is you on the network now, so it holds your identity: pair the phone from there.` : undefined;
     },
     store: opts.store,
     devices,
@@ -360,6 +395,9 @@ export function launchCompanion(opts: CompanionLaunch): () => Promise<void> {
       ...(opts.log ? { log: opts.log } : {}),
     });
     attachFriendsLink(opts.session, friends);
+    // Team-ups through the computer that is you (BLG-1476): this computer's projects' part of them.
+    teamRelay = new TeamRelayLink({ machines, at: () => alwaysOn?.at(), ...(opts.log ? { log: opts.log } : {}) });
+    attachTeamRelay(opts.session, teamRelay);
     // Never two of you, never none (BLG-799): the lease on the DHT, renewed by whichever install is you.
     const ao = alwaysOn;
     const addressHere = (): string | undefined => {
@@ -392,6 +430,7 @@ export function launchCompanion(opts: CompanionLaunch): () => Promise<void> {
       machines.start();
       alwaysOn?.start();
       friends?.start();
+      teamRelay?.start();
       lease?.start();
     })
     .catch((err: unknown) => opts.log?.(`companion: could not start: ${String(err)}`));
@@ -408,6 +447,8 @@ export function launchCompanion(opts: CompanionLaunch): () => Promise<void> {
     alwaysOn?.stop();
     detachFriendsLink(opts.session);
     friends?.stop();
+    attachTeamRelay(opts.session, undefined);
+    teamRelay?.stop();
     lease?.stop();
     await machines.stop();
     await host?.stop();

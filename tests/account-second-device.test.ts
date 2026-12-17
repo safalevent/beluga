@@ -6,7 +6,7 @@ import { AccountEngine } from '../src/account/engine.js';
 import { type EnrolRequest, freshLease, otherDevices, placeSignedIn, type SecondDeviceDeps } from '../src/account/second-device.js';
 import type { DeviceRoster } from '../src/companion/protocol.js';
 import { swappableIdentity } from '../src/core/identity.js';
-import { TAKEOVER_MS, type Lease } from '../src/machines/lease.js';
+import { RENEW_MS, TAKEOVER_MS, type Lease } from '../src/machines/lease.js';
 import { generateIdentity, type Identity, identityPem } from '../src/net/crypto.js';
 
 const NOW = 1_800_000_000_000;
@@ -53,7 +53,7 @@ describe('signing in where the account already lives elsewhere (BLG-1347)', () =
     const roster = rosterOf(me, [cert(MAC_A, 'Mac mini', 'macos'), cert(PHONE, 'Pixel', 'android'), cert(HERE, 'This Mac', 'macos')]);
     expect(otherDevices(roster, HERE).map((d) => d.name)).toEqual(['Mac mini']);
     expect(otherDevices(rosterOf(me, [cert(MAC_A, 'Mac mini', 'macos')], [{ device: MAC_A, at: NOW, by: 'identity', sig: 's' }]))).toEqual([]);
-    expect(freshLease(leaseOf(MAC_A, NOW - 60_000), NOW)).toBeDefined();
+    expect(freshLease(leaseOf(MAC_A, NOW - RENEW_MS), NOW)).toBeDefined();
     expect(freshLease(leaseOf(MAC_A, NOW - TAKEOVER_MS - 1), NOW)).toBeUndefined();
   });
 

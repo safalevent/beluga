@@ -17,7 +17,8 @@ import { ChatClaude } from './claude.js';
 import { ChatFiles } from './files.js';
 import { retireMainChannel } from './main-channel.js';
 import { AnswerRequests } from './requests.js';
-import { localMentions } from '../team/mentions.js';
+import { localMentions, sharedProjects } from '../team/mentions.js';
+import { namedTasks } from './named-tasks.js';
 import { chatNotesOf } from '../calls/launch.js';
 
 /**
@@ -70,6 +71,17 @@ export function startChat(opts: { mesh: Mesh; store: Store; session?: Session; d
     model: () => store.getState().prefs.model,
     ...(session ? { agent: () => session.agentRef } : {}),
     localize: (text) => localMentions(text, store.getState().board.issues),
+    // A friend naming a task they know (BLG-1454): your Claude reads it, and a request about it runs in its repo.
+    namedTasks: (text, peers) => {
+      const st = store.getState();
+      return namedTasks(text, {
+        issues: st.board.issues,
+        peers,
+        shared: sharedProjects(st.team, peers),
+        projectName: (id) => st.projects.find((p) => p.id === id && p.root)?.name,
+        owner: st.self?.name ?? mesh.summary().self?.name ?? 'the owner',
+      });
+    },
     ...(session ? { notes: (conversation: string) => chatNotesOf(session, conversation) } : {}),
     handledFile: path.join(opts.dir, 'chat-claude.json'),
     onLive: (conversation, id, state, agent, progress) => store.dispatch({ type: 'net_live', conversation, state, live: { peerId: mesh.peerId, name: nameOf(mesh.peerId), for: id, since: Date.now(), agent, ...progress } }),

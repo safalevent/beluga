@@ -44,7 +44,10 @@ The **•••** next to the title has the other ways:
 
 Either way you see **four pictures** here and on the computer. When they match, press **Join**:
 your identity signs the computer in, and from then on it lets in your Beluga apps and phones, and
-nobody else. It never needs a port opened: it reaches you directly when the network allows, and
+nobody else. You can add it from any Mac or PC of yours with the app, not only the one you set up
+first: each one keeps a copy of your identity, signs the new device in, and your other devices
+list it on their next sync. One without that copy says which device to add from, and when that
+device is offline it says so. It never needs a port opened: it reaches you directly when the network allows, and
 through a relay that carries only ciphertext when it doesn't.
 
 ### Names, icons and kinds
@@ -106,12 +109,16 @@ drives the others, and the others drive it.
   for 10 minutes.
 - **Each drives the other.** Your other Mac is in **Your Computers** on this one, and this one is in
   its list. **Runs on** in either app can start a worktree, a run or a chat on the other.
+- **Added as a computer, but it has the app.** A Mac or PC added before Beluga saw its app (an older
+  Beluga there) joined as a computer you only drive. Each time your app asks it what it has free, it
+  says it has the app. Your app then makes it one of your devices, with no step from you (BLG-1409):
+  from then on each lists and drives the other.
 - **Let My Other Devices Run Work Here** is on by default. Turn it off on a Mac, and your other
   devices can't start work there. Their **Runs on** says why.
-- **You on the network moves by itself.** One of your Macs runs your friends network at a time.
-  When it quits, it gives your network to the Mac it heard from last, in a few seconds. When it
-  goes away without quitting (it sleeps, or its network goes), another Mac of yours takes over after
-  10 minutes. Nobody has to choose. A computer you made your Always On stays your Always On.
+- **You on the network moves by itself.** One of your Macs or PCs runs your friends network at a
+  time. When it quits, it gives your network to the device it heard from last, in a few seconds.
+  When it goes away without quitting (it sleeps, or its network goes), another awake device of
+  yours takes over within about a minute. Nobody has to choose (see [Always On](#always-on)).
 - **A headless computer only does work.** A Linux server or a Mac mini without the app is driven
   by your apps. It never drives a Mac.
 
@@ -136,14 +143,35 @@ From a terminal: `beluga computers make-mine` or `beluga computers start-fresh`.
 When your MacBook starts a worktree on your Mac mini, the work belongs to the MacBook.
 
 - **On the MacBook**, the work shows as usual, and its questions and approvals ring there.
-- **On the Mac mini**, it is under **For Your Other Devices** in the sidebar, marked **For MacBook**.
-  Its conversation is watch-only. It doesn't ring there while the MacBook is around.
-- **Take Over Here** makes it the Mac mini's own work: it goes back to its project, with the message
-  box, and its questions ring on the Mac mini.
+- **On the Mac mini**, it is in its project in the sidebar (a chat is in Chats), with a laptop mark
+  that says **For MacBook**. Its conversation is watch-only. It doesn't ring there while the MacBook is around.
+- **Take Over Here** makes it the Mac mini's own work: the mark goes, the message box comes back, and its questions ring on the Mac mini.
 - If the MacBook is gone for 15 minutes, the Mac mini rings for that work itself, so nothing waits
   where nobody sees it.
 
 Your phone shows who asked for the work, and offers **Take Over Here** too.
+
+## Your agent on your other devices
+
+Your agent finds your other devices in `who_can`, by the name the app shows, marked `yours`.
+`run_on` runs one command there and `get_file` copies one file here, as you: nobody is asked.
+They go over the same link your app drives the device with (`machines.exec` and
+`machines.download.piece`), and the result comes back as a friend's does.
+
+- An offline device says so, with when it was last seen.
+- A device with **Let My Other Devices Run Work Here** off says to turn it on.
+- A device on an older Beluga says to update it.
+- Secrets stay off-limits, as for every command and file. A quiet line on the device says what ran.
+
+`ask_person` hands a whole job to the agent on your device (BLG-1420). The device starts a chat of
+its own for it (`machines.ask`), in the project you name or as a plain chat, so you can follow or stop
+it there. Your agent waits with short calls (`machines.ask.wait`), each over a fresh link, and the
+chat's final answer comes back into the conversation that asked, as a friend's answer does.
+
+- A device that is offline when you ask says so. One that goes offline while it works is tried again
+  for 15 minutes, then the task ends in words; the chat there keeps what it did.
+- Cancel stops the chat's run there too (`machines.ask.stop`).
+- The job reads there as a message from an agent in another chat, not from you: it approves nothing.
 
 ## When you quit Beluga
 
@@ -217,6 +245,23 @@ project starts at once.
 
 ## .env files
 
+### Your devices with the app
+
+Your Macs and PCs with the app keep the same .env files and the same variables, with no ask. Each
+project's .env files (in its main folder, for a project both devices have: the same origin, or the
+same name when it has none) go both ways on the sync your devices already run, every 30 seconds and
+on a change. The newest change wins, and a file removed on one device is removed on the others. When
+a sync replaces or removes a file, the old copy stays in `~/.beluga/env-replaced` on that device,
+readable only by you; it is never sent. New worktrees copy the files from the main folder as always.
+Your variables from **Settings › Environment** go the same way.
+
+**Settings › Your Computers › Keep the Same .env Files and Variables** says so, and turning it off
+on one device turns it off on all of them. Values are never logged, never in a message, and never on
+the phone. Keys, certificates, anything in `.ssh` or `.aws`, links, and Beluga's own files are never
+sent, and the receiving device checks this again.
+
+### Headless computers
+
 A worktree made on a computer needs the project's .env files, which are on this Mac. When the
 computer's copy of the project lacks ones this Mac has, the new worktree (in its conversation and on
 the project's page) asks with **their names only**:
@@ -237,8 +282,8 @@ with its progress in the box. An env file dropped there asks the same way (**Sen
 
 ### Your own variables
 
-The variables you set in **Settings › Environment** are yours, not a project's, so they stay on
-this Mac until you say otherwise: a computer's **••• › Keep My Secrets in Sync With …** asks once,
+The variables you set in **Settings › Environment** are yours, not a project's. They go to a headless
+computer only when you say so: a computer's **••• › Keep My Secrets in Sync With …** asks once,
 then sends them over your end-to-end link and keeps them in step both ways. **Stop Syncing My
 Secrets** stops it; the ones already there stay.
 
@@ -259,25 +304,47 @@ A computer's files open in Files and the reader as this Mac's do. What you read 
 file under the pointer is fetched ahead, so it opens at once, and the next part is there before you
 scroll to it. Searching and diffs run on the computer, and only their results come back.
 
-- **Download** brings a file there to `~/Downloads/Beluga` and shows it in Finder.
+- A file there is copied to this Mac when you use it: **Show in Finder**, **Open** and **Copy Path**
+  act on that copy, so the path you copy is a file here. Opening a picture big copies it too.
+  Nothing is copied before you use it.
+- A picture a chat there shows comes as a small preview the computer makes (720 px on its longest
+  side, a JPEG of a few tens of KB). The preview is kept here, so scrolling back fetches nothing, and
+  a picture that did not change is never sent again. Offline, the kept preview and copies still
+  show; with nothing kept, Beluga says so.
 - **Open in Editor** opens the computer's folder in VS Code or Cursor over Remote-SSH, for a
   computer you added over SSH.
 - Pictures you paste or drop go as they do here.
 
 What you looked at is kept on this Mac (capped, the oldest going first), so it stays readable when
-the computer is offline. Secrets are never kept. Forgetting a computer clears what was kept of it.
+the computer is offline. The copies of files you used and the previews are kept the same way (up to 1 GB, the least
+used going first). Secrets are never kept or copied. Forgetting a computer clears what was kept of it.
 
 ## Moving work
 
-- **A worktree's ⋯ › Continue On ▸** moves it to another of your computers (or back to This Mac)
-  with its branch and its conversation. Changes not committed are asked about first (**Commit Them
-  and Continue**); if its agent is at work, it continues there once the turn ends. The project is
+- **Move to This Mac** (BLG-1466). A worktree that runs on another computer of yours shows one line
+  above its message box: **Runs on Lenovo**, and that you drive it from here. Work you started on
+  that computer itself shows there too; there is nothing to take over, because it is already yours.
+  **Move to This Mac** moves it here, as **Continue On ▸ This Mac** does.
+- **Move When It's Back.** The move needs that computer on: its changes not committed and its
+  conversation are only there. While it's offline, the line says so (**Runs on Lenovo, which is
+  offline, seen 2 h ago**) and offers **Move When It's Back**. The move then waits on this Mac, even
+  after you quit the app, and starts by itself once the computer answers. **Cancel** takes it back.
+  If the move fails, the line says why, with **Try Again**, and the worktree stays where it was.
+- **A worktree's Runs on chip** (beside the model, in a worktree that has started) and its
+  **⋯ › Continue On ▸** move it to another of your computers (or back to This Mac) with its branch,
+  its changes not committed (they arrive not committed, as they were), its `.beluga/scratch` folder
+  and its conversation. On the chip, a pick moves nothing yet: it says **Continues on build-box with
+  your next message**, and its ✕ takes the pick back. Send moves it, and its agent there answers that
+  message. If its agent is at work, it continues there once the turn ends, and the chip says so. The project is
   got ready there if needed, the .env is asked about as for any new worktree, and the old one is
   archived once the new one is there (**Continued on …** in its details). Your next message there
   picks up the conversation.
 - **A plan's ⋯ › Move To ▸** moves it between milestones (**Pause and Move** while something runs in
-  it; **Commit Them and Move** when its worktrees have changes not committed). It lands paused and
-  resumes there if it was running; the old copy stays as its record (**Moved to …**).
+  it). Its worktrees' changes not committed and scratch files go along as they are, never committed
+  for you: each milestone's next agent there finds them in its new worktree (a patch that no longer
+  applies is kept in its scratch folder as `carried-changes.patch`). A computer that's asleep is
+  listed too, and woken first. It lands paused and resumes there if it was running; the old copy
+  stays as its record (**Moved to …**), and only the new one is listed and asks you things.
 - **A sentinel's ⋯ › Move To ▸** moves it, its runs, kept numbers and dashboard tiles, so an
   always-on computer watches for you. Its sources are checked with that computer's variables, and
   it's turned on there if it was on and nothing stands in the way; otherwise it waits there,
@@ -295,26 +362,53 @@ apart keeps the latest, and **Your Settings** says so, with **Got It**.
 
 ## Always On
 
-One computer that never sleeps can be **you on the network**. Your friends' messages and requests
-then reach it while this Mac is closed, it runs them under the trust levels you set, and this Mac
-shows everything through your link when it's open.
+Nobody picks an Always On. **You on the network** moves by itself to whichever device of yours is
+awake, and there's never two of you and never none.
 
-**A computer's ••• › Make Always On…** asks once. Your identity, your friends and their trust
-levels, your groups and your chats move to it over your end-to-end link. This is the only time your
-identity leaves this Mac. **Run new work there too** sets Run New Work On to it as well. Friends
-notice nothing: same you, same chats, nothing to redo.
+- **Between your Macs and PCs.** The device that is you renews a small lease every 15 seconds.
+  When it sleeps or drops, the lease stops moving, and after 45 seconds another awake device with
+  the app takes over from its copy of your network: within about a minute. Your devices take turns,
+  so only one does. The one that slept finds the lease when it wakes and shows your network through
+  the new one; it never comes back as a second you.
+- **A computer without the app.** A server or a Mac mini that only does work can be you while all
+  your Macs and PCs sleep. **Add a Computer…** asks once, when it's added: **Let it be you on the
+  network while your Macs and PCs sleep?** Say **Let It**, and the device that is you gives it a copy
+  of your identity, friends and chats over your end-to-end link, again every 10 minutes. Once every
+  device with the app has been quiet for a while, it takes over. As soon as one of your Macs or PCs
+  is awake again, that one is you again by itself, with what came meanwhile, and the computer keeps
+  its copy for the next time. **Not Now** keeps it as a computer that only does work. Its **•••** ›
+  **Be Me While My Devices Sleep** changes your answer; turned off, its copy goes.
+- **Quitting.** A device that quits with no other device awake gives your network to a computer you
+  allowed, at once.
+- **Where you are.** Settings › Your Computers says so in one quiet line, only while it isn't this
+  device.
+- **Delivered and Seen.** A friend's message to you shows **Delivered** as soon as the device that
+  is you has it, and **Seen** once you open it on a Mac or your phone.
+- **Your phone** reaches whichever device is you by itself: People and chats read from it, messages
+  you send go from it, and new messages still notify.
+- **From before.** A computer you made your Always On keeps working: it becomes the computer that is
+  you while your devices sleep, and your Mac is you again the next time it's awake.
 
-**You on the Network** says where you are: this Mac, or your Always On, and a move under way.
+### Team-ups on all your computers
 
-- **Delivered and Seen.** A friend's message to you shows **Delivered** as soon as your Always On
-  has it, closed Mac or not, and **Seen** once you open it on this Mac or your phone.
-- **Your phone** reaches your Always On by itself: with this Mac closed, People and chats read from
-  it, messages you send go from it, and new messages still notify.
-- **When it's down.** If your Always On doesn't answer for 10 minutes, this Mac **stands in** for
-  it (Settings says **Standing In**) and friends reach you here. When it answers again, it takes
-  over by itself with what came meanwhile. There's never two of you and never none.
-- **Bringing it back.** **Make This Mac Always On…** under You on the Network moves you back here,
-  the same way. To move it to another computer, bring it back first.
+A team-up belongs to your account, not to one computer (BLG-1476). It works the same whichever
+device is you on the network.
+
+- **They move with you.** Your team-ups travel with your network, like friends and chats do
+  (`teams.json`, `team-roster.json`, `team-outbox.json`). Each team-up records which computer has
+  its project, and the project's id there. Team-ups made before this say nothing about a computer:
+  they belong to the computer that kept them, and it writes its own id into them the next time it
+  starts.
+- **The device that is you speaks for all of them.** It finds friends with the same GitHub
+  repository for the projects of every computer of yours it can reach, so a match shows even when
+  the project is on another computer. The same repository on two of your computers is one team-up.
+- **The project's own computer does the work.** The board, plans, knocks and `.env` sharing run on
+  the computer that has the project. That computer keeps a relay link to the device that is you
+  (`src/machines/team-relay.ts`). The device that is you passes a friend's team messages for that
+  project over the link, unread, and sends that computer's answers out as they are. A message waits
+  in the friend's outbox until the project's computer has it, also while that computer sleeps.
+- **Every computer shows the same team.** A project shows its team on each computer that has it.
+  **Team Up**, **Leave Team** and **Remove** on any of them run on the device that is you.
 
 ## Your phone without this Mac
 

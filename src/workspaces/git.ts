@@ -761,7 +761,8 @@ export interface MergeOpts {
 export type MergeResult =
   /** `mainFolder`: a Plastic merge happens on the server; this says what the main folder did after it (`clash`: your own changes there stopped it). */
   | { readonly ok: true; readonly mainFolder?: { readonly kind: 'updated' | 'up_to_date' | 'skipped' | 'failed'; readonly message: string; readonly clash?: true } }
-  | { readonly ok: false; readonly reason: 'dirty' | 'conflict'; readonly files: readonly string[] }
+  /** `untracked`: the files are ones git doesn't track in the main folder, which the branch adds (merge-keep.ts). */
+  | { readonly ok: false; readonly reason: 'dirty' | 'conflict'; readonly files: readonly string[]; readonly untracked?: boolean }
   | { readonly ok: false; readonly reason: 'wrong_branch'; readonly files: readonly string[]; readonly current: string; readonly expected: string };
 
 /**
@@ -779,7 +780,7 @@ export async function mergeInto(mainDir: string, branch: string, target?: string
     const current = (await tryGit(mainDir, ['rev-parse', '--abbrev-ref', 'HEAD']))?.trim() ?? 'HEAD';
     if (current !== target) return { ok: false, reason: 'wrong_branch', files: [], current, expected: target };
   }
-  const taken = opts.taken?.length ? await stashPush(mainDir, `in ${branch} already`, opts.taken) : undefined;
+  const taken = opts.taken?.length ? await stashPush(mainDir, `in ${branch} already`, { paths: opts.taken }) : undefined;
   if (!taken) return mergeAround(mainDir, branch, opts);
   let merged: MergeResult;
   try {

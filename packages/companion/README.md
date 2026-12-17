@@ -12,6 +12,7 @@ npm install
 npm run web          # the app in a browser (react-native-web), demo mode works fully
 npm start            # Expo dev server; `npm run android` for a device build
 npm run typecheck    # the app (and the shared protocol it imports)
+npm run worklet:bundle -- --ios && npx expo run:ios   # iOS Simulator (pod install needs LANG=en_US.UTF-8)
 npm run typecheck:worklet   # the link worklet against src/companion/client.ts
 ```
 
@@ -28,7 +29,9 @@ Leave it from Settings.
 ```
 app/                 expo-router screens
   pair.tsx           pairing: scan the QR / type the code, the fingerprint check, or the demo
-  (tabs)/            Home · Work · [Ask] · Chats · People (custom tab bar: components/TabBar.tsx)
+  (tabs)/            Home · Chats · [Ask] · Work · Friends (custom tab bar: components/TabBar.tsx):
+                     Chats is every chat with your agents (search, filters); Work is plans and
+                     tasks; Friends is people and their DMs and channels
   conv/[id].tsx      a conversation: turns, code as chips, drawn views and graphs, the live panel,
                      sub-agents, Steer/Queue and the queue, its outputs, Merge, Open on your Mac
   task/[id].tsx, tasks.tsx   a task's page (comment, move, Start with Claude); all tasks

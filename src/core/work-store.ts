@@ -7,6 +7,7 @@ import { type EnvKeys, NO_ENV_KEYS } from '../shared/env-vars.js';
 import type { ShellChoice } from '../shared/shells.js';
 import type { TermVisual } from '../shared/term-visuals.js';
 import type { AskedBy } from '../shared/asked-by.js';
+import type { SetupProgress } from '../shared/setup-progress.js';
 
 /** Something that happened while you were looking elsewhere (the inbox). */
 export interface Notice {
@@ -149,6 +150,10 @@ export interface SetupRun {
   readonly status: 'running' | 'done' | 'failed';
   readonly command: string;
   readonly detail?: string;
+  /** How it's going (BLG-1457): the step running, since when, its last lines and its log on disk. */
+  readonly progress?: SetupProgress;
+  /** Waiting for the main folder's setup on this computer first (it was just made ready). */
+  readonly waiting?: boolean;
 }
 
 /** Where a word is in a text: [start, end). */

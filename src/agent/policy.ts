@@ -905,6 +905,11 @@ export const BELUGA_FOLDER_REASON =
   "Beluga blocked this: that file is in Beluga's own folder (~/.beluga), outside the shared folders this request may read. " +
   "Don't try another way to read it. A task's proof images and files sent in chats there can be read by your own runs; for anything else, ask the machine owner in chat.";
 
+/** A write to Beluga's own folder that holds no credential: say where it is, not "credential file". */
+export const BELUGA_FOLDER_WRITE_REASON =
+  "Beluga blocked this: that file is in Beluga's own folder (~/.beluga), where no request may write. " +
+  "Don't try another way to write it. Write it in your working folder or its scratch folder (.beluga/scratch) instead. If it must go there, ask the machine owner in chat.";
+
 /** Someone else's edit outside the shared folders (scope 'folder'): the file, where it is meant to go. */
 export function outsideEditOf(toolName: string, input: Record<string, unknown>, ctx: Pick<PolicyContext, 'cwd' | 'roots' | 'scope'>): string | undefined {
   const field = WRITE_TOOLS[toolName];
@@ -930,16 +935,20 @@ export function denyReason(toolName: string, input: Record<string, unknown>, ctx
   if (writeField) {
     const target = resolveTarget(ctx.cwd, input[writeField]);
     if (!secretAt(target) && ctx.scope !== 'full' && !ctx.roots.some((r) => within(r, target))) return OUTSIDE_REASON;
+    if (onlyBelugaPrivate([target, realOf(target)])) return BELUGA_FOLDER_WRITE_REASON;
   }
   const readField = READ_TOOLS[toolName];
   if (readField) {
     const target = resolveTarget(ctx.cwd, input[readField]);
     const real = realOf(target);
     const names = namesOf(toolName, input);
-    if (!names.some(isSecretPath) && [target, real].some(isOnlyBelugaPrivate) && ![target, real].some((p) => isSecretPath(p) && !isOnlyBelugaPrivate(p))) return BELUGA_FOLDER_REASON;
+    if (!names.some(isSecretPath) && onlyBelugaPrivate([target, real])) return BELUGA_FOLDER_REASON;
   }
   return DENY_REASON;
 }
+
+/** A file refused only for being in Beluga's own folder: one of its forms is there, and none is a credential by itself. */
+const onlyBelugaPrivate = (forms: readonly string[]): boolean => forms.some(isOnlyBelugaPrivate) && !forms.some((p) => isSecretPath(p) && !isOnlyBelugaPrivate(p));
 
 /** The command or script a tool call runs, here, on a friend's computer or for a view. */
 function commandOf(toolName: string, input: Record<string, unknown>, cwd: string): string | undefined {

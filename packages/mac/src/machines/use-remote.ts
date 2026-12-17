@@ -61,17 +61,24 @@ const subscribe = (l: () => void): (() => void) => {
 /** Take what the lists need from a computer's state when it changed, at most once a second. */
 function watch(machine: MachineView, client: SocketClient): () => void {
   let last: unknown[] = [];
+  let lastJson = '';
   let force = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
   const take = (): void => {
     timer = undefined;
     const st = client.store.getState();
-    const parts = [st.projects, st.plans, st.sentinel, st.board];
+    // What the lists draw: the work itself, and what each row waits on (Claude at work, news, a question; BLG-1434).
+    const parts = [st.projects, st.plans, st.sentinel, st.board, st.log, st.unread, st.questions, st.approvals, st.conflicts, st.prs, st.claudeCode, st.triage];
     if (!force && parts.every((p, i) => p === last[i])) return;
     force = false;
     last = parts;
     const all = snapshotOf(st);
-    kept = new Map(kept).set(machine.id, { snapshot: isDemoMachine(machine.id) ? onlyItsWork(all, [...(machine.info?.work ?? []), ...startedOn(machine.id)]) : all, at: Date.now() });
+    const snapshot = isDemoMachine(machine.id) ? onlyItsWork(all, [...(machine.info?.work ?? []), ...startedOn(machine.id)]) : all;
+    // Claude writing changes the log many times a second: only a change the rows show draws them again.
+    const json = JSON.stringify(snapshot);
+    if (json === lastJson && kept.has(machine.id)) return;
+    lastJson = json;
+    kept = new Map(kept).set(machine.id, { snapshot, at: Date.now() });
     save();
     emit();
   };

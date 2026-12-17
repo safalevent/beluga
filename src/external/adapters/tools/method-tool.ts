@@ -51,7 +51,12 @@ export interface MethodRow {
   readonly refused?: string;
   /** What its card says after the agent's name ("set {peer} to {level} trust"). */
   readonly wants?: string;
+  /** Only on Windows (Dev Drive): on a Mac or Linux the tool isn't listed at all. */
+  readonly windowsOnly?: true;
 }
+
+/** The rows that work on this computer: Windows-only ones are left out elsewhere. */
+export const rowsHere = (rows: readonly MethodRow[], platform: NodeJS.Platform = process.platform): readonly MethodRow[] => (platform === 'win32' ? rows : rows.filter((r) => !r.windowsOnly));
 
 /** Beluga archives a plan's and a sentinel run's own chats as they end, never with a thread at work: only where those threads are counts. */
 const idle = (family: readonly FamilyMember[]): readonly FamilyMember[] => family.map((m) => ({ ...m, working: false }));

@@ -182,7 +182,9 @@ export async function snapshot(dir: string, message: string): Promise<Snapshot> 
     const stagedCommit = (await git(dir, ['commit-tree', staged ?? tree, ...parents, '-m', `${message} (staged)`], env)).trim();
     const commit = (await git(dir, ['commit-tree', tree, ...parents, '-p', stagedCommit, '-m', message], env)).trim();
     const headTree = head ? await tryGit(dir, ['rev-parse', '--verify', '--quiet', `${head}^{tree}`]) : undefined;
-    return { commit, tree, nested, clean: headTree === tree && (staged ?? tree) === tree, ...(head ? { head } : {}) };
+    // Asked of git's own status, not the raw tree: with core.autocrlf (Git for Windows' default) or LFS the raw tree never matches HEAD's.
+    const status = headTree && staged === headTree ? await tryGit(dir, ['--no-optional-locks', 'status', '--porcelain', '--untracked-files=all']) : undefined;
+    return { commit, tree, nested, clean: status === '', ...(head ? { head } : {}) };
   } finally {
     rmSync(tmp, { recursive: true, force: true });
   }
@@ -192,23 +194,27 @@ export async function snapshot(dir: string, message: string): Promise<Snapshot> 
  * The tar archives use, with the arguments it always takes. On Windows, Git's GNU tar when there is
  * one: System32's bsdtar crashes on a name outside the ANSI code page (a "⌘" in a Playwright
  * test-results folder), without a word. `--force-local`: else GNU tar reads `C:\…` as host `C`;
- * `--no-unquote`: else it reads the `\t` of `C:\…\to` as a tab.
+ * `--no-unquote`: else it reads the `\t` of `C:\…\to` as a tab. The third item: folders to put first
+ * on PATH, where Git keeps the gzip and xz GNU tar runs by name (a PATH outside Git Bash has neither).
  */
-let archiveTar: Promise<[string, string[]]> | undefined;
-export function archiveTarCommand(platform: NodeJS.Platform = process.platform): Promise<[string, string[]]> {
-  archiveTar ??= (async (): Promise<[string, string[]]> => {
-    if (platform !== 'win32') return [tarCommand(platform), []];
-    // <Git>\<ucrt64|mingw64>\libexec\git-core → <Git>\usr\bin\tar.exe
+let archiveTar: Promise<[string, string[], string[]]> | undefined;
+export function archiveTarCommand(platform: NodeJS.Platform = process.platform): Promise<[string, string[], string[]]> {
+  archiveTar ??= (async (): Promise<[string, string[], string[]]> => {
+    if (platform !== 'win32') return [tarCommand(platform), [], []];
+    // <Git>\<ucrt64|mingw64>\libexec\git-core → <Git>\usr\bin\tar.exe (gzip beside it), xz in <Git>\<ucrt64|mingw64>\bin
     const exec = (await run('git', ['--exec-path'], { cwd: os.tmpdir() }).catch(() => '')).trim();
     const gnu = exec ? path.join(exec, '..', '..', '..', 'usr', 'bin', 'tar.exe') : '';
-    return gnu && existsSync(gnu) ? [gnu, ['--force-local', '--no-unquote']] : [tarCommand(platform), []];
+    return gnu && existsSync(gnu) ? [gnu, ['--force-local', '--no-unquote'], [path.dirname(gnu), path.join(exec, '..', '..', 'bin')]] : [tarCommand(platform), [], []];
   })();
   return archiveTar;
 }
 async function runTar(args: readonly string[], opts: Parameters<typeof run>[2], low = false): Promise<string> {
-  const [cmd, pre] = await archiveTarCommand();
+  const [cmd, pre, helpers] = await archiveTarCommand();
   const [c, a] = low ? lowPriority(cmd, [...pre, ...args]) : [cmd, [...pre, ...args]];
-  return run(c, a, opts);
+  if (!helpers.length) return run(c, a, opts);
+  // The key Windows gave ("Path"): a second "PATH" beside it would be ambiguous.
+  const key = Object.keys(process.env).find((k) => k.toUpperCase() === 'PATH') ?? 'PATH';
+  return run(c, a, { ...opts, env: { [key]: [...helpers, process.env[key] ?? ''].join(path.delimiter), ...opts.env } });
 }
 
 /**

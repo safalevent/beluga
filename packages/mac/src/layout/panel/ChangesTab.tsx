@@ -5,7 +5,7 @@ import { extraWhy } from '@beluga/shared/copy-choice.js';
 import { findWorkspace } from '@beluga/ui/workspace-models.js';
 import { Icon } from '../../components/Icon.js';
 import { ActionsContext, ActionsDropdown } from '../../components/SpecMenu.js';
-import { Button, Empty, IconButton, Segmented, Tip, cx } from '../../components/ui.js';
+import { Button, Empty, IconButton, Segmented, Tip, cx, greyed } from '../../components/ui.js';
 import { useActions } from '../../lib/actions.js';
 import { useApi, useApp, useBeluga } from '../../lib/beluga.js';
 import { useMyAgentName } from '../../lib/agent-words.js';
@@ -126,7 +126,8 @@ function Actions({ wsId }: { wsId: string }) {
   const quick = (draft = false): void => void whileBusy(wsId, async () => showGitTrouble(wsId, await api.workbench.quickPr(wsId, draft ? { draft: true } : {}), draft ? 'pr_draft' : 'pr'));
   return (
     <div className={s.actions}>
-      {worktree && changed ? (
+      {/* A pending changes task checks nothing in from its own folder: its branch control has Check In… from the main folder. */}
+      {worktree && changed && !ws.plasticTask?.pendingMode ? (
         <Tip label={`${ws.plasticTask ? 'Check in' : 'Commit'} ${changed} changed file${changed === 1 ? '' : 's'}`} keys={shortcutKeys('ws-commit')}>
           <Button size="small" variant="primary" icon="check" onClick={() => run('commit')}>
             {ws.plasticTask ? 'Check In' : 'Commit'}
@@ -141,7 +142,7 @@ function Actions({ wsId }: { wsId: string }) {
         </Tip>
       ) : worktree && noPr && (ahead || changed) ? (
         <Tip label={noPr}>
-          <Button size="small" icon="pr" aria-disabled aria-label={`Create PR: ${noPr}`}>
+          <Button size="small" icon="pr" className={greyed} aria-disabled aria-label={`Create PR: ${noPr}`}>
             Create PR
           </Button>
         </Tip>

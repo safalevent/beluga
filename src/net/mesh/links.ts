@@ -25,6 +25,8 @@ export interface Timing {
   readonly syncMs: number;
   /** How long a pairing may take. */
   readonly pairTimeoutMs: number;
+  /** A profile picture asked for that didn't come is asked for again on a hello after this long (mesh.ts). */
+  readonly avatarAskAgainMs?: number;
 }
 
 /** Two connections opened within this long of each other count as a simultaneous dial. */

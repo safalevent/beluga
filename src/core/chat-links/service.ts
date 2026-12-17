@@ -45,7 +45,18 @@ export interface SentinelReceipt {
   readonly delivery: Delivered['delivery'];
 }
 
-export type MessageState = 'queued' | 'working' | 'answered' | 'failed' | 'lost';
+/** A job from your agent on another device of yours, for a chat here (see deliverFromDevice). */
+export interface DeviceDelivery {
+  /** The asking device and its chat: `ref` and `title` show on the card, `agent` is the asking agent. */
+  readonly from: { readonly id: string; readonly ref: string; readonly title: string; readonly agent: AgentRef };
+  /** The asking side's task id: the same one delivers once. */
+  readonly requestId: string;
+  /** A chat of yours here. */
+  readonly channel: string;
+  readonly text: string;
+}
+
+export type MessageState ='queued' | 'working' | 'answered' | 'failed' | 'lost';
 
 export interface ChatSendDeps {
   readonly store: Pick<Store, 'getState' | 'subscribe'>;
@@ -270,6 +281,46 @@ export class ChatSendService {
     }
     message.delivered = delivered;
     return { messageId: decision.messageId, channel: target, delivery: delivered.delivery };
+  }
+
+  /**
+   * A job your agent on another device of yours hands to a chat here (BLG-1420, its ask_person). It
+   * reads as a message from an agent in another chat (it is one, on your other device), wanting a
+   * reply, with the same checks and limits as a send to that chat. Its answer: `outcome`.
+   */
+  async deliverFromDevice(delivery: DeviceDelivery): Promise<string> {
+    const state = this.deps.store.getState();
+    const self = this.deps.selfId();
+    const { chat, remote, target } = this.targetOf(state, self, `${self}/${delivery.channel}`);
+    if (remote) throw refused('not_yours');
+    const source = `device:${delivery.from.id}`;
+    const chainId = `${source}:${delivery.requestId}`;
+    const asked = randomUUID();
+    const ask = { requestId: chainId, messageId: asked, source, target, chainId, hop: 0, queued: this.deps.queuedFromChats(target), now: this.now() };
+    const { state: guard, decision } = checkSend(this.guard, ask);
+    this.guard = guard;
+    if (!decision.allow) throw refused(decision.code, decision.retryAt);
+    if (decision.repeat) return decision.messageId;
+
+    this.deps.load(target);
+    const request: BodyOf<'agent_request'> = {
+      kind: 'agent_request',
+      requestId: decision.messageId,
+      prompt: delivery.text,
+      viaAgent: false,
+      channel: target,
+      urgent: false,
+      plan: state.planMode[target] === true,
+      origin: { ref: delivery.from.ref, title: oneLine(delivery.from.title, 200), agent: delivery.from.agent, chainId, hop: decision.hop, messageId: decision.messageId, replyWanted: true },
+    };
+    this.keep(decision.messageId, { source, owner: self, target, title: chat.title ?? target, fromSentinel: true, delivered: { delivery: 'queued' } });
+    const delivered = await this.deps.deliver(request, false);
+    if (!delivered) {
+      this.sent.delete(decision.messageId);
+      throw refused('not_delivered');
+    }
+    this.sent.get(decision.messageId)!.delivered = delivered;
+    return decision.messageId;
   }
 
   /** A sentinel's prompt, until its turn ends, `ms` pass, or `signal` aborts: its state, and its answer once it ended. */

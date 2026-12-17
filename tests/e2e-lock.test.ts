@@ -242,7 +242,8 @@ describe.skipIf(process.platform === 'win32')('a stale lock’s cleanup only sto
 describe('who a process is, on every platform', () => {
   it('reads a command line and who listens on a port (Windows has no ps or lsof)', async () => {
     const server = createServer();
-    await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
+    // localhost, as vite listens: on Windows that is ::1, an IPv6 row.
+    await new Promise<void>((r) => server.listen(0, 'localhost', r));
     try {
       expect(commandOf(process.pid)).toMatch(/node/i);
       expect(listeners((server.address() as AddressInfo).port)).toContain(process.pid);

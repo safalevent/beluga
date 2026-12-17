@@ -296,7 +296,7 @@ describe('the bridge bound to an agent\'s own place', () => {
   });
 
   it('the gateway bridge passes the label and whether its level is full', () => {
-    const ask = vi.fn(() => ({ id: TASK, state: 'sent', kind: 'ask', peerName: 'bob', steps: [] }));
+    const ask = vi.fn(() => ({ id: TASK, state: 'sent', kind: 'ask', peerId: 'bob-id', peerName: 'bob', steps: [] }));
     const s = { host: { currentChannel: 'room', viaIn: () => VIA, externalLevel: () => 'full' } } as unknown as Session;
     attachGateway(s, { ask } as never);
     gatewayBridge(s, HOME).askPerson({ person: 'bob', ask: 'x' });

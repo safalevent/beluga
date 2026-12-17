@@ -346,6 +346,8 @@ export interface Project {
   readonly gitOutside?: true;
   /** Origin is on GitHub (read from the git config): pull requests can be opened. */
   readonly github?: boolean;
+  /** Its git origin, without any sign-in in it (BLG-1434): how the same repository is found on your other computers. */
+  readonly origin?: string;
   /** Origin is on cnb.cool: its pull requests go through cnb.cool's OpenAPI (workspaces/cnb.ts), not gh. */
   readonly cnb?: boolean;
   /** Origin is on Azure DevOps: its pull requests go through Azure's REST API (workspaces/azure-api.ts), not gh. */

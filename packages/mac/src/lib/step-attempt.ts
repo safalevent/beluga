@@ -18,15 +18,24 @@ interface ToastSource {
 export function attemptStep(client: ToastSource, wsId: string, step: { readonly id: string; readonly label: string }, work: () => Promise<unknown>): Promise<void> {
   const before = client.store.getState().toast?.id;
   let error: string | undefined;
+  let reason: string | undefined;
   return whileBusy(wsId, async () => {
     try {
-      error = failureOf(await work());
+      const out = await work();
+      error = failureOf(out);
+      reason = error ? reasonOf(out) : undefined;
     } catch (err) {
       error = errorWords(err);
     }
     const said = client.store.getState().toast;
     if (!error && said && said.id !== before && (said.level === 'warn' || said.level === 'error')) error = said.text;
   }).then(() => {
-    if (error) openSheet({ kind: 'step_failed', wsId, step: step.id, label: step.label, error });
+    if (error) openSheet({ kind: 'step_failed', wsId, step: step.id, label: step.label, error, ...(reason ? { reason } : {}) });
   });
+}
+
+/** A failed answer's reason (`rebase`, `conflicts`…): the alert may offer its own fix for it. */
+export function reasonOf(out: unknown): string | undefined {
+  const reason = out && typeof out === 'object' ? (out as { reason?: unknown }).reason : undefined;
+  return typeof reason === 'string' ? reason : undefined;
 }

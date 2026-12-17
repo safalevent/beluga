@@ -9,7 +9,7 @@ import { FrameContext } from '../layout/frame.js';
 import { MachineProvider, useApp, useBeluga } from '../lib/beluga.js';
 import s from '../layout/Shell.module.css';
 import { MachineMark } from './MachineMark.js';
-import { paneOf, paneViewFor, windowViewFor } from './pane-model.js';
+import { loadShownConversation, paneOf, paneViewFor, windowViewFor } from './pane-model.js';
 import { background, retryMachine, useMachinePane } from './pane-clients.js';
 import { useMachineView } from './use-machines.js';
 import c from './machines.module.css';
@@ -102,6 +102,8 @@ function Synced({ machine, home, client, children }: { machine: string; home: So
   useLayoutEffect(() => {
     const want = paneViewFor(machine, windowView, client.store.getState().view);
     if (want) client.store.dispatch({ type: 'view', view: want });
+    // A worktree's whole conversation, not only what the computer said since its Beluga started.
+    loadShownConversation(client, machine, windowView);
     setShown(true);
   }, [machine, windowView, client]);
   // Shown: here while this window is (in front or not); left: in the background again.

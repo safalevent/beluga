@@ -53,5 +53,5 @@ export function whereabouts(dir: string): Whereabouts {
 /** Why this install mustn't start the friends network itself, or undefined when it may. */
 export function networkElsewhere(dir: string): string | undefined {
   const w = whereabouts(dir);
-  return w.here ? undefined : `Your friends network runs on ${w.name}, your Always On: this Beluga shows it through your link instead of running it.`;
+  return w.here ? undefined : `Your friends network runs on ${w.name}, which is you on the network now: this Beluga shows it through your link instead of running it.`;
 }

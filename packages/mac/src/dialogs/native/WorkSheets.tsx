@@ -24,7 +24,7 @@ import { Field, FormSheet, Popup, TextInput } from '../../components/FormSheet.j
 import { useActions } from '../../lib/actions.js';
 import { useApi, useApp, useBeluga, useMachine } from '../../lib/beluga.js';
 import { type NativeSheet, closeSheet, openSheet, useSheet } from '../../lib/sheets.js';
-import { whileBusy } from '../../lib/ws-busy.js';
+import { attemptStep } from '../../lib/step-attempt.js';
 import { RemoteWorktreeForm } from './RemoteWorktreeSheet.js';
 import { TemplateEditorSheet } from './TemplatesSheet.js';
 import { ContinueSheet } from './ContinueSheet.js';
@@ -294,6 +294,7 @@ function ConfirmSheet({ sheet, close }: { sheet: Extract<NativeSheet, { kind: 'c
 /** Check in, from the main folder, the files a pending-changes task put there: only the comment is asked. */
 function CheckInPendingSheet({ wsId, into, close }: { wsId: string; into: string; close: () => void }) {
   const api = useApi();
+  const { client } = useBeluga();
   const name = useApp((st) => findWorkspace(st.projects, wsId)?.name ?? '');
   const [comment, setComment] = useState(name);
   return (
@@ -306,8 +307,8 @@ function CheckInPendingSheet({ wsId, into, close }: { wsId: string; into: string
       onCancel={close}
       onSubmit={() => {
         close();
-        // The check-in takes cm a while: the branch control says Working… until it shows Checked in.
-        void whileBusy(wsId, () => api.workspaces.checkInPending(wsId, comment.trim()));
+        // The check-in takes cm a while: the branch control says Working… until it shows Checked in. One that didn't go opens the alert (the Mac shows no toasts).
+        void attemptStep(client, wsId, { id: 'checkin_pending', label: 'Check In…' }, () => api.workspaces.checkInPending(wsId, comment.trim()));
       }}
     >
       <Field label="Comment" htmlFor="checkin-comment">

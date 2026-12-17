@@ -84,6 +84,11 @@ export class MachineDoor {
     return screen.call(method, args);
   }
 
+  /** Send what waits for computer `id` now, when a screen of yours has its link up (else at its next welcome). */
+  flush(id: string): void {
+    [...this.screens].find((s) => s.machineId === id && s.live)?.sendWaiting();
+  }
+
   /** The computers a screen of this app drives right now (link up). */
   live(): string[] {
     return [...new Set([...this.screens].filter((s) => s.live).map((s) => s.machineId))];
@@ -113,6 +118,8 @@ class MachineScreen {
   private readonly inflight = new Map<string, string>();
   /** files.readRange calls sent, by id: what to keep their answer as. */
   private readonly ranges = new Map<string, RangeAsk>();
+  /** The screen's ping ids sent on this link, oldest first (BLG-1467): one link loses no frames, so its pongs come in order, id or not. */
+  private readonly pings: string[] = [];
   /** This app's own calls (call()), by id. */
   private readonly own = new Map<string, { resolve: (v: unknown) => void; reject: (e: Error) => void; timer: NodeJS.Timeout }>();
   private ownSeq = 0;
@@ -191,6 +198,10 @@ class MachineScreen {
       if (this.attention) this.link?.send(this.attention);
       return;
     }
+    if (frame.t === 'pong' && this.pings.length) {
+      this.toScreen(encodeFrame({ t: 'pong', id: this.pings.shift() }));
+      return;
+    }
     if (frame.t === 'result') {
       const own = this.own.get(frame.id);
       if (own) {
@@ -255,6 +266,12 @@ class MachineScreen {
       if (frame.t === 'call') this.toScreen(encodeFrame({ t: 'result', id: frame.id, ok: false, error: `${this.name} can’t be reached right now; Beluga keeps trying` }));
       return;
     }
+    if (frame.t === 'ping') {
+      if (!frame.id) return link.send(text);
+      this.pings.push(frame.id);
+      // Without its id: a computer on an older Beluga answers a bare pong, and this door adds the id back.
+      return link.send(encodeFrame({ t: 'ping' }));
+    }
     if (frame.t === 'call') {
       // A screen's id can't pass for one of this app's own.
       if (frame.id.startsWith(OWN_CALL)) return this.toScreen(encodeFrame({ t: 'result', id: frame.id, ok: false, error: 'That call id is taken' }));
@@ -274,7 +291,7 @@ class MachineScreen {
   }
 
   /** Send what waited for this computer, in order, while the link stays up. */
-  private sendWaiting(): void {
+  sendWaiting(): void {
     const outbox = this.opts.outbox;
     if (!outbox || !outbox.count(this.machineId)) return;
     void outbox
@@ -323,6 +340,8 @@ class MachineScreen {
     if (this.link !== socket) return;
     this.link = undefined;
     this.ranges.clear();
+    // Pings on the dropped link get no pong: the screen sees them wait, and they can't answer later ones.
+    this.pings.length = 0;
     for (const id of this.inflight.keys()) this.toScreen(encodeFrame({ t: 'result', id, ok: false, error: `The link to ${this.name} dropped before it answered; try again` }));
     this.inflight.clear();
     this.failOwn(`The link to ${this.name} dropped before it answered`);

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { EXTERNAL_ACCESS, type ExternalAccess, REFUSAL_KIND } from '../src/external/coverage.js';
 import { type Method, METHODS } from '../src/ipc/api.js';
+import { ALL_METHOD_ROWS, rowsHere } from '../src/external/adapters/tools/method-rows.js';
 
 const entries = Object.entries(EXTERNAL_ACCESS) as ReadonlyArray<readonly [Method, ExternalAccess]>;
 const refusals = entries.flatMap(([m, a]) => (typeof a === 'object' ? [[m, a.refused] as const] : []));
@@ -53,6 +54,9 @@ const WINDOW_ONLY: readonly Method[] = [
   'agentTerm.visual',
   'projects.openDevDrive',
   'workspaces.diffAhead',
+  'workspaces.fixFailedStep',
+  'session.dismissTaskRun',
+  'machines.here',
 ];
 
 /** Actions a tool should reach and does not yet: each waits on its proposed task. Nothing joins this list. */
@@ -99,6 +103,13 @@ describe('the external classification table', () => {
   it('gives Plastic and project set-up their tools (B2-94)', () => {
     for (const m of ['projects.plasticToAdd', 'projects.plasticBranches', 'projects.setTasksUse', 'projects.setWorkedOn', 'git.plasticReview', 'projects.devDrivePlan'] as const) expect(EXTERNAL_ACCESS[m], m).toBe('covered');
     for (const m of ['projects.setPendingChanges', 'projects.devDriveChat'] as const) expect(EXTERNAL_ACCESS[m], m).toBe('gated');
+  });
+
+  it('lists the Dev Drive tools only on Windows', () => {
+    const names = (platform: NodeJS.Platform) => rowsHere(ALL_METHOD_ROWS, platform).map((r) => r.name).filter((n) => n.includes('dev_drive'));
+    expect(names('win32')).toHaveLength(4);
+    expect(names('darwin')).toEqual([]);
+    expect(names('linux')).toEqual([]);
   });
 
   it('decides each API method, and nothing else', () => {

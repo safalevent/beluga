@@ -148,7 +148,7 @@ export const StepRow = memo(function StepRow({ step: given, open, onToggle, load
   const turnTime = isNow ? formatDuration(Math.max(0, now - turnSince)) : undefined;
   const head = (
     <>
-      {eta ? <span className={cx(s.etaFill, eta.over && s.etaOver)} style={{ width: `${(eta.fraction * 100).toFixed(2)}%` }} aria-hidden /> : null}
+      {eta?.bar ? <span className={cx(s.etaFill, eta.over && s.etaOver)} style={{ width: `${(eta.fraction * 100).toFixed(2)}%` }} aria-hidden /> : null}
       <span className={cx(s.chev, open && s.chevOpen, !canOpen && s.chevNone)}>
         <Icon name="chevronRight" size={9} />
       </span>

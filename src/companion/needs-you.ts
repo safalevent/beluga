@@ -660,7 +660,7 @@ export function waitingNeeds(state: DomainState): NeedsYou[] {
     ...state.approvals.map((a) => approvalItem(state, a)),
     ...state.questions.map((q) => questionItem(state, q)),
     ...state.gateway.tasks.flatMap((t) => gatewayItems(state, t)),
-    ...state.plans.plans.filter((p) => p.status !== 'done' && !p.closedAt).flatMap((p) => planItems(p, progressOf(state, p))),
+    ...state.plans.plans.filter((p) => p.status !== 'done' && !p.closedAt && !p.movedTo).flatMap((p) => planItems(p, progressOf(state, p))),
     ...knockItems(state),
     ...joinItems(state),
     ...offerItems(state),

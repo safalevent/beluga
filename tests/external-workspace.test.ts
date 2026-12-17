@@ -435,8 +435,16 @@ describe('worktree, merge and phone look tools', () => {
     worktrees = { ...worktrees, t1: { id: 't1', projectId: 'p2', name: 't1', archived: false, kind: 'worktree' } };
     expect(await call(c, 'start_task', { key: 'BOB-1', localChanges: true, from: 't1' })).toMatchObject({ error: 'not_found' });
     // The task's own mode is picked per task: pending changes, or its own branch. Pending changes never starts with the main folder's.
+    // On a git project it is refused before anything is asked or started.
+    const calls = vi.mocked(port.startTask).mock.calls.length;
+    expect(await call(c, 'start_task', { key: 'BOB-1', then: 'pending' })).toMatchObject({ error: 'invalid_request' });
+    expect(vi.mocked(port.startTask).mock.calls.length).toBe(calls);
+    const plastic = port.plastic as { projectOf: (id: string) => unknown };
+    const gitOnly = plastic.projectOf;
+    plastic.projectOf = () => ({ id: 'p1', name: 'api' });
     await call(c, 'start_task', { key: 'BOB-1', then: 'pending' });
     expect(vi.mocked(port.startTask).mock.calls.at(-1)).toEqual(['BOB-1', expect.anything(), undefined, undefined, 'pending']);
+    plastic.projectOf = gitOnly;
     await call(c, 'start_task', { key: 'BOB-1', then: 'branch', localChanges: true });
     expect(vi.mocked(port.startTask).mock.calls.at(-1)).toEqual(['BOB-1', expect.anything(), undefined, {}, 'branch']);
     expect(await call(c, 'start_task', { key: 'BOB-1', then: 'pending', localChanges: true })).toMatchObject({ error: 'invalid_request' });
@@ -466,6 +474,9 @@ describe('worktree, merge and phone look tools', () => {
     // No paths: start_task runs with no card, as before.
     await call(c, 'start_task', { key: 'BOB-1' });
     expect(cards).toHaveLength(0);
+    // A secret file never goes in, as with plastic_checkin: refused before any card.
+    expect(await call(c, 'start_task', { key: 'BOB-1', checkinPaths: ['board/c1.md', '.env'] })).toMatchObject({ error: 'capability_denied' });
+    expect(cards).toHaveLength(0);
     vi.mocked(port.startTask).mockImplementation(async () => made({ checkedIn: { paths: ['board/c1.md'], changeset: 42 } }));
     answer = 'no';
     expect(await call(c, 'start_task', { key: 'BOB-1', checkinPaths: ['board/c1.md'] })).toMatchObject({ error: 'declined' });
@@ -478,6 +489,9 @@ describe('worktree, merge and phone look tools', () => {
     // Always holds for the project: the next one has no card.
     await call(c, 'start_task', { key: 'BOB-1', checkinPaths: ['board/c2.md'] });
     expect(cards).toHaveLength(2);
+    // That Always is for check-ins only: a start straight to main still has its own card, and the other way round.
+    await call(c, 'start_task', { key: 'BOB-1', then: 'land' });
+    expect(cards).toHaveLength(3);
     vi.mocked(port.startTask).mockReset();
     vi.mocked(port.startTask).mockImplementation(async () => made());
     plastic.projectOf = gitOnly;
@@ -646,6 +660,17 @@ describe('what starts for an agent runs nothing as you', () => {
     t.board.startSettled(issue.key);
     expect(t.board.need(issue.key).starting).toBeUndefined();
     expect(describeIssue(t.board.state(), t.board.need(issue.key), 'p-me')).toMatch(/Worktree: w1/);
+    t.plans.stop();
+    t.work.stop();
+  });
+
+  it('a start from the app clears an earlier failed external start (B2-155)', async () => {
+    const t = setup();
+    const issue = t.board.create({ projectId: 'api', title: 'Fix', status: 'todo' }, t.work.me());
+    t.board.startPreparing(issue.key);
+    t.board.startSettled(issue.key, 'Disk full');
+    expect(await t.work.start(issue.key, { quiet: true })).toBe('w1');
+    expect(t.board.need(issue.key).starting).toBeUndefined();
     t.plans.stop();
     t.work.stop();
   });

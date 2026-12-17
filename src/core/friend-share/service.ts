@@ -892,7 +892,8 @@ export class FriendShares implements FriendSharing {
       const from = shared.branch;
       let ws = project.workspaces.find((w) => w.kind === 'worktree' && !w.archived && w.plasticTask?.from === from);
       if (!ws) {
-        ws = await ctl.manager.plasticTaskFrom(project.id, shared.name, { branch: from });
+        // Their changeset is their code: your .env files only come in if you fully trust them (as a handoff's).
+        ws = await ctl.manager.plasticTaskFrom(project.id, shared.name, { branch: from }, {}, trustOf(this.state, owner) === 'full');
         await ctl.refresh();
       }
       ctl.open(ws.id);
@@ -1088,7 +1089,7 @@ export class FriendShares implements FriendSharing {
       if (at) {
         // A Plastic task's fork: a task of yours on a new branch at their changeset, made from the server (no commits came).
         if (!project.plastic?.native || repOfIdentity(await ctl.manager.remoteOf(project.id)) !== at.rep) throw new Error(`${rec.name} on ${THIS_COMPUTER} isn’t a Plastic workspace of ${at.rep}`);
-        ws = await ctl.manager.plasticTaskFrom(project.id, name, { branch: got.meta.branch, base: at.base, baseCs: at.baseCs, cs: at.cs }, session);
+        ws = await ctl.manager.plasticTaskFrom(project.id, name, { branch: got.meta.branch, base: at.base, baseCs: at.baseCs, cs: at.cs }, session, full);
       } else {
         const branch = await ctl.manager.freeBranchName(project.root, name);
         await fetchFork(project.root, got, branch);

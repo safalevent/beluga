@@ -9,6 +9,9 @@ import { companionOf } from '../../companion/registry.js';
 import { familyReads } from './chat-family.js';
 import type { WorkspacePort } from '../ports/workspace.js';
 import { sessionPlastic } from './session-plastic.js';
+import { isSecretPath } from '../../core/shares.js';
+import { pendingFiles } from '../../workspaces/plastic-tasks.js';
+import { ToolRefusal } from '../domain/decide.js';
 
 /** The workspace port over a daemon's session. */
 export function sessionWorkspace(session: Session): WorkspacePort {
@@ -40,9 +43,19 @@ export function sessionWorkspace(session: Session): WorkspacePort {
         work.board.startSettled(key);
         throw err;
       };
+      // A folder in checkinPaths takes what is pending under it: a secret file there is refused, as a named one is.
+      const project = session.store.getState().projects.find((p) => p.id === issue.projectId);
+      if (checkinPaths?.length && project?.plastic?.native) {
+        const named = checkinPaths.map((p) => p.trim().replace(/\\/g, '/').replace(/^\.\/+/, '').replace(/\/+$/, '').toLowerCase());
+        const under = (file: string): boolean => named.some((rel) => file.toLowerCase() === rel || file.toLowerCase().startsWith(`${rel}/`));
+        const secret = (await pendingFiles(controller().manager.cm, project.root).catch(release)).find((f) => isSecretPath(f.path) && (under(f.path) || (f.from !== undefined && under(f.from))));
+        if (secret) release(new ToolRefusal('capability_denied', `${secret.path} holds secrets and is pending there: name the other files instead.`));
+      }
       // Read first: a source it can't read, too much, or changes that don't apply refuse before anything is made or checked in.
-      const carry = localChanges ? await controller().manager.prepareCarry(issue.projectId, localChanges.from, pending).catch(release) : undefined;
+      let carry = localChanges ? await controller().manager.prepareCarry(issue.projectId, localChanges.from, pending).catch(release) : undefined;
       const made = checkinPaths?.length ? await controller().mainSync.checkinMain(issue.projectId, checkinPaths, `Before ${issue.key}: ${checkinPaths.join(', ')}`.slice(0, 2000)).catch(async (err: unknown) => (await carry?.drop(), release(err))) : undefined;
+      // Read again after the check-in: what went in is on the task's branch, not something that comes along.
+      if (carry && made?.checkedIn.length) carry = await controller().manager.prepareCarry(issue.projectId, localChanges!.from, pending).catch(release);
       const ready = (async () => {
         const chatId = await work.start(key, { quiet: true, preparing: true, by: work.agentActor(by), ...(pending !== undefined ? { pending } : {}), ...(then === 'land' ? { land: true } : {}) }).catch(async (err: unknown) => {
           await carry?.drop();

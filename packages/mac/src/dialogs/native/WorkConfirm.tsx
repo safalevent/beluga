@@ -10,6 +10,7 @@ import { Icon, type IconName } from '../../components/Icon.js';
 import { Button } from '../../components/ui.js';
 import { toast, useApi, useApp, useBeluga } from '../../lib/beluga.js';
 import type { AskedWork } from '../../lib/work-confirm.js';
+import { attemptStep } from '../../lib/step-attempt.js';
 import { MergeReview } from './MergeReview.js';
 import s from './work-confirm.module.css';
 import { primaryKey } from '../../lib/shortcuts-model.js';
@@ -181,9 +182,9 @@ export function startWork(api: ReturnType<typeof useApi>, client: ReturnType<typ
     case 'commit':
       return void w.commit(wsId);
     case 'merge':
-      return void w.merge(wsId);
+      return void attemptStep(client, wsId, { id: 'merge', label: 'Merge' }, () => w.merge(wsId));
     case 'merge_push':
-      return void w.merge(wsId, { push: true });
+      return void attemptStep(client, wsId, { id: 'merge_push', label: 'Merge and Push' }, () => w.merge(wsId, { push: true }));
     case 'merge_claude':
       return void (keep && Object.keys(keep).length ? w.askClaudeToMerge(wsId, keep) : w.askClaudeToMerge(wsId));
     case 'compact':

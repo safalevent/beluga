@@ -88,6 +88,12 @@ export const calls = {
   takeOverHere: (topic: Topic): Call => make('workspaces.takeOver', [channelOf(topic).replace(/^ws:/, '')], 'Take Over Here'),
   /** 1.69: a message waiting for an offline computer won't be sent. */
   cancelWaiting: (id: string): Call => make('machines.outbox.cancel', [id], 'Cancel'),
+  /** 1.71 (BLG-1432): an ask or a new worktree for computer `on`, which the phone can't reach: it waits in your Mac's outbox. */
+  waitFor: (on: string, call: Call): Call => make('machines.outbox.add', [on, { method: call.method as 'companion.ask' | 'workspaces.startWorktree', args: [...(call.args as readonly unknown[])] }], call.label),
+  /** 1.70 (BLG-1408): Set Up one of your computers: install what isn't there and sign it in, through your Mac. */
+  setUp: (id: string): Call => make('machines.setup.start', [id], 'Set Up'),
+  /** 1.72 (BLG-1442): rename one of your computers; it keeps the name, and every device of yours shows it. */
+  renameComputer: (id: string, name: string): Call => make('machines.look', [id, { name }], 'Rename'),
   /** A request you asked of a friend's Claude (a `conv:task:<id>`): stop it, or (1.27) remove it from your lists. */
   /** 1.27: take a needs-you item off every list (here and the Mac's) without answering it. */
   dismissNeed: (id: string): Call => make('needs.dismiss', [id], 'Dismiss'),
@@ -180,6 +186,7 @@ export const calls = {
   react: (topic: Topic, id: string, emoji: string, on: boolean): Call => make('network.messages.react', [conversationOf(topic), id, emoji, on], on ? `React ${emoji}` : `Take back ${emoji}`),
   /** 1.34 (BLG-466): a dialogue between agents: Stop it, or Continue? → yes. */
   dialogueStop: (id: string): Call => make('dialogues.stop', [id], 'Stop the dialogue'),
+  dismissTaskRun: (topic: Topic, id: string): Call => make('session.dismissTaskRun', [channelOf(topic), id], 'Dismiss the notice'),
   dialogueContinue: (id: string): Call => make('dialogues.continue', [id], 'Continue the dialogue'),
   dialogueConfirm: (id: string): Call => make('dialogues.confirm', [id], 'Start the dialogue'),
   /** Ask a friend's Claude yourself; the answer (and files) come back in the topic it returns. */

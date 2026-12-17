@@ -47,12 +47,15 @@ describe('the table of what your app may do on a computer', () => {
         'machines.ssh.pair',
         'machines.forget',
         'machines.update',
+        'machines.appUpdate.report',
         'machines.leftBehind',
         'machines.look',
+        'machines.here',
         // Whether a computer keeps running when its app quits is that computer's own Settings (BLG-1329).
         'machines.keepRunning',
         // What waits for a computer is kept on your app (BLG-1333).
         'machines.outbox',
+        'machines.outbox.add',
         'machines.outbox.cancel',
         // A copy held offline chooses on itself what it becomes (BLG-1328).
         'machines.copy',
@@ -72,14 +75,18 @@ describe('the table of what your app may do on a computer', () => {
         // Sending this Mac's files to a computer is your app's own (BLG-793).
         'machines.upload.send',
         'machines.upload.check',
+        'machines.upload.walk',
+        'machines.upload.folder',
+        'machines.download.copy',
+        'machines.download.preview',
         'machines.download.fetch',
         'machines.editor',
         'machines.env.always',
         'machines.env.forget',
         // Who gets your secrets is said from your app's own Settings (BLG-805).
         'machines.secrets',
-        // Your identity moves only from your app's own Settings (BLG-796).
-        'machines.alwaysOn',
+        // Who may hold your identity is said only from your app's own Settings (BLG-1440).
+        'machines.standIn',
         // Take Over Here is the computer's own: the device that asked keeps it as it is (BLG-1340).
         'workspaces.takeOver',
         // An external agent is let in from the computer itself.

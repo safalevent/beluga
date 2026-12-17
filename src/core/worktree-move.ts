@@ -8,6 +8,7 @@ import { readPoint } from '../workspaces/plastic-pending.js';
 import { branchWithSpace, pendingFiles, shareableBranch } from '../workspaces/plastic-tasks.js';
 import type { Workspace } from '../workspaces/types.js';
 import { MoveTransfers } from './move-transfer.js';
+import { ScratchFiles, type ScratchFile, applyWip, landScratch, packScratch, packWip } from './worktree-carry.js';
 import { type PlanBranches } from './plans/move.js';
 import { dropBranches, sendBranches, takeBranches } from './plans/move-git.js';
 import { liveFrom } from './plans/progress.js';
@@ -23,7 +24,7 @@ import type { WorkspaceController } from './workspace-controller.js';
  * the old one archived here, only once the new one is there.
  *
  * A Plastic task in pending changes mode has no branch of its own: its pending files go in the
- * package themselves (version 2), with the changeset its folder is on, and a task in the same mode
+ * package themselves (version 3), with the changeset its folder is on, and a task in the same mode
  * is made there with them. Nothing is checked in, and nothing goes to the Plastic server.
  */
 
@@ -38,13 +39,18 @@ export interface WorktreeCheck {
 }
 
 export interface WorktreePackage {
-  /** 2: a pending changes task's, with `pending` (an older Beluga refuses it rather than make a task on the branch itself). */
-  readonly version: 1 | 2;
+  /** 2: it carries changes not committed or scratch files (an older Beluga there refuses it rather than drop them). 3: a pending changes task's, with `pending` (a Beluga that reads only 1 and 2 would make a task on the worked-on branch itself, whose agent checks in there). */
+  readonly version: 1 | 2 | 3;
   /** `baseCs`: a Plastic task's, the changeset of its base it began at (for "behind"). */
   readonly ws: { readonly name: string; readonly branch: string; readonly agent?: AgentRef; readonly model?: string; readonly baseCs?: number };
   readonly history: readonly LogItem[];
   readonly git: PlanBranches;
   readonly project: { readonly name: string; readonly origin?: string };
+  /** Its changes not committed: a binary patch on its branch, base64 (BLG-1413). */
+  readonly wip?: string;
+  /** Its .beluga/scratch files, newest first; `scratchLeft` stayed in its archive (too many or too big). */
+  readonly scratch?: readonly ScratchFile[];
+  readonly scratchLeft?: number;
   /** A pending changes task's: the changeset its folder is on, and its own pending files (`data`: base64; none for a deleted one). `ws.branch` is the branch it works on. */
   readonly pending?: { readonly cs: number; readonly files: readonly { readonly path: string; readonly gone: boolean; readonly data?: string }[] };
 }
@@ -60,11 +66,14 @@ const Branch = z
 
 const Package = z
   .object({
-    version: z.union([z.literal(1), z.literal(2)]),
+    version: z.union([z.literal(1), z.literal(2), z.literal(3)]),
     ws: z.object({ name: z.string().min(1).max(200), branch: Branch, agent: z.unknown().optional(), model: z.string().max(100).optional(), baseCs: z.number().int().min(0).optional() }),
     history: z.array(z.object({ id: z.string(), channel: z.string(), type: z.string() }).passthrough()).max(50_000),
     git: z.union([z.object({ branches: z.array(Branch).max(1), via: z.literal('origin') }), z.object({ branches: z.array(Branch).max(1), via: z.literal('bundle'), bundle: z.string() })]),
     project: z.object({ name: z.string(), origin: z.string().optional() }),
+    wip: z.string().optional(),
+    scratch: ScratchFiles.optional(),
+    scratchLeft: z.number().int().min(0).optional(),
     pending: z.object({ cs: z.number().int().min(0), files: z.array(z.object({ path: z.string().min(1).max(1000), gone: z.boolean(), data: z.string().optional() })).max(100_000) }).optional(),
   })
   .passthrough();
@@ -102,7 +111,10 @@ export class WorktreeMover {
     return { name: ws.name, branch: ws.branch ?? ws.base!, dirty: dirty.slice(0, DIRTY_SHOWN).concat(dirty.length > DIRTY_SHOWN ? [`${dirty.length - DIRTY_SHOWN} more`] : []), busy: this.busy(id), project: await this.project(ws) };
   }
 
-  /** Packed to go: its branch sent where the other side can fetch it, its conversation. Changes not committed are committed only with `commit`. */
+  /**
+   * Packed to go: its branch sent where the other side can fetch it, its conversation, its scratch
+   * folder. Changes not committed go along as they are (BLG-1413), or are committed first with `commit`.
+   */
   async packOut(id: string, opts: { readonly commit?: boolean; readonly to: string }): Promise<{ readonly token: string; readonly chunks: number }> {
     const ws = this.need(id);
     if (this.busy(id)) throw new Error(`Its agent, or a thread of it, is at work: let it finish its turn, then continue it on ${opts.to}`);
@@ -110,20 +122,27 @@ export class WorktreeMover {
     if (plastic && !shareableBranch(ws.branch ?? ws.base!)) throw new Error(branchWithSpace(ws.branch ?? ws.base!));
     const c = await this.check(id);
     if (ws.plasticTask?.pendingMode) return this.transfers.send(await this.pendingPackage(ws, c.project), 'This task');
-    if (c.dirty.length && !opts.commit) throw new Error(`It has changes not committed (${c.dirty.join(', ')})`);
-    const wip = `Work in progress, before continuing on ${opts.to}`;
-    // A Plastic task's are checked in to its branch: the other computer takes them from the server.
+    const message = `Work in progress, before continuing on ${opts.to}`;
+    // A Plastic task's can't go as a patch: they are checked in to its branch, and the other computer takes them from the server.
+    if (c.dirty.length && plastic && !opts.commit) throw new Error(`It has changes not committed (${c.dirty.join(', ')})`);
     // Through the manager: what came along as the task started stays out of it (workspaces/carried.ts).
-    if (c.dirty.length) await (plastic || ws.carried ? this.deps.controller.manager.commitAll(id, wip, { orAsBeluga: true }) : commitAll(ws.path, wip, { orAsBeluga: true }));
+    if (c.dirty.length && opts.commit) await (plastic || ws.carried ? this.deps.controller.manager.commitAll(id, message, { orAsBeluga: true }) : commitAll(ws.path, message, { orAsBeluga: true }));
+    // After a commit too: files that came along stay uncommitted, and go as they are (a Plastic task's never go as a patch).
+    const wip = c.dirty.length && !plastic ? await packWip(ws.path) : undefined;
+    const scratch = packScratch(ws.path);
     const root = this.deps.store.getState().projects.find((p) => p.workspaces.some((w) => w.id === id))?.root ?? ws.projectRoot;
     const git = await sendBranches(root, [ws.branch!], plastic);
     if (!git) throw new Error(`Its branch ${ws.branch} isn’t here`);
+    const carries = Boolean(wip || scratch.files.length);
     const pkg: WorktreePackage = {
-      version: 1,
+      version: carries ? 2 : 1,
       ws: { name: ws.name, branch: ws.branch!, ...(ws.agent ? { agent: ws.agent } : {}), ...(ws.model ? { model: ws.model } : {}), ...(ws.plasticTask ? { baseCs: ws.plasticTask.baseCs } : {}) },
       history: this.history(id),
       git,
       project: c.project,
+      ...(wip ? { wip } : {}),
+      ...(scratch.files.length ? { scratch: scratch.files } : {}),
+      ...(scratch.left ? { scratchLeft: scratch.left } : {}),
     };
     return this.transfers.send(pkg, 'This worktree');
   }
@@ -136,13 +155,16 @@ export class WorktreeMover {
     const bytes = files.reduce((n, f) => (f.gone ? n : n + statSync(at(f.path)).size), 0);
     const max = this.deps.pendingMax ?? PENDING_MOVE_MAX;
     if (bytes > max) throw new Error(`Its pending files are ${Math.ceil(bytes / (1024 * 1024))} MB, and at most ${Math.floor(max / (1024 * 1024))} MB go to another computer: put its work in the main folder and check some of it in first`);
+    // shortcut: scratch files too many or too big to go are lost (its archive here keeps no folder), not counted; say so if that happens.
+    const scratch = packScratch(ws.path);
     return {
-      version: 2,
+      version: 3,
       ws: { name: ws.name, branch: ws.base!, ...(ws.agent ? { agent: ws.agent } : {}), ...(ws.model ? { model: ws.model } : {}) },
       history: this.history(ws.id),
       git: { branches: [], via: 'origin' },
       project,
       pending: { cs: point.cs, files: files.map((f) => (f.gone ? f : { ...f, data: readFileSync(at(f.path)).toString('base64') })) },
+      ...(scratch.files.length ? { scratch: scratch.files } : {}),
     };
   }
 
@@ -161,7 +183,7 @@ export class WorktreeMover {
     const project = this.deps.store.getState().projects.find((p) => p.id === projectId && p.root);
     if (!project) throw new Error('That project isn’t here');
     // A Plastic project's branch is on its server: only checked, and the folder made here takes it over. A pending changes task has none.
-    const made = pkg.pending ? [] : await takeBranches(project.root, pkg.git, project.plastic?.native ? m.cm : undefined);
+    const made = pkg.pending ? [] : await takeBranches(project.root, pkg.git, { force: true, ...(project.plastic?.native ? { cm: m.cm } : {}) });
     try {
       const extra = { continuedFrom: from, carryFrom: `your agent on ${from}`, ...(pkg.ws.agent ? { agent: pkg.ws.agent as AgentRef } : {}), ...(pkg.ws.model ? { model: pkg.ws.model } : {}) };
       const sent = pkg.pending ? new Map(pkg.pending.files.map((f) => [f.path, f.data ?? ''])) : undefined;
@@ -169,11 +191,20 @@ export class WorktreeMover {
         pkg.pending && sent
           ? await m.takePendingTask(projectId, pkg.ws.name, { base: pkg.ws.branch, cs: pkg.pending.cs, files: pkg.pending.files.map((f) => ({ path: f.path, gone: f.gone })), read: (rel) => Buffer.from(sent.get(rel) ?? '', 'base64') }, extra)
           : await m.createWorktreeOn(projectId, pkg.ws.name, pkg.ws.branch, extra, pkg.ws.baseCs !== undefined ? { baseCs: pkg.ws.baseCs } : {});
+      try {
+        if (pkg.wip) await applyWip(ws.path, pkg.wip);
+        if (pkg.scratch?.length) landScratch(ws.path, pkg.scratch);
+      } catch (err) {
+        await this.deps.controller.archive(ws.id, true, { quiet: true }).catch(() => undefined);
+        throw err;
+      }
+      const carried = [pkg.wip ? 'its changes not committed' : '', pkg.scratch?.length ? 'its scratch folder' : ''].filter(Boolean).join(' and ');
+      const left = pkg.scratchLeft ? ` ${pkg.scratchLeft} scratch file${pkg.scratchLeft === 1 ? '' : 's'} too big to bring stay in its archive on ${from}.` : '';
       const channel = `${WS}${ws.id}`;
       const at = (this.deps.now ?? Date.now)();
       m.saveHistory(ws.id, [
         ...pkg.history.map((l) => ({ ...l, channel }) as LogItem),
-        { id: `continued-${at}`, type: 'system', channel, text: `Continued here from ${from} ${pkg.pending ? `with its pending changes, on ${pkg.ws.branch}` : `on ${pkg.ws.branch}`}. Its agent here starts fresh: your next message takes this conversation along.`, ts: at, level: 'info' } as LogItem,
+        { id: `continued-${at}`, type: 'system', channel, text: `Continued here from ${from} ${pkg.pending ? `with its pending changes, on ${pkg.ws.branch}` : `on ${pkg.ws.branch}`}${carried ? `, with ${carried}` : ''}. Its agent here starts fresh: your next message takes this conversation along.${left}`, ts: at, level: 'info' } as LogItem,
       ]);
       await this.deps.controller.refresh();
       return ws.id;

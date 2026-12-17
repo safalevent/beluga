@@ -17,6 +17,7 @@ import { dropEpics, syncEpics } from './epics.js';
 import type { BodyInput, PlanOp, TaskInput } from './edit.js';
 import { type Autonomy, type Plan, type PlanRole, type TestsAt, activeDecisions, allTasks, autonomyOf, checkerOf, filedUnder, findMilestone, planAutonomy, planForHome, planTaskOfIssue, planTitle, plansOfHome, reviewerOf, roleAgent } from './model.js';
 import { PlanMover } from './move-work.js';
+import { PlanCarry, landCarried } from './carry.js';
 import { answersTo, issueForWorkspace } from '../board/model.js';
 import { type PilotDeps, PlanPilot } from './pilot.js';
 import { type MilestoneView, liveFrom } from './progress.js';
@@ -147,6 +148,7 @@ export class PlansWork {
 
   constructor(private readonly deps: PlansWorkDeps) {
     this.plans = deps.plans;
+    this.carry = new PlanCarry(deps.plans.dir);
     this.reviewer = new DraftReviewer({
       store: deps.store,
       plans: deps.plans,
@@ -209,6 +211,7 @@ export class PlansWork {
       ...(deps.forYou ? { forYou: deps.forYou } : {}),
       ...(deps.rescueMs !== undefined ? { rescueMs: deps.rescueMs } : {}),
       structure: (plan) => this.structure(plan.id),
+      carried: (planId, milestone, project, dir) => this.landCarried(planId, milestone, project, dir),
     });
     this.mover = new PlanMover({
       store: deps.store,
@@ -222,6 +225,7 @@ export class PlansWork {
         this.pilot.schedule();
       },
       me: () => this.me(),
+      carry: this.carry,
       ...(deps.now ? { now: deps.now } : {}),
     });
     // A task of a plan: its worktree's Claude knows the plan and what runs beside it.
@@ -239,6 +243,16 @@ export class PlansWork {
   }
 
   private readonly offWorktree: (() => void) | undefined;
+
+  /** What a moved plan's milestones carried, kept until their next agents start (BLG-1447). */
+  private readonly carry: PlanCarry;
+
+  /** A moved milestone's new worktree gets what its worktree on the other computer carried. → words, or none. */
+  private async landCarried(planId: string, milestone: string, project: string, dir: string): Promise<string | undefined> {
+    const item = this.carry.take(planId, milestone, project);
+    if (!item) return undefined;
+    return landCarried(dir, item, this.plans.get(planId)?.movedFrom?.name ?? 'the other computer');
+  }
 
   private homeGone(home: string): void {
     for (const plan of this.plans.list()) {

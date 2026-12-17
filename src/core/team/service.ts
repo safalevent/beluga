@@ -1,14 +1,15 @@
 import { randomBytes } from 'node:crypto';
 import path from 'node:path';
-import { type BelugaInfo, type Feature, TEAM_FEATURES, cannotTake } from '../../net/mesh/features.js';
-import { readJson, writeJson } from '../../net/mesh/files.js';
-import type { GitHubRepo } from '../../workspaces/github.js';
+import { type Feature, TEAM_FEATURES, cannotTake } from '../../net/mesh/features.js';
 import { Courier } from '../friend-share/courier.js';
-import type { NoticeEvent } from '../notify.js';
-import type { Action, Store } from '../store.js';
+import type { Action } from '../store.js';
 import { fingerprint, pairKey, repoKey, repoLabel } from './fingerprint.js';
-import type { ProjectTeam, TeamOffer, TeamState } from './model.js';
+import type { TeamState } from './model.js';
 import { type TeamMsg, parseTeamFrame } from './protocol.js';
+import { ownIds } from './own-ids.js';
+import { type HubHost, type HubState, type RelayProject, type SatCall, TeamHub, isHereRef, membersFromHub, refOf, splitRef, viewFromHub } from './account.js';
+import { RELAY_OUTBOX, loadTeams, saveTeams, takeRelayOutbox } from './team-files.js';
+import { type ViewSource, hubStateFor, teamSource, viewOf } from './team-view.js';
 import { type Member, TeamRosters } from './roster.js';
 import { COMPUTER_WORD } from '../../shared/assistant.js';
 
@@ -32,97 +33,23 @@ import { COMPUTER_WORD } from '../../shared/assistant.js';
  *   Changes reach everyone (board-sync.ts passes on what it hasn't seen).
  *
  * Files: `teams.json` (links and offers), `team-roster.json` (who's on each team),
- * `team-outbox.json` (what waits for a teammate's Mac).
+ * `team-outbox.json` (what waits for a teammate's Mac). They travel with your network: the computer
+ * that is you keeps every team-up of your account's, and your other computers' projects work
+ * through it (account.ts, BLG-1476).
  */
 
-/** What the service needs from the mesh node (net/mesh/mesh.ts). */
-export interface TeamMesh {
-  readonly peerId: string;
-  isFriend(peerId: string): boolean;
-  isLinked(peerId: string): boolean;
-  nameFor(peerId: string): string;
-  belugaOf(peerId: string): BelugaInfo | undefined;
-  sendTeam(peerId: string, payload: unknown): boolean;
-  /** Mail what still waits before this Mac leaves the network. */
-  onLeaving?(fn: () => Promise<unknown>): () => void;
-  /** Leave a frame in their mailbox (BLG-272; none: no mailbox). */
-  mail?(peerId: string, t: 'team', payload: unknown): Promise<boolean>;
-  /** How long a frame waits for their link before it's mailed (undefined: no mailbox). */
-  readonly mailAfterMs?: number | undefined;
-  offer(features: readonly Feature[], on: boolean): void;
-  /** A one-time friend invitation only `for` can use (a friend request to a teammate, BLG-510). */
-  createInvite?(opts: { ttlMs?: number; for?: string }): Promise<{ readonly id: string; readonly link: string; readonly expiresAt: number }>;
-  on(event: 'team', fn: (from: string, payload: unknown) => void): unknown;
-  on(event: 'link', fn: (peerId: string) => void): unknown;
-  off(event: 'team', fn: (from: string, payload: unknown) => void): unknown;
-  off(event: 'link', fn: (peerId: string) => void): unknown;
-}
-
-export interface TeamDeps {
-  readonly store: Store;
-  readonly mesh: TeamMesh;
-  /** Where its files live (normally ~/.beluga); null: memory only (tests). */
-  readonly dir: string | null;
-  /** A project's GitHub repository, from its origin remote. */
-  readonly repoOf: (projectId: string) => Promise<GitHubRepo | undefined>;
-  /** A Plastic project's repository as a key and a name (none: not a Plastic project). */
-  readonly plasticOf?: (projectId: string) => Promise<{ readonly key: string; readonly label: string } | undefined>;
-  readonly notify?: (e: NoticeEvent) => void;
-  readonly toast?: (text: string, level: 'info' | 'success' | 'warn' | 'error') => void;
-  /** Someone on a team of yours asked to be friends (BLG-510): shown like a friend request from a room. */
-  readonly onFriendAsk?: (ask: { readonly from: string; readonly name: string; readonly link: string; readonly expiresAt: number; readonly via: string }) => void;
-  readonly now?: () => number;
-}
+export type { OfferRec, TeamDeps, TeamLink, TeamMesh, TeamPart } from './service-types.js';
+import type { OfferRec, TeamDeps, TeamLink, TeamPart } from './service-types.js';
 
 /** How long a friend request to a teammate lasts (as one from a room). */
 const BEFRIEND_TTL_MS = 24 * 60 * 60_000;
-
-/** One pair of teammates on one project: the id both Macs use for it. */
-export interface TeamLink {
-  readonly id: string;
-  readonly peerId: string;
-  readonly projectId: string;
-  /** Their project's name on their Mac (their Claude's requests name it). */
-  readonly theirProject: string;
-  readonly since: number;
-}
-
-interface OfferRec {
-  readonly peerId: string;
-  readonly projectId: string;
-  readonly state: TeamOffer['state'];
-  readonly at: number;
-  /** Asked (yours) or invited (theirs): the link id it would become. */
-  readonly link?: string;
-  readonly theirProject?: string;
-  /** Not now: hidden until they ask. */
-  readonly dismissed?: boolean;
-  /** Who their invite said is on the team already. */
-  readonly team?: readonly string[];
-  /** Two friends already on one team, linked by themselves (never shown as an offer). */
-  readonly auto?: boolean;
-}
-
-/** What other parts of team boards add to the state, and hear about links (board-sync.ts, plan-share.ts). */
-export interface TeamPart {
-  /** A link formed (or was there at start): catch up with that teammate. */
-  joined?(link: TeamLink, fresh: boolean): void;
-  /** A link went (someone left). */
-  left?(link: TeamLink): void;
-  /** A teammate's Mac came online. */
-  linkUp?(peerId: string): void;
-  /** A message this part handles; true when it took it. */
-  receive?(from: string, m: TeamMsg): boolean;
-  /** Its share of the state screens see. */
-  view?(): Partial<TeamState>;
-  onAction?(action: Action): void;
-  stop?(): void;
-}
 
 const REPOS_GAP_MS = 5_000;
 /** Left links remembered, so a late invite or accept for one can't make that team again. */
 const MAX_LEFT_LINKS = 500;
 const keyOf = (peerId: string, projectId: string): string => `${peerId}|${projectId}`;
+/** What the hub itself answers: finding teammates, links and the roster. The rest is the project's computer's. */
+const HUB_KINDS: ReadonlySet<string> = new Set(['repos', 'invite', 'accept', 'decline', 'leave', 'removed', 'roster', 'befriend']);
 const newLink = (): string => `tl_${randomBytes(9).toString('base64url')}`;
 
 export class TeamBoards {
@@ -145,14 +72,23 @@ export class TeamBoards {
   readonly now: () => number;
   /** Who's on each team (BLG-510). */
   readonly rosters: TeamRosters;
+  /** On the computer that is you: your other computers' projects go through it (BLG-1476). */
+  readonly hub: TeamHub | undefined;
+  /** On another computer of yours: what the hub said last. */
+  private fromHub: HubState | undefined;
 
   constructor(readonly deps: TeamDeps) {
     this.now = deps.now ?? Date.now;
-    this.rosters = new TeamRosters(deps.dir);
+    const sat = deps.satellite;
+    // The roster and links are the hub's: a computer that isn't you keeps none of its own.
+    this.rosters = new TeamRosters(sat ? null : deps.dir);
+    // What a computer of yours sent while it wasn't you goes with what you send now.
+    if (deps.dir && !sat) takeRelayOutbox(deps.dir);
+    this.hub = !sat && deps.here ? new TeamHub(this.hubHost()) : undefined;
     const { mesh } = deps;
     this.courier = new Courier<TeamMsg>(
       { isLinked: (p) => mesh.isLinked(p), send: (p, payload) => mesh.sendTeam(p, payload), parse: parseTeamFrame, mail: (p, payload) => mesh.mail?.(p, 'team', payload) ?? Promise.resolve(false), mailAfterMs: () => mesh.mailAfterMs },
-      deps.dir ? path.join(deps.dir, 'team-outbox.json') : undefined,
+      deps.dir ? path.join(deps.dir, sat ? RELAY_OUTBOX : 'team-outbox.json') : undefined,
       // Who has which change shows on the tasks (BLG-273).
       () => this.publish(),
     );
@@ -161,6 +97,18 @@ export class TeamBoards {
 
   get self(): string {
     return this.deps.mesh.peerId;
+  }
+
+  private own: ReadonlySet<string> | undefined;
+  /** Every id of mine: now, and the ones I was before on this computer (BLG-1478). */
+  get mine(): ReadonlySet<string> {
+    this.own ??= ownIds(this.deps.dir, this.self);
+    return this.own;
+  }
+
+  /** One of my own ids: never a teammate, and a link to it is ignored. */
+  isMine(peerId: string): boolean {
+    return this.mine.has(peerId);
   }
 
   /** Add a part (before start). */
@@ -176,8 +124,16 @@ export class TeamBoards {
   }
 
   async start(): Promise<void> {
-    this.load();
+    const sat = this.deps.satellite;
+    if (!sat) this.load();
+    this.rosters.dropOwn(this.mine, this.self);
     const { mesh, store } = this.deps;
+    if (sat) {
+      const onState = (s: HubState): void => this.adopt(s);
+      sat.on('state', onState);
+      this.offs.push(() => void sat.off('state', onState));
+      if (sat.last) this.adopt(sat.last, false);
+    }
     const onTeam = (from: string, payload: unknown): void => this.onFrame(from, payload);
     const onLink = (peerId: string): void => this.linkUp(peerId);
     mesh.on('team', onTeam);
@@ -192,32 +148,65 @@ export class TeamBoards {
     if (mesh.onLeaving) this.offs.push(mesh.onLeaving(() => this.courier.mailAll()));
     this.courier.start();
     // Teams from before rosters: they start from your own links.
-    for (const link of Object.values(this.links)) this.onRoster(link, link.since);
-    for (const link of Object.values(this.links)) for (const p of this.parts) p.joined?.(link, false);
+    const links = Object.values(this.links).filter((l) => !this.isMine(l.peerId));
+    if (!sat) for (const link of links) this.onRoster(link, link.since);
+    if (!sat) for (const link of links.filter((l) => isHereRef(l.projectId))) for (const p of this.parts) p.joined?.(link, false);
     this.publish();
     await this.refreshRepos();
-    for (const peer of this.linkedFriends()) this.sendRepos(peer, true);
+    if (!sat) for (const peer of this.linkedFriends()) this.sendRepos(peer, true);
   }
 
   stop(): void {
     this.stopped = true;
     clearTimeout(this.reposTimer);
     this.courier.stop();
+    this.hub?.stop();
     for (const off of this.offs.splice(0)) off();
     for (const p of this.parts) p.stop?.();
     this.deps.store.dispatch({ type: 'team_off' });
   }
 
+  /**
+   * A teammate's identity moved (BLG-1477, their old key signed it): their team links, offers and
+   * roster lines go to the new id, so the team carries on with them as it was.
+   */
+  movePeer(from: string, to: string): void {
+    if (from === to || this.isMine(to)) return;
+    let changed = false;
+    this.links = Object.fromEntries(Object.entries(this.links).map(([id, l]) => {
+      if (l.peerId !== from) return [id, l];
+      changed = true;
+      return [id, { ...l, peerId: to }];
+    }));
+    this.offers = Object.fromEntries(Object.values(this.offers).map((o) => {
+      if (o.peerId !== from) return [keyOf(o.peerId, o.projectId), o];
+      changed = true;
+      return [keyOf(to, o.projectId), { ...o, peerId: to }];
+    }));
+    if (changed) this.save();
+    if (this.rosters.movePeer(from, to) || changed) this.publish();
+  }
+
   // ------------------------------------------------------------------ reading
 
-  /** Every link (pair of teammates on a project). */
+  /** Every link (pair of teammates on a project) of this computer's projects: what the parts work on. */
   allLinks(): readonly TeamLink[] {
-    return Object.values(this.links).filter((l) => this.deps.mesh.isFriend(l.peerId));
+    return this.everyLink().filter((l) => isHereRef(l.projectId));
   }
 
   linkById(id: string): TeamLink | undefined {
     const link = this.links[id];
-    return link && this.deps.mesh.isFriend(link.peerId) ? link : undefined;
+    return link && isHereRef(link.projectId) && this.deps.mesh.isFriend(link.peerId) && !this.isMine(link.peerId) ? link : undefined;
+  }
+
+  /** Every link of your account's, whichever computer of yours has its project (BLG-1476). */
+  private everyLink(): readonly TeamLink[] {
+    return Object.values(this.links).filter((l) => this.deps.mesh.isFriend(l.peerId) && !this.isMine(l.peerId));
+  }
+
+  /** The links of one project, keyed as this computer keys it (account.ts). */
+  private linksIn(ref: string): readonly TeamLink[] {
+    return this.everyLink().filter((l) => l.projectId === ref);
   }
 
   /** The links of one project. */
@@ -246,7 +235,7 @@ export class TeamBoards {
 
   /** The names of who's on a project's team (not me). */
   teamNames(projectId: string): string[] {
-    return this.rosters.members(projectId, this.self).map((m) => (this.deps.mesh.isFriend(m.peerId) ? this.deps.mesh.nameFor(m.peerId) : m.name));
+    return this.rosters.members(projectId, this.mine).map((m) => (this.deps.mesh.isFriend(m.peerId) ? this.deps.mesh.nameFor(m.peerId) : m.name));
   }
 
   /** Why a teammate's Beluga can't take this (said the cannotTake way), or undefined. */
@@ -266,7 +255,8 @@ export class TeamBoards {
    * Team Up (yes) or Not Now (no) on an offer. Yes works without one too, for a friend whose Mac
    * has the repository (Team Up With ▸, Invite to Team ▸): Not Now never stops you asking later.
    */
-  answer(peerId: string, projectId: string, yes: boolean): void {
+  answer(peerId: string, projectId: string, yes: boolean): void | Promise<void> {
+    if (this.deps.satellite) return this.deps.satellite.call('answer', projectId, peerId, yes).then(() => undefined);
     const repo = this.repos.get(projectId);
     const has = repo && this.theirs.get(peerId)?.has(fingerprint(pairKey(this.self, peerId), repo.key));
     const rec = this.offers[keyOf(peerId, projectId)] ?? (yes && has ? { peerId, projectId, state: 'found' as const, at: this.now() } : undefined);
@@ -300,7 +290,9 @@ export class TeamBoards {
   }
 
   /** Leave a project's team (one teammate, or all of them). Your tasks stay on your board. */
-  leave(projectId: string, peerId?: string): void {
+  leave(projectId: string, peerId?: string): void | Promise<void> {
+    if (this.deps.satellite) return this.deps.satellite.call('leave', projectId, peerId).then(() => undefined);
+    projectId = this.teamRef(projectId);
     const gone = this.leaveLinks(projectId, peerId);
     if (!gone.length) return;
     const repo = this.repos.get(projectId)?.label ?? this.projectName(projectId);
@@ -312,11 +304,13 @@ export class TeamBoards {
    * roster says they're off, each teammate linked with them drops that link and tells them, and
    * they leave the team on their own Mac. Their tasks stay on their board; nothing else is undone.
    */
-  remove(projectId: string, peerId: string): void {
+  remove(projectId: string, peerId: string): void | Promise<void> {
+    if (this.deps.satellite) return this.deps.satellite.call('remove', projectId, peerId).then(() => undefined);
+    projectId = this.teamRef(projectId);
     if (peerId === this.self) throw new Error('To take yourself off, use Leave Team');
-    if (!this.teamed(projectId)) throw new Error('This project has no team');
+    if (!this.linksIn(projectId).length) throw new Error('This project has no team');
     const was = this.rosters.of(projectId)[peerId];
-    const linked = this.linksOf(projectId).find((l) => l.peerId === peerId);
+    const linked = this.linksIn(projectId).find((l) => l.peerId === peerId);
     if (!was?.on && !linked) throw new Error('They aren’t on this project’s team');
     const name = this.nameOf(peerId);
     this.rosters.put(projectId, { peerId, name: was?.name || name, since: was?.since ?? linked?.since ?? this.now(), on: false, at: Math.max(this.now(), (was?.at ?? 0) + 1), by: this.selfName().slice(0, 80) });
@@ -334,10 +328,10 @@ export class TeamBoards {
 
   /** Drop a project's links (one teammate's, or all) and tell them. → the links that went. */
   private leaveLinks(projectId: string, peerId?: string): readonly TeamLink[] {
-    const gone = this.linksOf(projectId).filter((l) => !peerId || l.peerId === peerId);
+    const gone = this.linksIn(projectId).filter((l) => !peerId || l.peerId === peerId);
     if (!gone.length) return gone;
     // All of them (or the last ones you had): you're off the team for everyone, not only off these links (BLG-510).
-    const all = gone.length === this.linksOf(projectId).length;
+    const all = gone.length === this.linksIn(projectId).length;
     for (const link of gone) {
       this.send(link.peerId, { k: 'leave', link: link.id, ...(all ? { all: true as const } : {}) });
       this.drop(link);
@@ -354,15 +348,17 @@ export class TeamBoards {
    * unless they accept.
    */
   async befriend(projectId: string, peerId: string): Promise<{ name: string }> {
+    if (this.deps.satellite) return (await this.deps.satellite.call('befriend', projectId, peerId)) as { name: string };
+    projectId = this.teamRef(projectId);
     const { mesh, store } = this.deps;
-    const member = this.rosters.members(projectId, this.self).find((m) => m.peerId === peerId);
+    const member = this.rosters.members(projectId, this.mine).find((m) => m.peerId === peerId);
     if (!member) throw new Error('They aren’t on this project’s team');
     if (mesh.isFriend(peerId)) throw new Error(`${member.name} is already your friend`);
-    if (!mesh.createInvite || !this.linksOf(projectId).length) throw new Error('Turn on talking with friends first');
+    if (!mesh.createInvite || !this.linksIn(projectId).length) throw new Error('Turn on talking with friends first');
     const invite = await mesh.createInvite({ ttlMs: BEFRIEND_TTL_MS, for: peerId });
     const id = randomBytes(9).toString('base64url');
     this.befriended.add(id);
-    for (const link of this.linksOf(projectId)) this.send(link.peerId, { k: 'befriend', link: link.id, id, from: this.self, to: peerId, name: this.selfName().slice(0, 80), invite: invite.link, expiresAt: invite.expiresAt });
+    for (const link of this.linksIn(projectId)) this.send(link.peerId, { k: 'befriend', link: link.id, id, from: this.self, to: peerId, name: this.selfName().slice(0, 80), invite: invite.link, expiresAt: invite.expiresAt });
     const repo = this.repos.get(projectId)?.label ?? this.projectName(projectId);
     store.dispatch({ type: 'net_offer', offer: { peerId, name: member.name.slice(0, 64), dir: 'out', at: this.now(), expiresAt: invite.expiresAt, via: repo } });
     return { name: member.name };
@@ -381,14 +377,15 @@ export class TeamBoards {
     }
     // Only between people on this team.
     if (!roster[m.from]?.on || !roster[m.to]?.on) return;
-    for (const l of this.linksOf(link.projectId)) if (l.peerId !== link.peerId) this.send(l.peerId, { ...m, link: l.id });
+    for (const l of this.linksIn(link.projectId)) if (l.peerId !== link.peerId) this.send(l.peerId, { ...m, link: l.id });
   }
 
   /** `quiet`: two friends already on the team, linked by themselves (nothing new to tell). */
   private join(peerId: string, projectId: string, id: string, theirProject: string, quiet = false): void {
     const already = Object.values(this.links).find((l) => l.peerId === peerId && l.projectId === projectId);
     if (already) return;
-    const link: TeamLink = { id, peerId, projectId, theirProject: theirProject.slice(0, 200), since: this.now() };
+    const machine = splitRef(this.deps.here, projectId).machine;
+    const link: TeamLink = { id, peerId, projectId, ...(machine ? { machine } : {}), theirProject: theirProject.slice(0, 200), since: this.now() };
     this.links = { ...this.links, [id]: link };
     const { [keyOf(peerId, projectId)]: _done, ...rest } = this.offers;
     this.offers = rest;
@@ -397,7 +394,7 @@ export class TeamBoards {
     const others = this.teamNames(projectId).filter((n) => n !== this.nameOf(peerId));
     this.onRoster(link, link.since);
     if (!quiet) this.deps.notify?.({ kind: 'people', tag: 'joined', title: others.length ? `${this.nameOf(peerId)} is on the ${repo} team with you` : `You and ${this.nameOf(peerId)} are a team on ${repo}`, body: `Your tasks for it stay in step from now on. Chats stay on your own ${COMPUTER_WORD}.`, key: `team:${id}` });
-    for (const p of this.parts) p.joined?.(link, true);
+    if (isHereRef(projectId)) for (const p of this.parts) p.joined?.(link, true);
     this.publish();
   }
 
@@ -424,26 +421,26 @@ export class TeamBoards {
 
   /** The roster changed here: to every teammate linked to me (but who it came from). */
   private shareRoster(projectId: string, except?: string): void {
-    for (const link of this.linksOf(projectId)) if (link.peerId !== except) this.sendRoster(link);
+    for (const link of this.linksIn(projectId)) if (link.peerId !== except) this.sendRoster(link);
     this.publish();
   }
 
   private takeRoster(link: TeamLink, members: readonly Member[]): void {
     const mineSince = this.rosters.of(link.projectId)[this.self]?.since ?? 0;
-    const won = this.rosters.merge(link.projectId, members, this.self);
+    const won = this.rosters.merge(link.projectId, members, this.mine);
     if (!won.length) return;
     // A friend of mine turned out to be on the team: link up with them (findOffers).
     if (won.some((m) => m.on && this.deps.mesh.isFriend(m.peerId))) queueMicrotask(() => this.findOffers());
     const repo = this.repos.get(link.projectId)?.label ?? this.projectName(link.projectId);
     for (const m of won) {
       // Who joined after you, through someone else (not the friend you teamed up with: you heard).
-      if (!m.on || m.since <= mineSince || this.linksOf(link.projectId).some((l) => l.peerId === m.peerId)) continue;
+      if (!m.on || m.since <= mineSince || this.linksIn(link.projectId).some((l) => l.peerId === m.peerId)) continue;
       this.deps.notify?.({ kind: 'people', tag: 'joined', title: `${m.name} joined the ${repo} team`, body: `${this.nameOf(link.peerId)} passed it on: their tasks for it stay in step with yours.`, key: `team-member:${link.projectId}:${m.peerId}:${m.since}` });
     }
     this.shareRoster(link.projectId, link.peerId);
     // Someone taken off the team (BLG-1292): my link with them goes too, and they hear it.
     for (const m of won) {
-      const theirs = m.on ? undefined : this.linksOf(link.projectId).find((l) => l.peerId === m.peerId);
+      const theirs = m.on ? undefined : this.linksIn(link.projectId).find((l) => l.peerId === m.peerId);
       if (theirs) this.cutOff(theirs, m.by || this.nameOf(link.peerId));
     }
   }
@@ -466,8 +463,8 @@ export class TeamBoards {
     this.offers = { ...this.offers, [keyOf(link.peerId, link.projectId)]: { peerId: link.peerId, projectId: link.projectId, state: 'found', at: this.now(), dismissed: true } };
     this.save();
     // Off the team altogether: who was on it isn't yours to keep.
-    if (!this.linksOf(link.projectId).length) this.rosters.forget(link.projectId);
-    for (const p of this.parts) p.left?.(link);
+    if (!this.linksIn(link.projectId).length) this.rosters.forget(link.projectId);
+    if (isHereRef(link.projectId)) for (const p of this.parts) p.left?.(link);
     this.publish();
   }
 
@@ -483,9 +480,12 @@ export class TeamBoards {
 
   private linkUp(peerId: string): void {
     if (!this.deps.mesh.isFriend(peerId)) return;
-    this.sendRepos(peerId, true);
-    // Who's on the team may have changed while we were apart.
-    for (const link of this.allLinks()) if (link.peerId === peerId) this.sendRoster(link);
+    if (!this.deps.satellite) {
+      this.sendRepos(peerId, true);
+      // Who's on the team may have changed while we were apart.
+      for (const link of this.everyLink()) if (link.peerId === peerId) this.sendRoster(link);
+      this.hub?.up(peerId);
+    }
     this.courier.flush(peerId, true);
     for (const p of this.parts) p.linkUp?.(peerId);
   }
@@ -509,11 +509,13 @@ export class TeamBoards {
   private projectForPrint(peerId: string, print: string): string | undefined {
     const key = pairKey(this.self, peerId);
     const hits = [...this.repos.entries()].filter(([, r]) => fingerprint(key, r.key) === print).map(([id]) => id);
-    return hits.find((id) => !this.linksOf(id).some((l) => l.peerId === peerId)) ?? hits[0];
+    // The one offered to them first (the same repository may be on two computers of yours, BLG-1476).
+    return hits.find((id) => this.offers[keyOf(peerId, id)]) ?? hits.find((id) => !this.linksIn(id).some((l) => l.peerId === peerId)) ?? hits[0];
   }
 
   private onFrame(from: string, payload: unknown): void {
-    if (this.stopped || !this.deps.mesh.isFriend(from)) return;
+    if (this.stopped || !this.deps.mesh.isFriend(from) || this.isMine(from)) return;
+    if (this.relayed(from, payload)) return;
     const got = this.courier.receive(from, payload);
     if (!got) return;
     const { m } = got;
@@ -532,7 +534,7 @@ export class TeamBoards {
         const name = this.nameOf(from);
         this.drop(link);
         // They left the whole team: off the roster for everyone still on it.
-        if (m.all && this.linksOf(link.projectId).length) {
+        if (m.all && this.linksIn(link.projectId).length) {
           const was = this.rosters.of(link.projectId)[from];
           if (this.rosters.put(link.projectId, { peerId: from, name, since: was?.since ?? link.since, on: false, at: Math.max(this.now(), (was?.at ?? 0) + 1) })) this.shareRoster(link.projectId);
         }
@@ -574,14 +576,16 @@ export class TeamBoards {
   private findOffers(): void {
     let changed = false;
     for (const [peerId, prints] of this.theirs) {
-      if (!this.deps.mesh.isFriend(peerId)) continue;
+      if (!this.deps.mesh.isFriend(peerId) || this.isMine(peerId)) continue;
       const key = pairKey(this.self, peerId);
       for (const [projectId, repo] of this.repos) {
         if (!prints.has(fingerprint(key, repo.key))) continue;
-        if (this.linksOf(projectId).some((l) => l.peerId === peerId)) continue;
+        if (this.linksIn(projectId).some((l) => l.peerId === peerId)) continue;
+        // The same repository on two computers of yours is one team-up with them (BLG-1476).
+        if (this.repoTaken(peerId, projectId, repo.key)) continue;
         // Friends who are on the team already (through others): linked without asking, so knocking
         // and sharing a chat work between them too (BLG-510).
-        if (this.rosters.of(projectId)[peerId]?.on && this.linksOf(projectId).length) {
+        if (this.rosters.of(projectId)[peerId]?.on && this.linksIn(projectId).length) {
           const rec = this.offers[keyOf(peerId, projectId)];
           if (rec?.state === 'asked' && rec.auto) continue;
           const link = newLink();
@@ -602,11 +606,17 @@ export class TeamBoards {
     }
   }
 
+  /** Another project of yours with this repository is teamed with them, or has their offer. */
+  private repoTaken(peerId: string, projectId: string, key: string): boolean {
+    const same = (ref: string): boolean => ref !== projectId && this.repos.get(ref)?.key === key;
+    return this.everyLink().some((l) => l.peerId === peerId && same(l.projectId)) || Object.values(this.offers).some((o) => o.peerId === peerId && same(o.projectId));
+  }
+
   private onInvite(from: string, print: string, link: string, theirProject: string, team?: readonly string[]): void {
     const projectId = this.projectForPrint(from, print);
     // An invite for a team that's since been left, come late (a retry): it was answered back then.
     if (!projectId || this.left.has(link)) return;
-    const joined = this.linksOf(projectId).find((l) => l.peerId === from);
+    const joined = this.linksIn(projectId).find((l) => l.peerId === from);
     if (joined) {
       // Already a team (an accept of ours got lost): say it again.
       this.send(from, { k: 'accept', print, link: joined.id, project: this.projectName(projectId) });
@@ -621,7 +631,7 @@ export class TeamBoards {
       return;
     }
     // A friend already on this team with me (through others): yes without asking (BLG-510).
-    if (this.rosters.of(projectId)[from]?.on && this.linksOf(projectId).length) {
+    if (this.rosters.of(projectId)[from]?.on && this.linksIn(projectId).length) {
       this.send(from, { k: 'accept', print, link, project: this.projectName(projectId) });
       this.join(from, projectId, link, theirProject, true);
       return;
@@ -637,7 +647,7 @@ export class TeamBoards {
   private onAccept(from: string, print: string, link: string, theirProject: string): void {
     const projectId = this.projectForPrint(from, print);
     if (!projectId) return;
-    if (this.linksOf(projectId).some((l) => l.peerId === from)) return;
+    if (this.linksIn(projectId).some((l) => l.peerId === from)) return;
     const rec = this.offers[keyOf(from, projectId)];
     // An accept for a team that's since been left, come late while you ask again (BLG-721): not that team again.
     if (rec?.state !== 'asked' || this.left.has(link)) {
@@ -668,26 +678,35 @@ export class TeamBoards {
 
   // ------------------------------------------------------------------ projects and their repositories
 
-  private projectName(projectId: string): string {
-    return this.deps.store.getState().projects.find((p) => p.id === projectId)?.name ?? projectId;
+  private projectName(ref: string): string {
+    if (isHereRef(ref)) return this.deps.store.getState().projects.find((p) => p.id === ref)?.name ?? ref;
+    const { machine, projectId } = splitRef(this.deps.here, ref);
+    return this.hub?.projects().find((p) => p.machine === machine && p.id === projectId)?.name ?? projectId;
   }
 
-  /** Which projects are on GitHub, and where (asked again when projects change). */
+  /** Which projects are on GitHub, and where (asked again when projects change): this computer's, and your other computers' the hub heard of. */
   async refreshRepos(): Promise<void> {
     const projects = this.deps.store.getState().projects.filter((p) => p.root);
     const next = new Map<string, { key: string; label: string }>();
+    const rows: RelayProject[] = [];
     for (const p of projects) {
       const repo = await this.deps.repoOf(p.id).catch(() => undefined);
-      if (repo) next.set(p.id, { key: repoKey(repo), label: repoLabel(repo) });
-      else {
-        const plastic = await this.deps.plasticOf?.(p.id).catch(() => undefined);
-        if (plastic) next.set(p.id, plastic);
-      }
+      const found = repo ? { key: repoKey(repo), label: repoLabel(repo) } : await this.deps.plasticOf?.(p.id).catch(() => undefined);
+      if (!found) continue;
+      next.set(p.id, found);
+      rows.push({ id: p.id, name: p.name.slice(0, 200), key: found.key.slice(0, 400), label: found.label.slice(0, 200) });
     }
     if (this.stopped) return;
+    if (this.deps.satellite) {
+      // The hub matches them with friends' (BLG-1476).
+      this.repos = next;
+      this.deps.satellite.projects(rows);
+      return this.publish();
+    }
+    for (const r of this.hub?.projects() ?? []) next.set(refOf(this.deps.here, r.machine, r.id), { key: r.key, label: r.label });
     const same = next.size === this.repos.size && [...next].every(([id, r]) => this.repos.get(id)?.key === r.key);
     this.repos = next;
-    if (same) return;
+    if (same) return void this.hub?.push();
     for (const peer of this.linkedFriends()) this.sendRepos(peer, true);
     this.findOffers();
     this.publish();
@@ -705,69 +724,125 @@ export class TeamBoards {
 
   // ------------------------------------------------------------------ state and files
 
-  /** Tell every screen (and the phone) what's what now. */
+  /** Tell every screen (and the phone) what's what now, and your other computers what they should have. */
   publish(): void {
     if (this.stopped) return;
-    const { mesh } = this.deps;
-    const projects = new Set(this.deps.store.getState().projects.map((p) => p.id));
-    const offers: TeamOffer[] = Object.values(this.offers)
-      .filter((o) => !o.dismissed && !o.auto && projects.has(o.projectId) && mesh.isFriend(o.peerId) && this.repos.has(o.projectId))
-      .map((o) => {
-        // Invited: who's on their team. Otherwise: who's on yours (you'd bring them in).
-        const team = o.state === 'invited' ? o.team : this.teamNames(o.projectId);
-        return { peerId: o.peerId, name: mesh.nameFor(o.peerId), projectId: o.projectId, repo: this.repos.get(o.projectId)!.label, state: o.state, at: o.at, ...(team?.length ? { team } : {}) };
-      });
-    // A team is the whole group (BLG-510): your own links, and whoever the roster says is on it through them.
-    const teams: Record<string, ProjectTeam> = {};
-    for (const link of this.allLinks()) {
-      const t = teams[link.projectId] ?? { projectId: link.projectId, repo: this.repos.get(link.projectId)?.label ?? this.projectName(link.projectId), mates: [] };
-      teams[link.projectId] = { ...t, mates: [...t.mates, { peerId: link.peerId, name: mesh.nameFor(link.peerId), since: link.since }] };
-    }
-    for (const t of Object.values(teams)) {
-      const direct = new Set(t.mates.map((m) => m.peerId));
-      const through = this.rosters.members(t.projectId, this.self).filter((m) => !direct.has(m.peerId));
-      const all = [...t.mates, ...through.map((m) => ({ peerId: m.peerId, name: mesh.isFriend(m.peerId) ? mesh.nameFor(m.peerId) : m.name, since: m.since, indirect: true as const }))].sort((a, b) => a.since - b.since);
-      const invitable = this.invitable(t.projectId, new Set(all.map((m) => m.peerId)));
-      teams[t.projectId] = { ...t, mates: all, ...(invitable.length ? { invitable } : {}) };
-    }
-    // Projects with no team yet: friends with the repository can still be asked, offer or not (BLG-1039).
-    const teamUp = Object.fromEntries([...this.repos.keys()].filter((id) => projects.has(id) && !teams[id]).flatMap((id) => {
-      const friends = this.invitable(id, new Set());
-      return friends.length ? [[id, friends]] : [];
-    }));
-    let state: TeamState = { enabled: true, offers, teams, working: {}, waiting: {}, assigned: [], plans: [], planShares: {}, knocks: [], myKnocks: [], ...(Object.keys(teamUp).length ? { teamUp } : {}) };
+    const sat = this.deps.satellite;
+    const base = sat ? (this.fromHub ? viewFromHub(this.fromHub) : { offers: [], teams: {} }) : this.viewFor(undefined);
+    let state: TeamState = { enabled: true, ...base, working: {}, waiting: {}, assigned: [], plans: [], planShares: {}, knocks: [], myKnocks: [] };
     for (const p of this.parts) state = { ...state, ...p.view?.() };
     const before = this.deps.store.getState().team;
     if (JSON.stringify(before) !== JSON.stringify(state)) this.deps.store.dispatch({ type: 'team_state', state });
+    this.hub?.push();
   }
 
-  /** Friends whose Mac has this project's repository and who aren't on its team (an invite you sent: asked). */
-  private invitable(projectId: string, on: ReadonlySet<string>): Array<{ peerId: string; name: string; state?: TeamOffer['state'] }> {
-    const repo = this.repos.get(projectId);
-    if (!repo) return [];
-    const out: Array<{ peerId: string; name: string; state?: TeamOffer['state'] }> = [];
-    for (const [peerId, prints] of this.theirs) {
-      if (on.has(peerId) || !this.deps.mesh.isFriend(peerId) || !prints.has(fingerprint(pairKey(this.self, peerId), repo.key))) continue;
-      const rec = this.offers[keyOf(peerId, projectId)];
-      out.push({ peerId, name: this.deps.mesh.nameFor(peerId), ...(rec?.state === 'asked' ? { state: 'asked' as const } : {}) });
-    }
-    return out.sort((a, b) => a.name.localeCompare(b.name));
+  /** What the views are made of (team-view.ts). */
+  private source(): ViewSource {
+    const { mesh } = this.deps;
+    return {
+      self: this.self,
+      offers: Object.values(this.offers),
+      links: this.everyLink(),
+      repos: this.repos,
+      theirs: this.theirs,
+      isFriend: (p) => mesh.isFriend(p),
+      nameFor: (p) => mesh.nameFor(p),
+      members: (ref) => this.rosters.members(ref, this.mine),
+      roster: (ref) => this.rosters.of(ref),
+      teamNames: (ref) => this.teamNames(ref),
+      projectName: (ref) => this.projectName(ref),
+    };
+  }
+
+  /** This computer's view (no machine), or another computer of yours'. */
+  private viewFor(machine: string | undefined): Pick<TeamState, 'offers' | 'teams' | 'teamUp'> {
+    const projects = machine ? this.machineProjects(machine) : this.deps.store.getState().projects.map((p) => p.id);
+    return viewOf(this.source(), this.deps.here, machine, projects);
+  }
+
+  private machineProjects(machine: string): string[] {
+    return (this.hub?.projects() ?? []).filter((p) => p.machine === machine).map((p) => p.id);
+  }
+
+  // ------------------------------------------------------------------ your other computers (BLG-1476, account.ts)
+
+  /** The project whose team this project shows (the same repository on another computer of yours, if it has none). */
+  private teamRef(ref: string): string {
+    return teamSource({ links: this.everyLink(), repos: this.repos }, ref) ?? ref;
+  }
+
+  /** On the hub: a friend's frame for a project on another computer of yours goes there unread, and acks of its frames back to it. */
+  private relayed(from: string, payload: unknown): boolean {
+    if (!this.hub) return false;
+    const frame = parseTeamFrame(payload);
+    if (!frame) return false;
+    if ('ack' in frame) return this.hub.ack(from, frame.ack, payload);
+    if (!('link' in frame.m) || HUB_KINDS.has(frame.m.k)) return false;
+    const link = this.links[frame.m.link];
+    if (!link || link.peerId !== from || isHereRef(link.projectId)) return false;
+    // Away: dropped unacknowledged, so the friend sends it again until that computer takes it.
+    this.hub.forward(splitRef(this.deps.here, link.projectId).machine!, from, payload);
+    return true;
+  }
+
+  private hubHost(): HubHost {
+    const { mesh } = this.deps;
+    return {
+      sendTeam: (peerId, payload) => mesh.isFriend(peerId) && mesh.sendTeam(peerId, payload),
+      mail: (peerId, payload) => mesh.mail?.(peerId, 'team', payload) ?? Promise.resolve(false),
+      stateFor: (machine) => this.stateFor(machine),
+      projectsChanged: () => void this.refreshRepos(),
+      act: (machine, call) => this.act(machine, call),
+    };
+  }
+
+  /** What another computer of yours should have (team-view.ts). */
+  private stateFor(machine: string): Omit<HubState, 't'> {
+    const { mesh, store } = this.deps;
+    // Your friends, and every teammate the mesh knows as one (their links and repositories).
+    const friends = [...new Set([...store.getState().network.friends.map((f) => f.peerId), ...this.everyLink().map((l) => l.peerId), ...this.theirs.keys()])].filter((p) => mesh.isFriend(p));
+    return hubStateFor(this.source(), this.deps.here, machine, this.machineProjects(machine), friends, { linked: (p) => mesh.isLinked(p), beluga: (p) => mesh.belugaOf(p), mailAfterMs: mesh.mailAfterMs });
+  }
+
+  /** An action taken on another computer of yours, for one of its projects. */
+  private async act(machine: string, call: SatCall): Promise<unknown> {
+    const ref = refOf(this.deps.here, machine, call.projectId);
+    const peerId = call.peerId;
+    if (call.op === 'leave') return this.leave(ref, peerId);
+    if (!peerId) throw new Error('Who, though?');
+    if (call.op === 'answer') return this.answer(peerId, ref, Boolean(call.yes));
+    if (call.op === 'remove') return this.remove(ref, peerId);
+    return this.befriend(ref, peerId);
+  }
+
+  /** Another computer of yours: what the hub says it has now (its links, their rosters, its view). */
+  private adopt(s: HubState, fresh = true): void {
+    if (this.stopped) return;
+    this.fromHub = s;
+    const before = this.links;
+    const here = this.deps.here;
+    this.links = Object.fromEntries(s.links.map((l) => [l.id, { ...l, ...(here ? { machine: here } : {}) }]));
+    for (const [projectId, members] of Object.entries(s.rosters)) this.rosters.replace(projectId, membersFromHub(members));
+    for (const l of Object.values(before)) if (!this.links[l.id]) for (const p of this.parts) p.left?.(l);
+    for (const l of Object.values(this.links)) if (!before[l.id]) for (const p of this.parts) p.joined?.(l, fresh);
+    this.publish();
   }
 
   private load(): void {
     if (!this.deps.dir) return;
-    const saved = readJson(path.join(this.deps.dir, 'teams.json')) as { links?: unknown; offers?: unknown } | undefined;
-    if (!saved || typeof saved !== 'object') return;
-    const links = Array.isArray(saved.links) ? (saved.links as TeamLink[]).filter((l) => l && typeof l.id === 'string' && typeof l.peerId === 'string' && typeof l.projectId === 'string') : [];
-    this.links = Object.fromEntries(links.map((l) => [l.id, { ...l, theirProject: typeof l.theirProject === 'string' ? l.theirProject : '' }]));
-    const offers = Array.isArray(saved.offers) ? (saved.offers as OfferRec[]).filter((o) => o && typeof o.peerId === 'string' && typeof o.projectId === 'string') : [];
-    this.offers = Object.fromEntries(offers.map((o) => [keyOf(o.peerId, o.projectId), o]));
+    const loaded = loadTeams<TeamLink, OfferRec>(this.deps.dir, this.deps.here);
+    if (!loaded) return;
+    this.links = Object.fromEntries(loaded.links.map((l) => [l.id, l]));
+    this.offers = Object.fromEntries(loaded.offers.map((o) => [keyOf(o.peerId, o.projectId), o]));
+    // The files came with your network from another computer of yours (or from before links said where).
+    this.rosters.rekey(loaded.rekey);
+    if (loaded.stale) this.save();
   }
 
   private save(): void {
-    if (!this.deps.dir) return;
+    if (!this.deps.dir || this.deps.satellite) return;
     try {
-      writeJson(path.join(this.deps.dir, 'teams.json'), { links: Object.values(this.links), offers: Object.values(this.offers) });
+      saveTeams(this.deps.dir, this.deps.here, Object.values(this.links), Object.values(this.offers));
     } catch {
       // Best effort: it's in memory, and written again on the next change.
     }

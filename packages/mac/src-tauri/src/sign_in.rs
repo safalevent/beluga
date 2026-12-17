@@ -1,8 +1,9 @@
 //! Start Beluga when you sign in (Settings › General), the system's own way on each OS: the Run
 //! key on Windows, a launchd agent on a Mac, an XDG autostart entry on Linux. Beluga starts without
 //! its window (updater::BACKGROUND_ARG) and starts the engine as it always does (lib.rs setup), so a
-//! plan goes on after the computer restarts. On by default in a release build (the first launch
-//! turns it on once); the choice is kept, and turning it off in Settings is never undone.
+//! plan goes on after the computer restarts. On Windows it's on by default in a release build (the
+//! first launch turns it on once). On a Mac and Linux it waits for you to turn it on: a login item
+//! added unasked makes macOS warn about it. The choice is kept, and turning it off is never undone.
 
 use std::path::{Path, PathBuf};
 
@@ -166,18 +167,44 @@ fn write(on: bool) -> Result<(), String> {
     os::write(on, &std::env::current_exe().map_err(|e| e.to_string())?)
 }
 
-/// At launch: a release build's first launch turns it on (once); when it's on, it points at this copy
-/// of Beluga (moved or updated since).
+/// Whether a first launch turns it on by itself: on Windows only (see the top of this file).
+const ON_BY_DEFAULT: bool = cfg!(windows);
+
+/// What a launch does with the system's entry, from the choice kept and whether the entry is there.
+#[derive(Debug, PartialEq, Eq)]
+enum AtLaunch {
+    /// Leave it as it is.
+    Nothing,
+    /// Write it again, so it points at this copy of Beluga (moved or updated since).
+    Refresh,
+    /// Turn it on for the first time, and remember that.
+    FirstOn,
+}
+
+fn at_launch(chosen: Option<&str>, is_on: bool, on_by_default: bool) -> AtLaunch {
+    match chosen {
+        Some("off") => AtLaunch::Nothing,
+        Some(_) => if is_on { AtLaunch::Refresh } else { AtLaunch::Nothing },
+        None if is_on => AtLaunch::Refresh,
+        None if on_by_default => AtLaunch::FirstOn,
+        None => AtLaunch::Nothing,
+    }
+}
+
+/// At launch, in a release build: on Windows the first launch turns it on (once); when it's on, it
+/// points at this copy of Beluga.
 pub fn start() {
     if cfg!(debug_assertions) {
         return;
     }
     let chosen = std::fs::read_to_string(choice_file()).ok();
-    match chosen.as_deref().map(str::trim) {
-        Some("off") => {}
-        Some(_) if !is_on() => {}
-        _ => {
-            if write(true).is_ok() && chosen.is_none() {
+    match at_launch(chosen.as_deref().map(str::trim), is_on(), ON_BY_DEFAULT) {
+        AtLaunch::Nothing => {}
+        AtLaunch::Refresh => {
+            let _ = write(true);
+        }
+        AtLaunch::FirstOn => {
+            if write(true).is_ok() {
                 remember("on");
             }
         }
@@ -200,6 +227,16 @@ pub fn set_start_at_sign_in(on: bool) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_first_launch_turns_it_on_only_where_that_is_the_default() {
+        assert_eq!(at_launch(None, false, true), AtLaunch::FirstOn);
+        assert_eq!(at_launch(None, false, false), AtLaunch::Nothing);
+        assert_eq!(at_launch(None, true, false), AtLaunch::Refresh);
+        assert_eq!(at_launch(Some("on"), true, false), AtLaunch::Refresh);
+        assert_eq!(at_launch(Some("on"), false, true), AtLaunch::Nothing);
+        assert_eq!(at_launch(Some("off"), true, true), AtLaunch::Nothing);
+    }
 
     #[test]
     fn the_run_key_starts_this_app_quoted_without_its_window() {

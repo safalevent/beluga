@@ -78,7 +78,7 @@ export function ShowCode({ onOffer, onBack }: { readonly onOffer: (offer: Comput
           </div>
           <ol className={c.howTo}>
             <li>
-              On your other Mac or PC, open Beluga and click <b>I Already Use Beluga</b>.
+              On your other Mac or PC, open Beluga and click <b>I Already Use Beluga</b> (already signed in there? Sign out in its Settings › Account first).
             </li>
             <li>
               Click <b>Type a Code</b>, and type this code.

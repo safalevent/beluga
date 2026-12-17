@@ -282,7 +282,9 @@ export function ConfirmAlert({ menu, close }: NativeMenuProps<'confirm'>) {
       <p>
         {worktree ? (
           <>
-            {ws.plasticTask && !ws.plasticTask.pendingMode ? (
+            {ws.plasticTask?.pendingMode ? (
+              <>What it put in the main folder stays there as pending changes.</>
+            ) : ws.plasticTask ? (
               <>Everything of yours is kept: {changed ? <><strong>{count(changed, 'pending file')}</strong> {changed === 1 ? 'is' : 'are'} checked in on its branch first</> : 'what is checked in stays on Plastic'}, and ignored files like <code>.env</code> are kept here.</>
             ) : (
               <>Everything of yours is kept: {changed ? <strong>{count(changed, 'uncommitted file')}</strong> : 'uncommitted changes'}, new files, and ignored files like <code>.env</code>.</>
@@ -317,7 +319,11 @@ export function ConfirmAlert({ menu, close }: NativeMenuProps<'confirm'>) {
       ) : null}
       {worktree ? (
         <p>
-          Its branch <code>{ws.branch ?? ''}</code> and the conversation stay. Restoring brings the folder back as it was{plan?.remake.length ? <> and runs the project’s setup to make the rest again</> : null}.
+          {ws.plasticTask?.pendingMode ? (
+            <>The conversation stays. Restoring makes its folder again on <code>{ws.base ?? ''}</code>, with what is pending in the main folder.</>
+          ) : (
+            <>Its branch <code>{ws.branch ?? ''}</code> and the conversation stay. Restoring brings the folder back as it was{plan?.remake.length ? <> and runs the project’s setup to make the rest again</> : null}.</>
+          )}
         </p>
       ) : null}
     </>

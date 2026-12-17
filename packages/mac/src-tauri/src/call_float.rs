@@ -218,9 +218,10 @@ fn ensure<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<bool> {
     Ok(true)
 }
 
-/// Show the card with this state, or hide it (`None`).
+/// Show the card with this state, or hide it (`None`). Async, as it may make the window: a sync
+/// command making one deadlocks the main thread on Windows (popup.rs set_request_popup).
 #[tauri::command]
-pub fn set_call_float(app: AppHandle, state: Option<serde_json::Value>) {
+pub async fn set_call_float(app: AppHandle, state: Option<serde_json::Value>) {
     if let Some(s) = app.try_state::<CallFloatState>() {
         *s.state
             .lock()

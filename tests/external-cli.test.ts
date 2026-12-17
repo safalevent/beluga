@@ -77,6 +77,8 @@ describe('beluga mcp, with Beluga running', () => {
     try {
       const d = await daemon();
       const url = /(http:\S+)/.exec((await output('on')).text)![1]!;
+      // The port Beluga listens on, not the 0 this terminal holds.
+      expect((await output('url')).text).toBe(`${url}\n`);
       expect((await output('pair', '--level', 'trusted')).text).toMatch(/^Pairing code: [A-Z2-7-]{20,}\n/);
       await expect(runMcp(['pair', '--level', 'blocked'], () => undefined)).rejects.toThrow(/--level/);
       await expect(runMcp(['pair', '--remote', '--level', 'full'], () => undefined)).rejects.toThrow(/--allow-remote-full/);

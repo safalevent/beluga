@@ -254,6 +254,7 @@ export function mergeIntoMainPrompt(ctx: { branch: string; mainFolder: string; c
   const list = ctx.conflicts.length ? ` Conflicting files: ${ctx.conflicts.join(', ')}.` : '';
   return [
     `Merge branch ${ctx.branch} into the main checkout at ${ctx.mainFolder}. Resolve any conflicts carefully, keeping both sides' intent, then run the tests and commit the merge.${list}`,
+    "If git refuses because untracked files in the main checkout would be overwritten: compare each with the branch's version; one that is the same or a generated file (a lockfile an install made) can go; ask the user before you delete anything else.",
     // force (B2-71): the main folder has the owner's own uncommitted changes; the merge goes in anyway, and they stay.
     ...(ctx.dirty?.length
       ? [

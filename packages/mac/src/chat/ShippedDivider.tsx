@@ -3,6 +3,7 @@ import { memo } from 'react';
 import { Icon } from '../components/Icon.js';
 import { cx } from '../components/ui.js';
 import { openExternal } from '../lib/system.js';
+import { mergedHowText } from '@beluga/shared/merge-how.js';
 import type { MergedItem, ShippedItem } from './merged-model.js';
 import s from './context.module.css';
 
@@ -44,6 +45,7 @@ export const ShippedDivider = memo(function ShippedDivider({ item }: { item: Shi
  */
 export const MergedDivider = memo(function MergedDivider({ item }: { item: MergedItem }) {
   const m = item.merged;
+  const how = mergedHowText(m);
   return (
     <div className={cx(s.divider, s.shipped)} data-merged-divider={m.number ?? 'merged'} role="separator" aria-label={item.text}>
       <div className={s.rule}>
@@ -57,6 +59,7 @@ export const MergedDivider = memo(function MergedDivider({ item }: { item: Merge
                 in <PrLink number={m.number} {...(m.url ? { url: m.url } : {})} />
               </>
             ) : null}
+            {how ? <span className={s.how}> · {how}</span> : null}
           </span>
         </span>
       </div>
