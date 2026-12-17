@@ -47,6 +47,7 @@ const PATHS = {
   x: 'M4 4l8 8 M12 4l-8 8',
   /** The sidebar's chat filter: a funnel. */
   filter: 'M2.5 3.5h11L9.25 8.6v3.9l-2.5 1.25V8.6z',
+  focus: 'M8 8h.01 M8 11.25a3.25 3.25 0 1 0 0-6.5 3.25 3.25 0 0 0 0 6.5z M2 4.5V2h2.5 M11.5 2H14v2.5 M14 11.5V14h-2.5 M4.5 14H2v-2.5',
   alert: 'M8 2.5l6 10.5H2z M8 6.5v3 M8 11.3v.01',
   play: 'M5 3.5l7 4.5-7 4.5z',
   stop: 'M4.5 4.5h7v7h-7z',

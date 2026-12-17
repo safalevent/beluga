@@ -120,22 +120,29 @@ export function PickMenu<T extends string>({ label, choices, chosen, onPick, chi
           {shown.map((c, i) => {
             const on = chosen.includes(c.value);
             const section = c.section && c.section !== shown[i - 1]?.section ? c.section : undefined;
+            const trail = (
+              <>
+                {on ? <Icon name="check" size={12} className={t.pickCheck} /> : null}
+                {!searchable && i < 9 ? <kbd className={m.keys}>{i + 1}</kbd> : null}
+              </>
+            );
             return (
               <div key={c.value}>
                 {section ? <Dropdown.Label className={t.pickSection}>{section}</Dropdown.Label> : null}
                 <Dropdown.Item
-                  className={cx(m.item, only && m.pinned)}
+                  className={cx(m.item, only && m.pinned, only && t.pickOnly)}
                   onSelect={(e) => {
                     if (multiple) e.preventDefault();
                     onPick(c.value);
                   }}
-                  data-checked={on || undefined}                >
+                  data-checked={on || undefined}
+                >
                   <span className={m.line}>
                     {c.mark ? <span className={t.pickMark}>{c.mark}</span> : null}
                     <span className={m.label}>{c.label}</span>
-                    {on ? <Icon name="check" size={12} className={t.pickCheck} /> : null}
-                    {!searchable && i < 9 ? <kbd className={m.keys}>{i + 1}</kbd> : null}
+                    {only ? null : trail}
                   </span>
+                  {only ? <span className={t.pickTrail}>{trail}</span> : null}
                   {c.hint ? <span className={cx(m.hint, c.mark ? m.hintIndent : undefined)}>{c.hint}</span> : null}
                   {only ? (
                     <Tip label={only.label}>
@@ -151,7 +158,7 @@ export function PickMenu<T extends string>({ label, choices, chosen, onPick, chi
                           only.onOnly(c.value);
                         }}
                       >
-                        <Icon name="filter" size={13} />
+                        <Icon name="focus" size={14} />
                       </button>
                     </Tip>
                   ) : null}

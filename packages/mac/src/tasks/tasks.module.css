@@ -258,6 +258,20 @@
 [data-highlighted] .pickCheck {
   color: white;
 }
+/* A row with a button at its end (Only This): the tick and the number key sit before it, in the
+   middle of the row's height like the button, 8px apart. */
+.pickOnly.pickOnly {
+  padding-right: 72px;
+}
+.pickTrail {
+  position: absolute;
+  top: 50%;
+  right: 36px;
+  transform: translateY(-50%);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
 .pickEmpty {
   padding: 8px 10px;
   color: var(--text-3);
