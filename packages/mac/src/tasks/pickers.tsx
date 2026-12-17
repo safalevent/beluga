@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { labelTitle, labelsFor } from '@beluga/core/board/labels.js';
+import { PLAN_LABEL, labelTitle, labelsFor } from '@beluga/core/board/labels.js';
 import { type Assignee, type Issue, PRIORITIES, PRIORITY_INFO, type Priority, boardOf, stageOf } from '@beluga/core/board/model.js';
 import { Avatar } from '../components/ui.js';
 import { Icon } from '../components/Icon.js';
@@ -83,7 +83,8 @@ export function LabelsPicker({ issue, children, align }: { issue: Issue; childre
   const board = useBoard();
   const { api, act } = useTaskActions();
   const set = labelsFor(board, boardOf(issue));
-  const others = issue.labels.filter((l) => !set.some((d) => d.name === l));
+  // In Plan is Beluga's own: it's never offered here, to tick or to untick.
+  const others = issue.labels.filter((l) => l !== PLAN_LABEL.name && !set.some((d) => d.name === l));
   const save = (labels: readonly string[]): void => void act(() => api.update(issue.id, { labels: [...labels] }));
   return (
     <PickMenu<string>

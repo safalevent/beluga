@@ -1,4 +1,5 @@
 import { startsFrom } from '@beluga/shared/copy-choice.js';
+import { PLAN_LABEL } from '@beluga/core/board/labels.js';
 import { useEffect, useRef, useState } from 'react';
 import { type Issue, PRIORITY_INFO, PROVIDER_INFO, STATUS_INFO, actorName, stageName, assigneeName, boardName, boardOf, isArchived, isEpic, progressOf, isFinished, isOpen, isStartable, issueById, reposAlong, taskProof, worktreeDoing, worktreeOf } from '@beluga/core/board/model.js';
 import { findWorkspace } from '@beluga/ui/workspace-models.js';
@@ -525,7 +526,7 @@ function Properties({ issue }: { issue: Issue }) {
       <Prop label="Labels">
         <div className={t.propLabels}>
           {issue.labels.map((l) => (
-            <LabelChip key={l} label={l} projectId={boardOf(issue)} onRemove={() => void act(() => api.update(issue.id, { labels: issue.labels.filter((x) => x !== l) }))} />
+            <LabelChip key={l} label={l} projectId={boardOf(issue)} {...(l === PLAN_LABEL.name ? {} : { onRemove: () => void act(() => api.update(issue.id, { labels: issue.labels.filter((x) => x !== l) })) })} />
           ))}
           <LabelsPicker issue={issue} align="end">
             <button type="button" className={cx(t.propValue, t.propAdd)}>

@@ -11,6 +11,7 @@ import { waitingNote } from '../core/friend-share-people.js';
 import { criteria, tally } from '../core/board/criteria.js';
 import { OFFER_DETAIL, offerWords, waitingOn, waitingWords, workingOn, workingWords } from '../core/team/model.js';
 import { type Issue, STATUS_INFO, findIssue, stageName, stageOf, stagesOf, actorName, activityText, assigneeName, boardName, boardOf, byStatus, isArchived, isEpic, isOwnBoard, isStartable, isVisiting, issueById, progressOf as boardProgress, reposOf, showsOn } from '../core/board/model.js';
+import { hasPlanLabel } from '../core/board/labels.js';
 import type { CcAgent } from '../core/claude-code/model.js';
 import type { PendingQuestion } from '../core/collab-store.js';
 import { heldNews } from '../core/threads/family.js';
@@ -1276,6 +1277,7 @@ function taskSummary(state: DomainState, i: Issue, listedOn?: string): TaskSumma
     ...(stage !== STATUS_INFO[i.status].label ? { stage: clip(stage, 40) } : {}),
     ...(i.private ? { private: true as const } : {}),
     ...(held ? { needsChecks: held } : {}),
+    ...(hasPlanLabel(i.labels) ? { inPlan: true as const } : {}),
     updatedAt: Math.round(i.updatedAt),
   };
 }

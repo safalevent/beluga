@@ -8,7 +8,7 @@ import { AgentRef } from '../../protocol.js';
 import { agentName } from '../../shared/agent-label.js';
 import type { Store } from '../store.js';
 import { type Criterion, unexplained } from './criteria.js';
-import { LABEL_COLORS, LABEL_ICONS, LABEL_NAME, type LabelColor, type LabelDef, type LabelIcon, MAX_CUSTOM_LABELS, cleanLabelName, inSet, labelsFor } from './labels.js';
+import { LABEL_COLORS, LABEL_ICONS, LABEL_NAME, type LabelColor, type LabelDef, type LabelIcon, MAX_CUSTOM_LABELS, PLAN_LABEL, cleanLabelName, hasPlanLabel, inSet, labelsFor } from './labels.js';
 import { dropKeptFile, dropProofFolder, keepProofFile, keepProofFiles, letGoProofFile } from './proof-files.js';
 import { landProof } from './moved.js';
 import {
@@ -1298,6 +1298,7 @@ export class Board {
   createLabel(projectId: string, input: { readonly name: string; readonly icon: LabelIcon; readonly color: LabelColor; readonly hint?: string }): LabelDef {
     const name = cleanLabelName(input.name);
     if (!LABEL_NAME.test(name)) throw new Error('A label is one or two short words (letters, digits and dashes)');
+    if (name === PLAN_LABEL.name) throw new Error('In Plan is Beluga’s own label, for tasks a plan made');
     if (labelsFor(this.state(), projectId).some((l) => l.name === name)) throw new Error(`There’s a label called ${name} already`);
     const project = this.projectFor(projectId);
     const own = project.labels ?? [];
@@ -1517,13 +1518,15 @@ export class Board {
   /**
    * The labels a change may set: Claude (and a plan Claude wrote) only picks from the project's
    * set, keeping any the task had already; people pick from the set on screen, and sync brings
-   * the tracker's own.
+   * the tracker's own. In Plan is nobody's to set: a task a plan made has it from the start and
+   * keeps it, whatever the change says, and no other task gets it.
    */
   private allowedLabels(projectId: string, wanted: readonly string[], had: readonly string[], by: Actor, origin?: Issue['origin']): string[] {
-    const labels = cleanLabels(wanted);
-    if (by.kind !== 'claude' && origin !== 'plan' && origin !== 'claude') return labels;
+    const labels = cleanLabels(wanted.filter((l) => !hasPlanLabel([l]))).slice(0, MAX_LABELS - 1);
+    const plan = origin === 'plan' || hasPlanLabel(had) ? [PLAN_LABEL.name] : [];
+    if (by.kind !== 'claude' && origin !== 'plan' && origin !== 'claude') return [...labels, ...plan];
     const set = new Set([...labelsFor(this.state(), projectId).map((l) => l.name), ...had]);
-    return labels.filter((l) => set.has(l));
+    return [...labels.filter((l) => set.has(l)), ...plan];
   }
 
   private entry(by: Actor, kind: ActivityKind, text: string, body?: string, at = this.now(), assignee?: Assignee | null, change?: { readonly was: string; readonly now: string }): Activity {
@@ -1661,7 +1664,9 @@ export class Board {
       // A draft cut short by a restart: the first line stays the title.
       const { drafting: _, ...loaded } = r.data as unknown as Issue;
       // A start cut short by a restart (B2-155): it failed, said on the task, not preparing forever.
-      const issue = loaded.starting?.state === 'preparing' ? { ...loaded, starting: { state: 'failed' as const, at: loaded.starting.at, why: STOPPED_STARTING, reason: 'interrupted' as const } } : loaded;
+      const started = loaded.starting?.state === 'preparing' ? { ...loaded, starting: { state: 'failed' as const, at: loaded.starting.at, why: STOPPED_STARTING, reason: 'interrupted' as const } } : loaded;
+      // A plan's task from before the In Plan label has it from now on.
+      const issue = started.origin === 'plan' && !hasPlanLabel(started.labels) ? { ...started, labels: [...started.labels, PLAN_LABEL.name] } : started;
       return [(issue.assignee ? { ...issue, assignee: personOf(issue.assignee as AnyAssignee) } : issue) as Issue];
     });
     // Tasks that don't read any more are kept beside it, not lost.

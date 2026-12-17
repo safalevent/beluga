@@ -56,7 +56,7 @@ The gateway already uses the word "tasks" in code, so this feature's code says *
 | `key` | `BOB-12`: its board's prefix (from the name, changeable with `board.setPrefix`) and a counter |
 | `projectId`, `board` | the repo it runs in (Start makes its worktree there), and the board it's on when that isn't its repo's own (BLG-500, below) |
 | `title`, `status` | Backlog · Ready · In Progress · In Review · Done · Canceled (the board's columns) |
-| `priority`, `labels`, `estimate`, `due` | Linear's set (estimates 1, 2, 3, 5, 8) |
+| `priority`, `labels`, `estimate`, `due` | Linear's set (estimates 1, 2, 3, 5, 8). The **In Plan** label (`in-plan`, B2-169) is Beluga's own: every task a plan made (`origin: 'plan'`, its epics too) has it from the start and keeps it, and no other task gets it. It isn't in a project's set, so no Labels menu offers it and the agent never picks it; a task's page shows it with no remove button, and the Tasks filter lists it. `Board.allowedLabels` keeps the rule for every writer, and `board.create` / `board.update` refuse a change that would put it on or take it off. A plan's task from before the label gets it when the board is read |
 | `assignee` | a person: you or a friend (peer id), never an agent (BLG-278; an older one for someone's agent reads as theirs). Who's on it now shows on its own, under its card |
 | `parent` | sub-tasks; a task can't sit under itself or its own sub-tasks |
 | `blockedBy`, `related` | what must be done first (its other side is "blocks"; a loop is refused), and related tasks |
