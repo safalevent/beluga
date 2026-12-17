@@ -492,7 +492,47 @@ describe('a Plastic task in pending changes mode', () => {
     expect(t.mgr.list.find((p) => p.id === t.id)!.plastic).toMatchObject({ pendingChanges: true });
     expect((await t.mgr.createWorktree(t.id, 'One')).plasticTask?.pendingMode).toBeDefined();
     expect((await t.mgr.createWorktree(t.id, 'Two', undefined, { pendingMode: false })).branch).toBe('/main/beluga-two');
-    expect((await t.mgr.createWorktree(t.id, 'Three', undefined, { landOnBase: true })).branch).toBe('/main/beluga-three');
+    const three = await t.mgr.createWorktree(t.id, 'Three', undefined, { landOnBase: true });
+    expect(three.plasticTask?.pendingMode).toBeUndefined();
+    expect(three.branch).toBeUndefined();
+  });
+
+  it('goes straight to the worked-on branch with no branch of its own: its work is checked in there, and other tasks still get a branch (B2-171)', async () => {
+    const t = await project();
+    const ws = await t.mgr.createWorktree(t.id, 'Jump higher', undefined, { landOnBase: true, copy: 'full' });
+    expect(ws).toMatchObject({ landOnBase: true, base: '/main' });
+    expect(ws.branch).toBeUndefined();
+    expect(toServer(t.calls)).toEqual([]);
+    expect(t.steps(ws.id)).not.toContain('land_off');
+    // Its folder is a workspace on the branch itself.
+    expect(t.calls.some((c) => c.cwd === ws.path && verb(c) === 'switch br:/main')).toBe(true);
+
+    t.agentWrites(ws.path, 'Main.cs', 'class Main { void Jump() {} }\n');
+    expect(await t.mgr.land(ws.id, 'Jump higher')).toMatchObject({ ok: true, landed: 1 });
+    // Checked in from its own folder, on /main: nothing branched or merged.
+    expect(toServer(t.calls)).toEqual(['checkin --all']);
+    expect(t.calls.find((c) => c.args[0] === 'checkin')!.cwd).toBe(ws.path);
+    // Archive and Delete never touch a branch: it has none.
+    await t.mgr.remove(ws.id);
+    expect(toServer(t.calls)).toEqual(['checkin --all']);
+
+    // Another mode still makes its branch.
+    expect((await t.mgr.createWorktree(t.id, 'Run faster')).branch).toBe('/main/beluga-run-faster');
+  });
+
+  it('going straight to its branch, a check-in made there meanwhile is a conflict solved in its folder first, then it lands (B2-171)', async () => {
+    const t = await project();
+    const ws = await t.mgr.createWorktree(t.id, 'Jump higher', undefined, { landOnBase: true, copy: 'full' });
+    t.agentWrites(ws.path, 'Main.cs', 'class Main { void Jump() {} }\n');
+    t.server.head++;
+    expect(await t.mgr.land(ws.id, 'Jump higher')).toMatchObject({ ok: false, reason: 'conflict' });
+    expect(toServer(t.calls)).toEqual([]);
+    // Its folder comes up to the branch, its pending work kept over it; nothing checked in yet.
+    expect(await t.mgr.bringParentIn(ws.id)).toEqual([]);
+    expect(t.at.get(ws.path)).toBe(t.server.head);
+    expect(toServer(t.calls)).toEqual([]);
+    expect(await t.mgr.land(ws.id, 'Jump higher')).toMatchObject({ ok: true, landed: 1 });
+    expect(toServer(t.calls)).toEqual(['checkin --all']);
   });
 
   it('starts with the main folder’s pending changes, which stay the owner’s: never counted, landed or taken back as the task’s work', async () => {

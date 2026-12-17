@@ -664,7 +664,7 @@ export async function checkinTask(cm: CmRunner, dir: string, message: string, le
 export const MAIN_CHECKIN_MAX = 50;
 
 /** cm 11's check-in from a folder that is behind its branch, when it won't bring the newer changesets by itself. */
-const MERGE_NEEDED = /A merge is needed from changeset/i;
+export const MERGE_NEEDED = /A merge is needed from changeset/i;
 
 /**
  * Check in only the named paths (relative to the main folder; a folder takes what is pending under

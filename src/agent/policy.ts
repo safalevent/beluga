@@ -863,8 +863,8 @@ export const SECRET_DECLINED =
 
 /** Why a Plastic task's agent can't run that cm command. */
 export const PLASTIC_PENDING_REASON =
-  'Beluga blocked this: this task checks nothing in. Leave your changes as they are in this folder and end your turn: Beluga puts them in the ' +
-  'owner’s main folder as pending changes, and the owner checks in. You may run cm status, diff, add, mv, rm, find, cat, log, history, ls, annotate, fileinfo and lock list. ' +
+  'Beluga blocked this: this task never checks in itself. Leave your changes as they are in this folder and end your turn: Beluga takes them ' +
+  'from there (into the owner’s main folder as pending changes, or, for a task going straight to its branch, checked in on that branch). You may run cm status, diff, add, mv, rm, find, cat, log, history, ls, annotate, fileinfo and lock list. ' +
   'To take a change back, edit the file back.';
 
 /** How a Plastic task's agent sees a file's difference as text (the prompt says the same). */

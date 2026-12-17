@@ -452,7 +452,14 @@ export class WorkspaceController {
       store: deps.store,
       find: (id) => deps.manager.find(id),
       // Pending changes mode lands nothing that is a merge: the screens still get its new numbers.
-      land: (id, message) => deps.manager.land(id, message, this.taskLabel(id)).then((r) => (r.ok && r.pending && void this.refresh(), r)),
+      land: (id, message) =>
+        deps.manager.land(id, message, this.taskLabel(id)).then((r) => {
+          if (r.ok && r.pending) void this.refresh();
+          // Your own pending edits in the main folder clash with what was checked in (B2-171): an agent there merges them, keeping them pending.
+          const ws = deps.manager.find(id);
+          if (r.ok && r.mainFolder?.clash && ws) void this.mainSync.askClaude(ws.projectId, r.mainFolder.message).catch(() => undefined);
+          return r;
+        }),
       target: (ws) => deps.manager.mergeTarget(ws),
       hasPr: (id) => deps.store.getState().prs[id]?.state === 'OPEN',
       toast: deps.toast,
@@ -1042,7 +1049,8 @@ export class WorkspaceController {
       ...this.landsOnOf(ws),
       ...(ws.kind === 'worktree' && this.plasticOf(ws.projectId) ? { plastic: true as const } : {}),
       ...(ws.kind === 'worktree' && ws.carried?.files.length ? { carried: { from: ws.carried.from, paths: ws.carried.files.map((f) => f.path) } } : {}),
-      ...(ws.kind === 'worktree' && ws.plasticTask && (ws.branch || ws.plasticTask.pendingMode) ? { plasticTask: { branch: ws.branch ?? ws.base ?? '', into: ws.base ?? 'main', ...(ws.plasticTask.pendingMode ? { pending: true as const } : {}), ...(ws.copy === 'lean' && ws.leftOut ? { leftOut: ws.leftOut } : {}) } } : {}),
+      // Straight to its branch with no branch of its own (B2-171): like pending changes mode, its agent never checks in; Beluga does, on the branch.
+      ...(ws.kind === 'worktree' && ws.plasticTask && (ws.branch || ws.plasticTask.pendingMode || ws.landOnBase) ? { plasticTask: { branch: ws.branch ?? ws.base ?? '', into: ws.base ?? 'main', ...(ws.plasticTask.pendingMode ? { pending: true as const } : !ws.branch ? { pending: true as const, straight: true as const } : {}), ...(ws.copy === 'lean' && ws.leftOut ? { leftOut: ws.leftOut } : {}) } } : {}),
       ...this.prTitleRuleOf(ws),
       ...(syncMain ? { syncMain } : {}),
       // A plan's conversation, wherever it is (a main folder, a worktree, a chat in no project).
@@ -2630,7 +2638,7 @@ export class WorkspaceController {
   async askClaudeToMerge(id: string, conflicts: readonly string[] = this.deps.store.getState().conflicts[id] ?? [], dirty?: readonly string[], keep?: KeepSides): Promise<string | undefined> {
     const ws = this.deps.manager.find(id);
     // A pending changes task has no branch: its folder comes up to the worked-on branch (solvePlastic).
-    if (ws?.plasticTask?.pendingMode) return this.solvePlastic(id, false, keep);
+    if (ws?.plasticTask?.pendingMode || (ws?.plasticTask && ws.landOnBase && !ws.branch)) return this.solvePlastic(id, false, keep);
     // Straight to main with no branch (B2-164): its agent merges the commit its folder is on.
     const branch = ws?.branch ?? (ws?.landOnBase && !ws.plasticTask ? (await tryGit(ws.path, ['rev-parse', 'HEAD']))?.trim() : undefined);
     if (!ws || !branch) {
@@ -2680,7 +2688,9 @@ export class WorkspaceController {
    */
   private async solvePlastic(id: string, landsItself = false, keep?: KeepSides): Promise<string | undefined> {
     const ws = this.deps.manager.find(id);
-    const pending = Boolean(ws?.plasticTask?.pendingMode);
+    // Straight to its branch with no branch of its own (B2-171): its folder comes up to that branch as a pending changes task's does.
+    const straight = Boolean(ws?.plasticTask && ws.landOnBase && !ws.branch);
+    const pending = Boolean(ws?.plasticTask?.pendingMode) || straight;
     if (!ws || (!ws.branch && !pending)) return 'It has no branch to merge.';
     // It checks in and rewrites files in the task's folder: never under a turn that's editing them.
     if (this.working(id)) {
@@ -2699,7 +2709,7 @@ export class WorkspaceController {
     this.deps.store.dispatch({ type: 'conflicts', id, files: [] });
     if (pending) {
       // Nothing met: its work goes to the main folder now. Else its agent solves the markers, and the work goes there when that turn ends.
-      if (conflicts.length) (this.open(id), this.deps.askClaude(plasticSolvePrompt({ branch: ws.name, into: ws.base ?? 'main', conflicts, pending: true, ...(keep ? { kept: keep } : {}) }), `${WS_PREFIX}${id}`));
+      if (conflicts.length) (this.open(id), this.deps.askClaude(plasticSolvePrompt({ branch: ws.name, into: ws.base ?? 'main', conflicts, pending: true, ...(straight ? { straight: true } : {}), ...(keep ? { kept: keep } : {}) }), `${WS_PREFIX}${id}`));
       else void this.lander.land(id);
       return undefined;
     }

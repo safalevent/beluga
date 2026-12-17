@@ -216,6 +216,8 @@ export interface PlasticTaskPlace {
   readonly leftOut?: readonly string[];
   /** Pending changes mode (workspaces/plastic-pending.ts): no branch of its own (`branch` is `into`), and it never checks in. */
   readonly pending?: true;
+  /** With `pending`: Straight to `into` with no branch of its own (B2-171): Beluga checks its work in on `into` when its turn ends. */
+  readonly straight?: true;
 }
 
 /**
@@ -223,6 +225,20 @@ export interface PlasticTaskPlace {
  * so teammates (and Merge) always have its work. Only the cm commands a task needs; never git.
  */
 export function buildPlasticTaskAppend(task: PlasticTaskPlace, landsOn?: string, carried = false): string {
+  if (task.pending && task.straight)
+    return [
+      '',
+      `You work in a Plastic SCM workspace of your own on ${task.into} itself: this task has no branch of its own. There is no git here: never run git.`,
+      `Never check in yourself: when your turn ends, Beluga checks your changes in on ${task.into}. Beluga refuses \`cm checkin\`.`,
+      'You may run cm status, diff, add, mv, rm, find, cat, log, history and ls (use `cm mv` and `cm rm` to move or delete a file Plastic has),',
+      'and `cm annotate <file>` (who changed each line), `cm fileinfo <file>` and `cm lock list` (run it before you edit a binary file).',
+      CM_DIFF_LINE,
+      'Beluga refuses every other cm command (switch, update, undo, merge, branches and the rest). To take a change back, edit the file back.',
+      'Never write secrets into files here: everything pending in this folder is checked in.',
+      'Sub-agents you start share this folder: there is no worktree isolation here (never ask for it), so give each one different files.',
+      ...(task.leftOut?.length ? [`Art files (${task.leftOut.slice(0, 6).join(', ')}…) aren’t in this folder: never add, move or delete them here.`] : []),
+      `Your last answer says the work is checked in on ${task.into} when your turn ends.`,
+    ].join('\n');
   if (task.pending)
     return [
       '',

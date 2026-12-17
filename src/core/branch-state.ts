@@ -426,9 +426,10 @@ export function branchState(state: Pick<DomainState, 'projects' | 'gh' | 'prs' |
   if (ws.landOnBase && ((pr?.state !== 'OPEN' && !planned) || !ws.branch)) {
     // Landed: a Plastic task still counts every changeset on its branch as ahead, though none is left to merge (B2-79).
     const ahead = st?.landed ? 0 : (st?.ahead ?? 0);
-    const off: BranchStep = ws.branch
+    // A Plastic task with no branch (B2-171) works on its base itself: it can't take a branch of its own.
+    const off: BranchStep | false = ws.branch
       ? { id: 'land_off', label: 'Stay on Its Branch', hint: `From now on its work stays on ${ws.branch} until you open a PR or merge it. What’s on ${into} already stays` }
-      : { id: 'land_off', label: 'Work on a Branch', hint: `Its work gets a branch of its own and stays there until you open a PR or merge it. What’s on ${into} already stays` };
+      : !ws.plasticTask && { id: 'land_off', label: 'Work on a Branch', hint: `Its work gets a branch of its own and stays there until you open a PR or merge it. What’s on ${into} already stays` };
     const push = pushMainStep(project?.sync, into, project?.plastic);
     // All of it is on main already: Delete loses nothing, so it sits beside Archive, as it does once merged.
     // While main here is ahead of its remote, Delete's hint and confirm say the work isn't there yet (BLG-1390).

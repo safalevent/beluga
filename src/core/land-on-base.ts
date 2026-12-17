@@ -142,7 +142,8 @@ export class Lander {
     const into = this.deps.target(ws) ?? 'main';
     // Pending changes mode has no branch to commit to: its work stays in its folder as it is.
     // A git worktree with no branch (B2-164) commits on its detached HEAD: the folder (and an archive's snapshot) keeps it.
-    if ((ws.branch || ws.landOnBase) && !ws.plasticTask?.pendingMode) void this.deps.keep?.(ws.id, titleOfBranch(ws.branch ?? ws.name)).catch(() => undefined);
+    // A Plastic task with no branch (B2-171) is on the branch it lands on: a check-in would land it, so its work stays pending.
+    if ((ws.branch || (ws.landOnBase && !ws.plasticTask)) && !ws.plasticTask?.pendingMode) void this.deps.keep?.(ws.id, titleOfBranch(ws.branch ?? ws.name)).catch(() => undefined);
     this.deps.ensureLoaded(ws.id);
     this.deps.store.dispatch({ type: 'system', channel: `${WS}${ws.id}`, text: `Not landed on ${into} yet: ${why}. Its work stays in this worktree and lands at the end of a turn once nothing is open.` });
   }

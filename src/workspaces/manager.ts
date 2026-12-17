@@ -44,7 +44,7 @@ import { type ForkOf, configOf, ghHosts, originRepo, remoteUrlIn } from './githu
 import { publicOrigin } from '../shared/repo-key.js';
 import { type PlasticPlace, changesetBranch } from './history-plastic.js';
 import { ALREADY_EXISTS, CM_MISSING, type CmRunner, type PlasticLine, type PlasticReview, isPlasticWorkspace, reviewBranchName, runCm, toCheckIn } from './plastic.js';
-import { ART_TYPES, type ArtWeight, type BaseReads, type BinarySides, type KeepSides, pendingBinarySides, taskBinarySides, unlandedChangesets, CLOAK, diffPaths, downloadMs, followBranch, ON_CHANGESET, onChangeset, startBranch, type TaskRef, branchHasReview, branchHead, renameTaskBranch, branchOnServer, mapLimit, branchWithSpace, serverBranches, bringIntoTask, setAside, layAsideBack, bringIntoPendingTask, checkinMainPaths, checkinTask, closeWorkspace, updateMainFolder, combineOnPlastic, createTask, type FolderCloner, headOf, type PlasticHead, ignoreScratch, layPending, mergeComment, mergeTask, openOnBranch, parentBranch, pendingFiles, plasticIdentity, putAwayTask, dropEmptyBranch, remakeBranch, StartGone, removeTask, reopenTask, repOfIdentity, repoGuid, reviewTask, rewindTask, shareableBranch, taskFileDiff, taskMergePreview, taskPoint, taskReview, taskStatus, userIgnoreConf, weighArt } from './plastic-tasks.js';
+import { ART_TYPES, type ArtWeight, type BaseReads, type BinarySides, type KeepSides, MERGE_NEEDED, pendingBinarySides, taskBinarySides, unlandedChangesets, CLOAK, diffPaths, downloadMs, followBranch, ON_CHANGESET, onChangeset, startBranch, type TaskRef, branchHasReview, branchHead, renameTaskBranch, branchOnServer, mapLimit, branchWithSpace, serverBranches, bringIntoTask, setAside, layAsideBack, bringIntoPendingTask, checkinMainPaths, checkinTask, closeWorkspace, updateMainFolder, combineOnPlastic, createTask, type FolderCloner, headOf, type PlasticHead, ignoreScratch, layPending, mergeComment, mergeTask, openOnBranch, parentBranch, pendingFiles, plasticIdentity, putAwayTask, dropEmptyBranch, remakeBranch, StartGone, removeTask, reopenTask, repOfIdentity, repoGuid, reviewTask, rewindTask, shareableBranch, taskFileDiff, taskMergePreview, taskPoint, taskReview, taskStatus, userIgnoreConf, weighArt } from './plastic-tasks.js';
 import { type MainPending, NO_CHANGESETS, POINT_MAX_BYTES, type PendingPoint, type PendingRewind, bringMainEditsIn, bringPending, changedFiles as mainChanged, checkinLaid, keepPoints, landPending, layPoint, loadPoint, movedBetween, ownChanges, pendingState, pointFile, readMainPending, rewindPending, savePoint, startAgain } from './plastic-pending.js';
 import { plasticPrefix } from '../shared/naming.js';
 import { repoKey, sameRepo } from '../shared/repo-key.js';
@@ -1724,9 +1724,10 @@ export class WorkspaceManager {
       const { left } = await this.carriedIn(ws);
       if (left.length) layPending(left.filter((p) => existsSync(path.join(ws.path, p))).map((p) => ({ path: p, added: 0, removed: 0, state: 'modified' as const })), ws.path, this.carriedPack(id));
       // What the owner changed by hand since the last turn is checked in on the task's branch first, so Archive keeps it (the dialog says so).
-      if (existsSync(ws.path)) await checkinTask(this.cm, ws.path, `Work in progress: ${ws.name} archived`, left);
+      // One with no branch of its own (B2-171) is on the branch it lands on: nothing goes there unasked, so pending work refuses Archive (putAwayTask).
+      if (existsSync(ws.path) && ws.branch) await checkinTask(this.cm, ws.path, `Work in progress: ${ws.name} archived`, left);
       await putAwayTask(this.cm, ws.path, left);
-      if (at !== undefined)
+      if (at !== undefined && ws.branch)
         gone = await dropEmptyBranch(this.cm, ws.projectRoot, ws.branch!).then(
           (went) => (went ? String(at) : undefined),
           () => void opts.say?.(`Plastic couldn’t be asked about its branch ${ws.branch}, so the branch stays.`),
@@ -2002,7 +2003,8 @@ export class WorkspaceManager {
     const gone = ws.branch && !pendingMode ? ws.branchRemoved : undefined;
     let branch = ws.branch;
     let baseCs: number | undefined;
-    const onBranch = pendingMode ? ws.base : ws.branch;
+    // Straight to its branch with no branch of its own (B2-171): the same.
+    const onBranch = pendingMode || !ws.branch ? ws.base : ws.branch;
     if (ws.plasticTask && onBranch) {
       const open = { dir: ws.path, workspace: ws.plasticTask.workspace, rep: ws.plasticTask.rep, codeOnly: ws.copy === 'lean', timeoutMs: await this.downloadMs(ws.projectRoot, ws.copy === 'lean') };
       if (gone) {
@@ -2098,7 +2100,7 @@ export class WorkspaceManager {
       await within<unknown>(leftovers, CLOSE_LEFTOVERS_MS, () => console.warn(`[workspaces] stopping what ${ws.path} runs took over ${CLOSE_LEFTOVERS_MS / 1000} s: deleting it anyway`));
       // A Plastic task: its workspace and folder go, and its branch when nothing was checked in on it.
       // Pending changes mode: it has no branch; what it put in the main folder stays there.
-      if (ws.plasticTask?.pendingMode) await closeWorkspace(this.cm, ws.path);
+      if (ws.plasticTask?.pendingMode || (ws.plasticTask && !ws.branch)) await closeWorkspace(this.cm, ws.path);
       else if (ws.plasticTask && ws.branch) await removeTask(this.cm, { root: ws.projectRoot, dir: ws.path, branch: ws.branch });
       // Set aside and deleted in the background: a big folder deleted in place froze the Mac (see removeWorktreeKeepingBranch).
       else if (!ws.archived && existsSync(ws.path) && (await isWorktreeOf(ws.projectRoot, ws.path))) await removeWorktreeKeepingBranch(ws.projectRoot, ws.path, !foreign);
@@ -3113,6 +3115,8 @@ export class WorkspaceManager {
     const ws = this.require(id);
     if (ws.plasticTask?.pendingMode) throw new WorkspaceError(`${NO_CHANGESETS}: it has no branch to merge. Start a new task for Straight to ${shortBranch(ws.base ?? '/main')}`);
     if (ws.kind !== 'worktree' || (!ws.branch && !ws.landOnBase)) throw new WorkspaceError('Only worktrees can go straight to main');
+    // A Plastic task with no branch (B2-171) works on the branch itself: a branch can't be made under its pending work.
+    if (!on && !ws.branch && ws.plasticTask) throw new WorkspaceError(`It works on ${shortBranch(ws.base ?? '/main')} itself, with no branch of its own: start a new task to work on a branch`);
     // Off for one with no branch (B2-164): it gets one at its HEAD first, so its work then stays there.
     if (!on && !ws.branch) {
       if (ws.archived || !existsSync(ws.path)) throw new WorkspaceError('Restore it first: its work gets a branch in its folder');
@@ -3282,6 +3286,8 @@ export class WorkspaceManager {
   private async createPlasticTask(project: Project, name: string, opts: { readonly id?: string; readonly agent?: AgentRef; readonly thread?: ThreadRecord; readonly landOnBase?: boolean; readonly pendingMode?: boolean; readonly copy?: CopyKind; readonly base?: string }): Promise<Workspace> {
     // Pending changes mode: asked for, or the project's default for a task on its worked-on branch (never a plan's task, nor one going straight to main).
     const noBranch = opts.pendingMode ?? (opts.base === undefined && !opts.landOnBase && this.config.scripts?.[project.root]?.pendingChanges === true);
+    // Straight to its branch (B2-171): no branch of its own either; its folder is on that branch, and each land checks in there.
+    const straight = Boolean(opts.landOnBase) && !noBranch;
     // The main folder is read once, from the start (each cm call is about a second): its head for the branch and the task, and in this mode its pending files, while the workspace is made (B2-69).
     const head = headOf(this.cm, project.root);
     const main = noBranch ? readMainPending(this.cm, project.root, head) : undefined;
@@ -3290,14 +3296,14 @@ export class WorkspaceManager {
     const instant = kind === 'instant' || kind === 'cached';
     const { s, dir, id, workspace, codeOnly } = await this.plasticSlot(project, name, { ...(opts.id ? { id: opts.id } : {}), kind });
     const on = opts.base ?? (await this.workedOn(project, head));
-    const made = await createTask(this.cm, { root: project.root, dir, name: `${plasticPrefix(this.branchPrefix(project.root)) || 'beluga-'}${s}`, title: name, workspace, codeOnly, on, head, timeoutMs: await this.downloadMs(project.root, codeOnly), ...(instant ? { instant: this.plasticClone.copy } : {}), ...(noBranch ? { noBranch: true } : {}) }).catch((err: unknown) => {
+    const made = await createTask(this.cm, { root: project.root, dir, name: `${plasticPrefix(this.branchPrefix(project.root)) || 'beluga-'}${s}`, title: name, workspace, codeOnly, on, head, timeoutMs: await this.downloadMs(project.root, codeOnly), ...(instant ? { instant: this.plasticClone.copy } : {}), ...(noBranch || straight ? { noBranch: true } : {}) }).catch((err: unknown) => {
       this.unclaim(project.root, s, dir);
       throw new WorkspaceError(err instanceof Error ? err.message : String(err));
     });
     if (made.notInstant) console.warn(`[plastic] instant copy of ${project.name} not made (${made.notInstant}): making a ${codeOnly ? 'code-only' : 'full'} workspace`);
     // Read before any agent works there, so none of its edits can be taken for them.
     const [env, initial] = await Promise.all([this.copyPlasticEnv(project.root, id, dir), noBranch ? undefined : this.initialPending(dir)]);
-    const ws = this.recordPlasticTask(project, { id, name: s, dir, workspace, codeOnly: codeOnly && !made.instant, made, ...(noBranch ? { noBranch: true } : {}) }, {
+    const ws = this.recordPlasticTask(project, { id, name: s, dir, workspace, codeOnly: codeOnly && !made.instant, made, ...(noBranch ? { noBranch: true } : {}), ...(straight ? { straight: true } : {}) }, {
       ...(made.instant ? { copy: 'instant' as const } : {}), ...env, ...(initial ? { carried: initial } : {}), ...agentFields(opts.agent), ...(opts.thread ? { thread: opts.thread } : {}), ...(opts.landOnBase && !noBranch ? { landOnBase: true } : {}) });
     if (!noBranch) return ws;
     const came = await this.bringMainPending(ws, main, { branch: made.branch, changeset: made.baseCs });
@@ -3380,11 +3386,11 @@ export class WorkspaceManager {
     this.claimed.delete(dir);
   }
 
-  private recordPlasticTask(project: Project, t: { readonly id: string; readonly name: string; readonly dir: string; readonly workspace: string; readonly codeOnly: boolean; readonly made: { readonly branch: string; readonly base: string; readonly baseCs: number; readonly rep: string }; readonly from?: string; readonly noBranch?: boolean }, extra: Partial<WorkspaceRecord> = {}): Workspace {
+  private recordPlasticTask(project: Project, t: { readonly id: string; readonly name: string; readonly dir: string; readonly workspace: string; readonly codeOnly: boolean; readonly made: { readonly branch: string; readonly base: string; readonly baseCs: number; readonly rep: string }; readonly from?: string; readonly noBranch?: boolean; readonly straight?: boolean }, extra: Partial<WorkspaceRecord> = {}): Workspace {
     const { made } = t;
     this.unclaim(project.root, t.name, t.dir);
-    // Pending changes mode: no `branch`, so nothing that renames, reviews, merges or deletes a task's branch can reach the worked-on one.
-    const record: WorkspaceRecord = { id: t.id, projectRoot: project.root, name: t.name, path: t.dir, kind: 'worktree', ...(t.noBranch ? {} : { branch: made.branch }), base: made.base, createdAt: Date.now(), plasticTask: { rep: made.rep, baseCs: made.baseCs, workspace: t.workspace, ...(t.from ? { from: t.from } : {}), ...(t.noBranch ? { pendingMode: { laid: {} } } : {}) }, ...(t.codeOnly ? { copy: 'lean' as const, leftOut: [...ART_TYPES] } : {}), ...extra };
+    // Pending changes mode and Straight to its branch (B2-171): no `branch`, so nothing that renames, reviews, merges or deletes a task's branch can reach the worked-on one.
+    const record: WorkspaceRecord = { id: t.id, projectRoot: project.root, name: t.name, path: t.dir, kind: 'worktree', ...(t.noBranch || t.straight ? {} : { branch: made.branch }), base: made.base, createdAt: Date.now(), plasticTask: { rep: made.rep, baseCs: made.baseCs, workspace: t.workspace, ...(t.from ? { from: t.from } : {}), ...(t.noBranch ? { pendingMode: { laid: {} } } : {}) }, ...(t.codeOnly ? { copy: 'lean' as const, leftOut: [...ART_TYPES] } : {}), ...extra };
     this.saveRecord(record);
     const status: g.Status = { branch: made.branch, changed: 0, ahead: 0, behind: 0, ...(t.noBranch ? { pendingMode: { waiting: 0, inMain: 0 } } : {}) };
     this.taskStatuses.set(t.id, status);
@@ -3489,12 +3495,51 @@ export class WorkspaceManager {
    * The main folder follows (followBranch) when it was on `into`'s newest changeset, and the result says how in `mainFolder`.
    */
   private mergeOnPlastic(root: string, branch: string, into: string, dir = root, task?: string): Promise<g.MergeResult> {
-    // One at a time per main folder (B2-76): each merge reads where the main folder is only after the one before moved it,
-    // so ten tasks merged at once leave it on the newest changeset.
-    const run = (): Promise<g.MergeResult> => this.mergeOnPlasticNow(root, branch, into, dir, task);
+    return this.mergeOnPlasticQueue(root, () => this.mergeOnPlasticNow(root, branch, into, dir, task));
+  }
+
+  /**
+   * One at a time per main folder (B2-76): each merge reads where the main folder is only after the one before moved it,
+   * so ten tasks merged at once leave it on the newest changeset.
+   */
+  private mergeOnPlasticQueue<T>(root: string, run: () => Promise<T>): Promise<T> {
     const next = (this.landings.get(root) ?? Promise.resolve()).then(run, run);
     this.landings.set(root, next.catch(() => undefined));
     return next;
+  }
+
+  /**
+   * Straight to its branch with no branch of its own (B2-171): its folder is on that branch, so a check-in
+   * there lands it. A folder behind the branch is a conflict (Beluga brings the branch in: bringParentIn).
+   * The main folder follows, as after a merge, when it was on the branch's newest changeset.
+   */
+  private async checkInStraight(ws: Workspace, message: string, task?: string): Promise<LandResult> {
+    const root = ws.projectRoot;
+    const into = ws.base ?? this.projectOf(ws).base;
+    const head = await headOf(this.cm, root).catch(() => undefined);
+    const before = head?.branch === into ? await branchHead(this.cm, root, into).catch(() => undefined) : undefined;
+    const behind = before !== undefined && head?.changeset !== undefined ? head.changeset !== before : head?.atHead === false;
+    // Checked in on the branch since its folder was updated: a conflict, solved in its folder (bringParentIn), and it lands again.
+    const [mine, newest] = await Promise.all([headOf(this.cm, ws.path).catch(() => undefined), branchHead(this.cm, ws.path, into).catch(() => undefined)]);
+    if (mine?.changeset !== undefined && newest !== undefined && newest > mine.changeset && (await pendingFiles(this.cm, ws.path)).some((f) => f.path !== CLOAK)) return { ok: false, reason: 'conflict', files: [] };
+    const done = await checkinTask(this.cm, ws.path, task ? `${message}: ${task}` : message, (await this.carriedIn(ws)).left).catch((err: unknown) => {
+      if (MERGE_NEEDED.test(err instanceof Error ? err.message : String(err))) return 'behind' as const;
+      throw new WorkspaceError(err instanceof Error ? err.message : String(err));
+    });
+    if (done === 'behind') return { ok: false, reason: 'conflict', files: [] };
+    if (!done) return (await this.refresh(), { ok: true, landed: 0 });
+    const at = await headOf(this.cm, ws.path).catch(() => undefined);
+    const now = this.find(ws.id)?.plasticTask;
+    if (now && at?.changeset !== undefined) this.patchRecord(ws.id, { plasticTask: { ...now, baseCs: at.changeset } });
+    const mainFolder =
+      head?.branch !== into
+        ? undefined
+        : behind
+          ? { kind: 'skipped' as const, message: `The main folder was on cs:${head.changeset}, not the newest changeset of ${into}, so it stays there` }
+          : await followBranch(this.cm, root, into, ws.carried?.files).then(({ kind, message, clash }) => ({ kind, message, ...(clash ? { clash } : {}) }));
+    this.setPlastic(this.projectOf(ws).id, await this.askPlasticHead(root));
+    await this.refresh();
+    return { ok: true, landed: 1, ...(mainFolder ? { mainFolder } : {}) };
   }
 
   private async mergeOnPlasticNow(root: string, branch: string, into: string, dir: string, task?: string): Promise<g.MergeResult> {
@@ -3534,6 +3579,7 @@ export class WorkspaceManager {
     // A conflict half solved (its agent stopped with a question): a check-in now would put the markers on the branch it lands on.
     const marked = this.stillMarked(ws);
     if (marked.length) return { ok: false, reason: 'unsolved', files: marked };
+    if (!ws.branch) return this.mergeOnPlasticQueue(ws.projectRoot, () => this.checkInStraight(ws, message, task));
     await checkinTask(this.cm, ws.path, message, (await this.carriedIn(ws)).left);
     const status = await this.readTaskStatus(ws);
     if (!status?.ahead || status.landed) {
@@ -3832,6 +3878,16 @@ export class WorkspaceManager {
    */
   async bringParentIn(id: string, keep: KeepSides = {}): Promise<readonly string[]> {
     const ws = this.require(id);
+    // Straight to its branch with no branch of its own (B2-171): its folder comes up to that branch, its pending work merged over it.
+    if (ws.plasticTask && !ws.plasticTask.pendingMode && !ws.branch && ws.landOnBase) {
+      const out = await bringIntoPendingTask(this.cm, { dir: ws.path, rep: ws.plasticTask.rep, name: ws.name }, keep).catch((err: unknown) => {
+        throw new WorkspaceError(err instanceof Error ? err.message : String(err));
+      });
+      const { unsolved: _was, ...rest } = ws.plasticTask;
+      this.patchRecord(id, { plasticTask: { ...rest, ...(out.baseCs !== undefined ? { baseCs: out.baseCs } : {}), ...(out.conflicts.length ? { unsolved: out.conflicts } : {}) } });
+      await this.refresh();
+      return out.conflicts;
+    }
     if (ws.plasticTask?.pendingMode) {
       // No branch of its own: its folder comes up to the worked-on branch, its pending work merged over it (nothing checked in).
       const pm = ws.plasticTask.pendingMode;

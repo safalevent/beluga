@@ -273,12 +273,21 @@ export function mergeIntoMainPrompt(ctx: { branch: string; mainFolder: string; c
  * (Plastic recorded the merge) and wrote conflict markers in `conflicts`. The agent resolves them
  * and checks in on the task's branch; Merge then has nothing left to conflict on.
  */
-export function plasticSolvePrompt(ctx: { branch: string; into: string; conflicts: readonly string[]; pending?: boolean; kept?: Readonly<Record<string, 'task' | 'branch'>>; aside?: boolean }): string {
+export function plasticSolvePrompt(ctx: { branch: string; into: string; conflicts: readonly string[]; pending?: boolean; straight?: boolean; kept?: Readonly<Record<string, 'task' | 'branch'>>; aside?: boolean }): string {
   // Files that aren't text: the owner picked a side of each, and Beluga laid it in place (B2-108). The agent must not undo that pick.
   const picked = Object.entries(ctx.kept ?? {});
   const kept = picked.length
     ? [`The owner picked which version to keep of ${picked.length === 1 ? 'a file' : 'files'} that can’t be merged: ${picked.map(([file, side]) => `${file} (${side === 'task' ? 'this task’s version' : `${ctx.into}’s version`})`).join(', ')}. Beluga already put ${picked.length === 1 ? 'that version' : 'those versions'} in place: leave ${picked.length === 1 ? 'it' : 'them'} exactly as ${picked.length === 1 ? 'it is' : 'they are'}, also when it replaces this task’s own change.`]
     : [];
+  // Straight to its branch with no branch of its own (B2-171): the files stay pending, and Beluga checks them in on that branch.
+  if (ctx.pending && ctx.straight)
+    return [
+      `Beluga updated this task's folder to the newest ${ctx.into} and kept your pending changes.`,
+      ...kept,
+      `Your changes and ${ctx.into} changed the same lines in: ${ctx.conflicts.join(', ')}. Each place is marked with <<<<<<< (this task), =======, >>>>>>> ${ctx.into}. Resolve each one keeping both sides' intent, remove every marker, and ask me with a question if one needs a decision only I can make. ${ASK_ITS_AGENT}`,
+      'Then run the tests. Check nothing in, and never run cm undo, cm switch or cm update, and never git.',
+      `Then end your turn: Beluga checks the work in on ${ctx.into} when it ends. If something is left unresolved, say what is left.`,
+    ].join('\n');
   // Pending changes mode: no branch and no check-in. The files stay pending, and Beluga puts them in the main folder.
   if (ctx.pending)
     return [
