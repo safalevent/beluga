@@ -3,7 +3,7 @@ import { type NativeRow, nativeDropdown } from '../lib/native-menu.js';
 import { FitContent } from '../components/SpecMenu.js';
 import { type ReactNode, useMemo, useState } from 'react';
 import { Icon, type IconName } from '../components/Icon.js';
-import { cx } from '../components/ui.js';
+import { Tip, cx } from '../components/ui.js';
 import m from '../components/SpecMenu.module.css';
 import t from './tasks.module.css';
 
@@ -36,11 +36,19 @@ export interface PickMenuProps<T extends string> {
   readonly onCreate?: (text: string) => void;
   /** Under the choices, after a line ("New Label…"): each closes the menu. */
   readonly actions?: ReadonlyArray<{ readonly label: string; readonly icon: IconName; readonly onSelect: () => void }>;
+  /** A button at each row's right end, shown on hover like a menu row's pin ("Only This"): the menu stays open. */
+  readonly only?: { readonly label: string; readonly onOnly: (value: T) => void };
   readonly align?: 'start' | 'end';
   readonly placeholder?: string;
 }
 
-export function PickMenu<T extends string>({ label, choices, chosen, onPick, children, multiple, search, onCreate, actions, align = 'start', placeholder }: PickMenuProps<T>) {
+/** Swallowed so the row under the button isn't picked too (Radix picks a row on pointer up). */
+const keepRow = (e: { stopPropagation: () => void; preventDefault: () => void }): void => {
+  e.stopPropagation();
+  e.preventDefault();
+};
+
+export function PickMenu<T extends string>({ label, choices, chosen, onPick, children, multiple, search, onCreate, actions, only, align = 'start', placeholder }: PickMenuProps<T>) {
   const [query, setQuery] = useState('');
   const [open, setOpen] = useState(false);
   const searchable = search ?? (choices.length > 8 || Boolean(onCreate));
@@ -116,13 +124,12 @@ export function PickMenu<T extends string>({ label, choices, chosen, onPick, chi
               <div key={c.value}>
                 {section ? <Dropdown.Label className={t.pickSection}>{section}</Dropdown.Label> : null}
                 <Dropdown.Item
-                  className={m.item}
+                  className={cx(m.item, only && m.pinned)}
                   onSelect={(e) => {
                     if (multiple) e.preventDefault();
                     onPick(c.value);
                   }}
-                  data-checked={on || undefined}
-                >
+                  data-checked={on || undefined}                >
                   <span className={m.line}>
                     {c.mark ? <span className={t.pickMark}>{c.mark}</span> : null}
                     <span className={m.label}>{c.label}</span>
@@ -130,6 +137,24 @@ export function PickMenu<T extends string>({ label, choices, chosen, onPick, chi
                     {!searchable && i < 9 ? <kbd className={m.keys}>{i + 1}</kbd> : null}
                   </span>
                   {c.hint ? <span className={cx(m.hint, c.mark ? m.hintIndent : undefined)}>{c.hint}</span> : null}
+                  {only ? (
+                    <Tip label={only.label}>
+                      <button
+                        type="button"
+                        className={m.pin}
+                        aria-label={`${only.label}: ${c.label}`}
+                        onPointerDown={keepRow}
+                        onPointerUp={keepRow}
+                        onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ' ? (keepRow(e), only.onOnly(c.value)) : undefined)}
+                        onClick={(e) => {
+                          keepRow(e);
+                          only.onOnly(c.value);
+                        }}
+                      >
+                        <Icon name="filter" size={13} />
+                      </button>
+                    </Tip>
+                  ) : null}
                 </Dropdown.Item>
               </div>
             );
