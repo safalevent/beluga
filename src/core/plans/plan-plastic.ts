@@ -39,7 +39,7 @@ export function plasticPlanGit(controller: WorkspaceController, git: Pick<PlanGi
     openPr: (projectId, branch, title, body) => git.openPr(projectId, branch, title, body),
     push: async () => undefined,
     mergePr: async (_projectId, number) => {
-      throw new Error(`Plastic review #${number} is merged in Plastic: the plan follows once its branch is in`);
+      throw new Error(`Plastic review #${number} isn’t merged from Beluga: merge its branch in Plastic, and the plan follows once it’s in`);
     },
     mergeLocal: (projectId, branch) => m.mergePlanOnPlastic(projectId, branch),
     review: async (projectId, branch, title) => {

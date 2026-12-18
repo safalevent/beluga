@@ -497,7 +497,7 @@ describe('merging branches into a plan’s branch', () => {
       return args[0] === 'cat' ? '\x89PNG\0\x01' : '';
     });
     const o = { root: path.join(base, 'game'), dir, workspace: 'beluga-merge-x', branch: '/main/beluga-plan-x', branches: ['/main/beluga-plan-x/beluga-a'] };
-    await expect(combineOnPlastic(cm, o)).rejects.toThrow(/pic\.png .*Plastic client/);
+    await expect(combineOnPlastic(cm, o)).rejects.toThrow(/^(?!.*Resolve Conflicts).*pic\.png .*Plastic client/);
     expect(calls.some((c) => c.args.includes('--keepdestination'))).toBe(false);
     // The owner merged it in the Plastic client: the next try finds nothing to merge, and the workspace goes.
     const after = fakeCm((args) => (args[0] === 'merge' ? 'No merges detected\n' : args[0] === 'status' ? 'STATUS 9 game\n' : ''));

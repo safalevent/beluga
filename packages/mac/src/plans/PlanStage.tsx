@@ -28,7 +28,7 @@ import { PlanOutline } from './PlanOutline.js';
 import { ReviewLine } from './ReviewLine.js';
 import { DEFAULT_PLAN_LAYOUT, type Display, PLAN_LAYOUT_KEY, type PlanLayout, readPlanLayout } from './plan-layout.js';
 import { PlanReadOnly } from './read-only.js';
-import { barColumns, changeWords, headline, nextWords, projectsOf, titleOf } from './plans-model.js';
+import { barColumns, changeWords, headline, nextWords, plasticReviewPr, projectsOf, titleOf } from './plans-model.js';
 import { useCheckerChat, useConversationLoaded, usePlanActions, usePlanDone, usePlanStep, usePlanView, usePlans, useProjectName } from './use-plans.js';
 import { parallelOptions } from './use-plan-defaults.js';
 import { parallelWarning } from '@beluga/shared/plan-defaults.js';
@@ -339,6 +339,8 @@ function Stage({ view, prefs, picked, setPicked, readOnly, back, chat, decide, t
         // One pull request per repo (plan/<slug> → main): opened, brought up to date with main when it conflicts, merged.
         const a = ship?.action;
         if (!a) return undefined;
+        // A Plastic review merges in Plastic: nothing to press here, the plan follows by itself.
+        if ((a.kind === 'wait' || a.kind === 'merge' || a.kind === 'draft') && ship.at.some((r) => r.pr && plasticReviewPr(r.pr))) return { label: 'Waiting for the Merge in Plastic', busy: true };
         switch (a.kind) {
           case 'local':
             return { label: plastic ? (plasticReview ? 'Request Plastic Review' : `Merge into ${shortBranch(next.branch.slice(0, next.branch.lastIndexOf('/')))}`) : 'Merge into Main', icon: 'merge', run: () => mergeHere(next.branch) };

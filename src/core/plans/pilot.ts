@@ -2051,6 +2051,9 @@ export class PlanPilot {
         throw new Error(`Merging ${branch} into main${where} conflicts in ${res.files.slice(0, 3).join(', ')}: nothing was changed there`);
       }
       this.ship(this.deps.plans.need(planId), 'local', undefined, project);
+      // A Plastic merge happens on the server: what the main folder did is said on the plan when it didn't follow.
+      const mainFolder = 'mainFolder' in res ? res.mainFolder : undefined;
+      if (mainFolder && mainFolder.kind !== 'updated' && mainFolder.kind !== 'up_to_date') this.deps.plans.note(planId, mainFolder.kind === 'failed' ? 'problem' : 'done', `merged ${branch}${where} on Plastic. ${mainFolder.message}`, { kind: 'beluga' });
       // An origin that isn't GitHub (cnb.cool, GitLab…): main goes up too, so the plan reaches it, not only this Mac.
       if (git.pushMain) {
         try {

@@ -1029,7 +1029,7 @@ export async function taskBinarySides(cm: CmRunner, t: Pick<TaskRef, 'dir' | 're
  * changed on both sides stops it first: the Plastic client merges those. Whatever wasn't checked in
  * is checked in before. → the files with markers, and the changeset of `from` it now has.
  */
-export async function bringIntoTask(cm: CmRunner, t: Pick<TaskRef, 'dir' | 'branch' | 'rep'> & { readonly from: string }, keep: KeepSides = {}): Promise<{ readonly conflicts: readonly string[]; readonly baseCs?: number }> {
+export async function bringIntoTask(cm: CmRunner, t: Pick<TaskRef, 'dir' | 'branch' | 'rep'> & { readonly from: string }, keep: KeepSides = {}, opts: { readonly picker?: boolean } = {}): Promise<{ readonly conflicts: readonly string[]; readonly baseCs?: number }> {
   const preview = await cm(t.dir, ['merge', `br:${t.from}`], undefined, { timeoutMs: MERGE_MS });
   const names = (files: readonly string[]): string => `${files.slice(0, 3).join(', ')}${files.length > 3 ? ` and ${files.length - 3} more` : ''}`;
   const cantSettle = (odd: readonly string[]): Error => new Error(`${names(odd)}: ${t.branch} and ${t.from} changed ${odd.length === 1 ? 'it' : 'them'} in ways Beluga can’t settle (added at one path on both, or moved to different places): merge ${t.from} into ${t.branch} in the Plastic client`);
@@ -1039,7 +1039,7 @@ export async function bringIntoTask(cm: CmRunner, t: Pick<TaskRef, 'dir' | 'bran
   const binary = await binaryOf(cm, t, both);
   // A file that isn't text is never merged: the owner picks a side for each (Resolve Conflicts…), and it is kept whole.
   const unpicked = binary.filter((b) => !keep[b.file]).map((b) => b.file);
-  if (unpicked.length) throw new Error(`${unpicked.slice(0, 3).join(', ')}${unpicked.length > 3 ? ` and ${unpicked.length - 3} more` : ''} changed on both ${t.branch} and ${t.from} and can’t be merged as text: pick which side to keep for each (Resolve Conflicts…), or merge ${t.from} into ${t.branch} in the Plastic client`);
+  if (unpicked.length) throw new Error(`${unpicked.slice(0, 3).join(', ')}${unpicked.length > 3 ? ` and ${unpicked.length - 3} more` : ''} changed on both ${t.branch} and ${t.from} and can’t be merged as text: ${opts.picker === false ? '' : 'pick which side to keep for each (Resolve Conflicts…), or '}merge ${t.from} into ${t.branch} in the Plastic client`);
   const whole = new Set(binary.map((b) => b.file));
   await checkinTask(cm, t.dir, `Before merging ${t.from}`);
   const out = await cm(t.dir, ['merge', `br:${t.from}`, '--merge', '--keepdestination', `--automaticresolution=${KEEP_OVER_DELETE}`, '--nointeractiveresolution'], undefined, { stopOn: PENDING_CONFLICTS, timeoutMs: MERGE_MS });
@@ -1193,7 +1193,8 @@ export async function combineOnPlastic(cm: CmRunner, o: { readonly root: string;
     if (!rep) throw new Error('Couldn’t read the Plastic repository from cm status');
     if (open()) await cm(o.dir, ['update']);
     else await openWorkspace(cm, { dir: o.dir, name: o.workspace, rep, branch: o.branch, codeOnly: false });
-    const out = await bringIntoTask(cm, { dir: o.dir, branch: o.branch, rep, from: b });
+    // A plan's merge has no side picker: the Plastic client merges a file that isn't text.
+    const out = await bringIntoTask(cm, { dir: o.dir, branch: o.branch, rep, from: b }, {}, { picker: false });
     if (out.conflicts.length) {
       writeFileSync(note, b);
       return { ok: false, branch: o.branch, dir: o.dir, merging: b, files: out.conflicts, plastic: true };
