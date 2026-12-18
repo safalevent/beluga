@@ -38,6 +38,8 @@ export const SYNCED_SETTINGS = [
   'model',
   'effort',
   'startMode',
+  // Your starter prompts (BLG-1510): a project is named, not a path, so they mean the same on each computer.
+  'starters',
   'defaultAgent',
   'projectAgents',
   'autoSetup',
@@ -149,6 +151,7 @@ export const SETTING_LABELS: Readonly<Record<SyncedSetting, string>> = {
   model: 'Model',
   effort: 'Effort',
   startMode: 'Start new work in',
+  starters: 'Starter Prompts',
   defaultAgent: 'Default agent',
   projectAgents: 'Project agents',
   autoSetup: 'Run setup in new worktrees',

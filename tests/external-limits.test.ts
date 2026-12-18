@@ -58,9 +58,12 @@ interface Answer {
   readonly body: string;
 }
 
+// Reused sockets: a new socket per request leaves thousands in TIME_WAIT, and Windows then runs out of ports (ENOBUFS).
+const keepAlive = new http.Agent({ keepAlive: true, maxSockets: 100 });
+
 const raw = (port: number, opts: { method?: string; path?: string; host?: string; headers?: Record<string, string>; body?: string } = {}): Promise<Answer> =>
   new Promise((resolve, reject) => {
-    const req = http.request({ agent: false, host: '127.0.0.1', port, method: opts.method ?? 'POST', path: opts.path ?? '/mcp', headers: { host: opts.host ?? TUNNEL_HOST, ...opts.headers } }, (res) => {
+    const req = http.request({ agent: keepAlive, host: '127.0.0.1', port, method: opts.method ?? 'POST', path: opts.path ?? '/mcp', headers: { host: opts.host ?? TUNNEL_HOST, ...opts.headers } }, (res) => {
       const chunks: Buffer[] = [];
       res.on('data', (c: Buffer) => chunks.push(c));
       res.on('end', () => resolve({ status: res.statusCode ?? 0, headers: res.headers, body: Buffer.concat(chunks).toString('utf8') }));

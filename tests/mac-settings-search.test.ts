@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { THREAD_LIMIT_ROWS } from '../src/shared/threads.js';
+import { EDITABLE_PROMPTS } from '../src/shared/editable-prompts.js';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { PANES, SETTINGS } from '../packages/mac/src/dialogs/settings-index.js';
@@ -145,7 +146,7 @@ const PANE_SOURCES: Record<string, string> = {
   general: [s('General', 'PictureRow', 'SignInRow'), fn(read('dialogs/UpdateSettings.tsx'), 'UpdateSettingsGroup'), read('dialogs/TelemetrySettings.tsx'), read('dialogs/EarningsSettings.tsx')].join('\n'),
   account: read('dialogs/AccountSettings.tsx'),
   appearance: [s('Appearance'), read('dialogs/ThemePicker.tsx'), read('dialogs/ArchiveSettledRow.tsx')].join('\n'),
-  claude: [s('AgentPane', 'AgentsGroup'), ...['LaunchFlagsSettings', 'McpSettings', 'LocalModelsSettings', 'AcpAgentsSettings', 'ContextSettings', 'UsageLimitSettings', 'SubscriptionsSettings', 'ParallelSettings', 'ChatLimitSettings', 'AutopilotWaitSettings', 'HeavyWorkSettings'].map((f) => read(`dialogs/${f}.tsx`)), fn(read('dialogs/AgentThreadsSettings.tsx'), 'AgentThreadsSettings'), fn(read('dialogs/AgentThreadsSettings.tsx'), 'ThreadLimitsSettings'), ...THREAD_LIMIT_ROWS.map(({ label }) => `'${label}'`), `'${takeTurnsLabel()}'`].join('\n'),
+  claude: [s('AgentPane', 'AgentsGroup'), ...['LaunchFlagsSettings', 'McpSettings', 'LocalModelsSettings', 'AcpAgentsSettings', 'ContextSettings', 'UsageLimitSettings', 'SubscriptionsSettings', 'ParallelSettings', 'ChatLimitSettings', 'AutopilotWaitSettings', 'HeavyWorkSettings'].map((f) => read(`dialogs/${f}.tsx`)), fn(read('dialogs/AgentThreadsSettings.tsx'), 'AgentThreadsSettings'), fn(read('dialogs/AgentThreadsSettings.tsx'), 'ThreadLimitsSettings'), ...THREAD_LIMIT_ROWS.map(({ label }) => `'${label}'`), `'${takeTurnsLabel()}'`, read('dialogs/PromptsSettings.tsx'), ...EDITABLE_PROMPTS.map(({ name }) => `'${name}'`)].join('\n'),
   starters: read('dialogs/StartersSettings.tsx'),
   // Its rows are made from shared/trace-destinations.ts, and so are their entries.
   traces: [read('dialogs/TracesSettings.tsx'), ...TRACE_PROVIDERS.map((p) => `'${p.name}'`)].join('\n'),
