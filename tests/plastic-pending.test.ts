@@ -13,7 +13,7 @@ import { WorktreeMover } from '../src/core/worktree-move.js';
 import { API } from '../src/ipc/api.js';
 import { continueOn } from '../src/machines/move.js';
 import { POINTS_KEPT, WorkspaceManager } from '../src/workspaces/manager.js';
-import { bringMainEditsIn, checkinLaid, landPending, pendingState } from '../src/workspaces/plastic-pending.js';
+import { bringMainEditsIn, changedFiles, checkinLaid, landPending, pendingState } from '../src/workspaces/plastic-pending.js';
 import { WorkspaceStore } from '../src/workspaces/store.js';
 import { fakeCm, verb } from './fake-cm.js';
 
@@ -45,6 +45,8 @@ function plastic() {
   const served = new Map<string, string>();
   /** What `cm history` prints for a file, by rel. */
   const history = new Map<string, string[]>();
+  /** Files checked out (CO) by full path. */
+  const out = new Set<string>();
   const fake = fakeCm((args, cwd) => {
     const cs = at.get(cwd) ?? 7;
     if (args[0] === 'history') return (history.get(path.relative(cwd, args[1]!).split(path.sep).join('/')) ?? []).join('\n');
@@ -57,7 +59,8 @@ function plastic() {
     }
     if (args[0] === 'ls') {
       const asked = (fake.calls.at(-1)?.input ?? '').split('\n');
-      return asked.filter((f) => kept.has(f)).map((f) => `${createHash('md5').update(kept.get(f)!).digest('base64')}|${f}`).join('\n');
+      // A checked-out file has no revision: cm gives the hash of what is on disk (checked with cm 11).
+      return asked.filter((f) => kept.has(f) || out.has(f)).map((f) => (out.has(f) ? `-1|${createHash('md5').update(readFileSync(f)).digest('base64')}|${f}` : `7|${createHash('md5').update(kept.get(f)!).digest('base64')}|${f}`)).join('\n');
     }
     if (args[0] === 'diff') return (diffs.get(`${args[1]} ${args[2]}`) ?? []).join('\n');
     if (args[0] === 'find' && args[1] === 'changeset') return `${server.head}\n`;
@@ -78,7 +81,7 @@ function plastic() {
     }
     return '';
   });
-  return { ...fake, at, pending, diffs, status, server, kept, served, history };
+  return { ...fake, at, pending, diffs, status, server, kept, served, history, out };
 }
 
 async function project() {
@@ -321,6 +324,19 @@ describe('a Plastic task in pending changes mode', () => {
     expect(t.live(ws.id).plasticTask).toMatchObject({ baseCs: 8, pendingMode: { laid: {}, checkedIn: true } });
     expect(t.steps(ws.id)).toEqual(['archive', 'delete']);
     expect(toServer(t.calls)).toEqual(['checkin -']);
+  });
+
+  it('counts an owner’s checked-out file (CO) as pending, so it comes along and is never written over (B22-11)', async () => {
+    const t = await project();
+    // After a switch that brought the owner's changes, cm lists the file as checked out, and cm ls gives the hash of what is on disk.
+    writeFileSync(path.join(t.root, 'Main.cs'), 'class Main { /* mine */ }\n');
+    t.kept.set(path.join(t.root, 'Main.cs'), 'class Main {}\n');
+    t.out.add(path.join(t.root, 'Main.cs'));
+    t.pending.set(t.root, [['CO+RP', 'Main.cs']]);
+    expect((await changedFiles(t.cm, t.root)).map((f) => f.path)).toEqual(['Main.cs']);
+    // It comes along as the owner has it, so the agent works on their version and never lands over it from Plastic's.
+    const ws = await t.task('Jump higher');
+    expect(Object.keys(t.live(ws.id).plasticTask!.pendingMode!.came ?? {})).toEqual(['Main.cs']);
   });
 
   it('Check In… leaves a file the owner changed in the main folder since the task put it there (B22-11)', async () => {

@@ -13,6 +13,8 @@ const ERROR_MAX = 1500;
 const REASONS: Readonly<Record<string, string>> = {
   dirty: 'The main folder has its own changes in the same files',
   conflict: 'It conflicts with what is on main now',
+  wrong_branch: 'The main folder is on another branch or a changeset: switch it to this task’s branch',
+  moved: 'These files changed on the branch since: update the folder that is behind',
 };
 
 /** What its agent is asked: find why `step` failed with `error`, fix it, and say when to press it again. */

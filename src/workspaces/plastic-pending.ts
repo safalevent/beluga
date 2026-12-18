@@ -46,15 +46,16 @@ export async function changedFiles(cm: CmRunner, dir: string): Promise<PendingFi
   if (!maybe.length) return files;
   const list = cmPaths(maybe);
   // cm failing here leaves every file a change, as cm status said.
-  const out = await cm(dir, ['ls', ...list.args, '--format={hash}|{path}'], list.input).catch(() => '');
+  const out = await cm(dir, ['ls', ...list.args, '--format={revid}|{hash}|{path}'], list.input).catch(() => '');
   const rel = within(dir);
   const same = new Set<string>();
   for (const line of out.split(/\r?\n/)) {
-    const at = line.indexOf('|');
-    const file = at > 0 ? line.slice(at + 1).trim() : '';
-    const to = file && rel(file);
+    const [revid, hash] = line.split('|', 2);
+    const file = line.slice((revid?.length ?? 0) + (hash?.length ?? 0) + 2).trim();
+    // A checked-out file (CO, after a switch or a shelve brought changes) has no revision of its own: cm gives the hash of what is on disk, never Plastic's (B22-11).
+    const to = revid !== '-1' && hash && file && rel(file);
     try {
-      if (to && createHash('md5').update(readFileSync(file)).digest('base64') === line.slice(0, at)) same.add(to.split(path.sep).join('/').toLowerCase());
+      if (to && createHash('md5').update(readFileSync(file)).digest('base64') === hash) same.add(to.split(path.sep).join('/').toLowerCase());
     } catch {
       // Not a file to read (a folder, or gone since): cm status has the last word.
     }
