@@ -28,11 +28,9 @@ const NEED_WORDS: Readonly<Record<string, string>> = {
 
 export { oneLine };
 
-/** How files go back to whoever asked: with the answer, never by send_file (it can't reach them, and each call asks the owner). */
-const sendBackRules = (ownerName: string): string => `They go back with your answer. Files outside the folder you work in ask ${ownerName} once before they go. Never use send_file for them: it can't reach them.`;
+/** How files go back to whoever asked: with the answer, or by send_file (outside the shared folders it asks the owner, unless they trust them fully). */
+const sendBackRules = (ownerName: string): string => `They go back with your answer. Files outside the folder you work in ask ${ownerName} once before they go. send_file works too; outside the shared folders it asks ${ownerName} first, unless they fully trust the person.`;
 
-/** What a friend's task's Claude hears when it tries send_file anyway. */
-export const SEND_FILE_IN_TASK = `send_file doesn't reach the person who asked. To give them a file, end your answer with a fenced block tagged ${RESULT_FENCE}: {"files": ["/full/path/to/file"]}. It goes back with your answer.`;
 
 /** What the friend's Claude is told (after "Request from Kayra (another Claude agent):"). */
 export function taskPrompt(req: TaskRequest, ownerName: string, where: string, extra: { tools?: readonly string[]; folders?: readonly string[] } = {}): string {

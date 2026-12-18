@@ -177,6 +177,9 @@ export function dhtFromEnv(env: NodeJS.ProcessEnv = process.env): { dht?: { boot
   return bootstrap.length ? { dht: { bootstrap, host: '127.0.0.1' } } : {};
 }
 
+/** The sentinels one of your computers runs for all: a schedule, or an event from outside (a Beluga event is each computer's own; a webhook's address is one computer's). */
+const ONE_RUNNER: ReadonlySet<string> = new Set(['schedule', 'once', 'github', 'stripe', 'uptime', 'sentry', 'plastic']);
+
 /** How often this computer says again what it has, to your other computers (only when it changed). */
 const OWN_SAY_MS = 15_000;
 
@@ -187,7 +190,8 @@ function startOwnWork(session: Session, store: Store, mesh: Mesh, dev: string): 
     here: () => ({
       dev,
       projects: store.getState().projects.map((p) => p.name).slice(0, 500),
-      sentinels: (sentinelOf(session)?.list() ?? []).filter((x) => !x.paused && (x.trigger.kind === 'schedule' || x.trigger.kind === 'once')).map((x) => x.id).slice(0, 500),
+      // One that runs on its own (a schedule, or an event it watches for), and can run here (BLG-1499).
+      sentinels: (sentinelOf(session)?.list() ?? []).filter((x) => !x.paused && !x.away && ONE_RUNNER.has(x.trigger.kind)).map((x) => x.id).slice(0, 500),
       linked: mesh.summary().friends.map((f) => f.peerId).filter((id) => mesh.isLinked(id)),
     }),
     runOn: () => store.getState().prefs.runOn,

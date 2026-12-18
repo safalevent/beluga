@@ -1035,11 +1035,11 @@ Your card tells each friend what you offer them (their agent sees it in `who_can
   (anywhere with full trust); a secret only when they approve that one request (see *Secrets* above).
 
 **Limits, so a request can't loop** (BLG-427, `gateway/serve.ts`, `gateway.ts`). A friend's task
-here runs at most 50 turns and 20 minutes (sooner if its deadline is), then stops as failed
-("Stopped after 20 minutes", "Stopped after 50 turns"). It asks you to approve its steps at most 8
+here runs at most 30 minutes (sooner if its deadline is), with no turn limit, then stops as failed
+("Stopped after 30 minutes"). It asks you to approve its steps at most 8
 times; the next one stops it instead, and so do 2 declines in a row ("Stopped: kay declined 2 of
 its steps in a row"); the requester hears why. One person has at most 5 requests open here. On the
-asking side, one conversation's agent sends the same person's agent at most 3 requests in 10
+asking side, one conversation's agent sends the same person's agent at most 30 requests in 10
 minutes (commands and files aren't counted); past that, `ask_agent` tells it to stop and tell you,
 and a result that comes in later tells it not to send the same ask again.
 

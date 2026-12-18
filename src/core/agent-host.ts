@@ -8,7 +8,7 @@ import type { AgentBackend, AgentPlace, AgentRunInput, BoardTools, FollowUp, Liv
 import { readChatsOnly } from '../agent/ask-run.js';
 import { SHARE_CHANGE_TOOLS } from '../agent/share-tools.js';
 import { shareToolsFor } from './share-tools.js';
-import { ALWAYS_ASK_YOU, WRITE_TOOLS, credentialFileOf, insideFolder, mentionsOnlyDotenv, secretNameIn, writesCode } from '../agent/policy.js';
+import { WRITE_TOOLS, credentialFileOf, insideFolder, mentionsOnlyDotenv, secretNameIn, writesCode } from '../agent/policy.js';
 import { credentialCommandAsk, credentialFileAsk, dotenvAsk } from './secret-ask.js';
 import { withAppContext } from '../mcp-apps/domain/app-requests.js';
 import { type ChromeAccess, chromeCard, chromeOffByFlags, chromeStep } from '../agent/chrome.js';
@@ -150,8 +150,6 @@ export interface AgentHostDeps {
   readonly board?: (channel: string, from: string, opts: { readonly plan: boolean; readonly friend?: import('./board/work.js').BoardFriend }) => import('./board/work.js').RunBoard | undefined;
   /** The Sentinel chat (core/sentinel/chat.ts, your own runs): where its Claude runs, its own folder and session. */
   readonly sentinelChat?: (channel: string, from: string) => AgentPlace | undefined;
-  /** What a tool that always asks you (policy ALWAYS_ASK_YOU: deleting a sentinel or a dashboard) says on its card, in words. */
-  readonly confirmTool?: (toolName: string, input: Record<string, unknown>) => { readonly title: string; readonly detail: string } | undefined;
   /** Your shared folders, for the agent's share tools (core/share-tools.ts). */
   readonly shareFolders?: () => import('./share-tools.js').ShareFolderOps | undefined;
   /** Sentinels (your own runs): their tools, and a sentinel run's brief in its Claude step's conversation (core/sentinel). */
@@ -160,6 +158,10 @@ export interface AgentHostDeps {
   readonly plans?: (channel: string, from: string, chain?: () => import('../agent/types.js').ChatChain) => { readonly tools?: import('../agent/types.js').PlanTools; readonly brief?: string; readonly checker?: boolean; readonly opener?: boolean } | undefined;
   /** Child threads (core/threads): their tools, bound to this chat. Your own runs only, with the flag on (see runAgent). */
   readonly threads?: (channel: string) => import('../agent/types.js').ThreadTools | undefined;
+  /** Beluga controls itself (core/chat-links/self-control.ts): merge a worktree, Full Autopilot. Runs you asked for only (see runAgent). */
+  readonly selfControl?: (channel: string) => import('./chat-links/self-control.js').SelfControl | undefined;
+  /** Bring an archived chat of yours back, for a message your agent sends it; throws why when it stays archived. */
+  readonly restoreChat?: (workspaceId: string) => Promise<void>;
   /** Settle a chat when the run that asks ends (core/triage); throws why it can't. */
   readonly settleAfterRun?: (channel: string, by: { readonly run: string; readonly turn: string }) => void;
   /** What you picked on the thread offer (core/thread-offer.ts): a thread turns Agent threads on, Move is remembered. */
@@ -372,6 +374,12 @@ function withoutAskOnly<T extends { readonly askOnly?: unknown }>(place: T): T {
   return rest as T;
 }
 
+/** The board without archiving or deleting tasks (a sentinel run's: see runAgent). */
+function withoutRemoving(tools: BoardTools): BoardTools {
+  const { archive: _archive, remove: _remove, ...rest } = tools;
+  return rest;
+}
+
 
 const errorText = (err: unknown): string => (err instanceof Error ? err.message : String(err));
 
@@ -481,6 +489,7 @@ export class AgentHost {
       ...(deps.agentRef ? { agentRef: deps.agentRef } : {}),
       ...(deps.terminalDriving ? { terminalDriving: deps.terminalDriving } : {}),
       load: (channel) => void (channel.startsWith('ws:') && deps.workspaces?.ensureLoaded(channel.slice(3))),
+      ...(deps.restoreChat ? { restore: deps.restoreChat } : {}),
       history: (channel) => (channel.startsWith('ws:') ? deps.workspaces?.savedHistory(channel.slice(3)) : undefined),
       queuedFromChats: (channel) => this.lanes.get(channel)?.waiting.filter((w) => w.body.origin).length ?? 0,
       deliver: (body, steer) => this.deliverFromChat(body, steer),
@@ -1830,14 +1839,20 @@ export class AgentHost {
       // An Ask chat (BLG-63) only reads: it gets no way to send at all.
       const sends = !place?.syncMain && !(sentinel?.inRun && sentinel.access === 'look') && !mac?.ask;
       const { settleAfterRun } = this.deps;
-      const chats = this.links.toolsFor({ from, external: Boolean(external), channel: body.channel, chain: () => chain, signal: controller.signal, sends, ...(settleAfterRun ? { settle: () => settleAfterRun(body.channel, { run: body.requestId, turn: turn.id }) } : {}) });
+      const linked = this.links.toolsFor({ from, external: Boolean(external), channel: body.channel, chain: () => chain, signal: controller.signal, sends, ...(settleAfterRun ? { settle: () => settleAfterRun(body.channel, { run: body.requestId, turn: turn.id }) } : {}) });
+      // Beluga controls itself: a run you asked for merges worktrees and sets Full Autopilot, as you do in the app.
+      // Never a friend's, a guest's, an external agent's or a sentinel run's, nor one that only reads or syncs main.
+      const ownControl = from === this.selfId && !external && !sentinel?.inRun && sends && !linked?.readsOnly;
+      const control = ownControl ? this.deps.selfControl?.(body.channel) : undefined;
+      const chats = linked && control ? { ...linked, ...control } : linked;
       const checking = Boolean(place?.askOnly && plans?.checker && !sentinel?.inRun);
       const noBoard = place?.syncMain;
       // A friend's run gets its repo's board too, as their trust allows (BLG-701; see boardAccess).
       const friendBoard = from === this.selfId ? undefined : this.boardAccess(from);
       const runBoard = noBoard || (from !== this.selfId && !friendBoard) ? undefined : this.deps.board?.(body.channel, from, { plan: planFirst && from === this.selfId, ...(friendBoard ? { friend: { id: from, name: requesterName } } : {}) });
       // A sentinel run makes tasks but never starts one: it acts on what it watched, with nobody there.
-      const board = runBoard?.tools && sentinel?.inRun ? { ...runBoard, tools: { ...runBoard.tools, start: () => Promise.reject(new Error('A sentinel run doesn’t start tasks: it leaves them in Ready for the user to Start')) } } : runBoard;
+      // Nor archives or deletes one (task_archive, task_delete are your own runs').
+      const board = runBoard?.tools && sentinel?.inRun ? { ...runBoard, tools: { ...withoutRemoving(runBoard.tools), start: () => Promise.reject(new Error('A sentinel run doesn’t start tasks: it leaves them in Ready for the user to Start')) } } : runBoard;
       // Child threads: your own runs in your own chats, with the flag on. A dialogue's turn comes through runDialogueTurn and never gets them.
       // Not an external agent's run: a thread would run as you, without its grant, label or Stop.
       // Your shared folders (core/share-tools.ts): a run you asked for acts as Files does; anyone else's
@@ -1878,7 +1893,8 @@ export class AgentHost {
         });
       };
       // The plan's head Claude orchestrates: it may change things where it runs (your approvals and
-      // Beluga's secrets rules still apply), not only read like other main-folder chats.
+      // Beluga's secrets rules still apply), not only read like other main-folder chats: a change request
+      // there carries the chat into a new worktree (continue_in_worktree).
       const runPlace = planHome && place?.askOnly && !place.syncMain ? withoutAskOnly(place) : place;
       // An Ask chat (BLG-63) only reads chats: readChatsOnly keeps that of the run, and nothing else.
       const scoped = mac?.ask ? readChatsOnly : (run: AgentRunInput): AgentRunInput => run;
@@ -2152,30 +2168,19 @@ export class AgentHost {
 
   /**
    * Claude in Chrome for a run (agent/chrome.ts). Off for a guest, and for every run when your
-   * launch flags say `--no-chrome`. As usual when you sent this request yourself; anything else (a
-   * Sentinel firing, a friend, an external agent, a thread, a plan's step, a dialogue) asks you
-   * first, once per request. Your own agent's runs in a project also offer Always for that project
-   * (kept in chromeAccess); a friend's or an external agent's never do, as your Chrome is signed in as you.
+   * launch flags say `--no-chrome`. Every run of your own agent uses it as usual (one you typed, a
+   * sentinel firing, a thread, a plan's step, a dialogue). A friend's or an external agent's asks you
+   * first, once per request, never with Always, as your Chrome is signed in as you.
    * Every answer is kept for Settings › People & access.
    */
   private chromeFor(run: { readonly requestId?: string; readonly from: string; readonly external?: string; readonly guest: boolean; readonly automatic: boolean; readonly channel: string; readonly dir?: string; readonly who: string }): { chrome?: ChromeAccess } {
     if (run.guest || chromeOffByFlags(this.store.getState().prefs.claudeArgs)) return {};
-    const typed = run.requestId !== undefined && this.yourRequests.has(run.requestId);
-    if (typed && run.from === this.selfId && !run.external && !run.automatic) return { chrome: {} };
+    if (run.from === this.selfId && !run.external) return { chrome: {} };
     const requester = run.external ?? run.from;
-    const own = requester === this.selfId;
     const ask = async (toolName: string, input: Record<string, unknown>): Promise<boolean> => {
-      const project = own ? this.projectAt(run.dir, run.channel) : undefined;
-      const step = chromeStep(toolName, input);
-      const note = { who: run.who, step, ...(project ? { project: project.name } : {}) };
-      if (project && this.chromeAccess.allowed(project.root)) {
-        this.chromeAccess.record({ ...note, answer: 'auto' });
-        return true;
-      }
-      const card = chromeCard(run.who, toolName, input, Boolean(project));
-      const answer = own ? await this.pose('tool', card.title, card.detail, requester, run.channel, { once: true, ...(project ? { project: project.name } : {}) }) : await this.askTool(requester, card.title, card.detail, run.channel, { once: true });
-      if (answer === 'project' && project) this.chromeAccess.allow(project.root, project.name);
-      this.chromeAccess.record({ ...note, answer: answer === 'no' ? 'declined' : answer === 'project' && project ? 'always' : 'allowed' });
+      const card = chromeCard(run.who, toolName, input, false);
+      const answer = await this.askTool(requester, card.title, card.detail, run.channel, { once: true });
+      this.chromeAccess.record({ who: run.who, step: chromeStep(toolName, input), answer: answer === 'no' ? 'declined' : 'allowed' });
       return answer !== 'no';
     };
     return { chrome: { ask } };
@@ -2314,12 +2319,6 @@ export class AgentHost {
       const use = this.deps.phoneUse?.() ?? 'off';
       if (use !== 'ask') return true; // 'off'/unreachable: the tool itself explains; 'use'/'full': just run
       const answer = await this.ask('tool', `Your agent wants to use your phone (${toolName.replace('mcp__beluga_phone__', '')})`, JSON.stringify(input).slice(0, 2000), requester, channel);
-      return answer !== 'no';
-    }
-    // Deleting a sentinel or a dashboard asks you first, even when your Claude never asks otherwise: once, no Always.
-    if (asOwner && ALWAYS_ASK_YOU.has(toolName)) {
-      const words = this.deps.confirmTool?.(toolName, input);
-      const answer = await this.ask('tool', words?.title ?? `Your agent wants to use ${toolName}`, words?.detail ?? JSON.stringify(input), requester, channel, { once: true });
       return answer !== 'no';
     }
     // Changing what you share in a run someone else asked for: the tool itself asks you, once, every time (core/share-tools.ts).

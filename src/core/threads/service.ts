@@ -11,7 +11,8 @@ import type { Effort } from '../../shared/settings-schema.js';
 import { type RunsFor, subscribedModels } from '../../shared/subscriptions.js';
 import { type ThreadRecord, type ThreadState } from '../../shared/threads.js';
 import { CHATS_PROJECT } from '../../workspaces/manager.js';
-import type { Project, Workspace } from '../../workspaces/types.js';
+import type { DeleteLoss, Project, Workspace } from '../../workspaces/types.js';
+import { familyIds } from './family.js';
 import { type Action, type Store, isRunning } from '../store.js';
 import { ThreadDelivery, type ParentPlace } from './delivery.js';
 import { type ThreadLive, type ThreadNode, capSummary, deriveThreadState, isDescendant, isReportable, stopOrder, subtree, threadAsks, threadEndOf, threadLimitProblem, threadMessagePrompt, threadTaskPrompt } from './model.js';
@@ -58,6 +59,14 @@ export interface ThreadServiceDeps {
   readonly leaving?: (id: string) => boolean;
   /** A thread just made, whose chat may have gone meanwhile: it goes where the chat went. → whether it did (false: the chat is here). */
   readonly goWith?: (child: string, parent: string) => Promise<boolean>;
+  /** Archive a chat as the app does, its threads with it (family.ts). → whether it went. */
+  readonly archive?: (id: string) => Promise<boolean>;
+  /** Delete a chat as the app does, its threads with it; `told`: the threads whose work may go. → whether it went. */
+  readonly remove?: (id: string, told: readonly string[]) => Promise<boolean>;
+  /** What deleting a worktree would lose (uncommitted files, commits pushed nowhere); rejects when Beluga cannot tell. */
+  readonly deleteLoss?: (id: string) => Promise<DeleteLoss>;
+  /** Bring an archived chat back for a message; throws why when it stays archived. */
+  readonly restore?: (id: string) => Promise<void>;
   readonly wakeMs?: number;
 }
 
@@ -113,6 +122,8 @@ export class ThreadService {
         return this.message(channel, input);
       },
       stop: (input) => this.stopThreads(channel, input),
+      archive: (input) => this.archiveThread(channel, input),
+      remove: (input) => this.removeThread(channel, input),
     };
   }
 
@@ -385,10 +396,11 @@ export class ThreadService {
 
   // ------------------------------------------------------------------ thread_message
 
-  private message(caller: string, input: { readonly id: string; readonly text: string; readonly mode?: 'queue' | 'steer' }): string {
+  private message(caller: string, input: { readonly id: string; readonly text: string; readonly mode?: 'queue' | 'steer' }): string | Promise<string> {
     const n = this.need(caller, input.id);
     const ws = this.deps.find(n.id);
-    if (ws?.archived) throw new Error(`Thread "${n.id}" is archived. A person must restore it before it can take a message.`);
+    // Archived: Beluga restores it first (with the threads that went with it), as the app's Restore does.
+    if (ws?.archived) return this.restoreThen(n.id, () => this.message(caller, input));
     const steer = input.mode === 'steer';
     if (steer && !this.deps.canSteer(ws?.agent?.runtime)) throw new Error(`${ws?.agent?.label ?? 'This agent'} cannot steer. Use mode "queue": it reads the message when its turn ends.`);
     const requestId = randomUUID();
@@ -396,6 +408,51 @@ export class ThreadService {
     this.deps.setThread(n.id, { ...thread, owed: [...n.thread.owed, requestId] });
     this.send(threadMessagePrompt(n.thread.parentTitle, input.text, steer), n.channel, requestId, steer, input.text);
     return steer ? `Steered into thread "${n.id}": its agent gets the message now.` : `Queued for thread "${n.id}": its agent reads the message when its current turn ends. The result comes back to this chat.`;
+  }
+
+  private async restoreThen(id: string, then: () => string | Promise<string>): Promise<string> {
+    const restore = this.deps.restore;
+    if (!restore) throw new Error(`Thread "${id}" is archived, and Beluga cannot restore it here. A person must restore it before it can take a message.`);
+    try {
+      await restore(id);
+    } catch (err) {
+      throw new Error(`Thread "${id}" is archived, and Beluga could not restore it: ${err instanceof Error ? err.message : String(err)}`);
+    }
+    if (this.deps.find(id)?.archived) throw new Error(`Thread "${id}" is still archived. Beluga could not restore it.`);
+    return then();
+  }
+
+  // ------------------------------------------------------------------ thread_archive, thread_delete
+
+  /** Archive a thread under `caller`, with the threads under it: nothing is lost, and thread_message brings it back. */
+  private async archiveThread(caller: string, input: { readonly id: string }): Promise<string> {
+    const n = this.need(caller, input.id);
+    if (!this.deps.archive) throw new Error('Archiving a thread needs the Beluga app.');
+    if (this.deps.find(n.id)?.archived) return `Thread "${n.id}" is archived already.`;
+    if (!(await this.deps.archive(n.id))) throw new Error(`Beluga could not archive thread "${n.id}". Call thread_status to see its state.`);
+    return `Archived thread "${n.id}" and the threads under it. Its branch, chat and uncommitted work are kept. thread_message restores it.`;
+  }
+
+  /**
+   * Delete a thread under `caller` for good, with the threads under it. Work a delete would lose (its
+   * uncommitted files, commits pushed nowhere, its threads' too) stops it, unless `discard`.
+   */
+  private async removeThread(caller: string, input: { readonly id: string; readonly discard?: boolean }): Promise<string> {
+    const n = this.need(caller, input.id);
+    if (!this.deps.remove) throw new Error('Deleting a thread needs the Beluga app.');
+    const under = familyIds(this.deps.projects().flatMap((p) => p.workspaces), n.id);
+    if (!input.discard) await this.checkLoss(n.id);
+    if (!(await this.deps.remove(n.id, input.discard ? under : []))) throw new Error(`Beluga did not delete thread "${n.id}": a thread under it has work that would be lost, or it could not go. Archive it instead, or call again with discard: true.`);
+    return `Deleted thread "${n.id}"${under.length ? ` and the ${under.length} thread${under.length === 1 ? '' : 's'} under it` : ''} for good.`;
+  }
+
+  /** Refuses a delete of a worktree thread that would lose work, or whose work Beluga cannot check. */
+  private async checkLoss(id: string): Promise<void> {
+    if (this.deps.find(id)?.kind !== 'worktree' || !this.deps.deleteLoss) return;
+    const loss = await this.deps.deleteLoss(id).catch(() => undefined);
+    if (loss && !loss.files && !loss.unpushed) return;
+    const what = loss ? [loss.files ? `${loss.files} uncommitted file${loss.files === 1 ? '' : 's'}` : '', loss.unpushed ? `${loss.unpushed} commit${loss.unpushed === 1 ? '' : 's'} pushed nowhere` : ''].filter(Boolean).join(' and ') : 'work Beluga could not check';
+    throw new Error(`Thread "${id}" has ${what}, which a delete would lose. Beluga deleted nothing. Archive it instead (nothing is lost), merge it first, or call again with discard: true.`);
   }
 
   // ------------------------------------------------------------------ thread_stop

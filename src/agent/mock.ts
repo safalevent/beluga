@@ -784,7 +784,7 @@ async function mockFetchTile(input: AgentRunInput, sentinels: NonNullable<AgentR
 
 /**
  * The demo's Sentinel chat (docs/sentinel.md §12): it reads Sentinel as it is (sentinel_list), and
- * pauses, runs or deletes the sentinel the words name; a delete asks you first, as the real one does.
+ * pauses, runs or deletes the sentinel the words name; a delete goes through canUseTool, as the real one does.
  */
 async function mockSentinelChat(input: AgentRunInput, tools: NonNullable<AgentRunInput['sentinelTools']>, dash: AgentRunInput['dashboardTools'], pace: number): Promise<string> {
   const said = input.prompt.toLowerCase();
@@ -817,6 +817,10 @@ async function mockSentinelChat(input: AgentRunInput, tools: NonNullable<AgentRu
     if (!(await input.canUseTool('mcp__beluga_sentinel__sentinel_remove', { id: target.id }))) return `You said no, so “${target.name}” keeps watching.`;
     tools.remove(target.id);
     return `Deleted “${target.name}”. It stopped watching; its runs’ reports go with the next clean-up.`;
+  }
+  if (/\b(resume|turn (it )?on)\b/.test(said) && target) {
+    input.onEvent('tool', 'mcp__beluga_sentinel__sentinel_resume');
+    return tools.resume(target.id).replace(/^“/, 'Done: “');
   }
   if (/\bpause\b/.test(said) && target) {
     input.onEvent('tool', 'mcp__beluga_sentinel__sentinel_pause');

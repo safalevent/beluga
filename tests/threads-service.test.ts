@@ -524,14 +524,21 @@ describe('thread_message', () => {
     expect(t.chats.get(child)!.thread!.owed).toHaveLength(1);
   });
 
-  it('refuses an archived thread, and clears an old stop on a new message', async () => {
-    const t = setup();
+  it('restores an archived thread before its message (refused where it cannot), and clears an old stop on a new message', async () => {
+    const restored: string[] = [];
+    const t = setup({ restore: async (id) => void (restored.push(id), t.chats.set(id, { ...t.chats.get(id)!, archived: false })) });
     const child = idOf(await t.tools().start({ task: 'one' }));
     t.tools().stop({ id: child });
     t.tools().message({ id: child, text: 'Carry on' });
     expect(t.chats.get(child)!.thread!.stopped).toBeUndefined();
     t.chats.set(child, { ...t.chats.get(child)!, archived: true });
-    expect(() => t.tools().message({ id: child, text: 'x' })).toThrow(/archived/);
+    expect(await t.tools().message({ id: child, text: 'x' })).toMatch(/Queued/);
+    expect(restored).toEqual([child]);
+    expect(t.asks.at(-1)!.channel).toBe(`ws:${child}`);
+    const without = setup();
+    const other = idOf(await without.tools().start({ task: 'one' }));
+    without.chats.set(other, { ...without.chats.get(other)!, archived: true });
+    await expect(without.tools().message({ id: other, text: 'x' })).rejects.toThrow(/archived/);
   });
 });
 
@@ -579,6 +586,20 @@ describe('thread_stop', () => {
 });
 
 describe('scope', () => {
+  it('thread_archive archives the thread it names, and thread_delete keeps its work unless discard', async () => {
+    const archived: string[] = [];
+    const removed: Array<readonly [string, readonly string[]]> = [];
+    const t = setup({ archive: async (id) => (archived.push(id), true), remove: async (id, told) => (removed.push([id, told]), true), deleteLoss: async () => ({ files: 2, unpushed: 0 }) });
+    const child = idOf(await t.tools().start({ task: 'one' }));
+    const grand = idOf(await t.tools(`ws:${child}`).start({ task: 'two' }));
+    expect(await t.tools().archive({ id: child })).toMatch(/Archived/);
+    expect(archived).toEqual([child]);
+    await expect(t.tools().remove({ id: child })).rejects.toThrow(/2 uncommitted files/);
+    expect(removed).toEqual([]);
+    await t.tools().remove({ id: child, discard: true });
+    expect(removed).toEqual([[child, [grand]]]);
+  });
+
   it('a chat cannot read, message or stop a thread outside its subtree', async () => {
     const t = setup();
     t.add('stranger');
@@ -588,6 +609,8 @@ describe('scope', () => {
     await expect(outside.status({ id: child })).rejects.toThrow(/not under this chat/);
     expect(() => outside.message({ id: child, text: 'x' })).toThrow(/not under this chat/);
     expect(() => outside.stop({ id: child })).toThrow(/not under this chat/);
+    await expect(outside.archive({ id: child })).rejects.toThrow(/not under this chat/);
+    await expect(outside.remove({ id: child, discard: true })).rejects.toThrow(/not under this chat/);
     // Nor up or across its own tree.
     const inside = t.tools(`ws:${child}`);
     await expect(inside.status({ id: sibling })).rejects.toThrow(/not under this chat/);
@@ -766,8 +789,8 @@ describe('who gets the tools', () => {
     for (const def of createThreadToolDefs(threadTools as never)) expect(def.annotations).toMatchObject({ destructiveHint: false, openWorldHint: false });
   });
 
-  it('the policy allows the four tools without a prompt', () => {
-    expect(THREAD_TOOL_NAMES).toEqual(['thread_start', 'thread_status', 'thread_message', 'thread_stop'].map((n) => `mcp__beluga_threads__${n}`));
+  it('the policy allows the tools without a prompt', () => {
+    expect(THREAD_TOOL_NAMES).toEqual(['thread_start', 'thread_status', 'thread_message', 'thread_stop', 'thread_archive', 'thread_delete'].map((n) => `mcp__beluga_threads__${n}`));
     expect(createThreadToolDefs(threadTools as never).map((d) => `mcp__beluga_threads__${d.name}`)).toEqual(THREAD_TOOL_NAMES);
     for (const name of THREAD_TOOL_NAMES) expect(decideTool(name, {}, { cwd: '/x', roots: ['/x'], autoEdit: true })).toBe('allow');
   });

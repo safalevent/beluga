@@ -193,12 +193,19 @@ export function filterLabels(set: readonly string[], issues: readonly Pick<Issue
 /** The labels ticked in the filter: the picked ones, or (none picked) every one but the hidden. */
 export const checkedLabels = (choices: readonly string[], picked: readonly string[], hidden: readonly string[]): string[] => (picked.length ? [...picked] : choices.filter((l) => !hidden.includes(l)));
 
+/** The one label still ticked: unticking it ticks every label again, so the filter never shows nothing. */
+export function isLastTicked(choices: readonly string[], picked: readonly string[], hidden: readonly string[], label: string): boolean {
+  const checked = checkedLabels(choices, picked, hidden);
+  return checked.length === 1 && checked[0] === label;
+}
+
 /**
  * A click on a label in the filter. From "all labels" (every one ticked) it unticks the label, which
  * hides the tasks with it; after "only this" it adds or removes the label from the ones shown. Every
- * label ticked again, or none left, is "all labels".
+ * label ticked again, or the last one unticked, is "all labels".
  */
 export function toggleLabel(choices: readonly string[], picked: readonly string[], hidden: readonly string[], label: string): Pick<TasksPrefs, 'labels' | 'hiddenLabels'> {
+  if (isLastTicked(choices, picked, hidden, label)) return { labels: [], hiddenLabels: [] };
   if (!picked.length) return { labels: [], hiddenLabels: hidden.includes(label) ? hidden.filter((l) => l !== label) : [...hidden, label] };
   const next = picked.includes(label) ? picked.filter((l) => l !== label) : [...picked, label];
   return { labels: choices.every((l) => next.includes(l)) ? [] : next, hiddenLabels: [] };

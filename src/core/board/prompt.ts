@@ -114,7 +114,7 @@ const HOW_TASKS_WORK = [
   'How tasks work: Backlog → Ready → In Progress → In Review → Done (or Canceled). A task moved along from a worktree',
   'ships with it: that worktree\'s pull request merging (or the worktree merging into main) makes the task Done, so',
   'never leave one behind. A task with sub-tasks is an epic: group related work under one (task_create with parent).',
-  'An epic follows its sub-tasks (all Done: Done) and, reaching Done, takes its open ones with it: never move an epic by hand. The user archives Done tasks.',
+  'An epic follows its sub-tasks (all Done: Done) and, reaching Done, takes its open ones with it: never move an epic by hand. task_archive puts a Done or Canceled task in the Archive and task_delete deletes one for good, where you have them: only when the user asks.',
   'Work across a few repos goes on one board for them all: when there is none, board_create makes one (a name and',
   'the repos; the user doesn\'t need to open it first), then task_create with board puts tasks on it, each running in one of its repos.',
   'Starting one: task_start makes a task\'s worktree (in whichever repo it runs in, this project or another) with',
