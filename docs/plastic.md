@@ -186,7 +186,7 @@ A task can keep its work on this computer instead: nothing is checked in, no bra
 | Pending in main folder | All of it is in the main folder, not checked in | Check In…, Archive |
 | Checked in | Done | Archive, Delete |
 
-**Done rule.** The task is Done when every file it put in the main folder is no longer pending there and still has the content Beluga put there, and its folder has no other work. Check finds this on its timer, so a check-in in the Plastic client counts. A file you undid instead is not checked in: the task shows it as not in the main folder yet.
+**Done rule.** The task is Done when every file it put in the main folder is no longer pending there and still has the content Beluga put there, and its folder has no other work. Check finds this on its timer, so a check-in in the Plastic client counts. A file you undid instead is not checked in: the task shows it as not in the main folder yet. A file you changed there after Beluga put it there is yours: a landing leaves it as you have it, Check In… leaves it pending, and it doesn't hold the task back.
 
 | Action | In this mode |
 |---|---|

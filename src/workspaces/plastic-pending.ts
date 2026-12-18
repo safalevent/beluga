@@ -198,6 +198,8 @@ export async function landPending(cm: CmRunner, o: { readonly root: string; read
     }
     next[w.path] = want;
     if (have === want) continue;
+    // Put there before and changed there since: the owner's now, as pendingState counts it, and left as it is (B22-11).
+    if (o.laid[w.path] === want && mine.has(w.path)) continue;
     if (o.laid[w.path] === have || came[w.path] === have) write.push(w);
     // A folder the task deleted: anything pending under it in the main folder is someone's work.
     else if (mine.has(w.path) || (have === 'folder' && mainFiles.some((f) => f.path.startsWith(`${w.path}/`)))) dirty.push(w.path);
@@ -270,7 +272,7 @@ export async function bringMainEditsIn(cm: CmRunner, o: { readonly root: string;
   const clash = work.filter((w) => {
     const want = now(o.dir, w);
     const have = sig(o.root, w.path);
-    return came[w.path] !== want && have !== want && o.laid[w.path] !== have && came[w.path] !== have && mine.has(w.path) && !moved.has(w.path);
+    return came[w.path] !== want && have !== want && o.laid[w.path] !== have && o.laid[w.path] !== want && came[w.path] !== have && mine.has(w.path) && !moved.has(w.path);
   });
   if (!clash.length) return { conflicts: [], came };
   const names = (files: readonly string[]): string => `${files.slice(0, 3).join(', ')}${files.length > 3 ? ` and ${files.length - 3} more` : ''}`;
@@ -342,9 +344,11 @@ export async function pendingState(cm: CmRunner, o: { readonly root: string; rea
   const dropped = waits.filter((w) => !w.gone && o.laid[w.path] === now(o.dir, w) && !mine.has(w.path));
   const later = dropped.length ? await checkedInSince(cm, o.root, o.dir, dropped.map((w) => w.path)) : new Set<string>();
   const waiting = waits.filter((w) => !later.has(w.path)).length;
-  const inMain = laid.filter(([rel]) => mine.has(rel)).length;
+  // One the owner changed there since is theirs (landPending leaves it, checkinLaid too): it neither counts nor holds the task back (B22-11).
+  const owners = (rel: string, was: string): boolean => mine.has(rel) && sig(o.root, rel) !== was;
+  const inMain = laid.filter(([rel, was]) => mine.has(rel) && !owners(rel, was)).length;
   // A file checked in and changed by a later changeset counts as checked in too (B2-163): the task is done, not "pending in main folder".
-  const checkedIn = work.length > 0 && waiting === 0 && work.every((w) => w.path in o.laid) && laid.every(([rel, was]) => !mine.has(rel) && (sig(o.root, rel) === was || later.has(rel)));
+  const checkedIn = work.length > 0 && waiting === 0 && work.every((w) => w.path in o.laid) && laid.every(([rel, was]) => owners(rel, was) || (!mine.has(rel) && (sig(o.root, rel) === was || later.has(rel))));
   return { changed: work.length, waiting, inMain, checkedIn };
 }
 

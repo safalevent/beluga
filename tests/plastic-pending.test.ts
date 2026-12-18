@@ -332,8 +332,13 @@ describe('a Plastic task in pending changes mode', () => {
     // The owner changes one of them there afterwards: theirs now.
     writeFileSync(path.join(t.root, 'Enemy.cs'), 'class Enemy { /* mine */ }\n');
     t.pending.set(t.root, [['CH', 'Main.cs'], ['CH', 'Enemy.cs']]);
+    // Its next landing leaves that file as the owner has it, and Check In… checks in the rest.
+    expect(await t.mgr.land(ws.id, 'unused')).toMatchObject({ ok: true });
+    expect(readFileSync(path.join(t.root, 'Enemy.cs'), 'utf8')).toBe('class Enemy { /* mine */ }\n');
     expect(await checkinLaid(t.cm, t.root, t.live(ws.id).plasticTask!.pendingMode!.laid, 'Jump higher')).toMatchObject({ checkedIn: ['Main.cs'] });
     expect(t.pending.get(t.root)).toEqual([['CH', 'Enemy.cs']]);
+    // What is left pending there is the owner's: the task is done, not "pending in main folder".
+    expect(await pendingState(t.cm, { root: t.root, dir: ws.path, laid: t.live(ws.id).plasticTask!.pendingMode!.laid })).toMatchObject({ inMain: 0, checkedIn: true });
   });
 
   it('refuses a file that changed on the branch between the two folders, and takes back a change the agent took back', async () => {
