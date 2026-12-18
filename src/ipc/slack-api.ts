@@ -20,7 +20,7 @@ export const SLACK_API = {
   'slack.answerLink': { args: z.tuple([z.boolean()]) },
   'slack.disconnect': { args: z.tuple([]) },
   // Where mentions go: channel id → project, and the project for the rest (null: none).
-  'slack.setProjects': { args: z.tuple([z.record(z.string().regex(/^[A-Z0-9]{2,30}$/), project), project.nullable()]) },
+  'slack.setProjects': { args: z.tuple([z.record(z.string().regex(/^[A-Z0-9]{2,30}$/), project), project.nullish()]) },
   // The channels Beluga is in: → [{ id, name, private }].
   'slack.channels': { args: z.tuple([]) },
 } as const;
