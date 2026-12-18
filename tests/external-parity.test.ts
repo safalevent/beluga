@@ -28,6 +28,7 @@ const WINDOW_ONLY: readonly Method[] = [
   'files.open',
   'files.openSpec',
   'files.closeViewer',
+  'files.localImage',
   'files.readImage',
   'workspaces.open',
   'workspaces.openInFinder',

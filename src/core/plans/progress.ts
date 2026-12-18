@@ -65,6 +65,13 @@ export interface TaskView {
   readonly waiting?: readonly WaitingMessage[];
   /** Handed to its milestone's Claude (`worktree`), not started yet: it does it after the ones before it. */
   readonly queued?: boolean;
+  /**
+   * Its milestone's Claude is at work (or asking) and no task of it is In Progress on the board: this
+   * is the one it took up (the next in its order). Beluga moves it to In Progress (see pilot.ts).
+   */
+  readonly pickedUp?: boolean;
+  /** Asking: what its Claude asked (the first question), for plan_get and the head Claude. */
+  readonly question?: string;
 }
 
 export type MilestoneState = 'draft' | 'later' | 'running' | 'checking' | 'gate' | 'failed' | 'merging' | 'passed';
@@ -144,6 +151,8 @@ export interface Live {
   readonly run?: (channel: string) => RunInfo | undefined;
   /** Messages waiting there for Claude, oldest first. */
   readonly waiting?: (channel: string) => readonly WaitingMessage[];
+  /** What Claude asks there and waits on (the first question), if it asks. */
+  readonly question?: (channel: string) => string | undefined;
 }
 
 export const NOBODY_LIVE: Live = { busy: () => false, asking: () => false };
@@ -219,7 +228,7 @@ export function agentNowWords(m: Pick<MilestoneView, 'agentNow' | 'agent' | 'tas
   const worktree = m.agent.worktree;
   const on = m.tasks.find((t) => t.worktree === worktree && (t.state === 'running' || t.state === 'asking'));
   const key = on ? (on.issue?.key ?? `“${on.task.title}”`) : undefined;
-  if (m.agentNow.kind === 'waiting') return { label: key ? `Asked you about ${key}` : 'Asked you something', asking: true, onCard: Boolean(on) };
+  if (m.agentNow.kind === 'waiting') return { label: 'Waiting for your answer', asking: true, ...(key ? { sub: `Its agent asked you about ${key}${on?.question ? `: ${on.question}` : ''}` } : {}), onCard: Boolean(on) };
   const step = now ? pulseWords(m.agentNow, now).sub : m.agentNow.kind === 'working' || m.agentNow.kind === 'command' ? m.agentNow.step : undefined;
   return { label: key ? `Working on ${key}` : 'Working between tasks', asking: false, ...(step ? { sub: step } : {}), onCard: Boolean(on) };
 }
@@ -234,6 +243,38 @@ export function tidyOffer(view: PlanView): readonly TaskView[] {
   const plan = view.plan;
   if (!plan.branch || plan.caughtUp) return [];
   return view.milestones.filter((m) => m.run.passedAt && !plan.merging?.[m.milestone.id]).flatMap((m) => m.tasks.filter((t) => t.state === 'review' && t.issue?.branch && t.issue.worktrees.length));
+}
+
+type BaseState = { readonly state: TaskState; readonly worktree?: string; readonly step?: string; readonly issue?: Issue };
+
+/** Task states a milestone's Claude took up for itself (see pickUp): the board hasn't caught up yet. */
+const picked = new WeakSet<BaseState>();
+
+/**
+ * BLG-1511: a milestone's Claude at work (or asking you) with none of its tasks In Progress on the
+ * board is on the next one in its order (it went on without moving it, or Beluga just sent it on):
+ * that one shows as running (or asking), never as Ready while its Claude works or waits on you.
+ */
+function pickUp(plan: Plan, m: PlanMilestone, base: Map<string, BaseState>, live: Live): void {
+  const agent = plan.runs[m.id]?.agent;
+  if (!agent || plan.runs[m.id]?.passedAt) return;
+  const channel = `ws:${agent.worktree}`;
+  const asking = live.asking(channel);
+  if (!asking && !live.busy(channel)) return;
+  const mine = new Set([agent.worktree, ...(agent.along ?? []).map((a) => a.worktree)]);
+  const linked = (s: BaseState): boolean => Boolean(s.issue && !s.issue.worktreeGone && mine.has(s.issue.worktrees.at(-1) ?? ''));
+  const tasks = m.tasks.map((t) => ({ t, s: base.get(t.id)! }));
+  if (tasks.some(({ s }) => linked(s) && ACTIVE.has(s.state))) return;
+  const done = (id: string): boolean => FINISHED.has(base.get(id)?.state ?? 'missing');
+  const next = waves(m)
+    .flat()
+    .map((t) => ({ t, s: base.get(t.id)! }))
+    .find(({ t, s }) => s.state === 'ready' && linked(s) && t.assignee !== 'me' && s.issue!.assignee === undefined && t.blockedBy.every(done));
+  if (!next) return;
+  const step = asking ? undefined : live.step?.(channel);
+  const state: BaseState = { state: asking ? 'asking' : 'running', worktree: agent.worktree, ...(step ? { step } : {}), issue: next.s.issue! };
+  picked.add(state);
+  base.set(next.t.id, state);
 }
 
 export function planView(plan: Plan, board: BoardState, live: Live = NOBODY_LIVE): PlanView {
@@ -263,7 +304,7 @@ export function planView(plan: Plan, board: BoardState, live: Live = NOBODY_LIVE
   // A milestone's worktrees in other projects (BLG-1184): its agent runs in its own one, so a task there is that agent's.
   const viaAgent = new Map(Object.values(plan.runs).flatMap((r) => (r?.agent ? (r.agent.along ?? []).map((a) => [a.worktree, r.agent!.worktree] as const) : [])));
   // Pass one: each task's own state from its board task.
-  const base = new Map<string, { readonly state: TaskState; readonly worktree?: string; readonly step?: string; readonly issue?: Issue }>();
+  const base = new Map<string, BaseState>();
   for (const m of body.milestones) {
     for (const t of m.tasks) {
       const issue = t.issueId ? issueById(board, t.issueId) : undefined;
@@ -273,6 +314,7 @@ export function planView(plan: Plan, board: BoardState, live: Live = NOBODY_LIVE
       base.set(t.id, { ...taskState(board, seen, live), ...(issue ? { issue } : {}) });
     }
   }
+  for (const m of body.milestones) pickUp(plan, m, base, live);
   const finished = (id: string): boolean => FINISHED.has(base.get(id)?.state ?? 'missing');
   const merged = (id: string): boolean => {
     const s = base.get(id)?.state;
@@ -326,10 +368,12 @@ export function planView(plan: Plan, board: BoardState, live: Live = NOBODY_LIVE
       // Handed to the milestone's Claude (its worktree linked), not begun: it's next in that worktree.
       const agent = plan.runs[m.id]?.agent;
       const lastIn = own.issue?.worktrees.at(-1);
+      const pickedUp = picked.has(own);
       const queued = state === 'ready' && !combining && Boolean(agent && own.issue && !own.issue.worktreeGone && (lastIn === agent.worktree || agent.along?.some((a) => a.worktree === lastIn)));
       const watch = plan.watch?.[t.id];
       if (state === 'idle' && watch?.needsYou) state = 'stalled';
       const started = (state === 'running' && !combining) || state === 'asking' || state === 'idle' || state === 'stalled';
+      const question = state === 'asking' && own.worktree ? live.question?.(`ws:${own.worktree}`) : undefined;
       const pulse = started && own.worktree ? pulseOf(live.run?.(`ws:${own.worktree}`), state === 'asking', watch) : undefined;
       const waiting = started && own.worktree ? live.waiting?.(`ws:${own.worktree}`) : undefined;
       views.set(t.id, {
@@ -349,6 +393,8 @@ export function planView(plan: Plan, board: BoardState, live: Live = NOBODY_LIVE
         ...(watch && started ? { watch } : {}),
         ...(waiting?.length ? { waiting } : {}),
         ...(queued ? { queued } : {}),
+        ...(pickedUp ? { pickedUp } : {}),
+        ...(question ? { question } : {}),
       });
     }
   });
@@ -510,8 +556,8 @@ const NOTHING_WAITING: readonly WaitingMessage[] = [];
 /** Who's working in a conversation now, read from the shared state. */
 export function liveFrom(state: {
   readonly log: ReadonlyArray<{ readonly type: string; readonly channel: string; readonly status?: string; readonly steps?: readonly string[]; readonly requestId?: string; readonly ts: number; readonly text?: string; readonly prompt?: string; readonly lastAt?: number; readonly stepAt?: number; readonly progress?: string; readonly between?: 'thinking' | 'writing'; readonly betweenAt?: number; readonly subagents?: ReadonlyArray<{ readonly status: string; readonly kind?: string }> }>;
-  readonly questions: ReadonlyArray<{ readonly channel: string }>;
-  readonly approvals: ReadonlyArray<{ readonly channel?: string }>;
+  readonly questions: ReadonlyArray<{ readonly channel: string; readonly question?: { readonly kind: string; readonly questions?: ReadonlyArray<{ readonly question: string }>; readonly plan?: string } }>;
+  readonly approvals: ReadonlyArray<{ readonly channel?: string; readonly title?: string }>;
 }): Live {
   type Item = (typeof state.log)[number];
   const last = new Map<string, Item>();
@@ -546,6 +592,12 @@ export function liveFrom(state: {
       return made.get(channel);
     },
     waiting: (channel) => waiting.get(channel) ?? NOTHING_WAITING,
+    question: (channel) => {
+      const q = state.questions.find((x) => x.channel === channel)?.question;
+      if (q) return q.kind === 'plan' ? 'Asks you to approve its plan' : q.questions?.[0]?.question;
+      const a = state.approvals.find((x) => x.channel === channel);
+      return a?.title ? `Waits for your OK: ${a.title}` : undefined;
+    },
   };
   function runInfo(l: Item): RunInfo {
     const step = l.steps?.at(-1);

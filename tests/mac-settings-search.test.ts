@@ -146,6 +146,7 @@ const PANE_SOURCES: Record<string, string> = {
   account: read('dialogs/AccountSettings.tsx'),
   appearance: [s('Appearance'), read('dialogs/ThemePicker.tsx'), read('dialogs/ArchiveSettledRow.tsx')].join('\n'),
   claude: [s('AgentPane', 'AgentsGroup'), ...['LaunchFlagsSettings', 'McpSettings', 'LocalModelsSettings', 'AcpAgentsSettings', 'ContextSettings', 'UsageLimitSettings', 'SubscriptionsSettings', 'ParallelSettings', 'ChatLimitSettings', 'AutopilotWaitSettings', 'HeavyWorkSettings'].map((f) => read(`dialogs/${f}.tsx`)), fn(read('dialogs/AgentThreadsSettings.tsx'), 'AgentThreadsSettings'), fn(read('dialogs/AgentThreadsSettings.tsx'), 'ThreadLimitsSettings'), ...THREAD_LIMIT_ROWS.map(({ label }) => `'${label}'`), `'${takeTurnsLabel()}'`].join('\n'),
+  starters: read('dialogs/StartersSettings.tsx'),
   // Its rows are made from shared/trace-destinations.ts, and so are their entries.
   traces: [read('dialogs/TracesSettings.tsx'), ...TRACE_PROVIDERS.map((p) => `'${p.name}'`)].join('\n'),
   notifications: ['dialogs/NotificationSettings.tsx', 'dialogs/sound/SoundSettings.tsx', 'dialogs/sound/TestNotification.tsx'].map(read).join('\n'),

@@ -1,4 +1,5 @@
 import type { IconName } from '../components/Icon.js';
+import { EDITABLE_PROMPTS } from '@beluga/shared/editable-prompts.js';
 import { ASSISTANT_TITLE } from '../../../../src/shared/assistant.js';
 import { takeTurnsLabel, thisComputer, trayName } from '../lib/os-words.js';
 import type { PaneInfo, SettingEntry, SettingsPane } from '../lib/settings-search.js';
@@ -13,6 +14,7 @@ export const PANES: ReadonlyArray<PaneInfo<SettingsPane> & { icon: IconName; key
   { id: 'account', label: 'Account', icon: 'person', keywords: 'account file sign out sign in switch log out save backup passphrase identity' },
   { id: 'appearance', label: 'Appearance', icon: 'eye', keywords: 'look themes colors colours display' },
   { id: 'claude', label: 'Agent', icon: 'spark', keywords: 'claude codex model ai' },
+  { id: 'starters', label: 'Starter Prompts', icon: 'fileText', keywords: 'prompt prompts system prompt first message instructions rules every chat worktree project always send' },
   { id: 'traces', label: 'Traces', icon: 'pulse', keywords: 'observability opentelemetry otel otlp telemetry export monitoring tracing' },
   { id: 'notifications', label: 'Notifications', icon: 'bell', keywords: 'alerts sounds' },
   { id: 'workspaces', label: 'Workspaces', icon: 'branch', keywords: 'worktrees projects git' },
@@ -23,13 +25,13 @@ export const PANES: ReadonlyArray<PaneInfo<SettingsPane> & { icon: IconName; key
   { id: 'people', label: 'People & access', icon: 'people', keywords: 'friends trust network permissions' },
   { id: 'phone', label: 'Phone', icon: 'phone', keywords: 'android iphone mobile companion' },
   { id: 'external', label: 'External agents', icon: 'bot', keywords: 'mcp grokbot claude code codex pairing code token oauth remote' },
-  { id: 'slack', label: 'Slack', icon: 'chat', keywords: 'slack bot mention team workspace channel app' },
   { id: 'computers', label: 'Your Computers', icon: 'server', keywords: 'machines servers mac mini aws cloud ssh remote linux pair' },
   { id: 'voice', label: 'Voice', icon: 'mic', keywords: 'dictation speech microphone talk transcribe' },
   { id: 'keyboard', label: 'Keyboard', icon: 'command', keywords: 'shortcuts keys hotkeys bindings' },
   { id: 'advanced', label: 'Advanced', icon: 'wrench', keywords: 'web access browser' },
   { id: 'experimental', label: 'Experimental', icon: 'flask', keywords: 'labs beta early preview features try' },
   { id: 'about', label: 'About', icon: 'globe', keywords: 'version logs support' },
+  { id: 'slack', label: 'Slack', icon: 'slack', keywords: 'slack bot mention team workspace channel app' },
 ];
 
 type Entry = SettingEntry<SettingsPane>;
@@ -173,10 +175,11 @@ export const SETTINGS: readonly Entry[] = [
     ['Show the Scratch tab', 'Watch that folder live in the right panel.', 'scratch tab panel'],
   ]),
   ...rows('claude', 'Chat plans', [['A chat can run its own plan', 'The chat writes and runs a plan in its Plan tab.', 'plan chat close earlier plans tab']]),
-  ...rows('claude', 'Pull requests and templates', [
-    ['Pull request instructions', 'How your agent writes pull requests.', 'pr prompt github'],
-    ['Templates', 'Ways to start a task.', 'task templates start'],
-  ]),
+  ...rows('claude', 'Prompts', EDITABLE_PROMPTS.map((p): [string, string, string] => [p.name, p.detail, `prompt prompts instructions system edit reset ${p.id.replaceAll('-', ' ')}`])),
+
+  // Starter Prompts (BLG-1510): a group per place; projects' are made from your projects.
+  group('starters', 'Everywhere', 'Prompts for every new chat and worktree, in every project.', 'starter prompt all projects global system prompt'),
+  group('starters', 'Chats', 'Prompts for new chats outside a project.', 'starter prompt chat'),
 
   // Traces: one row per tool, made from shared/trace-destinations.ts (Ratel first).
   ...TRACE_PROVIDERS.map((p): Entry => ({ pane: 'traces', label: p.name, keywords: `${p.by ?? ''} ${p.keywords ?? ''} opentelemetry otel traces observability`.trim() })),
@@ -349,9 +352,11 @@ export const SETTINGS: readonly Entry[] = [
   ...rows('slack', 'Join from Slack', [['Have a Connect link from Slack?', 'Mention @Beluga in Slack: it sends you one.', 'slack connect link join teammate mention']]),
   ...rows('slack', 'Connected', [
     ['Slack workspace', 'Listening, standing by, or what went wrong.', 'slack team status listening standby disconnect'],
+    ['Mentions', 'On, or paused on all your computers for a while.', 'slack pause stop off disable temporarily resume mentions access'],
     ['You in Slack', 'Linked from your first mention or direct message.', 'slack user me link dm'],
   ]),
   ...rows('slack', 'Where mentions go', [['Default project', 'For a mention that names no project.', 'slack channel project mention default']]),
+  group('slack', 'Update the Slack app', 'The team’s app needs a newer manifest for reactions, images and files.', 'slack update manifest permissions scopes reinstall files reactions'),
   group('slack', 'Recent mentions', 'The last mentions this Beluga took.', 'slack mentions history recent'),
   group('slack', 'Connect to Slack?', 'Confirm a Connect link a teammate’s Beluga sent you.', 'slack connect confirm link teammate'),
 

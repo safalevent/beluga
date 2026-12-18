@@ -10,8 +10,9 @@ import { openMilestoneEpic } from './epics.js';
 import { type MilestoneAlong, type Plan, type PlanMerge, type PlanPr, planMainMerge, planProjects, planPrs, type PlanMilestone, allTasks, openMilestones, planAutonomy, planBranchName, startsByItself } from './model.js';
 import type { PlanGit } from './plan-git.js';
 import { CLOSED, type Plans } from './plans.js';
+import { agentMoves } from './agent-sync.js';
 import { FINISHED, type MilestoneView, type PlanView, type TaskState, type TaskView, agentTasks, agentsAtWork, liveFrom, planView, startable, tidyOffer, waitingOnYou } from './progress.js';
-import { checkFailedPrompt, checkNudgePrompt, checkPrompt, checkedBranch, criteriaNeedCheck, fixupPrompt, mainFixupPrompt, mergeFixupPrompt, milestoneNextPrompt, milestonePrompt, recapPrompt, stuckPrompt } from './prompt.js';
+import { checkFailedPrompt, checkNudgePrompt, checkPrompt, taskStateWords, checkedBranch, criteriaNeedCheck, fixupPrompt, mainFixupPrompt, mergeFixupPrompt, milestoneNextPrompt, milestonePrompt, recapPrompt, stuckPrompt } from './prompt.js';
 import { hhmm } from '../../shared/clock.js';
 import { TaskWatchdog, limitHolds, limitResumesFor, stoppedByLimit, type RunInfo } from './watchdog.js';
 import { PLAN_LANDED_EVERY_MS, PLAN_PR_FAST_MS, PLAN_PR_FOCUS_FRESH_MS, planPrCadence } from './pr-cadence.js';
@@ -40,7 +41,8 @@ import { type ShipAction, planDoneIn, shipRepos } from './ship.js';
  * they build on each other, keeping its context (a worktree per task spent most of its time
  * finding its way around again). Every task links that worktree, and its Claude moves each one
  * along on the board itself (In Progress, its criteria, proof, In Review), so tasks still show
- * one by one. Its turn ending with tasks left, it's sent on (once per step: then it's yours);
+ * one by one; when it goes on without moving one, Beluga moves it (see agent-sync.ts, BLG-1511).
+ * Its turn ending with tasks left, it's sent on (once per step: then it's yours);
  * tasks added later (a failed check's fixes) go to the same Claude. Tasks for you are never
  * its: they wait for you (see PilotDeps.forYou). Milestones still run side by side, the plan's
  * limit counting milestones at work. `workers: 'task'` is the older way: a worktree per task.
@@ -476,7 +478,9 @@ export class PlanPilot {
     if (!t) throw new Error(`There's no task "${taskId}" in this plan (its tasks: ${tasks.map((x) => x.task.id).slice(0, 30).join(', ')}). Use an id from plan_get, or its board key.`);
     const name = `${t.issue?.key ?? t.task.id} “${t.task.title}”`;
     if (t.combining) return this.startNow(planId, taskId, by);
-    if (STARTED.has(t.state)) return `${name} is already started (${t.state}): nothing to do. To tell its agent something, use plan_message_task. ${NO_AGAIN}`;
+    if (STARTED.has(t.state)) return `${name} is already started (${taskStateWords(t)}): nothing to do. ${t.state === 'asking' ? 'The user answers its question in its chat; ' : ''}To tell its agent something, use plan_message_task. ${NO_AGAIN}`;
+    // Already its milestone's agent's, and that agent is at work (BLG-1511): it does it after the ones before it, without being asked again.
+    if (t.queued && t.worktree && liveFrom(this.deps.store.getState()).busy(`ws:${t.worktree}`)) return `${name} is ${taskStateWords(t)}: nothing to do. ${NO_AGAIN}`;
     if (FINISHED.has(t.state)) return `${name} is ${t.state}: nothing to start. ${NO_AGAIN}`;
     const autonomy = view.milestones.find((m) => m.milestone.id === t.milestoneId)?.autonomy ?? plan.autonomy;
     const byItself = !plan.paused && startsByItself(plan, autonomy);
@@ -591,6 +595,31 @@ export class PlanPilot {
     return after;
   }
 
+  /**
+   * The board follows each milestone's Claude (BLG-1511, see agent-sync.ts): the task it took up
+   * goes In Progress, one it went on from goes In Review. → the plan's view after those moves.
+   */
+  private readonly syncTold = new Set<string>();
+
+  private syncAgents(plan: Plan): PlanView {
+    const view = this.view(plan);
+    const moves = agentMoves(view);
+    if (!moves.length) return view;
+    const beluga: Actor = { kind: 'beluga' };
+    for (const move of moves) {
+      try {
+        this.deps.work.board.update(move.issue.id, { status: move.to }, beluga);
+        this.deps.plans.note(plan.id, 'note', move.why, beluga);
+      } catch (err) {
+        // Said once: the next look tries again.
+        if (this.syncTold.has(move.issue.id)) continue;
+        this.syncTold.add(move.issue.id);
+        this.deps.plans.note(plan.id, 'problem', `couldn’t move ${move.issue.key} along for its agent: ${err instanceof Error ? err.message : String(err)}`, beluga);
+      }
+    }
+    return this.view(this.deps.plans.need(plan.id));
+  }
+
   /** A milestone's tasks come out of the Backlog (once a session: you can put one back). */
   private open(plan: Plan, milestoneId: string): void {
     const key = `${plan.id}:${milestoneId}`;
@@ -603,7 +632,7 @@ export class PlanPilot {
   private step(plan: Plan): void {
     // Tasks start from the plan's branch: none starts before it's there.
     if (this.deps.git && !plan.branch && !this.noBranch.has(plan.id)) return;
-    const view = this.view(plan);
+    const view = this.byMilestone ? this.syncAgents(plan) : this.view(plan);
     this.noteFinished(plan, view);
     if (!view.open.length) return;
     // Every open milestone runs side by side; the limit on tasks (or milestones at work) at once is the whole plan's.

@@ -168,6 +168,8 @@ export interface WorkspaceRecord {
   readonly handedFrom?: string;
   /** An external agent started it: its grant's id and name, for the label and for what it may do here. */
   readonly startedByAgent?: { readonly id: string; readonly name: string };
+  /** A mention of Beluga in Slack started it (BLG-1512): where it was asked ("#general", or a direct message), for its row's mark. */
+  readonly fromSlack?: { readonly where: string };
   /** Started from a chat (BLG-1172): it reports back there, and who asked may follow it (core/chat-work). */
   readonly askedFrom?: AskedFrom;
   /** Another of your devices asked for it, over a device link (BLG-1340): that device owns it; Take Over Here clears it. */

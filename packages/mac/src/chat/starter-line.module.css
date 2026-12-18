@@ -1,0 +1,77 @@
+/* Starter prompts over a new chat's or worktree's words (BLG-1510): one slim line, never wrapping. */
+.line {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  padding: 6px 8px 0 12px;
+  font-size: 0.76rem;
+}
+.chips {
+  display: flex;
+  flex: 1;
+  gap: 4px;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.chips::-webkit-scrollbar {
+  display: none;
+}
+.chip {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 3px;
+  max-width: 180px;
+  height: 18px;
+  padding: 0 7px;
+  border-radius: 9px;
+  font-weight: 500;
+  transition: background var(--dur-fast), color var(--dur-fast);
+}
+.name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.on {
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  color: color-mix(in srgb, var(--accent) 82%, var(--text));
+}
+.on:hover {
+  background: color-mix(in srgb, var(--accent) 18%, transparent);
+}
+.off {
+  color: var(--text-3);
+}
+.off .name {
+  text-decoration: line-through;
+  text-decoration-color: color-mix(in srgb, var(--text-3) 55%, transparent);
+}
+.off:hover {
+  background: var(--bg-hover);
+  color: var(--text-2);
+}
+.more {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 20px;
+  height: 18px;
+  border-radius: 5px;
+  color: var(--text-3);
+}
+.more:hover {
+  background: var(--bg-hover);
+  color: var(--text);
+}
+/* A command goes as it is: the prompts stay, greyed. */
+.paused .chips {
+  opacity: 0.45;
+}
+@media (prefers-reduced-motion: reduce) {
+  .chip {
+    transition: none;
+  }
+}

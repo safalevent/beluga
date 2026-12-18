@@ -21,7 +21,9 @@ import { worktreeOrigin } from '../workspaces/origin.js';
 import { folderSize, formatBytes, measureAll, ownSize } from '../workspaces/disk.js';
 import { contentIn, resetTo } from '../workspaces/git.js';
 import { type UpdateOutcome, fetchRemote } from '../workspaces/sync.js';
-import { type MergeOptions, type MergeProblem, type PrStepKind, buildPrPrompt, catchUpPrompt, commitSubjects, createPr, disableAutoMerge, prFromCommits, titleOfBranch, resolvePrConflictsPrompt, customPrPrompt, deleteRemoteBranch, ensurePrPromptFile, explainMergeError, findPr, fixChecksPrompt, forgetGh, ghState, gitSetup, hasGh, headCarries, listPrs, mergedInCommits, useHttpsRemote, mergeHow, mergePr, mergeToBase, prStep, pushForPr, pushToFork, remoteRef, rerunFailed, cancelRun, resetPrPrompt, setPrTarget, unpushedCommits } from '../workspaces/pr.js';
+import { type MergeOptions, type MergeProblem, type PrStepKind, buildPrPrompt, catchUpPrompt, commitSubjects, createPr, disableAutoMerge, prFromCommits, titleOfBranch, resolvePrConflictsPrompt, deleteRemoteBranch, explainMergeError, findPr, fixChecksPrompt, forgetGh, ghState, gitSetup, hasGh, headCarries, listPrs, mergedInCommits, useHttpsRemote, mergeHow, mergePr, mergeToBase, prStep, pushForPr, pushToFork, remoteRef, rerunFailed, cancelRun, setPrTarget, unpushedCommits } from '../workspaces/pr.js';
+import { ensurePromptFile, promptStates, promptText, resetPrompt, showBuiltIn } from '../workspaces/prompts.js';
+import { type EditablePromptId, editablePrompt } from '../shared/editable-prompts.js';
 import { prTargetOf, pullOfBranch } from '../workspaces/github.js';
 import { failedRunIds, prOnOriginal, prsWithoutGh, runningRunIds } from './branch-state.js';
 import { azureRepoOf } from '../workspaces/azure.js';
@@ -46,7 +48,6 @@ import { type LogItem, type MergedMark, type Prefs, type Store, mergedText, ship
 import type { Effort } from '../shared/settings-schema.js';
 import { lastLogAt } from './triage/facts.js';
 import { triageKey } from './triage/model.js';
-import { addTemplate, loadTemplates, removeTemplate } from './templates.js';
 import type { ModelChoice, PrConversation, PrThread, PullRequest, SetupRun } from './work-store.js';
 import type { RuntimeStatus } from '../agent/runtime/types.js';
 import { type PrPost, addressCommentsPrompt, postOnPr, prConversation } from '../workspaces/pr-review.js';
@@ -228,13 +229,7 @@ const ANSI = /\x1b\[[0-9;?]*[ -/]*[@-~]|\x1b\][^\x07]*(?:\x07|\x1b\\)/g;
 export function fixFailedPrompt(kind: 'setup' | 'run', command: string, code: number | null, output: string): string {
   const what = kind === 'run' ? "This worktree's Run command (what Beluga's Run button starts)" : "This worktree's setup (what Beluga runs once in every new worktree)";
   const tail = output.replace(ANSI, '').trimEnd().slice(-FIX_OUTPUT_CHARS);
-  return [
-    `${what} didn't work: \`${command}\` stopped with exit code ${code ?? '?'}.`,
-    tail ? `The end of its output:\n\n\`\`\`\n${tail}\n\`\`\`` : '',
-    `Find out why and fix it, so \`${command}\` works here. If the command itself is wrong, say which one is right: it can be set in the project's ⋯ menu (Project Settings…), or in its beluga.json under "scripts" for everyone.`,
-  ]
-    .filter(Boolean)
-    .join('\n\n');
+  return promptText('fix-failed', { what, command, code: String(code ?? '?'), output: tail ? `The end of its output:\n\n\`\`\`\n${tail}\n\`\`\`` : '' });
 }
 
 /** How much of a failed GitHub step's error goes to the agent (the end, where git puts the reason). */
@@ -448,8 +443,7 @@ export class Workbench {
   }
 
   start(): void {
-    this.deps.store.dispatch({ type: 'templates', templates: loadTemplates() });
-    this.deps.store.dispatch({ type: 'pr_custom', custom: Boolean(customPrPrompt()) });
+    this.refreshPrompts();
     this.deps.store.dispatch({ type: 'shell_choices', shells: (this.deps.listShells ?? listShells)() });
     this.refreshFonts(false);
     this.unwatchFonts = (this.deps.watchFonts ?? watchFontDirs)(() => this.refreshFonts(true));
@@ -1627,13 +1621,44 @@ export class Workbench {
     for (const e of prNews(ws.name, `ws:${ws.id}`, told && before ? { ...before, state: pr.state } : before, pr, asked)) this.deps.notify(e);
   }
 
+  /** Where each editable prompt stands (Settings › Agent › Prompts). */
+  refreshPrompts(): void {
+    this.deps.store.dispatch({ type: 'prompts', prompts: promptStates() });
+  }
+
   /** Open your PR instructions in your editor (created with the built-in text the first time). */
   editPrPrompt(): void {
-    const file = ensurePrPromptFile();
+    this.editPrompt('pull-request');
+  }
+
+  resetPrPrompt(): void {
+    this.resetPrompt('pull-request');
+  }
+
+  /**
+   * Open your copy of one prompt in your editor (made from the built-in text the first time). A
+   * stale copy opens with the new built-in text beside it, to bring its new parts in (BLG-1509).
+   */
+  editPrompt(id: EditablePromptId): void {
+    const stale = promptStates().find((p) => p.id === id)?.stale;
+    const file = ensurePromptFile(id);
+    const beside = stale ? showBuiltIn(id) : undefined;
     const opened = (): void => {
-      this.deps.store.dispatch({ type: 'pr_custom', custom: true });
-      this.deps.toast(`Opened ${tilde(file)}. Save it; the next PR uses it`, 'success');
+      this.refreshPrompts();
+      this.deps.toast(beside ? `Opened ${tilde(file)} and the new built-in text beside it. Save yours; the next run uses it` : `Opened ${tilde(file)}. Save it; the next run uses it`, 'success');
     };
+    this.openInEditor(file, opened);
+    if (beside) this.openInEditor(beside, () => undefined);
+  }
+
+  resetPrompt(id: EditablePromptId): void {
+    resetPrompt(id);
+    this.refreshPrompts();
+    this.deps.toast(`${editablePrompt(id).name} uses the built-in text again`, 'success');
+  }
+
+  /** Open a file in your editor ($VISUAL when it is one Beluga knows), else the system's text editor. */
+  private openInEditor(file: string, opened: () => void): void {
     // The system's own way to open it: when there's no editor to start, or yours didn't start.
     const openHere = (): void => {
       (this.deps.open ?? systemOpen)(file);
@@ -1660,12 +1685,6 @@ export class Workbench {
         .once('error', openHere)
         .unref();
     } else openHere();
-  }
-
-  resetPrPrompt(): void {
-    resetPrPrompt();
-    this.deps.store.dispatch({ type: 'pr_custom', custom: false });
-    this.deps.toast('Pull requests use the built-in instructions again', 'success');
   }
 
   // ------------------------------------------------------- terminal & scripts
@@ -2491,27 +2510,6 @@ export class Workbench {
     if (shared) this.deps.intend({ type: 'navigate', view: { kind: 'shared', owner: shared.owner, id, tab: 'chat' } });
     else this.deps.controller.open(id);
   }
-
-  // --------------------------------------------------------------- templates
-
-  /** "/template save Fix CI: find out why CI fails…" */
-  saveTemplate(text: string, plan = false): void {
-    const at = text.indexOf(':');
-    const name = at > 0 ? text.slice(0, at).trim() : text.trim().split(/\s+/).slice(0, 4).join(' ');
-    const prompt = at > 0 ? text.slice(at + 1).trim() : text.trim();
-    if (!name || !prompt) {
-      this.deps.toast('Usage: /template save <name>: <what the agent should do>', 'warn');
-      return;
-    }
-    this.deps.store.dispatch({ type: 'templates', templates: addTemplate(name, prompt, plan) });
-    this.deps.toast(`Template "${name}" saved. It shows up when you start a worktree or chat`, 'success');
-  }
-
-  removeTemplate(id: string): void {
-    this.deps.store.dispatch({ type: 'templates', templates: removeTemplate(id) });
-    this.deps.toast('Template removed', 'success');
-  }
-
 }
 
 /** Start a program on its own (a terminal for Sign In); a missing one is no error. */

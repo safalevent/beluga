@@ -31,4 +31,23 @@ describe('the merged line', () => {
     // Something said between them: two lines.
     expect(withoutDoubleMerge([into('m1', 'x'), line('a'), into('m2', 'y')]).map((l) => l.id)).toEqual(['m1', 'a', 'm2']);
   });
+
+  it('adds a later push to the merged line above it, even with messages between', () => {
+    const push = line('p', { merged: { into: 'origin/main', pushed: true } });
+    const out = withoutDoubleMerge([line('m', { merged: { into: 'the main folder' } }), line('a'), line('b'), push]);
+    expect(out.map((l) => l.id)).toEqual(['m', 'a', 'b']);
+    expect((out[0] as Extract<LogItem, { type: 'system' }>).merged?.into).toBe('the main folder and origin/main');
+    // No merged line above it: it stays a line of its own.
+    expect(withoutDoubleMerge([line('a'), push]).map((l) => l.id)).toEqual(['a', 'p']);
+  });
+
+  it('takes in an older Push main line right after a merge', () => {
+    const pushed = line('p', { text: 'Pushed 6 commits to origin/main' });
+    const out = withoutDoubleMerge([line('m', { merged: { into: 'the main folder' } }), pushed]);
+    expect(out.map((l) => l.id)).toEqual(['m']);
+    expect((out[0] as Extract<LogItem, { type: 'system' }>).merged?.into).toBe('the main folder and origin/main');
+    // On its own, or a push that didn't go: it stays as it is.
+    expect(withoutDoubleMerge([line('a'), pushed]).map((l) => l.id)).toEqual(['a', 'p']);
+    expect(withoutDoubleMerge([merged('m'), line('x', { text: 'Pushed 1 commit to origin/main', level: 'warn' })]).map((l) => l.id)).toEqual(['m', 'x']);
+  });
 });

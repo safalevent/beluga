@@ -206,6 +206,8 @@ export interface MergedMark {
   readonly method?: MergeHowMethod;
   /** How many of the PR's commits went in. */
   readonly commits?: number;
+  /** Push main took an already merged worktree to `into`: the Mac adds it to the merged line above, not a line of its own. */
+  readonly pushed?: true;
 }
 
 /** A merged divider's words, where it's drawn as plain text (the phone, a log). */
@@ -399,7 +401,7 @@ export interface Toast {
   readonly level: 'info' | 'success' | 'warn' | 'error';
 }
 
-export type Overlay = 'help' | 'settings' | 'welcome' | 'clear' | 'model' | 'inbox' | 'templates' | 'handoff' | 'add_friend';
+export type Overlay = 'help' | 'settings' | 'welcome' | 'clear' | 'model' | 'inbox' | 'handoff' | 'add_friend';
 
 /** Preferences mirrored from ~/.beluga/settings.json (every key here is a settings key). */
 export interface Prefs {
@@ -506,6 +508,8 @@ export interface Prefs {
   readonly chatPlans: boolean;
   /** How your agents write their prose (shared/writing-style.ts): what each run is told. */
   readonly writingStyle: Settings['writingStyle'];
+  /** Starter prompts (shared/starters.ts): what goes with the first message of each new chat or worktree. */
+  readonly starters: Settings['starters'];
   /** Experimental features that are on (shared/experiments.ts), off until you turn each on. */
   readonly experiments: readonly string[];
   readonly subagents: Settings['subagents'];
@@ -1017,6 +1021,7 @@ export const DEFAULT_PREFS: Prefs = {
   panelWrap: true,
   chatPlans: false,
   writingStyle: WRITING_STYLE_DEFAULT,
+  starters: [],
   experiments: [],
   subagents: 'full',
   hiddenButtons: [],
@@ -1585,7 +1590,6 @@ export function reduceDomain(state: DomainState, action: Action): DomainState {
     case 'pr':
     case 'setup':
     case 'search':
-    case 'templates':
     case 'terminal':
     case 'terminal_exit':
     case 'terminal_name':

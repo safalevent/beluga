@@ -693,7 +693,7 @@ describe('running a plan', () => {
       const said = await tools.start(id);
       expect(said, id).toContain('Don’t call plan_start_task for it again');
     }
-    expect(await tools.start('auth')).toMatch(/already started \(idle\): nothing to do/);
+    expect(await tools.start('auth')).toMatch(/already started \(stopped without finishing \(Beluga wakes it once\)\): nothing to do/);
     expect(await tools.start('receipts')).toMatch(/can’t start yet: .*Beluga starts it by itself/);
     expect(await tools.start('refund-api')).toMatch(/can’t start yet: .*Beluga starts it by itself/);
     // Nothing was started twice.

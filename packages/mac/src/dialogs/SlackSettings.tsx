@@ -1,5 +1,5 @@
 import { type FormEvent, useEffect, useState } from 'react';
-import type { SlackMention, SlackView } from '@beluga/core/slack/model.js';
+import { SLACK_PAUSE_FOREVER, type SlackMention, type SlackView, slackPaused } from '@beluga/core/slack/model.js';
 import { ago } from '@beluga/shared/render/format.js';
 import { Button, Dot, cx } from '../components/ui.js';
 import { useActions } from '../lib/actions.js';
@@ -224,13 +224,84 @@ function SlackConnected({ slack }: { readonly slack: SlackView }) {
             Disconnect
           </Button>
         </Row>
+        <PauseRow slack={slack} />
         <Row label="You in Slack" detail={slack.me ? undefined : 'Send @Beluga a direct message in Slack to link yourself.'}>
           {slack.me ? <span className={k.me}>{slack.me.name}</span> : null}
         </Row>
       </Group>
+      {slack.update ? <UpdateApp update={slack.update} /> : null}
       <WhereMentionsGo slack={slack} />
       <RecentMentions recent={slack.recent} />
     </>
+  );
+}
+
+/** Tomorrow morning at 9, local time. */
+function tomorrowMorning(now: Date = new Date()): number {
+  const t = new Date(now);
+  t.setDate(t.getDate() + 1);
+  t.setHours(9, 0, 0, 0);
+  return t.getTime();
+}
+
+const untilWords = (until: number): string => (until >= SLACK_PAUSE_FOREVER ? 'Paused until you turn it back on' : `Paused until ${new Date(until).toLocaleString(undefined, { weekday: 'short', hour: 'numeric', minute: '2-digit' })}`);
+
+/** Mentions on or paused, on all your computers: a paused Beluga starts nothing from Slack, and tells the writer why. */
+function PauseRow({ slack }: { readonly slack: SlackView }) {
+  const api = useApi();
+  const { client } = useBeluga();
+  const paused = slackPaused(slack);
+  const pause = (until: number | null): void => {
+    void api.slack.pause(until).catch((err: unknown) => toast(client, errorText(err), 'error'));
+  };
+  const choose = (v: string): void => {
+    if (v === 'on') pause(null);
+    else if (v === 'hour') pause(Date.now() + 60 * 60_000);
+    else if (v === 'tomorrow') pause(tomorrowMorning());
+    else if (v === 'forever') pause(SLACK_PAUSE_FOREVER);
+  };
+  const options = [
+    { value: 'on', label: 'On' },
+    ...(paused ? [{ value: 'now', label: untilWords(slack.pausedUntil!) }] : []),
+    { value: 'hour', label: 'Pause for an hour' },
+    { value: 'tomorrow', label: 'Pause until tomorrow' },
+    { value: 'forever', label: 'Pause until I turn it back on' },
+  ];
+  return (
+    <Row label="Mentions" detail={paused ? 'Mentions start nothing on your computers. The bot tells you why in Slack.' : 'Mentions start work on your computers.'}>
+      <Select size="small" label="Mentions" value={paused ? 'now' : 'on'} options={options} onChange={choose} />
+    </Row>
+  );
+}
+
+/** The team's app was made from an older manifest: one person pastes the new one into Slack and reinstalls. */
+function UpdateApp({ update }: { readonly update: NonNullable<SlackView['update']> }) {
+  const api = useApi();
+  const { client } = useBeluga();
+  const copyManifest = (): void => {
+    void api.slack
+      .manifest()
+      .then(({ manifest }) => copyText(manifest))
+      .then(
+        () => toast(client, 'Manifest copied', 'success'),
+        (err: unknown) => toast(client, errorText(err), 'error'),
+      );
+  };
+  const reactions = update.missing.includes('reactions:write');
+  return (
+    <Group title="Update the Slack app">
+      <Row
+        label={reactions ? 'Show progress with reactions' : 'New permissions'}
+        detail={`${reactions ? 'Beluga can mark each mention as heard, working, waiting for you, done or failed. ' : ''}One person on the team copies the new manifest, pastes it in the app’s App Manifest page in Slack, saves, then clicks Reinstall to Workspace. Missing: ${update.missing.join(', ')}.`}
+      >
+        <Button size="small" variant="quiet" icon="copy" onClick={copyManifest}>
+          Copy Manifest
+        </Button>
+        <Button size="small" icon="external" onClick={() => void openExternal(update.appUrl)}>
+          Open the App
+        </Button>
+      </Row>
+    </Group>
   );
 }
 
@@ -273,8 +344,8 @@ function WhereMentionsGo({ slack }: { readonly slack: SlackView }) {
   const options = projects.map((name) => ({ value: name, label: name }));
   return (
     <Group title="Where mentions go">
-      <Row label="Default project" detail="For a mention in a channel with no project of its own. A mention can also name its project.">
-        <Select size="small" label="Default project" value={slack.defaultProject ?? ''} placeholder="Pick a project" options={[{ value: '', label: 'None' }, ...options]} onChange={(v) => save(slack.channels, v || null)} />
+      <Row label="Default project" detail="For a mention in a channel with no project of its own. A mention can also name its project. With none, and in a direct message, a mention starts a Beluga chat that can run tasks, sentinels and worktrees for you.">
+        <Select size="small" label="Default project" value={slack.defaultProject ?? ''} placeholder="Pick a project" options={[{ value: '', label: 'None (a Beluga chat)' }, ...options]} onChange={(v) => save(slack.channels, v || null)} />
       </Row>
       {problem ? <div className={s.note}>{problem}</div> : null}
       {!problem && channels === undefined ? <div className={s.note}>{live ? 'Looking for channels…' : 'Channels show once Beluga is connected.'}</div> : null}
@@ -312,11 +383,18 @@ function RecentMentions({ recent }: { readonly recent: readonly SlackMention[] }
             <div className={k.text}>{m.text}</div>
             {m.why ? <div className={s.rowDetail}>{m.why}</div> : null}
           </div>
-          {m.chat ? (
+          {m.chat || m.link ? (
             <div className={s.control}>
-              <Button size="small" variant="quiet" onClick={() => open(m.chat!)}>
-                Open
-              </Button>
+              {m.link ? (
+                <Button size="small" variant="quiet" onClick={() => void openExternal(m.link!)}>
+                  {m.state === 'waiting' ? 'Reply in Slack' : 'Slack'}
+                </Button>
+              ) : null}
+              {m.chat ? (
+                <Button size="small" variant="quiet" onClick={() => open(m.chat!)}>
+                  Open
+                </Button>
+              ) : null}
             </div>
           ) : null}
         </div>

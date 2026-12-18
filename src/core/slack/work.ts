@@ -1,4 +1,5 @@
-import { askLine, plainText, projectHint, slackBrief, withoutMention } from './brief.js';
+import { type ThreadMessage, askLine, followBrief, plainText, projectHint, slackBrief, withoutMention } from './brief.js';
+import { type FilePorts, NO_FILES, type ThreadFiles, fileLabels, readThreadFiles, sharedText } from './thread-files.js';
 import type { SlackMention } from './model.js';
 import { type Me, type MentionRef, type TeamApp, mentionId } from './protocol.js';
 import { STARTED, WAIT_MAX_MS } from './roster.js';
@@ -8,7 +9,9 @@ import type { SlackMessage, SlackWeb } from './web.js';
  * Starting a mention on this computer (docs/slack.md, What happens on your computer): read it from
  * Slack (never from the frame that brought it), make sure your own Slack account wrote it, find
  * its project, and start a worktree on the thread, or pass a follow-up to the chat the thread
- * already has. The bot says in the thread what happened.
+ * already has. An ask for no project (a DM that names none, or a channel with no project found)
+ * starts a Beluga chat instead, where your own agent does it with Beluga's tools. The thread's
+ * images and files go with it. The bot says in the thread what happened.
  */
 
 export interface WorkPorts {
@@ -19,13 +22,18 @@ export interface WorkPorts {
   readonly projects: () => readonly string[];
   readonly channels: Readonly<Record<string, string>>;
   readonly defaultProject: string | null;
-  /** Start a worktree in `project` with `brief` as its first message. → its chat (`ws:<id>`). */
-  readonly start: (project: string, brief: string, ask: string) => Promise<string | undefined>;
+  /** Start a worktree in `project` with `brief` as its first message, asked in `where` ("#general"). → its chat (`ws:<id>`). */
+  readonly start: (project: string, brief: string, ask: string, where: string) => Promise<string | undefined>;
+  /** Start a Beluga chat (no project) with `brief` as its first message, asked in `where`. → its chat. Undefined: none here. */
+  readonly chat?: (brief: string, ask: string, where: string) => Promise<string | undefined>;
   /** Send `text` into a chat that's still here. → false: it's gone. */
   readonly follow: (chat: string, text: string) => boolean;
-  /** The thread's chat, if a mention there started one. */
-  readonly threadChat: (key: string) => string | undefined;
-  readonly remember: (key: string, chat: string) => void;
+  /** The thread's chat, if a mention there started one, and the last mention it was sent (its ts). */
+  readonly threadChat: (key: string) => { readonly chat: string; readonly last?: string } | undefined;
+  /** The thread's chat, and the mention just sent to it. */
+  readonly remember: (key: string, chat: string, last: string) => void;
+  /** Reading the thread's files (none: they're listed by name only). */
+  readonly files?: FilePorts;
   /** A link that opens a chat in Beluga. */
   readonly chatLink: (chat: string) => string | undefined;
   /** This computer, by name ("Mia's MacBook Pro"). */
@@ -81,6 +89,27 @@ export function projectFor(ask: string, channel: string, p: Pick<WorkPorts, 'cha
   return projects.length === 1 ? projects[0] : undefined;
 }
 
+/** Where a mention goes: a project's worktree, a Beluga chat, or nowhere yet (ask which project). */
+export function placeFor(ask: string, channel: string, p: Pick<WorkPorts, 'channels' | 'defaultProject'>, projects: readonly string[], canChat: boolean): { project: string } | 'chat' | undefined {
+  const named = projectHint(ask, projects);
+  if (named) return { project: named };
+  // A DM with the bot is talking to your Beluga: it names a project for project work.
+  if (channel.startsWith('D') && canChat) return 'chat';
+  const project = projectFor(ask, channel, p, projects);
+  if (project) return { project };
+  return canChat ? 'chat' : undefined;
+}
+
+/** A message's line in the brief: its words, what was shared into it, and its files by name. */
+const lineText = (x: SlackMessage, plain: (text: string) => string): string => [plain(x.text), ...sharedText(x).map((t) => `(shared: ${plain(t)})`), ...fileLabels(x)].filter((t) => t.trim()).join(' ');
+
+/** An app's post with no user: the name it posted as. */
+function appName(x: SlackMessage): string {
+  const profile = x['bot_profile'] as { name?: unknown } | undefined;
+  const name = typeof x['username'] === 'string' ? x['username'] : typeof profile?.name === 'string' ? profile.name : '';
+  return name.trim() || 'An app';
+}
+
 /** Start (or follow up) a verified mention here. */
 export async function startHere(p: WorkPorts, m: MentionRef, v: Verified): Promise<Outcome> {
   const thread = m.thread ?? m.ts;
@@ -104,43 +133,50 @@ export async function startHere(p: WorkPorts, m: MentionRef, v: Verified): Promi
     const link = p.chatLink(chat);
     return link ? ` (<${link}|open in Beluga>)` : '';
   };
+  // Only Beluga's own replies stay out: another app's post (an alert the thread is about) is context.
+  const isBot = (x: SlackMessage): boolean => x.user === p.app.botUser;
+  const authorOf = (x: SlackMessage): string => (x.user ? (names.get(x.user) ?? x.user) : appName(x));
+  const asLines = (msgs: readonly SlackMessage[]): ThreadMessage[] => msgs.map((x) => ({ who: authorOf(x), text: lineText(x, plain), ts: x.ts, bot: isBot(x) }));
+  const filesIn = (msgs: readonly SlackMessage[]): Promise<ThreadFiles> => (p.files ? readThreadFiles(p.files, msgs.filter((x) => !isBot(x)), authorOf).catch(() => NO_FILES) : Promise.resolve(NO_FILES));
 
-  // A follow-up in a thread that has its chat: it goes there.
+  // A follow-up in a thread that has its chat: it goes there, with what the thread said since the last ask.
   const key = threadKey(m);
   const known = p.threadChat(key);
-  if (known && p.follow(known, `${p.me.name} in Slack: ${ask}`)) {
-    await say(`Sent to the same chat on ${on}${open(known)}.`);
-    return { where, text: line, state: 'followed', chat: known };
+  if (known) {
+    const last = known.last;
+    const since = v.thread.filter((x) => x.ts !== m.ts && (last === undefined ? false : Number(x.ts) > Number(last)));
+    const text = followBrief({ ask, asker: p.me.name, since: asLines(since), files: await filesIn([...since, v.message]) });
+    if (p.follow(known.chat, text)) {
+      p.remember(key, known.chat, m.ts);
+      await say(`Sent to the same chat on ${on}${open(known.chat)}.`);
+      return { where, text: line, state: 'followed', chat: known.chat };
+    }
   }
 
   const projects = p.projects();
-  const project = projectFor(ask, m.channel, p, projects);
-  if (!project) {
+  const place = placeFor(ask, m.channel, p, projects, Boolean(p.chat));
+  if (!place) {
     const list = projects.slice(0, 8).map((x) => `\`${esc(x)}\``).join(', ');
-    await say(projects.length ? `Which project? Mention me again with its name, like “@Beluga fix this in ${esc(projects[0]!)}”. Projects on ${on}: ${list}.` : `${on} has no projects in Beluga yet. Add one in Beluga, then mention me again.`);
+    await say(projects.length ? `Which project? Mention me again with its name, like “@Beluga fix this in ${esc(projects[0]!)}”. Projects on ${on}: ${list}. To skip this question, set a default project in Beluga › Settings › Slack.` : `${on} has no projects in Beluga yet. Add one in Beluga, then mention me again.`);
     return { where, text: line, state: 'waiting', why: 'Asked which project' };
   }
 
-  const brief = slackBrief({
-    ask,
-    asker: p.me.name,
-    where,
-    thread: v.thread.map((x) => ({ who: x.user ? (names.get(x.user) ?? x.user) : 'Beluga', text: plain(x.text), ts: x.ts, bot: Boolean(x.bot_id) || x.user === p.app.botUser })),
-  });
+  const brief = slackBrief({ ask, asker: p.me.name, where, thread: asLines(v.thread), files: await filesIn(v.thread), place: place === 'chat' ? 'chat' : 'worktree' });
   let chat: string | undefined;
   try {
-    chat = await p.start(project, brief, ask);
+    chat = place === 'chat' ? await p.chat?.(brief, ask, where) : await p.start(place.project, brief, ask, where);
   } catch (e) {
     const why = e instanceof Error ? e.message : String(e);
     await say(`Couldn’t start on ${on}. Open Beluga there to see why.`);
     return { where, text: line, state: 'refused', why };
   }
   if (!chat) {
-    await say(`Couldn’t start on ${on}: the worktree couldn’t be made.`);
-    return { where, text: line, state: 'refused', why: 'The worktree couldn’t be made' };
+    const what = place === 'chat' ? 'the chat' : 'the worktree';
+    await say(`Couldn’t start on ${on}: ${what} couldn’t be made.`);
+    return { where, text: line, state: 'refused', why: `${what === 'the chat' ? 'The chat' : 'The worktree'} couldn’t be made` };
   }
-  p.remember(key, chat);
-  await say(`On it for ${who}, in \`${esc(project)}\` on ${on}${open(chat)}.`);
+  p.remember(key, chat, m.ts);
+  await say(place === 'chat' ? `On it for ${who}, in a Beluga chat on ${on}${open(chat)}.` : `On it for ${who}, in \`${esc(place.project)}\` on ${on}${open(chat)}.`);
   return { where, text: line, state: 'started', chat };
 }
 

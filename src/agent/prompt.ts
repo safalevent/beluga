@@ -1,6 +1,6 @@
 import { type AgentRef, CLAUDE_AGENT } from '../protocol.js';
 import { agentLabel } from '../shared/agent-label.js';
-import type { AgentRunInput, MergedPr, OpenPr } from './types.js';
+import type { AgentRunInput, MergedHere, MergedPr, OpenPr } from './types.js';
 import { underPart } from '../shared/path-inside.js';
 import { chatLinkOf, formatChatRef, parseChatRef } from '../shared/chat-ref.js';
 import { shellName } from '../shared/shells.js';
@@ -299,12 +299,37 @@ export function mergedPrLine(m: MergedPr): string {
 }
 
 /**
+ * A worktree merged into main with no pull request (BLG-1517), said as fact: a squash writes one new
+ * commit, so a hash check (`git log origin/main..HEAD`) lists the branch's commits as not there.
+ */
+export function mergedHereLine(m: MergedHere): string {
+  const where = m.remote ? `in ${m.into} in the owner's main folder and on ${m.remote}` : `in ${m.into} in the owner's main folder, not pushed${m.upstream ? ` to ${m.upstream}` : ''} yet`;
+  return [
+    `This branch's work is already merged: it is ${where}. Beluga checked by content.`,
+    'A merge may squash it into one new commit, so this branch\'s hashes may not be there and `git log <base>..HEAD` still lists them:',
+    'never say the work is not merged from hashes alone. Only commits made here after the merge are new.',
+  ].join('\n');
+}
+
+/**
+ * Every worktree run (BLG-1517): whether work is on a branch is never answered from hashes alone. A
+ * squash or rebase merge writes new commits, so `git log main..HEAD` lists work that main already has.
+ */
+const HASHES_NO_PROOF = [
+  'Before you say work is not on a branch (main, origin/main), remember a squash or rebase merge writes new commits:',
+  '`git log <branch>..HEAD`, `git cherry` and `git branch --contains` still list work that is there. Read `git log <branch>`',
+  'for the same work (its title, its task key) and compare the files it changed; say which check you used.',
+].join('\n');
+
+const isMergedPr = (m: MergedPr | MergedHere): m is MergedPr => 'number' in m;
+
+/**
  * A worktree's run (not a plan's task: its brief says when to commit): Claude commits what it
  * changed before the turn ends, so the branch is always ready for Create PR (see workspaces/pr.ts).
  * With an open PR (BLG-840) it pushes there too, unless the owner turned that off, so Merge never
  * merges an older version; and its last answer always says where the work is.
  */
-export function buildCommitAppend(pr?: OpenPr, landsOn?: string, merged?: MergedPr, plastic?: boolean, task?: PlasticTaskPlace, carried?: CarriedPlace): string {
+export function buildCommitAppend(pr?: OpenPr, landsOn?: string, merged?: MergedPr | MergedHere, plastic?: boolean, task?: PlasticTaskPlace, carried?: CarriedPlace): string {
   if (task) return buildPlasticTaskAppend(task, landsOn, Boolean(carried?.paths.length)) + buildCarriedAppend(carried, true);
   return buildOwnCommitAppend(pr, landsOn, merged, plastic) + buildCarriedAppend(carried, false);
 }
@@ -333,13 +358,14 @@ export function buildCarriedAppend(carried: CarriedPlace | undefined, plasticTas
   ].join('\n');
 }
 
-function buildOwnCommitAppend(pr?: OpenPr, landsOn?: string, merged?: MergedPr, plastic?: boolean): string {
+function buildOwnCommitAppend(pr?: OpenPr, landsOn?: string, merged?: MergedPr | MergedHere, plastic?: boolean): string {
   const lines = [
     '',
     'You are on a branch of your own (a git worktree). When your turn changed files, commit them before you',
     'end it: one commit with a short message in the style of `git log` here (no attribution lines unless the',
     'repo uses them). Leave out scratch files, build output and anything secret. If the request says not to run git, don\'t.',
     'Never put git stash and its pop around a long command in one shell call: a stopped call leaves the work stashed. Commit a WIP or use a second worktree.',
+    HASHES_NO_PROOF,
   ];
   // Shared on Plastic SCM: no pull requests; main reaches Plastic when the owner checks it in from Beluga.
   const checkIn = 'Never run cm or check in to Plastic yourself unless asked: the owner checks main in to Plastic from Beluga.';
@@ -361,7 +387,16 @@ function buildOwnCommitAppend(pr?: OpenPr, landsOn?: string, merged?: MergedPr, 
       'and not merged into main or checked in to Plastic yet.',
     ].join('\n');
   }
-  if (!pr && merged) {
+  if (!pr && merged && !isMergedPr(merged)) {
+    return [
+      ...lines,
+      'Never push, merge, rebase or open a pull request unless asked: the owner does that from Beluga.',
+      mergedHereLine(merged),
+      'When you committed new work, your last answer says so in plain words: it is committed here, on this branch,',
+      'and not in main or on a pull request yet.',
+    ].join('\n');
+  }
+  if (!pr && merged && isMergedPr(merged)) {
     return [
       ...lines,
       'Never push, merge, rebase or open a pull request unless asked: the owner does that from Beluga.',

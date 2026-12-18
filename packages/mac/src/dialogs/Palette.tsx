@@ -115,7 +115,6 @@ function Overlay() {
     { id: 'share-folder', label: 'Share a folder…', icon: 'share', run: () => ui.openMenu({ kind: 'share_folder', launchDir: state.home, mine: state.myShares }) },
     // One entry for inviting and adding a friend (BLG-203): /invite does the same.
     { id: 'invite', label: 'Add a friend…', hint: 'Invite someone: a link, a code or a QR code, no server', icon: 'people', keywords: ['invite', 'invite someone', 'friend', 'code', 'link'], run: () => document.dispatchEvent(new CustomEvent('beluga:invite')) },
-    { id: 'templates', label: 'Start from a template…', icon: 'wand', run: () => ui.openMenu({ kind: 'templates' }) },
   ];
   const people: Item[] = [
     ...(groupChatOpen(state) ? [{ id: 'view:room', label: 'Group chat', hint: 'everyone in the room and their agents', icon: 'chat' as IconName, run: () => actions.run({ type: 'view', view: { kind: 'room' } }) }] : []),

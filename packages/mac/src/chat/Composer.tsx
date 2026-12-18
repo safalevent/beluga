@@ -51,6 +51,7 @@ import { useAttachments } from './use-attachments.js';
 import { useKeyPaste } from './KeyPasteCard.js';
 import { forgetHeld, heldFor, targetOf } from './key-paste-model.js';
 import { CommentCards } from './CommentCards.js';
+import { StarterLine, forgetStarters, startersPicked } from './StarterLine.js';
 import { useWaitingComments } from '../views/DiffComment.js';
 import { takeComments, withComments } from '../views/diff-comments.js';
 import { MentionHighlighter } from './MentionHighlighter.js';
@@ -362,6 +363,15 @@ function ComposerBox({ autoFocus = true }: { autoFocus?: boolean }) {
   // New work (a new chat or worktree): Runs on picks where it goes.
   const newWork = state.view.kind === 'draft_worktree' || state.view.kind === 'draft' ? { project: state.view.projectId === 'chats' ? undefined : state.view.projectId, folder: state.view.kind === 'draft' ? state.view.dir || undefined : undefined } : undefined;
   const startDeps = useStartDeps();
+  // Starter prompts (BLG-1510): a new chat's or worktree's first message carries its place's (a project's by name, or Chats').
+  const starterPlace = newWork && !shared ? { project: newWork.project ? state.projects.find((p) => p.id === newWork.project && p.root)?.name : undefined } : undefined;
+  /** The starter prompts left on in the box, by id; the box forgets its picks once they went. */
+  const takeStarters = (): { starters?: string[] } => {
+    if (!starterPlace) return {};
+    const starters = startersPicked(boxKey, client.store.getState().prefs.starters, starterPlace);
+    forgetStarters(boxKey);
+    return { starters };
+  };
   // A started worktree's Runs on (BLG-1413): a pick there moves it with your next message.
   const viewWsId = state.view.kind === 'workspace' ? state.view.id : undefined;
   const startedWs = useMemo(() => (viewWsId ? state.projects.flatMap((p) => p.workspaces).find((w) => w.id === viewWsId) : undefined), [state.projects, viewWsId]);
@@ -592,7 +602,7 @@ function ComposerBox({ autoFocus = true }: { autoFocus?: boolean }) {
     if (comingKey) plansComing.expect(comingKey);
     // Keys pasted into this message and kept (BLG-965) are the worktree's own before it starts (held until it's made).
     const vars = heldFor(boxKey, text);
-    void api.workspaces.startWorktree(projectId, text, { ...(base ? { base } : {}), ...(name ? { name } : {}), ...(worktree.agent ? { agent: worktree.agent } : {}), ...own, ...mode, ...land, ...(worktree.copy ? { copy: worktree.copy } : {}), ...(ahead ? { id: ahead.id } : {}), ...(vars.length ? { vars } : {}) }).then(() => forgetHeld(boxKey), (err: unknown) => {
+    void api.workspaces.startWorktree(projectId, text, { ...takeStarters(), ...(base ? { base } : {}), ...(name ? { name } : {}), ...(worktree.agent ? { agent: worktree.agent } : {}), ...own, ...mode, ...land, ...(worktree.copy ? { copy: worktree.copy } : {}), ...(ahead ? { id: ahead.id } : {}), ...(vars.length ? { vars } : {}) }).then(() => forgetHeld(boxKey), (err: unknown) => {
       if (comingKey) plansComing.settle(comingKey);
       ahead?.drop();
       keepWords(text);
@@ -611,7 +621,7 @@ function ComposerBox({ autoFocus = true }: { autoFocus?: boolean }) {
     setWorktreeState({ name: '' });
     disarm();
     drafts.delete(boxKey);
-    void api.board.start(task, { claude: true, ...(base ? { base } : {}), ...(worktree.agent ? { agent: worktree.agent } : {}), ...planning, ...(text.trim() ? { note: text } : {}) }).catch((err: unknown) => {
+    void api.board.start(task, { claude: true, ...takeStarters(), ...(base ? { base } : {}), ...(worktree.agent ? { agent: worktree.agent } : {}), ...planning, ...(text.trim() ? { note: text } : {}) }).catch((err: unknown) => {
       keepWords(text);
       setWorktree({ ...worktree, task });
       toast(client, `Couldn't start ${task}: ${errorText(err)}`, 'error');
@@ -649,7 +659,8 @@ function ComposerBox({ autoFocus = true }: { autoFocus?: boolean }) {
       if (sent === 'held') return keepWords(text);
       chatPicks.delete(boxKey);
       if (sent === 'sent') return;
-      pick = picked;
+      // Here: with the starter prompts left on in the box (another computer sends its own).
+      pick = { ...picked, ...takeStarters() };
     }
     if (to && !text.startsWith('/')) {
       ui.patch({ to: undefined });
@@ -660,7 +671,7 @@ function ComposerBox({ autoFocus = true }: { autoFocus?: boolean }) {
       // The picker stays on Advanced Planning while the plan is made and reaches the app.
       plansComing.expect(tasksKey);
       api.plans.here(channel).then(
-        () => (disarm(), actions.submit(text, urgent)),
+        () => (disarm(), actions.submit(text, urgent, pick)),
         (err: unknown) => {
           plansComing.settle(tasksKey);
           redraw((n) => n + 1);
@@ -974,6 +985,8 @@ function ComposerBox({ autoFocus = true }: { autoFocus?: boolean }) {
           sched.offer
         ) : null}
         {draftProject ? <WorktreeDraft projectId={draftProject} choice={worktree} onChange={setWorktree} /> : null}
+        {/* Starter prompts that go with a new chat's or worktree's first message (BLG-1510). */}
+        {starterPlace && !sched.on && !aside && !pending ? <StarterLine box={boxKey} place={starterPlace} command={buffer.trimStart().startsWith('/')} /> : null}
         {to ? (
           <div className={s.askChip} aria-label={`To ${recipientLabel(to)}`}>
             To {recipientLabel(to)}

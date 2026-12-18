@@ -336,6 +336,11 @@ export async function createDemoWorkspaces(): Promise<WorkspaceManager> {
         { id: 'demo-asked-1', type: 'chat', channel: `ws:${asked.id}`, from: 'self', name: 'you', text: 'After login, send people back to the page they came from.', ts: Date.now() - 90_000, byAgent: false },
       ]);
     }
+    // BELUGA_DEMO_SCENE=slack (BLG-1512): a worktree a mention of Beluga in Slack started, with its # mark.
+    if (belugaEnv('DEMO_SCENE') === 'slack') {
+      const fromSlack = await mgr.createWorktree(api.id, 'fix-invoice-totals');
+      mgr.setFromSlack(fromSlack.id, '#payments');
+    }
     // Worktrees Claude Code sub-agents leave behind (listed after the project's own worktrees).
     for (const id of ['a3f9c1e07b2d', 'a8b24d6e91c0']) gitIn(api.root, 'worktree', 'add', '-q', '-b', `agent-${id}`, path.join(api.root, '.claude', 'worktrees', `agent-${id}`));
   }

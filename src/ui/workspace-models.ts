@@ -76,8 +76,6 @@ export type UiAction =
   | { readonly type: 'question_at'; readonly qid: string; readonly at?: number }
   | { readonly type: 'inbox' }
   | { readonly type: 'model_menu'; readonly channel: string }
-  | { readonly type: 'template'; readonly id: string }
-  | { readonly type: 'templates_menu' }
   | { readonly type: 'trust'; readonly peerId: string; readonly level: TrustLevel }
   | { readonly type: 'trust_later'; readonly peerId: string }
   /** `excerpt`: which of the hit's excerpts to jump to (the best one when left out). */
