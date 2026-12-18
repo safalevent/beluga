@@ -103,6 +103,11 @@ const moverIn = (s: Session): WorktreeMover => {
 };
 const rootOf = (s: Session, projectId: string): string | undefined => s.store.getState().projects.find((p) => p.id === projectId)?.root || undefined;
 const expandHome = (p: string): string => p.replace(/^~(?=$|\/)/, os.homedir());
+/** The Plastic workspace a folder is inside (not the folder itself), if any. */
+const plasticAbove = (dir: string): string | undefined => {
+  for (let at = path.dirname(dir); at !== path.dirname(at); at = path.dirname(at)) if (isPlasticWorkspace(at)) return at;
+  return undefined;
+};
 const bench = (s: Session): Workbench | undefined => s.workbench;
 
 /** Pull a file from a friend's share through this session's connection. */
@@ -501,6 +506,13 @@ export const HANDLERS = {
       return added.project && isPlasticWorkspace(abs) && existsSync(path.join(abs, '.git')) ? { ...added, tasks: { use: 'full', via: 'folder_git' } } : added;
     }
     if (findProjects([abs]).length) return (await ctl(s)?.addFolder(abs)) ?? {};
+    // A folder inside a Plastic workspace: the workspace is the project, and git set up here would be a private folder in it.
+    const workspace = plasticAbove(abs);
+    if (workspace) {
+      const error = `${path.basename(abs)} is inside the Plastic workspace ${workspace}. Add that folder instead`;
+      s.toast(error, 'warn');
+      return { error };
+    }
     const plain = existsSync(abs);
     const error = plain ? `${path.basename(abs)} isn't a git project yet` : `${abs} isn't there`;
     s.toast(error, 'warn');

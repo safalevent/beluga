@@ -479,7 +479,7 @@ export class WorkspaceManager {
     if (!project.plastic?.native) throw new WorkspaceError(`${project.name}’s tasks aren’t Plastic workspaces`);
     if (branch !== null) {
       if (!shareableBranch(branch)) throw new WorkspaceError(`${branchWithSpace(branch).replace(/ first$/, '')}, or pick another branch`);
-      if (!(await branchOnServer(this.cm, project.root, branch))) throw new WorkspaceError(`Plastic has no branch ${branch}`);
+      if (!(await branchOnServer(this.cm, project.root, branch))) throw new WorkspaceError(`Plastic has no branch ${branch}. Pick another branch`);
     }
     const { workedOn: _old, ...rest } = this.config.scripts?.[project.root] ?? {};
     this.config = { ...this.config, scripts: { ...(this.config.scripts ?? {}), [project.root]: branch ? { ...rest, workedOn: branch } : rest } };
