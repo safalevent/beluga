@@ -95,6 +95,12 @@
   margin-left: 6px;
 }
 /* A project's own icon, small before its name (on the text's line, not its baseline). */
+/* Chats side by side: the focused pane's letter badge before its project's name. */
+.projectTile {
+  display: inline-flex;
+  margin-right: 6px;
+  vertical-align: -2px;
+}
 .projectIcon {
   display: inline-block;
   width: 15px;

@@ -99,6 +99,8 @@ export const LinkMessage = z.discriminatedUnion('t', [
   z.object({ t: z.literal('call'), p: z.unknown() }),
   /** The leaderboard (core/leaderboard, BLG-904): a friend's day sums; a frame it checks itself, between friends only. Older Macs ignore it. */
   z.object({ t: z.literal('stats'), p: z.unknown() }),
+  /** The Slack bot (core/slack, BLG-1500): a new member's code, the team's app for them, a mention for them; a frame it checks itself, between friends only. Older Macs ignore it. */
+  z.object({ t: z.literal('slack'), p: z.unknown() }),
   /**
    * Friend requests over the network (friend-asks.ts, BLG-1041/1042): a one-time invitation only the
    * receiver may use (`for`, `name`: someone else's, passed on by your friend); not now (`to`: pass it

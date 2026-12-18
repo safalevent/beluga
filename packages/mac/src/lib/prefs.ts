@@ -69,6 +69,8 @@ export interface UiPrefs {
   readonly foldedBeforeCategories: readonly string[];
   /** Projects you unfolded in the sidebar (by id): the rest start folded. */
   readonly openProjects: readonly string[];
+  /** Sentinels whose runs you opened in Sentinel's sidebar (by id): the rest show only their own row. */
+  readonly openSentinels: readonly string[];
   /** The sidebar's Unread section: conversations that finished or need you, at the top (only while there are some). */
   readonly unreadSection: boolean;
   /** Rows in Inbox, Working, Later and Settled: one line (the second in the tooltip), or two lines with what happened last (BLG-1361). */
@@ -77,6 +79,12 @@ export interface UiPrefs {
   readonly chatFilter: ChatFilter;
   /** Enter sends and Shift+Enter makes a new line, or the other way round with ⌘Enter. */
   readonly sendWith: 'enter' | 'cmd-enter';
+  /** Chats side by side (BLG-1498): each pane's header takes a faint tint of its project's colour. */
+  readonly splitTint: boolean;
+  /** Chats side by side: the panes without the focus, as they are, a little greyed, or greyed. */
+  readonly splitDim: 'off' | 'subtle' | 'more';
+  /** Chats side by side: the panes' headers, slim or roomier. */
+  readonly splitHeader: 'compact' | 'roomy';
   /** The main send action during a running turn. */
   readonly sendDuringTurn: DuringTurnAction;
   readonly timestamps: boolean;
@@ -219,10 +227,14 @@ export const DEFAULT_PREFS: UiPrefs = {
   folded: [],
   foldedBeforeCategories: [],
   openProjects: [],
+  openSentinels: [],
   unreadSection: true,
   categoryRows: 'one',
   chatFilter: NO_FILTER,
   sendWith: 'enter',
+  splitTint: true,
+  splitDim: 'subtle',
+  splitHeader: 'compact',
   sendDuringTurn: 'queue',
   timestamps: true,
   chatFiles: 'viewer',
@@ -303,7 +315,7 @@ function load(): UiPrefs {
   try {
     // Older versions docked the terminal beside or under the chat: see migratePrefs.
     const saved = { ...DEFAULT_PREFS, ...(migratePrefs(JSON.parse(localStorage.getItem(KEY) ?? '{}') as Record<string, unknown>) as Partial<UiPrefs>) };
-    return { ...saved, sendDuringTurn: saved.sendDuringTurn === 'steer' ? 'steer' : 'queue', panelLayout: normalizeLayout(saved.panelLayout), panelShown: shownOf(saved.panelShown), dockLayouts: layoutsOf(saved.dockLayouts), centerTabs: centerOf(saved.centerTabs), sidebarWidth: widthOf(saved.sidebarWidth), sidebarMode: sidebarModeOf(saved.sidebarMode), chatFilter: filterOf(saved.chatFilter), maxFire: fireLookOf(saved.maxFire), menuBar: menuBarLookOf(saved.menuBar), termTheme: themeOf(saved.termTheme), shortcuts: overridesOf(saved.shortcuts), convoModes: saved.convoModes && typeof saved.convoModes === 'object' ? saved.convoModes : {}, chatWidth: chatWidthOf(saved), convoDefault: saved.convoDefaultPicked === true && isConvoMode(saved.convoDefault) ? saved.convoDefault : 'terminal', bothChat: clampBoth(saved.bothChat), termKeys: termKeysOf(saved.termKeys), termKeysFirst: saved.termKeysFirst !== false, termView: saved.termView === true, termAutoStart: saved.termAutoStart === true, chatFiles: saved.chatFiles === 'app' ? 'app' : 'viewer', lightTheme: themeIdOf(saved.lightTheme, 'light'), darkTheme: themeIdOf(saved.darkTheme, 'dark'), accent: saved.accent in ACCENTS ? saved.accent : 'system', look: saved.look === 'macos' ? 'macos' : 'beluga', planPanelWidth: typeof saved.planPanelWidth === 'number' && Number.isFinite(saved.planPanelWidth) ? saved.planPanelWidth : undefined, planDockOpen: typeof saved.planDockOpen === 'boolean' ? saved.planDockOpen : undefined };
+    return { ...saved, sendDuringTurn: saved.sendDuringTurn === 'steer' ? 'steer' : 'queue', panelLayout: normalizeLayout(saved.panelLayout), panelShown: shownOf(saved.panelShown), dockLayouts: layoutsOf(saved.dockLayouts), centerTabs: centerOf(saved.centerTabs), sidebarWidth: widthOf(saved.sidebarWidth), sidebarMode: sidebarModeOf(saved.sidebarMode), chatFilter: filterOf(saved.chatFilter), maxFire: fireLookOf(saved.maxFire), menuBar: menuBarLookOf(saved.menuBar), termTheme: themeOf(saved.termTheme), shortcuts: overridesOf(saved.shortcuts), convoModes: saved.convoModes && typeof saved.convoModes === 'object' ? saved.convoModes : {}, chatWidth: chatWidthOf(saved), convoDefault: saved.convoDefaultPicked === true && isConvoMode(saved.convoDefault) ? saved.convoDefault : 'terminal', bothChat: clampBoth(saved.bothChat), termKeys: termKeysOf(saved.termKeys), termKeysFirst: saved.termKeysFirst !== false, termView: saved.termView === true, termAutoStart: saved.termAutoStart === true, chatFiles: saved.chatFiles === 'app' ? 'app' : 'viewer', lightTheme: themeIdOf(saved.lightTheme, 'light'), darkTheme: themeIdOf(saved.darkTheme, 'dark'), accent: saved.accent in ACCENTS ? saved.accent : 'system', look: saved.look === 'macos' ? 'macos' : 'beluga', planPanelWidth: typeof saved.planPanelWidth === 'number' && Number.isFinite(saved.planPanelWidth) ? saved.planPanelWidth : undefined, planDockOpen: typeof saved.planDockOpen === 'boolean' ? saved.planDockOpen : undefined, splitTint: saved.splitTint !== false, splitDim: saved.splitDim === 'off' || saved.splitDim === 'more' ? saved.splitDim : 'subtle', splitHeader: saved.splitHeader === 'roomy' ? 'roomy' : 'compact' };
   } catch {
     return DEFAULT_PREFS;
   }

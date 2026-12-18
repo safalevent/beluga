@@ -33,6 +33,8 @@ export const OwnHere = z.object({
   sentinels: z.array(z.string().min(1).max(100)).max(MAX_LIST).default([]),
   /** The friends it's linked to now (their peer ids): what it can pass on for the others. */
   linked: z.array(z.string().min(1).max(200)).max(5_000).default([]),
+  /** When someone last used its keyboard or mouse (ms, to the minute; none: it can't tell, or an older Beluga). Slack mentions go to the one used last. */
+  used: z.number().int().nonnegative().optional(),
 });
 export type OwnHere = z.infer<typeof OwnHere>;
 
@@ -142,6 +144,16 @@ export class OwnWork {
   linkedVia(peerId: string): string | undefined {
     for (const [addr, h] of this.theirs) if (h.linked.includes(peerId)) return addr;
     return undefined;
+  }
+
+  /** What each of your other linked computers said it has, by address. */
+  heardFrom(): ReadonlyMap<string, OwnHere> {
+    return this.theirs;
+  }
+
+  /** What this computer says it has. */
+  here(): OwnHere {
+    return this.opts.here();
   }
 
   /** The computers of yours heard from, by address. */

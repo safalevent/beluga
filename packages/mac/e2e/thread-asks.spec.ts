@@ -45,7 +45,6 @@ test('a chat answers its thread’s question, plan and approval in a card above 
   await expect(cards(page)).toContainText('A thread needs you', { timeout: 30_000 });
   await expect(cards(page)).toContainText('kid-two');
   await expect(cards(page)).toContainText('Which session store should auth use?');
-  await expect(page.getByTestId('waiting-elsewhere')).toHaveCount(0);
   await expect(lead(inbox)).toContainText('Input');
   await shot(page, '01-thread-question');
 

@@ -351,6 +351,27 @@ used going first). Secrets are never kept or copied. Forgetting a computer clear
 
 Nothing is dropped halfway: until the copy is in, the original stays where it was as it was.
 
+## Your sentinels follow you
+
+Your sentinels are the same on every computer of yours that's one of you on your friends network
+(BLG-1499). Make one, change it, turn it on or off, or delete it on one computer, and the others
+show the same in a moment. A computer that was off catches up when it's back.
+
+- **Each run happens once.** Your linked computers pick one to run each scheduled time and each
+  event (see What still has one runner). When that one sleeps, the next one takes over, and a slot
+  that already ran is never run again.
+- **Its project, there.** A sentinel's project is found on the other computer by its git origin,
+  else by its name. When the project isn't there, the sentinel still shows there and says **Its
+  project … isn't on the Mac: your other computers run it**. It never runs there until you add
+  the project.
+- **What stays on each computer.** Its runs, its kept numbers, how many runs failed in a row, what
+  its trigger saw last and a webhook's secrets.
+- **What never goes.** A webhook sentinel (its address belongs to one computer), one that wakes a
+  chat (the chat belongs to one computer) and one another device asked for.
+- **Two changes while apart.** The later one wins. A delete wins over a change made before it.
+- **Move To** is for a computer that only does work and isn't one of you on the network. A
+  sentinel already on the other computer through the network isn't moved: it says it's there.
+
 ## Your settings follow you
 
 Your models, effort, notifications, Run New Work On and the rest follow you to every computer by
@@ -381,8 +402,9 @@ and nobody picks one: friends see one of you, whichever of your computers is awa
 - **What still has one runner.** A few things must happen once, not on every computer. Your
   computers that are linked pick one for each, and when that one sleeps or quits, the next one takes
   over in a moment, with nobody seeing it:
-  - A **sentinel** kept on more than one of your computers runs each scheduled time on one of them.
-    Run Now runs where you ask.
+  - A **sentinel** kept on more than one of your computers runs each scheduled time, and each
+    GitHub, Stripe, uptime, Sentry or Plastic event, on one of them. Run Now runs where you ask. A
+    Beluga event (a task done, a pull request merged) runs on the computer where it happened.
   - A **friend's ask** runs on the computer that has the project it names, else on the one **Run New
     Work On** names, else on the one your computers picked. The computer it reached passes it there,
     and an ask that arrives twice (a resend, the mailbox) still runs once.

@@ -441,8 +441,6 @@ export class PlanPilot {
     const view = this.view(plan);
     const t = view.milestones.flatMap((m) => m.tasks).find((x) => x.task.id === taskId || answersTo(x.issue, taskId));
     if (!t) throw new Error(`There's no task "${taskId}" in this plan`);
-    // Yours: it's a decision in the plan's conversation, never a worktree (see decisions.ts).
-    if (t.forYou) throw new Error(`${t.issue?.key ?? t.task.id} “${t.task.title}” is the user’s: it’s answered in the plan’s conversation, not started in a worktree`);
     // Claude starts nothing on a paused plan, nor on one you run step by step (you do).
     const autonomy = view.milestones.find((m) => m.milestone.id === t.milestoneId)?.autonomy ?? plan.autonomy;
     if (by.kind === 'claude' && (plan.paused || !startsByItself(plan, autonomy))) throw new Error(`${plan.paused ? 'The plan is paused: the user resumes it' : autonomy === 'step' ? 'This plan runs step by step: the user starts each task' : 'The plan waits for the user to press Start'}. ${NO_AGAIN}`);
@@ -477,7 +475,6 @@ export class PlanPilot {
     const t = tasks.find((x) => x.task.id === taskId || answersTo(x.issue, taskId));
     if (!t) throw new Error(`There's no task "${taskId}" in this plan (its tasks: ${tasks.map((x) => x.task.id).slice(0, 30).join(', ')}). Use an id from plan_get, or its board key.`);
     const name = `${t.issue?.key ?? t.task.id} “${t.task.title}”`;
-    if (t.forYou) throw new Error(`${name} is the user’s: it’s answered in the plan’s conversation, never started in a worktree. ${NO_AGAIN}`);
     if (t.combining) return this.startNow(planId, taskId, by);
     if (STARTED.has(t.state)) return `${name} is already started (${t.state}): nothing to do. To tell its agent something, use plan_message_task. ${NO_AGAIN}`;
     if (FINISHED.has(t.state)) return `${name} is ${t.state}: nothing to start. ${NO_AGAIN}`;

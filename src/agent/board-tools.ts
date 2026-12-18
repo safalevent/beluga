@@ -9,9 +9,10 @@ import type { BoardTools } from './types.js';
  * on their project's board only: BLG-701): read tasks, keep the
  * one it's doing true (its brief, decisions, notes for the next agent, proof), split work into
  * sub-tasks and mark what waits on what. Every change shows in the task's activity as Claude's.
+ * Your own runs also archive and delete tasks (BoardTools.archive, remove): a friend's run never has them.
  */
 
-export const BOARD_TOOL_NAMES = ['task_define', 'task_get', 'task_list', 'task_create', 'task_start', 'board_create', 'task_update', 'task_brief_edit', 'task_note', 'task_relate', 'task_attach_proof'].map((n) => `mcp__beluga_board__${n}`);
+export const BOARD_TOOL_NAMES = ['task_define', 'task_get', 'task_list', 'task_create', 'task_start', 'board_create', 'task_update', 'task_brief_edit', 'task_note', 'task_relate', 'task_attach_proof', 'task_archive', 'task_delete'].map((n) => `mcp__beluga_board__${n}`);
 
 const key = z.string().min(2).max(40).optional().describe('The task’s key, like BOB-12. Leave out for this conversation’s own task (including one task_define just opened); give it for any other, like one task_create made');
 const STATUS = z.enum(['backlog', 'todo', 'in_progress', 'in_review', 'done', 'canceled']);
@@ -195,6 +196,17 @@ export function createBoardToolDefs(board: BoardTools) {
           return board.attachProof(a.key, { kind: a.kind ?? proofKindOf(a), title, ...(a.path ? { path: a.path } : {}), ...(a.url ? { url: a.url } : {}), ...(a.body ? { body: a.body } : {}) });
         }),
     ),
+    ...removingDefs(board),
+  ];
+}
+
+/** task_archive and task_delete: only for a board that has them (your own runs). */
+function removingDefs(board: BoardTools) {
+  const { archive, remove } = board;
+  const needKey = z.string().min(2).max(40).describe('The task’s key, like BOB-12');
+  return [
+    ...(archive ? [tool('task_archive', 'Put a Done or Canceled task in the Archive, as the board’s Archive does, with its finished sub-tasks. An open task is refused: task_update it to done or canceled first. Only when the user asks.', { key: needKey }, (a) => guarded(() => archive(a.key)))] : []),
+    ...(remove ? [tool('task_delete', 'Delete a task for good, as the board’s Delete does: its brief, activity and proof go; its sub-tasks stay, on their own. Its worktree stays. Only when the user asks.', { key: needKey }, (a) => guarded(() => remove(a.key)))] : []),
   ];
 }
 

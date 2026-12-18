@@ -33,6 +33,7 @@ import { ActivityRow } from '../claude-code/Live.js';
 import { FriendsSection, GroupsSection } from '../network/NetworkSidebar.js';
 import { RequestsNav } from '../gateway/RequestsNav.js';
 import { PlanSideRows } from '../plans/PlansNav.js';
+import { SplitRows } from './split/SplitRows.js';
 import { OverviewRow, PlacesBar, useSidebarMode } from './PlacesBar.js';
 import { WorkSidebar } from '../work/WorkSidebar.js';
 import { SentinelSidebar } from '../sentinel/SentinelSidebar.js';
@@ -176,6 +177,8 @@ function ChatsSidebar() {
           {/* Your Mac's chats are in Chats (the `yourMacInChats` proposal): no row of its own. Running plans, Activity and Requests stay here. */}
           {macInChats ? null : <AssistantNav />}
           <PlanSideRows categories={categories} />
+          {/* Chats side by side (BLG-1498): each split, to come back to as one. */}
+          <SplitRows />
           {/* With the categories on, these two are in them: Activity in Working, Requests in the Inbox. */}
           {categories ? null : (
             <>

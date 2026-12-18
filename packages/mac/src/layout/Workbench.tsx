@@ -5,6 +5,8 @@ import { CENTER_FLOOR, PANEL_DEFAULT, PANEL_MIN, PLAN_CENTER_MIN, SIDEBAR_DEFAUL
 import { getPrefs, setPrefs, usePrefs } from '../lib/prefs.js';
 import { usePhoneLayout } from '../lib/phone-layout.js';
 import { FrameContext } from './frame.js';
+import { BesideMarks, useFullNow, useNativeFull, useSplitFollow } from './split/split-sync.js';
+import { useBesideClicks } from './split/use-beside-clicks.js';
 import { PhoneFrame } from './PhoneFrame.js';
 import { CenterPane, PanelPane } from '../machines/MachinePane.js';
 import { DOCK_THEME } from './RightPanel.js';
@@ -19,9 +21,11 @@ const ROOM_SLACK = 24;
 
 function SidebarRegion({ api }: IGridviewPanelProps) {
   const prefs = usePrefs();
+  // Full Screen (chats side by side): put away, as it was, for when it comes back.
+  const full = useFullNow();
   if (!prefs.sidebar) return null;
   return (
-    <div className={s.region}>
+    <div className={s.region} hidden={full}>
       <Sidebar />
       <ResizeHandle
         axis="x"
@@ -48,9 +52,10 @@ function CenterRegion() {
 function PanelRegion({ api }: IGridviewPanelProps) {
   const { onPanelMin, panelOpen: open, planShowing } = useContext(FrameContext);
   const prefs = usePrefs();
+  const full = useFullNow();
   const sidebarWidth = prefs.sidebar ? prefs.sidebarWidth : 0;
   return (
-    <div className={s.region}>
+    <div className={s.region} hidden={full}>
       {open ? (
         <ResizeHandle
           axis="x"
@@ -87,8 +92,15 @@ export function Workbench() {
  * Inside the panel is a dock of its own (RightPanel).
  */
 function DesktopFrame() {
-  const prefs = usePrefs();
-  const [panelOpen, setPanelOpen] = useState(false);
+  const saved = usePrefs();
+  // Chats side by side (BLG-1498) follow the window; in Full Screen they fill it: no sidebar, no panel.
+  useSplitFollow();
+  useBesideClicks();
+  const full = useFullNow();
+  useNativeFull(full);
+  const prefs = full ? { ...saved, sidebar: false } : saved;
+  const [panelWanted, setPanelOpen] = useState(false);
+  const panelOpen = panelWanted && !full;
   const [planShowing, setPlanShowing] = useState(false);
   const windowWidth = useWindowWidth();
   const [frame, setFrame] = useState<GridviewApi>();
@@ -200,6 +212,7 @@ function DesktopFrame() {
 
   return (
     <FrameContext.Provider value={shared}>
+      <BesideMarks />
       <div ref={root} className={cx(s.frame, DOCK_THEME.className)} data-panel={panelOpen ? 'open' : 'closed'}>
         <GridviewReact
           className={s.grid}

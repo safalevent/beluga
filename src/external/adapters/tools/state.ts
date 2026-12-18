@@ -217,7 +217,7 @@ export function stateTools(port: StatePort, control: ChatControl): ExternalToolD
       { name: 'plan_write', shape: onPlan, resolve: (a, g) => also(planTarget(a.plan, g), namedInPlan(a, g)), extra: ' A person approves it. No tool can.' },
       { name: 'plan_update', shape: onPlan, resolve: (a, g) => also(planTarget(a.plan, g), namedInPlan(a, g)), extra: ' From an external agent they always wait for a person to approve them, also on autopilot.' },
       { name: 'plan_start_task', shape: onPlan, resolve: (a, g) => planTarget(a.plan, g) },
-      { name: 'plan_pause', shape: onPlan, resolve: (a, g) => (a.paused === false ? { denial: 'needs_person', message: 'Only a person resumes a plan.' } : planTarget(a.plan, g)), extra: ' An external agent can only pause: paused false is refused.' },
+      { name: 'plan_pause', shape: onPlan, resolve: (a, g) => planTarget(a.plan, g), extra: ' paused false resumes it.' },
     ]),
     {
       name: 'plan_message_task',

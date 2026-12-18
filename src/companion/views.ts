@@ -25,7 +25,7 @@ import { verifyProgress } from '../core/plans/verify-progress.js';
 import { planOwnerOf } from '../core/plans/owner.js';
 import { boardOptions, branchState, notOnPr, worktreeTasks } from '../core/branch-state.js';
 import { worktreeSharedWith } from '../ui/worktree-share.js';
-import { type RunSummary, type Sentinel, type SentinelState, activeSentinelChat, chatSchedules, firstLine, isLive, isSentinelChat, lastRunOf, pausedWords, runsOf, scheduleSentence, sentinelById, sentinelChatTitle } from '../core/sentinel/model.js';
+import { type RunSummary, type Sentinel, type SentinelState, activeSentinelChat, awayWords, chatSchedules, firstLine, isLive, isSentinelChat, lastRunOf, pausedWords, runsOf, scheduleSentence, sentinelById, sentinelChatTitle } from '../core/sentinel/model.js';
 import { type Dashboard, type Tile, metricOf, outputLook, tileColumns, tileCompare, tileMetrics, tileOutput, tileStateIn, tileTitle } from '../core/sentinel/dashboard-model.js';
 import { documentMime, isDocumentKind, storageName, storageSources } from '../core/sentinel/columns.js';
 import { sentinelGraph } from '../core/sentinel/workflow.js';
@@ -1388,7 +1388,7 @@ function sentinelSummary(state: DomainState, s: SentinelState, sn: Sentinel): Se
     sentence: clip(scheduleSentence(sn.trigger, (id) => sentinelById(s, id)?.name), 300),
     paused: sn.paused,
     ...(pausedWords(sn) ? { pausedWhy: clip(pausedWords(sn)!, 300) } : {}),
-    ...(!sn.paused && s.troubles?.[sn.id] ? { trouble: clip(s.troubles[sn.id]!, 300) } : {}),
+    ...(sn.away ? { trouble: clip(awayWords(sn.away), 300) } : !sn.paused && s.troubles?.[sn.id] ? { trouble: clip(s.troubles[sn.id]!, 300) } : {}),
     ...(last ? { last: { state: last.state, headline: firstLine(last.headline, 300), at: Math.round(last.endedAt ?? last.startedAt) } } : {}),
     ...(next !== undefined && !sn.paused ? { nextAt: Math.round(next) } : {}),
     live: s.runs.some((r) => r.sentinelId === sn.id && isLive(r.state)),

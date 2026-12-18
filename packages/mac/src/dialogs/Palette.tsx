@@ -22,6 +22,9 @@ import { PANEL_LABELS, panelFits } from '../lib/panel-model.js';
 import { paletteCommands } from './palette-commands.js';
 import { newChatProject } from '../lib/project-home.js';
 import { networkPaletteItems } from '../network/net-palette.js';
+import { computerWord } from '../lib/os-words.js';
+import { splitItems } from '../layout/split/split-palette.js';
+import { openChatBeside } from '../layout/split/split-actions.js';
 import s from './palette.module.css';
 
 interface Item {
@@ -68,7 +71,10 @@ function Overlay() {
   const [selected, setSelected] = useState('');
   const q = query.trim();
   const chats = useFoundChats(q);
-  const close = (): void => ui.patch({ palette: false, paletteQuery: undefined });
+  // Picking a chat to open beside the one on screen (BLG-1498): only chats, each opening in a pane of its own.
+  const [beside] = useState(() => ui.get().paletteBeside === true);
+  const close = (): void => ui.patch({ palette: false, paletteQuery: undefined, paletteBeside: undefined });
+  const openWs = (id: string): void => (beside ? openChatBeside(client, actions, { kind: 'workspace', id, tab: 'chat' }) : actions.run({ type: 'open_ws', id }));
   const go = (fn: () => void) => () => {
     close();
     fn();
@@ -82,7 +88,7 @@ function Overlay() {
       p.workspaces
         // A project's main checkout is no conversation (BLG-70): the project itself is listed instead.
         .filter((w) => !w.archived && w.kind !== 'main' && worktreeOrigin(w) !== 'agent')
-        .map((w) => ({ id: `ws:${w.id}`, label: p.root ? `${p.name} › ${w.name}` : w.name, hint: w.branch ?? (w.kind === 'chat' ? 'chat' : ''), icon: (w.kind === 'chat' ? 'chat' : 'branch') as IconName, run: () => actions.run({ type: 'open_ws', id: w.id }) })),
+        .map((w) => ({ id: `ws:${w.id}`, label: p.root ? `${p.name} › ${w.name}` : w.name, hint: w.branch ?? (w.kind === 'chat' ? 'chat' : ''), icon: (w.kind === 'chat' ? 'chat' : 'branch') as IconName, run: () => openWs(w.id) })),
     ),
     ...state.shared.map((w) => ({ id: `shared:${w.id}`, label: w.name, hint: `shared by ${state.peers.find((p) => p.peerId === w.owner)?.name ?? 'someone'}`, icon: 'share' as IconName, run: () => actions.run({ type: 'open_shared', owner: w.owner, id: w.id, tab: 'chat' }) })),
   ];
@@ -134,6 +140,7 @@ function Overlay() {
       : state.view.kind === 'plan'
         ? [{ id: 'inspector', label: 'Show or hide the plan’s chat', ...keysOf('toggle-inspector'), icon: 'claude' as IconName, run: () => togglePanel(state.view) }]
         : []),
+    ...splitItems(state, client, ui),
     { id: 'terminal-toggle', label: 'Show or hide the terminal', hint: prefs.termIn === 'drawer' ? 'under the chat' : 'in the panel', ...keysOf('toggle-dock'), icon: 'terminal', run: () => void toggleTerminal(client.store.getState()) },
     { id: 'bigger', label: 'Bigger text', ...keysOf('zoom-in'), icon: 'plus', run: () => zoom('in') },
     { id: 'smaller', label: 'Smaller text', ...keysOf('zoom-out'), icon: 'x', run: () => zoom('out') },
@@ -141,13 +148,19 @@ function Overlay() {
     { id: 'stop', label: 'Stop your agent everywhere', icon: 'stop', run: () => void client.api.session.stopAgent() },
   ];
   const openChat = (row: ChatRow): void => {
+    // Beside: the chat the words were said in (at its newest; ↩ alone opens it at them).
+    if (row.type === 'message' && beside && row.hit.channel.startsWith('ws:')) return openWs(row.hit.channel.slice(3));
     if (row.type === 'message') return actions.run({ type: 'search_hit', index: row.index });
     const t: ChatTarget = row.chat.target;
-    if (t.kind === 'workspace') actions.run({ type: 'open_ws', id: t.id });
+    if (t.kind === 'workspace') openWs(t.id);
     else if (t.kind === 'shared') actions.run({ type: 'open_shared', owner: t.owner, id: t.id, tab: 'chat' });
     else actions.run({ type: 'view', view: { kind: 'plan', id: t.id } });
   };
-  const groups: Array<[string, Item[]]> = [
+  const here_ = state.view.kind === 'workspace' ? `ws:${state.view.id}` : undefined;
+  const yourMac: Item = { id: 'view:assistant', label: `Your ${computerWord()}`, hint: 'your agent for this whole computer', icon: 'laptop', run: () => openChatBeside(client, actions, { kind: 'assistant' }) };
+  const groups: Array<[string, Item[]]> = beside
+    ? [['Open beside', [...(state.view.kind === 'assistant' ? [] : [yourMac]), ...places.filter((it) => it.id.startsWith('ws:') && it.id !== here_)]]]
+    : [
     ['Here', here],
     ['Go to', nav],
     // While you type, the chats are in Chats above (ranked); the project homes stay here.
@@ -170,13 +183,13 @@ function Overlay() {
     close();
     askChats(q);
   };
-  const none = q && !values.length && !chats.looking;
+  const none = q && !values.length && !chats.looking && !beside;
   return (
     <Dialog.Root open onOpenChange={(v) => (v ? undefined : close())}>
       <Dialog.Portal>
         <Dialog.Overlay className={s.overlay} />
         <Dialog.Content className={s.palette} aria-describedby={undefined}>
-          <Dialog.Title className="visually-hidden">Find or do anything</Dialog.Title>
+          <Dialog.Title className="visually-hidden">{beside ? 'Open a chat beside this one' : 'Find or do anything'}</Dialog.Title>
           <Command label="Find or do anything" loop shouldFilter={false} value={selected} onValueChange={setSelected}>
             <div className={s.inputRow}>
               <Icon name="search" size={16} />
@@ -184,11 +197,11 @@ function Overlay() {
                 className={s.input}
                 value={query}
                 onValueChange={setQuery}
-                placeholder="Find a chat, or go to, do or start anything…"
+                placeholder={beside ? 'Open a chat beside this one…' : 'Find a chat, or go to, do or start anything…'}
                 autoFocus
                 onKeyDown={(e) => {
                   // Tab with a query asks about it; Enter does too when nothing matches.
-                  if ((e.key === 'Tab' && q && !e.shiftKey && !e.metaKey && !e.altKey && !e.ctrlKey) || (e.key === 'Enter' && none)) {
+                  if (!beside && ((e.key === 'Tab' && q && !e.shiftKey && !e.metaKey && !e.altKey && !e.ctrlKey) || (e.key === 'Enter' && none))) {
                     e.preventDefault();
                     ask();
                   }
@@ -236,11 +249,17 @@ function Overlay() {
                 <b>↑↓</b>Select
               </span>
               <span>
-                <b>↩</b>Open
+                <b>↩</b>
+                {beside ? 'Open Beside' : 'Open'}
               </span>
-              {q ? (
+              {q && !beside ? (
                 <span>
                   <b>tab</b>Ask your agent
+                </span>
+              ) : null}
+              {beside ? (
+                <span>
+                  <b>⌥ click</b>a chat in the sidebar does this too
                 </span>
               ) : null}
               <span>

@@ -37,6 +37,10 @@
   height: 100%;
   min-width: 0;
 }
+/* Put away while chats side by side fill the window (Full Screen): kept as it was, out of reach. */
+.region[hidden] {
+  display: none;
+}
 /*
  * A region's edge, for the keyboard (Tab to it, the arrow keys resize, as before the frame was
  * Dockview's): dragging is the divider's own, so this one takes no clicks.

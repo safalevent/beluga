@@ -86,6 +86,8 @@ const KNOWN = {
   member_set: true,
   models: true,
   my_shares: true,
+  slack: true,
+  slack_mention: true,
   sync_events: true,
   sync_links: true,
   sync_peer_seen: true,

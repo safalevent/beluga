@@ -10,7 +10,7 @@
   gap: 10px;
   max-width: var(--chat-max);
   margin: 6px auto;
-  padding: 0 24px;
+  padding: 0 var(--chat-side, 24px);
 }
 
 .markCell {

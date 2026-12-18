@@ -101,6 +101,10 @@ const PATHS = {
   panelBottom: 'M2.5 3.5h11v9h-11z M2.5 9.5h11',
   /** The window with its right panel. */
   panelRight: 'M2.5 3.5h11v9h-11z M9.5 3.5v9',
+  /** Chats side by side (BLG-1498): a window cut in two. */
+  splitView: 'M2.5 3.5h11v9h-11z M8 3.5v9',
+  /** Back from Full Screen: expand's corners turned in. */
+  collapse: 'M13.5 6.5h-4v-4 M9.5 6.5L13.5 2.5 M2.5 9.5h4v4 M6.5 9.5L2.5 13.5',
   /** Soft wrap: a line that turns back under itself. */
   wrap: 'M2.5 4h11 M2.5 8h9a2 2 0 0 1 0 4H8 M9.5 10.5L8 12l1.5 1.5 M2.5 12h3',
   /** A document's outline (its headings). */

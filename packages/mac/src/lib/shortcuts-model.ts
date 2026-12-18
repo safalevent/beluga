@@ -107,6 +107,12 @@ const MAC_SHORTCUTS: readonly ShortcutDef[] = [
   def('toggle-inspector', 'Toggle Panel', 'View', ['Alt+Cmd+0', 'Alt+Cmd+I']),
   ...PANEL.map((tab, i) => def(`panel-${tab}`, `Show ${PANEL_NAMES[tab]}`, 'View', [`Alt+Cmd+${i + 1}`], { hint: 'in the right panel' })),
   def('toggle-dock', 'Toggle Terminal', 'View', ['Cmd+J']),
+  // Chats side by side (BLG-1498): another beside this one, between them, and the window to themselves.
+  def('split-open', 'Open Chat Beside…', 'View', ['Cmd+\\'], { hint: 'Another chat next to this one, live, with its own message box' }),
+  def('split-next', 'Next Pane', 'View', ['Alt+Cmd+Right'], { hint: 'With chats side by side' }),
+  def('split-prev', 'Previous Pane', 'View', ['Alt+Cmd+Left'], { hint: 'With chats side by side' }),
+  def('split-close', 'Close Pane', 'View', [], { hint: 'With chats side by side: the focused one' }),
+  def('split-full', 'Full Screen Chats', 'View', ['Shift+Cmd+Enter'], { hint: 'The chats side by side fill the window, and back' }),
   def('zoom-in', 'Bigger Text', 'View', ['Cmd+=', 'Shift+Cmd+=']),
   def('zoom-out', 'Smaller Text', 'View', ['Cmd+-']),
   def('zoom-reset', 'Actual Size', 'View', ['Cmd+0']),

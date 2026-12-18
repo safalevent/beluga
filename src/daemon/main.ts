@@ -30,6 +30,7 @@ import { publicWords } from './reach/public.js';
 import { tailscaleWords } from './reach/tailscale.js';
 import { dropAppImageEnv } from '../core/appimage-env.js';
 import { dropGitLocalEnv } from '../core/git-env.js';
+import { runningIn, stopStaleDaemons, systemDeps } from '../core/stale-daemons.js';
 
 /** How long the daemon waits after the last screen closes before leaving the room. */
 export const LINGER_MS = 3000;
@@ -236,6 +237,8 @@ export async function runDaemon(config: Config, opts: DaemonOptions): Promise<vo
     frozenAt = Date.now();
     box.incident('frozen', lagLine(lag));
   };
+  // An older Beluga still running here after an update (BLG-1503) stops first: one Beluga per computer.
+  if (config.mode !== 'demo') await stopStaleDaemons(runningIn(belugaHome()), systemDeps(opts.version, log));
   const daemon = await startDaemon(config, { ...opts, log, record: blackbox, onFrozen });
   keepLogSmall(opts.logFd ?? 2, log);
   if (opts.web && opts.announce && daemon.webUrl) {

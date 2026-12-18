@@ -102,6 +102,7 @@ export function machineSocketUrl(daemonUrl: string, id: string): string {
  */
 export const WINDOW_UI_KEYS: ReadonlySet<string> = new Set([
   'palette',
+  'paletteBeside',
   'notices',
   'settings',
   'addProject',

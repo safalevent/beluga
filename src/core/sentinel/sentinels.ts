@@ -93,6 +93,9 @@ import { SentinelMover, type SentinelMovePort } from './move-work.js';
 import { THE_COMPUTER, THIS_COMPUTER } from '../../shared/assistant.js';
 import { subscribedModels } from '../../shared/subscriptions.js';
 import { currentAsker } from '../client-context.js';
+import { sameRepo } from '../../shared/repo-key.js';
+import { awayWords } from './model.js';
+import type { ProjectRef, SentinelChange, SentinelSyncPort } from './account-sync.js';
 
 /**
  * Sentinels (docs/sentinel.md): the sentinels and their runs, kept in ~/.beluga/sentinel.json and
@@ -152,7 +155,7 @@ export interface SentinelsDeps {
 
 const TICK_MS = 30_000;
 /** A chain of sentinels running each other (after, Run another sentinel) stops this long. */
-const MAX_CHAIN = 8;
+const MAX_CHAIN = 64;
 const FIRST_TICK_MS = 10_000;
 /** A run over its runs per day says this. */
 const OVER_DAY = 'Over its runs per day';
@@ -207,6 +210,10 @@ export class Sentinels {
   /** Scheduled runs that failed on the network, by sentinel: the try it's on, and when the next starts. */
   private readonly retries = new Map<string, { readonly attempt: number; readonly at?: number }>();
   private closed = false;
+  /** Listening for changes your other computers should hear of (BLG-1499, account-sync.ts). */
+  private readonly changeWatchers = new Set<(c: SentinelChange) => void>();
+  /** A change taken from another computer of yours is being applied (it isn't said back as this one's). */
+  private fromSibling = false;
   /** Events that came while a run went and another waited: the history's note of them, by sentinel. */
   private readonly extra = new Map<string, { readonly runId: string; readonly n: number }>();
   /** Conversations where your Claude changes a sentinel (sentinel.ask), and which. */
@@ -493,7 +500,10 @@ export class Sentinels {
     if (patch.steps) this.checkChats(steps);
     if (patch.access && !patch.steps) this.checkAccess(steps, access);
     const projectId = patch.projectId === null ? undefined : patch.projectId !== undefined ? this.projectIdOf(patch.projectId) : was.projectId;
-    const { projectId: _p, ...rest } = was;
+    // A project chosen here: the one it waited for on another computer of yours no longer counts.
+    const { projectId: _p, ...kept } = was;
+    const { away: _away, ...placed } = kept;
+    const rest = patch.projectId !== undefined ? placed : kept;
     const triggerChanged = patch.trigger !== undefined && JSON.stringify(patch.trigger) !== JSON.stringify(was.trigger);
     // Only a new moment is checked: `missed` alone can change after a one-time trigger ran.
     const newMoment = patch.trigger?.kind === 'once' && (was.trigger.kind !== 'once' || Date.parse(was.trigger.at) !== Date.parse(patch.trigger.at));
@@ -554,8 +564,8 @@ export class Sentinels {
     return next;
   }
 
-  /** Delete a sentinel: its run stops; its runs' folders go with the next prune. */
-  remove(ref: string): void {
+  /** Delete a sentinel: its run stops; its runs' folders go with the next prune. `moved`: it went to another computer (Move To), not deleted. */
+  remove(ref: string, opts: { readonly moved?: boolean } = {}): void {
     const s = this.need(ref);
     // Its run stops; when it ends it's gone with the sentinel (record ignores a run whose sentinel is gone).
     this.active.get(s.id)?.abort.abort();
@@ -582,6 +592,7 @@ export class Sentinels {
     this.triggers?.sync(this.items);
     this.deps.store.dispatch({ type: 'sentinel_remove', id: s.id });
     this.save();
+    if (!opts.moved) this.changed({ ids: [s.id], removed: true });
   }
 
   // ------------------------------------------------------------------ moving to another computer (BLG-807)
@@ -622,7 +633,7 @@ export class Sentinels {
         const was = this.items.find((i) => i.id === id);
         if (was) this.replace({ ...was, pausedWhy: why, updatedAt: this.now() });
       },
-      remove: (id) => this.remove(id),
+      remove: (id) => this.remove(id, { moved: true }),
     };
   }
 
@@ -656,7 +667,9 @@ export class Sentinels {
   /** Something an event trigger saw: a run, unless it's paused, or a run of its own (or of a sentinel that led to it) made it. */
   private fireEvent(id: string, e: TriggerEvent): void {
     const s = this.items.find((i) => i.id === id);
-    if (!s || s.paused || this.closed || this.chatsOff(s)) return;
+    if (!s || s.paused || s.away || this.closed || this.chatsOff(s)) return;
+    // Kept on another computer of yours too, and that one watches for it: its event runs there (a Beluga event is this computer's own).
+    if (s.trigger.kind !== 'beluga' && this.deps.scheduledHere && !this.deps.scheduledHere(s.id)) return;
     let chain: string[] | undefined;
     if (e.from) {
       // The run that made it keeps its chain after it ended (a merge, a task done later).
@@ -728,10 +741,12 @@ export class Sentinels {
    * Start a run (Run Now, the clock, Claude): one at a time per sentinel, so one that fires while
    * it runs waits (once). Paused sentinels only run when you ask (Run Now). → the run.
    */
-  start(ref: string, by: RunBy, trigger?: RunTrigger, chain?: readonly string[]): RunSummary {
+  /** `evenPaused`: your own agent, in a chat you watch, runs a paused one as your Run Now would (it stays paused). */
+  start(ref: string, by: RunBy, trigger?: RunTrigger, chain?: readonly string[], evenPaused = false): RunSummary {
     const s = this.need(ref);
     const yours = by === 'you' || by === 'phone';
-    if (s.paused && !yours) throw new Error(`“${s.name}” is paused: turn it on first`);
+    if (s.paused && !yours && !evenPaused) throw new Error(`“${s.name}” is paused: turn it on first`);
+    if (s.away) throw new Error(awayWords(s.away));
     const fired: RunTrigger = trigger ?? { kind: yours || by === 'claude' ? 'manual' : s.trigger.kind, summary: by === 'you' ? 'You pressed Run' : by === 'phone' ? 'You ran it from your phone' : by === 'claude' ? `${this.yourAgent()} ran it` : scheduleSentence(s.trigger) };
     const limit = s.limits.perDay;
     if (limit && !yours) {
@@ -853,9 +868,10 @@ export class Sentinels {
     const settling = seenAt !== undefined && now < seenAt + (this.deps.wakeSettleMs ?? WAKE_SETTLE_MS);
     if (!settling) this.wokeAt = undefined;
     this.expireWaiting();
+    this.findAway();
     if (!settling) this.retryDue(now);
     for (const s of this.items) {
-      if (s.paused || (s.trigger.kind !== 'schedule' && s.trigger.kind !== 'once') || this.chatsOff(s)) continue;
+      if (s.away || s.paused || (s.trigger.kind !== 'schedule' && s.trigger.kind !== 'once') || this.chatsOff(s)) continue;
       const due = dueNow(s.trigger, s.lastScheduledAt, now, { ...(this.deps.tz ? { tz: this.deps.tz } : {}), ...(seenAt !== undefined ? { seenAt } : {}) });
       if (due.kind === 'wait') {
         // The clock jumped: what the window says comes next is worked out again.
@@ -939,7 +955,7 @@ export class Sentinels {
     return { tools: this.toolsFor(undefined, undefined, undefined, undefined, false, channel), dashboard: this.dashboardTools(undefined), brief: sentinelNote(), inRun: false };
   }
 
-  /** An external agent's sentinel and dashboard tools: the lists show only what `visible` holds. They have the same limits as your own agent's: never turning one on. */
+  /** An external agent's sentinel and dashboard tools: the lists show only what `visible` holds. They never turn one on, and run only one that is on. */
   toolsForAgent(visible: (sentinel: Sentinel) => boolean): { readonly tools: SentinelTools; readonly dashboard: DashboardTools } {
     return { tools: this.toolsFor(undefined, undefined, undefined, visible, true), dashboard: this.dashboardTools(undefined, undefined, visible) };
   }
@@ -947,19 +963,6 @@ export class Sentinels {
   /** Where the Sentinel chat's Claude runs (its own folder and session), your runs only. */
   chatPlace(channel: string, from: string): AgentPlace | undefined {
     return isSentinelChat(channel) ? this.chats.place(channel, from) : undefined;
-  }
-
-  /** What the card says when your Claude wants to delete a sentinel or a dashboard (it always asks you). */
-  confirmWords(toolName: string, input: Record<string, unknown>): { readonly title: string; readonly detail: string } | undefined {
-    if (toolName === 'mcp__beluga_sentinel__sentinel_remove') {
-      const s = this.get(String(input.id ?? ''));
-      return { title: `${this.yourAgent()} wants to delete the sentinel “${s?.name ?? String(input.id ?? 'a sentinel')}”`, detail: s ? `${scheduleSentence(s.trigger, (id) => this.get(id)?.name)} · ${s.steps.length} ${s.steps.length === 1 ? 'step' : 'steps'}. It stops watching, a run going now stops, and its numbers go with it.` : 'There’s no such sentinel: Decline.' };
-    }
-    if (toolName === 'mcp__beluga_dashboard__dashboard_remove') {
-      const d = this.dashboards.get(String(input.dashboard ?? ''));
-      return { title: `${this.yourAgent()} wants to delete the dashboard “${d?.name ?? String(input.dashboard ?? 'a dashboard')}”`, detail: d ? `${d.tiles.length} ${d.tiles.length === 1 ? 'tile' : 'tiles'} go; the numbers stay with their sentinels.` : 'There’s no such dashboard: Decline.' };
-    }
-    return undefined;
   }
 
   /** A sentinel's last run and next one, in a few words (sentinel_list, the chat's material). */
@@ -1466,6 +1469,68 @@ export class Sentinels {
     this.deps.store.dispatch({ type: 'sentinel_put', item: s, ...(at !== undefined ? { nextAt: at } : {}) });
     this.save();
     if (isEventTrigger(s.trigger) || this.triggers?.watching().includes(s.id)) this.triggers?.sync(this.items);
+    this.changed({ ids: [s.id] });
+  }
+
+  private changed(c: SentinelChange): void {
+    const change: SentinelChange = { ...c, ...(this.fromSibling ? { remote: true } : {}) };
+    for (const w of this.changeWatchers) w(change);
+  }
+
+  /** Changes for your other computers (BLG-1499): made here, or taken from one of them (`remote`). → stop. */
+  onChange(fn: (c: SentinelChange) => void): () => void {
+    this.changeWatchers.add(fn);
+    return () => void this.changeWatchers.delete(fn);
+  }
+
+  /** What keeping your sentinels in step with your other computers reaches here (account-sync.ts). */
+  syncPort(): SentinelSyncPort {
+    const projects = () => this.deps.store.getState().projects;
+    return {
+      list: () => this.items,
+      projectRef: (projectId) => {
+        const p = projects().find((x) => x.id === projectId);
+        return p ? { name: p.name, ...(p.origin ? { origin: p.origin } : {}) } : undefined;
+      },
+      findProject: (ref) => findProject(projects(), ref),
+      put: (next) => this.asSibling(() => this.takeSynced(next)),
+      drop: (id) => this.asSibling(() => this.items.some((i) => i.id === id) && this.remove(id)),
+    };
+  }
+
+  private asSibling(fn: () => unknown): void {
+    this.fromSibling = true;
+    try {
+      fn();
+    } finally {
+      this.fromSibling = false;
+    }
+  }
+
+  /** A sentinel as another computer of yours has it: added, or put over this one (its runs stay). */
+  private takeSynced(next: Sentinel): void {
+    const was = this.items.find((i) => i.id === next.id);
+    if (!was) {
+      this.items = [...this.items, next];
+      this.put(next);
+      return;
+    }
+    if (JSON.stringify(was.trigger) !== JSON.stringify(next.trigger) || was.projectId !== next.projectId) this.forgetCursor(next.id);
+    // Paused there: a run waiting to try again here has nothing left to do.
+    if (next.paused) this.retries.delete(next.id);
+    this.replace(next);
+  }
+
+  /** Sentinels kept in step whose project wasn't here: found now that it's added (by origin, else name). */
+  private findAway(): void {
+    const projects = this.deps.store.getState().projects;
+    for (const s of this.items) {
+      if (!s.away) continue;
+      const projectId = findProject(projects, s.away);
+      if (!projectId) continue;
+      const { away: _a, ...rest } = s;
+      this.replace({ ...rest, projectId });
+    }
   }
 
   private replace(next: Sentinel): void {
@@ -2305,7 +2370,7 @@ export class Sentinels {
         const d: ToolDraft = { ...given, steps: thisChat(given.steps) };
         const { name: _n, ...refs } = this.fromToolPatch({ trigger: d.trigger, steps: d.steps });
         const draft: SentinelDraft = { ...fromToolDraft(d), ...refs };
-        const made = (s: Sentinel): string => `Made “${s.name}” (${scheduleSentence(s.trigger)}), paused: \`sentinel:${s.id}\`. Its steps: ${s.steps.map((st) => `${st.name} (step ${st.id})`).join(', ') || 'none'}. It runs once the user turns it on from its page (you can’t).${heedPlan(s)}`;
+        const made = (s: Sentinel): string => `Made “${s.name}” (${scheduleSentence(s.trigger)}), paused: \`sentinel:${s.id}\`. Its steps: ${s.steps.map((st) => `${st.name} (step ${st.id})`).join(', ') || 'none'}. It runs once it is on: the user turns it on from its page, or you do with sentinel_resume when they ask.${heedPlan(s)}`;
         if (!(draft.steps ?? []).some(isSourceStep)) {
           const s = this.create(draft);
           onMade?.(s.id);
@@ -2328,7 +2393,7 @@ export class Sentinels {
         const s = this.need(ref);
         if (active?.sentinel.id === s.id) throw new Error('This run is that sentinel’s: it can’t test itself');
         const t = await this.test(s.id, 'claude');
-        return `${t.text}${t.runId ? `\n\nThis test is in “${s.name}”’s history (\`sentinel:${s.id}\`); it ${s.paused ? 'stays paused: only the user turns it on' : 'is on'}.` : ''}`;
+        return `${t.text}${t.runId ? `\n\nThis test is in “${s.name}”’s history (\`sentinel:${s.id}\`); it ${s.paused ? 'stays paused' : 'is on'}.` : ''}`;
       },
       trySource: async (source: unknown, project?: string) => {
         const parsed = SourceSchema.safeParse(source);
@@ -2338,18 +2403,30 @@ export class Sentinels {
         if (c.preview.state === 'failed') throw new Error(redactSecrets(describePreviews([c.preview])));
         return redactSecrets(describePreviews([c.preview]));
       },
+      // Your own agent in a chat you watch runs a paused one too (it stays paused); a sentinel run or an external agent runs only one that is on.
       run: (ref: string) => {
         const s = this.need(ref);
         if (active?.sentinel.id === s.id) throw new Error('This run is that sentinel’s: it can’t start itself');
-        const run = this.start(s.id, 'claude');
-        return run.state === 'queued' ? `“${s.name}” is running already: this run waits for it` : run.state === 'skipped' ? `“${s.name}” didn’t run: ${run.headline}` : `Started “${s.name}” (\`sentinel:${s.id}\`)`;
+        if (s.paused && unwatched) throw new Error(`“${s.name}” is paused: only the user, or their agent in one of their chats, runs a paused one`);
+        const run = this.start(s.id, 'claude', undefined, undefined, !unwatched);
+        const still = s.paused ? ' It stays paused: sentinel_resume turns it on.' : '';
+        return run.state === 'queued' ? `“${s.name}” is running already: this run waits for it` : run.state === 'skipped' ? `“${s.name}” didn’t run: ${run.headline}` : `Started “${s.name}” (\`sentinel:${s.id}\`).${still}`;
       },
-      // Pause-only: Claude never turns a sentinel on (that's the user's, from the Mac or the phone).
       pause: (ref: string) => {
         const was = this.need(ref);
-        if (was.paused) return `“${was.name}” is paused already; only the user can turn it on, from its page`;
+        if (was.paused) return `“${was.name}” is paused already`;
         const s = this.pause(ref, true);
-        return `“${s.name}” is paused; the user can turn it back on from its page`;
+        return `“${s.name}” is paused; sentinel_resume or its page turns it back on`;
+      },
+      // Turning one on: your own agent in a chat you watch, yes; a sentinel run (what it read could steer it) or an external agent, never.
+      resume: (ref: string) => {
+        const was = this.need(ref);
+        if (active) throw new Error('A sentinel run can’t turn a sentinel on: the user does, or their agent in one of their chats');
+        if (external) throw new Error('Only the user, or their own agent, turns a sentinel on');
+        if (!was.paused) return `“${was.name}” is on already`;
+        const s = this.pause(was.id, false);
+        const next = this.nextAtOf(s);
+        return `“${s.name}” is on (\`sentinel:${s.id}\`): ${scheduleSentence(s.trigger, (id) => this.get(id)?.name)}${next ? `, next ${new Date(next).toLocaleString()}` : ''}.${heedPlan(s)}`;
       },
       get: (ref: string) => {
         const s = this.need(ref);
@@ -2360,7 +2437,7 @@ export class Sentinels {
         if (active?.sentinel.id === this.get(ref)?.id) throw new Error('This run is that sentinel’s: it can’t change itself while it runs');
         const said = (s: Sentinel, paused: boolean): string => {
           const changed = Object.keys(patch).filter((k) => patch[k as keyof ToolPatch] !== undefined);
-          return `Changed “${s.name}” (${changed.join(', ') || 'nothing'}): ${scheduleSentence(s.trigger, (id) => this.get(id)?.name)}; ${s.steps.length} ${s.steps.length === 1 ? 'step' : 'steps'}.${paused ? ' It changed what it can do, so it is paused now: the user turns it on again from its page (say so).' : s.paused ? ' It is paused: the user turns it on from its page.' : ' It stays on: its next run uses the change.'}${heedPlan(s)} \`sentinel:${s.id}\``;
+          return `Changed “${s.name}” (${changed.join(', ') || 'nothing'}): ${scheduleSentence(s.trigger, (id) => this.get(id)?.name)}; ${s.steps.length} ${s.steps.length === 1 ? 'step' : 'steps'}.${paused ? ' It changed what it can do, so it is paused now: the user turns it on again from its page (say so).' : s.paused ? ' It is paused: the user turns it on from its page, or you do with sentinel_resume when they ask.' : ' It stays on: its next run uses the change.'}${heedPlan(s)} \`sentinel:${s.id}\``;
         };
         const was = this.need(ref);
         const next = this.fromToolPatch(patch);
@@ -2554,4 +2631,11 @@ export function sinceOf(text: string, now: number): number | undefined {
   }
   const at = Date.parse(t);
   return Number.isFinite(at) ? at : undefined;
+}
+
+/** The project here that is the same as another computer's: the same origin, else the same name. */
+function findProject(projects: readonly { readonly id: string; readonly name: string; readonly origin?: string }[], ref: ProjectRef): string | undefined {
+  const origin = ref.origin;
+  const byOrigin = origin ? projects.find((p) => p.origin && sameRepo(p.origin, origin)) : undefined;
+  return (byOrigin ?? projects.find((p) => p.name.toLowerCase() === ref.name.toLowerCase()))?.id;
 }

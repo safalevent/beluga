@@ -21,6 +21,8 @@ export interface MacUi extends UiState {
   readonly palette: boolean;
   /** What ⌘K's field starts with (the sidebar's field opened it with its text). */
   readonly paletteQuery?: string;
+  /** ⌘K picks a chat to open beside the one on screen (BLG-1498): its chats open in a pane of their own. */
+  readonly paletteBeside?: boolean;
   /** The Add Project sheet is open ('new': on Start new, to make a new project). */
   readonly addProject?: boolean | 'new' | 'clone';
   /**
@@ -147,6 +149,16 @@ export function BelugaProvider({ client, children }: { client: SocketClient; chi
 export function MachineProvider({ machine, client, ui, children }: { machine: string; client: SocketClient; ui: UiStore; children: ReactNode }) {
   const home = useBeluga().home;
   const value = useMemo(() => ({ client, ui, machine, home }), [client, ui, machine, home]);
+  return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
+}
+
+/**
+ * One of the chats side by side (BLG-1498): the views inside draw with the pane's client (this
+ * Mac's, its page the pane's chat) and the pane's own UI state (its message box, its menus).
+ */
+export function SplitPaneProvider({ client, ui, children }: { client: SocketClient; ui: UiStore; children: ReactNode }) {
+  const outer = useBeluga();
+  const value = useMemo(() => ({ client, ui, home: outer.home }), [client, ui, outer.home]);
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }
 

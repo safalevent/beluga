@@ -10,6 +10,8 @@ import { ProjectCenter, SharedCenter, WorkspaceCenter } from './panel/FocusView.
 import { CenterDock, usePanelBridges } from './RightPanel.js';
 import { FrameContext } from './frame.js';
 import { WorkFrame } from '../work/WorkNav.js';
+import { SplitView } from './split/SplitView.js';
+import { useFullNow, useSplitShowing } from './split/split-sync.js';
 import s from './Shell.module.css';
 import { SharedPlanPage } from '../team/SharedPlans.js';
 import { CallRoom } from '../call/CallRoom.js';
@@ -144,18 +146,25 @@ function Route() {
   }
 }
 
-/** The center's own content: the conversation, or the page that's open (the center dock's one tab: RightPanel's CenterDock). */
-function MainBody() {
+/** The page that's open, with its own boundary (a chat side by side has one each). */
+function Page() {
   const at = useApp((st) => JSON.stringify(st.view));
   return (
-    <div className={s.mainBody}>
-      <ViewBoundary at={at}>
-        <Suspense fallback={<div className={s.loading} />}>
-          <Route />
-        </Suspense>
-      </ViewBoundary>
-    </div>
+    <ViewBoundary at={at}>
+      <Suspense fallback={<div className={s.loading} />}>
+        <Route />
+      </Suspense>
+    </ViewBoundary>
   );
+}
+
+/**
+ * The center's own content: the conversation, or the page that's open (the center dock's one tab:
+ * RightPanel's CenterDock); or chats side by side (BLG-1498), each drawn as its page.
+ */
+function MainBody() {
+  const split = useSplitShowing();
+  return <div className={s.mainBody}>{split ? <SplitView body={Page} /> : <Page />}</div>;
 }
 
 /**
@@ -167,9 +176,11 @@ export function Main() {
   // The panel follows this page's own state (on a computer's page, that computer's): run here, inside its client.
   usePanelBridges();
   const { onCenterMin } = useContext(FrameContext);
+  // Full Screen: the chats side by side fill the window, each with its own header.
+  const full = useFullNow();
   return (
     <main className={s.main}>
-      <Toolbar />
+      {full ? null : <Toolbar />}
       <CenterDock main={MainBody} onMinWidth={onCenterMin} />
     </main>
   );

@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { answersHere } from '../layout/split/pane-context.js';
 import { waitingNote } from '@beluga/core/friend-share-people.js';
 import { type AppState, type View, channelOf, peerName } from '@beluga/core/store.js';
 import { localDirKey } from '@beluga/core/local-key.js';
@@ -509,7 +510,10 @@ function ComposerBox({ autoFocus = true }: { autoFocus?: boolean }) {
     else drafts.delete(boxKey);
   }, [boxKey, buffer]);
   useEffect(() => {
-    const focus = (): void => ref.current?.focus();
+    // Chats side by side: only the focused one's box takes the keyboard (layout/split/pane-context.ts).
+    const focus = (): void => {
+      if (answersHere(ref.current)) ref.current?.focus();
+    };
     document.addEventListener('beluga:focus-composer', focus);
     return () => document.removeEventListener('beluga:focus-composer', focus);
   }, []);
@@ -528,8 +532,16 @@ function ComposerBox({ autoFocus = true }: { autoFocus?: boolean }) {
       if (el && document.activeElement === el) carets.set(keyNow.current, { start: el.selectionStart, end: el.selectionEnd });
     };
   }, []);
+  // Chats side by side: only a chat new to the focused pane takes the keyboard, never one just
+  // focused by a click (that click may be selecting words in it) nor one beside it.
+  const shownView = useRef<string | undefined>(undefined);
   useEffect(() => {
-    if (autoFocus) ref.current?.focus();
+    const key = JSON.stringify(state.view);
+    const again = shownView.current === key;
+    shownView.current = key;
+    if (!autoFocus || !answersHere(ref.current)) return;
+    if (again && ref.current?.closest('[data-chat-pane]')) return;
+    ref.current?.focus();
   }, [state.view, autoFocus]);
 
   /** The message you were just warned holds a secret. */

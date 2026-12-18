@@ -70,6 +70,8 @@ export interface ChatSendDeps {
   readonly agentIn: (channel: string) => AgentRef;
   readonly terminalDriving: (channel: string) => boolean;
   readonly load: (channel: string) => void;
+  /** Bring an archived workspace chat of yours back (the app's Restore); throws why when it stays archived. */
+  readonly restore?: (workspaceId: string) => Promise<void>;
   readonly system: (channel: string, text: string, level: 'info' | 'warn') => void;
   /** Ask you about a chain at a limit, on Mac and phone: true for Continue. */
   readonly askChain: (title: string, detail: string, channel: string) => Promise<boolean>;
@@ -114,7 +116,7 @@ const MAX_KEPT = 500;
 
 const WORDS: Readonly<Record<SendRefusal, string>> = {
   ...REFUSAL_WORDS,
-  chat_archived: 'that chat is archived. Beluga does not restore it for a message. Tell your user.',
+  chat_archived: 'that chat is archived, and only its owner restores it. Tell your user.',
   not_found: 'no such chat, or it is not shared with you.',
   chat_loading: 'Beluga is still loading your projects. Try again in a minute.',
   terminal_driving: 'its terminal is driving that chat, so it takes no message now.',
@@ -176,7 +178,7 @@ export class ChatSendService {
   private async send(run: SendingRun, refText: string, text: string, opts: Parameters<ChatTools['send']>[2]): Promise<string> {
     const state = this.deps.store.getState();
     const self = this.deps.selfId();
-    const { parsed, chat, remote, target } = this.targetOf(state, run.requester, refText);
+    const { parsed, chat, remote, target } = this.targetOf(state, run.requester, refText, { restorable: true });
     if (!parseChatRef(`${self}/${run.channel}`)) throw refused('source_not_addressable');
 
     const chain = run.chain();
@@ -204,6 +206,8 @@ export class ChatSendService {
       return receipt(decision.messageId, this.stateOf(decision.messageId), message?.delivered.delivery ?? 'queued');
     }
 
+    // An archived chat of yours comes back first, as the app's Restore does, then takes the message.
+    if (chat.state === 'archived') await this.restore(target);
     if (!remote) this.deps.load(target);
     const source = resolveChat(state, { owner: self, channel: run.channel });
     const request: BodyOf<'agent_request'> = {
@@ -335,7 +339,7 @@ export class ChatSendService {
    * Where a message to `refText` goes, or why it can't: the checks on the target that every
    * delivery shares (who may send, archived, loading, gone, offline, a terminal driving it).
    */
-  private targetOf(state: ReturnType<ChatSendDeps['store']['getState']>, requester: string, refText: string): { readonly parsed: ChatRef; readonly chat: ResolvedChat; readonly remote: boolean; readonly target: string } {
+  private targetOf(state: ReturnType<ChatSendDeps['store']['getState']>, requester: string, refText: string, opts: { readonly restorable?: boolean } = {}): { readonly parsed: ChatRef; readonly chat: ResolvedChat; readonly remote: boolean; readonly target: string } {
     const ref = refOf(refText);
     const parsed = parseChatRef(ref);
     const access = chatAccessOf(state, { requester, ref, action: 'send' });
@@ -345,7 +349,9 @@ export class ChatSendService {
     if (!parsed || !chat) throw refused('not_addressable');
     // A chat shared with you: its owner's computer decides the rest, with their trust in you.
     const remote = chat.ownership === 'shared';
-    if (chat.state === 'archived') throw refused('chat_archived');
+    // `restorable`: a workspace chat of yours, which send restores (a shared chat is its owner's).
+    const restorable = opts.restorable && !remote && chat.view?.kind === 'workspace' && this.deps.restore !== undefined;
+    if (chat.state === 'archived' && !restorable) throw refused('chat_archived');
     if (chat.state === 'loading') throw refused('chat_loading');
     // A main checkout is no conversation of its own: its chat if it moved to one, else nowhere to run.
     const target = remote ? parsed.channel : chat.view?.kind === 'workspace' ? `ws:${chat.view.id}` : chat.view?.kind === 'project' ? undefined : parsed.channel;
@@ -367,6 +373,15 @@ export class ChatSendService {
     const { state, decision } = checkSend(this.guard, ask);
     if (opts.count !== false) this.guard = state;
     return decision.allow ? { allow: true, hop: decision.hop } : { allow: false, text: refused(decision.code, decision.retryAt).message };
+  }
+
+  /** Restore the archived workspace chat `target` (`ws:<id>`): a refusal that says why when it stays archived. */
+  private async restore(target: string): Promise<void> {
+    try {
+      await this.deps.restore!(target.slice('ws:'.length));
+    } catch (err) {
+      throw new Error(`chat_archived: that chat is archived, and Beluga could not restore it: ${err instanceof Error ? err.message : String(err)} Tell your user.`);
+    }
   }
 
   /** One question per chain, however many sends it refuses meanwhile. */

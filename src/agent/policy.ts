@@ -7,7 +7,7 @@ import { isReadOnlyCommand } from './read-only.js';
 import { withoutSearchPatterns } from './search-pattern.js';
 import { SourceSchema } from '../shared/view-spec.js';
 import { type ScriptPlan, planScript } from '../core/views/scripts.js';
-import { PLASTIC_MAIN_REASON, SYNC_MAIN_REASON, type SyncScope, isSyncMainCommand } from './sync-main.js';
+import { PLASTIC_MAIN_REASON, SYNC_MAIN_REASON, type SyncScope } from './sync-main.js';
 
 /** Tools that run a shell command in `input.command`: Claude Code's PowerShell tool (CLAUDE_CODE_USE_POWERSHELL_TOOL, Windows) is judged as Bash is. */
 const SHELL_TOOLS: ReadonlySet<string> = new Set(['Bash', 'PowerShell']);
@@ -46,23 +46,25 @@ const ALWAYS_OK = new Set([
   // The task board: your own runs, and a friend's you trust (BLG-701: only its repo's board, and a
   // Trusted friend's changes ask you, see boardAsks); each change is in the task's activity.
   // task_start refuses a friend's run (core/board/work.ts): it starts a worktree on this Mac.
-  ...['task_define', 'task_get', 'task_list', 'task_create', 'task_start', 'board_create', 'task_update', 'task_brief_edit', 'task_note', 'task_relate', 'task_attach_proof'].map((n) => `mcp__beluga_board__${n}`),
-  // Sentinels (core/sentinel): only your own runs have them; a new one starts paused until you turn it on,
-  // and a change to what one can do pauses it. sentinel_remove and sentinel_delete_runs aren't here: deleting asks you.
+  // task_archive and task_delete: only your own runs have them (never a friend's, an external agent's or a sentinel run's).
+  ...['task_define', 'task_get', 'task_list', 'task_create', 'task_start', 'board_create', 'task_update', 'task_brief_edit', 'task_note', 'task_relate', 'task_attach_proof', 'task_archive', 'task_delete'].map((n) => `mcp__beluga_board__${n}`),
+  // Sentinels (core/sentinel): only your own runs have them; a new one starts paused until it's turned on,
+  // and a change to what one can do from a sentinel run pauses it. Deleting one, or its runs, just runs.
   // sentinel_test and sentinel_try_source only read: a database read-only, a file, an address without your
   // variables; a command (or an address carrying a $VAR) waits for your yes.
-  ...['sentinel_stop', 'sentinel_list', 'sentinel_get', 'sentinel_create', 'sentinel_update', 'sentinel_run', 'sentinel_test', 'sentinel_try_source', 'sentinel_pause', 'sentinel_runs'].map((n) => `mcp__beluga_sentinel__${n}`),
+  ...['sentinel_stop', 'sentinel_list', 'sentinel_get', 'sentinel_create', 'sentinel_update', 'sentinel_run', 'sentinel_test', 'sentinel_try_source', 'sentinel_pause', 'sentinel_resume', 'sentinel_runs', 'sentinel_remove', 'sentinel_delete_runs'].map((n) => `mcp__beluga_sentinel__${n}`),
   // Dashboards and numbers (core/sentinel, §10): only your own runs have them; they arrange your
   // dashboards' tiles and read the numbers (a tile removed takes nothing kept with it).
-  // dashboard_remove isn't here: deleting a dashboard asks you.
-  ...['sentinel_measure', 'dashboard_list', 'dashboard_create', 'dashboard_update', 'dashboard_add_tile', 'dashboard_update_tile', 'dashboard_move_tile', 'dashboard_remove_tile', 'metric_list', 'metric_read'].map((n) => `mcp__beluga_dashboard__${n}`),
+  ...['sentinel_measure', 'dashboard_list', 'dashboard_create', 'dashboard_update', 'dashboard_add_tile', 'dashboard_update_tile', 'dashboard_move_tile', 'dashboard_remove_tile', 'metric_list', 'metric_read', 'dashboard_remove'].map((n) => `mcp__beluga_dashboard__${n}`),
   // Other chats (core/chat-links): only your own runs have them. core/chat-links/access.ts decides each read and send,
   // and guard.ts limits sends. A message approves nothing in the chat that reads it. settle_chat only sorts the run's own chat, and you can un-settle it.
-  ...['list_chats', 'read_chat', 'search_chats', 'send_to_chat', 'wait_for_chat', 'settle_chat'].map((n) => `mcp__beluga_chats__${n}`),
+  // merge_worktree and set_autopilot: Beluga controls itself, in runs you asked for only (core/chat-links/self-control.ts).
+  ...['list_chats', 'read_chat', 'search_chats', 'send_to_chat', 'wait_for_chat', 'settle_chat', 'merge_worktree', 'set_autopilot'].map((n) => `mcp__beluga_chats__${n}`),
   // A plan's tools: only its home conversation has them (core/plans); changes to an approved plan wait for you.
   ...['plan_get', 'plan_write', 'plan_update', 'plan_gate', 'plan_review', 'plan_start_task', 'plan_message_task', 'plan_stop_task', 'plan_pause', 'plan_open', 'plan_close'].map((n) => `mcp__beluga_plan__${n}`),
-  // Child threads (core/threads): only your own runs have them, with the flag on. They start and follow your own chats, under limits; no tool archives or deletes one.
-  ...['thread_start', 'thread_status', 'thread_message', 'thread_stop'].map((n) => `mcp__beluga_threads__${n}`),
+  // Child threads (core/threads): only your own runs have them, with the flag on. They start, follow, archive
+  // and delete your own chats' threads, under limits; a delete that would lose work needs discard.
+  ...['thread_start', 'thread_status', 'thread_message', 'thread_stop', 'thread_archive', 'thread_delete'].map((n) => `mcp__beluga_threads__${n}`),
   // A friend's task only has these when its owner allowed them for that request (core/gateway/serve.ts).
   ...['screenshot', 'device_info'].map((n) => `mcp__beluga_task__${n}`),
   // "Your Mac": only its own conversation has these, in your own runs (core/assistant). They look at
@@ -84,13 +86,6 @@ const ALWAYS_OK = new Set([
 /** The board tools that only look. */
 const BOARD_LOOKS = new Set(['mcp__beluga_board__task_get', 'mcp__beluga_board__task_list']);
 const asksForBoard = (toolName: string, asks: 'writes' | 'all'): boolean => toolName.startsWith('mcp__beluga_board__') && (asks === 'all' || !BOARD_LOOKS.has(toolName));
-
-/**
- * Tools that delete something of yours for good (a sentinel, a dashboard, docs/sentinel.md §12):
- * your own Claude asks you first even when it otherwise never asks (Approvals › Never), once, with
- * no Always. The card reaches the phone as any approval does.
- */
-export const ALWAYS_ASK_YOU: ReadonlySet<string> = new Set(['mcp__beluga_sentinel__sentinel_remove', 'mcp__beluga_sentinel__sentinel_delete_runs', 'mcp__beluga_dashboard__dashboard_remove']);
 
 /**
  * Shell commands that mention credential stores are refused outright. A name counts when it isn't
@@ -826,9 +821,10 @@ function changesMain(toolName: string, input: Record<string, unknown>, ctx: Poli
     const target = resolveTarget(ctx.cwd, input[writeField]);
     // Claude Code's plan file is outside the project: planning from a main folder writes it (#607).
     if (planFileOf(toolName, input, ctx)) return false;
-    return !(ctx.fixup && inside(path.resolve(ctx.fixup), target)) && !ctx.syncMain?.conflicted?.(target) && !ctx.syncMain?.writable?.(target);
+    return ctx.syncMain === undefined && !(ctx.fixup && inside(path.resolve(ctx.fixup), target));
   }
-  if (SHELL_TOOLS.has(toolName)) return !(typeof input.command === 'string' && (isReadOnlyCommand(input.command) || (ctx.syncMain !== undefined && isSyncMainCommand(input.command, ctx.syncMain))));
+  // Syncing main is your own run: any command (push, reset --hard, clean included).
+  if (SHELL_TOOLS.has(toolName)) return ctx.syncMain === undefined && !(typeof input.command === 'string' && isReadOnlyCommand(input.command));
   // A view whose command could change something (so the refusal says why, not "credential files").
   if (toolName === 'mcp__beluga_view__show') {
     const view = input.view && typeof input.view === 'object' ? (input.view as Record<string, unknown>) : {};

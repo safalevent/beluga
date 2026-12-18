@@ -1220,6 +1220,8 @@ export const NOT_EXPOSED: Readonly<Record<string, 'chat_only' | 'checker_only'>>
   thread_message: 'chat_only',
   thread_status: 'chat_only',
   thread_stop: 'chat_only',
+  thread_archive: 'chat_only',
+  thread_delete: 'chat_only',
   // Your own agent's direct message to a friend, marked as written by it: an external agent has dm_send, under its grant.
   message_person: 'chat_only',
   // The chat tools act on your own chats (chat links). External agents are refused them.
@@ -1229,6 +1231,12 @@ export const NOT_EXPOSED: Readonly<Record<string, 'chat_only' | 'checker_only'>>
   send_to_chat: 'chat_only',
   wait_for_chat: 'chat_only',
   settle_chat: 'chat_only',
+  // Beluga controlling itself from your own agent's chat (core/chat-links/self-control.ts): Full Autopilot is
+  // only a person's to turn on for an external agent (external/coverage.ts). merge_worktree is an external tool
+  // of its own, under its grant, so it is not named here.
+  set_autopilot: 'chat_only',
+  // Your own runs archive and delete tasks without a card. An external agent has task_archive and task_remove, under its grant.
+  task_delete: 'chat_only',
   // Your own MCP servers, and a sign-in to one opened in your browser (BLG-353): for your own agent's runs only.
   mcp_servers: 'chat_only',
   mcp_sign_in: 'chat_only',

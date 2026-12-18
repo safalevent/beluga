@@ -374,6 +374,11 @@ export interface Sentinel {
   readonly projectId?: string;
   /** Another of your devices asked for it, over a device link (BLG-1340): that device owns it. */
   readonly askedBy?: AskedBy;
+  /**
+   * Kept in step from another computer of yours (BLG-1499), and its project isn't on this one: it
+   * shows here but never runs here. Found by origin, else by name, once the project is added.
+   */
+  readonly away?: { readonly name: string; readonly origin?: string };
   readonly trigger: Trigger;
   readonly steps: readonly Step[];
   readonly access: Access;
@@ -1019,6 +1024,9 @@ export const accessRank = (a: Access): number => RANK[a];
 export const CLAUDE_CHANGED = 'claude-changed';
 
 /** Why a sentinel is paused, in words (none: you paused it, or it's new). */
+/** Why a sentinel kept in step from another computer of yours doesn't run here (BLG-1499). */
+export const awayWords = (away: { readonly name: string }): string => `Its project ${away.name} isn’t on ${THE_COMPUTER}: your other computers run it`;
+
 export function pausedWords(s: Pick<Sentinel, 'paused' | 'pausedWhy'>): string | undefined {
   if (!s.paused || !s.pausedWhy) return undefined;
   return s.pausedWhy === CLAUDE_CHANGED ? 'Your agent changed what it can do' : s.pausedWhy;

@@ -133,7 +133,7 @@ export const isReportable = (thread: ThreadRecord): boolean => Boolean(thread.ou
 export function threadLimitProblem(counts: ThreadCounts, limits: ThreadLimits): string | undefined {
   const raise = (name: keyof ThreadLimits): string => `A person can raise “${THREAD_LIMIT_ROWS.find((r) => r.key === name)!.label}” in ${THREAD_LIMITS_WHERE}.`;
   if (counts.childDepth > limits.depth) return `This thread would be at depth ${counts.childDepth}, and the limit is ${limits.depth}. Start it from a shallower chat, or do the work in this chat. ${raise('depth')}`;
-  if (counts.treeLive >= limits.treeLive) return `${counts.treeLive} threads in this tree are not archived, and the limit is ${limits.treeLive}. A person must archive a thread to free a slot. ${raise('treeLive')}`;
+  if (counts.treeLive >= limits.treeLive) return `${counts.treeLive} threads in this tree are not archived, and the limit is ${limits.treeLive}. Archive one with thread_archive to free a slot. ${raise('treeLive')}`;
   if (counts.treeRunning >= limits.treeRunning) return `${counts.treeRunning} threads are running or queued in this tree, and the limit is ${limits.treeRunning}. Wait for one to finish, or stop one with thread_stop. ${raise('treeRunning')}`;
   if (counts.macRunning >= limits.macRunning) return `${counts.macRunning} threads are running or queued on ${THIS_COMPUTER}, and the limit is ${limits.macRunning}. Wait for one to finish, or stop one with thread_stop. ${raise('macRunning')}`;
   return undefined;

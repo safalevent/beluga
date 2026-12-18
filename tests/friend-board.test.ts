@@ -3,6 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import type { AgentBackend, AgentRunInput } from '../src/agent/types.js';
+import { createBoardToolDefs } from '../src/agent/board-tools.js';
 import { decideTool } from '../src/agent/policy.js';
 import { AgentHost } from '../src/core/agent-host.js';
 import { Board } from '../src/core/board/board.js';
@@ -192,6 +193,16 @@ describe('the board a friend’s run reaches', () => {
     expect(() => tools.relate(mine.key, 'blocked_by', elsewhere.key)).toThrow(/only use this repo's board/);
     expect(() => tools.update(mine.key, { project: 'other' })).toThrow(/another repo/);
     expect(tools.note(mine.key, 'Bran was here')).toMatch(/^Noted on/);
+  });
+
+  it('never archives or deletes a task: only your own runs get task_archive and task_delete', () => {
+    const { work, tools, mine } = boardSetup();
+    const theirs = createBoardToolDefs(tools).map((d) => d.name);
+    expect(theirs).not.toContain('task_archive');
+    expect(theirs).not.toContain('task_delete');
+    const own = work.forRun(TREE, ME)!.tools!;
+    expect(createBoardToolDefs(own).map((d) => d.name)).toEqual(expect.arrayContaining(['task_archive', 'task_delete']));
+    expect(own.remove!(mine.key)).toMatch(/^Deleted/);
   });
 
   it('teammates’ boards carry who it was for; a bad one is dropped, not the line', () => {

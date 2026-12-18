@@ -12,7 +12,8 @@ import { gatewayOf } from '../gateway/registry.js';
 import { isFinal } from '../gateway/model.js';
 import { agentLabel } from '../../shared/agent-label.js';
 import { defaultAgentOf } from '../../protocol.js';
-import { networkOf } from '../network.js';
+import { networkOf, watchNetwork } from '../network.js';
+import { SentinelSync } from './account-sync.js';
 import { git, status } from '../../workspaces/git.js';
 import { findPr, mergePr } from '../../workspaces/pr.js';
 import type { PullRequest } from '../work-store.js';
@@ -79,16 +80,42 @@ export function launchSentinel(host: SentinelHost): () => void {
     },
   });
   attachSentinel(session, sentinels);
+  // The same sentinels on every computer of yours (BLG-1499): never the demo's.
+  const stopSync = host.demo ? () => undefined : keepInStep(session, sentinels);
   const stopSeed = host.demo && !sentinels.list().length ? seedDemoSentinel(store, sentinels, (ms) => (back = ms)) : () => undefined;
   // The boards' tiles for the Mac's desktop widgets (BLG-309): never the demo's.
   const stopWidgets = !host.demo && process.platform === 'darwin' ? keepWidgetSnapshot(store, path.join(belugaHome(), 'widgets'), (id) => store.getState().projects.find((p) => p.id === id)?.root) : () => undefined;
   return () => {
+    stopSync();
     stopWidgets();
     stopSeed();
     claude.close();
     detachSentinel(session);
     sentinels.stopAll();
     store.dispatch({ type: 'sentinel_off' });
+  };
+}
+
+/** Your sentinels kept in step with your other computers while the network runs (account-sync.ts). → stop. */
+function keepInStep(session: Session, sentinels: Sentinels): () => void {
+  const store = new SentinelSync(sentinels.syncPort(), belugaHome());
+  let account: { changed(name: string, keys?: readonly string[]): void } | undefined;
+  let offStore: (() => void) | undefined;
+  const offChange = sentinels.onChange((c) => {
+    if (c.removed && !c.remote) for (const id of c.ids) store.removed(id);
+    // Ours go to your other computers at once; one taken from them is compared again with the rest.
+    account?.changed(store.name, c.remote ? undefined : c.ids);
+  });
+  const offWatch = watchNetwork(session, (service) => {
+    offStore?.();
+    offStore = undefined;
+    account = service?.mesh.account;
+    if (service) offStore = service.mesh.account.add(store);
+  });
+  return () => {
+    offWatch();
+    offStore?.();
+    offChange();
   };
 }
 

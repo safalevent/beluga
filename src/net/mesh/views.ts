@@ -20,6 +20,8 @@ export interface Presence {
   readonly emoji?: string;
   /** When it goes back to online by itself (ms since epoch). */
   readonly until?: number;
+  /** An Away the idle rule made (idle-away.ts): using any computer of yours turns it back to Online. */
+  readonly auto?: true;
 }
 
 /** Someone you know on the network (a friend or someone in one of your groups). */
