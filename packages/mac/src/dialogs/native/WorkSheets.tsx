@@ -20,7 +20,7 @@ import { canRunOn } from '@beluga/core/trust.js';
 import { menuSpec } from '@beluga/ui/menus.js';
 import { findWorkspace } from '@beluga/ui/workspace-models.js';
 import { Alert } from '../../components/Alert.js';
-import { Field, FormSheet, Popup, TextInput } from '../../components/FormSheet.js';
+import { Field, FormSheet, Popup, TextArea, TextInput } from '../../components/FormSheet.js';
 import { useActions } from '../../lib/actions.js';
 import { useApi, useApp, useBeluga, useMachine } from '../../lib/beluga.js';
 import { type NativeSheet, closeSheet, openSheet, useSheet } from '../../lib/sheets.js';
@@ -309,7 +309,8 @@ function CheckInPendingSheet({ wsId, into, close }: { wsId: string; into: string
       }}
     >
       <Field label="Comment" htmlFor="checkin-comment">
-        <TextInput id="checkin-comment" value={comment} onChange={setComment} maxLength={2000} data-autofocus />
+        {/* Plastic keeps a comment's line breaks. */}
+        <TextArea id="checkin-comment" value={comment} onChange={setComment} maxLength={2000} rows={3} data-autofocus />
       </Field>
     </FormSheet>
   );

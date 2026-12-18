@@ -208,7 +208,8 @@ export interface PolicyContext {
  * The only cm commands a Plastic task's agent may run: looking, adding to its own check-in, and (CM_UNDO, `cm lock list`) taking back its own
  * changes and seeing locks. Beluga switches, updates, merges and makes branches, labels and shelves.
  */
-const TASK_CM_OK = new Set(['status', 'diff', 'add', 'mv', 'rm', 'find', 'checkin', 'ci', 'cat', 'log', 'history', 'ls', 'annotate', 'blame', 'fileinfo']);
+// remove and move are cm's other names for rm and mv.
+const TASK_CM_OK = new Set(['status', 'diff', 'add', 'mv', 'move', 'rm', 'remove', 'find', 'checkin', 'ci', 'cat', 'log', 'history', 'ls', 'annotate', 'blame', 'fileinfo']);
 /** Undo pending changes: only for paths in the task's own folder, and never in pending changes mode (the owner's pending work is in that folder too). */
 const CM_UNDO = new Set(['undo', 'unco', 'undocheckout']);
 /** cm (also by its full path, cm.exe, quoted), the word after it, and the rest of that command. */

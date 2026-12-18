@@ -194,7 +194,17 @@ export class Lander {
       this.solving.add(ws.id);
       ask();
       went({ state: 'solving', reason: result.reason, files });
-      void this.deps.solvePlastic(ws.id).finally(() => this.solving.delete(ws.id));
+      void this.deps
+        .solvePlastic(ws.id)
+        .then((why) => {
+          // It couldn't be brought in (a file that isn't text, or added, moved or deleted on one side): the chat says which and what to do, as a refusal does.
+          if (typeof why !== 'string') return;
+          const text = `Not put in the main folder: ${why}`;
+          this.deps.ensureLoaded(ws.id);
+          this.deps.store.dispatch({ type: 'system', channel, text, level: 'warn' });
+          went({ state: 'stopped', reason: result.reason, why: text, files });
+        })
+        .finally(() => this.solving.delete(ws.id));
       return true;
     }
     // A git main folder with the owner's own changes in its files: its agent merges it in there and keeps them, as merge_worktree with force does. Once in a row.

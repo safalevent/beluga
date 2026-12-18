@@ -798,6 +798,8 @@ describe('the agent in pending changes mode', () => {
     expect(prompt).not.toContain('cm checkin --all');
     for (const cmd of ['cm checkin --all --private -c="x"', 'cm ci -c=x', '"cm" checkin', 'cm status && cm.exe checkin']) expect(runsTaskCm(cmd, true)).toBe(true);
     expect(runsTaskCm('cm status --short', true)).toBe(false);
+    // cm's long names for rm and mv are the same commands (B22-11: an agent's `cm remove` was refused).
+    for (const ok of ['cm remove sprites/wall.png', 'cm move a.gd b/a.gd']) expect(runsTaskCm(ok, true), ok).toBe(false);
     expect(runsTaskCm('cm checkin --all', false)).toBe(false);
     const ctx = { cwd: os.tmpdir(), roots: [os.tmpdir()], autoEdit: true, scope: { kind: 'full' }, plasticTask: 'pending' } as unknown as Parameters<typeof denyReason>[2];
     expect(denyReason('Bash', { command: 'cm checkin --all' }, ctx)).toBe(PLASTIC_PENDING_REASON);
