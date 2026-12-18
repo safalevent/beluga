@@ -449,6 +449,7 @@ export class WorkspaceController {
       idle: (wsId) => !this.working(wsId),
       merged: (wsId) => this.emit({ kind: 'merged', id: wsId }),
       inReview: (wsId) => this.emit({ kind: 'in_review', id: wsId }),
+      taskLabel: (wsId) => this.taskLabel(wsId),
       stuck: (projectId, stuck) => deps.store.dispatch({ type: 'main_stuck', projectId, ...(stuck ? { stuck } : {}) }),
     });
     this.lander = new Lander({

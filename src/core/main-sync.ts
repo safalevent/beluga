@@ -44,6 +44,8 @@ export interface MainSyncDeps {
   readonly merged?: (wsId: string) => void;
   /** A Plastic task went to a code review: its board tasks move to In Review. */
   readonly inReview?: (wsId: string) => void;
+  /** The board task a worktree does ("GM-1 Fix the HUD"): a Plastic review's title, so teammates know what it is. */
+  readonly taskLabel?: (wsId: string) => string | undefined;
   /** A Plastic main folder couldn't take a merged task's work by itself (a NeedsYou item), or it has it now (undefined). */
   readonly stuck?: (projectId: string, stuck?: MainStuck) => void;
   /** No agent works in this task now: a pending changes task's folder may catch up with its branch on a Check (B2-147). */
@@ -280,7 +282,7 @@ export class MainSync {
   /** A Plastic task's review: one `cm codereview` on its own branch; its board tasks move to In Review. */
   private async reviewTask(ws: Workspace): Promise<{ readonly ok: boolean; readonly message: string }> {
     try {
-      const { review, opened } = await this.deps.manager.reviewPlasticTask(ws.id, ws.name.replace(/-/g, ' '));
+      const { review, opened } = await this.deps.manager.reviewPlasticTask(ws.id, this.deps.taskLabel?.(ws.id) ?? ws.name.replace(/-/g, ' '));
       if (opened) this.deps.inReview?.(ws.id);
       await this.deps.refresh();
       const message = opened ? `Plastic review #${review.id} is open on ${review.branch}: every check-in there is in it` : `Plastic review #${review.id} already has every check-in on ${review.branch}`;

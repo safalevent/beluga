@@ -93,12 +93,12 @@ export function briefPrompt(board: BoardState, issue: Issue): string {
     'with task_brief_edit (section "decisions", mode "append", one line with the why) when you make it; tick',
     'acceptance criteria ("- [x]") as they become true (one you can\'t make true gets a short reason on its line,',
     '"- [ ] … — deferred: why" or "— not done: why": it can\'t go to In Review while one is neither). In a turn that',
-    'commits, settle every criterion before you end it: the pull request is often opened and merged right after,',
+    'commits, settle every criterion before you end it: its review (a pull request, or a Plastic code review) is often opened and merged right after,',
     'and a merge only makes the task Done once each is ticked or explained. Split off or found work as sub-tasks with task_create',
     '(parent: this task); attach proof (screenshots in the scratch folder, URLs, a beluga-graph) with',
     'task_attach_proof. Before ending a turn that changed things, rewrite "handoff" (notes for the next agent:',
     'where things stand, what is left, gotchas). Don\'t mark it Done yourself unless asked: In Review and Done',
-    'follow the pull request. The brief is the task\'s memory for the next agent and for people: keep it short and true.',
+    'follow its review and merge (a pull request; on a Plastic project, its Plastic code review and its branch merging). The brief is the task\'s memory for the next agent and for people: keep it short and true.',
     'New asks the user brings here that aren\'t this task\'s work: sub-tasks (parent: this task) or tasks of their own.',
     ...HOW_TASKS_WORK,
   ]
@@ -112,7 +112,7 @@ export function briefPrompt(board: BoardState, issue: Issue): string {
  */
 const HOW_TASKS_WORK = [
   'How tasks work: Backlog → Ready → In Progress → In Review → Done (or Canceled). A task moved along from a worktree',
-  'ships with it: that worktree\'s pull request merging (or the worktree merging into main) makes the task Done, so',
+  'ships with it: that worktree\'s pull request merging (or the worktree merging into main, or its Plastic branch merging) makes the task Done, so',
   'never leave one behind. A task with sub-tasks is an epic: group related work under one (task_create with parent).',
   'An epic follows its sub-tasks (all Done: Done) and, reaching Done, takes its open ones with it: never move an epic by hand. task_archive puts a Done or Canceled task in the Archive and task_delete deletes one for good, where you have them: only when the user asks.',
   'Work across a few repos goes on one board for them all: when there is none, board_create makes one (a name and',

@@ -449,8 +449,11 @@ export async function requestPlasticReview(opts: { root: string; ws: string; git
     // Lines they changed too don't apply, and nothing is checked in. The worktree and its index stay as they are.
     const patch = await git(ws, ['diff', '--binary', '--no-renames', '--full-index', `${from}..${head}`]);
     const gitDir = path.resolve(ws, (await git(ws, ['rev-parse', '--git-dir'])).trim());
+    // git's core.autocrlf (on by default on Windows) writes CRLF: a file Plastic has with LF would change on every line.
+    const lfOnly = loaded.filter((f) => !readFileSync(f).includes(13));
     try {
       await gitInput(dir, [`--git-dir=${gitDir}`, `--work-tree=${dir}`, 'apply', '--whitespace=nowarn', '-'], patch);
+      for (const f of lfOnly) keepLf(f);
     } catch (err) {
       await cm(dir, ['partial', 'undo', '.', '-r']).catch(() => undefined);
       return { kind: 'failed', message: `Plastic ${branch} changed the same lines since ${opts.gitBranch} began (${lastLine(errText(err)).replace(/^error:\s*/, '')}): update ${opts.into} from Plastic, bring it into this worktree, then try again` };
@@ -471,6 +474,14 @@ export async function requestPlasticReview(opts: { root: string; ws: string; git
   } catch (err) {
     return { kind: 'failed', message: lastLine(errText(err)) };
   }
+}
+
+/** A text file (no NUL byte) that had only LF line ends gets them back after `git apply` wrote CRLF; a binary file is left alone. */
+export function keepLf(file: string): void {
+  if (!existsSync(file)) return;
+  const bytes = readFileSync(file);
+  if (bytes.includes(0) || !bytes.includes(13)) return;
+  writeFileSync(file, bytes.toString('latin1').replace(/\r\n/g, '\n'), 'latin1');
 }
 
 /** A review's state now (`cm find review`): "Under review", "Reviewed" or "Rework required". */

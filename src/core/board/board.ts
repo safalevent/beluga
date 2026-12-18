@@ -186,6 +186,8 @@ const BoardShape = z.object({
         repos: z.array(z.string().max(200)).max(MAX_REPOS).optional().catch(undefined),
         // Its own pipeline: one that doesn't read is left out (the built-in one), not the board.
         pipeline: z.array(z.object({ id: z.string().min(1).max(40), name: z.string().min(1).max(MAX_STAGE_NAME), status: z.enum(ISSUE_STATUSES) })).max(MAX_STAGES).optional().catch(undefined),
+        // Kept across a restart: without it the schema dropped the choice and finished tasks merged again.
+        plasticFinish: z.literal('review').optional().catch(undefined),
       }),
     )
     .default({}),

@@ -406,6 +406,24 @@ describe('Plastic code reviews', () => {
     expect(clash.made.calls.map((c) => sub(c.args))).not.toContain('checkin');
   });
 
+  it('keeps a file’s LF line ends in the review with core.autocrlf on (Git for Windows), so only the changed line changes', async () => {
+    git(repo, 'branch', 'crlf-task', 'main');
+    const wt = path.join(repo, '..', `${path.basename(repo)}-wt4`);
+    git(repo, 'worktree', 'add', '-q', wt, 'crlf-task');
+    writeFileSync(path.join(wt, 'm.txt'), M.replace('3\n', 'three\n'));
+    git(wt, 'commit', '-qam', 'Line 3');
+    const dir = path.join(repo, '..', `${path.basename(repo)}-review4`);
+    mkdirSync(path.join(dir, '.plastic'), { recursive: true });
+    git(repo, 'config', 'core.autocrlf', 'true');
+    try {
+      const { cm } = fakeCm({ status: STATUS, switch: () => (writeFileSync(path.join(dir, 'm.txt'), M), ''), checkin: 'Created changeset cs:73@game@cloud\n', codereview: '15\n' });
+      expect(await requestPlasticReview({ root: repo, ws: wt, gitBranch: 'crlf-task', into: 'main', title: 'Line 3', dir }, cm)).toMatchObject({ kind: 'opened' });
+      expect(readFileSync(path.join(dir, 'm.txt'), 'utf8')).toBe(M.replace('3\n', 'three\n'));
+    } finally {
+      git(repo, 'config', '--unset', 'core.autocrlf');
+    }
+  });
+
   it('never checks in onto a Plastic branch that already exists: a new review gets a name of its own', async () => {
     const wt = path.join(repo, '..', `${path.basename(repo)}-wt2`);
     git(repo, 'worktree', 'add', '-q', wt, 'SCM-123');

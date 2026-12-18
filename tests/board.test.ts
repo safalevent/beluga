@@ -168,6 +168,16 @@ describe('boards and repos, many to many (BLG-500)', () => {
     expect(again.board.list()[0]).toMatchObject({ projectId: 'land', board: id });
   });
 
+  it('keeps a Plastic board’s "Finished tasks: Request a Plastic review" across a restart', () => {
+    const dir = mkdtempSync(path.join(os.tmpdir(), 'beluga-boards-'));
+    dirs.push(dir);
+    const first = setup({ dir });
+    first.board.create({ projectId: 'api', title: 'One' }, me);
+    first.board.setFinish('api', 'review');
+    first.board.flush();
+    expect(setup({ dir }).store.getState().board.projects.api?.plasticFinish).toBe('review');
+  });
+
   it('a new prefix applies to new tasks only, and is unique', () => {
     const { board } = setup();
     board.create({ projectId: 'api', title: 'One' }, me);
