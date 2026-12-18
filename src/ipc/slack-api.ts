@@ -22,7 +22,7 @@ export const SLACK_API = {
   // Where mentions go: channel id → project, and the project for the rest (null: none).
   'slack.setProjects': { args: z.tuple([z.record(z.string().regex(/^[A-Z0-9]{2,30}$/), project), project.nullish()]) },
   // Pause Slack on all your computers until a time (ms; Number.MAX_SAFE_INTEGER: until turned back on), or null to turn it back on.
-  'slack.pause': { args: z.tuple([z.number().int().nonnegative().nullable()]) },
+  'slack.pause': { args: z.tuple([z.number().int().nonnegative().nullish()]) },
   // The channels Beluga is in: → [{ id, name, private }].
   'slack.channels': { args: z.tuple([]) },
   // A chat started from Slack (`ws:<id>`): its replies to the thread on (true) or off. Its reactions go on either way.
