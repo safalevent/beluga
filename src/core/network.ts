@@ -19,6 +19,7 @@ import type { Lease } from '../machines/lease.js';
 import { blackbox } from './blackbox/recorder.js';
 import { handleOf } from '../shared/own-name.js';
 import type { NetworkSummary } from '../net/mesh/views.js';
+import { writeHolder } from './stale-daemons.js';
 
 /**
  * The Beluga network as a core service: starts your Mac's mesh node (src/net/mesh) next to
@@ -97,6 +98,8 @@ function lock(dir: string): () => void {
   } catch {
     throw new Error('Another Beluga is starting on the network');
   }
+  // Which version is on the network, for a newer Beluga that starts while this one still runs (BLG-1503).
+  writeHolder(dir, process.pid, installedVersion());
   held.add(file);
   return () => {
     held.delete(file);

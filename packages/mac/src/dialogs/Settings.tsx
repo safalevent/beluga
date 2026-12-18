@@ -69,6 +69,7 @@ import { AccessSettings } from '../gateway/AccessSettings.js';
 import { UpdateAboutRow, UpdateSettingsGroup } from './UpdateSettings.js';
 import { TelemetrySettingsGroup } from './TelemetrySettings.js';
 import { TracesSettings } from './TracesSettings.js';
+import { SlackSettings } from './SlackSettings.js';
 import { GITHUB_URL } from '../lib/support.js';
 import { openExternal } from '../lib/system.js';
 import { shortcutKeys } from '../lib/shortcuts.js';
@@ -418,6 +419,34 @@ function Appearance() {
             <Switch label="Reduce transparency" on={prefs.reduceTransparency} onChange={(v) => setPrefs({ reduceTransparency: v })} />
           </Row>
         )}
+      </Group>
+      <Group title="Chats side by side">
+        <Row label="Project colour on headers" detail="Each chat's header takes a faint tint of its project's colour, so chats from different projects tell apart at a glance.">
+          <Switch label="Project colour on headers" on={prefs.splitTint} onChange={(on) => setPrefs({ splitTint: on })} />
+        </Row>
+        <Row label="Chats without the focus">
+          <Select
+            label="Chats without the focus"
+            value={prefs.splitDim}
+            onChange={(v) => setPrefs({ splitDim: v })}
+            options={[
+              { value: 'off', label: 'As they are' },
+              { value: 'subtle', label: 'A little greyed' },
+              { value: 'more', label: 'Greyed' },
+            ]}
+          />
+        </Row>
+        <Row label="Headers">
+          <Select
+            label="Headers"
+            value={prefs.splitHeader}
+            onChange={(v) => setPrefs({ splitHeader: v })}
+            options={[
+              { value: 'compact', label: 'Compact' },
+              { value: 'roomy', label: 'Roomy' },
+            ]}
+          />
+        </Row>
       </Group>
     </>
   );
@@ -926,6 +955,7 @@ const BODY: Record<SettingsPane, () => ReactNode> = {
   people: People,
   phone: PhoneSettings,
   external: ExternalAgentsSettings,
+  slack: SlackSettings,
   computers: MachinesSettings,
   voice: VoiceSettings,
   keyboard: KeyboardSettings,

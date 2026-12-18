@@ -13,11 +13,11 @@ import { Button, Dot, IconButton, Segmented, Tip, cx } from '../components/ui.js
 import { ConvoSwitch, SWITCH_ICONS_W, SWITCH_W } from '../agent-term/ConvoSwitch.js';
 import { terminalCapable } from '../lib/convo-mode.js';
 import { useActions } from '../lib/actions.js';
-import { AtHome, toast, useApp, useBeluga } from '../lib/beluga.js';
+import { AtHome, toast, useApp, useBeluga, useMachine } from '../lib/beluga.js';
 import { MachineTag } from '../machines/MachineTag.js';
 import { AskedTag } from '../machines/AskedBy.js';
 import { sameDeep, sameFields } from '../lib/stable.js';
-import type { AppState } from '@beluga/core/store.js';
+import type { AppState, View } from '@beluga/core/store.js';
 import { type ToolAction, isPrStep, shortOf, toolbarActions } from './toolbar-actions.js';
 import { type BranchFold, BranchControl, BranchPill, pillHidden, shortLabel, withDeploy } from './BranchControl.js';
 import { DeployPill, deployPillWidth } from '../deploy/DeployPill.js';
@@ -27,6 +27,11 @@ import { isPlanAction, runPlanAction } from '../lib/plan-task.js';
 import { askBeforeWork } from '../lib/work-confirm.js';
 import { getPrefs, setPrefs, usePrefs } from '../lib/prefs.js';
 import { togglePanel } from '../lib/panel.js';
+import { besideable } from './split/split-model.js';
+import { pickBeside, toggleFull } from './split/split-actions.js';
+import { useSplitShowing } from './split/split-sync.js';
+import { ProjectIcon } from '../components/ProjectIcon.js';
+import { projectColor } from '../lib/row-colors.js';
 import { usePhoneLayout } from '../lib/phone-layout.js';
 import { navBack, navForward, useNavAbility } from '../lib/nav.js';
 import { panelFits } from '../lib/panel-model.js';
@@ -83,11 +88,31 @@ function SearchButton() {
  */
 function ProjectName({ id, name, crumb = true }: { id: string; name: string; crumb?: boolean }) {
   const icon = useProjectIcon(id);
+  // Chats side by side (BLG-1498): the focused pane's own badge, so the bar says which chat it's about.
+  const split = useSplitShowing();
+  const colors = usePrefs().rowColors;
   return (
     <span className={crumb ? s.crumb : s.name}>
-      {icon ? <img className={s.projectIcon} src={icon} alt="" draggable={false} /> : null}
+      {icon ? <img className={s.projectIcon} src={icon} alt="" draggable={false} /> : split ? <span className={s.projectTile}><ProjectIcon id={id} name={name} size={14} color={projectColor(colors, id)} /></span> : null}
       {name}
     </span>
+  );
+}
+
+/**
+ * Split: a chat to open beside this one (⌘K's list, its chats opening beside). With chats side by
+ * side, Full Screen beside it. Only on a chat: elsewhere there's nothing to open beside.
+ */
+function SplitButtons({ view }: { view: View }) {
+  const { ui, client } = useBeluga();
+  const machine = useMachine();
+  const showing = useSplitShowing();
+  if (machine || (!showing && !besideable(view))) return null;
+  return (
+    <>
+      <IconButton size="large" icon="splitView" label={showing ? 'Open another chat beside these' : 'Open a chat beside this one'} keys={shortcutKeys('split-open')} active={showing} onClick={() => pickBeside(ui.windowStore)} />
+      {showing ? <IconButton size="large" icon="expand" label="Full Screen: the chats fill the window" keys={shortcutKeys('split-full')} onClick={() => toggleFull(client)} /> : null}
+    </>
   );
 }
 
@@ -141,6 +166,8 @@ function Shell({ title, subtitle, center, right, headerRef }: { title: ReactNode
           <SearchButton />
           <NotificationBell />
         </AtHome>
+        {/* Chats side by side (BLG-1498): another chat beside this one; once they are, the window to themselves. */}
+        {phone ? null : <SplitButtons view={view} />}
         {/* No panel here, no button for it: a button that can only say so is nothing to click. */}
         {fits ? (
           <IconButton size="large"

@@ -17,6 +17,7 @@ import { type ArgsRuntime, MAX_AGENT_ARGS, MAX_AGENT_ARG_LENGTH, agentArgsProble
 import { NETWORK_API } from './network-api.js';
 import { ACCOUNT_API } from './account-api.js';
 import { STRIPE_API } from './stripe-api.js';
+import { SLACK_API } from './slack-api.js';
 import { REVENUECAT_API } from './revenuecat-api.js';
 import { TRIAGE_API } from './triage-api.js';
 import { SUPPORT_API } from './support-api.js';
@@ -681,6 +682,8 @@ export const API = {
 
   // ---- earnings from Stripe, per project (stripe-api.ts)
   ...STRIPE_API,
+  // ---- the Slack bot: a team's app, Connect links, where mentions go (slack-api.ts)
+  ...SLACK_API,
   // ---- earnings from RevenueCat, per project, added to Stripe's (revenuecat-api.ts)
   ...REVENUECAT_API,
   // ---- supporting Beluga: the star and coffee asks merges bring (support-api.ts)

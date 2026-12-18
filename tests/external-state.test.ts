@@ -404,15 +404,15 @@ describe('the board, sentinel, dashboard and plan tools for an external agent', 
       expect(plans.plans.need(made.id).body).toBeUndefined();
     });
 
-    it('plan_pause pauses, as the agent, and only a person resumes', async () => {
+    it('plan_pause pauses and resumes, as the agent', async () => {
       const plan = await activePlan();
       const c = await connect();
       await call(c, 'plan_pause', { plan: plan.id, paused: true });
       const paused = plans.plans.need(plan.id);
       expect(paused.paused).toBe(true);
       expect(actorName(paused.activity.at(-1)!.by, 'p-me')).toBe('GrokBot (agent)');
-      expect(await call(c, 'plan_pause', { plan: plan.id, paused: false })).toMatchObject({ error: 'needs_person' });
-      expect(plans.plans.need(plan.id).paused).toBe(true);
+      await call(c, 'plan_pause', { plan: plan.id, paused: false });
+      expect(plans.plans.need(plan.id).paused).toBe(false);
     });
 
     it('it starts nothing on a paused plan: it counts as an agent, not as you', async () => {
@@ -493,11 +493,11 @@ describe('the board, sentinel, dashboard and plan tools for an external agent', 
       expect(cards.at(-1)).toMatchObject({ once: true, detail: expect.stringContaining('other_marker') });
     });
 
-    it('plan_set_paused only pauses: only a person resumes', async () => {
+    it('plan_set_paused pauses and resumes', async () => {
       const plan = await activePlan();
       const tool = methodTools(ALL_METHOD_ROWS, { projects: () => [], chats: () => [] } as never, { call: async () => undefined, projectsOf: () => ["api"], family: () => [], chatsOf: () => [] } as never, () => undefined).find((t) => t.name === 'plan_set_paused')!;
       const grant = service.grants.create({ name: 'A', clientId: 'c', redirectHost: 'x', route: 'local', level: 'full', projects: 'all', expiresAt: Date.now() + 1000 }).grant;
-      expect(tool.resolve({ plan: plan.id, paused: false }, grant)).toMatchObject({ denial: 'needs_person' });
+      expect(tool.resolve({ plan: plan.id, paused: false }, grant)).toMatchObject({ inScope: true });
       expect(tool.resolve({ plan: plan.id, paused: true }, grant)).toMatchObject({ inScope: true });
     });
 

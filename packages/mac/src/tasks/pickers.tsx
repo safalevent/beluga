@@ -93,7 +93,7 @@ export function LabelsPicker({ issue, children, align }: { issue: Issue; childre
       multiple
       search={set.length + others.length > 8}
       choices={[
-        ...set.map((d) => ({ value: d.name, label: labelTitle(d.name), mark: <LabelMark def={d} label={d.name} />, ...(d.hint ? { hint: d.hint } : {}) })),
+        ...set.map((d) => ({ value: d.name, label: labelTitle(d.name), mark: <LabelMark def={d} label={d.name} /> })),
         ...others.map((l) => ({ value: l, label: labelTitle(l), section: 'Not in the set', mark: <LabelMark def={undefined} label={l} /> })),
       ]}
       chosen={issue.labels}

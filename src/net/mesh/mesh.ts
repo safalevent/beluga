@@ -37,6 +37,7 @@ import { Duties } from './duties.js';
 import { type ViewContext, dmView, friendView, groupMessageView, groupView, invitationView } from './mesh-views.js';
 import { PairingHost, pairWith } from './pairing.js';
 import { ONLINE, current, loadPresence, savePresence, shown } from './presence.js';
+import { ACTIVITY_STORE, AUTO_AWAY, ActivitySync, IDLE_AWAY_MS, USED_SHARE_MS, idleStep } from './idle-away.js';
 import { type Entry, NameSchema, type Profile } from './schemas.js';
 import { type ChatExtras, type ChatFile, type FriendView, type GroupView, type InvitationView, type MessageView, type NetworkSummary, type OlderChatView, type Presence, dmConversation, groupConversation } from './views.js';
 import { type LinkMessage, PROTO } from './wire.js';
@@ -123,12 +124,16 @@ interface MeshEvents {
   call: [string, unknown];
   /** A leaderboard frame from a friend (core/leaderboard checks it): their day sums. */
   stats: [string, unknown];
+  /** A Slack bot frame from a friend (core/slack checks it). */
+  slack: [string, unknown];
   /** Someone came online: a first link to one of their computers (what waited for them can go now). */
   link: [string];
+  /** One of someone's computers linked (their first or another one, BLG-1482): `[peerId, its address]`. */
+  computer: [string, string];
   /** Someone's Claude started or stopped answering message `for` in a conversation. */
   live: [{ readonly conversation: string; readonly from: string; readonly for: string; readonly state: 'thinking' | 'idle'; readonly agent?: AgentRef; readonly step?: string; readonly steps?: number }];
-  /** A chat file frame (f_get / f_data / f_err) from someone you're linked to (core/chat-files checks it). */
-  file: [string, FileFrame];
+  /** A chat file frame (f_get / f_data / f_err) from someone you're linked to (core/chat-files checks it), and which computer of theirs sent it. */
+  file: [string, FileFrame, string];
   /** A friend request over the network (friend-asks.ts): from someone you share a channel with, or passed on by a friend. */
   friendAsk: [FriendAsk];
   /** Someone you asked to be friends said not now. */
@@ -155,7 +160,7 @@ interface MeshEvents {
 }
 
 /** Channels answered on the link the request came in on (`replyLink`). */
-const REPLY_KINDS = ['gw', 'share', 'team', 'stats', 'file'] as const;
+const REPLY_KINDS = ['gw', 'share', 'team', 'stats', 'slack', 'file'] as const;
 type ReplyKind = (typeof REPLY_KINDS)[number];
 
 /** The frames chat files travel in. */
@@ -186,6 +191,9 @@ export class Mesh extends EventEmitter<MeshEvents> {
   private presence: Presence;
   /** When this Mac's status last changed (only ever forward): sent with it, so friends keep the newest. */
   private presenceAt = Date.now();
+  /** When any computer of yours was last used (idle-away.ts), and when this one last told the others. */
+  private usedAt = Date.now();
+  private usedToldAt = 0;
   private readonly theirPresence = new Map<string, Presence>();
   /** When each friend's status we have was set, by their clock (none: a Mac that doesn't say). */
   private readonly theirPresenceAt = new Map<string, number>();
@@ -798,9 +806,9 @@ export class Mesh extends EventEmitter<MeshEvents> {
     this.filesFrom = fn;
   }
 
-  /** Send a chat file frame to someone linked now; false when they're not. */
-  sendFile(peerId: string, frame: FileFrame): boolean {
-    const link = this.replyLink(peerId, 'file');
+  /** Send a chat file frame to someone linked now (`address`: that computer of theirs); false when they're not. */
+  sendFile(peerId: string, frame: FileFrame, address?: string): boolean {
+    const link = address === undefined ? this.replyLink(peerId, 'file') : this.links.linkTo(peerId, address);
     if (!link?.isOpen) return false;
     link.send(frame);
     return true;
@@ -870,6 +878,13 @@ export class Mesh extends EventEmitter<MeshEvents> {
 
   isLinked(peerId: string): boolean {
     return Boolean(this.links.get(peerId)?.isOpen);
+  }
+
+  /** The addresses of someone's computers this Mac is linked to now, best first (BLG-1482). */
+  computersOf(peerId: string): string[] {
+    const best = this.links.get(peerId);
+    const all = this.links.all(peerId).map((l) => l.address);
+    return [...new Set(best ? [best.address, ...all] : all)];
   }
 
   nameFor(peerId: string): string {
@@ -944,6 +959,14 @@ export class Mesh extends EventEmitter<MeshEvents> {
     return true;
   }
 
+  /** Hand a Slack bot frame to a friend's link; false when they're not linked now. */
+  sendSlack(peerId: string, payload: unknown): boolean {
+    const link = this.replyLink(peerId, 'slack');
+    if (!link?.isOpen || !this.friends.has(peerId)) return false;
+    link.send({ t: 'slack', p: payload });
+    return true;
+  }
+
   /** Friends linked right now. */
   linkedFriends(): string[] {
     return this.friends
@@ -967,7 +990,44 @@ export class Mesh extends EventEmitter<MeshEvents> {
 
   // ---- status and reading
 
+  /** A status you chose (on any screen of yours): it counts as using this computer (BLG-1501). */
   setPresence(next: Presence): Presence {
+    const { auto: _auto, ...chosen } = next;
+    this.used(Date.now(), true);
+    return this.applyPresence(chosen);
+  }
+
+  /**
+   * How long since this computer was last used (its app asks every half minute): your status turns
+   * to Away when none of your computers was used for a while, and back to Online when one is (BLG-1501).
+   */
+  noteUse(idleMs: number): Presence {
+    this.used(Date.now() - Math.max(0, idleMs));
+    this.idleCheck();
+    return current(this.presence);
+  }
+
+  /** Your computers learn this one was used: now when it matters (you're Away by the idle rule), else once a minute. */
+  private used(at: number, now = false): void {
+    if (at <= this.usedAt) return;
+    this.usedAt = at;
+    if (now || this.presence.auto || at - this.usedToldAt >= Math.min(USED_SHARE_MS, this.idleAwayMs / 4)) {
+      this.usedToldAt = at;
+      this.account.changed(ACTIVITY_STORE, ['used']);
+    }
+  }
+
+  private idleCheck(): void {
+    if (this.closed) return;
+    const step = idleStep(current(this.presence), this.usedAt, Date.now(), this.idleAwayMs);
+    if (step) this.applyPresence(step === 'away' ? AUTO_AWAY : ONLINE);
+  }
+
+  private get idleAwayMs(): number {
+    return this.timing.idleAwayMs ?? IDLE_AWAY_MS;
+  }
+
+  private applyPresence(next: Presence): Presence {
     this.presence = savePresence(this.file('presence.json'), next);
     this.presenceChanged();
     this.account.changed('profile', ['presence']);
@@ -1333,6 +1393,7 @@ export class Mesh extends EventEmitter<MeshEvents> {
           this.account.changed('dms', keys);
           this.emit('change');
         },
+        goNow: (peerId, ids) => this.sendWaiting(peerId, (_at, id) => ids.has(id)),
       }),
     );
     this.account.add(this.reads);
@@ -1368,6 +1429,16 @@ export class Mesh extends EventEmitter<MeshEvents> {
         },
       }),
     );
+    this.account.add(
+      new ActivitySync({
+        usedAt: () => this.usedAt,
+        setUsedAt: (at) => {
+          this.usedAt = at;
+          // You're using another computer of yours: an Away the idle rule made goes back to Online.
+          this.idleCheck();
+        },
+      }),
+    );
   }
 
   /** Another computer of yours set your name, status or picture: friends linked here hear it, and your other computers. */
@@ -1397,7 +1468,8 @@ export class Mesh extends EventEmitter<MeshEvents> {
 
   /** A store changed here: noted for each computer of yours that's away and can take sealed updates. */
   private noteAway(store: string, keys: readonly string[] | undefined): void {
-    if (!keys?.length || !this.heldIo || this.devices.revoked) return;
+    // When you last used a computer is no news to one that was off: not kept for it.
+    if (!keys?.length || !this.heldIo || this.devices.revoked || store === ACTIVITY_STORE) return;
     const away = this.devices.siblings().filter((a) => !this.links.linkTo(this.peerId, a) && this.devices.boxOf(a));
     if (away.length) this.heldIo.note(store, keys, away);
   }
@@ -1581,13 +1653,12 @@ export class Mesh extends EventEmitter<MeshEvents> {
     if (this.links.all(link.peerId).length === 1) this.avatarAsked.delete(link.peerId);
     this.sendHello(link);
     this.groups.linkUp(link);
-    for (const dm of this.dms.waiting(link.peerId)) link.send(this.dmFrame(dm));
-    for (const change of this.dms.pendingChanges(link.peerId)) link.send(this.changeFrame(change));
-    for (const r of this.dmReacts.waiting(link.peerId)) link.send({ t: 'dm_react', id: r.id, e: r.e, on: r.on, at: r.at });
+    this.sendWaiting(link.peerId, () => true, [link]);
     for (const t of this.told) if (t.waiting.has(link.peerId)) link.send({ t: 'moved', n: t.notice });
     // What waits for a person goes when they come online (BLG-1482: their first computer, not each one; a frame for
     // all of them is sent on every link above).
     if (this.links.all(link.peerId).length === 1) this.emit('link', link.peerId);
+    this.emit('computer', link.peerId, link.address);
     this.emit('change');
   }
 
@@ -1799,6 +1870,11 @@ export class Mesh extends EventEmitter<MeshEvents> {
         this.heardOn(link, 'stats');
         this.emit('stats', from, msg.p);
         return;
+      case 'slack':
+        if (!this.friends.has(from)) return;
+        this.heardOn(link, 'slack');
+        this.emit('slack', from, msg.p);
+        return;
       case 'fr_ask':
       case 'fr_no':
       case 'fr_find':
@@ -1815,7 +1891,7 @@ export class Mesh extends EventEmitter<MeshEvents> {
       case 'f_data':
       case 'f_err':
         this.heardOn(link, 'file');
-        this.emit('file', from, msg);
+        this.emit('file', from, msg, link.address);
         return;
       case 'moved':
         this.takeMove(link, msg.n);
@@ -1916,11 +1992,22 @@ export class Mesh extends EventEmitter<MeshEvents> {
   private resendWaiting(now: number): void {
     // Waiting one sync (30 s) first: its receipt is normally back within a second.
     const after = this.timing.syncMs;
-    for (const link of this.links.linked()) {
-      for (const dm of this.dms.waiting(link.peerId)) if (now - dm.ts >= after) link.send(this.dmFrame(dm));
-      for (const change of this.dms.pendingChanges(link.peerId)) if (now - change.at >= after) link.send(this.changeFrame(change));
-      for (const re of this.dmReacts.waiting(link.peerId)) if (now - re.at >= after) link.send({ t: 'dm_react', id: re.id, e: re.e, on: re.on, at: re.at });
-    }
+    for (const link of this.links.linked()) this.sendWaiting(link.peerId, (at) => now - at >= after, [link]);
+  }
+
+  /**
+   * What waits for a friend's receipt (your messages, your edits and deletes, your reactions) that
+   * `pick` chooses (by when it was written and its message id), on `links` (default: every open link
+   * to them). Their Mac keeps one copy of each and answers each with a receipt.
+   */
+  private sendWaiting(peerId: string, pick: (at: number, id: string) => boolean, links: readonly MeshLink[] = this.links.all(peerId)): void {
+    if (!links.length) return;
+    const frames: LinkMessage[] = [
+      ...this.dms.waiting(peerId).flatMap((dm) => (pick(dm.ts, dm.id) ? [this.dmFrame(dm)] : [])),
+      ...this.dms.pendingChanges(peerId).flatMap((c) => (pick(c.at, c.id) ? [this.changeFrame(c)] : [])),
+      ...this.dmReacts.waiting(peerId).flatMap((r): LinkMessage[] => (pick(r.at, r.id) ? [{ t: 'dm_react', id: r.id, e: r.e, on: r.on, at: r.at }] : [])),
+    ];
+    for (const link of links) for (const frame of frames) link.send(frame);
   }
 
   /**

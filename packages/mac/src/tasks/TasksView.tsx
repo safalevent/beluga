@@ -11,6 +11,8 @@ import { useApp } from '../lib/beluga.js';
 import { currentSheet, openSheet } from '../lib/sheets.js';
 import { TaskBoard } from './TaskBoard.js';
 import { TaskList } from './TaskList.js';
+import { useFilterMotion } from './filter-motion.js';
+import { useReducedMotion } from 'motion/react';
 import { ProjectIcon } from '../components/ProjectIcon.js';
 import { PickMenu } from './PickMenu.js';
 import { LabelMark } from './marks.js';
@@ -92,6 +94,9 @@ export function TasksView() {
   // Sub-tasks stay tucked under their epics until you open one out (the eye on it); the graph shows them all.
   const tuck = useMemo(() => (prefs.display === 'graph' ? { shown: found, hidden: 0, tucked: [] } : untucked(found, prefs.opened, query)), [found, prefs.display, prefs.opened, query]);
   const issues = tuck.shown;
+  // A filter changed: the tasks it brings open in top to bottom, the ones it hides fold away. Another
+  // tab (Active, Backlog…) is another page: it just shows.
+  const moving = useFilterMotion(issues, `${who}|${picked.join(',')}|${labels.join(',')}|${hidden.join(',')}|${worktree}`, `${project}|${prefs.display}|${prefs.scope}`, useReducedMotion() ?? false);
   const counts = useMemo(() => (project ? scopeCounts(board, project, who, selfId, Date.now(), picked, labels, hidden) : { active: 0, backlog: 0, all: 0, archived: 0 }), [board, project, who, selfId, picked, labels, hidden]);
   const pipeline = usePipeline(project);
   const stages = useMemo(() => stagesFor(pipeline, statusesFor(prefs.scope)), [pipeline, prefs.scope]);
@@ -195,9 +200,10 @@ export function TasksView() {
         <PickMenu<string>
           label="Labels"
           multiple
-          choices={labelChoices.map((l) => ({ value: l, label: labelTitle(l), mark: <LabelMark def={labelDef(board, here.id, l)} label={l} />, ...(labelDef(board, here.id, l)?.hint ? { hint: labelDef(board, here.id, l)!.hint! } : {}) }))}
+          choices={labelChoices.map((l) => ({ value: l, label: labelTitle(l), mark: <LabelMark def={labelDef(board, here.id, l)} label={l} /> }))}
           chosen={checkedLabels(labelChoices, labels, hidden)}
           onPick={(l) => setTasksPrefs(toggleLabel(labelChoices, labels, hidden, l))}
+          refill
           only={{ label: 'Only This', onOnly: (l) => setTasksPrefs({ labels: [l], hiddenLabels: [] }) }}
           actions={labelsOn ? [{ label: 'All Labels', icon: 'eye', onSelect: () => setTasksPrefs({ labels: [], hiddenLabels: [] }) }] : []}
         >
@@ -301,14 +307,14 @@ export function TasksView() {
               </EmptyActions>
             }
           />
-        ) : !issues.length ? (
+        ) : !moving.issues.length ? (
           archive && !query ? (
             <Empty icon="archive" title="The Archive is empty" detail="Archive Done tasks from the Done group: they come here, their words kept and their screenshots kept small." />
           ) : (
             <Empty icon="task" title={query ? 'Nothing matches' : worktree ? 'Nothing from this worktree here' : labels.length ? (labels.length === 1 ? `No ${labelTitle(labels[0]!).toLowerCase()} tasks here` : 'Nothing with these labels here') : who ? 'Nothing for them here' : 'Nothing here'} detail={query ? 'Try fewer words.' : SCOPES.find((s) => s.value === prefs.scope)?.hint} />
           )
         ) : display === 'board' ? (
-          <TaskBoard issues={issues} stages={stages} pipeline={pipeline} projectId={project} sort={prefs.sort} {...(newTask.projectId ? { repo: newTask.projectId } : {})} />
+          <TaskBoard issues={moving.issues} entering={moving.entering} leaving={moving.leaving} stages={stages} pipeline={pipeline} projectId={project} sort={prefs.sort} {...(newTask.projectId ? { repo: newTask.projectId } : {})} />
         ) : display === 'graph' && !graph ? (
           <Empty icon="graph" title="Nothing waits on anything here" detail="Mark what blocks what, or add sub-tasks, on a task’s page: they show up here as a graph." />
         ) : display === 'graph' && graph ? (
@@ -318,7 +324,7 @@ export function TasksView() {
             </Suspense>
           </div>
         ) : (
-          <TaskList issues={issues} stages={stages} pipeline={pipeline} emptyGroups={prefs.scope === 'active' || prefs.scope === 'backlog'} projectId={project} {...(newTask.projectId ? { repo: newTask.projectId } : {})} archived={archive} />
+          <TaskList issues={moving.issues} entering={moving.entering} leaving={moving.leaving} stages={stages} pipeline={pipeline} emptyGroups={prefs.scope === 'active' || prefs.scope === 'backlog'} projectId={project} {...(newTask.projectId ? { repo: newTask.projectId } : {})} archived={archive} />
         )}
       </div>
       </ShowingBoardProvider>

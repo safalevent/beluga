@@ -2121,7 +2121,7 @@ export class WorkspaceController {
    * that were archived with it come back too, not those archived before. `failed`: told why it
    * couldn't (the toast says it too).
    */
-  async restore(id: string, failed?: (why: string) => void): Promise<void> {
+  async restore(id: string, failed?: (why: string) => void, opts: { readonly stay?: boolean } = {}): Promise<void> {
     // Still being archived (it shows as archived already): restoring now would find nothing to bring back.
     const archiving = this.archiving.get(id);
     if (archiving) {
@@ -2131,8 +2131,20 @@ export class WorkspaceController {
     }
     const restored = await this.bringBackFamily(id, failed);
     if (restored === undefined) return;
-    this.open(id);
+    if (!opts.stay) this.open(id);
     if (restored) this.deps.toast(`${restored === 1 ? 'Its thread is' : `Its ${restored} threads are`} back too.`, 'success');
+  }
+
+  /**
+   * Your agent restores an archived chat or thread to message it (chat links, threads): as Restore,
+   * and the window stays where it is. Throws why when it stays archived.
+   */
+  async restoreForMessage(id: string): Promise<void> {
+    if (!this.deps.manager.find(id)?.archived && !this.archiving.has(id)) return;
+    let why: string | undefined;
+    await this.restore(id, (w) => (why = w), { stay: true });
+    if (this.deps.manager.find(id)?.archived) throw new Error(why ?? 'Beluga could not bring it back.');
+    this.deps.toast(`Restored ${this.deps.manager.find(id)?.name ?? 'it'}: your agent sent it a message.`, 'info');
   }
 
   /** One workspace out of the archive, and the threads that went with it. → how many of those are back; undefined: it stays archived. */

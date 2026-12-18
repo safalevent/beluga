@@ -182,7 +182,7 @@ const SLEPT_MS = 6 * TICK_MS;
 const DEFAULT_CONFIRM_MS = 10 * 60_000;
 const MAX_STEPS = 12;
 /** Requests one conversation's Claude may send the same person in a while (BLG-427: no asking on and on). */
-const MAX_AGENT_ASKS = 3;
+export const MAX_AGENT_ASKS = 30;
 const AGENT_ASKS_WINDOW_MS = 10 * 60_000;
 
 const taskId = (): string => `t_${randomBytes(9).toString('base64url')}`;

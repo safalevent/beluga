@@ -1,4 +1,5 @@
 import { useVirtualizer } from '@tanstack/react-virtual';
+import { answersHere } from '../layout/split/pane-context.js';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { asChatRow } from '../lib/said.js';
 import type { LogItem } from '@beluga/core/store.js';
@@ -274,6 +275,8 @@ export function ChatLog({ channel, empty, ahead, starting: startingHere = false 
   // You sent a message: back to the newest, where it lands (see flight.ts).
   useEffect(() => {
     const toBottom = (): void => {
+      // Chats side by side: you sent from the focused one; the others stay where you are in them.
+      if (!answersHere(parent.current)) return;
       stick.current = true;
       setAtBottom(true);
       if (rows.length) virtualizer.scrollToIndex(rows.length - 1, { align: 'end' });

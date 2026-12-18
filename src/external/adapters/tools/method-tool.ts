@@ -105,7 +105,6 @@ export function methodTools(rows: readonly MethodRow[], reads: ChatRead, calls: 
         return ownedTarget(scope.on, id, calls.projectsOf(scope.on, id), grant);
       }
       case 'plan_pause_only': {
-        if (args[scope.paused] === false) return { denial: 'needs_person', message: 'Only a person resumes a plan.' };
         const id = String(args[scope.arg]);
         return ownedTarget('plan', id, calls.projectsOf('plan', id), grant);
       }

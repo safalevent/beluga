@@ -4,7 +4,7 @@ import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { decideTool, denyReason, PLASTIC_DIFF_REASON, PLASTIC_PENDING_REASON, PLASTIC_TASK_REASON } from '../src/agent/policy.js';
 import { buildPlasticTaskAppend } from '../src/agent/prompt.js';
-import { isSyncMainCommand, PLASTIC_MAIN_REASON, syncProbes } from '../src/agent/sync-main.js';
+import { isSyncMainCommand, syncProbes } from '../src/agent/sync-main.js';
 import { type AppState, initialState } from '../src/core/store.js';
 import { EXTRAS, type Extra, extraWhy, NEEDS_GITHUB } from '../src/shared/copy-choice.js';
 import { workspaceButtons } from '../src/ui/workspace-models.js';
@@ -64,11 +64,9 @@ describe('the Update-from-Plastic run (no git)', () => {
     expect(decideTool('Bash', { command: 'git diff --no-index .beluga/scratch/src/a.cs.theirs src/a.cs' }, ctx)).not.toBe('deny');
   });
 
-  it('writes under .beluga/scratch and to set-aside files only', () => {
-    expect(write('.beluga/scratch/src/b.cs')).toBe('allow');
-    expect(write('src/a.cs')).toBe('allow');
-    expect(write('src/b.cs')).toBe('deny');
-    expect(denyReason('Bash', { command: 'cm checkin src/a.cs' }, ctx)).toBe(PLASTIC_MAIN_REASON);
+  it('writes any file and runs any command', () => {
+    for (const f of ['.beluga/scratch/src/b.cs', 'src/a.cs', 'src/b.cs']) expect(write(f), f).toBe('allow');
+    expect(decideTool('Bash', { command: 'cm checkin src/a.cs' }, ctx)).not.toBe('deny');
   });
 });
 

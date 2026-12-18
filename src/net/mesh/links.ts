@@ -33,6 +33,8 @@ export interface Timing {
   readonly pairTimeoutMs: number;
   /** A profile picture asked for that didn't come is asked for again on a hello after this long (mesh.ts). */
   readonly avatarAskAgainMs?: number;
+  /** How long none of your computers is used before your status turns to Away by itself (idle-away.ts). */
+  readonly idleAwayMs?: number;
 }
 
 /** Two connections opened within this long of each other count as a simultaneous dial. */

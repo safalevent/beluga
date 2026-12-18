@@ -22,7 +22,7 @@ import { assistantOf } from '../core/assistant/registry.js';
 import { ASSISTANT_CHANNEL, isAssistant, THIS_COMPUTER } from '../shared/assistant.js';
 import { DeviceBook } from './devices.js';
 import { CompanionHost } from './host.js';
-import { idleWhenWatched } from './push.js';
+import { idleWhenWatched, macIdleMs } from './push.js';
 import { attachCompanion, detachCompanion } from './registry.js';
 import type { ConvOutput } from './views.js';
 import type { NetworkSummary } from '../net/mesh/views.js';
@@ -177,18 +177,32 @@ export function dhtFromEnv(env: NodeJS.ProcessEnv = process.env): { dht?: { boot
   return bootstrap.length ? { dht: { bootstrap, host: '127.0.0.1' } } : {};
 }
 
+/** The sentinels one of your computers runs for all: a schedule, or an event from outside (a Beluga event is each computer's own; a webhook's address is one computer's). */
+const ONE_RUNNER: ReadonlySet<string> = new Set(['schedule', 'once', 'github', 'stripe', 'uptime', 'sentry', 'plastic']);
+
 /** How often this computer says again what it has, to your other computers (only when it changed). */
 const OWN_SAY_MS = 15_000;
 
 /** Your other computers hear what this one has, and one-runner work is decided over it (machines/own-work.ts). → stop. */
 function startOwnWork(session: Session, store: Store, mesh: Mesh, dev: string): () => void {
+  // When someone last used this computer (to the minute): a Slack mention goes to the one used last (core/slack).
+  let used: number | undefined;
+  const look = (): void =>
+    void macIdleMs().then((idle) => {
+      used = idle === undefined ? undefined : Math.floor((Date.now() - idle) / 60_000) * 60_000;
+    });
+  look();
+  const usedTimer = setInterval(look, OWN_SAY_MS * 4);
+  usedTimer.unref();
   const own = new OwnWork({
     port: { self: mesh.deviceAddress, duties: mesh.duties, send: (channel, payload, to) => mesh.sendOwn(channel, payload, to) },
     here: () => ({
       dev,
       projects: store.getState().projects.map((p) => p.name).slice(0, 500),
-      sentinels: (sentinelOf(session)?.list() ?? []).filter((x) => !x.paused && (x.trigger.kind === 'schedule' || x.trigger.kind === 'once')).map((x) => x.id).slice(0, 500),
+      // One that runs on its own (a schedule, or an event it watches for), and can run here (BLG-1499).
+      sentinels: (sentinelOf(session)?.list() ?? []).filter((x) => !x.paused && !x.away && ONE_RUNNER.has(x.trigger.kind)).map((x) => x.id).slice(0, 500),
       linked: mesh.summary().friends.map((f) => f.peerId).filter((id) => mesh.isLinked(id)),
+      ...(used !== undefined ? { used } : {}),
     }),
     runOn: () => store.getState().prefs.runOn,
   });
@@ -202,6 +216,7 @@ function startOwnWork(session: Session, store: Store, mesh: Mesh, dev: string): 
   attachOwnWork(session, own);
   return () => {
     clearInterval(timer);
+    clearInterval(usedTimer);
     mesh.off('own', heard);
     mesh.off('sibling', sibling);
     attachOwnWork(session, undefined);

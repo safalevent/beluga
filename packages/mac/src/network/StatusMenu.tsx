@@ -6,7 +6,7 @@ import { Icon } from '../components/Icon.js';
 import { cx } from '../components/ui.js';
 import { useBeluga } from '../lib/beluga.js';
 import { PersonAvatar, PresenceDot } from './Avatars.js';
-import { CHOICE_LABEL, DURATIONS, type Duration, presenceFor, rememberIdleAway, selfLine } from './net-model.js';
+import { CHOICE_LABEL, DURATIONS, type Duration, presenceFor, selfLine } from './net-model.js';
 import { closeNet } from './net-sheets.js';
 import { useNetwork } from './use-net.js';
 import sh from '../dialogs/native/sharing.module.css';
@@ -64,14 +64,11 @@ function durationOf(p: Presence, now = Date.now()): Duration {
 
 /**
  * Send a status (the core keeps it, tells your friends, and turns it back to Online when it ends).
- * It's yours now: the idle watcher won't undo it.
+ * It's yours now: the idle rule only ever turns a plain Online to Away, when none of your computers is used.
  */
 export function useSetPresence(): (p: Presence) => void {
   const { client } = useBeluga();
-  return (p) => {
-    rememberIdleAway(false);
-    void client.api.network['presence.set'](p);
-  };
+  return (p) => void client.api.network['presence.set'](p);
 }
 
 /**

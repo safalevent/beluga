@@ -11,9 +11,9 @@
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 2px;
+  gap: 3px;
   min-width: 0;
-  padding: 5px 0 4px;
+  padding: 4px 0 3px;
   border: 0;
   border-radius: 8px;
   background: none;
@@ -21,11 +21,9 @@
   font: inherit;
   cursor: default;
 }
+/* The circle shows hover and press; the tile itself stays flat. */
 .place:hover {
-  background: var(--bg-hover);
-}
-.place:active {
-  background: var(--bg-press);
+  color: var(--text);
 }
 .place:focus-visible {
   outline: none;
@@ -33,22 +31,35 @@
 }
 .selected,
 .selected:hover {
-  background: var(--bg-selected);
   color: var(--text);
 }
-.selected .icon {
-  color: var(--accent);
-}
+/* Each icon sits in a soft filled circle; the picked place's circle takes the accent. */
 .icon {
   position: relative;
   display: inline-grid;
   place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--text) 7%, transparent);
+  transition: background-color 120ms ease, color 120ms ease;
+}
+.place:hover .icon {
+  background: color-mix(in srgb, var(--text) 11%, transparent);
+}
+.place:active .icon {
+  background: color-mix(in srgb, var(--text) 15%, transparent);
+}
+.selected .icon,
+.selected:hover .icon {
+  background: color-mix(in srgb, var(--accent) 20%, transparent);
+  color: var(--accent);
 }
 /* A count or a mark at the icon's corner; it takes no room, so nothing moves as it comes and goes. */
 .mark {
   position: absolute;
-  left: calc(100% - 6px);
-  top: -6px;
+  left: calc(100% - 9px);
+  top: -3px;
   display: inline-flex;
   transform: scale(0.85);
   transform-origin: left center;
@@ -66,6 +77,9 @@
   }
 }
 @media (prefers-reduced-motion: reduce) {
+  .icon {
+    transition: none;
+  }
   .breathe {
     animation: none;
   }

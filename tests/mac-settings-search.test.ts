@@ -158,6 +158,7 @@ const PANE_SOURCES: Record<string, string> = {
   people: [s('People'), read('network/NetworkSettings.tsx'), read('gateway/AccessSettings.tsx'), read('gateway/ChromeAccessSettings.tsx')].join('\n'),
   phone: read('phone/Phone.tsx'),
   external: read('dialogs/ExternalAgentsSettings.tsx'),
+  slack: read('dialogs/SlackSettings.tsx'),
   computers: read('dialogs/MachinesSettings.tsx'),
   voice: read('dialogs/VoiceSettings.tsx'),
   keyboard: read('dialogs/KeyboardSettings.tsx'),

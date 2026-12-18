@@ -165,6 +165,23 @@ pub fn build<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
             &PredefinedMenuItem::separator(app)?,
             &item(app, "toggle-dock", "Toggle Terminal", Some("CmdOrCtrl+J"))?,
             &PredefinedMenuItem::separator(app)?,
+            // Chats side by side (BLG-1498): another beside this one, between them, Full Screen.
+            &item(
+                app,
+                "split-open",
+                "Open Chat Beside…",
+                Some("CmdOrCtrl+\\"),
+            )?,
+            &item(app, "split-next", "Next Pane", Some("Alt+CmdOrCtrl+Right"))?,
+            &item(app, "split-prev", "Previous Pane", Some("Alt+CmdOrCtrl+Left"))?,
+            &item(app, "split-close", "Close Pane", None)?,
+            &item(
+                app,
+                "split-full",
+                "Full Screen Chats",
+                Some("Shift+CmdOrCtrl+Enter"),
+            )?,
+            &PredefinedMenuItem::separator(app)?,
             &appearance,
             &item(app, "zoom-in", "Bigger Text", Some("CmdOrCtrl+="))?,
             &item(app, "zoom-out", "Smaller Text", Some("CmdOrCtrl+-"))?,

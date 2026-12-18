@@ -69,6 +69,12 @@ export interface DmSyncHost {
   reacted(peerId: string, id: string): void;
   /** These keys changed here (they go on to your other computers linked now; screens redraw). */
   changed(keys: readonly string[]): void;
+  /**
+   * These messages of a thread changed here from another computer of yours (BLG-1503): whatever of
+   * theirs waits for your friend now (a message, your edit or delete, a reaction) goes on the links
+   * to them at once, instead of when the resend timer next looks.
+   */
+  goNow?(peerId: string, ids: ReadonlySet<string>): void;
 }
 
 export const dmKey = (peerId: string, id: string): string => `${peerId}:${id}`;
@@ -164,6 +170,7 @@ export class DmSync implements SyncStore {
   take(raw: readonly unknown[]): void {
     const changed = new Set<string>();
     const fresh = new Map<string, Dm[]>();
+    const moved = new Map<string, Set<string>>();
     for (const one of raw) {
       const parsed = DmItem.safeParse(one);
       if (!parsed.success || !this.host.isFriend(parsed.data.p)) continue;
@@ -172,11 +179,12 @@ export class DmSync implements SyncStore {
         if (item.clr !== undefined) this.takeClear(item.p, item.clr, changed);
         continue;
       }
-      this.takeOne(item.p, item.id, item, changed, fresh);
+      if (this.takeOne(item.p, item.id, item, changed, fresh)) moved.set(item.p, (moved.get(item.p) ?? new Set()).add(item.id));
     }
     // A long catch-up shows its newest messages at once; the rest are in the history.
     for (const [p, list] of fresh) for (const dm of [...list].sort((a, b) => a.ts - b.ts).slice(-SHOWN_PER_BATCH)) this.host.message(p, dm);
     if (changed.size) this.host.changed([...changed]);
+    for (const [p, ids] of moved) this.host.goNow?.(p, ids);
   }
 
   private takeClear(p: string, at: number, changed: Set<string>): void {
@@ -189,7 +197,8 @@ export class DmSync implements SyncStore {
     }
   }
 
-  private takeOne(p: string, id: string, item: DmItem, changed: Set<string>, fresh: Map<string, Dm[]>): void {
+  /** → whether the message changed here. */
+  private takeOne(p: string, id: string, item: DmItem, changed: Set<string>, fresh: Map<string, Dm[]>): boolean {
     const me = this.host.me;
     const key = dmKey(p, id);
     const before = dmVersion(this.dms.stateOf(p, id), this.reacts.events(p, id));
@@ -221,6 +230,8 @@ export class DmSync implements SyncStore {
     }
     if (shown && !fresh.get(p)?.some((d) => d.id === id)) this.host.message(p, shown);
     if (reacted && this.dms.find(p, id)) this.host.reacted(p, id);
-    if (dmVersion(this.dms.stateOf(p, id), this.reacts.events(p, id)) !== before) changed.add(key);
+    if (dmVersion(this.dms.stateOf(p, id), this.reacts.events(p, id)) === before) return false;
+    changed.add(key);
+    return true;
   }
 }

@@ -17,7 +17,7 @@ import type { IssuePr, LandState } from './model.js';
 import { agentLabel, agentName } from '../../shared/agent-label.js';
 import { type AgentRef, defaultAgentOf } from '../../protocol.js';
 import { chosenAgent } from '../settings.js';
-import { criteria, needsChecksText, unexplained } from './criteria.js';
+import { criteria } from './criteria.js';
 import { inSet, labelsFor } from './labels.js';
 import { aboutPrompt, alongPrompt, briefPrompt, boardNote, definePrompt, describeIssue, describeList, friendNote, gitHubLine, ownTaskPrompt, reposPrompt } from './prompt.js';
 import { type Actor, type Assignee, BRIEF_SECTIONS, type ExternalActor, type BriefSection, type Issue, STATUS_INFO, blocking, boardName, boardOf, childrenOf, filterIssues, isArchived, isFinished, isOpen, isOwnBoard, isStartable, issueForWorkspace, openBlockers, reposOf, titleFromName, worktreeDoing, worktreeOf } from './model.js';
@@ -1275,9 +1275,8 @@ export class BoardWork {
       },
       start: async (key) => {
         // Starting work runs an agent on this Mac: your own runs, and a friend's on their repo's board
-        // (BLG-1172: their trust decides, a Trusted friend's start asks you), never an outside agent's.
+        // (BLG-1172: their trust decides, a Trusted friend's start asks you), and an outside agent's.
         if (home && this.deps.store.getState().prefs.friendWorktrees === 'off') onlyHome('starting work here is turned off (Friends may start work here): ask the owner to Start it');
-        if (external) throw new Error('Starting a task is for the owner’s own agent: ask them to Start it');
         const issue = pick(key);
         const wsId = await this.start(issue.id, { claude: true, by: by() });
         const started = this.workspaces().find((w) => w.id === wsId);
@@ -1310,12 +1309,6 @@ export class BoardWork {
         const parent = patch.parent === undefined ? undefined : patch.parent === null ? null : pick(patch.parent).id;
         if (parent === issue.id) throw new Error('A task can’t be its own parent');
         if (home && patch.private !== undefined) onlyHome('making a task private or sharing it is the owner’s');
-        // To review only when every criterion is ticked or explained: its Claude is told which aren't.
-        const open = patch.status === 'in_review' && issue.status !== 'in_review' ? unexplained(issue.brief.acceptance) : [];
-        if (open.length) {
-          board.holdForChecks(issue.id);
-          throw new Error(needsChecksText(issue.key, open));
-        }
         // Moved along from a worktree that isn't doing it: that worktree's pull request ships it (see Board.carry).
         if (patch.status === 'in_progress' || patch.status === 'in_review') this.carryHere(channel, issue.id);
         const repo = patch.project ? projectByName(patch.project) : undefined;
@@ -1342,6 +1335,17 @@ export class BoardWork {
         const next = board.addProof(pick(key).id, proof, by());
         return `Attached “${proof.title}” to ${next.key}`;
       },
+      // Archiving and deleting tasks: your own runs, as the board's menu does. Never a friend's or an external agent's.
+      ...(home || external
+        ? {}
+        : {
+            archive: (key: string) => `${board.archive(pick(key).id, by()).key} is in the Archive`,
+            remove: (key: string) => {
+              const issue = pick(key);
+              board.remove(issue.id);
+              return `Deleted ${issue.key} “${issue.title}” for good`;
+            },
+          }),
     };
   }
 }

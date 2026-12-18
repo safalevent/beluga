@@ -1,7 +1,5 @@
 import { type ReactNode, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { channelOf } from '@beluga/core/store.js';
-import { placeName } from '@beluga/core/notify.js';
-import { threadAsksOf } from '@beluga/core/triage/facts.js';
 import { currentQuestion } from '@beluga/ui/collab-actions.js';
 import { chosenOf } from '@beluga/shared/question-group.js';
 import { TRUST_INFO } from '@beluga/core/trust.js';
@@ -12,14 +10,14 @@ import { useActions } from '../lib/actions.js';
 import { useApp, useBeluga, useUi } from '../lib/beluga.js';
 import { agentName } from '../lib/agent-words.js';
 import { brandText } from '../lib/brand.js';
-import { macNoticeTarget, openNoticeTarget } from '../lib/notices.js';
+import { macNoticeTarget } from '../lib/notices.js';
 import { sameDeep, sameFields } from '../lib/stable.js';
 import { hostToBefriend } from '../network/net-model.js';
 import { befriend } from '../network/use-net.js';
 import { Markdown } from './Markdown.js';
 import { EDIT_ANSWER_EVENT, GivenAnswer, QuestionHeadActions, SendGroup, useAskAt } from './QuestionGroup.js';
 import { useNow } from './Items.js';
-import { approvalsHere, waitingElsewhere } from './waiting-here.js';
+import { approvalsHere } from './waiting-here.js';
 import { TransferAsk } from './TransferAsk.js';
 import { ApprovalActions } from './ApprovalActions.js';
 import s from './attention.module.css';
@@ -35,7 +33,6 @@ export function Attention({ channel, planInChat = false }: { channel?: string; p
     <div className={s.stack}>
       <Approvals {...(channel ? { channel } : {})} />
       <Question {...(channel ? { channel } : {})} planInChat={planInChat} />
-      {channel ? null : <Elsewhere />}
       {inRoom ? <Knock /> : null}
       {inRoom ? <BefriendHost /> : null}
       {inRoom ? <TrustPrompt /> : null}
@@ -44,8 +41,7 @@ export function Attention({ channel, planInChat = false }: { channel?: string; p
 }
 
 /**
- * Only what this conversation asked (BLG-966): another chat's approval is answered in that chat
- * (Elsewhere below takes you there). `channel`: in a friends' chat (BLG-207), only what holds up
+ * Only what this conversation asked (BLG-966): another chat's approval is answered in that chat. `channel`: in a friends' chat (BLG-207), only what holds up
  * your Claude there; a friend's request is answered on its card in the chat instead. `only`: that
  * one approval, with `lead` above it (a parent chat's card for its thread's, threads/ThreadAsks.tsx).
  */
@@ -297,42 +293,6 @@ function useOverflows(ref: React.RefObject<HTMLElement | null>, text: string | u
 function useOpens(): (channel: string) => boolean {
   const places = useApp((st) => ({ projects: st.projects, shared: st.shared, network: st.network, plans: st.plans, board: st.board, prefs: st.prefs }), sameFields);
   return useMemo(() => (channel: string) => Boolean(macNoticeTarget(places, channel)), [places]);
-}
-
-/**
- * Another chat waits for you (an approval, a question, a plan): one line that names it and takes
- * you there, where you answer it. Never its Allow / Deny here, in a conversation it isn't about.
- * A thread of this chat is not another chat: its card here answers it (threads/ThreadAsks.tsx).
- */
-function Elsewhere() {
-  const { client } = useBeluga();
-  const actions = useActions();
-  const opens = useOpens();
-  const { first, place, more } = useApp((st) => {
-    const threads = new Set(st.view.kind === 'workspace' ? threadAsksOf(st, st.view.id).map((x) => x.channel) : []);
-    const chats = waitingElsewhere(st.approvals, st.questions, channelOf(st.view), (c) => opens(c) && !threads.has(c));
-    const first = chats[0];
-    return { first, place: first ? placeName(st, first) : undefined, more: Math.max(0, chats.length - 1) };
-  }, sameFields);
-  if (!first || !place) return null;
-  const open = (): void => {
-    const st = client.store.getState();
-    const target = macNoticeTarget(st, first);
-    if (target) openNoticeTarget(actions, target, (id) => client.store.dispatch({ type: 'view', view: { kind: 'conversation', id } }));
-  };
-  // The place as it's named ("webhook-retries", "your chat with Mia"): never capitalized, so it isn't first.
-  return (
-    <div className={s.elsewhere} role="status" data-testid="waiting-elsewhere">
-      <Dot tone="warn" />
-      <span className={s.elsewhereText}>
-        Waiting for you in <strong>{place}</strong>
-        {more ? ` and ${more} other ${more === 1 ? 'chat' : 'chats'}` : ''}
-      </span>
-      <Button size="small" onClick={open}>
-        Open Chat
-      </Button>
-    </div>
-  );
 }
 
 function Knock() {
