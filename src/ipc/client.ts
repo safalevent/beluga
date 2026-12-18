@@ -90,7 +90,7 @@ export type Call = <M extends Method>(method: M, ...args: Args<M>) => Promise<Re
  * current branch, and a branch picker lists the one it knows.
  * A move onto a Dev Drive that is refused says why in its sheet.
  */
-const QUIET_METHODS: ReadonlySet<Method> = new Set<Method>(['files.version', 'files.readImageFile', 'projects.plasticBranches', 'projects.moveToDevDrive']);
+const QUIET_METHODS: ReadonlySet<Method> = new Set<Method>(['files.version', 'files.localImage', 'files.readImageFile', 'projects.plasticBranches', 'projects.moveToDevDrive']);
 
 /** Whether a failed call should say so in a toast (the screen shows the rest itself). */
 export const toastsFailure = (method: Method): boolean => !QUIET_METHODS.has(method);

@@ -15,6 +15,7 @@ import { NamingRules, PR_TITLE_RULE_MAX, WORKTREE_NAME_RULE_MAX } from './naming
 import { INBOX_NEW_CHATS, INBOX_NEW_CHATS_DEFAULT } from './inbox-order.js';
 import { WRITING_STYLE_DEFAULT, WRITING_STYLES } from './writing-style.js';
 import { PlanDefaultsSchema } from './plan-defaults.js';
+import { StarterListSetting } from './starters.js';
 /** How long one check's name may be, and how many a project may have not counted (core/ci/deploy.ts). */
 export const UNCOUNTED_CHECK_MAX = 300;
 export const UNCOUNTED_CHECKS_MAX = 50;
@@ -239,6 +240,8 @@ export const Settings = z.object({
   chatPlans: z.boolean().default(false),
   /** How your agents write their prose (shared/writing-style.ts, BLG-1083): Plain English until you pick another. */
   writingStyle: z.enum(WRITING_STYLES).catch(WRITING_STYLE_DEFAULT),
+  /** Starter prompts (shared/starters.ts, BLG-1510): sent with the first message of each new chat or worktree where they belong. */
+  starters: StarterListSetting,
   /** How much of Claude's sub-agent work the chat shows. */
   subagents: z.enum(['full', 'compact', 'hidden']).default('full'),
   /** Workspace buttons you chose to hide from the top bar. */

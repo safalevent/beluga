@@ -26,7 +26,6 @@ import { useApi, useApp, useBeluga, useMachine } from '../../lib/beluga.js';
 import { type NativeSheet, closeSheet, openSheet, useSheet } from '../../lib/sheets.js';
 import { attemptStep } from '../../lib/step-attempt.js';
 import { RemoteWorktreeForm } from './RemoteWorktreeSheet.js';
-import { TemplateEditorSheet } from './TemplatesSheet.js';
 import { ContinueSheet } from './ContinueSheet.js';
 import { ForkToMacSheet } from './ForkToMacSheet.js';
 import { ForkCarrySheet } from './ForkCarrySheet.js';
@@ -190,8 +189,6 @@ export function NativeSheets() {
       return <ForkCarrySheet key={sheet.wsId} wsId={sheet.wsId} close={close} />;
     case 'peer_run':
       return <PeerRunSheet key={sheet.peerId ?? ''} {...(sheet.peerId ? { peerId: sheet.peerId } : {})} close={close} />;
-    case 'template':
-      return <TemplateEditorSheet close={close} />;
     case 'remote':
       return <RemoteWorktreeForm key={sheet.peerId} peerId={sheet.peerId} {...(sheet.project ? { project: sheet.project } : {})} close={close} />;
     case 'confirm_option':

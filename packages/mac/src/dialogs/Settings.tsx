@@ -26,9 +26,11 @@ import { themeFor } from '../lib/themes.js';
 import { useOwnNameField } from '../lib/use-own-name.js';
 import { useDocTheme } from '../components/markdown/use-doc-theme.js';
 import { ThemeGroups } from './ThemePicker.js';
+import { PromptsGroup } from './PromptsSettings.js';
 import { foldsForCategories } from '../layout/attention-model.js';
 import { ChromeAccessSettings } from '../gateway/ChromeAccessSettings.js';
 import { EnvironmentSettings } from './EnvironmentSettings.js';
+import { StartersSettings } from './StartersSettings.js';
 import { ReportProblemRow } from './ReportProblemRow.js';
 import { ContextSettings } from './ContextSettings.js';
 import { UsageLimitSettings } from './UsageLimitSettings.js';
@@ -604,19 +606,7 @@ function AgentPane() {
           <Switch label="Chat plans" on={p.chatPlans} onChange={(v) => void api.session.setPrefs({ chatPlans: v })} />
         </Row>
       </Group>
-      <Group title="Pull requests and templates">
-        <Row label="Pull request instructions" detail={state.prCustom ? 'Customized' : 'Built-in'}>
-          <Button onClick={() => void api.workbench.editPrPrompt()}>Edit…</Button>
-          {state.prCustom ? (
-            <Button variant="quiet" onClick={() => void api.workbench.resetPrPrompt()}>
-              Reset
-            </Button>
-          ) : null}
-        </Row>
-        <Row label="Templates" detail={`${state.templates.length} ways to start a task`}>
-          <Button onClick={() => ui.patch({ settings: undefined, menu: { menu: { kind: 'templates', manage: true }, selected: 0 } })}>Manage…</Button>
-        </Row>
-      </Group>
+      <PromptsGroup />
     </>
   );
 }
@@ -945,6 +935,7 @@ const BODY: Record<SettingsPane, () => ReactNode> = {
   account: AccountSettings,
   appearance: Appearance,
   claude: AgentPane,
+  starters: StartersSettings,
   traces: TracesSettings,
   notifications: NotificationSettings,
   workspaces: Workspaces,

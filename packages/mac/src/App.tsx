@@ -69,8 +69,6 @@ function useOverlays() {
         return ui.openMenu({ kind: 'model', ...(channel === 'room' || channel === 'draft' ? {} : { channel }) });
       case 'inbox':
         return ui.patch({ notices: true });
-      case 'templates':
-        return ui.openMenu({ kind: 'templates' });
       case 'handoff':
         if (wsId) ui.openMenu({ kind: 'ws_share', id: wsId, takeOver: true });
         return;

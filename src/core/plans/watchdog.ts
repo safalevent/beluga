@@ -209,7 +209,7 @@ export function pulseWords(p: TaskPulse, now: number): { readonly label: string;
     case 'paused':
       return { label: 'Paused · usage limit', sub: now < p.until ? `Resumes at ${resetWords(p.until, now)}` : 'Resuming', tone: 'warn' };
     case 'waiting':
-      return { label: 'Waiting for you', sub: 'The agent asked you something', tone: 'warn' };
+      return { label: 'Waiting for your answer', sub: 'The agent asked you something', tone: 'warn' };
     case 'needs_you':
       return { label: 'Needs you', sub: p.answered || p.cutOff ? p.reason : `Stopped twice: ${p.reason}`, tone: 'warn' };
   }

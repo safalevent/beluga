@@ -15,9 +15,12 @@ const Saved = z.object({
   me: Me.nullable().default(null),
   channels: z.record(z.string(), z.string()).default({}),
   defaultProject: z.string().nullable().default(null),
+  /** Mentions start nothing on your computers until then (ms; SLACK_PAUSE_FOREVER: until you turn it back on). */
+  pausedUntil: z.number().int().nonnegative().nullable().default(null),
   prefsAt: z.number().int().nonnegative().default(0),
   /** Thread → the chat a mention there started (`<channel>:<thread ts>` → `ws:<id>`), for follow-ups and replies. */
-  threads: z.record(z.string(), z.object({ chat: z.string(), at: z.number() })).default({}),
+  /** `quiet`: its chat's replies to Slack were turned off (the reactions go on). `last`: the newest mention sent to it (its ts). */
+  threads: z.record(z.string(), z.object({ chat: z.string(), at: z.number(), quiet: z.boolean().optional(), last: z.string().optional() })).default({}),
 });
 export type SlackSaved = z.infer<typeof Saved>;
 
@@ -46,8 +49,21 @@ export function saveSlack(file: string | null, saved: SlackSaved): void {
   renameSync(tmp, file);
 }
 
-/** The thread map with `key` added (newest kept). */
-export function withThread(threads: SlackSaved['threads'], key: string, chat: string, at: number): SlackSaved['threads'] {
-  const entries = Object.entries({ ...threads, [key]: { chat, at } }).sort((a, b) => b[1].at - a[1].at).slice(0, MAX_THREADS);
+/** The thread map with `key` added or moved on to the mention `last` (newest kept; a chat's quiet stays). */
+export function withThread(threads: SlackSaved['threads'], key: string, chat: string, at: number, last?: string): SlackSaved['threads'] {
+  const was = threads[key];
+  const entry = { chat, at, ...(was?.chat === chat && was.quiet ? { quiet: true } : {}), ...(last ? { last } : {}) };
+  const entries = Object.entries({ ...threads, [key]: entry }).sort((a, b) => b[1].at - a[1].at).slice(0, MAX_THREADS);
   return Object.fromEntries(entries);
+}
+
+/** The thread map with `chat`'s replies to Slack on or off. */
+export function withReplies(threads: SlackSaved['threads'], chat: string, on: boolean): SlackSaved['threads'] {
+  return Object.fromEntries(
+    Object.entries(threads).map(([key, t]) => {
+      if (t.chat !== chat) return [key, t];
+      const { quiet: _was, ...rest } = t;
+      return [key, on ? rest : { ...rest, quiet: true }];
+    }),
+  );
 }

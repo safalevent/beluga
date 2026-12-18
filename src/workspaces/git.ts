@@ -530,9 +530,12 @@ export async function catchUpForDelete(repo: string, branch: string, base: strin
 /** Status reads run a few at a time (each is one or two git processes): a refresh of many worktrees never forks dozens at once. */
 export const statusSlots = limiter(4);
 
-/** Uncommitted file count plus commits ahead/behind `base`. `shipped`: its merged pull requests' heads (see unpushedCommits). */
-export function status(dir: string, base?: string, shipped: readonly string[] = []): Promise<Status> {
-  return statusSlots(() => readStatus(dir, base, shipped));
+/**
+ * Uncommitted file count plus commits ahead/behind `base`. `shipped`: its merged pull requests' heads (see unpushedCommits).
+ * `merged`: the commit Beluga merged into the base (Merge into main, a merged PR): while HEAD is still that commit, its work is landed.
+ */
+export function status(dir: string, base?: string, shipped: readonly string[] = [], merged?: string): Promise<Status> {
+  return statusSlots(() => readStatus(dir, base, shipped, merged));
 }
 
 /**
@@ -617,8 +620,8 @@ export async function refsMark(dir: string): Promise<string | undefined> {
  * Commits ahead of and behind `base`, whether they landed there, and how many are pushed nowhere:
  * git asked only when its refs moved (or every few minutes), or a pull request of it merged since.
  */
-async function countAgainst(dir: string, base: string, shipped: readonly string[]): Promise<{ ahead: number; behind: number; landed: boolean; unpushed: number }> {
-  const key = `${dir}\0${base}\0${shipped.join(' ')}`;
+async function countAgainst(dir: string, base: string, shipped: readonly string[], merged?: string): Promise<{ ahead: number; behind: number; landed: boolean; unpushed: number }> {
+  const key = `${dir}\0${base}\0${shipped.join(' ')}\0${merged ?? ''}`;
   // Marked before git counts, so a ref that moves while it counts shows as a change next time.
   const mark = await refsMark(dir).catch(() => undefined);
   const known = refsCounts.get(key);
@@ -627,7 +630,9 @@ async function countAgainst(dir: string, base: string, shipped: readonly string[
   const behind = Number(counts?.[0] ?? 0) || 0;
   const ahead = Number(counts?.[1] ?? 0) || 0;
   // Nothing ahead: merged and pushed by hand (or a fresh branch), told apart by the work made here (BLG-1428).
-  const landed = ahead > 0 ? await hasLanded(dir, base) : await madeHereLanded(dir, base);
+  // Beluga merged this very commit (a squash whose result main has since changed, or that took
+  // conflict fixes, reads unlike the branch): it's in the base, though none of its commits are.
+  const landed = ahead > 0 ? (await isMergedHead(dir, merged)) || (await hasLanded(dir, base)) : await madeHereLanded(dir, base);
   // What a merged pull request had is on GitHub for good (BLG-833): the Delete step's hint agrees with Delete's own check.
   const unpushed = ahead > 0 && !landed ? await countUnpushed(dir, 'HEAD', base, await shippedHeads(dir, shipped)) : 0;
   if (refsCounts.size > 2000) refsCounts.clear();
@@ -636,7 +641,13 @@ async function countAgainst(dir: string, base: string, shipped: readonly string[
   return { ahead, behind, landed, unpushed };
 }
 
-async function readStatus(dir: string, base?: string, shipped: readonly string[] = []): Promise<Status> {
+/** Whether HEAD is `merged`, the commit Beluga merged into the base. */
+async function isMergedHead(dir: string, merged: string | undefined): Promise<boolean> {
+  if (!merged) return false;
+  return (await tryGit(dir, ['rev-parse', 'HEAD']))?.trim() === merged;
+}
+
+async function readStatus(dir: string, base?: string, shipped: readonly string[] = [], merged?: string): Promise<Status> {
   // Never take the index lock just to look: a commit (yours or Claude's) may be running.
   // Always asked: files you edit, and new ones, change nothing git's refs or index would show.
   if (!inGit(dir)) throw new GitError('not a git repository');
@@ -644,7 +655,7 @@ async function readStatus(dir: string, base?: string, shipped: readonly string[]
   const [head = '', ...files] = out.split('\n').filter(Boolean);
   const branch = /^## (?:No commits yet on )?([^.\s]+)/.exec(head)?.[1];
   if (base) {
-    const { ahead, behind, landed, unpushed } = await countAgainst(dir, base, shipped);
+    const { ahead, behind, landed, unpushed } = await countAgainst(dir, base, shipped, merged);
     return { branch, changed: files.length, ahead, behind, ...(landed ? { landed: true as const } : {}), ...(unpushed ? { unpushed } : {}) };
   }
   // "## main...origin/main [ahead 1, behind 2]": how the checkout compares to what it tracks.

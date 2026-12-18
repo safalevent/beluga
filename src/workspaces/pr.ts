@@ -1,9 +1,8 @@
 import { execFile } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import type { PrCheck, PrFork, PullRequest } from '../core/work-store.js';
 import { GIT_IN_ENGLISH, gitEnv, pullHeadRef } from './git.js';
-import { belugaHome } from './store.js';
 import { belugaEnv, runnable } from '../core/beluga-env.js';
 import { type GitSetup, type GitTroubleKind, classifyGitError, httpsRemoteOf } from '../shared/git-trouble.js';
 import { rememberSshRoute, sshArgsFor, withSshRoutes } from './ssh-routes.js';
@@ -13,60 +12,25 @@ import { azureRepoOf } from './azure.js';
 import { azureCreatePr, azureDisableAutoComplete, azureFindPr, azureListPrs, azureMarkReady, azureMergePr, azurePrBranches } from './azure-api.js';
 export { describePr } from '../shared/format.js';
 import { prTitleRuleText } from '../shared/naming.js';
+import { DEFAULT_PR_PROMPT, fillPrompt } from '../shared/editable-prompts.js';
+import { customPrompt, ensurePromptFile, promptFile, promptText, resetPrompt } from './prompts.js';
 
 /**
- * What Claude does when you click PR. Edit it in Settings → Claude → Pull request
- * instructions (saved to ~/.beluga/prompts/pull-request.md). {{branch}}, {{base}},
+ * What Claude does when you click PR. Edit it in Settings › Agent › Prompts (saved to
+ * ~/.beluga/prompts/pull-request.md, workspaces/prompts.ts). {{branch}}, {{base}},
  * {{baseBranch}} and {{project}} are filled in.
  */
-export const DEFAULT_PR_PROMPT = `Open a pull request for the work in this workspace.
+export { DEFAULT_PR_PROMPT };
 
-1. Look at everything that changed compared to {{base}} (git log {{base}}..HEAD and git diff {{base}}).
-2. If there are uncommitted changes that belong to this work, commit them with a clear conventional-commit
-   message. Never commit secrets, .env files or unrelated changes.
-3. Push {{branch}} to origin (set the upstream). If git rejects it as non-fast-forward because the
-   branch's last pull request was already merged and GitHub's copy is exactly that pull request's head
-   (gh pr view {{branch}} --json state,headRefOid), push with --force-with-lease={{branch}}:<that sha>.
-   Never force-push otherwise: say what's on GitHub that isn't here instead.
-4. Write the pull request so a reviewer understands it in 30 seconds:
-   - Title: short and imperative, under 70 characters (for example "Add session auth to the payments API").
-   - Description, short and easy to read:
-     ## What
-     2 to 4 bullets on what changed.
-     ## Why
-     One or two sentences on the problem it solves.
-     ## How to test
-     The commands or steps to check it.
-     Mention anything risky, unfinished or worth a closer look.
-5. Create it with: gh pr create --base {{baseBranch}} --head {{branch}} --title "<title>" --body-file <file>
-   (write the body to a temporary file first). If an open pull request for {{branch}} already exists,
-   push the new commits and update its title and description with gh pr edit instead.
-6. Reply with the pull request URL and a one-paragraph explanation of the change.`;
-
-export const prPromptFile = (): string => path.join(belugaHome(), 'prompts', 'pull-request.md');
+export const prPromptFile = (): string => promptFile('pull-request');
 
 /** Your customized instructions, if you saved any. */
-export function customPrPrompt(file = prPromptFile()): string | undefined {
-  try {
-    const text = readFileSync(file, 'utf8').trim();
-    return text && text !== DEFAULT_PR_PROMPT.trim() ? text : undefined;
-  } catch {
-    return undefined;
-  }
-}
+export const customPrPrompt = (file = prPromptFile()): string | undefined => customPrompt('pull-request', file);
 
 /** Make sure the file exists (with the built-in text) so it can be opened in an editor. */
-export function ensurePrPromptFile(file = prPromptFile()): string {
-  if (!existsSync(file)) {
-    mkdirSync(path.dirname(file), { recursive: true });
-    writeFileSync(file, `${DEFAULT_PR_PROMPT}\n`);
-  }
-  return file;
-}
+export const ensurePrPromptFile = (file = prPromptFile()): string => ensurePromptFile('pull-request', file);
 
-export function resetPrPrompt(file = prPromptFile()): void {
-  rmSync(file, { force: true });
-}
+export const resetPrPrompt = (): void => resetPrompt('pull-request');
 
 export interface PrContext {
   readonly branch: string;
@@ -83,39 +47,30 @@ export interface PrContext {
 /** The full prompt Claude gets for one PR. */
 export function buildPrPrompt(ctx: PrContext, template = customPrPrompt() ?? DEFAULT_PR_PROMPT): string {
   const baseBranch = ctx.base.replace(/^origin\//, '');
-  const filled = template.replaceAll('{{branch}}', ctx.branch).replaceAll('{{baseBranch}}', baseBranch).replaceAll('{{base}}', ctx.base).replaceAll('{{project}}', ctx.project);
+  const filled = fillPrompt(template, { branch: ctx.branch, baseBranch, base: ctx.base, project: ctx.project });
   const project = ctx.projectPrompt?.trim() ? `\n\nProject guidelines for pull requests (from the project's beluga.json):\n${ctx.projectPrompt.trim()}` : '';
   const title = ctx.titleRule?.trim() ? `\n\n${prTitleRuleText(ctx.titleRule)}` : '';
   const extra = ctx.extra?.trim() ? `\n\nFor this pull request, also: ${ctx.extra.trim()}` : '';
   return `${filled}${project}${title}${extra}`;
 }
 
-/** Ask Claude to fix the failing checks on a PR. */
 /**
  * GitHub says the PR conflicts with its base: Claude brings the base in, resolves, and pushes. A PR
  * on a fork's original (`original`) conflicts with the original's branch, fetched from there.
  */
 export const resolvePrConflictsPrompt = (pr: PullRequest, base: string, original?: { readonly url: string; readonly branch: string }): string =>
-  [
-    `Pull request #${pr.number} (${pr.url}) has merge conflicts with ${original ? `${original.url.replace(/^https:\/\/[^/]+\//, '')}'s ${original.branch}` : base}, so GitHub can't merge it. Resolve them on this branch:`,
-    original
-      ? `1. Commit anything uncommitted first. Then \`git fetch ${original.url}.git ${original.branch}\` (no new remote) and \`git merge FETCH_HEAD\` (a merge, not a rebase: never rewrite what's pushed).`
-      : `1. Commit anything uncommitted first. Then \`git fetch origin\` and \`git merge origin/${base}\` (a merge, not a rebase: never rewrite what's pushed).`,
-    "2. For each conflicted file, read both sides and the commits behind them, and keep both intents; don't just pick one side. Remove every conflict marker.",
-    '3. Run the typecheck and the tests that cover what changed, and fix what the merge broke.',
-    `4. Commit the merge and \`git push\` (never force-push). Then say in a few lines which files conflicted and how you resolved each.`,
-  ].join('\n');
+  promptText('resolve-conflicts', {
+    number: String(pr.number),
+    url: pr.url,
+    against: original ? `${original.url.replace(/^https:\/\/[^/]+\//, '')}'s ${original.branch}` : base,
+    bringIn: original ? `\`git fetch ${original.url}.git ${original.branch}\` (no new remote) and \`git merge FETCH_HEAD\`` : `\`git fetch origin\` and \`git merge origin/${base}\``,
+  });
 
 /** After its PR merged, you carry on here but the branch has newer commits: Claude catches it up with the base. */
-export const catchUpPrompt = (pr: PullRequest, base: string): string =>
-  [
-    `Pull request #${pr.number} was merged into ${base}, and this branch has carried on since. Bring it up to date so the next pull request only has the new work:`,
-    `\`git fetch origin\`, then \`git merge origin/${base}\`. Resolve any conflicts keeping both intents, run the tests that cover what changed, and commit the merge. Don't push or open a pull request.`,
-    'Then say in one or two lines what is on this branch now that is not in the base yet.',
-  ].join('\n');
+export const catchUpPrompt = (pr: PullRequest, base: string): string => promptText('catch-up', { number: String(pr.number), base });
 
-export const fixChecksPrompt = (pr: PullRequest): string =>
-  `The checks on pull request #${pr.number} (${pr.url}) are failing. Use gh pr checks ${pr.number} and gh run view --log-failed to find out why, fix it, run the tests, commit and push. Then say what was wrong.`;
+/** Ask Claude to fix the failing checks on a PR. */
+export const fixChecksPrompt = (pr: PullRequest): string => promptText('fix-checks', { number: String(pr.number), url: pr.url });
 
 // Never wait on a username prompt nobody can answer (the daemon has no terminal): fail and say so.
 const QUIET_ENV = { ...GIT_IN_ENGLISH, GIT_TERMINAL_PROMPT: '0', GH_PROMPT_DISABLED: '1', GH_NO_UPDATE_NOTIFIER: '1' };

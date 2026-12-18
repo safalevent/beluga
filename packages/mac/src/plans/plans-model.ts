@@ -24,7 +24,7 @@ export const TASK_STATE: Readonly<Record<TaskState, { readonly label: string; re
   blocked: { label: 'Waiting', tone: 'muted' },
   ready: { label: 'Ready', tone: 'accent' },
   running: { label: 'Working', tone: 'claude' },
-  asking: { label: 'Waiting for you', tone: 'warn' },
+  asking: { label: 'Waiting for your answer', tone: 'warn' },
   idle: { label: 'Stopped without finishing', tone: 'warn' },
   stalled: { label: 'Needs you', tone: 'warn' },
   review: { label: 'In review', tone: 'info' },

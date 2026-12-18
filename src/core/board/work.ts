@@ -5,6 +5,7 @@ import { personMentions } from '../person-mentions.js';
 import { teammatesOf } from '../team/model.js';
 import { slugify } from '../../agent/namer.js';
 import { namingFor, taskNameText } from '../../shared/naming.js';
+import { pickStarters, withStarters } from '../../shared/starters.js';
 import { onPlastic } from '../branch-state.js';
 import { isSecretPath } from '../shares.js';
 import { isAssistant } from '../../shared/assistant.js';
@@ -514,7 +515,7 @@ export class BoardWork {
    * with `claude`, your Claude starts on the task there with its brief. → the workspace's id.
    * The worktree runs `opts.agent`, else the task's own agent, else your default (BLG-497).
    */
-  async start(ref: string, opts: { /** Who started it from another screen: an external agent, with its own label. */ readonly by?: Actor; readonly claude?: boolean; readonly base?: string; readonly quiet?: boolean; readonly agent?: AgentRef; /** What your Claude is told instead of working the task through (it implies `claude`), and the line the conversation shows for it. */ readonly prompt?: (issue: Issue, ws: Workspace) => string; readonly shown?: string; /** With `claude`: Plan First or Advanced Planning, set in the worktree before its agent gets the brief. */ readonly mode?: StartMode; /** A Plastic task: its work as pending changes in the main folder (true), or on its own branch (false). Unset: the project's default. */ readonly pending?: boolean; /** Straight to main: its work lands on its base each time its agent finishes. */ readonly land?: boolean; /** With `claude`: your own words for its agent, after the brief. */ readonly note?: string; /** The start that set the task preparing (B2-155): it may go on. */ readonly preparing?: boolean } = {}): Promise<string> {
+  async start(ref: string, opts: { /** Who started it from another screen: an external agent, with its own label. */ readonly by?: Actor; readonly claude?: boolean; readonly base?: string; readonly quiet?: boolean; readonly agent?: AgentRef; /** What your Claude is told instead of working the task through (it implies `claude`), and the line the conversation shows for it. */ readonly prompt?: (issue: Issue, ws: Workspace) => string; readonly shown?: string; /** With `claude`: Plan First or Advanced Planning, set in the worktree before its agent gets the brief. */ readonly mode?: StartMode; /** A Plastic task: its work as pending changes in the main folder (true), or on its own branch (false). Unset: the project's default. */ readonly pending?: boolean; /** Straight to main: its work lands on its base each time its agent finishes. */ readonly land?: boolean; /** With `claude`: your own words for its agent, after the brief. */ readonly note?: string; /** The start that set the task preparing (B2-155): it may go on. */ readonly preparing?: boolean; /** The starter prompts the box left on, by id (unset: the project's that are on; BLG-1510). */ readonly starters?: readonly string[] } = {}): Promise<string> {
     const controller = this.deps.controller;
     if (!controller) throw new Error('Worktrees need a project folder');
     // Claude still writing it: its worktree is named after, and Claude starts with, the real words.
@@ -561,8 +562,10 @@ export class BoardWork {
     // An epic whose sub-tasks run in other repos: a worktree in each, and this one's Claude works in all of them.
     const along = await this.startAlong(this.board.need(issue.id), name, opts.agent ?? issue.agent);
     const mode = opts.claude && opts.mode ? this.planningIn(`${WS}${ws.id}`, opts.mode) : undefined;
-    if (opts.prompt) this.deps.askClaude(opts.prompt(this.board.need(issue.id), ws), `${WS}${ws.id}`, opts.shown);
-    else if (opts.claude) this.deps.askClaude(withNote(startPrompt(this.board.need(issue.id), along.map((w) => this.repoName(w.projectId) ?? w.name), mode), opts.note), `${WS}${ws.id}`);
+    // Your starter prompts for this project go with its agent's first message (BLG-1510).
+    const starters = pickStarters(this.deps.store.getState().prefs.starters, { project: project?.name }, opts.starters);
+    if (opts.prompt) this.deps.askClaude(withStarters(opts.prompt(this.board.need(issue.id), ws), starters), `${WS}${ws.id}`, opts.shown);
+    else if (opts.claude) this.deps.askClaude(withStarters(withNote(startPrompt(this.board.need(issue.id), along.map((w) => this.repoName(w.projectId) ?? w.name), mode), opts.note), starters), `${WS}${ws.id}`);
     return ws.id;
   }
 

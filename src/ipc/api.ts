@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { EDITABLE_PROMPT_IDS } from '../shared/editable-prompts.js';
 import { COPY_KINDS, COPY_MODES } from '../shared/worktree-copy.js';
 import { PlanDone } from '../shared/plan-done.js';
 import { AgentRef, ClaudeAnswer, GuestCan, WsRole } from '../protocol.js';
@@ -61,6 +62,7 @@ import { AUTOPILOT_WAIT_MAX } from '../shared/autopilot-wait.js';
 import { PlanDefaultsPatch } from '../shared/plan-defaults.js';
 import { INBOX_NEW_CHATS } from '../shared/inbox-order.js';
 import { WRITING_STYLES } from '../shared/writing-style.js';
+import { STARTERS_MAX, StarterList } from '../shared/starters.js';
 
 /**
  * Everything a client can ask Beluga to do, in one list. The daemon validates every call
@@ -172,6 +174,8 @@ export const PrefsPatch = z
     panelWrap: bool,
     chatPlans: bool,
     writingStyle: z.enum(WRITING_STYLES),
+    // Starter prompts (BLG-1510): the whole list each time.
+    starters: StarterList,
     subagents: z.enum(['full', 'compact', 'hidden']),
     hiddenButtons: z.array(z.string().max(40)).max(40),
     friendWorktrees: z.enum(['ask', 'off']),
@@ -195,6 +199,8 @@ export const PrefsPatch = z
 /** Environment variables for one place (names checked; empty rows are skipped). */
 /** A new chat's or worktree's own model and effort, picked on its page (unset: Settings'). */
 const OwnPick = { model: opt(z.string().min(1).max(80)), effort: opt(z.enum([...EFFORTS, 'auto'])) };
+/** The starter prompts the box left on for a first message, by id (unset: the ones that are on; BLG-1510). */
+const StarterPicks = opt(z.array(z.string().max(40)).max(STARTERS_MAX));
 const EnvRows = z.array(z.object({ key: z.union([z.literal(''), z.string().regex(ENV_KEY, 'Use letters, digits and _ only').max(200)]), value: z.string().max(MAX_ENV_VALUE) })).max(MAX_ENV_VARS + 50);
 
 const WorkspaceTab = z.enum(['chat', 'files', 'review', 'terminal']);
@@ -356,6 +362,8 @@ export const API = {
   'files.readImageFile': args(Location),
   // Which version of a file this is, without reading it: → { size, mtime (ms) }. A picture kept by its path is read again once either changes (BLG-749).
   'files.version': args(Location),
+  // A picture on this computer by its whole path, in one trip, for a chat on your own screen (BLG-1515): → { size, mtime, mediaType, data (base64) }, or { same: true, size, mtime } when `have` is still its version (no bytes). Never a secret, only pictures, up to 10 MB.
+  'files.localImage': args(z.string().min(1).max(4096), z.object({ size: z.number().min(0), mtime: z.number().min(0) }).strict().optional()),
   // A file's text without opening it in the viewer (the Mac Changes tab shows a changed file as itself): → { content, truncated }.
   'files.read': args(Location),
   // One piece of a file's text (BLG-791): `length` bytes from `offset`, ended on a line → TextRange { content, offset, next?, total, mtime, binary?, stale? }. `cache`: a copy fetched moments ago will do (on a computer, this Mac's cache answers it).
@@ -376,13 +384,13 @@ export const API = {
   // `titleFrom`: the first message its title was cut from, so a small model's title may take its place (prefs.generateChatTitles; left out: the title stays).
   'workspaces.newChat': args(id, z.string().max(200), opt(path.nullable()), opt(z.object({ titleFrom: opt(str) }))),
   // `terminal`: you see it as its agent's terminal, so that opens on the message (BLG-553).
-  'workspaces.startChat': args(id, str, opt(path.nullable()), opt(z.object({ terminal: opt(bool), plan: opt(bool), agent: opt(AgentRef), ...OwnPick }))),
+  'workspaces.startChat': args(id, str, opt(path.nullable()), opt(z.object({ terminal: opt(bool), plan: opt(bool), agent: opt(AgentRef), starters: StarterPicks, ...OwnPick }))),
   // → the new worktree's id. `plan`: its Claude plans first. `tasks`: Plan with Tasks, its conversation is a
   // draft plan's home, written from the first message. `quiet`: started from the phone, the Mac's window stays put.
   // `id`: the id it gets, chosen by the screen that shows it as being made already (BLG-942; taken only when free).
   // `land`: Straight to main, its work lands on its base in the main folder each time its agent's turn ends (no PR).
   // `pending`: a Plastic task in pending changes mode or not (unset: the project's default; docs/plastic.md, Pending changes).
-  'workspaces.startWorktree': args(id, str, opt(z.object({ base: opt(z.string().min(1).max(250)), name: opt(z.string().max(200)), plan: opt(bool), tasks: opt(bool), quiet: opt(bool), agent: opt(AgentRef), terminal: opt(bool), id: opt(WorktreeId), vars: opt(EnvRows), land: opt(bool), pending: opt(bool), copy: opt(CopyKindArg), ...OwnPick }))),
+  'workspaces.startWorktree': args(id, str, opt(z.object({ base: opt(z.string().min(1).max(250)), name: opt(z.string().max(200)), plan: opt(bool), tasks: opt(bool), quiet: opt(bool), agent: opt(AgentRef), terminal: opt(bool), id: opt(WorktreeId), vars: opt(EnvRows), land: opt(bool), pending: opt(bool), copy: opt(CopyKindArg), starters: StarterPicks, ...OwnPick }))),
   // What a new worktree can start from: → { base: the default, branches: default first, then newest }.
   'workspaces.branches': args(id),
   /** Take Over Here (BLG-1340): work another device of yours asked for becomes this computer's own. */
@@ -544,6 +552,9 @@ export const API = {
   'workbench.refreshPrs': args(opt(z.union([id, z.object({ reason: z.enum(['focus', 'push']), id: opt(id) }).strict()])), opt(bool)),
   'workbench.editPrPrompt': args(),
   'workbench.resetPrPrompt': args(),
+  // Settings › Agent › Prompts (BLG-1509): open your copy of one prompt in your editor, or go back to the built-in text.
+  'workbench.editPrompt': args(z.enum(EDITABLE_PROMPT_IDS)),
+  'workbench.resetPrompt': args(z.enum(EDITABLE_PROMPT_IDS)),
   'workbench.measureDisk': args(),
   // Check Again (BLG-507): every agent asked now (Claude Code signed in? Codex installed and signed in?) → RuntimeChoice[].
   'workbench.checkAgents': args(),
@@ -551,8 +562,6 @@ export const API = {
   'workbench.agentSignIn': args(z.string().regex(/^[a-z][\w-]{0,31}$/)),
   'workbench.search': args(z.string().max(500)),
   'workbench.openHit': args(z.number().int().min(0)),
-  'workbench.saveTemplate': args(str, opt(bool)),
-  'workbench.removeTemplate': args(id),
 
   // ---- terminals (the bytes themselves stream separately; see protocol.ts)
   'terminals.shell': args(id, opt(TermSize)),

@@ -170,7 +170,7 @@ export function systemDeps(version: string, log: (line: string) => void): StaleD
     command: (pid) => {
       if (process.platform === 'win32') return undefined;
       try {
-        return execFileSync('/bin/ps', ['-o', 'command=', '-p', String(pid)], { encoding: 'utf8', timeout: 2_000 }).trim() || undefined;
+        return execFileSync('/bin/ps', ['-o', 'command=', '-p', String(pid)], { encoding: 'utf8', timeout: 2_000, windowsHide: true }).trim() || undefined;
       } catch {
         return undefined;
       }

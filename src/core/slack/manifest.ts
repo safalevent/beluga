@@ -8,12 +8,16 @@ export const BOT_SCOPES = [
   'app_mentions:read',
   'chat:write',
   'channels:history',
+  // Images and files in a thread, for the brief (thread-files.ts).
+  'files:read',
   'channels:read',
   'groups:history',
   'groups:read',
   'im:history',
   'im:write',
   'mpim:history',
+  // The bot's progress on a mention: 👀, ⏳, 🙋, then ✅ or ❌ (reactions.ts).
+  'reactions:write',
   'users:read',
 ] as const;
 

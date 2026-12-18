@@ -138,7 +138,9 @@ export interface PlanPlace {
 /** The plan a conversation belongs to: a task worktree's chat (the board task's plan), or the plan's home chat. */
 export function planOfChannel(state: Pick<DomainState, 'plans' | 'board'>, channel: string | undefined): PlanPlace | undefined {
   if (!channel?.startsWith('ws:')) return undefined;
-  const issue = issueForWorkspace(state.board, channel.slice(3));
+  // A milestone's worktree links all its tasks (BLG-1511): the one it's on is the one In Progress there.
+  const id = channel.slice(3);
+  const issue = state.board.issues.find((i) => i.status === 'in_progress' && i.worktrees.at(-1) === id) ?? issueForWorkspace(state.board, id);
   const plan = issue?.plan ? planById(state.plans, issue.plan.id) : undefined;
   if (issue?.plan && plan) return { plan, issue, task: issue.plan.task };
   const home = planForHome(state.plans, channel) ?? checkerOf(state.plans, channel)?.plan;

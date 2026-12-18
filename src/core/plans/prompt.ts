@@ -27,6 +27,17 @@ const STATE_WORDS: Readonly<Record<TaskView['state'], string>> = {
   missing: 'its task was deleted',
 };
 
+/**
+ * A task's state as plan_get and plan_start_task say it (BLG-1511): with who has it (its milestone's
+ * agent took it up, or has it next) and, while it asks, the question the user hasn't answered yet.
+ */
+export function taskStateWords(t: TaskView): string {
+  const words = t.state === 'ready' && t.queued ? 'handed to its milestone’s agent, next in its order' : STATE_WORDS[t.state];
+  const picked = t.pickedUp ? ' (its milestone’s agent took it up)' : '';
+  const asked = t.state === 'asking' && t.question ? `: “${t.question.replace(/\s+/g, ' ').slice(0, 300)}”` : '';
+  return `${words}${picked}${asked}`;
+}
+
 const MILESTONE_WORDS: Readonly<Record<MilestoneView['state'], string>> = {
   draft: 'draft',
   later: 'waiting on earlier milestones',
@@ -415,7 +426,7 @@ export function describePlan(view: PlanView, now = Date.now(), projects: readonl
   const titleOf = new Map(body.milestones.map((m) => [m.id, m.title]));
   body.milestones.forEach((m, i) => {
     const mv = view.milestones.find((x) => x.milestone.id === m.id);
-    lines.push('', `## ${i + 1}. ${m.title} [id ${m.id}]${mv && plan.body ? ` — ${MILESTONE_WORDS[mv.state]}` : ''}${m.autonomy ? ` · ${m.autonomy}` : ''}`);
+    lines.push('', `## ${i + 1}. ${m.title} [id ${m.id}]${mv && plan.body ? ` — ${MILESTONE_WORDS[mv.state]}${milestoneAsks(mv)}` : ''}${m.autonomy ? ` · ${m.autonomy}` : ''}`);
     lines.push(runsWith(body, m.id, titleOf));
     const when = plan.body ? milestoneTimeFacts(mv?.run, now) : [];
     if (when.length) lines.push(`Times: ${when.join(' · ')}`);
@@ -425,7 +436,7 @@ export function describePlan(view: PlanView, now = Date.now(), projects: readonl
     for (const t of m.tasks) {
       const tv = plan.draft ? undefined : live.get(t.id);
       const facts = [
-        tv ? STATE_WORDS[tv.state] : undefined,
+        tv ? taskStateWords(tv) : undefined,
         tv?.issue?.key,
         ...(tv ? taskTimeFacts(tv.issue, tv.pulse, now) : []),
         t.estimate ? `${t.estimate} pts` : undefined,
@@ -444,6 +455,13 @@ export function describePlan(view: PlanView, now = Date.now(), projects: readonl
   const warnings = plan.draft ? coherenceWarnings(plan.draft) : [];
   if (warnings.length) lines.push('', 'Warnings (fix them, or say why they are fine):', ...warnings.map((w) => `- ${w}`));
   return lines.filter((l) => l !== '').join('\n');
+}
+
+/** “ · its agent waits for the user's answer on BLG-12”: a milestone whose Claude asks (BLG-1511). */
+function milestoneAsks(mv: MilestoneView): string {
+  if (mv.agentNow?.kind !== 'waiting') return '';
+  const on = mv.tasks.find((t) => t.state === 'asking' && t.worktree === mv.agent?.worktree);
+  return ` · its agent waits for the user's answer${on?.issue ? ` on ${on.issue.key}` : ''}`;
 }
 
 /** When a milestone runs: "after …" what it depends on, or "runs alongside …" the others (said or inferred). */

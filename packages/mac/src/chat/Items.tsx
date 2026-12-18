@@ -3,6 +3,7 @@ import type { LogItem, ShellItem } from '@beluga/core/store.js';
 import { HIDDEN_STEPS, isRunning } from '@beluga/ui/format.js';
 import { formatDuration } from '@beluga/shared/text.js';
 import { splitImages } from '@beluga/shared/attachment-links.js';
+import { splitStarters } from '@beluga/shared/starters.js';
 import { READS_AFTER_STEP, STEERED_IN, STOPPING_FOR, type SteeredMessage, isLimitNotice } from '@beluga/shared/claude-notices.js';
 import { CONTINUE_PROMPT, type RunFailure, decodeFailure, failureTitle, resetWords } from '@beluga/shared/run-failure.js';
 import { autoContinueFor, chatsOff, limitResumeAt, sessionSkip } from '@beluga/shared/auto-continue.js';
@@ -31,6 +32,7 @@ import { hasSubscriptions, subscriptionIn } from '@beluga/shared/subscriptions.j
 import { brandText } from '../lib/brand.js';
 import { messageItems } from './message-menu.js';
 import { Markdown } from './Markdown.js';
+import { SentStarters } from './SentStarters.js';
 import { AgentSteps, StepsFold, StepsToggle } from './steps/AgentSteps.js';
 import { McpApps } from './mcp-app/McpApps.js';
 import { useDisclosure } from './steps/step-memory.js';
@@ -45,6 +47,8 @@ import { TaskCard } from '../gateway/TaskCard.js';
 import { SlotWaitNotice } from './SlotWait.js';
 import { continuedWords, stalledChats } from './stalled-chats.js';
 import { EditPrompt } from './EditPrompt.js';
+import { SlackBriefCard } from './SlackBriefCard.js';
+import { parseSlackBrief } from '@beluga/shared/slack-brief.js';
 import { statusOf } from './item-status.js';
 import { findWorkspace } from '@beluga/ui/workspace-models.js';
 import { PersonButton } from '../network/PersonProfile.js';
@@ -193,7 +197,13 @@ export const ChatRow = memo(function ChatRow({ item, continued, ends = true, min
   countRender(`chat:${item.id}`);
   const prefs = usePrefs();
   // Screenshots and other images sent with the message show as pictures, under its words.
-  const { text, images } = useMemo(() => splitImages(item.text), [item.text]);
+  // A first message's starter prompts (BLG-1510) show under it by name, not in its bubble.
+  const { text, images, starters, words } = useMemo(() => {
+    const sent = splitStarters(item.text);
+    return { ...splitImages(sent.words), starters: sent.starters, words: sent.words };
+  }, [item.text]);
+  // A Slack mention's brief: a card, not the agent's tags and note.
+  const slack = useMemo(() => (mine && !item.byAgent ? parseSlackBrief(words) : undefined), [mine, item.byAgent, words]);
   const menu = useMenuContext();
   // The lightbox reads the pictures from the computer this chat is on (a remote computer's page, BLG-784).
   const { client: from } = useBeluga();
@@ -202,7 +212,7 @@ export const ChatRow = memo(function ChatRow({ item, continued, ends = true, min
   // The message you just sent flies in from the box (see flight.ts).
   const row = useRef<HTMLDivElement>(null);
   const own = mine && !item.byAgent;
-  useFlightLanding(row, item.channel, 'chat', item.text, own);
+  useFlightLanding(row, item.channel, 'chat', starters.length ? text : item.text, own);
   // Sent by a button (no flight from the box): written in instead of popping up (see write-in.ts).
   useWriteIn(row, item.id, item.ts, own && !steer);
   // Read by the agent while it waited at the bottom: it glides up to where it was read (BLG-1262).
@@ -238,13 +248,19 @@ export const ChatRow = memo(function ChatRow({ item, continued, ends = true, min
                   </span>
                 ) : null}
                 <div className={s.bubble} title={time(item.ts)} data-bubble="">
-                  <Folding>
-                    <Markdown text={text} paths localImages mentions={mentions} tasks typed />
-                  </Folding>
+                  {slack ? (
+                    <SlackBriefCard brief={slack} />
+                  ) : (
+                    <Folding>
+                      <Markdown text={text} paths localImages mentions={mentions} tasks typed />
+                    </Folding>
+                  )}
+                  <SentStarters starters={starters} />
                 </div>
               </div>
             ) : null}
-            <ImageGrid images={images} />
+            {/* A Slack brief shows its photos with the posts they came from. */}
+            {slack ? null : <ImageGrid images={images} />}
             {reactions.chips}
             {steer ? <SteerWaiting steer={steer} channel={item.channel} /> : read ? <SteerRead /> : null}
             {item.request && item.channel ? <Delivery request={item.request} channel={item.channel} /> : null}
@@ -279,6 +295,7 @@ export const ChatRow = memo(function ChatRow({ item, continued, ends = true, min
                 <Folding>
                   <Markdown text={text} paths={mine} localImages={mine} mentions={mentions} tasks={mine} typed />
                 </Folding>
+                <SentStarters starters={starters} />
               </div>
             ) : null}
             <ImageGrid images={images} />

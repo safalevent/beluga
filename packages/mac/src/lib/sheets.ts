@@ -19,8 +19,6 @@ export type NativeSheet =
   | { readonly kind: 'fork_carry'; readonly wsId: string }
   /** A command to run on a friend's computer (`peerId` unset: pick who). */
   | { readonly kind: 'peer_run'; readonly peerId?: string }
-  /** A new template (Name, Prompt, Plan first). */
-  | { readonly kind: 'template' }
   /** A worktree on a friend's computer, with the project already picked. */
   | { readonly kind: 'remote'; readonly peerId: string; readonly project?: string }
   /** "Are you sure?" before a menu option that removes something; Confirm picks it. */

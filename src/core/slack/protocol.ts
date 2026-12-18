@@ -55,6 +55,6 @@ export const CLAIM = 'slack.claim';
 
 /** The app and you, to your other computers (`app` none: disconnected). `at` orders them. */
 export const KeysMsg = z.object({ at: z.number().int().nonnegative(), app: TeamApp.nullable(), me: Me.nullable() });
-export const PrefsMsg = z.object({ at: z.number().int().nonnegative(), channels: z.record(SlackId, z.string().min(1).max(200)), defaultProject: z.string().max(200).nullable() });
+export const PrefsMsg = z.object({ at: z.number().int().nonnegative(), channels: z.record(SlackId, z.string().min(1).max(200)), defaultProject: z.string().max(200).nullable(), pausedUntil: z.number().int().nonnegative().nullable().optional() });
 export const TakeMsg = z.object({ m: MentionRef });
 export const ClaimMsg = z.object({ id: z.string().max(80) });

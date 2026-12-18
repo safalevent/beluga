@@ -7,23 +7,28 @@
 }
 .place {
   display: flex;
-  flex: 1 1 auto;
+  flex: 1 1 0;
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 3px;
+  gap: 2px;
   min-width: 0;
-  padding: 4px 0 3px;
+  padding: 5px 2px 4px;
   border: 0;
-  border-radius: 8px;
+  border-radius: 7px;
   background: none;
   color: var(--text-2);
   font: inherit;
   cursor: default;
+  transition: background-color 120ms ease, color 120ms ease;
 }
-/* The circle shows hover and press; the tile itself stays flat. */
+/* Flat tiles: no circle behind each icon. Hover tints the tile; the picked place gets a soft accent tile. */
 .place:hover {
+  background: color-mix(in srgb, var(--text) 6%, transparent);
   color: var(--text);
+}
+.place:active {
+  background: color-mix(in srgb, var(--text) 10%, transparent);
 }
 .place:focus-visible {
   outline: none;
@@ -31,35 +36,21 @@
 }
 .selected,
 .selected:hover {
-  color: var(--text);
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+  color: var(--accent);
 }
-/* Each icon sits in a soft filled circle; the picked place's circle takes the accent. */
 .icon {
   position: relative;
   display: inline-grid;
   place-items: center;
-  width: 28px;
-  height: 28px;
-  border-radius: 50%;
-  background: color-mix(in srgb, var(--text) 7%, transparent);
-  transition: background-color 120ms ease, color 120ms ease;
-}
-.place:hover .icon {
-  background: color-mix(in srgb, var(--text) 11%, transparent);
-}
-.place:active .icon {
-  background: color-mix(in srgb, var(--text) 15%, transparent);
-}
-.selected .icon,
-.selected:hover .icon {
-  background: color-mix(in srgb, var(--accent) 20%, transparent);
-  color: var(--accent);
+  width: 18px;
+  height: 18px;
 }
 /* A count or a mark at the icon's corner; it takes no room, so nothing moves as it comes and goes. */
 .mark {
   position: absolute;
-  left: calc(100% - 9px);
-  top: -3px;
+  left: calc(100% - 6px);
+  top: -4px;
   display: inline-flex;
   transform: scale(0.85);
   transform-origin: left center;
@@ -77,7 +68,7 @@
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .icon {
+  .place {
     transition: none;
   }
   .breathe {
@@ -87,7 +78,8 @@
 .label {
   max-width: 100%;
   overflow: hidden;
-  font-size: 0.8rem;
+  font-size: 0.7rem;
+  font-weight: 500;
   line-height: 1.2;
   text-overflow: ellipsis;
   white-space: nowrap;

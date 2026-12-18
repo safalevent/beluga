@@ -621,6 +621,8 @@ export interface AgentPlace {
   readonly openPr?: OpenPr;
   /** Its pull request merged and nothing was opened since (BLG-1451): where and how, so Claude never guesses. */
   readonly mergedPr?: MergedPr;
+  /** Its work is already in main with no pull request (Merge into main, or by hand; BLG-1517): where, so Claude never says it isn't. */
+  readonly mergedHere?: MergedHere;
   /** Straight to main (no open PR): when its turn ends, Beluga lands its commits on this branch in the main folder. */
   readonly landsOn?: string;
   /** Its project is shared on Plastic, not on a git remote: no pull requests, main is checked in to Plastic from Beluga. */
@@ -667,6 +669,16 @@ export interface MergedPr {
   readonly into: string;
   readonly method?: MergeHowMethod;
   readonly commits?: number;
+}
+
+/** A worktree merged into main without a pull request (BLG-1517). */
+export interface MergedHere {
+  /** The branch it went into in the main folder ("main"). */
+  readonly into: string;
+  /** The remote branch that has it too ("origin/main"); unset: only in the main folder. */
+  readonly remote?: string;
+  /** Where it is pushed to when it isn't there yet ("origin/main"). */
+  readonly upstream?: string;
 }
 
 export interface SubAgentEvent {

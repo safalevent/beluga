@@ -70,10 +70,6 @@ export function routeTyped(ctx: RouteContext, text: string): boolean {
     case 'name':
       openSettings(ui, 'general', 'settings-name');
       return true;
-    case 'template':
-      if (rest[0] === 'save') openSheet({ kind: 'template' });
-      else ui.openMenu({ kind: 'templates' });
-      return true;
     case 'pr':
       if (wsId) ui.openMenu({ kind: 'pr', id: wsId });
       return true;
@@ -123,9 +119,6 @@ export function routeOption(ctx: RouteContext, menu: MenuKind, id: string): bool
     }
     case 'set-name':
       openSettings(ui, 'general', 'settings-name');
-      return true;
-    case 'tpl-save':
-      openSheet({ kind: 'template' });
       return true;
     case 'pr-create-note':
       if (menu.kind === 'pr') ui.openMenu(menu);

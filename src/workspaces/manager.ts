@@ -793,7 +793,7 @@ export class WorkspaceManager {
     const find = (): Workspace | undefined => this.projects.flatMap((p) => p.workspaces).find((w) => !w.archived && w.kind !== 'chat' && real(w.path) === key);
     const read = find();
     if (!read) return false;
-    const status = read.plasticTask ? await this.readTaskStatus(read) : await this.ownStatus(read, await g.status(read.path, statusBase(read), shippedOf(read)).catch(() => undefined));
+    const status = read.plasticTask ? await this.readTaskStatus(read) : await this.ownStatus(read, await g.status(read.path, statusBase(read), shippedOf(read), read.mergedHead).catch(() => undefined));
     if (this.refreshing) return false; // a full refresh started meanwhile: it has the newer reading
     // As it is now (a full refresh may have replaced it meanwhile), not as it was before git ran.
     const ws = find();
@@ -874,7 +874,7 @@ export class WorkspaceManager {
       }
       await this.followPullHeads(root, workspaces);
       const withStatus = await Promise.all(
-        workspaces.map(async (w) => (w.archived || w.kind === 'chat' ? w : { ...w, status: await this.ownStatus(w, await g.status(w.path, statusBase(w), shippedOf(w)).catch(() => undefined)) })),
+        workspaces.map(async (w) => (w.archived || w.kind === 'chat' ? w : { ...w, status: await this.ownStatus(w, await g.status(w.path, statusBase(w), shippedOf(w), w.mergedHead).catch(() => undefined)) })),
       );
       // The main checkout's status (just read) says what it's on and how much is uncommitted.
       const mainStatus = withStatus.find((w) => w.kind === 'main')?.status;
@@ -2268,6 +2268,12 @@ export class WorkspaceManager {
   setStartedBy(id: string, agent: { readonly id: string; readonly name: string }): void {
     this.require(id);
     this.patchRecord(id, { startedByAgent: agent });
+  }
+
+  /** A Slack mention started this worktree (BLG-1512), in `where`. */
+  setFromSlack(id: string, where: string): void {
+    this.require(id);
+    this.patchRecord(id, { fromSlack: { where } });
   }
 
   /** Where this worktree's work was asked (BLG-1172): the chat it reports back to. */
