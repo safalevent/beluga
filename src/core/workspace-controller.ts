@@ -2738,7 +2738,7 @@ export class WorkspaceController {
     const ws = this.deps.manager.find(id);
     if (!ws) return;
     this.open(id);
-    this.deps.askClaude(failedStepPrompt(step, error, ws.branch), `${WS_PREFIX}${id}`);
+    this.deps.askClaude(failedStepPrompt(step, error, ws.branch, Boolean(ws.plasticTask)), `${WS_PREFIX}${id}`);
   }
 
   /** A Plastic task's files that aren't text and changed on both sides, for the conflict sheet to ask which side to keep (B2-108). */

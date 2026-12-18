@@ -103,6 +103,9 @@ export type PendingLanding =
 
 const cleanPath = (l: string): string => l.trim().replace(/^"|"$/g, '').replace(/\\/g, '/').replace(/^\//, '');
 
+/** The main folder's pending files by path, a move by its old path too: the owner moved that file away, so it is theirs as much as a changed one. */
+const byPath = (files: readonly PendingFile[]): Map<string, PendingFile> => new Map(files.flatMap((f): Array<[string, PendingFile]> => (f.from ? [[f.from, f], [f.path, f]] : [[f.path, f]])));
+
 /** The files that changed on the branch between two changesets (none when they are the same one). */
 export async function movedBetween(cm: CmRunner, root: string, a = 0, b = 0): Promise<Set<string>> {
   const [lo, hi] = [a, b].sort((x, y) => x - y);
@@ -174,7 +177,7 @@ export async function landPending(cm: CmRunner, o: { readonly root: string; read
   const [main, task] = await Promise.all([headOf(cm, o.root), headOf(cm, o.dir)]);
   if (!task.branch || main.branch !== task.branch) return { ok: false, reason: 'wrong_branch', files: [], current: main.branch ?? 'a changeset', expected: task.branch ?? '' };
   const [work, mainFiles] = await Promise.all([changedFiles(cm, o.dir).then((files) => workOf(o.dir, files)), changedFiles(cm, o.root)]);
-  const mine = new Map(mainFiles.map((f) => [f.path, f]));
+  const mine = byPath(mainFiles);
   const moved = await movedBetween(cm, o.root, main.changeset, task.changeset);
   const came = o.came ?? {};
   /** Still (or again) as they came: not the task's work. */
@@ -261,7 +264,7 @@ export async function bringMainEditsIn(cm: CmRunner, o: { readonly root: string;
   const [main, task] = await Promise.all([headOf(cm, o.root), headOf(cm, o.dir)]);
   if (!task.branch || main.branch !== task.branch || task.changeset === undefined) return { conflicts: [], came };
   const [work, mainFiles] = await Promise.all([changedFiles(cm, o.dir).then((files) => workOf(o.dir, files)), changedFiles(cm, o.root)]);
-  const mine = new Map(mainFiles.map((f) => [f.path, f]));
+  const mine = byPath(mainFiles);
   const moved = await movedBetween(cm, o.root, main.changeset, task.changeset);
   // landPending's dirty files, of those on the same revision in both folders (a moved one is the folder update's).
   const clash = work.filter((w) => {
@@ -347,10 +350,11 @@ export async function pendingState(cm: CmRunner, o: { readonly root: string; rea
 
 /**
  * Check in, from the main folder, the files a task put there (those still pending), in one
- * changeset: the owner asked for it. What else is pending there stays pending.
+ * changeset: the owner asked for it. What else is pending there stays pending, a file the owner
+ * changed there since too: it is theirs now (B22-11).
  */
 export const checkinLaid = (cm: CmRunner, root: string, laid: Laid, comment: string): Promise<{ readonly checkedIn: readonly string[]; readonly changeset?: number }> =>
-  checkinMainPaths(cm, root, Object.keys(laid), comment, Number.POSITIVE_INFINITY);
+  checkinMainPaths(cm, root, Object.keys(laid).filter((rel) => sig(root, rel) === laid[rel]), comment, Number.POSITIVE_INFINITY);
 
 /**
  * A task's folder after its work was checked in from the main folder: its own copies of that work

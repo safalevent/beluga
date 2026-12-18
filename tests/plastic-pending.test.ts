@@ -13,7 +13,7 @@ import { WorktreeMover } from '../src/core/worktree-move.js';
 import { API } from '../src/ipc/api.js';
 import { continueOn } from '../src/machines/move.js';
 import { POINTS_KEPT, WorkspaceManager } from '../src/workspaces/manager.js';
-import { landPending, pendingState } from '../src/workspaces/plastic-pending.js';
+import { bringMainEditsIn, checkinLaid, landPending, pendingState } from '../src/workspaces/plastic-pending.js';
 import { WorkspaceStore } from '../src/workspaces/store.js';
 import { fakeCm, verb } from './fake-cm.js';
 
@@ -185,6 +185,18 @@ describe('a Plastic task in pending changes mode', () => {
     expect(toServer(t.calls)).toEqual([]);
   });
 
+  it('refuses a file the owner moved away in the main folder, never writing it back at the old path (B22-11)', async () => {
+    const t = await project();
+    const ws = await t.task('Tune the enemy');
+    mkdirSync(path.join(t.root, 'Old'));
+    renameSync(path.join(t.root, 'Enemy.cs'), path.join(t.root, 'Old', 'Enemy.cs'));
+    t.status.set(t.root, [`MV 100% ${path.join(t.root, 'Enemy.cs')} ${path.join(t.root, 'Old', 'Enemy.cs')} False NO_MERGES`]);
+    t.agentWrites(ws.path, 'Enemy.cs', 'class Enemy { int hp; }\n');
+    expect(await landPending(t.cm, { root: t.root, dir: ws.path, laid: {} })).toEqual({ ok: false, reason: 'dirty', files: ['Enemy.cs'] });
+    expect(existsSync(path.join(t.root, 'Enemy.cs'))).toBe(false);
+    await expect(bringMainEditsIn(t.cm, { root: t.root, dir: ws.path, rep: REP, name: 'Tune the enemy', laid: {} })).rejects.toThrow(/Enemy\.cs was added, moved or deleted/);
+  });
+
   it('Put in the Main Folder’s clash with the owner’s own edits is solved: merged into the task’s file, markers where both changed a line (B2-148)', async () => {
     const t = await project();
     const ws = await t.task('Jump higher');
@@ -309,6 +321,19 @@ describe('a Plastic task in pending changes mode', () => {
     expect(t.live(ws.id).plasticTask).toMatchObject({ baseCs: 8, pendingMode: { laid: {}, checkedIn: true } });
     expect(t.steps(ws.id)).toEqual(['archive', 'delete']);
     expect(toServer(t.calls)).toEqual(['checkin -']);
+  });
+
+  it('Check In… leaves a file the owner changed in the main folder since the task put it there (B22-11)', async () => {
+    const t = await project();
+    const ws = await t.task('Jump higher');
+    t.agentWrites(ws.path, 'Main.cs', 'class Main { void Jump() {} }\n');
+    t.agentWrites(ws.path, 'Enemy.cs', 'class Enemy { int hp; }\n');
+    await t.mgr.land(ws.id, 'unused');
+    // The owner changes one of them there afterwards: theirs now.
+    writeFileSync(path.join(t.root, 'Enemy.cs'), 'class Enemy { /* mine */ }\n');
+    t.pending.set(t.root, [['CH', 'Main.cs'], ['CH', 'Enemy.cs']]);
+    expect(await checkinLaid(t.cm, t.root, t.live(ws.id).plasticTask!.pendingMode!.laid, 'Jump higher')).toMatchObject({ checkedIn: ['Main.cs'] });
+    expect(t.pending.get(t.root)).toEqual([['CH', 'Enemy.cs']]);
   });
 
   it('refuses a file that changed on the branch between the two folders, and takes back a change the agent took back', async () => {
