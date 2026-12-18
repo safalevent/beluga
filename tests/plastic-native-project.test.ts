@@ -80,6 +80,22 @@ describe('a Plastic-mode project (no git)', () => {
     expect(isPlasticProject(path.join(base, 'none'))).toBe(false);
   });
 
+  it('with no cm on the computer, is not added: Install cm, or use git worktrees (B22-35)', async () => {
+    const base = realpathSync(mkdtempSync(path.join(os.tmpdir(), 'beluga-plastic-nocm-')));
+    dirs.push(base);
+    const root = path.join(base, 'game');
+    mkdirSync(path.join(root, '.plastic'), { recursive: true });
+    const store = new WorkspaceStore(path.join(base, 'home'));
+    store.saveConfig({ roots: [], projects: [], hidden: [] });
+    const mgr = new WorkspaceManager(store); // the real cm runner
+    vi.stubEnv('BELUGA_CM', path.join(base, 'no-cm', 'cm.exe'));
+    try {
+      expect(await mgr.plasticCantAdd(root)).toEqual({ error: 'Install Unity Version Control (cm), then Add again. Or use git worktrees (a full git copy).', canInit: true });
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it('is added, makes a task on a child branch, merges it on the server, its board task is Done, and its tasks go to a laptop or a friend', async () => {
     ran.length = 0;
     const base = realpathSync(mkdtempSync(path.join(os.tmpdir(), 'beluga-plastic-native-')));

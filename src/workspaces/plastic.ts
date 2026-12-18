@@ -45,8 +45,12 @@ export const updateWithoutMerge = (cm: CmRunner, dir: string, opts?: { readonly 
     throw err;
   });
 
-/** Where cm is: on PATH, or the Windows installer's folder. */
+/**
+ * Where cm is: BELUGA_CM (a test lab points it at a file that isn't there to run Beluga with no cm: Windows
+ * gives every program the real ProgramFiles, so hiding the installer's folder can't), on PATH, or the Windows installer's folder.
+ */
 function cmPath(): string {
+  if (process.env.BELUGA_CM) return process.env.BELUGA_CM;
   const found = findTool('cm');
   if (found) return found;
   const win = path.join(process.env.ProgramFiles ?? 'C:\\Program Files', 'PlasticSCM5', 'client', 'cm.exe');
@@ -124,7 +128,10 @@ export function utf8ConsoleLine(bin: string, args: readonly string[]): string | 
   return `"chcp 65001>nul&${[bin, ...args].map((a) => careted(quoted(a))).join(' ')}"`;
 }
 /** Whether cm is installed here (not whether it's signed in). */
-export const hasCm = (): boolean => cmPath() !== 'cm';
+export const hasCm = (): boolean => {
+  const at = cmPath();
+  return at !== 'cm' && existsSync(at);
+};
 
 /** A cm runner for the program `bin`, `pre` before cm's own arguments (tests: node and a script standing in for cm). */
 export const cmRunner =
