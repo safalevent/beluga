@@ -1269,10 +1269,11 @@ export class WorkspaceController {
    * `back`: what failing put back as it was (shown after why). `later`: shown at once and every
    * project re-read in the background (something just made is listed already: see manager.adopt).
    */
-  private async act<T>(label: string, fn: () => Promise<T>, back?: string, opts: { readonly later?: boolean; /** Told why it failed (the toast says it too), for a caller that reports it elsewhere. */ readonly failed?: (why: string) => void } = {}): Promise<T | undefined> {
+  private async act<T>(label: string, fn: () => Promise<T>, back?: string, opts: { /** Refresh in the background; 'publish': no full refresh at all (the caller reads what changed). */ readonly later?: boolean | 'publish'; /** Told why it failed (the toast says it too), for a caller that reports it elsewhere. */ readonly failed?: (why: string) => void } = {}): Promise<T | undefined> {
     try {
       const result = await fn();
-      if (opts.later) {
+      if (opts.later === 'publish') this.publish();
+      else if (opts.later) {
         this.publish();
         void this.refresh().catch(() => undefined);
       } else await this.refresh();
@@ -2211,8 +2212,11 @@ export class WorkspaceController {
   private async bringBack(id: string, failed?: (why: string) => void): Promise<boolean> {
     const ws = this.deps.manager.find(id);
     let manifest: ArchiveManifest | undefined;
-    // In the repo's lane, like archiving and deleting (git locks its worktrees).
-    const done = await this.inLane(ws?.projectRoot || ws?.path || id, () =>
+    // In the repo's lane, like archiving and deleting (git locks its worktrees). A task in the main folder itself
+    // has no folder to make (B22-59): it never waits behind another task's archive there, and reads only its own numbers.
+    // Every restore shows as soon as its folder is back: the other tasks' statuses never hold it.
+    const mainTask = ws !== undefined && inMainFolder(ws);
+    const job = (): Promise<boolean | undefined> =>
       this.act(
         "Couldn't restore",
         async () => {
@@ -2221,10 +2225,11 @@ export class WorkspaceController {
           return true;
         },
         undefined,
-        failed ? { failed } : {},
-      ),
-    );
+        { later: mainTask ? 'publish' : true, ...(failed ? { failed } : {}) },
+      );
+    const done = await (mainTask ? job() : this.inLane(ws?.projectRoot || ws?.path || id, job));
     if (!done) return false;
+    if (mainTask) void this.refreshWorkspace(ws.path).catch(() => undefined);
     const now = this.deps.manager.find(id)?.branch;
     if (ws?.branchRemoved && now && now !== ws.branch) this.deps.toast(`Its branch is ${now} now: ${ws.branch} was taken meanwhile.`, 'info');
     // Back: its threads link to it again, and what they saved for it follows (thread delivery).

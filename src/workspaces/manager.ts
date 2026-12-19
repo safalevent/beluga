@@ -816,8 +816,10 @@ export class WorkspaceManager {
     // Usually one workspace; a Plastic main folder also holds every task that works in it itself (B22-41): each reads its files again.
     const at = (): Workspace[] => this.projects.flatMap((p) => p.workspaces).filter((w) => !w.archived && w.kind !== 'chat' && real(w.path) === key);
     let changed = false;
+    // The main folder's tasks share one reading of its pending files (B22-59), not a cm call each.
+    const round = newRound();
     for (const read of at()) {
-      const status = read.plasticTask ? await this.readTaskStatus(read) : await this.ownStatus(read, await g.status(read.path, statusBase(read), shippedOf(read), read.mergedHead).catch(() => undefined));
+      const status = read.plasticTask ? await this.readTaskStatus(read, round) : await this.ownStatus(read, await g.status(read.path, statusBase(read), shippedOf(read), read.mergedHead).catch(() => undefined));
       if (this.refreshing) return changed; // a full refresh started meanwhile: it has the newer reading
       // As it is now (a full refresh may have replaced it meanwhile), not as it was before git ran.
       const ws = at().find((w) => w.id === read.id);
@@ -837,7 +839,15 @@ export class WorkspaceManager {
       (r) => !this.config.hidden.includes(r) && !this.config.removed?.includes(r) && existsSync(r),
     );
     const hosts = ghHosts(); // hosts.yml once per listing, not once per project
-    const read = await Promise.all(roots.map((root) => this.loadProject(root, hosts)));
+    const loaded0 = await Promise.all(roots.map((root) => this.loadProject(root, hosts)));
+    // Archived or restored while this read (a restore no longer waits for a full refresh, B22-59): as it is now, never put back.
+    const read = loaded0.map((p) => ({
+      ...p,
+      workspaces: p.workspaces.map((w) => {
+        const now = this.records.find((r) => r.id === w.id);
+        return now && Boolean(now.archived) !== Boolean(w.archived) ? { ...w, ...now, ...(now.archived ? { status: undefined } : {}) } : w;
+      }),
+    }));
     // Projects added while this ran (it read the config before them) stay until the next scan finds them.
     const scanned = new Set(roots);
     const loaded = [...read, ...this.projects.filter((p) => p.root && !scanned.has(p.root) && this.wanted(p.root))];
@@ -894,7 +904,8 @@ export class WorkspaceManager {
           const holds = at === 'holding';
           workspaces.push({ ...rec, ...(rec.turn ? { branch: rec.turn.branch, base: rec.turn.base } : {}), projectId: id, external: false, ...(at !== undefined ? { turnAt: at } : {}), ...((real(rec.path) === real(root) && !holds) || rec.thread?.readOnly ? { askOnly: true } : {}) });
         }
-        else if (rec.archived && rec.kind === 'worktree') workspaces.push({ ...rec, projectId: id, external: false, ...this.chatFolderOf(rec.path) });
+        // Restored while this read (its folder is in git's list already): listed once.
+        else if (rec.archived && rec.kind === 'worktree' && !workspaces.some((w) => w.id === rec.id)) workspaces.push({ ...rec, projectId: id, external: false, ...this.chatFolderOf(rec.path) });
         // Its folder went before a quit cut its archive short: still listed, so the archive can be finished.
         else if (rec.archiving && rec.kind === 'worktree' && !workspaces.some((w) => w.id === rec.id)) workspaces.push({ ...rec, projectId: id, external: false, ...this.chatFolderOf(rec.path) });
       }
@@ -2033,9 +2044,9 @@ export class WorkspaceManager {
     const ws = this.require(id);
     if (!ws.archived) return undefined;
     // A pending changes task in the main folder itself (B22-41): its conversation comes back, nothing else was put away.
+    // Shown at once (B22-59): its own numbers are read after (the controller), never every task's.
     if (inMainFolder(ws)) {
       this.patchRecord(id, { archived: false, archive: undefined });
-      await this.refresh();
       return undefined;
     }
     let manifest: ArchiveManifest | undefined;
@@ -2091,7 +2102,8 @@ export class WorkspaceManager {
     // Active again in OpenCode too, when Beluga archived it there (below, once it's back here).
     const inOpenCode = Boolean(this.records.find((r) => r.id === id)?.inOpenCode);
     this.patchRecord(id, { archived: false, archive: undefined, branchRemoved: undefined, inOpenCode: inOpenCode ? 'restoring' : undefined, ...(branch !== ws.branch ? { branch } : {}), ...(gone?.newest && baseCs !== undefined ? { plasticTask: { ...ws.plasticTask!, baseCs } } : {}) });
-    await this.refresh();
+    // Its own folder's status, not every task's (B22-59); a full refresh in flight (or one that hangs) doesn't hold it back past a few seconds.
+    await Promise.race([this.refreshWorkspace(ws.path).catch(() => false), new Promise((r) => setTimeout(r, 3000).unref())]);
     if (inOpenCode) void this.restoreInOpenCode(id);
     return manifest;
   }

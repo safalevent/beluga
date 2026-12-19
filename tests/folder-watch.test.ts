@@ -31,6 +31,28 @@ describe('a watched task folder (B2-107)', () => {
     expect(told).toBe(2);
   });
 
+  it('never tells about a top folder ignore.conf names (Unity’s Library and Temp) (B22-59)', async () => {
+    const dir = mkdtempSync(path.join(os.tmpdir(), 'beluga-watch-'));
+    dirs.push(dir);
+    writeFileSync(path.join(dir, 'ignore.conf'), '/Library\r\nTemp/\r\n*.log\r\n');
+    mkdirSync(path.join(dir, 'Library'));
+    mkdirSync(path.join(dir, 'Temp'));
+    let told = 0;
+    stops.push(watchFolder(dir, () => told++, 30));
+    writeFileSync(path.join(dir, 'Library', 'cache.bin'), 'x');
+    writeFileSync(path.join(dir, 'Temp', 'lock'), 'x');
+    writeFileSync(path.join(dir, 'Assets.cs'), 'a');
+    await waitFor(() => told === 1, 4000);
+    writeFileSync(path.join(dir, 'Library', 'cache.bin'), 'y');
+    writeFileSync(path.join(dir, 'Temp', 'lock'), 'y');
+    // Nothing to wait for when nothing comes: ten quiet spans with only ignored writes.
+    await new Promise((r) => setTimeout(r, 300));
+    expect(told).toBe(1);
+    writeFileSync(path.join(dir, 'Assets2.cs'), 'b');
+    await waitFor(() => told === 2, 4000);
+    expect(told).toBe(2);
+  });
+
   it('a folder that is gone is left alone', () => {
     expect(() => watchFolder(path.join(os.tmpdir(), 'beluga-watch-none', 'x'), () => undefined)()).not.toThrow();
   });
