@@ -238,7 +238,7 @@ async function finishPack(input: PackInput, stage: string, start: ForkMeta): Pro
   await run(tarCommand(), ['-czf', file, '-C', stage, '.'], out);
   await fs.rm(stage, { recursive: true, force: true });
   const size = (await fs.stat(file)).size;
-  if (size > MAX_DOWNLOAD_BYTES) throw new Error('the worktree is too large to send this way');
+  if (size > MAX_DOWNLOAD_BYTES) throw new Error(`it’s over ${MAX_DOWNLOAD_BYTES / 1024 / 1024} MB, the most a fork can bring`);
   return { file: 'fork.tgz', size, meta };
 }
 

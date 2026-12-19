@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -12,7 +12,7 @@ import { WorktreeMover } from '../src/core/worktree-move.js';
 import { API } from '../src/ipc/api.js';
 import { continueOn } from '../src/machines/move.js';
 import { POINTS_KEPT, WorkspaceManager } from '../src/workspaces/manager.js';
-import { bringMainEditsIn, changedFiles, landPending, ownerEditsIn } from '../src/workspaces/plastic-pending.js';
+import { type TurnSteps, agentChanges, attribute, bringMainEditsIn, changedFiles, landPending, noteTurnStep, ownerEditsIn } from '../src/workspaces/plastic-pending.js';
 import { WorkspaceStore } from '../src/workspaces/store.js';
 import { fakeCm, verb } from './fake-cm.js';
 
@@ -114,6 +114,8 @@ async function project() {
   const agentWrites = (dir: string, rel: string, text: string, code = 'CH'): void => {
     writeFileSync(path.join(dir, rel), text);
     p.pending.set(dir, [...(p.pending.get(dir) ?? []).filter(([, r]) => r !== rel), [code, rel]]);
+    // Its Write step, as the agent host passes it on (only a main-folder task in its turn keeps it).
+    for (const w of mgr.list.find((x) => x.id === id)!.workspaces) mgr.noteMainStep(w.id, { id: `w-${rel}`, tool: 'Write', status: 'done', input: { file_path: path.join(dir, rel) }, startedAt: Date.now() });
   };
   const live = (wsId: string) => mgr.list.find((x) => x.id === id)!.workspaces.find((w) => w.id === wsId)!;
   const steps = (wsId: string): string[] => branchState({ projects: mgr.list, gh: true, prs: {}, conflicts: {} }, live(wsId))!.steps.map((s) => s.id);
@@ -191,6 +193,44 @@ describe('a Plastic task in pending changes mode', () => {
     expect(ownerEditsIn(['Main.cs'], { 'Main.cs': 'task1', 'Jump.cs': 'j' }, after, { ...after, 'Main.cs': 'task2' })).toEqual(['Main.cs']);
     // Checked in between turns (not pending as the turn begins): a change then has none of theirs.
     expect(ownerEditsIn(['Main.cs'], { 'Main.cs': 'task1' }, {}, { 'Main.cs': 'task3' })).toEqual([]);
+  });
+
+  it('counts a file changed in a turn as the task’s only when its agent wrote it: the owner’s edits and an Update’s files stay theirs (B22-57)', () => {
+    const root = realpathSync(mkdtempSync(path.join(os.tmpdir(), 'beluga-turn-')));
+    dirs.push(root);
+    const at = 1_700_000_000_000;
+    const sha = (text: string): string => createHash('sha1').update(text).digest('hex');
+    const put = (rel: string, text: string, time: number): void => {
+      mkdirSync(path.dirname(path.join(root, rel)), { recursive: true });
+      writeFileSync(path.join(root, rel), text);
+      utimesSync(path.join(root, rel), time / 1000, time / 1000);
+    };
+    let turn: TurnSteps = {};
+    const step = (s: Parameters<typeof noteTurnStep>[3]): void => void (turn = noteTurnStep(turn, root, root, s) ?? turn);
+    // Its Edit tool writes Edit.cs and Both.cs; a script its shell runs writes Gen.cs; its cm add names a folder.
+    put('Edit.cs', 'e', at + 1000);
+    step({ id: 'e', tool: 'Edit', status: 'done', input: { file_path: path.join(root, 'Edit.cs') }, startedAt: at + 900 });
+    put('Both.cs', 'b', at + 1000);
+    step({ id: 'b', tool: 'Edit', status: 'done', input: { file_path: 'Both.cs' }, startedAt: at + 900 });
+    step({ id: 'sh', tool: 'Bash', status: 'running', input: { command: 'python gen.py' }, startedAt: at + 5000 });
+    put('Gen.cs', 'g', at + 6000);
+    step({ id: 'sh', tool: 'Bash', status: 'done', input: { command: 'python gen.py' }, startedAt: at + 5000, endedAt: at + 8000 });
+    put('Art/x.png', 'x', at - 100_000);
+    step({ id: 'add', tool: 'Bash', status: 'done', input: { command: 'cd . && cm add -R "Art"' }, startedAt: at + 9000, endedAt: at + 9100 });
+    // A command that only reads or waits opens no window.
+    step({ id: 'ls', tool: 'Bash', status: 'done', input: { command: 'ls -la' }, startedAt: at + 20_000, endedAt: at + 40_000 });
+    step({ id: 'wait', tool: 'Bash', status: 'done', input: { command: 'python -c "import time; time.sleep(30)"' }, startedAt: at + 20_000, endedAt: at + 40_000 });
+    // Meanwhile the owner edits their pending Mine.txt and Both.cs after the agent did, and an Update from Plastic merges into Upd.cs.
+    put('Mine.txt', 'mine2', at + 30_000);
+    put('Both.cs', 'b+mine', at + 30_000);
+    put('Upd.cs', 'merged', at + 31_000);
+    const before = { 'Mine.txt': sha('mine1'), 'Upd.cs': sha('upd') };
+    const after = Object.fromEntries(Object.entries({ 'Edit.cs': 'e', 'Both.cs': 'b+mine', 'Gen.cs': 'g', 'Art/x.png': 'x', 'Mine.txt': 'mine2', 'Upd.cs': 'merged' }).map(([rel, text]) => [rel, sha(text)]));
+    const by = agentChanges(root, before, after, turn, at + 50_000);
+    expect([...by.mine].sort()).toEqual(['Art/x.png', 'Both.cs', 'Edit.cs', 'Gen.cs']);
+    expect(Object.keys(attribute({}, before, after, (rel) => by.mine.has(rel))).sort()).toEqual(['Art/x.png', 'Both.cs', 'Edit.cs', 'Gen.cs']);
+    // Both.cs is the task's, with the owner's edit in it: Check In… says so.
+    expect(ownerEditsIn([], {}, before, after, by)).toEqual(['Both.cs']);
   });
 
   it('refuses a file the owner moved away in the main folder, never writing it back at the old path (B22-11)', async () => {
@@ -324,6 +364,84 @@ describe('a Plastic task in pending changes mode', () => {
     expect(toServer(t.calls)).toEqual([]);
     expect(await t.mgr.land(ws.id, 'Jump higher')).toMatchObject({ ok: true, landed: 1 });
     expect(toServer(t.calls)).toEqual(['checkin --all']);
+  });
+});
+
+describe('Check In… of a main-folder task while a teammate checked in on its branch (B22-58)', () => {
+  /**
+   * The main folder on cs:7, a teammate's cs:9 on /main changed `files` (cm cat answers per changeset).
+   * The owner has Enemy.cs pending; the task's turn wrote Main.cs. `pinned`: the main folder is on
+   * cs:7 itself, not on /main (cm update there goes to /main, checked with cm 11).
+   */
+  async function behind(files: Record<string, { readonly base: string; readonly theirs: string }>, mine: { readonly main: string; readonly enemy: string }, pinned = false) {
+    const t = await project();
+    writeFileSync(path.join(t.root, 'Enemy.cs'), mine.enemy);
+    t.pending.set(t.root, [['CH', 'Enemy.cs']]);
+    const ws = await t.task('Jump higher');
+    await t.mgr.beginMainTurn(ws.id);
+    t.agentWrites(t.root, 'Main.cs', mine.main);
+    await t.mgr.land(ws.id, 'unused');
+    t.server.head = 9;
+    t.diffs.set('cs:7 cs:9', Object.keys(files).map((rel) => `/${rel}`));
+    const fake = t.cm;
+    let undone: string[] = [];
+    t.mgr.cm = async (cwd, args, input) => {
+      const cat = args[0] === 'cat' ? /^serverpath:\/(.+)#cs:(\d+)@/.exec(args[1]!) : null;
+      if (cat && files[cat[1]!]) return cat[2] === '7' ? files[cat[1]!]!.base : files[cat[1]!]!.theirs;
+      const at = t.at.get(cwd) ?? 7;
+      if (pinned && args[0] === 'status' && args[1] === '--header' && at !== t.server.head) return `cs:${at}@${REP} (head:${t.server.head})\n`;
+      if (args[0] === 'find' && args.includes('--format={branch}')) return '/main\n';
+      if (args[0] === 'undo' && input) undone = input.split('\n');
+      const out = await fake(cwd, args, input);
+      // Written back over the update, a file is pending again (cm status reads the disk).
+      if (args[0] === 'update') t.pending.set(cwd, [...(t.pending.get(cwd) ?? []), ...undone.map((f) => ['CH', path.relative(cwd, f)] as const)]);
+      return out;
+    };
+    const read = (rel: string): string => readFileSync(path.join(t.root, rel), 'utf8');
+    return { ...t, ws, read };
+  }
+
+  it('merges the task’s file and the owner’s on other lines, updates, checks in the task’s file only and names the owner’s', async () => {
+    const t = await behind({ 'Main.cs': { base: 'a\nb\nc\n', theirs: 'a\nb\nC\n' }, 'Enemy.cs': { base: 'x\ny\nz\n', theirs: 'x\ny\nZ\n' } }, { main: 'A\nb\nc\n', enemy: 'X\ny\nz\n' });
+    const out = await t.mgr.checkInPending(t.ws.id, 'Jump higher');
+    expect(out).toMatchObject({ checkedIn: ['Main.cs'], branch: '/main', yours: ['Enemy.cs'] });
+    expect([...(out.merged ?? [])].sort()).toEqual(['Enemy.cs', 'Main.cs']);
+    expect([t.read('Main.cs'), t.read('Enemy.cs')]).toEqual(['A\nb\nC\n', 'X\ny\nZ\n']);
+    expect(t.calls.filter((c) => c.args[0] === 'update').map((c) => c.args)).toEqual([['update', '--dontmerge']]);
+    expect(toServer(t.calls)).toEqual(['checkin -']);
+    expect(t.pending.get(t.root)!.map(([, rel]) => rel)).toEqual(['Enemy.cs']);
+  });
+
+  it('puts markers in a task file both changed on the same lines and checks nothing in until they are solved', async () => {
+    const t = await behind({ 'Main.cs': { base: 'a\nb\n', theirs: 'THEIRS\nb\n' } }, { main: 'MINE\nb\n', enemy: 'class Enemy {}\n' });
+    expect(await t.mgr.checkInPending(t.ws.id, 'Jump higher')).toMatchObject({ checkedIn: [], conflicts: ['Main.cs'] });
+    expect(t.read('Main.cs')).toMatch(/^<<<<<<< yours\nMINE\n=======\nTHEIRS\n>>>>>>> Plastic\n/);
+    expect(t.live(t.ws.id).plasticTask?.unsolved).toEqual(['Main.cs']);
+    await expect(t.mgr.checkInPending(t.ws.id, 'Jump higher')).rejects.toThrow(/conflict markers/);
+    expect(toServer(t.calls)).toEqual([]);
+    // Its agent solves them in a turn: Check In… goes through on /main's newest.
+    await t.mgr.beginMainTurn(t.ws.id);
+    t.agentWrites(t.root, 'Main.cs', 'MINE AND THEIRS\nb\n');
+    await t.mgr.land(t.ws.id, 'unused');
+    expect(await t.mgr.checkInPending(t.ws.id, 'Jump higher')).toMatchObject({ checkedIn: ['Main.cs'] });
+    expect(toServer(t.calls)).toEqual(['checkin -']);
+  });
+
+  it('changes nothing when the owner’s own file would clash, and says which', async () => {
+    const t = await behind({ 'Main.cs': { base: 'a\nb\nc\n', theirs: 'a\nb\nC\n' }, 'Enemy.cs': { base: 'x\n', theirs: 'THEIRS\n' } }, { main: 'A\nb\nc\n', enemy: 'MINE\n' });
+    await expect(t.mgr.checkInPending(t.ws.id, 'Jump higher')).rejects.toThrow(/Nothing changed.*\(Enemy\.cs\).*solve Enemy\.cs/);
+    expect([t.read('Main.cs'), t.read('Enemy.cs')]).toEqual(['A\nb\nc\n', 'MINE\n']);
+    expect(t.calls.filter((c) => ['undo', 'update'].includes(c.args[0]!))).toEqual([]);
+    expect(toServer(t.calls)).toEqual([]);
+  });
+
+  it('on an older changeset, merges the branch’s newest in only when asked, then checks in on the branch', async () => {
+    const t = await behind({ 'Main.cs': { base: 'a\nb\nc\n', theirs: 'a\nb\nC\n' } }, { main: 'A\nb\nc\n', enemy: 'class Enemy {}\n' }, true);
+    await expect(t.mgr.checkInPending(t.ws.id, 'Jump higher')).rejects.toThrow(/cs:7, not on a branch.*merge the newest \/main in/);
+    expect(t.calls.some((c) => c.args[0] === 'update')).toBe(false);
+    expect(await t.mgr.checkInPending(t.ws.id, 'Jump higher', false, true)).toMatchObject({ checkedIn: ['Main.cs'], branch: '/main', merged: ['Main.cs'] });
+    expect(t.read('Main.cs')).toBe('A\nb\nC\n');
+    expect(toServer(t.calls)).toEqual(['checkin -']);
   });
 });
 

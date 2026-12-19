@@ -1026,7 +1026,8 @@ function mergeOf(state: DomainState, ctx: ViewContext, channel: string): Pick<Co
   const id = channel.startsWith('ws:') ? channel.slice(3) : undefined;
   const ws = id ? state.projects.flatMap((p) => p.workspaces).find((w) => w.id === id) : undefined;
   // Straight to main with no branch (B2-164): its branch card (Land Now, Work on a Branch) shows, and Merge doesn't.
-  if (!id || !ws || ws.kind !== 'worktree' || (!ws.branch && !ws.landOnBase) || ws.archived) return {};
+  // A pending changes task (no branch either) has its card too: Put in the Main Folder, Check In… (B22-22).
+  if (!id || !ws || ws.kind !== 'worktree' || (!ws.branch && !ws.landOnBase && !ws.plasticTask?.pendingMode) || ws.archived) return {};
   if (!ws.branch) {
     const branch = branchViewOf(state, ws);
     return branch ? { branch } : {};

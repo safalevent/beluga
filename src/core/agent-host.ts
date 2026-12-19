@@ -585,7 +585,9 @@ export class AgentHost {
   }
 
   /** A step of a run, kept: a slow command's usual time goes with it, and its time is remembered (BLG-1378). */
-  private putStep(requestId: string, record: StepRecord, cwd: string | undefined): void {
+  private putStep(requestId: string, record: StepRecord, cwd: string | undefined, channel: string): void {
+    // Which files a main-folder task's agent wrote (B22-57); a stand-in controller may not keep them.
+    this.deps.workspaces?.noteStep?.(channel, record, cwd);
     this.steps.put(runKey(requestId), this.deps.commandTimes ? this.deps.commandTimes.observe(record, cwd) : record);
   }
 
@@ -1405,7 +1407,7 @@ export class AgentHost {
       model: this.modelNow(body.channel),
       context: this.recentChat(body.channel),
       onEvent: (kind, text) => emit(kind, text),
-      onStep: (record) => this.putStep(body.requestId, record, lane.runCwd),
+      onStep: (record) => this.putStep(body.requestId, record, lane.runCwd, body.channel),
       // Sent close behind another, Claude Code may answer both in one turn.
       onFolded: () => emit('done', STEERED_IN),
       onDone: (final) => {
@@ -1455,7 +1457,7 @@ export class AgentHost {
         read = true;
         emit(kind, text);
       },
-      onStep: (record) => this.putStep(body.requestId, record, lane.runCwd),
+      onStep: (record) => this.putStep(body.requestId, record, lane.runCwd, body.channel),
       onStart: () => {
         read = true;
         settled();
@@ -1953,7 +1955,7 @@ export class AgentHost {
             else if (!controller.signal.aborted) openTools.delete(record.id);
             lastTool = record;
           }
-          this.putStep(body.requestId, record, place?.cwd);
+          this.putStep(body.requestId, record, place?.cwd, body.channel);
         },
         // Another Claude asked: give it the answer now rather than after every background agent.
         ...(body.viaAgent && from !== this.selfId ? { onAnswered: (text: string) => this.emitAgent(body.requestId, from, 'answered', text, body.channel) } : {}),

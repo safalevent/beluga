@@ -507,6 +507,11 @@ export class WorkspaceController {
     if (this.deps.manager.noteMadeWorktrees(channel.slice(WS_PREFIX.length), dirs)) this.publish();
   }
 
+  /** A step of an agent in a task's conversation: a main-folder task keeps which files its agent wrote (manager.noteMainStep). */
+  noteStep(channel: string, step: Parameters<WorkspaceManager['noteMainStep']>[1], cwd?: string): void {
+    if (channel.startsWith(WS_PREFIX) && step.tool) this.deps.manager.noteMainStep(channel.slice(WS_PREFIX.length), step, cwd);
+  }
+
   get manager(): WorkspaceManager {
     return this.deps.manager;
   }
@@ -2525,7 +2530,7 @@ export class WorkspaceController {
   }
 
   /** Pending changes mode: check in, from the main folder, what this task put there (WorkspaceManager.checkInPending). → whether it was. */
-  async checkInPending(id: string, comment: string): Promise<boolean> {
+  async checkInPending(id: string, comment: string, follow = false): Promise<boolean> {
     // What can't be put in the main folder says why in the landing's own words (the check-in would only say "put it there first").
     const ws = this.deps.manager.find(id);
     // A task in the main folder itself (B22-41) has nothing to put there: its files are there already.
@@ -2534,14 +2539,32 @@ export class WorkspaceController {
       const words = landingWords(put, ws?.base ?? 'main', true, true);
       if (words) return (this.deps.toast(words.text, words.level), false);
     }
-    const out = await this.act("Couldn't check in", () => this.deps.manager.checkInPending(id, comment, put?.ok === true));
+    const out = await this.act("Couldn't check in", () => this.deps.manager.checkInPending(id, comment, put?.ok === true, follow));
     if (!out) return false;
     await this.refresh();
-    if (!out.checkedIn.length) return (this.deps.toast('Nothing of this task is pending in the main folder', 'info'), false);
+    const channel = `${WS_PREFIX}${id}`;
+    const some = (files: readonly string[]): string => `${files.slice(0, 3).join(', ')}${files.length > 3 ? ` and ${files.length - 3} more` : ''}`;
+    const on = out.branch ?? ws?.base ?? 'main';
+    // An update merged pending files first (B22-58): the chat names them, the owner's own ones apart.
+    const task = (out.merged ?? []).filter((rel) => !out.yours?.includes(rel) && !out.conflicts?.includes(rel));
+    const merged = `${task.length ? ` This task’s ${some(task)} merged with it (different lines).` : ''}${out.yours?.length ? ` Your own pending change${out.yours.length === 1 ? '' : 's'} to ${some(out.yours)} ${out.yours.length === 1 ? 'was' : 'were'} merged with it too (different lines).` : ''}`;
+    if (out.conflicts?.length) {
+      const n = out.conflicts.length;
+      const text = `Updated the main folder to the newest ${on}. ${some(out.conflicts)} changed here and on ${on} on the same lines: ${n === 1 ? 'it has' : 'they have'} conflict markers now, and its agent is solving them. Nothing is checked in yet: Check In… again when it’s done.${merged}`;
+      this.deps.store.dispatch({ type: 'system', channel, text });
+      this.deps.toast(text, 'info');
+      this.open(id);
+      this.deps.askClaude(plasticSolvePrompt({ branch: ws?.name ?? on, into: on, conflicts: out.conflicts, main: true }), channel);
+      return false;
+    }
+    if (!out.checkedIn.length) {
+      if (merged) this.deps.store.dispatch({ type: 'system', channel, text: `Updated the main folder to the newest ${on}.${merged}` });
+      return (this.deps.toast('Nothing of this task is pending in the main folder', 'info'), false);
+    }
     const said = `Checked in ${out.checkedIn.length} file${out.checkedIn.length === 1 ? '' : 's'}${out.changeset !== undefined ? ` as cs:${out.changeset}` : ''}`;
     this.deps.toast(said, 'success');
     // The Mac draws no toasts: the chat says it too, as Plastic's own check-in does.
-    this.deps.store.dispatch({ type: 'system', channel: `${WS_PREFIX}${id}`, text: `${said}${ws?.base ? ` on ${ws.base}` : ''}. Your other pending changes stay pending.` });
+    this.deps.store.dispatch({ type: 'system', channel, text: `${said}${out.branch ?? ws?.base ? ` on ${out.branch ?? ws?.base}` : ''}.${out.branch ? ` The main folder was updated to the newest ${on} first.${merged}` : ''} Your other pending changes stay pending.` });
     this.emit({ kind: 'merged', id });
     return true;
   }

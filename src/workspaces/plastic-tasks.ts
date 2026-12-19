@@ -1334,20 +1334,31 @@ export interface MainFolderUpdate {
   readonly message: string;
   /** It stopped at files you changed that also changed on the server: an agent's update gets past them (MainSync.askClaude). */
   readonly clash?: true;
+  /** Pending files merged with the server's newer version on the way (updateAround). */
+  readonly merged?: readonly string[];
+  /** Of those, the ones left with conflict markers (only a task's: `task`). */
+  readonly conflicts?: readonly string[];
 }
 
 /**
  * `cm update` in the main folder, your changes left in place; `into`: only while it's on that branch.
  * Skipped while it's on a changeset or another branch, or when a file you changed also changed on
  * the server (cm would stop and wait on it).
+ * `task`: a main-folder task's files (B22-58): one of them both changed on the same lines is merged
+ * with markers, for its agent to solve; any other file still has to merge by itself, else nothing
+ * changes. `pinned`: a folder on a changeset (not a branch) goes to that changeset's branch, as
+ * `cm update` there does.
  */
-export async function followBranch(cm: CmRunner, root: string, into?: string, came: readonly CarriedFile[] = []): Promise<MainFolderUpdate & { readonly branch?: string }> {
+export async function followBranch(cm: CmRunner, root: string, into?: string, came: readonly CarriedFile[] = [], opts: { readonly task?: readonly string[]; readonly pinned?: boolean } = {}): Promise<MainFolderUpdate & { readonly branch?: string }> {
   // Private files the merge's own version replaces (see privateInTheWay): out of the folder for the update, back if it doesn't go through.
   let aside: readonly { readonly file: string; readonly bytes: Buffer }[] = [];
   const putBack = (): void => aside.forEach((a) => writeFileSync(a.file, a.bytes));
   try {
-    const head = await headOf(cm, root);
-    if (!head.branch) return { kind: 'skipped', message: onChangeset(head, head.changeset === undefined ? undefined : await changesetBranch(cm, root, head.changeset).catch(() => undefined)) };
+    const on = await headOf(cm, root);
+    if (!on.branch && !(opts.pinned && on.atHead === false)) return { kind: 'skipped', message: onChangeset(on, on.changeset === undefined ? undefined : await changesetBranch(cm, root, on.changeset).catch(() => undefined)) };
+    const pinnedTo = on.branch ?? (on.changeset !== undefined ? await changesetBranch(cm, root, on.changeset).catch(() => undefined) : undefined);
+    if (!pinnedTo) return { kind: 'skipped', message: ON_CHANGESET };
+    const head = { ...on, branch: pinnedTo };
     if (into !== undefined && head.branch !== into) return { kind: 'skipped', message: `The main folder is on ${head.branch}, not ${into}, so it stays as it is` };
     if (head.atHead) return { kind: 'up_to_date', branch: head.branch, message: `The main folder already has the latest ${head.branch}` };
     const pending = await pendingFiles(cm, root);
@@ -1374,7 +1385,15 @@ export async function followBranch(cm: CmRunner, root: string, into?: string, ca
       const both = mine.filter((f) => incoming.has(f.path));
       if (both.length) {
         // B2-146: overlaps that merge as text with no shared lines go through by themselves.
-        const merged = await mergeLocal(cm, root, { rep: head.rep, from: head.changeset, to: newest }, both);
+        const task = new Set(opts.task ?? []);
+        const merged = await mergeLocal(cm, root, { rep: head.rep, from: head.changeset, to: newest }, both, task);
+        const names = (files: readonly string[]): string => `${files.slice(0, 3).join(', ')}${files.length > 3 ? ` and ${files.length - 3} more` : ''}`;
+        // A task's update: nothing changes, and the words say whose file stopped it and what to do.
+        const yours = merged.ok ? [] : merged.files.filter((f) => !task.has(f));
+        if (!merged.ok && opts.task && yours.length)
+          return { kind: 'skipped', clash: true, branch: head.branch, message: `Nothing changed: Plastic has a newer version of ${yours.length === 1 ? 'a file' : `${yours.length} files`} you changed yourself (${names(yours)}), and ${yours.length === 1 ? 'it doesn’t' : 'they don’t'} merge by ${yours.length === 1 ? 'itself' : 'themselves'} (the same lines changed, or not text). Update in the Plastic client and solve ${names(yours)} there, or undo yours, then Check In… again` };
+        if (!merged.ok && opts.task)
+          return { kind: 'skipped', clash: true, branch: head.branch, message: `Nothing changed: ${names(merged.files)} changed in this task and on ${head.branch}, and can’t be merged as text. Update in the Plastic client and keep one version, or undo the task’s change, then Check In… again` };
         if (!merged.ok) return { kind: 'skipped', clash: true, branch: head.branch, message: `Plastic has newer versions of ${merged.files.length === 1 ? 'a file' : `${merged.files.length} files`} you changed here (${merged.files.slice(0, 3).join(', ')}${merged.files.length > 3 ? '…' : ''}), and ${merged.files.length === 1 ? 'it doesn’t merge by itself' : 'they don’t merge by themselves'}. Update in the Plastic client (it merges them; you settle the lines both changed), undo yours, or let your agent handle it` };
         around = merged.files;
       }
@@ -1424,14 +1443,17 @@ interface MergedHere {
   /** The file as you left it, byte for byte. */
   readonly ours: Buffer;
   readonly text: string;
+  /** The merge left conflict markers in it (a task's file only). */
+  readonly marked?: true;
 }
 
 /**
  * Your changed files that the server changed too, merged in memory against the changeset the main
  * folder is on: each must be a modified text file whose changes and the server's touch different
- * lines. Nothing on disk changes here. → the merged texts, or the files that don't merge that way.
+ * lines; one in `marked` may touch the same lines too, merged with markers. Nothing on disk changes
+ * here. → the merged texts, or the files that don't merge that way.
  */
-async function mergeLocal(cm: CmRunner, root: string, at: { readonly rep?: string; readonly from?: number; readonly to: number }, files: readonly PendingFile[]): Promise<{ readonly ok: true; readonly files: readonly MergedHere[] } | { readonly ok: false; readonly files: readonly string[] }> {
+async function mergeLocal(cm: CmRunner, root: string, at: { readonly rep?: string; readonly from?: number; readonly to: number }, files: readonly PendingFile[], marked: ReadonlySet<string> = new Set()): Promise<{ readonly ok: true; readonly files: readonly MergedHere[] } | { readonly ok: false; readonly files: readonly string[] }> {
   const { rep, from } = at;
   if (!rep || from === undefined) return { ok: false, files: files.map((f) => f.path) };
   const cant: string[] = [];
@@ -1446,8 +1468,8 @@ async function mergeLocal(cm: CmRunner, root: string, at: { readonly rep?: strin
       continue;
     }
     const merged = mergeThree(base, ours, theirs, { ours: 'yours', theirs: 'Plastic' });
-    if (merged.conflicts) cant.push(f.path);
-    else done.push({ rel: f.path, file, ours: bytes!, text: merged.text });
+    if (merged.conflicts && !marked.has(f.path)) cant.push(f.path);
+    else done.push({ rel: f.path, file, ours: bytes!, text: merged.text, ...(merged.conflicts ? { marked: true as const } : {}) });
   }
   return cant.length ? { ok: false, files: cant } : { ok: true, files: done };
 }
@@ -1475,7 +1497,8 @@ async function updateAround(cm: CmRunner, root: string, branch: string, merged: 
   }
   for (const m of merged) writeFileSync(m.file, m.text);
   rmSync(keep, { recursive: true, force: true });
-  return { kind: 'updated', branch, message: `The main folder now has the latest ${branch}, with your changes to ${names} merged in` };
+  const conflicts = merged.filter((m) => m.marked).map((m) => m.rel);
+  return { kind: 'updated', branch, message: `The main folder now has the latest ${branch}, with your changes to ${names} merged in${conflicts.length ? ` (conflict markers in ${conflicts.slice(0, 3).join(', ')}${conflicts.length > 3 ? '…' : ''})` : ''}`, merged: merged.map((m) => m.rel), ...(conflicts.length ? { conflicts } : {}) };
 }
 
 /** A code review on the task's branch: every later check-in on it is in the review by itself. → its number. */

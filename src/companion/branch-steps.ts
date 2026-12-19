@@ -68,9 +68,13 @@ export async function branchStep(s: Session, topic: string, step: PhoneBranchSte
     case 'review_claude':
       ws.askClaudeToReview(id);
       return claude('reviewing the branch');
-    case 'commit':
-      await ws.commit(id);
-      return { ok: true, message: 'Committed' };
+    case 'commit': {
+      // Undefined: it failed (the computer's toast says why), e.g. a Plastic check-in cm refused.
+      const done = await ws.commit(id);
+      const plastic = Boolean(ws.manager.find(id)?.plasticTask);
+      if (done === undefined) return { ok: false, message: `Not ${plastic ? 'checked in' : 'committed'}: the computer says why` };
+      return { ok: true, message: done ? (plastic ? 'Checked in' : 'Committed') : plastic ? 'Nothing to check in' : 'Nothing to commit' };
+    }
     case 'pr':
     case 'pr_draft': {
       const r = await needBench().quickPr(id, step === 'pr_draft' ? { draft: true } : {});

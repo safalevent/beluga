@@ -44,6 +44,8 @@ export interface MoveTargets {
   readonly reach: (t: MoveTarget, runtime: string) => Promise<MoveTarget>;
   readonly clientFor: (t: MoveTarget) => Promise<SocketClient>;
   /** The project's id there; `say` hears each step of getting it ready. */
+  /** This computer's own name (machines.here), for the other computer's words; undefined from an older daemon. */
+  readonly hereAs: () => Promise<string | undefined>;
   readonly projectOn: (t: MoveTarget, client: SocketClient, project: { readonly name: string; readonly origin?: string }, say: (words: string) => void) => Promise<string>;
 }
 
@@ -77,6 +79,7 @@ export function useMoveTargets(): MoveTargets {
     asleep: places.filter((p) => !p.held && p.asleep).map((p) => at(p.machine, true)),
     held: places.flatMap((p) => (p.held ? [{ machine: p.machine, why: p.held }] : [])),
     reach: async (t, runtime) => (t.machine && t.asleep ? at(await reachNow(home, t.machine, runtime)) : t),
+    hereAs: async () => ((await home.call('machines.here').catch(() => null)) as { name?: string } | null)?.name,
     clientFor: async (t) => (t.machine ? clientOf(t.machine, { home, windowUi: ui.windowStore }) : home),
     projectOn: async (t, to, project, say) => {
       if (!t.machine) return projectHere(home, project);

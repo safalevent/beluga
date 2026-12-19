@@ -50,5 +50,9 @@ describe('where new work goes', () => {
     expect(projectThere(mini!, { name: 'whatever', origin: 'git@github.com:kayraucklnc/landing.git' })).toBe('landing');
     expect(projectThere(mini!, { name: 'landing' })).toBe('landing');
     expect(projectThere(aws!, { name: 'landing' })).toBeUndefined();
+    // The same name from another repository isn't it (two Plastic repos both added as "game").
+    const d2 = { ...mini!, info: { ...mini!.info!, projects: [{ name: 'game', origin: 'plastic:Cloud Repositories/lab-d2@team@unity' }] } };
+    expect(projectThere(d2 as never, { name: 'game', origin: 'plastic:Cloud Repositories/lab-d@team@unity' })).toBeUndefined();
+    expect(projectThere(d2 as never, { name: 'game', origin: 'plastic:cloud repositories/LAB-D2@team@cloud' })).toBe('game');
   });
 });

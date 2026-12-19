@@ -443,8 +443,9 @@ export const API = {
   'workspaces.land': args(id),
   // Straight to main on or off for a worktree: on, each finished turn of its agent lands on its base in the main folder.
   'workspaces.setLandOnBase': args(id, bool),
-  // A Plastic task in pending changes mode: check in, from the main folder, the files it put there, with this comment → { checkedIn, changeset? }.
-  'workspaces.checkInPending': args(id, z.string().min(1).max(2000)),
+  // A Plastic task in pending changes mode: check in, from the main folder, the files it put there, with this comment → whether it was.
+  // `follow`: the main folder is on an older changeset, and the owner asked to merge its branch's newest in first (B22-58).
+  'workspaces.checkInPending': args(id, z.string().min(1).max(2000), opt(bool)),
   'workspaces.prepareRemoval': args(id),
   'workspaces.applyEnvBack': args(id, opt(bool)),
   // A worktree's env changes stay there: not asked about again until they change (BLG-369).

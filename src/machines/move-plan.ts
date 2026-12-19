@@ -48,7 +48,8 @@ export interface MovePlanInput {
 /** It can't move as asked: what to ask you first (Pause and Move), in words. */
 export class MoveAsk extends Error {
   constructor(
-    readonly kind: 'running',
+    /** running: its agent is at work; checkin: a Plastic task's pending files must be checked in first (they go through the server). */
+    readonly kind: 'running' | 'checkin',
     readonly items: readonly string[],
     message: string,
   ) {

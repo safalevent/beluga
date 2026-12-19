@@ -276,7 +276,15 @@ export function mergeIntoMainPrompt(ctx: { branch: string; mainFolder: string; c
  * (Plastic recorded the merge) and wrote conflict markers in `conflicts`. The agent resolves them
  * and checks in on the task's branch; Merge then has nothing left to conflict on.
  */
-export function plasticSolvePrompt(ctx: { branch: string; into: string; conflicts: readonly string[]; pending?: boolean; straight?: boolean; kept?: Readonly<Record<string, 'task' | 'branch'>>; aside?: boolean }): string {
+export function plasticSolvePrompt(ctx: { branch: string; into: string; conflicts: readonly string[]; pending?: boolean; straight?: boolean; main?: boolean; kept?: Readonly<Record<string, 'task' | 'branch'>>; aside?: boolean }): string {
+  // A task in the main folder itself (B22-58): Check In… updated the main folder and merged its files; the owner checks in again once they're solved.
+  if (ctx.main)
+    return [
+      `Check In… updated the main folder to the newest ${ctx.into} and merged it into your pending changes.`,
+      `Your changes and ${ctx.into} changed the same lines in: ${ctx.conflicts.join(', ')}. Each place is marked with <<<<<<< yours, =======, >>>>>>> Plastic (the newest ${ctx.into}). Resolve each one keeping both sides' intent, remove every marker, and ask me with a question if one needs a decision only I can make. Change no other file: the owner's other pending changes stay as they are.`,
+      'Then run the tests. Check nothing in, and never run cm undo, cm switch, cm update or cm merge, and never git.',
+      'Then end your turn, saying the files are ready for Check In…. If something is left unresolved, say what is left.',
+    ].join('\n');
   // Files that aren't text: the owner picked a side of each, and Beluga laid it in place (B2-108). The agent must not undo that pick.
   const picked = Object.entries(ctx.kept ?? {});
   const kept = picked.length
