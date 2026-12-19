@@ -287,6 +287,19 @@ describe('continuing a Plastic task on another computer', () => {
     said.length = 0;
     expect(await go('https://example.com/game.git')).toBe('ws-there');
   });
+  it('a task that comes back to a computer it once left keeps its name; only its folder may get a number (B22-72)', async () => {
+    const d = await computer('back');
+    const task = await d.mgr.createWorktree(d.project().id, 'Jump');
+    expect(task.name).toBe('jump');
+    d.mgr.markContinuedOn(task.id, 'd2');
+    await d.mgr.archive(task.id);
+    // There and back: the same branch lands here again, under the name it had.
+    const back = await d.mgr.createWorktreeOn(d.project().id, 'jump', task.branch!, { continuedFrom: 'd2' });
+    expect(back).toMatchObject({ name: 'jump', branch: task.branch });
+    // Another task's name is still its own.
+    const other = await d.mgr.createWorktreeOn(d.project().id, 'jump', '/main/beluga-other', { continuedFrom: 'd2' });
+    expect(other.name).toBe('jump-2');
+  });
   it('a task folder a stop left before its record was saved goes at the next start, with its workspace (B22-71)', async () => {
     const d = await computer('stopped');
     const task = await d.mgr.createWorktree(d.project().id, 'kept');

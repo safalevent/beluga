@@ -1421,8 +1421,9 @@ export class WorkspaceManager {
   }
 
   /** A task name no other task of the project shows ("fix-hud", then "fix-hud-2"), as its branch gets (B2-107); `mine`: the task being renamed. */
-  private freeName(root: string | undefined, name: string, mine?: string): string {
-    const taken = new Set(this.records.filter((r) => r.projectRoot === root && r.kind === 'worktree' && r.id !== mine).map((r) => r.name));
+  /** `branch`: a task taking that branch over; the archived record it left here earlier (continued elsewhere) doesn't hold the name. */
+  private freeName(root: string | undefined, name: string, mine?: string, branch?: string): string {
+    const taken = new Set(this.records.filter((r) => r.projectRoot === root && r.kind === 'worktree' && r.id !== mine && !(branch && r.archived && r.branch === branch)).map((r) => r.name));
     for (let i = 1; ; i++) {
       const free = i === 1 ? name : `${name.slice(0, 37)}-${i}`;
       if (!taken.has(free) && !this.claimed.has(`${root}\n${free}`)) return free;
@@ -3535,8 +3536,8 @@ export class WorkspaceManager {
   }
 
   /** Where a new Plastic task goes: its folder, id (`want.id` when free), workspace name and whether code only (`want.kind`, else this project's choice). */
-  private async plasticSlot(project: Project, name: string, want: { readonly id?: string; readonly kind?: CopyKind } = {}): Promise<{ readonly s: string; readonly dir: string; readonly id: string; readonly workspace: string; readonly codeOnly: boolean }> {
-    const s = this.freeName(project.root, slug(name));
+  private async plasticSlot(project: Project, name: string, want: { readonly id?: string; readonly kind?: CopyKind; readonly branch?: string } = {}): Promise<{ readonly s: string; readonly dir: string; readonly id: string; readonly workspace: string; readonly codeOnly: boolean }> {
+    const s = this.freeName(project.root, slug(name), undefined, want.branch);
     // shortcut: a start that fails before its workspace is made keeps the name until Beluga restarts (the next try gets -2); release it there if that ever matters.
     this.claimed.add(`${project.root}\n${s}`);
     const id = want.id && !this.records.some((r) => r.id === want.id) ? want.id : freshId();
@@ -3560,7 +3561,8 @@ export class WorkspaceManager {
   private async plasticTaskOn(project: Project, name: string, branch: string, extra: Partial<WorkspaceRecord>, baseCs?: number, copyEnv = true): Promise<Workspace> {
     if (!shareableBranch(branch)) throw new WorkspaceError(branchWithSpace(branch));
     const rep = await this.plasticRepOf(project.root);
-    const slot = await this.plasticSlot(project, name);
+    // Back on a computer it once left: the same name, only its folder may get a suffix (B22-72).
+    const slot = await this.plasticSlot(project, name, { branch });
     const at = await openOnBranch(this.cm, { dir: slot.dir, workspace: slot.workspace, rep, branch, codeOnly: slot.codeOnly, timeoutMs: await this.downloadMs(project.root, slot.codeOnly) }).catch((err: unknown) => {
       this.unclaim(project.root, slot.s, slot.dir);
       throw new WorkspaceError(err instanceof Error ? err.message : String(err));
