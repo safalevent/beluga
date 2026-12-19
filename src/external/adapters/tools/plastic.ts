@@ -212,7 +212,7 @@ export function plasticTools(reads: ChatRead, port: WorkspacePort): ExternalTool
     },
     {
       name: 'plastic_update_main',
-      description: 'Update a Plastic project’s main folder to the newest changeset of its branch, with your pending changes left in place. The result says updated, upToDate when there was nothing to bring, or why not: a file you changed also changed on the server (its name is in the message), so check it in or undo it first.',
+      description: 'Update a Plastic project’s main folder to the newest changeset of its branch, with your pending changes left in place. The result says updated, upToDate when there was nothing to bring, or why not. A pending file the server changed too is merged, as Plastic’s update does: `merged` names them, `conflictMarkers` the ones changed on the same lines (markers in the file, still pending, to settle), `keptYours` the ones that aren’t text (yours kept, pending over the newer version). A folder on its branch’s newest changeset with nothing pending is switched to that branch.',
       inputSchema: { project },
       resolve: (args, grant) => place(args.project, grant, 'project', 'git_update_main'),
       run: (args) => plastic().updateMain(idOf(args.project)),

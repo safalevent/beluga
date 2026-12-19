@@ -331,11 +331,12 @@ describe('an external agent on a Plastic project', () => {
     expect(await main()).toMatchObject({ changeset: at, behind: true });
   });
 
-  it('a main folder on a changeset: plastic_status names the changeset’s branch, and plastic_update_main says which branch to switch to (decision on-changeset)', async () => {
+  it('a main folder on a changeset: plastic_status names the changeset’s branch, and plastic_update_main switches it to that branch when nothing is pending (B22-62)', async () => {
     const t = await setup();
     t.header.pinned = true;
     expect(await t.call('plastic_status', { where: 'game' })).toMatchObject({ mainFolder: { onChangeset: true, changeset: 7, changesetOnBranch: '/main' } });
-    expect(await t.call('plastic_update_main', { project: 'game' })).toMatchObject({ updated: false, message: expect.stringContaining('switch it to /main in Plastic') });
+    expect(await t.call('plastic_update_main', { project: 'game' })).toMatchObject({ updated: true, branch: '/main' });
+    expect(t.calls.filter((c) => c.cwd === t.root && c.args[0] === 'switch').map((c) => c.args)).toEqual([['switch', 'br:/main']]);
     expect(t.calls.filter((c) => c.cwd === t.root && c.args[0] === 'update')).toHaveLength(0);
   });
 
