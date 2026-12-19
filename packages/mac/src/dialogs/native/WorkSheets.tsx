@@ -293,12 +293,18 @@ function CheckInPendingSheet({ wsId, into, close }: { wsId: string; into: string
   const api = useApi();
   const { client } = useBeluga();
   const name = useApp((st) => findWorkspace(st.projects, wsId)?.name ?? '');
+  const pending = useApp((st) => findWorkspace(st.projects, wsId)?.status?.pendingMode);
   const [comment, setComment] = useState(name);
+  const count = pending?.inMain ? `the ${pending.inMain === 1 ? 'file' : `${pending.inMain} files`}` : 'the files';
+  const mixed = pending?.withOwner ?? [];
+  const named = mixed.slice(0, 3).map((rel) => rel.split('/').pop()).join(', ') + (mixed.length > 3 ? ` and ${mixed.length - 3} more` : '');
+  // Plastic checks in a whole file: your own earlier edits in one the task changed go with it.
+  const yours = mixed.length ? ` ${named} also ${mixed.length === 1 ? 'has' : 'have'} your own edits from before the task changed ${mixed.length === 1 ? 'it' : 'them'}: they are checked in too.` : '';
   return (
     <FormSheet
       title={`Check In to ${shortBranch(into)}`}
       icon="commit"
-      intro="Checks in the files this task put in your main folder. Your other pending changes stay pending."
+      intro={`Checks in ${count} this task put in your main folder. Your other pending changes stay pending.${yours}`}
       submitLabel="Check In"
       canSubmit={Boolean(comment.trim())}
       onCancel={close}

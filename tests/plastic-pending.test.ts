@@ -12,7 +12,7 @@ import { WorktreeMover } from '../src/core/worktree-move.js';
 import { API } from '../src/ipc/api.js';
 import { continueOn } from '../src/machines/move.js';
 import { POINTS_KEPT, WorkspaceManager } from '../src/workspaces/manager.js';
-import { bringMainEditsIn, changedFiles, landPending } from '../src/workspaces/plastic-pending.js';
+import { bringMainEditsIn, changedFiles, landPending, ownerEditsIn } from '../src/workspaces/plastic-pending.js';
 import { WorkspaceStore } from '../src/workspaces/store.js';
 import { fakeCm, verb } from './fake-cm.js';
 
@@ -181,6 +181,16 @@ describe('a Plastic task in pending changes mode', () => {
     await t.mgr.remove(fork.id);
     expect(t.calls.slice(before).filter((c) => !/^status\b/.test(verb(c)) && c.args[0] !== 'ls')).toEqual([]);
     expect(['Notes.txt', 'Main.cs', 'Jump.cs'].map((f) => existsSync(path.join(t.root, f)))).toEqual([true, true, true]);
+  });
+
+  it('marks a file the task changed while it held the owner’s own pending edits, until it is no longer the task’s as a turn begins (B22-48)', () => {
+    const before = { 'Main.cs': 'owner', 'Notes.txt': 'n' };
+    const after = { 'Main.cs': 'task1', 'Notes.txt': 'n', 'Jump.cs': 'j' };
+    expect(ownerEditsIn([], {}, before, after)).toEqual(['Main.cs']);
+    // Its next turn changes it again: the owner's edits are still in it.
+    expect(ownerEditsIn(['Main.cs'], { 'Main.cs': 'task1', 'Jump.cs': 'j' }, after, { ...after, 'Main.cs': 'task2' })).toEqual(['Main.cs']);
+    // Checked in between turns (not pending as the turn begins): a change then has none of theirs.
+    expect(ownerEditsIn(['Main.cs'], { 'Main.cs': 'task1' }, {}, { 'Main.cs': 'task3' })).toEqual([]);
   });
 
   it('refuses a file the owner moved away in the main folder, never writing it back at the old path (B22-11)', async () => {

@@ -45,7 +45,7 @@ import { publicOrigin } from '../shared/repo-key.js';
 import { type PlasticPlace, changesetBranch } from './history-plastic.js';
 import { ALREADY_EXISTS, CM_MISSING, type CmRunner, type PlasticLine, type PlasticReview, isPlasticWorkspace, reviewBranchName, runCm, toCheckIn, UPDATE_REFUSED, updateWithoutMerge } from './plastic.js';
 import { ART_TYPES, type ArtWeight, type BaseReads, type BinarySides, type KeepSides, MERGE_NEEDED, pendingBinarySides, taskBinarySides, unlandedChangesets, CLOAK, diffPaths, downloadMs, followBranch, ON_CHANGESET, onChangeset, startBranch, type TaskRef, branchHasReview, branchHead, renameTaskBranch, branchOnServer, mapLimit, branchWithSpace, serverBranches, bringIntoTask, setAside, layAsideBack, bringIntoPendingTask, checkinMainPaths, checkinTask, closeWorkspace, updateMainFolder, combineOnPlastic, createTask, type FolderCloner, headOf, type PlasticHead, ignoreScratch, layPending, mergeComment, mergeTask, openOnBranch, parentBranch, pendingFiles, plasticIdentity, putAwayTask, dropEmptyBranch, remakeBranch, StartGone, removeTask, reopenTask, repOfIdentity, repoGuid, reviewTask, rewindTask, shareableBranch, taskFileDiff, taskMergePreview, taskPoint, taskReview, taskStatus, userIgnoreConf, weighArt } from './plastic-tasks.js';
-import { type MainPending, type MainRewind, NO_CHANGESETS, POINT_MAX_BYTES, type PendingPoint, type PendingRewind, attribute, bringMainEditsIn, bringPending, changedFiles as mainChanged, checkinLaid, keepPoints, landPending, layPoint, mainSnapshot, movedBetween, ownChanges, pendingState, rewindMain, rewindPending, saveMainPoint, savePoint, startAgain, stillTasks } from './plastic-pending.js';
+import { type MainPending, type MainRewind, NO_CHANGESETS, POINT_MAX_BYTES, type PendingPoint, type PendingRewind, attribute, bringMainEditsIn, bringPending, changedFiles as mainChanged, checkinLaid, keepPoints, landPending, layPoint, mainSnapshot, movedBetween, ownChanges, ownerEditsIn, pendingState, rewindMain, rewindPending, saveMainPoint, savePoint, startAgain, stillTasks } from './plastic-pending.js';
 import { plasticPrefix } from '../shared/naming.js';
 import { repoKey, sameRepo } from '../shared/repo-key.js';
 import type { Effort } from '../shared/settings-schema.js';
@@ -3224,13 +3224,14 @@ export class WorkspaceManager {
       // In the main folder itself (B22-41): its files still pending there with its content. Done once it had files and none is pending any more.
       let main = round?.main.get(ws.projectRoot);
       if (round && !main) round.main.set(ws.projectRoot, (main = mainChanged(this.cm, ws.projectRoot)));
-      const laid = ws.plasticTask!.pendingMode!.laid;
+      const { laid, withOwner = [] } = ws.plasticTask!.pendingMode!;
       const status = await mainSnapshot(this.cm, ws.projectRoot, main).then(
         (now): g.Status => {
           const mine = stillTasks(laid, now);
           this.mainTaskPaths.set(ws.id, mine);
           const changed = mine.length;
-          return { branch: ws.base!, changed, ahead: 0, behind: 0, pendingMode: { waiting: 0, inMain: changed }, ...(changed === 0 && Object.keys(laid).length ? { landed: true as const } : {}) };
+          const mixed = mine.filter((rel) => withOwner.includes(rel));
+          return { branch: ws.base!, changed, ahead: 0, behind: 0, pendingMode: { waiting: 0, inMain: changed, ...(mixed.length ? { withOwner: mixed } : {}) }, ...(changed === 0 && Object.keys(laid).length ? { landed: true as const } : {}) };
         },
         () => this.taskStatuses.get(ws.id),
       );
@@ -3769,7 +3770,9 @@ export class WorkspaceManager {
     if (task?.pendingMode && before) {
       const after = await mainSnapshot(this.cm, this.require(id).projectRoot);
       const now = this.find(id)?.plasticTask ?? task;
-      this.patchRecord(id, { plasticTask: { ...now, pendingMode: { laid: attribute(now.pendingMode?.laid ?? {}, before, after) } } });
+      const laid = now.pendingMode?.laid ?? {};
+      const withOwner = ownerEditsIn(now.pendingMode?.withOwner ?? [], laid, before, after);
+      this.patchRecord(id, { plasticTask: { ...now, pendingMode: { laid: attribute(laid, before, after), ...(withOwner.length ? { withOwner } : {}) } } });
     }
     await this.readTaskStatus(this.require(id), round);
   }
@@ -3811,7 +3814,7 @@ export class WorkspaceManager {
     if (out.kind !== 'done') return out;
     const task = this.require(ws.id).plasticTask!;
     // The turn this message began is over: nothing of it is read again.
-    this.patchRecord(ws.id, { plasticTask: { ...task, pendingMode: { laid: out.task } } });
+    this.patchRecord(ws.id, { plasticTask: { ...task, pendingMode: { laid: out.task, ...(task.pendingMode?.withOwner ? { withOwner: task.pendingMode.withOwner } : {}) } } });
     await this.readTaskStatus(this.require(ws.id));
     await this.refresh();
     return { kind: 'done', left: [], ...(out.kept.length ? { kept: out.kept } : {}) };

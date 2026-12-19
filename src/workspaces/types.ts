@@ -236,6 +236,8 @@ export interface WorkspaceRecord {
       readonly came?: Readonly<Record<string, string>>;
       /** In the main folder: what was pending there, by hash, as its turn began (mainSnapshot); unset between turns. */
       readonly before?: Readonly<Record<string, string>>;
+      /** In the main folder: its files that also hold the owner's own pending edits (ownerEditsIn), so Check In… says it takes them too. */
+      readonly withOwner?: readonly string[];
     };
   };
   /**

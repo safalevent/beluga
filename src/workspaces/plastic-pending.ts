@@ -533,6 +533,19 @@ export function attribute(task: Laid, before: Laid, after: Laid): Laid {
   return out;
 }
 
+/**
+ * Which of a main-folder task's files also hold the owner's own pending edits (Check In… takes the
+ * whole file): one its turn changed while it was pending with someone else's content (`before[rel]`
+ * isn't the task's), or one marked so before that was still the task's as the turn began.
+ * `had`: the files marked so far; `task`: its files before the turn. → the marked files of `attribute(task, before, after)`.
+ */
+export function ownerEditsIn(had: readonly string[], task: Laid, before: Laid, after: Laid): string[] {
+  const now = attribute(task, before, after);
+  return Object.keys(now)
+    .filter((rel) => (had.includes(rel) && before[rel] === task[rel]) || (before[rel] !== after[rel] && rel in before && before[rel] !== task[rel]))
+    .sort();
+}
+
 /** Of a main-folder task's files, the ones still pending with its content (`main`: mainSnapshot): one the owner changed since is theirs again. */
 export const stillTasks = (task: Laid, main: Laid): string[] => Object.keys(task).filter((rel) => main[rel] === task[rel]).sort();
 
