@@ -37,6 +37,7 @@ const { BoardWork } = await import('../src/core/board/work.js');
 const { Store, initialState } = await import('../src/core/store.js');
 const { Plans } = await import('../src/core/plans/plans.js');
 const { PlansWork } = await import('../src/core/plans/work.js');
+const { needsYou } = await import('../src/companion/needs-you.js');
 type WorkspaceController = import('../src/core/workspace-controller.js').WorkspaceController;
 type Workspace = import('../src/workspaces/types.js').Workspace;
 
@@ -294,6 +295,14 @@ describe('a plan on a Plastic-mode project', () => {
     // No agent is asked, and it isn't tried again by itself.
     expect(t.asked.some((a) => a.prompt.includes(conflict.dir))).toBe(false);
     expect(t.at(planBranch)).toBe('PNG\0auth');
+    // The phone's Needs You card names it with both sides, and keeps one side (B22-90): no Pass that does nothing.
+    const card = needsYou(t.store.getState()).find((n) => n.id.startsWith(`plan:${t.plan.id}:sides:safe:`))!;
+    expect(card.detail).toContain('m.txt: the task’s');
+    expect(card.actions.map((a) => [a.label, a.method, a.args])).toEqual([
+      ['Keep the task’s', 'plans.pass', [t.plan.id, 'safe', { 'm.txt': 'task' }]],
+      ['Keep the plan’s', 'plans.pass', [t.plan.id, 'safe', { 'm.txt': 'plan' }]],
+    ]);
+    expect(needsYou(t.store.getState()).some((n) => n.actions.some((a) => a.label === 'Pass'))).toBe(false);
     // Passed without a side for each: refused, and it still waits.
     expect(() => t.work.pass(t.plan.id, 'safe', {})).toThrow(/Keep a side of m\.txt/);
     expect(t.plans.need(t.plan.id).merging?.safe?.conflict?.binary).toHaveLength(1);
@@ -380,6 +389,12 @@ describe('a plan on a Plastic-mode project', () => {
     expect(mainMerge()!.conflict).toMatchObject({ files: ['m.txt'], binary: [{ file: 'm.txt' }] });
     expect(t.asked.some((a) => a.prompt.includes(mainMerge()!.conflict!.dir))).toBe(false);
     await expect(t.work.mergeLocal(t.plan.id, {})).rejects.toThrow(/Keep a side of m\.txt/);
+    // The phone's card for it (B22-90), on a plan whose every milestone passed.
+    const card = needsYou(t.store.getState()).find((n) => n.id.startsWith(`plan:${t.plan.id}:main-sides:`))!;
+    expect(card.actions.map((a) => [a.method, a.args])).toEqual([
+      ['plans.mergeLocal', [t.plan.id, { 'm.txt': 'main' }]],
+      ['plans.mergeLocal', [t.plan.id, { 'm.txt': 'plan' }]],
+    ]);
     await t.work.mergeLocal(t.plan.id, { 'm.txt': 'main' });
     await waitFor(() => Boolean(t.plans.need(t.plan.id).shipped));
     expect(t.at('/main')).toBe('PNG\0mate');

@@ -313,6 +313,8 @@ function gateItems(plan: Plan, progress: PlanProgress, title: string, at: Pick<N
       },
     ];
   }
+  const sides = binaryItems(plan, progress, at);
+  if (sides.length) return sides;
   if (next.kind === 'pass') {
     const m = next.milestone.milestone;
     // Passed once, but its work couldn't go into the plan's branch: why, and pass it again.
@@ -335,6 +337,61 @@ function gateItems(plan: Plan, progress: PlanProgress, title: string, at: Pick<N
     ];
   }
   return [];
+}
+
+/** One side of a file that isn't text, as the plan's page says it: its size and when it changed. */
+const sideWords = (s: { readonly size?: number; readonly at?: number }): string =>
+  [s.size !== undefined ? (s.size < 1024 ? `${s.size} B` : `${Math.round(s.size / 1024)} KB`) : '', s.at !== undefined ? new Date(s.at).toISOString().slice(0, 16).replace('T', ' ') : ''].filter(Boolean).join(', ') || 'size unknown';
+
+/**
+ * A Plastic plan's merge waits for a side of each file that isn't text (B22-60: a milestone's task
+ * against the plan's branch; B22-61: the plan's branch against the branch it merges into). The card
+ * names each file with both sides and keeps one side for every file (B22-90); a side per file is
+ * picked on the plan's page on the computer.
+ */
+function binaryItems(plan: Plan, progress: PlanProgress, at: Pick<NeedsYou, 'topic' | 'from'>): NeedsYou[] {
+  const per = (files: readonly string[]): string => (files.length === 1 ? '' : ' for all');
+  const list = (rows: ReadonlyArray<{ readonly file: string; readonly a: string; readonly b: string }>, aName: string, bName: string): string => rows.map((r) => `- ${r.file}: ${aName} ${r.a}; ${bName} ${r.b}`).join('\n');
+  const items: NeedsYou[] = [];
+  for (const [id, merge] of Object.entries(plan.merging ?? {})) {
+    const c = merge.conflict;
+    if (!c?.binary?.length) continue;
+    const files = c.binary.map((b) => b.file);
+    const title = progress.milestones.find((m) => m.milestone.id === id)?.milestone.title ?? 'a milestone';
+    const keepAll = (side: 'task' | 'plan'): Record<string, 'task' | 'plan'> => Object.fromEntries(files.map((f) => [f, side]));
+    items.push({
+      id: `plan:${plan.id}:sides:${id}:${c.at}`,
+      kind: 'decision',
+      title: clip(`“${title}”: keep which side of ${files.length === 1 ? files[0] : `${files.length} files`}?`, 500),
+      detail: clip(`${c.key ?? c.merging} and the plan’s branch both changed ${files.length === 1 ? 'it' : 'them'}, and ${files.length === 1 ? 'it isn’t' : 'they aren’t'} text, so nothing merged yet.\n${list(c.binary.map((b) => ({ file: b.file, a: sideWords(b.task), b: sideWords(b.plan) })), 'the task’s', 'the plan’s')}${files.length > 1 ? `\nA side for each file: on the plan’s page on ${YOUR_COMPUTER}.` : ''}`, 64_000),
+      ...at,
+      askedAt: c.at,
+      actions: [
+        { label: `Keep the task’s${per(files)}`, tone: 'main', method: 'plans.pass', args: [plan.id, id, keepAll('task')] },
+        { label: `Keep the plan’s${per(files)}`, tone: 'plain', method: 'plans.pass', args: [plan.id, id, keepAll('plan')] },
+      ],
+    });
+  }
+  const main = planMainMerge(plan);
+  const c = main?.merge.conflict;
+  if (main && c?.binary?.length) {
+    const files = c.binary.map((b) => b.file);
+    const into = main.merge.main;
+    const keepAll = (side: 'plan' | 'main'): Record<string, 'plan' | 'main'> => Object.fromEntries(files.map((f) => [f, side]));
+    items.push({
+      id: `plan:${plan.id}:main-sides:${main.project}:${c.at}`,
+      kind: 'decision',
+      title: clip(`Merging into ${into}: keep which side of ${files.length === 1 ? files[0] : `${files.length} files`}?`, 500),
+      detail: clip(`The plan’s branch and ${into} both changed ${files.length === 1 ? 'it' : 'them'}, and ${files.length === 1 ? 'it isn’t' : 'they aren’t'} text.\n${list(c.binary.map((b) => ({ file: b.file, a: sideWords(b.main), b: sideWords(b.plan) })), `${into}’s`, 'the plan’s')}${files.length > 1 ? `\nA side for each file: on the plan’s page on ${YOUR_COMPUTER}.` : ''}`, 64_000),
+      ...at,
+      askedAt: c.at,
+      actions: [
+        { label: `Keep ${into}’s${per(files)}`, tone: 'main', method: 'plans.mergeLocal', args: [plan.id, keepAll('main')] },
+        { label: `Keep the plan’s${per(files)}`, tone: 'plain', method: 'plans.mergeLocal', args: [plan.id, keepAll('plan')] },
+      ],
+    });
+  }
+  return items;
 }
 
 export const progressOf = (state: DomainState, plan: Plan): PlanProgress => planView(plan, state.board);
@@ -660,7 +717,7 @@ export function waitingNeeds(state: DomainState): NeedsYou[] {
     ...state.approvals.map((a) => approvalItem(state, a)),
     ...state.questions.map((q) => questionItem(state, q)),
     ...state.gateway.tasks.flatMap((t) => gatewayItems(state, t)),
-    ...state.plans.plans.filter((p) => p.status !== 'done' && !p.closedAt && !p.movedTo).flatMap((p) => planItems(p, progressOf(state, p))),
+    ...state.plans.plans.filter((p) => (p.status !== 'done' || Boolean(planMainMerge(p)?.merge.conflict?.binary?.length)) && !p.closedAt && !p.movedTo).flatMap((p) => planItems(p, progressOf(state, p))),
     ...knockItems(state),
     ...joinItems(state),
     ...offerItems(state),
