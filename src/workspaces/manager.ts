@@ -3793,7 +3793,8 @@ export class WorkspaceManager {
       throw new WorkspaceError(err instanceof Error ? err.message : String(err));
     };
     const head = await headOf(this.cm, ws.projectRoot).catch(fail);
-    if (!head.branch) throw new WorkspaceError(onChangeset(head, (await startBranch(this.cm, ws.projectRoot, head).catch(() => undefined)) ?? ws.base));
+    // On its branch's newest changeset cm checks in on that branch, as Plastic does; on an older one cm wants the newer ones merged in first.
+    if (!head.branch && !head.atHead) throw new WorkspaceError(onChangeset(head, (await startBranch(this.cm, ws.projectRoot, head).catch(() => undefined)) ?? ws.base));
     const out = await this.inMainLine(ws.projectRoot, async () => {
       const mine = stillTasks(this.require(ws.id).plasticTask?.pendingMode?.laid ?? {}, await mainSnapshot(this.cm, ws.projectRoot));
       return checkinMainPaths(this.cm, ws.projectRoot, mine, comment, Number.POSITIVE_INFINITY);

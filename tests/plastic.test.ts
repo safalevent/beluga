@@ -114,6 +114,7 @@ describe('reading cm', () => {
     expect(parseStatusHeader('/main@game@cloud (cs:1057 - head)\n')).toEqual({ branch: '/main', changeset: 1057, atHead: true });
     expect(parseStatusHeader('/main/task@game@localhost:8084 (cs:12)')).toEqual({ branch: '/main/task', changeset: 12, atHead: false });
     expect(parseStatusHeader('cs:1050@game@cloud (head:1051)')).toEqual({ changeset: 1050, atHead: false });
+    expect(parseStatusHeader('cs:1051@game@cloud (head)')).toEqual({ changeset: 1051, atHead: true });
     expect(parseStatusHeader('nothing here')).toEqual({});
     expect(parseStatusHeader('/main/design/Map and Party Updates@game@srv:8087 (cs:240 - head)')).toEqual({ branch: '/main/design/Map and Party Updates', changeset: 240, atHead: true });
   });
