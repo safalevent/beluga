@@ -461,6 +461,43 @@ describe('a Plastic-mode project (no git)', () => {
     expect(empty.map((c) => c.args.join(' '))).toEqual([]);
   });
 
+  it('a Check pressed while a check runs reads now only the tasks whose branch moved since it began; quiet polls just wait (B22-92)', async () => {
+    let checkedIn = false;
+    const { mgr, calls, project } = await plasticProject((args) => {
+      if (args[0] === 'find' && args[2] === 'order by changesetid desc limit 1') return '7\n';
+      // Since cs:7: X checked in from the Plastic client (cs:9); nothing merged.
+      if (args[0] === 'find' && args[2] === 'where changesetid > 7') return checkedIn ? '/main/beluga-x\n' : '';
+      if (args[0] === 'find' && args[1] === 'merge') return '';
+      if (args[0] === 'find' && args.some((a) => a.startsWith('--format=cs:'))) return checkedIn && /beluga-x/.test(args[2]!) ? 'cs:9 2026-12-19T02:18:08 kay X' : '';
+      if (args[0] === 'find' && args[1] === 'changeset' && /branch=/.test(args[2] ?? '')) return checkedIn && /beluga-x/.test(args[2]!) ? '9\n' : '';
+      return undefined;
+    });
+    const x = await mgr.createWorktree(project().id, 'X');
+    const y = await mgr.createWorktree(project().id, 'Y');
+    const { MainSync } = await import('../src/core/main-sync.js');
+    const sync = new MainSync({ manager: mgr, refresh: async () => void (await mgr.refresh()), publish: () => undefined, toast: () => undefined, newChat: async () => undefined, newWorktree: async () => undefined, armSync: () => undefined, askClaude: () => undefined, open: () => undefined });
+    await sync.fetch(project().id);
+    expect(mgr.find(x.id)?.status?.ahead ?? 0).toBe(0);
+
+    const quick = vi.spyOn(mgr, 'checkPlasticMoved');
+    const running = sync.fetch(project().id, { quiet: true });
+    checkedIn = true;
+    calls.length = 0;
+    void sync.fetch(project().id, { quiet: true });
+    expect(quick).not.toHaveBeenCalled();
+    void sync.fetch(project().id);
+    await waitFor(() => quick.mock.results[0]);
+    await quick.mock.results[0]!.value;
+    expect(quick).toHaveBeenCalledTimes(1);
+    expect(mgr.find(x.id)?.status?.ahead).toBe(1);
+    await running;
+    // Only X, whose branch moved, is read: Y's branch never comes up.
+    calls.length = 0;
+    await mgr.checkPlasticMoved(project().id);
+    expect(calls.some((c) => c.args.some((a) => a.includes(x.branch!)))).toBe(true);
+    expect(calls.some((c) => c.args.some((a) => a.includes(y.branch!)))).toBe(false);
+  });
+
   it('with the main folder switched to a changeset, a task merges on the server into the branch it began from and the main folder stays (B22-9)', async () => {
     let header = `/main@${REP} (cs:7 - head)\n`;
     let csBranch = '/main/art';

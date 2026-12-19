@@ -168,8 +168,8 @@ export class MainSync {
   fetch(projectId: string, opts: { quiet?: boolean } = {}): Promise<FetchOutcome> {
     const busy = this.running.get(projectId);
     if (busy) {
-      // A Plastic check runs a minute with many tasks and read the main folder before: a switch in Plastic since shows now.
-      if (this.project(projectId).plastic?.native) void this.deps.manager.checkPlasticHead(projectId).then(() => this.deps.publish(), () => undefined);
+      // A Plastic check runs a minute with many tasks: a Check pressed meanwhile reads now what moved since it began (quiet polls just wait).
+      if (!opts.quiet && this.project(projectId).plastic?.native) void this.recheckPlastic(projectId).catch(() => undefined);
       return busy;
     }
     const job = this.doFetch(projectId, opts).finally(() => this.running.delete(projectId));
@@ -200,6 +200,16 @@ export class MainSync {
     this.deps.publish();
     if (!opts.quiet) this.deps.toast(result.message, result.reason === 'auth' ? 'warn' : 'error');
     return { ok: false, reason: result.reason, message: result.message };
+  }
+
+  /** A Check during a running Plastic check (B22-92): the main folder's place, then the tasks whose branch moved since it began. */
+  private async recheckPlastic(projectId: string): Promise<void> {
+    await this.deps.manager.checkPlasticHead(projectId);
+    this.deps.publish();
+    const landed = await this.deps.manager.checkPlasticMoved(projectId);
+    for (const id of landed) this.deps.merged?.(id);
+    if (landed.length) await this.followLanded(this.project(projectId), landed).catch(() => undefined);
+    await this.deps.refresh();
   }
 
   /** Plastic's "fetch": ask cm where the main folder stands (nothing changes on disk). */

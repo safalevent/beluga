@@ -45,7 +45,7 @@ import { type ForkOf, configOf, ghHosts, originRepo, remoteUrlIn } from './githu
 import { publicOrigin } from '../shared/repo-key.js';
 import { type PlasticPlace, changesetBranch } from './history-plastic.js';
 import { ALREADY_EXISTS, CM_MISSING, type CmRunner, type PlasticLine, type PlasticReview, isPlasticWorkspace, reviewBranchName, runCm, toCheckIn, UPDATE_REFUSED, updateWithoutMerge } from './plastic.js';
-import { ART_TYPES, type ArtWeight, type BaseReads, type BinarySides, type KeepSides, MERGE_NEEDED, folderFree, pendingBinarySides, taskBinarySides, unlandedChangesets, CLOAK, diffPaths, downloadMs, followBranch, ON_CHANGESET, onChangeset, startBranch, type TaskRef, withItemConflicts, branchHasReview, branchHead, renameTaskBranch, branchOnServer, mapLimit, branchWithSpace, serverBranches, bringIntoTask, setAside, layAsideBack, bringIntoPendingTask, checkinMainPaths, checkinTask, closeWorkspace, updateMainFolder, combineOnPlastic, createTask, type FolderCloner, headOf, type PlasticHead, ignoreScratch, layPending, mergeComment, mergeTask, openOnBranch, parentBranch, pendingFiles, pendingWork, plasticIdentity, putAwayTask, dropEmptyBranch, remakeBranch, StartGone, removeTask, reopenTask, repOfIdentity, repoGuid, reviewTask, rewindTask, shareableBranch, taskFileDiff, taskMergePreview, taskPoint, taskReview, taskStatus, userIgnoreConf, weighArt } from './plastic-tasks.js';
+import { ART_TYPES, type ArtWeight, type BaseReads, type BinarySides, type KeepSides, MERGE_NEEDED, folderFree, pendingBinarySides, taskBinarySides, unlandedChangesets, CLOAK, diffPaths, downloadMs, followBranch, ON_CHANGESET, onChangeset, startBranch, type TaskRef, withItemConflicts, branchHasReview, branchHead, branchesMovedSince, newestChangeset, renameTaskBranch, branchOnServer, mapLimit, branchWithSpace, serverBranches, bringIntoTask, setAside, layAsideBack, bringIntoPendingTask, checkinMainPaths, checkinTask, closeWorkspace, updateMainFolder, combineOnPlastic, createTask, type FolderCloner, headOf, type PlasticHead, ignoreScratch, layPending, mergeComment, mergeTask, openOnBranch, parentBranch, pendingFiles, pendingWork, plasticIdentity, putAwayTask, dropEmptyBranch, remakeBranch, StartGone, removeTask, reopenTask, repOfIdentity, repoGuid, reviewTask, rewindTask, shareableBranch, taskFileDiff, taskMergePreview, taskPoint, taskReview, taskStatus, userIgnoreConf, weighArt } from './plastic-tasks.js';
 import { type Laid, type MainPending, type MainRewind, NO_CHANGESETS, POINT_MAX_BYTES, type PendingPoint, type PendingRewind, agentChanges, attribute, bringMainEditsIn, bringPending, changedFiles as mainChanged, checkinLaid, dropPointsFrom, keepPoints, landPending, layPoint, mainSnapshot, movedBetween, noteTurnStep, ownChanges, ownerEditsIn, pendingState, rewindMain, rewindPending, saveMainPoint, savePoint, startAgain, stillTasks } from './plastic-pending.js';
 import { plasticPrefix } from '../shared/naming.js';
 import { repoKey, sameRepo } from '../shared/repo-key.js';
@@ -258,6 +258,10 @@ export class WorkspaceManager {
   /** Fetching state per project root (in flight, the last failure), shown with the default branch. */
   private fetchState = new Map<string, Pick<ProjectSync, 'fetching' | 'fetchError'>>();
   private plasticState = new Map<string, Omit<PlasticLine, 'toCheckIn'>>();
+  /** A Plastic project's newest changeset as its last full check began (B22-92). */
+  private plasticSeen = new Map<string, number>();
+  /** Tasks already told as landed (a full check and a Check during it may both read one). */
+  private toldLanded = new Set<string>();
   /** What each project's origin was forked from (by root), as gh last said. */
   private forks = new Map<string, ForkOf>();
   /** A remote's default branch learned while fetching, for repos without origin/HEAD (by root). */
@@ -3413,7 +3417,9 @@ export class WorkspaceManager {
    */
   async checkPlastic(projectId: string, idle?: (wsId: string) => boolean, onHead?: () => void): Promise<{ readonly landed: readonly string[]; readonly error?: string }> {
     const project = this.repoProject(projectId);
-    const state = await this.checkPlasticHead(projectId);
+    // Where the server is as this check starts: a Check pressed while it runs reads only what moved after (checkPlasticMoved).
+    const seen = newestChangeset(this.cm, project.root).then((n) => void (n !== undefined && this.plasticSeen.set(project.root, n)), () => undefined);
+    const [state] = await Promise.all([this.checkPlasticHead(projectId), seen]);
     onHead?.();
     const tasks = project.workspaces.filter((w) => w.plasticTask && !w.archived);
     const was = new Map(tasks.map((w) => [w.id, this.taskStatuses.get(w.id)?.landed]));
@@ -3425,8 +3431,32 @@ export class WorkspaceManager {
     const read = (w: WorkspaceRecord): Promise<g.Status | undefined> =>
       w.plasticTask?.pendingMode && idle?.(w.id) ? this.settlePending(w.id, round).then(() => this.taskStatuses.get(w.id), () => this.readTaskStatus(w, round)) : this.readTaskStatus(w, round);
     const now = await mapLimit(tasks, TASKS_AT_ONCE, read);
-    const landed = tasks.filter((w, n) => now[n]?.landed && !was.get(w.id)).map((w) => w.id);
-    return { landed, ...(state.error ? { error: state.error } : {}) };
+    return { landed: this.landedNow(tasks, now, was), ...(state.error ? { error: state.error } : {}) };
+  }
+
+  /**
+   * A Check pressed while a full one runs (a minute with many tasks): only the tasks whose branch got a
+   * changeset or was merged since that check began, read now (B22-92). → the tasks that landed.
+   */
+  async checkPlasticMoved(projectId: string): Promise<readonly string[]> {
+    const project = this.repoProject(projectId);
+    const since = this.plasticSeen.get(project.root);
+    if (since === undefined) return [];
+    const moved = await branchesMovedSince(this.cm, project.root, since);
+    const tasks = project.workspaces.filter((w) => w.plasticTask && !w.archived && w.branch && moved.has(w.branch));
+    const was = new Map(tasks.map((w) => [w.id, this.taskStatuses.get(w.id)?.landed]));
+    const round = newRound();
+    return this.landedNow(tasks, await mapLimit(tasks, TASKS_AT_ONCE, (w) => this.readTaskStatus(w, round)), was);
+  }
+
+  /** The tasks read as landed now that weren't before, each told once (a Check during a check reads some twice). */
+  private landedNow(tasks: readonly WorkspaceRecord[], now: readonly (g.Status | undefined)[], was: ReadonlyMap<string, unknown>): string[] {
+    return tasks.filter((w, n) => {
+      if (!now[n]?.landed) return (this.toldLanded.delete(w.id), false);
+      if (was.get(w.id) || this.toldLanded.has(w.id)) return false;
+      this.toldLanded.add(w.id);
+      return true;
+    }).map((w) => w.id);
   }
 
   /** A Plastic project's new task: its own workspace on a child branch of the worked-on branch, or of `base` (a plan's branch, or one picked), code only when the project is heavy. */
