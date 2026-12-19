@@ -3850,6 +3850,9 @@ export class WorkspaceManager {
     // On its branch's newest changeset cm checks in on that branch, as Plastic does; on an older one cm wants the newer ones merged in first.
     if (!head.branch && !head.atHead && !follow) {
       const branch = (await startBranch(this.cm, root, head).catch(() => undefined)) ?? ws.base;
+      // The Check In… sheet offers the merge once it knows: the head it shows may be older than this one.
+      this.setPlastic(ws.projectId, await this.askPlasticHead(root));
+      await this.refresh();
       throw new WorkspaceError(`${onChangeset(head, branch)}${branch ? ` Or merge the newest ${branch} in, then check in (Check In… offers it).` : ''}`);
     }
     const out = await this.inMainLine(root, async (): Promise<PendingCheckIn> => {
@@ -3860,8 +3863,10 @@ export class WorkspaceManager {
         const mine = stillTasks(this.require(ws.id).plasticTask?.pendingMode?.laid ?? {}, before);
         up = await followBranch(this.cm, root, undefined, [], { task: mine, pinned: true });
         if (up.kind === 'skipped' || up.kind === 'failed') throw new Error(up.message);
-        if (up.merged?.length) this.relayMerged(root, up.merged, before, await mainSnapshot(this.cm, root));
-        yours = (up.merged ?? []).filter((rel) => !mine.includes(rel));
+        const after = up.merged?.length ? await mainSnapshot(this.cm, root) : before;
+        if (up.merged?.length) this.relayMerged(root, up.merged, before, after);
+        // Named in the chat: an owner's file whose content the merge changed (one the server put back as it was keeps its content).
+        yours = (up.merged ?? []).filter((rel) => !mine.includes(rel) && before[rel] !== after[rel]);
         if (up.conflicts?.length) {
           const task = this.require(ws.id).plasticTask!;
           this.patchRecord(ws.id, { plasticTask: { ...task, unsolved: up.conflicts } });

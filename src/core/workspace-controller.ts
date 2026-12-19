@@ -2547,7 +2547,7 @@ export class WorkspaceController {
     const on = out.branch ?? ws?.base ?? 'main';
     // An update merged pending files first (B22-58): the chat names them, the owner's own ones apart.
     const task = (out.merged ?? []).filter((rel) => !out.yours?.includes(rel) && !out.conflicts?.includes(rel));
-    const merged = `${task.length ? ` ${some(task)} merged with the newest ${on} first.` : ''}${out.yours?.length ? ` Your own pending change${out.yours.length === 1 ? '' : 's'} to ${some(out.yours)} ${out.yours.length === 1 ? 'was' : 'were'} merged with the newest ${on} too (different lines).` : ''}`;
+    const merged = `${task.length ? ` This task’s ${some(task)} merged with it (different lines).` : ''}${out.yours?.length ? ` Your own pending change${out.yours.length === 1 ? '' : 's'} to ${some(out.yours)} ${out.yours.length === 1 ? 'was' : 'were'} merged with it too (different lines).` : ''}`;
     if (out.conflicts?.length) {
       const n = out.conflicts.length;
       const text = `Updated the main folder to the newest ${on}. ${some(out.conflicts)} changed here and on ${on} on the same lines: ${n === 1 ? 'it has' : 'they have'} conflict markers now, and its agent is solving them. Nothing is checked in yet: Check In… again when it’s done.${merged}`;
@@ -2564,7 +2564,7 @@ export class WorkspaceController {
     const said = `Checked in ${out.checkedIn.length} file${out.checkedIn.length === 1 ? '' : 's'}${out.changeset !== undefined ? ` as cs:${out.changeset}` : ''}`;
     this.deps.toast(said, 'success');
     // The Mac draws no toasts: the chat says it too, as Plastic's own check-in does.
-    this.deps.store.dispatch({ type: 'system', channel, text: `${said}${out.branch ?? ws?.base ? ` on ${out.branch ?? ws?.base}` : ''}.${out.merged?.length ? ` The main folder was updated to the newest ${on} first.${merged}` : ''} Your other pending changes stay pending.` });
+    this.deps.store.dispatch({ type: 'system', channel, text: `${said}${out.branch ?? ws?.base ? ` on ${out.branch ?? ws?.base}` : ''}.${out.branch ? ` The main folder was updated to the newest ${on} first.${merged}` : ''} Your other pending changes stay pending.` });
     this.emit({ kind: 'merged', id });
     return true;
   }
