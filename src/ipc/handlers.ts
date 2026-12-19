@@ -268,8 +268,11 @@ export const HANDLERS = {
   'workspaces.startWorktree': async (s, projectId, text, opts) => {
     const vars = opts?.vars?.filter((v) => v.key) ?? [];
     const preset = vars.length > 0 && Boolean(opts?.id) && s.env.presetWorktree(opts!.id!, vars);
+    // Why it couldn't be made goes back to the screen that asked (the Mac draws no toasts).
+    let why: string | undefined;
     try {
-      const id = (maybeStatsOf(s)?.prompt(`new-worktree:${projectId}`, text, opts?.agent?.runtime), await byYourHand(text, () => ctl(s)?.startWorktree(projectId, text, (prompt, rule, project) => s.nameTask(prompt, rule, project), { ...(opts?.base ? { base: opts.base } : {}), ...(opts?.name ? { name: opts.name } : {}), ...(opts?.plan ? { plan: true } : {}), ...(opts?.tasks ? { tasks: true } : {}), ...(opts?.quiet ? { quiet: true } : {}), ...(opts?.agent ? { agent: opts.agent } : {}), ...(opts?.terminal ? { terminal: true } : {}), ...(opts?.id ? { id: opts.id } : {}), ...(opts?.land ? { land: true } : {}), ...(opts?.pending !== undefined ? { pending: opts.pending } : {}), ...(opts?.copy ? { copy: opts.copy } : {}), ...(opts?.starters ? { starters: opts.starters } : {}), ...ownPick(opts), nameLater: true })))?.id;
+      const id = (maybeStatsOf(s)?.prompt(`new-worktree:${projectId}`, text, opts?.agent?.runtime), await byYourHand(text, () => ctl(s)?.startWorktree(projectId, text, (prompt, rule, project) => s.nameTask(prompt, rule, project), { ...(opts?.base ? { base: opts.base } : {}), ...(opts?.name ? { name: opts.name } : {}), ...(opts?.plan ? { plan: true } : {}), ...(opts?.tasks ? { tasks: true } : {}), ...(opts?.quiet ? { quiet: true } : {}), ...(opts?.agent ? { agent: opts.agent } : {}), ...(opts?.terminal ? { terminal: true } : {}), ...(opts?.id ? { id: opts.id } : {}), ...(opts?.land ? { land: true } : {}), ...(opts?.pending !== undefined ? { pending: opts.pending } : {}), ...(opts?.copy ? { copy: opts.copy } : {}), ...(opts?.starters ? { starters: opts.starters } : {}), ...ownPick(opts), nameLater: true, failed: (w) => (why = w) })))?.id;
+      if (!id && why) throw new Error(why);
       if (id && preset && opts?.id === id) s.env.listInExample(id, vars);
       else if (id && vars.length) s.env.keepPasted({ workspaceId: id }, vars);
       // Made under another id (or not at all): the preset goes.

@@ -88,6 +88,7 @@ function Summary({ data, loading, grouped, plastic, onReload }: { data: Review; 
           </button>
         ) : null}
       </div>
+      {data.note ? <div className={s.dim}>{data.note}</div> : null}
       {showCommits ? (
         <div className={s.commits}>
           {data.commits.slice(0, 20).map((c) => (

@@ -2,6 +2,7 @@ import { slugify } from '@beluga/agent/namer.js';
 import { pendingWorktree } from '@beluga/core/optimistic.js';
 import type { SocketClient } from '@beluga/ipc/socket-client.js';
 import type { AgentRef } from '@beluga/protocol.js';
+import { sayFailed } from './step-attempt.js';
 
 /**
  * A new worktree shows the moment you ask for it (BLG-942): its row under its project and its
@@ -45,4 +46,9 @@ export function makeAhead(client: SocketClient, projectId: string, name: string,
       shown.drop();
     },
   };
+}
+
+/** Asking for a new worktree failed: say why in a dialog (the Mac draws no toasts). */
+export function makeFailed(err: unknown): void {
+  sayFailed('Couldn’t create the worktree', err);
 }

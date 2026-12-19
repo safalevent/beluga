@@ -25,6 +25,7 @@ import { slackRepliesItems } from '../lib/slack-replies.js';
 import { isPlanAction, runPlanAction } from '../lib/plan-task.js';
 import { ExtrasName, Row, type RowExtras } from './sidebar-parts.js';
 import type { RowColor } from '../lib/row-colors.js';
+import { sayFailed } from '../lib/step-attempt.js';
 import { triageItems } from './row-triage-actions.js';
 import { makingAs } from '../chat/CopyField.js';
 import { isInstant } from '@beluga/shared/worktree-copy.js';
@@ -91,7 +92,7 @@ function renameWorkspace(client: ReturnType<typeof useBeluga>['client'], ws: Wor
       if (done?.branchKept === 'pushed') toast(client, `Renamed. The branch stays ${done.branch}: it’s pushed already, and its pull request follows that name.`, 'info');
       if (done?.branchKept === 'plastic') toast(client, `Renamed. The branch stays ${done.branch} in Plastic.`, 'info');
     },
-    (err: unknown) => toast(client, err instanceof Error ? err.message : `Cannot rename the ${what}`, 'error'),
+    (err: unknown) => sayFailed(`Couldn’t rename the ${what}`, err),
   );
 }
 

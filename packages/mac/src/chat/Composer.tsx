@@ -23,7 +23,7 @@ import { RunsThereStrip } from '../machines/RunsThere.js';
 import { Kbd, Tip, cx } from '../components/ui.js';
 import { useActions } from '../lib/actions.js';
 import { recipientLabel, recipientPrefix, toast, useApi, useApp, useBeluga, useUi, useMachine, useScopedKey } from '../lib/beluga.js';
-import { makeAhead } from '../lib/make-ahead.js';
+import { makeAhead, makeFailed } from '../lib/make-ahead.js';
 import { agentName, useAgentNameIn, useMyAgentName } from '../lib/agent-words.js';
 import { sameDeep, sameFields } from '../lib/stable.js';
 import { getPrefs, usePrefs } from '../lib/prefs.js';
@@ -609,7 +609,7 @@ function ComposerBox({ autoFocus = true }: { autoFocus?: boolean }) {
       if (comingKey) plansComing.settle(comingKey);
       ahead?.drop();
       keepWords(text);
-      toast(client, `Couldn't create the worktree: ${errorText(err)}`, 'error');
+      makeFailed(err);
     });
   };
   /**

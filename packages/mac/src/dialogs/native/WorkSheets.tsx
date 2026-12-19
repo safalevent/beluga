@@ -281,7 +281,7 @@ function ConfirmSheet({ sheet, close }: { sheet: Extract<NativeSheet, { kind: 'c
           sheet.run(family.told);
         },
       }}
-      {...(sheet.cancel ? { cancel: sheet.cancel } : {})}
+      {...(sheet.cancel !== undefined ? { cancel: sheet.cancel } : {})}
       onCancel={close}
     >
       {family.box}

@@ -1,6 +1,6 @@
 import { type CommitDetail, type CommitFile, type CommitInfo, type HistoryFilters, type LogOptions, type LogPage, MAX_DIFF_BYTES, MAX_FILE_DIFF_BYTES, MAX_LOG_PAGE } from './history.js';
 import type { CmRunner } from './plastic.js';
-import { DIFF_STATE, patchFileOf, branchWithSpace, headOf, patchCounts, serverBranches, shareableBranch, withoutBinaries } from './plastic-tasks.js';
+import { DIFF_FORMAT, diffFiles, patchFileOf, branchWithSpace, headOf, serverBranches, shareableBranch, withoutBinaries } from './plastic-tasks.js';
 
 /**
  * History for a Plastic project or task, in the shapes the History tab reads (history.ts): a
@@ -117,24 +117,21 @@ export async function plasticCommit(cm: CmRunner, dir: string, hash: string): Pr
   const commit = await changeset(cm, dir, hash);
   if (!commit) throw new Error(`There’s no changeset ${hash} here`);
   // Never two specs or a path for cm diff: that opens its Diff window.
-  const [listed, raw] = await Promise.all([cm(dir, ['diff', `cs:${hash}`, '--format={status}|{path}']), cm(dir, ['patch', `cs:${hash}`]).then((p) => p, () => undefined)]);
+  const [listed, raw] = await Promise.all([cm(dir, ['diff', `cs:${hash}`, DIFF_FORMAT]), cm(dir, ['patch', `cs:${hash}`]).then((p) => p, () => undefined)]);
   const patch = raw === undefined ? '' : withoutBinaries(raw);
-  const counts = patchCounts(patch);
   const parts = splitPatch(patch);
   let budget = MAX_DIFF_BYTES;
   // The patch couldn't be read (over CM_OUTPUT_CAP, where cm is stopped, raw binaries and all): the files still show.
   let truncated = raw === undefined;
   const files: CommitFile[] = [];
-  for (const line of listed.split(/\r?\n/)) {
-    const m = /^([ACDM])\|"?(.+?)"?$/.exec(line.trim());
-    if (!m) continue;
-    const file = m[2]!.replace(/\\/g, '/').replace(/^\//, '');
+  for (const f of diffFiles(listed, patch)) {
+    const file = f.path;
     const part = parts.get(file);
     const binary = part?.includes('(a binary file: not shown)') ?? false;
     const fits = part !== undefined && !binary && part.length <= MAX_FILE_DIFF_BYTES && part.length <= budget;
     if (part && !binary && !fits) truncated = true;
     if (fits) budget -= part.length;
-    files.push({ path: file, ...(binary ? { added: 0, removed: 0, binary: true } : (counts.get(file) ?? { added: 0, removed: 0 })), state: DIFF_STATE[m[1]!] as CommitFile['state'],...(fits ? { diff: part } : {}) });
+    files.push({ path: file, ...(binary ? { added: 0, removed: 0, binary: true } : { added: f.added, removed: f.removed }), state: f.state as CommitFile['state'],...(fits ? { diff: part } : {}) });
   }
   return { commit, files, ...(commit.parents[0] ? { against: commit.parents[0] } : {}), ...(truncated ? { truncated: true } : {}) };
 }

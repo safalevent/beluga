@@ -943,7 +943,10 @@ export class WorkspaceController {
       this.publish();
       this.deps.intend({ type: 'navigate', view: { kind: 'workspace', id, tab: 'chat' } });
     }
-    const ws = await this.bringIn(project, dir, sessionId, name, id);
+    // A failure is thrown after the page is put away, so the sheet that asked can say why (the Mac draws no toasts).
+    const got = await this.bringIn(project, dir, sessionId, name, id).catch((err: unknown) => (err instanceof Error ? err : new Error(String(err))));
+    const failed = got instanceof Error ? got : undefined;
+    const ws = failed ? undefined : (got as string | undefined);
     const shown = this.ahead.making.delete(id);
     this.publish();
     this.heldAsks.release(id, ws === id);
@@ -955,6 +958,7 @@ export class WorkspaceController {
       if (shown) this.deps.intend({ type: 'close_tab', id });
       if (ws) this.open(ws);
     }
+    if (failed) throw failed;
     return ws;
   }
 
@@ -962,12 +966,10 @@ export class WorkspaceController {
   private async bringIn(project: Project | undefined, dir: string, sessionId: string, name: string | undefined, id: string): Promise<string | undefined> {
     const listed = project ? await this.outsideConversations(project.id, dir).catch(() => undefined) : undefined;
     const found = listed?.conversations.find((c) => c.sessionId === sessionId);
-    if (!project || !found) {
-      this.deps.toast('That conversation isn’t in that folder any more', 'warn');
-      return undefined;
-    }
+    if (!project || !found) throw new Error('That conversation isn’t in that folder any more');
     if (found.wsId) return found.wsId;
     const named = name?.trim() || slugify(found.title) || 'conversation';
+    let why = '';
     const made = await this.act("Couldn't bring the conversation in", async () => {
       // A Plastic project: a normal new task on the worked-on branch (no commit to start from, and no git).
       if (project.plastic?.native) {
@@ -983,8 +985,8 @@ export class WorkspaceController {
       // Claude Code looks for a conversation under the folder it runs in: a copy goes there.
       if (!carrySession(sessionId, found.cwd, ws.path)) throw new Error('its transcript couldn’t be copied');
       return { ws, from: same ? `where ${path.basename(found.cwd)} is (${head.slice(0, 7)})` : project.base, plastic: false };
-    });
-    if (!made) return undefined;
+    }, undefined, { failed: (w) => (why = w) });
+    if (!made) throw new Error(`Couldn’t bring the conversation in: ${why}`);
     const { ws } = made;
     const channel = `${WS_PREFIX}${ws.id}`;
     this.ensureLoaded(ws.id);
@@ -1510,7 +1512,7 @@ export class WorkspaceController {
    * name comes, so a caller that only wants the id needn't wait for the model). `land`: Straight to
    * main, its work lands on its base in the main folder each time its agent's turn ends.
    */
-  async startWorktree(projectId: string, firstMessage: string, nameTask: NameTask, opts: { base?: string; name?: string; plan?: boolean; tasks?: boolean; quiet?: boolean; nameLater?: boolean; agent?: AgentRef; terminal?: boolean; id?: string; land?: boolean; pending?: boolean; copy?: CopyKind; starters?: readonly string[] } & OwnPick = {}): Promise<Workspace | undefined> {
+  async startWorktree(projectId: string, firstMessage: string, nameTask: NameTask, opts: { base?: string; name?: string; plan?: boolean; tasks?: boolean; quiet?: boolean; nameLater?: boolean; agent?: AgentRef; terminal?: boolean; id?: string; /** Told why it couldn’t be made (the toast says it too). */ failed?: (why: string) => void; land?: boolean; pending?: boolean; copy?: CopyKind; starters?: readonly string[] } & OwnPick = {}): Promise<Workspace | undefined> {
     // Turns in the main folder (BLG-1068): no worktree; the task takes its turn there.
     if (this.deps.manager.takesTurns(projectId)) return this.startTurnTask(projectId, firstMessage, nameTask, opts);
     const text = firstMessage.trim();
@@ -1527,7 +1529,7 @@ export class WorkspaceController {
     const quick = named || (text ? slugify(text) : 'worktree');
     // Its agent's card shows under it too, making the worktree as its first step (BLG-1013); a terminal's first message has no card.
     const step = shown && !opts.terminal ? this.deps.beforeRun?.(channel, shown, said, { tool: 'make_worktree', input: { name: slugify(quick) || quick } }) : undefined;
-    const ws = await this.newWorktree(projectId, quick, { id, ...(opts.base ? { base: opts.base } : {}), ...(opts.quiet ? { quiet: true } : {}), ...(opts.agent ? { agent: opts.agent } : {}), ...(opts.land ? { land: true } : {}), ...(opts.pending !== undefined ? { pending: opts.pending } : {}), ...(opts.copy ? { copy: opts.copy } : {}) });
+    const ws = await this.newWorktree(projectId, quick, { id, ...(opts.base ? { base: opts.base } : {}), ...(opts.quiet ? { quiet: true } : {}), ...(opts.agent ? { agent: opts.agent } : {}), ...(opts.land ? { land: true } : {}), ...(opts.pending !== undefined ? { pending: opts.pending } : {}), ...(opts.copy ? { copy: opts.copy } : {}), ...(opts.failed ? { failed: opts.failed } : {}) });
     if (!ws) step?.fail('The worktree couldn’t be made, so this wasn’t sent to your agent.');
     if (!ws && shown) this.deps.store.dispatch({ type: 'clear', channel });
     if (ws) this.keepPick(ws.id, opts);
@@ -1621,7 +1623,8 @@ export class WorkspaceController {
     this.deps.store.dispatch({ type: 'system', channel: from, text: "Moving to a new worktree…" });
     this.saver.flush(); // the copy gets everything said so far
     const fromName = this.nameIn(id);
-    const made = await this.act("Couldn't create the worktree", () => this.deps.manager.fork(id, name, { base: opts.base ?? project.base }));
+    // Said in the chat too, under "Moving to a new worktree…" (the Mac draws no toasts).
+    const made = await this.act("Couldn't create the worktree", () => this.deps.manager.fork(id, name, { base: opts.base ?? project.base }), undefined, { failed: (why) => this.deps.store.dispatch({ type: 'system', channel: from, text: `Couldn’t move to a new worktree: ${why}` }) });
     if (!made) return undefined;
     // Started with another agent (BLG-506): the new worktree runs it from its first turn.
     if (opts.agent) this.deps.manager.setAgent(made.id, opts.agent);
@@ -1661,7 +1664,7 @@ export class WorkspaceController {
     const channel = `${WS_PREFIX}${source.id}`;
     this.deps.store.dispatch({ type: 'system', channel, text: 'Making this chat a worktree…' });
     const fromName = this.nameIn(source.id);
-    const made = await this.act("Couldn't create the worktree", () => this.deps.manager.chatToWorktree(source.id, name, { base: opts.base ?? project.base }));
+    const made = await this.act("Couldn't create the worktree", () => this.deps.manager.chatToWorktree(source.id, name, { base: opts.base ?? project.base }), undefined, { failed: (why) => this.deps.store.dispatch({ type: 'system', channel, text: `Couldn’t make this chat a worktree: ${why}` }) });
     if (!made) return undefined;
     // Started with another agent (BLG-506): it goes on here from the next turn.
     if (opts.agent) this.deps.manager.setAgent(source.id, opts.agent);
@@ -2373,7 +2376,7 @@ export class WorkspaceController {
 
   /** → whether anything was committed; undefined when it failed (a toast says why). */
   async commit(id: string, message = 'Work from Beluga'): Promise<boolean | undefined> {
-    const committed = await this.act("Couldn't commit", () => this.deps.manager.commitAll(id, message));
+    const committed = await this.act(this.deps.manager.find(id)?.plasticTask ? 'Couldn’t check in' : "Couldn't commit", () => this.deps.manager.commitAll(id, message));
     if (committed !== undefined) this.deps.toast(committed ? 'Committed all changes' : 'Nothing to commit', committed ? 'success' : 'info');
     return committed;
   }

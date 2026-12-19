@@ -3,7 +3,7 @@ import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync,
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { type FolderCloner, KEEP_OVER_DELETE, bringIntoTask, bringIntoPendingTask, pendingBinarySides, taskBinarySides, combineOnPlastic, createTask, followBranch, ignoreScratch, layPending, mergeTask, onChangeset, patchCounts, pendingFiles, putAwayTask, removeTask, reopenTask, rewindTask, serverBranches, taskMergePreview, taskReview, taskStatus, updateMainFolder, withoutBinaries } from '../src/workspaces/plastic-tasks.js';
+import { type FolderCloner, KEEP_OVER_DELETE, bringIntoTask, bringIntoPendingTask, pendingBinarySides, taskBinarySides, combineOnPlastic, createTask, followBranch, ignoreScratch, layPending, mergeTask, onChangeset, patchCounts, pendingFiles, pendingWork, putAwayTask, removeTask, reopenTask, rewindTask, serverBranches, taskMergePreview, taskReview, taskStatus, updateMainFolder, withoutBinaries } from '../src/workspaces/plastic-tasks.js';
 import { plasticCopy, plasticPick, plasticWhy } from '../src/shared/copy-choice.js';
 import { toastsFailure } from '../src/ipc/client.js';
 import { fingerprint } from '../src/workspaces/carried.js';
@@ -229,6 +229,12 @@ describe('a task’s numbers and files', () => {
       { path: 'c.txt', added: 0, removed: 0, state: 'deleted' },
       { path: 'm.txt', added: 0, removed: 0, state: 'modified' },
     ]);
+    // A new folder is a line of its own too: it is no pending file (its files are).
+    const here = path.join(tmp(), 'task');
+    mkdirSync(path.join(here, 'notes'), { recursive: true });
+    writeFileSync(path.join(here, 'notes', 'off.txt'), 'x');
+    const folder = fakeCm(() => [`PR ${path.join(here, 'notes')} False NO_MERGES`, `PR ${path.join(here, 'notes', 'off.txt')} False NO_MERGES`].join('\r\n'));
+    expect((await pendingWork(folder.cm, here)).map((f) => f.path)).toEqual(['notes/off.txt']);
   });
 
   it('counts changed, ahead, behind and landed from cm’s answers', async () => {
@@ -250,8 +256,9 @@ describe('a task’s numbers and files', () => {
     const patch = ['diff -rauN --binary a/m.txt b/m.txt', '--- a/m.txt\t2026-12-06 02:18:08 +0300', '+++ b/m.txt\t2026-12-06 02:18:08 +0300', '@@ -1,2 +1,2 @@', ' l1', '-l2', '+TASK'].join('\n');
     const { cm } = fakeCm((args) => {
       if (args[0] === 'status') return status;
-      if (args[0] === 'diff') return 'C|"m.txt"\nD|"a.txt"\n';
-      if (args[0] === 'patch') return patch;
+      // A folder is listed too (no file of its own); a move is the whole file added and removed in the patch.
+      if (args[0] === 'diff') return 'C|F|"m.txt"|""\nD|F|"a.txt"|""\nA|D|"notes"|""\nM|F|"scripts\\hero.gd"|"scripts\\player.gd"\n';
+      if (args[0] === 'patch') return [patch, 'diff -rauN --binary a/scripts/hero.gd b/scripts/hero.gd', '@@ -0,0 +1,2 @@', '+one', '+two', 'diff -rauN --binary a/scripts/player.gd b/scripts/player.gd', '@@ -1,2 +0,0 @@', '-one', '-two'].join('\n');
       if (args[0] === 'find') return 'cs:8 2026-12-06T02:18:08 kay Jump higher\ncs:9 2026-12-06T02:20:00 kay Land softly\n';
       return '';
     });
@@ -261,7 +268,18 @@ describe('a task’s numbers and files', () => {
       { hash: 'cs:8', subject: 'Jump higher' },
     ]);
     expect(review.files.find((f) => f.path === 'm.txt')).toEqual({ path: 'm.txt', added: 1, removed: 1, state: 'modified' });
-    expect(review.files.map((f) => f.path).sort()).toEqual(['a.txt', 'c.txt', 'm.txt', 'new file.txt', 'sub/a moved.txt']);
+    expect(review.files.map((f) => f.path).sort()).toEqual(['a.txt', 'c.txt', 'm.txt', 'new file.txt', 'scripts/hero.gd', 'sub/a moved.txt']);
+    expect(review.files.find((f) => f.path === 'scripts/hero.gd')).toEqual({ path: 'scripts/hero.gd', added: 0, removed: 0, state: 'renamed' });
+    expect(review.note).toBeUndefined();
+    // No diff tool: cm prints where to get one (exit 0) instead of a patch; the list says why it has no counts.
+    const bare = fakeCm((args) => (args[0] === 'patch' ? 'Diff not found. Please install a diff tool.\n' : args[0] === 'diff' ? 'C|F|"m.txt"|""\n' : ''));
+    expect(await taskReview(bare.cm, { dir, branch: '/main/beluga-jump', base: '/main' })).toMatchObject({ files: [{ path: 'm.txt', added: 0, removed: 0 }], note: expect.stringMatching(/diff tool/) });
+    // A file checked in and edited again since: counted whole against where the task started (both parts).
+    const here = path.join(tmp(), 'task');
+    mkdirSync(here, { recursive: true });
+    writeFileSync(path.join(here, 'm.txt'), 'l1\nTASK\nHAND\n');
+    const both = fakeCm((args) => (args[0] === 'status' ? `CH ${path.join(here, 'm.txt')} False NO_MERGES` : args[0] === 'diff' ? 'C|F|"m.txt"|""\n' : args[0] === 'patch' ? patch : args[0] === 'cat' ? 'l1\nl2\n' : ''));
+    expect((await taskReview(both.cm, { dir: here, branch: '/main/beluga-jump', base: '/main', baseCs: 7, rep: 'game@local' })).files).toEqual([{ path: 'm.txt', added: 2, removed: 1, state: 'modified' }]);
   });
 });
 

@@ -418,6 +418,19 @@ export async function pendingFiles(cm: CmRunner, dir: string): Promise<PendingFi
   return (await statusFiles(cm, dir)).filter((f) => !(f.path === CLOAK && f.state === 'untracked'));
 }
 
+/** The pending files a task's numbers and Changes count: a new folder is listed with the files in it, and is no file of its own (pendingFiles keeps it, for what copies or clears it whole). */
+export async function pendingWork(cm: CmRunner, dir: string): Promise<PendingFile[]> {
+  return (await pendingFiles(cm, dir)).filter((f) => !((f.state === 'untracked' || f.state === 'added') && isFolder(path.join(dir, f.path))));
+}
+
+const isFolder = (abs: string): boolean => {
+  try {
+    return statSync(abs).isDirectory();
+  } catch {
+    return false;
+  }
+};
+
 /** Every file `cm status` lists as not checked in (the cloak file too). */
 async function statusFiles(cm: CmRunner, dir: string): Promise<PendingFile[]> {
   const out = await cm(dir, ['status', '--machinereadable', '--all']);
@@ -496,7 +509,7 @@ function behindOf(cm: CmRunner, t: Omit<TaskRef, 'rep'>, round?: BaseReads): Pro
  * to merge). Nothing is ever only local, so unpushed is always 0.
  */
 export async function taskStatus(cm: CmRunner, t: Omit<TaskRef, 'rep'>, round?: BaseReads): Promise<Status> {
-  const [pending, mine, theirs] = await Promise.all([pendingFiles(cm, t.dir), changesetsOn(cm, t.dir, t.branch), behindOf(cm, t, round)]);
+  const [pending, mine, theirs] = await Promise.all([pendingWork(cm, t.dir), changesetsOn(cm, t.dir, t.branch), behindOf(cm, t, round)]);
   const landed = mine.length > 0 && (await mergedUp(cm, t.dir, t.branch));
   return { branch: t.branch, changed: pending.length, ahead: mine.length, behind: theirs.length, ...(landed ? { landed: true as const } : {}) };
 }
@@ -563,22 +576,63 @@ export function patchFileOf(line: string): string | undefined {
   return Buffer.from(bytes).toString('utf8');
 }
 
-/** Per file of `cm patch`'s git-style diff: lines added and removed. */
-export function patchCounts(patch: string): Map<string, { added: number; removed: number }> {
-  const counts = new Map<string, { added: number; removed: number }>();
-  let at: { added: number; removed: number } | undefined;
+/** Per file of `cm patch`'s git-style diff: the lines added and removed. */
+function patchLines(patch: string): Map<string, { readonly plus: string[]; readonly minus: string[] }> {
+  const lines = new Map<string, { readonly plus: string[]; readonly minus: string[] }>();
+  let at: { readonly plus: string[]; readonly minus: string[] } | undefined;
   for (const line of patch.split(/\r?\n/)) {
     const file = patchFileOf(line);
     if (file !== undefined) {
-      at = { added: 0, removed: 0 };
-      counts.set(file, at);
-    } else if (at && line.startsWith('+') && !line.startsWith('+++ ')) at.added++;
-    else if (at && line.startsWith('-') && !line.startsWith('--- ')) at.removed++;
+      at = { plus: [], minus: [] };
+      lines.set(file, at);
+    } else if (at && line.startsWith('+') && !line.startsWith('+++ ')) at.plus.push(line.slice(1));
+    else if (at && line.startsWith('-') && !line.startsWith('--- ')) at.minus.push(line.slice(1));
   }
-  return counts;
+  return lines;
+}
+
+/** Per file of `cm patch`'s git-style diff: lines added and removed. */
+export function patchCounts(patch: string): Map<string, { added: number; removed: number }> {
+  return new Map([...patchLines(patch)].map(([file, l]) => [file, { added: l.plus.length, removed: l.minus.length }]));
 }
 
 export const DIFF_STATE: Readonly<Record<string, ChangedFile['state']>> = { A: 'added', C: 'modified', D: 'deleted', M: 'renamed' };
+
+/** cm diff's listing with each entry's type (F file, B binary, D folder) and a move's old path. */
+export const DIFF_FORMAT = '--format={status}|{type}|{path}|{srccmpath}';
+
+/**
+ * The files of `cm diff … DIFF_FORMAT` with their +/− from `cm patch`. A folder is no file of its own.
+ * cm's patch writes a move as the whole file added at its new path and removed at its old one: its
+ * counts are what differs between the two, so a move alone is +0 −0.
+ */
+export function diffFiles(listed: string, patch: string): ChangedFile[] {
+  const lines = patchLines(withoutBinaries(patch));
+  const rel = (p: string): string => p.replace(/^"|"$/g, '').replace(/\\/g, '/').replace(/^\//, '');
+  const files: ChangedFile[] = [];
+  for (const line of listed.split(/\r?\n/)) {
+    const [status = '', type, at, src] = line.trim().split('|');
+    const state = DIFF_STATE[status];
+    if (!state || !at || type === 'D') continue;
+    const file = rel(at);
+    const from = state === 'renamed' && src ? rel(src) : undefined;
+    const now = lines.get(file);
+    if (!from || !now) {
+      files.push({ path: file, added: now?.plus.length ?? 0, removed: now?.minus.length ?? 0, state });
+      continue;
+    }
+    const left = new Map<string, number>();
+    for (const l of lines.get(from)?.minus ?? []) left.set(l, (left.get(l) ?? 0) + 1);
+    let added = 0;
+    for (const l of now.plus) {
+      const n = left.get(l) ?? 0;
+      if (n) left.set(l, n - 1);
+      else added++;
+    }
+    files.push({ path: file, added, removed: [...left.values()].reduce((a, b) => a + b, 0), state });
+  }
+  return files;
+}
 
 /** The task's changesets, newest first, with their comments' first line. */
 async function commitsOf(cm: CmRunner, dir: string, branch: string): Promise<MergeCommit[]> {
@@ -592,24 +646,48 @@ async function commitsOf(cm: CmRunner, dir: string, branch: string): Promise<Mer
 }
 
 /** The Changes tab: the task's changesets, what they changed (counts from `cm patch`), and what isn't checked in yet. */
-export async function taskReview(cm: CmRunner, t: Pick<TaskRef, 'dir' | 'branch' | 'base'>): Promise<Review> {
+export async function taskReview(cm: CmRunner, t: Pick<TaskRef, 'dir' | 'branch' | 'base'> & Partial<Pick<TaskRef, 'baseCs' | 'rep'>>): Promise<Review> {
   const [commits, listed, patch, pending] = await Promise.all([
     commitsOf(cm, t.dir, t.branch),
-    cm(t.dir, ['diff', `br:${t.branch}`, '--format={status}|{path}']).catch(() => ''),
-    cm(t.dir, ['patch', `br:${t.branch}`]).catch(() => ''),
-    pendingFiles(cm, t.dir),
+    cm(t.dir, ['diff', `br:${t.branch}`, DIFF_FORMAT]).catch(() => ''),
+    // cm with no diff tool says so (on stdout, exit 0) instead of a patch: the list then says why it has no line counts.
+    cm(t.dir, ['patch', `br:${t.branch}`]).catch((err: unknown) => (/Diff not found/i.test(errText(err)) ? 'Diff not found' : '')),
+    pendingWork(cm, t.dir),
   ]);
   // A binary's raw bytes are no lines: it counts as 0 (B2-83).
-  const counts = patchCounts(withoutBinaries(patch));
-  const files = new Map<string, ChangedFile>();
-  for (const line of listed.split(/\r?\n/)) {
-    const m = /^([ACDM])\|"?(.+?)"?$/.exec(line.trim());
-    if (!m) continue;
-    const file = m[2]!.replace(/\\/g, '/').replace(/^\//, '');
-    files.set(file, { path: file, ...(counts.get(file) ?? { added: 0, removed: 0 }), state: DIFF_STATE[m[1]!]! });
+  const files = new Map(diffFiles(listed, patch).map((f) => [f.path, f]));
+  // A pending file counts against where the task started, as the checked-in ones do (its whole change, both parts).
+  const counted = await mapLimit(pending.slice(0, PENDING_COUNTED), AT_ONCE, (f) => pendingCounts(cm, t, f, files.get(f.path)?.state === 'added'));
+  pending.forEach((f, i) => {
+    const had = files.get(f.path);
+    const n = counted[i];
+    if (!had || f.state === 'deleted') files.set(f.path, n ? { ...f, ...n } : f);
+    else if (n) files.set(f.path, { ...had, ...n });
+  });
+  return { base: t.base, commits: commits.map((c) => ({ hash: c.hash, subject: c.subject })), files: [...files.values()], ...(DIFF_NOT_FOUND.test(patch) ? { note: NO_DIFF_COUNTS } : {}) };
+}
+
+/** Pending files Beluga counts lines of (one cm cat each for a changed one). shortcut: past it they count 0, raise it or count in the background if big pending lists show up. */
+const PENDING_COUNTED = 40;
+
+/** A pending text file's lines added and removed against the changeset the task started at; undefined when not counted. */
+async function pendingCounts(cm: CmRunner, t: Partial<Pick<TaskRef, 'baseCs' | 'rep'>> & Pick<TaskRef, 'dir'>, f: PendingFile, addedOnBranch = false): Promise<{ added: number; removed: number } | undefined> {
+  if (t.baseCs === undefined || !t.rep) return undefined;
+  const abs = inside(t.dir, f.path);
+  if (!abs) return undefined;
+  // Added on the task's branch: the task started without it.
+  const isNew = addedOnBranch || f.state === 'added' || f.state === 'untracked';
+  const before = isNew ? undefined : await catAt(cm, t.dir, t.rep, f.from ?? f.path, t.baseCs);
+  if (!isNew && before === undefined) return undefined;
+  let after: string | undefined;
+  try {
+    after = f.state === 'deleted' || !statSync(abs).isFile() || statSync(abs).size > 1_000_000 ? undefined : readFileSync(abs, 'utf8');
+  } catch {
+    after = undefined;
   }
-  for (const f of pending) if (!files.has(f.path) || f.state === 'deleted') files.set(f.path, f);
-  return { base: t.base, commits: commits.map((c) => ({ hash: c.hash, subject: c.subject })), files: [...files.values()] };
+  if (f.state !== 'deleted' && after === undefined) return undefined;
+  if (isBinary(before) || isBinary(after)) return undefined;
+  return patchCounts(unifiedDiff(f.path, before, after)).get(f.path) ?? { added: 0, removed: 0 };
 }
 
 /** One file's diff against the task's base, as git prints it: the base from Plastic, the file as it is in the task's folder now. */
@@ -933,6 +1011,8 @@ export function withoutBinaries(patch: string): string {
 }
 
 /** `cm patch` with no diff.exe on PATH (a Windows computer without Git for Windows). */
+const DIFF_NOT_FOUND = /^\s*Diff not found/i;
+export const NO_DIFF_COUNTS = 'No line counts for what is checked in: Plastic found no diff tool. Install Git for Windows (it brings diff.exe), or put a diff.exe on PATH.';
 export const NO_DIFF_TOOL = 'Plastic found no diff tool to write a task’s changes as a patch. Install Git for Windows (it brings diff.exe), or put a diff.exe on PATH, then ask again.';
 
 /**
@@ -949,7 +1029,7 @@ export async function writeTaskPatch(cm: CmRunner, dir: string, branch: string):
     throw err;
   });
   // cm has no diff of its own: with none on PATH it prints where to get one and exits 0. That is no patch to review (B2-98).
-  if (raw !== undefined && /^\s*Diff not found/i.test(raw)) throw new Error(NO_DIFF_TOOL);
+  if (raw !== undefined && DIFF_NOT_FOUND.test(raw)) throw new Error(NO_DIFF_TOOL);
   const text = raw === undefined ? undefined : withoutBinaries(raw);
   if (text === undefined || Buffer.byteLength(text) > PATCH_CAP) return (rmSync(file, { force: true }), { tooBig: true });
   mkdirSync(path.dirname(file), { recursive: true });

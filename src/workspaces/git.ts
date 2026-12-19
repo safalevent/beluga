@@ -677,6 +677,8 @@ export interface Review {
   readonly base: string;
   readonly commits: readonly { readonly hash: string; readonly subject: string }[];
   readonly files: readonly ChangedFile[];
+  /** Why the line counts are missing (a Plastic computer with no diff tool). */
+  readonly note?: string;
 }
 
 /** Everything that differs from `base`: commits plus committed, staged, unstaged and new files. */

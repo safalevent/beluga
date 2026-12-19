@@ -39,3 +39,8 @@ export function reasonOf(out: unknown): string | undefined {
   const reason = out && typeof out === 'object' ? (out as { reason?: unknown }).reason : undefined;
   return typeof reason === 'string' ? reason : undefined;
 }
+
+/** Something asked from a screen with no worktree to name failed: say why in a dialog with one button (the Mac draws no toasts). */
+export function sayFailed(title: string, err: unknown): void {
+  openSheet({ kind: 'confirm', title, message: errorWords(err), confirm: 'OK', cancel: false, run: () => undefined });
+}

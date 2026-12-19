@@ -7,6 +7,7 @@ import { Icon } from '../../components/Icon.js';
 import { Button, cx } from '../../components/ui.js';
 import { tildePath } from '../../layout/outside-model.js';
 import { useApi, useApp, useMachine } from '../../lib/beluga.js';
+import { makeFailed } from '../../lib/make-ahead.js';
 import { pickFolders } from '../../lib/projects.js';
 import { agoText } from '../../views/project/home-model.js';
 import s from './import-conversation.module.css';
@@ -85,7 +86,7 @@ export function ImportConversationSheet({ projectId, close }: { projectId: strin
       onSubmit={() => {
         if (!chosen || !found) return;
         // The worktree's row and page show at once while it's made; a failure comes back as a toast.
-        void api.workspaces.importOutside(projectId, found.dir, chosen.sessionId, opening ? undefined : name.trim()).catch(() => undefined);
+        void api.workspaces.importOutside(projectId, found.dir, chosen.sessionId, opening ? undefined : name.trim()).catch(makeFailed);
         close();
       }}
       onCancel={close}
@@ -143,7 +144,7 @@ export function ImportConversationSheet({ projectId, close }: { projectId: strin
         )}
       </div>
       {chosen && !opening ? (
-        <Field label="Name" htmlFor="import-convo-name" hint={slug(name) ? <>Your branch <code>beluga/{slug(name)}</code>, from the commit that folder is on. Its uncommitted changes stay there.</> : undefined}>
+        <Field label="Name" htmlFor="import-convo-name" hint={!slug(name) ? undefined : project.plastic?.native ? <>A task on its own Plastic branch, from {project.base}. What that folder changed and didn’t check in stays there.</> : <>Your branch <code>beluga/{slug(name)}</code>, from the commit that folder is on. Its uncommitted changes stay there.</>}>
           <TextInput
             id="import-convo-name"
             value={name}
