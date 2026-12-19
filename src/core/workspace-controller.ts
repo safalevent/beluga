@@ -507,6 +507,11 @@ export class WorkspaceController {
     if (this.deps.manager.noteMadeWorktrees(channel.slice(WS_PREFIX.length), dirs)) this.publish();
   }
 
+  /** A step of an agent in a task's conversation: a main-folder task keeps which files its agent wrote (manager.noteMainStep). */
+  noteStep(channel: string, step: Parameters<WorkspaceManager['noteMainStep']>[1], cwd?: string): void {
+    if (channel.startsWith(WS_PREFIX) && step.tool) this.deps.manager.noteMainStep(channel.slice(WS_PREFIX.length), step, cwd);
+  }
+
   get manager(): WorkspaceManager {
     return this.deps.manager;
   }

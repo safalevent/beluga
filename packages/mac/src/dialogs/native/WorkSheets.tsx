@@ -303,8 +303,8 @@ function CheckInPendingSheet({ wsId, into, close }: { wsId: string; into: string
   const count = pending?.inMain ? `the ${pending.inMain === 1 ? 'file' : `${pending.inMain} files`}` : 'the files';
   const mixed = pending?.withOwner ?? [];
   const named = mixed.slice(0, 3).map((rel) => rel.split('/').pop()).join(', ') + (mixed.length > 3 ? ` and ${mixed.length - 3} more` : '');
-  // Plastic checks in a whole file: your own earlier edits in one the task changed go with it.
-  const yours = mixed.length ? ` ${named} also ${mixed.length === 1 ? 'has' : 'have'} your own edits from before the task changed ${mixed.length === 1 ? 'it' : 'them'}: they are checked in too.` : '';
+  // Plastic checks in a whole file: your own edits in one the task changed (before or during its turn) go with it.
+  const yours = mixed.length ? ` ${named} also ${mixed.length === 1 ? 'has' : 'have'} your own edits: they are checked in too.` : '';
   return (
     <FormSheet
       title={`Check In to ${shortBranch(into)}`}

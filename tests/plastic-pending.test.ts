@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -12,7 +12,7 @@ import { WorktreeMover } from '../src/core/worktree-move.js';
 import { API } from '../src/ipc/api.js';
 import { continueOn } from '../src/machines/move.js';
 import { POINTS_KEPT, WorkspaceManager } from '../src/workspaces/manager.js';
-import { bringMainEditsIn, changedFiles, landPending, ownerEditsIn } from '../src/workspaces/plastic-pending.js';
+import { type TurnSteps, agentChanges, attribute, bringMainEditsIn, changedFiles, landPending, noteTurnStep, ownerEditsIn } from '../src/workspaces/plastic-pending.js';
 import { WorkspaceStore } from '../src/workspaces/store.js';
 import { fakeCm, verb } from './fake-cm.js';
 
@@ -114,6 +114,8 @@ async function project() {
   const agentWrites = (dir: string, rel: string, text: string, code = 'CH'): void => {
     writeFileSync(path.join(dir, rel), text);
     p.pending.set(dir, [...(p.pending.get(dir) ?? []).filter(([, r]) => r !== rel), [code, rel]]);
+    // Its Write step, as the agent host passes it on (only a main-folder task in its turn keeps it).
+    for (const w of mgr.list.find((x) => x.id === id)!.workspaces) mgr.noteMainStep(w.id, { id: `w-${rel}`, tool: 'Write', status: 'done', input: { file_path: path.join(dir, rel) }, startedAt: Date.now() });
   };
   const live = (wsId: string) => mgr.list.find((x) => x.id === id)!.workspaces.find((w) => w.id === wsId)!;
   const steps = (wsId: string): string[] => branchState({ projects: mgr.list, gh: true, prs: {}, conflicts: {} }, live(wsId))!.steps.map((s) => s.id);
@@ -191,6 +193,44 @@ describe('a Plastic task in pending changes mode', () => {
     expect(ownerEditsIn(['Main.cs'], { 'Main.cs': 'task1', 'Jump.cs': 'j' }, after, { ...after, 'Main.cs': 'task2' })).toEqual(['Main.cs']);
     // Checked in between turns (not pending as the turn begins): a change then has none of theirs.
     expect(ownerEditsIn(['Main.cs'], { 'Main.cs': 'task1' }, {}, { 'Main.cs': 'task3' })).toEqual([]);
+  });
+
+  it('counts a file changed in a turn as the task’s only when its agent wrote it: the owner’s edits and an Update’s files stay theirs (B22-57)', () => {
+    const root = realpathSync(mkdtempSync(path.join(os.tmpdir(), 'beluga-turn-')));
+    dirs.push(root);
+    const at = 1_700_000_000_000;
+    const sha = (text: string): string => createHash('sha1').update(text).digest('hex');
+    const put = (rel: string, text: string, time: number): void => {
+      mkdirSync(path.dirname(path.join(root, rel)), { recursive: true });
+      writeFileSync(path.join(root, rel), text);
+      utimesSync(path.join(root, rel), time / 1000, time / 1000);
+    };
+    let turn: TurnSteps = {};
+    const step = (s: Parameters<typeof noteTurnStep>[3]): void => void (turn = noteTurnStep(turn, root, root, s) ?? turn);
+    // Its Edit tool writes Edit.cs and Both.cs; a script its shell runs writes Gen.cs; its cm add names a folder.
+    put('Edit.cs', 'e', at + 1000);
+    step({ id: 'e', tool: 'Edit', status: 'done', input: { file_path: path.join(root, 'Edit.cs') }, startedAt: at + 900 });
+    put('Both.cs', 'b', at + 1000);
+    step({ id: 'b', tool: 'Edit', status: 'done', input: { file_path: 'Both.cs' }, startedAt: at + 900 });
+    step({ id: 'sh', tool: 'Bash', status: 'running', input: { command: 'python gen.py' }, startedAt: at + 5000 });
+    put('Gen.cs', 'g', at + 6000);
+    step({ id: 'sh', tool: 'Bash', status: 'done', input: { command: 'python gen.py' }, startedAt: at + 5000, endedAt: at + 8000 });
+    put('Art/x.png', 'x', at - 100_000);
+    step({ id: 'add', tool: 'Bash', status: 'done', input: { command: 'cd . && cm add -R "Art"' }, startedAt: at + 9000, endedAt: at + 9100 });
+    // A command that only reads or waits opens no window.
+    step({ id: 'ls', tool: 'Bash', status: 'done', input: { command: 'ls -la' }, startedAt: at + 20_000, endedAt: at + 40_000 });
+    step({ id: 'wait', tool: 'Bash', status: 'done', input: { command: 'python -c "import time; time.sleep(30)"' }, startedAt: at + 20_000, endedAt: at + 40_000 });
+    // Meanwhile the owner edits their pending Mine.txt and Both.cs after the agent did, and an Update from Plastic merges into Upd.cs.
+    put('Mine.txt', 'mine2', at + 30_000);
+    put('Both.cs', 'b+mine', at + 30_000);
+    put('Upd.cs', 'merged', at + 31_000);
+    const before = { 'Mine.txt': sha('mine1'), 'Upd.cs': sha('upd') };
+    const after = Object.fromEntries(Object.entries({ 'Edit.cs': 'e', 'Both.cs': 'b+mine', 'Gen.cs': 'g', 'Art/x.png': 'x', 'Mine.txt': 'mine2', 'Upd.cs': 'merged' }).map(([rel, text]) => [rel, sha(text)]));
+    const by = agentChanges(root, before, after, turn, at + 50_000);
+    expect([...by.mine].sort()).toEqual(['Art/x.png', 'Both.cs', 'Edit.cs', 'Gen.cs']);
+    expect(Object.keys(attribute({}, before, after, (rel) => by.mine.has(rel))).sort()).toEqual(['Art/x.png', 'Both.cs', 'Edit.cs', 'Gen.cs']);
+    // Both.cs is the task's, with the owner's edit in it: Check In… says so.
+    expect(ownerEditsIn([], {}, before, after, by)).toEqual(['Both.cs']);
   });
 
   it('refuses a file the owner moved away in the main folder, never writing it back at the old path (B22-11)', async () => {

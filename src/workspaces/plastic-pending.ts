@@ -5,6 +5,7 @@ import { type CmRunner, cmPaths, parseStatusHeader, updateWithoutMerge, within }
 import { CLOAK, MERGE_MS, type PendingFile, type PlasticHead, catAt, checkinMainPaths, cloakArt, headOf, inside, isBinary, mapLimit, pendingFiles, writeSeen } from './plastic-tasks.js';
 import { mergeThree } from '../shared/text-merge.js';
 import { carriable, checkCarrySize } from './carried.js';
+import { isReadOnlyCommand } from '../agent/read-only.js';
 
 /**
  * Pending changes mode for a Plastic project's task (docs/plastic.md, Pending changes).
@@ -12,7 +13,8 @@ import { carriable, checkCarrySize } from './carried.js';
  * A task made now (B22-41) has no folder of its own: its agent works in the project's main folder
  * itself, on the owner's files as they are. Which files are the task's is read around each turn
  * (mainSnapshot before and after, attribute): a file whose state or content changed in its turn is
- * the task's, with its hash after; one the owner changes later is theirs again (stillTasks). Check In
+ * the task's, with its hash after, when its agent wrote it (agentChanges, B22-57; any other change is
+ * the owner's); one the owner changes later is theirs again (stillTasks). Check In
  * takes the task's files only, by path. Rewind Here keeps copies of the task's files only (saveMainPoint).
  *
  * Older tasks (legacy, own folder) work as below until their work is in the main folder.
@@ -538,26 +540,129 @@ export async function mainSnapshot(cm: CmRunner, root: string, files?: Promise<r
  * in its turn (`before` → `after`, both mainSnapshot), with its hash after. One no longer pending after
  * the turn is not its any more. `task`: its files so far. → its files now.
  */
-export function attribute(task: Laid, before: Laid, after: Laid): Laid {
+export function attribute(task: Laid, before: Laid, after: Laid, mine: (rel: string) => boolean = () => true): Laid {
   const out: Record<string, string> = { ...task };
   for (const rel of new Set([...Object.keys(before), ...Object.keys(after)])) {
     if (before[rel] === after[rel]) continue;
-    if (rel in after) out[rel] = after[rel]!;
-    else delete out[rel];
+    if (!(rel in after)) delete out[rel];
+    else if (mine(rel)) out[rel] = after[rel]!;
   }
   return out;
+}
+
+/** What a main-folder task's agent did in its turn, from its tool calls as they ran (noteTurnStep). */
+export interface TurnSteps {
+  /** Paths it named in a file tool or a cm add/mv/rm (a folder: what is in it), each with the file's hash after its last write ('' until seen). */
+  readonly wrote?: Readonly<Record<string, string>>;
+  /** When each of its shell commands ran, by step id: [from, to] in ms, [from] while running. */
+  readonly ran?: Readonly<Record<string, readonly number[]>>;
+}
+
+/** A step of the agent as the step recorder gives it (shared/steps.ts StepRecord). */
+interface Step {
+  readonly id: string;
+  readonly tool?: string;
+  readonly status: string;
+  readonly input?: Readonly<Record<string, unknown>>;
+  readonly startedAt: number;
+  readonly endedAt?: number;
+}
+
+const FILE_TOOLS: Readonly<Record<string, string>> = { Write: 'file_path', Edit: 'file_path', MultiEdit: 'file_path', NotebookEdit: 'notebook_path' };
+const CM_WRITES = new Set(['add', 'mv', 'move', 'rm', 'remove']);
+/** A shell command that only waits: `sleep 30`, `python -c "import time; time.sleep(30)"`. */
+const ONLY_WAITS = /^\s*(sleep\s+[\d.]+[smh]?|python3?\s+-c\s+(["'])import time;?\s*time\.sleep\([\d.]+\)\2)\s*$/;
+const caseless = process.platform === 'win32' || process.platform === 'darwin';
+const key = (rel: string): string => (caseless ? rel.toLowerCase() : rel);
+
+/** The paths a shell command's cm add/mv/rm names (`cm add -R Art "New Folder"`), as given. */
+export function cmWritten(command: string): string[] {
+  const out: string[] = [];
+  for (const part of command.split(/&&|\|\||[;|\n]/)) {
+    const words = [...part.matchAll(/"([^"]*)"|'([^']*)'|(\S+)/g)].map((m) => m[1] ?? m[2] ?? m[3]!);
+    const at = words.findIndex((w) => /(^|[\\/])cm(\.exe)?$/i.test(w));
+    if (at < 0 || !CM_WRITES.has(words[at + 1] ?? '')) continue;
+    out.push(...words.slice(at + 2).filter((w) => !w.startsWith('-')));
+  }
+  return out;
+}
+
+/**
+ * A step of a main-folder task's agent in its turn (root: the main folder; cwd: where it ran) →
+ * its turn's steps with it, or undefined when it says nothing about the folder's files.
+ */
+export function noteTurnStep(turn: TurnSteps, root: string, cwd: string, step: Step): TurnSteps | undefined {
+  const rel = (p: string): string | undefined => {
+    const r = path.relative(root, path.resolve(cwd, p));
+    return !r || r.startsWith('..') || path.isAbsolute(r) ? undefined : r.split(path.sep).join('/');
+  };
+  const field = step.tool ? FILE_TOOLS[step.tool] : undefined;
+  const command = step.tool === 'Bash' && typeof step.input?.command === 'string' ? step.input.command : undefined;
+  const named = (field && typeof step.input?.[field] === 'string' ? [step.input[field]] : command ? cmWritten(command) : []).map(rel).filter((r): r is string => r !== undefined);
+  const done = step.status !== 'running';
+  const wrote = named.length ? { ...turn.wrote, ...Object.fromEntries(named.map((r) => [r, done ? sig(root, r) : ''])) } : turn.wrote;
+  // A command that can only read or wait opens no window (a file changed meanwhile is someone else's).
+  const shell = command !== undefined && !isReadOnlyCommand(command) && !ONLY_WAITS.test(command);
+  if (!named.length && !shell) return undefined;
+  const ran = shell ? { ...turn.ran, [step.id]: done ? [step.startedAt, step.endedAt ?? Date.now()] : [step.startedAt] } : turn.ran;
+  return { ...(wrote ? { wrote } : {}), ...(ran ? { ran } : {}) };
+}
+
+/** Slack around a shell command's run for a file's time (the clock and the file system's times). */
+const RAN_SLACK_MS = 1000;
+
+/**
+ * Whose change is it (B22-57): a file changed in a turn (`before` → `after`) is its task's only when its
+ * agent named it (a file tool, cm add/mv/rm) or it changed while one of its shell commands ran (its
+ * time, or its folder's when deleted); any other change is the owner's. → the task's (`mine`), and
+ * those of them someone else changed after the agent's last write of them (`also`, the owner's edits in it).
+ */
+export function agentChanges(root: string, before: Laid, after: Laid, turn: TurnSteps, end = Date.now()): { readonly mine: ReadonlySet<string>; readonly also: ReadonlySet<string> } {
+  const wrote = new Map(Object.entries(turn.wrote ?? {}).map(([rel, hash]) => [key(rel), hash]));
+  const ran = Object.values(turn.ran ?? {});
+  const nameOf = (rel: string): string | undefined => {
+    const k = key(rel);
+    if (wrote.has(k)) return wrote.get(k);
+    for (const w of wrote.keys()) if (k.startsWith(`${w}/`)) return '';
+    return undefined;
+  };
+  const whileRan = (rel: string): boolean => {
+    if (!ran.length) return false;
+    let at = path.join(root, ...rel.split('/'));
+    let time: number | undefined;
+    while (time === undefined && at.startsWith(root)) {
+      try {
+        time = statSync(at).mtimeMs;
+      } catch {
+        at = path.dirname(at);
+      }
+    }
+    return time !== undefined && ran.some(([from, to]) => time! >= from! - RAN_SLACK_MS && time! <= (to ?? end) + RAN_SLACK_MS);
+  };
+  const mine = new Set<string>();
+  const also = new Set<string>();
+  for (const rel of Object.keys(after)) {
+    if (before[rel] === after[rel]) continue;
+    const hash = nameOf(rel);
+    const shell = whileRan(rel);
+    if (hash === undefined && !shell) continue;
+    mine.add(rel);
+    if (hash && hash !== after[rel] && !shell) also.add(rel);
+  }
+  return { mine, also };
 }
 
 /**
  * Which of a main-folder task's files also hold the owner's own pending edits (Check In… takes the
  * whole file): one its turn changed while it was pending with someone else's content (`before[rel]`
  * isn't the task's), or one marked so before that was still the task's as the turn began.
+ * Also one someone else changed in the turn after its agent wrote it (`by.also`).
  * `had`: the files marked so far; `task`: its files before the turn. → the marked files of `attribute(task, before, after)`.
  */
-export function ownerEditsIn(had: readonly string[], task: Laid, before: Laid, after: Laid): string[] {
-  const now = attribute(task, before, after);
+export function ownerEditsIn(had: readonly string[], task: Laid, before: Laid, after: Laid, by?: ReturnType<typeof agentChanges>): string[] {
+  const now = attribute(task, before, after, by ? (rel) => by.mine.has(rel) : undefined);
   return Object.keys(now)
-    .filter((rel) => (had.includes(rel) && before[rel] === task[rel]) || (before[rel] !== after[rel] && rel in before && before[rel] !== task[rel]))
+    .filter((rel) => (had.includes(rel) && before[rel] === task[rel]) || (before[rel] !== after[rel] && (!by || by.mine.has(rel)) && ((rel in before && before[rel] !== task[rel]) || by?.also.has(rel))))
     .sort();
 }
 

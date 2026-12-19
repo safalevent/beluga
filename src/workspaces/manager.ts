@@ -45,7 +45,7 @@ import { publicOrigin } from '../shared/repo-key.js';
 import { type PlasticPlace, changesetBranch } from './history-plastic.js';
 import { ALREADY_EXISTS, CM_MISSING, type CmRunner, type PlasticLine, type PlasticReview, isPlasticWorkspace, reviewBranchName, runCm, toCheckIn, UPDATE_REFUSED, updateWithoutMerge } from './plastic.js';
 import { ART_TYPES, type ArtWeight, type BaseReads, type BinarySides, type KeepSides, MERGE_NEEDED, pendingBinarySides, taskBinarySides, unlandedChangesets, CLOAK, diffPaths, downloadMs, followBranch, ON_CHANGESET, onChangeset, startBranch, type TaskRef, withItemConflicts, branchHasReview, branchHead, renameTaskBranch, branchOnServer, mapLimit, branchWithSpace, serverBranches, bringIntoTask, setAside, layAsideBack, bringIntoPendingTask, checkinMainPaths, checkinTask, closeWorkspace, updateMainFolder, combineOnPlastic, createTask, type FolderCloner, headOf, type PlasticHead, ignoreScratch, layPending, mergeComment, mergeTask, openOnBranch, parentBranch, pendingFiles, pendingWork, plasticIdentity, putAwayTask, dropEmptyBranch, remakeBranch, StartGone, removeTask, reopenTask, repOfIdentity, repoGuid, reviewTask, rewindTask, shareableBranch, taskFileDiff, taskMergePreview, taskPoint, taskReview, taskStatus, userIgnoreConf, weighArt } from './plastic-tasks.js';
-import { type MainPending, type MainRewind, NO_CHANGESETS, POINT_MAX_BYTES, type PendingPoint, type PendingRewind, attribute, bringMainEditsIn, bringPending, changedFiles as mainChanged, checkinLaid, dropPointsFrom, keepPoints, landPending, layPoint, mainSnapshot, movedBetween, ownChanges, ownerEditsIn, pendingState, rewindMain, rewindPending, saveMainPoint, savePoint, startAgain, stillTasks } from './plastic-pending.js';
+import { type MainPending, type MainRewind, NO_CHANGESETS, POINT_MAX_BYTES, type PendingPoint, type PendingRewind, agentChanges, attribute, bringMainEditsIn, bringPending, changedFiles as mainChanged, checkinLaid, dropPointsFrom, keepPoints, landPending, layPoint, mainSnapshot, movedBetween, noteTurnStep, ownChanges, ownerEditsIn, pendingState, rewindMain, rewindPending, saveMainPoint, savePoint, startAgain, stillTasks } from './plastic-pending.js';
 import { plasticPrefix } from '../shared/naming.js';
 import { repoKey, sameRepo } from '../shared/repo-key.js';
 import type { Effort } from '../shared/settings-schema.js';
@@ -3769,9 +3769,24 @@ export class WorkspaceManager {
       if (this.find(id)?.plasticTask?.pendingMode?.before) await this.endMainTurnNow(id);
       const before = await mainSnapshot(this.cm, ws.projectRoot);
       const task = this.find(id)?.plasticTask;
-      if (task?.pendingMode) this.patchRecord(id, { plasticTask: { ...task, pendingMode: { ...task.pendingMode, before } } });
+      if (task?.pendingMode) {
+        const { wrote: _w, ran: _r, ...mode } = task.pendingMode;
+        this.patchRecord(id, { plasticTask: { ...task, pendingMode: { ...mode, before } } });
+      }
       return before;
     });
+  }
+
+  /**
+   * A step of a main-folder task's agent during its turn (agent-host): a file it names, or a shell
+   * command's run, is kept on the task (as `before` is, so a restart mid-turn keeps it) for its end.
+   */
+  noteMainStep(id: string, step: Parameters<typeof noteTurnStep>[3], cwd?: string): void {
+    const ws = this.find(id);
+    const task = ws?.plasticTask;
+    if (!ws || !task?.pendingMode?.before || !inMainFolder(ws)) return;
+    const next = noteTurnStep(task.pendingMode, ws.projectRoot, cwd ?? ws.projectRoot, step);
+    if (next) this.patchRecord(id, { plasticTask: { ...task, pendingMode: { ...task.pendingMode, ...next } } });
   }
 
   /** A turn of a task in the main folder ended: each file whose state or content changed in it is the task's (attribute). Nothing when no turn began. */
@@ -3788,8 +3803,10 @@ export class WorkspaceManager {
       const after = await mainSnapshot(this.cm, this.require(id).projectRoot);
       const now = this.find(id)?.plasticTask ?? task;
       const laid = now.pendingMode?.laid ?? {};
-      const withOwner = ownerEditsIn(now.pendingMode?.withOwner ?? [], laid, before, after);
-      this.patchRecord(id, { plasticTask: { ...now, pendingMode: { laid: attribute(laid, before, after), ...(withOwner.length ? { withOwner } : {}) } } });
+      // Only what its agent wrote is the task's; the owner's own edits and an Update's files meanwhile stay theirs.
+      const by = agentChanges(this.require(id).projectRoot, before, after, now.pendingMode ?? {});
+      const withOwner = ownerEditsIn(now.pendingMode?.withOwner ?? [], laid, before, after, by);
+      this.patchRecord(id, { plasticTask: { ...now, pendingMode: { laid: attribute(laid, before, after, (rel) => by.mine.has(rel)), ...(withOwner.length ? { withOwner } : {}) } } });
     }
     await this.readTaskStatus(this.require(id), round);
   }

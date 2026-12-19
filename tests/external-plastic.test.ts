@@ -474,6 +474,7 @@ describe('an external agent on a Plastic project', () => {
     t.pending.set(t.root, ['Mine.cs']);
     await t.mgr.beginMainTurn(task);
     writeFileSync(path.join(t.root, 'Jump.cs'), 'class Jump {}\n');
+    t.mgr.noteMainStep(task, { id: 'w1', tool: 'Write', status: 'done', input: { file_path: 'Jump.cs' }, startedAt: Date.now() });
     t.pending.set(t.root, ['Mine.cs', 'Jump.cs']);
     await t.mgr.land(task, '');
     await t.ctl.refresh();
