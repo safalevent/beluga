@@ -16,6 +16,7 @@ import { WorkspaceController, shareNameOf } from '../src/core/workspace-controll
 import { isMainCheckout } from '../src/workspaces/discovery.js';
 import { WorkspaceManager } from '../src/workspaces/manager.js';
 import { WorkspaceStore } from '../src/workspaces/store.js';
+import type { Workspace } from '../src/workspaces/types.js';
 import { API } from '../src/ipc/api.js';
 import { HANDLERS } from '../src/ipc/handlers.js';
 import { apiProxy, type BelugaClient } from '../src/ipc/client.js';
@@ -812,12 +813,39 @@ describe('Check In… in pending changes mode', () => {
     const m = ctl.manager as unknown as Record<string, unknown>;
     const real = { find: m.find, land: m.land, checkInPending: m.checkInPending };
     let checkedIn = false;
-    m.find = () => ({ id: 'w1', name: 'task', base: '/main', plasticTask: { pendingMode: { laid: {} } } });
+    // An older task with a folder of its own (legacy): its work is put in the main folder first.
+    m.find = () => ({ id: 'w1', name: 'task', base: '/main', path: '/tasks/w1', projectRoot: '/code/game', plasticTask: { pendingMode: { laid: {} } } });
     m.land = async () => ({ ok: false, reason: 'dirty', files: ['ignore.conf'] });
     m.checkInPending = async () => ((checkedIn = true), { checkedIn: [] });
     expect(await ctl.checkInPending('w1', 'Ignore exports')).toBe(false);
     expect(checkedIn).toBe(false);
     expect(toasts.at(-1)).toContain('ignore.conf');
     Object.assign(m, real);
+  });
+});
+
+describe('pending changes tasks in a Plastic main folder (B22-41)', () => {
+  it('take turns there: a second task’s message waits, its chat says for which task, and goes once that turn ends', async () => {
+    const mgr = ctl.manager;
+    const task = (id: string, name: string) => ({ id, name, projectId: 'p', kind: 'worktree', path: repo, projectRoot: repo, base: '/main', plasticTask: { rep: 'r', baseCs: 1, workspace: '', pendingMode: { laid: {} } } }) as unknown as Workspace;
+    const tasks = new Map([task('t1', 'jump'), task('t2', 'enemy')].map((w) => [w.id, w]));
+    vi.spyOn(mgr, 'find').mockImplementation((id) => tasks.get(id));
+    vi.spyOn(mgr, 'list', 'get').mockReturnValue([{ id: 'p', root: repo, workspaces: [...tasks.values()] }] as never);
+    vi.spyOn(mgr, 'land').mockResolvedValue({ ok: true, landed: 0, pending: true });
+    const begun: string[] = [];
+    vi.spyOn(mgr, 'beginMainTurn').mockImplementation(async (id) => (begun.push(id), {}));
+    store.dispatch({ type: 'identity', selfId: 'me', isHost: true });
+    const ev = { type: 'agent_event' as const, owner: 'me', requestId: 'q1', requester: 'me', text: '', ts: 1, channel: 'ws:t1' };
+    store.dispatch({ ...ev, event: 'started' });
+    expect(ctl.holdForMainFolder('ws:t2')?.id).toBe('t2');
+    expect(ctl.waitingForTurn('ws:t2')?.id).toBe('t2');
+    let went = 0;
+    expect(ctl.holdAsk('ws:t2', { go: () => void went++, drop: () => undefined })).toBe(true);
+    await waitFor(() => store.getState().log.some((l) => l.type === 'system' && l.channel === 'ws:t2' && l.text.includes('jump')));
+    expect([went, begun.length]).toEqual([0, 0]);
+    store.dispatch({ ...ev, event: 'done' });
+    await waitFor(() => went === 1);
+    expect(begun).toEqual(['t2']);
+    vi.restoreAllMocks();
   });
 });

@@ -6,7 +6,7 @@ import { commitAll, tryGit } from '../workspaces/git.js';
 import { carriable } from '../workspaces/carried.js';
 import { readPoint } from '../workspaces/plastic-pending.js';
 import { branchWithSpace, pendingFiles, shareableBranch } from '../workspaces/plastic-tasks.js';
-import type { Workspace } from '../workspaces/types.js';
+import { type Workspace, inMainFolder } from '../workspaces/types.js';
 import { MoveTransfers } from './move-transfer.js';
 import { ScratchFiles, type ScratchFile, applyWip, landScratch, packScratch, packWip } from './worktree-carry.js';
 import { type PlanBranches } from './plans/move.js';
@@ -99,6 +99,8 @@ export class WorktreeMover {
   private need(id: string): Workspace {
     const ws = this.deps.controller.manager.find(id);
     if (!ws || ws.archived) throw new Error('That worktree isn’t here any more');
+    // Its work is pending changes in your main folder itself (B22-41), among your own: they stay on this computer.
+    if (inMainFolder(ws)) throw new Error('This task works in your main folder itself, so its work stays on this computer: check it in, then start a task on the other computer');
     if (ws.plasticTask?.pendingMode && ws.base) return ws;
     if (ws.kind !== 'worktree' || !ws.branch) throw new Error('Only a worktree (its own branch) continues on another computer');
     return ws;

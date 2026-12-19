@@ -97,7 +97,7 @@ export function workspaceTools(reads: ChatRead, port: WorkspacePort, control: Ch
   /** A started task that is in pending changes mode (asked for, or the project's setting) says so. */
   const saysPending = <T extends { readonly chatId: string }>(started: T): T & { readonly pendingChanges?: unknown } => {
     const mode = port.plastic.pendingTask(started.chatId);
-    return mode ? { ...started, pendingChanges: { onBranch: mode.onBranch, checkedIn: false, note: 'This task has no branch. Its folder starts with what is pending in the main folder. Its work goes in the main folder as pending changes when a turn ends, and nothing is checked in. plastic_status with this chatId shows that work, and plastic_checkin with it and no paths checks it in.' } } : started;
+    return mode ? { ...started, pendingChanges: { onBranch: mode.onBranch, checkedIn: false, note: 'This task has no branch and no folder of its own: its agent works in the main folder itself, among the owner’s pending changes, and nothing is checked in. plastic_status with this chatId shows its pending files there, and plastic_checkin with it and no paths checks them in.' } } : started;
   };
 
   return [

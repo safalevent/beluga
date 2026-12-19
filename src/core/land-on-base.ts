@@ -1,7 +1,7 @@
 import { shortBranch } from '../shared/branch-label.js';
 import type { LandState } from './board/model.js';
 import type { LandResult } from '../workspaces/land.js';
-import type { Workspace } from '../workspaces/types.js';
+import { type Workspace, inMainFolder } from '../workspaces/types.js';
 import { titleOfBranch } from '../workspaces/pr.js';
 import { PUT_IN_MAIN } from './branch-state.js';
 import { type LogItem, type Store, isRunning, mergedText } from './store.js';
@@ -131,7 +131,8 @@ export class Lander {
       const ws = this.deps.find(channel.slice(WS.length));
       if (ws) this.deps.turnEnded?.(ws.id);
       if (!(ws?.landOnBase || ws?.plasticTask?.pendingMode) || ws.kind !== 'worktree' || ws.archived || this.deps.hasPr(ws.id)) continue;
-      const why = this.deps.held?.(ws.id);
+      // A task in the main folder itself (B22-41) lands nothing: its turn's end only says which files are its.
+      const why = inMainFolder(ws) ? undefined : this.deps.held?.(ws.id);
       if (why) this.sayHeld(ws, why);
       else void this.land(ws.id);
     }

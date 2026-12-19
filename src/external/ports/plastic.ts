@@ -31,7 +31,7 @@ export interface PlasticPort {
    * and nothing is checked in), read from its record with no cm: the branch it is on, and the paths
    * Beluga put in the main folder for it. Undefined: any other task, or none.
    */
-  pendingTask(id: string): { readonly onBranch: string; readonly paths: readonly string[] } | undefined;
+  pendingTask(id: string): { readonly onBranch: string; readonly paths: readonly string[]; /** It works in the main folder itself (B22-41): nothing to land. */ readonly mainFolder?: true } | undefined;
   /** A project's main folder or a task, asked of cm now: its branch, its changesets ahead and behind, what is pending. */
   status(where: string): Promise<unknown>;
   /** What a task changed: its changesets, its files (checked in and pending), or one file's diff. */

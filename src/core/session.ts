@@ -802,6 +802,16 @@ export class Session {
     // Load the saved conversation first, so what's said now is kept with it.
     if (!shared && channel.startsWith('ws:')) this.workspaces?.ensureLoaded(channel.slice(3));
     const requestId = shown ?? randomUUID();
+    // A pending changes task in a Plastic main folder (B22-41) waits its turn there: shown now, asked once its turn begins.
+    const waits = shared ? undefined : this.workspaces?.holdForMainFolder?.(channel);
+    if (waits) {
+      if (echo && !shown) this.sendChat(typeof echo === 'string' ? echo : prompt, false, channel, requestId);
+      this.workspaces!.holdAsk(channel, {
+        go: () => void this.askOwnClaude(prompt, channel, urgent, false, requestId, chain),
+        drop: () => this.toast(`${waits.name} went before it got the main folder, so your message wasn’t sent`, 'warn'),
+      });
+      return requestId;
+    }
     // How a worktree is as you send this, so editing the message later can go back to it (BLG-385).
     // Your own Claude at work here: a steer says it isn't read yet from the moment it's drawn, and anything else waits in the queue from then.
     const running = !shared && this.host.runningIn(channel);

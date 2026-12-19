@@ -3,9 +3,9 @@ import type { Session } from '../../core/session.js';
 import { splitCarried } from '../../workspaces/carried.js';
 import type { CommitInfo } from '../../workspaces/history.js';
 import { plasticCommit, plasticLog } from '../../workspaces/history-plastic.js';
-import { ownChanges, pendingState } from '../../workspaces/plastic-pending.js';
+import { mainSnapshot, ownChanges, pendingState, stillTasks } from '../../workspaces/plastic-pending.js';
 import { changesetBranch, checkinMainPaths, headOf, pendingFiles, taskStatus, type PendingFile } from '../../workspaces/plastic-tasks.js';
-import type { Project, Workspace } from '../../workspaces/types.js';
+import { type Project, type Workspace, inMainFolder } from '../../workspaces/types.js';
 import { ToolRefusal } from '../domain/decide.js';
 import type { PendingPath, PlasticPort } from '../ports/plastic.js';
 
@@ -50,10 +50,11 @@ export function sessionPlastic(session: Session): PlasticPort {
     if (!ws.branch) return refuse(`${ws.name} keeps its work as pending changes in the main folder and has no branch. Use plastic_status to see that work, and plastic_checkin with the task and no paths to check it in.`);
     return ws as Task & { readonly branch: string };
   };
-  const pendingTask = (id: string): { readonly onBranch: string; readonly paths: readonly string[] } | undefined => {
+  const pendingTask = (id: string): ReturnType<PlasticPort['pendingTask']> => {
     const ws = projectWith(id)?.workspaces.find((w) => w.id === id);
     const mode = ws?.kind === 'worktree' && !ws.archived ? ws.plasticTask?.pendingMode : undefined;
-    return mode && { onBranch: ws!.base ?? '', paths: Object.keys(mode.laid).sort() };
+    // One in the main folder itself (B22-41): its files still pending there, as its numbers were last read.
+    return mode && { onBranch: ws!.base ?? '', ...(inMainFolder(ws!) ? { paths: [...ctl().manager.pendingPathsOf(id)], mainFolder: true as const } : { paths: Object.keys(mode.laid).sort() }) };
   };
 
   return {
@@ -77,6 +78,13 @@ export function sessionPlastic(session: Session): PlasticPort {
       const ws = task(where);
       const into = ws.base ?? project.base;
       const mode = ws.plasticTask.pendingMode;
+      if (mode && inMainFolder(ws)) {
+        // It works in the main folder itself (B22-41): its files there, the ones still with its content; the owner's are plastic_status on the project.
+        const files = await pendingFiles(cm, project.root);
+        const mine = stillTasks(mode.laid, await mainSnapshot(cm, project.root, Promise.resolve(files)));
+        const own = files.filter((f) => mine.some((rel) => rel === f.path || rel === f.from || rel.startsWith(`${f.path}/`)));
+        return { task: ws.id, name: ws.name, pendingChanges: true, inMainFolder: true, onBranch: into, checkedIn: !own.length && Object.keys(mode.laid).length > 0, ...pendingOf(own) };
+      }
       if (mode) {
         const [state, inFolder, inMain] = await Promise.all([pendingState(cm, { root: project.root, dir: ws.path, laid: mode.laid, came: mode.came }), pendingFiles(cm, ws.path).then((files) => ownChanges(ws.path, files, mode.came)), pendingFiles(cm, project.root)]);
         // Only what Beluga put there for this task: the owner's own pending changes are plastic_status on the project.
@@ -152,6 +160,11 @@ export function sessionPlastic(session: Session): PlasticPort {
       if (project.id === where) return c.mainSync.checkinMain(project.id, paths, words);
       const ws = task(where);
       const mode = ws.plasticTask.pendingMode;
+      if (mode && inMainFolder(ws)) {
+        const out = await c.manager.checkInPending(where, comment?.trim() || `Check in ${ws.name}`);
+        await c.refresh();
+        return out;
+      }
       if (mode) {
         // What the person saw on the card is what goes in: checkInPending first puts in the main folder what isn't there yet.
         const { waiting } = await pendingState(c.manager.cm, { root: project.root, dir: ws.path, laid: mode.laid, came: mode.came });
@@ -170,8 +183,9 @@ export function sessionPlastic(session: Session): PlasticPort {
       return made;
     },
     land: async (id) => {
-      // A pending changes task lands too: Put in the Main Folder (B2-148).
+      // A pending changes task with a folder of its own lands too: its work goes in the main folder (B2-148). One in the main folder itself has nothing to put there (B22-41).
       const ws = task(id);
+      if (inMainFolder(ws)) return refuse(`${ws.name} works in the main folder itself: its work is pending there already. Use plastic_status to see it, and plastic_checkin with the task and no paths to check it in.`);
       const result = await ctl().land(id);
       if (!result) throw new Error(`Beluga could not land ${ws.name}. It stays as it was.`);
       if (result.ok && result.pending) return { landed: true, pending: true, files: result.landed, into: ws.base ?? need(id).base };

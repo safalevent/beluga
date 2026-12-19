@@ -170,7 +170,7 @@ export function plasticTools(reads: ChatRead, port: WorkspacePort): ExternalTool
         const mode = at.target.startsWith('chat:') ? plastic().pendingTask(String(args.where)) : undefined;
         if (mode) {
           if (named) return { denial: 'invalid_request', message: `Task ${at.name} keeps its work as pending changes in the main folder, and all of it is checked in together. Call plastic_checkin with the task and no paths.` };
-          if (!mode.paths.length) return { denial: 'invalid_request', message: `Nothing of task ${at.name} is in the main folder: its work goes there when its turn ends. plastic_status shows where it is.` };
+          if (!mode.paths.length) return { denial: 'invalid_request', message: `Nothing of task ${at.name} is pending in the main folder (an older task with a folder of its own puts its work there when its turn ends). plastic_status shows where it is.` };
           carded.set(args, mode.paths);
           const more = mode.paths.length - CARD_PATHS;
           return { ...at, askProject: true, wants: `check in the work of task ${at.name} (${mode.paths.length === 1 ? 'a file' : `${mode.paths.length} files`}) from ${at.project!.name}’s main folder, to the Plastic server`, detail: [...mode.paths.slice(0, CARD_PATHS).map((p) => untrusted(p, 500).text), ...(more > 0 ? [`and ${more} more`] : [])].join('\n') };
@@ -188,13 +188,15 @@ export function plasticTools(reads: ChatRead, port: WorkspacePort): ExternalTool
     },
     {
       name: 'plastic_land',
-      description: 'Land a Plastic task: check in everything pending in its folder, then merge its branch into the branch it began from, on the Plastic server. A task in pending changes mode has no branch: its work is put in the main folder as pending changes (Put in the Main Folder), with nothing checked in. A person is asked at every level. The result says landed with the number of changesets (pending: the number of files put in the main folder), or why not: conflict, with the files, or busy while the task\'s agent still works (nothing is checked in or merged, and no person is asked: wait, then call again). A conflict, or for a pending changes task the main folder\'s own edits in the same files, is solved by itself: Beluga merges the other side into the task, its agent solves what both changed, and the task lands when that turn ends; the result then says resolving.',
+      description: 'Land a Plastic task: check in everything pending in its folder, then merge its branch into the branch it began from, on the Plastic server. A task in pending changes mode has no branch: one that works in the main folder itself has nothing to land (its work is pending there; plastic_checkin checks it in), and an older one with a folder of its own has its work copied into the main folder as pending changes, with nothing checked in. A person is asked at every level. The result says landed with the number of changesets (pending: the number of files put in the main folder), or why not: conflict, with the files, or busy while the task\'s agent still works (nothing is checked in or merged, and no person is asked: wait, then call again). A conflict, or for a pending changes task the main folder\'s own edits in the same files, is solved by itself: Beluga merges the other side into the task, its agent solves what both changed, and the task lands when that turn ends; the result then says resolving.',
       inputSchema: { task },
       resolve: (args, grant) => {
         const at = place(args.task, grant, 'task', 'merge_worktree');
         if ('denial' in at || !at.inScope) return at;
         if (busyAt(reads, args.task)) return { ...at, settled: { landed: false, ...BUSY } };
-        if (plastic().pendingTask(String(args.task))) return { ...at, askProject: true, wants: `put task ${at.name}'s work in the main folder of ${at.project!.name} as pending changes`, detail: `Task ${at.name} in ${at.project!.name}. Its work goes in the main folder as pending changes. Nothing is checked in.` };
+        const pending = plastic().pendingTask(String(args.task));
+        if (pending?.mainFolder) return { denial: 'invalid_request', message: `Task ${at.name} works in the main folder itself: its work is pending there already, with nothing to land. Use plastic_status to see it, and plastic_checkin with the task and no paths to check it in.` };
+        if (pending) return { ...at, askProject: true, wants: `put task ${at.name}'s work in the main folder of ${at.project!.name} as pending changes`, detail: `Task ${at.name} in ${at.project!.name}. Its work goes in the main folder as pending changes. Nothing is checked in.` };
         return { ...at, askProject: true, wants: `check in everything pending in task ${at.name} and merge it on the Plastic server`, detail: `Task ${at.name} in ${at.project!.name}. Everything pending in its folder is checked in, then its branch merges into the branch it began from.` };
       },
       run: async (args) => {

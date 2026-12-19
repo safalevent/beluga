@@ -7,8 +7,17 @@ import { mergeThree } from '../shared/text-merge.js';
 import { carriable, checkCarrySize } from './carried.js';
 
 /**
- * Pending changes mode for a Plastic project's task (docs/plastic.md, Pending changes): the task's
- * folder is a workspace on the worked-on branch itself (no branch of its own), its agent never checks
+ * Pending changes mode for a Plastic project's task (docs/plastic.md, Pending changes).
+ *
+ * A task made now (B22-41) has no folder of its own: its agent works in the project's main folder
+ * itself, on the owner's files as they are. Which files are the task's is read around each turn
+ * (mainSnapshot before and after, attribute): a file whose state or content changed in its turn is
+ * the task's, with its hash after; one the owner changes later is theirs again (stillTasks). Check In
+ * takes the task's files only, by path. Rewind Here keeps copies of the task's files only (saveMainPoint).
+ *
+ * Older tasks (legacy, own folder) work as below until their work is in the main folder.
+ *
+ * The task's folder is a workspace on the worked-on branch itself (no branch of its own), its agent never checks
  * in, and when a turn ends its pending files are copied into the main folder, where they are the
  * owner's pending changes. Nothing reaches the server until the owner checks in.
  *
@@ -471,7 +480,7 @@ export function layPoint(dir: string, files: readonly PointFile[], read: (rel: s
 }
 
 /** Rewind Here on a pending changes task: `left`, files the branch changed since, which stay as they are. */
-export type PendingRewind = { readonly kind: 'done'; readonly left: readonly string[]; /** The main folder still has the later files (the landing was refused). */ readonly mainKept?: true } | { readonly kind: 'none' } | { readonly kind: 'too_big' };
+export type PendingRewind = { readonly kind: 'done'; readonly left: readonly string[]; /** The main folder still has the later files (the landing was refused). */ readonly mainKept?: true; /** A task in the main folder itself: its files someone else changed since, left as they are. */ readonly kept?: readonly string[] } | { readonly kind: 'none' } | { readonly kind: 'too_big' };
 
 /**
  * A task's folder back to a copy savePoint made (`from`): what is pending now and wasn't then goes
@@ -499,6 +508,117 @@ export async function rewindPending(cm: CmRunner, dir: string, from: string): Pr
   }
   layPoint(dir, point.files.filter((f) => !left.has(f.path)), pointFile(from));
   return { kind: 'done', left: [...left] };
+}
+
+// ------------------------------------------------- a task in the main folder itself (B22-41)
+
+/** The main folder's pending files now, one per file (a new folder as its files, a move as a delete and a new file), `.beluga` left out: each by its hash, GONE when deleted. `files`: changedFiles already read. */
+export async function mainSnapshot(cm: CmRunner, root: string, files?: Promise<readonly PendingFile[]>): Promise<Laid> {
+  const list = await (files ?? changedFiles(cm, root));
+  return Object.fromEntries(workOf(root, list).map((w) => [w.path, now(root, w)]));
+}
+
+/**
+ * Whose file is it: a task working in the main folder owns each file whose state or content changed
+ * in its turn (`before` → `after`, both mainSnapshot), with its hash after. One no longer pending after
+ * the turn is not its any more. `task`: its files so far. → its files now.
+ */
+export function attribute(task: Laid, before: Laid, after: Laid): Laid {
+  const out: Record<string, string> = { ...task };
+  for (const rel of new Set([...Object.keys(before), ...Object.keys(after)])) {
+    if (before[rel] === after[rel]) continue;
+    if (rel in after) out[rel] = after[rel]!;
+    else delete out[rel];
+  }
+  return out;
+}
+
+/** Of a main-folder task's files, the ones still pending with its content (`main`: mainSnapshot): one the owner changed since is theirs again. */
+export const stillTasks = (task: Laid, main: Laid): string[] => Object.keys(task).filter((rel) => main[rel] === task[rel]).sort();
+
+/** A main-folder task's copy at a message (Rewind Here): its files then by hash, and what was pending in the main folder then. */
+interface MainPoint {
+  readonly task: Laid;
+  readonly pending: Laid;
+  readonly tooBig?: true;
+}
+
+/**
+ * Beluga's copy of a main-folder task's files as a message starts, in `to` (Beluga's data folder):
+ * only the task's own (`task`, those still its in `pending`), never the owner's. Over `max` bytes only
+ * the fact that it was too big is kept.
+ */
+export function saveMainPoint(root: string, to: string, task: Laid, pending: Laid, max = POINT_MAX_BYTES): void {
+  const mine = Object.fromEntries(stillTasks(task, pending).map((rel) => [rel, task[rel]!]));
+  const files = Object.entries(mine).filter(([, h]) => h !== GONE && h !== 'folder').map(([rel]) => rel);
+  rmSync(to, { recursive: true, force: true });
+  mkdirSync(to, { recursive: true });
+  const big = files.reduce((n, rel) => n + statSync(path.join(root, ...rel.split('/'))).size, 0) > max;
+  for (const rel of big ? [] : files) {
+    const copy = path.join(to, 'files', ...rel.split('/'));
+    mkdirSync(path.dirname(copy), { recursive: true });
+    copyFileSync(path.join(root, ...rel.split('/')), copy, constants.COPYFILE_FICLONE);
+  }
+  // Written last: a copy cut short has none and is never used.
+  const point: MainPoint = big ? { task: {}, pending: {}, tooBig: true } : { task: mine, pending };
+  writeFileSync(path.join(to, POINT), JSON.stringify(point));
+}
+
+/** Rewind Here on a main-folder task: `task`, its files after; `kept`, files someone else changed since (or the owner had changes in before the task), left as they are. */
+export type MainRewind = { readonly kind: 'done'; readonly task: Laid; readonly kept: readonly string[] } | { readonly kind: 'none' } | { readonly kind: 'too_big' };
+
+/**
+ * A main-folder task's files back to a copy saveMainPoint made (`from`). Only the task's files are
+ * touched, never the owner's other pending files: one that is the task's now (`task`, still with its
+ * content) goes back to the copy, or, changed only after the copy, to what Plastic has (cm undo; a new
+ * file is deleted). A file someone else changed since, or one the owner had pending changes in before
+ * the task changed it, stays as it is and is named. Nothing is checked in.
+ */
+export async function rewindMain(cm: CmRunner, root: string, from: string, task: Laid): Promise<MainRewind> {
+  let point: MainPoint;
+  try {
+    point = JSON.parse(readFileSync(path.join(from, POINT), 'utf8')) as MainPoint;
+  } catch {
+    return { kind: 'none' };
+  }
+  if (point.tooBig) return { kind: 'too_big' };
+  if (!point.task) return { kind: 'none' };
+  const files = await changedFiles(cm, root);
+  const main = await mainSnapshot(cm, root, Promise.resolve(files));
+  const out: Record<string, string> = { ...task };
+  const kept: string[] = [];
+  const lay: string[] = [];
+  const undo: string[] = [];
+  const drop: string[] = [];
+  for (const rel of new Set([...Object.keys(task), ...Object.keys(point.task)])) {
+    const mine = rel in task && main[rel] === task[rel];
+    if (rel in point.task) {
+      // Still the task's now, or nobody's (no pending change in it): back to the copy.
+      if (mine || (!(rel in task) && !(rel in main))) {
+        lay.push(rel);
+        out[rel] = point.task[rel]!;
+      } else if (main[rel] !== point.task[rel]) kept.push(rel);
+    } else if (mine) {
+      // Changed after the copy: back to what Plastic has, unless the owner had a change in it then (Beluga has no copy of theirs).
+      if (rel in point.pending) kept.push(rel);
+      else {
+        const f = files.find((x) => x.path === rel || x.from === rel || rel.startsWith(`${x.path}/`));
+        if (!f || f.state === 'untracked' || f.state === 'added') drop.push(rel);
+        else undo.push(path.join(root, ...f.path.split('/')));
+        delete out[rel];
+      }
+    } else if (rel in main) kept.push(rel);
+  }
+  if (undo.length) {
+    const list = cmPaths([...new Set(undo)]);
+    await cm(root, ['undo', ...list.args], list.input);
+  }
+  for (const rel of drop) {
+    const at = inside(root, rel);
+    if (at) rmSync(at, { force: true });
+  }
+  layPoint(root, lay.map((rel) => ({ path: rel, gone: point.task[rel] === GONE })), pointFile(from));
+  return { kind: 'done', task: out, kept: kept.sort() };
 }
 
 /** Why a task in this mode has no changeset to go back to, nothing to check in and no merge, said where each is asked for. */

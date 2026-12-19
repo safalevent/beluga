@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import type { ArchivePreview } from '@beluga/workspaces/archive.js';
 import { formatBytes } from '@beluga/shared/format.js';
 import type { EnvChange } from '@beluga/workspaces/env.js';
-import type { DeletePlan } from '@beluga/workspaces/types.js';
+import { type DeletePlan, inMainFolder } from '@beluga/workspaces/types.js';
 import { archiveOptionId } from '@beluga/ui/menus.js';
 import { findWorkspace } from '@beluga/ui/workspace-models.js';
 import { branchState } from '@beluga/core/branch-state.js';
@@ -229,7 +229,9 @@ export function ConfirmAlert({ menu, close }: NativeMenuProps<'confirm'>) {
         message={
           <>
             <p>
-              {worktree && ws.plasticTask ? (
+              {worktree && ws.plasticTask && inMainFolder(ws) ? (
+                <>This deletes the conversation. The task’s files in your main folder stay as they are.</>
+              ) : worktree && ws.plasticTask ? (
                 <>
                   This deletes the task’s folder and the conversation. {ws.plasticTask.pendingMode ? 'What it put in the main folder stays there.' : <>What is checked in on <code>{ws.branch ?? ''}</code> stays on Plastic.</>}
                   {changed ? <> <strong>{count(changed, 'pending file')}</strong> not checked in (see Changes) {changed === 1 ? 'goes' : 'go'} with the folder.</> : null}
@@ -280,7 +282,9 @@ export function ConfirmAlert({ menu, close }: NativeMenuProps<'confirm'>) {
   const message = (
     <>
       <p>
-        {worktree ? (
+        {worktree && inMainFolder(ws) ? (
+          'The conversation leaves the sidebar. The task’s files in your main folder stay as they are.'
+        ) : worktree ? (
           <>
             {ws.plasticTask?.pendingMode ? (
               <>What it put in the main folder stays there as pending changes.</>
@@ -319,7 +323,9 @@ export function ConfirmAlert({ menu, close }: NativeMenuProps<'confirm'>) {
       ) : null}
       {worktree ? (
         <p>
-          {ws.plasticTask?.pendingMode ? (
+          {inMainFolder(ws) ? (
+            <>The conversation stays, and Restore brings it back.</>
+          ) : ws.plasticTask?.pendingMode ? (
             <>The conversation stays. Restoring makes its folder again on <code>{ws.base ?? ''}</code>, with what is pending in the main folder.</>
           ) : (
             <>Its branch <code>{ws.branch ?? ''}</code> and the conversation stay. Restoring brings the folder back as it was{plan?.remake.length ? <> and runs the project’s setup to make the rest again</> : null}.</>

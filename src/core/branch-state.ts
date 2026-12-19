@@ -2,7 +2,7 @@ import { shortBranch } from '../shared/branch-label.js';
 import type { DomainState } from './store.js';
 import type { PrCheck, PullRequest } from './work-store.js';
 import type { ForkOf } from '../workspaces/github.js';
-import type { PlasticLine, ProjectSync, Workspace } from '../workspaces/types.js';
+import { type PlasticLine, type ProjectSync, type Workspace, inMainFolder } from '../workspaces/types.js';
 import { COMPUTER_WORD, THIS_COMPUTER } from '../shared/assistant.js';
 
 /**
@@ -310,8 +310,10 @@ function pendingModeState(ws: Workspace, conflicts: readonly string[] = []): Bra
     const shown = steps.filter((x): x is BranchStep => Boolean(x));
     return { kind, label, tone, detail, branch: into, into, steps: shown, menu: shown };
   };
-  const archive: BranchStep = { id: 'archive', label: 'Archive Task', hint: 'Puts its folder away. What it put in the main folder stays there, and the conversation is kept' };
-  const remove: BranchStep = { id: 'delete', label: 'Delete Task…', hint: waiting ? `Its folder and conversation go for good, with the ${plural(waiting, 'change')} that ${waiting === 1 ? 'isn’t' : 'aren’t'} in the main folder yet. What is in the main folder stays there` : 'Its folder and conversation go for good. What it put in the main folder stays there', danger: true };
+  // A task in the main folder itself (B22-41) has no folder to put away, and never anything waiting to go there (no Put in the Main Folder).
+  const main = inMainFolder(ws);
+  const archive: BranchStep = { id: 'archive', label: 'Archive Task', hint: main ? 'Puts the conversation away. Its files in the main folder stay as they are' : 'Puts its folder away. What it put in the main folder stays there, and the conversation is kept' };
+  const remove: BranchStep = { id: 'delete', label: 'Delete Task…', hint: main ? 'The conversation goes for good. Its files in the main folder stay as they are' : waiting ? `Its folder and conversation go for good, with the ${plural(waiting, 'change')} that ${waiting === 1 ? 'isn’t' : 'aren’t'} in the main folder yet. What is in the main folder stays there` : 'Its folder and conversation go for good. What it put in the main folder stays there', danger: true };
   const checkIn: BranchStep | false = inMain > 0 && { id: 'checkin_pending', label: 'Check In…', hint: `Checks in the ${plural(inMain, 'file')} this task put in the main folder to ${into} on Plastic, with your comment. Your other pending changes stay pending` };
   // Its folder is behind the branch in a file that can't be merged (not text): the owner picks a side of each (B2-108).
   if (conflicts.length)
@@ -321,7 +323,7 @@ function pendingModeState(ws: Workspace, conflicts: readonly string[] = []): Bra
     ]);
   if (st?.landed) return at('merged', 'Checked in', 'merged', `Its work is checked in on ${into}, so this task is done: archive it, or carry on here`, [archive, remove]);
   if (!changed) return at('clean', 'No changes', 'muted', 'Nothing pending from this task', []);
-  if (waiting)
+  if (waiting && !main)
     return at('uncommitted', plural(waiting, 'change'), 'info', `${plural(waiting, 'change')} not in the main folder yet: ${waiting === 1 ? 'it goes' : 'they go'} there as pending changes on ${into} when your agent finishes`, [
       { id: 'land', label: PUT_IN_MAIN, hint: `Copies ${waiting === 1 ? 'it' : 'them'} into the main folder as pending changes on ${into} now. Nothing is checked in` },
       remove,

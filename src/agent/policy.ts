@@ -860,9 +860,9 @@ export const SECRET_DECLINED =
 
 /** Why a Plastic task's agent can't run that cm command. */
 export const PLASTIC_PENDING_REASON =
-  'Beluga blocked this: this task never checks in itself. Leave your changes as they are in this folder and end your turn: Beluga takes them ' +
-  'from there (into the owner’s main folder as pending changes, or, for a task going straight to its branch, checked in on that branch). You may run cm status, diff, add, mv, rm, find, cat, log, history, ls, annotate, fileinfo and lock list. ' +
-  'To take a change back, edit the file back.';
+  'Beluga blocked this: this task never checks in or undoes with cm itself. Leave your changes as they are and end your turn: in the owner’s main folder ' +
+  'they stay pending changes the owner checks in (an undo there would take back the owner’s own work too); a task going straight to its branch is checked in there by Beluga. ' +
+  'You may run cm status, diff, add, mv, rm, find, cat, log, history, ls, annotate, fileinfo and lock list. To take a change back, edit the file back.';
 
 /** How a Plastic task's agent sees a file's difference as text (the prompt says the same). */
 export const CM_TEXT_DIFF = '`cm cat <file> | diff - <file>` (what is checked in against the file now), `cm diff cs:<a> cs:<b>` (the files two changesets differ in) and `cm cat <file>#cs:<n>` (the file at a changeset)';
