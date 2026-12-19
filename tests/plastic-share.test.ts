@@ -287,5 +287,23 @@ describe('continuing a Plastic task on another computer', () => {
     said.length = 0;
     expect(await go('https://example.com/game.git')).toBe('ws-there');
   });
+  it('a task folder a stop left before its record was saved goes at the next start, with its workspace (B22-71)', async () => {
+    const d = await computer('stopped');
+    const task = await d.mgr.createWorktree(d.project().id, 'kept');
+    // Stopped after cm made the workspace, before the record: the next Beluga finds the folder in its list.
+    const parent = path.dirname(task.path);
+    const orphan = path.join(parent, 'jump');
+    mkdirSync(path.join(orphan, '.plastic'), { recursive: true });
+    const list = path.join(d.base, 'home', 'unfinished-folders.json');
+    writeFileSync(list, JSON.stringify([orphan, task.path, path.join(parent, 'never-made')]));
+    const next = new WorkspaceManager(new WorkspaceStore(path.join(d.base, 'home')));
+    next.cm = d.cm;
+    await next.refresh();
+    await waitFor(() => !existsSync(orphan) && readFileSync(list, 'utf8') === '[]');
+    expect(d.calls.some((c) => c.args[0] === 'workspace' && c.args[1] === 'delete' && c.args[2] === orphan)).toBe(true);
+    // A task with its record is never touched.
+    expect(existsSync(task.path)).toBe(true);
+    expect(next.find(task.id)).toBeDefined();
+  });
 });
 
