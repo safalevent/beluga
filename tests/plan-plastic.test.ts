@@ -69,6 +69,8 @@ function plasticServer(root: string) {
   let pinned = false;
   const merging = new Map<string, string>();
   const reviews: string[] = [];
+  // A review's state as a reviewer set it in Plastic, by its id.
+  const reviewStatus = new Map<number, string>();
   const at = (b: string): string => text.get(branches.get(b)!.head)!;
   const checkIn = (branch: string, content: string, from?: string): number => {
     const b = branches.get(branch)!;
@@ -109,6 +111,7 @@ function plasticServer(root: string) {
         writeFileSync(path.join(cwd, 'm.txt'), at(br(args[1])));
         return '';
       case 'find': {
+        if (args[1] === 'review' && /where id=/.test(args[2]!)) return `Status ${reviewStatus.get(Number(/id=(\d+)/.exec(args[2]!)![1])) ?? 'Under review'}\n`;
         if (args[1] === 'review') return reviews.includes(/'br:(.+)'/.exec(args[2]!)![1]!) ? `${29 + reviews.indexOf(/'br:(.+)'/.exec(args[2]!)![1]!)}\n` : '';
         const b = /branch='([^']+)'/.exec(args[2]!)?.[1];
         const after = Number(/changesetid > (\d+)/.exec(args[2]!)?.[1] ?? -1);
@@ -157,7 +160,7 @@ function plasticServer(root: string) {
         return '';
     }
   });
-  return { cm, calls, branches, at, checkIn, on, pin: (cs: number) => ((pinned = true), (rootCs = cs)), rootCs: () => rootCs };
+  return { cm, calls, branches, at, checkIn, on, reviewStatus, pin: (cs: number) => ((pinned = true), (rootCs = cs)), rootCs: () => rootCs };
 }
 
 const BODY = {
@@ -399,7 +402,7 @@ describe('a plan on a Plastic-mode project', () => {
     expect(t.plans.need(t.plan.id).along?.[t.project.id]?.pr).toMatchObject({ number: 29, state: 'OPEN', review: 'REVIEW_REQUIRED' });
     expect(t.plans.need(t.plan.id).shipped).toBeUndefined();
     expect(t.at('/main')).toBe(BASE);
-    await expect(t.work.mergePr(t.plan.id)).rejects.toThrow(/merge its branch in Plastic/);
+    await expect(t.work.mergePr(t.plan.id)).rejects.toThrow(/use Merge on the plan’s page, or merge its branch in Plastic/);
 
     // A reviewer merges it in Plastic: the next look sees the branch in /main.
     await t.work.pilot.pollPrs('now');
@@ -407,6 +410,36 @@ describe('a plan on a Plastic-mode project', () => {
     await t.cm(t.root, ['merge', `br:${planBranch}`, '--to=br:/main', '--merge']);
     await t.work.pilot.pollPrs('now');
     expect(t.plans.need(t.plan.id).shipped).toMatchObject({ how: 'pr', number: 29 });
+    expect(t.issue('Idempotent webhooks').status).toBe('done');
+    expect(ran).toEqual([]);
+  });
+
+  it('with a Plastic review open: its status follows Plastic, and Merge on the plan’s page merges into /main; its tasks are Done (B22-63)', async () => {
+    const t = await plasticPlan();
+    const planBranch = t.plans.need(t.plan.id).branch!;
+    t.checkIn(t.issue('Auth on payment routes').branch!, 'l1\nAUTH\nl3\nl4\nl5\n');
+    for (const title of ['Auth on payment routes', 'Idempotent webhooks']) t.board.update(t.issue(title).id, { status: 'in_review' }, t.boardWork.myClaude());
+    await new Promise((r) => setTimeout(r, 10));
+    t.work.pass(t.plan.id, 'safe');
+    await waitFor(() => Boolean(t.plans.need(t.plan.id).runs.safe?.passedAt));
+    t.board.setFinish(t.project.id, 'review');
+    await t.work.mergeLocal(t.plan.id);
+    const pr = () => t.plans.need(t.plan.id).along?.[t.project.id]?.pr;
+    expect(pr()).toMatchObject({ number: 29, state: 'OPEN', review: 'REVIEW_REQUIRED' });
+    // A reviewer marks it Reviewed in Plastic: the next look says so.
+    t.reviewStatus.set(29, 'Reviewed');
+    await t.work.pilot.pollPrs('now');
+    expect(pr()).toMatchObject({ state: 'OPEN', review: 'APPROVED' });
+    t.reviewStatus.set(29, 'Rework required');
+    await t.work.pilot.pollPrs('now');
+    expect(pr()).toMatchObject({ review: 'CHANGES_REQUESTED' });
+
+    // Merge on the plan's page: the merge itself, not a second review.
+    await t.work.mergeLocal(t.plan.id);
+    expect(t.calls.filter((c) => c.args[0] === 'codereview')).toHaveLength(1);
+    expect(t.at('/main')).toBe('l1\nAUTH\nl3\nl4\nl5\n');
+    expect(t.calls.some((c) => c.args[0] === 'merge' && c.args[1] === `br:${planBranch}` && c.args.includes('--to=br:/main') && c.args.includes('--merge'))).toBe(true);
+    expect(t.plans.need(t.plan.id).shipped).toMatchObject({ how: 'local' });
     expect(t.issue('Idempotent webhooks').status).toBe('done');
     expect(ran).toEqual([]);
   });

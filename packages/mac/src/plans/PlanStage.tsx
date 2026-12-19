@@ -265,8 +265,10 @@ function Stage({ view, prefs, picked, setPicked, readOnly, back, chat, decide, t
   const soleProject = several ? undefined : planProjects(plan)[0];
   const plastic = useApp((s) => soleProject !== undefined && s.projects.find((x) => x.id === soleProject)?.plastic?.native === true);
   const plasticReview = useApp((s) => soleProject !== undefined && s.board.projects[soleProject]?.plasticFinish === 'review');
-  const mergeHere = (branch: string): void => {
+  // `reviewed`: its Plastic review is open, so this is the merge itself (B22-63).
+  const mergeHere = (branch: string, reviewed?: number): void => {
     const into = branch.slice(0, branch.lastIndexOf('/'));
+    if (reviewed !== undefined) return openSheet({ kind: 'confirm', title: `Merge ${branch} into ${into}?`, message: `It merges on Plastic, and the plan’s tasks go to Done. Plastic review #${reviewed} stays as it is.`, confirm: 'Merge', run: () => void step.run(`merge ${branch} into ${into}`, 'Merging…', () => api.mergeLocal(plan.id), `Merged into ${into}: the plan’s tasks are Done`) });
     if (plastic && plasticReview) return openSheet({ kind: 'confirm', title: `Request a Plastic review of ${branch}?`, message: `The plan’s tasks go to Done once it’s merged into ${into} in Plastic.`, confirm: 'Request Review', run: () => void step.run(`request a Plastic review of ${branch}`, 'Requesting…', () => api.mergeLocal(plan.id), 'Plastic review requested') });
     if (plastic) return openSheet({ kind: 'confirm', title: `Merge ${branch} into ${into}?`, message: 'It merges on Plastic. The plan’s tasks go to Done.', confirm: 'Merge', run: () => void step.run(`merge ${branch} into ${into}`, 'Merging…', () => api.mergeLocal(plan.id), `Merged into ${into}: the plan’s tasks are Done`) });
     openSheet({ kind: 'confirm', title: `Merge ${branch} into main here?`, message: `${several ? 'Each project’s main folder' : 'The main folder'} must be on main with no uncommitted changes. The plan’s tasks go to Done.`, confirm: 'Merge', run: () => void step.run(`merge ${branch} into main here`, 'Merging…', () => api.mergeLocal(plan.id), 'Merged into main: the plan’s tasks are Done') });
@@ -342,8 +344,9 @@ function Stage({ view, prefs, picked, setPicked, readOnly, back, chat, decide, t
         // One pull request per repo (plan/<slug> → main): opened, brought up to date with main when it conflicts, merged.
         const a = ship?.action;
         if (!a) return undefined;
-        // A Plastic review merges in Plastic: nothing to press here, the plan follows by itself.
-        if ((a.kind === 'wait' || a.kind === 'merge' || a.kind === 'draft') && ship.at.some((r) => r.pr && plasticReviewPr(r.pr))) return { label: 'Waiting for the Merge in Plastic', busy: true };
+        // A Plastic review doesn't merge: Merge into P here (a merge in Plastic is followed all the same).
+        const review = ship.at.find((r) => r.pr && plasticReviewPr(r.pr))?.pr;
+        if ((a.kind === 'wait' || a.kind === 'merge' || a.kind === 'draft') && review) return { label: `Merge into ${shortBranch(next.branch.slice(0, next.branch.lastIndexOf('/')))}`, icon: 'merge', run: () => mergeHere(next.branch, review.number) };
         switch (a.kind) {
           case 'local':
             return { label: plastic ? (plasticReview ? 'Request Plastic Review' : `Merge into ${shortBranch(next.branch.slice(0, next.branch.lastIndexOf('/')))}`) : 'Merge into Main', icon: 'merge', run: () => mergeHere(next.branch) };

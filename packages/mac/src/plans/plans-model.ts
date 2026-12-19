@@ -188,6 +188,7 @@ export function nextWords(next: NextStep, plan?: Pick<Plan, 'along'>): { readonl
       const open = prs.filter((pr) => pr.state === 'OPEN');
       if (closed) return { title: `Pull request #${closed.number} was closed`, detail: 'Closed without merging: the plan’s tasks stay merged into the plan' };
       if (open.length > 1) return { title: `${open.length} pull requests are open`, detail: `${next.branch} → main in each repo` };
+      if (open[0] && plasticReviewPr(open[0])) return { title: `Plastic review #${open[0].number}: ${plasticReviewStatus(open[0])}`, detail: `Merge ${next.branch} into ${planTarget(next.branch)} here or in Plastic` };
       if (open[0]) return { title: `Pull request #${open[0].number} is open`, detail: `${next.branch} → main: ${prWords(open[0])}` };
       return { title: 'Ready for Main', detail: `Every milestone passed: ${next.branch} has all the plan’s work` };
     }
@@ -652,11 +653,14 @@ export function settingUp(view: Pick<PlanView, 'plan'>, starting: readonly Miles
 
 /** A plan's Plastic code review stands where a pull request would (plan-plastic.ts gives it no URL). */
 export const plasticReviewPr = (pr: PlanPr): boolean => !pr.url;
+/** A Plastic review's state in Plastic's words (B22-63). */
+export const plasticReviewStatus = (pr: PlanPr): string => (pr.review === 'APPROVED' ? 'Reviewed' : pr.review === 'CHANGES_REQUESTED' ? 'Rework required' : 'Under review');
 
 /** What stands in the way of the plan's pull request, in a few words (“checks pending · needs a review”). */
 export function prWords(pr: PlanPr): string {
   if (pr.state === 'MERGED') return 'merged into main';
   if (pr.state === 'CLOSED') return 'closed without merging';
+  if (plasticReviewPr(pr)) return plasticReviewStatus(pr);
   const bits: string[] = [];
   if (pr.draft) bits.push('a draft');
   if (pr.conflicts) bits.push('conflicts with main');
@@ -686,7 +690,8 @@ function shipHeadline(plan: Plan, branch: string, doneIn: ((project: string) => 
   const a: ShipAction = lead.action;
   const pr = lead.at[0]!.pr;
   // A Plastic review (no URL, plan-plastic.ts): it is merged in Plastic, by anyone, never from here.
-  if (pr && plasticReviewPr(pr) && (a.kind === 'wait' || a.kind === 'merge' || a.kind === 'draft')) return { who: 'you', text: `Plastic review #${pr.number} is open: merge ${branch} ${planInto(branch)}, and the plan’s tasks go to Done` };
+  if (pr && plasticReviewPr(pr) && (a.kind === 'wait' || a.kind === 'merge' || a.kind === 'draft'))
+    return { who: 'you', text: `Plastic review #${pr.number}: ${plasticReviewStatus(pr)}. Merge ${branch} into ${planTarget(branch)} here or in Plastic, and the plan’s tasks go to Done` };
   const several = planProjects(plan).length > 1;
   const at = (r: ShipRepo): string => (several ? ` in ${named(projectName, r.project)}` : '');
   const where = several ? ` in ${listed(lead.at.map((r) => named(projectName, r.project)))}` : '';

@@ -16,7 +16,12 @@ export function plasticPlanGit(controller: WorkspaceController, git: Pick<PlanGi
   const root = (projectId: string): string => m.repoProject(projectId).root;
   // Reviews asked for here (cm finds older ones by their branch).
   const reviews = new Map<string, number>();
-  const asPr = (number: number, title: string, merged: boolean): PlanPr => ({ number, url: '', state: merged ? 'MERGED' : 'OPEN', title, draft: false, checks: 'none', ...(merged ? {} : { review: 'REVIEW_REQUIRED' as const }) });
+  const asPr = (number: number, title: string, merged: boolean, review: NonNullable<PlanPr['review']> = 'REVIEW_REQUIRED'): PlanPr => ({ number, url: '', state: merged ? 'MERGED' : 'OPEN', title, draft: false, checks: 'none', ...(merged ? {} : { review }) });
+  // The review's state in Plastic (B22-63): Under review, Reviewed or Rework required, in a pull request's words.
+  const statusOf = async (at: string, id: number): Promise<NonNullable<PlanPr['review']>> => {
+    const status = (await m.cm(at, ['find', 'review', `where id=${id}`, '--format={status}', '--nototal']).catch(() => '')).trim().split(/\r?\n/).at(-1)?.replace(/^Status\s+/i, '') ?? '';
+    return /^reviewed$/i.test(status) ? 'APPROVED' : /rework/i.test(status) ? 'CHANGES_REQUESTED' : 'REVIEW_REQUIRED';
+  };
   return {
     ensureBranch: (projectId, branch) => m.planBranchOnPlastic(projectId, branch),
     mergeInto: (projectId, into, branches, keep) => m.mergeIntoPlanOnPlastic(projectId, into, branches, keep),
@@ -34,12 +39,14 @@ export function plasticPlanGit(controller: WorkspaceController, git: Pick<PlanGi
       const id = reviews.get(branch) ?? Number((await m.cm(at, ['find', 'review', `where target='br:${branch}'`, '--format={id}', '--nototal'])).trim().split(/\s+/).at(-1));
       if (!id) return undefined;
       reviews.set(branch, id);
-      return asPr(id, branch, await landedUp(m.cm, at, branch));
+      const merged = await landedUp(m.cm, at, branch);
+      return asPr(id, branch, merged, merged ? undefined : await statusOf(at, id));
     },
     openPr: (projectId, branch, title, body) => git.openPr(projectId, branch, title, body),
     push: async () => undefined,
+    // A review doesn't merge in Plastic either: Merge into P on the plan's page merges its branch (mergeLocal, B22-63).
     mergePr: async (_projectId, number) => {
-      throw new Error(`Plastic review #${number} isn’t merged from Beluga: merge its branch in Plastic, and the plan follows once it’s in`);
+      throw new Error(`Plastic review #${number} doesn’t merge by itself: use Merge on the plan’s page, or merge its branch in Plastic`);
     },
     mergeLocal: (projectId, branch) => m.mergePlanOnPlastic(projectId, branch),
     review: async (projectId, branch, title) => {

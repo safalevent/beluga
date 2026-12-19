@@ -2084,7 +2084,9 @@ export class PlanPilot {
     if (waiting?.merge.then === 'merge') return plan;
     // A Plastic project's plan (one project only) goes to a Plastic review when its board says so.
     const sole = planProjects(plan).length === 1 ? planProjects(plan)[0] : undefined;
-    if (!opts.direct && git.review && sole && this.deps.store.getState().board.projects[sole]?.plasticFinish === 'review') {
+    // Its review open already (B22-63): a review doesn't merge, so this is the merge, from here.
+    const reviewing = sole !== undefined && plan.along?.[sole]?.pr?.state === 'OPEN';
+    if (!opts.direct && !reviewing && git.review && sole && this.deps.store.getState().board.projects[sole]?.plasticFinish === 'review') {
       const review = await git.review(sole, branch, this.view(plan).body?.title ?? branch);
       if (review) {
         this.deps.plans.note(planId, 'passed', `asked for Plastic review #${review.number} of ${branch}: its tasks are Done once it’s merged`, { kind: 'beluga' });
