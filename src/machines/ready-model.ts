@@ -6,6 +6,7 @@
  * tested on its own (tests/machines-ready.test.ts). Browser-safe: the app draws the same steps.
  */
 
+import { NO_ACCESS } from '../shared/plastic-access.js';
 import type { SetupProgress } from '../shared/setup-progress.js';
 
 export type ReadyPlatform = 'macos' | 'linux' | 'windows';
@@ -288,7 +289,7 @@ export function cloneTrouble(output: string, computer: string, gh: 'signed_in' |
 export function plasticTrouble(output: string, computer: string, rep: string): { readonly words: string } {
   const again = 'then Get Ready again';
   if (/isn['’]t on this computer|ENOENT|not recognized|command not found/i.test(output)) return { words: `Unity Version Control (cm) isn’t installed on ${computer}: install it there and sign in, ${again}` };
-  if (/repository couldn['’]t be found|handle is invalid|access denied|permission/i.test(output)) return { words: `${computer}’s Unity Version Control sign-in can’t get at ${rep}: ask its owner for access, ${again}` };
+  if (NO_ACCESS.test(output)) return { words: `${computer}’s Unity Version Control sign-in can’t get at ${rep}: ask its owner for access, ${again}` };
   if (/credential|unauthori[sz]ed|log ?in|sign ?in|authenticat/i.test(output)) return { words: `${computer} isn’t signed in to Unity Version Control: sign in there, ${again}` };
   if (/timed out|timeout|could not connect|connection|unreachable|resolve/i.test(output)) return { words: `${computer} can’t reach the Plastic server right now` };
   if (/no space left|not enough space/i.test(output)) return { words: `${computer} is out of disk space` };
