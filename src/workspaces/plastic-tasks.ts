@@ -1469,7 +1469,7 @@ export async function followBranch(cm: CmRunner, root: string, into?: string, ca
         // A task's update: nothing changes, and the words say whose file stopped it and what to do.
         const yours = merged.ok ? [] : merged.files.filter((f) => !task.has(f));
         if (!merged.ok && opts.task && yours.length && !opts.update)
-          return { kind: 'skipped', clash: true, branch: head.branch, message: `Nothing changed: Plastic has a newer version of ${yours.length === 1 ? 'a file' : `${yours.length} files`} you changed yourself (${names(yours)}), and ${yours.length === 1 ? 'it doesn’t' : 'they don’t'} merge by ${yours.length === 1 ? 'itself' : 'themselves'} (the same lines changed, or not text). Update in the Plastic client and solve ${names(yours)} there, or undo yours, then Check In… again` };
+          return { kind: 'skipped', clash: true, branch: head.branch, message: `Nothing changed: Plastic has a newer version of ${yours.length === 1 ? 'a file' : `${yours.length} files`} you changed yourself (${names(yours)}), and ${yours.length === 1 ? 'it doesn’t' : 'they don’t'} merge by ${yours.length === 1 ? 'itself' : 'themselves'} (added, moved or deleted on one side). Update in the Plastic client and solve ${names(yours)} there, or undo yours, then Check In… again` };
         // Only a task's files stop it: Resolve Conflicts… keeps one side of each (B22-81).
         if (!merged.ok && opts.task && !yours.length)
           return { kind: 'skipped', clash: true, branch: head.branch, sides: merged.files, message: `Nothing changed: ${names(merged.files)} changed in ${opts.update ? 'a task' : 'this task'} and on ${head.branch}, and can’t be merged as text. Pick the side to keep in Resolve Conflicts…, or undo the task’s change${opts.update ? '' : ', then Check In… again'}` };
@@ -1570,6 +1570,7 @@ async function updateAround(cm: CmRunner, root: string, branch: string, merged: 
     writeFileSync(path.join(keep, m.rel), m.ours);
   }
   const names = `${merged.slice(0, 3).map((m) => m.rel).join(', ')}${merged.length > 3 ? '…' : ''}`;
+  const mergedIn = merged.filter((m) => !m.side);
   try {
     const list = cmPaths(merged.map((m) => m.file));
     await cm(root, ['undo', ...list.args], list.input);
@@ -1588,8 +1589,8 @@ async function updateAround(cm: CmRunner, root: string, branch: string, merged: 
   return {
     kind: 'updated',
     branch,
-    message: `The main folder now has the latest ${branch}, with your changes to ${names} merged in${conflicts.length ? ` (conflict markers in ${some(conflicts)})` : ''}${whole.length ? `. ${some(whole)} kept as you had ${whole.length === 1 ? 'it' : 'them'}, over Plastic’s newer version` : ''}`,
-    merged: merged.map((m) => m.rel),
+    message: `The main folder now has the latest ${branch}${mergedIn.length ? `, with your changes to ${some(mergedIn.map((m) => m.rel))} merged in` : ''}${conflicts.length ? ` (conflict markers in ${some(conflicts)})` : ''}${whole.length ? `. ${some(whole)} kept as you had ${whole.length === 1 ? 'it' : 'them'}, over Plastic’s newer version` : ''}`,
+    merged: mergedIn.map((m) => m.rel),
     ...(conflicts.length ? { conflicts } : {}),
     ...(whole.length ? { whole } : {}),
   };

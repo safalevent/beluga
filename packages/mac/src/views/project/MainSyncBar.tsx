@@ -27,6 +27,8 @@ type Dialog =
   /** `inMain`: stuck in the main folder's own files, so Claude works there (else in a worktree). */
   | { readonly kind: 'claude'; readonly title: string; readonly message: string; readonly inMain?: boolean; readonly pinned?: boolean }
   | { readonly kind: 'conflicts'; readonly files: readonly string[]; readonly message: string }
+  /** Done, with something to tell: an update that left markers in your files, or kept yours over Plastic's (B22-62). */
+  | { readonly kind: 'said'; readonly title: string; readonly message: string }
   | { readonly kind: 'switch'; readonly dirty: number }
   /** Sync fork stopped: the fork and the original change the same lines. */
   | { readonly kind: 'fork'; readonly message: string };
@@ -96,6 +98,10 @@ export function MainSyncBar({ project, line }: { project: Project; line: MainLin
       return;
     }
     switch (out.kind) {
+      // B22-62: your own files the update merged with markers, or kept over Plastic's, are said (the Mac draws no toasts).
+      case 'updated':
+        if (out.marked?.length || out.whole?.length) setDialog({ kind: 'said', title: `Updated ${branch}`, message: out.message ?? '' });
+        return;
       case 'dirty':
         setDialog({ kind: 'dirty', files: out.files, behind: out.behind });
         return;
@@ -326,6 +332,7 @@ export function MainSyncBar({ project, line }: { project: Project; line: MainLin
           onCancel={() => setDialog(undefined)}
         />
       ) : null}
+      {dialog?.kind === 'said' ? <Alert title={dialog.title} icon="alert" tone="info" message={dialog.message} confirm={{ label: 'OK', onClick: () => setDialog(undefined) }} cancel={false} onCancel={() => setDialog(undefined)} /> : null}
       {dialog?.kind === 'fork' ? (
         <Alert
           title={`Your fork and ${original} conflict`}
