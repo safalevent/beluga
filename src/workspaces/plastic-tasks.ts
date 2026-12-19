@@ -1269,7 +1269,7 @@ export async function followBranch(cm: CmRunner, root: string, into?: string, ca
       if (both.length) {
         // B2-146: overlaps that merge as text with no shared lines go through by themselves.
         const merged = await mergeLocal(cm, root, { rep: head.rep, from: head.changeset, to: newest }, both);
-        if (!merged.ok) return { kind: 'skipped', clash: true, branch: head.branch, message: `Plastic has newer versions of ${merged.files.length === 1 ? 'a file' : `${merged.files.length} files`} you changed here (${merged.files.slice(0, 3).join(', ')}${merged.files.length > 3 ? '…' : ''}), and ${merged.files.length === 1 ? 'it doesn’t merge by itself' : 'they don’t merge by themselves'}. Check in or undo ${merged.files.length === 1 ? 'it' : 'them'} in Plastic, or let your agent handle it` };
+        if (!merged.ok) return { kind: 'skipped', clash: true, branch: head.branch, message: `Plastic has newer versions of ${merged.files.length === 1 ? 'a file' : `${merged.files.length} files`} you changed here (${merged.files.slice(0, 3).join(', ')}${merged.files.length > 3 ? '…' : ''}), and ${merged.files.length === 1 ? 'it doesn’t merge by itself' : 'they don’t merge by themselves'}. Update in the Plastic client (it merges them; you settle the lines both changed), undo yours, or let your agent handle it` };
         around = merged.files;
       }
     }
