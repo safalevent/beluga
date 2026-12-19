@@ -650,6 +650,9 @@ export function settingUp(view: Pick<PlanView, 'plan'>, starting: readonly Miles
 
 // ---- the plan's branch and pull request
 
+/** A plan's Plastic code review stands where a pull request would (plan-plastic.ts gives it no URL). */
+export const plasticReviewPr = (pr: PlanPr): boolean => !pr.url;
+
 /** What stands in the way of the plan's pull request, in a few words (“checks pending · needs a review”). */
 export function prWords(pr: PlanPr): string {
   if (pr.state === 'MERGED') return 'merged into main';
@@ -682,6 +685,8 @@ function shipHeadline(plan: Plan, branch: string, doneIn: ((project: string) => 
   if (!lead) return { who: 'beluga', text: 'Done: every milestone passed' };
   const a: ShipAction = lead.action;
   const pr = lead.at[0]!.pr;
+  // A Plastic review (no URL, plan-plastic.ts): it is merged in Plastic, by anyone, never from here.
+  if (pr && plasticReviewPr(pr) && (a.kind === 'wait' || a.kind === 'merge' || a.kind === 'draft')) return { who: 'you', text: `Plastic review #${pr.number} is open: merge ${branch} ${planInto(branch)}, and the plan’s tasks go to Done` };
   const several = planProjects(plan).length > 1;
   const at = (r: ShipRepo): string => (several ? ` in ${named(projectName, r.project)}` : '');
   const where = several ? ` in ${listed(lead.at.map((r) => named(projectName, r.project)))}` : '';

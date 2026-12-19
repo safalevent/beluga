@@ -341,7 +341,7 @@ export interface Status {
    * A Plastic task in pending changes mode (plastic-pending.ts): of its `changed` files, `waiting`
    * aren't in the main folder yet, and `inMain` files it put there are still pending there.
    */
-  readonly pendingMode?: { readonly waiting: number; readonly inMain: number };
+  readonly pendingMode?: { readonly waiting: number; readonly inMain: number; /** A task in the main folder itself: its files that also hold the owner's own edits. */ readonly withOwner?: readonly string[] };
   /** Local changes that came along and are still as they came (B2-57, carried.ts): not counted in `changed`. Absent: none. */
   readonly carried?: number;
 }
@@ -677,6 +677,8 @@ export interface Review {
   readonly base: string;
   readonly commits: readonly { readonly hash: string; readonly subject: string }[];
   readonly files: readonly ChangedFile[];
+  /** Why the line counts are missing (a Plastic computer with no diff tool). */
+  readonly note?: string;
 }
 
 /** Everything that differs from `base`: commits plus committed, staged, unstaged and new files. */

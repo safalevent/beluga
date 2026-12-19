@@ -114,6 +114,7 @@ describe('reading cm', () => {
     expect(parseStatusHeader('/main@game@cloud (cs:1057 - head)\n')).toEqual({ branch: '/main', changeset: 1057, atHead: true });
     expect(parseStatusHeader('/main/task@game@localhost:8084 (cs:12)')).toEqual({ branch: '/main/task', changeset: 12, atHead: false });
     expect(parseStatusHeader('cs:1050@game@cloud (head:1051)')).toEqual({ changeset: 1050, atHead: false });
+    expect(parseStatusHeader('cs:1051@game@cloud (head)')).toEqual({ changeset: 1051, atHead: true });
     expect(parseStatusHeader('nothing here')).toEqual({});
     expect(parseStatusHeader('/main/design/Map and Party Updates@game@srv:8087 (cs:240 - head)')).toEqual({ branch: '/main/design/Map and Party Updates', changeset: 240, atHead: true });
   });
@@ -292,7 +293,7 @@ describe('the rest of Beluga on a Plastic project', () => {
 
   it('lets a sync run use Plastic’s safe commands only in a Plastic workspace', () => {
     const scope = { branch: 'main', upstream: 'Plastic /main', plastic: true };
-    expect(isSyncMainCommand('cm update', scope)).toBe(true);
+    expect(isSyncMainCommand('cm update --dontmerge', scope)).toBe(true);
     expect(isSyncMainCommand('cm checkin a.txt --all -c "fix"', scope)).toBe(true);
     expect(isSyncMainCommand('git commit -m "Update from Plastic" -- a.txt', scope)).toBe(true);
     expect(isSyncMainCommand('cm undo a.txt', scope)).toBe(false);
@@ -305,7 +306,7 @@ describe('the rest of Beluga on a Plastic project', () => {
     expect(isSyncMainCommand('git add -A', scope)).toBe(false);
     expect(isSyncMainCommand('git add .', scope)).toBe(false);
     expect(isSyncMainCommand('git add -A', { branch: 'main', upstream: 'origin/main' })).toBe(true);
-    expect(isSyncMainCommand('cm update', { branch: 'main', upstream: 'origin/main' })).toBe(false);
+    expect(isSyncMainCommand('cm update --dontmerge', { branch: 'main', upstream: 'origin/main' })).toBe(false);
   });
 
 });
@@ -404,6 +405,24 @@ describe('Plastic code reviews', () => {
     const clash = review(M.replace('2\n', 'deux\n'));
     expect(await clash.out).toMatchObject({ kind: 'failed', message: expect.stringMatching(/same lines/) });
     expect(clash.made.calls.map((c) => sub(c.args))).not.toContain('checkin');
+  });
+
+  it('keeps a file’s LF line ends in the review with core.autocrlf on (Git for Windows), so only the changed line changes', async () => {
+    git(repo, 'branch', 'crlf-task', 'main');
+    const wt = path.join(repo, '..', `${path.basename(repo)}-wt4`);
+    git(repo, 'worktree', 'add', '-q', wt, 'crlf-task');
+    writeFileSync(path.join(wt, 'm.txt'), M.replace('3\n', 'three\n'));
+    git(wt, 'commit', '-qam', 'Line 3');
+    const dir = path.join(repo, '..', `${path.basename(repo)}-review4`);
+    mkdirSync(path.join(dir, '.plastic'), { recursive: true });
+    git(repo, 'config', 'core.autocrlf', 'true');
+    try {
+      const { cm } = fakeCm({ status: STATUS, switch: () => (writeFileSync(path.join(dir, 'm.txt'), M), ''), checkin: 'Created changeset cs:73@game@cloud\n', codereview: '15\n' });
+      expect(await requestPlasticReview({ root: repo, ws: wt, gitBranch: 'crlf-task', into: 'main', title: 'Line 3', dir }, cm)).toMatchObject({ kind: 'opened' });
+      expect(readFileSync(path.join(dir, 'm.txt'), 'utf8')).toBe(M.replace('3\n', 'three\n'));
+    } finally {
+      git(repo, 'config', '--unset', 'core.autocrlf');
+    }
   });
 
   it('never checks in onto a Plastic branch that already exists: a new review gets a name of its own', async () => {

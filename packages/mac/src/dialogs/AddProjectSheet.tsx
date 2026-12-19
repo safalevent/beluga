@@ -45,7 +45,8 @@ type Row =
   | { readonly kind: 'adding'; readonly init?: boolean; readonly plastic?: boolean }
   /** A Plastic workspace, asked before it's added: which branch its tasks work on (CURRENT: the main folder's). */
   | { readonly kind: 'choose'; readonly current?: string; readonly branches: readonly string[]; readonly pick: string }
-  | { readonly kind: 'added'; readonly tasks?: Tasks; readonly project?: { readonly id: string; readonly name: string } }
+  /** `refused`: why the worked-on branch picked for it wasn't set (it is added all the same). */
+  | { readonly kind: 'added'; readonly tasks?: Tasks; readonly project?: { readonly id: string; readonly name: string }; readonly refused?: string }
   | { readonly kind: 'failed'; readonly error: string; readonly canInit?: boolean };
 
 type Tasks = { readonly use: Parameters<typeof addedLine>[0]; readonly via: Parameters<typeof addedLine>[1]; readonly branch?: string };
@@ -116,9 +117,9 @@ export function AddProjectSheet() {
     // A Plastic workspace added: its row says how tasks will work, in place of its path.
     const tasks = 'tasks' in res ? res.tasks : undefined;
     const project = 'project' in res ? res.project : undefined;
-    // A fixed branch picked before it was added: set now (the row's line follows); a refusal shows, the project stays.
-    if (workedOn && project) await api.projects.setWorkedOn(project.id, workedOn).catch((err: unknown) => client.store.dispatch({ type: 'toast', text: errorText(err), level: 'error' }));
-    mark(p, res.error ? { kind: 'failed', error: res.error, canInit: 'canInit' in res && res.canInit } : { kind: 'added', ...(tasks ? { tasks, ...(project ? { project } : {}) } : {}) });
+    // A fixed branch picked before it was added: set now (the row's line follows); a refusal shows on the row, the project stays.
+    const refused = workedOn && project ? await api.projects.setWorkedOn(project.id, workedOn).then(() => undefined, errorText) : undefined;
+    mark(p, res.error ? { kind: 'failed', error: res.error, canInit: 'canInit' in res && res.canInit } : { kind: 'added', ...(tasks ? { tasks, ...(project ? { project } : {}) } : {}), ...(refused ? { refused } : {}) });
   };
   // A plain folder: git there, what's in it in a first commit, and it's added.
   const initGit = async (p: string): Promise<void> => {
@@ -249,7 +250,14 @@ export function AddProjectSheet() {
                               {row.error}
                             </span>
                           ) : row?.kind === 'added' && row.tasks ? (
-                            <AddedLine tasks={row.tasks} projectId={row.project?.id} />
+                            <>
+                              <AddedLine tasks={row.tasks} projectId={row.project?.id} />
+                              {row.refused ? (
+                                <span className={s.itemError} role="alert">
+                                  {row.refused}
+                                </span>
+                              ) : null}
+                            </>
                           ) : row?.kind === 'choose' ? (
                             <span className={s.itemPath}>Tasks start from this branch and merge into it:</span>
                           ) : (
@@ -275,7 +283,16 @@ export function AddProjectSheet() {
                             <span className={s.added}>
                               <Icon name="check" size={12} /> {wasHidden ? 'Showing' : 'Added'}
                             </span>
-                            {row?.kind === 'added' && row.project ? <AddedMenu project={row.project} open={setSheet} /> : null}
+                            {row?.kind === 'added' && row.project ? (
+                              <AddedMenu
+                                project={row.project}
+                                open={setSheet}
+                                refused={(why) => {
+                                  const { refused: _was, ...rest } = row;
+                                  mark(f.path, why ? { ...rest, refused: why } : rest);
+                                }}
+                              />
+                            ) : null}
                           </>
                         ) : wasHidden ? (
                           <Button size="small" onClick={() => void show(f.path)} aria-label={`Show ${f.name}`}>
@@ -336,9 +353,8 @@ function AddedLine({ tasks, projectId }: { tasks: Tasks; projectId: string | und
 }
 
 /** An added project's •••: how its tasks work, a Plastic project's worked-on branch, and a Dev Drive where one would make them instant. */
-function AddedMenu({ project, open }: { project: { readonly id: string; readonly name: string }; open: (o: Over) => void }) {
+function AddedMenu({ project, open, refused }: { project: { readonly id: string; readonly name: string }; open: (o: Over) => void; refused: (why: string | undefined) => void }) {
   const api = useApi();
-  const { client } = useBeluga();
   const choice = useCopyChoice(project.id);
   const live = useApp((st) => st.projects.find((p) => p.id === project.id));
   const native = Boolean(live?.plastic?.native);
@@ -355,7 +371,8 @@ function AddedMenu({ project, open }: { project: { readonly id: string; readonly
     };
   }, [project.id, native]);
   const workedOn = live?.plastic?.workedOn ?? CURRENT;
-  const setWorkedOn = (b: string): void => void api.projects.setWorkedOn(project.id, b || null).catch((err: unknown) => client.store.dispatch({ type: 'toast', text: errorText(err), level: 'error' }));
+  // A refusal (a branch gone from the server since the list was read) shows on the row.
+  const setWorkedOn = (b: string): void => void api.projects.setWorkedOn(project.id, b || null).then(() => refused(undefined), (err: unknown) => refused(errorText(err)));
   const pickable = workedOnOptions(live?.sync?.branch, branches, workedOn).flatMap((e) => ('section' in e ? e.options : [e]));
   const items: ActionItem[] = [
     { label: 'Change How Tasks Work…', icon: 'branch', onSelect: () => open({ kind: 'tasks', projectId: project.id }) },
@@ -375,7 +392,7 @@ function TasksSheet({ projectId, close }: { projectId: string; close: () => void
   const copy = useCopyField(project, false);
   if (!project) return null;
   return (
-    <FormSheet title={`How tasks work in ${project.name}`} submitLabel="Done" onSubmit={() => (copy.save(false), close())} onCancel={close}>
+    <FormSheet title={`How tasks work in ${project.name}`} submitLabel="Done" onSubmit={async () => (await copy.save(false)) ?? close()} onCancel={close}>
       {copy.fields}
     </FormSheet>
   );

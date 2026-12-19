@@ -65,6 +65,8 @@ function plasticServer(root: string) {
   const on = new Map<string, string>([[root, '/main']]);
   // The changeset the main folder is on: behind its branch's head after a merge-to, until cm update.
   let rootCs = 7;
+  // The main folder switched to a changeset (cm switch cs:N): its header names no branch.
+  let pinned = false;
   const merging = new Map<string, string>();
   const reviews: string[] = [];
   const at = (b: string): string => text.get(branches.get(b)!.head)!;
@@ -84,6 +86,7 @@ function plasticServer(root: string) {
         if (args[1] === '--header') {
           const head = branches.get(on.get(cwd)!)!.head;
           const mine = cwd === root ? rootCs : head;
+          if (cwd === root && pinned) return `cs:${mine}@${REP} (head:${head})\n`;
           return `${on.get(cwd)}@${REP} (cs:${mine} - ${mine === head ? 'head' : `head:${head}`})\n`;
         }
         return `STATUS 1 game\n${merging.has(cwd) ? `CO ${path.join(cwd, 'm.txt')} False Merge from 1\n` : ''}`;
@@ -150,7 +153,7 @@ function plasticServer(root: string) {
         return '';
     }
   });
-  return { cm, calls, branches, at, checkIn, on };
+  return { cm, calls, branches, at, checkIn, on, pin: (cs: number) => ((pinned = true), (rootCs = cs)), rootCs: () => rootCs };
 }
 
 const BODY = {
@@ -267,6 +270,40 @@ describe('a plan on a Plastic-mode project', () => {
     expect(ran).toEqual([]);
   });
 
+  it('merges into /main on the server with the main folder on a changeset, leaves the folder there, and says so on the plan (decision on-changeset)', async () => {
+    const t = await plasticPlan();
+    const auth = t.issue('Auth on payment routes');
+    t.checkIn(auth.branch!, 'l1\nAUTH\nl3\nl4\nl5\n');
+    for (const title of ['Auth on payment routes', 'Idempotent webhooks']) t.board.update(t.issue(title).id, { status: 'in_review' }, t.boardWork.myClaude());
+    await new Promise((r) => setTimeout(r, 10));
+    t.work.pass(t.plan.id, 'safe');
+    await waitFor(() => Boolean(t.plans.need(t.plan.id).runs.safe?.passedAt));
+    t.pin(7);
+    await t.work.mergeLocal(t.plan.id);
+    expect(t.at('/main')).toBe('l1\nAUTH\nl3\nl4\nl5\n');
+    expect(t.rootCs()).toBe(7);
+    expect(t.calls.some((c) => c.cwd === t.root && (c.args[0] === 'update' || c.args[0] === 'switch'))).toBe(false);
+    expect(t.plans.need(t.plan.id).shipped).toMatchObject({ how: 'local' });
+    expect(JSON.stringify(t.plans.need(t.plan.id))).toContain('The main folder is on cs:7, not on a branch, so it stays there');
+  });
+
+  it('never starts the final merge when its preview finds a conflict: cm 11 would open its Mergetool window (B22-44)', async () => {
+    const t = await plasticPlan();
+    const auth = t.issue('Auth on payment routes');
+    t.checkIn(auth.branch!, 'l1\nAUTH\nl3\nl4\nl5\n');
+    for (const title of ['Auth on payment routes', 'Idempotent webhooks']) t.board.update(t.issue(title).id, { status: 'in_review' }, t.boardWork.myClaude());
+    await new Promise((r) => setTimeout(r, 10));
+    t.work.pass(t.plan.id, 'safe');
+    await waitFor(() => Boolean(t.plans.need(t.plan.id).runs.safe?.passedAt));
+    // A teammate changed the same line on /main since.
+    t.checkIn('/main', 'l1\nTEAMMATE\nl3\nl4\nl5\n');
+    const said = await t.work.mergeLocal(t.plan.id).then(() => JSON.stringify(t.plans.need(t.plan.id)), (err: unknown) => String(err));
+    expect(said).toContain('m.txt');
+    expect(t.calls.some((c) => c.args[0] === 'merge' && c.args.includes('--to=br:/main') && c.args.includes('--merge'))).toBe(false);
+    expect(t.at('/main')).toBe('l1\nTEAMMATE\nl3\nl4\nl5\n');
+    expect(t.plans.need(t.plan.id).shipped).toBeUndefined();
+  });
+
   it('with Finished tasks: Request a Plastic review, the last step opens a review on the plan’s branch; its tasks are Done once it’s merged', async () => {
     const t = await plasticPlan();
     const planBranch = t.plans.need(t.plan.id).branch!;
@@ -283,7 +320,7 @@ describe('a plan on a Plastic-mode project', () => {
     expect(t.plans.need(t.plan.id).along?.[t.project.id]?.pr).toMatchObject({ number: 29, state: 'OPEN', review: 'REVIEW_REQUIRED' });
     expect(t.plans.need(t.plan.id).shipped).toBeUndefined();
     expect(t.at('/main')).toBe(BASE);
-    await expect(t.work.mergePr(t.plan.id)).rejects.toThrow(/merged in Plastic/);
+    await expect(t.work.mergePr(t.plan.id)).rejects.toThrow(/merge its branch in Plastic/);
 
     // A reviewer merges it in Plastic: the next look sees the branch in /main.
     await t.work.pilot.pollPrs('now');

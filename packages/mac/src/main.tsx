@@ -3,6 +3,8 @@ import './lib/zod-jitless.js';
 import './lib/storage-rename.js';
 // And Enter that picks an input method's words reaches no box (lib/ime-guard.ts), before anything else listens for keys.
 import './lib/install-ime-guard.js';
+// A dialog takes Return or Space only from a press that began in it (lib/install-dialog-key-guard.ts).
+import './lib/install-dialog-key-guard.js';
 import { Fragment, StrictMode, useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { followOwnWords } from './i18n/own.js';

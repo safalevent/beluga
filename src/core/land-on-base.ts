@@ -1,7 +1,7 @@
 import { shortBranch } from '../shared/branch-label.js';
 import type { LandState } from './board/model.js';
 import type { LandResult } from '../workspaces/land.js';
-import type { Workspace } from '../workspaces/types.js';
+import { type Workspace, inMainFolder } from '../workspaces/types.js';
 import { titleOfBranch } from '../workspaces/pr.js';
 import { PUT_IN_MAIN } from './branch-state.js';
 import { type LogItem, type Store, isRunning, mergedText } from './store.js';
@@ -20,9 +20,9 @@ type AgentCard = Extract<LogItem, { type: 'agent' }>;
 
 /**
  * Worktree conversations where a run of yours just finished well and nothing else runs or waits
- * there: its turn is over. A run that failed or was stopped lands nothing.
+ * there: its turn is over. A run that failed or was stopped lands nothing (`anyEnd`: it counts too).
  */
-export function turnsEnded(prev: readonly LogItem[], next: readonly LogItem[], selfId: string): string[] {
+export function turnsEnded(prev: readonly LogItem[], next: readonly LogItem[], selfId: string, anyEnd = false): string[] {
   if (prev === next || !selfId) return [];
   const before = new Map<string, AgentCard>();
   for (const l of prev.slice(-RECENT)) if (l.type === 'agent') before.set(l.id, l);
@@ -32,7 +32,7 @@ export function turnsEnded(prev: readonly LogItem[], next: readonly LogItem[], s
     if (l.type !== 'agent' || !l.channel?.startsWith(WS)) continue;
     if (isRunning(l.status)) busy.add(l.channel);
     const old = before.get(l.id);
-    if (l.owner === selfId && l.status === 'done' && old && isRunning(old.status)) ended.add(l.channel);
+    if (l.owner === selfId && (anyEnd ? !isRunning(l.status) : l.status === 'done') && old && isRunning(old.status)) ended.add(l.channel);
   }
   return [...ended].filter((c) => !busy.has(c));
 }
@@ -127,11 +127,18 @@ export class Lander {
     const state = this.deps.store.getState();
     const prev = this.lastLog;
     this.lastLog = state.log;
-    for (const channel of turnsEnded(prev, state.log, state.selfId)) {
+    const done = new Set(turnsEnded(prev, state.log, state.selfId));
+    for (const channel of turnsEnded(prev, state.log, state.selfId, true)) {
       const ws = this.deps.find(channel.slice(WS.length));
+      // A stopped or failed turn of a task in the main folder itself (B22-48) changed files there too: its end says which are its.
+      if (!done.has(channel)) {
+        if (ws && inMainFolder(ws) && !ws.archived) void this.land(ws.id);
+        continue;
+      }
       if (ws) this.deps.turnEnded?.(ws.id);
       if (!(ws?.landOnBase || ws?.plasticTask?.pendingMode) || ws.kind !== 'worktree' || ws.archived || this.deps.hasPr(ws.id)) continue;
-      const why = this.deps.held?.(ws.id);
+      // A task in the main folder itself (B22-41) lands nothing: its turn's end only says which files are its.
+      const why = inMainFolder(ws) ? undefined : this.deps.held?.(ws.id);
       if (why) this.sayHeld(ws, why);
       else void this.land(ws.id);
     }
@@ -194,7 +201,17 @@ export class Lander {
       this.solving.add(ws.id);
       ask();
       went({ state: 'solving', reason: result.reason, files });
-      void this.deps.solvePlastic(ws.id).finally(() => this.solving.delete(ws.id));
+      void this.deps
+        .solvePlastic(ws.id)
+        .then((why) => {
+          // It couldn't be brought in (a file that isn't text, or added, moved or deleted on one side): the chat says which and what to do, as a refusal does.
+          if (typeof why !== 'string') return;
+          const text = `Not put in the main folder: ${why}`;
+          this.deps.ensureLoaded(ws.id);
+          this.deps.store.dispatch({ type: 'system', channel, text, level: 'warn' });
+          went({ state: 'stopped', reason: result.reason, why: text, files });
+        })
+        .finally(() => this.solving.delete(ws.id));
       return true;
     }
     // A git main folder with the owner's own changes in its files: its agent merges it in there and keeps them, as merge_worktree with force does. Once in a row.

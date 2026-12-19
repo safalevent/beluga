@@ -3,9 +3,9 @@ import type { Session } from '../../core/session.js';
 import { splitCarried } from '../../workspaces/carried.js';
 import type { CommitInfo } from '../../workspaces/history.js';
 import { plasticCommit, plasticLog } from '../../workspaces/history-plastic.js';
-import { ownChanges, pendingState } from '../../workspaces/plastic-pending.js';
-import { checkinMainPaths, headOf, pendingFiles, taskStatus, type PendingFile } from '../../workspaces/plastic-tasks.js';
-import type { Project, Workspace } from '../../workspaces/types.js';
+import { mainSnapshot, ownChanges, pendingState, stillTasks } from '../../workspaces/plastic-pending.js';
+import { changesetBranch, checkinMainPaths, headOf, pendingFiles, taskStatus, type PendingFile } from '../../workspaces/plastic-tasks.js';
+import { type Project, type Workspace, inMainFolder } from '../../workspaces/types.js';
 import { ToolRefusal } from '../domain/decide.js';
 import type { PendingPath, PlasticPort } from '../ports/plastic.js';
 
@@ -39,20 +39,22 @@ export function sessionPlastic(session: Session): PlasticPort {
   /** A task with its folder there: an archived one has only its branch. One in pending changes mode has no branch. */
   const task = (id: string): Task => {
     const ws = need(id).workspaces.find((w) => w.id === id);
-    if (!ws?.plasticTask || !(ws.branch || ws.plasticTask.pendingMode)) return refuse('That is not a Plastic task: give a task’s id, from list_work.');
+    if (!ws?.plasticTask || !(ws.branch || ws.plasticTask.pendingMode || ws.landOnBase)) return refuse('That is not a Plastic task: give a task’s id, from list_work.');
     if (ws.archived || !existsSync(ws.path)) return refuse(`${ws.name} is archived, so it has no folder: restore_worktree brings it back on ${ws.branch ?? ws.base}.`);
     return ws as Task;
   };
   /** A task with a branch of its own: what merges. The tools say it first (PENDING_MODE in tools/plastic.ts); this is the same no for any other caller. */
   const branched = (id: string): Task & { readonly branch: string } => {
     const ws = task(id);
+    if (!ws.branch && ws.landOnBase) return refuse(`${ws.name} has no branch of its own: its workspace is on ${ws.base ?? need(id).base}, and Beluga checks its work in there when each turn ends, so there is nothing to merge. plastic_status shows what is pending in it.`);
     if (!ws.branch) return refuse(`${ws.name} keeps its work as pending changes in the main folder and has no branch. Use plastic_status to see that work, and plastic_checkin with the task and no paths to check it in.`);
     return ws as Task & { readonly branch: string };
   };
-  const pendingTask = (id: string): { readonly onBranch: string; readonly paths: readonly string[] } | undefined => {
+  const pendingTask = (id: string): ReturnType<PlasticPort['pendingTask']> => {
     const ws = projectWith(id)?.workspaces.find((w) => w.id === id);
     const mode = ws?.kind === 'worktree' && !ws.archived ? ws.plasticTask?.pendingMode : undefined;
-    return mode && { onBranch: ws!.base ?? '', paths: Object.keys(mode.laid).sort() };
+    // One in the main folder itself (B22-41): its files still pending there, as its numbers were last read.
+    return mode && { onBranch: ws!.base ?? '', ...(inMainFolder(ws!) ? { paths: [...ctl().manager.pendingPathsOf(id)], mainFolder: true as const } : { paths: Object.keys(mode.laid).sort() }) };
   };
 
   return {
@@ -66,11 +68,23 @@ export function sessionPlastic(session: Session): PlasticPort {
       const cm = ctl().manager.cm;
       if (project.id === where) {
         const [head, pending] = await Promise.all([headOf(cm, project.root), pendingFiles(cm, project.root)]);
-        return { project: project.name, mainFolder: { ...(head.branch ? { branch: head.branch } : {}), ...(head.changeset !== undefined ? { changeset: head.changeset } : {}), behind: head.atHead === false }, tasksStartFrom: project.base, ...pendingOf(pending) };
+        // Pinned to a changeset (no branch): which branch that changeset is on, so the agent knows where to switch.
+        const pinned = !head.branch && head.changeset !== undefined ? await changesetBranch(cm, project.root, head.changeset).catch(() => undefined) : undefined;
+        const where = head.branch ? { branch: head.branch, ...(head.changeset !== undefined ? { changeset: head.changeset } : {}), behind: head.atHead === false } : { onChangeset: true, ...(head.changeset !== undefined ? { changeset: head.changeset } : {}), ...(pinned ? { changesetOnBranch: pinned } : {}), note: 'The main folder is on a changeset, not on a branch: tasks and merges go on, and plastic_update_main is refused until it is switched to a branch in Plastic.' };
+        // As a new task picks it: the branch set in Project Settings, else the main folder's (or its changeset's).
+        const startsFrom = await ctl().manager.workedOn(project, Promise.resolve(head)).catch(() => project.base);
+        return { project: project.name, mainFolder: where, tasksStartFrom: startsFrom, ...pendingOf(pending) };
       }
       const ws = task(where);
       const into = ws.base ?? project.base;
       const mode = ws.plasticTask.pendingMode;
+      if (mode && inMainFolder(ws)) {
+        // It works in the main folder itself (B22-41): its files there, the ones still with its content; the owner's are plastic_status on the project.
+        const files = await pendingFiles(cm, project.root);
+        const mine = stillTasks(mode.laid, await mainSnapshot(cm, project.root, Promise.resolve(files)));
+        const own = files.filter((f) => mine.some((rel) => rel === f.path || rel === f.from || rel.startsWith(`${f.path}/`)));
+        return { task: ws.id, name: ws.name, pendingChanges: true, inMainFolder: true, onBranch: into, checkedIn: !own.length && Object.keys(mode.laid).length > 0, ...pendingOf(own) };
+      }
       if (mode) {
         const [state, inFolder, inMain] = await Promise.all([pendingState(cm, { root: project.root, dir: ws.path, laid: mode.laid, came: mode.came }), pendingFiles(cm, ws.path).then((files) => ownChanges(ws.path, files, mode.came)), pendingFiles(cm, project.root)]);
         // Only what Beluga put there for this task: the owner's own pending changes are plastic_status on the project.
@@ -84,6 +98,8 @@ export function sessionPlastic(session: Session): PlasticPort {
           ...pendingOf(inFolder),
         };
       }
+      // Straight to P (B2-171): no branch of its own, its workspace is on P.
+      if (!ws.branch && ws.landOnBase) return { task: ws.id, name: ws.name, straightTo: into, startedAtChangeset: ws.plasticTask.baseCs, note: `This task has no branch of its own: its workspace is on ${into}, and Beluga checks its work in there when each turn ends.`, ...pendingOf(await pendingFiles(cm, ws.path)) };
       if (!ws.branch) return refuse('That is not a Plastic task: give a task’s id, from list_work.');
       const [numbers, all] = await Promise.all([taskStatus(cm, { dir: ws.path, branch: ws.branch, base: into, baseCs: ws.plasticTask.baseCs }), pendingFiles(cm, ws.path)]);
       // What came along from the main folder at the start, still as it came, is not the task's work (B2-145): the app's Merge leaves it out too.
@@ -93,7 +109,15 @@ export function sessionPlastic(session: Session): PlasticPort {
     changes: async (id, file) => {
       const ws = task(id);
       const manager = ctl().manager;
-      if (file !== undefined) return { file, diff: await manager.fileDiff(id, file) };
+      // Straight to P: no branch to diff against; its work is what its folder has pending until Beluga checks it in.
+      if (!ws.branch && ws.landOnBase) {
+        const files = (await pendingFiles(manager.cm, ws.path)).map(pathOf);
+        return { straightTo: ws.base ?? need(id).base, changesets: [], files: files.slice(0, FILES_MAX), fileCount: files.length, note: `This task checks its work in on ${ws.base ?? need(id).base} when each turn ends: plastic_changesets on the project lists those changesets.${file === undefined ? '' : ' A file’s diff is not kept for it: read the file in its folder.'}` };
+      }
+      if (file !== undefined) {
+        const diff = await manager.fileDiff(id, file);
+        return diff ? { file, diff } : { file, diff, note: 'This task has no change in that file. plastic_changes without file lists the files it changed.' };
+      }
       const review = await manager.review(id);
       return { ...(ws.branch ? { branch: ws.branch, mergesInto: review.base } : { pendingChanges: true, onBranch: review.base }), changesets: review.commits.map((c) => ({ changeset: numberOf(c.hash), comment: c.subject })), files: review.files.slice(0, FILES_MAX).map((f) => ({ ...f, state: f.state === 'untracked' ? 'private' : f.state })), fileCount: review.files.length };
     },
@@ -126,6 +150,7 @@ export function sessionPlastic(session: Session): PlasticPort {
         ...(p.conflicts ? { conflicts: p.conflicts } : {}),
         ...(p.plastic?.mainOn !== undefined ? { mainFolderOn: p.plastic.mainOn } : {}),
         ...(p.plastic?.workedOn ? { tasksStartFrom: p.plastic.workedOn } : {}),
+        ...(!p.commitCount && !p.files && !p.uncommitted ? { note: `Nothing to merge: what the task checked in is on ${p.into} already.` } : {}),
       };
     },
     checkin: async (where, paths, comment) => {
@@ -135,6 +160,11 @@ export function sessionPlastic(session: Session): PlasticPort {
       if (project.id === where) return c.mainSync.checkinMain(project.id, paths, words);
       const ws = task(where);
       const mode = ws.plasticTask.pendingMode;
+      if (mode && inMainFolder(ws)) {
+        const out = await c.manager.checkInPending(where, comment?.trim() || `Check in ${ws.name}`);
+        await c.refresh();
+        return out;
+      }
       if (mode) {
         // What the person saw on the card is what goes in: checkInPending first puts in the main folder what isn't there yet.
         const { waiting } = await pendingState(c.manager.cm, { root: project.root, dir: ws.path, laid: mode.laid, came: mode.came });
@@ -153,8 +183,9 @@ export function sessionPlastic(session: Session): PlasticPort {
       return made;
     },
     land: async (id) => {
-      // A pending changes task lands too: Put in the Main Folder (B2-148).
+      // A pending changes task with a folder of its own lands too: its work goes in the main folder (B2-148). One in the main folder itself has nothing to put there (B22-41).
       const ws = task(id);
+      if (inMainFolder(ws)) return refuse(`${ws.name} works in the main folder itself: its work is pending there already. Use plastic_status to see it, and plastic_checkin with the task and no paths to check it in.`);
       const result = await ctl().land(id);
       if (!result) throw new Error(`Beluga could not land ${ws.name}. It stays as it was.`);
       if (result.ok && result.pending) return { landed: true, pending: true, files: result.landed, into: ws.base ?? need(id).base };

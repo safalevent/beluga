@@ -106,6 +106,9 @@ export function needView(state: DomainState, need: string): View | undefined {
     const projectId = (env[1] === '-offer' ? state.team.envOffers : env[1] === '-share' ? state.team.envShares : state.team.envAsks)?.find((x) => x.id === id)?.projectId;
     return projectId ? { kind: 'project', id: projectId } : undefined;
   }
+  // A main folder that didn't follow a merge: its project's home, where Update from Plastic says why and offers its agent.
+  const stuck = /^main-stuck:([^:]+):/.exec(need);
+  if (stuck) return state.projects.some((p) => p.id === stuck[1]) ? { kind: 'project', id: stuck[1]! } : undefined;
   const plan = /^plan:([^:]+):/.exec(need);
   if (plan) return state.plans.plans.some((p) => p.id === plan[1]) ? { kind: 'plan', id: plan[1]! } : undefined;
   return undefined;

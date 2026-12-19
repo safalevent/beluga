@@ -225,9 +225,33 @@ const hashAsync = async (file: string): Promise<string> => createHash('sha256').
 
 /** Fingerprint of every env file in a folder, taken when the worktree is created. */
 export async function envSnapshot(dir: string): Promise<Record<string, string>> {
-  const files = await scanEnvFiles(dir);
-  const out: Record<string, string> = {};
-  for (const rel of files) out[rel] = await hashAsync(path.join(dir, rel));
+  return envStart(dir, await scanEnvFiles(dir));
+}
+
+/** A snapshot entry for one key of a KEY=VALUE file: `<file>\0<KEY>` (no file name or key holds a NUL). */
+export const KEY_SEP = '\0';
+const keyEntry = (rel: string, key: string): string => `${rel}${KEY_SEP}${key}`;
+/** A key's value by its hash only: the record never holds a value (B22-42). */
+const keyHash = (key: string, value: string): string => createHash('sha256').update(`${key}=${value}`).digest('hex');
+
+/**
+ * What a worktree's env files hold as it starts (or is in step again), by hashes only: each file's,
+ * and for KEY=VALUE files each key's (`<file>\0<KEY>`), so a key is offered back to the main folder
+ * only when this worktree added, changed or removed it (B22-42). `onto`: a snapshot whose entries for
+ * these files are replaced (a file gone now has none).
+ */
+export async function envStart(dir: string, files: readonly string[], onto: Readonly<Record<string, string>> = {}): Promise<Record<string, string>> {
+  const out = Object.fromEntries(Object.entries(onto).filter(([k]) => !files.includes(k.split(KEY_SEP)[0]!)));
+  for (const rel of files) {
+    let body: Buffer;
+    try {
+      body = await readFile(path.join(dir, rel));
+    } catch {
+      continue;
+    }
+    out[rel] = createHash('sha256').update(body).digest('hex');
+    if (ENV_FILE.test(path.basename(rel))) for (const [k, v] of parseDotenv(body.toString('utf8'))) out[keyEntry(rel, k)] = keyHash(k, v);
+  }
   return out;
 }
 
@@ -250,17 +274,24 @@ export function parseDotenv(text: string): Map<string, string> {
   return out;
 }
 
-/** A KEY=VALUE file's keys added, changed and removed against the main folder's (none: in step). */
-function keyChange(file: string, mine: Map<string, string>, theirs: Map<string, string>): EnvChange | undefined {
-  const added = [...mine.keys()].filter((k) => !theirs.has(k));
-  const changed = [...mine.keys()].filter((k) => theirs.has(k) && theirs.get(k) !== mine.get(k));
-  const removed = [...theirs.keys()].filter((k) => !mine.has(k));
+/**
+ * A KEY=VALUE file's keys this worktree added, changed or removed since it started (`start`: a key's
+ * value hash then), named by what the main folder has now (none: in step). A key the main folder has
+ * and the worktree never had, or the owner added there after the start, is never offered for removal;
+ * one the worktree never touched is never offered to copy over the owner's (B22-42). A file with no
+ * key hashes kept (none then, or a record from before them) offers its keys and never a removal.
+ */
+export function keyChange(file: string, mine: ReadonlyMap<string, string>, theirs: ReadonlyMap<string, string>, start: (key: string) => string | undefined): EnvChange | undefined {
+  const touched = [...mine].filter(([k, v]) => start(k) !== keyHash(k, v)).map(([k]) => k);
+  const added = touched.filter((k) => !theirs.has(k));
+  const changed = touched.filter((k) => theirs.has(k) && theirs.get(k) !== mine.get(k));
+  const removed = [...theirs.keys()].filter((k) => !mine.has(k) && start(k) !== undefined);
   return added.length || changed.length || removed.length ? { file, added, changed, removed, binary: false } : undefined;
 }
 
 /**
- * What changed in a worktree's env files compared with the main folder, without blocking the daemon
- * (BLG-406). `kept`: files you said stay in the worktree, by their hash then (left out until they
+ * What changed in a worktree's env files since it started, as the main folder would take it (keyChange),
+ * without blocking the daemon (BLG-406). `kept`: files you said stay in the worktree, by their hash then (left out until they
  * change again). `files`: the worktree's env files when they were just listed (else they're listed now).
  */
 export async function envChangesAsync(
@@ -283,7 +314,7 @@ export async function envChangesAsync(
     }
     const mine = parseDotenv(await readFile(file, 'utf8'));
     const theirs = there ? parseDotenv(await readFile(mainFile, 'utf8')) : new Map<string, string>();
-    const change = keyChange(rel, mine, theirs);
+    const change = keyChange(rel, mine, theirs, (k) => snapshot[keyEntry(rel, k)]);
     if (change) changes.push(change);
   }
   return changes;
@@ -298,6 +329,7 @@ export async function envChangesAsync(
 export async function followMainEnvAsync(worktree: string, main: string, snapshot: Readonly<Record<string, string>>, mainFiles: readonly string[]): Promise<{ updated: string[]; snapshot: Record<string, string> }> {
   const next = { ...snapshot };
   const updated: string[] = [];
+  const inStep: string[] = [];
   for (const rel of mainFiles) {
     const src = path.join(main, rel);
     const dst = path.join(worktree, rel);
@@ -310,17 +342,17 @@ export async function followMainEnvAsync(worktree: string, main: string, snapsho
     }
     const here = (await exists(dst)) ? await hashAsync(dst) : undefined;
     if (here === theirs) {
-      next[rel] = theirs;
+      if (next[rel] !== theirs) inStep.push(rel);
       continue;
     }
     const untouched = here === undefined ? !(rel in snapshot) : snapshot[rel] === here;
     if (!untouched) continue;
     await mkdir(path.dirname(dst), { recursive: true });
     await cp(src, dst, { preserveTimestamps: true });
-    next[rel] = theirs;
+    inStep.push(rel);
     updated.push(rel);
   }
-  return { updated, snapshot: next };
+  return { updated, snapshot: inStep.length ? await envStart(worktree, inStep, next) : next };
 }
 
 /** The hashes of these files in a folder now (missing ones left out). */

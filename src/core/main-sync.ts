@@ -44,6 +44,8 @@ export interface MainSyncDeps {
   readonly merged?: (wsId: string) => void;
   /** A Plastic task went to a code review: its board tasks move to In Review. */
   readonly inReview?: (wsId: string) => void;
+  /** The board task a worktree does ("GM-1 Fix the HUD"): a Plastic review's title, so teammates know what it is. */
+  readonly taskLabel?: (wsId: string) => string | undefined;
   /** A Plastic main folder couldn't take a merged task's work by itself (a NeedsYou item), or it has it now (undefined). */
   readonly stuck?: (projectId: string, stuck?: MainStuck) => void;
   /** No agent works in this task now: a pending changes task's folder may catch up with its branch on a Check (B2-147). */
@@ -260,6 +262,7 @@ export class MainSync {
    */
   async requestReview(wsId: string): Promise<{ readonly ok: boolean; readonly message: string }> {
     const ws = this.deps.manager.find(wsId);
+    if (ws?.kind === 'worktree' && !ws.branch) return { ok: false, message: 'This task has no branch of its own (its work goes in the main folder as pending changes), so there is nothing to review in Plastic. Check its work in, or start the task on its own branch' };
     if (!ws?.branch || ws.kind !== 'worktree') return { ok: false, message: 'Only a worktree’s branch can go to a Plastic review' };
     const project = this.project(ws.projectId);
     if (!onPlastic(project)) return { ok: false, message: `${project.name} isn’t shared on Plastic` };
@@ -280,7 +283,7 @@ export class MainSync {
   /** A Plastic task's review: one `cm codereview` on its own branch; its board tasks move to In Review. */
   private async reviewTask(ws: Workspace): Promise<{ readonly ok: boolean; readonly message: string }> {
     try {
-      const { review, opened } = await this.deps.manager.reviewPlasticTask(ws.id, ws.name.replace(/-/g, ' '));
+      const { review, opened } = await this.deps.manager.reviewPlasticTask(ws.id, this.deps.taskLabel?.(ws.id) ?? ws.name.replace(/-/g, ' '));
       if (opened) this.deps.inReview?.(ws.id);
       await this.deps.refresh();
       const message = opened ? `Plastic review #${review.id} is open on ${review.branch}: every check-in there is in it` : `Plastic review #${review.id} already has every check-in on ${review.branch}`;

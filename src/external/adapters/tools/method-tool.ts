@@ -185,7 +185,8 @@ export function withoutSecrets(value: unknown): unknown {
 function fill(words: string, args: Record<string, unknown>, calls: MethodCalls): string {
   return words.replace(/\{(\w+)\}/g, (_all, param: string) => {
     const value = args[param];
-    const text = value === undefined ? '(none)' : param === 'peer' ? calls.personName(String(value)) : typeof value === 'string' ? value : JSON.stringify(value);
+    // A card is read by a person: on and off, never true and false.
+    const text = value === undefined ? '(none)' : typeof value === 'boolean' ? (value ? 'on' : 'off') : param === 'peer' ? calls.personName(String(value)) : typeof value === 'string' ? value : JSON.stringify(value);
     const words = untrusted(text.replace(/\s+/g, ' '), 120);
     return words.truncated ? `${words.text}…` : words.text;
   });

@@ -639,8 +639,8 @@ function mainStuckItems(state: DomainState): NeedsYou[] {
   return Object.entries(state.mainStuck ?? {}).map(([projectId, s]) => ({
     id: `main-stuck:${projectId}:${s.at}`,
     kind: 'request' as const,
-    title: clip(`${s.project}: the main folder didn’t update after ${s.task} merged`, 500),
-    detail: clip(s.why, 64_000),
+    // Why, in the title: the Mac's list shows only the title, and the files in the way are what you need to see.
+    title: clip(`${s.project}: the main folder didn’t update after ${s.task} merged. ${s.why}`, 500),
     from: clip(s.project, 100),
     askedAt: s.at,
     actions: [{ label: 'Got It', tone: 'main' as const, method: 'needs.dismiss', args: [`main-stuck:${projectId}:${s.at}`] }],

@@ -118,6 +118,8 @@ export function MainSyncBar({ project, line }: { project: Project; line: MainLin
     void run('push', () => api.git.pushMain(project.id) as Promise<PushMainOutcome>).then((out) => {
       if (out?.kind === 'conflict') setDialog({ kind: 'claude', title: `${out.branch} and ${out.upstream} changed the same lines`, message: `${out.upstream} has new commits that clash with ${out.branch}’s own in ${out.files.slice(0, 3).join(', ')}${out.files.length > 3 ? '…' : ''}. Nothing was pushed or changed. Bringing them together takes a merge or a rebase.` });
       else if (out?.kind === 'busy') decide(out);
+      // A Plastic check-in that didn't go (cm missing, server unreachable): said here, as the Mac draws no toasts.
+      else if (plastic && out && 'message' in out) setDialog({ kind: 'claude', title: `Couldn’t check in ${branch} to Plastic`, message: out.message });
     });
   const syncFork = (): void =>
     void run('fork', () => api.git.syncFork(project.id)).then((out) => {

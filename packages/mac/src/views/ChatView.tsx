@@ -31,6 +31,7 @@ import { DrivingBanner } from '../agent-term/DrivingBanner.js';
 import { computerWord, yourComputer } from '../lib/os-words.js';
 import { useProjectsState } from '../lib/projects-state.js';
 import { stillLoading } from '../lib/projects-state-model.js';
+import { useDraftWords } from '../chat/WorktreeDraft.js';
 
 /** A conversation and the box to add to it: the room's group chat, a workspace, a shared workspace, a draft. */
 /** One-click ways to begin, under an empty conversation. */
@@ -119,6 +120,7 @@ export function ChatView() {
   const macInChats = useApp((st) => st.prefs.yourMacInChats);
   // Another device's work, watch-only here (BLG-1342): no starters to send.
   const asked = useAskedPage();
+  const draftWords = useDraftWords(view.kind === 'draft_worktree' ? view.projectId : undefined);
   const empty =
     view.kind === 'draft' ? (
       projectName ? (
@@ -131,7 +133,7 @@ export function ChatView() {
     ) : ws?.askOnly ? (
       <Empty icon="eye" title={`Ask about ${projectName ?? 'this project'}`} detail={`Your agent reads the main folder and answers; it won’t change anything here. ${change}`} action={<Starters />} />
     ) : view.kind === 'draft_worktree' ? (
-      <Empty icon="branch" title="A new worktree" detail="Describe the task below. Beluga makes a branch and a folder for it from the branch you pick, and your agent starts right away." />
+      <Empty icon="branch" title="A new worktree" detail={draftWords.detail} />
     ) : view.kind === 'assistant' && macInChats ? (
       <Empty icon="laptop" title={`Ask ${yourComputer()}`} detail={`Every chat with no project can use this ${computerWord()} now: screenshots, what’s using the CPU, starting a worktree or a task. Write here and a new chat starts in Chats.`} />
     ) : view.kind === 'assistant' ? (

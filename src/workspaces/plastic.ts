@@ -32,8 +32,25 @@ export const isPlasticWorkspace = (dir: string): boolean => existsSync(path.join
  */
 export type CmRunner = (cwd: string, args: readonly string[], input?: string, opts?: { readonly stopOn?: RegExp; readonly timeoutMs?: number }) => Promise<string>;
 
-/** Where cm is: on PATH, or the Windows installer's folder. */
+/** What updateWithoutMerge gives back when cm refused: a "Not merged file" line, as cm's own merge says. */
+export const UPDATE_REFUSED = 'Not merged file (changed here and on the server)';
+/**
+ * `cm update` that never merges a file changed here and on the server: there cm 11 opens its
+ * Mergetool window on the desktop (B22-44). With --dontmerge it refuses instead (exit 1), and
+ * that comes back as UPDATE_REFUSED. Beluga merges such files itself before it updates.
+ */
+export const updateWithoutMerge = (cm: CmRunner, dir: string, opts?: { readonly timeoutMs?: number }): Promise<string> =>
+  cm(dir, ['update', '--dontmerge'], undefined, opts).catch((err: unknown) => {
+    if (/run with the --dontmerge option/i.test(err instanceof Error ? err.message : String(err))) return UPDATE_REFUSED;
+    throw err;
+  });
+
+/**
+ * Where cm is: BELUGA_CM (a test lab points it at a file that isn't there to run Beluga with no cm: Windows
+ * gives every program the real ProgramFiles, so hiding the installer's folder can't), on PATH, or the Windows installer's folder.
+ */
 function cmPath(): string {
+  if (process.env.BELUGA_CM) return process.env.BELUGA_CM;
   const found = findTool('cm');
   if (found) return found;
   const win = path.join(process.env.ProgramFiles ?? 'C:\\Program Files', 'PlasticSCM5', 'client', 'cm.exe');
@@ -111,7 +128,10 @@ export function utf8ConsoleLine(bin: string, args: readonly string[]): string | 
   return `"chcp 65001>nul&${[bin, ...args].map((a) => careted(quoted(a))).join(' ')}"`;
 }
 /** Whether cm is installed here (not whether it's signed in). */
-export const hasCm = (): boolean => cmPath() !== 'cm';
+export const hasCm = (): boolean => {
+  const at = cmPath();
+  return at !== 'cm' && existsSync(at);
+};
 
 /** A cm runner for the program `bin`, `pre` before cm's own arguments (tests: node and a script standing in for cm). */
 export const cmRunner =
@@ -176,8 +196,8 @@ export function parseStatusHeader(out: string): Pick<PlasticLine, 'branch' | 'ch
   const branch = /^(\/[^@]*)@/.exec(line)?.[1];
   const changeset = Number(/cs:(\d+)/.exec(line)?.[1]);
   const head = /head:(\d+)/.exec(line)?.[1];
-  // "(cs:7 - head)" is at head; "(cs:3 - head:4)" is behind it (cm 11).
-  const atHead = /-\s*head(?![:\w])/.test(line) ? true : head !== undefined ? Number(head) === changeset : /\(cs:\d+\)/.test(line) ? false : undefined;
+  // "(cs:7 - head)" is at head; "(cs:3 - head:4)" is behind it (cm 11). On a changeset: "cs:7@… (head)", or "(head:8)" behind.
+  const atHead = /[-(]\s*head(?![:\w])/.test(line) ? true : head !== undefined ? Number(head) === changeset : /\(cs:\d+\)/.test(line) ? false : undefined;
   return { ...(branch ? { branch } : {}), ...(Number.isFinite(changeset) ? { changeset } : {}), ...(atHead !== undefined ? { atHead } : {}) };
 }
 
@@ -274,7 +294,8 @@ export async function plasticUpdate(root: string, base: string, plasticBranch?: 
   try {
     const off = await offBranch(root, await cm(root, ['status', '--header']), 'update');
     if (off) return { kind: 'failed', message: off };
-    out = await cm(root, ['update']);
+    out = await updateWithoutMerge(cm, root);
+    if (out === UPDATE_REFUSED) return { kind: 'failed', message: 'Couldn’t update from Plastic: a file changed here also changed on the server. Update the main folder in the Plastic client' };
   } catch (err) {
     return { kind: 'failed', message: `Couldn’t update from Plastic: ${lastLine(errText(err))}` };
   }
@@ -449,8 +470,11 @@ export async function requestPlasticReview(opts: { root: string; ws: string; git
     // Lines they changed too don't apply, and nothing is checked in. The worktree and its index stay as they are.
     const patch = await git(ws, ['diff', '--binary', '--no-renames', '--full-index', `${from}..${head}`]);
     const gitDir = path.resolve(ws, (await git(ws, ['rev-parse', '--git-dir'])).trim());
+    // git's core.autocrlf (on by default on Windows) writes CRLF: a file Plastic has with LF would change on every line.
+    const lfOnly = loaded.filter((f) => !readFileSync(f).includes(13));
     try {
       await gitInput(dir, [`--git-dir=${gitDir}`, `--work-tree=${dir}`, 'apply', '--whitespace=nowarn', '-'], patch);
+      for (const f of lfOnly) keepLf(f);
     } catch (err) {
       await cm(dir, ['partial', 'undo', '.', '-r']).catch(() => undefined);
       return { kind: 'failed', message: `Plastic ${branch} changed the same lines since ${opts.gitBranch} began (${lastLine(errText(err)).replace(/^error:\s*/, '')}): update ${opts.into} from Plastic, bring it into this worktree, then try again` };
@@ -471,6 +495,14 @@ export async function requestPlasticReview(opts: { root: string; ws: string; git
   } catch (err) {
     return { kind: 'failed', message: lastLine(errText(err)) };
   }
+}
+
+/** A text file (no NUL byte) that had only LF line ends gets them back after `git apply` wrote CRLF; a binary file is left alone. */
+export function keepLf(file: string): void {
+  if (!existsSync(file)) return;
+  const bytes = readFileSync(file);
+  if (bytes.includes(0) || !bytes.includes(13)) return;
+  writeFileSync(file, bytes.toString('latin1').replace(/\r\n/g, '\n'), 'latin1');
 }
 
 /** A review's state now (`cm find review`): "Under review", "Reviewed" or "Rework required". */

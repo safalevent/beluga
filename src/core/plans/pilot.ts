@@ -2048,9 +2048,14 @@ export class PlanPilot {
       if (!res.ok) {
         if (res.reason === 'wrong_branch') throw new Error(`The main folder${where} is on ${res.current}, not ${res.expected}: switch it to ${res.expected} first`);
         if (res.reason === 'dirty') throw new Error(`The main folder${where} has uncommitted changes that clash with the plan's work (${res.files.slice(0, 3).join(', ')}): nothing was merged and they are as they were; commit or stash them first`);
-        throw new Error(`Merging ${branch} into main${where} conflicts in ${res.files.slice(0, 3).join(', ')}: nothing was changed there`);
+        // A Plastic plan's branch is made under the branch it merges into (/main/dev/beluga-plan-x → /main/dev).
+        const into = branch.startsWith('/') ? branch.slice(0, branch.lastIndexOf('/')) || '/main' : 'main';
+        throw new Error(`Merging ${branch} into ${into}${where} conflicts in ${res.files.slice(0, 3).join(', ')}: nothing was changed there. Merge ${into} into ${branch} and solve ${res.files.length === 1 ? 'it' : 'them'}${branch.startsWith('/') ? ' in the Plastic client' : ''}, then try again`);
       }
       this.ship(this.deps.plans.need(planId), 'local', undefined, project);
+      // A Plastic merge happens on the server: what the main folder did is said on the plan when it didn't follow.
+      const mainFolder = 'mainFolder' in res ? res.mainFolder : undefined;
+      if (mainFolder && mainFolder.kind !== 'updated' && mainFolder.kind !== 'up_to_date') this.deps.plans.note(planId, mainFolder.kind === 'failed' ? 'problem' : 'done', `merged ${branch}${where} on Plastic. ${mainFolder.message}`, { kind: 'beluga' });
       // An origin that isn't GitHub (cnb.cool, GitLab…): main goes up too, so the plan reaches it, not only this Mac.
       if (git.pushMain) {
         try {

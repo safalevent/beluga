@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { ShareService } from '../src/core/shares.js';
 import { Store, initialState } from '../src/core/store.js';
 import { WorkspaceController } from '../src/core/workspace-controller.js';
-import { envChangesAsync, envSnapshot, followMainEnvAsync, scanEnvFiles } from '../src/workspaces/env.js';
+import { KEY_SEP, envChangesAsync, envSnapshot, envStart, followMainEnvAsync, scanEnvFiles } from '../src/workspaces/env.js';
 import { WorkspaceManager } from '../src/workspaces/manager.js';
 import { WorkspaceStore } from '../src/workspaces/store.js';
 
@@ -77,7 +77,7 @@ describe('env files, listed without blocking the daemon (BLG-406)', () => {
     const wt = path.join(base, 'wt');
     cpSync(repo, wt, { recursive: true });
     const snapshot = await envSnapshot(wt);
-    expect(Object.keys(snapshot)).toEqual(await scanEnvFiles(wt));
+    expect(Object.keys(snapshot).filter((k) => !k.includes(KEY_SEP))).toEqual(await scanEnvFiles(wt));
     writeFileSync(path.join(wt, '.env'), 'API=2\nKEEP=yes\nNEW=x\n');
     writeFileSync(path.join(wt, '.aws', 'config'), '[changed]\n');
     rmSync(path.join(wt, '.envrc'));
@@ -101,6 +101,19 @@ describe('env files, listed without blocking the daemon (BLG-406)', () => {
     expect(two.updated).toEqual(['.env.local', 'apps/web/config/local/.env']);
     expect(readFileSync(path.join(wt, '.env.local'), 'utf8')).toBe('L=1\n');
     expect(await scanEnvFiles(wt)).toEqual(await scanEnvFiles(other));
+  });
+
+  it('offers only what the worktree itself added, changed or removed since it started, never the main folder\'s own keys (B22-42)', async () => {
+    const wt = path.join(base, 'wt');
+    mkdirSync(wt);
+    writeFileSync(path.join(wt, '.env'), 'HAD=1\nGONE=1\nSAME=1\n');
+    const start = await envStart(wt, ['.env']);
+    // The owner's main folder: OWNER the task never had, LATER added after the start, SAME changed there since.
+    writeFileSync(path.join(repo, '.env'), 'HAD=1\nGONE=1\nSAME=owner\nOWNER=1\nLATER=1\n');
+    writeFileSync(path.join(wt, '.env'), 'HAD=2\nSAME=1\nNEW=1\n');
+    expect(await envChangesAsync(wt, repo, start, {}, ['.env'])).toEqual([{ file: '.env', added: ['NEW'], changed: ['HAD'], removed: ['GONE'], binary: false }]);
+    // No start kept for the file (never given one): its keys are offered, nothing is offered for removal.
+    expect(await envChangesAsync(wt, repo, {}, {}, ['.env'])).toEqual([{ file: '.env', added: ['NEW'], changed: ['HAD', 'SAME'], removed: [], binary: false }]);
   });
 });
 

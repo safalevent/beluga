@@ -208,7 +208,8 @@ export interface PolicyContext {
  * The only cm commands a Plastic task's agent may run: looking, adding to its own check-in, and (CM_UNDO, `cm lock list`) taking back its own
  * changes and seeing locks. Beluga switches, updates, merges and makes branches, labels and shelves.
  */
-const TASK_CM_OK = new Set(['status', 'diff', 'add', 'mv', 'rm', 'find', 'checkin', 'ci', 'cat', 'log', 'history', 'ls', 'annotate', 'blame', 'fileinfo']);
+// remove and move are cm's other names for rm and mv.
+const TASK_CM_OK = new Set(['status', 'diff', 'add', 'mv', 'move', 'rm', 'remove', 'find', 'checkin', 'ci', 'cat', 'log', 'history', 'ls', 'annotate', 'blame', 'fileinfo']);
 /** Undo pending changes: only for paths in the task's own folder, and never in pending changes mode (the owner's pending work is in that folder too). */
 const CM_UNDO = new Set(['undo', 'unco', 'undocheckout']);
 /** cm (also by its full path, cm.exe, quoted), the word after it, and the rest of that command. */
@@ -859,9 +860,9 @@ export const SECRET_DECLINED =
 
 /** Why a Plastic task's agent can't run that cm command. */
 export const PLASTIC_PENDING_REASON =
-  'Beluga blocked this: this task never checks in itself. Leave your changes as they are in this folder and end your turn: Beluga takes them ' +
-  'from there (into the owner’s main folder as pending changes, or, for a task going straight to its branch, checked in on that branch). You may run cm status, diff, add, mv, rm, find, cat, log, history, ls, annotate, fileinfo and lock list. ' +
-  'To take a change back, edit the file back.';
+  'Beluga blocked this: this task never checks in or undoes with cm itself. Leave your changes as they are and end your turn: in the owner’s main folder ' +
+  'they stay pending changes the owner checks in (an undo there would take back the owner’s own work too); a task going straight to its branch is checked in there by Beluga. ' +
+  'You may run cm status, diff, add, mv, rm, find, cat, log, history, ls, annotate, fileinfo and lock list. To take a change back, edit the file back.';
 
 /** How a Plastic task's agent sees a file's difference as text (the prompt says the same). */
 export const CM_TEXT_DIFF = '`cm cat <file> | diff - <file>` (what is checked in against the file now), `cm diff cs:<a> cs:<b>` (the files two changesets differ in) and `cm cat <file>#cs:<n>` (the file at a changeset)';

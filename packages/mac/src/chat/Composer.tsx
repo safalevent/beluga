@@ -23,7 +23,7 @@ import { RunsThereStrip } from '../machines/RunsThere.js';
 import { Kbd, Tip, cx } from '../components/ui.js';
 import { useActions } from '../lib/actions.js';
 import { recipientLabel, recipientPrefix, toast, useApi, useApp, useBeluga, useUi, useMachine, useScopedKey } from '../lib/beluga.js';
-import { makeAhead } from '../lib/make-ahead.js';
+import { makeAhead, makeFailed } from '../lib/make-ahead.js';
 import { agentName, useAgentNameIn, useMyAgentName } from '../lib/agent-words.js';
 import { sameDeep, sameFields } from '../lib/stable.js';
 import { getPrefs, usePrefs } from '../lib/prefs.js';
@@ -45,7 +45,7 @@ import { QueueTray } from './QueueTray.js';
 import { BtwCard, askBtw } from './BtwCard.js';
 import { expectClaude, launchFlight } from './flight.js';
 import { lastMineIn } from './starting-model.js';
-import { type WorktreeChoice, WorktreeDraft, baseOf, thenOpts } from './WorktreeDraft.js';
+import { type WorktreeChoice, WorktreeDraft, baseOf, noteThenPick, thenOpts } from './WorktreeDraft.js';
 import { sendSteerNow, stopClaude } from '../lib/commands.js';
 import { useAttachments } from './use-attachments.js';
 import { useKeyPaste } from './KeyPasteCard.js';
@@ -379,6 +379,9 @@ function ComposerBox({ autoFocus = true }: { autoFocus?: boolean }) {
   const choiceKey = draftProject ? scopedKey(machine, draftProject) : undefined;
   const [worktree, setWorktreeState] = useState<WorktreeChoice>(() => (choiceKey && worktreeChoices.get(choiceKey)) || { name: '' });
   useEffect(() => setWorktreeState((choiceKey && worktreeChoices.get(choiceKey)) || { name: '' }), [choiceKey]);
+  useEffect(() => {
+    if (draftProject) noteThenPick(draftProject, worktree.land);
+  }, [draftProject, worktree.land]);
   const setWorktree = (choice: WorktreeChoice): void => {
     if (choiceKey) worktreeChoices.set(choiceKey, choice);
     setWorktreeState(choice);
@@ -606,7 +609,7 @@ function ComposerBox({ autoFocus = true }: { autoFocus?: boolean }) {
       if (comingKey) plansComing.settle(comingKey);
       ahead?.drop();
       keepWords(text);
-      toast(client, `Couldn't create the worktree: ${errorText(err)}`, 'error');
+      makeFailed(err);
     });
   };
   /**

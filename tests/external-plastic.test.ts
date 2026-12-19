@@ -80,7 +80,7 @@ async function setup() {
   const branches = new Map<string, string>([[root, '/main']]);
   let mainAt = 7;
   // As some cm versions do: the status header's "head:" is the repository's newest changeset, on any branch (B2-151).
-  const header = { repoWide: false };
+  const header = { repoWide: false, pinned: false };
   const newest = (branch: string): number | undefined => changesets.filter((c) => c.branch === branch).at(-1)?.id;
   const add = (branch: string, comment: string): number => {
     const id = Math.max(...changesets.map((c) => c.id)) + 1;
@@ -90,6 +90,8 @@ async function setup() {
   const { cm, calls } = fakeCm((args, cwd) => {
     const branch = branches.get(cwd) ?? '/main/beluga-new';
     const top = header.repoWide ? Math.max(...changesets.map((c) => c.id)) : newest('/main');
+    // A main folder switched to a changeset, as cm 11 prints it: no branch in the line.
+    if (args[0] === 'status' && args[1] === '--header' && cwd === root && header.pinned) return `cs:${mainAt}@${REP} (head)\n`;
     if (args[0] === 'status' && args[1] === '--header') return cwd === root ? `/main@${REP} (cs:${mainAt} - ${mainAt === top ? 'head' : `head:${top}`})\n` : `${branch}@${REP} (cs:${newest(branch) ?? 7} - head)\n`;
     if (args[0] === 'status' && args.includes('--machinereadable') && !args.includes('--ignored')) return (pending.get(cwd) ?? []).map((f) => `PR ${path.join(cwd, f)} False NO_MERGES`).join('\n');
     if (args[0] === 'status') return '';
@@ -101,11 +103,14 @@ async function setup() {
       const found = changesets.filter((c) => (!on || c.branch === on) && c.id > after && (!one || c.id === Number(one))).reverse();
       const format = args.find((a) => a.startsWith('--format=')) ?? '';
       if (format.includes('#')) return found.map((c) => `${c.id}#2026-12-06T02:18:08#kay#${c.branch}#${c.id - 1}#${c.comment}~~cs-end~~`).join('\n');
+      if (format === '--format={branch}') return found.map((c) => c.branch).join('\n');
       if (format.startsWith('--format=cs:')) return found.map((c) => `cs:${c.id} 2026-12-06T02:18:08 kay ${c.comment}`).join('\n');
       return found.map((c) => String(c.id)).join('\n');
     }
     if (args[0] === 'diff' && args.includes('--integration')) return merged.has(args[1]!.slice(3)) ? '' : 'C|"Jump.cs"\n';
     if (args[0] === 'diff' && args.includes('--format={status}|{path}')) return 'A|"Jump.cs"\n';
+    // The Changes listing (DIFF_FORMAT, B22-6): status, type, path, a move's old path.
+    if (args[0] === 'diff' && args.includes('--format={status}|{type}|{path}|{srccmpath}')) return 'A|F|"Jump.cs"|\n';
     if (args[0] === 'checkin') {
       // Named paths come on stdin; none named: everything pending (--all --private).
       const named = (calls.at(-1)!.input ?? '').split(/\r?\n/).filter(Boolean).map((a) => path.relative(cwd, a).replaceAll('\\', '/'));
@@ -146,12 +151,6 @@ async function setup() {
     writeFileSync(path.join(ws.path, file), 'class Jump {}\n');
     pending.set(ws.path, [...(pending.get(ws.path) ?? []), file]);
   };
-  /** A pending-mode task's turn ended: Beluga puts its files in the main folder, where cm sees them as pending. */
-  const turnEnded = async (id: string): Promise<void> => {
-    await mgr.land(id, '');
-    await ctl.refresh();
-    pending.set(root, [...new Set([...(pending.get(root) ?? []), ...Object.keys(mgr.find(id)!.plasticTask!.pendingMode!.laid)])]);
-  };
 
   const session = { store, workspaces: ctl } as unknown as Session;
   const board = new Board({ store, dir: null, projectName: () => 'game' });
@@ -191,7 +190,7 @@ async function setup() {
   };
   /** A teammate checked in on /main: the main folder is behind it now. */
   const teammate = (): number => add('/main', 'Teammate');
-  return { root, mgr, project, tasks, wrote, turnEnded, teammate, header, pending, board, work, call, cards, calls, worked, method, working, port };
+  return { root, mgr, ctl, project, tasks, wrote, teammate, header, pending, board, work, call, cards, calls, worked, method, working, port };
 }
 
 /** The tools the doc lists for a Plastic project: the first cell of each row of its table. */
@@ -332,6 +331,14 @@ describe('an external agent on a Plastic project', () => {
     expect(await main()).toMatchObject({ changeset: at, behind: true });
   });
 
+  it('a main folder on a changeset: plastic_status names the changeset’s branch, and plastic_update_main says which branch to switch to (decision on-changeset)', async () => {
+    const t = await setup();
+    t.header.pinned = true;
+    expect(await t.call('plastic_status', { where: 'game' })).toMatchObject({ mainFolder: { onChangeset: true, changeset: 7, changesetOnBranch: '/main' } });
+    expect(await t.call('plastic_update_main', { project: 'game' })).toMatchObject({ updated: false, message: expect.stringContaining('switch it to /main in Plastic') });
+    expect(t.calls.filter((c) => c.cwd === t.root && c.args[0] === 'update')).toHaveLength(0);
+  });
+
   it('a task’s merge on top of the main folder’s changeset moves it there, though its own check-ins are newer changesets (B2-151)', async () => {
     const t = await setup();
     t.header.repoWide = true;
@@ -437,21 +444,23 @@ describe('an external agent on a Plastic project', () => {
       expect(t.cards, level).toHaveLength(1);
     }
     expect(await t.call('plastic_checkin', { where: task, paths: ['.env'] })).toMatchObject({ error: 'capability_denied' });
-    expect(await t.call('plastic_checkin', { where: task, paths: ['../other/x.cs'] })).toMatchObject({ error: 'invalid_request' });
+    t.cards.length = 0;
+    for (const outside of ['../other/x.cs', 'C:/other/x.cs', '/other/x.cs']) expect(await t.call('plastic_checkin', { where: task, paths: [outside] }), outside).toMatchObject({ error: 'invalid_request', message: expect.stringContaining('outside the folder') });
+    expect(t.cards).toHaveLength(0);
     expect(t.calls.some((c) => c.args[0] === 'checkin')).toBe(false);
     expect(await t.call('plastic_status', { where: task })).toMatchObject({ pendingCount: 1, changesetsAhead: 0 });
     t.work.stop();
   });
 
-  it('pending changes mode: a task with no branch, its work listed in the main folder, checked in from there with a card that lists the paths', async () => {
+  it('pending changes mode: a task with no branch works in the main folder itself, its files listed there, checked in from there with a card that lists the paths', async () => {
     const t = await setup();
     const id = t.project().id;
-    // Asked for on both starts: no branch, and the result says nothing is checked in.
+    // Asked for on both starts: no branch, no folder of its own, and the result says nothing is checked in.
     const issue = t.board.create({ projectId: id, title: 'Jump higher', status: 'todo' }, t.work.me());
     const started = await t.call('start_task', { key: issue.key, then: 'pending' });
     expect(started).toMatchObject({ pendingChanges: { onBranch: '/main', checkedIn: false, note: expect.stringMatching(/main folder.*plastic_checkin/) } });
     const task = started.chatId as string;
-    expect(t.mgr.find(task)).toMatchObject({ base: '/main', plasticTask: { pendingMode: { laid: {} } }, startedByAgent: { name: 'GrokBot' } });
+    expect(t.mgr.find(task)).toMatchObject({ path: t.root, base: '/main', plasticTask: { pendingMode: { laid: {} } }, startedByAgent: { name: 'GrokBot' } });
     expect(t.mgr.find(task)!.branch).toBeUndefined();
     const second = await t.call('start_worktree', { project: 'game', message: 'Run faster', name: 'run-faster', pendingChanges: true });
     expect(second.pendingChanges).toMatchObject({ checkedIn: false });
@@ -460,63 +469,32 @@ describe('an external agent on a Plastic project', () => {
     expect(await t.call('start_worktree', { project: 'game', message: 'Swim', name: 'swim' })).not.toHaveProperty('pendingChanges');
     expect(await t.call('start_worktree', { project: 'web', message: 'Swim', pendingChanges: true })).toMatchObject({ error: 'invalid_request', message: expect.stringContaining('Plastic project') });
 
-    // Mid-turn: the work is in the task's folder only, and a check-in has nothing to take yet.
-    t.wrote(task, 'Jump.cs');
-    expect(await t.call('plastic_status', { where: task })).toMatchObject({ pendingChanges: true, onBranch: '/main', checkedIn: false, inMainFolder: [], notInMainFolderYet: 1, pendingCount: 1 });
-    expect(await t.call('plastic_checkin', { where: task })).toMatchObject({ error: 'invalid_request', message: expect.stringContaining('plastic_status') });
-
-    // The turn ends: its work is pending in the main folder, beside the owner's own, which is not the task's.
+    // A turn: its agent writes Jump.cs in the main folder, beside the owner's own Mine.cs, which is not the task's.
     writeFileSync(path.join(t.root, 'Mine.cs'), 'class Mine {}\n');
     t.pending.set(t.root, ['Mine.cs']);
-    await t.turnEnded(task);
-    expect(existsSync(path.join(t.root, 'Jump.cs'))).toBe(true);
-    expect(await t.call('plastic_status', { where: task })).toMatchObject({ checkedIn: false, inMainFolder: [{ path: 'Jump.cs', state: 'private' }], inMainFolderCount: 1, notInMainFolderYet: 0 });
+    await t.mgr.beginMainTurn(task);
+    writeFileSync(path.join(t.root, 'Jump.cs'), 'class Jump {}\n');
+    t.pending.set(t.root, ['Mine.cs', 'Jump.cs']);
+    await t.mgr.land(task, '');
+    await t.ctl.refresh();
+    expect(await t.call('plastic_status', { where: task })).toMatchObject({ pendingChanges: true, inMainFolder: true, onBranch: '/main', checkedIn: false, pending: [{ path: 'Jump.cs', state: 'private' }], pendingCount: 1 });
     expect(await t.call('plastic_changes', { task })).toMatchObject({ pendingChanges: true, onBranch: '/main', changesets: [], files: [expect.objectContaining({ path: 'Jump.cs' })] });
 
-    // No branch: what merges one is refused before any card, with the tools to use.
+    // No branch: what merges one, and plastic_land, are refused before any card, with the tools to use.
     t.cards.length = 0;
-    for (const [name, args] of [['merge_worktree', { worktree: task }], ['plastic_merge_preview', { task }]] as const) {
-      expect(await t.call(name, args), name).toMatchObject({ error: 'invalid_request', message: expect.stringMatching(/pending changes.*plastic_status.*plastic_checkin/) });
+    for (const [name, args] of [['merge_worktree', { worktree: task }], ['plastic_merge_preview', { task }], ['plastic_land', { task }]] as const) {
+      expect(await t.call(name, args), name).toMatchObject({ error: 'invalid_request', message: expect.stringMatching(/plastic_status.*plastic_checkin/) });
     }
-    expect(t.cards).toEqual([]);
-    // plastic_land is Put in the Main Folder for it (B2-148): nothing new to put there now, and the main folder's own edits in its files go to the solve.
-    expect(await t.call('plastic_land', { task })).toMatchObject({ landed: true, pending: true, files: 0, into: '/main' });
-    expect(t.cards).toEqual([{ title: expect.stringContaining('in the main folder'), detail: expect.stringContaining('Nothing is checked in') }]);
-    const landNow = t.port.plastic.land;
-    (t.port.plastic as { land: unknown }).land = async () => ({ landed: false, reason: 'dirty', files: ['Jump.cs'], solving: true });
-    expect(await t.call('plastic_land', { task })).toMatchObject({ landed: false, reason: 'dirty', resolving: true, next: expect.stringContaining('beluga_chat_wait') });
-    // merge_worktree with handleConflicts does the same, instead of the refusal it gets without it.
-    expect(await t.call('merge_worktree', { worktree: task, handleConflicts: true })).toMatchObject({ merged: false, pending: true, reason: 'dirty', resolving: true, note: expect.stringContaining('beluga_chat_wait') });
-    (t.port.plastic as { land: unknown }).land = landNow;
-    t.cards.length = 0;
     expect(await t.call('plastic_checkin', { where: task, paths: ['Jump.cs'] })).toMatchObject({ error: 'invalid_request', message: expect.stringContaining('no paths') });
     expect(t.cards).toEqual([]);
     expect(t.calls.some((c) => c.args[0] === 'checkin' || c.args.includes('--merge'))).toBe(false);
 
-    // A turn that ends while the card waits: what would go in is no longer what the card listed, so nothing goes in.
-    t.wrote(task, 'Late.cs');
-    expect(await t.call('plastic_checkin', { where: task })).toMatchObject({ error: 'invalid_request', message: expect.stringContaining('not in the main folder yet') });
-    await t.turnEnded(task);
-    expect(t.calls.some((c) => c.args[0] === 'checkin')).toBe(false);
-
-    // The check-in: a card at every level, Full too, with the task's paths on it. Only those go in, from the main folder.
-    // A file the main folder doesn't have yet holds every level's call back after its card.
-    t.wrote(task, 'Wait.cs');
-    for (const level of ['ask', 'trusted', 'full'] as const) {
-      t.cards.length = 0;
-      expect(await t.call('plastic_checkin', { where: task }, level), level).toMatchObject({ error: 'invalid_request' });
-      expect(t.cards, level).toEqual([{ title: expect.stringMatching(/check in the work of task .*2 files.*main folder/), detail: 'Jump.cs\nLate.cs' }]);
-    }
-    expect(t.calls.some((c) => c.args[0] === 'checkin')).toBe(false);
-    await t.turnEnded(task);
-    t.cards.length = 0;
-    expect(await t.call('plastic_checkin', { where: task, comment: 'Jump higher' })).toEqual({ checkedIn: ['Jump.cs', 'Late.cs', 'Wait.cs'], changeset: 8 });
-    expect(t.cards).toEqual([{ title: expect.stringContaining('3 files'), detail: 'Jump.cs\nLate.cs\nWait.cs' }]);
+    // The check-in: a card with the task's paths. Only those go in, from the main folder; the owner's own file stays pending.
+    expect(await t.call('plastic_checkin', { where: task, comment: 'Jump higher' })).toEqual({ checkedIn: ['Jump.cs'], changeset: 8 });
+    expect(t.cards).toEqual([{ title: expect.stringMatching(/check in the work of task .*main folder/), detail: 'Jump.cs' }]);
     expect(t.calls.filter((c) => c.args[0] === 'checkin')).toMatchObject([{ cwd: t.root }]);
-    expect(await t.call('plastic_status', { where: task })).toMatchObject({ checkedIn: true, inMainFolder: [], pendingCount: 0 });
-    expect(t.mgr.find(task)!.plasticTask).toMatchObject({ baseCs: 8, pendingMode: { laid: {}, checkedIn: true } });
-    // The owner's own file is still pending there.
-    expect((await t.call('plastic_status', { where: 'game' })).pending.map((f: { path: string }) => f.path).sort()).toEqual(['Mine.cs']);
+    expect(await t.call('plastic_status', { where: task })).toMatchObject({ checkedIn: true, pendingCount: 0 });
+    expect((await t.call('plastic_status', { where: 'game' })).pending.map((f: { path: string }) => f.path)).toEqual(['Mine.cs']);
     expect(ran).toEqual([]);
     t.work.stop();
   });

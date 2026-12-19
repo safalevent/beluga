@@ -160,6 +160,8 @@ describe('when a turn ends', () => {
 
   it('not one that failed or was stopped, a friend’s, a chat outside worktrees, or with more waiting', () => {
     expect(turnsEnded([card({})], [card({ status: 'error' })], 'me')).toEqual([]);
+    // A task in the main folder itself reads its files after a stopped turn too.
+    expect(turnsEnded([card({})], [card({ status: 'error' })], 'me', true)).toEqual(['ws:w1']);
     expect(turnsEnded([card({ owner: 'friend' })], [card({ owner: 'friend', status: 'done' })], 'me')).toEqual([]);
     expect(turnsEnded([card({ channel: 'room' })], [card({ channel: 'room', status: 'done' })], 'me')).toEqual([]);
     const queued = card({ id: 'r2', requestId: 'q2', status: 'queued' });
@@ -307,6 +309,26 @@ describe('the lander', () => {
     };
     return { step, said, asked, lands, solved, lander };
   }
+
+  it('a pending changes task whose clash with the owner’s file can’t be merged says why in its chat (B22-11)', async () => {
+    const said: string[] = [];
+    const store = { getState: () => ({ log: [], selfId: 'me' }), subscribe: () => () => undefined, dispatch: (a: { type: string; text?: string }) => void (a.type === 'system' && said.push(a.text ?? '')) } as unknown as Store;
+    const lander = new Lander({
+      store,
+      find: () => ({ ...worktree, name: 'jump', branch: undefined, landOnBase: false, plasticTask: { rep: 'game@example.com', pendingMode: { laid: {} } } }) as unknown as Workspace,
+      land: async () => ({ ok: false, reason: 'dirty', files: ['sprites/coin.png'] }),
+      target: () => '/main',
+      hasPr: () => false,
+      toast: () => undefined,
+      askClaude: () => undefined,
+      ensureLoaded: () => undefined,
+      landed: () => undefined,
+      solvePlastic: async () => 'sprites/coin.png changed in jump and in the main folder and can’t be merged as text',
+    });
+    expect(await lander.land('w1')).toMatchObject({ solving: true });
+    await new Promise((r) => setTimeout(r, 0));
+    expect(said).toEqual(['Not put in the main folder: sprites/coin.png changed in jump and in the main folder and can’t be merged as text']);
+  });
 
   it('a wait on a pending changes task ends after its files are in the main folder, not when its turn ends (B2-129)', async () => {
     let state = { log: [card('started')] as LogItem[], selfId: 'me', projects: [], approvals: [], questions: [] };

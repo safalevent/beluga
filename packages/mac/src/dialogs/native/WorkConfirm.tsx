@@ -180,13 +180,17 @@ export function startWork(api: ReturnType<typeof useApi>, client: ReturnType<typ
     case 'review_claude':
       return void w.askClaudeToReview(wsId);
     case 'commit':
-      return void w.commit(wsId);
+      // A failure shows in the step-failed alert (the Mac draws no toasts).
+      return void attemptStep(client, wsId, { id: 'commit', label: findWorkspace(client.store.getState().projects, wsId)?.plasticTask ? 'Check In' : 'Commit' }, () => w.commit(wsId));
     case 'merge':
       return void attemptStep(client, wsId, { id: 'merge', label: 'Merge' }, () => w.merge(wsId));
     case 'merge_push':
       return void attemptStep(client, wsId, { id: 'merge_push', label: 'Merge and Push' }, () => w.merge(wsId, { push: true }));
     case 'merge_claude':
-      return void (keep && Object.keys(keep).length ? w.askClaudeToMerge(wsId, keep) : w.askClaudeToMerge(wsId));
+      // Why it couldn't be asked (a clash Beluga can't settle, a turn running) shows in the step-failed alert.
+      return void attemptStep(client, wsId, { id: 'merge_claude', label: 'Solve Conflict' }, () =>
+        (keep && Object.keys(keep).length ? w.askClaudeToMerge(wsId, keep) : w.askClaudeToMerge(wsId)).then((why) => (why ? { ok: false, message: why } : undefined)),
+      );
     case 'compact':
       return void w.compact(wsId);
     case 'fix_checks':

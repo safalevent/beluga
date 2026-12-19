@@ -67,7 +67,7 @@ describe('Plastic history', () => {
     ].join('');
     const { cm, calls } = fakeCm((args) => {
       if (args[0] === 'find') return row(8, '/main/dev/t1', 'ana@example.com', 'change a and the art');
-      if (args[0] === 'diff') return 'C|"a.txt"\r\nC|"big.bin"\r\nA|"gen.cs"\r\n';
+      if (args[0] === 'diff') return 'C|F|"a.txt"|""\r\nC|B|"big.bin"|""\r\nA|F|"gen.cs"|""\r\n';
       return patch;
     });
     const detail = await plasticCommit(cm, 'w', '8');
@@ -79,13 +79,13 @@ describe('Plastic history', () => {
     expect(detail.truncated).toBe(true);
     expect(detail.against).toBe('7');
     // One spec, no path: cm diff never opens its window.
-    expect(calls.find((c) => c.args[0] === 'diff')!.args).toEqual(['diff', 'cs:8', '--format={status}|{path}']);
+    expect(calls.find((c) => c.args[0] === 'diff')!.args).toEqual(['diff', 'cs:8', '--format={status}|{type}|{path}|{srccmpath}']);
   });
 
   it('a changeset whose patch is over cm’s cap still lists its files, with no diffs', async () => {
     const { cm } = fakeCm((args) => {
       if (args[0] === 'find') return row(8, '/main/dev/t1', 'ana@example.com', 'a huge texture');
-      if (args[0] === 'diff') return 'C|"a.txt"\r\nA|"Art/huge.psd"\r\n';
+      if (args[0] === 'diff') return 'C|F|"a.txt"|""\r\nA|B|"Art/huge.psd"|""\r\n';
       throw new Error(CM_TOO_MUCH);
     });
     const detail = await plasticCommit(cm, 'w', '8');

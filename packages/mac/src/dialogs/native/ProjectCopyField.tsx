@@ -3,7 +3,7 @@ import { PLASTIC_INSTANT, PLASTIC_OWN_BRANCH, PLASTIC_PENDING, pickCopy, plastic
 import { formatBytes } from '@beluga/shared/format.js';
 import { COPY_MODES, COPY_MODE_LABEL, type CopyChoice, type CopyMode, type CopySource } from '@beluga/shared/worktree-copy.js';
 import { Field, Popup, SourceTag } from '../../components/FormSheet.js';
-import { toast, useApi, useBeluga } from '../../lib/beluga.js';
+import { useApi } from '../../lib/beluga.js';
 import { onPlastic } from '@beluga/core/branch-state.js';
 import type { ProjectSync } from '@beluga/workspaces/types.js';
 import r from './room.module.css';
@@ -37,7 +37,8 @@ const ICON = { auto: 'sparkles', full: 'branch', instant: 'bolt', cached: 'archi
 export interface CopyFields {
   readonly fields: ReactNode;
   readonly changed: boolean;
-  readonly save: (team: boolean) => void;
+  /** → why it was refused, for the sheet to show; undefined: saved. */
+  readonly save: (team: boolean) => Promise<string | undefined>;
 }
 
 /**
@@ -47,7 +48,6 @@ export interface CopyFields {
  */
 export function useCopyField(project: { readonly id: string; readonly plastic?: { readonly native?: true; readonly workedOn?: string; readonly pendingChanges?: true }; readonly gitOutside?: true; readonly github?: boolean; readonly sync?: Pick<ProjectSync, 'upstream' | 'branch'> } | undefined, team: boolean): CopyFields {
   const api = useApi();
-  const { client } = useBeluga();
   // A Plastic workspace: its tasks on Plastic, or on git worktrees (git kept in Beluga's folder).
   const useNow: TasksUse = project?.plastic?.native ? 'plastic' : 'git';
   const [tasksUse, setTasksUse] = useState<TasksUse>(useNow);
@@ -150,17 +150,25 @@ export function useCopyField(project: { readonly id: string; readonly plastic?: 
       ) : null}
     </>
   );
-  const failed = (err: unknown): void => toast(client, err instanceof Error ? err.message : String(err), 'error');
   return {
     fields,
     changed: edited || tasksUse !== useNow || workedOn !== workedOnNow || pending !== pendingNow,
-    save: (toTeam) => {
-      if (id && tasksUse !== useNow) api.projects.setTasksUse(id, tasksUse).catch(failed);
-      if (id && workedOn !== workedOnNow) api.projects.setWorkedOn(id, workedOn || null).catch(failed);
-      if (id && native && pending !== pendingNow) api.projects.setPendingChanges(id, pending).catch(failed);
-      if (!id || !choice) return;
+    // One at a time, waited for: a refusal (open tasks, a branch gone from the server) comes back for the sheet to show, as the Mac draws no toasts.
+    save: async (toTeam) => {
+      const steps: Array<() => Promise<unknown>> = [];
+      if (id && tasksUse !== useNow) steps.push(() => api.projects.setTasksUse(id, tasksUse));
+      if (id && workedOn !== workedOnNow) steps.push(() => api.projects.setWorkedOn(id, workedOn || null));
+      if (id && native && pending !== pendingNow) steps.push(() => api.projects.setPendingChanges(id, pending));
       // Saving for the team moves a choice of yours into beluga.json too.
-      if (edited || (toTeam && choice.source === 'yours')) void api.projects.setCopy(id, picked, toTeam);
+      if (id && choice && (edited || (toTeam && choice.source === 'yours'))) steps.push(() => api.projects.setCopy(id, picked, toTeam));
+      for (const step of steps) {
+        try {
+          await step();
+        } catch (err) {
+          return err instanceof Error ? err.message : String(err);
+        }
+      }
+      return undefined;
     },
   };
 }

@@ -218,6 +218,8 @@ export interface PlasticTaskPlace {
   readonly pending?: true;
   /** With `pending`: Straight to `into` with no branch of its own (B2-171): Beluga checks its work in on `into` when its turn ends. */
   readonly straight?: true;
+  /** With `pending`: no folder of its own (B22-41), it works in the owner's main folder itself, among the owner's pending changes. */
+  readonly mainFolder?: true;
 }
 
 /**
@@ -238,6 +240,22 @@ export function buildPlasticTaskAppend(task: PlasticTaskPlace, landsOn?: string,
       'Sub-agents you start share this folder: there is no worktree isolation here (never ask for it), so give each one different files.',
       ...(task.leftOut?.length ? [`Art files (${task.leftOut.slice(0, 6).join(', ')}…) aren’t in this folder: never add, move or delete them here.`] : []),
       `Your last answer says the work is checked in on ${task.into} when your turn ends.`,
+    ].join('\n');
+  if (task.pending && task.mainFolder)
+    return [
+      '',
+      `You work in the owner’s own Plastic SCM main folder, on ${task.into}. There is no git here: never run git.`,
+      'It has the owner’s pending changes, the files they changed and haven’t checked in: those are theirs. Build on them as they are, and never',
+      'change them back. Files you change become this task’s; the owner checks them in when they choose.',
+      'Never check in: this task sends nothing to the Plastic server. Leave your changes as they are. Beluga refuses `cm checkin` and `cm undo`',
+      '(it would undo the owner’s work too): to take a change of yours back, edit the file back.',
+      'You may run cm status, diff, add, mv, rm, find, cat, log, history and ls (use `cm mv` and `cm rm` to move or delete a file Plastic has),',
+      'and `cm annotate <file>` (who changed each line), `cm fileinfo <file>` and `cm lock list` (run it before you edit a binary file).',
+      CM_DIFF_LINE,
+      'Beluga refuses every other cm command (switch, update, merge, branches and the rest).',
+      'Never write secrets into files here.',
+      'Sub-agents you start share this folder: there is no worktree isolation here (never ask for it), so give each one different files.',
+      `Your last answer says the work is pending changes in the main folder on ${task.into}, not checked in.`,
     ].join('\n');
   if (task.pending)
     return [

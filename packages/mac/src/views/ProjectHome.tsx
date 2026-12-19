@@ -18,7 +18,7 @@ import { Select } from "../components/Select.js";
 import { Button, Dot, Empty, IconButton, Segmented, Tip, cx } from "../components/ui.js";
 import { useActions } from "../lib/actions.js";
 import { toast, useApi, useApp, useBeluga } from "../lib/beluga.js";
-import { makeAhead } from "../lib/make-ahead.js";
+import { makeAhead, makeFailed } from "../lib/make-ahead.js";
 import { useMyAgentName } from "../lib/agent-words.js";
 import { RunsOnPicker } from "../chat/RunsOn.js";
 import { type DraftPick, ModelPicker } from "../chat/ModelPicker.js";
@@ -428,11 +428,10 @@ function HomeComposer({ project }: { project: Project }) {
         })
         .catch((err: unknown) => {
           ahead?.drop();
-          toast(
-            client,
-            `Couldn’t create the worktree: ${errorText(err)}`,
-            "error",
-          );
+          // The words come back to the box, so Create Worktree can be pressed again.
+          setText(task);
+          setName(named);
+          makeFailed(err);
         });
       return;
     }
