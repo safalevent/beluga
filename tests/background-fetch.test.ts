@@ -3,6 +3,7 @@ import { FETCH_EVERY_DEFAULT, fetchEveryMinutes } from '../src/shared/background
 import { Settings } from '../src/shared/settings-schema.js';
 import { waitFor } from './helpers.js';
 import { PrefsPatch } from '../src/ipc/api.js';
+import { followBranch } from '../src/workspaces/plastic-tasks.js';
 
 /**
  * Beluga's own fetches of each project (#479): every 15 minutes unless you choose otherwise in
@@ -35,6 +36,8 @@ function make(opts: { every?: () => number; saving?: () => boolean; list?: Reado
       repoProject: (id: string) => list.find((p) => p.id === id),
       ...(opts.checkPlastic ? { checkPlastic: opts.checkPlastic } : {}),
       setPlastic: () => undefined,
+      // Update from Plastic goes through the manager, for the tasks in the main folder (B22-81): none here.
+      updateMainWithTasks: (root: string) => followBranch(opts.cm ?? (async () => ''), root),
       turnLine: () => ({}),
       setFetchState: () => undefined,
       learnRemoteDefault: () => undefined,
