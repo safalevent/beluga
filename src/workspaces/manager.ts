@@ -825,7 +825,8 @@ export class WorkspaceManager {
       const ws = at().find((w) => w.id === read.id);
       if (!ws) continue;
       // Claude may have switched branches there (detached shows as "HEAD": keep what's known).
-      const branch = status?.branch && status.branch !== 'HEAD' ? status.branch : ws.branch;
+      // A Plastic task's branch is Beluga's record, never cm's answer: a Straight to P or pending changes task reads as on P, which isn't its own branch (B22-54).
+      const branch = !ws.plasticTask && status?.branch && status.branch !== 'HEAD' ? status.branch : ws.branch;
       if (isDeepStrictEqual(status, ws.status) && branch === ws.branch) continue;
       const next: Workspace = { ...ws, status, ...(branch ? { branch } : {}) };
       this.projects = this.projects.map((p) => (p.workspaces.includes(ws) ? { ...p, workspaces: p.workspaces.map((w) => (w === ws ? next : w)) } : p));
@@ -3293,7 +3294,16 @@ export class WorkspaceManager {
       if (pending) this.taskStatuses.set(ws.id, pending);
       return pending;
     }
-    if (!ws.plasticTask || !ws.branch || !ws.base || ws.archived || !existsSync(ws.path)) return undefined;
+    if (!ws.plasticTask || !ws.base || ws.archived || !existsSync(ws.path)) return undefined;
+    // Straight to P (B2-171): no branch of its own, its workspace on P; its numbers are what its folder has pending until a turn's end checks it in (B22-54).
+    if (!ws.branch) {
+      const straight = await pendingWork(this.cm, ws.path).then(
+        (files): g.Status => ({ branch: ws.base!, changed: files.length, ahead: 0, behind: 0 }),
+        () => this.taskStatuses.get(ws.id),
+      );
+      if (straight) this.taskStatuses.set(ws.id, straight);
+      return straight;
+    }
     const status = await taskStatus(this.cm, { dir: ws.path, branch: ws.branch, base: ws.base, baseCs: ws.plasticTask.baseCs }, round?.base)
       .then((s) => this.ownStatus(ws, s))
       .catch(async () => {

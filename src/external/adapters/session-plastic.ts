@@ -4,7 +4,7 @@ import { splitCarried } from '../../workspaces/carried.js';
 import type { CommitInfo } from '../../workspaces/history.js';
 import { plasticCommit, plasticLog } from '../../workspaces/history-plastic.js';
 import { mainSnapshot, ownChanges, pendingState, stillTasks } from '../../workspaces/plastic-pending.js';
-import { changesetBranch, checkinMainPaths, headOf, pendingFiles, taskStatus, type PendingFile } from '../../workspaces/plastic-tasks.js';
+import { changesetBranch, checkinMainPaths, headOf, pendingFiles, pendingWork, taskStatus, type PendingFile } from '../../workspaces/plastic-tasks.js';
 import { type Project, type Workspace, inMainFolder } from '../../workspaces/types.js';
 import { ToolRefusal } from '../domain/decide.js';
 import type { PendingPath, PlasticPort } from '../ports/plastic.js';
@@ -99,7 +99,7 @@ export function sessionPlastic(session: Session): PlasticPort {
         };
       }
       // Straight to P (B2-171): no branch of its own, its workspace is on P.
-      if (!ws.branch && ws.landOnBase) return { task: ws.id, name: ws.name, straightTo: into, startedAtChangeset: ws.plasticTask.baseCs, note: `This task has no branch of its own: its workspace is on ${into}, and Beluga checks its work in there when each turn ends.`, ...pendingOf(await pendingFiles(cm, ws.path)) };
+      if (!ws.branch && ws.landOnBase) return { task: ws.id, name: ws.name, straightTo: into, startedAtChangeset: ws.plasticTask.baseCs, note: `This task has no branch of its own: its workspace is on ${into}, and Beluga checks its work in there when each turn ends.`, ...pendingOf(await pendingWork(cm, ws.path)) };
       if (!ws.branch) return refuse('That is not a Plastic task: give a task’s id, from list_work.');
       const [numbers, all] = await Promise.all([taskStatus(cm, { dir: ws.path, branch: ws.branch, base: into, baseCs: ws.plasticTask.baseCs }), pendingFiles(cm, ws.path)]);
       // What came along from the main folder at the start, still as it came, is not the task's work (B2-145): the app's Merge leaves it out too.
@@ -111,7 +111,8 @@ export function sessionPlastic(session: Session): PlasticPort {
       const manager = ctl().manager;
       // Straight to P: no branch to diff against; its work is what its folder has pending until Beluga checks it in.
       if (!ws.branch && ws.landOnBase) {
-        const files = (await pendingFiles(manager.cm, ws.path)).map(pathOf);
+        // The same list as the app's Changes tab (taskReview with no branch: pendingWork), B22-54.
+        const files = (await pendingWork(manager.cm, ws.path)).map(pathOf);
         return { straightTo: ws.base ?? need(id).base, changesets: [], files: files.slice(0, FILES_MAX), fileCount: files.length, note: `This task checks its work in on ${ws.base ?? need(id).base} when each turn ends: plastic_changesets on the project lists those changesets.${file === undefined ? '' : ' A file’s diff is not kept for it: read the file in its folder.'}` };
       }
       if (file !== undefined) {

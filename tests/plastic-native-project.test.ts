@@ -441,6 +441,26 @@ describe('a Plastic-mode project (no git)', () => {
     return { base, root, mgr, calls: fake.calls, project: () => mgr.list.find((p) => p.root === root)! };
   };
 
+  it('a Straight to P task: its pending count and Changes read its folder, and no cm call has an empty branch (B22-54)', async () => {
+    let dirOf = '';
+    const { mgr, calls, project } = await plasticProject((args, cwd) => {
+      // The agent's next edit after a turn that checked in on P: one file pending in the task's workspace.
+      if (args[0] === 'status' && args.includes('--machinereadable') && dirOf && cwd === dirOf) return `STATUS 8 ${REP}\r\nCH ${path.join(dirOf, 'hud.gd')} False NO_MERGES\r\n`;
+      return undefined;
+    });
+    const task = await mgr.createWorktree(project().id, 'Straight', '/main', { landOnBase: true });
+    expect(task.branch).toBeUndefined();
+    dirOf = task.path;
+    writeFileSync(path.join(task.path, 'hud.gd'), 'x\n');
+    await mgr.refreshWorkspace(task.path);
+    expect(mgr.find(task.id)?.status).toMatchObject({ changed: 1, ahead: 0 });
+    expect((await mgr.review(task.id)).files.map((f) => f.path)).toEqual(['hud.gd']);
+    await mgr.refresh();
+    expect(mgr.find(task.id)?.status).toMatchObject({ changed: 1 });
+    const empty = calls.filter((c) => c.args.some((a) => /^br:$/.test(a) || /branch=''/.test(a)));
+    expect(empty.map((c) => c.args.join(' '))).toEqual([]);
+  });
+
   it('a renamed task renames its branch while nothing depends on the name; after a review or a hand-off only the label changes', async () => {
     const reviewed = new Set<string>();
     const { mgr, calls, project } = await plasticProject((args) => {

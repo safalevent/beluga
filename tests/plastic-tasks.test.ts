@@ -281,6 +281,15 @@ describe('a task’s numbers and files', () => {
     const both = fakeCm((args) => (args[0] === 'status' ? `CH ${path.join(here, 'm.txt')} False NO_MERGES` : args[0] === 'diff' ? 'C|F|"m.txt"|""\n' : args[0] === 'patch' ? patch : args[0] === 'cat' ? 'l1\nl2\n' : ''));
     expect((await taskReview(both.cm, { dir: here, branch: '/main/beluga-jump', base: '/main', baseCs: 7, rep: 'game@local' })).files).toEqual([{ path: 'm.txt', added: 2, removed: 1, state: 'modified' }]);
   });
+
+  it('a Straight to P task (no branch of its own): Changes lists its pending files and never asks cm with an empty branch (B22-54)', async () => {
+    const { cm, calls } = fakeCm((args) => (args[0] === 'status' ? status : ''));
+    const review = await taskReview(cm, { dir, branch: '', base: '/main' });
+    expect(review.commits).toEqual([]);
+    expect(review.files.map((f) => f.path).sort()).toEqual(['c.txt', 'm.txt', 'new file.txt', 'sub/a moved.txt']);
+    const empty = calls.filter((c) => c.args.some((a) => /^br:$/.test(a) || /branch=''/.test(a)));
+    expect(empty).toEqual([]);
+  });
 });
 
 describe('merging a task', () => {

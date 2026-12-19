@@ -646,11 +646,13 @@ async function commitsOf(cm: CmRunner, dir: string, branch: string): Promise<Mer
 
 /** The Changes tab: the task's changesets, what they changed (counts from `cm patch`), and what isn't checked in yet. */
 export async function taskReview(cm: CmRunner, t: Pick<TaskRef, 'dir' | 'branch' | 'base'> & Partial<Pick<TaskRef, 'baseCs' | 'rep'>>): Promise<Review> {
+  // Straight to P (B2-171): no branch of its own, so no changesets of its own and no branch to diff (B22-54: never `br:` with nothing after it).
+  const own = Boolean(t.branch);
   const [commits, listed, patch, pending] = await Promise.all([
-    commitsOf(cm, t.dir, t.branch),
-    cm(t.dir, ['diff', `br:${t.branch}`, DIFF_FORMAT]).catch(() => ''),
+    own ? commitsOf(cm, t.dir, t.branch) : [],
+    own ? cm(t.dir, ['diff', `br:${t.branch}`, DIFF_FORMAT]).catch(() => '') : '',
     // cm with no diff tool says so (on stdout, exit 0) instead of a patch: the list then says why it has no line counts.
-    cm(t.dir, ['patch', `br:${t.branch}`]).catch((err: unknown) => (/Diff not found/i.test(errText(err)) ? 'Diff not found' : '')),
+    own ? cm(t.dir, ['patch', `br:${t.branch}`]).catch((err: unknown) => (/Diff not found/i.test(errText(err)) ? 'Diff not found' : '')) : '',
     pendingWork(cm, t.dir),
   ]);
   // A binary's raw bytes are no lines: it counts as 0 (B2-83).
