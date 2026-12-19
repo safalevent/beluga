@@ -463,29 +463,23 @@ export class RemoteWork {
     const ctl = this.deps.controller;
     const ws = ctl?.manager.find(wsId);
     const to = this.name(peerId);
-    if (!ctl || !ws || ws.kind !== 'worktree' || !ws.branch) {
-      this.deps.toast(ws?.plasticTask?.pendingMode ? 'This task’s work isn’t checked in, so Plastic has nothing to send: check it in first' : 'Only worktrees can be handed off', 'warn');
-      return false;
-    }
-    const why = this.cannotHandOff(peerId) ?? (ws.plasticTask && !shareableBranch(ws.branch) ? branchWithSpace(ws.branch) : undefined);
-    if (why) {
-      this.deps.toast(why, 'warn');
-      return false;
-    }
-    const remote = await ctl.manager.remoteOf(ws.projectId);
-    if (!remote) {
-      this.deps.toast(NO_REMOTE, 'warn');
-      return false;
-    }
     const channel = `ws:${wsId}`;
+    // The desktop draws no toasts: a refusal is said in the task's chat (the toast stays for the phone and CLI).
+    const refuse = (problem: string, level: 'warn' | 'error' = 'warn'): false => {
+      this.deps.store.dispatch({ type: 'system', text: `Not handed off: ${problem.replace(/[.:]?$/, '.')}`, channel, level });
+      this.deps.toast(problem, level);
+      return false;
+    };
+    if (!ctl || !ws || ws.kind !== 'worktree' || !ws.branch) return refuse(ws?.plasticTask?.pendingMode ? 'This task’s work isn’t checked in, so Plastic has nothing to send: check it in first' : 'Only worktrees can be handed off');
+    const why = this.cannotHandOff(peerId) ?? (ws.plasticTask && !shareableBranch(ws.branch) ? branchWithSpace(ws.branch) : undefined);
+    if (why) return refuse(why);
+    const remote = await ctl.manager.remoteOf(ws.projectId);
+    if (!remote) return refuse(NO_REMOTE);
     const project = ctl.manager.list.find((p) => p.id === ws.projectId);
     // Before a note is written or anything is committed or sent: can they take it at all (BLG-614)?
     const checked = await this.checkHandoff(peerId, remote);
     if (checked && !checked.ok) {
-      const problem = handoffProblem(checked.reason, undefined, { who: to, project: project?.name ?? '', remote });
-      this.deps.store.dispatch({ type: 'system', text: `Not handed off: ${problem}.`, channel, level: 'warn' });
-      this.deps.toast(problem, 'warn');
-      return false;
+      return refuse(handoffProblem(checked.reason, undefined, { who: to, project: project?.name ?? '', remote }));
     }
     ctl.open(wsId);
     const note = await this.writeNote(ws, to, 'takeover');
@@ -494,7 +488,9 @@ export class RemoteWork {
       await ctl.manager.commitAll(wsId, ws.plasticTask ? `Work in progress: hand off to ${to}` : `WIP: hand off to ${to}`);
     } catch (err) {
       // A hook or signing setup refused: hand over what's committed, and say so.
-      this.deps.toast(`Couldn't ${ws.plasticTask ? 'check in the changes' : 'commit the uncommitted changes'} (${err instanceof Error ? err.message.split('\n')[0] : String(err)}). Only ${ws.plasticTask ? 'checked-in' : 'committed'} work goes to ${to}`, 'warn');
+      const text = `Couldn't ${ws.plasticTask ? 'check in the changes' : 'commit the uncommitted changes'} (${err instanceof Error ? err.message.split('\n')[0] : String(err)}). Only ${ws.plasticTask ? 'checked-in' : 'committed'} work goes to ${to}`;
+      this.deps.store.dispatch({ type: 'system', text, channel, level: 'warn' });
+      this.deps.toast(text, 'warn');
     }
     const fresh = ctl.manager.find(wsId) ?? ws;
     const hid = randomUUID();
@@ -503,8 +499,7 @@ export class RemoteWork {
       try {
         bundle = await this.makeBundle(fresh, hid, peerId);
       } catch (err) {
-        this.deps.toast(`Couldn't pack the branch: ${err instanceof Error ? err.message : String(err)}`, 'error');
-        return false;
+        return refuse(`Couldn't pack the branch: ${err instanceof Error ? err.message : String(err)}`, 'error');
       }
     }
     const history = this.state.log
@@ -516,10 +511,7 @@ export class RemoteWork {
       { kind: 'ws_handoff', hid, ws: { name: wsWireName(ws.name), project: project?.name ?? '', branch: ws.branch, base: ws.base ?? project?.base ?? 'origin/main', ...(ws.plasticTask ? { baseCs: ws.plasticTask.baseCs } : {}) }, remote, note: note.slice(0, MAX_NOTE_CHARS), history, ...(bundle ? { bundle } : {}) },
       { to: peerId },
     );
-    if (!sent) {
-      this.deps.toast('Not connected', 'error');
-      return false;
-    }
+    if (!sent) return refuse(`${to} isn’t connected`, 'error');
     this.deps.store.dispatch({ type: 'system', text: `Offered ${ws.name} to ${to}. Waiting for them to accept…`, channel });
     return true;
   }
@@ -707,6 +699,7 @@ export class RemoteWork {
       const message = err instanceof Error ? err.message : String(err);
       // Don't leave a half-made branch behind (a Plastic one is theirs: never touched).
       if (branch && !plastic && !ctl.manager.list.some((p) => p.workspaces.some((w) => w.branch === branch))) await git(project.root, ['branch', '-D', branch]).catch(() => undefined);
+      this.deps.notify({ kind: 'people', title: `Couldn't take over ${clean(body.ws.name)} from ${who}`, body: message.slice(0, 400) });
       this.deps.toast(`Couldn't take over ${clean(body.ws.name)}: ${message}`, 'error');
       reply(false, 'failed', message.slice(0, 400));
     }

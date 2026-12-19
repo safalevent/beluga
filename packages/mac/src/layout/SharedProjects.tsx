@@ -81,7 +81,7 @@ function SharedProjectBlock({ p, room = false }: { p: SharedProject; room?: bool
         : copy?.state === 'copying'
           ? `Copying to ${thisComputer()}…`
           : copy?.state === 'failed'
-            ? 'Couldn’t copy it here'
+            ? `Couldn’t copy it here${copy.error ? `: ${copy.error}` : ''}`
             : copy?.state === 'ready'
               ? `Your copy: ${tilde(copy.path ?? '')}`
               : p.role === 'contribute'

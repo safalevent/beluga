@@ -176,9 +176,10 @@ describe('handing a Plastic task to someone', () => {
     const sent: BodyInput[] = [];
     const ids = { kay: 'p-kay-0123456789', bob: 'p-bob-0123456789' };
     const nodes: Record<string, RemoteWork> = {};
+    const stores: Record<string, Store> = {};
     const node = (me: 'kay' | 'bob', mgr: WorkspaceManager): RemoteWork => {
       const other = me === 'kay' ? 'bob' : 'kay';
-      const store = new Store(initialState('test', 'ask'));
+      const store = (stores[me] = new Store(initialState('test', 'ask')));
       store.dispatch({ type: 'peers', peers: [{ peerId: ids[other], name: other, shares: [], agent: true }] } as never);
       const controller = { manager: mgr, open: () => undefined, refresh: async () => void (await mgr.refresh()), archive: async (id: string) => (await mgr.archive(id), true) } as unknown as WorkspaceController;
       const deliver = (body: BodyInput): void => {
@@ -212,6 +213,11 @@ describe('handing a Plastic task to someone', () => {
     };
     const from = node('kay', kay.mgr);
     node('bob', bob.mgr);
+
+    // Someone it can't go to: refused before anything is checked in, and the task's chat says why (the desktop draws no toasts).
+    expect(await from.handoff(task.id, 'p-stranger-0123456789')).toBe(false);
+    expect(kay.calls.some((c) => c.args[0] === 'checkin')).toBe(false);
+    expect(stores.kay!.getState().log.some((l) => l.type === 'system' && l.channel === `ws:${task.id}` && l.level === 'warn')).toBe(true);
 
     expect(await from.handoff(task.id, ids.bob)).toBe(true);
     const checkin = kay.calls.find((c) => c.args[0] === 'checkin')!;

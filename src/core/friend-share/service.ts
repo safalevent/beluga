@@ -1247,6 +1247,8 @@ export class FriendShares implements FriendSharing {
 
   private forkFailed(wsId: string, error: string): void {
     this.setFork(wsId, { state: 'failed', error });
+    // The desktop draws no toasts: why it failed goes in their worktree's chat, as you see it here.
+    this.dispatch({ type: 'system', channel: `ws:${wsId}`, text: `Couldn’t fork it: ${error}`, level: 'warn' });
     this.opts.session.toast(`Couldn’t fork it: ${error}`, 'warn');
   }
 
