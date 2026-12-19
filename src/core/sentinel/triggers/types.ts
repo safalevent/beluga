@@ -46,6 +46,7 @@ export interface TriggerDeps {
   /** Plastic's cm (`runCm`; its type written here so the phone's imports stay off Node's). */
   readonly cm?: (cwd: string, args: readonly string[], input?: string) => Promise<string>;
   /** A Plastic project's main folder (its Plastic workspace) and branch (none: not on Plastic). */
+  /** Throws while the project isn't loaded yet: that look fails and is tried again soon. */
   readonly plasticOf?: (projectId: string) => { readonly root: string; readonly branch?: string } | undefined;
   readonly fetch?: FetchLike;
   /** A project's Stripe key from Earnings (~/.beluga/stripe.json), or none. */
@@ -106,7 +107,7 @@ export function startPolling(ctx: Pick<TriggerContext, 'trouble'>, look: Look, o
       if (stopped) return;
       errors++;
       const wait = Math.min(MAX_BACKOFF_MS, opts.everyMs * 2 ** errors);
-      if (errors >= ERRORS_SHOWN) ctx.trouble(`${opts.failing ?? 'It couldn’t look'}: ${firstWords(err)}. It tries again in ${minutesText(wait)}.`);
+      if (errors >= ERRORS_SHOWN) ctx.trouble(`${opts.failing ?? 'It couldn’t look'}: ${firstWords(err).replace(/[.\s]+$/, '')}. It tries again in ${minutesText(wait)}.`);
       return next(wait);
     }
     if (stopped) return;

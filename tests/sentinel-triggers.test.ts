@@ -395,6 +395,16 @@ describe('Plastic', () => {
       expect(asked).toEqual(["where branch='/dev' order by changesetid desc limit 20"]);
       expect(on.ctx.cursor()).toEqual({ changeset: 57 });
       stop();
+      // Beluga just started and the project isn't loaded yet (B22-17 lab run): tried again in minutes, never "isn’t on Plastic" for 10.
+      let loaded = false;
+      const early = context<PlasticCursor>(sentinel(t));
+      const stopEarly = startPlastic(t, early.ctx, { ...deps(true), plasticOf: () => { if (!loaded) throw new Error('Its project is still loading'); return { root: 'game', branch: '/dev' }; } });
+      await vi.advanceTimersByTimeAsync(1);
+      expect(early.troubles.filter(Boolean)).toEqual([]);
+      loaded = true;
+      await vi.advanceTimersByTimeAsync(4 * 60_000);
+      expect(early.ctx.cursor()).toEqual({ changeset: 57 });
+      stopEarly();
     } finally {
       vi.useRealTimers();
     }

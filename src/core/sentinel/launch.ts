@@ -143,7 +143,9 @@ function triggers(session: Session, store: Store): Omit<TriggerDeps, 'store' | '
     cm: runCm,
     plasticOf: (id) => {
       const p = store.getState().projects.find((x) => x.id === id);
-      return p?.root && p.plastic ? { root: p.root, ...(p.plastic.branch ? { branch: p.plastic.branch } : {}) } : undefined;
+      // Not loaded yet (Beluga just started, cm slow): looked at again in minutes, not taken for "not on Plastic".
+      if (!p) throw new Error('Its project is still loading');
+      return p.root && p.plastic ? { root: p.root, ...(p.plastic.branch ? { branch: p.plastic.branch } : {}) } : undefined;
     },
     fetch: globalThis.fetch as unknown as FetchLike,
     stripeKey: (id) => {
