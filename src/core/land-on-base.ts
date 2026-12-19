@@ -64,6 +64,8 @@ export function landingWords(result: LandResult, into: string, pendingMode = fal
   if (result.reason === 'turn') return { text: `Didn’t land on ${into}: ${result.holder} has the main folder now (turns). Land on ${into} again once it’s given back.`, level: 'warn' };
   if (result.reason === 'wrong_branch') return { text: `Didn’t land on ${into}: the main folder is on ${result.current}. Switch it to ${into}, then Land on ${into} again.`, level: 'warn' };
   if (result.reason === 'dirty') return { text: `Didn’t land on ${into}: you have your own changes in the main folder in ${some(result.files)}. Commit or stash them, then Land on ${into} again.`, level: 'warn' };
+  // No files named: it only got changesets since (another task landed first), none in the same lines (B22-12).
+  if (!result.files.length) return { text: `Not on ${into} yet: it got new changesets while this one landed. It lands at the end of the next turn, or with Land on ${shortBranch(into)} Now.`, level: 'warn' };
   return { text: `Didn’t land on ${into}: it changed since, in the same lines (${some(result.files)}).`, level: 'warn' };
 }
 
@@ -183,6 +185,9 @@ export class Lander {
     } catch (err) {
       const why = `Couldn’t land on ${into}: ${err instanceof Error ? err.message : String(err)}`;
       this.deps.toast(why, 'error');
+      // In its chat too, with where its work is (B22-12): a toast is gone in seconds.
+      this.deps.ensureLoaded(id);
+      this.deps.store.dispatch({ type: 'system', channel: `${WS}${id}`, text: `${why.replace(/\.?$/, '.')} Its work stays in its folder. It lands at the end of the next turn, or with Land on ${shortBranch(into)} Now.`, level: 'warn' });
       this.deps.went?.(id, { state: 'stopped', reason: 'error', why });
       return undefined;
     } finally {
@@ -249,6 +254,8 @@ export class Lander {
       const folder = result.mainFolder;
       // It followed and merged the landing into your own pending files (still pending): named, as their content changed.
       if (folder?.kind === 'updated' && folder.merged?.length) this.deps.store.dispatch({ type: 'system', channel, text: `${folder.message.replace(/\.?$/, '.')} They stay pending, yours.` });
+      // It followed past pending files it didn't touch (yours, or a main-folder task's): they stay as they were.
+      else if (folder?.kind === 'updated' && folder.kept) this.deps.store.dispatch({ type: 'system', channel, text: `${folder.message.replace(/\.?$/, '.')} Its ${folder.kept === 1 ? 'pending change stays' : `${folder.kept} pending changes stay`} pending, as they were.` });
       if (folder && (folder.kind === 'skipped' || folder.kind === 'failed')) this.deps.store.dispatch({ type: 'system', channel, text: `Your main folder didn’t follow: ${folder.message.replace(/\.?$/, '.')}`, ...(folder.kind === 'failed' ? { level: 'warn' as const } : {}) });
       this.deps.landed(ws.id);
       went({ state: 'landed', ...(words ? { why: words.text } : {}), ...(result.mainFolder ? { mainFolder: result.mainFolder } : {}) });
@@ -260,7 +267,9 @@ export class Lander {
     if (result.reason === 'unsolved' && words) this.deps.store.dispatch({ type: 'system', channel, text: words.text, level: 'warn' });
     if (result.reason === 'unsolved') return (went({ state: 'solving', reason: 'unsolved', ...(words ? { why: words.text } : {}), files }), false);
     // A conflict is the agent's to solve, in its own worktree: it lands again when that turn ends.
-    if (result.reason === 'conflict' && !this.askedToRebase.has(ws.id)) {
+    // Only behind (no file in the same lines): another task landed in between, as two ending at once do. Brought in again, a few times (B22-12).
+    const behindOnly = result.reason === 'conflict' && !result.files.length && Boolean(ws.plasticTask) && tries() < 3;
+    if (result.reason === 'conflict' && (!this.askedToRebase.has(ws.id) || behindOnly)) {
       this.askedToRebase.add(ws.id);
       ask();
       went({ state: 'solving', reason: 'conflict', files });

@@ -1339,6 +1339,8 @@ export interface MainFolderUpdate {
   readonly merged?: readonly string[];
   /** Of those, the ones left with conflict markers (only a task's: `task`). */
   readonly conflicts?: readonly string[];
+  /** Pending files there the update didn't touch: still pending as they were. */
+  readonly kept?: number;
 }
 
 /**
@@ -1411,7 +1413,7 @@ export async function followBranch(cm: CmRunner, root: string, into?: string, ca
       const file = /^Not merged file[^:]*:\s*(.+)$/m.exec(out)?.[1]?.trim();
       return { kind: 'failed', clash: true, branch: head.branch, message: `Plastic stopped at ${file ? path.basename(file) : 'a file'}, changed here and on the server: finish the update in the Plastic client` };
     }
-    return { kind: 'updated', branch: head.branch, message: `The main folder now has the latest ${head.branch}` };
+    return { kind: 'updated', branch: head.branch, message: `The main folder now has the latest ${head.branch}`, ...(pending.length ? { kept: pending.length } : {}) };
   } catch (err) {
     putBack();
     return { kind: 'failed', message: `Couldn’t update from Plastic: ${lastLine(errText(err))}` };
