@@ -136,11 +136,15 @@ export async function plasticCommit(cm: CmRunner, dir: string, hash: string): Pr
   return { commit, files, ...(commit.parents[0] ? { against: commit.parents[0] } : {}), ...(truncated ? { truncated: true } : {}) };
 }
 
+/** Branches History's picker lists at most. shortcut: a server with more lists its newest 5000; page them if one shows up. */
+export const HISTORY_BRANCHES = 5000;
+
 /** History's filter choices on Plastic: the server's branches and recent owners; no tags. */
 export async function plasticFilters(cm: CmRunner, dir: string): Promise<HistoryFilters> {
   const [head, branches, owners] = await Promise.all([
     headOf(cm, dir).catch(() => undefined),
-    serverBranches(cm, dir),
+    // Every branch: the picker finds one by typing, so none is left out past the first 200 (B22-84).
+    serverBranches(cm, dir, HISTORY_BRANCHES),
     cm(dir, ['find', 'changeset', `order by changesetid desc limit ${MAX_LOG_PAGE}`, '--format={owner}', '--nototal']).catch(() => ''),
   ]);
   const count = new Map<string, number>();
