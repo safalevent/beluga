@@ -135,7 +135,8 @@ export function ConfirmAlert({ menu, close }: NativeMenuProps<'confirm'>) {
   // A worktree's lists what closes with it: wide, so its rows and commands read on one line.
   const wide = ws.kind === 'worktree';
   const closes = ws.kind === 'worktree' ? <WhatCloses open={open} action={menu.action === 'delete' ? 'delete' : 'archive'} /> : null;
-  const changed = ws.status?.changed ?? 0;
+  // A task in the main folder itself leaves its files there: Delete loses none of them.
+  const changed = inMainFolder(ws) ? 0 : (ws.status?.changed ?? 0);
   const table = env.length
     ? {
         caption: 'Env changes the main folder doesn’t have',
