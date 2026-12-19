@@ -1,8 +1,10 @@
 import { useSyncExternalStore } from 'react';
 import { continueOn } from '@beluga/machines/move.js';
+import { MoveAsk } from '@beluga/machines/move-plan.js';
 import type { Workspace } from '@beluga/workspaces/types.js';
 import { useMachine } from '../lib/beluga.js';
 import { useActions } from '../lib/actions.js';
+import { openSheet } from '../lib/sheets.js';
 import { type HeldTarget, type MoveTarget, useMoveTargets } from './move-targets.js';
 import { carryImages } from './carry-images.js';
 import { onMachine } from './pane-model.js';
@@ -71,11 +73,12 @@ export function useWorktreeSwitch(ws: Workspace | undefined): SwitchControl | un
   const where = useMoveTargets();
   const key = ws ? keyOf(machine, ws.id) : '';
   const pending = useSyncExternalStore(subscribe, () => (key ? switches[key] : undefined));
-  if (!ws || where.none || ws.kind !== 'worktree' || !ws.branch || ws.archived) return undefined;
+  // A pending changes task has no branch of its own: its pending files go along.
+  if (!ws || where.none || ws.kind !== 'worktree' || !(ws.branch || ws.plasticTask?.pendingMode) || ws.archived) return undefined;
   const targets = [...where.targets, ...where.asleep];
   const target = pending ? targets.find((t) => toOf(t) === pending.to) : undefined;
 
-  const run = async (picked: MoveTarget, text: string, putBack: (text: string) => void): Promise<void> => {
+  const run = async (picked: MoveTarget, text: string, putBack: (text: string) => void, commit = false): Promise<void> => {
     const at = (phase: WorktreeSwitch['phase'], words?: string): void => put(key, { to: toOf(picked), phase, ...(words ? { words } : {}) });
     at('moving', picked.asleep ? `Waking ${picked.place.name}…` : undefined);
     let t = picked;
@@ -92,13 +95,21 @@ export function useWorktreeSwitch(ws: Workspace | undefined): SwitchControl | un
         fromPlace: where.from,
         toPlace: t.place,
         projectThere: (project) => where.projectOn(t, to, project, (words) => at('moving', words)),
+        hereAs: await where.hereAs(),
         wait: true,
+        ...(commit ? { commit: true } : {}),
         onStep: (words) => at('moving', words),
         // Said after its step: the chip says it waits for the turn.
         onWaiting: () => at('waiting'),
       });
     } catch (err) {
       putBack(text);
+      // A Plastic task's changes not checked in: asked first, as the ••• menu does.
+      if (err instanceof MoveAsk && err.kind === 'checkin') {
+        put(key, { to: toOf(picked), phase: 'picked' });
+        openSheet({ kind: 'confirm', title: `Check in and continue on ${picked.place.name}?`, message: err.message, confirm: 'Check In and Continue', run: () => void run(picked, text, putBack, true) });
+        return;
+      }
       // The chip already says "Stays on …": its words are only why.
       at('failed', err instanceof Error ? err.message : String(err));
       return;

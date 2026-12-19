@@ -7,6 +7,8 @@ import { packFork, placeFork, unpackFork } from '../src/core/friend-share/fork.j
 import { layPack, packPending } from '../src/core/friend-share/plastic-pack.js';
 import { ShareMsg } from '../src/core/friend-share/protocol.js';
 import { sendBranches, takeBranches } from '../src/core/plans/move-git.js';
+import { continueOn } from '../src/machines/move.js';
+import { MoveAsk } from '../src/machines/move-plan.js';
 import { RemoteWork, type RemoteWorkDeps } from '../src/core/remote-work.js';
 import { ShareService } from '../src/core/shares.js';
 import { Store, initialState } from '../src/core/store.js';
@@ -239,4 +241,32 @@ describe('continuing a Plastic task on another computer', () => {
     await expect(takeBranches('/p/game', { branches: ['/main/beluga-gone'], via: 'origin' }, { cm })).rejects.toThrow(/doesn’t have \/main\/beluga-gone/);
     await expect(takeBranches('/p/game', { branches: ['/main/beluga-jump'], via: 'bundle', bundle: '' }, { cm })).rejects.toThrow(/from its server/);
   });
+  it('asks for the check-in first when the task has changes not checked in, and checks them in only when told', async () => {
+    const said: Array<[string, unknown[]]> = [];
+    const caller = (origin: string) => ({
+      call: async (method: string, ...args: unknown[]) => {
+        said.push([method, args]);
+        if (method === 'workspaces.moveCheck') return { name: 'jump', branch: '/main/beluga-jump', dirty: ['scripts/player.gd'], busy: false, project: { name: 'game', origin } };
+        if (method === 'workspaces.movePack') return { token: 't', chunks: 0 };
+        if (method === 'workspaces.moveLand') return 'ws-there';
+        return undefined;
+      },
+    });
+    const go = (origin: string, commit?: boolean) => continueOn({ from: caller(origin), to: caller(origin), workspaceId: 'w1', fromPlace: { name: 'This PC' }, toPlace: { id: 'd2id', name: 'd2' }, hereAs: 'desk', projectThere: async () => 'p2', ...(commit ? { commit } : {}) });
+    const asked = await go(`plastic:${REP}`).catch((e: unknown) => e);
+    expect(asked).toBeInstanceOf(MoveAsk);
+    expect(asked).toMatchObject({ kind: 'checkin', items: ['scripts/player.gd'] });
+    expect((asked as Error).message).toMatch(/not checked in \(scripts\/player\.gd\)\. Check them in on \/main\/beluga-jump, then continue on d2\?/);
+    expect(said.map(([m]) => m)).toEqual(['workspaces.moveCheck']);
+    said.length = 0;
+    expect(await go(`plastic:${REP}`, true)).toBe('ws-there');
+    expect(said.find(([m]) => m === 'workspaces.movePack')![1][1]).toMatchObject({ commit: true });
+    // The other computer is told this one's name, never "This PC".
+    expect(said.find(([m]) => m === 'workspaces.moveLand')![1][2]).toBe('desk');
+    expect(said.find(([m]) => m === 'workspaces.moveDone')![1][1]).toBe('d2');
+    // A git task's changes go along as they are (BLG-1413): nothing to ask.
+    said.length = 0;
+    expect(await go('https://example.com/game.git')).toBe('ws-there');
+  });
 });
+

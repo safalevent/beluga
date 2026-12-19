@@ -2,8 +2,9 @@ import { continueOn } from '@beluga/machines/move.js';
 import { MoveAsk } from '@beluga/machines/move-plan.js';
 import type { Workspace } from '@beluga/workspaces/types.js';
 import type { ActionItem } from '../components/SpecMenu.js';
-import { toast, useBeluga } from '../lib/beluga.js';
+import { useBeluga } from '../lib/beluga.js';
 import { useActions } from '../lib/actions.js';
+import { attemptStep } from '../lib/step-attempt.js';
 import { openSheet } from '../lib/sheets.js';
 import { type MoveTarget, useMoveTargets } from './move-targets.js';
 import { onMachine } from './pane-model.js';
@@ -21,34 +22,34 @@ export function useContinueOn(ws: Workspace | undefined): ActionItem | undefined
   const { home } = useBeluga();
   const actions = useActions();
   const where = useMoveTargets();
-  if (!ws || where.none || ws.kind !== 'worktree' || !ws.branch || ws.archived) return undefined;
-  const name = ws.name;
+  // A pending changes task has no branch of its own: its pending files go along (docs/plastic.md › Pending changes mode).
+  if (!ws || where.none || ws.kind !== 'worktree' || !(ws.branch || ws.plasticTask?.pendingMode) || ws.archived) return undefined;
 
-  const go = async (target: MoveTarget, opts: { readonly wait?: boolean }): Promise<void> => {
-    toast(home, `Continuing ${name} on ${target.place.name}…`, 'info');
-    try {
-      const to = await where.clientFor(target);
-      const made = await continueOn({
-        from: where.fromClient,
-        to,
-        workspaceId: ws.id,
-        fromPlace: where.from,
-        toPlace: target.place,
-        projectThere: (project) => where.projectOn(target, to, project, () => undefined),
-        ...opts,
-      });
-      if (target.machine) noteStarted(target.machine.id, `ws:${made}`);
-      toast(home, `${name} continues on ${target.place.name}, with its branch, changes and conversation`, 'success');
-      const page = { kind: 'workspace' as const, id: made, tab: 'chat' as const };
-      actions.run({ type: 'view', view: target.machine ? onMachine(target.machine.id, page) : page });
-    } catch (err) {
-      if (err instanceof MoveAsk) {
-        openSheet({ kind: 'confirm', title: `Continue on ${target.place.name} once its turn ends?`, message: `Its agent is at work. It continues there as soon as this turn ends.`, confirm: 'Continue Then', run: () => void go(target, { ...opts, wait: true }) });
-        return;
+  // The worktree shows busy while it moves; a failure opens the step-failed alert (the Mac draws no toasts), the new page is the success.
+  const go = (target: MoveTarget, opts: { readonly wait?: boolean; readonly commit?: boolean }): Promise<void> =>
+    attemptStep(home, ws.id, { id: 'continue_on', label: `Continue on ${target.place.name}` }, async () => {
+      try {
+        const to = await where.clientFor(target);
+        const made = await continueOn({
+          from: where.fromClient,
+          to,
+          workspaceId: ws.id,
+          fromPlace: where.from,
+          toPlace: target.place,
+          projectThere: (project) => where.projectOn(target, to, project, () => undefined),
+          hereAs: await where.hereAs(),
+          ...opts,
+        });
+        if (target.machine) noteStarted(target.machine.id, `ws:${made}`);
+        const page = { kind: 'workspace' as const, id: made, tab: 'chat' as const };
+        actions.run({ type: 'view', view: target.machine ? onMachine(target.machine.id, page) : page });
+      } catch (err) {
+        if (!(err instanceof MoveAsk)) throw new Error(`${err instanceof Error ? err.message : String(err)}. It stays here as it was.`);
+        if (err.kind === 'checkin') openSheet({ kind: 'confirm', title: `Check in and continue on ${target.place.name}?`, message: err.message, confirm: 'Check In and Continue', run: () => void go(target, { ...opts, commit: true }) });
+        else openSheet({ kind: 'confirm', title: `Continue on ${target.place.name} once its turn ends?`, message: `Its agent is at work. It continues there as soon as this turn ends.`, confirm: 'Continue Then', run: () => void go(target, { ...opts, wait: true }) });
       }
-      toast(home, `Couldn’t continue ${name} on ${target.place.name}: ${err instanceof Error ? err.message : String(err)}. It stays here as it was.`, 'error');
-    }
-  };
+      return undefined;
+    });
 
   return {
     label: 'Continue On',

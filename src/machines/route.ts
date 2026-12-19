@@ -34,7 +34,8 @@ export interface RouteInput {
 export function projectThere(m: MachineView, project: { readonly name: string; readonly origin?: string }): string | undefined {
   const there = m.info?.projects ?? [];
   const byOrigin = project.origin ? there.find((p) => p.origin && sameRepo(p.origin, project.origin!)) : undefined;
-  return (byOrigin ?? there.find((p) => p.name === project.name))?.name;
+  // By name only when one side has no origin to tell: a project of that name from another repository isn't this one.
+  return (byOrigin ?? there.find((p) => p.name === project.name && !(p.origin && project.origin)))?.name;
 }
 
 export function routeWork(input: RouteInput): Route {
