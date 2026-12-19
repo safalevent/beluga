@@ -158,6 +158,9 @@ describe('a Plastic task in pending changes mode', () => {
 
     // The owner changes Main.cs afterwards: it is theirs again, by its content.
     writeFileSync(path.join(t.root, 'Main.cs'), 'class Main { /* mine */ }\n');
+    // Seen by the open task's folder watch (refreshWorkspace of the main folder, which holds the task too), with no full refresh.
+    expect(await t.mgr.refreshWorkspace(t.root)).toBe(true);
+    expect(t.live(ws.id).status).toMatchObject({ changed: 1 });
     await t.mgr.checkPlastic(t.id);
     await t.mgr.refresh();
     expect(t.live(ws.id).status).toMatchObject({ changed: 1 });

@@ -790,20 +790,23 @@ export class WorkspaceManager {
 
   private async refreshFolder(key: string): Promise<boolean> {
     if (this.refreshing) await (this.followUp ?? this.refreshing).catch(() => undefined);
-    const find = (): Workspace | undefined => this.projects.flatMap((p) => p.workspaces).find((w) => !w.archived && w.kind !== 'chat' && real(w.path) === key);
-    const read = find();
-    if (!read) return false;
-    const status = read.plasticTask ? await this.readTaskStatus(read) : await this.ownStatus(read, await g.status(read.path, statusBase(read), shippedOf(read), read.mergedHead).catch(() => undefined));
-    if (this.refreshing) return false; // a full refresh started meanwhile: it has the newer reading
-    // As it is now (a full refresh may have replaced it meanwhile), not as it was before git ran.
-    const ws = find();
-    if (!ws || ws.id !== read.id) return false;
-    // Claude may have switched branches there (detached shows as "HEAD": keep what's known).
-    const branch = status?.branch && status.branch !== 'HEAD' ? status.branch : ws.branch;
-    if (isDeepStrictEqual(status, ws.status) && branch === ws.branch) return false;
-    const next: Workspace = { ...ws, status, ...(branch ? { branch } : {}) };
-    this.projects = this.projects.map((p) => (p.workspaces.includes(ws) ? { ...p, workspaces: p.workspaces.map((w) => (w === ws ? next : w)) } : p));
-    return true;
+    // Usually one workspace; a Plastic main folder also holds every task that works in it itself (B22-41): each reads its files again.
+    const at = (): Workspace[] => this.projects.flatMap((p) => p.workspaces).filter((w) => !w.archived && w.kind !== 'chat' && real(w.path) === key);
+    let changed = false;
+    for (const read of at()) {
+      const status = read.plasticTask ? await this.readTaskStatus(read) : await this.ownStatus(read, await g.status(read.path, statusBase(read), shippedOf(read), read.mergedHead).catch(() => undefined));
+      if (this.refreshing) return changed; // a full refresh started meanwhile: it has the newer reading
+      // As it is now (a full refresh may have replaced it meanwhile), not as it was before git ran.
+      const ws = at().find((w) => w.id === read.id);
+      if (!ws) continue;
+      // Claude may have switched branches there (detached shows as "HEAD": keep what's known).
+      const branch = status?.branch && status.branch !== 'HEAD' ? status.branch : ws.branch;
+      if (isDeepStrictEqual(status, ws.status) && branch === ws.branch) continue;
+      const next: Workspace = { ...ws, status, ...(branch ? { branch } : {}) };
+      this.projects = this.projects.map((p) => (p.workspaces.includes(ws) ? { ...p, workspaces: p.workspaces.map((w) => (w === ws ? next : w)) } : p));
+      changed = true;
+    }
+    return changed;
   }
 
   private async scan(): Promise<readonly Project[]> {
