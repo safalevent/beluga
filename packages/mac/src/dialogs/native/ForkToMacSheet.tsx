@@ -48,6 +48,10 @@ export function ForkToMacSheet({ owner, wsId, close }: { owner: string; wsId: st
   const secrets = useApp((st) => st.sharedProjects.find((p) => p.owner === owner && p.worktrees.some((w) => w.id === wsId))?.forks === 'secrets');
   const [name, setName] = useState(ws?.name ?? '');
   if (!ws) return null;
+  // A Plastic branch is a path ("/main/beluga-x"); a git one never starts with "/". Its fork is <its parent>/beluga-<name> (docs/plastic.md › Sharing).
+  const plastic = ws.branch?.startsWith('/') ?? false;
+  const ignores = plastic ? 'what Plastic ignores (ignore.conf)' : 'what git ignores';
+  const forkBranch = plastic ? `${ws.branch!.slice(0, ws.branch!.lastIndexOf('/'))}/beluga-${slug(name)}` : `beluga/${slug(name)}`;
   return (
     <FormSheet
       title={`Fork “${ws.name}” to This ${computerTitle()}`}
@@ -64,9 +68,9 @@ export function ForkToMacSheet({ owner, wsId, close }: { owner: string; wsId: st
     >
       <Field label="Comes with it">
         <ul className={s.list}>
-          <Row icon="branch" title="Its commits and uncommitted changes" detail="Uncommitted work stays uncommitted, as it was" />
+          <Row icon="branch" title={plastic ? 'Its changesets and pending changes' : 'Its commits and uncommitted changes'} detail={plastic ? 'Nothing is checked in: pending changes stay pending, as they were' : 'Uncommitted work stays uncommitted, as it was'} />
           <Row icon="folder" title="Its Scratch" detail="Screenshots, notes and logs the agent saved" />
-          <Row icon="folder" title={`What ${ownerName} picked of what git ignores`} detail="Working files like .context/, when they chose them. Your agent is told what came and what didn’t" />
+          <Row icon="folder" title={`What ${ownerName} picked of ${ignores}`} detail="Working files like .context/, when they chose them. Your agent is told what came and what didn’t" />
           <Row icon="chat" title="The conversation" detail="Your agent remembers it and carries on" />
         </ul>
       </Field>
@@ -74,7 +78,7 @@ export function ForkToMacSheet({ owner, wsId, close }: { owner: string; wsId: st
         <div className={m.note}>
           <Icon name="eyeOff" size={14} />
           <span>
-            {`node_modules, build output and anything else git ignores that ${ownerName} didn’t pick: the setup here makes what it can. `}
+            {`${plastic ? 'Build output' : 'node_modules, build output'} and anything else ${plastic ? 'Plastic ignores' : 'git ignores'} that ${ownerName} didn’t pick: the setup here makes what it can. `}
             {secrets ? `A .env file or a key only comes if ${ownerName} ticked it.` : `Never a .env file or a key: ${ownerName} lets you fork without secrets, so your agent asks for what it needs.`}
           </span>
         </div>
@@ -85,7 +89,7 @@ export function ForkToMacSheet({ owner, wsId, close }: { owner: string; wsId: st
           <span>{`It’s ${ownerName}’s code: the setup waits until you’ve looked it over, and your .env files aren’t copied in.`}</span>
         </div>
       )}
-      <Field label="Name" htmlFor="fork-mac-name" hint={slug(name) ? <>Your branch <code>beluga/{slug(name)}</code></> : undefined}>
+      <Field label="Name" htmlFor="fork-mac-name" hint={slug(name) ? <>Your branch <code>{forkBranch}</code></> : undefined}>
         <TextInput id="fork-mac-name" value={name} onChange={setName} maxLength={120} spellCheck={false} />
       </Field>
     </FormSheet>
@@ -113,7 +117,7 @@ function ForkProgress({ fork }: { fork: SharedFork }) {
   const here = received >= total;
   const pct = total ? Math.floor((received / total) * 100) : 100;
   const files = fork.files ? `, ${fork.files} ${fork.files === 1 ? 'file' : 'files'}` : '';
-  const tip = here ? 'All here: making it a worktree of yours' : `${formatBytes(received)} of ${formatBytes(total)}: its commits${files} and the conversation`;
+  const tip = here ? 'All here: making it a worktree of yours' : `${formatBytes(received)} of ${formatBytes(total)}: its work${files} and the conversation`;
   return (
     <Tip label={tip}>
       <span className={s.progress} role="progressbar" aria-label={here ? 'Setting up your fork' : 'Copying your fork'} aria-valuemin={0} aria-valuemax={100} aria-valuenow={pct}>
