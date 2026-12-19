@@ -45,7 +45,7 @@ import { QueueTray } from './QueueTray.js';
 import { BtwCard, askBtw } from './BtwCard.js';
 import { expectClaude, launchFlight } from './flight.js';
 import { lastMineIn } from './starting-model.js';
-import { type WorktreeChoice, WorktreeDraft, baseOf, thenOpts } from './WorktreeDraft.js';
+import { type WorktreeChoice, WorktreeDraft, baseOf, noteThenPick, thenOpts } from './WorktreeDraft.js';
 import { sendSteerNow, stopClaude } from '../lib/commands.js';
 import { useAttachments } from './use-attachments.js';
 import { useKeyPaste } from './KeyPasteCard.js';
@@ -379,6 +379,9 @@ function ComposerBox({ autoFocus = true }: { autoFocus?: boolean }) {
   const choiceKey = draftProject ? scopedKey(machine, draftProject) : undefined;
   const [worktree, setWorktreeState] = useState<WorktreeChoice>(() => (choiceKey && worktreeChoices.get(choiceKey)) || { name: '' });
   useEffect(() => setWorktreeState((choiceKey && worktreeChoices.get(choiceKey)) || { name: '' }), [choiceKey]);
+  useEffect(() => {
+    if (draftProject) noteThenPick(draftProject, worktree.land);
+  }, [draftProject, worktree.land]);
   const setWorktree = (choice: WorktreeChoice): void => {
     if (choiceKey) worktreeChoices.set(choiceKey, choice);
     setWorktreeState(choice);

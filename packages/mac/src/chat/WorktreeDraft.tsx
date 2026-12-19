@@ -3,7 +3,7 @@ import { PLASTIC_OWN_BRANCH, PLASTIC_PENDING } from '@beluga/shared/copy-choice.
 import { THIS_COMPUTER } from '@beluga/shared/assistant.js';
 import type { AgentRef } from '@beluga/protocol.js';
 import type { Effort } from '@beluga/shared/settings-schema.js';
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useSyncExternalStore } from 'react';
 import { Select, type SelectOption } from '../components/Select.js';
 import { Tip } from '../components/ui.js';
 import { useApi, useApp } from '../lib/beluga.js';
@@ -61,6 +61,33 @@ export const landTarget = (base: string): string => base.replace(/^origin\//, ''
 
 type Then = 'branch' | 'land' | 'pending';
 
+/** The When done pick on each project's new worktree page, so its title and empty page say what the task gets (B22-52). */
+const thenPicks = new Map<string, ThenPick | undefined>();
+const thenHeard = new Set<() => void>();
+export function noteThenPick(projectId: string, land: ThenPick | undefined): void {
+  if (thenPicks.get(projectId) === land) return;
+  thenPicks.set(projectId, land);
+  thenHeard.forEach((f) => f());
+}
+const hearThen = (f: () => void): (() => void) => (thenHeard.add(f), () => void thenHeard.delete(f));
+
+/** What a new worktree page says it makes: a pending changes task works in the main folder, with no branch or folder of its own. */
+export function useDraftWords(projectId: string | undefined): { readonly subtitle: string; readonly detail: string } {
+  const project = useApp((st) => st.projects.find((p) => p.id === projectId));
+  const land = useSyncExternalStore(hearThen, () => (projectId ? thenPicks.get(projectId) : undefined));
+  if (project && thenOf(land, project) === 'pending')
+    return {
+      subtitle: `No branch or folder of its own: your agent works in ${project.name}’s main folder, on your pending changes`,
+      detail: 'Describe the task below. Your agent works in your main folder, with your pending changes, and starts right away. You check its work in when you choose.',
+    };
+  return { subtitle: 'Its own branch and folder; your agent starts on your task right away', detail: 'Describe the task below. Beluga makes a branch and a folder for it from the branch you pick, and your agent starts right away.' };
+}
+
+/** A new worktree page's subtitle, as useDraftWords says it. */
+export function DraftWorktreeSubtitle({ projectId }: { projectId: string }) {
+  return <>{useDraftWords(projectId).subtitle}</>;
+}
+
 /** The field's name: it picks what happens each time the agent finishes, not something now. */
 export const WHEN_DONE = 'When done';
 
@@ -86,7 +113,7 @@ export function thenOptions(into: string, plastic = false): Array<SelectOption<T
 /** The When done field's hover tip, in the words of what the project's tasks are on (git or Plastic). */
 export const thenTip = (plastic = false): string =>
   plastic
-    ? 'What happens each time the agent finishes. It always works in a workspace of its own'
+    ? 'What happens each time the agent finishes. On its branch or straight to it, the agent works in a workspace of its own; with pending changes, in your main folder'
     : 'What happens each time the agent finishes. Either way it works in a worktree of its own, never in your main folder. You can change this later from the branch button';
 
 /**
@@ -116,13 +143,15 @@ export function WorktreeDraft({ projectId, choice, onChange }: { projectId: stri
   const fallback = branches?.base ?? project?.base;
   const base = choice.base ?? liveBaseChoice(projectId, branches?.branches) ?? fallback ?? '';
   const options = branches?.branches.length ? branches.branches : base ? [base] : [];
+  // A pending changes task works in the main folder as it is: no branch to start from, nothing copied.
+  const inMain = thenOf(choice.land, project) === 'pending';
   return (
     <div className={s.draft} role="group" aria-label="New worktree">
       <span className={s.project}>
         {icon ? <img className={s.projectIcon} src={icon} alt="" width={16} height={16} draggable={false} /> : null}
         {project?.name ?? 'Project'}
       </span>
-      <label className={s.field}>
+      {inMain ? null : <label className={s.field}>
         <span className={s.fieldLabel}>Based on</span>
         <Tip label={base.startsWith('/') ? `The branch the new one starts from: ${base}` : "The branch the new one starts from (origin branches are fetched first, so it's the latest)"}>
           <Select className={s.select} size="small" mono label="Based on" value={base} onChange={(b) => {
@@ -130,7 +159,7 @@ export function WorktreeDraft({ projectId, choice, onChange }: { projectId: stri
               onChange({ ...choice, base: b });
             }} options={branchOptions(options, branches?.base)} searchPlaceholder="Find a branch" />
         </Tip>
-      </label>
+      </label>}
       <TaskNameField
         projectId={projectId}
         name={choice.name}
@@ -142,7 +171,7 @@ export function WorktreeDraft({ projectId, choice, onChange }: { projectId: stri
         }}
       />
       <ThenField projectId={projectId} base={base} land={choice.land} onChange={(land) => onChange({ ...choice, land })} />
-      <CopyField projectId={projectId} copy={choice.copy} onChange={(copy) => onChange({ ...choice, copy })} />
+      {inMain ? null : <CopyField projectId={projectId} copy={choice.copy} onChange={(copy) => onChange({ ...choice, copy })} />}
     </div>
   );
 }

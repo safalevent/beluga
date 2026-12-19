@@ -51,6 +51,7 @@ import { sentinelSubtitle } from '../sentinel/sentinel-model.js';
 import { CallButton } from '../call/CallStrip.js';
 import { useProjectIcon } from '../lib/projects.js';
 import { AppMenu } from './AppMenu.js';
+import { DraftWorktreeSubtitle } from '../chat/WorktreeDraft.js';
 
 /** Room the title keeps, and the window buttons on the right (search, bell, panel). */
 const TITLE_MIN = 210;
@@ -432,7 +433,7 @@ export function Toolbar() {
             <span className={s.name}>{worktree ? 'New Worktree' : 'New Chat'}</span>
           </>
         }
-        subtitle={<span className={s.meta}>{worktree ? 'Its own branch and folder; your agent starts on your task right away' : project ? `Your agent works in ${project.name}’s main folder` : 'Nothing is created until you send the first message'}</span>}
+        subtitle={<span className={s.meta}>{worktree ? <DraftWorktreeSubtitle projectId={view.projectId} /> : project ? `Your agent works in ${project.name}’s main folder` : 'Nothing is created until you send the first message'}</span>}
       />
     );
   }
