@@ -1729,7 +1729,7 @@ export class WorkspaceController {
       this.publish();
       this.deps.intend({ type: 'navigate', view: { kind: 'workspace', id: newId, tab: 'chat' } });
     }
-    const ws = await this.act("Couldn't fork", () => this.deps.manager.fork(id, name, { id: newId, ...(opts.copy ? { copy: opts.copy } : {}) }), undefined, { later: true });
+    const ws = await this.act("Couldn't fork", () => this.deps.manager.fork(id, name, { id: newId, ...(opts.copy ? { copy: opts.copy } : {}) }), undefined, { later: true, failed: (why) => this.sayWhy(id, `Couldn’t fork it: ${why}`) });
     const shown = this.ahead.making.delete(newId);
     this.publish();
     if (!ws) {
@@ -1967,6 +1967,7 @@ export class WorkspaceController {
           return true;
         },
         ws ? `${ws.name} is back in the sidebar, as it was.` : undefined,
+        { failed: (why) => this.sayWhy(id, `Couldn’t archive it: ${why}`) },
       ),
     );
     if (!done) return undefined;
@@ -2346,6 +2347,7 @@ export class WorkspaceController {
           return true;
         },
         ws ? `${ws.name} is back in the sidebar, as it was.` : undefined,
+        { failed: (why) => this.sayWhy(id, `Couldn’t delete it: ${why}`) },
       ),
     );
     if (!done) return undefined;
@@ -3226,6 +3228,12 @@ export class WorkspaceController {
    * What has `began`'s own millisecond was said before the making began (a fast machine says its
    * last word and starts the fork in one), so the line comes after it.
    */
+  /** Why a press on it didn't go, in its own conversation: the toast that says it too isn't drawn on the Mac. */
+  private sayWhy(id: string, text: string): void {
+    this.deps.store.dispatch({ type: 'system', channel: `${WS_PREFIX}${id}`, text });
+    this.saver.changed();
+  }
+
   private sayMade(channel: string, text: string, began: number): void {
     const here = this.deps.store.getState().log.filter((l) => l.channel === channel);
     const at = here.findIndex((l) => l.ts > began);

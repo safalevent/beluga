@@ -1,4 +1,4 @@
-import { appendFileSync, cpSync, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
+import { appendFileSync, cpSync, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
 import { readdir, stat } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -346,6 +346,25 @@ export async function openOnBranch(cm: CmRunner, o: { readonly dir: string; read
 
 export { NO_ACCESS } from '../shared/plastic-access.js';
 
+/**
+ * Throws, before anything is touched, while a program holds a task's folder (a terminal or a run in it, a file open
+ * there): Windows then lets the workspace go but not the folder, and the task is left half deleted. Asked by
+ * moving the folder aside and back.
+ */
+export function folderFree(dir: string): void {
+  if (!existsSync(dir)) return;
+  const aside = `${dir}.moving`;
+  try {
+    renameSync(dir, aside);
+  } catch (err) {
+    const code = (err as NodeJS.ErrnoException).code;
+    if (code === 'EBUSY' || code === 'EPERM' || code === 'EACCES') throw new Error(`A program is using its folder (${dir}): close what runs or is open there, then try again. The task stays as it is`);
+    throw err;
+  }
+  renameSync(aside, dir);
+}
+
+
 /** Archive: the folder goes, the branch and its changesets stay in Plastic. Refused while something isn't checked in. */
 /** `leave`: pending files that are not the task's work (they came along, carried.ts): they never refuse it. */
 export async function putAwayTask(cm: CmRunner, dir: string, leave: readonly string[] = []): Promise<void> {
@@ -390,13 +409,19 @@ export async function remakeBranch(cm: CmRunner, o: { readonly root: string; rea
   }
 }
 
-/** Delete: the folder goes, and the branch too when nothing was checked in on it (Plastic keeps a branch with changesets). → whether the branch stays. */
+/**
+ * Delete: the folder goes, and the branch too when nothing was checked in on it (Plastic keeps a branch with changesets).
+ * A branch with a code review stays: Plastic would delete the review with it. → whether the branch stays.
+ */
 export async function removeTask(cm: CmRunner, o: { readonly root: string; readonly dir: string; readonly branch: string }): Promise<{ readonly branchKept: boolean }> {
+  folderFree(o.dir);
   await closeWorkspace(cm, o.dir);
-  const gone = await cm(o.root, ['branch', 'delete', `br:${o.branch}`]).then(
+  // The server can't say: it stays.
+  const reviewed = await branchHasReview(cm, o.root, o.branch).catch(() => true);
+  const gone = !reviewed && (await cm(o.root, ['branch', 'delete', `br:${o.branch}`]).then(
     () => true,
     () => false,
-  );
+  ));
   return { branchKept: !gone };
 }
 

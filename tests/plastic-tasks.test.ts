@@ -582,6 +582,10 @@ describe('putting a task away', () => {
     });
     expect(await removeTask(cm, { root: '/p/game', dir, branch: '/main/beluga-x' })).toEqual({ branchKept: true });
     expect(existsSync(dir)).toBe(false);
+    // An empty branch with a code review: deleting it would delete the review.
+    const reviewed = fakeCm((args) => (args[0] === 'find' && args[1] === 'review' ? '3413\n' : ''));
+    expect(await removeTask(reviewed.cm, { root: '/p/game', dir: tmp(), branch: '/main/beluga-y' })).toEqual({ branchKept: true });
+    expect(reviewed.calls.some((c) => c.args[0] === 'branch' && c.args[1] === 'delete')).toBe(false);
   });
 
   it('the scratch folder and a task’s own cloak file are ignored once in the user’s ignore.conf', () => {

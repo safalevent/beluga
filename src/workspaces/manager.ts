@@ -45,7 +45,7 @@ import { type ForkOf, configOf, ghHosts, originRepo, remoteUrlIn } from './githu
 import { publicOrigin } from '../shared/repo-key.js';
 import { type PlasticPlace, changesetBranch } from './history-plastic.js';
 import { ALREADY_EXISTS, CM_MISSING, type CmRunner, type PlasticLine, type PlasticReview, isPlasticWorkspace, reviewBranchName, runCm, toCheckIn, UPDATE_REFUSED, updateWithoutMerge } from './plastic.js';
-import { ART_TYPES, type ArtWeight, type BaseReads, type BinarySides, type KeepSides, MERGE_NEEDED, pendingBinarySides, taskBinarySides, unlandedChangesets, CLOAK, diffPaths, downloadMs, followBranch, ON_CHANGESET, onChangeset, startBranch, type TaskRef, withItemConflicts, branchHasReview, branchHead, renameTaskBranch, branchOnServer, mapLimit, branchWithSpace, serverBranches, bringIntoTask, setAside, layAsideBack, bringIntoPendingTask, checkinMainPaths, checkinTask, closeWorkspace, updateMainFolder, combineOnPlastic, createTask, type FolderCloner, headOf, type PlasticHead, ignoreScratch, layPending, mergeComment, mergeTask, openOnBranch, parentBranch, pendingFiles, pendingWork, plasticIdentity, putAwayTask, dropEmptyBranch, remakeBranch, StartGone, removeTask, reopenTask, repOfIdentity, repoGuid, reviewTask, rewindTask, shareableBranch, taskFileDiff, taskMergePreview, taskPoint, taskReview, taskStatus, userIgnoreConf, weighArt } from './plastic-tasks.js';
+import { ART_TYPES, type ArtWeight, type BaseReads, type BinarySides, type KeepSides, MERGE_NEEDED, folderFree, pendingBinarySides, taskBinarySides, unlandedChangesets, CLOAK, diffPaths, downloadMs, followBranch, ON_CHANGESET, onChangeset, startBranch, type TaskRef, withItemConflicts, branchHasReview, branchHead, renameTaskBranch, branchOnServer, mapLimit, branchWithSpace, serverBranches, bringIntoTask, setAside, layAsideBack, bringIntoPendingTask, checkinMainPaths, checkinTask, closeWorkspace, updateMainFolder, combineOnPlastic, createTask, type FolderCloner, headOf, type PlasticHead, ignoreScratch, layPending, mergeComment, mergeTask, openOnBranch, parentBranch, pendingFiles, pendingWork, plasticIdentity, putAwayTask, dropEmptyBranch, remakeBranch, StartGone, removeTask, reopenTask, repOfIdentity, repoGuid, reviewTask, rewindTask, shareableBranch, taskFileDiff, taskMergePreview, taskPoint, taskReview, taskStatus, userIgnoreConf, weighArt } from './plastic-tasks.js';
 import { type Laid, type MainPending, type MainRewind, NO_CHANGESETS, POINT_MAX_BYTES, type PendingPoint, type PendingRewind, agentChanges, attribute, bringMainEditsIn, bringPending, changedFiles as mainChanged, checkinLaid, dropPointsFrom, keepPoints, landPending, layPoint, mainSnapshot, movedBetween, noteTurnStep, ownChanges, ownerEditsIn, pendingState, rewindMain, rewindPending, saveMainPoint, savePoint, startAgain, stillTasks } from './plastic-pending.js';
 import { plasticPrefix } from '../shared/naming.js';
 import { repoKey, sameRepo } from '../shared/repo-key.js';
@@ -1771,6 +1771,7 @@ export class WorkspaceManager {
       if (left.length) layPending(left.filter((p) => existsSync(path.join(ws.path, p))).map((p) => ({ path: p, added: 0, removed: 0, state: 'modified' as const })), ws.path, this.carriedPack(id));
       // What the owner changed by hand since the last turn is checked in on the task's branch first, so Archive keeps it (the dialog says so).
       // One with no branch of its own (B2-171) is on the branch it lands on: nothing goes there unasked, so pending work refuses Archive (putAwayTask).
+      folderFree(ws.path);
       if (existsSync(ws.path) && ws.branch) await checkinTask(this.cm, ws.path, `Work in progress: ${ws.name} archived`, left);
       await putAwayTask(this.cm, ws.path, left);
       // Only what was still as it came stays carried (B22-13): Restore lays these back, and a carried delete or folder the task took since is its work, on its branch.
@@ -1914,6 +1915,9 @@ export class WorkspaceManager {
     const had = this.plasticPlans.get(ws.id);
     if (had?.key === key) return had.plan;
     const into = this.taskRef(ws).base;
+    // No changeset on its branch (ahead counts them all) and nothing that keeps it: Archive removes it (archiveMarked), and the dialog says so.
+    // From the numbers, so a task with nothing to lose still asks cm nothing; a review or branch made outside Beluga keeps it anyway (dropEmptyBranch asks).
+    const branchGoes = Boolean(ws.branch && st && !st.changed && !st.ahead && !this.keepsBranch(ws));
     const plan = Promise.all([st?.changed ? pendingFiles(this.cm, ws.path) : [], unlanded ? unlandedChangesets(this.cm, ws.path, ws.branch!, ws.plasticTask?.merged) : []]).then(([files, sets]) => ({
       drop: [],
       dropBytes: 0,
@@ -1922,6 +1926,7 @@ export class WorkspaceManager {
       remake: [],
       ...(files.length ? { pending: { files: files.slice(0, PLAN_LIST).map((f) => f.path), count: files.length } } : {}),
       ...(sets.length ? { unlanded: { into, comments: sets.slice(0, PLAN_LIST).map((c) => c.comment || `cs:${c.id}`), count: sets.length } } : {}),
+      ...(branchGoes ? { branchGoes: true as const } : {}),
     }));
     this.plasticPlans.set(ws.id, { key, plan });
     // A failed read is asked again next time.

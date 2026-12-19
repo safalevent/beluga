@@ -25,6 +25,7 @@ import { useOverviewPrefs } from './overview/use-overview-prefs.js';
 import s from './overview.module.css';
 import { chordLabel, primaryKey } from '../lib/shortcuts-model.js';
 import { openFolderThere } from '../lib/remote-open.js';
+import { attemptStep } from '../lib/step-attempt.js';
 
 const errorText = (err: unknown): string => (err instanceof Error ? err.message : String(err));
 const sameRows = (a: readonly OverviewItem[], b: readonly OverviewItem[]): boolean => sameDeep(a, b, 3);
@@ -110,10 +111,8 @@ export function OverviewView() {
       setPeek(undefined);
       setRestoring(item.ws.id);
       // The core opens it once it's back (and says so if it couldn't).
-      api.workspaces
-        .restore(item.ws.id)
-        .catch((err: unknown) => toast(client, `Couldn’t restore ${item.ws.name}: ${errorText(err)}`, 'error'))
-        .finally(() => setRestoring(undefined));
+      // A restore that didn't go says why in the step-failed alert (the Mac draws no toasts).
+      void attemptStep(client, item.ws.id, { id: 'restore', label: 'Restore' }, () => api.workspaces.restore(item.ws.id)).finally(() => setRestoring(undefined));
     },
     read: (item) => setPeek(item.ws.id),
     finder: (item) => void openFolderThere(client, item.project.root).catch((err: unknown) => toast(client, `Couldn’t open the folder: ${errorText(err)}`, 'error')),
