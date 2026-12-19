@@ -48,7 +48,9 @@ function useChanges(wsId: string): { data: Review | undefined; loading: boolean;
   const review = useApp((st) => st.review);
   const status = useApp((st) => {
     const ws = findWorkspace(st.projects, wsId);
-    return ws?.status ? `${ws.status.changed}:${ws.status.ahead}:${ws.status.behind}` : '';
+    // A pending changes task's files are read after its turn's card is done (B22-48): reload when they are, even if the count stays.
+    const own = ws?.plasticTask?.pendingMode ? JSON.stringify(ws.plasticTask.pendingMode.laid) : '';
+    return ws?.status ? `${ws.status.changed}:${ws.status.ahead}:${ws.status.behind}:${own}` : '';
   });
   const turn = useLastTurn(wsId);
   const reload = (): void => void api.workspaces.review(wsId);
