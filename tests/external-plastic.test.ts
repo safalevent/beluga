@@ -109,6 +109,8 @@ async function setup() {
     }
     if (args[0] === 'diff' && args.includes('--integration')) return merged.has(args[1]!.slice(3)) ? '' : 'C|"Jump.cs"\n';
     if (args[0] === 'diff' && args.includes('--format={status}|{path}')) return 'A|"Jump.cs"\n';
+    // The Changes listing (DIFF_FORMAT, B22-6): status, type, path, a move's old path.
+    if (args[0] === 'diff' && args.includes('--format={status}|{type}|{path}|{srccmpath}')) return 'A|F|"Jump.cs"|\n';
     if (args[0] === 'checkin') {
       // Named paths come on stdin; none named: everything pending (--all --private).
       const named = (calls.at(-1)!.input ?? '').split(/\r?\n/).filter(Boolean).map((a) => path.relative(cwd, a).replaceAll('\\', '/'));
