@@ -18,15 +18,17 @@ const REASONS: Readonly<Record<string, string>> = {
 };
 
 /** What its agent is asked: find why `step` failed with `error`, fix it, and say when to press it again. */
-export function failedStepPrompt(step: string, error: string, branch?: string): string {
+export function failedStepPrompt(step: string, error: string, branch?: string, plastic?: boolean): string {
   const said = error.trim().slice(0, ERROR_MAX) || 'It stopped without saying why.';
   return [
     `I pressed "${step}" in Beluga${branch ? ` for ${branch}` : ''} and it didn't go through. What it said:`,
     '',
     said,
     '',
-    'Find out why, using git and gh here. Fix what is in the way if it is safe and yours to fix (commit, rebase or merge this branch, resolve conflicts, push this branch).',
-    'Never force-push, and never discard work (no reset --hard, clean, or stash drop). If a decision is mine (credentials, permissions, a protected branch), ask me.',
+    // A Plastic task has no git, and Beluga switches, updates and merges for it: its agent looks with cm and fixes only what is in its own folder.
+    ...(plastic
+      ? ['Find out why, using cm here (Plastic: never git). Fix what is in the way if it is in this folder and yours to fix (resolve conflict markers, edit a file back).', 'What is in my main folder or on the Plastic server is mine: tell me what to do there instead of changing it.']
+      : ['Find out why, using git and gh here. Fix what is in the way if it is safe and yours to fix (commit, rebase or merge this branch, resolve conflicts, push this branch).', 'Never force-push, and never discard work (no reset --hard, clean, or stash drop). If a decision is mine (credentials, permissions, a protected branch), ask me.']),
     `When it's fixed, tell me in one line, and whether to press "${step}" again.`,
   ].join('\n');
 }
