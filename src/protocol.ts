@@ -546,7 +546,8 @@ export const WsHandoffBody = z.object({
  * they said no, they turned off work from friends, they don't have the repository, the branch name
  * isn't allowed here, or getting the branch failed. Unknown codes from a newer Beluga read as `failed`.
  */
-export const HandoffReason = z.enum(['declined', 'off', 'no_repo', 'bad_branch', 'failed']).catch('failed');
+// expired: nobody answered the request in time, which is not a no (BLG-1227).
+export const HandoffReason = z.enum(['declined', 'off', 'no_repo', 'bad_branch', 'failed', 'expired']).catch('failed');
 export type HandoffReason = z.infer<typeof HandoffReason>;
 export const WsHandoffResultBody = z.object({ kind: z.literal('ws_handoff_result'), hid: shortStr, ok: z.boolean(), error: z.string().max(500).optional(), reason: HandoffReason.optional() });
 

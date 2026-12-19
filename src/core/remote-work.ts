@@ -37,6 +37,8 @@ export interface RemoteWorkDeps {
   readonly sharing: WorkspaceSharing;
   /** Ask the owner (you) to approve something for `peer`. */
   readonly approve: (title: string, detail: string, peer: string) => Promise<boolean>;
+  /** The same ask, telling a request nobody answered in time (`expired`) apart from a no. Unset: approve's answer. */
+  readonly approveOrExpire?: (title: string, detail: string, peer: string) => Promise<'yes' | 'no' | 'expired'>;
   /** Run your Claude with text from someone else; their trust level decides what it may do. */
   readonly runOnBehalf: (from: string, channel: string, prompt: string) => void;
   /** Run your Claude for someone else, in one of your workspaces. */
@@ -133,6 +135,8 @@ export function handoffProblem(reason: HandoffReason | undefined, error: string 
       return `${who}'s Beluga didn't accept this branch's name. Rename the branch, then hand it off again`;
     case 'declined':
       return `${who} said no to taking it over`;
+    case 'expired':
+      return `${who} didn't answer in time, so it stays with you. Ask them to look at Beluga, then hand it off again`;
     default:
       return `${who}'s Beluga couldn't set it up${error?.trim() ? `: ${error.trim()}` : ''}`;
   }
@@ -269,6 +273,15 @@ export class RemoteWork {
     if (level === 'blocked') return false;
     if (level === 'full') return true;
     return this.deps.approve(title, detail, from);
+  }
+
+  /** As allowed(), telling a request nobody answered in time apart from a no. */
+  private async allowedOrExpired(from: string, title: string, detail: string): Promise<'yes' | 'no' | 'expired'> {
+    const level = trustOf(this.state, from);
+    if (level === 'blocked') return 'no';
+    if (level === 'full') return 'yes';
+    if (this.deps.approveOrExpire) return this.deps.approveOrExpire(title, detail, from);
+    return (await this.deps.approve(title, detail, from)) ? 'yes' : 'no';
   }
 
   // ------------------------------------------------------------ outbox
@@ -650,12 +663,12 @@ export class RemoteWork {
       return void reply(false, 'no_repo', `${this.state.self?.name ?? 'they'} don't have that repository cloned`);
     }
     const note = clean(body.note);
-    const ok = await this.allowed(
+    const ok = await this.allowedOrExpired(
       from,
       `${this.who(from)} wants to hand ${clean(body.ws.name)} (${clean(body.ws.project)}) over to you`,
       `You get their branch, the chat so far and this handoff note, in a new worktree. ${this.yours(true)} continues it, with what ${who} is allowed to do here.\n\n${note.slice(0, 3000)}${note.length > 3000 ? `\n… (${note.length - 3000} more characters)` : ''}`,
     );
-    if (!ok) return void reply(false, 'declined', 'declined');
+    if (ok !== 'yes') return void reply(false, ok === 'expired' ? 'expired' : 'declined', ok === 'expired' ? 'nobody answered' : 'declined');
     let branch: string | undefined;
     try {
       // A Plastic task's branch is on the server, nothing to fetch: the folder made here takes it over (theirs is archived once they hear back).

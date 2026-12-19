@@ -177,6 +177,8 @@ describe('handing a Plastic task to someone', () => {
     const ids = { kay: 'p-kay-0123456789', bob: 'p-bob-0123456789' };
     const nodes: Record<string, RemoteWork> = {};
     const stores: Record<string, Store> = {};
+    // bob's answers to the hand-off requests, in turn: nobody answers in time, then No, then Allow.
+    const answers: Array<'yes' | 'no' | 'expired'> = ['expired', 'no'];
     const node = (me: 'kay' | 'bob', mgr: WorkspaceManager): RemoteWork => {
       const other = me === 'kay' ? 'bob' : 'kay';
       const store = (stores[me] = new Store(initialState('test', 'ask')));
@@ -200,6 +202,7 @@ describe('handing a Plastic task to someone', () => {
         controller,
         sharing: { friends: false, invite: () => true, shareWithFriend: () => undefined },
         approve: async () => true,
+        approveOrExpire: async () => answers.shift() ?? 'yes',
         runOnBehalf: () => undefined,
         runFor: () => undefined,
         askAndWait: async () => '## Handoff\n- [ ] sign-in screen',
@@ -218,6 +221,16 @@ describe('handing a Plastic task to someone', () => {
     expect(await from.handoff(task.id, 'p-stranger-0123456789')).toBe(false);
     expect(kay.calls.some((c) => c.args[0] === 'checkin')).toBe(false);
     expect(stores.kay!.getState().log.some((l) => l.type === 'system' && l.channel === `ws:${task.id}` && l.level === 'warn')).toBe(true);
+
+    // Nobody answered in time: not a no (BLG-1227). The task stays here and its chat says so; then a real No.
+    const said = (re: RegExp) => stores.kay!.getState().log.some((l) => l.type === 'system' && l.channel === `ws:${task.id}` && re.test(l.text));
+    expect(await from.handoff(task.id, ids.bob)).toBe(true);
+    await waitFor(() => said(/Not handed off: bob didn't answer in time, so it stays with you/));
+    expect(said(/said no/)).toBe(false);
+    expect(kay.mgr.find(task.id)?.archived).toBeFalsy();
+    expect(await from.handoff(task.id, ids.bob)).toBe(true);
+    await waitFor(() => said(/Not handed off: bob said no to taking it over/));
+    expect(kay.mgr.find(task.id)?.archived).toBeFalsy();
 
     expect(await from.handoff(task.id, ids.bob)).toBe(true);
     const checkin = kay.calls.find((c) => c.args[0] === 'checkin')!;
