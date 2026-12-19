@@ -97,7 +97,12 @@ export function wordsFor(state: AppState, ws: Workspace, action: AskedWork): Wor
       if (ws.plasticTask?.pendingMode)
         return {
           title: 'Bring the newest changes into this task?',
-          message: <p>This task’s folder gets the newest {ws.base ?? 'branch'} and keeps its work. Then its work goes to your main folder as pending changes.</p>,
+          message:
+            ws.path === ws.projectRoot ? (
+              <p>Your main folder gets the newest {ws.base ?? 'branch'}, with the side you pick of each file. Nothing is checked in.</p>
+            ) : (
+              <p>This task’s folder gets the newest {ws.base ?? 'branch'} and keeps its work. Then its work goes to your main folder as pending changes.</p>
+            ),
           confirm: 'Solve Conflict',
           icon: 'merge',
         };
