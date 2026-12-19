@@ -245,12 +245,19 @@ export class Lander {
       this.deps.ensureLoaded(ws.id);
       const mark = { into };
       this.deps.store.dispatch({ type: 'system', channel, text: mergedText(mark), merged: mark });
+      // The main folder didn't follow (an older changeset, your edits in the way, cm failed): its chat says so and why (B22-12).
+      const folder = result.mainFolder;
+      // It followed and merged the landing into your own pending files (still pending): named, as their content changed.
+      if (folder?.kind === 'updated' && folder.merged?.length) this.deps.store.dispatch({ type: 'system', channel, text: `${folder.message.replace(/\.?$/, '.')} They stay pending, yours.` });
+      if (folder && (folder.kind === 'skipped' || folder.kind === 'failed')) this.deps.store.dispatch({ type: 'system', channel, text: `Your main folder didn’t follow: ${folder.message.replace(/\.?$/, '.')}`, ...(folder.kind === 'failed' ? { level: 'warn' as const } : {}) });
       this.deps.landed(ws.id);
       went({ state: 'landed', ...(words ? { why: words.text } : {}), ...(result.mainFolder ? { mainFolder: result.mainFolder } : {}) });
     }
     if (words) this.deps.toast(words.text, words.level);
     if (result.ok) return false;
     // Its agent is still solving the conflict (it asked you something): said, and nothing more to do until that turn ends.
+    // In its chat too (B22-12): its agent may have said the markers go in; they never do.
+    if (result.reason === 'unsolved' && words) this.deps.store.dispatch({ type: 'system', channel, text: words.text, level: 'warn' });
     if (result.reason === 'unsolved') return (went({ state: 'solving', reason: 'unsolved', ...(words ? { why: words.text } : {}), files }), false);
     // A conflict is the agent's to solve, in its own worktree: it lands again when that turn ends.
     if (result.reason === 'conflict' && !this.askedToRebase.has(ws.id)) {

@@ -330,6 +330,33 @@ describe('the lander', () => {
     expect(said).toEqual(['Not put in the main folder: sprites/coin.png changed in jump and in the main folder and can’t be merged as text']);
   });
 
+  it('a Straight to P landing says in its chat when the main folder didn’t follow, and when markers stop it (B22-12)', async () => {
+    const said: string[] = [];
+    const store = { getState: () => ({ log: [], selfId: 'me' }), subscribe: () => () => undefined, dispatch: (a: { type: string; text?: string }) => void (a.type === 'system' && said.push(a.text ?? '')) } as unknown as Store;
+    const results: LandResult[] = [
+      { ok: true, landed: 1, mainFolder: { kind: 'skipped', message: 'The main folder was on cs:42, not the newest changeset of /main, so it stays there' } },
+      { ok: false, reason: 'unsolved', files: ['s3.txt'] },
+      { ok: true, landed: 1, mainFolder: { kind: 'updated', message: 'The main folder now has the latest /main, with your changes to scripts/main.gd merged in', merged: ['scripts/main.gd'] } },
+    ];
+    const lander = new Lander({
+      store,
+      find: () => ({ ...worktree, name: 'jump', branch: undefined, landOnBase: true, plasticTask: { rep: 'game@example.com', baseCs: 1, workspace: 'w' } }) as unknown as Workspace,
+      land: async () => results.shift()!,
+      target: () => '/main',
+      hasPr: () => false,
+      toast: () => undefined,
+      askClaude: () => undefined,
+      ensureLoaded: () => undefined,
+      landed: () => undefined,
+    });
+    await lander.land('w1');
+    expect(said.at(-1)).toBe('Your main folder didn’t follow: The main folder was on cs:42, not the newest changeset of /main, so it stays there.');
+    await lander.land('w1');
+    expect(said.at(-1)).toMatch(/s3\.txt still has conflict markers/);
+    await lander.land('w1');
+    expect(said.at(-1)).toBe('The main folder now has the latest /main, with your changes to scripts/main.gd merged in. They stay pending, yours.');
+  });
+
   it('a wait on a pending changes task ends after its files are in the main folder, not when its turn ends (B2-129)', async () => {
     let state = { log: [card('started')] as LogItem[], selfId: 'me', projects: [], approvals: [], questions: [] };
     const listeners: Array<() => void> = [];

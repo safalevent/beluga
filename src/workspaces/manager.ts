@@ -3688,7 +3688,7 @@ export class WorkspaceManager {
         ? undefined
         : behind
           ? { kind: 'skipped' as const, message: `The main folder was on cs:${head.changeset}, not the newest changeset of ${into}, so it stays there` }
-          : await followBranch(this.cm, root, into, ws.carried?.files).then(({ kind, message, clash }) => ({ kind, message, ...(clash ? { clash } : {}) }));
+          : await followBranch(this.cm, root, into, ws.carried?.files).then(({ kind, message, clash, merged }) => ({ kind, message, ...(clash ? { clash } : {}), ...(merged?.length ? { merged } : {}) }));
     this.setPlastic(this.projectOf(ws).id, await this.askPlasticHead(root));
     await this.refresh();
     return { ok: true, landed: 1, ...(mainFolder ? { mainFolder } : {}) };
@@ -3709,8 +3709,8 @@ export class WorkspaceManager {
     if (head?.branch === into && behind) return { ...result, mainFolder: { kind: 'skipped', message: `The main folder was on cs:${head.changeset}, not the newest changeset of ${into} before this merge${before !== undefined ? ` (cs:${before})` : ''}, so it stays there` } };
     // What came along into the merged task: still private here as it came, the merge's version takes its place.
     const came = this.records.find((r) => r.projectRoot === root && r.branch === branch)?.carried?.files;
-    const { kind, message, clash } = await followBranch(this.cm, root, into, came);
-    return { ...result, mainFolder: { kind, message, ...(clash ? { clash } : {}) } };
+    const { kind, message, clash, merged } = await followBranch(this.cm, root, into, came);
+    return { ...result, mainFolder: { kind, message, ...(clash ? { clash } : {}), ...(merged?.length ? { merged } : {}) } };
   }
 
   /** A plan's branch into the branch it was made under, on Plastic: the plan's last step. */
