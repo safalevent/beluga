@@ -2232,7 +2232,8 @@ export class WorkspaceController {
     if (!done) return false;
     if (mainTask) void this.refreshWorkspace(ws.path).catch(() => undefined);
     const now = this.deps.manager.find(id)?.branch;
-    if (ws?.branchRemoved && now && now !== ws.branch) this.deps.toast(`Its branch is ${now} now: ${ws.branch} was taken meanwhile.`, 'info');
+    // Said in its conversation too: the Mac draws no toasts, and the header alone shows a new name without why.
+    if (ws?.branchRemoved && now && now !== ws.branch) (this.deps.toast(`Its branch is ${now} now: ${ws.branch} was taken meanwhile.`, 'info'), this.sayWhy(id, `Its branch is ${now} now: ${ws.branch} was taken meanwhile.`));
     // Back: its threads link to it again, and what they saved for it follows (thread delivery).
     for (const child of this.threadsOf(id)) {
       if (!child.thread?.parentGone) continue;

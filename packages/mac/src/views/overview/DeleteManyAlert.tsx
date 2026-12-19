@@ -27,7 +27,7 @@ export function DeleteManyAlert({ items, onCancel, onDelete }: { items: readonly
     <Alert
       icon="alert"
       tone="danger"
-      title={loses ? `Delete ${what} and unpushed work?` : `Delete ${what} permanently?`}
+      title={loses ? `Delete ${what} and ${items.every((i) => i.ws.plasticTask) ? 'unmerged' : 'unpushed'} work?` : `Delete ${what} permanently?`}
       message={
         <>
           <p>{deleteWords(items)}</p>
