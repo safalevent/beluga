@@ -262,6 +262,7 @@ export class MainSync {
    */
   async requestReview(wsId: string): Promise<{ readonly ok: boolean; readonly message: string }> {
     const ws = this.deps.manager.find(wsId);
+    if (ws?.kind === 'worktree' && !ws.branch) return { ok: false, message: 'This task has no branch of its own (its work goes in the main folder as pending changes), so there is nothing to review in Plastic. Check its work in, or start the task on its own branch' };
     if (!ws?.branch || ws.kind !== 'worktree') return { ok: false, message: 'Only a worktree’s branch can go to a Plastic review' };
     const project = this.project(ws.projectId);
     if (!onPlastic(project)) return { ok: false, message: `${project.name} isn’t shared on Plastic` };

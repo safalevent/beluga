@@ -80,7 +80,7 @@ async function setup() {
   const branches = new Map<string, string>([[root, '/main']]);
   let mainAt = 7;
   // As some cm versions do: the status header's "head:" is the repository's newest changeset, on any branch (B2-151).
-  const header = { repoWide: false };
+  const header = { repoWide: false, pinned: false };
   const newest = (branch: string): number | undefined => changesets.filter((c) => c.branch === branch).at(-1)?.id;
   const add = (branch: string, comment: string): number => {
     const id = Math.max(...changesets.map((c) => c.id)) + 1;
@@ -90,6 +90,8 @@ async function setup() {
   const { cm, calls } = fakeCm((args, cwd) => {
     const branch = branches.get(cwd) ?? '/main/beluga-new';
     const top = header.repoWide ? Math.max(...changesets.map((c) => c.id)) : newest('/main');
+    // A main folder switched to a changeset, as cm 11 prints it: no branch in the line.
+    if (args[0] === 'status' && args[1] === '--header' && cwd === root && header.pinned) return `cs:${mainAt}@${REP} (head)\n`;
     if (args[0] === 'status' && args[1] === '--header') return cwd === root ? `/main@${REP} (cs:${mainAt} - ${mainAt === top ? 'head' : `head:${top}`})\n` : `${branch}@${REP} (cs:${newest(branch) ?? 7} - head)\n`;
     if (args[0] === 'status' && args.includes('--machinereadable') && !args.includes('--ignored')) return (pending.get(cwd) ?? []).map((f) => `PR ${path.join(cwd, f)} False NO_MERGES`).join('\n');
     if (args[0] === 'status') return '';
@@ -101,6 +103,7 @@ async function setup() {
       const found = changesets.filter((c) => (!on || c.branch === on) && c.id > after && (!one || c.id === Number(one))).reverse();
       const format = args.find((a) => a.startsWith('--format=')) ?? '';
       if (format.includes('#')) return found.map((c) => `${c.id}#2026-12-06T02:18:08#kay#${c.branch}#${c.id - 1}#${c.comment}~~cs-end~~`).join('\n');
+      if (format === '--format={branch}') return found.map((c) => c.branch).join('\n');
       if (format.startsWith('--format=cs:')) return found.map((c) => `cs:${c.id} 2026-12-06T02:18:08 kay ${c.comment}`).join('\n');
       return found.map((c) => String(c.id)).join('\n');
     }
@@ -332,6 +335,14 @@ describe('an external agent on a Plastic project', () => {
     expect(await main()).toMatchObject({ changeset: at, behind: true });
   });
 
+  it('a main folder on a changeset: plastic_status names the changeset’s branch, and plastic_update_main says which branch to switch to (decision on-changeset)', async () => {
+    const t = await setup();
+    t.header.pinned = true;
+    expect(await t.call('plastic_status', { where: 'game' })).toMatchObject({ mainFolder: { onChangeset: true, changeset: 7, changesetOnBranch: '/main' } });
+    expect(await t.call('plastic_update_main', { project: 'game' })).toMatchObject({ updated: false, message: expect.stringContaining('switch it to /main in Plastic') });
+    expect(t.calls.filter((c) => c.cwd === t.root && c.args[0] === 'update')).toHaveLength(0);
+  });
+
   it('a task’s merge on top of the main folder’s changeset moves it there, though its own check-ins are newer changesets (B2-151)', async () => {
     const t = await setup();
     t.header.repoWide = true;
@@ -437,7 +448,9 @@ describe('an external agent on a Plastic project', () => {
       expect(t.cards, level).toHaveLength(1);
     }
     expect(await t.call('plastic_checkin', { where: task, paths: ['.env'] })).toMatchObject({ error: 'capability_denied' });
-    expect(await t.call('plastic_checkin', { where: task, paths: ['../other/x.cs'] })).toMatchObject({ error: 'invalid_request' });
+    t.cards.length = 0;
+    for (const outside of ['../other/x.cs', 'C:/other/x.cs', '/other/x.cs']) expect(await t.call('plastic_checkin', { where: task, paths: [outside] }), outside).toMatchObject({ error: 'invalid_request', message: expect.stringContaining('outside the folder') });
+    expect(t.cards).toHaveLength(0);
     expect(t.calls.some((c) => c.args[0] === 'checkin')).toBe(false);
     expect(await t.call('plastic_status', { where: task })).toMatchObject({ pendingCount: 1, changesetsAhead: 0 });
     t.work.stop();

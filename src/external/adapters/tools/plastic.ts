@@ -162,6 +162,9 @@ export function plasticTools(reads: ChatRead, port: WorkspacePort): ExternalTool
       resolve: (args, grant) => {
         const named = args.paths as string[] | undefined;
         if (named?.some((p) => isSecretPath(p))) return { denial: 'capability_denied', message: 'That file holds secrets.' };
+        // Refused before the card: a person is never asked about a path that can't go in.
+        const outside = named?.find((p) => /^([a-z]:|[\\/])/i.test(p) || p.split(/[\\/]/).includes('..'));
+        if (outside) return { denial: 'invalid_request', message: `${untrusted(outside, 500).text} is outside the folder. Name paths relative to it, from plastic_status.` };
         const at = place(args.where, grant, 'either', 'worktree_commit');
         if ('denial' in at || !at.inScope) return at;
         const mode = at.target.startsWith('chat:') ? plastic().pendingTask(String(args.where)) : undefined;

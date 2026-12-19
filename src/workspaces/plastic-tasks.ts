@@ -1241,7 +1241,7 @@ export async function followBranch(cm: CmRunner, root: string, into?: string, ca
   const putBack = (): void => aside.forEach((a) => writeFileSync(a.file, a.bytes));
   try {
     const head = await headOf(cm, root);
-    if (!head.branch) return { kind: 'skipped', message: ON_CHANGESET };
+    if (!head.branch) return { kind: 'skipped', message: onChangeset(head, head.changeset === undefined ? undefined : await changesetBranch(cm, root, head.changeset).catch(() => undefined)) };
     if (into !== undefined && head.branch !== into) return { kind: 'skipped', message: `The main folder is on ${head.branch}, not ${into}, so it stays as it is` };
     if (head.atHead) return { kind: 'up_to_date', branch: head.branch, message: `The main folder already has the latest ${head.branch}` };
     const pending = await pendingFiles(cm, root);
