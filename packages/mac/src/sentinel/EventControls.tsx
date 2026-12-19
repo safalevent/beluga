@@ -1,7 +1,7 @@
 import { type KeyboardEvent, useEffect, useRef, useState } from 'react';
 import { isoLocal } from '../chat/schedule-model.js';
 import type { BelugaTrigger, GitHubTrigger, OnceTrigger, PlasticTrigger, Sentinel, SentryTrigger, StripeTrigger, Trigger, UptimeTrigger, WebhookAddress, WebhookTrigger } from '@beluga/core/sentinel/model.js';
-import { TextInput } from '../components/FormSheet.js';
+import { Checkbox, TextInput } from '../components/FormSheet.js';
 import { Icon } from '../components/Icon.js';
 import { Select } from '../components/Select.js';
 import { Button, Tip, cx } from '../components/ui.js';
@@ -201,6 +201,7 @@ function PlasticFields({ t, set, branch }: { t: PlasticTrigger; set: (t: Trigger
         <span className={s.controlLabel}>Look</span>
         <Select label="How often Plastic is asked" size="small" value={String(minutes)} options={choices.map((m) => ({ value: String(m), label: m === 1 ? 'Every minute' : `Every ${m} minutes` }))} onChange={(v) => set({ ...t, minutes: Number(v) })} />
       </div>
+      <Checkbox checked={Boolean(t.skipOwn)} onChange={(skipOwn) => set({ ...t, skipOwn })} label="Leave out Beluga’s own check-ins" detail="Changesets that a task or a merge in Beluga made start no run; other people’s do" />
     </>
   );
 }

@@ -111,7 +111,24 @@ export const commentInFile =
     }
   };
 
-export const runCm: CmRunner = commentInFile(inRealFolder((cwd, args, input, opts) => cmRunner(cmPath(), [], process.platform === 'win32' && hasCm())(cwd, withPatchTool(args, args[0] === 'patch' ? patchDiffTool() : undefined), input, opts)));
+/** The changesets Beluga's own check-ins and merges made, by repository ("Created changeset cs:N@br:B@REP"): a sentinel can leave them out (B22-51). */
+const OWN_MAX = 5000;
+const own = new Set<string>();
+// shortcut: kept in memory, so a changeset Beluga made just before a restart counts as anyone's once; persist it if that matters.
+export function noteOwnChangesets(out: string): void {
+  for (const m of out.matchAll(/^Created changeset cs:(\d+)@br:[^@\r\n]*@(.+?)(?:\s+\(mount:[^)\r\n]*\))?\s*$/gm)) {
+    own.add(`${m[2]}#${m[1]}`);
+    if (own.size > OWN_MAX) own.delete(own.values().next().value!);
+  }
+}
+export const madeByBeluga = (rep: string, changeset: number): boolean => own.has(`${rep}#${changeset}`);
+
+const cmOf: CmRunner = commentInFile(inRealFolder((cwd, args, input, opts) => cmRunner(cmPath(), [], process.platform === 'win32' && hasCm())(cwd, withPatchTool(args, args[0] === 'patch' ? patchDiffTool() : undefined), input, opts)));
+export const runCm: CmRunner = async (cwd, args, input, opts) => {
+  const out = await cmOf(cwd, args, input, opts);
+  if (['checkin', 'ci', 'merge', 'partial'].includes(args[0] ?? '')) noteOwnChangesets(out);
+  return out;
+};
 
 /**
  * Windows: cm writes and reads in the console's code page (857 on a Turkish system, 437, 932…), so a

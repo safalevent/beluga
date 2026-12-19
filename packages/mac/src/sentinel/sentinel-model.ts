@@ -441,7 +441,7 @@ export function triggerOfKind(kind: TriggerKind, was: Trigger, now = Date.now())
     case 'webhook':
       return { kind: 'webhook' };
     case 'plastic':
-      return { kind: 'plastic', minutes: 2 };
+      return { kind: 'plastic', minutes: 2, skipOwn: true };
   }
 }
 

@@ -1,4 +1,4 @@
-import { CM_MISSING, type CmRunner } from '../../../workspaces/plastic.js';
+import { CM_MISSING, type CmRunner, madeByBeluga, repSpecOf } from '../../../workspaces/plastic.js';
 import type { PlasticTrigger } from '../model.js';
 import { MINUTE, type TriggerContext, type TriggerDeps, type TriggerEvent, clip, startPolling } from './types.js';
 
@@ -43,12 +43,12 @@ export async function branchChangesets(cm: CmRunner, root: string, branch: strin
   return parseChangesets(out);
 }
 
-/** One look: the changesets newer than the cursor fire (oldest first). Without a cursor nothing fires. */
-export function plasticStep(branch: string, found: readonly Changeset[], cursor: PlasticCursor | undefined): { readonly events: TriggerEvent[]; readonly cursor: PlasticCursor } {
+/** One look: the changesets newer than the cursor fire (oldest first), but not those `skip` names. Without a cursor nothing fires. */
+export function plasticStep(branch: string, found: readonly Changeset[], cursor: PlasticCursor | undefined, skip: (id: number) => boolean = () => false): { readonly events: TriggerEvent[]; readonly cursor: PlasticCursor } {
   const head = found.reduce((m, c) => Math.max(m, c.id), cursor?.changeset ?? 0);
   if (!cursor) return { events: [], cursor: { changeset: head } };
   const events = found
-    .filter((c) => c.id > cursor.changeset)
+    .filter((c) => c.id > cursor.changeset && !skip(c.id))
     .sort((a, b) => a.id - b.id)
     .map((c) => ({
       summary: clip(`Plastic: cs:${c.id} on ${branch}${c.owner ? ` by ${c.owner}` : ''}${c.comment ? `: ${c.comment}` : ''}`, 140),
@@ -60,6 +60,7 @@ export function plasticStep(branch: string, found: readonly Changeset[], cursor:
 export const plasticEvery = (t: PlasticTrigger): number => Math.max(1, Math.round(t.minutes ?? 2)) * MINUTE;
 
 export function startPlastic(t: PlasticTrigger, ctx: TriggerContext<PlasticCursor>, deps: TriggerDeps): () => void {
+  let rep: string | undefined;
   return startPolling(
     ctx,
     async () => {
@@ -70,7 +71,10 @@ export function startPlastic(t: PlasticTrigger, ctx: TriggerContext<PlasticCurso
       if (!where) return 'This project isn’t on Plastic: its main folder isn’t a Plastic workspace';
       const branch = fullBranch(t.branch?.trim() || where.branch || '/main');
       try {
-        const { events, cursor } = plasticStep(branch, await branchChangesets(deps.cm, where.root, branch), ctx.cursor());
+        // The repository, for Beluga's own changesets: asked once per start.
+        if (t.skipOwn && rep === undefined) rep = repSpecOf(await deps.cm(where.root, ['status', '--header'])) ?? '';
+        const skip = t.skipOwn && rep ? (id: number) => madeByBeluga(rep!, id) : undefined;
+        const { events, cursor } = plasticStep(branch, await branchChangesets(deps.cm, where.root, branch), ctx.cursor(), skip);
         ctx.save(cursor);
         for (const e of events) ctx.fire(e);
         return undefined;
