@@ -15,6 +15,8 @@ export interface PlasticLine {
   readonly branch?: string;
   /** The changeset the workspace has. */
   readonly changeset?: number;
+  /** On a changeset, not a branch: the branch that changeset was checked in on (cm find changeset), when cm says; '' when cm says none (deleted since). */
+  readonly changesetBranch?: string;
   /** false: the branch has newer changesets than the workspace (Update main brings them). */
   readonly atHead?: boolean;
   /** Commits on main that aren't checked in to Plastic yet. */

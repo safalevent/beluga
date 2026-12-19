@@ -461,6 +461,89 @@ describe('a Plastic-mode project (no git)', () => {
     expect(empty.map((c) => c.args.join(' '))).toEqual([]);
   });
 
+  it('a Check pressed while a check runs reads now only the tasks whose branch moved since it began; quiet polls just wait (B22-92)', async () => {
+    let checkedIn = false;
+    const { mgr, calls, project } = await plasticProject((args) => {
+      if (args[0] === 'find' && args[2] === 'order by changesetid desc limit 1') return '7\n';
+      // Since cs:7: X checked in from the Plastic client (cs:9); nothing merged.
+      if (args[0] === 'find' && args[2] === 'where changesetid > 7') return checkedIn ? '/main/beluga-x\n' : '';
+      if (args[0] === 'find' && args[1] === 'merge') return '';
+      if (args[0] === 'find' && args.some((a) => a.startsWith('--format=cs:'))) return checkedIn && /beluga-x/.test(args[2]!) ? 'cs:9 2026-12-19T02:18:08 kay X' : '';
+      if (args[0] === 'find' && args[1] === 'changeset' && /branch=/.test(args[2] ?? '')) return checkedIn && /beluga-x/.test(args[2]!) ? '9\n' : '';
+      return undefined;
+    });
+    const x = await mgr.createWorktree(project().id, 'X');
+    const y = await mgr.createWorktree(project().id, 'Y');
+    const { MainSync } = await import('../src/core/main-sync.js');
+    const sync = new MainSync({ manager: mgr, refresh: async () => void (await mgr.refresh()), publish: () => undefined, toast: () => undefined, newChat: async () => undefined, newWorktree: async () => undefined, armSync: () => undefined, askClaude: () => undefined, open: () => undefined });
+    await sync.fetch(project().id);
+    expect(mgr.find(x.id)?.status?.ahead ?? 0).toBe(0);
+
+    const quick = vi.spyOn(mgr, 'checkPlasticMoved');
+    const running = sync.fetch(project().id, { quiet: true });
+    checkedIn = true;
+    calls.length = 0;
+    void sync.fetch(project().id, { quiet: true });
+    expect(quick).not.toHaveBeenCalled();
+    void sync.fetch(project().id);
+    await waitFor(() => quick.mock.results[0]);
+    await quick.mock.results[0]!.value;
+    expect(quick).toHaveBeenCalledTimes(1);
+    expect(mgr.find(x.id)?.status?.ahead).toBe(1);
+    await running;
+    // Only X, whose branch moved, is read: Y's branch never comes up.
+    calls.length = 0;
+    await mgr.checkPlasticMoved(project().id);
+    expect(calls.some((c) => c.args.some((a) => a.includes(x.branch!)))).toBe(true);
+    expect(calls.some((c) => c.args.some((a) => a.includes(y.branch!)))).toBe(false);
+  });
+
+  it('with the main folder switched to a changeset, a task merges on the server into the branch it began from and the main folder stays (B22-9)', async () => {
+    let header = `/main@${REP} (cs:7 - head)\n`;
+    let csBranch = '/main/art';
+    const { root, mgr, calls, project } = await plasticProject((args, cwd) => {
+      if (args[0] === 'status' && args[1] === '--header') return cwd.endsWith('game') ? header : `/main/beluga-x@${REP} (cs:9 - head)\n`;
+      if (args[0] === 'find' && args[1] === 'changeset' && args.includes('--format={branch}')) return csBranch ? `${csBranch}\n` : '';
+      if (args[0] === 'find' && args.some((a) => a.startsWith('--format=cs:'))) return /beluga-x/.test(args[2]!) ? 'cs:9 2026-12-19T02:18:08 kay X' : '';
+      if (args[0] === 'find' && args[1] === 'changeset') return /beluga-x/.test(args[2]!) ? '9\n' : '';
+      if (args[0] === 'diff' && args.includes('--integration')) return 'C|"X.cs"\n';
+      if (args[0] === 'merge' && args.includes('--merge')) return `Created changeset cs:11@/main@${REP} (mount:'/')\n`;
+      if (args[0] === 'merge') return 'The file /X.cs#cs:9 was added on source and will be added as result of the merge\n';
+      return undefined;
+    });
+    const task = await mgr.createWorktree(project().id, 'X');
+    expect(task).toMatchObject({ branch: '/main/beluga-x', base: '/main' });
+
+    // Switched in Plastic to an old changeset of another branch: the sheet says where it merges, nothing blocks it.
+    header = `cs:5@${REP} (head:8)\n`;
+    // Check: the page hears of the switch before the tasks' numbers are read (a minute with many tasks).
+    let seen: unknown;
+    await mgr.checkPlastic(project().id, undefined, () => { const p = project(); seen = { branch: p.sync?.branch, cs: p.plastic?.changeset, main: p.workspaces.find((w) => w.kind === 'main')?.branch }; });
+    expect(seen).toEqual({ branch: '/main/art', cs: 5, main: '/main/art' });
+    // Add Projects' Current branch for a folder on a changeset: that changeset's branch.
+    expect((await mgr.plasticBranchesAt(root)).current).toBe('/main/art');
+    await mgr.refresh();
+    // The page names the changeset's branch, where new tasks start.
+    expect(project()).toMatchObject({ base: '/main/art', plastic: { changeset: 5, changesetBranch: '/main/art' } });
+    const sheet = reviewMerge(await mgr.mergePreview(task.id));
+    expect(sheet.canMerge).toBe(true);
+    expect(sheet.checks.find((c) => c.id === 'branch')?.tone).toBe('info');
+    calls.length = 0;
+    const merged = await mgr.merge(task.id);
+    expect(merged).toMatchObject({ ok: true, mainFolder: { kind: 'skipped' } });
+    expect(calls.find((c) => c.args.includes('--merge'))!.args.slice(0, 3)).toEqual(['merge', 'br:/main/beluga-x', '--to=br:/main']);
+    // Nothing moves the main folder: no update, switch or undo there.
+    expect(calls.filter((c) => c.cwd === root && ['update', 'switch', 'undo', 'checkin'].includes(c.args[0]!))).toEqual([]);
+
+    // A new task starts from the changeset's own branch; when cm can't name it (deleted since), the one refusal.
+    expect(await mgr.createWorktree(project().id, 'Y')).toMatchObject({ base: '/main/art' });
+    csBranch = '';
+    await expect(mgr.createWorktree(project().id, 'Z')).rejects.toThrow('Switch the main folder to a branch in Plastic first.');
+    // The page stops naming a branch deleted since (it named /main/art for the same changeset before).
+    await mgr.checkPlastic(project().id);
+    expect(project().plastic?.changesetBranch).toBe('');
+  });
+
   it('a renamed task renames its branch while nothing depends on the name; after a review or a hand-off only the label changes', async () => {
     const reviewed = new Set<string>();
     const { mgr, calls, project } = await plasticProject((args) => {

@@ -157,6 +157,21 @@ export async function serverBranches(cm: CmRunner, dir: string, limit = 200): Pr
   return [...new Set(out.split(/\r?\n/).map((l) => l.trim()).filter((l) => l.startsWith('/')))];
 }
 
+/** The server's newest changeset number (one cm find), or undefined when cm doesn't say. */
+export async function newestChangeset(cm: CmRunner, dir: string): Promise<number | undefined> {
+  const n = Number((await cm(dir, ['find', 'changeset', 'order by changesetid desc limit 1', '--format={changesetid}', '--nototal'])).trim().split(/\r?\n/)[0]);
+  return Number.isInteger(n) && n > 0 ? n : undefined;
+}
+
+/** The branches that got a changeset after `since`, or were merged into another after it (two cm finds): the tasks worth reading again. */
+export async function branchesMovedSince(cm: CmRunner, dir: string, since: number): Promise<Set<string>> {
+  const [checkins, merges] = await Promise.all([
+    cm(dir, ['find', 'changeset', `where changesetid > ${since}`, '--format={branch}', '--nototal']),
+    cm(dir, ['find', 'merge', `where dstchangeset > ${since}`, '--format={srcbranch}', '--nototal']),
+  ]);
+  return new Set(`${checkins}\n${merges}`.split(/\r?\n/).map((l) => l.trim().replace(/^br:/, '')).filter((l) => l.startsWith('/')));
+}
+
 /** Art left out of a code-only task folder, by type, so code anywhere stays (an asset's .meta file too). */
 export const ART_TYPES = ['*.png', '*.tif', '*.tiff', '*.tga', '*.psd', '*.jpg', '*.jpeg', '*.exr', '*.hdr', '*.dds', '*.fbx', '*.obj', '*.blend', '*.wav', '*.mp3', '*.ogg', '*.mp4', '*.mov', '*.pdf'] as const;
 const ART = new Set(ART_TYPES.map((t) => t.slice(1)));

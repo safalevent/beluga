@@ -167,7 +167,11 @@ export class MainSync {
    */
   fetch(projectId: string, opts: { quiet?: boolean } = {}): Promise<FetchOutcome> {
     const busy = this.running.get(projectId);
-    if (busy) return busy;
+    if (busy) {
+      // A Plastic check runs a minute with many tasks: a Check pressed meanwhile reads now what moved since it began (quiet polls just wait).
+      if (!opts.quiet && this.project(projectId).plastic?.native) void this.recheckPlastic(projectId).catch(() => undefined);
+      return busy;
+    }
     const job = this.doFetch(projectId, opts).finally(() => this.running.delete(projectId));
     this.running.set(projectId, job);
     return job;
@@ -198,11 +202,21 @@ export class MainSync {
     return { ok: false, reason: result.reason, message: result.message };
   }
 
+  /** A Check during a running Plastic check (B22-92): the main folder's place, then the tasks whose branch moved since it began. */
+  private async recheckPlastic(projectId: string): Promise<void> {
+    await this.deps.manager.checkPlasticHead(projectId);
+    this.deps.publish();
+    const landed = await this.deps.manager.checkPlasticMoved(projectId);
+    for (const id of landed) this.deps.merged?.(id);
+    if (landed.length) await this.followLanded(this.project(projectId), landed).catch(() => undefined);
+    await this.deps.refresh();
+  }
+
   /** Plastic's "fetch": ask cm where the main folder stands (nothing changes on disk). */
   private async askPlastic(project: Project, opts: { quiet?: boolean }): Promise<FetchOutcome> {
     this.tried.set(project.id, this.now);
     // A Plastic-mode project: the main folder's place and every task's numbers (no git).
-    const native = project.plastic?.native ? await this.deps.manager.checkPlastic(project.id, this.deps.idle) : undefined;
+    const native = project.plastic?.native ? await this.deps.manager.checkPlastic(project.id, this.deps.idle, () => this.deps.publish()) : undefined;
     let error = native?.error;
     if (!native) {
       const { toCheckIn: _n, ...line } = await plasticStatus(project.root, project.sync?.branch ?? 'main', this.cm);
