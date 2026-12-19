@@ -590,7 +590,11 @@ export const HANDLERS = {
     if (!assistant) throw new Error('Your PC’s assistant needs the Beluga app');
     const choice = await c.manager.copyChoice(projectId);
     const w = choice.weight;
+    // The Dev Drive the sheet showed, so the assistant moves onto it instead of making another (B22-37).
+    const plan = await c.manager.devDrivePlan(projectId).catch(() => undefined);
     const brief = devDriveBrief({
+      ...(project.plastic?.native ? { plastic: true } : {}),
+      ...(plan?.kind === 'use' ? { devDrive: plan.drive } : {}),
       name: project.name,
       root: project.root,
       trackedBytes: w?.trackedBytes ?? 0,
