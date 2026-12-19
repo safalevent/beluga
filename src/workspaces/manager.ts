@@ -43,7 +43,7 @@ import type { AfterDeploy, DeleteLoss, DeletePlan, MergeWait, Project, ProjectGr
 import { type ForkOf, configOf, ghHosts, originRepo, remoteUrlIn } from './github.js';
 import { publicOrigin } from '../shared/repo-key.js';
 import { type PlasticPlace, changesetBranch } from './history-plastic.js';
-import { ALREADY_EXISTS, CM_MISSING, type CmRunner, type PlasticLine, type PlasticReview, isPlasticWorkspace, reviewBranchName, runCm, toCheckIn } from './plastic.js';
+import { ALREADY_EXISTS, CM_MISSING, type CmRunner, type PlasticLine, type PlasticReview, isPlasticWorkspace, reviewBranchName, runCm, toCheckIn, UPDATE_REFUSED, updateWithoutMerge } from './plastic.js';
 import { ART_TYPES, type ArtWeight, type BaseReads, type BinarySides, type KeepSides, MERGE_NEEDED, pendingBinarySides, taskBinarySides, unlandedChangesets, CLOAK, diffPaths, downloadMs, followBranch, ON_CHANGESET, onChangeset, startBranch, type TaskRef, branchHasReview, branchHead, renameTaskBranch, branchOnServer, mapLimit, branchWithSpace, serverBranches, bringIntoTask, setAside, layAsideBack, bringIntoPendingTask, checkinMainPaths, checkinTask, closeWorkspace, updateMainFolder, combineOnPlastic, createTask, type FolderCloner, headOf, type PlasticHead, ignoreScratch, layPending, mergeComment, mergeTask, openOnBranch, parentBranch, pendingFiles, plasticIdentity, putAwayTask, dropEmptyBranch, remakeBranch, StartGone, removeTask, reopenTask, repOfIdentity, repoGuid, reviewTask, rewindTask, shareableBranch, taskFileDiff, taskMergePreview, taskPoint, taskReview, taskStatus, userIgnoreConf, weighArt } from './plastic-tasks.js';
 import { type MainPending, NO_CHANGESETS, POINT_MAX_BYTES, type PendingPoint, type PendingRewind, bringMainEditsIn, bringPending, changedFiles as mainChanged, checkinLaid, keepPoints, landPending, layPoint, loadPoint, movedBetween, ownChanges, pendingState, pointFile, readMainPending, rewindPending, savePoint, startAgain } from './plastic-pending.js';
 import { plasticPrefix } from '../shared/naming.js';
@@ -2600,7 +2600,7 @@ export class WorkspaceManager {
     // A Plastic task: its cloak file goes, so the update downloads the art (and a rewind no longer leaves it out).
     if (ws.plasticTask) {
       rmSync(path.join(ws.path, CLOAK), { force: true });
-      await this.cm(ws.path, ['update'], undefined, { timeoutMs: downloadMs((await this.artWeightOf(ws.projectRoot)).art) });
+      if ((await updateWithoutMerge(this.cm, ws.path, { timeoutMs: downloadMs((await this.artWeightOf(ws.projectRoot)).art) })) === UPDATE_REFUSED) throw new WorkspaceError('A file changed in this task also changed on its branch: check the task’s work in first, then bring the folders in');
     } else await fillIn(ws.path, ws.leftOut ?? []);
     this.patchRecord(id, { copy: undefined, leftOut: undefined });
   }

@@ -48,7 +48,9 @@ describe('the Update-from-Plastic run (no git)', () => {
   const write = (file: string) => decideTool('Write', { file_path: path.join(dir, file), content: 'x' }, ctx);
 
   it('may update and undo one file it set aside, and never check in or merge', () => {
-    expect(isSyncMainCommand('cm update', syncMain)).toBe(true);
+    expect(isSyncMainCommand('cm update --dontmerge', syncMain)).toBe(true);
+    // A plain update opens Plastic's Mergetool window on a file changed on both sides (B22-44).
+    expect(isSyncMainCommand('cm update', syncMain)).toBe(false);
     expect(isSyncMainCommand('cm undo src/a.cs', syncMain)).toBe(true);
     expect(isSyncMainCommand('cm undo src/b.cs', syncMain)).toBe(false);
     expect(isSyncMainCommand('cm undo src/a.cs src/b.cs', syncMain)).toBe(false);

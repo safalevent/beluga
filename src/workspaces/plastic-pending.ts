@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { constants, copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, rmdirSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import { type CmRunner, cmPaths, parseStatusHeader, within } from './plastic.js';
+import { type CmRunner, cmPaths, parseStatusHeader, updateWithoutMerge, within } from './plastic.js';
 import { CLOAK, MERGE_MS, type PendingFile, type PlasticHead, catAt, checkinMainPaths, cloakArt, headOf, inside, isBinary, mapLimit, pendingFiles, writeSeen } from './plastic-tasks.js';
 import { mergeThree } from '../shared/text-merge.js';
 import { carriable, checkCarrySize } from './carried.js';
@@ -362,7 +362,7 @@ export async function startAgain(cm: CmRunner, o: { readonly dir: string; readon
   await cm(o.dir, ['undo', '.', '-r']);
   for (const f of files) if (f.state === 'untracked' || f.state === 'added' || f.state === 'renamed') rmSync(path.join(o.dir, ...f.path.split('/')), { recursive: true, force: true });
   if (o.codeOnly) cloakArt(o.dir);
-  await cm(o.dir, ['update'], undefined, { timeoutMs: MERGE_MS });
+  await updateWithoutMerge(cm, o.dir, { timeoutMs: MERGE_MS });
   return parseStatusHeader(await cm(o.dir, ['status', '--header'])).changeset;
 }
 

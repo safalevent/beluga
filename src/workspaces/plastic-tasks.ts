@@ -10,7 +10,7 @@ import { type CarriedFile, fingerprint } from './carried.js';
 import type { MergeCommit, MergePreview } from './merge-preview.js';
 import { shortBranch } from '../shared/branch-label.js';
 import type { UpdateOutcome } from './sync.js';
-import { ALREADY_EXISTS, CM_TOO_MUCH, type CmRunner, checkedInAs, cmPaths, parseStatusHeader, repSpecOf, reviewBranchName, reviewIdOf, within } from './plastic.js';
+import { ALREADY_EXISTS, CM_TOO_MUCH, type CmRunner, checkedInAs, cmPaths, parseStatusHeader, repSpecOf, reviewBranchName, reviewIdOf, updateWithoutMerge, within } from './plastic.js';
 
 /** `fn` over `items`, at most `n` at once, the results in `items`' order. */
 export async function mapLimit<T, R>(items: readonly T[], n: number, fn: (item: T) => Promise<R>): Promise<R[]> {
@@ -737,7 +737,7 @@ export async function rewindTask(cm: CmRunner, t: { readonly dir: string; readon
     if (moved) {
       // A task made before the cloak file stayed has none: it's written before the update.
       if (t.codeOnly) cloakArt(t.dir);
-      await cm(t.dir, ['update'], undefined, { timeoutMs: MERGE_MS });
+      await updateWithoutMerge(cm, t.dir, { timeoutMs: MERGE_MS });
       return undone;
     }
   }
@@ -1134,7 +1134,7 @@ export async function bringIntoPendingTask(cm: CmRunner, t: { readonly dir: stri
     await cm(t.dir, ['undo', ...list.args], list.input);
   }
   const back = (): void => sides.forEach((s) => writeSeen(s.file, s.bytes));
-  const out = await cm(t.dir, ['update'], undefined, { stopOn: NOT_MERGED, timeoutMs: MERGE_MS }).catch((err: unknown) => {
+  const out = await updateWithoutMerge(cm, t.dir, { timeoutMs: MERGE_MS }).catch((err: unknown) => {
     back();
     throw err;
   });
@@ -1191,7 +1191,7 @@ export async function combineOnPlastic(cm: CmRunner, o: { readonly root: string;
     if ((await mergeTask(cm, { dir: o.root, branch: b, into: o.branch, comment: mergeComment(b, o.branch) })).ok) continue;
     rep ??= (await headOf(cm, o.root)).rep;
     if (!rep) throw new Error('Couldn’t read the Plastic repository from cm status');
-    if (open()) await cm(o.dir, ['update']);
+    if (open()) await updateWithoutMerge(cm, o.dir);
     else await openWorkspace(cm, { dir: o.dir, name: o.workspace, rep, branch: o.branch, codeOnly: false });
     // A plan's merge has no side picker: the Plastic client merges a file that isn't text.
     const out = await bringIntoTask(cm, { dir: o.dir, branch: o.branch, rep, from: b }, {}, { picker: false });
@@ -1206,7 +1206,7 @@ export async function combineOnPlastic(cm: CmRunner, o: { readonly root: string;
   return { ok: true, branch: o.branch };
 }
 
-/** cm 11's `cm update` reaching a file you changed that also changed on the server: it waits there for good. */
+/** cm 11's `cm update` reaching a file you changed that also changed on the server (updateWithoutMerge's refusal says it the same way). */
 export const NOT_MERGED = /^Not merged file/m;
 
 /**
@@ -1269,7 +1269,7 @@ export async function followBranch(cm: CmRunner, root: string, into?: string, ca
       if (both.length) {
         // B2-146: overlaps that merge as text with no shared lines go through by themselves.
         const merged = await mergeLocal(cm, root, { rep: head.rep, from: head.changeset, to: newest }, both);
-        if (!merged.ok) return { kind: 'skipped', clash: true, branch: head.branch, message: `Plastic has newer versions of ${merged.files.length === 1 ? 'a file' : `${merged.files.length} files`} you changed here (${merged.files.slice(0, 3).join(', ')}${merged.files.length > 3 ? '…' : ''}), and ${merged.files.length === 1 ? 'it doesn’t' : 'they don’t'} merge by themselves. Check in or undo ${merged.files.length === 1 ? 'it' : 'them'} in Plastic, or let your agent handle it` };
+        if (!merged.ok) return { kind: 'skipped', clash: true, branch: head.branch, message: `Plastic has newer versions of ${merged.files.length === 1 ? 'a file' : `${merged.files.length} files`} you changed here (${merged.files.slice(0, 3).join(', ')}${merged.files.length > 3 ? '…' : ''}), and ${merged.files.length === 1 ? 'it doesn’t merge by itself' : 'they don’t merge by themselves'}. Check in or undo ${merged.files.length === 1 ? 'it' : 'them'} in Plastic, or let your agent handle it` };
         around = merged.files;
       }
     }
@@ -1279,7 +1279,7 @@ export async function followBranch(cm: CmRunner, root: string, into?: string, ca
       if (done.kind !== 'updated') putBack();
       return done;
     }
-    const out = await cm(root, ['update'], undefined, { stopOn: NOT_MERGED, timeoutMs: MERGE_MS });
+    const out = await updateWithoutMerge(cm, root, { timeoutMs: MERGE_MS });
     if (NOT_MERGED.test(out)) {
       putBack();
       const file = /^Not merged file[^:]*:\s*(.+)$/m.exec(out)?.[1]?.trim();
@@ -1361,8 +1361,8 @@ async function updateAround(cm: CmRunner, root: string, branch: string, merged: 
   try {
     const list = cmPaths(merged.map((m) => m.file));
     await cm(root, ['undo', ...list.args], list.input);
-    const out = await cm(root, ['update'], undefined, { stopOn: NOT_MERGED, timeoutMs: MERGE_MS });
-    if (NOT_MERGED.test(out)) throw new Error(lastLine(out));
+    const out = await updateWithoutMerge(cm, root, { timeoutMs: MERGE_MS });
+    if (NOT_MERGED.test(out)) throw new Error('a file changed here also changed on the server');
   } catch (err) {
     for (const m of merged) writeFileSync(m.file, m.ours);
     return { kind: 'failed', branch, message: `Couldn’t update from Plastic around your changes to ${names}: ${lastLine(errText(err))}. Your changes are back as they were (a copy is in ${keep})` };

@@ -552,7 +552,8 @@ describe('updating the main folder', () => {
     const { cm, calls } = run(`CH ${path.join(root, 'b.txt')} False NO_MERGES`, '"/a.txt"\n');
     expect(await updateMainFolder(cm, root)).toMatchObject({ kind: 'updated', branch: '/main' });
     expect(calls.find((c) => c.args[0] === 'diff')!.args).toEqual(['diff', 'cs:7', 'cs:9', '--format={path}']);
-    expect(calls.at(-1)!.args).toEqual(['update']);
+    // Never a plain update: on a file changed on both sides cm 11 opens its Mergetool window (B22-44).
+    expect(calls.at(-1)!.args).toEqual(['update', '--dontmerge']);
   });
 
   it('is refused before cm runs when a file you changed is newer on the server, and says when cm stopped on one', async () => {
@@ -561,6 +562,13 @@ describe('updating the main folder', () => {
     expect(both.calls.some((c) => c.args[0] === 'update')).toBe(false);
     const stuck = run('', '', `Not merged file 1 of 1: ${path.join(root, 'm.txt')}\n`);
     expect(await updateMainFolder(stuck.cm, root)).toMatchObject({ kind: 'failed', message: expect.stringMatching(/stopped at m\.txt/) });
+    // cm 11 with --dontmerge refuses (exit 1) where a plain update would open its Mergetool (B22-44).
+    const refused = fakeCm((args) => {
+      if (args[0] === 'status' && args[1] === '--header') return BEHIND;
+      if (args[0] === 'update') throw new Error('The update operation detected conflicts. The operation cannot continue since it was run with the --dontmerge option.');
+      return '';
+    });
+    expect(await updateMainFolder(refused.cm, root)).toMatchObject({ kind: 'failed', message: expect.stringMatching(/stopped at a file, changed here and on the server/) });
   });
 
   it('after a merge: updates past your own changes, skips with a reason on overlap or another branch, and reports a failed update', async () => {

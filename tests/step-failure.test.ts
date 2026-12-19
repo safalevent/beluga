@@ -20,6 +20,10 @@ describe('a branch step that didn’t go', () => {
     expect(failureOf({ kind: 'pushed' })).toBeUndefined();
     expect(failureOf({ ok: false, message: 'gh is signed out' })).toBe('gh is signed out');
     expect(failureOf({ ok: false, reason: 'conflict', files: ['a.ts'] })).toBe('It conflicts with what is on main now: a.ts');
+    // Its agent is solving it (B22-44 lab run): not a failure, the chat shows it.
+    expect(failureOf({ ok: false, reason: 'moved', files: ['a.tscn'], newer: 'main', solving: true })).toBeUndefined();
+    expect(failureOf({ ok: false, reason: 'moved', files: ['a.tscn'], newer: 'task' })).toBe('The main folder is behind its branch in a.tscn: update it from Plastic, then try again');
+    expect(failureOf({ ok: false, reason: 'wrong_branch', files: [], current: 'a changeset', expected: '/main/dev' })).toMatch(/^The main folder is on a changeset, not \/main\/dev/);
   });
 
   it('opens the alert when the step throws', async () => {

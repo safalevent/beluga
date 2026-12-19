@@ -32,6 +32,19 @@ export const isPlasticWorkspace = (dir: string): boolean => existsSync(path.join
  */
 export type CmRunner = (cwd: string, args: readonly string[], input?: string, opts?: { readonly stopOn?: RegExp; readonly timeoutMs?: number }) => Promise<string>;
 
+/** What updateWithoutMerge gives back when cm refused: a "Not merged file" line, as cm's own merge says. */
+export const UPDATE_REFUSED = 'Not merged file (changed here and on the server)';
+/**
+ * `cm update` that never merges a file changed here and on the server: there cm 11 opens its
+ * Mergetool window on the desktop (B22-44). With --dontmerge it refuses instead (exit 1), and
+ * that comes back as UPDATE_REFUSED. Beluga merges such files itself before it updates.
+ */
+export const updateWithoutMerge = (cm: CmRunner, dir: string, opts?: { readonly timeoutMs?: number }): Promise<string> =>
+  cm(dir, ['update', '--dontmerge'], undefined, opts).catch((err: unknown) => {
+    if (/run with the --dontmerge option/i.test(err instanceof Error ? err.message : String(err))) return UPDATE_REFUSED;
+    throw err;
+  });
+
 /** Where cm is: on PATH, or the Windows installer's folder. */
 function cmPath(): string {
   const found = findTool('cm');
@@ -274,7 +287,8 @@ export async function plasticUpdate(root: string, base: string, plasticBranch?: 
   try {
     const off = await offBranch(root, await cm(root, ['status', '--header']), 'update');
     if (off) return { kind: 'failed', message: off };
-    out = await cm(root, ['update']);
+    out = await updateWithoutMerge(cm, root);
+    if (out === UPDATE_REFUSED) return { kind: 'failed', message: 'Couldn’t update from Plastic: a file changed here also changed on the server. Update the main folder in the Plastic client' };
   } catch (err) {
     return { kind: 'failed', message: `Couldn’t update from Plastic: ${lastLine(errText(err))}` };
   }

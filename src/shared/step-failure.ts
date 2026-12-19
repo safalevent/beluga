@@ -35,12 +35,17 @@ export function failedStepPrompt(step: string, error: string, branch?: string): 
  */
 export function failureOf(out: unknown): string | undefined {
   if (!out || typeof out !== 'object' || !('ok' in out) || (out as { ok: unknown }).ok !== false) return undefined;
-  const o = out as { message?: unknown; text?: unknown; error?: unknown; reason?: unknown; files?: unknown };
+  const o = out as { message?: unknown; text?: unknown; error?: unknown; reason?: unknown; files?: unknown; solving?: unknown; current?: unknown; expected?: unknown; newer?: unknown };
+  // Its agent is solving it, and it lands again when that turn ends: the chat shows it, so it isn't a failure.
+  if (o.solving === true) return undefined;
+  if (o.reason === 'wrong_branch' && typeof o.expected === 'string') return `The main folder is on ${typeof o.current === 'string' ? o.current : 'another branch'}, not ${o.expected}: switch it to ${o.expected}, then try again`;
   const words = [o.message, o.text, o.error].find((w): w is string => typeof w === 'string' && w.trim().length > 0);
   if (words) return words;
   const files = Array.isArray(o.files) ? o.files.filter((f): f is string => typeof f === 'string') : [];
   const named = files.length ? `: ${files.slice(0, 5).join(', ')}${files.length > 5 ? '…' : ''}` : '';
-  const why = typeof o.reason === 'string' ? (REASONS[o.reason] ?? `It stopped (${o.reason})`) : 'It didn’t go through';
+  // A Plastic landing where the main folder is behind its branch in the same files: it is updated first.
+  if (o.reason === 'moved' && o.newer === 'task' && files.length) return `The main folder is behind its branch in ${files.slice(0, 5).join(', ')}${files.length > 5 ? '…' : ''}: update it from Plastic, then try again`;
+  const why = o.reason === 'moved' ? 'The branch changed these files since the task started' : typeof o.reason === 'string' ? (REASONS[o.reason] ?? `It stopped (${o.reason})`) : 'It didn’t go through';
   return `${why}${named}`;
 }
 

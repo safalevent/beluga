@@ -292,7 +292,7 @@ describe('the rest of Beluga on a Plastic project', () => {
 
   it('lets a sync run use Plastic’s safe commands only in a Plastic workspace', () => {
     const scope = { branch: 'main', upstream: 'Plastic /main', plastic: true };
-    expect(isSyncMainCommand('cm update', scope)).toBe(true);
+    expect(isSyncMainCommand('cm update --dontmerge', scope)).toBe(true);
     expect(isSyncMainCommand('cm checkin a.txt --all -c "fix"', scope)).toBe(true);
     expect(isSyncMainCommand('git commit -m "Update from Plastic" -- a.txt', scope)).toBe(true);
     expect(isSyncMainCommand('cm undo a.txt', scope)).toBe(false);
@@ -305,7 +305,7 @@ describe('the rest of Beluga on a Plastic project', () => {
     expect(isSyncMainCommand('git add -A', scope)).toBe(false);
     expect(isSyncMainCommand('git add .', scope)).toBe(false);
     expect(isSyncMainCommand('git add -A', { branch: 'main', upstream: 'origin/main' })).toBe(true);
-    expect(isSyncMainCommand('cm update', { branch: 'main', upstream: 'origin/main' })).toBe(false);
+    expect(isSyncMainCommand('cm update --dontmerge', { branch: 'main', upstream: 'origin/main' })).toBe(false);
   });
 
 });
