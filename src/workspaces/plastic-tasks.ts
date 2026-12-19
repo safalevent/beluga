@@ -344,8 +344,7 @@ export async function openOnBranch(cm: CmRunner, o: { readonly dir: string; read
   }
 }
 
-/** cm's answer for a repository this sign-in can't read. */
-export const NO_ACCESS = /repository couldn['’]t be found|handle is invalid/i;
+export { NO_ACCESS } from '../shared/plastic-access.js';
 
 /** Archive: the folder goes, the branch and its changesets stay in Plastic. Refused while something isn't checked in. */
 /** `leave`: pending files that are not the task's work (they came along, carried.ts): they never refuse it. */
