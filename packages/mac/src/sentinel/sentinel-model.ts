@@ -659,13 +659,16 @@ export interface StepChoice {
 }
 
 /** Add a step: the ten kinds, each with why it can't be added when it can't (a later update, or the access). */
-export function stepChoices(access: Access, plasticNative = false): StepChoice[] {
+/** A sentinel's project with no GitHub remote: a git one without it or one kept on Plastic (B22-53). No project: not this question. */
+export const withoutGitHub = (project: { readonly github?: boolean } | undefined): boolean => project !== undefined && !project.github;
+
+export function stepChoices(access: Access, noGitHub = false): StepChoice[] {
   // Wake one of your chats is made by /schedule in that chat (BLG-400) or by your agent (sentinel_create): no Add step for it.
   return (Object.keys(STEP_INFO) as StepKind[]).filter((kind) => kind !== 'chat').map((kind) => {
     const info = STEP_INFO[kind];
     const later = !stepAvailable(kind);
-    // A project kept on Plastic has no pull requests: those two steps say so (B2-83).
-    const refused = later ? undefined : plasticNative && (kind === 'pr' || kind === 'merge') ? NEEDS_GITHUB : stepRefusal(access, kind);
+    // A project with no GitHub remote (git, or kept on Plastic) has no pull requests: those two steps say so (B2-83, B22-53).
+    const refused = later ? undefined : noGitHub && (kind === 'pr' || kind === 'merge') ? NEEDS_GITHUB : stepRefusal(access, kind);
     return { kind, label: info.label, hint: later ? LATER : (refused ?? info.hint), disabled: later || Boolean(refused) };
   });
 }
