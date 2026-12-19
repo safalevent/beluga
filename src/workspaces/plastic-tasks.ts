@@ -917,9 +917,11 @@ const unsettled = (out: string): string[] => {
   const lines = out.split(/\r?\n/);
   return lines
     .map((l, i) => ({ l, next: lines[i + 1] ?? '' }))
-    .filter(({ l }) => (/^The (file|item|directory) /.test(l) || /conflict|evil twin/i.test(l)) && !ONE_SIDED.test(l) && !BOTH_CHANGED_LINE.test(l) && !PENDING_CONFLICTS.test(l) && !AGAINST_DELETE.test(l))
+    .filter(({ l }) => (/^The (file|item|directory) /.test(l) || /conflict|evil twin/i.test(l)) && !ONE_SIDED.test(l) && !BOTH_CHANGED_LINE.test(l) && !PENDING_CONFLICTS.test(l) && !AGAINST_DELETE.test(l) && !SETTLED.test(l))
     .map(({ l, next }) => (/^The (?:file|item|directory) (\S+?)(?:#cs:\d+)?\s/.exec(l)?.[1] ?? CONFLICT_SOURCE.exec(next)?.[1])?.replace(/^\//, '') ?? l.trim());
 };
+/** cm 11's lines around a conflict --automaticresolution settled: "Going to resolve the following conflict:", "The conflict was resolved with the configured resolution." */
+const SETTLED = /^(?:Going to resolve the following conflict|The conflict was resolved with the configured resolution)/i;
 /** The line under cm 11's "Delete/Change conflict:" and the like: "	Source: Deleted /a.txt", "	Source: Moved from /a to /b". */
 const CONFLICT_SOURCE = /^\s*Source: \w+(?: from)? (\/.+?)(?: to \/.*)?\s*$/;
 /** cm 11's change or move against a delete, either way round ("Delete/Change conflict:", "Move/Delete conflict:"). */
@@ -938,6 +940,27 @@ const keptOverDelete = (out: string): string[] => {
   });
 };
 const bothChanged = (out: string): BothChanged[] => [...out.matchAll(BOTH_CHANGED)].map((m) => ({ file: m[1]!.replace(/^\//, ''), src: Number(m[2]), dst: Number(m[3]), base: Number(m[4]) }));
+/**
+ * The clashes a merge preview names with a heading of their own, not "The file … needs to be merged": cm 11's
+ * "Change/Delete conflict:", "Delete/Change", "Move/Delete", "Evil twin conflict:" (two new files at one path),
+ * "Divergent move conflict:". → the path each names on its Source line.
+ */
+const itemConflicts = (out: string): string[] => {
+  const lines = out.split(/\r?\n/);
+  return lines.flatMap((l, i) => (/\sconflict:\s*$/i.test(l) ? [CONFLICT_SOURCE.exec(lines[i + 1] ?? '')?.[1]?.replace(/^\//, '') ?? l.trim()] : []));
+};
+/**
+ * A task's merge preview (taskMergePreview) with those clashes as conflicts: it counted only "The file …" lines,
+ * so a branch whose only change clashed this way read "Nothing to merge" and Merge stayed greyed with no way on.
+ * `out`: the preview's own cm merge output.
+ */
+export function withItemConflicts(preview: MergePreview, out: string): MergePreview {
+  const had = preview.conflicts ?? [];
+  const extra = [...new Set(itemConflicts(out))].filter((f) => !had.includes(f));
+  if (!extra.length) return preview;
+  // shortcut: the preview keeps 20 commits, so a branch with more whose every change clashed this way counts 20; count them if that matters.
+  return { ...preview, commitCount: preview.commitCount || preview.commits.length, files: preview.files + extra.length, conflicts: [...had, ...extra] };
+}
 export const isBinary = (text: string | undefined): boolean => text?.includes('\0') ?? false;
 // shortcut: cm's output comes back as UTF-8 text, so a server-side file that isn't UTF-8 shows only as U+FFFD; read cm cat as bytes if that misses real files.
 export const catAt = (cm: CmRunner, dir: string, rep: string, file: string, cs: number): Promise<string | undefined> => cm(dir, ['cat', `serverpath:/${file}#cs:${cs}@${rep}`]).catch(() => undefined);
@@ -1122,7 +1145,10 @@ export async function bringIntoTask(cm: CmRunner, t: Pick<TaskRef, 'dir' | 'bran
   if (unpicked.length) throw new Error(`${unpicked.slice(0, 3).join(', ')}${unpicked.length > 3 ? ` and ${unpicked.length - 3} more` : ''} changed on both ${t.branch} and ${t.from} and can’t be merged as text: ${opts.picker === false ? '' : 'pick which side to keep for each (Resolve Conflicts…), or '}merge ${t.from} into ${t.branch} in the Plastic client`);
   const whole = new Set(binary.map((b) => b.file));
   await checkinTask(cm, t.dir, `Before merging ${t.from}`);
-  const out = await cm(t.dir, ['merge', `br:${t.from}`, '--merge', '--keepdestination', `--automaticresolution=${KEEP_OVER_DELETE}`, '--nointeractiveresolution'], undefined, { stopOn: PENDING_CONFLICTS, timeoutMs: MERGE_MS });
+  // cm 11 refuses every directory conflict under --nointeractiveresolution, even one --automaticresolution settles ("There is a
+  // directory conflict that must be resolved"): with a change or move against a delete it goes without it, the rest was refused above.
+  const interactive = keptOverDelete(preview).length ? [] : ['--nointeractiveresolution'];
+  const out = await cm(t.dir, ['merge', `br:${t.from}`, '--merge', '--keepdestination', `--automaticresolution=${KEEP_OVER_DELETE}`, ...interactive], undefined, { stopOn: PENDING_CONFLICTS, timeoutMs: MERGE_MS });
   if (PENDING_CONFLICTS.test(out)) {
     await cm(t.dir, ['undo', '.', '-r']).catch(() => undefined);
     throw new Error(`Plastic couldn’t merge ${t.from} into ${t.branch} by itself (${lastLine(out)}): merge it in the Plastic client`);

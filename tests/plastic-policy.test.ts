@@ -54,6 +54,9 @@ describe('the Update-from-Plastic run (no git)', () => {
     expect(isSyncMainCommand('cm undo src/a.cs', syncMain)).toBe(true);
     expect(isSyncMainCommand('cm undo src/b.cs', syncMain)).toBe(false);
     expect(isSyncMainCommand('cm undo src/a.cs src/b.cs', syncMain)).toBe(false);
+    // A file you deleted is deleted again after the update, only once its copy is set aside.
+    expect(isSyncMainCommand('cm remove src/a.cs', syncMain)).toBe(true);
+    expect(isSyncMainCommand('cm rm src/b.cs', syncMain)).toBe(false);
     expect(isSyncMainCommand('cm checkin src/a.cs -c "x"', syncMain)).toBe(false);
     expect(isSyncMainCommand('cm merge br:/main/x', syncMain)).toBe(false);
     expect(isSyncMainCommand('git add -A', syncMain)).toBe(false);

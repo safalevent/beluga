@@ -3,7 +3,7 @@ import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync,
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { type FolderCloner, KEEP_OVER_DELETE, bringIntoTask, bringIntoPendingTask, pendingBinarySides, taskBinarySides, combineOnPlastic, createTask, followBranch, ignoreScratch, layPending, mergeTask, onChangeset, patchCounts, pendingFiles, pendingWork, putAwayTask, removeTask, reopenTask, rewindTask, serverBranches, taskMergePreview, taskReview, taskStatus, updateMainFolder, withoutBinaries } from '../src/workspaces/plastic-tasks.js';
+import { type FolderCloner, KEEP_OVER_DELETE, bringIntoTask, bringIntoPendingTask, pendingBinarySides, taskBinarySides, combineOnPlastic, createTask, followBranch, ignoreScratch, layPending, mergeTask, onChangeset, patchCounts, pendingFiles, pendingWork, putAwayTask, removeTask, reopenTask, rewindTask, serverBranches, taskMergePreview, taskReview, taskStatus, updateMainFolder, withItemConflicts, withoutBinaries } from '../src/workspaces/plastic-tasks.js';
 import { plasticCopy, plasticPick, plasticWhy } from '../src/shared/copy-choice.js';
 import { toastsFailure } from '../src/ipc/client.js';
 import { fingerprint } from '../src/workspaces/carried.js';
@@ -317,6 +317,13 @@ describe('merging a task', () => {
     expect(preview).toMatchObject({ from: '/main/beluga-jump', into: '/main', files: 3, commitCount: 1, newOnTarget: 1, conflicts: ['m.txt'], folderChanges: [] });
   });
 
+  it('a clash cm names with a heading (a change against a delete, two new files at one path) is a conflict, never "nothing to merge"', async () => {
+    const said = 'Change/Delete conflict: \n\tSource: Modified /b/a.txt\n\tDestination: Deleted /b/a.txt\nEvil twin conflict: \n\tSource: Added /b/new.txt\n\tDestination: Added /b/new.txt\nDivergent move conflict: \n\tSource: Moved from /b/m.txt to /b/m1.txt\n\tDestination: Moved from /b/m.txt to /b/m2.txt\n';
+    const { cm } = fakeCm((args) => (args[0] === 'merge' ? said : args[0] === 'find' ? (args[2]!.includes('changesetid') ? '' : 'cs:2 2026-12-06T02:18:08 kay Jump\n') : ''));
+    const preview = withItemConflicts(await taskMergePreview(cm, { ...t, root: '/p/game', base: '/main', baseCs: 1, rep: REP, uncommitted: 0 }), said);
+    expect(preview).toMatchObject({ commitCount: 1, files: 3, conflicts: ['b/a.txt', 'b/new.txt', 'b/m.txt'] });
+  });
+
   it('bringing the parent in writes conflict markers where both changed the same lines, after Plastic records the merge', async () => {
     const dir = tmp();
     writeFileSync(path.join(dir, 'm.txt'), 'l1\nTASK\nl3\n');
@@ -479,13 +486,16 @@ describe('bringing the parent in never keeps one side only', () => {
   it('a change or a move against a delete keeps the item; one cm didn’t bring back undoes the merge and is named (BF-4)', async () => {
     // As cm 11 says them.
     const clash = 'Delete/Change conflict: \n\tSource: Deleted /old.cs\n\tDestination: Modified /old.cs\nMove/Delete conflict: \n\tSource: Moved from /mv.cs to /moved.cs\n\tDestination: Deleted /mv.cs\n';
-    const run = () => fakeCm((args) => (args[0] === 'merge' ? (args.includes('--merge') ? `${clash}Merge done\n` : clash) : args[0] === 'status' ? 'STATUS 2 game\n' : ''));
+    const settled = 'Going to resolve the following conflict:\nThe conflict was resolved with the configured resolution.\n';
+    const run = () => fakeCm((args) => (args[0] === 'merge' ? (args.includes('--merge') ? `${settled}${clash}${settled}Merge done\n` : clash) : args[0] === 'status' ? 'STATUS 2 game\n' : ''));
     const kept = tmp();
     writeFileSync(path.join(kept, 'old.cs'), 'task\n');
     writeFileSync(path.join(kept, 'moved.cs'), 'branch\n');
     const ok = run();
     expect(await bringIntoTask(ok.cm, { dir: kept, branch: '/main/beluga-jump', rep: REP, from: '/main' })).toMatchObject({ conflicts: [] });
     expect(ok.calls.find((c) => c.args.includes('--merge'))!.args).toContain(`--automaticresolution=${KEEP_OVER_DELETE}`);
+    // cm 11 refuses the conflict outright under --nointeractiveresolution, settled or not.
+    expect(ok.calls.find((c) => c.args.includes('--merge'))!.args).not.toContain('--nointeractiveresolution');
 
     const lost = tmp();
     writeFileSync(path.join(lost, 'old.cs'), 'task\n');

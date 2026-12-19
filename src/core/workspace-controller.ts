@@ -2493,6 +2493,8 @@ export class WorkspaceController {
       // A Plastic task's merge is on the server, into its branch: the line names that branch.
       const mark = { into: ws.plasticTask ? into : (went ?? 'the main folder') };
       this.deps.store.dispatch({ type: 'system', channel: `${WS_PREFIX}${id}`, text: mergedText(mark), merged: mark });
+      // The main folder didn't follow (on an older changeset, another branch, your changes in the way): said where you merged, as the Mac draws no toasts.
+      if (stayed) this.deps.store.dispatch({ type: 'system', channel: `${WS_PREFIX}${id}`, text: `${result.mainFolder!.message}.` });
       return result;
     }
     if (result.reason === 'wrong_branch') {

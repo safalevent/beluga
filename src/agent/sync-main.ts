@@ -194,7 +194,8 @@ function syncCm(args: readonly string[], scope: SyncScope): boolean {
   if (sub === 'update') return rest.includes('--dontmerge');
   if (scope.native) {
     // One file at a time, and only one whose own version was copied to .beluga/scratch first.
-    if (sub === 'undo') return rest.length === 1 && !rest[0]!.startsWith('-') && Boolean(scope.setAside?.(rest[0]!));
+    // A file you deleted goes back to deleted after the update the same way (B22-7): its copy is kept there.
+    if (sub === 'undo' || sub === 'remove' || sub === 'rm') return rest.length === 1 && !rest[0]!.startsWith('-') && Boolean(scope.setAside?.(rest[0]!));
     return PLASTIC_SYNC.has(sub);
   }
   if (sub === 'checkin' || sub === 'ci') return checkinPaths(rest, scope);
@@ -217,7 +218,7 @@ function withoutSideGit(args: readonly string[], scope: SyncScope): readonly str
 /**
  * Plastic's commands a sync run in a Plastic workspace may use: looking and updating (never merge,
  * undo, remove or delete). Check-ins name their paths (checkinPaths); a native main folder never
- * checks in, and its `undo` of a set-aside file is checked on its own.
+ * checks in, and its `undo` or `remove` of a set-aside file is checked on its own.
  */
 const PLASTIC_SYNC = new Set(['status', 'update', 'diff', 'log', 'find', 'wi', 'workspaceinfo', 'history', 'getstatus', 'cat']);
 const CHECKIN_FLAGS = new Set(['--all', '-a', '--private', '--machinereadable']);
@@ -325,8 +326,8 @@ export function plasticMainPrompt(ctx: { branch: string; situation: string }): s
     `2. cm update waits for good on a file I changed that also changed on the server, so first list what's new: cm diff cs:<the changeset in the header> cs:<the head in the header> --format="{status} {path}" (two changesets: a branch as the second one is read as a path).`,
     '   Never give cm diff a file path: it opens a window nobody can close. To compare one file, save the other version with cm cat <file>#cs:<n> --file=.beluga/scratch/<file>.theirs, then git diff --no-index .beluga/scratch/<file>.theirs <file>.',
     '   For each file both in that list and changed by me: copy my version to the same path under .beluga/scratch (src/a.cs goes to .beluga/scratch/src/a.cs), then cm undo only that file (cm undo src/a.cs). Beluga refuses cm undo on a file with no copy there.',
-    `3. Run cm update --dontmerge (it stops instead of merging when a file is still changed here and on the server: set that one aside too, then run it again). Then put my changes back into each file you set aside, on top of the new version, keeping both sides' intent; ask me with a question if one needs a decision only I can make. My changes stay pending (not checked in).`,
-    '4. Never check in, never undo any other file, never switch branches, and never delete anything: what is checked in is mine to decide.',
+    `3. Run cm update --dontmerge (it stops instead of merging when a file is still changed here and on the server: set that one aside too, then run it again). Then put my changes back into each file you set aside, on top of the new version, keeping both sides' intent; ask me with a question if one needs a decision only I can make. A file I deleted: delete it again with cm remove <file> (its copy stays under .beluga/scratch). My changes stay pending (not checked in).`,
+    '4. Never check in, never undo any other file, never switch branches, and never delete anything else: what is checked in is mine to decide.',
     '5. Finish with a short explanation: what you did, what conflicted and how you resolved it, and where the workspace stands now (cm status --header).',
   ].join('\n');
 }

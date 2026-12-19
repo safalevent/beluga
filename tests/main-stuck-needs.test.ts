@@ -11,7 +11,7 @@ describe('a main folder that didn’t update after a merge', () => {
     const state = reduce(initialState('room'), { type: 'main_stuck', projectId: 'p1', stuck });
     for (const items of [allNeeds(state), needsYou(state)]) {
       const item = items.find((n) => n.id.startsWith('main-stuck:p1'));
-      expect(item?.detail).toContain('m.txt');
+      expect(item?.title).toContain('m.txt');
       expect(item?.actions?.[0]?.method).toBe('needs.dismiss');
     }
   });
