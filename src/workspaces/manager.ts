@@ -506,7 +506,9 @@ export class WorkspaceManager {
   /** A Plastic workspace's branch now and the server's branches (newest first), before or after it's added. */
   async plasticBranchesAt(dir: string): Promise<{ current?: string; branches: string[] }> {
     const [head, branches] = await Promise.all([headOf(this.cm, dir), serverBranches(this.cm, dir)]);
-    return { ...(head.branch ? { current: head.branch } : {}), branches };
+    // On a changeset: its branch, where tasks start (B2-150).
+    const current = await startBranch(this.cm, dir, head).catch(() => undefined);
+    return { ...(current ? { current } : {}), branches };
   }
 
   /** Why a Plastic workspace can't be added with Plastic tasks: cm missing, or not answering (signed out, server unreachable). Undefined: it can. */
@@ -1124,10 +1126,12 @@ export class WorkspaceManager {
     if (!project?.plastic) return;
     // A head read without the changeset's branch (main-sync's quick one) keeps the one known for the same changeset.
     const was = project.plastic;
-    if (!state.branch && !state.changesetBranch && was.changesetBranch && was.changeset === state.changeset) state = { ...state, changesetBranch: was.changesetBranch };
+    if (!state.branch && state.changesetBranch === undefined && was.changesetBranch && was.changeset === state.changeset) state = { ...state, changesetBranch: was.changesetBranch };
     this.plasticState.set(project.root, state);
-    const on = state.branch ?? state.changesetBranch;
-    this.projects = this.projects.map((p) => (p === project ? { ...p, ...(p.plastic!.native && !p.plastic!.workedOn && on ? { base: on } : {}), plastic: { ...state, toCheckIn: p.plastic!.toCheckIn, ...(p.plastic!.native ? { native: true as const } : {}), ...(p.plastic!.workedOn ? { workedOn: p.plastic!.workedOn } : {}), ...(p.plastic!.pendingChanges ? { pendingChanges: true as const } : {}) } } : p));
+    const on = state.branch || state.changesetBranch;
+    // A Plastic-mode project's page names the main folder's branch from these (as loadPlasticProject sets them): a switch in Plastic shows at once.
+    const where = (p: Project): Partial<Project> => (p.plastic!.native && on ? { ...(p.sync ? { sync: { ...p.sync, branch: on } } : {}), workspaces: p.workspaces.map((w) => (w.kind === 'main' ? { ...w, branch: on } : w)) } : {});
+    this.projects = this.projects.map((p) => (p === project ? { ...p, ...where(p), ...(p.plastic!.native && !p.plastic!.workedOn && on ? { base: on } : {}), plastic: { ...state, toCheckIn: p.plastic!.toCheckIn, ...(p.plastic!.native ? { native: true as const } : {}), ...(p.plastic!.workedOn ? { workedOn: p.plastic!.workedOn } : {}), ...(p.plastic!.pendingChanges ? { pendingChanges: true as const } : {}) } } : p));
   }
 
   /** Mark a project as fetching (or record how its last fetch went), shown right away. */
@@ -3342,8 +3346,9 @@ export class WorkspaceManager {
       async ({ rep, ...head }) => {
         if (rep) this.plasticReps.set(root, rep);
         // On a changeset: the page names its branch, which new tasks start from (B2-150).
-        const changesetBranch = head.branch ? undefined : await startBranch(this.cm, root, head).catch(() => undefined);
-        return { ...head, ...(changesetBranch ? { changesetBranch } : {}) };
+        // '': cm says no branch (deleted since); a failed ask leaves it out, so the one known stays (setPlastic).
+        const changesetBranch = head.branch ? undefined : await startBranch(this.cm, root, head).then((b) => b ?? '', () => undefined);
+        return { ...head, ...(changesetBranch !== undefined ? { changesetBranch } : {}) };
       },
       (err: unknown) => ({ error: err instanceof Error ? err.message : String(err) }),
     );
@@ -3375,7 +3380,7 @@ export class WorkspaceManager {
     const name = path.basename(root);
     const line = this.plasticState.get(root) ?? (await this.askPlasticHead(root));
     const records = this.records.filter((r) => r.projectRoot === root);
-    const on = line.branch ?? line.changesetBranch ?? records.find((r) => r.kind === 'main')?.branch ?? '/main';
+    const on = line.branch || line.changesetBranch || (records.find((r) => r.kind === 'main')?.branch ?? '/main');
     const workedOn = this.fixedBranch(root);
     const base = workedOn ?? on;
     const round = newRound();
@@ -3394,14 +3399,22 @@ export class WorkspaceManager {
     return { id, name, root, base, workspaces: workspaces.sort(order), scripts: resolveScripts(root, this.config.scripts?.[root]), sync, plastic: { ...line, toCheckIn: 0, native: true, ...(workedOn ? { workedOn } : {}), ...(this.config.scripts?.[root]?.pendingChanges ? { pendingChanges: true as const } : {}) } };
   }
 
+  /** Where a Plastic project's main folder is now (cm status --header), kept for the page. */
+  async checkPlasticHead(projectId: string): Promise<Omit<PlasticLine, 'toCheckIn'>> {
+    const state = await this.askPlasticHead(this.repoProject(projectId).root);
+    this.setPlastic(projectId, state);
+    return state;
+  }
+
   /**
    * Check, for a Plastic project: where its main folder is now, and each task's numbers (one a
    * teammate merged in Plastic shows as landed). → the tasks that landed since the last check, and cm's error.
+   * `onHead`: called once the main folder's place is known, so the page shows a switch in Plastic before the tasks' numbers (a minute with many tasks).
    */
-  async checkPlastic(projectId: string, idle?: (wsId: string) => boolean): Promise<{ readonly landed: readonly string[]; readonly error?: string }> {
+  async checkPlastic(projectId: string, idle?: (wsId: string) => boolean, onHead?: () => void): Promise<{ readonly landed: readonly string[]; readonly error?: string }> {
     const project = this.repoProject(projectId);
-    const state = await this.askPlasticHead(project.root);
-    this.setPlastic(projectId, state);
+    const state = await this.checkPlasticHead(projectId);
+    onHead?.();
     const tasks = project.workspaces.filter((w) => w.plasticTask && !w.archived);
     const was = new Map(tasks.map((w) => [w.id, this.taskStatuses.get(w.id)?.landed]));
     // Each task asks cm four things: two tasks at a time, so a project with many never starts dozens of cm at once.

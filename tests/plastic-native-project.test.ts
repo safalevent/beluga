@@ -479,7 +479,12 @@ describe('a Plastic-mode project (no git)', () => {
 
     // Switched in Plastic to an old changeset of another branch: the sheet says where it merges, nothing blocks it.
     header = `cs:5@${REP} (head:8)\n`;
-    await mgr.checkPlastic(project().id);
+    // Check: the page hears of the switch before the tasks' numbers are read (a minute with many tasks).
+    let seen: unknown;
+    await mgr.checkPlastic(project().id, undefined, () => { const p = project(); seen = { branch: p.sync?.branch, cs: p.plastic?.changeset, main: p.workspaces.find((w) => w.kind === 'main')?.branch }; });
+    expect(seen).toEqual({ branch: '/main/art', cs: 5, main: '/main/art' });
+    // Add Projects' Current branch for a folder on a changeset: that changeset's branch.
+    expect((await mgr.plasticBranchesAt(root)).current).toBe('/main/art');
     await mgr.refresh();
     // The page names the changeset's branch, where new tasks start.
     expect(project()).toMatchObject({ base: '/main/art', plastic: { changeset: 5, changesetBranch: '/main/art' } });
@@ -497,6 +502,9 @@ describe('a Plastic-mode project (no git)', () => {
     expect(await mgr.createWorktree(project().id, 'Y')).toMatchObject({ base: '/main/art' });
     csBranch = '';
     await expect(mgr.createWorktree(project().id, 'Z')).rejects.toThrow('Switch the main folder to a branch in Plastic first.');
+    // The page stops naming a branch deleted since (it named /main/art for the same changeset before).
+    await mgr.checkPlastic(project().id);
+    expect(project().plastic?.changesetBranch).toBe('');
   });
 
   it('a renamed task renames its branch while nothing depends on the name; after a review or a hand-off only the label changes', async () => {

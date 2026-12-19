@@ -167,7 +167,11 @@ export class MainSync {
    */
   fetch(projectId: string, opts: { quiet?: boolean } = {}): Promise<FetchOutcome> {
     const busy = this.running.get(projectId);
-    if (busy) return busy;
+    if (busy) {
+      // A Plastic check runs a minute with many tasks and read the main folder before: a switch in Plastic since shows now.
+      if (this.project(projectId).plastic?.native) void this.deps.manager.checkPlasticHead(projectId).then(() => this.deps.publish(), () => undefined);
+      return busy;
+    }
     const job = this.doFetch(projectId, opts).finally(() => this.running.delete(projectId));
     this.running.set(projectId, job);
     return job;
@@ -202,7 +206,7 @@ export class MainSync {
   private async askPlastic(project: Project, opts: { quiet?: boolean }): Promise<FetchOutcome> {
     this.tried.set(project.id, this.now);
     // A Plastic-mode project: the main folder's place and every task's numbers (no git).
-    const native = project.plastic?.native ? await this.deps.manager.checkPlastic(project.id, this.deps.idle) : undefined;
+    const native = project.plastic?.native ? await this.deps.manager.checkPlastic(project.id, this.deps.idle, () => this.deps.publish()) : undefined;
     let error = native?.error;
     if (!native) {
       const { toCheckIn: _n, ...line } = await plasticStatus(project.root, project.sync?.branch ?? 'main', this.cm);
