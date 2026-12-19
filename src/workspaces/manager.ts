@@ -4292,7 +4292,9 @@ export class WorkspaceManager {
    */
   async applyNewEnvKeys(id: string, changes?: readonly EnvChange[]): Promise<{ file: string; keys: string[] }[]> {
     const ws = this.require(id);
-    const fresh = (changes ?? (await this.envChanges(id))).filter((c) => !c.binary && c.added.length && existsSync(path.join(ws.projectRoot, c.file)));
+    // A Plastic project's checked-in .env is your pending change in the main folder (B22-66): only files Plastic ignores take keys by themselves; the others wait for Copy to Main Folder.
+    const ignored = ws.plasticTask ? new Set((await plasticEnvFiles(ws.projectRoot, this.cm).catch(() => undefined))?.files ?? []) : undefined;
+    const fresh = (changes ?? (await this.envChanges(id))).filter((c) => !c.binary && c.added.length && existsSync(path.join(ws.projectRoot, c.file)) && (!ignored || ignored.has(c.file)));
     if (!fresh.length) return [];
     await applyEnvChanges(ws.path, ws.projectRoot, fresh.map((c) => ({ ...c, changed: [], removed: [] })));
     // A file with nothing but new keys is in step now: it follows the main folder's again.

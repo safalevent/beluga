@@ -55,7 +55,7 @@ function EnvSendRow({ ask }: { ask: EnvSendAsk }) {
 
 /**
  * A worktree changed a .env value the main folder doesn't have (BLG-369; brand-new keys went there
- * on their own): its keys, then Copy to Main Folder (every worktree's untouched copy follows), Save
+ * on their own, except into a Plastic main folder's checked-in .env: B22-66): its keys, then Copy to Main Folder (every worktree's untouched copy follows), Save
  * in Beluga (every run gets them, the file stays), or behind ••• Keep in This Worktree Only.
  */
 function EnvAsk({ wsId, changes, name }: { wsId: string; changes: readonly EnvChange[]; name?: string }) {
