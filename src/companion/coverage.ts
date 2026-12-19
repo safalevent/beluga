@@ -655,7 +655,8 @@ export const PHONE: Record<Method, Side> = {
   'git.stashAndUpdate': 'mac',
   'git.moveAndUpdate': 'mac',
   'git.switchToDefault': 'mac',
-  'git.askClaude': 'mac',
+  // The bell's row for a Plastic main folder that didn't update after a merge hands it to the agent (B22-69).
+  'git.askClaude': 'phone',
   'git.syncFork': 'mac',
   'git.syncForkWithClaude': 'mac',
   'git.github': 'mac',

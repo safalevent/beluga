@@ -12,7 +12,11 @@ describe('a main folder that didn’t update after a merge', () => {
     for (const items of [allNeeds(state), needsYou(state)]) {
       const item = items.find((n) => n.id.startsWith('main-stuck:p1'));
       expect(item?.title).toContain('m.txt');
-      expect(item?.actions?.[0]?.method).toBe('needs.dismiss');
+      // One press asks the agent to finish the update (B22-69); Got It only dismisses.
+      expect(item?.actions?.map((a) => [a.method, a.args])).toEqual([
+        ['git.askClaude', ['p1', stuck.why]],
+        ['needs.dismiss', [item!.id]],
+      ]);
     }
   });
 

@@ -38,7 +38,7 @@ export function AskBanner({ wsId }: { wsId: string }) {
   const sync = useApp((st) => findWorkspace(st.projects, wsId)?.purpose === 'sync_main');
   const running = useApp((st) => activityOf(st.log, `ws:${wsId}`).running);
   const change = useChangeWords();
-  if (sync) return <SyncBanner running={running} />;
+  if (sync) return <SyncBanner wsId={wsId} running={running} />;
   return (
     <div className={s.wrap}>
       <div className={s.banner} role="note" aria-label="Questions only">
@@ -56,7 +56,14 @@ export function AskBanner({ wsId }: { wsId: string }) {
  * A conversation where Claude brings main up to date ("Let Claude handle it" on the project
  * home): that one run may sync git in the main folder; afterwards it's questions only again.
  */
-function SyncBanner({ running }: { running: boolean }) {
+function SyncBanner({ wsId, running }: { wsId: string; running: boolean }) {
+  // A Plastic project's run syncs Plastic, not (only) git (B22-69).
+  const plastic = useApp((st) => st.projects.find((p) => p.workspaces.some((w) => w.id === wsId))?.plastic);
+  const may = plastic?.native
+    ? 'it may only bring Plastic’s new changesets in here (cm update) and resolve what clashes with your pending changes. It keeps your changes and checks nothing in.'
+    : plastic
+      ? 'it may only sync git and Plastic here (fetch, merge, cm update, resolve conflicts). It keeps your changes, checks in only what main’s commits changed, and never pushes.'
+      : 'it may only sync git here (fetch, merge or rebase, stash, resolve conflicts). It keeps your changes and never pushes.';
   return (
     <div className={s.wrap}>
       <div className={s.banner} role="note" aria-label={running ? 'Your agent is updating main' : 'Updating main'}>
@@ -64,7 +71,7 @@ function SyncBanner({ running }: { running: boolean }) {
         <span className={s.text}>
           {running ? (
             <>
-              <span className={s.lead}>Your agent is updating main</span> — it may only sync git here (fetch, merge or rebase, stash, resolve conflicts). It keeps your changes and never pushes.
+              <span className={s.lead}>Your agent is updating main</span> — {may}
             </>
           ) : (
             <>
