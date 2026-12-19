@@ -2533,7 +2533,10 @@ export class WorkspaceController {
     if (!out) return false;
     await this.refresh();
     if (!out.checkedIn.length) return (this.deps.toast('Nothing of this task is pending in the main folder', 'info'), false);
-    this.deps.toast(`Checked in ${out.checkedIn.length} file${out.checkedIn.length === 1 ? '' : 's'}${out.changeset !== undefined ? ` as cs:${out.changeset}` : ''}`, 'success');
+    const said = `Checked in ${out.checkedIn.length} file${out.checkedIn.length === 1 ? '' : 's'}${out.changeset !== undefined ? ` as cs:${out.changeset}` : ''}`;
+    this.deps.toast(said, 'success');
+    // The Mac draws no toasts: the chat says it too, as Plastic's own check-in does.
+    this.deps.store.dispatch({ type: 'system', channel: `${WS_PREFIX}${id}`, text: `${said}${ws?.base ? ` on ${ws.base}` : ''}. Your other pending changes stay pending.` });
     this.emit({ kind: 'merged', id });
     return true;
   }
