@@ -1,10 +1,19 @@
-import { type ChildProcess, spawn } from 'node:child_process';
+import { type ChildProcess, spawn, spawnSync } from 'node:child_process';
 import os from 'node:os';
 import type { SpawnOptions, SpawnedProcess } from '@anthropic-ai/claude-agent-sdk';
 import type { RunProcess } from '../../types.js';
 
 /** How long Claude Code gets to exit on SIGTERM before it's killed outright. */
 const KILL_GRACE_MS = 3_000;
+
+/**
+ * Windows: end a process and everything it started, before anything else ends it. taskkill /T reads the tree
+ * from the living process, so it waits: the SDK closes Claude Code right after, and its shells would be orphans.
+ */
+function endTree(child: ChildProcess): void {
+  if (child.pid === undefined || !running(child)) return;
+  spawnSync('taskkill', ['/pid', String(child.pid), '/T', '/F'], { stdio: 'ignore', windowsHide: true, timeout: 10_000 });
+}
 
 /** Whether a child process still runs. */
 const running = (child: ChildProcess): boolean => child.exitCode === null && child.signalCode === null;
@@ -26,8 +35,10 @@ function exited(child: ChildProcess, ms: number): Promise<boolean> {
 }
 
 /** End a process for sure: SIGTERM, then SIGKILL after `graceMs`. Resolves once it's gone. */
-export async function endProcess(child: ChildProcess, graceMs = KILL_GRACE_MS): Promise<void> {
+export async function endProcess(child: ChildProcess, graceMs = KILL_GRACE_MS, platform: NodeJS.Platform = process.platform): Promise<void> {
   if (!running(child)) return;
+  // Windows has no SIGTERM to pass on: end the tree, so the turn's shells go too (B22-83).
+  if (platform === 'win32') endTree(child);
   child.kill('SIGTERM');
   if (await exited(child, graceMs)) return;
   child.kill('SIGKILL');
@@ -67,10 +78,17 @@ export function niceForWorktree(pid: number, env: Readonly<Record<string, string
  * the only way a crash keeps its last words (see shared/run-failure.ts). A worktree's run is niced
  * (see niceForWorktree) before it starts anything.
  */
-export function trackedSpawn(onSpawn: (proc: RunProcess) => void, onStderr?: (chunk: string) => void): { spawn: (options: SpawnOptions) => SpawnedProcess } {
+export function trackedSpawn(onSpawn: (proc: RunProcess) => void, onStderr?: (chunk: string) => void, platform: NodeJS.Platform = process.platform): { spawn: (options: SpawnOptions) => SpawnedProcess } {
   return {
     spawn: ({ command, args, cwd, env, signal }) => {
-      const child = spawn(command, args, { cwd, env, signal, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
+      // Windows ends only the process itself on abort: the shells a turn started (a `sleep`, a dev server) went on
+      // holding the task's folder, so Archive and Delete refused (B22-83). There a stop ends the whole tree.
+      const tree = platform === 'win32';
+      const child = spawn(command, args, { cwd, env, ...(tree ? {} : { signal }), stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
+      if (tree && signal) {
+        if (signal.aborted) endTree(child);
+        else signal.addEventListener('abort', () => endTree(child), { once: true });
+      }
       if (child.pid !== undefined) niceForWorktree(child.pid, env);
       child.stderr.setEncoding('utf8');
       child.stderr.on('data', (chunk: string) => onStderr?.(chunk));
