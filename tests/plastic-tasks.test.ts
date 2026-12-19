@@ -524,7 +524,7 @@ describe('bringing the parent in never keeps one side only', () => {
 });
 
 describe('merging branches into a plan’s branch', () => {
-  it('a file that isn’t text, changed on both sides, is the Plastic client’s: nothing is left half-merged', async () => {
+  it('a file that isn’t text, changed on both sides, waits for a side with both sides said (B22-60): nothing is left half-merged', async () => {
     const base = tmp();
     const dir = path.join(base, 'bases', 'plan');
     const { cm, calls } = fakeCm((args) => {
@@ -534,9 +534,9 @@ describe('merging branches into a plan’s branch', () => {
       return args[0] === 'cat' ? '\x89PNG\0\x01' : '';
     });
     const o = { root: path.join(base, 'game'), dir, workspace: 'beluga-merge-x', branch: '/main/beluga-plan-x', branches: ['/main/beluga-plan-x/beluga-a'] };
-    await expect(combineOnPlastic(cm, o)).rejects.toThrow(/^(?!.*Resolve Conflicts).*pic\.png .*Plastic client/);
+    expect(await combineOnPlastic(cm, o)).toMatchObject({ ok: false, merging: '/main/beluga-plan-x/beluga-a', files: ['pic.png'], plastic: true, binary: [{ file: 'pic.png' }] });
     expect(calls.some((c) => c.args.includes('--keepdestination'))).toBe(false);
-    // The owner merged it in the Plastic client: the next try finds nothing to merge, and the workspace goes.
+    // The owner merged it in the Plastic client all the same: the next try finds nothing to merge, and the workspace goes.
     const after = fakeCm((args) => (args[0] === 'merge' ? 'No merges detected\n' : args[0] === 'status' ? 'STATUS 9 game\n' : ''));
     expect(await combineOnPlastic(after.cm, o)).toEqual({ ok: true, branch: '/main/beluga-plan-x' });
     expect(after.calls.map((c) => c.args.slice(0, 2).join(' '))).toEqual(['status --machinereadable', 'diff br:/main/beluga-plan-x/beluga-a', 'merge br:/main/beluga-plan-x/beluga-a', 'merge br:/main/beluga-plan-x/beluga-a', 'workspace delete']);
