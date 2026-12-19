@@ -938,7 +938,24 @@ export async function neededBranches(repo: string, branches: readonly string[], 
 export type CombineResult =
   | { readonly ok: true; readonly branch: string }
   /** `merging` conflicted: the merge is left in `dir` to fix (conflict markers in `files`). */
-  | { readonly ok: false; readonly branch: string; readonly dir: string; readonly merging: string; readonly files: readonly string[]; /** In a Plastic workspace (Beluga checks the fix in), not a git worktree. */ readonly plastic?: true };
+  | {
+      readonly ok: false;
+      readonly branch: string;
+      readonly dir: string;
+      readonly merging: string;
+      readonly files: readonly string[];
+      /** In a Plastic workspace (Beluga checks the fix in), not a git worktree. */
+      readonly plastic?: true;
+      /** Plastic: files that aren't text, changed on both sides, still without a side to keep (`branch`: what `branch` has, `merging`: what the merged branch has). Nothing was merged for them. */
+      readonly binary?: readonly CombineBinary[];
+    };
+
+/** A file that isn't text in a combine that stopped: each side's size and time (B22-60). */
+export interface CombineBinary {
+  readonly file: string;
+  readonly branch: { readonly size?: number; readonly at?: number };
+  readonly merging: { readonly size?: number; readonly at?: number };
+}
 
 /** A conflict marker line (git's, and Beluga's own for Plastic). */
 export const MARKER = /^(<{7}|>{7})( |$)|^={7}$/m;

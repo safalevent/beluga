@@ -15,7 +15,7 @@ import { coherenceWarnings, warningsText } from './coherence.js';
 import { DraftReviewer } from './draft-review.js';
 import { dropEpics, syncEpics } from './epics.js';
 import type { BodyInput, PlanOp, TaskInput } from './edit.js';
-import { type Autonomy, type Plan, type PlanRole, type TestsAt, activeDecisions, allTasks, autonomyOf, checkerOf, filedUnder, findMilestone, planAutonomy, planForHome, planTaskOfIssue, planTitle, plansOfHome, reviewerOf, roleAgent } from './model.js';
+import { type Autonomy, type Plan, type PlanKeepSide, type PlanMainKeepSide, type PlanRole, type TestsAt, activeDecisions, allTasks, autonomyOf, checkerOf, filedUnder, findMilestone, planAutonomy, planForHome, planTaskOfIssue, planTitle, plansOfHome, reviewerOf, roleAgent } from './model.js';
 import { PlanMover } from './move-work.js';
 import { PlanCarry, landCarried } from './carry.js';
 import { answersTo, issueForWorkspace } from '../board/model.js';
@@ -583,8 +583,8 @@ export class PlansWork {
     return plan;
   }
 
-  pass(id: string, milestone: string): Plan {
-    return this.pilot.pass(id, milestone, this.me());
+  pass(id: string, milestone: string, keep?: Readonly<Record<string, PlanKeepSide>>): Plan {
+    return this.pilot.pass(id, milestone, this.me(), keep);
   }
 
   /** “Tidy up N merged task worktrees?”: only Yes merges and clears them away (see PlanPilot.tidyUp). */
@@ -645,8 +645,8 @@ export class PlansWork {
     return this.pilot.mergePr(id, opts);
   }
 
-  mergeLocal(id: string): Promise<Plan> {
-    return this.pilot.mergeLocal(id);
+  mergeLocal(id: string, keep?: Readonly<Record<string, PlanMainKeepSide>>): Promise<Plan> {
+    return this.pilot.mergeLocal(id, keep);
   }
 
   /** The project's own last step (beluga.json "planDone"): tasks to a status, or the plan's agent asked. */

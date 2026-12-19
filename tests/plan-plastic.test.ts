@@ -37,6 +37,7 @@ const { BoardWork } = await import('../src/core/board/work.js');
 const { Store, initialState } = await import('../src/core/store.js');
 const { Plans } = await import('../src/core/plans/plans.js');
 const { PlansWork } = await import('../src/core/plans/work.js');
+const { needsYou } = await import('../src/companion/needs-you.js');
 type WorkspaceController = import('../src/core/workspace-controller.js').WorkspaceController;
 type Workspace = import('../src/workspaces/types.js').Workspace;
 
@@ -69,6 +70,8 @@ function plasticServer(root: string) {
   let pinned = false;
   const merging = new Map<string, string>();
   const reviews: string[] = [];
+  // A review's state as a reviewer set it in Plastic, by its id.
+  const reviewStatus = new Map<number, string>();
   const at = (b: string): string => text.get(branches.get(b)!.head)!;
   const checkIn = (branch: string, content: string, from?: string): number => {
     const b = branches.get(branch)!;
@@ -109,6 +112,7 @@ function plasticServer(root: string) {
         writeFileSync(path.join(cwd, 'm.txt'), at(br(args[1])));
         return '';
       case 'find': {
+        if (args[1] === 'review' && /where id=/.test(args[2]!)) return `Status ${reviewStatus.get(Number(/id=(\d+)/.exec(args[2]!)![1])) ?? 'Under review'}\n`;
         if (args[1] === 'review') return reviews.includes(/'br:(.+)'/.exec(args[2]!)![1]!) ? `${29 + reviews.indexOf(/'br:(.+)'/.exec(args[2]!)![1]!)}\n` : '';
         const b = /branch='([^']+)'/.exec(args[2]!)?.[1];
         const after = Number(/changesetid > (\d+)/.exec(args[2]!)?.[1] ?? -1);
@@ -123,7 +127,8 @@ function plasticServer(root: string) {
         const to = args.find((a) => a.startsWith('--to='));
         const dst = to ? br(to) : on.get(cwd)!;
         if (upToDate(src, dst)) return 'No merges detected\n';
-        const both = at(src) !== BASE && at(dst) !== BASE && at(src) !== at(dst);
+        // dst merged into src at dst's head already: src has all of dst, so it only replaces it.
+        const both = at(src) !== BASE && at(dst) !== BASE && at(src) !== at(dst) && merged.get(`${dst}>${src}`) !== branches.get(dst)!.head;
         const line = `The file /m.txt needs to be merged from cs:${branches.get(src)!.head} to cs:${branches.get(dst)!.head} base cs:7. Changed by both contributors.\n`;
         if (!args.includes('--merge')) return both ? line : `The file /m.txt#cs:${branches.get(src)!.head} was modified on source and will replace the destination version\n`;
         if (to) {
@@ -134,8 +139,11 @@ function plasticServer(root: string) {
         if (!both) writeFileSync(path.join(cwd, 'm.txt'), at(src));
         return both ? `${line}Merging ${path.join(cwd, 'm.txt')}\nMerge done\n` : 'Merge done\n';
       }
-      case 'cat':
-        return text.get(Number(/#cs:(\d+)@/.exec(args[1]!)![1]));
+      case 'cat': {
+        const out = text.get(Number(/#cs:(\d+)@/.exec(args[1]!)![1]));
+        const file = args.find((a) => a.startsWith('--file='));
+        return file ? (writeFileSync(file.slice('--file='.length), out!), '') : out;
+      }
       case 'checkin': {
         const b = on.get(cwd)!;
         const cs = checkIn(b, readFileSync(path.join(cwd, 'm.txt'), 'utf8'), merging.get(cwd));
@@ -153,7 +161,7 @@ function plasticServer(root: string) {
         return '';
     }
   });
-  return { cm, calls, branches, at, checkIn, on, pin: (cs: number) => ((pinned = true), (rootCs = cs)), rootCs: () => rootCs };
+  return { cm, calls, branches, at, checkIn, on, reviewStatus, pin: (cs: number) => ((pinned = true), (rootCs = cs)), rootCs: () => rootCs };
 }
 
 const BODY = {
@@ -270,6 +278,45 @@ describe('a plan on a Plastic-mode project', () => {
     expect(ran).toEqual([]);
   });
 
+  it('a file that isn’t text changed in a task and on the plan’s branch waits for a side on the plan’s page, then merges with it (B22-60)', async () => {
+    const t = await plasticPlan();
+    const planBranch = t.plans.need(t.plan.id).branch!;
+    const auth = t.issue('Auth on payment routes');
+    const retries = t.issue('Idempotent webhooks');
+    // m.txt stands in for a sprite: a NUL makes it binary to Beluga.
+    t.checkIn(auth.branch!, 'PNG\0auth');
+    t.checkIn(retries.branch!, 'PNG\0retries');
+    for (const i of [auth, retries]) t.board.update(i.id, { status: 'in_review' }, t.boardWork.myClaude());
+    await new Promise((r) => setTimeout(r, 10));
+    t.work.pass(t.plan.id, 'safe');
+    await waitFor(() => Boolean(t.plans.need(t.plan.id).merging?.safe?.conflict));
+    const conflict = t.plans.need(t.plan.id).merging!.safe!.conflict!;
+    expect(conflict).toMatchObject({ merging: retries.branch, files: ['m.txt'], binary: [{ file: 'm.txt', task: {}, plan: { size: 'PNG\0auth'.length } }] });
+    // No agent is asked, and it isn't tried again by itself.
+    expect(t.asked.some((a) => a.prompt.includes(conflict.dir))).toBe(false);
+    expect(t.at(planBranch)).toBe('PNG\0auth');
+    // The phone's Needs You card names it with both sides, and keeps one side (B22-90): no Pass that does nothing.
+    const card = needsYou(t.store.getState()).find((n) => n.id.startsWith(`plan:${t.plan.id}:sides:safe:`))!;
+    expect(card.detail).toContain('m.txt: the task’s');
+    expect(card.actions.map((a) => [a.label, a.method, a.args])).toEqual([
+      ['Keep the task’s', 'plans.pass', [t.plan.id, 'safe', { 'm.txt': 'task' }]],
+      ['Keep the plan’s', 'plans.pass', [t.plan.id, 'safe', { 'm.txt': 'plan' }]],
+    ]);
+    expect(needsYou(t.store.getState()).some((n) => n.actions.some((a) => a.label === 'Pass'))).toBe(false);
+    // Passed without a side for each: refused, and it still waits.
+    expect(() => t.work.pass(t.plan.id, 'safe', {})).toThrow(/Keep a side of m\.txt/);
+    expect(t.plans.need(t.plan.id).merging?.safe?.conflict?.binary).toHaveLength(1);
+
+    // Keep the task's: merged with cm, checked in on the plan's branch, and the milestone passes.
+    t.work.pass(t.plan.id, 'safe', { 'm.txt': 'task' });
+    await waitFor(() => Boolean(t.plans.need(t.plan.id).runs.safe?.passedAt));
+    expect(t.at(planBranch)).toBe('PNG\0retries');
+    expect(existsSync(conflict.dir)).toBe(false);
+    // The workspace merge never waits on cm's Mergetool.
+    for (const c of t.calls.filter((c) => c.args[0] === 'merge' && c.args.includes('--merge'))) expect(c.args).toContain('--nointeractiveresolution');
+    expect(ran).toEqual([]);
+  });
+
   it('merges into /main on the server with the main folder on a changeset, leaves the folder there, and says so on the plan (decision on-changeset)', async () => {
     const t = await plasticPlan();
     const auth = t.issue('Auth on payment routes');
@@ -287,8 +334,9 @@ describe('a plan on a Plastic-mode project', () => {
     expect(JSON.stringify(t.plans.need(t.plan.id))).toContain('The main folder is on cs:7, not on a branch, so it stays there');
   });
 
-  it('never starts the final merge when its preview finds a conflict: cm 11 would open its Mergetool window (B22-44)', async () => {
+  it('a final merge that conflicts brings /main into the plan’s branch, the plan’s agent solves it there, and then it merges; never a merge-to into /main on a conflict (B22-44, B22-61)', async () => {
     const t = await plasticPlan();
+    const planBranch = t.plans.need(t.plan.id).branch!;
     const auth = t.issue('Auth on payment routes');
     t.checkIn(auth.branch!, 'l1\nAUTH\nl3\nl4\nl5\n');
     for (const title of ['Auth on payment routes', 'Idempotent webhooks']) t.board.update(t.issue(title).id, { status: 'in_review' }, t.boardWork.myClaude());
@@ -297,11 +345,60 @@ describe('a plan on a Plastic-mode project', () => {
     await waitFor(() => Boolean(t.plans.need(t.plan.id).runs.safe?.passedAt));
     // A teammate changed the same line on /main since.
     t.checkIn('/main', 'l1\nTEAMMATE\nl3\nl4\nl5\n');
-    const said = await t.work.mergeLocal(t.plan.id).then(() => JSON.stringify(t.plans.need(t.plan.id)), (err: unknown) => String(err));
-    expect(said).toContain('m.txt');
-    expect(t.calls.some((c) => c.args[0] === 'merge' && c.args.includes('--to=br:/main') && c.args.includes('--merge'))).toBe(false);
+    await t.work.mergeLocal(t.plan.id);
+    const along = (): NonNullable<NonNullable<ReturnType<typeof t.plans.need>['along']>[string]> => t.plans.need(t.plan.id).along![t.project.id]!;
+    await waitFor(() => Boolean(along().mainMerge?.conflict));
+    // Nothing changed in /main: cm 11 would open its Mergetool window on a conflicting merge-to.
+    const intoMain = (): boolean => t.calls.some((c) => c.args[0] === 'merge' && c.args.includes('--to=br:/main') && c.args.includes('--merge'));
+    expect(intoMain()).toBe(false);
     expect(t.at('/main')).toBe('l1\nTEAMMATE\nl3\nl4\nl5\n');
     expect(t.plans.need(t.plan.id).shipped).toBeUndefined();
+    // /main is brought into a hidden workspace on the plan's branch, with Beluga's markers, and the plan's agent asked to solve it.
+    const conflict = along().mainMerge!.conflict!;
+    expect(along().mainMerge).toMatchObject({ main: '/main', then: 'merge' });
+    expect(t.on.get(conflict.dir)).toBe(planBranch);
+    expect(readFileSync(path.join(conflict.dir, 'm.txt'), 'utf8')).toBe(`l1\n<<<<<<< ${planBranch}\nAUTH\n=======\nTEAMMATE\n>>>>>>> /main\nl3\nl4\nl5\n`);
+    const fixup = t.asked.filter((a) => a.channel === t.home && a.prompt.includes(conflict.dir));
+    expect(fixup).toHaveLength(1);
+    expect(fixup[0]!.prompt).toContain('then merges the plan into /main');
+    expect(fixup[0]!.prompt).toContain("don't run git or cm");
+
+    // Solved: Beluga checks the solve in on the plan's branch, then merges the plan into /main.
+    t.run('started', 'fix-main');
+    writeFileSync(path.join(conflict.dir, 'm.txt'), 'l1\nAUTH and TEAMMATE\nl3\nl4\nl5\n');
+    t.run('done', 'fix-main');
+    await waitFor(() => Boolean(t.plans.need(t.plan.id).shipped));
+    expect(t.at('/main')).toBe('l1\nAUTH and TEAMMATE\nl3\nl4\nl5\n');
+    expect(t.plans.need(t.plan.id).shipped).toMatchObject({ how: 'local' });
+    expect(along().mainMerge).toBeUndefined();
+    expect(t.issue('Auth on payment routes').status).toBe('done');
+    expect(ran).toEqual([]);
+  });
+
+  it('a final merge that meets a file that isn’t text waits for a side of it, then merges with that side (B22-61)', async () => {
+    const t = await plasticPlan();
+    t.checkIn(t.issue('Auth on payment routes').branch!, 'PNG\0auth');
+    for (const title of ['Auth on payment routes', 'Idempotent webhooks']) t.board.update(t.issue(title).id, { status: 'in_review' }, t.boardWork.myClaude());
+    await new Promise((r) => setTimeout(r, 10));
+    t.work.pass(t.plan.id, 'safe');
+    await waitFor(() => Boolean(t.plans.need(t.plan.id).runs.safe?.passedAt));
+    t.checkIn('/main', 'PNG\0mate');
+    await t.work.mergeLocal(t.plan.id);
+    const mainMerge = () => t.plans.need(t.plan.id).along![t.project.id]!.mainMerge;
+    await waitFor(() => Boolean(mainMerge()?.conflict));
+    expect(mainMerge()!.conflict).toMatchObject({ files: ['m.txt'], binary: [{ file: 'm.txt' }] });
+    expect(t.asked.some((a) => a.prompt.includes(mainMerge()!.conflict!.dir))).toBe(false);
+    await expect(t.work.mergeLocal(t.plan.id, {})).rejects.toThrow(/Keep a side of m\.txt/);
+    // The phone's card for it (B22-90), on a plan whose every milestone passed.
+    const card = needsYou(t.store.getState()).find((n) => n.id.startsWith(`plan:${t.plan.id}:main-sides:`))!;
+    expect(card.actions.map((a) => [a.method, a.args])).toEqual([
+      ['plans.mergeLocal', [t.plan.id, { 'm.txt': 'main' }]],
+      ['plans.mergeLocal', [t.plan.id, { 'm.txt': 'plan' }]],
+    ]);
+    await t.work.mergeLocal(t.plan.id, { 'm.txt': 'main' });
+    await waitFor(() => Boolean(t.plans.need(t.plan.id).shipped));
+    expect(t.at('/main')).toBe('PNG\0mate');
+    expect(ran).toEqual([]);
   });
 
   it('with Finished tasks: Request a Plastic review, the last step opens a review on the plan’s branch; its tasks are Done once it’s merged', async () => {
@@ -320,7 +417,7 @@ describe('a plan on a Plastic-mode project', () => {
     expect(t.plans.need(t.plan.id).along?.[t.project.id]?.pr).toMatchObject({ number: 29, state: 'OPEN', review: 'REVIEW_REQUIRED' });
     expect(t.plans.need(t.plan.id).shipped).toBeUndefined();
     expect(t.at('/main')).toBe(BASE);
-    await expect(t.work.mergePr(t.plan.id)).rejects.toThrow(/merge its branch in Plastic/);
+    await expect(t.work.mergePr(t.plan.id)).rejects.toThrow(/use Merge on the plan’s page, or merge its branch in Plastic/);
 
     // A reviewer merges it in Plastic: the next look sees the branch in /main.
     await t.work.pilot.pollPrs('now');
@@ -328,6 +425,36 @@ describe('a plan on a Plastic-mode project', () => {
     await t.cm(t.root, ['merge', `br:${planBranch}`, '--to=br:/main', '--merge']);
     await t.work.pilot.pollPrs('now');
     expect(t.plans.need(t.plan.id).shipped).toMatchObject({ how: 'pr', number: 29 });
+    expect(t.issue('Idempotent webhooks').status).toBe('done');
+    expect(ran).toEqual([]);
+  });
+
+  it('with a Plastic review open: its status follows Plastic, and Merge on the plan’s page merges into /main; its tasks are Done (B22-63)', async () => {
+    const t = await plasticPlan();
+    const planBranch = t.plans.need(t.plan.id).branch!;
+    t.checkIn(t.issue('Auth on payment routes').branch!, 'l1\nAUTH\nl3\nl4\nl5\n');
+    for (const title of ['Auth on payment routes', 'Idempotent webhooks']) t.board.update(t.issue(title).id, { status: 'in_review' }, t.boardWork.myClaude());
+    await new Promise((r) => setTimeout(r, 10));
+    t.work.pass(t.plan.id, 'safe');
+    await waitFor(() => Boolean(t.plans.need(t.plan.id).runs.safe?.passedAt));
+    t.board.setFinish(t.project.id, 'review');
+    await t.work.mergeLocal(t.plan.id);
+    const pr = () => t.plans.need(t.plan.id).along?.[t.project.id]?.pr;
+    expect(pr()).toMatchObject({ number: 29, state: 'OPEN', review: 'REVIEW_REQUIRED' });
+    // A reviewer marks it Reviewed in Plastic: the next look says so.
+    t.reviewStatus.set(29, 'Reviewed');
+    await t.work.pilot.pollPrs('now');
+    expect(pr()).toMatchObject({ state: 'OPEN', review: 'APPROVED' });
+    t.reviewStatus.set(29, 'Rework required');
+    await t.work.pilot.pollPrs('now');
+    expect(pr()).toMatchObject({ review: 'CHANGES_REQUESTED' });
+
+    // Merge on the plan's page: the merge itself, not a second review.
+    await t.work.mergeLocal(t.plan.id);
+    expect(t.calls.filter((c) => c.args[0] === 'codereview')).toHaveLength(1);
+    expect(t.at('/main')).toBe('l1\nAUTH\nl3\nl4\nl5\n');
+    expect(t.calls.some((c) => c.args[0] === 'merge' && c.args[1] === `br:${planBranch}` && c.args.includes('--to=br:/main') && c.args.includes('--merge'))).toBe(true);
+    expect(t.plans.need(t.plan.id).shipped).toMatchObject({ how: 'local' });
     expect(t.issue('Idempotent webhooks').status).toBe('done');
     expect(ran).toEqual([]);
   });

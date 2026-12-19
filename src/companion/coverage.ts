@@ -572,7 +572,8 @@ export const PHONE: Record<Method, Side> = {
   'plans.sendBack': 'phone',
   'plans.openPr': 'mac',
   'plans.mergePr': 'mac',
-  'plans.mergeLocal': 'mac',
+  // Only from the Needs You card of a final merge waiting for a side of a binary file (B22-90).
+  'plans.mergeLocal': 'phone',
   'plans.finish': 'mac',
   'projects.setPlanDone': 'mac',
   'plans.bringInMain': 'mac',

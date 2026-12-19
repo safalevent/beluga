@@ -27,6 +27,8 @@ export const lastStepRan = (activity: readonly { readonly kind: string }[]): boo
  * Where a plan's branch merges, in words (B2-83). A Plastic plan's branch is a child branch
  * ("/main/beluga-plan-x"): it merges into its parent on the Plastic server, never "into main here".
  */
+/** The branch a plan merges into: a Plastic plan's parent branch (/main/dev), else main. */
+export const planTarget = (branch: string | undefined): string => (branch?.startsWith('/') ? branch.slice(0, branch.lastIndexOf('/')) || '/main' : 'main');
 export const planInto = (branch: string | undefined): string => {
   const parent = branch?.startsWith('/') ? branch.slice(0, branch.lastIndexOf('/')) : '';
   return parent ? `into ${parent} on Plastic` : 'into main here';

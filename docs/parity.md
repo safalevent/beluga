@@ -439,7 +439,7 @@ Columns: **Core** is the API method or intent it uses; **Mac** is where you find
 | `workspaces.ports` | – the ports a worktree's servers listen on, for forwarding a computer's to this Mac (the Ports tab is BLG-802) |
 | `workspaces.askClaudeToReview` | ✓ |
 | `workspaces.askClaudeToMerge` | ✓ a Plastic task merges by itself when the agent's turn ends; the MCP tool `merge_worktree` with `handleConflicts` does the same, and with `force` also for uncommitted files in the main folder that the merge would overwrite (kept); on Plastic, `force` starts an agent's update of a main folder that couldn't follow the merge for its own changed files |
-| `workspaces.binarySides` | Resolve Conflicts… on a Plastic task: each file that isn't text and changed on both sides shows both sides (size, date) with **Keep the task's** and **Keep the branch's**; the picks go with `workspaces.askClaudeToMerge`. Not on the phone |
+| `workspaces.binarySides` | Resolve Conflicts… on a Plastic task: each file that isn't text and changed on both sides shows both sides (size, date) with **Keep the task's** and **Keep the branch's**; the picks go with `workspaces.askClaudeToMerge`. Not on the phone for a task (it says to pick on the computer, B22-73); a plan's binary files are picked from its Needs You card (`plans.pass` / `plans.mergeLocal`, B22-90) |
 | `workspaces.finish` | ✓ the branch control's lead step when Project Settings › When a plan is ready is Move its tasks (Move Task to In Review/Done) or Ask the agent (Ask Your Agent to Finish…); Merge into main here makes Merge into main Here… lead instead of Create PR; the phone's branch step `finish` |
 | `workspaces.fixFailedStep` | ✓ A branch step that didn't go (BLG-1428): the alert says what it said, and Fix with Your Agent asks the worktree's agent in its chat (Push main and Update main go to a sync chat, `git.askClaude`). Mac only: the phone's branch steps answer in words |
 | `workspaces.compact` | ✓ |
@@ -845,11 +845,11 @@ Columns: **Core** is the API method or intent it uses; **Mac** is where you find
 | `plans.setRoleAgent` | ✓ a plan's header agents button (one name, or “3 Agents”) › Planner ▸ · Builder ▸ · Checker ▸ (BLG-982), each named with its model as Plan Settings says it, ▸ agent ▸ model: who plans, builds or checks from now on (the toast says what changes); ⋯ › Plan Settings… › Agents, New Plan's own row (one agent, or Mix Agents: any runtime and model per part), saved with the rest of the sheet; the phone's plan page › ⋯ › Plans with / Builds with / Checks with (1.58) |
 | `plans.setFullAuto` | ✓ a plan's “Runs on …” › Autopilot › Never wait for me (BLG-981), and ⋯ › Plan Settings… › Autopilot › Never wait for me (saved with the rest of the sheet); the header then says Runs on Full Autopilot; the phone's How it runs › Full Autopilot (1.58) · external agents: refused, as Full Autopilot answers approvals for you |
 | `plans.setTestsAt` | ✓ a plan's ⋯ › When to Run Tests ▸ (each milestone, or once at the end), and ⋯ › Plan Settings… › When to run tests |
-| `plans.pass` | ✓ Pass Milestone on a plan's page |
+| `plans.pass` | ✓ Pass Milestone on a plan's page; on Plastic, Keep and Merge for a milestone waiting for a side of its binary files (B22-60). The phone's Needs You card names each file with both sides and keeps the task's or the plan's side of all of them (B22-90) |
 | `plans.recheck` | ✓ Check Again on a milestone the agent is checking or that failed its check |
 | `plans.openPr` | ✓ Open PR on a plan whose every milestone passed (plan/<slug> → main, one in each of its projects) |
 | `plans.mergePr` | ✓ Merge on GitHub (or Merge When Checks Pass, ⋯ › Merge Now) once the plan's pull request is open |
-| `plans.mergeLocal` | ✓ ⋯ › Merge into Main Locally on a plan ready to ship |
+| `plans.mergeLocal` | ✓ ⋯ › Merge into Main Locally on a plan ready to ship; on Plastic, Merge into P (also with a Plastic review open, B22-63) and Keep and Merge for a final merge waiting for a side of its binary files (B22-61). The phone: only that pick, from its Needs You card, one side for all files (1.74, B22-90) |
 | `plans.finish` | ✓ Move Tasks to In Review / Done, or Ask Your Agent, on a plan ready to ship, for each project whose beluga.json says so |
 | `plans.bringInMain` | ✓ Resolve Conflicts on a plan whose pull request conflicts with main (in the project where it does) |
 | `plans.retryConflicts` | ✓ Ask Claude Again on a plan's conflict that waits for you |

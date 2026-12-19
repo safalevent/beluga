@@ -164,6 +164,8 @@ export const PhoneCalls = {
   'plans.resumeTask': entry('plans.resumeTask', z.string()),
   // Ask Claude again about a plan's merge conflict, from its Needs You card.
   'plans.retryConflicts': entry('plans.retryConflicts', done),
+  // 1.74 (B22-90): keep a side of a Plastic plan's final merge's binary files, from its Needs You card.
+  'plans.mergeLocal': entry('plans.mergeLocal', done),
   'companion.older': entry('companion.older', OlderResult),
   'companion.ask': entry('companion.ask', AskResult),
   'companion.post': entry('companion.post', done),
