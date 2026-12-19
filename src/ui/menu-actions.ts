@@ -21,6 +21,25 @@ export interface MenuContext {
   readonly openFolder: (dir: string) => void;
   readonly runUiAction: (action: UiAction) => void;
   readonly write: (data: string) => void;
+  /** An archive or delete picked here didn't go, and why: for a window that draws no toasts (the daemon's toast says it too). */
+  readonly failed?: (wsId: string, step: { readonly id: string; readonly label: string }, why: string) => void;
+}
+
+const ARCHIVE = { id: 'archive', label: 'Archive' } as const;
+const DELETE = { id: 'delete', label: 'Delete' } as const;
+
+/** Waits for an archive's or delete's answer: false (or a throw) is told to `ctx.failed`, with what the daemon said. */
+function answered(ctx: MenuContext, wsId: string, step: { readonly id: string; readonly label: string }, call: () => Promise<unknown>): void {
+  if (!ctx.failed) return void call().catch(() => undefined);
+  const before = ctx.client.store.getState().toast?.id;
+  const said = (): string => {
+    const t = ctx.client.store.getState().toast;
+    return t && t.id !== before && (t.level === 'warn' || t.level === 'error') ? t.text : `${step.label} didn’t go through.`;
+  };
+  void call().then(
+    (ok) => void (ok === false && ctx.failed?.(wsId, step, said())),
+    (err: unknown) => ctx.failed?.(wsId, step, err instanceof Error ? err.message : said()),
+  );
 }
 
 /** Run the option picked in a menu (by click, Enter or its number). */
@@ -88,13 +107,13 @@ export function runMenu(ctx: MenuContext, menu: MenuKind, index: number): void {
       return;
     case 'confirm-archive':
     case 'confirm-archive-force':
-      if (confirmId) void api.workspaces.archive(confirmId, option.id === 'confirm-archive-force');
+      if (confirmId) answered(ctx, confirmId, ARCHIVE, () => api.workspaces.archive(confirmId, option.id === 'confirm-archive-force'));
       return;
     case 'confirm-commit-archive':
-      if (confirmId) void api.workspaces.commit(confirmId).then(() => void api.workspaces.archive(confirmId));
+      if (confirmId) void api.workspaces.commit(confirmId).then(() => answered(ctx, confirmId, ARCHIVE, () => api.workspaces.archive(confirmId)));
       return;
     case 'confirm-delete':
-      if (confirmId) void api.workspaces.remove(confirmId, { told: told(menu) });
+      if (confirmId) answered(ctx, confirmId, DELETE, () => api.workspaces.remove(confirmId, { told: told(menu) }));
       return;
     case 'confirm-archive-env':
     case 'confirm-delete-env':
@@ -102,7 +121,7 @@ export function runMenu(ctx: MenuContext, menu: MenuKind, index: number): void {
     case 'confirm-delete-env-all':
       if (confirmId) {
         // -all: keys removed in the worktree go from the main folder's file too.
-        void api.workspaces.applyEnvBack(confirmId, option.id.endsWith('-all')).then(() => void (option.id.startsWith('confirm-archive') ? api.workspaces.archive(confirmId, true) : api.workspaces.remove(confirmId, { told: told(menu) })));
+        void api.workspaces.applyEnvBack(confirmId, option.id.endsWith('-all')).then(() => (option.id.startsWith('confirm-archive') ? answered(ctx, confirmId, ARCHIVE, () => api.workspaces.archive(confirmId, true)) : answered(ctx, confirmId, DELETE, () => api.workspaces.remove(confirmId, { told: told(menu) }))));
       }
       return;
     case 'set-name':

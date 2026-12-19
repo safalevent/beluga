@@ -189,7 +189,7 @@ export function MainSyncBar({ project, line }: { project: Project; line: MainLin
         <div className={cx(s.callout, s.calloutClaude)} role="status" aria-label="Your agent is updating main">
           <Dot tone="claude" live />
           <span className={s.calloutText}>
-            <strong>Your agent is updating {branch}.</strong> {claude.worktree ? 'It works in a worktree of its own and leaves the main folder to you.' : 'It may only sync git here: fetch, merge, stash, resolve conflicts.'} Nothing is pushed.
+            <strong>Your agent is updating {branch}.</strong> {claude.worktree ? 'It works in a worktree of its own and leaves the main folder to you.' : plastic?.native ? 'It may only bring Plastic’s new changesets in here and resolve what clashes with your pending changes.' : 'It may only sync git here: fetch, merge, stash, resolve conflicts.'} {plastic?.native ? 'Nothing is checked in.' : 'Nothing is pushed.'}
           </span>
           <Button size="small" onClick={() => actions.run({ type: 'open_ws', id: claude.id, tab: 'chat' })}>
             Open
@@ -296,7 +296,9 @@ export function MainSyncBar({ project, line }: { project: Project; line: MainLin
             <>
               {dialog.message}
               <span className={s.alertNote}>
-                {plastic
+                {plastic?.native
+                  ? ' Your agent works in the main folder, your Plastic workspace: it brings Plastic’s new changesets in, resolves what clashes with your pending changes, keeps them, checks nothing in, and explains what it did.'
+                  : plastic
                   ? ' Your agent works in the main folder, your Plastic workspace: it brings Plastic’s new changesets in, checks in only what main’s commits changed, keeps your changes, and explains what it did.'
                   : dialog.inMain
                   ? ' Your agent can do it in the main folder: it may only sync git there (fetch, merge or rebase, stash, resolve conflicts), keeps your changes, never pushes, and explains what it did.'

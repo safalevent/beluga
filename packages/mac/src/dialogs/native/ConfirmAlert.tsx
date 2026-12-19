@@ -221,7 +221,7 @@ export function ConfirmAlert({ menu, close }: NativeMenuProps<'confirm'>) {
     }
     // Uncommitted changes go with the folder, and work only in main here isn't shipped (BLG-1428): Archive leads, as for unpushed commits.
     const careful = family.loses || (worktree && changed > 0) || Boolean(notOnRemote);
-    const title = family.loses ? `Delete “${ws.name}” and its threads’ unpushed work?` : worktree && changed > 0 ? `Delete “${ws.name}” and its uncommitted changes?` : notOnRemote ? `Delete “${ws.name}”? ${notOnRemote} doesn’t have its work yet` : `Delete “${ws.name}”?`;
+    const title = family.loses ? `Delete “${ws.name}” and its threads’ unpushed work?` : worktree && changed > 0 ? `Delete “${ws.name}” and its ${ws.plasticTask ? 'pending' : 'uncommitted'} changes?` : notOnRemote ? `Delete “${ws.name}”? ${notOnRemote} doesn’t have its work yet` : `Delete “${ws.name}”?`;
     return (
       <Alert
         icon="alert"
@@ -251,7 +251,8 @@ export function ConfirmAlert({ menu, close }: NativeMenuProps<'confirm'>) {
               </p>
             ) : null}
             <p>You can’t undo this.</p>
-            {worktree && changed > 0 ? (
+            {/* A Plastic task's pending files are named above already. */}
+            {worktree && changed > 0 && !ws.plasticTask ? (
               <p>
                 <strong>{count(changed, 'uncommitted file')}</strong> {changed === 1 ? 'is' : 'are'} in no commit: deleting loses {changed === 1 ? 'it' : 'them'}.
               </p>
@@ -262,7 +263,7 @@ export function ConfirmAlert({ menu, close }: NativeMenuProps<'confirm'>) {
               </p>
             ) : null}
             {waiting ? <p className={s.muted}>Checking for work that would be lost, then deleting…</p> : null}
-            {late ? <p className={s.muted}>Beluga couldn’t finish checking for commits that were never pushed. {ws.archived ? 'Keep it archived if you’re not sure.' : 'If you’re not sure, Archive keeps the branch and the conversation.'}</p> : null}
+            {late ? <p className={s.muted}>{ws.plasticTask ? 'Beluga couldn’t ask the Plastic server which changesets aren’t merged yet (they stay on the branch either way).' : 'Beluga couldn’t finish checking for commits that were never pushed.'} {ws.archived ? 'Keep it archived if you’re not sure.' : `If you’re not sure, Archive keeps the ${ws.plasticTask ? 'task' : 'branch'} and the conversation.`}</p> : null}
           </>
         }
         table={table}
@@ -335,6 +336,8 @@ export function ConfirmAlert({ menu, close }: NativeMenuProps<'confirm'>) {
             <>The conversation stays. Restoring makes its folder again on <code>{ws.base ?? ''}</code>, with what is pending in the main folder.</>
           ) : ws.plasticTask && !ws.branch ? (
             <>The conversation stays. Restoring makes its folder again on <code>{ws.base ?? ''}</code>.</>
+          ) : plan?.branchGoes ? (
+            <>Its branch <code>{ws.branch ?? ''}</code> has nothing on it, so it’s removed too; the conversation stays. Restoring makes the branch again where it started.</>
           ) : (
             <>Its branch <code>{ws.branch ?? ''}</code> and the conversation stay. Restoring brings the folder back as it was{plan?.remake.length ? <> and runs the project’s setup to make the rest again</> : null}.</>
           )}

@@ -290,6 +290,21 @@ describe('a task’s numbers and files', () => {
     const empty = calls.filter((c) => c.args.some((a) => /^br:$/.test(a) || /branch=''/.test(a)));
     expect(empty).toEqual([]);
   });
+
+  it('the server out of reach: the folder’s pending files are still listed, and the list says why it has no more (B22-50)', async () => {
+    const here = path.join(tmp(), 'task');
+    mkdirSync(here, { recursive: true });
+    writeFileSync(path.join(here, 'm.txt'), 'l1\nTASK\n');
+    // cm status works offline; every call that asks the server fails.
+    const { cm } = fakeCm((args) => {
+      if (args[0] === 'status') return `CH ${path.join(here, 'm.txt')} False NO_MERGES`;
+      throw new Error('Error: The server localhost:8087 is unreachable.');
+    });
+    const review = await taskReview(cm, { dir: here, branch: '/main/beluga-jump', base: '/main', baseCs: 7, rep: 'game@local' });
+    expect(review.commits).toEqual([]);
+    expect(review.files.map((f) => [f.path, f.state])).toEqual([['m.txt', 'modified']]);
+    expect(review.note).toMatch(/can’t be reached/);
+  });
 });
 
 describe('merging a task', () => {
@@ -324,6 +339,17 @@ describe('merging a task', () => {
     });
     const preview = await taskMergePreview(cm, { ...t, root: '/p/game', base: '/main', baseCs: 1, rep: REP, uncommitted: 0 });
     expect(preview).toMatchObject({ from: '/main/beluga-jump', into: '/main', files: 3, commitCount: 1, newOnTarget: 1, conflicts: ['m.txt'], folderChanges: [] });
+  });
+
+  it('the preview counts a plain move as +0 −0, as the Changes tab does (B22-68)', async () => {
+    const { cm } = fakeCm((args) => {
+      if (args[0] === 'merge') return 'The item /hero.gd#cs:2 has been moved on source and will be moved as result of the merge\n';
+      if (args[0] === 'find') return args[2]!.includes('changesetid') ? '' : 'cs:2 2026-12-06T02:18:08 kay Move\n';
+      if (args[0] === 'diff') return 'M|F|"hero.gd"|"player.gd"\n';
+      if (args[0] === 'patch') return ['diff -rauN --binary a/hero.gd b/hero.gd', '@@ -0,0 +1,2 @@', '+one', '+two', 'diff -rauN --binary a/player.gd b/player.gd', '@@ -1,2 +0,0 @@', '-one', '-two'].join('\n');
+      return '';
+    });
+    expect(await taskMergePreview(cm, { ...t, root: '/p/game', base: '/main', baseCs: 1, rep: REP, uncommitted: 0 })).toMatchObject({ files: 1, insertions: 0, deletions: 0 });
   });
 
   it('a clash cm names with a heading (a change against a delete, two new files at one path) is a conflict, never "nothing to merge"', async () => {
@@ -556,6 +582,10 @@ describe('putting a task away', () => {
     });
     expect(await removeTask(cm, { root: '/p/game', dir, branch: '/main/beluga-x' })).toEqual({ branchKept: true });
     expect(existsSync(dir)).toBe(false);
+    // An empty branch with a code review: deleting it would delete the review.
+    const reviewed = fakeCm((args) => (args[0] === 'find' && args[1] === 'review' ? '3413\n' : ''));
+    expect(await removeTask(reviewed.cm, { root: '/p/game', dir: tmp(), branch: '/main/beluga-y' })).toEqual({ branchKept: true });
+    expect(reviewed.calls.some((c) => c.args[0] === 'branch' && c.args[1] === 'delete')).toBe(false);
   });
 
   it('the scratch folder and a task’s own cloak file are ignored once in the user’s ignore.conf', () => {

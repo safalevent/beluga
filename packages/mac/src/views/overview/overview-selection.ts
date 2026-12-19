@@ -75,6 +75,12 @@ export function deleteWords(items: readonly OverviewItem[]): string {
   const branches = items.filter((i) => i.ws.kind === 'worktree' && i.ws.branch).length;
   const saved = items.filter((i) => i.archived && i.ws.archive).length;
   const one = items.length === 1;
+  // Plastic tasks (B22-8): what is checked in stays on the server; their pending files are what goes, counted.
+  if (items.length && items.every((i) => i.ws.plasticTask)) {
+    const pending = items.reduce((n, i) => n + (i.archived ? 0 : (i.ws.status?.changed ?? 0)), 0);
+    const folders = live ? `${live === 1 ? 'the task’s folder' : `${live} task folders`} and ` : '';
+    return `This deletes ${folders}${one ? 'the conversation' : 'their conversations'}. What is checked in stays on Plastic.${pending ? ` ${pending === 1 ? '1 pending file' : `${pending} pending files`} not checked in ${pending === 1 ? 'goes' : 'go'} with the folders.` : ''}`;
+  }
   const parts = [
     ...(live ? [live === 1 ? 'the worktree folder (with any uncommitted work)' : `${live} worktree folders (with any uncommitted work)`] : []),
     ...(saved ? [saved === 1 ? 'an archive of kept work' : `${saved} archives of kept work`] : []),

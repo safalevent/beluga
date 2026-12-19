@@ -95,6 +95,9 @@ export function CommitDetail({ target, projectId, hash, refs, onSelect, onClose,
   const [opened, setOpened] = useState<ReadonlySet<string>>(new Set());
   const [allOpen, setAllOpen] = useState<boolean>();
   const [starting, setStarting] = useState(false);
+  // What a press here did, shown on the spot: the Mac draws no toasts.
+  const [copied, setCopied] = useState(false);
+  const [failed, setFailed] = useState<string>();
   useEffect(() => {
     setOpened(new Set());
     setAllOpen(undefined);
@@ -108,7 +111,11 @@ export function CommitDetail({ target, projectId, hash, refs, onSelect, onClose,
   const isOpen = (f: CommitFile): boolean => (opened.has(f.path) ? !(allOpen ?? small) : (allOpen ?? small));
   const toggle = (f: CommitFile): void => setOpened((set) => (set.has(f.path) ? new Set([...set].filter((p) => p !== f.path)) : new Set([...set, f.path])));
   const pills = pillsOf(c.refs, refs);
-  const say = (text: string): void => toast(client, text, 'success');
+  const copy = (): void =>
+    void copyText(c.hash).then(() => {
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1500);
+    });
   const ws = target !== projectId ? target : undefined;
   const askClaude = (): void => {
     if (ws) {
@@ -121,9 +128,10 @@ export function CommitDetail({ target, projectId, hash, refs, onSelect, onClose,
   const startHere = (): void => {
     if (starting) return;
     setStarting(true);
+    setFailed(undefined);
     void api.git
       .worktreeAt(projectId, c.hash)
-      .catch((err: unknown) => toast(client, `Couldn’t create the worktree: ${errorText(err)}`, 'error'))
+      .catch((err: unknown) => setFailed(`Couldn’t create the worktree: ${errorText(err)}`))
       .finally(() => setStarting(false));
   };
   const repo = gh?.kind === 'github' ? gh.repo : undefined;
@@ -140,7 +148,7 @@ export function CommitDetail({ target, projectId, hash, refs, onSelect, onClose,
         )}
         <span className={s.flex} />
         <Tip label={plastic ? 'Copy the changeset number' : 'Copy the full hash'}>
-          <button type="button" className={s.hashButton} onClick={() => void copyText(c.hash).then(() => say(`Copied ${c.short}`))}>
+          <button type="button" className={s.hashButton} onClick={copy}>
             {c.short}
             <Icon name="copy" size={11} />
           </button>
@@ -183,8 +191,8 @@ export function CommitDetail({ target, projectId, hash, refs, onSelect, onClose,
           </dd>
         </dl>
         <div className={s.detailActions}>
-          <Button size="small" icon="copy" onClick={() => void copyText(c.hash).then(() => say(`Copied ${c.short}`))}>
-            {plastic ? 'Copy Number' : 'Copy Hash'}
+          <Button size="small" icon="copy" onClick={copy}>
+            {copied ? 'Copied' : plastic ? 'Copy Number' : 'Copy Hash'}
           </Button>
           {repo ? (
             <Tip label={commitPage(repo.url, c.hash)}>
@@ -204,6 +212,11 @@ export function CommitDetail({ target, projectId, hash, refs, onSelect, onClose,
             </Button>
           </Tip>
         </div>
+        {failed ? (
+          <div className={s.dimPad} role="alert">
+            {failed}
+          </div>
+        ) : null}
         <div className={s.filesHead}>
           <span className={s.filesTitle}>{plural(detail.files.length, 'file')} changed</span>
           <span className={d.add}>+{totals.add}</span>

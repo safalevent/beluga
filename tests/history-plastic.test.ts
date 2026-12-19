@@ -6,7 +6,7 @@ import { GIT_API } from '../src/ipc/git-api.js';
 import { GIT_HANDLERS } from '../src/ipc/git-handlers.js';
 import type { Session } from '../src/core/session.js';
 import { MAX_FILE_DIFF_BYTES } from '../src/workspaces/history.js';
-import { changesetBranch, plasticCommit, plasticLog } from '../src/workspaces/history-plastic.js';
+import { changesetBranch, plasticCommit, plasticFilters, plasticLog } from '../src/workspaces/history-plastic.js';
 import { createTask } from '../src/workspaces/plastic-tasks.js';
 import { CM_TOO_MUCH, withPatchTool } from '../src/workspaces/plastic.js';
 import { fakeCm, verb } from './fake-cm.js';
@@ -29,6 +29,12 @@ const row = (id: number, branch: string, owner: string, comment: string): string
 const at = { dir: 'w', root: 'w' };
 
 describe('Plastic history', () => {
+  it('lists every branch for the picker, not only the newest 200 (B22-84)', async () => {
+    const names = Array.from({ length: 250 }, (_, i) => `/main/task-${i}`);
+    const { cm } = fakeCm((args) => (args[0] === 'find' && args[1] === 'branch' ? (/limit (\d+)/.test(args[2]!) ? names.slice(0, Number(/limit (\d+)/.exec(args[2]!)![1])) : names).join('\n') : ''));
+    expect((await plasticFilters(cm, 'C:/p/game')).branches).toHaveLength(250);
+  });
+
   it('parses a page with a two-line comment and one with the separator in it', async () => {
     const { cm } = fakeCm(() => row(7, '/main/dev', 'ana@example.com', 'fix: a#b in the HUD') + row(6, '/main/dev', 'ana@example.com', 'dev first line\ndev second line') + row(5, '/main', 'bo@example.com', 'start'));
     const page = await plasticLog(cm, at, { branch: 'all' });

@@ -700,7 +700,11 @@ function mainStuckItems(state: DomainState): NeedsYou[] {
     title: clip(`${s.project}: the main folder didn’t update after ${s.task} merged. ${s.why}`, 500),
     from: clip(s.project, 100),
     askedAt: s.at,
-    actions: [{ label: 'Got It', tone: 'main' as const, method: 'needs.dismiss', args: [`main-stuck:${projectId}:${s.at}`] }],
+    // One press hands the stuck update to the agent (B22-69), as the project home's Let Your Agent Handle It does.
+    actions: [
+      { label: 'Let Your Agent Handle It', tone: 'main' as const, method: 'git.askClaude', args: [projectId, clip(s.why, 2000)] },
+      { label: 'Got It', tone: 'plain' as const, method: 'needs.dismiss', args: [`main-stuck:${projectId}:${s.at}`] },
+    ],
   }));
 }
 

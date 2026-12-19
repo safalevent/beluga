@@ -1,4 +1,4 @@
-import { appendFileSync, cpSync, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
+import { appendFileSync, cpSync, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
 import { readdir, stat } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -346,6 +346,25 @@ export async function openOnBranch(cm: CmRunner, o: { readonly dir: string; read
 
 export { NO_ACCESS } from '../shared/plastic-access.js';
 
+/**
+ * Throws, before anything is touched, while a program holds a task's folder (a terminal or a run in it, a file open
+ * there): Windows then lets the workspace go but not the folder, and the task is left half deleted. Asked by
+ * moving the folder aside and back.
+ */
+export function folderFree(dir: string): void {
+  if (!existsSync(dir)) return;
+  const aside = `${dir}.moving`;
+  try {
+    renameSync(dir, aside);
+  } catch (err) {
+    const code = (err as NodeJS.ErrnoException).code;
+    if (code === 'EBUSY' || code === 'EPERM' || code === 'EACCES') throw new Error(`A program is using its folder (${dir}): close what runs or is open there, then try again. The task stays as it is`);
+    throw err;
+  }
+  renameSync(aside, dir);
+}
+
+
 /** Archive: the folder goes, the branch and its changesets stay in Plastic. Refused while something isn't checked in. */
 /** `leave`: pending files that are not the task's work (they came along, carried.ts): they never refuse it. */
 export async function putAwayTask(cm: CmRunner, dir: string, leave: readonly string[] = []): Promise<void> {
@@ -390,13 +409,19 @@ export async function remakeBranch(cm: CmRunner, o: { readonly root: string; rea
   }
 }
 
-/** Delete: the folder goes, and the branch too when nothing was checked in on it (Plastic keeps a branch with changesets). → whether the branch stays. */
+/**
+ * Delete: the folder goes, and the branch too when nothing was checked in on it (Plastic keeps a branch with changesets).
+ * A branch with a code review stays: Plastic would delete the review with it. → whether the branch stays.
+ */
 export async function removeTask(cm: CmRunner, o: { readonly root: string; readonly dir: string; readonly branch: string }): Promise<{ readonly branchKept: boolean }> {
+  folderFree(o.dir);
   await closeWorkspace(cm, o.dir);
-  const gone = await cm(o.root, ['branch', 'delete', `br:${o.branch}`]).then(
+  // The server can't say: it stays.
+  const reviewed = await branchHasReview(cm, o.root, o.branch).catch(() => true);
+  const gone = !reviewed && (await cm(o.root, ['branch', 'delete', `br:${o.branch}`]).then(
     () => true,
     () => false,
-  );
+  ));
   return { branchKept: !gone };
 }
 
@@ -648,8 +673,10 @@ async function commitsOf(cm: CmRunner, dir: string, branch: string): Promise<Mer
 export async function taskReview(cm: CmRunner, t: Pick<TaskRef, 'dir' | 'branch' | 'base'> & Partial<Pick<TaskRef, 'baseCs' | 'rep'>>): Promise<Review> {
   // Straight to P (B2-171): no branch of its own, so no changesets of its own and no branch to diff (B22-54: never `br:` with nothing after it).
   const own = Boolean(t.branch);
+  // The server out of reach: the changesets can't be read, but the folder's pending files can (cm status works offline, B22-50).
+  let offline = false;
   const [commits, listed, patch, pending] = await Promise.all([
-    own ? commitsOf(cm, t.dir, t.branch) : [],
+    own ? commitsOf(cm, t.dir, t.branch).catch((): MergeCommit[] => ((offline = true), [])) : [],
     own ? cm(t.dir, ['diff', `br:${t.branch}`, DIFF_FORMAT]).catch(() => '') : '',
     // cm with no diff tool says so (on stdout, exit 0) instead of a patch: the list then says why it has no line counts.
     own ? cm(t.dir, ['patch', `br:${t.branch}`]).catch((err: unknown) => (/Diff not found/i.test(errText(err)) ? 'Diff not found' : '')) : '',
@@ -665,8 +692,10 @@ export async function taskReview(cm: CmRunner, t: Pick<TaskRef, 'dir' | 'branch'
     if (!had || f.state === 'deleted') files.set(f.path, n ? { ...f, ...n } : f);
     else if (n) files.set(f.path, { ...had, ...n });
   });
-  return { base: t.base, commits: commits.map((c) => ({ hash: c.hash, subject: c.subject })), files: [...files.values()], ...(DIFF_NOT_FOUND.test(patch) ? { note: NO_DIFF_COUNTS } : {}) };
+  return { base: t.base, commits: commits.map((c) => ({ hash: c.hash, subject: c.subject })), files: [...files.values()], ...(offline ? { note: SERVER_UNREACHABLE } : DIFF_NOT_FOUND.test(patch) ? { note: NO_DIFF_COUNTS } : {}) };
 }
+
+export const SERVER_UNREACHABLE = 'The Plastic server can’t be reached: these are the folder’s pending files only. The task’s changesets and line counts come back when the server answers.';
 
 /** Pending files Beluga counts lines of (one cm cat each for a changed one). shortcut: past it they count 0, raise it or count in the background if big pending lists show up. */
 const PENDING_COUNTED = 40;
@@ -989,14 +1018,16 @@ async function realConflicts(cm: CmRunner, dir: string, rep: string, both: reado
  * (nothing changes). `mainOn`: the main folder's branch now, said when it isn't `into`.
  */
 export async function taskMergePreview(cm: CmRunner, t: TaskRef & { readonly into: string; readonly root: string; readonly mainOn?: string; readonly workedOn?: string; readonly uncommitted: number }): Promise<MergePreview> {
-  const [out, commits, patch, behind] = await Promise.all([
+  const [out, commits, patch, behind, listed] = await Promise.all([
     cm(t.dir, ['merge', `br:${t.branch}`, `--to=br:${t.into}`], undefined, { timeoutMs: MERGE_MS }),
     commitsOf(cm, t.dir, t.branch),
     cm(t.dir, ['patch', `br:${t.branch}`]).catch(() => ''),
     changesetsOn(cm, t.dir, t.into, t.baseCs).catch(() => []),
+    cm(t.dir, ['diff', `br:${t.branch}`, DIFF_FORMAT]).catch(() => ''),
   ]);
   const items = out.split(/\r?\n/).filter((l) => /^The (file|item|directory) /.test(l)).length;
-  const counts = [...patchCounts(withoutBinaries(patch)).values()];
+  // Counted as the Changes tab counts them: a move alone is +0 −0 (B22-68). No listing: the patch's own counts.
+  const counts = listed.trim() ? diffFiles(listed, patch) : [...patchCounts(withoutBinaries(patch)).values()];
   return {
     from: t.branch,
     into: t.into,

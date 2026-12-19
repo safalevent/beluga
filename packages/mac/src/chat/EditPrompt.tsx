@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef, useState } from 'react';
 import { Button, Segmented, Tip, cx } from '../components/ui.js';
-import { toast, useBeluga } from '../lib/beluga.js';
+import { useBeluga } from '../lib/beluga.js';
 import { usePrefs } from '../lib/prefs.js';
 import { chordLabel } from '../lib/shortcuts-model.js';
 import s from './edit-prompt.module.css';
@@ -22,6 +22,8 @@ export function EditPrompt({ wsId, lineId, text, worktree, onClose }: { wsId: st
   const [draft, setDraft] = useState(text);
   const [mode, setMode] = useState<Mode>(lastMode);
   const [busy, setBusy] = useState(false);
+  // Why the last send didn't go: the daemon says it in a toast, which the Mac doesn't draw.
+  const [failed, setFailed] = useState<string>();
   const box = useRef<HTMLTextAreaElement>(null);
   // Grows with what's written, the cursor at the end to start with.
   useLayoutEffect(() => {
@@ -39,11 +41,18 @@ export function EditPrompt({ wsId, lineId, text, worktree, onClose }: { wsId: st
     if (busy || !draft.trim()) return;
     lastMode = mode;
     setBusy(true);
+    setFailed(undefined);
+    const before = client.store.getState().toast?.id;
     try {
       const went = await client.api.workspaces.editPrompt(wsId, lineId, draft, mode);
-      if (went) onClose();
+      if (went) return onClose();
+      const said = client.store.getState().toast;
+      const why = said && said.id !== before && (said.level === 'warn' || said.level === 'error') ? said.text : 'It didn’t go: try again.';
+      setFailed(why);
+      // A rewind refused because work after it is merged: Fork is the way on, one press away.
+      if (mode === 'here' && /fork from that message/i.test(why)) setMode('fork');
     } catch (err) {
-      toast(client, err instanceof Error ? err.message : String(err), 'error');
+      setFailed(err instanceof Error ? err.message : String(err));
     } finally {
       setBusy(false);
     }
@@ -89,6 +98,7 @@ export function EditPrompt({ wsId, lineId, text, worktree, onClose }: { wsId: st
           value={mode}
           onChange={(m) => {
             setMode(m);
+            setFailed(undefined);
             box.current?.focus();
           }}
           options={[
@@ -96,7 +106,13 @@ export function EditPrompt({ wsId, lineId, text, worktree, onClose }: { wsId: st
             { value: 'fork', label: 'New Fork', icon: 'branch', hint: worktree ? 'A new worktree from this point, files as they were then' : 'A new chat from this point' },
           ]}
         />
-        <span className={s.note}>{note}</span>
+        {failed ? (
+          <span className={s.note} role="alert">
+            {failed}
+          </span>
+        ) : (
+          <span className={s.note}>{note}</span>
+        )}
         <span className={s.actions}>
           <Tip label="Keep the message as it was" keys="esc">
             <Button size="small" variant="quiet" onClick={onClose} disabled={busy}>

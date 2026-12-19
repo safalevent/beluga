@@ -119,6 +119,8 @@ export function makeActions(client: SocketClient, ui: UiStore): Actions {
     client,
     patchUi,
     typeInto,
+    // The Mac draws no toasts: an archive or delete that didn't go says why in the step-failed alert.
+    failed: (wsId, step, error) => openSheet({ kind: 'step_failed', wsId, step: step.id, label: step.label, error }),
     // The shared actions ask for a name in the message box. Here: a new group gets its row in the
     // sidebar with the name field ready (like New Folder); worktrees and chats start as drafts.
     askForName: (kind, projectId) => {
