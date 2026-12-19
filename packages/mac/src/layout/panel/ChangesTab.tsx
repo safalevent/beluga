@@ -62,14 +62,17 @@ function useChanges(wsId: string): { data: Review | undefined; loading: boolean;
 }
 
 function Summary({ data, loading, grouped, plastic, onReload }: { data: Review; loading: boolean; grouped: boolean; plastic: boolean; onReload: () => void }) {
-  const totals = data.files.reduce((t, f) => ({ add: t.add + f.added, del: t.del + f.removed }), { add: 0, del: 0 });
+  // Files that came along and are still as they came aren't its work (B22-13): counted apart, not in its numbers.
+  const own = data.files.filter((f) => f.carried !== 'local');
+  const came = data.files.length - own.length;
+  const totals = own.reduce((t, f) => ({ add: t.add + f.added, del: t.del + f.removed }), { add: 0, del: 0 });
   const commitItems = useCommitItems();
   const [showCommits, setShowCommits] = useState(false);
   return (
     <div className={s.summary}>
       <div className={s.summaryRow}>
         <span className={s.summaryTitle}>
-          {data.files.length} file{data.files.length === 1 ? '' : 's'} changed
+          {own.length} file{own.length === 1 ? '' : 's'} changed{came ? ` · ${came} came along` : ''}
         </span>
         <span className={d.add}>+{totals.add}</span>
         <span className={d.del}>−{totals.del}</span>

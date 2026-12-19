@@ -154,6 +154,7 @@ describe('a Plastic task started with the main folder’s pending changes (no gi
     let taskDir = '';
     let atHead = true;
     let mainMoved = false;
+    let branchHasGone = false;
     const line = (dir: string, code: string, rel: string): string => `${code} ${path.join(dir, rel)} False NO_MERGES`;
     // What cm lists as pending in a folder: the main folder's own, and in the task whatever differs from its branch.
     const pendingIn = (cwd: string): string[] => {
@@ -174,6 +175,8 @@ describe('a Plastic task started with the main folder’s pending changes (no gi
       if (args[0] === 'workspace' && args[1] === 'create') {
         taskDir = args[3]!;
         mkdirSync(path.join(taskDir, '.plastic'), { recursive: true });
+        // The task's branch has Gone.cs again (it took the carried delete back and checked it in).
+        if (branchHasGone) write(taskDir, 'Gone.cs', 'class Gone {}\n');
       }
       return '';
     });
@@ -244,6 +247,15 @@ describe('a Plastic task started with the main folder’s pending changes (no gi
     expect((await mgr.prepareCarry(id, task.id)).paths).toContain('Main.cs');
     mainMoved = true;
     await expect(mgr.prepareCarry(id, task.id)).rejects.toThrow(/Main\.cs is not the same in the-task and on \/main.*fork the-task instead/);
+
+    // A carried delete the task took back is its work: Archive and Restore never delete it again (B22-13).
+    write(task.path, 'Gone.cs', 'class Gone {}\n');
+    branchHasGone = true;
+    rmSync(path.join(task.path, 'Main.cs')); // checked in above: the fake lists what is there
+    await mgr.archive(task.id);
+    rmSync(task.path, { recursive: true, force: true });
+    await mgr.restore(task.id);
+    expect(read(task.path, 'Gone.cs')).toBe('class Gone {}\n');
   });
 });
 

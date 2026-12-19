@@ -9,7 +9,7 @@ import { catchUpForMerge } from './merge-catch-up.js';
 import { createHash, randomUUID } from 'node:crypto';
 import { onPlastic } from '../core/branch-state.js';
 import { systemOpen } from '../core/os-open.js';
-import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, statSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -1773,6 +1773,8 @@ export class WorkspaceManager {
       // One with no branch of its own (B2-171) is on the branch it lands on: nothing goes there unasked, so pending work refuses Archive (putAwayTask).
       if (existsSync(ws.path) && ws.branch) await checkinTask(this.cm, ws.path, `Work in progress: ${ws.name} archived`, left);
       await putAwayTask(this.cm, ws.path, left);
+      // Only what was still as it came stays carried (B22-13): Restore lays these back, and a carried delete or folder the task took since is its work, on its branch.
+      if (ws.carried) this.patchRecord(id, { carried: { ...ws.carried, files: ws.carried.files.filter((c) => left.includes(c.path)) } });
       if (at !== undefined && ws.branch)
         gone = await dropEmptyBranch(this.cm, ws.projectRoot, ws.branch!).then(
           (went) => (went ? String(at) : undefined),
@@ -2959,7 +2961,9 @@ export class WorkspaceManager {
   private layCarriedPack(ws: WorkspaceRecord): void {
     const pack = this.carriedPack(ws.id);
     if (!ws.carried || !existsSync(pack)) return;
-    const files = ws.carried.files.filter((c) => (c.hash ? existsSync(path.join(pack, c.path)) : true)).map((c) => ({ path: c.path, added: 0, removed: 0, state: c.hash ? ('modified' as const) : ('deleted' as const) }));
+    // A folder has no hash (fingerprint): one in the pack came as a folder (a new or moved one), not as a delete.
+    const isDir = (rel: string): boolean => statSync(path.join(pack, rel), { throwIfNoEntry: false })?.isDirectory() ?? false;
+    const files = ws.carried.files.filter((c) => (c.hash ? existsSync(path.join(pack, c.path)) : true)).map((c) => ({ path: c.path, added: 0, removed: 0, state: c.hash || isDir(c.path) ? ('modified' as const) : ('deleted' as const) }));
     layPending(files, pack, ws.path);
     rmSync(pack, { recursive: true, force: true });
   }
@@ -2994,7 +2998,7 @@ export class WorkspaceManager {
         throw new WorkspaceError(`Couldn’t read the main folder: ${err instanceof Error ? err.message : String(err)}`);
       });
       if (source.kind === 'main') {
-        if (head.branch !== on) throw new WorkspaceError(`The main folder is on ${head.branch ?? 'a changeset'}, but tasks start from ${on}: its pending changes can’t come along`);
+        if (head.branch !== on) throw new WorkspaceError(`The main folder is on ${head.branch ?? (head.changeset !== undefined ? `cs:${head.changeset}, not on a branch` : 'a changeset')}, but tasks start from ${on}: its pending changes can’t come along. Switch it to ${on} first, or start the task without them`);
         if (head.atHead === false) throw new WorkspaceError(`The main folder is behind ${on}: update it first, so its pending changes are laid over the same files`);
       }
       const all = (await pendingFiles(this.cm, source.path).catch((err: unknown) => {
