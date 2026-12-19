@@ -43,6 +43,13 @@ export function landingWords(result: LandResult, into: string, pendingMode = fal
   // A Plastic task in pending changes mode (workspaces/plastic-pending.ts): nothing is committed or checked in.
   if (pendingMode || (result.ok && result.pending)) {
     const again = `then ${PUT_IN_MAIN} again.`;
+    if (result.ok && !result.landed && (result.yours?.length || result.byShell?.length)) {
+      // A main-folder task's turn end (B22-74): Plastic can't tell who changed a file, so Beluga says what it decided.
+      const named = (files: readonly string[]): string => `${some(files)}${files.length > 3 ? ` (${files.length} files)` : ''}`;
+      const yours = result.yours?.length ? `Stayed yours: ${named(result.yours)}, changed during this turn but not by this task’s agent.` : '';
+      const shell = result.byShell?.length ? `Counted as this task’s: ${named(result.byShell)}, changed while its agent’s shell command ran.` : '';
+      return { text: [yours, shell].filter(Boolean).join(' '), level: 'success' };
+    }
     if (result.ok) return result.landed ? { text: `${result.landed} pending change${result.landed === 1 ? '' : 's'} in the main folder on ${shortBranch(into)} · not checked in`, level: 'success' } : undefined;
     if (result.reason === 'wrong_branch') return { text: `Not put in the main folder: it is on ${result.current}, and this task works on ${into}. Switch the main folder to ${into} in Plastic, ${again}`, level: 'warn' };
     if (result.reason === 'moved' && result.newer === 'task') return { text: `Not put in the main folder: it is behind ${into} in ${some(result.files)}. Update the main folder from Plastic, ${again}`, level: 'warn' };
@@ -191,6 +198,8 @@ export class Lander {
     const ask = (): number => (this.tries.set(ws.id, tries() + 1), tries());
     const went = (land: LandState): void => this.deps.went?.(ws.id, { ...land, ...((land.state === 'solving' || land.state === 'stopped') && tries() ? { tries: tries() } : {}) });
     const files = result.ok ? [] : result.files;
+    // A main-folder task's turn end that decided whose files are whose (B22-74): one line in its chat, nothing landed.
+    if (result.ok && result.pending && !result.landed && words) return (this.deps.store.dispatch({ type: 'system', channel, text: words.text }), false);
     // Pending changes mode: in the main folder, not checked in, so nothing merged and the task isn't done.
     if (result.ok && result.pending) return (this.askedToRebase.delete(ws.id), this.tries.delete(ws.id), words && (this.deps.toast(words.text, words.level), went({ state: 'landed', why: words.text })), false);
     // Pending changes mode, its folder behind the branch in a file it changed: Beluga updates the folder and merges the file (its agent solves what both changed), then puts the work in the main folder. Once per landing, so a second refusal is said.

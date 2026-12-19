@@ -1,7 +1,7 @@
 import { shortBranch } from '../shared/branch-label.js';
 import { cnbRepoOf } from './cnb.js';
 import { azureRepoOf } from './azure.js';
-import { type LandResult, changedFiles, landOnto } from './land.js';
+import { type LandResult, type TurnDecided, changedFiles, landOnto } from './land.js';
 import { type Carried, type CarriedFile, carriable, carriedLeft, checkCarrySize, fingerprint, splitCarried } from './carried.js';
 import { type MergePreview, mergePreview } from './merge-preview.js';
 import { type KeptMergeResult, mergeKeepingChanges } from './merge-keep.js';
@@ -3199,7 +3199,7 @@ export class WorkspaceManager {
   async land(id: string, message: string, task?: string, quiet = false): Promise<LandResult> {
     const ws = this.require(id);
     // In the main folder itself (B22-41): nothing to put anywhere; its turn's end says which files are its.
-    if (inMainFolder(ws) && !ws.archived) return this.endMainTurn(id).then((): LandResult => ({ ok: true, landed: 0, pending: true }));
+    if (inMainFolder(ws) && !ws.archived) return this.endMainTurn(id).then((decided): LandResult => ({ ok: true, landed: 0, pending: true, ...decided }));
     if (ws.plasticTask?.pendingMode && !ws.archived) {
       // A file that still has the markers Beluga wrote is never put in the main folder.
       const marked = this.stillMarked(ws);
@@ -3839,15 +3839,17 @@ export class WorkspaceManager {
   }
 
   /** A turn of a task in the main folder ended: each file whose state or content changed in it is the task's (attribute). Nothing when no turn began. */
-  endMainTurn(id: string, round?: StatusRound): Promise<void> {
+  endMainTurn(id: string, round?: StatusRound): Promise<TurnDecided> {
     const ws = this.find(id);
-    if (!ws || !inMainFolder(ws)) return Promise.resolve();
+    if (!ws || !inMainFolder(ws)) return Promise.resolve({});
     return this.inMainLine(ws.projectRoot, () => this.endMainTurnNow(id, round));
   }
 
-  private async endMainTurnNow(id: string, round?: StatusRound): Promise<void> {
+  /** → what the turn's end decided that the chat should say (B22-74): files that changed in it and stayed the owner's, and ones counted as the task's only by a shell run's time. */
+  private async endMainTurnNow(id: string, round?: StatusRound): Promise<TurnDecided> {
     const task = this.find(id)?.plasticTask;
     const before = task?.pendingMode?.before;
+    let decided: TurnDecided = {};
     if (task?.pendingMode && before) {
       const after = await mainSnapshot(this.cm, this.require(id).projectRoot);
       const now = this.find(id)?.plasticTask ?? task;
@@ -3856,8 +3858,10 @@ export class WorkspaceManager {
       const by = agentChanges(this.require(id).projectRoot, before, after, now.pendingMode ?? {});
       const withOwner = ownerEditsIn(now.pendingMode?.withOwner ?? [], laid, before, after, by);
       this.patchRecord(id, { plasticTask: { ...now, pendingMode: { laid: attribute(laid, before, after, (rel) => by.mine.has(rel)), ...(withOwner.length ? { withOwner } : {}) } } });
+      decided = { ...(by.yours.length ? { yours: by.yours } : {}), ...(by.byShell.length ? { byShell: by.byShell } : {}) };
     }
     await this.readTaskStatus(this.require(id), round);
+    return decided;
   }
 
   /** A main-folder task's files as `cm status` lists them there now: only the ones still its (stillTasks); a new folder's line when one of its files is. */
