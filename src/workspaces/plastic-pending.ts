@@ -461,6 +461,21 @@ export function keepPoints(all: string, id: string, keep: number): void {
   writeFileSync(file, JSON.stringify(order.slice(-keep)));
 }
 
+/** Rewind Here to message `id`: its copy and those after it go with the messages, so they don't take the slots of the ones left (keepPoints). */
+export function dropPointsFrom(all: string, id: string): void {
+  const file = path.join(all, 'order.json');
+  let order: string[];
+  try {
+    order = (JSON.parse(readFileSync(file, 'utf8')) as unknown[]).filter((x): x is string => typeof x === 'string');
+  } catch {
+    return;
+  }
+  const at = order.indexOf(id);
+  if (at < 0) return;
+  for (const gone of order.slice(at)) rmSync(path.join(all, gone), { recursive: true, force: true });
+  writeFileSync(file, JSON.stringify(order.slice(0, at)));
+}
+
 /**
  * A point's files laid on a task's folder: deleted ones deleted, the others written so cm sees them
  * (writeSeen). Nothing lands outside `dir` or in its `.beluga`.

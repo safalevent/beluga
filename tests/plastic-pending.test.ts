@@ -370,6 +370,10 @@ describe('Rewind Here on a task in pending changes mode', () => {
     expect(points).not.toContain('req-2');
     expect(points).toContain(`req-${POINTS_KEPT + 2}`);
     expect(existsSync(path.join(ws.path, '.beluga', 'pending-points'))).toBe(false);
+    // Rewind Here to the newest message: its copy goes with it, so the next message's copy doesn't push out the oldest (B22-48).
+    expect(await t.mgr.rewindPendingTask(ws.id, `req-${POINTS_KEPT + 2}`)).toMatchObject({ kind: 'done' });
+    await t.mgr.markPoint(ws.id, 'req-new');
+    expect(readdirSync(kept)).toContain('req-3');
     await t.mgr.remove(ws.id);
     expect(existsSync(kept)).toBe(false);
   });
