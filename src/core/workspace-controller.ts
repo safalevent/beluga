@@ -2538,7 +2538,7 @@ export class WorkspaceController {
   }
 
   /** Pending changes mode: check in, from the main folder, what this task put there (WorkspaceManager.checkInPending). → whether it was. */
-  async checkInPending(id: string, comment: string, follow = false): Promise<boolean> {
+  async checkInPending(id: string, comment: string, follow = false): Promise<boolean | { readonly ok: false; readonly reason: 'yours' | 'sides'; readonly message: string }> {
     // What can't be put in the main folder says why in the landing's own words (the check-in would only say "put it there first").
     const ws = this.deps.manager.find(id);
     // A task in the main folder itself (B22-41) has nothing to put there: its files are there already.
@@ -2549,13 +2549,19 @@ export class WorkspaceController {
     }
     const out = await this.act("Couldn't check in", () => this.deps.manager.checkInPending(id, comment, put?.ok === true, follow));
     if (!out) return false;
+    // Nothing changed (B22-81). The step's alert says why: the owner's own clash has no agent fix, a task's file a side to pick.
+    if (out.stopped) {
+      if (out.stopped.why === 'sides') this.deps.store.dispatch({ type: 'conflicts', id, files: out.stopped.files ?? [] });
+      return { ok: false, reason: out.stopped.why, message: out.stopped.message };
+    }
     await this.refresh();
     const channel = `${WS_PREFIX}${id}`;
     const some = (files: readonly string[]): string => `${files.slice(0, 3).join(', ')}${files.length > 3 ? ` and ${files.length - 3} more` : ''}`;
     const on = out.branch ?? ws?.base ?? 'main';
     // An update merged pending files first (B22-58): the chat names them, the owner's own ones apart.
     const task = (out.merged ?? []).filter((rel) => !out.yours?.includes(rel) && !out.conflicts?.includes(rel));
-    const merged = `${task.length ? ` This task’s ${some(task)} merged with it (different lines).` : ''}${out.yours?.length ? ` Your own pending change${out.yours.length === 1 ? '' : 's'} to ${some(out.yours)} ${out.yours.length === 1 ? 'was' : 'were'} merged with it too (different lines).` : ''}`;
+    const yoursOk = (out.yours ?? []).filter((rel) => !out.yoursMarked?.includes(rel) && !out.yoursWhole?.includes(rel));
+    const merged = `${task.length ? ` This task’s ${some(task)} merged with it (different lines).` : ''}${yoursOk.length ? ` Your own pending change${yoursOk.length === 1 ? '' : 's'} to ${some(yoursOk)} ${yoursOk.length === 1 ? 'was' : 'were'} merged with it too (different lines).` : ''}${out.yoursMarked?.length ? ` Your own ${some(out.yoursMarked)} changed there on the same lines too: ${out.yoursMarked.length === 1 ? 'it has' : 'they have'} conflict markers now, still pending, for you to settle.` : ''}${out.yoursWhole?.length ? ` Your own ${some(out.yoursWhole)} ${out.yoursWhole.length === 1 ? 'isn’t' : 'aren’t'} text: kept as you had ${out.yoursWhole.length === 1 ? 'it' : 'them'}, pending over Plastic’s newer version (undo to take Plastic’s).` : ''}`;
     if (out.conflicts?.length) {
       const n = out.conflicts.length;
       const text = `Updated the main folder to the newest ${on}. ${some(out.conflicts)} changed here and on ${on} on the same lines: ${n === 1 ? 'it has' : 'they have'} conflict markers now, and its agent is solving them. Nothing is checked in yet: Check In… again when it’s done.${merged}`;
@@ -2818,8 +2824,16 @@ export class WorkspaceController {
     }
     this.deps.store.dispatch({ type: 'conflicts', id, files: [] });
     if (pending) {
+      const main = inMainFolder(ws);
+      // In the main folder itself (B22-81): the update went with the sides picked; Check In… goes next.
+      if (main && !conflicts.length) {
+        const text = `Updated the main folder to the newest ${ws.base ?? 'main'}, with the side you picked of each file. Check In… when you’re ready.`;
+        this.deps.store.dispatch({ type: 'system', channel: `${WS_PREFIX}${id}`, text });
+        this.deps.toast(text, 'success');
+        return undefined;
+      }
       // Nothing met: its work goes to the main folder now. Else its agent solves the markers, and the work goes there when that turn ends.
-      if (conflicts.length) (this.open(id), this.deps.askClaude(plasticSolvePrompt({ branch: ws.name, into: ws.base ?? 'main', conflicts, pending: true, ...(straight ? { straight: true } : {}), ...(keep ? { kept: keep } : {}) }), `${WS_PREFIX}${id}`));
+      if (conflicts.length) (this.open(id), this.deps.askClaude(plasticSolvePrompt({ branch: ws.name, into: ws.base ?? 'main', conflicts, ...(main ? { main: true } : { pending: true }), ...(straight ? { straight: true } : {}), ...(keep ? { kept: keep } : {}) }), `${WS_PREFIX}${id}`));
       else void this.lander.land(id);
       return undefined;
     }

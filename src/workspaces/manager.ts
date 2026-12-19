@@ -45,7 +45,7 @@ import { type ForkOf, configOf, ghHosts, originRepo, remoteUrlIn } from './githu
 import { publicOrigin } from '../shared/repo-key.js';
 import { type PlasticPlace, changesetBranch } from './history-plastic.js';
 import { ALREADY_EXISTS, CM_MISSING, type CmRunner, type PlasticLine, type PlasticReview, isPlasticWorkspace, reviewBranchName, runCm, toCheckIn, UPDATE_REFUSED, updateWithoutMerge } from './plastic.js';
-import { ART_TYPES, type ArtWeight, type BaseReads, type BinarySides, type KeepSides, MERGE_NEEDED, folderFree, pendingBinarySides, taskBinarySides, unlandedChangesets, CLOAK, diffPaths, downloadMs, followBranch, ON_CHANGESET, onChangeset, startBranch, type TaskRef, withItemConflicts, branchHasReview, branchHead, branchesMovedSince, newestChangeset, renameTaskBranch, branchOnServer, mapLimit, branchWithSpace, serverBranches, bringIntoTask, setAside, layAsideBack, bringIntoPendingTask, checkinMainPaths, checkinTask, closeWorkspace, updateMainFolder, combineOnPlastic, createTask, type FolderCloner, headOf, type PlasticHead, ignoreScratch, layPending, mergeComment, mergeTask, openOnBranch, parentBranch, pendingFiles, pendingWork, plasticIdentity, putAwayTask, dropEmptyBranch, remakeBranch, StartGone, removeTask, reopenTask, repOfIdentity, repoGuid, reviewTask, rewindTask, shareableBranch, taskFileDiff, taskMergePreview, taskPoint, taskReview, taskStatus, userIgnoreConf, weighArt } from './plastic-tasks.js';
+import { ART_TYPES, type ArtWeight, type BaseReads, type BinarySides, type KeepSides, type MainFolderUpdate, MERGE_NEEDED, folderFree, pendingBinarySides, taskBinarySides, unlandedChangesets, CLOAK, diffPaths, downloadMs, followBranch, ON_CHANGESET, onChangeset, startBranch, type TaskRef, withItemConflicts, branchHasReview, branchHead, branchesMovedSince, newestChangeset, renameTaskBranch, branchOnServer, mapLimit, branchWithSpace, serverBranches, bringIntoTask, setAside, layAsideBack, bringIntoPendingTask, checkinMainPaths, checkinTask, closeWorkspace, combineOnPlastic, createTask, type FolderCloner, headOf, type PlasticHead, ignoreScratch, layPending, mergeComment, mergeTask, openOnBranch, parentBranch, pendingFiles, pendingWork, plasticIdentity, putAwayTask, dropEmptyBranch, remakeBranch, StartGone, removeTask, reopenTask, repOfIdentity, repoGuid, reviewTask, rewindTask, shareableBranch, taskFileDiff, taskMergePreview, taskPoint, taskReview, taskStatus, userIgnoreConf, weighArt } from './plastic-tasks.js';
 import { type Laid, type MainPending, type MainRewind, NO_CHANGESETS, POINT_MAX_BYTES, type PendingPoint, type PendingRewind, agentChanges, attribute, bringMainEditsIn, bringPending, changedFiles as mainChanged, checkinLaid, dropPointsFrom, keepPoints, landPending, layPoint, mainSnapshot, movedBetween, noteTurnStep, ownChanges, ownerEditsIn, pendingState, rewindMain, rewindPending, saveMainPoint, savePoint, startAgain, stillTasks } from './plastic-pending.js';
 import { plasticPrefix } from '../shared/naming.js';
 import { repoKey, sameRepo } from '../shared/repo-key.js';
@@ -65,9 +65,17 @@ export interface PendingCheckIn {
   readonly merged?: readonly string[];
   /** Of those, the owner's own (not the task's). */
   readonly yours?: readonly string[];
+  /** The owner's own files the update left with conflict markers, or kept whole over the server's (B22-62): pending, theirs to settle. */
+  readonly yoursMarked?: readonly string[];
+  readonly yoursWhole?: readonly string[];
   /** The task's files left with conflict markers: nothing was checked in. */
   readonly conflicts?: readonly string[];
+  /** Nothing changed (B22-81): `yours`, one of the owner's own files clashes (the Plastic client or an undo settles it, not the agent); `sides`, the task's files to pick a side of in Resolve Conflicts…. */
+  readonly stopped?: { readonly why: 'yours' | 'sides'; readonly message: string; readonly files?: readonly string[] };
 }
+
+/** Update from Plastic of a main folder with tasks in it (B22-81): how it went, and each task left with conflict markers or sides to pick. */
+export type MainUpdate = MainFolderUpdate & { readonly branch?: string; readonly tasks?: readonly { readonly id: string; readonly name: string; readonly conflicts?: readonly string[]; readonly sides?: readonly string[] }[] };
 import { type ProjectScripts, type ResolvedScripts, resolveScripts, saveProjectCopy, saveProjectFile } from './scripts.js';
 import { RepoWeights } from './repo-weight.js';
 import { canClone, cloneEntries } from './clone-tree.js';
@@ -484,10 +492,13 @@ export class WorkspaceManager {
     if (!head.branch) throw new WorkspaceError(onChangeset(head, await startBranch(this.cm, project.root, head)));
     const on = await this.workedOn(project);
     if (on !== head.branch) throw new WorkspaceError(`The main folder is on ${head.branch}, but tasks start from ${on}: check those files in on ${on} in Plastic instead`);
-    // Behind its branch (a merge since the last update): update first, your changes kept, so the check-in lands on the head.
+    // Behind its branch (a merge since the last update): cm 11 checks nothing in from there (B22-45 lab), so update
+    // first, your changes kept; a clash in another file merges with markers there instead of stopping it (B22-62).
     if (!head.atHead) {
-      const updated = await updateMainFolder(this.cm, project.root);
-      if (updated.kind === 'failed') throw new WorkspaceError(`Couldn’t update the main folder before the check-in: ${updated.message}`);
+      const updated = await this.updateMainWithTasks(project.root);
+      if (updated.kind === 'failed' || updated.kind === 'skipped') throw new WorkspaceError(`Couldn’t update the main folder before the check-in: ${updated.message}`);
+      const named = (updated.conflicts ?? []).filter((rel) => paths.some((p) => { const q = p.replace(/\\/g, '/').replace(/^\.\//, '').replace(/\/$/, ''); return rel === q || rel.startsWith(`${q}/`); }));
+      if (named.length) throw new WorkspaceError(`The main folder was updated first, and ${named.slice(0, 3).join(', ')} changed on ${updated.branch ?? head.branch} on the same lines: ${named.length === 1 ? 'it has' : 'they have'} conflict markers now. Settle them, then check in again`);
     }
     return checkinMainPaths(this.cm, project.root, paths, comment).catch((err: unknown) => {
       throw new WorkspaceError(`Couldn’t check in ${paths.join(', ')}: ${err instanceof Error ? err.message : String(err)}`);
@@ -3976,24 +3987,31 @@ export class WorkspaceManager {
     const out = await this.inMainLine(root, async (): Promise<PendingCheckIn> => {
       let up: Awaited<ReturnType<typeof followBranch>> | undefined;
       let yours: string[] = [];
+      let own: Pick<PendingCheckIn, 'yoursMarked' | 'yoursWhole'> = {};
       if (head.atHead === false) {
         const before = await mainSnapshot(this.cm, root);
         const mine = stillTasks(this.require(ws.id).plasticTask?.pendingMode?.laid ?? {}, before);
-        up = await followBranch(this.cm, root, undefined, [], { task: mine, pinned: true });
+        up = await followBranch(this.cm, root, undefined, [], { task: mine, pinned: true, settle: true });
+        if (up.kind === 'skipped' && up.clash) return { checkedIn: [], stopped: up.sides?.length ? { why: 'sides', message: up.message, files: up.sides } : { why: 'yours', message: up.message } };
         if (up.kind === 'skipped' || up.kind === 'failed') throw new Error(up.message);
         const after = up.merged?.length ? await mainSnapshot(this.cm, root) : before;
         if (up.merged?.length) this.relayMerged(root, up.merged, before, after);
         // Named in the chat: an owner's file whose content the merge changed (one the server put back as it was keeps its content).
         yours = (up.merged ?? []).filter((rel) => !mine.includes(rel) && before[rel] !== after[rel]);
-        if (up.conflicts?.length) {
+        // The owner's own files with markers stay pending for them to settle (B22-62): only the task's stop its check-in.
+        const marked = (up.conflicts ?? []).filter((rel) => mine.includes(rel));
+        const ownMarked = (up.conflicts ?? []).filter((rel) => !mine.includes(rel));
+        const ownWhole = (up.whole ?? []).filter((rel) => !mine.includes(rel));
+        own = { ...(ownMarked.length ? { yoursMarked: ownMarked } : {}), ...(ownWhole.length ? { yoursWhole: ownWhole } : {}) };
+        if (marked.length) {
           const task = this.require(ws.id).plasticTask!;
-          this.patchRecord(ws.id, { plasticTask: { ...task, unsolved: up.conflicts } });
-          return { checkedIn: [], conflicts: up.conflicts, merged: up.merged ?? [], ...(yours.length ? { yours } : {}), ...(up.branch ? { branch: up.branch } : {}) };
+          this.patchRecord(ws.id, { plasticTask: { ...task, unsolved: marked } });
+          return { checkedIn: [], conflicts: marked, merged: up.merged ?? [], ...(yours.length ? { yours } : {}), ...(up.branch ? { branch: up.branch } : {}) };
         }
       }
       const mine = stillTasks(this.require(ws.id).plasticTask?.pendingMode?.laid ?? {}, await mainSnapshot(this.cm, root));
       const done = await checkinMainPaths(this.cm, root, mine, comment, Number.POSITIVE_INFINITY);
-      return { ...done, ...(up?.merged?.length ? { merged: up.merged } : {}), ...(yours.length ? { yours } : {}), ...(up?.branch ? { branch: up.branch } : {}) };
+      return { ...done, ...(up?.merged?.length ? { merged: up.merged } : {}), ...(yours.length ? { yours } : {}), ...own, ...(up?.branch ? { branch: up.branch } : {}) };
     }).catch(fail);
     const round = newRound();
     await this.readTaskStatus(this.require(ws.id), round);
@@ -4001,6 +4019,35 @@ export class WorkspaceManager {
     await this.rereadPending(ws.projectRoot, ws.id, round);
     await this.refresh();
     return out;
+  }
+
+  /** The open tasks that work in this main folder itself (B22-41). */
+  private mainTasks(root: string): readonly Workspace[] {
+    return this.records.filter((r) => r.projectRoot === root && r.plasticTask?.pendingMode && inMainFolder(r) && !r.archived).map((r) => this.require(r.id));
+  }
+
+  /**
+   * Update from Plastic of a main folder that has tasks in it (B22-81), the way Check In… updates
+   * (B22-58): a task's file the server changed too is merged and stays the task's; one changed on the
+   * same lines gets markers, for that task's agent to solve; one that isn't text waits for a side in
+   * Resolve Conflicts… (`keep`). The owner's own files settle too (B22-62): markers on the same lines, kept whole when not text.
+   */
+  async updateMainWithTasks(root: string, keep: KeepSides = {}): Promise<MainUpdate> {
+    return this.inMainLine(root, async (): Promise<MainUpdate> => {
+      const before = await mainSnapshot(this.cm, root);
+      const owners = this.mainTasks(root).map((ws) => ({ ws, files: stillTasks(ws.plasticTask?.pendingMode?.laid ?? {}, before) }));
+      const all = owners.flatMap((o) => o.files);
+      const up = await followBranch(this.cm, root, undefined, [], { task: all, keep, update: true, settle: true, pinned: true });
+      if (up.merged?.length) this.relayMerged(root, up.merged, before, await mainSnapshot(this.cm, root));
+      const tasks = owners
+        .map(({ ws, files }) => ({ id: ws.id, name: ws.name, conflicts: (up.conflicts ?? []).filter((f) => files.includes(f)), sides: (up.sides ?? []).filter((f) => files.includes(f)) }))
+        .filter((t) => t.conflicts.length || t.sides.length);
+      for (const t of tasks.filter((x) => x.conflicts.length)) {
+        const task = this.require(t.id).plasticTask!;
+        this.patchRecord(t.id, { plasticTask: { ...task, unsolved: t.conflicts } });
+      }
+      return { ...up, ...(tasks.length ? { tasks } : {}) };
+    });
   }
 
   /** An update merged these pending files in the main folder (`before` → `after`, mainSnapshot): each task there whose file it was keeps it, with its new content. */
@@ -4234,9 +4281,12 @@ export class WorkspaceManager {
   /** The files that aren't text, changed in a Plastic task and on the branch it merges into: both sides, for the owner to pick one each (B2-108). None for a git worktree. */
   async binarySides(id: string): Promise<readonly BinarySides[]> {
     const ws = this.require(id);
-    // In the main folder itself (B22-41) nothing is brought in, so nothing clashes.
-    if (!ws.plasticTask || inMainFolder(ws)) return [];
-    const read = ws.plasticTask.pendingMode
+    if (!ws.plasticTask) return [];
+    // In the main folder itself (B22-41): its own files there that aren't text and changed on its branch since (B22-81).
+    const mine = inMainFolder(ws) ? stillTasks(ws.plasticTask.pendingMode?.laid ?? {}, await mainSnapshot(this.cm, ws.projectRoot)) : undefined;
+    const read = mine
+      ? pendingBinarySides(this.cm, { dir: ws.projectRoot, rep: ws.plasticTask.rep }).then((all) => all.filter((s) => mine.includes(s.file)))
+      : ws.plasticTask.pendingMode
       ? pendingBinarySides(this.cm, { dir: ws.path, rep: ws.plasticTask.rep })
       : ws.branch
       ? taskBinarySides(this.cm, { dir: ws.path, rep: ws.plasticTask.rep, from: ws.base ?? this.projectOf(ws).base })
@@ -4253,7 +4303,15 @@ export class WorkspaceManager {
    */
   async bringParentIn(id: string, keep: KeepSides = {}): Promise<readonly string[]> {
     const ws = this.require(id);
-    if (inMainFolder(ws)) throw new WorkspaceError('This task works in your main folder itself: update the main folder from Plastic to get the newest changes');
+    // In the main folder itself (B22-81): Update from Plastic with the picked sides; its files with markers come back.
+    if (inMainFolder(ws)) {
+      const up = await this.updateMainWithTasks(ws.projectRoot, keep).catch((err: unknown) => {
+        throw new WorkspaceError(err instanceof Error ? err.message : String(err));
+      });
+      if (up.kind === 'skipped' || up.kind === 'failed') throw new WorkspaceError(up.message);
+      await this.refresh();
+      return up.tasks?.find((t) => t.id === id)?.conflicts ?? [];
+    }
     // Straight to its branch with no branch of its own (B2-171): its folder comes up to that branch, its pending work merged over it.
     if (ws.plasticTask && !ws.plasticTask.pendingMode && !ws.branch && ws.landOnBase) {
       const out = await bringIntoPendingTask(this.cm, { dir: ws.path, rep: ws.plasticTask.rep, name: ws.name }, keep).catch((err: unknown) => {

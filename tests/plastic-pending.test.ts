@@ -447,12 +447,55 @@ describe('Check In… of a main-folder task while a teammate checked in on its b
     expect(toServer(t.calls)).toEqual(['checkin -']);
   });
 
-  it('changes nothing when the owner’s own file would clash, and says which', async () => {
+  it('updates around the owner’s own file changed on the same lines: markers there, still pending, and the task’s file goes in (B22-62)', async () => {
     const t = await behind({ 'Main.cs': { base: 'a\nb\nc\n', theirs: 'a\nb\nC\n' }, 'Enemy.cs': { base: 'x\n', theirs: 'THEIRS\n' } }, { main: 'A\nb\nc\n', enemy: 'MINE\n' });
-    await expect(t.mgr.checkInPending(t.ws.id, 'Jump higher')).rejects.toThrow(/Nothing changed.*\(Enemy\.cs\).*solve Enemy\.cs/);
-    expect([t.read('Main.cs'), t.read('Enemy.cs')]).toEqual(['A\nb\nc\n', 'MINE\n']);
+    expect(await t.mgr.checkInPending(t.ws.id, 'Jump higher')).toMatchObject({ checkedIn: ['Main.cs'], yoursMarked: ['Enemy.cs'] });
+    expect(t.read('Enemy.cs')).toMatch(/^<<<<<<< yours\nMINE\n=======\nTHEIRS\n>>>>>>> Plastic\n/);
+    expect(t.live(t.ws.id).plasticTask?.unsolved).toBeUndefined();
+    expect(t.calls.filter((c) => c.args[0] === 'update').map((c) => c.args)).toEqual([['update', '--dontmerge']]);
+    expect(t.pending.get(t.root)!.map(([, rel]) => rel)).toContain('Enemy.cs');
+  });
+
+  it('changes nothing when the owner’s own file can’t be merged at all (deleted here), and offers no agent (B22-81)', async () => {
+    const t = await behind({ 'Enemy.cs': { base: 'x\n', theirs: 'THEIRS\n' } }, { main: 'A\nb\nc\n', enemy: 'MINE\n' });
+    t.pending.set(t.root, t.pending.get(t.root)!.map(([code, rel]) => (rel === 'Enemy.cs' ? ['DE', rel] : [code, rel])) as never);
+    expect(await t.mgr.checkInPending(t.ws.id, 'Jump higher')).toMatchObject({ checkedIn: [], stopped: { why: 'yours', message: expect.stringMatching(/Nothing changed.*\(Enemy\.cs\)/) } });
     expect(t.calls.filter((c) => ['undo', 'update'].includes(c.args[0]!))).toEqual([]);
     expect(toServer(t.calls)).toEqual([]);
+  });
+
+  it('Update from Plastic merges the owner’s own file changed on the same lines with markers, and keeps the owner’s binary whole (B22-62)', async () => {
+    const t = await behind({ 'Enemy.cs': { base: 'x\n', theirs: 'THEIRS\n' } }, { main: 'A\nb\nc\n', enemy: 'MINE\n' });
+    expect(await t.mgr.updateMainWithTasks(t.root)).toMatchObject({ kind: 'updated', merged: ['Enemy.cs'], conflicts: ['Enemy.cs'] });
+    expect(t.read('Enemy.cs')).toMatch(/^<<<<<<< yours\nMINE\n=======\nTHEIRS\n>>>>>>> Plastic\n/);
+    expect(t.calls.filter((c) => c.args[0] === 'update').map((c) => c.args)).toEqual([['update', '--dontmerge']]);
+    const bin = await behind({ 'Enemy.cs': { base: 'E\0a', theirs: 'E\0theirs' } }, { main: 'A\nb\nc\n', enemy: 'E\0mine' });
+    expect(await bin.mgr.updateMainWithTasks(bin.root)).toMatchObject({ kind: 'updated', whole: ['Enemy.cs'] });
+    expect(bin.read('Enemy.cs')).toBe('E\0mine');
+  });
+
+  it('checks in a named new file while another pending file clashes with the server (B22-62, row X9)', async () => {
+    const t = await behind({ 'Enemy.cs': { base: 'x\n', theirs: 'THEIRS\n' } }, { main: 'A\nb\nc\n', enemy: 'MINE\n' });
+    writeFileSync(path.join(t.root, 'x9a.txt'), 'new\n');
+    t.pending.set(t.root, [...t.pending.get(t.root)!, ['PR', 'x9a.txt']]);
+    expect(await t.mgr.checkinMain(t.id, ['x9a.txt'], 'X9')).toMatchObject({ checkedIn: ['x9a.txt'] });
+    expect(t.read('Enemy.cs')).toMatch(/^<<<<<<< yours/);
+    // A named file left with markers is never checked in.
+    const u = await behind({ 'Enemy.cs': { base: 'x\n', theirs: 'THEIRS\n' } }, { main: 'A\nb\nc\n', enemy: 'MINE\n' });
+    await expect(u.mgr.checkinMain(u.id, ['Enemy.cs'], 'X9')).rejects.toThrow(/Enemy\.cs.*conflict markers/);
+    expect(toServer(u.calls)).toEqual([]);
+  });
+
+  it('Update from Plastic switches a main folder on its branch’s newest changeset to that branch when nothing is pending (B22-62)', async () => {
+    const t = await project();
+    const fake = t.cm;
+    t.mgr.cm = async (cwd, args, input) => {
+      if (args[0] === 'status' && args[1] === '--header') return `cs:7@${REP} (head)\n`;
+      if (args[0] === 'find' && args.includes('--format={branch}')) return '/main\n';
+      return fake(cwd, args, input);
+    };
+    expect(await t.mgr.updateMainWithTasks(t.root)).toMatchObject({ kind: 'updated', branch: '/main' });
+    expect(t.calls.filter((c) => c.args[0] === 'switch').map((c) => c.args)).toEqual([['switch', 'br:/main']]);
   });
 
   it('on an older changeset, merges the branch’s newest in only when asked, then checks in on the branch', async () => {
@@ -462,6 +505,37 @@ describe('Check In… of a main-folder task while a teammate checked in on its b
     expect(await t.mgr.checkInPending(t.ws.id, 'Jump higher', false, true)).toMatchObject({ checkedIn: ['Main.cs'], branch: '/main', merged: ['Main.cs'] });
     expect(t.read('Main.cs')).toBe('A\nb\nC\n');
     expect(toServer(t.calls)).toEqual(['checkin -']);
+  });
+
+  it('Update from Plastic merges a task’s file as Check In… does: markers on the same lines, and the file stays the task’s (B22-81)', async () => {
+    const t = await behind({ 'Main.cs': { base: 'a\nb\n', theirs: 'THEIRS\nb\n' } }, { main: 'MINE\nb\n', enemy: 'class Enemy {}\n' });
+    const up = await t.mgr.updateMainWithTasks(t.root);
+    expect(up).toMatchObject({ kind: 'updated', tasks: [{ id: t.ws.id, conflicts: ['Main.cs'] }] });
+    expect(t.read('Main.cs')).toMatch(/^<<<<<<< yours\nMINE\n=======\nTHEIRS\n>>>>>>> Plastic\n/);
+    expect(t.live(t.ws.id).plasticTask?.unsolved).toEqual(['Main.cs']);
+    // Its agent solves them: the file is still the task's, so Check In… takes it.
+    await t.mgr.beginMainTurn(t.ws.id);
+    t.agentWrites(t.root, 'Main.cs', 'MINE AND THEIRS\nb\n');
+    await t.mgr.land(t.ws.id, 'unused');
+    expect(await t.mgr.checkInPending(t.ws.id, 'Jump higher')).toMatchObject({ checkedIn: ['Main.cs'] });
+  });
+
+  it('Update from Plastic with a clean merge leaves the task’s file the task’s (B22-81)', async () => {
+    const t = await behind({ 'Main.cs': { base: 'a\nb\nc\n', theirs: 'a\nb\nC\n' } }, { main: 'A\nb\nc\n', enemy: 'class Enemy {}\n' });
+    expect(await t.mgr.updateMainWithTasks(t.root)).toMatchObject({ kind: 'updated', merged: ['Main.cs'] });
+    expect(t.read('Main.cs')).toBe('A\nb\nC\n');
+    expect(await t.mgr.checkInPending(t.ws.id, 'Jump higher')).toMatchObject({ checkedIn: ['Main.cs'] });
+  });
+
+  it('a task’s binary file changed on both sides stops Check In… with a side to pick, and the picked side goes in (B22-81)', async () => {
+    const t = await behind({ 'Main.cs': { base: 'PNG\0a', theirs: 'PNG\0theirs' } }, { main: 'PNG\0mine', enemy: 'class Enemy {}\n' });
+    expect(await t.mgr.checkInPending(t.ws.id, 'Jump higher')).toMatchObject({ checkedIn: [], stopped: { why: 'sides', files: ['Main.cs'], message: expect.stringMatching(/Resolve Conflicts/) } });
+    expect(t.calls.filter((c) => ['undo', 'update'].includes(c.args[0]!))).toEqual([]);
+    // Resolve Conflicts… › Keep the task's: the update goes, the task's bytes stay, still the task's.
+    expect(await t.mgr.bringParentIn(t.ws.id, { 'Main.cs': 'task' })).toEqual([]);
+    expect(t.read('Main.cs')).toBe('PNG\0mine');
+    expect(t.calls.filter((c) => c.args[0] === 'update').map((c) => c.args)).toEqual([['update', '--dontmerge']]);
+    expect(await t.mgr.checkInPending(t.ws.id, 'Jump higher')).toMatchObject({ checkedIn: ['Main.cs'] });
   });
 });
 
