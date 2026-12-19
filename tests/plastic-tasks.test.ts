@@ -290,6 +290,21 @@ describe('a task’s numbers and files', () => {
     const empty = calls.filter((c) => c.args.some((a) => /^br:$/.test(a) || /branch=''/.test(a)));
     expect(empty).toEqual([]);
   });
+
+  it('the server out of reach: the folder’s pending files are still listed, and the list says why it has no more (B22-50)', async () => {
+    const here = path.join(tmp(), 'task');
+    mkdirSync(here, { recursive: true });
+    writeFileSync(path.join(here, 'm.txt'), 'l1\nTASK\n');
+    // cm status works offline; every call that asks the server fails.
+    const { cm } = fakeCm((args) => {
+      if (args[0] === 'status') return `CH ${path.join(here, 'm.txt')} False NO_MERGES`;
+      throw new Error('Error: The server localhost:8087 is unreachable.');
+    });
+    const review = await taskReview(cm, { dir: here, branch: '/main/beluga-jump', base: '/main', baseCs: 7, rep: 'game@local' });
+    expect(review.commits).toEqual([]);
+    expect(review.files.map((f) => [f.path, f.state])).toEqual([['m.txt', 'modified']]);
+    expect(review.note).toMatch(/can’t be reached/);
+  });
 });
 
 describe('merging a task', () => {

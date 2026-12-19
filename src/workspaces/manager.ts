@@ -3311,10 +3311,12 @@ export class WorkspaceManager {
     const status = await taskStatus(this.cm, { dir: ws.path, branch: ws.branch, base: ws.base, baseCs: ws.plasticTask.baseCs }, round?.base)
       .then((s) => this.ownStatus(ws, s))
       .catch(async () => {
-        // The server out of reach: the folder's pending files are still read, so a turn's work shows as pending.
+        // The server out of reach: the folder's pending files are still read (cm status works offline), so a turn's work shows as pending,
+        // also for a task with no numbers yet (opened after a restart, B22-50). `offline` makes the next answer from the server a change.
         const had = this.taskStatuses.get(ws.id);
-        const changed = had ? await pendingWork(this.cm, ws.path).then((f) => f.length, () => undefined) : undefined;
-        return had && changed !== undefined ? this.ownStatus(ws, { ...had, changed }) : had;
+        const changed = await pendingWork(this.cm, ws.path).then((f) => f.length, () => undefined);
+        if (changed === undefined) return had;
+        return this.ownStatus(ws, { ...(had ?? { branch: ws.branch, ahead: 0, behind: 0 }), changed, offline: true });
       });
     if (status) this.taskStatuses.set(ws.id, status);
     return status;

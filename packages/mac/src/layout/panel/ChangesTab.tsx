@@ -50,7 +50,8 @@ function useChanges(wsId: string): { data: Review | undefined; loading: boolean;
     const ws = findWorkspace(st.projects, wsId);
     // A pending changes task's files are read after its turn's card is done (B22-48): reload when they are, even if the count stays.
     const own = ws?.plasticTask?.pendingMode ? JSON.stringify(ws.plasticTask.pendingMode.laid) : '';
-    return ws?.status ? `${ws.status.changed}:${ws.status.ahead}:${ws.status.behind}:${own}` : '';
+    // A Plastic server that answers again reloads the list, even with the same counts (B22-50).
+    return ws?.status ? `${ws.status.changed}:${ws.status.ahead}:${ws.status.behind}:${own}:${ws.status.offline ?? ''}` : '';
   });
   const turn = useLastTurn(wsId);
   const reload = (): void => void api.workspaces.review(wsId);

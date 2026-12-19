@@ -344,6 +344,8 @@ export interface Status {
   readonly pendingMode?: { readonly waiting: number; readonly inMain: number; /** A task in the main folder itself: its files that also hold the owner's own edits. */ readonly withOwner?: readonly string[] };
   /** Local changes that came along and are still as they came (B2-57, carried.ts): not counted in `changed`. Absent: none. */
   readonly carried?: number;
+  /** A Plastic task whose server didn't answer: `changed` is the folder's pending files only, the rest as last read (B22-50). */
+  readonly offline?: true;
 }
 
 /** Whether a branch's work is in a base, by (HEAD, base) commit: the answer never changes for the same two. */
