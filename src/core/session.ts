@@ -803,7 +803,7 @@ export class Session {
     if (!shared && channel.startsWith('ws:')) this.workspaces?.ensureLoaded(channel.slice(3));
     const requestId = shown ?? randomUUID();
     // A pending changes task in a Plastic main folder (B22-41) waits its turn there: shown now, asked once its turn begins.
-    const waits = shared ? undefined : this.workspaces?.holdForMainFolder?.(channel);
+    const waits = shared ? undefined : this.workspaces?.holdForMainFolder?.(channel, shown);
     if (waits) {
       if (echo && !shown) this.sendChat(typeof echo === 'string' ? echo : prompt, false, channel, requestId);
       this.workspaces!.holdAsk(channel, {

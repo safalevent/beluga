@@ -2978,13 +2978,16 @@ export class WorkspaceController {
    * the task joins that folder's line, and what is asked of it waits (holdAsk) until no other agent works there and its turn has
    * begun (pumpMain). → the task when the message is to wait; undefined: it goes now (another conversation, or its agent is at work).
    */
-  holdForMainFolder(channel: string): Workspace | undefined {
+  holdForMainFolder(channel: string, requestId?: string): Workspace | undefined {
     const id = workspaceIdOf(channel);
     const ws = id === undefined ? undefined : this.deps.manager.find(id);
     if (!ws || !inMainFolder(ws) || ws.archived) return undefined;
+    // Its turn just began (pumpMain let its held message go): it goes now.
+    if (this.mainLetGo.delete(ws.id)) return undefined;
     if (this.waitsForTurn(ws.id)) return ws;
     // Its own agent at work (or just let go): the message queues behind that turn, as in any conversation.
-    if (this.working(ws.id) || this.mainStarting.get(ws.projectRoot)?.id === ws.id) return undefined;
+    // A new task's first message already has its card (making the worktree): that card isn't a turn at work.
+    if (this.working(ws.id, requestId) || this.mainStarting.get(ws.projectRoot)?.id === ws.id) return undefined;
     this.mainLine.set(ws.projectRoot, [...(this.mainLine.get(ws.projectRoot) ?? []), ws.id]);
     // After the caller holds the message.
     setImmediate(() => this.pumpMain(ws.projectRoot));
@@ -2997,6 +3000,8 @@ export class WorkspaceController {
   private readonly mainLine = new Map<string, string[]>();
   /** The task whose turn is beginning in each main folder (`at` unset), or was let go at `at` and its agent's run doesn't show yet. */
   private readonly mainStarting = new Map<string, { readonly id: string; readonly at?: number }>();
+  /** Tasks whose turn began, until their held message goes (a new task's card makes it look at work already, so mainStarting may be gone). */
+  private readonly mainLetGo = new Set<string>();
   /** The task each waiting task was last told it waits for, so it is said once. */
   private readonly mainSaid = new Map<string, string>();
 
@@ -3008,7 +3013,8 @@ export class WorkspaceController {
     if (still) return this.deps.manager.find(still.id);
     const there = this.deps.manager.list.find((p) => p.root === root)?.workspaces ?? [];
     // A chat of yours there is the main folder's own (questions only in a Plastic project), whatever spelling its path has.
-    return there.find((w) => !w.archived && w.kind !== 'main' && (w.path === root || (w.kind === 'chat' && w.askOnly)) && this.working(w.id));
+    // A task waiting in the line may show a card already (a new task's first message): it isn't at work there.
+    return there.find((w) => !w.archived && w.kind !== 'main' && (w.path === root || (w.kind === 'chat' && w.askOnly)) && !this.waitsForTurn(w.id) && this.working(w.id));
   }
 
   /** The next task in main folder `root`'s line begins its turn when no agent works there; the others are told whom they wait for. */
@@ -3034,6 +3040,7 @@ export class WorkspaceController {
       .catch((err: unknown) => console.warn(`[plastic] couldn’t read the main folder before a turn: ${errorText(err)}`))
       .then(() => {
         if (this.mainStarting.get(root)?.id === id) this.mainStarting.set(root, { id, at: Date.now() });
+        this.mainLetGo.add(id);
         this.heldAsks.release(id, true);
         this.pumpMain(root);
       });
@@ -3055,9 +3062,10 @@ export class WorkspaceController {
   }
 
   /** Whether an agent is working in a conversation now (its main folder can't change hands then). */
-  private working(id: string): boolean {
+  /** `except`: that request's card doesn't count. */
+  private working(id: string, except?: string): boolean {
     const channel = `${WS_PREFIX}${id}`;
-    return this.deps.store.getState().log.some((l) => l.type === 'agent' && l.channel === channel && isRunning(l.status));
+    return this.deps.store.getState().log.some((l) => l.type === 'agent' && l.channel === channel && isRunning(l.status) && (except === undefined || l.requestId !== except));
   }
 
   private nameOf(id: string | undefined): string {

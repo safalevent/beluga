@@ -837,7 +837,9 @@ describe('pending changes tasks in a Plastic main folder (B22-41)', () => {
     store.dispatch({ type: 'identity', selfId: 'me', isHost: true });
     const ev = { type: 'agent_event' as const, owner: 'me', requestId: 'q1', requester: 'me', text: '', ts: 1, channel: 'ws:t1' };
     store.dispatch({ ...ev, event: 'started' });
-    expect(ctl.holdForMainFolder('ws:t2')?.id).toBe('t2');
+    // t2 is a new task: its first message's card (making the worktree) shows already, yet it waits too.
+    store.dispatch({ ...ev, requestId: 'q2', channel: 'ws:t2', event: 'started' });
+    expect(ctl.holdForMainFolder('ws:t2', 'q2')?.id).toBe('t2');
     expect(ctl.waitingForTurn('ws:t2')?.id).toBe('t2');
     let went = 0;
     expect(ctl.holdAsk('ws:t2', { go: () => void went++, drop: () => undefined })).toBe(true);
@@ -846,6 +848,8 @@ describe('pending changes tasks in a Plastic main folder (B22-41)', () => {
     store.dispatch({ ...ev, event: 'done' });
     await waitFor(() => went === 1);
     expect(begun).toEqual(['t2']);
+    // Let go, its message goes now (it doesn't join the line again behind its own card).
+    expect(ctl.holdForMainFolder('ws:t2', 'q2')).toBeUndefined();
     vi.restoreAllMocks();
   });
 });
