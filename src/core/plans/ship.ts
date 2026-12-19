@@ -24,6 +24,8 @@ export type ShipAction =
   | { readonly kind: 'catching_up'; readonly main: string }
   | { readonly kind: 'fixing'; readonly files: readonly string[] }
   | { readonly kind: 'stuck'; readonly files: readonly string[] }
+  /** Plastic: files that aren't text both changed wait for your side of each (B22-61). */
+  | { readonly kind: 'pick'; readonly files: readonly string[] }
   | { readonly kind: 'resolve' }
   | { readonly kind: 'draft' }
   | { readonly kind: 'queued' }
@@ -44,6 +46,7 @@ const PR_DONE: PlanDone = { do: 'pr' };
 export function shipAction(there: Pick<PlanAlong, 'pr' | 'mainMerge'> | undefined, done: PlanDone = PR_DONE, ran = false): ShipAction {
   const main = there?.mainMerge;
   const pr = there?.pr;
+  if (main?.conflict?.binary?.length) return { kind: 'pick', files: main.conflict.files };
   if (main?.conflict) return { kind: main.conflict.stuck ? 'stuck' : 'fixing', files: main.conflict.files };
   if (main) return { kind: 'catching_up', main: main.main };
   if (done.do !== 'pr' && (!pr || pr.state === 'CLOSED')) return done.do !== 'merge' && ran ? { kind: 'ran' } : done.do === 'merge' ? { kind: 'local' } : done.do === 'status' ? { kind: 'status', status: done.status } : { kind: 'agent' };

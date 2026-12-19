@@ -1,4 +1,4 @@
-import { planInto } from '../../../../src/shared/plan-done.js';
+import { planInto, planTarget } from '../../../../src/shared/plan-done.js';
 import type { BoardState } from '../../../../src/core/board/model.js';
 import type { Actor } from '../../../../src/core/board/model.js';
 import { AUTONOMY_INFO, type Autonomy, type Plan, type PlanBody, type PlanEvent, type PlanPr, type PlansState, allTasks, diffBodies, milestoneDeps, planPlaces, planProjects, planPrs, planTitle, reviewState, shownBody, startsByItself, tasksWithoutProject } from '../../../../src/core/plans/model.js';
@@ -707,9 +707,11 @@ function shipHeadline(plan: Plan, branch: string, doneIn: ((project: string) => 
       if (a.again) return { who: 'you', text: `${n} was closed without merging: open it again, or merge locally` };
       return { who: 'you', text: more ? `Open the plan’s pull requests${where}: ${branch} → main` : `Open the plan’s pull request${where}: ${branch} → main` };
     case 'catching_up':
-      return { who: 'beluga', text: `Merging ${a.main} into ${branch}${where}, so ${pr ? `#${pr.number}` : 'the pull request'} merges cleanly` };
+      return { who: 'beluga', text: `Merging ${a.main} into ${branch}${where}, so ${pr ? `#${pr.number}` : branch.startsWith('/') ? 'the plan' : 'the pull request'} merges cleanly` };
     case 'fixing':
-      return { who: 'claude', text: `Your agent is fixing the conflict with main in ${fileList(a.files)}${several ? ` (${named(projectName, lead.at[0]!.project)})` : ''}` };
+      return { who: 'claude', text: `Your agent is fixing the conflict with ${planTarget(branch)} in ${fileList(a.files)}${several ? ` (${named(projectName, lead.at[0]!.project)})` : ''}` };
+    case 'pick':
+      return { who: 'you', text: `Keep a side of ${fileList(a.files)}: ${branch} and ${planTarget(branch)} both changed ${a.files.length === 1 ? 'it' : 'them'}` };
     case 'stuck':
       return { who: 'you', text: `The conflict with main in ${fileList(a.files)}${several ? ` (${named(projectName, lead.at[0]!.project)})` : ''} is still there: ask your agent again, or fix it in its folder` };
     case 'resolve':

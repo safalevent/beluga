@@ -90,7 +90,8 @@ export const PLANS_API = {
   'plans.openPr': { args: z.tuple([id]) },
   // auto: GitHub merges it once its checks and reviews pass.
   'plans.mergePr': { args: z.tuple([id, z.object({ auto: z.boolean().optional() }).strict().optional()]) },
-  'plans.mergeLocal': { args: z.tuple([id]) },
+  // keep: a Plastic final merge stopped at files that aren't text (its main merge's binary): the side kept of each (B22-61).
+  'plans.mergeLocal': { args: z.tuple([id, z.record(z.string().min(1).max(1000), z.enum(['plan', 'main'])).optional()]) },
   // The project's own last step (beluga.json "planDone"): move the plan's tasks to a status, or ask its agent → the plan.
   'plans.finish': { args: z.tuple([id]) },
   // Its pull request conflicts with main: main merged into the plan's branch, a conflict fixed by the plan's Claude.

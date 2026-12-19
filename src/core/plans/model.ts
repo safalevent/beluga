@@ -290,7 +290,21 @@ export interface PlanMainMerge {
     readonly files: readonly string[];
     /** Claude was asked and it's still there: it waits for you. */
     readonly stuck?: boolean;
+    /** Plastic: files that aren't text, changed on the plan's branch and on `main`: it waits for you to keep a side of each (B22-61). */
+    readonly binary?: readonly PlanMainBinarySides[];
   };
+  /** A Plastic plan's final merge into `main` conflicted: once `main` is in, the plan merges into it by itself (B22-61). */
+  readonly then?: 'merge';
+  /** The side kept of each file that isn't text. */
+  readonly keep?: Readonly<Record<string, PlanMainKeepSide>>;
+}
+
+export type PlanMainKeepSide = 'plan' | 'main';
+/** A file that isn't text both the plan's branch and the branch it merges into changed: each side's size and time. */
+export interface PlanMainBinarySides {
+  readonly file: string;
+  readonly plan: { readonly size?: number; readonly at?: number };
+  readonly main: { readonly size?: number; readonly at?: number };
 }
 
 /** The plan's pull request as GitHub last showed it: what stands in the way of merging it too. */

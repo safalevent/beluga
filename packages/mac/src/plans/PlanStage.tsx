@@ -1,4 +1,5 @@
 import { shortBranch } from '@beluga/shared/branch-label.js';
+import { planTarget } from '@beluga/shared/plan-done.js';
 import { type ReactElement, Suspense, lazy, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { AUTONOMIES, AUTONOMY_INFO, type Autonomy, FULL_AUTOPILOT_INFO, type Plan, type PlanRole, TESTS_AT, TESTS_AT_INFO, filedUnder, planMainMerge, planPlaces, planProjects, planPrs, planSubscriptionProject, reviewState, shownBody, startsByItself } from '@beluga/core/plans/model.js';
 import { type PlanView, tidyOffer } from '@beluga/core/plans/progress.js';
@@ -355,7 +356,9 @@ function Stage({ view, prefs, picked, setPicked, readOnly, back, chat, decide, t
           case 'open':
             return { label: a.again ? 'Open PR Again' : many ? 'Open PRs' : 'Open PR', icon: 'pr', run: openPr };
           case 'catching_up':
-            return { label: 'Bringing Main In…', busy: true };
+            return { label: next.branch.startsWith('/') ? `Bringing ${planTarget(next.branch)} In…` : 'Bringing Main In…', busy: true };
+          case 'pick':
+            return { label: 'Keep a Side of Each File', busy: false };
           case 'fixing':
             return { label: `${who} Is Fixing the Conflict`, busy: true };
           case 'stuck':
@@ -572,7 +575,7 @@ function Stage({ view, prefs, picked, setPicked, readOnly, back, chat, decide, t
       <ConflictLine view={view} onShow={setPicked} />
       {readOnly ? null : (
         <>
-          <BinaryLine view={view} onKeep={(id, title, keep) => void step.run(`merge “${title}”`, 'Merging…', () => api.pass(plan.id, id, keep))} />
+          <BinaryLine view={view} onPass={(id, title, keep) => void step.run(`merge “${title}”`, 'Merging…', () => api.pass(plan.id, id, keep))} onMerge={(keep) => void step.run(`merge ${plan.branch}`, 'Merging…', () => api.mergeLocal(plan.id, keep))} />
           <MergeFailed view={view} onPass={(id, title) => void step.run(`pass “${title}”`, 'Passing…', () => api.pass(plan.id, id))} />
           <LimitPause view={view} />
           <TidyOffer view={view} />
@@ -749,7 +752,7 @@ function ConflictLine({ view, onShow }: { view: PlanView; onShow: (id: string) =
   const main = toMain?.merge.conflict;
   const c = main ?? merging?.[1].conflict;
   // Files that aren't text wait for your side of each (BinaryLine), not for an agent.
-  if (!c || (!main && merging?.[1].conflict?.binary?.length)) return null;
+  if (!c || (main ? main.binary?.length : merging?.[1].conflict?.binary?.length)) return null;
   const m = merging ? view.milestones.find((x) => x.milestone.id === merging[0]) : undefined;
   const what = main ? `${toMain!.merge.main} into ${plan.branch}` : `${merging![1].conflict!.key ?? merging![1].conflict!.merging} (“${m?.milestone.title ?? 'a milestone'}”) into ${plan.branch}`;
   const projectName = useProjectName();
@@ -776,26 +779,33 @@ function ConflictLine({ view, onShow }: { view: PlanView; onShow: (id: string) =
 }
 
 /**
- * A Plastic plan's milestone stopped at files that aren't text, changed in its task and on the
- * plan's branch (B22-60): each with both sides and the task's picker; Keep and Merge goes on.
+ * A Plastic plan's merge stopped at files that aren't text, changed on both sides: a milestone's
+ * task against the plan's branch (B22-60), or the plan's branch against the branch it merges into
+ * (B22-61). Each file with both sides and the task's picker; Keep and Merge goes on.
  */
-function BinaryLine({ view, onKeep }: { view: PlanView; onKeep: (milestoneId: string, title: string, keep: Record<string, 'task' | 'plan'>) => void }) {
-  const merging = Object.entries(view.plan.merging ?? {}).find(([, m]) => m.conflict?.binary?.length);
+function BinaryLine({ view, onPass, onMerge }: { view: PlanView; onPass: (milestoneId: string, title: string, keep: Record<string, 'task' | 'plan'>) => void; onMerge: (keep: Record<string, 'plan' | 'main'>) => void }) {
+  const { plan } = view;
+  const merging = Object.entries(plan.merging ?? {}).find(([, m]) => m.conflict?.binary?.length);
+  const toMain = planMainMerge(plan)?.merge;
   const [keep, setKeep] = useState<Record<string, 'task' | 'branch'>>({});
-  if (!merging) return null;
-  const [id, merge] = merging;
-  const c = merge.conflict!;
-  const title = view.milestones.find((x) => x.milestone.id === id)?.milestone.title ?? 'a milestone';
-  // The picker's "branch" is the plan's branch here.
-  const sides = c.binary!.map((b) => ({ file: b.file, task: b.task, branch: b.plan }));
+  const main = toMain?.conflict?.binary?.length ? toMain : undefined;
+  if (!merging && !main) return null;
+  const into = planTarget(plan.branch);
+  // The picker's "task" side is the one merged in; its "branch" side the plan's branch.
+  const sides = main ? main.conflict!.binary!.map((b) => ({ file: b.file, task: b.main, branch: b.plan })) : merging![1].conflict!.binary!.map((b) => ({ file: b.file, task: b.task, branch: b.plan }));
+  const title = merging ? (view.milestones.find((x) => x.milestone.id === merging[0])?.milestone.title ?? 'a milestone') : '';
   const all = sides.every((s) => keep[s.file]);
+  const go = (): void => {
+    if (main) onMerge(Object.fromEntries(Object.entries(keep).map(([f, side]) => [f, side === 'branch' ? 'plan' : 'main'])));
+    else onPass(merging![0], title, Object.fromEntries(Object.entries(keep).map(([f, side]) => [f, side === 'branch' ? 'plan' : 'task'])));
+  };
   return (
     <div className={cx(p.changes, p.trouble)} role="group" aria-label="Files to keep a side of">
       <Icon name="merge" size={13} />
-      <strong>Merging {c.key ?? c.merging} (“{title}”) into {view.plan.branch}</strong>
-      <BinaryPicks sides={sides} keep={keep} pick={(file, side) => setKeep((k) => ({ ...k, [file]: side }))} />
+      <strong>{main ? `Merging ${into} into ${plan.branch}` : `Merging ${merging![1].conflict!.key ?? merging![1].conflict!.merging} (“${title}”) into ${plan.branch}`}</strong>
+      <BinaryPicks sides={sides} keep={keep} pick={(file, side) => setKeep((k) => ({ ...k, [file]: side }))} {...(main ? { labels: [`Keep ${into}’s`, 'Keep the plan’s'] as const } : {})} />
       <span className={p.grow} />
-      <Button size="small" variant="primary" disabled={!all} onClick={() => onKeep(id, title, Object.fromEntries(Object.entries(keep).map(([f, side]) => [f, side === 'branch' ? 'plan' : 'task'])))}>
+      <Button size="small" variant="primary" disabled={!all} onClick={go}>
         Keep and Merge
       </Button>
     </div>

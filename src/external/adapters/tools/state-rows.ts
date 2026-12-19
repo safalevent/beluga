@@ -51,7 +51,7 @@ export const STATE_ROWS: readonly MethodRow[] = [
   { name: 'plan_send_back', method: 'plans.sendBack', params: ['plan', 'milestone', 'why'], scope: plan, description: 'Send a milestone back, with what is missing.' },
   { name: 'plan_open_pr', method: 'plans.openPr', params: ['plan'], scope: plan, description: 'Open a plan\'s pull request. A person is asked each time.' },
   { name: 'plan_merge_pr', method: 'plans.mergePr', params: ['plan', 'options'], scope: plan, description: 'Merge a plan\'s pull request. A person is asked each time.' },
-  { name: 'plan_merge_local', method: 'plans.mergeLocal', params: ['plan'], scope: plan, description: 'Merge a plan\'s branch into main here. A person is asked each time.' },
+  { name: 'plan_merge_local', method: 'plans.mergeLocal', params: ['plan', 'keep'], scope: plan, description: 'Merge a plan\'s branch into main here (keep: on Plastic, a side, plan or main, for each file that is not text its merge stopped at). A person is asked each time.' },
   { name: 'plan_finish', method: 'plans.finish', params: ['plan'], scope: plan, description: 'Do the project\'s own last step for a plan whose every milestone passed (its beluga.json planDone: move its tasks to a status, or ask its agent). A person is asked each time.' },
   {
     name: 'plan_set_done_step',

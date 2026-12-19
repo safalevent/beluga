@@ -224,7 +224,7 @@ export const sideWords = (side: BinarySides['task']): string =>
  * A Plastic task's files that aren't text and changed on both sides (B2-108): nobody can merge them,
  * so each shows both sides and two buttons, and the conflict is solved once every one has a side.
  */
-export function BinaryPicks({ sides, keep, pick }: { sides: readonly BinarySides[]; keep: KeepSides; pick: (file: string, side: 'task' | 'branch') => void }) {
+export function BinaryPicks({ sides, keep, pick, labels = ['Keep the task’s', 'Keep the branch’s'] }: { sides: readonly BinarySides[]; keep: KeepSides; pick: (file: string, side: 'task' | 'branch') => void; labels?: readonly [string, string] }) {
   return (
     <div className={s.picks}>
       <p>{sides.length === 1 ? 'One file can’t be merged. Pick which one to keep:' : `${sides.length} files can’t be merged. Pick which one to keep for each:`}</p>
@@ -232,11 +232,11 @@ export function BinaryPicks({ sides, keep, pick }: { sides: readonly BinarySides
         <div key={f.file} className={s.pick} role="group" aria-label={f.file}>
           <span className={s.pickFile} title={f.file}>{f.file}</span>
           <div className={s.pickSides}>
-            <Button size="small" variant={keep[f.file] === 'task' ? 'primary' : 'plain'} aria-pressed={keep[f.file] === 'task'} onClick={() => pick(f.file, 'task')}>Keep the task’s</Button>
+            <Button size="small" variant={keep[f.file] === 'task' ? 'primary' : 'plain'} aria-pressed={keep[f.file] === 'task'} onClick={() => pick(f.file, 'task')}>{labels[0]}</Button>
             <span className={s.quiet}>{sideWords(f.task)}</span>
           </div>
           <div className={s.pickSides}>
-            <Button size="small" variant={keep[f.file] === 'branch' ? 'primary' : 'plain'} aria-pressed={keep[f.file] === 'branch'} onClick={() => pick(f.file, 'branch')}>Keep the branch’s</Button>
+            <Button size="small" variant={keep[f.file] === 'branch' ? 'primary' : 'plain'} aria-pressed={keep[f.file] === 'branch'} onClick={() => pick(f.file, 'branch')}>{labels[1]}</Button>
             <span className={s.quiet}>{sideWords(f.branch)}</span>
           </div>
         </div>

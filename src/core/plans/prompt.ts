@@ -670,17 +670,20 @@ export function mergeFixupPrompt(milestone: string, branch: string, key: string,
 }
 
 /** The plan's pull request conflicts with main: main is being merged into its branch, and that stopped at a conflict. */
-export function mainFixupPrompt(branch: string, main: string, number: number | undefined, c: { readonly dir: string; readonly files: readonly string[] }): string {
+export function mainFixupPrompt(branch: string, main: string, number: number | undefined, c: { readonly dir: string; readonly files: readonly string[]; readonly plastic?: boolean }, then = false): string {
   return [
-    `The plan's pull request${number ? ` #${number}` : ''} conflicts with main, so Beluga is merging ${main} into the plan's branch ${branch}. It conflicted, in a worktree only for this:`,
+    then
+      ? `The plan's merge into ${main} conflicts, so Beluga is merging ${main} into the plan's branch ${branch} first. It conflicted, in a ${c.plastic ? 'Plastic workspace' : 'worktree'} only for this:`
+      : `The plan's pull request${number ? ` #${number}` : ''} conflicts with main, so Beluga is merging ${main} into the plan's branch ${branch}. It conflicted, in a ${c.plastic ? 'Plastic workspace' : 'worktree'} only for this:`,
     '',
     c.dir,
     '',
     'Conflicted files (paths in that folder):',
     ...c.files.map((f) => `- ${f}`),
     '',
-    "Fix each conflict there with Read and Edit, by its full path: keep what main changed and what the plan built (read the plan's tasks with task_get if you need to), and remove every conflict marker.",
-    "Change nothing else, and don't run git: when no markers are left, Beluga commits the merge, pushes the branch and the pull request can merge. End your turn with one short line.",
+    `Fix each conflict there with Read and Edit, by its full path: keep what ${main} changed and what the plan built (read the plan's tasks with task_get if you need to), and remove every conflict marker.`,
+    ...(then ? ['Where both sides set the same thing differently, keep both where the file allows it (join them); ask only when that would break the file.'] : []),
+    `${fixEnds(c)} ${then ? `then merges the plan into ${main}` : c.plastic ? 'and the plan can merge' : 'pushes the branch and the pull request can merge'}. End your turn with one short line.`,
   ].join('\n');
 }
 
