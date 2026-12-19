@@ -28,6 +28,7 @@ import { applySnapshot, dropSnapshots, forkRef, snapshot, snapshotBase } from '.
 import { archivedChanges, type ArchiveManifest, type ArchivePhase, type ArchivePreview, archiveWorktree, dropArchive, freeSpace, planArchive, previewOf, readManifest, restoreWorktree, samePath, sweepArchivedLeftovers, sweepPartialArchives } from './archive.js';
 import { worktreeOrigin } from './origin.js';
 import { deleteFolderInBackground, removeWorktreeKeepingBranch, sweepSetAside, trackLeftovers } from './others.js';
+import { UnfinishedFolders } from './unfinished.js';
 import { moveToTrash } from './trash.js';
 import { dropFolderSessions, dropSession, pathVariants, sessionFoldersUnder } from '../agent/runtime/claude/claude-sessions.js';
 import { dropCodexSessions } from '../agent/runtime/codex/codex-sessions.js';
@@ -351,6 +352,7 @@ export class WorkspaceManager {
     this.store.saveRecords(this.records);
     // Its folder and branch are taken for real now: the holds that kept them free for it go.
     this.claimed.delete(record.path);
+    this.unfinished.done(record.path);
     if (record.branch) this.claimed.delete(`branch\n${record.projectRoot}\n${record.branch}`);
   }
 
@@ -779,6 +781,9 @@ export class WorkspaceManager {
         if (!this.sessionsSwept) {
           this.sessionsSwept = true;
           void this.sweepLeftoverSessions().catch(() => undefined);
+          void this.unfinished
+            .sweep((dir) => this.records.some((r) => samePath(r.path, dir)), (dir) => this.claimed.has(dir), (dir) => this.dropUnfinished(dir))
+            .then((gone) => gone.length && console.log(`[workspaces] removed ${gone.length} task folder${gone.length === 1 ? '' : 's'} a stop left before ${gone.length === 1 ? 'its record was' : 'their records were'} saved:`, gone.join(', ')));
         }
         return projects;
       })
@@ -1416,8 +1421,9 @@ export class WorkspaceManager {
   }
 
   /** A task name no other task of the project shows ("fix-hud", then "fix-hud-2"), as its branch gets (B2-107); `mine`: the task being renamed. */
-  private freeName(root: string | undefined, name: string, mine?: string): string {
-    const taken = new Set(this.records.filter((r) => r.projectRoot === root && r.kind === 'worktree' && r.id !== mine).map((r) => r.name));
+  /** `branch`: a task taking that branch over; the archived record it left here earlier (continued elsewhere) doesn't hold the name. */
+  private freeName(root: string | undefined, name: string, mine?: string, branch?: string): string {
+    const taken = new Set(this.records.filter((r) => r.projectRoot === root && r.kind === 'worktree' && r.id !== mine && !(branch && r.archived && r.branch === branch)).map((r) => r.name));
     for (let i = 1; ; i++) {
       const free = i === 1 ? name : `${name.slice(0, 37)}-${i}`;
       if (!taken.has(free) && !this.claimed.has(`${root}\n${free}`)) return free;
@@ -1434,6 +1440,7 @@ export class WorkspaceManager {
       // Held at once: worktrees made at the same time with one name get dir and dir-2, not one dir twice.
       // shortcut: a start that fails keeps the folder and branch names until Beluga restarts (the next try gets -2), as plasticSlot does.
       this.claimed.add(dir);
+      this.unfinished.start(dir);
       return dir;
     }
   }
@@ -3491,6 +3498,21 @@ export class WorkspaceManager {
   private unclaim(root: string, name: string, dir: string): void {
     this.claimed.delete(`${root}\n${name}`);
     this.claimed.delete(dir);
+    this.unfinished.done(dir);
+  }
+
+  private unfinishedList?: UnfinishedFolders;
+  /** Task folders being made, on disk until their record is saved (a stop in between leaves one no record knows). */
+  private get unfinished(): UnfinishedFolders {
+    return (this.unfinishedList ??= new UnfinishedFolders(path.join(this.store.home, 'unfinished-folders.json')));
+  }
+
+  /** A task folder a stop left before its record was saved: its Plastic workspace or git worktree goes with it (its branch stays). */
+  private async dropUnfinished(dir: string): Promise<void> {
+    if (isPlasticWorkspace(dir)) return closeWorkspace(this.cm, dir);
+    const common = existsSync(path.join(dir, '.git')) ? await g.git(dir, ['rev-parse', '--path-format=absolute', '--git-common-dir']).catch(() => '') : '';
+    if (common.trim()) return removeWorktreeKeepingBranch(path.dirname(common.trim()), dir, true);
+    rmSync(dir, { recursive: true, force: true });
   }
 
   private recordPlasticTask(project: Project, t: { readonly id: string; readonly name: string; readonly dir: string; readonly workspace: string; readonly codeOnly: boolean; readonly made: { readonly branch: string; readonly base: string; readonly baseCs: number; readonly rep: string }; readonly from?: string; readonly noBranch?: boolean; readonly straight?: boolean }, extra: Partial<WorkspaceRecord> = {}): Workspace {
@@ -3514,8 +3536,8 @@ export class WorkspaceManager {
   }
 
   /** Where a new Plastic task goes: its folder, id (`want.id` when free), workspace name and whether code only (`want.kind`, else this project's choice). */
-  private async plasticSlot(project: Project, name: string, want: { readonly id?: string; readonly kind?: CopyKind } = {}): Promise<{ readonly s: string; readonly dir: string; readonly id: string; readonly workspace: string; readonly codeOnly: boolean }> {
-    const s = this.freeName(project.root, slug(name));
+  private async plasticSlot(project: Project, name: string, want: { readonly id?: string; readonly kind?: CopyKind; readonly branch?: string } = {}): Promise<{ readonly s: string; readonly dir: string; readonly id: string; readonly workspace: string; readonly codeOnly: boolean }> {
+    const s = this.freeName(project.root, slug(name), undefined, want.branch);
     // shortcut: a start that fails before its workspace is made keeps the name until Beluga restarts (the next try gets -2); release it there if that ever matters.
     this.claimed.add(`${project.root}\n${s}`);
     const id = want.id && !this.records.some((r) => r.id === want.id) ? want.id : freshId();
@@ -3539,7 +3561,8 @@ export class WorkspaceManager {
   private async plasticTaskOn(project: Project, name: string, branch: string, extra: Partial<WorkspaceRecord>, baseCs?: number, copyEnv = true): Promise<Workspace> {
     if (!shareableBranch(branch)) throw new WorkspaceError(branchWithSpace(branch));
     const rep = await this.plasticRepOf(project.root);
-    const slot = await this.plasticSlot(project, name);
+    // Back on a computer it once left: the same name, only its folder may get a suffix (B22-72).
+    const slot = await this.plasticSlot(project, name, { branch });
     const at = await openOnBranch(this.cm, { dir: slot.dir, workspace: slot.workspace, rep, branch, codeOnly: slot.codeOnly, timeoutMs: await this.downloadMs(project.root, slot.codeOnly) }).catch((err: unknown) => {
       this.unclaim(project.root, slot.s, slot.dir);
       throw new WorkspaceError(err instanceof Error ? err.message : String(err));

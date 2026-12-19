@@ -369,6 +369,10 @@ export function createSessionParts(session: Session, opts: SessionOptions): Sess
       controller: workspaces,
       sharing,
       approve: (title, detail, peer) => session.ask('request', title, detail, peer).then((a) => a !== 'no'),
+      approveOrExpire: (title, detail, peer) => {
+        let expired = false;
+        return session.host.ask('request', title, detail, peer, 'room', { onExpired: () => (expired = true) }).then((a) => (a !== 'no' ? 'yes' : expired ? 'expired' : 'no'));
+      },
       runOnBehalf: (from, channel, prompt) => session.runOnBehalf(from, channel, prompt),
       runFor: (from, channel, prompt, plan) => session.runFor(from, channel, prompt, plan),
       askAndWait: (prompt, channel, timeoutMs) => session.askAndWait(prompt, channel, timeoutMs),

@@ -4,7 +4,7 @@ import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { branchStep } from '../src/companion/branch-steps.js';
 import { RefTable } from '../src/companion/files.js';
-import { type MergeBook, merge } from '../src/companion/merge.js';
+import { type MergeBook, merge, resolve } from '../src/companion/merge.js';
 import { ConvView, type MergeView } from '../src/companion/protocol.js';
 import { type ViewContext, viewOf } from '../src/companion/views.js';
 import type { Session } from '../src/core/session.js';
@@ -93,5 +93,11 @@ describe('a Plastic merge the phone started', () => {
       return args[0] === 'cat' ? '\x89PNG\0\x01' : '';
     });
     expect(view).toMatchObject({ phase: 'conflicts', conflicts: ['pic.png'] });
+  });
+  it('a binary changed on both sides: asked to resolve, the phone says the side is picked on the computer, by its name', async () => {
+    const pcWords = 'Assets/pic.png changed on both /main/dev/beluga-hud and /main/dev and can’t be merged as text: pick which side to keep for each (Resolve Conflicts…), or merge /main/dev into /main/dev/beluga-hud in the Plastic client';
+    const s = { store: { getState: () => ({ conflicts: { w: ['Assets/pic.png'] } }) }, workspaces: { manager: { find: () => task({}) }, askClaudeToMerge: async () => pcWords } } as unknown as Session;
+    const view = await resolve(s, book(), 'conv:ws:w', 'Studio PC');
+    expect(view).toMatchObject({ phase: 'blocked', why: expect.stringContaining('pick which side to keep for each on Studio PC (Resolve Conflicts… in this task there), or merge /main/dev into') });
   });
 });
