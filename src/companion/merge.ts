@@ -62,8 +62,10 @@ export async function merge(s: Session, book: MergeBook, topic: string): Promise
   const id = worktreeOf(s, topic);
   book.set(id, { phase: 'merging', at: Date.now() });
   // What stopped it is told as the PC tells it (a Plastic merge refuses in words: a file locked, a binary changed on both sides) (B2-83).
+  // The controller's merge doesn't throw: it toasts the reason and tells `failed` (B22-22).
   let threw = '';
-  const result = await s.workspaces!.merge(id).catch((err: unknown) => void (threw = (err instanceof Error ? err.message : String(err)).split('\n')[0]!.trim()));
+  const said = (why: string): void => void (threw = why.split('\n')[0]!.trim());
+  const result = await s.workspaces!.merge(id, { failed: said }).catch((err: unknown) => said(err instanceof Error ? err.message : String(err)));
   const at = Date.now();
   const done: MergeView = !result
     ? { phase: 'blocked', at, why: threw ? clip(`It couldn’t merge: ${threw}`, 500) : `It couldn’t merge: check it on ${YOUR_COMPUTER}` }
