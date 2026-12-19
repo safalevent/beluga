@@ -1917,8 +1917,11 @@ export class WorkspaceManager {
     const into = this.taskRef(ws).base;
     // No changeset on its branch (ahead counts them all) and nothing that keeps it: Archive removes it (archiveMarked), and the dialog says so.
     // From the numbers, so a task with nothing to lose still asks cm nothing; a review or branch made outside Beluga keeps it anyway (dropEmptyBranch asks).
-    const branchGoes = Boolean(ws.branch && st && !st.changed && !st.ahead && !this.keepsBranch(ws));
-    const plan = Promise.all([st?.changed ? pendingFiles(this.cm, ws.path) : [], unlanded ? unlandedChangesets(this.cm, ws.path, ws.branch!, ws.plasticTask?.merged) : []]).then(([files, sets]) => ({
+    const empty = Boolean(ws.branch && st && !st.changed && !st.ahead && !this.keepsBranch(ws));
+    // With the server out of reach the branch can't be removed (it stays, "Branch kept"): one question to the server, so the dialog says what happens (B22-85).
+    let unreachable = false;
+    const reach = empty ? this.cm(ws.path, ['find', 'branch', `where name='${ws.branch!.split('/').pop()}'`, '--format={name}', '--nototal']).then(() => undefined, () => void (unreachable = true)) : undefined;
+    const plan = Promise.all([st?.changed ? pendingFiles(this.cm, ws.path) : [], unlanded ? unlandedChangesets(this.cm, ws.path, ws.branch!, ws.plasticTask?.merged) : [], reach]).then(([files, sets]) => ({
       drop: [],
       dropBytes: 0,
       keep: [],
@@ -1926,9 +1929,11 @@ export class WorkspaceManager {
       remake: [],
       ...(files.length ? { pending: { files: files.slice(0, PLAN_LIST).map((f) => f.path), count: files.length } } : {}),
       ...(sets.length ? { unlanded: { into, comments: sets.slice(0, PLAN_LIST).map((c) => c.comment || `cs:${c.id}`), count: sets.length } } : {}),
-      ...(branchGoes ? { branchGoes: true as const } : {}),
+      ...(empty && !unreachable ? { branchGoes: true as const } : {}),
     }));
     this.plasticPlans.set(ws.id, { key, plan });
+    // Not kept while the server is away: asked again once it answers.
+    void plan.then(() => unreachable && this.plasticPlans.delete(ws.id), () => undefined);
     // A failed read is asked again next time.
     plan.catch(() => this.plasticPlans.delete(ws.id));
     return plan;

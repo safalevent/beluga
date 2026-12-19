@@ -31,9 +31,10 @@ async function project() {
   const root = path.join(base, 'code', 'game');
   mkdirSync(path.join(root, '.plastic'), { recursive: true });
   writeFileSync(path.join(root, 'Main.cs'), 'class Main {}\n');
-  const server = { changesets: new Map<string, Array<[number, string]>>(), merged: new Set<string>(), pending: new Map<string, string[]>() };
+  const server = { changesets: new Map<string, Array<[number, string]>>(), merged: new Set<string>(), pending: new Map<string, string[]>(), down: false };
   const on = new Map<string, string>();
   const { cm, calls } = fakeCm((args, cwd) => {
+    if (server.down && args[0] !== 'status') throw new Error('The server team@example.com is unreachable.');
     if (args[0] === 'status' && args[1] === '--header') return `${cwd === root ? '/main' : on.get(cwd)}@${REP} (cs:7 - head)\n`;
     if (args[0] === 'status') return (server.pending.get(cwd) ?? []).map((f) => `CH ${path.join(cwd, f)} False NO_MERGES`).join('\n');
     if (args[0] === 'workspace' && args[1] === 'create') mkdirSync(path.join(args[3]!, '.plastic'), { recursive: true });
@@ -92,16 +93,22 @@ describe('archiving a Plastic task', () => {
     expect(after?.unlanded).toBeUndefined();
   });
 
-  it('with nothing to lose asks cm nothing and lists nothing', async () => {
-    const { mgr, id, during } = await project();
+  it('with nothing to lose lists nothing, and says its empty branch goes only when the server answers (B22-85)', async () => {
+    const { mgr, id, server, during } = await project();
     const task = await mgr.createWorktree(id, 'idle');
     await mgr.checkPlastic(id);
     await mgr.refresh();
-    const { value: plan, made } = await during(() => mgr.archivePlan(task.id));
-    expect(made).toEqual([]);
-    expect(plan).toMatchObject({ dropBytes: 0 });
-    expect(plan?.pending).toBeUndefined();
-    expect(plan?.unlanded).toBeUndefined();
+    // The server down since the numbers were read: the branch can't be removed, so the dialog doesn't say it is.
+    server.down = true;
+    const { value: away, made } = await during(() => mgr.archivePlan(task.id));
+    expect(made).toEqual(['find branch']);
+    expect(away).toMatchObject({ dropBytes: 0 });
+    expect(away?.pending).toBeUndefined();
+    expect(away?.unlanded).toBeUndefined();
+    expect(away?.branchGoes).toBeUndefined();
+    // Back: asked again (not kept from while it was away), and now it goes.
+    server.down = false;
+    expect((await mgr.archivePlan(task.id))?.branchGoes).toBe(true);
   });
 });
 
