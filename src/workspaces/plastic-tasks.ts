@@ -993,14 +993,16 @@ async function realConflicts(cm: CmRunner, dir: string, rep: string, both: reado
  * (nothing changes). `mainOn`: the main folder's branch now, said when it isn't `into`.
  */
 export async function taskMergePreview(cm: CmRunner, t: TaskRef & { readonly into: string; readonly root: string; readonly mainOn?: string; readonly workedOn?: string; readonly uncommitted: number }): Promise<MergePreview> {
-  const [out, commits, patch, behind] = await Promise.all([
+  const [out, commits, patch, behind, listed] = await Promise.all([
     cm(t.dir, ['merge', `br:${t.branch}`, `--to=br:${t.into}`], undefined, { timeoutMs: MERGE_MS }),
     commitsOf(cm, t.dir, t.branch),
     cm(t.dir, ['patch', `br:${t.branch}`]).catch(() => ''),
     changesetsOn(cm, t.dir, t.into, t.baseCs).catch(() => []),
+    cm(t.dir, ['diff', `br:${t.branch}`, DIFF_FORMAT]).catch(() => ''),
   ]);
   const items = out.split(/\r?\n/).filter((l) => /^The (file|item|directory) /.test(l)).length;
-  const counts = [...patchCounts(withoutBinaries(patch)).values()];
+  // Counted as the Changes tab counts them: a move alone is +0 −0 (B22-68). No listing: the patch's own counts.
+  const counts = listed.trim() ? diffFiles(listed, patch) : [...patchCounts(withoutBinaries(patch)).values()];
   return {
     from: t.branch,
     into: t.into,
