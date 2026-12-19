@@ -78,7 +78,7 @@ function EnvAsk({ wsId, changes, name }: { wsId: string; changes: readonly EnvCh
             <EnvKeys change={changes[0]!} />
           </>
         ) : null}
-        <span className={s.detail}>{name ? '' : ' · the main folder doesn’t have it'}</span>
+        <span className={s.detail}>{name ? '' : ' · not in the main folder yet'}</span>
       </span>
       <Tip label="Write it into the main folder’s file; other worktrees that didn’t change theirs follow">
         <Button size="small" disabled={busy} onClick={() => act(() => api.workspaces.applyEnvBack(wsId))}>

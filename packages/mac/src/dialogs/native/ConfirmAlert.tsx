@@ -139,7 +139,7 @@ export function ConfirmAlert({ menu, close }: NativeMenuProps<'confirm'>) {
   const changed = inMainFolder(ws) ? 0 : (ws.status?.changed ?? 0);
   const table = env.length
     ? {
-        caption: 'Env changes the main folder doesn’t have',
+        caption: 'Env changes made here, not in the main folder yet',
         columns: ['File', 'Keys'],
         rows: env.map((c) => [<code key="f">{c.file}</code>, <EnvKeys key="k" change={c} />]),
       }

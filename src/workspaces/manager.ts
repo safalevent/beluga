@@ -19,7 +19,7 @@ import * as g from './git.js';
 import { moveGitOut, setUpSideGit } from './side-git.js';
 import { mergedPrAtHead, prFromCommits } from './pr.js';
 import * as sync from './sync.js';
-import { type EnvChange, type PlasticEnv, applyEnvChanges, copyEnvFiles, envChangesAsync, envHashes, envSnapshot, followMainEnvAsync, sameIgnoreList, plasticEnvFiles, scanEnvFiles } from './env.js';
+import { type EnvChange, KEY_SEP, type PlasticEnv, applyEnvChanges, copyEnvFiles, envChangesAsync, envHashes, envSnapshot, envStart, followMainEnvAsync, sameIgnoreList, plasticEnvFiles, scanEnvFiles } from './env.js';
 import { WorkspaceStore } from './store.js';
 import { migrateMainConversations, repairChatTitles } from './main-migration.js';
 import { within } from './bounded-run.js';
@@ -3452,7 +3452,10 @@ export class WorkspaceManager {
     const left = [...env.notIgnored, ...env.files.filter((rel) => !files.includes(rel))].filter((rel) => !existsSync(path.join(dir, rel)));
     if (left.length) this.envNotCopied.set(id, left);
     await copyEnvFiles(root, dir, files);
-    return files.length ? { envSnapshot: await envHashes(dir, files) } : {};
+    // The ones its branch gave it (checked in): their keys only, so only what the task changes is offered back, and no file entry, so the main folder's copy never follows in over them (B22-42).
+    const own = Object.entries(await envStart(dir, (await scanEnvFiles(dir)).filter((rel) => !files.includes(rel)))).filter(([k]) => k.includes(KEY_SEP));
+    const snapshot = { ...Object.fromEntries(own), ...(await envStart(dir, files)) };
+    return Object.keys(snapshot).length ? { envSnapshot: snapshot } : {};
   }
 
   /** A Plastic task's record, saved and in its project. Its env files are its callers' (copyPlasticEnv). */
@@ -4136,9 +4139,8 @@ export class WorkspaceManager {
     const changes = await this.envChanges(id, true);
     await applyEnvChanges(ws.path, ws.projectRoot, changes, opts);
     const files = changes.map((c) => c.file);
-    const hashes = await envHashes(ws.path, files);
-    const now = this.require(id);
-    this.patchRecord(id, { envSnapshot: { ...now.envSnapshot, ...hashes }, envKept: dropKeys(now.envKept, files) });
+    const start = await envStart(ws.path, files, this.require(id).envSnapshot);
+    this.patchRecord(id, { envSnapshot: start, envKept: dropKeys(this.require(id).envKept, files) });
     return changes.length;
   }
 
@@ -4155,8 +4157,8 @@ export class WorkspaceManager {
     // A file with nothing but new keys is in step now: it follows the main folder's again.
     const whole = fresh.filter((c) => !c.changed.length && !c.removed.length).map((c) => c.file);
     if (whole.length) {
-      const hashes = await envHashes(ws.path, whole);
-      this.patchRecord(id, { envSnapshot: { ...this.require(id).envSnapshot, ...hashes } });
+      const start = await envStart(ws.path, whole, this.require(id).envSnapshot);
+      this.patchRecord(id, { envSnapshot: start });
     }
     return fresh.map((c) => ({ file: c.file, keys: [...c.added] }));
   }
@@ -4211,7 +4213,8 @@ export class WorkspaceManager {
     // Only what this changed, onto the record as it is now (a keep or a copy back may have landed meanwhile).
     const now = (this.find(id) ?? this.records.find((r) => r.id === id))?.envSnapshot ?? {};
     const changed = Object.fromEntries(Object.entries(snapshot).filter(([rel, h]) => before[rel] !== h));
-    this.patchRecord(id, { envSnapshot: { ...now, ...changed } });
+    const gone = Object.keys(before).filter((k) => !(k in snapshot));
+    this.patchRecord(id, { envSnapshot: { ...dropKeys(now, gone), ...changed } });
     return updated;
   }
 

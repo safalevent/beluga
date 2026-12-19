@@ -435,7 +435,9 @@ describe('env files and safe merges', () => {
     const ws = await mgr.createWorktree(repos()[0]!.id, 'envs');
     expect(readFileSync(path.join(ws.path, '.env'), 'utf8')).toBe('API=1\nKEEP=yes\n');
     expect(existsSync(path.join(ws.path, '.aws', 'config'))).toBe(true);
-    expect(Object.keys(ws.envSnapshot ?? {})).toEqual(['.aws/config', '.env']);
+    // Key names and hashes only, never a value (B22-42).
+    expect(Object.keys(ws.envSnapshot ?? {})).toEqual(['.aws/config', '.env', '.env\0API', '.env\0KEEP']);
+    expect(Object.values(ws.envSnapshot ?? {}).every((h) => /^[0-9a-f]{64}$/.test(h))).toBe(true);
     expect(await mgr.envChanges(ws.id)).toEqual([]); // untouched
 
     writeFileSync(path.join(ws.path, '.env'), 'API=2\nKEEP=yes\nNEW=x\n');
