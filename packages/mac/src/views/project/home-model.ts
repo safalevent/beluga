@@ -65,6 +65,8 @@ export function defaultLineOf(sync: ProjectSync, plastic?: PlasticLine): MainLin
   // A Plastic project: main against Plastic instead of a git remote.
   if (!up && plastic) {
     const name = `Plastic ${plastic.branch ?? ''}`.trim();
+    // Switched to a changeset in Plastic: it stays there (merges too) until it's switched to a branch again.
+    if (!plastic.branch && plastic.changeset !== undefined) return { label: `On cs:${plastic.changeset}, not on a branch`, tone: 'info', ...extra };
     if (plastic.toCheckIn) return { label: `${plural(plastic.toCheckIn, 'commit')} not checked in to ${name}`, tone: 'info', ...extra };
     return plastic.atHead === false ? { label: `${name} has newer changesets`, tone: 'info', ...extra } : { label: `Up to date with ${name}`, tone: 'ok', ...extra };
   }

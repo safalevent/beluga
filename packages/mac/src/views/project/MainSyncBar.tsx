@@ -25,7 +25,7 @@ import s from './main-sync.module.css';
 type Dialog =
   | { readonly kind: 'dirty'; readonly files: readonly string[]; readonly behind: number }
   /** `inMain`: stuck in the main folder's own files, so Claude works there (else in a worktree). */
-  | { readonly kind: 'claude'; readonly title: string; readonly message: string; readonly inMain?: boolean }
+  | { readonly kind: 'claude'; readonly title: string; readonly message: string; readonly inMain?: boolean; readonly pinned?: boolean }
   | { readonly kind: 'conflicts'; readonly files: readonly string[]; readonly message: string }
   | { readonly kind: 'switch'; readonly dirty: number }
   /** Sync fork stopped: the fork and the original change the same lines. */
@@ -33,6 +33,9 @@ type Dialog =
 
 /** A fetch that failed, as the dialog that offers Claude (git's own words go along). */
 const fetchDialog = (message: string, detail?: string): Dialog => ({ kind: 'claude', title: 'Couldn’t fetch', message: detail && !message.includes(detail) ? `${message} Git said: ${detail}` : message });
+
+/** A Plastic main folder on a changeset (plastic-tasks.ts onChangeset): only the owner's switch in Plastic gets it updating again, so no agent is offered. */
+const PINNED = /not on a branch|Switch the main folder to a branch/;
 
 const errorText = (err: unknown): string => (err instanceof Error ? err.message : String(err));
 const plural = (n: number, word: string): string => `${n} ${word}${n === 1 ? '' : 's'}`;
@@ -103,7 +106,7 @@ export function MainSyncBar({ project, line }: { project: Project; line: MainLin
         setDialog({ kind: 'claude', inMain: true, title: `A ${out.operation} is stopped halfway in main`, message: `The main folder is in the middle of a ${out.operation} (there are conflicts to resolve). Your agent can finish it and then update ${branch}.` });
         return;
       case 'failed':
-        setDialog({ kind: 'claude', title: `Couldn’t update ${branch}`, message: out.message });
+        setDialog({ kind: 'claude', title: `Couldn’t update ${branch}`, message: out.message, pinned: Boolean(plastic?.native) && PINNED.test(out.message) });
         return;
       case 'fetch_failed':
         setDialog(fetchDialog(out.message, out.detail));
@@ -207,7 +210,7 @@ export function MainSyncBar({ project, line }: { project: Project; line: MainLin
               </Tip>
             ) : null}
             <Tip label={`Bring ${plasticName}’s newest changesets into ${branch}`}>
-              <Button size="small" variant={plastic.atHead === false && !plastic.toCheckIn ? 'primary' : 'quiet'} icon="download" disabled={busy === 'update' || Boolean(claude)} onClick={update}>
+              <Button size="small" variant={plastic.atHead === false && plastic.branch && !plastic.toCheckIn ? 'primary' : 'quiet'} icon="download" disabled={busy === 'update' || Boolean(claude)} onClick={update}>
                 {busy === 'update' ? 'Updating…' : 'Update from Plastic'}
               </Button>
             </Tip>
@@ -225,7 +228,7 @@ export function MainSyncBar({ project, line }: { project: Project; line: MainLin
               </Tip>
             ) : (
               <span className={s.status} title={plastic.checkedAt ? new Date(plastic.checkedAt).toLocaleString() : undefined}>
-                {[plastic.changeset !== undefined ? `${plasticName} cs:${plastic.changeset}` : plasticName, plastic.atHead === false ? 'newer changesets there' : '', plastic.checkedAt ? `checked ${agoText(plastic.checkedAt, now)}` : ''].filter(Boolean).join(' · ')}
+                {[plastic.changeset !== undefined ? `${plasticName} cs:${plastic.changeset}${plastic.branch || !plastic.changesetBranch ? '' : ` of ${plastic.changesetBranch}`}` : plasticName, plastic.atHead === false ? 'newer changesets there' : '', plastic.checkedAt ? `checked ${agoText(plastic.checkedAt, now)}` : ''].filter(Boolean).join(' · ')}
               </span>
             )}
           </>
@@ -290,13 +293,15 @@ export function MainSyncBar({ project, line }: { project: Project; line: MainLin
       {dialog?.kind === 'claude' ? (
         <Alert
           title={dialog.title}
-          icon="claude"
+          icon={dialog.pinned ? 'alert' : 'claude'}
           tone="info"
           message={
             <>
               {dialog.message}
               <span className={s.alertNote}>
-                {plastic?.native
+                {dialog.pinned
+                  ? ''
+                  : plastic?.native
                   ? ' Your agent works in the main folder, your Plastic workspace: it brings Plastic’s new changesets in, resolves what clashes with your pending changes, keeps them, checks nothing in, and explains what it did.'
                   : plastic
                   ? ' Your agent works in the main folder, your Plastic workspace: it brings Plastic’s new changesets in, checks in only what main’s commits changed, keeps your changes, and explains what it did.'
@@ -306,7 +311,7 @@ export function MainSyncBar({ project, line }: { project: Project; line: MainLin
               </span>
             </>
           }
-          confirm={{ label: `Let ${agent} Handle It`, onClick: askClaude }}
+          {...(dialog.pinned ? { confirm: { label: 'OK', onClick: () => setDialog(undefined) }, cancel: false as const } : { confirm: { label: `Let ${agent} Handle It`, onClick: askClaude } })}
           onCancel={() => setDialog(undefined)}
         />
       ) : null}

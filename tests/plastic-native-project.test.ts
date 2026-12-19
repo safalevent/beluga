@@ -479,6 +479,10 @@ describe('a Plastic-mode project (no git)', () => {
 
     // Switched in Plastic to an old changeset of another branch: the sheet says where it merges, nothing blocks it.
     header = `cs:5@${REP} (head:8)\n`;
+    await mgr.checkPlastic(project().id);
+    await mgr.refresh();
+    // The page names the changeset's branch, where new tasks start.
+    expect(project()).toMatchObject({ base: '/main/art', plastic: { changeset: 5, changesetBranch: '/main/art' } });
     const sheet = reviewMerge(await mgr.mergePreview(task.id));
     expect(sheet.canMerge).toBe(true);
     expect(sheet.checks.find((c) => c.id === 'branch')?.tone).toBe('info');

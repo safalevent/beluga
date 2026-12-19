@@ -1122,8 +1122,12 @@ export class WorkspaceManager {
   setPlastic(projectId: string, state: Omit<PlasticLine, 'toCheckIn'>): void {
     const project = this.projects.find((p) => p.id === projectId && p.root);
     if (!project?.plastic) return;
+    // A head read without the changeset's branch (main-sync's quick one) keeps the one known for the same changeset.
+    const was = project.plastic;
+    if (!state.branch && !state.changesetBranch && was.changesetBranch && was.changeset === state.changeset) state = { ...state, changesetBranch: was.changesetBranch };
     this.plasticState.set(project.root, state);
-    this.projects = this.projects.map((p) => (p === project ? { ...p, ...(p.plastic!.native && !p.plastic!.workedOn && state.branch ? { base: state.branch } : {}), plastic: { ...state, toCheckIn: p.plastic!.toCheckIn, ...(p.plastic!.native ? { native: true as const } : {}), ...(p.plastic!.workedOn ? { workedOn: p.plastic!.workedOn } : {}), ...(p.plastic!.pendingChanges ? { pendingChanges: true as const } : {}) } } : p));
+    const on = state.branch ?? state.changesetBranch;
+    this.projects = this.projects.map((p) => (p === project ? { ...p, ...(p.plastic!.native && !p.plastic!.workedOn && on ? { base: on } : {}), plastic: { ...state, toCheckIn: p.plastic!.toCheckIn, ...(p.plastic!.native ? { native: true as const } : {}), ...(p.plastic!.workedOn ? { workedOn: p.plastic!.workedOn } : {}), ...(p.plastic!.pendingChanges ? { pendingChanges: true as const } : {}) } } : p));
   }
 
   /** Mark a project as fetching (or record how its last fetch went), shown right away. */
@@ -3335,9 +3339,11 @@ export class WorkspaceManager {
   /** Ask cm where a Plastic project's main folder is (its branch, changeset, at head); a failure is kept as the line's error. */
   private async askPlasticHead(root: string): Promise<Omit<PlasticLine, 'toCheckIn'>> {
     const line = await headOf(this.cm, root).then(
-      ({ rep, ...head }) => {
+      async ({ rep, ...head }) => {
         if (rep) this.plasticReps.set(root, rep);
-        return head;
+        // On a changeset: the page names its branch, which new tasks start from (B2-150).
+        const changesetBranch = head.branch ? undefined : await startBranch(this.cm, root, head).catch(() => undefined);
+        return { ...head, ...(changesetBranch ? { changesetBranch } : {}) };
       },
       (err: unknown) => ({ error: err instanceof Error ? err.message : String(err) }),
     );
@@ -3369,7 +3375,7 @@ export class WorkspaceManager {
     const name = path.basename(root);
     const line = this.plasticState.get(root) ?? (await this.askPlasticHead(root));
     const records = this.records.filter((r) => r.projectRoot === root);
-    const on = line.branch ?? records.find((r) => r.kind === 'main')?.branch ?? '/main';
+    const on = line.branch ?? line.changesetBranch ?? records.find((r) => r.kind === 'main')?.branch ?? '/main';
     const workedOn = this.fixedBranch(root);
     const base = workedOn ?? on;
     const round = newRound();
