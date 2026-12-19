@@ -461,6 +461,40 @@ describe('a Plastic-mode project (no git)', () => {
     expect(empty.map((c) => c.args.join(' '))).toEqual([]);
   });
 
+  it('with the main folder switched to a changeset, a task merges on the server into the branch it began from and the main folder stays (B22-9)', async () => {
+    let header = `/main@${REP} (cs:7 - head)\n`;
+    let csBranch = '/main/art';
+    const { root, mgr, calls, project } = await plasticProject((args, cwd) => {
+      if (args[0] === 'status' && args[1] === '--header') return cwd.endsWith('game') ? header : `/main/beluga-x@${REP} (cs:9 - head)\n`;
+      if (args[0] === 'find' && args[1] === 'changeset' && args.includes('--format={branch}')) return csBranch ? `${csBranch}\n` : '';
+      if (args[0] === 'find' && args.some((a) => a.startsWith('--format=cs:'))) return /beluga-x/.test(args[2]!) ? 'cs:9 2026-12-19T02:18:08 kay X' : '';
+      if (args[0] === 'find' && args[1] === 'changeset') return /beluga-x/.test(args[2]!) ? '9\n' : '';
+      if (args[0] === 'diff' && args.includes('--integration')) return 'C|"X.cs"\n';
+      if (args[0] === 'merge' && args.includes('--merge')) return `Created changeset cs:11@/main@${REP} (mount:'/')\n`;
+      if (args[0] === 'merge') return 'The file /X.cs#cs:9 was added on source and will be added as result of the merge\n';
+      return undefined;
+    });
+    const task = await mgr.createWorktree(project().id, 'X');
+    expect(task).toMatchObject({ branch: '/main/beluga-x', base: '/main' });
+
+    // Switched in Plastic to an old changeset of another branch: the sheet says where it merges, nothing blocks it.
+    header = `cs:5@${REP} (head:8)\n`;
+    const sheet = reviewMerge(await mgr.mergePreview(task.id));
+    expect(sheet.canMerge).toBe(true);
+    expect(sheet.checks.find((c) => c.id === 'branch')?.tone).toBe('info');
+    calls.length = 0;
+    const merged = await mgr.merge(task.id);
+    expect(merged).toMatchObject({ ok: true, mainFolder: { kind: 'skipped' } });
+    expect(calls.find((c) => c.args.includes('--merge'))!.args.slice(0, 3)).toEqual(['merge', 'br:/main/beluga-x', '--to=br:/main']);
+    // Nothing moves the main folder: no update, switch or undo there.
+    expect(calls.filter((c) => c.cwd === root && ['update', 'switch', 'undo', 'checkin'].includes(c.args[0]!))).toEqual([]);
+
+    // A new task starts from the changeset's own branch; when cm can't name it (deleted since), the one refusal.
+    expect(await mgr.createWorktree(project().id, 'Y')).toMatchObject({ base: '/main/art' });
+    csBranch = '';
+    await expect(mgr.createWorktree(project().id, 'Z')).rejects.toThrow('Switch the main folder to a branch in Plastic first.');
+  });
+
   it('a renamed task renames its branch while nothing depends on the name; after a review or a hand-off only the label changes', async () => {
     const reviewed = new Set<string>();
     const { mgr, calls, project } = await plasticProject((args) => {

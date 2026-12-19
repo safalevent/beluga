@@ -119,6 +119,19 @@ describe('reading cm', () => {
     expect(parseStatusHeader('/main/design/Map and Party Updates@game@srv:8087 (cs:240 - head)')).toEqual({ branch: '/main/design/Map and Party Updates', changeset: 240, atHead: true });
   });
 
+  it('reads a main folder switched to a changeset (cm 11.0.16 output captured in the lab, B22-9)', () => {
+    const rep = 'Cloud Repositories/beluga-lab-a@safalev@unity';
+    // An old changeset of /main, /main's newest, one on a child branch (head: that branch's newest), one on a branch with spaces.
+    expect(parseStatusHeader(`cs:97@${rep} (head:651)\n`)).toEqual({ changeset: 97, atHead: false });
+    expect(parseStatusHeader(`cs:651@${rep} (head)\n`)).toEqual({ changeset: 651, atHead: true });
+    expect(parseStatusHeader(`cs:99@${rep} (head:615)\n`)).toEqual({ changeset: 99, atHead: false });
+    expect(parseStatusHeader(`cs:653@${rep} (head)\n`)).toEqual({ changeset: 653, atHead: true });
+    expect(parseStatusHeader(`/main/b22-9 space branch@${rep} (cs:653 - head)\n`)).toEqual({ branch: '/main/b22-9 space branch', changeset: 653, atHead: true });
+    // Its changeset and branch deleted from another workspace since: cm says "head:-1", so whether it's at head isn't known.
+    expect(parseStatusHeader(`cs:652@${rep} (head:-1)\n`)).toEqual({ changeset: 652 });
+    expect(repSpecOf(`cs:97@${rep} (head:651)\n`)).toBe(rep);
+  });
+
 });
 
 describe('check in (Push main on a Plastic project)', () => {

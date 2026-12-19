@@ -3638,8 +3638,8 @@ export class WorkspaceManager {
   }
 
   /**
-   * Merge a Plastic task's branch into the branch it began from, on the server (refused while the
-   * main folder is on a changeset). The main folder follows when it's on that branch and none of
+   * Merge a Plastic task's branch into the branch it began from, on the server (also with the main
+   * folder on a changeset, which stays there). The main folder follows when it's on that branch and none of
    * its own changes meet incoming ones; `mainFolder` in the result says how that went.
    */
   private async mergePlasticTask(ws: Workspace, task?: string): Promise<g.MergeResult> {
@@ -3657,8 +3657,8 @@ export class WorkspaceManager {
   }
 
   /**
-   * Merge a Plastic branch into `into` on the server (refused while the main folder is on a
-   * changeset, unless a worked-on branch is set); `dir`: a workspace cm runs in (else the main
+   * Merge a Plastic branch into `into` on the server (a main folder on a
+   * changeset stays there); `dir`: a workspace cm runs in (else the main
    * folder); `task`: the board task it ships ("MP2-8 Its title"), added to the changeset comment.
    * The main folder follows (followBranch) when it was on `into`'s newest changeset, and the result says how in `mainFolder`.
    */

@@ -60,11 +60,12 @@ function reviewPlasticMerge(p: MergePreview, mainOn: string | undefined): MergeR
   if (p.commitCount === 0) checks.push({ id: 'nothing', tone: 'block', text: `Nothing to merge: ${p.into} already has everything in ${p.from}.` });
   if (fixed) {
     if (fixed !== p.into) checks.push({ id: 'branch', tone: 'info', text: `This task began from ${p.into}, and new tasks start from ${fixed} now. It merges into ${p.into}.` });
-  } else if (mainOn === '') checks.push({ id: 'branch', tone: 'block', text: 'Switch the main folder to a branch in Plastic first.' });
+  } else if (mainOn === '') checks.push({ id: 'branch', tone: 'info', text: `Your main folder is on a changeset, not a branch. This task merges into ${p.into} on Plastic, and the main folder stays where it is.` });
   else if (mainOn && mainOn !== p.into) checks.push({ id: 'branch', tone: 'info', text: `This task began from ${p.into}, and your main folder is on ${mainOn} now. It merges into ${p.into}.` });
   if (p.conflicts?.length) checks.push({ id: 'conflicts', tone: 'block', ...naming('worktree', p.conflicts, `${plural(p.conflicts.length, 'file')} would conflict: `, `. Your agent can bring ${p.into} in here and resolve them, and the merge follows.`), fix: 'claude' });
   else if (p.conflicts && p.commitCount > 0) checks.push({ id: 'conflicts', tone: 'ok', text: 'No conflicts' });
-  if (fixed && mainOn !== undefined) checks.push({ id: 'folder', tone: 'ok', text: `Merges on Plastic. Your main folder isn’t on ${p.into}, so it stays as it is` });
+  if (mainOn === '' && !fixed) checks.push({ id: 'folder', tone: 'ok', text: 'Merges on Plastic: your main folder stays on its changeset' });
+  else if (fixed && mainOn !== undefined) checks.push({ id: 'folder', tone: 'ok', text: `Merges on Plastic. Your main folder isn’t on ${p.into}, so it stays as it is` });
   else checks.push({ id: 'folder', tone: 'ok', text: `Merges on Plastic: your main folder updates too when it’s on ${p.into} with nothing pending` });
   if (p.newOnTarget > 0) checks.push({ id: 'newer', tone: 'info', text: `${p.into} has ${plural(p.newOnTarget, 'newer changeset')} that ${p.from} doesn’t. The merge keeps both.` });
   const canMerge = !checks.some((c) => c.tone === 'block');
