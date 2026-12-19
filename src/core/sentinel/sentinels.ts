@@ -460,7 +460,8 @@ export class Sentinels {
       icon: draft.icon ?? 'eye',
       ...(projectId ? { projectId } : {}),
       ...(askedBy ? { askedBy } : {}),
-      trigger: draft.trigger ?? { kind: 'manual' },
+      // A new Plastic sentinel leaves Beluga's own check-ins out unless told otherwise; one saved before keeps firing on them (B22-51).
+      trigger: draft.trigger?.kind === 'plastic' && draft.trigger.skipOwn === undefined ? { ...draft.trigger, skipOwn: true } : (draft.trigger ?? { kind: 'manual' }),
       steps,
       access,
       limits: limitsOf({ ...DEFAULT_LIMITS, ...draft.limits }),
