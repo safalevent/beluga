@@ -305,18 +305,22 @@ function CheckInPendingSheet({ wsId, into, close }: { wsId: string; into: string
   const named = mixed.slice(0, 3).map((rel) => rel.split('/').pop()).join(', ') + (mixed.length > 3 ? ` and ${mixed.length - 3} more` : '');
   // Plastic checks in a whole file: your own edits in one the task changed (before or during its turn) go with it.
   const yours = mixed.length ? ` ${named} also ${mixed.length === 1 ? 'has' : 'have'} your own edits: they are checked in too.` : '';
+  // The main folder is on an older changeset, not its branch (B22-58): as cm asks, the branch's newest is merged in first.
+  const head = useApp((st) => st.projects.find((p) => p.workspaces.some((w) => w.id === wsId))?.plastic);
+  const pinned = Boolean(head && !head.branch && head.atHead === false);
+  const short = shortBranch(into);
   return (
     <FormSheet
-      title={`Check In to ${shortBranch(into)}`}
+      title={`Check In to ${short}`}
       icon="commit"
-      intro={`Checks in ${count} this task put in your main folder. Your other pending changes stay pending.${yours}`}
-      submitLabel="Check In"
+      intro={`${pinned ? `Your main folder is on cs:${head?.changeset}, an older changeset of ${into}. The newest ${into} is merged in first (your pending changes are kept), then ` : ''}${pinned ? 'it checks' : 'Checks'} in ${count} this task put in your main folder. Your other pending changes stay pending.${yours}`}
+      submitLabel={pinned ? `Merge the Newest ${short} In, Then Check In` : 'Check In'}
       canSubmit={Boolean(comment.trim())}
       onCancel={close}
       onSubmit={() => {
         close();
         // The check-in takes cm a while: the branch control says Working… until it shows Checked in. One that didn't go opens the alert (the Mac shows no toasts).
-        void attemptStep(client, wsId, { id: 'checkin_pending', label: 'Check In…' }, () => api.workspaces.checkInPending(wsId, comment.trim()));
+        void attemptStep(client, wsId, { id: 'checkin_pending', label: 'Check In…' }, () => api.workspaces.checkInPending(wsId, comment.trim(), pinned || undefined));
       }}
     >
       <Field label="Comment" htmlFor="checkin-comment">

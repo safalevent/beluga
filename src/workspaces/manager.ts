@@ -45,7 +45,7 @@ import { publicOrigin } from '../shared/repo-key.js';
 import { type PlasticPlace, changesetBranch } from './history-plastic.js';
 import { ALREADY_EXISTS, CM_MISSING, type CmRunner, type PlasticLine, type PlasticReview, isPlasticWorkspace, reviewBranchName, runCm, toCheckIn, UPDATE_REFUSED, updateWithoutMerge } from './plastic.js';
 import { ART_TYPES, type ArtWeight, type BaseReads, type BinarySides, type KeepSides, MERGE_NEEDED, pendingBinarySides, taskBinarySides, unlandedChangesets, CLOAK, diffPaths, downloadMs, followBranch, ON_CHANGESET, onChangeset, startBranch, type TaskRef, withItemConflicts, branchHasReview, branchHead, renameTaskBranch, branchOnServer, mapLimit, branchWithSpace, serverBranches, bringIntoTask, setAside, layAsideBack, bringIntoPendingTask, checkinMainPaths, checkinTask, closeWorkspace, updateMainFolder, combineOnPlastic, createTask, type FolderCloner, headOf, type PlasticHead, ignoreScratch, layPending, mergeComment, mergeTask, openOnBranch, parentBranch, pendingFiles, pendingWork, plasticIdentity, putAwayTask, dropEmptyBranch, remakeBranch, StartGone, removeTask, reopenTask, repOfIdentity, repoGuid, reviewTask, rewindTask, shareableBranch, taskFileDiff, taskMergePreview, taskPoint, taskReview, taskStatus, userIgnoreConf, weighArt } from './plastic-tasks.js';
-import { type MainPending, type MainRewind, NO_CHANGESETS, POINT_MAX_BYTES, type PendingPoint, type PendingRewind, agentChanges, attribute, bringMainEditsIn, bringPending, changedFiles as mainChanged, checkinLaid, dropPointsFrom, keepPoints, landPending, layPoint, mainSnapshot, movedBetween, noteTurnStep, ownChanges, ownerEditsIn, pendingState, rewindMain, rewindPending, saveMainPoint, savePoint, startAgain, stillTasks } from './plastic-pending.js';
+import { type Laid, type MainPending, type MainRewind, NO_CHANGESETS, POINT_MAX_BYTES, type PendingPoint, type PendingRewind, agentChanges, attribute, bringMainEditsIn, bringPending, changedFiles as mainChanged, checkinLaid, dropPointsFrom, keepPoints, landPending, layPoint, mainSnapshot, movedBetween, noteTurnStep, ownChanges, ownerEditsIn, pendingState, rewindMain, rewindPending, saveMainPoint, savePoint, startAgain, stillTasks } from './plastic-pending.js';
 import { plasticPrefix } from '../shared/naming.js';
 import { repoKey, sameRepo } from '../shared/repo-key.js';
 import type { Effort } from '../shared/settings-schema.js';
@@ -53,6 +53,20 @@ import { ArrangeError, type Item, type Layout, MAX_GROUP_NAME, arrangedOrder, gr
 
 /** A project (by id) or a group (by name), for arranging the sidebar. */
 export type ArrangeTarget = { readonly project: string } | { readonly group: string };
+
+/** How a pending changes task's Check In… went: the files checked in, and what an update before it merged (B22-58). */
+export interface PendingCheckIn {
+  readonly checkedIn: readonly string[];
+  readonly changeset?: number;
+  /** The branch the main folder was updated to first. */
+  readonly branch?: string;
+  /** Files the update merged with Plastic's newer version. */
+  readonly merged?: readonly string[];
+  /** Of those, the owner's own (not the task's). */
+  readonly yours?: readonly string[];
+  /** The task's files left with conflict markers: nothing was checked in. */
+  readonly conflicts?: readonly string[];
+}
 import { type ProjectScripts, type ResolvedScripts, resolveScripts, saveProjectCopy, saveProjectFile } from './scripts.js';
 import { RepoWeights } from './repo-weight.js';
 import { canClone, cloneEntries } from './clone-tree.js';
@@ -3820,18 +3834,43 @@ export class WorkspaceManager {
 
   /**
    * Check In… of a task in the main folder: its files only, by path, in one changeset; the owner's
-   * other pending changes stay pending. Refused when the main folder is on a changeset, not a branch.
+   * other pending changes stay pending. Behind its branch, the main folder is updated first (B22-58):
+   * a file changed here and there is merged (followBranch `task`); a task's file both changed on the
+   * same lines gets markers, and nothing is checked in until its agent solves them. On an older
+   * changeset (not a branch), only with `follow` (the sheet's Merge … In, Then Check In).
    */
-  private async checkInMainTask(ws: Workspace, comment: string): Promise<{ readonly checkedIn: readonly string[]; readonly changeset?: number }> {
+  private async checkInMainTask(ws: Workspace, comment: string, follow = false): Promise<PendingCheckIn> {
     const fail = (err: unknown): never => {
       throw new WorkspaceError(err instanceof Error ? err.message : String(err));
     };
-    const head = await headOf(this.cm, ws.projectRoot).catch(fail);
+    const root = ws.projectRoot;
+    const marked = this.stillMarked(this.require(ws.id));
+    if (marked.length) throw new WorkspaceError(`${marked.slice(0, 3).join(', ')} still ${marked.length === 1 ? 'has' : 'have'} conflict markers: let ${ws.name}’s agent solve them, then Check In… again`);
+    const head = await headOf(this.cm, root).catch(fail);
     // On its branch's newest changeset cm checks in on that branch, as Plastic does; on an older one cm wants the newer ones merged in first.
-    if (!head.branch && !head.atHead) throw new WorkspaceError(onChangeset(head, (await startBranch(this.cm, ws.projectRoot, head).catch(() => undefined)) ?? ws.base));
-    const out = await this.inMainLine(ws.projectRoot, async () => {
-      const mine = stillTasks(this.require(ws.id).plasticTask?.pendingMode?.laid ?? {}, await mainSnapshot(this.cm, ws.projectRoot));
-      return checkinMainPaths(this.cm, ws.projectRoot, mine, comment, Number.POSITIVE_INFINITY);
+    if (!head.branch && !head.atHead && !follow) {
+      const branch = (await startBranch(this.cm, root, head).catch(() => undefined)) ?? ws.base;
+      throw new WorkspaceError(`${onChangeset(head, branch)}${branch ? ` Or merge the newest ${branch} in, then check in (Check In… offers it).` : ''}`);
+    }
+    const out = await this.inMainLine(root, async (): Promise<PendingCheckIn> => {
+      let up: Awaited<ReturnType<typeof followBranch>> | undefined;
+      let yours: string[] = [];
+      if (head.atHead === false) {
+        const before = await mainSnapshot(this.cm, root);
+        const mine = stillTasks(this.require(ws.id).plasticTask?.pendingMode?.laid ?? {}, before);
+        up = await followBranch(this.cm, root, undefined, [], { task: mine, pinned: true });
+        if (up.kind === 'skipped' || up.kind === 'failed') throw new Error(up.message);
+        if (up.merged?.length) this.relayMerged(root, up.merged, before, await mainSnapshot(this.cm, root));
+        yours = (up.merged ?? []).filter((rel) => !mine.includes(rel));
+        if (up.conflicts?.length) {
+          const task = this.require(ws.id).plasticTask!;
+          this.patchRecord(ws.id, { plasticTask: { ...task, unsolved: up.conflicts } });
+          return { checkedIn: [], conflicts: up.conflicts, merged: up.merged ?? [], ...(yours.length ? { yours } : {}), ...(up.branch ? { branch: up.branch } : {}) };
+        }
+      }
+      const mine = stillTasks(this.require(ws.id).plasticTask?.pendingMode?.laid ?? {}, await mainSnapshot(this.cm, root));
+      const done = await checkinMainPaths(this.cm, root, mine, comment, Number.POSITIVE_INFINITY);
+      return { ...done, ...(up?.merged?.length ? { merged: up.merged } : {}), ...(yours.length ? { yours } : {}), ...(up?.branch ? { branch: up.branch } : {}) };
     }).catch(fail);
     const round = newRound();
     await this.readTaskStatus(this.require(ws.id), round);
@@ -3839,6 +3878,15 @@ export class WorkspaceManager {
     await this.rereadPending(ws.projectRoot, ws.id, round);
     await this.refresh();
     return out;
+  }
+
+  /** An update merged these pending files in the main folder (`before` → `after`, mainSnapshot): each task there whose file it was keeps it, with its new content. */
+  private relayMerged(root: string, merged: readonly string[], before: Laid, after: Laid): void {
+    for (const r of this.records.filter((x) => x.projectRoot === root && x.plasticTask?.pendingMode && !x.archived)) {
+      const pm = r.plasticTask!.pendingMode!;
+      const moved = merged.filter((rel) => pm.laid[rel] !== undefined && pm.laid[rel] === before[rel] && after[rel] !== undefined);
+      if (moved.length) this.patchRecord(r.id, { plasticTask: { ...r.plasticTask!, pendingMode: { ...pm, laid: { ...pm.laid, ...Object.fromEntries(moved.map((rel) => [rel, after[rel]!])) } } } });
+    }
   }
 
   /** Rewind Here on a task in the main folder: its own files back to Beluga's copy from that message (rewindMain); the owner's stay as they are. */
@@ -3862,11 +3910,11 @@ export class WorkspaceManager {
    * again from the branch's newest changeset. → the files checked in and the changeset.
    * `landed`: the caller put the work there just now (land with `quiet`), so it isn't done twice.
    */
-  async checkInPending(id: string, comment: string, landed = false): Promise<{ readonly checkedIn: readonly string[]; readonly changeset?: number }> {
+  async checkInPending(id: string, comment: string, landed = false, follow = false): Promise<PendingCheckIn> {
     const ws = this.require(id);
     if (!ws.plasticTask?.pendingMode || ws.archived) throw new WorkspaceError('Only a task that keeps its work as pending changes is checked in from the main folder');
     if (!comment.trim()) throw new WorkspaceError('A check-in needs a comment');
-    if (inMainFolder(ws)) return this.checkInMainTask(ws, comment.trim());
+    if (inMainFolder(ws)) return this.checkInMainTask(ws, comment.trim(), follow);
     const put: LandResult = landed ? { ok: true, landed: 0, pending: true } : await this.landPendingTask(ws, true);
     if (!put.ok) throw new WorkspaceError(`Its work isn’t all in the main folder (${put.files.slice(0, 3).join(', ') || put.reason}): put it there first`);
     const laid = this.require(id).plasticTask?.pendingMode?.laid ?? {};

@@ -367,6 +367,84 @@ describe('a Plastic task in pending changes mode', () => {
   });
 });
 
+describe('Check In… of a main-folder task while a teammate checked in on its branch (B22-58)', () => {
+  /**
+   * The main folder on cs:7, a teammate's cs:9 on /main changed `files` (cm cat answers per changeset).
+   * The owner has Enemy.cs pending; the task's turn wrote Main.cs. `pinned`: the main folder is on
+   * cs:7 itself, not on /main (cm update there goes to /main, checked with cm 11).
+   */
+  async function behind(files: Record<string, { readonly base: string; readonly theirs: string }>, mine: { readonly main: string; readonly enemy: string }, pinned = false) {
+    const t = await project();
+    writeFileSync(path.join(t.root, 'Enemy.cs'), mine.enemy);
+    t.pending.set(t.root, [['CH', 'Enemy.cs']]);
+    const ws = await t.task('Jump higher');
+    await t.mgr.beginMainTurn(ws.id);
+    t.agentWrites(t.root, 'Main.cs', mine.main);
+    await t.mgr.land(ws.id, 'unused');
+    t.server.head = 9;
+    t.diffs.set('cs:7 cs:9', Object.keys(files).map((rel) => `/${rel}`));
+    const fake = t.cm;
+    let undone: string[] = [];
+    t.mgr.cm = async (cwd, args, input) => {
+      const cat = args[0] === 'cat' ? /^serverpath:\/(.+)#cs:(\d+)@/.exec(args[1]!) : null;
+      if (cat && files[cat[1]!]) return cat[2] === '7' ? files[cat[1]!]!.base : files[cat[1]!]!.theirs;
+      const at = t.at.get(cwd) ?? 7;
+      if (pinned && args[0] === 'status' && args[1] === '--header' && at !== t.server.head) return `cs:${at}@${REP} (head:${t.server.head})\n`;
+      if (args[0] === 'find' && args.includes('--format={branch}')) return '/main\n';
+      if (args[0] === 'undo' && input) undone = input.split('\n');
+      const out = await fake(cwd, args, input);
+      // Written back over the update, a file is pending again (cm status reads the disk).
+      if (args[0] === 'update') t.pending.set(cwd, [...(t.pending.get(cwd) ?? []), ...undone.map((f) => ['CH', path.relative(cwd, f)] as const)]);
+      return out;
+    };
+    const read = (rel: string): string => readFileSync(path.join(t.root, rel), 'utf8');
+    return { ...t, ws, read };
+  }
+
+  it('merges the task’s file and the owner’s on other lines, updates, checks in the task’s file only and names the owner’s', async () => {
+    const t = await behind({ 'Main.cs': { base: 'a\nb\nc\n', theirs: 'a\nb\nC\n' }, 'Enemy.cs': { base: 'x\ny\nz\n', theirs: 'x\ny\nZ\n' } }, { main: 'A\nb\nc\n', enemy: 'X\ny\nz\n' });
+    const out = await t.mgr.checkInPending(t.ws.id, 'Jump higher');
+    expect(out).toMatchObject({ checkedIn: ['Main.cs'], branch: '/main', yours: ['Enemy.cs'] });
+    expect([...(out.merged ?? [])].sort()).toEqual(['Enemy.cs', 'Main.cs']);
+    expect([t.read('Main.cs'), t.read('Enemy.cs')]).toEqual(['A\nb\nC\n', 'X\ny\nZ\n']);
+    expect(t.calls.filter((c) => c.args[0] === 'update').map((c) => c.args)).toEqual([['update', '--dontmerge']]);
+    expect(toServer(t.calls)).toEqual(['checkin -']);
+    expect(t.pending.get(t.root)!.map(([, rel]) => rel)).toEqual(['Enemy.cs']);
+  });
+
+  it('puts markers in a task file both changed on the same lines and checks nothing in until they are solved', async () => {
+    const t = await behind({ 'Main.cs': { base: 'a\nb\n', theirs: 'THEIRS\nb\n' } }, { main: 'MINE\nb\n', enemy: 'class Enemy {}\n' });
+    expect(await t.mgr.checkInPending(t.ws.id, 'Jump higher')).toMatchObject({ checkedIn: [], conflicts: ['Main.cs'] });
+    expect(t.read('Main.cs')).toMatch(/^<<<<<<< yours\nMINE\n=======\nTHEIRS\n>>>>>>> Plastic\n/);
+    expect(t.live(t.ws.id).plasticTask?.unsolved).toEqual(['Main.cs']);
+    await expect(t.mgr.checkInPending(t.ws.id, 'Jump higher')).rejects.toThrow(/conflict markers/);
+    expect(toServer(t.calls)).toEqual([]);
+    // Its agent solves them in a turn: Check In… goes through on /main's newest.
+    await t.mgr.beginMainTurn(t.ws.id);
+    t.agentWrites(t.root, 'Main.cs', 'MINE AND THEIRS\nb\n');
+    await t.mgr.land(t.ws.id, 'unused');
+    expect(await t.mgr.checkInPending(t.ws.id, 'Jump higher')).toMatchObject({ checkedIn: ['Main.cs'] });
+    expect(toServer(t.calls)).toEqual(['checkin -']);
+  });
+
+  it('changes nothing when the owner’s own file would clash, and says which', async () => {
+    const t = await behind({ 'Main.cs': { base: 'a\nb\nc\n', theirs: 'a\nb\nC\n' }, 'Enemy.cs': { base: 'x\n', theirs: 'THEIRS\n' } }, { main: 'A\nb\nc\n', enemy: 'MINE\n' });
+    await expect(t.mgr.checkInPending(t.ws.id, 'Jump higher')).rejects.toThrow(/Nothing changed.*\(Enemy\.cs\).*solve Enemy\.cs/);
+    expect([t.read('Main.cs'), t.read('Enemy.cs')]).toEqual(['A\nb\nc\n', 'MINE\n']);
+    expect(t.calls.filter((c) => ['undo', 'update'].includes(c.args[0]!))).toEqual([]);
+    expect(toServer(t.calls)).toEqual([]);
+  });
+
+  it('on an older changeset, merges the branch’s newest in only when asked, then checks in on the branch', async () => {
+    const t = await behind({ 'Main.cs': { base: 'a\nb\nc\n', theirs: 'a\nb\nC\n' } }, { main: 'A\nb\nc\n', enemy: 'class Enemy {}\n' }, true);
+    await expect(t.mgr.checkInPending(t.ws.id, 'Jump higher')).rejects.toThrow(/cs:7, not on a branch.*merge the newest \/main in/);
+    expect(t.calls.some((c) => c.args[0] === 'update')).toBe(false);
+    expect(await t.mgr.checkInPending(t.ws.id, 'Jump higher', false, true)).toMatchObject({ checkedIn: ['Main.cs'], branch: '/main', merged: ['Main.cs'] });
+    expect(t.read('Main.cs')).toBe('A\nb\nC\n');
+    expect(toServer(t.calls)).toEqual(['checkin -']);
+  });
+});
+
 describe('Rewind Here on a task in pending changes mode', () => {
   it('puts back the task’s own files only, from Beluga’s copy; a file the owner changed since is kept and named', async () => {
     const t = await project();
