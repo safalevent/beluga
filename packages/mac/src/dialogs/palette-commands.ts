@@ -12,6 +12,8 @@ import { openSupport } from '../lib/support.js';
 import { SHOW_WELCOME } from '../onboarding/onboarding-model.js';
 import { previewRequestPopup } from '../gateway/request-native.js';
 import { revealLabel } from '../lib/os-words.js';
+import { shortBranch } from '@beluga/shared/branch-label.js';
+import { mergeTargetOf } from '../lib/merge-review.js';
 
 export interface PaletteCommand {
   readonly id: string;
@@ -40,11 +42,13 @@ function workspaceCommands({ ui, actions, state }: Ctx): PaletteCommand[] {
   const act = (action: WorkspaceAction) => () => actions.run({ type: 'ws', id: ws.id, action });
   const project = state.projects.find((p) => p.id === ws.projectId);
   const worktree = ws.kind === 'worktree';
+  // A Plastic task: Plastic's words, as its toolbar has them, and no pull request (it isn't on GitHub).
+  const plastic = Boolean(ws.plasticTask);
   const list: Array<[WorkspaceAction, PaletteCommand, boolean]> = [
-    ['pr', cmd('pr', 'pr', state.prs[ws.id] ? 'Pull Request…' : 'Create Pull Request…', 'pr', act('pr'), 'Your agent pushes and opens one'), worktree],
+    ['pr', cmd('pr', 'pr', state.prs[ws.id] ? 'Pull Request…' : 'Create Pull Request…', 'pr', act('pr'), 'Your agent pushes and opens one'), worktree && !plastic],
     ['fork', cmd('fork', 'fork', 'Fork This Workspace…', 'branch', act('fork'), 'A copy with its conversation'), ws.kind !== 'chat'],
-    ['commit', cmd('commit', 'commit', 'Commit All Changes…', 'commit', act('commit')), worktree && Boolean(ws.status?.changed) && !ws.plasticTask?.pendingMode],
-    ['merge', cmd('merge', 'merge', 'Merge into the Main Folder…', 'merge', act('merge')), worktree],
+    ['commit', cmd('commit', 'commit', plastic ? 'Check In All Changes…' : 'Commit All Changes…', 'commit', act('commit')), worktree && Boolean(ws.status?.changed) && !ws.plasticTask?.pendingMode],
+    ['merge', cmd('merge', 'merge', plastic ? `Merge into ${shortBranch(mergeTargetOf(state, ws))}…` : 'Merge into the Main Folder…', 'merge', act('merge')), worktree],
     ['compact', cmd('compact', 'compact', 'Compact the Conversation…', 'wand', act('compact'), 'Your agent keeps what matters'), true],
     ['run', cmd('run', 'run', 'Run the Project', 'play', act('run')), Boolean(project?.scripts?.run)],
     ['setup', cmd('setup', 'setup', 'Run Setup Again', 'refresh', act('setup')), Boolean(project?.scripts?.setup)],
