@@ -60,7 +60,12 @@ function ForkSheet({ wsId, close }: { wsId: string; close: () => void }) {
     <FormSheet
       title={`Fork “${ws.name}”`}
       icon="branch"
-      intro={`A new worktree that starts exactly where this one is: its ${ws.plasticTask ? 'changesets, pending changes' : 'commits, uncommitted changes'}, Scratch and conversation, so you can try another direction. This one stays as it is.`}
+      intro={
+        // A pending changes task's fork works in the same main folder: only the conversation goes with it.
+        ws.plasticTask?.pendingMode
+          ? 'A new task in your main folder with this conversation, so you can try another direction. The files stay with this one.'
+          : `A new worktree that starts exactly where this one is: its ${ws.plasticTask ? 'changesets, pending changes' : 'commits, uncommitted changes'}, Scratch and conversation, so you can try another direction. This one stays as it is.`
+      }
       submitLabel="Fork"
       canSubmit={Boolean(slug(name)) && !taken}
       onSubmit={() => {

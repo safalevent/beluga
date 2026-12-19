@@ -322,7 +322,8 @@ function pendingModeState(ws: Workspace, conflicts: readonly string[] = []): Bra
       remove,
     ]);
   if (st?.landed) return at('merged', 'Checked in', 'merged', `Its work is checked in on ${into}, so this task is done: archive it, or carry on here`, [archive, remove]);
-  if (!changed) return at('clean', 'No changes', 'muted', 'Nothing pending from this task', []);
+  // Nothing of its own pending (a fresh task, a fork): it can still be put away or deleted.
+  if (!changed) return at('clean', 'No changes', 'muted', 'Nothing pending from this task', [archive, remove]);
   if (waiting && !main)
     return at('uncommitted', plural(waiting, 'change'), 'info', `${plural(waiting, 'change')} not in the main folder yet: ${waiting === 1 ? 'it goes' : 'they go'} there as pending changes on ${into} when your agent finishes`, [
       { id: 'land', label: PUT_IN_MAIN, hint: `Copies ${waiting === 1 ? 'it' : 'them'} into the main folder as pending changes on ${into} now. Nothing is checked in` },

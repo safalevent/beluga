@@ -153,7 +153,7 @@ export interface ArchivedActions {
 /** The archived row's menu: right-click, or its ⋯ button. */
 export function archivedItems(item: OverviewItem, act: ArchivedActions): ActionItem[] {
   return [
-    { label: 'Restore', icon: 'refresh', hint: item.ws.kind === 'worktree' ? (item.ws.archive ? 'Bring the worktree back as it was' : 'Make the worktree again from its branch') : 'Show it in the sidebar again', onSelect: () => act.restore(item) },
+    { label: 'Restore', icon: 'refresh', hint: item.ws.kind === 'worktree' && !item.ws.plasticTask?.pendingMode ? (item.ws.archive ? 'Bring the worktree back as it was' : 'Make the worktree again from its branch') : 'Show it in the sidebar again', onSelect: () => act.restore(item) },
     { label: 'Read Conversation', icon: 'eye', keys: 'Space', onSelect: () => act.read(item) },
     ...(item.project.root ? [{ label: revealLabel('Project'), icon: 'folder' as const, onSelect: () => act.finder(item) }] : []),
     { label: 'Delete Permanently…', danger: true, keys: chordLabel('Cmd+Backspace'), onSelect: () => act.remove(item) },
@@ -167,7 +167,8 @@ export function archivedItems(item: OverviewItem, act: ArchivedActions): ActionI
 export function ArchivedRow(props: RowBase & { act: ArchivedActions }) {
   const { item, act } = props;
   const w = item.ws;
-  const worktree = w.kind === 'worktree';
+  // A pending changes task has no folder or branch of its own: Restore shows its conversation again.
+  const worktree = w.kind === 'worktree' && !w.plasticTask?.pendingMode;
   const busy = act.restoring === w.id;
   // Archived smartly: everything of yours is kept, and it says what it freed.
   const smart = w.archive;
