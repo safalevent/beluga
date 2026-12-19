@@ -1304,7 +1304,8 @@ export class WorkspaceController {
       if (!opts.quiet) {
         this.deps.toast(ws.plasticTask?.pendingMode ? `Task ${ws.name} is ready on ${ws.base}: its work goes in your main folder as pending changes` : `Worktree ${ws.name} is ready on ${ws.branch}`, 'success');
         // Its page is open already (you may have gone elsewhere since: you stay there).
-        if (shown) this.ensureLoaded(ws.id);
+        // shortcut: watched as the page on screen even if you went elsewhere meanwhile; the next page you open takes the watch back.
+        if (shown) (this.ensureLoaded(ws.id), this.watchOpened(ws));
         else this.open(ws.id);
       }
       this.created(ws);
@@ -1732,9 +1733,10 @@ export class WorkspaceController {
     if (source?.sessionId) carrySession(source.sessionId, source.path, ws.path);
     this.loaded.delete(`${WS_PREFIX}${ws.id}`);
     // Its page is open already (you may have gone elsewhere since: you stay there).
-    if (shown && ws.id === newId) this.ensureLoaded(ws.id);
+    if (shown && ws.id === newId) (this.ensureLoaded(ws.id), this.watchOpened(ws));
     else this.open(ws.id);
-    const carried = source?.kind !== 'worktree' ? 'its conversation' : ws.plasticTask ? 'its changesets, pending changes, Scratch and conversation' : ws.copy === 'cached' ? 'its commits, uncommitted changes, caches, Scratch and conversation (an instant copy, sharing its space)' : 'its commits, uncommitted changes, Scratch and conversation';
+    // A task in the main folder itself takes the conversation only: the files there stay the source's (B22-48).
+    const carried = source?.kind !== 'worktree' || inMainFolder(ws) ? 'its conversation' : ws.plasticTask ? 'its changesets, pending changes, Scratch and conversation' : ws.copy === 'cached' ? 'its commits, uncommitted changes, caches, Scratch and conversation (an instant copy, sharing its space)' : 'its commits, uncommitted changes, Scratch and conversation';
     this.sayMade(`${WS_PREFIX}${ws.id}`, `Forked from “${source?.name ?? 'its parent'}” with ${carried}. “${source?.name ?? 'Its parent'}” stays as it was.`, began);
     this.deps.toast(`Forked into ${ws.name}, with the conversation so far`, 'success');
     this.created(ws, { from: id });

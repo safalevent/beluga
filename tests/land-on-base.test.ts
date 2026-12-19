@@ -160,6 +160,8 @@ describe('when a turn ends', () => {
 
   it('not one that failed or was stopped, a friend’s, a chat outside worktrees, or with more waiting', () => {
     expect(turnsEnded([card({})], [card({ status: 'error' })], 'me')).toEqual([]);
+    // A task in the main folder itself reads its files after a stopped turn too.
+    expect(turnsEnded([card({})], [card({ status: 'error' })], 'me', true)).toEqual(['ws:w1']);
     expect(turnsEnded([card({ owner: 'friend' })], [card({ owner: 'friend', status: 'done' })], 'me')).toEqual([]);
     expect(turnsEnded([card({ channel: 'room' })], [card({ channel: 'room', status: 'done' })], 'me')).toEqual([]);
     const queued = card({ id: 'r2', requestId: 'q2', status: 'queued' });
