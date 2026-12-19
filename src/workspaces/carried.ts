@@ -60,7 +60,7 @@ export function checkCarrySize(dir: string, paths: readonly string[]): void {
       // A delete: nothing to copy.
     }
   }
-  if (bytes > CARRY_MAX_BYTES) throw new Error(`Too large: the local changes there are ${Math.ceil(bytes / (1024 * 1024))} MB, and at most ${CARRY_MAX_BYTES / (1024 * 1024)} MB come along.`);
+  if (bytes > CARRY_MAX_BYTES) throw new Error(`Too large: the local changes there are ${Math.ceil(bytes / (1024 * 1024))} MB, and at most ${CARRY_MAX_BYTES / (1024 * 1024)} MB come along. Commit or check in some first.`);
 }
 
 /** The carried files that are still local only: among `dirty` (not committed, or pending) and as they came. */

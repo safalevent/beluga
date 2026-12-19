@@ -13,6 +13,7 @@ import { API } from '../src/ipc/api.js';
 import { continueOn } from '../src/machines/move.js';
 import { POINTS_KEPT, WorkspaceManager } from '../src/workspaces/manager.js';
 import { type TurnSteps, agentChanges, attribute, bringMainEditsIn, changedFiles, landPending, noteTurnStep, ownerEditsIn } from '../src/workspaces/plastic-pending.js';
+import { landingWords } from '../src/core/land-on-base.js';
 import { WorkspaceStore } from '../src/workspaces/store.js';
 import { fakeCm, verb } from './fake-cm.js';
 
@@ -231,6 +232,25 @@ describe('a Plastic task in pending changes mode', () => {
     expect(Object.keys(attribute({}, before, after, (rel) => by.mine.has(rel))).sort()).toEqual(['Art/x.png', 'Both.cs', 'Edit.cs', 'Gen.cs']);
     // Both.cs is the task's, with the owner's edit in it: Check In… says so.
     expect(ownerEditsIn([], {}, before, after, by)).toEqual(['Both.cs']);
+    // The turn's end says what it decided (B22-74): what stayed the owner's, and what only a shell run's time made the task's.
+    expect([by.yours, by.byShell]).toEqual([['Mine.txt', 'Upd.cs'], ['Gen.cs']]);
+    expect(landingWords({ ok: true, landed: 0, pending: true, yours: by.yours, byShell: by.byShell }, '/main', true, true)?.text).toMatch(/Stayed yours: Mine\.txt, Upd\.cs.*Counted as this task’s: Gen\.cs/);
+  });
+
+  it('keeps a background shell’s window open after its step returned, to the turn’s end (B22-74)', () => {
+    const root = realpathSync(mkdtempSync(path.join(os.tmpdir(), 'beluga-turn-')));
+    dirs.push(root);
+    const at = 1_700_000_000_000;
+    const sha = (text: string): string => createHash('sha1').update(text).digest('hex');
+    // `npm run watch` in the background: its step returns at once, the shell writes Out.js 20 s later.
+    const turn = noteTurnStep({}, root, root, { id: 'bg', tool: 'Bash', status: 'done', input: { command: 'npm run watch', run_in_background: true }, startedAt: at, endedAt: at + 100 })!;
+    writeFileSync(path.join(root, 'Out.js'), 'built');
+    utimesSync(path.join(root, 'Out.js'), (at + 20_000) / 1000, (at + 20_000) / 1000);
+    const by = agentChanges(root, {}, { 'Out.js': sha('built') }, turn, at + 30_000);
+    expect([...by.mine]).toEqual(['Out.js']);
+    // The same command in the foreground: a write after its end is someone else's.
+    const fg = noteTurnStep({}, root, root, { id: 'fg', tool: 'Bash', status: 'done', input: { command: 'npm run watch' }, startedAt: at, endedAt: at + 100 })!;
+    expect(agentChanges(root, {}, { 'Out.js': sha('built') }, fg, at + 30_000).yours).toEqual(['Out.js']);
   });
 
   it('refuses a file the owner moved away in the main folder, never writing it back at the old path (B22-11)', async () => {

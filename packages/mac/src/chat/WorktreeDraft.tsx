@@ -1,4 +1,4 @@
-import { branchRows, shortBranch } from '@beluga/shared/branch-label.js';
+import { branchRows, shortBranch, shortBranches } from '@beluga/shared/branch-label.js';
 import { PLASTIC_OWN_BRANCH, PLASTIC_PENDING } from '@beluga/shared/copy-choice.js';
 import { THIS_COMPUTER } from '@beluga/shared/assistant.js';
 import type { AgentRef } from '@beluga/protocol.js';
@@ -96,11 +96,11 @@ export const WHEN_DONE = 'When done';
  * goes straight to the base. The same two names as the branch control's land_off / land_on.
  * A Plastic project also offers Pending changes in the main folder.
  */
-export function thenOptions(into: string, plastic = false): Array<SelectOption<Then>> {
+export function thenOptions(into: string, plastic = false, name = shortBranch(into)): Array<SelectOption<Then>> {
   if (plastic)
     return [
       { value: 'branch', label: 'Stay on its branch', icon: 'branch', description: `${PLASTIC_OWN_BRANCH}. Nothing reaches ${into} until you merge it` },
-      { value: 'land', label: `Straight to ${shortBranch(into)}`, icon: 'merge', description: `Checked in and merged into ${into}` },
+      { value: 'land', label: `Straight to ${name}`, icon: 'merge', description: `Checked in and merged into ${into}` },
       { value: 'pending', label: 'Pending changes', icon: 'commit', description: `${PLASTIC_PENDING} on ${into}. You check them in` },
     ];
   return [
@@ -170,7 +170,7 @@ export function WorktreeDraft({ projectId, choice, onChange }: { projectId: stri
           onChange(task ? { ...rest, task, name: '' } : rest);
         }}
       />
-      <ThenField projectId={projectId} base={base} land={choice.land} onChange={(land) => onChange({ ...choice, land })} />
+      <ThenField projectId={projectId} base={base} land={choice.land} onChange={(land) => onChange({ ...choice, land })} branches={options} />
       {inMain ? null : <CopyField projectId={projectId} copy={choice.copy} onChange={(copy) => onChange({ ...choice, copy })} />}
     </div>
   );
@@ -181,8 +181,11 @@ export function WorktreeDraft({ projectId, choice, onChange }: { projectId: stri
  * Straight to main (BLG-973). The pick is remembered for the project, and the branch control changes
  * it later. Both new-worktree boxes have it (this one and the project's home).
  */
-export function ThenField({ projectId, base, land, onChange }: { projectId: string; base: string; land: ThenPick | undefined; onChange: (land: ThenPick) => void }) {
+export function ThenField({ projectId, base, land, onChange, branches }: { projectId: string; base: string; land: ThenPick | undefined; onChange: (land: ThenPick) => void; branches?: readonly string[] }) {
   const into = landTarget(base);
+  // Named as the Based on picker names it: two branches with the same own name show a parent (B22-12).
+  const at = branches?.indexOf(into) ?? -1;
+  const name = at >= 0 ? (shortBranches(branches!)[at] ?? shortBranch(into)) : shortBranch(into);
   const project = useApp((st) => st.projects.find((p) => p.id === projectId));
   const plastic = Boolean(project?.plastic?.native);
   const then = thenOf(land, project);
@@ -200,7 +203,7 @@ export function ThenField({ projectId, base, land, onChange }: { projectId: stri
             if (v !== 'pending') rememberLand(projectId, v === 'land');
             onChange(v === 'pending' ? 'pending' : v === 'land');
           }}
-          options={thenOptions(into, plastic)}
+          options={thenOptions(into, plastic, name)}
           searchable={false}
         />
       </Tip>

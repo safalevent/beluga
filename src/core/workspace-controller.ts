@@ -1269,10 +1269,11 @@ export class WorkspaceController {
    * `back`: what failing put back as it was (shown after why). `later`: shown at once and every
    * project re-read in the background (something just made is listed already: see manager.adopt).
    */
-  private async act<T>(label: string, fn: () => Promise<T>, back?: string, opts: { readonly later?: boolean; /** Told why it failed (the toast says it too), for a caller that reports it elsewhere. */ readonly failed?: (why: string) => void } = {}): Promise<T | undefined> {
+  private async act<T>(label: string, fn: () => Promise<T>, back?: string, opts: { /** Refresh in the background; 'publish': no full refresh at all (the caller reads what changed). */ readonly later?: boolean | 'publish'; /** Told why it failed (the toast says it too), for a caller that reports it elsewhere. */ readonly failed?: (why: string) => void } = {}): Promise<T | undefined> {
     try {
       const result = await fn();
-      if (opts.later) {
+      if (opts.later === 'publish') this.publish();
+      else if (opts.later) {
         this.publish();
         void this.refresh().catch(() => undefined);
       } else await this.refresh();
@@ -2211,8 +2212,11 @@ export class WorkspaceController {
   private async bringBack(id: string, failed?: (why: string) => void): Promise<boolean> {
     const ws = this.deps.manager.find(id);
     let manifest: ArchiveManifest | undefined;
-    // In the repo's lane, like archiving and deleting (git locks its worktrees).
-    const done = await this.inLane(ws?.projectRoot || ws?.path || id, () =>
+    // In the repo's lane, like archiving and deleting (git locks its worktrees). A task in the main folder itself
+    // has no folder to make (B22-59): it never waits behind another task's archive there, and reads only its own numbers.
+    // Every restore shows as soon as its folder is back: the other tasks' statuses never hold it.
+    const mainTask = ws !== undefined && inMainFolder(ws);
+    const job = (): Promise<boolean | undefined> =>
       this.act(
         "Couldn't restore",
         async () => {
@@ -2221,10 +2225,11 @@ export class WorkspaceController {
           return true;
         },
         undefined,
-        failed ? { failed } : {},
-      ),
-    );
+        { later: mainTask ? 'publish' : true, ...(failed ? { failed } : {}) },
+      );
+    const done = await (mainTask ? job() : this.inLane(ws?.projectRoot || ws?.path || id, job));
     if (!done) return false;
+    if (mainTask) void this.refreshWorkspace(ws.path).catch(() => undefined);
     const now = this.deps.manager.find(id)?.branch;
     if (ws?.branchRemoved && now && now !== ws.branch) this.deps.toast(`Its branch is ${now} now: ${ws.branch} was taken meanwhile.`, 'info');
     // Back: its threads link to it again, and what they saved for it follows (thread delivery).
@@ -3041,13 +3046,18 @@ export class WorkspaceController {
   /** Who works in main folder `root` now: an agent of a task or a chat there, or the task whose turn is beginning. */
   private mainHolder(root: string): Workspace | undefined {
     const start = this.mainStarting.get(root);
-    if (start && (this.working(start.id) || (start.at !== undefined && Date.now() - start.at > MAIN_START_MS))) this.mainStarting.delete(root);
+    // Archived or deleted, or going now (B22-67): it works there no more, whatever its last card says.
+    const gone = (id: string): boolean => {
+      const w = this.deps.manager.find(id);
+      return !w || Boolean(w.archived) || this.isLeaving(id);
+    };
+    if (start && (this.working(start.id) || gone(start.id) || (start.at !== undefined && Date.now() - start.at > MAIN_START_MS))) this.mainStarting.delete(root);
     const still = this.mainStarting.get(root);
     if (still) return this.deps.manager.find(still.id);
     const there = this.deps.manager.list.find((p) => p.root === root)?.workspaces ?? [];
     // A chat of yours there is the main folder's own (questions only in a Plastic project), whatever spelling its path has.
     // A task waiting in the line may show a card already (a new task's first message): it isn't at work there.
-    return there.find((w) => !w.archived && w.kind !== 'main' && (w.path === root || (w.kind === 'chat' && w.askOnly)) && !this.waitsForTurn(w.id) && this.working(w.id));
+    return there.find((w) => !gone(w.id) && w.kind !== 'main' && (w.path === root || (w.kind === 'chat' && w.askOnly)) && !this.waitsForTurn(w.id) && this.working(w.id));
   }
 
   /** The next task in main folder `root`'s line begins its turn when no agent works there; the others are told whom they wait for. */
@@ -3057,13 +3067,16 @@ export class WorkspaceController {
     const holder = this.mainHolder(root);
     if (holder) {
       for (const id of line) {
-        if (this.mainSaid.get(id) === holder.id) continue;
+        if (this.mainSaid.get(id) === holder.id || this.isLeaving(id)) continue;
         this.mainSaid.set(id, holder.id);
         this.deps.store.dispatch({ type: 'system', channel: `${WS_PREFIX}${id}`, text: `Waits for ${holder.kind === 'chat' ? `your chat “${holder.name}”` : holder.name} to finish in the main folder: your message goes to this task’s agent then.` });
       }
       return;
     }
-    const id = line.shift()!;
+    // A task going now (archive, delete) keeps its place until it has gone (leaveMainLine), but never gets the turn.
+    const at = line.findIndex((x) => !this.isLeaving(x));
+    if (at < 0) return;
+    const [id] = line.splice(at, 1) as [string];
     if (!line.length) this.mainLine.delete(root);
     this.mainSaid.delete(id);
     this.mainStarting.set(root, { id });

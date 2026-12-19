@@ -852,4 +852,28 @@ describe('pending changes tasks in a Plastic main folder (B22-41)', () => {
     expect(ctl.holdForMainFolder('ws:t2', 'q2')).toBeUndefined();
     vi.restoreAllMocks();
   });
+
+  it('an archived task no longer holds the main folder: the next one’s message goes, and no chat names it (B22-67)', async () => {
+    const mgr = ctl.manager;
+    const task = (id: string, name: string, archived = false) => ({ id, name, projectId: 'p', kind: 'worktree', path: repo, projectRoot: repo, base: '/main', archived, plasticTask: { rep: 'r', baseCs: 1, workspace: '', pendingMode: { laid: {} } } }) as unknown as Workspace;
+    const tasks = new Map([task('t3', 'gone-task'), task('t4', 'next')].map((w) => [w.id, w]));
+    vi.spyOn(mgr, 'find').mockImplementation((id) => tasks.get(id));
+    vi.spyOn(mgr, 'list', 'get').mockImplementation(() => [{ id: 'p', root: repo, workspaces: [...tasks.values()] }] as never);
+    const begun: string[] = [];
+    vi.spyOn(mgr, 'beginMainTurn').mockImplementation(async (id) => (begun.push(id), {}));
+    store.dispatch({ type: 'identity', selfId: 'me', isHost: true });
+    // t3's turn begins (its message let go, its run not started yet), then it is archived.
+    expect(ctl.holdForMainFolder('ws:t3', 'q3')?.id).toBe('t3');
+    let t3went = 0;
+    ctl.holdAsk('ws:t3', { go: () => void t3went++, drop: () => undefined });
+    await waitFor(() => t3went === 1);
+    tasks.set('t3', task('t3', 'gone-task', true));
+    expect(ctl.holdForMainFolder('ws:t4', 'q4')?.id).toBe('t4');
+    let went = 0;
+    expect(ctl.holdAsk('ws:t4', { go: () => void went++, drop: () => undefined })).toBe(true);
+    await waitFor(() => went === 1);
+    expect(begun).toEqual(['t3', 't4']);
+    expect(store.getState().log.some((l) => l.type === 'system' && l.channel === 'ws:t4' && l.text.includes('gone-task'))).toBe(false);
+    vi.restoreAllMocks();
+  });
 });

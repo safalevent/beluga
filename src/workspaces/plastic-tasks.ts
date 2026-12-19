@@ -646,11 +646,13 @@ async function commitsOf(cm: CmRunner, dir: string, branch: string): Promise<Mer
 
 /** The Changes tab: the task's changesets, what they changed (counts from `cm patch`), and what isn't checked in yet. */
 export async function taskReview(cm: CmRunner, t: Pick<TaskRef, 'dir' | 'branch' | 'base'> & Partial<Pick<TaskRef, 'baseCs' | 'rep'>>): Promise<Review> {
+  // Straight to P (B2-171): no branch of its own, so no changesets of its own and no branch to diff (B22-54: never `br:` with nothing after it).
+  const own = Boolean(t.branch);
   const [commits, listed, patch, pending] = await Promise.all([
-    commitsOf(cm, t.dir, t.branch),
-    cm(t.dir, ['diff', `br:${t.branch}`, DIFF_FORMAT]).catch(() => ''),
+    own ? commitsOf(cm, t.dir, t.branch) : [],
+    own ? cm(t.dir, ['diff', `br:${t.branch}`, DIFF_FORMAT]).catch(() => '') : '',
     // cm with no diff tool says so (on stdout, exit 0) instead of a patch: the list then says why it has no line counts.
-    cm(t.dir, ['patch', `br:${t.branch}`]).catch((err: unknown) => (/Diff not found/i.test(errText(err)) ? 'Diff not found' : '')),
+    own ? cm(t.dir, ['patch', `br:${t.branch}`]).catch((err: unknown) => (/Diff not found/i.test(errText(err)) ? 'Diff not found' : '')) : '',
     pendingWork(cm, t.dir),
   ]);
   // A binary's raw bytes are no lines: it counts as 0 (B2-83).
@@ -1337,6 +1339,8 @@ export interface MainFolderUpdate {
   readonly merged?: readonly string[];
   /** Of those, the ones left with conflict markers (only a task's: `task`). */
   readonly conflicts?: readonly string[];
+  /** Pending files there the update didn't touch: still pending as they were. */
+  readonly kept?: number;
 }
 
 /**
@@ -1409,7 +1413,7 @@ export async function followBranch(cm: CmRunner, root: string, into?: string, ca
       const file = /^Not merged file[^:]*:\s*(.+)$/m.exec(out)?.[1]?.trim();
       return { kind: 'failed', clash: true, branch: head.branch, message: `Plastic stopped at ${file ? path.basename(file) : 'a file'}, changed here and on the server: finish the update in the Plastic client` };
     }
-    return { kind: 'updated', branch: head.branch, message: `The main folder now has the latest ${head.branch}` };
+    return { kind: 'updated', branch: head.branch, message: `The main folder now has the latest ${head.branch}`, ...(pending.length ? { kept: pending.length } : {}) };
   } catch (err) {
     putBack();
     return { kind: 'failed', message: `Couldn’t update from Plastic: ${lastLine(errText(err))}` };

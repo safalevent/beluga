@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { type BranchOptions, branchState, pushMainStep } from '../src/core/branch-state.js';
 import { Lander, landingWords, turnsEnded } from '../src/core/land-on-base.js';
 import type { Session } from '../src/core/session.js';
@@ -328,6 +328,61 @@ describe('the lander', () => {
     expect(await lander.land('w1')).toMatchObject({ solving: true });
     await new Promise((r) => setTimeout(r, 0));
     expect(said).toEqual(['Not put in the main folder: sprites/coin.png changed in jump and in the main folder and can’t be merged as text']);
+  });
+
+  it('a Straight to P landing says in its chat when the main folder didn’t follow, and when markers stop it (B22-12)', async () => {
+    const said: string[] = [];
+    const store = { getState: () => ({ log: [], selfId: 'me' }), subscribe: () => () => undefined, dispatch: (a: { type: string; text?: string }) => void (a.type === 'system' && said.push(a.text ?? '')) } as unknown as Store;
+    const results: LandResult[] = [
+      { ok: true, landed: 1, mainFolder: { kind: 'skipped', message: 'The main folder was on cs:42, not the newest changeset of /main, so it stays there' } },
+      { ok: false, reason: 'unsolved', files: ['s3.txt'] },
+      { ok: true, landed: 1, mainFolder: { kind: 'updated', message: 'The main folder now has the latest /main, with your changes to scripts/main.gd merged in', merged: ['scripts/main.gd'] } },
+      { ok: true, landed: 1, mainFolder: { kind: 'updated', message: 'The main folder now has the latest /main', kept: 2 } },
+    ];
+    const lander = new Lander({
+      store,
+      find: () => ({ ...worktree, name: 'jump', branch: undefined, landOnBase: true, plasticTask: { rep: 'game@example.com', baseCs: 1, workspace: 'w' } }) as unknown as Workspace,
+      land: async () => results.shift()!,
+      target: () => '/main',
+      hasPr: () => false,
+      toast: () => undefined,
+      askClaude: () => undefined,
+      ensureLoaded: () => undefined,
+      landed: () => undefined,
+    });
+    await lander.land('w1');
+    expect(said.at(-1)).toBe('Your main folder didn’t follow: The main folder was on cs:42, not the newest changeset of /main, so it stays there.');
+    await lander.land('w1');
+    expect(said.at(-1)).toMatch(/s3\.txt still has conflict markers/);
+    await lander.land('w1');
+    expect(said.at(-1)).toBe('The main folder now has the latest /main, with your changes to scripts/main.gd merged in. They stay pending, yours.');
+    await lander.land('w1');
+    expect(said.at(-1)).toBe('The main folder now has the latest /main. Its 2 pending changes stay pending, as they were.');
+  });
+
+  it('two Straight to P tasks ending at once: the one only behind is brought in again, not stopped (B22-12)', async () => {
+    const said: string[] = [];
+    const store = { getState: () => ({ log: [], selfId: 'me' }), subscribe: () => () => undefined, dispatch: (a: { type: string; text?: string }) => void (a.type === 'system' && said.push(a.text ?? '')) } as unknown as Store;
+    let solves = 0;
+    const results: LandResult[] = [{ ok: false, reason: 'conflict', files: [] }, { ok: false, reason: 'conflict', files: [] }, { ok: true, landed: 1 }];
+    const lander: Lander = new Lander({
+      store,
+      find: () => ({ ...worktree, name: 'jump', branch: undefined, landOnBase: true, plasticTask: { rep: 'game@example.com', baseCs: 1, workspace: 'w' } }) as unknown as Workspace,
+      land: async () => results.shift()!,
+      target: () => '/main',
+      hasPr: () => false,
+      toast: () => undefined,
+      askClaude: () => undefined,
+      ensureLoaded: () => undefined,
+      landed: () => undefined,
+      // As bringParentIn does, it lands again after the current landing is over.
+      solvePlastic: async (id) => (solves++, await new Promise((r) => setTimeout(r, 0)), void (await lander.land(id)), undefined),
+    });
+    await lander.land('w1');
+    await vi.waitFor(() => expect(results.length).toBe(0));
+    expect(solves).toBe(2);
+    expect(said.some((t) => /same lines/.test(t))).toBe(false);
+    expect(said).toContain('Above this line was merged into /main.');
   });
 
   it('a wait on a pending changes task ends after its files are in the main folder, not when its turn ends (B2-129)', async () => {

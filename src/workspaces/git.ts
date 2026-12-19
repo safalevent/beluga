@@ -773,7 +773,7 @@ export interface MergeOpts {
 
 export type MergeResult =
   /** `mainFolder`: a Plastic merge happens on the server; this says what the main folder did after it (`clash`: your own changes there stopped it). */
-  | { readonly ok: true; readonly mainFolder?: { readonly kind: 'updated' | 'up_to_date' | 'skipped' | 'failed'; readonly message: string; readonly clash?: true } }
+  | { readonly ok: true; readonly mainFolder?: { readonly kind: 'updated' | 'up_to_date' | 'skipped' | 'failed'; readonly message: string; readonly clash?: true; /** Your pending files there the update merged its changes into (still pending). */ readonly merged?: readonly string[]; readonly kept?: number } }
   /** `untracked`: the files are ones git doesn't track in the main folder, which the branch adds (merge-keep.ts). */
   | { readonly ok: false; readonly reason: 'dirty' | 'conflict'; readonly files: readonly string[]; readonly untracked?: boolean }
   | { readonly ok: false; readonly reason: 'wrong_branch'; readonly files: readonly string[]; readonly current: string; readonly expected: string };

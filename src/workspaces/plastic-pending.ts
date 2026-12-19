@@ -604,7 +604,10 @@ export function noteTurnStep(turn: TurnSteps, root: string, cwd: string, step: S
   // A command that can only read or wait opens no window (a file changed meanwhile is someone else's).
   const shell = command !== undefined && !isReadOnlyCommand(command) && !ONLY_WAITS.test(command);
   if (!named.length && !shell) return undefined;
-  const ran = shell ? { ...turn.ran, [step.id]: done ? [step.startedAt, step.endedAt ?? Date.now()] : [step.startedAt] } : turn.ran;
+  // A background shell goes on after its step returned (B22-74): its window stays open to the turn's end.
+  // shortcut: Beluga doesn't see the background shell's own end; close it there if a turn's later owner edits get counted.
+  const background = step.input?.run_in_background === true;
+  const ran = shell ? { ...turn.ran, [step.id]: done && !background ? [step.startedAt, step.endedAt ?? Date.now()] : [step.startedAt] } : turn.ran;
   return { ...(wrote ? { wrote } : {}), ...(ran ? { ran } : {}) };
 }
 
@@ -615,9 +618,10 @@ const RAN_SLACK_MS = 1000;
  * Whose change is it (B22-57): a file changed in a turn (`before` → `after`) is its task's only when its
  * agent named it (a file tool, cm add/mv/rm) or it changed while one of its shell commands ran (its
  * time, or its folder's when deleted); any other change is the owner's. → the task's (`mine`), and
- * those of them someone else changed after the agent's last write of them (`also`, the owner's edits in it).
+ * those of them someone else changed after the agent's last write of them (`also`, the owner's edits in it),
+ * those of them only a shell run's time made its (`byShell`), and the changed files that stayed the owner's (`yours`).
  */
-export function agentChanges(root: string, before: Laid, after: Laid, turn: TurnSteps, end = Date.now()): { readonly mine: ReadonlySet<string>; readonly also: ReadonlySet<string> } {
+export function agentChanges(root: string, before: Laid, after: Laid, turn: TurnSteps, end = Date.now()): { readonly mine: ReadonlySet<string>; readonly also: ReadonlySet<string>; readonly byShell: readonly string[]; readonly yours: readonly string[] } {
   const wrote = new Map(Object.entries(turn.wrote ?? {}).map(([rel, hash]) => [key(rel), hash]));
   const ran = Object.values(turn.ran ?? {});
   const nameOf = (rel: string): string | undefined => {
@@ -641,15 +645,21 @@ export function agentChanges(root: string, before: Laid, after: Laid, turn: Turn
   };
   const mine = new Set<string>();
   const also = new Set<string>();
+  const byShell: string[] = [];
+  const yours: string[] = [];
   for (const rel of Object.keys(after)) {
     if (before[rel] === after[rel]) continue;
     const hash = nameOf(rel);
     const shell = whileRan(rel);
-    if (hash === undefined && !shell) continue;
+    if (hash === undefined && !shell) {
+      yours.push(rel);
+      continue;
+    }
     mine.add(rel);
+    if (hash === undefined) byShell.push(rel);
     if (hash && hash !== after[rel] && !shell) also.add(rel);
   }
-  return { mine, also };
+  return { mine, also, byShell: byShell.sort(), yours: yours.sort() };
 }
 
 /**
