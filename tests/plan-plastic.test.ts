@@ -134,8 +134,11 @@ function plasticServer(root: string) {
         if (!both) writeFileSync(path.join(cwd, 'm.txt'), at(src));
         return both ? `${line}Merging ${path.join(cwd, 'm.txt')}\nMerge done\n` : 'Merge done\n';
       }
-      case 'cat':
-        return text.get(Number(/#cs:(\d+)@/.exec(args[1]!)![1]));
+      case 'cat': {
+        const out = text.get(Number(/#cs:(\d+)@/.exec(args[1]!)![1]));
+        const file = args.find((a) => a.startsWith('--file='));
+        return file ? (writeFileSync(file.slice('--file='.length), out!), '') : out;
+      }
       case 'checkin': {
         const b = on.get(cwd)!;
         const cs = checkIn(b, readFileSync(path.join(cwd, 'm.txt'), 'utf8'), merging.get(cwd));
@@ -267,6 +270,37 @@ describe('a plan on a Plastic-mode project', () => {
     expect(t.calls.some((c) => c.cwd === t.root && c.args[0] === 'update')).toBe(true);
     expect(t.plans.need(t.plan.id).shipped).toMatchObject({ how: 'local' });
     expect(t.issue('Auth on payment routes').status).toBe('done');
+    expect(ran).toEqual([]);
+  });
+
+  it('a file that isn’t text changed in a task and on the plan’s branch waits for a side on the plan’s page, then merges with it (B22-60)', async () => {
+    const t = await plasticPlan();
+    const planBranch = t.plans.need(t.plan.id).branch!;
+    const auth = t.issue('Auth on payment routes');
+    const retries = t.issue('Idempotent webhooks');
+    // m.txt stands in for a sprite: a NUL makes it binary to Beluga.
+    t.checkIn(auth.branch!, 'PNG\0auth');
+    t.checkIn(retries.branch!, 'PNG\0retries');
+    for (const i of [auth, retries]) t.board.update(i.id, { status: 'in_review' }, t.boardWork.myClaude());
+    await new Promise((r) => setTimeout(r, 10));
+    t.work.pass(t.plan.id, 'safe');
+    await waitFor(() => Boolean(t.plans.need(t.plan.id).merging?.safe?.conflict));
+    const conflict = t.plans.need(t.plan.id).merging!.safe!.conflict!;
+    expect(conflict).toMatchObject({ merging: retries.branch, files: ['m.txt'], binary: [{ file: 'm.txt', task: {}, plan: { size: 'PNG\0auth'.length } }] });
+    // No agent is asked, and it isn't tried again by itself.
+    expect(t.asked.some((a) => a.prompt.includes(conflict.dir))).toBe(false);
+    expect(t.at(planBranch)).toBe('PNG\0auth');
+    // Passed without a side for each: refused, and it still waits.
+    expect(() => t.work.pass(t.plan.id, 'safe', {})).toThrow(/Keep a side of m\.txt/);
+    expect(t.plans.need(t.plan.id).merging?.safe?.conflict?.binary).toHaveLength(1);
+
+    // Keep the task's: merged with cm, checked in on the plan's branch, and the milestone passes.
+    t.work.pass(t.plan.id, 'safe', { 'm.txt': 'task' });
+    await waitFor(() => Boolean(t.plans.need(t.plan.id).runs.safe?.passedAt));
+    expect(t.at(planBranch)).toBe('PNG\0retries');
+    expect(existsSync(conflict.dir)).toBe(false);
+    // The workspace merge never waits on cm's Mergetool.
+    for (const c of t.calls.filter((c) => c.args[0] === 'merge' && c.args.includes('--merge'))) expect(c.args).toContain('--nointeractiveresolution');
     expect(ran).toEqual([]);
   });
 

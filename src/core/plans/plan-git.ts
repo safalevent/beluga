@@ -20,8 +20,8 @@ import type { WorkspaceController } from '../workspace-controller.js';
 export interface PlanGit {
   /** The plan's branch, made from main unless it's there → whether it was made, and its name when it isn't `branch` (Plastic's). */
   ensureBranch(projectId: string, branch: string): Promise<{ readonly made: boolean; readonly branch?: string }>;
-  /** Merge task branches into the plan's branch (--no-ff; those already in it skipped). */
-  mergeInto(projectId: string, into: string, branches: readonly string[]): Promise<CombineResult>;
+  /** Merge task branches into the plan's branch (--no-ff; those already in it skipped). `keep`: Plastic's side per file that isn't text (B22-60). */
+  mergeInto(projectId: string, into: string, branches: readonly string[], keep?: Readonly<Record<string, 'branch' | 'merging'>>): Promise<CombineResult>;
   /** Main as GitHub has it now (fetched): what the plan's branch catches up with when its PR conflicts. */
   mainRef(projectId: string): Promise<string>;
   /** Whether a branch is in main already. */
@@ -71,7 +71,7 @@ export function planGitOf(controller: WorkspaceController): PlanGit {
   const on = (projectId: string): PlanGit => (controller.manager.repoProject(projectId).plastic?.native ? plastic : git);
   return {
     ensureBranch: (p, branch) => on(p).ensureBranch(p, branch),
-    mergeInto: (p, into, branches) => on(p).mergeInto(p, into, branches),
+    mergeInto: (p, into, branches, keep) => on(p).mergeInto(p, into, branches, keep),
     mainRef: (p) => on(p).mainRef(p),
     inMain: (p, branch) => on(p).inMain(p, branch),
     retire: (p, ws, branch, into) => on(p).retire(p, ws, branch, into),

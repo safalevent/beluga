@@ -19,7 +19,7 @@ export function plasticPlanGit(controller: WorkspaceController, git: Pick<PlanGi
   const asPr = (number: number, title: string, merged: boolean): PlanPr => ({ number, url: '', state: merged ? 'MERGED' : 'OPEN', title, draft: false, checks: 'none', ...(merged ? {} : { review: 'REVIEW_REQUIRED' as const }) });
   return {
     ensureBranch: (projectId, branch) => m.planBranchOnPlastic(projectId, branch),
-    mergeInto: (projectId, into, branches) => m.mergeIntoPlanOnPlastic(projectId, into, branches),
+    mergeInto: (projectId, into, branches, keep) => m.mergeIntoPlanOnPlastic(projectId, into, branches, keep),
     mainRef: (projectId) => m.workedOn(m.repoProject(projectId)),
     // A task made before the plan had a branch is under P: in it once nothing of it is left to merge there.
     inMain: (projectId, branch) => landedUp(m.cm, root(projectId), branch),

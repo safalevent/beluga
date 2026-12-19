@@ -203,6 +203,7 @@ function mergingText(m: PlanMerge, title: string, branch: string | undefined): s
   const c = m.conflict;
   const what = c?.key ?? c?.merging ?? '';
   if (!c) return `Merging “${title}” into ${branch ?? 'the plan’s branch'} …`;
+  if (c.binary?.length) return `Keep a side of ${c.files.slice(0, 3).join(', ')}${c.files.length > 3 ? ` and ${c.files.length - 3} more` : ''}: ${what} and the plan’s branch both changed ${c.files.length === 1 ? 'it' : 'them'}`;
   if (c.stuck) return `Fix the merge conflict in ${what} (${c.files.slice(0, 3).join(', ')}, in ${c.dir}): it merges once no markers are left`;
   return `Fixing a merge conflict in ${what}`;
 }

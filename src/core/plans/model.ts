@@ -326,7 +326,19 @@ export interface PlanMerge {
     readonly stuck?: boolean;
     /** In a Plastic workspace (Beluga checks the fix in), not a git worktree. */
     readonly plastic?: true;
+    /** Plastic: files that aren't text, changed in the task and on the plan's branch: it waits for you to keep a side of each (B22-60). */
+    readonly binary?: readonly PlanBinarySides[];
   };
+  /** The side kept of each file that isn't text (passed with them, B22-60). */
+  readonly keep?: Readonly<Record<string, PlanKeepSide>>;
+}
+
+export type PlanKeepSide = 'task' | 'plan';
+/** A file that isn't text both a task and the plan's branch changed: each side's size and time. */
+export interface PlanBinarySides {
+  readonly file: string;
+  readonly task: { readonly size?: number; readonly at?: number };
+  readonly plan: { readonly size?: number; readonly at?: number };
 }
 
 /**

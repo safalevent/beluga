@@ -224,7 +224,7 @@ export const sideWords = (side: BinarySides['task']): string =>
  * A Plastic task's files that aren't text and changed on both sides (B2-108): nobody can merge them,
  * so each shows both sides and two buttons, and the conflict is solved once every one has a side.
  */
-function BinaryPicks({ sides, keep, pick }: { sides: readonly BinarySides[]; keep: KeepSides; pick: (file: string, side: 'task' | 'branch') => void }) {
+export function BinaryPicks({ sides, keep, pick }: { sides: readonly BinarySides[]; keep: KeepSides; pick: (file: string, side: 'task' | 'branch') => void }) {
   return (
     <div className={s.picks}>
       <p>{sides.length === 1 ? 'One file can’t be merged. Pick which one to keep:' : `${sides.length} files can’t be merged. Pick which one to keep for each:`}</p>

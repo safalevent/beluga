@@ -81,7 +81,8 @@ export const PLANS_API = {
   'plans.setFullAuto': { args: z.tuple([id, z.boolean()]) },
   'plans.tidyUp': { args: z.tuple([id, z.boolean()]) },
   // Pass a milestone (the next one opens), or send it back to the head Claude with what's missing.
-  'plans.pass': { args: z.tuple([id, ref]) },
+  // keep: a milestone stopped at Plastic files that aren't text (its conflict's binary): the side kept of each (B22-60).
+  'plans.pass': { args: z.tuple([id, ref, z.record(z.string().min(1).max(1000), z.enum(['task', 'plan'])).optional()]) },
   // Ask the plan's Claude to check a milestone again.
   'plans.recheck': { args: z.tuple([id, ref]) },
   'plans.sendBack': { args: z.tuple([id, ref, z.string().min(1).max(4000)]) },

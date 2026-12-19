@@ -40,6 +40,7 @@ import { useActions } from '../lib/actions.js';
 import { onMachine } from '../machines/pane-model.js';
 import { useMoveTo } from './move-to.js';
 import { PlanAgentsButton } from './AgentRoles.js';
+import { BinaryPicks } from '../dialogs/native/WorkConfirm.js';
 
 const PlanCanvas = lazy(() => import('./PlanCanvas.js'));
 
@@ -327,6 +328,7 @@ function Stage({ view, prefs, picked, setPicked, readOnly, back, chat, decide, t
       case 'merging': {
         // Merging runs by itself; a conflict goes to Claude, and only one it couldn't fix waits for you.
         const c = next.milestone.merging?.conflict;
+        if (c?.binary?.length) return { label: 'Keep a Side of Each File', busy: false };
         if (c?.stuck) return { label: `Ask ${who} Again`, icon: agentMark(mine), run: askAgain };
         return { label: c ? `${who} Is Fixing the Conflict` : 'Merging…', busy: true };
       }
@@ -570,6 +572,7 @@ function Stage({ view, prefs, picked, setPicked, readOnly, back, chat, decide, t
       <ConflictLine view={view} onShow={setPicked} />
       {readOnly ? null : (
         <>
+          <BinaryLine view={view} onKeep={(id, title, keep) => void step.run(`merge “${title}”`, 'Merging…', () => api.pass(plan.id, id, keep))} />
           <MergeFailed view={view} onPass={(id, title) => void step.run(`pass “${title}”`, 'Passing…', () => api.pass(plan.id, id))} />
           <LimitPause view={view} />
           <TidyOffer view={view} />
@@ -745,7 +748,8 @@ function ConflictLine({ view, onShow }: { view: PlanView; onShow: (id: string) =
   const toMain = planMainMerge(plan);
   const main = toMain?.merge.conflict;
   const c = main ?? merging?.[1].conflict;
-  if (!c) return null;
+  // Files that aren't text wait for your side of each (BinaryLine), not for an agent.
+  if (!c || (!main && merging?.[1].conflict?.binary?.length)) return null;
   const m = merging ? view.milestones.find((x) => x.milestone.id === merging[0]) : undefined;
   const what = main ? `${toMain!.merge.main} into ${plan.branch}` : `${merging![1].conflict!.key ?? merging![1].conflict!.merging} (“${m?.milestone.title ?? 'a milestone'}”) into ${plan.branch}`;
   const projectName = useProjectName();
@@ -766,6 +770,33 @@ function ConflictLine({ view, onShow }: { view: PlanView; onShow: (id: string) =
       {!c.stuck ? <Working /> : null}
       <Button size="small" variant="quiet" onClick={() => onShow(main ? BRANCH : `gate:${merging![0]}`)}>
         Details
+      </Button>
+    </div>
+  );
+}
+
+/**
+ * A Plastic plan's milestone stopped at files that aren't text, changed in its task and on the
+ * plan's branch (B22-60): each with both sides and the task's picker; Keep and Merge goes on.
+ */
+function BinaryLine({ view, onKeep }: { view: PlanView; onKeep: (milestoneId: string, title: string, keep: Record<string, 'task' | 'plan'>) => void }) {
+  const merging = Object.entries(view.plan.merging ?? {}).find(([, m]) => m.conflict?.binary?.length);
+  const [keep, setKeep] = useState<Record<string, 'task' | 'branch'>>({});
+  if (!merging) return null;
+  const [id, merge] = merging;
+  const c = merge.conflict!;
+  const title = view.milestones.find((x) => x.milestone.id === id)?.milestone.title ?? 'a milestone';
+  // The picker's "branch" is the plan's branch here.
+  const sides = c.binary!.map((b) => ({ file: b.file, task: b.task, branch: b.plan }));
+  const all = sides.every((s) => keep[s.file]);
+  return (
+    <div className={cx(p.changes, p.trouble)} role="group" aria-label="Files to keep a side of">
+      <Icon name="merge" size={13} />
+      <strong>Merging {c.key ?? c.merging} (“{title}”) into {view.plan.branch}</strong>
+      <BinaryPicks sides={sides} keep={keep} pick={(file, side) => setKeep((k) => ({ ...k, [file]: side }))} />
+      <span className={p.grow} />
+      <Button size="small" variant="primary" disabled={!all} onClick={() => onKeep(id, title, Object.fromEntries(Object.entries(keep).map(([f, side]) => [f, side === 'branch' ? 'plan' : 'task'])))}>
+        Keep and Merge
       </Button>
     </div>
   );

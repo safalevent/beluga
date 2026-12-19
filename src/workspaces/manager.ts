@@ -994,9 +994,9 @@ export class WorkspaceManager {
   }
 
   /** Branches merged into a Plastic branch on the server, a conflict left to fix in a hidden workspace (see combineOnPlastic). */
-  private mergeOnPlasticHidden(project: Project, branch: string, branches: readonly string[]): Promise<g.CombineResult> {
+  private mergeOnPlasticHidden(project: Project, branch: string, branches: readonly string[], keep?: Readonly<Record<string, 'branch' | 'merging'>>): Promise<g.CombineResult> {
     const dir = path.join(this.basesDir, `${slug(project.name)}-${project.id.slice(0, 4)}`, slug(branch));
-    return combineOnPlastic(this.cm, { root: project.root, dir, workspace: `beluga-merge-${slug(branch).slice(-30)}-${freshId().slice(-6)}`, branch, branches }).catch((err: unknown) => {
+    return combineOnPlastic(this.cm, { root: project.root, dir, workspace: `beluga-merge-${slug(branch).slice(-30)}-${freshId().slice(-6)}`, branch, branches, ...(keep ? { keep } : {}) }).catch((err: unknown) => {
       throw new WorkspaceError(err instanceof Error ? err.message : String(err));
     });
   }
@@ -1020,8 +1020,8 @@ export class WorkspaceManager {
   }
 
   /** Task branches merged into a plan's branch on Plastic, a conflict left to fix in a hidden workspace. */
-  mergeIntoPlanOnPlastic(projectId: string, branch: string, branches: readonly string[]): Promise<g.CombineResult> {
-    return this.mergeOnPlasticHidden(this.repoProject(projectId), branch, branches);
+  mergeIntoPlanOnPlastic(projectId: string, branch: string, branches: readonly string[], keep?: Readonly<Record<string, 'branch' | 'merging'>>): Promise<g.CombineResult> {
+    return this.mergeOnPlasticHidden(this.repoProject(projectId), branch, branches, keep);
   }
 
   /** A plan's branch: made from the latest default branch unless it's there (here, or on origin) → whether it was made. */

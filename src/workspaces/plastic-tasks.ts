@@ -1281,9 +1281,10 @@ export async function pendingBinarySides(cm: CmRunner, t: { readonly dir: string
  * carry the merged branch's art into the merge), with Beluga's own
  * markers (bringIntoTask), and left there to fix. Safe to run again: once no markers are left, it's
  * checked in (Plastic records the merge) and the rest go on. Both sides changing a file that isn't
- * text throws: the Plastic client merges those. The workspace goes once they're all in.
+ * text stops it with both sides (`binary`) until `keep` names a side for each (B22-60): `branch`
+ * keeps what `branch` has, `merging` what the merged branch has. The workspace goes once they're all in.
  */
-export async function combineOnPlastic(cm: CmRunner, o: { readonly root: string; readonly dir: string; readonly workspace: string; readonly branch: string; readonly branches: readonly string[] }): Promise<CombineResult> {
+export async function combineOnPlastic(cm: CmRunner, o: { readonly root: string; readonly dir: string; readonly workspace: string; readonly branch: string; readonly branches: readonly string[]; readonly keep?: Readonly<Record<string, 'branch' | 'merging'>> }): Promise<CombineResult> {
   const note = `${o.dir}.merging`;
   const open = (): boolean => existsSync(path.join(o.dir, '.plastic'));
   if (open()) {
@@ -1300,8 +1301,17 @@ export async function combineOnPlastic(cm: CmRunner, o: { readonly root: string;
     if (!rep) throw new Error('Couldn’t read the Plastic repository from cm status');
     if (open()) await updateWithoutMerge(cm, o.dir);
     else await openWorkspace(cm, { dir: o.dir, name: o.workspace, rep, branch: o.branch, codeOnly: false });
-    // A plan's merge has no side picker: the Plastic client merges a file that isn't text.
-    const out = await bringIntoTask(cm, { dir: o.dir, branch: o.branch, rep, from: b }, {}, { picker: false });
+    // A file that isn't text gets a side from the plan's page (B22-60): until each has one, both sides are said and nothing merges.
+    // shortcut: a pick is by file, so two task branches both clashing on one file get the same pick; key it by branch if that matters.
+    const binary = await taskBinarySides(cm, { dir: o.dir, rep, from: b });
+    const unpicked = binary.filter((s) => !o.keep?.[s.file]);
+    if (unpicked.length) {
+      writeFileSync(note, b);
+      return { ok: false, branch: o.branch, dir: o.dir, merging: b, files: unpicked.map((s) => s.file), plastic: true, binary: unpicked.map((s) => ({ file: s.file, branch: s.task, merging: s.branch })) };
+    }
+    // bringIntoTask's `task` is this workspace (on `branch`), its `branch` the one merged in.
+    const keep: KeepSides = Object.fromEntries(binary.map((s) => [s.file, o.keep![s.file] === 'branch' ? 'task' : 'branch']));
+    const out = await bringIntoTask(cm, { dir: o.dir, branch: o.branch, rep, from: b }, keep, { picker: false });
     if (out.conflicts.length) {
       writeFileSync(note, b);
       return { ok: false, branch: o.branch, dir: o.dir, merging: b, files: out.conflicts, plastic: true };
