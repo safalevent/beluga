@@ -3046,13 +3046,18 @@ export class WorkspaceController {
   /** Who works in main folder `root` now: an agent of a task or a chat there, or the task whose turn is beginning. */
   private mainHolder(root: string): Workspace | undefined {
     const start = this.mainStarting.get(root);
-    if (start && (this.working(start.id) || (start.at !== undefined && Date.now() - start.at > MAIN_START_MS))) this.mainStarting.delete(root);
+    // Archived or deleted, or going now (B22-67): it works there no more, whatever its last card says.
+    const gone = (id: string): boolean => {
+      const w = this.deps.manager.find(id);
+      return !w || Boolean(w.archived) || this.isLeaving(id);
+    };
+    if (start && (this.working(start.id) || gone(start.id) || (start.at !== undefined && Date.now() - start.at > MAIN_START_MS))) this.mainStarting.delete(root);
     const still = this.mainStarting.get(root);
     if (still) return this.deps.manager.find(still.id);
     const there = this.deps.manager.list.find((p) => p.root === root)?.workspaces ?? [];
     // A chat of yours there is the main folder's own (questions only in a Plastic project), whatever spelling its path has.
     // A task waiting in the line may show a card already (a new task's first message): it isn't at work there.
-    return there.find((w) => !w.archived && w.kind !== 'main' && (w.path === root || (w.kind === 'chat' && w.askOnly)) && !this.waitsForTurn(w.id) && this.working(w.id));
+    return there.find((w) => !gone(w.id) && w.kind !== 'main' && (w.path === root || (w.kind === 'chat' && w.askOnly)) && !this.waitsForTurn(w.id) && this.working(w.id));
   }
 
   /** The next task in main folder `root`'s line begins its turn when no agent works there; the others are told whom they wait for. */
@@ -3062,13 +3067,16 @@ export class WorkspaceController {
     const holder = this.mainHolder(root);
     if (holder) {
       for (const id of line) {
-        if (this.mainSaid.get(id) === holder.id) continue;
+        if (this.mainSaid.get(id) === holder.id || this.isLeaving(id)) continue;
         this.mainSaid.set(id, holder.id);
         this.deps.store.dispatch({ type: 'system', channel: `${WS_PREFIX}${id}`, text: `Waits for ${holder.kind === 'chat' ? `your chat “${holder.name}”` : holder.name} to finish in the main folder: your message goes to this task’s agent then.` });
       }
       return;
     }
-    const id = line.shift()!;
+    // A task going now (archive, delete) keeps its place until it has gone (leaveMainLine), but never gets the turn.
+    const at = line.findIndex((x) => !this.isLeaving(x));
+    if (at < 0) return;
+    const [id] = line.splice(at, 1) as [string];
     if (!line.length) this.mainLine.delete(root);
     this.mainSaid.delete(id);
     this.mainStarting.set(root, { id });
