@@ -225,7 +225,8 @@ export async function dirtyFiles(dir: string): Promise<string[]> {
 
 export type UpdateOutcome =
   /** `carried`: uncommitted changes that were in the way, set aside and put back on top of the new commits. */
-  | { readonly kind: 'updated'; readonly branch: string; readonly upstream: string; readonly commits: number; readonly carried?: readonly string[] }
+  /** Plastic (B22-62): `merged`, pending files merged with the server's; `marked`, of those the ones left with conflict markers; `whole`, kept whole over its newer version; `message`, all of it in words. */
+  | { readonly kind: 'updated'; readonly branch: string; readonly upstream: string; readonly commits: number; readonly carried?: readonly string[]; readonly merged?: readonly string[]; readonly marked?: readonly string[]; readonly whole?: readonly string[]; readonly message?: string }
   | { readonly kind: 'up_to_date'; readonly branch: string; readonly upstream: string; readonly ahead: number }
   /**
    * Uncommitted changes the new commits touch: git won't fast-forward over them. `clash`: they

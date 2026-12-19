@@ -2560,7 +2560,8 @@ export class WorkspaceController {
     const on = out.branch ?? ws?.base ?? 'main';
     // An update merged pending files first (B22-58): the chat names them, the owner's own ones apart.
     const task = (out.merged ?? []).filter((rel) => !out.yours?.includes(rel) && !out.conflicts?.includes(rel));
-    const merged = `${task.length ? ` This task’s ${some(task)} merged with it (different lines).` : ''}${out.yours?.length ? ` Your own pending change${out.yours.length === 1 ? '' : 's'} to ${some(out.yours)} ${out.yours.length === 1 ? 'was' : 'were'} merged with it too (different lines).` : ''}`;
+    const yoursOk = (out.yours ?? []).filter((rel) => !out.yoursMarked?.includes(rel) && !out.yoursWhole?.includes(rel));
+    const merged = `${task.length ? ` This task’s ${some(task)} merged with it (different lines).` : ''}${yoursOk.length ? ` Your own pending change${yoursOk.length === 1 ? '' : 's'} to ${some(yoursOk)} ${yoursOk.length === 1 ? 'was' : 'were'} merged with it too (different lines).` : ''}${out.yoursMarked?.length ? ` Your own ${some(out.yoursMarked)} changed there on the same lines too: ${out.yoursMarked.length === 1 ? 'it has' : 'they have'} conflict markers now, still pending, for you to settle.` : ''}${out.yoursWhole?.length ? ` Your own ${some(out.yoursWhole)} ${out.yoursWhole.length === 1 ? 'isn’t' : 'aren’t'} text: kept as you had ${out.yoursWhole.length === 1 ? 'it' : 'them'}, pending over Plastic’s newer version (undo to take Plastic’s).` : ''}`;
     if (out.conflicts?.length) {
       const n = out.conflicts.length;
       const text = `Updated the main folder to the newest ${on}. ${some(out.conflicts)} changed here and on ${on} on the same lines: ${n === 1 ? 'it has' : 'they have'} conflict markers now, and its agent is solving them. Nothing is checked in yet: Check In… again when it’s done.${merged}`;

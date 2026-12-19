@@ -406,14 +406,14 @@ export class MainSync {
       this.deps.askClaude(plasticSolvePrompt({ branch: t.name, into, conflicts: t.conflicts, main: true }), `ws:${t.id}`);
     }
     const upstream = `Plastic ${out.branch ?? ''}`;
-    if (out.kind === 'updated') return { kind: 'updated', branch: into, upstream, commits: 0 };
+    if (out.kind === 'updated') return { kind: 'updated', branch: into, upstream, commits: 0, message: out.message, ...(out.merged?.length ? { merged: out.merged } : {}), ...(out.conflicts?.length ? { marked: out.conflicts } : {}), ...(out.whole?.length ? { whole: out.whole } : {}) };
     if (out.kind === 'up_to_date') return { kind: 'up_to_date', branch: into, upstream, ahead: 0 };
     return { kind: 'failed', message: out.message };
   }
 
   /** Say how an update went, for the outcomes that need no decision. */
   private report(outcome: sync.UpdateOutcome, extra = ''): void {
-    if (outcome.kind === 'updated') this.deps.toast(`${outcome.branch} is up to date${outcome.commits ? ` (${plural(outcome.commits, 'new commit')})` : ''}${outcome.carried?.length ? ' · your changes are back' : ''}${extra}`, 'success');
+    if (outcome.kind === 'updated') this.deps.toast(outcome.merged?.length && outcome.message ? `${outcome.message}${extra}` : `${outcome.branch} is up to date${outcome.commits ? ` (${plural(outcome.commits, 'new commit')})` : ''}${outcome.carried?.length ? ' · your changes are back' : ''}${extra}`, outcome.marked?.length ? 'info' : 'success');
     else if (outcome.kind === 'up_to_date') this.deps.toast(`${outcome.branch} is already up to date with ${outcome.upstream}${outcome.ahead ? ` (and ${outcome.ahead} ahead)` : ''}${extra}`, 'info');
     else if (outcome.kind === 'fetch_failed') this.deps.toast(outcome.message, outcome.reason === 'auth' ? 'warn' : 'error');
     else if (outcome.kind === 'no_upstream') this.deps.toast(`${outcome.branch} doesn’t track a remote branch, so there’s nothing to update from`, 'info');
