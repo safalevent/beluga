@@ -711,8 +711,11 @@ export class WorkspaceManager {
     const scanned = findProjects(this.config.roots).some((r) => !other(r));
     const groups = this.config.groups?.map((g) => ({ ...g, projects: g.projects.filter(other) }));
     const order = this.config.order?.filter((k) => isGroupKey(k) || other(k));
+    // Its Worked on branch goes (B22-38): added again, it starts from what the Add sheet picks, not a branch that may be gone.
+    const scripts = this.config.scripts && Object.fromEntries(Object.entries(this.config.scripts).map(([k, v]) => [k, other(k) ? v : (({ workedOn: _w, ...rest }) => rest)(v)]));
     this.config = {
       ...this.config,
+      ...(scripts ? { scripts } : {}),
       projects: this.config.projects.filter(other),
       hidden: this.config.hidden.filter(other),
       ...(groups ? { groups } : {}),

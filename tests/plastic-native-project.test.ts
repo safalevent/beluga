@@ -96,6 +96,32 @@ describe('a Plastic-mode project (no git)', () => {
     }
   });
 
+  it('removed and added again, starts from the main folder’s branch, not its old Worked on branch (B22-38)', async () => {
+    const base = realpathSync(mkdtempSync(path.join(os.tmpdir(), 'beluga-plastic-readd-')));
+    dirs.push(base);
+    const root = path.join(base, 'game');
+    mkdirSync(path.join(root, '.plastic'), { recursive: true });
+    const { cm } = fakeCm((args) => {
+      if (args[0] === 'status' && args[1] === '--header') return `/main@${REP} (cs:7 - head)\n`;
+      if (args[0] === 'find' && args[1] === 'branch') return '/main/art\n';
+      return '';
+    });
+    const store = new WorkspaceStore(path.join(base, 'home'));
+    store.saveConfig({ roots: [], projects: [], hidden: [] });
+    const mgr = new WorkspaceManager(store);
+    mgr.cm = cm;
+    const project = async () => {
+      await mgr.refresh();
+      return mgr.list.find((p) => p.root === root)!;
+    };
+    mgr.addProject(root);
+    await mgr.setWorkedOn((await project()).id, '/main/art');
+    expect((await project()).base).toBe('/main/art');
+    await mgr.removeProject((await project()).id);
+    mgr.addProject(root);
+    expect((await project()).base).toBe('/main');
+  });
+
   it('is added, makes a task on a child branch, merges it on the server, its board task is Done, and its tasks go to a laptop or a friend', async () => {
     ran.length = 0;
     const base = realpathSync(mkdtempSync(path.join(os.tmpdir(), 'beluga-plastic-native-')));
