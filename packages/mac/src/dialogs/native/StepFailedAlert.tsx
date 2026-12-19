@@ -4,6 +4,7 @@ import { Alert } from '../../components/Alert.js';
 import { useApi, useApp, useBeluga } from '../../lib/beluga.js';
 import type { NativeSheet } from '../../lib/sheets.js';
 import { attemptStep } from '../../lib/step-attempt.js';
+import { askBeforeWork } from '../../lib/work-confirm.js';
 import { rememberMethod } from './PullRequestSheet.js';
 import s from './step-failed.module.css';
 
@@ -12,6 +13,8 @@ import s from './step-failed.module.css';
  * Your Agent: in this worktree's chat, or for main-folder steps (Push main, Update main) in a chat
  * made to sync main, as the main folder is read-only for a worktree's agent.
  * A rebase merge GitHub can't do (merge commits on the branch) has a fix with no agent: Squash and Merge.
+ * A Plastic check-in stopped by the owner's own file (`yours`) has none: the agent can't update or undo
+ * it. One stopped by a task's file that isn't text (`sides`) opens Resolve Conflicts… to pick a side (B22-81).
  */
 export function StepFailedAlert({ sheet, close }: { sheet: Extract<NativeSheet, { kind: 'step_failed' }>; close: () => void }) {
   const api = useApi();
@@ -29,6 +32,13 @@ export function StepFailedAlert({ sheet, close }: { sheet: Extract<NativeSheet, 
     else if (MAIN_FOLDER_STEPS.has(sheet.step) && projectId) void api.git.askClaude(projectId, `${sheet.label} failed: ${sheet.error}`.slice(0, 2000));
     else void api.workspaces.fixFailedStep(sheet.wsId, sheet.label.slice(0, 120), sheet.error.slice(0, 2000));
   };
+  const resolve = (): void => {
+    close();
+    askBeforeWork(sheet.wsId, 'merge_claude');
+  };
+  if (sheet.reason === 'yours') return <Alert icon="alert" tone="caution" title={`${sheet.label.replace(/…$/, '')} didn’t go through`} message={<p className={s.said}>{sheet.error}</p>} confirm={{ label: 'OK', onClick: close }} cancel={false} onCancel={close} />;
+  if (sheet.reason === 'sides')
+    return <Alert icon="alert" tone="caution" title={`${sheet.label.replace(/…$/, '')} didn’t go through`} message={<p className={s.said}>{sheet.error}</p>} confirm={{ label: 'Resolve Conflicts…', onClick: resolve }} cancel="Close" onCancel={close} />;
   return (
     <Alert
       icon="alert"

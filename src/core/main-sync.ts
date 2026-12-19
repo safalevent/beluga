@@ -1,4 +1,4 @@
-import { plasticMainPrompt, plasticSyncPrompt, syncForkPrompt, syncMainPrompt, syncWorktreePrompt } from '../agent/sync-main.js';
+import { plasticMainPrompt, plasticSolvePrompt, plasticSyncPrompt, syncForkPrompt, syncMainPrompt, syncWorktreePrompt } from '../agent/sync-main.js';
 import { createHash } from 'node:crypto';
 import { onPlastic } from './branch-state.js';
 import path from 'node:path';
@@ -7,7 +7,7 @@ import { type ForkOf, type GhRunner, type GitHubInfo, type GitHubRepo, fetchFork
 import type { WorkspaceManager } from '../workspaces/manager.js';
 import { type PushMainOutcome, pushDefault, pushWords } from '../workspaces/push-main.js';
 import { type CmRunner, dropReviewWorkspace, plasticCheckin, plasticReviewStatus, plasticStatus, plasticUpdate, requestPlasticReview, runCm } from '../workspaces/plastic.js';
-import { followBranch, headOf, updateMainFolder } from '../workspaces/plastic-tasks.js';
+import { followBranch, headOf } from '../workspaces/plastic-tasks.js';
 import * as sync from '../workspaces/sync.js';
 import type { Project, Workspace } from '../workspaces/types.js';
 import { FETCH_EVERY_DEFAULT } from '../shared/background-fetch.js';
@@ -376,7 +376,7 @@ export class MainSync {
     const project = this.project(projectId);
     this.deps.manager.setFetchState(projectId, { fetching: true });
     this.deps.publish();
-    const outcome = await (project.plastic?.native ? updateMainFolder(this.cm, project.root) : onPlastic(project) ? plasticUpdate(project.root, project.base, project.plastic?.branch, this.cm) : sync.updateDefault(project.root, project.base, { carry: true })).catch((err: unknown): sync.UpdateOutcome => ({ kind: 'failed', message: err instanceof Error ? err.message : String(err) }));
+    const outcome = await (project.plastic?.native ? this.updatePlasticMain(project) : onPlastic(project) ? plasticUpdate(project.root, project.base, project.plastic?.branch, this.cm) : sync.updateDefault(project.root, project.base, { carry: true })).catch((err: unknown): sync.UpdateOutcome => ({ kind: 'failed', message: err instanceof Error ? err.message : String(err) }));
     this.tried.set(projectId, this.now);
     this.deps.manager.setFetchState(projectId, outcome.kind === 'fetch_failed' ? { fetchError: { reason: outcome.reason, message: outcome.message, at: this.now } } : {});
     // Plastic: where main stands now (at head after an update, unless someone checked in meanwhile).
@@ -391,6 +391,24 @@ export class MainSync {
     if (onPlastic(project) && (outcome.kind === 'updated' || outcome.kind === 'up_to_date')) this.deps.stuck?.(projectId);
     if (!quiet) this.report(outcome, extra);
     return outcome;
+  }
+
+  /**
+   * Update from Plastic in a Plastic project's main folder (B22-81): the tasks working there keep their
+   * files (WorkspaceManager.updateMainWithTasks), and each one left with conflict markers gets its agent.
+   */
+  private async updatePlasticMain(project: Project): Promise<sync.UpdateOutcome> {
+    const out = await this.deps.manager.updateMainWithTasks(project.root);
+    const into = out.branch ?? project.base;
+    for (const t of out.tasks ?? []) {
+      if (!t.conflicts?.length) continue;
+      this.deps.toast(`${t.conflicts.slice(0, 3).join(', ')} changed in ${t.name} and on ${into} on the same lines: its agent is solving the conflict markers`, 'info');
+      this.deps.askClaude(plasticSolvePrompt({ branch: t.name, into, conflicts: t.conflicts, main: true }), `ws:${t.id}`);
+    }
+    const upstream = `Plastic ${out.branch ?? ''}`;
+    if (out.kind === 'updated') return { kind: 'updated', branch: into, upstream, commits: 0 };
+    if (out.kind === 'up_to_date') return { kind: 'up_to_date', branch: into, upstream, ahead: 0 };
+    return { kind: 'failed', message: out.message };
   }
 
   /** Say how an update went, for the outcomes that need no decision. */

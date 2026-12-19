@@ -164,7 +164,8 @@ export function sessionPlastic(session: Session): PlasticPort {
       if (mode && inMainFolder(ws)) {
         const out = await c.manager.checkInPending(where, comment?.trim() || `Check in ${ws.name}`);
         await c.refresh();
-        return out;
+        // Nothing changed (B22-81): the words say what to do.
+        return out.stopped ? refuse(out.stopped.message) : out;
       }
       if (mode) {
         // What the person saw on the card is what goes in: checkInPending first puts in the main folder what isn't there yet.
