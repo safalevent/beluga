@@ -3050,10 +3050,8 @@ export class WorkspaceManager {
       const [head, on] = await Promise.all([headOf(this.cm, project.root), this.workedOn(project)]).catch((err: unknown) => {
         throw new WorkspaceError(`Couldn’t read the main folder: ${err instanceof Error ? err.message : String(err)}`);
       });
-      if (source.kind === 'main') {
-        if (head.branch !== on) throw new WorkspaceError(`The main folder is on ${head.branch ?? (head.changeset !== undefined ? `cs:${head.changeset}, not on a branch` : 'a changeset')}, but tasks start from ${on}: its pending changes can’t come along. Switch it to ${on} first, or start the task without them`);
-        if (head.atHead === false) throw new WorkspaceError(`The main folder is behind ${on}: update it first, so its pending changes are laid over the same files`);
-      }
+      // Behind its branch or on a changeset of it (B22-97) is fine: the shelve is applied where the task starts.
+      if (source.kind === 'main' && (await startBranch(this.cm, project.root, head)) !== on) throw new WorkspaceError(`The main folder is on ${head.branch ?? (head.changeset !== undefined ? `cs:${head.changeset}, not on a branch` : 'a changeset')}, but tasks start from ${on}: its pending changes can’t come along. Switch it to ${on} first, or start the task without them`);
       const all = (await pendingFiles(this.cm, source.path).catch((err: unknown) => {
         throw new WorkspaceError(`Couldn’t read what is pending in ${from}: ${err instanceof Error ? err.message : String(err)}`);
       })).filter((f) => f.path !== CLOAK);
@@ -3070,18 +3068,37 @@ export class WorkspaceManager {
         const off = paths.filter((p) => differ.includes(p));
         if (off.length) throw new WorkspaceError(`${off.slice(0, 3).join(', ')}${off.length > 3 ? ` and ${off.length - 3} more` : ''} ${off.length === 1 ? 'is' : 'are'} not the same in ${from} and on ${on}, so ${from}’s pending changes can’t be laid over ${on}: fork ${from} instead, or check its work in and merge it first`);
       }
-      try {
-        checkCarrySize(source.path, paths);
-      } catch (err) {
-        throw new WorkspaceError(err instanceof Error ? err.message : String(err));
-      }
+      // The main folder behind where the task starts: a pending file changed on the branch in between would be merged by cm (its Mergetool window on a conflict), so it is refused by name.
+      const clash = async (start: number | undefined): Promise<void> => {
+        const at = source.kind === 'main' ? head.changeset : undefined;
+        if (at === undefined || start === undefined || at === start || !paths.length) return;
+        const moved = await movedBetween(this.cm, project.root, at, start);
+        const both = paths.filter((p) => moved.has(p));
+        if (both.length) throw new WorkspaceError(`${both.slice(0, 3).join(', ')}${both.length > 3 ? ` and ${both.length - 3} more` : ''} changed on ${on} since cs:${at}, where the main folder is, and ${both.length === 1 ? 'is' : 'are'} pending there too: update the main folder from Plastic first, or start the task without its pending changes`);
+      };
+      await clash(await branchHead(this.cm, project.root, on).catch(() => undefined)).catch((err: unknown) => {
+        throw err instanceof WorkspaceError ? err : new WorkspaceError(`Couldn’t compare the main folder with ${on}: ${err instanceof Error ? err.message : String(err)}`);
+      });
+      // No size limit (B22-97): the files go through the Plastic server as a shelve, made at lay and deleted after.
       return {
         from,
         paths,
         skipped: all.filter((f) => !carriable(f.path)).map((f) => f.path),
         lay: async (targetId) => {
           const target = this.require(targetId);
-          layPending(pending, source.path, target.path);
+          await clash(target.plasticTask?.baseCs);
+          const shelved = await shelveFiles(this.cm, source.path, pending, `Beluga: ${from}’s pending changes, for ${target.name}. Deleted once applied (${this.shelveMark})`).catch((err: unknown) => {
+            throw new WorkspaceError(`${target.name} is made, but the pending changes in ${from} couldn’t be shelved: ${err instanceof Error ? err.message : String(err)}`);
+          });
+          if (shelved.id) {
+            try {
+              await applyShelve(this.cm, target.path, shelved.id);
+            } catch (err) {
+              throw new WorkspaceError(`${target.name} is made, but the pending changes from ${from} didn’t apply there: ${err instanceof Error ? err.message : String(err)}`);
+            } finally {
+              await dropShelve(this.cm, source.path, shelved.id);
+            }
+          }
           const files = keep(targetId, prints(target.path, paths));
           await this.readTaskStatus(this.require(targetId));
           await this.refresh();
