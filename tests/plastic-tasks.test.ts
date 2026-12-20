@@ -593,7 +593,7 @@ describe('putting a task away', () => {
     writeFileSync((mkdirSync(path.dirname(file), { recursive: true }), file), 'Library');
     ignoreScratch(file);
     ignoreScratch(file);
-    expect(readFileSync(file, 'utf8')).toBe('Library\n.beluga\n/cloaked.conf\n');
+    expect(readFileSync(file, 'utf8')).toBe('Library\n.beluga\n/cloaked.conf\n/hidden_changes.conf\n');
   });
 });
 

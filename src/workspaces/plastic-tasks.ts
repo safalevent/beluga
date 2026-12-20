@@ -212,8 +212,54 @@ const lastLine = (s: string): string => s.trim().split('\n').filter(Boolean).at(
 
 /** Plastic's cloak file in a workspace's top folder: what it lists never downloads. */
 export const CLOAK = 'cloaked.conf';
-/** Write a code-only task folder's cloak file (again): art types never download on its next switch or update. */
-export const cloakArt = (dir: string): void => writeFileSync(path.join(dir, CLOAK), `${ART_TYPES.join('\n')}\n`);
+/** Plastic's list of local changes it neither shows nor checks in, in a workspace's top folder (kept private by ignoreScratch). */
+export const HIDDEN = 'hidden_changes.conf';
+/** Where Beluga's art lines start in a repository's own cloak file: below it, never checked in. */
+const CLOAK_MARK = '# Beluga: art stays out of this code-only task folder (never checked in)';
+/** A cloak file's own lines, Beluga's art block cut off. */
+const cloakBase = (text: string): string => (text.includes(CLOAK_MARK) ? text.slice(0, text.indexOf(CLOAK_MARK)) : text);
+/** Whether the folder's hidden_changes.conf hides its cloak file: the cloak file is the repository's, Beluga's lines below. */
+const hidesCloak = (dir: string): boolean => {
+  const hidden = path.join(dir, HIDDEN);
+  return existsSync(hidden) && readFileSync(hidden, 'utf8').split(/\r?\n/).some((l) => l.trim() === `/${CLOAK}`);
+};
+
+/**
+ * Write a code-only task folder's cloak file (again): art types never download on its next switch or update.
+ * A repository that checks in its own cloaked.conf (B22-99): a switch onto its branch puts Beluga's private
+ * file aside as cloaked.conf.private.N (cm 11) and loads the repository's. Beluga's lines then go below the
+ * repository's, and hidden_changes.conf keeps that change out of `cm status` and every check-in.
+ */
+export const cloakArt = (dir: string): void => {
+  const file = path.join(dir, CLOAK);
+  const aside = readdirSync(dir).filter((f) => f.startsWith(`${CLOAK}.private.`));
+  for (const f of aside) rmSync(path.join(dir, f), { force: true });
+  if (!aside.length && !hidesCloak(dir)) return writeFileSync(file, `${ART_TYPES.join('\n')}\n`);
+  const base = cloakBase(existsSync(file) ? readFileSync(file, 'utf8') : '');
+  writeFileSync(file, `${base}${base.endsWith('\n') ? '' : '\n'}${CLOAK_MARK}\n${ART_TYPES.join('\n')}\n`);
+  const hidden = path.join(dir, HIDDEN);
+  const lines = existsSync(hidden) ? readFileSync(hidden, 'utf8') : '';
+  const missing = [`/${CLOAK}`, `/${HIDDEN}`].filter((l) => !lines.split(/\r?\n/).some((h) => h.trim() === l));
+  if (missing.length) writeFileSync(hidden, `${lines}${lines && !lines.endsWith('\n') ? '\n' : ''}${missing.join('\n')}\n`);
+};
+
+/** A code-only task's cloak goes (its folders come in): Beluga's file is deleted, the repository's is put back as Plastic has it. */
+export async function uncloakArt(cm: CmRunner, dir: string): Promise<void> {
+  const file = path.join(dir, CLOAK);
+  if (!hidesCloak(dir)) return rmSync(file, { force: true });
+  rmSync(path.join(dir, HIDDEN), { force: true });
+  await cm(dir, ['undo', file]);
+}
+
+/** Whether the task changed a repository's own cloak file that hidden_changes.conf hides: its lines above Beluga's differ from what Plastic has. */
+async function cloakEdited(cm: CmRunner, dir: string): Promise<boolean> {
+  const file = path.join(dir, CLOAK);
+  if (!hidesCloak(dir)) return false;
+  if (!existsSync(file)) return true;
+  const loaded = await cm(dir, ['cat', file]).catch(() => undefined);
+  const norm = (s: string): string => s.replace(/\r\n/g, '\n').trimEnd();
+  return loaded !== undefined && norm(cloakBase(readFileSync(file, 'utf8'))) !== norm(loaded);
+}
 /** A cloak file shared on the server leaves art out of every teammate's folder on their next update. */
 export const cloakCarried = (branch: string): string => `${branch} has a ${CLOAK} checked in: merging it would leave the art out of teammates’ folders. Delete it on ${branch} in Plastic, then merge`;
 const CLOAK_CHANGED = `This task changed ${CLOAK}, which Plastic shares: checking it in would leave the art out of teammates’ folders. Undo that change, then check in`;
@@ -227,6 +273,8 @@ async function openWorkspace(cm: CmRunner, o: { readonly dir: string; readonly n
   await cm(path.dirname(o.dir), ['workspace', 'create', o.name, o.dir, `rep:${o.rep}`]);
   if (o.codeOnly) cloakArt(o.dir);
   await cm(o.dir, ['switch', `br:${o.branch}`], undefined, o.timeoutMs ? { timeoutMs: o.timeoutMs } : undefined);
+  // The branch's own cloaked.conf took the place of Beluga's: the art lines go in again, below its own.
+  if (o.codeOnly) cloakArt(o.dir);
 }
 
 /** Copies top-level `entries` of one folder into another, modification times kept (clone-tree.ts cloneEntries). */
@@ -454,7 +502,7 @@ export type PendingFile = ChangedFile & { readonly from?: string };
  */
 export async function pendingFiles(cm: CmRunner, dir: string): Promise<PendingFile[]> {
   // A code-only task's own cloak file is Beluga's, never the task's work.
-  return (await statusFiles(cm, dir)).filter((f) => !(f.path === CLOAK && f.state === 'untracked'));
+  return (await statusFiles(cm, dir)).filter((f) => !((f.path === CLOAK || f.path === HIDDEN) && f.state === 'untracked'));
 }
 
 /** The pending files a task's numbers and Changes count: a new folder is listed with the files in it, and is no file of its own (pendingFiles keeps it, for what copies or clears it whole). */
@@ -761,7 +809,7 @@ export const inside = (root: string, rel: string): string | undefined => {
  */
 export async function checkinTask(cm: CmRunner, dir: string, message: string, leave: readonly string[] = []): Promise<boolean> {
   const all = await statusFiles(cm, dir);
-  if (all.some((f) => f.path === CLOAK && f.state !== 'untracked')) throw new Error(CLOAK_CHANGED);
+  if (all.some((f) => f.path === CLOAK && f.state !== 'untracked') || (await cloakEdited(cm, dir))) throw new Error(CLOAK_CHANGED);
   const left = (f: PendingFile): boolean => leave.includes(f.path) || (f.from !== undefined && leave.includes(f.from));
   if (all.some(left)) {
     const own = all.filter((f) => f.path !== CLOAK && !left(f)).map((f) => f.path);
@@ -1614,7 +1662,7 @@ export const userIgnoreConf = (): string =>
 export function ignoreScratch(file: string): void {
   const had = existsSync(file) ? readFileSync(file, 'utf8') : '';
   const have = new Set(had.split(/\r?\n/).map((l) => l.trim()));
-  const missing = ['.beluga', `/${CLOAK}`].filter((l) => !have.has(l));
+  const missing = ['.beluga', `/${CLOAK}`, `/${HIDDEN}`].filter((l) => !have.has(l));
   if (!missing.length) return;
   mkdirSync(path.dirname(file), { recursive: true });
   appendFileSync(file, `${had && !had.endsWith('\n') ? '\n' : ''}${missing.join('\n')}\n`);

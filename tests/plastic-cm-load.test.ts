@@ -4,7 +4,7 @@ import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { FORK_UNREADABLE, unpackFork } from '../src/core/friend-share/fork.js';
 import { type CmRunner, cmRunner, dropReviewWorkspace, reviewIdOf, utf8ConsoleLine, inRealFolder } from '../src/workspaces/plastic.js';
-import { PENDING_CONFLICTS, PREVIEW_FILES, branchHead, checkinMainPaths, checkinTask, createTask, mapLimit, mergeTask, pendingFiles, rewindTask, taskFileDiff, taskMergePreview, taskStatus, weighArt, type BaseReads } from '../src/workspaces/plastic-tasks.js';
+import { PENDING_CONFLICTS, PREVIEW_FILES, branchHead, checkinMainPaths, checkinTask, cloakArt, uncloakArt, createTask, mapLimit, mergeTask, pendingFiles, rewindTask, taskFileDiff, taskMergePreview, taskStatus, weighArt, type BaseReads } from '../src/workspaces/plastic-tasks.js';
 import { TASKS_AT_ONCE } from '../src/workspaces/manager.js';
 import { changedFiles, pendingState } from '../src/workspaces/plastic-pending.js';
 import { fakeCm } from './fake-cm.js';
@@ -188,6 +188,56 @@ describe('a code-only task keeps its art cloaked', () => {
     const carried = fakeCm((args) => (args[0] === 'diff' ? '"/Main.cs"\n"/cloaked.conf"\n' : ''));
     await expect(mergeTask(carried.cm, { dir, branch: '/main/x', into: '/main', comment: 'x' })).rejects.toThrow(/cloaked\.conf/);
     expect(carried.calls.some((c) => c.args[0] === 'merge')).toBe(false);
+  });
+
+  it('a repository with its own cloaked.conf: Beluga’s lines go below it, hidden_changes.conf hides it, and the task checks in (B22-99)', async () => {
+    const dir = path.join(tmp(), 'task');
+    // Only art lines, as lab c's: still the repository's (cm put Beluga's aside).
+    const repos = '*.wav\n';
+    let atSwitch = '';
+    const made = fakeCm((args) => {
+      if (args[0] === 'workspace') mkdirSync(path.join(dir, '.plastic'), { recursive: true });
+      if (args[0] === 'switch') {
+        // cm 11 (lab, B22-99): the branch's own file takes the place of Beluga's private one, which is put aside.
+        atSwitch = readFileSync(path.join(dir, 'cloaked.conf'), 'utf8');
+        writeFileSync(path.join(dir, 'cloaked.conf.private.0'), atSwitch);
+        writeFileSync(path.join(dir, 'cloaked.conf'), repos);
+      }
+      return args[0] === 'status' ? `/main/dev@rep:game@unity (cs:7 - head)\n` : '';
+    });
+    await createTask(made.cm, { root: tmp(), dir, name: 'beluga-x', title: 'x', workspace: 'w', codeOnly: true });
+    expect(atSwitch).toContain('*.png');
+    const cloak = readFileSync(path.join(dir, 'cloaked.conf'), 'utf8');
+    expect(cloak.startsWith(repos)).toBe(true);
+    expect(cloak).toContain('*.png');
+    expect(readFileSync(path.join(dir, 'hidden_changes.conf'), 'utf8')).toBe('/cloaked.conf\n/hidden_changes.conf\n');
+    expect(existsSync(path.join(dir, 'cloaked.conf.private.0'))).toBe(false);
+    // The check-in: cm status no longer lists the cloak file; what Plastic has of it matches the lines above Beluga's.
+    const ci = fakeCm((args) => (args[0] === 'status' ? `CH ${path.join(dir, 'a.cs')} False NO_MERGES\n` : args[0] === 'cat' ? repos.replace(/\n/g, '\r\n') : ''));
+    expect(await checkinTask(ci.cm, dir, 'Jump')).toBe(true);
+    expect(ci.calls.find((c) => c.args[0] === 'checkin')!.args).toEqual(['checkin', '--all', '--private', '-c=Jump']);
+    expect(readFileSync(path.join(dir, 'cloaked.conf'), 'utf8')).toBe(cloak);
+    // The agent really changed the repository's lines: refused as before, cm never checks in.
+    writeFileSync(path.join(dir, 'cloaked.conf'), cloak.replace('*.wav', '*.wav\nTemp/'));
+    const edited = fakeCm((args) => (args[0] === 'status' ? `CH ${path.join(dir, 'a.cs')} False NO_MERGES\n` : args[0] === 'cat' ? repos : ''));
+    await expect(checkinTask(edited.cm, dir, 'x')).rejects.toThrow(/cloaked\.conf/);
+    expect(edited.calls.some((c) => c.args[0] === 'checkin')).toBe(false);
+    // Its folders come in: the repository's file goes back as Plastic has it.
+    await uncloakArt(edited.cm, dir);
+    expect(existsSync(path.join(dir, 'hidden_changes.conf'))).toBe(false);
+    expect(edited.calls.at(-1)!.args).toEqual(['undo', path.join(dir, 'cloaked.conf')]);
+  });
+
+  it('a repository without its own cloak file: Beluga’s art list as before, no hidden_changes.conf', async () => {
+    const dir = tmp();
+    cloakArt(dir);
+    cloakArt(dir);
+    expect(readFileSync(path.join(dir, 'cloaked.conf'), 'utf8').split('\n')).toContain('*.png');
+    expect(existsSync(path.join(dir, 'hidden_changes.conf'))).toBe(false);
+    const { cm, calls } = fakeCm(() => '');
+    await uncloakArt(cm, dir);
+    expect(existsSync(path.join(dir, 'cloaked.conf'))).toBe(false);
+    expect(calls).toEqual([]);
   });
 
   it('a rewind updates with the cloak file in place, so no art comes', async () => {
