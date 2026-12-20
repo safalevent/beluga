@@ -44,10 +44,10 @@ describe('a Plastic task on the phone', () => {
     expect(waiting.next?.id).toBe('land');
     const inMain = band(pending(0, 2))!;
     expect([inMain.label, inMain.next?.id]).toEqual(['Pending in main folder', 'checkin_pending']);
-    // Straight to its base, no branch: it lands there, and can't take a branch of its own.
+    // Straight to its base, no branch: it lands there, and Work on a Branch moves it onto one of its own (B22-102).
     const straight = band(task({ branch: undefined, landOnBase: true, status: { changed: 1, ahead: 0, behind: 0 } }))!;
     expect(straight.next?.id).toBe('land');
-    expect(straight.steps?.some((s) => s.id === 'land_off')).toBe(false);
+    expect(straight.steps?.some((s) => s.id === 'land_off')).toBe(true);
     for (const b of [own, waiting, inMain, straight]) expect(b.steps?.filter((s) => GITHUB.includes(s.id)) ?? []).toEqual([]);
   });
 

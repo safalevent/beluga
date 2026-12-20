@@ -29,7 +29,7 @@ export interface Shelved {
 }
 
 /** cm's status lines by their path part (a move's: "100% <from> <to>"), each with its codes ("CH", "CO+CP"). */
-async function rawStatus(cm: CmRunner, dir: string): Promise<Map<string, string>> {
+export async function rawStatus(cm: CmRunner, dir: string): Promise<Map<string, string>> {
   const lines = new Map<string, string>();
   for (const l of (await cm(dir, ['status', '--machinereadable', '--all'])).split(/\r?\n/)) {
     const m = /^([A-Z]{2}(?:\+[A-Z]{2})*) (.+) (?:True|False) .+$/.exec(l);
@@ -82,7 +82,7 @@ export async function shelveFiles(cm: CmRunner, dir: string, files: readonly Pen
 }
 
 /** What the add and the shelve turned (a new file added, a changed one checked out, a deleted one marked) goes back as it was, its content untouched. */
-async function putBack(cm: CmRunner, dir: string, before: ReadonlyMap<string, string>): Promise<void> {
+export async function putBack(cm: CmRunner, dir: string, before: ReadonlyMap<string, string>): Promise<void> {
   const turned = [...(await rawStatus(cm, dir))].filter(([p, codes]) => !/^\d+% /.test(p) && before.has(p) && before.get(p) !== codes).map(([p]) => p);
   if (!turned.length) return;
   const list = cmPaths(turned);

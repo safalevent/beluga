@@ -45,6 +45,7 @@ import { type ForkOf, configOf, ghHosts, originRepo, remoteUrlIn } from './githu
 import { publicOrigin } from '../shared/repo-key.js';
 import { type PlasticPlace, changesetBranch } from './history-plastic.js';
 import { ALREADY_EXISTS, CM_MISSING, type CmRunner, type PlasticLine, type PlasticReview, isPlasticWorkspace, reviewBranchName, runCm, toCheckIn, UPDATE_REFUSED, updateWithoutMerge } from './plastic.js';
+import { switchToNewBranch } from './plastic-branch-off.js';
 import { type Shelved, applyShelve, changesetGuid, dropLeftShelves, dropShelve, shelveFiles, shelveMark } from './plastic-shelve.js';
 import { ART_TYPES, type ArtWeight, type BaseReads, type BinarySides, type KeepSides, type MainFolderUpdate, MERGE_NEEDED, folderFree, pendingBinarySides, taskBinarySides, unlandedChangesets, CLOAK, diffPaths, downloadMs, followBranch, ON_CHANGESET, onChangeset, startBranch, type TaskRef, uncloakArt, withItemConflicts, branchHasReview, branchHead, branchesMovedSince, newestChangeset, renameTaskBranch, branchOnServer, mapLimit, branchWithSpace, serverBranches, bringIntoTask, setAside, layAsideBack, bringIntoPendingTask, checkinMainPaths, checkinTask, closeWorkspace, combineOnPlastic, createTask, type FolderCloner, headOf, type PlasticHead, ignoreScratch, layPending, mergeComment, mergeTask, openOnBranch, parentBranch, pendingFiles, pendingWork, plasticIdentity, putAwayTask, dropEmptyBranch, remakeBranch, StartGone, removeTask, reopenTask, repOfIdentity, repoGuid, reviewTask, rewindTask, shareableBranch, taskFileDiff, taskMergePreview, taskPoint, taskReview, taskStatus, userIgnoreConf, weighArt } from './plastic-tasks.js';
 import { type Laid, type MainPending, type MainRewind, NO_CHANGESETS, POINT_MAX_BYTES, type PendingPoint, type PendingRewind, agentChanges, readPoint, attribute, bringMainEditsIn, bringPending, changedFiles as mainChanged, checkinLaid, dropPointsFrom, keepPoints, landPending, layPoint, mainSnapshot, movedBetween, noteTurnStep, ownChanges, ownerEditsIn, pendingState, rewindMain, rewindPending, saveMainPoint, savePoint, startAgain, stillTasks } from './plastic-pending.js';
@@ -3254,11 +3255,18 @@ export class WorkspaceManager {
     const ws = this.require(id);
     if (ws.plasticTask?.pendingMode) throw new WorkspaceError(`${NO_CHANGESETS}: it has no branch to merge. Start a new task for Straight to ${shortBranch(ws.base ?? '/main')}`);
     if (ws.kind !== 'worktree' || (!ws.branch && !ws.landOnBase)) throw new WorkspaceError('Only worktrees can go straight to main');
-    // A Plastic task with no branch (B2-171) works on the branch itself: a branch can't be made under its pending work.
-    if (!on && !ws.branch && ws.plasticTask) throw new WorkspaceError(`It works on ${shortBranch(ws.base ?? '/main')} itself, with no branch of its own: start a new task to work on a branch`);
     // Off for one with no branch (B2-164): it gets one at its HEAD first, so its work then stays there.
     if (!on && !ws.branch) {
       if (ws.archived || !existsSync(ws.path)) throw new WorkspaceError('Restore it first: its work gets a branch in its folder');
+      // Straight to its branch (B2-171, B22-102): its folder moves onto a new branch at the changeset it is on, its pending work along.
+      if (ws.plasticTask) {
+        const want = reviewBranchName(ws.base ?? '/main', `${this.prefixFor(ws.projectRoot) || 'beluga-'}${ws.name}`);
+        const branch = await switchToNewBranch(this.cm, ws.path, want, ws.name).catch((err: unknown) => {
+          throw new WorkspaceError(err instanceof Error ? err.message : String(err));
+        });
+        this.patchRecord(id, { branch, landOnBase: undefined });
+        return this.refresh().then(() => undefined);
+      }
       const branch = await this.freeBranch(ws.projectRoot, `${this.prefixFor(ws.projectRoot)}${ws.name}`);
       await g.git(ws.path, ['switch', '-c', branch]);
       this.patchRecord(id, { branch, landOnBase: undefined });
