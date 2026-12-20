@@ -1309,6 +1309,7 @@ export class WorkspaceController {
     const shown = this.ahead.making.delete(id);
     this.publish();
     if (ws) {
+      this.sayCopyNote(ws.id);
       if (!opts.quiet) {
         this.deps.toast(ws.plasticTask?.pendingMode ? `Task ${ws.name} is ready on ${ws.base}: its work goes in your main folder as pending changes` : `Worktree ${ws.name} is ready on ${ws.branch}`, 'success');
         // Its page is open already (you may have gone elsewhere since: you stay there).
@@ -1738,6 +1739,7 @@ export class WorkspaceController {
       if (shown) this.deps.intend({ type: 'close_tab', id: newId });
       return undefined;
     }
+    this.sayCopyNote(ws.id);
     // Claude Code looks for a conversation under the folder it runs in: bring it along.
     if (source?.sessionId) carrySession(source.sessionId, source.path, ws.path);
     this.loaded.delete(`${WS_PREFIX}${ws.id}`);
@@ -2231,6 +2233,7 @@ export class WorkspaceController {
     const done = await (mainTask ? job() : this.inLane(ws?.projectRoot || ws?.path || id, job));
     if (!done) return false;
     if (mainTask) void this.refreshWorkspace(ws.path).catch(() => undefined);
+    this.sayCopyNote(id);
     const now = this.deps.manager.find(id)?.branch;
     // Said in its conversation too: the Mac draws no toasts, and the header alone shows a new name without why.
     if (ws?.branchRemoved && now && now !== ws.branch) (this.deps.toast(`Its branch is ${now} now: ${ws.branch} was taken meanwhile.`, 'info'), this.sayWhy(id, `Its branch is ${now} now: ${ws.branch} was taken meanwhile.`));
@@ -3244,6 +3247,12 @@ export class WorkspaceController {
    * last word and starts the fork in one), so the line comes after it.
    */
   /** Why a press on it didn't go, in its own conversation: the toast that says it too isn't drawn on the Mac. */
+  /** A Plastic task's folder was downloaded because its instant copy failed: one line in its chat (B22-100). */
+  private sayCopyNote(id: string): void {
+    const line = this.deps.manager.takeCopyNote?.(id);
+    if (line) this.sayWhy(id, line);
+  }
+
   private sayWhy(id: string, text: string): void {
     this.deps.store.dispatch({ type: 'system', channel: `${WS_PREFIX}${id}`, text });
     this.saver.changed();

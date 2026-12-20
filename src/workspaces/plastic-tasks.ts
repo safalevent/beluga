@@ -382,10 +382,16 @@ export async function createTask(cm: CmRunner, o: { readonly root: string; reado
   }
 }
 
-/** A task's folder again, on its branch (Restore). A failed step takes the workspace and its folder back, so Restore can be tried again. */
-export async function reopenTask(cm: CmRunner, o: { readonly dir: string; readonly workspace: string; readonly rep: string; readonly branch: string; readonly codeOnly: boolean; readonly timeoutMs?: number }): Promise<void> {
+/**
+ * A task's folder again, on its branch (Restore). A failed step takes the workspace and its folder back, so Restore can be tried again.
+ * `instant` (B22-100): a copy-on-write copy of the main folder `source`, switched to the branch (only what differs downloads); when
+ * that can't be made, a normal workspace. → why the copy wasn't made, when one was asked for and the folder was downloaded.
+ */
+export async function reopenTask(cm: CmRunner, o: { readonly dir: string; readonly workspace: string; readonly rep: string; readonly branch: string; readonly codeOnly: boolean; readonly timeoutMs?: number; readonly instant?: { readonly source: string; readonly clone: FolderCloner } }): Promise<{ readonly notInstant?: string }> {
   try {
-    await openWorkspace(cm, { ...o, name: o.workspace });
+    const notInstant = o.instant ? await cloneWorkspace(cm, { source: o.instant.source, dir: o.dir, name: o.workspace, rep: o.rep, branch: o.branch, clone: o.instant.clone }) : undefined;
+    if (!o.instant || notInstant !== undefined) await openWorkspace(cm, { ...o, name: o.workspace });
+    return notInstant !== undefined ? { notInstant } : {};
   } catch (err) {
     await closeWorkspace(cm, o.dir);
     throw err;

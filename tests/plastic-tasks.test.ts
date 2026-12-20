@@ -173,6 +173,31 @@ describe('a task made as an instant copy of the main folder', () => {
     expect(failing.calls.map((c) => verb(c))).toEqual(['status --header', 'branch create', 'workspace create', 'switch br:/main/dev/beluga-x', 'status --header']);
   });
 
+  it('Restore and a fork copy the main folder too, and switch to the task’s branch; a failed copy downloads and says why (B22-100)', async () => {
+    const root = mainFolder();
+    const dir = path.join(tmp(), 'task');
+    const { cm, calls } = cmOn(dir);
+    expect(await reopenTask(cm, { dir, workspace: 'w', rep: REP, branch: '/main/dev/beluga-jump', codeOnly: false, instant: { source: root, clone: copy } })).toEqual({});
+    expect(calls.map((c) => verb(c))).toEqual(['workspace create', 'switch br:/main/dev/beluga-jump', 'status --machinereadable', 'status --machinereadable']);
+    expect(existsSync(path.join(dir, 'Library', 'cache'))).toBe(true);
+
+    const other = path.join(tmp(), 'task');
+    const failing = fakeCm(() => '');
+    expect(await reopenTask(failing.cm, { dir: other, workspace: 'w', rep: REP, branch: '/main/dev/beluga-jump', codeOnly: false, instant: { source: root, clone: async () => ({ ok: false, error: 'a file is locked' }) } })).toEqual({ notInstant: 'a file is locked' });
+    expect(failing.calls.map((c) => verb(c))).toEqual(['workspace create', 'switch br:/main/dev/beluga-jump']);
+    // No copy asked: the download, as before.
+    const plain = fakeCm(() => '');
+    expect(await reopenTask(plain.cm, { dir: path.join(tmp(), 'task'), workspace: 'w', rep: REP, branch: '/main/x', codeOnly: false })).toEqual({});
+
+    // A fork: its branch made at the changeset, then the copy switched to it.
+    const forked = path.join(tmp(), 'fork');
+    const f = cmOn(forked);
+    const made = await createTask(f.cm, { root, dir: forked, name: 'beluga-fork', title: 'Fork', workspace: 'w2', codeOnly: false, instant: copy, from: { base: '/main/dev', baseCs: 5, rep: REP, cs: 9 } });
+    expect(made).toMatchObject({ branch: '/main/dev/beluga-fork', instant: true });
+    expect(f.calls.map((c) => verb(c))).toEqual(['branch create', 'workspace create', 'switch br:/main/dev/beluga-fork', 'status --machinereadable', 'status --machinereadable']);
+    expect(f.calls[0]!.args).toContain('--changeset=cs:9');
+  });
+
   it('is what Automatic picks where the disk clones, and never where it can’t', () => {
     const light = { bytes: 5e6, art: 1e6, files: 40 };
     const heavy = { bytes: 8e9, art: 7e9, files: 9000 };
