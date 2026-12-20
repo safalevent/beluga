@@ -1809,8 +1809,8 @@ export class WorkspaceManager {
       // One with no branch of its own (B2-171) is on the branch it lands on: nothing goes there unasked, so pending work refuses Archive (putAwayTask).
       folderFree(ws.path);
       if (existsSync(ws.path) && ws.branch) await checkinTask(this.cm, ws.path, `Work in progress: ${ws.name} archived`, left);
-      // Handed off with no branch of its own (Straight to P): its pending work went as a shelve, and was applied there.
-      await (ws.handedTo && !ws.branch ? closeWorkspace(this.cm, ws.path) : putAwayTask(this.cm, ws.path, left));
+      // Handed off or continued on with no branch of its own (Straight to P): its pending work went as a shelve, and was applied there.
+      await ((ws.handedTo || ws.continuedOn) && !ws.branch ? closeWorkspace(this.cm, ws.path) : putAwayTask(this.cm, ws.path, left));
       // Only what was still as it came stays carried (B22-13): Restore lays these back, and a carried delete or folder the task took since is its work, on its branch.
       if (ws.carried) this.patchRecord(id, { carried: { ...ws.carried, files: ws.carried.files.filter((c) => left.includes(c.path)) } });
       if (at !== undefined && ws.branch)
@@ -3521,7 +3521,7 @@ export class WorkspaceManager {
   }
 
   /** A Plastic project's new task: its own workspace on a child branch of the worked-on branch, or of `base` (a plan's branch, or one picked), code only when the project is heavy. */
-  private async createPlasticTask(project: Project, name: string, opts: { readonly id?: string; readonly agent?: AgentRef; readonly thread?: ThreadRecord; readonly landOnBase?: boolean; readonly pendingMode?: boolean; readonly copy?: CopyKind; readonly base?: string }): Promise<Workspace> {
+  private async createPlasticTask(project: Project, name: string, opts: { readonly id?: string; readonly agent?: AgentRef; readonly thread?: ThreadRecord; readonly landOnBase?: boolean; readonly pendingMode?: boolean; readonly copy?: CopyKind; readonly base?: string; readonly copyEnv?: boolean }): Promise<Workspace> {
     // Pending changes mode: asked for, or the project's default for a task on its worked-on branch (never a plan's task, nor one going straight to main).
     const noBranch = opts.pendingMode ?? (opts.base === undefined && !opts.landOnBase && this.config.scripts?.[project.root]?.pendingChanges === true);
     // No folder of its own (B22-41): its agent works in the main folder itself.
@@ -3542,7 +3542,7 @@ export class WorkspaceManager {
     if (made.notInstant) console.warn(`[plastic] instant copy of ${project.name} not made (${made.notInstant}): making a ${codeOnly ? 'code-only' : 'full'} workspace`);
     this.noteCopy(id, made.notInstant);
     // Read before any agent works there, so none of its edits can be taken for them.
-    const [env, initial] = await Promise.all([this.copyPlasticEnv(project.root, id, dir), this.initialPending(dir)]);
+    const [env, initial] = await Promise.all([opts.copyEnv === false ? {} : this.copyPlasticEnv(project.root, id, dir), this.initialPending(dir)]);
     return this.recordPlasticTask(project, { id, name: s, dir, workspace, codeOnly: codeOnly && !made.instant, made, ...(straight ? { straight: true } : {}) }, {
       ...(made.instant ? { copy: 'instant' as const } : {}), ...env, ...(initial ? { carried: initial } : {}), ...agentFields(opts.agent), ...(opts.thread ? { thread: opts.thread } : {}), ...(opts.landOnBase ? { landOnBase: true } : {}) });
   }
@@ -3733,9 +3733,11 @@ export class WorkspaceManager {
     const rep = await this.plasticRepOf(project.root);
     const cs = at.cs ?? (await branchHead(this.cm, project.root, at.branch));
     const base = at.base ?? parentBranch(at.branch) ?? project.base;
+    // A task with no branch (Straight to P, pending changes) sends its base: that's no friend's branch for Run Here to find again.
+    const from = at.branch === base ? undefined : at.branch;
     if (cs === undefined) {
-      const ws = await this.createPlasticTask(project, name, {});
-      this.patchRecord(ws.id, { plasticTask: { ...ws.plasticTask!, from: at.branch }, ...extra });
+      const ws = await this.createPlasticTask(project, name, { copyEnv });
+      this.patchRecord(ws.id, { plasticTask: { ...ws.plasticTask!, ...(from ? { from } : {}) }, ...extra });
       return this.find(ws.id) ?? ws;
     }
     const slot = await this.plasticSlot(project, name);
@@ -3743,7 +3745,7 @@ export class WorkspaceManager {
       this.unclaim(project.root, slot.s, slot.dir);
       throw new WorkspaceError(err instanceof Error ? err.message : String(err));
     });
-    const ws = this.recordPlasticTask(project, { id: slot.id, name: slot.s, dir: slot.dir, workspace: slot.workspace, codeOnly: slot.codeOnly, made, from: at.branch }, { ...(copyEnv ? await this.copyPlasticEnv(project.root, slot.id, slot.dir) : {}), ...extra });
+    const ws = this.recordPlasticTask(project, { id: slot.id, name: slot.s, dir: slot.dir, workspace: slot.workspace, codeOnly: slot.codeOnly, made, ...(from ? { from } : {}) }, { ...(copyEnv ? await this.copyPlasticEnv(project.root, slot.id, slot.dir) : {}), ...extra });
     await this.refresh();
     return this.find(ws.id) ?? ws;
   }
@@ -4333,9 +4335,9 @@ export class WorkspaceManager {
    * `sent.base`, its files applied from `sent.shelve` (an older Beluga's: laid from `read`). Refused
    * before anything is made when Plastic here doesn't have changeset `cs`, or one of its files changed
    * on the branch between `cs` and where it goes (cm would merge it), or has pending changes there.
-   * Nothing is checked in.
+   * Nothing is checked in. `copyEnv`: a Straight to P task's folder gets your env files only when you fully trust its sender.
    */
-  async takePendingTask(projectId: string, name: string, sent: PendingPoint & { readonly base: string; readonly read?: (rel: string) => Buffer; readonly shelve?: number; readonly straight?: boolean }, extra: Partial<WorkspaceRecord> = {}): Promise<Workspace> {
+  async takePendingTask(projectId: string, name: string, sent: PendingPoint & { readonly base: string; readonly read?: (rel: string) => Buffer; readonly shelve?: number; readonly straight?: boolean }, extra: Partial<WorkspaceRecord> = {}, copyEnv = true): Promise<Workspace> {
     const project = this.repoProject(projectId);
     if (!project.plastic?.native) throw new WorkspaceError('A task with pending changes only continues in a Plastic project');
     const newest = await branchHead(this.cm, project.root, sent.base).catch(() => undefined);
@@ -4357,11 +4359,12 @@ export class WorkspaceManager {
     const before = sent.straight ? {} : await mainSnapshot(this.cm, project.root);
     const yours = sent.straight ? [] : await yoursIn(project.root, before);
     if (yours.length) throw new WorkspaceError(`${named(yours)} ${yours.length === 1 ? 'has' : 'have'} pending changes in your main folder here: check them in or undo them in Plastic, then continue the task here again`);
-    const ws = await this.createPlasticTask(project, name, sent.straight ? { landOnBase: true, base: sent.base } : { pendingMode: true, base: sent.base });
+    const ws = await this.createPlasticTask(project, name, sent.straight ? { landOnBase: true, base: sent.base, copyEnv } : { pendingMode: true, base: sent.base });
     try {
       const there = sent.straight ? await yoursIn(ws.path) : [];
       if (there.length) throw new Error(`${named(there)} came along from your main folder here as pending changes`);
-      if (sent.shelve !== undefined) await applyShelve(this.cm, ws.path, sent.shelve);
+      // In your main folder a failed apply takes back what it laid; a Straight to P task's own folder goes with it.
+      if (sent.shelve !== undefined) await applyShelve(this.cm, ws.path, sent.shelve, sent.straight ? undefined : sent.files.map((f) => f.path));
       else if (sent.read) layPoint(ws.path, sent.files, sent.read);
     } catch (err) {
       await this.remove(ws.id).catch(() => undefined);

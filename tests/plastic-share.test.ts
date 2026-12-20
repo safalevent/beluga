@@ -332,6 +332,8 @@ describe('handing a Plastic task to someone', () => {
     await waitFor(() => said(/Not handed off: .*no permission to read the shelve/) && dropped(22));
     expect(kay.mgr.find(task.id)?.archived).toBeFalsy();
     // Then it goes: bob gets a Straight to /main task of his own with the shelve applied in its folder, and the secret's name.
+    // bob doesn't fully trust kay: his env files stay out of it, as for any hand-off.
+    const envCopy = vi.spyOn(bob.mgr as unknown as { copyPlasticEnv: () => Promise<object> }, 'copyPlasticEnv');
     expect(await from.handoff(task.id, ids.bob)).toBe(true);
     const offer = sent.filter((b) => b.kind === 'ws_handoff').at(-1) as Extract<BodyInput, { kind: 'ws_handoff' }>;
     expect(offer).toMatchObject({ ws: { branch: '', base: '/main' }, pending: { on: '/main', cs: 9, guid, shelve: 23, straight: true, files: [{ path: 'Hud.cs', gone: false }], left: ['.env'] } });
@@ -341,6 +343,7 @@ describe('handing a Plastic task to someone', () => {
     expect(theirs.branch).toBeUndefined();
     expect(bob.calls.filter((c) => verb(c) === 'shelveset apply').at(-1)).toMatchObject({ cwd: theirs.path, args: ['shelveset', 'apply', 'sh:23', '--dontcheckout'] });
     expect(bob.mgr.loadHistory<{ text: string }>(theirs.id).some((l) => /Stayed with kay: \.env/.test(l.text))).toBe(true);
+    expect(envCopy).not.toHaveBeenCalled();
     // Nothing was checked in or undone on kay's side.
     expect(kay.calls.some((c) => ['checkin', 'undo'].includes(c.args[0]!))).toBe(false);
     for (const n of Object.values(nodes)) n.stop();

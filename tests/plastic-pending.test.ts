@@ -649,6 +649,48 @@ describe('a task in pending changes mode continued on another computer', () => {
     expect(Object.keys(laptop.mgr.find(moved)!.plasticTask!.pendingMode!.laid).sort()).toEqual(['Main.cs', 'New.cs']);
     expect(laptop.mgr.loadHistory<{ text?: string }>(moved).some((l) => /Stayed on desk: \.env/.test(l.text ?? ''))).toBe(true);
   });
+
+  it('a Straight to P task goes as a shelve too, nothing checked in, and goes on there in a folder of its own on P', async () => {
+    const desk = await project();
+    const laptop = await project();
+    const ws = await desk.mgr.createWorktree(desk.id, 'Jump higher', undefined, { landOnBase: true, copy: 'full' });
+    desk.agentWrites(ws.path, 'Main.cs', 'class Main { int v1; }\n');
+    laptop.shelve.apply = (cwd) => {
+      writeFileSync(path.join(cwd, 'Main.cs'), 'class Main { int v1; }\n');
+      laptop.pending.set(cwd, [['CH', 'Main.cs']]);
+    };
+    const moved = await continueOn({ from: mover(desk.mgr), to: mover(laptop.mgr), workspaceId: ws.id, fromPlace: { name: 'desk' }, toPlace: { name: 'laptop' }, projectThere: async () => laptop.id, sleep: async () => undefined });
+    expect(toServer(desk.calls)).toEqual(['shelveset create']);
+    expect(desk.mgr.find(ws.id)?.archived).toBe(true);
+    const there = laptop.mgr.find(moved)!;
+    expect(there).toMatchObject({ landOnBase: true, base: '/main' });
+    expect(there.branch).toBeUndefined();
+    expect(there.path).not.toBe(laptop.root);
+    expect(laptop.calls.filter((c) => c.args[0] === 'shelveset').map((c) => [c.cwd, c.args.join(' ')])).toEqual([[there.path, 'shelveset apply sh:12 --dontcheckout'], [laptop.root, 'shelveset delete sh:12']]);
+    expect(readFileSync(path.join(there.path, 'Main.cs'), 'utf8')).toBe('class Main { int v1; }\n');
+  });
+
+  it('a shelve that fails to apply part way leaves the main folder there as it was: only what it laid is taken back', async () => {
+    const laptop = await project();
+    const at = (rel: string): string => path.join(laptop.root, rel);
+    writeFileSync(at('Notes.txt'), 'mine\n');
+    laptop.pending.set(laptop.root, [['PR', 'Notes.txt']]);
+    laptop.kept.set(at('Main.cs'), 'class Main {}\n');
+    const before = laptop.pending.get(laptop.root);
+    const bytes = (): string[] => ['Main.cs', 'Enemy.cs', 'Notes.txt'].map((f) => readFileSync(at(f), 'utf8'));
+    const was = bytes();
+    laptop.shelve.apply = (cwd) => {
+      writeFileSync(path.join(cwd, 'Main.cs'), 'class Main { int v1; }\n');
+      writeFileSync(path.join(cwd, 'New.cs'), 'class New {}\n');
+      laptop.pending.set(cwd, [...(before ?? []), ['CH', 'Main.cs'], ['CO+CP', 'New.cs']]);
+      throw new Error('New.cs is locked');
+    };
+    const sent = { base: '/main', cs: 7, shelve: 12, files: [{ path: 'Main.cs', gone: false }, { path: 'New.cs', gone: false }] };
+    await expect(laptop.mgr.takePendingTask(laptop.id, 'Jump higher', sent)).rejects.toThrow(/locked/);
+    expect(laptop.pending.get(laptop.root)).toEqual(before);
+    expect(bytes()).toEqual(was);
+    expect(existsSync(at('New.cs'))).toBe(false);
+  });
 });
 
 describe('the agent in pending changes mode', () => {

@@ -1,10 +1,10 @@
 import { createHash } from 'node:crypto';
-import { statSync } from 'node:fs';
+import { rmSync, statSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { carriable } from './carried.js';
 import { type CmRunner, cmPaths } from './plastic.js';
-import type { PendingFile } from './plastic-tasks.js';
+import { type PendingFile, inside, pendingFiles } from './plastic-tasks.js';
 
 /**
  * Pending work that travels between workspaces through the Plastic server (docs/plastic.md, Sharing):
@@ -89,9 +89,37 @@ export async function putBack(cm: CmRunner, dir: string, before: ReadonlyMap<str
   await cm(dir, ['undocheckout', ...list.args, '--keepchanges'], list.input);
 }
 
-/** Lay shelve `id` in the workspace at `dir` as pending changes, nothing checked out (so no lock is taken). Throws cm's words (no access, a clash). */
-export async function applyShelve(cm: CmRunner, dir: string, id: number): Promise<void> {
-  await cm(dir, ['shelveset', 'apply', `sh:${id}`, '--dontcheckout']);
+/**
+ * Lay shelve `id` in the workspace at `dir` as pending changes, nothing checked out (so no lock is
+ * taken). Throws cm's words (no access, a clash). With `holds` (the shelve's paths, none of them
+ * pending in `dir` now), a failed apply first takes back what it laid of them: cm undo, a new file
+ * deleted. Any other pending file is never touched.
+ */
+export async function applyShelve(cm: CmRunner, dir: string, id: number, holds?: readonly string[]): Promise<void> {
+  const before = holds && new Set((await pendingFiles(cm, dir)).map((f) => f.path));
+  try {
+    await cm(dir, ['shelveset', 'apply', `sh:${id}`, '--dontcheckout']);
+  } catch (err) {
+    if (before) {
+      await takeBack(cm, dir, before, new Set(holds)).catch((e: unknown) => console.warn(`[plastic] a failed apply of sh:${id} left files in ${dir}: ${e instanceof Error ? e.message : String(e)}`));
+    }
+    throw err;
+  }
+}
+
+/** A failed apply's files in `dir` (pending now, not in `before`, one of `holds`) back to what Plastic has. */
+async function takeBack(cm: CmRunner, dir: string, before: ReadonlySet<string>, holds: ReadonlySet<string>): Promise<void> {
+  const laid = (await pendingFiles(cm, dir)).filter((f) => !before.has(f.path) && (holds.has(f.path) || (f.from !== undefined && holds.has(f.from))));
+  const undo = laid.filter((f) => f.state !== 'untracked').map((f) => path.join(dir, ...f.path.split('/')));
+  if (undo.length) {
+    const list = cmPaths(undo);
+    await cm(dir, ['undo', ...list.args], list.input);
+  }
+  // A file Plastic doesn't have stays on disk after cm undo (private): it was the apply's, so it goes.
+  for (const f of laid.filter((x) => x.state === 'untracked' || x.state === 'added')) {
+    const at = inside(dir, f.path);
+    if (at) rmSync(at, { recursive: true, force: true });
+  }
 }
 
 /** Delete shelve `id` (run in a workspace of its repository). One that can't go now is found by its mark at the next start. */

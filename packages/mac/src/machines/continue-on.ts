@@ -22,8 +22,8 @@ export function useContinueOn(ws: Workspace | undefined): ActionItem | undefined
   const { home } = useBeluga();
   const actions = useActions();
   const where = useMoveTargets();
-  // A pending changes task has no branch of its own: its pending files go along (docs/plastic.md › Pending changes mode).
-  if (!ws || where.none || ws.kind !== 'worktree' || !(ws.branch || ws.plasticTask?.pendingMode) || ws.archived) return undefined;
+  // A pending changes or Straight to P task has no branch of its own: its pending files go along as a shelve (docs/plastic.md › Sharing).
+  if (!ws || where.none || ws.kind !== 'worktree' || !(ws.branch || (ws.plasticTask && ws.base)) || ws.archived) return undefined;
 
   // The worktree shows busy while it moves; a failure opens the step-failed alert (the Mac draws no toasts), the new page is the success.
   const go = (target: MoveTarget, opts: { readonly wait?: boolean; readonly commit?: boolean }): Promise<void> =>

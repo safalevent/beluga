@@ -2596,6 +2596,9 @@ export class WorkspaceController {
 
   /** Straight to main on or off for a worktree: on, what's done so far lands too, unless its agent is working. */
   async setLandOnBase(id: string, on: boolean): Promise<void> {
+    const was = this.deps.manager.find(id);
+    // Work on a Branch moves its folder onto a new branch: never under a turn that's editing it.
+    if (!on && was && !was.branch && this.working(id)) return void this.deps.toast(`Wait for ${was.name}’s agent to finish its turn, then work on a branch`, 'warn');
     const done = await this.act("Couldn't change it", async () => {
       await this.deps.manager.setLandOnBase(id, on);
       return true;
