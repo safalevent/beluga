@@ -1,7 +1,7 @@
 import type { Session } from '../core/session.js';
 import type { WorkspaceController } from '../core/workspace-controller.js';
 import { commitDetail, historyFilters, log } from '../workspaces/history.js';
-import { plasticCommit, plasticFilters, plasticLog } from '../workspaces/history-plastic.js';
+import { plasticCommit, plasticFilters, plasticLabel, plasticLog } from '../workspaces/history-plastic.js';
 import { agentReview } from '../core/sentinel/plastic-port.js';
 import type { Args, Method } from './api.js';
 
@@ -77,5 +77,11 @@ export const GIT_HANDLERS = {
     c.open(ws.id);
     s.toast(`${ws.plasticTask ? 'Task' : 'Worktree'} ${ws.name} is ready on ${ws.branch}, starting at ${at}`, 'success');
     return ws.id;
+  },
+  'git.label': async (s, id, hash, label) => {
+    const manager = ctl(s).manager;
+    const plastic = manager.plasticHistoryAt(id);
+    if (!plastic) throw new Error('Labels are for Plastic changesets: tag a git commit with git tag');
+    await plasticLabel(manager.cm, plastic.dir, hash, label);
   },
 } satisfies GitHandlers;
