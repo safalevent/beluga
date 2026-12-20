@@ -313,6 +313,7 @@ export const HANDLERS = {
   'workspaces.land': (s, id) => ctl(s)?.land(id),
   'workspaces.setLandOnBase': (s, id, on) => ctl(s)?.setLandOnBase(id, on),
   'workspaces.checkInPending': (s, id, comment, follow) => ctl(s)?.checkInPending(id, comment, follow),
+  'workspaces.setCheckInDraft': (s, id, text) => ctl(s)?.setCheckInDraft(id, text),
   'workspaces.prepareRemoval': (s, id) => ctl(s)?.prepareRemoval(id),
   'workspaces.applyEnvBack': (s, id, removed) => ctl(s)?.applyEnvBack(id, removed),
   'workspaces.keepEnvHere': (s, id) => ctl(s)?.keepEnvHere(id),

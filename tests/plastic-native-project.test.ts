@@ -261,9 +261,9 @@ describe('a Plastic-mode project (no git)', () => {
     expect(there.calls.some((c) => c.args[0] === 'branch')).toBe(false);
     expect(mgr.find(forked.id)?.archived).toBe(true);
 
-    // A friend's fork of the task: their pending work as a pack, their task on a new branch at its changeset.
+    // A friend's fork of the task: their task on a new branch at its changeset (nothing pending here, so no shelve).
     const out = path.join(base, 'outbox');
-    const packed = await packFork({ id: 'f1', dir: task.path, name: task.name, branch: task.branch!, history: [], have: [], out, plastic: { cm, rep: REP, base: '/main', baseCs: 7, cs: 8 } });
+    const packed = await packFork({ id: 'f1', dir: task.path, name: task.name, branch: task.branch!, history: [], have: [], out, plastic: { rep: REP, base: '/main', baseCs: 7, cs: 8, changed: 0 } });
     const got = await unpackFork(await readFile(path.join(out, packed.file)), path.join(base, 'unpacked'));
     const friendFork = await laptop.plasticTaskFrom(there1().id, 'Their take', { branch: got.meta.branch, ...got.meta.plastic! });
     await placeFork(friendFork.path, got, 'kay');

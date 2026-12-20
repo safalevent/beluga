@@ -4,7 +4,7 @@ import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { FORK_UNREADABLE, unpackFork } from '../src/core/friend-share/fork.js';
 import { type CmRunner, cmRunner, dropReviewWorkspace, reviewIdOf, utf8ConsoleLine, inRealFolder } from '../src/workspaces/plastic.js';
-import { PENDING_CONFLICTS, PREVIEW_FILES, branchHead, checkinMainPaths, checkinTask, cloakArt, uncloakArt, createTask, mapLimit, mergeTask, pendingFiles, rewindTask, taskFileDiff, taskMergePreview, taskStatus, weighArt, type BaseReads } from '../src/workspaces/plastic-tasks.js';
+import { PENDING_CONFLICTS, branchHead, checkinMainPaths, checkinTask, cloakArt, uncloakArt, createTask, mapLimit, mergeTask, pendingFiles, rewindTask, taskFileDiff, taskMergePreview, taskStatus, weighArt, type BaseReads } from '../src/workspaces/plastic-tasks.js';
 import { TASKS_AT_ONCE } from '../src/workspaces/manager.js';
 import { changedFiles, pendingState } from '../src/workspaces/plastic-pending.js';
 import { fakeCm } from './fake-cm.js';
@@ -65,7 +65,7 @@ describe('load on cm', () => {
     expect(calls[0]!.args[2]).toBe("where branch='/main' order by changesetid desc limit 1");
   });
 
-  it('a merge preview reads at most 50 files, 3 cm at a time', async () => {
+  it('a merge preview reads every file both changed, 3 cm at a time (B22-95)', async () => {
     let now = 0;
     let most = 0;
     const cats: string[] = [];
@@ -79,7 +79,7 @@ describe('load on cm', () => {
       return 'same\n';
     };
     await taskMergePreview(cm, { dir: '/p/t', branch: '/main/x', base: '/main', baseCs: 1, rep: REP, into: '/main', root: '/p/game', uncommitted: 0 });
-    expect(new Set(cats.map((c) => /\/(f\d+)\.txt/.exec(c)![1])).size).toBe(PREVIEW_FILES);
+    expect(new Set(cats.map((c) => /\/(f\d+)\.txt/.exec(c)![1])).size).toBe(70);
     expect(most).toBe(3);
   });
 

@@ -170,6 +170,8 @@ export const PHONE: Record<Method, Side> = {
   'workspaces.setLandOnBase': 'mac',
   // The phone checks a pending-changes task in through its branch step (companion.branchStep: checkin_pending).
   'workspaces.checkInPending': 'mac',
+  // Editing a comment: the phone's step checks in with the draft as it is (branchStep checkin_pending).
+  'workspaces.setCheckInDraft': 'mac',
   'workspaces.prepareRemoval': 'mac',
   'workspaces.applyEnvBack': 'mac',
   'workspaces.keepEnvHere': 'mac',

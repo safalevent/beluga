@@ -2318,6 +2318,16 @@ export class Workbench {
         this.deps.toast(`Setup for ${project.name} is now \`${value}\`: ${why}`, 'success');
         return `Saved: new worktrees of ${project.name} run \`${value}\` (the owner approves it once the first time it runs by itself).`;
       },
+      // B22-111: a task whose work isn't checked in by its agent (pending changes, or Straight to its branch with none of its own).
+      ...(ws.plasticTask && (ws.plasticTask.pendingMode || !ws.branch)
+        ? {
+            checkinMessage: (text: string) => {
+              this.manager.setCheckinDraft(wsId, text, 'agent');
+              this.deps.controller.show();
+              return 'Saved: it is the comment of this task’s next check-in.';
+            },
+          }
+        : {}),
     };
   }
 

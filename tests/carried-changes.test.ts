@@ -7,7 +7,7 @@ import { buildCommitAppend } from '../src/agent/prompt.js';
 import { CARRY_MAX_FILES, checkCarrySize } from '../src/workspaces/carried.js';
 import { WorkspaceManager } from '../src/workspaces/manager.js';
 import { WorkspaceStore } from '../src/workspaces/store.js';
-import { fakeCm } from './fake-cm.js';
+import { fakeCm, fakeShelve } from './fake-cm.js';
 
 /**
  * B2-57: a task started with a workspace's local changes has them as local changes of its own.
@@ -166,7 +166,9 @@ describe('a Plastic task started with the main folder’s pending changes (no gi
       if (existsSync(path.join(cwd, '.plastic')) && !existsSync(path.join(cwd, 'Gone.cs'))) here.push(line(cwd, 'LD', 'Gone.cs'));
       return here;
     };
+    const shelve = fakeShelve(root, () => calls);
     const { cm, calls } = fakeCm((args, cwd) => {
+      if (args[0] === 'shelveset') return shelve(args, cwd);
       if (args[0] === 'status' && args[1] === '--header') return cwd === root ? `/main@${REP} (cs:7 - ${atHead ? 'head' : 'head:9'})\n` : `/main/beluga-the-task@${REP} (cs:7 - head)\n`;
       if (args[0] === 'status') return ['STATUS 7 game', ...pendingIn(cwd)].join('\n');
       // /main went on to cs:9, where Main.cs changed.
@@ -191,11 +193,6 @@ describe('a Plastic task started with the main folder’s pending changes (no gi
     const id = mgr.list.find((p) => p.root === root)!.id;
     const checkins = () => calls.filter((c) => c.args[0] === 'checkin');
 
-    // Behind its branch: its files would be laid over newer ones.
-    atHead = false;
-    await expect(mgr.prepareCarry(id)).rejects.toThrow(/behind \/main: update it first/);
-    atHead = true;
-
     // A task that keeps its work as pending changes in the main folder never starts with the main folder's: asked for, or the project's default.
     await expect(mgr.prepareCarry(id, undefined, true)).rejects.toThrow(/starts with the main folder’s pending changes already/);
     mgr.setPendingChanges(id, true);
@@ -215,7 +212,8 @@ describe('a Plastic task started with the main folder’s pending changes (no gi
     expect(existsSync(path.join(task.path, 'Gone.cs'))).toBe(false);
     expect(existsSync(path.join(task.path, '.env'))).toBe(false);
     expect(checkins()).toHaveLength(0);
-    expect(calls.filter((c) => c.cwd === root && !['status', 'branch', 'find', 'workspace', 'diff'].includes(c.args[0]!))).toEqual([]);
+    // In the main folder only the shelve is made and deleted: nothing undone or checked in there.
+    expect(calls.filter((c) => c.cwd === root && !['status', 'branch', 'find', 'workspace', 'diff'].includes(c.args[0]!)).map((c) => (c.args[0] === 'shelveset' ? c.args.slice(0, 2).join(' ') : c.args[0]))).toEqual(['add', 'shelveset create', 'shelveset delete']);
     expect(mgr.find(task.id)?.status).toMatchObject({ changed: 0, carried: 3 });
 
     // Only what came along is pending: nothing is checked in, and a merge is not refused for them.
@@ -283,7 +281,9 @@ describe('solving a Plastic task’s merge conflict while carried files are pend
     };
     let atCheckin: { readonly main: string; readonly newCs: boolean } | undefined;
     let input: string | undefined;
+    const shelve = fakeShelve(root, () => fake.calls);
     const fake = fakeCm((args, cwd) => {
+      if (args[0] === 'shelveset') return shelve(args, cwd);
       if (args[0] === 'status' && args[1] === '--header') return cwd === root ? `/main@${REP} (cs:7 - head)\n` : `/main/beluga-the-task@${REP} (cs:7 - head)\n`;
       if (args[0] === 'status') return ['STATUS 7 game', ...pendingIn(cwd)].join('\n');
       if (args[0] === 'workspace' && args[1] === 'create') {

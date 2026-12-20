@@ -223,7 +223,7 @@ function toolbarButton(wsId: string, action: AskedWork): HTMLElement | null {
 
 /** One side of a file that isn't text: how big it is and when it was changed. */
 export const sideWords = (side: BinarySides['task']): string =>
-  [side.size !== undefined ? formatBytes(side.size) : '', side.at !== undefined ? new Date(side.at).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }) : ''].filter(Boolean).join(' · ');
+  [side.path !== undefined ? `moved to ${side.path}` : '', side.size !== undefined ? formatBytes(side.size) : '', side.at !== undefined ? new Date(side.at).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }) : ''].filter(Boolean).join(' · ');
 
 /**
  * A Plastic task's files that aren't text and changed on both sides (B2-108): nobody can merge them,

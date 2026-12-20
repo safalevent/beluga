@@ -199,7 +199,7 @@ Columns: **Core** is the API method or intent it uses; **Mac** is where you find
 | `sharing.scratch` | ✓ a friend's worktree's Scratch tab |
 | `sharing.earlier` | ✓ scrolling back in a friend's worktree |
 | `sharing.runHere` | ✓ a friend's worktree's "Runs on" chip › This Mac. A Plastic task: a task of yours on a new branch at their task's newest changeset |
-| `sharing.fork` | ✓ a friend's worktree's header › Fork to My Mac (a sheet: what comes over, what stays behind, a name), Getting <project>… while a project not on this Mac yet is cloned or copied first, then Open My Fork. A Plastic task: a new branch at its changeset, with what isn't checked in yet |
+| `sharing.fork` | ✓ a friend's worktree's header › Fork to My Mac (a sheet: what comes over, what stays behind, a name), Getting <project>… while a project not on this Mac yet is cloned or copied first, then Open My Fork. A Plastic task: a new branch at its changeset (found by its GUID), with what isn't checked in yet applied from a shelve |
 | `sharing.forkCarry` | ✓ a worktree's Share › When someone forks it › What Forks Bring… (what git ignores, the secret-looking files in a pick, the files that would go, size and warnings) |
 | `sharing.setForkCarry` | ✓ What Forks Bring › Save |
 | `invites.create` | ✓ |
@@ -210,7 +210,7 @@ Columns: **Core** is the API method or intent it uses; **Mac** is where you find
 | `invites.change` | ✓ |
 | `invites.remove` | ✓ |
 | `remote.requestWorktree` | ✓ |
-| `remote.handoff` | ✓ the Share sheet's Send a Copy… › Send to … (a Plastic task: checked in, they take over its branch, yours is archived) |
+| `remote.handoff` | ✓ the Share sheet's Send a Copy… › Send to … (a Plastic task: checked in, they take over its branch, yours is archived; one with no branch of its own, pending changes or Straight to `P`: its pending work goes as a shelve, nothing checked in) |
 | `remote.canHandOff` | ✓ the Share sheet, when someone is picked in Send a Copy: who can't take it and why |
 | `remote.handoffNote` | ✓ the Share sheet's ••• › Write a Handoff Note: in the chat and as `.beluga/scratch/HANDOFF.md` |
 | `diff.load` | ✓ |
@@ -413,7 +413,7 @@ Columns: **Core** is the API method or intent it uses; **Mac** is where you find
 | `workspaces.movePack` | ✓ a worktree's ⋯ › Continue On ▸ or Runs on chip, on the computer it's on (its branch pushed, or bundled over the link; changes not committed as a patch, its scratch folder) |
 | `workspaces.moveChunk` | ✓ a worktree's ⋯ › Continue On ▸ (your app fetches it in pieces) |
 | `workspaces.moveReceive` | ✓ a worktree's ⋯ › Continue On ▸, on the computer it goes to |
-| `workspaces.moveLand` | ✓ a worktree's ⋯ › Continue On ▸: a worktree there on its branch with its conversation (the .env ask follows, as for any new one). A Plastic task: its branch from the server |
+| `workspaces.moveLand` | ✓ a worktree's ⋯ › Continue On ▸: a worktree there on its branch with its conversation (the .env ask follows, as for any new one). A Plastic task: its branch from the server; one with no branch (pending changes, Straight to P): its pending work from a shelve |
 | `workspaces.moveDone` | ✓ a worktree's ⋯ › Continue On ▸: the old one archived once the new one is there (Continued on … in its details) |
 | `workspaces.moveUndo` | ✓ a worktree's ⋯ › Continue On ▸: a new one whose move didn't finish is archived again |
 | `workspaces.restore` | ✓ a branch the archive removed is made again where it started (`-2` when the name was taken; the branch button shows the new name); a Plastic changeset that is gone: the error says so, and Restore again starts from the newest (B2-58) |
@@ -429,8 +429,9 @@ Columns: **Core** is the API method or intent it uses; **Mac** is where you find
 | `workspaces.commit` | ✓ |
 | `workspaces.merge` | ✓ the merge sheet (Squash and Merge into main…). With `push`: the branch control's Squash, Merge and Push to origin/main…, the same sheet as its confirmation, then Push main (never forced). The phone doesn't offer the push one yet. A Plastic-mode task: `cm merge … --to` on the Plastic server, then the main folder updates |
 | `workspaces.land` | ✓ Straight to main (BLG-973): the branch control's Land on main Now (a worktree that goes straight to main, with work waiting); for a Plastic task in pending changes mode, Put in the Main Folder; the phone's branch step `land`. A Plastic task with a branch: what is pending is checked in, then its branch merges on the server (an external agent: `plastic_land`) |
-| `workspaces.checkInPending` | ✓ a Plastic task in pending changes mode: the branch control's Check In… (asks the comment), which checks in from the main folder the files the task put there; the phone's branch step `checkin_pending` (the task's name is the comment); an external agent: `plastic_checkin` on that task — see [plastic.md](plastic.md#pending-changes-mode) |
-| `workspaces.setLandOnBase` | ✓ the branch control's Straight to main (last in its menu, a worktree with work and no PR) and Stay on Its Branch (Work on a Branch for a git worktree made Straight to main, which has no branch until then: B2-164); the phone's branch steps `land_on` / `land_off` |
+| `workspaces.checkInPending` | ✓ a Plastic task in pending changes mode: the branch control's Check In… (asks the comment; it opens with your own unsent text, else the agent's message from `set_checkin_message`, else the task's name, with Use the Agent’s Message when the agent's is newer; a check-in clears it), which checks in from the main folder the files the task put there; the phone's branch step `checkin_pending` (the comment is the draft its hint shows, else the task's name); an external agent: `plastic_checkin` on that task — see [plastic.md](plastic.md#pending-changes-mode) |
+| `workspaces.setCheckInDraft` | ✓ Check In… keeps what you typed when you close it without checking in (Cancel), and before it checks in; the phone and an external agent don't edit it |
+| `workspaces.setLandOnBase` | ✓ the branch control's Straight to main (last in its menu, a worktree with work and no PR) and Stay on Its Branch (Work on a Branch for a git worktree made Straight to main, which has no branch until then: B2-164; and for a Plastic Straight to P task, its pending work along: B22-102; refused while its agent is in a turn); the phone's branch steps `land_on` / `land_off` |
 | `workspaces.prepareRemoval` | ✓ |
 | `workspaces.applyEnvBack` | ✓ (and Copy to Main Folder on a worktree's env bar; Archive/Delete's “Also remove … there” takes removed keys out too) |
 | `workspaces.keepEnvHere` | ✓ a worktree's env bar ••• › Keep in This Worktree Only (project page, worktree) |
@@ -439,7 +440,7 @@ Columns: **Core** is the API method or intent it uses; **Mac** is where you find
 | `workspaces.ports` | – the ports a worktree's servers listen on, for forwarding a computer's to this Mac (the Ports tab is BLG-802) |
 | `workspaces.askClaudeToReview` | ✓ |
 | `workspaces.askClaudeToMerge` | ✓ a Plastic task merges by itself when the agent's turn ends; the MCP tool `merge_worktree` with `handleConflicts` does the same, and with `force` also for uncommitted files in the main folder that the merge would overwrite (kept); on Plastic, `force` starts an agent's update of a main folder that couldn't follow the merge for its own changed files |
-| `workspaces.binarySides` | Resolve Conflicts… on a Plastic task: each file that isn't text and changed on both sides shows both sides (size, date) with **Keep the task's** and **Keep the branch's**; the picks go with `workspaces.askClaudeToMerge`. Not on the phone for a task (it says to pick on the computer, B22-73); a plan's binary files are picked from its Needs You card (`plans.pass` / `plans.mergeLocal`, B22-90) |
+| `workspaces.binarySides` | Resolve Conflicts… on a Plastic task: each file that isn't text and changed on both sides, each evil twin and each divergent move (B22-95) shows both sides (size, date, or where each moved it) with **Keep the task's** and **Keep the branch's**; the picks go with `workspaces.askClaudeToMerge`. Not on the phone for a task (it says to pick on the computer, B22-73); a plan's binary files are picked from its Needs You card (`plans.pass` / `plans.mergeLocal`, B22-90) |
 | `workspaces.finish` | ✓ the branch control's lead step when Project Settings › When a plan is ready is Move its tasks (Move Task to In Review/Done) or Ask the agent (Ask Your Agent to Finish…); Merge into main here makes Merge into main Here… lead instead of Create PR; the phone's branch step `finish` |
 | `workspaces.fixFailedStep` | ✓ A branch step that didn't go (BLG-1428): the alert says what it said, and Fix with Your Agent asks the worktree's agent in its chat (Push main and Update main go to a sync chat, `git.askClaude`). Mac only: the phone's branch steps answer in words |
 | `workspaces.compact` | ✓ |

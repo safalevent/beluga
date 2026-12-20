@@ -495,7 +495,8 @@ export async function removeTask(cm: CmRunner, o: { readonly root: string; reado
 }
 
 /** `cm status --machinereadable` states, as the Changes tab names them. */
-const STATE: Readonly<Record<string, ChangedFile['state']>> = { CH: 'modified', CO: 'modified', RP: 'modified', AD: 'added', PR: 'untracked', LD: 'deleted', DE: 'deleted', MV: 'renamed', LM: 'renamed' };
+// CP: a file a merge or an applied shelve added ("CO+CP").
+const STATE: Readonly<Record<string, ChangedFile['state']>> = { CH: 'modified', CO: 'modified', RP: 'modified', AD: 'added', CP: 'added', PR: 'untracked', LD: 'deleted', DE: 'deleted', MV: 'renamed', LM: 'renamed' };
 const slash = (p: string): string => p.split(path.sep).join('/');
 
 /** A pending file; a move says where it came from. */
@@ -543,7 +544,7 @@ async function statusFiles(cm: CmRunner, dir: string): Promise<PendingFile[]> {
     // A file can be two things at once ("CH+MV": changed and moved): a move wins, it says where the file came from.
     const m = /^([A-Z]{2}(?:\+[A-Z]{2})*) (.+) (?:True|False) .+$/.exec(line);
     const states = m ? m[1]!.split('+').map((code) => STATE[code]).filter((s) => s !== undefined) : [];
-    const state = states.includes('renamed') ? 'renamed' : states[0];
+    const state = states.includes('renamed') ? 'renamed' : states.includes('added') ? 'added' : states[0];
     if (!m || !state) continue;
     let abs = m[2]!;
     let from: string | undefined;
@@ -1096,16 +1097,12 @@ export const isBinary = (text: string | undefined): boolean => text?.includes('\
 // shortcut: cm's output comes back as UTF-8 text, so a server-side file that isn't UTF-8 shows only as U+FFFD; read cm cat as bytes if that misses real files.
 export const catAt = (cm: CmRunner, dir: string, rep: string, file: string, cs: number): Promise<string | undefined> => cm(dir, ['cat', `serverpath:/${file}#cs:${cs}@${rep}`]).catch(() => undefined);
 
-/** Files a merge preview reads at most, and how many at once (one cm cat each at a time). */
-export const PREVIEW_FILES = 50;
+/** How many files a merge preview reads at once (one cm cat each at a time). */
 const AT_ONCE = 3;
 
-/**
- * Files changed on both sides that can't merge by themselves: the same lines changed, or not text.
- * Only the first PREVIEW_FILES are read; past them, the merge itself still stops on a real conflict.
- */
+/** Files changed on both sides that can't merge by themselves: the same lines changed, or not text. Every one is read (B22-95). */
 async function realConflicts(cm: CmRunner, dir: string, rep: string, both: readonly BothChanged[]): Promise<string[]> {
-  const found = await mapLimit(both.slice(0, PREVIEW_FILES), AT_ONCE, async (b) => {
+  const found = await mapLimit(both, AT_ONCE, async (b) => {
     const base = await catAt(cm, dir, rep, b.file, b.base);
     const src = base === undefined ? undefined : await catAt(cm, dir, rep, b.file, b.src);
     const dst = src === undefined ? undefined : await catAt(cm, dir, rep, b.file, b.dst);
@@ -1200,7 +1197,7 @@ export async function writeTaskPatch(cm: CmRunner, dir: string, branch: string):
 export async function mergeTask(cm: CmRunner, t: Pick<TaskRef, 'dir' | 'branch'> & { readonly into: string; readonly comment: string }): Promise<MergeResult & { readonly changeset?: number }> {
   if (await carriesCloak(cm, t.dir, t.branch)) throw new Error(cloakCarried(t.branch));
   // Looked for first (B2-78): on a real conflict cm 11 on Windows opens its merge tool, hidden, and waits on it, whatever
-  // --nointeractiveresolution says. shortcut: only the first PREVIEW_FILES are read; a conflict past them waits MERGE_MS, then fails.
+  // --nointeractiveresolution says. Every file both changed is read (B22-95).
   const both = bothChanged(await cm(t.dir, ['merge', `br:${t.branch}`, `--to=br:${t.into}`], undefined, { timeoutMs: MERGE_MS }));
   const rep = both.length ? (await headOf(cm, t.dir).catch(() => undefined))?.rep : undefined;
   const real = rep ? await realConflicts(cm, t.dir, rep, both) : [];
@@ -1215,16 +1212,47 @@ export async function mergeTask(cm: CmRunner, t: Pick<TaskRef, 'dir' | 'branch'>
 export type KeepSide = 'task' | 'branch';
 export type KeepSides = Readonly<Record<string, KeepSide>>;
 
-/** A file that isn't text, changed in the task and on the branch it merges into: what each side has, to pick one. */
+/**
+ * A file that isn't text, changed in the task and on the branch it merges into: what each side has, to pick one.
+ * `kind`: not a file both changed but two new files at one path ('twin'), or one file moved to two places
+ * ('move': `file` is where it was, each side's `path` where that side moved it) (B22-95).
+ */
 export interface BinarySides {
   readonly file: string;
-  readonly task: { readonly size?: number; readonly at?: number };
-  readonly branch: { readonly size?: number; readonly at?: number };
+  readonly kind?: ItemClash['kind'];
+  readonly task: { readonly size?: number; readonly at?: number; readonly path?: string };
+  readonly branch: { readonly size?: number; readonly at?: number; readonly path?: string };
 }
 
-/** A file's size at a changeset, and when that revision was checked in. */
-async function revisionAt(cm: CmRunner, dir: string, rep: string, file: string, cs: number): Promise<{ readonly size?: number; readonly at?: number }> {
-  const line = (await cm(dir, ['ls', file, `--tree=cs:${cs}@${rep}`, '--format={size}|{changeset}']).catch(() => '')).split(/\r?\n/)[0] ?? '';
+/** cm 11's "Evil twin conflict:" and "Divergent move conflict:", each with its Source and Destination line. */
+interface ItemClash {
+  readonly kind: 'twin' | 'move';
+  readonly file: string;
+  /** Where each side has it: the same path for a twin, where each moved it for a move. */
+  readonly src: string;
+  readonly dst: string;
+}
+const CLASH_SIDE = /^\s*(Source|Destination): (?:Added (\/.+?)|Moved from (\/.+?) to (\/.+?))\s*$/;
+const itemClashes = (out: string): ItemClash[] => {
+  const lines = out.split(/\r?\n/);
+  const seen = new Map<string, ItemClash>();
+  lines.forEach((l, i) => {
+    const kind = /^\s*Evil twin conflict:/i.test(l) ? 'twin' : /^\s*Divergent move conflict:/i.test(l) ? 'move' : undefined;
+    if (!kind) return;
+    const [src, dst] = ['Source', 'Destination'].map((side) => lines.slice(i + 1, i + 3).map((x) => CLASH_SIDE.exec(x)).find((m) => m?.[1] === side));
+    if (!src || !dst) return;
+    const file = (src[2] ?? src[3])!.replace(/^\//, '');
+    const at = (m: RegExpExecArray): string => (m[2] ?? m[4])!.replace(/^\//, '');
+    seen.set(file, { kind, file, src: at(src), dst: at(dst) });
+  });
+  return [...seen.values()];
+};
+/** cm's resolution for each clash kind, by the side the owner kept: in the task's folder the branch is the merge's source. */
+const clashResolution = (kind: ItemClash['kind'], side: KeepSide): string => `${kind === 'twin' ? 'eviltwin' : 'divergentmove'}-${side === 'branch' ? 'src' : 'dst'}`;
+
+/** A file's size at a changeset (or in a tree: `br:/main`), and when that revision was checked in. */
+async function revisionAt(cm: CmRunner, dir: string, rep: string, file: string, cs: number | string): Promise<{ readonly size?: number; readonly at?: number }> {
+  const line = (await cm(dir, ['ls', file, `--tree=${typeof cs === 'number' ? `cs:${cs}` : cs}@${rep}`, '--format={size}|{changeset}']).catch(() => '')).split(/\r?\n/)[0] ?? '';
   const [size, made] = line.split('|').map((n) => Number.parseInt(n, 10));
   const date = Number.isFinite(made) ? (await cm(dir, ['find', 'changeset', `where changesetid=${made}`, '--format={date}', "--dateformat=yyyy-MM-dd'T'HH:mm:ss", '--nototal']).catch(() => '')).trim() : '';
   const at = Date.parse(date);
@@ -1254,7 +1282,13 @@ async function binaryOf(cm: CmRunner, t: { readonly dir: string; readonly rep: s
 export async function taskBinarySides(cm: CmRunner, t: Pick<TaskRef, 'dir' | 'rep'> & { readonly from: string }): Promise<BinarySides[]> {
   const preview = await cm(t.dir, ['merge', `br:${t.from}`], undefined, { timeoutMs: MERGE_MS });
   const binary = await binaryOf(cm, t, bothChanged(preview));
-  return mapLimit(binary, AT_ONCE, async (b) => ({ file: b.file, task: fileNow(path.join(t.dir, b.file)), branch: await revisionAt(cm, t.dir, t.rep, b.file, b.src) }));
+  const files = await mapLimit(binary, AT_ONCE, async (b) => ({ file: b.file, task: fileNow(path.join(t.dir, b.file)), branch: await revisionAt(cm, t.dir, t.rep, b.file, b.src) }));
+  const clashes = await mapLimit(itemClashes(preview), AT_ONCE, async (c): Promise<BinarySides> =>
+    c.kind === 'twin'
+      ? { file: c.file, kind: 'twin', task: fileNow(path.join(t.dir, c.file)), branch: await revisionAt(cm, t.dir, t.rep, c.file, `br:${t.from}`) }
+      : { file: c.file, kind: 'move', task: { path: c.dst }, branch: { path: c.src } },
+  );
+  return [...files, ...clashes];
 }
 
 /**
@@ -1268,31 +1302,43 @@ export async function taskBinarySides(cm: CmRunner, t: Pick<TaskRef, 'dir' | 're
 export async function bringIntoTask(cm: CmRunner, t: Pick<TaskRef, 'dir' | 'branch' | 'rep'> & { readonly from: string }, keep: KeepSides = {}, opts: { readonly picker?: boolean } = {}): Promise<{ readonly conflicts: readonly string[]; readonly baseCs?: number }> {
   const preview = await cm(t.dir, ['merge', `br:${t.from}`], undefined, { timeoutMs: MERGE_MS });
   const names = (files: readonly string[]): string => `${files.slice(0, 3).join(', ')}${files.length > 3 ? ` and ${files.length - 3} more` : ''}`;
-  const cantSettle = (odd: readonly string[]): Error => new Error(`${names(odd)}: ${t.branch} and ${t.from} changed ${odd.length === 1 ? 'it' : 'them'} in ways Beluga can’t settle (added at one path on both, or moved to different places): merge ${t.from} into ${t.branch} in the Plastic client`);
-  if (unsettled(preview).length) throw cantSettle(unsettled(preview));
+  const cantSettle = (odd: readonly string[]): Error => new Error(`${names(odd)}: ${t.branch} and ${t.from} changed ${odd.length === 1 ? 'it' : 'them'} in ways Beluga can’t settle (a directory conflict): merge ${t.from} into ${t.branch} in the Plastic client`);
+  // Two new files at one path, or one moved to two places: cm keeps the side the owner picked (Resolve Conflicts…, B22-95).
+  const clashes = itemClashes(preview);
+  const notClash = (files: readonly string[]): string[] => files.filter((f) => !clashes.some((c) => c.file === f));
+  if (notClash(unsettled(preview)).length) throw cantSettle(notClash(unsettled(preview)));
+  const resolutions = new Set<string>();
+  for (const kind of ['twin', 'move'] as const) {
+    const of = clashes.filter((c) => c.kind === kind && keep[c.file]);
+    // shortcut: cm takes one resolution per kind of clash for the whole merge, so mixed picks are refused; settle each by hand if owners need that.
+    if (new Set(of.map((c) => keep[c.file])).size > 1) throw new Error(`${names(of.map((c) => c.file))}: Plastic keeps the same side of every ${kind === 'twin' ? 'file added at one path on both' : 'file moved to two places'} in one merge. Pick the same side for each`);
+    if (of.length) resolutions.add(clashResolution(kind, keep[of[0]!.file]!));
+  }
   // A code-only folder takes part too: cm loads the cloaked art it merges, and the check-in carries it (checked with cm 11).
   const both = bothChanged(preview);
   const binary = await binaryOf(cm, t, both);
   // A file that isn't text is never merged: the owner picks a side for each (Resolve Conflicts…), and it is kept whole.
-  const unpicked = binary.filter((b) => !keep[b.file]).map((b) => b.file);
+  const unpicked = [...binary, ...clashes].filter((b) => !keep[b.file]).map((b) => b.file);
   if (unpicked.length) throw new Error(`${unpicked.slice(0, 3).join(', ')}${unpicked.length > 3 ? ` and ${unpicked.length - 3} more` : ''} changed on both ${t.branch} and ${t.from} and can’t be merged as text: ${opts.picker === false ? '' : 'pick which side to keep for each (Resolve Conflicts…), or '}merge ${t.from} into ${t.branch} in the Plastic client`);
   const whole = new Set(binary.map((b) => b.file));
   await checkinTask(cm, t.dir, `Before merging ${t.from}`);
   // cm 11 refuses every directory conflict under --nointeractiveresolution, even one --automaticresolution settles ("There is a
   // directory conflict that must be resolved"): with a change or move against a delete it goes without it, the rest was refused above.
-  const interactive = keptOverDelete(preview).length ? [] : ['--nointeractiveresolution'];
-  const out = await cm(t.dir, ['merge', `br:${t.from}`, '--merge', '--keepdestination', `--automaticresolution=${KEEP_OVER_DELETE}`, ...interactive], undefined, { stopOn: PENDING_CONFLICTS, timeoutMs: MERGE_MS });
+  const interactive = keptOverDelete(preview).length || clashes.length ? [] : ['--nointeractiveresolution'];
+  const out = await cm(t.dir, ['merge', `br:${t.from}`, '--merge', '--keepdestination', `--automaticresolution=${[KEEP_OVER_DELETE, ...resolutions].join(';')}`, ...interactive], undefined, { stopOn: PENDING_CONFLICTS, timeoutMs: MERGE_MS });
   if (PENDING_CONFLICTS.test(out)) {
     await cm(t.dir, ['undo', '.', '-r']).catch(() => undefined);
     throw new Error(`Plastic couldn’t merge ${t.from} into ${t.branch} by itself (${lastLine(out)}): merge it in the Plastic client`);
   }
   // Anything else odd cm would settle with the task's side, so it's never kept that way.
-  if (unsettled(out).length) {
+  if (notClash(unsettled(out)).length) {
     await cm(t.dir, ['undo', '.', '-r']).catch(() => undefined);
-    throw cantSettle(unsettled(out));
+    throw cantSettle(notClash(unsettled(out)));
   }
   // A change or move against a delete keeps the item (KEEP_OVER_DELETE): one cm didn't bring back is never left deleted without a word.
-  const lost = [...new Set([...keptOverDelete(preview), ...keptOverDelete(out)])].filter((p) => !existsSync(path.join(t.dir, p)));
+  // So is a moved file: it is where the picked side moved it.
+  const moved = clashes.filter((c) => c.kind === 'move').map((c) => (keep[c.file] === 'branch' ? c.src : c.dst));
+  const lost = [...new Set([...keptOverDelete(preview), ...keptOverDelete(out), ...moved])].filter((p) => !existsSync(path.join(t.dir, p)));
   if (lost.length) {
     await cm(t.dir, ['undo', '.', '-r']).catch(() => undefined);
     throw new Error(`Plastic didn’t keep ${names(lost)} (changed or moved on one of ${t.branch} and ${t.from}, deleted on the other): merge ${t.from} into ${t.branch} in the Plastic client`);

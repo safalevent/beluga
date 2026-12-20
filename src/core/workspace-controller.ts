@@ -551,6 +551,8 @@ export class WorkspaceController {
         for (const id of this.deps.manager.archivesLeft) void this.archive(id, false, { quiet: true }).catch(() => undefined);
         // And what OpenCode was never told of (B2-168): once more.
         void this.deps.manager.finishOpenCode().catch(() => undefined);
+        // Shelves of this Beluga's that a stop left on a Plastic server (a hand-off, fork or Continue On cut short).
+        void this.deps.manager.dropLeftShelves().catch(() => undefined);
       }
       const members = this.deps.store.getState().members;
       for (const p of projects) {
@@ -2540,6 +2542,12 @@ export class WorkspaceController {
     return this.lander.busy(id);
   }
 
+  /** The owner's own comment in Check In…, not checked in (B22-111): kept beside its agent's message. */
+  setCheckInDraft(id: string, text: string): void {
+    this.deps.manager.setCheckinDraft(id, text, 'owner');
+    this.show();
+  }
+
   /** Pending changes mode: check in, from the main folder, what this task put there (WorkspaceManager.checkInPending). → whether it was. */
   async checkInPending(id: string, comment: string, follow = false): Promise<boolean | { readonly ok: false; readonly reason: 'yours' | 'sides'; readonly message: string }> {
     // What can't be put in the main folder says why in the landing's own words (the check-in would only say "put it there first").
@@ -2588,6 +2596,9 @@ export class WorkspaceController {
 
   /** Straight to main on or off for a worktree: on, what's done so far lands too, unless its agent is working. */
   async setLandOnBase(id: string, on: boolean): Promise<void> {
+    const was = this.deps.manager.find(id);
+    // Work on a Branch moves its folder onto a new branch: never under a turn that's editing it.
+    if (!on && was && !was.branch && this.working(id)) return void this.deps.toast(`Wait for ${was.name}’s agent to finish its turn, then work on a branch`, 'warn');
     const done = await this.act("Couldn't change it", async () => {
       await this.deps.manager.setLandOnBase(id, on);
       return true;

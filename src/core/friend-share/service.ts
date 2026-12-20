@@ -9,7 +9,8 @@ import { type BelugaInfo, type Feature, SHARE_FEATURES, cannotTake } from '../..
 import { readJson, writeJson } from '../../net/mesh/files.js';
 import { Body, type BodyInput, MAX_DOWNLOAD_BYTES, type WsRole } from '../../protocol.js';
 import { shareNameOf } from '../../shared/share-names.js';
-import { NO_ACCESS, branchWithSpace, headOf, openOnBranch, repOfIdentity, shareableBranch } from '../../workspaces/plastic-tasks.js';
+import { changesetGuid, changesetHere } from '../../workspaces/plastic-shelve.js';
+import { NO_ACCESS, branchWithSpace, openOnBranch, repOfIdentity, shareableBranch } from '../../workspaces/plastic-tasks.js';
 import type { Project, Workspace } from '../../workspaces/types.js';
 import { fetchBytes } from '../downloads.js';
 import type { FriendFolder, ProjectGrant, SharedCopy, SharedFork, SharedProject } from '../friend-share-store.js';
@@ -181,6 +182,8 @@ export class FriendShares implements FriendSharing {
   private readonly codeOnly = new Set<string>();
   /** Bundles of your projects waiting for a friend to fetch them (share name → that friend). */
   private readonly outgoing = new Map<string, string>();
+  /** A Plastic fork's shelve of its pending work, by its share, until the friend has taken it. */
+  private readonly forkShelves = new Map<string, { readonly root: string; readonly id: number }>();
   /** Bundles of friends' projects you're fetching (share name → its owner). */
   private readonly incoming = new Map<string, string>();
   /** Worktrees you offered a friend outside your room to take over, waiting for their answer (hid → them, BLG-341). */
@@ -794,6 +797,10 @@ export class FriendShares implements FriendSharing {
       case 'fork_failed':
         if (this.receivedWs(m.ws)?.owner === from && this.state.forks[m.ws]?.state === 'asking') this.forkFailed(m.ws, clean(m.error));
         return;
+      case 'fork_taken':
+        // Only the friend it was packed for: the shelve is applied in their fork, or couldn't be.
+        if (this.outgoing.get(m.share) === from) return void this.dropForkShelve(m.share);
+        return;
     }
   }
 
@@ -1131,20 +1138,22 @@ export class FriendShares implements FriendSharing {
     // Only someone you let fork it (BLG-1019); secrets only with "Can fork with secrets".
     const fork = this.forkGrant(wsId, from);
     if (!fork) return fail(`${this.state.self?.name ?? 'Its owner'} hasn’t let you fork it: forking needs “Can fork” in their Share sheet`);
-    if (ws.plasticTask?.pendingMode) return fail('This task’s work is only pending changes on its owner’s computer, so it can’t be forked from here');
-    if (ws.kind !== 'worktree' || !ws.branch || ws.archived) return fail('Only a worktree can be forked');
-    if (ws.plasticTask && (!shareableBranch(ws.branch) || !ws.base || !shareableBranch(ws.base))) return fail(branchWithSpace(ws.branch));
+    // A Plastic task with no branch of its own (pending changes, Straight to P) forks from the branch it works on.
+    const branch = ws.branch ?? (ws.plasticTask ? ws.base : undefined);
+    if (ws.kind !== 'worktree' || !branch || ws.archived) return fail('Only a worktree can be forked');
+    if (ws.plasticTask && (!shareableBranch(branch) || !ws.base || !shareableBranch(ws.base))) return fail(branchWithSpace(branch));
     const id = randomBytes(8).toString('hex');
     const share = `fork-${id}`;
     const dir = path.join(this.opts.dir, 'outbox', share);
     const name = this.opts.mesh.nameFor(from);
     try {
-      // A Plastic task: nothing is checked in for it (theirs stays as it is); the fork starts at the changeset its folder is on.
-      const plastic = ws.plasticTask ? await this.plasticPoint(ws) : undefined;
-      const { size, meta } = await packFork({ id, dir: ws.path, name: ws.name, branch: ws.branch, ...(ws.sessionId ? { sessionId: ws.sessionId } : {}), history: this.historyOf(wsId, FORK_TEXT).slice(-HISTORY_KEPT), have, out: dir, carry: this.carry.get(wsId), secrets: fork === 'secrets', ...(plastic ? { plastic } : {}) });
+      // A Plastic task: nothing is checked in for it (theirs stays as it is); the fork starts at the changeset its folder is on, its pending work a shelve.
+      const plastic = ws.plasticTask ? await this.plasticPoint(ws, `${ws.name} forked by ${name}`, share) : undefined;
+      const { size, meta } = await packFork({ id, dir: ws.path, name: ws.name, branch, ...(ws.sessionId ? { sessionId: ws.sessionId } : {}), history: this.historyOf(wsId, FORK_TEXT).slice(-HISTORY_KEPT), have, out: dir, carry: this.carry.get(wsId), secrets: fork === 'secrets', ...(plastic ? { plastic } : {}) });
       this.opts.session.shareService.upsert({ name: share, root: dir, writable: false, private: true, allowed: [from] });
       this.outgoing.set(share, from);
       setTimeout(() => {
+        void this.dropForkShelve(share);
         this.outgoing.delete(share);
         this.opts.session.shareService.remove(share);
         void fs.rm(dir, { recursive: true, force: true });
@@ -1155,17 +1164,31 @@ export class FriendShares implements FriendSharing {
       const left = leftWords(meta.carried, true);
       this.dispatch({ type: 'system', channel: `ws:${wsId}`, text: `${name} forked this worktree to their computer (its commits, ${what}). This one stays as it is.${left ? ` Stayed here: ${left}. Share › What Forks Bring picks what goes.` : ''}` });
     } catch (err) {
+      void this.dropForkShelve(share);
       void fs.rm(dir, { recursive: true, force: true });
       fail(errorText(err));
     }
   }
 
-  /** Where a Plastic task is on the server, for a friend's fork of it: its repository, the branch it began from, and the changeset its folder is on. */
-  private async plasticPoint(ws: Workspace): Promise<NonNullable<PackInput['plastic']>> {
-    const cm = this.opts.session.workspaces!.manager.cm;
-    const cs = (await headOf(cm, ws.path)).changeset;
-    if (cs === undefined || !ws.plasticTask || !ws.base) throw new Error('Couldn’t read which changeset this task is on');
-    return { cm, rep: ws.plasticTask.rep, base: ws.base, baseCs: ws.plasticTask.baseCs, cs };
+  /**
+   * Where a Plastic task is on the server, for a friend's fork of it: its repository, the branch it
+   * began from, the changeset its folder is on (with GUIDs), and its pending work as a shelve, kept
+   * by `share` until the friend has taken it.
+   */
+  private async plasticPoint(ws: Workspace, what: string, share: string): Promise<NonNullable<PackInput['plastic']>> {
+    const manager = this.opts.session.workspaces!.manager;
+    if (!ws.plasticTask || !ws.base) throw new Error('Couldn’t read which changeset this task is on');
+    const shelved = await manager.shelveTask(ws.id, what);
+    if (shelved.id !== undefined) this.forkShelves.set(share, { root: shelved.root, id: shelved.id });
+    const baseGuid = await changesetGuid(manager.cm, ws.path, ws.plasticTask.baseCs);
+    return { rep: ws.plasticTask.rep, base: ws.base, baseCs: ws.plasticTask.baseCs, cs: shelved.cs, ...(shelved.guid ? { csGuid: shelved.guid } : {}), ...(baseGuid ? { baseGuid } : {}), ...(shelved.id !== undefined ? { shelve: shelved.id } : {}), ...(shelved.left.length ? { left: [...shelved.left] } : {}), changed: shelved.files.length };
+  }
+
+  /** A fork's shelve goes: taken, failed, or never fetched in time. */
+  private async dropForkShelve(share: string): Promise<void> {
+    const shelve = this.forkShelves.get(share);
+    this.forkShelves.delete(share);
+    if (shelve) await this.opts.session.workspaces?.manager.dropShelve(shelve.root, shelve.id);
   }
 
   /** Your fork's pack is ready on the owner's Mac: fetch it and make it your worktree. */
@@ -1197,9 +1220,10 @@ export class FriendShares implements FriendSharing {
       let ws: Workspace;
       const at = got.meta.plastic;
       if (at) {
-        // A Plastic task's fork: a task of yours on a new branch at their changeset, made from the server (no commits came).
+        // A Plastic task's fork: a task of yours on a new branch at their changeset (found by its GUID), made from the server (no commits came); their shelve is applied in it.
         if (!project.plastic?.native || repOfIdentity(await ctl.manager.remoteOf(project.id)) !== at.rep) throw new Error(`${rec.name} on ${THIS_COMPUTER} isn’t a Plastic workspace of ${at.rep}`);
-        ws = await ctl.manager.plasticTaskFrom(project.id, name, { branch: got.meta.branch, base: at.base, baseCs: at.baseCs, cs: at.cs }, session, full);
+        const here = (cs: number, guid?: string): Promise<number> => changesetHere(ctl.manager.cm, project.root, { cs, guid });
+        ws = await ctl.manager.plasticTaskFrom(project.id, name, { branch: got.meta.branch, base: at.base, baseCs: await here(at.baseCs, at.baseGuid), cs: await here(at.cs, at.csGuid) }, session, full);
       } else {
         const branch = await ctl.manager.freeBranchName(project.root, name);
         await fetchFork(project.root, got, branch);
@@ -1207,7 +1231,11 @@ export class FriendShares implements FriendSharing {
         ws = await ctl.manager.createWorktreeOn(project.id, name, branch, session, { copyEnv: full });
       }
       const branch = ws.branch ?? '';
-      const note = await placeFork(ws.path, got, rec.ownerName);
+      const note = await placeFork(ws.path, got, rec.ownerName, ctl.manager.cm).catch(async (err: unknown) => {
+        // Their shelve couldn't be applied: no half-made fork stays.
+        if (at) await ctl.manager.remove(ws.id).catch(() => undefined);
+        throw err;
+      });
       ctl.manager.saveHistory(ws.id, this.forkLog(rec, m.ws, ws.id, branch, { ...got.meta, carried: note }, got.history, full));
       await ctl.refresh();
       ctl.open(ws.id);
@@ -1220,18 +1248,21 @@ export class FriendShares implements FriendSharing {
       if (made && !ctl.manager.list.some((p) => p.workspaces.some((w) => w.branch === made!.branch))) await git(made.root, ['branch', '-D', '--', made.branch]).catch(() => undefined);
       this.forkFailed(m.ws, errorText(err));
     } finally {
+      // Its owner's Mac deletes the shelve of their pending work now: applied here, or it couldn't be.
+      this.courier.send(from, { k: 'fork_taken', share: m.share }, { reliable: true });
       this.incoming.delete(m.share);
       await fs.rm(tmp, { recursive: true, force: true });
     }
   }
 
   /** A fork's conversation, as its owner's worktree shows it, then where it came from. */
-  private forkLog(rec: Received, theirWs: string, wsId: string, branch: string, meta: { changed: number; scratch: number; sessionId?: string | undefined; carried?: CarryNote | undefined }, history: ForkHistory, full: boolean): LogItem[] {
+  private forkLog(rec: Received, theirWs: string, wsId: string, branch: string, meta: { changed: number; scratch: number; sessionId?: string | undefined; carried?: CarryNote | undefined; plastic?: { readonly left?: readonly string[] | undefined } | undefined }, history: ForkHistory, full: boolean): LogItem[] {
     const channel = `ws:${wsId}`;
     const state = this.state;
     const theirs = rec.worktrees.find((w) => w.id === theirWs)?.name ?? 'worktree';
     const came = [meta.changed ? `${meta.changed} uncommitted ${meta.changed === 1 ? 'file' : 'files'} (still uncommitted here)` : '', meta.scratch ? `${meta.scratch} ${meta.scratch === 1 ? 'file' : 'files'} in Scratch` : '', ...carriedWords(meta.carried), 'the conversation'].filter(Boolean).join(', ');
-    const left = leftWords(meta.carried, false);
+    const stayed = meta.plastic?.left ?? [];
+    const left = [leftWords(meta.carried, false), stayed.length ? `${stayed.slice(0, 5).join(', ')}${stayed.length > 5 ? ` and ${stayed.length - 5} more` : ''} (secrets and Beluga’s own files don’t travel)` : ''].filter(Boolean).join('; ');
     const now = Date.now();
     return [
       ...history.map((h, i): LogItem => ({ id: `fk-${wsId}-${i}`, type: 'system', channel, text: `${clean(h.from)}: ${clean(h.text)}`, ts: h.ts, level: 'info', said: saidBy(state, rec.owner, h) })),

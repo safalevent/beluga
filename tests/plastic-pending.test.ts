@@ -49,8 +49,20 @@ function plastic() {
   const history = new Map<string, string[]>();
   /** Files checked out (CO) by full path. */
   const out = new Set<string>();
+  /** What `cm shelveset apply` lays in a folder (the test says). */
+  const shelve = { apply: (_cwd: string): void => undefined };
   const fake = fakeCm((args, cwd) => {
     const cs = at.get(cwd) ?? 7;
+    // cm add, a shelve and undocheckout --keepchanges turn the named files' codes (as cm 11 does).
+    const named = (fake.calls.at(-1)?.input ?? '').split('\n');
+    const turn = (map: Record<string, string>): void => void pending.set(cwd, (pending.get(cwd) ?? []).map(([code, rel]) => [named.includes(path.join(cwd, rel)) ? (map[code] ?? code) : code, rel] as const));
+    if (args[0] === 'add') turn({ PR: 'AD' });
+    if (args[0] === 'undocheckout') turn({ AD: 'PR', CO: 'CH' });
+    if (args[0] === 'shelveset' && args[1] === 'create') {
+      turn({ CH: 'CO' });
+      return `sh:12@${REP}\n`;
+    }
+    if (args[0] === 'shelveset' && args[1] === 'apply') shelve.apply(cwd);
     if (args[0] === 'history') return (history.get(path.relative(cwd, args[1]!).split(path.sep).join('/')) ?? []).join('\n');
     if (args[0] === 'cat') return served.get(args[1]!.replace(/^serverpath:\//, '').split('#')[0]!);
     if (args[0] === 'status' && args[1] === '--header') return `/main@${REP} (cs:${cs} - ${cs === server.head ? 'head' : `head:${server.head}`})\n`;
@@ -83,7 +95,7 @@ function plastic() {
     }
     return '';
   });
-  return { ...fake, at, pending, diffs, status, server, kept, served, history, out };
+  return { ...fake, at, pending, diffs, status, server, kept, served, history, out, shelve };
 }
 
 async function project() {
@@ -126,12 +138,12 @@ async function project() {
 const toServer = (calls: ReturnType<typeof plastic>['calls']): string[] => calls.map((c) => verb(c)).filter((v) => /^(checkin|ci|branch|merge|shelve|shelveset|codereview)\b/.test(v));
 
 /** Continue On between two managers, each with its own Beluga home, as the app runs it (machines/move.ts). */
-function mover(m: WorkspaceManager, pendingMax?: number) {
+function mover(m: WorkspaceManager) {
   const s = new Store(initialState('room'));
   const publish = (): void => void s.dispatch({ type: 'projects', projects: m.list });
   publish();
   const controller = { manager: m, refresh: async () => (await m.refresh(), publish()), archive: async (id: string) => (await m.archive(id), publish(), true) } as unknown as WorkspaceController;
-  const w = new WorktreeMover({ store: s, controller, ...(pendingMax !== undefined ? { pendingMax } : {}) });
+  const w = new WorktreeMover({ store: s, controller });
   const fns: Record<string, (...a: unknown[]) => unknown> = { 'workspaces.moveCheck': w.check, 'workspaces.movePack': w.packOut, 'workspaces.moveChunk': w.chunk, 'workspaces.moveReceive': w.receive, 'workspaces.moveLand': w.landIn, 'workspaces.moveDone': w.done, 'workspaces.moveUndo': w.undo } as never;
   return { call: async (method: string, ...args: unknown[]) => fns[method]!.apply(w, API[method as keyof typeof API].args.parse(args) as unknown[]) };
 }
@@ -169,7 +181,14 @@ describe('a Plastic task in pending changes mode', () => {
     expect(t.live(ws.id).status).toMatchObject({ changed: 1 });
 
     // Check In… takes the task's file only, by path: the owner's stay pending. None of its files pending any more: done.
+    // Its check-in message (B22-111): the agent's replaces the agent's; the owner's unsent text stays beside a newer one; a check-in clears it.
+    t.mgr.setCheckinDraft(ws.id, 'Add a jump', 'agent');
+    t.mgr.setCheckinDraft(ws.id, 'Add a jump and a Jump class', 'agent');
+    t.mgr.setCheckinDraft(ws.id, 'JMP-1 Add a jump', 'owner');
+    t.mgr.setCheckinDraft(ws.id, 'Add a higher jump', 'agent');
+    expect(t.live(ws.id).checkinDraft).toEqual({ agent: 'Add a higher jump', mine: 'JMP-1 Add a jump', newer: true });
     expect(await t.mgr.checkInPending(ws.id, 'Jump higher')).toMatchObject({ checkedIn: ['Jump.cs'] });
+    expect(t.live(ws.id).checkinDraft).toBeUndefined();
     expect(t.pending.get(t.root)).toEqual([['PR', 'Notes.txt'], ['CH', 'Main.cs']]);
     expect(t.live(ws.id).status).toMatchObject({ changed: 0, landed: true });
     expect(toServer(t.calls)).toEqual(['checkin -']);
@@ -354,15 +373,18 @@ describe('a Plastic task in pending changes mode', () => {
     expect(ws).toMatchObject({ landOnBase: true, base: '/main' });
     expect(ws.branch).toBeUndefined();
     expect(toServer(t.calls)).toEqual([]);
-    expect(t.steps(ws.id)).not.toContain('land_off');
+    // Work on a Branch moves it onto one of its own (B22-102).
+    expect(t.steps(ws.id)).toContain('land_off');
     // Its folder is a workspace on the branch itself.
     expect(t.calls.some((c) => c.cwd === ws.path && verb(c) === 'switch br:/main')).toBe(true);
 
     t.agentWrites(ws.path, 'Main.cs', 'class Main { void Jump() {} }\n');
+    t.mgr.setCheckinDraft(ws.id, 'Let the player jump', 'agent');
     expect(await t.mgr.land(ws.id, 'Jump higher')).toMatchObject({ ok: true, landed: 1 });
-    // Checked in from its own folder, on /main: nothing branched or merged.
+    // Checked in from its own folder, on /main, with its agent's message (B22-111): nothing branched or merged.
     expect(toServer(t.calls)).toEqual(['checkin --all']);
-    expect(t.calls.find((c) => c.args[0] === 'checkin')!.cwd).toBe(ws.path);
+    expect(t.calls.find((c) => c.args[0] === 'checkin')).toMatchObject({ cwd: ws.path, args: expect.arrayContaining(['-c=Let the player jump']) });
+    expect(t.live(ws.id).checkinDraft).toBeUndefined();
     // Archive and Delete never touch a branch: it has none.
     await t.mgr.remove(ws.id);
     expect(toServer(t.calls)).toEqual(['checkin --all']);
@@ -592,12 +614,82 @@ describe('Rewind Here on a task in pending changes mode', () => {
 });
 
 describe('a task in pending changes mode continued on another computer', () => {
-  it('stays on this computer when it works in the main folder itself: its work is among the owner’s pending changes', async () => {
+  it('goes as a shelve of its own files: yours and a secret stay, nothing here is undone or checked in, and there the shelve is applied, then deleted', async () => {
     const desk = await project();
     const laptop = await project();
+    writeFileSync(path.join(desk.root, 'Notes.txt'), 'mine\n');
+    desk.pending.set(desk.root, [['PR', 'Notes.txt']]);
     const ws = await desk.task('Jump higher');
-    await expect(continueOn({ from: mover(desk.mgr), to: mover(laptop.mgr), workspaceId: ws.id, fromPlace: { name: 'desk' }, toPlace: { name: 'laptop' }, projectThere: async () => laptop.id, sleep: async () => undefined })).rejects.toThrow(/stays on this computer/);
-    expect(desk.mgr.find(ws.id)?.archived).toBeUndefined();
+    await desk.mgr.markPoint(ws.id, 'req-1');
+    desk.agentWrites(desk.root, 'Main.cs', 'class Main { int v1; }\n');
+    desk.agentWrites(desk.root, 'New.cs', 'class New {}\n', 'PR');
+    desk.agentWrites(desk.root, '.env', 'KEY=1\n', 'PR');
+    await desk.mgr.land(ws.id, 'unused');
+    const before = desk.pending.get(desk.root);
+    const bytes = (): string[] => ['Main.cs', 'New.cs', 'Notes.txt', '.env'].map((f) => readFileSync(path.join(desk.root, f), 'utf8'));
+    const was = bytes();
+    laptop.shelve.apply = (cwd) => {
+      writeFileSync(path.join(cwd, 'Main.cs'), 'class Main { int v1; }\n');
+      writeFileSync(path.join(cwd, 'New.cs'), 'class New {}\n');
+      laptop.pending.set(cwd, [['CH', 'Main.cs'], ['CO+CP', 'New.cs']]);
+    };
+    const moved = await continueOn({ from: mover(desk.mgr), to: mover(laptop.mgr), workspaceId: ws.id, fromPlace: { name: 'desk' }, toPlace: { name: 'laptop' }, projectThere: async () => laptop.id, sleep: async () => undefined });
+
+    // Here: only the task's paths are shelved (the new one added first), and every file's state and content is as it was.
+    const names = (input?: string): string[] => (input ?? '').split('\n').map((f) => path.relative(desk.root, f));
+    expect(names(desk.calls.find((c) => verb(c) === 'shelveset create')!.input)).toEqual(['Main.cs', 'New.cs']);
+    expect(names(desk.calls.find((c) => c.args[0] === 'add')!.input)).toEqual(['New.cs']);
+    expect(desk.calls.some((c) => c.args[0] === 'undo')).toBe(false);
+    expect(toServer(desk.calls)).toEqual(['shelveset create']);
+    expect(desk.pending.get(desk.root)).toEqual(before);
+    expect(bytes()).toEqual(was);
+    expect(desk.mgr.find(ws.id)?.archived).toBe(true);
+    // There: a task in the mode with the shelve's files as its own; the shelve deleted once applied; the secret named.
+    expect(laptop.calls.filter((c) => c.args[0] === 'shelveset').map((c) => c.args.join(' '))).toEqual(['shelveset apply sh:12 --dontcheckout', 'shelveset delete sh:12']);
+    expect(Object.keys(laptop.mgr.find(moved)!.plasticTask!.pendingMode!.laid).sort()).toEqual(['Main.cs', 'New.cs']);
+    expect(laptop.mgr.loadHistory<{ text?: string }>(moved).some((l) => /Stayed on desk: \.env/.test(l.text ?? ''))).toBe(true);
+  });
+
+  it('a Straight to P task goes as a shelve too, nothing checked in, and goes on there in a folder of its own on P', async () => {
+    const desk = await project();
+    const laptop = await project();
+    const ws = await desk.mgr.createWorktree(desk.id, 'Jump higher', undefined, { landOnBase: true, copy: 'full' });
+    desk.agentWrites(ws.path, 'Main.cs', 'class Main { int v1; }\n');
+    laptop.shelve.apply = (cwd) => {
+      writeFileSync(path.join(cwd, 'Main.cs'), 'class Main { int v1; }\n');
+      laptop.pending.set(cwd, [['CH', 'Main.cs']]);
+    };
+    const moved = await continueOn({ from: mover(desk.mgr), to: mover(laptop.mgr), workspaceId: ws.id, fromPlace: { name: 'desk' }, toPlace: { name: 'laptop' }, projectThere: async () => laptop.id, sleep: async () => undefined });
+    expect(toServer(desk.calls)).toEqual(['shelveset create']);
+    expect(desk.mgr.find(ws.id)?.archived).toBe(true);
+    const there = laptop.mgr.find(moved)!;
+    expect(there).toMatchObject({ landOnBase: true, base: '/main' });
+    expect(there.branch).toBeUndefined();
+    expect(there.path).not.toBe(laptop.root);
+    expect(laptop.calls.filter((c) => c.args[0] === 'shelveset').map((c) => [c.cwd, c.args.join(' ')])).toEqual([[there.path, 'shelveset apply sh:12 --dontcheckout'], [laptop.root, 'shelveset delete sh:12']]);
+    expect(readFileSync(path.join(there.path, 'Main.cs'), 'utf8')).toBe('class Main { int v1; }\n');
+  });
+
+  it('a shelve that fails to apply part way leaves the main folder there as it was: only what it laid is taken back', async () => {
+    const laptop = await project();
+    const at = (rel: string): string => path.join(laptop.root, rel);
+    writeFileSync(at('Notes.txt'), 'mine\n');
+    laptop.pending.set(laptop.root, [['PR', 'Notes.txt']]);
+    laptop.kept.set(at('Main.cs'), 'class Main {}\n');
+    const before = laptop.pending.get(laptop.root);
+    const bytes = (): string[] => ['Main.cs', 'Enemy.cs', 'Notes.txt'].map((f) => readFileSync(at(f), 'utf8'));
+    const was = bytes();
+    laptop.shelve.apply = (cwd) => {
+      writeFileSync(path.join(cwd, 'Main.cs'), 'class Main { int v1; }\n');
+      writeFileSync(path.join(cwd, 'New.cs'), 'class New {}\n');
+      laptop.pending.set(cwd, [...(before ?? []), ['CH', 'Main.cs'], ['CO+CP', 'New.cs']]);
+      throw new Error('New.cs is locked');
+    };
+    const sent = { base: '/main', cs: 7, shelve: 12, files: [{ path: 'Main.cs', gone: false }, { path: 'New.cs', gone: false }] };
+    await expect(laptop.mgr.takePendingTask(laptop.id, 'Jump higher', sent)).rejects.toThrow(/locked/);
+    expect(laptop.pending.get(laptop.root)).toEqual(before);
+    expect(bytes()).toEqual(was);
+    expect(existsSync(at('New.cs'))).toBe(false);
   });
 });
 

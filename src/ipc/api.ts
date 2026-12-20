@@ -446,6 +446,8 @@ export const API = {
   // A Plastic task in pending changes mode: check in, from the main folder, the files it put there, with this comment → whether it was.
   // `follow`: the main folder is on an older changeset, and the owner asked to merge its branch's newest in first (B22-58).
   'workspaces.checkInPending': args(id, z.string().min(1).max(2000), opt(bool)),
+  // The owner's own comment in Check In…, kept when they close it without checking in (B22-111).
+  'workspaces.setCheckInDraft': args(id, z.string().max(2000)),
   'workspaces.prepareRemoval': args(id),
   'workspaces.applyEnvBack': args(id, opt(bool)),
   // A worktree's env changes stay there: not asked about again until they change (BLG-369).

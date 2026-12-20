@@ -246,6 +246,11 @@ export interface WorkspaceRecord {
     };
   };
   /**
+   * The check-in message for its work that isn't checked in yet (B22-111, plastic-pending.ts nextDraft): its agent's
+   * (`agent`), and the owner's own text from Check In… (`mine`); `newer`: the agent's came after it. A check-in clears it.
+   */
+  readonly checkinDraft?: CheckinDraft;
+  /**
    * After its PR merged: archive or delete it once the deploy on merge commit `sha` passes (core/ci/after-deploy.ts).
    * A failed deploy keeps it, and says so in its chat.
    */
@@ -279,6 +284,12 @@ export interface WorkspaceRecord {
    * checkout is no conversation of its own; opening it opens that chat, or the project's home.
    */
   readonly movedTo?: string;
+}
+
+export interface CheckinDraft {
+  readonly agent?: string;
+  readonly mine?: string;
+  readonly newer?: true;
 }
 
 export interface MergeWait {

@@ -43,8 +43,8 @@ export function WorkspaceShareSheet({ menu, close }: NativeMenuProps<'ws_share'>
   const what = ws.kind === 'chat' ? 'chat' : 'worktree';
   const rows = worktreeShareRows({ peers, self, members, network, projectShares, projects }, ws.id);
   const said = (p: Promise<unknown>): void => void p.catch((err: unknown) => toast(client, err instanceof Error ? err.message : String(err), 'warn'));
-  // A worktree with a branch can be forked to a friend's computer (BLG-1019), or sent to them; a chat can't.
-  const branch = ws.kind === 'worktree' && Boolean(ws.branch);
+  // A worktree with a branch can be forked to a friend's computer (BLG-1019), or sent to them; a chat can't. A Plastic task with none (pending changes, Straight to P) too: its pending work goes as a shelve.
+  const branch = ws.kind === 'worktree' && Boolean(ws.branch || ws.plasticTask);
   const forks = branch && Boolean(project?.root);
   const set = (row: WorktreeShareRow, access: ShareLevel | 'none'): void => {
     const where = { peerId: row.peerId, workspaceId: ws.id, ...(project ? { projectId: project.id } : {}) };

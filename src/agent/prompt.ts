@@ -9,6 +9,19 @@ import { CM_TEXT_DIFF } from './policy.js';
 import { SHELL_LIMIT_MS } from './runtime/types.js';
 
 /** A Plastic task: `cm diff` on a file opens a window, so the agent is told the text ways (B2-106). */
+/** A task whose work Beluga or the owner checks in (B22-111): its agent drafts that check-in's comment. */
+const checkinMessageLines = (into: string): string[] => [
+  'Every turn that changed files ends with one more step, even when you were asked to change nothing else (it changes no file): just before your',
+  'last answer, call mcp__beluga__set_checkin_message (load it with ToolSearch if it is not loaded yet) with the comment the check-in of this',
+  'task’s work gets. It says what changed and why, in the words of the work, not of this chat: a first line of about 70 characters, then a few',
+  `short lines when there is more than one change. Each call replaces the last, so it covers every change of this task not checked in yet (all`,
+  `files you made or changed since its last check-in), not only this turn's. Match the style of the last changesets on ${into}: read their`,
+  `comments once per task (\`cm find changeset "where branch='${into}' order by changesetid desc limit 5" --format="{comment}" --nototal\`) and`,
+  'write in their language. When they start with a task key (ABC-12), put this task’s key in front the same way if the request, the task’s name',
+  'or its board card gives one; never make one up.',
+  'A turn that changed no file does not call it.',
+];
+
 const CM_DIFF_LINE = `\`cm diff\` on a file or a revision opens a window nobody can close, so Beluga refuses it. To see a difference as text: ${CM_TEXT_DIFF}.`;
 
 /** `agent`: the agent this prompt is for ("You are kay's Codex"); default Claude, the runner's. */
@@ -247,6 +260,7 @@ export function buildPlasticTaskAppend(task: PlasticTaskPlace, landsOn?: string,
       'Sub-agents you start share this folder: there is no worktree isolation here (never ask for it), so give each one different files.',
       ...(task.leftOut?.length ? [`Art files (${task.leftOut.slice(0, 6).join(', ')}…) aren’t in this folder: never add, move or delete them here.`] : []),
       `Your last answer says the work is checked in on ${task.into} when your turn ends.`,
+      ...checkinMessageLines(task.into),
     ].join('\n');
   if (task.pending && task.mainFolder)
     return [
@@ -264,6 +278,7 @@ export function buildPlasticTaskAppend(task: PlasticTaskPlace, landsOn?: string,
       'Never write secrets into files here.',
       'Sub-agents you start share this folder: there is no worktree isolation here (never ask for it), so give each one different files.',
       `Your last answer says the work is pending changes in the main folder on ${task.into}, not checked in.`,
+      ...checkinMessageLines(task.into),
     ].join('\n');
   if (task.pending)
     return [
@@ -282,6 +297,7 @@ export function buildPlasticTaskAppend(task: PlasticTaskPlace, landsOn?: string,
       'Sub-agents you start share this folder: there is no worktree isolation here (never ask for it), so give each one different files.',
       ...(task.leftOut?.length ? [`Art files (${task.leftOut.slice(0, 6).join(', ')}…) aren’t in this folder: never add, move or delete them here.`] : []),
       `Your last answer says the work is in the main folder as pending changes on ${task.into}, not checked in.`,
+      ...checkinMessageLines(task.into),
     ].join('\n');
   return [
     '',

@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync,
 import os from 'node:os';
 import path from 'node:path';
 import { afterAll, afterEach, describe, expect, it, vi } from 'vitest';
-import { fakeCm } from './fake-cm.js';
+import { fakeCm, fakeShelve } from './fake-cm.js';
 
 /**
  * An external agent on a Plastic project (B2-56): each tool docs/external-agents.md lists for one
@@ -87,7 +87,9 @@ async function setup() {
     changesets.push({ id, branch, comment });
     return id;
   };
+  const shelve = fakeShelve(root, () => calls);
   const { cm, calls } = fakeCm((args, cwd) => {
+    if (args[0] === 'shelveset') return shelve(args, cwd);
     const branch = branches.get(cwd) ?? '/main/beluga-new';
     const top = header.repoWide ? Math.max(...changesets.map((c) => c.id)) : newest('/main');
     // A main folder switched to a changeset, as cm 11 prints it: no branch in the line.
@@ -362,6 +364,8 @@ describe('an external agent on a Plastic project', () => {
     const carry = await t.mgr.prepareCarry(t.project().id);
     const id = (await t.call('start_worktree', { project: 'game', message: 'Jump', name: 'jump' })).chatId as string;
     await carry.lay(id);
+    // As start_task does after it: the store has the task's record with what came along.
+    await t.ctl.refresh();
     t.wrote(id, 'Main.cs');
     writeFileSync(path.join(t.mgr.find(id)!.path, 'Main.cs'), 'class Main { int speed; }\n');
     t.wrote(id, 'Jump.cs');
