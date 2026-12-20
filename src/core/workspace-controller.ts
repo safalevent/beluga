@@ -1,4 +1,4 @@
-import type { BinarySides, KeepSides } from '../workspaces/plastic-tasks.js';
+import { type BinarySides, type KeepSides, isUnity } from '../workspaces/plastic-tasks.js';
 import { pickStarters, withStarters } from '../shared/starters.js';
 import { shortBranch } from '../shared/branch-label.js';
 import { CHAT_TITLE_MAX, chatTitleFrom, imageLinksAsWords, withoutImageLinks } from '../shared/attachment-links.js';
@@ -1068,7 +1068,7 @@ export class WorkspaceController {
       ...(ws.kind === 'worktree' && this.plasticOf(ws.projectId) ? { plastic: true as const } : {}),
       ...(ws.kind === 'worktree' && ws.carried?.files.length ? { carried: { from: ws.carried.from, paths: ws.carried.files.map((f) => f.path) } } : {}),
       // Straight to its branch with no branch of its own (B2-171): like pending changes mode, its agent never checks in; Beluga does, on the branch.
-      ...(ws.kind === 'worktree' && ws.plasticTask && (ws.branch || ws.plasticTask.pendingMode || ws.landOnBase) ? { plasticTask: { branch: ws.branch ?? ws.base ?? '', into: ws.base ?? 'main', ...(ws.plasticTask.pendingMode ? { pending: true as const, ...(inMainFolder(ws) ? { mainFolder: true as const } : {}) } : !ws.branch ? { pending: true as const, straight: true as const } : {}), ...(ws.copy === 'lean' && ws.leftOut ? { leftOut: ws.leftOut } : {}) } } : {}),
+      ...(ws.kind === 'worktree' && ws.plasticTask && (ws.branch || ws.plasticTask.pendingMode || ws.landOnBase) ? { plasticTask: { branch: ws.branch ?? ws.base ?? '', into: ws.base ?? 'main', ...(ws.plasticTask.pendingMode ? { pending: true as const, ...(inMainFolder(ws) ? { mainFolder: true as const } : {}) } : !ws.branch ? { pending: true as const, straight: true as const } : {}), ...(ws.copy === 'lean' && ws.leftOut ? { leftOut: ws.leftOut } : {}), ...(isUnity(ws.path) ? { unity: true as const } : {}) } } : {}),
       ...this.prTitleRuleOf(ws),
       ...(syncMain ? { syncMain } : {}),
       // A plan's conversation, wherever it is (a main folder, a worktree, a chat in no project).

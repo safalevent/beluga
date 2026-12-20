@@ -806,6 +806,31 @@ export const inside = (root: string, rel: string): string | undefined => {
   return target.startsWith(path.resolve(root) + path.sep) ? target : undefined;
 };
 
+/** A Unity project: its `.meta` files travel with their assets (Unity's Plastic plugin pairs them; cm doesn't). */
+export const isUnity = (dir: string): boolean => existsSync(path.join(dir, 'ProjectSettings', 'ProjectVersion.txt'));
+const inAssets = (rel: string): boolean => /^assets\/./i.test(rel) && !/\.meta$/i.test(rel);
+
+/**
+ * A Unity project's moved or deleted assets take their `.meta` along (B22-93): cm 11 moves `Assets/Enemy.cs` and
+ * leaves `Enemy.cs.meta` behind (lab fit E8), a stale GUID for teammates. → whether cm moved or removed one.
+ */
+export async function pairMetas(cm: CmRunner, dir: string, files: readonly PendingFile[]): Promise<boolean> {
+  if (!isUnity(dir)) return false;
+  const pending = new Set(files.map((f) => f.path.toLowerCase()));
+  const has = (rel: string): boolean => existsSync(path.join(dir, rel));
+  let paired = false;
+  for (const f of files) {
+    if (f.state === 'renamed' && f.from && inAssets(f.from) && has(`${f.from}.meta`) && !has(`${f.path}.meta`) && !pending.has(`${f.from}.meta`.toLowerCase())) {
+      await cm(dir, ['mv', path.join(dir, `${f.from}.meta`), path.join(dir, `${f.path}.meta`)]);
+      paired = true;
+    } else if (f.state === 'deleted' && inAssets(f.path) && has(`${f.path}.meta`) && !pending.has(`${f.path}.meta`.toLowerCase())) {
+      await cm(dir, ['remove', path.join(dir, `${f.path}.meta`)]);
+      paired = true;
+    }
+  }
+  return paired;
+}
+
 /**
  * Check in everything in the task's folder (new files too). A code-only task's cloak file steps out
  * of the folder for it (`--all --private` would take it), so it never reaches the server; a change
@@ -814,9 +839,12 @@ export const inside = (root: string, rel: string): string | undefined => {
  * with any of them pending, only the other paths are checked in, by name.
  */
 export async function checkinTask(cm: CmRunner, dir: string, message: string, leave: readonly string[] = []): Promise<boolean> {
-  const all = await statusFiles(cm, dir);
+  const first = await statusFiles(cm, dir);
+  const all = (await pairMetas(cm, dir, first)) ? await statusFiles(cm, dir) : first;
   if (all.some((f) => f.path === CLOAK && f.state !== 'untracked') || (await cloakEdited(cm, dir))) throw new Error(CLOAK_CHANGED);
-  const left = (f: PendingFile): boolean => leave.includes(f.path) || (f.from !== undefined && leave.includes(f.from));
+  // An asset left out leaves its .meta out with it.
+  const asset = (p: string): string => p.replace(/\.meta$/i, '');
+  const left = (f: PendingFile): boolean => leave.includes(f.path) || leave.includes(asset(f.path)) || (f.from !== undefined && (leave.includes(f.from) || leave.includes(asset(f.from))));
   if (all.some(left)) {
     const own = all.filter((f) => f.path !== CLOAK && !left(f)).map((f) => f.path);
     if (!own.length) return false;
@@ -861,7 +889,11 @@ export async function checkinMainPaths(cm: CmRunner, root: string, paths: readon
   // Lowercase everywhere: it only picks from cm's own list, and Windows and macOS folders ignore case.
   const under = (file: string, rel: string): boolean => file.toLowerCase() === rel.toLowerCase() || file.toLowerCase().startsWith(`${rel.toLowerCase()}/`);
   // A move matches by its old path too; its new path is what cm checks in.
-  const pending = (await pendingFiles(cm, root)).filter((f) => f.path !== CLOAK && named.some((rel) => under(f.path, rel) || (f.from !== undefined && under(f.from, rel)))).map((f) => f.path);
+  const pick = (files: readonly PendingFile[]): PendingFile[] => files.filter((f) => f.path !== CLOAK && named.some((rel) => under(f.path, rel) || (f.from !== undefined && under(f.from, rel))));
+  // Unity (B22-93): each named asset's .meta goes with it, moved or removed along first when it was left behind.
+  if (isUnity(root)) named.push(...named.filter(inAssets).map((rel) => `${rel}.meta`));
+  const listed = await pendingFiles(cm, root);
+  const pending = pick((await pairMetas(cm, root, pick(listed))) ? await pendingFiles(cm, root) : listed).map((f) => f.path);
   if (!pending.length) return { checkedIn: [] };
   const list = cmPaths(pending.map((f) => path.join(root, f)));
   // --dependencies: a new file's new folder goes in with it (cm refuses the file alone).
