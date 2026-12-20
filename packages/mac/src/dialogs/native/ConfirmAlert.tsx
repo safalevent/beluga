@@ -234,7 +234,7 @@ export function ConfirmAlert({ menu, close }: NativeMenuProps<'confirm'>) {
                 <>This deletes the conversation. The task’s files in your main folder stay as they are.</>
               ) : worktree && ws.plasticTask ? (
                 <>
-                  This deletes the task’s folder and the conversation. {ws.plasticTask.pendingMode ? 'What it put in the main folder stays there.' : <>What is checked in on <code>{ws.branch ?? ''}</code> stays on Plastic.</>}
+                  This deletes the task’s folder and the conversation. {ws.plasticTask.pendingMode ? 'What it put in the main folder stays there.' : <>What is checked in on <code>{ws.branch || ws.base}</code> stays on Plastic.</>}
                   {changed ? <> <strong>{count(changed, 'pending file')}</strong> not checked in (see Changes) {changed === 1 ? 'goes' : 'go'} with the folder.</> : null}
                 </>
               ) : worktree ? (

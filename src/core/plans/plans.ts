@@ -516,7 +516,7 @@ export class Plans {
     const pr: PlanPr = { number, url, state, title, draft, checks, ...(review ? { review } : {}), ...(conflicts ? { conflicts } : {}), ...(autoMerge ? { autoMerge } : {}), ...(mergeState ? { mergeState } : {}) };
     const notes: PlanEvent[] = [];
     const at = this.now();
-    if (!before || before.number !== pr.number) notes.push(event({ kind: 'beluga' }, 'note', `opened pull request #${pr.number}${where}: ${plan.branch ?? 'the plan’s branch'} → main`, at));
+    if (!before || before.number !== pr.number) notes.push(event({ kind: 'beluga' }, 'note', pr.url ? `opened pull request #${pr.number}${where}: ${plan.branch ?? 'the plan’s branch'} → main` : `found Plastic review #${pr.number}${where} of ${plan.branch ?? 'the plan’s branch'}`, at));
     if (pr.state === 'CLOSED' && before?.state !== 'CLOSED') notes.push(event({ kind: 'beluga' }, 'problem', `pull request #${pr.number}${where} was closed without merging: its tasks stay merged into the plan`, at));
     return this.setAlong(id, project, { pr }, notes);
   }

@@ -70,7 +70,7 @@ export function sessionPlastic(session: Session): PlasticPort {
         const [head, pending] = await Promise.all([headOf(cm, project.root), pendingFiles(cm, project.root)]);
         // Pinned to a changeset (no branch): which branch that changeset is on, so the agent knows where to switch.
         const pinned = !head.branch && head.changeset !== undefined ? await changesetBranch(cm, project.root, head.changeset).catch(() => undefined) : undefined;
-        const where = head.branch ? { branch: head.branch, ...(head.changeset !== undefined ? { changeset: head.changeset } : {}), behind: head.atHead === false } : { onChangeset: true, ...(head.changeset !== undefined ? { changeset: head.changeset } : {}), ...(pinned ? { changesetOnBranch: pinned } : {}), note: 'The main folder is on a changeset, not on a branch: tasks and merges go on, and plastic_update_main is refused until it is switched to a branch in Plastic.' };
+        const where = head.branch ? { branch: head.branch, ...(head.changeset !== undefined ? { changeset: head.changeset } : {}), behind: head.atHead === false } : { onChangeset: true, ...(head.changeset !== undefined ? { changeset: head.changeset } : {}), ...(pinned ? { changesetOnBranch: pinned } : {}), note: 'The main folder is on a changeset, not on a branch: tasks and merges go on, and plastic_update_main moves it to the newest changeset of its branch.' };
         // As a new task picks it: the branch set in Project Settings, else the main folder's (or its changeset's).
         const startsFrom = await ctl().manager.workedOn(project, Promise.resolve(head)).catch(() => project.base);
         return { project: project.name, mainFolder: where, tasksStartFrom: startsFrom, ...pendingOf(pending) };

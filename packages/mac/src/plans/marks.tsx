@@ -153,7 +153,7 @@ export function Said({ line, className }: { line: Headline; className?: string }
       <span className={p.saidText}>
         {line.who === 'you' ? <strong className={p.saidYou}>You: </strong> : null}
         {/* After "You: " a sentence goes on in lower case; another language says the whole sentence its own way (the lower case would no longer match its catalog). */}
-        {line.who === 'you' ? (translated(line.text) ?? line.text.charAt(0).toLowerCase() + line.text.slice(1)) : line.text}
+        {line.who === 'you' ? (translated(line.text) ?? (/^(Plastic|GitHub|Beluga)\b/.test(line.text) ? line.text : line.text.charAt(0).toLowerCase() + line.text.slice(1))) : line.text}
       </span>
     </span>
   );
