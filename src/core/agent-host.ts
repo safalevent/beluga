@@ -1,4 +1,6 @@
 import { actingVia, asActingAgent } from './acting-agent.js';
+import { writeLockGate } from '../workspaces/plastic-locks.js';
+import { runCm } from '../workspaces/plastic.js';
 import { type OrchestrateOpts, buildOrchestrateAppend, vetChatRun } from '../agent/orchestrate.js';
 import { isWorkChat } from '../shared/chat-work.js';
 import { randomUUID } from 'node:crypto';
@@ -1961,6 +1963,8 @@ export class AgentHost {
         ...(body.viaAgent && from !== this.selfId ? { onAnswered: (text: string) => this.emitAgent(body.requestId, from, 'answered', text, body.channel) } : {}),
         onFileTouched: (abs) => this.announceAgentFocus(abs),
         canUseTool: (toolName, input) => this.authorizeTool(external ?? from, requesterName, toolName, input, body.channel, place?.cwd),
+        // A Plastic task: a file someone else holds locked is refused before it's written, and a lockable one is checked out (B22-94).
+        ...(place?.plasticTask ? { beforeTool: writeLockGate(runCm, place.cwd, place.plasticTask.branch) } : {}),
         // Only your own Claude may ask for a .env file; for anyone else it stays refused.
         ...(yours ? { canUseSecret: (toolName: string, input: Record<string, unknown>) => this.authorizeSecret(toolName, input, body.channel, place?.cwd, external) } : {}),
         ...(lane.pastes ? { pastes: lane.pastes } : {}),

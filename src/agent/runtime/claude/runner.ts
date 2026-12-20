@@ -441,6 +441,8 @@ export function createClaudeBackend(opts: ClaudeBackendOptions): AgentBackend {
                   const judged = confined ?? toolInput;
                   const decision = decideTool(hookInput.tool_name, judged, policy);
                   if (decision === 'deny') return verdict('deny', denyReason(hookInput.tool_name, judged, policy));
+                  const before = await input.beforeTool?.(hookInput.tool_name, judged);
+                  if (before) return verdict('deny', before);
                   // The plan file it writes: what the card shows when ExitPlanMode brings no plan text.
                   planFile = planFileOf(hookInput.tool_name, judged, policy) ?? planFile;
                   // A sub-agent is told where its own scratch folder is, so what it makes shows on its page.
