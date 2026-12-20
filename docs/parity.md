@@ -913,7 +913,7 @@ Columns: **Core** is the API method or intent it uses; **Mac** is where you find
 | `git.agentReview` | ✓ a Plastic-mode task's Merge sheet: the agent's ship-or-hold line on its branch when you ask for it (Beluga writes the change to a patch file; the agent reads it with no shell), kept until the branch gets a new changeset. Git's Merge sheet has none. The phone: not yet |
 | `git.filters` | ✓ History's Branch and Author pop-ups. Plastic: the server's branches, no tags and no Path box |
 | `git.worktreeAt` | ✓ a commit in History › Start a Worktree Here. Plastic: a task under the changeset's branch, at that changeset |
-| `git.label` | ✓ a Plastic changeset in History › Label This Changeset… (`cm label create`). Git: none (no tag button). The phone: not yet |
+| `git.label` | ✓ a Plastic changeset in History › Label This Changeset… (`cm label create`). Git: none (no tag button). Not on the phone |
 | `web.link` | ✓ Settings › Advanced › Web access: turning on Open Beluga in a browser, and New Link (a one-time join link, 10 minutes, as a QR with Copy, under the address picked in Reached from; opens the web port first when it's closed); `beluga web` prints one |
 | `web.sessions.list` | ✓ Settings › Advanced › Web access: the browsers let in (name, let in, last seen) and whether the port is open; `beluga web sessions` |
 | `web.sessions.revoke` | ✓ a browser's Remove in Settings › Advanced › Web access (its sockets close at once, its page locks); `beluga web revoke <id or name>` |

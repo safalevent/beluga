@@ -822,6 +822,35 @@ describe('Check In… in pending changes mode', () => {
     expect(toasts.at(-1)).toContain('ignore.conf');
     Object.assign(m, real);
   });
+
+  it('nothing of the task pending: the answer says so where you pressed, not in a toast (B22-105)', async () => {
+    const mgr = ctl.manager;
+    vi.spyOn(mgr, 'find').mockReturnValue({ id: 'w1', name: 'task', base: '/main', path: repo, projectRoot: repo, plasticTask: { pendingMode: { laid: {} } } } as unknown as Workspace);
+    vi.spyOn(mgr, 'checkInPending').mockResolvedValue({ checkedIn: [] } as never);
+    const before = toasts.length;
+    expect(await ctl.checkInPending('w1', 'Ignore exports')).toMatchObject({ ok: false, reason: 'nothing' });
+    expect(toasts.length).toBe(before);
+    vi.restoreAllMocks();
+  });
+});
+
+describe('a new Plastic task whose instant copy couldn’t be made (T13, B22-100)', () => {
+  it('says in its chat that its folder was downloaded, and why', async () => {
+    const mgr = ctl.manager;
+    vi.spyOn(mgr, 'createWorktree').mockResolvedValue({ id: 't13', name: 'jump', kind: 'worktree', projectId: 'p', path: repo, projectRoot: repo, branch: '/main/beluga-jump', plasticTask: { rep: 'r', baseCs: 1, workspace: 'w' } } as unknown as Workspace);
+    vi.spyOn(mgr, 'takeCopyNote').mockReturnValueOnce('This folder was downloaded: the instant copy couldn’t be made (a file is locked).');
+    await ctl.newWorktree('p', 'jump', { quiet: true });
+    expect(store.getState().log.some((l) => l.channel === 'ws:t13' && l.type === 'system' && l.text.includes('a file is locked'))).toBe(true);
+    vi.restoreAllMocks();
+  });
+});
+
+describe('a Plastic conflict’s binary sides (B22-105)', () => {
+  it('a read that fails throws with its reason, instead of an empty list that hides the picker', async () => {
+    vi.spyOn(ctl.manager, 'binarySides').mockRejectedValue(new Error('cm diff failed'));
+    await expect(ctl.binarySides('w1')).rejects.toThrow(/cm diff failed/);
+    vi.restoreAllMocks();
+  });
 });
 
 describe('pending changes tasks in a Plastic main folder (B22-41)', () => {

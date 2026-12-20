@@ -222,7 +222,8 @@ export function toolbarActions(state: AppState, ws: Workspace): ToolbarActions {
   const buttons = workspaceButtons(state, ws);
   // Not for worktrees another tool made: those are removed on the Worktrees page (their branch kept).
   const withDelete = !ws.archived && ws.kind !== 'main' && !ws.external && !buttons.some((b) => b.action === 'delete') && !state.prefs.hiddenButtons.includes('delete');
-  const own = [...buttons.map((b) => {
+  // A Plastic task has no pull request: Merge… and Request Plastic Review are its ways (B22-114).
+  const own = [...buttons.filter((b) => !(ws.plasticTask && b.action === 'pr')).map((b) => {
     // While the run script runs, its button stops it.
     if (b.action === 'run' && runRunning(state, ws.id)) return { ...toAction(b, pr), id: 'stop_run', action: 'stop_run' as const, label: 'Stop Running', icon: 'stop' as const, hint: 'Stop the run script', ...keysOf('stop_run') };
     return toAction(b, pr);

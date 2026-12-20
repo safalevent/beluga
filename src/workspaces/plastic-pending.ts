@@ -36,6 +36,8 @@ import type { CheckinDraft } from './types.js';
 /** Per path (from the folder's top, "/" between): the hash of what Beluga put in the main folder; GONE: it deleted the file there. */
 export type Laid = Readonly<Record<string, string>>;
 const GONE = 'gone';
+const caseless = process.platform === 'win32' || process.platform === 'darwin';
+const key = (rel: string): string => (caseless ? rel.toLowerCase() : rel);
 
 // shortcut: every pending file is read whole to hash it, on each landing and Check; compare size and time first if big art makes that slow.
 const sig = (root: string, rel: string): string => {
@@ -94,7 +96,8 @@ function workOf(dir: string, files: readonly PendingFile[]): Work[] {
     }
   };
   for (const f of files) {
-    if (f.from) add({ path: f.from, gone: true, fresh: false });
+    // A move only by letter case (cm prints one MV line) is one file on a disk that ignores case: never a delete of itself too (B22-105).
+    if (f.from && key(f.from) !== key(f.path)) add({ path: f.from, gone: true, fresh: false });
     const abs = path.join(dir, ...f.path.split('/'));
     const fresh = f.state === 'untracked' || f.state === 'added' || f.state === 'renamed';
     if (f.state === 'deleted' || !existsSync(abs)) add({ path: f.path, gone: true, fresh: false });
@@ -573,8 +576,6 @@ const FILE_TOOLS: Readonly<Record<string, string>> = { Write: 'file_path', Edit:
 const CM_WRITES = new Set(['add', 'mv', 'move', 'rm', 'remove']);
 /** A shell command that only waits: `sleep 30`, `python -c "import time; time.sleep(30)"`. */
 const ONLY_WAITS = /^\s*(sleep\s+[\d.]+[smh]?|python3?\s+-c\s+(["'])import time;?\s*time\.sleep\([\d.]+\)\2)\s*$/;
-const caseless = process.platform === 'win32' || process.platform === 'darwin';
-const key = (rel: string): string => (caseless ? rel.toLowerCase() : rel);
 
 /** The paths a shell command's cm add/mv/rm names (`cm add -R Art "New Folder"`), as given. */
 export function cmWritten(command: string): string[] {

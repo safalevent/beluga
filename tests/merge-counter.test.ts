@@ -76,7 +76,7 @@ describe('MergeCounter', () => {
     controller.merged('w3');
     controller.merged('gone');
     expect(counter.merges).toBe(1);
-    expect(store.getState().support).toEqual({ merges: 1, starShown: false });
+    expect(store.getState().support).toEqual({ merges: 1, starShown: false, lastRoot: '/code/app' });
     counter.stop();
   });
 
@@ -108,7 +108,7 @@ describe('MergeCounter', () => {
     controller.merged('w1');
     controller.merged('w2');
     expect(again.merges).toBe(2);
-    expect(store.getState().support).toEqual({ merges: 2, starShown: true });
+    expect(store.getState().support).toMatchObject({ merges: 2, starShown: true });
     expect(loadSupportFile(file).counted).toHaveLength(2);
     again.stop();
   });
@@ -154,12 +154,12 @@ describe('MergeCounter', () => {
     const counter = new MergeCounter({ store, file: null, controller });
     controller.merged('a');
     controller.merged('b');
-    expect(store.getState().support).toEqual({ merges: 2, starShown: false });
+    expect(store.getState().support).toMatchObject({ merges: 2, starShown: false }); expect(store.getState().support.due).toBeUndefined();
     controller.merged('c');
-    expect(store.getState().support).toEqual({ merges: 3, due: 'star', starShown: false });
+    expect(store.getState().support).toMatchObject({ merges: 3, due: 'star', starShown: false });
     counter.answer('star', 'later');
     controller.merged('d');
-    expect(store.getState().support).toEqual({ merges: 4, starShown: true });
+    expect(store.getState().support).toMatchObject({ merges: 4, starShown: true }); expect(store.getState().support.due).toBeUndefined();
     counter.stop();
   });
 

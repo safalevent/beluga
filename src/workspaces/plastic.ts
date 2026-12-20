@@ -116,7 +116,7 @@ const OWN_MAX = 5000;
 const own = new Set<string>();
 // shortcut: kept in memory, so a changeset Beluga made just before a restart counts as anyone's once; persist it if that matters.
 export function noteOwnChangesets(out: string): void {
-  for (const m of out.matchAll(/^Created changeset cs:(\d+)@br:[^@\r\n]*@(.+?)(?:\s+\(mount:[^)\r\n]*\))?\s*$/gm)) {
+  for (const m of out.matchAll(/^Created changeset cs:(\d+)@(?:br:)?[^@\r\n]*@(.+?)(?:\s+\(mount:[^)\r\n]*\))?\s*$/gm)) {
     own.add(`${m[2]}#${m[1]}`);
     if (own.size > OWN_MAX) own.delete(own.values().next().value!);
   }

@@ -1605,7 +1605,7 @@ export async function followBranch(cm: CmRunner, root: string, into?: string, ca
         // Only a task's files stop it: Resolve Conflicts… keeps one side of each (B22-81).
         if (!merged.ok && opts.task && !yours.length)
           return { kind: 'skipped', clash: true, branch: head.branch, sides: merged.files, message: `Nothing changed: ${names(merged.files)} changed in ${opts.update ? 'a task' : 'this task'} and on ${head.branch}, and can’t be merged as text. Pick the side to keep in Resolve Conflicts…, or undo the task’s change${opts.update ? '' : ', then Check In… again'}` };
-        if (!merged.ok) return { kind: 'skipped', clash: true, branch: head.branch, message: `Plastic has newer versions of ${merged.files.length === 1 ? 'a file' : `${merged.files.length} files`} you changed here (${merged.files.slice(0, 3).join(', ')}${merged.files.length > 3 ? '…' : ''}), and ${merged.files.length === 1 ? 'it doesn’t merge by itself' : 'they don’t merge by themselves'}. Update in the Plastic client (it merges them; you settle the lines both changed), undo yours, or let your agent handle it` };
+        if (!merged.ok) return { kind: 'skipped', clash: true, branch: head.branch, message: `Plastic has newer versions of ${merged.files.length === 1 ? 'a file' : `${merged.files.length} files`} you changed here (${merged.files.slice(0, 3).join(', ')}${merged.files.length > 3 ? '…' : ''}), and ${merged.files.length === 1 ? 'it doesn’t merge by itself' : 'they don’t merge by themselves'}. Update in the Plastic client (it merges them; you settle what both changed), undo yours, or let your agent handle it` };
         around = merged.files;
       }
     }

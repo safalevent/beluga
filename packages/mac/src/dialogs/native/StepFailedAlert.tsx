@@ -36,6 +36,7 @@ export function StepFailedAlert({ sheet, close }: { sheet: Extract<NativeSheet, 
     close();
     askBeforeWork(sheet.wsId, 'merge_claude');
   };
+  if (sheet.reason === 'nothing') return <Alert icon="check" tone="info" title="Nothing to check in" message={<p className={s.said}>{sheet.error}</p>} confirm={{ label: 'OK', onClick: close }} cancel={false} onCancel={close} />;
   if (sheet.reason === 'yours') return <Alert icon="alert" tone="caution" title={`${sheet.label.replace(/…$/, '')} didn’t go through`} message={<p className={s.said}>{sheet.error}</p>} confirm={{ label: 'OK', onClick: close }} cancel={false} onCancel={close} />;
   if (sheet.reason === 'sides')
     return <Alert icon="alert" tone="caution" title={`${sheet.label.replace(/…$/, '')} didn’t go through`} message={<p className={s.said}>{sheet.error}</p>} confirm={{ label: 'Resolve Conflicts…', onClick: resolve }} cancel="Close" onCancel={close} />;

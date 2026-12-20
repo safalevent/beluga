@@ -359,6 +359,7 @@ function Properties({ item, save }: { item: Sentinel; save: (patch: SentinelPatc
   const all = useApp((st) => st.projects);
   const agents = useAgentEntries({ project: item.projectId });
   const projects = all.filter((p) => p.root && !p.error);
+  const plastic = Boolean(all.find((p) => p.id === item.projectId)?.plastic);
   const agent = sharedAgent(item.steps);
   const claudeSteps = item.steps.some((x) => x.kind === 'claude');
   const limits: number[] = TIME_LIMITS.includes(item.limits.minutes as (typeof TIME_LIMITS)[number]) ? [...TIME_LIMITS] : [...TIME_LIMITS, item.limits.minutes].sort((x, y) => x - y);
@@ -380,7 +381,7 @@ function Properties({ item, save }: { item: Sentinel; save: (patch: SentinelPatc
           label="Access"
           size="small"
           value={item.access}
-          options={ACCESS.map((x) => ({ value: x, label: ACCESS_INFO[x].label, description: accessSentence(x, item.steps) }))}
+          options={ACCESS.map((x) => ({ value: x, label: ACCESS_INFO[x].label, description: accessSentence(x, item.steps, plastic) }))}
           onChange={(access) => {
             // Less access than its steps need: say which step, before it's refused.
             if (accessRank(access) < accessRank(item.access)) {
@@ -392,7 +393,7 @@ function Properties({ item, save }: { item: Sentinel; save: (patch: SentinelPatc
         />
       </Prop>
       <p className={s.accessHint}>
-        {accessSentence(item.access, item.steps)}.
+        {accessSentence(item.access, item.steps, plastic)}.
       </p>
       {claudeSteps ? (
         <Prop label="Agent">

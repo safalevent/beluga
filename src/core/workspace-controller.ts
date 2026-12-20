@@ -202,7 +202,7 @@ export const pendingBackWords = (back: PendingRewind): string =>
   back.kind === 'done' && back.mainKept
     ? `${pendingBackWords({ kind: 'done', left: back.left })} Your main folder still has the later files: click Put in the Main Folder to see why.`
     : back.kind === 'done' && back.kept?.length
-    ? ` This task’s files are as they were then, except ${namesOf(back.kept)}: changed since outside this task, so kept as ${back.kept.length === 1 ? 'it is' : 'they are'}.`
+    ? ` This task’s files are as they were then, except ${namesOf(back.kept)}: ${back.kept.length === 1 ? 'it was' : 'they were'} changed since in the main folder (by you or another task), so ${back.kept.length === 1 ? 'it stays' : 'they stay'} as ${back.kept.length === 1 ? 'it is' : 'they are'}.`
     : back.kind === 'done'
     ? back.left.length
       ? ` The files are as they were then, except ${namesOf(back.left)}: the branch changed ${back.left.length === 1 ? 'it' : 'them'} since.`
@@ -2549,7 +2549,7 @@ export class WorkspaceController {
   }
 
   /** Pending changes mode: check in, from the main folder, what this task put there (WorkspaceManager.checkInPending). → whether it was. */
-  async checkInPending(id: string, comment: string, follow = false): Promise<boolean | { readonly ok: false; readonly reason: 'yours' | 'sides'; readonly message: string }> {
+  async checkInPending(id: string, comment: string, follow = false): Promise<boolean | { readonly ok: false; readonly reason: 'yours' | 'sides' | 'nothing'; readonly message: string }> {
     // What can't be put in the main folder says why in the landing's own words (the check-in would only say "put it there first").
     const ws = this.deps.manager.find(id);
     // A task in the main folder itself (B22-41) has nothing to put there: its files are there already.
@@ -2584,7 +2584,8 @@ export class WorkspaceController {
     }
     if (!out.checkedIn.length) {
       if (merged) this.deps.store.dispatch({ type: 'system', channel, text: `Updated the main folder to the newest ${on}.${merged}` });
-      return (this.deps.toast('Nothing of this task is pending in the main folder', 'info'), false);
+      // Said where you pressed (B22-105): an info toast is never seen on the Mac.
+      return { ok: false, reason: 'nothing', message: 'Nothing of this task is pending in the main folder: there is nothing to check in.' };
     }
     const said = `Checked in ${out.checkedIn.length} file${out.checkedIn.length === 1 ? '' : 's'}${out.changeset !== undefined ? ` as cs:${out.changeset}` : ''}`;
     this.deps.toast(said, 'success');
@@ -2808,7 +2809,12 @@ export class WorkspaceController {
 
   /** A Plastic task's files that aren't text and changed on both sides, for the conflict sheet to ask which side to keep (B2-108). */
   async binarySides(id: string): Promise<readonly BinarySides[]> {
-    return (await this.act('Couldn’t read the conflict', () => this.deps.manager.binarySides(id))) ?? [];
+    // A read that fails throws (B22-105): an empty list would show no picker and let Solve Conflict go as if no file were binary.
+    try {
+      return await this.deps.manager.binarySides(id);
+    } catch (err) {
+      throw new Error(`Couldn’t read the conflict: ${errorText(err)}`);
+    }
   }
 
   /**

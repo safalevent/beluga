@@ -383,9 +383,11 @@ describe('Plastic', () => {
     // cm 11 ends the line with the mount (lab c run).
     noteOwnChangesets('Checking in…\r\nCreated changeset cs:58@br:/main@Cloud Repositories/game@org@unity (mount:\'/\')\r\n');
     noteOwnChangesets('Created changeset cs:60@br:/main@other@local\n'); // the same number in another repository is not ours here
+    // cm 11's merge-to names the branch without br: (B22-24 S4).
+    noteOwnChangesets('Created changeset cs:59@/main@Cloud Repositories/game@org@unity (mount:\'/\')\n');
     const own = (id: number): boolean => madeByBeluga('Cloud Repositories/game@org@unity', id);
-    const s = plasticStep('/main', parseChangesets(out([60, 'ada', 'c'], [59, 'bo', 'b'], [58, 'me', 'beluga'], [57, 'bo', 'old'])), { changeset: 57 }, own);
-    expect(s.events.map((e) => (e.payload as { changeset: number }).changeset)).toEqual([59, 60]);
+    const s = plasticStep('/main', parseChangesets(out([60, 'ada', 'c'], [59, 'me', 'merge'], [58, 'me', 'beluga'], [57, 'bo', 'old'])), { changeset: 57 }, own);
+    expect(s.events.map((e) => (e.payload as { changeset: number }).changeset)).toEqual([60]);
     expect(s.cursor).toEqual({ changeset: 60 });
     expect(plasticStep('/main', parseChangesets(out([58, 'me', 'beluga'])), { changeset: 57 }, own)).toEqual({ events: [], cursor: { changeset: 58 } });
   });

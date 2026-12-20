@@ -118,7 +118,7 @@ export function DeleteArchivedAlert({ item, onCancel, onDelete }: { item: Overvi
                 </>
               ) : (
                 <>
-                  This deletes the task and the conversation. What is checked in on <code>{w.branch}</code> stays on Plastic.
+                  This deletes the task and the conversation. What is checked in on <code>{w.branch || w.base}</code> stays on Plastic.
                 </>
               )
             ) : branch ? (

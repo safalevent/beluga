@@ -734,9 +734,14 @@ export function chatChoices(network: { readonly friends: ReadonlyArray<{ readonl
 export const mergeWords = (step: Pick<MergeStep, 'require'>): string =>
   step.require.approval ? 'It merges once the checks pass, the agent’s review says ship, and you tap Merge (here or on your phone).' : 'It merges by itself once the checks pass and the agent’s review says ship. A hold still asks you.';
 
-/** The access sentence, as the picker shows it (Ship says when a merge goes by itself). */
-export function accessSentence(access: Access, steps: readonly Step[]): string {
-  if (access === 'ship' && steps.some((st) => st.kind === 'merge' && !st.require.approval)) return 'Your agent can change code in a worktree, open pull requests, and merge by itself when the checks pass';
+/** The access sentence, as the picker shows it (Ship says when a merge goes by itself); a Plastic project's says task branch and check in. */
+export function accessSentence(access: Access, steps: readonly Step[], plastic = false): string {
+  const byItself = access === 'ship' && steps.some((st) => st.kind === 'merge' && !st.require.approval);
+  if (plastic && access !== 'look') {
+    const work = 'Your agent can change code on a task branch of its own and check it in';
+    return access === 'work' ? work : `${work}, and merge it ${byItself ? 'by itself when the checks pass' : 'when the checks pass and you’ve approved'}`;
+  }
+  if (byItself) return 'Your agent can change code in a worktree, open pull requests, and merge by itself when the checks pass';
   return ACCESS_INFO[access].sentence;
 }
 

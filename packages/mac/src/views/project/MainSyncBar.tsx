@@ -38,6 +38,8 @@ const fetchDialog = (message: string, detail?: string): Dialog => ({ kind: 'clau
 
 /** A Plastic main folder on a changeset (plastic-tasks.ts onChangeset): only the owner's switch in Plastic gets it updating again, so no agent is offered. */
 const PINNED = /not on a branch|Switch the main folder to a branch/;
+/** A Plastic press that threw, said in a dialog (B22-105). */
+const FAILED: Record<'update' | 'push' | 'switch' | 'claude' | 'fork', string> = { update: 'Couldn’t update from Plastic', push: 'Couldn’t check in to Plastic', switch: 'Couldn’t switch', claude: 'Couldn’t start your agent', fork: 'Couldn’t sync the fork' };
 
 const errorText = (err: unknown): string => (err instanceof Error ? err.message : String(err));
 const plural = (n: number, word: string): string => `${n} ${word}${n === 1 ? '' : 's'}`;
@@ -66,6 +68,8 @@ export function MainSyncBar({ project, line }: { project: Project; line: MainLin
   const sync = project.sync;
   const [busy, setBusy] = useState<'update' | 'push' | 'switch' | 'claude' | 'fork'>();
   const [dialog, setDialog] = useState<Dialog>();
+  /** What the last Plastic press found with nothing to do ("up to date"), said in the bar: the Mac draws no toasts. */
+  const [note, setNote] = useState<string>();
   const now = useNow(30_000);
   const claude = useClaudeUpdating(project);
   const branch = line.branch ?? 'main';
@@ -81,10 +85,13 @@ export function MainSyncBar({ project, line }: { project: Project; line: MainLin
 
   const run = async <T,>(what: 'update' | 'push' | 'switch' | 'claude' | 'fork', job: () => Promise<T>): Promise<T | undefined> => {
     setBusy(what);
+    setNote(undefined);
     try {
       return await job();
     } catch (err) {
-      toast(client, errorText(err), 'error');
+      // Said where you pressed (B22-105): a toast alone is never seen on the Mac.
+      if (plastic) setDialog({ kind: 'said', title: FAILED[what], message: errorText(err) });
+      else toast(client, errorText(err), 'error');
       return undefined;
     } finally {
       setBusy(undefined);
@@ -101,6 +108,10 @@ export function MainSyncBar({ project, line }: { project: Project; line: MainLin
       // B22-62: your own files the update merged with markers, or kept over Plastic's, are said (the Mac draws no toasts).
       case 'updated':
         if (out.marked?.length || out.whole?.length) setDialog({ kind: 'said', title: `Updated ${branch}`, message: out.message ?? '' });
+        else if (plastic) setNote(`${branch} has the latest of ${plasticName}`);
+        return;
+      case 'up_to_date':
+        if (plastic) setNote(`${branch} is up to date with ${plasticName}`);
         return;
       case 'dirty':
         setDialog({ kind: 'dirty', files: out.files, behind: out.behind });
@@ -127,6 +138,8 @@ export function MainSyncBar({ project, line }: { project: Project; line: MainLin
     void run('push', () => api.git.pushMain(project.id) as Promise<PushMainOutcome>).then((out) => {
       if (out?.kind === 'conflict') setDialog({ kind: 'claude', title: `${out.branch} and ${out.upstream} changed the same lines`, message: `${out.upstream} has new commits that clash with ${out.branch}’s own in ${out.files.slice(0, 3).join(', ')}${out.files.length > 3 ? '…' : ''}. Nothing was pushed or changed. Bringing them together takes a merge or a rebase.` });
       else if (out?.kind === 'busy') decide(out);
+      else if (plastic && out?.kind === 'nothing') setNote(`Nothing to check in: ${plasticName} has every change here`);
+      else if (plastic && out?.kind === 'pushed') setNote(`Checked in ${branch} to ${plasticName}`);
       // A Plastic check-in that didn't go (cm missing, server unreachable): said here, as the Mac draws no toasts.
       else if (plastic && out && 'message' in out) setDialog({ kind: 'claude', title: `Couldn’t check in ${branch} to Plastic`, message: out.message });
     });
@@ -140,7 +153,10 @@ export function MainSyncBar({ project, line }: { project: Project; line: MainLin
     setDialog(undefined);
     void run('claude', () => api.git.syncForkWithClaude(project.id, said));
   };
-  const fetchNow = (): void => void api.git.fetch(project.id).catch((err: unknown) => toast(client, errorText(err), 'error'));
+  const fetchNow = (): void => {
+    setNote(undefined);
+    void api.git.fetch(project.id).catch((err: unknown) => (plastic ? setDialog({ kind: 'said', title: `Couldn’t ask ${plasticName}`, message: errorText(err) }) : toast(client, errorText(err), 'error')));
+  };
   /** What the dialog said goes along, so Claude starts from git's own words. */
   const askClaude = (): void => {
     const said = dialog && 'message' in dialog ? `${dialog.kind === 'claude' ? `${dialog.title}: ` : ''}${dialog.message}`.slice(0, 2000) : undefined;
@@ -232,6 +248,10 @@ export function MainSyncBar({ project, line }: { project: Project; line: MainLin
                   Couldn’t reach Plastic
                 </span>
               </Tip>
+            ) : note ? (
+              <span className={s.status} role="status">
+                {note}
+              </span>
             ) : (
               <span className={s.status} title={plastic.checkedAt ? new Date(plastic.checkedAt).toLocaleString() : undefined}>
                 {[plastic.changeset !== undefined ? `${plasticName} cs:${plastic.changeset}${plastic.branch || !plastic.changesetBranch ? '' : ` of ${plastic.changesetBranch}`}` : plasticName, plastic.atHead === false ? 'newer changesets there' : '', plastic.checkedAt ? `checked ${agoText(plastic.checkedAt, now)}` : ''].filter(Boolean).join(' · ')}

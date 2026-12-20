@@ -168,7 +168,8 @@ export type StallKind = 'checking' | 'stalled' | 'working' | 'failed' | 'merging
  * pass on Check-ins, a task for you, a step-by-step start).
  */
 export function stallOf(view: PlanView, m: MilestoneView): StallKind | undefined {
-  if (m.state === 'merging') return 'merging';
+  // A binary file both changed waits for you to keep a side (B22-60): no agent can merge it.
+  if (m.state === 'merging') return m.merging?.conflict?.binary?.length ? undefined : 'merging';
   if (m.state === 'failed') return m.autonomy === 'autopilot' ? 'failed' : undefined;
   if (m.tasks.some((t) => t.state === 'asking')) return undefined;
   if (m.tasks.some((t) => t.state === 'stalled' && !t.watch?.answered)) return 'stalled';

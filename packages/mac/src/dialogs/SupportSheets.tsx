@@ -22,6 +22,7 @@ import s from './support.module.css';
 export function SupportSheets() {
   const api = useApi();
   const support = useApp((st) => st.support);
+  const plastic = useApp((st) => st.projects.some((p) => Boolean(p.plastic) && p.root === st.support.lastRoot));
   const byHand = useOpenedSupport();
   const calm = useCalmMoment(Boolean(support.due) && !byHand);
   if (!byHand && !(calm && support.due)) return null;
@@ -29,7 +30,7 @@ export function SupportSheets() {
     if (byHand) closeSupport();
     else void api.support.answer('star', a);
   };
-  return <StarSheet merges={support.merges} stars={support.stars} byHand={byHand} onAnswer={answer} />;
+  return <StarSheet merges={support.merges} stars={support.stars} byHand={byHand} plastic={plastic} onAnswer={answer} />;
 }
 
 /** True once nothing else has been up for a couple of seconds (latched: the ask's own sheet doesn't undo it). */
@@ -78,18 +79,19 @@ export function ordinal(n: number): string {
 }
 
 /** The headline: the work that brought it, or a plain question when you opened it yourself. */
-function titleFor(merges: number, byHand: boolean): string {
-  return byHand ? 'Enjoying Beluga?' : `You shipped your ${ordinal(merges)} PR with Beluga`;
+function titleFor(merges: number, byHand: boolean, plastic: boolean): string {
+  return byHand ? 'Enjoying Beluga?' : plastic ? `You merged your ${ordinal(merges)} task branch with Beluga` : `You shipped your ${ordinal(merges)} PR with Beluga`;
 }
 
 interface StarSheetProps {
   readonly merges: number;
   readonly stars?: number;
   readonly byHand: boolean;
+  readonly plastic: boolean;
   readonly onAnswer: (a: SupportAnswer) => void;
 }
 
-function StarSheet({ merges, stars, byHand, onAnswer }: StarSheetProps) {
+function StarSheet({ merges, stars, byHand, plastic, onAnswer }: StarSheetProps) {
   const later = byHand ? 'Close' : 'Maybe later';
   return (
     <Dialog.Root open onOpenChange={(v) => (v ? undefined : onAnswer('later'))}>
@@ -103,7 +105,7 @@ function StarSheet({ merges, stars, byHand, onAnswer }: StarSheetProps) {
             </Dialog.Close>
           </div>
           <div className={s.body}>
-            <Dialog.Title className={s.title}>{titleFor(merges, byHand)}</Dialog.Title>
+            <Dialog.Title className={s.title}>{titleFor(merges, byHand, plastic)}</Dialog.Title>
             <p className={s.lead}>
               Beluga is free and open source, made by <MaintainerChip />
               <br />

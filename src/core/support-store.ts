@@ -54,11 +54,15 @@ export interface SupportView {
   readonly starShown: boolean;
   /** How many people starred Beluga on GitHub, when the daemon could find out (once a day). */
   readonly stars?: number;
+  /** The project folder of the last merge counted: a Plastic project's ask says task branch, not PR. */
+  readonly lastRoot?: string;
 }
 
 export const supportView = (record: SupportRecord, stars?: number): SupportView => {
   const due = dueAsk(record);
-  return { merges: record.counted.length, ...(due ? { due } : {}), starShown: Boolean(record.star), ...(stars === undefined ? {} : { stars }) };
+  const last = record.counted.at(-1);
+  const lastRoot = last?.slice(0, last.lastIndexOf('#'));
+  return { merges: record.counted.length, ...(due ? { due } : {}), starShown: Boolean(record.star), ...(stars === undefined ? {} : { stars }), ...(lastRoot ? { lastRoot } : {}) };
 };
 
 export interface SupportSlice {

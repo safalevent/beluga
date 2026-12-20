@@ -82,6 +82,9 @@ export function sessionControl(session: Session, opts: { readonly runCap?: (agen
     if (session.host.externalLevel(externalRequester(by.id)) === 'blocked') throw new ToolRefusal('grant_gone', "This agent's grant has ended.");
   };
 
+  /** Messages waiting for their task's turn in the main folder (B22-24 X4), by run id → channel: queued, not idle. */
+  const heldRuns = new Map<string, string>();
+
   /** fresh: a run whose place under the cap was held while it was made. */
   const deliver = (by: AgentId, chatId: string, message: string, mode: ExternalSendMode, pick: AgentPick = {}, fresh = false): RunReceipt => {
     needLive(by);
@@ -95,7 +98,21 @@ export function sessionControl(session: Session, opts: { readonly runCap?: (agen
     applyPick(chatId, pick);
     session.workspaces?.ensureLoaded(chatId);
     session.sendChat(message, false, channel, runId, mode === 'steer' && session.host.runningIn(channel), false, { id: by.id, name: by.name, creationSource: 'mcp' });
-    const delivery = session.host.runExternal(externalRequester(by.id), channel, message, { requestId: runId, mode });
+    // A pending changes task (B22-41) waits its turn in the main folder, as the owner's message does: that turn is what gives it its files (B22-24 X4).
+    const waits = session.workspaces?.holdForMainFolder?.(channel, runId);
+    if (waits) {
+      session.workspaces!.holdAsk(channel, {
+        go: () => {
+          heldRuns.delete(runId);
+          void session.host.runExternal(externalRequester(by.id), channel, message, { requestId: runId, mode });
+        },
+        drop: () => (heldRuns.delete(runId), session.toast(`${waits.name} went before it got the main folder, so the agent's message wasn’t sent`, 'warn')),
+      });
+      heldRuns.set(runId, channel);
+      runsBy.set(runId, by.id);
+      return { runId, delivery: 'queued' };
+    }
+    const delivery =session.host.runExternal(externalRequester(by.id), channel, message, { requestId: runId, mode });
     // The owner's queue is shared, and full: a limit, not a failure.
     if (delivery === 'denied') throw new ToolRefusal('rate_limited', 'Beluga has as many messages waiting for a free run as it takes, so nothing was posted. Wait for runs to end (beluga_chat_wait), then call again.');
     if (delivery === 'not_interruptible') throw new ToolRefusal('not_interruptible', NOT_YOURS);
@@ -153,7 +170,11 @@ export function sessionControl(session: Session, opts: { readonly runCap?: (agen
     },
     withRoom,
     send: async ({ by, chatId, message, mode, model, effort, held }) => deliver(by, chatId, message, mode, { ...(model ? { model } : {}), ...(effort ? { effort } : {}) }, held === true),
-    run: (chatId, runId) => snapshot(session, channelOf(chatId), runId, session.workspaces?.landing?.(chatId) === true),
+    run: (chatId, runId) => {
+      const channel = channelOf(chatId);
+      const held = runId ? heldRuns.has(runId) : [...heldRuns.values()].includes(channel);
+      return snapshot(session, channel, runId, session.workspaces?.landing?.(chatId) === true, held);
+    },
     interrupt: (by, chatId) => session.host.interruptExternal(externalRequester(by.id), channelOf(chatId)),
     rename: (chatId, name) => session.workspaces?.renameChat(chatId, name) ?? Promise.resolve(),
     startedBy: (chatId) => session.workspaces?.manager.find(chatId)?.startedByAgent?.id,
@@ -169,15 +190,15 @@ export function sessionControl(session: Session, opts: { readonly runCap?: (agen
   };
 }
 
-function snapshot(session: Session, channel: string, runId?: string, landing = false): RunSnapshot {
+function snapshot(session: Session, channel: string, runId?: string, landing = false, held = false): RunSnapshot {
   const state = session.store.getState();
   const runs = state.log.filter((l): l is Extract<LogItem, { type: 'agent' }> => l.type === 'agent' && l.channel === channel);
   const asked = runId ? runs.find((r) => r.requestId === runId) : runs.at(-1);
   // A message read mid-turn (B2-158) is part of the turn that read it: that turn's state and answer are its own.
   const run = asked && foldedIn(asked.status, asked.text) ? (runs.slice(0, runs.indexOf(asked)).reverse().find((r) => !foldedIn(r.status, r.text)) ?? asked) : asked;
-  const own = run ? statusOf(run) : 'idle';
+  const own = run ? statusOf(run) : held ? 'queued' : 'idle';
   // Work goes on for the chat after this run ended (a thread under it, a later turn, its files still going to the main folder).
-  const stillBusy = own !== 'queued' && own !== 'running' && (landing || chatBusy(state, channel));
+  const stillBusy = own !== 'queued' && own !== 'running' && (held || landing || chatBusy(state, channel));
   // Asked about the chat, not one run: a chat with work going is running, never a value that reads as an end.
   const status = stillBusy && !runId ? 'running' : own;
   const final = status !== 'queued' && status !== 'running';

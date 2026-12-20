@@ -260,7 +260,7 @@ export interface Headline {
 /** The plan's branch bits, when the plan carries them (plan-branch-flow): read loosely. */
 interface BranchBits {
   readonly branch?: string;
-  readonly merging?: Readonly<Record<string, { readonly catchUp?: boolean; readonly conflict?: { readonly key?: string; readonly merging?: string; readonly files?: readonly string[]; readonly stuck?: boolean } }>>;
+  readonly merging?: Readonly<Record<string, { readonly catchUp?: boolean; readonly conflict?: { readonly key?: string; readonly merging?: string; readonly files?: readonly string[]; readonly stuck?: boolean; readonly binary?: readonly string[] } }>>;
 }
 const branchBits = (plan: Plan): BranchBits => plan as Plan & BranchBits;
 
@@ -275,6 +275,7 @@ function mergingLine(view: PlanView): Headline | undefined {
   if (conflict) {
     const c = conflict[1].conflict!;
     const what = c.key ?? c.merging ?? 'the plan’s branch';
+    if (c.binary?.length) return { who: 'you', text: `Keep a side of ${c.files?.slice(0, 2).join(', ') ?? 'the file'} in ${what}` };
     return c.stuck ? { who: 'you', text: `Fix the merge conflict in ${what}${c.files?.length ? ` (${c.files.slice(0, 2).join(', ')})` : ''}` } : { who: 'claude', text: `Fixing a merge conflict in ${what}` };
   }
   const first = entries[0];
@@ -584,7 +585,7 @@ export function milestoneLink(m: MilestoneView | undefined): MilestoneLink {
   if (!m) return { state: 'waiting', label: 'Unlocks' };
   if (m.state === 'merging') {
     const c = m.merging?.conflict;
-    return { state: 'ready', label: c ? (c.stuck ? 'Conflict: needs you' : 'Fixing a conflict') : 'Merging' };
+    return { state: 'ready', label: c ? (c.stuck || c.binary?.length ? 'Conflict: needs you' : 'Fixing a conflict') : 'Merging' };
   }
   if (m.state === 'passed' || m.run.passedAt) return { state: 'done', label: 'Unlocked' };
   return { state: m.state === 'gate' || m.state === 'checking' ? 'ready' : 'waiting', label: 'Unlocks' };

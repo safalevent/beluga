@@ -244,7 +244,11 @@ export class MainSync {
     if (this.exclusive.has(project.id) || this.deps.manager.turnLine(project.root).holder) return;
     const ws = this.deps.manager.find(landed[0]!);
     const came = landed.flatMap((id) => this.deps.manager.find(id)?.carried?.files ?? []);
-    const out = await this.alone(project.id, () => followBranch(this.cm, project.root, ws?.base ?? project.base, came));
+    // A cm that fails is a Needs You too (B22-105): swallowed, the main folder stayed behind and nothing said so.
+    const out = await this.alone(project.id, () => followBranch(this.cm, project.root, ws?.base ?? project.base, came)).catch((err: unknown) => ({
+      kind: 'failed' as const,
+      message: `The main folder couldn’t take ${ws?.name ?? 'a task'}’s merged work: ${err instanceof Error ? err.message : String(err)}`,
+    }));
     if (out.kind === 'updated') this.deps.toast(out.message, 'success');
     this.settle(project, ws?.name ?? 'a task', out);
   }
