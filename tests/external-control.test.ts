@@ -1055,6 +1055,9 @@ describe('a message to a pending changes task in a Plastic main folder (B22-24 X
     expect(out).toMatchObject({ delivery: 'queued' });
     expect(holdForMainFolder).toHaveBeenCalledWith('ws:w1', out.runId);
     expect(runExternal).not.toHaveBeenCalled();
+    // Waiting for its turn reads as queued, never as an idle chat with no answer.
+    expect(port.run('w1', out.runId).status).toBe('queued');
+    expect(port.run('w1').status).toBe('queued');
     held!.go();
     expect(runExternal).toHaveBeenCalledWith(expect.any(String), 'ws:w1', 'add a coin', { requestId: out.runId, mode: 'auto' });
   });

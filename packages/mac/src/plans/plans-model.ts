@@ -585,7 +585,7 @@ export function milestoneLink(m: MilestoneView | undefined): MilestoneLink {
   if (!m) return { state: 'waiting', label: 'Unlocks' };
   if (m.state === 'merging') {
     const c = m.merging?.conflict;
-    return { state: 'ready', label: c ? (c.stuck ? 'Conflict: needs you' : 'Fixing a conflict') : 'Merging' };
+    return { state: 'ready', label: c ? (c.stuck || c.binary?.length ? 'Conflict: needs you' : 'Fixing a conflict') : 'Merging' };
   }
   if (m.state === 'passed' || m.run.passedAt) return { state: 'done', label: 'Unlocked' };
   return { state: m.state === 'gate' || m.state === 'checking' ? 'ready' : 'waiting', label: 'Unlocks' };
