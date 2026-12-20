@@ -690,6 +690,7 @@ export const MACHINE: Record<Method, MachineSide> = {
   'git.commit': 'drive',
   'git.filters': 'drive',
   'git.worktreeAt': 'drive',
+  'git.label': 'drive',
   // ---- view
   'view.fetch': 'drive',
   // ---- companion

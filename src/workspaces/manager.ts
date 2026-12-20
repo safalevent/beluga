@@ -45,7 +45,7 @@ import { type ForkOf, configOf, ghHosts, originRepo, remoteUrlIn } from './githu
 import { publicOrigin } from '../shared/repo-key.js';
 import { type PlasticPlace, changesetBranch } from './history-plastic.js';
 import { ALREADY_EXISTS, CM_MISSING, type CmRunner, type PlasticLine, type PlasticReview, isPlasticWorkspace, reviewBranchName, runCm, toCheckIn, UPDATE_REFUSED, updateWithoutMerge } from './plastic.js';
-import { ART_TYPES, type ArtWeight, type BaseReads, type BinarySides, type KeepSides, type MainFolderUpdate, MERGE_NEEDED, folderFree, pendingBinarySides, taskBinarySides, unlandedChangesets, CLOAK, diffPaths, downloadMs, followBranch, ON_CHANGESET, onChangeset, startBranch, type TaskRef, withItemConflicts, branchHasReview, branchHead, branchesMovedSince, newestChangeset, renameTaskBranch, branchOnServer, mapLimit, branchWithSpace, serverBranches, bringIntoTask, setAside, layAsideBack, bringIntoPendingTask, checkinMainPaths, checkinTask, closeWorkspace, combineOnPlastic, createTask, type FolderCloner, headOf, type PlasticHead, ignoreScratch, layPending, mergeComment, mergeTask, openOnBranch, parentBranch, pendingFiles, pendingWork, plasticIdentity, putAwayTask, dropEmptyBranch, remakeBranch, StartGone, removeTask, reopenTask, repOfIdentity, repoGuid, reviewTask, rewindTask, shareableBranch, taskFileDiff, taskMergePreview, taskPoint, taskReview, taskStatus, userIgnoreConf, weighArt } from './plastic-tasks.js';
+import { ART_TYPES, type ArtWeight, type BaseReads, type BinarySides, type KeepSides, type MainFolderUpdate, MERGE_NEEDED, folderFree, pendingBinarySides, taskBinarySides, unlandedChangesets, CLOAK, diffPaths, downloadMs, followBranch, ON_CHANGESET, onChangeset, startBranch, type TaskRef, uncloakArt, withItemConflicts, branchHasReview, branchHead, branchesMovedSince, newestChangeset, renameTaskBranch, branchOnServer, mapLimit, branchWithSpace, serverBranches, bringIntoTask, setAside, layAsideBack, bringIntoPendingTask, checkinMainPaths, checkinTask, closeWorkspace, combineOnPlastic, createTask, type FolderCloner, headOf, type PlasticHead, ignoreScratch, layPending, mergeComment, mergeTask, openOnBranch, parentBranch, pendingFiles, pendingWork, plasticIdentity, putAwayTask, dropEmptyBranch, remakeBranch, StartGone, removeTask, reopenTask, repOfIdentity, repoGuid, reviewTask, rewindTask, shareableBranch, taskFileDiff, taskMergePreview, taskPoint, taskReview, taskStatus, userIgnoreConf, weighArt } from './plastic-tasks.js';
 import { type Laid, type MainPending, type MainRewind, NO_CHANGESETS, POINT_MAX_BYTES, type PendingPoint, type PendingRewind, agentChanges, attribute, bringMainEditsIn, bringPending, changedFiles as mainChanged, checkinLaid, dropPointsFrom, keepPoints, landPending, layPoint, mainSnapshot, movedBetween, noteTurnStep, ownChanges, ownerEditsIn, pendingState, rewindMain, rewindPending, saveMainPoint, savePoint, startAgain, stillTasks } from './plastic-pending.js';
 import { plasticPrefix } from '../shared/naming.js';
 import { repoKey, sameRepo } from '../shared/repo-key.js';
@@ -294,6 +294,17 @@ export class WorkspaceManager {
   /** The user's Plastic ignore.conf, where Beluga's scratch folder is ignored (tests: one of their own). */
   plasticIgnore: string = userIgnoreConf();
   /** A Plastic task's instant copy: whether the main folder's disk clones into the tasks' folder, and the copy itself (tests give their own). */
+  /** A Plastic task whose instant copy couldn't be made, so its folder was downloaded: the line its chat says (takeCopyNote). */
+  private readonly copyNotes = new Map<string, string>();
+  private noteCopy(id: string, why: string | undefined): void {
+    if (why !== undefined) this.copyNotes.set(id, `This folder was downloaded: the instant copy couldn’t be made (${why}).`);
+  }
+  /** The line a task's chat says once about its folder: downloaded because the instant copy failed (row T13). */
+  takeCopyNote(id: string): string | undefined {
+    const line = this.copyNotes.get(id);
+    this.copyNotes.delete(id);
+    return line;
+  }
   plasticClone: { readonly can: (from: string, to: string) => Promise<{ readonly ok: boolean }>; readonly copy: FolderCloner } = { can: (from, to) => canClone(from, to, this.platform), copy: (from, to, entries) => cloneEntries(from, to, entries, { platform: this.platform }) };
   /** A Plastic task's numbers as cm last gave them, by id: asked again after its own events and on Check, never on every refresh. */
   private readonly taskStatuses = new Map<string, g.Status>();
@@ -2109,7 +2120,14 @@ export class WorkspaceManager {
           await this.cm(ws.projectRoot, ['branch', 'delete', `br:${made}`]).catch(() => undefined);
           throw err;
         });
-      } else await reopenTask(this.cm, { ...open, branch: onBranch });
+      } else {
+        // An instant copy of the main folder when the disk clones (B22-100): the switch downloads only what the branch has different.
+        const kind = ws.copy === 'lean' ? 'lean' : await this.copyKind(this.projectOf(ws), ws.copy);
+        const instant = (kind === 'instant' || kind === 'cached') && existsSync(ws.projectRoot);
+        const made = await reopenTask(this.cm, { ...open, branch: onBranch, ...(instant ? { instant: { source: ws.projectRoot, clone: this.plasticClone.copy } } : {}) });
+        if (instant) this.noteCopy(id, made.notInstant);
+        if (instant && made.notInstant === undefined) this.patchRecord(id, { copy: 'instant', leftOut: undefined });
+      }
       this.layCarriedPack(ws);
       const pm = ws.plasticTask.pendingMode;
       if (pm) {
@@ -2690,7 +2708,7 @@ export class WorkspaceManager {
     if (ws.kind !== 'worktree' || ws.copy !== 'lean') throw new WorkspaceError('Only a code-only worktree has folders to bring in');
     // A Plastic task: its cloak file goes, so the update downloads the art (and a rewind no longer leaves it out).
     if (ws.plasticTask) {
-      rmSync(path.join(ws.path, CLOAK), { force: true });
+      await uncloakArt(this.cm, ws.path);
       if ((await updateWithoutMerge(this.cm, ws.path, { timeoutMs: downloadMs((await this.artWeightOf(ws.projectRoot)).art) })) === UPDATE_REFUSED) throw new WorkspaceError('A file changed in this task also changed on its branch: check the task’s work in first, then bring the folders in');
     } else await fillIn(ws.path, ws.leftOut ?? []);
     this.patchRecord(id, { copy: undefined, leftOut: undefined });
@@ -3490,6 +3508,7 @@ export class WorkspaceManager {
       throw new WorkspaceError(err instanceof Error ? err.message : String(err));
     });
     if (made.notInstant) console.warn(`[plastic] instant copy of ${project.name} not made (${made.notInstant}): making a ${codeOnly ? 'code-only' : 'full'} workspace`);
+    this.noteCopy(id, made.notInstant);
     // Read before any agent works there, so none of its edits can be taken for them.
     const [env, initial] = await Promise.all([this.copyPlasticEnv(project.root, id, dir), this.initialPending(dir)]);
     return this.recordPlasticTask(project, { id, name: s, dir, workspace, codeOnly: codeOnly && !made.instant, made, ...(straight ? { straight: true } : {}) }, {
@@ -4149,15 +4168,20 @@ export class WorkspaceManager {
     const cs = opts.atCs ?? (live ? (await headOf(this.cm, source.path)).changeset : undefined);
     if (cs === undefined || !source.base) throw new WorkspaceError('Couldn’t read which changeset this task is on');
     const pending = opts.atCs === undefined && live ? await pendingFiles(this.cm, source.path) : [];
-    const codeOnly = await this.plasticCodeOnly(project, opts.copy ?? source.copy);
+    const kind = await this.copyKind(project, opts.copy ?? source.copy);
+    // An instant copy of the main folder when the disk clones (B22-100): the switch to the fork's branch downloads only what differs.
+    const instant = kind === 'instant' || kind === 'cached';
+    const lean = await this.plasticCodeOnly(project, kind);
     const workspace = `beluga-${s}-${newId.replace(/^wt-/, '').slice(0, 6)}`;
-    const made = await createTask(this.cm, { root: project.root, dir, name: `${plasticPrefix(this.branchPrefix(project.root)) || 'beluga-'}${s}`, title: name, workspace, codeOnly, timeoutMs: await this.downloadMs(project.root, codeOnly), from: { base: source.base, baseCs: task.baseCs, rep: task.rep, cs } }).catch((err: unknown) => {
+    const made = await createTask(this.cm, { root: project.root, dir, name: `${plasticPrefix(this.branchPrefix(project.root)) || 'beluga-'}${s}`, title: name, workspace, codeOnly: lean, timeoutMs: await this.downloadMs(project.root, lean), from: { base: source.base, baseCs: task.baseCs, rep: task.rep, cs }, ...(instant ? { instant: this.plasticClone.copy } : {}) }).catch((err: unknown) => {
       throw new WorkspaceError(err instanceof Error ? err.message : String(err));
     });
+    this.noteCopy(newId, made.notInstant);
+    const codeOnly = lean && !made.instant;
     layPending(pending, source.path, dir);
     if (live) await copyScratch(source.path, dir);
     const plasticTask = { rep: made.rep, baseCs: made.baseCs, workspace };
-    return this.recordFork(source, { id: newId, name: s, dir, branch: made.branch, base: made.base, root: project.root, plasticTask, ...(codeOnly ? { copy: 'lean' as const, leftOut: [...ART_TYPES] } : {}) }, opts);
+    return this.recordFork(source, { id: newId, name: s, dir, branch: made.branch, base: made.base, root: project.root, plasticTask, ...(codeOnly ? { copy: 'lean' as const, leftOut: [...ART_TYPES] } : made.instant ? { copy: 'instant' as const } : {}) }, opts);
   }
 
   /** A message's restore point in a Plastic task (see taskPoint), kept on its record; quiet when cm can't say. */

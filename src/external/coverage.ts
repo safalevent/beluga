@@ -29,6 +29,8 @@ const REASONS = {
     TAKE_OVER: 'Take Over Here is the person’s own pick on the computer that runs the work, in its conversation.',
     RUN_NOW: 'Run now on a waiting test or build is the person’s pick, at the screen: it lets that run skip the queue.',
     MERGE_CHAT: 'Which older chat is a friend’s is the person’s own call, in that friend’s conversation menu (BLG-1480).',
+    // The agent's policy keeps Plastic labels to Beluga (B22-98): a label marks a changeset for everyone on the repository.
+    PLASTIC_LABEL: 'A Plastic label marks a changeset for everyone on the repository: the person’s own pick, in History › Label This Changeset….',
     HOLD_UPDATES: 'Keeping a friend’s sealed updates uses this Mac’s disk for them: the person’s own call, in that friend’s conversation menu (BLG-1482).',
   },
   grant: {
@@ -85,7 +87,7 @@ const REASONS = {
 /** Each refusal's kind, by its words: tests/external-parity.test.ts holds every refused row to one. */
 export const REFUSAL_KIND: ReadonlyMap<string, RefusalKind> = new Map(Object.entries(REASONS).flatMap(([kind, reasons]) => Object.values(reasons).map((reason) => [reason, kind as RefusalKind] as const)));
 
-const { APPROVALS, AUTOPILOT, WEB_SESSION, CONSENT, AFTER_DEPLOY, TAKE_OVER, RUN_NOW, MERGE_CHAT, HOLD_UPDATES } = REASONS.approval;
+const { APPROVALS, AUTOPILOT, WEB_SESSION, CONSENT, AFTER_DEPLOY, TAKE_OVER, RUN_NOW, MERGE_CHAT, HOLD_UPDATES, PLASTIC_LABEL } = REASONS.approval;
 const { GRANTS, CHROME, LOCAL_FILES } = REASONS.grant;
 const { SECRET_VALUES, ENV_LIST, TEAM_ENV, FORK_SECRETS, TRACES, TURN, COMPUTER_SECRETS } = REASONS.secret;
 const { PAIRING, SIGN_IN, COMPUTER_PAIRING, COPIED_INSTALL, DEVICE_LINK } = REASONS.sign_in;
@@ -626,6 +628,7 @@ export const EXTERNAL_ACCESS: Record<Method, ExternalAccess> = {
   'git.commit': 'covered',
   'git.filters': 'covered',
   'git.worktreeAt': 'covered',
+  'git.label': { refused: PLASTIC_LABEL },
   'view.fetch': { refused: VIEW_SOURCE },
   'files.searchContent': 'covered',
   'files.searchNames': 'covered',

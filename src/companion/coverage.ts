@@ -667,6 +667,7 @@ export const PHONE: Record<Method, Side> = {
   'git.commit': 'mac',
   'git.filters': 'mac',
   'git.worktreeAt': 'mac',
+  'git.label': 'mac',
   'view.fetch': 'mac',
   // A live preview builds and runs code on the Mac for its own window's frame; the phone shows a plain card.
   'preview.open': 'mac',

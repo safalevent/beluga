@@ -59,4 +59,6 @@ export const GIT_API = {
   'git.filters': { args: z.tuple([id]) },
   // Start a worktree from a commit (on a new beluga/<name> branch) → its workspace id; it opens.
   'git.worktreeAt': { args: z.tuple([id, hash, name.optional()]) },
+  // Label This Changeset… in History: a Plastic label on a changeset (`cm label create`). Plastic projects only.
+  'git.label': { args: z.tuple([id, hash, z.string().min(1).max(100)]) },
 } as const;

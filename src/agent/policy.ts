@@ -1,4 +1,4 @@
-import { readdirSync, statSync } from 'node:fs';
+import { existsSync, readdirSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { isChatFile, isOwnImageFile, isProofImageFile, realPaste } from '../core/attachments.js';
 import { isDotenvPath, isNeverSent, isOnlyBelugaPrivate, isReceivedTaskFile, isSecretPath, realOf } from '../core/shares.js';
@@ -239,6 +239,25 @@ export const runsTaskCm = (command: string, noCheckin = false, cwd?: string): bo
     undos(bare) > undos(kept[1]!)
   );
 };
+/**
+ * A Unity project's `cm mv` / `cm rm` of an asset under Assets/ that leaves its `.meta` behind (B22-93): cm moves or removes
+ * the asset alone, and its GUID goes stale for teammates. → the command that takes both, for the refusal; undefined when paired.
+ */
+export function unpairedMeta(command: string, cwd: string | undefined): string | undefined {
+  if (!cwd || !existsSync(path.join(cwd, 'ProjectSettings', 'ProjectVersion.txt'))) return undefined;
+  const asset = (w: string): boolean => /^assets\//i.test(path.relative(cwd, path.resolve(cwd, w)).split(path.sep).join('/')) && !/\.meta$/i.test(w) && existsSync(path.resolve(cwd, `${w}.meta`));
+  const q = (w: string): string => `"${w}"`;
+  for (const m of command.matchAll(CM_CALL)) {
+    const verb = m[1]!.toLowerCase();
+    const words = (m[2]!.match(SHELL_WORD) ?? []).map((w) => w.replace(/['"]/g, '')).filter((w) => !w.startsWith('-'));
+    const [from, to] = words;
+    // Paired in the same command (`cm mv A B && cm mv A.meta B.meta`): fine.
+    if ((verb === 'mv' || verb === 'move') && from && to && asset(from) && !command.includes(`${from}.meta`)) return `cm mv ${q(from)} ${q(to)} && cm mv ${q(`${from}.meta`)} ${q(`${to}.meta`)}`;
+    const alone = verb === 'rm' || verb === 'remove' ? words.filter((w) => asset(w) && !words.includes(`${w}.meta`)) : [];
+    if (alone.length) return `cm rm ${[...words, ...alone.map((w) => `${w}.meta`)].map(q).join(' ')}`;
+  }
+  return undefined;
+}
 /** What `cm diff` compares and prints as text: changesets, branches, labels and shelves. A file or a revision opens Plastic's diff window. */
 const CM_DIFF_TEXT = /^(cs|changeset|br|branch|lb|label|sh|shelve):/i;
 const CM_DIFF = /(?:^|[\s;&|(`'"\\/])cm(?:\.exe)?['"]?\s+diff\b((?:[^;&|\n)`'"]|"[^"]*"|'[^']*')*)/gi;
@@ -713,7 +732,7 @@ const namesOf = (toolName: string, input: Record<string, unknown>): string[] =>
 function decideToolPlain(toolName: string, input: Record<string, unknown>, ctx: PolicyContext, opened: OpenedSecrets | undefined): Decision {
   // Your own Claude's .env: judged as any file there, then it asks you (decideTool).
   const dotenv = ctx.dotenv === true && touchesDotenv(toolName, input, ctx, opened);
-  if (ctx.plasticTask && SHELL_TOOLS.has(toolName) && typeof input.command === 'string' && (runsTaskCm(input.command, ctx.plasticTask === 'pending', ctx.cwd) || opensCmWindow(input.command))) return 'deny';
+  if (ctx.plasticTask && SHELL_TOOLS.has(toolName) && typeof input.command === 'string' && (runsTaskCm(input.command, ctx.plasticTask === 'pending', ctx.cwd) || opensCmWindow(input.command) || unpairedMeta(input.command, ctx.cwd) !== undefined)) return 'deny';
   if (ctx.askOnly && changesMain(toolName, input, ctx)) return 'deny';
   // Claude Code's own plan, in its plan folder: no project's file, so it never needs anyone's yes (#607).
   if (planFileOf(toolName, input, ctx)) return 'allow';
@@ -924,6 +943,8 @@ export function denyReason(toolName: string, input: Record<string, unknown>, ctx
   if (ctx.plasticTask && SHELL_TOOLS.has(toolName) && typeof input.command === 'string' && !runsTaskCm(input.command, ctx.plasticTask === 'pending', ctx.cwd) && opensCmWindow(input.command)) return PLASTIC_DIFF_REASON;
   if (ctx.plasticTask === 'pending' && SHELL_TOOLS.has(toolName) && typeof input.command === 'string' && runsTaskCm(input.command, true, ctx.cwd)) return PLASTIC_PENDING_REASON;
   if (ctx.plasticTask && SHELL_TOOLS.has(toolName) && typeof input.command === 'string' && runsTaskCm(input.command, false, ctx.cwd)) return PLASTIC_TASK_REASON;
+  const paired = ctx.plasticTask && SHELL_TOOLS.has(toolName) && typeof input.command === 'string' ? unpairedMeta(input.command, ctx.cwd) : undefined;
+  if (paired) return `Beluga blocked this: in a Unity project an asset's .meta file goes with it, or teammates get a stale GUID. Run \`${paired}\` instead.`;
   if (ctx.askOnly && changesMain(toolName, input, ctx)) return ctx.syncMain ? (ctx.syncMain.native ? PLASTIC_MAIN_REASON : SYNC_MAIN_REASON) : ASK_ONLY_REASON;
   if (ctx.guest && toolName.startsWith('mcp__beluga__')) return GUEST_TOOL_REASON;
   const named = secretNameIn(commandOf(toolName, input, ctx.cwd) ?? '');

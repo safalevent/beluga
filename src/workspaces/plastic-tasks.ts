@@ -212,8 +212,54 @@ const lastLine = (s: string): string => s.trim().split('\n').filter(Boolean).at(
 
 /** Plastic's cloak file in a workspace's top folder: what it lists never downloads. */
 export const CLOAK = 'cloaked.conf';
-/** Write a code-only task folder's cloak file (again): art types never download on its next switch or update. */
-export const cloakArt = (dir: string): void => writeFileSync(path.join(dir, CLOAK), `${ART_TYPES.join('\n')}\n`);
+/** Plastic's list of local changes it neither shows nor checks in, in a workspace's top folder (kept private by ignoreScratch). */
+export const HIDDEN = 'hidden_changes.conf';
+/** Where Beluga's art lines start in a repository's own cloak file: below it, never checked in. */
+const CLOAK_MARK = '# Beluga: art stays out of this code-only task folder (never checked in)';
+/** A cloak file's own lines, Beluga's art block cut off. */
+const cloakBase = (text: string): string => (text.includes(CLOAK_MARK) ? text.slice(0, text.indexOf(CLOAK_MARK)) : text);
+/** Whether the folder's hidden_changes.conf hides its cloak file: the cloak file is the repository's, Beluga's lines below. */
+const hidesCloak = (dir: string): boolean => {
+  const hidden = path.join(dir, HIDDEN);
+  return existsSync(hidden) && readFileSync(hidden, 'utf8').split(/\r?\n/).some((l) => l.trim() === `/${CLOAK}`);
+};
+
+/**
+ * Write a code-only task folder's cloak file (again): art types never download on its next switch or update.
+ * A repository that checks in its own cloaked.conf (B22-99): a switch onto its branch puts Beluga's private
+ * file aside as cloaked.conf.private.N (cm 11) and loads the repository's. Beluga's lines then go below the
+ * repository's, and hidden_changes.conf keeps that change out of `cm status` and every check-in.
+ */
+export const cloakArt = (dir: string): void => {
+  const file = path.join(dir, CLOAK);
+  const aside = readdirSync(dir).filter((f) => f.startsWith(`${CLOAK}.private.`));
+  for (const f of aside) rmSync(path.join(dir, f), { force: true });
+  if (!aside.length && !hidesCloak(dir)) return writeFileSync(file, `${ART_TYPES.join('\n')}\n`);
+  const base = cloakBase(existsSync(file) ? readFileSync(file, 'utf8') : '');
+  writeFileSync(file, `${base}${base.endsWith('\n') ? '' : '\n'}${CLOAK_MARK}\n${ART_TYPES.join('\n')}\n`);
+  const hidden = path.join(dir, HIDDEN);
+  const lines = existsSync(hidden) ? readFileSync(hidden, 'utf8') : '';
+  const missing = [`/${CLOAK}`, `/${HIDDEN}`].filter((l) => !lines.split(/\r?\n/).some((h) => h.trim() === l));
+  if (missing.length) writeFileSync(hidden, `${lines}${lines && !lines.endsWith('\n') ? '\n' : ''}${missing.join('\n')}\n`);
+};
+
+/** A code-only task's cloak goes (its folders come in): Beluga's file is deleted, the repository's is put back as Plastic has it. */
+export async function uncloakArt(cm: CmRunner, dir: string): Promise<void> {
+  const file = path.join(dir, CLOAK);
+  if (!hidesCloak(dir)) return rmSync(file, { force: true });
+  rmSync(path.join(dir, HIDDEN), { force: true });
+  await cm(dir, ['undo', file]);
+}
+
+/** Whether the task changed a repository's own cloak file that hidden_changes.conf hides: its lines above Beluga's differ from what Plastic has. */
+async function cloakEdited(cm: CmRunner, dir: string): Promise<boolean> {
+  const file = path.join(dir, CLOAK);
+  if (!hidesCloak(dir)) return false;
+  if (!existsSync(file)) return true;
+  const loaded = await cm(dir, ['cat', file]).catch(() => undefined);
+  const norm = (s: string): string => s.replace(/\r\n/g, '\n').trimEnd();
+  return loaded !== undefined && norm(cloakBase(readFileSync(file, 'utf8'))) !== norm(loaded);
+}
 /** A cloak file shared on the server leaves art out of every teammate's folder on their next update. */
 export const cloakCarried = (branch: string): string => `${branch} has a ${CLOAK} checked in: merging it would leave the art out of teammates’ folders. Delete it on ${branch} in Plastic, then merge`;
 const CLOAK_CHANGED = `This task changed ${CLOAK}, which Plastic shares: checking it in would leave the art out of teammates’ folders. Undo that change, then check in`;
@@ -227,6 +273,8 @@ async function openWorkspace(cm: CmRunner, o: { readonly dir: string; readonly n
   await cm(path.dirname(o.dir), ['workspace', 'create', o.name, o.dir, `rep:${o.rep}`]);
   if (o.codeOnly) cloakArt(o.dir);
   await cm(o.dir, ['switch', `br:${o.branch}`], undefined, o.timeoutMs ? { timeoutMs: o.timeoutMs } : undefined);
+  // The branch's own cloaked.conf took the place of Beluga's: the art lines go in again, below its own.
+  if (o.codeOnly) cloakArt(o.dir);
 }
 
 /** Copies top-level `entries` of one folder into another, modification times kept (clone-tree.ts cloneEntries). */
@@ -334,10 +382,16 @@ export async function createTask(cm: CmRunner, o: { readonly root: string; reado
   }
 }
 
-/** A task's folder again, on its branch (Restore). A failed step takes the workspace and its folder back, so Restore can be tried again. */
-export async function reopenTask(cm: CmRunner, o: { readonly dir: string; readonly workspace: string; readonly rep: string; readonly branch: string; readonly codeOnly: boolean; readonly timeoutMs?: number }): Promise<void> {
+/**
+ * A task's folder again, on its branch (Restore). A failed step takes the workspace and its folder back, so Restore can be tried again.
+ * `instant` (B22-100): a copy-on-write copy of the main folder `source`, switched to the branch (only what differs downloads); when
+ * that can't be made, a normal workspace. → why the copy wasn't made, when one was asked for and the folder was downloaded.
+ */
+export async function reopenTask(cm: CmRunner, o: { readonly dir: string; readonly workspace: string; readonly rep: string; readonly branch: string; readonly codeOnly: boolean; readonly timeoutMs?: number; readonly instant?: { readonly source: string; readonly clone: FolderCloner } }): Promise<{ readonly notInstant?: string }> {
   try {
-    await openWorkspace(cm, { ...o, name: o.workspace });
+    const notInstant = o.instant ? await cloneWorkspace(cm, { source: o.instant.source, dir: o.dir, name: o.workspace, rep: o.rep, branch: o.branch, clone: o.instant.clone }) : undefined;
+    if (!o.instant || notInstant !== undefined) await openWorkspace(cm, { ...o, name: o.workspace });
+    return notInstant !== undefined ? { notInstant } : {};
   } catch (err) {
     await closeWorkspace(cm, o.dir);
     throw err;
@@ -454,7 +508,7 @@ export type PendingFile = ChangedFile & { readonly from?: string };
  */
 export async function pendingFiles(cm: CmRunner, dir: string): Promise<PendingFile[]> {
   // A code-only task's own cloak file is Beluga's, never the task's work.
-  return (await statusFiles(cm, dir)).filter((f) => !(f.path === CLOAK && f.state === 'untracked'));
+  return (await statusFiles(cm, dir)).filter((f) => !((f.path === CLOAK || f.path === HIDDEN) && f.state === 'untracked'));
 }
 
 /** The pending files a task's numbers and Changes count: a new folder is listed with the files in it, and is no file of its own (pendingFiles keeps it, for what copies or clears it whole). */
@@ -752,6 +806,31 @@ export const inside = (root: string, rel: string): string | undefined => {
   return target.startsWith(path.resolve(root) + path.sep) ? target : undefined;
 };
 
+/** A Unity project: its `.meta` files travel with their assets (Unity's Plastic plugin pairs them; cm doesn't). */
+export const isUnity = (dir: string): boolean => existsSync(path.join(dir, 'ProjectSettings', 'ProjectVersion.txt'));
+const inAssets = (rel: string): boolean => /^assets\/./i.test(rel) && !/\.meta$/i.test(rel);
+
+/**
+ * A Unity project's moved or deleted assets take their `.meta` along (B22-93): cm 11 moves `Assets/Enemy.cs` and
+ * leaves `Enemy.cs.meta` behind (lab fit E8), a stale GUID for teammates. → whether cm moved or removed one.
+ */
+export async function pairMetas(cm: CmRunner, dir: string, files: readonly PendingFile[]): Promise<boolean> {
+  if (!isUnity(dir)) return false;
+  const pending = new Set(files.map((f) => f.path.toLowerCase()));
+  const has = (rel: string): boolean => existsSync(path.join(dir, rel));
+  let paired = false;
+  for (const f of files) {
+    if (f.state === 'renamed' && f.from && inAssets(f.from) && has(`${f.from}.meta`) && !has(`${f.path}.meta`) && !pending.has(`${f.from}.meta`.toLowerCase())) {
+      await cm(dir, ['mv', path.join(dir, `${f.from}.meta`), path.join(dir, `${f.path}.meta`)]);
+      paired = true;
+    } else if (f.state === 'deleted' && inAssets(f.path) && has(`${f.path}.meta`) && !pending.has(`${f.path}.meta`.toLowerCase())) {
+      await cm(dir, ['remove', path.join(dir, `${f.path}.meta`)]);
+      paired = true;
+    }
+  }
+  return paired;
+}
+
 /**
  * Check in everything in the task's folder (new files too). A code-only task's cloak file steps out
  * of the folder for it (`--all --private` would take it), so it never reaches the server; a change
@@ -760,9 +839,12 @@ export const inside = (root: string, rel: string): string | undefined => {
  * with any of them pending, only the other paths are checked in, by name.
  */
 export async function checkinTask(cm: CmRunner, dir: string, message: string, leave: readonly string[] = []): Promise<boolean> {
-  const all = await statusFiles(cm, dir);
-  if (all.some((f) => f.path === CLOAK && f.state !== 'untracked')) throw new Error(CLOAK_CHANGED);
-  const left = (f: PendingFile): boolean => leave.includes(f.path) || (f.from !== undefined && leave.includes(f.from));
+  const first = await statusFiles(cm, dir);
+  const all = (await pairMetas(cm, dir, first)) ? await statusFiles(cm, dir) : first;
+  if (all.some((f) => f.path === CLOAK && f.state !== 'untracked') || (await cloakEdited(cm, dir))) throw new Error(CLOAK_CHANGED);
+  // An asset left out leaves its .meta out with it.
+  const asset = (p: string): string => p.replace(/\.meta$/i, '');
+  const left = (f: PendingFile): boolean => leave.includes(f.path) || leave.includes(asset(f.path)) || (f.from !== undefined && (leave.includes(f.from) || leave.includes(asset(f.from))));
   if (all.some(left)) {
     const own = all.filter((f) => f.path !== CLOAK && !left(f)).map((f) => f.path);
     if (!own.length) return false;
@@ -807,7 +889,11 @@ export async function checkinMainPaths(cm: CmRunner, root: string, paths: readon
   // Lowercase everywhere: it only picks from cm's own list, and Windows and macOS folders ignore case.
   const under = (file: string, rel: string): boolean => file.toLowerCase() === rel.toLowerCase() || file.toLowerCase().startsWith(`${rel.toLowerCase()}/`);
   // A move matches by its old path too; its new path is what cm checks in.
-  const pending = (await pendingFiles(cm, root)).filter((f) => f.path !== CLOAK && named.some((rel) => under(f.path, rel) || (f.from !== undefined && under(f.from, rel)))).map((f) => f.path);
+  const pick = (files: readonly PendingFile[]): PendingFile[] => files.filter((f) => f.path !== CLOAK && named.some((rel) => under(f.path, rel) || (f.from !== undefined && under(f.from, rel))));
+  // Unity (B22-93): each named asset's .meta goes with it, moved or removed along first when it was left behind.
+  if (isUnity(root)) named.push(...named.filter(inAssets).map((rel) => `${rel}.meta`));
+  const listed = await pendingFiles(cm, root);
+  const pending = pick((await pairMetas(cm, root, pick(listed))) ? await pendingFiles(cm, root) : listed).map((f) => f.path);
   if (!pending.length) return { checkedIn: [] };
   const list = cmPaths(pending.map((f) => path.join(root, f)));
   // --dependencies: a new file's new folder goes in with it (cm refuses the file alone).
@@ -1614,7 +1700,7 @@ export const userIgnoreConf = (): string =>
 export function ignoreScratch(file: string): void {
   const had = existsSync(file) ? readFileSync(file, 'utf8') : '';
   const have = new Set(had.split(/\r?\n/).map((l) => l.trim()));
-  const missing = ['.beluga', `/${CLOAK}`].filter((l) => !have.has(l));
+  const missing = ['.beluga', `/${CLOAK}`, `/${HIDDEN}`].filter((l) => !have.has(l));
   if (!missing.length) return;
   mkdirSync(path.dirname(file), { recursive: true });
   appendFileSync(file, `${had && !had.endsWith('\n') ? '\n' : ''}${missing.join('\n')}\n`);

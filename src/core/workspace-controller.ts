@@ -1,4 +1,4 @@
-import type { BinarySides, KeepSides } from '../workspaces/plastic-tasks.js';
+import { type BinarySides, type KeepSides, isUnity } from '../workspaces/plastic-tasks.js';
 import { pickStarters, withStarters } from '../shared/starters.js';
 import { shortBranch } from '../shared/branch-label.js';
 import { CHAT_TITLE_MAX, chatTitleFrom, imageLinksAsWords, withoutImageLinks } from '../shared/attachment-links.js';
@@ -1068,7 +1068,7 @@ export class WorkspaceController {
       ...(ws.kind === 'worktree' && this.plasticOf(ws.projectId) ? { plastic: true as const } : {}),
       ...(ws.kind === 'worktree' && ws.carried?.files.length ? { carried: { from: ws.carried.from, paths: ws.carried.files.map((f) => f.path) } } : {}),
       // Straight to its branch with no branch of its own (B2-171): like pending changes mode, its agent never checks in; Beluga does, on the branch.
-      ...(ws.kind === 'worktree' && ws.plasticTask && (ws.branch || ws.plasticTask.pendingMode || ws.landOnBase) ? { plasticTask: { branch: ws.branch ?? ws.base ?? '', into: ws.base ?? 'main', ...(ws.plasticTask.pendingMode ? { pending: true as const, ...(inMainFolder(ws) ? { mainFolder: true as const } : {}) } : !ws.branch ? { pending: true as const, straight: true as const } : {}), ...(ws.copy === 'lean' && ws.leftOut ? { leftOut: ws.leftOut } : {}) } } : {}),
+      ...(ws.kind === 'worktree' && ws.plasticTask && (ws.branch || ws.plasticTask.pendingMode || ws.landOnBase) ? { plasticTask: { branch: ws.branch ?? ws.base ?? '', into: ws.base ?? 'main', ...(ws.plasticTask.pendingMode ? { pending: true as const, ...(inMainFolder(ws) ? { mainFolder: true as const } : {}) } : !ws.branch ? { pending: true as const, straight: true as const } : {}), ...(ws.copy === 'lean' && ws.leftOut ? { leftOut: ws.leftOut } : {}), ...(isUnity(ws.path) ? { unity: true as const } : {}) } } : {}),
       ...this.prTitleRuleOf(ws),
       ...(syncMain ? { syncMain } : {}),
       // A plan's conversation, wherever it is (a main folder, a worktree, a chat in no project).
@@ -1309,6 +1309,7 @@ export class WorkspaceController {
     const shown = this.ahead.making.delete(id);
     this.publish();
     if (ws) {
+      this.sayCopyNote(ws.id);
       if (!opts.quiet) {
         this.deps.toast(ws.plasticTask?.pendingMode ? `Task ${ws.name} is ready on ${ws.base}: its work goes in your main folder as pending changes` : `Worktree ${ws.name} is ready on ${ws.branch}`, 'success');
         // Its page is open already (you may have gone elsewhere since: you stay there).
@@ -1738,6 +1739,7 @@ export class WorkspaceController {
       if (shown) this.deps.intend({ type: 'close_tab', id: newId });
       return undefined;
     }
+    this.sayCopyNote(ws.id);
     // Claude Code looks for a conversation under the folder it runs in: bring it along.
     if (source?.sessionId) carrySession(source.sessionId, source.path, ws.path);
     this.loaded.delete(`${WS_PREFIX}${ws.id}`);
@@ -2231,6 +2233,7 @@ export class WorkspaceController {
     const done = await (mainTask ? job() : this.inLane(ws?.projectRoot || ws?.path || id, job));
     if (!done) return false;
     if (mainTask) void this.refreshWorkspace(ws.path).catch(() => undefined);
+    this.sayCopyNote(id);
     const now = this.deps.manager.find(id)?.branch;
     // Said in its conversation too: the Mac draws no toasts, and the header alone shows a new name without why.
     if (ws?.branchRemoved && now && now !== ws.branch) (this.deps.toast(`Its branch is ${now} now: ${ws.branch} was taken meanwhile.`, 'info'), this.sayWhy(id, `Its branch is ${now} now: ${ws.branch} was taken meanwhile.`));
@@ -3244,6 +3247,12 @@ export class WorkspaceController {
    * last word and starts the fork in one), so the line comes after it.
    */
   /** Why a press on it didn't go, in its own conversation: the toast that says it too isn't drawn on the Mac. */
+  /** A Plastic task's folder was downloaded because its instant copy failed: one line in its chat (B22-100). */
+  private sayCopyNote(id: string): void {
+    const line = this.deps.manager.takeCopyNote?.(id);
+    if (line) this.sayWhy(id, line);
+  }
+
   private sayWhy(id: string, text: string): void {
     this.deps.store.dispatch({ type: 'system', channel: `${WS_PREFIX}${id}`, text });
     this.saver.changed();

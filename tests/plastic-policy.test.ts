@@ -134,7 +134,7 @@ describe('a Plastic task’s agent', () => {
     expect(PLASTIC_TASK_REASON).toMatch(/owner labels it/);
     for (const prompt of [buildPlasticTaskAppend({ branch: '/main/t', into: '/main' }), buildPlasticTaskAppend({ branch: '/main', into: '/main', pending: true })]) {
       expect(prompt).toMatch(/cm annotate/);
-      expect(prompt).toMatch(/cm lock list` \(run it before you edit a binary/);
+      expect(prompt).toMatch(/cm lock list` \(Beluga checks locks before each edit/);
     }
     expect(buildPlasticTaskAppend({ branch: '/main/t', into: '/main' })).toMatch(/cm undo <path>/);
     expect(buildPlasticTaskAppend({ branch: '/main', into: '/main', pending: true })).not.toMatch(/cm undo/);

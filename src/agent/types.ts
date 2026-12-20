@@ -114,6 +114,8 @@ export interface AgentRunInput {
    * capabilities and rules forbid). A reason: denied, whatever else would allow it.
    */
   readonly vetTool?: (toolName: string, input: Record<string, unknown>) => string | undefined;
+  /** Before a tool the policy lets run: a reason refuses it (a Plastic task's locks, B22-94). It may run cm first (the checkout that takes a lock). */
+  readonly beforeTool?: (toolName: string, input: Record<string, unknown>) => Promise<string | undefined>;
   /** Ask the owner whether a non-preapproved tool may run. */
   readonly canUseTool: (toolName: string, input: Record<string, unknown>) => Promise<boolean>;
   /** An external agent asked for this run, and it is your own run: never a friend's limits or a friend's sandbox. */
