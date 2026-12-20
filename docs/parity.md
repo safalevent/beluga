@@ -199,7 +199,7 @@ Columns: **Core** is the API method or intent it uses; **Mac** is where you find
 | `sharing.scratch` | ✓ a friend's worktree's Scratch tab |
 | `sharing.earlier` | ✓ scrolling back in a friend's worktree |
 | `sharing.runHere` | ✓ a friend's worktree's "Runs on" chip › This Mac. A Plastic task: a task of yours on a new branch at their task's newest changeset |
-| `sharing.fork` | ✓ a friend's worktree's header › Fork to My Mac (a sheet: what comes over, what stays behind, a name), Getting <project>… while a project not on this Mac yet is cloned or copied first, then Open My Fork. A Plastic task: a new branch at its changeset, with what isn't checked in yet |
+| `sharing.fork` | ✓ a friend's worktree's header › Fork to My Mac (a sheet: what comes over, what stays behind, a name), Getting <project>… while a project not on this Mac yet is cloned or copied first, then Open My Fork. A Plastic task: a new branch at its changeset (found by its GUID), with what isn't checked in yet applied from a shelve |
 | `sharing.forkCarry` | ✓ a worktree's Share › When someone forks it › What Forks Bring… (what git ignores, the secret-looking files in a pick, the files that would go, size and warnings) |
 | `sharing.setForkCarry` | ✓ What Forks Bring › Save |
 | `invites.create` | ✓ |
@@ -210,7 +210,7 @@ Columns: **Core** is the API method or intent it uses; **Mac** is where you find
 | `invites.change` | ✓ |
 | `invites.remove` | ✓ |
 | `remote.requestWorktree` | ✓ |
-| `remote.handoff` | ✓ the Share sheet's Send a Copy… › Send to … (a Plastic task: checked in, they take over its branch, yours is archived) |
+| `remote.handoff` | ✓ the Share sheet's Send a Copy… › Send to … (a Plastic task: checked in, they take over its branch, yours is archived; one with no branch of its own, pending changes or Straight to `P`: its pending work goes as a shelve, nothing checked in) |
 | `remote.canHandOff` | ✓ the Share sheet, when someone is picked in Send a Copy: who can't take it and why |
 | `remote.handoffNote` | ✓ the Share sheet's ••• › Write a Handoff Note: in the chat and as `.beluga/scratch/HANDOFF.md` |
 | `diff.load` | ✓ |

@@ -9,9 +9,9 @@ import { SCRATCH_DIR } from '../../shared/scratch-dir.js';
 import { parseDotenv, scanEnvFiles } from '../../workspaces/env.js';
 import { git } from '../../workspaces/git.js';
 import type { CmRunner } from '../../workspaces/plastic.js';
+import { GUID, applyShelve } from '../../workspaces/plastic-shelve.js';
 import { shareableBranch } from '../../workspaces/plastic-tasks.js';
 import { isDenied } from '../shares.js';
-import { layPack, packPending } from './plastic-pack.js';
 import { CarryNote, type CarryPicks, FORK_NOTE, type ForkNote, NO_PICKS, plainLine } from '../../shared/fork-carry.js';
 import { packCarry, placeCarry } from './carry.js';
 import { tarCommand } from '../../shared/tar.js';
@@ -52,19 +52,26 @@ const sha = z.string().regex(/^[0-9a-f]{40}$/);
 /**
  * A Plastic task's fork (docs/plastic.md, Sharing): no commits travel, the friend's fork starts on
  * the server at changeset `cs` of `branch`, under `base` (that task's branch began at `baseCs` of
- * it), in repository `rep`; what wasn't checked in comes as the pending pack (`pending/`, and
- * `deleted`).
+ * it), in repository `rep`; each changeset's GUID beside its number (another server numbers it
+ * another way). What wasn't checked in is shelve `shelve` on that server, applied in the fork and then
+ * deleted by its owner; `left`: what stayed (secrets, `.beluga`). A pack from an older Beluga (v1)
+ * carried the files themselves (`pending/`, `deleted`): refused, as it can't be laid.
  */
 const PlasticPoint = z.object({
   rep: z.string().min(1).max(300),
   base: z.string().refine(shareableBranch),
   baseCs: z.number().int().min(0),
   cs: z.number().int().min(0),
-  deleted: z.array(z.string().max(1000)).max(20_000),
+  csGuid: z.string().regex(GUID).optional(),
+  baseGuid: z.string().regex(GUID).optional(),
+  shelve: z.number().int().min(1).optional(),
+  left: z.array(z.string().max(1000)).max(1000).optional(),
+  deleted: z.array(z.string().max(1000)).max(20_000).optional(),
 });
 
 export const ForkMeta = z.object({
-  v: z.literal(1),
+  /** 2: a Plastic task's, with a shelve (a Beluga that reads only 1 would fork without its pending work). */
+  v: z.union([z.literal(1), z.literal(2)]),
   id: z.string().regex(/^[\w-]{1,40}$/),
   name: z.string().max(200),
   branch: z.string().max(200),
@@ -189,8 +196,8 @@ export interface PackInput {
   readonly carry?: CarryPicks;
   /** The friend may have the secrets the owner ticked ("Can fork with secrets", BLG-1019); else they stay behind. */
   readonly secrets?: boolean;
-  /** A Plastic task: where it is on the server (no git anywhere: its pending files go as a pack, nothing is carried). */
-  readonly plastic?: Omit<z.infer<typeof PlasticPoint>, 'deleted'> & { readonly cm: CmRunner };
+  /** A Plastic task: where it is on the server, and its pending work shelved there (no git anywhere, nothing is carried). */
+  readonly plastic?: Omit<z.infer<typeof PlasticPoint>, 'deleted'> & { readonly changed: number };
 }
 
 /** Pack a worktree for a friend's fork. → `fork.tgz` in `out`, its size and what's in it. */
@@ -199,9 +206,8 @@ export async function packFork(input: PackInput): Promise<{ file: string; size: 
   const stage = path.join(out, 'stage');
   await fs.mkdir(stage, { recursive: true, mode: 0o700 });
   if (input.plastic) {
-    const { cm, ...point } = input.plastic;
-    const pack = await packPending(cm, dir, path.join(stage, 'pending'));
-    return finishPack(input, stage, { v: 1, id: input.id, name: input.name.slice(0, 200), branch: input.branch.slice(0, 200), plastic: { ...point, deleted: [...pack.deleted] }, changed: pack.copied + pack.deleted.length, scratch: 0 });
+    const { changed, ...point } = input.plastic;
+    return finishPack(input, stage, { v: 2, id: input.id, name: input.name.slice(0, 200), branch: input.branch.slice(0, 200), plastic: point, changed, scratch: 0 });
   }
   const tip = (await git(dir, ['rev-parse', 'HEAD'])).trim();
   const work = await snapshotWork(dir, tip);
@@ -268,6 +274,8 @@ export async function unpackFork(bytes: Buffer, tmp: string): Promise<Unpacked> 
   // A pack this Beluga can't read (a Plastic task's, from a newer one): said in words, not as a schema error.
   if (!parsed.success) throw new Error(FORK_UNREADABLE);
   const meta = parsed.data;
+  // An older Beluga's Plastic pack with its pending files in it.
+  if (meta.plastic && meta.v === 1 && (meta.plastic.deleted?.length || existsSync(path.join(dir, 'pending')))) throw new Error(FORK_UNREADABLE);
   const history = ForkHistory.parse(JSON.parse(await fs.readFile(path.join(dir, 'history.json'), 'utf8').catch(() => '[]')));
   return { dir, meta, history };
 }
@@ -289,14 +297,17 @@ export async function fetchFork(root: string, from: Unpacked, branch: string): P
 }
 
 /**
- * Into the new worktree at `dir`: the uncommitted work (left uncommitted, as it was), Scratch, what
- * git ignores that its owner sent (never over a file already here), Claude's session where Claude
- * Code looks for it, and `.beluga/fork.json`: what came and what stayed with `owner`, for its agent.
+ * Into the new worktree at `dir`: the uncommitted work (left uncommitted, as it was; a Plastic task's
+ * shelve applied with `cm`), Scratch, what git ignores that its owner sent (never over a file already
+ * here), Claude's session where Claude Code looks for it, and `.beluga/fork.json`: what came and what
+ * stayed with `owner`, for its agent.
  */
-export async function placeFork(dir: string, from: Unpacked, owner = 'its owner'): Promise<ForkNote> {
+export async function placeFork(dir: string, from: Unpacked, owner = 'its owner', cm?: CmRunner): Promise<ForkNote> {
   const { meta } = from;
-  if (meta.plastic) layPack(path.join(from.dir, 'pending'), meta.plastic.deleted, dir);
-  else if (meta.work) {
+  if (meta.plastic?.shelve !== undefined) {
+    if (!cm) throw new Error('A Plastic task’s fork needs cm');
+    await applyShelve(cm, dir, meta.plastic.shelve);
+  } else if (meta.work) {
     await git(dir, ['read-tree', '-m', '-u', 'HEAD', meta.work]);
     await git(dir, ['reset', '-q']);
   }

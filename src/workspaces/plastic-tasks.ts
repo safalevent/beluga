@@ -495,7 +495,8 @@ export async function removeTask(cm: CmRunner, o: { readonly root: string; reado
 }
 
 /** `cm status --machinereadable` states, as the Changes tab names them. */
-const STATE: Readonly<Record<string, ChangedFile['state']>> = { CH: 'modified', CO: 'modified', RP: 'modified', AD: 'added', PR: 'untracked', LD: 'deleted', DE: 'deleted', MV: 'renamed', LM: 'renamed' };
+// CP: a file a merge or an applied shelve added ("CO+CP").
+const STATE: Readonly<Record<string, ChangedFile['state']>> = { CH: 'modified', CO: 'modified', RP: 'modified', AD: 'added', CP: 'added', PR: 'untracked', LD: 'deleted', DE: 'deleted', MV: 'renamed', LM: 'renamed' };
 const slash = (p: string): string => p.split(path.sep).join('/');
 
 /** A pending file; a move says where it came from. */
@@ -543,7 +544,7 @@ async function statusFiles(cm: CmRunner, dir: string): Promise<PendingFile[]> {
     // A file can be two things at once ("CH+MV": changed and moved): a move wins, it says where the file came from.
     const m = /^([A-Z]{2}(?:\+[A-Z]{2})*) (.+) (?:True|False) .+$/.exec(line);
     const states = m ? m[1]!.split('+').map((code) => STATE[code]).filter((s) => s !== undefined) : [];
-    const state = states.includes('renamed') ? 'renamed' : states[0];
+    const state = states.includes('renamed') ? 'renamed' : states.includes('added') ? 'added' : states[0];
     if (!m || !state) continue;
     let abs = m[2]!;
     let from: string | undefined;

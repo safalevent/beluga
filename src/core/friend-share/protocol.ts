@@ -27,6 +27,8 @@ import { shareableBranch } from '../../workspaces/plastic-tasks.js';
  *   Mac (fork.ts), with the commits they `have` (left out of the pack). Only a friend the project's
  *   `forks` lets may (BLG-1019); secrets they get only with `forks: secrets`. `fork_ready` says where to
  *   fetch the pack and how many `files` are in it, for its progress (or `fork_failed`, why not).
+ *   A Plastic task's pending work is a shelve on its server: `fork_taken` tells the owner's Mac it was
+ *   applied (or couldn't be), so it deletes it.
  */
 
 const id = z.string().regex(/^[\w:.-]{1,80}$/);
@@ -83,6 +85,7 @@ export const ShareMsg = z.discriminatedUnion('k', [
   z.object({ k: z.literal('fork_request'), ws: id, have: z.array(z.string().regex(/^[0-9a-f]{40}$/)).max(40) }),
   z.object({ k: z.literal('fork_ready'), ws: id, share: id, size: z.number().int().min(0), files: z.number().int().min(0).max(1_000_000).optional() }),
   z.object({ k: z.literal('fork_failed'), ws: id, error: text(300) }),
+  z.object({ k: z.literal('fork_taken'), share: id }),
   z.object({ k: z.literal('unshare'), id }),
   z.object({ k: z.literal('leave'), id }),
   z.object({

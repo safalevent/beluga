@@ -4,7 +4,6 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { packFork, placeFork, unpackFork } from '../src/core/friend-share/fork.js';
-import { layPack, packPending } from '../src/core/friend-share/plastic-pack.js';
 import { ShareMsg } from '../src/core/friend-share/protocol.js';
 import { sendBranches, takeBranches } from '../src/core/plans/move-git.js';
 import { continueOn } from '../src/machines/move.js';
@@ -16,6 +15,8 @@ import type { WorkspaceController } from '../src/core/workspace-controller.js';
 import type { BodyInput } from '../src/protocol.js';
 import { sameRepo } from '../src/shared/repo-key.js';
 import { WorkspaceManager } from '../src/workspaces/manager.js';
+import { changesetGuid, changesetHere, dropLeftShelves, shelveFiles } from '../src/workspaces/plastic-shelve.js';
+import { pendingFiles } from '../src/workspaces/plastic-tasks.js';
 import { WorkspaceStore } from '../src/workspaces/store.js';
 import { waitFor } from './helpers.js';
 import { fakeCm, verb } from './fake-cm.js';
@@ -98,57 +99,102 @@ describe('the same Plastic project on another computer', () => {
   });
 });
 
-describe('the pending pack', () => {
-  it('has the new, changed and moved-to files; lists deleted and moved-from; leaves out secrets and .beluga', async () => {
+/** A folder's cm status as codes by path, that `add`, a shelve and `undocheckout --keepchanges` turn as cm 11 does (checked on a Unity Cloud workspace). */
+function statusOf(dir: string, codes: Record<string, string>) {
+  const at = (rel: string): string => path.join(dir, rel);
+  const turn = (paths: string, map: Record<string, string>): void => {
+    for (const abs of paths.split('\n')) {
+      const rel = Object.keys(codes).find((r) => at(r) === abs);
+      if (rel && map[codes[rel]!]) codes[rel] = map[codes[rel]!]!;
+    }
+  };
+  const fake = fakeCm((args) => {
+    const input = fake.calls.at(-1)?.input ?? '';
+    if (args[0] === 'status') return ['STATUS 9 game', ...Object.entries(codes).map(([rel, code]) => line(code, at(rel)))].join('\r\n');
+    // cm adds a new file's new folders with it.
+    if (args[0] === 'add') turn([...new Set(input.split('\n').flatMap((f) => [f, path.dirname(f)]))].join('\n'), { PR: 'AD' });
+    if (verb({ cwd: dir, args }) === 'shelveset create') {
+      turn(input, { CH: 'CO', LD: 'DE' });
+      return `sh:12@${REP}\n`;
+    }
+    if (args[0] === 'undocheckout') turn(input, { AD: 'PR', CO: 'CH', DE: 'LD' });
+    return '';
+  });
+  return fake;
+}
+
+describe('a shelve of a task’s pending work', () => {
+  it('names only its own files (a new one added first), leaves secrets and .beluga out, and puts every state back without an undo', async () => {
     const dir = tmp('task');
-    const out = path.join(tmp('pack'), 'pending');
-    for (const f of ['m.txt', 'new file.txt', path.join('sub', 'a moved.txt'), '.env', path.join('.beluga', 'scratch', 'n.md')]) write(path.join(dir, f), `${f}\n`);
-    const at = (f: string): string => path.join(dir, f);
-    const status = ['STATUS 9 game', line('CH', at('m.txt')), line('PR', at('new file.txt')), line('MV 100%', at('a.txt'), at(path.join('sub', 'a moved.txt'))), line('LD', at('c.txt')), line('PR', at('.env')), line('PR', at(path.join('.beluga', 'scratch', 'n.md')))].join('\r\n');
-    const { cm } = fakeCm(() => status);
-    expect(await packPending(cm, dir, out)).toEqual({ copied: 3, deleted: ['c.txt', 'a.txt'] });
-    expect(filesIn(out)).toEqual(['m.txt', 'new file.txt', 'sub/a moved.txt']);
+    for (const f of ['m.txt', path.join('new dir', 'n.txt'), path.join('new dir', '.env'), '.env', path.join('.beluga', 'scratch', 'x.md'), 'owner.txt']) write(path.join(dir, f), `${f}\n`);
+    const codes: Record<string, string> = { 'm.txt': 'CH', 'new dir': 'PR', 'new dir/n.txt': 'PR', 'new dir/.env': 'PR', 'gone.txt': 'LD', '.env': 'CH', '.beluga/scratch/x.md': 'PR', 'owner.txt': 'CH' };
+    const before = { ...codes };
+    const { cm, calls } = statusOf(dir, codes);
+    // The task's files: all but the owner's.
+    const own = (await pendingFiles(cm, dir)).filter((f) => f.path !== 'owner.txt');
+    const got = await shelveFiles(cm, dir, own, 'Beluga: jump handed to bob. Deleted once applied (beluga-shelve:abc)');
+    expect(got).toEqual({ id: 12, left: ['new dir/.env', '.env', '.beluga/scratch/x.md'], files: [{ path: 'm.txt', gone: false }, { path: 'new dir/n.txt', gone: false }, { path: 'gone.txt', gone: true }] });
+    const input = (v: string): string[] => calls.find((c) => verb(c) === v || verb(c, 1) === v)!.input!.split('\n').map((p) => path.relative(dir, p).split(path.sep).join('/'));
+    expect(input('add')).toEqual(['new dir/n.txt']);
+    expect(input('shelveset create')).toEqual(['m.txt', 'new dir/n.txt', 'gone.txt']);
+    expect(calls.find((c) => verb(c) === 'shelveset create')!.args).toEqual(expect.arrayContaining(['--all', '--dependencies', '-c=Beluga: jump handed to bob. Deleted once applied (beluga-shelve:abc)']));
+    expect(input('undocheckout').sort()).toEqual(['gone.txt', 'm.txt', 'new dir', 'new dir/n.txt']);
+    expect(calls.find((c) => c.args[0] === 'undocheckout')!.args).toContain('--keepchanges');
+    expect(calls.some((c) => c.args[0] === 'undo')).toBe(false);
+    expect(codes).toEqual(before);
   });
 
-  it('is laid by deleting, then writing, and never touches a path outside the folder', () => {
-    const to = path.join(tmp('to'), 'task');
-    const pack = tmp('pack');
-    for (const f of ['a.txt', 'c.txt', 'keep.txt']) write(path.join(to, f), 'old\n');
-    const outside = path.join(path.dirname(to), 'outside.txt');
-    write(outside, 'mine\n');
-    write(path.join(pack, 'm.txt'), 'new\n');
-    write(path.join(pack, 'sub', 'a moved.txt'), 'moved\n');
-    layPack(pack, ['c.txt', 'a.txt', '../outside.txt', path.join('..', 'outside.txt'), '.beluga/x'], to);
-    expect(filesIn(to)).toEqual(['keep.txt', 'm.txt', 'sub/a moved.txt']);
-    expect(readFileSync(path.join(to, 'sub', 'a moved.txt'), 'utf8')).toBe('moved\n');
-    expect(readFileSync(outside, 'utf8')).toBe('mine\n');
+  it('is found by its changeset’s GUID on the other side, never by a number that means another one there; a crash’s is deleted at the start', async () => {
+    const guid = '952a980e-3f80-4c38-b2a2-fab0291dd5f8';
+    const { cm, calls } = fakeCm((args) => {
+      if (args[0] === 'find' && args[1] === 'changeset') return args[2] === `where guid='${guid}'` ? '42\n' : args[2]?.startsWith('where guid') ? '' : `${guid}\n`;
+      if (args[0] === 'find' && args[1] === 'shelve') return '3\n7\n';
+      return '';
+    });
+    expect(await changesetGuid(cm, '/w', 9)).toBe(guid);
+    expect(await changesetHere(cm, '/w', { cs: 9, guid })).toBe(42);
+    expect(await changesetHere(cm, '/w', { cs: 9 })).toBe(9);
+    await expect(changesetHere(cm, '/w', { cs: 9, guid: guid.replace('952a', '0000') })).rejects.toThrow(/isn’t on this Plastic server yet/);
+    await expect(changesetHere(cm, '/w', { cs: 9, guid: "x' or 1=1" })).rejects.toThrow();
+    calls.length = 0;
+    expect(await dropLeftShelves(cm, '/w', 'beluga-shelve:abc')).toEqual([3, 7]);
+    expect(calls.map((c) => c.args.join(' '))).toEqual(["find shelve where owner='me' and comment like '%beluga-shelve:abc%' --format={shelveid} --nototal", 'shelveset delete sh:3', 'shelveset delete sh:7']);
   });
 });
 
 describe('forking a friend’s Plastic task', () => {
-  it('packs no commit and checks nothing in on their side; yours starts on a new branch at their changeset with their pending work', async () => {
-    const ata = await computer('ata');
+  it('packs no commit and checks nothing in on their side; yours starts on a new branch at their changeset (by its GUID) with their shelve applied', async () => {
+    const guid = '952a980e-3f80-4c38-b2a2-fab0291dd5f8';
+    const ata = await computer('ata', (args) => {
+      if (verb({ cwd: '', args }) === 'shelveset create') return `sh:5@${REP}\n`;
+      if (args[0] === 'find' && args[2] === 'where changesetid=9') return `${guid}\n`;
+      return undefined;
+    });
     const task = await ata.mgr.createWorktree(ata.project().id, 'Jump');
     write(path.join(task.path, 'Jump.cs'), 'class Jump { int h = 2; }\n');
     write(path.join(task.path, '.env'), 'KEY=secret\n');
     write(path.join(task.path, '.beluga', 'scratch', '01-notes.md'), 'what I found\n');
     ata.pending.set(task.path, ['STATUS 9 game', line('CH', path.join(task.path, 'Jump.cs')), line('PR', path.join(task.path, '.env'))].join('\n'));
     const before = ata.calls.length;
+    const shelved = await ata.mgr.shelveTask(task.id, 'Jump forked by kay');
+    expect(shelved).toMatchObject({ id: 5, cs: 9, guid, left: ['.env'], files: [{ path: 'Jump.cs', gone: false }] });
     const out = tmp('outbox');
-    const packed = await packFork({ id: 'f1', dir: task.path, name: task.name, branch: task.branch!, history: [{ from: 'ata', text: 'try a higher jump', ts: 1, byAgent: false }], have: [], out, plastic: { cm: ata.cm, rep: REP, base: '/main', baseCs: 7, cs: 9 } });
-    expect(packed.meta).toMatchObject({ branch: '/main/beluga-jump', plastic: { rep: REP, base: '/main', baseCs: 7, cs: 9, deleted: [] }, changed: 1, scratch: 1 });
+    const packed = await packFork({ id: 'f1', dir: task.path, name: task.name, branch: task.branch!, history: [{ from: 'ata', text: 'try a higher jump', ts: 1, byAgent: false }], have: [], out, plastic: { rep: REP, base: '/main', baseCs: 7, cs: shelved.cs, csGuid: guid, shelve: shelved.id!, left: [...shelved.left], changed: shelved.files.length } });
+    expect(packed.meta).toMatchObject({ v: 2, branch: '/main/beluga-jump', plastic: { rep: REP, base: '/main', baseCs: 7, cs: 9, csGuid: guid, shelve: 5 }, changed: 1, scratch: 1 });
     expect(packed.meta.tip).toBeUndefined();
-    expect(ata.calls.slice(before).map((c) => verb(c, 1))).toEqual(['status']);
+    expect(ata.calls.slice(before).map((c) => verb(c, 1)).filter((v) => !['status', 'find'].includes(v))).toEqual(['shelveset']);
 
-    const kay = await computer('kay');
+    // The same changeset is cs:42 on kay's server: found by its GUID, never taken as kay's cs:9.
+    const kay = await computer('kay', (args) => (args[0] === 'find' && args[2] === `where guid='${guid}'` ? '42\n' : undefined));
     const got = await unpackFork(await readFile(path.join(out, packed.file)), tmp('unpack'));
-    const mine = await kay.mgr.plasticTaskFrom(kay.project().id, 'My take', { branch: got.meta.branch, ...got.meta.plastic! });
-    await placeFork(mine.path, got, 'ata');
+    const at = got.meta.plastic!;
+    const mine = await kay.mgr.plasticTaskFrom(kay.project().id, 'My take', { branch: got.meta.branch, base: at.base, baseCs: at.baseCs, cs: await changesetHere(kay.cm, kay.root, { cs: at.cs, guid: at.csGuid }) });
+    await placeFork(mine.path, got, 'ata', kay.cm);
     expect(mine).toMatchObject({ branch: '/main/beluga-my-take', base: '/main', plasticTask: { rep: REP, baseCs: 7, from: '/main/beluga-jump' } });
-    const made = kay.calls.filter((c) => ['branch', 'workspace', 'switch'].includes(c.args[0]!));
-    expect(made.map((c) => verb(c))).toEqual(['branch create', 'workspace create', 'switch br:/main/beluga-my-take']);
-    expect(made[0]!.args).toContain('--changeset=cs:9');
-    expect(readFileSync(path.join(mine.path, 'Jump.cs'), 'utf8')).toBe('class Jump { int h = 2; }\n');
+    const made = kay.calls.filter((c) => ['branch', 'workspace', 'switch', 'shelveset'].includes(c.args[0]!));
+    expect(made.map((c) => verb(c))).toEqual(['branch create', 'workspace create', 'switch br:/main/beluga-my-take', 'shelveset apply']);
+    expect(made[0]!.args).toContain('--changeset=cs:42');
+    expect(made[3]).toMatchObject({ cwd: mine.path, args: ['shelveset', 'apply', 'sh:5', '--dontcheckout'] });
     expect(readFileSync(path.join(mine.path, '.beluga', 'scratch', '01-notes.md'), 'utf8')).toBe('what I found\n');
     expect(existsSync(path.join(mine.path, '.env'))).toBe(false);
   });
@@ -165,6 +211,52 @@ describe('forking a friend’s Plastic task', () => {
   });
 });
 
+/** Kay and bob, each a RemoteWork over their own manager, delivering to each other; bob answers hand-offs with `answers` in turn, then Allow. */
+function handoffPair(kay: WorkspaceManager, bob: WorkspaceManager, answers: Array<'yes' | 'no' | 'expired'>) {
+  const sent: BodyInput[] = [];
+  const ids = { kay: 'p-kay-0123456789', bob: 'p-bob-0123456789' };
+  const nodes: Record<string, RemoteWork> = {};
+  const stores: Record<string, Store> = {};
+  const node = (me: 'kay' | 'bob', mgr: WorkspaceManager): RemoteWork => {
+    const other = me === 'kay' ? 'bob' : 'kay';
+    const store = (stores[me] = new Store(initialState('test', 'ask')));
+    store.dispatch({ type: 'peers', peers: [{ peerId: ids[other], name: other, shares: [], agent: true }] } as never);
+    const controller = { manager: mgr, open: () => undefined, refresh: async () => void (await mgr.refresh()), archive: async (id: string) => (await mgr.archive(id), true) } as unknown as WorkspaceController;
+    const deliver = (body: BodyInput): void => {
+      const to = nodes[other]!;
+      const from = ids[me];
+      const b = body as never;
+      if (body.kind === 'ws_handoff_check') void to.onHandoffCheck(from, b);
+      else if (body.kind === 'ws_handoff_check_result') to.onHandoffCheckResult(from, b);
+      else if (body.kind === 'ws_handoff') void to.onHandoff(from, b);
+      else if (body.kind === 'ws_handoff_result') to.onHandoffResult(from, b);
+    };
+    const deps = {
+      store,
+      selfId: () => ids[me],
+      send: (body: BodyInput) => (sent.push(body), queueMicrotask(() => deliver(body)), true),
+      request: async () => undefined,
+      shares: new ShareService([]),
+      controller,
+      sharing: { friends: false, invite: () => true, shareWithFriend: () => undefined },
+      approve: async () => true,
+      approveOrExpire: async () => answers.shift() ?? 'yes',
+      runOnBehalf: () => undefined,
+      runFor: () => undefined,
+      askAndWait: async () => '## Handoff\n- [ ] sign-in screen',
+      askOwnClaude: () => undefined,
+      nameTask: async () => 'x',
+      notify: () => undefined,
+      toast: () => undefined,
+      intend: () => undefined,
+    } as unknown as RemoteWorkDeps;
+    return (nodes[me] = new RemoteWork(deps));
+  };
+  const from = node('kay', kay);
+  node('bob', bob);
+  return { from, sent, stores, nodes, ids };
+}
+
 describe('handing a Plastic task to someone', () => {
   it('checks in first and sends no bundle; they switch to the same branch with no new one, and yours is archived', async () => {
     const kay = await computer('kay');
@@ -173,49 +265,8 @@ describe('handing a Plastic task to someone', () => {
     kay.pending.set(task.path, ['STATUS 9 game', line('PR', path.join(task.path, 'Auth.cs'))].join('\n'));
     bob.calls.length = 0;
 
-    const sent: BodyInput[] = [];
-    const ids = { kay: 'p-kay-0123456789', bob: 'p-bob-0123456789' };
-    const nodes: Record<string, RemoteWork> = {};
-    const stores: Record<string, Store> = {};
     // bob's answers to the hand-off requests, in turn: nobody answers in time, then No, then Allow.
-    const answers: Array<'yes' | 'no' | 'expired'> = ['expired', 'no'];
-    const node = (me: 'kay' | 'bob', mgr: WorkspaceManager): RemoteWork => {
-      const other = me === 'kay' ? 'bob' : 'kay';
-      const store = (stores[me] = new Store(initialState('test', 'ask')));
-      store.dispatch({ type: 'peers', peers: [{ peerId: ids[other], name: other, shares: [], agent: true }] } as never);
-      const controller = { manager: mgr, open: () => undefined, refresh: async () => void (await mgr.refresh()), archive: async (id: string) => (await mgr.archive(id), true) } as unknown as WorkspaceController;
-      const deliver = (body: BodyInput): void => {
-        const to = nodes[other]!;
-        const from = ids[me];
-        const b = body as never;
-        if (body.kind === 'ws_handoff_check') void to.onHandoffCheck(from, b);
-        else if (body.kind === 'ws_handoff_check_result') to.onHandoffCheckResult(from, b);
-        else if (body.kind === 'ws_handoff') void to.onHandoff(from, b);
-        else if (body.kind === 'ws_handoff_result') to.onHandoffResult(from, b);
-      };
-      const deps = {
-        store,
-        selfId: () => ids[me],
-        send: (body: BodyInput) => (sent.push(body), queueMicrotask(() => deliver(body)), true),
-        request: async () => undefined,
-        shares: new ShareService([]),
-        controller,
-        sharing: { friends: false, invite: () => true, shareWithFriend: () => undefined },
-        approve: async () => true,
-        approveOrExpire: async () => answers.shift() ?? 'yes',
-        runOnBehalf: () => undefined,
-        runFor: () => undefined,
-        askAndWait: async () => '## Handoff\n- [ ] sign-in screen',
-        askOwnClaude: () => undefined,
-        nameTask: async () => 'x',
-        notify: () => undefined,
-        toast: () => undefined,
-        intend: () => undefined,
-      } as unknown as RemoteWorkDeps;
-      return (nodes[me] = new RemoteWork(deps));
-    };
-    const from = node('kay', kay.mgr);
-    node('bob', bob.mgr);
+    const { from, sent, stores, nodes, ids } = handoffPair(kay.mgr, bob.mgr, ['expired', 'no']);
 
     // Someone it can't go to: refused before anything is checked in, and the task's chat says why (the desktop draws no toasts).
     expect(await from.handoff(task.id, 'p-stranger-0123456789')).toBe(false);
@@ -246,6 +297,52 @@ describe('handing a Plastic task to someone', () => {
     expect(bob.calls.some((c) => c.args[0] === 'branch')).toBe(false);
     // Only one folder checks in to the branch: kay's went.
     expect(kay.calls.some((c) => verb(c) === 'workspace delete' && c.args[2] === task.path)).toBe(true);
+    for (const n of Object.values(nodes)) n.stop();
+  });
+
+  it('a Straight to P task goes as a shelve, nothing checked in; a No and a failed apply keep it here, and each shelve is deleted', async () => {
+    const guid = '952a980e-3f80-4c38-b2a2-fab0291dd5f8';
+    let shelves = 20;
+    const kay = await computer('kay', (args) => {
+      if (verb({ cwd: '', args }) === 'shelveset create') return `sh:${++shelves}@${REP}\n`;
+      if (args[0] === 'find' && args[1] === 'changeset') return `${guid}\n`;
+      return undefined;
+    });
+    let applies = 0;
+    const bob = await computer('bob', (args) => {
+      // Its head of /main, and the GUID's changeset: cs:9 here too.
+      if (args[0] === 'find' && args[1] === 'changeset') return '9\n';
+      if (verb({ cwd: '', args }) === 'shelveset apply' && ++applies === 1) throw new Error('You have no permission to read the shelve');
+      return undefined;
+    });
+    const task = await kay.mgr.createWorktree(kay.project().id, 'Fix HUD', undefined, { landOnBase: true });
+    expect(task.branch).toBeUndefined();
+    write(path.join(task.path, 'Hud.cs'), 'class Hud { int coins; }\n');
+    write(path.join(task.path, '.env'), 'KEY=secret\n');
+    kay.pending.set(task.path, ['STATUS 9 game', line('CH', path.join(task.path, 'Hud.cs')), line('PR', path.join(task.path, '.env'))].join('\n'));
+    const { from, sent, stores, nodes, ids } = handoffPair(kay.mgr, bob.mgr, ['no']);
+    const said = (re: RegExp) => stores.kay!.getState().log.some((l) => l.type === 'system' && l.channel === `ws:${task.id}` && re.test(l.text));
+    const dropped = (id: number) => kay.calls.some((c) => c.args.join(' ') === `shelveset delete sh:${id}`);
+
+    // A No (a cancel): the shelve goes, the task stays.
+    expect(await from.handoff(task.id, ids.bob)).toBe(true);
+    await waitFor(() => said(/bob said no/) && dropped(21));
+    // bob can't apply it: the task stays here, its chat says why, and the shelve goes.
+    expect(await from.handoff(task.id, ids.bob)).toBe(true);
+    await waitFor(() => said(/Not handed off: .*no permission to read the shelve/) && dropped(22));
+    expect(kay.mgr.find(task.id)?.archived).toBeFalsy();
+    // Then it goes: bob gets a Straight to /main task of his own with the shelve applied in its folder, and the secret's name.
+    expect(await from.handoff(task.id, ids.bob)).toBe(true);
+    const offer = sent.filter((b) => b.kind === 'ws_handoff').at(-1) as Extract<BodyInput, { kind: 'ws_handoff' }>;
+    expect(offer).toMatchObject({ ws: { branch: '', base: '/main' }, pending: { on: '/main', cs: 9, guid, shelve: 23, straight: true, files: [{ path: 'Hud.cs', gone: false }], left: ['.env'] } });
+    await waitFor(() => kay.mgr.find(task.id)?.archived === true && dropped(23), 10_000);
+    const theirs = bob.mgr.list.flatMap((p) => p.workspaces).find((w) => w.handedFrom === 'kay')!;
+    expect(theirs).toMatchObject({ landOnBase: true, base: '/main' });
+    expect(theirs.branch).toBeUndefined();
+    expect(bob.calls.filter((c) => verb(c) === 'shelveset apply').at(-1)).toMatchObject({ cwd: theirs.path, args: ['shelveset', 'apply', 'sh:23', '--dontcheckout'] });
+    expect(bob.mgr.loadHistory<{ text: string }>(theirs.id).some((l) => /Stayed with kay: \.env/.test(l.text))).toBe(true);
+    // Nothing was checked in or undone on kay's side.
+    expect(kay.calls.some((c) => ['checkin', 'undo'].includes(c.args[0]!))).toBe(false);
     for (const n of Object.values(nodes)) n.stop();
   });
 });

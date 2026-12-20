@@ -529,12 +529,21 @@ const historyItems = z.array(z.object({ from: shortStr, text: z.string().max(800
 export const WsRequestBody = z.object({ kind: z.literal('ws_request'), reqId: shortStr, project: z.string().min(1).max(80), task: z.string().min(1).max(MAX_TEXT), plan: z.boolean().default(false) });
 export const WsRequestResultBody = z.object({ kind: z.literal('ws_request_result'), reqId: shortStr, ok: z.boolean(), wsId: wsIdStr.optional(), error: z.string().max(500).optional() });
 
+/** A Plastic changeset's GUID: the same on every replica of its repository, where its number is not. */
+const csGuid = z.string().regex(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i);
+
 /** Hand a workspace to someone: its branch (as a git bundle you download), a handoff note and the recent chat. */
 export const WsHandoffBody = z.object({
   kind: z.literal('ws_handoff'),
   hid: shortStr,
-  /** `baseCs`: a Plastic task's, the changeset of `base` it began at (for "behind"). */
-  ws: z.object({ name: z.string().max(WS_NAME_MAX), project: z.string().max(80), branch: z.string().max(200), base: z.string().max(200), baseCs: z.number().int().min(0).optional() }),
+  /** `baseCs`: a Plastic task's, the changeset of `base` it began at (for "behind"), and its GUID. A task with `pending` sends no `branch` (''), so an older Beluga refuses it. */
+  ws: z.object({ name: z.string().max(WS_NAME_MAX), project: z.string().max(80), branch: z.string().max(200), base: z.string().max(200), baseCs: z.number().int().min(0).optional(), baseGuid: csGuid.optional() }),
+  /**
+   * A Plastic task with no branch of its own (pending changes; `straight`: Straight to `on`): its
+   * pending work is shelve `shelve` on the Plastic server (none: it had none), made at changeset `cs`
+   * of `on`; `files` what it holds, `left` what stayed with the sender (secrets, `.beluga`).
+   */
+  pending: z.object({ on: z.string().max(200), cs: z.number().int().min(0), guid: csGuid.optional(), shelve: z.number().int().min(1).optional(), straight: z.literal(true).optional(), files: z.array(z.object({ path: z.string().min(1).max(1000), gone: z.boolean() })).max(100_000), left: z.array(z.string().max(1000)).max(1000) }).optional(),
   /** The project's origin URL, to find the same repository on the other computer. */
   remote: z.string().max(500),
   note: z.string().max(MAX_TEXT),

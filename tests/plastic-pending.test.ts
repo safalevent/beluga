@@ -49,8 +49,20 @@ function plastic() {
   const history = new Map<string, string[]>();
   /** Files checked out (CO) by full path. */
   const out = new Set<string>();
+  /** What `cm shelveset apply` lays in a folder (the test says). */
+  const shelve = { apply: (_cwd: string): void => undefined };
   const fake = fakeCm((args, cwd) => {
     const cs = at.get(cwd) ?? 7;
+    // cm add, a shelve and undocheckout --keepchanges turn the named files' codes (as cm 11 does).
+    const named = (fake.calls.at(-1)?.input ?? '').split('\n');
+    const turn = (map: Record<string, string>): void => void pending.set(cwd, (pending.get(cwd) ?? []).map(([code, rel]) => [named.includes(path.join(cwd, rel)) ? (map[code] ?? code) : code, rel] as const));
+    if (args[0] === 'add') turn({ PR: 'AD' });
+    if (args[0] === 'undocheckout') turn({ AD: 'PR', CO: 'CH' });
+    if (args[0] === 'shelveset' && args[1] === 'create') {
+      turn({ CH: 'CO' });
+      return `sh:12@${REP}\n`;
+    }
+    if (args[0] === 'shelveset' && args[1] === 'apply') shelve.apply(cwd);
     if (args[0] === 'history') return (history.get(path.relative(cwd, args[1]!).split(path.sep).join('/')) ?? []).join('\n');
     if (args[0] === 'cat') return served.get(args[1]!.replace(/^serverpath:\//, '').split('#')[0]!);
     if (args[0] === 'status' && args[1] === '--header') return `/main@${REP} (cs:${cs} - ${cs === server.head ? 'head' : `head:${server.head}`})\n`;
@@ -83,7 +95,7 @@ function plastic() {
     }
     return '';
   });
-  return { ...fake, at, pending, diffs, status, server, kept, served, history, out };
+  return { ...fake, at, pending, diffs, status, server, kept, served, history, out, shelve };
 }
 
 async function project() {
@@ -126,12 +138,12 @@ async function project() {
 const toServer = (calls: ReturnType<typeof plastic>['calls']): string[] => calls.map((c) => verb(c)).filter((v) => /^(checkin|ci|branch|merge|shelve|shelveset|codereview)\b/.test(v));
 
 /** Continue On between two managers, each with its own Beluga home, as the app runs it (machines/move.ts). */
-function mover(m: WorkspaceManager, pendingMax?: number) {
+function mover(m: WorkspaceManager) {
   const s = new Store(initialState('room'));
   const publish = (): void => void s.dispatch({ type: 'projects', projects: m.list });
   publish();
   const controller = { manager: m, refresh: async () => (await m.refresh(), publish()), archive: async (id: string) => (await m.archive(id), publish(), true) } as unknown as WorkspaceController;
-  const w = new WorktreeMover({ store: s, controller, ...(pendingMax !== undefined ? { pendingMax } : {}) });
+  const w = new WorktreeMover({ store: s, controller });
   const fns: Record<string, (...a: unknown[]) => unknown> = { 'workspaces.moveCheck': w.check, 'workspaces.movePack': w.packOut, 'workspaces.moveChunk': w.chunk, 'workspaces.moveReceive': w.receive, 'workspaces.moveLand': w.landIn, 'workspaces.moveDone': w.done, 'workspaces.moveUndo': w.undo } as never;
   return { call: async (method: string, ...args: unknown[]) => fns[method]!.apply(w, API[method as keyof typeof API].args.parse(args) as unknown[]) };
 }
@@ -592,12 +604,40 @@ describe('Rewind Here on a task in pending changes mode', () => {
 });
 
 describe('a task in pending changes mode continued on another computer', () => {
-  it('stays on this computer when it works in the main folder itself: its work is among the owner’s pending changes', async () => {
+  it('goes as a shelve of its own files: yours and a secret stay, nothing here is undone or checked in, and there the shelve is applied, then deleted', async () => {
     const desk = await project();
     const laptop = await project();
+    writeFileSync(path.join(desk.root, 'Notes.txt'), 'mine\n');
+    desk.pending.set(desk.root, [['PR', 'Notes.txt']]);
     const ws = await desk.task('Jump higher');
-    await expect(continueOn({ from: mover(desk.mgr), to: mover(laptop.mgr), workspaceId: ws.id, fromPlace: { name: 'desk' }, toPlace: { name: 'laptop' }, projectThere: async () => laptop.id, sleep: async () => undefined })).rejects.toThrow(/stays on this computer/);
-    expect(desk.mgr.find(ws.id)?.archived).toBeUndefined();
+    await desk.mgr.markPoint(ws.id, 'req-1');
+    desk.agentWrites(desk.root, 'Main.cs', 'class Main { int v1; }\n');
+    desk.agentWrites(desk.root, 'New.cs', 'class New {}\n', 'PR');
+    desk.agentWrites(desk.root, '.env', 'KEY=1\n', 'PR');
+    await desk.mgr.land(ws.id, 'unused');
+    const before = desk.pending.get(desk.root);
+    const bytes = (): string[] => ['Main.cs', 'New.cs', 'Notes.txt', '.env'].map((f) => readFileSync(path.join(desk.root, f), 'utf8'));
+    const was = bytes();
+    laptop.shelve.apply = (cwd) => {
+      writeFileSync(path.join(cwd, 'Main.cs'), 'class Main { int v1; }\n');
+      writeFileSync(path.join(cwd, 'New.cs'), 'class New {}\n');
+      laptop.pending.set(cwd, [['CH', 'Main.cs'], ['CO+CP', 'New.cs']]);
+    };
+    const moved = await continueOn({ from: mover(desk.mgr), to: mover(laptop.mgr), workspaceId: ws.id, fromPlace: { name: 'desk' }, toPlace: { name: 'laptop' }, projectThere: async () => laptop.id, sleep: async () => undefined });
+
+    // Here: only the task's paths are shelved (the new one added first), and every file's state and content is as it was.
+    const names = (input?: string): string[] => (input ?? '').split('\n').map((f) => path.relative(desk.root, f));
+    expect(names(desk.calls.find((c) => verb(c) === 'shelveset create')!.input)).toEqual(['Main.cs', 'New.cs']);
+    expect(names(desk.calls.find((c) => c.args[0] === 'add')!.input)).toEqual(['New.cs']);
+    expect(desk.calls.some((c) => c.args[0] === 'undo')).toBe(false);
+    expect(toServer(desk.calls)).toEqual(['shelveset create']);
+    expect(desk.pending.get(desk.root)).toEqual(before);
+    expect(bytes()).toEqual(was);
+    expect(desk.mgr.find(ws.id)?.archived).toBe(true);
+    // There: a task in the mode with the shelve's files as its own; the shelve deleted once applied; the secret named.
+    expect(laptop.calls.filter((c) => c.args[0] === 'shelveset').map((c) => c.args.join(' '))).toEqual(['shelveset apply sh:12 --dontcheckout', 'shelveset delete sh:12']);
+    expect(Object.keys(laptop.mgr.find(moved)!.plasticTask!.pendingMode!.laid).sort()).toEqual(['Main.cs', 'New.cs']);
+    expect(laptop.mgr.loadHistory<{ text?: string }>(moved).some((l) => /Stayed on desk: \.env/.test(l.text ?? ''))).toBe(true);
   });
 });
 
