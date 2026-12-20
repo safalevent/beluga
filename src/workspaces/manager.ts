@@ -48,7 +48,7 @@ import { ALREADY_EXISTS, CM_MISSING, type CmRunner, type PlasticLine, type Plast
 import { switchToNewBranch } from './plastic-branch-off.js';
 import { type Shelved, applyShelve, changesetGuid, dropLeftShelves, dropShelve, shelveFiles, shelveMark } from './plastic-shelve.js';
 import { ART_TYPES, type ArtWeight, type BaseReads, type BinarySides, type KeepSides, type MainFolderUpdate, MERGE_NEEDED, folderFree, pendingBinarySides, taskBinarySides, unlandedChangesets, CLOAK, diffPaths, downloadMs, followBranch, ON_CHANGESET, onChangeset, startBranch, type TaskRef, uncloakArt, withItemConflicts, branchHasReview, branchHead, branchesMovedSince, newestChangeset, renameTaskBranch, branchOnServer, mapLimit, branchWithSpace, serverBranches, bringIntoTask, setAside, layAsideBack, bringIntoPendingTask, checkinMainPaths, checkinTask, closeWorkspace, combineOnPlastic, createTask, type FolderCloner, headOf, type PlasticHead, ignoreScratch, layPending, mergeComment, mergeTask, openOnBranch, parentBranch, pendingFiles, pendingWork, plasticIdentity, putAwayTask, dropEmptyBranch, remakeBranch, StartGone, removeTask, reopenTask, repOfIdentity, repoGuid, reviewTask, rewindTask, shareableBranch, taskFileDiff, taskMergePreview, taskPoint, taskReview, taskStatus, userIgnoreConf, weighArt } from './plastic-tasks.js';
-import { type Laid, type MainPending, type MainRewind, NO_CHANGESETS, POINT_MAX_BYTES, type PendingPoint, type PendingRewind, agentChanges, readPoint, attribute, bringMainEditsIn, bringPending, changedFiles as mainChanged, checkinLaid, dropPointsFrom, keepPoints, landPending, layPoint, mainSnapshot, movedBetween, noteTurnStep, ownChanges, ownerEditsIn, pendingState, rewindMain, rewindPending, saveMainPoint, savePoint, startAgain, stillTasks } from './plastic-pending.js';
+import { type Laid, type MainPending, draftComment, nextDraft, type MainRewind, NO_CHANGESETS, POINT_MAX_BYTES, type PendingPoint, type PendingRewind, agentChanges, readPoint, attribute, bringMainEditsIn, bringPending, changedFiles as mainChanged, checkinLaid, dropPointsFrom, keepPoints, landPending, layPoint, mainSnapshot, movedBetween, noteTurnStep, ownChanges, ownerEditsIn, pendingState, rewindMain, rewindPending, saveMainPoint, savePoint, startAgain, stillTasks } from './plastic-pending.js';
 import { plasticPrefix } from '../shared/naming.js';
 import { repoKey, sameRepo } from '../shared/repo-key.js';
 import type { Effort } from '../shared/settings-schema.js';
@@ -2302,6 +2302,11 @@ export class WorkspaceManager {
   }
 
   /** Its chat shows PR `number` merged now (see Workbench.sayMerged). */
+  /** The check-in message its agent (set_checkin_message) or the owner (Check In…, not checked in) gave (B22-111). */
+  setCheckinDraft(id: string, text: string, by: 'agent' | 'owner'): void {
+    this.patchRecord(id, { checkinDraft: nextDraft(this.require(id).checkinDraft, text, by) });
+  }
+
   setMergeSaid(id: string, number: number): void {
     this.require(id);
     this.patchRecord(id, { mergeSaid: number });
@@ -3796,12 +3801,14 @@ export class WorkspaceManager {
     // Checked in on the branch since its folder was updated: a conflict, solved in its folder (bringParentIn), and it lands again.
     const [mine, newest] = await Promise.all([headOf(this.cm, ws.path).catch(() => undefined), branchHead(this.cm, ws.path, into).catch(() => undefined)]);
     if (mine?.changeset !== undefined && newest !== undefined && newest > mine.changeset && (await pendingFiles(this.cm, ws.path)).some((f) => f.path !== CLOAK)) return { ok: false, reason: 'conflict', files: [] };
-    const done = await checkinTask(this.cm, ws.path, task ? `${message}: ${task}` : message, (await this.carriedIn(ws)).left).catch((err: unknown) => {
+    // Its agent's message (B22-111) when it gave one, else the generic one.
+    const done = await checkinTask(this.cm, ws.path, draftComment(ws.checkinDraft) ?? (task ? `${message}: ${task}` : message), (await this.carriedIn(ws)).left).catch((err: unknown) => {
       if (MERGE_NEEDED.test(err instanceof Error ? err.message : String(err))) return 'behind' as const;
       throw new WorkspaceError(err instanceof Error ? err.message : String(err));
     });
     if (done === 'behind') return { ok: false, reason: 'conflict', files: [] };
     if (!done) return (await this.refresh(), { ok: true, landed: 0 });
+    this.patchRecord(ws.id, { checkinDraft: undefined });
     const at = await headOf(this.cm, ws.path).catch(() => undefined);
     const now = this.find(ws.id)?.plasticTask;
     if (now && at?.changeset !== undefined) this.patchRecord(ws.id, { plasticTask: { ...now, baseCs: at.changeset } });
@@ -4059,6 +4066,7 @@ export class WorkspaceManager {
       const done = await checkinMainPaths(this.cm, root, mine, comment, Number.POSITIVE_INFINITY);
       return { ...done, ...(up?.merged?.length ? { merged: up.merged } : {}), ...(yours.length ? { yours } : {}), ...own, ...(up?.branch ? { branch: up.branch } : {}) };
     }).catch(fail);
+    if (out.checkedIn.length) this.patchRecord(ws.id, { checkinDraft: undefined });
     const round = newRound();
     await this.readTaskStatus(this.require(ws.id), round);
     this.setPlastic(ws.projectId, await this.askPlasticHead(ws.projectRoot));
@@ -4137,6 +4145,7 @@ export class WorkspaceManager {
     const out = await checkinLaid(this.cm, ws.projectRoot, laid, comment.trim()).catch((err: unknown) => {
       throw new WorkspaceError(err instanceof Error ? err.message : String(err));
     });
+    if (out.checkedIn.length) this.patchRecord(id, { checkinDraft: undefined });
     const round = newRound();
     await this.settlePending(id, round);
     this.setPlastic(ws.projectId, await this.askPlasticHead(ws.projectRoot));

@@ -2542,6 +2542,12 @@ export class WorkspaceController {
     return this.lander.busy(id);
   }
 
+  /** The owner's own comment in Check In…, not checked in (B22-111): kept beside its agent's message. */
+  setCheckInDraft(id: string, text: string): void {
+    this.deps.manager.setCheckinDraft(id, text, 'owner');
+    this.show();
+  }
+
   /** Pending changes mode: check in, from the main folder, what this task put there (WorkspaceManager.checkInPending). → whether it was. */
   async checkInPending(id: string, comment: string, follow = false): Promise<boolean | { readonly ok: false; readonly reason: 'yours' | 'sides'; readonly message: string }> {
     // What can't be put in the main folder says why in the landing's own words (the check-in would only say "put it there first").

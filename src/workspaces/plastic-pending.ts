@@ -6,6 +6,7 @@ import { CLOAK, MERGE_MS, type PendingFile, type PlasticHead, catAt, checkinMain
 import { mergeThree } from '../shared/text-merge.js';
 import { carriable, checkCarrySize } from './carried.js';
 import { isReadOnlyCommand } from '../agent/read-only.js';
+import type { CheckinDraft } from './types.js';
 
 /**
  * Pending changes mode for a Plastic project's task (docs/plastic.md, Pending changes).
@@ -766,3 +767,18 @@ export async function rewindMain(cm: CmRunner, root: string, from: string, task:
 
 /** Why a task in this mode has no changeset to go back to, nothing to check in and no merge, said where each is asked for. */
 export const NO_CHANGESETS = 'This task keeps its work as pending changes and checks nothing in';
+
+/**
+ * The check-in message after its agent (`agent`) or the owner in Check In… (`owner`) gave `text` (B22-111).
+ * The agent's replaces the agent's; the owner's own text is kept beside it (`newer`: the agent's came after it),
+ * and is dropped when it is the agent's again. Empty: nothing changes.
+ */
+export function nextDraft(cur: CheckinDraft | undefined, text: string, by: 'agent' | 'owner'): CheckinDraft | undefined {
+  const said = text.trim();
+  if (by === 'agent') return said ? { agent: said, ...(cur?.mine !== undefined && cur.mine !== said ? { mine: cur.mine, newer: true as const } : {}) } : cur;
+  if (!said || said === cur?.agent) return cur?.agent ? { agent: cur.agent } : undefined;
+  return { ...(cur?.agent ? { agent: cur.agent } : {}), mine: said };
+}
+
+/** The comment a check-in of it takes with no sheet to edit it (the phone, Straight to its branch): the owner's text, else its agent's. */
+export const draftComment = (d: CheckinDraft | undefined): string | undefined => d?.mine ?? d?.agent;

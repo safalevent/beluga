@@ -20,6 +20,7 @@ import { canRunOn } from '@beluga/core/trust.js';
 import { menuSpec } from '@beluga/ui/menus.js';
 import { findWorkspace } from '@beluga/ui/workspace-models.js';
 import { Alert } from '../../components/Alert.js';
+import { Button } from '../../components/ui.js';
 import { Field, FormSheet, Popup, TextArea, TextInput } from '../../components/FormSheet.js';
 import { useActions } from '../../lib/actions.js';
 import { useApi, useApp, useBeluga, useMachine } from '../../lib/beluga.js';
@@ -299,7 +300,13 @@ function CheckInPendingSheet({ wsId, into, close }: { wsId: string; into: string
   const { client } = useBeluga();
   const name = useApp((st) => findWorkspace(st.projects, wsId)?.name ?? '');
   const pending = useApp((st) => findWorkspace(st.projects, wsId)?.status?.pendingMode);
-  const [comment, setComment] = useState(name);
+  // B22-111: your own text from last time, else its agent's message, else the task's name. An agent's newer message is one press away.
+  const draft = useApp((st) => findWorkspace(st.projects, wsId)?.checkinDraft);
+  const [start] = useState(draft?.mine ?? draft?.agent ?? name);
+  const [comment, setComment] = useState(start);
+  const agents = draft?.newer && draft.agent && comment.trim() !== draft.agent ? draft.agent : undefined;
+  // What you typed stays with the task until it is checked in.
+  const keep = (): Promise<unknown> => (comment.trim() !== start.trim() ? api.workspaces.setCheckInDraft(wsId, comment) : Promise.resolve());
   const count = pending?.inMain ? `the ${pending.inMain === 1 ? 'file' : `${pending.inMain} files`}` : 'the files';
   const mixed = pending?.withOwner ?? [];
   const named = mixed.slice(0, 3).map((rel) => rel.split('/').pop()).join(', ') + (mixed.length > 3 ? ` and ${mixed.length - 3} more` : '');
@@ -316,14 +323,27 @@ function CheckInPendingSheet({ wsId, into, close }: { wsId: string; into: string
       intro={`${pinned ? `Your main folder is on cs:${head?.changeset}, an older changeset of ${into}. The newest ${into} is merged in first (your pending changes are kept), then ` : ''}${pinned ? 'it checks' : 'Checks'} in ${count} this task put in your main folder. Your other pending changes stay pending.${yours}`}
       submitLabel={pinned ? `Merge the Newest ${short} In, Then Check In` : 'Check In'}
       canSubmit={Boolean(comment.trim())}
-      onCancel={close}
+      onCancel={() => {
+        void keep();
+        close();
+      }}
       onSubmit={() => {
         close();
         // The check-in takes cm a while: the branch control says Working… until it shows Checked in. One that didn't go opens the alert (the Mac shows no toasts).
-        void attemptStep(client, wsId, { id: 'checkin_pending', label: 'Check In…' }, () => api.workspaces.checkInPending(wsId, comment.trim(), pinned || undefined));
+        void attemptStep(client, wsId, { id: 'checkin_pending', label: 'Check In…' }, () => keep().then(() => api.workspaces.checkInPending(wsId, comment.trim(), pinned || undefined)));
       }}
     >
-      <Field label="Comment" htmlFor="checkin-comment">
+      <Field
+        label="Comment"
+        htmlFor="checkin-comment"
+        aside={
+          agents ? (
+            <Button size="small" variant="quiet" icon="sparkles" onClick={() => setComment(agents)}>
+              Use the Agent’s Message
+            </Button>
+          ) : undefined
+        }
+      >
         {/* Plastic keeps a comment's line breaks. */}
         <TextArea id="checkin-comment" value={comment} onChange={setComment} maxLength={2000} rows={3} data-autofocus />
       </Field>

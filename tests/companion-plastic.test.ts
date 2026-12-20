@@ -58,6 +58,18 @@ describe('a Plastic task on the phone', () => {
     done = true;
     expect(await branchStep(s, 'conv:ws:w', 'commit')).toEqual({ ok: true, message: 'Checked in' });
   });
+
+  it('Check In checks in with the draft its step shows: the owner’s own text, else the agent’s message, else the task’s name (B22-111)', async () => {
+    const said: string[] = [];
+    let ws = pending(0, 1);
+    const s = { store: { getState: () => ({ conflicts: {} }) }, workspaces: { manager: { find: () => ws }, checkInPending: async (_: string, comment: string) => (said.push(comment), true) } } as unknown as Session;
+    for (const checkinDraft of [{ agent: 'Add a jump', mine: 'JMP-1 Add a jump', newer: true }, { agent: 'Add a jump' }, undefined]) {
+      ws = { ...pending(0, 1), ...(checkinDraft ? { checkinDraft } : {}) } as Workspace;
+      expect(await branchStep(s, 'conv:ws:w', 'checkin_pending')).toMatchObject({ ok: true });
+      if (checkinDraft) expect(band(ws)!.steps!.find((x) => x.id === 'checkin_pending')!.hint).toContain(said.at(-1));
+    }
+    expect(said).toEqual(['JMP-1 Add a jump', 'Add a jump', 'hud']);
+  });
 });
 
 describe('a Plastic merge the phone started', () => {

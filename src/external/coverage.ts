@@ -211,6 +211,8 @@ export const EXTERNAL_ACCESS: Record<Method, ExternalAccess> = {
   'workspaces.land': 'covered',
   'workspaces.setLandOnBase': 'covered',
   'workspaces.checkInPending': 'covered',
+  // The Check In… sheet's unsent comment: an external agent gives plastic_checkin its own comment instead.
+  'workspaces.setCheckInDraft': 'covered',
   'workspaces.prepareRemoval': 'covered',
   'workspaces.applyEnvBack': 'gated',
   'workspaces.keepEnvHere': 'gated',

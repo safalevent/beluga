@@ -466,6 +466,8 @@ export interface SetupTools {
   set(command: string, why: string): string;
   /** How this worktree's setup is going, in words; `wait`: until it ends (or a few minutes pass). */
   status?(wait: boolean): Promise<string>;
+  /** A Plastic task whose work Beluga or the owner checks in (B22-111): its agent's message for that check-in (set_checkin_message). */
+  checkinMessage?(text: string): string;
 }
 
 /**

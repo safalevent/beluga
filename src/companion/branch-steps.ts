@@ -7,6 +7,7 @@ import { refuseKeeping } from '../core/threads/family.js';
 import { threadFamily } from '../ui/thread-tree.js';
 import type { PhoneBranchStep } from './protocol.js';
 import { YOUR_COMPUTER } from '../shared/assistant.js';
+import { draftComment } from '../workspaces/plastic-pending.js';
 
 /**
  * A worktree's branch steps from the phone (1.8): the very steps the Mac's toolbar offers
@@ -94,8 +95,9 @@ export async function branchStep(s: Session, topic: string, step: PhoneBranchSte
       return r?.ok ? { ok: true, message: r.landed ? 'Landed in the main folder' : 'Nothing new to land' } : { ok: false, message: 'Didn’t land: its conversation says why' };
     }
     case 'checkin_pending': {
-      // The phone has no comment box for it: the task's name is the comment.
-      const done = await ws.checkInPending(id, ws.manager.find(id)?.name ?? 'Checked in from Beluga');
+      // The phone has no comment box for it: the comment is the draft its step shows (B22-111), else the task's name.
+      const task = ws.manager.find(id);
+      const done = await ws.checkInPending(id, draftComment(task?.checkinDraft) ?? task?.name ?? 'Checked in from Beluga');
       if (done === true) return { ok: true, message: 'Checked in' };
       return { ok: false, message: done ? done.message : 'Not checked in: the computer says why' };
     }

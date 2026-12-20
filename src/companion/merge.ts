@@ -26,7 +26,8 @@ const named = (files: readonly string[]): string[] => files.slice(0, 100).map((f
 export function worktreeOf(s: Session, topic: string): string {
   const id = topic.startsWith('conv:ws:') ? topic.slice('conv:ws:'.length) : '';
   const ws = id ? s.workspaces?.manager.find(id) : undefined;
-  if (!ws || ws.kind !== 'worktree' || !ws.branch || ws.archived) throw new Error('Only a worktree of yours can be merged');
+  // A task with no branch of its own (pending changes, Straight to its branch) has its steps too: Check In, Land.
+  if (!ws || ws.kind !== 'worktree' || (!ws.branch && !ws.landOnBase && !ws.plasticTask?.pendingMode) || ws.archived) throw new Error('Only a worktree of yours can be merged');
   return id;
 }
 

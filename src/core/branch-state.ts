@@ -305,6 +305,8 @@ function pendingModeState(ws: Workspace, conflicts: readonly string[] = []): Bra
   const changed = st?.changed ?? 0;
   const waiting = st?.pendingMode?.waiting ?? 0;
   const inMain = st?.pendingMode?.inMain ?? 0;
+  // The check-in's message (B22-111): the phone checks in with it, so its step says it.
+  const draft = ws.checkinDraft?.mine ?? ws.checkinDraft?.agent;
   const at = (kind: BranchKind, label: string, tone: BranchTone, detail: string, steps: ReadonlyArray<BranchStep | false>): BranchState => {
     // No pins here: the menu is the steps as they are.
     const shown = steps.filter((x): x is BranchStep => Boolean(x));
@@ -314,7 +316,7 @@ function pendingModeState(ws: Workspace, conflicts: readonly string[] = []): Bra
   const main = inMainFolder(ws);
   const archive: BranchStep = { id: 'archive', label: 'Archive Task', hint: main ? 'Puts the conversation away. Its files in the main folder stay as they are' : 'Puts its folder away. What it put in the main folder stays there, and the conversation is kept' };
   const remove: BranchStep = { id: 'delete', label: 'Delete Task…', hint: main ? 'The conversation goes for good. Its files in the main folder stay as they are' : waiting ? `Its folder and conversation go for good, with the ${plural(waiting, 'change')} that ${waiting === 1 ? 'isn’t' : 'aren’t'} in the main folder yet. What is in the main folder stays there` : 'Its folder and conversation go for good. What it put in the main folder stays there', danger: true };
-  const checkIn: BranchStep | false = inMain > 0 && { id: 'checkin_pending', label: 'Check In…', hint: `Checks in the ${plural(inMain, 'file')} this task put in the main folder to ${into} on Plastic, with your comment. Your other pending changes stay pending` };
+  const checkIn: BranchStep | false = inMain > 0 && { id: 'checkin_pending', label: 'Check In…', hint: `Checks in the ${plural(inMain, 'file')} this task put in the main folder to ${into} on Plastic, ${draft ? `with the comment “${draft}”` : 'with your comment'}. Your other pending changes stay pending` };
   // Its folder is behind the branch in a file that can't be merged (not text): the owner picks a side of each (B2-108).
   if (conflicts.length)
     return at('merge_conflict', 'Conflict', 'error', `${plural(conflicts.length, 'file')} changed here and on ${into} and can’t be merged: pick which one to keep`, [

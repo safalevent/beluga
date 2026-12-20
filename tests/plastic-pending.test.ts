@@ -181,7 +181,14 @@ describe('a Plastic task in pending changes mode', () => {
     expect(t.live(ws.id).status).toMatchObject({ changed: 1 });
 
     // Check In… takes the task's file only, by path: the owner's stay pending. None of its files pending any more: done.
+    // Its check-in message (B22-111): the agent's replaces the agent's; the owner's unsent text stays beside a newer one; a check-in clears it.
+    t.mgr.setCheckinDraft(ws.id, 'Add a jump', 'agent');
+    t.mgr.setCheckinDraft(ws.id, 'Add a jump and a Jump class', 'agent');
+    t.mgr.setCheckinDraft(ws.id, 'JMP-1 Add a jump', 'owner');
+    t.mgr.setCheckinDraft(ws.id, 'Add a higher jump', 'agent');
+    expect(t.live(ws.id).checkinDraft).toEqual({ agent: 'Add a higher jump', mine: 'JMP-1 Add a jump', newer: true });
     expect(await t.mgr.checkInPending(ws.id, 'Jump higher')).toMatchObject({ checkedIn: ['Jump.cs'] });
+    expect(t.live(ws.id).checkinDraft).toBeUndefined();
     expect(t.pending.get(t.root)).toEqual([['PR', 'Notes.txt'], ['CH', 'Main.cs']]);
     expect(t.live(ws.id).status).toMatchObject({ changed: 0, landed: true });
     expect(toServer(t.calls)).toEqual(['checkin -']);
@@ -366,15 +373,18 @@ describe('a Plastic task in pending changes mode', () => {
     expect(ws).toMatchObject({ landOnBase: true, base: '/main' });
     expect(ws.branch).toBeUndefined();
     expect(toServer(t.calls)).toEqual([]);
-    expect(t.steps(ws.id)).not.toContain('land_off');
+    // Work on a Branch moves it onto one of its own (B22-102).
+    expect(t.steps(ws.id)).toContain('land_off');
     // Its folder is a workspace on the branch itself.
     expect(t.calls.some((c) => c.cwd === ws.path && verb(c) === 'switch br:/main')).toBe(true);
 
     t.agentWrites(ws.path, 'Main.cs', 'class Main { void Jump() {} }\n');
+    t.mgr.setCheckinDraft(ws.id, 'Let the player jump', 'agent');
     expect(await t.mgr.land(ws.id, 'Jump higher')).toMatchObject({ ok: true, landed: 1 });
-    // Checked in from its own folder, on /main: nothing branched or merged.
+    // Checked in from its own folder, on /main, with its agent's message (B22-111): nothing branched or merged.
     expect(toServer(t.calls)).toEqual(['checkin --all']);
-    expect(t.calls.find((c) => c.args[0] === 'checkin')!.cwd).toBe(ws.path);
+    expect(t.calls.find((c) => c.args[0] === 'checkin')).toMatchObject({ cwd: ws.path, args: expect.arrayContaining(['-c=Let the player jump']) });
+    expect(t.live(ws.id).checkinDraft).toBeUndefined();
     // Archive and Delete never touch a branch: it has none.
     await t.mgr.remove(ws.id);
     expect(toServer(t.calls)).toEqual(['checkin --all']);
