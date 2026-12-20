@@ -12,7 +12,7 @@ import { WorktreeMover } from '../src/core/worktree-move.js';
 import { API } from '../src/ipc/api.js';
 import { continueOn } from '../src/machines/move.js';
 import { POINTS_KEPT, WorkspaceManager } from '../src/workspaces/manager.js';
-import { type TurnSteps, agentChanges, attribute, bringMainEditsIn, changedFiles, landPending, noteTurnStep, ownerEditsIn } from '../src/workspaces/plastic-pending.js';
+import { type TurnSteps, agentChanges, attribute, bringMainEditsIn, changedFiles, landPending, mainSnapshot, noteTurnStep, ownerEditsIn } from '../src/workspaces/plastic-pending.js';
 import { landingWords } from '../src/core/land-on-base.js';
 import { WorkspaceStore } from '../src/workspaces/store.js';
 import { fakeCm, verb } from './fake-cm.js';
@@ -705,5 +705,17 @@ describe('the agent in pending changes mode', () => {
     expect(runsTaskCm('cm checkin --all', false)).toBe(false);
     const ctx = { cwd: os.tmpdir(), roots: [os.tmpdir()], autoEdit: true, scope: { kind: 'full' }, plasticTask: 'pending' } as unknown as Parameters<typeof denyReason>[2];
     expect(denyReason('Bash', { command: 'cm checkin --all' }, ctx)).toBe(PLASTIC_PENDING_REASON);
+  });
+});
+
+describe('a file renamed only by letter case (B22-105)', () => {
+  it('is one file of the task, as cm prints one MV line, where the disk ignores case', async () => {
+    const root = mkdtempSync(path.join(os.tmpdir(), 'case-mv-'));
+    writeFileSync(path.join(root, 'Readme.md'), '# Game\n');
+    const { cm } = fakeCm((args) => (args[0] === 'status' ? `STATUS 7 rep@server\nMV 100% ${path.join(root, 'README.md')} ${path.join(root, 'Readme.md')} False NO_MERGES\n` : ''));
+    const snap = await mainSnapshot(cm, root);
+    const caseless = process.platform === 'win32' || process.platform === 'darwin';
+    expect(Object.keys(snap).sort()).toEqual(caseless ? ['Readme.md'] : ['README.md', 'Readme.md']);
+    rmSync(root, { recursive: true, force: true });
   });
 });

@@ -732,6 +732,10 @@ describe('a Plastic-mode project (no git)', () => {
     // A friend's task you don't fully trust: their changeset comes without your env files.
     const theirs = await mgr.plasticTaskFrom(project().id, 'Theirs', { branch: '/main/beluga-theirs', base: '/main', cs: 3 }, {}, false);
     expect(existsSync(path.join(theirs.path, '.env'))).toBe(false);
+    // What its branch gave it is kept as key hashes, so only what the task changes is offered back (B22-105).
+    const snap = (mgr as unknown as { require: (id: string) => { envSnapshot?: Record<string, string> } }).require(theirs.id).envSnapshot ?? {};
+    expect(existsSync(path.join(theirs.path, '.env.shared')) ? Object.keys(snap).filter((k) => k.startsWith('.env.shared')).length : 1).toBeGreaterThan(0);
+    expect(Object.keys(snap).some((k) => k === '.env.shared')).toBe(false);
 
     // A check a while later asks again and follows the same list: a file Plastic ignores now comes in, the other still never does.
     ignored.push('.envrc');

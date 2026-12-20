@@ -250,6 +250,8 @@ export function BinaryPicks({ sides, keep, pick, labels = ['Keep the task’s', 
   );
 }
 
+const errorText = (err: unknown): string => (err instanceof Error ? err.message : String(err));
+
 export function WorkConfirm({ wsId, action, close }: { wsId: string; action: AskedWork; close: () => void }) {
   const api = useApi();
   const { client } = useBeluga();
@@ -259,13 +261,15 @@ export function WorkConfirm({ wsId, action, close }: { wsId: string; action: Ask
   // A Plastic task's conflict: the files that aren't text are asked about first (undefined: still reading).
   const picks = action === 'merge_claude' && Boolean(ws?.plasticTask);
   const [sides, setSides] = useState<readonly BinarySides[]>();
+  // The read failed: its reason shows, and Solve Conflict waits (it would go as if no file were binary).
+  const [unread, setUnread] = useState<string>();
   const [keep, setKeep] = useState<Record<string, 'task' | 'branch'>>({});
   useEffect(() => {
     if (!picks) return;
     let on = true;
     api.workspaces.binarySides(wsId).then(
       (found) => on && setSides(found ?? []),
-      () => on && setSides([]),
+      (err: unknown) => on && setUnread(errorText(err)),
     );
     return () => void (on = false);
   }, [api, picks, wsId]);
@@ -275,7 +279,9 @@ export function WorkConfirm({ wsId, action, close }: { wsId: string; action: Ask
   const base = wordsFor(state, ws, action);
   const waiting = picks && (!sides || sides.some((f) => !keep[f.file]));
   const words: Words =
-    picks && sides?.length
+    picks && unread
+      ? { ...base, message: <>{base.message}<p role="alert">{unread}</p></> }
+      : picks && sides?.length
       ? { ...base, message: <>{base.message}<BinaryPicks sides={sides} keep={keep} pick={(file, side) => setKeep((was) => ({ ...was, [file]: side }))} /></> }
       : base;
   const go = (): void => {

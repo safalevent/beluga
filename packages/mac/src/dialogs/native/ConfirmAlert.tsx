@@ -296,7 +296,7 @@ export function ConfirmAlert({ menu, close }: NativeMenuProps<'confirm'>) {
               // Straight to its branch with no branch of its own (B22-12): nothing goes on the branch unasked, so pending work stops Archive.
               <><strong>{count(changed, 'pending file')}</strong> {changed === 1 ? 'isn’t' : 'aren’t'} on <code>{ws.base ?? ''}</code> yet, and it has no branch of its own to keep {changed === 1 ? 'it' : 'them'}: Archive stops until {changed === 1 ? 'it lands' : 'they land'} (Land on {ws.base ?? ''} Now) or you undo {changed === 1 ? 'it' : 'them'}.</>
             ) : ws.plasticTask ? (
-              <>Everything of yours is kept: {changed ? <><strong>{count(changed, 'pending file')}</strong> {changed === 1 ? 'is' : 'are'} checked in on its branch first</> : 'what is checked in stays on Plastic'}, and ignored files like <code>.env</code> are kept here.</>
+              <>Everything of yours is kept: {changed ? <><strong>{count(changed, 'pending file')}</strong> {changed === 1 ? 'is' : 'are'} checked in on its branch first</> : 'what is checked in stays on Plastic'}, and files Plastic doesn’t track, like a private <code>.env</code>, are kept here.</>
             ) : (
               <>Everything of yours is kept: {changed ? <strong>{count(changed, 'uncommitted file')}</strong> : 'uncommitted changes'}, new files, and ignored files like <code>.env</code>.</>
             )}{stuck ? null : <> Its dependencies, builds and caches are cleared to save space{freed}, and the folder goes.</>}
