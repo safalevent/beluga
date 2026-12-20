@@ -454,6 +454,14 @@ describe('Check In… of a main-folder task while a teammate checked in on its b
     expect(t.pending.get(t.root)!.map(([, rel]) => rel)).toEqual(['Enemy.cs']);
   });
 
+  it('names no owner’s file the server changed and put back as merged: it is neither the task’s nor changed (B22-24 R3b)', async () => {
+    const t = await behind({ 'Main.cs': { base: 'a\nb\nc\n', theirs: 'a\nb\nC\n' }, 'Enemy.cs': { base: 'x\ny\nz\n', theirs: 'x\ny\nz\n' } }, { main: 'A\nb\nc\n', enemy: 'X\ny\nz\n' });
+    const out = await t.mgr.checkInPending(t.ws.id, 'Jump higher');
+    expect(out).toMatchObject({ checkedIn: ['Main.cs'], merged: ['Main.cs'] });
+    expect(out.yours).toBeUndefined();
+    expect(t.read('Enemy.cs')).toBe('X\ny\nz\n');
+  });
+
   it('puts markers in a task file both changed on the same lines and checks nothing in until they are solved', async () => {
     const t = await behind({ 'Main.cs': { base: 'a\nb\n', theirs: 'THEIRS\nb\n' } }, { main: 'MINE\nb\n', enemy: 'class Enemy {}\n' });
     expect(await t.mgr.checkInPending(t.ws.id, 'Jump higher')).toMatchObject({ checkedIn: [], conflicts: ['Main.cs'] });

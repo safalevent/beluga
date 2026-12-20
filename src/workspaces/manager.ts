@@ -4051,6 +4051,8 @@ export class WorkspaceManager {
     const out = await this.inMainLine(root, async (): Promise<PendingCheckIn> => {
       let up: Awaited<ReturnType<typeof followBranch>> | undefined;
       let yours: string[] = [];
+      // What the chat names as merged: the task's files and the owner's that changed, never an owner's file the server put back (B22-24 R3b).
+      let merged: string[] = [];
       let own: Pick<PendingCheckIn, 'yoursMarked' | 'yoursWhole'> = {};
       if (head.atHead === false) {
         const before = await mainSnapshot(this.cm, root);
@@ -4062,6 +4064,7 @@ export class WorkspaceManager {
         if (up.merged?.length) this.relayMerged(root, up.merged, before, after);
         // Named in the chat: an owner's file whose content the merge changed (one the server put back as it was keeps its content).
         yours = (up.merged ?? []).filter((rel) => !mine.includes(rel) && before[rel] !== after[rel]);
+        merged = [...(up.merged ?? []).filter((rel) => mine.includes(rel)), ...yours];
         // The owner's own files with markers stay pending for them to settle (B22-62): only the task's stop its check-in.
         const marked = (up.conflicts ?? []).filter((rel) => mine.includes(rel));
         const ownMarked = (up.conflicts ?? []).filter((rel) => !mine.includes(rel));
@@ -4070,12 +4073,12 @@ export class WorkspaceManager {
         if (marked.length) {
           const task = this.require(ws.id).plasticTask!;
           this.patchRecord(ws.id, { plasticTask: { ...task, unsolved: marked } });
-          return { checkedIn: [], conflicts: marked, merged: up.merged ?? [], ...(yours.length ? { yours } : {}), ...(up.branch ? { branch: up.branch } : {}) };
+          return { checkedIn: [], conflicts: marked, merged, ...(yours.length ? { yours } : {}), ...(up.branch ? { branch: up.branch } : {}) };
         }
       }
       const mine = stillTasks(this.require(ws.id).plasticTask?.pendingMode?.laid ?? {}, await mainSnapshot(this.cm, root));
       const done = await checkinMainPaths(this.cm, root, mine, comment, Number.POSITIVE_INFINITY);
-      return { ...done, ...(up?.merged?.length ? { merged: up.merged } : {}), ...(yours.length ? { yours } : {}), ...own, ...(up?.branch ? { branch: up.branch } : {}) };
+      return { ...done, ...(merged.length ? { merged } : {}), ...(yours.length ? { yours } : {}), ...own, ...(up?.branch ? { branch: up.branch } : {}) };
     }).catch(fail);
     if (out.checkedIn.length) this.patchRecord(ws.id, { checkinDraft: undefined });
     const round = newRound();

@@ -1038,3 +1038,24 @@ describe('a late yes', () => {
     expect(newChat).not.toHaveBeenCalled();
   });
 });
+
+describe('a message to a pending changes task in a Plastic main folder (B22-24 X4)', () => {
+  it('waits for the task’s turn there, as the owner’s does: the run starts when that turn lets it go', async () => {
+    const store = new Store(initialState('room', 'ask'));
+    let held: { go: () => void } | undefined;
+    const runExternal = vi.fn(() => 'started');
+    const holdForMainFolder = vi.fn(() => ({ id: 'w1', name: 'GM-9' }));
+    const session = {
+      store, sendChat: vi.fn(), toast: () => undefined, runsAgent: () => true, agentRef: { runtime: 'claude', label: 'Claude' },
+      host: { externalLevel: () => 'full', runExternal, runningIn: () => false, mayRestartExternal: () => true, externalRunChannels: () => [] },
+      workspaces: { ensureLoaded: () => undefined, agentIn: () => undefined, holdForMainFolder, holdAsk: (_: string, ask: { go: () => void }) => { held = ask; return true; } },
+    } as unknown as Session;
+    const port = sessionControl(session, { runCap: () => 10 });
+    const out = await port.send({ by: { id: 'g', name: 'GrokBot' }, chatId: 'w1', message: 'add a coin', mode: 'auto' });
+    expect(out).toMatchObject({ delivery: 'queued' });
+    expect(holdForMainFolder).toHaveBeenCalledWith('ws:w1', out.runId);
+    expect(runExternal).not.toHaveBeenCalled();
+    held!.go();
+    expect(runExternal).toHaveBeenCalledWith(expect.any(String), 'ws:w1', 'add a coin', { requestId: out.runId, mode: 'auto' });
+  });
+});

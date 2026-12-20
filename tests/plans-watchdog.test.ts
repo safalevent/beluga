@@ -557,3 +557,12 @@ describe('what a task that waits for you said', () => {
     expect(saidLast({ text: 'word '.repeat(200) })!.length).toBeLessThanOrEqual(300);
   });
 });
+
+describe('a plan merge stopped on a binary file (B22-24 P5)', () => {
+  it('waits for you to keep a side: no stall, so no agent is asked to fix it', async () => {
+    const { stallOf } = await import('../src/core/plans/pilot.js');
+    const m = (binary?: string[]) => ({ state: 'merging', merging: { conflict: { files: ['coin.png'], dir: '.', at: 1, ...(binary ? { binary } : {}) } } }) as never;
+    expect(stallOf({} as never, m(['coin.png']))).toBeUndefined();
+    expect(stallOf({} as never, m())).toBe('merging');
+  });
+});

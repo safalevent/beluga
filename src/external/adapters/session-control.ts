@@ -95,7 +95,17 @@ export function sessionControl(session: Session, opts: { readonly runCap?: (agen
     applyPick(chatId, pick);
     session.workspaces?.ensureLoaded(chatId);
     session.sendChat(message, false, channel, runId, mode === 'steer' && session.host.runningIn(channel), false, { id: by.id, name: by.name, creationSource: 'mcp' });
-    const delivery = session.host.runExternal(externalRequester(by.id), channel, message, { requestId: runId, mode });
+    // A pending changes task (B22-41) waits its turn in the main folder, as the owner's message does: that turn is what gives it its files (B22-24 X4).
+    const waits = session.workspaces?.holdForMainFolder?.(channel, runId);
+    if (waits) {
+      session.workspaces!.holdAsk(channel, {
+        go: () => void session.host.runExternal(externalRequester(by.id), channel, message, { requestId: runId, mode }),
+        drop: () => session.toast(`${waits.name} went before it got the main folder, so the agent's message wasn’t sent`, 'warn'),
+      });
+      runsBy.set(runId, by.id);
+      return { runId, delivery: 'queued' };
+    }
+    const delivery =session.host.runExternal(externalRequester(by.id), channel, message, { requestId: runId, mode });
     // The owner's queue is shared, and full: a limit, not a failure.
     if (delivery === 'denied') throw new ToolRefusal('rate_limited', 'Beluga has as many messages waiting for a free run as it takes, so nothing was posted. Wait for runs to end (beluga_chat_wait), then call again.');
     if (delivery === 'not_interruptible') throw new ToolRefusal('not_interruptible', NOT_YOURS);
