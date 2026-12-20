@@ -141,7 +141,7 @@ function Actions({ wsId }: { wsId: string }) {
           </Button>
         </Tip>
       ) : null}
-      {worktree && pr ? (
+      {ws.plasticTask ? null : worktree && pr ? (
         <Tip label="Open it, fix checks, or update it" keys={shortcutKeys('ws-pr')}>
           <Button size="small" icon="pr" onClick={() => run('pr')}>
             {`PR #${pr.number}`}
