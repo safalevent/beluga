@@ -120,7 +120,7 @@ describe('reading cm', () => {
   });
 
   it('reads a main folder switched to a changeset (cm 11.0.16 output captured in the lab, B22-9)', () => {
-    const rep = 'Cloud Repositories/beluga-lab-a@safalev@unity';
+    const rep = 'Cloud Repositories/demo-game@example@unity';
     // An old changeset of /main, /main's newest, one on a child branch (head: that branch's newest), one on a branch with spaces.
     expect(parseStatusHeader(`cs:97@${rep} (head:651)\n`)).toEqual({ changeset: 97, atHead: false });
     expect(parseStatusHeader(`cs:651@${rep} (head)\n`)).toEqual({ changeset: 651, atHead: true });
