@@ -207,6 +207,11 @@ export function launchBoard(host: BoardHost): () => void {
     followAgent: (channel, agent) => void session.workbench?.setAgent(channel, agent, 'quiet'),
     // A milestone built on another computer or a factory (BLG-1559): over your links, its work brought home after.
     ...(host.demo ? {} : { away: milestoneAway(session) }),
+    // Clear Requests (BLG-75): approvals declined (one nothing waits on any more just goes), questions taken off unanswered.
+    declineApproval: (id) => {
+      if (!session.answerApproval('no', id)) store.dispatch({ type: 'approval_remove', id });
+    },
+    dismissQuestion: (qid) => (session.questions.posing(qid) ? session.questions.withdraw(qid) : session.questions.answer(qid, { kind: 'skip' })),
   });
   attachPlans(session, planWork);
   // A plan task that's yours: a decision card in the plan's conversation, never a worktree.

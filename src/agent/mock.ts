@@ -1132,6 +1132,8 @@ export function createMockBackend(bridge: RoomBridge, pace = 1): AgentBackend {
     if (input.sentinelTools?.asking) return mockSentinelAsk(input, input.sentinelTools, input.sentinelTools.asking, pace);
     // chatPlans: "turn this into a plan" (or "close the plan and open a new one") in a project chat.
     if (input.planTools?.open && OPENS_PLAN.test(input.prompt) && !/^You opened a new plan/.test(input.prompt)) return mockOpenPlan(input, input.planTools, pace);
+    // A plan's agent asks you something too ("ask me a few questions"): what Pause and Clear Requests act on (BLG-75).
+    if (input.planTools && /\ba few questions\b/i.test(input.prompt) && input.askUser) return mockQuestions(input, pace);
     // A plan's conversation: Claude writes, revises and checks the plan with its tools. A chat that can only open one talks as usual.
     if (input.planTools && !input.planTools.only?.includes('plan_open') && !/^\/compact/.test(input.prompt.trim())) return mockPlanning(input, input.planTools, pace);
     // An Ask chat (BLG-63): it searches your chats, reads around the hits and answers with their chips.

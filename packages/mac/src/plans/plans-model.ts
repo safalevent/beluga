@@ -65,6 +65,7 @@ export function milestoneLabel(view: Pick<PlanView, 'milestones' | 'open'>, m: M
 export function planStatus(view: Pick<PlanView, 'plan' | 'next'>): { readonly label: string; readonly tone: Tone } {
   const { plan, next } = view;
   if (plan.closedAt) return { label: 'Closed', tone: 'muted' };
+  if (plan.archivedAt) return { label: 'Archived', tone: 'muted' };
   if (!plan.body) return { label: 'Draft', tone: 'muted' };
   if (plan.status === 'done' && !plan.draft) {
     if (next.kind !== 'ship') return { label: 'Done', tone: 'ok' };
@@ -74,8 +75,9 @@ export function planStatus(view: Pick<PlanView, 'plan' | 'next'>): { readonly la
     if (prs.length) return { label: prs.length > 1 ? 'PRs open' : 'PR open', tone: 'info' };
     return { label: 'Ready to ship', tone: 'accent' };
   }
+  // Paused (BLG-75): it never says it needs you, proposed changes included.
+  if (plan.paused) return { label: plan.draft ? 'Paused · changes proposed' : 'Paused', tone: 'muted' };
   if (plan.draft) return { label: 'Changes proposed', tone: 'accent' };
-  if (plan.paused) return { label: 'Paused', tone: 'muted' };
   switch (next.kind) {
     case 'pass':
     case 'start':
@@ -208,7 +210,7 @@ export const tasksSayProject = (plan: Plan): boolean => projectsOf(plan).length 
 
 /** The plans with work in a project (undefined: those with no project yet): running first, then drafts, then finished; newest first in each. */
 export function plansOf(state: PlansState, projectId: string | undefined): Plan[] {
-  const rank = (p: Plan): number => (p.closedAt ? 2 : p.status === 'active' ? 0 : p.status === 'draft' ? 1 : 2);
+  const rank = (p: Plan): number => (p.archivedAt ? 3 : p.closedAt ? 2 : p.status === 'active' ? 0 : p.status === 'draft' ? 1 : 2);
   // One that moved to another computer runs there: its record here stays off the lists (its page still opens).
   return state.plans.filter((p) => (projectId ? planPlaces(p).includes(projectId) : !planPlaces(p).length) && !p.movedTo).sort((a, b) => rank(a) - rank(b) || b.updatedAt - a.updatedAt);
 }
@@ -296,6 +298,8 @@ export function headline(view: PlanView, doneIn?: (project: string) => PlanDone,
   const alsoRunning = running.length ? ` · ${count(running.length, 'task')} running` : '';
   // Closed in its chat: a record (a merge that was under way still finishes).
   if (plan.closedAt) return mergingLine(view) ?? { who: 'beluga', text: 'Closed: you can read it, but it no longer runs or changes' };
+  // Archived (BLG-75): off the lists and paused until you restore it.
+  if (plan.archivedAt) return { who: 'beluga', text: 'Archived: off the sidebar and the Inbox. Restore it from ••• to bring it back' };
   if (!plan.body && view.milestones.length) {
     // The draft's review before approval (BLG-772).
     const review = reviewState(plan);

@@ -6,6 +6,7 @@ import { Button, Tip, cx } from '../components/ui.js';
 import { toast, useApi, useApp, useBeluga } from '../lib/beluga.js';
 import { openSheet } from '../lib/sheets.js';
 import { settingAnchor } from '../lib/settings-search.js';
+import { PickMenu } from '../tasks/PickMenu.js';
 import { Select, Switch } from './settings-controls.js';
 import st from './starters.module.css';
 
@@ -145,17 +146,20 @@ export function StartersSettings() {
       {section({ kind: 'chats' }, 'Chats', <Icon name="chat" size={13} />)}
       {sections.map((p) => section({ kind: 'project', project: p.name }, p.name, p.id ? <ProjectIcon id={p.id} name={p.name} size={15} /> : <Icon name="folder" size={13} />))}
       {others.length ? (
-        <div className={st.another}>
-          <Select<string>
-            label="Add starter prompts for another project"
-            value=""
-            placeholder="Add a project…"
-            size="small"
-            searchable={others.length > 8}
-            options={others.map((p) => ({ value: p.name, label: p.name, icon: <ProjectIcon id={p.id} name={p.name} size={14} /> }))}
-            onChange={(name) => add({ kind: 'project', project: name })}
-          />
-        </div>
+        <PickMenu<string>
+          label="Add starter prompts for a project"
+          choices={others.map((p) => ({ value: p.name, label: p.name, mark: <ProjectIcon id={p.id} name={p.name} size={14} /> }))}
+          chosen={[]}
+          placeholder="Find a project…"
+          onPick={(name) => add({ kind: 'project', project: name })}
+        >
+          <button type="button" className={st.another} aria-label="Add starter prompts for a project" disabled={Boolean(draft)}>
+            <span className={st.mark}>
+              <Icon name="plus" size={13} />
+            </span>
+            <span>Add a project</span>
+          </button>
+        </PickMenu>
       ) : null}
     </div>
   );

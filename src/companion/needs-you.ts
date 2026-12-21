@@ -1,4 +1,6 @@
 import { isExternalRequester } from '../core/trust.js';
+import { isQuietPlan } from '../core/plans/owner.js';
+import { quietPlanChannels } from '../core/triage/facts.js';
 import type { Approval, DomainState, TransferAsk } from '../core/store.js';
 import { transmitLabel } from '../shared/transfer-policy.js';
 import { alwaysChoices } from '../core/approval-choices.js';
@@ -202,7 +204,7 @@ function gatewayItems(state: DomainState, t: GwTask): NeedsYou[] {
  * (Resume), or a milestone it couldn't move on after every rescue step (saying what it tried).
  */
 function stuckItems(plan: Plan, progress: PlanProgress, at: Pick<NeedsYou, 'topic' | 'from'>): NeedsYou[] {
-  if (plan.status !== 'active') return [];
+  if (plan.status !== 'active' || plan.paused) return [];
   const titles = new Map((progress.body?.milestones ?? []).flatMap((m) => [[m.id, m.title] as const, ...m.tasks.map((t) => [t.id, t.title] as const)]));
   const stalled = Object.entries(plan.watch ?? {})
     .filter(([, w]) => w.needsYou)
@@ -251,6 +253,8 @@ function stuckItems(plan: Plan, progress: PlanProgress, at: Pick<NeedsYou, 'topi
 
 /** What a plan waits for from you: approving its draft, passing a milestone at its gate, or what it couldn't move on itself. */
 function planItems(plan: Plan, progress: PlanProgress): NeedsYou[] {
+  // Paused or archived (BLG-75): it asks nothing, not even its gate or proposed changes.
+  if (isQuietPlan(plan)) return [];
   const title = clip(planTitle(plan), 200);
   const topic = planTopic(plan.id);
   const at = { ...(topic ? { topic } : {}), from: 'your plan' };
@@ -719,9 +723,12 @@ export function allNeeds(state: DomainState): NeedsYou[] {
 
 /** Everything waiting for you, dismissed or not. */
 export function waitingNeeds(state: DomainState): NeedsYou[] {
+  // A paused or archived plan asks nothing (BLG-75): its conversations' asks wait there, quietly.
+  const quiet = quietPlanChannels(state);
+  const loud = (channel: string | undefined): boolean => channel === undefined || !quiet.has(channel);
   return [
-    ...state.approvals.map((a) => approvalItem(state, a)),
-    ...state.questions.map((q) => questionItem(state, q)),
+    ...state.approvals.filter((a) => loud(a.channel)).map((a) => approvalItem(state, a)),
+    ...state.questions.filter((q) => loud(q.channel)).map((q) => questionItem(state, q)),
     ...state.gateway.tasks.flatMap((t) => gatewayItems(state, t)),
     ...state.plans.plans.filter((p) => (p.status !== 'done' || Boolean(planMainMerge(p)?.merge.conflict?.binary?.length)) && !p.closedAt && !p.movedTo).flatMap((p) => planItems(p, progressOf(state, p))),
     ...knockItems(state),

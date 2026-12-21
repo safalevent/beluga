@@ -57,10 +57,12 @@ export function StarterLine({ box, place, command }: { box: string; place: Start
         {here.map((x) => {
           const on = isOn(x, flips);
           return (
-            <ChipPeek key={x.id} text={x.body.trim()} label={on ? `${x.title} · sent` : `${x.title} · left out`} prose>
+            <ChipPeek key={x.id} text={x.body.trim()} label={on ? `${x.title} · sent with your first message · click to leave it out` : `${x.title} · left out · click to send it`} prose>
               {(hover) => (
                 <button type="button" className={cx(s.chip, on ? s.on : s.off)} aria-pressed={on} aria-label={on ? `${x.title}: sent. Click to leave it out` : `${x.title}: left out. Click to send it`} onClick={() => flip(x.id)} {...hover}>
-                  {on ? <Icon name="check" size={9} /> : null}
+                  <span className={s.tick} aria-hidden="true">
+                    {on ? <Icon name="check" size={9} /> : null}
+                  </span>
                   <span className={s.name}>{x.title}</span>
                 </button>
               )}

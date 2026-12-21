@@ -91,7 +91,7 @@ export function sentinelPlace(state: Parameters<typeof sentinelEntries>[0]): { r
 export function plansWithoutRow(state: Pick<AppState, 'plans' | 'projects'>, categories: boolean): readonly Plan[] {
   const shelves = new Set(categories ? state.projects.map((p) => p.id) : []);
   return state.plans.plans
-    .filter((x) => x.status === 'active' && !x.movedTo && !x.closedAt && !shelves.has(planShelf(x)))
+    .filter((x) => x.status === 'active' && !x.movedTo && !x.closedAt && !x.archivedAt && !shelves.has(planShelf(x)))
     .sort((a, b) => (b.approvedAt ?? b.createdAt) - (a.approvedAt ?? a.createdAt));
 }
 

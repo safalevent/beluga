@@ -5,6 +5,7 @@ import { placeName, planOfChannel } from '../../../../src/core/notify.js';
 import { isDecisionQid } from '../../../../src/core/plans/decisions.js';
 import { planTitle } from '../../../../src/core/plans/model.js';
 import { planView } from '../../../../src/core/plans/progress.js';
+import { quietPlanChannels } from '../../../../src/core/triage/facts.js';
 import type { RequestAction } from './request-actions.js';
 
 /**
@@ -144,7 +145,7 @@ export const isNeed = (r: PopupItem): r is PopupNeed => 'need' in r && r.need ==
 const NEED = 'need:';
 export const isNeedId = (id: string | undefined): boolean => Boolean(id?.startsWith(NEED));
 
-type NeedState = Pick<DomainState, 'approvals' | 'questions' | 'plans' | 'board' | 'projects' | 'shared' | 'peers' | 'prefs' | 'gateway'>;
+type NeedState = Pick<DomainState, 'approvals' | 'questions' | 'plans' | 'board' | 'projects' | 'shared' | 'peers' | 'prefs' | 'gateway' | 'sentinel'>;
 
 /** A friend's request the card shows as theirs (Allow / Decline right there), not as something your Claude needs. */
 const friendsRequest = (a: Approval, tasks: readonly TaskView[]): boolean => a.kind === 'request' && Boolean(a.peer) && Boolean(a.task) && tasks.some((t) => t.id === a.task);
@@ -169,8 +170,10 @@ export function popupNeeds(state: NeedState, opts: { readonly quiet: boolean; re
   if (opts.quiet || prefs.popup === false || prefs.needsYou === false) return [];
   const showing = opts.showing ?? (() => false);
   const out: PopupNeed[] = [];
+  // A paused or archived plan asks nothing (BLG-75): its conversations' asks wait there, quietly.
+  const quiet = quietPlanChannels(state);
   for (const q of [...state.questions].reverse()) {
-    if (showing(q.channel)) continue;
+    if (showing(q.channel) || quiet.has(q.channel)) continue;
     const where = placeOf(state, q.channel);
     if (q.question.kind === 'plan') {
       out.push({ need: true, approval: `${NEED}q:${q.qid}`, task: '', tag: 'plan', title: where, body: 'Approve it, or say what to change', channel: q.channel });
@@ -191,11 +194,11 @@ export function popupNeeds(state: NeedState, opts: { readonly quiet: boolean; re
   }
   const tasks = state.gateway.tasks;
   for (const a of [...state.approvals].reverse()) {
-    if (friendsRequest(a, tasks) || showing(a.channel)) continue;
+    if (friendsRequest(a, tasks) || showing(a.channel) || (a.channel !== undefined && quiet.has(a.channel))) continue;
     out.push({ need: true, approval: `${NEED}a:${a.id}`, task: '', tag: 'approval', title: placeOf(state, a.channel), body: firstLine(a.detail ? `${a.title}: ${a.detail}` : a.title), ...(a.channel ? { channel: a.channel } : {}) });
   }
   for (const plan of state.plans.plans) {
-    if (plan.status !== 'active' || !plan.body || plan.paused || showing(plan.home, plan.id)) continue;
+    if (plan.status !== 'active' || !plan.body || plan.paused || plan.archivedAt || showing(plan.home, plan.id)) continue;
     const next = planView(plan, state.board).next;
     if (next.kind !== 'pass') continue;
     const m = next.milestone;

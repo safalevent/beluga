@@ -289,3 +289,22 @@ test('a chat put off with the setting off is in Later once it is on, Remind Me L
   await page.getByRole('alertdialog').getByRole('button', { name: /^Archive/ }).click();
   await expect(list(page, 'Inbox').getByRole('button', { name: 'Chats Options' })).toBeVisible();
 });
+
+test('"Start a new chat" ends Chats and the Inbox, always shown, and starts a chat as the hover "+" does', async ({ page }) => {
+  const start = (title: string): Locator => list(page, title).getByRole('button', { name: 'Start a new chat', exact: true });
+  // Off: the one list of chats, Chats, ends with it.
+  await setCategories(page, false);
+  const inChats = sidebar(page).getByRole('button', { name: 'Start a new chat', exact: true });
+  await expect(inChats).toHaveCount(1);
+  if (process.env.E2E_SHOTS) await sidebar(page).screenshot({ path: `${process.env.E2E_SHOTS}/sidebar-chats.png` });
+  await inChats.click();
+  await expect(page.getByText('Nothing is created until you send the first message')).toBeVisible();
+
+  await setCategories(page, true);
+  await expect(start('Inbox')).toBeVisible();
+  if (process.env.E2E_SHOTS) await sidebar(page).screenshot({ path: `${process.env.E2E_SHOTS}/sidebar-inbox.png` });
+  // A real button you reach with the keyboard.
+  await start('Inbox').focus();
+  await page.keyboard.press('Enter');
+  await expect(page.getByText('Nothing is created until you send the first message')).toBeVisible();
+});

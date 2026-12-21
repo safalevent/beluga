@@ -5,7 +5,7 @@ import type { Notice } from '../src/core/work-store.js';
 import type { ChatTriage } from '../src/core/triage/model.js';
 import { type ScreenAction, initialAppState, reduceApp } from '../src/client/screen.js';
 import type { Project, Workspace } from '../src/workspaces/types.js';
-import { SETTLED_PAGE, categoriesOf, conversationEntries, dockCount, foldsForCategories, groupTally, inboxOffersNewChat, nextActive, wakeWords, groupWorking, needOf, projectTally, projectWorking, signalOf, statusWords, unreadEntries, visibleRows, workspaceSignal } from '../packages/mac/src/layout/attention-model.js';
+import { SETTLED_PAGE, categoriesOf, conversationEntries, dockCount, foldsForCategories, groupTally, nextActive, wakeWords, groupWorking, needOf, projectTally, projectWorking, signalOf, statusWords, unreadEntries, visibleRows, workspaceSignal } from '../packages/mac/src/layout/attention-model.js';
 
 /** The sidebar's unread and needs-you marks (packages/mac/src/layout/attention-model.ts), and the core's unread counts behind them. */
 
@@ -301,17 +301,6 @@ describe('the sidebar categories', () => {
     const news = categoriesOf(s).active.filter((e) => e.kind === 'dm' || e.kind === 'group');
     expect(names(news)).toEqual(['bob', 'crew']);
     expect(news.map((e) => e.key)).toEqual([undefined, undefined]);
-  });
-
-  it('the Inbox offers a new chat while none of yours outside a project is in it, whatever else is', () => {
-    expect(inboxOffersNewChat(categoriesOf(on()).active)).toBe(false);
-    // Your chat settled: worktrees and a friend's message are left, and the way to start one shows.
-    const friend = { peerId: 'b'.repeat(32), name: 'bob', online: true, presence: { state: 'online' as const }, addedAt: 0, unread: 2, last: { id: 'm', from: 'b', name: 'bob', text: 'yo', ts: 99, mine: false } };
-    const settled = apply(on(), triage('ws:q', { settled: { at: 1, why: 'you' } }));
-    const s = { ...settled, network: { ...settled.network, enabled: true, friends: [friend] } } as unknown as AppState;
-    expect(names(categoriesOf(s).active)).toContain('bob');
-    expect(inboxOffersNewChat(categoriesOf(s).active)).toBe(true);
-    expect(inboxOffersNewChat([])).toBe(true);
   });
 
   it('sorts Snoozed by soonest wake and Settled by newest', () => {

@@ -36,7 +36,7 @@ export function FactoryAccountModels({ factory, group, onPick, onSignIn }: { rea
   const agent = AGENT_OF[group.runtime];
   if (!agent) return <ModelList group={group} onPick={onPick} />;
   return (
-    <div data-factory-accounts={factory.id}>
+    <div className={s.accounts} data-factory-accounts={factory.id}>
       {accountGroups(factory, agent).map((g) => (
         <AccountSection key={g.key} factory={factory} account={g} group={group} on={g.key === chosen} onPick={onPick} onSignIn={onSignIn} />
       ))}

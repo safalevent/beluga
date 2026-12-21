@@ -410,6 +410,8 @@ export interface TaskWatch {
   readonly wokeAt?: number;
   /** It stalled again soon after a wake: it waits for you (Resume, or Open Chat). */
   readonly needsYou?: boolean;
+  /** You cleared the plan's requests (BLG-75) while it waited on this run: it isn't raised again for it. */
+  readonly cleared?: boolean;
   /** It stopped on the answer to its own question (often "Not now"): it waits for you from the first stop, never woken (see watchdog.ts). */
   readonly answered?: boolean;
   /** What it said last when it came to wait for you (often what it needs from you), clipped. */
@@ -436,7 +438,7 @@ export interface PlanShipped {
  * `gate`: Claude was asked to check a milestone, `checked`: its check passed (`failed`: it didn't);
  * `merged`: a milestone's work went into the plan's branch; `autonomy`: the run mode changed.
  */
-export type PlanEventKind = 'created' | 'drafted' | 'approved' | 'changed' | 'started' | 'finished' | 'gate' | 'checked' | 'merged' | 'passed' | 'failed' | 'autonomy' | 'paused' | 'resumed' | 'done' | 'closed' | 'note' | 'problem' | 'ran';
+export type PlanEventKind = 'created' | 'drafted' | 'approved' | 'changed' | 'started' | 'finished' | 'gate' | 'checked' | 'merged' | 'passed' | 'failed' | 'autonomy' | 'paused' | 'resumed' | 'done' | 'closed' | 'archived' | 'restored' | 'cleared' | 'note' | 'problem' | 'ran';
 
 /** 'ran': the project's own last step ran (beluga.json "planDone"). */
 export interface PlanEvent {
@@ -523,6 +525,14 @@ export interface Plan {
   /** Closed in its chat (`plan_close`, or Close on a screen): kept, read-only, never run again. Its chat can open a new one. */
   readonly closedAt?: number;
   readonly closedBy?: Actor;
+  /**
+   * Archived (BLG-75): off the sidebar, the Inbox and search, paused, never asking for you; Restore
+   * brings it back. Its conversations stay folded into it. `archivePaused`: archiving paused it, so
+   * Restore resumes it.
+   */
+  readonly archivedAt?: number;
+  readonly archivedBy?: Actor;
+  readonly archivePaused?: boolean;
 }
 
 /**

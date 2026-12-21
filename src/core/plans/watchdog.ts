@@ -462,6 +462,8 @@ export class TaskWatchdog {
       if (looked.has(channel)) continue;
       looked.add(channel);
       const run = runOf(channel);
+      // You cleared the plan's requests while it waited on this run (BLG-75): left alone until a new turn.
+      if (w?.cleared && (run ? w.run === run.requestId : !w.run)) continue;
       // It waited for you, and a new turn began since (you answered in its chat, or resumed it): it no longer does.
       if (w?.needsYou && run && w.run !== run.requestId) {
         this.deps.plans.setWatch(plan.id, t.task.id, undefined);

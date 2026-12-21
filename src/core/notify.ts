@@ -14,6 +14,7 @@ import { type AgentRef, defaultAgentOf } from '../protocol.js';
 import { isExternalRequester } from './trust.js';
 import { agentLabel, agentName } from '../shared/agent-label.js';
 import { laterUntil } from './triage/facts.js';
+import { isQuietPlan } from './plans/owner.js';
 import { askedByOfChannel, ringsElsewhere } from '../machines/attention.js';
 import { decodeFailure } from '../shared/run-failure.js';
 
@@ -164,6 +165,8 @@ function scopeToPlan(state: Pick<DomainState, 'plans' | 'board' | 'prefs'>, e: N
   if (!place || place.plan.status === 'draft' || (!place.issue && place.plan.status !== 'active')) return e;
   const who = place.issue ? `${planTitle(place.plan)} · ${place.issue.key}` : planTitle(place.plan);
   const at = { plan: place.plan.id, ...(place.task ? { planTask: place.task } : {}) };
+  // Paused or archived (BLG-75): it goes into the inbox under the plan without a sound.
+  if (isQuietPlan(place.plan)) return { ...e, ...at, title: `${who}: ${e.title}`, quiet: true };
   if (e.kind === 'needsYou') {
     if (e.tag === 'question') return { ...e, ...at, title: `${who} ${e.ref && isDecisionQid(e.ref) ? 'needs your call' : 'asks'}: ${e.body}`, body: 'Answer it to keep the plan going' };
     if (e.tag === 'plan') return { ...e, ...at, title: `${who} has a plan`, body: e.body };
@@ -200,7 +203,7 @@ function planNews(prev: DomainState, next: DomainState): NoticeEvent[] {
       out.push({ kind: 'done', tag: 'milestone', title: `${name} is done`, body, ...at, key: `plan:${plan.id}:done:${plan.doneAt ?? 0}` });
       continue;
     }
-    if (plan.status !== 'active') continue;
+    if (plan.status !== 'active' || isQuietPlan(plan)) continue;
     const before = planView(old, prev.board);
     const after = planView(plan, next.board);
     const was = new Map(before.milestones.map((m) => [m.milestone.id, m]));
