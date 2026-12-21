@@ -598,6 +598,12 @@ export const HANDLERS = {
     await c.refresh();
     return c.manager.copyChoice(projectId);
   },
+  'projects.setWhenDone': async (s, projectId, pick) => {
+    const c = ctl(s);
+    if (!c) throw new Error('No such project');
+    c.manager.setWhenDone(projectId, pick ?? undefined);
+    c.show();
+  },
   // A Plastic project's tasks: Plastic workspaces (no git), or git worktrees with git kept in Beluga's folder.
   'projects.setTasksUse': async (s, projectId, use) => {
     const c = ctl(s);

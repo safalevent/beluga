@@ -607,8 +607,8 @@ function ComposerBox({ autoFocus = true }: { autoFocus?: boolean }) {
     const terminal = Boolean(text.trim()) && sendsToTerminal(client.store.getState(), getPrefs(), 'draft', worktree.agent?.runtime);
     // Started in the mode the picker shows (Act, Plan First or Plan with Tasks).
     const mode = worktreeMode({ terminal, plan: client.store.getState().planMode.draft === true, tasks: armed });
-    // Straight to main (BLG-973): picked here, else as last time in this project.
-    const land = thenOpts(worktree.land, client.store.getState().projects.find((p) => p.id === projectId));
+    // Straight to main (BLG-973): picked here, else the project's When done default, else Settings'.
+    const land = thenOpts(worktree.land, client.store.getState().projects.find((p) => p.id === projectId), client.store.getState().prefs.whenDone);
     // Based on: picked here, else as last time in this project (BLG-1034).
     const base = baseOf(worktree, projectId);
     // Its own model and effort, picked on its page (unset: Settings').
@@ -648,11 +648,13 @@ function ComposerBox({ autoFocus = true }: { autoFocus?: boolean }) {
     const st = client.store.getState();
     const planning = armed ? { mode: 'tasks' as const } : st.planMode.draft === true ? { mode: 'plan' as const } : {};
     const base = baseOf(worktree, projectId);
+    // The When done this box shows goes with it (the board's default would stand in otherwise).
+    const land = thenOpts(worktree.land, st.projects.find((p) => p.id === projectId), st.prefs.whenDone);
     worktreeChoices.delete(scopedKey(machine, projectId));
     setWorktreeState({ name: '' });
     disarm();
     drafts.delete(boxKey);
-    void api.board.start(task, { claude: true, ...takeStarters(), ...(base ? { base } : {}), ...(worktree.agent ? { agent: worktree.agent } : {}), ...planning, ...(text.trim() ? { note: text } : {}) }).catch((err: unknown) => {
+    void api.board.start(task, { claude: true, ...takeStarters(), ...(base ? { base } : {}), ...(worktree.agent ? { agent: worktree.agent } : {}), ...planning, ...land, ...(text.trim() ? { note: text } : {}) }).catch((err: unknown) => {
       keepWords(text);
       setWorktree({ ...worktree, task });
       toast(client, `Couldn't start ${task}: ${errorText(err)}`, 'error');

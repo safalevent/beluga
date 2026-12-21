@@ -24,6 +24,7 @@ function setup(draftTask?: (text: string, ctx: DraftContext) => Promise<TaskDraf
   const asked: string[] = [];
   const controller = {
     onWorktree: () => () => undefined,
+    landsByDefault: () => false,
     newWorktree: async (projectId: string, name: string) => {
       const id = `w${named.push(name)}`;
       return { id, projectId, name, path: `/tmp/${id}`, kind: 'worktree', branch: `klaud/${name}` } as unknown as Workspace;
@@ -267,7 +268,7 @@ describe('one New Task message, several tasks and who each is for (BLG-319)', ()
   it('Start with your agent: one task failing to start is a notice naming it; the others still start', async () => {
     const toasts: string[] = [];
     let calls = 0;
-    const controller = { onWorktree: () => () => undefined, newWorktree: async (_p: string, name: string) => { if (++calls === 2) throw new Error('no room'); return { id: name, projectId: 'api', name, path: `/tmp/${name}`, kind: 'worktree', branch: `klaud/${name}` }; } };
+    const controller = { onWorktree: () => () => undefined, landsByDefault: () => false, newWorktree: async (_p: string, name: string) => { if (++calls === 2) throw new Error('no room'); return { id: name, projectId: 'api', name, path: `/tmp/${name}`, kind: 'worktree', branch: `klaud/${name}` }; } };
     const three = async (): Promise<TaskDraft> => ({ title: 'Alpha', goal: 'a', acceptance: [], labels: [], more: [{ title: 'Bravo', goal: 'b', acceptance: [], labels: [] }, { title: 'Charlie', goal: 'c', acceptance: [], labels: [] }] });
     const { board, work } = setup(three, { controller, toast: (m: string) => void toasts.push(m) });
     const first = work.createDescribed({ projectId: 'api' }, 'a, b and c', { several: true });

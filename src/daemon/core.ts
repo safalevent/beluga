@@ -615,6 +615,8 @@ export async function buildCore(input: Config, hooks: CoreHooks, opts: { readonl
     seedDemoContext(store);
     seedDemoTeamPlan(store);
     seedDemoOneYou(session, store);
+    // BELUGA_DEMO_SCENE=threads (BLG-1688): threads on, so add-auth's threads show.
+    if (belugaEnv('DEMO_SCENE') === 'threads') store.dispatch({ type: 'prefs', prefs: { agentThreads: true } });
     setTimeout(() => {
       if (belugaEnv('DEMO_STATS') === 'sparse') return void session.updateUsage({ plan: 'pro', week: { pct: 38 } });
       session.updateUsage({ plan: 'max', fiveHour: { pct: 12 }, week: { pct: 38 } });

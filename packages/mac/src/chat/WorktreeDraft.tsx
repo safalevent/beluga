@@ -9,7 +9,8 @@ import { Tip } from '../components/ui.js';
 import { useApi, useApp } from '../lib/beluga.js';
 import s from './draft.module.css';
 import { baseChoice, liveBaseChoice, pruneBaseChoice, rememberBase } from './base-choice.js';
-import { landChoice, rememberLand } from './land-choice.js';
+import { landTarget, landsByDefault, type WhenDonePick, type WhenDoneProject } from '@beluga/shared/when-done.js';
+import { rememberLand } from './land-choice.js';
 import { CopyField } from './CopyField.js';
 import { TaskNameField } from './TaskNameField.js';
 import { useProjectIcon } from '../lib/projects.js';
@@ -26,7 +27,7 @@ export interface WorktreeChoice {
   readonly model?: string;
   readonly effort?: Effort | 'auto';
   /**
-   * Straight to main (BLG-973): its work lands on its base in the main folder as its agent finishes. Unset: your last pick in this project.
+   * Straight to main (BLG-973): its work lands on its base in the main folder as its agent finishes. Unset: the project's When done default, else Settings'.
    * 'pending': a Plastic project's pending changes mode (docs/plastic.md); unset there: the project's setting first.
    */
   readonly land?: ThenPick;
@@ -37,27 +38,29 @@ export interface WorktreeChoice {
 }
 
 export type ThenPick = boolean | 'pending';
-type ThenProject = { readonly id: string; readonly plastic?: { readonly native?: true; readonly pendingChanges?: true } } | undefined;
+type ThenProject = (WhenDoneProject & { readonly id: string }) | undefined;
 
-/** Where a new worktree's work goes: picked in its box, else the Plastic project's setting (pending changes), else your last pick in the project. */
-export function thenOf(land: ThenPick | undefined, project: ThenProject): Then {
+/** Where a new worktree's work goes: picked in its box, else the Plastic project's setting (pending changes), else the project's When done default, else Settings' (`global`). */
+export function thenOf(land: ThenPick | undefined, project: ThenProject, global: WhenDonePick | undefined): Then {
   const native = Boolean(project?.plastic?.native);
   if (land === 'pending') return native ? 'pending' : 'branch';
   if (land === undefined && native && project?.plastic?.pendingChanges) return 'pending';
-  return (land ?? (project ? landChoice(project.id) : false)) ? 'land' : 'branch';
+  return (land ?? landsByDefault(project, global)) ? 'land' : 'branch';
 }
 
-/** What a new worktree is started with for its Then. A Plastic project's always says whether it keeps pending changes, so a pick here wins over the project's setting. */
-export function thenOpts(land: ThenPick | undefined, project: ThenProject): { land?: true; pending?: boolean } {
-  const then = thenOf(land, project);
-  return { ...(then === 'land' ? { land: true as const } : {}), ...(project?.plastic?.native ? { pending: then === 'pending' } : {}) };
+/**
+ * What a new worktree is started with for its Then: always said, so the daemon's When done default never
+ * stands in for what this box showed. A Plastic project's also says whether it keeps pending changes.
+ */
+export function thenOpts(land: ThenPick | undefined, project: ThenProject, global: WhenDonePick | undefined): { land: boolean; pending?: boolean } {
+  const then = thenOf(land, project, global);
+  return { land: then === 'land', ...(project?.plastic?.native ? { pending: then === 'pending' } : {}) };
 }
 
 /** The branch this new worktree starts from: picked in its box, else your last pick in the project (unset: its default). */
 export const baseOf = (choice: WorktreeChoice, projectId: string): string | undefined => choice.base ?? baseChoice(projectId);
 
-/** The branch it would land on: the base, without its remote ("origin/main" → "main"). */
-export const landTarget = (base: string): string => base.replace(/^origin\//, '') || 'main';
+export { landTarget };
 
 type Then = 'branch' | 'land' | 'pending';
 
@@ -74,8 +77,9 @@ const hearThen = (f: () => void): (() => void) => (thenHeard.add(f), () => void 
 /** What a new worktree page says it makes: a pending changes task works in the main folder, with no branch or folder of its own. */
 export function useDraftWords(projectId: string | undefined): { readonly subtitle: string; readonly detail: string } {
   const project = useApp((st) => st.projects.find((p) => p.id === projectId));
+  const global = useApp((st) => st.prefs.whenDone);
   const land = useSyncExternalStore(hearThen, () => (projectId ? thenPicks.get(projectId) : undefined));
-  if (project && thenOf(land, project) === 'pending')
+  if (project && thenOf(land, project, global) === 'pending')
     return {
       subtitle: `No branch or folder of its own: your agent works in ${project.name}’s main folder, on your pending changes`,
       detail: 'Describe the task below. Your agent works in your main folder, with your pending changes, and starts right away. You check its work in when you choose.',
@@ -123,6 +127,7 @@ export const thenTip = (plastic = false): string =>
 export function WorktreeDraft({ projectId, choice, onChange }: { projectId: string; choice: WorktreeChoice; onChange: (c: WorktreeChoice) => void }) {
   const api = useApi();
   const project = useApp((st) => st.projects.find((p) => p.id === projectId));
+  const global = useApp((st) => st.prefs.whenDone);
   // The project's own app icon or logo; none: no icon at all.
   const icon = useProjectIcon(projectId);
   const [branches, setBranches] = useState<{ base: string; branches: readonly string[] }>();
@@ -144,7 +149,7 @@ export function WorktreeDraft({ projectId, choice, onChange }: { projectId: stri
   const base = choice.base ?? liveBaseChoice(projectId, branches?.branches) ?? fallback ?? '';
   const options = branches?.branches.length ? branches.branches : base ? [base] : [];
   // A pending changes task works in the main folder as it is: no branch to start from, nothing copied.
-  const inMain = thenOf(choice.land, project) === 'pending';
+  const inMain = thenOf(choice.land, project, global) === 'pending';
   return (
     <div className={s.draft} role="group" aria-label="New worktree">
       <span className={s.project}>
@@ -178,7 +183,7 @@ export function WorktreeDraft({ projectId, choice, onChange }: { projectId: stri
 
 /**
  * "When done": where a new worktree's work goes each time its agent finishes, Stay on its branch or
- * Straight to main (BLG-973). The pick is remembered for the project, and the branch control changes
+ * Straight to main (BLG-973). The pick is the project's When done default (Project Settings), and the branch control changes
  * it later. Both new-worktree boxes have it (this one and the project's home).
  */
 export function ThenField({ projectId, base, land, onChange, branches }: { projectId: string; base: string; land: ThenPick | undefined; onChange: (land: ThenPick) => void; branches?: readonly string[] }) {
@@ -187,8 +192,10 @@ export function ThenField({ projectId, base, land, onChange, branches }: { proje
   const at = branches?.indexOf(into) ?? -1;
   const name = at >= 0 ? (shortBranches(branches!)[at] ?? shortBranch(into)) : shortBranch(into);
   const project = useApp((st) => st.projects.find((p) => p.id === projectId));
+  const global = useApp((st) => st.prefs.whenDone);
+  const api = useApi();
   const plastic = Boolean(project?.plastic?.native);
-  const then = thenOf(land, project);
+  const then = thenOf(land, project, global);
   return (
     <label className={s.field}>
       <span className={s.fieldLabel}>{WHEN_DONE}</span>
@@ -199,8 +206,9 @@ export function ThenField({ projectId, base, land, onChange, branches }: { proje
           label={WHEN_DONE}
           value={then}
           onChange={(v) => {
-            // Pending changes is the project's own setting (Project Settings): only the other two are remembered here.
-            if (v !== 'pending') rememberLand(projectId, v === 'land');
+            // Remembered as the project's When done default (Project Settings), which chats and board tasks follow too.
+            // Pending changes is the Plastic project's own setting there: not remembered here.
+            if (v !== 'pending' && project) rememberLand(api, project, global, v);
             onChange(v === 'pending' ? 'pending' : v === 'land');
           }}
           options={thenOptions(into, plastic, name)}

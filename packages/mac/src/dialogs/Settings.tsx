@@ -736,6 +736,25 @@ function DoneButtonRow() {
   );
 }
 
+/** When done (BLG-973): where new worktrees' work goes when no pick comes with one. A project can set its own (Project Settings). */
+function WhenDoneRow() {
+  const api = useApi();
+  const pick = useApp((st) => st.prefs.whenDone ?? 'branch');
+  return (
+    <Row label="When done" detail="Where a new worktree’s work goes each time its agent finishes, when nothing else is picked: a chat that moves into a worktree, a board task, a thread. A project can have its own in Project Settings. The branch button changes it for one worktree.">
+      <Select
+        label="When done"
+        value={pick}
+        onChange={(v) => void api.session.setPrefs({ whenDone: v === 'land' ? 'land' : 'branch' })}
+        options={[
+          { value: 'branch', label: 'On its branch (default)' },
+          { value: 'land', label: 'Straight to main' },
+        ]}
+      />
+    </Row>
+  );
+}
+
 function ShipButtonRow() {
   const api = useApi();
   const pins = useApp((st) => st.prefs.branchPins ?? {});
@@ -781,6 +800,7 @@ function Workspaces() {
         <Row label="Run setup in new worktrees" detail="The project's setup command (npm install, …) runs in each new worktree.">
           <Switch label="Auto setup" on={p.autoSetup} onChange={(v) => void api.session.setPrefs({ autoSetup: v })} />
         </Row>
+        <WhenDoneRow />
         <BranchPrefixRow />
         <WorktreeNameRow />
         <Row label="Generate chat titles" detail="A small, fast model of your default agent titles each new chat from your first message. A first message of one or two words stays the title. Off: the title is the start of your message.">

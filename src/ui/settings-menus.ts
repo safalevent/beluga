@@ -99,6 +99,7 @@ export function settingsMenu(state: AppState, section?: SettingsSection, extra: 
         intro: ['New worktrees, scripts, the terminal and the top bar.', ''],
         options: [
           { id: 'w-setup', label: 'Run setup in new worktrees', hint: `${onOff(p.autoSetup)}  ·  e.g. npm install (set per project in its ⋯ menu)` },
+          { id: 'w-when-done', label: 'When done', hint: `${p.whenDone === 'land' ? 'Straight to main' : 'On its branch'}  ·  where new worktrees' work goes (a project can set its own)${sw}` },
           { id: 'w-friend', label: 'Friends may start work here', hint: `${p.friendWorktrees === 'ask' ? 'Yes, I approve each one' : 'No'}  ·  worktrees and handoffs from friends` },
           { id: 'sec:terminal', label: 'Terminal ›', hint: `${shellLabel(state)}${p.shellLogin ? '' : ' · not a login shell'}${p.shellArgs.length ? ` · ${joinArgs(p.shellArgs)}` : ''}` },
           { id: 'sec:env', label: 'Environment variables ›', hint: envHint(state) },

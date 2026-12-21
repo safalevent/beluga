@@ -570,6 +570,19 @@
   padding: 4px 10px;
   border-bottom: 0.5px solid var(--hairline-strong);
   text-align: left;
+  /* Between words only: the answer's `anywhere` lets a column shrink to one letter (table-cell.ts). */
+  overflow-wrap: normal;
+}
+.tableWrap [data-wrap='prose'] {
+  min-width: 10ch;
+}
+/* A URL, path or hash may break, in a cell wide enough for the words around it. */
+.tableWrap [data-wrap='long'] {
+  min-width: 16ch;
+  overflow-wrap: anywhere;
+}
+.markdown .tableWrap a.pathLink {
+  overflow-wrap: inherit;
 }
 
 .jump {

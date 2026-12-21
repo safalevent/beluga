@@ -626,6 +626,7 @@ describe('what starts for an agent runs nothing as you', () => {
     const made = (id: string, kind: string, name: string): Workspace => ({ id, projectId: 'api', name, kind, path: '/tmp/x', branch: name, createdAt: 1, external: false } as unknown as Workspace);
     const controller = {
       onWorktree: () => () => undefined,
+      landsByDefault: () => false,
       newWorktree: async (_p: string, name: string) => made('w1', 'worktree', name),
       newChat: async () => made('c1', 'chat', 'Plan'),
       manager: { setStartedBy: (id: string, by: unknown) => void startedBy.push([id, by]) },

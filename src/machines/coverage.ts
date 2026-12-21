@@ -319,6 +319,7 @@ export const MACHINE: Record<Method, MachineSide> = {
   'projects.setNaming': 'drive',
   'projects.copyChoice': 'drive',
   'projects.setCopy': 'drive',
+  'projects.setWhenDone': 'drive',
   'projects.setTasksUse': 'drive',
   'projects.plasticToAdd': 'drive',
   'projects.plasticBranches': 'drive',

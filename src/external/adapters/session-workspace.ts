@@ -57,7 +57,7 @@ export function sessionWorkspace(session: Session): WorkspacePort {
       // Read again after the check-in: what went in is on the task's branch, not something that comes along.
       if (carry && made?.checkedIn.length) carry = await controller().manager.prepareCarry(issue.projectId, localChanges!.from, pending).catch(release);
       const ready = (async () => {
-        const chatId = await work.start(key, { quiet: true, preparing: true, by: work.agentActor(by), ...(pending !== undefined ? { pending } : {}), ...(then === 'land' ? { land: true } : {}) }).catch(async (err: unknown) => {
+        const chatId = await work.start(key, { quiet: true, preparing: true, by: work.agentActor(by), ...(pending !== undefined ? { pending } : {}), ...(then === 'land' ? { land: true } : then === 'branch' ? { land: false } : {}) }).catch(async (err: unknown) => {
           await carry?.drop();
           throw err;
         });

@@ -293,6 +293,7 @@ export const MEMBER: Record<Method, MemberSide> = {
   'projects.origin': 'admin',
   'projects.copyChoice': 'admin',
   'projects.setCopy': 'admin',
+  'projects.setWhenDone': 'admin',
   'projects.setTasksUse': 'admin',
   'projects.openDevDrive': 'admin',
   'projects.devDriveChat': 'admin',

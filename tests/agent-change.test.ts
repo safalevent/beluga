@@ -32,6 +32,7 @@ function setup() {
       listeners.push(l);
       return () => undefined;
     },
+    landsByDefault: () => false,
     newWorktree: async (projectId: string, name: string, o: { agent?: AgentRef } = {}) => {
       made.push({ name, ...(o.agent ? { agent: o.agent } : {}) });
       const w = ws(`w${++n}`, projectId, name);

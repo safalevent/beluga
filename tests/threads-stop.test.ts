@@ -289,6 +289,7 @@ function real() {
       ensureLoaded: () => undefined,
       newWorktree: async (_p: string, name: string, o: { thread: Workspace['thread'] }) => add(`t${++n}`, { name, thread: o.thread }),
       newChat: async () => undefined,
+      landsByDefault: () => false,
     },
     sendChat: () => undefined,
     // As the real one: delivered on the next turn (Session.loopback).
