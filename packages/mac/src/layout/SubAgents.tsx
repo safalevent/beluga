@@ -16,6 +16,10 @@ import { agoText } from '../views/project/home-model.js';
 import { THREAD_WORDS, type ThreadFamilyRow, agentFamilyRow, isThreadWorking, panelRows, threadFamilyView } from '../threads/threads-model.js';
 import { FamilyEnd, FamilyMark, FamilyTitle } from '../threads/FamilyRow.js';
 import { sameDeep } from '../lib/stable.js';
+import { rowHolders } from '@beluga/core/threads/holder.js';
+import { workspaceSignal } from './attention-model.js';
+import { useFilterView } from './ChatFilter.js';
+import { allUnder, nestingOf, shownUnder } from './nesting.js';
 import { Row } from './sidebar-parts.js';
 import { WorkspaceRow, type WorkspaceFold } from './workspace-row.js';
 import s from './subagents.module.css';
@@ -150,32 +154,76 @@ const FINISHED_IN_SIDEBAR = 2;
  * folds them (and ← → do too), so there's no extra row saying how many there are. With threads on,
  * its threads are here too, with its sub-agents, drawn as the Threads panel draws them: working and
  * waiting ones first, then the last few finished. A thread has no row of its own anywhere else.
+ * Its worktrees come first, with threads on or off (nesting.ts): each its own row, with what is under it.
  * `tall`: its own row in two lines, as in Chats.
  */
-export function WorkspaceWithAgents({ ws, indent, tall }: { ws: Workspace; indent: number; tall?: boolean }) {
+export function WorkspaceWithAgents(props: { ws: Workspace; indent: number; tall?: boolean }) {
+  const nested = useApp((st) => nestingOf(st).children.get(props.ws.id)) ?? NO_WORKTREES;
+  // The filter is read only where there is something to filter: every row draws this.
+  return nested.length ? <WithWorktrees {...props} nested={nested} /> : <WithAgents {...props} nested={NO_WORKTREES} />;
+}
+
+const NO_WORKTREES: readonly Workspace[] = [];
+
+function WithWorktrees({ nested, ...props }: { ws: Workspace; indent: number; tall?: boolean; nested: readonly Workspace[] }) {
+  const filter = useFilterView();
+  const holders = useApp(rowHolders);
+  return <WithAgents {...props} nested={shownUnder(nested, holders, filter.shows)} />;
+}
+
+const worktreesWord = (n: number): string => (n ? `${n} worktree${n === 1 ? '' : 's'}` : '');
+
+/** The worktrees under a chat's row. Folded, one you're in or that has something for you stays in sight. */
+function NestedWorktrees({ ws, nested, indent, folded }: { ws: Workspace; nested: readonly Workspace[]; indent: number; folded: boolean }) {
+  const kept = useApp((st) => {
+    if (!folded) return undefined;
+    const holders = rowHolders(st);
+    const nesting = nestingOf(st);
+    const here = st.view.kind === 'workspace' ? st.view.id : undefined;
+    // What a held one needs is on the chat's own row already.
+    const matters = (w: Workspace): boolean => {
+      if (holders.has(w.id)) return false;
+      const { level } = workspaceSignal(st, w);
+      return w.id === here || level === 'needs' || level === 'unread';
+    };
+    return nested.filter((w) => [w, ...allUnder(nesting, w.id)].some(matters)).map((w) => w.id);
+  }, sameDeep);
+  const shown = kept ? nested.filter((w) => kept.includes(w.id)) : nested;
+  if (!shown.length) return null;
+  return (
+    <div role="group" aria-label={`Worktrees of ${ws.name}`} className={s.familyRows} style={{ '--guide-x': `${16 + indent * 14}px` } as CSSProperties}>
+      {shown.map((w) => (
+        <WorkspaceWithAgents key={w.id} ws={w} indent={indent + 1} />
+      ))}
+    </div>
+  );
+}
+
+function WithAgents({ ws, indent, tall, nested }: { ws: Workspace; indent: number; tall?: boolean; nested: readonly Workspace[] }) {
   const { list, folded, toggle } = useSubAgentFold(ws);
   const family = useApp((st) => threadFamilyView(st, ws, list)?.rows, sameDeep);
   // Two components, so the hooks of each stay the same while a chat gets its first thread.
-  if (family?.length) return <WorkspaceWithFamily ws={ws} indent={indent} tall={tall} rows={family} list={list} folded={folded} toggle={toggle} />;
-  return <WorkspaceWithSubAgents ws={ws} indent={indent} tall={tall} list={list} folded={folded} toggle={toggle} />;
+  if (family?.length) return <WorkspaceWithFamily ws={ws} indent={indent} tall={tall} nested={nested} rows={family} list={list} folded={folded} toggle={toggle} />;
+  return <WorkspaceWithSubAgents ws={ws} indent={indent} tall={tall} nested={nested} list={list} folded={folded} toggle={toggle} />;
 }
 
-function WorkspaceWithSubAgents({ ws, indent, tall, list: all, folded, toggle }: { ws: Workspace; indent: number; tall: boolean | undefined; list: SubAgent[]; folded: boolean; toggle: () => void }) {
+function WorkspaceWithSubAgents({ ws, indent, tall, nested, list: all, folded, toggle }: { ws: Workspace; indent: number; tall: boolean | undefined; nested: readonly Workspace[]; list: SubAgent[]; folded: boolean; toggle: () => void }) {
   // Done ones leave the sidebar: the info bar's panel of this chat has them.
   const inSidebar = useSidebarAgent();
   const list = useMemo(() => all.filter(inSidebar), [all, inSidebar]);
-  const count = list.length;
+  const count = list.length + nested.length;
   const running = list.filter((a) => a.agent.status === 'running').length;
-  const fold = useMemo<WorkspaceFold | undefined>(() => (count ? { open: !folded, count, running, summary: subAgentsSummary(list), toggle } : undefined), [count, folded, running, list, toggle]);
+  const fold = useMemo<WorkspaceFold | undefined>(() => (count ? { open: !folded, count, running, summary: [worktreesWord(nested.length), list.length ? subAgentsSummary(list) : ''].filter(Boolean).join(' · '), toggle, ...(nested.length ? { worktrees: true as const, shows: nested.map((w) => w.id) } : {}) } : undefined), [count, folded, running, list, nested, toggle]);
   return (
     <>
       <WorkspaceRow ws={ws} indent={indent} tall={tall} {...(fold ? { fold } : {})} />
-      {count && !folded ? <FoldedRows ws={ws} list={list} indent={indent + 1} /> : null}
+      <NestedWorktrees ws={ws} nested={nested} indent={indent} folded={folded} />
+      {list.length && !folded ? <FoldedRows ws={ws} list={list} indent={indent + 1} /> : null}
     </>
   );
 }
 
-function WorkspaceWithFamily({ ws, indent, tall, rows, list, folded, toggle }: { ws: Workspace; indent: number; tall: boolean | undefined; rows: readonly ThreadFamilyRow[]; list: readonly SubAgent[]; folded: boolean; toggle: () => void }) {
+function WorkspaceWithFamily({ ws, indent, tall, nested, rows, list, folded, toggle }: { ws: Workspace; indent: number; tall: boolean | undefined; nested: readonly Workspace[]; rows: readonly ThreadFamilyRow[]; list: readonly SubAgent[]; folded: boolean; toggle: () => void }) {
   const { client } = useBeluga();
   const actions = useActions();
   const selected = useSelectedAgent();
@@ -189,9 +237,9 @@ function WorkspaceWithFamily({ ws, indent, tall, rows, list, folded, toggle }: {
   const shown = capped.concat(kept.filter((r) => !capped.includes(r) && isOn(r)));
   const running = kept.filter((r) => isThreadWorking(r.state)).length;
   const threads = kept.filter((r) => r.kind === 'thread').length;
-  const summary = [threads ? `${threads} thread${threads === 1 ? '' : 's'}` : '', kept.length - threads ? `${kept.length - threads} sub-agent${kept.length - threads === 1 ? '' : 's'}` : '', running ? `${running} working` : ''].filter(Boolean).join(' · ');
-  if (!kept.length) return <WorkspaceRow ws={ws} indent={indent} tall={tall} />;
-  const fold: WorkspaceFold = { open: !folded, count: kept.length, running, summary, toggle, shows: shown.filter((r) => r.kind === 'thread').map((r) => r.id) };
+  const summary = [worktreesWord(nested.length), threads ? `${threads} thread${threads === 1 ? '' : 's'}` : '', kept.length - threads ? `${kept.length - threads} sub-agent${kept.length - threads === 1 ? '' : 's'}` : '', running ? `${running} working` : ''].filter(Boolean).join(' · ');
+  if (!kept.length && !nested.length) return <WorkspaceRow ws={ws} indent={indent} tall={tall} />;
+  const fold: WorkspaceFold = { open: !folded, count: kept.length + nested.length, running, summary, toggle, ...(nested.length ? { worktrees: true as const } : {}), shows: [...shown.filter((r) => r.kind === 'thread'), ...nested].map((r) => r.id) };
   const open = (row: ThreadFamilyRow): void => {
     const sub = row.kind === 'agent' ? list.find((a) => a.agent.id === row.id) : undefined;
     if (sub) openSubAgent(client, actions, sub);
@@ -202,7 +250,8 @@ function WorkspaceWithFamily({ ws, indent, tall, rows, list, folded, toggle }: {
   return (
     <div className={cx(s.family, inside && !folded && s.familyOpen)} data-thread-family={ws.id} data-thread-open={inside || undefined}>
       <WorkspaceRow ws={ws} indent={indent} tall={tall} fold={fold} />
-      {folded ? null : (
+      <NestedWorktrees ws={ws} nested={nested} indent={indent} folded={folded} />
+      {folded || !shown.length ? null : (
         // A line from the chat's icon down its threads: they are its, not rows of their own.
         <div role="group" aria-label={`Threads of ${ws.name}`} className={s.familyRows} style={{ '--guide-x': `${16 + indent * 14}px` } as CSSProperties}>
           {shown.map((row) => (

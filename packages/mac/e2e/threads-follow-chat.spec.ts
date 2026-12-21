@@ -88,14 +88,14 @@ test('threads in two projects show on their chat’s row only, and go and come b
   await expect(sidebar(page).locator(`[data-thread-family="${chat.id}"]`).last()).not.toHaveAttribute('data-thread-open', 'true');
   await shot(page, '03-chat-row-working');
 
-  // Work of its own in a thread, and a worktree somebody made by hand in the chat's folder: no row either.
+  // Work of its own in a thread, and a worktree somebody made by hand in the chat's folder: that one sits under the chat too.
   const pricing = named('pricing-page')!;
   writeFileSync(path.join(pricing.path, 'pricing.md'), '# Pricing\n');
   const hand = path.join(chat.path, '.beluga', 'scratch', 'by-hand');
   execFileSync('git', ['worktree', 'add', '-q', '-b', 'by-hand', hand], { cwd: pricing.projectRoot });
   await client.api.workspaces.refresh();
   await expect.poll(() => all().find((w) => w.name === 'by-hand')?.inChat).toBe(chat.id);
-  await expect(sidebar(page).getByText('by-hand', { exact: true })).toHaveCount(0);
+  await expect(sidebar(page).getByRole('group', { name: 'Worktrees of launch-week' }).last().getByText('by-hand', { exact: true })).toBeVisible();
 
   // Archive says what goes, with no question about it.
   await row.click({ button: 'right' });

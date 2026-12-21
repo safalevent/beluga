@@ -1,0 +1,117 @@
+import type { AppState } from '../../../../src/core/store.js';
+import { isPlanOwned } from '../../../../src/core/plans/owner.js';
+import { sentinelOfChannel } from '../../../../src/core/sentinel/model.js';
+import { parentIdOf, rowHolders } from '../../../../src/core/threads/holder.js';
+import { laterUntil } from '../../../../src/core/triage/facts.js';
+import type { Workspace } from '../../../../src/workspaces/types.js';
+import { isAgentWorktree } from '../claude-code/subagents-model.js';
+
+/**
+ * Which worktrees the sidebar draws under a chat's row, with Agent threads on or off: the ones the
+ * chat works in, the ones its agent made by hand, the ones it started as tasks, and (threads off) its
+ * threads. With threads on, its threads are drawn there by the Threads panel's rule (threads-model.ts).
+ * Only where a row is drawn: whose record, unread and category speak for it stays core/threads/holder.ts.
+ * Pure (tests/mac-nesting.test.ts).
+ */
+
+export type NestSource = Pick<AppState, 'projects' | 'shared' | 'plans' | 'board' | 'sentinel' | 'prefs'> & { readonly triage?: AppState['triage'] };
+
+export interface Nesting {
+  /** A worktree → the chat its row is under. One that is not here has its row where it always was. */
+  readonly under: ReadonlyMap<string, string>;
+  readonly children: ReadonlyMap<string, readonly Workspace[]>;
+  /** The project whose list a nested row ends up in: that of the chat at the top. */
+  readonly home: ReadonlyMap<string, string>;
+}
+
+interface Known {
+  readonly of: readonly unknown[];
+  readonly nesting: Nesting;
+}
+
+const WS = 'ws:';
+
+/** Once per projects list and what else it reads: every row asks. */
+const known = new WeakMap<object, Known>();
+
+export function nestingOf(state: NestSource): Nesting {
+  const of = [state.plans, state.board, state.sentinel, state.prefs, state.triage, state.shared];
+  const was = known.get(state.projects);
+  if (was?.of.every((x, i) => x === of[i])) return was.nesting;
+  const nesting = work(state);
+  known.set(state.projects, { of, nesting });
+  return nesting;
+}
+
+/** Whether a worktree has a row of its own in its project's list: it is under no chat, or a filter hides that chat. */
+export function hasOwnRow(nesting: Nesting, id: string, shows: (channel: string) => boolean = () => true): boolean {
+  const chat = nesting.under.get(id);
+  return chat === undefined || !shows(`${WS}${chat}`);
+}
+
+/** The rows under a chat that a filter leaves: one with no conversation of its own always goes with its chat. */
+export const shownUnder = (nested: readonly Workspace[], holders: ReadonlyMap<string, string>, shows: (channel: string) => boolean): readonly Workspace[] =>
+  nested.filter((w) => holders.has(w.id) || shows(`${WS}${w.id}`));
+
+/** The worktrees under a row, at any depth. */
+export const allUnder = (nesting: Nesting, id: string): readonly Workspace[] => (nesting.children.get(id) ?? []).flatMap((w) => [w, ...allUnder(nesting, w.id)]);
+
+function work(state: NestSource): Nesting {
+  const all = state.projects.flatMap((p) => p.workspaces);
+  const byId = new Map(all.map((w) => [w.id, w]));
+  const holders = rowHolders(state);
+  const threads = state.prefs.agentThreads === true;
+  const homes = new Set(state.plans.plans.map((p) => p.home));
+  // With the categories on, the chats of no project are in flat lists: nothing can sit under them.
+  const flat = new Set(state.prefs.chatCategories ? state.projects.filter((p) => !p.root).map((p) => p.id) : []);
+  const ofOther = (w: Workspace): boolean => isPlanOwned(state, w.id) || homes.has(`${WS}${w.id}`) || sentinelOfChannel(state.sentinel, `${WS}${w.id}`) !== undefined || isAgentWorktree(w);
+  const later = (w: Workspace): boolean => laterUntil(state, `${WS}${w.id}`) !== undefined;
+  /** Drawn by the Threads panel's rule, as a thread's line: nothing sits under that. */
+  const isLine = (w: Workspace): boolean => threads && parentIdOf(w) !== undefined && holders.has(w.id);
+
+  const chatOf = (w: Workspace): Workspace | undefined => {
+    if (w.archived || w.kind === 'main' || isLine(w) || ofOther(w)) return undefined;
+    const held = holders.has(w.id);
+    const started = w.startedInChat?.startsWith(WS) ? w.startedInChat.slice(WS.length) : undefined;
+    const id = held ? (w.chat ?? w.inChat) : ((threads ? undefined : parentIdOf(w)) ?? (w.thread ? undefined : started));
+    let chat = id === undefined ? undefined : byId.get(id);
+    // Its chat is itself a thread's line: the chat that line is under.
+    for (const seen = new Set<string>(); chat && isLine(chat) && !seen.has(chat.id); ) {
+      seen.add(chat.id);
+      chat = byId.get(parentIdOf(chat)!);
+    }
+    if (!chat || chat.id === w.id || chat.archived || chat.kind === 'main' || isLine(chat) || ofOther(chat) || flat.has(chat.projectId)) return undefined;
+    // Put off till later, one of them alone: each keeps its place, so neither hides the other.
+    return !held && (later(w) || later(chat)) ? undefined : chat;
+  };
+
+  const direct = new Map(all.flatMap((w) => {
+    const chat = chatOf(w);
+    return chat ? [[w.id, chat] as const] : [];
+  }));
+  /** The row at the top. None when a row on the way is not drawn, or a damaged file makes a circle. */
+  const topOf = (id: string): Workspace | undefined => {
+    const seen = new Set([id]);
+    let at = direct.get(id);
+    while (at) {
+      if (seen.has(at.id)) return undefined;
+      seen.add(at.id);
+      const up = direct.get(at.id);
+      if (!up) return holders.has(at.id) ? undefined : at;
+      at = up;
+    }
+    return undefined;
+  };
+
+  const under = new Map<string, string>();
+  const children = new Map<string, Workspace[]>();
+  const home = new Map<string, string>();
+  for (const [id, chat] of direct) {
+    const top = topOf(id);
+    if (!top) continue;
+    under.set(id, chat.id);
+    home.set(id, top.projectId);
+    children.set(chat.id, [...(children.get(chat.id) ?? []), byId.get(id)!]);
+  }
+  return { under, children, home };
+}

@@ -4,6 +4,7 @@ import { isPlanOwned } from '@beluga/core/plans/owner.js';
 import { rowHolders } from '@beluga/core/threads/holder.js';
 import { useApp } from '../../lib/beluga.js';
 import { sameDeep } from '../../lib/stable.js';
+import { nestingOf } from '../../layout/nesting.js';
 import { Section } from '../../layout/sidebar-parts.js';
 import { WorkspaceWithAgents } from '../../layout/SubAgents.js';
 import type { RemoteWorkspace, Tagged } from '../../machines/remote-work.js';
@@ -23,7 +24,8 @@ export function GroupedWork() {
   const local = useApp(
     (st) => {
       const holders = rowHolders(st);
-      return st.projects.flatMap((p) => p.workspaces.filter((w) => w.kind !== 'main' && !w.archived && !holders.has(w.id) && !isPlanOwned(st, w.id)));
+      const { under } = nestingOf(st);
+      return st.projects.flatMap((p) => p.workspaces.filter((w) => w.kind !== 'main' && !w.archived && !holders.has(w.id) && !under.has(w.id) && !isPlanOwned(st, w.id)));
     },
     sameDeep,
   );

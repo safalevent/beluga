@@ -4,7 +4,7 @@ import { Fragment, memo, useEffect, useMemo, useRef } from 'react';
 import type { Project } from '@beluga/workspaces/types.js';
 import { worktreeOrigin } from '@beluga/workspaces/origin.js';
 import { isPlanOwned, planConversations, planOfPlace, planShelf } from '@beluga/core/plans/owner.js';
-import type { UiAction } from '@beluga/ui/workspace-models.js';
+import { type UiAction, findWorkspace } from '@beluga/ui/workspace-models.js';
 import { setOverviewView } from '../views/overview/use-overview-prefs.js';
 import { Icon } from '../components/Icon.js';
 import { ActionsContext, ActionsDropdown, SpecContext, SpecDropdown, type ActionItem } from '../components/SpecMenu.js';
@@ -29,6 +29,7 @@ import { GroupHeader, NewGroupRow, groupItems, isGroupOption, moveItems, moveKey
 import { type Entry, type Place, type Target, keyOfEntry, stepOf, useArrange, useLayout } from './project-layout.js';
 import { OutsideWorktrees } from './OtherWorktrees.js';
 import { ProjectAgents, WorkspaceWithAgents, useAgentOrigins, useCcSessions } from './SubAgents.js';
+import { hasOwnRow, nestingOf } from './nesting.js';
 import { hasRowsInside } from './project-rows.js';
 import { rowHolders } from '@beluga/core/threads/holder.js';
 import { type Tally, groupTally, groupWorking, projectPlans, projectTally, projectWorking, tallyTip } from './attention-model.js';
@@ -175,6 +176,10 @@ const ProjectBlock = memo(function ProjectBlock({ p, depth, entries, arrange }: 
   const api = useApi();
   const holders = useApp(rowHolders);
   const here = view.kind === 'workspace' ? (holders.get(view.id) ?? view.id) : undefined;
+  const nesting = useApp(nestingOf);
+  // The project whose list has the row you're at: its own, or that of the chat it sits under.
+  const hereWs = useApp((st) => (here ? findWorkspace(st.projects, here) : undefined));
+  const hereIn = hereWs && (hasOwnRow(nesting, hereWs.id) ? hereWs.projectId : nesting.home.get(hereWs.id));
   // In a chat with worktrees here: its project counts as where you are.
   const worksHere = useApp((st) => (here ? p.workspaces.some((w) => w.chat === here && !w.archived) : false));
   const onHome = view.kind === 'project' && view.id === p.id;
@@ -185,12 +190,12 @@ const ProjectBlock = memo(function ProjectBlock({ p, depth, entries, arrange }: 
   const colorItems: ActionItem[] = p.root ? [projectColorItem(p.id, color)] : [];
   const insideTip = tallyTip(inside);
   // Work another device asked for stays in its project here, its row marked with a laptop (BLG-1342).
-  // A worktree a chat works in keeps its row here (it opens that chat), though the chat's row stands for it.
-  const live = p.workspaces.filter((w) => !w.archived && (!holders.has(w.id) || w.chat !== undefined));
+  // A chat's worktrees sit under its row, wherever that is; one whose chat has no row to sit under keeps its own here.
+  const filter = useFilterView();
+  const live = p.workspaces.filter((w) => !w.archived && (!holders.has(w.id) || w.chat !== undefined) && hasOwnRow(nesting, w.id, filter.shows));
   // Not the main checkout (work happens in worktrees); questions asked in its folder stay, as chats.
   // A plan is one row: its conversation and its tasks' worktrees stay off the tree (they're reached
   // from the plan). A finished plan's conversation shows only while you're in it.
-  const filter = useFilterView();
   const plans = projectPlans(state, p).filter((x) => filter.shows(`plan:${x.id}`));
   const planHomes = new Set(plansState.plans.map((x) => x.home));
   // A plan you asked to show its tasks' chats: they sit under its row (its home is the plan's page).
@@ -201,7 +206,7 @@ const ProjectBlock = memo(function ProjectBlock({ p, depth, entries, arrange }: 
   const later = laterOf(putOff, live.filter((w) => w.kind !== 'main' && !isPlanOwned(state, w.id) && !planHomes.has(`ws:${w.id}`) && filter.shows(`ws:${w.id}`)));
   const inPlan = planOfPlace(plansState, board, view);
   // You're in this project: on its home page, in one of its worktrees or chats, or in one of its plans.
-  const current = onHome || worksHere || (here !== undefined && p.workspaces.some((w) => w.id === here)) || plans.some((x) => x.id === inPlan);
+  const current = onHome || worksHere || hereIn === p.id || plans.some((x) => x.id === inPlan);
   const main = live.find((w) => w.kind === 'main');
   const archived = p.workspaces.filter((w) => w.archived);
   const item: Target = { project: p.id };
@@ -314,7 +319,7 @@ const ProjectBlock = memo(function ProjectBlock({ p, depth, entries, arrange }: 
         // Folded: only the item you're in stays (its plan, when it's part of one), until you go elsewhere.
         <>
           {plans.filter((x) => x.id === inPlan).map((x) => <PlanRow key={x.id} plan={x} indent={kids} />)}
-          {live.filter((w) => w.id === here && w.kind !== 'main' && !isPlanOwned(state, w.id)).map((w) => <WorkspaceRow key={w.id} ws={w} indent={kids} />)}
+          {hereWs && hereIn === p.id && !hereWs.archived && hereWs.kind !== 'main' && !isPlanOwned(state, hereWs.id) ? <WorkspaceRow ws={hereWs} indent={kids} /> : null}
           <RemoteWorkRows project={p} indent={kids} onlyHere />
           {/* Work starting on one of your computers stays in sight, folded or not (BLG-1435). */}
           <StartingRows project={p.name} indent={kids} />

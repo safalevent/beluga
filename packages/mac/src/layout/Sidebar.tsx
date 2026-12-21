@@ -19,6 +19,7 @@ import { Projects, ProjectsAddMenu } from './ProjectTree.js';
 import { SharedProjects } from './SharedProjects.js';
 import { useChatDrag } from './chat-drag.js';
 import { rowHolders } from '@beluga/core/threads/holder.js';
+import { hasOwnRow, nestingOf } from './nesting.js';
 import { WorkspaceRow } from './workspace-row.js';
 import { ChatSelectionCount, SidebarChatSelection } from './chat-selection-view.js';
 import { UnreadSection } from './UnreadSection.js';
@@ -171,7 +172,9 @@ function ChatsSidebar() {
   const later = useLater();
   // The chat filter (ChatFilter.tsx): the rows of Chats and the Projects tree that don't pass go too.
   const filter = useFilterView();
-  const chatsShown = liveChats.filter((w) => filter.shows(`ws:${w.id}`));
+  // One that another chat started sits under that chat's row.
+  const nesting = useApp(nestingOf);
+  const chatsShown = liveChats.filter((w) => filter.shows(`ws:${w.id}`) && hasOwnRow(nesting, w.id, filter.shows));
   const plansShown = chatPlans.filter((x) => filter.shows(`plan:${x.id}`));
   // Group By place or person (BLG-1587): the same rows under a section per place or person.
   const grouped = usePlaceFilter().group !== 'none';

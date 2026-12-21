@@ -4,6 +4,7 @@ import { isListedPlan, isPlanOwned, isQuietPlan, planConversations, planOwnerOf,
 import { type Sentinel, sentinelChannels, sentinelOfChannel } from '../../../../src/core/sentinel/model.js';
 import { heldNews } from '../../../../src/core/threads/family.js';
 import { heldIn, rowHolders } from '../../../../src/core/threads/holder.js';
+import { nestingOf } from './nesting.js';
 import { chatsWithThreadsWorking } from '../../../../src/core/threads/model.js';
 import { channelsOf, laterUntil, quietPlanChannels, triageFacts } from '../../../../src/core/triage/facts.js';
 import { type ChatCategory, type ChatTriage, categoryOf, inboxAt, triageKey } from '../../../../src/core/triage/model.js';
@@ -191,8 +192,14 @@ const isSnoozed = (state: QuietSource, channel: string): boolean => {
   return key !== undefined && state.triage[key]?.snoozed !== undefined && categoryOf(state.triage[key], triageFacts(state, key)) === 'snoozed';
 };
 
+/** What counts where its row is: a worktree under a chat of another project counts in that project. */
+const inListOf = (state: LaterSource, p: Project, rowsOf: (p: Project) => readonly Workspace[]): readonly Workspace[] => {
+  const { home } = nestingOf(state);
+  return state.projects.flatMap((x) => (x.id === p.id || x.workspaces.some((w) => home.get(w.id) === p.id) ? rowsOf(x).filter((w) => (home.get(w.id) ?? x.id) === p.id) : []));
+};
+
 const projectSignals = (state: QuietSource, p: Project): Signal[] => [
-  ...projectConversations(state, p)
+  ...inListOf(state, p, (x) => projectConversations(state, x))
     .filter((w) => !isSnoozed(state, `ws:${w.id}`))
     .map((w) => workspaceSignal(state, w)),
   ...projectPlans(state, p)
@@ -304,7 +311,7 @@ export function planRowSignal(state: Source, plan: Plan): PlanRowSignal {
  * live workspaces (its main folder and worktrees made outside Beluga too). Folded, its row shows it.
  * A thread's work shows on its chat's row, wherever that is.
  */
-export const projectWorking = (state: Source & LaterSource, p: Project): boolean => p.workspaces.some((w) => !w.archived && !rowHolders(state).has(w.id) && workspaceSignal(state, w).working);
+export const projectWorking = (state: Source & LaterSource, p: Project): boolean => inListOf(state, p, (x) => x.workspaces.filter((w) => !w.archived && !rowHolders(state).has(w.id))).some((w) => workspaceSignal(state, w).working);
 
 export const groupWorking = (state: Source & LaterSource, projects: readonly Project[]): boolean => projects.some((p) => projectWorking(state, p));
 

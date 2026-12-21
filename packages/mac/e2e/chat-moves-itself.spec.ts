@@ -4,7 +4,7 @@ import { showChats } from './helpers.js';
 
 /**
  * A chat gets a worktree of the project it needs to change, and stays the same chat: its history,
- * its place in Chats, a chip for the project, and the worktree's row in that project opens it. Asking
+ * its place in Chats, a chip for the project, and the worktree's row under it opens it. Asking
  * where when the project isn't clear is a Beluga card (with New project). BELUGA_SHOTS_DIR=<folder> saves screenshots.
  */
 
@@ -37,8 +37,9 @@ test('a chat with no project gets a worktree of the project it names, and stays 
   // The same chat: what you asked is still there, and it is bob-api's now.
   await expect(page.getByRole('main').getByText('Fix the typo in the README of bob-api').first()).toBeVisible();
   await expect.poll(() => client.store.getState().projects.find((p) => p.name === 'bob-api')?.workspaces.some((w) => w.chat === id), { timeout: 15_000 }).toBe(true);
-  // Its row in Chats wears the project's chip; the worktree's row in bob-api opens the chat.
+  // Its row in Chats wears the project's chip, and the worktree sits under it: no row of its own in bob-api.
   await expect(sidebar(page).locator('[data-works-in="bob-api"]').first()).toBeVisible({ timeout: 15_000 });
+  await expect(sidebar(page).getByRole('group', { name: /^Worktrees of/ }).last().locator('[data-chat-row]')).toHaveCount(1);
   await expect(page.locator('[data-worktree]').first()).toBeVisible();
   await shot(page, '01-chat-with-a-worktree');
   client.close();

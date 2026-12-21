@@ -14,6 +14,7 @@ import { type ReactNode, memo, useEffect, useRef, useState } from 'react';
 import { toast, useApp, useBeluga } from '../lib/beluga.js';
 import { sameDeep } from '../lib/stable.js';
 import { type Signal, workspaceSignal } from './attention-model.js';
+import { nestingOf } from './nesting.js';
 import { secondLine } from './second-line.js';
 import { DotMark, LaterMark, ScheduledMark, SignalMark, nameClass, signalClass } from './signal-marks.js';
 import { chatSchedules } from '@beluga/core/sentinel/model.js';
@@ -36,6 +37,7 @@ import { clickHow } from './chat-selection.js';
 import { isAgentWorktree } from '../claude-code/subagents-model.js';
 import { HarnessMark } from '../threads/HarnessMark.js';
 import { useWorkspaceColor } from './row-color-view.js';
+import { usePlaceFilter } from '../factory/sidebar/place-filter.js';
 import { useAskedHere } from '../machines/AskedBy.js';
 import { openChatBeside } from './split/split-actions.js';
 import { besideOffered } from './split/split-model.js';
@@ -102,14 +104,16 @@ const ARCHIVING: Record<NonNullable<AppState['archiving'][string]>, string> = {
   removing: 'Archiving: removing the folder',
 };
 
-/** A row's sub-agents, folded under it or not (SubAgents.tsx): the arrow in its gutter turns them. */
+/** What sits under a row (its worktrees, threads and sub-agents), folded under it or not (SubAgents.tsx): the arrow in its gutter turns them. */
 export interface WorkspaceFold {
   readonly open: boolean;
   readonly count: number;
   readonly running: number;
   /** "2 sub-agents · 1 running". */
   readonly summary: string;
-  /** The threads that have a row under it while it's open: opening one selects that row, not this one. */
+  /** Worktrees are among them: folded, its count wears their mark. */
+  readonly worktrees?: true;
+  /** The threads and worktrees that have a row under it while it's open: opening one selects that row, not this one. */
   readonly shows?: readonly string[];
   readonly toggle: () => void;
 }
@@ -131,6 +135,8 @@ export const WorkspaceRow = memo(function WorkspaceRow({ ws, indent, fold, extra
   const asked = useAskedHere(ws);
   // Only what the row shows: another conversation streaming doesn't draw it again (KLD-48).
   const twoLines = Boolean(extras || tall);
+  // Under its project (or with it on its second line) the project is said already; the lists by place or person don't say it.
+  const byPlace = usePlaceFilter().group !== 'none';
   const { selected, threads, st, signal, line, where, archiving, gap, scheduled, owner, worksIn } = useApp(
     (state) => ({
       selected: state.view.kind === 'workspace' && (state.view.id === ws.id || (rowHolders(state).get(state.view.id) === ws.id && !(fold?.open && fold.shows?.includes(state.view.id)))),
@@ -147,7 +153,7 @@ export const WorkspaceRow = memo(function WorkspaceRow({ ws, indent, fold, extra
       scheduled: state.selfId ? scheduleMark(chatSchedules(state.sentinel, `${state.selfId}/ws:${ws.id}`)) : undefined,
       // A worktree a chat works in: that chat (its row opens it). A chat that works in worktrees: their projects.
       owner: ownerChatOf(state.projects, ws)?.name,
-      worksIn: ws.kind === 'chat' ? chatProjectsOf(state.projects, ws).map((p) => p.name) : [],
+      worksIn: ws.kind === 'chat' ? chatProjectsOf(state.projects, ws).filter((p) => byPlace || p.id !== ws.projectId).map((p) => p.name) : [],
     }),
     sameDeep,
   );
@@ -207,7 +213,7 @@ export const WorkspaceRow = memo(function WorkspaceRow({ ws, indent, fold, extra
               <button
                 type="button"
                 className={s.agentFold}
-                aria-label={fold.open ? `Fold the sub-agents of ${ws.name}` : `Show the sub-agents of ${ws.name}`}
+                aria-label={`${fold.open ? 'Fold' : 'Show'} the ${fold.worktrees ? 'worktrees' : 'sub-agents'} of ${ws.name}`}
                 title={fold.open ? `Fold away ${fold.summary}` : `Show ${fold.summary}`}
                 onClick={(e) => (e.stopPropagation(), fold.toggle())}
               >
@@ -281,7 +287,7 @@ export const WorkspaceRow = memo(function WorkspaceRow({ ws, indent, fold, extra
               {/* Folded away: how many, quietly (and that one is at work, when the row says nothing else). */}
               {fold && !fold.open ? (
                 <span className={s.agentCount} title={fold.summary}>
-                  <Icon name="bot" size={11} />
+                  <Icon name={fold.worktrees ? 'branch' : 'bot'} size={11} />
                   {fold.count}
                 </span>
               ) : null}
@@ -305,8 +311,8 @@ export const WorkspaceRow = memo(function WorkspaceRow({ ws, indent, fold, extra
 
 /** What it waits on, and (in a row of two lines) what was last said or done there. */
 function signalAndLine(state: AppState, ws: Workspace, twoLines: boolean): { readonly signal: Signal; readonly line: string } {
-  // A worktree a chat works in shows that chat's agent: it works, asks and answers there.
-  const conv = ownerChatOf(state.projects, ws) ?? ws;
+  // A worktree a chat works in shows that chat's agent: it works, asks and answers there. Under the chat's row, that row says it.
+  const conv = (nestingOf(state).under.has(ws.id) ? undefined : ownerChatOf(state.projects, ws)) ?? ws;
   const signal = workspaceSignal(state, conv);
   return { signal, line: twoLines ? secondLine(state, `ws:${conv.id}`, signal.need) : '' };
 }
