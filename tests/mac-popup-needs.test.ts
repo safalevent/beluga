@@ -86,6 +86,28 @@ describe('what your Claude needs, on the pop-up', () => {
     expect(popupNeeds(st, { quiet: false, showing: (c) => c === 'ws:other' })).toHaveLength(1);
   });
 
+  it('a chat in Later gets no card, and none when its time ends; with Mute Chats in Later off it does (BLG-74)', () => {
+    const t = setup();
+    const later = { snoozed: { at: 1, until: Date.now() + 3_600_000, seen: [] } };
+    t.store.dispatch({ type: 'triage_set', channel: 'ws:w9', record: later });
+    t.store.dispatch({ type: 'question_add', question: { qid: 'q1', requestId: 'r1', owner: 'p-me', channel: 'ws:w9', question: question('Go?'), picked: {} } });
+    const seen = new Set<string>();
+    const away = { quiet: false, showing: () => false };
+    expect(unseenNeeds(t.store.getState(), away, seen)).toEqual([]);
+    // Its time ends: the ask is not replayed on the card (the chat is back in the Inbox with Input).
+    t.store.dispatch({ type: 'triage_set', channel: 'ws:w9', record: { backAt: 2 } });
+    expect(unseenNeeds(t.store.getState(), away, seen)).toEqual([]);
+    // Something new after that gets its card.
+    t.store.dispatch({ type: 'question_add', question: { qid: 'q2', requestId: 'r2', owner: 'p-me', channel: 'ws:w9', question: question('And this?'), picked: {} } });
+    expect(unseenNeeds(t.store.getState(), away, seen).map((n) => n.approval)).toEqual(['need:q:q2']);
+    // The setting off: a chat in Later still pops up.
+    const off = setup();
+    off.store.dispatch({ type: 'prefs', prefs: { notify: { ...off.store.getState().prefs.notify, muteLater: false } } });
+    off.store.dispatch({ type: 'triage_set', channel: 'ws:w9', record: later });
+    off.store.dispatch({ type: 'question_add', question: { qid: 'q1', requestId: 'r1', owner: 'p-me', channel: 'ws:w9', question: question('Go?'), picked: {} } });
+    expect(unseenNeeds(off.store.getState(), away, new Set())).toHaveLength(1);
+  });
+
   it('a need you saw in its chat stays off the card when the window stops being in front (B2-64)', () => {
     const t = setup();
     t.store.dispatch({ type: 'question_add', question: { qid: 'q1', requestId: 'r1', owner: 'p-me', channel: 'ws:w9', question: question('Go?'), picked: {} } });

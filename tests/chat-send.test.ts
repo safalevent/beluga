@@ -23,11 +23,13 @@ const ME = 'me-me-me-me-me-me-me-me-me-me-me0';
 const FRIEND = 'friend-friend-friend-friend-frie';
 const SOURCE = 'ws:src';
 const TARGET = 'ws:tgt';
+/** TARGET shared with a contributor: a send into it keeps its rate limits (only your own chats skip them). */
+const SHARED_TARGET = { members: { tgt: { [FRIEND]: 'contribute' } } } as const;
 const refOf = (channel: string, owner = ME): string => `${owner}/${channel}`;
 
 const ws = (id: string, extra: Record<string, unknown> = {}) => ({ id, name: `chat ${id}`, projectId: 'p1', projectRoot: '/p', path: `/p/${id}`, kind: 'worktree', createdAt: 1000, ...extra });
 
-function setup(opts: { sentinel?: (channel: string) => { inRun: boolean; access?: 'look' | 'work' | 'ship' } | undefined; lateEvents?: boolean; recipients?: (channel: string) => string[]; canSee?: (peer: string, channel: string) => boolean; runtimeOf?: (channel: string) => 'claude' | 'codex'; categories?: boolean; restore?: boolean; selfControl?: boolean } = {}) {
+function setup(opts: { sentinel?: (channel: string) => { inRun: boolean; access?: 'look' | 'work' | 'ship' } | undefined; lateEvents?: boolean; recipients?: (channel: string) => string[]; canSee?: (peer: string, channel: string) => boolean; runtimeOf?: (channel: string) => 'claude' | 'codex'; categories?: boolean; restore?: boolean; selfControl?: boolean; members?: DomainState['members'] } = {}) {
   const base = initialState('room', 'auto', opts.categories ? { chatCategories: true, settleIdleDays: 0 } : {});
   const store = new Store({
     ...base,
@@ -35,6 +37,7 @@ function setup(opts: { sentinel?: (channel: string) => { inRun: boolean; access?
     projectsLoaded: true,
     projects: [{ id: 'p1', name: 'Beluga', root: '/p', workspaces: [ws('main1', { kind: 'main' }), ws('src'), ws('tgt'), ws('other'), ...['s1', 's2', 's3', 's4', 's5', 's6'].map((id) => ws(id)), ws('gone', { archived: true })] }],
     shared: [{ owner: FRIEND, id: 'theirs', name: 'Their work', project: 'x', role: 'contribute', share: 's' }],
+    ...(opts.members ? { members: opts.members } : {}),
   } as unknown as DomainState);
   const prompts: Array<[string, string]> = [];
   const plans: Array<[string, boolean]> = [];
@@ -432,7 +435,7 @@ describe('a guard refusal starts no run and returns its code', () => {
   });
 
   it('pair_rate says when to retry', async () => {
-    const t = setup();
+    const t = setup(SHARED_TARGET);
     const from = await t.working(SOURCE);
     await t.working(TARGET);
     for (let i = 0; i < MAX_PAIR_MESSAGES; i++) await from.send(refOf(TARGET), `m${i}`, {});
@@ -724,7 +727,7 @@ describe('a chain at a limit asks you (BLG-150)', () => {
   });
 
   it('a limit that passes by itself asks nothing', async () => {
-    const t = setup();
+    const t = setup(SHARED_TARGET);
     const from = await t.working(SOURCE);
     await expect(from.send(refOf(SOURCE), 'x', {})).rejects.toThrow(/^self:/);
     for (let i = 0; i < MAX_PAIR_MESSAGES; i++) await from.send(refOf(TARGET), `m${i}`, {});

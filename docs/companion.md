@@ -695,8 +695,8 @@ Advanced at the bottom. Learn it once and it works everywhere.
 - **Work**: Conversations · Plans · Tasks. While Settings on the Mac has chat categories on, Conversations
   shows the Inbox by project, then Working, Later and Settled, folded. Each project's Inbox chats are newest first;
   with New chats in the Inbox set to Bottom on the Mac, what needs you, then the chat that has waited longest. Long-press a chat for Settle, Remind Me
-  Later, Show Again Now or Un-settle. The phone never changes the setting, and a question in a chat put off
-  till later stays in Needs you.
+  Later, Show Again Now or Un-settle. The phone never changes the setting. A question in a chat put off
+  till later stays out of Needs you, with no push, till its time; then it is there (BLG-74).
   A conversation reads as cards: your message, the agent's
   answer (code folded into chips; views and graphs drawn), and while it works a live panel: thinking
   or writing with a soft shimmer, the step it's on with its tool, time and progress, the steps

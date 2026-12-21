@@ -6,6 +6,7 @@ import { contextPct, contextTone, formatTokenCount } from '@beluga/shared/contex
 import { speedWords } from '@beluga/shared/local-endpoints.js';
 import { unreadCount } from '@beluga/core/work-store.js';
 import { issuesOfWorkspace } from '@beluga/core/board/model.js';
+import { laterUntil } from '@beluga/core/triage/facts.js';
 import { noticeAgo, noticeLook } from '@beluga/ui/notice-models.js';
 import { Icon } from '../components/Icon.js';
 import { Avatar, Button, Dot, Tip } from '../components/ui.js';
@@ -43,11 +44,13 @@ function Field({ label, children }: { label: string; children: ReactNode }) {
   );
 }
 
-/** Everything waiting on you, in one place, wherever you are. */
+/** Everything waiting on you, in one place, wherever you are. What's in Later waits for its time, as on the bell (BLG-74). */
 function NeedsYou() {
   const actions = useActions();
-  const state = useApp((st) => ({ approvals: st.approvals, questions: st.questions, projects: st.projects, shared: st.shared }), sameFields);
-  const { approvals, questions } = state;
+  const state = useApp((st) => ({ approvals: st.approvals, questions: st.questions, projects: st.projects, shared: st.shared, triage: st.triage, plans: st.plans, board: st.board, prefs: st.prefs, sentinel: st.sentinel }), sameFields);
+  const now = (channel: string | undefined): boolean => !channel || laterUntil(state, channel) === undefined;
+  const approvals = state.approvals.filter((a) => now(a.channel));
+  const questions = state.questions.filter((q) => now(q.channel));
   if (!approvals.length && !questions.length) return null;
   const place = (channel: string): string => {
     if (channel === 'room') return 'the chat';

@@ -1015,7 +1015,7 @@ export const DEFAULT_PREFS: Prefs = {
   parallelRuns: PARALLEL_RUNS_DEFAULT,
   heavyWork: HEAVY_WORK_DEFAULT,
   chatLimit: CHAT_LIMIT_DEFAULT,
-  agentThreads: false,
+  agentThreads: true,
   moveToWorktree: 'auto',
   whenDone: WHEN_DONE_DEFAULT,
   threadLimits: THREAD_LIMITS_DEFAULT,

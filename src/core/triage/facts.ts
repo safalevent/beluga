@@ -81,15 +81,18 @@ export function triageFacts(state: FactSource & Pick<DomainState, 'triage'>, key
   return { handRaised: handRaisedOf(state.triage[key], handSourceOf(state, key)), working: workingIn(state, key) };
 }
 
+/** What Remind Me Later reads: who holds which conversation, and each person's records. */
+type LaterSource = TriageSource & { readonly triage?: Readonly<Record<string, ChatTriage>> };
+
 /** The keys of the records put off till later, once per records object (it's replaced, never changed). */
 const laterKeys = new WeakMap<object, ReadonlySet<string>>();
 
 /**
- * When a chat put off till later (Remind Me Later) reminds you, while that's still ahead and nothing
- * new asks you there (that ends it: the daemon wakes it); with the categories on or off. `triage`
- * is absent in a snapshot from an older daemon.
+ * When a chat put off till later (Remind Me Later) reminds you, while that's still ahead; with the
+ * categories on or off. What asks you there meanwhile waits for it too (BLG-74). `triage` is absent
+ * in a snapshot from an older daemon.
  */
-export function laterUntil(state: FactSource & TriageSource & { readonly triage?: Readonly<Record<string, ChatTriage>> }, channel: string, now = Date.now()): number | undefined {
+export function laterUntil(state: LaterSource, channel: string, now = Date.now()): number | undefined {
   const records = state.triage;
   if (!records) return undefined;
   let keys = laterKeys.get(records);
@@ -101,8 +104,15 @@ export function laterUntil(state: FactSource & TriageSource & { readonly triage?
   const key = triageKey(state, channel);
   const record = key === undefined ? undefined : records[key];
   const until = record?.snoozed?.until;
-  if (until === undefined || until <= now) return undefined;
-  return handRaisedOf(record, handSourceOf(state, key!)) ? undefined : until;
+  return until === undefined || until <= now ? undefined : until;
+}
+
+/**
+ * Whether what's said about a conversation stays quiet: it's in Later and Settings › Notifications ›
+ * Mute Chats in Later is on (the default). Its agent asking you too: no notification, no pop-up (BLG-74).
+ */
+export function mutedByLater(state: LaterSource, channel: string, now = Date.now()): boolean {
+  return state.prefs.notify.muteLater !== false && laterUntil(state, channel, now) !== undefined;
 }
 
 /** The last thing the log holds of a conversation. */

@@ -29,7 +29,7 @@ import { Reach, type RelayTunnel } from './reach.js';
 import type { RelayRoute } from './relay.js';
 import { Awake, awakeFor } from './awake.js';
 import { computersKey, namedPhones, setPhoneRecord } from '../machines/phones.js';
-import { detectNotices } from '../core/notify.js';
+import { detectNotices, remindLaterNotice } from '../core/notify.js';
 import { pathNote } from './diagnose.js';
 import {
   COMPANION_PROTO,
@@ -62,7 +62,7 @@ import type { SentinelData } from '../core/sentinel/sentinels.js';
 import { type MirrorStatus, PhoneControl, type PhoneLinkHandle, type PhoneTouch, type TunnelEnd, type TunnelSide, type VideoPiece, phoneErrorText } from './phone-control.js';
 import { type Macro, PhoneMacros } from './phone-macros.js';
 import { type SystemPort, realSystem } from '../core/gateway/device.js';
-import { chatTopic } from './needs-you.js';
+import { chatTopic, freshNeeds } from './needs-you.js';
 import { type Delivery, NO_PUSH, type Nudge, type Pusher, atMac, deliver, newMessages } from './push.js';
 import { type ConvOutput, type ViewContext, channelOf, chatMessages, convTopic, convTurns, needsYou, phoneChannel, sentinelDone, viewOf } from './views.js';
 import { macChatTarget, THE_COMPUTER, THIS_COMPUTER, upFirst, YOUR_COMPUTER } from '../shared/assistant.js';
@@ -1133,11 +1133,9 @@ export class CompanionHost {
     const state = this.state();
     const prev = this.lastState;
     this.lastState = state;
-    const items = needsYou(state);
-    // What was already waiting when the first phone was paired (or Beluga started) isn't news.
-    const seen = this.seenNeeds;
-    const fresh = seen ? items.filter((n) => !seen.has(n.id)) : [];
-    this.seenNeeds = new Set(items.map((n) => n.id));
+    // What was already waiting when the first phone was paired (or Beluga started) isn't news, nor what's in Later.
+    const { fresh, seen } = freshNeeds(state, this.seenNeeds);
+    this.seenNeeds = seen;
     const nudges: Nudge[] = fresh.map((n: NeedsYou) => {
       const nudge: Nudge = { kind: 'needsYou', title: n.title.slice(0, 200), body: (n.detail ?? n.from ?? '').slice(0, 1000), ...(n.topic ? { topic: n.topic } : {}), priority: 'high', ...(n.id.startsWith('join:') ? { friends: true } : {}) };
       this.needOf.set(nudge, n.id);
@@ -1164,7 +1162,7 @@ export class CompanionHost {
         if (d.channel) told.add(`done:${d.channel}`);
       }
       for (const e of detectNotices(prev, state)) {
-        if ((e.kind !== 'done' && e.kind !== 'problems') || e.tag === 'test' || !e.channel || told.has(`done:${e.channel}`)) continue;
+        if ((e.kind !== 'done' && e.kind !== 'problems') || e.tag === 'test' || !e.channel || told.has(`done:${e.channel}`) || remindLaterNotice(state, e)) continue;
         const topic = convTopic(e.channel);
         nudges.push({ kind: 'done', title: e.title.slice(0, 200), body: e.body.replace(/```[\s\S]*?(```|$)/g, '(code)').slice(0, 300), ...(topic ? { topic } : {}), priority: 'normal', collapse: `done:${e.channel}`, away: true });
       }

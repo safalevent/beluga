@@ -28,16 +28,19 @@ export function loadSettings(file: string = settingsPath()): Settings {
 /**
  * Auto-compact used to default to on, and every save wrote that default to the file, so an
  * `autoCompact: true` nobody chose can't be told from one somebody did. Only a choice made since
- * (`autoCompactChosen`) keeps it on; everything else reads as off.
+ * (`autoCompactChosen`) keeps it on; everything else reads as off. Agent threads are the same the
+ * other way round: they used to default to off, so only a choice (`agentThreadsChosen`) keeps them off.
  */
 function migrated(s: Settings): Settings {
-  return s.autoCompact && !s.autoCompactChosen ? { ...s, autoCompact: false } : s;
+  const compact = s.autoCompact && !s.autoCompactChosen ? { ...s, autoCompact: false } : s;
+  return !compact.agentThreads && !compact.agentThreadsChosen ? { ...compact, agentThreads: true } : compact;
 }
 
 /** Merge and save atomically (write a temp file, then rename). Returns the new settings. */
 export function saveSettings(patch: Partial<Settings>, file: string = settingsPath()): Settings {
-  // Turning auto-compact on or off here is your choice: remember that it was (see `migrated`).
-  const next = Settings.parse({ ...loadSettings(file), ...patch, ...(patch.autoCompact !== undefined ? { autoCompactChosen: true } : {}) });
+  // Turning auto-compact or agent threads on or off here is your choice: remember that it was (see `migrated`).
+  const chosen = { ...(patch.autoCompact !== undefined ? { autoCompactChosen: true } : {}), ...(patch.agentThreads !== undefined ? { agentThreadsChosen: true } : {}) };
+  const next = Settings.parse({ ...loadSettings(file), ...patch, ...chosen });
   mkdirSync(path.dirname(file), { recursive: true });
   const tmp = `${file}.${process.pid}.tmp`;
   writeFileSync(tmp, `${JSON.stringify(next, null, 2)}\n`, { mode: 0o600 });

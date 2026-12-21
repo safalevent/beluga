@@ -227,11 +227,13 @@ describe('the sidebar categories', () => {
     expect(news?.key).toBeUndefined();
   });
 
-  it('calls the list of chats put off with Remind Me Later Later, and a new question brings one back to the Inbox', () => {
+  it('calls the list of chats put off with Remind Me Later Later, and a new question keeps one there (BLG-74)', () => {
     const later = apply(on(), triage('ws:auth', { snoozed: { at: 1, until: Date.now() + 3_600_000, seen: [] } }));
     expect(names(categoriesOf(later).snoozed)).toEqual(['add-auth']);
     expect(names(categoriesOf(later).active)).not.toContain('add-auth');
-    expect(names(categoriesOf(apply(later, question('q1', 'ws:auth'))).active)[0]).toBe('add-auth');
+    const asked = categoriesOf(apply(later, question('q1', 'ws:auth')));
+    expect(names(asked.snoozed)).toEqual(['add-auth']);
+    expect(names(asked.active)).not.toContain('add-auth');
   });
 
   it('moves a running chat to Working and back to Active when its turn ends', () => {
@@ -249,8 +251,8 @@ describe('the sidebar categories', () => {
     expect(stopped.status).toEqual({ kind: 'stopped' });
   });
 
-  it("a question brings a chat to Active with 'Input', from Working and from Snoozed, first in the list", () => {
-    const from = [apply(on(), run('started')), apply(on(), triage('ws:auth', { snoozed: { at: 1, until: 9_999, seen: [] } }))];
+  it("a question brings a chat to Active with 'Input', from Working and once a snooze ends, first in the list", () => {
+    const from = [apply(on(), run('started')), apply(on(), triage('ws:auth', { backAt: 7 }))];
     for (const s of from) {
       const asked = categoriesOf(apply(s, question('q1', 'ws:auth')));
       expect(asked.active[0]!.name).toBe('add-auth');
@@ -285,13 +287,14 @@ describe('the sidebar categories', () => {
     expect(row.signal.tip).toContain('“kid2” asks a question');
   });
 
-  it('a snoozed question stays quiet on its row, and a new one wakes it', () => {
+  it('a snoozed question stays quiet on its row, and so does a new one (BLG-74)', () => {
     let s = apply(on(), question('q1', 'ws:auth'), triage('ws:auth', { snoozed: { at: 1, until: 3_600_001, seen: ['q1'] } }));
     const row = categoriesOf(s).snoozed[0]!;
     expect(row.signal.level).toBe('idle');
     expect(statusWords(row.status, 1)).toBe('1h left');
     s = apply(s, question('q2', 'ws:auth'));
-    expect(names(categoriesOf(s).active)[0]).toBe('add-auth');
+    expect(names(categoriesOf(s).snoozed)).toEqual(['add-auth']);
+    expect(categoriesOf(s).snoozed[0]!.signal.level).toBe('idle');
   });
 
   it('DMs and groups with news are in Active, with no key to settle or snooze them by', () => {
@@ -422,8 +425,8 @@ describe('the sidebar categories', () => {
       expect(dockCount(apply(on(), overview, run('done'), triage('ws:auth', { backAt: 7 })))).toBe(1);
     });
 
-    it('a new question on a snoozed chat counts', () => {
-      expect(dockCount(apply(snoozedNews(on()), question('q9', 'ws:auth')))).toBe(1);
+    it('a new question on a snoozed chat waits for the reminder (BLG-74)', () => {
+      expect(dockCount(apply(snoozedNews(on()), question('q9', 'ws:auth')))).toBe(0);
     });
   });
 });

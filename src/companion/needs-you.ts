@@ -15,6 +15,7 @@ import { type PlanView as PlanProgress, planView } from '../core/plans/progress.
 import { type NeedsYou, Topic } from './protocol.js';
 import { factoryNeeds } from '../factory/needs.js';
 import { questionSteps } from './question-steps.js';
+import { laterUntil } from '../core/triage/facts.js';
 import { plainLine, stripCode } from './strip.js';
 import { agentLabel } from '../shared/agent-label.js';
 import { type AgentRef, defaultAgentOf } from '../protocol.js';
@@ -749,12 +750,35 @@ export function waitingNeeds(state: DomainState): NeedsYou[] {
   ];
 }
 
+/** What waits for you now, in no order: allNeeds less what's in Later till its time (BLG-74). The phone's Needs You and the Mac's bell. */
+export function neededNow(state: DomainState): NeedsYou[] {
+  return allNeeds(state).filter((n) => !inLater(state, n));
+}
+
+/**
+ * What a phone hears of as new: what waits for you and wasn't `seen` before (none on the first call,
+ * when nothing is news). One in Later counts as seen, so its time ending replays nothing (BLG-74).
+ */
+export function freshNeeds(state: DomainState, seen: ReadonlySet<string> | undefined): { readonly fresh: NeedsYou[]; readonly seen: Set<string> } {
+  const items = needsYou(state);
+  return { fresh: seen ? items.filter((n) => !seen.has(n.id)) : [], seen: new Set(allNeeds(state).map((n) => n.id)) };
+}
+
+/** Whether a need is about a chat or plan in Later: its topic names the conversation. */
+function inLater(state: DomainState, n: NeedsYou): boolean {
+  const place = n.topic?.startsWith('conv:') ? n.topic.slice(5) : n.topic?.startsWith('plan:') ? n.topic : undefined;
+  return place !== undefined && laterUntil(state, place) !== undefined;
+}
+
 /** A notice's `need` names this item: its id, or the start of it (`gwq:<task>` for that task's question). */
 export const needMatches = (id: string, need: string): boolean => id === need || id.startsWith(`${need}:`);
 
-/** Everything waiting for you, oldest first: approvals, Claude's questions, friends' requests, plan decisions. */
-export function needsYou(state: DomainState): NeedsYou[] {
-  const items = allNeeds(state);
+/**
+ * Everything waiting for you, oldest first: approvals, Claude's questions, friends' requests, plan
+ * decisions. What's in Later waits for its time (BLG-74), except `withLater`: inside its own chat.
+ */
+export function needsYou(state: DomainState, opts: { readonly withLater?: boolean } = {}): NeedsYou[] {
+  const items = opts.withLater ? allNeeds(state) : neededNow(state);
   // Oldest first; what has no time (Claude's questions) counts as just asked.
   const at = (n: NeedsYou): number => n.askedAt ?? Number.MAX_SAFE_INTEGER;
   return items.sort((a, b) => at(a) - at(b)).slice(0, 50);

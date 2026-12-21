@@ -47,6 +47,18 @@ describe('settings', () => {
     expect(loadSettings(file).autoCompact).toBe(false);
   });
 
+  it('keeps agent threads on unless you turned them off yourself', () => {
+    const file = tmpFile();
+    expect(loadSettings(file).agentThreads).toBe(true);
+    // An older file saved the old default (off) without anyone choosing it: it reads as on.
+    writeFileSync(file, JSON.stringify({ name: 'kay', agentThreads: false }));
+    expect(loadSettings(file).agentThreads).toBe(true);
+    // Turning them off is a choice, and it sticks.
+    expect(saveSettings({ agentThreads: false }, file)).toMatchObject({ agentThreads: false, agentThreadsChosen: true });
+    saveSettings({ theme: 'calm' }, file);
+    expect(loadSettings(file).agentThreads).toBe(false);
+  });
+
   // Not on Windows: POSIX paths in the fixtures.
   it.skipIf(process.platform === 'win32')('respects BELUGA_HOME', () => {
     const before = process.env.BELUGA_HOME;

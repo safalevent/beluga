@@ -937,7 +937,8 @@ export function convView(state: DomainState, ctx: ViewContext, topic: Topic): Co
   // The plan it's the home of: its decisions (approve, pass a milestone) are asked here too, as on the Mac.
   const plan = planForHome(state.plans, channel);
   const planT = plan ? planTopic(plan.id) : undefined;
-  const items = needsYou(state).filter((n) => n.topic === topic || (real && n.topic === real) || (planT && n.topic === planT));
+  // Its own asks, also while it's in Later: you opened it to answer them (BLG-74).
+  const items = needsYou(state, { withLater: true }).filter((n) => n.topic === topic || (real && n.topic === real) || (planT && n.topic === planT));
   const task = taskOf(state, channel);
   const working = task ? !isFinal(task.state) : itemsOf(state, channel).some((l) => l.type === 'agent' && isRunning(l.status));
   // Everything this worktree made, newest first: what the viewer swipes through from here.

@@ -103,9 +103,8 @@ export function signalOf(state: Source, channel: string, ws?: string): Signal {
 }
 
 /**
- * A conversation put off till later: what's new and what's wrong wait, and so does what your agent
- * asked before you put it off (you saw it); your agent at work still shows. Anything it asks after
- * that ends the wait (laterUntil), so it shows as usual.
+ * A conversation put off till later: what's new, what's wrong and what your agent asks you all wait
+ * for the reminder (BLG-74); your agent at work still shows.
  */
 export function laterSignal(signal: Signal, at: number, now = Date.now()): Signal {
   const label = remindLabel(at, now);

@@ -2,6 +2,7 @@ import type { Approval, DomainState } from '../../../../src/core/store.js';
 import { CAP_INFO } from '../../../../src/core/gateway/access.js';
 import { type TaskView, oneLine, requestGist } from '../../../../src/core/gateway/model.js';
 import { placeName, planOfChannel } from '../../../../src/core/notify.js';
+import { mutedByLater } from '../../../../src/core/triage/facts.js';
 import { isDecisionQid } from '../../../../src/core/plans/decisions.js';
 import { planTitle } from '../../../../src/core/plans/model.js';
 import { planView } from '../../../../src/core/plans/progress.js';
@@ -146,6 +147,8 @@ const NEED = 'need:';
 export const isNeedId = (id: string | undefined): boolean => Boolean(id?.startsWith(NEED));
 
 type NeedState = Pick<DomainState, 'approvals' | 'questions' | 'plans' | 'board' | 'projects' | 'shared' | 'peers' | 'prefs' | 'gateway' | 'sentinel'>;
+/** What says a chat is in Later: its triage record (absent from an older daemon) and who holds it. */
+type LaterState = Pick<DomainState, 'sentinel'> & { readonly triage?: DomainState['triage'] };
 
 /** A friend's request the card shows as theirs (Allow / Decline right there), not as something your Claude needs. */
 const friendsRequest = (a: Approval, tasks: readonly TaskView[]): boolean => a.kind === 'request' && Boolean(a.peer) && Boolean(a.task) && tasks.some((t) => t.id === a.task);
@@ -222,9 +225,11 @@ export function popupNeeds(state: NeedState, opts: { readonly quiet: boolean; re
  * being in front. Otherwise the card and the window's focus can chase each other (B2-64: on Windows
  * the card showing or hiding moved the focus, so the card came and went about four times a second).
  */
-export function unseenNeeds(state: NeedState, opts: Parameters<typeof popupNeeds>[1], seen: Set<string>): PopupNeed[] {
+export function unseenNeeds(state: NeedState & LaterState, opts: Parameters<typeof popupNeeds>[1], seen: Set<string>): PopupNeed[] {
   const waiting = new Set(popupNeeds(state, { quiet: opts.quiet }).map((n) => n.approval));
-  const notShowing = popupNeeds(state, opts);
+  // A chat in Later counts as showing it: no card, and none when its time ends (BLG-74).
+  const muted = (channel: string | undefined, plan?: string): boolean => mutedByLater(state, plan ? `plan:${plan}` : (channel ?? ''));
+  const notShowing = popupNeeds(state, { ...opts, showing: (channel, plan) => Boolean(opts.showing?.(channel, plan)) || muted(channel, plan) });
   const offScreen = new Set(notShowing.map((n) => n.approval));
   for (const id of waiting) if (!offScreen.has(id)) seen.add(id);
   // Answered ones are forgotten, so the set stays small.

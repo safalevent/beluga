@@ -13,7 +13,7 @@ import { allNeeds, needMatches } from '../companion/needs-you.js';
 import { type AgentRef, defaultAgentOf } from '../protocol.js';
 import { isExternalRequester } from './trust.js';
 import { agentLabel, agentName } from '../shared/agent-label.js';
-import { laterUntil } from './triage/facts.js';
+import { laterUntil, mutedByLater } from './triage/facts.js';
 import { isQuietPlan } from './plans/owner.js';
 import { askedByOfChannel, ringsElsewhere } from '../machines/attention.js';
 import { decodeFailure } from '../shared/run-failure.js';
@@ -86,12 +86,13 @@ export function presenceQuiet(state: Pick<DomainState, 'network'>): boolean {
 }
 
 /**
- * About a conversation you put off (Remind Me Later, BLG-748, BLG-770), and not something your agent
- * asks you: it goes into the inbox already read, with no sound or banner; the reminder brings it back.
+ * About a conversation you put off (Remind Me Later, BLG-748, BLG-770): it goes into the inbox already
+ * read, with no sound or banner; the reminder brings it back. Your agent asking you there too, unless
+ * Mute Chats in Later is off (BLG-74).
  */
 export function remindLaterNotice(state: DomainState, e: Pick<NoticeEvent, 'kind' | 'channel'>, now = Date.now()): boolean {
-  if (e.kind === 'needsYou' || !e.channel) return false;
-  return laterUntil(state, e.channel, now) !== undefined;
+  if (!e.channel) return false;
+  return e.kind === 'needsYou' ? mutedByLater(state, e.channel, now) : laterUntil(state, e.channel, now) !== undefined;
 }
 
 /** Where what waits for you lives (companion/needs-you.ts reads these). */

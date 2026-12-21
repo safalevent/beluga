@@ -191,6 +191,7 @@ export const SETTINGS: readonly Entry[] = [
     ['Desktop notifications', 'The bell in the toolbar lists everything either way.', 'alerts banners notify'],
     ['Show on-screen popups when something needs me', 'A card in the corner of the screen, on top of other apps.', 'popup pop-up overlay corner card'],
     ['See the pop-up', 'A pretend request in the corner of the screen.', 'preview popup test'],
+    ['Mute chats in Later', 'A chat put off with Remind Me Later stays quiet till its time, its agent’s asks too.', 'later snooze remind mute quiet defer'],
     ['Only when Beluga isn’t in front', 'Stay quiet while you’re using Beluga.', 'focus background away'],
   ]),
   ...rows('notifications', 'Sound', [
