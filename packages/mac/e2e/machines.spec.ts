@@ -1,5 +1,6 @@
 import path from 'node:path';
 import { expect, test, type Page } from './fixtures.js';
+import { newWorktreeNoChat } from './helpers.js';
 
 /**
  * Settings › Your Computers (BLG-780), on the demo's two computers (BLG-779): where new work runs,
@@ -191,16 +192,15 @@ test('a computer’s worktree lists under its project, tagged, and search finds 
 });
 
 /**
- * Start the work on that computer (BLG-788): with Runs on set to the build-box, Create Worktree in
- * bob-api's home makes the worktree there, in the same project, and opens it at once in the pane,
+ * Start the work on that computer (BLG-788): with Runs on set to the build-box, Create Worktree on
+ * bob-api's New Worktree page makes the worktree there, in the same project, and opens it at once in the pane,
  * tagged with the computer, listed under bob-api with its tag.
  */
 test('a worktree started with Runs on a computer is made there and opens tagged', async ({ page }) => {
   const sidebar = page.getByRole('navigation', { name: 'Sidebar' });
   await page.goto('/');
   await expect(sidebar).toBeVisible();
-  await sidebar.getByText('bob-api', { exact: true }).first().click();
-  await expect(page.getByRole('heading', { level: 1, name: 'bob-api' })).toBeVisible();
+  await newWorktreeNoChat(page, 'bob-api');
   await page.getByRole('button', { name: /^Runs on / }).click();
   await page.getByRole('menu', { name: 'Runs on' }).getByRole('menuitem', { name: /^build-box/ }).click();
   await expect(page.getByRole('button', { name: 'Runs on build-box' })).toBeVisible();

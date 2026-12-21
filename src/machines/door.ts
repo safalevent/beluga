@@ -84,6 +84,40 @@ export class MachineDoor {
     return screen.call(method, args);
   }
 
+  /**
+   * A call of this app's own on computer `id`: over a screen's link when one is up, else over a link
+   * of its own for this one call (BLG-1531: Set Up SSH from Settings, with no page of it open).
+   */
+  async callAnyway(id: string, method: string, args: readonly unknown[], version: string): Promise<unknown> {
+    if ([...this.screens].some((s) => s.machineId === id && s.live)) return this.call(id, method, args);
+    const record = this.machines.book.get(id);
+    if (!record || !this.machines.drives(record)) throw new Error('That isn’t one of your computers');
+    const link = await this.machines.openLink(record);
+    const name = record.name;
+    return new Promise((resolve, reject) => {
+      const finish = (settle: () => void): void => {
+        clearTimeout(timer);
+        link.close(1000);
+        settle();
+      };
+      const timer = setTimeout(() => finish(() => reject(new Error(`${name} didn’t answer in time`))), OWN_CALL_MS);
+      timer.unref();
+      link.once('close', () => finish(() => reject(new Error(`${name} closed the link`))));
+      link.on('message', (text) => {
+        let frame: DaemonFrame;
+        try {
+          frame = parseDaemonFrame(text);
+        } catch {
+          return;
+        }
+        if (frame.t === 'welcome') link.send(encodeFrame({ t: 'call', id: `${OWN_CALL}once`, method, args: [...args] }));
+        else if (frame.t === 'bye') finish(() => reject(new Error(frame.reason)));
+        else if (frame.t === 'result' && frame.id === `${OWN_CALL}once`) finish(() => (frame.ok ? resolve(frame.value) : reject(new Error(frame.error ?? 'failed'))));
+      });
+      link.send(encodeFrame({ t: 'hello', token: LINK_TOKEN, ipc: IPC_VERSION, kind: 'mac', version, caps: [] }));
+    });
+  }
+
   /** Send what waits for computer `id` now, when a screen of yours has its link up (else at its next welcome). */
   flush(id: string): void {
     [...this.screens].find((s) => s.machineId === id && s.live)?.sendWaiting();

@@ -7,9 +7,10 @@ import type { Complete } from './runtime/types.js';
 import { fixRun, fixSetup, workOutScripts } from './setup-fixer.js';
 import { draftTask } from './task-drafter.js';
 import { standIn } from './stand-in.js';
+import { slackSummary } from './slack-summary.js';
 import type { AgentBackend } from './types.js';
 
-type SideCalls = Required<Pick<AgentBackend, 'nameTask' | 'titlePlan' | 'titleChat' | 'answerChat' | 'fixSetup' | 'fixRun' | 'workOutScripts' | 'draftTask' | 'describeProject' | 'reviewPr' | 'standIn'>>;
+type SideCalls = Required<Pick<AgentBackend, 'nameTask' | 'titlePlan' | 'titleChat' | 'answerChat' | 'fixSetup' | 'fixRun' | 'workOutScripts' | 'draftTask' | 'describeProject' | 'reviewPr' | 'standIn' | 'slackSummary'>>;
 
 /**
  * The one-shot calls a backend makes besides runs (BLG-441): naming worktrees and plans, drafting
@@ -32,5 +33,6 @@ export function sideCalls(complete: Complete, cwd: string, model?: string): Side
     describeProject: (dir, project) => describeProject(dir, project, { complete }),
     reviewPr: (input) => reviewPr(input, { complete }),
     standIn: (req) => standIn(req, { cwd, complete, ...(model ? { model } : {}) }),
+    slackSummary: (content) => slackSummary(content, { cwd: os.tmpdir(), complete }),
   };
 }

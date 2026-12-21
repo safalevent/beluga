@@ -642,6 +642,27 @@ describe('WorkspaceController', () => {
     expect(work.forRun(channel, 'me')?.brief).toContain('a draft only you and the user see');
   });
 
+  it('starts a new chat as a plan’s home with Advanced Planning: the draft plan is there before its agent hears the first message', async () => {
+    const work = new PlansWork({ store, plans: new Plans({ store, dir: null }), board: new BoardWork({ store, board: new Board({ store, dir: null, projectName: () => 'app' }), controller: ctl, selfId: () => 'me', selfName: () => 'Kay', askClaude: () => undefined }), git: null, askClaude: () => 'ask', intend: () => undefined, delayMs: 0 });
+    const heard: Array<{ channel: string; planned: boolean; plan: boolean }> = [];
+    const c = new WorkspaceController({
+      manager: new WorkspaceManager(new WorkspaceStore(path.join(repo, '..', '..', 'home'))),
+      store,
+      shares,
+      selfId: () => 'me',
+      toast: (t) => void toasts.push(t),
+      intend: () => undefined,
+      planHere: (channel) => void work.here(channel),
+      askClaude: (_prompt, channel) => void heard.push({ channel, planned: Boolean(planForHome(store.getState().plans, channel)), plan: store.getState().planMode[channel] === true }),
+      claudeHome: claude,
+    });
+    await c.refresh();
+    const args = API['workspaces.startChat'].args.parse([projectId(), 'Add refunds to the admin', null, { tasks: true }]);
+    await HANDLERS['workspaces.startChat']({ workspaces: c } as Session, ...args);
+    expect(heard).toHaveLength(1);
+    expect(heard[0]).toMatchObject({ planned: true, plan: false });
+  });
+
   it('a worktree whose plan can’t be made plans first instead, and says why', async () => {
     const heard: Array<{ channel: string; plan: boolean }> = [];
     const c = new WorkspaceController({

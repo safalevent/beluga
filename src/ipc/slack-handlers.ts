@@ -32,4 +32,6 @@ export const SLACK_HANDLERS = {
   'slack.pause': (s, until) => needSlack(s).pause(until ?? null),
   'slack.setReplies': (s, chat, on) => needSlack(s).setReplies(chat, on),
   'slack.channels': (s) => needSlack(s).channels(),
+  // Where mentions run (BLG-1540): your computers, a factory you're in, or ask each time.
+  'slack.setRunMentionsOn': (s, runOn) => needSlack(s).setRunOn(runOn),
 } satisfies SlackHandlers;

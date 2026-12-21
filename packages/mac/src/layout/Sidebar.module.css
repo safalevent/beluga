@@ -620,3 +620,32 @@
   box-shadow: var(--glass-ring), var(--glass-drop);
   overflow: hidden;
 }
+
+/* A chat with projects' chips: its name shrinks (with an ellipsis) so the chips stay in sight. */
+.withChips {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+.chipName {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+/* A project a chat works in (its worktrees): a quiet chip after the chat's name. */
+.projectChip {
+  flex: none;
+  max-width: 96px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  display: inline-block;
+  margin-left: 6px;
+  padding: 0 5px;
+  border-radius: 4px;
+  background: var(--bg-press);
+  color: var(--text-2);
+  font-size: 0.78em;
+  line-height: 1.5;
+  vertical-align: 1px;
+  white-space: nowrap;
+}

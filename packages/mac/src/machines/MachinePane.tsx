@@ -12,6 +12,7 @@ import { MachineMark } from './MachineMark.js';
 import { loadShownConversation, paneOf, paneViewFor, windowViewFor } from './pane-model.js';
 import { background, retryMachine, useMachinePane } from './pane-clients.js';
 import { useMachineView } from './use-machines.js';
+import { setDesktopTab } from '../lib/panel.js';
 import c from './machines.module.css';
 
 /**
@@ -42,6 +43,12 @@ function MachinePanel({ machine, onMinWidth }: { machine: string; onMinWidth: (p
   useLayoutEffect(() => {
     if (!ready) onPanelOpen(false);
   }, [ready]);
+  // A Linux computer has a Desktop tab beside its Terminal (BLG-1535); gone when you leave its page.
+  const linux = useMachineView(home, machine)?.platform === 'linux';
+  useLayoutEffect(() => {
+    setDesktopTab(linux);
+    return () => setDesktopTab(false);
+  }, [linux]);
   if (!pane.client) return null;
   return (
     <MachineProvider machine={machine} client={pane.client} ui={pane.ui}>

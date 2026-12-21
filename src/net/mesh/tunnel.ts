@@ -64,6 +64,8 @@ export interface TunnelOptions {
   readonly whoIs: (address: string, door: boolean) => string | undefined;
   /** Hand a working tunnel to the link manager; false when it isn't wanted (e.g. a better link exists). */
   readonly adopt: (socket: MessageSocket, peerId: string, outgoing: boolean, endpoint: Endpoint) => boolean;
+  /** Tunnels relayed at once, in total and per link (a factory carries more, BLG-1562). */
+  readonly limits?: { readonly routes: number; readonly perPeer: number };
 }
 
 const keyOf = (link: string, tid: number, mine: boolean): string => `${link}|${tid}|${mine ? 1 : 0}`;
@@ -211,7 +213,7 @@ export class Tunnels {
     if (!onward || onward.key === from.key) return refuse('not linked');
     if (this.routes.has(keyOf(from.key, tid, false))) return refuse('already open');
     const mineFrom = [...this.routes.keys()].filter((k) => k.startsWith(`${from.key}|`)).length;
-    if (this.routes.size / 2 >= MAX_ROUTES || mineFrom >= MAX_ROUTES_PER_PEER) return refuse('busy');
+    if (this.routes.size / 2 >= (this.opts.limits?.routes ?? MAX_ROUTES) || mineFrom >= (this.opts.limits?.perPeer ?? MAX_ROUTES_PER_PEER)) return refuse('busy');
     const rid = this.next++;
     this.routes.set(keyOf(from.key, tid, false), { link: onward.key, tid: rid, mine: true });
     this.routes.set(keyOf(onward.key, rid, true), { link: from.key, tid, mine: false });

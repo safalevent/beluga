@@ -584,7 +584,7 @@ describe('plans: you hear from the plan, not each task', () => {
     expect(card?.detail).toMatch(/^It says: “Run this on the server:.*then I deploy\.” Do what it asks, then Resume it\.$/);
     expect(card?.detail).not.toContain('hunter2');
     const rescued = apply(before, { type: 'plan_put', plan: plan({ rescue: { m1: { sig: 's', tries: 3, at: 7, tried: ['woke KLD-12', 'restarted it'], yours: true } } }) });
-    expect(detectNotices(before, rescued)).toMatchObject([{ kind: 'needsYou', title: 'Auth: stuck on “API”', body: 'Beluga tried: woke KLD-12; restarted it', need: 'plan:pl1:rescue:m1' }]);
+    expect(detectNotices(before, rescued)).toMatchObject([{ kind: 'needsYou', title: 'Auth is stuck: nothing of “API” is running', body: 'Beluga tried: woke KLD-12; restarted it. Open the plan’s conversation, or Pass Anyway', need: 'plan:pl1:rescue:m1' }]);
     const conflict = { at: 8, dir: '/wt/merge', merging: 'klaud/a', key: 'KLD-12', files: ['src/a.ts'] };
     const merging = apply(before, { type: 'plan_put', plan: plan({ merging: { m1: { at: 7, by: { kind: 'beluga' }, conflict } } }) });
     expect(detectNotices(before, merging)).toEqual([]);

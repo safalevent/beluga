@@ -1,16 +1,18 @@
 import { type ThreadMessage, askLine, followBrief, plainText, projectHint, slackBrief, withoutMention } from './brief.js';
+import { likelyProjects } from './likely.js';
 import { type FilePorts, NO_FILES, type ThreadFiles, fileLabels, readThreadFiles, sharedText } from './thread-files.js';
 import type { SlackMention } from './model.js';
 import { type Me, type MentionRef, type TeamApp, mentionId } from './protocol.js';
+import { withButtons } from './move.js';
 import { STARTED, WAIT_MAX_MS } from './roster.js';
 import type { SlackMessage, SlackWeb } from './web.js';
 
 /**
  * Starting a mention on this computer (docs/slack.md, What happens on your computer): read it from
  * Slack (never from the frame that brought it), make sure your own Slack account wrote it, find
- * its project, and start a worktree on the thread, or pass a follow-up to the chat the thread
- * already has. An ask for no project (a DM that names none, or a channel with no project found)
- * starts a Beluga chat instead, where your own agent does it with Beluga's tools. The thread's
+ * the projects it is likely about, and start a Beluga chat on the thread (it picks the project,
+ * asks you when unsure, and starts the worktree), or pass a follow-up to the chat the thread
+ * already has. Where no chat can be made, it starts a worktree in the project found. The thread's
  * images and files go with it. The bot says in the thread what happened.
  */
 
@@ -27,7 +29,8 @@ export interface WorkPorts {
   /** Start a Beluga chat (no project) with `brief` as its first message, asked in `where`. → its chat. Undefined: none here. */
   readonly chat?: (brief: string, ask: string, where: string) => Promise<string | undefined>;
   /** Send `text` into a chat that's still here. → false: it's gone. */
-  readonly follow: (chat: string, text: string) => boolean;
+  /** `ask`: the mention's own words (without the thread), so the reply rules read only what was asked. */
+  readonly follow: (chat: string, text: string, ask: string) => boolean;
   /** The thread's chat, if a mention there started one, and the last mention it was sent (its ts). */
   readonly threadChat: (key: string) => { readonly chat: string; readonly last?: string } | undefined;
   /** The thread's chat, and the mention just sent to it. */
@@ -38,8 +41,20 @@ export interface WorkPorts {
   readonly chatLink: (chat: string) => string | undefined;
   /** This computer, by name ("Mia's MacBook Pro"). */
   readonly computer: string;
+  /** This computer's address on your network: the bot's reply keeps it, so a later mention finds the thread's chat here. */
+  readonly address?: string;
   readonly names: (user: string) => Promise<string>;
   readonly channelName: (channel: string) => Promise<string>;
+  /** The bot's claim of this mention, already in the thread (a move to here): taken over, not posted again. */
+  readonly claimed?: { readonly channel: string; readonly ts: string };
+  /** The ask without its place words ("on build-box", where.ts). */
+  readonly strip?: (ask: string) => string;
+  /** The buttons the started reply carries (move it to the other side). */
+  readonly buttons?: (chat: string) => readonly Record<string, unknown>[];
+  /** A sentence the started reply ends with: why it runs here ("Your computers were off, so it runs here."). */
+  readonly note?: string;
+  /** Its place in the queue here, when it waits in one (a factory). */
+  readonly queue?: (chat: string) => number | undefined;
 }
 
 /** What a mention came to, for the page's list. */
@@ -79,6 +94,20 @@ export function alreadyStarted(v: Verified, m: MentionRef, botUser: string): boo
   return v.thread.some((x) => (x.user === botUser || Boolean(x.bot_id)) && x.metadata?.event_type === STARTED && x.metadata.event_payload['ts'] === m.ts);
 }
 
+/**
+ * The computer of yours that has this thread's chat (an address), from the bot's newest reply that
+ * started or followed one of your mentions here. Undefined: none yet, or an older Beluga's reply.
+ */
+export function threadHome(v: Verified, botUser: string, me: string): string | undefined {
+  const mine = new Set(v.thread.filter((x) => x.user === me).map((x) => x.ts));
+  for (const x of [...v.thread].reverse()) {
+    if (x.user !== botUser || x.metadata?.event_type !== STARTED) continue;
+    const { ts, on } = x.metadata.event_payload;
+    if (typeof on === 'string' && typeof ts === 'string' && mine.has(ts)) return on;
+  }
+  return undefined;
+}
+
 /** Which project the mention goes to: the one it names, its channel's, the default, or the only one. */
 export function projectFor(ask: string, channel: string, p: Pick<WorkPorts, 'channels' | 'defaultProject'>, projects: readonly string[]): string | undefined {
   const named = projectHint(ask, projects);
@@ -89,15 +118,14 @@ export function projectFor(ask: string, channel: string, p: Pick<WorkPorts, 'cha
   return projects.length === 1 ? projects[0] : undefined;
 }
 
-/** Where a mention goes: a project's worktree, a Beluga chat, or nowhere yet (ask which project). */
+/**
+ * Where a mention goes: a Beluga chat whenever one can be made (it picks the project and starts the
+ * worktree, likely.ts), else a project's worktree, or nowhere yet (ask which project).
+ */
 export function placeFor(ask: string, channel: string, p: Pick<WorkPorts, 'channels' | 'defaultProject'>, projects: readonly string[], canChat: boolean): { project: string } | 'chat' | undefined {
-  const named = projectHint(ask, projects);
-  if (named) return { project: named };
-  // A DM with the bot is talking to your Beluga: it names a project for project work.
-  if (channel.startsWith('D') && canChat) return 'chat';
+  if (canChat) return 'chat';
   const project = projectFor(ask, channel, p, projects);
-  if (project) return { project };
-  return canChat ? 'chat' : undefined;
+  return project ? { project } : undefined;
 }
 
 /** A message's line in the brief: its words, what was shared into it, and its files by name. */
@@ -120,15 +148,28 @@ export async function startHere(p: WorkPorts, m: MentionRef, v: Verified): Promi
   };
   for (const u of new Set(v.thread.map((x) => x.user).filter((u): u is string => Boolean(u)))) await nameOf(u);
   const plain = (text: string): string => plainText(text, (id) => names.get(id));
-  const ask = plain(withoutMention(v.message.text, p.app.botUser));
+  const said = plain(withoutMention(v.message.text, p.app.botUser));
+  const ask = p.strip ? p.strip(said) : said;
   const where = await p.channelName(m.channel).catch(() => m.channel);
   const line = askLine(ask);
   const who = esc(p.me.name);
   const on = esc(p.computer);
   const reply = (text: string): Promise<unknown> => p.web.post(m.channel, text, { thread }).catch(() => undefined);
   // The bot claims the mention in the thread before anything starts: another computer, a retry or the mailbox sees it and starts nothing.
-  const claim = await p.web.post(m.channel, `Starting for ${who} on ${on}…`, { thread, metadata: { event_type: STARTED, event_payload: { ts: m.ts } } }).catch(() => undefined);
-  const say = (text: string): Promise<unknown> => (claim ? p.web.update(claim.channel, claim.ts, text, { metadata: { event_type: STARTED, event_payload: { ts: m.ts } } }).catch(() => reply(text)) : reply(text));
+  // A move to here takes over the claim the click left (claimOf, move.ts).
+  const starting = { event_type: STARTED, event_payload: { ts: m.ts } };
+  const claim = p.claimed ? await p.web.update(p.claimed.channel, p.claimed.ts, `Starting for ${who} on ${on}…`, { metadata: starting }).then(() => p.claimed).catch(() => undefined) : await p.web.post(m.channel, `Starting for ${who} on ${on}…`, { thread, metadata: starting }).catch(() => undefined);
+  // `home`: this computer now has the thread's chat (`chat`), and the reply says so for the next mention (threadHome), with its buttons.
+  const say = (text: string, home?: string): Promise<unknown> => {
+    const metadata = { event_type: STARTED, event_payload: { ts: m.ts, ...(home && p.address ? { on: p.address } : {}) } };
+    const buttons = home && p.buttons ? p.buttons(home) : [];
+    const blocks = buttons.length ? { blocks: withButtons(text, buttons) } : {};
+    return claim ? p.web.update(claim.channel, claim.ts, text, { metadata, ...blocks }).catch(() => reply(text)) : reply(text);
+  };
+  const queued = (chat: string): string => {
+    const n = p.queue?.(chat);
+    return n !== undefined && n > 1 ? ` (${ordinal(n)} in the queue)` : '';
+  };
   const open = (chat: string): string => {
     const link = p.chatLink(chat);
     return link ? ` (<${link}|open in Beluga>)` : '';
@@ -146,9 +187,9 @@ export async function startHere(p: WorkPorts, m: MentionRef, v: Verified): Promi
     const last = known.last;
     const since = v.thread.filter((x) => x.ts !== m.ts && (last === undefined ? false : Number(x.ts) > Number(last)));
     const text = followBrief({ ask, asker: p.me.name, since: asLines(since), files: await filesIn([...since, v.message]) });
-    if (p.follow(known.chat, text)) {
+    if (p.follow(known.chat, text, ask)) {
       p.remember(key, known.chat, m.ts);
-      await say(`Sent to the same chat on ${on}${open(known.chat)}.`);
+      await say(`Sent to the same chat on ${on}${open(known.chat)}.`, known.chat);
       return { where, text: line, state: 'followed', chat: known.chat };
     }
   }
@@ -161,7 +202,9 @@ export async function startHere(p: WorkPorts, m: MentionRef, v: Verified): Promi
     return { where, text: line, state: 'waiting', why: 'Asked which project' };
   }
 
-  const brief = slackBrief({ ask, asker: p.me.name, where, thread: asLines(v.thread), files: await filesIn(v.thread), place: place === 'chat' ? 'chat' : 'worktree' });
+  const lines = asLines(v.thread);
+  const likely = place === 'chat' ? likelyProjects({ ask, thread: lines.filter((l) => !l.bot).map((l) => l.text).join('\n'), channel: m.channel, channels: p.channels, defaultProject: p.defaultProject, projects }) : [];
+  const brief = slackBrief({ ask, asker: p.me.name, where, thread: lines, files: await filesIn(v.thread), ...(place === 'chat' ? { place: 'chat' as const, likely, projects } : { place: 'worktree' as const }) });
   let chat: string | undefined;
   try {
     chat = place === 'chat' ? await p.chat?.(brief, ask, where) : await p.start(place.project, brief, ask, where);
@@ -176,8 +219,17 @@ export async function startHere(p: WorkPorts, m: MentionRef, v: Verified): Promi
     return { where, text: line, state: 'refused', why: `${what === 'the chat' ? 'The chat' : 'The worktree'} couldn’t be made` };
   }
   p.remember(key, chat, m.ts);
-  await say(place === 'chat' ? `On it for ${who}, in a Beluga chat on ${on}${open(chat)}.` : `On it for ${who}, in \`${esc(place.project)}\` on ${on}${open(chat)}.`);
+  const guess = likely[0] ? `, likely \`${esc(likely[0].name)}\`` : '';
+  const note = p.note ? ` ${p.note}` : '';
+  await say(place === 'chat' ? `On it for ${who}, on ${on}${queued(chat)}${guess}${open(chat)}.${note}` : `On it for ${who}, in \`${esc(place.project)}\` on ${on}${queued(chat)}${open(chat)}.${note}`, chat);
   return { where, text: line, state: 'started', chat };
+}
+
+/** 2 → "2nd", 3 → "3rd", 11 → "11th". */
+export function ordinal(n: number): string {
+  const tens = n % 100;
+  const suffix = tens >= 11 && tens <= 13 ? 'th' : ({ 1: 'st', 2: 'nd', 3: 'rd' } as Record<number, string>)[n % 10] ?? 'th';
+  return `${n}${suffix}`;
 }
 
 export { mentionId };

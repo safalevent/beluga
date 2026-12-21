@@ -41,6 +41,8 @@ const PIECE_MS = 60_000;
 /** A command's answer may take its own time limit and this much more (the link, the shell starting). */
 const RUN_GRACE_MS = 30_000;
 const CALL = 'own:';
+/** One call over a link made for a move (a piece, or making the worktree there). */
+const LINK_CALL_MS = 10 * 60_000;
 
 export function ownDevicesPort(machines: DeviceLinks, opts: OwnDevicesOptions): DevicePort {
   const now = () => opts.now?.() ?? Date.now();
@@ -70,6 +72,8 @@ export function ownDevicesPort(machines: DeviceLinks, opts: OwnDevicesOptions): 
     list: () => machines.list().filter((m) => machines.book.get(m.id) && machines.drives(machines.book.get(m.id)!)).map((m) => deviceOf(m, now())),
     run: (id: string, ask: DeviceRunAsk) => withLink(id, async (call) => (await call('machines.exec', [ask.command, { ...(ask.cwd ? { cwd: ask.cwd } : {}), timeoutSec: ask.timeoutSec }], ask.timeoutSec * 1000 + RUN_GRACE_MS)) as ShellReply).catch((err: unknown) => Promise.reject(older(err, viewOf(id)?.name ?? 'That device', 'run commands'))),
     fetch: (id: string, file: string, to: string, signal: AbortSignal) => withLink(id, (call) => pullTo((method, args) => call(method, args, opts.pieceMs ?? PIECE_MS), file, to, signal)),
+    // Each call on it may take a while (a move's pieces, its landing there).
+    link: <T>(id: string, work: (remote: { call(method: string, ...args: unknown[]): Promise<unknown> }) => Promise<T>) => withLink(id, (call) => work({ call: (method, ...args) => call(method, args, LINK_CALL_MS) })),
     ask: (id: string, job: DeviceJob, started: (title: string) => void, signal: AbortSignal) => {
       const name = viewOf(id)?.name ?? machines.book.get(id)?.name ?? 'That device';
       return askThere(name, (work, stop) => withLink(id, work, stop), job, started, signal, opts.ask ?? {}).catch((err: unknown) => Promise.reject(older(err, name, 'take a job')));

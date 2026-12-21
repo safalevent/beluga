@@ -673,11 +673,12 @@ describe('a Plastic-mode project (no git)', () => {
     expect(calls.find((c) => c.args[0] === 'checkin' && c.cwd === dir)!.args.join(' ')).toContain('Work in progress');
   });
 
-  it('a chat in a Plastic project becomes a Plastic task in place, and forks into one, with no git (B2-102)', async () => {
+  it('a chat in a Plastic project works in a Plastic task of its own, and forks into one, with no git (B2-102)', async () => {
     const { mgr, project, calls } = await plasticProject(() => undefined);
     const chat = await mgr.createChat(project().id, 'talk first');
-    const { ws } = await mgr.chatToWorktree(chat.id, 'now build it', { base: project().base });
-    expect(ws).toMatchObject({ id: chat.id, kind: 'worktree', branch: '/main/beluga-now-build-it', plasticTask: { rep: REP } });
+    const { wt } = await mgr.attachWorktree(chat.id, 'now build it', { base: project().base });
+    expect(wt).toMatchObject({ chat: chat.id, kind: 'worktree', branch: '/main/beluga-now-build-it', plasticTask: { rep: REP } });
+    expect(mgr.find(chat.id)).toMatchObject({ kind: 'chat', worktrees: [wt.id] });
     expect(mgr.list.flatMap((p) => p.workspaces).filter((w) => w.name === 'now-build-it')).toHaveLength(1);
     const other = await mgr.createChat(project().id, 'second talk');
     const fork = await mgr.fork(other.id, 'try it', { base: project().base });

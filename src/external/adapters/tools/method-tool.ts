@@ -53,6 +53,13 @@ export interface MethodRow {
   readonly wants?: string;
   /** Only on Windows (Dev Drive): on a Mac or Linux the tool isn't listed at all. */
   readonly windowsOnly?: true;
+  /**
+   * Narrower input than the method takes, by param (BLG-1578): what an agent may say. What goes to the
+   * method is parsed with it too, so a field it leaves out (one the daemon sets itself) never goes through.
+   */
+  readonly shapes?: Readonly<Record<string, z.ZodType>>;
+  /** The method's last arguments that only Beluga itself passes (BLG-1578): the row names none of them, and never passes them. */
+  readonly internal?: number;
 }
 
 /** The rows that work on this computer: Windows-only ones are left out elsewhere. */
@@ -138,11 +145,11 @@ export function methodTools(rows: readonly MethodRow[], reads: ChatRead, calls: 
   return rows.map((row) => {
     const items = methodArgs(row.method);
     const idParam = row.scope.on === 'project' || row.scope.on === 'project_or_chat' || row.scope.on === 'project_if_named' ? row.scope.arg : undefined;
-    if (items.length !== row.params.length) throw new Error(`${row.name}: ${row.method} takes ${items.length} arguments, and its row names ${row.params.length}.`);
+    if (items.length !== row.params.length + (row.internal ?? 0)) throw new Error(`${row.name}: ${row.method} takes ${items.length} arguments, and its row names ${row.params.length}${row.internal ? ` (and ${row.internal} only Beluga passes)` : ''}.`);
     return {
       name: row.name,
       description: row.description,
-      inputSchema: Object.fromEntries(row.params.map((param, i) => [param, items[i]!])),
+      inputSchema: Object.fromEntries(row.params.map((param, i) => [param, row.shapes?.[param] ?? items[i]!])),
       resolve: (args, grant) => {
         // What a tool reads or writes by name: a secret stays out, whatever the method does with it.
         // A grant is no person: no tool sets trust on it, or names it anywhere.
@@ -158,7 +165,7 @@ export function methodTools(rows: readonly MethodRow[], reads: ChatRead, calls: 
         const now = row.takes ? withFamily({ target: '', inScope: true }, row.takes(args, calls), grant) : undefined;
         if (now && 'denial' in now) throw new ToolRefusal(now.denial, now.message);
         // A project goes by its name or id here, and always by its id to the method.
-        const values = row.params.map((param) => (param === idParam ? (reads.projects().find((p) => p.name === args[param])?.id ?? args[param]) : args[param]));
+        const values = row.params.map((param) => (param === idParam ? (reads.projects().find((p) => p.name === args[param])?.id ?? args[param]) : row.shapes?.[param] ? row.shapes[param]!.parse(args[param]) : args[param]));
         while (values.length && values.at(-1) === undefined) values.pop();
         const result = await calls.call(row.method, values);
         if (result === false && row.refused) throw new Error(row.refused);

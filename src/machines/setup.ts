@@ -6,6 +6,7 @@ import path from 'node:path';
 import { claudeBinary, claudeStatus } from '../agent/runtime/claude/status.js';
 import { forgetSignIns, ghStatus } from './info.js';
 import { hostReadyDeps } from './ready.js';
+import { missingPrograms } from './desktop/model.js';
 import type { ReadyPlatform } from './ready-model.js';
 import {
   type ItemState,
@@ -44,15 +45,29 @@ export interface SetupDeps {
   readonly name: () => string;
   readonly platform: ReadyPlatform;
   /** Where a program is here (none: not installed). */
-  readonly find: (program: 'gh' | 'claude' | 'winget' | 'brew') => string | undefined;
+  readonly find: (program: 'gh' | 'claude' | 'winget' | 'brew' | LinuxPackages | 'Xvnc') => string | undefined;
   readonly ghState: () => Promise<ItemState>;
   readonly claudeState: () => Promise<ItemState>;
+  /** Whether a desktop can start here (BLG-1534): Xvnc, vncpasswd and a desktop session. */
+  readonly desktopState?: () => ItemState;
+  /** Beluga runs as root here (installs need no sudo). */
+  readonly root?: () => boolean;
   readonly run: (command: SetupCommand, timeoutMs: number) => Promise<{ readonly code: number; readonly out: string }>;
   readonly spawn: (file: string, args: readonly string[], env: Readonly<Record<string, string>>) => Live;
   /** Something was installed or signed in: what this computer says of itself is asked again, and a new program's folder goes on the PATH. */
   readonly changed: (installed?: string) => void;
   readonly now?: () => number;
 }
+
+type LinuxPackages = 'apt-get' | 'dnf' | 'zypper' | 'pacman';
+const PACKAGE_MANAGERS: ReadonlyArray<readonly [LinuxPackages, NonNullable<SetupSystem['linuxPackages']>]> = [
+  ['apt-get', 'apt'],
+  ['dnf', 'dnf'],
+  ['zypper', 'zypper'],
+  ['pacman', 'pacman'],
+];
+/** The program an item's install leaves here. */
+const PROGRAM_OF: Readonly<Record<SetupItem, 'gh' | 'claude' | 'Xvnc'>> = { gh: 'gh', claude: 'claude', desktop: 'Xvnc' };
 
 const INSTALL_MS = 15 * 60_000;
 /** How long a sign-in waits for you. */
@@ -69,6 +84,7 @@ export class SettingUp {
 
   /** What your app asked → the run as it is now. */
   async ask(a: SetupAsk): Promise<SetupRun> {
+    if (a.desktop) return this.startDesktop();
     if (a.start) return this.start();
     const run = a.id ? this.runs.get(a.id) : undefined;
     if (!run) throw new Error(`${this.deps.name()} isn’t setting up anything now`);
@@ -83,6 +99,17 @@ export class SettingUp {
     if (going) return going;
     const [gh, claude] = await Promise.all([this.deps.ghState().catch((): ItemState => 'missing'), this.deps.claudeState().catch((): ItemState => 'missing')]);
     const steps = setupSteps({ gh, claude });
+    const run: SetupRun = { id: randomUUID(), computer: this.deps.name(), state: steps.length ? 'running' : 'done', steps, at: this.now() };
+    this.set(run);
+    if (steps.length) void this.go(run.id).catch((err: unknown) => this.failActive(run.id, err instanceof Error ? err.message : String(err)));
+    return run;
+  }
+
+  /** Set Up for a desktop only (asked for from Start Desktop): its packages, the system's own way. */
+  async startDesktop(): Promise<SetupRun> {
+    const going = [...this.runs.values()].find((r) => r.state === 'running' || r.state === 'waiting');
+    if (going) return going;
+    const steps = setupSteps({ desktop: this.deps.desktopState?.() ?? 'missing' });
     const run: SetupRun = { id: randomUUID(), computer: this.deps.name(), state: steps.length ? 'running' : 'done', steps, at: this.now() };
     this.set(run);
     if (steps.length) void this.go(run.id).catch((err: unknown) => this.failActive(run.id, err instanceof Error ? err.message : String(err)));
@@ -151,7 +178,8 @@ export class SettingUp {
   }
 
   private system(): SetupSystem {
-    return { platform: this.deps.platform, brew: Boolean(this.deps.find('brew')), winget: Boolean(this.deps.find('winget')) };
+    const linuxPackages = this.deps.platform === 'linux' ? PACKAGE_MANAGERS.find(([program]) => this.deps.find(program))?.[1] : undefined;
+    return { platform: this.deps.platform, brew: Boolean(this.deps.find('brew')), winget: Boolean(this.deps.find('winget')), ...(linuxPackages ? { linuxPackages } : {}), ...(this.deps.root?.() ? { root: true } : {}) };
   }
 
   private async install(id: string, step: SetupStep, sys: SetupSystem): Promise<boolean> {
@@ -167,7 +195,7 @@ export class SettingUp {
       this.fail(id, step.id, installTrouble(way, done.out, computer));
       return false;
     }
-    const at = this.deps.find(step.item);
+    const at = this.deps.find(PROGRAM_OF[step.item]);
     if (!at) {
       this.fail(id, step.id, `${way.words} installed, but Beluga can’t find it on ${computer}: restart Beluga there, then Set Up again`);
       return false;
@@ -180,7 +208,7 @@ export class SettingUp {
   /** A sign-in: its link (and gh's code) go to you; it ends when the tool says it's done. */
   private signIn(id: string, step: SetupStep): Promise<boolean> {
     const computer = this.deps.name();
-    const bin = this.deps.find(step.item);
+    const bin = this.deps.find(PROGRAM_OF[step.item]);
     if (!bin) {
       this.fail(id, step.id, `${step.item === 'gh' ? 'gh' : 'Claude Code'} isn’t on ${computer}`);
       return Promise.resolve(false);
@@ -306,6 +334,8 @@ export function realSetupDeps(name: () => string, home = os.homedir()): SetupDep
       const s = await ghStatus();
       return s === 'signed_in' ? 'ready' : s === 'missing' ? 'missing' : 'signed_out';
     },
+    desktopState: () => (missingPrograms((p) => Boolean(findProgram(p, home))).length ? 'missing' : 'ready'),
+    root: () => process.getuid?.() === 0,
     claudeState: async () => (find('claude') ? ((await claudeStatus()).state === 'ready' ? 'ready' : 'signed_out') : 'missing'),
     run: (command, timeoutMs) =>
       'sh' in command

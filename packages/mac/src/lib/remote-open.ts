@@ -1,6 +1,7 @@
 import type { SocketClient } from '@beluga/ipc/socket-client.js';
 import { POSTED_COPY_BYTES, remoteEditorUrl, revealThere, revealThereLabel } from '@beluga/machines/open.js';
 import { joinPath } from '@beluga/shared/os-path.js';
+import type { SshAccess, SshStatus } from '@beluga/machines/ssh-access.js';
 import { useMachine } from './beluga.js';
 import { revealLabel } from './os-words.js';
 import { currentMachines } from '../machines/use-machines.js';
@@ -8,7 +9,7 @@ import { currentMachines } from '../machines/use-machines.js';
 /**
  * Open in Finder and editors on a computer's page (BLG-794, src/machines/open.ts): what names a
  * path there does the right thing here. Open in Editor opens it in VS Code or Cursor over
- * Remote-SSH when the computer was added over SSH; a single file is copied to this Mac when you use
+ * Remote-SSH when the computer was added over SSH, or through its <name>.beluga host (BLG-1531); a single file is copied to this Mac when you use
  * it (BLG-1417, machines/copies.ts), and Show in Finder and Open act on that copy; a folder's path
  * is copied. On this Mac's own pages, nothing changes.
  */
@@ -29,7 +30,22 @@ async function where(client: SocketClient): Promise<There | undefined> {
   if (!on) return undefined;
   const { currentMachines } = await import('../machines/use-machines.js');
   const view = currentMachines().find((m) => m.id === on.id);
-  return { ...on, name: view?.name ?? 'your computer', ...(view?.ssh ? { sshHost: view.ssh } : {}) };
+  const sshHost = view?.ssh ?? (await belugaHost(on.home, on.id));
+  return { ...on, name: view?.name ?? 'your computer', ...(sshHost ? { sshHost } : {}) };
+}
+
+/**
+ * Any computer of yours over Beluga's own ssh (BLG-1531): its <name>.beluga Host, once your ssh
+ * config includes Beluga's hosts (Remote-SSH reads ~/.ssh/config). Set up for it on first use.
+ */
+async function belugaHost(home: SocketClient, id: string): Promise<string | undefined> {
+  try {
+    const status = (await home.call('machines.ssh.status')) as SshStatus;
+    if (!status.included) return undefined;
+    return status.hosts[id] ?? ((await home.call('machines.ssh.setUp', id)) as SshAccess).host;
+  } catch {
+    return undefined;
+  }
 }
 
 const say = (client: SocketClient, text: string, level: 'info' | 'success' | 'warn' | 'error' = 'info'): void => client.store.dispatch({ type: 'toast', text, level });

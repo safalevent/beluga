@@ -1,5 +1,6 @@
 import { channelOf } from '@beluga/core/store.js';
 import { useAskedPage } from '../machines/AskedBy.js';
+import { FactoryItemStrip } from '../factory/item/ItemStrip.js';
 import { planForHome } from '@beluga/core/plans/model.js';
 import { Attention } from '../chat/Attention.js';
 import { ChatLog } from '../chat/ChatLog.js';
@@ -45,8 +46,8 @@ function Starters() {
     return (
       <EmptyActions>
         {loading ? null : project ? (
-          <Button size="small" variant="primary" icon="branch" onClick={() => actions.run({ type: 'new_worktree', projectId: project.id })}>
-            New Worktree
+          <Button size="small" variant="primary" icon="chat" onClick={() => actions.run({ type: 'new_chat', projectId: project.id })}>
+            New Chat in {project.name}
           </Button>
         ) : (
           <Button size="small" variant="primary" icon="plus" onClick={() => actions.run({ type: 'add_project' })}>
@@ -124,14 +125,14 @@ export function ChatView() {
   const empty =
     view.kind === 'draft' ? (
       projectName ? (
-        <Empty icon="eye" title={`Ask about ${projectName}`} detail={`Questions only: your agent reads the main folder and changes nothing there. ${change}`} />
+        <Empty icon="eye" title={`Ask about ${projectName}`} detail={`Your agent reads the main folder and answers. ${change}`} />
       ) : (
         <Empty icon="chat" title="A new chat with your agent" detail="Nothing is created until you send your first message." />
       )
     ) : asked ? (
       <Empty icon="laptop" title={`Work for ${asked.by.name}`} detail="It runs on this computer. Watch it here, or take it over below." />
     ) : ws?.askOnly ? (
-      <Empty icon="eye" title={`Ask about ${projectName ?? 'this project'}`} detail={`Your agent reads the main folder and answers; it won’t change anything here. ${change}`} action={<Starters />} />
+      <Empty icon="eye" title={`Ask about ${projectName ?? 'this project'}`} detail={`Your agent reads the main folder and answers. ${change}`} action={<Starters />} />
     ) : view.kind === 'draft_worktree' ? (
       <Empty icon="branch" title="A new worktree" detail={draftWords.detail} />
     ) : view.kind === 'assistant' && macInChats ? (
@@ -161,6 +162,8 @@ export function ChatView() {
       {other ? <OtherWorktreeBanner ws={other} /> : null}
       {view.kind === 'room' ? <ConnectionStatus /> : null}
       {view.kind === 'assistant' ? <AssistantTabs /> : null}
+      {/* On a factory (BLG-1529): whose it is, and Open / Claimed / Private for its owner. */}
+      {view.kind === 'workspace' ? <FactoryItemStrip /> : null}
       {view.kind === 'workspace' ? <PlanStrip workspaceId={view.id} /> : null}
       {view.kind === 'workspace' ? <TaskStrip workspaceId={view.id} /> : null}
       {view.kind === 'workspace' ? <DrivenStrip workspaceId={view.id} /> : null}

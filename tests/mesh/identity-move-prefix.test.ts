@@ -26,7 +26,7 @@ const friendsFile = (file: string, list: ReadonlyArray<{ keys: MeshKeys; name: s
   writeJson(file, { version: 1, friends: list.map(({ keys, name, addedAt }) => ({ peerId: keys.card.peerId, publicKey: keys.card.publicKey, name, addedAt, card: keys.card })) });
 
 /**
- * BLG-1480: Bran's Mac mini joined his account before moves existed. Its old keys are still on disk
+ * BLG-1480: Theo's Mac mini joined his account before moves existed. Its old keys are still on disk
  * (the identity before it joined, a kept account nobody can sign into any more): each is parked once
  * on start and announced like a fresh move. A kept account you can still sign back into is not.
  */

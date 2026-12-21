@@ -1,5 +1,5 @@
 import { EventEmitter } from 'node:events';
-import type { MessageSocket } from '../transport.js';
+import type { MessageSocket, RouteKind } from '../transport.js';
 import { type LinkMessage, parseLink } from './wire.js';
 
 /** Why a link was closed (close codes travel in the close frame, see transport.ts). */
@@ -127,6 +127,16 @@ export class MeshLink extends EventEmitter<LinkEvents> {
   get closedBecause(): string | undefined {
     if (this.closeCode === undefined) return undefined;
     return CLOSE_WORDS[this.closeCode] ?? `code ${this.closeCode}`;
+  }
+
+  /** Which way it goes (LAN, Tailscale, internet), for the log (BLG-1604); undefined when unknown. */
+  get route(): RouteKind | undefined {
+    return this.socket.route?.();
+  }
+
+  /** The transport's error (ETIMEDOUT: nothing got through for 13 s), for the log (BLG-1604). */
+  get failure(): string | undefined {
+    return this.socket.failure?.();
   }
 
   send(msg: LinkMessage): void {

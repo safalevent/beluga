@@ -146,7 +146,7 @@ export type Actor =
       readonly agent?: AgentRef;
       /** An external agent did it, through its grant. It stays kind `claude`, so every rule that holds an agent back applies to it. */
       readonly external?: ExternalActor;
-      /** Working for a friend who asked it (BLG-701): "Kayra's Claude, for Bran". */
+      /** Working for a friend who asked it (BLG-701): "Kayra's Claude, for Theo". */
       readonly for?: { readonly id: string; readonly name: string };
     }
   | { readonly kind: 'beluga' };

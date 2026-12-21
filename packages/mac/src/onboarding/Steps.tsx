@@ -147,7 +147,7 @@ export function Ready({ projects, loading, onAddProject, onOpen }: { readonly pr
         {!projects && loading
           ? 'Beluga is finding your projects. They show up in the sidebar in a moment.'
           : has
-          ? `Your ${projects === 1 ? 'project is' : `${projects} projects are`} here. Start a worktree from any of them, and your agent gets to work on its own branch.`
+          ? `Your ${projects === 1 ? 'project is' : `${projects} projects are`} here. Start a chat in any of them: your agent gets a worktree on its own branch when it changes files.`
           : 'Add a project to begin. Beluga finds its branches and worktrees, and every new task gets its own.'}
       </Rise>
       <Rise delay={1.05} className={s.readyButtons}>

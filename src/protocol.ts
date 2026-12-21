@@ -265,7 +265,7 @@ export const AgentEventBody = z.object({
   text: z.string().max(MAX_TEXT).default(''),
   channel: Channel,
   /** With `queued`: it waits because its Claude works in as many conversations as it may at once (see shared/run-slots.ts). */
-  slotWait: z.object({ running: z.number().int().min(0).max(1000), limit: z.number().int().min(0).max(1000) }).optional(),
+  slotWait: z.object({ running: z.number().int().min(0).max(1000), limit: z.number().int().min(0).max(1000), why: z.string().max(200).optional() }).optional(),
   /** The agent doing the run (an older Mac leaves it out: Claude). */
   agent: AgentRef.optional(),
   /** BLG-520: the request named another agent, which doesn't run there: why `agent` answers instead (in words). */

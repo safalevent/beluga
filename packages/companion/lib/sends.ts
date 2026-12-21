@@ -67,6 +67,7 @@ type Prepare = () => Promise<Call>;
 class Sends {
   private list: Send[] = [];
   private prepares = new Map<string, Prepare>();
+  private afters = new Map<string, (ws: string) => void>();
   private listeners = new Set<() => void>();
   private snaps = new Map<string, readonly Send[]>();
   private watched = new Set<string>();
@@ -134,9 +135,11 @@ class Sends {
   }
 
   /** A start from Ask → its id, for its screen (`/starting/<id>`). */
-  start(start: Start, text: string, call: Call | Prepare, opts: { photo?: boolean; on?: string } = {}): string {
+  // `after` (BLG-1543): once a new worktree is made, with its id (Unattended on a factory, set right after).
+  start(start: Start, text: string, call: Call | Prepare, opts: { photo?: boolean; on?: string; after?: (ws: string) => void } = {}): string {
     const id = this.add({ where: '', text, seen: [], start, ...(opts.photo ? { photo: true } : {}), ...(opts.on ? { on: opts.on } : {}) }, call);
     this.patch(id, { where: `new:${id}` });
+    if (opts.after) this.afters.set(id, opts.after);
     // Ask opens its screen next: until that screen closes, it reverses a refusal itself.
     this.shown.add(id);
     this.run(id);
@@ -240,6 +243,9 @@ class Sends {
     const plan = s.start.kind === 'plan' && typeof back === 'object' && back?.id ? back.id : undefined;
     if (!topic && !plan) return this.fail(id, s.start.kind === 'worktree' ? `${store.words().Your} couldn't make the worktree.` : `${store.words().Your} didn't start it.`);
     this.patch(id, { state: 'sent', ...(topic ? { topic } : {}), ...(plan ? { plan } : {}) });
+    const after = this.afters.get(id);
+    this.afters.delete(id);
+    if (after && typeof back === 'string') after(back);
     if (!this.shown.has(id)) store.toast({ text: `Started: ${short(s.text)}`, tone: 'ok', ...(topic ? { topic } : {}) });
     setTimeout(() => this.remove(id), START_KEPT_MS);
   }

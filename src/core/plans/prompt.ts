@@ -1,9 +1,10 @@
 import { type Criterion, criteria, criterionLine } from '../board/criteria.js';
 import { type BoardState, STATUS_INFO, filterIssues } from '../board/model.js';
-import { AUTONOMY_INFO, type Plan, type PlanBody, type ReviewFinding, TESTS_AT_INFO, diffBodies, planAutonomy, planPlaces, planProjects, milestoneDeps, shownBody } from './model.js';
+import { AUTONOMY_INFO, type MilestoneAway, type Plan, type PlanBody, type ReviewFinding, TESTS_AT_INFO, diffBodies, planAutonomy, planPlaces, planProjects, milestoneDeps, personDecisions, shownBody } from './model.js';
 import { coherenceWarnings } from './coherence.js';
 import { milestoneTimeFacts, planTimeLine, taskTimeFacts } from './times.js';
 import { type MilestoneView, type PlanView, type TaskView, agentTasks, overlaps, proposedWords } from './progress.js';
+import type { TaskPulse } from './watchdog.js';
 
 /**
  * Plans in Claude's words: how to plan (in the plan's conversation, with the user's planning
@@ -405,12 +406,21 @@ export function headBrief(view: PlanView): string {
     .join('\n');
 }
 
+/** A checker's step in a few words, after "at work now" (none while it's between steps or asking). */
+const pulseStep = (p: TaskPulse): string => (p.kind === 'working' || p.kind === 'command' ? (p.step ? `: ${clip(p.step, 120)}` : '') : p.kind === 'waiting' ? ': it asks you something' : '');
+
 /**
  * A plan as plan_get shows it: milestones, tasks with ids and states, and what changed if a draft
  * waits; with when each thing happened (UTC, and how long ago from `now`), so a stuck task reads
  * differently from one that just started and two read-backs can be put in order. `projects`: the
  * user's, to name where each task runs.
  */
+/** Where a milestone is built, for plan_get (BLG-1559). */
+const awayWords = (runsOn: string | undefined, away: MilestoneAway | undefined): string => {
+  if (away) return ` · ${away.state === 'waiting' || away.offline ? `waits for ${away.name}` : away.state === 'home' ? `built on ${away.name}` : away.state === 'refused' ? `can’t come home from ${away.name}: ${away.refused}` : `at work on ${away.name}`}`;
+  return runsOn ? ` · runs on ${runsOn}` : '';
+};
+
 export function describePlan(view: PlanView, now = Date.now(), projects: readonly PlanProject[] = []): string {
   const plan = view.plan;
   const body = shownBody(plan);
@@ -426,9 +436,11 @@ export function describePlan(view: PlanView, now = Date.now(), projects: readonl
   const titleOf = new Map(body.milestones.map((m) => [m.id, m.title]));
   body.milestones.forEach((m, i) => {
     const mv = view.milestones.find((x) => x.milestone.id === m.id);
-    lines.push('', `## ${i + 1}. ${m.title} [id ${m.id}]${mv && plan.body ? ` — ${MILESTONE_WORDS[mv.state]}${milestoneAsks(mv)}` : ''}${m.autonomy ? ` · ${m.autonomy}` : ''}`);
+    lines.push('', `## ${i + 1}. ${m.title} [id ${m.id}]${mv && plan.body ? ` — ${MILESTONE_WORDS[mv.state]}${milestoneAsks(mv)}` : ''}${m.autonomy ? ` · ${m.autonomy}` : ''}${m.agent ? ` · builder ${m.agent.runtime}${m.agent.model ? `/${m.agent.model}` : ''}` : ''}${awayWords(m.runsOn, mv?.run.away)}`);
     lines.push(runsWith(body, m.id, titleOf));
-    const when = plan.body ? milestoneTimeFacts(mv?.run, now) : [];
+    // Being checked says whether a checker is really at work, so "why is it stopped" is answered from facts.
+    const checker = mv?.state === 'checking' && mv.run.checker ? [mv.checkerNow ? `its checker is at work now${pulseStep(mv.checkerNow)}` : 'no checker is at work now (Beluga moves a quiet check on by itself)'] : [];
+    const when = plan.body ? [...milestoneTimeFacts(mv?.run, now), ...checker] : [];
     if (when.length) lines.push(`Times: ${when.join(' · ')}`);
     if (m.goal) lines.push(m.goal);
     if (m.criteria.length) lines.push('Pass criteria:', ...m.criteria.map((c) => `- ${c}`));
@@ -516,6 +528,7 @@ export function checkPrompt(view: PlanView, m: MilestoneView, opts: { readonly c
     ...taskCriteria(t).map(checkLine),
   ]);
   const deferred = last ? deferredItems(view) : [];
+  const decided = personDecisions(view.plan).slice(-12);
   return [
     ...(opts.checker
       ? [
@@ -542,6 +555,15 @@ export function checkPrompt(view: PlanView, m: MilestoneView, opts: { readonly c
           ...deferred.map((d) => `- ${d.task.issue?.key ?? d.task.task.id}: ${d.criterion.text} (deferred: ${d.criterion.reason})`),
           'For each one: true on the combined work, tick it ("- [x]", task_brief_edit with that key); not true, fail the',
           `check and ${fix}. Don't pass while one is still deferred.`,
+        ]
+      : []),
+    ...(decided.length
+      ? [
+          '',
+          'Settled by a person, in the plan\'s decision tasks (their answer is the proof):',
+          ...decided.map((d) => `- ${d.task}, decided by ${d.by}: ${clip(d.text, 400)}`),
+          'A criterion one of these settles is settled: tick it with task_brief_edit, citing the decision and who made it.',
+          'Don\'t fail on it, and run nothing to prove it again.',
         ]
       : []),
     '',

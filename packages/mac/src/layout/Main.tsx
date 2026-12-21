@@ -21,6 +21,7 @@ import { useStarting } from '../machines/start-there.js';
 const OverviewView = lazyView('views/OverviewView', () => import('../views/OverviewView.js').then((m) => m.OverviewView));
 const SearchView = lazyView('views/SearchView', () => import('../views/SearchView.js').then((m) => m.SearchView));
 const UsageView = lazyView('views/UsageView', () => import('../views/UsageView.js').then((m) => m.UsageView));
+const QueueView = lazyView('work/QueueView', () => import('../work/QueueView.js').then((m) => m.QueueView));
 const FilesView = lazyView('views/FilesView', () => import('../views/FilesView.js').then((m) => m.FilesView));
 const FilesPage = lazyView('views/files-page/FilesPage', () => import('../views/files-page/FilesPage.js').then((m) => m.FilesPage));
 const DiffView = lazyView('views/DiffView', () => import('../views/DiffView.js').then((m) => m.DiffView));
@@ -137,6 +138,8 @@ function Route() {
       return <SentinelRunPage key={view.runId} runId={view.runId} />;
     case 'worktrees':
       return <WorktreesView projectId={view.projectId} />;
+    case 'queue':
+      return <QueueView factory={view.factory} />;
     case 'project':
       return view.page === 'history' ? <HistoryView projectId={view.id} /> : (
         <ProjectCenter>

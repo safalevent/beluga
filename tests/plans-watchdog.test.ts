@@ -527,7 +527,7 @@ describe('a plan never stalls quietly: Beluga moves it along, a step further eac
     await t.later(quiet);
     const rescue = t.plans.need(t.plan.id).rescue!.safe!;
     expect(rescue).toMatchObject({ yours: true, tries: 3 });
-    expect(t.plans.need(t.plan.id).activity.at(-1)?.text).toMatch(/^Stuck on .*Beluga tried: woke .*; stopped what was left/);
+    expect(t.plans.need(t.plan.id).activity.at(-1)?.text).toMatch(/^Stuck: .*Beluga tried: woke .*; stopped what was left/);
     const asks = t.asked.length;
     await t.later(30 * MIN);
     expect(t.asked.length).toBe(asks);

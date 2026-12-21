@@ -79,7 +79,7 @@ export function namedPhones(here: readonly DeviceCert[], set: readonly DeviceCer
 /** Your computers as a phone dials them, from the app's machines.json (only those still in your set), each with its Runs on line. */
 export function phoneComputers(
   records: readonly MachineRecord[],
-  opts: { readonly alwaysOn?: string; readonly standsIn?: readonly string[]; readonly look?: (id: string) => { readonly name?: string; readonly icon?: string; readonly kind?: string; readonly distro?: string } | undefined; readonly words?: (id: string) => { readonly line: string; readonly why?: string } | undefined; readonly setup?: (id: string) => { readonly notReady?: string; readonly setup?: string } } = {},
+  opts: { readonly factories?: ReadonlySet<string>; readonly alwaysOn?: string; readonly standsIn?: readonly string[]; readonly look?: (id: string) => { readonly name?: string; readonly icon?: string; readonly kind?: string; readonly distro?: string } | undefined; readonly words?: (id: string) => { readonly line: string; readonly why?: string } | undefined; readonly setup?: (id: string) => { readonly notReady?: string; readonly setup?: string } } = {},
 ): PhoneComputer[] {
   return records
     .filter((r) => isDriven(r.cert))
@@ -99,6 +99,10 @@ export function phoneComputers(
         relays: r.relays.slice(0, 4),
         ...(r.lastSeen !== undefined ? { lastSeen: r.lastSeen } : {}),
         ...(opts.alwaysOn === id ? { alwaysOn: true } : {}),
+        // A factory you're in (BLG-1570): your team's, not one of your computers.
+        ...(opts.factories?.has(id) ? { factory: true as const } : {}),
+        // Locked to its company's Tailscale (BLG-1586): the phone dials only its tailnet door.
+        ...(opts.factories?.has(id) && r.tailnet ? { tailnet: r.tailnet } : {}),
         // BLG-1440: it may be you while your Macs and PCs sleep, so the phone reaches your friends there with this Mac away.
         ...(opts.standsIn?.includes(id) ? { standsIn: true as const } : {}),
         // 1.69: a Mac or PC of yours with the app (BLG-1352).

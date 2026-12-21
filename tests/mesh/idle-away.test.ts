@@ -4,7 +4,7 @@ import { shown } from '../../src/net/mesh/presence.js';
 import { FAST, type Crowd, type Person, befriend, crowd, settle } from './helpers.js';
 
 /**
- * Friends saw "away" after Bran set himself Online (BLG-1501): his idle Mac mini's timer turned the
+ * Friends saw "away" after Theo set himself Online (BLG-1501): his idle Mac mini's timer turned the
  * account's status to Away while he worked on the MacBook, and again after he chose Online by hand.
  * Now Away by idle is the account's: only when none of his computers is used.
  */
@@ -43,35 +43,35 @@ describe('Away by idle across your computers (BLG-1501)', () => {
   const linkedToOwn = (p: Person): boolean => p.mesh.ownDevices().some((d) => !d.self && d.linked);
   const wait = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
 
-  it('an idle Mac mini never makes Bran Away while he uses the MacBook; Online by hand reaches Kayra at once', async () => {
+  it('an idle Mac mini never makes Theo Away while he uses the MacBook; Online by hand reaches Kayra at once', async () => {
     const timing = { ...FAST, idleAwayMs: IDLE };
     const kayra = await net.add('kayra');
-    const bran = await net.add('bran', { timing });
-    await befriend(kayra, bran);
-    const mini = await net.addDevice(bran, 'bran-mini', { timing });
-    const B = bran.identity.peerId;
-    await settle(() => linkedToOwn(mini) && linkedToOwn(bran));
+    const theo = await net.add('theo', { timing });
+    await befriend(kayra, theo);
+    const mini = await net.addDevice(theo, 'theo-mini', { timing });
+    const B = theo.identity.peerId;
+    await settle(() => linkedToOwn(mini) && linkedToOwn(theo));
     await settle(() => kayra.mesh.linkedDevices(B).length === 2);
 
-    bran.mesh.noteUse(0);
+    theo.mesh.noteUse(0);
     await wait(300);
-    // Bran uses the MacBook; the mini sits idle and its app says so every few hundred ms, well past the limit.
+    // Theo uses the MacBook; the mini sits idle and its app says so every few hundred ms, well past the limit.
     const using = setInterval(() => {
-      bran.mesh.noteUse(0);
+      theo.mesh.noteUse(0);
       mini.mesh.noteUse(60 * 60_000);
     }, 200);
     try {
       await wait(IDLE * 2);
       expect(mini.mesh.getPresence().state).toBe('online');
-      expect(bran.mesh.getPresence().state).toBe('online');
+      expect(theo.mesh.getPresence().state).toBe('online');
       expect(kayra.friend(B)?.presence.state).toBe('online');
 
       // He chooses Away by hand, then Online by hand: Kayra sees each at once, and Online stays.
-      bran.mesh.setPresence({ state: 'away', note: 'lunch' });
+      theo.mesh.setPresence({ state: 'away', note: 'lunch' });
       await settle(() => kayra.friend(B)?.presence.state === 'away' && mini.mesh.getPresence().state === 'away');
       await wait(IDLE * 2);
       expect(kayra.friend(B)?.presence.note).toBe('lunch');
-      bran.mesh.setPresence({ state: 'online' });
+      theo.mesh.setPresence({ state: 'online' });
       await settle(() => kayra.friend(B)?.presence.state === 'online' && mini.mesh.getPresence().state === 'online');
       await wait(IDLE * 2);
       expect(kayra.friend(B)?.presence.state).toBe('online');
@@ -81,17 +81,17 @@ describe('Away by idle across your computers (BLG-1501)', () => {
 
     // He leaves both: Away for Kayra. He touches the mini: Online again on both, even though the MacBook's app made the Away.
     const idle = setInterval(() => {
-      bran.mesh.noteUse(60 * 60_000);
+      theo.mesh.noteUse(60 * 60_000);
       mini.mesh.noteUse(60 * 60_000);
     }, 200);
     try {
       await settle(() => kayra.friend(B)?.presence.state === 'away');
-      expect(bran.mesh.getPresence().auto).toBe(true);
+      expect(theo.mesh.getPresence().auto).toBe(true);
     } finally {
       clearInterval(idle);
     }
     mini.mesh.noteUse(0);
-    await settle(() => bran.mesh.getPresence().state === 'online' && kayra.friend(B)?.presence.state === 'online');
-    expect(bran.mesh.getPresence().auto).toBeUndefined();
+    await settle(() => theo.mesh.getPresence().state === 'online' && kayra.friend(B)?.presence.state === 'online');
+    expect(theo.mesh.getPresence().auto).toBeUndefined();
   }, 90_000);
 });

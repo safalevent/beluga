@@ -88,11 +88,25 @@ describe('each method tool', () => {
 
   it('names each argument of its method, and its method is covered or gated', () => {
     for (const row of ALL_METHOD_ROWS) {
-      expect(row.params.length, row.name).toBe(methodArgs(row.method).length);
+      expect(row.params.length + (row.internal ?? 0), row.name).toBe(methodArgs(row.method).length);
       expect(['covered', 'gated'], `${row.name}: ${row.method}`).toContain(EXTERNAL_ACCESS[row.method]);
       expect((EXTERNAL_ACCESS[row.method] === 'gated') === (TOOL_ACCESS[row.name] === 'gated'), `${row.name}: gated in the table and in its class`).toBe(true);
     }
     expect(new Set(ALL_METHOD_ROWS.map((r) => r.name)).size).toBe(ALL_METHOD_ROWS.length);
+  });
+
+  it('factory_run_there: an agent says keep and a time limit, never `sent` (only the daemon sets it, BLG-1578)', async () => {
+    const { called, tools, use } = setup('yes');
+    const def = tools.find((t) => t.name === 'factory_run_there')!;
+    await use(def, grant('full'), { factory: 'f1', worktree: 'w1', command: 'npm test', options: { keep: true, timeoutSec: 60 } });
+    expect(called).toHaveBeenLastCalledWith('factory.runThere', ['f1', 'w1', 'npm test', { keep: true, timeoutSec: 60 }]);
+    called.mockClear();
+    const sent = { token: '00000000-0000-4000-8000-000000000000', project: { name: 'api' }, from: 'Mallory' };
+    await use(def, grant('full'), { factory: 'f1', worktree: 'w1', command: 'npm test', options: { sent, keep: true } }).catch(() => undefined);
+    expect(JSON.stringify(called.mock.calls)).not.toContain('Mallory');
+    // factory_do_task_here never passes the report only whoever has the task sends.
+    await use(tools.find((t) => t.name === 'factory_do_task_here')!, grant('full'), { factory: 'f1', task: 'BLG-1', report: { state: 'done' } });
+    expect(called).toHaveBeenLastCalledWith('factory.task.doHere', ['f1', 'BLG-1']);
   });
 
   it('has a schema that a client can read', () => {

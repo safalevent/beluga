@@ -127,8 +127,8 @@ const WORDS: Readonly<Record<SendRefusal, string>> = {
   self: 'that is this chat. Do the work here.',
   hop_limit: `too many agents in a row passed this on. ${STOP}`,
   chain_limit: `this chain has sent too many messages. ${STOP}`,
-  pair_rate: 'this chat sent that chat too many messages in a short time. Not sent: do not retry it in this turn.',
-  target_rate: `that chat got too many messages in a short time. ${STOP}`,
+  pair_rate: 'this chat sent that shared chat too many messages in a short time. Not sent: do not retry it in this turn. Sends between your own chats have no such limit.',
+  target_rate: `that shared chat got too many messages in a short time. ${STOP}`,
   queue_full: 'too many messages wait at that chat already. Not sent: do not retry it in this turn.',
   not_yours: 'a sentinel sends only to your own chats, not to a chat another person shared with you.',
   shared_contributor: 'that chat is shared with a contributor, and a sentinel wakes only a chat that is yours alone.',
@@ -194,6 +194,8 @@ export class ChatSendService {
       // What waits at another person's chat, their computer counts.
       queued: remote ? 0 : this.deps.queuedFromChats(target),
       now: this.now(),
+      // Your run, to a chat of yours alone: no rate limit (guard.ts). A shared chat keeps them.
+      own: !remote && run.requester === self && !wakeRefusal(state, target),
     };
     const { state: guard, decision } = checkSend(this.guard, ask);
     this.guard = guard;

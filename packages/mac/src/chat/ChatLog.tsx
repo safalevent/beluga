@@ -1,4 +1,5 @@
 import { useVirtualizer } from '@tanstack/react-virtual';
+import { findWorkspace } from '@beluga/ui/workspace-models.js';
 import { answersHere } from '../layout/split/pane-context.js';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { asChatRow } from '../lib/said.js';
@@ -175,9 +176,19 @@ interface ChatLogProps {
   readonly starting?: boolean;
 }
 
+/** The channels of the worktrees a chat (`ws:<id>`) works in, archived ones too (their lines stay in its history). */
+function worktreeChannelsOf(projects: Parameters<typeof findWorkspace>[0], channel: string): string[] {
+  const chat = channel.startsWith('ws:') ? findWorkspace(projects, channel.slice(3)) : undefined;
+  return (chat?.worktrees ?? []).map((id) => `ws:${id}`);
+}
+
 export function ChatLog({ channel, empty, ahead, starting: startingHere = false }: ChatLogProps) {
   // Only this conversation's items and tasks: another one streaming doesn't draw this one again (KLD-48).
-  const logged = useApp((st) => st.log.filter((l) => l.channel === channel), sameItems);
+  // A chat's worktrees have no conversation of their own: what Beluga says there (merged, PR opened…) shows here.
+  const logged = useApp((st) => {
+    const worktrees = new Set(worktreeChannelsOf(st.projects, channel));
+    return st.log.filter((l) => l.channel === channel || (worktrees.has(l.channel) && l.type === 'system'));
+  }, sameItems);
   const mine = useMemo(() => (ahead?.length ? [...logged, ...ahead] : logged), [logged, ahead]);
   const selfId = useApp((st) => st.selfId);
   // The agent this conversation runs on: a worktree's own pick, else yours.

@@ -15,6 +15,7 @@ mod drag_inside;
 #[cfg(windows)]
 mod drop_paths;
 mod export;
+mod factory_lock;
 mod focus;
 mod i18n;
 mod media_access;
@@ -62,6 +63,12 @@ pub struct AppState {
 #[tauri::command]
 async fn daemon_endpoint(app: tauri::AppHandle) -> Result<daemon::Endpoint, String> {
     daemon::ensure(&app, &[]).await
+}
+
+/// Beluga was stopped on purpose (`beluga stop`): the app quits too, instead of starting it again (#891).
+#[tauri::command]
+fn quit_app(app: tauri::AppHandle) {
+    quit::quit(&app);
 }
 
 /// Start Beluga again with these arguments (joining a friend's room from a link): the current
@@ -315,6 +322,8 @@ pub fn run() {
             native_menu::native_menu,
             daemon_endpoint,
             restart_daemon,
+            quit_app,
+            factory_lock::factory_lock,
             sign_in::start_at_sign_in,
             sign_in::set_start_at_sign_in,
             set_menu_state,

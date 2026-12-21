@@ -253,7 +253,7 @@ function SignedOut({ mac }: { readonly mac: string }) {
       <View style={{ flex: 1 }}>
         <T v="heading">{`${mac} is signed out`}</T>
         <T v="caption" style={{ marginTop: 2 }}>
-          Your friends, chats and devices are kept there. Sign in on the Mac, in Settings › Account.
+          Your friends, chats and devices are kept there. Sign in on your computer, in Settings › Account.
         </T>
       </View>
     </Card>

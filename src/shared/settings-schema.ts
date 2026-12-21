@@ -9,7 +9,7 @@ import { SubscriptionSettings, readPicks } from './subscriptions.js';
 import { MAX_AGENT_ARGS, MAX_AGENT_ARG_LENGTH } from './agent-args.js';
 import { THREAD_LIMITS_DEFAULT, THREAD_LIMITS_MAX } from './threads.js';
 import { FETCH_EVERY_DEFAULT, fetchEveryMinutes } from './background-fetch.js';
-import { AUTOPILOT_WAIT_DEFAULT, autopilotWaitMinutes } from './autopilot-wait.js';
+import { AUTOPILOT_WAIT_DEFAULT, autopilotWaitMinutes, standInNoteOf } from './autopilot-wait.js';
 import { BRANCH_PREFIX_DEFAULT, BRANCH_PREFIX_RE } from './branch-prefix.js';
 import { NamingRules, PR_TITLE_RULE_MAX, WORKTREE_NAME_RULE_MAX } from './naming.js';
 import { INBOX_NEW_CHATS, INBOX_NEW_CHATS_DEFAULT } from './inbox-order.js';
@@ -172,6 +172,8 @@ export const Settings = z.object({
   uncountedChecks: z.record(z.string().min(1).max(80), z.array(z.string().max(UNCOUNTED_CHECK_MAX)).max(UNCOUNTED_CHECKS_MAX)).optional().catch(undefined),
   /** Run the project's setup script (e.g. npm install) in every new worktree. */
   autoSetup: z.boolean().default(true),
+  /** Run the Claude Code on PATH instead of the copy Beluga downloads (#891). Off until you turn it on. */
+  claudeFromPath: z.boolean().catch(false).default(false),
   /** Show how full each conversation's context is. */
   contextMeter: z.boolean().default(true),
   /** Compact a conversation on its own when its context is nearly full (the chat stays on screen). Off until you turn it on. */
@@ -202,14 +204,14 @@ export const Settings = z.object({
   chatLimit: z.number().int().min(0).max(CHAT_LIMIT_MAX).catch(CHAT_LIMIT_DEFAULT),
   /** Your agents may start child threads (core/threads). Off until you turn it on. */
   agentThreads: z.boolean().default(false),
-  /** With threads off: ask how to make a change in a main folder (core/thread-offer.ts), or move the chat as before. */
-  threadOffer: z.enum(['ask', 'move']).catch('ask'),
+  /** A chat that needs to change files moves itself into a worktree: at once, or after asking you (core/move-question.ts). */
+  moveToWorktree: z.enum(['auto', 'ask']).catch('auto'),
   /** How far those threads go (shared/threads.ts). */
   threadLimits: ThreadLimitsSchema.catch(THREAD_LIMITS_DEFAULT),
   /** Sort chats into Inbox, Working, Later and Settled (core/triage). Off: nothing settles, and triage.json only keeps Remind Me Later. */
   chatCategories: z.boolean().catch(false),
   /** A proposal (core/assistant): chats with no project use this computer's tools; Your Mac's chats move into Chats. */
-  yourMacInChats: z.boolean().catch(false),
+  yourMacInChats: z.boolean().catch(true),
   /** Where a chat that newly comes to the Inbox goes, with the categories on (inbox-order.ts). */
   inboxNewChats: z.enum(INBOX_NEW_CHATS).catch(INBOX_NEW_CHATS_DEFAULT),
   /** A merged PR settles its chat. */
@@ -230,6 +232,8 @@ export const Settings = z.object({
   branchPins: z.record(z.string().max(40), z.string().max(40)).catch({}),
   /** Minutes work on Autopilot waits for your answer before your agent carries on without it; 0: until you answer (BLG-998). */
   autopilotWait: z.number().transform(autopilotWaitMinutes).catch(AUTOPILOT_WAIT_DEFAULT),
+  /** Your own instructions for Full Autopilot's stand-in. Unset: none. */
+  standInNote: z.unknown().transform(standInNoteOf).optional().catch(undefined),
   /** How you plan (BLG-1366, shared/plan-defaults.ts): what every new plan starts from. Unset: the built-in defaults. */
   planDefaults: PlanDefaultsSchema.optional().catch(undefined),
   /** Claude keeps screenshots and scratch output in the workspace's git-ignored `.beluga/scratch/` folder. */

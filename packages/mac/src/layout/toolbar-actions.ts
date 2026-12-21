@@ -68,6 +68,7 @@ const ICON: Record<WorkspaceAction, IconName> = {
   merge_claude: 'merge',
   finder: 'folder',
   fork: 'branch',
+  move_project: 'branch',
   archive: 'archive',
   restore: 'archive',
   delete: 'x',
@@ -115,6 +116,8 @@ function labelOf(b: WorkspaceButton, pr: boolean): string {
       return revealLabel();
     case 'fork':
       return 'Fork…';
+    case 'move_project':
+      return 'Work in a Project…';
     case 'archive':
       return 'Archive…';
     case 'delete':
@@ -206,7 +209,7 @@ const SECTIONS: ReadonlyArray<readonly ToolAction['action'][]> = [
   ['run'],
   ['commit', 'pr', 'resolve_pr', 'fix_checks', 'review_claude', 'merge', 'merge_anyway', 'merge_claude'],
   ['compact', 'share'],
-  ['finder', 'fork', 'setup'],
+  ['finder', 'fork', 'move_project', 'setup'],
   ['continue_after_merge', 'restore', 'archive', 'delete'],
 ];
 

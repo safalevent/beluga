@@ -1,3 +1,4 @@
+import { isLockMethod } from '../shared/factory.js';
 import type { Method } from '../ipc/api.js';
 
 /**
@@ -214,6 +215,9 @@ export const MACHINE: Record<Method, MachineSide> = {
   'workspaces.showConversation': 'drive',
   'workspaces.outsideConversations': 'drive',
   'workspaces.importOutside': 'drive',
+  'workspaces.exportConversations': 'drive',
+  'workspaces.importChat': 'drive',
+  'workspaces.importAll': 'drive',
   'workspaces.removeOther': 'drive',
   'workspaces.staleOthers': 'drive',
   'workspaces.cleanUpOthers': 'drive',
@@ -319,6 +323,8 @@ export const MACHINE: Record<Method, MachineSide> = {
   'projects.plasticToAdd': 'drive',
   'projects.plasticBranches': 'drive',
   'projects.setWorkedOn': 'drive',
+  'projects.keep': 'drive',
+  'projects.publishPrivate': 'drive',
   'projects.setPendingChanges': 'drive',
   'projects.openDevDrive': 'drive',
   'projects.devDriveChat': 'drive',
@@ -410,6 +416,56 @@ export const MACHINE: Record<Method, MachineSide> = {
   'slack.pause': 'drive',
   'slack.channels': 'drive',
   'slack.setReplies': 'drive',
+  'slack.setRunMentionsOn': 'drive',
+  // Factories (BLG-1521): driven like friends and invitations, as if you sat at that computer.
+  'factory.list': 'drive',
+  'factory.join': 'drive',
+  'factory.leave': 'drive',
+  'factory.invite': 'drive',
+  'factory.requests.approve': 'drive',
+  'factory.requests.decline': 'drive',
+  'factory.members.setRole': 'drive',
+  'factory.members.remove': 'drive',
+  'factory.rename': 'drive',
+  'factory.setIcon': 'drive',
+  'factory.update': 'drive',
+  'factory.access.set': 'drive',
+  'factory.knock': 'drive',
+  'factory.knock.answer': 'drive',
+  'factory.claim': 'drive',
+  'factory.release': 'drive',
+  'factory.signIn.start': 'drive',
+  'factory.signIn.paste': 'drive',
+  'factory.signIn.remove': 'drive',
+  'factory.github.signIn': 'drive',
+  'factory.github.signOut': 'drive',
+  'factory.git.identity': 'drive',
+  'factory.runners.add': 'drive',
+  'factory.runners.remove': 'drive',
+  'factory.queue.list': 'drive',
+  'factory.queue.move': 'drive',
+  'factory.queue.cancel': 'drive',
+  'factory.queue.limits': 'drive',
+  'factory.unattended.set': 'drive',
+  'factory.takeOver': 'drive',
+  'factory.item.ending': 'drive',
+  'factory.upkeep.set': 'drive',
+  'factory.setup.status': 'drive',
+  'factory.setup.install': 'drive',
+  'factory.setup.addProject': 'drive',
+  'factory.setup.setVariable': 'drive',
+  'factory.setup.importEnv': 'drive',
+  'factory.drop.set': 'drive',
+  'factory.drop.mine': 'drive',
+  'factory.drop.newAddress': 'drive',
+  'factory.runThere': 'drive',
+  'factory.task.doHere': 'drive',
+  'factory.pickUp': 'drive',
+  'factory.follow': 'drive',
+  'factory.unfollow': 'drive',
+  'factory.slack.connect': 'drive',
+  'factory.slack.disconnect': 'drive',
+  'factory.slack.take': 'drive',
   // ---- revenuecat
   'revenuecat.connect': 'drive',
   'revenuecat.disconnect': 'drive',
@@ -755,6 +811,7 @@ export const MACHINE: Record<Method, MachineSide> = {
   'machines.join.cancel': 'refuse',
   'machines.ssh.hosts': 'refuse',
   'machines.ssh.pair': 'refuse',
+  'machines.ssh.factorySetup': 'refuse',
   // Refused: your devices are joined and forgotten from your own app.
   'machines.update': 'refuse',
   // Its own window's updater says how it goes; never from a device driving it.
@@ -830,6 +887,20 @@ export const MACHINE: Record<Method, MachineSide> = {
   'machines.copy.startFresh': 'refuse',
   'machines.keepRunning': 'refuse',
   'machines.keepRunning.set': 'refuse',
+  'machines.desktop.start': 'drive',
+  'machines.desktop.stop': 'drive',
+  'machines.desktop.status': 'drive',
+  'machines.desktop.control': 'drive',
+  'machines.ssh.authorize': 'drive',
+  // ssh to it (BLG-1531): the app asks it who Beluga runs as there and its host keys; setting up and the proxy are this Mac's own.
+  'machines.ssh.here': 'drive',
+  'machines.ssh.status': 'drive',
+  'machines.ssh.setUp': 'refuse',
+  'machines.ssh.proxy': 'refuse',
+  'machines.models.useHere': 'drive',
+  'machines.models.stop': 'drive',
+  'machines.models.list': 'drive',
+  'machines.models.key': 'drive',
   // ---- assistant
   'assistant.newChat': 'drive',
   'assistant.ask': 'drive',
@@ -892,7 +963,7 @@ export const MACHINE: Record<Method, MachineSide> = {
 };
 
 /** A method a screen driving a computer may not call (unknown names are left to the API, which refuses them). */
-export const machineRefuses = (method: string): boolean => Object.hasOwn(MACHINE, method) && MACHINE[method as Method] === 'refuse';
+export const machineRefuses = (method: string): boolean => isLockMethod(method) || (Object.hasOwn(MACHINE, method) && MACHINE[method as Method] === 'refuse');
 
 /** What a refused method answers to a screen driving a computer, in plain words. */
 export const MACHINE_REFUSED = 'That is done on this computer itself, or for your devices from your app’s own Settings, not from a screen driving it';

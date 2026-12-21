@@ -1,4 +1,5 @@
 import { namingFor } from '../../shared/naming.js';
+import { milestoneAway } from '../../machines/milestone-places.js';
 import { reportBackOf } from '../chat-work/launch.js';
 import { existsSync, mkdtempSync, rmSync } from 'node:fs';
 import os from 'node:os';
@@ -204,6 +205,8 @@ export function launchBoard(host: BoardHost): () => void {
     forYou: () => decisions?.sync(true),
     // The plan's conversation runs on the agent picked for its work, switched as its own picker switches it.
     followAgent: (channel, agent) => void session.workbench?.setAgent(channel, agent, 'quiet'),
+    // A milestone built on another computer or a factory (BLG-1559): over your links, its work brought home after.
+    ...(host.demo ? {} : { away: milestoneAway(session) }),
   });
   attachPlans(session, planWork);
   // A plan task that's yours: a decision card in the plan's conversation, never a worktree.

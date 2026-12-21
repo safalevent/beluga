@@ -224,7 +224,7 @@
   box-shadow: 0 0 0 0.5px var(--hairline-strong), var(--rim);
 }
 
-/* Beluga's own question (core/thread-offer.ts): a solid card with a tinted header, so it never reads as an agent's. */
+/* Beluga's own question (core/move-question.ts): a solid card with a tinted header, so it never reads as an agent's. */
 .beluga {
   padding: 0 0 10px;
   overflow: hidden;

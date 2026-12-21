@@ -1,7 +1,7 @@
 import * as Dropdown from '@radix-ui/react-dropdown-menu';
 import { type NativeRow, nativeDropdown } from '../lib/native-menu.js';
 import { FitContent } from '../components/SpecMenu.js';
-import { useSyncExternalStore } from 'react';
+import { useMemo, useState, useSyncExternalStore } from 'react';
 import type { MachineView } from '@beluga/machines/machines.js';
 import { Icon } from '../components/Icon.js';
 import { Tip, cx } from '../components/ui.js';
@@ -10,17 +10,19 @@ import { useApp, useBeluga, useMachine } from '../lib/beluga.js';
 import { thisComputer, upFirst } from '../lib/os-words.js';
 import { MachineMark, placeMark } from '../machines/MachineMark.js';
 import { HereMark } from '../machines/HereMark.js';
-import { BEST, HERE, type RunsOn, rememberPick, runsOnName, runsOnRows, startingPick } from '../machines/runs-on-model.js';
+import { BEST, HERE, type RunsOn, rememberPick, runsOnName, runsOnRows, startingPick, withFactories } from '../machines/runs-on-model.js';
 import { useMachines } from '../machines/use-machines.js';
-import { runtimeIn } from './ModelPicker.js';
+import { useFactories } from '../factory/join/factories.js';
 import s from './composer.module.css';
 import r from './runs-on.module.css';
+import { type DraftPick, ModelPicker, runtimeIn } from './ModelPicker.js';
+import { useFactoryHere } from '../factory/item/use-factory-item.js';
 
 /**
  * Where new work goes (BLG-786), as [icon] [name] beside the mode and model wherever work is made:
  * the device alone, its kind's icon and its name (BLG-1441: "Runs on" is only the menu's heading and
  * what a screen reader says). It starts from Settings' Run New Work On and remembers the last pick per project. Only
- * when you have a computer paired: without one, nothing here shows and nothing changes.
+ * when you have a computer paired or are in a factory: without either, nothing here shows and nothing changes.
  */
 
 const KEY = 'beluga.runsOn.v1';
@@ -60,17 +62,27 @@ export function runsOnFor(project: string | undefined, runOn: RunsOn, machines: 
   return startingPick(picks[projectKey(project)], runOn, machines);
 }
 
+/** Your computers and the factories you're in (BLG-1530): a member's factory is never one of their computers. */
+function useRunsOnMachines(): readonly MachineView[] {
+  const { home } = useBeluga();
+  const own = useMachines(home);
+  const factories = useFactories();
+  return useMemo(() => withFactories(own, factories), [own, factories]);
+}
+
 /** The pick for `project`, and how to change it. */
 export function useRunsOn(project: string | undefined): { readonly value: RunsOn; readonly set: (v: RunsOn) => void; readonly machines: readonly MachineView[] } {
   const { home } = useBeluga();
-  const machines = useMachines(home);
+  const machines = useRunsOnMachines();
   const runOn = useSyncExternalStore(home.store.subscribe, () => home.store.getState().prefs.runOn);
   const remembered = useSyncExternalStore(subscribe, () => picks[projectKey(project)]);
   return { value: startingPick(remembered, runOn, machines), set: (v) => pick(projectKey(project), v), machines };
 }
 
-/** A computer's mark, This Mac's by its kind (BLG-1441), or Best Available's gauge. */
+/** A computer's mark, This Mac's by its kind (BLG-1441), a factory's, or Best Available's gauge. */
 function Mark({ value, machines, size = 12 }: { value: RunsOn; machines: readonly MachineView[]; size?: number }) {
+  const factories = useFactories();
+  if (value !== HERE && value !== BEST && factories.some((f) => f.id.startsWith(value))) return <Icon name="factory" size={size} />;
   const machine = machines.find((x) => x.id === value);
   if (machine) return <MachineMark machine={machine} size={size} />;
   return value === BEST ? <Icon name="gauge" size={size} /> : <HereMark size={size} />;
@@ -85,10 +97,13 @@ export function RunsOnPicker({ project, runtime, folder, bare = false }: { proje
   const { value, set, machines } = useRunsOn(project);
   // The work's own agent: the draft's pick, else the project's, else yours (BLG-1325).
   const agentRuntime = useApp((st) => runtime ?? runtimeIn(st.prefs, project ? st.projects.find((p) => p.id === project)?.name : undefined));
+  // Factories you're in (BLG-1530): their own section, after your computers.
+  const factories = useFactories();
   if (!machines.length) return null;
   if (machine) return <RunsOnLabel />;
   const here = upFirst(thisComputer());
-  const rows = runsOnRows(machines, agentRuntime, here);
+  const rows = runsOnRows(machines, agentRuntime, here, Date.now(), factories);
+  const firstFactory = rows.find((row) => row.factory)?.value;
   const name = runsOnName(value, machines, here);
   // The computer it names can't take it now, or the folder is this Mac's: said on the chip, and sending waits (BLG-841).
   const picked = machines.find((x) => x.id === value);
@@ -102,7 +117,7 @@ export function RunsOnPicker({ project, runtime, folder, bare = false }: { proje
       ...(row.machine || row.value === HERE ? { mark: placeMark(row.machine) } : { icon: 'gauge' as const }),
       ...(row.disabled ? { disabled: true } : {}),
       ...(row.value === value ? { checked: true } : {}),
-      ...(i === 0 ? { header: 'Runs on' } : {}),
+      ...(i === 0 ? { header: 'Runs on' } : row.value === firstFactory ? { header: 'Factory' } : {}),
       onSelect: () => set(row.value),
     }));
   return (
@@ -118,16 +133,17 @@ export function RunsOnPicker({ project, runtime, folder, bare = false }: { proje
       <Dropdown.Portal>
         <FitContent className={cx(m.menu, r.menu)} align="start" aria-label="Runs on">
           <Dropdown.Label className={r.head}>Runs on</Dropdown.Label>
-          {rows.map((row) => (
+          {rows.map((row) => [
+            row.value === firstFactory ? <Dropdown.Label key="factory-head" className={r.head}>Factory</Dropdown.Label> : null,
             <Dropdown.Item key={row.value} className={m.item} disabled={row.disabled} onSelect={() => set(row.value)} data-checked={row.value === value || undefined} aria-label={`${row.label}: ${row.line}`}>
               <span className={m.line}>
-                <span className={r.mark}>{row.machine ? <MachineMark machine={row.machine} size={13} /> : <Mark value={row.value} machines={machines} size={13} />}</span>
+                <span className={r.mark}>{row.factory ? <Icon name="factory" size={13} /> : row.machine ? <MachineMark machine={row.machine} size={13} /> : <Mark value={row.value} machines={machines} size={13} />}</span>
                 <span className={m.label}>{row.label}</span>
                 {row.value === value ? <Icon name="check" size={12} /> : null}
               </span>
               <span className={cx(m.hint, r.line)}>{row.line}</span>
-            </Dropdown.Item>
-          ))}
+            </Dropdown.Item>,
+          ])}
         </FitContent>
       </Dropdown.Portal>
     </Dropdown.Root>
@@ -139,15 +155,16 @@ export function RunsOnPicker({ project, runtime, folder, bare = false }: { proje
  * by its mark and name alone (BLG-1441). Only when you have a computer paired. `inBox`: a chat's
  * box, where only another computer is worth saying.
  */
-export function RunsOnLabel({ tip = 'New work can run elsewhere.', inBox = false }: { tip?: string; inBox?: boolean }) {
+export function RunsOnLabel({ tip, inBox = false }: { tip?: string; inBox?: boolean }) {
   const machine = useMachine();
-  const { home } = useBeluga();
-  const machines = useMachines(home);
+  const machines = useRunsOnMachines();
   if (!machines.length || (inBox && !machine)) return null;
   const here = upFirst(thisComputer());
   const name = machine ? runsOnName(machine, machines, here) : here;
+  // On another computer or a factory: where this runs, and how to bring it back (Continue On ▸).
+  const label = tip ?? (machine ? `This runs on ${name}. To move it, open Continue On in the toolbar’s •••.` : 'New work can run elsewhere.');
   return (
-    <Tip label={tip}>
+    <Tip label={label}>
       <span className={cx(s.chip, r.chip, r.label)} aria-label={`Runs on ${name}`} data-runs-on={machine ?? HERE}>
         <Mark value={machine ?? HERE} machines={machines} />
         <span className={s.chipLabel}>{name}</span>
@@ -156,14 +173,21 @@ export function RunsOnLabel({ tip = 'New work can run elsewhere.', inBox = false
   );
 }
 
-/** The picker as a sheet's row, for New Plan and New Sentinel: the device alone (BLG-1441); nothing without a computer paired. */
+/** The picker as a sheet's row, for New Plan and New Sentinel: the device alone (BLG-1441); nothing without a computer paired or a factory. */
 export function RunsOnRow({ project, className, alignClassName }: { project?: string; className?: string; /** A sheet whose rows line up behind a label column: an empty one, so the chip stays in line. */ alignClassName?: string }) {
-  const { home } = useBeluga();
-  if (!useMachines(home).length) return null;
+  const runsOn = useRunsOn(project);
+  const factories = useFactories();
+  const { machines } = runsOn;
+  // On a factory (its own page, or Runs on picked it): what the work runs with there (BLG-1572).
+  const factory = useFactoryHere() ?? factories.find((f) => runsOn.value && f.id.startsWith(runsOn.value));
+  const [draft, setDraft] = useState<DraftPick>({});
+  if (!machines.length && !factory) return null;
   return (
     <div className={className}>
       {alignClassName ? <span className={alignClassName} aria-hidden /> : null}
-      <RunsOnPicker {...(project ? { project } : {})} bare />
+      {machines.length ? <RunsOnPicker {...(project ? { project } : {})} bare /> : null}
+      {/* On a factory (BLG-1589): the model selector, its account groups picking what the work runs with there. */}
+      {factory ? <ModelPicker channel="" draft={draft} onDraft={setDraft} scope={`for work on ${factory.name}`} factory={factory} /> : null}
     </div>
   );
 }

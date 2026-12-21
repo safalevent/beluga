@@ -31,6 +31,7 @@ import { UndoKeys } from './lib/undo.js';
 import { NativeSheets } from './dialogs/native/WorkSheets.js';
 import { JoinSheet } from './dialogs/JoinSheet.js';
 import { NetworkSheets } from './network/NetworkSheets.js';
+import { FactoryJoinSheet } from './factory/join/JoinFactory.js';
 import { openNet } from './network/net-sheets.js';
 import { MessageBanner } from './network/MessageBanner.js';
 import { RequestSheet } from './gateway/RequestSheet.js';
@@ -234,6 +235,8 @@ export function App() {
       {/* Signed out (BLG-1346): the accounts to pick, over the app; projects and running work wait behind it. */}
       {welcome.open ? null : <SignedOut />}
       <NetworkSheets />
+      {/* Join a Factory (BLG-1527): from a beluga://factory link or a friend's invite card. */}
+      <FactoryJoinSheet />
       {/* A copied Beluga asks once, over everything, until you choose (BLG-1339). */}
       <CopySheet />
       {/* A new device of yours on this network asks to join (BLG-1398). */}

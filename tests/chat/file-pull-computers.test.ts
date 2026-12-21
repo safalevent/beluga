@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { createHash } from 'node:crypto';
 import { mkdtempSync, readFileSync } from 'node:fs';
 import os from 'node:os';
@@ -35,12 +35,39 @@ describe('pulling a chat file from someone with two computers', () => {
     };
     const waiting: boolean[] = [];
     const part = path.join(mkdtempSync(path.join(os.tmpdir(), 'beluga-pull-')), 'file.part');
-    pull = new Pull(links, { sha, size: data.length, sources: ['bran'] }, part, { progress: () => undefined, waiting: (w) => waiting.push(w) });
+    pull = new Pull(links, { sha, size: data.length, sources: ['theo'] }, part, { progress: () => undefined, waiting: (w) => waiting.push(w) });
     void pull.start();
 
     expect(await pull.done).toBeUndefined();
     expect(asked).toEqual(['desktop', 'laptop']);
     expect(waiting).not.toContain(true);
+    expect(readFileSync(part)).toEqual(data);
+  });
+
+  it('asks again by itself when the only computer timed out on a link that stayed open', async () => {
+    const data = Buffer.from('a picture behind a slow link');
+    const sha = createHash('sha256').update(data).digest('hex');
+    let slow = true;
+    let pull: Pull | undefined;
+    const links: FileLinks = {
+      computers: () => ['laptop'],
+      send: (peerId, frame, address) => {
+        // While the link is backed up, nothing comes back; after that it answers.
+        if (frame.t !== 'f_get' || slow) return true;
+        queueMicrotask(() => pull!.onData(peerId, { t: 'f_data', rid: frame.rid, off: frame.off, d: data.subarray(frame.off, frame.off + frame.len).toString('base64') }, address));
+        return true;
+      },
+    };
+    const waiting: boolean[] = [];
+    const part = path.join(mkdtempSync(path.join(os.tmpdir(), 'beluga-pull-')), 'file.part');
+    pull = new Pull(links, { sha, size: data.length, sources: ['theo'] }, part, { progress: () => undefined, waiting: (w) => waiting.push(w) }, 5, 50);
+    void pull.start();
+
+    await vi.waitFor(() => expect(waiting).toContain(true));
+    slow = false;
+
+    expect(await pull.done).toBeUndefined();
+    expect(waiting.at(-1)).toBe(false);
     expect(readFileSync(part)).toEqual(data);
   });
 });

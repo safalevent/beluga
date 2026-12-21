@@ -1,9 +1,9 @@
 //! Start Beluga when you sign in (Settings › General), the system's own way on each OS: the Run
 //! key on Windows, a launchd agent on a Mac, an XDG autostart entry on Linux. Beluga starts without
 //! its window (updater::BACKGROUND_ARG) and starts the engine as it always does (lib.rs setup), so a
-//! plan goes on after the computer restarts. On Windows it's on by default in a release build (the
-//! first launch turns it on once). On a Mac and Linux it waits for you to turn it on: a login item
-//! added unasked makes macOS warn about it. The choice is kept, and turning it off is never undone.
+//! plan goes on after the computer restarts. It waits for you to turn it on, on every system: a
+//! login item added unasked makes macOS warn about it, and on Windows it surprised people (#891).
+//! The choice is kept, and turning it off is never undone.
 
 use std::path::{Path, PathBuf};
 
@@ -167,8 +167,9 @@ fn write(on: bool) -> Result<(), String> {
     os::write(on, &std::env::current_exe().map_err(|e| e.to_string())?)
 }
 
-/// Whether a first launch turns it on by itself: on Windows only (see the top of this file).
-const ON_BY_DEFAULT: bool = cfg!(windows);
+/// Whether a first launch turns it on by itself: never (see the top of this file). An install that
+/// an older build turned on keeps it (its choice file says "on").
+const ON_BY_DEFAULT: bool = false;
 
 /// What a launch does with the system's entry, from the choice kept and whether the entry is there.
 #[derive(Debug, PartialEq, Eq)]
@@ -191,8 +192,7 @@ fn at_launch(chosen: Option<&str>, is_on: bool, on_by_default: bool) -> AtLaunch
     }
 }
 
-/// At launch, in a release build: on Windows the first launch turns it on (once); when it's on, it
-/// points at this copy of Beluga.
+/// At launch, in a release build: when it's on, it points at this copy of Beluga.
 pub fn start() {
     if cfg!(debug_assertions) {
         return;

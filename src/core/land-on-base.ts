@@ -136,15 +136,20 @@ export class Lander {
     const state = this.deps.store.getState();
     const prev = this.lastLog;
     this.lastLog = state.log;
-    const done = new Set(turnsEnded(prev, state.log, state.selfId));
+    const done = turnsEnded(prev, state.log, state.selfId);
+    // A stopped or failed turn of a task in the main folder itself (B22-48) changed files there too: its end says which are its.
     for (const channel of turnsEnded(prev, state.log, state.selfId, true)) {
+      if (done.includes(channel)) continue;
       const ws = this.deps.find(channel.slice(WS.length));
-      // A stopped or failed turn of a task in the main folder itself (B22-48) changed files there too: its end says which are its.
-      if (!done.has(channel)) {
-        if (ws && inMainFolder(ws) && !ws.archived) void this.land(ws.id);
-        continue;
-      }
-      if (ws) this.deps.turnEnded?.(ws.id);
+      if (ws && inMainFolder(ws) && !ws.archived) void this.land(ws.id);
+    }
+    // A chat's turn is a turn in each worktree it works in.
+    const ended = done.flatMap((channel) => {
+      const ws = this.deps.find(channel.slice(WS.length));
+      return ws?.kind === 'chat' && ws.worktrees?.length ? ws.worktrees.map((id) => this.deps.find(id)).filter((w): w is Workspace => w?.chat === ws.id) : ws ? [ws] : [];
+    });
+    for (const ws of ended) {
+      this.deps.turnEnded?.(ws.id);
       if (!(ws?.landOnBase || ws?.plasticTask?.pendingMode) || ws.kind !== 'worktree' || ws.archived || this.deps.hasPr(ws.id)) continue;
       // A task in the main folder itself (B22-41) lands nothing: its turn's end only says which files are its.
       const why = inMainFolder(ws) ? undefined : this.deps.held?.(ws.id);

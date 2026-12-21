@@ -15,10 +15,13 @@ import s from './terminal.module.css';
 import { TerminalTab } from './TerminalTab.js';
 import { Xterm } from './Xterm.js';
 import { TerminalComputer, TerminalOffline } from '../machines/TerminalComputer.js';
+import { useOwnerWhy } from '../factory/item/use-factory-item.js';
 
 /** A workspace's Terminal tab (its shell, setup and run), or the global Terminal (your own shells). */
 export function TerminalView() {
   const api = useApi();
+  // On a factory, only its owner, whom they let in, or an admin types here (BLG-1572).
+  const typeRule = useOwnerWhy('type');
   const actions = useActions();
   const { ui } = useBeluga();
   const state = useApp((st) => ({ view: st.view, projects: st.projects, terminals: st.terminals, termExits: st.termExits, termNames: st.termNames, termEnvStale: st.termEnvStale, home: st.home }), sameFields);
@@ -88,7 +91,7 @@ export function TerminalView() {
         {held && key === heldKey ? (
           <StartShell termKey={key} />
         ) : (
-          <Xterm key={`${key}:${key in termExits ? 'x' : 'live'}${termEnvStale.includes(key) ? ':old' : ''}`} termKey={key} start={(size) => (key === shellId(ws.id) ? void api.terminals.shell(ws.id, size) : extra.includes(key) ? void api.terminals.global(key, ws.path, size) : undefined)} />
+          <Xterm key={`${key}:${key in termExits ? 'x' : 'live'}${termEnvStale.includes(key) ? ':old' : ''}`} termKey={key} start={(size) => (key === shellId(ws.id) ? void api.terminals.shell(ws.id, size) : extra.includes(key) ? void api.terminals.global(key, ws.path, size) : undefined)} {...(typeRule.why ? { readOnly: typeRule.why } : {})} />
         )}
         <EnvStale termKey={key} />
         <TerminalOffline />

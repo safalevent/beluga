@@ -516,6 +516,45 @@ describe('thread_message', () => {
     expect(t.chats.get(child)!.thread!.owed).toEqual([]);
   });
 
+  it('BLG-1619: a steer read mid-turn, then one steered after the turn, each leave owed with their turn', async () => {
+    const t = setup();
+    const child = idOf(await t.tools().start({ task: 'one' }));
+    const [turn, chan] = [t.asks[0]!.id, `ws:${child}`];
+    t.event(chan, turn, 'started');
+    t.tools().message({ id: child, text: 'Design notes', mode: 'steer' });
+    const read = t.asks[1]!.id;
+    t.event(chan, read, 'started');
+    t.finish(chan, read, 'done', STEERED_IN);
+    t.finish(chan, turn, 'done', 'Built and committed.');
+    expect(t.chats.get(child)!.thread!.owed).toEqual([]);
+    t.tools().message({ id: child, text: 'News from the other thread', mode: 'steer' });
+    const next = t.asks[2]!.id;
+    t.event(chan, next, 'started');
+    t.finish(chan, next, 'done', 'Merged it in.');
+    expect(t.chats.get(child)!.thread).toMatchObject({ owed: [], outcome: { state: 'done', summary: 'Merged it in.' } });
+    expect(JSON.parse(await t.tools().status({ id: child })).state).toBe('done');
+  });
+
+  it('BLG-1619: an owed turn nothing carries any more settles at the next final event: covered by its answer, or interrupted', async () => {
+    const t = setup();
+    const child = idOf(await t.tools().start({ task: 'one' }));
+    const [turn, chan] = [t.asks[0]!.id, `ws:${child}`];
+    t.finish(chan, turn, 'done', 'All green.');
+    const owe = (owed: string[]) => t.chats.set(child, { ...t.chats.get(child)!, thread: { ...t.chats.get(child)!.thread!, owed } });
+    // Its card ended with the answer on the record: only the owed entry goes.
+    owe([turn]);
+    t.finish('ws:root', 'elsewhere', 'done', 'x');
+    expect(t.chats.get(child)!.thread).toMatchObject({ owed: [], outcome: { summary: 'All green.' } });
+    // Never sent from here and no card (a restart's leftover): interrupted, and the parent hears it.
+    owe(['lost']);
+    t.finish('ws:root', 'elsewhere-2', 'done', 'x');
+    expect(t.chats.get(child)!.thread).toMatchObject({ owed: [], outcome: { state: 'interrupted' } });
+    // A message just sent stays owed until its run starts.
+    t.tools().message({ id: child, text: 'more' });
+    t.finish('ws:root', 'elsewhere-3', 'done', 'x');
+    expect(t.chats.get(child)!.thread!.owed).toEqual([t.asks[1]!.id]);
+  });
+
   it('refuses a steer on a runtime that cannot steer, and says so', async () => {
     const t = setup({ canSteer: () => false });
     const child = idOf(await t.tools().start({ task: 'one', agent: { runtime: 'codex' } }));

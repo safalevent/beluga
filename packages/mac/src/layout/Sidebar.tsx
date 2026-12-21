@@ -29,8 +29,12 @@ import { Row, Section } from './sidebar-parts.js';
 import { PlanRow } from './plan-row.js';
 import { projectPlans } from './attention-model.js';
 import { SidebarSearch } from './SidebarSearch.js';
-import { ActivityRow } from '../claude-code/Live.js';
 import { FriendsSection, GroupsSection } from '../network/NetworkSidebar.js';
+import { GroupedWork } from '../factory/sidebar/GroupedWork.js';
+import { usePlaceFilter } from '../factory/sidebar/place-filter.js';
+import { useSidebarWork } from '../factory/sidebar/use-sidebar-work.js';
+import { remoteChats } from '../machines/remote-work.js';
+import { FactoriesSection } from '../factory/sidebar/FactoriesSection.js';
 import { RequestsNav } from '../gateway/RequestsNav.js';
 import { PlanSideRows } from '../plans/PlansNav.js';
 import { SplitRows } from './split/SplitRows.js';
@@ -58,8 +62,8 @@ const CHATS_PROJECT = { name: 'Chats' } as const;
  * conversations: Your Mac, pinned at the top, then yours, then the Overview), Work's plans and boards,
  * Sentinel's runs, or Files' folders. The rest are a click away:
  * Search in the toolbar (⇧⌘F), Usage as an icon in the same card, the terminal in the right panel (⌘J),
- * folders friends share under Files (projects they share are in Projects); Activity and Requests show up only while there's something
- * in them, in the categories (Working, Inbox) when those are on. Everything is also in ⌘K and the Go menu (⌘1…7). The room's group chat is no place
+ * folders friends share under Files (projects they share are in Projects); Requests shows up only while there's something
+ * in it, in the Inbox when the categories are on. Activity (Claude Code outside Beluga) is in ⌘K and opens from a chat's live strip. Everything is also in ⌘K and the Go menu (⌘1…7). The room's group chat is no place
  * here (BLG-871): it's the first of Channels while someone else is in the room.
  */
 
@@ -170,32 +174,33 @@ function ChatsSidebar() {
   const filter = useFilterView();
   const chatsShown = liveChats.filter((w) => filter.shows(`ws:${w.id}`));
   const plansShown = chatPlans.filter((x) => filter.shows(`plan:${x.id}`));
+  // Group By place or person (BLG-1587): the same rows under a section per place or person.
+  const grouped = usePlaceFilter().group !== 'none';
+  const { sources } = useSidebarWork();
+  const remoteChatsShown = remoteChats(sources).length;
   return (
       <SidebarSearch>
       <div className={s.scroll}>
         <section className={s.section}>
-          {/* Your Mac's chats are in Chats (the `yourMacInChats` proposal): no row of its own. Running plans, Activity and Requests stay here. */}
+          {/* Your Mac's chats are in Chats (the `yourMacInChats` proposal): no row of its own. Running plans and Requests stay here. */}
           {macInChats ? null : <AssistantNav />}
           <PlanSideRows categories={categories} />
           {/* Chats side by side (BLG-1498): each split, to come back to as one. */}
           <SplitRows />
-          {/* With the categories on, these two are in them: Activity in Working, Requests in the Inbox. */}
-          {categories ? null : (
-            <>
-              <ActivityRow />
-              <RequestsNav />
-            </>
-          )}
+          {/* With the categories on, Requests is in the Inbox. */}
+          {categories ? null : <RequestsNav />}
           {filter.none ? <NoMatchRow /> : null}
         </section>
 
-        {categories ? (
+        {grouped ? (
+          <GroupedWork />
+        ) : categories ? (
           <CategorySections />
         ) : (
           <>
             <UnreadSection />
 
-            {filter.on && !chatsShown.length && !plansShown.length ? null : (
+            {filter.on && !chatsShown.length && !plansShown.length && !remoteChatsShown ? null : (
             <Section
               id="chats"
               title="Chats"
@@ -222,11 +227,17 @@ function ChatsSidebar() {
           </>
         )}
 
-        <Section id="projects" title="Projects" action={<ProjectsAddMenu />}>
-          <Projects />
-          {/* Housekeeping for every project's worktrees: after the projects, out of the daily places above. */}
-          <WorktreesNav />
-        </Section>
+        {/* A factory's work is under Factories; with "Show factory work with my own" also here, marked (BLG-1587, BLG-1629). Grouped, the projects are in the groups. */}
+        {grouped ? null : (
+          <Section id="projects" title="Projects" action={<ProjectsAddMenu />}>
+            <Projects />
+            {/* Housekeeping for every project's worktrees: after the projects, out of the daily places above. */}
+            <WorktreesNav />
+          </Section>
+        )}
+
+        {/* Each factory you're in, with its work: yours, then others' folded (BLG-1629). Not a friend. */}
+        <FactoriesSection />
 
         {/* What friends shared with you: a section each, "Ata's conversations", apart from your own. */}
         <SharedProjects />

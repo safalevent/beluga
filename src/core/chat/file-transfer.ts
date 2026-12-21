@@ -21,6 +21,11 @@ export const PIECE_TIMEOUT_MS = 15_000;
 const PIECE_TRIES = 2;
 /** How long to wait before asking a busy Mac again. */
 const BUSY_WAIT_MS = 400;
+/**
+ * How long a pull with nobody left to ask waits before asking again the computers that failed. A slow
+ * link (a long backlog) times pieces out without the link closing, so waiting for a new link isn't enough.
+ */
+export const ASK_AGAIN_MS = 30_000;
 
 /**
  * A person can have several computers (BLG-1482), and only the one they shared a file from may have
@@ -122,6 +127,8 @@ export class Pull {
   private readonly failed = new Set<string>();
   private settle!: (error?: string) => void;
   private finished = false;
+  /** Set while nobody can be asked: asks the failed computers again. */
+  private askAgain: NodeJS.Timeout | undefined;
   /** Settles when the file came whole (undefined) or why it didn't. */
   readonly done: Promise<string | undefined>;
 
@@ -131,11 +138,13 @@ export class Pull {
     private readonly part: string,
     private readonly events: PullEvents,
     private readonly timeoutMs = PIECE_TIMEOUT_MS,
+    private readonly askAgainMs = ASK_AGAIN_MS,
   ) {
     this.done = new Promise((resolve) => {
       this.settle = (error) => {
         if (this.finished) return;
         this.finished = true;
+        clearTimeout(this.askAgain);
         for (const f of this.inflight.values()) clearTimeout(f.timer);
         this.inflight.clear();
         const handle = this.handle;
@@ -244,10 +253,23 @@ export class Pull {
     this.at = this.pick();
     if (this.at === undefined) {
       this.events.waiting(true);
+      this.askAgainLater();
       return;
     }
     this.events.waiting(false);
     this.pump();
+  }
+
+  /** In a while, forget who failed and ask again (still linked computers may only have been slow). */
+  private askAgainLater(): void {
+    clearTimeout(this.askAgain);
+    this.askAgain = setTimeout(() => {
+      this.askAgain = undefined;
+      if (this.finished || this.at !== undefined) return;
+      this.failed.clear();
+      this.nextSource();
+    }, this.askAgainMs);
+    this.askAgain.unref?.();
   }
 
   private pump(): void {

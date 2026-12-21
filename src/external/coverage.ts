@@ -31,13 +31,20 @@ const REASONS = {
     MERGE_CHAT: 'Which older chat is a friend’s is the person’s own call, in that friend’s conversation menu (BLG-1480).',
     // The agent's policy keeps Plastic labels to Beluga (B22-98): a label marks a changeset for everyone on the repository.
     PLASTIC_LABEL: 'A Plastic label marks a changeset for everyone on the repository: the person’s own pick, in History › Label This Changeset….',
-    HOLD_UPDATES: 'Keeping a friend’s sealed updates uses this Mac’s disk for them: the person’s own call, in that friend’s conversation menu (BLG-1482).',
+    HOLD_UPDATES: 'Keeping a friend’s sealed updates uses this computer’s disk for them: the person’s own call, in that friend’s conversation menu (BLG-1482).',
   },
   grant: {
     GRANTS: 'An agent never reads or changes a grant, its own or another agent\'s.',
     CHROME: 'What may use your Chrome, with your logins, is a grant: a person gives it in Beluga itself.',
     // The Files page's own: this Mac's whole disk and synced folders are the person's, from their screens (BLG-1313).
-    LOCAL_FILES: 'Browsing and changing this Mac’s files, and linking synced folders, are the person’s own, in Beluga’s Files page.',
+    LOCAL_FILES: 'Browsing and changing this computer’s files, and linking synced folders, are the person’s own, in Beluga’s Files page.',
+    // A factory (BLG-1573): who is in it, its upkeep and its Slack are its people's and admins', never an agent's.
+    FACTORY_PEOPLE: 'Who is in a factory, and what each member may do there, is a person’s: an admin’s, in the app.',
+    FACTORY_UPKEEP: 'A factory’s name, icon, updates and limits are its admins’ to set, in the app.',
+    FACTORY_SLACK: 'Connecting a team’s Slack to a factory is an admin’s, in the app.',
+    // BLG-1580: the every-list decision: an outside agent acts on its person's own work there, never on the factory's set-up.
+    FACTORY_SETUP: 'A factory’s projects and how it looks after itself (cleanup, backups, disk, updates) are its admins’ to set, in the app.',
+    FACTORY_MAILBOX: 'A factory’s mailbox for outside friends, its address and each member’s own box are people’s switches, in the app.',
   },
   secret: {
     SECRET_VALUES: 'It holds or returns a secret value.',
@@ -47,6 +54,7 @@ const REASONS = {
     TRACES: 'A trace destination holds an API key: a person sets it in Settings › Traces.',
     TURN: 'It hands out TURN relay logins: only the call\'s own window asks for them.',
     COMPUTER_SECRETS: 'It sends or takes a project\'s secret values between your computers.',
+    FACTORY_RUNNERS: 'A factory’s runners are its own sign-ins, keys and models: an admin adds and removes them, in the app.',
   },
   sign_in: {
     PAIRING: 'A person pairs a phone, with the phone in hand.',
@@ -61,10 +69,13 @@ const REASONS = {
     COMPUTER_INSTALL: 'It installs Beluga on another computer.',
     KEEP_RUNNING: 'Whether Beluga keeps running on this computer after you quit is a person\'s pick, in Settings › Your Computers.',
     COMPUTER_SETUP: 'It installs programs on another computer and signs them in: a person sets a computer up, in Settings › Your Computers.',
+    FACTORY_INSTALL: 'It installs a program on a factory: an admin does it, from the factory’s Set Up checklist.',
   },
   account: {
     SUBSCRIPTIONS: 'Which of your accounts pays for a run, and what they are called, is yours alone.',
     ACCOUNT: 'Your account is managed by you on this device: an agent never saves, signs out of or signs in to it.',
+    GIT_IDENTITY: 'The name and email on your commits are yours to set, in the app.',
+    PUBLISH: 'Publishing your code to a new GitHub repository is yours to start, in the app.',
   },
   window: {
     WINDOW_LOAD: 'The window notes a part of itself that did not load: an agent has no window.',
@@ -88,11 +99,11 @@ const REASONS = {
 export const REFUSAL_KIND: ReadonlyMap<string, RefusalKind> = new Map(Object.entries(REASONS).flatMap(([kind, reasons]) => Object.values(reasons).map((reason) => [reason, kind as RefusalKind] as const)));
 
 const { APPROVALS, AUTOPILOT, WEB_SESSION, CONSENT, AFTER_DEPLOY, TAKE_OVER, RUN_NOW, MERGE_CHAT, HOLD_UPDATES, PLASTIC_LABEL } = REASONS.approval;
-const { GRANTS, CHROME, LOCAL_FILES } = REASONS.grant;
-const { SECRET_VALUES, ENV_LIST, TEAM_ENV, FORK_SECRETS, TRACES, TURN, COMPUTER_SECRETS } = REASONS.secret;
+const { GRANTS, CHROME, LOCAL_FILES, FACTORY_PEOPLE, FACTORY_UPKEEP, FACTORY_SLACK, FACTORY_SETUP, FACTORY_MAILBOX } = REASONS.grant;
+const { SECRET_VALUES, ENV_LIST, TEAM_ENV, FORK_SECRETS, TRACES, TURN, COMPUTER_SECRETS, FACTORY_RUNNERS } = REASONS.secret;
 const { PAIRING, SIGN_IN, COMPUTER_PAIRING, COPIED_INSTALL, DEVICE_LINK } = REASONS.sign_in;
-const { INSTALLS, VIEW_SOURCE, COMPUTER_INSTALL, KEEP_RUNNING, COMPUTER_SETUP } = REASONS.install;
-const { SUBSCRIPTIONS, ACCOUNT } = REASONS.account;
+const { INSTALLS, VIEW_SOURCE, COMPUTER_INSTALL, KEEP_RUNNING, COMPUTER_SETUP, FACTORY_INSTALL } = REASONS.install;
+const { SUBSCRIPTIONS, ACCOUNT, GIT_IDENTITY, PUBLISH } = REASONS.account;
 const { WINDOW_LOAD, PREVIEW, MCP_APP, SAVE_PANEL, AGENT_TERM, SCREEN_REPORT, CALL_PORT, PHONE_SCREEN, REMOTE_VIEW, CHAT_DROP } = REASONS.window;
 const { MOVE, OUTBOX } = REASONS.not_yet;
 
@@ -240,6 +251,9 @@ export const EXTERNAL_ACCESS: Record<Method, ExternalAccess> = {
   'workspaces.showConversation': 'ui_only',
   'workspaces.outsideConversations': 'gated',
   'workspaces.importOutside': 'gated',
+  'workspaces.exportConversations': 'gated',
+  'workspaces.importChat': 'gated',
+  'workspaces.importAll': 'gated',
   'workspaces.removeOther': 'gated',
   'workspaces.staleOthers': 'gated',
   'workspaces.cleanUpOthers': 'gated',
@@ -397,6 +411,57 @@ export const EXTERNAL_ACCESS: Record<Method, ExternalAccess> = {
   'slack.pause': 'gated',
   'slack.channels': 'gated',
   'slack.setReplies': 'gated',
+  'slack.setRunMentionsOn': 'gated',
+  // Factories (BLG-1573): reading one and acting on your own work there are tools, each after a card,
+  // and the factory checks each call as the member's own. Who gets in, sign-ins, keys, upkeep and answers stay a person's.
+  'factory.list': 'gated',
+  'factory.join': { refused: COMPUTER_PAIRING },
+  'factory.leave': { refused: FACTORY_PEOPLE },
+  'factory.invite': { refused: COMPUTER_PAIRING },
+  'factory.requests.approve': { refused: APPROVALS },
+  'factory.requests.decline': { refused: APPROVALS },
+  'factory.members.setRole': { refused: FACTORY_PEOPLE },
+  'factory.members.remove': { refused: FACTORY_PEOPLE },
+  'factory.rename': { refused: FACTORY_UPKEEP },
+  'factory.setIcon': { refused: FACTORY_UPKEEP },
+  'factory.update': { refused: FACTORY_UPKEEP },
+  'factory.access.set': 'gated',
+  'factory.knock': 'gated',
+  'factory.knock.answer': { refused: APPROVALS },
+  'factory.claim': 'gated',
+  'factory.release': 'gated',
+  'factory.signIn.start': { refused: SIGN_IN },
+  'factory.signIn.paste': { refused: SIGN_IN },
+  'factory.signIn.remove': { refused: SIGN_IN },
+  'factory.github.signIn': { refused: SIGN_IN },
+  'factory.github.signOut': { refused: SIGN_IN },
+  'factory.git.identity': { refused: GIT_IDENTITY },
+  'factory.runners.add': { refused: SECRET_VALUES },
+  'factory.runners.remove': { refused: FACTORY_RUNNERS },
+  'factory.queue.list': 'gated',
+  'factory.queue.move': 'gated',
+  'factory.queue.cancel': 'gated',
+  'factory.queue.limits': { refused: FACTORY_UPKEEP },
+  'factory.unattended.set': 'gated',
+  'factory.takeOver': 'gated',
+  'factory.item.ending': 'gated',
+  'factory.upkeep.set': { refused: FACTORY_SETUP },
+  'factory.setup.status': 'gated',
+  'factory.setup.install': { refused: FACTORY_INSTALL },
+  'factory.setup.addProject': { refused: FACTORY_SETUP },
+  'factory.setup.setVariable': { refused: SECRET_VALUES },
+  'factory.setup.importEnv': { refused: SECRET_VALUES },
+  'factory.drop.set': { refused: FACTORY_MAILBOX },
+  'factory.drop.mine': { refused: FACTORY_MAILBOX },
+  'factory.drop.newAddress': { refused: FACTORY_MAILBOX },
+  'factory.runThere': 'gated',
+  'factory.task.doHere': 'gated',
+  'factory.pickUp': 'gated',
+  'factory.follow': 'gated',
+  'factory.unfollow': 'gated',
+  'factory.slack.connect': { refused: FACTORY_SLACK },
+  'factory.slack.disconnect': { refused: FACTORY_SLACK },
+  'factory.slack.take': { refused: DEVICE_LINK },
   'support.answer': 'gated',
   // Consent to usage statistics is the person's own, made at a screen: never an agent's.
   'acp.agents': 'covered',
@@ -783,6 +848,19 @@ export const EXTERNAL_ACCESS: Record<Method, ExternalAccess> = {
   'machines.copy.startFresh': { refused: COPIED_INSTALL },
   'machines.keepRunning': { refused: KEEP_RUNNING },
   'machines.keepRunning.set': { refused: KEEP_RUNNING },
+  'machines.desktop.start': { refused: REMOTE_VIEW },
+  'machines.desktop.stop': { refused: REMOTE_VIEW },
+  'machines.desktop.status': { refused: REMOTE_VIEW },
+  'machines.desktop.control': { refused: REMOTE_VIEW },
+  'machines.ssh.authorize': { refused: COMPUTER_PAIRING },
+  'machines.ssh.here': { refused: COMPUTER_PAIRING },
+  'machines.ssh.status': { refused: COMPUTER_PAIRING },
+  'machines.ssh.setUp': { refused: COMPUTER_PAIRING },
+  'machines.ssh.proxy': { refused: COMPUTER_PAIRING },
+  'machines.models.useHere': 'gated',
+  'machines.models.stop': 'gated',
+  'machines.models.list': 'covered',
+  'machines.models.key': { refused: COMPUTER_PAIRING },
   'machines.devices': 'covered',
   'machines.download.fetch': { refused: MOVE },
   'machines.download.piece': { refused: MOVE },
@@ -835,6 +913,7 @@ export const EXTERNAL_ACCESS: Record<Method, ExternalAccess> = {
   'machines.share': 'gated',
   'machines.ssh.hosts': 'covered',
   'machines.ssh.pair': { refused: COMPUTER_PAIRING },
+  'machines.ssh.factorySetup': { refused: COMPUTER_PAIRING },
   'machines.unshare': 'gated',
   'machines.update': 'gated',
   'machines.appUpdate.report': { refused: SCREEN_REPORT },
@@ -860,6 +939,8 @@ export const EXTERNAL_ACCESS: Record<Method, ExternalAccess> = {
   'projects.plasticToAdd': 'covered',
   'projects.plasticBranches': 'covered',
   'projects.setWorkedOn': 'covered',
+  'projects.keep': 'covered',
+  'projects.publishPrivate': { refused: PUBLISH },
   'projects.setPendingChanges': 'gated',
   'projects.openDevDrive': 'ui_only',
   'projects.devDriveChat': 'gated',

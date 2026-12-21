@@ -227,7 +227,7 @@ export class SyncLink {
       this.deps.saveBase(this.base);
       this.pending = 0;
       const text = errorText(err);
-      if (OFFLINE.test(text)) this.set('offline', `${ownerName}’s Mac is offline. Changes sync when both Macs are online.`);
+      if (OFFLINE.test(text)) this.set('offline', `${ownerName}’s computer is offline. Changes sync when you’re both online.`);
       else this.set('error', text);
     }
   }

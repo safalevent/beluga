@@ -70,12 +70,9 @@ describe('the thread’s files', () => {
 
 describe('where a mention goes', () => {
   const prefs = { channels: { C2: 'api' }, defaultProject: null };
-  it('a named project gets a worktree; a DM or a channel with no project gets a Beluga chat', () => {
-    expect(placeFor('fix it in web', 'C1', prefs, ['web', 'api'], true)).toEqual({ project: 'web' });
-    expect(placeFor('fix it', 'C2', prefs, ['web', 'api'], true)).toEqual({ project: 'api' });
-    expect(placeFor('pause my sentinels', 'D1', prefs, ['web'], true)).toBe('chat');
-    expect(placeFor('make a task for this', 'C1', prefs, ['web', 'api'], true)).toBe('chat');
-    // Without chats (no Beluga app), it still asks which project.
+  it('without chats (no Beluga app): the project found gets a worktree, else it asks which project', () => {
+    expect(placeFor('fix it in web', 'C1', prefs, ['web', 'api'], false)).toEqual({ project: 'web' });
+    expect(placeFor('fix it', 'C2', prefs, ['web', 'api'], false)).toEqual({ project: 'api' });
     expect(placeFor('make a task for this', 'C1', prefs, ['web', 'api'], false)).toBeUndefined();
   });
 });
