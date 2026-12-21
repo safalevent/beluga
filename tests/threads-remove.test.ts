@@ -196,6 +196,45 @@ describe('deleting a chat', () => {
   });
 });
 
+describe('the worktrees a chat works in', () => {
+  const works = async () => {
+    const top = await chat('Works');
+    const first = (await manager.attachWorktree(top.id, 'first')).wt;
+    const second = (await manager.attachWorktree(top.id, 'second')).wt;
+    const task = (await ctl.newWorktree(projectId, 'task', { quiet: true }))!;
+    manager.setStartedInChat(task.id, `ws:${top.id}`);
+    return { top, first, second, task };
+  };
+
+  it('are archived with it, work and all, and come back linked; one archived before stays, and so does a task it started', async () => {
+    const { top, first, second, task } = await works();
+    await ctl.archive(second.id);
+    expect(now(top.id)!.archived).toBeFalsy();
+    expect(now(first.id)!.archived).toBeFalsy();
+    writeFileSync(path.join(first.path, 'new.txt'), 'mine\n');
+    expect(await ctl.archive(top.id)).toBe(true);
+    expect(now(first.id)).toMatchObject({ archived: true, archivedWith: top.id });
+    expect(existsSync(first.path)).toBe(false);
+    expect(now(task.id)!.archived).toBeFalsy();
+    await ctl.restore(top.id);
+    expect(readFileSync(path.join(first.path, 'new.txt'), 'utf8')).toBe('mine\n');
+    expect(manager.primaryOf(now(top.id)!)?.id).toBe(first.id);
+    expect(now(second.id)!.archived).toBe(true);
+  });
+
+  it('are deleted with it, but never with work that was not named', async () => {
+    const { top, first, second, task } = await works();
+    writeFileSync(path.join(first.path, 'new.txt'), 'mine\n');
+    expect(await ctl.remove(top.id)).toBe(false);
+    for (const w of [top, first, second]) expect(now(w.id)!.archived).toBeFalsy();
+    expect(existsSync(path.join(first.path, 'new.txt'))).toBe(true);
+    expect(await ctl.remove(top.id, { told: [first.id] })).toBe(true);
+    for (const w of [top, first, second]) expect(now(w.id)).toBeUndefined();
+    expect(existsSync(first.path)).toBe(false);
+    expect(now(task.id)).toBeDefined();
+  });
+});
+
 describe('worktrees made by hand in a chat’s folder', () => {
   let plain: Workspace;
   let repo: string;
@@ -427,6 +466,16 @@ describe('deleting a project', () => {
     expect(await ctl.removeProject(projectId)).toBe(true);
     await ctl.addProject(app);
     expect(now(plain.id)!.archived).toBeFalsy();
+  });
+
+  it('a chat that works in a worktree of the same project is not archived either, only the worktree', async () => {
+    const app = root();
+    const plain = await chat('Plain');
+    const { wt } = await manager.attachWorktree(plain.id, 'mine');
+    expect(await ctl.removeProject(projectId)).toBe(true);
+    await ctl.addProject(app);
+    expect(now(plain.id)!.archived).toBeFalsy();
+    expect(now(wt.id)!.archived).toBe(true);
   });
 
   it('added back while its threads still go: the delete cannot take it out again', async () => {

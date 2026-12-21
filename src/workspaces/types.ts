@@ -349,6 +349,9 @@ export interface DeleteLoss {
 /** A pending changes task made since B22-41: no folder of its own, its agent works in the project's main folder itself. One with its own folder is an older one (legacy). */
 export const inMainFolder = (ws: Pick<WorkspaceRecord, 'path' | 'projectRoot' | 'plasticTask'>): boolean => Boolean(ws.plasticTask?.pendingMode) && ws.path === ws.projectRoot;
 
+/** A Plastic task with no branch of its own and pending files (B22-12): Archive has nowhere to keep them, so it refuses. */
+export const stuckInArchive = (ws: Workspace): boolean => ws.kind === 'worktree' && Boolean(ws.plasticTask) && !ws.plasticTask?.pendingMode && !ws.branch && Boolean(ws.status?.changed);
+
 /** A workspace as shown in the UI: record + live git status. */
 export interface Workspace extends WorkspaceRecord {
   readonly projectId: string;

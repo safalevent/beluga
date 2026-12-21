@@ -2,17 +2,18 @@ import { useEffect, useState } from 'react';
 import type { ArchivePreview } from '@beluga/workspaces/archive.js';
 import { formatBytes } from '@beluga/shared/format.js';
 import type { EnvChange } from '@beluga/workspaces/env.js';
-import { type DeletePlan, inMainFolder } from '@beluga/workspaces/types.js';
+import { type DeletePlan, inMainFolder, stuckInArchive } from '@beluga/workspaces/types.js';
 import { archiveOptionId } from '@beluga/ui/menus.js';
 import { findWorkspace } from '@beluga/ui/workspace-models.js';
 import { branchState } from '@beluga/core/branch-state.js';
 import { COMPUTER_WORD } from '@beluga/shared/assistant.js';
 import { Alert, Checkbox } from '../../components/Alert.js';
 import { useApi, useApp } from '../../lib/beluga.js';
+import { sameDeep } from '../../lib/stable.js';
 import type { NativeMenuProps } from './index.js';
 import { count, usePick } from './pick.js';
 import { DELETE_CHECK_MS, useFamilyNotice } from './FamilyNotice.js';
-import { WhatCloses, useLeavePreview } from './WhatCloses.js';
+import { FamilyCloses, WhatCloses, useLeavePreview } from './WhatCloses.js';
 import s from './menus.module.css';
 
 const NO_ENV: readonly EnvChange[] = [];
@@ -100,6 +101,17 @@ export function ConfirmAlert({ menu, close }: NativeMenuProps<'confirm'>) {
   const env = useApp((st) => st.envChanges[menu.id] ?? NO_ENV);
   // Variables set for this worktree alone (BLG-924): carried to the project unless you untick it.
   const ownVars = useApp((st) => st.envKeys.worktrees?.[menu.id] ?? NO_KEYS);
+  // The same for each worktree that goes with it: what a dialog of its own would ask.
+  const others = useApp(
+    (st) =>
+      family.worktrees.flatMap(({ id, name }) => {
+        const project = st.projects.find((p) => p.workspaces.some((w) => w.id === id));
+        const changes = st.envChanges[id] ?? NO_ENV;
+        const vars = (project?.root ? st.envKeys.worktrees?.[id] : undefined) ?? NO_KEYS;
+        return changes.length || vars.length ? [{ id, name, project: project?.name ?? 'the project', env: changes, vars }] : [];
+      }),
+    sameDeep,
+  );
   const projectName = useApp((st) => st.projects.find((p) => p.id === ws?.projectId)?.name ?? 'the project');
   const [copyEnv, setCopyEnv] = useState(true);
   const [saveEnv, setSaveEnv] = useState(false);
@@ -116,13 +128,24 @@ export function ConfirmAlert({ menu, close }: NativeMenuProps<'confirm'>) {
   const open = useLeavePreview(menu.id, ws?.kind === 'worktree');
   // Delete pressed before the commit check answered: it goes as soon as the check finds nothing to lose.
   const [deleteAsked, setDeleteAsked] = useState(false);
-  const removed = env.flatMap((c) => c.removed);
-  const withEnv = copyEnv && env.length > 0;
-  const all = withEnv && removeToo && removed.length ? '-all' : '';
+  const removed = [...new Set([...env, ...others.flatMap((o) => o.env)].flatMap((c) => c.removed))];
+  // With others going too, all are copied together in `go`, its own first.
+  const withEnv = copyEnv && env.length > 0 && !others.length;
+  const all = withEnv && removeToo && env.some((c) => c.removed.length) ? '-all' : '';
   /** Carry its variables and save in Beluga first (it reads the worktree's files, so before they go), then the option. */
   const go = (option: string, from = pick): void => {
     const first = [...(carry && ownVars.length ? [api.env.carryWorktree(menu.id)] : []), ...(saveEnv && env.length ? [api.workspaces.saveEnvInBeluga(menu.id)] : [])];
-    void Promise.allSettled(first).then(() => from(option));
+    void Promise.allSettled(first)
+      .then(async () => {
+        // One after the other: two of them can write the same main folder's .env.
+        if (others.length && copyEnv && env.length) await api.workspaces.applyEnvBack(menu.id, removeToo, true).catch(() => undefined);
+        for (const o of others) {
+          if (carry && o.vars.length) await api.env.carryWorktree(o.id).catch(() => undefined);
+          if (saveEnv && o.env.length) await api.workspaces.saveEnvInBeluga(o.id).catch(() => undefined);
+          if (copyEnv && o.env.length) await api.workspaces.applyEnvBack(o.id, removeToo, true).catch(() => undefined);
+        }
+      })
+      .then(() => from(option));
   };
   const remove = (): void => go(withEnv ? `confirm-delete-env${all}` : 'confirm-delete', pickDelete);
   useEffect(() => {
@@ -133,26 +156,41 @@ export function ConfirmAlert({ menu, close }: NativeMenuProps<'confirm'>) {
   }, [deleteAsked, lose, family.checked, family.loses]);
   if (!ws) return null;
   // A worktree's lists what closes with it: wide, so its rows and commands read on one line.
-  const wide = ws.kind === 'worktree';
-  const closes = ws.kind === 'worktree' ? <WhatCloses open={open} action={menu.action === 'delete' ? 'delete' : 'archive'} /> : null;
+  const wide = ws.kind === 'worktree' || family.worktrees.length > 0;
+  const action = menu.action === 'delete' ? 'delete' : 'archive';
+  const closes =
+    ws.kind === 'worktree' || family.worktrees.length ? (
+      <>
+        {ws.kind === 'worktree' ? <WhatCloses open={open} action={action} /> : null}
+        {family.worktrees.map((w) => (
+          <FamilyCloses key={w.id} id={w.id} name={w.name} action={action} />
+        ))}
+      </>
+    ) : null;
   // A task in the main folder itself leaves its files there: Delete loses none of them.
   const changed = inMainFolder(ws) ? 0 : (ws.status?.changed ?? 0);
-  const table = env.length
+  const envs = [...(env.length ? [{ id: ws.id, name: ws.name, env }] : []), ...others.filter((o) => o.env.length)];
+  const vars = [...ownVars, ...others.flatMap((o) => o.vars)];
+  // Only its own: "its". Else whose they are is said.
+  const its = others.length ? 'their' : 'its';
+  const homes = [...new Set([...(ownVars.length ? [projectName] : []), ...others.flatMap((o) => (o.vars.length ? [o.project] : []))])];
+  const home = homes.length > 1 ? 'their projects' : (homes[0] ?? projectName);
+  const table = envs.length
     ? {
         caption: 'Env changes made here, not in the main folder yet',
-        columns: ['File', 'Keys'],
-        rows: env.map((c) => [<code key="f">{c.file}</code>, <EnvKeys key="k" change={c} />]),
+        columns: [...(others.length ? ['Worktree'] : []), 'File', 'Keys'],
+        rows: envs.flatMap((o) => o.env.map((c) => [...(others.length ? [o.name] : []), <code key="f">{c.file}</code>, <EnvKeys key="k" change={c} />])),
       }
     : undefined;
   // Where its env changes go before it does: the main folder's file, Beluga, both, or nowhere (BLG-369),
   // and its own variables to the project's (BLG-924), so nothing it worked out is lost.
   const envBox =
-    env.length || ownVars.length ? (
+    envs.length || vars.length ? (
       <>
-        {ownVars.length ? <Checkbox checked={carry} onChange={setCarry} label={`Carry its ${ownVars.length === 1 ? 'variable' : `${ownVars.length} variables`} to ${projectName}`} detail={`${ownVars.slice(0, 4).join(', ')}${ownVars.length > 4 ? '…' : ''}: set for this worktree only. ${projectName}’s own get them (same name: this worktree’s wins)`} /> : null}
-        {env.length ? <Checkbox checked={copyEnv} onChange={setCopyEnv} label="Copy its .env changes into the main folder’s .env" detail="Added and changed keys: every new worktree starts with them" /> : null}
-        {env.length && copyEnv && removed.length ? <Checkbox checked={removeToo} onChange={setRemoveToo} label={`Also remove ${removed.slice(0, 3).join(', ')}${removed.length > 3 ? '…' : ''} there`} detail="Taken out in this worktree. Off: the main folder keeps them" /> : null}
-        {env.length ? <Checkbox checked={saveEnv} onChange={setSaveEnv} label="Save its .env changes in Beluga" detail="The project’s own variables: every run gets them, and the file stays as it is" /> : null}
+        {vars.length ? <Checkbox checked={carry} onChange={setCarry} label={`Carry ${its} ${vars.length === 1 ? 'variable' : `${vars.length} variables`} to ${home}`} detail={`${vars.slice(0, 4).join(', ')}${vars.length > 4 ? '…' : ''}: set for ${others.length ? 'these worktrees' : 'this worktree'} only. ${homes.length > 1 ? 'Each project’s' : `${home}’s`} own get them (same name: ${others.length ? 'the' : 'this'} worktree’s wins)`} /> : null}
+        {envs.length ? <Checkbox checked={copyEnv} onChange={setCopyEnv} label={`Copy ${its} .env changes into the main folder’s .env`} detail="Added and changed keys: every new worktree starts with them" /> : null}
+        {copyEnv && removed.length ? <Checkbox checked={removeToo} onChange={setRemoveToo} label={`Also remove ${removed.slice(0, 3).join(', ')}${removed.length > 3 ? '…' : ''} there`} detail={`Taken out in ${others.length ? 'these worktrees' : 'this worktree'}. Off: the main folder keeps them`} /> : null}
+        {envs.length ? <Checkbox checked={saveEnv} onChange={setSaveEnv} label={`Save ${its} .env changes in Beluga`} detail="The project’s own variables: every run gets them, and the file stays as it is" /> : null}
       </>
     ) : null;
   const boxes =
@@ -221,7 +259,7 @@ export function ConfirmAlert({ menu, close }: NativeMenuProps<'confirm'>) {
     }
     // Uncommitted changes go with the folder, and work only in main here isn't shipped (BLG-1428): Archive leads, as for unpushed commits.
     const careful = family.loses || (worktree && changed > 0) || Boolean(notOnRemote);
-    const title = family.loses ? `Delete “${ws.name}” and its threads’ unpushed work?` : worktree && changed > 0 ? `Delete “${ws.name}” and its ${ws.plasticTask ? 'pending' : 'uncommitted'} changes?` : notOnRemote ? `Delete “${ws.name}”? ${notOnRemote} doesn’t have its work yet` : `Delete “${ws.name}”?`;
+    const title = family.loses ? `Delete “${ws.name}” and its ${family.word}’ unpushed work?` : worktree && changed > 0 ? `Delete “${ws.name}” and its ${ws.plasticTask ? 'pending' : 'uncommitted'} changes?` : notOnRemote ? `Delete “${ws.name}”? ${notOnRemote} doesn’t have its work yet` : `Delete “${ws.name}”?`;
     return (
       <Alert
         icon="alert"
@@ -281,7 +319,7 @@ export function ConfirmAlert({ menu, close }: NativeMenuProps<'confirm'>) {
 
   const worktree = ws.kind === 'worktree';
   // Straight to its branch with no branch of its own, with pending work (B22-12): Archive can't keep it, so it isn't offered.
-  const stuck = worktree && !inMainFolder(ws) && Boolean(ws.plasticTask) && !ws.plasticTask?.pendingMode && !ws.branch && Boolean(changed);
+  const stuck = stuckInArchive(ws);
   const freed = plan?.dropBytes ? ` (${formatBytes(plan.dropBytes)} here)` : '';
   const message = (
     <>
@@ -347,9 +385,15 @@ export function ConfirmAlert({ menu, close }: NativeMenuProps<'confirm'>) {
   );
   // With env changes, "copy them first" goes before whichever way you archive.
   const archive = (): void => go(archiveOption);
-  const commitAndArchive = (): void => {
-    if (withEnv) void api.workspaces.applyEnvBack(menu.id, Boolean(all)).then(() => go('confirm-commit-archive'));
-    else go('confirm-commit-archive');
+  const commitOwn = Boolean(changed) && !ws.plasticTask;
+  const commitAndArchive = async (): Promise<void> => {
+    close();
+    // The worktrees that go with it first. One that can't commit is archived with its changes kept, as on its own.
+    for (const id of family.commits) await api.workspaces.commit(id).catch(() => undefined);
+    // Its own only when it has some: a chat's folder can be the project's main folder.
+    if (!commitOwn) return go(archiveOption);
+    if (withEnv) await api.workspaces.applyEnvBack(menu.id, Boolean(all));
+    go('confirm-commit-archive');
   };
   return (
     <Alert
@@ -359,7 +403,7 @@ export function ConfirmAlert({ menu, close }: NativeMenuProps<'confirm'>) {
       message={message}
       table={table}
       confirm={{ label: 'Archive', onClick: archive, ...(stuck ? { disabled: true } : {}) }}
-      {...(changed && !ws.plasticTask ? { alternative: { label: 'Commit & Archive', onClick: commitAndArchive } } : {})}
+      {...(commitOwn || family.commits.length ? { alternative: { label: 'Commit & Archive', onClick: () => void commitAndArchive() } } : {})}
       onCancel={close}
       wide={wide}
     >

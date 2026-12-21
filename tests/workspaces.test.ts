@@ -448,6 +448,18 @@ describe('env files and safe merges', () => {
     expect((await mgr.envChanges(ws.id)).map((c) => [c.file, c.binary])).toEqual([['.aws/config', true]]);
   });
 
+  it('two worktrees put away together: the second does not put back what the first one changed', async () => {
+    writeFileSync(path.join(repo, '.env'), 'API=1\nWEB=1\n');
+    const a = await mgr.createWorktree(repos()[0]!.id, 'env-one');
+    const b = await mgr.createWorktree(repos()[0]!.id, 'env-two');
+    writeFileSync(path.join(a.path, '.env'), 'API=a\nWEB=1\n');
+    writeFileSync(path.join(b.path, '.env'), 'API=1\nWEB=b\n');
+    const found = [await mgr.envChanges(a.id, true), await mgr.envChanges(b.id, true)];
+    await mgr.applyEnvBack(a.id, { changes: found[0]! });
+    await mgr.applyEnvBack(b.id, { changes: found[1]! });
+    expect(readFileSync(path.join(repo, '.env'), 'utf8')).toBe('API=a\nWEB=b\n');
+  });
+
   it("keeps a worktree's env change there when asked, and untouched copies follow the main folder (BLG-369)", async () => {
     writeFileSync(path.join(repo, '.env'), 'API=1\n');
     const a = await mgr.createWorktree(repos()[0]!.id, 'env-a');

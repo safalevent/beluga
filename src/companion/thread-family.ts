@@ -53,9 +53,9 @@ export function threadFamilyOf(state: DomainState, channel: string): Pick<ConvVi
   return { threadFamily: family };
 }
 
-/** The threads that archiving or deleting this chat takes along. Same counts as the Mac's dialogs. */
+/** The threads and worktrees that archiving or deleting this chat takes along. Same counts as the Mac's dialogs. */
 export function familyOf(state: DomainState, id: string): Pick<BranchView, 'threads'> {
-  const of = (action: 'archive' | 'delete') => (({ count, running }) => ({ count, running }))(threadFamily(state, id, action));
+  const of = (action: 'archive' | 'delete') => (({ count, running, worktrees }) => ({ count, running, ...(worktrees ? { worktrees } : {}) }))(threadFamily(state, id, action));
   const del = of('delete');
   return del.count ? { threads: { archive: of('archive'), delete: del } } : {};
 }

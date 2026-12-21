@@ -4646,10 +4646,10 @@ export class WorkspaceManager {
     return this.envChanges(id, false, files);
   }
 
-  /** Copy a worktree's env changes back into the main folder; they're in step again, so nothing is asked. */
-  async applyEnvBack(id: string, opts: { readonly removed?: boolean } = {}): Promise<number> {
+  /** Copy a worktree's env changes back into the main folder; they're in step again, so nothing is asked. `changes`: found before (unset: looked for now). */
+  async applyEnvBack(id: string, opts: { readonly removed?: boolean; readonly changes?: readonly EnvChange[] } = {}): Promise<number> {
     const ws = this.require(id);
-    const changes = await this.envChanges(id, true);
+    const changes = opts.changes ?? (await this.envChanges(id, true));
     await applyEnvChanges(ws.path, ws.projectRoot, changes, opts);
     const files = changes.map((c) => c.file);
     const start = await envStart(ws.path, files, this.require(id).envSnapshot);

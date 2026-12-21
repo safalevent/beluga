@@ -77,11 +77,16 @@ export function closeSummary(open: LeavePreview): string {
   return parts.length > 1 ? `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]}` : (parts[0] ?? '');
 }
 
+/** The same list for a worktree that goes with the chat the dialog is about. */
+export function FamilyCloses({ id, name, action }: { id: string; name: string; action: 'delete' | 'archive' }) {
+  return <WhatCloses open={useLeavePreview(id, true)} action={action} name={name} />;
+}
+
 /**
  * The list in the Delete and Archive dialogs (BLG-1173): what is running for this worktree, and that it
  * all stops. A few rows, then "Show N more". A port opens in the browser, so you can see what it was.
  */
-export function WhatCloses({ open, action }: { open: LeavePreview | null | undefined; action: 'delete' | 'archive' }) {
+export function WhatCloses({ open, action, name }: { open: LeavePreview | null | undefined; action: 'delete' | 'archive'; /** Whose they are, when it isn't the one the dialog is about. */ name?: string }) {
   const [all, setAll] = useState(false);
   // Only what is found is shown: still looking, nothing running or not known in time says nothing,
   // because Delete and Archive stop everything it started either way.
@@ -93,11 +98,11 @@ export function WhatCloses({ open, action }: { open: LeavePreview | null | undef
   const volumes = open.containers.some((c) => c.project);
   const ports = rows.some((r) => r.ports.length);
   return (
-    <section className={s.closes} aria-label="What closes">
+    <section className={s.closes} aria-label={name ? `What closes in ${name}` : 'What closes'}>
       <div className={s.head}>
         <Icon name="power" size={13} className={s.headIcon} />
         <span className={s.headText}>
-          {verb} it stops <strong>{closeSummary(open)}</strong>.
+          {verb} {name ?? 'it'} stops <strong>{closeSummary(open)}</strong>.
         </span>
       </div>
       <ul className={s.list}>

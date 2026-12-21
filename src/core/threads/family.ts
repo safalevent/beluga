@@ -3,12 +3,15 @@ import type { Workspace } from '../../workspaces/types.js';
 import { parentIdOf } from './holder.js';
 
 /**
- * What goes with a chat when it is archived, restored or deleted: its threads at any depth, and the
- * worktrees in its own folder. The workspace controller applies it, so every way to archive a chat
+ * What goes with a chat when it is archived, restored or deleted: its threads at any depth, the
+ * worktrees it works in, and the worktrees in its own folder. The workspace controller applies it, so every way to archive a chat
  * keeps to it, and the dialogs count with it. Pure and browser-safe.
  */
 
 const WS = 'ws:';
+
+/** The chat a workspace goes with: a thread's, that of a worktree it works in, or of one in its folder that has a conversation. */
+export const ownerIdOf = (w: Workspace): string | undefined => parentIdOf(w) ?? w.chat ?? (w.external ? undefined : w.inChat);
 
 /**
  * The workspaces that go with a chat, each after its own (the order they go in; a restore reads it
@@ -17,7 +20,7 @@ const WS = 'ws:';
 export function familyIds(all: readonly Workspace[], id: string): string[] {
   const under = new Map<string, string[]>();
   for (const w of all) {
-    const chat = parentIdOf(w) ?? (w.external ? undefined : w.inChat);
+    const chat = ownerIdOf(w);
     if (chat !== undefined) under.set(chat, [...(under.get(chat) ?? []), w.id]);
   }
   const out: string[] = [];
@@ -48,9 +51,9 @@ export function restoreIds(all: readonly Workspace[], id: string): string[] {
 }
 
 export interface ProjectFamily {
-  /** Its chats and worktrees to archive as a chat is, with what goes with each: those with threads, and the threads of chats elsewhere. None is under another. */
+  /** Its chats and worktrees to archive as a chat is, with what goes with each: those with threads or with worktrees in other projects, and the threads of chats elsewhere. None is under another. */
   readonly tops: readonly string[];
-  /** The threads that go with them from other projects. */
+  /** The threads and worktrees that go with them from other projects. */
   readonly away: readonly string[];
   /** The threads in the project that chats elsewhere started. Those chats stay. */
   readonly guests: readonly string[];
@@ -67,7 +70,9 @@ export function projectFamily(all: readonly Workspace[], projectId: string): Pro
   const here = all.filter((w) => w.projectId === projectId && !w.archived && w.kind !== 'main' && !w.external);
   const under = new Map(here.map((w) => [w.id, live(familyIds(all, w.id))]));
   const covered = new Set([...under.values()].flat());
-  const tops = here.filter((w) => !covered.has(w.id) && (parentIdOf(w) !== undefined || under.get(w.id)!.length > 0)).map((w) => w.id);
+  // Its own worktrees in this project go with the project, as any worktree here: they alone don't put the chat away.
+  const moreThanOwn = (id: string): boolean => under.get(id)!.some((x) => byId.get(x)!.chat !== id || byId.get(x)!.projectId !== projectId);
+  const tops = here.filter((w) => !covered.has(w.id) && (parentIdOf(w) !== undefined || moreThanOwn(w.id))).map((w) => w.id);
   const elsewhere = (id: string | undefined): boolean => id !== undefined && byId.has(id) && byId.get(id)!.projectId !== projectId;
   return {
     tops,

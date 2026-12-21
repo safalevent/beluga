@@ -3,7 +3,7 @@ import { defaultAgentOf } from '../protocol.js';
 import { familyIds, handmadeIn, projectFamily } from '../core/threads/family.js';
 import { parentIdOf } from '../core/threads/holder.js';
 import { type RequestEnd, type ThreadLive, type ThreadNode, deriveThreadState, requestEnd, settleStale, subtree } from '../core/threads/model.js';
-import { type ThreadState, isThreadWorking } from '../shared/threads.js';
+import { type FamilyTally, type ThreadState, isThreadWorking } from '../shared/threads.js';
 import type { Workspace } from '../workspaces/types.js';
 import { isRunning } from './format.js';
 import { activityOf } from './workspace-models.js';
@@ -88,10 +88,12 @@ export { threadRank } from '../shared/threads.js';
 
 /** What goes with the picked chats, for a dialog to say (core/threads/family.ts is what does it). */
 export interface ThreadFamily {
-  /** Their threads that are not picked themselves: all of them for a delete, those not archived yet for an archive. */
+  /** Their threads and worktrees that are not picked themselves: all of them for a delete, those not archived yet for an archive. */
   readonly ids: readonly string[];
   readonly count: number;
   readonly running: number;
+  /** How many of them are worktrees the chats work in, not threads. */
+  readonly worktrees?: number;
   /** The worktrees made by hand in the chats' own folders. */
   readonly handmade: readonly string[];
 }
@@ -105,19 +107,15 @@ export function threadFamily(st: Pick<AppState, 'projects' | 'log' | 'selfId'>, 
 }
 
 /** What deleting a project takes besides its own work, for its dialog: threads of its chats in other projects, and threads here of chats elsewhere. */
-export function projectThreads(st: Pick<AppState, 'projects' | 'log' | 'selfId'>, projectId: string): { readonly away: ThreadTally; readonly guests: ThreadTally } {
+export function projectThreads(st: Pick<AppState, 'projects' | 'log' | 'selfId'>, projectId: string): { readonly away: FamilyTally; readonly guests: FamilyTally } {
   const { away, guests } = projectFamily(st.projects.flatMap((p) => p.workspaces), projectId);
   return { away: tally(st, away), guests: tally(st, guests) };
 }
 
-export interface ThreadTally {
-  readonly count: number;
-  readonly running: number;
-}
-
-function tally(st: Pick<AppState, 'log' | 'selfId'>, ids: readonly string[]): ThreadTally {
+function tally(st: Pick<AppState, 'projects' | 'log' | 'selfId'>, ids: readonly string[]): FamilyTally & { readonly worktrees?: number } {
   const working = new Set(st.log.flatMap((l) => (l.type === 'agent' && l.owner === st.selfId && isRunning(l.status) ? [l.channel] : [])));
-  return { count: ids.length, running: ids.filter((id) => working.has(`${WS}${id}`)).length };
+  const worktrees = st.projects.flatMap((p) => p.workspaces).filter((w) => w.chat !== undefined && ids.includes(w.id)).length;
+  return { count: ids.length, ...(worktrees ? { worktrees } : {}), running: ids.filter((id) => working.has(`${WS}${id}`)).length };
 }
 
 export const threadNodes = (all: readonly Workspace[]): ThreadNode[] => all.flatMap((w) => (w.thread ? [{ id: w.id, channel: `${WS}${w.id}`, thread: w.thread }] : []));

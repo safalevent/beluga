@@ -458,7 +458,7 @@ export const API = {
   // The owner's own comment in Check In…, kept when they close it without checking in (B22-111).
   'workspaces.setCheckInDraft': args(id, z.string().max(2000)),
   'workspaces.prepareRemoval': args(id),
-  'workspaces.applyEnvBack': args(id, opt(bool)),
+  'workspaces.applyEnvBack': args(id, opt(bool), opt(bool)),
   // A worktree's env changes stay there: not asked about again until they change (BLG-369).
   'workspaces.keepEnvHere': args(id),
   // Save a worktree's env changes as the project's own variables in Beluga (every worktree gets them; the main .env is left alone).

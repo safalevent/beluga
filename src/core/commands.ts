@@ -441,8 +441,8 @@ function runWorkspaceCommand(session: Session, name: string, args: readonly stri
       void ctl.restore(ws.id);
       return;
     case 'delete':
-      // Its threads go too, with their branches: the dialog says what that loses, a typed command cannot.
-      if (familyIds(session.store.getState().projects.flatMap((p) => p.workspaces), ws.id).length) return session.toast(`${ws.name} has threads that are deleted with it. Use Delete… in its menu: it says what is lost.`, 'warn');
+      // Its threads and worktrees go too, with their branches: the dialog says what that loses, a typed command cannot.
+      if (familyIds(session.store.getState().projects.flatMap((p) => p.workspaces), ws.id).length) return session.toast(`${ws.name} has threads or worktrees that are deleted with it. Use Delete… in its menu: it says what is lost.`, 'warn');
       void ctl.remove(ws.id);
       return;
   }
